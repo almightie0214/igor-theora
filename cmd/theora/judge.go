@@ -19,6 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 const judgeFallback = "jev-latest"
@@ -116,7 +117,7 @@ func judgeAccountReady(provider string, file *providerFile) bool {
 }
 
 func judgeFileRevision(path string) string {
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	var auth struct {
 		Key    string `json:"api_key"`
 		Access string `json:"access_token"`
@@ -369,7 +370,7 @@ func judgeEndpointReady(ctx context.Context, endpoint executionEndpoint, setting
 
 // A missing or unreadable judge.json is on.
 func judgeEnabled(dir string) bool {
-	data, err := os.ReadFile(filepath.Join(dir, "judge.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "judge.json"))
 	var toggle struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -380,7 +381,7 @@ func judgeEnabled(dir string) bool {
 }
 
 func readJudgeKey(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, "typesafe-auth.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "typesafe-auth.json"))
 	var auth struct {
 		Key string `json:"api_key"`
 	}

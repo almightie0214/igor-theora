@@ -13,6 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -277,7 +278,7 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	return session, nil
 }
 
-func (e *Engine) writeDesignMCPStatus(states map[string]agent.MCPServerStatus) (err error) {
+func (e *Engine) writeDesignMCPStatus(states map[string]agent.MCPServerStatus) error {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
 	data, err := json.Marshal(map[string]any{"at": e.deps.Clock.Now(), "servers": states})
@@ -288,20 +289,7 @@ func (e *Engine) writeDesignMCPStatus(states map[string]agent.MCPServerStatus) (
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, "mcp-status-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if removeErr := os.Remove(file.Name()); !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, removeErr)
-		}
-	}()
-	_, writeErr := file.Write(data)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filepath.Join(dir, "mcp-status.json"))
+	return fileio.WriteFile(filepath.Join(dir, "mcp-status.json"), data, 0600)
 }
 
 // Last describes the last main response, not a compaction delta or cumulative usage.

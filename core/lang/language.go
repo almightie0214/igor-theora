@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 func valid(fsys fs.FS, code string) bool {
@@ -22,7 +24,7 @@ func Read(home string) string { return read(home, tables) }
 
 func read(home string, fsys fs.FS) string {
 	path := filepath.Join(home, ".theora", "language.json")
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if os.IsNotExist(err) {
 		return "ko"
 	}
@@ -59,20 +61,8 @@ func Save(home, code string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("create language directory: %w", err)
 	}
-	file, err := os.CreateTemp(dir, "language-*.json")
-	if err != nil {
-		return fmt.Errorf("create language file: %w", err)
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := fmt.Fprintf(file, "{\"language\":%q}\n", code)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return fmt.Errorf("write language file: %w", writeErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("close language file: %w", closeErr)
-	}
-	if err := os.Rename(file.Name(), filepath.Join(dir, "language.json")); err != nil {
+	data := []byte(fmt.Sprintf("{\"language\":%q}\n", code))
+	if err := fileio.WriteFile(filepath.Join(dir, "language.json"), data, 0600); err != nil {
 		return fmt.Errorf("publish language file: %w", err)
 	}
 	return nil

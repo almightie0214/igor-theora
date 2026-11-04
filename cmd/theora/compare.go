@@ -19,6 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -412,32 +413,13 @@ func compareContracts(project, relative string) (string, error) {
 	return digest, err
 }
 
-func publishCompareContracts(parent, digest string, files []compareContractFile) (err error) {
-	target := filepath.Join(parent, digest)
-	if info, statErr := os.Lstat(target); statErr == nil && info.IsDir() {
-		return nil
-	} else if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-		return statErr
-	}
-	if err := os.MkdirAll(parent, 0700); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(parent, ".contracts-")
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+func publishCompareContracts(parent, digest string, files []compareContractFile) error {
 	for _, file := range files {
-		path := filepath.Join(tmp, filepath.FromSlash(file.Path))
+		path := filepath.Join(parent, digest, filepath.FromSlash(file.Path))
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, file.Content, 0600); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		if info, statErr := os.Lstat(target); statErr != nil || !info.IsDir() {
+		if err := fileio.PublishFile(path, file.Content, 0600); err != nil {
 			return err
 		}
 	}

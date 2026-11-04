@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -88,7 +89,7 @@ func readPortalSession(dir, provider, key string) ([]byte, error) {
 	if !ok {
 		return nil, os.ErrNotExist
 	}
-	return os.ReadFile(session)
+	return fileio.ReadFile(session)
 }
 
 // base is the caller's endpoint, so a test does not use a process-wide variable (§3.2).
@@ -100,7 +101,7 @@ func portalRound(ctx context.Context, dir, key, base string, now time.Time) (cod
 	if !ok {
 		return codex.Quota{}, false, nil
 	}
-	seen, err := os.ReadFile(session)
+	seen, err := fileio.ReadFile(session)
 	if err != nil {
 		return codex.Quota{}, false, nil
 	}
@@ -145,7 +146,7 @@ func savePortalCookies(ctx context.Context, session string, portal *codex.Portal
 		return errPortalSessionWrite
 	}
 	defer func() { _ = release() }()
-	current, err := os.ReadFile(session)
+	current, err := fileio.ReadFile(session)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

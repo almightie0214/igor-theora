@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 var accountProviders = func() (ids []string) {
@@ -212,14 +213,14 @@ func renameExclusive(temp, dest string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(temp, dest); err != nil {
+	if err := fileio.Rename(temp, dest); err != nil {
 		return fmt.Errorf("store account file: %w", err)
 	}
 	return nil
 }
 
 func loadOrderDoc(dir string) (accountOrderDoc, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "accounts.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return accountOrderDoc{}, nil
 	}
@@ -267,25 +268,11 @@ func writeConfigJSON(dir, name string, value any) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".acct-*")
+	data, err := json.Marshal(value)
 	if err != nil {
-		return fmt.Errorf("create %s temporary file: %w", name, err)
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := file.Chmod(0600); err != nil {
-		return err
-	}
-	if err := json.NewEncoder(file).Encode(value); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), filepath.Join(dir, name))
+	return fileio.WriteFile(filepath.Join(dir, name), append(data, '\n'), 0600)
 }
 
 func logoutAccount(project, provider, key string) (err error) {

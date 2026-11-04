@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 const repositoryRoles = "implementer reviewer cause advisor designer"
@@ -427,6 +428,9 @@ func readSelectedSkill(s Spec, source, root, file string) (Skill, error) {
 			return Skill{}, err
 		}
 	}
+	if source == "home" {
+		return readSkillWith(file, fileio.ReadFile)
+	}
 	return readSkill(file)
 }
 
@@ -435,11 +439,15 @@ func skillNameValid(name string) bool {
 }
 
 func readSkill(file string) (Skill, error) {
+	return readSkillWith(file, os.ReadFile)
+}
+
+func readSkillWith(file string, read func(string) ([]byte, error)) (Skill, error) {
 	name := strings.TrimSuffix(filepath.Base(file), ".md")
 	if !skillNameValid(name) {
 		return Skill{}, errors.New("invalid skill name")
 	}
-	data, err := os.ReadFile(file)
+	data, err := read(file)
 	if err != nil {
 		return Skill{}, err
 	}

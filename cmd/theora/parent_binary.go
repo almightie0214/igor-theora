@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type parentReplacement struct {
@@ -44,11 +45,11 @@ func (r *parentReplacement) accept(ctx context.Context, binary string, opts pare
 		return err
 	}
 	old := binary + ".old-" + prior[:12]
-	if err := os.Rename(binary, old); err != nil {
+	if err := fileio.Rename(binary, old); err != nil {
 		return err
 	}
-	if err := os.Rename(binary+".new", binary); err != nil {
-		return errors.Join(err, os.Rename(old, binary))
+	if err := fileio.Rename(binary+".new", binary); err != nil {
+		return errors.Join(err, fileio.Rename(old, binary))
 	}
 	r.head, r.old, r.release = head, old, release
 	return nil

@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type authState struct {
@@ -77,7 +79,7 @@ func (e *Engine) stateJudgeReset() {
 	}
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
-	data, err := os.ReadFile(filepath.Join(e.deps.ProjectPath, ".theora", "data", "run.state"))
+	data, err := fileio.ReadFile(filepath.Join(e.deps.ProjectPath, ".theora", "data", "run.state"))
 	state := map[string]json.RawMessage{}
 	if err != nil || json.Unmarshal(data, &state) != nil || state["judge_unauthorized"] == nil {
 		return
@@ -98,7 +100,7 @@ func (e *Engine) writeRunState(state any) error {
 		return err
 	}
 	path := filepath.Join(dir, "run.state")
-	current, err := os.ReadFile(path)
+	current, err := fileio.ReadFile(path)
 	if err == nil {
 		if bytes.Equal(current, data) {
 			return nil
@@ -106,20 +108,7 @@ func (e *Engine) writeRunState(state any) error {
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read run.state: %w", err)
 	}
-	file, err := os.CreateTemp(dir, "run-state-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.Write(data)
-	closeErr := file.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := fileio.WriteFile(path, data, 0600); err != nil {
 		return err
 	}
 	if e.deps.StateChanged != nil {

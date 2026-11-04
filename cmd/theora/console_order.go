@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -20,7 +20,7 @@ func consoleOrderWriteRoutes() []consoleRoute {
 // A missing or invalid credits.json is absence, so every account is false (§8.5).
 func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 	saved := map[string]bool{}
-	data, err := os.ReadFile(filepath.Join(dir, "credits.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "credits.json"))
 	if err != nil || json.Unmarshal(data, &saved) != nil {
 		saved = map[string]bool{}
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -129,7 +130,7 @@ func writeChildState(project string, state map[string]json.RawMessage) error {
 	data = append(data, '\n')
 	dir := filepath.Join(project, ".theora", "data")
 	path := filepath.Join(dir, "run.state")
-	before, err := os.ReadFile(path)
+	before, err := fileio.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read run.state: %w", err)
 	}
@@ -139,16 +140,7 @@ func writeChildState(project string, state map[string]json.RawMessage) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, "child-state-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(data)
-	if err = errors.Join(err, file.Close()); err != nil {
-		return err
-	}
-	if err = os.Rename(file.Name(), path); err != nil {
+	if err = fileio.WriteFile(path, data, 0600); err != nil {
 		return err
 	}
 	sendChange(project, []string{"run.state"})

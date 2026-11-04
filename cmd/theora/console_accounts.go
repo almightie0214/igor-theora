@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -20,7 +21,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if !ok {
 		return row
 	}
-	data, err := os.ReadFile(filepath.Join(settingsDir(), accountFileName(provider, n, ".json")))
+	data, err := fileio.ReadFile(filepath.Join(settingsDir(), accountFileName(provider, n, ".json")))
 	if os.IsNotExist(err) {
 		return row
 	}
@@ -100,7 +101,7 @@ func consoleAccountStates(project string) map[string]accountState {
 	if err != nil {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".theora", "data", "accounts.state"))
+	data, err := fileio.ReadFile(filepath.Join(root, ".theora", "data", "accounts.state"))
 	if err == nil {
 		_ = json.Unmarshal(data, &state)
 	}

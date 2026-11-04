@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -486,7 +487,7 @@ func (e *Engine) publishBuild(ctx context.Context, buildErr error) (err error) {
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	if buildErr == nil {
-		buildErr = os.Rename(binary+".build", binary+".new")
+		buildErr = fileio.Rename(binary+".build", binary+".new")
 	}
 	if buildErr != nil {
 		return errors.Join(buildErr, removeBuildFile(binary+".build"))

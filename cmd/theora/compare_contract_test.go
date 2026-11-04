@@ -268,9 +268,33 @@ func checkCompareContractPublish(t *testing.T, dir, digest string) {
 		}()
 	}
 	wg.Wait()
-	if first, second := <-results, <-results; first != second {
+	first, second := <-results, <-results
+	if first != second {
 		t.Fatal("concurrent publication disagreed", first, second)
 	}
+	t.Run("partial digest directory", func(t *testing.T) {
+		root := filepath.Join(dir, ".theora", "compare", "contracts", first, "roles", "implementer")
+		kept := filepath.Join(root, "agent.md")
+		missing := filepath.Join(root, "skills", "engine-tests.md")
+		before, err := os.Stat(kept)
+		designOK(t, err)
+		designOK(t, os.Remove(missing))
+		handle, err := os.Open(kept)
+		designOK(t, err)
+		defer handle.Close()
+		got, err := compareContracts(dir, "same")
+		if err != nil || got != first {
+			t.Fatal("partial publication", got, err)
+		}
+		if readFileString(t, missing) != "skill changed" || readFileString(t, kept) != "arm original" {
+			t.Fatal("partial publication did not preserve and complete files")
+		}
+		after, err := os.Stat(kept)
+		designOK(t, err)
+		if !os.SameFile(before, after) {
+			t.Fatal("published file was replaced")
+		}
+	})
 }
 
 func caseCompareContractRejections(t *testing.T) {

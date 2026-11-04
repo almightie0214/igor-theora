@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type accountsState struct {
@@ -67,7 +68,7 @@ func (p *fileProvider) resetAccountState() {
 
 func readAccountState(path string) (accountsState, error) {
 	var saved accountsState
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err == nil {
 		err = json.Unmarshal(data, &saved)
 	}

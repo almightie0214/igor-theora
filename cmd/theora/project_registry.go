@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -72,7 +73,7 @@ func projectRegistryRead() (projectRegistry, error) {
 func projectRegistryReadFile(path string) (projectRegistry, error) {
 	language := lang.Current()
 	var registry projectRegistry
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return registry, nil
 	}
@@ -148,23 +149,7 @@ func projectRegistryUpdate(change func(*projectRegistry) error) (err error) {
 	if err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), "projects-")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if e := os.Remove(file.Name()); e != nil && !errors.Is(e, os.ErrNotExist) {
-			err = errors.Join(err, e)
-		}
-	}()
-	_, err = file.Write(append(data, '\n'))
-	if err = errors.Join(err, file.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
-		return err
-	}
-	return nil
+	return fileio.WriteFile(path, append(data, '\n'), 0600)
 }
 
 func projectName(name, path string) string {

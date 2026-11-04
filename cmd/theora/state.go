@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
@@ -36,7 +37,7 @@ func readEngineState() (map[string]json.RawMessage, error) {
 
 func readRunState(project string) (map[string]json.RawMessage, error) {
 	state := make(map[string]json.RawMessage)
-	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "run.state"))
+	data, err := fileio.ReadFile(filepath.Join(project, ".theora", "data", "run.state"))
 	if errors.Is(err, os.ErrNotExist) {
 		return state, nil
 	}
@@ -55,7 +56,7 @@ func readParentState() (parentState, error) {
 	if err != nil {
 		return state, err
 	}
-	data, err := os.ReadFile(filepath.Join(root, ".theora", "data", "parent.state"))
+	data, err := fileio.ReadFile(filepath.Join(root, ".theora", "data", "parent.state"))
 	if errors.Is(err, os.ErrNotExist) {
 		return state, nil
 	}
