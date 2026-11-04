@@ -145,6 +145,7 @@ func (r *scopeSignalReader) Read(p []byte) (int, error) {
 }
 
 func awaitScopeResponse(t *testing.T, ctx context.Context, done <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	t.Helper()
 	select {
 	case out := <-done:
 		return out

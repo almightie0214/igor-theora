@@ -152,6 +152,7 @@ func nextUIAlarm(t *testing.T, f *uiTestClock, delay time.Duration) uiTestAlarm 
 }
 
 func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelFunc, <-chan string) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	project := t.TempDir()
 	c := newConsoleControl(ctx, project, "", screenSignals(ctx, project))
@@ -452,6 +453,7 @@ type uiShutdownTest struct {
 }
 
 func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTest {
+	t.Helper()
 	// A restart notice is already sent by the time the process stops; the wait before stopping is shortened.
 	shortenWait(t, &uiNoticeWait, 50*time.Millisecond)
 	project, s := projectStore(t)
