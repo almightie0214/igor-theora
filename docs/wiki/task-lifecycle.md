@@ -32,7 +32,7 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 실패 종류(`core/graph/model.go`): `no_submit`, `empty_candidate`, `gate_failed`, `review_rejected`, `merge_conflict`, `conflict_unresolved`, `merged_gate_failed`, `merge_raced`, `context_overflow`, `compaction_failed`, `no_progress`, `provider_unavailable`, `provider_rejected`, `tool_denied`, `interrupted`, `internal_error`.
 
 - 실제 context 초과 `context_overflow`는 소모 실패다. `budget_exhausted`·`line_budget` 상수는 과거 기록을 위해 남지만 새 `AttemptFailed`에서 거부한다. attempt를 **소모하지 않는** 것은 `interrupted`, provider 장애, `conflict_unresolved`다. 사람 답 기한 만료는 `answer_wait` 사유의 일시정지로 다룬다. 과거 `needs_input`은 저장 이력에서 읽을 수 있지만 현행 실패 종류가 아니다 ([[task-question-chat]]).
-- `provider_unavailable`은 새 run admission을 `provider_backoff` 동안 멈추고, `provider_rejected`는 로그인 수정 확인 전까지 멈춘다. 둘 다 메모리 상태이며 엔진 재시작 때 초기화된다 ([[providers-and-accounts]]).
+- `provider_unavailable`은 새 run admission을 `provider_backoff` 동안 멈추고, `provider_rejected`는 로그인 수정 확인 전까지 멈춘다. 둘 다 메모리 상태이며 엔진 재시작 때 초기화된다. `provider_rejected`는 자격 거절(`ErrProviderRejected`)에만 붙는다. 자격이 아닌 요청 거부와 반복 `incomplete`는 `internal_error`로 끝나고 admission을 멈추지 않는다 ([[providers-and-accounts]]의 "거부의 두 종류").
 - 중단(`interrupted`)이 아닌 실패는 `fail`이 worktree 변경을 patch로 `.theora/salvage/`에 남긴다(`salvage`, 파일 이름에 마지막 root run id를 붙여 뒤의 실패가 앞의 patch를 덮지 않는다). 다음 attempt의 prepare가 소유 tree를 지우고 새 worktree를 만들며 patch는 참고 자료다 ([[task-git-state]]).
 
 ## 재기동과 재개

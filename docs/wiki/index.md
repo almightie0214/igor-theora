@@ -39,7 +39,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 본문 없는 빈 신호와 사건 키 집합(journal·위치 없음), UI 단일 감시(타이머 없음)와 기기별 발신, 구독·만료·취소 경계, 일반 알림만 보이는 서비스 worker, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit(설계 발행은 없음), hosting 판정
-- [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택과 실패·대기
+- [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택, 자격 거절(`rejected`·인증 대기)과 요청 거부(`internal_error`)의 구분, 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, `usage` 판정 행, PC Jev 월 상한(프로젝트 합산)·90% 경고·설정 저장 경계
 - [[file-replacement]] — `core/fileio`가 파일 교체·한 번 게시·이름 바꾸기·교체 대상 읽기를 Windows 일시 거부(접근 거부·공유 위반)에 견디는 유한 재시도(최대 9회, 대기 합 1.91초)로 모은 구조, 호출부, 임시 파일 정리 결과 규칙, 의존 경계
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
@@ -66,7 +66,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[design-chat]] — 설계 대화, 초안·리뷰·등록, 대기열·끼어들기·중지, 목록 미리보기, 일반 정책으로 돌아간 옛 넘김 대화와 비서 이름
 - [[related-goals-context]] — Goal 카드의 `related_goals`(문맥이지 deps 아님)의 저장·검증·생략/`[]` 의미와 설계자·설계 검토 packet의 공용 조립(`designGoalContext`), 후보 선택 경계
 - [[task-question-chat]] — 비종료 질문·답 대기와 공통 입력, 제거된 종료형 경로, 이력 판독과 받은편지함·회고 집계
-- [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`, 호스트 Wake 직접 전달, 종료·교체 경계
+- [[chat-standby]] — 채팅 시작·정지·수거를 관리 Tick과 분리한 채팅 루프(`chatMu`·`chatWake`), Task admission과의 분리, 대화별 실패 대기 `chatWait`(자격 거절만 자격 변경까지 대기, 요청 거부·반복 incomplete는 대기 없이 턴 종료), 호스트 Wake 직접 전달, 종료·교체 경계
 - [[screen-terms]] — 사람에게 보이는 글의 역할 이름(화면 역할명)·"대화" 용어 규칙, 활동어 "검토"(설계 검토·Goal 최종 검토), 적용 경계와 원문으로 남는 저장 글, agent `# Language` 용어 줄
 
 ## 지식 체계와 기록

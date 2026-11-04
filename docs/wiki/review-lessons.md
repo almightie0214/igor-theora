@@ -64,7 +64,12 @@ description: 리뷰 지적과 수정 쌍에서 얻은 교훈을 깨진 가정, �
 
 ## 채팅 대기 ([[chat-standby]])
 
-- **L16049.0 — Task admission을 떼어 내면 채팅 자신의 재시도 제어도 같이 사라진다.** 채팅 시작에서 전역 `canStart`를 뺀 뒤 `core/engine/designer.go`의 `startDesigner`가 `PauseDesignQueue`만으로 자기 실패 턴의 재선발이 막힌다고 가정했다. 그러나 `core/store/design_delivery.go`는 미완료 run에 연결된 턴을 일부러 계속 후보로 삼아, unavailable·계정 소진·rejected 뒤 같은 턴이 즉시 다시 요청됐다. 저장 계약은 바꾸지 않고 원인 경계에 대화별 `chatWait`를 두었다. `provider.go`의 실제 요청 관측과 `designer.go`의 agent 수준 거부가 대기를 기록하고, `designer_stop.go`의 수거가 `chatMu` 소유자에게 넘기며, `startDesigner`가 그 턴에만 조건을 적용한다. 일반 입력·결정 답·반복 incomplete가 같은 경로다. 자료에 따르면 수정 전 여섯 행이 즉시 재요청으로 실패했고 수정 뒤 `TestChatStandby`가 통과했다. 이 위키는 실행하지 않았다 ([[chat-standby]]).
+- **L16049.0 — Task admission을 떼어 내면 채팅 자신의 재시도 제어도 같이 사라진다.** 채팅 시작에서 전역 `canStart`를 뺀 뒤 `core/engine/designer.go`의 `startDesigner`가 `PauseDesignQueue`만으로 자기 실패 턴의 재선발이 막힌다고 가정했다. 그러나 `core/store/design_delivery.go`는 미완료 run에 연결된 턴을 일부러 계속 후보로 삼아, unavailable·계정 소진·rejected 뒤 같은 턴이 즉시 다시 요청됐다. 저장 계약은 바꾸지 않고 원인 경계에 대화별 `chatWait`를 두었다. `provider.go`의 실제 요청 관측과 `designer.go`의 agent 수준 거부가 대기를 기록하고, `designer_stop.go`의 수거가 `chatMu` 소유자에게 넘기며, `startDesigner`가 그 턴에만 조건을 적용한다. 일반 입력·결정 답이 같은 경로다(반복 incomplete는 이후 자격 거절이 아니라서 이 경로에서 빠졌다, 아래 L174.0). 자료에 따르면 수정 전 여섯 행이 즉시 재요청으로 실패했고 수정 뒤 `TestChatStandby`가 통과했다. 이 위키는 실행하지 않았다 ([[chat-standby]]).
+
+## 자격 거절과 요청 거부의 경계 ([[providers-and-accounts]], [[chat-standby]])
+
+- **L174.0 — 인증 대기를 일으키는 입력을 가정한 테스트는 분류를 좁히면 틀린다.** `core/engine/contract_compare_test.go`의 `caseCompareAuthModels`는 종료 경로(implement-finish·review-finish)의 자격 대기를 반복 `incomplete` 응답으로 일으킬 수 있다고 가정했는데, 반복 incomplete가 `internal_error`가 되면서 기대한 `provider_rejected`가 나오지 않았다. 자료에 따르면 fixture를 실제 자격 오류인 401 `ErrProviderRejected`로 바꾸었고, 요청 observer가 먼저 만든 인증 대기를 지운 뒤 `fail`을 호출해 `authNotified`의 조기 반환으로 종료 경로 검증이 사라지지 않게 했다. 기존 paused 및 `authRole()==arm` 모델 사슬 단언은 유지됐고 같은 원인의 다른 기대는 검색으로 더 찾지 못했다고 한다. 분류 규칙을 바꾸면 그 규칙을 "입력"으로 쓰던 형제 테스트(`caseCompareAuthModels`, 채팅 대기 행)를 함께 찾아야 한다.
+- **L174.1 — 훅이 분류하지 않은 4xx의 기대 타입도 같은 규칙을 따른다.** `core/claude/contract_claude_authentication_test.go`의 `checkClaudeHeadersAndRejection`이 HTTP 400을 `ErrProviderRejected`로 기대했으나 후보 동작은 `ErrRequestRejected`다. 기대 타입을 `ErrRequestRejected`로 고쳤고 401 자격 거절 사례의 기대는 유지했다. 자료에 따르면 `Status`, `Body`, 호출 1회, 접근·refresh 토큰이 `Body`·`Error`에 나오지 않는다는 단언은 모두 보존했고 production 변경은 필요하지 않았다. 두 항목 모두 allowed 밖 테스트 경로를 Task input 승인과 결정 기록으로 넓혔다고 자료는 적는다. 이 위키는 테스트를 실행하지 않았다.
 
 ## 채팅 입력부 ([[console-chat-composer]])
 
