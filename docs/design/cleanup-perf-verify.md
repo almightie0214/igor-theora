@@ -1,1 +1,0 @@
-기준: origin/main `514900e3c`(c′ cleanup-engine-restart·d cleanup-console 착륙 뒤). 설계 근거와 측정 행 목록은 .theora/cleanup/f-design.md에 있다. 목표 문서: DESIGN §16, OPERATOR-BRIEF §2 성능 줄.

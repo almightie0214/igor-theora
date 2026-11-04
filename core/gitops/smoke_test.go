@@ -113,6 +113,7 @@ func TestRepository(t *testing.T) {
 	t.Parallel()
 	t.Run("WithBranch", checkWithBranch)
 	t.Run("OpenRejectsBareLinkedAndWrongBranch", checkOpenRejectsBareLinkedAndWrongBranch)
+	t.Run("InspectProjectAbsentPathStaysEmpty", checkInspectProjectAbsentPathStaysEmpty)
 	t.Run("InspectProjectWithoutCommit", checkInspectProjectWithoutCommit)
 }
 
@@ -648,30 +649,33 @@ func checkWithBranch(t *testing.T) {
 	checkWithBranchErrors(t, r, dir)
 }
 
-func checkInspectProjectWithoutCommit(t *testing.T) {
+// 저장소 없는 경로는 검사 뒤에도 비어 있어야 한다.
+func checkInspectProjectAbsentPathStaysEmpty(t *testing.T) {
 	t.Parallel()
 	// 저장소 부재만 checkout 밖에서 검사하고, 쓰는 저장소는 테스트 임시 경로에 둔다.
 	absent, err := os.MkdirTemp(testRootDir, "outside-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	r, head, failures := InspectProject(ctx, absent)
+	r, head, failures := InspectProject(context.Background(), absent)
 	selected, err := gitExecutable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r == nil || r.executable != selected || len(failures) != 0 {
-		t.Fatal(r, failures)
+	if r == nil || r.executable != selected || len(failures) != 0 || head != "" {
+		t.Fatalf("absent repository: repo %v, branch %q, failures %v", r, head, failures)
 	}
-	if head != "" {
-		t.Fatalf("absent repository reported branch %q", head)
+	if entries, err := os.ReadDir(absent); err != nil || len(entries) != 0 {
+		t.Fatalf("inspection wrote %v into the absent project path: %v", entries, err)
 	}
+}
+
+func checkInspectProjectWithoutCommit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
 	dir := t.TempDir()
-	if _, err := r.Local(ctx, dir, "init", "-b", "main"); err != nil {
-		t.Fatal(err)
-	}
-	if r, head, failures = InspectProject(ctx, dir); len(failures) != 0 || head != "main" {
+	gitTest(t, dir, "init", "-b", "main")
+	if _, head, failures := InspectProject(ctx, dir); len(failures) != 0 || head != "main" {
 		t.Fatal(head, failures)
 	}
 	if _, err := Open(ctx, dir, "main"); err == nil {
