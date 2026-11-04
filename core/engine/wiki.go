@@ -94,7 +94,7 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	if e.wikiIdle.head == base && slices.Equal(e.wikiIdle.requests, requests) {
 		return nil
 	}
-	e.wikiIdle.head, e.wikiIdle.requests = "", nil
+	e.wikiIdle = wikiVerdict{}
 	completed, lastBase, err := e.deps.Git.WikiHistory(ctx, base)
 	if err != nil {
 		return err
@@ -103,9 +103,14 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A pending run is publication's transient input: dropping or publishing it changes the verdict without
+	// moving the head, so only the head-and-requests verdicts below may be remembered.
+	if pending != nil {
+		return nil
+	}
 	goals := slices.DeleteFunc(slices.Clone(requests), func(goal string) bool { return completed[goal] })
-	if pending != nil || len(goals) == 0 {
-		e.wikiIdle.head, e.wikiIdle.requests = base, requests
+	if len(goals) == 0 {
+		e.wikiIdle = wikiVerdict{head: base, requests: requests}
 		return nil
 	}
 	a := &attemptState{task: graph.Task{GoalID: store.WikiGoal, ID: store.WikiTask}, stage: "wiki", round: 1, base: base, worktree: e.wikiTree()}
@@ -268,6 +273,6 @@ func (e *Engine) resetWiki(ctx context.Context) error {
 			}
 		}
 	}
-	e.wikiSynced, e.wikiIdle.head, e.wikiIdle.requests = "", "", nil
+	e.wikiSynced, e.wikiIdle = "", wikiVerdict{}
 	return e.removeTaskTree(ctx, e.wikiTree(), "")
 }
