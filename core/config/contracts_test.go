@@ -604,11 +604,8 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		roles, err := filepath.Abs(filepath.Join("..", "..", "roles"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := Default(root, roles)
+		// 기대값은 production과 같은 기본값 결정에서 얻는다(소스 checkout 경로를 고정하지 않는다).
+		want := Default(root, DefaultRoles(root))
 		if err != nil || !reflect.DeepEqual(got, want) || got.Limits.CompactionPercent != 50 || got.Limits.HumanWait != Duration(20*time.Minute) {
 			t.Fatalf("defaults for %s = %#v, %v", data, got, err)
 		}
