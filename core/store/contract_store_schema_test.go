@@ -37,6 +37,12 @@ func checkOpenSchemaCanonical(t *testing.T) {
 	}
 	defer s.Close()
 	assertCanonicalSeeds(t, s.db)
+	assertNoEventTriggers(t, s.db)
+}
+
+// §16 events insert: no JSON-parsing trigger may run on every event row.
+func assertNoEventTriggers(t *testing.T, db *sql.DB) {
+	inputCount(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='events'`, 0)
 }
 
 func assertCanonicalObjects(t *testing.T, db *sql.DB) {

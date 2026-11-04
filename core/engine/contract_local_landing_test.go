@@ -105,3 +105,36 @@ func bubblecaseLocalMainAncestryRetry(t *testing.T) {
 		t.Fatal("successful retry warned", f.log.String())
 	}
 }
+
+func caseLocalMainRepeatTick(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, bubblecaseLocalMainRepeatTick)
+}
+
+// §16 반복 판정: local main already equals the tracking head, so later ticks run no git judgment.
+func bubblecaseLocalMainRepeatTick(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.startAfter = f.clock.Now().Add(time.Hour)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	next := f.commit(map[string]string{"docs/change.md": "documentation\n"})
+	f.resetHead(f.base)
+	f.moveMain(next)
+	f.tick()
+	if f.head() != next || len(f.calls("AdvanceBranch")) != 1 {
+		t.Fatalf("fixture did not advance local main: %s", f.log.String())
+	}
+	judged := len(f.calls("IsAncestor"))
+	if judged != 1 {
+		t.Fatalf("fixture did not run the local main judgment: %d ancestry calls", judged)
+	}
+	for range 2 {
+		f.clock.advance(time.Minute)
+		f.e.Wake()
+		f.tick()
+	}
+	if got := len(f.calls("IsAncestor")); got != judged || len(f.calls("AdvanceBranch")) != 1 {
+		t.Fatalf("unchanged head repeated the local main judgment: ancestry %d -> %d, advance %d; %s", judged, got, len(f.calls("AdvanceBranch")), f.log.String())
+	}
+}

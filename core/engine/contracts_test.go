@@ -213,6 +213,7 @@ func TestLocalMain(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"LocalModeDirtyCheckoutDelaysAdvance", caseLocalModeDirtyCheckoutDelaysAdvance},
 		{"LocalMainAncestryRetry", caseLocalMainAncestryRetry},
+		{"LocalMainRepeatTick", caseLocalMainRepeatTick},
 	})
 }
 
