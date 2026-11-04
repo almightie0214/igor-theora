@@ -37,6 +37,7 @@ type attemptState struct {
 	findings                                  []agent.Finding
 	reviewDispositions                        []agent.Disposition
 	feedback, gateOutput                      string
+	checks                                    *candidateChecks
 	runID                                     int64
 	stage                                     string
 	gateReport                                gate.Report
@@ -360,6 +361,10 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 		return nil, fmt.Errorf("encode stage result: %w", err)
 	}
 	data, err = heldStageResult(data, a, cause)
+	if err != nil {
+		return nil, err
+	}
+	data, err = checksStageResult(data, a)
 	if err != nil {
 		return nil, err
 	}

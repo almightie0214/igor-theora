@@ -251,7 +251,7 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
 	candidateGate := candidateGateCheck(path, merged, compared)
 	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
-	report, skipped, combined, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
+	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
 	for _, command := range report.Commands[events.delivered:] {
 		events.write(command)
 	}
@@ -262,22 +262,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	if skipped != nil {
 		skippedText = fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", "))
 	}
-	type commandRecord struct {
-		Argv            []string `json:"argv"`
-		ExitCode        int      `json:"exit_code"`
-		StdoutTruncated bool     `json:"stdout_truncated"`
-		StderrTruncated bool     `json:"stderr_truncated"`
-		OutputEvent     int      `json:"output_event"`
-		Skipped         string   `json:"skipped,omitempty"`
-		Label           string   `json:"label,omitempty"`
-		ExpectFailure   bool     `json:"expect_failure,omitempty"`
-	}
-	commands := make([]commandRecord, 0, len(report.Commands))
-	for index, command := range report.Commands {
-		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
-			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped, Label: command.Label, ExpectFailure: command.ExpectFailure})
-	}
-	a.gateOutput = gate.Summary(report, a.runID, skippedText, runErr) + combinedChecksText(combined, report, a.runID)
+	a.gateOutput = gate.Summary(report, a.runID, skippedText, runErr)
 	a.gateReport = report
 	checksKey := ""
 	if candidateGate {
@@ -288,14 +273,13 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		}
 	}
 	a.result = struct {
-		ChecksKey      string            `json:"checks_key,omitempty"`
-		Commands       []commandRecord   `json:"commands"`
-		Passed         bool              `json:"passed"`
-		Output         string            `json:"output"`
-		Affected       any               `json:"affected,omitempty"`
-		Skipped        *gateSkipRecord   `json:"skipped,omitempty"`
-		CombinedChecks []gateCheckRecord `json:"combined_checks,omitempty"`
-	}{checksKey, commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped, combined}
+		ChecksKey string          `json:"checks_key,omitempty"`
+		Commands  []commandRecord `json:"commands"`
+		Passed    bool            `json:"passed"`
+		Output    string          `json:"output"`
+		Affected  any             `json:"affected,omitempty"`
+		Skipped   *gateSkipRecord `json:"skipped,omitempty"`
+	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -371,7 +355,8 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	}
 	a.packet.AssetManifest = a.assetManifest
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
-	a.packet.GateSummary, a.packet.ImplementerSummary = a.gateOutput, a.submit.Summary
+	a.packet.ChecksSummary, a.packet.ImplementerSummary = checkSummary(a.checks), a.submit.Summary
+	a.packet.TestsRun = a.submit.TestsRun
 	a.packet.PriorFindings, a.packet.Dispositions = a.findings, a.submit.Dispositions
 	if len(a.findings) > 0 && len(a.packet.Dispositions) == 0 {
 		a.packet.Dispositions = a.reviewDispositions

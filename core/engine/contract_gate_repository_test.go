@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -77,18 +78,6 @@ func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]s
 		report.Affected = append(report.Affected, pkg)
 	}
 	sort.Strings(report.Affected)
-	if opts.Plan != nil {
-		var extra []string
-		commands, extra = opts.Plan(report.Affected)
-		for _, pkg := range extra {
-			packages[pkg] = true
-		}
-		report.Affected = nil
-		for pkg := range packages {
-			report.Affected = append(report.Affected, pkg)
-		}
-		sort.Strings(report.Affected)
-	}
 	g.selected = append(g.selected, report.Affected)
 	report.Commands = append(report.Commands, gate.CommandResult{Argv: opts.Affected})
 	for _, argv := range commands {
@@ -130,16 +119,6 @@ func (g *repositoryPackagesGate) testPackages(command *gate.CommandResult, packa
 	command.StdoutTruncated = g.calls == 1 && g.truncated
 }
 
-// uncachedGateDefinition adds -count=1 for cases that need the gate to absorb -count=1 Task checks.
-func uncachedGateDefinition(t *testing.T) string {
-	definition := repositoryGate(t)
-	uncached := strings.Replace(definition, `"{affected}",`, `"{affected}","-count=1",`, 1)
-	if uncached == definition {
-		t.Fatalf("repository gate has no {affected} argument to make uncached: %s", definition)
-	}
-	return uncached
-}
-
 func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate, definition string) *fixture {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"go.mod": "module example.org/project\n", "theora.gate.json": definition})
@@ -171,8 +150,9 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		return writeSubmit("changed/a.go", "fixed\n"), nil
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		rows := runsAt(f.runs("t1"), "gate")
-		requireText(t, requestText(req), fmt.Sprintf("skipped 1 packages passed in gate run %d: ./quiet", rows[0].ID))
+		if strings.Contains(requestText(req), "skipped 1 packages") {
+			t.Error("a gate skip audit reached the reviewer packet")
+		}
 		return passReview(), nil
 	})
 	f.done()
@@ -195,6 +175,7 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 	if !reflect.DeepEqual(result.Skipped, wantSkip) {
 		t.Fatalf("skip audit=%+v want=%+v", result.Skipped, wantSkip)
 	}
+	requireText(t, rows[1].Result, fmt.Sprintf("skipped 1 packages passed in gate run %d: ./quiet", rows[0].ID))
 	raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-5", rows[1].ID))
 	if err != nil {
 		t.Fatal(err)
@@ -217,12 +198,12 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 	a := f.e.newAttempt(f.task("t1"), nil)
 	a.worktree, a.base = f.dir, f.base
 	a.candidate = f.commit(map[string]string{"quiet/a.go": "first\n", "changed/a.go": "first\n"})
-	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	a.candidate = f.commit(map[string]string{"changed/a.go": "fixed\n"})
 	if mode == "flags" || mode == "saved" {
-		writeGoDefaults(t, "-tags=changed", mode == "saved")
+		checkGoDefaults(t, writeGoDefaults(t, "-tags=changed", mode == "saved"), "-tags=changed")
 	}
 	root := f.dir
 	if mode == "root" {
@@ -231,7 +212,7 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 	}
-	_, skipped, _, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
+	_, skipped, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,9 +230,6 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 		bubble := func(t *testing.T) {
 			g := &repositoryPackagesGate{truncated: mode == "truncated"}
 			definition := repositoryGate(t)
-			if mode == "new_check" {
-				definition = uncachedGateDefinition(t)
-			}
 			f := repositoryGateFixture(t, g, definition)
 			a := f.e.newAttempt(f.task("t1"), nil)
 			a.task.Attempt = 1
@@ -270,6 +248,10 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 			if mode == "non_go" {
 				files["input.json"] = "{}\n"
 			}
+			if mode == "new_check" {
+				// A changed Task check changes only the candidate checks, never the gate's package reuse.
+				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-timeout=45m"}}
+			}
 			a.candidate, a.round = f.commit(files), 2
 			if mode == "new_attempt" || mode == "restart" {
 				if mode == "restart" {
@@ -282,14 +264,15 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 				next.worktree, next.base, next.candidate, next.round = a.worktree, a.base, a.candidate, 2
 				a = next
 			}
-			if mode == "new_check" {
-				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-count=1", "-timeout=45m"}}
-			}
 			if err := recordedRepositoryGate(f, a, mode == "merged"); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{"./changed", "./failed", "./missing", "./quiet", "./reverse"}
-			if !reflect.DeepEqual(g.selected[1], want) || strings.Contains(a.gateOutput, "skipped 1 packages") {
+			// The gate reuses only packages its own candidate run passed; a changed Task check never widens it.
+			if mode == "new_check" {
+				want = []string{"./changed", "./failed", "./missing", "./reverse"}
+			}
+			if !reflect.DeepEqual(g.selected[1], want) {
 				t.Fatalf("unsafe reuse at %s: %v %s", mode, g.selected, a.gateOutput)
 			}
 			if mode == "merged" && a.priorGate != first {
@@ -297,6 +280,45 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 			}
 		}
 		t.Run(mode, func(t *testing.T) { synctest.Test(t, bubble) })
+	}
+}
+
+func isolateGoDefaults(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(name, home)
+	}
+	t.Setenv("GOFLAGS", "")
+}
+
+func writeGoDefaults(t *testing.T, flags string, saved bool) string {
+	if !saved {
+		t.Setenv("GOFLAGS", flags)
+		return ""
+	}
+	isolateGoDefaults(t)
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(dir, "go", "env")
+	if err := os.MkdirAll(filepath.Dir(settings), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte("GOFLAGS="+flags+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
+func checkGoDefaults(t *testing.T, settings, flags string) {
+	if settings == "" {
+		requireText(t, strings.Join(gate.Environment(nil), "\n"), "GOFLAGS="+flags)
+		return
+	}
+	data, err := os.ReadFile(settings)
+	if err != nil || string(data) != "GOFLAGS="+flags+"\n" || os.Getenv("GOFLAGS") != "" {
+		t.Fatal("saved defaults or environment changed", string(data), err)
 	}
 }
 

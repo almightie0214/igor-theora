@@ -91,6 +91,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 		t.Run(stage, fixtureBubble(func(t *testing.T) {
 			f := flowFixture(t)
 			f.deps.Limits.MaxFixRounds = 2
+			// The gate runs after a passing review, so the gate case passes review and fails in the gate.
 			if stage == "gate" {
 				f.setGate(gateArgs("fail"))
 			}
@@ -107,6 +108,9 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 				if id := flowRequestID(req); id != 0 {
 					requireText(t, requestText(req), stage+map[string]string{"gate": "_failed", "review": "_rejected"}[stage])
 					return response(attemptAdviceReply(id, "continue")), nil
+				}
+				if stage == "gate" {
+					return passReview(), nil
 				}
 				if n%2 == 1 {
 					return rejectReview(1), nil

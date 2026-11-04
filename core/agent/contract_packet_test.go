@@ -14,6 +14,7 @@ func TestPacket(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"PacketLayout", checkPacketLayout},
+		{"ReviewEvidence", checkPacketReviewEvidence},
 		{"AssetManifest", checkPacketAssets},
 		{"TaskChecks", checkPacketTaskChecks},
 		{"AdjacentChecks", checkPacketAdjacentChecks},
@@ -84,12 +85,13 @@ func checkPacketLayout(t *testing.T) {
 		}
 	}
 	in.Role, in.Round = "reviewer", 2
-	in.CandidateCommit, in.DiffStat, in.GateSummary = "candidate456", "x.go | 3 ++-", "gate passed"
+	in.CandidateCommit, in.DiffStat, in.ChecksSummary = "candidate456", "x.go | 3 ++-", "candidate checks passed\n"
+	in.TestsRun = []string{"go test ./core/agent -run '^TestPacket$'", "go vet ./core/agent"}
 	in.ImplementerSummary, in.OutsideTouches = "all complete", []string{"outside.go"}
 	in.PriorFindings = in.Previous.Findings
 	in.Dispositions = []Disposition{{Finding: 1, Action: "rejected", Reason: "evidence here"}}
 	packet = BuildPacket(in)
-	for _, want := range []string{"base123..candidate456", "x.go | 3 ++-", "gate passed", "# Changes outside declared touches", "outside.go", "# Implementer claims", "all complete", "검증 대상이지 사실이 아니다", "# Prior findings", "1. {", "1. rejected", "evidence here", "해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.", "submit_review"} {
+	for _, want := range []string{"base123..candidate456", "x.go | 3 ++-", "# Changes outside declared touches", "outside.go", "# Implementer claims", "all complete", "검증 대상이지 사실이 아니다", "# Prior findings", "1. {", "1. rejected", "evidence here", "해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.", "submit_review"} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("reviewer packet missing %q: %s", want, packet)
 		}
@@ -107,6 +109,35 @@ func checkPacketLayout(t *testing.T) {
 		if !strings.Contains(round, want) {
 			t.Errorf("round message missing %q: %s", want, round)
 		}
+	}
+}
+
+func checkPacketReviewEvidence(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, checks, wantChecks, wantTests string
+		tests                               []string
+	}{
+		{"with results", "candidate checks passed\n", "Candidate checks:\ncandidate checks passed\n", "# Implementer tests_run\n\n- go test ./core/agent -run '^TestPacket$'\n- go vet ./core/agent\n", []string{"go test ./core/agent -run '^TestPacket$'", "go vet ./core/agent"}},
+		{"empty", "", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n", "# Implementer tests_run\n\n(없음)\n", nil},
+		{"blank", " \n\t", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n", "# Implementer tests_run\n\n(없음)\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			packet := BuildPacket(PacketInput{
+				Role: "reviewer", ChecksSummary: tc.checks, TestsRun: tc.tests,
+				ImplementerSummary: "all complete", Previous: &PreviousAttempt{GateOutput: "old gate evidence"},
+			})
+			for _, want := range []string{tc.wantChecks, tc.wantTests} {
+				if !strings.Contains(packet, want) {
+					t.Errorf("review evidence missing %q: %s", want, packet)
+				}
+			}
+			for _, absent := range []string{"Gate results:", "Last gate output:", "old gate evidence", "gate 결과"} {
+				if strings.Contains(packet, absent) {
+					t.Errorf("review packet has gate evidence %q: %s", absent, packet)
+				}
+			}
+		})
 	}
 }
 
@@ -164,6 +195,7 @@ func checkPacketAdjacentChecks(t *testing.T) {
 		{"review", "reviewer", false},
 		{"without gate", "reviewer", true},
 		{"implement", "implementer", false},
+		{"implement without gate", "implementer", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			packet := BuildPacket(PacketInput{
@@ -174,13 +206,12 @@ func checkPacketAdjacentChecks(t *testing.T) {
 					{File: "z.go", Rule: "2a", Reason: "missing check"},
 				},
 			})
-			heading := "Adjacent base checks:"
-			if tc.absent {
-				heading += " (gate 없음: 실행하지 않음)"
-			}
-			want := heading + "\n- x.go: [\"go\",\"test\",\"./x\"]\n"
+			want := "Adjacent base checks:\n- x.go: [\"go\",\"test\",\"./x\"]\n"
 			if tc.role == "reviewer" && !strings.Contains(packet, want) {
 				t.Fatalf("missing adjacent repository checks %q:\n%s", want, packet)
+			}
+			if strings.Contains(packet, "gate 없음: 실행하지 않음") {
+				t.Fatalf("gate absence suppresses candidate checks:\n%s", packet)
 			}
 			if tc.role == "implementer" && strings.Contains(packet, "Adjacent base checks:") {
 				t.Fatalf("review-only checks in implementer packet:\n%s", packet)
@@ -247,19 +278,20 @@ func checkPacketTaskChecks(t *testing.T) {
 			checksLine := "Task checks:\n"
 			if scenario.absent {
 				gateLine = "(없음: theora.gate.json이 base에 없다)\n"
-				checksLine = "Task checks: (gate 없음: 실행하지 않음)\n"
 			}
 			want := "Gate commands:\n" + gateLine + "\n" + checksLine +
 				"- [\"go\",\"test\",\"./core/engine\",\"-run\",\"TestGateTaskChecks\",\"-count=1\"]\n"
-			note := "Task checks는 요구 argv다. 같은 후보의 포함 가능한 Go 검사는 gate의 실제 명령으로 충족될 수 있다. 실행·충족 여부는 Gate results의 실제 명령과 read_output 원문 근거에 대조하며, 원래 argv가 별도로 실행됐다고 간주하지 않는다.\n"
-			if !scenario.absent {
-				want += note
-			}
+			want += map[bool]string{
+				true:  "Task checks는 엔진이 이 후보에서 리뷰 전에 실행하므로 직접 돌리지 않아도 된다. 프로젝트 gate는 리뷰 PASS 뒤에 실행된다.\n",
+				false: "Task checks는 엔진이 이 후보에서 리뷰 전에 실행한다. 아래 Candidate checks가 그 결과다. 프로젝트 gate는 리뷰 PASS 뒤에 실행된다.\n",
+			}[scenario.role != "reviewer"]
 			if !strings.Contains(packet, want) {
 				t.Errorf("packet missing repository checks %q:\n%s", want, packet)
 			}
-			if scenario.absent && strings.Contains(packet, note) {
-				t.Errorf("absent gate offers task check satisfaction:\n%s", packet)
+			for _, absent := range []string{"gate 없음: 실행하지 않음", "Gate results:", "실제 명령으로 충족될 수 있다"} {
+				if strings.Contains(packet, absent) {
+					t.Errorf("packet has obsolete check execution %q:\n%s", absent, packet)
+				}
 			}
 		})
 	}
@@ -293,7 +325,8 @@ func checkCausePacketBoundary(t *testing.T) {
 		Dispositions:  []Disposition{{Finding: 1, Action: "fixed", Reason: "moved guard", Cause: "owner lacked guard"}, {Finding: 2, Action: "rejected", Reason: "documented exception"}},
 		Cause:         []int{1}, OutsideAllowed: []string{"core/agent/other.go"},
 		Adjacent: []Adjacent{{File: "core/agent/other.go", Rule: "2b", Reason: "required declaration"}},
-		Branch:   "excluded-branch", GateSummary: "excluded-gate-result", ImplementerSummary: "excluded-claims",
+		Branch:   "excluded-branch", ChecksSummary: "excluded-check-result", ImplementerSummary: "excluded-claims",
+		TestsRun:     []string{"excluded-test-command"},
 		Dependencies: []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
 		GateCommands: [][]string{{"excluded-gate-command"}},
 		Previous:     &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
@@ -311,7 +344,7 @@ func checkCausePacketBoundary(t *testing.T) {
 			t.Errorf("cause packet missing %q: %s", want, packet)
 		}
 	}
-	for _, absent := range []string{"excluded-", "blocking이다", "reraises", "submit_review", "각 이전 finding", "# Finish", "# Implementer claims", "# Repository"} {
+	for _, absent := range []string{"excluded-", "blocking이다", "reraises", "submit_review", "각 이전 finding", "# Finish", "# Implementer claims", "# Repository", "Candidate checks", "# Implementer tests_run"} {
 		if strings.Contains(packet, absent) {
 			t.Errorf("cause packet leaked general review input %q: %s", absent, packet)
 		}

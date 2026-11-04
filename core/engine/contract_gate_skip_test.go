@@ -78,17 +78,19 @@ func caseGateSkipPlan(t *testing.T) {
 	}
 }
 
+// Task checks never reach the gate: its package reuse and commands depend only on the definition.
 type taskCheckPackagesGate struct {
+	calls    int
 	commands [][]string
 	opts     gate.Options
 }
 
 func (g *taskCheckPackagesGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	g.calls++
 	g.commands, g.opts = commands, opts
-	return gate.Report{Affected: []string{"./passed", "./missing"}, Commands: []gate.CommandResult{
+	return gate.Report{Affected: []string{"./passed", "./missing"}, Passed: true, Commands: []gate.CommandResult{
 		{Argv: []string{"select"}},
 		{Argv: []string{"go", "test", "./passed", "./missing"}, Stdout: []byte("ok example.org/project/passed 0.01s\n? example.org/project/missing [no test files]\n")},
-		{Argv: []string{"go", "test", "./check"}, ExitCode: 1, Stdout: []byte("ok example.org/project/missing 0.01s\nFAIL example.org/project/check 0.01s\n")},
 	}}, nil
 }
 
@@ -107,17 +109,20 @@ func bubblecheckTaskCheckPackages(t *testing.T) {
 	f.e.deps.Gate = g
 	a := &attemptState{task: f.task("t1"), worktree: f.dir, base: f.base, candidate: first}
 	a.task.Checks = [][]string{{"go", "test", "./check"}}
-	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	a.candidate = f.commit(map[string]string{"b.go": "next\n"})
-	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(g.opts.ChangedFiles, []string{"b.go"}) || !reflect.DeepEqual(g.opts.Packages, []string{"./missing"}) {
-		t.Fatalf("checks changed package reuse: %+v", g.opts)
+	if !reflect.DeepEqual(g.opts.ChangedFiles, []string{"b.go"}) {
+		t.Fatalf("candidate checks changed gate package reuse: %+v", g.opts)
 	}
-	if !reflect.DeepEqual(g.commands, [][]string{{"go", "test", "{affected}"}, {"go", "test", "./check"}}) {
-		t.Fatal("task checks were not appended", g.commands)
+	if !reflect.DeepEqual(g.commands, [][]string{{"go", "test", "{affected}"}}) {
+		t.Fatal("candidate checks were appended to the gate", g.commands)
+	}
+	if g.calls != 2 {
+		t.Fatal("gate calls", g.calls)
 	}
 }

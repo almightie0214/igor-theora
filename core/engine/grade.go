@@ -112,25 +112,14 @@ func (e *Engine) gradePacket(ctx context.Context, a *attemptState) error {
 	}
 	a.submit = &agent.Submit{}
 	for _, run := range runs {
-		if run.Status != "succeeded" {
+		if run.Status != "succeeded" || run.Stage != "implement" {
 			continue
 		}
-		switch run.Stage {
-		case "implement":
-			var submit agent.Submit
-			if err := json.Unmarshal([]byte(run.Result), &submit); err != nil {
-				return err
-			}
-			a.submit = &submit
-		case "gate":
-			var result struct {
-				Output string `json:"output"`
-			}
-			if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
-				return err
-			}
-			a.gateOutput = result.Output
+		var submit agent.Submit
+		if err := json.Unmarshal([]byte(run.Result), &submit); err != nil {
+			return err
 		}
+		a.submit = &submit
 	}
 	a.submit.Dispositions = nil
 	if err := loadAssetCapture(a, runs); err != nil {

@@ -29,8 +29,7 @@ type Options struct {
 	Env            map[string]string
 	Affected       []string
 	ChangedFiles   []string
-	Packages       []string                              // Always added after affected selection; ignored by All.
-	Plan           func([]string) ([][]string, []string) // After selection, replaces commands and adds packages; additions ignored by All.
+	Packages       []string // Always added after affected selection; ignored by All.
 	All            bool
 	LowIntegrity   bool // Windows Low token; other platforms reject execution.
 	Stdin          string
@@ -206,14 +205,6 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	}
 	if err := selectAffected(ctx, dir, commands, opts, &report, steps); err != nil {
 		return report, err
-	}
-	if opts.Plan != nil {
-		var packages []string
-		commands, packages = opts.Plan(report.Affected)
-		if !opts.All {
-			report.Affected = addPackages(report.Affected, packages)
-		}
-		steps = len(commands) + len(report.Commands)
 	}
 	for i, argv := range commands {
 		var command CommandOptions

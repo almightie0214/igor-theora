@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -12,67 +11,37 @@ import (
 )
 
 // A command failure still returns the report the caller records; a load or selection error does not.
-func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (report gate.Report, skipped *gateSkipRecord, combined []gateCheckRecord, err error) {
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (report gate.Report, skipped *gateSkipRecord, err error) {
 	definition, err := e.loadGate(ctx, commit)
 	if err != nil {
-		return gate.Report{}, nil, nil, err
+		return gate.Report{}, nil, err
 	}
 	var opts gate.Options
 	opts, skipped, err = e.gateOptions(ctx, a, path, definition, compared, candidateGate)
 	if err != nil {
-		return gate.Report{}, nil, nil, err
+		return gate.Report{}, nil, err
 	}
 	opts.Observe = observe
 	opts.Env = make(map[string]string)
 	if dir := e.runTemp(a.runID, "gate"); dir != "" {
 		if err := os.MkdirAll(dir, 0700); err != nil {
-			return gate.Report{}, nil, nil, fmt.Errorf("create gate run temp: %w", err)
+			return gate.Report{}, nil, fmt.Errorf("create gate run temp: %w", err)
 		}
 		defer e.removeRunTemp(dir)
 		for _, key := range []string{"TMP", "TEMP", "TMPDIR"} {
 			opts.Env[key] = dir
 		}
 	}
-	var commands [][]string
-	if candidateGate {
-		var basePath string
-		commands, basePath, err = e.gateBaseCommands(ctx, a, &opts)
-		if basePath != "" {
-			defer func() {
-				err = errors.Join(err, e.removeGateBase(ctx, basePath))
-				if err != nil {
-					report.Passed = false
-				}
-			}()
-		}
-		if err != nil {
-			return gate.Report{}, nil, nil, err
-		}
-	}
-	prefix := len(commands)
-	commands = append(commands, definition.Commands...)
-	module := ""
-	if candidateGate {
-		fileCommands := append([][]string(nil), commands...)
-		commands = append(commands, a.task.Checks...)
-		opts.Plan = func(selected []string) ([][]string, []string) {
-			extra := gate.Options{Env: opts.Env}
-			var checks [][]string
-			checks, combined, module = e.planGateChecks(ctx, a, path, definition.Commands, &extra, prefix, selected)
-			planned := append(append([][]string(nil), fileCommands...), checks...)
-			return planned, extra.Packages
-		}
-	}
+	commands := definition.Commands
 	defaultsKnown := goDefaultsKnown(opts)
 	report, err = e.deps.Gate.Run(ctx, path, commands, opts)
-	err = errors.Join(err, finishCombinedChecks(report, combined, module, err))
 	if err != nil {
 		report.Passed = false
 	}
 	if candidateGate && a.candidate != a.base {
-		a.priorGate = candidateGateReport(a, path, definition, prefix, report, defaultsKnown)
+		a.priorGate = candidateGateReport(a, path, definition, 0, report, defaultsKnown)
 	}
-	return report, gateSkipped(skipped, report), combined, err
+	return report, gateSkipped(skipped, report), err
 }
 
 func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, compared []string, candidateGate bool) (gate.Options, *gateSkipRecord, error) {

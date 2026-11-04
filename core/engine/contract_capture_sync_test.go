@@ -35,15 +35,19 @@ func bubblecaseCaptureSyncSkipsMergedGate(t *testing.T) {
 			t.Fatalf("no synced result: %+v", captures)
 		}
 		requireText(t, req.Items[0].Text, "Diff: "+head+".."+value.Synced.Candidate)
-		gates := runsAt(f.runs("t1"), "gate")
-		if len(gates) != 1 || gates[0].CandidateCommit != value.Synced.Candidate || gates[0].Status != "succeeded" {
-			t.Fatal("final tree not gated")
+		// The candidate checks and the review run on the synced candidate before its gate.
+		if reviews := runsAt(f.runs("t1"), "review"); len(reviews) != 1 || reviews[0].CandidateCommit != value.Synced.Candidate {
+			t.Fatal("final tree not reviewed")
 		}
 		return passReview(), nil
 	})
 	f.done()
 	if len(g.trees) != 0 {
 		t.Fatal("merge tree gate opened")
+	}
+	gates := runsAt(f.runs("t1"), "gate")
+	if len(gates) != 1 || gates[0].Status != "succeeded" {
+		t.Fatalf("candidate gate did not run after review: %+v", gates)
 	}
 	run := runsAt(f.runs("t1"), "capture")[0]
 	var value attemptRunResult

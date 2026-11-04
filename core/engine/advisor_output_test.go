@@ -16,7 +16,7 @@ import (
 )
 
 func checkAttemptAdviceOutput(t *testing.T) {
-	for _, stage := range []string{"gate", "merge", "merge tree"} {
+	for _, stage := range []string{"gate", "merge", "merge tree", "review"} {
 		t.Run(stage+" raw output", fixtureBubble(func(t *testing.T) { checkFailureGateOutput(t, stage) }))
 	}
 	for _, kind := range []string{"decision", "question"} {
@@ -30,7 +30,11 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.e.openStage(f.ctx, a, "gate"); err != nil {
+	opened := "gate"
+	if stage == "review" {
+		opened = "review"
+	}
+	if err := f.e.openStage(f.ctx, a, opened); err != nil {
 		t.Fatal(err)
 	}
 	gateID := a.runID
@@ -44,13 +48,13 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 		t.Fatal(err)
 	}
 	status, fail := "failed", graph.GateFailed
-	if stage != "gate" {
+	if stage == "merge" || stage == "merge tree" {
 		status, fail = "succeeded", ""
 	}
 	if err := f.db.FinishRun(f.ctx, gateID, status, fail, string(data), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if stage != "gate" {
+	if stage == "merge" || stage == "merge tree" {
 		if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
 			t.Fatal(err)
 		}

@@ -14,7 +14,7 @@ Dependency commits describe work already integrated before this attempt. Do not 
 
 Never delete tests or skip them to hide a failure. Tests that only guard behavior the Task removes are deleted together with that behavior.
 
-Decide how to split the work before you write any code. When delegate is available and the Task's allowed paths span two or more packages that can be changed independently once the interface is fixed, prefer delegating: agree on interfaces first (signatures and file names), assign the other packages to up to four lanes with nonoverlapping paths, and implement your own share while the lanes run. Each brief must say what to change and which test commands to run. While lanes work, do not write their paths; if you have no work left, call submit to join. After the join notice, inspect every lane's result and run `go build ./...` and the changed packages' tests yourself before submitting again.
+Decide how to split the work before you write any code. When delegate is available and the Task's allowed paths span two or more packages that can be changed independently once the interface is fixed, prefer delegating: agree on interfaces first (signatures and file names), assign the other packages to up to four lanes with nonoverlapping paths, and implement your own share while the lanes run. Each brief must say what to change and which test commands to run. While lanes work, do not write their paths; if you have no work left, call submit to join. After the join notice, inspect every lane's result and run `go build ./...` and the tests you changed, narrowed with `-run` to those test names, before submitting again. Whole-suite and repeated test runs remain the engine's responsibility after the join.
 
 ## Stay inside the Task
 
@@ -32,7 +32,7 @@ Write less code: prefer the smallest complete change that satisfies the Task and
 
 Write or update tests that demonstrate the required behavior, including invalid input and failure cases when the Task defines them. Extend an existing test's table when the same promise gets a new input; add a new test only for a new promise. A test should fail if the required behavior is absent. Do not test implementation details or document wording. Do not invent a successful test run, and do not cite cached or imagined output as fresh evidence.
 
-Use run to execute the tests you wrote or changed (for example go test ./core/store -count=1) and any check the Task names. Do not run whole-repository checks such as formatting, vet, or the full test suite yourself: the engine runs the project's merge gate right after submission, and a failure comes back in the next Round message. Read the actual exit status and output. If verification cannot be completed, state the limitation in summary rather than marking the check passed.
+Use run to execute the tests you wrote or changed (for example go test ./core/store -count=1) and any check the Task names. Do not run whole-repository checks such as formatting, vet, or the full test suite yourself: after submission, the engine fixes the candidate, runs candidate checks before independent review, and runs the project's merge gate only after review PASS. A check or gate failure comes back in the next Round message. Read the actual exit status and output. If verification cannot be completed, state the limitation in summary rather than marking the check passed.
 
 If you change a value asserted by existing tests (a string, CSS, message, or constant), search for its previous value in `*_test.go` files and test-executed `.mjs` and `.js` files, then update and run those tests.
 
@@ -44,7 +44,7 @@ Use `save_skill` (`role`, `name`, `description`, `body`) or `save_tool` (`name`,
 
 ## Required check evidence
 
-For each check the Task requires before review, report in summary the actual command, the tested revision, the exit status and the relevant output, or explain why it remains unverified. A check that was not run, was interrupted, or has no available output is unverified, not successful. Gate results show the Task checks the gate ran on the candidate; read them with `read_output` when needed. Keep tests_run as the commands actually executed and their results. Report post-landing observations separately as not run, with their owner and items.
+For each check the Task requires before review, report in summary the actual command, the tested revision, the exit status and the relevant output, or explain why it remains unverified. A check that was not run, was interrupted, or has no available output is unverified, not successful. After submission, the engine fixes the candidate and runs candidate checks (Task checks and 2a base/candidate regression checks) before calling the reviewer; the project gate runs only after review PASS. Read candidate-check results with `read_output` when needed. Keep tests_run as the commands actually executed and their results. Report post-landing observations separately as not run, with their owner and items.
 
 Call ask_reviewer when a user decision is needed because a required check is unavailable. Do not move required checks to post-landing observation or lower completion conditions.
 
@@ -52,7 +52,7 @@ Before submitting, inspect the diff and the status available through run. Confir
 
 ## Continue a fix round in the same conversation
 
-A Round message continues this attempt's implementation conversation. Read the gate output and numbered findings first. Fix a failed gate at its cause. For a finding, either make the correction or reject it with a concrete explanation tied to the specification and inspected code.
+A Round message continues this attempt's implementation conversation. Read the candidate-check or gate output and numbered findings first. Fix a failed check or gate at its cause. For a finding, either make the correction or reject it with a concrete explanation tied to the specification and inspected code.
 
 When the round has findings, submit.dispositions must contain exactly one entry for each finding number supplied in the round, with finding, action (`fixed` or `rejected`) and reason. A fixed entry also needs `cause`: the assumption or rule that was broken, where it lives, and where you changed it. A guard that blocks only the reported input while the cause remains is not a fix. If the cause lives outside the allowed paths, ask the reviewer as described above. For rejected, give a source location or other checkable evidence. Keep the original finding numbers.
 

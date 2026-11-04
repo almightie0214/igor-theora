@@ -29,7 +29,7 @@ func bubbleCaseHappyPathSingleTask(t *testing.T) {
 		t.Fatalf("want six stages, got %+v", runs)
 	}
 	events := 0
-	for i, stage := range []string{"prepare", "implement", "capture", "gate", "review", "merge"} {
+	for i, stage := range []string{"prepare", "implement", "capture", "review", "gate", "merge"} {
 		if runs[i].Stage != stage || runs[i].Status != "succeeded" {
 			t.Errorf("run %d: %+v", i, runs[i])
 		}

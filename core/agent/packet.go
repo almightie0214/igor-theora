@@ -12,7 +12,8 @@ type PacketInput struct {
 	Role, GoalTitle, GoalSpec, TaskID, TaskTitle, TaskSpec string
 	GoalDesign                                             string
 	BaseCommit, Branch, CandidateCommit                    string
-	DiffStat, GateSummary, ImplementerSummary              string
+	DiffStat, ChecksSummary, ImplementerSummary            string
+	TestsRun                                               []string
 	Decisions, AssetManifest                               string
 	DecisionAttempt                                        int
 	Dependencies                                           []PacketDependency
@@ -72,7 +73,10 @@ func BuildPacket(in PacketInput) string {
 	if p := in.Previous; p != nil {
 		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n", p.Failure, p.Summary)
 		fmt.Fprintf(&b, "\nSalvage patch (input only; do not apply automatically):\n%s\n", packetPatch(p.SalvagePatch))
-		fmt.Fprintf(&b, "\nLast gate output:\n%s\n\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n", p.GateOutput)
+		if in.Role != "reviewer" {
+			fmt.Fprintf(&b, "\nLast gate output:\n%s\n", p.GateOutput)
+		}
+		b.WriteString("\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n")
 		writeFindings(&b, p.Findings)
 	}
 	if in.Role == "reviewer" {
@@ -95,19 +99,16 @@ func BuildPacket(in PacketInput) string {
 func writePacketGate(b *strings.Builder, in PacketInput) PacketInput {
 	if in.GateAbsent {
 		b.WriteString("(없음: theora.gate.json이 base에 없다)\n")
-		in.GateSummary = "theora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다."
 	} else {
 		writeCommands(b, in.GateCommands)
 	}
 	if len(in.TaskChecks) > 0 {
-		b.WriteString("\nTask checks:")
-		if in.GateAbsent {
-			b.WriteString(" (gate 없음: 실행하지 않음)")
-		}
-		b.WriteByte('\n')
+		b.WriteString("\nTask checks:\n")
 		writeCommands(b, in.TaskChecks)
-		if !in.GateAbsent {
-			b.WriteString("Task checks는 요구 argv다. 같은 후보의 포함 가능한 Go 검사는 gate의 실제 명령으로 충족될 수 있다. 실행·충족 여부는 Gate results의 실제 명령과 read_output 원문 근거에 대조하며, 원래 argv가 별도로 실행됐다고 간주하지 않는다.\n")
+		if in.Role == "reviewer" {
+			b.WriteString("Task checks는 엔진이 이 후보에서 리뷰 전에 실행한다. 아래 Candidate checks가 그 결과다. 프로젝트 gate는 리뷰 PASS 뒤에 실행된다.\n")
+		} else {
+			b.WriteString("Task checks는 엔진이 이 후보에서 리뷰 전에 실행하므로 직접 돌리지 않아도 된다. 프로젝트 gate는 리뷰 PASS 뒤에 실행된다.\n")
 		}
 	}
 	if in.Role == "reviewer" {
@@ -126,11 +127,7 @@ func writeAdjacentChecks(b *strings.Builder, in PacketInput) {
 	if len(entries) == 0 {
 		return
 	}
-	b.WriteString("\nAdjacent base checks:")
-	if in.GateAbsent {
-		b.WriteString(" (gate 없음: 실행하지 않음)")
-	}
-	b.WriteByte('\n')
+	b.WriteString("\nAdjacent base checks:\n")
 	for _, entry := range entries {
 		data, _ := json.Marshal(entry.Check)
 		fmt.Fprintf(b, "- %s: %s\n", entry.File, data)
@@ -138,7 +135,12 @@ func writeAdjacentChecks(b *strings.Builder, in PacketInput) {
 }
 
 func writeReviewDiff(b *strings.Builder, in PacketInput) {
-	fmt.Fprintf(b, "\nDiff: %s..%s\nDiff statistics:\n%s\n\nGate results:\n%s\n", in.BaseCommit, in.CandidateCommit, in.DiffStat, in.GateSummary)
+	fmt.Fprintf(b, "\nDiff: %s..%s\nDiff statistics:\n%s\n\nCandidate checks:\n", in.BaseCommit, in.CandidateCommit, in.DiffStat)
+	if strings.TrimSpace(in.ChecksSummary) == "" {
+		b.WriteString("(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n")
+	} else {
+		b.WriteString(in.ChecksSummary)
+	}
 	if in.SyncReview != "" {
 		fmt.Fprintf(b, "\n# Main synchronization review\n\n%s\n", in.SyncReview)
 	}
@@ -235,7 +237,7 @@ func adjacentProduction(file string, entries []Adjacent) bool {
 
 func writeGoalContext(b *strings.Builder, in PacketInput) {
 	if in.Role == "reviewer" && in.UnchangedFix {
-		b.WriteString("이 fix Task는 변경 없이 제출됐다. 착륙 gate 실패가 재현되지 않았는지(이 Task의 gate 결과), 또는 rejected 사유가 맞는지 판정한다\n\n")
+		b.WriteString("이 fix Task는 변경 없이 제출됐다. 착륙 gate 실패가 재현되지 않았는지(이 Task의 후보 전용 검사 결과), 또는 rejected 사유가 맞는지 판정한다\n\n")
 	}
 	fmt.Fprintf(b, "# Goal\n\n%s\n\n%s\n", in.GoalTitle, in.GoalSpec)
 	if in.GoalDesign != "" {
@@ -270,12 +272,24 @@ func writeFindings(b *strings.Builder, findings []Finding) {
 }
 
 func writeReviewContext(b *strings.Builder, in PacketInput) {
-	fmt.Fprintf(b, "\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, gate 결과에 대조하라.\n\n%s\n", in.ImplementerSummary)
+	fmt.Fprintf(b, "\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, Candidate checks에 대조하라.\n\n%s\n", in.ImplementerSummary)
+	fmt.Fprintf(b, "\n# Implementer tests_run\n\n%s", testsRunText(in.TestsRun))
 	if in.Round < 2 && len(in.PriorFindings) == 0 {
 		return
 	}
 	writePriorContext(b, in)
 	b.WriteString("\n해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.\n")
+}
+
+func testsRunText(tests []string) string {
+	if len(tests) == 0 {
+		return "(없음)\n"
+	}
+	var b strings.Builder
+	for _, test := range tests {
+		fmt.Fprintf(&b, "- %s\n", test)
+	}
+	return b.String()
 }
 
 func writePriorContext(b *strings.Builder, in PacketInput) {

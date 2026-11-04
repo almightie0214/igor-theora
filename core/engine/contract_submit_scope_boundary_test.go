@@ -81,7 +81,15 @@ func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
 	}
 	checkScopeRecords(t, f, tc.file, adjacent)
 	if len(tc.check) > 0 {
-		requireText(t, runsAt(f.runs("t1"), "gate")[0].Result, `"label":"[base]"`, `"label":"[candidate]"`)
+		// The declared 2a regression pair runs in the review stage before its reviewer.
+		reviews := runsAt(f.runs("t1"), "review")
+		if len(reviews) != 1 {
+			t.Fatal("candidate checks did not run in the review stage", reviews)
+		}
+		requireText(t, reviews[0].Result, `"label":"[base]"`, `"label":"[candidate]"`)
+		if strings.Contains(runsAt(f.runs("t1"), "gate")[0].Result, `"label":"[base]"`) {
+			t.Fatal("candidate checks leaked into the gate")
+		}
 	}
 }
 

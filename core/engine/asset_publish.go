@@ -91,7 +91,7 @@ func loadAssetCapture(a *attemptState, runs []store.Run) error {
 	return nil
 }
 
-// An unchanged capture may skip gate and review only when the merged-tree gate and its review passed on this candidate.
+// An unchanged capture may skip review and gate only when that candidate's checks and review passed and its gate succeeded.
 func unchangedMergedFix(runs []store.Run) bool {
 	capture := runs[len(runs)-1]
 	var value struct {
@@ -99,7 +99,7 @@ func unchangedMergedFix(runs []store.Run) bool {
 		Unchanged bool   `json:"unchanged"`
 		Skipped   string `json:"skipped"`
 	}
-	if json.Unmarshal([]byte(capture.Result), &value) != nil || !value.Unchanged || value.Skipped != "gate_review_unchanged_after_merged_gate" || value.Candidate != capture.CandidateCommit {
+	if json.Unmarshal([]byte(capture.Result), &value) != nil || !value.Unchanged || value.Skipped != "checks_review_unchanged_after_merged_gate" || value.Candidate != capture.CandidateCommit {
 		return false
 	}
 	for i := len(runs) - 2; i >= 0; i-- {

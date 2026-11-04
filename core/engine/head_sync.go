@@ -115,47 +115,15 @@ func succeededCandidate(runs []store.Run, candidate string) bool {
 	return successfulCandidate(runs, candidate) != nil
 }
 
-func successfulCandidate(runs []store.Run, candidate string, checksKey ...string) *store.Run {
+// A successful candidate gate on that candidate; the merged-tree gate belongs to the integration worktree, not the Task.
+func successfulCandidate(runs []store.Run, candidate string) *store.Run {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := &runs[i]
 		if run.Stage == "gate" && !integrationGate(*run) && run.Status == "succeeded" && run.CandidateCommit == candidate {
-			if len(checksKey) == 0 {
-				return run
-			}
-			var value struct {
-				ChecksKey string `json:"checks_key"`
-			}
-			if json.Unmarshal([]byte(run.Result), &value) == nil && value.ChecksKey == checksKey[0] {
-				return run
-			}
+			return run
 		}
 	}
 	return nil
-}
-
-func (e *Engine) candidatePassed(ctx context.Context, a *attemptState) (bool, error) {
-	return e.candidateChecksPassed(ctx, a, a.candidate)
-}
-
-func (e *Engine) candidateChecksPassed(ctx context.Context, a *attemptState, candidate string) (bool, error) {
-	key, err := candidateChecksKey(a)
-	if err != nil {
-		return false, err
-	}
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	if err != nil {
-		return false, err
-	}
-	run := successfulCandidate(runs, candidate, key)
-	if run == nil {
-		return false, nil
-	}
-	var value struct{ Output string }
-	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
-		return false, err
-	}
-	a.gateOutput = value.Output
-	return true, nil
 }
 
 func candidateChecksKey(a *attemptState) (string, error) {

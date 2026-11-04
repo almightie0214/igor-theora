@@ -18,6 +18,7 @@ type attemptRunResult struct {
 	Findings        []agent.Finding     `json:"findings"`
 	Verdict         string              `json:"verdict"`
 	Summary         string              `json:"summary"`
+	TestsRun        []string            `json:"tests_run"`
 	Dispositions    []agent.Disposition `json:"dispositions"`
 	Adjacent        []agent.Adjacent    `json:"adjacent"`
 	Continue        *mergedNext         `json:"continue"`
@@ -127,7 +128,7 @@ func resumeSubmit(runs []store.Run) *agent.Submit {
 		if json.Unmarshal(normalizeResult(run.Result), &value) != nil || value.Summary == "" {
 			return nil
 		}
-		return &agent.Submit{Summary: value.Summary, Dispositions: value.Dispositions, Adjacent: value.Adjacent}
+		return &agent.Submit{Summary: value.Summary, TestsRun: value.TestsRun, Dispositions: value.Dispositions, Adjacent: value.Adjacent}
 	}
 	return nil
 }

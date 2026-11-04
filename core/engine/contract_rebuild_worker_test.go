@@ -126,6 +126,23 @@ func caseRebuildPublication(t *testing.T) {
 
 func checkRebuildSourceRoot(t *testing.T) { synctest.Test(t, bubblecheckRebuildSourceRoot) }
 
+// A prepared build names its source root once and keeps the default trimpath.
+func checkPreparedArgv(t *testing.T, argv []string, root string) {
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil && !os.IsNotExist(err) {
+		t.Error(err)
+		return
+	}
+	if physical == "" {
+		physical = root
+	}
+	text := strings.Join(argv, "\n")
+	requireText(t, text, "-trimpath", "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot="+physical)
+	if strings.Count(text, "BuildSourceRoot=") != 1 {
+		t.Error("source root injection repeated", argv)
+	}
+}
+
 func bubblecheckRebuildSourceRoot(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	head := f.commit(map[string]string{"go.mod": "module github.com/almightie0214/igor-theora\n"})

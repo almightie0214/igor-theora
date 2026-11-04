@@ -464,7 +464,8 @@ func bubbleCaseSettingsUnsetOpenRun(t *testing.T) {
 		t.Fatal("completed implement did not reach setup wait", f.log.String())
 	}
 	runs := f.runs("t1")
-	if len(runsAt(runs, "review")) != 0 || runsAt(runs, "implement")[0].Status != "succeeded" || runsAt(runs, "gate")[0].Status != "succeeded" {
+	// The review stage is the first successor stage that needs a model, so it stops at the setup wait before any gate.
+	if len(runsAt(runs, "review")) != 0 || len(runsAt(runs, "gate")) != 0 || runsAt(runs, "implement")[0].Status != "succeeded" || runsAt(runs, "capture")[0].Status != "succeeded" {
 		t.Fatal("open run did not finish without opening its successor", runs)
 	}
 	ready.Roles.Reviewer.Model = "review-after-setup"

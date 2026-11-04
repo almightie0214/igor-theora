@@ -99,6 +99,6 @@ func checkCurrentReviewRequest(t *testing.T, req codex.Request, a *attemptState,
 		requireText(t, packet, "Title: t1", "Implement t1", `Allowed paths: ["t1.txt"]`, "# Advisor history", "Only t1.txt is authorized")
 	}
 	if name == "review_evidence" {
-		requireText(t, packet, "Diff statistics:\nt1.txt\n\nGate results:\n"+a.gateOutput, `["fixture" "pass"]: exit 0`, "# Implementer claims", "Implement task", "# Prior findings", `"severity":"blocking"`, "Prior review issue", "Dispositions:\n1. fixed: Updated current candidate", "cause: Missing current evidence at request assembly")
+		requireText(t, packet, "Diff statistics:\nt1.txt\n\nCandidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)", "# Implementer claims", "Implement task", "# Implementer tests_run\n\n- fixture gate", "# Prior findings", `"severity":"blocking"`, "Prior review issue", "Dispositions:\n1. fixed: Updated current candidate", "cause: Missing current evidence at request assembly")
 	}
 }

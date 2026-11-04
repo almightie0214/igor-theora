@@ -343,7 +343,7 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 				t.Fatal(task)
 			}
 			runs := f.runs(task.ID)
-			if len(runsAt(runs, "goal_review")) != 1 || len(runsAt(runs, "gate")) < 2 || len(runsAt(runs, "review")) != 1 || len(runsAt(runs, "merge")) != 1 {
+			if len(runsAt(runs, "goal_review")) != 1 || len(runsAt(runs, "gate")) < 2 || len(runsAt(runs, "review")) < 1 || len(runsAt(runs, "merge")) != 1 {
 				t.Fatal(runs)
 			}
 			if f.remoteHead() != task.MergedCommit {
@@ -359,7 +359,10 @@ type goalFixGate struct {
 	failures int
 }
 
+// The Goal review findings reach the round 1 packet. A later round after a gate failure carries that review's own
+// findings, which are empty when it passed; the reviewer answers whatever prior list its packet has.
 func setGoalFindings(f *fixture) {
+	first := false
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			return response(attemptAdviceReply(id, "continue")), nil
@@ -367,8 +370,11 @@ func setGoalFindings(f *fixture) {
 		if strings.Contains(req.Items[0].Text, "# Goal review") {
 			return rejectReview(), nil
 		}
-		requireText(f.t, req.Items[0].Text, "# Prior findings", "Check behavior")
-		return passReview(1), nil
+		if !first {
+			first = true
+			requireText(f.t, req.Items[0].Text, "# Prior findings", "Check behavior")
+		}
+		return passPacketReview(req), nil
 	})
 }
 

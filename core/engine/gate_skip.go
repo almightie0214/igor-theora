@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -123,6 +124,25 @@ func passedGatePackages(command gate.CommandResult, module string) map[string]bo
 		}
 	}
 	return passed
+}
+
+// Saved defaults are independent of the environment, so the earlier gate report can be reused only when their absence is confirmed.
+func goDefaultsKnown(opts gate.Options) bool {
+	for _, entry := range gate.Environment(opts.Env) {
+		name, value, _ := strings.Cut(entry, "=")
+		if name == "GOFLAGS" && strings.TrimSpace(value) != "" && strings.TrimSpace(value) != "-trimpath" {
+			return false
+		}
+		if (name == "HOME" || name == "APPDATA" || name == "XDG_CONFIG_HOME") && value != os.Getenv(name) {
+			return false
+		}
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil || !filepath.IsAbs(dir) {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "go", "env"))
+	return os.IsNotExist(err)
 }
 
 // Only packages actually omitted by selection belong in the audit record.

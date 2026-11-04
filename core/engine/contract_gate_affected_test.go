@@ -106,8 +106,9 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 		t.Fatal(rows)
 	}
 	checkGateRecord(t, f, rows[0], g.report)
-	if !g.report.Passed && (rows[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0) {
-		t.Fatal("failed selection reached review", rows[0])
+	// A failed affected selection is a gate failure that follows a passing review.
+	if !g.report.Passed && (rows[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 1) {
+		t.Fatal("failed selection reached the wrong stage", rows[0])
 	}
 }
 
@@ -153,9 +154,6 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 
 func TestGateTaskChecks(t *testing.T) {
 	isolateGoDefaults(t)
-	t.Run("inherited_go_flags", checkInheritedGoFlags)
-	t.Run("saved_go_flags", checkSavedGoFlags)
-	t.Run("module_mappings", caseGoModuleChecks)
 	for _, mode := range []string{"pass", "check_failure", "gate_failure", "absent", "merged"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecks(t, mode) }))
 	}
@@ -163,7 +161,6 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, parallelFixtureBubble(func(t *testing.T) { checkUnchangedChecks(t, mode) }))
 	}
 	t.Run("packages", checkTaskCheckPackages)
-	t.Run("combined", caseCombinedTaskChecks)
 	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
 		t.Run("restart_"+mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecksRestart(t, mode) }))
 	}
@@ -194,27 +191,21 @@ func checkTaskChecks(t *testing.T, mode string) {
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Task checks:", `["fixture","pass"]`)
-		if mode == "absent" {
-			requireText(t, requestText(req), "(gate 없음: 실행하지 않음)")
-		}
 		return writeSubmit("t1.txt", "candidate\n"), nil
 	})
+	// The reviewer sees the candidate-only results of this candidate; the gate runs afterwards.
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 1 {
-			requireText(t, req.Items[len(req.Items)-1].Output, "gate passed", "showing 1-2")
+		if n > 0 {
+			requireText(t, req.Items[len(req.Items)-1].Output, "gate passed")
 			return passReview(), nil
 		}
-		requireText(t, requestText(req), "Task checks:")
-		if mode == "absent" {
-			requireText(t, requestText(req), "(gate 없음: 실행하지 않음)")
-			return passReview(), nil
-		}
-		rows := runsAt(f.runs("t1"), "gate")
-		requireText(t, requestText(req), fmt.Sprintf(`read_output "gate-%d-3"`, rows[0].ID))
+		rows := runsAt(f.runs("t1"), "review")
+		// The first review reads the candidate results and the implementer's own tests_run.
+		requireText(t, requestText(req), "Candidate checks:", `["fixture" "pass"]: exit 0`, "# Implementer tests_run\n\n- fixture gate\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[0].ID))
 		if mode == "merged" {
 			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
 		}
-		return response(toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-2", rows[0].ID)})), nil
+		return response(toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-1", rows[0].ID)})), nil
 	})
 	failed := mode == "check_failure" || mode == "gate_failure"
 	if failed {
@@ -226,30 +217,38 @@ func checkTaskChecks(t *testing.T, mode string) {
 	} else {
 		f.done()
 	}
-	if failed && (runsAt(f.runs("t1"), "gate")[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0) {
-		t.Fatal("failed task check reached reviewer")
+	if mode == "check_failure" && (f.provider.count("t1/reviewer") != 0 || len(runsAt(f.runs("t1"), "gate")) != 0) {
+		t.Fatal("a failed candidate check reached the reviewer or the gate")
+	}
+	if mode == "gate_failure" && (f.provider.count("t1/reviewer") < 1 || runsAt(f.runs("t1"), "gate")[0].Failure != graph.GateFailed) {
+		t.Fatal("the gate did not run after review passed")
 	}
 	checkTaskCheckRuns(t, f, mode)
 }
 
+// The candidate checks run inside the review stage, so a candidate gate never carries them.
 func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
+	reviews := runsAt(f.runs("t1"), "review")
+	if len(reviews) != 1 {
+		t.Fatalf("review runs=%d want=1", len(reviews))
+	}
+	// Each review row carries the candidate check result the reviewer read.
+	requireText(t, reviews[0].Result, `"checks_key"`, `"commands"`)
+	if mode == "check_failure" {
+		requireText(t, reviews[0].Result, `"argv":["fixture","fail"]`, `"exit_code":1`)
+	} else {
+		requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
+	}
 	rows := runsAt(f.runs("t1"), "gate")
-	if mode == "absent" {
-		if len(rows) != 0 {
-			t.Fatal("checks ran without a gate", rows)
-		}
-		return
-	}
-	commands := append([][]string{gateArgs("pass")}, f.task("t1").Checks...)
-	if mode == "gate_failure" {
-		commands = [][]string{gateArgs("fail")}
-	}
-	wantRuns := 1
-	if mode == "merged" {
-		wantRuns = 2
-	}
-	if len(rows) != wantRuns {
-		t.Fatal("gate runs", rows)
+	want := map[string][][]string{
+		"pass":          {gateArgs("pass")},
+		"check_failure": {},
+		"gate_failure":  {gateArgs("fail")},
+		"absent":        {},
+		"merged":        {gateArgs("pass"), gateArgs("pass")},
+	}[mode]
+	if len(rows) != len(want) {
+		t.Fatalf("gate runs=%d want=%d: %+v", len(rows), len(want), rows)
 	}
 	for i, run := range rows {
 		var result struct {
@@ -258,22 +257,23 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 			t.Fatal(err)
 		}
-		if i == 1 {
-			commands = [][]string{gateArgs("pass")}
-			if result.ChecksKey != "" || !integrationGate(run) {
-				t.Fatal("task checks leaked into merged gate", run)
+		if integrationGate(run) {
+			if result.ChecksKey != "" {
+				t.Fatal("candidate checks leaked into the merged gate", run)
 			}
 		} else if len(result.ChecksKey) != 64 {
 			t.Fatal("missing checks key", run)
 		}
-		want, err := (scriptGate{}).Run(f.ctx, f.dir, commands, gate.Options{})
+		what, err := (scriptGate{}).Run(f.ctx, f.dir, [][]string{want[i]}, gate.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkGateRecord(t, f, run, want)
+		checkGateRecord(t, f, run, what)
 	}
 }
 
+// A fix round with an unchanged candidate still runs the candidate checks again: they live in the review stage, not
+// in the gate, so a changed check input reruns them on the same candidate and an unchanged one returns no new gate.
 func checkUnchangedChecks(t *testing.T, mode string) {
 
 	tasks := oneTask()
@@ -297,19 +297,11 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	want := 1
-	if mode == "argv" || mode == "file" || mode == "base" {
-		want = 2
-	}
-	rows := runsAt(f.runs("t1"), "gate")
-	if len(rows) != want {
-		t.Fatalf("gate runs=%d want=%d: %+v", len(rows), want, rows)
-	}
 	if a.candidate != previous {
 		t.Fatal("test unexpectedly changed candidate")
 	}
-	if want == 2 && rows[0].CandidateCommit != rows[1].CandidateCommit {
-		t.Fatal("checks were not rerun on the same candidate")
+	if len(runsAt(f.runs("t1"), "review")) != 2 {
+		t.Fatal("candidate checks were not rerun on the same candidate")
 	}
 }
 
@@ -367,16 +359,18 @@ func bubblecheckAdjacentTestArgv(t *testing.T) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if rows := runsAt(f.runs("t1"), "gate"); len(rows) != 1 {
-		t.Fatal("unchanged sorted inputs reran gate", rows)
+	if rows := runsAt(f.runs("t1"), "gate"); len(rows) != 2 {
+		t.Fatal("each round's gate ran once", rows)
 	}
 	a.submit.Adjacent[0].Check = gateArgs("fail")
 	a.round, a.entry, a.fromReview = 3, "capture", true
 	if err := f.e.roundStages(f.ctx, a); failure(err) != graph.GateFailed {
-		t.Fatalf("changed test check must rerun gate and fail candidate: %v; gate runs=%d", err, len(runsAt(f.runs("t1"), "gate")))
+		t.Fatalf("changed test check must rerun and fail the candidate: %v", err)
 	}
 }
 
+// The candidate checks run the declared regression pairs in the review stage; the gate then runs its own
+// definition alone. The fake inspects both, so the pair order and its two trees stay asserted.
 type adjacentGate struct {
 	f    *fixture
 	mode string
@@ -387,7 +381,7 @@ func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string,
 		return (scriptGate{}).Run(ctx, dir, commands, opts)
 	}
 	t := g.f.t
-	if len(commands) != 7 || len(opts.CommandOptions) != 6 {
+	if len(commands) != 6 || len(opts.CommandOptions) != 6 {
 		err := fmt.Errorf("check pair order: %v %+v", commands, opts.CommandOptions)
 		t.Error(err)
 		return gate.Report{}, err
@@ -484,7 +478,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 				t.Fatal("missing check ran a regression pair", text)
 			}
 		} else if mode != "absent" {
-			requireText(t, text, "Adjacent base checks:", "[base]", "[candidate]", "exit 1", "gate expected corrected content")
+			requireText(t, text, "Adjacent base checks:", "Candidate checks:", "[base]", "[candidate]", "exit 1", "gate expected corrected content")
 		}
 		if mode == "build_exit" {
 			requireText(t, text, "[build failed]")
@@ -550,30 +544,43 @@ func adjacentSubmit(mode string) codex.Response {
 }
 
 func checkAdjacentBaseRuns(t *testing.T, f *fixture, mode string, failed bool) {
+	checks := runsAt(f.runs("t1"), "review")
 	rows := runsAt(f.runs("t1"), "gate")
 	if mode == "absent" {
-		if len(rows) != 0 || len(f.calls("BaseCheckCommit")) != 0 {
-			t.Fatal("base checks ran without gate")
+		if len(rows) != 0 || len(f.calls("BaseCheckCommit")) == 0 || len(checks) != 1 {
+			t.Fatal("candidate checks did not run without a definition", rows)
 		}
 		return
 	}
-	wantRuns := 1
-	if mode == "merged" {
-		wantRuns = 2
-	}
-	if len(rows) != wantRuns {
-		t.Fatal("gate runs", rows)
+	if len(checks) != 1 {
+		t.Fatal("candidate checks did not run once in the review stage", checks)
 	}
 	if failed {
-		if rows[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0 {
-			t.Fatal("bad check reached review", rows[0])
+		if len(rows) != 0 || checks[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0 {
+			t.Fatalf("bad check reached the gate or review: %+v %+v", rows, checks[0])
 		}
 		if mode == "base_pass" {
-			requireText(t, rows[0].Result, "regression check passes without fix")
+			requireText(t, checks[0].Result, "regression check passes without fix")
 		}
-	} else if mode != "missing_check" {
-		requireText(t, rows[0].Result, `"label":"[base]"`, `"label":"[candidate]"`, `"expect_failure":true`)
-		raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-1", rows[0].ID))
+	} else {
+		checkAdjacentPassingRuns(t, f, mode, checks[0], rows)
+	}
+	checkAdjacentBaseCleanup(t, f, checks[0], mode, failed)
+}
+
+// A passing candidate check leaves the gate to its own definition alone, and a moved head still adds its merged-tree gate.
+func checkAdjacentPassingRuns(t *testing.T, f *fixture, mode string, check store.Run, rows []store.Run) {
+	t.Helper()
+	want := 1
+	if mode == "merged" {
+		want = 2
+	}
+	if len(rows) != want {
+		t.Fatalf("gate runs=%d want=%d", len(rows), want)
+	}
+	if mode != "missing_check" {
+		requireText(t, check.Result, `"label":"[base]"`, `"label":"[candidate]"`, `"expect_failure":true`)
+		raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-1", check.ID))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -582,7 +589,6 @@ func checkAdjacentBaseRuns(t *testing.T, f *fixture, mode string, failed bool) {
 	if mode == "merged" && strings.Contains(rows[1].Result, "[base]") {
 		t.Fatal("adjacent checks leaked into merge gate")
 	}
-	checkAdjacentBaseCleanup(t, f, rows[0], mode, failed)
 }
 
 func checkAdjacentBaseCleanup(t *testing.T, f *fixture, run store.Run, mode string, failed bool) {

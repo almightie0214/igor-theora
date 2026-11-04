@@ -90,7 +90,8 @@ func TestModelTurn(t *testing.T) {
 				assertTurnRequest(t, req, row.want)
 				assertTurnPolicy(t, req, plan.Chain)
 			}
-			if f.provider.count("t1/new-reviewer") != 1 {
+			// Each round's review uses the later reviewer setting, so the failing gate round and the passing one both ask it.
+			if f.provider.count("t1/new-reviewer") != 2 {
 				t.Fatal("implementation plan froze reviewer settings")
 			}
 		}))

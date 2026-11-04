@@ -261,12 +261,6 @@ func checkCommandDirectories(t *testing.T) {
 		Affected: childArgs("select", "selected", "./chosen\n"), ChangedFiles: []string{"changed.go"},
 		CommandOptions: []CommandOptions{{Dir: base, Label: "[base]", ExpectFailure: true}, {Label: "[candidate]"}},
 	}
-	opts.Plan = func(selected []string) ([][]string, []string) {
-		if !reflect.DeepEqual(selected, []string{"./chosen"}) {
-			t.Errorf("selected=%q", selected)
-		}
-		return commands, nil
-	}
 	report, err := Run(context.Background(), candidate, commands, opts)
 	if err != nil || !report.Passed || len(report.Commands) != 5 {
 		t.Fatalf("report=%+v err=%v", report, err)
@@ -351,33 +345,22 @@ func TestGateAffected(t *testing.T) {
 				selector = childArgs("fail")
 			}
 			command := childArgs("args", "before", "{affected}", "after")
-			planned := 0
 			opts := Options{Affected: selector, ChangedFiles: []string{"old.go", "new.go"}, All: tc.all, CommandOptions: []CommandOptions{{Label: "[candidate]"}}}
-			opts.Plan = func(selected []string) ([][]string, []string) {
-				planned++
-				if tc.all {
-					return [][]string{command}, []string{"./ignored-plan"}
-				}
-				return [][]string{command}, nil
-			}
-			if tc.all {
-				opts.Packages = []string{"./ignored"}
-			}
 			if tc.truncated {
 				opts.OutputLimit = 8
 			}
 			report, err := Run(context.Background(), dir, [][]string{command}, opts)
 			if tc.fail || tc.truncated {
-				if err == nil || report.Passed || len(report.Commands) != 1 || planned != 0 {
-					t.Fatalf("report=%+v err=%v plan calls=%d", report, err, planned)
+				if err == nil || report.Passed || len(report.Commands) != 1 {
+					t.Fatalf("report=%+v err=%v", report, err)
 				}
 				if tc.truncated && !report.Commands[0].StdoutTruncated {
 					t.Fatal("missing truncation")
 				}
 				return
 			}
-			if err != nil || !report.Passed || planned != 1 {
-				t.Fatalf("report=%+v err=%v plan calls=%d", report, err, planned)
+			if err != nil || !report.Passed {
+				t.Fatalf("report=%+v err=%v", report, err)
 			}
 			checkAffectedResult(t, report, trace, tc.selected, tc.all)
 		})
@@ -394,9 +377,9 @@ func checkAffectedPlan(t *testing.T) {
 			commands := [][]string{childArgs("args", "{affected}"), childArgs("args", "literal", "{affected}")}
 			var observed []CommandResult
 			var last Progress
-			calls := 0
 			opts := Options{
-				Affected: childArgs("select", "selected", selected), Packages: []string{"./b", "./c", "./b"},
+				Affected:       childArgs("select", "selected", selected),
+				Packages:       []string{"./b", "./c", "./b"},
 				CommandOptions: []CommandOptions{{Label: "[candidate]"}, {LiteralArgs: true}},
 				Observe: func(p Progress) {
 					last = p
@@ -404,32 +387,22 @@ func checkAffectedPlan(t *testing.T) {
 						observed = append(observed, *p.Result)
 					}
 				},
-				Plan: func(packages []string) ([][]string, []string) {
-					calls++
-					if strings.Contains(selected, "unknown") {
-						return commands, nil
-					}
-					if !reflect.DeepEqual(packages, []string{"./a", "./b", "./c"}) {
-						t.Errorf("selected plus Packages=%q", packages)
-					}
-					return commands[:1], []string{"./d", "./c", "./d"}
-				},
 			}
 			report, err := Run(context.Background(), t.TempDir(), commands, opts)
-			want, count := []string{"./a", "./b", "./c", "./d"}, 2
+			want := []string{"./a", "./b", "./c"}
 			if strings.Contains(selected, "unknown") {
-				want, count = []string{"./b", "./c", "unknown"}, 3
+				want = []string{"./b", "./c", "unknown"}
 			}
-			if err != nil || !report.Passed || calls != 1 || len(report.Commands) != count {
-				t.Fatalf("report=%+v err=%v plan calls=%d", report, err, calls)
+			if err != nil || !report.Passed || len(report.Commands) != 3 {
+				t.Fatalf("report=%+v err=%v", report, err)
 			}
 			if !reflect.DeepEqual(report.Affected, want) || string(report.Commands[1].Stdout) != strings.Join(want, "\n") {
 				t.Fatalf("affected=%q command output=%q want=%q", report.Affected, report.Commands[1].Stdout, want)
 			}
-			if report.Commands[1].Label != "[candidate]" || !reflect.DeepEqual(observed, report.Commands) || last.Step != count || last.Steps != count {
+			if report.Commands[1].Label != "[candidate]" || !reflect.DeepEqual(observed, report.Commands) || last.Step != 3 || last.Steps != 3 {
 				t.Fatalf("report=%+v observed=%+v progress=%+v", report, observed, last)
 			}
-			if count == 3 && string(report.Commands[2].Stdout) != "literal\n{affected}" {
+			if string(report.Commands[2].Stdout) != "literal\n{affected}" {
 				t.Fatalf("literal check changed: %+v", report.Commands[2])
 			}
 		})
@@ -458,8 +431,8 @@ func TestGateProcess(t *testing.T) {
 	t.Run("whole list deadline", func(t *testing.T) {
 		dir := t.TempDir()
 		commands := [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}
-		opts := Options{Timeout: 2500 * time.Millisecond, Plan: func([]string) ([][]string, []string) { return commands, nil }}
-		report, err := Run(context.Background(), dir, commands[:1], opts)
+		opts := Options{Timeout: 2500 * time.Millisecond}
+		report, err := Run(context.Background(), dir, commands, opts)
 		if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 || report.Commands[0].ExitCode != 0 || report.Commands[1].ExitCode == 0 {
 			t.Fatalf("report=%+v err=%v", report, err)
 		}

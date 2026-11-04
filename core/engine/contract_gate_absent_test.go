@@ -24,8 +24,10 @@ func caseGateAbsentSkipsGateRun(t *testing.T) {
 			removeFixtureGate(t, f)
 			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				packet := req.Items[0].Text
-				requireText(t, packet, "Gate commands:\n(없음: theora.gate.json이 base에 없다)",
-					"Gate results:\ntheora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다.")
+				requireText(t, packet, "Gate commands:\n(없음: theora.gate.json이 base에 없다)", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)")
+				if strings.Contains(packet, "Gate results:") {
+					t.Fatalf("reviewer packet carries gate results: %s", packet)
+				}
 				captures := runsAt(f.runs("t1"), "capture")
 				if len(captures) != 1 || captures[0].Status != "succeeded" {
 					return codex.Response{}, errors.New("capture not durable before review")
@@ -97,12 +99,13 @@ func bubblecaseGateEmptyCommandsStillRejected(t *testing.T) {
 	a := f.e.newAttempt(f.task("t1"), nil)
 	cause := f.e.runAttemptStages(f.ctx, a, true)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	// The invalid definition fails the gate that runs after review, and the Task never reaches merge.
 	gates := runsAt(f.runs("t1"), "gate")
 	if len(gates) != 1 || gates[0].Failure != graph.GateFailed || !strings.Contains(gates[0].Result, "gate.commands must contain at least one command") {
 		t.Fatalf("empty definition did not fail gate: %+v", gates)
 	}
-	if f.provider.count("t1/reviewer") != 0 || len(runsAt(f.runs("t1"), "merge")) != 0 {
-		t.Fatal("invalid gate reached review or merge")
+	if f.provider.count("t1/reviewer") != 1 || len(runsAt(f.runs("t1"), "merge")) != 0 {
+		t.Fatal("invalid gate reached merge without its review")
 	}
 }
 

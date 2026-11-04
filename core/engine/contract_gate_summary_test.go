@@ -87,16 +87,17 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 	} else if err != nil || !reviewed {
 		t.Fatalf("updated check review: %v, reviewed=%v", err, reviewed)
 	}
-	rows := runsAt(f.runs("t1"), "gate")
-	if len(rows) != 2 || rows[0].CandidateCommit != rows[1].CandidateCommit {
-		t.Fatal("updated checks did not run on the same candidate", rows)
+	// A restart repeats the round from capture, so the updated checks run once more in the review stage.
+	runs := runsAt(f.runs("t1"), "review")
+	if len(runs) != 2 || runs[0].CandidateCommit != runs[1].CandidateCommit {
+		t.Fatal("updated candidate checks did not run on the same candidate", runs)
 	}
 	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
 	if _, err := f.e.resume(f.ctx, f.task("t1")); err != nil {
-		t.Fatalf("second restart after updated gate: %v", err)
+		t.Fatalf("second restart after updated checks: %v", err)
 	}
 }
 
@@ -133,25 +134,25 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 			}
 			return rejectReview(), nil
 		}
-		rows := runsAt(f.runs("t1"), "gate")
-		if len(rows) != 2 || rows[0].CandidateCommit != rows[1].CandidateCommit {
-			t.Fatalf("fixture must reuse A after A and B on one candidate: %+v", rows)
+		// Each round runs its candidate checks again with that round's check input, so this packet names this
+		// round's own results and never an earlier round's.
+		reviews := runsAt(f.runs("t1"), "review")
+		if len(reviews) != 3 {
+			t.Fatalf("candidate checks did not run once per round: %+v", reviews)
 		}
+		last := reviews[len(reviews)-1]
+		text := requestText(req)
+		id := currentChecksID(t, text)
+		if id != fmt.Sprintf("gate-%d-1", last.ID) {
+			t.Fatalf("packet names check output %q of another round; want round %d", id, last.ID)
+		}
+		requireText(t, text, "Candidate checks:\n", `[candidate] ["fixture" "content" "pkg/cause.go" "fixed\n"]: exit 0`,
+			fmt.Sprintf(`read_output "gate-%d-2"`, last.ID),
+			"Adjacent base checks:\n- pkg/cause.go: [\"fixture\",\"content\",\"pkg/cause.go\",\"fixed\\n\"]")
 		if n == 2 {
-			var first struct{ Output string }
-			if err := json.Unmarshal([]byte(rows[0].Result), &first); err != nil {
-				t.Fatal(err)
-			}
-			requireText(t, requestText(req), "Adjacent base checks:\n- pkg/cause.go: [\"fixture\",\"content\",\"pkg/cause.go\",\"fixed\\n\"]", "Gate results:\n"+first.Output)
-			if strings.Contains(requestText(req), fmt.Sprintf(`read_output "gate-%d-`, rows[1].ID)) {
-				t.Error("packet references B instead of the reused A results")
-			}
-			return response(
-				toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-1", rows[0].ID)}),
-				toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-2", rows[0].ID)})), nil
+			return response(toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-1", last.ID)})), nil
 		}
-		requireText(t, req.Items[len(req.Items)-2].Output, fmt.Sprintf("gate-%d-1:", rows[0].ID), "gate expected corrected content, got bad")
-		requireText(t, req.Items[len(req.Items)-1].Output, fmt.Sprintf("gate-%d-2: 1 lines, showing 1-1", rows[0].ID))
+		requireText(t, req.Items[len(req.Items)-1].Output, fmt.Sprintf("gate-%d-1:", last.ID), "gate expected corrected content")
 		return passReview(1), nil
 	})
 	f.done()
@@ -160,14 +161,31 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 	}
 }
 
+// currentChecksID reads the check result reference the packet's Candidate checks section names.
+func currentChecksID(t *testing.T, packet string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(packet, "Candidate checks:\n")
+	if !ok {
+		t.Fatalf("packet has no candidate checks section: %s", packet)
+	}
+	line, _, _ := strings.Cut(rest, "\n")
+	_, id, found := strings.Cut(line, `read_output "`)
+	if !found {
+		t.Fatalf("candidate checks line has no output reference: %q", line)
+	}
+	id, _, _ = strings.Cut(id, `"`)
+	return id
+}
+
 func checkUpdatedCheckReview(t *testing.T, f *fixture, req codex.Request, check []string) {
 	t.Helper()
-	rows := runsAt(f.runs("t1"), "gate")
-	if len(rows) != 2 || strings.Contains(requestText(req), "OLD CHECK CONTEXT") {
-		t.Fatalf("review reused old gate or conversation: gates=%d packet=%s", len(rows), requestText(req))
+	rows := runsAt(f.runs("t1"), "review")
+	if len(rows) == 0 || strings.Contains(requestText(req), "OLD CHECK CONTEXT") {
+		t.Fatalf("review reused an old candidate check or conversation: reviews=%d packet=%s", len(rows), requestText(req))
 	}
 	encoded, _ := json.Marshal(check)
-	requireText(t, requestText(req), "Task checks:\n- "+string(encoded), fmt.Sprintf(`read_output "gate-%d-2"`, rows[1].ID))
+	// The implementer's tests_run is restored with the submission, so it is in this restarted review's packet too.
+	requireText(t, requestText(req), "Task checks:\n- "+string(encoded), "# Implementer tests_run\n\n- fixture gate\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[len(rows)-1].ID))
 }
 
 func checkFailedUpdatedCheck(t *testing.T, f *fixture, a *attemptState, err error, reviewed bool) {
@@ -196,11 +214,12 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.e.roundGate(f.ctx, a); err != nil {
+	review := func() error { return f.e.stage(f.ctx, a, "review", func() error { return f.e.reviewRound(f.ctx, a) }) }
+	if err := review(); err != nil {
 		t.Fatal(err)
 	}
 	setReviewTaskChecks(t, f, a, "B")
-	if err := f.e.roundGate(f.ctx, a); err != nil {
+	if err := review(); err != nil {
 		t.Fatal(err)
 	}
 	setReviewTaskChecks(t, f, a, "A")
@@ -214,7 +233,7 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 		cancel()
 		return codex.Response{}, ctx.Err()
 	})
-	a.entry = "review"
+	a.entry = "capture"
 	err := f.e.roundStages(ctx, a)
 	if err == nil {
 		t.Fatal("reused review was not interrupted")
