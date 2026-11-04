@@ -24,12 +24,13 @@ Go는 소스의 절대 경로가 다르면 같은 소스도 다른 컴파일 산
 | 경로 | 위치 | 비고 |
 | --- | --- | --- |
 | 구현자 등 관리형 직접 `run` | `core/agent/task_command.go`의 `runTool` → `runCommandTool` | argv는 그대로, `TaskEnv` 환경(`core/gate/task_env.go`)도 `Environment`를 거침 |
-| 후보·병합 gate, Task checks, 2a base/candidate | `core/engine/gate_run.go` | 명령별 `CommandOptions`, argv 재작성 없음 |
+| 후보·병합 gate | `core/engine/gate_run.go` | argv 재작성 없음 |
+| review 단계의 후보 전용 검사(Task checks, 2a base/candidate) | `core/engine/checks_stage.go`의 `runCandidateChecks` | 명령별 `CommandOptions`, argv 재작성 없음 |
 | native `theora gate` | `cmd/theora/gate.go`의 `runNativeGate` | 같은 실행기 |
 
 `core/gate`는 언어를 모르는 실행기로 남고 Go 모듈 판정이나 argv 재작성이 없다. 그래서 `core/agent`는 `core/config`를 import하지 않는다. 의존 방향표 `allowedCoreImport`(`core/policy/source_contract_test.go`)의 `core/agent` 허용 목록은 `codex`·`gate`·`gitops`이고 `contracts_test.go`의 `agent_config` 사례는 `forbidden import`를 기대한다.
 
-gate의 Task checks 편입 판정(`goDefaultsKnown`, `core/engine/gate_checks.go`)은 이 기본값과 맞물린다. 환경의 `GOFLAGS`가 비어 있거나 정확히 `-trimpath`면 기본값 상태로 보고, 다른 값이면 합치기를 거부하는 기존 보수적 규칙이다 ([[gate-reuse-and-task-checks]]).
+gate의 이전 round 통과 패키지 재사용 판정(`priorGate.matches`가 부르는 `goDefaultsKnown`, `core/engine/gate_skip.go`)은 이 기본값과 맞물린다. 환경의 `GOFLAGS`가 비어 있거나 정확히 `-trimpath`면 기본값 상태로 보고, 다른 값이면 재사용을 거부하는 보수적 규칙이다 ([[gate-reuse-and-task-checks]]).
 
 ## 계약 루트: `core/config/contracts.go`
 
@@ -39,13 +40,12 @@ gate의 Task checks 편입 판정(`goDefaultsKnown`, `core/engine/gate_checks.go
 
 ## 자동 재빌드: 고정 argv (`core/engine/rebuild.go`)
 
-`buildCommands`는 빌드 worktree(`.theora/worktrees/build`)의 실제 경로(`filepath.EvalSymlinks`)를 구해 다음 argv를 직접 만든다: `go build -trimpath -o <bin>.build -ldflags "-X …/core/engine.BuildRevision=<head> -X \"…/core/config.BuildSourceRoot=<root>\"" ./cmd/theora`. 이어 `<bin>.build version` 출력에 head가 있어야 한다. 이 argv는 어떤 준비 함수도 거치지 않으므로 `-trimpath`와 루트 링크가 호출부에 직접 적혀 있다. 이 경로만이 `BuildSourceRoot`를 링크한다. 준비 오류라는 개념이 없어졌고 빌드 실패는 명령 실패나 `version` 불일치뿐이다 ([[engine-process]]). `core/engine/contract_rebuild_worker_test.go`가 기대 argv와 `checkPreparedArgv`(`contract_gate_checks_test.go`)로 `-trimpath`·루트 링크 한 번을 단언한다.
+`buildCommands`는 빌드 worktree(`.theora/worktrees/build`)의 실제 경로(`filepath.EvalSymlinks`)를 구해 다음 argv를 직접 만든다: `go build -trimpath -o <bin>.build -ldflags "-X …/core/engine.BuildRevision=<head> -X \"…/core/config.BuildSourceRoot=<root>\"" ./cmd/theora`. 이어 `<bin>.build version` 출력에 head가 있어야 한다. 이 argv는 어떤 준비 함수도 거치지 않으므로 `-trimpath`와 루트 링크가 호출부에 직접 적혀 있다. 이 경로만이 `BuildSourceRoot`를 링크한다. 준비 오류라는 개념이 없어졌고 빌드 실패는 명령 실패나 `version` 불일치뿐이다 ([[engine-process]]). `core/engine/contract_rebuild_worker_test.go`가 기대 argv와 `checkPreparedArgv`(같은 파일)로 `-trimpath`·루트 링크 한 번을 단언한다.
 
 ## 검증 위치
 
 - `TestGateEnvironment`(`core/gate/contracts_test.go`): 닫힌 이름 목록, 호출자 덮어쓰기, `GOFLAGS` 기본값 다섯 경우.
 - `TestIsTheoraModule`(`core/config/go_build_test.go`): `go.mod` 내용이 Theora module인지의 판정(따옴표 module·다른 module·module 줄 없음). `core/config/go_build.go`에는 이 함수와 상수 `goModule`만 남았고 파일 이름만 옛 역할을 닮았다. 호스트의 Theora 저장소 규칙 판정이 같은 함수를 쓴다([[roles-and-agent-loop]]).
-- `contract_gate_checks_test.go`의 `checkInheritedGoFlags`·`checkSavedGoFlags`: 상속·저장된 Go 설정이 있으면 Task checks를 합치지 않는다.
 - 재빌드 argv: `contract_rebuild_worker_test.go` (`Rebuild` 계약).
 
 ## 확인하지 못한 것

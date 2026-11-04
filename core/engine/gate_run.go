@@ -39,7 +39,7 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 		report.Passed = false
 	}
 	if candidateGate && a.candidate != a.base {
-		a.priorGate = candidateGateReport(a, path, definition, 0, report, defaultsKnown)
+		a.priorGate = candidateGateReport(a, path, definition, report, defaultsKnown)
 	}
 	return report, gateSkipped(skipped, report), err
 }
@@ -86,11 +86,12 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, 
 	return opts, nil, err
 }
 
-func candidateGateReport(a *attemptState, root string, definition config.Gate, prefix int, report gate.Report, defaultsKnown bool) *priorGate {
+func candidateGateReport(a *attemptState, root string, definition config.Gate, report gate.Report, defaultsKnown bool) *priorGate {
+	start := 0
 	if definition.UsesAffected() {
-		prefix++
+		start = 1
 	}
-	start := min(prefix, len(report.Commands))
+	start = min(start, len(report.Commands))
 	report.Commands = report.Commands[start:min(start+len(definition.Commands), len(report.Commands))]
 	return &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: report, root: root, commands: definition.Commands, defaultsKnown: defaultsKnown && goDefaultsKnown(gate.Options{})}
 }
