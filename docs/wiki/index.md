@@ -19,7 +19,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화 순서와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정(같은 head 반복 시 Git 0회)과 상한 없는 안전 교체 대기, 부모의 후보 바이너리 수용과 복귀·수정 Goal 없음, 지워진 실행 바이너리 revision 게이트, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, 냉기동, 엔진 준비를 `run.state` 변경 신호로 기다리는 대기, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 알림 조회의 후보 먼저 고르기
-- [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
+- [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, POSIX 파일 명령(grep·cat·ls·bash 등)을 파일 도구로 안내하는 `run` 사전 응답, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
 - [[task-git-state]] — 재시작으로 열린 attempt의 Task worktree를 `resumeTree`가 한 번 판정하는 규칙(salvage 뒤 교체), `gitops.TaskState`·`Registration`, salvage 파일, 지워진 Git 의도 저널과 물려받기
 - [[roles-and-agent-loop]] — 여섯 설정 역할(필수는 구현자·검토자 둘)과 advisor·cause·designer, 없어진 보고자·조율자(이력 분기 없음), 계약 조립과 Theora 저장소 규칙(`theora.md`)의 `go.mod` module 판정, 모델 루프와 증분 요청 기록(`Keep`/`Append`), `search` 도구의 worktree 기준 파일 목록, 캐시 유지 Refresh가 나가는 세 군데와 비용 상한
 - [[implementation-decisions]] — 구현자의 비종료 `record_decision`과 결정 파일, 경로 승인 대신 범위 검토, 지워진 현재 실행 revision 관측

@@ -159,12 +159,39 @@ func taskGitOption(args []string) (int, error) {
 	return 0, fmt.Errorf("unknown git global option %q; correct the argv", arg)
 }
 
+// Only bare names absent from this host's PATH get file-tool guidance.
+func runFileToolHint(executable string) string {
+	if strings.ContainsAny(executable, `/\`) {
+		return ""
+	}
+	switch taskCommandName(executable) {
+	case "grep", "awk":
+		return "search를 쓰세요(Go 정규식, path·glob 지정)."
+	case "cat", "head", "tail", "sed":
+		return "read_file을 쓰세요(offset·limit, 여러 파일은 paths)."
+	case "ls":
+		return "list_dir를 쓰세요."
+	case "wc":
+		return "read_file 머리의 전체 줄 수를 보세요."
+	case "bash", "sh":
+		return "이 run에는 POSIX 셸이 없다. 실행할 프로그램과 인자를 argv로 바로 넘긴다."
+	case "pwd":
+		return "경로는 worktree 기준 상대 경로다."
+	}
+	return ""
+}
+
 func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {
 	if spec.Role == "checker" && !argvAllowed(argv, spec.RunAllow) {
 		return "tool_denied: argv does not match run_allow", true
 	}
 	if err := validateTaskArgv(argv); err != nil {
 		return "tool_error: " + err.Error(), false
+	}
+	if spec.Role == "implementer" {
+		if hint := runFileToolHint(argv[0]); hint != "" {
+			return "tool_error: " + hint, false
+		}
 	}
 	argv, err := expandTempArgs(spec, argv)
 	if err != nil {

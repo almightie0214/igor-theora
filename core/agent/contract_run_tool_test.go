@@ -17,6 +17,8 @@ func TestRunTool(t *testing.T) {
 	t.Run("assistant injected command", checkAssistantRunPath)
 	t.Run("go test policy", checkRunGoTestPolicy)
 	t.Run("go test other callers", checkGoTestOtherCallers)
+	t.Run("file tool guidance", checkRunFileTools)
+	t.Run("file tool passthrough", checkRunFileToolPassthrough)
 	for _, tc := range []struct {
 		name   string
 		result gate.CommandResult
@@ -72,6 +74,79 @@ func TestRunTool(t *testing.T) {
 			t.Fatalf("full output length=%d err=%v", len(stored), err)
 		}
 	})
+}
+
+func checkRunFileTools(t *testing.T) {
+	cases := []struct{ name, want string }{
+		{"grep", "search를 쓰세요(Go 정규식, path·glob 지정)"},
+		{"awk", "search를 쓰세요(Go 정규식, path·glob 지정)"},
+		{"cat", "read_file을 쓰세요(offset·limit, 여러 파일은 paths)"},
+		{"head", "read_file을 쓰세요(offset·limit, 여러 파일은 paths)"},
+		{"tail", "read_file을 쓰세요(offset·limit, 여러 파일은 paths)"},
+		{"sed", "read_file을 쓰세요(offset·limit, 여러 파일은 paths)"},
+		{"ls", "list_dir"},
+		{"wc", "read_file 머리의 전체 줄 수"},
+		{"bash", "POSIX 셸이 없다. 실행할 프로그램과 인자를 argv로 바로"},
+		{"sh", "POSIX 셸이 없다. 실행할 프로그램과 인자를 argv로 바로"},
+		{"pwd", "worktree 기준 상대 경로"},
+	}
+	for _, lane := range []bool{false, true} {
+		s, p := testSpec(t)
+		s.Lane, s.Limits.NoProgressWindow = lane, 100
+		calls := 0
+		s.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+			calls++
+			return gate.CommandResult{Stdout: []byte("unexpected execution")}, nil
+		}}
+		wants := map[string]string{}
+		for _, tc := range cases {
+			for _, executable := range []string{tc.name, strings.ToUpper(tc.name), tc.name + ".exe", strings.ToUpper(tc.name) + ".EXE"} {
+				item := call("run", `{"argv":["`+executable+`"]}`)
+				item.CallID = executable
+				p.responses = append(p.responses, response(item))
+				wants[executable] = tc.want
+			}
+		}
+		p.responses = append(p.responses, response(roleEnd("implementer")))
+		r, err := Run(t.Context(), s)
+		if err != nil || r.Submit == nil || calls != 0 || len(p.requests) != len(wants)+1 {
+			t.Fatalf("lane=%t result=%+v err=%v executions=%d requests=%d", lane, r, err, calls, len(p.requests))
+		}
+		for id, want := range wants {
+			out := skillOutput(t, p.requests[len(wants)].Items, id)
+			if !strings.HasPrefix(out, "tool_error: ") || !strings.Contains(out, want) {
+				t.Errorf("lane=%t %s: %q; want %q", lane, id, out, want)
+			}
+		}
+	}
+}
+
+func checkRunFileToolPassthrough(t *testing.T) {
+	for _, argv := range [][]string{
+		{"./tools/grep.exe", "pattern"}, {`tools\GREP.EXE`, "pattern"},
+		{"/tools/cat", "file"}, {`C:\tools\ls.exe`}, {"{tmp}/bash.exe", "script"},
+		{"./tools/find.exe"}, {"go", "version"}, {"rg", "pattern"},
+		{"powershell", "-NoProfile", "-File", "x.ps1"}, {"cmd", "/c", "x.cmd"},
+		{"node", "x.js"}, {"find", "text"}, {"cp", "a", "b"},
+	} {
+		for _, lane := range []bool{false, true} {
+			s := Spec{Role: "implementer", Lane: lane, TempDir: t.TempDir()}
+			calls := 0
+			want := append([]string(nil), argv...)
+			want[0] = strings.ReplaceAll(want[0], "{tmp}", s.TempDir)
+			s.executor = &scriptedExecutor{run: func(_ context.Context, _ string, got []string, _ gate.Options) (gate.CommandResult, error) {
+				calls++
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("argv=%q; want %q", got, want)
+				}
+				return gate.CommandResult{Stdout: []byte("executed")}, nil
+			}}
+			out, denied := invokeTool(t, s, "run", map[string]any{"argv": argv})
+			if denied || calls != 1 || out != "executed\n[exit 0]" {
+				t.Fatalf("lane=%t argv=%q out=%q denied=%t calls=%d", lane, argv, out, denied, calls)
+			}
+		}
+	}
 }
 
 func checkRunGoTestPolicy(t *testing.T) {
@@ -153,7 +228,16 @@ func checkRunGoTestPolicy(t *testing.T) {
 }
 
 func checkGoTestOtherCallers(t *testing.T) {
-	argv := []string{"go", "test", "./...", "-count=100"}
+	checkRunOtherCallers(t, []string{"go", "test", "./...", "-count=100"})
+	for _, name := range strings.Fields("grep awk cat head tail sed ls wc bash sh pwd") {
+		checkRunOtherCallers(t, []string{name})
+	}
+}
+
+func checkRunOtherCallers(t *testing.T, argv []string) {
+	if err := TaskCommandPolicy(argv); err != nil {
+		t.Fatalf("shared policy changed for %q: %v", argv, err)
+	}
 	calls := 0
 	executor := &scriptedExecutor{run: func(_ context.Context, _ string, got []string, _ gate.Options) (gate.CommandResult, error) {
 		calls++
@@ -162,7 +246,7 @@ func checkGoTestOtherCallers(t *testing.T) {
 		}
 		return gate.CommandResult{}, nil
 	}}
-	s := Spec{Role: "checker", RunAllow: [][]string{{"go", "test"}}, executor: executor}
+	s := Spec{Role: "checker", RunAllow: [][]string{argv}, executor: executor}
 	out, denied := runTool(context.Background(), s, argv, "checker")
 	if denied || out != "\n[exit 0]" || calls != 1 {
 		t.Fatalf("checker: out=%q denied=%t calls=%d", out, denied, calls)
@@ -172,7 +256,7 @@ func checkGoTestOtherCallers(t *testing.T) {
 		t.Fatalf("checker run_allow changed: denied=%t calls=%d", denied, calls)
 	}
 	a := &Assistant{ProjectDir: t.TempDir(), Policy: AssistantPolicy{Mode: "unrestricted", Rules: []AssistantRule{{Kind: "run", Target: argv, Action: "allow"}}}}
-	l := &loop{spec: Spec{executor: executor, Assistant: a}}
+	l := &loop{spec: Spec{Role: "designer", executor: executor, Assistant: a}}
 	out, err := l.assistantRun(context.Background(), toolArguments{Argv: argv}, "assistant")
 	if err != nil || out != "\n[exit 0]" || calls != 2 {
 		t.Fatalf("assistant: out=%q err=%v calls=%d", out, err, calls)

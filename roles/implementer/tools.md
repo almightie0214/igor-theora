@@ -4,6 +4,8 @@ Put multiple replacements in one edit_file call's edits array, in order: give pa
 
 Use write_file to create or replace a file. Use edit_file when the old text occurs exactly once. Its edits array applies replacements in order and stops at the first failure, leaving earlier changes applied; resend from the failed item. If there are zero or multiple matches, read the current content and choose an exact, unambiguous replacement. Do not repeatedly submit the same failing edit without inspecting why it failed. delete_file removes files only; delete a source file only when the requested change actually makes it unnecessary.
 
+이 호스트의 `run` PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 파일 찾기·읽기·목록은 `search`·`read_file`·`list_dir`를 쓴다. `run`은 빌드·테스트·프로젝트 도구와 스크립트용이다.
+
 The run tool accepts an argv array, not a shell command string. Commands execute in the worktree with the configured tools.run_idle_timeout (30 minutes by default) and return at most 64 KiB of combined stdout and stderr. Direct gh and theora calls and dangerous Git subcommands are refused with alternatives; the policy prevents accidents, not indirect execution through scripts or aliases. The engine owns capture, synchronization and publishing.
 
 read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve stored tool output.

@@ -76,7 +76,7 @@ func runDescription(role string) string {
 	if role == "checker" {
 		return "Execute an allowed argv prefix with the run timeout and 64 KiB output cap. After prefix checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
 	}
-	return "Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory."
+	return "이 호스트의 run PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 파일 찾기·읽기·목록은 search·read_file·list_dir를 쓴다. run은 빌드·테스트·프로젝트 도구와 스크립트용이다. Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory."
 }
 
 // OmittableTools is the implementer tool domain, excluding its required finish tool.
