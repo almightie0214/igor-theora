@@ -165,19 +165,22 @@ func writerWaitDB(t *testing.T, path string) *sql.DB {
 	return db
 }
 
-func wrapWriterWait(t *testing.T, s *Store, path string, beforeBegin, afterRead func()) {
-	db := sql.OpenDB(writerWaitConnector{base: s.db.Driver(), dsn: writerDSN(path), beforeBegin: beforeBegin, afterRead: afterRead})
+func wrapWriterWait(t *testing.T, s *Store, path string, beforeBegin, afterRead func()) *int {
+	statements := new(int)
+	db := sql.OpenDB(writerWaitConnector{base: s.db.Driver(), dsn: writerDSN(path), beforeBegin: beforeBegin, afterRead: afterRead, statements: statements})
 	db.SetMaxOpenConns(1)
 	if err := s.db.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s.db = db
+	return statements
 }
 
 type writerWaitConnector struct {
 	base                   driver.Driver
 	dsn                    string
 	beforeBegin, afterRead func()
+	statements             *int
 }
 
 func (c writerWaitConnector) Driver() driver.Driver { return c.base }
@@ -187,12 +190,13 @@ func (c writerWaitConnector) Connect(context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &writerWaitConnection{Conn: conn, beforeBegin: c.beforeBegin, afterRead: c.afterRead}, nil
+	return &writerWaitConnection{Conn: conn, beforeBegin: c.beforeBegin, afterRead: c.afterRead, statements: c.statements}, nil
 }
 
 type writerWaitConnection struct {
 	driver.Conn
 	beforeBegin, afterRead func()
+	statements             *int
 }
 
 func (c *writerWaitConnection) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
@@ -204,10 +208,16 @@ func (c *writerWaitConnection) BeginTx(ctx context.Context, opts driver.TxOption
 }
 
 func (c *writerWaitConnection) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if c.statements != nil {
+		*c.statements++
+	}
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
 }
 
 func (c *writerWaitConnection) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if c.statements != nil {
+		*c.statements++
+	}
 	rows, err := c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
 	if err != nil {
 		return nil, err

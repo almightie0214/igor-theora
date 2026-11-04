@@ -170,29 +170,7 @@ func (e *Engine) dependencyReady(ctx context.Context) ([]graph.TaskRef, error) {
 }
 
 func (e *Engine) graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
-	goals, err := e.deps.Store.Goals(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	var tasks []graph.Task
-	var edges []graph.Edge
-	for _, goal := range goals {
-		part, err := e.deps.Store.Tasks(ctx, goal.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		links, err := e.deps.Store.Edges(ctx, goal.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		tasks = append(tasks, part...)
-		for _, edge := range links {
-			if edge.GoalID == goal.ID {
-				edges = append(edges, edge)
-			}
-		}
-	}
-	return tasks, edges, nil
+	return e.deps.Store.Graph(ctx)
 }
 
 func (e *Engine) transition(ctx context.Context, task graph.Task, event graph.Event) error {

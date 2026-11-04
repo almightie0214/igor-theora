@@ -235,6 +235,10 @@ func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task,
 		return nil, fmt.Errorf("query tasks: %w", err)
 	}
 	defer rows.Close()
+	return readTasks(rows)
+}
+
+func readTasks(rows *sql.Rows) ([]graph.Task, error) {
 	var tasks []graph.Task
 	for rows.Next() {
 		task, err := scanTask(rows)
@@ -244,6 +248,29 @@ func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task,
 		tasks = append(tasks, task)
 	}
 	return tasks, rows.Err()
+}
+
+// Two statements for every registered Goal; a wake read must not grow with Goal or Task count.
+// Rows keep the per-Goal order callers already concatenated: Tasks by goal_id,id and Edges by goal_id,from_goal,from_task,to_task.
+func (s *Store) Graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
+	if err != nil {
+		return nil, nil, fmt.Errorf("query graph tasks: %w", err)
+	}
+	tasks, err := readTasks(rows)
+	if err = errors.Join(err, rows.Close()); err != nil {
+		return nil, nil, err
+	}
+	rows, err = s.db.QueryContext(ctx, "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,from_goal,from_task,to_task")
+	if err != nil {
+		return nil, nil, fmt.Errorf("query graph edges: %w", err)
+	}
+	defer rows.Close()
+	edges, err := readEdges(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tasks, edges, nil
 }
 
 func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph.Transition, now time.Time) (err error) {
@@ -429,6 +456,10 @@ func (s *Store) Edges(ctx context.Context, goalID string) ([]graph.Edge, error) 
 		return nil, fmt.Errorf("query edges: %w", err)
 	}
 	defer rows.Close()
+	return readEdges(rows)
+}
+
+func readEdges(rows *sql.Rows) ([]graph.Edge, error) {
 	var edges []graph.Edge
 	for rows.Next() {
 		var edge graph.Edge

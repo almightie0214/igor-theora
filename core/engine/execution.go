@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Comparison selection is only comparison rows, and a comparison stop pauses running arms like any Task.
@@ -34,14 +35,18 @@ func (e *Engine) readExecution(ctx context.Context) error {
 	if err := e.readAnswerCandidates(ctx, tasks, p.answers); err != nil {
 		return err
 	}
+	selections, err := e.deps.Store.TaskSelections(ctx)
+	if err != nil {
+		return err
+	}
 	var selected []graph.TaskRef
 	for i, task := range tasks {
 		r := ref(task)
-		state, err := e.deps.Store.TaskExecution(ctx, r)
-		if err != nil {
-			return err
-		}
 		key := taskKey{task.GoalID, task.ID}
+		state, ok := selections[[2]string{task.GoalID, task.ID}]
+		if !ok {
+			return store.ErrTaskNotFound
+		}
 		p.scope[key], p.order[key], p.seq[key] = state.Selected, state.FirstRequestOrder, task.Seq
 		if state.Selected {
 			selected = append(selected, r)

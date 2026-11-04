@@ -97,6 +97,26 @@ func pauseColdComparisons(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// One statement for the whole admission read, keyed by {goal, task}; GoalReviewRunID stays with TaskExecution.
+func (s *Store) TaskSelections(ctx context.Context) (map[[2]string]TaskExecution, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT t.goal_id,t.id,t.execution_selected,t.command_generation,g.first_request_order
+  FROM tasks t JOIN goals g ON g.id=t.goal_id`)
+	if err != nil {
+		return nil, fmt.Errorf("query task selections: %w", err)
+	}
+	defer rows.Close()
+	selections := make(map[[2]string]TaskExecution)
+	for rows.Next() {
+		var key [2]string
+		var state TaskExecution
+		if err := rows.Scan(&key[0], &key[1], &state.Selected, &state.Generation, &state.FirstRequestOrder); err != nil {
+			return nil, fmt.Errorf("read task selection: %w", err)
+		}
+		selections[key] = state
+	}
+	return selections, rows.Err()
+}
+
 func (s *Store) TaskExecution(ctx context.Context, ref graph.TaskRef) (TaskExecution, error) {
 	var state TaskExecution
 	err := s.db.QueryRowContext(ctx, `SELECT t.execution_selected,t.command_generation,g.first_request_order,
