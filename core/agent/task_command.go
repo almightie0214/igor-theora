@@ -28,8 +28,7 @@ func TaskCommandPolicy(argv []string) error {
 	if err := validateTaskArgv(argv); err != nil {
 		return err
 	}
-	name := strings.ToLower(path.Base(strings.ReplaceAll(argv[0], `\`, "/")))
-	name = strings.TrimSuffix(name, ".exe")
+	name := taskCommandName(argv[0])
 	switch name {
 	case "gh", "theora":
 		return fmt.Errorf("direct %s commands are not available; use the engine and submit changes instead", name)
@@ -37,6 +36,75 @@ func TaskCommandPolicy(argv []string) error {
 		return taskGitCommand(argv[1:])
 	}
 	return nil
+}
+
+func taskCommandName(executable string) string {
+	name := strings.ToLower(path.Base(strings.ReplaceAll(executable, `\`, "/")))
+	return strings.TrimSuffix(name, ".exe")
+}
+
+// implementerTestPolicy is deliberately separate from the shared command policy:
+// candidate checks and other roles may still run whole-suite or repeated tests.
+func implementerTestPolicy(argv []string) error {
+	if taskCommandName(argv[0]) != "go" {
+		return nil
+	}
+	args := argv[1:]
+	if len(args) > 0 {
+		switch {
+		case (args[0] == "-C" || args[0] == "--C") && len(args) >= 2:
+			args = args[2:]
+		case strings.HasPrefix(args[0], "-C=") || strings.HasPrefix(args[0], "--C="):
+			args = args[1:]
+		}
+	}
+	if len(args) == 0 || args[0] != "test" || narrowGoTestArgs(args[1:]) {
+		return nil
+	}
+	return fmt.Errorf("허용 형태: go [-C <dir>] test [flags] [packages] [flags]; -run <변경한 테스트 이름>을 정확히 한 번 지정하고 패키지에 ...을 쓰지 마세요. -run·-timeout은 값을 받으며 분리형·=형, -v·-race·-short·-failfast·-json은 값 없는 단독 형태만 허용합니다(-name·--name). 패키지 뒤 플래그 다음에 패키지를 다시 쓸 수 없습니다. 전체·반복 검사는 엔진이 한다")
+}
+
+func narrowGoTestArgs(args []string) bool {
+	runs := 0
+	packages, packagesClosed := false, false
+	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "-") {
+			if packages {
+				packagesClosed = true
+			}
+			next, run, ok := goTestOption(args[i:])
+			if !ok {
+				return false
+			}
+			if run {
+				runs++
+			}
+			i += next
+			continue
+		}
+		if packagesClosed || strings.Contains(args[i], "...") {
+			return false
+		}
+		packages = true
+	}
+	return runs == 1
+}
+
+func goTestOption(args []string) (next int, run, ok bool) {
+	name, value, equal := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(args[0], "-"), "-"), "=")
+	switch name {
+	case "run", "timeout":
+		if equal {
+			return 0, name == "run", value != ""
+		}
+		if len(args) < 2 {
+			return 0, false, false
+		}
+		return 1, name == "run", args[1] != ""
+	case "v", "race", "short", "failfast", "json":
+		return 0, false, !equal
+	}
+	return 0, false, false
 }
 
 func taskGitCommand(args []string) error {
@@ -111,6 +179,11 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 	} else {
 		if err := TaskCommandPolicy(argv); err != nil {
 			return "tool_error: " + err.Error(), false
+		}
+		if spec.Role == "implementer" {
+			if err := implementerTestPolicy(argv); err != nil {
+				return "tool_error: " + err.Error(), false
+			}
 		}
 		opts.IdleTimeout = spec.RunIdleTimeout
 		if opts.IdleTimeout == 0 {
