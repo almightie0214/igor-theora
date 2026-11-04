@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -425,6 +426,7 @@ func checkBaseCheckErrors(t *testing.T, r *Repo, candidate, base string) {
 
 func checkGateBaseDetached(t *testing.T) {
 	t.Run("invalid-paths", func(t *testing.T) {
+		t.Parallel()
 		r, dir, base := repository(t)
 		for _, path := range []string{
 			filepath.Join(dir, ".theora", "tmp", "run-042-gate-base"),
@@ -497,19 +499,43 @@ func put(t *testing.T, dir, name, data string) {
 	}
 }
 
+// 기준 저장소는 사례마다 git 다섯 번으로 새로 만들지 않고 한 번 만들어 복사한다.
+type baselineRepo struct{ dir, head string }
+
+var baselineRepository = sync.OnceValues(func() (baselineRepo, error) {
+	dir := filepath.Join(testRootDir, "baseline")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return baselineRepo{}, err
+	}
+	for name, data := range map[string]string{".gitignore": ".theora/\nignored\n", "file": "base\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			return baselineRepo{}, err
+		}
+	}
+	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "core.autocrlf", "false"}, {"add", "-A"}, {"commit", "-m", "initial"}} {
+		if _, err := gitRun(dir, args...); err != nil {
+			return baselineRepo{}, err
+		}
+	}
+	head, err := gitRun(dir, "rev-parse", "HEAD")
+	return baselineRepo{dir: dir, head: head}, err
+})
+
+// 사례는 자기 임시 경로로 복사본을 받고 원본은 건드리지 않는다.
 func repository(t *testing.T) (*Repo, string, string) {
+	source, err := baselineRepository()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
-	gitTest(t, dir, "init", "-b", "main")
-	gitTest(t, dir, "config", "core.autocrlf", "false")
-	put(t, dir, ".gitignore", ".theora/\nignored\n")
-	put(t, dir, "file", "base\n")
-	gitTest(t, dir, "add", "-A")
-	gitTest(t, dir, "commit", "-m", "initial")
+	if err := os.CopyFS(dir, os.DirFS(source.dir)); err != nil {
+		t.Fatal(err)
+	}
 	r, err := Open(context.Background(), dir, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r, dir, gitTest(t, dir, "rev-parse", "HEAD")
+	return r, dir, source.head
 }
 
 func taskTree(t *testing.T, r *Repo, dir, base string) string {
@@ -529,6 +555,7 @@ func capture(t *testing.T, r *Repo, path string, round int) string {
 }
 
 func checkLocalOriginUnborn(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	gitTest(t, dir, "init", "-b", "main")
 	ctx := context.Background()
@@ -602,6 +629,7 @@ func prepareLocalOrigin(t *testing.T, r *Repo, dir, base, mode string) string {
 func checkAttachLocalOrigin(t *testing.T) {
 	for _, mode := range []string{"local-head", "engine-head", "interrupted", "diverged", "other-address", "push-address", "url-only", "other-fetch-branch", "origin-file", "theora-file", "not-bare"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			r, dir, base := repository(t)
 			ctx := context.Background()
 			origin := filepath.Join(dir, ".theora", "origin.git")
@@ -643,6 +671,7 @@ func checkAttachLocalOrigin(t *testing.T) {
 func checkLocalOriginObjectFormat(t *testing.T) {
 	for _, mode := range []string{"engine-head", "unborn"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			gitTest(t, dir, "init", "--object-format=sha256", "-b", "main")
 			ctx := context.Background()
@@ -680,7 +709,10 @@ func checkLocalOriginObjectFormat(t *testing.T) {
 			checkObjectFormatPush(t, r, dir, origin, head)
 		})
 	}
-	t.Run("different-format", checkDifferentOriginFormat)
+	t.Run("different-format", func(t *testing.T) {
+		t.Parallel()
+		checkDifferentOriginFormat(t)
+	})
 }
 
 func checkDifferentOriginFormat(t *testing.T) {
@@ -718,6 +750,7 @@ func checkObjectFormatPush(t *testing.T, r *Repo, dir, origin, head string) {
 func checkLocalOriginBounds(t *testing.T) {
 	for _, outer := range []string{".theora", "origin.git"} {
 		t.Run(outer, func(t *testing.T) {
+			t.Parallel()
 			r, dir, base := repository(t)
 			ctx := context.Background()
 			outside := filepath.Join(t.TempDir(), "outside")

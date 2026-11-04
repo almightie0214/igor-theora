@@ -13,6 +13,7 @@ import (
 )
 
 func checkMergeBoundaries(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := taskTree(t, r, dir, base)
@@ -45,6 +46,7 @@ func checkMergeBoundaries(t *testing.T) {
 }
 
 func checkMixedConflictCapture(t *testing.T) {
+	t.Parallel()
 	r, dir, _ := repository(t)
 	ctx := context.Background()
 	put(t, dir, "shared.txt", "old\n")
@@ -144,6 +146,7 @@ func datedCommit(t *testing.T, r *Repo, tree, message string, order int, parents
 }
 
 func checkUpstreamLogGraphAndLimit(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	tree := gitTest(t, dir, "rev-parse", base+"^{tree}")

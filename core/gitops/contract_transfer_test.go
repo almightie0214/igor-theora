@@ -33,6 +33,7 @@ func checkAdvanceBranchCreatesFastForwardsAndRefusesRewind(t *testing.T) {
 }
 
 func checkBuildHistory(t *testing.T) {
+	t.Parallel()
 	for _, format := range []string{"sha1", "sha256"} {
 		t.Run(format, func(t *testing.T) {
 			dir := t.TempDir()
@@ -85,6 +86,7 @@ func checkBuildHistory(t *testing.T) {
 }
 
 func checkFastForwardTask(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := taskTree(t, r, dir, base)
@@ -126,6 +128,7 @@ func checkFastForwardTask(t *testing.T) {
 }
 
 func checkSubmitTreeObservation(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := taskTree(t, r, dir, base)
@@ -176,6 +179,7 @@ func checkSubmitTreeCapture(t *testing.T, r *Repo, path, base, tree string) {
 }
 
 func checkDetachedTreeShape(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	task := taskTree(t, r, dir, base)
@@ -277,6 +281,7 @@ func checkSalvageCommitted(t *testing.T, r *Repo, path, base, patch string) stri
 }
 
 func checkBaseTreeFiles(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := taskTree(t, r, dir, base)

@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"fmt"
 	ast "go/ast"
 	parser "go/parser"
 	token "go/token"
@@ -12,6 +13,9 @@ import (
 	testing "testing"
 )
 
+// 테스트가 쓰는 경로와 사용자 Git 설정은 checkout 밖 한 루트에서 프로세스마다 한 번 정한다.
+var testRootDir string
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == "-C" {
 		name, err := gitExecutable()
@@ -20,10 +24,38 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(runSystemGit(name))
 	}
-	os.Exit(m.Run())
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		panic(err)
+	}
+	// 사용자 캐시는 checkout 밖이라 사용자 전역 Git 설정과 상위 저장소를 보지 않는다.
+	parent := filepath.Join(cache, "theora-gitops-test")
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		panic(err)
+	}
+	root, err := os.MkdirTemp(parent, "run-")
+	if err != nil {
+		panic(err)
+	}
+	testRootDir = root
+	home := filepath.Join(root, "home")
+	for key, value := range map[string]string{
+		"HOME": home, "USERPROFILE": home,
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull,
+	} {
+		if err := os.Setenv(key, value); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	if err := os.RemoveAll(root); err != nil {
+		fmt.Fprintln(os.Stderr, "test root cleanup:", err)
+	}
+	os.Exit(code)
 }
 
 func TestRefPublication(t *testing.T) {
+	t.Parallel()
 	t.Run("IntegrationHeadWithoutUpstream", checkIntegrationHeadWithoutUpstream)
 	t.Run("AttachLocalOrigin", checkAttachLocalOrigin)
 	t.Run("AttachLocalOriginUnborn", checkLocalOriginUnborn)
@@ -54,12 +86,14 @@ func checkConfiguredUpstream(t *testing.T, r *Repo, dir string) {
 }
 
 func checkGitHubRepoSystemConfig(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ rewrite, want string }{
 		{"", "github.com/team/repo"},
 		{"pushInsteadOf", ""},
 		{"insteadOf", "github.com/other/repo"},
 	} {
 		t.Run(tc.rewrite, func(t *testing.T) {
+			t.Parallel()
 			r, dir, _ := repository(t)
 			gitTest(t, dir, "config", "remote.origin.url", "https://github.com/team/repo.git")
 			config := ""
@@ -80,6 +114,7 @@ func checkGitHubRepoSystemConfig(t *testing.T) {
 	}
 }
 
+// 프로세스 환경 자체를 검사하는 사례만 직렬 최상위에 모은다. 자기 저장소를 쓰는 사례는 병렬 최상위로 나간다.
 func TestGitSafety(t *testing.T) {
 	t.Run("safe command construction", checkGitArguments)
 	for _, tc := range []struct {
@@ -89,13 +124,17 @@ func TestGitSafety(t *testing.T) {
 		{"NoForbiddenGitArguments", checkNoForbiddenGitArguments},
 		{"ForbiddenGitArgumentVariants", checkForbiddenGitArgumentVariants},
 		{"GitClassTableIsNotAnArgument", checkGitClassTableIsNotAnArgument},
-		{"CompareRef", checkCompareRef},
 	} {
 		t.Run(tc.name, tc.run)
 	}
 }
-func checkCompareRef(t *testing.T) {
+
+func TestCompareRef(t *testing.T) {
 	t.Parallel()
+	checkCompareRef(t)
+}
+
+func checkCompareRef(t *testing.T) {
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	if got, err := r.CompareRef(ctx, "goal", "task", ""); err != nil || got != "" {
@@ -414,37 +453,60 @@ func checkForbiddenGitArgumentVariants(t *testing.T) {
 }
 
 func checkGitHubRepo(t *testing.T) {
+	t.Parallel()
+	t.Run("address", checkGitHubAddress)
+	t.Run("lookup", checkGitHubRepoLookup)
+}
+
+// URL 문법 판단은 순수 함수가 소유하고, 저장소가 필요한 것은 조회·정규화 경계뿐이다.
+func checkGitHubAddress(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
+		address, want string
+	}{
+		{"https://github.com/owner/repo", "github.com/owner/repo"},
+		{"https://github.com/owner/repo.git", "github.com/owner/repo"},
+		{"ssh://git@ghe.example/owner/repo", "ghe.example/owner/repo"},
+		{"ssh://git@ghe.example/owner/repo.git", "ghe.example/owner/repo"},
+		{"git@github.com:owner/repo", "github.com/owner/repo"},
+		{"git@github.com:owner/repo.git", "github.com/owner/repo"},
+		{"/local/repo", ""},
+		{"https://github.com/owner", ""},
+		{"https://github.com/owner/repo?query", ""},
+	} {
+		got, err := githubAddress(tc.address)
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Fatalf("address %q: got %q, %v; want %q", tc.address, got, err, tc.want)
+		}
+	}
+}
+
+// 조회한 출력을 하나의 게시 주소로 정규화하는 판단은 실제 Git 출력을 거쳐야 한다.
+func checkGitHubRepoLookup(t *testing.T) {
+	r, dir, _ := repository(t)
+	ctx := context.Background()
+	const repo, other = "https://github.com/owner/repo", "https://github.com/owner/other"
+	for i, tc := range []struct {
 		fetch, push []string
 		want        string
 	}{
-		{[]string{"https://github.com/owner/repo"}, nil, "github.com/owner/repo"},
-		{[]string{"https://github.com/owner/repo.git"}, nil, "github.com/owner/repo"},
-		{[]string{"ssh://git@ghe.example/owner/repo"}, nil, "ghe.example/owner/repo"},
-		{[]string{"ssh://git@ghe.example/owner/repo.git"}, nil, "ghe.example/owner/repo"},
-		{[]string{"git@github.com:owner/repo"}, nil, "github.com/owner/repo"},
-		{[]string{"git@github.com:owner/repo.git"}, nil, "github.com/owner/repo"},
-		{[]string{"/local/repo"}, nil, ""},
-		{[]string{"https://github.com/owner"}, nil, ""},
-		{[]string{"https://github.com/owner/repo?query"}, nil, ""},
-		{[]string{"https://github.com/owner/repo\n"}, nil, ""},
-		{[]string{"https://github.com/owner/repo", "https://github.com/owner/other"}, nil, ""},
-		{[]string{"https://github.com/owner/repo"}, []string{"https://github.com/owner/other"}, ""},
-		{[]string{"https://github.com/owner/repo"}, []string{"https://github.com/owner/repo", "https://github.com/owner/repo"}, ""},
+		{[]string{repo}, nil, "github.com/owner/repo"},
+		{[]string{repo + "\n"}, nil, ""},
+		{[]string{repo}, []string{other}, ""},
+		{[]string{repo}, []string{repo, repo}, ""},
+		{[]string{repo, other}, nil, ""},
 	} {
-		t.Run(strings.Join(tc.fetch, ",")+strings.Join(tc.push, ","), func(t *testing.T) {
-			r, dir, _ := repository(t)
-			for _, address := range tc.fetch {
-				gitTest(t, dir, "config", "--add", "remote.origin.url", address)
-			}
-			for _, address := range tc.push {
-				gitTest(t, dir, "config", "--add", "remote.origin.pushurl", address)
-			}
-			got, err := r.GitHubRepo(context.Background(), "origin")
-			if got != tc.want || (err != nil) != (tc.want == "") {
-				t.Fatalf("got %q, %v; want %q", got, err, tc.want)
-			}
-		})
+		remote := "origin" + strconv.Itoa(i)
+		for _, address := range tc.fetch {
+			gitTest(t, dir, "config", "--add", "remote."+remote+".url", address)
+		}
+		for _, address := range tc.push {
+			gitTest(t, dir, "config", "--add", "remote."+remote+".pushurl", address)
+		}
+		got, err := r.GitHubRepo(ctx, remote)
+		if got != tc.want || (err != nil) != (tc.want == "") {
+			t.Fatalf("fetch %v push %v: got %q, %v; want %q", tc.fetch, tc.push, got, err, tc.want)
+		}
 	}
 }
 

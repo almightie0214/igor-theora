@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +15,8 @@ import (
 )
 
 func TestBuildChanged(t *testing.T) {
+	t.Parallel()
 	t.Run("history-shapes", checkBuildHistory)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 	for _, tc := range []struct {
 		path string
 		want bool
@@ -30,6 +27,7 @@ func TestBuildChanged(t *testing.T) {
 		{"docs/guide.md", false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
+			t.Parallel()
 			r, dir, base := repository(t)
 			put(t, dir, tc.path, "changed\n")
 			gitTest(t, dir, "add", tc.path)
@@ -44,12 +42,14 @@ func TestBuildChanged(t *testing.T) {
 }
 
 func TestRevertCommit(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"merge", "fast-forward"} {
 		t.Run(mode, func(t *testing.T) { checkRevertCommit(t, mode) })
 	}
 }
 
 func TestProjectInitialization(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -64,6 +64,7 @@ func TestProjectInitialization(t *testing.T) {
 }
 
 func checkInitializationCandidateFiles(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	put(t, dir, "file", "staged user edit\n")
@@ -109,12 +110,14 @@ func checkInitializationCandidateFiles(t *testing.T) {
 }
 
 func TestRepository(t *testing.T) {
+	t.Parallel()
 	t.Run("WithBranch", checkWithBranch)
 	t.Run("OpenRejectsBareLinkedAndWrongBranch", checkOpenRejectsBareLinkedAndWrongBranch)
 	t.Run("InspectProjectWithoutCommit", checkInspectProjectWithoutCommit)
 }
 
 func TestOwnedWorktree(t *testing.T) {
+	t.Parallel()
 	t.Run("WorktreeOwnershipAndRecreation", checkWorktreeOwnershipAndRecreation)
 	t.Run("RemoveWorktreeAfterInterruptedDeletion", checkRemoveWorktreeAfterInterruptedDeletion)
 	t.Run("InterruptedDeletionRejectsReusedLocations", checkInterruptedDeletionRejectsReusedLocations)
@@ -128,12 +131,14 @@ func TestOwnedWorktree(t *testing.T) {
 }
 
 func TestCandidateCapture(t *testing.T) {
+	t.Parallel()
 	t.Run("CaptureCommitsOnlyTrackedChanges", checkCaptureCommitsOnlyTrackedChanges)
 	t.Run("SalvageIncludesUntrackedAndLeavesIndexUntouched", checkSalvageIncludesUntrackedAndLeavesIndexUntouched)
 	t.Run("SubmitTreeObservation", checkSubmitTreeObservation)
 }
 
 func TestMergeHead(t *testing.T) {
+	t.Parallel()
 	t.Run("MergeFastForwardAndNoFF", checkMergeFastForwardAndNoFF)
 	t.Run("GitMergeHeadReportsConflicts", checkGitMergeHeadReportsConflicts)
 	t.Run("MergeSameOlderAndConflict", checkMergeBoundaries)
@@ -152,6 +157,7 @@ func runSystemGit(name string) int {
 }
 
 func TestTreeReads(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -168,6 +174,7 @@ func TestTreeReads(t *testing.T) {
 }
 
 func TestLocalBranchAdvance(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -306,17 +313,26 @@ func checkFileAt(t *testing.T) {
 	})
 }
 
-func gitTest(t *testing.T, dir string, args ...string) string {
+// gitRun은 테스트 밖 준비(TestMain·기준 저장소)가 실패를 t 없이 돌려받는 공통이다.
+func gitRun(dir string, args ...string) (string, error) {
 	name, err := gitExecutable()
 	if err != nil {
-		t.Fatal(err)
+		return "", err
 	}
 	cmd := exec.Command(name, append([]string{"-C", dir, "-c", "user.name=Test", "-c", "user.email=test@local", "-c", "commit.gpgsign=false"}, args...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
+		return "", fmt.Errorf("git %v: %w\n%s", args, err, out)
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
+}
+
+func gitTest(t *testing.T, dir string, args ...string) string {
+	out, err := gitRun(dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func checkOpenRejectsBareLinkedAndWrongBranch(t *testing.T) {
@@ -539,6 +555,7 @@ func checkGitMergeHeadReportsConflicts(t *testing.T) {
 }
 
 func checkGitPushCommitToBranch(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	bare := t.TempDir()
@@ -607,6 +624,7 @@ func checkGitPushCommitToBranch(t *testing.T) {
 }
 
 func checkWithBranch(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	put(t, dir, "file", "other\n")
@@ -631,23 +649,12 @@ func checkWithBranch(t *testing.T) {
 }
 
 func checkInspectProjectWithoutCommit(t *testing.T) {
-	cache, err := os.UserCacheDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	t.Parallel()
 	// 저장소 부재만 checkout 밖에서 검사하고, 쓰는 저장소는 테스트 임시 경로에 둔다.
-	absent, err := os.MkdirTemp(cache, "theora-project-")
+	absent, err := os.MkdirTemp(testRootDir, "outside-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := os.Remove(absent); err != nil {
-			t.Error(err)
-		}
-	})
 	ctx := context.Background()
 	r, head, failures := InspectProject(ctx, absent)
 	selected, err := gitExecutable()
@@ -752,6 +759,7 @@ func detachedCheckoutPath(t *testing.T, r *Repo, dir, base, mode string) string 
 }
 
 func checkTaskStateOperations(t *testing.T) {
+	t.Parallel()
 	r, dir, base := repository(t)
 	path := taskTree(t, r, dir, base)
 	ctx := context.Background()
@@ -772,6 +780,7 @@ func checkTaskStateOperations(t *testing.T) {
 	if _, err := r.TaskState(ctx, path, "theora/g/wrong/a1"); err == nil {
 		t.Fatal("wrong branch accepted")
 	}
+	// 표식은 한 worktree에서 차례대로 생기고 지워지므로 하위 사례끼리 직렬이다.
 	for _, name := range []string{"BISECT_LOG", "BISECT_START", "CHERRY_PICK_HEAD", "rebase-apply", "rebase-merge"} {
 		t.Run(name, func(t *testing.T) {
 			marker := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", name)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestWikiCommit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)
@@ -31,7 +32,10 @@ func TestWikiCommit(t *testing.T) {
 		{"reachable-history", checkWikiHistory},
 		{"invalid-input", checkWikiInput},
 	} {
-		t.Run(tc.name, tc.run)
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.run(t)
+		})
 	}
 }
 
