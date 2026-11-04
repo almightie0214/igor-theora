@@ -84,7 +84,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 후보 순서: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq.
 - 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다.
 - 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
-- 위키 게시는 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 `checkStoppedPublication`의 merge 잠금·fetch는 예외다.
+- 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 `checkStoppedPublication`의 merge 잠금·fetch는 예외다.
 
 ## 5. 저장
 
@@ -258,7 +258,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패.
 - 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
 - Web Push는 본문 없는 push(VAPID, HTTPS endpoint, redirect 거부)이며 404·410이면 구독을 지운다. 기기별 journal·위치·baseline은 두지 않는다.
-- Goal issue 사본: 등록 때 생성(제한된 재시도), Task done마다 본문 갱신, 마지막 Task 뒤 닫는다. 로컬 카드가 정본이다.
+- Goal issue 사본: 엔진 issue job이 Goal 상태와 사본 상태를 비교해 생성·본문 갱신·병합 리뷰 댓글·닫기(done·goal close)를 보낸다. 한 Goal의 실패는 다른 Goal 전송을 막지 않고, 1분 뒤 다시 시도한다. Goal 종료와 사본 완료는 별개이며 로컬 카드가 정본이다.
 
 ## 20. 설계 대화
 

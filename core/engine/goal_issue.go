@@ -2,12 +2,12 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -16,112 +16,190 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) goalIssueLock(goal string) *sync.Mutex {
-	e.issueMu.Lock()
-	defer e.issueMu.Unlock()
-	if e.issueLocks == nil {
-		e.issueLocks = make(map[string]*sync.Mutex)
+func (e *Engine) startIssues(ctx context.Context) error {
+	if e.deps.Hosting == nil || e.issue != nil || e.pendingSwitch() || !e.retryReady("issue") {
+		return nil
 	}
-	if e.issueLocks[goal] == nil {
-		e.issueLocks[goal] = &sync.Mutex{}
-	}
-	return e.issueLocks[goal]
-}
-
-// Only after the durable done transition, and inside the Goal lock so a later edit cannot publish a card read before an earlier one.
-func (e *Engine) mergedIssue(ctx context.Context, task graph.Task, event graph.Event) {
-	if (event.Kind != graph.AttemptMerged && event.Kind != graph.ReviewPassed) || e.deps.Hosting == nil {
-		return
-	}
-	lock := e.goalIssueLock(task.GoalID)
-	lock.Lock()
-	defer lock.Unlock()
-	goal, err := e.deps.Store.Goal(ctx, task.GoalID)
+	copies, err := e.deps.Store.IssueCopies(ctx)
 	if err != nil {
-		e.issueWarn(task, "merge_lookup", nil)
-		return
+		return err
 	}
-	if goal.Issue == 0 {
-		return
-	}
-	tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
-	if err != nil {
-		e.issueWarn(task, "merge_card", nil)
-		return
-	}
-	e.sendIssue(ctx, task, goal.Issue, "merge_edit", issueCard(goal, tasks), e.deps.Hosting.EditIssue)
-	comment, err := e.issueReviews(ctx, task, event.Commit)
-	if err != nil {
-		e.issueWarn(task, "merge_reviews", nil)
-	} else {
-		e.sendIssue(ctx, task, goal.Issue, "merge_comment", comment, e.deps.Hosting.CommentIssue)
-	}
-	e.closeCompletedIssue(ctx, goal, tasks, task, event)
-}
-
-// The Goal lock orders completion publication; the note stops a second done callback from closing the same issue.
-func (e *Engine) closeCompletedIssue(ctx context.Context, goal graph.Goal, tasks []graph.Task, task graph.Task, event graph.Event) {
-	if len(tasks) == 0 || graph.GoalStatus(tasks) != "done" {
-		return
-	}
-	closed, err := e.issueCloseAttempted(ctx, tasks)
-	if err != nil || closed {
-		if err != nil {
-			e.issueWarn(task, "close_lookup", nil)
+	var pending []store.IssueCopy
+	for _, copy := range copies {
+		if issuePending(copy) {
+			pending = append(pending, copy)
 		}
-		return
 	}
-	stage := "merge"
-	if event.Kind == graph.ReviewPassed {
-		stage = "goal_review"
+	if len(pending) > 0 {
+		e.startBackground(ctx, &e.issue, &backgroundJob{}, func(workCtx context.Context) error {
+			failed := false
+			for _, copy := range pending {
+				if workCtx.Err() != nil {
+					break
+				}
+				if err := e.syncIssue(workCtx, copy); err != nil {
+					failed = true
+				}
+			}
+			if failed {
+				e.retryLater("issue")
+			}
+			return nil
+		})
 	}
-	run, err := e.deps.Store.LastRun(ctx, ref(task), stage)
+	return nil
+}
+
+func issueHash(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
+
+func issuePending(copy store.IssueCopy) bool {
+	if copy.Goal.Issue == 0 || copy.Card != issueHash(issueCard(copy.Goal, copy.Tasks)) {
+		return true
+	}
+	for _, task := range copy.Tasks {
+		if task.Status == graph.Done && !copy.Noted[task.ID] {
+			return true
+		}
+	}
+	status := graph.GoalStatus(copy.Tasks)
+	return len(copy.Tasks) > 0 && (status == "done" || status == "closed")
+}
+
+func (e *Engine) syncIssue(ctx context.Context, copy store.IssueCopy) error {
+	if err := e.syncIssueCard(ctx, &copy); err != nil {
+		return err
+	}
+	if err := e.syncIssueComments(ctx, copy); err != nil {
+		return err
+	}
+	return e.closeIssue(ctx, copy)
+}
+
+func (e *Engine) syncIssueCard(ctx context.Context, copy *store.IssueCopy) error {
+	body := issueCard(copy.Goal, copy.Tasks)
+	hash := issueHash(body)
+	if copy.Goal.Issue != 0 && copy.Card == hash {
+		return nil
+	}
+	step := "merge_edit"
+	if copy.Goal.Issue == 0 {
+		step = "create"
+	}
+	records, err := e.issueBody(ctx, &copy.Goal, step, body)
 	if err != nil {
-		e.issueWarn(task, "close_lookup", nil)
-		return
+		e.issueWarn(graph.Task{GoalID: copy.Goal.ID}, step, records)
+		return err
 	}
-	if err := e.writeNote(ctx, run.ID, map[string]int{"issue_close_attempted": goal.Issue}); err != nil {
-		e.issueWarn(task, "close_note", nil)
-		return
+	// Keep acknowledged sends durable even when shutdown cancelled the network context.
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	if step == "create" {
+		var written bool
+		written, err = e.deps.Store.SetGoalIssueIfMissing(writeCtx, copy.Goal.ID, copy.Goal.Issue)
+		if err == nil && !written {
+			err = errors.New("Goal issue number already recorded")
+		}
 	}
-	records, err := e.deps.Hosting.CloseIssue(ctx, goal.Issue, "Merged into main: "+event.Commit)
 	if err == nil {
-		return
+		err = e.deps.Store.SetIssueCard(writeCtx, copy.Goal.ID, hash)
 	}
-	e.issueWarn(task, "close", records)
-	// Closing stays cancellable; its failure must still reach the durable notice.
-	noteCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	if err := e.writeNote(noteCtx, run.ID, map[string]int{"issue_close_failed": goal.Issue}); err != nil {
-		e.issueWarn(task, "close_note", nil)
+	cancel()
+	if err != nil {
+		e.issueWarn(graph.Task{GoalID: copy.Goal.ID}, step+"_record", nil)
+		return err
 	}
+	copy.Card = hash
+	return nil
 }
 
-func (e *Engine) issueCloseAttempted(ctx context.Context, tasks []graph.Task) (bool, error) {
-	for _, task := range tasks {
-		for _, stage := range []string{"merge", "goal_review"} {
-			run, err := e.deps.Store.LastRun(ctx, ref(task), stage)
-			if errors.Is(err, store.ErrRunNotFound) {
-				continue
-			}
+func (e *Engine) syncIssueComments(ctx context.Context, copy store.IssueCopy) error {
+	for _, task := range copy.Tasks {
+		if task.Status != graph.Done || copy.Noted[task.ID] {
+			continue
+		}
+		comment, err := e.issueReviews(ctx, task, task.MergedCommit)
+		if err == nil {
+			var records []gitops.CommandResult
+			records, err = e.issueBody(ctx, &copy.Goal, "merge_comment", comment)
 			if err != nil {
-				return false, err
+				e.issueWarn(task, "merge_comment", records)
 			}
-			events, err := e.deps.Store.Events(ctx, run.ID)
-			if err != nil {
-				return false, err
-			}
-			for _, event := range events {
-				var note struct {
-					Number int `json:"issue_close_attempted"`
-				}
-				if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Number > 0 {
-					return true, nil
-				}
-			}
+		} else {
+			e.issueWarn(task, "merge_reviews", nil)
+		}
+		if err != nil {
+			return err
+		}
+		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		err = e.deps.Store.SetIssueNoted(writeCtx, ref(task))
+		cancel()
+		if err != nil {
+			e.issueWarn(task, "comment_record", nil)
+			return err
 		}
 	}
-	return false, nil
+	return nil
+}
+
+func (e *Engine) closeIssue(ctx context.Context, copy store.IssueCopy) error {
+	if len(copy.Tasks) == 0 {
+		return nil
+	}
+	status := graph.GoalStatus(copy.Tasks)
+	if status != "done" && status != "closed" {
+		return nil
+	}
+	text := ""
+	for _, task := range copy.Tasks {
+		if status == "done" {
+			text = "Merged into main: " + task.MergedCommit
+		}
+		if status == "closed" && task.Status != graph.Done {
+			text = "Closed: " + strings.TrimPrefix(task.BlockedReason, "closed: ")
+		}
+	}
+	callCtx, cancel := e.deps.Clock.WithTimeout(ctx, 2*time.Minute)
+	records, err := e.deps.Hosting.CloseIssue(callCtx, copy.Goal.Issue, text)
+	cancel()
+	closed := 1
+	if err != nil {
+		closed = -1
+		e.issueWarn(graph.Task{GoalID: copy.Goal.ID}, "close", records)
+	}
+	writeCtx, finish := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finish()
+	recordErr := e.deps.Store.SetIssueClosed(writeCtx, copy.Goal.ID, closed)
+	if recordErr != nil {
+		e.issueWarn(graph.Task{GoalID: copy.Goal.ID}, "close_record", nil)
+	}
+	return errors.Join(err, recordErr)
+}
+
+// Hosting create/edit/comment accept a body file; close accepts plain text.
+func (e *Engine) issueBody(ctx context.Context, goal *graph.Goal, step, text string) ([]gitops.CommandResult, error) {
+	file, err := os.CreateTemp("", "theora-issue-*.md")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(text)
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return nil, err
+	}
+	callCtx, cancel := e.deps.Clock.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	switch step {
+	case "create":
+		number, _, records, err := e.deps.Hosting.CreateIssue(callCtx, goal.Title, file.Name())
+		if err == nil {
+			goal.Issue = number
+		}
+		return records, err
+	case "merge_edit":
+		return e.deps.Hosting.EditIssue(callCtx, goal.Issue, file.Name())
+	default:
+		return e.deps.Hosting.CommentIssue(callCtx, goal.Issue, file.Name())
+	}
 }
 
 func issueCard(goal graph.Goal, tasks []graph.Task) string {
@@ -165,25 +243,6 @@ func (e *Engine) issueReviews(ctx context.Context, task graph.Task, commit strin
 		}
 	}
 	return b.String(), nil
-}
-
-func (e *Engine) sendIssue(ctx context.Context, task graph.Task, number int, event, text string, send func(context.Context, int, string) ([]gitops.CommandResult, error)) {
-	file, err := os.CreateTemp("", "theora-issue-*.md")
-	if err != nil {
-		e.issueWarn(task, event, nil)
-		return
-	}
-	defer os.Remove(file.Name())
-	_, writeErr := file.WriteString(text)
-	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil {
-		e.issueWarn(task, event, nil)
-		return
-	}
-	records, err := send(ctx, number, file.Name())
-	if err != nil {
-		e.issueWarn(task, event, records)
-	}
 }
 
 func (e *Engine) issueWarn(task graph.Task, event string, records []gitops.CommandResult) {

@@ -113,7 +113,6 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 		return err
 	}
 	e.Wake()
-	e.mergedIssue(ctx, task, graph.Event{Kind: graph.ReviewPassed, Commit: head})
 	return nil
 }
 

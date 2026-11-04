@@ -58,6 +58,9 @@ func (e *Engine) schedule(ctx context.Context) error {
 	if err := e.syncDocuments(ctx); err != nil {
 		return err
 	}
+	if err := e.startIssues(ctx); err != nil {
+		return err
+	}
 	if err := e.checkRebuild(ctx); err != nil {
 		return err
 	}
@@ -350,7 +353,6 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 	if err := e.transition(ctx, task, result.event); err != nil {
 		return err
 	}
-	e.mergedIssue(ctx, task, result.event)
 	if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
 		path, branch := e.taskTree(task, task.Attempt)
 		if err := e.finish(ctx, &attemptState{task: task, worktree: path, branch: branch}); err != nil {

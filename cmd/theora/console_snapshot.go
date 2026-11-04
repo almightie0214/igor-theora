@@ -285,7 +285,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	notes, err := s.IssueCloseNotes(ctx)
+	issueFailures, err := s.IssueCloseFailures(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -316,7 +316,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	for _, g := range goals {
 		tasks := byGoal[g.ID]
 		status := graph.GoalStatus(tasks)
-		issueFailure := goalIssueCloseFailure(tasks, notes)
+		issueFailure := issueFailures[g.ID]
 		done := 0
 		for _, t := range tasks {
 			if t.Status == graph.Done {

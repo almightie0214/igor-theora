@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -70,27 +69,20 @@ func (s *Store) ConsoleEdges(ctx context.Context) ([]graph.Edge, error) {
 	return edges, rows.Err()
 }
 
-// Order by run id then event seq so a late event on an older run matches Runs/Events traversal.
-func (s *Store) IssueCloseNotes(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.goal_id,r.task_id,e.payload FROM runs r JOIN events e ON e.run_id=r.id
- WHERE r.goal_id NOT IN `+reservedGoals+` AND r.stage IN ('merge','goal_review')
- AND e.kind='note' ORDER BY r.id,e.seq`)
+func (s *Store) IssueCloseFailures(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,issue FROM goals WHERE issue_closed=-1 AND id NOT IN "+reservedGoals)
 	if err != nil {
-		return nil, fmt.Errorf("query issue close notes: %w", err)
+		return nil, fmt.Errorf("query issue close failures: %w", err)
 	}
 	defer rows.Close()
-	notes := map[string]int{}
+	failures := map[string]int{}
 	for rows.Next() {
-		var goal, task, payload string
-		if err := rows.Scan(&goal, &task, &payload); err != nil {
-			return nil, fmt.Errorf("read issue close note: %w", err)
+		var goal string
+		var number int
+		if err := rows.Scan(&goal, &number); err != nil {
+			return nil, fmt.Errorf("read issue close failure: %w", err)
 		}
-		var note struct {
-			Number int `json:"issue_close_failed"`
-		}
-		if json.Unmarshal([]byte(payload), &note) == nil && note.Number > 0 {
-			notes[goal+"/"+task] = note.Number
-		}
+		failures[goal] = number
 	}
-	return notes, rows.Err()
+	return failures, rows.Err()
 }

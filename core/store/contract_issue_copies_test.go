@@ -3,11 +3,12 @@ package store
 import (
 	"context"
 	"errors"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestIssueCopies(t *testing.T) {
@@ -16,13 +17,43 @@ func TestIssueCopies(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"SetGoalIssueIfMissing", checkSetGoalIssueIfMissing},
-		{"IssueCloseNotes", checkIssueCloseNotes},
+		{"DeliveryState", checkIssueDeliveryState},
+		{"IssueCloseFailures", checkIssueCloseFailures},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
 }
 
 func checkSetGoalIssueIfMissing(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"open", "done", "closed"} {
+		if err := s.AddGoal(ctx, graph.Goal{ID: id, Title: "Goal"}, []graph.Task{{GoalID: id, ID: "t", Title: "Task", Status: graph.ReadyStatus}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := completeGoal(t, s, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CloseGoal(ctx, "closed", "cancelled", "human"); err != nil {
+		t.Fatal(err)
+	}
+	checkInvalidIssueNumbers(t, s)
+	for i, id := range []string{"open", "done", "closed"} {
+		if ok, err := s.SetGoalIssueIfMissing(ctx, id, i+9); !ok || err != nil {
+			t.Fatal(id, ok, err)
+		}
+		if ok, err := s.SetGoalIssueIfMissing(ctx, id, 42); ok || err != nil {
+			t.Fatal(id, ok, err)
+		}
+		goal, err := s.Goal(ctx, id)
+		if err != nil || goal.Issue != i+9 {
+			t.Fatal(goal, err)
+		}
+	}
+}
+
+func checkIssueDeliveryState(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "core.sqlite3")
 	s, err := Open(path)
 	if err != nil {
@@ -30,24 +61,22 @@ func checkSetGoalIssueIfMissing(t *testing.T) {
 	}
 	defer func() { s.Close() }()
 	ctx := context.Background()
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "spec"}, []graph.Task{{GoalID: "g", ID: "t", Title: "Task", Status: graph.ReadyStatus}}, nil); err != nil {
+	ref := addTasks(t, s)
+	copies, err := s.IssueCopies(ctx)
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("copies: %+v %v", copies, err)
+	}
+	checkInitialIssueCopy(t, s, copies[0])
+	if err := completeGoal(t, s, "g"); err != nil {
 		t.Fatal(err)
 	}
-	t.Run("invalid numbers and absent Goal", func(t *testing.T) {
-		for _, n := range []int{0, -1} {
-			if ok, err := s.SetGoalIssueIfMissing(ctx, "g", n); ok || err == nil {
-				t.Fatal(ok, err)
-			}
-		}
-		if ok, err := s.SetGoalIssueIfMissing(ctx, "absent", 1); ok || !errors.Is(err, ErrGoalNotFound) {
-			t.Fatal(ok, err)
-		}
-	})
 	if ok, err := s.SetGoalIssueIfMissing(ctx, "g", 9); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
-	if ok, err := s.SetGoalIssueIfMissing(ctx, "g", 42); ok || err != nil {
-		t.Fatal(ok, err)
+	for _, err := range []error{s.SetIssueCard(ctx, "g", "card-hash"), s.SetIssueClosed(ctx, "g", -1), s.SetIssueNoted(ctx, ref)} {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
@@ -56,72 +85,90 @@ func checkSetGoalIssueIfMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	goal, err := s.Goal(ctx, "g")
-	if err != nil || goal.Issue != 9 {
-		t.Fatal(goal, err)
+	copies, err = s.IssueCopies(ctx)
+	if err != nil || len(copies) != 1 {
+		t.Fatal(copies, err)
 	}
-	t.Run("landed Goal rejects changes", func(t *testing.T) {
-		if err := completeGoal(t, s, "g"); err != nil {
-			t.Fatal(err)
-		}
-		if ok, err := s.SetGoalIssueIfMissing(ctx, "g", 42); ok || err == nil {
-			t.Fatal(ok, err)
-		}
-		goal, err := s.Goal(ctx, "g")
-		if err != nil || goal.Issue != 9 {
-			t.Fatal(goal, err)
-		}
-	})
+	copy := copies[0]
+	got := []any{copy.Goal.Issue, copy.Card, copy.Closed, copy.Noted["a"], copy.Noted["b"], graph.GoalStatus(copy.Tasks)}
+	if !reflect.DeepEqual(got, []any{9, "card-hash", -1, true, false, "done"}) {
+		t.Fatal(copy)
+	}
+	checkFinishedIssueCopy(t, s)
 }
 
-func checkIssueCloseNotes(t *testing.T) {
+func checkInvalidIssueNumbers(t *testing.T, s *Store) {
+	ctx := context.Background()
+	for _, n := range []int{0, -1} {
+		if ok, err := s.SetGoalIssueIfMissing(ctx, "open", n); ok || err == nil {
+			t.Fatal(ok, err)
+		}
+	}
+	if ok, err := s.SetGoalIssueIfMissing(ctx, "absent", 1); ok || !errors.Is(err, ErrGoalNotFound) {
+		t.Fatal(ok, err)
+	}
+}
+
+func checkInitialIssueCopy(t *testing.T, s *Store, copy IssueCopy) {
+	ctx := context.Background()
+	goal, err := s.Goal(ctx, "g")
+	if err != nil || !reflect.DeepEqual(copy.Goal, goal) {
+		t.Fatal(copy.Goal, goal, err)
+	}
+	tasks, err := s.Tasks(ctx, "g")
+	if err != nil || !reflect.DeepEqual(copy.Tasks, tasks) || copy.Card != "" || copy.Closed != 0 {
+		t.Fatal(copy, tasks, err)
+	}
+	for _, task := range tasks {
+		if noted, ok := copy.Noted[task.ID]; !ok || noted {
+			t.Fatal("new task delivery state", task, copy.Noted)
+		}
+	}
+}
+
+func checkFinishedIssueCopy(t *testing.T, s *Store) {
+	ctx := context.Background()
+	for _, err := range []error{s.SetIssueCard(ctx, "absent", "x"), s.SetIssueClosed(ctx, "absent", 1), s.SetIssueClosed(ctx, "g", 2), s.SetIssueNoted(ctx, graph.TaskRef{GoalID: "g", ID: "absent"})} {
+		if err == nil {
+			t.Fatal("invalid delivery write accepted")
+		}
+	}
+	if err := s.SetIssueClosed(ctx, "g", 1); err != nil {
+		t.Fatal(err)
+	}
+	copies, err := s.IssueCopies(ctx)
+	if err != nil || len(copies) != 0 {
+		t.Fatal("delivered Goal still pending", copies, err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.IssueCopies(cancelled); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func checkIssueCloseFailures(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	addTasks(t, s)
-	at := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)
-	var ids []int64
-	for _, stage := range []string{"merge", "merge", "implement"} {
-		id, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "a", Attempt: 1, Stage: stage, StartedAt: at})
-		if err != nil {
+	if ok, err := s.SetGoalIssueIfMissing(ctx, "g", 7); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	for _, closed := range []int{0, -1, 1} {
+		if err := s.SetIssueClosed(ctx, "g", closed); err != nil {
 			t.Fatal(err)
 		}
-		ids = append(ids, id)
-	}
-	for _, event := range []struct {
-		run           int64
-		kind, payload string
-	}{
-		{ids[0], "note", `{"issue_close_failed":10}`},
-		{ids[1], "note", `{"issue_close_failed":20}`},
-		{ids[0], "note", `{"issue_close_failed":99}`}, // later seq on older run
-		{ids[1], "note", `{"ISSUE_CLOSE_FAILED":20}`},
-		{ids[1], "note", `{"issue_close_faile\u0064":21}`},
-		{ids[1], "note", `{"issue_close_failed":0}`},
-		{ids[1], "note", `{"issue_close_failed":-1}`},
-		{ids[1], "note", `{"issue_close_failed":"bad"}`},
-		{ids[1], "note", `["issue_close_failed"]`},
-		{ids[1], "note", `{"other":100}`},
-		{ids[1], "tool_result", `{"issue_close_failed":100}`},
-		{ids[2], "note", `{"issue_close_failed":100}`},
-	} {
-		if err := s.AppendEvent(ctx, event.run, event.kind, event.payload, at); err != nil {
+		if err := s.SetIssueClosed(ctx, "theora-designer", -1); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// A Goal review note is included, even though it has no positive attempt.
-	addExecutionGoal(t, s, "h", "goal-review")
-	executionCommand(t, s, 0, "goal", "start", "h")
-	id, _, err := s.StartGoalReviewRun(ctx, "h", "goal-review", DesignHash(""), at)
-	if err != nil || id == 0 {
-		t.Fatalf("review: %d %v", id, err)
-	}
-	if err := s.AppendEvent(ctx, id, "note", `{"issue_close_failed":30}`, at); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.IssueCloseNotes(ctx)
-	want := map[string]int{"g/a": 21, "h/goal-review": 30}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v %v, want %v", got, err, want)
+		failures, err := s.IssueCloseFailures(ctx)
+		want := map[string]int{}
+		if closed == -1 {
+			want["g"] = 7
+		}
+		if err != nil || !reflect.DeepEqual(failures, want) {
+			t.Fatal(failures, err, want)
+		}
 	}
 }
 

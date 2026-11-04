@@ -14,8 +14,12 @@ func (s *Store) SetGoalIssueIfMissing(ctx context.Context, goal string, number i
 		return false, fmt.Errorf("begin Goal issue: %w", err)
 	}
 	defer rollback(tx, &err)
-	if err = rejectCompletedGoal(ctx, tx, goal); err != nil {
-		return false, err
+	var exists bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)", goal).Scan(&exists); err != nil {
+		return false, fmt.Errorf("read Goal issue: %w", err)
+	}
+	if !exists {
+		return false, ErrGoalNotFound
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE goals SET issue=? WHERE id=? AND issue=0", number, goal)
 	if err != nil {

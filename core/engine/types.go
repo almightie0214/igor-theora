@@ -135,8 +135,6 @@ type Engine struct {
 		known bool
 	}
 	deps                    Deps
-	issueMu                 sync.Mutex // guards the Goal lock map
-	issueLocks              map[string]*sync.Mutex
 	wake                    chan struct{}
 	curateDue               chan struct{} // merge notices, coalesced until the next tick
 	lockLessons             func(context.Context, string) (func() error, error)
@@ -169,6 +167,7 @@ type Engine struct {
 	grade                   *backgroundJob
 	wiki                    *backgroundJob
 	wikiIdle                wikiVerdict // idle publication/admission judgment, guarded by mu
+	issue                   *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex
@@ -224,7 +223,7 @@ type Engine struct {
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.
 func (e *Engine) backgroundSlots() []**backgroundJob {
-	return []**backgroundJob{&e.cardSync, &e.retro, &e.check, &e.grade, &e.wiki, &e.goalReview, &e.curator}
+	return []**backgroundJob{&e.cardSync, &e.issue, &e.retro, &e.check, &e.grade, &e.wiki, &e.goalReview, &e.curator}
 }
 
 func (e *Engine) backgroundWorkers() []*backgroundJob {

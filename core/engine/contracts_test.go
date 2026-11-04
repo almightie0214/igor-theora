@@ -205,6 +205,10 @@ func TestGoalIssueCopy(t *testing.T) {
 		{"IssueReviewFields", caseIssueReviewFields},
 		{"IssueFailureDoesNotBlockMerge", caseIssueFailureDoesNotBlockMerge},
 		{"IssueClosedWhenLastTaskDone", caseIssueClosedWhenLastTaskDone},
+		{"IssueJobCancellation", caseIssueJobCancellation},
+		{"IssueJobReplacement", caseIssueJobReplacement},
+		{"IssueJobState", caseIssueJobState},
+		{"IssueJobIsolation", caseIssueJobIsolation},
 	})
 }
 

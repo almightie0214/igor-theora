@@ -150,11 +150,19 @@ func checkProjectIssueNumber(t *testing.T) {
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 		run := seedRun(t, s, "merge", 1)
 		if s == sa {
-			compareEqual(t, s.AppendEvent(ctx, run, "note", `{"issue_close_failed":7}`, at), nil)
+			written, err := s.SetGoalIssueIfMissing(ctx, "g", 7)
+			compareEqual(t, []any{written, err}, []any{true, nil})
+			compareEqual(t, s.SetIssueClosed(ctx, "g", -1), nil)
 		}
 		compareEqual(t, s.FinishRun(ctx, run, "succeeded", "", "", at), nil)
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
 	}
+	checkProjectIssueWarning(t, sa, a, 7)
+	compareEqual(t, sa.SetIssueClosed(ctx, "g", 1), nil)
+	checkProjectIssueWarning(t, sa, a, 0)
+}
+
+func checkProjectIssueWarning(t *testing.T, sa *store.Store, a string, number int) {
 	for _, tc := range []struct {
 		path  string
 		count int
@@ -168,7 +176,7 @@ func checkProjectIssueNumber(t *testing.T) {
 			if goal["id"] != "g" {
 				continue
 			}
-			want := float64(7)
+			want := float64(number)
 			if goal["project_name"] == "other" {
 				want = 0
 			}

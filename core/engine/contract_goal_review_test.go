@@ -263,6 +263,7 @@ func bubblecaseGoalReviewPassCompletesTask(t *testing.T) {
 		t.Fatalf("first review failed: %+v logs=%s", runs[0], f.log.String())
 	}
 	f.done()
+	waitIssueCopy(f)
 	task := f.task("goal-review")
 	runs := f.runs(task.ID)
 	if task.Status != graph.Done || task.Attempt != 0 || len(runs) != 1 || runs[0].Stage != "goal_review" || runs[0].Status != "succeeded" || task.MergedCommit != f.remoteHead() {
