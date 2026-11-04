@@ -3,11 +3,14 @@ package config
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ func TestBundledContracts(t *testing.T) {
 	t.Run("development", checkBundledDevelopment)
 	t.Run("published", checkBundledPublished)
 	t.Run("concurrent", checkBundledConcurrent)
+	t.Run("load error", checkBundledLoadError)
 	t.Run("unwritable", func(t *testing.T) {
 		configHome(t)
 		home, err := HomeDir()
@@ -36,6 +40,57 @@ func TestBundledContracts(t *testing.T) {
 			t.Fatalf("unavailable harness = %q", got)
 		}
 	})
+}
+
+func checkBundledLoadError(t *testing.T) {
+	previous := BuildSourceRoot
+	t.Cleanup(func() { BuildSourceRoot = previous })
+	BuildSourceRoot = "relative-source"
+	roles, harness := filepath.Join(t.TempDir(), "roles"), filepath.Join(t.TempDir(), "AGENTS.md")
+	for _, tc := range []struct {
+		name, failure string
+		project       map[string]string
+	}{
+		{"omitted", "publication", map[string]string{}},
+		{"harness only", "publication", map[string]string{"harness_contract": harness}},
+		{"roles only", "", map[string]string{"role_contracts": roles}},
+		{"explicit", "", map[string]string{"role_contracts": roles, "harness_contract": harness}},
+		{"blank", "invalid", map[string]string{"role_contracts": ""}},
+		{"relative", "invalid", map[string]string{"role_contracts": "roles"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configHome(t)
+			home, err := HomeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Sources must remain readable; only publication of the missing bundled contracts is blocked.
+			blocked := filepath.Join(home, "contracts")
+			writeSettingsFile(t, blocked, "not a directory")
+			data, err := json.Marshal(map[string]any{"project": tc.project})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+			writeSettingsFile(t, path, string(data))
+			cfg, err := Load(path)
+			switch tc.failure {
+			case "publication":
+				var cause *os.PathError
+				if !errors.As(err, &cause) || !strings.Contains(err.Error(), "create contracts directory") || cause.Path != blocked {
+					t.Fatalf("bundled publication error was replaced: %v", err)
+				}
+			case "invalid":
+				if err == nil || err.Error() != "project.role_contracts must be an absolute path" {
+					t.Fatalf("explicit invalid path lost validation: %v", err)
+				}
+			default:
+				if err != nil || cfg.Project.RoleContracts != roles || cfg.Project.HarnessContract != tc.project["harness_contract"] {
+					t.Fatalf("explicit contract paths changed: %+v %v", cfg.Project, err)
+				}
+			}
+		})
+	}
 }
 
 func checkBundledSource(t *testing.T, mode string) {

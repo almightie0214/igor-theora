@@ -29,12 +29,17 @@ func DefaultHarness() string {
 }
 
 func defaultContract(source, name string) string {
+	// Callers of the string-only defaults still cannot run without contracts; config loads preserve the error.
+	path, _ := contractPath(source, name)
+	return path
+}
+
+func contractPath(source, name string) (string, error) {
 	root, err := contractsRoot(source)
 	if err != nil {
-		// Empty defaults keep an unavailable installation from running without contracts.
-		return ""
+		return "", err
 	}
-	return filepath.Join(root, name)
+	return filepath.Join(root, name), nil
 }
 
 func sourceCheckout() string {

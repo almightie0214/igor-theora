@@ -286,7 +286,8 @@ func parseKnown(path string, data []byte) (Config, error) {
 		return Config{}, err
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(abs)))
-	cfg := Default(root, DefaultRoles(root))
+	roleContracts, contractsErr := contractPath(sourceCheckout(), "roles")
+	cfg := Default(root, roleContracts)
 	for key := range fields {
 		if strings.EqualFold(key, "judge") {
 			cfg.Judge = &Judge{MonthlyUSDCap: DefaultJudgeMonthlyUSDCap}
@@ -300,6 +301,19 @@ func parseKnown(path string, data []byte) (Config, error) {
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return Config{}, fmt.Errorf("config must contain exactly one JSON object")
+	}
+	if contractsErr != nil {
+		var supplied struct {
+			Project struct {
+				RoleContracts *string `json:"role_contracts"`
+			} `json:"project"`
+		}
+		if err := json.Unmarshal(data, &supplied); err != nil {
+			return Config{}, err
+		}
+		if supplied.Project.RoleContracts == nil {
+			return Config{}, fmt.Errorf("resolve default role contracts: %w", contractsErr)
+		}
 	}
 	if err := inheritRoles(&cfg.Roles, fields["roles"]); err != nil {
 		return Config{}, err
