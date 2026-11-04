@@ -62,6 +62,8 @@ Task 상태는 `pending`(선행 미완료), `ready`, `running`, `done`(`merged_c
 
 엔진은 시작 때 한 번, 이후 wake를 받을 때만 tick한다(`core/engine/scheduler.go`, 주기 타이머 없음). `max_parallel_tasks`가 동시 attempt 수를 제한하고, `touches`(동시 실행 배제 선언)의 경로 포함 관계로 겹치는 Task는 함께 돌지 않는다. 보조 역할 worker(retro·check·grade·wiki·curator 등)는 Task 슬롯 밖 background 칸에서 돈다 (`background_jobs.go`). 보고자(brief) worker는 없고 열려 있던 brief run을 reset이 닫을 뿐이다 ([[roles-and-agent-loop]]).
 
+**wake 한 번의 그래프 읽기는 Goal·Task 수에 비례하지 않는다.** DESIGN §16이 wake의 쿼리 수가 Task·run 수에 비례하지 않을 것을 요구해서, 엔진의 `e.graph`(`scheduler.go`)는 `Store.Graph`(`core/store/tasks.go`) 한 호출이다. 예약 Goal(`reservedGoals`)을 뺀 모든 Task와 edge를 두 문장으로 읽고, 순서는 이전의 Goal별 읽기를 이어 붙인 것과 같다(Task는 `goal_id,id`, edge는 `goal_id,from_goal,from_task,to_task`). 실행 선택은 `readExecution`(`execution.go`)이 `Store.TaskSelections`(`core/store/execution_schema.go`) 한 문장으로 모든 Task의 선택·generation·`first_request_order`를 읽고, Goal review run id가 필요한 `Store.TaskExecution`은 시작 직전 재검사(`executionSelected`)처럼 Task 하나를 볼 때만 쓴다. `core/store/contract_execution_commands_test.go`의 `WakeReadsConstant`가 Goal 1개·Task 10개와 Goal 10개·Task 100개에서 `Graph`가 2문장, `TaskSelections`가 1문장을 쓰고 결과가 Goal별 읽기의 이어 붙임과 같음을 단언한다. 문장 수는 테스트 전용 연결 감싸개(`wrapWriterWait`가 돌려주는 `statements` 계수, `contract_writer_wait_test.go`)로 센다. 이 위키는 테스트를 실행하지 않았다.
+
 ### 우선순위는 빈자리 배정에만 쓴다
 
 Goal 우선순위나 더 높은 순위 후보의 등장은 실행 중인 Task를 멈추지 않는다. 우선순위를 기존 점유를 회수할 권한으로 쓰면 시작·보류·재시작 규칙이 사용자 정지 경로 위에 한 벌 더 생기기 때문에 선점(자리 양보)을 없앴다. 정본은 DESIGN §4.5·§4.10·§15.5(`docs/core/design/04-execution.md`, `15-engine.md`)이고 설계는 `docs/design/no-preempt.md`다.

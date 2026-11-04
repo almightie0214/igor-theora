@@ -54,6 +54,10 @@ description: core/store의 SQLite 구성, schema.sql 정본과 user_version 확�
 - 옛 Task 명령 승인(`run_request` note)을 쓰는 writer·조회·타입은 없다. `runs.stage` CHECK에는 지금 `maestro`도 `brief`도 없다(`prepare implement capture gate review merge curate goal_review design retro design_review check wiki grade advisor`). 그 stage 행이 남아 있는 옛 DB가 이 코드에서 어떻게 되는지는 `Open`이 기존 표를 바꾸지 않는다는 위의 규칙에 따른다 ([[roles-and-agent-loop]]의 "없어진 조율자"). 비서 승인 transaction은 `assistant_asks.go`가 직접 시작한다 ([[implementer-commands]]). 예전에 run note로 기록하던 기대 Git 상태(`task_git_*`)와 이를 재생하는 코드는 지워졌다 ([[task-git-state]]).
 - 결정·질문·입력·대기·실패 판단의 현재 상태를 찾을 때는 `events`가 아니라 위 표를 본다. 생산 코드의 `events` note는 실행 로그와 위에 나열한 남은 note의 저장소다 ([[domain-tables]]).
 
+## 엔진 wake의 일괄 읽기
+
+엔진 Tick은 Goal·Task 수에 비례하는 쿼리를 쓰지 않는다 (DESIGN §16). `Store.Graph`는 `tasks`와 `task_edges`에서 `reservedGoals`(`theora-designer`·`theora-retro`·`theora-lanes`·`theora-check`·`theora-wiki`)를 뺀 행을 문장 두 개로 읽고, `Store.TaskSelections`는 `tasks`와 `goals`를 조인한 한 문장으로 `{goal, task}`별 선택·generation·최초 요청 순서를 읽는다. 예약 Goal에서 오는 교차 Goal 의존 edge는 그것을 가진 Goal의 `goal_id`에 속해 그대로 들어온다. 쓰는 곳과 이유는 [[task-lifecycle]]의 "스케줄러"에 있다 (`core/store/tasks.go`, `core/store/execution_schema.go`).
+
 ## 읽기 전용과 변경 신호
 
 `OpenReadOnly`(`core/store/read.go`)는 존재하는 일반 DB만 `mode=ro`로 열고 schema를 적용하지 않으며 `user_version`이 `schemaVersion`과 다르면 `DB 초기화 필요` 오류로 닫는다(예전의 열 존재 검사와 `ErrReadSchemaUnsupported`는 없다). 여러 프로젝트를 합산하는 읽기는 이 오류를 읽지 못한 출처로 돌려준다(사용량 분석은 출처별 `error`와 `partial`, Jev 월 상한은 판정 건너뜀, [[usage-table]]). 프로세스 시작 때 한 번 `store.SetCommitNotifier`를 설정하면 쓰기 Store가 commit 뒤 `{project, tables}`를 알린다 (`core/store/changes.go`). 콘솔 Task 읽기 `ConsoleTasks`(`core/store/console.go`)는 상태와 `updated_at`을 한 SELECT 행에서 읽어 완료 전이가 겹쳐도 상태·시각이 같은 판본이게 한다. generation이나 priority는 이 일관성의 근거가 아니며 run·event까지 묶는 전역 snapshot도 아니다 ([[console-done-history]]). 알림은 사실 값이 아닌 **재조회 신호**이며 거짓 알림을 허용한다. 콘솔은 이를 변경 허브로 받아 SSE로 화면을 갱신한다 ([[console-ui]], [[engine-process]]). 사용량 패널은 표 신호 `usage`로 갱신되며 지운 `judge_usage`를 구독하지 않는다 (`cmd/theora/console/console.js.d/70-screen.js`).

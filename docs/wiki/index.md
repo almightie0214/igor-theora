@@ -14,9 +14,9 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 실행과 프로세스
 
-- [[task-lifecycle]] — 상태 전이(blocked는 Close뿐), 단계, 재시작 재개(`resumeEntry`: capture부터 다시), 스케줄러와 빈자리 배정(선점 없음)
+- [[task-lifecycle]] — 상태 전이(blocked는 Close뿐), 단계, 재시작 재개(`resumeEntry`: capture부터 다시), 스케줄러와 빈자리 배정(선점 없음), wake의 일괄 그래프 읽기
 - [[fresh-attempt]] — 소진 실패를 `graph.ChooseFailure`가 횟수로 고르는 재시도(다음 모델·새 대화·새 worktree) 뒤 분할, 적용·`failure_choice` 알림, 재시작 때의 이어가기와 분할 뒤 새 prepare, reopen
-- [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화 순서와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정과 상한 없는 안전 교체 대기, 부모의 후보 바이너리 수용과 복귀·수정 Goal 없음, 지워진 실행 바이너리 revision 게이트, 설정 판본
+- [[engine-process]] — 감독 부모/엔진 자식/UI, 초기화 순서와 실패 중단, wake, Goal 완료 때의 일괄 재빌드 판정(같은 head 반복 시 Git 0회)과 상한 없는 안전 교체 대기, 부모의 후보 바이너리 수용과 복귀·수정 Goal 없음, 지워진 실행 바이너리 revision 게이트, 설정 판본
 - [[exec-control-selection]] — 실행 제어가 저장된 실행 선택 하나인 이유와 구조, 지워진 계약·mode·긴급종료, 냉기동, 엔진 준비를 `run.state` 변경 신호로 기다리는 대기, DB 판본 호환 규칙, 비교 Goal 시작·종료
 - [[task-batch-execution]] — 상태별 보드 헤더의 일괄 시작·정지가 프로젝트당 `scope:tasks` 한 요청·한 transaction인 구조, Open의 native optimize, 알림 조회의 후보 먼저 고르기
 - [[implementer-commands]] — 구현 명령의 허용 목록·승인 제거, 고정 거부 정책, 무출력 한도(`tools.run_idle_timeout`), 좁힌 환경, 제거된 Task 명령 승인과 남은 비서 승인
@@ -32,7 +32,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, `schema.sql` 정본과 `user_version` 확인 `Open`(보충 코드 없음), 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 지워진 입력 활성화 표식, 읽기 전용 연결과 변경 알림
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, wake 일괄 읽기(`Graph`·`TaskSelections`), `schema.sql` 정본과 `user_version` 확인 `Open`(보충 코드 없음), 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 지워진 입력 활성화 표식, 읽기 전용 연결과 변경 알림
 - [[usage-table]] — 모델 호출·판정 호출 하나가 `usage` 행 하나인 표: 열 의미, `AppendEvent`/`AddJudgeCall` 쓰기, 읽는 곳과 인덱스, 지워진 사용량 저장소, 판정기 월 상한의 프로젝트 합산
 - [[domain-tables]] — 결정·advisor 질문·요청·사람 질문·Task 입력·답 대기·실패 판단이 events note 대신 각자의 표인 구조, 쓰는 곳과 읽는 곳, 아직 note로 남은 것
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
@@ -69,7 +69,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 지식 체계와 기록
 
-- [[project-wiki]] — 이 위키의 형식 규약, 사서 역할, 제출 검사, 게시, 사람 페이지 경계
+- [[project-wiki]] — 이 위키의 형식 규약, 사서 역할, 제출 검사, 게시, 반복 판정 기억(`wikiSynced`·`wikiIdle`), 사람 페이지 경계
 - [[operator-guides]] — README·운영 브리프(다섯 절)·AGENTS.md가 맡는 일의 분리, 사람이 하는 일과 엔진이 하는 일의 구별, 현행 참조와 문구 고정 테스트 결정
 - [[feature-owned-files]] — 독립 기능의 수정이 기능 소유 파일에서 끝나도록 agent·engine 선언과 콘솔 행 구성·쓰기 실행기를 나눈 결과, 하지 않은 것, 대기 감소 확인 범위
 - [[review-lessons]] — 리뷰 지적에서 얻은 깨진 가정과 현재 지켜야 할 경계
