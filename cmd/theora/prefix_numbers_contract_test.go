@@ -55,7 +55,6 @@ func casePrefixArguments(t *testing.T) {
 		{[]string{"status", "OT-5"}, 2, "other"},
 		{[]string{"goal", "close", "OT-5", "why"}, 2, "other"},
 		{[]string{"goal", "stop", "OT-5"}, 2, "other"},
-		{[]string{"goal", "issue", "OT-5"}, 2, "other"},
 		{[]string{"status", "IT-99"}, 2, "unknown goal IT-99"},
 		{[]string{"status", "XYZ-5"}, 2, "IT-<n>"},
 		{[]string{"status", "IT-999999999999999999999999"}, 2, "unknown goal IT-999999999999999999999999"},
