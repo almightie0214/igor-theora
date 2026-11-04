@@ -78,7 +78,7 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	}
 	base, err := e.goalHead(ctx, "")
 	if err != nil {
-		return err
+		return e.wikiPublicationResult(ctx, 0, err)
 	}
 	requests, err := e.deps.Store.PendingWiki(ctx)
 	if err != nil {
@@ -92,11 +92,11 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	e.wikiIdle = wikiVerdict{}
 	completed, lastBase, err := e.deps.Git.WikiHistory(ctx, base)
 	if err != nil {
-		return err
+		return e.wikiPublicationResult(ctx, 0, err)
 	}
 	pending, err := e.pendingWiki(ctx, completed)
 	if err != nil {
-		return err
+		return e.wikiPublicationResult(ctx, 0, err)
 	}
 	// Publication is independent of librarian settings, provider availability and new requests.
 	if pending != nil {

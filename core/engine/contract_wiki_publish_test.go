@@ -34,6 +34,8 @@ func TestWikiPublish(t *testing.T) {
 		{"pending-reset", wikiPublishPendingReset},
 		{"worker-lifetime", wikiPublishWorkerLifetime},
 		{"publication-without-admission", wikiPublishWithoutAdmission},
+		{"judgment-failure", wikiPublishJudgmentFailure},
+		{"judgment-cancel", wikiPublishJudgmentCancel},
 	} {
 		t.Run(row.name, row.run)
 	}

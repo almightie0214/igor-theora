@@ -12,7 +12,11 @@ import (
 func (e *Engine) publishWiki(ctx context.Context, run int64) error {
 	e.mergeMu.Lock()
 	defer e.unlockMerge()
-	err := e.publishWikiRun(ctx, run)
+	return e.wikiPublicationResult(ctx, run, e.publishWikiRun(ctx, run))
+}
+
+// Publication judgments and jobs are best-effort; they must not stop unrelated scheduling.
+func (e *Engine) wikiPublicationResult(ctx context.Context, run int64, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
