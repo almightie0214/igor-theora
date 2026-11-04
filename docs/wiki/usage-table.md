@@ -4,7 +4,7 @@ description: 모델 호출·판정 호출 하나가 usage 행 하나인 표의 �
 
 # usage 표: 호출 하나가 행 하나
 
-설계는 `docs/design/cleanup-store.md`(Goal `cleanup-store`의 정리 b)다. 이 페이지는 그 결과로 **현재 코드**에서 사용량이 어디에 쓰이고 어디서 읽히는지를 적는다. 표 선언은 `core/store/schema.sql`의 `usage`, 쓰기·읽기는 `core/store/usage.go`와 아래 파일들이다. 저장 전체 구성은 [[storage-sqlite]], 도메인 상태 표는 [[domain-tables]], 분석 화면의 해석은 [[usage-analysis]]를 본다.
+Goal `cleanup-store`의 정리 b가 만든 구조다(설계 문서 `docs/design/cleanup-store.md`는 저장소에서 지워졌다). 이 페이지는 그 결과로 **현재 코드**에서 사용량이 어디에 쓰이고 어디서 읽히는지를 적는다. 표 선언은 `core/store/schema.sql`의 `usage`, 쓰기·읽기는 `core/store/usage.go`와 아래 파일들이다. 저장 전체 구성은 [[storage-sqlite]], 도메인 상태 표는 [[domain-tables]], 분석 화면의 해석은 [[usage-analysis]]를 본다.
 
 ## 결과와 이유
 

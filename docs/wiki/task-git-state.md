@@ -4,7 +4,7 @@ description: 재시작으로 열린 attempt의 Task worktree를 resumeTree가 �
 
 # Task worktree 확인과 지워진 Git 의도 저널
 
-구현 명령이 자유로워지면서([[implementer-commands]]) 모델이나 스크립트가 자기 Task worktree에서 직접 commit하거나 HEAD를 옮길 수 있다. 예전에는 엔진이 기대 Git 상태를 run note로 기록하고(`task_git_state`·`task_git_submit`·`task_git_capture`·`task_git_changed`) 모든 단계 앞뒤로 대조하며, 중단된 abort·이동·동기화를 note로 재생하는 **Git 의도 저널**이 있었다. Goal `cleanup-engine-restart`(설계 `docs/design/cleanup-engine-restart.md` §2~§3)가 이것을 걷어 냈다. 이유는 재시작을 "열린 attempt는 capture부터 다시"로 단순화하면 재생할 중간 상태가 없어지기 때문이다. 정본은 `docs/core/DESIGN.md` §4.2·§9다.
+구현 명령이 자유로워지면서([[implementer-commands]]) 모델이나 스크립트가 자기 Task worktree에서 직접 commit하거나 HEAD를 옮길 수 있다. 예전에는 엔진이 기대 Git 상태를 run note로 기록하고(`task_git_state`·`task_git_submit`·`task_git_capture`·`task_git_changed`) 모든 단계 앞뒤로 대조하며, 중단된 abort·이동·동기화를 note로 재생하는 **Git 의도 저널**이 있었다. Goal `cleanup-engine-restart`(설계 문서 `docs/design/cleanup-engine-restart.md`는 저장소에서 지워졌다)가 이것을 걷어 냈다. 이유는 재시작을 "열린 attempt는 capture부터 다시"로 단순화하면 재생할 중간 상태가 없어지기 때문이다. 정본은 `docs/core/DESIGN.md` §4.2·§9다.
 
 지금 코드에 없는 것(`core` 아래 검색에서 찾지 못했다): `task_git_*` note와 `verifyTaskGit`·`recordCaptureIntent`·`restartTaskGit`류, 이전 attempt worktree를 이동·rename·merge로 물려받는 `adoptTree`와 `changedTaskAttempts`, capture 동기화·head 동기화의 의도 note 재생(`captureSyncNote`·`taskHeadIntent`), source abort 재생(`task_git_abort`·`sourceAbortState`), `attemptState`의 `gitExpected`. 옛 DB에 이 note가 남아 있어도 읽는 코드가 없다(호환 코드를 두지 않는 규칙). 따라서 구현 명령이 HEAD·브랜치를 바꾼 것을 capture 앞에서 기대값과 비교해 `internal_error`로 막는 검증도 이 코드에는 없다. `Git.Capture`가 worktree를 add·commit하고 캡처 결과가 후보가 된다(`core/engine/stages.go`의 `captureCandidate`). 이 변화가 구현 명령의 직접 commit을 어떻게 다루는지는 `core/gitops`의 capture 구현까지 따라가 확인하지 못했다.
 

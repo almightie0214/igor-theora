@@ -4,7 +4,7 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 
 # 프로젝트 위키 (docs/wiki)
 
-각 프로젝트의 `docs/wiki/`에 설계·결정·코드 구조를 담은 Markdown 위키를 쌓고, Goal이 끝날 때마다 사서(librarian) 역할이 고친다. Obsidian vault로 열면 읽히고 그래프로 보이도록 제한된 규약만 쓴다. 근거는 `docs/design/project-wiki.md`, DESIGN §12.11(`docs/core/design/12-roles.md`), §9.4(`09-git.md`)이다.
+각 프로젝트의 `docs/wiki/`에 설계·결정·코드 구조를 담은 Markdown 위키를 쌓고, Goal이 끝날 때마다 사서(librarian) 역할이 고친다. Obsidian vault로 열면 읽히고 그래프로 보이도록 제한된 규약만 쓴다. 근거는 DESIGN §12.11(`docs/core/design/12-roles.md`), §9.4(`09-git.md`)이다.
 
 ## 형식 규약
 
@@ -18,7 +18,7 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 
 1. **요청.** Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 done 저장 직전에 `{"wiki_request":"<goal>"}` note를 Goal당 한 번 남긴다 (`core/engine/check.go`가 `Store.RequestWiki`를 부르고 `core/store/wiki.go`가 note를 쓴다, [[task-lifecycle]]). 사서가 꺼져 있어도 요청은 남지만 이미 done인 Goal은 소급하지 않는다.
 2. **새 run 조건** (`core/engine/wiki.go`의 `startWiki`): 보조 실행이 허용되고 `roles.librarian`이 설정됐으며 처리 완료도 게시 중도 아닌 요청이 있고 게시 중인 위키 commit이 없을 때 슬롯 밖 worker 하나를 연다. 한 run이 새 요청 전부를 처리하고, 그 Goal을 담았다 실패한 run(중단 제외)이 둘 이상이면 건너뛴다. 시작에 `wiki_goals` note를 먼저 남긴다.
-3. **구축 vs 갱신.** main head에 `docs/wiki/index.md`가 없으면 구축 run(저장소 전체와 `docs/design/`의 설계 기록을 훑어 첫 위키 작성), 있으면 갱신 run이다. packet에는 모드, Main head, Goal id·제목·Task별 병합 commit, 마지막 `Wiki-Base`부터 위키 밖에서 바뀐 경로(최대 400), Goal별 교훈 쌍 원문(합계 12,000 rune), **정리 목록**, 현재 목차가 든다(`core/engine/wiki.go`의 `wikiPacket`). Goal 설계의 경로나 본문은 싣지 않는다. 발행 설계 문서가 없으므로 사서는 코드와 저장소의 기존 설계 문서에서 설계의 결과·이유를 읽는다.
+3. **구축 vs 갱신.** main head에 `docs/wiki/index.md`가 없으면 구축 run(저장소 전체와 Goal 설계를 훑어 첫 위키 작성), 있으면 갱신 run이다. packet에는 모드, Main head, Goal id·제목·Task별 병합 commit, 마지막 `Wiki-Base`부터 위키 밖에서 바뀐 경로(최대 400), Goal별 교훈 쌍 원문(합계 12,000 rune), **정리 목록**, 현재 목차가 든다(`core/engine/wiki.go`의 `wikiPacket`). Goal 설계의 경로나 본문은 싣지 않는다. 발행 설계 문서가 없고 완료된 Goal의 설계 문서(`docs/design/`)도 저장소에서 지워졌으므로, 사서는 실행 자료로 주어지는 Goal 설계·교훈과 현재 코드, `docs/core/`의 정본에서 설계의 결과·이유를 읽는다.
 4. **작업 장소.** main head를 detach한 `.theora/worktrees/wiki`에서 읽고 쓴다. 쓰기는 `docs/wiki/` 아래 `human/` 제외만, 명령 실행은 없다 (`core/agent/paths.go`의 `checkFileWrite`, `core/agent/wiki.go`의 `wikiWritable`).
 5. **제출.** `submit_wiki(summary)`가 `ValidateWiki`를 통과해야 한다. 거절 사유는 tool 오류로 돌아오고 같은 run에서 고쳐 다시 낸다 ([[roles-and-agent-loop]]).
 

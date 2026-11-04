@@ -4,7 +4,7 @@ description: core/store의 SQLite 구성, schema.sql 정본과 user_version 확�
 
 # 저장소 (SQLite)
 
-정본은 `docs/core/design/05-storage.md`(§5)이고 구현은 `core/store/`다. 스키마의 정본은 `core/store/schema.sql` 하나이며, Go 코드에는 표를 더하거나 열을 보충하는 설치 코드가 없다. 정리 Goal `cleanup-store`(설계 `docs/design/cleanup-store.md`)가 옛 보충 코드·입력 활성화 표식·여러 사용량 저장소를 걷어내고 사용량과 도메인 상태를 표로 옮긴 결과가 아래다.
+정본은 `docs/core/design/05-storage.md`(§5)이고 구현은 `core/store/`다. 스키마의 정본은 `core/store/schema.sql` 하나이며, Go 코드에는 표를 더하거나 열을 보충하는 설치 코드가 없다. 정리 Goal `cleanup-store`(설계 문서는 지워졌다)가 옛 보충 코드·입력 활성화 표식·여러 사용량 저장소를 걷어내고 사용량과 도메인 상태를 표로 옮긴 결과가 아래다.
 
 ## DB 위치
 

@@ -4,7 +4,7 @@ description: 소진 실패 뒤 graph.ChooseFailure가 재시도(다음 모델·�
 
 # 소진 실패의 재시도와 분할
 
-설계는 `docs/design/fresh-attempt.md`가 검토자 판단(continue·split·human)으로 시작했고, `docs/design/cleanup-engine-restart.md`(Goal `cleanup-engine-restart`)가 이를 기계적 선택으로 줄였다. 지금 소진 실패는 Task를 `blocked`로 만들지 않고, 판정도 사람 질문도 없이 **횟수만으로** 다음 단계가 정해진다: 처음이면 재시도, 그 재시도도 소진되면 작은 선행 Task로 분할한다. 분할된 Task도 같은 규칙이고 깊이·횟수 상한은 없다. 엔진이 만드는 `blocked`는 사용자 Close 하나뿐이다 (정본 `docs/core/DESIGN.md` §4.1). 전체 상태 흐름은 [[task-lifecycle]], 재시작 재개는 [[task-lifecycle#재기동과 재개]]에 있다.
+`fresh-attempt` Goal이 검토자 판단(continue·split·human)으로 시작했고, Goal `cleanup-engine-restart`가 이를 기계적 선택으로 줄였다(두 설계 문서는 저장소에서 지워졌다). 지금 소진 실패는 Task를 `blocked`로 만들지 않고, 판정도 사람 질문도 없이 **횟수만으로** 다음 단계가 정해진다: 처음이면 재시도, 그 재시도도 소진되면 작은 선행 Task로 분할한다. 분할된 Task도 같은 규칙이고 깊이·횟수 상한은 없다. 엔진이 만드는 `blocked`는 사용자 Close 하나뿐이다 (정본 `docs/core/DESIGN.md` §4.1). 전체 상태 흐름은 [[task-lifecycle]], 재시작 재개는 [[task-lifecycle#재기동과 재개]]에 있다.
 
 **이유.** 판정자(advisor)가 continue·split·human을 고르게 하면 실패마다 판정 대기·질문·재입장 제어(`returnBlockedAttempts`, `choiceCandidates` 등)가 따라붙고, tick마다 전체 그래프와 run을 다시 읽어야 했다. 사용자 결정(설계 §0)은 "엔진은 Task를 멈추지 않는다"이므로 대기 없이 이미 있는 다음 단계로 넘어가게 했다. 지운 것은 판정·사람 질문·답 대기로 실패를 처리하는 길(`ContinueAttemptAdvice`, 실패 질문 대기), 소진 실패의 `blocked` 전이, graph의 `AttemptAdviceRequested`·`Retry`·`Reset` 사건이다. 구현자 쪽 `wait_answer`·답 대기와 `ask_reviewer`는 남는다 ([[task-question-chat]]).
 

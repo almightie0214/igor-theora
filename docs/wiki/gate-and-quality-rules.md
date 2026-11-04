@@ -32,7 +32,7 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 - 구조 상한(`docs/core/design/03-budgets.md` §3.1): production Go 파일 logical lines 권장 400/하드 600, 테스트 파일 600/900, 함수 60/100, cyclomatic complexity 하드 15, nesting depth 하드 4. 하드 초과는 병합을 막는다. 측정은 `internal/structurecheck`의 AST 기반이며 `go/format` 결과와 원문이 다르면 hard finding이다.
 - 예외는 자동 분류 셋뿐이다: `generated`(package 앞 표준 header), `vendor`, `fixture`(`testdata` 경로 segment). 분류된 파일은 parse·metric 없이 건너뛰고 경로·header를 읽거나 판정하지 못하면(예: invalid UTF-8) 예외로 추정하지 않고 fail closed한다 (`internal/structurecheck/automatic.go`의 `automaticException`, `parse.go`). 수동 예외 manifest(`structure-exceptions.json`)·`policy_digest`·그 적용 코드는 없어졌고 우회 주석이나 CLI flag도 없다. 하드 위반은 예외 없이 병합을 막는다 (`docs/code-structure-policy.md` §7, `cmd/structurecheck/main_test.go`). 자동 분류의 검증은 `internal/structurecheck/source_test.go`가 맡는다.
 - 구조 원칙: 한 lifecycle 한 writer, 결정/저장/외부 effect/표시 분리, 잡동사니 패키지 금지. 줄 수만 맞추려는 무의미한 분할은 blocking이다.
-- 금지 어휘(식별자 이름) 기계 검사는 없다. `core/policy`에는 모든 식별자를 목록과 부분 일치로 거르던 검사(`checkIdentifiers` 등)가 지워졌고, 역할 계약·`docs/core/DESIGN.md`·구조 정책에도 금지 목록이나 `t.Helper` 금지 같은 명명 지시가 없다. 이유는 설계가 적은 대로 표준 라이브러리 `t.Helper`까지 걸려 gate 라운드를 낭비했고, 호환 코드를 실제로 잡은 것은 이름 검사가 아니라 리뷰였기 때문이다. 호환 코드 없음과 잡동사니 패키지 금지는 원칙으로 남아 리뷰가 판정한다 (`docs/design/repo-rules.md` §1-4). import 방향·직접 의존·OS 전용 테스트·시계 직접 호출·`os/exec` 허용 파일·git 실행 위치 검사와 구조 하드 상한은 그대로다.
+- 금지 어휘(식별자 이름) 기계 검사는 없다. `core/policy`에는 모든 식별자를 목록과 부분 일치로 거르던 검사(`checkIdentifiers` 등)가 지워졌고, 역할 계약·`docs/core/DESIGN.md`·구조 정책에도 금지 목록이나 `t.Helper` 금지 같은 명명 지시가 없다. 이유는 설계가 적은 대로 표준 라이브러리 `t.Helper`까지 걸려 gate 라운드를 낭비했고, 호환 코드를 실제로 잡은 것은 이름 검사가 아니라 리뷰였기 때문이다. 호환 코드 없음과 잡동사니 패키지 금지는 원칙으로 남아 리뷰가 판정한다 (지워진 `repo-rules` 설계 §1-4). import 방향·직접 의존·OS 전용 테스트·시계 직접 호출·`os/exec` 허용 파일·git 실행 위치 검사와 구조 하드 상한은 그대로다.
 - Theora 저장소 규칙(`roles/<role>/theora.md`)과 줄 수 측정의 활성은 통합 head의 `go.mod` module이 Theora인지로 정한다 ([[roles-and-agent-loop]]의 "저장소 전용 규칙").
 - 코드 규칙 요약: 오류는 원인별 sentinel, 시간은 `Clock` 주입, goroutine 생성은 engine과 프로세스 출력 drain 중심, 플랫폼 분기는 지정 파일만, 로그는 `log/slog` JSON stderr.
 
@@ -62,7 +62,7 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 
 ### 엔진 테스트의 가짜 시계 (`test-clock-owner`)
 
-설계는 `docs/design/test-clock-owner.md`이고 구현자 규칙은 `roles/implementer/skills/engine-tests.md`의 "Wait for events" 절이다. 코드는 `core/engine/fixture_test.go`에 있다. 이 시계는 fixture가 `synctest` bubble 안에서 도는 지금도 그대로 쓰이며, `synctest`의 가짜 시간을 대신하지 않는다. 대기를 시간이 아니라 상태로 끊는 구조는 [[engine-test-stall]]이 설명한다.
+설계 문서 `docs/design/test-clock-owner.md`는 저장소에서 지워졌다(`cleanup-leftovers`). 구현자 규칙은 `roles/implementer/skills/engine-tests.md`의 "Wait for events" 절이다. 코드는 `core/engine/fixture_test.go`에 있다. 이 시계는 fixture가 `synctest` bubble 안에서 도는 지금도 그대로 쓰이며, `synctest`의 가짜 시간을 대신하지 않는다. 대기를 시간이 아니라 상태로 끊는 구조는 [[engine-test-stall]]이 설명한다.
 
 - **깨졌던 가정.** `testClock`은 fixture의 모든 job이 나눠 쓰는 시계 하나다. "시계를 밀어도 요청이 안 끊기면 그 요청에 시간 상한이 없다"고 보던 테스트는, 시계를 미는 순간 같은 시계에 기한을 둔 다른 job(예: 디자이너 `runDesigner`의 30초 기록 context)까지 타이밍에 따라 끊었다. 설계가 기록한 증상은 `TestHumanAnswerWait/restored_duration_budget/answer`의 `read run N status: context canceled` 간헐 실패다. 확인하려던 사실은 "이 요청 context에 기한이 붙어 있지 않다"뿐이라 시간을 흘릴 필요가 없었다.
 - **지금의 장치.** `testClock.WithTimeout`은 돌려주는 context에 `*clockDeadline`을 값으로 단다(키는 `*testClock` 자신). `clockDeadline.end`는 자기 마감과 부모에 이미 달린 fixture 기한 중 이른 쪽, 곧 context를 실제로 끊는 시각이고 `at`은 `advance`가 만료를 판정하는 자기 마감이다. `testClock.remaining(ctx)`는 가장 가까운 fixture 기한의 `end - Now()`와 `true`를 돌려주고 기한 아래가 아니면 `false`다. 바깥 4시간→중간 1시간→안쪽 4시간이면 안쪽은 1시간이 나온다(`TestTestClockRemaining`).

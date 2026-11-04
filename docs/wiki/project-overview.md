@@ -17,7 +17,7 @@ Theora(저장소 이름 igor-theora)는 Git 저장소의 변경 작업을 구현
 
 ## 설계 원칙 (왜 이렇게 나뉘었나)
 
-- **설계 정본은 DESIGN 하나.** `core/**`·`cmd/theora/**`의 현행 규칙은 `docs/core/DESIGN.md`가 정본이고 충돌하면 DESIGN이 우선한다. DESIGN에는 현재 동작과 이유만 적고 변경 경위는 git과 `docs/design/<goal>.md`에 둔다 (`docs/core/design/00-principles.md`).
+- **설계 정본은 DESIGN 하나.** `core/**`·`cmd/theora/**`의 현행 규칙은 `docs/core/DESIGN.md`가 정본이고 충돌하면 DESIGN이 우선한다. DESIGN에는 현재 동작과 이유만 적고 변경 경위는 git에 둔다 (예전에는 `docs/design/<goal>.md`도 있었으나 완료된 설계 문서는 저장소에서 지워졌다) (`docs/core/design/00-principles.md`).
 - **엔진이 병합한다.** 구현 에이전트는 스스로 commit·merge·push하지 않는다. 검토한 후보와 통합되는 변경이 어긋나지 않도록 candidate gate와 병합 tree gate를 구분한다.
 - **작게 구현한다.** 같은 결과면 더 적은 코드와 기존 코드 재사용을 고른다. 개발 완료 전에는 내부 계약 revision이나 버전별 호환 분기를 두지 않는다.
 - **원인에서 고친다.** 결함은 그것을 가능하게 한 깨진 가정과 같은 원인을 공유하는 형제 경로까지 함께 고친다 (`AGENTS.md`). 이 원칙의 실제 사례는 [[review-lessons]]에 있다.

@@ -4,7 +4,7 @@ description: Theora 프로젝트 위키의 진입점. 개요, 코드 지도, 실
 
 # Theora 위키 목차
 
-Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·통합 브랜치 반영까지 계속 진행시키는 로컬 실행기다. 이 위키는 현재 코드와 설계의 결과·이유를 연결해 둔다. 위키는 코드보다 늦을 수 있으니 서로 다르면 코드가 맞다. 설계 정본은 `docs/core/DESIGN.md`와 `docs/design/<goal>.md`다.
+Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·통합 브랜치 반영까지 계속 진행시키는 로컬 실행기다. 이 위키는 현재 코드와 설계의 결과·이유를 연결해 둔다. 위키는 코드보다 늦을 수 있으니 서로 다르면 코드가 맞다. 설계 정본은 `docs/core/DESIGN.md`다. Goal별 설계 문서 `docs/design/<goal>.md`는 저장소에서 지워졌으므로 페이지가 인용하는 그 경로는 git 이력에서 읽는 이름이고, 각 페이지가 설계의 결과와 이유를 현재 코드 기준으로 적는다.
 
 ## 처음 읽는다면
 
@@ -27,7 +27,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[gate-and-quality-rules]] — gate 정의와 이 저장소의 직접 `go test` 검사(`-count=1` 없이 테스트 캐시 사용), 규모 예산 폐지·구조 상한과 자동 예외 셋뿐인 구조 검사, 금지 어휘 검사 없음, 테스트 계약 규칙, 정책 검사의 `-trimpath` 도구체인 루트 준비, 테스트 대역의 `FailNow` 금지와 신호 규칙, 엔진 테스트의 가짜 시계 `remaining`(시계를 밀지 않고 시간 상한 부재 확인)
 - [[engine-test-stall]] — 엔진 fixture 테스트가 `synctest` bubble 안에서 마감 없이 돌고 막힘은 deadlock·반복은 wake+provider 활동 수 상한(1000)으로 끊는 구조, `Deps.Listen`/`DialContext` 주입점과 65536 이상 포트의 메모리 네트워크, 하지 않은 것
 - [[gate-reuse-and-task-checks]] — 이전 round 통과 패키지 재사용 조건, `-count=1` gate에서만 같은 후보 Task checks를 한 번의 Go 검사로 충족하는 편입 규칙과 증거 연결, gate의 `-count=1` 제거 영향, engine↔gitops 테스트 소유권, 재발 방지 검사
-- [[gitops-test-structure]] — `core/gitops` 테스트의 TestMain 환경 격리(`testRootDir`)·한 번 만든 기준 저장소 복사(`baselineRepository`)·저장소 소유 단위 `t.Parallel`, 직렬로 남는 환경 검사, 저장소 없이 검사하는 URL 판단
+- [[gitops-test-structure]] — `core/gitops` 테스트의 TestMain 환경 격리(`testRootDir`)·한 번 만든 기준 저장소 복사(`baselineRepository`)·저장소 소유 단위 `t.Parallel`, 직렬로 남는 환경 검사, 저장소 없이 검사하는 URL 판단, checkout 밖 빈 폴더로 하는 저장소 없음 검사(`InspectProject`)
 - [[worktree-build-cache]] — worktree 경로가 달라도 Go 컴파일 캐시를 공유하는 `gate.Environment`의 `GOFLAGS=-trimpath` 기본값, 자동 재빌드에만 있는 링크 시점 `BuildSourceRoot`, 지워진 `config.GoBuildArgs`와 `agent → config` 의존
 - [[compare-ab]] — arm별 모델·리뷰어·도구·계약 비교와 심판
 

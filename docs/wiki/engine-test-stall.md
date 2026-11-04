@@ -4,7 +4,7 @@ description: 엔진 fixture 테스트가 synctest bubble 안에서 돌며 막힘
 
 # 엔진 테스트 멈춤을 상태로 끊는 구조 (`engine-test-stall`)
 
-설계는 `docs/design/engine-test-stall.md`, 구현자 규칙은 `roles/implementer/skills/engine-tests.md`의 "Wait for events" 절이다. 시계 쪽 규칙은 [[gate-and-quality-rules]]의 "엔진 테스트의 가짜 시계"에, 대역 안의 확인 실패 규칙은 같은 페이지의 "대역 안의 확인 실패"에 있다. 이 페이지는 그 위에서 **대기를 끝내는 수단이 시간이 아니라 상태**가 된 현재 모양을 설명한다.
+설계 문서 `docs/design/engine-test-stall.md`는 저장소에서 지워졌다(`cleanup-leftovers`). 구현자 규칙은 `roles/implementer/skills/engine-tests.md`의 "Wait for events" 절이다. 시계 쪽 규칙은 [[gate-and-quality-rules]]의 "엔진 테스트의 가짜 시계"에, 대역 안의 확인 실패 규칙은 같은 페이지의 "대역 안의 확인 실패"에 있다. 이 페이지는 그 위에서 **대기를 끝내는 수단이 시간이 아니라 상태**가 된 현재 모양을 설명한다.
 
 ## 왜 바꿨나
 

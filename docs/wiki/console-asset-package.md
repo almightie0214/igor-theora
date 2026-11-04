@@ -4,7 +4,7 @@ description: 콘솔 화면 자산을 cmd/theora/console 패키지로 옮긴 구�
 
 # 콘솔 자산 패키지와 테스트 자리 (cmd-test-scope)
 
-설계 정본은 `docs/design/cmd-test-scope.md`다. 목표는 core 패키지 하나를 고친 Task의 gate에서 `cmd/theora` 테스트가 "main 패키지 자신을 검사하는 것"만 돌게 하는 것이다. gate의 `{affected}`는 바뀐 패키지와 그 importer를 고르고 `cmd/theora`는 core 전부를 import하므로(`cmd/affected`, [[gate-reuse-and-task-checks]]), 화면 JS나 git 동작을 `cmd/theora` 테스트가 검사하면 core 변경마다 그 시간이 gate에 붙는다. 설계가 적은 측정(2026-11-03 `go test ./cmd/theora` 859초, 이 중 node 화면 JS 약 431초, 실제 git hosting 약 224초, 고정 대기 약 30초)과 목표(250초 이하, 콘솔 패키지 60초 이하)는 설계 문서의 수치다. 이 위키는 착륙 뒤 시간을 다시 재지 못했고 목표 달성은 확인하지 못했다.
+이 구조의 설계 문서 `docs/design/cmd-test-scope.md`는 저장소에서 지워졌고(`cleanup-leftovers`) 아래는 현재 코드에서 읽은 결과다. 목표는 core 패키지 하나를 고친 Task의 gate에서 `cmd/theora` 테스트가 "main 패키지 자신을 검사하는 것"만 돌게 하는 것이다. gate의 `{affected}`는 바뀐 패키지와 그 importer를 고르고 `cmd/theora`는 core 전부를 import하므로(`cmd/affected`, [[gate-reuse-and-task-checks]]), 화면 JS나 git 동작을 `cmd/theora` 테스트가 검사하면 core 변경마다 그 시간이 gate에 붙는다. 설계가 적은 측정(2026-11-03 `go test ./cmd/theora` 859초, 이 중 node 화면 JS 약 431초, 실제 git hosting 약 224초, 고정 대기 약 30초)과 목표(250초 이하, 콘솔 패키지 60초 이하)는 지워진 설계 문서의 수치다. 이 위키는 착륙 뒤 시간을 다시 재지 못했고 목표 달성은 확인하지 못했다.
 
 ## 콘솔 패키지 (`cmd/theora/console`)
 
@@ -64,7 +64,7 @@ production 기본값은 그대로이고 테스트가 패키지 변수를 짧게 
 
 - 새 화면 JS 시나리오가 Go 값을 필요로 하지 않으면 `cmd/theora/console/`에 `.mjs`와 진입을 둔다. Go 값·서버가 필요하면 main에 두고 `consoleModuleDir`·`runConsoleBrowser`를 쓴다.
 - 자산 조립을 바꾸는 일은 `cmd/theora/console/*.go`에서 하고 main의 응답 바이트는 기존 콘솔 계약 테스트(`console_contract_test.go` 등)가 같은 자산 바이트를 기대한다.
-- 전체 `t.Parallel()`은 하지 않기로 했다. 테스트 다수가 HOME 환경변수로 홈을 격리하고 production의 홈 읽기(`config.HomeDir`, `lang.Current`)를 값으로 넘기려면 core 구조를 바꿔야 하기 때문이며, 사용자 결정은 core 구조 개선을 정리 뒤 설계부터 따로 하는 것이다(`docs/design/cmd-test-scope.md` §1-6). 콘솔 패키지가 병렬인 것은 HOME을 쓰지 않는 시나리오라서 가능하다.
+- 전체 `t.Parallel()`은 하지 않기로 했다. 테스트 다수가 HOME 환경변수로 홈을 격리하고 production의 홈 읽기(`config.HomeDir`, `lang.Current`)를 값으로 넘기려면 core 구조를 바꿔야 하기 때문이며, 사용자 결정은 core 구조 개선을 정리 뒤 설계부터 따로 하는 것이었다(지워진 `cmd-test-scope` 설계 §1-6). 콘솔 패키지가 병렬인 것은 HOME을 쓰지 않는 시나리오라서 가능하다.
 
 ## 확인하지 못한 것
 

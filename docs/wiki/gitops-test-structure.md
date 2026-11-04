@@ -1,17 +1,17 @@
 ---
-description: core/gitops 테스트가 TestMain의 환경 격리·한 번 만든 기준 저장소 복사·저장소 소유 단위 병렬로 짜인 구조와 그 이유, 직렬로 남는 환경 검사
+description: core/gitops 테스트의 TestMain 환경 격리·기준 저장소 복사·저장소 소유 단위 병렬 구조, 직렬로 남는 환경 검사, checkout 밖 빈 폴더로 하는 저장소 없음 검사
 ---
 
 # core/gitops 테스트의 구조 (`gitops-test-scope`)
 
-설계는 `docs/design/gitops-test-scope.md`다. 실제 git을 검사하는 `core/gitops` 패키지 테스트가 gate에서 가장 오래 걸려(설계가 적은 측정은 한 번에 608초, gate 이력 282~898초) 검사 대상(git)은 그대로 두고 **같은 준비를 한 번만 하고, 겹칠 수 있는 일을 겹치게** 바꿨다. 바뀐 것은 `core/gitops/*_test.go`뿐이며 production 코드는 그대로다. 실제 소요 시간은 설계가 150초 안팎을 기대값으로 적었을 뿐이고(기계 부하로 110~206초 흔들린다고 적었다) 이 위키는 테스트를 실행하지 않아 달성 여부를 확인하지 못했다. 왜 이 패키지만 실제 git을 쓰는지는 [[gate-reuse-and-task-checks]]의 테스트 소유권 절에 있다.
+이 구조를 만든 설계 문서 `docs/design/gitops-test-scope.md`는 저장소에서 지워졌다(`cleanup-leftovers`). 아래는 현재 `core/gitops/*_test.go`에서 읽은 결과다. 실제 git을 검사하는 `core/gitops` 패키지 테스트가 gate에서 가장 오래 걸려(설계가 적은 측정은 한 번에 608초, gate 이력 282~898초) 검사 대상(git)은 그대로 두고 **같은 준비를 한 번만 하고, 겹칠 수 있는 일을 겹치게** 바꿨다. 바뀐 것은 `core/gitops/*_test.go`뿐이며 production 코드는 그대로다. 실제 소요 시간은 설계가 150초 안팎을 기대값으로 적었을 뿐이고(기계 부하로 110~206초 흔들린다고 적었다, 지워진 문서의 수치다) 이 위키는 테스트를 실행하지 않아 달성 여부를 확인하지 못했다. 왜 이 패키지만 실제 git을 쓰는지는 [[gate-reuse-and-task-checks]]의 테스트 소유권 절에 있다.
 
 ## 세 가지 규칙
 
 1. **환경 격리는 TestMain 한 곳이다** (`core/gitops/safety_contract_test.go`의 `TestMain`).
    - `-C` 인자로 불린 자식 프로세스는 `runSystemGit`(`smoke_test.go`)으로 가는 git 래퍼 분기다. `GitHubRepoSystemConfig` 사례가 `r.executable`을 테스트 바이너리로 바꿀 때만 쓴다.
    - 그 밖에는 `os.UserCacheDir()` 아래 `theora-gitops-test/run-*` 임시 루트(`testRootDir`)를 만들고, 그 아래를 `HOME`·`USERPROFILE`로 삼고 `GIT_CONFIG_GLOBAL`·`GIT_CONFIG_SYSTEM`을 `os.DevNull`로 `os.Setenv`한다. `m.Run()` 뒤 루트를 지운다(지우기 실패는 stderr 한 줄이고 종료 코드를 바꾸지 않는다).
-   - 이유: 사례마다 `t.Setenv`로 격리하면 `t.Setenv`가 병렬 조상 아래에서 panic하므로 그 사례의 조상 최상위가 모두 직렬로 남는다. 일부 사례만 격리해서 나머지는 사용자 전역 git 설정을 읽는 문제도 있었다. 사용자 캐시를 쓰는 것은 checkout 밖이라 git이 상위 저장소를 찾지 않기 때문이다(`t.TempDir()`은 TMP가 checkout 안일 수 있어 대신하지 못한다). checkout 밖 경로가 필요한 사례는 이 루트 아래 새 폴더를 쓴다(`checkInspectProjectWithoutCommit`의 `os.MkdirTemp(testRootDir, "outside-")`).
+   - 이유: 사례마다 `t.Setenv`로 격리하면 `t.Setenv`가 병렬 조상 아래에서 panic하므로 그 사례의 조상 최상위가 모두 직렬로 남는다. 일부 사례만 격리해서 나머지는 사용자 전역 git 설정을 읽는 문제도 있었다. 사용자 캐시를 쓰는 것은 checkout 밖이라 git이 상위 저장소를 찾지 않기 때문이다(`t.TempDir()`은 TMP가 checkout 안일 수 있어 대신하지 못한다). checkout 밖 경로가 필요한 사례는 이 루트 아래 새 폴더를 쓴다(`checkInspectProjectAbsentPathStaysEmpty`의 `os.MkdirTemp(testRootDir, "outside-")`, 아래 "저장소 없는 경로 검사").
 2. **기준 저장소는 한 번 만들고 복사한다** (`smoke_fixture_test.go`).
    - `baselineRepository`(`sync.OnceValues`)가 `testRootDir/baseline`에 `.gitignore`(`.theora/`, `ignored`)와 `file`, `core.autocrlf=false`, 커밋 "initial"의 main 저장소를 한 번 만든다.
    - `repository(t)`는 이를 `os.CopyFS`로 `t.TempDir()`에 복사한 뒤 `Open`하고 `(Repo, dir, base)`를 돌려준다. `base`는 원본 HEAD라 복사본에서도 같다. 사례는 원본을 고치지 않는다. `newWikiTree`(`contract_wiki_test.go`)도 이 `repository`를 쓴다.
@@ -35,6 +35,12 @@ description: core/gitops 테스트가 TestMain의 환경 격리·한 번 만든 
 - `lookup` 하위(`checkGitHubRepoLookup`): 저장소 한 개에서 remote 이름을 바꿔 가며 단일 URL, 끝 개행 URL, push URL 불일치, push 중복, fetch URL 여러 개를 실제 git 출력으로 본다.
 - 끝 개행 URL을 저장소 사례로 남긴 이유: `githubAddress`에 닿기 전에 `GitHubRepo`의 git 출력 처리가 거부하므로 순수 함수 검사로는 같은 보호가 되지 않는다. 호출 경계(git에 입력 전달, 출력 구분·정규화)가 책임지는 입력은 실제 git으로 확인해야 한다는 기준이다.
 - system 설정 재작성은 `checkGitHubRepoSystemConfig`가 사례별 저장소·`.theora/system.gitconfig`로 따로 검사한다.
+
+## 저장소 없는 경로 검사
+
+`InspectProject`(`core/gitops/repo.go`)는 `.git`이 아직 없는 프로젝트 경로를 "새로 만들 수 있는 곳"으로 받아들이는 검사 함수다(`rootChecks(ctx, true)`의 `allowNew`). 이 성질은 `TestRepository`의 `InspectProjectAbsentPathStaysEmpty`(`checkInspectProjectAbsentPathStaysEmpty`, `smoke_test.go`)가 지킨다. 저장소가 아닌 빈 폴더를 넘기면 `Repo`가 돌아오고(`executable`은 `gitExecutable()`이 고른 것), 실패 목록과 현재 브랜치 문자열이 모두 비며, 검사가 그 폴더에 아무것도 쓰지 않아야 한다.
+
+이 검사가 의미를 가지려면 폴더가 정말 어떤 저장소 안에도 있지 않아야 한다. `t.TempDir()`은 `TMP`가 checkout 안일 수 있어 git이 상위 저장소를 찾아 "저장소 없음" 조건이 깨지므로, `TestMain`이 만든 checkout 밖 루트 `testRootDir` 아래 폴더를 쓴다. 이 검사가 이전 코드와 어떻게 달랐는지는 이 위키가 변경 전 파일을 읽지 못해 확인하지 못했다. 같은 묶음의 `checkInspectProjectWithoutCommit`은 커밋 없는 저장소와 상위 저장소의 하위 폴더를 `t.TempDir()`로 검사한다.
 
 ## 하지 않은 것과 확인하지 못한 것
 

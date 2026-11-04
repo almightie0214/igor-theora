@@ -36,7 +36,7 @@ description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순�
 
 ## Token Harbor(`tokenharbor`)
 
-설계 `docs/design/tokenharbor-provider.md`의 결과다. 콘솔에서 Token Harbor API 키를 넣으면 여섯 번째 provider 계정이 생긴다. Coral과 같은 Responses 키 provider이며 새 훅이나 로그 장치 없이 기존 문법(등록 표 세 곳, preset 함수 하나, `Reject`·`Limit`)만 쓴다.
+`tokenharbor-provider` Goal의 결과다(설계 문서 `docs/design/tokenharbor-provider.md`는 저장소에서 지워졌다). 콘솔에서 Token Harbor API 키를 넣으면 여섯 번째 provider 계정이 생긴다. Coral과 같은 Responses 키 provider이며 새 훅이나 로그 장치 없이 기존 문법(등록 표 세 곳, preset 함수 하나, `Reject`·`Limit`)만 쓴다.
 
 - **등록 세 곳.** `core/codex/provider.go`의 `Providers`(`{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true}`), `core/config/context.go`의 `Providers`(역할 설정이 받는 이름), `cmd/theora/providers.go`의 `providerPresets`(`codex.TokenHarborOptions()` 연결)다. 자격 파일 검증·콘솔 계정·키 확인·모델 목록은 표에서 따라온다. 콘솔 점 색은 `console.css.d/01-parts.css`의 `--p-provider-tokenharbor-icon`, `22-providers.css`의 `.provider-tokenharbor`, `theme.js`의 provider 목록 두 곳에 있다.
 - **요청.** `TokenHarborOptions()`(`core/codex/options.go`)는 `POST https://tokenharbor.ai/v1/responses`, 모델 목록 `https://tokenharbor.ai/v1/models`, 인증 `Authorization: Bearer <키>`를 쓴다. 본문은 `responsesBody(req, false)`, 디코더는 Coral과 함께 쓰는 `decodeWithoutReasoning`(reasoning 항목은 진행 표시에만 쓰고 기록에서 뺀다)이다. 모든 요청에 `x-th-confirm-spend: true`를 보낸다. 이 헤더가 없으면 잔액 절반을 넘을 듯한 호출이 400 `spend_confirmation_required`로 멈추고 `Client.rejection`이 이를 인증 대기로 바꾸기 때문에, 폴백 provider로서 쓸 만큼 쓰게 하자는 운영자 결정이다. 지출 상한이나 금액 추정은 두지 않는다.
