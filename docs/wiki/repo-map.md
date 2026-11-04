@@ -35,6 +35,7 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 | `core/gate` | 프로젝트 명령 실행, 출력 캡처, 프로세스 tree 종료. 프로젝트 언어를 모른다. | [[gate-and-quality-rules]] |
 | `core/config` | 설정 로드·검증·기본값·부분 저장, 내장 계약 게시. | [[config-and-home]] |
 | `core/lang` | 홈 언어 파일과 Go·콘솔 공용 번역 표(`ko`, `en`, `ja`, `zh-Hans`, `zh-Hant`). leaf 패키지. | [[config-and-home]] |
+| `core/fileio` | 파일 교체(`WriteFile`)·한 번 게시(`PublishFile`)·`Rename`·교체 대상 `ReadFile`과 Windows 일시 거부의 유한 재시도. leaf 패키지. | [[file-replacement]] |
 | `core/policy` | 저장소 기계 규칙 테스트와 소스 규모 관측. | [[gate-and-quality-rules]] |
 
 패키지 수 자체의 예산 상한은 없다. 새 경계는 구조·의존 규칙과 독립 검토로 판단한다 ([[gate-and-quality-rules]]).
@@ -51,9 +52,10 @@ store      → graph
 config     → theora (루트 contracts)
 config, graph, gitops, gate, codex, policy → lang
 lang       → (core 내부 import 없음)
+fileio     → (core 내부 import 없음, 외부는 x/sys만 가능)
 ```
 
-역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 `lang`을 쓸 수 있으나 `graph`는 파일을 읽지 않는 표 조회만 쓴다. interface는 소비자가 정의한다(engine의 `Git`·`Gate`, agent의 `Provider`). 이유는 상태 소유자가 늘어나는 것을 막고 순수 결정 계층(`graph`)을 SQLite·Git·네트워크와 분리해 실패 정책을 실제 프로세스 없이 검사하기 위해서다.
+역방향은 금지다. 모든 core 패키지와 `cmd/theora`는 `lang`과 `fileio`를 쓸 수 있으나 `graph`는 파일을 읽지 않는 표 조회만 쓴다. interface는 소비자가 정의한다(engine의 `Git`·`Gate`, agent의 `Provider`). 이유는 상태 소유자가 늘어나는 것을 막고 순수 결정 계층(`graph`)을 SQLite·Git·네트워크와 분리해 실패 정책을 실제 프로세스 없이 검사하기 위해서다.
 
 ## 외부 의존
 

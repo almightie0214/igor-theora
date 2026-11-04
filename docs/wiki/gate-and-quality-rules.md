@@ -34,7 +34,7 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 - 구조 원칙: 한 lifecycle 한 writer, 결정/저장/외부 effect/표시 분리, 잡동사니 패키지 금지. 줄 수만 맞추려는 무의미한 분할은 blocking이다.
 - 금지 어휘(식별자 이름) 기계 검사는 없다. `core/policy`에는 모든 식별자를 목록과 부분 일치로 거르던 검사(`checkIdentifiers` 등)가 지워졌고, 역할 계약·`docs/core/DESIGN.md`·구조 정책에도 금지 목록이나 `t.Helper` 금지 같은 명명 지시가 없다. 이유는 설계가 적은 대로 표준 라이브러리 `t.Helper`까지 걸려 gate 라운드를 낭비했고, 호환 코드를 실제로 잡은 것은 이름 검사가 아니라 리뷰였기 때문이다. 호환 코드 없음과 잡동사니 패키지 금지는 원칙으로 남아 리뷰가 판정한다 (지워진 `repo-rules` 설계 §1-4). import 방향·직접 의존·OS 전용 테스트·시계 직접 호출·`os/exec` 허용 파일·git 실행 위치 검사와 구조 하드 상한은 그대로다.
 - Theora 저장소 규칙(`roles/<role>/theora.md`)과 줄 수 측정의 활성은 통합 head의 `go.mod` module이 Theora인지로 정한다 ([[roles-and-agent-loop]]의 "저장소 전용 규칙").
-- 코드 규칙 요약: 오류는 원인별 sentinel, 시간은 `Clock` 주입, goroutine 생성은 engine과 프로세스 출력 drain 중심, 플랫폼 분기는 지정 파일만, 로그는 `log/slog` JSON stderr.
+- 코드 규칙 요약: 오류는 원인별 sentinel, 시간은 `Clock` 주입, goroutine 생성은 engine과 프로세스 출력 drain 중심, 플랫폼 분기는 지정 파일만, 로그는 `log/slog` JSON stderr. 파일 교체·이름 바꾸기와 그 대상 읽기는 `core/fileio`만 거친다(DESIGN §3, Windows 분기는 `core/fileio/error_windows.go`·`error_other.go`, [[file-replacement]]). 이 규칙을 직접 `os.Rename` 금지로 검사하는 기계 규칙은 `core/policy`에서 찾지 못했고 import 방향만 검사한다.
 
 ## 테스트 계약
 

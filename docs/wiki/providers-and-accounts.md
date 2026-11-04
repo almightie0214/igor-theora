@@ -19,7 +19,7 @@ description: 지원 provider(Token Harbor 포함)와 인증 파일, 계정 순�
 
 외부 모델 CLI의 설치나 자격 파일에 의존하지 않는다. CLI와 refresh token을 공유해 서로의 토큰을 회전시키는 일을 피하기 위해서다. `core/codex`의 순서 있는 `Providers` 표가 로그인 가능 여부·API 키 가능 여부·키 헤더를 소유하고, auth 파일 목록·CLI/콘솔 허용은 거기서 파생된다. 새 키 provider는 Options 함수 + 표 항목 + `cmd/theora`의 `providerPresets` 한 줄 + 설정 이름으로 추가한다 (`core/codex/provider.go`, `options.go`).
 
-자격은 홈 `~/.theora/config/<provider>-auth.json`, 추가 계정은 `<provider>-auth-<n>.json`(0600, temp+rename)이다. 같은 자격 파일의 자동 갱신은 `codex.LockFile`의 OS 파일 잠금으로 프로세스 간 직렬화한다. 토큰은 로그·DB·콘솔 응답에 나오지 않는다 (`core/codex/redact.go`, [[config-and-home]]).
+자격은 홈 `~/.theora/config/<provider>-auth.json`, 추가 계정은 `<provider>-auth-<n>.json`(0600, `fileio.WriteFile`의 임시 파일 + rename, [[file-replacement]])이다. 같은 자격 파일의 자동 갱신은 `codex.LockFile`의 OS 파일 잠금으로 프로세스 간 직렬화한다. 토큰은 로그·DB·콘솔 응답에 나오지 않는다 (`core/codex/redact.go`, [[config-and-home]]).
 
 ## OpenAI(`codex`) API 키 계정
 

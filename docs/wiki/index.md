@@ -41,6 +41,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[git-and-publishing]] — Git 실행 보호, 소유 worktree, upstream push 한 길의 게시와 로컬 bare origin 보장, 위키 commit(설계 발행은 없음), hosting 판정
 - [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택과 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, `usage` 판정 행, PC Jev 월 상한(프로젝트 합산)·90% 경고·설정 저장 경계
+- [[file-replacement]] — `core/fileio`가 파일 교체·한 번 게시·이름 바꾸기·교체 대상 읽기를 Windows 일시 거부(접근 거부·공유 위반)에 견디는 유한 재시도(최대 9회, 대기 합 1.91초)로 모은 구조, 호출부, 임시 파일 정리 결과 규칙, 의존 경계
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
 - [[first-run-and-hosting]] — 처음 사용자의 Git·계정·브랜치 안내와 gh 기본 경로, `not_github` 등 hosting 꺼진 이유
 - [[mcp-and-landing-check]] — MCP 연결 범위, 이미지 증거, 착륙 확인(결과는 기록만 남기고 받은편지함·푸시·수정 Goal은 없음)
