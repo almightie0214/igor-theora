@@ -93,13 +93,17 @@ func caseRebuildHistoryBatch(t *testing.T) {
 				if f.e.building != nil || len(s.heads) != 0 || f.e.buildHead != head || f.e.buildTried != f.base {
 					t.Fatal("documentation consumed a switch point", f.log.String())
 				}
+				want := 0
+				if entry == "first Tick" {
+					want = 1
+				}
 				for i, method := range []string{"IsAncestor", "CommitsBetween", "BuildChanged"} {
 					calls := len(f.calls(method)) - before[i]
-					if calls != 1 {
-						t.Fatalf("%s %s: %d calls with %d historical tasks; want 1", entry, method, calls, count)
+					if calls != want {
+						t.Fatalf("%s %s: %d calls with %d historical tasks; want %d", entry, method, calls, count, want)
 					}
 				}
-				t.Logf("history=%d %s: IsAncestor=1 CommitsBetween=1 BuildChanged=1; no build", count, entry)
+				t.Logf("history=%d %s: IsAncestor=%d CommitsBetween=%d BuildChanged=%d; no build", count, entry, want, want, want)
 			}
 			assertHistoryAdmission(f)
 			head = f.commit(map[string]string{"core/new.go": "new binary\n"})
@@ -136,8 +140,8 @@ func assertHistoryAdmission(f *fixture) {
 	before := len(f.calls("CommitsBetween"))
 	f.e.startAfter = time.Time{}
 	f.tick()
-	if len(f.calls("CommitsBetween")) != before+1 || reviewTask(f, "admission", "waiting").Attempt != 1 {
-		f.t.Fatal("first admission did not use one batch lookup and start an attempt", f.log.String())
+	if len(f.calls("CommitsBetween")) != before || reviewTask(f, "admission", "waiting").Attempt != 1 {
+		f.t.Fatal("unchanged head repeated the batch lookup or did not start an attempt", f.log.String())
 	}
 	awaitSignal(f.t, f.ctx, entered)
 	task = reviewTask(f, "admission", "waiting")
