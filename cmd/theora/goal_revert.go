@@ -248,7 +248,7 @@ func (c *consoleControl) goalRevert(ctx context.Context, target consoleTarget, a
 			if err != nil {
 				return err
 			}
-			_, _, err = c.execute(ctx, consoleExecutionInput{Project: source.ID, Scope: "goal", Action: "start", Target: &id, Expected: &control.Generation})
+			_, _, err = c.execute(ctx, target, consoleExecutionInput{Project: source.ID, Scope: "goal", Action: "start", Target: &id, Expected: &control.Generation})
 			return err
 		},
 	})

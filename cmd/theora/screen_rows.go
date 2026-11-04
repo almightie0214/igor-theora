@@ -46,10 +46,11 @@ func (f *screenFeed) take() ([]screenMessage, bool) {
 }
 
 type screenView struct {
-	data   consoleRow
-	seq    int64
-	runs   []store.Run
-	events []store.Event
+	data     consoleRow
+	boardDay string
+	seq      int64
+	runs     []store.Run
+	events   []store.Event
 }
 
 type screenSource struct {
@@ -68,7 +69,7 @@ type screenSource struct {
 	workWG   sync.WaitGroup
 	failed   bool
 	last     screenView // owned by read
-	repo     *string    // owned by read: resolved once for this source; a changed source is a new screenSource
+	repo     *string    // owned by read: refreshed on base, reused by ordinary batches
 	load     func(context.Context, screenView, []string) (screenView, error)
 }
 
@@ -293,7 +294,7 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		return view, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	if src.repo == nil {
+	if src.repo == nil || len(tables) == 0 {
 		repo, err := consoleRepoURL(ctx, src.source.Path, src.source.Branch)
 		if err != nil {
 			return view, err
@@ -313,23 +314,50 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 	if err != nil {
 		return view, err
 	}
-	view.runs = last.runs
-	if last.data == nil || tables == nil || slices.Contains(tables, "runs") {
-		view.runs, err = s.ScreenRuns(ctx, nil)
-	} else if len(view.events) > 0 {
-		ids := []int64{}
-		for _, event := range view.events {
-			ids = append(ids, event.RunID)
-		}
-		var runs []store.Run
-		runs, err = s.ScreenRuns(ctx, ids)
-		view.runs = screenMergeRuns(last.runs, runs)
-	}
+	view.runs, err = screenReadRuns(ctx, s, last, view.events, tables)
 	if err != nil {
 		return view, err
 	}
-	view.data, err = src.boardSnapshot(ctx, s)
+	reuse, err := screenReuseBoard(ctx, s, last, view.events, tables, time.Now())
+	if err != nil {
+		return view, err
+	}
+	view.data, view.boardDay = last.data, last.boardDay
+	if !reuse {
+		// Measure before building: crossing midnight only causes an extra rebuild, never reuse of a stale board.
+		view.boardDay = time.Now().UTC().Format("2006-01-02")
+		view.data, err = src.boardSnapshot(ctx, s)
+	}
 	return view, err
+}
+
+func screenReuseBoard(ctx context.Context, s *store.Store, last screenView, events []store.Event, tables []string, now time.Time) (bool, error) {
+	if last.data == nil || len(tables) == 0 || last.boardDay != now.UTC().Format("2006-01-02") {
+		return false, nil
+	}
+	for _, table := range tables {
+		if table != "events" && table != "usage" {
+			return false, nil
+		}
+	}
+	// Board event readers (issue-close, failure-choice and assistant notices) select notes only.
+	for _, event := range events {
+		if event.Kind == "note" {
+			return false, nil
+		}
+	}
+	if slices.Contains(tables, "usage") {
+		totals, err := s.JudgeTotals(ctx, now)
+		if err != nil {
+			return false, err
+		}
+		var requests int64
+		if judge, _ := last.data["judge"].(consoleRow); judge != nil {
+			requests = judge["all"].(consoleRow)["requests"].(int64)
+		}
+		return totals.All.Requests == requests, nil
+	}
+	return true, nil
 }
 
 func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
@@ -357,6 +385,24 @@ func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (con
 		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge, "design_unread": data.DesignUnread, "design_choices": data.DesignChoices}, nil
 	}
 	return nil, store.ErrExecutionGeneration
+}
+
+func screenReadRuns(ctx context.Context, s *store.Store, last screenView, events []store.Event, tables []string) ([]store.Run, error) {
+	if last.data == nil || tables == nil || slices.Contains(tables, "runs") {
+		return s.ScreenRuns(ctx, nil)
+	}
+	if len(events) == 0 {
+		return last.runs, nil
+	}
+	ids := []int64{}
+	for _, event := range events {
+		ids = append(ids, event.RunID)
+	}
+	runs, err := s.ScreenRuns(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return screenMergeRuns(last.runs, runs), nil
 }
 
 func screenMergeRuns(old, next []store.Run) []store.Run {
