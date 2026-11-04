@@ -121,7 +121,7 @@ func (e *Engine) admit(ctx context.Context) error {
 
 // Admits the non-Task roles before the Task occupancy snapshot.
 func (e *Engine) startAncillary(ctx context.Context) error {
-	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade, e.startWiki} {
+	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade} {
 		if e.pendingSwitch() {
 			return nil
 		}

@@ -168,8 +168,7 @@ type Engine struct {
 	check                   *backgroundJob
 	grade                   *backgroundJob
 	wiki                    *backgroundJob
-	wikiSynced              string      // head whose idle publication judgment stands, guarded by mu
-	wikiIdle                wikiVerdict // admission judgment that stands, guarded by mu
+	wikiIdle                wikiVerdict // idle publication/admission judgment, guarded by mu
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex
