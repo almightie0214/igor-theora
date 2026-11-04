@@ -26,7 +26,7 @@ func (s *Store) ConsoleTasks(ctx context.Context) ([]ConsoleTask, error) {
  (SELECT first_request_order FROM goals WHERE id=tasks.goal_id),
  COALESCE((SELECT MAX(r.id) FROM runs r WHERE r.goal_id=tasks.goal_id AND r.task_id=tasks.id
  AND tasks.id='goal-review' AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)`
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+",updated_at"+columns+" FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+",updated_at"+columns+taskGraphSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query console tasks: %w", err)
 	}
@@ -54,7 +54,7 @@ func (r consoleTaskScan) Scan(dest ...any) error {
 }
 
 func (s *Store) ConsoleEdges(ctx context.Context) ([]graph.Edge, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,from_goal,from_task,to_task")
+	rows, err := s.db.QueryContext(ctx, edgeGraphSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query console edges: %w", err)
 	}

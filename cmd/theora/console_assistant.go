@@ -27,7 +27,7 @@ func assistantTurnFields(ctx context.Context, s *store.Store, project string, ro
 	run := row["run_id"].(int64)
 	read, ok := runs[run]
 	if !ok {
-		events, err := s.Events(ctx, run)
+		events, err := s.NoteEvents(ctx, run)
 		if err != nil {
 			return err
 		}

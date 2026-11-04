@@ -158,6 +158,11 @@ func checkScreenRunsHeaders(t *testing.T) {
 		t.Fatal(all)
 	}
 	checkScreenRunSelection(t, reader, all[1])
+	plan := humanQuestionPlan(t, reader.db, screenRunsByIDSQL, "[1,2]")
+	t.Log(plan)
+	if !strings.Contains(plan, "SEARCH r USING INTEGER PRIMARY KEY (rowid=?)") || strings.Contains(plan, "SCAN r") {
+		t.Fatal("specified runs must use primary-key lookups:\n" + plan)
+	}
 }
 
 func seedScreenRunModels(t *testing.T, reader, writer *Store, a, b int64) {

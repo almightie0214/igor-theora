@@ -166,17 +166,14 @@ func designRequestTurn(ctx context.Context, tx *sql.Tx, request, hash string) (D
 }
 
 func designDelivery(ctx context.Context, tx *sql.Tx, id int64) (DesignDelivery, error) {
-	var d DesignDelivery
-	turns, err := designTurns(ctx, tx, `t.id=?`, id)
+	turns, err := readDesignTurns(ctx, tx, `t.id=?`, id)
 	if err != nil {
-		return d, err
+		return DesignDelivery{}, err
 	}
 	if len(turns) == 0 {
-		return d, sql.ErrNoRows
+		return DesignDelivery{}, sql.ErrNoRows
 	}
-	d.DesignTurn = turns[0]
-	err = tx.QueryRowContext(ctx, `SELECT delivery,request_id,edit_version,accepts_choices,previous_turn_id,source_turn_id FROM design_turns WHERE id=?`, id).Scan(&d.Delivery, &d.RequestID, &d.EditVersion, &d.AcceptsChoices, &d.PreviousTurnID, &d.SourceTurnID)
-	return d, err
+	return turns[0], nil
 }
 
 // Does not change the chat-history DTO used by existing clients and old-format initialization.
@@ -194,19 +191,7 @@ func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []
 }
 
 func designDeliveries(ctx context.Context, tx *sql.Tx, chat int64) ([]DesignDelivery, error) {
-	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
-	if err != nil {
-		return nil, err
-	}
-	var deliveries []DesignDelivery
-	for _, turn := range turns {
-		d := DesignDelivery{DesignTurn: turn}
-		if err = tx.QueryRowContext(ctx, `SELECT delivery,request_id,edit_version,accepts_choices,previous_turn_id,source_turn_id FROM design_turns WHERE id=?`, turn.ID).Scan(&d.Delivery, &d.RequestID, &d.EditVersion, &d.AcceptsChoices, &d.PreviousTurnID, &d.SourceTurnID); err != nil {
-			return nil, err
-		}
-		deliveries = append(deliveries, d)
-	}
-	return deliveries, nil
+	return readDesignTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
 }
 
 func insertDesignAttachments(ctx context.Context, tx *sql.Tx, turn int64, files []DesignAttachment) error {

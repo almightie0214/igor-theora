@@ -48,14 +48,12 @@ func (e *Engine) skillVersions(ctx context.Context, a *attemptState, lane bool) 
 	}
 	versions := make(map[string]string)
 	for _, id := range ids {
-		events, err := e.deps.Store.Events(ctx, id)
+		events, err := e.deps.Store.NoteEvents(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		for _, event := range events {
-			if event.Kind == "note" {
-				addSkillVersion(versions, owner, event.Payload)
-			}
+			addSkillVersion(versions, owner, event.Payload)
 		}
 	}
 	return versions, nil

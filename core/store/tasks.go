@@ -189,6 +189,8 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals"
 const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
 const taskColumns = taskBaseColumns + ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
+const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,id"
+const edgeGraphSQL = "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,from_goal,from_task,to_task"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
@@ -253,7 +255,7 @@ func readTasks(rows *sql.Rows) ([]graph.Task, error) {
 // Two statements for every registered Goal; a wake read must not grow with Goal or Task count.
 // Rows keep the per-Goal order callers already concatenated: Tasks by goal_id,id and Edges by goal_id,from_goal,from_task,to_task.
 func (s *Store) Graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+taskGraphSQL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query graph tasks: %w", err)
 	}
@@ -261,7 +263,7 @@ func (s *Store) Graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
 	if err = errors.Join(err, rows.Close()); err != nil {
 		return nil, nil, err
 	}
-	rows, err = s.db.QueryContext(ctx, "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,from_goal,from_task,to_task")
+	rows, err = s.db.QueryContext(ctx, edgeGraphSQL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query graph edges: %w", err)
 	}

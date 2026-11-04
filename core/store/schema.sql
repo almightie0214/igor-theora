@@ -238,6 +238,8 @@ CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payl
   json_extract(payload,'$.request') IS NOT NULL AND json_extract(payload,'$.landing_check') IS NOT NULL ELSE 0 END;
 CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_seq ON tasks(seq);
+CREATE INDEX IF NOT EXISTS design_turns_chat ON design_turns(chat_id);
+CREATE INDEX IF NOT EXISTS design_attachments_turn ON design_attachments(turn_id);
 CREATE UNIQUE INDEX IF NOT EXISTS design_request_id ON design_turns(request_id) WHERE request_id<>'';
 CREATE UNIQUE INDEX IF NOT EXISTS design_answer_source ON design_turns(source_turn_id) WHERE kind='answer';
 CREATE UNIQUE INDEX IF NOT EXISTS task_chat_task ON design_chats(task_goal_id,task_id) WHERE task_goal_id<>'' AND task_id<>'';
