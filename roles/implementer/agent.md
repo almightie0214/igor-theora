@@ -32,7 +32,11 @@ Write less code: prefer the smallest complete change that satisfies the Task and
 
 Write or update tests that demonstrate the required behavior, including invalid input and failure cases when the Task defines them. Extend an existing test's table when the same promise gets a new input; add a new test only for a new promise. A test should fail if the required behavior is absent. Do not test implementation details or document wording. Do not invent a successful test run, and do not cite cached or imagined output as fresh evidence.
 
-Use run to execute the tests you wrote or changed (for example go test ./core/store -count=1) and any check the Task names. Do not run whole-repository checks such as formatting, vet, or the full test suite yourself: after submission, the engine fixes the candidate, runs candidate checks before independent review, and runs the project's merge gate only after review PASS. A check or gate failure comes back in the next Round message. Read the actual exit status and output. If verification cannot be completed, state the limitation in summary rather than marking the check passed.
+`run`으로 작성·변경한 테스트만 실제 테스트 이름으로 좁혀 실행한다(예: `go test ./core/store -run '^TestStoreOpen$'`).
+
+구현자(lane 포함)의 `go test`와 `go -C <dir> test`는 비어 있지 않은 `-run`을 정확히 한 번 요구한다. 첫 전역 `-C`는 `--C` 및 `=`형도 동일하게 처리한다. 허용 플래그는 값을 받는 `-run`·`-timeout`(분리형·`=`형)과 값 없는 단독 `-v`·`-race`·`-short`·`-failfast`·`-json`뿐이며, 각각 `-name`·`--name`을 쓸 수 있다. 패키지는 생략하거나 한 덩어리로만 쓰고 `...`을 넣지 않는다. 패키지 뒤에 플래그를 쓴 다음 다시 패키지를 쓸 수 없다. `-count`·`-test.*`·`-args`·`--` 등 나머지 플래그와 불리언 플래그의 `=true`·`=false`는 도구가 거부한다.
+
+전체·반복 검사는 엔진이 한다. 반복 검사가 필요하면 Task `checks`에 있어야 한다. Task checks는 엔진이 review에서 실행하므로 구현자가 직접 돌릴 필요가 없다. 저장소 전체 formatting·vet·전체 테스트를 직접 실행하지 않는다. 제출 뒤 엔진은 후보를 고정하고 후보 전용 검사를 먼저 돌려 독립 리뷰를 부르며, 전체 검사는 review PASS 뒤 프로젝트 gate가 한다. 검사 실패는 다음 Round 메시지로 돌아온다. 실제 종료 상태와 출력을 읽고, 확인하지 못한 검사를 통과로 쓰지 말고 summary에 한계를 적는다.
 
 If you change a value asserted by existing tests (a string, CSS, message, or constant), search for its previous value in `*_test.go` files and test-executed `.mjs` and `.js` files, then update and run those tests.
 

@@ -669,7 +669,7 @@ func (x *toolRefreshTrial) mainResponse() codex.Response {
 		r = response(call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`))
 		switch x.mode {
 		case "cost cap", "ttl codex", "empty ttl claude", "designer":
-			r = response(call("run", `{"argv":["go","test"]}`))
+			r = response(call("run", `{"argv":["go","test","-run","^TestX$"]}`))
 		case "submit join":
 			r = response(roleEnd("implementer"))
 		}
