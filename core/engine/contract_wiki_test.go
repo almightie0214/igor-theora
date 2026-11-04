@@ -36,6 +36,7 @@ func TestWikiRun(t *testing.T) {
 		{"dropped", wikiDropped},
 		{"worker-lifetime", wikiWorkerLifetime},
 		{"reset-open", wikiResetOpen},
+		{"repeat-idle", wikiRepeatIdle},
 		{"checkout", wikiCheckout},
 		{"git-symlink-checkout", wikiSymlink},
 	} {
@@ -416,6 +417,52 @@ func bubblewikiWorkerLifetime(t *testing.T) {
 }
 
 func wikiResetOpen(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiResetOpen) }
+
+func wikiRepeatIdle(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiRepeatIdle) }
+
+// Bare fake Git: the wrapper's WikiHistory hides the calls this row measures.
+func bubblewikiRepeatIdle(t *testing.T) {
+
+	f := newFixture(t, oneTask(), nil)
+	f.done()
+	f.waitJobs()
+	f.write(".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
+	f.deps.Roles.Librarian = Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}
+	f.provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return wikiSubmitPage(wikiIndex), nil
+	})
+	f.e = New(f.deps)
+	f.tick()
+	if run := wikiFinish(t, f); run.Status != "succeeded" {
+		t.Fatal(run)
+	}
+	f.tick()
+	if published := wikiPublishMain(t, f); published == f.base {
+		t.Fatal("wiki publication did not advance main")
+	}
+	// One tick records the settled head; the next repeats neither history nor ref cleanup.
+	f.tick()
+	history, releases := len(f.calls("WikiHistory")), len(f.calls("ReleaseWiki"))
+	if history == 0 || releases == 0 {
+		t.Fatalf("published head was not judged: history=%d releases=%d", history, releases)
+	}
+	f.tick()
+	if len(f.calls("WikiHistory")) != history || len(f.calls("ReleaseWiki")) != releases {
+		t.Fatalf("unchanged head repeated the wiki judgment: history %d->%d, releases %d->%d",
+			history, len(f.calls("WikiHistory")), releases, len(f.calls("ReleaseWiki")))
+	}
+	// A moved head invalidates both verdicts; the same head afterwards does not.
+	moved := f.commit(map[string]string{"outside.txt": "Main advanced\n"})
+	f.moveMain(moved)
+	f.tick()
+	if calls := f.calls("WikiHistory"); len(calls) != history+2 || !strings.Contains(calls[len(calls)-1], moved) {
+		t.Fatalf("moved head did not reach both judgments: %v", calls[history:])
+	}
+	f.tick()
+	if calls := f.calls("WikiHistory"); len(calls) != history+2 {
+		t.Fatalf("the moved head was judged again without another move: %v", calls[history+2:])
+	}
+}
 
 func bubblewikiResetOpen(t *testing.T) {
 
