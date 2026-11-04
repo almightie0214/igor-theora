@@ -28,39 +28,34 @@ type wikiNote struct {
 	Dropped bool     `json:"wiki_dropped"`
 }
 
-// One admission verdict answers one head and one request set.
+// An idle verdict covers every input to publication and new-run admission.
 type wikiVerdict struct {
 	head     string
 	requests []string
+	canStart bool
 }
 
 // Success is only a pending publication; reachable trailers alone complete requests.
 func (e *Engine) pendingWiki(ctx context.Context, completed map[string]bool) (*store.Run, error) {
-	runs, err := e.deps.Store.Runs(ctx, wikiRef(), nil)
+	run, err := e.deps.Store.LastRun(ctx, wikiRef(), "wiki")
+	if errors.Is(err, store.ErrRunNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	for i := len(runs) - 1; i >= 0; i-- {
-		run := runs[i]
-		if run.Status != "succeeded" {
-			continue
-		}
-		note, err := e.wikiNote(ctx, run.ID)
-		if err != nil {
-			return nil, err
-		}
-		if note.Commit == "" {
-			continue
-		}
-		if !note.Dropped && slices.ContainsFunc(note.Goals, func(goal string) bool { return !completed[goal] }) {
-			return &run, nil
-		}
-		// DB notes cannot keep Git objects alive; release only after a terminal verdict.
-		if err := e.deps.Git.ReleaseWiki(ctx, run.ID); err != nil {
-			return nil, err
-		}
+	if run.Status != "succeeded" {
+		return nil, nil
 	}
-	return nil, nil
+	note, err := e.wikiNote(ctx, run.ID)
+	if err != nil || note.Commit == "" {
+		return nil, err
+	}
+	if !note.Dropped && slices.ContainsFunc(note.Goals, func(goal string) bool { return !completed[goal] }) {
+		return &run, nil
+	}
+	// DB notes cannot keep Git objects alive; release only after a terminal verdict.
+	return nil, e.deps.Git.ReleaseWiki(ctx, run.ID)
 }
 
 func (e *Engine) wikiNote(ctx context.Context, run int64) (wikiNote, error) {
@@ -78,20 +73,20 @@ func (e *Engine) wikiNote(ctx context.Context, run int64) (wikiNote, error) {
 }
 
 func (e *Engine) startWiki(ctx context.Context) error {
-	s := e.settings()
-	if e.wiki != nil || s.Roles.Librarian.Provider == "" || !e.canStart() {
+	if e.wiki != nil || e.pendingSwitch() || !e.retryReady("wiki") {
 		return nil
-	}
-	requests, err := e.deps.Store.PendingWiki(ctx)
-	if err != nil || len(requests) == 0 {
-		return err
 	}
 	base, err := e.goalHead(ctx, "")
 	if err != nil {
 		return err
 	}
-	// The same requests on the same head already reached the same verdict.
-	if e.wikiIdle.head == base && slices.Equal(e.wikiIdle.requests, requests) {
+	requests, err := e.deps.Store.PendingWiki(ctx)
+	if err != nil {
+		return err
+	}
+	s := e.settings()
+	canStart := s.Roles.Librarian.Provider != "" && e.canStart()
+	if e.wikiIdle.head == base && slices.Equal(e.wikiIdle.requests, requests) && e.wikiIdle.canStart == canStart {
 		return nil
 	}
 	e.wikiIdle = wikiVerdict{}
@@ -103,17 +98,24 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// A pending run is publication's transient input: dropping or publishing it changes the verdict without
-	// moving the head, so only the head-and-requests verdicts below may be remembered.
+	// Publication is independent of librarian settings, provider availability and new requests.
 	if pending != nil {
+		e.startBackground(ctx, &e.wiki, &backgroundJob{runID: pending.ID}, func(workCtx context.Context) error {
+			return e.publishWiki(workCtx, pending.ID)
+		})
 		return nil
 	}
 	goals := slices.DeleteFunc(slices.Clone(requests), func(goal string) bool { return completed[goal] })
-	if len(goals) == 0 {
-		e.wikiIdle = wikiVerdict{head: base, requests: requests}
+	if len(goals) == 0 || !canStart {
+		e.wikiIdle = wikiVerdict{head: base, requests: requests, canStart: canStart}
 		return nil
 	}
+	return e.startWikiRun(ctx, base, lastBase, goals)
+}
+
+func (e *Engine) startWikiRun(ctx context.Context, base, lastBase string, goals []string) error {
 	a := &attemptState{task: graph.Task{GoalID: store.WikiGoal, ID: store.WikiTask}, stage: "wiki", round: 1, base: base, worktree: e.wikiTree()}
+	var err error
 	a.runID, err = e.deps.Store.StartWikiRun(ctx, store.Run{Round: 1, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return err
@@ -123,9 +125,7 @@ func (e *Engine) startWiki(ctx context.Context) error {
 		defer cancel()
 		return errors.Join(err, e.closeStage(finalCtx, a, err, ""))
 	}
-	spec := e.agentSpecWith(ctx, a, "librarian", s)
-	// The started job decides publication; the next publication judgment must rerun it.
-	e.wikiSynced = ""
+	spec := e.agentSpecWith(ctx, a, "librarian", e.settings())
 	e.startBackground(ctx, &e.wiki, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
 		return e.runWiki(workCtx, a, spec, goals, lastBase)
 	})
@@ -273,6 +273,6 @@ func (e *Engine) resetWiki(ctx context.Context) error {
 			}
 		}
 	}
-	e.wikiSynced, e.wikiIdle = "", wikiVerdict{}
+	e.wikiIdle = wikiVerdict{}
 	return e.removeTaskTree(ctx, e.wikiTree(), "")
 }

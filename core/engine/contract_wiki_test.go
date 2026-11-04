@@ -195,6 +195,7 @@ func wikiAdmission(t *testing.T) {
 		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
 
 			f, g := wikiNew(t, nil)
+			role := f.deps.Roles.Librarian
 			switch name {
 			case "role-off":
 				f.deps.Roles.Librarian = Role{}
@@ -214,8 +215,21 @@ func wikiAdmission(t *testing.T) {
 			f.e = New(f.deps)
 			before := len(wikiRuns(t, f))
 			f.tick()
+			if name == "publishing" {
+				wikiFinish(t, f)
+			}
 			if f.e.wiki != nil || len(wikiRuns(t, f)) != before {
 				t.Fatalf("inadmissible wiki run started: %s", name)
+			}
+			if name == "role-off" {
+				f.e.deps.Roles.Librarian = role
+				f.provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
+					return wikiSubmitPage(wikiIndex), nil
+				})
+				f.tick()
+				if run := wikiFinish(t, f); run.Status != "succeeded" {
+					t.Fatal("시작 가능 여부 변경이 idle 판정을 무효화하지 않음", run)
+				}
 			}
 		}))
 	}
@@ -437,6 +451,7 @@ func bubblewikiRepeatIdle(t *testing.T) {
 		t.Fatal(run)
 	}
 	f.tick()
+	wikiFinish(t, f)
 	if published := wikiPublishMain(t, f); published == f.base {
 		t.Fatal("wiki publication did not advance main")
 	}
@@ -451,16 +466,16 @@ func bubblewikiRepeatIdle(t *testing.T) {
 		t.Fatalf("unchanged head repeated the wiki judgment: history %d->%d, releases %d->%d",
 			history, len(f.calls("WikiHistory")), releases, len(f.calls("ReleaseWiki")))
 	}
-	// A moved head invalidates both verdicts; the same head afterwards does not.
+	// A moved head invalidates the single verdict; the same head afterwards does not.
 	moved := f.commit(map[string]string{"outside.txt": "Main advanced\n"})
 	f.moveMain(moved)
 	f.tick()
-	if calls := f.calls("WikiHistory"); len(calls) != history+2 || !strings.Contains(calls[len(calls)-1], moved) {
-		t.Fatalf("moved head did not reach both judgments: %v", calls[history:])
+	if calls := f.calls("WikiHistory"); len(calls) != history+1 || !strings.Contains(calls[len(calls)-1], moved) {
+		t.Fatalf("moved head did not reach the judgment: %v", calls[history:])
 	}
 	f.tick()
-	if calls := f.calls("WikiHistory"); len(calls) != history+2 {
-		t.Fatalf("the moved head was judged again without another move: %v", calls[history+2:])
+	if calls := f.calls("WikiHistory"); len(calls) != history+1 {
+		t.Fatalf("the moved head was judged again without another move: %v", calls[history+1:])
 	}
 }
 

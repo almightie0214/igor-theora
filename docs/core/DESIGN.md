@@ -84,6 +84,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 후보 순서: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq.
 - 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다.
 - 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
+- 위키 게시는 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 `checkStoppedPublication`의 merge 잠금·fetch는 예외다.
 
 ## 5. 저장
 
@@ -153,7 +154,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 모든 git 호출은 `core/gitops` 진입점 하나를 거친다: hooks 비활성, gpgsign·gc·maintenance·fsmonitor off, 부모 `GIT_*` 제거, stderr 원문 대신 원인 이름.
 - 공유 `refs.lock`으로 읽기는 함께, 쓰기는 혼자 실행한다. 원자적 흐름은 엔진 merge mutex가 맡는다.
 - 소유 worktree만 지우고 사용자 변경을 reset·clean·force push로 지우지 않는다. 게시는 non-force push 하나뿐이다. upstream이 없으면 `.theora/origin.git` 로컬 bare를 만든다.
-- 위키는 소유 `wiki` worktree에서 `docs/wiki/`만 commit해 non-force push하고, 충돌하면 버린다.
+- 위키는 소유 `wiki` worktree에서 `docs/wiki/`만 commit한다. 위키 job이 merge 잠금 안에서 non-force push하며, 실패하면 1분 뒤 재시도하고 충돌하면 버린 뒤 새 head에서 다시 작성한다.
 - Hosting: upstream이 GitHub이고 gh가 인증됐을 때만 issue 사본을 쓴다.
 
 ## 10. CLI

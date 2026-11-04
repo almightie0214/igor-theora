@@ -52,5 +52,5 @@ func (e *Engine) syncDocuments(ctx context.Context) error {
 		return err
 	}
 	e.recordDefectLessons(ctx, goals)
-	return e.syncWiki(ctx)
+	return e.startWiki(ctx)
 }

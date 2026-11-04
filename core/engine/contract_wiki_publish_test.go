@@ -32,6 +32,8 @@ func TestWikiPublish(t *testing.T) {
 		{"backoff", wikiPublishBackoff},
 		{"merge-lock", wikiPublishLock},
 		{"pending-reset", wikiPublishPendingReset},
+		{"worker-lifetime", wikiPublishWorkerLifetime},
+		{"publication-without-admission", wikiPublishWithoutAdmission},
 	} {
 		t.Run(row.name, row.run)
 	}
@@ -87,6 +89,7 @@ func bubblewikiPublishDirect(t *testing.T) {
 	wikiPublishHeld(t, f, run.ID, true)
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	f.tick()
+	wikiFinish(t, f)
 	head := wikiPublishMain(t, f)
 	if len(f.calls("PushCommit")) != pushes+1 || len(f.calls("CherryPickWiki")) != picks+1 || f.publishedHead() != head {
 		t.Fatal("위키가 cherry-pick 후 main에 직접 push되지 않음")
@@ -121,6 +124,7 @@ func bubblewikiPublishMoved(t *testing.T) {
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human, "outside.txt": "Human outside wiki\n"})
 	f.moveMain(moved)
 	f.tick()
+	wikiFinish(t, f)
 	head := wikiPublishMain(t, f)
 	want := wikiPublishEdit(human, "Librarian", 0)
 	if f.fileAt(head, "docs/wiki/topic.md") != want || f.fileAt(head, "outside.txt") != "Human outside wiki\n" || !reflect.DeepEqual(f.parents(head), []string{moved}) {
@@ -137,6 +141,7 @@ func bubblewikiPublishConflict(t *testing.T) {
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human})
 	f.moveMain(moved)
 	f.tick()
+	wikiFinish(t, f)
 	if string(wikiNotes(t, f, first.ID)["wiki_dropped"]) != "true" || f.publishedHead() != moved || f.fileAt(moved, "docs/wiki/topic.md") != human {
 		t.Fatal("충돌 commit을 버리지 않거나 사람 변경을 덮음")
 	}
@@ -155,21 +160,21 @@ func wikiPublishConflictLocked(t *testing.T) {
 	synctest.Test(t, bubblewikiPublishConflictLocked)
 }
 
-// Admission judges the pending run before the publication that drops it; the drop must still return the Goal.
+// A publication waiting for the merge lock must not hide a later conflict from admission.
 func bubblewikiPublishConflictLocked(t *testing.T) {
 
 	f, first := newWikiPublish(t)
 	human := wikiPublishEdit(wikiPublishPage(), "Human", 0)
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human})
 	f.moveMain(moved)
-	// The publication cannot take the merge lock, so this tick only judges admission.
+	// The publication job waits outside Tick for the merge lock.
 	f.e.mergeMu.Lock()
 	f.tick()
-	f.e.mergeMu.Unlock()
-	if f.e.wiki != nil || f.publishedHead() != moved {
-		t.Fatalf("잠금 중 사서 run을 시작하거나 게시함: wiki=%t main=%s", f.e.wiki != nil, f.publishedHead())
+	if f.e.wiki == nil || f.publishedHead() != moved {
+		t.Fatalf("잠금 중 게시 job이 없거나 게시됨: wiki=%t main=%s", f.e.wiki != nil, f.publishedHead())
 	}
-	f.tick()
+	f.e.mergeMu.Unlock()
+	wikiFinish(t, f)
 	if string(wikiNotes(t, f, first.ID)["wiki_dropped"]) != "true" || f.publishedHead() != moved {
 		t.Fatal("충돌 commit을 버리지 않거나 사람 변경을 덮음")
 	}
@@ -196,6 +201,7 @@ func bubblewikiPublishRestart(t *testing.T) {
 		return errors.New("게시 뒤 결과 기록 전 중단")
 	}}
 	f.tick()
+	wikiFinish(t, f)
 	head := f.publishedHead()
 	picks, pushes := len(f.calls("CherryPickWiki")), len(f.calls("PushCommit"))
 	f.e = New(f.deps)
@@ -210,7 +216,7 @@ func wikiPublishBackoff(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewik
 
 func bubblewikiPublishBackoff(t *testing.T) {
 
-	f, _ := newWikiPublish(t)
+	f, run := newWikiPublish(t)
 	tries := 0
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(context.Context, string, string, string) error {
 		tries++
@@ -218,15 +224,23 @@ func bubblewikiPublishBackoff(t *testing.T) {
 	}}
 	count, runs := f.provider.requestCount(), wikiRuns(t, f)
 	f.tick()
+	wikiFinish(t, f)
+	history, releases := len(f.calls("WikiHistory")), len(f.calls("ReleaseWiki"))
+	designOK(t, f.db.AppendEvent(f.ctx, run.ID, "note", "invalid wiki note", f.clock.Now()))
 	f.tick()
 	f.clock.advance(time.Minute - time.Nanosecond)
 	f.tick()
-	if tries != 1 || f.publishedHead() != f.base {
+	if tries != 1 || f.publishedHead() != f.base || len(f.calls("WikiHistory")) != history || len(f.calls("ReleaseWiki")) != releases {
 		t.Fatal("실패를 1분 전에 재시도하거나 게시함", tries)
 	}
+	executionSQL(t, f, `DELETE FROM events WHERE payload='invalid wiki note'`)
 	f.e.deps.Git = f.git
 	f.clock.advance(time.Nanosecond)
 	f.tick()
+	wikiFinish(t, f)
+	if len(f.calls("WikiHistory")) != history+2 {
+		t.Fatal("retry 시각 뒤 게시 판정을 한 번씩 수행하지 않음")
+	}
 	wikiPublishMain(t, f)
 	wikiPublishUnchanged(t, f, count, runs)
 }
@@ -238,11 +252,11 @@ func bubblewikiPublishLock(t *testing.T) {
 	f, _ := newWikiPublish(t)
 	f.e.mergeMu.Lock()
 	f.tick()
-	f.e.mergeMu.Unlock()
-	if f.publishedHead() != f.base {
+	if f.e.wiki == nil || f.publishedHead() != f.base {
 		t.Fatal("Task merge 잠금 중 위키 게시")
 	}
-	f.tick()
+	f.e.mergeMu.Unlock()
+	wikiFinish(t, f)
 	wikiPublishMain(t, f)
 }
 
@@ -269,6 +283,7 @@ func wikiPublishHumanCase(t *testing.T, conflict bool) {
 	moved := f.commit(map[string]string{"docs/wiki/human/topic.md": human})
 	f.moveMain(moved)
 	f.tick()
+	wikiFinish(t, f)
 	if conflict {
 		if string(wikiNotes(t, f, first.ID)["wiki_dropped"]) != "true" || f.publishedHead() != moved || f.fileAt(moved, "docs/wiki/human/topic.md") != human {
 			t.Fatal("사람 rename/동일 줄 충돌을 덮음")
