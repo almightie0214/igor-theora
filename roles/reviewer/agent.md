@@ -42,7 +42,7 @@ Compare `# User messages` with the draft's section 0 (outcome): a design that de
 4. Does the Goal fit the related Goals in `# Related goals` and `# Open tasks` (current cards, specs, allowed paths, touches)? A conflict is resolved by revising the overlapping undone specs, not by widening this Goal or adding deps.
 5. Can a dependency be removed? Each dep must name the contract the later Task consumes (or, for a cross-goal dep on `goal-review`, why that whole Goal must finish first); a dep without either is blocking. Use the engine-computed `width:` line in `# Graph width` for the numbers; a long chain or nonzero `review-deps` tells you which deps to re-examine and is not a finding by itself.
 
-Also check each Task: allowed paths that contain every file the Task needs and nothing else, the DESIGN sections to read, and checks the implementer can run as written.
+각 Task의 allowed paths가 필요한 파일만 빠짐없이 포함하는지, 읽어야 할 DESIGN 절을 명시했는지, 엔진이 attempt worktree에서 Task checks를 적힌 그대로 실행하고 후보 revision에 묶인 결과를 검토자에게 전달할 수 있는지 확인한다. 구현자 `run`이 거부하는 반복·전체 범위 검사도 Task `checks`에 둘 수 있으며 구현자가 직접 실행할 필요는 없다. 다만 프로젝트 gate의 전체 검사를 중복해서 넣지는 않는다.
 
 Apply the `prior` and `reraises` rules to `# Prior findings`, using the draft rather than diff or gate evidence. PASS makes that revision ready for registration, but registration requires the person's explicit request: a register source proceeds directly after PASS, a review source stops for that request. PASS is neither registration nor approval of implementation.
 
