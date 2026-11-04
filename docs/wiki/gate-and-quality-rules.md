@@ -40,6 +40,17 @@ description: gate 정의와 실행 방식(테스트 캐시를 쓰는 이 저장�
 
 `TESTS.md`가 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적고 최상위 `Test<계약 이름>` 하나가 검사한다 (`TestContractList`가 대응을 확인). 입력 변형은 한 테스트의 표 한 줄이다. 세 층은 (1) 순수 로직 표 테스트, (2) 가짜 Git·실행기·provider로 tick을 직접 부르는 엔진·명령 계약(`core/engine/fake_git_test.go`), (3) `os/exec`를 허용하는 다섯 파일의 스모크다(`core/gitops/smoke_test.go`, `core/gate/process_test.go`, `core/agent/boundary_test.go`, `cmd/theora/console_browser_test.go`, `cmd/theora/console/browser_test.go`; 화면 JS 시나리오의 자리는 [[console-asset-package]]). 실제 Git은 gitops 스모크만 검사하고 `core/engine` 테스트는 `RepoGit`·`CommandGate`·실제 gate 실행·`gitops.Open` 등을 정책 검사(`TestExecAllowedFiles`)가 거부한다. 같은 약속을 같은 경계·입력에서 반복하는 테스트는 한 소유 위치로 합치되 입력이 다른 표 사례는 남긴다 ([[gate-reuse-and-task-checks]]). 동기화는 채널 신호와 join만 쓰고 `time.Sleep`·폴링·벽시계 창을 두지 않는다. UI 모양(색·px·배치·폭)은 자동 단언하지 않고 리뷰와 착륙 뒤 검수가 본다 ([[console-board-and-detail]]).
 
+### 명령 테스트의 기한과 정리
+
+`cmd/theora/fixture_contract_test.go`의 `contractDeadline`은 `t.Deadline()`이 있으면 호출 시점의 남은 시간 중 마지막 10%를 남긴 시각을 반환한다. `contractContext`는 그 기한을 테스트 context에 적용하고 cleanup에서 취소한다. 기한이 없는 실행에서는 별도 고정 상한을 만들지 않는다. `awaitSignal`은 같은 기한의 타이머로 채널 대기를 실패시키며, 테스트 종료 때 취소되는 `t.Context()`에 의존하지 않아 cleanup의 합류에도 쓸 수 있다. `awaitGroup`도 이를 이용한다. 이는 성공 조건을 시간 경과로 대체하는 것이 아니라 신호가 오지 않을 때 패키지 timeout 전에 실패·정리할 여유를 두는 안전장치다.
+
+- 실제 연결은 대기 자체에 기한이 필요하다. `acceptTestConnection`은 listener에 기한을 설정하고, `account_switch_contract_test.go`는 연결에도 기한을 건다. 설계 스트림의 `designNextEvent`는 scanner를 직접 읽으므로 호출자가 `contractContext`로 만든 HTTP 요청의 취소에 의존한다 (`console_design_contract_test.go`).
+- 화면 스트림의 `openScreen`은 기한이 있는 요청과 scanner goroutine을 만들고 취소·본문 닫기를 cleanup에 등록한다. `nextScreen`은 `awaitSignal`을 쓰고 `screenBatch`는 종료 표식 `tables`까지 이벤트를 읽는다 (`screen_rows_contract_test.go`). 포털 fixture는 요청 진입·round 완료 신호를 context와 함께 기다리고, 정리 때 worker를 합류시킨다 (`portal_poll_contract_test.go`).
+- 실패 위치를 호출자에 남기려면 안쪽 대기 함수뿐 아니라 그 호출을 감싸는 fixture도 `t.Helper()`여야 한다. `newUIShutdown`, `uiExitFixture`와 `awaitScopeResponse`가 그 예다 (`ui_lifecycle_contract_test.go`, `console_chat_scope_test.go`). `push_devices_join_test.go`는 실패 시에도 막힌 전송을 풀도록 abort cleanup을 합류 cleanup보다 나중에 등록한다.
+- `TestMain`은 프로필 외부 조회 주소를 로컬 실패 주소로 지정하고, 해당 프로필 테스트는 별도 서버 주소를 주입한다 (`fixture_contract_test.go`, `console_profile_contract_test.go`). 이는 테스트가 실수로 외부 서비스 응답을 기다리지 않도록 하는 경계다.
+
+엔진 fixture의 `synctest` 기반 막힘 감지는 별도 방식이다 ([[engine-test-stall]]). 모든 대기가 자동으로 제한된다고 보장하지 않는다. Goal 설계 원문은 저장소에서 읽지 못했고, 이 위키는 재현이나 테스트를 실행하지 않았다. 교훈 자료의 일회성 재현은 당시 후보의 결과이지 현재 HEAD의 재실행 기록이 아니다. 검토 근거는 전달되는 필드에 직접 담아야 한다는 교훈과 helper 표시는 [[review-lessons]]에 있다.
+
 ### 정책 검사의 도구체인 루트 (`policy-toolchain`)
 
 설계는 `docs/design/policy-toolchain.md`, 규칙은 `docs/core/design/03-budgets.md` §3.3·§3.4다. `-trimpath`로 만든 테스트 바이너리에는 기본 GOROOT가 없어서, `build.Default.Import`로 표준 import를 판정하는 검사와 `importer.Default`로 시간 상수 타입을 해석하는 검사가 둘 다 표준 패키지를 못 찾았다. 설계는 운영 세션에서 GOROOT 없는 `-trimpath` 실행이 실패하고 GOROOT를 지정하면 통과했다고 적는다(이 위키는 재현하지 않았다). 부모 환경만 바꾸는 것은 해결이 아니다. `core/gate`의 자식 환경은 GOROOT를 상속하지 않는다.

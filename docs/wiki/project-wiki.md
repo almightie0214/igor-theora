@@ -17,7 +17,7 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 ## 요청과 실행
 
 1. **요청.** Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 done 저장 직전에 `{"wiki_request":"<goal>"}` note를 Goal당 한 번 남긴다 (`core/engine/check.go`가 `Store.RequestWiki`를 부르고 `core/store/wiki.go`가 note를 쓴다, [[task-lifecycle]]). 사서가 꺼져 있어도 요청은 남지만 이미 done인 Goal은 소급하지 않는다.
-2. **새 run 조건** (`core/engine/wiki.go`의 `startWiki`): 보조 실행이 허용되고 `roles.librarian`이 설정됐으며 처리 완료도 게시 중도 아닌 요청이 있고 게시 중인 위키 commit이 없을 때 슬롯 밖 worker 하나를 연다. 한 run이 새 요청 전부를 처리하고, 그 Goal을 담았다 실패한 run(중단 제외)이 둘 이상이면 건너뛴다. 시작에 `wiki_goals` note를 먼저 남긴다.
+2. **새 run 조건** (`core/engine/wiki.go`의 `startWiki`): 보조 실행이 허용되고 `roles.librarian`이 설정됐으며 처리 완료도 게시 중도 아닌 요청이 있고 게시 대기 위키 commit이 없을 때 슬롯 밖 worker 하나를 연다. 한 run이 새 요청 전부를 처리하고 시작에 `wiki_goals` note를 먼저 남긴다. 성공한 commit의 게시는 새 사서 run의 admission이나 역할 설정과 독립적이다.
 3. **구축 vs 갱신.** main head에 `docs/wiki/index.md`가 없으면 구축 run(저장소 전체와 Goal 설계를 훑어 첫 위키 작성), 있으면 갱신 run이다. packet에는 모드, Main head, Goal id·제목·Task별 병합 commit, 마지막 `Wiki-Base`부터 위키 밖에서 바뀐 경로(최대 400), Goal별 교훈 쌍 원문(합계 12,000 rune), **정리 목록**, 현재 목차가 든다(`core/engine/wiki.go`의 `wikiPacket`). Goal 설계의 경로나 본문은 싣지 않는다. 발행 설계 문서가 없고 완료된 Goal의 설계 문서(`docs/design/`)도 저장소에서 지워졌으므로, 사서는 실행 자료로 주어지는 Goal 설계·교훈과 현재 코드, `docs/core/`의 정본에서 설계의 결과·이유를 읽는다.
 4. **작업 장소.** main head를 detach한 `.theora/worktrees/wiki`에서 읽고 쓴다. 쓰기는 `docs/wiki/` 아래 `human/` 제외만, 명령 실행은 없다 (`core/agent/paths.go`의 `checkFileWrite`, `core/agent/wiki.go`의 `wikiWritable`).
 5. **제출.** `submit_wiki(summary)`가 `ValidateWiki`를 통과해야 한다. 거절 사유는 tool 오류로 돌아오고 같은 run에서 고쳐 다시 낸다 ([[roles-and-agent-loop]]).
@@ -39,18 +39,15 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 ## commit과 게시 (모델 없음)
 
 - **commit** (`gitops.CommitWiki`, `core/gitops/wiki.go`): 통과한 변경만 `Wiki <run id>` commit으로 만든다. 변경이 없어도 처리 표식이 필요하니 빈 commit을 만든다. trailer는 `Wiki-Base:`(읽은 main head), `Wiki-Goals:`(처리한 Goal id, 공백 구분). commit 반환 전에 `refs/theora-wiki/<run id>`로 원본을 고정한다.
-- **게시** (`core/engine/wiki_publish.go`의 `publishWiki`): `syncDocuments`가 위키 동기화로 tick마다 merge 잠금 안에서 처리 미완료·미버림 가장 최근 성공 commit을 새 main head 위로 `CherryPickWiki`해 `publishMain`으로 직접 게시한다. 충돌이면 `wiki_dropped` note로 버리고 같은 Goal을 새 run 대상으로 되돌린다(실패 횟수로 세지 않음). 그 밖의 오류는 1분 뒤 재시도한다. gate·독립 리뷰·형식 재검사는 하지 않는다.
+- **게시** (`core/engine/wiki.go`의 `startWiki`, `core/engine/wiki_publish.go`의 `publishWiki`): `syncDocuments`가 게시 대기 성공 run을 발견하면 위키 슬롯의 백그라운드 job을 시작한다. job은 merge 잠금 안에서 main을 갱신하고 미완료 commit을 `CherryPickWiki`해 `publishMain`으로 게시한다. 네트워크 대기가 관리 tick을 붙들지 않는다. 충돌이면 `wiki_dropped` note로 버리고 같은 Goal을 새 run 대상으로 되돌린다. 그 밖의 오류는 경고와 1분 재시도로 처리하고, context 취소는 그대로 반환한다. gate·독립 리뷰·형식 재검사는 하지 않는다.
 - **처리 완료의 정본은 git이다.** main에서 닿는 `Wiki` commit의 `Wiki-Goals`에 Goal id가 있어야 처리됐다. DB의 run 성공이나 열린 PR은 처리 완료가 아니다. 그래서 게시 뒤 결과 저장 전에 엔진이 멈춰도 다시 돌지 않는다.
 - 원본 ref는 main trailer로 모든 Goal 처리가 확인되거나 명시적으로 버려질 때만 `ReleaseWiki`로 해제한다 ([[git-and-publishing]]).
 
 ## 반복 판정은 입력이 모두 그대로일 때만 건너뛴다
 
-DESIGN §16은 위키 같은 반복 판정이 head가 바뀌었을 때만 git을 묻고 그대로면 0회이기를 요구한다. 엔진 상태는 두 판정이 각자 기억을 갖는다 (필드는 `core/engine/types.go`, 둘 다 `mu` 아래).
+DESIGN §16은 같은 입력의 반복 판정에서 불필요한 Git 조회를 줄이도록 요구한다. `startWiki`는 `wikiIdle`을 `(head, requests, canStart)`로 기억한다 (`wikiVerdict`, `core/engine/wiki.go`, 필드는 `core/engine/types.go`의 mutex 아래). 게시 대기 run이 없고 요청이 모두 완료됐거나 새 run을 시작할 수 없을 때만 저장한다. 같은 키면 `WikiHistory`를 다시 읽지 않는다. 시작 가능 여부가 바뀌면 같은 head와 요청이라도 다시 판정한다.
 
-- **게시 판정 `wikiSynced`** (`judgeWiki`, `core/engine/wiki_publish.go`): "이 head에서 게시할 위키 run이 없다"를 head 하나로 기억한다. 값이 서 있고 위키 job이 없으면 `WikiHistory`·`ReleaseWiki` 없이 `syncWiki`가 돌아간다. 이 판정은 새 위키 run 시작(`startWiki`가 job을 열면 지움)과 history가 바뀌는 head 이동으로만 달라지므로 head 키로 충분하고 `resetWiki`도 지운다. 게시 대기 run이 있거나 job이 돌고 있으면 기억하지 않는다.
-- **시작 판정 `wikiIdle`** (`wikiVerdict{head, requests}`, `startWiki`, `core/engine/wiki.go`): "이 head에서 이 요청 집합은 모두 처리 완료"를 기억한다. 기억은 게시 대기 run이 없고 처리 안 된 Goal이 하나도 없을 때만 세운다. 같은 `(head, requests)`면 `WikiHistory` 없이 돌아간다.
-
-`startWiki`가 게시 대기 run(`pendingWiki`가 돌려주는 성공 commit)을 만나면 기억 없이 돌아간다. 이유는 시작 판정이 head·요청 외에 세 번째 입력인 **대기 run의 존재와 상태**에 달려 있어서다. 게시가 그 run을 올리거나 충돌로 `wiki_dropped`로 버려도 head나 `PendingWiki` 결과는 그대로이므로, 대기 중의 판정을 `(head, requests)`로 기억하면 버려진 Goal이 새 사서 run으로 돌아오지 않는다 (L18977.0, [[review-lessons]]). 회귀는 `core/engine/contract_wiki_publish_test.go`의 `conflict-after-lock` 행(게시가 merge 잠금을 못 잡은 tick에서 시작 판정만 돌고, 다음 tick에 drop한 뒤에도 Goal이 새 run으로 돌아옴)과 `core/engine/contract_wiki_test.go`의 `repeat-idle` 행(게시된 head가 한 번 판정된 뒤 같은 head의 반복 tick은 `WikiHistory`·`ReleaseWiki`를 부르지 않고, main이 움직이면 다시 판정하고 그 head는 또 건너뜀)이다. 이 위키는 테스트를 실행하지 않았다.
+게시 대기 run이 있으면 idle 판정을 기억하지 않고 게시 job을 연다. job이 살아 있는 동안에는 새 판정을 하지 않는다. 게시나 충돌 폐기 뒤에는 다시 판정해야 미처리 Goal이 새 run으로 돌아올 수 있기 때문이다. `contract_wiki_publish_gc_test.go`는 게시 중 tick 진행, 교체 안전성, 역할 비활성·요청 없음·admission 불가에서도 게시하는 경계를 검사한다. `contract_wiki_publish_retry_test.go`는 판정 읽기 실패의 경고·재시도와 취소 전파를 검사한다. 이 위키는 테스트를 실행하지 않았다.
 
 ## 사람 페이지 경계
 
