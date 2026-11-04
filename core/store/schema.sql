@@ -9,7 +9,11 @@ CREATE TABLE IF NOT EXISTS goals (
   design TEXT NOT NULL DEFAULT '',
   issue INTEGER NOT NULL DEFAULT 0,
   seq INTEGER,
-  created_at TEXT NOT NULL);
+  created_at TEXT NOT NULL,
+  wiki_request INTEGER NOT NULL DEFAULT 0,
+  wiki_failures INTEGER NOT NULL DEFAULT 0,
+  issue_card TEXT NOT NULL DEFAULT '',
+  issue_closed INTEGER NOT NULL DEFAULT 0 CHECK (issue_closed IN (-1,0,1)));
 CREATE TABLE IF NOT EXISTS tasks (
   goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
   title TEXT NOT NULL, spec TEXT NOT NULL,
@@ -27,6 +31,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   blocked_reason TEXT, merged_commit TEXT,
   seq INTEGER,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  issue_noted INTEGER NOT NULL DEFAULT 0 CHECK (issue_noted IN (0,1)),
   PRIMARY KEY (goal_id, id));
 CREATE TABLE IF NOT EXISTS task_edges (
   goal_id TEXT NOT NULL, from_goal TEXT NOT NULL, from_task TEXT NOT NULL, to_task TEXT NOT NULL,
@@ -295,4 +300,4 @@ INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
  SELECT 'theora-lanes','Delegate lanes','Reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;
 INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
  SELECT 'theora-lanes','lanes','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM tasks;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

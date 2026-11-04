@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -144,6 +145,19 @@ func wikiRequestReview(t *testing.T)      { t.Parallel(); synctest.Test(t, bubbl
 
 func bubblewikiRequestReview(t *testing.T) { wikiRequest(t, true) }
 
+func wikiState(t *testing.T, f *fixture) (request, failures int) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.QueryRowContext(f.waitCtx, `SELECT wiki_request,wiki_failures FROM goals WHERE id='g1'`).Scan(&request, &failures); err != nil {
+		t.Fatal(err)
+	}
+	return request, failures
+}
+
 func wikiRequest(t *testing.T, review bool) {
 
 	tasks := oneTask()
@@ -161,8 +175,9 @@ func wikiRequest(t *testing.T, review bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(wikiNotes(t, f, run.ID)["wiki_request"]); got != `"g1"` {
-		t.Fatalf("checker-off completion lost wiki request: %q", got)
+	request, failures := wikiState(t, f)
+	if request <= 0 || failures != 0 {
+		t.Fatalf("checker-off completion lost wiki request: %d, failures=%d", request, failures)
 	}
 	f.waitJobs()
 	executionSQL(t, f, "DROP TRIGGER hold_wiki_done")
@@ -172,14 +187,17 @@ func wikiRequest(t *testing.T, review bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count := 0
 	for _, event := range events {
 		if strings.Contains(event.Payload, `"wiki_request"`) {
-			count++
+			t.Fatalf("wiki request was written as an event: %+v", event)
 		}
 	}
-	if count != 1 {
-		t.Fatalf("wiki request duplicated after completion retry: %d", count)
+	if got, failures := wikiState(t, f); got != request || failures != 0 {
+		t.Fatalf("wiki request changed after completion retry: %d, failures=%d; want %d", got, failures, request)
+	}
+	pending, err := f.db.PendingWiki(f.ctx)
+	if err != nil || !reflect.DeepEqual(pending, []string{"g1"}) {
+		t.Fatalf("completed goal request missing: %v %v", pending, err)
 	}
 }
 
@@ -200,7 +218,7 @@ func wikiAdmission(t *testing.T) {
 			case "role-off":
 				f.deps.Roles.Librarian = Role{}
 			case "no-request":
-				executionSQL(t, f, `DELETE FROM events WHERE json_extract(payload,'$.wiki_request') IS NOT NULL`)
+				executionSQL(t, f, `UPDATE goals SET wiki_request=0`)
 			case "processed":
 				g.processed["g1"] = true
 			case "publishing":
@@ -442,6 +460,7 @@ func bubblewikiRepeatIdle(t *testing.T) {
 	f.waitJobs()
 	f.write(".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
 	f.deps.Roles.Librarian = Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}
+	executionSQL(t, f, `UPDATE goals SET wiki_failures=1 WHERE id='g1'`)
 	f.provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return wikiSubmitPage(wikiIndex), nil
 	})
@@ -455,8 +474,11 @@ func bubblewikiRepeatIdle(t *testing.T) {
 	if published := wikiPublishMain(t, f); published == f.base {
 		t.Fatal("wiki publication did not advance main")
 	}
-	// One tick records the settled head; the next repeats neither history nor ref cleanup.
+	// One tick consumes the published request and records the settled head.
 	f.tick()
+	if request, failures := wikiState(t, f); request != 0 || failures != 0 {
+		t.Fatalf("published request was not consumed: request=%d failures=%d", request, failures)
+	}
 	history, releases := len(f.calls("WikiHistory")), len(f.calls("ReleaseWiki"))
 	if history == 0 || releases == 0 {
 		t.Fatalf("published head was not judged: history=%d releases=%d", history, releases)
@@ -527,6 +549,13 @@ func wikiFailures(t *testing.T) {
 			if interrupted && first.Failure != graph.Interrupted {
 				t.Fatal(first)
 			}
+			wantFailures := 1
+			if interrupted {
+				wantFailures = 0
+			}
+			if request, failures := wikiState(t, f); request <= 0 || failures != wantFailures {
+				t.Fatalf("wrong first failure state: request=%d failures=%d; want %d", request, failures, wantFailures)
+			}
 			f.tick()
 			wikiFinish(t, f)
 			if interrupted {
@@ -540,6 +569,9 @@ func wikiFailures(t *testing.T) {
 			}
 			if runs := wikiRuns(t, f); len(runs) != want || f.e.wiki != nil {
 				t.Fatalf("two failures did not exhaust request: %+v", runs)
+			}
+			if request, failures := wikiState(t, f); request <= 0 || failures != 2 {
+				t.Fatalf("wrong exhausted request: request=%d failures=%d", request, failures)
 			}
 		}))
 	}

@@ -58,7 +58,7 @@ func wikiPublishWorkerLifetime(t *testing.T) {
 		f.tick()
 		awaitSignal(t, f.waitCtx, entered)
 		history, releases := len(f.calls("WikiHistory")), len(f.calls("ReleaseWiki"))
-		// A read of this run's Events would fail; PendingWiki ignores invalid JSON.
+		// A read of this run's Events would fail; pending requests come from Goal columns.
 		designOK(t, f.db.AppendEvent(f.ctx, run.ID, "note", "invalid wiki note", f.clock.Now()))
 		for range 3 {
 			f.tick()
@@ -88,7 +88,7 @@ func wikiPublishWithoutAdmission(t *testing.T) {
 			case "role-off":
 				f.deps.Roles.Librarian = Role{}
 			case "no-request":
-				executionSQL(t, f, `DELETE FROM events WHERE json_extract(payload,'$.wiki_request') IS NOT NULL`)
+				executionSQL(t, f, `UPDATE goals SET wiki_request=0`)
 			case "cannot-start":
 				f.deps.Roles.Implementer = Role{}
 			}

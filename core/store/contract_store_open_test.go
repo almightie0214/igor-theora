@@ -31,6 +31,7 @@ func TestStoreOpen(t *testing.T) {
 		{"IndexStatsLimited", checkOpenIndexStatsLimited},
 		{"IndexStatsAtomic", checkOpenIndexStatsAtomic},
 		{"SchemaCanonical", checkOpenSchemaCanonical},
+		{"PublicationColumns", checkPublicationColumns},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -44,8 +45,9 @@ func checkOpenUserVersion(t *testing.T) {
 	}{
 		{"empty", "PRAGMA user_version=0", 0, false},
 		{"unversioned tables", "CREATE TABLE kept(value TEXT); INSERT INTO kept VALUES('original')", 0, true},
-		{"unsupported", "PRAGMA user_version=2", 2, true},
-		{"current", schema + "UPDATE run_control SET command_generation=7 WHERE id=1", 1, false},
+		{"previous", fmt.Sprintf("PRAGMA user_version=%d", schemaVersion-1), schemaVersion - 1, true},
+		{"unsupported", fmt.Sprintf("PRAGMA user_version=%d", schemaVersion+1), schemaVersion + 1, true},
+		{"current", schema + "UPDATE run_control SET command_generation=7 WHERE id=1", schemaVersion, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "version.sqlite3")
@@ -84,7 +86,7 @@ func checkOpenUserVersion(t *testing.T) {
 			assertCanonicalSeeds(t, s.db)
 			var generation int
 			want := 0
-			if tc.version == 1 {
+			if tc.version == schemaVersion {
 				want = 7
 			}
 			if err := s.db.QueryRow("SELECT command_generation FROM run_control WHERE id=1").Scan(&generation); err != nil || generation != want {

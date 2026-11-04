@@ -35,6 +35,10 @@ type wikiVerdict struct {
 	canStart bool
 }
 
+func (v wikiVerdict) matches(head string, requests []string, canStart bool) bool {
+	return v.head == head && slices.Equal(v.requests, requests) && v.canStart == canStart
+}
+
 // Success is only a pending publication; reachable trailers alone complete requests.
 func (e *Engine) pendingWiki(ctx context.Context, completed map[string]bool) (*store.Run, error) {
 	run, err := e.deps.Store.LastRun(ctx, wikiRef(), "wiki")
@@ -86,13 +90,17 @@ func (e *Engine) startWiki(ctx context.Context) error {
 	}
 	s := e.settings()
 	canStart := s.Roles.Librarian.Provider != "" && e.canStart()
-	if e.wikiIdle.head == base && slices.Equal(e.wikiIdle.requests, requests) && e.wikiIdle.canStart == canStart {
+	if e.wikiIdle.matches(base, requests, canStart) {
 		return nil
 	}
 	e.wikiIdle = wikiVerdict{}
 	completed, lastBase, err := e.deps.Git.WikiHistory(ctx, base)
 	if err != nil {
 		return e.wikiPublicationResult(ctx, 0, err)
+	}
+	requests, err = e.consumeWiki(ctx, requests, completed)
+	if err != nil {
+		return err
 	}
 	pending, err := e.pendingWiki(ctx, completed)
 	if err != nil {
@@ -105,12 +113,20 @@ func (e *Engine) startWiki(ctx context.Context) error {
 		})
 		return nil
 	}
-	goals := slices.DeleteFunc(slices.Clone(requests), func(goal string) bool { return completed[goal] })
-	if len(goals) == 0 || !canStart {
+	if len(requests) == 0 || !canStart {
 		e.wikiIdle = wikiVerdict{head: base, requests: requests, canStart: canStart}
 		return nil
 	}
-	return e.startWikiRun(ctx, base, lastBase, goals)
+	return e.startWikiRun(ctx, base, lastBase, requests)
+}
+
+// Consume only requests confirmed by main and return the remaining admission input.
+func (e *Engine) consumeWiki(ctx context.Context, requests []string, completed map[string]bool) ([]string, error) {
+	consumed := slices.DeleteFunc(slices.Clone(requests), func(goal string) bool { return !completed[goal] })
+	if err := e.deps.Store.ConsumeWiki(ctx, consumed); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(requests, func(goal string) bool { return completed[goal] }), nil
 }
 
 func (e *Engine) startWikiRun(ctx context.Context, base, lastBase string, goals []string) error {
@@ -156,7 +172,11 @@ func (e *Engine) runWiki(ctx context.Context, a *attemptState, spec agent.Spec, 
 	}
 	finalCtx, finalCancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer finalCancel()
-	return e.closeStage(finalCtx, a, err, "")
+	var failErr error
+	if err != nil && failure(err) != graph.Interrupted {
+		failErr = e.deps.Store.FailWiki(finalCtx, goals)
+	}
+	return errors.Join(failErr, e.closeStage(finalCtx, a, err, ""))
 }
 
 func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Spec, goals []string, lastBase string) error {

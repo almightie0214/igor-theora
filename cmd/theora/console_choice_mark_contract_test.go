@@ -103,7 +103,9 @@ func caseConsoleChoiceMarkSourceError(t *testing.T) {
 	designOK(t, sb.Close())
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
-	_, err = db.Exec(`PRAGMA user_version=2`)
+	var version int
+	designOK(t, db.QueryRow(`PRAGMA user_version`).Scan(&version))
+	_, err = db.Exec(fmt.Sprintf(`PRAGMA user_version=%d`, version+1))
 	designOK(t, err)
 	designOK(t, db.Close())
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Unsupported version"}, {Path: c, Name: "Readable"}})

@@ -36,7 +36,7 @@ func (e *Engine) requestCheck(ctx context.Context, task graph.Task, run int64, h
 			return nil
 		}
 	}
-	if err := e.deps.Store.RequestWiki(ctx, run, task.GoalID, e.deps.Clock.Now()); err != nil {
+	if err := e.deps.Store.RequestWiki(ctx, task.GoalID); err != nil {
 		return err
 	}
 	reason := "checker off"

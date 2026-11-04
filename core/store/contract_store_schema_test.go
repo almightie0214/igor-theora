@@ -40,6 +40,42 @@ func checkOpenSchemaCanonical(t *testing.T) {
 	assertNoEventTriggers(t, s.db)
 }
 
+func checkPublicationColumns(t *testing.T) {
+	s := newStore(t)
+	addTasks(t, s)
+	var request, failures, closed, noted int
+	var card string
+	if err := s.db.QueryRow(`SELECT wiki_request,wiki_failures,issue_card,issue_closed FROM goals WHERE id='g'`).Scan(&request, &failures, &card, &closed); err != nil || request != 0 || failures != 0 || card != "" || closed != 0 {
+		t.Fatalf("publication defaults: %d %d %q %d %v", request, failures, card, closed, err)
+	}
+	if err := s.db.QueryRow(`SELECT issue_noted FROM tasks WHERE goal_id='g' AND id='a'`).Scan(&noted); err != nil || noted != 0 {
+		t.Fatalf("task issue default: %d %v", noted, err)
+	}
+	for _, tc := range []struct {
+		query string
+		valid bool
+	}{
+		{"UPDATE goals SET issue_closed=-1 WHERE id='g'", true},
+		{"UPDATE goals SET issue_closed=1 WHERE id='g'", true},
+		{"UPDATE goals SET issue_closed=0 WHERE id='g'", true},
+		{"UPDATE goals SET issue_closed=-2 WHERE id='g'", false},
+		{"UPDATE goals SET issue_closed=2 WHERE id='g'", false},
+		{"UPDATE goals SET issue_closed=NULL WHERE id='g'", false},
+		{"UPDATE goals SET wiki_request=NULL WHERE id='g'", false},
+		{"UPDATE goals SET wiki_failures=NULL WHERE id='g'", false},
+		{"UPDATE goals SET issue_card=NULL WHERE id='g'", false},
+		{"UPDATE tasks SET issue_noted=1 WHERE goal_id='g'", true},
+		{"UPDATE tasks SET issue_noted=0 WHERE goal_id='g'", true},
+		{"UPDATE tasks SET issue_noted=-1 WHERE goal_id='g'", false},
+		{"UPDATE tasks SET issue_noted=2 WHERE goal_id='g'", false},
+		{"UPDATE tasks SET issue_noted=NULL WHERE goal_id='g'", false},
+	} {
+		if _, err := s.db.Exec(tc.query); (err == nil) != tc.valid {
+			t.Errorf("%s: %v; valid=%t", tc.query, err, tc.valid)
+		}
+	}
+}
+
 // §16 events insert: no JSON-parsing trigger may run on every event row.
 func assertNoEventTriggers(t *testing.T, db *sql.DB) {
 	inputCount(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='events'`, 0)
@@ -69,8 +105,8 @@ func assertCanonicalSeeds(t *testing.T, db *sql.DB) {
 		assertCanonicalTask(t, db, seed)
 	}
 	var version, goals, tasks int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 1 {
-		t.Fatalf("user_version = %d, %v; want 1", version, err)
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != schemaVersion {
+		t.Fatalf("user_version = %d, %v; want %d", version, err, schemaVersion)
 	}
 	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM goals WHERE id IN ('theora-designer','theora-retro','theora-lanes')),
 	 (SELECT COUNT(*) FROM tasks WHERE goal_id IN ('theora-designer','theora-retro','theora-lanes'))`).Scan(&goals, &tasks); err != nil || goals != 3 || tasks != 3 {

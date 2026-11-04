@@ -95,7 +95,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 | 도메인 | 표 (목표) |
 | --- | --- |
-| 카드 | `goals`, `tasks`, `task_edges` |
+| 카드 | `goals`, `tasks`, `task_edges`. 위키 요청·실패 횟수와 issue 사본 상태는 `goals` 열, 병합 리뷰 댓글 전송 상태는 `tasks` 열 |
 | 실행 | `runs`, `events`(로그 전용), `run_control` |
 | Task 입력·결정 | `task_inputs`(tell·답·redirect의 유일한 정본), 질문, advisor 요청, 결정, 답 대기 |
 | 사용량 | `usage` |

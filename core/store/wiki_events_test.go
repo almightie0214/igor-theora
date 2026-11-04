@@ -69,43 +69,33 @@ func checkWikiRunRecords(t *testing.T, s *Store) {
 
 func checkWikiQueue(t *testing.T) {
 	for _, tc := range []struct {
-		name, status, runStatus string
-		failure                 graph.Failure
-		count, want             int
+		name, setup string
+		requested   bool
+		count, want int
 	}{
-		{"unfinished", "ready", "", "", 0, 0},
-		{"closed", "blocked", "", "", 0, 0},
-		{"done", "done", "", "", 0, 1},
-		{"one_failure", "done", "failed", graph.InternalError, 1, 1},
-		{"two_failures", "done", "failed", graph.ProviderUnavailable, 2, 0},
-		{"interrupted_status", "done", "interrupted", graph.Interrupted, 2, 1},
-		{"interrupted_failure", "done", "failed", graph.Interrupted, 2, 1},
-		{"success_is_not_publication", "done", "succeeded", "", 2, 1},
+		{"unfinished", "UPDATE tasks SET status='ready' WHERE goal_id='g'", true, 0, 0},
+		{"closed", "UPDATE tasks SET status='blocked',blocked_reason='closed' WHERE goal_id='g'", true, 0, 0},
+		{"mixed", "UPDATE tasks SET status='done' WHERE goal_id='g' AND id='a'", true, 0, 0},
+		{"no_tasks", "DELETE FROM task_edges WHERE goal_id='g'; DELETE FROM tasks WHERE goal_id='g'", true, 0, 0},
+		{"no_request", "UPDATE tasks SET status='done' WHERE goal_id='g'", false, 0, 0},
+		{"done", "UPDATE tasks SET status='done' WHERE goal_id='g'", true, 0, 1},
+		{"one_failure", "UPDATE tasks SET status='done' WHERE goal_id='g'", true, 1, 1},
+		{"two_failures", "UPDATE tasks SET status='done' WHERE goal_id='g'", true, 2, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
 			ref := addTasks(t, s)
 			ctx := context.Background()
-			at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
-			id := actionRun(t, s, ref, "merge", "")
-			if err := s.RequestWiki(ctx, id, ref.GoalID, at); err != nil {
-				t.Fatal(err)
+			if tc.requested {
+				if err := s.RequestWiki(ctx, ref.GoalID); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason='closed' WHERE goal_id='g'", tc.status); err != nil {
+			if _, err := s.db.Exec(tc.setup); err != nil {
 				t.Fatal(err)
 			}
 			for range tc.count {
-				wiki, err := s.StartWikiRun(ctx, Run{StartedAt: at})
-				if err != nil {
-					t.Fatal(err)
-				}
-				// Duplicate notes and members still identify only one failed run.
-				for range 2 {
-					if err := s.AppendEvent(ctx, wiki, "note", `{"wiki_goals":["g","g","other"]}`, at); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if err := s.FinishRun(ctx, wiki, tc.runStatus, tc.failure, "{}", at); err != nil {
+				if err := s.FailWiki(ctx, []string{ref.GoalID, ref.GoalID, "missing"}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -113,37 +103,85 @@ func checkWikiQueue(t *testing.T) {
 			if err != nil || len(got) != tc.want {
 				t.Fatalf("pending wiki: %+v %v; want %d", got, err, tc.want)
 			}
+			var failed int
+			if err := s.db.QueryRow("SELECT wiki_failures FROM goals WHERE id='g'").Scan(&failed); err != nil || failed != tc.count {
+				t.Fatalf("wiki failure count: %d %v; want %d", failed, err, tc.count)
+			}
 		})
 	}
 }
 
-func checkWikiNotes(t *testing.T) {
-	s := newStore(t)
+func checkWikiRequests(t *testing.T) {
+	s, path := newExecutionStore(t)
 	ctx := context.Background()
-	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
 	for _, goal := range []string{"z", "a"} {
 		addSeqGoal(t, s, seqGoal(goal, "task"))
-		id := actionRun(t, s, graph.TaskRef{GoalID: goal, ID: "task"}, "merge", "")
-		for range 2 {
-			if err := s.RequestWiki(ctx, id, goal, at); err != nil {
-				t.Fatal(err)
-			}
+		if err := s.RequestWiki(ctx, goal); err != nil {
+			t.Fatal(err)
 		}
-		events, err := s.Events(ctx, id)
-		if err != nil || len(events) != 1 || events[0].Payload != `{"wiki_request":"`+goal+`"}` {
-			t.Fatalf("wiki request duplicated: %+v %v", events, err)
-		}
+	}
+	if err := s.RequestWiki(ctx, "z"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := s.db.Exec("UPDATE tasks SET status='done' WHERE goal_id IN ('a','z')"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.PendingWiki(ctx)
-	if err != nil || !reflect.DeepEqual(got, []string{"z", "a"}) {
-		t.Fatalf("wiki request order: %+v %v", got, err)
+	assertWikiPending(t, s, []string{"z", "a"})
+	for range 2 {
+		if err := s.FailWiki(ctx, []string{"z"}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	cancelled, cancel := context.WithCancel(ctx)
+	assertWikiPending(t, s, []string{"a"})
+	if err := s.ConsumeWiki(ctx, []string{"z", "z"}); err != nil {
+		t.Fatal(err)
+	}
+	var request, failures int
+	if err := s.db.QueryRow("SELECT wiki_request,wiki_failures FROM goals WHERE id='z'").Scan(&request, &failures); err != nil || request != 0 || failures != 0 {
+		t.Fatalf("consumed wiki state: %d %d %v", request, failures, err)
+	}
+	if err := s.RequestWiki(ctx, "z"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	assertWikiPending(t, r, []string{"a", "z"})
+}
+
+func assertWikiPending(t *testing.T, s *Store, want []string) {
+	t.Helper()
+	got, err := s.PendingWiki(context.Background())
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("wiki requests: %+v %v; want %+v", got, err, want)
+	}
+}
+
+func checkWikiStateErrors(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := s.PendingWiki(cancelled); !errors.Is(err, context.Canceled) {
+	for _, write := range []func(context.Context) error{
+		func(ctx context.Context) error { return s.RequestWiki(ctx, ref.GoalID) },
+		func(ctx context.Context) error { return s.ConsumeWiki(ctx, []string{ref.GoalID}) },
+		func(ctx context.Context) error { return s.FailWiki(ctx, []string{ref.GoalID}) },
+	} {
+		if err := write(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled wiki write: %v", err)
+		}
+	}
+	if _, err := s.PendingWiki(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled wiki query: %v", err)
+	}
+	for _, write := range []func(context.Context, []string) error{s.ConsumeWiki, s.FailWiki} {
+		if err := write(context.Background(), nil); err != nil {
+			t.Fatalf("empty wiki update: %v", err)
+		}
 	}
 }
