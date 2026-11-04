@@ -183,10 +183,11 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 		return e.readProviderHistory(a, run, previous)
 	}
 	var value struct {
-		Summary      string          `json:"summary"`
-		Findings     []agent.Finding `json:"findings"`
-		SalvagePatch string          `json:"salvage_patch"`
-		Output       string          `json:"output"`
+		Summary      string           `json:"summary"`
+		Findings     []agent.Finding  `json:"findings"`
+		SalvagePatch string           `json:"salvage_patch"`
+		Output       string           `json:"output"`
+		Checks       *candidateChecks `json:"candidate_checks"`
 	}
 	if run.Result != "" {
 		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
@@ -198,6 +199,9 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 		previous.Summary = value.Summary
 	case "review":
 		previous.Findings = value.Findings
+		if run.Failure == graph.GateFailed && value.Checks != nil {
+			previous.GateOutput = value.Checks.Output
+		}
 	case "gate":
 		previous.GateOutput = value.Output
 	}

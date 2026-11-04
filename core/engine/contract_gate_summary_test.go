@@ -277,14 +277,21 @@ func setReviewTaskChecks(t *testing.T, f *fixture, a *attemptState, name string)
 
 func caseReadOutputGateResult(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, bubblecaseReadOutputGateResult)
+	for _, stage := range []string{"gate", "review"} {
+		t.Run(stage, parallelFixtureBubble(func(t *testing.T) { checkReadOutputGateResult(t, stage) }))
+	}
 }
 
-func bubblecaseReadOutputGateResult(t *testing.T) {
-
-	f := newFixture(t, oneTask(), nil)
+func checkReadOutputGateResult(t *testing.T, stage string) {
+	tasks := oneTask()
+	if stage == "review" {
+		tasks[0].Checks = [][]string{gateArgs("large", "t1.txt")}
+	}
+	f := newFixture(t, tasks, nil)
 	continueAttemptChoices(t, f)
-	f.setGate(gateArgs("large", "t1.txt"))
+	if stage == "gate" {
+		f.setGate(gateArgs("large", "t1.txt"))
+	}
 	f.e.deps.Limits.MaxFixRounds = 1
 
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
