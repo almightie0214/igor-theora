@@ -87,6 +87,9 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 	t.Run("write failure", func(t *testing.T) {
 		home := t.TempDir()
 		p := newPushStore(home)
+		p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusGone, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+		})
 		row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
 		if err != nil || code != 200 {
 			t.Fatal(code, err)
@@ -118,6 +121,11 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 		}
 		if _, code, _ = p.test(context.Background(), origin, row["device"].(string)); code != 500 {
 			t.Fatal(code)
+		}
+		after, err = os.ReadFile(path)
+		designOK(t, err)
+		if string(before) != string(after) {
+			t.Fatal("failed expiration write changed config")
 		}
 	})
 }

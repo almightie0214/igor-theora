@@ -74,6 +74,12 @@ description: Telegram을 대신하는 기기별 PWA Web Push의 현재 구조. �
 - 테스트의 발신 카운터: transport 대역은 기기마다 도는 `sendDevice` 고루틴에서 상태 잠금을 잡기 전에 동시에 불린다. 그래서 `push_send_test.go`의 `pushSends`(잠금이 있는 `add`/`count`)가 호출 수를 센다 ([[review-lessons]]의 L18624.0).
 - UI 종료는 context를 취소하고 `noticeWatch.sends`로 모든 발신을 합류한 뒤 Store를 닫는다 (`watchNotices`의 defer).
 
+## 기기 테스트의 송신 경계
+
+`cmd/theora/push_devices_test.go`의 `TestPushDevices`는 허용된 서비스 형식의 endpoint로 구독하지만, `pushStore.transport`에 `pushTestTransport`를 주입해 외부 서비스에 송신하지 않는다. 대역은 `cmd/theora/push_wire_test.go`에 정의된 `http.RoundTripper` 함수 어댑터다. 정상 사례는 201 응답을 돌려주어 `p.test`의 200 결과를 확인한다. 쓰기 실패 사례는 별도 Store에서 410을 돌려주고 `p.write` 실패를 주입해 만료 저장이 실패하면 500을 반환하고 기존 설정 파일이 바뀌지 않는지 확인한다.
+
+이 경계는 구독·서명·응답 분류와 만료 처리의 실제 호출 경로를 유지하면서 외부 네트워크와 서비스 상태에 의존하지 않기 위한 것이다. `pushStore.test`는 저장된 구독과 transport를 읽어 `sendPush`에 넘기며, transport가 없을 때만 기본 네트워크 transport를 만든다 (`cmd/theora/push_devices.go`, `cmd/theora/push_wire.go`). 별도의 `TestPushWire`는 대역으로 빈 본문·서명과 상태 분류를 확인하고 주입한 dial과 `net.Pipe`로 취소 수명도 검사한다. 이 테스트 코드를 읽은 것은 실제 서비스 수용이나 기기 수신을 확인한 뜻이 아니다.
+
 ## 감시
 
 `watchNotices`는 한 소비자가 출처별 Store `DataVersion`, 커밋 신호(`c.signals.takeCommits`), 프로젝트 목록 변경, 홈 `run.state` 변화, Jev 경고 신호를 공유한다. **타이머나 60초 안전망은 없다.** 출처마다 마지막 `DataVersion`을 기억해 바뀌지 않았으면 읽지 않고, 조회·저장에 실패한 출처는 `failed`에 두고 다음 깨어남에 다시 검사하며 다른 출처를 막지 않는다. 등록 목록에서 빠진 출처의 Store는 닫는다. `inspect`와 `dispatch`의 홈 사건 기록은 `noticeMu`를 잡아 두 쪽의 기록 순서를 하나로 정한다 (테스트는 `sync.Locker` 래퍼로 같은 잠금에 닿는지 확인한다, L14995.0). 운영에서 쓰는 감시 진입은 `consoleControl.watchNotices` 하나다 (L14900.0).
