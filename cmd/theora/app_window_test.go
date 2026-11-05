@@ -12,6 +12,7 @@ import (
 func TestAppWindow(t *testing.T) {
 	testHome(t)
 	t.Run("commands and documents", func(t *testing.T) { checkWindowCommands(t) })
+	t.Run("frame changes", func(t *testing.T) { checkWindowFrameChanges(t) })
 	for _, tc := range []struct {
 		uri              string
 		inside, external bool
@@ -40,6 +41,56 @@ func TestAppWindow(t *testing.T) {
 		if (err == nil) != (len(args) == 1) {
 			t.Fatalf("arguments %q: %v", args, err)
 		}
+	}
+}
+
+func checkWindowFrameChanges(t *testing.T) {
+	failure := errors.New("SetWindowPos failed")
+	for _, tc := range []struct {
+		name          string
+		current, want bool
+		setPosError   error
+	}{
+		{"custom titlebar", false, true, nil},
+		{"system frame", true, false, nil},
+		{"unchanged custom titlebar", true, true, nil},
+		{"unchanged system frame", false, false, nil},
+		{"failed custom titlebar", false, true, failure},
+		{"failed system frame", true, false, failure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := tc.current
+			var calls []uintptr
+			var stateDuringCall bool
+			err := windowFrameChange(&current, tc.want, func(flags uintptr) error {
+				calls = append(calls, flags)
+				stateDuringCall = current
+				return tc.setPosError
+			})
+			if !errors.Is(err, tc.setPosError) {
+				t.Fatalf("frame change error: %v, want %v", err, tc.setPosError)
+			}
+			wantState := tc.want
+			if tc.setPosError != nil {
+				wantState = tc.current
+			}
+			if current != wantState {
+				t.Fatalf("frame state: %t, want %t", current, wantState)
+			}
+			if tc.current == tc.want {
+				if len(calls) != 0 {
+					t.Fatalf("unchanged frame called SetWindowPos: %v", calls)
+				}
+				return
+			}
+			// Win32 SWP_NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | FRAMECHANGED.
+			if len(calls) != 1 || calls[0] != 0x37 {
+				t.Fatalf("SetWindowPos flags: %v, want one call with 0x37", calls)
+			}
+			if stateDuringCall != tc.want {
+				t.Fatalf("state during frame recalculation: %t, want %t", stateDuringCall, tc.want)
+			}
+		})
 	}
 }
 
