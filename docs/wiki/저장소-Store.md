@@ -1,0 +1,44 @@
+---
+description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, 도메인별 표 소유, 상태 쓰기 경로
+---
+
+# 저장소 Store
+
+`core/store`는 SQLite 접근을 모은 패키지로 `core/graph`만 import한다. DB 형식의 정본은 `core/store/schema.sql`이고, `docs/core/DESIGN.md` §5는 목표를 적은 설명이다.
+
+## 파일과 연결
+
+- 프로젝트 DB는 `<project>/.theora/data/core.sqlite3`, 홈 DB는 `~/.theora/data/core.sqlite3`로 각각 파일 하나다. 한 도메인의 표를 여러 파일로 쪼개지 않는다. WAL에서는 파일 사이 트랜잭션이 원자적이지 않기 때문이다. 홈 DB는 계정 한도(`quotas`, `quota_observations`)를 가진다.
+- `Open`(`core/store/store.go`)은 WAL, `foreign_keys`, `busy_timeout(5000)`, immediate 트랜잭션 연결로 열고 `schema.sql`을 한 트랜잭션에서 적용한다. `PRAGMA user_version`이 `schemaVersion`(현재 2)과 다르면 "DB 초기화 필요"로 거부한다. 빈 DB만 새로 만든다. ALTER·재구성·backfill 같은 이전 코드는 없다(호환 코드 없음 원칙, [[제품-개요]]). DB 형식을 바꾸면 `schema.sql`을 고치고 기존 DB는 바이너리 밖 일회성 스크립트로 옮기거나 초기화한다.
+- 읽기 전용 연결(`mode=ro`, query_only)은 schema를 적용하지 않는다. 콘솔이 이 연결로 읽는다([[콘솔]]).
+- 커밋 알림: `store.SetCommitNotifier`로 등록된 함수가 바뀐 표 이름을 모아 알린다. `cmd/theora/change_hub.go`가 받아 콘솔에 재조회 신호로 넘긴다(거짓 알림 허용).
+
+## 표와 소유
+
+`schema.sql`의 표는 도메인별로 사실 하나씩 소유한다.
+
+| 도메인 | 표 |
+| --- | --- |
+| 카드 | `goals`, `tasks`, `task_edges`. 위키 요청·실패 횟수(`wiki_request`, `wiki_failures`)와 issue 사본 상태는 `goals` 열, 병합 리뷰 댓글 전송 상태는 `tasks` 열 |
+| 실행 | `runs`, `events`, `run_control` |
+| Task 입력·결정 | `task_inputs`(tell·답·redirect의 유일한 정본), `human_questions`, `advisor_questions`, `advisor_requests`, `decisions`, `answer_waits`, `attempt_advice` |
+| 사용량 | `usage` — 모델 호출 하나에 한 행. 사용량 화면·`theora usage`·회고·판정기 월 상한이 모두 이 표의 SQL로 계산한다 |
+| 계정·한도(홈) | `quotas`, `quota_observations` |
+| 설계 대화 | `design_chats`, `design_turns`, `design_drafts`, `design_attachments`, `chat_marks` |
+
+- `events`는 run의 실행 로그(`model_request`, `model_response`, `tool_call`, `tool_result`, `note`)만 담는다. 질문·답·결정 같은 도메인 상태를 events JSON에서 읽지 않는다. 그래서 각각 자기 표를 둔다.
+- `runs.stage`는 `prepare`, `implement`, `capture`, `gate`, `review`, `merge`, `curate`, `goal_review`, `design`, `retro`, `design_review`, `check`, `wiki`, `grade`, `advisor` 중 하나다.
+- 예약 Goal: Task가 아닌 보조 run은 이름이 `theora-`로 시작하는 예약 Goal·Task에 매단다. `theora-wiki`/`wiki`(`core/store/wiki.go`), `theora-retro`/`retro`, `theora-check`/`check`, `theora-designer`/`designer`, `theora-lanes`/`lanes`. 이 Goal에는 `goal-review`가 붙지 않는다(`WithGoalReview`가 `theora-` 접두를 건너뜀).
+- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, 홈의 `accounts.state`·`projects.json`·`language.json`.
+
+## 상태 쓰기
+
+- Task 상태·attempt·사유·commit은 `ApplyTransition`(`core/store/tasks.go`)이 writer 잠금 아래 `graph.Transition`을 재검증해 한 번에 쓴다. 다른 컴포넌트가 `tasks`를 직접 고치지 않는다([[Task-생명주기]]).
+- 실행 선택(`execution_selected`, `command_generation`)은 `core/store/execution.go`가 generation 비교로 쓴다.
+- Goal 등록은 한 트랜잭션이다(`AddGoal`). 갱신은 바뀐 부분만 받으며 done Task·Goal review 시작 뒤 설계·cycle을 거부한다(`goal_update.go`, `goal_update_drop.go`).
+- 위키 요청은 `RequestWiki`/`ConsumeWiki`/`FailWiki`/`PendingWiki`(`core/store/wiki.go`)로 `goals`의 두 열을 갱신한다 → [[위키-파이프라인]].
+- 사용량·시각은 RFC3339 UTC 문자열이다.
+
+## 성능 예산
+
+`Open`은 schema 적용과 버전 확인뿐이다. 화면 하나에 필요한 열·행만 읽고(한 Task를 보려고 모든 run의 events를 읽지 않는다), events insert에는 JSON 파싱 trigger나 JSON 부분 인덱스를 두지 않는다. 모델 요청 기록은 직전 요청과의 차이만 저장한다(`docs/core/DESIGN.md` §16).

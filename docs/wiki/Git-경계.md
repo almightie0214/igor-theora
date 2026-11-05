@@ -1,0 +1,36 @@
+---
+description: core/gitops가 Git 실행·worktree·병합·push·로컬 origin·위키 commit을 한 경계로 가두는 방식과 그 이유
+---
+
+# Git 경계
+
+`git` 실행은 `core/gitops`에서만 한다. `core/policy`의 테스트가 `core/gitops` 밖에서 `exec.Command("git", ...)`를 부르는 production 코드를 막는다([[패키지-지도]]). 엔진은 `core/engine`에 정의한 `Git` interface로 이 패키지를 쓰고(`RepoGit` 어댑터가 실제 구현), 엔진 테스트는 가짜 Git을 쓴다.
+
+## 호출의 성격
+
+- `Repo`(`core/gitops/repo.go`)는 물리 경로·통합 브랜치·실행 파일 경로를 가지며 `Open`이 Git 버전(2.36 이상)과 프로젝트 root 조건을 검사한다. 호출은 하나의 진입점 `run`을 거친다. 환경에서 부모의 `GIT_*`를 걸러 내고 `GIT_TERMINAL_PROMPT=0`을 주며, Git 오류는 stderr 원문 대신 원인 이름만 담는다(`gitCommandError` — 필터가 비밀을 찍을 수 있어서다).
+- 공유 `refs.lock`(`repoLock`)으로 읽기는 함께, 쓰기는 혼자 실행한다. 원자적 흐름은 엔진의 merge mutex가 맡는다([[Attempt-단계와-병합]]).
+- 소유 worktree만 지운다. 사용자 변경을 reset·clean·force push로 지우지 않는다. 게시는 non-force push 하나뿐이다(`PushCommit`: `<commit>:refs/heads/<branch>`, `-`·`+`로 시작하는 브랜치 거부).
+
+## worktree
+
+Task worktree는 항상 `<project>/.theora/worktrees/` 바로 아래 자식이어야 한다(`treeAreaPath`가 다른 위치·링크·경로 길이 초과를 거부). 이름 규칙은 `<goal>--<task>--a<n>`이고 보조 역할은 이름 고정 worktree(`wiki`, `build`, `check`, `grade`, `retro`)를 쓴다. `AddWorktree`, `RemoveWorktree`, `Registration`(소유자 확인), `CheckoutDetached`, `PrepareIntegration`(통합용 worktree) 등이 있다.
+
+## 후보와 병합
+
+- `Capture`(`changes.go`)가 `add -A`와 고정 신원으로 candidate commit을 만든다. 변경이 없으면 `ErrNothingToCommit`. `Salvage`는 worktree를 잃을 때 patch를 남긴다. `Diff`·`DiffStat`·`ChangedFiles`는 reviewer packet과 touches 검사의 입력이다.
+- `Merge`(`integration.go`)는 통합 worktree에서 head와 후보를 합치고 충돌이면 `ErrMergeConflict`(충돌 파일 목록 포함)를 돌려준다. 충돌 해소는 같은 Task의 round에서 구현자가 한다 — 충돌 전용 역할이나 자동 rebase는 없다.
+- `AdvanceBranch`는 사용자 checkout의 로컬 브랜치를 ff-only로 전진시키는 최선 노력이고, 브랜치가 체크아웃돼 있지 않으면 `ErrBranchNotCheckedOut`으로 구분한다.
+- `IsAncestor`, `CommitsBetween`, `BuildChanged`는 head가 바뀐 때에만 부르는 판정(재빌드·위키·main 전진)의 재료다.
+
+## upstream
+
+통합 브랜치 `project.branch`의 upstream이 착륙 지점이다. 원격 설정이 없으면 `AttachLocalOrigin`(`local_origin.go`)이 `<프로젝트>/.theora/origin.git` bare 저장소와 `theora-local` 원격을 만들고 첫 head를 push·fetch로 확인한 뒤 `branch.<b>.remote`를 마지막에 써서 중단 후 재시도가 가능하게 한다. 불완전한 사용자 upstream은 자동으로 덮어쓰지 않는다. 엔진은 `Upstream`/`RemoteHead`로 remote-tracking head를 읽고 `Fetch`로 갱신한다.
+
+## issue 사본
+
+`GitHub`(`hosting.go`)는 `gh`로 issue를 만들고 고치고 댓글을 달고 닫는다. 인증은 `gh`가 맡고, upstream이 GitHub이며 `gh`가 인증됐을 때만 쓴다. Goal 카드가 정본이고 issue는 사본이라 Goal 종료와 사본 완료는 별개다. 한 Goal의 실패가 다른 Goal 전송을 막지 않고 1분 뒤 다시 시도한다(`core/engine/goal_issue.go`).
+
+## 위키 commit
+
+`WikiWorktree`·`CommitWiki`·`CherryPickWiki`·`WikiHistory`·`ReleaseWiki`(`core/gitops/wiki.go`)가 위키 게시를 맡는다. 자세한 흐름은 [[위키-파이프라인]]에 있다.
