@@ -296,7 +296,7 @@ func caseConsoleCompression(t *testing.T) {
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	for _, path := range []string{"/api/snapshot", "/static/console.js", "/", "/static/lang.js", "/icon-32.png", "/static/pipette.svg"} {
 		plain := consoleGetRequest(handler, path)
-		if plain.Code != 200 || plain.Header().Get("Content-Encoding") != "" {
+		if plain.Code != 200 || plain.Header().Get("Content-Encoding") != "" || !strings.Contains(plain.Header().Get("Vary"), "Accept-Encoding") {
 			t.Fatal(path, plain.Code, plain.Header())
 		}
 		for _, encoding := range []string{"gzip", "br, gzip;q=0.5", "gzip;q=0", "br", "notgzip"} {
@@ -359,6 +359,8 @@ func caseConsoleCompressionBodyRules(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusNoContent} {
 		routes := []consoleRoute{{path: "/body", method: "GET", serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, _ *consoleControl) {
 			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Vary", "Accept, aCcEpT")
+			w.Header().Add("Vary", "Accept-Encoding, accept-encoding")
 			w.Header().Set("Content-Length", "4")
 			w.WriteHeader(status)
 			if status == http.StatusOK {
@@ -370,6 +372,9 @@ func caseConsoleCompressionBodyRules(t *testing.T) {
 		req.Header.Set("Accept-Encoding", "gzip")
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, req)
+		if out.Header().Get("Vary") != "Accept, Accept-Encoding" {
+			t.Fatal("compression lost route negotiation", out.Header())
+		}
 		if status == http.StatusNoContent {
 			if out.Code != status || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" {
 				t.Fatal(out.Code, out.Header(), out.Body)

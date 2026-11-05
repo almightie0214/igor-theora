@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -338,29 +340,63 @@ func checkRouteUsage(t *testing.T) {
 	designOK(t, s.FinishRun(ctx, second, "succeeded", "", "", compareAt(3)))
 	h := uiHandler(s, project, "127.0.0.1:1234", "")
 	for _, tc := range []struct {
-		path, accept, media, vary string
-		code                      int
-		args                      []string
+		path, accept, media, vary, encoding string
+		code                                int
+		args                                []string
 	}{
-		{"/usage", "text/html", "text/html", "Accept", 200, nil},
-		{"/usage", "text/plain", "text/plain", "Accept", 200, nil},
-		{"/usage/g", "text/html", "text/plain", "", 200, []string{"g"}},
-		{"/usage/invalid", "", "text/plain", "", 400, nil},
+		{"/usage", "text/html", "text/html", "Accept", "", 200, nil},
+		{"/usage", "text/plain", "text/plain", "Accept", "", 200, nil},
+		{"/usage/g", "text/html", "text/plain", "", "", 200, []string{"g"}},
+		{"/usage/invalid", "", "text/plain", "", "", 400, nil},
+		{"/usage", "text/html", "text/html", "Accept", "gzip", 200, nil},
+		{"/usage", "text/plain", "text/plain", "Accept", "gzip", 200, nil},
+		{"/usage/g", "text/html", "text/plain", "", "gzip", 200, []string{"g"}},
+		{"/usage/invalid", "", "text/plain", "", "gzip", 400, nil},
 	} {
 		r := httptest.NewRequest("GET", "http://localhost:1234"+tc.path, nil)
 		r.Header.Set("Accept", tc.accept)
+		r.Header.Set("Accept-Encoding", tc.encoding)
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, r)
-		if out.Code != tc.code || !strings.HasPrefix(out.Header().Get("Content-Type"), tc.media) || out.Header().Get("Vary") != tc.vary || out.Body.Len() == 0 {
+		checkRouteUsageVary(t, out.Header(), tc.vary)
+		body := out.Body.Bytes()
+		if out.Header().Get("Content-Encoding") != tc.encoding {
+			t.Fatal("usage encoding", tc, out.Header())
+		}
+		if tc.encoding == "gzip" {
+			reader, err := gzip.NewReader(bytes.NewReader(body))
+			designOK(t, err)
+			body, err = io.ReadAll(reader)
+			designOK(t, err)
+			designOK(t, reader.Close())
+		}
+		if out.Code != tc.code || !strings.HasPrefix(out.Header().Get("Content-Type"), tc.media) || len(body) == 0 {
 			t.Fatalf("%+v: %d %s %v", tc, out.Code, out.Body, out.Header())
 		}
 		if tc.code == 200 && tc.media == "text/plain" {
 			var want bytes.Buffer
 			designOK(t, usageOutput(ctx, s, tc.args, &want, project))
-			if out.Body.String() != want.String() {
-				t.Fatalf("raw usage %q: %s; want %s", tc.path, out.Body, want.String())
+			if string(body) != want.String() {
+				t.Fatalf("raw usage %q: %s; want %s", tc.path, body, want.String())
 			}
 		}
+	}
+}
+
+func checkRouteUsageVary(t *testing.T, header http.Header, routeVary string) {
+	t.Helper()
+	got := map[string]bool{}
+	for _, value := range header.Values("Vary") {
+		for _, token := range strings.Split(value, ",") {
+			got[strings.ToLower(strings.TrimSpace(token))] = true
+		}
+	}
+	want := map[string]bool{"accept-encoding": true}
+	if routeVary != "" {
+		want[strings.ToLower(routeVary)] = true
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("usage negotiation Vary", header.Values("Vary"), "want", want)
 	}
 }
 

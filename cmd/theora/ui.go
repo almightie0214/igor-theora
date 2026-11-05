@@ -55,12 +55,9 @@ func uiHandlerRoutes(s *store.Store, project, address, wakeAt string, signals *c
 	_, port, _ := net.SplitHostPort(address)
 	local, named := "127.0.0.1:"+port, "localhost:"+port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Add("Vary", "Accept-Encoding")
-		if uiAcceptsGzip(r.Header.Values("Accept-Encoding")) {
-			compressed := &uiGzipWriter{ResponseWriter: w}
-			defer compressed.Close()
-			w = compressed
-		}
+		response := &uiGzipWriter{ResponseWriter: w, compress: uiAcceptsGzip(r.Header.Values("Accept-Encoding"))}
+		defer response.Close()
+		w = response
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		matched, routeError := consoleSelectRoutes(routes, r.URL.Path)
@@ -107,8 +104,9 @@ func uiAcceptsGzip(headers []string) bool {
 
 type uiGzipWriter struct {
 	http.ResponseWriter
-	gzip    *gzip.Writer
-	started bool
+	gzip     *gzip.Writer
+	started  bool
+	compress bool
 }
 
 func (w *uiGzipWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -122,7 +120,8 @@ func (w *uiGzipWriter) WriteHeader(status int) {
 		return
 	}
 	w.started = true
-	if status != http.StatusNoContent && status != http.StatusNotModified && status != http.StatusResetContent && !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
+	uiVaryEncoding(w.Header())
+	if w.compress && status != http.StatusNoContent && status != http.StatusNotModified && status != http.StatusResetContent && !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Del("Content-Length")
 		w.gzip = gzip.NewWriter(w.ResponseWriter)
@@ -158,10 +157,32 @@ func (w *uiGzipWriter) FlushError() error {
 }
 
 func (w *uiGzipWriter) Close() error {
+	if !w.started {
+		w.WriteHeader(http.StatusOK)
+	}
 	if w.gzip != nil {
 		return w.gzip.Close()
 	}
 	return nil
+}
+
+func uiVaryEncoding(header http.Header) {
+	var tokens []string
+	seen := map[string]bool{}
+	for _, value := range header.Values("Vary") {
+		for _, token := range strings.Split(value, ",") {
+			token = strings.TrimSpace(token)
+			key := strings.ToLower(token)
+			if token != "" && !seen[key] {
+				tokens = append(tokens, token)
+				seen[key] = true
+			}
+		}
+	}
+	if !seen["accept-encoding"] {
+		tokens = append(tokens, "Accept-Encoding")
+	}
+	header.Set("Vary", strings.Join(tokens, ", "))
 }
 
 func uiRequestSource(w http.ResponseWriter, r *http.Request, local, named string, routes []consoleRoute) bool {
