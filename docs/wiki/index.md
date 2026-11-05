@@ -4,7 +4,7 @@ description: Theora 프로젝트 위키의 진입점. 개요, 코드 지도, 실
 
 # Theora 위키 목차
 
-Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·통합 브랜치 반영까지 계속 진행시키는 로컬 실행기다. 이 위키는 현재 코드와 설계의 결과·이유를 연결해 둔다. 위키는 코드보다 늦을 수 있으니 서로 다르면 코드가 맞다. 설계 정본은 `docs/core/DESIGN.md`다. Goal별 설계 문서 `docs/design/<goal>.md`는 저장소에서 지워졌으므로 페이지가 인용하는 그 경로는 git 이력에서 읽는 이름이고, 각 페이지가 설계의 결과와 이유를 현재 코드 기준으로 적는다.
+Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·통합 브랜치 반영까지 계속 진행시키는 로컬 실행기다. 이 위키는 현재 코드와 설계의 결과·이유를 연결해 둔다. 위키는 코드보다 늦을 수 있으니 서로 다르면 코드가 맞다. 설계 정본은 `docs/core/DESIGN.md`다. Goal별 설계 문서(docs/design 아래)는 저장소에서 지워졌고 설계는 등록 카드가 정본이므로, 각 페이지가 설계의 결과와 이유를 현재 코드 기준으로 적는다. 사서 제출 검사는 backtick으로 인용한 저장소 경로가 실제로 있는지 확인하므로 아직 낡은 인용이 남은 페이지는 정리 목록으로 드러나며([[project-wiki]]), 그런 인용은 코드가 맞다.
 
 ## 처음 읽는다면
 
@@ -71,7 +71,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 지식 체계와 기록
 
-- [[project-wiki]] — 형식 규약, 사서 역할, Goal 열의 요청·실패 상태, 제출 검사, 백그라운드 게시와 `wikiIdle`, 사람 페이지 경계
+- [[project-wiki]] — 형식 규약, 사서 역할과 packet(설계 전문 포함), Goal 열의 요청·실패 상태, 제출 검사와 저장소 경로 인용 존재 확인, 백그라운드 게시와 `wikiIdle`, 사람 페이지 경계
 - [[operator-guides]] — README·운영 브리프(다섯 절)·AGENTS.md가 맡는 일의 분리, 사람이 하는 일과 엔진이 하는 일의 구별, 현행 참조와 문구 고정 테스트 결정
 - [[feature-owned-files]] — 독립 기능의 수정이 기능 소유 파일에서 끝나도록 agent·engine 선언과 콘솔 행 구성·쓰기 실행기를 나눈 결과, 하지 않은 것, 대기 감소 확인 범위
 - [[review-lessons]] — 리뷰 지적에서 얻은 깨진 가정과 현재 지켜야 할 경계
@@ -79,9 +79,9 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 저장소 안 다른 문서
 
-- 규칙 정본 `docs/core/DESIGN.md`(장 분할 `docs/core/design/`), 테스트 계약 `docs/core/TESTS.md`, 구조 정책 `docs/code-structure-policy.md`
+- 규칙 정본 `docs/core/DESIGN.md`(한 파일), 구조 정책 `docs/code-structure-policy.md`
 - UI 기준 `docs/core/ui-design-standard.md`, `docs/core/uiux-principles.md`
-- 운영 절차 `docs/core/OPERATOR-BRIEF.md`, 리뷰 절차 `docs/core/REVIEW-PROTOCOL.md`, 구현 절차 `docs/core/IMPLEMENTER-BRIEF.md`
+- 운영 절차 `docs/core/OPERATOR-BRIEF.md`
 - 사용법 `README.md`, 벤치마크 준비 `benchmarks/swebench/README.md`, 옛 코어 참고 `docs/legacy.md`
 
 사람이 직접 쓰는 페이지는 `docs/wiki/human/` 아래에 두며 현재 이 위키에는 없다.

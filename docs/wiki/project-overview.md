@@ -4,7 +4,7 @@ description: Theora가 무엇을 하는 도구인지, Goal에서 main 병합까�
 
 # 프로젝트 개요
 
-Theora(저장소 이름 igor-theora)는 Git 저장소의 변경 작업을 구현·검사·독립 리뷰·재작업·통합 브랜치 반영까지 사람 대신 계속 진행시키는 **로컬 실행기**다. 사용자는 Goal(결과·확인 방법·Task 목록)을 정하고 질문에 답한다. 검사 실패와 리뷰 지적에 따른 수정 반복은 엔진이 한다. 근거는 `README.md`, `docs/core/DESIGN.md`와 그 하위 장(`docs/core/design/`)이다.
+Theora(저장소 이름 igor-theora)는 Git 저장소의 변경 작업을 구현·검사·독립 리뷰·재작업·통합 브랜치 반영까지 사람 대신 계속 진행시키는 **로컬 실행기**다. 사용자는 Goal(결과·확인 방법·Task 목록)을 정하고 질문에 답한다. 검사 실패와 리뷰 지적에 따른 수정 반복은 엔진이 한다. 근거는 `README.md`와 `docs/core/DESIGN.md`다.
 
 ## 큰 흐름
 
@@ -17,7 +17,7 @@ Theora(저장소 이름 igor-theora)는 Git 저장소의 변경 작업을 구현
 
 ## 설계 원칙 (왜 이렇게 나뉘었나)
 
-- **설계 정본은 DESIGN 하나.** `core/**`·`cmd/theora/**`의 현행 규칙은 `docs/core/DESIGN.md`가 정본이고 충돌하면 DESIGN이 우선한다. DESIGN에는 현재 동작과 이유만 적고 변경 경위는 git에 둔다 (예전에는 `docs/design/<goal>.md`도 있었으나 완료된 설계 문서는 저장소에서 지워졌다) (`docs/core/design/00-principles.md`).
+- **설계 정본은 DESIGN 하나.** `core/**`·`cmd/theora/**`의 현행 규칙은 `docs/core/DESIGN.md`가 정본이고 충돌하면 DESIGN이 우선한다. DESIGN에는 현재 동작과 이유만 적고 변경 경위는 git에 둔다 (예전에는 Goal별 설계 문서도 있었으나 완료된 설계 문서는 저장소에서 지워졌다) (`docs/core/DESIGN.md` §0).
 - **엔진이 병합한다.** 구현 에이전트는 스스로 commit·merge·push하지 않는다. 검토한 후보와 통합되는 변경이 어긋나지 않도록 candidate gate와 병합 tree gate를 구분한다.
 - **작게 구현한다.** 같은 결과면 더 적은 코드와 기존 코드 재사용을 고른다. 개발 완료 전에는 내부 계약 revision이나 버전별 호환 분기를 두지 않는다.
 - **원인에서 고친다.** 결함은 그것을 가능하게 한 깨진 가정과 같은 원인을 공유하는 형제 경로까지 함께 고친다 (`AGENTS.md`). 이 원칙의 실제 사례는 [[review-lessons]]에 있다.
@@ -26,8 +26,8 @@ Theora(저장소 이름 igor-theora)는 Git 저장소의 변경 작업을 구현
 
 ## 하지 않는 것
 
-LLM 방향 감독 역할, 충돌 해소 전용 역할·자동 rebase, 전역 자원 스케줄러, Plugin 체계, 프로젝트 사이 의존·통합 실행 큐는 두지 않는다 (`docs/core/design/01-scope.md` §1.2·§1.3). Windows 바이너리 서명도 범위 밖이다.
+LLM 방향 감독 역할, 충돌 해소 전용 역할·자동 rebase, 전역 자원 스케줄러, Plugin 체계, 프로젝트 사이 의존·통합 실행 큐는 두지 않는다 (`docs/core/DESIGN.md` §1). Windows 바이너리 서명도 범위 밖이다.
 
 ## 어디서 이어 읽나
 
-저장소 배치와 의존 방향은 [[repo-map]], 프로세스 구조는 [[engine-process]], 화면은 [[console-ui]], 최근 Goal이 바꾼 것은 [[recent-goals]]에 있다. 운영자 관점은 `docs/core/OPERATOR-BRIEF.md`, 리뷰 절차는 `docs/core/REVIEW-PROTOCOL.md`가 정본이다. 사람 안내 문서의 책임 분리는 [[operator-guides]]에 있다.
+저장소 배치와 의존 방향은 [[repo-map]], 프로세스 구조는 [[engine-process]], 화면은 [[console-ui]], 최근 Goal이 바꾼 것은 [[recent-goals]]에 있다. 운영자 관점은 `docs/core/OPERATOR-BRIEF.md`, 리뷰와 구현 절차는 `roles/reviewer/agent.md`·`roles/implementer/agent.md` 계약이 맡는다. 사람 안내 문서의 책임 분리는 [[operator-guides]]에 있다.
