@@ -1,10 +1,10 @@
 ---
-description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행·commit·게시 흐름, 제출 검사와 사람 페이지 경계, 읽는 역할의 규칙을 설명한다
+description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행·commit·게시 흐름, 제출 검사(저장소 경로 인용 존재 확인 포함)와 사람 페이지 경계, 읽는 역할의 규칙을 설명한다
 ---
 
 # 프로젝트 위키 (docs/wiki)
 
-각 프로젝트의 `docs/wiki/`에 설계·결정·코드 구조를 담은 Markdown 위키를 쌓고, Goal이 끝날 때마다 사서(librarian) 역할이 고친다. Obsidian vault로 열면 읽히고 그래프로 보이도록 제한된 규약만 쓴다. 근거는 DESIGN §12.11(`docs/core/design/12-roles.md`), §9.4(`09-git.md`)이다.
+각 프로젝트의 `docs/wiki/`에 설계·결정·코드 구조를 담은 Markdown 위키를 쌓고, Goal이 끝날 때마다 사서(librarian) 역할이 고친다. Obsidian vault로 열면 읽히고 그래프로 보이도록 제한된 규약만 쓴다. 근거는 `docs/core/DESIGN.md`의 §9(Git: 위키 worktree·게시)와 §12(역할 표의 librarian)이고, 사서가 따르는 계약은 `roles/librarian/agent.md`다.
 
 ## 형식 규약
 
@@ -18,23 +18,37 @@ description: docs/wiki 위키의 형식 규약, 사서 역할의 요청·실행�
 
 1. **요청.** Goal이 done이 되는 두 자리(마지막 Task 병합, Goal review pass)에서 엔진이 done 저장 직전에 `Store.RequestWiki`로 `goals.wiki_request` 순서 값을 기록한다 (`core/engine/check.go`, `core/store/wiki.go`, [[task-lifecycle]]). 사서가 꺼져 있어도 요청은 남지만 이미 done인 Goal은 소급하지 않는다. `PendingWiki`는 Task가 있고 모두 done이며 실패 횟수가 2 미만인 요청을 순서대로 고른다. 중단이 아닌 사서 run 실패는 `wiki_failures`를 올리고, main의 trailer로 완료가 확인되면 요청과 실패 횟수를 지운다.
 2. **새 run 조건** (`core/engine/wiki.go`의 `startWiki`): 보조 실행이 허용되고 `roles.librarian`이 설정됐으며 처리 완료도 게시 중도 아닌 요청이 있고 게시 대기 위키 commit이 없을 때 슬롯 밖 worker 하나를 연다. 한 run이 새 요청 전부를 처리하고 시작에 `wiki_goals` note를 먼저 남긴다. 성공한 commit의 게시는 새 사서 run의 admission이나 역할 설정과 독립적이다.
-3. **구축 vs 갱신.** main head에 `docs/wiki/index.md`가 없으면 구축 run(저장소 전체와 Goal 설계를 훑어 첫 위키 작성), 있으면 갱신 run이다. packet에는 모드, Main head, Goal id·제목·Task별 병합 commit, 마지막 `Wiki-Base`부터 위키 밖에서 바뀐 경로(최대 400), Goal별 교훈 쌍 원문(합계 12,000 rune), **정리 목록**, 현재 목차가 든다(`core/engine/wiki.go`의 `wikiPacket`). Goal 설계의 경로나 본문은 싣지 않는다. 발행 설계 문서가 없고 완료된 Goal의 설계 문서(`docs/design/`)도 저장소에서 지워졌으므로, 사서는 실행 자료로 주어지는 Goal 설계·교훈과 현재 코드, `docs/core/`의 정본에서 설계의 결과·이유를 읽는다.
+3. **구축 vs 갱신.** main head에 `docs/wiki/index.md`가 없으면 구축 run(저장소 전체와 Goal 설계를 훑어 첫 위키 작성), 있으면 갱신 run이다. packet에는 모드, Main head, Goal id·제목·Task별 병합 commit, Goal별 **설계 전문**(`설계:` 절, 등록 카드의 `goal.Design`을 자르지 않고 싣는다), Goal별 교훈 쌍 원문(합계 12,000 rune), 마지막 `Wiki-Base`부터 위키 밖에서 바뀐 경로(최대 400), **정리 목록**, 현재 목차가 든다(`core/engine/wiki.go`의 `wikiPacket`). 설계 전문 포함은 `core/engine/contract_wiki_test.go`의 `bubblewikiBatch`가 Goal마다 마지막 문장까지 있는지 단언한다. 설계는 카드(DB)가 정본이고 저장소에 `docs/design/` 문서는 없으므로, 사서는 packet의 설계·교훈과 현재 코드, `docs/core/DESIGN.md`에서 설계의 결과·이유를 읽는다. 설계가 계획한 일을 구현된 사실로 옮기지 않는 것은 계약(`roles/librarian/agent.md`)의 몫이다.
 4. **작업 장소.** main head를 detach한 `.theora/worktrees/wiki`에서 읽고 쓴다. 쓰기는 `docs/wiki/` 아래 `human/` 제외만, 명령 실행은 없다 (`core/agent/paths.go`의 `checkFileWrite`, `core/agent/wiki.go`의 `wikiWritable`).
 5. **제출.** `submit_wiki(summary)`가 `ValidateWiki`를 통과해야 한다. 거절 사유는 tool 오류로 돌아오고 같은 run에서 고쳐 다시 낸다 ([[roles-and-agent-loop]]).
 
 ## 제출 검사 (`core/agent/wiki.go`)
 
-`ValidateWiki(before, after map[string]WikiFile)`는 경로→(종류, 내용) 맵 둘을 비교해 **바뀐 경로만** 검사한다. 부작용이 없는 순수 함수다.
+`ValidateWiki(before, after map[string]gitops.WikiFile, repo fs.FS)`는 경로→(종류, 내용) 맵 둘을 비교해 **바뀐 경로만** 검사한다. `repo`는 저장소 파일 시스템으로, 엔진이 사서 worktree를 `os.DirFS`로 열어 넘긴다(`core/engine/wiki.go`의 `executeWiki`). 위키 밖을 고칠 수 없는 사서는 이 tree를 바꾸지 못하므로 `repo`는 packet이 읽은 main head의 모습이다.
 
 - 바뀐 경로는 `docs/wiki/` 아래의 일반 파일 `.md`이고 `human/` 밖이어야 한다. symlink·다른 종류·다른 확장자는 거부된다. 엔진이 만드는 `.obsidian/` 한 줄짜리 새 `.gitignore`만 예외다.
 - 더하거나 고친 페이지는 머리말(`wikiHeader`, plain 값 문법 `wikiPlain`)과 이름 규칙을 지키고, 이름이 변경 뒤 tree의 다른 페이지와 겹치지 않아야 한다.
 - 링크는 변경 뒤 tree의 페이지 이름을 가리켜야 하고, 지운 페이지 이름을 사서 페이지가 계속 링크하면 거부된다.
+- 더하거나 고친 `.md`가 인용한 저장소 경로는 실제로 있어야 한다. 아래 "저장소 경로 인용"을 본다.
 - 변경 뒤 tree에 목차가 있어야 하고 바뀌었으면 12,000 rune 이하여야 한다.
 - 바뀌지 않은 사람 파일은 형식이나 이름 중복이 어떻든 거부하지 않는다.
 
-`WikiIssues(tree)`는 같은 해석으로 위키 전체를 읽어 사서 페이지의 중복 이름과 끊긴 링크를 **정리 목록**으로 돌려준다. 사람 commit과 게시 시점이 겹쳐 생긴 어긋남을 다음 run이 자기 페이지 이름·링크만 고쳐 해소한다.
+`WikiIssues(tree, repo)`는 같은 해석으로 위키 전체를 읽어 사서 페이지의 중복 이름과 끊긴 링크, 없는 저장소 경로 인용을 **정리 목록**으로 돌려준다(`human/`과 목차의 이름 검사는 제외, 정렬된 문자열). 사람 commit과 게시 시점이 겹치거나 저장소에서 파일이 지워져 생긴 어긋남을 다음 run이 자기 페이지의 이름·링크·인용만 고쳐 해소한다. 바뀌지 않은 페이지의 낡은 인용은 제출을 막지 않고(검사 대상이 바뀐 경로뿐이므로) 이 목록으로만 드러난다.
 
 비교 입력은 모델 실행 전 base checkout과 제출 뒤 같은 worktree를 같은 API(`gitops.WikiWorktree`)로 읽은 맵이다. Git blob과 checkout의 줄바꿈 표현이 달라도 손대지 않은 파일이 변경으로 오판되지 않게 하기 위해서다 (`core/engine/wiki.go`의 `executeWiki`).
+
+## 저장소 경로 인용
+
+위키가 docs/design 아래 Goal별 설계 문서처럼 이미 지워진 파일을 근거로 대는 일을 막으려는 검사다(`core/agent/wiki.go`의 `newWikiRepository`, `wikiInlineCode`, `wikiRepositoryPath`). 사서 계약도 같은 규칙을 적는다(`roles/librarian/agent.md`의 "페이지는 현재 지식과 근거를 담는다").
+
+- **무엇을 경로로 보나.** 머리말을 뺀 본문에서 한 쌍의 backtick으로 감싼 인라인 코드(공백이 없는 한 줄)만 본다. 펜스 코드 블록, 공백이 든 코드, backtick을 여러 개 쓴 코드, 그냥 글은 보지 않는다. 코드에 `/`가 있고 첫 구간이 worktree 루트에 실제로 있는 이름(`core`, `docs`, `roles` 등)이어야 후보가 된다. 그래서 루트에 없는 첫 구간(짧은 상대 이름, 점으로 시작하는 `.theora` 아래 경로)은 대상이 아니다. `docs/wiki/`로 시작하는 위키 안 경로도 제외한다.
+- **인용을 어떻게 풀어 쓰나.** `:`나 `#` 뒤(줄 번호·절)는 버린다. `<goal>`·`{package}`·`*`가 든 구간부터는 잘라 앞의 폴더까지만 확인한다(예를 들어 docs/design/<goal>.md를 backtick으로 인용하면 docs/design 존재를 묻는다). 끝의 `/`는 뗀다. 마지막 파일명 끝이 점과 대문자로 시작하는 Go 식별자(예: core/gate.Summary)면 그 식별자를 떼어 패키지 경로(core/gate)로 본다. 소문자 확장자(.go, .md)는 그대로 파일 이름의 일부다.
+- **존재 판정.** `fs.Stat` 실패는 모두 없음이다(권한 오류도 포함). 한 번의 검사에서 같은 경로는 한 번만 stat하고, 다음 제출은 저장소를 새로 본다. 오류는 `<페이지>: missing repository path "<경로>"` 꼴이고 `ValidateWiki`는 첫 항목만 돌려준다.
+- **적용 범위.** 제출 검사는 더하거나 고친 `.md`에만 적용하고 `human/`은 보지 않는다. 정리 목록은 사서 페이지 전체에 적용한다.
+
+그래서 사서가 근거를 대려면 packet이 말하는 현재 worktree에서 파일이 있는지 `list_dir`·`search`로 확인해야 한다. 지워진 문서를 설명하고 싶으면 경로를 backtick 없이 글로 쓰거나 "git 이력에서 읽는 이름"처럼 풀어 쓴다. 이 검사가 보장하는 것은 파일·폴더의 존재뿐이다. 줄 번호가 맞는지, 인용한 식별자가 그 파일에 있는지, 설명이 코드와 같은지는 확인하지 않는다.
+
+계약 테스트는 `core/agent/contract_wiki_test.go`의 `checkWikiRepository`(인용 형태별 표)와 `checkWikiRepositoryCleanup`(바뀌지 않은 페이지는 stat하지 않음, 공유 인용 1회 stat, 다음 제출의 새 관찰)이고, 엔진 쪽은 `core/engine/contract_wiki_test.go`의 `wikiPackets`(정리 목록에 낡은 인용이 실림)와 `bubblewikiValidation`(없는 경로를 낸 제출이 같은 run에서 거절되고 고쳐 다시 통과)이다. 이 위키는 테스트를 실행하지 않았다.
 
 ## commit과 게시 (모델 없음)
 

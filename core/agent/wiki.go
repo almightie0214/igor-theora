@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/token"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -50,12 +53,13 @@ func wikiWritable(name string) bool {
 }
 
 // ValidateWiki checks changes only; untouched human content is deliberately not validated.
-func ValidateWiki(before, after map[string]gitops.WikiFile) error {
+func ValidateWiki(before, after map[string]gitops.WikiFile, repo fs.FS) error {
 	index, ok := after["docs/wiki/index.md"]
 	if !ok || index.Kind != "file" {
 		return fmt.Errorf("docs/wiki/index.md must exist as a regular file")
 	}
 	names := wikiNames(after)
+	references := newWikiRepository(repo)
 	paths := make(map[string]bool)
 	for name := range before {
 		paths[name] = true
@@ -71,6 +75,11 @@ func ValidateWiki(before, after map[string]gitops.WikiFile) error {
 		}
 		if err := wikiChange(name, old, next, existed, exists, names); err != nil {
 			return err
+		}
+		if exists && path.Ext(name) == ".md" {
+			if issues := references(name, string(next.Data)); len(issues) > 0 {
+				return fmt.Errorf("%s", issues[0])
+			}
 		}
 		if !exists {
 			if err := wikiDeleted(name, after); err != nil {
@@ -175,13 +184,18 @@ func wikiNames(tree map[string]gitops.WikiFile) map[string][]string {
 	return names
 }
 
-func wikiTargets(text string) ([]string, error) {
+func wikiBody(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if strings.HasPrefix(text, "---\n") {
 		if _, body, ok := strings.Cut(text[4:], "\n---\n"); ok {
 			text = body
 		}
 	}
+	return text
+}
+
+func wikiTargets(text string) ([]string, error) {
+	text = wikiBody(text)
 	var targets []string
 	var invalid error
 	for {
@@ -242,9 +256,10 @@ func wikiDeleted(deleted string, tree map[string]gitops.WikiFile) error {
 	return nil
 }
 
-// WikiIssues reports librarian name collisions and broken links for the next run's cleanup list.
-func WikiIssues(tree map[string]gitops.WikiFile) []string {
+// WikiIssues reports librarian name collisions and missing references for the next run's cleanup list.
+func WikiIssues(tree map[string]gitops.WikiFile, repo fs.FS) []string {
 	names := wikiNames(tree)
+	references := newWikiRepository(repo)
 	var issues []string
 	for name, file := range tree {
 		if !wikiWritable(name) || path.Ext(name) != ".md" || file.Kind != "file" {
@@ -254,9 +269,91 @@ func WikiIssues(tree map[string]gitops.WikiFile) []string {
 			issues = append(issues, name+": duplicate page name")
 		}
 		issues = append(issues, wikiLinkIssues(name, string(file.Data), names)...)
+		issues = append(issues, references(name, string(file.Data))...)
 	}
 	slices.Sort(issues)
 	return issues
+}
+
+// Each validation observes the repository anew, but stats repeated references only once.
+func newWikiRepository(repo fs.FS) func(string, string) []string {
+	roots := make(map[string]bool)
+	entries, _ := fs.ReadDir(repo, ".")
+	for _, entry := range entries {
+		roots[entry.Name()] = true
+	}
+	missing := make(map[string]bool)
+	return func(page, text string) []string {
+		var issues []string
+		seen := make(map[string]bool)
+		for _, code := range wikiInlineCode(wikiBody(text)) {
+			first, _, slash := strings.Cut(code, "/")
+			if !slash || !roots[first] || strings.HasPrefix(code, "docs/wiki/") {
+				continue
+			}
+			name := wikiRepositoryPath(code)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			absent, checked := missing[name]
+			if !checked {
+				_, err := fs.Stat(repo, name)
+				absent = err != nil
+				missing[name] = absent
+			}
+			if absent {
+				issues = append(issues, fmt.Sprintf("%s: missing repository path %q", page, name))
+			}
+		}
+		return issues
+	}
+}
+
+func wikiRepositoryPath(code string) string {
+	if i := strings.IndexAny(code, ":#"); i >= 0 {
+		code = code[:i]
+	}
+	segments := strings.Split(code, "/")
+	for i, segment := range segments {
+		if strings.ContainsAny(segment, "<>{}*") {
+			segments = segments[:i]
+			break
+		}
+	}
+	name := strings.TrimRight(strings.Join(segments, "/"), "/")
+	if dot := strings.LastIndexByte(path.Base(name), '.'); dot > 0 {
+		base := path.Base(name)
+		identifier := base[dot+1:]
+		first, _ := utf8.DecodeRuneInString(identifier)
+		if unicode.IsUpper(first) && token.IsIdentifier(identifier) {
+			name = strings.TrimSuffix(name, "."+identifier)
+		}
+	}
+	return name
+}
+
+func wikiInlineCode(text string) []string {
+	var codes []string
+	for {
+		start := strings.IndexByte(text, '`')
+		if start < 0 {
+			return codes
+		}
+		text = text[start:]
+		width := len(text) - len(strings.TrimLeft(text, "`"))
+		delimiter := text[:width]
+		text = text[width:]
+		end := strings.Index(text, delimiter)
+		if end < 0 {
+			return codes
+		}
+		code := text[:end]
+		if width == 1 && code != "" && strings.IndexFunc(code, unicode.IsSpace) < 0 {
+			codes = append(codes, code)
+		}
+		text = text[end+width:]
+	}
 }
 
 func sortedWikiPaths(paths map[string]bool) []string {

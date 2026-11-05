@@ -261,7 +261,7 @@ func wikiPackets(t *testing.T) {
 			files := map[string]string{}
 			if update {
 				files["docs/wiki/index.md"] = wikiIndex
-				files["docs/wiki/topic.md"] = "---\ndescription: Topic\n---\n[[missing-page]]\n"
+				files["docs/wiki/topic.md"] = "---\ndescription: Topic\n---\n[[missing-page]]\n`docs/deleted.md`\n"
 				files["docs/wiki/human/Topic.md"] = "Human page"
 			}
 			f, g := wikiNew(t, files)
@@ -275,7 +275,7 @@ func wikiPackets(t *testing.T) {
 				packet := requestText(req)
 				requireText(t, packet, "g1", "Fixture", f.task("t1").MergedCommit, "Original review and correction pair.", "- t1.txt")
 				if update {
-					requireText(t, packet, "모드: 갱신", "docs/wiki/topic.md", "duplicate", "missing-page", "Project index.")
+					requireText(t, packet, "모드: 갱신", "docs/wiki/topic.md", "duplicate", "missing-page", "Project index.", `docs/wiki/topic.md: missing repository path "docs/deleted.md"`)
 				} else {
 					requireText(t, packet, "모드: 구축")
 				}
@@ -306,7 +306,7 @@ func wikiValidation(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiVal
 
 func bubblewikiValidation(t *testing.T) {
 
-	f, _ := wikiNew(t, nil)
+	f, _ := wikiNew(t, map[string]string{"docs/source.md": "Source document"})
 	f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return wikiSubmitPage("missing frontmatter"), nil
@@ -315,12 +315,16 @@ func bubblewikiValidation(t *testing.T) {
 		for _, item := range req.Items {
 			output.WriteString(item.Output)
 		}
-		requireText(t, output.String(), "tool_error", "description")
-		return wikiSubmitPage(wikiIndex), nil
+		if n == 1 {
+			requireText(t, output.String(), "tool_error", "description")
+			return wikiSubmitPage(wikiIndex + "`docs/missing.md`\n"), nil
+		}
+		requireText(t, output.String(), "tool_error", `docs/wiki/index.md: missing repository path "docs/missing.md"`)
+		return wikiSubmitPage(wikiIndex + "`docs/source.md`\n"), nil
 	})
 	f.tick()
 	run := wikiFinish(t, f)
-	if run.Status != "succeeded" || f.provider.count("wiki/librarian") != 2 || len(wikiRuns(t, f)) != 1 {
+	if run.Status != "succeeded" || f.provider.count("wiki/librarian") != 3 || len(wikiRuns(t, f)) != 1 {
 		t.Fatalf("validation rejection did not retry in same run: %+v", run)
 	}
 }
@@ -329,23 +333,33 @@ func wikiBatch(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiBatch) }
 
 func bubblewikiBatch(t *testing.T) {
 
-	f, g := wikiNew(t, nil)
-	role := f.deps.Roles.Librarian
-	f.deps.Roles.Librarian = Role{}
-	f.e = New(f.deps)
+	f := newFixture(t, oneTask(), nil)
+	firstDesign := "# 첫 Goal 설계\n" + strings.Repeat("설", 61000) + "\nFIRST_DESIGN_END"
+	secondDesign := "# 둘째 Goal 설계\n별도 결과와 이유\nSECOND_DESIGN_END"
+	updateDesign(t, f, firstDesign)
+	f.done()
+	f.waitJobs()
+	g := &wikiRunGit{Git: f.git, processed: map[string]bool{}}
+	f.deps.Git = g
+	f.write(".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
 	f.goalID = "g2"
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Second goal", Spec: "More knowledge"}, []graph.Task{{GoalID: "g2", ID: "other", Title: "Other task", Spec: "Implement other", Status: graph.Pending, Touches: []string{"other.txt"}}}, nil); err != nil {
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Second goal", Spec: "More knowledge", Design: secondDesign}, []graph.Task{{GoalID: "g2", ID: "other", Title: "Other task", Spec: "Implement other", Status: graph.Pending, Touches: []string{"other.txt"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.done()
 	f.waitJobs()
-	f.deps.Roles.Librarian = role
+	f.deps.Roles.Librarian = Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}
 	f.e = New(f.deps)
 	f.write(".theora/lessons/g1.pairs.md", strings.Repeat("가", 7000))
 	f.write(".theora/lessons/g2.pairs.md", strings.Repeat("나", 7000)+"LESSON_END")
 	f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := requestText(req)
 		requireText(t, packet, "Goal g1", "Goal g2", "Second goal", f.task("other").MergedCommit)
+		_, goalSections, _ := strings.Cut(packet, "\n## Goal g1 — ")
+		first, second, _ := strings.Cut(goalSections, "\n## Goal g2 — ")
+		if !strings.Contains(first, "\n설계:\n"+firstDesign+"\n\n교훈:") || !strings.Contains(second, "\n설계:\n"+secondDesign+"\n\n교훈:") {
+			t.Error("each Goal section must contain its entire card design, including its last sentence")
+		}
 		if strings.Count(packet, "가") != 7000 || strings.Count(packet, "나") != 5000 || strings.Contains(packet, "LESSON_END") {
 			t.Error("combined lessons were not capped at 12000 runes")
 		}
