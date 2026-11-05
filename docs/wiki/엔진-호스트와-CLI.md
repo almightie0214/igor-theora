@@ -44,6 +44,8 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 ## 관찰 파일과 변경 알림
 
 - `parent.state`·`run.state`는 단일 writer가 내용이 바뀔 때만 쓰는 관찰 파일이다(`parent.go`의 `writeParentState`, 엔진의 `run_state.go`). 엔진의 결정은 이 파일을 읽지 않는다(관찰 전용). `run.state`의 `binary_revision`은 현재 실행 중인 바이너리가 어느 commit에서 빌드됐는지 알려 준다.
+- 호스트 모드에서 엔진의 프로세스 관찰은 `deps.HostState`(`engine_host.go`)로 호스트에 모여 홈 `run.state`의 `projects[i].observation`(`engine.HostState`)에 들어간다. 여기에 지금 도는 백그라운드 일(`background`)과 교체 대기 이유(`switch_waits`)가 실린다. 프로젝트 몫인 `push_failed`·`touch_waits`·`switch_held`는 프로젝트 `run.state`에 쓴다 → [[엔진-스케줄러#관찰 파일]].
+- `theora status`는 관찰을 원문 JSON 줄로 보인다. `stateLines`(`cmd/theora/state.go`)는 홈 관찰 키(rebuild 등 제외)와 프로젝트 `run.state`의 `push_failed`·`touch_waits`·`switch_held`를 줄로 낸다. 백그라운드·교체 대기 이유는 `projects:` 줄의 각 `observation`에 들어 있고, 보류된 Task는 `switch_held:` 줄로 나온다. 콘솔에서 보이는 모양은 [[콘솔#엔진 상태 메뉴와 헤더 라벨]].
 - Store commit 알림(`store.SetCommitNotifier`)을 `changeHub`(`change_hub.go`)가 받아 같은 프로세스의 콘솔에는 바로, 다른 프로세스에는 주소 파일을 통해 전달한다.
 - 그 밖: 트레이(`tray.go`)·앱 창(`app_window*.go`, Windows 전용)·알림 push(`push_*.go`)·gh 인증 확인(`ghAuthStatus`)이 있다.
 
