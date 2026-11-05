@@ -46,6 +46,9 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 			continue
 		}
 		if e.pendingSwitch() {
+			if e.ctl.allows(r) && e.goalReview == nil {
+				e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
+			}
 			continue
 		}
 		fix, err := e.checkGoalReview(ctx, r)

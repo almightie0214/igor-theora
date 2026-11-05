@@ -8,6 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,10 @@ func bubblecaseRebuildPendingWait(t *testing.T) {
 	f.tick()
 	if capture := runsAt(f.runs("t1"), "capture"); len(capture) != 1 || capture[0].Status != "running" || len(runsAt(f.runs("t1"), "gate")) != 0 {
 		t.Fatal("preexisting capture was interrupted", f.runs("t1"))
+	}
+	capture := runsAt(f.runs("t1"), "capture")[0]
+	if got, want := readState(t, f).SwitchWaits, []workState{{Task: "g1/t1", Stage: "capture", Run: capture.ID}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("capture wait observation = %+v, want %+v", got, want)
 	}
 	close(finish)
 	awaitHeld(f, "t1", "merge")
@@ -304,6 +309,13 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 	f.e.building, f.e.check = building, reading
 	f.clock.advance(4 * time.Minute)
 	f.tick()
+	state := readState(t, f)
+	if want := []workState{{Stage: "build"}, {Stage: "check"}}; !reflect.DeepEqual(state.SwitchWaits, want) {
+		t.Fatalf("worker waits = %+v, want %+v", state.SwitchWaits, want)
+	}
+	if want := []workState{{Stage: "check"}}; !reflect.DeepEqual(state.Background, want) {
+		t.Fatalf("background = %+v, want %+v", state.Background, want)
+	}
 	f.e.LockSwitch()
 	safe, err := f.e.CanSwitch(f.ctx)
 	f.e.UnlockSwitch()
@@ -317,6 +329,10 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 	f.e.UnlockSwitch()
 	if err != nil || safe {
 		t.Fatalf("reader must still block after build completes: %t %v", safe, err)
+	}
+	f.tick()
+	if got, want := readState(t, f).SwitchWaits, []workState{{Stage: "check"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("completed build left waits = %+v, want %+v", got, want)
 	}
 	close(finishRead)
 	if err := waitBackground(f.waitCtx, reading); err != nil {

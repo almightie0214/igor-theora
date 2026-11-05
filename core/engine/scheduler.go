@@ -24,8 +24,8 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 			err = e.planRetroWake(ctx)
 		}
 	}()
-	e.touchWaits = map[string][]string{}
-	defer func() { e.stateTouchWaits(e.touchWaits) }()
+	e.touchWaits, e.switchHeld = map[string][]string{}, nil
+	defer func() { e.stateWork(e.touchWaits, e.switchHeld) }()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -288,7 +288,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 		return err
 	}
 	for _, slot := range e.backgroundSlots() {
-		if err := collectBackground(slot); err != nil {
+		if err := collectBackground(slot.job); err != nil {
 			return err
 		}
 	}
@@ -539,7 +539,7 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.tickDone()
 	defer e.mu.Unlock()
-	defer e.stateTouchWaits(map[string][]string{})
+	defer e.stateWork(map[string][]string{}, nil)
 	// Collect directly: a stopped engine never admits or reloads project work.
 	return errors.Join(e.collectCompleted(ctx), e.collectStoppedChats(ctx))
 }

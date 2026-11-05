@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // Completion errors belong to the worker's execution and recording contexts, not the collecting Run.
@@ -24,6 +25,7 @@ type backgroundJob struct {
 	done           chan error
 	mu             sync.Mutex
 	runID          int64
+	since          time.Time
 	chatID, turnID int64     // populated only by the designer job
 	chatWait       *chatWait // handed to the owner by done
 	poll           func() error
@@ -34,12 +36,25 @@ type backgroundJob struct {
 func (e *Engine) startBackground(ctx context.Context, slot **backgroundJob, j *backgroundJob, work func(context.Context) error) {
 	workCtx, cancel := context.WithCancel(context.WithValue(ctx, modelSettingsKey{}, e.settings()))
 	j.cancel, j.done = cancel, make(chan error, 1)
+	j.since = e.deps.Clock.Now().UTC()
 	*slot = j
 	go func() {
 		defer cancel()
 		j.done <- work(workCtx)
 		e.Wake()
 	}()
+}
+
+func (e *Engine) background() []workState {
+	var work []workState
+	for _, slot := range e.backgroundSlots() {
+		if j := *slot.job; j != nil {
+			j.mu.Lock()
+			work = append(work, workState{Stage: slot.stage, Run: j.runID, Since: j.since})
+			j.mu.Unlock()
+		}
+	}
+	return work
 }
 
 func collectBackground(slot **backgroundJob) error {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"time"
 
@@ -102,20 +103,41 @@ func (e *Engine) CanSwitch(ctx context.Context) (bool, error) {
 }
 
 func (e *Engine) canSwitchJobs(ctx context.Context) (bool, error) {
-	if e.building != nil || e.readWorkersActive() {
-		return false, nil
-	}
-	return e.canSwitchAttempts(ctx)
+	waits, err := e.switchWaits(ctx)
+	return err == nil && len(waits) == 0, err
 }
 
-func (e *Engine) canSwitchAttempts(ctx context.Context) (bool, error) {
-	for _, j := range e.active {
-		safe, err := e.canSwitchAttempt(ctx, j)
-		if err != nil || !safe {
-			return false, err
+// Called with mu and stageMu held so the reason and safety decision share one stage snapshot.
+func (e *Engine) switchWaits(ctx context.Context) ([]workState, error) {
+	var waits []workState
+	if e.building != nil {
+		waits = append(waits, workState{Stage: "build"})
+	}
+	for _, work := range e.background() {
+		if work.Stage != "curate" {
+			waits = append(waits, work)
 		}
 	}
-	return true, nil
+	keys := make([]taskKey, 0, len(e.active))
+	for key := range e.active {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		return keys[i].goal+"/"+keys[i].task < keys[j].goal+"/"+keys[j].task
+	})
+	for _, key := range keys {
+		j := e.active[key]
+		safe, err := e.canSwitchAttempt(ctx, j)
+		if err != nil {
+			return nil, err
+		}
+		if !safe {
+			j.mu.Lock()
+			waits = append(waits, workState{Task: key.goal + "/" + key.task, Stage: j.last.stage, Run: j.last.id})
+			j.mu.Unlock()
+		}
+	}
+	return waits, nil
 }
 
 // CancelSwitch requires LockSwitch; Leave joins workers after every project is marked.
@@ -165,8 +187,8 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 }
 
 func (e *Engine) readWorkersActive() bool {
-	for _, slot := range e.backgroundSlots() {
-		if slot != &e.curator && *slot != nil {
+	for _, work := range e.background() {
+		if work.Stage != "curate" {
 			return true
 		}
 	}

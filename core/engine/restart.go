@@ -283,6 +283,7 @@ func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRe
 	var out []graph.TaskRef
 	for _, r := range candidates {
 		if r.ID == "goal-review" {
+			e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
 			continue
 		}
 		task, err := e.deps.Store.Task(ctx, r)
@@ -292,6 +293,8 @@ func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRe
 		// An open attempt resumes from its own runs after the replacement.
 		if task.Attempt == 0 {
 			out = append(out, r)
+		} else {
+			e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
 		}
 	}
 	return out, nil

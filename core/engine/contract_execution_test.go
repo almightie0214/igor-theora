@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -387,10 +388,52 @@ func bubblecaseHostStateRouting(t *testing.T) {
 	f.e.deps.HostState = func(s HostState) error { host = s; return nil }
 	f.e.stateAuth(true, "codex")
 	f.e.statePush(true)
-	f.e.stateTouchWaits(map[string][]string{"g/t": {"g/other"}})
+	f.e.deps.Switch = &testSwitch{pending: true}
+	work := func(ctx context.Context) error { <-ctx.Done(); return nil }
+	f.e.startBackground(f.ctx, &f.e.wiki, &backgroundJob{runID: 36}, work)
+	f.e.startBackground(f.ctx, &f.e.curator, &backgroundJob{runID: 37}, work)
+	touch, held := map[string][]string{"g/t": {"g/other"}}, []string{"g/z", "g/t"}
+	f.e.stateWork(touch, held)
+	want := []workState{{Stage: "wiki", Run: 36, Since: f.clock.Now()}, {Stage: "curate", Run: 37, Since: f.clock.Now()}}
+	if !reflect.DeepEqual(host.Background, want) || !reflect.DeepEqual(host.SwitchWaits, want[:1]) {
+		t.Fatal("host work observations missing or curator blocked switch", host)
+	}
+	if got := readState(t, f).SwitchHeld; !reflect.DeepEqual(got, []string{"g/t", "g/z"}) {
+		t.Fatal("project held Tasks missing or unsorted", got)
+	}
+	writes := 0
+	f.e.deps.HostState = func(s HostState) error { host = s; writes++; return nil }
+	f.e.deps.StateChanged = func() { writes++ }
+	f.clock.advance(time.Minute)
+	f.e.stateWork(touch, held)
+	if writes != 0 {
+		t.Fatal("unchanged work observation was published again", writes)
+	}
 	if host.AuthPaused == nil || host.AuthPaused.Provider != "codex" || host.BinaryRevision != f.e.state.BinaryRevision {
 		t.Fatal("host observation missing", host)
 	}
+	checkProjectStateRouting(t, f)
+	f.e.deps.Switch = &testSwitch{}
+	f.e.stateWork(touch, held)
+	if len(host.Background) != 2 || len(host.SwitchWaits) != 0 {
+		t.Fatal("ended switch wait was retained or hid background work", host)
+	}
+	if err := f.e.Leave(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.Background) != 0 || len(host.SwitchWaits) != 0 || len(readState(t, f).SwitchHeld) != 0 {
+		t.Fatal("shutdown left work observations", host, readState(t, f))
+	}
+	f.e.deps.HostState = func(HostState) error { return errors.New("host unavailable") }
+	f.e.statePush(false)
+	requireText(t, f.log.String(), "host run.state write failed")
+	if s := readState(t, f); s.PushFailed != nil {
+		t.Fatal("host failure blocked project state", s)
+	}
+}
+
+func checkProjectStateRouting(t *testing.T, f *fixture) {
+	t.Helper()
 	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "data", "run.state"))
 	if err != nil {
 		t.Fatal(err)
@@ -399,14 +442,15 @@ func bubblecaseHostStateRouting(t *testing.T) {
 	if err := json.Unmarshal(data, &local); err != nil {
 		t.Fatal(err)
 	}
-	if local["auth_paused"] != nil || local["binary_revision"] != nil || local["rebuild"] != nil || local["push_failed"] == nil || local["touch_waits"] == nil {
-		t.Fatal("host and project observations mixed", string(data))
+	for _, key := range []string{"background", "switch_waits", "auth_paused", "binary_revision", "rebuild"} {
+		if local[key] != nil {
+			t.Fatalf("host key %s in project observations: %s", key, data)
+		}
 	}
-	f.e.deps.HostState = func(HostState) error { return errors.New("host unavailable") }
-	f.e.statePush(false)
-	requireText(t, f.log.String(), "host run.state write failed")
-	if s := readState(t, f); s.PushFailed != nil {
-		t.Fatal("host failure blocked project state", s)
+	for _, key := range []string{"switch_held", "push_failed", "touch_waits"} {
+		if local[key] == nil {
+			t.Fatalf("project key %s missing: %s", key, data)
+		}
 	}
 }
 

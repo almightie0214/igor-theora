@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -82,7 +83,27 @@ func checkRebuildWaitGoal(t *testing.T, fix bool) {
 	f.e.deps.Switch = s
 	if fix {
 		setGoalFindings(f)
+		review := f.provider.scripts["goal-review/reviewer"]
+		release := make(chan struct{})
+		f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+			select {
+			case <-release:
+				return review(ctx, req, n)
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+		})
 		f.until(func() bool { return f.e.goalReview != nil })
+		work := readState(t, f).Background
+		if want := []workState{{Stage: "goal_review", Run: f.e.goalReview.runID, Since: f.clock.Now().UTC()}}; !reflect.DeepEqual(work, want) {
+			t.Fatal("Goal review background observation missing", work)
+		}
+		s.pending = true
+		f.tick()
+		if got := readState(t, f).SwitchHeld; len(got) != 0 {
+			t.Fatal("running Goal review marked as deferred", got)
+		}
+		close(release)
 		f.waitJobs()
 		f.provider.set("goal-review/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 			return goalFixedSubmit("fixed\n", true), nil
@@ -93,6 +114,15 @@ func checkRebuildWaitGoal(t *testing.T, fix bool) {
 	if f.e.goalReview != nil || f.e.active[taskKey{"g1", "goal-review"}] != nil || f.task("goal-review").Attempt != 0 || len(runsAt(f.runs("goal-review"), "prepare")) != 0 {
 		t.Fatal("replacement wait admitted Goal review or its fix attempt", f.runs("goal-review"))
 	}
+	if got, want := readState(t, f).SwitchHeld, []string{"g1/goal-review"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Goal review held = %v, want %v", got, want)
+	}
+	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	f.tick()
+	if got := readState(t, f).SwitchHeld; len(got) != 0 {
+		t.Fatal("deselected Goal review marked held", got)
+	}
+	selectExecution(t, f, "task", "start", "g1/goal-review")
 	want := 0
 	if fix {
 		want = 1
@@ -102,8 +132,15 @@ func checkRebuildWaitGoal(t *testing.T, fix bool) {
 	}
 	s.pending = false
 	f.tick()
+	if got := readState(t, f).SwitchHeld; len(got) != 0 {
+		t.Fatal("ended replacement wait left held Tasks", got)
+	}
 	f.waitJobs()
-	if fix && len(runsAt(f.runs("goal-review"), "prepare")) != 1 || !fix && len(runsAt(f.runs("goal-review"), "goal_review")) != 1 {
+	stage := "goal_review"
+	if fix {
+		stage = "prepare"
+	}
+	if len(runsAt(f.runs("goal-review"), stage)) != 1 {
 		t.Fatal("fixture was not eligible after replacement wait ended", f.runs("goal-review"))
 	}
 }
@@ -130,6 +167,9 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 	awaitHeld(f, "t2", "implement")
 	if f.e.active[taskKey{"g1", "t1"}] != nil || len(runsAt(f.runs("t1"), "gate")) != 1 {
 		t.Fatal("replacement wait admitted a gate reentry", f.runs("t1"))
+	}
+	if got, want := readState(t, f).SwitchHeld, []string{"g1/t1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("gate reentry held = %v, want %v", got, want)
 	}
 	if len(runsAt(f.runs("t2"), "prepare")) != 1 || len(runsAt(f.runs("t2"), "capture")) != 0 {
 		t.Fatal("deferred gate displaced a new implementation", f.runs("t2"))

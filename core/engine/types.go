@@ -180,6 +180,7 @@ type Engine struct {
 	curator                 *backgroundJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	touchWaits              map[string][]string // this tick's write-only observation, guarded by mu
+	switchHeld              []string            // this tick's deferred Tasks, guarded by mu
 	reset, stopping         bool
 	ctl                     control // fixed for the current tick under mu
 	backoff                 time.Duration
@@ -221,16 +222,21 @@ type Engine struct {
 	afterChat func()
 }
 
+type backgroundSlot struct {
+	stage string
+	job   **backgroundJob
+}
+
 // The slot inventory is shared by collection, shutdown and safe binary switching.
-func (e *Engine) backgroundSlots() []**backgroundJob {
-	return []**backgroundJob{&e.cardSync, &e.issue, &e.retro, &e.check, &e.grade, &e.wiki, &e.goalReview, &e.curator}
+func (e *Engine) backgroundSlots() []backgroundSlot {
+	return []backgroundSlot{{"card_sync", &e.cardSync}, {"issue", &e.issue}, {"retro", &e.retro}, {"check", &e.check}, {"grade", &e.grade}, {"wiki", &e.wiki}, {"goal_review", &e.goalReview}, {"curate", &e.curator}}
 }
 
 func (e *Engine) backgroundWorkers() []*backgroundJob {
 	var workers []*backgroundJob
 	for _, slot := range e.backgroundSlots() {
-		if *slot != nil {
-			workers = append(workers, *slot)
+		if *slot.job != nil {
+			workers = append(workers, *slot.job)
 		}
 	}
 	e.chatMu.Lock()

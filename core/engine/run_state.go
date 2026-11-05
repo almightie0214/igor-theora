@@ -2,11 +2,13 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,9 +34,18 @@ type rebuildState struct {
 	Error string    `json:"error,omitempty"`
 }
 
+type workState struct {
+	Stage string    `json:"stage"`
+	Run   int64     `json:"run,omitempty"`
+	Task  string    `json:"task,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+}
+
 // HostState is the process observation; the host combines project observations.
 type HostState struct {
 	WriterPID         int           `json:"writer_pid"`
+	Background        []workState   `json:"background,omitempty"`
+	SwitchWaits       []workState   `json:"switch_waits,omitempty"`
 	Rebuild           *rebuildState `json:"rebuild,omitempty"`
 	ColdDone          int           `json:"cold_done,omitempty"`
 	BinaryRevision    string        `json:"binary_revision"`
@@ -46,12 +57,14 @@ type HostState struct {
 
 type projectState struct {
 	WriterPID  int                 `json:"writer_pid"`
+	SwitchHeld []string            `json:"switch_held,omitempty"`
 	PushFailed *pushState          `json:"push_failed"`
 	TouchWaits map[string][]string `json:"touch_waits"`
 }
 
 type runState struct {
 	HostState
+	SwitchHeld []string            `json:"switch_held,omitempty"`
 	PushFailed *pushState          `json:"push_failed"`
 	TouchWaits map[string][]string `json:"touch_waits"`
 }
@@ -65,7 +78,7 @@ func (e *Engine) writeStateLocked() {
 		if err := e.deps.HostState(s.HostState); err != nil {
 			e.deps.Logger.Warn("host run.state write failed", "error", err)
 		}
-		local = projectState{s.WriterPID, s.PushFailed, s.TouchWaits}
+		local = projectState{WriterPID: s.WriterPID, PushFailed: s.PushFailed, TouchWaits: s.TouchWaits, SwitchHeld: s.SwitchHeld}
 	}
 	if err := e.writeRunState(local); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)
@@ -117,11 +130,28 @@ func (e *Engine) writeRunState(state any) error {
 	return nil
 }
 
-func (e *Engine) stateTouchWaits(waits map[string][]string) {
+// Called under mu at the end of admission or final collection; all inputs are memory observations.
+func (e *Engine) stateWork(touch map[string][]string, held []string) {
+	background := e.background()
+	var waits []workState
+	if e.pendingSwitch() {
+		e.stageMu.Lock()
+		var err error
+		waits, err = e.switchWaits(context.Background())
+		e.stageMu.Unlock()
+		if err != nil {
+			e.deps.Logger.Warn("switch observation failed", "error", err)
+			return
+		}
+	}
+	held = slices.Clone(held)
+	slices.Sort(held)
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()
-	if !reflect.DeepEqual(e.state.TouchWaits, waits) {
-		e.state.TouchWaits = waits
+	if !reflect.DeepEqual(e.state.TouchWaits, touch) || !reflect.DeepEqual(e.state.SwitchHeld, held) ||
+		!reflect.DeepEqual(e.state.Background, background) || !reflect.DeepEqual(e.state.SwitchWaits, waits) {
+		e.state.TouchWaits, e.state.SwitchHeld = touch, held
+		e.state.Background, e.state.SwitchWaits = background, waits
 		e.writeStateLocked()
 	}
 }
