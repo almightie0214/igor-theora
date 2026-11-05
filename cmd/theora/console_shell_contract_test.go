@@ -10,6 +10,7 @@ import (
 
 func caseConsoleAssetsOffline(t *testing.T) {
 	testHome(t)
+	t.Run("URLReferences", checkConsoleURLReferences)
 	entries, err := console.Files.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +70,10 @@ func externalURLRef(name, text string) bool {
 		if at < 0 {
 			return false
 		}
+		if at > 0 && strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789_$", rune(rest[at-1])) {
+			rest = rest[at+4:]
+			continue
+		}
 		body, tail, ok := strings.Cut(rest[at+4:], ")")
 		if !ok {
 			return true
@@ -78,6 +83,31 @@ func externalURLRef(name, text string) bool {
 			return true
 		}
 		rest = tail
+	}
+}
+
+func checkConsoleURLReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name, asset, text string
+		external          bool
+	}{
+		{"JS identifier", "console.js", "goalIssueURL(repo, issue)", false},
+		{"JS constructor", "console.js", "new URL(path, location.href)", false},
+		{"CSS adjacent", "console.css", "background:url(https://x/a.png)", true},
+		{"CSS quoted", "console.css", `background: url( "https://x" )`, true},
+		{"fragment", "console.css", "url(#id)", false},
+		{"none", "console.css", "url(none)", false},
+		{"static asset", "console.css", "url(/static/console.js)", false},
+		{"JS independent URL", "console.js", "url(https://x)", true},
+		{"unclosed", "console.css", "url(", true},
+		{"after identifier", "console.js", "goalIssueURL(repo, issue);url(https://x)", true},
+		{"hyphen boundary", "console.css", "-url(https://x)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := externalURLRef(tc.asset, tc.text); got != tc.external {
+				t.Fatalf("externalURLRef(%q, %q) = %t, want %t", tc.asset, tc.text, got, tc.external)
+			}
+		})
 	}
 }
 
