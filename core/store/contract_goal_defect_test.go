@@ -130,6 +130,9 @@ func checkDefectOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	addGoalText(t, s, string(defectCard("fix", "source/a")))
+	if _, err := s.db.Exec("UPDATE goals SET design='defect design' WHERE id='fix'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +167,14 @@ func checkDefectReads(t *testing.T, s *Store) {
 	}
 	goals, err := s.Goals(ctx)
 	if err != nil || len(goals) != 2 || goals[0].DefectOf != "source/a" {
+		t.Fatalf("durable Goals=%+v %v", goals, err)
+	}
+	checkDefectList(t, s)
+}
+
+func checkDefectList(t *testing.T, s *Store) {
+	goals, err := s.DefectGoals(t.Context())
+	if err != nil || len(goals) != 1 || goals[0].ID != "fix" || goals[0].DefectOf != "source/a" || goals[0].Spec != "" || goals[0].Design != "" {
 		t.Fatalf("durable Goals=%+v %v", goals, err)
 	}
 }

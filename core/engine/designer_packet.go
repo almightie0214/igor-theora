@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -272,13 +273,22 @@ func (e *Engine) designGoals(ctx context.Context, out *strings.Builder) error {
 		return err
 	}
 	sort.Slice(goals, func(i, j int) bool { return goals[i].Seq > goals[j].Seq })
-	for _, goal := range goals[:min(40, len(goals))] {
-		tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
-		if err != nil {
-			return err
-		}
+	goals = goals[:min(40, len(goals))]
+	ids := make([]string, 0, len(goals))
+	for _, goal := range goals {
+		ids = append(ids, goal.ID)
+	}
+	tasks, err := e.deps.Store.GoalTasks(ctx, ids)
+	if err != nil {
+		return err
+	}
+	byGoal := make(map[string][]graph.Task)
+	for _, task := range tasks {
+		byGoal[task.GoalID] = append(byGoal[task.GoalID], task)
+	}
+	for _, goal := range goals {
 		fmt.Fprintf(out, "G-%d %s (%s) —", goal.Seq, goal.ID, goal.Title)
-		for _, task := range tasks {
+		for _, task := range byGoal[goal.ID] {
 			fmt.Fprintf(out, " %s:%s", task.ID, task.Status)
 		}
 		out.WriteByte('\n')

@@ -16,15 +16,11 @@ import (
 )
 
 func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
-	goals, err := e.deps.Store.Goals(ctx)
+	goal, err := e.deps.Store.Goal(ctx, a.task.GoalID)
 	if err != nil {
 		return err
 	}
-	for _, goal := range goals {
-		if goal.ID == a.task.GoalID {
-			a.packet.GoalTitle, a.packet.GoalSpec, a.packet.GoalDesign = goal.Title, goal.Spec, goal.Design
-		}
-	}
+	a.packet.GoalTitle, a.packet.GoalSpec, a.packet.GoalDesign = goal.Title, goal.Spec, goal.Design
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
 	a.packet.Allowed = a.task.Allowed
 	a.packet.TaskChecks = a.task.Checks

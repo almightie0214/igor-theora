@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"reflect"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
@@ -55,4 +58,180 @@ func executionCommand(t *testing.T, s *Store, generation int64, scope, action, t
 		t.Fatalf("%s %s %s at %d: generation=%d, %v", scope, action, target, generation, got, err)
 	}
 	return got
+}
+
+func checkExecutionWakeReads(t *testing.T) {
+	for _, row := range []struct {
+		name       string
+		goals, ids int
+	}{
+		{"OneGoalTenTasks", 1, 10},
+		{"TenGoalsHundredTasks", 10, 10},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			ctx := context.Background()
+			for g := range row.goals {
+				ids := make([]string, row.ids)
+				for i := range ids {
+					ids[i] = fmt.Sprintf("t%02d", i)
+				}
+				addExecutionGoal(t, s, fmt.Sprintf("g%02d", g), ids...)
+			}
+			if _, err := s.db.Exec(`UPDATE tasks SET spec=goal_id||'/'||id,brief='brief',allowed='["core/"]',checks='[["go","build"]]' WHERE goal_id NOT IN ` + reservedGoals); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.SetGoalPriority(ctx, []string{"g00"}, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='g00' AND id='t01'; UPDATE tasks SET status='blocked',blocked_reason='closed: test' WHERE goal_id='g00' AND id='t02'`); err != nil {
+				t.Fatal(err)
+			}
+			// A reserved Goal is in neither read, while a cross-Goal dependency on it stays with its owning Goal.
+			if _, err := s.db.Exec("INSERT INTO task_edges VALUES('g00','theora-designer','designer','t00')"); err != nil {
+				t.Fatal(err)
+			}
+			fullTasks, wantEdges := concatenatedGraph(t, s)
+			wantTasks := make([]graph.Task, len(fullTasks))
+			for i, task := range fullTasks {
+				wantTasks[i] = listTask(task)
+			}
+			statements := wrapWriterWait(t, s, path, nil, nil)
+			*statements = 0
+			tasks, edges, err := s.Graph(ctx)
+			if err != nil || *statements != 2 {
+				t.Fatalf("Graph reads %d statements for %d goals: %v", *statements, row.goals, err)
+			}
+			if !reflect.DeepEqual(tasks, wantTasks) || !reflect.DeepEqual(edges, wantEdges) {
+				t.Fatalf("Graph does not match concatenated Goals/Tasks/Edges: %d/%d tasks, %d/%d edges",
+					len(tasks), len(wantTasks), len(edges), len(wantEdges))
+			}
+			checkExecutionConsoleReads(t, s, statements, fullTasks, edges)
+			checkExecutionListReads(t, s, statements, fullTasks, wantEdges)
+			checkExecutionSelectionReads(t, s, statements, tasks)
+		})
+	}
+}
+
+func checkExecutionSelectionReads(t *testing.T, s *Store, statements *int, tasks []graph.Task) {
+	*statements = 0
+	selections, err := s.TaskSelections(t.Context())
+	if err != nil || *statements != 1 {
+		t.Fatalf("TaskSelections reads %d statements for %d Tasks: %v", *statements, len(tasks), err)
+	}
+	for _, task := range tasks {
+		state, ok := selections[[2]string{task.GoalID, task.ID}]
+		one := executionState(t, s, task.GoalID, task.ID)
+		one.GoalReviewRunID = 0
+		if !ok || state != one {
+			t.Fatalf("%s/%s selection: %+v, present=%t; want %+v", task.GoalID, task.ID, state, ok, one)
+		}
+	}
+}
+
+func checkExecutionConsoleReads(t *testing.T, s *Store, statements *int, tasks []graph.Task, edges []graph.Edge) {
+	*statements = 0
+	console, err := s.ConsoleTasks(t.Context())
+	if err != nil || *statements != 1 || len(console) != len(tasks) {
+		t.Fatalf("ConsoleTasks reads %d statements, %d tasks: %v", *statements, len(console), err)
+	}
+	for i, row := range console {
+		if !reflect.DeepEqual(row.Task, tasks[i]) || row.UpdatedAt == "" {
+			t.Fatalf("console task %+v differs from full task %+v", row, tasks[i])
+		}
+	}
+	*statements = 0
+	consoleEdges, err := s.ConsoleEdges(t.Context())
+	if err != nil || *statements != 1 || !reflect.DeepEqual(consoleEdges, edges) {
+		t.Fatalf("ConsoleEdges reads %d statements, %d edges: %v", *statements, len(consoleEdges), err)
+	}
+}
+
+func listTask(task graph.Task) graph.Task {
+	task.Spec, task.Brief, task.ChecksRaw = "", "", "[]"
+	task.Allowed, task.Checks = nil, nil
+	return task
+}
+
+func checkExecutionListReads(t *testing.T, s *Store, statements *int, full []graph.Task, edges []graph.Edge) {
+	ctx := t.Context()
+	*statements = 0
+	links, err := s.GraphEdges(ctx)
+	if err != nil || *statements != 1 || !reflect.DeepEqual(links, edges) {
+		t.Fatalf("GraphEdges statements=%d: %v, %+v", *statements, err, links)
+	}
+	*statements = 0
+	priorities, err := s.GoalPriorities(ctx)
+	if err != nil || *statements != 1 || !reflect.DeepEqual(priorities, map[string]int{"g00": 1}) {
+		t.Fatalf("GoalPriorities statements=%d: %v, %+v", *statements, err, priorities)
+	}
+	checkExecutionTaskListReads(t, s, statements, full)
+	checkExecutionSpecReads(t, s, statements)
+}
+
+func checkExecutionTaskListReads(t *testing.T, s *Store, statements *int, full []graph.Task) {
+	ctx := t.Context()
+	var want, unfinished []graph.Task
+	for _, task := range full {
+		if task.GoalID == "g00" {
+			want = append(want, listTask(task))
+		}
+		if task.Status != graph.Done && !(task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")) {
+			row := listTask(task)
+			row.Allowed = task.Allowed
+			unfinished = append(unfinished, row)
+		}
+	}
+	*statements = 0
+	tasks, err := s.GoalTasks(ctx, []string{"g00", DesignGoal, "unknown"})
+	if err != nil || *statements != 1 || !reflect.DeepEqual(tasks, want) {
+		t.Fatalf("GoalTasks statements=%d: %v, %+v", *statements, err, tasks)
+	}
+	*statements = 0
+	tasks, err = s.UnfinishedTasks(ctx)
+	if err != nil || *statements != 1 || !reflect.DeepEqual(tasks, unfinished) {
+		t.Fatalf("UnfinishedTasks statements=%d: %v, %+v", *statements, err, tasks)
+	}
+}
+
+func checkExecutionSpecReads(t *testing.T, s *Store, statements *int) {
+	ctx := t.Context()
+	*statements = 0
+	specs, err := s.TaskSpecs(ctx, []graph.TaskRef{{GoalID: "g00", ID: "t00"}, {GoalID: DesignGoal, ID: DesignTask}, {GoalID: "missing", ID: "t00"}})
+	if err != nil || *statements != 1 || !reflect.DeepEqual(specs, map[string]string{"g00/t00": "g00/t00"}) {
+		t.Fatalf("TaskSpecs statements=%d: %v, %+v", *statements, err, specs)
+	}
+	*statements = 0
+	specs, err = s.TaskSpecs(ctx, nil)
+	if err != nil || *statements != 1 || len(specs) != 0 {
+		t.Fatalf("empty TaskSpecs statements=%d: %v, %+v", *statements, err, specs)
+	}
+}
+
+// The per-Goal reads the wake replaced: concatenating them is the batch read's expected value.
+func concatenatedGraph(t *testing.T, s *Store) ([]graph.Task, []graph.Edge) {
+	ctx := context.Background()
+	goals, err := s.Goals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []graph.Task
+	var edges []graph.Edge
+	for _, goal := range goals {
+		part, err := s.Tasks(ctx, goal.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		links, err := s.Edges(ctx, goal.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tasks = append(tasks, part...)
+		for _, edge := range links {
+			if edge.GoalID == goal.ID {
+				edges = append(edges, edge)
+			}
+		}
+	}
+	return tasks, edges
 }

@@ -19,6 +19,8 @@ import (
 func TestCuratorDigest(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
+		{"CuratorRunReads", caseCuratorRunReads},
+		{"CuratorResetRunning", caseCuratorResetRunning},
 		{"CuratorCorrectsRejectedDigest", caseCuratorCorrectsRejectedDigest},
 		{"CuratorPublicationFailureKeepsDigest", caseCuratorPublicationFailureKeepsDigest},
 		{"CuratorWaitsForRebuild", caseCuratorWaitsForRebuild},

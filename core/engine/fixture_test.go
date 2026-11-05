@@ -3,6 +3,9 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 
@@ -15,9 +18,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 func newClock() *testClock {
@@ -218,32 +224,33 @@ func rejectReview(indices ...int) codex.Response {
 }
 
 type fixture struct {
-	t         *testing.T
-	ctx       context.Context
-	waitCtx   context.Context
-	cancel    context.CancelFunc
-	dir, base string
-	goalID    string
-	db        *store.Store
-	git       Git
-	clock     *testClock
-	provider  *testProvider
-	log       *testLog
-	deps      Deps
-	e         *Engine
-	woken     chan struct{}
-	network   *memoryNetwork
+	t          *testing.T
+	ctx        context.Context
+	waitCtx    context.Context
+	cancel     context.CancelFunc
+	dir, base  string
+	goalID     string
+	db         *store.Store
+	git        Git
+	clock      *testClock
+	provider   *testProvider
+	log        *testLog
+	deps       Deps
+	e          *Engine
+	woken      chan struct{}
+	network    *memoryNetwork
+	readCounts map[string]*atomic.Int64
 
 	activityMu sync.Mutex
 	activities int
 	recent     []string
 }
 
-func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
-	return newIssueFixture(t, tasks, edges, 9)
+func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, readTables ...string) *fixture {
+	return newIssueFixture(t, tasks, edges, 9, readTables...)
 }
 
-func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int) *fixture {
+func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int, readTables ...string) *fixture {
 	dir := t.TempDir()
 	waitCtx := testContext(t)
 	ctx, cancel := context.WithCancel(waitCtx)
@@ -255,6 +262,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	}
 	f.provider.activity = f.recordActivity
 	f.base = f.head()
+	registerReadCounters(t, f, readTables)
 	f.db, err = store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
@@ -488,6 +496,60 @@ type clockDeadline struct {
 	at     time.Time // The deadline this context asked for; advance ends the deadlines whose own time passed.
 	end    time.Time // When the context actually ends: its own deadline or an earlier parent deadline.
 	cancel context.CancelFunc
+}
+
+// Register before Store opens its connection; SQLite installs functions only on new connections.
+func registerReadCounters(t *testing.T, f *fixture, tables []string) {
+	t.Helper()
+	f.readCounts = make(map[string]*atomic.Int64, len(tables))
+	for _, table := range tables {
+		counter := new(atomic.Int64)
+		f.readCounts[table] = counter
+		if err := sqlite.RegisterScalarFunction(readCounterName(f, table), 0, func(_ *sqlite.FunctionContext, _ []driver.Value) (driver.Value, error) {
+			counter.Add(1)
+			return int64(1), nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func readCounterName(f *fixture, table string) string {
+	return fmt.Sprintf("engine_reads_%x", sha256.Sum256([]byte(f.dir+table)))
+}
+
+// Pass read tables to newFixture too, so registration precedes opening the Store.
+// Read-only views count statements, not rows: the uncorrelated subquery is evaluated once.
+func installReadCounters(t *testing.T, f *fixture, tables ...string) func() map[string]int64 {
+	t.Helper()
+	path := filepath.Join(f.dir, ".theora", "data", "core.sqlite3")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, table := range tables {
+		if f.readCounts[table] == nil {
+			t.Fatalf("pass %q to newFixture before installing read counters", table)
+		}
+		name := readCounterName(f, table)
+		for _, query := range []string{
+			"ALTER TABLE " + table + " RENAME TO x_" + table,
+			"CREATE VIEW " + table + " AS SELECT * FROM x_" + table + " WHERE (SELECT " + name + "())=1",
+		} {
+			if _, err := db.ExecContext(f.ctx, query); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return func() map[string]int64 {
+		out := make(map[string]int64, len(tables))
+		for _, table := range tables {
+			counter := f.readCounts[table]
+			out[table] = counter.Swap(0)
+		}
+		return out
+	}
 }
 
 func TestTestClockRemaining(t *testing.T) {
