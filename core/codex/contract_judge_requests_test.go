@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -33,8 +34,40 @@ func TestJudgeRequests(t *testing.T) {
 		{"BatchAnswers", checkJudgeBatchAnswers},
 		{"SentAuthRevision", checkJudgeSentAuthRevision},
 		{"LateAuthRevision", checkJudgeLateAuthRevision},
+		{"ResponseAuthRevision", checkResponseAuthRevision},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkResponseAuthRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result Response
+		err    error
+		want   bool
+	}{
+		{"success", Response{Status: "completed"}, nil, false},
+		{"request rejection", Response{Status: "failed", ErrorCode: "unknown"}, nil, false},
+		{"credential rejection", Response{Status: "failed", ErrorCode: "usage_not_included"}, nil, true},
+		{"observer failure", Response{}, &ErrStreamObserver{Cause: errors.New("sink closed")}, false},
+		{"retry limit", Response{}, ErrProviderUnavailable, false},
+		{"canceled", Response{}, context.Canceled, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := quotaAuth(t, "codex")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+			defer srv.Close()
+			client := NewClient(auth, Options{URL: srv.URL, Decode: func(io.Reader, StreamObserver) (Response, error) { return tc.result, tc.err }})
+			got, err := client.Complete(t.Context(), Request{Model: "fixture"})
+			want := tc.result
+			if tc.want {
+				want.AuthRevision = auth.Revision()
+			}
+			if !reflect.DeepEqual(got, want) || !errors.Is(err, tc.err) {
+				t.Fatalf("response %+v want %+v error %v want %v", got, want, err, tc.err)
+			}
+		})
 	}
 }
 

@@ -83,13 +83,15 @@ const failed=render(V.eventChip({kind:'tool_result',label:'실패',tone:'error'}
 for(const label of ['read_file','list_dir','search','edit_file','write_file','delete_file','run','submit','submit_review','모델','모델 전환','응답 모델','캐시 갱신'])translated(render(V.eventChip({kind:'note',label})));
 console.log('PASS '+code+' raw merge gate grouped under merge run, English display, unchanged failure tone');
 
-for(const [kind,icon] of [['api_key','trash'],['oauth','x']]){
+for(const kind of ['api_key','oauth']){
  const row=render('<table><tbody>'+V.accountRow({provider:'codex',key:'a',kind,rank:1,name:'account',connected:true})+'</tbody></table>');
  const button=row.querySelector('[data-action="provider-disconnect"]');assert.ok(button);
- assert.equal(button.querySelector('[data-icon]').dataset.icon,icon);
+ assert.equal(button.querySelector('[data-icon]').dataset.icon,'x');
+ assert.equal(button.getAttribute('aria-label'),english?'Disconnect':'연결 해제');
+ translated(row);
  // Display text is not the operation selector, even for a caller-provided label.
- const arbitrary=render(V.actionButton('arbitrary label','provider-disconnect','',kind));
- assert.equal(arbitrary.querySelector('[data-icon]').dataset.icon,icon);
+ const arbitrary=render(V.actionButton('arbitrary label','provider-disconnect',''));
+ assert.equal(arbitrary.querySelector('[data-icon]').dataset.icon,'x');
 }
-console.log('PASS '+code+' account key deletion uses trash; login disconnection uses x independent of wording');
+console.log('PASS '+code+' account disconnection uses x for api_key and oauth independent of wording');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console/views/table/ELK with isolated DOM/API, no native layout or operational state');
