@@ -4,7 +4,7 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 
 # 저장소 지도와 의존 방향
 
-근거는 `docs/core/design/02-dependencies.md`(§2)와 실제 디렉터리 목록이다. 문서와 코드가 다르면 코드가 맞다.
+근거는 `docs/core/DESIGN.md`의 §2(패키지와 의존)와 실제 디렉터리 목록이다. 문서와 코드가 다르면 코드가 맞다.
 
 ## 최상위
 
@@ -12,11 +12,11 @@ description: 저장소의 폴더와 core 패키지가 맡는 책임, 허용된 i
 | --- | --- |
 | `cmd/theora/console/` | 콘솔 화면 자산(HTML·JS·CSS 번들)을 embed하는 Go 패키지와 자산 조립(`AssetBytes`, `LanguageModule`, `PrepareModules`), Go 값이 필요 없는 화면 JS 시나리오 테스트. core는 `core/lang`만 import한다 ([[console-asset-package]]). |
 | `cmd/theora/` | 단일 바이너리. CLI, 감독 부모·엔진 자식, 운영 콘솔(HTTP·정적 화면)의 조립. 인증과 프로젝트 명령도 여기서 연결한다. 콘솔 HTTP 경로는 `console_*.go` 기능 파일의 선언을 `console_routes.go`가 합성한다 ([[engine-process]], [[console-ui]], [[console-route-contract]]). |
-| `cmd/affected/` | gate가 `{affected}` 자리에 쓰는 영향 패키지 선택기. 표준 라이브러리만 쓴다. 테스트는 gate가 직접 `go test`로 돌리며 예전 묶음 실행기 `cmd/gatetest`는 없다 ([[gate-and-quality-rules]], [[gate-reuse-and-task-checks]]). |
+| `cmd/affected/` | gate가 `{affected}` 자리에 쓰는 영향 패키지 선택기. 표준 라이브러리만 쓴다. 테스트는 gate가 직접 `go test`로 돌리며 예전 묶음 실행기(gatetest)는 없다 ([[gate-and-quality-rules]], [[gate-reuse-and-task-checks]]). |
 | `cmd/structurecheck/`, `internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지는 import하지 않고 gate가 명령으로 실행한다. |
 | `contracts.go` | 루트 `theora` 패키지. `AGENTS.md`와 `roles/`를 embed한 `Contracts`. `core/config`만 import한다. |
 | `roles/<role>/` | 역할 계약(`agent.md`, `theora.md`, `tools.md`, `skills/*.md`). 역할은 advisor·checker·cause·curator·designer·implementer·librarian·retro·reviewer이고 공용 도구 안내는 `roles/tools.md` ([[roles-and-agent-loop]]). 조율자 계약 폴더는 없어졌다. |
-| `docs/core/` | 설계 정본(DESIGN 장 분할, TESTS, UI 표준). Goal별 설계 기록 `docs/design/`는 이제 저장소에 없다. 엔진도 등록 설계를 그 자리에 발행하지 않는다. |
+| `docs/core/` | 설계 정본 `DESIGN.md`(한 파일), 운영 브리프, UI 기준 문서. Goal별 설계 기록 폴더(docs/design)는 이제 저장소에 없다. 엔진도 등록 설계를 그 자리에 발행하지 않는다. |
 | `docs/wiki/` | 이 위키([[project-wiki]]). |
 | `benchmarks/swebench/` | SWE-bench 문제를 Theora로 풀고 공식 평가기로 채점하는 Python 준비 도구. README에 따르면 실제 Docker+Theora+provider 실행은 아직 검증되지 않았다. 엔진 코드는 바꾸지 않는다. |
 | `theora.gate.json`, `theora.check.json` | 이 저장소의 merge gate와 착륙 확인 정의. |
