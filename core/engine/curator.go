@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -154,29 +153,21 @@ type curatorRecord struct {
 }
 
 func (e *Engine) curatorHistory(ctx context.Context) (string, map[string]curatorRecord, error) {
-	tasks, _, err := e.graph(ctx)
+	runs, err := e.deps.Store.CurateHistory(ctx)
 	if err != nil {
 		return "", nil, err
 	}
-	var runs []store.Run
-	for _, task := range tasks {
-		rows, err := e.deps.Store.Runs(ctx, ref(task), nil)
-		if err != nil {
-			return "", nil, err
-		}
-		for _, run := range rows {
-			if run.Stage == "curate" {
-				runs = append(runs, run)
-			}
-		}
-	}
-	sort.Slice(runs, func(i, j int) bool { return runs[i].ID > runs[j].ID })
 	last := ""
 	recent := map[string]curatorRecord{}
 	for _, run := range runs {
-		note, err := e.curatorRunNote(ctx, run.ID)
-		if err != nil {
-			return "", nil, err
+		var note curatorRecord
+		if run.Note != "" {
+			if err := json.Unmarshal([]byte(run.Note), &note); err != nil {
+				return "", nil, err
+			}
+		}
+		if note.Material == "" {
+			note.Material = "implementer"
 		}
 		if last == "" {
 			last = note.Material
@@ -190,23 +181,6 @@ func (e *Engine) curatorHistory(ctx context.Context) (string, map[string]curator
 		}
 	}
 	return last, recent, nil
-}
-
-func (e *Engine) curatorRunNote(ctx context.Context, runID int64) (curatorRecord, error) {
-	events, err := e.deps.Store.Events(ctx, runID, "note")
-	if err != nil {
-		return curatorRecord{}, err
-	}
-	for _, event := range events {
-		var note curatorRecord
-		if json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Material != "" || note.Through != 0) {
-			if note.Material == "" {
-				note.Material = "implementer"
-			}
-			return note, nil
-		}
-	}
-	return curatorRecord{Material: "implementer"}, nil
 }
 
 func (e *Engine) curatorDirectory(ctx context.Context, dir, material string) (curatorBatch, error) {
@@ -310,22 +284,13 @@ func digestThrough(text string) (int, error) {
 
 // A curate row is outside the Task attempt lifecycle, so close a stopped process's rows even when the Task is already done.
 func (e *Engine) resetCurator(ctx context.Context) error {
-	tasks, _, err := e.graph(ctx)
+	runs, err := e.deps.Store.RunningStageRuns(ctx, "curate")
 	if err != nil {
 		return err
 	}
-	for _, task := range tasks {
-		runs, err := e.deps.Store.OpenRuns(ctx, ref(task))
-		if err != nil {
+	for _, run := range runs {
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil {
 			return err
-		}
-		for _, run := range runs {
-			if run.Stage != "curate" {
-				continue
-			}
-			if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, e.deps.Clock.Now()); err != nil {
-				return err
-			}
 		}
 	}
 	e.shareLessons(ctx)

@@ -188,7 +188,13 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 
 const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals"
 const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
-const taskColumns = taskBaseColumns + ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
+const goalListColumns = "id,title,'',summary,defect_of,seq,'',issue,stopped,priority,related_goals"
+const taskPauseColumn = ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
+const taskColumns = taskBaseColumns + taskPauseColumn
+const taskListPrefix = "goal_id,id,title,'',status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,'',"
+const taskListSuffix = ",compare,reverts,'[]'" + taskPauseColumn
+const taskListColumns = taskListPrefix + "'[]'" + taskListSuffix
+const taskUnfinishedColumns = taskListPrefix + "allowed" + taskListSuffix
 const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,id"
 const edgeGraphSQL = "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,from_goal,from_task,to_task"
 
@@ -252,10 +258,10 @@ func readTasks(rows *sql.Rows) ([]graph.Task, error) {
 	return tasks, rows.Err()
 }
 
-// Two statements for every registered Goal; a wake read must not grow with Goal or Task count.
-// Rows keep the per-Goal order callers already concatenated: Tasks by goal_id,id and Edges by goal_id,from_goal,from_task,to_task.
+// Graph uses two statements regardless of Goal or Task count, preserving per-Goal order.
+// Rows omit definitions (spec, brief, allowed, checks); use Task, Tasks or TaskSpecs for definitions.
 func (s *Store) Graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+taskGraphSQL)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskListColumns+taskGraphSQL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query graph tasks: %w", err)
 	}
@@ -263,16 +269,66 @@ func (s *Store) Graph(ctx context.Context) ([]graph.Task, []graph.Edge, error) {
 	if err = errors.Join(err, rows.Close()); err != nil {
 		return nil, nil, err
 	}
-	rows, err = s.db.QueryContext(ctx, edgeGraphSQL)
-	if err != nil {
-		return nil, nil, fmt.Errorf("query graph edges: %w", err)
-	}
-	defer rows.Close()
-	edges, err := readEdges(rows)
+	edges, err := s.GraphEdges(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	return tasks, edges, nil
+}
+
+func (s *Store) GraphEdges(ctx context.Context) ([]graph.Edge, error) {
+	rows, err := s.db.QueryContext(ctx, edgeGraphSQL)
+	if err != nil {
+		return nil, fmt.Errorf("query graph edges: %w", err)
+	}
+	defer rows.Close()
+	return readEdges(rows)
+}
+
+func (s *Store) GoalTasks(ctx context.Context, goals []string) ([]graph.Task, error) {
+	data, err := json.Marshal(goals)
+	if err != nil {
+		return nil, fmt.Errorf("encode goal list: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskListColumns+" FROM tasks WHERE goal_id IN (SELECT value FROM json_each(?)) AND goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id", string(data))
+	if err != nil {
+		return nil, fmt.Errorf("query goal tasks: %w", err)
+	}
+	defer rows.Close()
+	return readTasks(rows)
+}
+
+func (s *Store) UnfinishedTasks(ctx context.Context) ([]graph.Task, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskUnfinishedColumns+` FROM tasks WHERE goal_id NOT IN `+reservedGoals+` AND status<>'done'
+	 AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ') ORDER BY goal_id,id`)
+	if err != nil {
+		return nil, fmt.Errorf("query unfinished tasks: %w", err)
+	}
+	defer rows.Close()
+	return readTasks(rows)
+}
+
+func (s *Store) TaskSpecs(ctx context.Context, refs []graph.TaskRef) (map[string]string, error) {
+	data, err := json.Marshal(refs)
+	if err != nil {
+		return nil, fmt.Errorf("encode task refs: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT t.goal_id,t.id,t.spec FROM json_each(?) r
+	 CROSS JOIN tasks t ON t.goal_id=json_extract(r.value,'$.GoalID') AND t.id=json_extract(r.value,'$.ID')
+	 WHERE t.goal_id NOT IN `+reservedGoals, string(data))
+	if err != nil {
+		return nil, fmt.Errorf("query task specs: %w", err)
+	}
+	defer rows.Close()
+	specs := map[string]string{}
+	for rows.Next() {
+		var goal, id, spec string
+		if err := rows.Scan(&goal, &id, &spec); err != nil {
+			return nil, fmt.Errorf("read task spec: %w", err)
+		}
+		specs[goal+"/"+id] = spec
+	}
+	return specs, rows.Err()
 }
 
 func (s *Store) ApplyTransition(ctx context.Context, ref graph.TaskRef, tr graph.Transition, now time.Time) (err error) {
@@ -435,8 +491,17 @@ func attemptResetOwned(ctx context.Context, tx *sql.Tx, run Run) (bool, error) {
 	return true, nil
 }
 
+// Goals omits spec and design; use Goal(id) or GoalCard for one Goal's definition.
 func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id NOT IN "+reservedGoals+" ORDER BY id")
+	return s.goalList(ctx, "1")
+}
+
+func (s *Store) DefectGoals(ctx context.Context) ([]graph.Goal, error) {
+	return s.goalList(ctx, "defect_of<>''")
+}
+
+func (s *Store) goalList(ctx context.Context, where string) ([]graph.Goal, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+goalListColumns+" FROM goals WHERE id NOT IN "+reservedGoals+" AND "+where+" ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("query goals: %w", err)
 	}

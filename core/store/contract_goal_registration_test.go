@@ -133,6 +133,9 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := addTasks(t, s)
+	if _, err := s.db.Exec("UPDATE goals SET design='registered design' WHERE id='g'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -156,8 +159,17 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 4, RelatedGoals: []string{}}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Seq: 4, RelatedGoals: []string{}}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
+	}
+	checkRegisteredGoalDefinition(t, s)
+}
+
+func checkRegisteredGoalDefinition(t *testing.T, s *Store) {
+	goal, err := s.Goal(t.Context(), "g")
+	card, _, _, cardErr := s.GoalCard(t.Context(), "g")
+	if err != nil || cardErr != nil || goal.Spec != "spec" || goal.Design != "registered design" || !reflect.DeepEqual(goal, card) {
+		t.Fatalf("Goal definitions: %+v %+v %v %v", goal, card, err, cardErr)
 	}
 }
 

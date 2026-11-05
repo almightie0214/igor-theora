@@ -493,7 +493,6 @@ func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal
 	if err != nil {
 		return "", err
 	}
-	known := make(map[taskKey]bool)
 	warnings, err := e.designDraftWarnings(ctx, chat, goal.ID)
 	if err != nil {
 		return "", err
@@ -506,13 +505,20 @@ func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal
 				warnings += fmt.Sprintf("\nwarning: Goal %s is already registered and cannot be updated by a draft", goal.ID)
 			}
 		}
-		tasks, err := e.deps.Store.Tasks(ctx, g.ID)
-		if err != nil {
-			return "", err
+	}
+	var sources []string
+	for _, edge := range edges {
+		if edge.FromGoal != goal.ID && !slices.Contains(sources, edge.FromGoal) {
+			sources = append(sources, edge.FromGoal)
 		}
-		for _, task := range tasks {
-			known[taskKey{g.ID, task.ID}] = true
-		}
+	}
+	tasks, err := e.deps.Store.GoalTasks(ctx, sources)
+	if err != nil {
+		return "", err
+	}
+	known := make(map[taskKey]bool, len(tasks))
+	for _, task := range tasks {
+		known[taskKey{task.GoalID, task.ID}] = true
 	}
 	seen := make(map[taskKey]bool)
 	for _, edge := range edges {

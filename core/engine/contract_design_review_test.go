@@ -9,12 +9,87 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"maps"
 	"strings"
 	"testing"
 	"testing/synctest"
 )
 
 func caseDesignReviewChanges(t *testing.T) { synctest.Test(t, bubbleCaseDesignReviewChanges) }
+
+func caseDesignListReads(t *testing.T) {
+	baseline := make(map[string]map[string]int64)
+	for _, count := range []int{1, 10} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := designListFixture(t, count)
+				read := installReadCounters(t, f, "goals", "tasks", "task_edges")
+				for _, name := range []string{"review", "warnings", "goals"} {
+					read()
+					checkDesignListRead(t, f, name, count)
+					got := read()
+					t.Logf("%s with %d Goals: %v", name, count, got)
+					if count == 1 {
+						baseline[name] = got
+					} else if !maps.Equal(got, baseline[name]) {
+						t.Errorf("%s reads grew: one Goal %v, ten Goals %v", name, baseline[name], got)
+					}
+					if got["goals"] == 0 || got["tasks"] == 0 || name == "review" && got["task_edges"] == 0 {
+						t.Fatalf("%s counters did not observe required tables: %v", name, got)
+					}
+				}
+			})
+		})
+	}
+}
+
+func designListFixture(t *testing.T, count int) *fixture {
+	tasks := []graph.Task{
+		{ID: "visible", Touches: []string{"elsewhere/"}, Allowed: []string{"core/engine/"}},
+		{ID: "hidden", Touches: []string{"elsewhere/"}},
+		{ID: "global"}, {ID: "finished", Touches: []string{"core/engine/"}},
+	}
+	edges := []graph.Edge{{From: "finished", To: "visible"}, {From: "visible", To: "hidden"}}
+	f := newFixture(t, tasks, edges, "goals", "tasks", "task_edges")
+	for i := 1; i <= count; i++ {
+		id := fmt.Sprintf("g%d", i)
+		if i > 1 {
+			rows := append([]graph.Task(nil), tasks...)
+			for j := range rows {
+				rows[j].GoalID, rows[j].Title, rows[j].Spec, rows[j].Status = id, rows[j].ID, "Implement "+rows[j].ID, graph.Pending
+			}
+			deps := append([]graph.Edge(nil), edges...)
+			for j := range deps {
+				deps[j].GoalID = id
+			}
+			designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "Fixture", Spec: "Goal body"}, rows, deps))
+		}
+		finishBuildTask(f, id, "finished", f.base)
+	}
+	return f
+}
+
+func checkDesignListRead(t *testing.T, f *fixture, name string, count int) {
+	var out strings.Builder
+	switch name {
+	case "review":
+		designOK(t, f.e.designReviewTasks(f.ctx, &out, []string{"core/engine/"}))
+		requireText(t, out.String(), "Implement visible", "Implement global", "deps [g1/finished]", "allowed [core/engine/]")
+		if strings.Contains(out.String(), "Implement hidden") || strings.Contains(out.String(), "Implement finished") {
+			t.Fatal("review included a hidden or completed body", out.String())
+		}
+	case "warnings":
+		edges := []graph.Edge{{GoalID: "draft", FromGoal: "g1", From: "visible", To: "build"}, {GoalID: "draft", FromGoal: "g1", From: "missing", To: "build"}}
+		warning, err := f.e.designWarnings(f.ctx, 0, graph.Goal{ID: "draft"}, edges)
+		designOK(t, err)
+		if warning != "\nwarning: dependency g1/missing is not registered" {
+			t.Fatal(warning)
+		}
+	case "goals":
+		designOK(t, f.e.designGoals(f.ctx, &out))
+		requireText(t, out.String(), "g1 (Fixture)", fmt.Sprintf("g%d (Fixture)", count), "finished:done", "visible:pending")
+	}
+}
 
 func bubbleCaseDesignReviewChanges(t *testing.T) {
 

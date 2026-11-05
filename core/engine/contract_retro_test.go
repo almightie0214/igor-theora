@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -9,10 +10,62 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
 )
+
+func caseRetroGoalsReads(t *testing.T) {
+	var baseline map[string]int64
+	for _, count := range []int{1, 10} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}, {ID: "live"}}, []graph.Edge{{From: "t1", To: "t2"}}, "goals", "tasks")
+				for i := 2; i <= count; i++ {
+					id := fmt.Sprintf("g%d", i)
+					tasks := []graph.Task{{GoalID: id, ID: "t1", Status: graph.ReadyStatus}, {GoalID: id, ID: "t2", Status: graph.Pending}}
+					if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: id}, tasks, []graph.Edge{{GoalID: id, From: "t1", To: "t2"}}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+				f.transition("t1", graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
+				f.transition("live", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+				f.transition("live", graph.Event{Kind: graph.AttemptStarted})
+				if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "live", Attempt: 1, Stage: "implement", StartedAt: f.clock.Now()}); err != nil {
+					t.Fatal(err)
+				}
+				snapshot := installReadCounters(t, f, "goals", "tasks")
+				// Calibrate the device: separate reads must not collapse to one.
+				for range count {
+					if _, err := f.db.Goals(f.ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if got := snapshot()["goals"]; got != int64(count) {
+					t.Fatalf("counter = %d, want %d", got, count)
+				}
+				text, err := f.e.retroGoals(f.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				requireText(t, text, "- g1: Fixture")
+				if got := strings.Count(text, "- "); got != count {
+					t.Fatalf("Goal lines = %d, want %d: %s", got, count, text)
+				}
+				reads := snapshot()
+				if count == 1 {
+					baseline = reads
+				}
+				if !reflect.DeepEqual(reads, baseline) || reads["goals"] != 1 || reads["tasks"] != 1 {
+					t.Fatalf("reads = %v, baseline = %v", reads, baseline)
+				}
+			})
+		})
+	}
+}
 
 func caseRetroWritesCardFiles(t *testing.T) { synctest.Test(t, bubblecaseRetroWritesCardFiles) }
 
@@ -20,7 +73,8 @@ func bubblecaseRetroWritesCardFiles(t *testing.T) {
 
 	f := newRetro(t)
 	card := agent.Card{Title: "대기 줄이기", Problem: "대기가 0분이다", Improvement: "대기를 보인다", Effect: "분을 줄인다", Evidence: []agent.Evidence{{Metric: "tasks_done", Value: 0}}, Proposal: "Task 초안과 테스트"}
-	f.provider.set("retro/retro", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "- g1: Fixture")
 		return response(toolCall("submit_cards", agent.Cards{Cards: []agent.Card{card}})), nil
 	})
 	f.tick()

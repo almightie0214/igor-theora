@@ -83,14 +83,18 @@ func (e *Engine) retroGoals(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	tasks, _, err := e.deps.Store.Graph(ctx)
+	if err != nil {
+		return "", err
+	}
+	byGoal := make(map[string][]graph.Task)
+	for _, task := range tasks {
+		byGoal[task.GoalID] = append(byGoal[task.GoalID], task)
+	}
 	sort.Slice(goals, func(i, j int) bool { return goals[i].Seq > goals[j].Seq })
 	var b strings.Builder
 	for i, g := range goals {
-		tasks, err := e.deps.Store.Tasks(ctx, g.ID)
-		if err != nil {
-			return "", err
-		}
-		if i < 30 || graph.GoalStatus(tasks) != "done" {
+		if i < 30 || graph.GoalStatus(byGoal[g.ID]) != "done" {
 			fmt.Fprintf(&b, "- %s: %s\n", g.ID, g.Title)
 		}
 	}

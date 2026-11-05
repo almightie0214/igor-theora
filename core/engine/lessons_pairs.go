@@ -262,6 +262,10 @@ func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
 }
 
 func (e *Engine) appendDefectLesson(ctx context.Context, goal graph.Goal, pairs map[string]lessonPair) error {
+	goal, err := e.deps.Store.Goal(ctx, goal.ID)
+	if err != nil {
+		return err
+	}
 	goalID, taskID, _ := strings.Cut(goal.DefectOf, "/")
 	task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: goalID, ID: taskID})
 	if err != nil {
