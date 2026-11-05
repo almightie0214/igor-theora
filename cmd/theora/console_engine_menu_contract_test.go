@@ -190,7 +190,7 @@ func caseConsoleEngineSignals(t *testing.T) {
 func caseConsoleEngineObservation(t *testing.T) {
 	t.Run("source-project", caseConsoleHostSource)
 	testHome(t)
-	a, sa, b, sb, id, _, _ := consoleExecutionFixture(t)
+	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
 	root, err := engineRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -199,21 +199,22 @@ func caseConsoleEngineObservation(t *testing.T) {
 	writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), state)
 	var before, after consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &before)
-	var snapshotBefore, snapshotAfter consoleData
-	decodeProjectJSON(t, consoleGet(t, sb, b, "/api/snapshot"), &snapshotBefore)
+	var searchBefore, searchAfter struct {
+		Matches []consoleRow
+		Partial bool
+	}
+	searchPath := "/api/project-search?q=" + urlQuery(filepath.Base(b)) + "&project=" + id
+	decodeProjectJSON(t, consoleGet(t, sa, a, searchPath), &searchBefore)
+	compareEqual(t, searchBefore.Partial, false)
+	compareEqual(t, len(searchBefore.Matches) > 0, true)
 	projects, ok := before.Engines[id]["projects"].([]any)
 	if !ok || len(projects) != 2 || projects[0].(map[string]any)["reason"] != "not a repository" || before.Engines[id]["parent_restart_required"] != true {
 		t.Fatal(before.Engines[id])
 	}
 	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
-	decodeProjectJSON(t, consoleGet(t, sb, b, "/api/snapshot"), &snapshotAfter)
-	if snapshotAfter.Engine["error"] == nil || snapshotAfter.Engine["state"] != nil {
-		t.Fatal("snapshot must retain engine observation error", snapshotAfter.Engine)
-	}
-	compareEqual(t, snapshotAfter.Execution, snapshotBefore.Execution)
-	compareEqual(t, snapshotAfter.Counts, snapshotBefore.Counts)
-	compareEqual(t, snapshotAfter.Tasks, snapshotBefore.Tasks)
-	compareEqual(t, snapshotAfter.Goals, snapshotBefore.Goals)
+	decodeProjectJSON(t, consoleGet(t, sa, a, searchPath), &searchAfter)
+	compareEqual(t, searchAfter.Partial, false)
+	compareEqual(t, searchAfter.Matches, searchBefore.Matches)
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &after)
 	if after.Partial || after.Engines[id]["error"] == nil || after.Engines[id]["state"] != nil {
 		t.Fatal("engine observation must retain its error without hiding readable project data", after.Partial, after.Engines[id])
@@ -229,7 +230,7 @@ func caseConsoleEngineObservation(t *testing.T) {
 
 func caseConsoleSwitchHeldObservation(t *testing.T) {
 	testHome(t)
-	a, sa, b, sb, _, _, _ := consoleExecutionFixture(t)
+	a, sa, b, sb, id, _, _ := consoleExecutionFixture(t)
 	root, err := engineRoot()
 	designOK(t, err)
 	statePath := filepath.Join(b, ".theora", "data", "run.state")
@@ -256,12 +257,10 @@ func caseConsoleSwitchHeldObservation(t *testing.T) {
 			other, err := consoleSnapshot(t.Context(), sa, a)
 			designOK(t, err)
 			checkConsoleSwitchWaits(t, other.Tasks, "", false)
-			var wire consoleData
-			decodeProjectJSON(t, consoleGet(t, sb, b, "/api/snapshot"), &wire)
-			checkConsoleSwitchWaits(t, wire.Tasks, "", enabled)
-			if _, exists := wire.Engine["switch_held"]; exists {
-				t.Fatal("internal switch_held exposed", wire.Engine)
-			}
+			var search struct{ Matches []consoleRow }
+			searchPath := "/api/project-search?q=" + urlQuery(filepath.Base(b)) + "&project=" + id
+			decodeProjectJSON(t, consoleGet(t, sa, a, searchPath), &search)
+			checkConsoleSwitchWaits(t, search.Matches, id, enabled)
 			var list consoleProjectData
 			decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &list)
 			for _, row := range list.Engines {
