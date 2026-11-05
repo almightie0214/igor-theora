@@ -118,7 +118,7 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 			source.Error, d.Partial = err.Error(), true
 			continue
 		}
-		engine := consoleEngineView(ctx, source.Path)
+		engine := consoleEngineView(source.Path)
 		consoleSwitchWaits(tasks, engine)
 		delete(engine, "touch_waits")
 		delete(engine, "switch_held")

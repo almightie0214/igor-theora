@@ -274,7 +274,7 @@ func caseConsoleSwitchHeldObservation(t *testing.T) {
 		})
 	}
 	writeTestFile(t, statePath, `{"switch_held":{}}`)
-	row := consoleEngineView(t.Context(), b)
+	row := consoleEngineView(b)
 	if message, _ := row["error"].(string); !strings.Contains(message, "decode switch_held") {
 		t.Fatal("invalid switch_held must retain observation error", row)
 	}

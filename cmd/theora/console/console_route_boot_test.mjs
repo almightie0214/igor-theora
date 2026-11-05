@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,document,$,requests,baseFor,apiOverrides,projects,goals,snapshot} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,document,$,requests,baseFor,apiOverrides,projects,goals,snapshot,dispatch} from './console_dom_fixture.mjs';
 
 const emit=(kind,value)=>run(`events.handlers.${kind}({data:${JSON.stringify(JSON.stringify(value))}})`);
 const quietBoot=path=>boot('http://fixture.invalid'+path,undefined,false,null,null,false);
@@ -63,3 +63,43 @@ assert.equal(run('state.baseDrawn'),true);assert.equal(reads().length,count+4);
 late({projects});await flush();
 assert.equal(reads().length,count+4,'late cancelled boot response caused another read');
 console.log('PASS failed and cancelled initial reads are consumed; next draw retries once and late cancelled reply does not redraw');
+
+// Initial reads belong to a visible stream, not to the lifetime of the page.
+apiOverrides.clear();
+for(const phase of ['hidden boot','before base','pending first draw']) {
+ let oldProjects,oldQuotas,pending;
+ const staleProjects=structuredClone(projects),staleQuotas=[{key:'stale'}];
+ apiOverrides.set('/api/projects',new Promise(resolve=>oldProjects=resolve));
+ apiOverrides.set('/api/quotas',new Promise(resolve=>oldQuotas=resolve));
+ const start=reads().length;
+ boot('http://fixture.invalid/projects',undefined,phase==='hidden boot',null,null,false);
+ if(phase==='hidden boot') {
+  assert.equal(run('events'),null);
+  assert.equal(reads().length,start,'hidden boot must not start initial GETs');
+ } else {
+  assert.equal(reads().length,start+2);
+  if(phase==='pending first draw'){pending=emit('base',{sources:[baseFor('A')]});await flush();}
+  else {oldProjects({projects:staleProjects});oldQuotas(staleQuotas);await flush();}
+  document.hidden=true;dispatch('visibilitychange',{});
+  assert.equal(run('events'),null);
+ }
+ const freshProjects=[...structuredClone(projects),{id:'C',name:'Visible registration '+phase,path:'/isolated/C',current:false}];
+ const freshQuotas=[{key:'visible-'+phase}];
+ apiOverrides.set('/api/projects',{projects:freshProjects,engines:{A:snapshot.engine},execution:{}});
+ apiOverrides.set('/api/quotas',freshQuotas);
+ const resume=reads().length;
+ document.hidden=false;dispatch('visibilitychange',{});
+ assert.ok(run('events'));
+ assert.equal(reads().length,resume+2,'first visible connection needs one fresh GET pair');
+ await emit('base',{sources:[baseFor('A')]});await flush();
+ assert.equal(reads().length,resume+2,'visible base repeated initial GETs');
+ assert.match($('project-list').textContent,new RegExp('Visible registration '+phase));
+ assert.equal(run('state.quotas[0].key'),freshQuotas[0].key);
+ assert.ok(run('projectStreams.has("C")'),'fresh registration must receive a source stream');
+ oldProjects({projects:staleProjects});oldQuotas(staleQuotas);await pending;await flush();
+ assert.match($('project-list').textContent,new RegExp('Visible registration '+phase));
+ assert.equal(run('state.quotas[0].key'),freshQuotas[0].key,'abandoned first read overwrote visible limits');
+ assert.equal(reads().length,resume+2,'late abandoned reads caused extra GETs');
+}
+apiOverrides.clear();
+console.log('PASS hidden startup, hide-before-base and hide-during-first-read: no hidden boot GET, fresh visible pair once, late abandoned registration/limits discarded');
