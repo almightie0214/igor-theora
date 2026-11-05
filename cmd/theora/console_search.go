@@ -24,7 +24,7 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 		return nil, consoleInvalid("a nonempty UTF-8 search query is required"), 400
 	}
 	// Match internal text, then send only the list projection used by the board.
-	data, err := consoleReadProjects(r.Context(), project, url.Values{"project": {query.Get("project")}}, true)
+	data, err := consoleReadProjects(r.Context(), project, url.Values{"project": {query.Get("project")}}, true, consoleProjectTasks)
 	if err == nil {
 		err = r.Context().Err()
 	}

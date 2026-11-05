@@ -41,9 +41,7 @@ type consoleProjectData struct {
 	RegistryError string                 `json:"registry_error,omitempty"`
 	Counts        map[string]int         `json:"counts"`
 	Goals         []consoleRow           `json:"goals"`
-	Tasks         []consoleRow           `json:"tasks"`
 	GoalTasks     []consoleRow           `json:"goal_tasks"`
-	GraphSources  []consoleRow           `json:"graph_sources"`
 	Done          []consoleRow           `json:"-"`
 	History       map[string]consoleRow  `json:"-"`
 }
@@ -53,11 +51,20 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 	if err != nil {
 		return nil, consoleInvalid("invalid project query encoding"), 400
 	}
-	query, err = consoleProjectQuery(query, r.URL.Path == "/api/project-done")
+	kind := consoleProjectsOnly
+	if r.URL.Path == "/api/project-board" {
+		kind = consoleProjectHeads
+	} else if r.URL.Path == "/api/project-done" {
+		kind = consoleProjectTasks
+	}
+	if kind == consoleProjectHeads && (len(query) != 1 || len(query["project"]) != 1 || query.Get("project") == "") {
+		return nil, consoleInvalid("project is required; no other arguments are allowed"), 400
+	}
+	query, err = consoleProjectQuery(query, kind == consoleProjectTasks)
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
-	data, err := consoleReadProjects(r.Context(), project, query, query.Get("q") != "")
+	data, err := consoleReadProjects(r.Context(), project, query, query.Get("q") != "", kind)
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
@@ -67,7 +74,13 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 	if r.URL.Path == "/api/project-done" {
 		return consoleProjectDonePage(data, query), nil, 200
 	}
-	return consoleProjectList(data), nil, 200
+	selected := query.Get("project")
+	for _, source := range data.Projects {
+		if source.ID == selected && source.Error != "" {
+			return nil, fmt.Errorf("read project board: %s", source.Error), 500
+		}
+	}
+	return consoleRow{"goals": data.Goals, "execution": map[string]consoleRow{selected: data.Execution[selected]}}, nil, 200
 }
 
 func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
@@ -97,10 +110,18 @@ func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
 	return query, nil
 }
 
-func consoleReadProjects(ctx context.Context, project string, query url.Values, needSpecs bool) (consoleProjectData, error) {
+type consoleProjectReadKind int
+
+const (
+	consoleProjectsOnly consoleProjectReadKind = iota
+	consoleProjectHeads
+	consoleProjectTasks
+)
+
+func consoleReadProjects(ctx context.Context, project string, query url.Values, needSpecs bool, kind consoleProjectReadKind) (consoleProjectData, error) {
 	sources := consoleProjectSources(project)
 	d := consoleProjectData{Projects: sources.Sources, Execution: map[string]consoleRow{}, Engines: map[string]consoleRow{}, RegistryError: sources.Error, Partial: sources.Error != "",
-		Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}, Done: []consoleRow{}}
+		Counts: consoleProjectCounts(), Goals: []consoleRow{}, GoalTasks: []consoleRow{}, Done: []consoleRow{}}
 	selected := query.Get("project")
 	if selected != "" {
 		if _, err := sources.resolve(selected); err != nil {
@@ -113,7 +134,8 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values, 
 			d.Partial = true
 			continue
 		}
-		goals, tasks, execution, err := consoleProjectRows(ctx, sources, *source, needSpecs && (selected == "" || source.ID == selected))
+		readRows := kind != consoleProjectsOnly && (selected == "" || source.ID == selected)
+		goals, tasks, execution, err := consoleProjectRows(ctx, sources, *source, readRows, needSpecs)
 		if err != nil {
 			source.Error, d.Partial = err.Error(), true
 			continue
@@ -124,31 +146,37 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values, 
 		delete(engine, "switch_held")
 		d.Engines[source.ID] = engine
 		d.Execution[source.ID] = execution
-		source.Counts = consoleProjectCounts()
-		if selected == "" || source.ID == selected {
-			consoleProjectBoard(&d, *source, goals, tasks, query.Get("q"))
+		if !readRows {
+			continue
 		}
-		// Project list progress is independent of the selected search scope.
-		board := consoleData{Counts: source.Counts, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}}
-		open, closed := consoleProjectGoals(goals)
-		consoleBoardRows(&board, tasks, open, closed)
+		if kind == consoleProjectHeads {
+			d.Goals = append(d.Goals, goals...)
+		} else {
+			consoleProjectResults(&d, *source, goals, tasks, query.Get("q"))
+		}
 	}
 	return d, nil
 }
 
-func consoleProjectRows(ctx context.Context, sources consoleProjects, source consoleProjectSource, needSpecs bool) ([]consoleRow, []consoleRow, consoleRow, error) {
+func consoleProjectRows(ctx context.Context, sources consoleProjects, source consoleProjectSource, readRows, needSpecs bool) ([]consoleRow, []consoleRow, consoleRow, error) {
 	s, err := sources.open(source.ID)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	var view consoleRow
-	for attempt := 0; attempt < 3; attempt++ {
-		view, err = consoleExecutionSnapshot(ctx, s, source.ID)
-		if !errors.Is(err, store.ErrExecutionGeneration) {
-			break
+	view := consoleRow{"goals": []consoleRow{}, "tasks": []consoleRow{}}
+	if readRows {
+		for attempt := 0; attempt < 3; attempt++ {
+			view, err = consoleExecutionSnapshot(ctx, s, source.ID)
+			if !errors.Is(err, store.ErrExecutionGeneration) {
+				break
+			}
 		}
+	} else {
+		var control store.ExecutionControl
+		control, err = s.ExecutionControl(ctx)
+		view["execution"] = consoleExecutionControl(control)
 	}
-	if err == nil && needSpecs {
+	if err == nil && readRows && needSpecs {
 		err = consoleTaskSpecs(ctx, s, view["tasks"].([]consoleRow))
 	}
 	err = errors.Join(err, s.Close())
@@ -210,33 +238,23 @@ func consoleProjectHistory(d *consoleProjectData, source string, goals, all []co
 	}
 }
 
-func consoleProjectBoard(d *consoleProjectData, source consoleProjectSource, goals, all []consoleRow, search string) {
+func consoleProjectResults(d *consoleProjectData, source consoleProjectSource, goals, all []consoleRow, search string) {
 	consoleProjectHistory(d, source.ID, goals, all)
-	matched, tasks := map[string]bool{}, []consoleRow{}
+	tasks := []consoleRow{}
 	q := strings.ToLower(search)
 	for _, t := range all {
 		text := fmt.Sprint(t["project_name"], " ", t["goal"], " ", t["goal_title"], " ", t["id"], " ", t["title"], " ", t["spec"])
 		if strings.Contains(strings.ToLower(text), q) {
 			tasks = append(tasks, t)
-			matched[t["goal"].(string)] = true
 			if t["status"] == graph.Done {
 				d.Done = append(d.Done, t)
 			}
 			d.GoalTasks = append(d.GoalTasks, t)
 		}
 	}
-	for _, g := range goals {
-		if q == "" || matched[g["id"].(string)] {
-			d.Goals = append(d.Goals, g)
-		}
-	}
 	board := consoleData{Counts: consoleProjectCounts(), Tasks: []consoleRow{}, GraphTasks: []consoleRow{}}
 	open, closed := consoleProjectGoals(goals)
 	consoleBoardRows(&board, tasks, open, closed)
-	board.GraphTasks = consoleGraphSources(board.Tasks, board.GraphTasks, all)
-	consoleDepths(board.Tasks, board.GraphTasks)
-	d.Tasks = append(d.Tasks, board.Tasks...)
-	d.GraphSources = append(d.GraphSources, consoleRow{"project": source.ID, "tasks": board.Tasks, "graph_tasks": board.GraphTasks})
 	for status, count := range board.Counts {
 		d.Counts[status] += count
 	}

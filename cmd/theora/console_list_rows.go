@@ -25,17 +25,3 @@ func consoleSnapshotList(data consoleData) consoleData {
 	data.GraphTasks = consoleListRows(data.GraphTasks)
 	return data
 }
-
-func consoleProjectList(data consoleProjectData) consoleProjectData {
-	data.Tasks = consoleListRows(data.Tasks)
-	data.GoalTasks = consoleListRows(data.GoalTasks)
-	sources := make([]consoleRow, 0, len(data.GraphSources))
-	for _, source := range data.GraphSources {
-		row := maps.Clone(source)
-		row["tasks"] = consoleListRows(source["tasks"].([]consoleRow))
-		row["graph_tasks"] = consoleListRows(source["graph_tasks"].([]consoleRow))
-		sources = append(sources, row)
-	}
-	data.GraphSources = sources
-	return data
-}

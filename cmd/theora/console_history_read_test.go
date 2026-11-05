@@ -187,10 +187,10 @@ func checkHistoryStored(t *testing.T, ctx context.Context, db *sql.DB, last stri
 }
 
 func checkHistoryBefore(t *testing.T, s *store.Store, project, last string, total int) {
-	var board consoleProjectData
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-board"), &board)
+	var search struct{ Matches []consoleRow }
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q="+url.QueryEscape(last)), &search)
 	found := false
-	for _, row := range board.GoalTasks {
+	for _, row := range search.Matches {
 		if row["id"] == last {
 			found = true
 			compareEqual(t, []any{row["status"], row["updated_at"]}, []any{"running", historyA})

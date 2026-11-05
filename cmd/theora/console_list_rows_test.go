@@ -77,7 +77,7 @@ func checkListTasks(t *testing.T, value any, want map[string]map[string]any, sou
 func checkConsoleListRead(t *testing.T) {
 	project, s := seedListProject(t)
 	want := listTaskMetadata(t, s)
-	paths := []string{"/api/snapshot", "/api/project-board", "/api/project-board?q=body-only-needle", "/api/project-done?q=body-only-needle", "/api/project-done?view=tasks&q=body-only-needle", "/api/done?q=body-only-needle"}
+	paths := []string{"/api/snapshot", "/api/project-search?q=body-only-needle", "/api/project-done?q=body-only-needle", "/api/project-done?view=tasks&q=body-only-needle", "/api/done?q=body-only-needle"}
 	before := map[string]string{}
 	for _, path := range paths {
 		raw := consoleGet(t, s, project, path)

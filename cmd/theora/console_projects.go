@@ -62,15 +62,14 @@ func projectInspectAPI(r *http.Request) (any, error, int) {
 }
 
 type consoleProjectSource struct {
-	ID      string         `json:"id"`
-	Name    string         `json:"name"`
-	Prefix  string         `json:"prefix"`
-	Path    string         `json:"path"`
-	Branch  string         `json:"branch"`
-	Current bool           `json:"current"`
-	Error   string         `json:"error,omitempty"`
-	Busy    string         `json:"busy,omitempty"`
-	Counts  map[string]int `json:"counts,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Prefix  string `json:"prefix"`
+	Path    string `json:"path"`
+	Branch  string `json:"branch"`
+	Current bool   `json:"current"`
+	Error   string `json:"error,omitempty"`
+	Busy    string `json:"busy,omitempty"`
 }
 
 type consoleProjects struct {

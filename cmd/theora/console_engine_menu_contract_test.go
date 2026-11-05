@@ -190,7 +190,7 @@ func caseConsoleEngineSignals(t *testing.T) {
 func caseConsoleEngineObservation(t *testing.T) {
 	t.Run("source-project", caseConsoleHostSource)
 	testHome(t)
-	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
+	a, sa, b, sb, id, _, _ := consoleExecutionFixture(t)
 	root, err := engineRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -198,35 +198,38 @@ func caseConsoleEngineObservation(t *testing.T) {
 	state := `{"projects":[{"name":"unopened","path":"missing","status":"unavailable","reason":"not a repository"},{"name":"departing","path":"removed","status":"leaving","reason":"worker pending"}],"parent_restart_required":true}`
 	writeTestFile(t, filepath.Join(root, ".theora", "data", "run.state"), state)
 	var before, after consoleProjectData
-	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &before)
+	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &before)
+	var snapshotBefore, snapshotAfter consoleData
+	decodeProjectJSON(t, consoleGet(t, sb, b, "/api/snapshot"), &snapshotBefore)
 	projects, ok := before.Engines[id]["projects"].([]any)
 	if !ok || len(projects) != 2 || projects[0].(map[string]any)["reason"] != "not a repository" || before.Engines[id]["parent_restart_required"] != true {
 		t.Fatal(before.Engines[id])
 	}
 	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
-	for _, path := range []string{"/api/project-board", "/api/projects"} {
-		decodeProjectJSON(t, consoleGet(t, sa, a, path), &after)
-		if after.Partial || after.Engines[id]["error"] == nil || after.Engines[id]["state"] != nil {
-			t.Fatal("engine observation must retain its error without hiding readable project data", after.Partial, after.Engines[id])
-		}
-		for _, project := range after.Projects {
-			if project.Error != "" {
-				t.Fatal(project)
-			}
-		}
-		compareEqual(t, after.Execution, before.Execution)
-		if path == "/api/project-board" {
-			compareEqual(t, after.Counts, before.Counts)
-			compareEqual(t, after.Tasks, before.Tasks)
-			compareEqual(t, after.Goals, before.Goals)
+	decodeProjectJSON(t, consoleGet(t, sb, b, "/api/snapshot"), &snapshotAfter)
+	if snapshotAfter.Engine["error"] == nil || snapshotAfter.Engine["state"] != nil {
+		t.Fatal("snapshot must retain engine observation error", snapshotAfter.Engine)
+	}
+	compareEqual(t, snapshotAfter.Execution, snapshotBefore.Execution)
+	compareEqual(t, snapshotAfter.Counts, snapshotBefore.Counts)
+	compareEqual(t, snapshotAfter.Tasks, snapshotBefore.Tasks)
+	compareEqual(t, snapshotAfter.Goals, snapshotBefore.Goals)
+	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &after)
+	if after.Partial || after.Engines[id]["error"] == nil || after.Engines[id]["state"] != nil {
+		t.Fatal("engine observation must retain its error without hiding readable project data", after.Partial, after.Engines[id])
+	}
+	for _, project := range after.Projects {
+		if project.Error != "" {
+			t.Fatal(project)
 		}
 	}
+	compareEqual(t, after.Execution, before.Execution)
 	t.Run("switch-held", caseConsoleSwitchHeldObservation)
 }
 
 func caseConsoleSwitchHeldObservation(t *testing.T) {
 	testHome(t)
-	a, sa, b, sb, id, _, _ := consoleExecutionFixture(t)
+	a, sa, b, sb, _, _, _ := consoleExecutionFixture(t)
 	root, err := engineRoot()
 	designOK(t, err)
 	statePath := filepath.Join(b, ".theora", "data", "run.state")
@@ -253,24 +256,19 @@ func caseConsoleSwitchHeldObservation(t *testing.T) {
 			other, err := consoleSnapshot(t.Context(), sa, a)
 			designOK(t, err)
 			checkConsoleSwitchWaits(t, other.Tasks, "", false)
-			var board consoleProjectData
-			decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &board)
-			checkConsoleSwitchWaits(t, board.Tasks, id, enabled)
-			checkConsoleSwitchWaits(t, board.GoalTasks, id, enabled)
-			for _, row := range board.Engines {
+			var wire consoleData
+			decodeProjectJSON(t, consoleGet(t, sb, b, "/api/snapshot"), &wire)
+			checkConsoleSwitchWaits(t, wire.Tasks, "", enabled)
+			if _, exists := wire.Engine["switch_held"]; exists {
+				t.Fatal("internal switch_held exposed", wire.Engine)
+			}
+			var list consoleProjectData
+			decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &list)
+			for _, row := range list.Engines {
 				if _, exists := row["switch_held"]; exists {
 					t.Fatal("internal switch_held exposed", row)
 				}
 			}
-			graphRows := []consoleRow{}
-			for _, source := range board.GraphSources {
-				for _, key := range []string{"tasks", "graph_tasks"} {
-					for _, row := range source[key].([]any) {
-						graphRows = append(graphRows, consoleRow(row.(map[string]any)))
-					}
-				}
-			}
-			checkConsoleSwitchWaits(t, graphRows, id, enabled)
 		})
 	}
 	writeTestFile(t, statePath, `{"switch_held":{}}`)
