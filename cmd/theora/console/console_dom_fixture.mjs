@@ -244,7 +244,8 @@ async function fetch(path,options={}){
  if(url.pathname==='/api/project-search') {
   const q=url.searchParams.get('q'),project=url.searchParams.get('project');
   const matches=rows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,V.taskLabel(t),t.id,t.spec].join(' ').toLowerCase().includes(q.toLowerCase())).map(({spec,touches,...t})=>t);
-  return response({q,matches,projects,partial,registry_error:partial?'fixture registry offline':''});
+  const heads=goals.filter(g=>matches.some(t=>t.project===g.project&&t.goal===g.id)).map(({summary,tasks,spec,design,...g})=>g);
+  return response({q,matches,goals:heads,projects,partial,registry_error:partial?'fixture registry offline':''});
  }
  if(url.pathname==='/api/project-board'){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';

@@ -47,7 +47,8 @@ function rebuildBoard() {
   const results=search?.result?.matches.filter(t=>t.project===p.id)||[];
   const all=mergeRows(results,rich).map(row), q=state.query.toLowerCase();
   const matched=screen==='projects'?all:all.filter(t=>V.taskMatches(t,q));
-  const goals=(view.goals||[]).map(g=>({...g,project:p.id,project_name:p.name,execution:control}));
+  const heads=[...(view.goals||[]),...(search?.result?.goals||[]).filter(g=>g.project===p.id && !view.goals?.some(base=>base.id===g.id))];
+  const goals=heads.map(g=>({...g,project:p.id,project_name:p.name,execution:control}));
   const closed=new Set(goals.filter(g=>g.closed).map(g=>g.id));
   const tasks=matched.filter(t=>t.status!=='done' && !closed.has(t.goal));
   data.rows.push(...matched);data.tasks.push(...tasks);

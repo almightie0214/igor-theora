@@ -22,8 +22,49 @@ func TestScreenQueries(t *testing.T) {
 		{"ScreenRunsHeaders", checkScreenRunsHeaders},
 		{"ScreenReadCanceled", checkScreenReadCanceled},
 		{"TaskTitles", checkScreenTaskTitles},
+		{"GoalTitles", checkScreenGoalTitles},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkScreenGoalTitles(t *testing.T) {
+	s := newStore(t)
+	addTasks(t, s)
+	ctx := t.Context()
+	if err := s.AddGoal(ctx, graph.Goal{ID: "h", Title: "other", Summary: "not a title", Spec: "spec"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Goal(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Goal(ctx, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		ids  []string
+		want map[string]GoalTitle
+	}{
+		{"nil", nil, map[string]GoalTitle{}},
+		{"empty", []string{}, map[string]GoalTitle{}},
+		{"missing", []string{"missing"}, map[string]GoalTitle{}},
+		{"selected", []string{"h", "h", "missing"}, map[string]GoalTitle{"h": {Seq: other.Seq, Title: "other"}}},
+		{"multiple", []string{"h", "g"}, map[string]GoalTitle{"g": {Seq: first.Seq, Title: "goal"}, "h": {Seq: other.Seq, Title: "other"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := s.GoalTitles(ctx, tc.ids)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("titles=%+v err=%v want=%+v", got, err, tc.want)
+			}
+		})
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.GoalTitles(canceled, []string{"g"}); err == nil {
+		t.Fatal("canceled goal title read succeeded")
 	}
 }
 

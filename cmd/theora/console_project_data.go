@@ -149,9 +149,8 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values, 
 		if !readRows {
 			continue
 		}
-		if kind == consoleProjectHeads {
-			d.Goals = append(d.Goals, goals...)
-		} else {
+		d.Goals = append(d.Goals, goals...)
+		if kind == consoleProjectTasks {
 			consoleProjectResults(&d, *source, goals, tasks, query.Get("q"))
 		}
 	}
@@ -190,6 +189,17 @@ func consoleProjectRows(ctx context.Context, sources consoleProjects, source con
 		}
 	}
 	return goals, tasks, view["execution"].(consoleRow), nil
+}
+
+// Board headers do not display the Goal summary.
+func consoleBoardGoal(row consoleRow) consoleRow {
+	goal := consoleRow{}
+	for key, value := range row {
+		if key != "summary" {
+			goal[key] = value
+		}
+	}
+	return goal
 }
 
 func consoleProjectCounts() map[string]int {

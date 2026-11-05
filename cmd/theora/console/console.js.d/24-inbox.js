@@ -147,7 +147,8 @@ async function submitRetroStart(form) {
   const card=inboxItems().find(n=>n.project===form.source&&n.kind==='retro'&&n.id===form.card);
   if(!card)throw new Error(t("카드가 더 이상 열려 있지 않습니다."));
   form.busy=true;state.writeBusy=true;retroStartControls(form);$('retro-start-error').textContent='';
-  const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}],model:{...form.model}},card.project);
+  const detail=await get(sourcePath('/api/retro-card/'+encodeURIComponent(card.id),card.project));
+  const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:detail.source}],model:{...form.model}},card.project);
   if(result.status!==200)throw new Error(result.error||t("설계 상담을 열지 못했습니다."));
   form.dialog.close();await navigate('/design/'+result.chat+'?source='+encodeURIComponent(card.project));
  }catch(error){if(form.dialog.open)$('retro-start-error').textContent=error.message;else fail(error);}

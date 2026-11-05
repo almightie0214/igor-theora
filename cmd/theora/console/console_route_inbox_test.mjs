@@ -186,8 +186,10 @@ async function checkProjectInbox() {
  const task={kind:'blocked',key:'same-task',goal:'g',task:'t',text:'needs attention'};
  const retro={kind:'retro',key:'same-retro',id:'same-card',title:'retro'};
  const ready={kind:'design_ready',key:'same-ready',chat:1,goal:'new-goal',revision:3,title:'ready'};
- snapshot.inbox=[task,{...retro,source:'Alpha card'},ready];
- sourceInboxes.set('B',[{...task},{...retro,source:'Beta card'},{...ready}]);
+ snapshot.inbox=[task,{...retro},ready];
+ sourceInboxes.set('B',[{...task},{...retro},{...ready}]);
+ apiOverrides.set('/api/retro-card/same-card?project=A',{id:retro.id,source:'Alpha card'});
+ apiOverrides.set('/api/retro-card/same-card?project=B',{id:retro.id,source:'Beta card'});
  await move('/design?project=A');await push();$('bell').click();
  assert.equal(run('projectStreams.get("B")?.path'),'/events?project=B','inbox source disconnected outside the board');
  assert.match($('inbox').textContent,/Alpha/);assert.match($('inbox').textContent,/Beta/);
@@ -207,6 +209,9 @@ async function checkProjectInbox() {
  apiOverrides.set('/design/send',{chat:9});bAction('design-chat').click();await flush();
  document.querySelector('[data-action="retro-start-submit"]').click();await flush();apiOverrides.delete('/api/settings');
  const chatWrite=writes.at(-1);assert.equal(chatWrite.url.pathname,'/design/send');assert.equal(chatWrite.url.searchParams.get('project'),'B');
+ assert.ok(requests.includes('/api/retro-card/same-card?project=B'));
+ assert.ok(!requests.includes('/api/retro-card/same-card?project=A'));
+ apiOverrides.delete('/api/retro-card/same-card?project=A');apiOverrides.delete('/api/retro-card/same-card?project=B');
  assert.deepEqual(JSON.parse(chatWrite.options.body).attachments,[{name:'same-card.md',mime:'text/plain',data:'Beta card'}]);
  assert.equal(location.pathname,'/design/9');assert.equal(location.searchParams.get('source'),'B');apiOverrides.delete('/design/send');
  $('bell').click();

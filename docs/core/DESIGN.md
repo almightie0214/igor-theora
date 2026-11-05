@@ -256,13 +256,14 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 출처는 시작 프로젝트와 등록 목록이며 읽기 전용 연결로 읽는다. 쓰기는 `?project=` 출처, 설정·계정은 홈, 엔진 제어는 홈 엔진이 대상이다.
 - 화면 갱신은 `/events` SSE 하나: 처음 `base`(snapshot+cursor)는 첫 화면이 그리는 행만 담고(끝난 Goal의 Task는 선행 출처 말고는 펼칠 때 읽음), git 읽기는 base 뒤에 하고, 이후 `rows`(출처 id는 `source`, `project` 메타데이터를 포함한 snapshot 키별 병합)·`log`(열린 Task만)·`tables`(보이는 패널만 다시 읽으라는 신호). 서버는 출처마다 읽기를 공유하고 커밋 알림을 표 이름으로 묶는다. 시작·정지 응답은 접수일 뿐이고 실제 상태는 SSE rows로만 반영한다.
 - 화면: Task 보드(상태별·Goal별·그래프), Task 상세(로그·개요·결정·Goal), 실행 제어, 작업 이력, 프로젝트, 사용량, 비교, 설정, 사용현황 패널, 받은편지함, 설계 대화(§20).
+- 검색·사용량 응답은 자기 행의 Goal 머리·이름을 싣는다. 검색은 일치한 Task의 Goal 머리만 `summary` 없이 보내고, 사용량은 필터·facet·집계 행과 Task 키에 나온 Goal의 번호·제목만 보낸다. 화면은 base에 없는 검색 Goal 머리를 결과에서 보충하고, 사용량 Goal 이름은 사용량 응답에서 찾는다.
 - UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), 정적 파일은 판본이 맞는 주소(`?v=<ui_page>`, `console.css`는 `?v=<ui_style>`)면 immutable, 그 밖은 `no-cache`와 내용 hash `ETag`로 재검증한다(`lang.js`·HTML·API는 `no-store`). 모듈 판본 주소는 HTML의 import map이 정하고 HTML 응답 CSP는 그 import map 내용의 hash 하나만 더 허용한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다.
 - 숨은 탭·외부 조회는 §16을 따른다.
 
 ## 19. 알림·받은편지함
 
 - 받은편지함은 읽기 면이다. 읽기·숨기기는 Task·질문 상태를 바꾸지 않는다. 모든 프로젝트의 행을 `(project,key)`로 합친다.
-- 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패.
+- 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패. retro 카드 원문은 받은편지함에 싣지 않고 상담 시작 때 `/api/retro-card/<id>?project=`로 그 출처의 열린 카드 하나를 읽는다.
 - 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
 - Web Push는 본문 없는 push(VAPID, HTTPS endpoint, redirect 거부)이며 404·410이면 구독을 지운다. 기기별 journal·위치·baseline은 두지 않는다.
 - Goal issue 사본: 등록·닫기는 gh를 부르지 않는다. 엔진 issue job이 Goal 상태와 사본 상태를 비교해 생성·본문 갱신·병합 리뷰 댓글·닫기(done·goal close)를 보낸다. 한 Goal의 실패는 다른 Goal 전송을 막지 않고, 1분 뒤 다시 시도한다. Goal 종료와 사본 완료는 별개이며 로컬 카드가 정본이다.
