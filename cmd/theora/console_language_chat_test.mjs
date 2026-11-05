@@ -147,7 +147,7 @@ for(const [levels,ko,en,disabled] of [
 console.log('PASS '+code+' shared effort renderer and chat keep the saved value, control availability, and all three capability notices plus empty supported notice');
 
 snapshot.inbox=[
- {kind:'retro',id:'12',key:'retro:12',title:'retro title',text:authored[11],source:'original retro body'},
+ {kind:'retro',id:'12',key:'retro:12',title:'retro title',text:authored[11]},
  {kind:'human_question',chat:8,question_seq:5,key:'human-question:5',title:'T-5'},
  {kind:'design_ready',chat:7,goal:'draft',revision:2,key:'ready:7',title:authored[12],text:authored[11]},
  {kind:'run_request',goal:'g',task:'t',seq:3,key:'request:3',title:'command',argv:'["echo","hello"]',text:authored[9]},
@@ -183,6 +183,7 @@ assert.equal(sendCount(),beforeCancel);assert.equal(dialog.open,true);
 assert.equal($('retro-start-error').textContent,english?'This card is no longer open.':'카드가 더 이상 열려 있지 않습니다.');translated(dialog);
 dialog.querySelector('[data-action="retro-start-cancel"]').click();await flush();
 snapshot.inbox.push(savedRetro);await push();dialog=await openRetro();
+apiOverrides.set('/api/retro-card/12?project=A',{id:'12',source:'original retro body'});
 apiOverrides.set('/design/send',{chat:19});
 apiOverrides.set('/api/design/19',{chat:{id:19,title:'retro 카드 12',model:target},turns:[],drafts:[]});
 const submit=dialog.querySelector('[data-action="retro-start-submit"]');assert.equal(submit.disabled,false);submit.click();await flush();

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -17,8 +18,10 @@ import (
 )
 
 func caseConsoleRetroInbox(t *testing.T) {
-	testHome(t)
+	home := projectHome(t)
 	dir, s := projectStore(t)
+	other, _ := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: other}})
 	source := "status: open\nissue: 9\nsynced:\nnotified:\ngoal:\nreason:\n---\n# 카드 제목\n**문제.** 문제 한 줄\n**개선.** 개선\n**효과.** 효과\n"
 	path := filepath.Join(dir, ".theora", "retro", "cards")
 	writeTestFile(t, filepath.Join(path, "R7.1.md"), source)
@@ -30,9 +33,13 @@ func caseConsoleRetroInbox(t *testing.T) {
 		t.Fatal(d.Inbox, err)
 	}
 	n := d.Inbox[0]
-	if n["kind"] != "retro" || n["id"] != "R7.1" || n["title"] != "카드 제목" || n["text"] != "문제 한 줄" || string(n["source"].([]byte)) != source {
+	if n["kind"] != "retro" || n["id"] != "R7.1" || n["title"] != "카드 제목" || n["text"] != "문제 한 줄" {
 		t.Fatal(n)
 	}
+	if _, present := n["source"]; present {
+		t.Fatal("inbox includes card source", n)
+	}
+	checkRetroCardRead(t, dir, other, s, path, source)
 	link := consoleData{}
 	if err := consoleRetroInbox(&link, dir, "https://github.com/team/repo"); err != nil {
 		t.Fatal(err)
@@ -40,7 +47,38 @@ func caseConsoleRetroInbox(t *testing.T) {
 	if link.Inbox[0]["url"] != "https://github.com/team/repo/issues/9" {
 		t.Fatal(link.Inbox)
 	}
-	checkRetroChatAttachment(t, dir, s, n, source)
+}
+
+func checkRetroCardRead(t *testing.T, dir, other string, s *store.Store, path, source string) {
+	h := designFresh(dir, s)
+	// Read after the snapshot so consultation attaches the current file, not the old inbox copy.
+	source += "\n최신 원문\n"
+	writeTestFile(t, filepath.Join(path, "R7.1.md"), source)
+	current := consoleProjectSources(dir).Sources[0].ID
+	card := designRead(t, h, "/api/retro-card/R7.1?project="+current)
+	data, err := base64.StdEncoding.DecodeString(card["source"].(string))
+	if err != nil || string(data) != source || card["id"] != "R7.1" || len(card) != 2 {
+		t.Fatal(card, err)
+	}
+	checkRetroChatAttachment(t, dir, s, consoleRow(card), source)
+	foreignSource := strings.Replace(source, "최신 원문", "다른 프로젝트 원문", 1)
+	writeTestFile(t, filepath.Join(other, ".theora", "retro", "cards", "R7.1.md"), foreignSource)
+	foreign := consoleProjectSources(dir).Sources[1].ID
+	foreignCard := designRead(t, h, "/api/retro-card/R7.1?project="+foreign)
+	data, err = base64.StdEncoding.DecodeString(foreignCard["source"].(string))
+	if err != nil || string(data) != foreignSource {
+		t.Fatal("wrong card source", foreignCard, err)
+	}
+	for _, id := range []string{"R7.2", "R7.3", "R7.4", "R7.99"} {
+		if out := consoleGetRequest(h, "/api/retro-card/"+id+"?project="+current); out.Code != 404 {
+			t.Fatal(id, out.Code, out.Body)
+		}
+	}
+	writeTestFile(t, filepath.Join(path, "R7.1.md"), strings.Replace(source, "status: open", "status: adopted", 1))
+	if out := consoleGetRequest(h, "/api/retro-card/R7.1"); out.Code != 404 {
+		t.Fatal("closed card remains readable", out.Code, out.Body)
+	}
+	writeTestFile(t, filepath.Join(path, "R7.1.md"), source)
 }
 
 func caseConsoleRetroRunNow(t *testing.T) {

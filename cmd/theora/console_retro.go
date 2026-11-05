@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,38 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func consoleRetroRoutes() []consoleRoute {
+	return []consoleRoute{{match: func(path string) bool {
+		id, ok := strings.CutPrefix(path, "/api/retro-card/")
+		return ok && id != "" && !strings.Contains(id, "/")
+	}, method: http.MethodGet, fetchSite: true, api: func(r *http.Request, _ *store.Store, project string) (any, error, int) {
+		request, id, _, err := consoleDetailRequest(r)
+		if err != nil {
+			return nil, err, http.StatusBadRequest
+		}
+		if request.URL.RawQuery != "" {
+			return nil, consoleInvalid("unexpected detail query parameter"), http.StatusBadRequest
+		}
+		source, err := consoleProjectSources(project).resolve(id)
+		if err != nil {
+			return nil, err, http.StatusBadRequest
+		}
+		if source.Error != "" {
+			return nil, errors.New(source.Error), http.StatusInternalServerError
+		}
+		cards, err := engine.ReadRetroCards(source.Path, nil)
+		if err != nil {
+			return nil, err, http.StatusInternalServerError
+		}
+		for _, card := range cards {
+			if card.ID == strings.TrimPrefix(request.URL.Path, "/api/retro-card/") && card.Status == "open" {
+				return consoleRow{"id": card.ID, "source": card.Source}, nil, http.StatusOK
+			}
+		}
+		return nil, errors.New("not found"), http.StatusNotFound
+	}}}
+}
 
 func consoleRetroWriteRoutes() []consoleRoute {
 	body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
@@ -56,7 +89,7 @@ func consoleRetroInbox(d *consoleData, project, repo string) error {
 				break
 			}
 		}
-		d.Inbox = append(d.Inbox, consoleRow{"kind": "retro", "id": c.ID, "title": c.Title, "text": problem, "url": url, "source": c.Source})
+		d.Inbox = append(d.Inbox, consoleRow{"kind": "retro", "id": c.ID, "title": c.Title, "text": problem, "url": url})
 	}
 	return nil
 }
