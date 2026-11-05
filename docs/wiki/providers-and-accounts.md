@@ -1,5 +1,5 @@
 ---
-description: 지원 provider(Token Harbor 포함)와 인증, 계정 순서·모델 사슬, 자격 거절과 요청 거부의 구분, 요청 재시도·실패 분류, Chat Completions 본문, 사용량 관측, 응답 모델 기록을 설명한다
+description: 지원 provider(Token Harbor 포함)와 인증, 거부된 구독 계정의 같은 key 다시 로그인, 계정 순서·모델 사슬, 자격 거절과 요청 거부의 구분, 요청 재시도·실패 분류, Chat Completions 본문, 사용량 관측, 응답 모델 기록을 설명한다
 ---
 
 # Provider와 계정
@@ -82,6 +82,17 @@ Hive는 Responses 본문 대신 `core/codex/completions.go`의 `completionsBody`
 
 설정의 `계정 추가` dialog는 snapshot의 공급자 목록으로 공급자마다 `구독`·`API` 버튼 한 줄을 그리고, API는 같은 dialog의 키 단계(뒤로·보기 버튼·필드 오류)로 이어진다. 구독 로그인과 서버의 키 확인·저장 계약은 그대로다 ([[console-account-add]]).
 
+## 거부된 구독 계정 다시 로그인
+
+`account-relogin` Goal의 결과다(설계 문서는 저장소에 없고 규칙 정본은 `docs/core/DESIGN.md` §8의 자격 판 `rejected` 항목과 구독 계정 재로그인 항목이다). 자격이 거절돼 `rejected`가 된 구독(OAuth) 계정을 연결을 끊고 다시 추가하는 대신, 그 계정 행에서 같은 key로 다시 로그인한다. 순서·번호·크레딧 설정은 그대로이고 자격 파일 하나만 바뀐다. 화면 쪽 흐름은 [[console-account-add]]의 "거부 계정 다시 로그인" 절에 있다.
+
+- **요청.** `POST /provider/connect`의 본문에 선택 필드 `account`(계정 key, 예: `codex-3`)를 더하면 재로그인이고, 없으면 추가다 (`providerConnect`, `cmd/theora/console_provider.go`). `account`가 있으면 잠금 전에 `subscriptionAccountPath`가 그 key의 자격 파일이 있고 같은 provider의 구독 자격인지 본다. 없는 key·다른 provider의 key·API 키 계정·`../codex` 같은 경로는 400이다 (`checkReloginHTTPSequence`). 서버는 로그인 하나만 허용(`c.login`)하고 시작마다 `loginSeq`를 올려 응답 행에 `seq`를 싣는다. CLI 쪽 `authenticate`/`loginAccount`가 같은 `account` 인자를 받는다 (`cmd/theora/run.go`, `account_login.go`).
+- **교체는 refresh와 같은 파일 잠금 안에서.** `loginAccount`는 로그인 결과를 임시 파일에 받고, `account`가 있으면 `acceptLoggedInAccount`가 `replaceLoggedInAccount`로 보낸다. 이 함수는 `<자격 파일>.lock`을 `codex.LockFile`로 잡은 뒤(refresh·`SetUserAgent`가 쓰는 같은 잠금) 대상이 아직 구독 자격인지 다시 확인하고, 같은 key를 뺀 다른 계정과 같은 신원이면 `account_already_registered: <이름>`으로 거부하며(`duplicateAccount`, `sameAccountIdentity`), 아니면 `fileio.Rename`으로 원자 교체한다. API 키 결과는 재로그인에 쓸 수 없다. `accounts.json`·`.used` 표식·`credits.json`·다른 계정 파일은 건드리지 않는다. 추가 경로의 번호 선점(`claimAccountNumber`)은 재로그인에 쓰이지 않는다 (`checkAccountRelogin`).
+- **진행 중인 refresh와 겹쳐도 새 로그인이 이긴다.** `Auth.refresh`는 토큰 교환 전과 저장 전에 `adoptFileRefresh`로 파일의 현재 판을 보고, 보낸 판과 다르면 자기 결과를 쓰지 않고 파일을 채택한다. `SetUserAgent`도 잠금 안에서 파일을 다시 읽어 최신 판에만 UA를 쓴다 (`core/codex/auth.go`, `cli_version.go`). `checkReloginRefreshLock`은 refresh가 교환 중일 때 재로그인이 잠금을 기다려 공개하고, 잠금 대기 중 취소하면 `context.Canceled`로 끝나며, 뒤늦은 UA 쓰기가 새 자격을 덮지 않는 것을 검사한다.
+- **`rejected`는 자격 판에 묶인다.** `Auth.Revision()`은 API 키·access token·refresh token의 SHA-256이고 공개 프로필·UA 변경에는 변하지 않는다 (`core/codex/auth.go`, `client.go`의 `authValues.revision`). `authRejection`이 거절 오류에 보낸 자격의 판을 `ErrProviderRejected.AuthRevision`으로 붙이고, `accountOutcome`이 이를 `accountState.AuthRevision`(`accounts.state`의 `auth_revision`)에 옮긴다 (`cmd/theora/account_switch.go`, `account_state.go`). 계정 선택(`selectAccount`)은 `replacedRejections`로 현재 파일의 판이 기록과 다른 `rejected`를 풀고(기록하는 선택이면 상태 파일에서 지우고 `login` 신호를 보냄) 그 계정을 다시 후보로 삼는다. 반대로 이전 판이 낸 늦은 거부는 `recordAccountOutcome`이 현재 판과 다르면 저장하지 않아 새 판을 막지 않는다. 기록하지 않는 판정 경로는 `judgeFileRevision`으로 같은 비교만 한다. 그래서 재로그인 뒤 엔진이 자식을 다시 띄우지 않아도 다음 요청이 새 자격으로 간다. `refresh token`만 바뀐 교체도 새 판이다 (`checkRejectionRevision`의 `refreshOnly` 사례). 자격이 바뀌었는데도 거부가 이어지면 새 판의 거부가 다시 기록된다.
+- **토큰 교환 거부의 원인 식별자.** `exchangeTokens`는 거부 응답에서 OAuth `error`가 64자 이하의 소문자·밑줄일 때만 `token exchange rejected (invalid_grant); run theora login`처럼 괄호로 붙인다(`oauthErrorCode`). `error_description`과 토큰은 남기지 않고, 대문자·하이픈·너무 긴 값·없는 값은 식별자 없이 같은 문장이 된다 (`checkResponseAuthRevision`). 이 문장이 콘솔 `rejected` 행의 사유가 된다.
+- **하지 않은 것.** API 키 계정은 재로그인 대상이 아니며(키 교체는 연결 해제 후 추가), `rejected`를 시간으로 풀지 않는다. 포털 세션 재로그인(`provider-portal`)은 별개 경로다. 이 위키 작업에서 테스트를 실행하지 않았고 실제 OAuth 거부 계정을 재로그인한 운영 관찰은 확인하지 못했다.
+
 ## 계정 순서와 모델 사슬
 
 - 계정 순서는 홈 `accounts.json`의 provider별 key 배열이다. 역할 설정은 모델 **목록**이며 요청마다 첫 항목부터, 각 항목 안에서는 계정 순서로 쓸 수 있는 대상을 찾는다 (`fileProvider`, `cmd/theora/account_switch.go`). 앞 항목을 막던 조건이 풀리면 다음 요청은 다시 앞에서 시작한다.
@@ -95,7 +106,7 @@ Hive는 Responses 본문 대신 `core/codex/completions.go`의 `completionsBody`
 
 | 종류 | 타입 | 만들어지는 곳 | 계정 상태 | 최종 실패 |
 | --- | --- | --- | --- | --- |
-| 자격 거절 | `codex.ErrProviderRejected` | 훅이 분류하지 않은 401(API 키는 즉시, OAuth는 refresh 뒤)·403, 로그인 없음·자격 파일 읽기·refresh 실패, `usage_not_included`(`providerCodeError`) | `rejected`, 자식 수명 동안 유지 | `provider_rejected`, 전역 인증 대기 |
+| 자격 거절 | `codex.ErrProviderRejected` | 훅이 분류하지 않은 401(API 키는 즉시, OAuth는 refresh 뒤)·403, 로그인 없음·자격 파일 읽기·refresh 실패, `usage_not_included`(`providerCodeError`) | `rejected`, 거부를 낸 자격 판(`AuthRevision`)이 파일에 남아 있는 동안 유지, 자격 파일이 바뀌면 풀림 | `provider_rejected`, 전역 인증 대기 |
 | 요청 거부 | `codex.ErrRequestRejected` | 훅이 분류하지 않은 나머지 4xx(`Client.rejection`의 마지막 줄), 표에 없는 stream `failed`(코드 없음 포함, `FailedResponseError`) | 저장하지 않음 | `internal_error` |
 
 - `Client.rejection`(`core/codex/client.go`)의 판정 순서는 provider `Reject` 훅 → 400 "model is not supported"(`ErrModelUnsupported`) → 401·403(`ErrProviderRejected`) → 나머지(`ErrRequestRejected`)다.

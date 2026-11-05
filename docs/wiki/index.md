@@ -39,7 +39,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
 - [[push-notifications]] — Telegram을 대신한 기기별 PWA Web Push: 본문 없는 빈 신호와 사건 키 집합(journal·위치 없음), UI 단일 감시(타이머 없음)와 기기별 발신, 구독·만료·취소 경계, 일반 알림만 보이는 서비스 worker, 확인하지 못한 것
 - [[git-and-publishing]] — Git 실행 보호, upstream 게시, 로컬 bare origin, 위키 commit과 Tick 밖 Goal issue 사본 job·hosting 판정
-- [[providers-and-accounts]] — provider와 계정, Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택, 자격 거절(`rejected`·인증 대기)과 요청 거부(`internal_error`)의 구분, 실패·대기
+- [[providers-and-accounts]] — provider와 계정, 거부된 구독 계정의 같은 key 다시 로그인(`rejected`는 자격 판에 묶임), Token Harbor(status 기반 멈춤 분류·확인 헤더), Codex API 공용 포털 잔액·조직 확인과 화면을 볼 때만 하는 한도·프로필 외부 조회, Responses 캐시 식별자, Hive Chat Completions 요청 본문과 도구 인자 JSON 객체 보장, 계정 선택, 자격 거절(`rejected`·인증 대기)과 요청 거부(`internal_error`)의 구분, 실패·대기
 - [[judge-service]] — 판정 방식과 기능별 제한, `usage` 판정 행, PC Jev 월 상한(프로젝트 합산)·90% 경고·설정 저장 경계
 - [[file-replacement]] — `core/fileio`가 파일 교체·한 번 게시·이름 바꾸기·교체 대상 읽기를 Windows 일시 거부(접근 거부·공유 위반)에 견디는 유한 재시도(최대 9회, 대기 합 1.91초)로 모은 구조, 호출부, 임시 파일 정리 결과 규칙, 의존 경계
 - [[config-and-home]] — 홈과 프로젝트 `.theora`, 설정 병합과 기본값, 모르는 키를 거부하는 로드 오류, 역할 상속(reviewer 부모)와 지워진 역할 키, 언어
@@ -58,7 +58,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 - [[console-done-history]] — 작업 이력의 Goal 완료 표시(미완료 완료 수/전체 수, 완료 뒤 시각), 상태·시각 한 SELECT 읽기, Goal별·Task별 열 구성
 - [[console-chat-thread]] — 말풍선 본문, 내용 기반 최대 85% 폭, 내 글의 첨부→본문→메타 한 말풍선 배치(사진 행·파일 행), 하단 시각 왼쪽 본문 복사 버튼(원문 선택·실패 알림·재그리기 포커스), 본문–메타 0·아래 padding 4px, 회전 아이콘 슬롯, 결정·승인 카드의 작성 프레임 폭, 답 속 표 줄바꿈, 답 위 작업 기록 줄, 시각 줄 보내기 아이콘, 대기 글 버튼·상태 아이콘, 요청별 보내기 기록, 두 줄 목록 행
 - [[console-chat-composer]] — PC·비PC 공통 textarea와 중단된 편집 표면의 회수, PC 한 상자 입력부의 한 줄/본문+조작 줄 두 상태(`data-writing`)·작성 프레임·포커스 강조 예외, 프로젝트 선택기 수명, 선 아이콘 보내기/중지와 전송 자리 도넛 게이지, 입력창 위 공통 하단의 280/288 모델 설정과 오른쪽 목록(공급자 머리 띠), 모드 전환 포커스, 비PC 모델 버튼·휴대폰 패널, 스크롤 유지 규칙
-- [[console-account-add]] — 계정 추가 dialog의 공급자별 구독/API 한 줄 선택과 API 키 단계(뒤로·보기·단일 제출·IME·필드 오류·출발 dialog 귀속)
+- [[console-account-add]] — 계정 추가 dialog의 공급자별 구독/API 한 줄 선택과 API 키 단계(뒤로·보기·단일 제출·IME·필드 오류·출발 dialog 귀속), 계정 행의 다시 로그인 버튼·거부 사유 펼침·`seq` 기반 완료 판정
 - [[console-mouse-gestures]] — PC 우클릭 그리기 편집, 열 기능과 실행 예고, 공통 인식기·입력 취소, 앱·브라우저별 로컬 저장과 새로고침 이탈 보호
 - [[console-pull-refresh]] — 휴대폰 본문 맨 위 당김→현재 URL `location.reload()` 한 번, Touch Events 입력 제어기(88px·취소 조건), 언어 변경과 공유하는 `leavePage` 이탈 보호, 대화 미저장 작성값 소유(`storeCompose`·`releaseCompose`·`chatIdle`), 표시
 - [[console-photo-viewer]] — 보낸·작성 중·전송 기록 사진을 화면 안 dialog로 여는 뷰어, 사진 집합 소유권, 확대·핀치·전체화면, 닫기와 정리 경계
