@@ -248,17 +248,19 @@ async function fetch(path,options={}){
   return response({q,matches,goals:heads,projects,partial,registry_error:partial?'fixture registry offline':''});
  }
  if(url.pathname==='/api/project-board'){
-  const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
-  const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
-  const tasks=matched.filter(t=>t.status!=='done');
-  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready'&&!t.execution?.active).length,tasks.filter(t=>t.status==='blocked').length,tasks.filter(t=>t.status==='pending'&&!t.execution?.active).length,tasks.filter(t=>t.execution?.active||t.status==='running').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),partial,registry_error:partial?'fixture registry offline':''};
+  const project=url.searchParams.get('project'),finished=url.searchParams.get('finished')==='1',summary=url.searchParams.get('summary')==='1';
+  const heads=goals.filter(g=>g.project===project && ['done','closed'].includes(g.status)===finished).map(({tasks,spec,design,...g})=>{if(finished && !summary)delete g.summary;return g;});
+  const data=finished?{goals:heads}:{goals:heads,execution:{[project]:executionControls[project]}};
   const captured=structuredClone(data);
   if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
   return response(captured);
  }
  if(url.pathname==='/api/project-done'&&doneRows){const data=donePage(url);if(slow?.sort===url.searchParams.get('sort')){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}return response(data);}
  if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),view:'tasks',groups:[],rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
- if(url.pathname.startsWith('/api/task/'))return response((doneRows||rows).find(t=>t.project===url.searchParams.get('project')&&url.pathname.endsWith('/'+t.goal+'/'+t.id)));
+ if(url.pathname.startsWith('/api/task/')){
+  const task=(doneRows||rows).find(t=>t.project===url.searchParams.get('project')&&url.pathname.endsWith('/'+t.goal+'/'+t.id));
+  return response({...task,goal_summary:goals.find(g=>g.project===task?.project && g.id===task?.goal)?.summary||''});
+ }
  if(url.pathname.startsWith('/api/goal-tasks/')) {
   const project=url.searchParams.get('project'),g=goals.find(g=>g.project===project&&g.id===decodeURIComponent(url.pathname.slice('/api/goal-tasks/'.length)));
   return response({id:g.id,status:g.status,execution:executionControls[project],tasks:g.tasks});
@@ -277,7 +279,9 @@ function sourceRows(id) {
  const open=rows.filter(t=>t.project===id&&!ended.has(t.goal));
  const tasks=open.filter(t=>t.status!=='done'), refs=new Set(tasks.flatMap(t=>(t.before||[]).map(key=>key.includes('/')?key:t.goal+'/'+key)));
  const graph_tasks=rows.filter(t=>t.project===id&&(open.includes(t)&&t.status==='done'||refs.has(t.goal+'/'+t.id)));
- return {tasks,graph_tasks,goals:heads.map(({tasks,spec,design,...g})=>g)};
+ const finishedHeads=heads.filter(g=>ended.has(g.id)).map(({tasks,spec,design,project,project_name,...g})=>g);
+ const finished={goals:finishedHeads.length,done:finishedHeads.reduce((n,g)=>n+g.done,0),total:finishedHeads.reduce((n,g)=>n+g.total,0),rev:JSON.stringify(finishedHeads)};
+ return {tasks,graph_tasks,finished,goals:heads.filter(g=>!ended.has(g.id)).map(({tasks,spec,design,...g})=>g)};
 }
 function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,current:p.current,snapshot:{...snapshot,project:{id,name:p.name,path:p.path,prefix:p.prefix,branch:p.branch||(p.current?snapshot.project.branch:undefined),repo:p.repo??snapshot.project.repo},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],...sourceRows(id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
 async function push(){

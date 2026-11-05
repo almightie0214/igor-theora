@@ -6,9 +6,6 @@ function revealDetail() {
  panel.scrollTop=0;
  if(panelRange().width<900)$('detail-back').focus({preventScroll:true});
 }
-function taskGoal() {
- return state.goal || boardData()?.goals?.find(g=>g.id===state.task?.goal && g.project===state.source) || {};
-}
 function paintGoal() {
  if(!state.goal)return;
  const box=$('goal-data');if(!box)return;
@@ -132,7 +129,7 @@ async function openTask(key,changeURL=true,opener=null,decision='') {
   compose.addEventListener('toggle',()=>remember('compose',String(compose.open)));
   task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.related?.forEach(t=>t.project=state.source);
   restoreDraft($('task-message'));bindCompose($('task-message'));
-  state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});syncPolling();$('detail-overview').innerHTML=V.taskOverview(task,taskGoal());taskFacts(task);detailTab(state.detailTab);await loadLog();
+  state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});syncPolling();$('detail-overview').innerHTML=V.taskOverview(task);taskFacts(task);detailTab(state.detailTab);await loadLog();
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
@@ -161,7 +158,7 @@ async function refreshTask(snapshotSerial) {
  if(serial!==state.detailSerial||snapshotSerial!==state.serial||!$('detail-facts')||!acceptExecution(state.source,task.execution_control))return;
  task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.related?.forEach(t=>t.project=state.source);
  state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});taskFacts(task);paintGoal();
- const data=$('overview-data'), html=V.taskOverviewData(task,taskGoal());
+ const data=$('overview-data'), html=V.taskOverviewData(task);
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
 

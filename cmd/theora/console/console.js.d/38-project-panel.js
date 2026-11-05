@@ -1,3 +1,7 @@
+function retryProjectHeads(project) {
+ const entry=finishedEntries.get(project);
+ if(entry?.error && !entry.loading)entry.error='';
+}
 function paintPagePanel() {
  const project=screen==='projects' && state.projectOpen, priority=priorityPanelShown();
  const panel=$('page-detail'), body=$('page-detail-body'), heading=$('page-detail-heading');
@@ -8,7 +12,11 @@ function paintPagePanel() {
  if(priority){heading.replaceChildren();paintPriority();}
  else {
   const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));
-  const data=p?{...d,project:{...(p.current?state.snapshot.project:{}),...p,repo:sourceViews.get(p.id)?.project?.repo},goals:(d.goals||[]).filter(g=>g.project===p.id),engine:sourceEngine(p.id)}:state.snapshot;
+  if(project && !panel.hidden && p && state.projectTab==='goals')readFinishedHeads(p.id,true);
+  const heads=p?finishedHeads(p.id,true):null, entry=p?finishedEntries.get(p.id):null;
+  const data=p?{...d,project:{...(p.current?state.snapshot.project:{}),...p,repo:sourceViews.get(p.id)?.project?.repo},
+   goals:[...(d.goals||[]).filter(g=>g.project===p.id && !['done','closed'].includes(g.status)),...(heads?.rows||[])],
+   finished:p.finished,finished_heads:heads,finished_state:entry?.rev===p.finished?.rev?entry:null,engine:sourceEngine(p.id)}:state.snapshot;
   const expanded=new Set(heading.dataset.projectHead===data.project?.id?[...panel.querySelectorAll('[data-detail-read][aria-expanded=true]')].map(node=>node.dataset.detailRead):[]);
   keepFocus(panel,()=>{
    body.innerHTML=project?V.projectPanel(data,state.projectTab):'';body.priorityHTML=null;
@@ -25,7 +33,7 @@ function paintPagePanel() {
 }
 function openProjectPanel(button) {
  clearTaskDetail(false);
- state.projectDetail=button.dataset.project;state.projectOpen=true;
+ state.projectDetail=button.dataset.project;state.projectOpen=true;retryProjectHeads(state.projectDetail);
  if(projectEntry)projectOpener=button;
  else {captureListPlace();projectOpener=button;projectEntry=true;address(location.pathname+location.search,'push');}
  paintPagePanel();

@@ -217,8 +217,14 @@ func checkSearchFinishedHeads(t *testing.T) {
 	compareEqual(t, []any{goal["id"], goal["seq"], goal["title"], goal["status"], goal["done"], goal["total"]}, []any{"finished", float64(stored.Seq), "Goal finished", "done", float64(1), float64(1)})
 	// Search projection must not mutate the summary-bearing headers used by other readers.
 	var board consoleProjectData
-	decodeProjectJSON(t, consoleGet(t, s, a, "/api/project-board?project="+consoleProjectSources(a).Sources[0].ID), &board)
-	compareEqual(t, board.Goals[0]["summary"], "private summary")
+	decodeProjectJSON(t, consoleGet(t, s, a, "/api/project-board?project="+consoleProjectSources(a).Sources[0].ID+"&finished=1&summary=1"), &board)
+	var summary any
+	for _, head := range board.Goals {
+		if head["id"] == "finished" {
+			summary = head["summary"]
+		}
+	}
+	compareEqual(t, summary, "private summary")
 }
 
 func checkSearchQueryErrors(t *testing.T, h http.Handler, path, id string) {

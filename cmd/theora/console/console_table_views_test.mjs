@@ -68,7 +68,9 @@ function frame(table,cols,boundary) {
 }
 const projects=[{id:'p1',name:'First',path:'/first',current:true,counts:{running:1200,pending:1,ready:2}},{id:'p2',name:'Second',path:'/second',counts:{running:900,pending:3,ready:4}}];
 const goals=[{id:'g1',project:'p1',seq:1,title:'Done',status:'done',total:10,done:1},{id:'g2',project:'p2',seq:2,title:'Pending',status:'pending',total:2,done:2}];
-let table=draw(V.projects({projects,goals}),'projects');
+projects[0].finished={goals:1,total:10,done:1,rev:'finished'};
+let table=draw(V.projects({projects,goals:goals.filter(g=>g.status!=='done')}),'projects');
+assert.match(values(table,'progress')[0],/전체 10 \/ 완료 1/);
 frame(table,['project','path','progress','engine','running','pending','detail'],'path');
 assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['프로젝트','경로','진행','엔진','실행','대기','상세']);
 assert.deepEqual(table.querySelectorAll('a').map(a=>a.getAttribute('href')),['/tasks?project=p1','/tasks?project=p2']);
@@ -78,7 +80,7 @@ click(table,'progress');assert.match(values(table,'project')[0],/First/);
 click(table,'progress');assert.match(values(table,'project')[0],/Second/);
 assert.ok(rows(table).every(row=>Number.isFinite(Number(row.querySelector('[data-col="progress"]').getAttribute('data-sort-value')))));
 const panelGoals=goals.map(g=>({...g,project:'p1',first_task:g.id==='g1'?'t1':''}));
-const panel=()=>V.projectPanel({project:projects[0],goals:panelGoals,engine:{state:'stopped'}});
+const panel=()=>V.projectPanel({project:projects[0],goals:panelGoals,finished:projects[0].finished,finished_heads:{rows:panelGoals.filter(g=>g.status==='done')},engine:{state:'stopped'}});
 table=draw(panel(),'project-goals');
 frame(table,['goal','status','progress'],'goal');
 assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['Goal','상태','진행']);

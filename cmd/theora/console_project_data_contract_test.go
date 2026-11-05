@@ -51,6 +51,7 @@ func caseConsoleProjectData(t *testing.T) {
 	t.Run("HistoryCompletionSummary", checkHistoryCompletionSummary)
 	t.Run("ActiveHumanQuestions", checkProjectHumanQuestions)
 	t.Run("Search", checkConsoleSearch)
+	t.Run("FinishedHeads", checkProjectFinishedDone)
 }
 
 func checkProjectHumanQuestions(t *testing.T) {
@@ -168,7 +169,7 @@ func checkProjectIssueWarning(t *testing.T, sa *store.Store, a string, number in
 	for _, tc := range []struct {
 		path  string
 		count int
-	}{{"/api/snapshot", 1}, {"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID, 1}} {
+	}{{"/api/snapshot", 0}, {"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&finished=1", 1}} {
 		var data struct {
 			Goals []consoleRow
 		}
@@ -208,8 +209,10 @@ func checkProjectBoardSources(t *testing.T, s *store.Store, project string, sour
 		var fields map[string]json.RawMessage
 		decodeProjectJSON(t, raw, &fields)
 		compareEqual(t, len(fields), 2)
-		compareEqual(t, []any{fields["goals"] != nil, fields["execution"] != nil, len(board.Goals), len(board.Execution), board.Execution[source.ID]["available"]}, []any{true, true, 3, 1, true})
+		compareEqual(t, []any{fields["goals"] != nil, fields["execution"] != nil, len(board.Goals), len(board.Execution), board.Execution[source.ID]["available"]}, []any{true, true, 1, 1, true})
 		checkProjectGoalOrigins(t, board.Goals, source.ID)
+		compareEqual(t, board.Goals[0]["id"], "g")
+		checkProjectFinishedHeads(t, s, project, source.ID)
 	}
 	var snapshot consoleData
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/snapshot"), &snapshot)
@@ -221,6 +224,60 @@ func checkProjectBoardSources(t *testing.T, s *store.Store, project string, sour
 		graphKeys[row["goal"].(string)+"/"+row["id"].(string)] = true
 	}
 	compareEqual(t, graphKeys, map[string]bool{"old/t": true, "g/done": true})
+}
+
+func checkProjectFinishedDone(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: "done", Title: "Finished", Summary: "Finished summary"}, []graph.Task{{GoalID: "done", ID: "t", Status: graph.ReadyStatus}}, nil))
+	finishProjectTask(t, s, "done", "t", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	source := consoleProjectSources(project).Sources[0].ID
+	for _, suffix := range []string{"", "&finished=1", "&finished=1&summary=1"} {
+		var data consoleProjectData
+		decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-board?project="+source+suffix), &data)
+		if suffix == "" {
+			compareEqual(t, len(data.Goals), 0)
+			continue
+		}
+		compareEqual(t, len(data.Goals), 1)
+		compareEqual(t, []any{data.Goals[0]["id"], data.Goals[0]["status"]}, []any{"done", "done"})
+		_, summary := data.Goals[0]["summary"]
+		compareEqual(t, summary, strings.Contains(suffix, "summary"))
+	}
+}
+
+func checkProjectFinishedHeads(t *testing.T, s *store.Store, project, source string) {
+	for _, summary := range []bool{false, true} {
+		query := "/api/project-board?project=" + source + "&finished=1"
+		if summary {
+			query += "&summary=1"
+		}
+		var data map[string]json.RawMessage
+		decodeProjectJSON(t, consoleGet(t, s, project, query), &data)
+		compareEqual(t, len(data), 1)
+		var goals []consoleRow
+		compareEqual(t, json.Unmarshal(data["goals"], &goals), nil)
+		compareEqual(t, len(goals), 2)
+		seen := map[string]bool{}
+		for _, goal := range goals {
+			id := goal["id"].(string)
+			seen[id] = true
+			compareEqual(t, goal["project"], source)
+			compareEqual(t, goal["status"], "closed")
+			_, present := goal["summary"]
+			compareEqual(t, present, summary)
+			if summary {
+				compareEqual(t, goal["summary"], "Summary "+id)
+			}
+		}
+		compareEqual(t, seen, map[string]bool{"old": true, "closed": true})
+	}
+	for _, id := range []string{"g", "closed"} {
+		var task consoleRow
+		decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/"+id+"/t?project="+source), &task)
+		compareEqual(t, task["brief"], nil)
+		compareEqual(t, task["goal_summary"], "Summary "+id)
+	}
 }
 
 func checkProjectListShape(t *testing.T, raw string) {
@@ -319,7 +376,7 @@ func checkProjectGoalOrigins(t *testing.T, goals []consoleRow, id string) {
 			}
 		}
 	}
-	if count != 3 {
+	if count != 1 {
 		t.Fatalf("Goal provenance %s: %d", id, count)
 	}
 }
@@ -374,7 +431,7 @@ func checkProjectProjectionFailure(t *testing.T, home, a, b string, sa *store.St
 	compareEqual(t, []any{list.Partial, len(list.Projects), list.Projects[1].Error, len(list.Execution), len(list.Engines)}, []any{false, 2, "", 2, 2})
 	var board consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board?project="+sources[0].ID), &board)
-	compareEqual(t, len(board.Goals), 4)
+	compareEqual(t, len(board.Goals), 1)
 	h := uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1")
 	bad := decisionRequest(h, "GET", "/api/project-board?project="+sources[1].ID, "localhost:1234", nil)
 	compareEqual(t, bad.Code, 500)
@@ -403,6 +460,12 @@ func checkProjectQueryErrors(t *testing.T, a, b string, sa *store.Store) {
 		"/api/project-done?goal=source/g&goal=bad", "/api/project-done?q=a&q=b",
 		"/api/project-done?project=unknown", "/api/projects?project=a&project=b",
 		"/api/project-board?q=%zz", "/api/project-done?page=9999999999999999999999999",
+		"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&summary=1",
+		"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&finished=0",
+		"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&finished=",
+		"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&finished=1&finished=1",
+		"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&finished=1&summary=0",
+		"/api/project-board?project=" + consoleProjectSources(a).Sources[0].ID + "&finished=1&summary=1&summary=1",
 	} {
 		r := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
@@ -442,7 +505,7 @@ func seedProjectBoard(t *testing.T, s *store.Store, variant int) {
 		if goal == "closed" {
 			tasks = append(tasks, graph.Task{GoalID: goal, ID: "left", Title: "remaining", Status: graph.ReadyStatus})
 		}
-		compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: goal, Title: "Same Goal"}, tasks, edges), nil)
+		compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: goal, Title: "Same Goal", Summary: "Summary " + goal}, tasks, edges), nil)
 		if goal != "old" {
 			id := "t"
 			if goal == "g" {

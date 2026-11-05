@@ -77,6 +77,13 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	if err != nil {
 		return nil, err
 	}
+	goalSummary := ""
+	for _, goal := range view["goals"].([]consoleRow) {
+		if goal["id"] == ref.GoalID {
+			goalSummary = goal["summary"].(string)
+			break
+		}
+	}
 	tasks := view["tasks"].([]consoleRow)
 	runs, err := s.Runs(ctx, ref, nil)
 	if err != nil {
@@ -94,6 +101,7 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
 			task["spec"] = stored.Spec
+			task["goal_summary"] = goalSummary
 			task["brief"] = nil
 			if stored.Brief != "" {
 				task["brief"] = json.RawMessage(stored.Brief)

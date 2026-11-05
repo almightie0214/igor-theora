@@ -60,7 +60,10 @@ function paintColumnFilter() {
  } else {
   const d=boardData(), rows=boardScreen()==='board'?d.tasks:(d.rows||[...d.tasks,...(d.graph_tasks||[])]);
   if(boardScreen()==='goals' && menu.column==='status') {
-   for(const goal of d.goals)for(const [key,count] of goalStatusCounts(goal,rows)) {
+   for(const goal of d.goals.filter(g=>state.query || !['done','closed'].includes(g.status)))for(const [key,count] of goalStatusCounts(goal,rows)) {
+    const item=options.get(key)||[key,V.statusName(key),0];item[2]+=count;options.set(key,item);
+   }
+   if(!state.query)for(const finished of Object.values(d.finished||{}))for(const [key,count] of [['done',finished.done],['blocked',finished.total-finished.done]]) {
     const item=options.get(key)||[key,V.statusName(key),0];item[2]+=count;options.set(key,item);
    }
   } else for(const t of rows.filter(t=>V.taskMatches(t,state.query.toLowerCase()) && columnMatches(t,menu.column))) {

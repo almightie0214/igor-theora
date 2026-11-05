@@ -69,10 +69,44 @@ func checkScreenFirstRows(t *testing.T) {
 	var snapshot map[string]any
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/snapshot"), &snapshot)
 	checkFirstScreenSnapshot(t, snapshot)
-	base := nextScreen(t, openScreen(t, screenSignals(ctx, project), project, ""))
+	signals := screenSignals(ctx, project)
+	events := openScreen(t, signals, project, "")
+	base := nextScreen(t, events)
 	compareEqual(t, base.event, "base")
 	view := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
 	checkFirstScreenSnapshot(t, view)
+	finished := view["finished"].(map[string]any)
+	checkScreenFinishedRevision(t, signals, events, project, finished["rev"].(string))
+}
+
+func checkScreenFinishedRevision(t *testing.T, signals *consoleSignals, events <-chan screenWire, project, rev string) {
+	db := compareDB(t, project)
+	compareSQL(t, db, "UPDATE tasks SET title='Changed open Task' WHERE goal_id='open'")
+	signals.change(project, []string{"tasks"})
+	openRows := screenFind(t, screenBatch(t, events), "rows").data
+	compareEqual(t, openRows["finished"], nil)
+	for _, sql := range []string{
+		"UPDATE goals SET title='Changed finished' WHERE id='done'",
+		"UPDATE goals SET summary='Changed summary' WHERE id='closed'",
+		"UPDATE goals SET issue=42 WHERE id='done'",
+		"UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='open'",
+	} {
+		compareSQL(t, db, sql)
+		signals.change(project, []string{"tasks", "goals"})
+		rows := screenFind(t, screenBatch(t, events), "rows").data
+		finished := rows["finished"].(map[string]any)
+		if len(finished) != 4 || finished["rev"] == rev || finished["rev"] == "" {
+			t.Fatal("finished header change did not publish a complete new revision", rows)
+		}
+		rev = finished["rev"].(string)
+	}
+	compareSQL(t, db, "UPDATE tasks SET title='Only task title' WHERE goal_id='done'")
+	signals.change(project, []string{"tasks"})
+	for _, row := range screenBatch(t, events) {
+		if row.event == "rows" && row.data["finished"] != nil {
+			t.Fatal("Task-only edit changed finished revision", row)
+		}
+	}
 }
 
 func checkFirstScreenSnapshot(t *testing.T, view map[string]any) {
@@ -94,18 +128,13 @@ func checkFirstScreenSnapshot(t *testing.T, view map[string]any) {
 	}
 	compareEqual(t, keys, map[string]bool{"open/t": true, "done/a": true})
 	goals := view["goals"].([]any)
-	compareEqual(t, len(goals), 4)
-	for _, raw := range goals {
-		goal := raw.(map[string]any)
-		first, status := "a", goal["id"].(string)
-		switch status {
-		case "open":
-			first = "t"
-		case "empty":
-			first, status = "", "done"
-		}
-		compareEqual(t, goal["first_task"], first)
-		compareEqual(t, goal["status"], status)
+	compareEqual(t, len(goals), 1)
+	goal := goals[0].(map[string]any)
+	compareEqual(t, []any{goal["id"], goal["first_task"], goal["status"]}, []any{"open", "t", "open"})
+	finished := view["finished"].(map[string]any)
+	compareEqual(t, []any{finished["goals"], finished["done"], finished["total"], len(finished)}, []any{float64(3), float64(3), float64(6), 4})
+	if rev, ok := finished["rev"].(string); !ok || len(rev) != 64 {
+		t.Fatal("missing finished digest", finished)
 	}
 }
 

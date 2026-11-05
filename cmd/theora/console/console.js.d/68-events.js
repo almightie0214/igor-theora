@@ -50,7 +50,11 @@ document.addEventListener('click',event=>{
  if(event.target.closest('[data-page-close]')){closeProjectPanel();return;}
  const goalLink=event.target.closest('[data-goal-open]');if(goalLink){state.detailTab='goal';openTask(goalLink.dataset.goalOpen);return;}
  const project=event.target.closest('[data-project]');if(project){openProjectPanel(project);return;}
- const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
+ const projectTab=event.target.closest('[data-project-tab]');if(projectTab){
+  state.projectTab=projectTab.dataset.projectTab;
+  if(state.projectTab==='goals')retryProjectHeads(state.projectDetail||currentProject());
+  paintPagePanel();return;
+ }
  
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
  const sort=event.target.closest('[data-sort]');

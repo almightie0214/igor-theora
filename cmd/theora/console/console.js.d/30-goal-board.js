@@ -11,15 +11,16 @@ function goalBoard() {
  if(projectGroups()) {
   for(const project of state.projects) {
    const goals=matchingGoals(d.goals.filter(g=>g.project===project.id),d.rows||all,matches);
-   if(!goals.length)continue;
-   const folded=state.boardProjectFolds.has(project.id), count=state.query || hasColumnFilter()?goals.length:goals.filter(g=>!['done','closed'].includes(g.status)).length;
+   const ended=finishedBand(d,goals,'@finished/'+project.id,project.id);
+   if(!goals.length && !ended.count)continue;
+   const folded=state.boardProjectFolds.has(project.id), count=state.query?goals.length:hasColumnFilter()?(ended.count==='—'?'—':goals.length):goals.filter(g=>!['done','closed'].includes(g.status)).length;
    html+=V.projectGroup(project,count,folded,V.columnCount('goals'));
-   if(!folded)html+=goalSections(d,goals,all,matches,'@finished/'+project.id);
+   if(!folded)html+=goalSections(d,goals,all,matches,'@finished/'+project.id,project.id);
   }
  } else html=goalSections(d,matchingGoals(d.goals,d.rows||all,matches),all,matches);
  const body=$('goal-board').querySelector('tbody');
  const filtered=q || hasColumnFilter();
- $('goal-empty').hidden=matchingGoals(d.goals,d.rows||all,matches).length>0;
+ $('goal-empty').hidden=matchingGoals(d.goals,d.rows||all,matches).length>0 || !!finishedBand(d,d.goals,'@finished','',false).count;
  if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(filtered?t('일치하는 Task가 없습니다.'):t('열린 Goal이 없습니다.'),filtered?'filter':'projects');
  paintBoardHead();
  if(html!==state.goalBoardHTML) {
@@ -45,12 +46,33 @@ function matchingGoals(goals,rows,matches) {
  const selected=boardOrder().filters.status;
  return goals.filter(g=>[...goalStatusCounts(g,rows)].some(([status,n])=>n>0 && (!selected.size || selected.has(status))));
 }
-function goalSections(d,goals,all,matches,key='@finished') {
+function finishedBand(d,goals,key='@finished',project='',read=true) {
+ const expanded=state.goalFolds.get(key)===false, filtered=hasColumnFilter();
+ if(state.query)return {count:goals.filter(g=>['done','closed'].includes(g.status)).length};
+ const selected=boardOrder().filters.status;
+ if(filtered && !selected.has('done') && !selected.has('blocked'))return {count:0};
+ let count=0,loading=false,error=false;
+ for(const [id,finished] of Object.entries(d.finished||{})) {
+  if(project && project!==id || !finished?.goals)continue;
+  const visible=!projectGroups() || !state.boardProjectFolds.has(id);
+  if(read && visible && (expanded || filtered))readFinishedHeads(id);
+  const entry=finishedEntries.get(id), ready=finishedHeads(id);
+  count+=filtered?(ready?matchingGoals(ready.rows.map(g=>({...g,project:id})),[],()=>true).length:finished.goals):finished.goals;
+  loading ||= !ready;error ||= entry?.rev===finished.rev && !!entry.error;
+ }
+ return {count:filtered && loading?'—':count,loading,error};
+}
+function goalSections(d,goals,all,matches,key='@finished',project='') {
+ const band=finishedBand(d,goals,key,project);
  const finished=goals.filter(g=>['done','closed'].includes(g.status)), expanded=state.goalFolds.get(key)===false;
  const open=goals.filter(g=>!['done','closed'].includes(g.status));let html='';
  if(boardOrder().sort==='id'){open.sort(compareGoals);finished.sort(compareGoals);}
  for(let g of [...open,null,...(expanded?finished:[])]) {
-  if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded,key);continue;}
+  if(!g){
+   if(band.count)html+=V.finishedGoals(band.count,!expanded,key);
+   if(band.count && expanded && band.loading)html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${band.error?t('불러오지 못함 — 다시 펼치세요'):t('불러오는 중…')}</td></tr>`;
+   continue;
+  }
   const priority=priorityCurrent(g.project).findIndex(item=>item.id===g.id)+1;
   g={...g,priority,priority_busy:!!state.priorities.get(g.project)?.busy,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
   const ended=['done','closed'].includes(g.status), folded=goalFold(g);
@@ -172,6 +194,9 @@ function toggleGoalGroup(id) {
  const g=boardData().goals.find(g=>V.goalKey(g)===id);
  const folded=id.startsWith('@finished')?state.goalFolds.get(id)!==false:goalFold(g);
  state.goalFolds.set(id,!folded);
+ if(folded && id.startsWith('@finished'))for(const [project,entry] of finishedEntries) {
+  if((id==='@finished' || id==='@finished/'+project) && entry.error)entry.error='';
+ }
  if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id);
  goalBoard();
 }

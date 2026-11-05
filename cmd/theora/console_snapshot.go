@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -30,6 +31,7 @@ type consoleData struct {
 	Counts        map[string]int  `json:"counts"`
 	Providers     []consoleRow    `json:"providers"`
 	Goals         []consoleRow    `json:"goals"`
+	Finished      consoleRow      `json:"finished"`
 	Tasks         []consoleRow    `json:"tasks"`
 	GraphTasks    []consoleRow    `json:"graph_tasks"`
 	Inbox         []consoleRow    `json:"inbox"`
@@ -80,14 +82,12 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	consoleTaskWaits(tasks, d.Engine)
 	delete(d.Engine, "touch_waits") // internal inputs; public observations belong to Task rows
 	delete(d.Engine, "switch_held")
-	consoleGoalWaitsFor(goals, tasks)
-	d.Goals = goals
-	closed, open := map[string]bool{}, map[string]bool{}
-	for _, g := range goals {
-		id := g["id"].(string)
-		closed[id] = g["closed"].(bool)
-		open[id] = g["status"] != "done" && g["status"] != "closed"
+	d.Goals, d.Finished, err = consoleScreenGoals(goals)
+	if err != nil {
+		return d, err
 	}
+	consoleGoalWaitsFor(goals, tasks)
+	open, closed := consoleProjectGoals(goals)
 	consoleBoardRows(&d, tasks, open, closed)
 	d.GraphTasks = consoleGraphSources(d.Tasks, d.GraphTasks, tasks)
 	consoleDepths(d.Tasks, d.GraphTasks)
@@ -105,6 +105,26 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 		return d, err
 	}
 	return d, consoleExecutionUnchanged(ctx, s, control)
+}
+
+// Hash the complete finished headers before adding screen-only waits or source metadata.
+func consoleScreenGoals(goals []consoleRow) ([]consoleRow, consoleRow, error) {
+	open, finished := []consoleRow{}, []consoleRow{}
+	done, total := 0, 0
+	for _, goal := range goals {
+		if goal["status"] != "done" && goal["status"] != "closed" {
+			open = append(open, goal)
+			continue
+		}
+		finished = append(finished, goal)
+		done += goal["done"].(int)
+		total += goal["total"].(int)
+	}
+	data, err := json.Marshal(finished)
+	if err != nil {
+		return nil, nil, err
+	}
+	return open, consoleRow{"goals": len(finished), "done": done, "total": total, "rev": fmt.Sprintf("%x", sha256.Sum256(data))}, nil
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {

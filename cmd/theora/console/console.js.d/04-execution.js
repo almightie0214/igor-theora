@@ -26,6 +26,8 @@ function projectOperations() {
 }
 function paintProjects() {
  const d=boardData(), data={...d,projects:d.projects.map(p=>({...p,execution_ui:bulkTarget('project',p.id)}))};
+ const goalCount=d.goals.filter(g=>!['done','closed'].includes(g.status)).length+Object.values(d.finished||{}).reduce((n,f)=>n+(f?.goals||0),0);
+ $('page-summary').textContent=t('프로젝트 {0} · Goal {1} · 실행 {2} · 대기 {3}',state.projects.length,goalCount,d.counts.running,d.counts.pending+d.counts.ready);
  const html=V.projects(data);
  // Row more menus are applied after render. Compare the source, not that processed DOM.
  if(state.projectsHTML===html && $('content').querySelector('.project-table'))return;

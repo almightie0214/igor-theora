@@ -19,14 +19,14 @@ async function checkDetail() {
  assert.match(overview.textContent,/theora\/g\/t\/a0/);assert.match(overview.textContent,/Goal 최종 검토/);
  assert.deepEqual(overview.querySelectorAll('[data-task]').map(n=>n.dataset.task),['A/g/before','A/g/after']);
  assert.equal(overview.querySelector('[data-action="goal-close"]'),null);
- for(const goal of [{summary:'Summary fallback'},{title:'Title fallback'},{}]) {
-  const root=new Element();root.innerHTML=V.taskOverviewData({...rows[0],brief:null},goal);
-  assert.equal(root.querySelectorAll('.task-brief td')[0].textContent,goal.summary||goal.title||rows[0].goal_title);
+ for(const goal_summary of ['Summary fallback','']) {
+  const root=new Element();root.innerHTML=V.taskOverviewData({...rows[0],brief:null,goal_summary});
+  assert.equal(root.querySelectorAll('.task-brief td')[0].textContent,goal_summary||rows[0].goal_title);
   assert.equal(root.querySelectorAll('.task-brief td')[1].textContent,rows[0].title);
   assert.equal(root.querySelectorAll('.task-brief td')[2].textContent,'spec 원문 참고');
  }
  const escaped=new Element(),odd={...rows[0],id:hostile,goal:hostile,title:hostile,goal_title:hostile,spec:hostile,touches:[hostile],merged_commit:hostile,before:[hostile],after:[],related:[]};
- for(const markup of [V.taskOverviewData(odd,{}),V.detailFacts(odd),V.taskRow(odd,[odd]),V.goalTaskRow(odd,[odd]),V.doneTable({view:'tasks',rows:[odd],groups:[],page:1,total:1})]) {
+ for(const markup of [V.taskOverviewData(odd),V.detailFacts(odd),V.taskRow(odd,[odd]),V.goalTaskRow(odd,[odd]),V.doneTable({view:'tasks',rows:[odd],groups:[],page:1,total:1})]) {
   escaped.innerHTML=markup;assert.equal(escaped.querySelector('script'),null);assert.equal(escaped.querySelector('[onmouseover]'),null);assert.ok(escaped.textContent.includes(hostile));
  }
  for(const url of ['https://example.invalid/?q=" onmouseover="bad','http://example.invalid/','javascript:bad','data:text/html,bad']) {
@@ -35,7 +35,7 @@ async function checkDetail() {
   const link=escaped.querySelector('a');assert.equal(!!link,url.startsWith('https:'));if(link){assert.equal(link.getAttribute('href'),url);assert.equal(link.getAttribute('rel'),'noopener noreferrer');}
  }
  escaped.innerHTML=V.doneTable({view:'tasks',rows:[odd],groups:[],page:1,total:1});assert.equal(escaped.querySelector('tr[data-task]').getAttribute('role'),'button');
- escaped.innerHTML=V.taskOverviewData({...rows[0],brief:Object.fromEntries(['why','what','how'].map(key=>[key,hostile+' [unsafe](javascript:bad)']))},{});
+ escaped.innerHTML=V.taskOverviewData({...rows[0],brief:Object.fromEntries(['why','what','how'].map(key=>[key,hostile+' [unsafe](javascript:bad)']))});
  for(const cell of escaped.querySelectorAll('.task-brief td').slice(0,3)){assert.equal(cell.querySelector('a'),null);assert.equal(cell.querySelector('script'),null);assert.ok(cell.textContent.includes(hostile));}
  const start=requests.filter(p=>p.startsWith('/api/goal/g?')).length;
  document.querySelector('[data-detail-tab="goal"]').click();await flush();

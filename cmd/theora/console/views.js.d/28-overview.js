@@ -3,12 +3,12 @@ export function goalOverview(g, selected, issueURL='') {
  const issue=g.issue?(/^https:\/\//.test(issueURL)?`<a href="${esc(issueURL)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
  return `<h2 data-user>${esc(goalLabel(g,true))}</h2><div data-user class="markdown">${md(g.summary,'goal-summary-'+g.project+'/'+g.id,g.project)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${progress(g.tasks.length,done)}</span>${!['done','closed'].includes(g.status)?bulkExecution(g.execution_ui):''}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}" class="${selected===taskKey({...t,goal:g.id,project:g.project})?'selected':''}"><button data-user data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(taskStatus(t))}</li>`).join('')}</ul><section data-user class="markdown">${md(g.design || g.spec,'goal-spec-'+g.project+'/'+g.id,g.project)}</section>`;
 }
-export function taskOverview(t, goal) {
- return `<div id="overview-data">${taskOverviewData(t,goal)}</div>`;
+export function taskOverview(t) {
+ return `<div id="overview-data">${taskOverviewData(t)}</div>`;
 }
-export function taskOverviewData(task, goal={}) {
+export function taskOverviewData(task) {
  const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[task.goal,id];const related=(task.related||[]).find(r=>r.goal===goal && r.id===taskID);return related?taskLink(related)+badge(taskStatus(related)):esc(id);}).join(' ')||t('없음');
- const brief=task.brief || {why:goal.summary || goal.title || task.goal_title,what:task.title,how:t('spec 원문 참고')}, run=task.runs.at(-1);
+ const brief=task.brief || {why:task.goal_summary || task.goal_title,what:task.title,how:t('spec 원문 참고')}, run=task.runs.at(-1);
  const who=t('{0}가 구현하고 {1}가 검토합니다',roleName('implementer'),roleName('reviewer'))+(run?` · ${stageName(run.stage)} · ${processText(run.attempt,run.round)} · ${statusName(run.status)}`:' · '+t('run 없음'));
  const when=t('선행 {0} 다음 · 후행 {1} 전 · {2} · {3}',links(task.before),links(task.after),badge(taskStatus(task)),processText(task.attempt,task.round));
  const where=`<code>theora/${esc(task.goal+'/'+task.id)}/a${esc(task.attempt)}</code> <code>goal/${esc(task.goal)}</code><br>touches: ${esc((task.touches||[]).join(', '))}<br>merged_commit: <code>${esc(task.merged_commit)||'—'}</code>`;

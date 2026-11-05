@@ -57,10 +57,11 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 	} else if r.URL.Path == "/api/project-done" {
 		kind = consoleProjectTasks
 	}
-	if kind == consoleProjectHeads && (len(query) != 1 || len(query["project"]) != 1 || query.Get("project") == "") {
-		return nil, consoleInvalid("project is required; no other arguments are allowed"), 400
+	if kind == consoleProjectHeads {
+		query, err = consoleProjectBoardQuery(query)
+	} else {
+		query, err = consoleProjectQuery(query, kind == consoleProjectTasks)
 	}
-	query, err = consoleProjectQuery(query, kind == consoleProjectTasks)
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
@@ -74,13 +75,49 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 	if r.URL.Path == "/api/project-done" {
 		return consoleProjectDonePage(data, query), nil, 200
 	}
+	return consoleProjectBoardPage(data, query)
+}
+
+func consoleProjectBoardPage(data consoleProjectData, query url.Values) (any, error, int) {
 	selected := query.Get("project")
 	for _, source := range data.Projects {
 		if source.ID == selected && source.Error != "" {
 			return nil, fmt.Errorf("read project board: %s", source.Error), 500
 		}
 	}
-	return consoleRow{"goals": data.Goals, "execution": map[string]consoleRow{selected: data.Execution[selected]}}, nil, 200
+	goals := []consoleRow{}
+	finished := query.Get("finished") == "1"
+	for _, goal := range data.Goals {
+		if (goal["status"] == "done" || goal["status"] == "closed") != finished {
+			continue
+		}
+		if finished && query.Get("summary") != "1" {
+			goal = consoleBoardGoal(goal)
+		}
+		goals = append(goals, goal)
+	}
+	if finished {
+		return consoleRow{"goals": goals}, nil, 200
+	}
+	return consoleRow{"goals": goals, "execution": map[string]consoleRow{selected: data.Execution[selected]}}, nil, 200
+}
+
+func consoleProjectBoardQuery(query url.Values) (url.Values, error) {
+	if len(query["project"]) != 1 || query.Get("project") == "" {
+		return nil, consoleInvalid("project is required")
+	}
+	for key, values := range query {
+		if len(values) != 1 || key != "project" && key != "finished" && key != "summary" {
+			return nil, consoleInvalid("unknown or repeated project board argument")
+		}
+		if key != "project" && values[0] != "1" {
+			return nil, consoleInvalid("project board " + key + " must be 1")
+		}
+	}
+	if query.Has("summary") && !query.Has("finished") {
+		return nil, consoleInvalid("summary requires finished=1")
+	}
+	return query, nil
 }
 
 func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {

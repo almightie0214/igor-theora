@@ -17,9 +17,7 @@ onScreen('done',{title:t('작업 이력'),list:true,match:(path,query)=>path==='
   state.doneView=doneView(view);state.doneReveal=!!routeTask&&state.doneView==='goals';home=listPath(home);},
  draw:serial=>doneScreen(serial)});
 onScreen('projects',{title:t('프로젝트'),list:true,match:path=>path==='/projects',summary:true,paths:['/projects'],
- draw:async serial=>{if(!await readBoard(serial))return;const d=boardData();
-  $('page-summary').textContent=t('프로젝트 {0} · Goal {1} · 실행 {2} · 대기 {3}',state.projects.length,d.goals.length,d.counts.running,d.counts.pending+d.counts.ready);
-  paintProjects();paintPagePanel();}});
+ draw:async serial=>{if(!await readBoard(serial))return;paintProjects();paintPagePanel();}});
 function applyRoute(firstSend=null) {
  $('gesture-dialog')?.close();
  clearAreaError();
