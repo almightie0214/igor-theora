@@ -111,27 +111,32 @@ func revertDependents(ctx context.Context, s *store.Store, project, id string) (
 	if err != nil {
 		return nil, err
 	}
+	edges, err := s.Edges(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	dependent := map[string]bool{}
+	var ids []string
+	for _, edge := range edges {
+		if edge.FromGoal == id && edge.GoalID != id && !dependent[edge.GoalID] {
+			dependent[edge.GoalID] = true
+			ids = append(ids, edge.GoalID)
+		}
+	}
+	tasks, err := s.GoalTasks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byGoal := map[string][]graph.Task{}
+	for _, task := range tasks {
+		byGoal[task.GoalID] = append(byGoal[task.GoalID], task)
+	}
 	var done []string
 	for _, goal := range goals {
-		if goal.ID == id {
+		if !dependent[goal.ID] {
 			continue
 		}
-		edges, err := s.Edges(ctx, goal.ID)
-		if err != nil {
-			return nil, err
-		}
-		depends := false
-		for _, edge := range edges {
-			depends = depends || edge.GoalID == goal.ID && edge.FromGoal == id
-		}
-		if !depends {
-			continue
-		}
-		tasks, err := s.Tasks(ctx, goal.ID)
-		if err != nil {
-			return nil, err
-		}
-		status := graph.GoalStatus(tasks)
+		status := graph.GoalStatus(byGoal[goal.ID])
 		label := goalNumbers(project).Label(goal.Seq)
 		if status != "done" && status != "closed" {
 			return nil, &unknownSeq{message: fmt.Sprintf(lang.Text(lang.Current(), "열린 의존 Goal이 있습니다: %s"), label)}

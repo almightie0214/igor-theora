@@ -73,6 +73,39 @@ func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Val
 	if err != nil {
 		return nil, err
 	}
+	candidates, err := consoleCompareEligible(ctx, s, tasks)
+	if err != nil {
+		return nil, err
+	}
+	eligible := []consoleRow{}
+	for _, row := range rows {
+		if candidates[row["goal"].(string)+"/"+row["id"].(string)] {
+			eligible = append(eligible, row)
+		}
+	}
+	q := strings.ToLower(query.Get("q"))
+	if q != "" {
+		if err := consoleTaskSpecs(ctx, s, eligible); err != nil {
+			return nil, err
+		}
+	}
+	selected := []consoleRow{}
+	for _, row := range eligible {
+		text := fmt.Sprint(row["goal"], " ", row["id"], " ", row["title"], " ", row["spec"])
+		if strings.Contains(strings.ToLower(text), q) {
+			selected = append(selected, row)
+		}
+	}
+	sort.SliceStable(selected, func(i, j int) bool { return selected[i]["updated_at"].(string) > selected[j]["updated_at"].(string) })
+	total, start := len(selected), len(selected)
+	if page <= total/50+1 {
+		start = min((page-1)*50, total)
+	}
+	result, err := compareCandidatePage(ctx, s, selected[start:min(start+50, total)])
+	return consoleRow{"rows": result, "total": total, "page": page, "without_tools": engine.CompareTools()}, err
+}
+
+func consoleCompareEligible(ctx context.Context, s *store.Store, tasks []graph.Task) (map[string]bool, error) {
 	candidates := map[string]bool{}
 	for _, task := range tasks {
 		if task.Status != graph.Done {
@@ -88,22 +121,7 @@ func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Val
 		}
 		candidates[task.GoalID+"/"+task.ID] = true
 	}
-	selected := []consoleRow{}
-	q := strings.ToLower(query.Get("q"))
-	for _, row := range rows {
-		source := row["goal"].(string) + "/" + row["id"].(string)
-		text := fmt.Sprint(row["goal"], " ", row["id"], " ", row["title"], " ", row["spec"])
-		if candidates[source] && strings.Contains(strings.ToLower(text), q) {
-			selected = append(selected, row)
-		}
-	}
-	sort.SliceStable(selected, func(i, j int) bool { return selected[i]["updated_at"].(string) > selected[j]["updated_at"].(string) })
-	total, start := len(selected), len(selected)
-	if page <= total/50+1 {
-		start = min((page-1)*50, total)
-	}
-	result, err := compareCandidatePage(ctx, s, selected[start:min(start+50, total)])
-	return consoleRow{"rows": result, "total": total, "page": page, "without_tools": engine.CompareTools()}, err
+	return candidates, nil
 }
 
 func compareCandidatePage(ctx context.Context, s *store.Store, rows []consoleRow) ([]consoleRow, error) {

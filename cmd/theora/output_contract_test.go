@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -10,8 +11,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
 )
 
 func caseLogAssemblesRequestRefs(t *testing.T) {
@@ -285,6 +289,161 @@ func checkStatusGoalView(t *testing.T, dir string, all bool) {
 	if all && strings.Contains(text, "숨긴 Goal:") || !all && !strings.Contains(text, "숨긴 Goal: done 1 · closed 1 (--all)") {
 		t.Fatal(text)
 	}
+}
+
+type listReadFixture struct {
+	project  string
+	s        *store.Store
+	counters map[string]*atomic.Int64
+}
+
+func newListReadFixture(t *testing.T) listReadFixture {
+	t.Helper()
+	f := listReadFixture{project: t.TempDir(), counters: map[string]*atomic.Int64{}}
+	// Functions must be registered before Store opens its SQLite connection.
+	for _, table := range []string{"goals", "tasks", "task_edges", "runs"} {
+		count := &atomic.Int64{}
+		f.counters[table] = count
+		name := "list_count_" + historyBarrierName(f.project+"/"+table)
+		designOK(t, sqlite.RegisterScalarFunction(name, 0, func(_ *sqlite.FunctionContext, _ []driver.Value) (driver.Value, error) {
+			count.Add(1)
+			return int64(1), nil
+		}))
+	}
+	configProject(t, f.project)
+	var err error
+	f.s, err = store.Open(filepath.Join(f.project, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	t.Cleanup(func() { designOK(t, f.s.Close()) })
+	return f
+}
+
+// Uncorrelated scalar subqueries run once per statement, not once per row.
+// These views keep the production Store connection and SQL path intact.
+func (f listReadFixture) install(t *testing.T) {
+	t.Helper()
+	db, err := openProjectionSQL(f.project)
+	designOK(t, err)
+	defer db.Close()
+	for _, table := range []string{"goals", "tasks", "task_edges", "runs"} {
+		name := "list_count_" + historyBarrierName(f.project+"/"+table)
+		_, err := db.Exec("ALTER TABLE " + table + " RENAME TO x_" + table)
+		designOK(t, err)
+		_, err = db.Exec("CREATE VIEW " + table + " AS SELECT * FROM x_" + table + " WHERE (SELECT " + name + "())=1")
+		designOK(t, err)
+	}
+}
+
+func (f listReadFixture) counts() map[string]int64 {
+	result := map[string]int64{}
+	for table, count := range f.counters {
+		result[table] = count.Swap(0)
+	}
+	return result
+}
+
+func caseConsoleSearchDefinitions(t *testing.T) {
+	testHome(t)
+	f := newListReadFixture(t)
+	designOK(t, f.s.AddGoal(t.Context(), graph.Goal{ID: "source"}, []graph.Task{
+		{GoalID: "source", ID: "one", Title: "First", Spec: "body-only-needle", Status: graph.ReadyStatus},
+	}, nil))
+	compareRun(t, f.s, "one", "implement", 1, 1, strings.Repeat("a", 40), "succeeded")
+	compareRun(t, f.s, "one", "merge", 1, 1, strings.Repeat("b", 40), "succeeded")
+	finishWaitsTask(t, f.s, graph.TaskRef{GoalID: "source", ID: "one"})
+	f.install(t)
+	for _, path := range []string{"/api/project-done", "/api/project-done?view=tasks", "/api/done", "/api/compare/candidates"} {
+		t.Run(path, func(t *testing.T) {
+			consoleGet(t, f.s, f.project, path)
+			plain := f.counts()
+			separator := "?"
+			if strings.Contains(path, "?") {
+				separator = "&"
+			}
+			var found map[string]any
+			decodeProjectJSON(t, consoleGet(t, f.s, f.project, path+separator+"q=body-only-needle"), &found)
+			searched := f.counts()
+			compareEqual(t, found["total"], float64(1))
+			compareEqual(t, searched["tasks"], plain["tasks"]+1)
+		})
+	}
+	consoleGet(t, f.s, f.project, "/api/project-done")
+	plain := f.counts()
+	var found map[string]any
+	decodeProjectJSON(t, consoleGet(t, f.s, f.project, "/api/project-search?q=body-only-needle"), &found)
+	searched := f.counts()
+	compareEqual(t, len(found["matches"].([]any)), 1)
+	compareEqual(t, searched["tasks"], plain["tasks"]+1)
+}
+
+func caseStatusReads(t *testing.T) {
+	testHome(t)
+	var want map[bool]map[string]int64
+	for _, n := range []int{1, 10} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			f := newListReadFixture(t)
+			seedStatusReadGoals(t, f.s, n)
+			f.install(t)
+			got := map[bool]map[string]int64{}
+			for _, all := range []bool{false, true} {
+				var out bytes.Buffer
+				designOK(t, statusTable(t.Context(), f.s, goalNumbers(f.project), nil, all, &out))
+				got[all] = f.counts()
+				t.Logf("goals=%d all=%t reads=%v", n, all, got[all])
+				checkStatusRunningStage(t, out.String())
+				if !strings.Contains(out.String(), "waits a") || strings.Contains(out.String(), "finished/t") != all {
+					t.Fatal("fixture did not exercise waiting, stage, and hidden Goal", out.String())
+				}
+				for table, count := range got[all] {
+					if count == 0 {
+						t.Fatalf("%s was not observed", table)
+					}
+				}
+			}
+			if want == nil {
+				want = got
+			} else {
+				compareEqual(t, got, want)
+			}
+		})
+	}
+}
+
+func checkStatusRunningStage(t *testing.T, text string) {
+	t.Helper()
+	for _, line := range strings.Split(text, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 3 && fields[1] == "g0/a" {
+			compareEqual(t, fields[len(fields)-3:], []string{"review", "-", "-"})
+			return
+		}
+	}
+	t.Fatal("running Task is missing", text)
+}
+
+func seedStatusReadGoals(t *testing.T, s *store.Store, n int) {
+	t.Helper()
+	ctx := t.Context()
+	for i := range n {
+		id := fmt.Sprintf("g%d", i)
+		tasks := []graph.Task{
+			{GoalID: id, ID: "a", Title: "Running", Status: graph.ReadyStatus},
+			{GoalID: id, ID: "b", Title: "Waiting", Status: graph.Pending},
+			{GoalID: id, ID: "z", Title: "Done", Status: graph.ReadyStatus},
+		}
+		designOK(t, s.AddGoal(ctx, graph.Goal{ID: id}, tasks, []graph.Edge{{GoalID: id, From: "a", To: "b"}}))
+		consoleTransition(t, s, graph.TaskRef{GoalID: id, ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
+		finishWaitsTask(t, s, graph.TaskRef{GoalID: id, ID: "z"})
+		for _, stage := range []string{"implement", "review", "capture"} {
+			run, err := s.StartRun(ctx, store.Run{GoalID: id, TaskID: "a", Attempt: 1, Stage: stage, StartedAt: compareAt(1)})
+			designOK(t, err)
+			if stage == "capture" {
+				designOK(t, s.FinishRun(ctx, run, "succeeded", "", "finished", compareAt(2)))
+			}
+		}
+	}
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "finished"}, []graph.Task{{GoalID: "finished", ID: "t", Status: graph.ReadyStatus}}, nil))
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: "finished", ID: "t"})
 }
 
 func caseStatusObservations(t *testing.T) {

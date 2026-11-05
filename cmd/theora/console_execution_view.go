@@ -15,17 +15,6 @@ func consoleExecutionControl(c store.ExecutionControl) consoleRow {
 }
 
 // Activity follows the live engine's Task ownership, not open runs or selection.
-func consoleExecutionTask(ctx context.Context, s *store.Store, c store.ExecutionControl, row consoleRow, task graph.Task, run store.Run, open bool) error {
-	state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
-	if err != nil {
-		return err
-	}
-	parent, _ := readParentState()
-	pid, _ := consoleEngineProcess(parent)
-	consoleExecutionRow(c, row, task, state, run, open, pid > 0)
-	return nil
-}
-
 func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Task, state store.TaskExecution, run store.Run, open, engineLive bool) {
 	active := engineLive && task.Status == graph.Running
 	background := state.GoalReviewRunID != 0 && (task.Status == graph.ReadyStatus || task.Status == graph.Running)
@@ -67,11 +56,7 @@ func consoleExecutionPhase(status graph.Status, selected, active, stopping bool)
 	}
 }
 
-func taskExecutionLabel(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run) (string, error) {
-	c, err := s.ExecutionControl(ctx)
-	if err != nil {
-		return string(task.Status), err
-	}
+func taskExecutionLabel(c store.ExecutionControl, task graph.Task, execution store.TaskExecution, runs []store.Run, engineLive bool) string {
 	row := consoleRow{}
 	var active store.Run
 	for _, run := range runs {
@@ -81,11 +66,9 @@ func taskExecutionLabel(ctx context.Context, s *store.Store, task graph.Task, ru
 		}
 		active = run
 	}
-	if err := consoleExecutionTask(ctx, s, c, row, task, active, active.ID != 0); err != nil {
-		return "", err
-	}
+	consoleExecutionRow(c, row, task, execution, active, active.ID != 0, engineLive)
 	state := row["execution"].(consoleRow)
-	return fmt.Sprintf("%s · %s (selected=%t active=%t gen=%d/%d)", task.Status, state["state"], state["selected"], state["active"], state["command_generation"], c.Generation), nil
+	return fmt.Sprintf("%s · %s (selected=%t active=%t gen=%d/%d)", task.Status, state["state"], state["selected"], state["active"], state["command_generation"], c.Generation)
 }
 
 func statusExecution(ctx context.Context, s *store.Store, args []string, out io.Writer) error {

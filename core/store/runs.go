@@ -155,6 +155,10 @@ func (s *Store) OpenRuns(ctx context.Context, ref graph.TaskRef) ([]Run, error) 
 	return s.runs(ctx, "goal_id=? AND task_id=? AND status='running'", ref.GoalID, ref.ID)
 }
 
+func (s *Store) RunningRuns(ctx context.Context) ([]Run, error) {
+	return s.runs(ctx, "status='running' AND goal_id NOT IN "+reservedGoals)
+}
+
 func (s *Store) RunningStageRuns(ctx context.Context, stage string) ([]Run, error) {
 	return s.runs(ctx, "stage=? AND status='running' AND goal_id NOT IN "+reservedGoals, stage)
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"testing"
+	"time"
 )
 
 func executionProject(t *testing.T) string { return filepath.Join(t.TempDir(), "core.sqlite3") }
@@ -96,6 +97,7 @@ func checkExecutionWakeReads(t *testing.T) {
 			for i, task := range fullTasks {
 				wantTasks[i] = listTask(task)
 			}
+			wantRuns := executionRunningRunsFixture(t, s, row.goals)
 			statements := wrapWriterWait(t, s, path, nil, nil)
 			*statements = 0
 			tasks, edges, err := s.Graph(ctx)
@@ -106,11 +108,49 @@ func checkExecutionWakeReads(t *testing.T) {
 				t.Fatalf("Graph does not match concatenated Goals/Tasks/Edges: %d/%d tasks, %d/%d edges",
 					len(tasks), len(wantTasks), len(edges), len(wantEdges))
 			}
-			checkExecutionConsoleReads(t, s, statements, fullTasks, edges)
+			checkExecutionConsoleReads(t, s, statements, tasks, edges)
+			*statements = 0
+			runs, err := s.RunningRuns(ctx)
+			if err != nil || *statements != 1 || !reflect.DeepEqual(runs, wantRuns) {
+				t.Fatalf("RunningRuns reads %d statements: %+v %v; want %+v", *statements, runs, err, wantRuns)
+			}
 			checkExecutionListReads(t, s, statements, fullTasks, wantEdges)
 			checkExecutionSelectionReads(t, s, statements, tasks)
 		})
 	}
+}
+
+func executionRunningRunsFixture(t *testing.T, s *Store, count int) []Run {
+	t.Helper()
+	ctx := t.Context()
+	at := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+	var want []Run
+	for g := range count {
+		goal := fmt.Sprintf("g%02d", g)
+		for _, stage := range []string{"implement", "review", "check"} {
+			run := Run{GoalID: goal, TaskID: "t00", Attempt: 2, Round: 3, Stage: stage,
+				StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
+			id, err := s.StartRun(ctx, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stage == "check" {
+				if err := s.FinishRun(ctx, id, "succeeded", "", "finished", at.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			run.ID, run.Status, run.Progress = id, "running", "active"
+			if err := s.SetRunProgress(ctx, id, run.Progress); err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, run)
+		}
+	}
+	if _, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	return want
 }
 
 func checkExecutionSelectionReads(t *testing.T, s *Store, statements *int, tasks []graph.Task) {
@@ -137,7 +177,7 @@ func checkExecutionConsoleReads(t *testing.T, s *Store, statements *int, tasks [
 	}
 	for i, row := range console {
 		if !reflect.DeepEqual(row.Task, tasks[i]) || row.UpdatedAt == "" {
-			t.Fatalf("console task %+v differs from full task %+v", row, tasks[i])
+			t.Fatalf("console task %+v differs from graph task %+v", row, tasks[i])
 		}
 	}
 	*statements = 0

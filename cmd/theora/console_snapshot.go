@@ -383,7 +383,22 @@ func consoleTaskRow(t graph.Task, beforeEdges, afterEdges []graph.Edge, done map
 		}
 		after = append(after, to)
 	}
-	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "spec": t.Spec, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
+	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
+}
+
+func consoleTaskSpecs(ctx context.Context, s *store.Store, rows []consoleRow) error {
+	refs := make([]graph.TaskRef, 0, len(rows))
+	for _, row := range rows {
+		refs = append(refs, graph.TaskRef{GoalID: row["goal"].(string), ID: row["id"].(string)})
+	}
+	specs, err := s.TaskSpecs(ctx, refs)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		row["spec"] = specs[row["goal"].(string)+"/"+row["id"].(string)]
+	}
+	return nil
 }
 
 func consoleTaskNotice(t consoleRow) consoleRow {

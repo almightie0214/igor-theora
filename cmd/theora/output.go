@@ -54,6 +54,10 @@ func statusTable(ctx context.Context, s *store.Store, numbers goalNumberSet, arg
 	if err != nil {
 		return err
 	}
+	data, err := readStatusTasks(ctx, s)
+	if err != nil {
+		return err
+	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	found := len(args) == 0
 	shown, done, closed := 0, 0, 0
@@ -62,10 +66,7 @@ func statusTable(ctx context.Context, s *store.Store, numbers goalNumberSet, arg
 			continue
 		}
 		found = true
-		tasks, err := s.Tasks(ctx, goal.ID)
-		if err != nil {
-			return err
-		}
+		tasks := data.goals[goal.ID]
 		status := graph.GoalStatus(tasks)
 		if !all && len(args) == 0 {
 			switch status {
@@ -81,7 +82,7 @@ func statusTable(ctx context.Context, s *store.Store, numbers goalNumberSet, arg
 			fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 		}
 		shown++
-		if err := statusGoalRows(ctx, s, numbers, goal, tasks, status, table); err != nil {
+		if err := statusGoalRows(data, numbers, goal, tasks, status, table); err != nil {
 			return err
 		}
 	}
@@ -103,12 +104,12 @@ func statusTableEnd(table *tabwriter.Writer, out io.Writer, shown, done, closed 
 	return hiddenGoals(out, done, closed)
 }
 
-func statusGoalRows(ctx context.Context, s *store.Store, numbers goalNumberSet, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
+func statusGoalRows(data statusTasks, numbers goalNumberSet, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
 	if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t-\t-\t-\t-\n", numbers.Label(goal.Seq), goal.ID, status); err != nil {
 		return err
 	}
 	for _, task := range tasks {
-		if err := taskRow(ctx, s, task, out); err != nil {
+		if err := taskRow(data, task, out); err != nil {
 			return err
 		}
 	}
@@ -169,56 +170,82 @@ func usageCell(report usageReport, cost string) string {
 	return "\t" + cost
 }
 
-func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer) error {
-	runs, err := s.OpenRuns(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+type statusTasks struct {
+	goals      map[string][]graph.Task
+	tasks      map[string]store.ConsoleTask
+	edges      map[string][]graph.Edge
+	runs       map[string][]store.Run
+	control    store.ExecutionControl
+	engineLive bool
+}
+
+func readStatusTasks(ctx context.Context, s *store.Store) (statusTasks, error) {
+	data := statusTasks{goals: map[string][]graph.Task{}, tasks: map[string]store.ConsoleTask{}, edges: map[string][]graph.Edge{}, runs: map[string][]store.Run{}}
+	tasks, err := s.ConsoleTasks(ctx)
 	if err != nil {
-		return err
+		return data, err
 	}
+	edges, err := s.GraphEdges(ctx)
+	if err != nil {
+		return data, err
+	}
+	runs, err := s.RunningRuns(ctx)
+	if err != nil {
+		return data, err
+	}
+	data.control, err = s.ExecutionControl(ctx)
+	if err != nil {
+		return data, err
+	}
+	parent, _ := readParentState()
+	pid, _ := consoleEngineProcess(parent)
+	data.engineLive = pid > 0
+	for _, task := range tasks {
+		data.goals[task.GoalID] = append(data.goals[task.GoalID], task.Task)
+		data.tasks[task.GoalID+"/"+task.ID] = task
+	}
+	for _, edge := range edges {
+		key := edge.GoalID + "/" + edge.To
+		data.edges[key] = append(data.edges[key], edge)
+	}
+	for _, run := range runs {
+		key := run.GoalID + "/" + run.TaskID
+		data.runs[key] = append(data.runs[key], run)
+	}
+	return data, nil
+}
+
+func taskRow(data statusTasks, task graph.Task, out io.Writer) error {
+	key := task.GoalID + "/" + task.ID
+	runs := data.runs[key]
 	stage := "-"
 	if len(runs) > 0 {
 		stage = runs[len(runs)-1].Stage
 	}
 	reason := task.BlockedReason
 	if task.Status == graph.Pending {
-		reason, err = taskWaits(ctx, s, task)
-		if err != nil {
-			return err
-		}
+		reason = taskWaits(data, task)
 	}
-	label, err := taskExecutionLabel(ctx, s, task, runs)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, label, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
+	label := taskExecutionLabel(data.control, task, data.tasks[key].Execution, runs, data.engineLive)
+	_, err := fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, label, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
 	return err
 }
 
-func taskWaits(ctx context.Context, s *store.Store, task graph.Task) (string, error) {
-	edges, err := s.Edges(ctx, task.GoalID)
-	if err != nil {
-		return "", err
-	}
+func taskWaits(data statusTasks, task graph.Task) string {
 	var waiting []string
-	for _, edge := range edges {
-		if edge.GoalID != task.GoalID || edge.To != task.ID {
-			continue
-		}
-		dep, err := s.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
-		if err != nil {
-			return "", err
-		}
-		if dep.Status != graph.Done {
-			name := dep.ID
-			if dep.GoalID != task.GoalID {
-				name = dep.GoalID + "/" + name
+	for _, edge := range data.edges[task.GoalID+"/"+task.ID] {
+		if data.tasks[edge.SourceGoal()+"/"+edge.From].Status != graph.Done {
+			name := edge.From
+			if edge.SourceGoal() != task.GoalID {
+				name = edge.SourceGoal() + "/" + name
 			}
 			waiting = append(waiting, name)
 		}
 	}
 	if len(waiting) == 0 {
-		return "", nil
+		return ""
 	}
-	return "waits " + strings.Join(waiting, ", "), nil
+	return "waits " + strings.Join(waiting, ", ")
 }
 
 func reasonCell(value string) string {

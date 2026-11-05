@@ -104,10 +104,10 @@ func caseConsoleMergeActivity(t *testing.T) {
 				if !reflect.DeepEqual([]any{execution["state"], execution["active"], execution["active_run_id"], d.Counts["running"]}, []any{wantPhase, active, id, count}) {
 					t.Fatal("merge execution mismatch", phase, mode, row, d.Counts)
 				}
-				task, err := s.Task(ctx, ref)
+				data, err := readStatusTasks(ctx, s)
 				designOK(t, err)
-				label, err := taskExecutionLabel(ctx, s, task, nil)
-				designOK(t, err)
+				task := data.tasks["g/t"]
+				label := taskExecutionLabel(data.control, task.Task, task.Execution, data.runs["g/t"], data.engineLive)
 				if !strings.Contains(label, fmt.Sprintf(" · %s (selected=true active=%t", wantPhase, active)) {
 					t.Fatal("CLI Task label disagrees", label)
 				}

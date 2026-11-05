@@ -57,7 +57,7 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
-	data, err := consoleReadProjects(r.Context(), project, query)
+	data, err := consoleReadProjects(r.Context(), project, query, query.Get("q") != "")
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
@@ -97,7 +97,7 @@ func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
 	return query, nil
 }
 
-func consoleReadProjects(ctx context.Context, project string, query url.Values) (consoleProjectData, error) {
+func consoleReadProjects(ctx context.Context, project string, query url.Values, needSpecs bool) (consoleProjectData, error) {
 	sources := consoleProjectSources(project)
 	d := consoleProjectData{Projects: sources.Sources, Execution: map[string]consoleRow{}, Engines: map[string]consoleRow{}, RegistryError: sources.Error, Partial: sources.Error != "",
 		Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}, Done: []consoleRow{}}
@@ -113,7 +113,7 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 			d.Partial = true
 			continue
 		}
-		goals, tasks, execution, err := consoleProjectRows(ctx, sources, *source)
+		goals, tasks, execution, err := consoleProjectRows(ctx, sources, *source, needSpecs && (selected == "" || source.ID == selected))
 		if err != nil {
 			source.Error, d.Partial = err.Error(), true
 			continue
@@ -136,7 +136,7 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 	return d, nil
 }
 
-func consoleProjectRows(ctx context.Context, sources consoleProjects, source consoleProjectSource) ([]consoleRow, []consoleRow, consoleRow, error) {
+func consoleProjectRows(ctx context.Context, sources consoleProjects, source consoleProjectSource, needSpecs bool) ([]consoleRow, []consoleRow, consoleRow, error) {
 	s, err := sources.open(source.ID)
 	if err != nil {
 		return nil, nil, nil, err
@@ -147,6 +147,9 @@ func consoleProjectRows(ctx context.Context, sources consoleProjects, source con
 		if !errors.Is(err, store.ErrExecutionGeneration) {
 			break
 		}
+	}
+	if err == nil && needSpecs {
+		err = consoleTaskSpecs(ctx, s, view["tasks"].([]consoleRow))
 	}
 	err = errors.Join(err, s.Close())
 	if err != nil {

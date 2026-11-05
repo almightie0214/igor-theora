@@ -340,6 +340,7 @@ func TestConsoleData(t *testing.T) {
 	t.Run("MixedClosed", caseConsoleMixedClosed)
 	t.Run("SnapshotCrossGoalDeps", caseSnapshotCrossGoalDeps)
 	t.Run("ListRows", checkConsoleListRead)
+	t.Run("SearchDefinitions", caseConsoleSearchDefinitions)
 	t.Run("ExecutionActivity", caseConsoleExecutionActivity)
 	t.Run("MergeActivity", caseConsoleMergeActivity)
 }
@@ -855,6 +856,7 @@ func caseSettingsReloadChatKeepMinutes(t *testing.T) {
 
 func TestStatusOutput(t *testing.T) {
 	testHome(t)
+	t.Run("StatusReads", caseStatusReads)
 	t.Run("statusGitCases", statusGitCases)
 	t.Run("host-source", statusHostSource)
 	t.Run("StatusHidesFinishedGoals", caseStatusHidesFinishedGoals)

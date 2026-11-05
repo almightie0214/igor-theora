@@ -35,11 +35,22 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 	if err != nil {
 		return nil, err
 	}
-	rows := []consoleRow{}
+	done := []consoleRow{}
+	for _, task := range tasks {
+		if task["status"] == graph.Done {
+			done = append(done, task)
+		}
+	}
 	q := strings.ToLower(query.Get("q"))
-	for _, t := range tasks {
+	if q != "" {
+		if err := consoleTaskSpecs(ctx, s, done); err != nil {
+			return nil, err
+		}
+	}
+	rows := []consoleRow{}
+	for _, t := range done {
 		text := fmt.Sprint(t["goal"], " ", t["id"], " ", t["title"], " ", t["spec"])
-		if t["status"] == graph.Done && strings.Contains(strings.ToLower(text), q) {
+		if strings.Contains(strings.ToLower(text), q) {
 			rows = append(rows, t)
 		}
 	}

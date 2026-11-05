@@ -93,6 +93,7 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	}
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
+			task["spec"] = stored.Spec
 			task["brief"] = nil
 			if stored.Brief != "" {
 				task["brief"] = json.RawMessage(stored.Brief)

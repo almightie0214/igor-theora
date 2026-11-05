@@ -138,6 +138,45 @@ func caseGoalRevertRequests(t *testing.T) {
 	t.Run("rejections", caseGoalRevertRejections)
 	t.Run("routing", caseGoalRevertRouting)
 	t.Run("start failure", caseGoalRevertStartFailure)
+	t.Run("dependent reads", caseGoalRevertDependentReads)
+}
+
+func caseGoalRevertDependentReads(t *testing.T) {
+	testHome(t)
+	var want map[string]int64
+	for _, n := range []int{1, 10} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			f := newListReadFixture(t)
+			ctx := t.Context()
+			designOK(t, f.s.AddGoal(ctx, graph.Goal{ID: "target"}, []graph.Task{{GoalID: "target", ID: "a", Status: graph.ReadyStatus}}, nil))
+			var labels []string
+			for i := range n {
+				id := fmt.Sprintf("dep-%02d", i)
+				designOK(t, f.s.AddGoal(ctx, graph.Goal{ID: id}, []graph.Task{{GoalID: id, ID: "t", Status: graph.ReadyStatus}}, []graph.Edge{{GoalID: id, FromGoal: "target", From: "a", To: "t"}}))
+				finishWaitsTask(t, f.s, graph.TaskRef{GoalID: id, ID: "t"})
+				goal, err := f.s.Goal(ctx, id)
+				designOK(t, err)
+				labels = append(labels, goalNumbers(f.project).Label(goal.Seq))
+			}
+			designOK(t, f.s.AddGoal(ctx, graph.Goal{ID: "withdrawn"}, []graph.Task{{GoalID: "withdrawn", ID: "t", Status: graph.Pending}}, []graph.Edge{{GoalID: "withdrawn", FromGoal: "target", From: "a", To: "t"}}))
+			_, err := f.s.CloseGoal(ctx, "withdrawn", "closed", "human")
+			designOK(t, err)
+			f.install(t)
+			got, err := revertDependents(ctx, f.s, f.project, "target")
+			designOK(t, err)
+			compareEqual(t, got, labels)
+			reads := f.counts()
+			compareEqual(t, reads["runs"], int64(0))
+			for _, table := range []string{"goals", "tasks", "task_edges"} {
+				compareEqual(t, reads[table], int64(1))
+			}
+			if want == nil {
+				want = reads
+			} else {
+				compareEqual(t, reads, want)
+			}
+		})
+	}
 }
 
 func caseGoalRevertRegistration(t *testing.T) {
