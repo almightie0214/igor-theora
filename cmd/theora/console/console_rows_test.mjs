@@ -6,7 +6,7 @@ let providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},
 const baseFor=id=>{const base=fixtureBase(id);if(id==='A')base.snapshot.providers=providerRows;return base;};
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
 const tables=(names,project='A')=>frame('tables',{project,tables:names});
-const delta=(project,tasks,extra={})=>frame('rows',{project,tasks,...extra});
+const delta=(project,tasks,extra={})=>frame('rows',{source:project,tasks,...extra});
 await flush();
 assert.ok($('board'));
 assert.ok(!requests.some(p=>p.startsWith('/api/snapshot')||p.startsWith('/api/project-board')||p.startsWith('/api/project-search')),'empty query base must be the board read');
@@ -45,7 +45,7 @@ console.log('PASS base/rows: no board GET, one row and counts, untouched DOM and
  assert.match(quoted,/SSE \/events rows.*SyntaxError/);assert.doesNotMatch(quoted,/sse-quoted-body|Unexpected identifier/);
  assert.ok($('area-error').textContent.includes(quoted));
  assert.equal(requests.length,before,'a bad frame must not trigger a GET or retry');
- for(const [name,data] of [['rows',{project:'A',tasks:{}}],['base',{sources:null}]]) {
+ for(const [name,data] of [['rows',{source:'A',tasks:{}}],['base',{sources:null}]]) {
   clearErrors();await frame(name,data);await flush();
   assert.equal($('toasts').children.length,1);
   const message=$('toasts').children[0].dataset.message;
@@ -334,24 +334,24 @@ assert.equal(timers.size,0,'no browser periodic refresh timer');
 console.log('PASS registry base subscription and external completed-page update; zero refresh intervals');
 run('let rowReloads=0;location.reload=()=>rowReloads++');
 const engine=JSON.parse(run('JSON.stringify(state.snapshot.engine)'));
-await frame('rows',{project:'A',engine:{...engine,ui_revision:'engine-only'}});
+await frame('rows',{source:'A',engine:{...engine,ui_revision:'engine-only'}});
 assert.equal(run('rowReloads'),0,'binary revision changes must not reload identical console files');
-await frame('rows',{project:'A',engine:{...engine,ui_style:'style-b'}});
+await frame('rows',{source:'A',engine:{...engine,ui_style:'style-b'}});
 const links=document.querySelectorAll('link[rel="stylesheet"]');
 assert.equal(links.length,2,'keep the old stylesheet until the new one loads');
 assert.equal(links[1].href,'http://fixture.invalid/static/console.css?v=style-b');
-await frame('rows',{project:'A',engine:{...engine,ui_style:'style-b'}});
+await frame('rows',{source:'A',engine:{...engine,ui_style:'style-b'}});
 assert.equal(document.querySelectorAll('link[rel="stylesheet"]').length,2,'same style must not insert twice');
 assert.equal(run('rowReloads'),0);
 links[1].onload();assert.deepEqual(document.querySelectorAll('link[rel="stylesheet"]'),[links[1]]);
-await frame('rows',{project:'A',engine:{...engine,ui_page:'page-b'}});
-await frame('rows',{project:'A',engine:{...engine,ui_page:'page-b'}});
+await frame('rows',{source:'A',engine:{...engine,ui_page:'page-b'}});
+await frame('rows',{source:'A',engine:{...engine,ui_page:'page-b'}});
 assert.equal(run('rowReloads'),1,'a changed page in rows reloads exactly once');
 console.log('PASS UI hashes: revision ignored, CSS loads before old link removal without reload, page rows reload once');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console assets, isolated VM DOM/API frames; layout not tested`);
 
 providerRows=[{id:'orca',name:'Orca',login:false,key:true,connected:true},...providerRows];
-await frame('rows',{project:'A',providers:providerRows});await flush();
+await frame('rows',{source:'A',providers:providerRows});await flush();
 const {readFile}=await import('node:fs/promises');
 // A separate DOM keeps the board fixture unchanged.
 const {root:designRoot,timers:designTimers,composeRecords,composeWrites}=await import('./rows_dom.mjs');

@@ -40,7 +40,7 @@ func caseScreenBaseFirst(t *testing.T) {
 	}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	signals.change(project, []string{"tasks"})
-	if row := screenFind(t, screenBatch(t, events), "rows"); row.data["project"] != source["project"] {
+	if row := screenFind(t, screenBatch(t, events), "rows"); row.data["source"] != source["project"] {
 		t.Fatal(row)
 	}
 
@@ -132,7 +132,7 @@ func checkScreenHumanQuestions(t *testing.T) {
 	designStatus(t, out, 200, "")
 	signals.change(b, []string{"events", "task_inputs"})
 	changed := screenFind(t, screenBatch(t, events), "rows").data
-	compareEqual(t, changed["project"], sources[1].ID)
+	compareEqual(t, changed["source"], sources[1].ID)
 	compareEqual(t, changed["inbox"], nil)
 	tasks := changed["tasks"].([]any)
 	compareEqual(t, len(tasks), 1)
@@ -234,6 +234,7 @@ func caseScreenBoardReuse(t *testing.T) {
 		judge, priorJudge, changed bool
 	}{
 		{name: "events without new rows", tables: []string{"events"}},
+		{name: "unchanged repo", tables: []string{"repo"}},
 		{name: "request", kind: "model_request", tables: []string{"events"}},
 		{name: "response and usage", kind: "model_response", tables: []string{"events", "usage"}},
 		{name: "tool call", kind: "tool_call", tables: []string{"events"}},
@@ -427,7 +428,7 @@ func checkScreenListRead(t *testing.T) {
 	}
 }
 
-// Ordinary batches keep the repository URL; each new connection refreshes it.
+// Bases use the last URL; only their following metadata batches refresh it.
 func TestScreenSourceRepoReuse(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
@@ -443,31 +444,57 @@ func TestScreenSourceRepoReuse(t *testing.T) {
 	designOK(t, s.AddGoal(t.Context(), goal, []graph.Task{{GoalID: "g", ID: "t", Title: "task", Spec: "spec", Status: graph.ReadyStatus}}, nil))
 	signals := screenSignals(t.Context(), dir)
 	events := openScreen(t, signals, dir, "")
-	checkScreenRepoURL(t, nextScreen(t, events), "https://github.com/team/repo/issues/9")
+	base := awaitSignal(t, events)
+	checkScreenRepoURL(t, base, "")
+	first := screenFind(t, screenRawBatch(t, events), "rows")
+	compareEqual(t, first.data["project"].(map[string]any)["repo"], "https://github.com/team/repo")
 	originGit(t, repo, "remote", "set-url", "origin", "https://github.com/team/changed.git")
 	// A board rebuild in an ordinary batch still uses the last connection's URL.
 	db := compareDB(t, dir)
 	compareSQL(t, db, "UPDATE goals SET title='Changed' WHERE id='g'")
 	signals.change(dir, []string{"goals"})
 	rows := screenFind(t, screenBatch(t, events), "rows")
-	goals := rows.data["goals"].([]any)
-	compareEqual(t, goals[0].(map[string]any)["issue_url"], "https://github.com/team/repo/issues/9")
-	checkScreenRepoURL(t, nextScreen(t, openScreen(t, signals, dir, "")), "https://github.com/team/changed/issues/9")
+	compareEqual(t, rows.data["goals"].([]any)[0].(map[string]any)["title"], "Changed")
+	compareEqual(t, rows.data["project"], nil)
+	again := openScreen(t, signals, dir, "")
+	checkScreenRepoURL(t, awaitSignal(t, again), "https://github.com/team/repo")
+	second := screenFind(t, screenRawBatch(t, again), "rows")
+	compareEqual(t, second.data["project"].(map[string]any)["repo"], "https://github.com/team/changed")
+	signals.mu.Lock()
+	src := signals.screens[consoleProjectSources(dir).Sources[0].ID]
+	signals.mu.Unlock()
+	designOK(t, src.lockRead(t.Context()))
+	src.source.Name = "Renamed source"
+	<-src.read
+	signals.change(dir, []string{"projects"})
+	renamed := screenFind(t, screenBatch(t, again), "rows")
+	compareEqual(t, renamed.data["project"].(map[string]any)["name"], "Renamed source")
+	checkScreenWireBrowser(t, base, first, second, renamed)
 }
 
 func checkScreenRepoURL(t *testing.T, base screenWire, want string) {
 	t.Helper()
-	goals := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)["goals"].([]any)
-	if len(goals) != 1 || goals[0].(map[string]any)["issue_url"] != want {
-		t.Fatal(base)
+	view := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	compareEqual(t, view["project"].(map[string]any)["repo"], want)
+	goals := view["goals"].([]any)
+	compareEqual(t, len(goals), 1)
+	if _, exists := goals[0].(map[string]any)["issue_url"]; exists {
+		t.Fatal("Goal sent redundant issue URL", goals)
 	}
 }
 
+// Most contracts start mutations after the connection's post-base metadata batch.
 func nextScreen(t *testing.T, events <-chan screenWire) screenWire {
 	t.Helper()
 	event := awaitSignal(t, events)
 	if event.event == "" {
 		t.Fatal("screen stream closed")
+	}
+	if event.event == "base" {
+		for range event.data["sources"].([]any) {
+			batch := screenRawBatch(t, events)
+			compareEqual(t, screenFind(t, batch, "tables").data["tables"], []any{"repo"})
+		}
 	}
 	return event
 }
@@ -520,6 +547,17 @@ func openScreen(t *testing.T, s *consoleSignals, project, query string) <-chan s
 }
 
 func screenBatch(t *testing.T, events <-chan screenWire) []screenWire {
+	t.Helper()
+	for {
+		batch := screenRawBatch(t, events)
+		tables := screenFind(t, batch, "tables").data["tables"]
+		if !reflect.DeepEqual(tables, []any{"repo"}) {
+			return batch
+		}
+	}
+}
+
+func screenRawBatch(t *testing.T, events <-chan screenWire) []screenWire {
 	t.Helper()
 	batch := []screenWire{}
 	for {
@@ -577,7 +615,7 @@ func caseScreenProjectEngine(t *testing.T) {
 	designOK(t, err)
 	signals.change(root, []string{"run.state"})
 	changed := screenFind(t, screenBatch(t, events), "rows")
-	if changed.data["project"] != id || changed.data["engine"].(map[string]any)["state"] != "running" {
+	if changed.data["source"] != id || changed.data["engine"].(map[string]any)["state"] != "running" {
 		t.Fatal(changed)
 	}
 	current := screenFind(t, screenBatch(t, currentEvents), "rows")
@@ -619,7 +657,7 @@ func caseScreenEngineFailure(t *testing.T) {
 	signals.change(b, []string{"run.state", "tasks"})
 	changed := screenFind(t, screenBatch(t, events), "rows").data
 	engine := changed["engine"].(map[string]any)
-	if changed["project"] != bid || engine["error"] == nil || engine["state"] != nil || engine["ui_page"] != consolePageHash {
+	if changed["source"] != bid || engine["error"] == nil || engine["state"] != nil || engine["ui_page"] != consolePageHash {
 		t.Fatal(changed)
 	}
 	tasks := changed["tasks"].([]any)
@@ -633,14 +671,14 @@ func caseScreenEngineFailure(t *testing.T) {
 	}
 	signals.change(c, []string{"tasks"})
 	changed = screenFind(t, screenBatch(t, events), "rows").data
-	if changed["project"] != cid || changed["tasks"].([]any)[0].(map[string]any)["title"] != "C still updates" {
+	if changed["source"] != cid || changed["tasks"].([]any)[0].(map[string]any)["title"] != "C still updates" {
 		t.Fatal(changed)
 	}
 	writeTestFile(t, path, "{}")
 	signals.change(b, []string{"run.state"})
 	changed = screenFind(t, screenBatch(t, events), "rows").data
 	engine = changed["engine"].(map[string]any)
-	if changed["project"] != bid || engine["error"] != nil || engine["state"] != "stopped" {
+	if changed["source"] != bid || engine["error"] != nil || engine["state"] != "stopped" {
 		t.Fatal(changed)
 	}
 }

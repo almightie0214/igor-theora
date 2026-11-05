@@ -297,6 +297,8 @@ func checkScreenNewSource(t *testing.T, signals *consoleSignals, old, next *scre
 	checkScreenClosed(t, signals, old, next)
 }
 
+func screenRepoOnly(tables []string) bool { return len(tables) == 1 && tables[0] == "repo" }
+
 func caseScreenSourcesCancel(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
@@ -312,7 +314,10 @@ func caseScreenSourcesCancel(t *testing.T) {
 		entered, release := make(chan struct{}, 2), make(chan struct{})
 		for _, definition := range registry.Sources {
 			src := screenTestSource(t, signals, registry, definition)
-			src.load = func(ctx context.Context, _ screenView, tables []string) (screenView, error) {
+			src.load = func(ctx context.Context, last screenView, tables []string) (screenView, error) {
+				if screenRepoOnly(tables) {
+					return last, nil
+				}
 				if tables == nil {
 					return screenView{data: consoleRow{"counts": 1}}, nil
 				}
@@ -398,7 +403,10 @@ func checkUIScreenSourceJoin(t *testing.T, project string, s *store.Store, phase
 		src := screenTestSource(t, signals, registry, registry.Sources[0])
 		gate := newScreenReadGate()
 		initial := screenView{seq: 10, data: consoleRow{"counts": 1}}
-		src.load = func(ctx context.Context, _ screenView, tables []string) (screenView, error) {
+		src.load = func(ctx context.Context, last screenView, tables []string) (screenView, error) {
+			if screenRepoOnly(tables) {
+				return last, nil
+			}
 			if phase == "work" && tables == nil {
 				return initial, nil
 			}
@@ -462,7 +470,10 @@ func checkScreenStreamFailure(t *testing.T) {
 				signals := newConsoleSignals(t.Context())
 				registry := consoleProjectSources(project)
 				src := screenTestSource(t, signals, registry, registry.Sources[0])
-				src.load = func(_ context.Context, _ screenView, tables []string) (screenView, error) {
+				src.load = func(_ context.Context, last screenView, tables []string) (screenView, error) {
+					if screenRepoOnly(tables) {
+						return last, nil
+					}
 					if !initial && tables == nil {
 						return screenView{seq: 10, data: consoleRow{"counts": 1}}, nil
 					}
@@ -541,7 +552,10 @@ func checkScreenStreamPeer(t *testing.T) {
 		registry := consoleProjectSources(project)
 		src := screenTestSource(t, signals, registry, registry.Sources[0])
 		entered, release := make(chan struct{}), make(chan struct{})
-		src.load = func(ctx context.Context, _ screenView, tables []string) (screenView, error) {
+		src.load = func(ctx context.Context, last screenView, tables []string) (screenView, error) {
+			if screenRepoOnly(tables) {
+				return last, nil
+			}
 			if tables == nil {
 				return screenView{seq: 10, data: consoleRow{"counts": 1}}, nil
 			}
@@ -596,7 +610,10 @@ func checkUIScreenSendJoin(t *testing.T, project string, s *store.Store, phase, 
 		src := screenTestSource(t, signals, registry, registry.Sources[0])
 		gate := newScreenReadGate()
 		initial := screenView{seq: 10, data: consoleRow{"counts": 1}}
-		src.load = func(ctx context.Context, _ screenView, tables []string) (screenView, error) {
+		src.load = func(ctx context.Context, last screenView, tables []string) (screenView, error) {
+			if screenRepoOnly(tables) {
+				return last, nil
+			}
 			if tables == nil {
 				return initial, nil
 			}

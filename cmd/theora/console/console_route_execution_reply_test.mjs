@@ -5,7 +5,7 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  await move('/tasks?view=status');await flush();
  run('sourceViews.get("B").counts.running=1;sourceViews.get("B").tasks[0].status="running"');
  const before=requests.length, control={available:true,generation:2,auto_start:false};
- const view={project:'A',execution:control,goals:[{...goals[0],stopped:true}],tasks:[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:2}}]};
+ const view={source:'A',execution:control,goals:[{...goals[0],stopped:true}],tasks:[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:2}}]};
  run('screenRows('+JSON.stringify(view)+')');await flush();
  assert.equal(requests.length,before,'applying a command reply triggered another API read');
  assert.equal(run('state.browse.tasks.find(t=>t.project==="A").execution.selected'),true);
@@ -37,7 +37,7 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
  run('state.projects=state.projects.filter(p=>p.id!=="C");delete state.browse.execution.C;state.project="B";syncPolling()');
  stream=run('projectStreams.get("B")');
  foreign.status='paused';foreign.execution={...foreign.execution,active:false,stopping:false,state:'paused'};
- await stream.handlers.rows({data:JSON.stringify({project:'B',tasks:[foreign],counts:counts()})});await flush();
+ await stream.handlers.rows({data:JSON.stringify({source:'B',tasks:[foreign],counts:counts()})});await flush();
  assert.match($('content').textContent,/일시정지/);
  assert.equal(document.querySelector('tr[data-task="B/g/t"] [data-action="task-execution"]').hasAttribute('disabled'),false);
  document.hidden=true;dispatch('visibilitychange',{});
@@ -74,10 +74,10 @@ import {boot,run,flush,move,dispatch,$,document,counts,requests,rows,goals,row,e
   releaseReply();await flush();
   waitingTask();
   const stale=[{...rows[0],execution:{selected:false,active:false,stopping:false,state:'unselected',generation:2}}];
-  run('screenRows('+JSON.stringify({project:'A',execution:{available:true,generation:3,auto_start:false},counts:counts(),tasks:stale})+')');await flush();
+  run('screenRows('+JSON.stringify({source:'A',execution:{available:true,generation:3,auto_start:false},counts:counts(),tasks:stale})+')');await flush();
   waitingTask();
   const reached=[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:3}}];
-  run('screenRows('+JSON.stringify({project:'A',execution:{available:true,generation:3,auto_start:false},counts:counts(),tasks:reached})+')');await flush();
+  run('screenRows('+JSON.stringify({source:'A',execution:{available:true,generation:3,auto_start:false},counts:counts(),tasks:reached})+')');await flush();
   const selected=$('#board tr[data-task="A/g/t"] [data-action="task-execution"]');
   assert.equal(selected.dataset.executionAction,'stop');assert.equal(selected.hasAttribute('disabled'),false);assert.equal(selected.getAttribute('aria-busy'),null);
  } finally {globalThis.fetch=originalFetch;}

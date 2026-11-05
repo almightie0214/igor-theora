@@ -8,7 +8,7 @@ function paintPagePanel() {
  if(priority){heading.replaceChildren();paintPriority();}
  else {
   const d=boardData(), p=state.projects.find(p=>p.id===(state.projectDetail||currentProject()));
-  const data=p?{...d,project:p.current?{...state.snapshot.project,...p}:p,goals:(d.goals||[]).filter(g=>g.project===p.id),engine:sourceEngine(p.id)}:state.snapshot;
+  const data=p?{...d,project:{...(p.current?state.snapshot.project:{}),...p,repo:sourceViews.get(p.id)?.project?.repo},goals:(d.goals||[]).filter(g=>g.project===p.id),engine:sourceEngine(p.id)}:state.snapshot;
   const expanded=new Set(heading.dataset.projectHead===data.project?.id?[...panel.querySelectorAll('[data-detail-read][aria-expanded=true]')].map(node=>node.dataset.detailRead):[]);
   keepFocus(panel,()=>{
    body.innerHTML=project?V.projectPanel(data,state.projectTab):'';body.priorityHTML=null;

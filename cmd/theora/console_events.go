@@ -149,11 +149,14 @@ func (s *consoleSignals) subscribe() (chan struct{}, func() uint8, func()) {
 	return ch, take, remove
 }
 
-func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow) {
+func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow, refs []*screenSource) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	text, err := screenText([]screenMessage{{"base", consoleRow{"sources": bases}}})
 	if err != nil || !consoleStreamWrite(w, text) {
 		return
+	}
+	for _, src := range refs {
+		src.notice([]string{"repo"})
 	}
 	ch, take, remove := s.subscribe()
 	defer remove()
@@ -252,7 +255,7 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		}
 		bases = append(bases, base)
 	}
-	s.stream(w, r, feed, bases)
+	s.stream(w, r, feed, bases, refs)
 }
 
 // The UI owns engine connections; opening or closing a browser must not change their number.

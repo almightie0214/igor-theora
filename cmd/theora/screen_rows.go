@@ -69,7 +69,8 @@ type screenSource struct {
 	workWG   sync.WaitGroup
 	failed   bool
 	last     screenView // owned by read
-	repo     *string    // owned by read: refreshed on base, reused by ordinary batches
+	repo     string     // owned by read: refreshed only by the post-base repo batch
+	metadata gitMetadata
 	load     func(context.Context, screenView, []string) (screenView, error)
 }
 
@@ -91,7 +92,7 @@ func (s *consoleSignals) screenSource(ctx context.Context, registry consoleProje
 		if src == nil {
 			readCtx, cancel := context.WithCancel(s.ctx)
 			src = &screenSource{source: source, registry: registry, ctx: readCtx, cancel: cancel,
-				read: make(chan struct{}, 1), done: make(chan struct{}), feeds: map[*screenFeed]bool{}}
+				read: make(chan struct{}, 1), done: make(chan struct{}), feeds: map[*screenFeed]bool{}, metadata: consoleGitMetadata}
 			src.load = src.snapshot
 			s.screens[source.ID] = src
 		}
@@ -269,7 +270,7 @@ func (src *screenSource) rebuild(ctx context.Context, tables []string, feed *scr
 	messages := []screenMessage{}
 	if src.last.data != nil {
 		if delta := screenRows(src.last.data, next.data); len(delta) > 0 {
-			delta["project"] = src.source.ID
+			delta["source"] = src.source.ID
 			messages = append(messages, screenMessage{"rows", delta})
 		}
 		messages = append(messages, screenLogs(src.source.ID, src.last, next)...)
@@ -294,12 +295,14 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		return view, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	if src.repo == nil || len(tables) == 0 {
-		repo, err := consoleRepoURL(ctx, src.source.Path, src.source.Branch)
+	repoChanged := false
+	if slices.Contains(tables, "repo") {
+		repo, err := consoleRepoURLFromGit(ctx, src.source.Path, src.source.Branch, src.metadata)
 		if err != nil {
 			return view, err
 		}
-		src.repo = &repo
+		repoChanged = src.repo != repo
+		src.repo = repo
 	}
 	// Observe the cursor before the board: a concurrent write may repeat, but must not be skipped.
 	view.seq = last.seq
@@ -323,7 +326,7 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		return view, err
 	}
 	view.data, view.boardDay = last.data, last.boardDay
-	if !reuse {
+	if !reuse || repoChanged {
 		// Measure before building: crossing midnight only causes an extra rebuild, never reuse of a stale board.
 		view.boardDay = time.Now().UTC().Format("2006-01-02")
 		view.data, err = src.boardSnapshot(ctx, s)
@@ -336,7 +339,7 @@ func screenReuseBoard(ctx context.Context, s *store.Store, last screenView, even
 		return false, nil
 	}
 	for _, table := range tables {
-		if table != "events" && table != "usage" {
+		if table != "events" && table != "usage" && table != "repo" {
 			return false, nil
 		}
 	}
@@ -362,7 +365,7 @@ func screenReuseBoard(ctx context.Context, s *store.Store, last screenView, even
 
 func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
 	for attempt := 0; attempt < 3; attempt++ {
-		data, err := consoleSnapshotRepo(ctx, s, src.source.Path, *src.repo)
+		data, err := consoleSnapshotRepo(ctx, s, src.source.Path, src.repo)
 		if errors.Is(err, store.ErrExecutionGeneration) {
 			continue
 		}

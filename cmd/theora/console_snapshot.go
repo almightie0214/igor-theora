@@ -47,8 +47,7 @@ func consoleSnapshotRoutes() []consoleRoute {
 	}}}
 }
 
-// The screen source reads one project many times, so it resolves the repository once and
-// passes it here; a changed source is a new screenSource.
+// The screen source supplies its last repository metadata without blocking the base on Git.
 func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
 	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Shared settings mean shared accounts.
@@ -61,7 +60,7 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 		return d, err
 	}
 	source := consoleProjectSources(project).Sources[0] // The startup source is always first.
-	d.Project = consoleRow{"id": source.ID, "name": source.Name, "path": project, "branch": cfg.Project.Branch}
+	d.Project = consoleRow{"id": source.ID, "name": source.Name, "path": project, "branch": cfg.Project.Branch, "repo": repo}
 	d.Engine = consoleEngineView(ctx, project)
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
@@ -78,7 +77,6 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	if err != nil {
 		return d, err
 	}
-	consoleIssueLinks(goals, repo)
 	consoleTaskWaits(tasks, d.Engine)
 	delete(d.Engine, "touch_waits") // internal inputs; public observations belong to Task rows
 	delete(d.Engine, "switch_held")
@@ -428,7 +426,7 @@ func consoleStopNotice(row consoleRow) consoleRow {
 
 // Read models keep engine failures separate from readable project data; commands still fail closed.
 func consoleEngineView(ctx context.Context, project string) consoleRow {
-	row, err := consoleEngine(ctx, project)
+	row, _, err := consoleEngineObservation(project, engine.BinaryRevision())
 	if err != nil {
 		return consoleRow{"error": err.Error(), "ui_revision": engine.BinaryRevision(), "ui_page": consolePageHash, "ui_style": consoleStyleHash}
 	}
@@ -448,16 +446,27 @@ func consoleEngineFromGit(ctx context.Context, project, current string, metadata
 }
 
 func consoleEngineAt(ctx context.Context, project, current, binary string, metadata gitMetadata) (consoleRow, error) {
+	row, parent, err := consoleEngineObservation(project, current)
+	if err != nil {
+		return nil, err
+	}
+	var source string
+	_ = json.Unmarshal(row["source_project"].(json.RawMessage), &source)
+	row["next_ready"] = consoleNextReady(ctx, source, current, binary, parent, metadata)
+	return row, nil
+}
+
+func consoleEngineObservation(project, current string) (consoleRow, parentState, error) {
 	if consoleHashError != nil {
-		return nil, fmt.Errorf("hash console files: %w", consoleHashError)
+		return nil, parentState{}, fmt.Errorf("hash console files: %w", consoleHashError)
 	}
 	state, err := readEngineState()
 	if err != nil {
-		return nil, err
+		return nil, parentState{}, err
 	}
 	parent, err := readParentState()
 	if err != nil {
-		return nil, err
+		return nil, parentState{}, err
 	}
 	var revision string
 	_ = json.Unmarshal(state["binary_revision"], &revision)
@@ -466,7 +475,7 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 	if pid > 0 {
 		status = "running"
 	}
-	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": current, "ui_page": consolePageHash, "ui_style": consoleStyleHash, "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
+	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": current, "ui_page": consolePageHash, "ui_style": consoleStyleHash, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	if raw := state["auth_paused"]; len(raw) > 0 && string(raw) != "null" {
 		row["auth_paused"] = raw
 	}
@@ -477,27 +486,24 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 	row["projects"] = state["projects"]
 	local, err := readRunState(project)
 	if err != nil {
-		return nil, err
+		return nil, parentState{}, err
 	}
 	if raw := local["push_failed"]; len(raw) > 0 && string(raw) != "null" {
 		row["push_failed"] = raw
 	}
 	var waits map[string][]string
 	if err := json.Unmarshal(local["touch_waits"], &waits); len(local["touch_waits"]) > 0 && err != nil {
-		return nil, fmt.Errorf("decode touch_waits: %w", err)
+		return nil, parentState{}, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
 	var held []string
 	if err := json.Unmarshal(local["switch_held"], &held); len(local["switch_held"]) > 0 && err != nil {
-		return nil, fmt.Errorf("decode switch_held: %w", err)
+		return nil, parentState{}, fmt.Errorf("decode switch_held: %w", err)
 	}
 	row["switch_held"] = held
 	row["source_project"] = state["source_project"]
-	var source string
-	_ = json.Unmarshal(state["source_project"], &source)
-	row["next_ready"] = consoleNextReady(ctx, source, current, binary, parent, metadata)
 	consoleEngineUpdate(state, row)
-	return row, nil
+	return row, parent, nil
 }
 
 // A live parent owns execution even while its child is restarting.

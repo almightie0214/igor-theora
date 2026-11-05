@@ -69,7 +69,7 @@ func caseConsoleChoiceMarkSources(t *testing.T) {
 		signals.hub.commit(filepath.Join(b, ".theora", "data", "core.sqlite3"), []string{"design_turns"})
 		rows := screenFind(t, screenBatch(t, events), "rows").data
 		wantB = wantB[1:]
-		if rows["project"] != sources[1].ID || !reflect.DeepEqual(rows["design_choices"], wantB) || rows["removed"] != nil {
+		if rows["source"] != sources[1].ID || !reflect.DeepEqual(rows["design_choices"], wantB) || rows["removed"] != nil {
 			t.Fatalf("close %d rows = %#v, want replacement %#v", i, rows, wantB)
 		}
 	}

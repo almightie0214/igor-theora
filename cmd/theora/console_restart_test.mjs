@@ -20,7 +20,7 @@ run(`
 `);
 const data=run('restartData');
 const advance=async ms=>{run(`restartNow+=${ms}`);for(const [id,t] of [...run('restartTimers')])if(t.at<=run('restartNow')){run('restartTimers').delete(id);t.fn();}await flush();};
-const refresh=()=>run('events.handlers.rows({data:JSON.stringify({project:currentProject(),engine:structuredCloneRestart().engine})});refreshOnce()');
+const refresh=()=>run('events.handlers.rows({data:JSON.stringify({source:currentProject(),engine:structuredCloneRestart().engine})});refreshOnce()');
 data.engine.state='running';data.engine.pid=70;data.engine.rebuild={stage:'building',head:'1234567890'};await refresh();
 assert.equal(keyed('rebuild').dataset.message,'엔진 · 새 바이너리 빌드 중');assert.equal(keyed('rebuild').getAttribute('role'),'status');
 await advance(5000);assert.ok(keyed('rebuild'),'building stays until the next observation');
@@ -54,7 +54,7 @@ for(const fault of ['/api/projects','/api/quotas']){
 }
 run(`restartFault='';const restartView=readPanels;readPanels=async()=>{throw Error('render failed');}`);await refresh();assert.match(keyed('refresh').textContent,/render failed/);
 run(`readPanels=restartView`);await refresh();assert.equal(keyed('refresh'),undefined);assert.ok(keyed('ui'));
-data.engine.next_ready=true;await refresh();assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
+await refresh();assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
 $('search').focus();const dialog=shell.createElement('dialog');dialog.open=true;shell.body.append(dialog);run('state.writeBusy=true');
 data.engine.ui_revision='new-ui';await run(`screenBase({sources:[{project:currentProject(),snapshot:structuredCloneRestart()}]})`);await flush();
 assert.equal(run('restartReloads'),0);assert.equal(keyed('ui'),undefined,'new base closes restart notice without a page reload');

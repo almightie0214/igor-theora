@@ -300,7 +300,7 @@ func consoleInboxAllProjects(t *testing.T) {
 	}
 	signals.change(b, []string{"design_drafts"})
 	changed := screenFind(t, screenBatch(t, events), "rows").data
-	if changed["project"] != sources[1].ID || len(changed["inbox"].([]any)) != 0 {
+	if changed["source"] != sources[1].ID || len(changed["inbox"].([]any)) != 0 {
 		t.Fatal("registered card remains in source stream", changed)
 	}
 }

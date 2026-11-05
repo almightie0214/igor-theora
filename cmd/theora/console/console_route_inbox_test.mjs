@@ -19,7 +19,7 @@ async function checkInbox() {
  const dismiss=buttons()[0];assert.equal(dismiss.getAttribute('aria-label'),'알림 지우기');dismiss.focus();dismiss.click();
  assert.deepEqual(keys(),['cycle-key','retro-key']);assert.equal($('inbox-count').textContent,'2');assert.equal(focused(),'cycle-key');
  assert.equal($('inbox').hidden,false);assert.equal(requests.length,before+1);
- await eventStream.handlers.rows({data:JSON.stringify({project:'A',inbox:snapshot.inbox})});await flush();
+ await eventStream.handlers.rows({data:JSON.stringify({source:'A',inbox:snapshot.inbox})});await flush();
  assert.deepEqual(keys(),['cycle-key','retro-key']);assert.equal(focused(),'cycle-key');
  apiOverrides.set('/inbox/dismiss',new Promise((_resolve,no)=>reject=no));
  buttons()[0].click();

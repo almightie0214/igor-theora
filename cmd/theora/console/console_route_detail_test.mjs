@@ -29,7 +29,7 @@ async function checkDetail() {
  for(const markup of [V.taskOverviewData(odd,{}),V.detailFacts(odd),V.taskRow(odd,[odd]),V.goalTaskRow(odd,[odd]),V.doneTable({view:'tasks',rows:[odd],groups:[],page:1,total:1})]) {
   escaped.innerHTML=markup;assert.equal(escaped.querySelector('script'),null);assert.equal(escaped.querySelector('[onmouseover]'),null);assert.ok(escaped.textContent.includes(hostile));
  }
- for(const url of ['https://example.invalid/?q=" onmouseover="bad','javascript:bad','data:text/html,bad']) {
+ for(const url of ['https://example.invalid/?q=" onmouseover="bad','http://example.invalid/','javascript:bad','data:text/html,bad']) {
   escaped.innerHTML=V.goalOverview({...goals[0],title:hostile,summary:hostile,issue:1,tasks:[odd]},'',url);
   assert.equal(escaped.querySelector('script'),null);assert.equal(escaped.querySelector('[onmouseover]'),null);
   const link=escaped.querySelector('a');assert.equal(!!link,url.startsWith('https:'));if(link){assert.equal(link.getAttribute('href'),url);assert.equal(link.getAttribute('rel'),'noopener noreferrer');}

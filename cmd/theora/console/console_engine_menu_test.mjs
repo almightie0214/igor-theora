@@ -15,7 +15,7 @@ run(`
    if(menuHold)await new Promise(resolve=>menuRelease=resolve);
    if(menuFinish && ['/engine/start','/engine/stop'].includes(url.pathname)){
     menuData.engine={...menuData.engine,state:url.pathname==='/engine/start'?'running':'stopped',restarting:false};
-    screenRows({project:currentProject(),engine:menuData.engine});
+    screenRows({source:currentProject(),engine:menuData.engine});
    }
    return {ok:true,status:200,text:async()=>'{}'};
   }
@@ -24,7 +24,7 @@ run(`
  location.reload=()=>menuReloads++;
 `);
 const data=run('menuData');
-const refresh=()=>run('events.handlers.rows({data:JSON.stringify({project:currentProject(),engine:menuData.engine,execution:menuData.execution})});refreshOnce()');
+const refresh=()=>run('events.handlers.rows({data:JSON.stringify({source:currentProject(),engine:menuData.engine,execution:menuData.execution})});refreshOnce()');
 const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
 const item=action=>$('engine-menu').querySelector('[data-action="'+action+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
@@ -126,7 +126,7 @@ for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중�
  if(waiting)assert.equal(run('state.enginePending'),null);
 }
 data.engine.state='running';await refresh();
-const emit=engine=>run('events.handlers.rows({data:'+JSON.stringify(JSON.stringify({project:'A',engine}))+'})');
+const emit=engine=>run('events.handlers.rows({data:'+JSON.stringify(JSON.stringify({source:'A',engine}))+'})');
 const build={...data.engine,rebuild:{stage:'failed',head:'abc123',error:'compile failed'}};
 await emit(build);await flush();const notice=$('toasts').querySelector('[data-toast-key="rebuild:engine"]');
 assert.ok(notice.textContent.includes('compile failed'));await emit(build);assert.equal($('toasts').querySelector('[data-toast-key="rebuild:engine"]'),notice);
@@ -136,7 +136,7 @@ assert.equal(item('engine-start'),null);assert.equal(item('engine-stop'),null);$
 assert.ok(document.querySelector('tr[data-task="A/g/t"]'));assert.ok($('toasts').textContent.includes('bad runtime'));
 await refresh();show();assert.ok(item('engine-stop'));$('engine-menu').hidePopover();
 snapshot.engine=data.engine;
-await move('/projects');run('screenRows({project:"A",counts:{...sourceViews.get("A").counts,running:2}})');await flush();
+await move('/projects');run('screenRows({source:"A",counts:{...sourceViews.get("A").counts,running:2}})');await flush();
 const remove=document.querySelector('[data-action="project-remove"][data-name="Alpha"]');assert.ok(remove);remove.click();await flush();
 assert.ok($('project-confirm').open);assert.ok($('project-confirm').textContent.includes('실행 중 Task 2개'));
 $('project-confirm').querySelector('[data-action="project-remove-cancel"]').click();await flush();

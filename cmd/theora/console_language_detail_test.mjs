@@ -75,12 +75,12 @@ clearToasts();button().click();await flush();
 reply={project:'A',accepted:true,generation:2,control:{...control,generation:2}};finish();await flush();
 assert.equal(button().getAttribute('aria-busy'),'true');assert.equal($('toasts').children.length,0);
 const observed={...rows[0],execution:{selected:false,active:false,stopping:false,state:'paused',generation:2},status:'paused'};
-run('screenRows('+JSON.stringify({project:'A',execution:{...control,generation:2},tasks:[observed],goal_tasks:[observed]})+')');await flush();
+run('screenRows('+JSON.stringify({source:'A',execution:{...control,generation:2},tasks:[observed]})+')');await flush();
 assert.equal(button().hasAttribute('disabled'),false);assert.equal(button().dataset.executionAction,'start');
 console.log('PASS '+code+' execution refusal is an alert and unlocks; acceptance waits for matching SSE generation');
 
 // The application's registered stream listener creates the platform lifecycle notifications.
-function engine(update) {return run('events.handlers.rows({data:JSON.stringify({project:"A",engine:'+JSON.stringify(update)+'})})');}
+function engine(update) {return run('events.handlers.rows({data:JSON.stringify({source:"A",engine:'+JSON.stringify(update)+'})})');}
 const live={...run('state.snapshot.engine'),state:'running',pid:80,revision:'x',ui_revision:'x',last_exit:0};
 await engine(live);await flush();clearToasts();
 await engine({...live,rebuild:{stage:'failed',head:'abcdef1234567890',error:'compiler stopped'}});await flush();

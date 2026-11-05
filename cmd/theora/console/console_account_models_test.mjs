@@ -122,6 +122,6 @@ const usageBase=baseFor('A');usageBase.snapshot.providers=[extraProvider,...prov
 await run('screenBase('+JSON.stringify({sources:[usageBase]})+')');await flush();
 assert.match($('quota-card').textContent,/Orca · API key/);
 assert.deepEqual(Array.from(V.providerIDs()),['orca','codex','claude','xai','coral']);
-await run('screenRows('+JSON.stringify({project:'A',providers:[{...extraProvider,name:'Ocean'},...providerRows]})+')');await flush();
+await run('screenRows('+JSON.stringify({source:'A',providers:[{...extraProvider,name:'Ocean'},...providerRows]})+')');await flush();
 assert.match($('quota-card').textContent,/Ocean · API key/);
 console.log('PASS /usage direct entry: snapshot names are available without settings and follow later snapshots');

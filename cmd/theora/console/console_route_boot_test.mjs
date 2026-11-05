@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import {boot,run,flush,move,document,$,requests,baseFor,apiOverrides,projects,goals,snapshot} from './console_dom_fixture.mjs';
+
+const emit=(kind,value)=>run(`events.handlers.${kind}({data:${JSON.stringify(JSON.stringify(value))}})`);
+const quietBoot=path=>boot('http://fixture.invalid'+path,undefined,false,null,null,false);
+const reads=()=>requests.filter(path=>['/api/projects','/api/quotas'].includes(path));
+let releaseProjects,releaseQuotas;
+apiOverrides.set('/api/projects',new Promise(resolve=>releaseProjects=resolve));
+apiOverrides.set('/api/quotas',new Promise(resolve=>releaseQuotas=resolve));
+const start=reads().length;
+quietBoot('/projects');
+assert.equal(run('state.snapshot'),null,'fixture has already delivered base');
+assert.deepEqual(reads().slice(start),['/api/projects','/api/quotas'],'boot reads must start before base');
+goals[0].issue=42;
+const first=emit('base',{sources:[baseFor('A')]});await flush();
+assert.equal(reads().length,start+2,'base repeated the pending boot reads');
+releaseProjects({projects,engines:{A:snapshot.engine},execution:{}});releaseQuotas([]);
+await first;await flush();
+assert.equal(reads().length,start+2,'first draw repeated the boot reads');
+assert.ok(document.querySelector('[data-project="A"]'),'first draw did not finish');
+document.querySelector('[data-project="A"]').click();await flush();
+const issue=()=>document.querySelector('#page-detail-body a[href*="/issues/"]');
+assert.equal(issue(),null,'base without repo must not link an issue');
+let metadata={...baseFor('A').snapshot.project,repo:'https://github.com/one/repo',name:'Renamed source'};
+let before=requests.length;
+await emit('rows',{source:'A',project:metadata});await flush();
+assert.equal(requests.length,before,'repo metadata must not read panels');
+assert.equal(issue()?.href,'https://github.com/one/repo/issues/42');
+assert.match($('page-detail-heading').textContent,/Renamed source/);
+assert.match($('project-list').textContent,/Renamed source/);
+assert.equal(run('Object.hasOwn(sourceViews.get("A"),"source")'),false,'source id leaked into the snapshot');
+metadata={...metadata,repo:'https://github.com/two/repo'};
+await emit('rows',{source:'A',project:metadata});await flush();
+assert.equal(issue()?.href,'https://github.com/two/repo/issues/42');
+await run('openTask("A/g/t")');await flush();
+document.querySelector('[data-detail-tab="goal"]').click();await flush();
+assert.equal(document.querySelector('#goal-data a[href*="/issues/"]')?.href,'https://github.com/two/repo/issues/42');
+await emit('rows',{source:'A',project:{...metadata,repo:'http://insecure.invalid/repo'}});await flush();
+assert.equal(document.querySelector('#goal-data a[href*="/issues/"]'),null,'only HTTPS repo URLs may link');
+console.log('PASS boot reads before base without repeats; source-keyed project replacement updates issue links and source names without a GET, including detail and HTTPS-only links');
+apiOverrides.clear();delete goals[0].issue;
+
+// A failure consumes the initial request; a later base must start a fresh pair.
+let reject;
+apiOverrides.set('/api/projects',new Promise((_,no)=>reject=no));
+let count=reads().length;
+quietBoot('/tasks');reject(new Error('initial projects failure'));
+await emit('base',{sources:[baseFor('A')]});await flush();
+assert.equal(run('state.baseDrawn'),false);
+assert.match($('toasts').textContent,/initial projects failure/);
+apiOverrides.delete('/api/projects');
+await emit('base',{sources:[baseFor('A')]});await flush();
+assert.equal(run('state.baseDrawn'),true);assert.equal(reads().length,count+4);
+
+// A URL change cancels the original pair even if their server replies are late.
+let late;
+apiOverrides.set('/api/projects',new Promise(resolve=>late=resolve));
+count=reads().length;
+quietBoot('/tasks');
+run('address("/projects")');apiOverrides.delete('/api/projects');
+await emit('base',{sources:[baseFor('A')]});await flush();
+assert.equal(run('state.baseDrawn'),true);assert.equal(reads().length,count+4);
+late({projects});await flush();
+assert.equal(reads().length,count+4,'late cancelled boot response caused another read');
+console.log('PASS failed and cancelled initial reads are consumed; next draw retries once and late cancelled reply does not redraw');

@@ -84,17 +84,3 @@ func consoleHostingURL(raw string) string {
 	}
 	return "https://github.com/" + strings.Join(parts, "/")
 }
-
-func consoleIssueLinks(goals []consoleRow, repo string) {
-	for _, g := range goals {
-		for _, kind := range []string{"issue"} {
-			number := g[kind].(int)
-			link := ""
-			if repo != "" && number > 0 {
-				segment := "issues"
-				link = fmt.Sprintf("%s/%s/%d", repo, segment, number)
-			}
-			g[kind+"_url"] = link
-		}
-	}
-}

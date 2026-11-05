@@ -218,7 +218,7 @@ await advance(30000);assert.equal(run('state.enginePending'),null);assert.equal(
 clear();console.log('PASS engine timeout releases the current global menu control');
 for(const [action,state,code] of [['engine-start','stopped',409],['engine-stop','running',500],['engine-start','stopped',0]]){
  const path='/engine/'+action.slice(7), waiting=deferred();
- const emit=source=>run('('+JSON.stringify(source)+'==="A"?events:projectStreams.get("B")).handlers.rows({data:JSON.stringify({project:'+JSON.stringify(source)+',engine:{...sourceViews.get('+JSON.stringify(source)+').engine,state:'+JSON.stringify(state)+'}})})');
+ const emit=source=>run('('+JSON.stringify(source)+'==="A"?events:projectStreams.get("B")).handlers.rows({data:JSON.stringify({source:'+JSON.stringify(source)+',engine:{...sourceViews.get('+JSON.stringify(source)+').engine,state:'+JSON.stringify(state)+'}})})');
  await emit('A');await emit('B');await flush();
  const original=openEngine();assert.equal(original.dataset.action,action);
  faults.set(path,async()=>{await waiting.promise;if(!code)throw new Error('engine connection lost');return {ok:false,status:code,text:async()=>JSON.stringify({error:'engine request denied'})};});
@@ -260,13 +260,13 @@ await move('/tasks');clear();
 for(const [kind,title,want] of [
  ['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
  ['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
- run('screenRows({project:currentProject(),inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+'})');
+ run('screenRows({source:currentProject(),inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+'})');
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
  if(kind==='retro')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'자가개선');
 }
 console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; inbox generated/user emoji titles and retro kind');
 
-data.snapshot.engine.next_ready=true;await run('refreshOnce()');
+await run('refreshOnce()');
 assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
 run(`events.handlers.ui();`);
 assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
@@ -297,7 +297,7 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
 await move('/tasks');
 {
  const card={kind:'retro',key:'retro',id:'retro-card',seq:21,text:'core/engine 12070줄 — 중복과 리뷰 지적이 겹침',source:'IyBjYXJk'};
- data.snapshot.inbox=[card];run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
+ data.snapshot.inbox=[card];run('screenRows({source:currentProject(),inbox:toastData.snapshot.inbox})');
  const b=$('inbox').querySelector('[data-action="design-chat"]');assert.ok(b);assert.equal(b.querySelector('a'),null);assert.equal(b.querySelector('button'),null);
  let payload;faults.set('/design/send',(_path,options)=>{payload=JSON.parse(options.body);return response({chat:17});});
  data.settings.roles.reviewer=[{provider:'codex',model:'fixture',effort:'high'}];
@@ -314,7 +314,7 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
 
 {
  const card={kind:'design_ready',id:'17/ready-goal',chat:17,goal:'ready-goal',revision:4,title:'검토한 설계',text:'대화 검토한 설계에서 등록 준비가 된 설계가 있습니다.',key:'design-ready:17/ready-goal:r4'};
- data.snapshot.inbox=[card];run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
+ data.snapshot.inbox=[card];run('screenRows({source:currentProject(),inbox:toastData.snapshot.inbox})');
  const open=$('inbox').querySelector('[data-action="design-open"]'),register=$('inbox').querySelector('[data-action="design-register"]');
  assert.ok(open);assert.ok(register);assert.equal(open.querySelector('button'),null);assert.equal(register.parent,open.parent);
  assert.equal(open.querySelector('.inbox-kind').textContent,'설계 등록');assert.match(open.textContent,/대화 검토한 설계에서 등록 준비/);
@@ -326,8 +326,8 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
  register.click();await flush();
  assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.deepEqual(messages(),['Goal ready-goal를 등록했습니다.']);
  assert.equal(run('route'),'/tasks');assert.equal($('inbox').hidden,false);
- run('screenRows({project:currentProject(),inbox:[]})');await flush();assert.equal($('inbox').querySelector('[data-action="design-register"]'),null);
- run('screenRows({project:currentProject(),inbox:toastData.snapshot.inbox})');
+ run('screenRows({source:currentProject(),inbox:[]})');await flush();assert.equal($('inbox').querySelector('[data-action="design-register"]'),null);
+ run('screenRows({source:currentProject(),inbox:toastData.snapshot.inbox})');
  const posts=calls.filter(([,method])=>method==='POST').length;
  $('inbox').querySelector('[data-action="design-open"]').click();await flush();
  assert.equal(run('route'),'/design/17');assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');

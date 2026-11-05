@@ -107,7 +107,7 @@ func caseConsoleDesignUnreadSources(t *testing.T) {
 	designStatus(t, out, 200, `"read":2`)
 	signals.change(b, []string{"design_turns"})
 	rows := screenFind(t, screenBatch(t, events), "rows").data
-	if rows["project"] != sources[1].ID || !reflect.DeepEqual(rows["design_unread"], map[string]any{}) {
+	if rows["source"] != sources[1].ID || !reflect.DeepEqual(rows["design_unread"], map[string]any{}) {
 		t.Fatalf("read push = %#v, want only B with empty unread object", rows)
 	}
 	again := openScreen(t, signals, a, query)

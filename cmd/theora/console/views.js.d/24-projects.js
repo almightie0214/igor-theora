@@ -19,12 +19,15 @@ export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
  const goals=d.goals.length?tableFrame('project-goals','',d.goals.map(g=>{
   const task=g.first_task?{project:p.id,goal:g.id,id:g.first_task}:null;
-  return `<tr id="project-goal-${esc(g.id)}"><td data-col="goal"><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${projectRead(goalLabel(g,true),'goal:'+g.id)}</strong>`}<small>${projectRead(g.summary || g.id,'summary:'+g.id)}</small></span></td><td data-col="status" data-sort-value="${esc(statusName(g.status))}"><span class="project-goal-state">${badge(g.status)}${goalIssueCard(g)}</span></td>${numericCell('progress',g.total?g.done/g.total:0,progress(g.total,g.done))}</tr>`;
+  return `<tr id="project-goal-${esc(g.id)}"><td data-col="goal"><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${projectRead(goalLabel(g,true),'goal:'+g.id)}</strong>`}<small>${projectRead(g.summary || g.id,'summary:'+g.id)}</small></span></td><td data-col="status" data-sort-value="${esc(statusName(g.status))}"><span class="project-goal-state">${badge(g.status)}${goalIssueCard(g,p.repo)}</span></td>${numericCell('progress',g.total?g.done/g.total:0,progress(g.total,g.done))}</tr>`;
  }).join(''),{arrow:icons.down}):empty(t('등록된 Goal이 없습니다.'),'goal-add');
  return `<div class="project-heading"><h2 class="detail-title-line"><span data-user data-detail-read="title" role="button" tabindex="0" aria-expanded="false">${esc(p.name)}</span></h2><div class="row detail-state">${badge(d.engine?.restarting?t('재시작 중'):d.engine?.state||'pending',engineLabel(d.engine))}<span class="chip">${progress(total,done)}</span></div></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">${t('목표')}</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">${t('개요')}</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>${t('경로')}</dt><dd data-user class="mono">${esc(p.path)}</dd><dt>${t('Goal 접두')}</dt><dd data-user class="mono">${esc(p.prefix||'G')}</dd><dt>${t('병합 브랜치')}</dt><dd data-user class="mono">${esc(p.branch||'—')}</dd><dt>${t('설정 파일')}</dt><dd data-user class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
-export function goalIssueCard(g) {
- const link=g.issue_url, issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
+export function goalIssueURL(g,repo) {
+ return g.issue && /^https:\/\//.test(repo||'')?repo+'/issues/'+g.issue:'';
+}
+export function goalIssueCard(g,repo) {
+ const link=goalIssueURL(g,repo), issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
  const text=g.issue_close_failed?t('⚠️ {0} | {1}: main 병합됨, issue #{2}을 닫지 못함 — 직접 닫아 주세요',goalLabel(g),g.id,g.issue_close_failed):'';
  return `<small>${issue}</small>${text?`<small class="warning">${esc(text)}</small>`:''}`;
 }

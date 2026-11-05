@@ -473,6 +473,7 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("ScreenBoardReuse", caseScreenBoardReuse)
 	t.Run("ScreenRunHeaders", caseScreenRunHeaders)
 	t.Run("ScreenBaseFirst", caseScreenBaseFirst)
+	t.Run("ScreenBaseGit", checkScreenBaseGit)
 	t.Run("ScreenProjectEngine", caseScreenProjectEngine)
 	t.Run("ScreenEngineFailure", caseScreenEngineFailure)
 	t.Run("JudgeScreenAvailability", caseJudgeScreenAvailability)
