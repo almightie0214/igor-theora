@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,7 +183,8 @@ func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Sp
 	if err != nil {
 		return err
 	}
-	spec.Packet, err = e.wikiPacket(ctx, a.base, lastBase, goals, before)
+	repo := os.DirFS(a.worktree)
+	spec.Packet, err = e.wikiPacket(ctx, a.base, lastBase, goals, before, repo)
 	if err != nil {
 		return err
 	}
@@ -191,7 +193,7 @@ func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Sp
 		if err != nil {
 			return err
 		}
-		return agent.ValidateWiki(before, files)
+		return agent.ValidateWiki(before, files, repo)
 	}
 	answer, err := agent.Run(ctx, spec)
 	if err != nil {
@@ -208,7 +210,7 @@ func (e *Engine) executeWiki(ctx context.Context, a *attemptState, spec agent.Sp
 	return e.writeNote(ctx, a.runID, map[string]any{"wiki_commit": commit})
 }
 
-func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []string, files map[string]gitops.WikiFile) (string, error) {
+func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []string, files map[string]gitops.WikiFile, repo fs.FS) (string, error) {
 	var b strings.Builder
 	mode := "갱신"
 	if _, ok := files["docs/wiki/index.md"]; !ok {
@@ -229,6 +231,7 @@ func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []
 		for _, task := range tasks {
 			fmt.Fprintf(&b, "- %s: %s\n", task.ID, task.MergedCommit)
 		}
+		fmt.Fprintf(&b, "\n설계:\n%s\n", goal.Design)
 		data, err := os.ReadFile(filepath.Join(e.lessonsDir(), id+".pairs.md"))
 		if err != nil && !os.IsNotExist(err) {
 			return "", err
@@ -249,7 +252,7 @@ func (e *Engine) wikiPacket(ctx context.Context, head, lastBase string, goals []
 		fmt.Fprintf(&b, "총 %d개 (400개 표시)\n", len(paths))
 	}
 	b.WriteString("\n## 정리 목록\n")
-	for _, issue := range agent.WikiIssues(files) {
+	for _, issue := range agent.WikiIssues(files, repo) {
 		fmt.Fprintf(&b, "- %s\n", issue)
 	}
 	fmt.Fprintf(&b, "\n## 현재 docs/wiki/index.md\n%s", string(files["docs/wiki/index.md"].Data))
