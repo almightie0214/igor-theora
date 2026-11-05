@@ -166,7 +166,7 @@ func (p *fileProvider) setQuotas(rows []store.Quota) {
 	}
 }
 
-func (p *fileProvider) keepQueried(key string, q codex.Quota) {
+func (p *fileProvider) keepQueried(key string, q codex.Quota, started time.Time) {
 	p.mu.Lock()
 	before := p.quotas[key]
 	next := codex.Quota{Plan: q.Plan, Credits: q.Credits, CreditState: q.CreditState, Windows: append([]codex.QuotaWindow(nil), q.Windows...)}
@@ -175,6 +175,22 @@ func (p *fileProvider) keepQueried(key string, q codex.Quota) {
 	}
 	p.quotas[key] = next
 	changed := !sameQuota(before, next)
+	state := p.state.Accounts[key]
+	if creditExhausted(state) && started.After(state.At) {
+		switch q.CreditState {
+		case "none":
+			state.Credit, state.At = "none", started.UTC()
+			p.state.Accounts[key] = state
+			p.saveAccountState()
+			changed = true
+		case "usable":
+			if state.Credit != "usable" {
+				delete(p.state.Accounts, key)
+				p.saveAccountState()
+				changed = true
+			}
+		}
+	}
 	p.mu.Unlock()
 	if changed {
 		accountChanged(p.dir)

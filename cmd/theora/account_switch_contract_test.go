@@ -348,14 +348,49 @@ func caseAccountFailureCause(t *testing.T) {
 			if row.status == 0 && !stream || row.status == 401 && stream || row.status == 403 && stream {
 				continue
 			}
-			t.Run(fmt.Sprintf("%s/stream=%v", row.code, stream), func(t *testing.T) {
-				checkAccountFailureCause(t, row.code, row.state, row.status, stream)
-			})
+			for _, mode := range failureRequestModes(row.code, row.state, stream) {
+				t.Run(fmt.Sprintf("%s/stream=%v/%s", row.code, stream, mode), func(t *testing.T) {
+					checkAccountFailureCause(t, row.code, row.state, row.status, stream, mode)
+				})
+			}
 		}
 	}
 }
 
-func checkAccountFailureCause(t *testing.T, code, state string, status int, stream bool) {
+func failureRequestModes(code, state string, stream bool) []string {
+	modes := []string{"role"}
+	if state != "exhausted" {
+		return modes
+	}
+	modes = append(modes, "judge", "refresh")
+	if code == "insufficient_quota" {
+		kind := "empty hook"
+		if stream {
+			kind = "empty stream"
+		}
+		for _, mode := range []string{"role", "judge", "refresh"} {
+			modes = append(modes, kind+" "+mode)
+		}
+	}
+	return modes
+}
+
+func failureCauseReply(w http.ResponseWriter, code, mode string, status int, stream bool) {
+	message := "original failure"
+	if strings.HasPrefix(mode, "empty") {
+		message = ""
+	}
+	if stream {
+		fmt.Fprintf(w, "event: response.failed\ndata: {\"response\":{\"status\":\"failed\",\"error\":{\"code\":%q,\"message\":%q}}}\n\n", code, message)
+		return
+	}
+	w.WriteHeader(status)
+	if !strings.HasPrefix(mode, "empty hook") {
+		fmt.Fprintf(w, `{"error":{"code":%q,"message":%q}}`, code, message)
+	}
+}
+
+func checkAccountFailureCause(t *testing.T, code, state string, status int, stream bool, mode string) {
 	var calls []string
 	refuse := true
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -365,31 +400,32 @@ func checkAccountFailureCause(t *testing.T, code, state string, status int, stre
 			sendCompleted(w)
 			return
 		}
-		if stream {
-			fmt.Fprintf(w, "event: response.failed\ndata: {\"response\":{\"status\":\"failed\",\"error\":{\"code\":%q,\"message\":\"original failure\"}}}\n\n", code)
-			return
-		}
-		w.WriteHeader(status)
-		fmt.Fprintf(w, `{"error":{"code":%q,"message":"original failure"}}`, code)
+		failureCauseReply(w, code, mode, status, stream)
 	}))
 	defer srv.Close()
 	p := newFailureCauseProvider(t, srv.URL, state == "exhausted" || status == 401)
-	resp, err := p.Complete(contractContext(t), switchRequest())
-	wantStatus, wantAccount := "completed", "codex-2"
-	if code == "context_length_exceeded" {
-		wantStatus, wantAccount = "failed", "codex"
+	if strings.HasPrefix(mode, "empty hook") {
+		file := p.files["codex"]
+		opts := codex.CodexOptions(file.auth)
+		opts.URL, opts.NoRefresh = srv.URL+"/model", true
+		opts.Limit = func(http.Header, []byte) error { return &codex.ErrCreditExhausted{} }
+		file.current = codex.NewClient(file.auth, opts)
 	}
-	if err != nil || !reflect.DeepEqual([]string{resp.Status, resp.Account}, []string{wantStatus, wantAccount}) {
-		t.Fatal("unexpected selection", resp, err, calls)
+	ctx, req := failureCauseRequest(t, p, mode)
+	resp, err := p.Complete(ctx, req)
+	if strings.HasSuffix(mode, "judge") || req.Refresh {
+		if accountOutcome(resp, err, p.now()).State != "exhausted" {
+			t.Fatal("special request lost credit failure", resp, err)
+		}
+	} else {
+		assertFailureDestination(t, resp, err, calls, code)
 	}
 	got := readStateFile(t, p.statePath).Accounts["codex"]
 	if got.State != state {
 		t.Fatal("failure persisted with wrong scope", got)
 	}
-	if state == "exhausted" {
-		if !reflect.DeepEqual([]any{strings.HasPrefix(got.Reason, "credit: "), got.Until}, []any{true, p.now().Add(time.Hour).Format(time.RFC3339)}) {
-			t.Fatal("credit failure lost cooldown", got)
-		}
+	if state == "exhausted" && (!strings.HasPrefix(got.Reason, "credit:") || got.Until != "") {
+		t.Fatal("credit failure was not held indefinitely", got)
 	}
 	refuse = false
 	resp, err = p.Complete(contractContext(t), switchRequest())
@@ -401,12 +437,32 @@ func checkAccountFailureCause(t *testing.T, code, state string, status int, stre
 		t.Fatal("next request inherited request-local failure or lost durable stop", resp, err)
 	}
 	if state == "exhausted" {
-		reset := p.now().Add(time.Hour)
-		p.now = func() time.Time { return reset }
-		resp, err = p.Complete(contractContext(t), switchRequest())
-		if err != nil || resp.Account != "codex" {
-			t.Fatal("credit cooldown did not expire", resp, err)
-		}
+		checkCreditDurability(t, p, srv.URL)
+	}
+}
+
+func failureCauseRequest(t *testing.T, p *fileProvider, mode string) (context.Context, codex.Request) {
+	t.Helper()
+	ctx, req := contractContext(t), switchRequest()
+	req.Provider = "codex"
+	if strings.HasSuffix(mode, "judge") {
+		ctx = context.WithValue(ctx, judgeRequestKey{}, true)
+	}
+	if strings.HasSuffix(mode, "refresh") {
+		req.Refresh = true
+		p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model, At: p.now()}
+	}
+	return ctx, req
+}
+
+func assertFailureDestination(t *testing.T, resp codex.Response, err error, calls []string, code string) {
+	t.Helper()
+	wantStatus, wantAccount := "completed", "codex-2"
+	if code == "context_length_exceeded" {
+		wantStatus, wantAccount = "failed", "codex"
+	}
+	if err != nil || !reflect.DeepEqual([]string{resp.Status, resp.Account}, []string{wantStatus, wantAccount}) {
+		t.Fatal("unexpected selection", resp, err, calls)
 	}
 }
 
@@ -569,7 +625,11 @@ func caseCoralChain(t *testing.T) {
 			assertAccountCalls(t, calls, []string{tc.provider, tc.provider + "-2", "codex-access", "codex-access"})
 			for _, key := range []string{tc.provider, tc.provider + "-2"} {
 				a := p.state.Accounts[key]
-				if a.State != "exhausted" || a.Until != p.now().Add(time.Hour).Format(time.RFC3339) {
+				wantUntil := ""
+				if tc.name == "model" {
+					wantUntil = p.now().Add(time.Hour).Format(time.RFC3339)
+				}
+				if a.State != "exhausted" || a.Until != wantUntil {
 					t.Fatal(key, a)
 				}
 			}

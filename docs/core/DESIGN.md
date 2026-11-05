@@ -136,7 +136,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | 코드·조건 | 오류·범위 |
 | --- | --- |
 | `usage_limit_reached` | quota, 계정 상태를 쓰지 않고 사용량 멈춤, 최종 `provider_unavailable` |
-| `insufficient_quota`·`credit_balance_exhausted`·`organization_spend_limit_exceeded`·`project_spend_limit_exceeded`·`organization_usage_limit_exceeded`·`insufficient_credits`·`enforced_spend_limit_reached` | credit, 계정 `exhausted`·`credit:`로 1시간 쉼, 최종 `provider_unavailable` |
+| `insufficient_quota`·`credit_balance_exhausted`·`organization_spend_limit_exceeded`·`project_spend_limit_exceeded`·`organization_usage_limit_exceeded`·`insufficient_credits`·`enforced_spend_limit_reached` | credit, 계정 `exhausted`·`credit:`로 끝나는 시각 없이 유지·재시작에도 남고 다른 결과에 덮이지 않음. 소진 뒤 시작한 잔액 조회가 소진 때 알던 잔액 상태에서 `usable`로 바뀐 것을 읽으면 풀림. 최종 `provider_unavailable` |
 | `usage_not_included` | 자격 거절 `ErrProviderRejected`, 계정 `rejected`, 최종 `provider_rejected` |
 | `context_length_exceeded` | context 초과, 계정 상태 없음, `context_overflow` |
 | provider·자격별 모델 미지원 코드, 400 "model is not supported" | `ErrModelUnsupported`, 계정 `exhausted`·`model_unsupported:`로 1시간 쉼, 최종 `provider_unavailable` |
@@ -145,7 +145,9 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | 훅이 분류하지 않은 나머지 4xx, 표에 없는 stream `failed`(코드 없음 포함) | 요청 거부 `ErrRequestRejected`, 계정 상태 없음, 최종 `internal_error` |
 
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며 전환 reason은 `request`다. 다른 run·다음 요청·admission에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다. 반복 `incomplete`·모르는 status도 인증 대기가 아닌 `internal_error`다. 모델 목록·한도·키 확인·포털 조회의 오류 타입과 Claude stream `overloaded_error`·`api_error`의 장애 분류는 이 모델 요청 규칙과 별개다.
-- 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. 막힌 (계정, 모델)은 건너뛰고 모두 막히면 소진 실패로 §4.1의 선택에 넘긴다.
+- 크레딧 소진은 역할·판정·캐시 갱신 요청 모두 `sendAccount`에서 한 번 기록하며, 판정·캐시 갱신은 그 밖의 계정 상태·cache 기록을 쓰지 않는다. 기록 우선순위는 크레딧 소진 > 자격 거절 > 그 밖이다. 소진 기록에 그때 알던 잔액 상태(`credit`: `usable`·`none`·빈 값)를 남기며 시간 경과·재시작·자격 판 변경으로 풀지 않는다.
+- 잔액 조회는 그 호출의 시작 시각이 소진 상태의 `At`(마지막으로 받아들인 관측) 뒤일 때만 풀림을 판단한다. `none`이면 `credit`을 `none`으로, `At`을 조회 시작 시각으로 갱신한다. `usable`이고 기록된 `credit`이 `usable`이 아니면 지운다. 바뀌지 않은 `usable`·조회 실패·더 오래된 조회 결과는 소진 상태를 바꾸지 않는다. 기동 때 읽은 저장 잔액과 모델 응답 헤더도 풀지 않는다.
+- 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. 막힌 (계정, 모델)은 건너뛰고 모두 막히면 소진 실패로 §4.1의 선택에 넘긴다. 전환 로그의 `quota`는 직전 계정이 그 모델의 사용량 창으로 건너뛰어질 때만 쓰며, 막히지 않은 직전 계정에서 앞 순서 계정으로 돌아가는 전환은 `order`다.
 - provider 장애는 Task 결함이 아니다: 장애·소진은 전역 backoff다. 계정 거부는 자격 거절에만 쓰고 `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지한다. 자격 파일이 다른 판으로 바뀌면 풀리며, 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - 한도·잔액 관측은 홈 `quotas`·`quota_observations`에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다(§16).
 - 구독 계정 재로그인은 같은 key의 자격 파일을 refresh·UA 갱신과 같은 파일 잠금 안에서 원자 교체하며, 순서·번호·크레딧 설정을 바꾸지 않는다. 토큰 교환 거부에는 짧은 OAuth `error` 식별자만 남기고 description·토큰은 남기지 않는다.

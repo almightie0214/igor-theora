@@ -82,11 +82,15 @@ func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, a
 	if cache.Model == "" {
 		return codex.TargetAccount{}, accountState{}
 	}
+	provider := strings.Split(cache.Account, "-")[0]
 	state := p.state.Accounts[cache.Account]
 	if state.State != "rejected" && state.State != "exhausted" {
-		state.State = "quota"
+		state.State = "order"
+		if _, skip := p.quotaSkip(provider, cache.Account, cache.Model, p.now()); skip {
+			state.State = "quota"
+		}
 	}
-	return codex.TargetAccount{Provider: strings.Split(cache.Account, "-")[0], Model: cache.Model, Account: cache.Account}, state
+	return codex.TargetAccount{Provider: provider, Model: cache.Model, Account: cache.Account}, state
 }
 
 // Reading another account's prefix would create a different cache instead of extending this one.
@@ -214,6 +218,9 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 		}
 	}
 	result, err := client.Complete(ctx, req)
+	if outcome := accountOutcome(result, err, p.now()); creditExhausted(outcome) {
+		p.recordAccountOutcome(req.Provider, key, outcome)
+	}
 	if err == nil {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
 		result.CacheTTL, result.Effort, result.ServiceTier = req.CacheTTL, req.Effort, req.ServiceTier
@@ -258,6 +265,10 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		}
 		return state, key + "\x00" + model
 	}
+	// sendAccount already recorded credit once, even if a balance query released it since.
+	if creditExhausted(state) {
+		return state, key
+	}
 	return p.recordAccountOutcome(provider, key, state), key
 }
 
@@ -267,11 +278,17 @@ func (p *fileProvider) recordAccountOutcome(provider, key string, state accountS
 	}
 	p.replacedRejections(provider, true)
 	p.mu.Lock()
-	// Only a rejection of the current credential revision survives other outcomes (§8).
+	// Credit exhaustion wins over rejections, which win over other outcomes (§8).
 	prior := p.state.Accounts[key]
-	if prior.State == "rejected" {
+	switch {
+	case creditExhausted(prior):
 		state = prior
-	} else {
+	case creditExhausted(state):
+		state.Credit = p.quotas[key].CreditState
+	case prior.State == "rejected":
+		state = prior
+	}
+	if prior != state {
 		p.state.Accounts[key] = state
 		p.saveAccountState()
 	}
@@ -299,8 +316,7 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 	for _, key := range readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger) {
 		if model != "" {
 			state := p.state.Accounts[key]
-			until, _ := time.Parse(time.RFC3339, state.Until)
-			if state.State == "exhausted" && until.After(now) {
+			if until, held := accountExhaustion(state, now); held {
 				blocked.add(until)
 				continue
 			}
@@ -332,7 +348,15 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 	return nil, "", blocked
 }
 
-// A usage stop is not account exhaustion; only model denial and credit exhaustion take the one-hour cooldown (§8).
+func accountExhaustion(state accountState, now time.Time) (time.Time, bool) {
+	if creditExhausted(state) {
+		return time.Time{}, true
+	}
+	until, _ := time.Parse(time.RFC3339, state.Until)
+	return until, state.State == "exhausted" && until.After(now)
+}
+
+// Usage stops do not persist; model denial cools down and credit waits for a balance change (§8).
 func accountOutcome(result codex.Response, err error, now time.Time) accountState {
 	if err == nil && result.Status == "failed" {
 		err = codex.FailedResponseError(result)
@@ -349,7 +373,6 @@ func accountOutcome(result codex.Response, err error, now time.Time) accountStat
 		state.Until = now.Add(time.Hour).UTC().Format(time.RFC3339)
 	case errors.As(err, &credit):
 		state.State, state.Reason = "exhausted", "credit: "+credit.Body
-		state.Until = now.Add(time.Hour).UTC().Format(time.RFC3339)
 	case errors.As(err, &reached):
 		state.State, state.Reason = "quota", reached.Body
 	case errors.As(err, &rejected):

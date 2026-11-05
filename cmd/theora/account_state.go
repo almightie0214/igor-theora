@@ -24,6 +24,7 @@ type accountState struct {
 	State        string    `json:"state"`
 	Until        string    `json:"until,omitempty"`
 	Reason       string    `json:"reason"`
+	Credit       string    `json:"credit,omitempty"`
 	At           time.Time `json:"at"`
 }
 
@@ -49,7 +50,7 @@ func accountCacheFromRecord(cache accountCache) accountCache {
 	return cache
 }
 
-// Only a still-future model-denial cooldown is restored; usage is read from the quota table (§8.4).
+// Credit exhaustion and still-future model denial survive restart; usage is read from quotas (§8).
 // Cache records outlive the child because agent events still hold the original items.
 func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()
@@ -80,7 +81,7 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	state := accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
 	for key, account := range saved.Accounts {
 		until, err := time.Parse(time.RFC3339, account.Until)
-		if account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ") {
+		if creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
 			state.Accounts[key] = account
 		}
 	}
@@ -198,9 +199,8 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 	if state.State == "active" || state.State == "rejected" {
 		return
 	}
-	// A late success must not clear a still-valid credit exhaustion (§8.4).
-	until, _ := time.Parse(time.RFC3339, state.Until)
-	if state.State == "exhausted" && strings.HasPrefix(state.Reason, "credit: ") && until.After(p.now()) {
+	// Only a later balance observation can release credit exhaustion (§8).
+	if creditExhausted(state) {
 		return
 	}
 	for other, state := range p.state.Accounts {
@@ -271,6 +271,10 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 		accountChanged(p.dir)
 	}
 	return stale
+}
+
+func creditExhausted(state accountState) bool {
+	return state.State == "exhausted" && strings.HasPrefix(state.Reason, "credit:")
 }
 
 func accountChanged(dir string) {

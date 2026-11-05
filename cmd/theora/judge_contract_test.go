@@ -443,7 +443,11 @@ func newJudgeAvailabilityFor(t *testing.T, second bool, prepare func(*judgeAvail
 		}
 		if status := f.refuse.Load(); status != 0 && r.Header.Get("Authorization") == "Bearer codex-access" {
 			w.WriteHeader(int(status))
-			fmt.Fprint(w, `{"error":{"message":"role denied"}}`)
+			if status == 429 {
+				fmt.Fprint(w, `{"error":{"code":"insufficient_quota","message":"no credits"}}`)
+			} else {
+				fmt.Fprint(w, `{"error":{"message":"role denied"}}`)
+			}
 			return
 		}
 		fmt.Fprint(w, "event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"q\\\":0.8}\"}]}}\n\nevent: response.completed\ndata: {\"response\":{\"status\":\"completed\"}}\n\n")
@@ -530,7 +534,13 @@ func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
 			t.Fatal("request rejection disabled account", err, f.provider.state.Accounts)
 		}
 	case "exhausted":
-		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"})
+		f.refuse.Store(429)
+		_, err := f.provider.Complete(ctx, codex.Request{Provider: "codex", Model: "cheap-model", CacheKey: "role"})
+		f.refuse.Store(0)
+		var exhausted *codex.ErrAccountExhausted
+		if !errors.As(err, &exhausted) {
+			t.Fatal("role request did not exhaust account", err)
+		}
 	case "quota", "other model":
 		label := "week · cheap"
 		if name == "other model" {
@@ -708,7 +718,10 @@ func caseJudgeStoppedAvailability(t *testing.T) {
 	}{
 		{"missing state", "", "", "", false, true},
 		{"rejected", "rejected", "denied", "", false, true},
-		{"credit reset", "exhausted", "credit: empty", "future", false, true},
+		{"credit hold", "exhausted", "credit: empty", "", false, false},
+		{"empty credit detail", "exhausted", "credit:", "", false, false},
+		{"credit with future until", "exhausted", "credit: empty", "future", false, false},
+		{"credit with past until", "exhausted", "credit: empty", "past", false, false},
 		{"model reset", "exhausted", "model_unsupported: missing", "future", false, false},
 		{"expired model", "exhausted", "model_unsupported: missing", "past", false, true},
 		{"stored quota", "active", "", "", true, false},

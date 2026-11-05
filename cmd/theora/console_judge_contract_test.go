@@ -400,7 +400,7 @@ func unblockJudgeScreen(t *testing.T, f *judgeAvailabilityFixture, name string) 
 		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{Status: "completed"}, nil)
 		return
 	}
-	f.provider.keepQueried("codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: "week · cheap", UsedPercent: 0, ResetsAt: time.Now().Add(time.Hour)}}})
+	f.provider.keepQueried("codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: "week · cheap", UsedPercent: 0, ResetsAt: time.Now().Add(time.Hour)}}}, time.Now())
 }
 
 func checkJudgeScreenChange(t *testing.T, f *judgeAvailabilityFixture, p *judgeScreenProbe, ready bool) {

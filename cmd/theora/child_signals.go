@@ -226,8 +226,9 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 	if err := ctx.Err(); err != nil {
 		return codex.Quota{}, err
 	}
+	started := p.now()
 	p.mu.Lock()
-	p.queried[key] = p.now()
+	p.queried[key] = started
 	file := p.files[key]
 	if file == nil {
 		file = &providerFile{path: filepath.Join(p.dir, accountFileName(name, number, ".json"))}
@@ -236,7 +237,7 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 	p.mu.Unlock()
 	if q, used, err := portalRound(ctx, p.dir, key, p.portalBase, p.now()); used {
 		if err == nil {
-			p.keepQueried(key, q)
+			p.keepQueried(key, q, started)
 		}
 		return q, err
 	}
@@ -247,7 +248,7 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 	p.updateUserAgent(ctx, name, file)
 	q, err := client.Quota(ctx)
 	if err == nil {
-		p.keepQueried(key, q)
+		p.keepQueried(key, q, started)
 	}
 	return q, err
 }

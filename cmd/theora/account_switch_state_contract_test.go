@@ -1,16 +1,188 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+func checkCreditDurability(t *testing.T, p *fileProvider, endpoint string) {
+	t.Helper()
+	original := readStateFile(t, p.statePath).Accounts["codex"]
+	start := p.now()
+	for _, elapsed := range []time.Duration{time.Hour, 25 * time.Hour} {
+		now := start.Add(elapsed)
+		p.now = func() time.Time { return now }
+		completeTo(t, p, quotaRequest("codex", "fake-model"), "codex-2", "fake-model")
+	}
+	writeProviderLogin(t, p.files["codex"].path, "codex", "replacement", p.now().Add(48*time.Hour), p.now())
+	completeTo(t, p, quotaRequest("codex", "fake-model"), "codex-2", "fake-model")
+	p = newFileProviderAt(p.project, quietLogger(), p.now)
+	p.wake = "invalid-test-address"
+	p.latest = func(context.Context, string) (string, error) { return "", errors.New("offline") }
+	for _, key := range []string{"codex", "codex-2"} {
+		_, n, _ := accountNumberFromKey("codex", key)
+		p.files[key] = &providerFile{path: filepath.Join(p.dir, accountFileName("codex", n, ".json"))}
+		_, err := p.loadClient("codex", p.files[key])
+		designOK(t, err)
+		p.files[key].checked = p.now()
+		switchClient(p, key, endpoint, nil)
+	}
+	completeTo(t, p, quotaRequest("codex", "fake-model"), "codex-2", "fake-model")
+	if got := readStateFile(t, p.statePath).Accounts["codex"]; got != original {
+		t.Fatal("credit hold changed across time, credentials or restart", original, got)
+	}
+}
+
+func caseCreditOutcomePriority(t *testing.T) {
+	for _, late := range []string{"success", "unsupported", "rejected", "credit after rejection"} {
+		t.Run(late, func(t *testing.T) { checkCreditOutcomePriority(t, late) })
+	}
+}
+
+func checkCreditOutcomePriority(t *testing.T, late string) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	first, second := late, "credit"
+	if late == "credit after rejection" {
+		first, second = "credit", "rejected"
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Model string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if r.Header.Get("Authorization") != "Bearer codex" {
+			sendCompleted(w)
+			return
+		}
+		if req.Model == first {
+			close(entered)
+			<-release
+		}
+		switch req.Model {
+		case "credit":
+			w.WriteHeader(429)
+			fmt.Fprint(w, `{"error":{"code":"insufficient_quota"}}`)
+		case "unsupported":
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"message":"model is not supported"}}`)
+		case "rejected":
+			w.WriteHeader(403)
+		default:
+			sendCompleted(w)
+		}
+	}))
+	defer srv.Close()
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
+	p := newFailureCauseProvider(t, srv.URL, true)
+	ctx := contractContext(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Complete(ctx, quotaRequest("codex", first))
+		done <- err
+	}()
+	awaitSignal(t, entered)
+	_, err := p.Complete(ctx, quotaRequest("codex", second))
+	designOK(t, err)
+	before := readStateFile(t, p.statePath).Accounts["codex"]
+	if late == "credit after rejection" && before.State != "rejected" {
+		t.Fatal("fixture did not record rejection before credit", before)
+	}
+	close(release)
+	released = true
+	designOK(t, awaitSignal(t, done))
+	after := readStateFile(t, p.statePath).Accounts["codex"]
+	if late != "credit after rejection" && after != before || !creditExhausted(after) {
+		t.Fatal("outcome priority lost credit hold", before, after)
+	}
+	checkCreditDurability(t, p, srv.URL)
+}
+
+func caseCreditRecordedOnce(t *testing.T) {
+	credit := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/quota" {
+			fmt.Fprint(w, `{"rate_limit":{},"credits":{"balance":"12","has_credits":true}}`)
+		} else if credit {
+			w.WriteHeader(429)
+			fmt.Fprint(w, `{"error":{"code":"insufficient_quota"}}`)
+		} else {
+			sendCompleted(w)
+		}
+	}))
+	defer srv.Close()
+	p := newFailureCauseProvider(t, srv.URL, false)
+	connectQuotaClient(p, "codex", srv.URL, nil)
+	req := quotaRequest("codex", "fake-model")
+	ctx := contractContext(t)
+	resp, err := p.sendAccount(ctx, req, p.files["codex"], "codex", codex.TargetAccount{}, accountState{})
+	if !creditExhausted(readStateFile(t, p.statePath).Accounts["codex"]) {
+		t.Fatal("sendAccount did not record credit")
+	}
+	now := p.now().Add(time.Second)
+	p.now = func() time.Time { return now }
+	_, queryErr := p.quota(ctx, "codex")
+	designOK(t, queryErr)
+	if creditExhausted(readStateFile(t, p.statePath).Accounts["codex"]) {
+		t.Fatal("fresh balance did not release hold")
+	}
+	_, scope := p.accountResult(ctx, "codex", "codex", req.Model, resp, err)
+	if scope != "codex" || creditExhausted(readStateFile(t, p.statePath).Accounts["codex"]) {
+		t.Fatal("accountResult resurrected the same credit failure")
+	}
+	credit = false
+	completeTo(t, p, req, "codex", req.Model)
+}
+
+func caseAccountSwitchReason(t *testing.T) {
+	for _, quota := range []bool{false, true} {
+		t.Run(fmt.Sprint(quota), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sendCompleted(w) }))
+			defer srv.Close()
+			p := newFailureCauseProvider(t, srv.URL, true)
+			req := quotaRequest("codex", "fake-model")
+			writeProviderOrder(t, p, `{"codex":["codex-2","codex"]}`, p.now())
+			completeTo(t, p, req, "codex-2", req.Model)
+			writeProviderOrder(t, p, `{"codex":["codex","codex-2"]}`, p.now().Add(time.Second))
+			want := "order"
+			if quota {
+				seedQuota(p, "codex-2", "none", codex.QuotaWindow{Label: "week", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)})
+				want = "quota"
+			}
+			var logs bytes.Buffer
+			p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			completeTo(t, p, req, "codex", req.Model)
+			found := false
+			for _, line := range bytes.Split(logs.Bytes(), []byte("\n")) {
+				var row map[string]any
+				_ = json.Unmarshal(line, &row)
+				if row["msg"] == "provider account switch" {
+					found = true
+					if row["reason"] != want || row["from"] != "codex-2" {
+						t.Fatal("incorrect switch reason", row)
+					}
+				}
+			}
+			if !found {
+				t.Fatal("missing switch log", logs.String())
+			}
+		})
+	}
+}
 
 type accountLogSink func([]byte)
 
