@@ -7,8 +7,11 @@ const nativeClick=Element.prototype.click;
 Element.prototype.click=function(){if(!this.disabled)nativeClick.call(this);};
 const reviewer={provider:'codex',model:'A',effort:'xhigh',service_tier:'priority',context_tokens:999999};
 const settings={roles:{reviewer:[reviewer],implementer:[{provider:'claude',model:'B',effort:'xhigh'}]},models_shown:['claude:B','claude:C'],models:{codex:[{id:'A',reasoning_efforts:['low','high','xhigh']}],claude:[{id:'B',reasoning_efforts:['low','high']},{id:'C',reasoning_efforts:['low','high']}]}};
-const card={kind:'retro',id:'same-card',key:'retro-key',title:'retro title',text:'card description',source:'Alpha original'};
-let sendStatus=200,settingsStatus=200,holdSettings=false,releaseSettings,holdSend=false,releaseSend;
+const card={kind:'retro',id:'same-card',key:'retro-key',title:'retro title',text:'card description'};
+const originals=new Map();
+const encoded=text=>Buffer.from(text).toString('base64');
+let sendStatus=200,settingsStatus=200,cardStatus=200,holdSettings=false,releaseSettings,holdCard=false,releaseCard,holdSend=false,releaseSend;
+const cardReads=()=>requests.filter(path=>path.startsWith('/api/retro-card/'));
 const sends=()=>writes.filter(w=>w.url.pathname==='/design/send');
 const action=name=>document.querySelector(`[data-action="retro-start-${name}"]`);
 const model=()=>$('retro-start-model');
@@ -19,8 +22,9 @@ const jsonBody=()=>JSON.parse(sends().at(-1).options.body);
 const reply=(status,data)=>({...response(data),status,ok:status===200});
 
 async function start(source='A',initial=reviewer) {
- requests.length=0;writes.length=0;sendStatus=200;settingsStatus=200;holdSettings=false;holdSend=false;
- snapshot.inbox=[{...card}];sourceInboxes.set('B',[{...card,source:'Beta original'}]);
+ requests.length=0;writes.length=0;sendStatus=200;settingsStatus=200;cardStatus=200;holdSettings=false;holdCard=false;holdSend=false;
+ snapshot.inbox=[{...card}];sourceInboxes.set('B',[{...card}]);
+ originals.set('A',encoded('Alpha original'));originals.set('B',encoded('Beta original'));
  snapshot.providers=[{id:'codex',name:'Codex',connected:true},{id:'claude',name:'Claude',connected:true}];
  boot('http://fixture.invalid/tasks');await flush();
  const fetchBase=context.fetch;
@@ -30,6 +34,12 @@ async function start(source='A',initial=reviewer) {
    requests.push(url.pathname+url.search);
    if(holdSettings)await new Promise(resolve=>releaseSettings=resolve);
    return reply(settingsStatus,settingsStatus===200?structuredClone(settings):{error:'settings unavailable'});
+  }
+  if(url.pathname.startsWith('/api/retro-card/')){
+   requests.push(url.pathname+url.search);
+   assert.equal(options.method||'GET','GET');
+   if(holdCard)await new Promise(resolve=>releaseCard=resolve);
+   return reply(cardStatus,cardStatus===200?{id:decodeURIComponent(url.pathname.slice('/api/retro-card/'.length)),source:originals.get(url.searchParams.get('project'))}:{error:'card unavailable'});
   }
   if(url.pathname==='/design/send'){
    requests.push(url.pathname+url.search);writes.push({url,options});
@@ -44,6 +54,7 @@ async function start(source='A',initial=reviewer) {
  assert.ok(button,'the actual retro row must be rendered');button.click();await flush();
  const dialog=$('retro-start-dialog');assert.ok(dialog?.open,'retro click opens the selection dialog');
  assert.equal(sends().length,0,'opening is not sending');
+ assert.equal(cardReads().length,0,'card original is only read on submission');
  assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');
  assert.equal(model().value,initial.provider+':'+initial.model);assert.equal(shownEffort(),initial.effort);
  assert.equal(document.activeElement,model());
@@ -67,9 +78,11 @@ function escape(dialog){
 // A/B carry distinct originals despite colliding card IDs; submission must keep the clicked source.
 let dialog=await start('B');
 choose('claude:C');slide(0);assert.equal(shownEffort(),'low');
+originals.set('B',encoded('Beta latest original'));
 await submit();
+assert.deepEqual(cardReads(),['/api/retro-card/same-card?project=B']);
 assert.equal(sends().length,1);assert.equal(sends()[0].url.searchParams.get('project'),'B');
-assert.deepEqual(jsonBody(),{chat:0,text:'retro 카드 same-card를 상담하자',attachments:[{name:'same-card.md',mime:'text/plain',data:'Beta original'}],model:{provider:'claude',model:'C',effort:'low'}});
+assert.deepEqual(jsonBody(),{chat:0,text:'retro 카드 same-card를 상담하자',attachments:[{name:'same-card.md',mime:'text/plain',data:encoded('Beta latest original')}],model:{provider:'claude',model:'C',effort:'low'}});
 assert.equal(dialog.open,false);assert.equal(location.pathname,'/design/19');assert.equal(location.searchParams.get('source'),'B');
 console.log('PASS retro open/changed model: deferred send, inbox ARIA, reviewer values/focus, exact body, clicked project and navigation');
 
@@ -103,9 +116,27 @@ sendStatus=200;await submit();assert.equal(sends().length,2);assert.equal(jsonBo
 console.log('PASS send rejection leaves choices and response error, enables retry without navigation');
 
 dialog=await start();snapshot.inbox=[];await push();await submit();
-assert.equal(sends().length,0);assert.equal(dialog.open,true);assert.equal(error(),'카드가 더 이상 열려 있지 않습니다.');
+assert.equal(cardReads().length,0);assert.equal(sends().length,0);assert.equal(dialog.open,true);assert.equal(error(),'카드가 더 이상 열려 있지 않습니다.');
 assert.equal(location.pathname,'/tasks');action('cancel').click();
-console.log('PASS a removed snapshot card cannot be sent');
+console.log('PASS a removed snapshot card cannot be read or sent');
+
+for(const status of [404,500]){
+ dialog=await start('B');cardStatus=status;await submit();
+ assert.deepEqual(cardReads(),['/api/retro-card/same-card?project=B']);
+ assert.equal(sends().length,0);assert.equal(dialog.open,true);assert.match(error(),/card unavailable/);
+ assert.equal(action('submit').disabled,false);assert.equal(location.pathname,'/tasks');
+ cardStatus=200;originals.set('B',encoded('Retry original'));await submit();
+ assert.equal(cardReads().length,2);assert.equal(sends().length,1);
+ assert.equal(jsonBody().attachments[0].data,encoded('Retry original'));assert.equal(dialog.open,false);
+}
+console.log('PASS missing/failed card reads show a dialog error without send; retry reads the latest original');
+
+dialog=await start();holdCard=true;action('submit').click();await flush();
+assert.equal(cardReads().length,1);assert.equal(sends().length,0);
+assert.equal(action('submit').disabled,true);assert.equal(action('cancel').disabled,true);
+escape(dialog);assert.equal(dialog.open,true);action('submit').click();assert.equal(cardReads().length,1);
+releaseCard();await flush();assert.equal(sends().length,1);assert.equal(dialog.open,false);
+console.log('PASS pending card read blocks duplicate reads, sending and dismissal until loaded');
 
 // Hold settings after clicking so loading and failure are both observable through the rendered dialog.
 await start();action('cancel').click();holdSettings=true;settingsStatus=500;

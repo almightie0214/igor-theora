@@ -262,7 +262,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 19. 알림·받은편지함
 
 - 받은편지함은 읽기 면이다. 읽기·숨기기는 Task·질문 상태를 바꾸지 않는다. 모든 프로젝트의 행을 `(project,key)`로 합친다.
-- 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패.
+- 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패. retro 카드 원문은 받은편지함에 싣지 않고 상담 시작 때 `/api/retro-card/<id>?project=`로 그 출처의 열린 카드 하나를 읽는다.
 - 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
 - Web Push는 본문 없는 push(VAPID, HTTPS endpoint, redirect 거부)이며 404·410이면 구독을 지운다. 기기별 journal·위치·baseline은 두지 않는다.
 - Goal issue 사본: 등록·닫기는 gh를 부르지 않는다. 엔진 issue job이 Goal 상태와 사본 상태를 비교해 생성·본문 갱신·병합 리뷰 댓글·닫기(done·goal close)를 보낸다. 한 Goal의 실패는 다른 Goal 전송을 막지 않고, 1분 뒤 다시 시도한다. Goal 종료와 사본 완료는 별개이며 로컬 카드가 정본이다.

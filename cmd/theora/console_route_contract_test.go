@@ -201,6 +201,13 @@ func checkRouteAddresses(t *testing.T) {
 		{"GET", "/api/goal-tasks/g/extra", 404, ""},
 		{"GET", "/api/goal-tasks/g?unknown=1", 400, ""},
 		{"POST", "/api/goal-tasks/g", 405, "GET"},
+		{"GET", "/api/retro-card/", 404, ""},
+		{"GET", "/api/retro-card/R7.1/extra", 404, ""},
+		{"GET", "/api/retro-card/R7.1?unknown=1", 400, ""},
+		{"GET", "/api/retro-card/R7.1?project=unknown", 400, ""},
+		{"GET", "/api/retro-card/R7.1?project=x&project=x", 400, ""},
+		{"GET", "/api/retro-card/R7.1?project=%ZZ", 400, ""},
+		{"POST", "/api/retro-card/R7.1", 405, "GET"},
 		{"GET", "/api/goal/", 404, ""},
 		{"GET", "/api/goal/g/extra", 404, ""},
 		{"GET", "/usage/", 404, ""},
@@ -263,7 +270,7 @@ func checkRouteSensitiveReads(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	h := uiHandler(s, project, "127.0.0.1:1234", "")
-	for _, path := range []string{"/api/assistant/avatar", "/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models"} {
+	for _, path := range []string{"/api/assistant/avatar", "/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models", "/api/retro-card/R7.1"} {
 		for _, site := range []string{"same-site", "cross-site"} {
 			r := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			r.Header.Set("Sec-Fetch-Site", site)

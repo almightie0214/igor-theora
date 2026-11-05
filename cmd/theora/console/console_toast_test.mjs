@@ -296,15 +296,19 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
 
 await move('/tasks');
 {
- const card={kind:'retro',key:'retro',id:'retro-card',seq:21,text:'core/engine 12070줄 — 중복과 리뷰 지적이 겹침',source:'IyBjYXJk'};
+ const card={kind:'retro',key:'retro',id:'retro-card',seq:21,text:'core/engine 12070줄 — 중복과 리뷰 지적이 겹침'};
  data.snapshot.inbox=[card];run('screenRows({source:currentProject(),inbox:toastData.snapshot.inbox})');
  const b=$('inbox').querySelector('[data-action="design-chat"]');assert.ok(b);assert.equal(b.querySelector('a'),null);assert.equal(b.querySelector('button'),null);
+ const source='IyBjYXJk';
+ faults.set('/api/retro-card/retro-card?project=A',()=>response({id:card.id,source}));
  let payload;faults.set('/design/send',(_path,options)=>{payload=JSON.parse(options.body);return response({chat:17});});
  data.settings.roles.reviewer=[{provider:'codex',model:'fixture',effort:'high'}];
  $('bell').click();assert.equal($('bell').getAttribute('aria-expanded'),'true');b.click();await flush();
  document.querySelector('[data-action="retro-start-submit"]').click();await flush();
+ assert.ok(calls.some(([path,method])=>path==='/api/retro-card/retro-card?project=A'&&method==='GET'));
+ faults.delete('/api/retro-card/retro-card?project=A');
  assert.equal(payload.chat,0);assert.equal(payload.text,'retro 카드 retro-card를 상담하자');
- assert.deepEqual(payload.attachments,[{name:'retro-card.md',mime:'text/plain',data:card.source}]);
+ assert.deepEqual(payload.attachments,[{name:'retro-card.md',mime:'text/plain',data:source}]);
  assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');assert.equal(run('route'),'/design/17');await move('/tasks');
 }
 data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await act('design-chat',{card:'gone'});
