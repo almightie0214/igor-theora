@@ -641,6 +641,7 @@ func TestHTTPBoundary(t *testing.T) {
 	t.Run("ConsoleRoutesAndHeaders", caseConsoleRoutesAndHeaders)
 	t.Run("ConsoleCompression", caseConsoleCompression)
 	t.Run("ConsoleStaticRevalidation", caseConsoleStaticRevalidation)
+	t.Run("ConsoleVersionedAssets", caseConsoleVersionedAssets)
 	t.Run("ConsoleCompressionBodyRules", caseConsoleCompressionBodyRules)
 	t.Run("ConsoleWritesRejectForeignOrigin", caseConsoleWritesRejectForeignOrigin)
 	t.Run("ConsoleWriteSourceBoundary", caseConsoleWriteSourceBoundary)

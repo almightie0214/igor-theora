@@ -20,6 +20,13 @@ import (
 //go:embed *.html *.js *.css.d *.js.d *.svg *.txt
 var Files embed.FS
 
+var pageHash, styleHash, hashError = Hashes(Files)
+
+// PageHashes returns the embedded tree's process-wide page and style revisions.
+func PageHashes() (string, string, error) {
+	return pageHash, styleHash, hashError
+}
+
 // AssetBytes is one asset's bytes: a bundle directory if it exists, else the single file.
 func AssetBytes(fsys fs.FS, name string) ([]byte, error) {
 	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
@@ -108,6 +115,13 @@ func ServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
 	}
 	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(data))
 	w.Header().Set("Cache-Control", "no-cache")
+	version := pageHash
+	if name == "console.css" {
+		version = styleHash
+	}
+	if hashError == nil && version != "" && r.URL.Query().Get("v") == version {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Content-Type", media)
 	if staticETagMatches(r.Header.Values("If-None-Match"), etag) {

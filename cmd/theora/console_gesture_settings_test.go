@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 func TestConsoleGestureSettings(t *testing.T) {
@@ -14,7 +16,7 @@ func TestConsoleGestureSettings(t *testing.T) {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if method == http.MethodGet {
-			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || w.Header().Get("Content-Security-Policy") != "default-src 'self'" {
+			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" || w.Header().Get("Content-Security-Policy") != console.IndexCSP() {
 				t.Fatalf("gesture shell: %d %v", w.Code, w.Header())
 			}
 		} else if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET" {

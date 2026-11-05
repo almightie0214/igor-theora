@@ -50,6 +50,7 @@ func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media s
 		return
 	}
 	if name == "index.html" {
+		w.Header().Set("Content-Security-Policy", console.IndexCSP())
 		data, err = console.LanguagePage(data, lang.Current())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

@@ -2,13 +2,36 @@
 import assert from 'node:assert/strict';
 import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push,back,mediaChange} from './console_dom_fixture.mjs';
 import * as F from './console_dom_fixture.mjs';
+assert.equal(globalThis.ELK,undefined,'status boot must not install ELK');
+assert.equal(F.elkScripts.length,0,'status boot must not append ELK');
+assert.equal(document.querySelectorAll('script[src="/static/elk.bundled.js"]').length,0);
+F.setAutomaticELK(false);
 const base={...rows[0]},goalBase={...goals[0]};
 rows.splice(0);goals.splice(0);
 for(const project of ['A','B']){
  for(const [id,links,goal] of [['a',[],'g'],['b',['a'],'g'],['c',['a'],'g'],['d',['b'],'g'],['ref',['g/a'],'h']])rows.push({...base,project,project_name:project,goal,id,seq:id.charCodeAt(0),title:project+' '+goal+'/'+id,goal_title:goal,status:'pending',links,waits:id==='c'?['a']:[]});
  for(const id of ['g','h'])goals.push({...goalBase,project,project_name:project,id,title:project+' '+id,status:'open'});
 }
-await move('/tasks?view=graph');
+await push();
+const firstGraph=run('navigate("/tasks?view=graph")');await flush(false);
+assert.equal(F.elkScripts.length,1,'concurrent Goal layouts share one script read');
+assert.equal(new URL(F.elkScripts[0].src).pathname,'/static/elk.bundled.js');
+assert.equal(new URL(F.elkScripts[0].src).search,'?v=fixture-page','ELK inherits the graph module version');
+assert.equal(document.querySelector('.graph-node'),null,'layout waits for the script load');
+const graphCache=run('state.graphCache'),topologies=[...graphCache].map(([id,entry])=>[id,entry.topology]);
+F.completeELK(F.elkScripts[0],false);await firstGraph;
+assert.match(document.getElementById('toasts').textContent,/ELK local asset unavailable/);
+assert.equal(graphCache.size,0,'failed layout promises must not survive');
+const retryGraph=run('view(++state.serial)');await flush(false);
+assert.equal(run('state.graphCache'),graphCache,'retry uses the same graph cache');
+assert.deepEqual([...graphCache].map(([id,entry])=>[id,entry.topology]),topologies,'retry uses the same topology');
+assert.equal(F.elkScripts.length,2,'same graph retries a failed script read');
+F.completeELK(F.elkScripts[1]);await retryGraph;await flush();
+assert.ok(document.querySelector('.graph-node'),'load completion draws the graph');
+await run('view(++state.serial)');await flush();
+assert.equal(F.elkScripts.length,2,'redraw does not read ELK again');
+F.setAutomaticELK(true);
+console.log('PASS status boot without ELK; concurrent graph layouts share versioned script load, failure shows error, same-cache/topology retry succeeds and redraw reuses ELK');
 const group=id=>document.querySelector(`[data-graph-goal="${id}"]`);
 const node=(g,id)=>group(g).querySelector(`[data-task="${id}"]`);
 const overlay=g=>group(g).querySelector('.graph-overlay');

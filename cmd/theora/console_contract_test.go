@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
+	"regexp"
 
 	"sort"
 	"strings"
@@ -284,7 +288,11 @@ func checkConsoleReadHeaders(t *testing.T, path string, out *httptest.ResponseRe
 	} else if out.Header().Get("ETag") != "" {
 		t.Fatal("unexpected dynamic ETag", path)
 	}
-	if out.Code != 200 || out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != cache {
+	csp := "default-src 'self'"
+	if strings.HasPrefix(out.Header().Get("Content-Type"), "text/html") {
+		csp = console.IndexCSP()
+	}
+	if out.Code != 200 || out.Header().Get("Content-Security-Policy") != csp || out.Header().Get("Cache-Control") != cache {
 		t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
 	}
 }
@@ -335,9 +343,16 @@ func caseConsoleStaticRevalidation(t *testing.T) {
 	if etag == "" || etag == css.Header().Get("ETag") {
 		t.Fatal("content ETags", js.Header(), css.Header())
 	}
+	for _, path := range []string{"/static/console.js", "/static/console.js?v=other"} {
+		checkConsoleRevalidation(t, handler, path, etag)
+	}
+}
+
+func checkConsoleRevalidation(t *testing.T, handler http.Handler, path, etag string) {
+	t.Helper()
 	for _, encoding := range []string{"", "gzip"} {
 		for _, tag := range []string{etag, "W/" + etag, `"other", ` + etag, "*", `"different"`} {
-			req := httptest.NewRequest("GET", "http://localhost:1234/static/console.js", nil)
+			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			req.Header.Set("If-None-Match", tag)
 			req.Header.Set("Accept-Encoding", encoding)
 			out := httptest.NewRecorder()
@@ -351,6 +366,100 @@ func caseConsoleStaticRevalidation(t *testing.T) {
 			}
 		}
 	}
+}
+
+func caseConsoleVersionedAssets(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	page := consoleGetRequest(handler, "/")
+	compareEqual(t, page.Code, http.StatusOK)
+	maps := regexp.MustCompile(`<script\b[^>]*\btype="importmap"[^>]*>([\s\S]*?)</script>`).FindAllStringSubmatch(page.Body.String(), -1)
+	if len(maps) != 1 {
+		t.Fatalf("expected one import map, got %d", len(maps))
+	}
+	var importMap struct{ Imports map[string]string }
+	designOK(t, json.Unmarshal([]byte(maps[0][1]), &importMap))
+	digest := sha256.Sum256([]byte(maps[0][1]))
+	wantCSP := "default-src 'self'; script-src 'self' 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'"
+	compareEqual(t, page.Header().Get("Content-Security-Policy"), wantCSP)
+	base, err := url.Parse("http://localhost:1234/")
+	designOK(t, err)
+	imports := map[string]string{}
+	for key, value := range importMap.Imports {
+		imports[consoleResolvedURL(t, base, key).String()] = consoleResolvedURL(t, base, value).String()
+	}
+	roots := regexp.MustCompile(`<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1)
+	queue := []*url.URL{}
+	for _, root := range roots {
+		asset := consoleResolvedURL(t, base, root[1])
+		if strings.HasPrefix(asset.Path, "/static/") {
+			queue = append(queue, asset)
+		}
+	}
+	seen := checkConsoleModuleTree(t, handler, queue, imports)
+	for _, path := range []string{"/static/console.js", "/static/console.css", "/static/graph.js", "/static/lang.js"} {
+		if !seen[path] {
+			t.Fatalf("asset traversal did not reach %s", path)
+		}
+	}
+	for _, tc := range []struct{ path, cache string }{
+		{"/static/console.js?v=other", "no-cache"},
+		{"/static/console.css?v=" + consolePageHash, "no-cache"},
+		{"/static/lang.js?v=" + consolePageHash, "no-store"},
+	} {
+		out := consoleGetRequest(handler, tc.path)
+		compareEqual(t, out.Code, http.StatusOK)
+		compareEqual(t, out.Header().Get("Cache-Control"), tc.cache)
+		compareEqual(t, out.Header().Get("Content-Security-Policy"), "default-src 'self'")
+	}
+}
+
+func consoleResolvedURL(t *testing.T, base *url.URL, reference string) *url.URL {
+	t.Helper()
+	parsed, err := url.Parse(reference)
+	designOK(t, err)
+	return base.ResolveReference(parsed)
+}
+
+func checkConsoleModuleTree(t *testing.T, handler http.Handler, queue []*url.URL, imports map[string]string) map[string]bool {
+	t.Helper()
+	seen, paths := map[string]bool{}, map[string]bool{}
+	pattern := regexp.MustCompile(`(?m)^\s*(?:import|export)\s+(?:[^;\n]*?\s+from\s+)?['"]([^'"]+)['"]`)
+	for len(queue) > 0 {
+		asset := queue[0]
+		queue = queue[1:]
+		if seen[asset.String()] {
+			continue
+		}
+		seen[asset.String()], paths[asset.Path] = true, true
+		if asset.Host != "localhost:1234" || !strings.HasPrefix(asset.Path, "/static/") || asset.Path == "/static/elk.bundled.js" {
+			t.Fatalf("unexpected first-page asset %s", asset)
+		}
+		out := consoleGetRequest(handler, asset.RequestURI())
+		compareEqual(t, out.Code, http.StatusOK)
+		compareEqual(t, out.Header().Get("Content-Security-Policy"), "default-src 'self'")
+		if asset.Path == "/static/lang.js" {
+			compareEqual(t, asset.RawQuery, "")
+			compareEqual(t, out.Header().Get("Cache-Control"), "no-store")
+			continue
+		}
+		version := consolePageHash
+		if asset.Path == "/static/console.css" {
+			version = consoleStyleHash
+		}
+		if asset.Query().Get("v") != version || out.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+			t.Fatalf("unversioned first-page asset %s: %v", asset, out.Header())
+		}
+		for _, match := range pattern.FindAllStringSubmatch(out.Body.String(), -1) {
+			next := consoleResolvedURL(t, asset, match[1])
+			if mapped, ok := imports[next.String()]; ok {
+				next = consoleResolvedURL(t, asset, mapped)
+			}
+			queue = append(queue, next)
+		}
+	}
+	return paths
 }
 
 func caseConsoleCompressionBodyRules(t *testing.T) {

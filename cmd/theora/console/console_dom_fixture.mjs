@@ -3,17 +3,26 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-globalThis.ELK=createRequire(import.meta.url)('./console/elk.bundled.js');
+const require=createRequire(import.meta.url);
+let automaticELK=true;
+const elkScripts=[];
+function completeELK(script,success=true) {
+ if(success)globalThis.ELK=require('./console/elk.bundled.js');
+ script.dispatchEvent({type:success?'load':'error'});
+}
+function setAutomaticELK(value){automaticELK=value;}
 const read=name=>readFile(new URL(name,import.meta.url),'utf8');
 const dataURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 const {t:consoleText}=await import(dataURL(await read('console/lang.js')));
-const graph=dataURL(await read('console/graph.js'));
+// Data URLs cannot carry a query: supply the browser module URL at this transport boundary.
+const graph=dataURL((await read('console/graph.js')).replace('import.meta.url',JSON.stringify('http://fixture.invalid/static/graph.js?v=fixture-page')));
 const table=dataURL(await read('console/table.js')),T=await import(table);
 const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
 const E=await import(dataURL(await read('console/execution.js')));
 const G=await import(dataURL(await read('console/gestures.js')));
 const shipped=await import(views), graphWork=new Set();
 const V={...shipped,boardGraph:(...args)=>{
+ globalThis.document=document;
  const promise=shipped.boardGraph(...args);graphWork.add(promise);
  promise.then(()=>graphWork.delete(promise),()=>graphWork.delete(promise));return promise;
 }};
@@ -88,6 +97,7 @@ class Element {
  set textContent(text){this.replaceChildren();this._text=String(text);}
  get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
  get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
+ get src(){return new URL(this.attrs.src||'',location.href).href;} set src(x){this.attrs.src=x;}
  getBoundingClientRect(){return this.bounds||{bottom:60};}
   setPointerCapture(id){pointerOwners.set(id,this);}
   hasPointerCapture(id){return pointerOwners.get(id)===this;}
@@ -175,8 +185,16 @@ function mediaChange(pattern,matches) {
 }
 const visualViewport={addEventListener:(type,fn)=>{(viewportHandlers[type]??=[]).push(fn);},get width(){return viewport.width;},get height(){return viewport.height;},get offsetTop(){return viewport.offsetTop;},get offsetLeft(){return viewport.offsetLeft;},get scale(){return viewport.scale;}};
 function viewportEvent(type) {for(const fn of viewportHandlers[type]||[])fn();}
-const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:documentListener,removeEventListener(type,fn,options){const list=options===true||options?.capture?captureHandlers:handlers;list[type]=(list[type]||[]).filter(listener=>(listener.listener||listener)!==fn);}};
+const document={head,body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:documentListener,removeEventListener(type,fn,options){const list=options===true||options?.capture?captureHandlers:handlers;list[type]=(list[type]||[]).filter(listener=>(listener.listener||listener)!==fn);}};
 document.defaultView={MutationObserver,ResizeObserver:class{constructor(fn){this.fn=fn;this.nodes=new Set();}observe(node){this.nodes.add(node);node.resize=()=>this.fn();}unobserve(node){this.nodes.delete(node);delete node.resize;}disconnect(){for(const node of this.nodes)this.unobserve(node);}},addEventListener:windowListener,setTimeout:(fn,ms)=>setTimeout(fn,ms).unref(),innerWidth:1200,innerHeight:900};
+const appendHead=head.append.bind(head);
+head.append=(...nodes)=>{
+ appendHead(...nodes);
+ for(const script of nodes)if(script.tag==='script'&&new URL(script.src).pathname==='/static/elk.bundled.js'){
+  elkScripts.push(script);
+  if(automaticELK)queueMicrotask(()=>completeELK(script));
+ }
+};
 focusedDocument=document;
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
@@ -336,4 +354,4 @@ function getDoneRows(){return doneRows;}
 function setSlow(value){slow=value;}
 function setPartial(value){partial=value;}
 function setExecutionControls(value){for(const key of Object.keys(executionControls))delete executionControls[key];Object.assign(executionControls,value);}
-export {boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,engines,E,tick,designDraws,location,windowHandlers,overlayHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};
+export {elkScripts,completeELK,setAutomaticELK,boot,run,flush,move,dispatch,$,document,body,html,Element,response,counts,requests,rows,goals,projects,row,executionControls,setExecutionControls,baseFor,push,timers,V,apiOverrides,writes,storage,context,eventStream,snapshot,sourceInboxes,engines,E,tick,designDraws,location,windowHandlers,overlayHandlers,mediaDefaults,mediaChange,viewport,viewportEvent,back,boardRows,filterBar,check,visibleKeys,setDoneRows,getDoneRows,setSlow,setPartial};

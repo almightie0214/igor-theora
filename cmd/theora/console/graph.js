@@ -51,8 +51,21 @@ function validate(layout) {
  if(unrelatedOverlap(layout.routes))throw new Error('ELK unrelated edges share a segment');
  return layout;
 }
+let elkLoad;
+function loadELK() {
+ if(globalThis.ELK)return Promise.resolve();
+ if(!elkLoad)elkLoad=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src='/static/elk.bundled.js'+new URL(import.meta.url).search;
+  const failed=()=>{script.remove();reject(new Error('ELK local asset unavailable'));};
+  script.onload=()=>globalThis.ELK?resolve():failed();
+  script.onerror=failed;
+  document.head.append(script);
+ }).catch(error=>{elkLoad=null;throw error;});
+ return elkLoad;
+}
 async function calculate(nodes,edges) {
- if(!globalThis.ELK)throw new Error('ELK local asset unavailable');
+ await loadELK();
  const elk=new globalThis.ELK();
  let layout=geometry(await elk.layout(elkInput(nodes,edges,false)),edges);
  if(unrelatedOverlap(layout.routes))layout=geometry(await elk.layout(elkInput(nodes,edges,true)),edges);
@@ -66,7 +79,11 @@ export async function graphLayout(nodes,g,cache=new Map()) {
  }
  const input=rows.map(t=>({id:key(t)})), topology=JSON.stringify([input,edges]), group=(g.project?g.project+'/':'')+g.id;
  if(cache.get(group)?.topology!==topology)cache.set(group,{topology,promise:calculate(input,edges)});
- const layout=await cache.get(group).promise, byID=new Map(rows.map(t=>[key(t),t]));
+ const entry=cache.get(group);
+ let layout;
+ try {layout=await entry.promise;}
+ catch(error){if(cache.get(group)===entry)cache.delete(group);throw error;}
+ const byID=new Map(rows.map(t=>[key(t),t]));
  return {...layout,positions:new Map([...layout.positions].map(([id,p])=>[id,{...p,t:byID.get(id),outside:byID.get(id).goal!==g.id}]))};
 }
 export function graphRoutes(layout) {

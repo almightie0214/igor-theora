@@ -11,9 +11,9 @@
 <link rel="icon" type="image/png" sizes="64x64" href="/icon-64.png">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="theme-color" content="#ffffff">
-<link rel="stylesheet" href="/static/console.css">
-<script src="/static/elk.bundled.js"></script>
-<script type="module" src="/static/console.js"></script>
+<link rel="stylesheet" href="/static/console.css?v={{.StyleHash}}">
+{{.ImportMap}}
+<script type="module" src="/static/console.js?v={{.PageHash}}"></script>
 </head>
 <body>
 <aside id="sidebar">

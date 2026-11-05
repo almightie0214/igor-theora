@@ -19,7 +19,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-var consolePageHash, consoleStyleHash, consoleHashError = console.Hashes(console.Files)
+var consolePageHash, consoleStyleHash, consoleHashError = console.PageHashes()
 
 type consoleRow map[string]any
 

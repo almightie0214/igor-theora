@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 func caseConsoleTaskAddress(t *testing.T) {
@@ -13,7 +15,7 @@ func caseConsoleTaskAddress(t *testing.T) {
 	index := consoleIndex(t, dir)
 	for _, path := range []string{"/task/g/t", "/decisions"} {
 		page := consoleStatus(t, h, "GET", path, "")
-		if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != "default-src 'self'" || page.Header().Get("Cache-Control") != "no-store" {
+		if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != console.IndexCSP() || page.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s page: %d %v", path, page.Code, page.Header())
 		}
 		post := consoleStatus(t, h, "POST", path, "")
