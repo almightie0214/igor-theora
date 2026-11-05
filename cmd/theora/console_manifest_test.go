@@ -185,7 +185,7 @@ func checkConsoleAppHead(t *testing.T, h http.Handler, base, theme string) {
 	if theme == "" {
 		t.Fatal("manifest theme is missing")
 	}
-	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "icon": "/icon-64.png", "apple-touch-icon": "/icon-180.png", "theme-color": theme} {
+	for key, want := range map[string]string{"manifest": "/manifest.webmanifest", "icon": "/icon-64.png", "apple-touch-icon": "/icon-180.png", "theme-color": theme, "viewport": "width=device-width, initial-scale=1"} {
 		if found[key] != want {
 			t.Fatalf("head %s: got %q, want %q", key, found[key], want)
 		}

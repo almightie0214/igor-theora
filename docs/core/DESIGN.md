@@ -260,6 +260,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 화면: Task 보드(상태별·Goal별·그래프), Task 상세(로그·개요·결정·Goal), 실행 제어, 작업 이력, 프로젝트, 사용량, 비교, 설정, 사용현황 패널, 받은편지함, 설계 대화(§20).
 - 검색·사용량 응답은 자기 행의 Goal 머리·이름을 싣는다. 검색은 일치한 Task의 Goal 머리만 `summary` 없이 보내고, 사용량은 필터·facet·집계 행과 Task 키에 나온 Goal의 번호·제목만 보낸다. 화면은 base에 없는 검색 Goal 머리를 결과에서 보충하고, 사용량 Goal 이름은 사용량 응답에서 찾는다.
 - UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), 정적 파일은 판본이 맞는 주소(`?v=<ui_page>`, `console.css`는 `?v=<ui_style>`)면 immutable, 그 밖은 `no-cache`와 내용 hash `ETag`로 재검증한다(`lang.js`·HTML·API는 `no-store`). 모듈 판본 주소는 HTML의 import map이 정하고 HTML 응답 CSP는 그 import map 내용의 hash 하나만 더 허용한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다.
+- 콘솔 viewport는 홈 화면 앱(standalone)의 헤더를 상태 표시줄 아래에 두기 위해 cover를 쓰지 않으며, 안전 영역 여백은 `--safe-*`(`env`)가 맡는다.
 - 숨은 탭·외부 조회는 §16을 따른다.
 
 ## 19. 알림·받은편지함
