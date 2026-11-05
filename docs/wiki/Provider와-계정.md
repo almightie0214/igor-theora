@@ -1,5 +1,5 @@
 ---
-description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 엔진 쪽 backoff와 인증 대기
+description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 크레딧 소진 유지와 풀림, 엔진 쪽 backoff와 인증 대기
 ---
 
 # Provider와 계정
@@ -32,7 +32,7 @@ Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·re
 | 코드·조건 | 오류·계정 상태 | 최종 실패 |
 | --- | --- | --- |
 | `usage_limit_reached` | quota, 계정 상태 없음, 사용량 멈춤 | `provider_unavailable` |
-| `insufficient_quota`, `credit_balance_exhausted`, 지출 한도 계열 | credit, 계정 `exhausted`·`credit:`로 1시간 쉼 | `provider_unavailable` |
+| `insufficient_quota`, `credit_balance_exhausted`, 지출 한도 계열 | credit, 계정 `exhausted`·`credit:`, 끝나는 시각 없이 유지, 잔액 조회가 풀 때까지(아래 "크레딧 소진 유지와 풀림") | `provider_unavailable` |
 | `usage_not_included`, 훅이 가리지 않은 401·403, 로그인 없음·refresh 실패 | 자격 거절 `ErrProviderRejected`, 계정 `rejected` | `provider_rejected` |
 | `context_length_exceeded` | context 초과, 계정 상태 없음 | `context_overflow` |
 | 모델 미지원 코드, 400 "model is not supported" | `ErrModelUnsupported`, 계정 `exhausted`·`model_unsupported:`로 1시간 쉼 | `provider_unavailable` |
@@ -41,6 +41,19 @@ Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·re
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며(전환 reason `request`) 다른 run·다음 요청에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다.
 - `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - provider 장애와 소진은 Task의 결함이 아니다. 전역 backoff이며 attempt를 쓰지 않는다([[Task-생명주기]]).
+
+## 크레딧 소진 유지와 풀림
+
+크레딧 없는 계정을 시간 경과로 다시 시험하지 않는다. 예전에는 1시간 쉬고 다시 골라, 첫 순서의 크레딧 없는 API 키가 1시간마다·엔진 재시작마다 실제 요청으로 재확인됐고 그때마다 계정 전환으로 그 run이 reasoning 문맥을 잃었다(`SwitchedProviders`, `providerReasoning`). 현재 규칙은 `cmd/theora/account_switch.go`, `cmd/theora/account_state.go`, `cmd/theora/quota_skip.go`, `cmd/theora/child_signals.go`에 있다.
+
+- **상태.** 크레딧 소진은 `accounts.state`의 `exhausted` + 사유가 `credit:`로 시작하는 상태이며 `Until`이 없다. 판별은 `creditExhausted`(`account_state.go`) 하나를 `selectAccount`·`recordAccountOutcome`·`markAccountActive`·`resetAccounts`·`keepQueried`가 같이 쓴다. 원문이 빈 오류도 같다. 모델 미지원(`model_unsupported:`)의 1시간 쉼과 재시작 복원은 그대로다.
+- **기록은 한 곳.** `sendAccount`가 `client.Complete` 결과를 `accountOutcome`으로 판정해 크레딧 소진이면 그 자리에서 `recordAccountOutcome`을 부른다. 역할 요청·판정 요청(`judgeComplete`)·캐시 갱신(`refreshAccount`)이 모두 이 길을 지나므로 세 길 모두 소진을 남긴다. 판정·캐시 갱신은 그 밖의 결과를 여전히 기록하지 않는다. 역할 요청의 `accountResult`는 크레딧 소진을 다시 쓰지 않아, 두 처리 사이에 잔액 조회가 상태를 풀어도 같은 실패가 되살리지 못한다.
+- **우선순위와 지킴.** `recordAccountOutcome`은 크레딧 소진 > 자격 거부 > 그 밖의 순이다. 직전이 크레딧 소진이면 늦은 모델 미지원·자격 거부·성공이 덮지 못하고(`markAccountActive`도 시각과 무관하게 지우지 않음), 새 결과가 크레딧 소진이면 먼저 기록된 거부를 바꾼다. 그래서 거부가 재시작(`resetAccounts`)이나 자격 판 변경(`replacedRejections`)으로 지워져도 잔액 확인 없이 다시 고르지 않는다. `selectAccount`는 `accountExhaustion`으로 이 계정을 시각 없이 막고, 모든 대상이 막히면 지금처럼 `ErrAccountExhausted`(전역 backoff)다. `resetAccounts`는 크레딧 소진과 끝나지 않은 모델 미지원을 되살리고 `rejected`·`active`는 버린다(거부는 재시작에 풀린다).
+- **풀림은 잔액 조회 하나.** 기록 때 그 계정의 `quotas[key].CreditState`를 `accountState.Credit`에 적는다. `fileProvider.quota`(`child_signals.go`)는 조회 시작 시각을 호출 지역값으로 잡아 `keepQueried`(`quota_skip.go`)에 넘긴다. `keepQueried`는 그 시작이 소진 상태의 `At`보다 뒤일 때만 본다. 결과가 `none`이면 `Credit`을 `none`으로, `At`을 그 조회 시작으로 바꾸고, `usable`이며 기록된 `Credit`이 `usable`이 아니면 상태를 지운다. 조회 실패, 이미 `usable`이던 소진 때의 `usable`(지출 한도처럼 잔액이 아닌 원인), 더 오래 전에 시작해 늦게 도착한 결과는 아무것도 바꾸지 않는다. 기동 때 읽은 저장 잔액(`setQuotas`)과 응답 헤더 관측(`saveQuota`)도 풀지 않는다. 자격 판은 토큰 자동 갱신에도 바뀌어 크레딧 변화의 근거가 아니므로 쓰지 않는다.
+- **잔액을 읽을 수 없는 계정.** 포털 세션이 없는 API 키는 소진 때 `Credit`이 빈 값이다. 크레딧을 채운 뒤 계정 줄에서 포털 로그인으로 잔액을 읽게 하면 사용량 조회가 `usable`을 읽어 풀린다. 연결 해제 뒤 다시 연결하면 새 key라 옛 상태와 무관하다.
+- **화면.** 콘솔 계정 줄은 기존 `크레딧 소진` 배지를 그대로 쓰며 `Until`이 없어 `…까지` 설명이 붙지 않는다 → [[콘솔]].
+- **전환 로그 reason.** `previousTarget`은 직전 계정이 `rejected`·`exhausted`가 아니면 그 계정이 그 모델에서 `quotaSkip`으로 건너뛰어질 때만 `quota`, 아니면 `order`(앞 순서 계정으로 복귀)를 준다. 이전에는 이 경우를 모두 `quota`로 적어 증상이 사용량 대체처럼 보였다.
+- **하지 않은 것.** 시간·재시작·토큰 갱신으로 재확인하기, 크레딧 소진을 자격 판에 묶기, 코드를 잔액형·한도형으로 나눠 규칙 둘 두기, 계정 순서 변경, 콘솔 "다시 시도" 버튼. 계약 설명은 `docs/core/DESIGN.md` §8.
 
 ## 엔진에서의 반영
 
