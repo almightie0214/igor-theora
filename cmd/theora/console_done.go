@@ -31,7 +31,7 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 		}
 		page = n
 	}
-	_, tasks, _, err := consoleTasks(ctx, s)
+	_, tasks, _, err := consoleTasks(ctx, s, "")
 	if err != nil {
 		return nil, err
 	}

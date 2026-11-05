@@ -181,7 +181,7 @@ type statusTasks struct {
 
 func readStatusTasks(ctx context.Context, s *store.Store) (statusTasks, error) {
 	data := statusTasks{goals: map[string][]graph.Task{}, tasks: map[string]store.ConsoleTask{}, edges: map[string][]graph.Edge{}, runs: map[string][]store.Run{}}
-	tasks, err := s.ConsoleTasks(ctx)
+	tasks, err := s.ConsoleTasks(ctx, "")
 	if err != nil {
 		return data, err
 	}

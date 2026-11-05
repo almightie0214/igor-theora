@@ -33,8 +33,65 @@ func TestExecutionCommands(t *testing.T) {
 		{"GoalPriorityErrors", checkGoalPriorityErrors},
 		{"GoalPriorityEnd", checkGoalPriorityEnd},
 		{"WakeReadsConstant", checkExecutionWakeReads},
+		{"ConsoleGoalReads", checkConsoleGoalReads},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkConsoleGoalReads(t *testing.T) {
+	s, path := newExecutionStore(t)
+	ctx := t.Context()
+	for _, goal := range []string{"g", "p", "d", "u"} {
+		addExecutionGoal(t, s, goal, "a", "b")
+	}
+	if _, err := s.db.Exec(`INSERT INTO task_edges VALUES('g','p','a','a'),('d','g','b','a')`); err != nil {
+		t.Fatal(err)
+	}
+	statements := wrapWriterWait(t, s, path, nil, nil)
+	for _, row := range []struct {
+		goal  string
+		refs  []string
+		edges []graph.Edge
+	}{
+		{"g", []string{"g/a", "g/b", "g/goal-review", "p/a"}, []graph.Edge{
+			{GoalID: "d", FromGoal: "g", From: "b", To: "a"},
+			{GoalID: "g", FromGoal: "g", From: "a", To: "b"},
+			{GoalID: "g", FromGoal: "g", From: "a", To: "goal-review"},
+			{GoalID: "g", FromGoal: "g", From: "b", To: "goal-review"},
+			{GoalID: "g", FromGoal: "p", From: "a", To: "a"},
+		}},
+		{"missing", nil, nil},
+	} {
+		t.Run(row.goal, func(t *testing.T) {
+			*statements = 0
+			tasks, err := s.ConsoleTasks(ctx, row.goal)
+			if err != nil || *statements != 1 {
+				t.Fatalf("ConsoleTasks statements=%d: %v", *statements, err)
+			}
+			var refs []string
+			for _, task := range tasks {
+				refs = append(refs, task.GoalID+"/"+task.ID)
+			}
+			if !reflect.DeepEqual(refs, row.refs) {
+				t.Fatalf("ConsoleTasks refs=%v, want %v", refs, row.refs)
+			}
+			*statements = 0
+			edges, err := s.ConsoleEdges(ctx, row.goal)
+			if err != nil || *statements != 1 || !reflect.DeepEqual(edges, row.edges) {
+				t.Fatalf("ConsoleEdges statements=%d: %+v %v; want %+v", *statements, edges, err, row.edges)
+			}
+		})
+	}
+	*statements = 0
+	tasks, err := s.ConsoleTasks(ctx, "")
+	if err != nil || *statements != 1 || len(tasks) != 12 {
+		t.Fatalf("all ConsoleTasks statements=%d: %d tasks, %v", *statements, len(tasks), err)
+	}
+	*statements = 0
+	edges, err := s.ConsoleEdges(ctx, "")
+	if err != nil || *statements != 1 || len(edges) != 14 {
+		t.Fatalf("all ConsoleEdges statements=%d: %d edges, %v", *statements, len(edges), err)
 	}
 }
 

@@ -218,7 +218,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/lang.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
+	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/lang.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/goal-tasks/g", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()
@@ -502,14 +502,14 @@ func caseConsoleReadSources(t *testing.T) {
 		t.Fatal("expected two readable sources", sources)
 	}
 	for i, source := range sources {
-		for _, path := range []string{"/api/goal/g", "/api/task/g/t"} {
+		for _, path := range []string{"/api/goal/g", "/api/goal-tasks/g", "/api/task/g/t"} {
 			out := consoleGetRequest(h, path+"?project="+source.ID)
 			var row map[string]any
 			compareEqual(t, out.Code, 200)
 			compareEqual(t, json.Unmarshal(out.Body.Bytes(), &row), nil)
 			compareEqual(t, row["project"], source.ID)
 			status := []string{"done", "running"}[i]
-			if path == "/api/goal/g" {
+			if path == "/api/goal/g" || path == "/api/goal-tasks/g" {
 				if row["status"] != []string{"done", "open"}[i] {
 					t.Fatal("Goal status", row)
 				}
@@ -526,6 +526,8 @@ func caseConsoleReadSources(t *testing.T) {
 		"/api/task/g/t?project=unknown",
 		"/api/task/g/t?project=" + sources[1].ID + "&project=" + sources[1].ID,
 		"/api/goal/g?project=" + sources[1].ID + "&q=extra", "/api/task/g/t?project=%ZZ",
+		"/api/goal-tasks/g?project=" + sources[1].ID + "&q=extra",
+		"/api/goal-tasks/g?project=unknown", "/api/goal-tasks/g?project=%ZZ",
 		"/api/done?page=0", "/api/usage?by=invalid", "/api/usage?by=%ZZ",
 	} {
 		if out := consoleGetRequest(h, path); out.Code != 400 {

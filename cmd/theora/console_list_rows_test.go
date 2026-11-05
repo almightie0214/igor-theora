@@ -29,8 +29,103 @@ func seedListProject(t *testing.T) (string, *store.Store) {
 	return project, s
 }
 
+func checkConsoleGoalScopedRead(t *testing.T) {
+	project, s := seedListProject(t)
+	seedTask(t, s)
+	seedStatusFixGoal(t, s, "open")
+	db := compareDB(t, project)
+	compareSQL(t, db, "INSERT INTO task_edges VALUES('source','g','t','two')")
+	compareSQL(t, db, "INSERT INTO task_edges VALUES('fix-7-1','source','two','fix')")
+	paths := []string{"/api/goal/source", "/api/goal-tasks/source"}
+	for _, done := range []bool{false, true} {
+		if done {
+			finishProjectTask(t, s, "g", "t", compareAt(3))
+		}
+		before := map[string]string{}
+		for _, path := range paths {
+			before[path] = consoleGet(t, s, project, path)
+			checkScopedGoalResponse(t, before[path], path, done)
+		}
+		checkScopedGoalMatchesSnapshot(t, s, project, before[paths[0]])
+		compareSQL(t, db, "UPDATE tasks SET touches='invalid-json' WHERE goal_id='fix-7-1'")
+		if _, _, _, err := consoleTasks(t.Context(), s, ""); err == nil || !strings.Contains(err.Error(), "decode touches") {
+			t.Fatal("unrelated Task must break the full read", err)
+		}
+		for _, path := range paths {
+			compareEqual(t, consoleGet(t, s, project, path), before[path])
+		}
+		goals, rows, _, err := consoleTasks(t.Context(), s, "source")
+		designOK(t, err)
+		compareEqual(t, []any{len(goals), len(rows)}, []any{1, 3})
+		compareSQL(t, db, "UPDATE tasks SET touches='[]' WHERE goal_id='fix-7-1'")
+	}
+	// Even an unreadable Goal definition cannot block the body-free expansion.
+	before := consoleGet(t, s, project, paths[1])
+	compareSQL(t, db, "UPDATE goals SET related_goals='invalid-json' WHERE id='source'")
+	if _, err := s.Goal(t.Context(), "source"); err == nil {
+		t.Fatal("fixture must reject a full Goal read")
+	}
+	compareEqual(t, consoleGet(t, s, project, paths[1]), before)
+}
+
+func checkScopedGoalMatchesSnapshot(t *testing.T, s *store.Store, project, raw string) {
+	view, err := consoleExecutionSnapshot(t.Context(), s, consoleProjectSources(project).Sources[0].ID)
+	designOK(t, err)
+	want := []consoleRow{}
+	for _, row := range view["tasks"].([]consoleRow) {
+		if row["goal"] == "source" {
+			row["execution_control"] = view["execution"]
+			want = append(want, row)
+		}
+	}
+	var detail map[string]any
+	decodeProjectJSON(t, raw, &detail)
+	compareEqual(t, string(mustJSON(t, detail["tasks"])), string(mustJSON(t, want)))
+}
+
+func checkScopedGoalResponse(t *testing.T, raw, path string, done bool) {
+	var value map[string]any
+	decodeProjectJSON(t, raw, &value)
+	compareEqual(t, []any{value["id"], value["status"]}, []any{"source", "open"})
+	if strings.Contains(path, "goal-tasks") {
+		compareEqual(t, len(value), 5) // id, status, execution, tasks, source project
+		for _, key := range []string{"spec", "design", "summary", "title"} {
+			if _, exists := value[key]; exists {
+				t.Fatal("Goal definition in expansion", key)
+			}
+		}
+	} else {
+		compareEqual(t, []any{value["spec"], value["design"]}, []any{"goal full text", "goal design text"})
+	}
+	rows := value["tasks"].([]any)
+	compareEqual(t, len(rows), 3)
+	for _, item := range rows {
+		row := item.(map[string]any)
+		compareEqual(t, row["goal"], "source")
+		compareEqual(t, row["execution_control"], value["execution"])
+		if row["execution"] == nil {
+			t.Fatal("missing Task execution", row)
+		}
+		if row["id"] == "goal-review" {
+			compareEqual(t, row["before"], []any{"one", "two"})
+			compareEqual(t, row["links"], []any{"two"})
+			compareEqual(t, row["deps"], []any{"two"})
+		}
+		if row["id"] == "two" {
+			deps := []any{"g/t"}
+			if done {
+				deps = []any{}
+			}
+			compareEqual(t, row["deps"], deps)
+			compareEqual(t, row["before"], []any{"g/t", "one"})
+			compareEqual(t, row["after"], []any{"fix-7-1/fix", "goal-review"})
+			compareEqual(t, []any{row["status"], row["stage"], row["round"]}, []any{"running", "review", float64(2)})
+		}
+	}
+}
+
 func listTaskMetadata(t *testing.T, s *store.Store) map[string]map[string]any {
-	_, rows, _, err := consoleTasks(t.Context(), s)
+	_, rows, _, err := consoleTasks(t.Context(), s, "")
 	designOK(t, err)
 	raw, err := json.Marshal(rows)
 	designOK(t, err)

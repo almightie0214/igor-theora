@@ -340,6 +340,7 @@ func TestConsoleData(t *testing.T) {
 	t.Run("MixedClosed", caseConsoleMixedClosed)
 	t.Run("SnapshotCrossGoalDeps", caseSnapshotCrossGoalDeps)
 	t.Run("ListRows", checkConsoleListRead)
+	t.Run("GoalScopedRead", checkConsoleGoalScopedRead)
 	t.Run("SearchDefinitions", caseConsoleSearchDefinitions)
 	t.Run("ExecutionActivity", caseConsoleExecutionActivity)
 	t.Run("MergeActivity", caseConsoleMergeActivity)

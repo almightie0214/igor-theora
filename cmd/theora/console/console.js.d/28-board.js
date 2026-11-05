@@ -219,7 +219,7 @@ async function readGoalTasks(id) {
  state.goalBusy.add(id);
  try {
   const [project,goal]=id.split('/');
-  const data=await get(sourcePath('/api/goal/'+encodeURIComponent(goal),project));
+  const data=await get(sourcePath('/api/goal-tasks/'+encodeURIComponent(goal),project));
   if(serial!==state.serial)return;
   if(!state.goalFolds.get(id) || data.status==='done')state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal,project}))});
  }catch(error){

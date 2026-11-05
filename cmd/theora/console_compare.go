@@ -69,7 +69,7 @@ func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Val
 		}
 		page = n
 	}
-	_, rows, tasks, err := consoleTasks(ctx, s)
+	_, rows, tasks, err := consoleTasks(ctx, s, "")
 	if err != nil {
 		return nil, err
 	}

@@ -76,7 +76,7 @@ func statusExecution(ctx context.Context, s *store.Store, args []string, out io.
 	if err != nil {
 		return err
 	}
-	_, rows, _, err := consoleTasks(ctx, s)
+	_, rows, _, err := consoleTasks(ctx, s, "")
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func consoleExecutionSnapshot(ctx context.Context, s *store.Store, id string) (c
 	if err != nil {
 		return nil, err
 	}
-	goals, tasks, _, err := consoleTasks(ctx, s)
+	goals, tasks, _, err := consoleTasks(ctx, s, "")
 	if err != nil {
 		return nil, err
 	}

@@ -49,12 +49,19 @@ type ConsoleTask struct {
 	UpdatedAt string
 }
 
-func (s *Store) ConsoleTasks(ctx context.Context) ([]ConsoleTask, error) {
+func (s *Store) ConsoleTasks(ctx context.Context, goal string) ([]ConsoleTask, error) {
 	columns := `,execution_selected,command_generation,
  (SELECT first_request_order FROM goals WHERE id=tasks.goal_id),
  COALESCE((SELECT MAX(r.id) FROM runs r WHERE r.goal_id=tasks.goal_id AND r.task_id=tasks.id
  AND tasks.id='goal-review' AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)`
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskListColumns+",updated_at"+columns+taskGraphSQL)
+	query := taskGraphSQL
+	var args []any
+	if goal != "" {
+		query = ` FROM tasks WHERE goal_id NOT IN ` + reservedGoals + ` AND
+	 (goal_id=? OR (goal_id,id) IN (SELECT from_goal,from_task FROM task_edges WHERE goal_id=?)) ORDER BY goal_id,id`
+		args = []any{goal, goal}
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskListColumns+",updated_at"+columns+query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query console tasks: %w", err)
 	}
@@ -81,8 +88,15 @@ func (r consoleTaskScan) Scan(dest ...any) error {
 	return r.rows.Scan(append(dest, r.at, &r.state.Selected, &r.state.Generation, &r.state.FirstRequestOrder, &r.state.GoalReviewRunID)...)
 }
 
-func (s *Store) ConsoleEdges(ctx context.Context) ([]graph.Edge, error) {
-	rows, err := s.db.QueryContext(ctx, edgeGraphSQL)
+func (s *Store) ConsoleEdges(ctx context.Context, goal string) ([]graph.Edge, error) {
+	query := edgeGraphSQL
+	var args []any
+	if goal != "" {
+		query = `SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN ` + reservedGoals +
+			` AND (goal_id=? OR from_goal=?) ORDER BY goal_id,from_goal,from_task,to_task`
+		args = []any{goal, goal}
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query console edges: %w", err)
 	}

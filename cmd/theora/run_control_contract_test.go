@@ -179,7 +179,7 @@ func caseExecutionPriorityRequests(t *testing.T) {
 		if err := json.Unmarshal(out.Body.Bytes(), &reply); err != nil || out.Code != 200 || !reply.Accepted || reply.Project != id || reply.Generation != int64(i+1) || reply.Control["generation"] != float64(i+1) {
 			t.Fatal(reply, out.Code, out.Body, err)
 		}
-		rows, _, _, err := consoleTasks(ctx, sb)
+		rows, _, _, err := consoleTasks(ctx, sb, "")
 		if err != nil {
 			t.Fatal(err)
 		}

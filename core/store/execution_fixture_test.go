@@ -171,7 +171,7 @@ func checkExecutionSelectionReads(t *testing.T, s *Store, statements *int, tasks
 
 func checkExecutionConsoleReads(t *testing.T, s *Store, statements *int, tasks []graph.Task, edges []graph.Edge) {
 	*statements = 0
-	console, err := s.ConsoleTasks(t.Context())
+	console, err := s.ConsoleTasks(t.Context(), "")
 	if err != nil || *statements != 1 || len(console) != len(tasks) {
 		t.Fatalf("ConsoleTasks reads %d statements, %d tasks: %v", *statements, len(console), err)
 	}
@@ -181,7 +181,7 @@ func checkExecutionConsoleReads(t *testing.T, s *Store, statements *int, tasks [
 		}
 	}
 	*statements = 0
-	consoleEdges, err := s.ConsoleEdges(t.Context())
+	consoleEdges, err := s.ConsoleEdges(t.Context(), "")
 	if err != nil || *statements != 1 || !reflect.DeepEqual(consoleEdges, edges) {
 		t.Fatalf("ConsoleEdges reads %d statements, %d edges: %v", *statements, len(consoleEdges), err)
 	}

@@ -14,13 +14,16 @@ import (
 
 func consoleGoalRoutes() []consoleRoute {
 	return []consoleRoute{{match: consoleGoalAPIAddress, method: http.MethodGet, detail: true, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
+		if strings.HasPrefix(r.URL.Path, "/api/goal-tasks/") {
+			return consoleRouteResult(consoleGoalTasks(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/goal-tasks/")))
+		}
 		return consoleRouteResult(consoleGoal(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/goal/")))
 	}}}
 }
 
 func consoleGoalAPIAddress(path string) bool {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	return len(parts) == 3 && parts[0] == "api" && parts[1] == "goal" && parts[2] != ""
+	return len(parts) == 3 && parts[0] == "api" && (parts[1] == "goal" || parts[1] == "goal-tasks") && parts[2] != ""
 }
 
 func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, error) {
@@ -28,28 +31,50 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := s.Tasks(ctx, id)
+	rows, tasks, control, err := consoleTaskRows(ctx, s, id)
 	if err != nil {
 		return nil, err
 	}
-	view, err := consoleExecutionSnapshot(ctx, s, "")
+	consoleGoalRows(goal, rows, tasks, 0)
+	execution := consoleExecutionControl(control)
+	for _, row := range rows {
+		row["project"], row["execution_control"] = "", execution
+	}
+	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": execution, "tasks": rows}, nil
+}
+
+// Expansion reads Task rows only; the board already owns the Goal header.
+func consoleGoalTasks(ctx context.Context, s *store.Store, id string) (consoleRow, error) {
+	rows, tasks, control, err := consoleTaskRows(ctx, s, id)
 	if err != nil {
 		return nil, err
 	}
-	rows := []consoleRow{}
-	if view["execution"].(consoleRow)["available"] == true {
-		for _, task := range view["tasks"].([]consoleRow) {
-			if task["goal"] == id {
-				task["execution_control"] = view["execution"]
-				rows = append(rows, task)
-			}
-		}
-	} else {
-		for _, task := range tasks {
-			rows = append(rows, consoleRow{"id": task.ID, "title": task.Title, "status": task.Status, "seq": task.Seq})
+	if len(tasks) == 0 {
+		if _, err := s.GoalCreatedAt(ctx, id); err != nil {
+			return nil, err
 		}
 	}
-	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
+	status, execution := graph.GoalStatus(tasks), consoleExecutionControl(control)
+	for _, row := range rows {
+		row["closed"], row["execution_control"] = status == "closed", execution
+	}
+	return consoleRow{"id": id, "status": status, "execution": execution, "tasks": rows}, nil
+}
+
+func consoleGoalRows(g graph.Goal, rows []consoleRow, tasks []graph.Task, issueFailure int) consoleRow {
+	status, done, first := graph.GoalStatus(tasks), 0, ""
+	if len(tasks) > 0 {
+		first = tasks[0].ID
+	}
+	for _, task := range tasks {
+		if task.Status == graph.Done {
+			done++
+		}
+	}
+	for _, row := range rows {
+		row["goal_title"], row["goal_seq"], row["closed"], row["goal_stopped"] = g.Title, g.Seq, status == "closed", g.Stopped
+	}
+	return consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "first_task": first, "issue": g.Issue, "issue_close_failed": issueFailure}
 }
 
 func consoleGoalWriteRoutes() []consoleRoute {

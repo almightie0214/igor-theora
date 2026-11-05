@@ -7,7 +7,7 @@ for(const p of projects) {
  for(const id of ['complete','closed'])goals.push({...head,project:p.id,project_name:p.name,id,seq:id==='complete'?3:4,title:p.name+' '+id,status:id==='complete'?'done':'closed',closed:id==='closed',first_task:id==='complete'?'task3':'task4',total:id==='complete'?1:2,done:1,tasks:tasks.filter(t=>t.goal===id)});
 }
 boot('http://fixture.invalid/tasks?view=goals');await flush();
-const reads=()=>requests.filter(path=>path.startsWith('/api/goal/'));
+const reads=()=>requests.filter(path=>path.startsWith('/api/goal-tasks/'));
 const press=async selector=>{const node=document.querySelector(selector);assert.ok(node,selector);node.click();await flush();};
 const group=key=>'[data-goal-group="'+key+'"]';
 const taskKeys=()=>document.querySelectorAll('#goal-board tr[data-task]').map(n=>n.dataset.task);
@@ -18,7 +18,8 @@ const clear=async()=>{if(!document.querySelector('.column-menu'))await statusMen
 const before=reads().length;
 assert.equal(document.querySelector(group('A/complete')),null);
 await press(group('@finished'));await press(group('A/complete'));
-assert.equal(reads().length,before+1);assert.equal(reads().at(-1),'/api/goal/complete?project=A');
+assert.equal(reads().length,before+1);assert.equal(reads().at(-1),'/api/goal-tasks/complete?project=A');
+assert.equal(requests.filter(path=>path.startsWith('/api/goal/')).length,0,'finished Goal expansion must not read Goal detail');
 assert.ok(taskKeys().includes('A/complete/task3'));
 await press(group('A/complete'));await press(group('A/complete'));
 assert.equal(reads().length,before+1,'completed Goal rows are reusable');

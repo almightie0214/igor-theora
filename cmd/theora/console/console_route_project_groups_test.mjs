@@ -182,14 +182,14 @@ console.log('PASS project grouping: Alpha pending confirmation and one atomic ta
  globalThis.fetch=executionFetch;idHead().click();await flush();
  // Snapshot-only boards load ended children on expansion instead of using browse rows.
  run(`state.snapshot={...boardData()};state.browse=null;state.goalTasks.clear();
-  const endedFetch=fetch;fetch=async(path,options)=>{if(new URL(path,location).pathname==='/api/goal/end10')throw new Error('ended read failed');return endedFetch(path,options);};`);
+  const endedFetch=fetch;fetch=async(path,options)=>{if(new URL(path,location).pathname==='/api/goal-tasks/end10')throw new Error('ended read failed');return endedFetch(path,options);};`);
  head('A/end10').click();await flush();head('A/end10').click();
  assert.match(head('A/end10').closest('tr').nextElementSibling.textContent,/불러오는 중/);await flush();
  const failed=head('A/end10').closest('tr').nextElementSibling;
  assert.match(failed.textContent,/불러오지 못함/);assert.equal(failed.querySelector('td').getAttribute('colspan'),'4');
  head('A/end2').click();await flush();
  assert.deepEqual(all('#goal-board tr[data-task]').filter(tr=>tr.dataset.task.startsWith('A/end2/')).map(tr=>tr.dataset.task),['A/end2/child-2','A/end2/child-10']);
- assert.ok(requests.includes('/api/goal/end2?project=A'),'ended expansion did not read the requested source/Goal');
+ assert.ok(requests.includes('/api/goal-tasks/end2?project=A'),'ended expansion did not read the requested source/Goal');
  assert.match(head('A/end10').closest('tr').nextElementSibling.textContent,/불러오지 못함/,'another Goal read removed the failed Goal row');
  assert.ok(all('#goal-board tr[data-task]').every(tr=>!tr.dataset.task.startsWith('A/end10/')));
  run('fetch=endedFetch;');rows.splice(0,rows.length,...savedRows);goals.splice(0,goals.length,...savedGoals);
