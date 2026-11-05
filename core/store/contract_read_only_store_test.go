@@ -284,12 +284,7 @@ func checkDesignChoiceSnapshot(t *testing.T) {
 }
 
 func checkDesignChoiceRead(t *testing.T, action string) {
-	ctx, cancel := context.WithCancel(context.Background())
-	if deadline, ok := t.Deadline(); ok {
-		cancel()
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
-	}
-	defer cancel()
+	ctx := contractContext(t)
 	path := filepath.Join(t.TempDir(), "choice.sqlite3")
 	writer, err := Open(path)
 	designError(t, err, nil)
@@ -354,12 +349,7 @@ func checkGoalCardSnapshot(t *testing.T) {
 }
 
 func checkGoalCardUpdate(t *testing.T, query string) {
-	ctx, cancel := context.WithCancel(context.Background())
-	if deadline, ok := t.Deadline(); ok {
-		cancel()
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
-	}
-	defer cancel()
+	ctx := contractContext(t)
 	path := filepath.Join(t.TempDir(), "card.sqlite3")
 	writer, err := Open(path)
 	designError(t, err, nil)

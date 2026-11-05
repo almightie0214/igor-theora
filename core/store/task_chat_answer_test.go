@@ -175,9 +175,7 @@ func checkTaskAnswerRace(t *testing.T) {
 	b, err := Open(path)
 	designError(t, err, nil)
 	defer b.Close()
-	deadline, _ := t.Deadline()
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
+	ctx := contractContext(t)
 	type result struct {
 		id   int64
 		text string
@@ -193,6 +191,9 @@ func checkTaskAnswerRace(t *testing.T) {
 	}
 	close(start)
 	first, second := <-results, <-results
+	if ctx.Err() != nil {
+		t.Fatal("test deadline while waiting for serialized answers", ctx.Err())
+	}
 	if (first.err == nil) == (second.err == nil) {
 		t.Fatalf("want one accepted answer, got %+v %+v", first, second)
 	}

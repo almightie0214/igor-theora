@@ -12,12 +12,7 @@ import (
 )
 
 func TestWriterWait(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	if deadline, ok := t.Deadline(); ok {
-		cancel()
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
-	}
-	defer cancel()
+	ctx := contractContext(t)
 	for _, scenario := range []struct {
 		name  string
 		check func(*testing.T, context.Context)

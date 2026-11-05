@@ -261,7 +261,7 @@ func checkBundledConcurrent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if deadline, ok := t.Deadline(); ok {
-		timed, stop := context.WithDeadline(ctx, deadline)
+		timed, stop := context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/10))
 		defer stop()
 		ctx = timed
 	}

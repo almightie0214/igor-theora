@@ -87,11 +87,33 @@ func checkAffectedResult(t *testing.T, report Report, trace, selected string, al
 	}
 }
 
+func contractDeadline(t *testing.T) (time.Time, bool) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if ok {
+		deadline = deadline.Add(-time.Until(deadline) / 10)
+	}
+	return deadline, ok
+}
+
 func processContext(t *testing.T) (context.Context, context.CancelFunc) {
-	if deadline, ok := t.Deadline(); ok {
+	t.Helper()
+	if deadline, ok := contractDeadline(t); ok {
 		return context.WithDeadline(context.Background(), deadline)
 	}
 	return context.WithCancel(context.Background())
+}
+
+func awaitSignal[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-ctx.Done():
+		t.Fatalf("waiting for %s: %v", what, ctx.Err())
+		var zero T
+		return zero
+	}
 }
 
 type testClock struct {
@@ -131,15 +153,15 @@ func (c *testClock) advance(d time.Duration) {
 }
 
 func checkEmptyIdleWrite(t *testing.T) {
-	ctx, stop := processContext(t)
+	testCtx, stop := processContext(t)
 	defer stop()
-	ctx, cancel := context.WithCancelCause(ctx)
+	ctx, cancel := context.WithCancelCause(testCtx)
 	defer cancel(nil)
 	clock := newTestClock()
 	watch := startIdle(ctx, 10*time.Second, clock, cancel)
 	defer watch.close()
-	<-clock.calls
-	fire := <-clock.wakes
+	awaitSignal(t, testCtx, clock.calls, "idle timer setup")
+	fire := awaitSignal(t, testCtx, clock.wakes, "idle timer wake")
 	clock.advance(9 * time.Second)
 	out := cappedOutput{limit: 1, idle: watch}
 	if n, err := out.Write(nil); n != 0 || err != nil {
@@ -147,13 +169,17 @@ func checkEmptyIdleWrite(t *testing.T) {
 	}
 	clock.advance(time.Second)
 	fire()
-	<-ctx.Done()
+	awaitSignal(t, testCtx, ctx.Done(), "idle cancellation")
+	if testCtx.Err() != nil {
+		t.Fatalf("test deadline reached waiting for idle cancellation: %v", testCtx.Err())
+	}
 	if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		t.Fatalf("cause=%v", context.Cause(ctx))
 	}
 }
 
 func checkIdleActivity(t *testing.T, ctx context.Context, conn net.Conn, clock *testClock, fire context.CancelFunc, mode string) {
+	t.Helper()
 	stream, count := mode, 1
 	if mode == "capped" {
 		stream, count = "stdout", 2
@@ -184,12 +210,16 @@ func checkIdleActivity(t *testing.T, ctx context.Context, conn net.Conn, clock *
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	<-clock.wakes
-	<-clock.ended
+	awaitSignal(t, ctx, clock.wakes, "replacement idle timer wake")
+	awaitSignal(t, ctx, clock.ended, "previous idle timer shutdown")
 }
 
-func checkIdleResult(t *testing.T, mode string, err error) {
+func checkIdleResult(t *testing.T, ctx context.Context, mode string, err error) {
+	t.Helper()
 	if mode == "silent" {
+		if ctx.Err() != nil {
+			t.Fatalf("test deadline reached waiting for idle command: %v", ctx.Err())
+		}
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("idle error=%v", err)
 		}

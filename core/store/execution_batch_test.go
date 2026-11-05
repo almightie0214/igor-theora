@@ -201,9 +201,7 @@ func checkExecutionBatchRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	deadline, _ := t.Deadline()
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
+	ctx := contractContext(t)
 	type result struct {
 		goal       string
 		generation int64

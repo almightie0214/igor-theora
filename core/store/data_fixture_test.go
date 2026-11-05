@@ -13,6 +13,18 @@ import (
 	"time"
 )
 
+func contractContext(t *testing.T) context.Context {
+	t.Helper()
+	ctx := t.Context()
+	if deadline, ok := t.Deadline(); ok {
+		deadline = deadline.Add(-time.Until(deadline) / 10)
+		child, cancel := context.WithDeadline(ctx, deadline)
+		t.Cleanup(cancel)
+		return child
+	}
+	return ctx
+}
+
 func checkActionNote(t *testing.T, s *Store, runID int64, key string, want map[string]any, count int) {
 	events, err := s.Events(context.Background(), runID)
 	if err != nil || len(events) != count {

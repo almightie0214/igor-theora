@@ -891,11 +891,17 @@ func checkToolRefreshEvent(t *testing.T, event EventRecord, fields map[string]js
 }
 
 func loopContext(t *testing.T) context.Context {
+	t.Helper()
 	ctx := t.Context()
-	if at, ok := t.Deadline(); ok {
+	if at, ok := contractDeadline(t); ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, at)
-		t.Cleanup(cancel)
+		t.Cleanup(func() {
+			defer cancel()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				t.Error("test context deadline exceeded")
+			}
+		})
 	}
 	return ctx
 }
