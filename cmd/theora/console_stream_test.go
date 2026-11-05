@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,6 +138,61 @@ func streamFixture(t *testing.T, kind string) (*consoleSignals, http.Handler, st
 		c.signals.change(project, []string{"design_turns"})
 	}
 	return c.signals, h, path, finish
+}
+
+func caseScreenGzipFlush(t *testing.T) {
+	_, s, _, handler := writeConsole(t)
+	seedTask(t, s)
+	returned := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(returned)
+		handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	transport := &http.Transport{DisableCompression: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/events", nil)
+	designOK(t, err)
+	req.Host = "localhost:1234"
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := client.Do(req)
+	designOK(t, err)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatal(resp.StatusCode, resp.Header)
+	}
+	reader, err := gzip.NewReader(resp.Body)
+	designOK(t, err)
+	defer reader.Close()
+	lines := bufio.NewReader(reader)
+	event, err := lines.ReadString('\n')
+	designOK(t, err)
+	data, err := lines.ReadString('\n')
+	designOK(t, err)
+	end, err := lines.ReadString('\n')
+	designOK(t, err)
+	if event != "event: base\n" || !strings.HasPrefix(data, "data: ") || end != "\n" {
+		t.Fatal("incomplete compressed base", event, data, end)
+	}
+	var base struct {
+		Sources []struct {
+			Snapshot struct{ Tasks []consoleRow }
+		}
+	}
+	designOK(t, json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &base))
+	if len(base.Sources) != 1 || len(base.Sources[0].Snapshot.Tasks) != 1 || base.Sources[0].Snapshot.Tasks[0]["id"] != "t" {
+		t.Fatal("base Task missing", data)
+	}
+	select {
+	case <-returned:
+		t.Fatal("base only arrived after handler ended")
+	default:
+	}
+	cancel()
+	awaitSignal(t, returned)
 }
 
 func caseScreenSendLife(t *testing.T) { checkStreamSendLife(t, "screen") }

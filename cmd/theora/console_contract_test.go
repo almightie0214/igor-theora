@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -215,14 +218,12 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
+	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/lang.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()
 			handler.ServeHTTP(out, req)
-			if out.Code != 200 || out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != "no-store" {
-				t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
-			}
+			checkConsoleReadHeaders(t, path, out)
 			if path == "/static/pipette.svg" {
 				want, err := console.Files.ReadFile("pipette.svg")
 				if err != nil {
@@ -272,6 +273,113 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	caseConsoleBundleRoutes(t, handler)
 }
 
+func checkConsoleReadHeaders(t *testing.T, path string, out *httptest.ResponseRecorder) {
+	t.Helper()
+	cache := "no-store"
+	if strings.HasPrefix(path, "/static/") && path != "/static/lang.js" {
+		cache = "no-cache"
+		if out.Header().Get("ETag") == "" {
+			t.Fatal("missing static ETag", path)
+		}
+	} else if out.Header().Get("ETag") != "" {
+		t.Fatal("unexpected dynamic ETag", path)
+	}
+	if out.Code != 200 || out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != cache {
+		t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
+	}
+}
+
+func caseConsoleCompression(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	for _, path := range []string{"/api/snapshot", "/static/console.js", "/", "/static/lang.js", "/icon-32.png", "/static/pipette.svg"} {
+		plain := consoleGetRequest(handler, path)
+		if plain.Code != 200 || plain.Header().Get("Content-Encoding") != "" {
+			t.Fatal(path, plain.Code, plain.Header())
+		}
+		for _, encoding := range []string{"gzip", "br, gzip;q=0.5", "gzip;q=0", "br", "notgzip"} {
+			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
+			req.Header.Set("Accept-Encoding", encoding)
+			out := httptest.NewRecorder()
+			handler.ServeHTTP(out, req)
+			compressed := (encoding == "gzip" || encoding == "br, gzip;q=0.5") && !strings.HasPrefix(plain.Header().Get("Content-Type"), "image/")
+			body := out.Body.Bytes()
+			if compressed {
+				if out.Header().Get("Content-Encoding") != "gzip" || out.Header().Get("Content-Length") != "" || !strings.Contains(out.Header().Get("Vary"), "Accept-Encoding") {
+					t.Fatal(path, encoding, out.Header())
+				}
+				reader, err := gzip.NewReader(bytes.NewReader(body))
+				designOK(t, err)
+				body, err = io.ReadAll(reader)
+				designOK(t, err)
+				designOK(t, reader.Close())
+			} else if out.Header().Get("Content-Encoding") != "" {
+				t.Fatal(path, encoding, out.Header())
+			}
+			if out.Code != 200 || !bytes.Equal(body, plain.Body.Bytes()) {
+				t.Fatalf("%s %s: status=%d body differs", path, encoding, out.Code)
+			}
+		}
+	}
+}
+
+func caseConsoleStaticRevalidation(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	js := consoleGetRequest(handler, "/static/console.js")
+	css := consoleGetRequest(handler, "/static/console.css")
+	etag := js.Header().Get("ETag")
+	if etag == "" || etag == css.Header().Get("ETag") {
+		t.Fatal("content ETags", js.Header(), css.Header())
+	}
+	for _, encoding := range []string{"", "gzip"} {
+		for _, tag := range []string{etag, "W/" + etag, `"other", ` + etag, "*", `"different"`} {
+			req := httptest.NewRequest("GET", "http://localhost:1234/static/console.js", nil)
+			req.Header.Set("If-None-Match", tag)
+			req.Header.Set("Accept-Encoding", encoding)
+			out := httptest.NewRecorder()
+			handler.ServeHTTP(out, req)
+			if tag == `"different"` {
+				compareEqual(t, out.Code, http.StatusOK)
+				continue
+			}
+			if out.Code != http.StatusNotModified || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" || out.Header().Get("ETag") != etag || out.Header().Get("Cache-Control") != "no-cache" {
+				t.Fatalf("%s %s: %d %v body=%d", encoding, tag, out.Code, out.Header(), out.Body.Len())
+			}
+		}
+	}
+}
+
+func caseConsoleCompressionBodyRules(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	for _, status := range []int{http.StatusOK, http.StatusNoContent} {
+		routes := []consoleRoute{{path: "/body", method: "GET", serve: func(w http.ResponseWriter, r *http.Request, _ consoleTarget, _ *consoleControl) {
+			w.Header().Set("Content-Type", "text/plain")
+			w.Header().Set("Content-Length", "4")
+			w.WriteHeader(status)
+			if status == http.StatusOK {
+				_, _ = io.WriteString(w, "body")
+			}
+		}}}
+		h := uiHandlerRoutes(s, dir, "127.0.0.1:1234", "", nil, nil, routes)
+		req := httptest.NewRequest("GET", "http://localhost:1234/body", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		if status == http.StatusNoContent {
+			if out.Code != status || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" {
+				t.Fatal(out.Code, out.Header(), out.Body)
+			}
+		} else if out.Header().Get("Content-Length") != "" || out.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatal(out.Header())
+		}
+	}
+}
+
 func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
 	for _, name := range []string{"console.js", "console.css"} {
 		req := httptest.NewRequest("GET", "http://localhost:1234/static/"+name, nil)
@@ -311,6 +419,20 @@ func caseConsoleBundleFragment(t *testing.T) {
 	}).ServeHTTP(out, req)
 	if out.Code != 200 || out.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || out.Body.String() != "EARLY"+added+"LATE" {
 		t.Fatalf("%d %q %s", out.Code, out.Body.String(), out.Header().Get("Content-Type"))
+	}
+	previous := out.Header().Get("ETag")
+	fake["console.js.d/10-added.js"].Data = []byte("CHANGED")
+	req.Header.Set("If-None-Match", previous)
+	out = httptest.NewRecorder()
+	console.ServeStatic(out, req, fake)
+	if out.Code != 200 || out.Body.String() != "EARLYCHANGEDLATE" || out.Header().Get("ETag") == previous {
+		t.Fatal("changed bundle was not revalidated by content", out.Code, out.Header(), out.Body)
+	}
+	req.Header.Set("If-None-Match", out.Header().Get("ETag"))
+	out = httptest.NewRecorder()
+	console.ServeStatic(out, req, fake)
+	if out.Code != http.StatusNotModified || out.Body.Len() != 0 {
+		t.Fatal("unchanged bundle was not revalidated", out.Code, out.Body)
 	}
 }
 

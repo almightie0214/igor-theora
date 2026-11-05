@@ -1,6 +1,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -53,6 +55,12 @@ func uiHandlerRoutes(s *store.Store, project, address, wakeAt string, signals *c
 	_, port, _ := net.SplitHostPort(address)
 	local, named := "127.0.0.1:"+port, "localhost:"+port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if uiAcceptsGzip(r.Header.Values("Accept-Encoding")) {
+			compressed := &uiGzipWriter{ResponseWriter: w}
+			defer compressed.Close()
+			w = compressed
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		matched, routeError := consoleSelectRoutes(routes, r.URL.Path)
@@ -78,6 +86,82 @@ func uiHandlerRoutes(s *store.Store, project, address, wakeAt string, signals *c
 		}
 		http.NotFound(w, r)
 	})
+}
+
+func uiAcceptsGzip(headers []string) bool {
+	for _, header := range headers {
+		for _, entry := range strings.Split(header, ",") {
+			coding, params, err := mime.ParseMediaType(strings.TrimSpace(entry))
+			if err != nil || !strings.EqualFold(coding, "gzip") {
+				continue
+			}
+			quality := 1.0
+			if raw, ok := params["q"]; ok {
+				quality, err = strconv.ParseFloat(raw, 64)
+			}
+			return err == nil && quality > 0 && quality <= 1
+		}
+	}
+	return false
+}
+
+type uiGzipWriter struct {
+	http.ResponseWriter
+	gzip    *gzip.Writer
+	started bool
+}
+
+func (w *uiGzipWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *uiGzipWriter) WriteHeader(status int) {
+	if w.started {
+		return
+	}
+	if status >= 100 && status < 200 {
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
+	w.started = true
+	if status != http.StatusNoContent && status != http.StatusNotModified && status != http.StatusResetContent && !strings.HasPrefix(w.Header().Get("Content-Type"), "image/") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Del("Content-Length")
+		w.gzip = gzip.NewWriter(w.ResponseWriter)
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *uiGzipWriter) Write(data []byte) (int, error) {
+	if !w.started {
+		if w.Header().Get("Content-Type") == "" {
+			w.Header().Set("Content-Type", http.DetectContentType(data))
+		}
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.gzip != nil {
+		return w.gzip.Write(data)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *uiGzipWriter) Flush() { _ = w.FlushError() }
+
+func (w *uiGzipWriter) FlushError() error {
+	if !w.started {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.gzip != nil {
+		if err := w.gzip.Flush(); err != nil {
+			return err
+		}
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *uiGzipWriter) Close() error {
+	if w.gzip != nil {
+		return w.gzip.Close()
+	}
+	return nil
 }
 
 func uiRequestSource(w http.ResponseWriter, r *http.Request, local, named string, routes []consoleRoute) bool {

@@ -106,9 +106,28 @@ func ServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
 		http.NotFound(w, r)
 		return true
 	}
+	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(data))
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", etag)
 	w.Header().Set("Content-Type", media)
+	if staticETagMatches(r.Header.Values("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
 	_, _ = w.Write(data)
 	return true
+}
+
+func staticETagMatches(values []string, etag string) bool {
+	for _, value := range values {
+		for _, candidate := range strings.Split(value, ",") {
+			candidate = strings.TrimSpace(candidate)
+			if candidate == "*" || strings.TrimPrefix(candidate, "W/") == etag {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Hashes identifies the served page and style so an open screen reloads on a changed asset.
