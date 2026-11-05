@@ -44,13 +44,21 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 		return a["seq"].(int) < b["seq"].(int)
 	})
 	matches := []consoleRow{}
+	matchedGoals := map[string]bool{}
 	lower := consoleSearchLower(q)
 	for _, row := range rows {
 		if consoleSearchMatch(row, lower) {
 			matches = append(matches, consoleListRow(row))
+			matchedGoals[row["project"].(string)+"/"+row["goal"].(string)] = true
 		}
 	}
-	return consoleRow{"q": q, "matches": matches, "projects": data.Projects, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
+	goals := []consoleRow{}
+	for _, goal := range data.Goals {
+		if matchedGoals[goal["project"].(string)+"/"+goal["id"].(string)] {
+			goals = append(goals, consoleBoardGoal(goal))
+		}
+	}
+	return consoleRow{"q": q, "matches": matches, "goals": goals, "projects": data.Projects, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
 }
 
 func consoleSearchMatch(row consoleRow, q string) bool {

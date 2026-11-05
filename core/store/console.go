@@ -15,6 +15,34 @@ func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
  AND goal_id NOT IN `+reservedGoals+` AND stage NOT IN ('design','retro','check','wiki','grade') GROUP BY goal_id,task_id)`)
 }
 
+type GoalTitle struct {
+	Seq   int    `json:"seq"`
+	Title string `json:"title"`
+}
+
+func (s *Store) GoalTitles(ctx context.Context, ids []string) (map[string]GoalTitle, error) {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,seq,title FROM goals
+ WHERE id IN (SELECT value FROM json_each(?))`, string(data))
+	if err != nil {
+		return nil, fmt.Errorf("query goal titles: %w", err)
+	}
+	defer rows.Close()
+	titles := map[string]GoalTitle{}
+	for rows.Next() {
+		var id string
+		var title GoalTitle
+		if err := rows.Scan(&id, &title.Seq, &title.Title); err != nil {
+			return nil, fmt.Errorf("read goal title: %w", err)
+		}
+		titles[id] = title
+	}
+	return titles, rows.Err()
+}
+
 type TaskTitle struct {
 	Seq   int    `json:"seq"`
 	Title string `json:"title"`

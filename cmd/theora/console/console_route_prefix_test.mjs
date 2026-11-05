@@ -51,7 +51,7 @@ await move('/done?view=tasks');
 for(const [id,label] of [['A','AL-1'],['B','BE-1']])assert.equal(document.querySelector(`.done-table [data-task="${id}/g/t"] [data-col="goal"] .mono`).textContent,label);
 const usageMeasure={recorded:1,confirmed:1,confirmed_n:1};
 const usageAggregate={tokens:Object.fromEntries(['input','uncached','cached','output','write','write_5m','write_1h','input_output'].map(k=>[k,usageMeasure])),hit:1,reuse:1,hit_input:1,hit_cached:1,reuse_sum:1,coverage:{total:1,hit_n:1,hit_m:1,reuse_n:1,reuse_m:1}};
-apiOverrides.set('/api/usage',{available:true,home_available:true,by:'goal',from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',rows:[{...usageAggregate,key:'A/g'}],total:usageAggregate,facets:{},quotas:[]});
+apiOverrides.set('/api/usage',{available:true,home_available:true,by:'goal',from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z',zone:'UTC',rows:[{...usageAggregate,key:'A/g'}],total:usageAggregate,facets:{},goals:{'A/g':{seq:1,title:'Alpha Goal'}},quotas:[]});
 await move('/usage?by=goal');assert.match(document.querySelector('.usage-analysis-table tbody').textContent,/AL-1/);
 apiOverrides.set('/api/compare/report/prefix',{id:'prefix',goal:'c',goal_seq:2,arms:[],summary:[],pairs:[{pair:1,source:'outside/end',source_seq:{goal:9,task:9},source_title:'predecessor',arms:{}}],tasks:{total:0,done:0},pairs_total:1});
 await move('/compare/report/prefix');assert.match(document.querySelector('.detail-context').textContent,/AL-2/);assert.match(document.querySelector('[data-task="outside/end"]').textContent,/AL-9\/T-9/);

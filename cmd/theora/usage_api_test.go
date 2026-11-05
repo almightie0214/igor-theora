@@ -49,6 +49,7 @@ type analysisPage struct {
 	Coverage           json.RawMessage
 	Rows, Series       []analysisTotal
 	Tasks              map[string]store.TaskTitle
+	Goals              map[string]store.GoalTitle
 	Filters            map[string][]*string
 	Facets             map[string][]struct {
 		Value *string
@@ -220,6 +221,12 @@ func checkAnalysisTaskTitles(t *testing.T) {
 	compareEqual(t, err, nil)
 	unused, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "unused", ID: "t"})
 	compareEqual(t, err, nil)
+	usedGoal, err := sa.Goal(t.Context(), "g")
+	compareEqual(t, err, nil)
+	otherGoal, err := sb.Goal(t.Context(), "g")
+	compareEqual(t, err, nil)
+	unusedGoal, err := sa.Goal(t.Context(), "unused")
+	compareEqual(t, err, nil)
 	for _, query := range []string{"", "&by=task", "&by=goal"} {
 		page := analysisRead(t, sa, a, analysisPath+query)
 		id := page.Sources[0].ID
@@ -228,11 +235,19 @@ func checkAnalysisTaskTitles(t *testing.T) {
 			page.Sources[1].ID + "/g/t": {Seq: other.Seq, Title: "task"},
 		}
 		compareEqual(t, page.Tasks, want)
+		compareEqual(t, page.Goals, map[string]store.GoalTitle{
+			page.Sources[0].ID + "/g": {Seq: usedGoal.Seq, Title: "goal"},
+			page.Sources[1].ID + "/g": {Seq: otherGoal.Seq, Title: "goal"},
+		})
 		// A selected Task keeps its label even when the current time range has no usage.
 		path := strings.Replace(analysisPath, "from=2026-01-01", "from=2026-01-03", 1)
 		page = analysisRead(t, sa, a, path+"&task="+id+"/unused/t")
 		compareEqual(t, page.Tasks, map[string]store.TaskTitle{id + "/unused/t": {Seq: unused.Seq, Title: "unused task"}})
+		compareEqual(t, page.Goals, map[string]store.GoalTitle{id + "/unused": {Seq: unusedGoal.Seq, Title: "unused"}})
 		compareEqual(t, page.Total.Coverage.Total, int64(0))
+		page = analysisRead(t, sa, a, path+query+"&goal="+id+"/unused&goal="+id+"/missing")
+		compareEqual(t, page.Goals, map[string]store.GoalTitle{id + "/unused": {Seq: unusedGoal.Seq, Title: "unused"}})
+		compareEqual(t, len(page.Tasks), 0)
 	}
 }
 
@@ -360,9 +375,14 @@ func checkAnalysisFailures(t *testing.T) {
 	used, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
 	compareEqual(t, err, nil)
 	compareEqual(t, page.Tasks, map[string]store.TaskTitle{page.Sources[0].ID + "/g/t": {Seq: used.Seq, Title: "task"}})
+	goal, err := sa.Goal(t.Context(), "g")
+	compareEqual(t, err, nil)
+	compareEqual(t, page.Goals, map[string]store.GoalTitle{page.Sources[0].ID + "/g": {Seq: goal.Seq, Title: "goal"}})
 	for _, query := range []string{"&project=" + id, "&goal=" + id + "/g", "&task=" + id + "/g/t"} {
 		page = analysisRead(t, sa, a, analysisPath+query)
 		compareEqual(t, []any{page.Available, page.Total, string(page.Coverage)}, []any{false, (*analysisTotal)(nil), "null"})
+		_, failedTitle := page.Goals[id+"/g"]
+		compareEqual(t, failedTitle, false)
 	}
 	missing := t.TempDir()
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: broken}})

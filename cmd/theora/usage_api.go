@@ -58,6 +58,7 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 	quotaPartial := projects.Error != ""
 	combined := store.UsageRollup{}
 	tasks := map[string]store.TaskTitle{}
+	goals := map[string]store.GoalTitle{}
 	sources := []consoleRow{}
 	selected, read := 0, 0
 	for _, source := range projects.Sources {
@@ -75,16 +76,15 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		query.Visit = func(sample store.UsageSample, aggregate store.UsageAggregate) {
 			usageQuotaVisit(local, sample, aggregate)
 		}
-		rollup, titles, failure := usageSourceRollup(ctx, projects, query)
+		rollup, titles, goalTitles, failure := usageSourceRollup(ctx, projects, query)
 		if failure != nil {
 			row["error"] = "project usage could not be read"
 			usageReadError(result, source.ID, "project usage could not be read")
 			quotaPartial = quotaPartial || included
 		} else {
 			mergeUsageRollup(&combined, rollup)
-			for key, title := range titles {
-				tasks[source.ID+"/"+key] = title
-			}
+			mergeUsageTitles(tasks, titles, source.ID)
+			mergeUsageTitles(goals, goalTitles, source.ID)
 			usageQuotaMerge(relations, local)
 			if included {
 				read++
@@ -96,7 +96,7 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		return nil, err
 	}
 	available := read > 0 || selected == 0 && projects.Error == ""
-	result["sources"], result["available"], result["tasks"] = sources, available, tasks
+	result["sources"], result["available"], result["tasks"], result["goals"] = sources, available, tasks, goals
 	usageRollupView(result, combined)
 	if !available {
 		result["total"], result["coverage"] = nil, nil
@@ -104,6 +104,12 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 	usageQuotaFinish(relations, quotaPartial)
 	result["relations"] = relations
 	return result, ctx.Err()
+}
+
+func mergeUsageTitles[T any](dst, src map[string]T, source string) {
+	for key, title := range src {
+		dst[source+"/"+key] = title
+	}
 }
 
 func usageQuotaHomeView(result consoleRow, quotas []store.Quota, history store.QuotaHistory, err error, q usageQuery) {
@@ -150,30 +156,60 @@ func usageReadError(result consoleRow, source, message string) {
 	result["errors"] = append(result["errors"].([]consoleRow), consoleRow{"source": source, "error": message})
 }
 
-func usageSourceRollup(ctx context.Context, projects consoleProjects, q store.UsageRollupQuery) (result store.UsageRollup, titles map[string]store.TaskTitle, err error) {
+func usageSourceRollup(ctx context.Context, projects consoleProjects, q store.UsageRollupQuery) (result store.UsageRollup, titles map[string]store.TaskTitle, goals map[string]store.GoalTitle, err error) {
 	s, err := projects.open(q.Source)
 	if err != nil {
-		return result, nil, err
+		return result, nil, nil, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
 	result, err = s.UsageRollups(ctx, q)
 	if err != nil {
-		return result, nil, err
+		return result, nil, nil, err
 	}
-	titles, err = s.TaskTitles(ctx, usageTaskRefs(q, result))
-	return result, titles, err
+	refs := usageTaskRefs(q, result)
+	titles, err = s.TaskTitles(ctx, refs)
+	if err != nil {
+		return result, nil, nil, err
+	}
+	goals, err = s.GoalTitles(ctx, usageGoalIDs(q, result, refs))
+	return result, titles, goals, err
 }
 
-func usageTaskRefs(q store.UsageRollupQuery, result store.UsageRollup) []graph.TaskRef {
-	keys := append([]*string{}, q.Filters["task"]...)
-	for _, facet := range result.Facets["task"] {
+func usageTitleKeys(q store.UsageRollupQuery, result store.UsageRollup, dimension string) []*string {
+	keys := append([]*string{}, q.Filters[dimension]...)
+	for _, facet := range result.Facets[dimension] {
 		keys = append(keys, facet.Value)
 	}
-	if q.By == "task" {
+	if q.By == dimension {
 		for _, row := range result.Rows {
 			keys = append(keys, row.Key)
 		}
 	}
+	return keys
+}
+
+func usageGoalIDs(q store.UsageRollupQuery, result store.UsageRollup, refs []graph.TaskRef) []string {
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		seen[ref.GoalID] = true
+	}
+	for _, key := range usageTitleKeys(q, result, "goal") {
+		if key != nil {
+			source, goal, ok := strings.Cut(*key, "/")
+			if source == q.Source && ok {
+				seen[goal] = true
+			}
+		}
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func usageTaskRefs(q store.UsageRollupQuery, result store.UsageRollup) []graph.TaskRef {
+	keys := usageTitleKeys(q, result, "task")
 	refs := []graph.TaskRef{}
 	seen := map[string]bool{}
 	for _, key := range keys {

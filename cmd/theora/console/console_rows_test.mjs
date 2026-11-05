@@ -125,7 +125,7 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
 
 {
  const searches=()=>requests.filter(path=>path.startsWith('/api/project-search'));
- const reply=(q,ids=['A'])=>({q,matches:ids.map(project=>{const {spec,touches,...row}=rows.find(t=>t.project===project);return {...row};}),projects,partial:false,registry_error:''});
+ const reply=(q,ids=['A'])=>({q,matches:ids.map(project=>{const {spec,touches,...row}=rows.find(t=>t.project===project);return {...row};}),goals:F.goals.filter(g=>ids.includes(g.project)).map(({summary,tasks,...g})=>g),projects,partial:false,registry_error:''});
  const input=async q=>{$('search').value=q;$('search').oninput();await flush();};
  const key='/api/project-search';
  await move('/tasks');

@@ -85,6 +85,7 @@ func checkConsoleSearch(t *testing.T) {
 	compareEqual(t, searchDatabaseText(t, a), beforeA)
 	compareEqual(t, searchDatabaseText(t, b), beforeB)
 	checkSearchNumberFallback(t, h, b, sources[1].ID)
+	t.Run("FinishedHeads", checkSearchFinishedHeads)
 	t.Run("Failures", checkSearchFailures)
 	t.Run("Canceled", checkSearchCanceled)
 }
@@ -135,7 +136,7 @@ func searchResponse(t *testing.T, out *httptest.ResponseRecorder) map[string]any
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	compareEqual(t, keys, []string{"matches", "partial", "projects", "q", "registry_error"})
+	compareEqual(t, keys, []string{"goals", "matches", "partial", "projects", "q", "registry_error"})
 	matches, ok := data["matches"].([]any)
 	if !ok {
 		t.Fatalf("matches is not an array: %#v", data["matches"])
@@ -161,12 +162,63 @@ func searchResponse(t *testing.T, out *httptest.ResponseRecorder) map[string]any
 		compareEqual(t, seen[key], false)
 		seen[key] = true
 	}
+	checkSearchHeadScope(t, data)
 	for _, secret := range []string{"SECRET-BODY", "secret-path.go", `"spec":`, `"touches":`} {
 		if strings.Contains(out.Body.String(), secret) {
 			t.Fatalf("search sent source text %q", secret)
 		}
 	}
 	return data
+}
+
+func checkSearchHeadScope(t *testing.T, data map[string]any) {
+	t.Helper()
+	want, got := map[string]bool{}, map[string]bool{}
+	for _, raw := range data["matches"].([]any) {
+		row := raw.(map[string]any)
+		want[fmt.Sprint(row["project"], "/", row["goal"])] = true
+	}
+	goals, ok := data["goals"].([]any)
+	if !ok {
+		t.Fatalf("goals is not an array: %#v", data["goals"])
+	}
+	for _, raw := range goals {
+		goal := raw.(map[string]any)
+		key := fmt.Sprint(goal["project"], "/", goal["id"])
+		compareEqual(t, got[key], false)
+		got[key] = true
+		_, summary := goal["summary"]
+		compareEqual(t, summary, false)
+		compareEqual(t, goal["project_name"] != nil, true)
+	}
+	compareEqual(t, got, want)
+}
+
+func checkSearchFinishedHeads(t *testing.T) {
+	home := projectHome(t)
+	a, s := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a, Name: "Search source"}})
+	for _, id := range []string{"finished", "unmatched"} {
+		compareEqual(t, s.AddGoal(t.Context(), graph.Goal{ID: id, Title: "Goal " + id, Summary: "private summary"}, []graph.Task{
+			{GoalID: id, ID: "one", Title: "unique-" + id, Status: graph.ReadyStatus},
+		}, nil), nil)
+		ref := graph.TaskRef{GoalID: id, ID: "one"}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	}
+	h := uiHandler(s, a, "127.0.0.1:1234", "127.0.0.1:1")
+	data := searchResponse(t, decisionRequest(h, "GET", "/api/project-search?q=unique-finished", "localhost:1234", nil))
+	compareEqual(t, len(data["matches"].([]any)), 1)
+	goals := data["goals"].([]any)
+	compareEqual(t, len(goals), 1)
+	goal := goals[0].(map[string]any)
+	stored, err := s.Goal(t.Context(), "finished")
+	compareEqual(t, err, nil)
+	compareEqual(t, []any{goal["id"], goal["seq"], goal["title"], goal["status"], goal["done"], goal["total"]}, []any{"finished", float64(stored.Seq), "Goal finished", "done", float64(1), float64(1)})
+	// Search projection must not mutate the summary-bearing headers used by other readers.
+	var board consoleProjectData
+	decodeProjectJSON(t, consoleGet(t, s, a, "/api/project-board?project="+consoleProjectSources(a).Sources[0].ID), &board)
+	compareEqual(t, board.Goals[0]["summary"], "private summary")
 }
 
 func checkSearchQueryErrors(t *testing.T, h http.Handler, path, id string) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check,requests} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check,requests,apiOverrides} from './console_dom_fixture.mjs';
 
 await flush();check('',1,1);
 assert.equal(location.pathname,'/tasks');assert.ok($('board'));
@@ -110,4 +110,26 @@ console.log('PASS all → A → B → all: filter, sidebar, title, counts and ac
  $('search').value='';$('search').oninput();await flush();
  rows.splice(0,rows.length,...saved);await move('/tasks?view=status');check('',1,1);
  console.log('PASS empty search does not read bodies; server-only spec and Task-number keys survive all three views and column options/refilter, ignoring stale local spec');
+}
+{
+ const heads=projects.map(p=>({project:p.id,project_name:p.name,id:'remote-finished',seq:p.id==='A'?81:82,title:p.name+' response-only Goal',status:'done',done:3,total:3}));
+ const matches=heads.map(g=>({...row(projects.find(p=>p.id===g.project)),goal:g.id,goal_seq:g.seq,goal_title:g.title,status:'done'}));
+ const {summary,tasks,...baseHead}=goals[0];
+ apiOverrides.set('/api/project-search',{q:'remote-heads',goals:[...heads,{...baseHead,title:'Stale response Goal',seq:999}],matches:[...matches,{...rows[0]}],projects,partial:false,registry_error:''});
+ await move('/tasks?view=goals&q=remote-heads');
+ assert.equal(run('[...sourceViews.values()].some(v=>v.goals.some(g=>g.id==="remote-finished"))'),false,'the searched finished heads must be absent from every base');
+ const finished=document.querySelector('[data-goal-group="@finished"]');assert.ok(finished);finished.click();await flush();
+ for(const g of heads) {
+  const head=document.querySelector('[data-goal-group="'+g.project+'/'+g.id+'"]');assert.ok(head,'response-only finished Goal must be rendered');
+  assert.equal(head.querySelector('.mono').textContent,(g.project==='A'?'AL-':'BE-')+g.seq);
+  const group=head.closest('tr');assert.equal(group.querySelector('[data-goal-read]').textContent,g.title);
+  assert.equal(group.querySelector('[data-col="status"]').textContent,'완료');assert.equal(group.querySelector('.count').textContent,'전체 3 / 완료 3');
+  head.click();await flush();assert.ok(document.querySelector('#goal-board tr[data-task="'+g.project+'/'+g.id+'/t"]'));
+ }
+ const base=document.querySelector('[data-goal-group="A/g"]').closest('tr');
+ assert.equal(base.querySelector('[data-goal-read]').textContent,goals[0].title,'base head must win over a stale search head');
+ assert.equal(base.querySelector('[data-goal-group] .mono').textContent,'AL-1');
+ assert.equal(document.querySelectorAll('[data-goal-group="A/g"]').length,1,'merging heads must not duplicate a Goal');
+ apiOverrides.delete('/api/project-search');await move('/tasks?view=status');
+ console.log('PASS response-only finished search heads render per-source number/title/status/progress and Tasks without a base head; duplicate base head wins');
 }

@@ -71,7 +71,7 @@ function usageChoiceLabel(key,value) {
  if(value==='null')return t('미기록');
  if(key==='project')return state.projects.find(p=>p.id===value)?.name||value;
  if(key==='goal'||key==='task') {
-  const [source,goal,id]=value.split('/'),snapshot=sourceViews.get(source),g=snapshot?.goals?.find(g=>g.id===goal);
+  const [source,goal,id]=value.split('/'),g=(state.usageData||state.usageOptions)?.goals?.[source+'/'+goal];
   const goalName=g?V.goalLabel({...g,project:source},true):goal;
   if(key==='goal')return (state.projects.find(p=>p.id===source)?.name||source)+' · '+goalName;
   const task=(state.usageData||state.usageOptions)?.tasks?.[value];
