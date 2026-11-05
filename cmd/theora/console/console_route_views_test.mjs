@@ -35,9 +35,9 @@ async function checkViews() {
   await move('/tasks?project=B&view='+view);assert.ok(visibleKeys().includes('B/g/finished'),'done row in open Goal comes from read projection');
  }
  rows.pop();
- goals[1].status='closed';rows[1].status='done';await move('/tasks?project=B&view=goals');
+ goals[1].status='closed';goals[1].tasks=[rows[1]];rows[1].status='done';await move('/tasks?project=B&view=goals');
  document.querySelector('[data-goal-group="@finished"]').click();await flush();document.querySelector('[data-goal-group="B/g"]').click();await flush();
- assert.deepEqual(visibleKeys(),['B/g/t']);rows[1].title='Fresh closed Goal Task';await push();assert.match($('content').textContent,/Fresh closed Goal Task/);
+ assert.deepEqual(visibleKeys(),['B/g/t']);rows[1].title='Fresh closed Goal Task';await push();await run('readPanels({project:"B",tables:["tasks"]})');await flush();assert.match($('content').textContent,/Fresh closed Goal Task/);
  goals[1].status='open';rows[1].status='blocked';rows[1].title='Beta Task';
  await move('/tasks?view=status&goal=B/g');
  for(const view of ['status','goals','graph']) {

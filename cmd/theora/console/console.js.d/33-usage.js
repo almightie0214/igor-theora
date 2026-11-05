@@ -74,7 +74,7 @@ function usageChoiceLabel(key,value) {
   const [source,goal,id]=value.split('/'),snapshot=sourceViews.get(source),g=snapshot?.goals?.find(g=>g.id===goal);
   const goalName=g?V.goalLabel({...g,project:source},true):goal;
   if(key==='goal')return (state.projects.find(p=>p.id===source)?.name||source)+' · '+goalName;
-  const task=(snapshot?.goal_tasks||snapshot?.tasks||[]).find(t=>t.goal===goal&&t.id===id);
+  const task=(state.usageData||state.usageOptions)?.tasks?.[value];
   return (state.projects.find(p=>p.id===source)?.name||source)+' · '+goalName+' / '+(task?V.taskLabel(task):id);
  }
  if(key==='stage')return V.stageName(value);

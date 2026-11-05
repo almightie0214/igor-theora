@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestScreenQueries(t *testing.T) {
@@ -19,8 +21,49 @@ func TestScreenQueries(t *testing.T) {
 		{"ScreenResponseInputs", checkScreenResponseInputs},
 		{"ScreenRunsHeaders", checkScreenRunsHeaders},
 		{"ScreenReadCanceled", checkScreenReadCanceled},
+		{"TaskTitles", checkScreenTaskTitles},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkScreenTaskTitles(t *testing.T) {
+	s := newStore(t)
+	addTasks(t, s)
+	ctx := t.Context()
+	if err := s.AddGoal(ctx, graph.Goal{ID: "h", Title: "other", Spec: "spec"}, []graph.Task{
+		{GoalID: "h", ID: "a", Title: "other first", Spec: "spec", Status: graph.ReadyStatus},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Task(ctx, graph.TaskRef{GoalID: "h", ID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		refs []graph.TaskRef
+		want map[string]TaskTitle
+	}{
+		{"nil", nil, map[string]TaskTitle{}},
+		{"empty", []graph.TaskRef{}, map[string]TaskTitle{}},
+		{"selected", []graph.TaskRef{{GoalID: "g", ID: "b"}, {GoalID: "h", ID: "a"}, {GoalID: "g", ID: "b"}, {GoalID: "missing", ID: "a"}, {GoalID: "g", ID: "missing"}}, map[string]TaskTitle{"g/b": {Seq: first.Seq, Title: "second"}, "h/a": {Seq: other.Seq, Title: "other first"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := s.TaskTitles(ctx, tc.refs)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("titles=%+v err=%v want=%+v", got, err, tc.want)
+			}
+		})
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.TaskTitles(canceled, []graph.TaskRef{{GoalID: "g", ID: "a"}}); err == nil {
+		t.Fatal("canceled task title read succeeded")
 	}
 }
 

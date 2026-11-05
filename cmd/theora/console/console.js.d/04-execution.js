@@ -154,7 +154,7 @@ function groupFocus(key) {
  return nextGroupFold(key) || [...document.querySelectorAll('[data-project-group]')].find(button=>button.dataset.projectGroup===project) || $('board')?.closest('.table-scroll') || null;
 }
 function groupLatest(ref) {
- const view=sourceViews.get(ref.project), rows=view?.goal_tasks||view?.tasks||[];
+ const view=sourceViews.get(ref.project), rows=mergeRows(view?.tasks,view?.graph_tasks);
  const row=rows.find(t=>(t.goal||'')===ref.goal && t.id===ref.id);
  return row && !groupExcluded(row)?executionTask({...row,project:ref.project,execution_control:view.execution}):null;
 }
@@ -186,7 +186,7 @@ async function runGroup(plan) {
 async function taskCommand(button) {
  const key=button.dataset.executionKey;
  const row=state.selected===key && state.task && V.taskKey(state.task)===key?state.task:null;
- const task=row || boardData()?.tasks.concat(boardData()?.goal_tasks||[]).find(t=>V.taskKey(t)===key);
+ const task=row || boardData()?.tasks.concat(boardData()?.graph_tasks||[]).find(t=>V.taskKey(t)===key);
  if(!task)return;
  const control=task.execution_control || state.browse?.execution?.[task.project];
  await commandExecution({...task,execution_control:control},button.dataset.executionAction);

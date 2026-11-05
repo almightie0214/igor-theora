@@ -89,7 +89,7 @@ console.log('PASS all → A → B → all: filter, sidebar, title, counts and ac
  $('search').value='';$('search').oninput();await flush();
  assert.equal(searches().length,before,'empty input queried Task bodies');
  // The shipped controller must use server keys even when local bodies are absent or stale.
- run('for(const view of sourceViews.values())for(const name of ["tasks","goal_tasks","graph_tasks"])for(const t of view[name]||[])t.spec=view.project?.id==="A"?"":"Server-only needle";');
+ run('for(const view of sourceViews.values())for(const name of ["tasks","graph_tasks"])for(const t of view[name]||[])t.spec=view.project?.id==="A"?"":"Server-only needle";');
  for(const query of ['server-ONLY needle','T-731']) {
   $('search').value=query;$('search').oninput();await flush();
   assert.equal(new URL(searches().at(-1),'http://fixture.invalid').searchParams.get('q'),query);

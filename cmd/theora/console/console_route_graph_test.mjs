@@ -20,7 +20,7 @@ await checkGraphState();
  rows[0].spec='graph body needle';rows[0].before=['outside/dep'];rows[0].links=['outside/dep'];
  rows.push({...rows[0],goal:'outside',goal_seq:2,id:'dep',seq:2,title:'Required predecessor',status:'done',spec:'unrelated body',before:[],links:[]});
  await move('/tasks?view=graph');
- run('for(const view of sourceViews.values())for(const name of ["tasks","goal_tasks","graph_tasks"])for(const t of view[name]||[])t.spec=t.id==="dep"?"graph body needle":"";');
+ run('for(const view of sourceViews.values())for(const name of ["tasks","graph_tasks"])for(const t of view[name]||[])t.spec=t.id==="dep"?"graph body needle":"";');
  $('search').value='graph body needle';$('search').oninput();await flush();
  const nodes=document.querySelectorAll('#board-graph .graph-node[data-task]');
  assert.deepEqual(new Set(nodes.map(n=>n.dataset.task)),new Set(['A/g/t','A/outside/dep']));

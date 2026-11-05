@@ -58,8 +58,12 @@ function paintColumnFilter() {
  if(screen==='done') {
   for(const {value,label,count} of state.browse?.goal_options||[])options.set(value,[value,label,count]);
  } else {
-  const d=boardData(), rows=boardScreen()==='board'?d.tasks:(d.goal_tasks||[...d.tasks,...(d.graph_tasks||[])]);
-  for(const t of rows.filter(t=>V.taskMatches(t,state.query.toLowerCase()) && columnMatches(t,menu.column))) {
+  const d=boardData(), rows=boardScreen()==='board'?d.tasks:(d.rows||[...d.tasks,...(d.graph_tasks||[])]);
+  if(boardScreen()==='goals' && menu.column==='status') {
+   for(const goal of d.goals)for(const [key,count] of goalStatusCounts(goal,rows)) {
+    const item=options.get(key)||[key,V.statusName(key),0];item[2]+=count;options.set(key,item);
+   }
+  } else for(const t of rows.filter(t=>V.taskMatches(t,state.query.toLowerCase()) && columnMatches(t,menu.column))) {
    const key=columnValue(t,menu.column), item=options.get(key)||[key,columnLabel(t,menu.column,key),0];item[2]++;options.set(key,item);
   }
  }

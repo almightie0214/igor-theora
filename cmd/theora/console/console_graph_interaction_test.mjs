@@ -131,7 +131,7 @@ try {
  jobs[0].resolve();await first;assert.ok(group('B/g'));assert.equal(group('A/g'),null,'older project result discarded');
  const third=run('view(++state.serial)');await waitJobs(3);assert.equal(jobs.length,3);
  rows.find(t=>t.project==='B'&&t.id==='a').title='Latest generation';
- run('sourceViews.get("B").goal_tasks.find(t=>t.id==="a").title="Latest generation";sourceViews.get("B").tasks.find(t=>t.id==="a").title="Latest generation"');const fourth=run('view(++state.serial)');await waitJobs(4);assert.equal(jobs.length,4);
+ run('sourceViews.get("B").graph_tasks.find(t=>t.id==="a").title="Latest generation"');const fourth=run('view(++state.serial)');await waitJobs(4);assert.equal(jobs.length,4);
  jobs[3].resolve();await fourth;assert.ok(group('B/g').textContent.includes('Latest generation'));
  jobs[2].reject(new Error('late calculation failure'));await third;assert.ok(!document.getElementById('toasts').textContent.includes('late calculation failure'));
  assert.ok(group('B/g').textContent.includes('Latest generation'),'late failure cannot clear latest graph');

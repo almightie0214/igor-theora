@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -56,6 +57,7 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 	relations := usageQuotaRelations(history.Observations, q, now)
 	quotaPartial := projects.Error != ""
 	combined := store.UsageRollup{}
+	tasks := map[string]store.TaskTitle{}
 	sources := []consoleRow{}
 	selected, read := 0, 0
 	for _, source := range projects.Sources {
@@ -73,13 +75,16 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		query.Visit = func(sample store.UsageSample, aggregate store.UsageAggregate) {
 			usageQuotaVisit(local, sample, aggregate)
 		}
-		rollup, failure := usageSourceRollup(ctx, projects, query)
+		rollup, titles, failure := usageSourceRollup(ctx, projects, query)
 		if failure != nil {
 			row["error"] = "project usage could not be read"
 			usageReadError(result, source.ID, "project usage could not be read")
 			quotaPartial = quotaPartial || included
 		} else {
 			mergeUsageRollup(&combined, rollup)
+			for key, title := range titles {
+				tasks[source.ID+"/"+key] = title
+			}
 			usageQuotaMerge(relations, local)
 			if included {
 				read++
@@ -91,7 +96,7 @@ func consoleUsageAnalysis(r *http.Request, project string, now time.Time) (conso
 		return nil, err
 	}
 	available := read > 0 || selected == 0 && projects.Error == ""
-	result["sources"], result["available"] = sources, available
+	result["sources"], result["available"], result["tasks"] = sources, available, tasks
 	usageRollupView(result, combined)
 	if !available {
 		result["total"], result["coverage"] = nil, nil
@@ -145,13 +150,44 @@ func usageReadError(result consoleRow, source, message string) {
 	result["errors"] = append(result["errors"].([]consoleRow), consoleRow{"source": source, "error": message})
 }
 
-func usageSourceRollup(ctx context.Context, projects consoleProjects, q store.UsageRollupQuery) (result store.UsageRollup, err error) {
+func usageSourceRollup(ctx context.Context, projects consoleProjects, q store.UsageRollupQuery) (result store.UsageRollup, titles map[string]store.TaskTitle, err error) {
 	s, err := projects.open(q.Source)
 	if err != nil {
-		return result, err
+		return result, nil, err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
-	return s.UsageRollups(ctx, q)
+	result, err = s.UsageRollups(ctx, q)
+	if err != nil {
+		return result, nil, err
+	}
+	titles, err = s.TaskTitles(ctx, usageTaskRefs(q, result))
+	return result, titles, err
+}
+
+func usageTaskRefs(q store.UsageRollupQuery, result store.UsageRollup) []graph.TaskRef {
+	keys := append([]*string{}, q.Filters["task"]...)
+	for _, facet := range result.Facets["task"] {
+		keys = append(keys, facet.Value)
+	}
+	if q.By == "task" {
+		for _, row := range result.Rows {
+			keys = append(keys, row.Key)
+		}
+	}
+	refs := []graph.TaskRef{}
+	seen := map[string]bool{}
+	for _, key := range keys {
+		if key == nil || seen[*key] {
+			continue
+		}
+		seen[*key] = true
+		source, local, _ := strings.Cut(*key, "/")
+		goal, task, ok := strings.Cut(local, "/")
+		if source == q.Source && ok {
+			refs = append(refs, graph.TaskRef{GoalID: goal, ID: task})
+		}
+	}
+	return refs
 }
 
 // Home quota scope is account-wide, independent of project and token filters.

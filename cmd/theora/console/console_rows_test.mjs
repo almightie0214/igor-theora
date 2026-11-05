@@ -6,7 +6,7 @@ let providerRows=[{id:'codex',name:'Codex',login:true,key:false,connected:true},
 const baseFor=id=>{const base=fixtureBase(id);if(id==='A')base.snapshot.providers=providerRows;return base;};
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
 const tables=(names,project='A')=>frame('tables',{project,tables:names});
-const delta=(project,tasks,extra={})=>frame('rows',{project,tasks,goal_tasks:tasks,...extra});
+const delta=(project,tasks,extra={})=>frame('rows',{project,tasks,...extra});
 await flush();
 assert.ok($('board'));
 assert.ok(!requests.some(p=>p.startsWith('/api/snapshot')||p.startsWith('/api/project-board')||p.startsWith('/api/project-search')),'empty query base must be the board read');
@@ -63,7 +63,7 @@ const log={project:'A',goal:'g',task:'t',runs:[{run:12,header:'run 12 g/t/a1/imp
 let n=requests.length;await frame('log',log);await flush();
 assert.equal(requests.length,n);assert.match($('detail-log').textContent,/push log line/);assert.equal(run('state.after'),7,'cursor must follow this Task, not global after');
 await frame('log',log);await frame('log',{...log,project:'B'});assert.equal($('detail-log').querySelectorAll('.event').length,1,'duplicate or foreign log frame was appended');
-const next=baseFor('A');next.snapshot.tasks[0].title='Reconnected Alpha';next.snapshot.goal_tasks[0].title='Reconnected Alpha';
+const next=baseFor('A');next.snapshot.tasks[0].title='Reconnected Alpha';
 n=requests.length;await frame('base',{sources:[next]});await flush();
 assert.match($('content').textContent,/Reconnected Alpha/);
 assert.equal(requests.slice(n).filter(p=>p.startsWith('/api/log/')).length,1);assert.ok(requests.slice(n).some(p=>p.includes('&after=7')));
@@ -125,14 +125,14 @@ console.log('PASS log: append without GET; source isolation; base reads once aft
 
 {
  const searches=()=>requests.filter(path=>path.startsWith('/api/project-search'));
- const reply=(q,ids=['A'])=>({q,matches:ids.map(project=>({project,goal:'g',id:'t'})),projects,partial:false,registry_error:''});
+ const reply=(q,ids=['A'])=>({q,matches:ids.map(project=>{const {spec,touches,...row}=rows.find(t=>t.project===project);return {...row};}),projects,partial:false,registry_error:''});
  const input=async q=>{$('search').value=q;$('search').oninput();await flush();};
  const key='/api/project-search';
  await move('/tasks');
  apiOverrides.set(key,reply('remote-only'));await input('remote-only');
  assert.deepEqual(document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task),['A/g/t']);
  const original=JSON.parse(run('JSON.stringify(sourceViews.get("A"))'));
- assert.ok(original.goal_tasks.every(row=>!Object.hasOwn(row,'search_match')),'search annotation changed the source snapshot');
+ assert.ok([...original.tasks,...original.graph_tasks].every(row=>!Object.hasOwn(row,'search_match')),'search annotation changed the source snapshot');
  let reads=searches().length;
  await frame('base',{sources:[baseFor('A')]});await flush();
  assert.ok(searches().length>reads,'reconnect base must reread an unchanged query');

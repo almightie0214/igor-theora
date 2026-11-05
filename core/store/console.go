@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -12,6 +13,34 @@ import (
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
  AND goal_id NOT IN `+reservedGoals+` AND stage NOT IN ('design','retro','check','wiki','grade') GROUP BY goal_id,task_id)`)
+}
+
+type TaskTitle struct {
+	Seq   int    `json:"seq"`
+	Title string `json:"title"`
+}
+
+func (s *Store) TaskTitles(ctx context.Context, refs []graph.TaskRef) (map[string]TaskTitle, error) {
+	data, err := json.Marshal(refs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT goal_id,id,seq,title FROM tasks
+ WHERE (goal_id,id) IN (SELECT json_extract(value,'$.GoalID'),json_extract(value,'$.ID') FROM json_each(?))`, string(data))
+	if err != nil {
+		return nil, fmt.Errorf("query task titles: %w", err)
+	}
+	defer rows.Close()
+	titles := map[string]TaskTitle{}
+	for rows.Next() {
+		var goal, task string
+		var title TaskTitle
+		if err := rows.Scan(&goal, &task, &title.Seq, &title.Title); err != nil {
+			return nil, fmt.Errorf("read task title: %w", err)
+		}
+		titles[goal+"/"+task] = title
+	}
+	return titles, rows.Err()
 }
 
 type ConsoleTask struct {

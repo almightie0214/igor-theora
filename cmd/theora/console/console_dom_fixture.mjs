@@ -186,7 +186,7 @@ const counts=(ready=0,blocked=0,pending=0,running=0)=>({ready,blocked,pending,ru
 const projects=[{id:'A',name:'Alpha',prefix:'AL',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',prefix:'BE',path:'/isolated/B',current:false,counts:counts(0,1)}];
 const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
 const rows=projects.map(row);
-const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
+const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',first_task:'t',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},design_choices:[],counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 const engines={B:{...snapshot.engine}};
 const apiOverrides=new Map(),sourceInboxes=new Map();
@@ -225,14 +225,14 @@ async function fetch(path,options={}){
  if(url.pathname==='/api/projects')return response({projects,engines:{A:snapshot.engine,...engines},execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
  if(url.pathname==='/api/project-search') {
   const q=url.searchParams.get('q'),project=url.searchParams.get('project');
-  const matches=rows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,V.taskLabel(t),t.id,t.spec].join(' ').toLowerCase().includes(q.toLowerCase())).map(({project,goal,id})=>({project,goal,id}));
+  const matches=rows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,V.taskLabel(t),t.id,t.spec].join(' ').toLowerCase().includes(q.toLowerCase())).map(({spec,touches,...t})=>t);
   return response({q,matches,projects,partial,registry_error:partial?'fixture registry offline':''});
  }
  if(url.pathname==='/api/project-board'){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
   const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
   const tasks=matched.filter(t=>t.status!=='done');
-  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready'&&!t.execution?.active).length,tasks.filter(t=>t.status==='blocked').length,tasks.filter(t=>t.status==='pending'&&!t.execution?.active).length,tasks.filter(t=>t.execution?.active||t.status==='running').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
+  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready'&&!t.execution?.active).length,tasks.filter(t=>t.status==='blocked').length,tasks.filter(t=>t.status==='pending'&&!t.execution?.active).length,tasks.filter(t=>t.execution?.active||t.status==='running').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),partial,registry_error:partial?'fixture registry offline':''};
   const captured=structuredClone(data);
   if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
   return response(captured);
@@ -249,14 +249,21 @@ const storage=new Map();
 globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
 let context, eventStream;
 const timers=new Map();let timerID=0;
-function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,current:p.current,snapshot:{...snapshot,project:{...snapshot.project,...p,id},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
+function sourceRows(id) {
+ const heads=goals.filter(g=>g.project===id), ended=new Set(heads.filter(g=>['done','closed'].includes(g.status)).map(g=>g.id));
+ const open=rows.filter(t=>t.project===id&&!ended.has(t.goal));
+ const tasks=open.filter(t=>t.status!=='done'), refs=new Set(tasks.flatMap(t=>(t.before||[]).map(key=>key.includes('/')?key:t.goal+'/'+key)));
+ const graph_tasks=rows.filter(t=>t.project===id&&(open.includes(t)&&t.status==='done'||refs.has(t.goal+'/'+t.id)));
+ return {tasks,graph_tasks,goals:heads.map(({tasks,spec,design,...g})=>g)};
+}
+function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,current:p.current,snapshot:{...snapshot,project:{...snapshot.project,...p,id},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],...sourceRows(id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
 async function push(){
  for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
   const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={project:p.id},removed={};
   const key=t=>(t.goal||'')+'/'+t.id;
   for(const [name,value] of Object.entries(next)){
    if(name==='project')continue;
-   if(['tasks','goal_tasks','goals','graph_tasks'].includes(name)){
+   if(['tasks','goals','graph_tasks'].includes(name)){
     const changes=value.filter(t=>JSON.stringify(t)!==JSON.stringify((old[name]||[]).find(n=>key(n)===key(t))));
     const gone=(old[name]||[]).filter(t=>!value.some(n=>key(n)===key(t)));
     if(changes.length)delta[name]=changes;if(gone.length)removed[name]=gone;

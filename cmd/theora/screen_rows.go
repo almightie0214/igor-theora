@@ -371,18 +371,12 @@ func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (con
 		}
 		data = consoleSnapshotList(data)
 		data.Project["id"], data.Project["name"] = src.source.ID, src.source.Name
-		tasks := make([]consoleRow, 0, len(data.allTasks))
-		for _, task := range data.allTasks {
-			row := consoleListRow(task)
-			row["project"] = src.source.ID
-			tasks = append(tasks, row)
-		}
 		for _, rows := range [][]consoleRow{data.Goals, data.Tasks, data.GraphTasks, data.Inbox} {
 			for _, row := range rows {
 				row["project"], row["project_name"] = src.source.ID, src.source.Name
 			}
 		}
-		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge, "design_unread": data.DesignUnread, "design_choices": data.DesignChoices}, nil
+		return consoleRow{"providers": data.Providers, "project": data.Project, "engine": data.Engine, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge, "design_unread": data.DesignUnread, "design_choices": data.DesignChoices}, nil
 	}
 	return nil, store.ErrExecutionGeneration
 }
@@ -443,7 +437,7 @@ func screenRows(old, next consoleRow) consoleRow {
 		if reflect.DeepEqual(old[key], value) {
 			continue
 		}
-		if slices.Contains([]string{"goals", "tasks", "graph_tasks", "goal_tasks"}, key) {
+		if slices.Contains([]string{"goals", "tasks", "graph_tasks"}, key) {
 			changed, gone := screenRowDiff(old[key], value)
 			if len(changed) > 0 {
 				delta[key] = changed

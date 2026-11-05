@@ -48,6 +48,7 @@ type analysisPage struct {
 	Total              *analysisTotal
 	Coverage           json.RawMessage
 	Rows, Series       []analysisTotal
+	Tasks              map[string]store.TaskTitle
 	Filters            map[string][]*string
 	Facets             map[string][]struct {
 		Value *string
@@ -68,6 +69,7 @@ func TestUsageAnalysis(t *testing.T) {
 	t.Run("zero_and_missing", checkAnalysisAvailability)
 	t.Run("ordinal_facets_round_trip", checkAnalysisOrdinals)
 	t.Run("read_failures", checkAnalysisFailures)
+	t.Run("task_titles", checkAnalysisTaskTitles)
 	t.Run("home_history_states", checkAnalysisHome)
 	t.Run("append_snapshot", func(t *testing.T) { checkAnalysisOverlap(t, false) })
 	t.Run("cancel_during_read", func(t *testing.T) { checkAnalysisOverlap(t, true) })
@@ -204,6 +206,36 @@ func analysisFiles(t *testing.T, root string) map[string][32]byte {
 	return files
 }
 
+func checkAnalysisTaskTitles(t *testing.T) {
+	_, a, _, sa, sb := analysisFixture(t)
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	transitionTask(t, sa, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, sa, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	compareEqual(t, sa.AddGoal(t.Context(), graph.Goal{ID: "unused", Title: "unused", Spec: "spec"}, []graph.Task{
+		{GoalID: "unused", ID: "t", Title: "unused task", Spec: "spec", Status: graph.ReadyStatus},
+	}, nil), nil)
+	used, err := sa.Task(t.Context(), ref)
+	compareEqual(t, err, nil)
+	other, err := sb.Task(t.Context(), ref)
+	compareEqual(t, err, nil)
+	unused, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "unused", ID: "t"})
+	compareEqual(t, err, nil)
+	for _, query := range []string{"", "&by=task", "&by=goal"} {
+		page := analysisRead(t, sa, a, analysisPath+query)
+		id := page.Sources[0].ID
+		want := map[string]store.TaskTitle{
+			page.Sources[0].ID + "/g/t": {Seq: used.Seq, Title: "task"},
+			page.Sources[1].ID + "/g/t": {Seq: other.Seq, Title: "task"},
+		}
+		compareEqual(t, page.Tasks, want)
+		// A selected Task keeps its label even when the current time range has no usage.
+		path := strings.Replace(analysisPath, "from=2026-01-01", "from=2026-01-03", 1)
+		page = analysisRead(t, sa, a, path+"&task="+id+"/unused/t")
+		compareEqual(t, page.Tasks, map[string]store.TaskTitle{id + "/unused/t": {Seq: unused.Seq, Title: "unused task"}})
+		compareEqual(t, page.Total.Coverage.Total, int64(0))
+	}
+}
+
 func checkAnalysisAvailability(t *testing.T) {
 	_, a, _, sa, _ := analysisFixture(t)
 	analysisEvent(t, sa, "availability", 100, 0, true)
@@ -325,6 +357,9 @@ func checkAnalysisFailures(t *testing.T) {
 	compareEqual(t, []any{page.Partial, page.Total.Coverage.Total, len(page.Errors)}, []any{true, int64(2), 2})
 	compareEqual(t, analysisFiles(t, b), before)
 	id := page.Sources[1].ID
+	used, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+	compareEqual(t, err, nil)
+	compareEqual(t, page.Tasks, map[string]store.TaskTitle{page.Sources[0].ID + "/g/t": {Seq: used.Seq, Title: "task"}})
 	for _, query := range []string{"&project=" + id, "&goal=" + id + "/g", "&task=" + id + "/g/t"} {
 		page = analysisRead(t, sa, a, analysisPath+query)
 		compareEqual(t, []any{page.Available, page.Total, string(page.Coverage)}, []any{false, (*analysisTotal)(nil), "null"})

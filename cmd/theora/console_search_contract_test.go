@@ -75,7 +75,7 @@ func checkConsoleSearch(t *testing.T) {
 					want = append(want, searchKeys(source.ID, tc.ids...)...)
 				}
 			}
-			compareEqual(t, data["matches"], want)
+			compareEqual(t, searchMatchKeys(data), want)
 			compareEqual(t, []any{data["q"], data["partial"], data["registry_error"]}, []any{tc.q, false, ""})
 			compareEqual(t, len(data["projects"].([]any)), 2)
 			compareEqual(t, out.Header().Get("Cache-Control"), "no-store")
@@ -101,6 +101,15 @@ func seedConsoleSearch(t *testing.T, s *store.Store) int {
 	number, err := s.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "number"})
 	compareEqual(t, err, nil)
 	return number.Seq
+}
+
+func searchMatchKeys(data map[string]any) []any {
+	keys := []any{}
+	for _, raw := range data["matches"].([]any) {
+		row := raw.(map[string]any)
+		keys = append(keys, map[string]any{"project": row["project"], "goal": row["goal"], "id": row["id"]})
+	}
+	return keys
 }
 
 func searchKeys(project string, ids ...string) []any {
@@ -134,7 +143,14 @@ func searchResponse(t *testing.T, out *httptest.ResponseRecorder) map[string]any
 	seen := map[string]bool{}
 	for _, raw := range matches {
 		row := raw.(map[string]any)
-		compareEqual(t, len(row), 3)
+		for _, field := range []string{"title", "status"} {
+			if text, ok := row[field].(string); !ok || text == "" {
+				t.Fatalf("missing list field %s: %#v", field, row)
+			}
+		}
+		if _, ok := row["seq"].(float64); !ok {
+			t.Fatalf("missing task number: %#v", row)
+		}
 		for _, field := range []string{"project", "goal", "id"} {
 			text, ok := row[field].(string)
 			if !ok || text == "" {
@@ -192,7 +208,7 @@ func checkSearchFailures(t *testing.T) {
 		if n == 0 {
 			want = searchKeys(sources[0].ID, "body")
 		}
-		compareEqual(t, data["matches"], want)
+		compareEqual(t, searchMatchKeys(data), want)
 		compareEqual(t, data["partial"], true)
 		projects := data["projects"].([]any)
 		compareEqual(t, len(projects), 2)
@@ -205,7 +221,7 @@ func checkSearchFailures(t *testing.T) {
 	writeTestFile(t, filepath.Join(home, ".theora", "projects.json"), "invalid")
 	before := searchDatabaseText(t, a)
 	data := searchResponse(t, decisionRequest(h, "GET", "/api/project-search?q=본문전용", "localhost:1234", nil))
-	compareEqual(t, data["matches"], searchKeys(sources[0].ID, "body"))
+	compareEqual(t, searchMatchKeys(data), searchKeys(sources[0].ID, "body"))
 	compareEqual(t, data["partial"], true)
 	compareEqual(t, data["registry_error"] != "", true)
 	compareEqual(t, len(data["projects"].([]any)), 1)
@@ -225,7 +241,7 @@ func checkSearchNumberFallback(t *testing.T, h http.Handler, project, source str
 	}{{"number | OnlyNumber", []string{"number"}}, {"T-0", nil}} {
 		query := url.Values{"q": {tc.q}, "project": {source}}
 		data := searchResponse(t, decisionRequest(h, "GET", "/api/project-search?"+query.Encode(), "localhost:1234", nil))
-		compareEqual(t, data["matches"], searchKeys(source, tc.ids...))
+		compareEqual(t, searchMatchKeys(data), searchKeys(source, tc.ids...))
 		compareEqual(t, data["partial"], false)
 	}
 	compareEqual(t, searchDatabaseText(t, project), before)

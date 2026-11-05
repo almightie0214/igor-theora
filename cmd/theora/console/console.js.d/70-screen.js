@@ -28,7 +28,13 @@ async function readPanelsOnce(message,base) {
  const source=message?.project||currentProject(), tables=message?.tables||[];
  const own=source===currentProject(), hit=panel=>base || panelTables[panel].some(t=>tables.includes(t));
  const work=[],serial=state.serial;
- if(screen==='tasks')work.push(loadBoardSearch());
+ if(screen==='tasks') {
+  work.push(loadBoardSearch());
+  if(hit('goal')) {
+   for(const [key,item] of state.goalTasks)if(key.startsWith(source+'/') && !item.done)state.goalTasks.delete(key);
+   if(state.boardView==='goals')goalBoard();
+  }
+ }
  if(own && base || tables.includes('projects'))work.push(get('/api/projects').then(async data=>{if(serial!==state.serial)return;projectData(data);await loadBoardSearch();paintPush();syncPolling();}));
  if(own && hit('quotas'))work.push(get('/api/quotas').then(data=>{state.quotaReadError='';state.quotas=data;quotas();accountQuotas();quotaProgress();roleBadges();},error=>{if(!error.cancelled){state.quotaReadError=error.message;quotas();accountQuotas();}throw error;}));
  if(state.selected && source===state.source) {
@@ -93,14 +99,14 @@ function paintPush() {
   if(screen==='tasks')board();else {paintProjects();paintPagePanel();}
  }
  if(state.task) {
-  const view=sourceViews.get(state.source), rows=view?.goal_tasks||mergeRows(view?.tasks,view?.graph_tasks);
+  const view=sourceViews.get(state.source), rows=mergeRows(view?.tasks,view?.graph_tasks);
   const row=rows.find(t=>t.goal===state.task.goal && t.id===state.task.id);
   if(row)state.task={...state.task,...row,execution_control:view.execution};
   if($('detail-facts'))taskFacts(state.task);
  }
  if(state.goal) {
   const view=sourceViews.get(state.source), goal=view?.goals.find(g=>g.id===state.goal.id);
-  if(goal)state.goal={...state.goal,...goal,tasks:state.goal.tasks?.map(t=>({...t,...(view.goal_tasks||view.tasks).find(x=>x.goal===state.goal.id && x.id===t.id)}))};
+  if(goal)state.goal={...state.goal,...goal,tasks:state.goal.tasks?.map(t=>({...t,...mergeRows(view.tasks,view.graph_tasks).find(x=>x.goal===state.goal.id && x.id===t.id)}))};
   paintGoal();
  }
 }
@@ -134,12 +140,12 @@ async function screenBase(message) {
 function screenRows(message) {
  const old=sourceViews.get(message.project);if(!old)return;
  const next={...old,...message,project:old.project};delete next.removed;
- for(const key of ['tasks','goals','graph_tasks','goal_tasks'])if(message[key] || message.removed?.[key])next[key]=mergeRows(old[key],message[key],message.removed?.[key]);
+ for(const key of ['tasks','goals','graph_tasks'])if(message[key] || message.removed?.[key])next[key]=mergeRows(old[key],message[key],message.removed?.[key]);
  sourceViews.set(message.project,next);sourceControls.set(message.project,next.execution);
  if(next.engine)restartToasts(next.engine,message.project,next.project?.name);
  executionUI().observe({project:message.project,execution:next.execution});
  if(message.project===currentProject())state.snapshot=next;
- if(['tasks','goals','graph_tasks','goal_tasks'].some(key=>message[key] || message.removed?.[key])) {
+ if(['tasks','goals','graph_tasks'].some(key=>message[key] || message.removed?.[key])) {
   boardSearchChanged({project:message.project,tables:['tasks']});loadBoardSearch().catch(fail);
  }
  paintPush();

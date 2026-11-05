@@ -19,6 +19,7 @@ import (
 
 func caseScreenBaseFirst(t *testing.T) {
 	t.Run("ActiveHumanQuestions", checkScreenHumanQuestions)
+	t.Run("FirstScreenRows", checkScreenFirstRows)
 	testHome(t)
 	project, s := projectStore(t)
 	ref := seedTask(t, s)
@@ -48,6 +49,63 @@ func caseScreenBaseFirst(t *testing.T) {
 	task := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)["tasks"].([]any)[0].(map[string]any)
 	if task["status"] != "running" {
 		t.Fatal(task)
+	}
+}
+
+func checkScreenFirstRows(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	ctx := t.Context()
+	for _, goal := range []string{"done", "closed"} {
+		tasks := []graph.Task{{GoalID: goal, ID: "a", Title: "First", Status: graph.ReadyStatus}, {GoalID: goal, ID: "z", Title: "Last", Status: graph.ReadyStatus}}
+		designOK(t, s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal}, tasks, nil))
+	}
+	db := compareDB(t, project)
+	compareSQL(t, db, "UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='done'")
+	_, err := s.CloseGoal(ctx, "closed", "retired", "human")
+	designOK(t, err)
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "open", Title: "Open"}, []graph.Task{{GoalID: "open", ID: "t", Title: "Current", Status: graph.ReadyStatus}}, []graph.Edge{{GoalID: "open", FromGoal: "done", From: "a", To: "t"}}))
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "empty", Title: "No tasks"}, nil, nil))
+	var snapshot map[string]any
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/snapshot"), &snapshot)
+	checkFirstScreenSnapshot(t, snapshot)
+	base := nextScreen(t, openScreen(t, screenSignals(ctx, project), project, ""))
+	compareEqual(t, base.event, "base")
+	view := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	checkFirstScreenSnapshot(t, view)
+}
+
+func checkFirstScreenSnapshot(t *testing.T, view map[string]any) {
+	t.Helper()
+	if _, exists := view["goal_tasks"]; exists {
+		t.Fatal("base sent all Goal tasks", view)
+	}
+	compareEqual(t, len(view["tasks"].([]any)), 1)
+	graphRows := view["graph_tasks"].([]any)
+	compareEqual(t, len(graphRows), 1)
+	predecessor := graphRows[0].(map[string]any)
+	compareEqual(t, []any{predecessor["goal"], predecessor["id"]}, []any{"done", "a"})
+	keys := map[string]bool{}
+	for _, field := range []string{"tasks", "graph_tasks"} {
+		for _, raw := range view[field].([]any) {
+			row := raw.(map[string]any)
+			keys[row["goal"].(string)+"/"+row["id"].(string)] = true
+		}
+	}
+	compareEqual(t, keys, map[string]bool{"open/t": true, "done/a": true})
+	goals := view["goals"].([]any)
+	compareEqual(t, len(goals), 4)
+	for _, raw := range goals {
+		goal := raw.(map[string]any)
+		first, status := "a", goal["id"].(string)
+		switch status {
+		case "open":
+			first = "t"
+		case "empty":
+			first, status = "", "done"
+		}
+		compareEqual(t, goal["first_task"], first)
+		compareEqual(t, goal["status"], status)
 	}
 }
 
@@ -158,7 +216,7 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	if counts["running"] != float64(0) || counts["waiting"] != float64(1) || counts["ready"] != float64(1) {
 		t.Fatal(rows)
 	}
-	if len(rows) != 4 || len(rows["goal_tasks"].([]any)) != 1 {
+	if len(rows) != 3 {
 		t.Fatal("unchanged data sent", rows)
 	}
 	signals.change(project, []string{"tasks"})
@@ -332,7 +390,10 @@ func checkScreenListRead(t *testing.T) {
 	base := nextScreen(t, events)
 	compareEqual(t, base.event, "base")
 	view := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
-	for _, field := range []string{"tasks", "graph_tasks", "goal_tasks"} {
+	if _, exists := view["goal_tasks"]; exists {
+		t.Fatal("base sent all Goal tasks", view)
+	}
+	for _, field := range []string{"tasks", "graph_tasks"} {
 		if checkListTasks(t, view[field], want, source) == 0 {
 			t.Fatal("missing base array", field)
 		}
@@ -359,7 +420,7 @@ func checkScreenListRead(t *testing.T) {
 	signals.change(project, []string{"tasks"})
 	rows := screenFind(t, screenBatch(t, events), "rows").data
 	want = listTaskMetadata(t, s)
-	for _, field := range []string{"tasks", "graph_tasks", "goal_tasks"} {
+	for _, field := range []string{"tasks", "graph_tasks"} {
 		if checkListTasks(t, rows[field], want, source) == 0 {
 			t.Fatal("missing rows array", field)
 		}

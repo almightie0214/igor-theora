@@ -38,7 +38,6 @@ type consoleData struct {
 	// Sidebar Jev line; null when judge is neither configured nor used.
 	Judge     consoleRow `json:"judge"`
 	dismissed []string
-	allTasks  []consoleRow // Internal rows before board filtering and list projection.
 }
 
 func consoleSnapshotRoutes() []consoleRoute {
@@ -79,7 +78,6 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	if err != nil {
 		return d, err
 	}
-	d.allTasks = tasks
 	consoleIssueLinks(goals, repo)
 	consoleTaskWaits(tasks, d.Engine)
 	delete(d.Engine, "touch_waits") // internal inputs; public observations belong to Task rows
@@ -318,6 +316,10 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		tasks := byGoal[g.ID]
 		status := graph.GoalStatus(tasks)
 		issueFailure := issueFailures[g.ID]
+		firstTask := ""
+		if len(tasks) > 0 {
+			firstTask = tasks[0].ID
+		}
 		done := 0
 		for _, t := range tasks {
 			if t.Status == graph.Done {
@@ -334,7 +336,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			consoleExecutionRow(control, row, t, details[key].Execution, run, ok, pid > 0)
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_close_failed": issueFailure})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "first_task": firstTask, "issue": g.Issue, "issue_close_failed": issueFailure})
 	}
 	consoleLinks(ts)
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })

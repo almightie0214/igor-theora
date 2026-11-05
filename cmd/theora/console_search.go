@@ -23,7 +23,7 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 	if q == "" || !utf8.ValidString(q) || !utf8.ValidString(query.Get("project")) {
 		return nil, consoleInvalid("a nonempty UTF-8 search query is required"), 400
 	}
-	// Internal rows retain the text used for matching; only keys leave this endpoint.
+	// Match internal text, then send only the list projection used by the board.
 	data, err := consoleReadProjects(r.Context(), project, url.Values{"project": {query.Get("project")}})
 	if err == nil {
 		err = r.Context().Err()
@@ -47,7 +47,7 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 	lower := consoleSearchLower(q)
 	for _, row := range rows {
 		if consoleSearchMatch(row, lower) {
-			matches = append(matches, consoleRow{"project": row["project"], "goal": row["goal"], "id": row["id"]})
+			matches = append(matches, consoleListRow(row))
 		}
 	}
 	return consoleRow{"q": q, "matches": matches, "projects": data.Projects, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200

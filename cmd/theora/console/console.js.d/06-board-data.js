@@ -35,7 +35,7 @@ function mergeRows(before=[],changed=[],removed=[]) {
 }
 function rebuildBoard() {
  const search=syncBoardSearch();
- const data={projects:state.projects,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],goal_tasks:[],graph_sources:[]};
+ const data={projects:state.projects,partial:!!state.registryError||state.projects.some(p=>p.error),registry_error:state.registryError,execution:Object.fromEntries(sourceControls),counts:{blocked:0,running:0,ready:0,pending:0,done:0},tasks:[],goals:[],rows:[],graph_sources:[]};
  for(const p of state.projects) {
   p.engine=sourceEngine(p.id);p.execution=sourceControls.get(p.id);
   const view=sourceViews.get(p.id);if(!view)continue;
@@ -44,12 +44,13 @@ function rebuildBoard() {
   if(state.project && state.project!==p.id && screen!=='projects')continue;
   const row=t=>searchRow({...t,project:p.id,project_name:t.project_name||p.name,execution_control:control},search);
   const rich=mergeRows(view.tasks,view.graph_tasks);
-  const all=(view.goal_tasks||rich).map(t=>row({...t,...rich.find(x=>rowKey(x)===rowKey(t))})), q=state.query.toLowerCase();
+  const results=search?.result?.matches.filter(t=>t.project===p.id)||[];
+  const all=mergeRows(results,rich).map(row), q=state.query.toLowerCase();
   const matched=screen==='projects'?all:all.filter(t=>V.taskMatches(t,q));
   const goals=(view.goals||[]).map(g=>({...g,project:p.id,project_name:p.name,execution:control}));
   const closed=new Set(goals.filter(g=>g.closed).map(g=>g.id));
   const tasks=matched.filter(t=>t.status!=='done' && !closed.has(t.goal));
-  data.goal_tasks.push(...matched);data.tasks.push(...tasks);
+  data.rows.push(...matched);data.tasks.push(...tasks);
   data.goals.push(...goals.filter(g=>!q || screen==='projects' || matched.some(t=>t.goal===g.id)));
   const open=new Set(goals.filter(g=>!['done','closed'].includes(g.status)).map(g=>g.id));
   const refs=new Set(tasks.flatMap(t=>(t.before||[]).map(id=>id.includes('/')?id:t.goal+'/'+id)));
