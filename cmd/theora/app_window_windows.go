@@ -438,16 +438,13 @@ func (h *appWindowHost) webMessage(args *windowObject) error {
 }
 
 func (h *appWindowHost) windowFrame(titlebar bool) error {
-	if h.titlebar == titlebar {
+	return windowFrameChange(&h.titlebar, titlebar, func(flags uintptr) error {
+		ok, _, err := h.user.NewProc("SetWindowPos").Call(h.window, 0, 0, 0, 0, 0, flags)
+		if ok == 0 {
+			return fmt.Errorf("window frame: %w", err)
+		}
 		return nil
-	}
-	h.titlebar = titlebar
-	ok, _, err := h.user.NewProc("SetWindowPos").Call(h.window, 0, 0, 0, 0, 0, 0x27)
-	if ok == 0 {
-		h.titlebar = !titlebar
-		return fmt.Errorf("window frame: %w", err)
-	}
-	return nil
+	})
 }
 
 func (h *appWindowHost) windowState() error {

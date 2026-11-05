@@ -2,6 +2,26 @@ package main
 
 import "net/url"
 
+const (
+	windowPosNoSize       uintptr = 0x01
+	windowPosNoMove       uintptr = 0x02
+	windowPosNoZOrder     uintptr = 0x04
+	windowPosNoActivate   uintptr = 0x10
+	windowPosFrameChanged uintptr = 0x20
+)
+
+func windowFrameChange(current *bool, want bool, setPos func(flags uintptr) error) error {
+	if *current == want {
+		return nil
+	}
+	*current = want
+	if err := setPos(windowPosNoSize | windowPosNoMove | windowPosNoZOrder | windowPosNoActivate | windowPosFrameChanged); err != nil {
+		*current = !want
+		return err
+	}
+	return nil
+}
+
 func appWindowTarget(uri string) (inside, external bool) {
 	u, err := url.Parse(uri)
 	if err != nil {
