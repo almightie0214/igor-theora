@@ -48,7 +48,7 @@ func checkGoalUpdateChangesSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	currentGoals, err := s.Goals(ctx)
+	currentGoal, err := s.Goal(ctx, "g")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,13 +61,13 @@ func checkGoalUpdateChangesSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextGoals, err := s.Goals(ctx)
+	nextGoal, err := s.Goal(ctx, "g")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Run("packet source snapshots", func(t *testing.T) {
-		if currentTask.Spec != "first spec" || currentGoals[0].Spec != "goal spec" || nextTask.Spec != "new first spec" || nextGoals[0].Spec != "new goal spec" || nextTask.Title != "new first" || nextGoals[0].Title != "new goal" || currentGoals[0].Summary != "original summary" || nextGoals[0].Summary != "new summary" {
-			t.Fatalf("packet source values: current=%+v %+v next=%+v %+v", currentTask, currentGoals, nextTask, nextGoals)
+		if currentTask.Spec != "first spec" || currentGoal.Spec != "goal spec" || nextTask.Spec != "new first spec" || nextGoal.Spec != "new goal spec" || nextTask.Title != "new first" || nextGoal.Title != "new goal" || currentGoal.Summary != "original summary" || nextGoal.Summary != "new summary" {
+			t.Fatalf("packet source values: current=%+v %+v next=%+v %+v", currentTask, currentGoal, nextTask, nextGoal)
 		}
 		wantTask := currentTask
 		wantTask.Title, wantTask.Spec = "new first", "new first spec"

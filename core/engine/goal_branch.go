@@ -47,7 +47,7 @@ func (e *Engine) goalRepo(ctx context.Context, goal string) (Git, error) {
 }
 
 func (e *Engine) syncDocuments(ctx context.Context) error {
-	goals, err := e.deps.Store.Goals(ctx)
+	goals, err := e.deps.Store.DefectGoals(ctx)
 	if err != nil {
 		return err
 	}

@@ -277,24 +277,33 @@ func (e *Engine) designReviewTasks(ctx context.Context, out *strings.Builder, pa
 	if err != nil {
 		return err
 	}
+	tasks, err := e.deps.Store.UnfinishedTasks(ctx)
+	if err != nil {
+		return err
+	}
+	edges, err := e.deps.Store.GraphEdges(ctx)
+	if err != nil {
+		return err
+	}
+	var refs []graph.TaskRef
+	byGoal := make(map[string][]graph.Task)
+	for _, task := range tasks {
+		byGoal[task.GoalID] = append(byGoal[task.GoalID], task)
+		if designReviewBody(task, paths) {
+			refs = append(refs, ref(task))
+		}
+	}
+	specs, err := e.deps.Store.TaskSpecs(ctx, refs)
+	if err != nil {
+		return err
+	}
 	for _, goal := range goals {
-		tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
-		if err != nil {
-			return err
+		if len(byGoal[goal.ID]) == 0 {
+			continue
 		}
-		edges, err := e.deps.Store.Edges(ctx, goal.ID)
-		if err != nil {
-			return err
-		}
-		heading := false
-		for _, task := range tasks {
-			if task.Status == graph.Done || (task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")) {
-				continue
-			}
-			if !heading {
-				fmt.Fprintf(out, "G-%d %s (%s)\n", goal.Seq, goal.ID, goal.Title)
-				heading = true
-			}
+		fmt.Fprintf(out, "G-%d %s (%s)\n", goal.Seq, goal.ID, goal.Title)
+		for _, task := range byGoal[goal.ID] {
+			task.Spec = specs[task.GoalID+"/"+task.ID]
 			designReviewTask(out, task, edges, paths)
 		}
 	}
@@ -303,10 +312,14 @@ func (e *Engine) designReviewTasks(ctx context.Context, out *strings.Builder, pa
 
 func designReviewTask(out *strings.Builder, task graph.Task, edges []graph.Edge, paths []string) {
 	fmt.Fprintf(out, "%s %s — %s; touches [%s]; allowed [%s]; deps [%s]\n", task.ID, task.Status, task.Title, strings.Join(task.Touches, ", "), strings.Join(task.Allowed, ", "), strings.Join(designTaskDeps(task, edges), ", "))
-	owned := append(append([]string(nil), task.Touches...), task.Allowed...)
-	if len(task.Touches) == 0 || (len(paths) > 0 && graph.PrefixesOverlap(owned, paths)) {
+	if designReviewBody(task, paths) {
 		fmt.Fprintf(out, "%s\n", task.Spec)
 	}
+}
+
+func designReviewBody(task graph.Task, paths []string) bool {
+	owned := append(append([]string(nil), task.Touches...), task.Allowed...)
+	return len(task.Touches) == 0 || (len(paths) > 0 && graph.PrefixesOverlap(owned, paths))
 }
 
 func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {

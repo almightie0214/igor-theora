@@ -17,6 +17,7 @@ func TestRunEvents(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"RunFinishRoundTrip", checkRunFinishRoundTrip},
+		{"CurateReads", checkCurateReads},
 		{"RunAndEventRejections", checkRunAndEventRejections},
 		{"EventsAreAppendOnly", checkEventsAreAppendOnly},
 		{"CheckStage", checkCheckStage},
@@ -334,6 +335,79 @@ func checkNoticePlan(t *testing.T, s *Store, query string, indexes ...string) {
 			t.Errorf("candidate index %s missing from plan", index)
 		}
 	}
+}
+
+func checkCurateReads(t *testing.T) {
+	for _, count := range []int{1, 10} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			ctx, at := t.Context(), time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
+			var want []CurateRun
+			var running []Run
+			for g := range count {
+				goal := fmt.Sprintf("g%02d", g)
+				addExecutionGoal(t, s, goal, "a")
+				for _, row := range []struct{ stage, status, note string }{
+					{"curate", "succeeded", `{"material":"reviewer","through":12}`},
+					{"curate", "running", `{"through":7}`},
+					{"curate", "failed", ""},
+					{"implement", "running", ""},
+				} {
+					run := seedCurateRun(t, s, goal, row.stage, row.status, row.note, at)
+					if row.stage == "curate" {
+						want = append([]CurateRun{{ID: run.ID, Status: row.status, Note: row.note}}, want...)
+						if row.status == "running" {
+							running = append(running, run)
+						}
+					}
+				}
+			}
+			if _, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "curate", StartedAt: at}); err != nil {
+				t.Fatal(err)
+			}
+			statements := wrapWriterWait(t, s, path, nil, nil)
+			*statements = 0
+			history, err := s.CurateHistory(ctx)
+			if err != nil || *statements != 1 || !reflect.DeepEqual(history, want) {
+				t.Fatalf("CurateHistory statements=%d: %+v %v; want %+v", *statements, history, err, want)
+			}
+			*statements = 0
+			runs, err := s.RunningStageRuns(ctx, "curate")
+			if err != nil || *statements != 1 || !reflect.DeepEqual(runs, running) {
+				t.Fatalf("RunningStageRuns statements=%d: %+v %v; want %+v", *statements, runs, err, running)
+			}
+		})
+	}
+}
+
+func seedCurateRun(t *testing.T, s *Store, goal, stage, status, note string, at time.Time) Run {
+	t.Helper()
+	ctx := t.Context()
+	run := Run{GoalID: goal, TaskID: "a", Attempt: 1, Round: 2, Stage: stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate"}
+	id, err := s.StartRun(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.ID, run.Status = id, status
+	var payloads []string
+	if note != "" {
+		payloads = []string{`{"operator_action":{"action":"stop"}}`, `{"material":42}`, `{"through":"wrong"}`, note, `{"material":"later","through":99}`}
+	}
+	for _, payload := range payloads {
+		if err := s.AppendEvent(ctx, id, "note", payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status != "running" {
+		failure := graph.Failure("")
+		if status == "failed" {
+			failure = graph.InternalError
+		}
+		if err := s.FinishRun(ctx, id, status, failure, "result", at.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return run
 }
 
 func checkRunFinishRoundTrip(t *testing.T) {

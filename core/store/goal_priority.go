@@ -10,6 +10,24 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func (s *Store) GoalPriorities(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT id,priority FROM goals WHERE priority>0 AND id NOT IN "+reservedGoals)
+	if err != nil {
+		return nil, fmt.Errorf("query goal priorities: %w", err)
+	}
+	defer rows.Close()
+	positions := map[string]int{}
+	for rows.Next() {
+		var id string
+		var priority int
+		if err := rows.Scan(&id, &priority); err != nil {
+			return nil, fmt.Errorf("read goal priority: %w", err)
+		}
+		positions[id] = priority
+	}
+	return positions, rows.Err()
+}
+
 // SetGoalPriority changes order, never execution selection. It shares the
 // execution generation so admission can detect a changed priority snapshot.
 func (s *Store) SetGoalPriority(ctx context.Context, goals []string, expected int64) (generation int64, err error) {

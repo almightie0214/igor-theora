@@ -3,8 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-
-	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 type goalTaskDefinition struct {
@@ -19,15 +17,9 @@ type goalTaskDefinition struct {
 type registeredGoal struct{ Title, Spec, JSON, Design string }
 
 func (e *Engine) goalDefinition(ctx context.Context, id string) (registeredGoal, error) {
-	goals, err := e.deps.Store.Goals(ctx)
+	goal, err := e.deps.Store.Goal(ctx, id)
 	if err != nil {
 		return registeredGoal{}, err
-	}
-	var goal graph.Goal
-	for _, g := range goals {
-		if g.ID == id {
-			goal = g
-		}
 	}
 	tasks, err := e.deps.Store.Tasks(ctx, id)
 	if err != nil {

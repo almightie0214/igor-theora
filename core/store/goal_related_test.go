@@ -40,7 +40,9 @@ func assertRelatedGoals(t *testing.T, s *Store, id string, want []string) {
 	designError(t, err, nil)
 	goals, err := s.Goals(ctx)
 	designError(t, err, nil)
-	if !slices.Equal(goal.RelatedGoals, want) || goal.RelatedGoals == nil || !reflect.DeepEqual(bySeq, goal) || !reflect.DeepEqual(card, goal) || !slices.ContainsFunc(goals, func(g graph.Goal) bool { return reflect.DeepEqual(g, goal) }) {
+	listed := goal
+	listed.Spec, listed.Design = "", ""
+	if !slices.Equal(goal.RelatedGoals, want) || goal.RelatedGoals == nil || !reflect.DeepEqual(bySeq, goal) || !reflect.DeepEqual(card, goal) || !slices.ContainsFunc(goals, func(g graph.Goal) bool { return reflect.DeepEqual(g, listed) }) {
 		t.Fatalf("related Goal %s = %+v; want %v", id, goal, want)
 	}
 }
@@ -51,7 +53,9 @@ func relatedWorkState(t *testing.T, s *Store, owner string) string {
 	goals, err := s.Goals(ctx)
 	designError(t, err, nil)
 	var state []any
-	for _, g := range goals {
+	for _, row := range goals {
+		g, err := s.Goal(ctx, row.ID)
+		designError(t, err, nil)
 		if g.ID == owner {
 			g.RelatedGoals = nil
 		}

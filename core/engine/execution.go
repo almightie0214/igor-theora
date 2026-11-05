@@ -20,13 +20,9 @@ func (e *Engine) readExecution(ctx context.Context) error {
 		return err
 	}
 	p := control{scope: make(map[taskKey]bool), order: make(map[taskKey]int64), seq: make(map[taskKey]int)}
-	goals, err := e.deps.Store.Goals(ctx)
+	positions, err := e.deps.Store.GoalPriorities(ctx)
 	if err != nil {
 		return err
-	}
-	positions := make(map[string]int)
-	for _, goal := range goals {
-		positions[goal.ID] = goal.Priority
 	}
 	p.priority, _ = graph.PriorityGroups(tasks, edges, positions)
 	p.chains = graph.ChainLengths(tasks, edges)

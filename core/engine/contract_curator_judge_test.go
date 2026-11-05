@@ -1,12 +1,100 @@
 package engine
 
 import (
+	"fmt"
+	"reflect"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
 )
+
+func caseCuratorRunReads(t *testing.T) {
+	var baseline map[string]int64
+	for _, count := range []int{1, 10} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, []graph.Edge{{From: "t1", To: "t2"}}, "runs", "events", "tasks")
+				seedCuratorHistory(t, f, count)
+				snapshot := installReadCounters(t, f, "runs", "events", "tasks")
+				last, recent, err := f.e.curatorHistory(f.ctx)
+				want := map[string]curatorRecord{"implementer": {Material: "implementer", Through: count, failed: true}}
+				if err != nil || last != "implementer" || !reflect.DeepEqual(recent, want) {
+					t.Fatalf("history = %q %+v %v, want %+v", last, recent, err, want)
+				}
+				reads := snapshot()
+				if count == 1 {
+					baseline = reads
+				}
+				if !reflect.DeepEqual(reads, baseline) || reads["runs"] != 1 || reads["events"] != 1 || reads["tasks"] != 0 {
+					t.Fatalf("reads = %v, baseline = %v", reads, baseline)
+				}
+			})
+		})
+	}
+}
+
+func seedCuratorHistory(t *testing.T, f *fixture, count int) {
+	t.Helper()
+	for i := 1; i <= count; i++ {
+		goal := fmt.Sprintf("g%d", i)
+		if i > 1 {
+			tasks := []graph.Task{{GoalID: goal, ID: "t1", Status: graph.ReadyStatus}, {GoalID: goal, ID: "t2", Status: graph.Pending}}
+			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: goal}, tasks, []graph.Edge{{GoalID: goal, From: "t1", To: "t2"}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: goal, TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, note := range []string{`{"operator_action":{"action":"start"}}`, fmt.Sprintf(`{"material":"implementer","through":%d}`, i), `{"material":"reviewer","through":999}`} {
+			if err := f.db.AppendEvent(f.ctx, id, "note", note, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := f.db.FinishRun(f.ctx, id, "failed", graph.InternalError, `{"digest":"unused"}`, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func caseCuratorResetRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, oneTask(), nil)
+		var ended []store.Run
+		for _, status := range []string{"succeeded", "failed", "running"} {
+			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now(), Worktree: "curator-tree"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status != "running" {
+				var failure graph.Failure
+				if status == "failed" {
+					failure = graph.InternalError
+				}
+				if err := f.db.FinishRun(f.ctx, id, status, failure, `{"digest":"preserved"}`, f.clock.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, StartedAt: f.clock.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		ended = append(ended, f.runs("t1")[:2]...)
+		if err := f.e.resetCurator(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		runs := f.runs("t1")
+		if len(runs) != 4 || !reflect.DeepEqual(runs[:2], ended) || runs[2].Status != "interrupted" || runs[2].Failure != graph.Interrupted || runs[2].FinishedAt.IsZero() || runs[3].Status != "running" {
+			t.Fatalf("reset changed wrong runs: %+v; ended before: %+v", runs, ended)
+		}
+	})
+}
 
 func caseCuratorPublicationFailureKeepsDigest(t *testing.T) {
 	t.Parallel()

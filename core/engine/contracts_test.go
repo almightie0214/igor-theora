@@ -227,6 +227,7 @@ func TestDesignRegistration(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	checkInputs(t, []contractInput{
+		{"DesignListReads", caseDesignListReads},
 		{"DesignReviewChanges", caseDesignReviewChanges},
 		{"DesignReviewChangesPriorTable", caseDesignReviewChangesPriorTable},
 		{"DesignReviewLateReply", caseDesignReviewLateReply},
@@ -315,6 +316,7 @@ func TestRetroCards(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	checkInputs(t, []contractInput{
+		{"RetroGoalsReads", caseRetroGoalsReads},
 		{"RetroWritesCardFiles", caseRetroWritesCardFiles},
 		{"RetroCardAdoptedByRegistration", caseRetroCardAdoptedByRegistration},
 		{"RetroCardGhFailureRetries", caseRetroCardGhFailureRetries},
