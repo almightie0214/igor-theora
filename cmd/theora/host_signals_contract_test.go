@@ -323,7 +323,7 @@ func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntr
 	defer s.Close()
 	_, turns, err := s.DesignChat(contractContext(t), 1)
 	designOK(t, err)
-	runs, err := s.ScreenRuns(contractContext(t), []int64{turns[0].RunID})
+	runs, err := s.ScreenRuns(contractContext(t), []int64{turns[0].RunID}, 1<<63-1)
 	designOK(t, err)
 	if len(runs) != 1 || runs[0].Status != "interrupted" {
 		t.Fatal("shutdown did not record the joined worker", runs)

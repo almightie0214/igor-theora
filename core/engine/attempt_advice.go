@@ -98,7 +98,7 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 	var target codex.TargetAccount
 	for _, run := range runs {
 		fmt.Fprintf(&text, "run %d / parent %d / stage %s / round %d / %s / %s\nworktree: %s\nbase: %s\ncandidate: %s\nresult: %s\n\n", run.ID, run.ParentRun, run.Stage, run.Round, run.Status, run.Failure, run.Worktree, run.BaseCommit, run.CandidateCommit, run.Result)
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := e.deps.Store.Events(ctx, run.ID, agent.Note, agent.ModelResponse)
 		if err != nil {
 			return "", err
 		}

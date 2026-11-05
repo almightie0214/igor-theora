@@ -115,7 +115,7 @@ func caseConsoleServedProjection(t *testing.T) {
 	designOK(t, s.AppendEvent(ctx, id, "model_response", payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	events, err := s.ScreenEvents(ctx, 0)
 	designOK(t, err)
-	runs, err := s.ScreenRuns(ctx, []int64{id})
+	runs, err := s.ScreenRuns(ctx, []int64{id}, 1<<63-1)
 	designOK(t, err)
 	messages := screenLogs("p", screenView{}, screenView{runs: runs, events: events})
 	if len(messages) != 1 {
