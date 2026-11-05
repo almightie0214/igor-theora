@@ -26,13 +26,34 @@ func TestStreamObserver(t *testing.T) {
 }
 
 func authTestContext(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
 	if deadline, ok := t.Deadline(); ok {
+		deadline = deadline.Add(-time.Until(deadline) / 10)
 		return context.WithDeadline(context.Background(), deadline)
 	}
 	return context.WithCancel(context.Background())
 }
 
+func awaitSignal[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
+	t.Helper()
+	var timeout <-chan time.Time
+	if deadline, ok := ctx.Deadline(); ok {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case value := <-ch:
+		return value
+	case <-timeout:
+		t.Fatalf("timeout waiting for %s", what)
+		var zero T
+		return zero
+	}
+}
+
 func awaitAuthStep(t *testing.T, ctx context.Context, ready <-chan struct{}, result <-chan error) {
+	t.Helper()
 	select {
 	case <-ready:
 	case err := <-result:

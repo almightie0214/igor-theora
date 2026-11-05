@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -128,7 +129,9 @@ func checkInFlightCredentialsAreRedactedAfterConcurrentRefresh(t *testing.T) {
 				emitTokenError(w, mode, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 			}))
 			defer server.Close()
-			ctx, cancel := context.WithCancel(context.Background())
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			ctx, cancel := authTestContext(t)
 			defer cancel()
 			client := NewClient(auth, Options{URL: server.URL, TokenURL: server.URL + "/token", Logger: slog.New(slog.NewJSONHandler(&logs, nil)), Wait: func(context.Context, time.Duration) error { return context.Canceled }})
 			outcome := make(chan string, 1)
@@ -140,13 +143,16 @@ func checkInFlightCredentialsAreRedactedAfterConcurrentRefresh(t *testing.T) {
 				}
 				outcome <- response.Error
 			}()
-			<-started
+			awaitSignal(t, ctx, started, "in-flight request handler to start")
 			err := auth.Refresh(ctx, client)
-			close(release)
+			unblock()
 			if err != nil {
 				t.Fatal(err)
 			}
 			message := <-outcome
+			if ctx.Err() != nil {
+				t.Fatalf("test context ended before redaction assertions: %v", ctx.Err())
+			}
 			if strings.Contains(message+logs.String(), "test-access") {
 				t.Fatal("request credential leaked after concurrent refresh")
 			}

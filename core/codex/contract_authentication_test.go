@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -335,6 +336,8 @@ func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 				fmt.Fprint(w, reply)
 			}))
 			defer server.Close()
+			release := sync.OnceFunc(func() { close(gate) })
+			defer release()
 			first, err := LoadAuth(path)
 			if err != nil {
 				t.Fatal(err)
@@ -347,9 +350,9 @@ func checkRefreshExchangesOnceAcrossOwners(t *testing.T) {
 			defer cancel()
 			errs := make(chan error, 2)
 			go func() { errs <- first.Refresh(ctx, NewClient(first, Options{TokenURL: server.URL})) }()
-			<-started
+			awaitSignal(t, ctx, started, "first refresh handler to start")
 			go func() { errs <- second.Refresh(ctx, NewClient(second, Options{TokenURL: server.URL})) }()
-			close(gate)
+			release()
 			for range 2 {
 				if err := <-errs; err != nil {
 					t.Fatal(err)

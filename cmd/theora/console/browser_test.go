@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestMain owns this immutable tree. Each scenario has its own Node process.
@@ -33,9 +34,10 @@ func TestMain(m *testing.M) {
 }
 
 func runConsoleBrowser(t *testing.T, dir, script string) {
+	t.Helper()
 	ctx := t.Context()
 	if deadline, ok := t.Deadline(); ok {
-		child, cancel := context.WithDeadline(ctx, deadline)
+		child, cancel := context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/10))
 		t.Cleanup(cancel)
 		ctx = child
 	}
@@ -182,6 +184,7 @@ func consoleScenarioList(dir, prefix string, extra ...string) ([]string, error) 
 }
 
 func runConsoleScenarios(t *testing.T, dir, prefix string, extra ...string) {
+	t.Helper()
 	names, err := consoleScenarioList(dir, prefix, extra...)
 	if err != nil {
 		t.Fatal(err)

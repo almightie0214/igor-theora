@@ -34,6 +34,8 @@ func TestInteractiveLogin(t *testing.T) {
 }
 
 func checkLoginPKCEFlow(t *testing.T) {
+	ctx, cancel := authTestContext(t)
+	defer cancel()
 	forms := make(chan url.Values, 1)
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
@@ -58,7 +60,7 @@ func checkLoginPKCEFlow(t *testing.T) {
 	defer authorize.Close()
 	path := filepath.Join(t.TempDir(), "config", "auth.json")
 	out, result := startLogin(t, LoginOptions{Path: path, AuthorizeURL: authorize.URL, TokenURL: tokenServer.URL})
-	printed := <-out
+	printed := awaitSignal(t, ctx, out, "login authorization URL")
 	authURL, err := url.Parse(printed)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +81,7 @@ func checkLoginPKCEFlow(t *testing.T) {
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
-	assertPKCEForm(t, authURL.Query(), <-forms)
+	assertPKCEForm(t, authURL.Query(), awaitSignal(t, ctx, forms, "PKCE token form"))
 	assertLoginFile(t, path, got.auth)
 }
 
@@ -88,7 +90,9 @@ func checkLoginRejectsStateMismatchAndProviderError(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "auth.json")
 			out, result := startLogin(t, LoginOptions{Path: path})
-			authURL, err := url.Parse(<-out)
+			ctx, cancel := authTestContext(t)
+			defer cancel()
+			authURL, err := url.Parse(awaitSignal(t, ctx, out, "login authorization URL"))
 			if err != nil {
 				t.Fatal(err)
 			}

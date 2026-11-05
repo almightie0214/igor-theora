@@ -232,11 +232,7 @@ func assertJudgeAuthRevision(t *testing.T, err error, want string) {
 }
 
 func checkJudgeBatchRequests(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	if deadline, ok := t.Deadline(); ok {
-		cancel()
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
-	}
+	ctx, cancel := authTestContext(t)
 	defer cancel()
 	arrivals := make(chan batchArrival, 5)
 	active := make(chan struct{}, 4)
@@ -519,6 +515,7 @@ func testNoulsCancel(t *testing.T) {
 }
 
 func takeBatchResult(t *testing.T, ctx context.Context, done <-chan batchResult) batchResult {
+	t.Helper()
 	select {
 	case r := <-done:
 		return r
@@ -535,6 +532,7 @@ type batchResult struct {
 }
 
 func takeBatch(t *testing.T, ctx context.Context, arrivals <-chan batchArrival) batchArrival {
+	t.Helper()
 	select {
 	case a := <-arrivals:
 		return a
@@ -552,11 +550,7 @@ type batchArrival struct {
 
 func startBatchJudge(t *testing.T) (context.Context, chan batchArrival, chan int, <-chan batchResult) {
 	arrivals, canceled := make(chan batchArrival, 5), make(chan int, 5)
-	ctx, cancel := context.WithCancel(context.Background())
-	if deadline, ok := t.Deadline(); ok {
-		cancel()
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
-	}
+	ctx, cancel := authTestContext(t)
 	active := make(chan struct{}, 4)
 	t.Cleanup(cancel)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -643,6 +637,7 @@ func testNoulsBounded(t *testing.T) {
 }
 
 func writeBatch(t *testing.T, ctx context.Context, batch batchArrival) {
+	t.Helper()
 	batch.release <- 200
 	select {
 	case <-batch.written:
