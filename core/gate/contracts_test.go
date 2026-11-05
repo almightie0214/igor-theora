@@ -153,7 +153,6 @@ func (c *testClock) advance(d time.Duration) {
 }
 
 func checkEmptyIdleWrite(t *testing.T) {
-	t.Helper()
 	testCtx, stop := processContext(t)
 	defer stop()
 	ctx, cancel := context.WithCancelCause(testCtx)

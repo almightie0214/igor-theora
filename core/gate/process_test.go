@@ -443,7 +443,6 @@ func TestGateProcess(t *testing.T) {
 }
 
 func checkPipeOutput(t *testing.T) {
-	t.Helper()
 	t.Setenv("PIPE_VALUE", "parent")
 	t.Setenv("SECRET", "host-secret")
 	t.Setenv("PARENT_ONLY", "not-supplied")
@@ -519,7 +518,6 @@ func checkPipeInvalid(t *testing.T) {
 }
 
 func checkPipeTree(t *testing.T, mode string) {
-	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -575,7 +573,6 @@ func checkPipeTree(t *testing.T, mode string) {
 }
 
 func checkBackgroundOutput(t *testing.T) {
-	t.Helper()
 	t.Setenv("SECRET", "host-secret")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "input"), []byte("cwd"), 0600); err != nil {
@@ -603,7 +600,6 @@ func checkBackgroundOutput(t *testing.T) {
 }
 
 func checkBackgroundTree(t *testing.T, mode string) {
-	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -661,7 +657,6 @@ func checkBackgroundTree(t *testing.T, mode string) {
 }
 
 func checkDesktopStop(t *testing.T) {
-	t.Helper()
 	checkDesktopGrandchild(t, "open-tree", nil)
 	// A still-running launcher proves collection only if Wait reports its killed exit.
 	checkDesktopGrandchild(t, "hold-tree", errLauncherKilled)
@@ -671,7 +666,6 @@ func checkDesktopStop(t *testing.T) {
 var errLauncherKilled = errors.New("launcher not collected")
 
 func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
-	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -713,7 +707,6 @@ func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
 }
 
 func checkProcessTree(t *testing.T, mode string) {
-	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -842,7 +835,6 @@ func TestGateCommandIdle(t *testing.T) {
 }
 
 func checkIdleCommand(t *testing.T, mode string) {
-	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
