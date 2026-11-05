@@ -221,6 +221,79 @@ func caseConsoleEngineObservation(t *testing.T) {
 			compareEqual(t, after.Goals, before.Goals)
 		}
 	}
+	t.Run("switch-held", caseConsoleSwitchHeldObservation)
+}
+
+func caseConsoleSwitchHeldObservation(t *testing.T) {
+	testHome(t)
+	a, sa, b, sb, id, _, _ := consoleExecutionFixture(t)
+	root, err := engineRoot()
+	designOK(t, err)
+	statePath := filepath.Join(b, ".theora", "data", "run.state")
+	for _, mode := range []string{"running", "restarting", "stopped", "cleared"} {
+		t.Run(mode, func(t *testing.T) {
+			readyConsoleExecution(t, b)
+			writeTestFile(t, statePath, `{"switch_held":["g/a"]}`)
+			switch mode {
+			case "restarting":
+				designOK(t, os.Remove(runtimePath(root, "execution.json")))
+			case "stopped":
+				designOK(t, os.Remove(runtimePath(root, "execution.json")))
+				designOK(t, writeParentState(parentState{}))
+			case "cleared":
+				writeTestFile(t, statePath, `{}`)
+			}
+			enabled := mode == "running"
+			snapshot, err := consoleSnapshot(t.Context(), sb, b)
+			designOK(t, err)
+			checkConsoleSwitchWaits(t, snapshot.Tasks, "", enabled)
+			if _, exists := snapshot.Engine["switch_held"]; exists {
+				t.Fatal("internal switch_held exposed", snapshot.Engine)
+			}
+			other, err := consoleSnapshot(t.Context(), sa, a)
+			designOK(t, err)
+			checkConsoleSwitchWaits(t, other.Tasks, "", false)
+			var board consoleProjectData
+			decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &board)
+			checkConsoleSwitchWaits(t, board.Tasks, id, enabled)
+			checkConsoleSwitchWaits(t, board.GoalTasks, id, enabled)
+			for _, row := range board.Engines {
+				if _, exists := row["switch_held"]; exists {
+					t.Fatal("internal switch_held exposed", row)
+				}
+			}
+			graphRows := []consoleRow{}
+			for _, source := range board.GraphSources {
+				for _, key := range []string{"tasks", "graph_tasks"} {
+					for _, row := range source[key].([]any) {
+						graphRows = append(graphRows, consoleRow(row.(map[string]any)))
+					}
+				}
+			}
+			checkConsoleSwitchWaits(t, graphRows, id, enabled)
+		})
+	}
+	writeTestFile(t, statePath, `{"switch_held":{}}`)
+	row := consoleEngineView(t.Context(), b)
+	if message, _ := row["error"].(string); !strings.Contains(message, "decode switch_held") {
+		t.Fatal("invalid switch_held must retain observation error", row)
+	}
+}
+
+func checkConsoleSwitchWaits(t *testing.T, rows []consoleRow, project string, enabled bool) {
+	t.Helper()
+	found := false
+	for _, row := range rows {
+		target := row["goal"] == "g" && row["id"] == "a" && (project == "" || row["project"] == project)
+		found = found || target
+		value, exists := row["switch_wait"]
+		if want := enabled && target; exists != want || want && value != true {
+			t.Fatal("switch_wait must exist only on held Task while engine runs", row, enabled)
+		}
+	}
+	if !found {
+		t.Fatal("held Task missing from view", project, rows)
+	}
 }
 
 func caseConsoleComparison(t *testing.T) {

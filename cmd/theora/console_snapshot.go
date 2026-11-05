@@ -82,7 +82,8 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	d.allTasks = tasks
 	consoleIssueLinks(goals, repo)
 	consoleTaskWaits(tasks, d.Engine)
-	delete(d.Engine, "touch_waits") // internal input; the public observation is tasks[].waits
+	delete(d.Engine, "touch_waits") // internal inputs; public observations belong to Task rows
+	delete(d.Engine, "switch_held")
 	consoleGoalWaitsFor(goals, tasks)
 	d.Goals = goals
 	closed, open := map[string]bool{}, map[string]bool{}
@@ -484,6 +485,11 @@ func consoleEngineAt(ctx context.Context, project, current, binary string, metad
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
+	var held []string
+	if err := json.Unmarshal(local["switch_held"], &held); len(local["switch_held"]) > 0 && err != nil {
+		return nil, fmt.Errorf("decode switch_held: %w", err)
+	}
+	row["switch_held"] = held
 	row["source_project"] = state["source_project"]
 	var source string
 	_ = json.Unmarshal(state["source_project"], &source)

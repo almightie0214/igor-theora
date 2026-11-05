@@ -87,7 +87,7 @@ func stateLines(ctx context.Context, project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, key := range []string{"push_failed", "touch_waits"} {
+	for _, key := range []string{"push_failed", "touch_waits", "switch_held"} {
 		if value, ok := local[key]; ok {
 			state[key] = value
 		}

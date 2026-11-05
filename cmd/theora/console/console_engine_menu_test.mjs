@@ -60,18 +60,68 @@ for(const [status,label] of [['unavailable','맡지 못함'],['leaving','내보�
  assert.equal(cell.querySelector('small').textContent,label);assert.ok(cell.textContent.includes('member reason'));
 }
 await move('/tasks?project=A&view=status');
+{
+ const since=new Date(Date.now()-17*60000).toISOString();
+ const observation={background:[{stage:'wiki',run:366,since}],switch_waits:[{stage:'wiki',run:366},{task:'g/t',stage:'gate'}]};
+ const workLines=()=>$('engine-menu').querySelectorAll('.menu-label');
+ const workLabel=()=>$('engine').querySelector('.eng-work');
+ data.engine.projects=[{name:'Alpha',status:'running',observation}];
+ for(const rebuild of [null,{stage:'building'},ready]) {
+  Object.assign(data.engine,{state:'running',restarting:false,error:'',rebuild});await refresh();
+  const label=rebuild===ready?'엔진 재시작 대기 중':'엔진 실행 중';
+  assert.equal($('engine').querySelector('.eng-label').textContent,label);
+  assert.equal(workLabel().textContent,'· 사서');
+  assert.equal($('engine').getAttribute('aria-label'),'엔진 상태 · '+label+' · 사서');
+  show();assert.deepEqual(workLines().map(n=>n.textContent),['사서 · run 366 · '+V.relative(since),...(rebuild===ready?['교체 대기 · 사서 run 366, g/t Gate 기다리는 중']:[])]);
+  assert.equal($('engine-menu').children[0],item('engine-stop'));
+  $('engine-menu').hidePopover();
+ }
+ for(const patch of [{state:'stopped'},{restarting:true},{error:'unreadable'},{state:undefined,error:'unreadable'}]) {
+  Object.assign(data.engine,{state:'running',restarting:false,error:'',rebuild:ready},patch);await refresh();show();
+  assert.equal(workLabel(),null);assert.equal(workLines().length,0);$('engine-menu').hidePopover();
+ }
+ Object.assign(data.engine,{state:'running',restarting:false,error:'',rebuild:ready});
+ const longName='Project<repo>'+('無空白'.repeat(30)),task='g/'+('task-id'.repeat(15));
+ observation.switch_waits=[{stage:'wiki',run:366},{task,stage:'gate'},{stage:'build'}];
+ data.engine.projects=[{name:longName,status:'running',observation},{name:'Beta',status:'running',observation:{background:[{stage:'wiki',run:367},{stage:'check',run:368}]}},{name:'Ignored',status:'leaving',observation:{background:[{stage:'retro',run:369}]}}];
+ await refresh();show();
+ assert.equal(workLabel().textContent,'· 사서, 착륙 확인');
+ assert.deepEqual(workLines().slice(0,4).map(n=>n.textContent),[
+  longName+' · 사서 · run 366 · '+V.relative(since),
+  longName+' · 교체 대기 · 사서 run 366, '+task+' Gate, 빌드 기다리는 중',
+  'Beta · 사서 · run 367','Beta · 착륙 확인 · run 368'
+ ]);
+ for(const line of workLines().slice(0,4)) {
+  assert.equal(line.classList.contains('clip'),false);assert.equal(line.querySelector('.clip'),null);
+  assert.equal(line.getAttribute('title'),null);assert.equal(line.getAttribute('data-tip'),null);
+ }
+ assert.equal($('engine-menu').querySelector('repo'),null);$('engine-menu').hidePopover();
+ run('window.innerWidth=390');$('filters').clientWidth=390;$('filters').bounds={width:390};
+ for(const id of ['language','theme'])$(id).bounds={width:28};
+ run('fitToolbar()');
+ for(const id of ['language','theme'])assert.ok($('toolbar-menu').contains($(id)));
+ assert.equal($('toolbar-menu').contains($('engine')),false);assert.ok($('filters').contains(workLabel()));
+ run('window.innerWidth=1400;resetToolbar()');$('filters').clientWidth=1400;$('filters').bounds={width:1400};
+ data.engine.projects=[{name:'Alpha',status:'running',observation:{}}];await refresh();
+ assert.equal(workLabel(),null);assert.equal(workLines().length,0);
+ data.engine.projects=[{name:'Alpha',status:'running',observation:{background:['card_sync','issue','retro','check','grade','wiki','goal_review','curate'].map(stage=>({stage}))}}];await refresh();show();
+ assert.deepEqual(workLines().map(n=>n.textContent),['회고 카드 동기화','Goal issue 사본','회고','착륙 확인','심판','사서','Goal 최종 검토','정리']);
+ $('engine-menu').hidePopover();
+ console.log('PASS background observation: state gating, ready switch waits, full escaped menu text, optional run/time, deduplicated header names/aria, phone folds language/theme but keeps engine');
+}
 data.engine.projects=[{name:'Broken <repo>',status:'unavailable',reason:'invalid config <value>'},{name:'Departing',status:'leaving',reason:'worker pending'}];
 await refresh();show();
 for(const text of ['Broken <repo>','맡지 못함','invalid config <value>','Departing','내보내는 중','worker pending'])assert.ok($('engine-menu').textContent.includes(text));
 assert.equal($('engine-menu').querySelectorAll('repo,value').length,0);
 $('engine-menu').hidePopover();
+data.engine.projects.push({name:'Alpha',status:'running',observation:{background:[{stage:'wiki',run:366}]}});
 data.engine.state='stopped';await refresh();
 for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
  if(action==='engine-stop'){Object.assign(data.engine,{state:'running',rebuild:ready});await refresh();}
  show();const button=item(action);assert.ok(button);run('menuHold=true');button.click();await flush();
  assert.equal($('engine-menu').matches(':popover-open'),false);
  assert.deepEqual(Array.from(run('menuPosts.at(-1)')),[path,null]);assert.equal(button.disabled,true);
- if(waiting){assert.equal($('engine').querySelector('.eng-label').textContent,waiting);show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
+ if(waiting){assert.equal($('engine').querySelector('.eng-label').textContent,waiting);assert.equal($('engine').querySelector('.eng-work'),null);show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
  run('menuRelease();menuHold=false');await flush();assert.equal(button.disabled,false);
  if(waiting)assert.equal(run('state.enginePending'),null);
 }

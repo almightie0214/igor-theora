@@ -119,7 +119,9 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 			continue
 		}
 		engine := consoleEngineView(ctx, source.Path)
+		consoleSwitchWaits(tasks, engine)
 		delete(engine, "touch_waits")
+		delete(engine, "switch_held")
 		d.Engines[source.ID] = engine
 		d.Execution[source.ID] = execution
 		source.Counts = consoleProjectCounts()

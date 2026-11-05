@@ -336,6 +336,9 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
   [{execution:{selected:true},status:'pending'},'실행 대기 · 선행 대기: dep'],
   [{execution:{},status:'pending'},'시작 대기 · 선행 대기: dep'],
   [{execution:{selected:true}},'실행 대기'],
+  [{execution:{selected:true},switch_wait:true},'엔진 교체 대기'],
+  [{switch_wait:true},'엔진 교체 대기'],
+  [{execution:{selected:true},status:'paused',pause_reason:'answer_wait',switch_wait:true},'답 대기'],
   [{execution:{}},'시작 대기']
  ]) {
   const t={...task,...patch}, hint=V.taskHint(t,rows), root=document.createElement('div');

@@ -8,7 +8,7 @@ html.app-window :is(#toolbar-right,#top-right){align-self:stretch}
 #filters{min-width:0;max-width:100%}
 #toolbar-left,#toolbar-right{display:flex;align-items:center;gap:8px;flex:none;min-width:0;white-space:nowrap}
 #toolbar-left{position:relative}
-#toolbar-right{margin-left:auto}
+#toolbar-right{margin-left:auto;flex:0 1 auto;min-width:min-content}
 #project-filter{width:140px;min-width:0}
 #search{width:240px;min-width:0}
 #counts{display:flex;align-items:center;gap:8px;flex:none;font-size:12px;color:var(--text-sub)}
@@ -18,14 +18,16 @@ html.app-window :is(#toolbar-right,#top-right){align-self:stretch}
 .count.blocked .dot{background:var(--p-dot-blocked-icon)}
 .count.running .dot{background:var(--p-dot-running-icon)}
 .count.pending .dot{background:var(--p-dot-pending-icon)}
-#top-right{display:flex;align-items:center;gap:4px;flex:none;flex-wrap:nowrap}
+#top-right{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:min-content;flex-wrap:nowrap}
 #language,#theme,#bell,#engine-actions{flex:0 0 auto}
 #engine-menu,#language-menu{position:fixed;inset:auto;margin:0;padding:4px;border:0;border-radius:var(--r-lg);background:var(--p-popover-bg);color:var(--p-popover-text);box-shadow:var(--shadow-pop);max-width:var(--surface-width);max-height:var(--menu-surface-limit);overflow:auto}
 #engine-menu:popover-open,#language-menu:popover-open{display:flex;flex-direction:column;gap:0}
 #engine-menu .btn,.row-menu .btn{min-height:28px;font-size:13px;justify-content:flex-start;padding:0 10px;border:0;border-radius:var(--r-md);background:transparent}
 #engine-menu .btn:hover,#engine-menu .btn:focus-visible,.row-menu .btn:hover,.row-menu .btn:focus-visible{background:var(--p-menu-hover-bg)}
 #engine-menu .btn:disabled,.row-menu .btn:disabled{color:var(--muted)}
-#engine{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;font-size:12px;white-space:nowrap}
+#engine{display:inline-grid;grid-auto-flow:column;grid-template-columns:6px max-content;grid-auto-columns:minmax(0,1fr);align-items:center;gap:6px;flex:0 1 auto;min-width:min-content;font-size:12px;white-space:nowrap}
+#engine .eng-work{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#engine-menu .menu-label{flex:none;white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;padding:4px 10px}
 .eng-dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 .eng-dot.running{background:var(--p-engine-on-icon)}
 .eng-dot.restarting{background:var(--p-engine-restart-icon)}

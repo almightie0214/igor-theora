@@ -44,17 +44,35 @@ function header(d) {
  paintInbox(d);
  if(state.projects.length)browseHeader();
 }
+function engineWorkName(stage) {
+ return stage==='wiki'?V.roleName('librarian'):({card_sync:t('회고 카드 동기화'),issue:t('Goal issue 사본'),build:t('빌드')}[stage]||V.stageName(stage));
+}
+function engineWorkItem(work,separator=' ') {
+ return work.task?work.task+' '+V.stageName(work.stage):engineWorkName(work.stage)+(work.run?separator+'run '+work.run:'');
+}
+function engineWorkLines(engine,projects) {
+ return projects.map(project=>{
+  const prefix=engine.projects.length>1?`<span data-user>${V.esc(project.name)} · </span>`:'';
+  const observation=project.observation||{};
+  const background=(observation.background||[]).map(work=>`<div class="menu-label">${prefix}<span>${V.esc(engineWorkItem(work,' · '))}${work.since?' · '+V.timeTag(work.since):''}</span></div>`).join('');
+  const waits=observation.switch_waits||[];
+  return background+(engine.rebuild?.stage==='ready' && waits.length?`<div class="menu-label">${prefix}<span>${V.esc(t('교체 대기 · {0} 기다리는 중',waits.map(work=>engineWorkItem(work)).join(', ')))}</span></div>`:'');
+ }).join('');
+}
 function engineMenu() {
  const engine=state.snapshot?.engine, waiting=!!state.enginePending;
+ const projects=engine?.state==='running' && !engine.restarting && !engine.error?(engine.projects||[]).filter(p=>p.status==='running'):[];
+ const names=waiting?'':[...new Set(projects.flatMap(p=>(p.observation?.background||[]).map(work=>engineWorkName(work.stage))))].join(', ');
+ const work=names?' · '+names:'';
  const status=waiting?(state.enginePending.action==='engine-start'?t('켜는 중…'):t('끄는 중…')):V.engineLabel(engine);
- $('engine').hidden=false;$('engine').setAttribute('aria-label',t('엔진 상태 · {0}',status));
+ $('engine').hidden=false;$('engine').setAttribute('aria-label',t('엔진 상태 · {0}',status+work));
  $('engine').title=engine?.error || (engine?`revision ${engine.revision} · UI ${engine.ui_revision} · restarts ${engine.restarts} · last exit ${engine.last_exit} · pid ${engine.pid||'—'}`:status);
- $('engine').innerHTML=`<span class="eng-dot ${engine?.restarting?'restarting':engine?.state||'stopped'}"></span><span class="eng-label">${V.esc(status)}</span>`;
+ $('engine').innerHTML=`<span class="eng-dot ${engine?.restarting?'restarting':engine?.state||'stopped'}"></span><span class="eng-label">${V.esc(status)}</span>${names?`<span class="eng-work">${V.esc('· '+names)}</span>`:''}`;
  const stopped=engine?.state==='stopped', action=stopped?'engine-start':'engine-stop';
  const title=stopped?t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.'):t('엔진 끄기');
  const controls=engine?.error?V.esc(t('상태 확인 불가')):V.actionButton(waiting?status:stopped?t('엔진 켜기'):t('엔진 끄기'),action,`role="menuitem" class="btn${stopped?'':' menu-danger'}" title="${V.esc(title)}" ${waiting?'disabled aria-busy="true"':''}`);
  const issues=(engine?.projects||[]).filter(p=>p.status!=='running').map(p=>`<div class="menu-label"><span data-user>${V.esc(p.name)}</span> · ${V.esc(p.status==='leaving'?t('내보내는 중'):t('맡지 못함'))}<br><span data-user>${V.esc(p.reason||'')}</span></div>`).join('');
- const html=controls+issues+'<div class="menu-sep" role="separator"></div>'+V.actionButton(t('UI 재시작'),'ui-restart','role="menuitem" class="btn"');
+ const html=controls+engineWorkLines(engine,projects)+issues+'<div class="menu-sep" role="separator"></div>'+V.actionButton(t('UI 재시작'),'ui-restart','role="menuitem" class="btn"');
  if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;
 }
 $('engine').onclick=()=>{
