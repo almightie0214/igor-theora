@@ -49,6 +49,32 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 - Store commit 알림(`store.SetCommitNotifier`)을 `changeHub`(`change_hub.go`)가 받아 같은 프로세스의 콘솔에는 바로, 다른 프로세스에는 주소 파일을 통해 전달한다.
 - 그 밖: 트레이(`tray.go`)·앱 창(`app_window*.go`, Windows 전용)·알림 push(`push_*.go`)·gh 인증 확인(`ghAuthStatus`)이 있다.
 
+## 앱 창 (`theora window`)
+
+앱 창은 콘솔(`127.0.0.1:7470`)을 WebView2로 보여 주는 별도 프로세스다. 책임은 두 파일로 나뉜다.
+
+- `cmd/theora/app_window.go`(모든 플랫폼): 이동 대상 판정(`appWindowTarget`), 콘솔이 보내는 창 명령 검증(`appWindowCommand`: `titlebar`·`minimize`·`maximize`·`close`만 허용), 틀 바꾸기 판단 `windowFrameChange`와 `SetWindowPos` 플래그 상수.
+- `cmd/theora/app_window_windows.go`(Windows 전용): Win32·WebView2 호출을 쥔 `appWindowHost`. 같은 클래스의 창이 이미 있으면 `appWindowRun`이 새 창을 만들지 않고 `foreground`로 그 창을 앞으로 꺼낸 뒤 끝난다(실패하면 작업 표시줄 깜빡임).
+
+### 틀 바꾸기는 창을 활성화하지 않는다
+
+창 틀은 두 경로에서 바뀐다. 콘솔 안 주소로 이동을 시작하면 `navigation`이 `windowFrame(false)`(기본 틀)를, 페이지가 보낸 `titlebar` 메시지를 받은 `webMessage`가 `windowFrame(true)`(자체 제목줄)를 부른다. 둘 다 `windowFrame`을 거치고, `windowFrame`은 `windowFrameChange(&h.titlebar, titlebar, setPos)` 하나만 부른다. `setPos`는 실제 `SetWindowPos(h.window, 0,0,0,0,0, flags)` 한 줄이다.
+
+`windowFrameChange`의 규칙은 다음과 같다.
+
+- 상태(`*current`)가 원하는 값과 같으면 아무것도 부르지 않는다.
+- 다르면 상태를 먼저 바꾸고(`WM_NCCALCSIZE`가 새 상태를 보게 하려는 것) `windowPosNoSize|NoMove|NoZOrder|NoActivate|FrameChanged`(`0x37`)로 `setPos`를 부른다. 실패하면 상태를 되돌리고 오류를 낸다.
+
+**왜 `NoActivate`인가.** 설계 자료는 이전 플래그(`0x27`)에 `SWP_NOACTIVATE`가 없어 이 호출이 창을 활성화했고, 그래서 엔진 교체로 UI가 바뀌어 콘솔이 `ui_page` 변경을 보고 페이지를 다시 불렀을 때(`location.reload()`) Theora 창이 앞으로 튀어나왔다고 **추정**한다. 감시 기록에 `navigation`·`titlebar` 호출 시각이 없어 호출과 앞으로 나옴을 하나씩 짝짓지는 못했다. 플래그를 공통 파일의 한 함수와 상수에 두는 것은 Windows가 아닌 빌드에서도 테스트가 컴파일되고, production 경로가 테스트가 확인하는 경로와 같게 하려는 것이다.
+
+의도된 활성화·표시 호출은 그대로다: 창을 처음 만들 때의 `ShowWindow(5)`, 다시 열 때의 `foreground`, 최소화·최대화 버튼의 `ShowWindow(6/3/9)`. 틀 바뀜 자체(이동 중 기본 틀 → 콘솔이 뜨면 자체 제목줄)도 바뀌지 않았다.
+
+### 테스트와 아직 확인하지 못한 것
+
+`cmd/theora/app_window_test.go`의 `TestAppWindow` 하위 테스트 `frame changes`(`checkWindowFrameChanges`)가 기록하는 `setPos`로 `windowFrameChange`를 부른다. 상태가 바뀌면 플래그 `0x37`로 정확히 한 번 부르고 호출 중 상태가 이미 새 값인지, 같으면 부르지 않는지, `setPos` 실패 시 상태가 되돌아가는지 확인한다. 실제 창을 띄우는 자동 테스트는 두지 않는다. 그 창이 사용자 창의 포커스를 흔들기 때문이다.
+
+실제 창에서 재로드 때 앞으로 나오지 않는지는 이 위키를 쓴 시점에 확인한 기록이 없다. 수정 코드는 UI가 아니라 `theora window` 프로세스에 있어 UI 교체(`ui`만 다시 뜸)로는 창 프로세스가 바뀌지 않는다. 그래서 설계는 사용자가 기존 창을 닫고 다시 연 뒤, 다음 UI 교체로 재로드가 실제로 일어날 때 관찰하도록 정했다. 재로드가 없었으면 판정하지 않는다. 콘솔 쪽 재로드는 `cmd/theora/console/console.js.d/70-screen.js`가 스냅샷의 `engine.ui_page`가 처음 값과 달라지면 `location.reload()`를 부르는 것이며, `ui_page`는 `cmd/theora/console/assets.go`가 화면 파일의 경로와 내용으로 해시한 값이다. 콘솔 전체는 [[콘솔]]을 본다.
+
 ## 테스트
 
 CLI·host의 계약 테스트는 임시 HOME·임시 포트를 쓰고 운영 엔진·DB·자격을 건드리지 않는다(`docs/core/DESIGN.md` §14). 폴더 구조의 책임은 [[패키지-지도]]를 본다.
