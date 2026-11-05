@@ -38,21 +38,17 @@ func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, run
 const screenRunsSQL = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,
  COALESCE(r.worktree,''),COALESCE(r.progress,''),
  CASE WHEN r.stage='gate' AND json_valid(r.result) THEN json_object('affected',json_extract(r.result,'$.affected')) ELSE '' END,
- ` + taskLogModelSQL + ` FROM runs r`
-const screenRunsByIDSQL = screenRunsSQL + ` WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id`
+ ` + taskLogModelSQL + ` FROM runs r
+ WHERE r.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM runs WHERE id>?) ORDER BY r.id`
 
-// Nil IDs selects every header so the UI can discover runs created or finished without an event.
-func (s *Store) ScreenRuns(ctx context.Context, ids []int64) ([]Run, error) {
-	query := screenRunsSQL + ` ORDER BY r.id`
-	var args []any
-	if ids != nil {
-		data, err := json.Marshal(ids)
-		if err != nil {
-			return nil, err
-		}
-		query, args = screenRunsByIDSQL, []any{string(data)}
+// Finished run headers never change, and IDs increase without deletion. Readers only
+// need previous running/event runs and IDs after their maximum; nil, 0 reads all.
+func (s *Store) ScreenRuns(ctx context.Context, ids []int64, after int64) ([]Run, error) {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, screenRunsSQL, string(data), after)
 	if err != nil {
 		return nil, fmt.Errorf("query screen runs: %w", err)
 	}

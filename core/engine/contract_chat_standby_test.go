@@ -195,7 +195,7 @@ func waitStandbyTurn(t *testing.T, f *fixture, turn store.DesignTurn, stopped bo
 	// The worker's completion wake follows its durable turn and run writes.
 	for {
 		row := readDesignTurn(t, f, turn)
-		runs, err := f.db.ScreenRuns(f.waitCtx, []int64{row.RunID})
+		runs, err := f.db.ScreenRuns(f.waitCtx, []int64{row.RunID}, 1<<63-1)
 		if err != nil {
 			t.Fatal(err)
 		}

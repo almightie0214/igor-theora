@@ -119,15 +119,12 @@ func (e *Engine) attemptReviewAssets(ctx context.Context, runs []store.Run) ([]r
 }
 
 func (e *Engine) joinedAssetLanes(ctx context.Context, run store.Run) (map[int64]bool, error) {
-	events, err := e.deps.Store.Events(ctx, run.ID)
+	events, err := e.deps.Store.Events(ctx, run.ID, agent.ToolResult)
 	if err != nil {
 		return nil, err
 	}
 	joined := make(map[int64]bool)
 	for _, event := range events {
-		if event.Kind != agent.ToolResult {
-			continue
-		}
 		var item struct {
 			Name   string `json:"name"`
 			Output string `json:"output"`
@@ -150,14 +147,11 @@ func (e *Engine) joinedAssetLanes(ctx context.Context, run store.Run) (map[int64
 }
 
 func (e *Engine) reviewAssetNotes(ctx context.Context, run store.Run, owner int64, assets []reviewAsset) ([]reviewAsset, error) {
-	events, err := e.deps.Store.Events(ctx, run.ID)
+	events, err := e.deps.Store.Events(ctx, run.ID, "note")
 	if err != nil {
 		return nil, err
 	}
 	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
 		var note struct {
 			Asset *reviewAsset `json:"asset_candidate"`
 		}

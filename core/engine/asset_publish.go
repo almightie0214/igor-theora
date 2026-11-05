@@ -144,7 +144,7 @@ func assetCompletionMatches(runs []store.Run, runID int64, candidate, commit str
 }
 
 func (e *Engine) writeAssetRequest(ctx context.Context, runID int64, request assetRequest) error {
-	events, err := e.deps.Store.Events(ctx, runID)
+	events, err := e.deps.Store.Events(ctx, runID, "note")
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (e *Engine) writeAssetRequest(ctx context.Context, runID int64, request ass
 		var note struct {
 			Request *assetRequest `json:"asset_request"`
 		}
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Request != nil {
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Request != nil {
 			if *note.Request != request {
 				return errors.New("asset request changed")
 			}

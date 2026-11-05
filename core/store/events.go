@@ -118,16 +118,16 @@ func (s *Store) AppendEvent(ctx context.Context, runID int64, kind, payload stri
 	return nil
 }
 
-func (s *Store) Events(ctx context.Context, runID int64) ([]Event, error) {
-	return s.events(ctx, runID, "")
-}
-
-func (s *Store) NoteEvents(ctx context.Context, runID int64) ([]Event, error) {
-	return s.events(ctx, runID, " AND kind='note'")
-}
-
-func (s *Store) events(ctx context.Context, runID int64, filter string) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT seq,run_id,at,kind,payload FROM events WHERE run_id=?"+filter+" ORDER BY seq", runID)
+func (s *Store) Events(ctx context.Context, runID int64, kinds ...string) ([]Event, error) {
+	query := "SELECT seq,run_id,at,kind,payload FROM events WHERE run_id=?"
+	args := []any{runID}
+	if len(kinds) > 0 {
+		query += " AND kind IN (" + placeholders(len(kinds)) + ")"
+		for _, kind := range kinds {
+			args = append(args, kind)
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY seq", args...)
 	if err != nil {
 		return nil, fmt.Errorf("query events: %w", err)
 	}

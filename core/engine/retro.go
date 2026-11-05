@@ -25,25 +25,23 @@ type retroResult struct {
 	Metrics store.Metrics `json:"metrics"`
 }
 
-func (e *Engine) retroHistory(ctx context.Context) ([]RetroRun, []store.Run, error) {
-	runs, err := e.deps.Store.Runs(ctx, retroRef(), nil)
+func RetroHistory(ctx context.Context, s *store.Store) ([]RetroRun, []store.Run, error) {
+	runs, err := s.Runs(ctx, retroRef(), nil)
 	if err != nil {
 		return nil, nil, err
 	}
 	var history []RetroRun
 	for _, run := range runs {
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := s.Events(ctx, run.ID, "note")
 		if err != nil {
 			return nil, nil, err
 		}
 		var trigger RetroTrigger
 		for _, event := range events {
-			if event.Kind == "note" {
-				var note RetroTrigger
-				if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Trigger != "" {
-					trigger = note
-					break
-				}
+			var note RetroTrigger
+			if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Trigger != "" {
+				trigger = note
+				break
 			}
 		}
 		history = append(history, RetroRun{Started: run.StartedAt, Finished: run.FinishedAt, Status: run.Status, Trigger: trigger})
@@ -55,7 +53,7 @@ func (e *Engine) planRetroWake(ctx context.Context) error {
 	s := e.settings()
 	var next time.Time
 	if s.Roles.Retro.Provider != "" && s.Retro.Every != "off" {
-		history, _, err := e.retroHistory(ctx)
+		history, _, err := RetroHistory(ctx, e.deps.Store)
 		if err != nil {
 			return err
 		}

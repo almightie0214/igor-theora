@@ -150,24 +150,24 @@ func checkScreenRunsHeaders(t *testing.T) {
 	reader, writer, _, a, b := newTaskLogPair(t)
 	ctx := t.Context()
 	seedScreenRunModels(t, reader, writer, a, b)
-	all, err := reader.ScreenRuns(ctx, nil)
+	all, err := reader.ScreenRuns(ctx, nil, 0)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("%+v %v", all, err)
 	}
 	if all[0].ID != a || all[1].ID != b || all[0].Status != "running" || all[1].Status != "succeeded" || strings.Contains(all[1].Result, "SECRET") || all[0].Model != "codex/last" || all[1].Model != "codex/last" {
 		t.Fatal(all)
 	}
-	checkScreenRunSelection(t, reader, all[1])
-	plan := humanQuestionPlan(t, reader.db, screenRunsByIDSQL, "[1,2]")
+	checkScreenRunSelection(t, reader, all)
+	plan := humanQuestionPlan(t, reader.db, screenRunsSQL, "[1,2]", a)
 	t.Log(plan)
-	if !strings.Contains(plan, "SEARCH r USING INTEGER PRIMARY KEY (rowid=?)") || strings.Contains(plan, "SCAN r") {
+	if !strings.Contains(plan, "SEARCH r USING INTEGER PRIMARY KEY (rowid=?)") || !strings.Contains(plan, "SEARCH runs USING INTEGER PRIMARY KEY (rowid>?)") || strings.Contains(plan, "SCAN r") {
 		t.Fatal("specified runs must use primary-key lookups:\n" + plan)
 	}
 }
 
 func seedScreenRunModels(t *testing.T, reader, writer *Store, a, b int64) {
 	ctx := t.Context()
-	initial, err := reader.ScreenRuns(ctx, []int64{a})
+	initial, err := reader.ScreenRuns(ctx, []int64{a}, b)
 	if err != nil || len(initial) != 1 || initial[0].Model != "" {
 		t.Fatalf("before response: %+v %v", initial, err)
 	}
@@ -187,19 +187,31 @@ func seedScreenRunModels(t *testing.T, reader, writer *Store, a, b int64) {
 	}
 }
 
-func checkScreenRunSelection(t *testing.T, reader *Store, run Run) {
+func checkScreenRunSelection(t *testing.T, reader *Store, all []Run) {
 	ctx := t.Context()
-	selected, err := reader.ScreenRuns(ctx, []int64{run.ID, run.ID, 99999})
-	if err != nil || len(selected) != 1 || !reflect.DeepEqual(selected[0], run) {
-		t.Fatalf("%+v %v", selected, err)
-	}
-	empty, err := reader.ScreenRuns(ctx, []int64{})
-	if err != nil || len(empty) != 0 {
-		t.Fatalf("%+v %v", empty, err)
+	a, b := all[0], all[1]
+	for _, tc := range []struct {
+		name  string
+		ids   []int64
+		after int64
+		want  []Run
+	}{
+		{"all", nil, 0, all},
+		{"ids only", []int64{b.ID, b.ID, 99999}, b.ID, []Run{b}},
+		{"after only", nil, a.ID, []Run{b}},
+		{"both", []int64{a.ID, b.ID}, a.ID, all},
+		{"empty", []int64{}, b.ID, []Run{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			selected, err := reader.ScreenRuns(ctx, tc.ids, tc.after)
+			if err != nil || !reflect.DeepEqual(selected, tc.want) {
+				t.Fatalf("runs=%+v err=%v; want %+v", selected, err, tc.want)
+			}
+		})
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := reader.ScreenRuns(canceled, nil); err == nil {
+	if _, err := reader.ScreenRuns(canceled, nil, 0); err == nil {
 		t.Fatal("canceled run read succeeded")
 	}
 }

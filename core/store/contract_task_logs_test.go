@@ -161,39 +161,56 @@ func checkRunNotes(t *testing.T) {
 		{a, "model_request", `{}`},
 		{b, "note", `{"message":"other run"}`},
 		{a, "note", `{"message":"later"}`},
+		{a, "tool_result", `{"output":"first"}`},
+		{a, "model_response", `{}`},
+		{a, "tool_result", `{"output":"last"}`},
 	} {
 		if err := writer.AppendEvent(ctx, row.run, row.kind, row.payload, at); err != nil {
 			t.Fatal(err)
 		}
 	}
 	all, err := reader.Events(ctx, a)
-	if err != nil || len(all) != 3 || all[1].Kind != "model_request" {
+	if err != nil || len(all) != 6 || all[1].Kind != "model_request" {
 		t.Fatalf("full events changed: %+v %v", all, err)
 	}
-	// A non-note row must not even reach the event decoder.
-	if _, err := writer.db.ExecContext(ctx, `UPDATE events SET at='invalid' WHERE run_id=? AND kind<>'note'`, a); err != nil {
+	// Rows outside the requested kinds must not even reach the event decoder.
+	if _, err := writer.db.ExecContext(ctx, `UPDATE events SET at='invalid' WHERE run_id=? AND kind NOT IN ('note','tool_result')`, a); err != nil {
 		t.Fatal(err)
 	}
-	notes, err := reader.NoteEvents(ctx, a)
-	want := []Event{
+	notes := []Event{
 		{Seq: 1, RunID: a, At: at.Add(-time.Hour), Kind: "note", Payload: `{"message":"before"}`},
 		{Seq: 5, RunID: a, At: at, Kind: "note", Payload: `{"message":"later"}`},
 	}
-	if err != nil || !reflect.DeepEqual(notes, want) {
-		t.Fatalf("notes: %+v %v; want %+v", notes, err, want)
-	}
-	if notes, err := reader.NoteEvents(ctx, 99999); err != nil || len(notes) != 0 {
-		t.Fatalf("absent run: %+v %v", notes, err)
+	twoKinds := append(notes,
+		Event{Seq: 6, RunID: a, At: at, Kind: "tool_result", Payload: `{"output":"first"}`},
+		Event{Seq: 8, RunID: a, At: at, Kind: "tool_result", Payload: `{"output":"last"}`})
+	for _, tc := range []struct {
+		name  string
+		run   int64
+		kinds []string
+		want  []Event
+	}{
+		{"notes", a, []string{"note"}, notes},
+		{"two kinds in seq order", a, []string{"tool_result", "note"}, twoKinds},
+		{"literal kind binding", a, []string{`note') OR 1=1 --`}, nil},
+		{"absent run", 99999, []string{"note"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events, err := reader.Events(ctx, tc.run, tc.kinds...)
+			if err != nil || !reflect.DeepEqual(events, tc.want) {
+				t.Fatalf("events: %+v %v; want %+v", events, err, tc.want)
+			}
+		})
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := reader.NoteEvents(canceled, a); !errors.Is(err, context.Canceled) {
+	if _, err := reader.Events(canceled, a, "note"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled notes: %v", err)
 	}
 	if _, err := writer.db.ExecContext(ctx, `UPDATE events SET at='invalid' WHERE seq=5`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reader.NoteEvents(ctx, a); err == nil {
+	if _, err := reader.Events(ctx, a, "note"); err == nil {
 		t.Fatal("invalid note timestamp was ignored")
 	}
 }

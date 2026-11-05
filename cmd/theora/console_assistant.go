@@ -28,7 +28,7 @@ func assistantTurnFields(ctx context.Context, s *store.Store, project string, ro
 	run := row["run_id"].(int64)
 	read, ok := runs[run]
 	if !ok {
-		events, err := s.NoteEvents(ctx, run)
+		events, err := s.Events(ctx, run, "note")
 		if err != nil {
 			return err
 		}
@@ -58,9 +58,6 @@ func assistantTurnNotes(events []store.Event, active bool, row consoleRow) error
 	asks, blocked := []consoleRow{}, []json.RawMessage{}
 	decisions := map[int64]string{}
 	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
 		var note struct {
 			Ask      *store.AssistantAsk `json:"assistant_ask"`
 			Decision *struct {

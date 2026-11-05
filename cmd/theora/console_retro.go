@@ -61,30 +61,6 @@ func consoleRetroInbox(d *consoleData, project, repo string) error {
 	return nil
 }
 
-func consoleRetroHistory(ctx context.Context, s *store.Store) ([]engine.RetroRun, []store.Run, error) {
-	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: store.RetroGoal, ID: store.RetroTask}, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	history := []engine.RetroRun{}
-	for _, run := range runs {
-		events, err := s.NoteEvents(ctx, run.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		var trigger engine.RetroTrigger
-		for _, event := range events {
-			var note engine.RetroTrigger
-			if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Trigger != "" {
-				trigger = note
-				break
-			}
-		}
-		history = append(history, engine.RetroRun{Started: run.StartedAt, Finished: run.FinishedAt, Status: run.Status, Trigger: trigger})
-	}
-	return history, runs, nil
-}
-
 func consoleSettingsView(ctx context.Context, s *store.Store, project string, now time.Time, profiles bool) (consoleRow, error) {
 	if profiles {
 		refreshProfiles(ctx, project, accountProfileURLs)
@@ -98,7 +74,7 @@ func consoleSettingsView(ctx context.Context, s *store.Store, project string, no
 }
 
 func consoleRetroSettings(ctx context.Context, s *store.Store, retro config.Retro, configured bool, now time.Time) (consoleRow, error) {
-	history, runs, err := consoleRetroHistory(ctx, s)
+	history, runs, err := engine.RetroHistory(ctx, s)
 	if err != nil {
 		return nil, err
 	}

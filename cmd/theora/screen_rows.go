@@ -388,17 +388,25 @@ func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (con
 }
 
 func screenReadRuns(ctx context.Context, s *store.Store, last screenView, events []store.Event, tables []string) ([]store.Run, error) {
-	if last.data == nil || tables == nil || slices.Contains(tables, "runs") {
-		return s.ScreenRuns(ctx, nil)
+	if last.data == nil || len(tables) == 0 {
+		return s.ScreenRuns(ctx, nil, 0)
 	}
-	if len(events) == 0 {
+	changed := slices.Contains(tables, "runs")
+	if !changed && len(events) == 0 {
 		return last.runs, nil
 	}
 	ids := []int64{}
 	for _, event := range events {
 		ids = append(ids, event.RunID)
 	}
-	runs, err := s.ScreenRuns(ctx, ids)
+	var after int64
+	for _, run := range last.runs {
+		after = max(after, run.ID)
+		if changed && run.Status == "running" {
+			ids = append(ids, run.ID)
+		}
+	}
+	runs, err := s.ScreenRuns(ctx, ids, after)
 	if err != nil {
 		return nil, err
 	}
