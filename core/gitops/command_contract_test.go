@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func checkGitEnvironment(t *testing.T) {
@@ -100,7 +101,7 @@ func TestGitConcurrency(t *testing.T) {
 	defer cancel()
 	if deadline, ok := t.Deadline(); ok {
 		var stop context.CancelFunc
-		ctx, stop = context.WithDeadline(ctx, deadline)
+		ctx, stop = context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/10))
 		defer stop()
 	}
 	var lock repoLock

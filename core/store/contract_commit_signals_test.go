@@ -43,12 +43,7 @@ func TestCommitSignals(t *testing.T) {
 		}
 	})
 	commitNoticeChanges(t, s)
-	ctx, cancel := context.WithCancel(context.Background())
-	if deadline, ok := t.Deadline(); ok {
-		cancel()
-		ctx, cancel = context.WithDeadline(context.Background(), deadline)
-	}
-	defer cancel()
+	ctx := contractContext(t)
 	select {
 	case tables := <-notices:
 		if !reflect.DeepEqual(tables, []string{"tasks"}) {

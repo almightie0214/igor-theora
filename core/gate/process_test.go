@@ -443,6 +443,7 @@ func TestGateProcess(t *testing.T) {
 }
 
 func checkPipeOutput(t *testing.T) {
+	t.Helper()
 	t.Setenv("PIPE_VALUE", "parent")
 	t.Setenv("SECRET", "host-secret")
 	t.Setenv("PARENT_ONLY", "not-supplied")
@@ -492,6 +493,7 @@ func checkPipeOutput(t *testing.T) {
 }
 
 func checkPipeRoundTrip(t *testing.T, stdin io.Writer, stdout io.Reader, message, want string) {
+	t.Helper()
 	if _, err := fmt.Fprintln(stdin, message); err != nil {
 		t.Fatal(err)
 	}
@@ -517,6 +519,7 @@ func checkPipeInvalid(t *testing.T) {
 }
 
 func checkPipeTree(t *testing.T, mode string) {
+	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -542,7 +545,7 @@ func checkPipeTree(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if deadline, ok := t.Deadline(); ok {
+	if deadline, ok := contractDeadline(t); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
@@ -572,6 +575,7 @@ func checkPipeTree(t *testing.T, mode string) {
 }
 
 func checkBackgroundOutput(t *testing.T) {
+	t.Helper()
 	t.Setenv("SECRET", "host-secret")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "input"), []byte("cwd"), 0600); err != nil {
@@ -599,6 +603,7 @@ func checkBackgroundOutput(t *testing.T) {
 }
 
 func checkBackgroundTree(t *testing.T, mode string) {
+	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -622,7 +627,7 @@ func checkBackgroundTree(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if deadline, ok := t.Deadline(); ok {
+	if deadline, ok := contractDeadline(t); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
@@ -656,6 +661,7 @@ func checkBackgroundTree(t *testing.T, mode string) {
 }
 
 func checkDesktopStop(t *testing.T) {
+	t.Helper()
 	checkDesktopGrandchild(t, "open-tree", nil)
 	// A still-running launcher proves collection only if Wait reports its killed exit.
 	checkDesktopGrandchild(t, "hold-tree", errLauncherKilled)
@@ -665,24 +671,28 @@ func checkDesktopStop(t *testing.T) {
 var errLauncherKilled = errors.New("launcher not collected")
 
 func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := processContext(t)
 	defer cancel()
+	end := context.AfterFunc(ctx, func() { listener.Close() })
+	defer end()
 	argv := childArgs(mode, listener.Addr().String())
 	stop, err := StartDesktop(ctx, argv[0], argv[1:])
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer stop()
 	conn, err := listener.Accept()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if deadline, ok := t.Deadline(); ok {
+	if deadline, ok := contractDeadline(t); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
@@ -690,6 +700,9 @@ func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
 	// The grandchild outlives its parent, so only group termination can end it.
 	if err := stop(); (err != nil) != (wantExit != nil) {
 		t.Fatalf("%s: stop = %v; want exit error %v", mode, err, wantExit != nil)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("test deadline reached waiting for desktop stop: %v", ctx.Err())
 	}
 	checkDisconnected(t, conn)
 	// The handle is released, so Cancel must not reach it.
@@ -700,6 +713,7 @@ func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
 }
 
 func checkProcessTree(t *testing.T, mode string) {
+	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -723,26 +737,28 @@ func checkProcessTree(t *testing.T, mode string) {
 	}
 	done := make(chan error, 1)
 	go func() {
+		defer close(done)
 		_, err := RunCommand(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), opts)
 		done <- err
 		listener.Close()
 	}()
+	defer func() { cancel(); <-done }()
 	conn, err := listener.Accept()
 	if err != nil {
 		cancel()
 		t.Fatal(errors.Join(err, <-done))
 	}
 	defer conn.Close()
-	if deadline, ok := t.Deadline(); ok {
+	if deadline, ok := contractDeadline(t); ok {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if mode == "idle" {
 		// Expire only after the descendant connects, regardless of process startup speed.
-		<-clock.calls
+		awaitSignal(t, ctx, clock.calls, "idle timer setup")
 		clock.advance(opts.IdleTimeout)
-		(<-clock.wakes)()
+		awaitSignal(t, ctx, clock.wakes, "idle timer wake")()
 	}
 	if mode == "cancel" {
 		cancel()
@@ -750,6 +766,9 @@ func checkProcessTree(t *testing.T, mode string) {
 	err = <-done
 	want := error(context.Canceled)
 	if mode == "deadline" || mode == "idle" {
+		if ctx.Err() != nil {
+			t.Fatalf("test deadline reached waiting for %s process termination: %v", mode, ctx.Err())
+		}
 		want = context.DeadlineExceeded
 	}
 	if mode == "open-output" {
@@ -762,6 +781,7 @@ func checkProcessTree(t *testing.T, mode string) {
 }
 
 func checkDisconnected(t *testing.T, conn net.Conn) {
+	t.Helper()
 	// A socket EOF is the descendant disconnecting, not its parent exiting.
 	data, err := io.ReadAll(conn)
 	if err != nil {
@@ -822,6 +842,7 @@ func TestGateCommandIdle(t *testing.T) {
 }
 
 func checkIdleCommand(t *testing.T, mode string) {
+	t.Helper()
 	ctx, cancel := processContext(t)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -835,18 +856,20 @@ func checkIdleCommand(t *testing.T, mode string) {
 	done := make(chan error, 1)
 	dir := t.TempDir()
 	go func() {
+		defer close(done)
 		_, err := RunCommand(ctx, dir, childArgs("idle", listener.Addr().String()), Options{IdleTimeout: 10 * time.Second, Clock: clock, OutputLimit: 1})
 		done <- err
 		listener.Close()
 	}()
+	defer func() { cancel(); <-done }()
 	conn, err := listener.Accept()
 	if err != nil {
 		cancel()
 		t.Fatal(errors.Join(err, <-done))
 	}
 	defer conn.Close()
-	<-clock.calls
-	fire := <-clock.wakes
+	awaitSignal(t, ctx, clock.calls, "idle timer setup")
+	fire := awaitSignal(t, ctx, clock.wakes, "idle timer wake")
 	for len(clock.reads) > 0 {
 		<-clock.reads
 	}
@@ -867,7 +890,7 @@ func checkIdleCommand(t *testing.T, mode string) {
 	default:
 		t.Fatal("command returned before timer joined")
 	}
-	checkIdleResult(t, mode, err)
+	checkIdleResult(t, ctx, mode, err)
 }
 
 func checkTaskEnvironment(t *testing.T) {

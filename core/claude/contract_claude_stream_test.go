@@ -120,7 +120,7 @@ func checkClaudeStreamObserver(t *testing.T) {
 	ctx := t.Context()
 	if deadline, ok := t.Deadline(); ok {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, deadline)
+		ctx, cancel = context.WithDeadline(ctx, deadline.Add(-time.Until(deadline)/10))
 		defer cancel()
 	}
 	got, err := client.Complete(ctx, codex.Request{Model: "configured-model", Observer: func(event codex.StreamEvent) error {

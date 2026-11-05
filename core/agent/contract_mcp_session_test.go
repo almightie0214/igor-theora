@@ -468,6 +468,7 @@ func mcpListFailureServer() *mcp.Server {
 func checkMCPTaskRun(t *testing.T) {
 	for _, role := range []string{"implementer", "lane", "reviewer"} {
 		t.Run(role, func(t *testing.T) {
+			ctx := loopContext(t)
 			actualRole := role
 			if role == "lane" {
 				actualRole = "implementer"
@@ -524,7 +525,7 @@ func checkMCPTaskRun(t *testing.T) {
 				})
 				return session, states
 			}
-			result, err := runMCP(t.Context(), spec, opened)
+			result, err := runMCP(ctx, spec, opened)
 			if err != nil || result.Kind != roleEnd(actualRole).Name || len(provider.requests) != 2 {
 				t.Fatal(result.Kind, err)
 			}
@@ -545,8 +546,8 @@ func checkMCPTaskRun(t *testing.T) {
 			go func() { done <- remote.Wait() }()
 			select {
 			case <-done:
-			case <-t.Context().Done():
-				t.Fatal("server remained connected after run")
+			case <-ctx.Done():
+				t.Fatal("server remained connected after run", ctx.Err())
 			}
 		})
 	}
@@ -585,6 +586,7 @@ func checkMCPStartFailure(t *testing.T) {
 }
 
 func checkMCPCheckerRun(t *testing.T) {
+	ctx := loopContext(t)
 	const origin = "http://127.0.0.1:4321"
 	spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__write", `{"reason":42}`)), response(call("submit_check", `{"items":[]}`)))
 	spec.MCPScope = MCPScope{Serve: origin, Required: "{serve}"}
@@ -614,7 +616,7 @@ func checkMCPCheckerRun(t *testing.T) {
 		})
 		return session, states
 	}
-	result, err := runMCP(t.Context(), spec, open)
+	result, err := runMCP(ctx, spec, open)
 	if err != nil || result.Kind != "submit_check" || len(provider.requests) != 2 || input != `{"reason":42}` {
 		t.Fatal(result.Kind, input, err)
 	}
@@ -628,8 +630,8 @@ func checkMCPCheckerRun(t *testing.T) {
 	go func() { done <- peer.Wait() }()
 	select {
 	case <-done:
-	case <-t.Context().Done():
-		t.Fatal("checker MCP peer remained connected")
+	case <-ctx.Done():
+		t.Fatal("checker MCP peer remained connected", ctx.Err())
 	}
 }
 

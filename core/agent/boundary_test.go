@@ -18,6 +18,33 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func contractDeadline(t *testing.T) (time.Time, bool) {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if ok {
+		deadline = deadline.Add(-time.Until(deadline) / 10)
+	}
+	return deadline, ok
+}
+
+func awaitSignal[T any](t *testing.T, ch <-chan T, waitingFor string) T {
+	t.Helper()
+	var timeout <-chan time.Time
+	if deadline, ok := contractDeadline(t); ok {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	select {
+	case value := <-ch:
+		return value
+	case <-timeout:
+		t.Fatalf("timeout waiting for %s", waitingFor)
+		var zero T
+		return zero
+	}
+}
+
 func TestPathBoundary(t *testing.T) {
 	t.Parallel()
 	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
@@ -243,12 +270,7 @@ func checkMCPCommandProcess(t *testing.T) {
 }
 
 func checkMCPCommandProcessCase(t *testing.T, failure string) {
-	ctx := t.Context()
-	if deadline, ok := t.Deadline(); ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, deadline)
-		defer cancel()
-	}
+	ctx := loopContext(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -271,7 +293,7 @@ func checkMCPCommandProcessCase(t *testing.T, failure string) {
 		err              error
 	}
 	ready := make(chan signals, 1)
-	deadline, _ := t.Deadline()
+	deadline, _ := ctx.Deadline()
 	go func() {
 		launcher, server, err := mcpCommandSignals(listener, deadline)
 		ready <- signals{launcher, server, err}
@@ -376,6 +398,7 @@ func mcpSendReady(conn net.Conn) error {
 }
 
 func checkMCPCommandDisconnected(t *testing.T, conn net.Conn) {
+	t.Helper()
 	data, err := io.ReadAll(conn)
 	if err != nil {
 		var network net.Error
@@ -389,6 +412,7 @@ func checkMCPCommandDisconnected(t *testing.T, conn net.Conn) {
 }
 
 func checkMCPCommandClose(t *testing.T, ctx context.Context, session *MCPSession) {
+	t.Helper()
 	if got := session.Call(ctx, "mcp__srv__alive", `{}`); got != "alive" {
 		t.Fatalf("grandchild did not answer after launcher exit: %q", got)
 	}

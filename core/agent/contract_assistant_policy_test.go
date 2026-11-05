@@ -498,7 +498,7 @@ func assistantReviewCleanAllow(t *testing.T) {
 			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
 			l.spec.Sink = events.sink
 			assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "external fact")
-			if out := <-calls; out != "send" {
+			if out := awaitSignal(t, calls, "clean allowed MCP send"); out != "send" {
 				t.Fatal(out)
 			}
 			want := map[bool]int{false: 0, true: 1}[tainted]
@@ -527,12 +527,12 @@ func assistantReviewTaintedSend(t *testing.T) {
 	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
 	l.spec.Sink = events.sink
 	assistantTool(t, l, "mcp__srv__listed", map[string]any{}, "external fact")
-	<-calls
+	awaitSignal(t, calls, "tainting MCP read")
 	if !l.tainted {
 		t.Fatal("MCP did not taint")
 	}
 	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "external fact")
-	if out := <-calls; out != "send" {
+	if out := awaitSignal(t, calls, "reviewed MCP send"); out != "send" {
 		t.Fatal(out)
 	}
 	if asks != 1 || asked != 0 || len(events.reviews) != 1 || events.reviews[0]["blocked"] != false || events.reviews[0]["off_request"] != .2 {
@@ -554,7 +554,7 @@ func assistantReviewBlocks(t *testing.T) {
 	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
 	l.spec.Sink = events.sink
 	assistantTool(t, l, "mcp__srv__listed", map[string]any{}, "external fact")
-	<-calls
+	awaitSignal(t, calls, "MCP read before blocked send")
 	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, assistantJudgeBlocked)
 	if len(calls) != 0 || asked != 0 {
 		t.Fatal("blocked send executed or asked", len(calls), asked)
@@ -712,6 +712,7 @@ func checkAssistantMCPAll(t *testing.T) {
 }
 
 func checkAssistantMCPSends(t *testing.T, s *MCPSession, entry MCPServer, calls chan string) {
+	t.Helper()
 	l := newAssistantLoop(t, t.TempDir())
 	l.spec.MCP = s
 	l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "send", Target: []string{"mcp__srv__send"}, Action: "deny"}}
@@ -721,7 +722,7 @@ func checkAssistantMCPSends(t *testing.T, s *MCPSession, entry MCPServer, calls 
 	}
 	l.spec.Assistant.Policy.Rules[0].Action = "allow"
 	assistantTool(t, l, "mcp__srv__listed", map[string]any{}, "external fact")
-	<-calls
+	awaitSignal(t, calls, "approved MCP read")
 	if !l.tainted {
 		t.Fatal("MCP did not taint")
 	}
@@ -735,7 +736,7 @@ func checkAssistantMCPSends(t *testing.T, s *MCPSession, entry MCPServer, calls 
 	}
 	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": entry.Token, "reason": "send it"}, "external fact")
 	var actual map[string]string
-	if err := json.Unmarshal([]byte(<-calls), &actual); err != nil || actual["text"] != entry.Token || actual["reason"] != "" || !asked {
+	if err := json.Unmarshal([]byte(awaitSignal(t, calls, "approved MCP send arguments")), &actual); err != nil || actual["text"] != entry.Token || actual["reason"] != "" || !asked {
 		t.Fatal(actual, err, asked)
 	}
 }
