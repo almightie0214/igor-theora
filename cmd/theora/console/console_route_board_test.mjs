@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check,requests,apiOverrides} from './console_dom_fixture.mjs';
+import {boot,run,flush,move,dispatch,$,document,counts,rows,goals,projects,row,storage,snapshot,location,back,boardRows,filterBar,check,requests,apiOverrides,baseFor} from './console_dom_fixture.mjs';
 
 await flush();check('',1,1);
 assert.equal(location.pathname,'/tasks');assert.ok($('board'));
@@ -132,4 +132,30 @@ console.log('PASS all → A → B → all: filter, sidebar, title, counts and ac
  assert.equal(document.querySelectorAll('[data-goal-group="A/g"]').length,1,'merging heads must not duplicate a Goal');
  apiOverrides.delete('/api/project-search');await move('/tasks?view=status');
  console.log('PASS response-only finished search heads render per-source number/title/status/progress and Tasks without a base head; duplicate base head wins');
+}
+{
+ const saved=structuredClone(rows),headCount=goals.length;
+ const predecessor={...rows[0],goal:'closed-predecessor',goal_seq:91,goal_title:'Closed predecessor',id:'left',status:'blocked',closed:true,blocked_reason:'closed: fixture'};
+ rows.push(predecessor);
+ rows[0].before=['closed-predecessor/left'];
+ goals.push({...goals[0],id:predecessor.goal,seq:91,title:predecessor.goal_title,status:'closed',closed:true,done:0,total:1,tasks:[predecessor]});
+ const base=baseFor('A').snapshot;
+ assert.ok(base.graph_tasks.some(t=>t.goal===predecessor.goal),'the closed predecessor must be present for graph context');
+ assert.ok(!base.goals.some(g=>g.id===predecessor.goal),'base must not contain the closed Goal head');
+ const before=requests.length;
+ boot('http://fixture.invalid/tasks?view=status');await flush();
+ check('',1,1);
+ assert.deepEqual(boardRows(),['B/g/t','A/g/t'],'a closed predecessor must not become a blocked board card');
+ assert.equal($('group-blocked').querySelector('.count').textContent,'1');
+ assert.ok(run('boardData().graph_sources.find(s=>s.project==="A").graph_tasks.some(t=>t.goal==="closed-predecessor")'),'excluding a board card must retain its graph context');
+ assert.ok(!requests.slice(before).some(path=>path.startsWith('/api/project-board')),'status boot must not need finished heads');
+ // Search also counts done Tasks in a closed Goal, but not its remaining blocked Tasks.
+ const completed={...predecessor,id:'merged',status:'done',seq:92};rows.push(completed);
+ goals.at(-1).done=1;goals.at(-1).total=2;goals.at(-1).tasks.push(completed);
+ $('search').value='Closed predecessor';$('search').oninput();await flush();
+ assert.deepEqual(boardRows(),[]);
+ assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,'0');
+ assert.equal($('done-count').textContent,'1');
+ rows.splice(0,rows.length,...saved);goals.splice(headCount);
+ console.log('PASS status boot excludes a closed graph predecessor without finished heads; search excludes its blocked Task from counts but retains done Tasks');
 }

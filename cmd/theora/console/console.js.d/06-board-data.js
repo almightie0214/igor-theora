@@ -74,8 +74,7 @@ function rebuildBoard() {
   const heads=[...(view.goals||[]),...(finishedHeads(p.id)?.rows||[])];
   for(const g of search?.result?.goals||[])if(g.project===p.id && !heads.some(base=>base.id===g.id))heads.push(g);
   const goals=heads.map(g=>({...g,project:p.id,project_name:p.name,execution:control}));
-  const closed=new Set(goals.filter(g=>g.closed).map(g=>g.id));
-  const tasks=matched.filter(t=>t.status!=='done' && !closed.has(t.goal));
+  const tasks=matched.filter(t=>t.status!=='done' && !t.closed);
   data.rows.push(...matched);data.tasks.push(...tasks);
   data.goals.push(...goals.filter(g=>!q || screen==='projects' || matched.some(t=>t.goal===g.id)));
   const open=new Set(goals.filter(g=>!['done','closed'].includes(g.status)).map(g=>g.id));
@@ -83,7 +82,7 @@ function rebuildBoard() {
   const graph_tasks=all.filter(t=>!tasks.some(x=>rowKey(x)===rowKey(t)) && (open.has(t.goal)&&t.status==='done' || refs.has(rowKey(t))));
   data.graph_sources.push({project:p.id,tasks,graph_tasks});
   if(!q && view.counts)for(const [key,n] of Object.entries(view.counts))data.counts[key]=(data.counts[key]||0)+n;
-  else for(const t of matched){if(t.status!=='done'&&closed.has(t.goal))continue;const key=t.execution?.active?'running':t.execution&&t.status==='running'?'waiting':t.status;data.counts[key]=(data.counts[key]||0)+1;}
+  else for(const t of matched){if(t.status!=='done'&&t.closed)continue;const key=t.execution?.active?'running':t.execution&&t.status==='running'?'waiting':t.status;data.counts[key]=(data.counts[key]||0)+1;}
  }
  state.browse=data;browseHeader(search && !search.result?null:data);projectOperations();syncPolling();
 }

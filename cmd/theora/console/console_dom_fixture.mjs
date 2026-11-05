@@ -283,7 +283,10 @@ function sourceRows(id) {
  const finished={goals:finishedHeads.length,done:finishedHeads.reduce((n,g)=>n+g.done,0),total:finishedHeads.reduce((n,g)=>n+g.total,0),rev:JSON.stringify(finishedHeads)};
  return {tasks,graph_tasks,finished,goals:heads.filter(g=>!ended.has(g.id)).map(({tasks,spec,design,...g})=>g)};
 }
-function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,current:p.current,snapshot:{...snapshot,project:{id,name:p.name,path:p.path,prefix:p.prefix,branch:p.branch||(p.current?snapshot.project.branch:undefined),repo:p.repo??snapshot.project.repo},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],...sourceRows(id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
+function baseFor(id){
+ const p=projects.find(p=>p.id===id),open=rows.filter(t=>t.project===id&&!t.closed);
+ return {project:id,current:p.current,snapshot:{...snapshot,project:{id,name:p.name,path:p.path,prefix:p.prefix,branch:p.branch||(p.current?snapshot.project.branch:undefined),repo:p.repo??snapshot.project.repo},engine:p.current?snapshot.engine:(engines[id]??={...snapshot.engine}),inbox:p.current?snapshot.inbox:sourceInboxes.get(id)||[],...sourceRows(id),execution:executionControls[id],counts:{...counts(open.filter(t=>t.status==='ready'&&!t.execution?.active).length,open.filter(t=>t.status==='blocked').length,open.filter(t=>t.status==='pending'&&!t.execution?.active).length,open.filter(t=>t.execution?.active||t.status==='running').length),done:id==='A'?1:0}}};
+}
 async function push(){
  for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
   const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={source:p.id},removed={};
