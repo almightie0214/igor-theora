@@ -265,13 +265,13 @@ func (e *Engine) lessonSnapshot(ctx context.Context, a *attemptState, role strin
 		if run.Stage != stage || run.ParentRun != 0 {
 			continue
 		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := e.deps.Store.Events(ctx, run.ID, "note")
 		if err != nil {
 			return lessonsNote{}, 0, err
 		}
 		for _, event := range events {
 			var note lessonsNote
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Given != nil {
+			if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Given != nil {
 				return note, run.ID, nil
 			}
 		}

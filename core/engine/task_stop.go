@@ -128,7 +128,7 @@ func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs [
 			unknown = true
 		}
 		unknown = unknown || result.PublicationUnknown
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := e.deps.Store.Events(ctx, run.ID, "note")
 		if err != nil {
 			return "", err
 		}

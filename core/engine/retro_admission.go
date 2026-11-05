@@ -17,7 +17,7 @@ func (e *Engine) retroAdmission(ctx context.Context, r config.Retro) (*RetroTrig
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
 	}
-	history, runs, err := e.retroHistory(ctx)
+	history, runs, err := RetroHistory(ctx, e.deps.Store)
 	if err != nil {
 		return nil, nil, err
 	}

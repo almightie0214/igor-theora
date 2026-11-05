@@ -29,14 +29,11 @@ func (e *Engine) storedSubmitNotice(ctx context.Context, a *attemptState, header
 		if run.Stage != "implement" {
 			continue
 		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := e.deps.Store.Events(ctx, run.ID, agent.ToolResult)
 		if err != nil {
 			return false, fmt.Errorf("read submit scope events for run %d: %w", run.ID, err)
 		}
 		for _, event := range events {
-			if event.Kind != agent.ToolResult {
-				continue
-			}
 			var item codex.Item
 			if err := json.Unmarshal([]byte(event.Payload), &item); err != nil {
 				return false, fmt.Errorf("parse submit scope event %d: %w", event.Seq, err)

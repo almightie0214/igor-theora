@@ -250,6 +250,79 @@ func caseScreenBoardReuse(t *testing.T) {
 	}
 }
 
+func caseScreenRunHeaders(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		tables               []string
+		event, running, full bool
+	}{
+		{"runs", []string{"runs"}, true, true, false},
+		{"runs without events", []string{"runs"}, false, true, false},
+		{"events", []string{"events"}, true, false, false},
+		{"base", nil, false, true, true},
+		{"empty table base", []string{}, false, true, true},
+		{"unchanged", []string{"usage"}, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testHome(t)
+			project, s := projectStore(t)
+			seedTask(t, s)
+			ctx, at := t.Context(), time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)
+			ending := seedRun(t, s, "implement", 1)
+			progressing := seedRun(t, s, "gate", 1)
+			eventRun := seedRun(t, s, "review", 1)
+			outside := seedRun(t, s, "prepare", 1)
+			for _, id := range []int64{eventRun, outside} {
+				designOK(t, s.FinishRun(ctx, id, "succeeded", "", "", at))
+			}
+			registry := consoleProjectSources(project)
+			signals := screenSignals(ctx, project)
+			src, err := signals.screenSource(ctx, registry, registry.Sources[0])
+			designOK(t, err)
+			feed := newScreenFeed()
+			t.Cleanup(func() { signals.screenRemove([]*screenSource{src}, feed) })
+			_, err = src.base(ctx, feed)
+			designOK(t, err)
+			compareEqual(t, len(src.last.runs), 4)
+			// Bypass Store notices and the finished-header invariant: only a re-read can see these values.
+			db := compareDB(t, project)
+			compareSQL(t, db, "UPDATE runs SET progress='outside' WHERE id=?", outside)
+			compareSQL(t, db, "UPDATE runs SET progress='event header' WHERE id=?", eventRun)
+			designOK(t, s.FinishRun(ctx, ending, "succeeded", "", "", at))
+			designOK(t, s.SetRunProgress(ctx, progressing, "package progress"))
+			fresh := seedRun(t, s, "merge", 1) // No event identifies this new header.
+			if tc.event {
+				designOK(t, s.AppendEvent(ctx, eventRun, "tool_result", `{}`, at))
+			}
+			designOK(t, src.rebuild(ctx, tc.tables, nil))
+			got := map[int64]store.Run{}
+			for _, run := range src.last.runs {
+				got[run.ID] = run
+			}
+			wantOutside, wantEvent, wantStatus, wantProgress := "", "", "running", ""
+			if tc.full {
+				wantOutside = "outside"
+			}
+			if tc.full || tc.event {
+				wantEvent = "event header"
+			}
+			if tc.running {
+				wantStatus, wantProgress = "succeeded", "package progress"
+			}
+			compareEqual(t, got[outside].Progress, wantOutside)
+			compareEqual(t, got[eventRun].Progress, wantEvent)
+			compareEqual(t, got[ending].Status, wantStatus)
+			compareEqual(t, got[progressing].Progress, wantProgress)
+			wantCount := 4
+			if tc.running || tc.event {
+				wantCount++
+				compareEqual(t, got[fresh].Status, "running")
+			}
+			compareEqual(t, len(got), wantCount)
+		})
+	}
+}
+
 func checkScreenListRead(t *testing.T) {
 	project, s := seedListProject(t)
 	want := listTaskMetadata(t, s)

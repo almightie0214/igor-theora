@@ -153,7 +153,7 @@ func consoleUsagePresenceCases() []struct{ payload, usage, title string } {
 func checkCacheRatePush(t *testing.T, s *store.Store, dir string, id int64) {
 	events, err := s.ScreenEvents(t.Context(), 0)
 	designOK(t, err)
-	runs, err := s.ScreenRuns(t.Context(), []int64{id})
+	runs, err := s.ScreenRuns(t.Context(), []int64{id}, 1<<63-1)
 	designOK(t, err)
 	messages := screenLogs("p", screenView{}, screenView{runs: runs, events: events})
 	raw, err := json.Marshal(messages[0].data.(consoleRow)["runs"])

@@ -301,7 +301,7 @@ func hostDetach(t *testing.T, h *engineHost, model *hostModel, a, b, bad project
 	defer s.Close()
 	_, turns, err := s.DesignChat(ctx, 1)
 	designOK(t, err)
-	runs, err := s.ScreenRuns(ctx, []int64{turns[0].RunID})
+	runs, err := s.ScreenRuns(ctx, []int64{turns[0].RunID}, 1<<63-1)
 	designOK(t, err)
 	if len(runs) != 1 || runs[0].Status != "interrupted" {
 		t.Fatal("open run not interrupted", runs)

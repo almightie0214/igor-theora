@@ -181,7 +181,7 @@ func caseRestartWorkerErrors(t *testing.T) {
 			if len(f.e.designers) != 0 || f.e.stopResult != nil {
 				t.Fatal("the worker was not already collected before stop", f.e.designers, f.e.stopResult)
 			}
-			runs, readErr := f.db.ScreenRuns(f.waitCtx, []int64{run})
+			runs, readErr := f.db.ScreenRuns(f.waitCtx, []int64{run}, 1<<63-1)
 			if readErr != nil || len(runs) != 1 || runs[0].Status != "running" {
 				t.Fatal("timed-out recording unexpectedly completed", runs, readErr)
 			}

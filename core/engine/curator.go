@@ -193,13 +193,13 @@ func (e *Engine) curatorHistory(ctx context.Context) (string, map[string]curator
 }
 
 func (e *Engine) curatorRunNote(ctx context.Context, runID int64) (curatorRecord, error) {
-	events, err := e.deps.Store.Events(ctx, runID)
+	events, err := e.deps.Store.Events(ctx, runID, "note")
 	if err != nil {
 		return curatorRecord{}, err
 	}
 	for _, event := range events {
 		var note curatorRecord
-		if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Material != "" || note.Through != 0) {
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Material != "" || note.Through != 0) {
 			if note.Material == "" {
 				note.Material = "implementer"
 			}

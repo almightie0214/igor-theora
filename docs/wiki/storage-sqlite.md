@@ -55,6 +55,16 @@ description: core/store의 SQLite 구성, schema.sql 정본과 user_version 확�
 - 옛 Task 명령 승인(`run_request` note)을 쓰는 writer·조회·타입은 없다. `runs.stage` CHECK에는 지금 `maestro`도 `brief`도 없다(`prepare implement capture gate review merge curate goal_review design retro design_review check wiki grade advisor`). 그 stage 행이 남아 있는 옛 DB가 이 코드에서 어떻게 되는지는 `Open`이 기존 표를 바꾸지 않는다는 위의 규칙에 따른다 ([[roles-and-agent-loop]]의 "없어진 조율자"). 비서 승인 transaction은 `assistant_asks.go`가 직접 시작한다 ([[implementer-commands]]). 예전에 run note로 기록하던 기대 Git 상태(`task_git_*`)와 이를 재생하는 코드는 지워졌다 ([[task-git-state]]).
 - 결정·질문·입력·대기·실패 판단의 현재 상태를 찾을 때는 `events`가 아니라 위 표를 본다. 생산 코드의 `events` note는 실행 로그와 위에 나열한 남은 note의 저장소다 ([[domain-tables]]).
 
+## run 이벤트와 run 헤더 읽기는 필요한 행만 (`engine-note-reads`)
+
+`events`는 run마다 모델 요청·응답·도구 호출 행이 쌓이는 표인데(`kind`는 `model_request`·`model_response`·`tool_call`·`tool_result`·`note`, `schema.sql`의 CHECK), 읽는 쪽이 필요한 종류는 보통 한두 가지다. 그래서 읽기가 쓰는 행만 가져온다.
+
+- **`Store.Events(ctx, runID, kinds...)`** (`core/store/events.go`): `kinds`를 주면 질의에 `kind IN (…)`(값은 바인딩)을 붙여 요청한 종류의 행만 `seq` 순으로 읽고, 나머지 행은 시각 해석 같은 디코딩에 닿지도 않는다. 조건 열 `run_id`·`kind`에는 인덱스 `events_run_kind`가 선언돼 있다(`schema.sql`). `kinds`가 없으면 그 run의 모든 행을 읽는다. `core/store/contract_task_logs_test.go`의 `checkRunNotes`가 요청하지 않은 종류의 `at`을 망가뜨려 놓고도 note·tool_result 읽기가 통과해야 함을 고정한다.
+- **엔진·콘솔 호출부는 자기 종류만 요청한다.** `note`만 읽는 곳은 `retro.go`(`RetroHistory`의 트리거 note, 이 함수를 `retro_admission.go`의 `retroAdmission`과 `planRetroWake`·콘솔 `consoleRetroSettings`가 부른다), `lessons.go`, `relevant_used.go`, `skill_select.go`, `task_stop.go`, `curator.go`, `wiki.go`, `asset_publish.go`, `asset_review.go`의 `reviewAssetNotes`, 콘솔의 `cmd/theora/console_assistant.go`(`assistantTurnFields`)다. `tool_result`만 읽는 곳은 `submit_scope.go`(`storedSubmitNotice`)와 `asset_review.go`의 `joinedAssetLanes`다. `attempt_advice.go`의 `attemptAdviceHistory`는 note와 `model_response` 둘만 읽는다. 반대로 `cache_refresh.go`·`designer.go`·`designer_continue.go`·`model_turn.go`는 코드상 종류 제한 없이 읽는다(grep으로만 확인했고 좁히지 않은 이유는 읽지 않았다).
+- **화면 run 헤더**는 `Store.ScreenRuns(ctx, ids, after)`다. 자세한 규칙은 [[screen-demand-read]]의 "출처 읽기의 증분 범위"에 있다.
+
+호출부가 note 하나만 필요한데 모든 행을 가져와 걸러 내면 모델 호출이 많은 run일수록 읽는 행과 디코딩이 늘어난다. 이 구조는 그 양을 필요한 행으로 줄이는 쪽이라고 읽히지만 시간·행 수 이득은 이 위키가 측정하지 않았다.
+
 ## 엔진 wake의 일괄 읽기
 
 엔진 Tick은 Goal·Task 수에 비례하는 쿼리를 쓰지 않는다 (DESIGN §16). `Store.Graph`는 `tasks`와 `task_edges`에서 `reservedGoals`(`theora-designer`·`theora-retro`·`theora-lanes`·`theora-check`·`theora-wiki`)를 뺀 행을 문장 두 개로 읽고, `Store.TaskSelections`는 `tasks`와 `goals`를 조인한 한 문장으로 `{goal, task}`별 선택·generation·최초 요청 순서를 읽는다. 예약 Goal에서 오는 교차 Goal 의존 edge는 그것을 가진 Goal의 `goal_id`에 속해 그대로 들어온다. 쓰는 곳과 이유는 [[task-lifecycle]]의 "스케줄러"에 있다 (`core/store/tasks.go`, `core/store/execution_schema.go`).

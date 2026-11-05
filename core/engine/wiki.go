@@ -63,12 +63,9 @@ func (e *Engine) pendingWiki(ctx context.Context, completed map[string]bool) (*s
 }
 
 func (e *Engine) wikiNote(ctx context.Context, run int64) (wikiNote, error) {
-	events, err := e.deps.Store.Events(ctx, run)
+	events, err := e.deps.Store.Events(ctx, run, "note")
 	var note wikiNote
 	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
 		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
 			return note, err
 		}

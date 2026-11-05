@@ -33,7 +33,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 ## 저장과 외부 연결
 
-- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, wake 일괄 읽기(`Graph`·`TaskSelections`), `schema.sql` 정본과 `user_version` 확인 `Open`(보충 코드 없음), 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 지워진 입력 활성화 표식, 읽기 전용 연결과 변경 알림
+- [[storage-sqlite]] — 프로젝트 DB와 홈 DB, wake 일괄 읽기(`Graph`·`TaskSelections`), `schema.sql` 정본과 `user_version` 확인 `Open`(보충 코드 없음), 표 그룹, `chat_marks` 단일 표식 표(전달 알림 출처 포함), 지워진 입력 활성화 표식, 읽기 전용 연결과 변경 알림, `Events(kinds…)`·`ScreenRuns(ids, after)`가 쓰는 종류·행만 읽는 규칙
 - [[usage-table]] — 모델 호출·판정 호출 하나가 `usage` 행 하나인 표: 열 의미, `AppendEvent`/`AddJudgeCall` 쓰기, 읽는 곳과 인덱스, 지워진 사용량 저장소, 판정기 월 상한의 프로젝트 합산
 - [[domain-tables]] — 결정·advisor 질문·요청·사람 질문·Task 입력·답 대기·실패 판단이 events note 대신 각자의 표인 구조, 쓰는 곳과 읽는 곳, 아직 note로 남은 것
 - [[human-question-scope]] — 사람 질문·답 대기·입력 연결이 대상 Task의 실행 계보만 읽는 Store 구조(`scopedRunsSQL`·`runTaskSQL`), `human_questions` 표 위의 소비자, plan 검증 소유와 확인하지 못한 것
@@ -50,7 +50,7 @@ Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·
 
 - [[usage-analysis]] — `usage` 표 기반 응답별 사용량·두 캐시 지표, 계정 한도 이력, 필터·그래프와 해석 경계
 - [[console-ui]] — 서버 경계, 번들·갱신 경로, 공통 로그의 머리·본문 폭과 스크롤, JSON 읽기 오류 출처, 엔진 상태·재시작 토스트, 아이콘
-- [[screen-demand-read]] — 목록 행에서 `spec`·`touches` 분리, 보드 본문 검색을 `/api/project-search` 키 조회로 바꾼 구조(`27-board-search.js`), 공유 출처 읽기의 증분 범위·취소·합류, `events`·`usage`만 바뀌면 보드를 재사용하는 `screenReuseBoard`, 숨은 탭에서 SSE를 끊고 다시 연결하는 규칙, 표별 패널 재조회(`panelTables`)와 브라우저 읽기 합류, 설계 대화의 같은 내용 쓰기 생략(`put`), SSE 고정 5초 송신 제한 제거와 요청 수명 취소
+- [[screen-demand-read]] — 목록 행에서 `spec`·`touches` 분리, 보드 본문 검색을 `/api/project-search` 키 조회로 바꾼 구조(`27-board-search.js`), 공유 출처 읽기의 증분 범위(이벤트 커서, `ScreenRuns(ids, after)`의 run 헤더)·취소·합류, `events`·`usage`만 바뀌면 보드를 재사용하는 `screenReuseBoard`, 숨은 탭에서 SSE를 끊고 다시 연결하는 규칙, 표별 패널 재조회(`panelTables`)와 브라우저 읽기 합류, 설계 대화의 같은 내용 쓰기 생략(`put`), SSE 고정 5초 송신 제한 제거와 요청 수명 취소
 - [[decision-view]] — 결정의 명시 원천·응답·질문 연결, 읽기 전용 API와 콘솔 목록·상세 왕복
 - [[console-asset-package]] — 콘솔 화면 자산이 `cmd/theora/console` Go 패키지인 이유와 조립 함수, Go 값이 필요 없는 화면 JS 시나리오의 동시 실행 자리와 `cmd/theora`에 남은 것, git 재검사 정리, 고정 대기 주입점, `cmd/affected` 선택 규칙
 - [[console-route-contract]] — HTTP 경로가 기능 파일의 `consoleRoute` 선언 하나로 정해지는 구조, `consoleRoutes()` 합성·중복 검사, 요청 처리 순서, 새 endpoint를 더할 자리

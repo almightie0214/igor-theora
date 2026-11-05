@@ -43,7 +43,7 @@ func (e *Engine) relevantRecord(ctx context.Context, a *attemptState) (*relevant
 		if run.Stage != "prepare" {
 			continue
 		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := e.deps.Store.Events(ctx, run.ID, "note")
 		if err != nil {
 			return nil, "", err
 		}
@@ -116,7 +116,7 @@ func (e *Engine) collectRelevantUsed(ctx context.Context, a *attemptState) (*rel
 		if run.Stage != "implement" || run.Round != 1 {
 			continue
 		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
+		events, err := e.deps.Store.Events(ctx, run.ID, "note")
 		if err != nil {
 			return nil, err
 		}
