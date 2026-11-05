@@ -32,13 +32,37 @@ func projectJudge(project string) *config.Judge {
 	return cfg.Judge
 }
 
+type judgeSpending struct {
+	totals    store.JudgeTotals
+	pcMonth   float64
+	pcMonthOK bool
+}
+
+// Spending has no availability checks: usage notices must never contact the engine.
+func judgeSpend(ctx context.Context, s *store.Store, judge *config.Judge, now time.Time) (judgeSpending, error) {
+	totals, err := s.JudgeTotals(ctx, now)
+	spend := judgeSpending{totals: totals}
+	if err != nil {
+		return spend, err
+	}
+	if judgeSettings(judge).IsJev() {
+		home, err := config.HomeDir()
+		if err == nil {
+			spend.pcMonth, err = jevMonth(ctx, home, now)
+			spend.pcMonthOK = err == nil
+		}
+	}
+	return spend, nil
+}
+
 func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project string, now time.Time) (consoleRow, error) {
 	judge = judgeSettings(judge)
 	code := lang.Current()
-	totals, err := s.JudgeTotals(ctx, now)
+	spend, err := judgeSpend(ctx, s, judge, now)
 	if err != nil {
 		return nil, err
 	}
+	totals := spend.totals
 	active, err := judgeActive(ctx, settingsDir(), judge)
 	if err != nil || !active && totals.All.Requests == 0 {
 		return nil, err
@@ -55,7 +79,7 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	row := consoleRow{"name": name, "today": period(totals.Today), "month": period(totals.Month), "all": period(totals.All),
 		"cap": "", "percent": nil, "pc_month_cost": nil, "status": "정상", "url": url}
 	if judge.IsJev() {
-		judgePCMonth(ctx, judge, now, row)
+		judgePCMonth(judge, spend, row)
 	}
 	// A 401 stops judging until the key changes; the child records it in run.state.
 	if state, err := readEngineState(); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
@@ -69,20 +93,15 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	return row, nil
 }
 
-func judgePCMonth(ctx context.Context, judge *config.Judge, now time.Time, row consoleRow) {
+func judgePCMonth(judge *config.Judge, spend judgeSpending, row consoleRow) {
 	if judge.MonthlyUSDCap > 0 {
 		row["cap"] = "$" + strconv.FormatFloat(judge.MonthlyUSDCap, 'f', -1, 64)
 	}
-	home, err := config.HomeDir()
-	if err != nil {
+	if !spend.pcMonthOK {
 		row["status"] = lang.Text(lang.Current(), "미확인")
 		return
 	}
-	month, err := jevMonth(ctx, home, now)
-	if err != nil {
-		row["status"] = lang.Text(lang.Current(), "미확인")
-		return
-	}
+	month := spend.pcMonth
 	row["pc_month_cost"] = judgeCostText(month)
 	if judge.MonthlyUSDCap > 0 {
 		percent := math.Round(month / judge.MonthlyUSDCap * 100)

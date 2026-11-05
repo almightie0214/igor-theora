@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,6 +187,62 @@ func caseJudgeScreenWrites(t *testing.T) {
 	checkJudgeInvalidWrites(t, first, second)
 	checkJudgeSelectionWrites(t, f, first, second)
 	checkJudgeKeyWrites(t, f, first, second)
+}
+
+func caseJudgeUsageNoAvailability(t *testing.T) {
+	testHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	seedTask(t, sa)
+	seedTask(t, sb)
+	run := seedRun(t, sb, "implement", 1)
+	writeConsoleSourceRegistry(t, projectHome(t), []projectEntry{{Path: a}, {Path: b}})
+	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap-model"}}`)
+	settings := projectJudge(a)
+	port, err := openWakePort("127.0.0.1:0")
+	designOK(t, err)
+	var calls atomic.Int32
+	port.judge = func() judgeReading {
+		calls.Add(1)
+		ready := true
+		return judgeReading{Ready: &ready, Identity: judgeIdentity(settings, "")}
+	}
+	go port.serve(func() {})
+	t.Cleanup(port.close)
+	remove, err := publishExecutionEndpoint(port)
+	designOK(t, err)
+	t.Cleanup(func() { designOK(t, remove()) })
+	signals := screenSignals(t.Context(), a)
+	sources := consoleProjectSources(a).Sources
+	first := openScreen(t, signals, a, "")
+	second := openScreen(t, signals, a, "?project="+sources[1].ID)
+	for _, events := range []<-chan screenWire{first, second} {
+		nextScreen(t, events)
+	}
+	before := calls.Load()
+	if before == 0 {
+		t.Fatal("base did not query chat judge availability")
+	}
+	for _, project := range []string{a, b} {
+		db := compareDB(t, project)
+		compareSQL(t, db, "UPDATE tasks SET title='Must stay unread' WHERE goal_id='g'")
+	}
+	designOK(t, sb.AppendEvent(t.Context(), run, "model_response", `{"Provider":"codex","Model":"cheap-model","Usage":{"Input":17,"Known":{"Input":true}}}`, time.Now()))
+	signals.hub.incoming(b, []string{"usage"})
+	for i, events := range []<-chan screenWire{first, second} {
+		batch := screenBatch(t, events)
+		for _, message := range batch {
+			if message.event == "rows" {
+				t.Fatal("non-judge usage rebuilt the board", message)
+			}
+		}
+		want := []any{"usage.pc"}
+		if i == 1 {
+			want = []any{"usage"}
+		}
+		compareEqual(t, screenFind(t, batch, "tables").data["tables"], want)
+	}
+	compareEqual(t, calls.Load(), before)
 }
 
 func checkJudgeInvalidWrites(t *testing.T, first, second *judgeScreenProbe) {

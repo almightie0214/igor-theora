@@ -115,7 +115,9 @@ func checkJevPC(t *testing.T) {
 		t.Fatal("PC cap sent a request", err, f.calls.Load())
 	}
 	row := consoleRow{}
-	judgePCMonth(contractContext(t), f.judge.settings, f.at, row)
+	spend, err := judgeSpend(contractContext(t), f.projects[0], f.judge.settings, f.at)
+	designOK(t, err)
+	judgePCMonth(f.judge.settings, spend, row)
 	if row["pc_month_cost"] != "$5.0000" || row["percent"] != float64(100) || row["status"] != "한도 도달" {
 		t.Fatal("PC month display", row)
 	}

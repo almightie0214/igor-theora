@@ -261,6 +261,7 @@ func caseScreenBoardReuse(t *testing.T) {
 		name, kind, day            string
 		tables                     []string
 		judge, priorJudge, changed bool
+		peer                       bool
 	}{
 		{name: "events without new rows", tables: []string{"events"}},
 		{name: "unchanged repo", tables: []string{"repo"}},
@@ -269,6 +270,8 @@ func caseScreenBoardReuse(t *testing.T) {
 		{name: "tool call", kind: "tool_call", tables: []string{"events"}},
 		{name: "tool result", kind: "tool_result", tables: []string{"events"}},
 		{name: "usage only", tables: []string{"usage"}},
+		{name: "PC usage unchanged", tables: []string{"usage.pc"}, peer: true},
+		{name: "PC judge changed", tables: []string{"usage.pc"}, peer: true, judge: true, changed: true},
 		{name: "unchanged judge", kind: "model_response", tables: []string{"events", "usage"}, priorJudge: true},
 		{name: "another judge", tables: []string{"usage"}, priorJudge: true, judge: true, changed: true},
 		{name: "note", kind: "note", tables: []string{"events"}, changed: true},
@@ -290,6 +293,12 @@ func caseScreenBoardReuse(t *testing.T) {
 			project, s := projectStore(t)
 			seedTask(t, s)
 			run := seedRun(t, s, "implement", 1)
+			judgeStore := s
+			if tc.peer {
+				peer, ps := projectStore(t)
+				writeConsoleSourceRegistry(t, projectHome(t), []projectEntry{{Path: project}, {Path: peer}})
+				judgeStore = ps
+			}
 			if tc.priorJudge {
 				designOK(t, s.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Purpose: "lessons", Provider: "typesafe", Input: 7}))
 			}
@@ -316,7 +325,8 @@ func caseScreenBoardReuse(t *testing.T) {
 				designOK(t, s.AppendEvent(t.Context(), run, tc.kind, `{}`, now))
 			}
 			if tc.judge {
-				designOK(t, s.AddJudgeCall(t.Context(), store.JudgeCall{At: now, Purpose: "lessons", Provider: "typesafe", Input: 13}))
+				usd := .25
+				designOK(t, judgeStore.AddJudgeCall(t.Context(), store.JudgeCall{At: now, Purpose: "lessons", Provider: "typesafe", Input: 13, EstimatedUSD: &usd}))
 			}
 			designOK(t, src.rebuild(t.Context(), tc.tables, nil))
 			want := before

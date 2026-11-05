@@ -42,12 +42,30 @@ async function choose(key,v,checked=true) {await change(value(key,v),checked);}
 async function click(node) {assert.ok(node,'missing action');node.click();await flush();}
 async function submitPeriod(preset='custom') {await change($('usage-preset'),preset);dispatch('submit',{target:$('usage-period')});await flush();}
 const count=()=>document.querySelector('.usage-summary').textContent;
-snapshot.judge={name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:1,output:1,cost:'$1'},month:{requests:2,input:2,output:2,cost:'$2'},all:{requests:3,input:3,output:3,cost:'$3'}};
+snapshot.judge={name:'Jev',status:'정상',url:'https://typesafe.invalid',pc_month_cost:'$4.2000',cap:'$5',percent:84,today:{requests:1,input:1,output:1,cost:'$1'},month:{requests:2,input:2,output:2,cost:'$2'},all:{requests:3,input:3,output:3,cost:'$3'}};
 await move('/usage');
 assert.equal(query().get('mode'),'analysis');assert.equal(query().get('project'),'all');assert.equal(query().get('by'),'provider');assert.equal(query().get('bucket'),'day');
 assert.ok(query().get('zone'));assert.ok(Date.parse(query().get('to'))>Date.parse(query().get('from')));
 assert.match(count(),/전체 입력60/);assert.match($('content').textContent,/선택 조건은 Jev에 적용되지 않습니다/);
 assert.deepEqual(document.querySelectorAll('[data-usage-field]').map(n=>n.dataset.usageField),['project','provider','account','model','goal','task','stage','attempt','round','effort','tier','request_kind','status']);
+{
+ const before=reads();
+ assert.match($('judge-usage').textContent,/PC 전체 · 이번 달 \(UTC\) \$4\.2000/);
+ const judge={...snapshot.judge,pc_month_cost:'$5.1000',percent:100,status:'한도 도달'};
+ await eventStream.handlers.rows({data:JSON.stringify({source:'A',judge})});await flush();
+ assert.equal(reads(),before,'judge rows must repaint without a usage request');
+ assert.match($('judge-usage').textContent,/PC 전체 · 이번 달 \(UTC\) \$5\.1000/);
+ assert.match($('judge-usage').textContent,/100%.*한도 도달/);
+ const results=$('usage-results').firstChild;
+ for(const project of ['A','B']) {
+  await signalTables(project,['usage.pc']);await flush();
+  assert.equal(reads(),before,project+': usage.pc must not reread usage analysis');
+ }
+ await eventStream.handlers.rows({data:JSON.stringify({source:'A',judge})});await flush();
+ assert.equal($('usage-results').firstChild,results,'identical rows must retain the rendered results');
+ assert.equal(reads(),before);
+}
+console.log('PASS judge rows: PC month cost, percent and cap status repaint without HTTP; usage.pc from either source does not reread analysis');
 $('usage-from').value='2026-01-01T00:00:00Z';$('usage-to').value='2026-01-05T00:00:00Z';$('usage-zone').value='UTC';await submitPeriod();
 const basePeriod=[query().get('from'),query().get('to')];
 await choose('project','A');await choose('project','B');
@@ -113,6 +131,12 @@ const sortedKeys=()=>document.querySelectorAll('.usage-analysis-table [data-usag
 const checkUsageOrder=()=>{assert.equal(document.querySelector('.usage-analysis-table [data-sort="input"]').closest('th').getAttribute('aria-sort'),'descending');assert.deepEqual(sortedKeys(),['m2','m1']);assert.equal(document.querySelector('#judge-usage [data-sort="input"]').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.querySelector('#judge-usage tbody tr').querySelector('[data-col="period"]').textContent,'전체');};
 const sort=document.querySelector('.usage-analysis-table [data-sort="input"]').closest('th').getAttribute('aria-sort');input.focus();
 const rowRead=key=>document.querySelectorAll('[data-usage-row]').find(node=>JSON.parse(node.dataset.usageRow)[1]===key).querySelector('[data-col="input"] details');rowRead('m2').setAttribute('open','');
+before=reads();
+await eventStream.handlers.rows({data:JSON.stringify({source:'A',judge:{...snapshot.judge,pc_month_cost:'$4.3000',percent:86}})});await flush();
+assert.equal(reads(),before);assert.match($('judge-usage').textContent,/PC 전체 · 이번 달 \(UTC\) \$4\.3000/);
+assert.equal($('usage-zone'),input);assert.equal(input.value,'draft zone');assert.equal(document.activeElement,input);assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,5);
+assert.equal(wrap.scrollTop,322);assert.equal(document.querySelector('.table-scroll').scrollLeft,77);checkUsageOrder();
+assert.equal(rowRead('m2').hasAttribute('open'),true);assert.equal(document.querySelector('[data-usage-field="provider"]').hasAttribute('open'),true);
 for(const [project,tables] of [['B',['usage']],['B',['runs','usage']],['A',['quota_observations']],['A',['quotas','login']],['B',['projects']]]) {
  run('usageRecords[0].n++');before=reads();await signalTables(project,tables);await flush();assert.ok(reads()>before,project+':'+tables);
  assert.equal($('usage-zone')===input,true);assert.equal(input.value,'draft zone');assert.equal(document.activeElement===input,true);assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,5);

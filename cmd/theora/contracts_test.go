@@ -481,6 +481,8 @@ func TestConsoleScreen(t *testing.T) {
 	t.Run("JudgeScreenAvailability", caseJudgeScreenAvailability)
 	t.Run("JudgeScreenSettings", caseJudgeScreenSettings)
 	t.Run("JudgeScreenSources", caseJudgeScreenSources)
+	t.Run("JudgeScreenPCUsage", caseJudgeScreenPCUsage)
+	t.Run("JudgeUsageNoAvailability", caseJudgeUsageNoAvailability)
 	t.Run("JudgeScreenWrites", caseJudgeScreenWrites)
 	t.Run("ScreenRemovedKeys", caseScreenRemovedKeys)
 	t.Run("SendLife", caseScreenSendLife)

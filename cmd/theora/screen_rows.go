@@ -48,6 +48,7 @@ func (f *screenFeed) take() ([]screenMessage, bool) {
 type screenView struct {
 	data     consoleRow
 	boardDay string
+	spend    judgeSpending
 	seq      int64
 	runs     []store.Run
 	events   []store.Event
@@ -321,46 +322,46 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 	if err != nil {
 		return view, err
 	}
-	reuse, err := screenReuseBoard(ctx, s, last, view.events, tables, time.Now())
+	now := time.Now()
+	reuse, spend, err := screenReuseBoard(ctx, s, src.source.Path, last, view.events, tables, now, repoChanged)
 	if err != nil {
 		return view, err
 	}
-	view.data, view.boardDay = last.data, last.boardDay
-	if !reuse || repoChanged {
+	view.data, view.boardDay, view.spend = last.data, last.boardDay, spend
+	if !reuse {
 		// Measure before building: crossing midnight only causes an extra rebuild, never reuse of a stale board.
-		view.boardDay = time.Now().UTC().Format("2006-01-02")
+		view.boardDay = now.UTC().Format("2006-01-02")
 		view.data, err = src.boardSnapshot(ctx, s)
 	}
 	return view, err
 }
 
-func screenReuseBoard(ctx context.Context, s *store.Store, last screenView, events []store.Event, tables []string, now time.Time) (bool, error) {
+func screenReuseBoard(ctx context.Context, s *store.Store, project string, last screenView, events []store.Event, tables []string, now time.Time, repoChanged bool) (bool, judgeSpending, error) {
+	reuse := !repoChanged && screenBoardUnchanged(last, events, tables, now)
+	if reuse && !slices.Contains(tables, "usage") && !slices.Contains(tables, "usage.pc") {
+		return true, last.spend, nil
+	}
+	// Read before the board, including when it will be rebuilt: a concurrent commit may repeat, never disappear.
+	spend, err := judgeSpend(ctx, s, projectJudge(project), now)
+	return reuse && spend == last.spend, spend, err
+}
+
+func screenBoardUnchanged(last screenView, events []store.Event, tables []string, now time.Time) bool {
 	if last.data == nil || len(tables) == 0 || last.boardDay != now.UTC().Format("2006-01-02") {
-		return false, nil
+		return false
 	}
 	for _, table := range tables {
-		if table != "events" && table != "usage" && table != "repo" {
-			return false, nil
+		if table != "events" && table != "usage" && table != "usage.pc" && table != "repo" {
+			return false
 		}
 	}
 	// Board event readers (issue-close, failure-choice and assistant notices) select notes only.
 	for _, event := range events {
 		if event.Kind == "note" {
-			return false, nil
+			return false
 		}
 	}
-	if slices.Contains(tables, "usage") {
-		totals, err := s.JudgeTotals(ctx, now)
-		if err != nil {
-			return false, err
-		}
-		var requests int64
-		if judge, _ := last.data["judge"].(consoleRow); judge != nil {
-			requests = judge["all"].(consoleRow)["requests"].(int64)
-		}
-		return totals.All.Requests == requests, nil
-	}
-	return true, nil
+	return true
 }
 
 func (src *screenSource) boardSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {

@@ -90,13 +90,25 @@ func (h *changeHub) receive(project string, tables []string) {
 	if err != nil {
 		return
 	}
+	h.projectChange(path, tables)
+}
+
+func (h *changeHub) projectChange(path string, tables []string) {
 	for _, source := range h.sources.Sources {
-		if source.Path == path {
-			h.signals.notice(path, tables)
-			h.signals.screenChange(source.ID, tables)
-			h.signals.publish(1)
-			return
+		if source.Path != path {
+			continue
 		}
+		h.signals.notice(path, tables)
+		h.signals.screenChange(source.ID, tables)
+		if slices.Contains(tables, "usage") {
+			for _, peer := range h.sources.Sources {
+				if peer.ID != source.ID {
+					h.signals.screenChange(peer.ID, []string{"usage.pc"})
+				}
+			}
+		}
+		h.signals.publish(1)
+		return
 	}
 }
 

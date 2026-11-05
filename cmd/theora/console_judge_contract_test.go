@@ -21,6 +21,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseConsoleJudgeKey(t *testing.T) {
@@ -464,6 +465,69 @@ func caseJudgeScreenSources(t *testing.T) {
 	postJudgeSetting(t, first, "/provider/credits", `{"account":"codex-2","allow":true}`, 200, false)
 	second.noDirectChange(t, before)
 	changeJudgeBoth(t, f, first, second, "/provider/disconnect", `{"provider":"codex","account":"codex-2"}`, false)
+}
+
+func caseJudgeScreenPCUsage(t *testing.T) {
+	testHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	home := projectHome(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}})
+	writeTestFile(t, settingsPath(), `{"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":1}}`)
+	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test"}`)
+	seedTask(t, sb)
+	usd := .25
+	designOK(t, sa.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: 3, EstimatedUSD: &usd}))
+	signals := screenSignals(t.Context(), a)
+	sources := consoleProjectSources(a).Sources
+	first := openScreen(t, signals, a, "")
+	second := openScreen(t, signals, a, "?project="+sources[1].ID)
+	for _, events := range []<-chan screenWire{first, second} {
+		base := nextScreen(t, events)
+		view := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+		compareEqual(t, view["judge"].(map[string]any)["pc_month_cost"], "$0.2500")
+	}
+	usd = .8
+	designOK(t, sb.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: 11, EstimatedUSD: &usd}))
+	signals.hub.incoming(b, []string{"usage"})
+	for i, events := range []<-chan screenWire{first, second} {
+		batch := screenBatch(t, events)
+		rows := screenFind(t, batch, "rows").data
+		compareEqual(t, rows["source"], sources[i].ID)
+		judge := rows["judge"].(map[string]any)
+		compareEqual(t, []any{judge["pc_month_cost"], judge["percent"], judge["status"]}, []any{"$1.0500", float64(105), "한도 도달"})
+		want := []any{"usage.pc"}
+		if i == 1 {
+			want = []any{"usage"}
+		}
+		compareEqual(t, screenFind(t, batch, "tables").data["tables"], want)
+	}
+	// A failed PC read is not a zero balance, and recovery must invalidate that unknown value.
+	registryPath := filepath.Join(home, ".theora", "projects.json")
+	registry := readFileString(t, registryPath)
+	for _, valid := range []bool{false, true} {
+		data := "broken"
+		var want any
+		if valid {
+			data, want = registry, "$1.0500"
+		}
+		writeTestFile(t, registryPath, data)
+		signals.hub.incoming(b, []string{"usage"})
+		for _, events := range []<-chan screenWire{first, second} {
+			row := screenFind(t, screenBatch(t, events), "rows").data["judge"].(map[string]any)
+			compareEqual(t, row["pc_month_cost"], want)
+		}
+	}
+	// A project-local task notice must not leak into the other stream.
+	signals.hub.incoming(b, []string{"tasks"})
+	compareEqual(t, screenFind(t, screenBatch(t, second), "tables").data["tables"], []any{"tasks"})
+	signals.hub.incoming(b, []string{"usage"})
+	batch := screenBatch(t, first)
+	compareEqual(t, len(batch), 1)
+	compareEqual(t, batch[0].data["tables"], []any{"usage.pc"})
+	batch = screenBatch(t, second)
+	compareEqual(t, len(batch), 1)
+	compareEqual(t, batch[0].data["tables"], []any{"usage"})
 }
 
 func checkJudgeTables(t *testing.T, p *judgeScreenProbe, want []any) {

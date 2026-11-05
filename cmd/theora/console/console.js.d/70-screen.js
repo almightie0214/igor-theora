@@ -100,6 +100,7 @@ function paintPush() {
   rebuildBoard();
   if(screen==='tasks')board();else {paintProjects();paintPagePanel();}
  }
+ if(screen==='usage')usagePaint();
  if(state.task) {
   const view=sourceViews.get(state.source), rows=mergeRows(view?.tasks,view?.graph_tasks);
   const row=rows.find(t=>t.goal===state.task.goal && t.id===state.task.id);
