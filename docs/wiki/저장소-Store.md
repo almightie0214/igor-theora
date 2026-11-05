@@ -41,4 +41,4 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 
 ## 성능 예산
 
-`Open`은 schema 적용과 버전 확인뿐이다. 화면 하나에 필요한 열·행만 읽고(한 Task를 보려고 모든 run의 events를 읽지 않는다), events insert에는 JSON 파싱 trigger나 JSON 부분 인덱스를 두지 않는다. 모델 요청 기록은 직전 요청과의 차이만 저장한다(`docs/core/DESIGN.md` §16).
+`Open`은 schema 적용과 버전 확인뿐이다. 화면 하나에 필요한 열·행만 읽고(한 Task를 보려고 모든 run의 events를 읽지 않는다), Goal·Task 목록 읽기는 `spec`·`design`·`brief`·`allowed`·`checks` 같은 정의를 싣지 않는다(정의는 `Goal(id)`·`Task(ref)`·`TaskSpecs`로 읽는다 → [[목록-읽기-경계]]), events insert에는 JSON 파싱 trigger나 JSON 부분 인덱스를 두지 않는다. 모델 요청 기록은 직전 요청과의 차이만 저장한다(`docs/core/DESIGN.md` §16).
