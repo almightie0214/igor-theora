@@ -91,12 +91,21 @@ func checkForeignProjectWrites(t *testing.T, h http.Handler, foreign, name strin
 }
 
 func checkConsoleGoalAdd(t *testing.T, body string, want []graph.Task) {
+	if len(body) <= 64*1024 {
+		t.Fatal("goal card fixture must exceed 64 KiB")
+	}
 	_, s, _, h := writeConsole(t)
 	t.Setenv("PATH", t.TempDir())
 	r := consolePost(h, "/goal/add", body)
 	var response map[string]any
 	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 {
 		t.Fatal("console registration must not include CLI width", r.Code, r.Body, err)
+	}
+	var card struct{ Design string }
+	designOK(t, json.Unmarshal([]byte(body), &card))
+	goal, err := s.Goal(context.Background(), "g")
+	if err != nil || goal.Design != card.Design {
+		t.Fatalf("stored design: %v, bytes=%d; want %d", err, len(goal.Design), len(card.Design))
 	}
 	got, err := s.Tasks(context.Background(), "g")
 	if err != nil || !reflect.DeepEqual(got, want) {

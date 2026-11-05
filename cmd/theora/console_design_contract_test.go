@@ -735,7 +735,7 @@ func testDesignSendFiles(t *testing.T) {
 	if len(infos) != 2 {
 		t.Fatal(infos)
 	}
-	for _, path := range []string{"/design/register", "/settings/limits", "/goal/add"} {
+	for _, path := range []string{"/design/register", "/settings/limits"} {
 		designStatus(t, consolePost(h, path, string(body)), 400, "JSON body exceeds 64 KiB")
 	}
 	files[0]["mime"] = "image/jpeg"
@@ -744,6 +744,7 @@ func testDesignSendFiles(t *testing.T) {
 	designStatus(t, consolePost(h, "/design/send", string(body)), 400, "image MIME does not match data")
 	designStatus(t, consolePost(h, "/design/send", `{"text":"bad","attachments":[{"name":"n","mime":"text/plain","data":"!"}]}`), 400, "")
 	designStatus(t, consolePost(h, "/design/send", `{"text":"too big"}`+strings.Repeat(" ", 16*1024*1024)), 400, "JSON body exceeds 16384 KiB")
+	designStatus(t, consolePost(h, "/goal/add", issueSpec+strings.Repeat(" ", 16*1024*1024)), 400, "JSON body exceeds 16384 KiB")
 	chats, err := s.DesignChats(context.Background())
 	if err != nil || len(chats) != 1 {
 		t.Fatal(chats, err)

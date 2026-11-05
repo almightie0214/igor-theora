@@ -202,9 +202,6 @@ func applyDesign(fields map[string]json.RawMessage, goal *Goal) error {
 	if err := decodeField(fields, "design", "$", &goal.Design); err != nil {
 		return err
 	}
-	if len(goal.Design) > 256*1024 {
-		return &SpecError{Rule: "design", Path: "$.design", Detail: "expected at most 262144 bytes"}
-	}
 	return nil
 }
 

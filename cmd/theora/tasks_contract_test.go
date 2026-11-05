@@ -30,7 +30,7 @@ func caseGoalAddIsAllOrNothing(t *testing.T) {
 			t.Fatalf("invalid goal: %d %s; goals=%v err=%v", code, stderr, goals, err)
 		}
 	}
-	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"],"deps":["t1"]}]}`)
+	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","design":`+string(mustJSON(t, strings.Repeat("가", 24*1024)))+`,"tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"],"deps":["t1"]}]}`)
 	code, _, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "add", path)
 	if code != 0 || !strings.Contains(stderr, "WARN Goal g width: tasks 2 chain 2 start 1 review-deps 0\n") {
 		t.Fatalf("valid goal: %d %s", code, stderr)

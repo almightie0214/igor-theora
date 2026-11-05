@@ -9,7 +9,7 @@ import (
 )
 
 func consoleGoalAddWriteRoutes() []consoleRoute {
-	return []consoleRoute{consolePostRoute("/goal/add", false, true, consoleRouteBody{media: "application/json", limit: 64 * 1024},
+	return []consoleRoute{consolePostRoute("/goal/add", false, true, consoleRouteBody{media: "application/json", limit: 16 * 1024 * 1024},
 		func(c *consoleControl, ctx context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
 			return c.goal(ctx, data, target)
 		})}

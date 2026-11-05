@@ -11,6 +11,11 @@ import (
 )
 
 func TestGoalSpec(t *testing.T) {
+	want := strings.Repeat("가", 100*1024)
+	goal, _, _, err := ParseGoalSpec(specJSON(t, func(g, _ map[string]any) { g["design"] = want }))
+	if err != nil || !goal.DesignSet || goal.Design != want {
+		t.Fatalf("large design: err=%v, set=%v, bytes=%d; want %d", err, goal.DesignSet, len(goal.Design), len(want))
+	}
 	for _, tc := range []struct {
 		name string
 		run  func(*testing.T)

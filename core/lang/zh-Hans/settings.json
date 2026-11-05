@@ -243,7 +243,7 @@
   "목록에서만 뺍니다. 폴더와 기록은 남습니다.": "仅从列表中移除，文件夹和记录会保留。",
   "저장소 주소를 입력하세요.": "请输入仓库地址。",
   "프로젝트 제거": "移除项目",
-  "Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.": "粘贴 Goal JSON。design 为 Markdown 格式，最大 256 KiB。",
+  "Goal JSON을 붙여 넣습니다. design은 Markdown입니다.": "粘贴 Goal JSON。design 为 Markdown 格式。",
   "Goal을 등록할 프로젝트를 고르세요.": "请选择要注册 Goal 的项目。",
   "폴더 찾기": "浏览文件夹",
   "재시작 중": "正在重启",
