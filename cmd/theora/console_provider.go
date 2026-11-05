@@ -41,7 +41,6 @@ func authPath(provider string) string {
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
-	language := lang.Current()
 	if path == "/provider/portal" {
 		return c.portalLogin(ctx, data, target)
 	}
@@ -54,8 +53,14 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 	if path == "/provider/order" {
 		return c.order(data, target)
 	}
+	return c.providerConnect(ctx, data, target)
+}
+
+func (c *consoleControl) providerConnect(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
 	var input struct {
 		Provider string `json:"provider"`
+		Account  string `json:"account"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
@@ -67,6 +72,11 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 	if !p.Login {
 		return nil, 400, fmt.Errorf(lang.Text(language, "%s은 API 키로 연결한다"), p.Name)
 	}
+	if input.Account != "" {
+		if _, err := subscriptionAccountPath(settingsDir(), input.Provider, input.Account); err != nil {
+			return nil, 400, err
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closing || c.ctx.Err() != nil {
@@ -77,11 +87,14 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 	}
 	c.workWG.Add(1)
 	c.login = true
+	c.loginSeq++
+	seq := c.loginSeq
+	c.loginError = nil
 	c.signals.change(c.home, []string{"login"})
 	urls, done := make(chan string, 1), make(chan error, 1)
 	go func() {
 		defer c.workWG.Done()
-		err := c.loginRun(c.ctx, p.ID, c.home, loginURLWriter{urls})
+		err := c.loginRun(c.ctx, p.ID, input.Account, c.home, loginURLWriter{urls})
 		c.mu.Lock()
 		c.login = false
 		if err != nil {
@@ -100,14 +113,14 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 	defer c.mu.Lock()
 	select {
 	case output := <-urls:
-		return loginURLRow(p.ID, output), 200, nil
+		return loginResultRow(p.ID, output, seq), 200, nil
 	case err := <-done:
 		// Even a fast completion must return the URL/code already shown.
 		select {
 		case output := <-urls:
-			return loginURLRow(p.ID, output), 200, nil
+			return loginResultRow(p.ID, output, seq), 200, nil
 		default:
-			return consoleRow{}, statusForError(err), err
+			return consoleRow{"seq": seq}, statusForError(err), err
 		}
 	case <-ctx.Done():
 		return nil, 500, ctx.Err()
@@ -181,6 +194,12 @@ func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, wo
 		return providerKeyRejection(p.Name, rejected.Status, rejected.Body)
 	}
 	return 502, errors.New(lang.Text(language, "API 키 연결 실패"))
+}
+
+func loginResultRow(provider, output string, seq uint64) consoleRow {
+	row := loginURLRow(provider, output)
+	row["seq"] = seq
+	return row
 }
 
 func loginURLRow(provider, output string) consoleRow {

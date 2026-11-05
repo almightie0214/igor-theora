@@ -146,8 +146,14 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며 전환 reason은 `request`다. 다른 run·다음 요청·admission에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다. 반복 `incomplete`·모르는 status도 인증 대기가 아닌 `internal_error`다. 모델 목록·한도·키 확인·포털 조회의 오류 타입과 Claude stream `overloaded_error`·`api_error`의 장애 분류는 이 모델 요청 규칙과 별개다.
 - 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. 막힌 (계정, 모델)은 건너뛰고 모두 막히면 소진 실패로 §4.1의 선택에 넘긴다.
-- provider 장애는 Task 결함이 아니다: 장애·소진은 전역 backoff다. 계정 거부는 자격 거절에만 쓰고 `rejected`는 자식 수명 동안 유지한다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
+- provider 장애는 Task 결함이 아니다: 장애·소진은 전역 backoff다. 계정 거부는 자격 거절에만 쓰고 `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지한다. 자격 파일이 다른 판으로 바뀌면 풀리며, 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - 한도·잔액 관측은 홈 `quotas`·`quota_observations`에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다(§16).
+- 구독 계정 재로그인은 같은 key의 자격 파일을 refresh·UA 갱신과 같은 파일 잠금 안에서 원자 교체하며, 순서·번호·크레딧 설정을 바꾸지 않는다. 토큰 교환 거부에는 짧은 OAuth `error` 식별자만 남기고 description·토큰은 남기지 않는다.
+
+### 8.5 구독 프로필
+
+- 설정 화면의 프로필 조회는 기존 `account-profiles.json` 캐시를 쓴다. Codex 플랜·구독 만료는 Bearer·계정 ID·자격 UA로 읽는 ChatGPT `/backend-api/subscriptions?account_id=<id>`의 `plan_type`·`active_until`이 출처이며 id_token claim으로 추정하지 않는다.
+- Codex는 자격 파일 변경·마지막 조회 뒤 24시간 경과·마지막 조회 뒤 저장된 만료 시각을 지남(`At < Until <= now`)에 다시 묻는다. 같은 과거 만료일을 받아도 연속 조회하지 않으며, 조회 실패·프로필 없음은 빈칸이다. API 키 계정은 묻지 않는다.
 
 ## 9. Git
 

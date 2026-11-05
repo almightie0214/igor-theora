@@ -75,15 +75,20 @@ run(`
   {provider:'codex',key:'codex',rank:1,name:'Codex user',plan:'Pro',account_id:'codex-id'},
   {provider:'claude',key:'claude',rank:1,name:'Claude first',plan:'Max',account_id:'claude-id'},
   {provider:'claude',key:'claude-2',rank:2,name:'Claude second',plan:'Pro'},
-  {provider:'claude',key:'claude-3',rank:3,name:'API key',plan:'API 크레딧',kind:'api_key'},
+  {provider:'claude',key:'claude-3',rank:3,name:'API key',plan:'',kind:'api_key'},
   {provider:'coral',key:'coral',rank:1,name:'API 키 …1234',kind:'api_key'}
  ].map(a=>({...a,connected:true,expires_at:'2030-01-01T00:00:00Z',subscription_until:'2020-01-01T00:00:00Z'}));
  const accountLimits=accountRows.map(a=>({...a,credits:a.key==='codex'?'12.34':'',credit_state:['codex','claude'].includes(a.key)?'usable':a.key==='claude-2'?'':'none',windows:[{label:'5h',used_percent:100,resets_at:'2030-02-01T00:00:00Z'},{label:'1주',used_percent:10,resets_at:'2030-02-02T00:00:00Z'}]}));
- const accountSettings={accounts:accountRows,credits:{codex:true},roles:{},models:{},login_error:{provider:'claude',message:'login failed',at:'2026-01-01T00:00:00Z'},assistant:{mode:'sandbox',detect_threshold:0.65,rules:[{kind:'run',target:['last'],outside:false,action:'deny'},{kind:'run',target:['first'],outside:true,action:'ask'},{kind:'run',target:['middle'],outside:false,action:'allow'}]}};
+ const accountSettings={login:{seq:0,active:false},accounts:accountRows,credits:{codex:true},roles:{},models:{},login_error:{provider:'claude',message:'login failed',at:'2026-01-01T00:00:00Z'},assistant:{mode:'sandbox',detect_threshold:0.65,rules:[{kind:'run',target:['last'],outside:false,action:'deny'},{kind:'run',target:['first'],outside:true,action:'ask'},{kind:'run',target:['middle'],outside:false,action:'allow'}]}};
  const accountFetch=fetch;
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)});
-  if(options.method==='POST'){accountPosts.push({path:url.pathname,body:JSON.parse(options.body)});return accountPostError?{ok:false,status:400,text:async()=>JSON.stringify({error:'test failure'})}:reply({});}
+  if(options.method==='POST'){
+   accountPosts.push({path:url.pathname,body:JSON.parse(options.body)});
+   if(accountPostError)return {ok:false,status:400,text:async()=>JSON.stringify({error:'test failure'})};
+   if(url.pathname==='/provider/connect'){accountSettings.login.seq++;return reply({seq:accountSettings.login.seq});}
+   return reply({});
+  }
   if(url.pathname==='/api/quotas')return reply(accountLimits);
   if(url.pathname==='/api/settings')return reply(accountSettings);
   return accountFetch(path,options);

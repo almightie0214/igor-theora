@@ -187,7 +187,7 @@ func authenticate(ctx context.Context, command, provider, account, project strin
 	if len(logins) > 0 {
 		login = logins[0]
 	}
-	if err := addAccount(ctx, provider, project, login); err != nil {
+	if err := loginAccount(ctx, provider, account, project, login, createMarker); err != nil {
 		return err
 	}
 	wakeAccountProjects(project, dir, provider, before)

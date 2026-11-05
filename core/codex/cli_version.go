@@ -130,7 +130,7 @@ func (a *Auth) SetUserAgent(ctx context.Context, value string) (err error) {
 	defer func() { err = errors.Join(err, release()) }()
 	current, err := LoadAuth(a.path)
 	if err != nil {
-		return &ErrProviderRejected{Body: "cannot read authentication before saving user agent", Cause: err}
+		return &ErrProviderRejected{Body: "cannot read authentication before saving user agent", Cause: err, AuthRevision: a.values().revision()}
 	}
 	if err := a.adopt(current); err != nil {
 		return err

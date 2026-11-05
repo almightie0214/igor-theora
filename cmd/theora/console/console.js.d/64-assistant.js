@@ -104,7 +104,7 @@ async function mcpAction(action,button) {
 }
 function askSetting(button,details=null) {
  if($('settings-confirm'))return Promise.resolve(false);
- const remove=['judge-delete','mcp-delete'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?t("삭제"):t("해제");
+ const remove=['judge-delete','mcp-delete'].includes(button.dataset.action), verb=remove?t("삭제"):t("해제");
  const name=button.dataset.name||t("Jev 키");
  const note=button.dataset.action==='mcp-delete'?t('{0} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.',name)+' '+t('구현·리뷰 run에도 다음 시작부터 적용됩니다.'):remove?t('{0}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.',name):t('{0} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.',name);
  const dialog=document.createElement('dialog');dialog.id='settings-confirm';

@@ -35,6 +35,7 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *sto
 	if err == nil {
 		c.mu.Lock()
 		value["login_error"] = c.loginError
+		value["login"] = consoleRow{"seq": c.loginSeq, "active": c.login}
 		logins := make(map[string]portalLoginState, len(c.portalLogins))
 		for key, state := range c.portalLogins {
 			logins[key] = state

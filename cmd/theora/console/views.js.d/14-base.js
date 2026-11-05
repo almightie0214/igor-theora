@@ -33,10 +33,10 @@ export const badge = (status,label) => {
 };
 // Touch reorder starts here; the row body stays a scroll so a swipe is not a priority write (§18.9).
 const orderHandle = () => `<button type="button" class="icon-btn order-handle" aria-label="${t('순서 이동')}" data-tip="${t('순서 이동')}">${icons.grip}</button>`;
-export const actionButton = (text, action, attrs='',kind='') => {
+export const actionButton = (text, action, attrs='') => {
  text=t(text);
  const all=`data-action="${esc(action)}" ${attrs}`;
- const icon=action==='provider-disconnect'?(kind==='api_key'?'trash':'x'):action==='judge-delete'?'trash':action==='role-add'?'plus':action==='accounts-refresh'||action==='models-refresh'?'refresh':'';
+ const icon=action==='provider-disconnect'?'x':action==='judge-delete'?'trash':action==='role-add'?'plus':action==='accounts-refresh'||action==='models-refresh'?'refresh':'';
  if(icon)return `<button type="button" class="icon-btn" aria-label="${esc(text)}" data-tip="${esc(text)}" ${all.replace(/class="[^"]*"/g,'')}>${icons[icon]}</button>`;
  return attrs.includes('role="menuitem"')||['account-cancel','goal-close','judge-delete','provider-disconnect','provider-key','judge-key'].includes(action)?`<button ${all}>${esc(text)}</button>`:smallButton(text,all);
 };

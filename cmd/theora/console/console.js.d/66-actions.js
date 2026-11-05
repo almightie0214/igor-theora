@@ -24,9 +24,10 @@ async function commitWrite(button, def) {
  const popup=def.login && !appWindow?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
  try {
-  if(def.login)state.loginPending=loginMark(state.settings,button.dataset.provider);
+  if(def.login)state.loginPending={seq:null};
   if(engine){closeToast('engine');waitEngine(button.dataset.action,button);}
   const result=await def.send(button);accepted=true;
+  if(def.login)state.loginPending.seq=result.seq;
   def.note?.();
   if(result?.url && popup)popup.location=result.url;
   if((result?.url && !popup) || result?.code) {
@@ -41,7 +42,7 @@ async function commitWrite(button, def) {
   if(def.refresh!==false)await refresh(def.refresh==='settings');
  }catch(error){
   if(engine)clearEngineWait();
-  if(def.login){state.loginPending=null;closeToast('login');}
+  if(def.login && !accepted){state.loginPending=null;closeToast('login');}
   if(popup)popup.close();
   if(def.goalDialog && $('goal-error'))$('goal-error').textContent=error.message;
   if(def.fieldError && !accepted){if(account?.isConnected && account.open)def.fieldError(account,error);}

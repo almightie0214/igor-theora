@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +55,9 @@ func caseAccountLoginFailureCleanup(t *testing.T) {
 func caseLoginAddsNextAccount(t *testing.T) {
 	testHome(t)
 	t.Run("append", checkLoginAppend)
+	t.Run("relogin", checkAccountRelogin)
+	t.Run("relogin refresh lock", checkReloginRefreshLock)
+	t.Run("relogin HTTP sequence", checkReloginHTTPSequence)
 	t.Run("duplicate account id", func(t *testing.T) { checkDuplicateLogin(t, "same-id", "other@example.com") })
 	t.Run("duplicate email", func(t *testing.T) { checkDuplicateLogin(t, "different-id", "one@example.com") })
 	t.Run("JWT email", checkDuplicateJWTLogin)
@@ -388,6 +393,144 @@ func writeStoredAuth(t *testing.T, dir, name, provider, id, email string) string
 		t.Fatal(err)
 	}
 	return body
+}
+
+func checkAccountRelogin(t *testing.T) {
+	project, dir := accountProject(t)
+	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "one@example.com")
+	other := writeStoredAuth(t, dir, "codex-auth-3.json", "codex", "three", "three@example.com")
+	writeOrder(t, dir, `{"codex":["codex-3","codex"]}`)
+	writeTestFile(t, filepath.Join(dir, "credits.json"), `{"codex":true}`)
+	order := readFileString(t, filepath.Join(dir, "accounts.json"))
+	next, err := nextAccountNumber(dir, "codex")
+	designOK(t, err)
+	login := func(ctx context.Context, path string) error {
+		return os.WriteFile(path, []byte(strings.Replace(storedAuthBody("codex", "one", "one@example.com"), `"refresh"`, `"new-refresh"`, 1)), 0600)
+	}
+	designOK(t, authenticate(t.Context(), "login", "codex", "codex", project, io.Discard, login))
+	auth, err := codex.LoadAuth(filepath.Join(dir, "codex-auth.json"))
+	if err != nil || auth.RefreshToken != "new-refresh" || auth.AccountID != "one" {
+		t.Fatal("relogin did not replace same key", err)
+	}
+	gotNext, err := nextAccountNumber(dir, "codex")
+	if err != nil || gotNext != next || readFileString(t, filepath.Join(dir, "accounts.json")) != order || readFileString(t, filepath.Join(dir, "credits.json")) != `{"codex":true}` || readFileString(t, filepath.Join(dir, "codex-auth-3.json")) != other {
+		t.Fatal("relogin changed numbering, order, credits, or another account", err)
+	}
+	err = authenticate(t.Context(), "login", "codex", "codex", project, io.Discard, loginWriter("codex", "three", "three@example.com"))
+	if err == nil || !strings.Contains(err.Error(), "account_already_registered") {
+		t.Fatal("other key duplicate accepted", err)
+	}
+	assertNoLoginTemp(t, dir)
+}
+
+func checkReloginRefreshLock(t *testing.T) {
+	project, dir := accountProject(t)
+	provider := "claude"
+	path := filepath.Join(dir, "claude-auth.json")
+	writeStoredAuth(t, dir, "claude-auth.json", provider, "one", "")
+	auth, err := codex.LoadAuth(path)
+	designOK(t, err)
+	entered, finish := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-finish
+		fmt.Fprint(w, `{"access_token":"refreshed","refresh_token":"rotated","expires_in":3600}`)
+	}))
+	defer srv.Close()
+	refreshDone := make(chan error, 1)
+	go func() {
+		refreshDone <- auth.Refresh(t.Context(), codex.NewClient(auth, codex.Options{TokenURL: srv.URL}))
+	}()
+	awaitSignal(t, entered)
+	// Refresh has read the old file and owns the same lock as publication.
+	ctx, cancel := context.WithCancel(t.Context())
+	err = authenticate(ctx, "login", provider, provider, project, io.Discard, func(ctx context.Context, temp string) error {
+		if err := loginWriter(provider, "cancelled", "")(ctx, temp); err != nil {
+			return err
+		}
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Error("relogin publication ignored auth lock cancellation", err)
+	}
+	staged := make(chan struct{})
+	loginDone := make(chan error, 1)
+	go func() {
+		loginDone <- authenticate(t.Context(), "login", provider, provider, project, io.Discard, func(ctx context.Context, temp string) error {
+			err := loginWriter(provider, "relogged", "")(ctx, temp)
+			close(staged)
+			return err
+		})
+	}()
+	awaitSignal(t, staged)
+	close(finish)
+	designOK(t, awaitSignal(t, refreshDone))
+	designOK(t, awaitSignal(t, loginDone))
+	assertStoredIdentity(t, dir, "claude-auth.json", "relogged")
+	// A stale UA writer must reload the newly published credentials under its lock.
+	designOK(t, auth.SetUserAgent(t.Context(), codex.CLIUserAgent(provider, "9.9.9")))
+	assertStoredIdentity(t, dir, "claude-auth.json", "relogged")
+}
+
+func checkReloginHTTPSequence(t *testing.T) {
+	_, _, c, h := writeConsole(t)
+	c.wakeEngine = func(string, string) {}
+	writeStoredAuth(t, settingsDir(), "codex-auth.json", "codex", "one", "")
+	writeTestFile(t, filepath.Join(settingsDir(), "codex-auth-2.json"), `{"provider":"codex","api_key":"fixture-key"}`)
+	for _, key := range []string{"missing", "claude", "codex-2", "../codex"} {
+		out := consolePost(h, "/provider/connect", string(mustJSON(t, consoleRow{"provider": "codex", "account": key})))
+		if out.Code != 400 {
+			t.Fatal("invalid relogin account accepted", key, out.Code, out.Body)
+		}
+	}
+	for i, failure := range []bool{false, true} {
+		finish := make(chan struct{})
+		c.loginRun = func(ctx context.Context, provider, account, project string, out io.Writer) error {
+			if provider != "codex" || account != "codex" || project != c.home {
+				return errors.New("login identity was not forwarded")
+			}
+			return authenticate(ctx, "login", provider, account, project, out, func(ctx context.Context, temp string) error {
+				fmt.Fprintln(out, "https://login.invalid/")
+				select {
+				case <-finish:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+				if failure {
+					return errors.New("login denied")
+				}
+				return loginWriter(provider, "relogged", "")(ctx, temp)
+			})
+		}
+		out := consolePost(h, "/provider/connect", `{"provider":"codex","account":"codex"}`)
+		var response map[string]any
+		designOK(t, json.Unmarshal(out.Body.Bytes(), &response))
+		seq := float64(i + 1)
+		if out.Code != 200 || response["seq"] != seq {
+			t.Fatal("missing increasing login sequence", out.Code, response)
+		}
+		checkLoginSnapshot(t, h, seq, true, false)
+		close(finish)
+		c.workWG.Wait()
+		checkLoginSnapshot(t, h, seq, false, failure)
+		assertStoredIdentity(t, settingsDir(), "codex-auth.json", "relogged")
+	}
+}
+
+func checkLoginSnapshot(t *testing.T, h http.Handler, seq float64, active, failure bool) {
+	t.Helper()
+	var value struct {
+		Login struct {
+			Seq    float64 `json:"seq"`
+			Active bool    `json:"active"`
+		} `json:"login"`
+		Error *consoleLoginError `json:"login_error"`
+	}
+	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &value))
+	if value.Login.Seq != seq || value.Login.Active != active || (value.Error != nil) != failure {
+		t.Fatal("login snapshot does not describe execution", value)
+	}
 }
 
 func caseCoralKey(t *testing.T) {

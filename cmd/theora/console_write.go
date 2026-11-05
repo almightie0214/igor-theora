@@ -27,6 +27,7 @@ type consoleControl struct {
 	home              string
 	signals           *consoleSignals
 	login             bool
+	loginSeq          uint64
 	loginError        *consoleLoginError
 	portalLogins      map[string]portalLoginState
 	workWG            sync.WaitGroup
@@ -47,7 +48,7 @@ type consoleControl struct {
 	binary            string
 	binaryError       error
 	start             func(string, []string, string, string) (int, func() error, error)
-	loginRun          func(context.Context, string, string, io.Writer) error
+	loginRun          func(context.Context, string, string, string, io.Writer) error
 	projectAdd        func(context.Context, arguments, string, io.Writer) (int, error)
 	projectRemove     func(context.Context, string, io.Writer) (int, error)
 	projectRename     func(string, string, io.Writer) (int, error)
@@ -83,8 +84,8 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 		return consoleEngineAt(ctx, project, current, binary, consoleGitMetadata)
 	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, judgeModels: judgeModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
 		return startConsoleCommand(binary, args, project, logName)
-	}, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
-		return authenticate(ctx, "login", provider, "", project, out)
+	}, loginRun: func(ctx context.Context, provider, account, project string, out io.Writer) error {
+		return authenticate(ctx, "login", provider, account, project, out)
 	}}
 }
 

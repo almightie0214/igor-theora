@@ -38,6 +38,32 @@ func TestJudgeRequests(t *testing.T) {
 	}
 }
 
+func checkTokenExchangeErrorCode(t *testing.T) {
+	for _, code := range []string{"invalid_grant", "invalid-grant", "UPPER", strings.Repeat("a", 65), ""} {
+		t.Run(code, func(t *testing.T) {
+			a := quotaAuth(t, "codex")
+			want := a.Revision()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(400)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": "private description test-refresh test-access", "refresh_token": "test-refresh"})
+			}))
+			defer srv.Close()
+			err := a.Refresh(context.Background(), NewClient(a, Options{TokenURL: srv.URL}))
+			var rejected *ErrProviderRejected
+			if !errors.As(err, &rejected) || rejected.Status != 400 || rejected.AuthRevision != want {
+				t.Fatalf("missing exchange identity: %v", err)
+			}
+			body := "token exchange rejected; run theora login"
+			if code == "invalid_grant" {
+				body = "token exchange rejected (invalid_grant); run theora login"
+			}
+			if rejected.Body != body {
+				t.Fatalf("unsafe OAuth error: %q", rejected.Body)
+			}
+		})
+	}
+}
+
 func checkJudgeSentAuthRevision(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -85,9 +111,11 @@ func checkJudgeSentAuthRevision(t *testing.T) {
 			_, err := client.Complete(context.Background(), Request{Model: "judge"})
 			want := ""
 			if tc.apiKey {
-				want = fmt.Sprintf("%x", sha256.Sum256([]byte("judge-secret-key\x00")))
-			} else if !tc.tokenFails {
-				want = fmt.Sprintf("%x", sha256.Sum256([]byte("\x00new-access")))
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("judge-secret-key\x00\x00refresh")))
+			} else if tc.tokenFails {
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("\x00old-access\x00refresh")))
+			} else {
+				want = fmt.Sprintf("%x", sha256.Sum256([]byte("\x00new-access\x00refresh")))
 			}
 			assertJudgeAuthRevision(t, err, want)
 			wantLast, wantTokens := "new-access", 1
@@ -141,7 +169,7 @@ func checkJudgeLateAuthRevision(t *testing.T) {
 	close(release)
 	select {
 	case err := <-done:
-		want := fmt.Sprintf("%x", sha256.Sum256([]byte("old-judge-secret-key\x00")))
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte("old-judge-secret-key\x00\x00")))
 		assertJudgeAuthRevision(t, err, want)
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())

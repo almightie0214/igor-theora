@@ -33,7 +33,7 @@ posted('provider-key',{accountDialog:true, fieldError:accountKeyErrors, refresh:
  const provider=dialog.querySelector('#claude-key-form').dataset.provider;
  return post('/provider/key',{provider,key,...(provider==='claude'?{workspace_id}:{})});
 }});
-posted('provider-connect',{login:true, accountDialog:true, refresh:'settings', send:button=>post('/provider/connect',{provider:button.dataset.provider})});
+posted('provider-connect',{login:true, accountDialog:true, refresh:'settings', send:button=>post('/provider/connect',{provider:button.dataset.provider,...(button.dataset.account?{account:button.dataset.account}:{})})});
 posted('judge-delete',{confirm:true, refresh:'settings'});
 posted('judge-key',{refresh:'settings', send:async button=>{
  const input=$('judge-key-input'),key=input.value;

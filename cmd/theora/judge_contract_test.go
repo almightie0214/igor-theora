@@ -229,7 +229,7 @@ func (s *judgeAuthWire) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/token" {
 		s.exchanges <- struct{}{}
 		if s.tokenRefused {
-			w.WriteHeader(401)
+			w.WriteHeader(400)
 			return
 		}
 		fmt.Fprint(w, `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`)
@@ -327,16 +327,20 @@ func caseChatJudgeCredentials(t *testing.T) {
 func checkJudgeAuthError(t *testing.T, j liveJudge, wire *judgeAuthWire, err error, admitted string, row judgeAuthCase) {
 	var rejected *codex.ErrProviderRejected
 	var keyed interface{ KeyRevision() string }
-	if !errors.As(err, &rejected) || rejected.Status != 401 || !errors.As(err, &keyed) {
-		t.Fatal("missing 401 identity", err)
+	wantStatus := 401
+	if row.tokenRefused {
+		wantStatus = 400
+	}
+	if !errors.As(err, &rejected) || rejected.Status != wantStatus || !errors.As(err, &keyed) {
+		t.Fatal("missing credential rejection identity", err)
 	}
 	if row.tokenRefused {
-		if keyed.KeyRevision() != "" || len(wire.sent) != 0 {
-			t.Fatal("token endpoint invented model credentials", err)
+		if keyed.KeyRevision() != admitted || len(wire.sent) != 0 {
+			t.Fatal("token endpoint lost the exchanged credential revision", err)
 		}
 		return
 	}
-	want := judgeIdentity(j.settings, keyRevision("\x00new-access"))
+	want := judgeIdentity(j.settings, keyRevision("\x00new-access\x00new-refresh"))
 	if keyed.KeyRevision() != want || keyed.KeyRevision() == admitted || (keyed.KeyRevision() == j.Revision()) == row.late {
 		t.Fatal("401 did not identify its actual sender", err)
 	}
@@ -535,7 +539,7 @@ func (f *judgeAvailabilityFixture) block(t *testing.T, name string) {
 		f.provider.saveQuota(ctx, "codex", codex.Quota{Windows: []codex.QuotaWindow{{Label: label, UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}})
 	case "state write failure":
 		designOK(t, os.MkdirAll(f.provider.statePath, 0700))
-		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"})
+		f.provider.accountResult(ctx, "codex", "codex", "cheap-model", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied", AuthRevision: f.provider.accountRevision("codex", "codex")})
 	case "quota write failure":
 		failed, err := store.Open(filepath.Join(t.TempDir(), "quota.sqlite3"))
 		designOK(t, err)

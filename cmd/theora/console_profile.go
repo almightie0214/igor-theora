@@ -16,12 +16,13 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-// Claude and xAI tokens omit email and plan, so those come from the profile endpoint (§8.5).
-type profileURLs struct{ claude, xai string }
+// Public account details come from provider profiles, not stale token claims.
+type profileURLs struct{ claude, xai, codex string }
 
 var accountProfileURLs = profileURLs{
 	claude: "https://api.anthropic.com/api/oauth/profile",
 	xai:    "https://cli-chat-proxy.grok.com/v1/user?include=subscription",
+	codex:  "https://chatgpt.com/backend-api/subscriptions",
 }
 
 var profileClient = &http.Client{Timeout: 10 * time.Second}
@@ -35,6 +36,7 @@ type accountProfile struct {
 	Email  string    `json:"email,omitempty"`
 	Plan   string    `json:"plan,omitempty"`
 	Status string    `json:"status,omitempty"`
+	Until  time.Time `json:"until,omitzero"`
 	At     time.Time `json:"at"`
 	Error  string    `json:"error,omitempty"`
 }
@@ -51,7 +53,8 @@ func readProfiles(project string) map[string]accountProfile {
 	return profiles
 }
 
-// Credential mtime moves on login and on the engine's token refresh. A failed ask is kept until that change, so a settings read does not retry a dead endpoint.
+// Credential mtime moves on login and on the engine's token refresh.
+// Codex expiry is rechecked once after it passes, then follows the daily cache.
 // The settings request ctx cancels an ask if the UI restarts.
 func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	profileMu.Lock()
@@ -59,13 +62,16 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	profiles := readProfiles(project)
 	dir := settingsDir()
 	changed := false
-	for _, provider := range []string{"claude", "xai"} {
+	for _, provider := range []string{"claude", "xai", "codex"} {
 		for _, key := range readAccountOrder(dir, provider, nil) {
 			_, n, ok := accountNumberFromKey(provider, key)
 			path := filepath.Join(dir, accountFileName(provider, n, ".json"))
 			info, err := os.Stat(path)
 			old := profiles[key]
-			if !ok || err != nil || old.At.After(info.ModTime()) && (old.Error != "" || time.Since(old.At) < profileMaxAge) {
+			if !ok || err != nil {
+				continue
+			}
+			if old.current(provider, info.ModTime(), time.Now()) {
 				continue
 			}
 			if ctx.Err() != nil {
@@ -86,35 +92,59 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	_ = writeConfigJSON(filepath.Dir(path), filepath.Base(path), profiles)
 }
 
+func (p accountProfile) current(provider string, modified, now time.Time) bool {
+	if !p.At.After(modified) {
+		return false
+	}
+	if provider != "codex" && p.Error != "" {
+		return true
+	}
+	return now.Sub(p.At) < profileMaxAge && !(p.At.Before(p.Until) && !p.Until.After(now))
+}
+
 func askProfile(ctx context.Context, provider, path string, urls profileURLs, old accountProfile) accountProfile {
 	language := lang.Current()
+	if provider == "codex" {
+		old = accountProfile{}
+	}
 	old.At, old.Error = time.Now(), lang.Text(language, "조회 실패")
 	var auth struct {
 		Access string `json:"access_token"`
 		Agent  string `json:"user_agent"`
+		ID     string `json:"account_id"`
 	}
 	data, err := fileio.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &auth) != nil {
 		return old
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", map[string]string{"claude": urls.claude, "xai": urls.xai}[provider], nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", map[string]string{"claude": urls.claude, "xai": urls.xai, "codex": urls.codex}[provider], nil)
 	if err != nil {
 		return old
 	}
 	req.Header.Set("Authorization", "Bearer "+auth.Access)
 	if provider == "claude" {
 		req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	}
+	if provider == "claude" || provider == "codex" {
 		req.Header.Set("User-Agent", auth.Agent)
+	}
+	if provider == "codex" {
+		query := req.URL.Query()
+		query.Set("account_id", auth.ID)
+		req.URL.RawQuery = query.Encode()
+		req.Header.Set("ChatGPT-Account-Id", auth.ID)
 	}
 	resp, err := profileClient.Do(req)
 	if err != nil {
 		return old
 	}
 	defer resp.Body.Close()
-	// Claude nests account/organization; xAI is flat, so one struct covers both.
+	// Claude nests account/organization; xAI and Codex are flat.
 	var body struct {
-		Email   string `json:"email"`
-		Tier    string `json:"subscriptionTier"`
+		Email   string    `json:"email"`
+		Tier    string    `json:"subscriptionTier"`
+		Plan    string    `json:"plan_type"`
+		Until   time.Time `json:"active_until"`
 		Account struct {
 			Email string `json:"email"`
 		} `json:"account"`
@@ -130,6 +160,9 @@ func askProfile(ctx context.Context, provider, path string, urls profileURLs, ol
 	}
 	if provider == "xai" {
 		return accountProfile{Email: body.Email, Plan: body.Tier, At: old.At}
+	}
+	if provider == "codex" {
+		return accountProfile{Plan: planWords(body.Plan), Until: body.Until, At: old.At}
 	}
 	plan := strings.TrimPrefix(body.Org.Tier, "default_claude_")
 	if plan == body.Org.Tier {

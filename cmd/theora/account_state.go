@@ -20,10 +20,11 @@ type accountsState struct {
 }
 
 type accountState struct {
-	State  string    `json:"state"`
-	Until  string    `json:"until,omitempty"`
-	Reason string    `json:"reason"`
-	At     time.Time `json:"at"`
+	AuthRevision string    `json:"auth_revision,omitempty"`
+	State        string    `json:"state"`
+	Until        string    `json:"until,omitempty"`
+	Reason       string    `json:"reason"`
+	At           time.Time `json:"at"`
 }
 
 type accountCache struct {
@@ -211,6 +212,65 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 	p.state.Accounts[key] = accountState{State: "active", At: p.now().UTC()}
 	p.saveAccountState()
 	changed = true
+}
+
+// Reuse loadClient's file-change detection without holding the selection mutex across Reload.
+func (p *fileProvider) accountRevision(provider, key string) string {
+	p.mu.Lock()
+	file := p.files[key]
+	if file == nil {
+		_, number, _ := accountNumberFromKey(provider, key)
+		file = &providerFile{path: filepath.Join(p.dir, accountFileName(provider, number, ".json"))}
+		p.files[key] = file
+	}
+	p.mu.Unlock()
+	if _, err := p.loadClient(provider, file); err != nil {
+		return ""
+	}
+	file.mu.Lock()
+	auth := file.auth
+	file.mu.Unlock()
+	return auth.Revision()
+}
+
+func (p *fileProvider) replacedRejections(provider string, record bool) map[string]accountState {
+	p.mu.Lock()
+	rejected := make(map[string]accountState)
+	for key, state := range p.state.Accounts {
+		if _, _, ok := accountNumberFromKey(provider, key); ok && state.State == "rejected" {
+			rejected[key] = state
+		}
+	}
+	p.mu.Unlock()
+	changed := false
+	stale := make(map[string]accountState)
+	for key, state := range rejected {
+		revision := ""
+		if record {
+			revision = p.accountRevision(provider, key)
+		} else {
+			_, number, _ := accountNumberFromKey(provider, key)
+			revision = judgeFileRevision(filepath.Join(p.dir, accountFileName(provider, number, ".json")))
+		}
+		if revision == state.AuthRevision {
+			continue
+		}
+		stale[key] = state
+		if !record {
+			continue
+		}
+		p.mu.Lock()
+		if p.state.Accounts[key] == state {
+			delete(p.state.Accounts, key)
+			p.saveAccountState()
+			changed = true
+		}
+		p.mu.Unlock()
+	}
+	if changed {
+		accountChanged(p.dir)
+	}
+	return stale
 }
 
 func accountChanged(dir string) {

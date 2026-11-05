@@ -168,6 +168,7 @@ func AccountIDFromJWT(token string) (string, error) {
 type authValues struct {
 	provider        string
 	access, account string
+	refresh         string
 	apiKey          string
 	workspace       string
 	expires         time.Time
@@ -178,9 +179,16 @@ type authValues struct {
 func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return authValues{provider: a.Provider, access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
+	return a.values()
+}
+
+func (a *Auth) values() authValues {
+	return authValues{provider: a.Provider, access: a.AccessToken, refresh: a.RefreshToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
 		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
 }
+
+// Revision identifies only credentials, not public profile or user-agent changes.
+func (a *Auth) Revision() string { return a.credentials().revision() }
 
 func (v authValues) setHeaders(h http.Header) {
 	h.Del("anthropic-workspace-id")
@@ -242,7 +250,7 @@ func TryLockFile(path string) (release func() error, acquired bool, err error) {
 func (a *Auth) Refresh(ctx context.Context, client *Client) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.refresh(ctx, client)
+	return authRejection(a.refresh(ctx, client), a.values())
 }
 
 // Reload alone does not spend the request's refresh chance.
@@ -252,10 +260,10 @@ func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authVa
 	if a.exchanges != sent.exchanges {
 		return true, nil
 	}
-	if a.AccessToken != sent.access {
+	if a.values().revision() != sent.revision() {
 		return false, nil
 	}
-	return true, a.refresh(ctx, client)
+	return true, authRejection(a.refresh(ctx, client), a.values())
 }
 
 func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
@@ -271,8 +279,9 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 		return fmt.Errorf("lock authentication refresh: %w", err)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	sent := a.AccessToken
-	if adopted, err := a.adoptFileRefresh(sent); err != nil || adopted {
+	sent := a.values()
+	defer func() { err = authRejection(err, sent) }()
+	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
 		return err
 	}
 	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
@@ -294,7 +303,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	next.AccessToken, next.RefreshToken, next.IDToken = token.AccessToken, token.RefreshToken, token.IDToken
 	next.ExpiresAt = client.opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
 	// A login that landed during the exchange replaces its result.
-	if adopted, err := a.adoptFileRefresh(sent); err != nil || adopted {
+	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
 		return err
 	}
 	next.UserAgent = a.UserAgent
@@ -304,13 +313,13 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	return a.adopt(next)
 }
 
-// Compares access tokens, so a provider that returns no new refresh token still counts as already replaced.
+// Refresh-token-only login replacements must also supersede an in-flight exchange.
 func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
 	current, err := LoadAuth(a.path)
 	if err != nil {
 		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
 	}
-	return current.AccessToken != sent, a.adopt(current)
+	return current.Revision() != sent, a.adopt(current)
 }
 
 func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.Header, error) {
@@ -402,7 +411,7 @@ func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentT
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return token, &ErrProviderRejected{Status: resp.StatusCode, Body: "token exchange rejected; run theora login"}
+		return token, &ErrProviderRejected{Status: resp.StatusCode, Body: "token exchange rejected" + oauthErrorCode(resp.Body) + "; run theora login"}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if ctx.Err() != nil {
@@ -415,6 +424,23 @@ func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentT
 		return token, &ErrProviderRejected{Status: resp.StatusCode, Body: "incomplete token response; run theora login"}
 	}
 	return token, nil
+}
+
+// Only the bounded OAuth identifier is safe to retain; descriptions may contain secrets.
+func oauthErrorCode(body io.Reader) string {
+	var response struct {
+		Error string `json:"error"`
+	}
+	data, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	if err != nil || json.Unmarshal(data, &response) != nil || len(response.Error) == 0 || len(response.Error) > 64 {
+		return ""
+	}
+	for _, c := range response.Error {
+		if (c < 'a' || c > 'z') && c != '_' {
+			return ""
+		}
+	}
+	return " (" + response.Error + ")"
 }
 
 func saveAuth(auth *Auth) error {

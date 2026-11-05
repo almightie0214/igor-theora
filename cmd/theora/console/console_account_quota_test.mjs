@@ -9,9 +9,8 @@ const cssRule=selector=>css.slice(css.indexOf(selector+'{')).split('}')[0].repla
 assert.ok(!/--(?:tick|fill)\b/.test(css),'obsolete effort track variables');
 assert.ok(cssRule('.effort-control input').includes('background:radial-gradient(circle at 2px 50%,var(--line-strong) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x,linear-gradient(to right,var(--accent) calc(6px + (100% - 12px) * var(--at,0) / var(--gaps,1)),var(--line) 0)'));
 assert.match(cssRule('.effort-control input[max="0"]'),/background-repeat:no-repeat/);
-assert.match(cssRule('.save-status'),/position:absolute;top:4px;right:0;[^}]*font-size:11px;line-height:16px;[^}]*color:var\(--muted\)/);
-for(const selector of ['.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/position:relative/);
-for(const selector of ['.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/padding(?:-top)?:24px/);
+assert.match(cssRule('.settings-section'),/position:relative/);
+assert.match(cssRule('.settings-section'),/padding(?:-top)?:24px/);
 assert.match(cssRule('.role-table .role-group .group-head'),/display:flex;align-items:center/);
 assert.doesNotMatch(cssRule('.role-table .role-group>td'),/display:/,'the role group cell stopped being a table cell');
 assert.match(cssRule('.save-status svg[data-icon=spinner]'),/animation:log-spin/);
@@ -45,7 +44,7 @@ assert.match(row('claude').querySelector('.account-detail').textContent,/크레�
 assert.doesNotMatch(row('claude-2').querySelector('.account-detail').textContent,/크레딧/);
 assert.equal(table().querySelectorAll('[data-credits]').length,3);
 assert.equal(row('claude-3').querySelector('[data-credits]'),null);
-assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
+assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
 assert.match(row('codex').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
 run(`accountLimits[0].windows.push({label:'1주 · Fable',used_percent:40,resets_at:'2030-02-03T00:00:00Z'});accountQuotas();`);
@@ -370,17 +369,19 @@ run(`accountRows[0].error=${JSON.stringify(hostile)};accountRows[0].plan=${JSON.
 await run('refresh(true)');await flush();
 safe(row('codex').querySelector('.error-text'),hostile);safe(row('codex').querySelector('.account-detail'),hostile);
 safe(band().querySelector('[role="alert"]'),hostile);
-for(const [key,label] of [['codex','사용 중'],['claude','한도 소진'],['claude-2','거부됨 · denied first'],['claude-3','크레딧 소진']]){
+for(const [key,label] of [['codex','사용 중'],['claude','한도 소진'],['claude-2','거부됨 · 다시 로그인 필요'],['claude-3','크레딧 소진']]){
  assert.ok(row(key).querySelector('strong').textContent.startsWith(run(`accountRows.find(a=>a.key==='${key}').rank`)+'. '));
  assert.match(row(key).getAttribute('aria-roledescription'),/드래그.*Alt/);
  assert.ok(row(key).querySelector('.badge').textContent.includes(label));
 }
-assert.doesNotMatch(row('claude-2').textContent,/not displayed/);
+assert.equal(row('claude-2').querySelector('.account-rejection').getAttribute('aria-expanded'),'false');
+assert.equal(row('claude-2').querySelector('.account-reason').textContent,'denied first\nnot displayed');
 assert.match(row('codex').children[0].getAttribute('title'),/토큰 만료됨 · 다음 사용 때 갱신/);
 assert.doesNotMatch(row('claude').children[0].getAttribute('title'),/0001/);
+assert.doesNotMatch(row('claude-3').querySelector('.account-detail').textContent,/플랜/);
 assert.match(row('claude-3').textContent,/API 크레딧/);assert.equal(row('claude-3').querySelector('.quota-line'),null);
 box.innerHTML=V.quotaDetails(run('accountRows[3]'),'claude-3');assert.equal(box.querySelector('.quota-bar'),null);
-assert.equal(row('claude-3').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
+assert.equal(row('claude-3').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
 assert.equal(row('claude').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
 clear();row('claude-3').querySelector('[data-action="provider-disconnect"]').click();await flush();
 $('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await flush();

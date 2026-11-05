@@ -131,6 +131,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 				total.Windows = append([]QuotaWindow(nil), seen.Windows...)
 				result.Quota = &total
 			}
+			result.AuthRevision = sent.revision()
 			return result, authRejection(done, sent)
 		}
 		retries++
@@ -138,12 +139,12 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 }
 
 func (v authValues) revision() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.apiKey+"\x00"+v.access)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.apiKey+"\x00"+v.access+"\x00"+v.refresh)))
 }
 
 func authRejection(err error, sent authValues) error {
 	var rejected *ErrProviderRejected
-	if errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
+	if errors.As(err, &rejected) && rejected.AuthRevision == "" {
 		rejected.AuthRevision = sent.revision()
 	}
 	return err

@@ -9,7 +9,7 @@ const response=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.
 const bad=text=>({ok:false,status:503,text:async()=>text});
 run(`
  const toastFetch=fetch, toastFaults=new Map(), toastCalls=[];
- const toastData={snapshot:JSON.parse(JSON.stringify(state.snapshot)),settings:{accounts:[],roles:{},models:{},models_shown:[]}};
+ const toastData={snapshot:JSON.parse(JSON.stringify(state.snapshot)),settings:{login:{seq:0,active:false},accounts:[],roles:{},models:{},models_shown:[]}};
  let toastPost={}, toastTick=Date.now(), toastTimerID=0;
  const toastTimers=new Map(), ToastDateBase=Date;
  Date=class extends ToastDateBase {static now(){return toastTick;}};
@@ -182,7 +182,7 @@ console.log('PASS partial true → false; no ×; snapshot success, failed read a
 
 await move('/settings/accounts');
 const connect=()=>act('provider-connect',{provider:'codex'});
-run(`toastPost={url:'https://login.invalid/device',code:'ABCD-EFGH'}`);
+run(`toastPost={seq:1,url:'https://login.invalid/device',code:'ABCD-EFGH'};toastData.settings.login={seq:1,active:true}`);
 await connect();let login=keyed('login');assert.ok(login);assert.equal(login.getAttribute('role'),'alert');
 assert.equal(login.querySelector('a').href,'https://login.invalid/device');assert.match(login.textContent,/ABCD-EFGH/);
 assert.equal(login.querySelector('a').rel,'noopener noreferrer');
@@ -190,17 +190,20 @@ const loginPosts=()=>calls.filter(([p,method])=>p==='/provider/connect'&&method=
 const count=loginPosts();await connect();await advance(4000);
 assert.equal(keyed('login'),login);assert.equal(stack().length,1);assert.equal(loginPosts(),count);
 data.settings.accounts.push({provider:'codex',key:'codex-new',rank:1,name:'new',connected:true});
+await run('refreshOnce()');assert.ok(run('state.loginPending'));assert.equal(keyed('login'),login);
+data.settings.login.active=false;
 await run('refreshOnce()');assert.equal(run('state.loginPending'),null);assert.equal(keyed('login'),undefined);
-await connect();assert.ok(keyed('login'));data.settings.login_error={provider:'codex',message:'denied',at:'new'};
+run('toastPost.seq=2;toastData.settings.login={seq:2,active:true}');
+await connect();assert.ok(keyed('login'));data.settings.login_error={provider:'codex',message:'denied',at:'new'};data.settings.login.active=false;
 await run('refreshOnce()');assert.equal(keyed('login'),undefined);assert.equal(run('state.loginPending'),null);
 const connectWait=deferred();faults.set('/provider/connect',()=>connectWait.promise);
 const cb=button('provider-connect',{provider:'codex'});cb.click();await flush();
 run(`toast('login','error','login')`);assert.ok(keyed('login'));
 connectWait.resolve(bad('login request failed'));await flush();assert.equal(keyed('login'),undefined);
 assert.equal(run('state.loginPending'),null);assert.match(stack()[0].textContent,/login request failed/);cb.remove();clear();faults.delete('/provider/connect');
-run(`state.loginPending=loginMark(state.settings,'codex')`);await connect();assert.equal(stack()[0].getAttribute('role'),'status');
+run(`state.loginPending={seq:null}`);await connect();assert.equal(stack()[0].getAttribute('role'),'status');
 await advance(5000);assert.equal(stack().length,0);run('state.loginPending=null');
-console.log('PASS login link/code persist through repeated connect and 4s; account/error completion and request failure close login; plain pending hint expires');
+console.log('PASS login link/code persist through repeated connect, new keys and 4s; sequenced success/error completion and request failure close login; plain pending hint expires');
 
 const engineControl=()=>$('engine-menu').querySelector('[data-action="engine-start"],[data-action="engine-stop"]');
 const openEngine=()=>{if(!$('engine-menu').matches(':popover-open'))$('engine').click();return engineControl();};
@@ -269,7 +272,7 @@ run(`events.handlers.ui();`);
 assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
 console.log('PASS UI restart action removed; restart observation covered by TestConsoleRestartJS');
 
-await move('/settings/accounts');clear();run(`state.loginPending=loginMark(state.settings,'codex')`);
+await move('/settings/accounts');clear();run(`state.loginPending={seq:null}`);
 const pendingLogin=run('state.loginPending');data.settings.accounts.reverse();await run('refreshOnce()');assert.equal(run('state.loginPending'),pendingLogin);run('state.loginPending=null');
 const settingsOld=deferred();faults.set('/api/settings?profiles=1',()=>settingsOld.promise);
 const settingsRead=run('refresh(true)');await flush();assert.equal(run('state.settingsBusy'),true);
@@ -339,7 +342,7 @@ console.log('PASS ready design sibling controls, registration payload/conflict/s
 // Execute the shipped page script with the host present before its constants initialize.
 const pageCode=js.replace(/^import .*;\r?\n/gm,'');
 for(const hosted of [true,false]) {
- clear();run('state.loginPending=null');run(`toastPost={url:'https://login.invalid/window'}`);
+ clear();run('state.loginPending=null');run(`toastPost={seq:3,url:'https://login.invalid/window'};toastData.settings.login={seq:3,active:true}`);
  run(`(function(window){
   ${pageCode}
   windowLoginWrite=writeAction;windowLoginReady=()=>navigate('/settings/accounts');

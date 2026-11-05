@@ -30,12 +30,21 @@ func addAccount(ctx context.Context, provider, project string, run func(context.
 }
 
 func addAccountCreate(ctx context.Context, provider, project string, run func(context.Context, string) error, create func(string, string, int) error) error {
+	return loginAccount(ctx, provider, "", project, run, create)
+}
+
+func loginAccount(ctx context.Context, provider, account, project string, run func(context.Context, string) error, create func(string, string, int) error) error {
 	if !loginProviderName(provider) {
 		return errors.New("invalid login provider")
 	}
 	dir := settingsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
+	}
+	if account != "" {
+		if _, err := subscriptionAccountPath(dir, provider, account); err != nil {
+			return err
+		}
 	}
 	temp, err := loginTempPath(dir)
 	if err != nil {
@@ -44,7 +53,7 @@ func addAccountCreate(ctx context.Context, provider, project string, run func(co
 	if err := run(ctx, temp); err != nil {
 		return errors.Join(err, removeLoginTemp(temp))
 	}
-	if err := acceptLoggedInAccount(dir, provider, temp, create); err != nil {
+	if err := acceptLoggedInAccount(ctx, dir, provider, account, temp, create); err != nil {
 		return errors.Join(err, removeLoginTemp(temp))
 	}
 	return nil
@@ -72,7 +81,7 @@ func removeLoginTemp(path string) error {
 	return err
 }
 
-func acceptLoggedInAccount(dir, provider, temp string, create func(string, string, int) error) error {
+func acceptLoggedInAccount(ctx context.Context, dir, provider, account, temp string, create func(string, string, int) error) error {
 	auth, err := codex.LoadAuth(temp)
 	if err != nil {
 		return err
@@ -83,7 +92,10 @@ func acceptLoggedInAccount(dir, provider, temp string, create func(string, strin
 	if err := os.Chmod(temp, 0600); err != nil {
 		return err
 	}
-	if name, dup := duplicateAccount(dir, provider, auth); dup {
+	if account != "" {
+		return replaceLoggedInAccount(ctx, dir, provider, account, temp, auth)
+	}
+	if name, dup := duplicateAccount(dir, provider, "", auth); dup {
 		if auth.IsAPIKey() {
 			return removeLoginTemp(temp)
 		}
@@ -110,6 +122,39 @@ func acceptLoggedInAccount(dir, provider, temp string, create func(string, strin
 	return nil
 }
 
+func subscriptionAccountPath(dir, provider, key string) (string, error) {
+	_, n, ok := accountNumberFromKey(provider, key)
+	if !ok {
+		return "", errInvalidAccount
+	}
+	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
+	auth, err := codex.LoadAuth(path)
+	if err != nil || auth.Provider != provider || auth.IsAPIKey() {
+		return "", errInvalidAccount
+	}
+	return path, nil
+}
+
+func replaceLoggedInAccount(ctx context.Context, dir, provider, key, temp string, incoming *codex.Auth) (err error) {
+	_, n, ok := accountNumberFromKey(provider, key)
+	if !ok || incoming.IsAPIKey() {
+		return errInvalidAccount
+	}
+	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
+	release, err := codex.LockFile(ctx, path+".lock")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	if _, err := subscriptionAccountPath(dir, provider, key); err != nil {
+		return err
+	}
+	if name, dup := duplicateAccount(dir, provider, key, incoming); dup {
+		return fmt.Errorf("account_already_registered: %s", name)
+	}
+	return fileio.Rename(temp, path)
+}
+
 func accountFileName(provider string, n int, suffix string) string {
 	if n == 1 {
 		return provider + "-auth" + suffix
@@ -124,8 +169,11 @@ func accountKey(provider string, n int) string {
 	return fmt.Sprintf("%s-%d", provider, n)
 }
 
-func duplicateAccount(dir, provider string, incoming *codex.Auth) (string, bool) {
+func duplicateAccount(dir, provider, except string, incoming *codex.Auth) (string, bool) {
 	for _, key := range accountFiles(dir, provider) {
+		if key == except {
+			continue
+		}
 		_, n, _ := accountNumberFromKey(provider, key)
 		existing, err := codex.LoadAuth(filepath.Join(dir, accountFileName(provider, n, ".json")))
 		if err != nil || existing.Provider != provider {

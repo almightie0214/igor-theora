@@ -35,6 +35,7 @@ const cases=[
 ];
 for(const [provider,key,other] of cases){
  assert.equal(button(key).textContent,'포털 로그인');assert.equal(button(other).textContent,'다시 로그인');
+ for(const account of [key,other])assert.deepEqual(row(account).querySelector('.account-buttons').children.map(n=>n.dataset.action),['provider-portal','provider-disconnect']);
  clear();button(key).click();await flush();
  assert.deepEqual(posts().filter(p=>p.path==='/provider/portal'),[{path:'/provider/portal',body:{provider,key}}]);
  assert.equal(button(key).textContent,'브라우저에서 로그인 중…');assert.equal(button(key).hasAttribute('disabled'),true);

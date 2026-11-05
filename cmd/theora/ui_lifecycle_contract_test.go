@@ -255,7 +255,7 @@ func caseUIShutdown(t *testing.T) {
 			f.finish(t, want, !tc.stop)
 			// An active ctx isolates the closed-admission rule from cancellation.
 			f.c.ctx = contractContext(t)
-			f.c.loginRun = func(context.Context, string, string, io.Writer) error {
+			f.c.loginRun = func(context.Context, string, string, string, io.Writer) error {
 				t.Error("closed UI started OAuth")
 				return errors.New("unexpected login")
 			}
@@ -305,7 +305,7 @@ func checkUIWorkClose(t *testing.T, kind string) {
 			close(ended)
 		}
 		if kind == "OAuth" {
-			f.c.loginRun = func(ctx context.Context, _, _ string, out io.Writer) error {
+			f.c.loginRun = func(ctx context.Context, _, _, _ string, out io.Writer) error {
 				fmt.Fprintln(out, "https://login.invalid/")
 				hold(ctx)
 				return ctx.Err()
@@ -365,7 +365,7 @@ func checkUIWorkJoin(t *testing.T, kind string) {
 			<-release
 		}
 		if kind == "OAuth" {
-			c.loginRun = func(context.Context, string, string, io.Writer) error {
+			c.loginRun = func(context.Context, string, string, string, io.Writer) error {
 				hold()
 				return ctx.Err()
 			}

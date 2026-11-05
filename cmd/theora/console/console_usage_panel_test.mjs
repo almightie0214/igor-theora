@@ -23,7 +23,7 @@ const [,windowTip,windowLabel,windowReset]=dayWindow.match(/^<div class="quota-b
 assert.equal(windowLabel,'1주 · Fable');assert.equal(windowTip,windowLabel);assert.match(windowReset,/>2일 5시간 후<\/time>/);
 console.log('PASS day display: days plus whole hours in both directions, zero hours omitted, minutes below a day only, past reset unchanged, one bar with focusable full-label tooltip, reset, percent');
 for(const [name,want] of [['alpha@example.invalid','al***@example.invalid'],['a@example.invalid','***@example.invalid'],['ab@example.invalid','a***@example.invalid'],['팀 별칭','팀 별칭']])assert.equal(V.quotaName(name),want);
-for(const [value,want] of [[0,'0'],['0','0'],['62400.651','62,400'],[null,'—'],['','—'],['unlimited','unlimited']])assert.equal(V.quotaCredits(value),want);
+for(const [value,want] of [[0,'0'],['0','0'],['62400.651','62,400.65'],[null,'—'],['','—'],['unlimited','unlimited']])assert.equal(V.quotaCredits(value),want);
 for(const at of [new Date(now-1).toISOString(),new Date(now).toISOString(),'',null,'0001-01-01T00:00:00Z','bad']) {
  const html=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:at}]},now);
  assert.match(html,/갱신 대기/);assert.doesNotMatch(html,/리셋 지남|10\/15/);

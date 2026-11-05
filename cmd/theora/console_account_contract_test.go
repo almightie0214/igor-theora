@@ -77,6 +77,7 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	fields["id_token"] = token
 	raw, _ = json.Marshal(fields)
 	writeTestFile(t, path, string(raw))
+	writeTestFile(t, profilesPath(dir), `{"codex-2":{"plan":"Pro","until":"2027-02-02T00:00:00Z","at":"2026-11-05T00:00:00Z"}}`)
 	consoleAccountFile(t, dir, "claude", "claude-3", "third@example.invalid", "third")
 	writeTestFile(t, settingsFileIn("accounts.json"), `{"codex":["codex-9","codex-2"]}`)
 	until := "2027-01-03T00:00:00Z"
@@ -89,7 +90,7 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 		t.Fatal(rows)
 	}
 	for i, want := range []consoleRow{
-		{"provider": "codex", "key": "codex-2", "rank": float64(1), "name": "second@example.invalid", "account_id": "second", "connected": true, "expires_at": "2020-01-01T00:00:00Z", "subscription_until": "2027-01-02T00:00:00Z", "state": "active", "until": "", "reason": ""},
+		{"provider": "codex", "key": "codex-2", "rank": float64(1), "name": "second@example.invalid", "account_id": "second", "connected": true, "expires_at": "2020-01-01T00:00:00Z", "subscription_until": "2027-02-02T00:00:00Z", "plan": "Pro", "state": "active", "until": "", "reason": ""},
 		{"key": "codex", "rank": float64(2), "name": "first", "state": "exhausted", "until": until, "reason": "limit", "subscription_until": ""},
 		{"provider": "claude", "key": "claude-3", "rank": float64(1), "name": "third@example.invalid", "state": "rejected", "reason": "denied", "subscription_until": ""},
 	} {
@@ -318,7 +319,7 @@ func checkKeyAccountRows(t *testing.T, h http.Handler, provider string, tracked 
 		for _, row := range consoleRows(t, h, path) {
 			if row["key"] == provider {
 				found = true
-				if row["kind"] != "api_key" || row["tracked"] != tracked {
+				if row["kind"] != "api_key" || row["tracked"] != tracked || path == "/api/settings" && row["plan"] != "" {
 					t.Fatal(path, row)
 				}
 			}

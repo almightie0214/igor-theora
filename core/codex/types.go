@@ -93,6 +93,7 @@ type UsageKnown struct {
 }
 
 type Response struct {
+	AuthRevision             string `json:"-"`
 	Provider, Model, Account string
 	Tried                    []Tried
 	Quota                    *Quota

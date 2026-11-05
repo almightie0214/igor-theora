@@ -40,9 +40,7 @@ document.addEventListener('lostpointercapture',event=>{
 });
 document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishDrag(true);});
 window.addEventListener('blur',()=>finishDrag(true));
-const loginMark=(data,provider)=>({provider,keys:data.accounts.filter(a=>a.provider===provider).map(a=>a.key),error:JSON.stringify(data.login_error)});
 function loginDone(data) {
  const pending=state.loginPending;
- return data.accounts.some(a=>a.provider===pending.provider && !pending.keys.includes(a.key)) ||
-  (data.login_error?.provider===pending.provider && JSON.stringify(data.login_error)!==pending.error);
+ return pending.seq!==null && data.login.seq>=pending.seq && !data.login.active;
 }

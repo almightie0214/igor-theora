@@ -1,11 +1,9 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -48,7 +46,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		if _, ok := portalSessionPath(settingsDir(), provider, key); ok {
 			row["portal"] = portal
 		}
-		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), lang.Text(language, "API 크레딧")
+		row["kind"], row["name"] = "api_key", auth.DisplayName(key)
 		return row
 	}
 	if fields.Email == "" && (provider == "codex" || provider == "xai") {
@@ -66,33 +64,11 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		name = key
 	}
 	row["name"], row["account_id"], row["expires_at"] = name, fields.Account, fields.Expires
-	if provider == "codex" {
-		row["subscription_until"], row["plan"] = consoleSubscription(fields.IDToken)
-	} else {
-		row["plan"], row["subscription_status"] = profile.Plan, profile.Status
+	row["plan"], row["subscription_status"] = profile.Plan, profile.Status
+	if !profile.Until.IsZero() {
+		row["subscription_until"] = profile.Until.Format(time.RFC3339)
 	}
 	return row
-}
-
-func consoleSubscription(token string) (string, string) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return "", ""
-	}
-	data, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", ""
-	}
-	var claims struct {
-		Auth struct {
-			Until string `json:"chatgpt_subscription_active_until"`
-			Plan  string `json:"chatgpt_plan_type"`
-		} `json:"https://api.openai.com/auth"`
-	}
-	if json.Unmarshal(data, &claims) != nil {
-		return "", ""
-	}
-	return claims.Auth.Until, planWords(claims.Auth.Plan)
 }
 
 func consoleAccountStates(project string) map[string]accountState {

@@ -117,15 +117,11 @@ func judgeAccountReady(provider string, file *providerFile) bool {
 }
 
 func judgeFileRevision(path string) string {
-	data, err := fileio.ReadFile(path)
-	var auth struct {
-		Key    string `json:"api_key"`
-		Access string `json:"access_token"`
-	}
-	if err != nil || json.Unmarshal(data, &auth) != nil {
+	auth, err := codex.LoadAuth(path)
+	if err != nil {
 		return ""
 	}
-	return keyRevision(auth.Key + "\x00" + auth.Access)
+	return auth.Revision()
 }
 
 func judgeIdentity(settings *config.Judge, key string) string {

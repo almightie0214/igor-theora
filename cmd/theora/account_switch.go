@@ -127,6 +127,13 @@ func (p *fileProvider) judgeComplete(ctx context.Context, req codex.Request) (co
 		return codex.Response{}, codex.ErrNotLoggedIn
 	}
 	result, err := p.sendAccount(ctx, req, file, key, codex.TargetAccount{}, accountState{})
+	if err == nil && result.Status == "failed" {
+		err = codex.FailedResponseError(result)
+		var rejected *codex.ErrProviderRejected
+		if errors.As(err, &rejected) {
+			rejected.AuthRevision = result.AuthRevision
+		}
+	}
 	if result.Quota != nil {
 		p.saveQuota(context.WithoutCancel(ctx), key, *result.Quota)
 	}
@@ -251,8 +258,16 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		}
 		return state, key + "\x00" + model
 	}
+	return p.recordAccountOutcome(provider, key, state), key
+}
+
+func (p *fileProvider) recordAccountOutcome(provider, key string, state accountState) accountState {
+	if state.State == "rejected" && state.AuthRevision != "" && p.accountRevision(provider, key) != state.AuthRevision {
+		return state
+	}
+	p.replacedRejections(provider, true)
 	p.mu.Lock()
-	// Credential rejection lasts for the child lifetime, so a later success or model denial does not clear it (§8).
+	// Only a rejection of the current credential revision survives other outcomes (§8).
 	prior := p.state.Accounts[key]
 	if prior.State == "rejected" {
 		state = prior
@@ -264,7 +279,7 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	if prior != state {
 		accountChanged(p.dir)
 	}
-	return state, key
+	return state
 }
 
 // An empty model checks connected accounts, not request eligibility (§8.4).
@@ -273,6 +288,10 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 }
 
 func (p *fileProvider) selectAccount(provider, model string, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
+	var stale map[string]accountState
+	if model != "" {
+		stale = p.replacedRejections(provider, record)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var blocked blockedTargets
@@ -285,7 +304,7 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 				blocked.add(until)
 				continue
 			}
-			if state.State == "rejected" || tried[key] {
+			if state.State == "rejected" && stale[key] != state || tried[key] {
 				continue
 			}
 			w, skip := p.quotaSkip(provider, key, model, now)
@@ -335,6 +354,10 @@ func accountOutcome(result codex.Response, err error, now time.Time) accountStat
 		state.State, state.Reason = "quota", reached.Body
 	case errors.As(err, &rejected):
 		state.State, state.Reason = "rejected", rejected.Body
+		state.AuthRevision = rejected.AuthRevision
+		if state.AuthRevision == "" {
+			state.AuthRevision = result.AuthRevision
+		}
 	case errors.As(err, &request):
 		state.State, state.Reason = "request", request.Body
 	default:

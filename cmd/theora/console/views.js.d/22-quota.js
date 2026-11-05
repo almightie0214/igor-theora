@@ -7,8 +7,9 @@ export function quotaFill(root) {
  for(const node of root.querySelectorAll('[data-used]'))node.style.setProperty('--used',node.dataset.used);
 }
 export function accountBadge(a) {
- const text=a.state==='active'?t('사용 중'):a.state==='exhausted'?(a.reason?.startsWith('credit:')?t('크레딧 소진'):t('한도 소진')):a.state==='rejected'?t('거부됨'):t('대기');
- return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}">${esc(text)}${a.state==='rejected'&&a.reason?' · <span data-user>'+esc(a.reason.split('\n')[0])+'</span>':''}${a.state==='exhausted'&&a.until?' · '+t('{0}까지',timeTag(a.until)):''}</span>`;
+ const text=a.state==='active'?t('사용 중'):a.state==='exhausted'?(a.reason?.startsWith('credit:')?t('크레딧 소진'):t('한도 소진')):a.state==='rejected'?t('거부됨 · 다시 로그인 필요'):t('대기');
+ const rejection=a.state==='rejected'&&a.reason;
+ return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}${rejection?' account-rejection read-expand':''}"${rejection?' role="button" tabindex="0" aria-expanded="false"':''}>${esc(text)}${rejection?'<span class="account-reason" data-user>'+esc(a.reason)+'</span>':''}${a.state==='exhausted'&&a.until?' · '+t('{0}까지',timeTag(a.until)):''}</span>`;
 }
 export function quotaChoice(rows,choice) {
  const exact=rows.find(q=>q.key===choice);
@@ -22,7 +23,7 @@ export function quotaName(name,key) {
 export function quotaCredits(value) {
  if(value==null || String(value).trim()==='')return '—';
  const number=Number(value);
- return Number.isFinite(number)?Math.trunc(number).toLocaleString('en-US'):String(value);
+ return Number.isFinite(number)?new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(number):String(value);
 }
 export function quotaDetails(q,selected) {
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
@@ -34,7 +35,7 @@ export const providers = () => source();
 export const providerIDs = () => providers().filter(p => p.connected).map(p => p.id);
 const quotaTracked = q => q.tracked !== false;
 export const quotaQueryable = q => q.connected && quotaTracked(q);
-export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? t('잔액 {0}',q.credits) : t('API 크레딧');
+export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? t('잔액 {0}',quotaCredits(q.credits)) : t('API 크레딧');
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
 export const quotaTone = w => {
  const p=Math.round(w.used_percent);

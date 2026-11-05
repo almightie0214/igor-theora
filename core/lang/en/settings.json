@@ -72,6 +72,7 @@
   "크레딧 소진": "Credits exhausted",
   "한도 소진": "Quota exhausted",
   "거부됨": "Rejected",
+  "거부됨 · 다시 로그인 필요": "Rejected · Sign in again",
   "{0}까지": "Until {0}",
   "계정 {0}": "Account {0}",
   "관측 {0}": "Observed {0}",

@@ -247,6 +247,10 @@ func caseFileProviderSwitchesOnExhausted(t *testing.T) {
 
 func caseFileProviderSwitchesOnRejected(t *testing.T) {
 	testHome(t)
+	for _, refreshOnly := range []bool{false, true} {
+		t.Run(fmt.Sprint("revision/refresh_only=", refreshOnly), func(t *testing.T) { checkRejectionRevision(t, refreshOnly) })
+		t.Run(fmt.Sprint("late/refresh_only=", refreshOnly), func(t *testing.T) { checkLateRejectionRevision(t, refreshOnly) })
+	}
 	for _, refresh := range []bool{false, true} {
 		t.Run(fmt.Sprint(refresh), func(t *testing.T) { checkRejectedSwitch(t, refresh) })
 	}

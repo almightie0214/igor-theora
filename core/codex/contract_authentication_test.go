@@ -51,6 +51,7 @@ func TestAuthentication(t *testing.T) {
 		{"RefreshSkipsSaveAfterLogout", checkRefreshSkipsSaveAfterLogout},
 		{"RefreshAdoptsNewerLogin", checkRefreshAdoptsNewerLogin},
 		{"ProviderRefreshRejectsInvalidResponse", checkProviderRefreshRejectsInvalidResponse},
+		{"TokenExchangeErrorCode", checkTokenExchangeErrorCode},
 		{"RefreshExchangesOnceAcrossOwners", checkRefreshExchangesOnceAcrossOwners},
 		{"RefreshFailureReleasesLock", checkRefreshFailureReleasesLock},
 		{"ClosedOwnerReleasesLock", checkClosedOwnerReleasesLock},
@@ -243,9 +244,25 @@ func checkRefreshSkipsSaveAfterLogout(t *testing.T) {
 }
 
 func checkRefreshAdoptsNewerLogin(t *testing.T) {
+	for _, access := range []string{"login-access", "test-access"} {
+		for _, before := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/before=%v", access, before), func(t *testing.T) { checkRefreshReplacement(t, access, before) })
+		}
+	}
+}
+
+func checkRefreshReplacement(t *testing.T, access string, before bool) {
 	a := quotaAuth(t, "codex")
+	next := &Auth{Provider: "codex", AccessToken: access, RefreshToken: "login-refresh", AccountID: "new-test-account", ExpiresAt: a.ExpiresAt, path: a.path}
+	if before {
+		if err := saveAuth(next); err != nil {
+			t.Fatal(err)
+		}
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next := &Auth{Provider: "codex", AccessToken: "login-access", RefreshToken: "login-refresh", AccountID: "new-test-account", ExpiresAt: a.ExpiresAt, path: a.path}
+		if before {
+			t.Error("exchanged credentials superseded before refresh")
+		}
 		if err := saveAuth(next); err != nil {
 			t.Error(err)
 		}
@@ -258,7 +275,7 @@ func checkRefreshAdoptsNewerLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved, err := LoadAuth(a.path)
-	if err != nil || saved.AccessToken != "login-access" || a.AccessToken != saved.AccessToken || a.RefreshToken != "login-refresh" {
+	if err != nil || saved.AccessToken != access || a.AccessToken != saved.AccessToken || a.RefreshToken != "login-refresh" {
 		t.Fatalf("%+v %v", saved, err)
 	}
 	if opts.Headers("")["ChatGPT-Account-ID"] != "new-test-account" {
