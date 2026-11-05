@@ -21,13 +21,17 @@
 .account-action-group>.model-error{min-width:0;max-width:100%}
 .account-action-group>.save-status:empty{display:none}
 .account-identity{display:flex;align-items:center;gap:var(--sp-1);min-width:0}
-.provider-table .account-identity>.settings-read{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-table .account-identity>.settings-read{display:block;flex:1;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .account-identity>:not(.settings-read){flex:none}
-.account-reason{display:none}
-.account-rejection{cursor:pointer}
-.account-rejection[aria-expanded=true]{flex-wrap:wrap;flex-shrink:1;min-width:0;white-space:normal}
-.account-rejection[aria-expanded=true]>.account-reason{display:block;flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-.account-rejection:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+.account-status-name{flex:none;white-space:nowrap}
+.account-status-detail{display:none}
+.account-status{cursor:pointer}
+.account-status[aria-expanded=true]{flex-wrap:wrap;flex-shrink:1;min-width:0;white-space:normal}
+.account-status[aria-expanded=true]>.account-status-detail{display:block;flex-basis:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.account-status:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+@media (hover: none),(pointer: coarse){
+ .provider-table .account-identity>.settings-read{min-height:44px;line-height:20px;padding-block:12px;box-sizing:border-box}
+}
 .account-tools{margin-bottom:16px}
 .provider-table .quota-line{margin:var(--sp-2) 0 0}
 #account-choices{display:grid;gap:8px;margin-bottom:12px}

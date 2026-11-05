@@ -7,9 +7,9 @@ export function quotaFill(root) {
  for(const node of root.querySelectorAll('[data-used]'))node.style.setProperty('--used',node.dataset.used);
 }
 export function accountBadge(a) {
- const text=a.state==='active'?t('사용 중'):a.state==='exhausted'?(a.reason?.startsWith('credit:')?t('크레딧 소진'):t('한도 소진')):a.state==='rejected'?t('거부됨 · 다시 로그인 필요'):t('대기');
- const rejection=a.state==='rejected'&&a.reason;
- return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}${rejection?' account-rejection read-expand':''}"${rejection?' role="button" tabindex="0" aria-expanded="false"':''}>${esc(text)}${rejection?'<span class="account-reason" data-user>'+esc(a.reason)+'</span>':''}${a.state==='exhausted'&&a.until?' · '+t('{0}까지',timeTag(a.until)):''}</span>`;
+ const text=a.state==='active'?t('사용 중'):a.state==='exhausted'?(a.reason?.startsWith('credit:')?t('크레딧 소진'):t('한도 소진')):a.state==='rejected'?t('거부됨'):t('대기');
+ const detail=a.state==='rejected'?esc(t('다시 로그인 필요'))+(a.reason?'\n<span data-user>'+esc(a.reason)+'</span>':''):a.state==='exhausted'&&a.until?t('{0}까지',timeTag(a.until)):'';
+ return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}${detail?' account-status read-expand':''}"${detail?' role="button" tabindex="0" aria-expanded="false"':''}><span class="account-status-name">${esc(text)}</span>${detail?'<span class="account-status-detail">'+detail+'</span>':''}</span>`;
 }
 export function quotaChoice(rows,choice) {
  const exact=rows.find(q=>q.key===choice);

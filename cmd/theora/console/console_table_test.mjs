@@ -89,6 +89,11 @@ assert.equal('actions' in JSON.parse(values.get(T.storageKey('board'))??'{}'),fa
 assert.equal('actions' in T.readWidths('board'),false,'the next board opening must have no stored action width');
 assert.equal(T.storageKey('board'),'theora.table.board');assert.equal(T.storageKey('board'),T.storageKey('goals'));
 assert.notEqual(T.storageKey('board'),T.storageKey('done'));assert.equal(T.storageKey('accounts'),'theora.table.accounts');
+assert.equal(T.columns.account.min,210);
+values.set(T.storageKey('accounts'),JSON.stringify({account:160}));
+assert.deepEqual(T.readWidths('accounts'),{},'a saved width below the new minimum is ignored');
+assert.equal(T.fitWidths('accounts',300,T.readWidths('accounts')).account,210,'a narrow table keeps the new account minimum');
+values.delete(T.storageKey('accounts'));
 const accountPair=pairOf('accounts','detail');
 for(let n=0;n<200;n++)press('accounts','detail','ArrowRight');
 assert.equal(width('accounts',accountPair),T.columns[accountPair].min);

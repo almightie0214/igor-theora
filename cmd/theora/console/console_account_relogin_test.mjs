@@ -49,16 +49,30 @@ for(const key of ['claude','claude-3','coral']){
   assert.deepEqual(r.querySelector('.account-action-group').querySelectorAll('button').map(n=>n.dataset.action),['provider-disconnect']);
  }
 }
-for(const phone of [false,true]){
+for(const phone of [false,true])for(const [state,reason,until,label] of [
+ ['rejected','invalid_grant\nFull rejection <safe>','','거부됨'],['rejected','','','거부됨'],
+ ['exhausted','credit: low','2099-01-01T00:00:00Z','크레딧 소진'],['exhausted','','2099-01-01T00:00:00Z','한도 소진'],
+ ['exhausted','credit: low','','크레딧 소진'],['exhausted','','','한도 소진'],['active','','','사용 중'],['idle','','','대기']
+]){
+ run(`Object.assign(accountRows[1],${JSON.stringify({state,reason,until})})`);await run('refresh(true)');await flush();
  mediaChange('(width < 689px)',phone);
- const badge=row('claude').querySelector('.account-rejection');
- assert.equal(badge.getAttribute('aria-expanded'),'false');assert.match(badge.textContent,/거부됨 · 다시 로그인 필요/);
- badge.click();assert.equal(badge.getAttribute('aria-expanded'),'true');
- assert.equal(badge.querySelector('.account-reason').textContent,'invalid_grant\nFull rejection <safe>');
+ const badge=row('claude').querySelector('.badge'),detail=badge.querySelector('.account-status-detail');
+ assert.equal(badge.querySelector('.account-status-name').textContent,label);
+ if(state!=='rejected'&&!until){assert.equal(detail,null);assert.equal(badge.getAttribute('aria-expanded'),null);assert.equal(badge.textContent,label);continue;}
+ assert.equal(badge.getAttribute('role'),'button');assert.equal(badge.getAttribute('tabindex'),'0');
+ assert.equal(badge.getAttribute('aria-expanded'),'false');
+ assert.deepEqual(badge.children.map(n=>n.className),['account-status-name','account-status-detail'],'all extra text belongs to the expandable detail');
+ badge.querySelector('.account-status-name').click();assert.equal(badge.getAttribute('aria-expanded'),'true');
+ if(state==='rejected')assert.equal(detail.textContent,'다시 로그인 필요'+(reason?'\n'+reason:''));
+ else {assert.equal(detail.querySelector('time').getAttribute('datetime'),new Date(until).toISOString());assert.match(detail.textContent,/까지/);}
  assert.equal(badge.querySelector('safe'),null);
  dispatch('keydown',{target:badge,key:' ',preventDefault(){},stopPropagation(){}});assert.equal(badge.getAttribute('aria-expanded'),'false');
  dispatch('keydown',{target:badge,key:'Enter',preventDefault(){},stopPropagation(){}});assert.equal(badge.getAttribute('aria-expanded'),'true');
  badge.click();assert.equal(badge.getAttribute('aria-expanded'),'false');
+ if(phone){
+  const name=row('claude').querySelector('.settings-read');name.click();assert.equal(name.getAttribute('aria-expanded'),'true');
+  assert.equal(name.textContent,'1. '+'Long account name '.repeat(12));name.click();assert.equal(name.getAttribute('aria-expanded'),'false');
+ }
 }
 mediaChange('(width < 689px)',false);
 

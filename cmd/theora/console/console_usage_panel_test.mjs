@@ -271,3 +271,32 @@ vm.runInContext(section("document.addEventListener('click',event=>{\n if(!$('inb
 await toggle(true);document.dispatch('outside',{target:list().children[0]});assert.ok(menu().open);
 document.dispatch('outside',{target:new Node('elsewhere')});assert.ok(!menu().open);
 console.log('PASS outside click closes the quota panel, inside click keeps it open');
+
+// Exercise the rendered quota-account badges through the full shipped event dispatcher.
+{
+ const dom=await import('./console_dom_fixture.mjs');
+ const root=dom.document.createElement('div');dom.document.body.append(root);
+ for(const phone of [false,true])for(const [status,reason,until,label] of [
+  ['rejected','denied <safe>\nfull reason','','거부됨'],['rejected','','','거부됨'],
+  ['exhausted','credit: low','2099-01-01T00:00:00Z','크레딧 소진'],['exhausted','','2099-01-01T00:00:00Z','한도 소진'],
+  ['exhausted','credit: low','','크레딧 소진'],['exhausted','','','한도 소진']
+ ]){
+  dom.mediaChange('(width < 689px)',phone);
+  root.innerHTML=dom.V.quotaDetails({key:'badge-panel',provider:'claude',rank:1,name:'Panel account',kind:'api_key',state:status,reason,until},'');
+  const card=root.querySelector('.quota-account'),badge=card.querySelector('.badge'),detail=badge.querySelector('.account-status-detail');
+  assert.equal(badge.querySelector('.account-status-name').textContent,label);
+  if(!detail){assert.equal(badge.textContent,label);assert.equal(badge.getAttribute('aria-expanded'),null);continue;}
+  assert.deepEqual(badge.children.map(n=>n.className),['account-status-name','account-status-detail']);
+  assert.equal(badge.getAttribute('role'),'button');assert.equal(badge.getAttribute('tabindex'),'0');assert.equal(badge.getAttribute('aria-expanded'),'false');
+  const before=dom.run('state.quota');badge.querySelector('.account-status-name').click();assert.equal(badge.getAttribute('aria-expanded'),'true');
+  if(status==='rejected')assert.equal(detail.textContent,'다시 로그인 필요'+(reason?'\n'+reason:''));
+  else {assert.equal(detail.querySelector('time').getAttribute('datetime'),new Date(until).toISOString());assert.match(detail.textContent,/까지/);}
+  assert.equal(detail.querySelector('safe'),null);
+  for(const [key,expanded] of [[' ','false'],['Enter','true']]){
+   const event={target:badge,key};dom.dispatch('keydown',event);assert.equal(event.defaultPrevented,true);assert.equal(badge.getAttribute('aria-expanded'),expanded);
+  }
+  badge.click();assert.equal(badge.getAttribute('aria-expanded'),'false');assert.equal(dom.run('state.quota'),before,'reading a badge must not select the surrounding quota account');
+ }
+ root.remove();
+ console.log('PASS quota-account short status badges: rejected with/without reason, credit/limit with/without time; click/Enter/Space and aria-expanded in wide/phone without account selection');
+}

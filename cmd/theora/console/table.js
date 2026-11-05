@@ -3,7 +3,8 @@ export const columns = {
  id:{label:'ID',width:80,min:64}, goal:{label:'Goal',width:240,min:120}, task:{label:t('제목'),min:200}, stage:{label:t('진행'),width:240,min:140},
  status:{label:t('상태'),width:220,min:140}, attempt:{label:t('시도'),width:80,min:64},
  commit:{label:'Commit',width:140,min:96}, completed:{label:t('완료'),width:115,min:90}, actions:{label:t('동작'),width:68,min:68},
- account:{label:t('계정'),width:240,min:160}, usage:{label:t('사용량'),min:430}, detail:{label:t('상세'),width:264,min:140}, accountActions:{label:t('동작'),width:150,min:150}
+ // 210 = cell padding 20 + touch handle 44 + name target 44 + gaps 8 + longest label (ja, 7×12) 84 + badge dot/gap 10; phone padding is smaller.
+ account:{label:t('계정'),width:240,min:210}, usage:{label:t('사용량'),min:430}, detail:{label:t('상세'),width:264,min:140}, accountActions:{label:t('동작'),width:150,min:150}
 };
 const compareTable=(name,label,fields,room='arm')=>({name,key:name,label,class:'detail-table',dom:true,cols:fields.map(([key])=>key),room,saved:fields.map(([key])=>key).filter(key=>key!==room),sorts:Object.fromEntries(fields.map(([key])=>[key,'asc'])),columns:Object.fromEntries(fields.map(([key,label])=>[key,{label,min:key===room?160:64,width:key===room?160:96}]))});
 export const tables = {

@@ -44,7 +44,7 @@ assert.match(row('claude').querySelector('.account-detail').textContent,/크레�
 assert.doesNotMatch(row('claude-2').querySelector('.account-detail').textContent,/크레딧/);
 assert.equal(table().querySelectorAll('[data-credits]').length,3);
 assert.equal(row('claude-3').querySelector('[data-credits]'),null);
-assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
+assert.equal(row('coral').querySelector('.account-identity .chip'),null,'the API key name must not have a duplicate kind chip');assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
 assert.match(row('codex').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
 run(`accountLimits[0].windows.push({label:'1주 · Fable',used_percent:40,resets_at:'2030-02-03T00:00:00Z'});accountQuotas();`);
@@ -92,9 +92,9 @@ assert.ok(colWidth('usage')>=430);
 assert.equal(run(`localStorage.getItem('theora.table.accounts')`),JSON.stringify({account:1000}));
 const markup=document.createElement('div');markup.innerHTML=V.settings(run('state.settings'),'accounts');
 assert.equal(markup.querySelector('col[data-col="account"]').getAttribute('width'),null);
-run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:200}))`);
+run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:220}))`);
 await run('refresh(true)');await flush();
-assert.equal(colWidth('account'),200);
+assert.equal(colWidth('account'),220);
 const gestureTable=table(),gestureHandle=gestureTable.querySelector('[data-size="account"]');
 gestureTable.querySelector('th[data-col="account"]').getBoundingClientRect=()=>({width:colWidth('account')});
 dispatch('pointerdown',{target:gestureHandle,button:0,pointerId:77,clientX:0});
@@ -103,12 +103,12 @@ assert.equal(run('tableSizing.active'),true);
 await run('refresh(true)');await flush();
 assert.notEqual(table(),gestureTable,'a settings read must redraw during a column gesture');
 assert.notEqual(table().querySelector('[data-size="account"]'),gestureHandle);
-assert.equal(colWidth('account'),210,'the gesture width was not drawn');
+assert.equal(colWidth('account'),230,'the gesture width was not drawn');
 dispatch('pointerup',{target:document.documentElement,pointerId:77,clientX:10});await flush();
 assert.notEqual(table(),gestureTable);assert.notEqual(table().querySelector('[data-size="account"]'),gestureHandle);
-assert.equal(T.readWidths('accounts').account,210,'the gesture was not saved');
+assert.equal(T.readWidths('accounts').account,230,'the gesture was not saved');
 assert.equal(run('state.settingsDirty'),false);
-assert.deepEqual(JSON.parse(run(`localStorage.getItem('theora.table.accounts')`)),{account:210,detail:colWidth('detail'),accountActions:colWidth('accountActions')},'commit remembers every saved column');
+assert.deepEqual(JSON.parse(run(`localStorage.getItem('theora.table.accounts')`)),{account:230,detail:colWidth('detail'),accountActions:colWidth('accountActions')},'commit remembers every saved column');
 const accountModal=Object.getPrototypeOf(document.createElement('dialog')).showModal;
 Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){accountModal.call(this);this.setAttribute('open','');};
 function accountEvent(target,type,extra={}) {
@@ -369,13 +369,13 @@ run(`accountRows[0].error=${JSON.stringify(hostile)};accountRows[0].plan=${JSON.
 await run('refresh(true)');await flush();
 safe(row('codex').querySelector('.error-text'),hostile);safe(row('codex').querySelector('.account-detail'),hostile);
 safe(band().querySelector('[role="alert"]'),hostile);
-for(const [key,label] of [['codex','사용 중'],['claude','한도 소진'],['claude-2','거부됨 · 다시 로그인 필요'],['claude-3','크레딧 소진']]){
+for(const [key,label] of [['codex','사용 중'],['claude','한도 소진'],['claude-2','거부됨'],['claude-3','크레딧 소진']]){
  assert.ok(row(key).querySelector('strong').textContent.startsWith(run(`accountRows.find(a=>a.key==='${key}').rank`)+'. '));
  assert.match(row(key).getAttribute('aria-roledescription'),/드래그.*Alt/);
  assert.ok(row(key).querySelector('.badge').textContent.includes(label));
 }
-assert.equal(row('claude-2').querySelector('.account-rejection').getAttribute('aria-expanded'),'false');
-assert.equal(row('claude-2').querySelector('.account-reason').textContent,'denied first\nnot displayed');
+assert.equal(row('claude-2').querySelector('.account-status').getAttribute('aria-expanded'),'false');
+assert.equal(row('claude-2').querySelector('.account-status-detail [data-user]').textContent,'denied first\nnot displayed');
 assert.match(row('codex').children[0].getAttribute('title'),/토큰 만료됨 · 다음 사용 때 갱신/);
 assert.doesNotMatch(row('claude').children[0].getAttribute('title'),/0001/);
 assert.doesNotMatch(row('claude-3').querySelector('.account-detail').textContent,/플랜/);
