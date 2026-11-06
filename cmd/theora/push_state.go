@@ -31,6 +31,9 @@ type pushConfig struct {
 	Devices []pushDevice `json:"devices"`
 }
 type pushNotice struct {
+	Chat     int64  `json:"-"`
+	Title    string `json:"-"`
+	Text     string `json:"-"`
 	Baseline bool   `json:"-"`
 	Key      string `json:"key"`
 	Project  string `json:"project"`
@@ -38,9 +41,18 @@ type pushNotice struct {
 type pushData struct {
 	Keys map[string]bool `json:"keys"`
 }
+type pushMessage struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Tag   string `json:"tag"`
+}
 type pushFlight struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+	ctx    context.Context
+	queue  []pushMessage
+	active *pushMessage
 }
 type pushStore struct {
 	mu        sync.Mutex
@@ -48,6 +60,7 @@ type pushStore struct {
 	transport http.RoundTripper
 	write     func(string, any) error
 	flights   map[string]map[*pushFlight]bool
+	outbox    []pushMessage
 }
 
 func newPushStore(home string) *pushStore {

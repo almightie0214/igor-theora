@@ -132,7 +132,7 @@ func checkPushDeviceReopen(t *testing.T, home, origin, aid, bid string) {
 func checkPushDeviceFailures(t *testing.T, home, origin string) {
 	p := newPushStore(home)
 	t.Run("corrupt", func(t *testing.T) {
-		if _, err := p.recordNotices([]pushNotice{{Key: "seed"}}); err != nil {
+		if err := p.recordNotices([]pushNotice{{Key: "seed"}}); err != nil {
 			t.Fatal(err)
 		}
 		path := filepath.Join(home, "data", "push.json")

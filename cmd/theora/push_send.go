@@ -2,19 +2,23 @@ package main
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"sync"
 	"time"
 )
 
-// sendPending starts one bodyless delivery per device when a new notice key asked for it; a device already delivering skips, since the same empty push is on its way.
-func (p *pushStore) sendPending(ctx context.Context, wg *sync.WaitGroup, pending bool) error {
-	if !pending {
-		return nil
-	}
+func (p *pushStore) sendPending(ctx context.Context, wg *sync.WaitGroup) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if len(p.outbox) == 0 {
+		return nil
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -23,36 +27,103 @@ func (p *pushStore) sendPending(ctx context.Context, wg *sync.WaitGroup, pending
 		return err
 	}
 	for _, device := range c.Devices {
-		if len(p.flights[device.ID]) != 0 {
-			continue
+		p.queueDevice(ctx, wg, device, key)
+	}
+	p.outbox = nil
+	return nil
+}
+
+// The store lock covers admission, replacement and sender registration together.
+func (p *pushStore) queueDevice(ctx context.Context, wg *sync.WaitGroup, device pushDevice, key *ecdsa.PrivateKey) {
+	var sender *pushFlight
+	generalActive := false
+	for flight := range p.flights[device.ID] {
+		if flight.queue != nil {
+			sender = flight
 		}
+		generalActive = generalActive || (flight.active != nil && flight.active.Tag == "")
+	}
+	var queue []pushMessage
+	if sender != nil {
+		queue = sender.queue
+	}
+	for _, message := range p.outbox {
+		if message.Tag != "" || !generalActive {
+			pushEnqueue(&queue, message)
+		}
+	}
+	if sender != nil {
+		sender.queue = queue
+	} else if len(queue) != 0 {
 		flightCtx, cancel := context.WithCancel(ctx)
-		flight := &pushFlight{cancel: cancel, done: make(chan struct{})}
+		flight := &pushFlight{ctx: flightCtx, cancel: cancel, done: make(chan struct{}), queue: queue}
 		if p.flights[device.ID] == nil {
 			p.flights[device.ID] = map[*pushFlight]bool{}
 		}
 		p.flights[device.ID][flight] = true
 		wg.Add(1)
-		go p.sendDevice(flightCtx, wg, flight, device, key)
+		go p.sendDevice(wg, flight, device, key)
 	}
-	return nil
 }
 
-func (p *pushStore) sendDevice(ctx context.Context, wg *sync.WaitGroup, flight *pushFlight, device pushDevice, key *ecdsa.PrivateKey) {
+func (p *pushStore) sendDevice(wg *sync.WaitGroup, flight *pushFlight, device pushDevice, key *ecdsa.PrivateKey) {
 	defer wg.Done()
 	defer flight.cancel()
-	result, err := sendPush(ctx, p.transport, key, device.Endpoint, device.Origin, time.Now(), nil)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer close(flight.done)
-	delete(p.flights[device.ID], flight)
-	if ctx.Err() != nil {
-		return
+	defer delete(p.flights[device.ID], flight)
+	for flight.ctx.Err() == nil && len(flight.queue) != 0 {
+		message := flight.queue[0]
+		flight.queue = flight.queue[1:]
+		flight.active = &message
+		p.mu.Unlock()
+		payload, err := message.encrypt(device)
+		result := pushFailed
+		if err == nil {
+			result, err = sendPush(flight.ctx, p.transport, key, device.Endpoint, device.Origin, time.Now(), payload)
+		}
+		p.mu.Lock()
+		flight.active = nil
+		if flight.ctx.Err() != nil {
+			return
+		}
+		if err == nil && result == pushExpired {
+			if err := p.expire(device); err != nil {
+				slog.Warn("push expiration failed", "error", err)
+			}
+			return
+		}
+		if err != nil {
+			slog.Warn("push delivery failed", "error", err)
+		}
 	}
-	if err == nil && result == pushExpired {
-		err = p.expire(device)
+}
+
+func (m pushMessage) encrypt(device pushDevice) (*pushPayload, error) {
+	if m.Tag == "" {
+		return nil, nil
 	}
+	plaintext, err := json.Marshal(m)
 	if err != nil {
-		slog.Warn("push delivery failed", "error", err)
+		return nil, err
 	}
+	public, auth, err := pushKeys(device.P256dh, device.Auth)
+	if err != nil {
+		return nil, err
+	}
+	ephemeral, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	body, err := encryptPush(plaintext, public.Bytes(), auth, ephemeral, salt)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256([]byte(m.Tag))
+	return &pushPayload{Body: body, Topic: base64.RawURLEncoding.EncodeToString(sum[:24])}, nil
 }

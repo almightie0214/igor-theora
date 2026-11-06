@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -22,6 +23,7 @@ func TestPushWatch(t *testing.T) {
 	t.Run("registration", checkPushWatchRegistration)
 	t.Run("watch shutdown", checkPushWatchJoin)
 	t.Run("home signal", checkPushWatchHome)
+	t.Run("encrypted answer", checkPushWatchAnswer)
 }
 
 type pushWatchCase struct {
@@ -298,6 +300,45 @@ func checkPushWatchJoin(t *testing.T) {
 	default:
 	}
 	releaseSend()
+}
+
+func checkPushWatchAnswer(t *testing.T) {
+	ctx := contractContext(t)
+	p := newPushStore(t.TempDir())
+	w := newPushWatchCase(t, p)
+	receiver, auth, _ := pushReceiver(t, p, "a")
+	sent := make(chan pushCapture, 4)
+	p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
+		sent <- capturePush(r)
+		return &http.Response{StatusCode: 201, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	cancel, done := w.start()
+	stop := sync.OnceFunc(func() { w.stop(cancel, done) })
+	defer stop()
+	// An empty initial scan must establish the project baseline without a push.
+	w.round()
+	chat, turn, err := w.home.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "question"}, time.Now())
+	designOK(t, err)
+	designOK(t, w.home.AnswerDesignTurn(ctx, turn, 0, "answer for this chat", store.DesignTurnMeta{}, time.Now()))
+	w.commit(w.project)
+	w.round()
+	got := awaitSignal(t, sent)
+	payload := readPushMessage(t, got, receiver, auth)
+	source := pushWatchSource(t, w.project, "A")
+	url := fmt.Sprintf("/design/%d?source=%s", chat, source.ID)
+	tag := fmt.Sprintf("theora:chat:%s:%d", source.ID, chat)
+	if payload != (pushMessage{URL: url, Tag: tag, Body: "answer for this chat", Title: "question"}) {
+		t.Fatal("answer payload", payload, got.header)
+	}
+	w.commit(w.project)
+	w.round()
+	stop()
+	// All sends have joined, so an accidental extra delivery is observable here.
+	select {
+	case extra := <-sent:
+		t.Fatal("extra answer push", extra.header)
+	default:
+	}
 }
 
 func checkPushWatchHome(t *testing.T) {

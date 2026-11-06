@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -15,7 +18,7 @@ func pushProjectNotices(ctx context.Context, s *store.Store, source consoleProje
 	}
 	notices := make([]pushNotice, 0, len(rows))
 	for _, row := range rows {
-		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Baseline: row.Baseline})
+		notices = append(notices, pushNotice{Key: row.Key, Project: source.ID, Baseline: row.Baseline, Chat: row.ChatID, Title: row.Title, Text: row.Text})
 	}
 	cycles, err := pushCycleNotices(ctx, s, source)
 	if err != nil {
@@ -32,31 +35,81 @@ func pushSystemNotices(row consoleRow) []pushNotice {
 	return []pushNotice{{Key: notice["key"].(string)}}
 }
 
-// recordNotices commits the keys and reports whether a new key that is not a baseline asked for a push.
-func (p *pushStore) recordNotices(notices []pushNotice) (bool, error) {
+// Publish to the in-memory outbox only after the key set is durably saved.
+func (p *pushStore) recordNotices(notices []pushNotice) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d, err := p.data()
 	if err != nil {
-		return false, err
+		return err
 	}
-	changed, fresh := false, false
+	var pending []pushMessage
+	marked := map[string]bool{}
+	for _, n := range notices {
+		marked[n.Project] = d.Keys[n.Project+"\x00project"]
+	}
+	changed := false
 	for _, n := range notices {
 		key := n.Project + "\x00" + n.Key
 		if d.Keys[key] {
 			continue
 		}
 		if n.Key == "" {
-			return false, errors.New("empty notice key")
+			return errors.New("empty notice key")
 		}
 		d.Keys[key] = true
-		changed, fresh = true, fresh || !n.Baseline
+		changed = true
+		if !n.Baseline {
+			message := pushMessage{}
+			if n.Chat > 0 && marked[n.Project] {
+				message = pushChatMessage(n)
+			}
+			pushEnqueue(&pending, message)
+		}
 	}
 	if !changed {
-		return false, nil
+		return nil
 	}
 	if err := p.saveData(d); err != nil {
-		return false, err
+		return err
 	}
-	return fresh, nil
+	for _, message := range pending {
+		pushEnqueue(&p.outbox, message)
+	}
+	return nil
+}
+
+func pushChatMessage(n pushNotice) pushMessage {
+	title := pushExcerpt(n.Title)
+	if title == "" {
+		title = "Theora"
+	}
+	body := pushExcerpt(n.Text)
+	if body == "" {
+		body = lang.Text(lang.Current(), "Theora에 새 알림이 있습니다")
+	}
+	return pushMessage{
+		URL:   fmt.Sprintf("/design/%d?source=%s", n.Chat, n.Project),
+		Title: title, Body: body,
+		Tag: fmt.Sprintf("theora:chat:%s:%d", n.Project, n.Chat),
+	}
+}
+
+func pushExcerpt(text string) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) > 100 {
+		return string(runes[:100]) + "…"
+	}
+	return string(runes)
+}
+
+// Replacement retains the original queue position.
+func pushEnqueue(queue *[]pushMessage, message pushMessage) {
+	for i, pending := range *queue {
+		if pending.Tag == message.Tag {
+			(*queue)[i] = message
+			return
+		}
+	}
+	*queue = append(*queue, message)
 }

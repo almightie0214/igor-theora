@@ -27,7 +27,6 @@ type noticeWatch struct {
 	push     *pushStore
 	control  *consoleControl
 	sends    sync.WaitGroup
-	fresh    bool
 }
 
 func (w *noticeWatch) refresh(force bool) error {
@@ -108,13 +107,12 @@ func (w *noticeWatch) inspect(ctx context.Context, key string, p *noticeProjectW
 		return
 	}
 	w.control.noticeMu.Lock()
-	fresh, err := noticeRecordProject(ctx, w.push, p.store, p.source)
+	err = noticeRecordProject(ctx, w.push, p.store, p.source)
 	w.control.noticeMu.Unlock()
 	if err != nil {
 		w.failed[key] = true
 	} else {
 		p.ready, p.version = true, version
-		w.fresh = w.fresh || fresh
 		delete(w.failed, key)
 	}
 }
@@ -162,40 +160,35 @@ func (c *consoleControl) watchNotices(ctx context.Context, push *pushStore) (err
 }
 
 func (w *noticeWatch) dispatch(ctx context.Context) {
-	fresh := w.fresh
-	w.fresh = false
 	w.control.noticeMu.Lock()
-	fresh = w.pushHome(ctx) || fresh
+	w.pushHome(ctx)
 	w.control.signals.mu.Lock()
 	warning := w.control.signals.commits.jev
 	w.control.signals.commits.jev = nil
 	w.control.signals.mu.Unlock()
 	if warning != nil {
 		at, _ := time.Parse("2006-01", warning.Month)
-		sent, err := w.push.recordNotices(judgeNotices(at, warning.Total, warning.Cap))
-		if err != nil {
+		if err := w.push.recordNotices(judgeNotices(at, warning.Total, warning.Cap)); err != nil {
 			w.control.logger.Warn("Jev notice sync failed", "error", err)
 		}
-		fresh = fresh || sent
 	}
 	w.control.noticeMu.Unlock()
-	_ = w.push.sendPending(ctx, &w.sends, fresh)
+	_ = w.push.sendPending(ctx, &w.sends)
 }
 
-func noticeRecordProject(ctx context.Context, p *pushStore, s *store.Store, source consoleProjectSource) (bool, error) {
+func noticeRecordProject(ctx context.Context, p *pushStore, s *store.Store, source consoleProjectSource) error {
 	source.ID = fmt.Sprintf("%x", sha256.Sum256([]byte(filepath.ToSlash(source.Path))))
 	rows, err := pushProjectNotices(ctx, s, source)
 	if err != nil {
-		return false, err
+		return err
 	}
+	rows = append(rows, pushNotice{Project: source.ID, Key: "project", Baseline: true})
 	return p.recordNotices(rows)
 }
 
-func (w *noticeWatch) pushHome(ctx context.Context) bool {
+func (w *noticeWatch) pushHome(ctx context.Context) {
 	row, err := w.control.engineState(ctx, w.control.home)
-	if err != nil {
-		return false
+	if err == nil {
+		_ = w.push.recordNotices(pushSystemNotices(row))
 	}
-	fresh, _ := w.push.recordNotices(pushSystemNotices(row))
-	return fresh
 }

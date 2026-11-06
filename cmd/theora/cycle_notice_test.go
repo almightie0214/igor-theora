@@ -86,7 +86,7 @@ func checkChoiceNoticeLanguages(t *testing.T, home, dir string, s *store.Store, 
 		if !reflect.DeepEqual(notices, want) {
 			t.Fatal("wrong choice key", notices, want)
 		}
-		_, err = p.recordNotices(notices)
+		err = p.recordNotices(notices)
 		designOK(t, err)
 		p = newPushStore(p.home)
 		d, err := p.data()
@@ -111,14 +111,8 @@ func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pu
 	defer read.Close()
 	notices, err := pushProjectNotices(t.Context(), read, consoleProjectSources(dir).Sources[0])
 	designOK(t, err)
-	fresh, err := p.recordNotices(notices)
-	if err != nil || !fresh {
-		t.Fatal("a new step must ask for one push", fresh, err)
-	}
-	fresh, err = p.recordNotices(notices)
-	if err != nil || fresh {
-		t.Fatal("repeated read asked for another push", fresh, err)
-	}
+	recordPushNotices(t, p, notices, true)
+	recordPushNotices(t, p, notices, false)
 }
 
 func checkChoiceNoticeSources(t *testing.T) {
@@ -137,7 +131,7 @@ func checkChoiceNoticeSources(t *testing.T) {
 	for i, s := range []*store.Store{sa, sb} {
 		notices, err := pushProjectNotices(t.Context(), s, consoleProjectSource{ID: []string{"a", "b"}[i]})
 		designOK(t, err)
-		_, err = p.recordNotices(notices)
+		err = p.recordNotices(notices)
 		designOK(t, err)
 	}
 	before, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
@@ -200,13 +194,14 @@ func checkChoiceNoticeWatch(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	})
 	var sends sync.WaitGroup
-	designOK(t, p.sendPending(ctx, &sends, true))
+	designOK(t, p.sendPending(ctx, &sends))
 	awaitGroup(t, &sends)
 	if config, _, err := p.config(); err != nil || len(config.Devices) != 1 {
 		t.Fatal("send failure removed the device", config.Devices, err)
 	}
 	status = http.StatusCreated
-	designOK(t, p.sendPending(ctx, &sends, true))
+	designOK(t, p.recordNotices([]pushNotice{{Key: "next-general"}}))
+	designOK(t, p.sendPending(ctx, &sends))
 	awaitGroup(t, &sends)
 	after, err := w.home.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	if err != nil || !reflect.DeepEqual(before, after) {

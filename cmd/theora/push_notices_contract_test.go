@@ -28,7 +28,7 @@ func checkPushTaskQuestions(t *testing.T) {
 	pushQuestionKeys(t, p, s, true, fmt.Sprintf("turn:%d", secondTurn), fmt.Sprintf("turn:%d", firstTurn))
 	_, oldTurn, err := s.CompleteTaskQuestion(ctx, ref, old, "", "sandbox", "기존 미답 원문", at)
 	designOK(t, err)
-	// The old-format question is recorded as a key but does not ask for a bodyless push.
+	// The old-format question is recorded as a baseline key without requesting a push.
 	pushQuestionKeys(t, p, s, false, fmt.Sprintf("turn:%d", secondTurn), fmt.Sprintf("turn:%d", firstTurn), fmt.Sprintf("turn:%d", oldTurn))
 	_, _, err = s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "내가 쓴 답"}, at)
 	designOK(t, err)
@@ -67,15 +67,11 @@ func pushQuestionSource(t *testing.T, s *store.Store, ref graph.TaskRef, parent 
 	return 0
 }
 
-// The recorded key set is the whole record: a bodyless push needs no body, URL or position.
+// Recording preserves every source key, including baseline-only questions.
 func pushQuestionKeys(t *testing.T, p *pushStore, s *store.Store, fresh bool, keys ...string) {
 	notices, err := pushProjectNotices(t.Context(), s, consoleProjectSource{ID: "source & one"})
 	designOK(t, err)
-	got, err := p.recordNotices(notices)
-	designOK(t, err)
-	if got != fresh {
-		t.Fatalf("push asked for = %v, want %v", got, fresh)
-	}
+	recordPushNotices(t, p, notices, fresh)
 	d := pushWatchData(t, p)
 	for _, n := range notices {
 		if !d.Keys["source & one\x00"+n.Key] {

@@ -2,9 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +24,9 @@ func checkPushSend(t *testing.T) {
 	t.Run("in-flight device skips", checkPushSendInFlight)
 	t.Run("independent and cancellation", checkPushSendJoin)
 	t.Run("context cancellation", checkPushSendCancel)
+	t.Run("encrypted conversations", checkPushChatSend)
+	t.Run("queued replacement and shutdown", checkPushQueue)
+	t.Run("empty outbox", checkPushSendEmpty)
 }
 
 // pushSends counts deliveries from several send goroutines, which reach transport before taking the store lock.
@@ -35,7 +47,7 @@ func (s *pushSends) count() int {
 	return s.come
 }
 
-// The whole notification contract: a new key asks every device for one empty push, and nothing else does.
+// General notices and test actions remain bodyless.
 func checkPushBodyless(t *testing.T) {
 	ctx := contractContext(t)
 	origin := "https://one.ts.net"
@@ -48,26 +60,18 @@ func checkPushBodyless(t *testing.T) {
 		wantRemaining int
 	}{
 		{"new key", 2, 201, func(t *testing.T, p *pushStore, _ string) {
-			fresh, err := p.recordNotices([]pushNotice{{Key: "turn:1"}})
-			if err != nil || !fresh {
-				t.Fatalf("new key asked for = %v, %v", fresh, err)
-			}
-			sendAll(t, ctx, p, fresh)
+			designOK(t, p.recordNotices([]pushNotice{{Key: "turn:1"}}))
+			sendAll(t, ctx, p)
 		}, 2, 2},
 		{"recorded key", 1, 201, func(t *testing.T, p *pushStore, _ string) {
-			fresh, err := p.recordNotices([]pushNotice{{Key: "turn:1"}})
-			designOK(t, err)
-			sendAll(t, ctx, p, fresh)
-			fresh, err = p.recordNotices([]pushNotice{{Key: "turn:1"}})
-			if err != nil || fresh {
-				t.Fatalf("recorded key asked for = %v, %v", fresh, err)
-			}
-			sendAll(t, ctx, p, fresh)
+			designOK(t, p.recordNotices([]pushNotice{{Key: "turn:1"}}))
+			sendAll(t, ctx, p)
+			designOK(t, p.recordNotices([]pushNotice{{Key: "turn:1"}}))
+			sendAll(t, ctx, p)
 		}, 1, 1},
 		{"expired subscription", 1, 410, func(t *testing.T, p *pushStore, _ string) {
-			fresh, err := p.recordNotices([]pushNotice{{Key: "turn:1"}})
-			designOK(t, err)
-			sendAll(t, ctx, p, fresh)
+			designOK(t, p.recordNotices([]pushNotice{{Key: "turn:1"}}))
+			sendAll(t, ctx, p)
 		}, 1, 0},
 		{"test action", 1, 201, func(t *testing.T, p *pushStore, device string) {
 			if _, code, err := p.test(ctx, origin, device); err != nil || code != 200 {
@@ -82,11 +86,20 @@ func checkPushBodyless(t *testing.T) {
 				_, device = addPushDevice(t, p, origin, string(rune('a'+i)))
 			}
 			sends := &pushSends{}
-			p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
+			captures := make(chan pushCapture, 16)
+			p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
+				captures <- capturePush(r)
 				sends.add()
 				return &http.Response{StatusCode: tc.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 			})
 			tc.action(t, p, device)
+			close(captures)
+			for c := range captures {
+				designOK(t, c.err)
+				if len(c.body) != 0 || c.header.Get("Content-Encoding") != "" || c.header.Get("Topic") != "" {
+					t.Fatal("general/test push carried a payload", c.header, c.body)
+				}
+			}
 			config, _, err := p.config()
 			if err != nil || sends.count() != tc.wantSends || len(config.Devices) != tc.wantRemaining {
 				t.Fatal("sends", sends.count(), "devices", len(config.Devices), err)
@@ -95,10 +108,10 @@ func checkPushBodyless(t *testing.T) {
 	}
 }
 
-func sendAll(t *testing.T, ctx context.Context, p *pushStore, pending bool) {
+func sendAll(t *testing.T, ctx context.Context, p *pushStore) {
 	t.Helper()
 	var wg sync.WaitGroup
-	designOK(t, p.sendPending(ctx, &wg, pending))
+	designOK(t, p.sendPending(ctx, &wg))
 	awaitGroup(t, &wg)
 }
 
@@ -119,9 +132,11 @@ func checkPushSendInFlight(t *testing.T) {
 	defer awaitGroup(t, &second)
 	releaseSend := sync.OnceFunc(func() { close(release) })
 	defer releaseSend()
-	designOK(t, p.sendPending(ctx, &first, true))
+	designOK(t, p.recordNotices([]pushNotice{{Key: "first"}}))
+	designOK(t, p.sendPending(ctx, &first))
 	awaitSignal(t, entered)
-	designOK(t, p.sendPending(ctx, &second, true))
+	designOK(t, p.recordNotices([]pushNotice{{Key: "second"}}))
+	designOK(t, p.sendPending(ctx, &second))
 	releaseSend()
 	awaitGroup(t, &first)
 	awaitGroup(t, &second)
@@ -143,12 +158,14 @@ func checkPushSendCancel(t *testing.T) {
 	var wg sync.WaitGroup
 	defer awaitGroup(t, &wg)
 	defer cancel()
-	designOK(t, p.sendPending(ctx, &wg, true))
+	designOK(t, p.recordNotices([]pushNotice{{Key: "first"}}))
+	designOK(t, p.sendPending(ctx, &wg))
 	awaitSignal(t, arrived)
 	cancel()
 	awaitGroup(t, &wg)
 	var canceled sync.WaitGroup
-	if err := p.sendPending(ctx, &canceled, true); !errors.Is(err, context.Canceled) {
+	designOK(t, p.recordNotices([]pushNotice{{Key: "canceled"}}))
+	if err := p.sendPending(ctx, &canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled admission: %v", err)
 	}
 }
@@ -177,7 +194,8 @@ func checkPushSendJoin(t *testing.T) {
 	var wg sync.WaitGroup
 	defer awaitGroup(t, &wg)
 	defer cancel()
-	designOK(t, p.sendPending(ctx, &wg, true))
+	designOK(t, p.recordNotices([]pushNotice{{Key: "first"}}))
+	designOK(t, p.sendPending(ctx, &wg))
 	awaitSignal(t, entered)
 	awaitSignal(t, bDone)
 	select {
@@ -197,5 +215,187 @@ func checkPushSendJoin(t *testing.T) {
 	state, code, err := p.status(origin, b)
 	if err != nil || code != 200 || state["active"] != true {
 		t.Fatal(state, code, err)
+	}
+}
+
+func checkPushSendEmpty(t *testing.T) {
+	p := newPushStore(t.TempDir())
+	path := filepath.Join(p.home, "config")
+	designOK(t, os.MkdirAll(path, 0700))
+	designOK(t, os.WriteFile(filepath.Join(path, "push.json"), []byte("broken"), 0600))
+	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("empty outbox reached transport")
+	})
+	var wg sync.WaitGroup
+	designOK(t, p.sendPending(t.Context(), &wg))
+	awaitGroup(t, &wg)
+}
+
+type pushCapture struct {
+	path   string
+	header http.Header
+	body   []byte
+	err    error
+}
+
+func capturePush(r *http.Request) pushCapture {
+	c := pushCapture{path: r.URL.Path, header: r.Header.Clone()}
+	if r.Body != nil {
+		c.body, c.err = io.ReadAll(r.Body)
+	}
+	return c
+}
+
+func pushReceiver(t *testing.T, p *pushStore, name string) (*ecdh.PrivateKey, []byte, string) {
+	t.Helper()
+	receiver, err := ecdh.P256().GenerateKey(rand.Reader)
+	designOK(t, err)
+	auth := make([]byte, 16)
+	_, err = rand.Read(auth)
+	designOK(t, err)
+	row, code, err := p.subscribe("https://one.ts.net", "https://fcm.googleapis.com/"+name,
+		base64.RawURLEncoding.EncodeToString(receiver.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(auth))
+	if code != 200 || err != nil {
+		t.Fatal(code, err)
+	}
+	return receiver, auth, row["device"].(string)
+}
+
+func readPushMessage(t *testing.T, c pushCapture, receiver *ecdh.PrivateKey, auth []byte) pushMessage {
+	t.Helper()
+	designOK(t, c.err)
+	if c.header.Get("Content-Encoding") != "aes128gcm" || c.header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatal(c.header)
+	}
+	var raw map[string]string
+	designOK(t, json.Unmarshal(decryptPushTest(t, c.body, receiver, auth), &raw))
+	keys := []string{"url", "title", "body", "tag"}
+	if len(raw) != len(keys) {
+		t.Fatal(raw)
+	}
+	for _, key := range keys {
+		if _, ok := raw[key]; !ok {
+			t.Fatal("missing payload field", key)
+		}
+	}
+	message := pushMessage{URL: raw["url"], Title: raw["title"], Body: raw["body"], Tag: raw["tag"]}
+	sum := sha256.Sum256([]byte(message.Tag))
+	if c.header.Get("Topic") != base64.RawURLEncoding.EncodeToString(sum[:24]) {
+		t.Fatal("wrong topic", c.header)
+	}
+	return message
+}
+
+func checkPushChatSend(t *testing.T) {
+	p := newPushStore(t.TempDir())
+	type recipient struct {
+		key  *ecdh.PrivateKey
+		auth []byte
+	}
+	recipients := map[string]recipient{}
+	for _, name := range []string{"a", "b"} {
+		key, auth, _ := pushReceiver(t, p, name)
+		recipients["/"+name] = recipient{key, auth}
+	}
+	captures := make(chan pushCapture, 4)
+	p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
+		captures <- capturePush(r)
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	project := strings.Repeat("a", 64)
+	designOK(t, p.recordNotices([]pushNotice{{Project: project, Key: "project", Baseline: true}}))
+	designOK(t, p.recordNotices([]pushNotice{
+		{Project: project, Key: "turn:1", Chat: 1, Title: "one", Text: "first"},
+		{Project: project, Key: "turn:2", Chat: 2, Title: "two", Text: "second"},
+	}))
+	sendAll(t, contractContext(t), p)
+	close(captures)
+	got := map[string][]pushMessage{}
+	for c := range captures {
+		receiver := recipients[c.path]
+		got[c.path] = append(got[c.path], readPushMessage(t, c, receiver.key, receiver.auth))
+	}
+	want := []pushMessage{
+		{URL: "/design/1?source=" + project, Title: "one", Body: "first", Tag: "theora:chat:" + project + ":1"},
+		{URL: "/design/2?source=" + project, Title: "two", Body: "second", Tag: "theora:chat:" + project + ":2"},
+	}
+	for path := range recipients {
+		if !reflect.DeepEqual(got[path], want) {
+			t.Fatal(path, got[path], want)
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id, flights := range p.flights {
+		if len(flights) != 0 {
+			t.Fatal("sender survived empty queue", id)
+		}
+	}
+}
+
+func checkPushQueue(t *testing.T) {
+	for _, mode := range []string{"replace", "unsubscribe", "expire"} {
+		t.Run(mode, func(t *testing.T) { checkPushQueueCase(t, mode) })
+	}
+}
+
+func checkPushQueueCase(t *testing.T, mode string) {
+	ctx, cancel := context.WithCancel(contractContext(t))
+	p := newPushStore(t.TempDir())
+	receiver, auth, id := pushReceiver(t, p, "a")
+	captures := make(chan pushCapture, 8)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
+		captures <- capturePush(r)
+		once.Do(func() {
+			close(entered)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		})
+		status := 201
+		if mode == "expire" {
+			status = 410
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	var wg sync.WaitGroup
+	releaseSend := sync.OnceFunc(func() { close(release) })
+	defer func() { cancel(); releaseSend(); awaitGroup(t, &wg) }()
+	project := strings.Repeat("a", 64)
+	designOK(t, p.recordNotices([]pushNotice{{Project: project, Key: "project", Baseline: true}}))
+	for i, text := range []string{"first", "middle", "latest"} {
+		designOK(t, p.recordNotices([]pushNotice{{Project: project, Key: fmt.Sprint("turn:", i), Chat: 1, Text: text}}))
+		designOK(t, p.sendPending(ctx, &wg))
+		if i == 0 {
+			awaitSignal(t, entered)
+		}
+	}
+	if mode == "unsubscribe" {
+		_, code, err := p.unsubscribe("https://one.ts.net", id)
+		if err != nil || code != 200 {
+			t.Fatal(code, err)
+		}
+	}
+	releaseSend()
+	awaitGroup(t, &wg)
+	close(captures)
+	var bodies []string
+	for c := range captures {
+		bodies = append(bodies, readPushMessage(t, c, receiver, auth).Body)
+	}
+	want := []string{"first"}
+	if mode == "replace" {
+		want = append(want, "latest")
+	}
+	if !reflect.DeepEqual(bodies, want) {
+		t.Fatal(mode, bodies, want)
+	}
+	c, _, err := p.config()
+	designOK(t, err)
+	if (len(c.Devices) == 0) != (mode != "replace") {
+		t.Fatal(mode, c.Devices)
 	}
 }

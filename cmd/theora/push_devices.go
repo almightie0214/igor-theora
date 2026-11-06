@@ -127,7 +127,7 @@ func (p *pushStore) test(ctx context.Context, origin, device string) (consoleRow
 		return pushMissing()
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	flight := &pushFlight{cancel: cancel, done: make(chan struct{})}
+	flight := &pushFlight{cancel: cancel, done: make(chan struct{}), active: &pushMessage{}}
 	if p.flights[device] == nil {
 		p.flights[device] = map[*pushFlight]bool{}
 	}
