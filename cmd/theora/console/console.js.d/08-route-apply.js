@@ -87,6 +87,13 @@ async function navigate(path,firstSend=null) {
  try {address(path,replaceEntry?'replace':'push');applyRoute(firstSend);await view(serial,true);restoreListPlace();}
  catch(error){if(!error.cancelled)throw error;}
 }
+navigator.serviceWorker?.addEventListener('message',event=>{
+ if(event.data?.type!=='theora-open' || typeof event.data.url!=='string')return;
+ let url;try{url=new URL(event.data.url,location.href);}catch(_){return;}
+ if(url.origin!==location.origin || !consolePath(url.pathname))return;
+ if(/^\/design\/[1-9]\d*$/.test(url.pathname) && url.pathname===location.pathname && url.searchParams.get('source')===new URLSearchParams(location.search).get('source'))return;
+ navigate(url.pathname+url.search+url.hash).catch(fail);
+});
 window.addEventListener('message',event=>{
  const height=event.data?.mdVisualHeight;
  if(!Number.isFinite(height) || height<0)return;

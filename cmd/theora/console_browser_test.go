@@ -126,6 +126,12 @@ func checkScreenBaseGit(t *testing.T) {
 
 func TestConsolePush(t *testing.T) {
 	testHome(t)
+	dir := consoleModuleDir(t, "console_push_test.mjs", "console_dom_fixture.mjs")
+	runConsoleBrowser(t, dir, "console_push_test.mjs")
+}
+
+func TestConsolePushWorker(t *testing.T) {
+	testHome(t)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
@@ -149,9 +155,9 @@ func TestConsolePush(t *testing.T) {
 			t.Fatalf("worker POST: %d", w.Code)
 		}
 	}
-	dir := consoleModuleDir(t, "console_push_test.mjs", "console_dom_fixture.mjs")
+	dir := consoleModuleDir(t, "console_push_worker_test.mjs", "console_dom_fixture.mjs")
 	writeTestFile(t, filepath.Join(dir, "console", "push-worker.js"), worker)
-	runConsoleBrowser(t, dir, "console_push_test.mjs")
+	runConsoleBrowser(t, dir, "console_push_worker_test.mjs")
 }
 
 func TestConsoleTaskQuestion(t *testing.T) {

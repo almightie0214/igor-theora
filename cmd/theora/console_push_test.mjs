@@ -1,34 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import vm from 'node:vm';
 import {run,flush,move,document,context} from './console_dom_fixture.mjs';
-
-// The push carries nothing; the service worker shows one generic notice and opens the inbox.
-const workerText=await readFile(new URL('./console/push-worker.js',import.meta.url),'utf8');
-function worker(show,windows=[]){
- const handlers={},opened=[],navs=[];
- const self={location:{origin:'https://pc.tail.ts.net'},registration:{showNotification:show},clients:{matchAll:async()=>windows,openWindow:async path=>opened.push(path)},addEventListener:(name,fn)=>handlers[name]=fn};
- vm.runInNewContext(workerText,{self,URL,Promise,console});
- return {opened,navs,push(){let promise;handlers.push({waitUntil:p=>promise=p});return promise},click(){let promise;handlers.notificationclick({notification:{close(){}},waitUntil:p=>promise=p});return promise}};
-}
-const shown=[];
-let releaseShow,hold=false;
-const show=async(title,options)=>{shown.push({title,...options});if(hold)await new Promise(r=>releaseShow=r)};
-let w=worker(show);
-hold=true;const first=w.push();await new Promise(r=>setImmediate(r));
-assert.equal(shown.length,1);
-const second=w.push();await new Promise(r=>setImmediate(r));
-assert.equal(shown.length,1,'직렬화한다');
-hold=false;releaseShow();await first;await second;
-assert.equal(shown.length,2);
-assert.equal(shown[0].title,'Theora');
-assert.equal(shown[0].body,'There is a new notification in Theora');
-assert.equal(shown[0].data.url,'/design');
-assert.equal(shown[0].tag,'theora:general');
-await w.click();assert.equal(w.opened.at(-1),'/design');
-const moved=[];
-const existing=worker(show,[{url:'https://pc.tail.ts.net/tasks',navigate:async path=>({focus:async()=>moved.push(path)})}]);
-await existing.click();assert.deepEqual(moved,['/design']);
 
 // Exercise the rendered settings buttons and the real action dispatch.
 const pageDB=(()=>{
