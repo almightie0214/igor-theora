@@ -46,11 +46,13 @@ func TestPushWire(t *testing.T) {
 			checkPushAuth(t, r.Header.Get("Authorization"), key, origin, now)
 			return &http.Response{StatusCode: 201, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 		})
-		result, err := sendPush(context.Background(), transport, key, endpoint, origin, now)
+		result, err := sendPush(context.Background(), transport, key, endpoint, origin, now, nil)
 		if result != pushAccepted || err != nil {
 			t.Fatalf("%v %v", result, err)
 		}
 	})
+	t.Run("RFC 8291 appendix A", checkPushCryptVector)
+	checkPushPayload(t, key, endpoint, origin, now)
 	checkPushOutcomes(t, key, endpoint, origin, now)
 	checkPushLifetime(t, key, endpoint, origin, now)
 }
@@ -75,7 +77,7 @@ func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 		}
 		go func() {
 			defer close(joined)
-			_, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, dial)
+			_, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, nil, dial)
 			done <- err
 		}()
 		select {
@@ -115,7 +117,7 @@ func checkPushLifetime(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 		}
 		done := make(chan error, 1)
 		dial := func(context.Context, string, string) (net.Conn, error) { return client, nil }
-		go func() { _, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, dial); done <- err }()
+		go func() { _, err := sendPushWithDial(ctx, nil, key, endpoint, origin, now, nil, dial); done <- err }()
 		buf := make([]byte, 4096)
 		if n, err := peer.Read(buf); n == 0 || err != nil {
 			t.Fatalf("TLS did not start: %d %v", n, err)
@@ -193,7 +195,7 @@ func checkPushOutcomes(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 		for _, bad := range []string{"http://fcm.googleapis.com/x", "https://user@fcm.googleapis.com/x", "https://fcm.googleapis.com/x#", "https://fcm.googleapis.com:444/x", "https://fcm.googleapis.com.evil.test/x", "https://127.0.0.1/x", "https://evil.test/x"} {
 			called := false
 			tr := pushTestTransport(func(*http.Request) (*http.Response, error) { called = true; return nil, errors.New("unexpected") })
-			_, err := sendPush(context.Background(), tr, key, bad, origin, now)
+			_, err := sendPush(context.Background(), tr, key, bad, origin, now, nil)
 			if err == nil || called || strings.Contains(err.Error(), bad) {
 				t.Fatalf("destination accepted or exposed: %q %v", bad, err)
 			}
@@ -203,7 +205,7 @@ func checkPushOutcomes(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 				t.Fatal(e)
 			}
 		}
-		if _, err := sendPush(context.Background(), nil, key, endpoint, "http://localhost", now); err == nil {
+		if _, err := sendPush(context.Background(), nil, key, endpoint, "http://localhost", now, nil); err == nil {
 			t.Fatal("invalid origin accepted")
 		}
 	})
@@ -218,13 +220,13 @@ func checkPushOutcomes(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 				calls++
 				return &http.Response{StatusCode: tc.status, Header: http.Header{"Location": []string{"https://evil.test/secret-endpoint"}}, Body: io.NopCloser(strings.NewReader("secret-endpoint"))}, nil
 			})
-			got, e := sendPush(context.Background(), tr, key, endpoint, origin, now)
+			got, e := sendPush(context.Background(), tr, key, endpoint, origin, now, nil)
 			if got != tc.want || (e != nil) != tc.failure || calls != 1 || e != nil && strings.Contains(e.Error(), "secret-endpoint") {
 				t.Fatalf("status %d: %v %v calls %d", tc.status, got, e, calls)
 			}
 		}
 		tr := pushTestTransport(func(*http.Request) (*http.Response, error) { return nil, errors.New("secret-endpoint and secret-key") })
-		_, e := sendPush(context.Background(), tr, key, endpoint, origin, now)
+		_, e := sendPush(context.Background(), tr, key, endpoint, origin, now, nil)
 		if e == nil || strings.Contains(e.Error(), "secret") {
 			t.Fatalf("transport error: %v", e)
 		}
@@ -234,7 +236,7 @@ func checkPushOutcomes(t *testing.T, key *ecdsa.PrivateKey, endpoint, origin str
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		})
-		_, e = sendPush(ctx, tr, key, endpoint, origin, now)
+		_, e = sendPush(ctx, tr, key, endpoint, origin, now, nil)
 		if !errors.Is(e, context.Canceled) {
 			t.Fatalf("cancel: %v", e)
 		}

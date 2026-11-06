@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -28,21 +31,81 @@ func TestPushDevices(t *testing.T) {
 	if _, code, err = p.test(context.Background(), origin, aid); err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
-	if again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a"); err != nil || code != 200 || again["device"] != aid {
+	public, auth := pushTestKeys(t)
+	if again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a", public, auth); err != nil || code != 200 || again["device"] != aid {
 		t.Fatal(again, code, err)
+	}
+	config, _, err := newPushStore(home).config()
+	designOK(t, err)
+	if len(config.Devices) != 2 || config.Devices[0].P256dh != public || config.Devices[0].Auth != auth {
+		t.Fatal("re-subscription did not persist replacement keys")
 	}
 	checkPushDeviceReopen(t, home, origin, aid, bid)
 	checkPushDeviceFailures(t, home, origin)
+	t.Run("subscription keys", checkPushDeviceKeys)
 	t.Run("unsubscribe joins", func(t *testing.T) { checkPushDeviceJoin(t, origin) })
 	t.Run("expired send cannot remove a new subscription", func(t *testing.T) { checkPushExpiredOverlap(t, origin) })
 }
 
+func pushTestKeys(t *testing.T) (string, string) {
+	t.Helper()
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	designOK(t, err)
+	auth := make([]byte, 16)
+	_, err = rand.Read(auth)
+	designOK(t, err)
+	return base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(auth)
+}
+
 func addPushDevice(t *testing.T, p *pushStore, origin, name string) (consoleRow, string) {
-	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/"+name)
+	t.Helper()
+	public, auth := pushTestKeys(t)
+	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/"+name, public, auth)
 	if err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
 	return row, row["device"].(string)
+}
+
+func checkPushDeviceKeys(t *testing.T) {
+	public, auth := pushTestKeys(t)
+	offCurve := make([]byte, 65)
+	offCurve[0] = 4
+	for _, tc := range []struct{ name, public, auth string }{
+		{"missing keys", "", ""},
+		{"public length", base64.RawURLEncoding.EncodeToString([]byte{4}), auth},
+		{"off curve", base64.RawURLEncoding.EncodeToString(offCurve), auth},
+		{"auth length", public, base64.RawURLEncoding.EncodeToString(make([]byte, 15))},
+		{"padded public", public + "=", auth},
+		{"padded auth", public, auth + "=="},
+		{"public newline", public[:5] + "\n" + public[5:], auth},
+		{"auth newline", public, auth[:5] + "\r\n" + auth[5:]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPushStore(t.TempDir())
+			addPushDevice(t, p, "https://one.ts.net", "a")
+			path := filepath.Join(p.home, "config", "push.json")
+			before, err := os.ReadFile(path)
+			designOK(t, err)
+			_, code, err := p.subscribe("https://one.ts.net", "https://fcm.googleapis.com/a", tc.public, tc.auth)
+			if code != 400 || err == nil || err.Error() != "invalid push input" {
+				t.Fatalf("invalid subscription keys: %d %v", code, err)
+			}
+			after, err := os.ReadFile(path)
+			designOK(t, err)
+			if string(before) != string(after) {
+				t.Fatal("rejected subscription changed config")
+			}
+			c, _, err := p.config()
+			designOK(t, err)
+			c.Devices[0].P256dh, c.Devices[0].Auth = tc.public, tc.auth
+			designOK(t, p.saveConfig(c))
+			_, _, err = newPushStore(p.home).config()
+			if err == nil || err.Error() != "invalid push state" {
+				t.Fatalf("invalid persisted keys: %v", err)
+			}
+		})
+	}
 }
 
 func checkPushDeviceReopen(t *testing.T, home, origin, aid, bid string) {
@@ -56,9 +119,9 @@ func checkPushDeviceReopen(t *testing.T, home, origin, aid, bid string) {
 	if _, code, err := p.unsubscribe(origin, aid); err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
-	again, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
-	if err != nil || code != 200 || again["device"] != aid {
-		t.Fatal(again, code, err)
+	again, _ := addPushDevice(t, p, origin, "a")
+	if again["device"] != aid {
+		t.Fatal(again)
 	}
 	state, code, err := p.status(origin, bid)
 	if err != nil || code != 200 || state["active"] != true {
@@ -90,10 +153,9 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 		p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusGone, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
 		})
-		row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
-		if err != nil || code != 200 {
-			t.Fatal(code, err)
-		}
+		row, _ := addPushDevice(t, p, origin, "a")
+		var code int
+		var err error
 		path := filepath.Join(home, "config", "push.json")
 		before, err := os.ReadFile(path)
 		if err != nil {

@@ -53,7 +53,8 @@ const posts=[];let permissionCalls=0,permission='granted',subscribed=false,unsub
 context.indexedDB=pageDB;context.window.indexedDB=pageDB;
 context.Notification={permission:'default',requestPermission:async()=>{permissionCalls++;return permission}};context.window.Notification=context.Notification;
 context.window.PushManager=function(){};
-const sub={endpoint:'https://fcm.googleapis.com/send/test',unsubscribe:async()=>{if(unsubscribeOK)subscribed=false;return unsubscribeOK}};
+const keys={p256dh:'BFakeSubscriptionPublicKey',auth:'FakeSubscriptionAuth'};
+const sub={endpoint:'https://fcm.googleapis.com/send/test',toJSON:()=>({endpoint:sub.endpoint,keys}),unsubscribe:async()=>{if(unsubscribeOK)subscribed=false;return unsubscribeOK}};
 const registration={pushManager:{getSubscription:async()=>subscribed?sub:null,subscribe:async()=>{subscribed=true;return sub}}};
 context.navigator.serviceWorker={register:async()=>registration,ready:Promise.resolve(registration)};
 context.atob=text=>Buffer.from(text,'base64').toString('binary');
@@ -65,6 +66,7 @@ assert.equal(permissionCalls,0);
 const button=action=>document.querySelector(`[data-action="${action}"]`);
 assert.ok(button('push-enable'));button('push-enable').click();await flush();
 assert.equal(permissionCalls,1);assert.deepEqual(pageDB.value,{device:'B'});
+assert.deepEqual(JSON.parse(JSON.stringify(posts.at(-1))),{path:'/settings/push/subscribe',data:{endpoint:sub.endpoint,p256dh:keys.p256dh,auth:keys.auth}});
 button('push-test').click();await flush();assert.equal(posts.at(-1).path,'/settings/push/test');assert.equal(posts.at(-1).data.device,'B');
 button('push-disable').click();button('settings-confirm-cancel').click();await flush();assert.equal(posts.at(-1).path,'/settings/push/test');assert.equal(pageDB.value.device,'B');
 button('push-disable').click();button('settings-confirm-ok').click();await flush();assert.equal(posts.at(-1).path,'/settings/push/unsubscribe');assert.equal(posts.at(-1).data.device,'B');assert.equal(pageDB.value,undefined);

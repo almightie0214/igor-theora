@@ -238,7 +238,7 @@ func checkPushWatchRegistration(t *testing.T) {
 	settle := pushWatchSends(t, ctx, p)
 	h := uiHandlerControl(w.home, w.project, "127.0.0.1:1234", "", w.control.signals, w.control)
 	before := pushWatchData(t, p)
-	bad := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://invalid.example/x"}`, nil)
+	bad := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", pushSubscribeBody(t, "https://invalid.example/x"), nil)
 	config, _, err := p.config()
 	if bad.Code != 400 || err != nil || len(config.Devices) != 1 || !reflect.DeepEqual(before, pushWatchData(t, p)) {
 		t.Fatal("invalid endpoint changed push state", bad.Code, config.Devices)
@@ -248,7 +248,7 @@ func checkPushWatchRegistration(t *testing.T) {
 	// The starting history is recorded once and asks the registered device for one push.
 	w.round()
 	settle(1)
-	registered := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", `{"endpoint":"https://fcm.googleapis.com/new"}`, nil)
+	registered := pushAPIRequest(h, "POST", "/settings/push/subscribe", "one.ts.net", pushSubscribeBody(t, "https://fcm.googleapis.com/new"), nil)
 	if registered.Code != 200 {
 		t.Fatal(registered.Code, registered.Body)
 	}
