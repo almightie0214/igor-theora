@@ -100,28 +100,38 @@ func (c *consoleControl) pushRead(w http.ResponseWriter, r *http.Request) {
 	consolePushJSON(w, value, err, code)
 }
 
-// Each action has exactly one string field; duplicate and case variants are not equivalent.
-func pushInput(data []byte, field string) (string, error) {
+// Actions accept exactly their named string fields, without duplicates or case folding.
+func pushInput(data []byte, fields ...string) (map[string]string, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	token, err := d.Token()
-	if err != nil || token != json.Delim('{') || !d.More() {
-		return "", errors.New("invalid push input")
+	if err != nil || token != json.Delim('{') {
+		return nil, errors.New("invalid push input")
 	}
-	key, err := d.Token()
-	if err != nil || key != field {
-		return "", errors.New("invalid push input")
+	values := make(map[string]string, len(fields))
+	remaining := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		remaining[field] = true
 	}
-	var value *string
-	if err := d.Decode(&value); err != nil || value == nil || *value == "" || d.More() {
-		return "", errors.New("invalid push input")
+	for d.More() {
+		token, err := d.Token()
+		key, _ := token.(string)
+		if err != nil || !remaining[key] {
+			return nil, errors.New("invalid push input")
+		}
+		var value string
+		if err := d.Decode(&value); err != nil || value == "" {
+			return nil, errors.New("invalid push input")
+		}
+		values[key] = value
+		delete(remaining, key)
 	}
 	if token, err = d.Token(); err != nil || token != json.Delim('}') {
-		return "", errors.New("invalid push input")
+		return nil, errors.New("invalid push input")
 	}
-	if d.Decode(new(any)) != io.EOF {
-		return "", errors.New("invalid push input")
+	if d.Decode(new(any)) != io.EOF || len(remaining) != 0 {
+		return nil, errors.New("invalid push input")
 	}
-	return *value, nil
+	return values, nil
 }
 
 func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
@@ -134,13 +144,13 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := consoleBody(r)
-	field := "device"
+	fields := []string{"device"}
 	if r.URL.Path == "/settings/push/subscribe" {
-		field = "endpoint"
+		fields = []string{"endpoint", "p256dh", "auth"}
 	}
-	var input string
+	var input map[string]string
 	if err == nil {
-		input, err = pushInput(data, field)
+		input, err = pushInput(data, fields...)
 	}
 	if err != nil {
 		consolePushJSON(w, nil, errors.New("invalid push input"), 400)
@@ -155,11 +165,11 @@ func (c *consoleControl) pushWrite(w http.ResponseWriter, r *http.Request) {
 	var code int
 	switch r.URL.Path {
 	case "/settings/push/subscribe":
-		value, code, err = store.subscribe(pushOrigin(r), input)
+		value, code, err = store.subscribe(pushOrigin(r), input["endpoint"], input["p256dh"], input["auth"])
 	case "/settings/push/unsubscribe":
-		value, code, err = store.unsubscribe(pushOrigin(r), input)
+		value, code, err = store.unsubscribe(pushOrigin(r), input["device"])
 	case "/settings/push/test":
-		value, code, err = store.test(r.Context(), pushOrigin(r), input)
+		value, code, err = store.test(r.Context(), pushOrigin(r), input["device"])
 	}
 	consolePushJSON(w, value, err, code)
 }

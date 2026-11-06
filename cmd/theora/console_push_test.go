@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestConsolePushAPI(t *testing.T) {
 	origin := "https://machine.tail.ts.net"
 	headers := map[string]string{"Origin": origin, "X-Forwarded-Proto": "http", "X-Forwarded-Host": "evil.test"}
 	endpoint := "https://fcm.googleapis.com/send/secret-endpoint"
-	w := pushAPIRequest(h, "POST", "/settings/push/subscribe", host, `{"endpoint":"`+endpoint+`"}`, headers)
+	w := pushAPIRequest(h, "POST", "/settings/push/subscribe", host, pushSubscribeBody(t, endpoint), headers)
 	if w.Code != 200 || strings.Contains(w.Body.String(), "secret-endpoint") {
 		t.Fatalf("subscribe %d %s", w.Code, w.Body.String())
 	}
@@ -72,8 +73,58 @@ func TestConsolePushAPI(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("unsubscribe: %d %s", w.Code, w.Body.String())
 	}
+	t.Run("subscribe input", func(t *testing.T) { checkPushSubscribeInput(t, c.push, h, host) })
 	checkPushAPIErrors(t, h, host, sub.Device)
 	checkPushAPIFailures(t, c, h, host)
+}
+
+func pushSubscribeBody(t *testing.T, endpoint string) string {
+	t.Helper()
+	public, auth := pushTestKeys(t)
+	body, err := json.Marshal(map[string]string{"endpoint": endpoint, "p256dh": public, "auth": auth})
+	designOK(t, err)
+	return string(body)
+}
+
+func checkPushSubscribeInput(t *testing.T, p *pushStore, h http.Handler, host string) {
+	public, auth := pushTestKeys(t)
+	fields := []string{`"endpoint":"https://fcm.googleapis.com/input"`, `"p256dh":"` + public + `"`, `"auth":"` + auth + `"`}
+	valid := "{" + strings.Join(fields, ",") + "}"
+	invalid := []string{"null", "[]", "{}", valid + " {}", valid + " trailing", valid[:len(valid)-1], valid[:len(valid)-1] + `,"extra":"x"}`}
+	for i, name := range []string{"endpoint", "p256dh", "auth"} {
+		missing := append([]string{}, fields[:i]...)
+		missing = append(missing, fields[i+1:]...)
+		invalid = append(invalid, "{"+strings.Join(missing, ",")+"}", valid[:len(valid)-1]+","+fields[i]+"}")
+		for _, value := range []string{`""`, "null", "123"} {
+			bad := append([]string{}, fields...)
+			bad[i] = `"` + name + `":` + value
+			invalid = append(invalid, "{"+strings.Join(bad, ",")+"}")
+		}
+		bad := append([]string{}, fields...)
+		bad[i] = strings.Replace(fields[i], name, strings.ToUpper(name), 1)
+		invalid = append(invalid, "{"+strings.Join(bad, ",")+"}")
+	}
+	path := filepath.Join(p.home, "config", "push.json")
+	before, err := os.ReadFile(path)
+	designOK(t, err)
+	for _, body := range invalid {
+		w := pushAPIRequest(h, "POST", "/settings/push/subscribe", host, body, nil)
+		if w.Code != 400 {
+			t.Fatalf("invalid subscribe input: %d %s", w.Code, w.Body)
+		}
+		checkPushAPIMessage(t, w, lang.Current(), "알림 입력이 올바르지 않습니다")
+		after, err := os.ReadFile(path)
+		designOK(t, err)
+		if string(before) != string(after) {
+			t.Fatal("rejected input changed configuration")
+		}
+	}
+	// Reverse the order to exercise order independence through the HTTP entry point.
+	body := "{" + fields[2] + "," + fields[1] + "," + fields[0] + "}"
+	w := pushAPIRequest(h, "POST", "/settings/push/subscribe", host, body, nil)
+	if w.Code != 200 {
+		t.Fatalf("reordered subscribe: %d %s", w.Code, w.Body)
+	}
 }
 
 func checkPushAPIErrors(t *testing.T, h http.Handler, host, device string) {
@@ -108,7 +159,7 @@ func checkPushAPIErrors(t *testing.T, h http.Handler, host, device string) {
 			{"GET", "/settings/push/test", host, "", nil, 405, "POST 요청만 허용됩니다"},
 			{"POST", "/api/push", host, `{}`, nil, 405, "GET 요청만 허용됩니다"},
 			{"POST", "/settings/push/test", host, `{"device":"x"}`, map[string]string{"Content-Type": "text/plain"}, 400, "알림 입력이 올바르지 않습니다"},
-			{"POST", "/settings/push/subscribe", host, `{"endpoint":"https://evil.test/secret"}`, nil, 400, "알림 전송 주소가 올바르지 않습니다"},
+			{"POST", "/settings/push/subscribe", host, pushSubscribeBody(t, "https://evil.test/secret"), nil, 400, "알림 전송 주소가 올바르지 않습니다"},
 			{"POST", "/settings/push/test", host, `{"device":"x"}`, nil, 404, "이 기기의 알림 구독을 찾을 수 없습니다"},
 		} {
 			w := pushAPIRequest(h, tc.method, tc.path, tc.host, tc.body, tc.headers)

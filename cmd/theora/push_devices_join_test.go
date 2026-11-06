@@ -12,11 +12,7 @@ import (
 func checkPushDeviceJoin(t *testing.T, origin string) {
 	ctx, cancel := context.WithCancel(contractContext(t))
 	p := newPushStore(t.TempDir())
-	row, code, err := p.subscribe(origin, "https://fcm.googleapis.com/a")
-	if err != nil || code != 200 {
-		t.Fatal(code, err)
-	}
-	id := row["device"].(string)
+	_, id := addPushDevice(t, p, origin, "a")
 	entered := make(chan struct{})
 	canceled := make(chan struct{})
 	release := make(chan struct{})
@@ -48,10 +44,7 @@ func checkPushDeviceJoin(t *testing.T, origin string) {
 		t.Fatal("unsubscribe returned before send finished")
 	default:
 	}
-	row, code, err = p.subscribe(origin, "https://fcm.googleapis.com/a")
-	if err != nil || code != 200 {
-		t.Fatal(code, err)
-	}
+	addPushDevice(t, p, origin, "a")
 	releaseSend()
 	awaitSignal(t, done)
 	awaitSignal(t, testDone)

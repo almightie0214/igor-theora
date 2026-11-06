@@ -41,7 +41,7 @@ func (p *pushStore) sendPending(ctx context.Context, wg *sync.WaitGroup, pending
 func (p *pushStore) sendDevice(ctx context.Context, wg *sync.WaitGroup, flight *pushFlight, device pushDevice, key *ecdsa.PrivateKey) {
 	defer wg.Done()
 	defer flight.cancel()
-	result, err := sendPush(ctx, p.transport, key, device.Endpoint, device.Origin, time.Now())
+	result, err := sendPush(ctx, p.transport, key, device.Endpoint, device.Origin, time.Now(), nil)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer close(flight.done)

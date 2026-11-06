@@ -23,6 +23,8 @@ type pushDevice struct {
 	ID       string `json:"id"`
 	Origin   string `json:"origin"`
 	Endpoint string `json:"endpoint"`
+	P256dh   string `json:"p256dh"`
+	Auth     string `json:"auth"`
 }
 type pushConfig struct {
 	Key     string       `json:"key"`
@@ -99,7 +101,8 @@ func (p *pushStore) config() (pushConfig, *ecdsa.PrivateKey, error) {
 	seen := map[string]bool{}
 	for _, d := range c.Devices {
 		_, e := pushEndpoint(d.Endpoint)
-		if e != nil || !pushOriginValid(d.Origin) || d.ID != pushID(d.Origin, d.Endpoint) || seen[d.ID] {
+		_, _, keyErr := pushKeys(d.P256dh, d.Auth)
+		if e != nil || keyErr != nil || !pushOriginValid(d.Origin) || d.ID != pushID(d.Origin, d.Endpoint) || seen[d.ID] {
 			return c, nil, errors.New("invalid push state")
 		}
 		seen[d.ID] = true

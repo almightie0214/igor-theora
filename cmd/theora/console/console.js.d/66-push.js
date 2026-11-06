@@ -72,7 +72,8 @@ async function pushEnable() {
   if(permission!=='granted'){pushMessage(permission==='denied'?'알림 권한이 거부되었습니다. 기기 설정에서 허용하세요.':'알림 권한을 허용하지 않았습니다.');return;}
   const subscription=pushState.subscription||await pushState.registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey(pushState.key)});
   pushState.subscription=subscription;
-  const result=await pushPost('/settings/push/subscribe',{endpoint:subscription.endpoint});
+  const {p256dh,auth}=subscription.toJSON().keys;
+  const result=await pushPost('/settings/push/subscribe',{endpoint:subscription.endpoint,p256dh,auth});
   const record={device:result.device};
   try{Object.assign(record,await pushRecord(record,true));}catch(error){
    try{await pushPost('/settings/push/unsubscribe',{device:record.device});}catch{pushState.device=record;pushMessage('기기 저장과 서버 해제에 실패했습니다. 이 기기 알림 끄기를 다시 시도하세요.');return;}

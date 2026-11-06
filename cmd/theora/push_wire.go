@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -13,6 +15,11 @@ import (
 	"sync"
 	"time"
 )
+
+type pushPayload struct {
+	Body  []byte
+	Topic string
+}
 
 type pushResult int
 
@@ -119,17 +126,20 @@ func (p *pushConnections) close() {
 	}
 }
 
-func sendPush(ctx context.Context, transport http.RoundTripper, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time) (pushResult, error) {
-	return sendPushWithDial(ctx, transport, key, endpoint, origin, now, pushDial)
+func sendPush(ctx context.Context, transport http.RoundTripper, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time, payload *pushPayload) (pushResult, error) {
+	return sendPushWithDial(ctx, transport, key, endpoint, origin, now, payload, pushDial)
 }
 
-func sendPushWithDial(ctx context.Context, transport http.RoundTripper, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time, dial func(context.Context, string, string) (net.Conn, error)) (pushResult, error) {
+func sendPushWithDial(ctx context.Context, transport http.RoundTripper, key *ecdsa.PrivateKey, endpoint, origin string, now time.Time, payload *pushPayload, dial func(context.Context, string, string) (net.Conn, error)) (pushResult, error) {
 	u, err := pushEndpoint(endpoint)
 	if err != nil {
 		return pushFailed, err
 	}
 	if !pushOriginValid(origin) {
 		return pushFailed, errors.New("invalid push origin")
+	}
+	if payload != nil && (len(payload.Topic) > 32 || strings.Trim(payload.Topic, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "") {
+		return pushFailed, errors.New("invalid push topic")
 	}
 	token, err := pushToken(key, "https://"+strings.ToLower(u.Hostname()), origin, now)
 	if err != nil {
@@ -149,12 +159,10 @@ func sendPushWithDial(ctx context.Context, transport http.RoundTripper, key *ecd
 		defer cancel()
 	}
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+	req, err := pushRequest(ctx, endpoint, "vapid t="+token+", k="+pushPublicKey(key), payload)
 	if err != nil {
-		return pushFailed, errors.New("invalid push request")
+		return pushFailed, err
 	}
-	req.Header.Set("Authorization", "vapid t="+token+", k="+pushPublicKey(key))
-	req.Header.Set("TTL", "86400")
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -171,4 +179,25 @@ func sendPushWithDial(ctx context.Context, transport http.RoundTripper, key *ecd
 	default:
 		return pushFailed, errors.New("push service rejected request")
 	}
+}
+
+func pushRequest(ctx context.Context, endpoint, authorization string, payload *pushPayload) (*http.Request, error) {
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload.Body)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
+	if err != nil {
+		return nil, errors.New("invalid push request")
+	}
+	req.Header.Set("Authorization", authorization)
+	req.Header.Set("TTL", "86400")
+	if payload != nil {
+		req.Header.Set("Content-Encoding", "aes128gcm")
+		req.Header.Set("Content-Type", "application/octet-stream")
+		if payload.Topic != "" {
+			req.Header.Set("Topic", payload.Topic)
+		}
+	}
+	return req, nil
 }

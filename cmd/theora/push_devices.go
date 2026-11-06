@@ -45,11 +45,14 @@ func (p *pushStore) status(origin, device string) (consoleRow, int, error) {
 	return consoleRow{"supported": true, "active": active, "public_key": pushPublicKey(key)}, http.StatusOK, nil
 }
 
-func (p *pushStore) subscribe(origin, endpoint string) (consoleRow, int, error) {
+func (p *pushStore) subscribe(origin, endpoint, p256dh, auth string) (consoleRow, int, error) {
 	if !pushOriginValid(origin) {
 		return nil, http.StatusBadRequest, errors.New("invalid push origin")
 	}
 	if _, err := pushEndpoint(endpoint); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	if _, _, err := pushKeys(p256dh, auth); err != nil {
 		return nil, http.StatusBadRequest, err
 	}
 	p.mu.Lock()
@@ -59,10 +62,12 @@ func (p *pushStore) subscribe(origin, endpoint string) (consoleRow, int, error) 
 		return pushError(err)
 	}
 	id := pushID(origin, endpoint)
-	if _, ok := pushFind(c, id); ok {
-		return consoleRow{"device": id}, http.StatusOK, nil
+	device := pushDevice{ID: id, Origin: origin, Endpoint: endpoint, P256dh: p256dh, Auth: auth}
+	if i, ok := pushFind(c, id); ok {
+		c.Devices[i] = device
+	} else {
+		c.Devices = append(c.Devices, device)
 	}
-	c.Devices = append(c.Devices, pushDevice{ID: id, Origin: origin, Endpoint: endpoint})
 	if err = p.saveConfig(c); err != nil {
 		return pushError(err)
 	}
@@ -130,7 +135,7 @@ func (p *pushStore) test(ctx context.Context, origin, device string) (consoleRow
 	subscription := c.Devices[i]
 	transport := p.transport
 	p.mu.Unlock()
-	result, sendErr := sendPush(ctx, transport, key, subscription.Endpoint, origin, time.Now())
+	result, sendErr := sendPush(ctx, transport, key, subscription.Endpoint, origin, time.Now(), nil)
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
