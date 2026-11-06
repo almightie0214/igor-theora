@@ -42,6 +42,7 @@ func TestJevNotice(t *testing.T) {
 	cancel, done := w.start()
 	defer w.stop(cancel, done)
 	w.round()
+	initial := pushWatchData(t, p)
 	// Each call finishes two loop rounds: the one holding the current dispatch and the next one,
 	// which proves the warning the same wake carried was recorded.
 	call := func() error {
@@ -56,9 +57,8 @@ func TestJevNotice(t *testing.T) {
 	}
 	f.usage(t, f.projects[0], 449999)
 	f.usage(t, f.projects[1], 450000)
-	err = call()
-	designOK(t, err)
-	if got := pushWatchData(t, p); len(got.Keys) != 0 {
+	designOK(t, call())
+	if got := pushWatchData(t, p); !reflect.DeepEqual(got, initial) {
 		t.Fatal("rounded cost warned early", got)
 	}
 	f.usage(t, f.projects[0], 1000)
