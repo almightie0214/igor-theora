@@ -48,7 +48,7 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 - `theora status`의 Goal·Task 표(`statusTable`)는 Goal·Task 수와 관계없이 고정된 읽기 몇 번으로 그린다 → [[목록-읽기-경계#개수에 비례하지 않는 목록 경로]].
 - `theora status`는 관찰을 원문 JSON 줄로 보인다. `stateLines`(`cmd/theora/state.go`)는 홈 관찰 키(rebuild 등 제외)와 프로젝트 `run.state`의 `push_failed`·`touch_waits`·`switch_held`를 줄로 낸다. 백그라운드·교체 대기 이유는 `projects:` 줄의 각 `observation`에 들어 있고, 보류된 Task는 `switch_held:` 줄로 나온다. 콘솔에서 보이는 모양은 [[콘솔#엔진 상태 메뉴와 헤더 라벨]].
 - Store commit 알림(`store.SetCommitNotifier`)을 `changeHub`(`change_hub.go`)가 받아 같은 프로세스의 콘솔에는 바로, 다른 프로세스에는 주소 파일을 통해 전달한다.
-- 그 밖: 트레이(`tray.go`)·앱 창(`app_window*.go`, Windows 전용)·알림 push(`push_*.go`)·gh 인증 확인(`ghAuthStatus`)이 있다.
+- 그 밖: 트레이(`tray.go`)·앱 창(`app_window*.go`, Windows 전용)·알림 push(`push_*.go`, 구조는 [[Web-Push-알림]])·gh 인증 확인(`ghAuthStatus`)이 있다.
 
 ## 앱 창 (`theora window`)
 
