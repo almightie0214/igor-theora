@@ -411,6 +411,10 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	if err != nil {
 		return err
 	}
+	if err := CheckGateRunnable(e.deps.ProjectPath); err != nil {
+		meta.Notice = lang.Text(code, "Goal을 등록하지 못했습니다: ") + err.Error()
+		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now())
+	}
 	// Registration repeats the admission checks under the same writer authority.
 	started, err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now())
 	if err != nil {

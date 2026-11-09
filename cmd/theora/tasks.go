@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -84,6 +85,12 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, s
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
 		return 2, goalSpecErrorFromGit(ctx, project, data, err, metadata)
+	}
+	if err := engine.CheckGateRunnable(project); err != nil {
+		if errors.Is(err, engine.ErrGateUnrunnable) {
+			return 2, err
+		}
+		return 1, err
 	}
 	err = s.AddGoal(ctx, goal, tasks, edges)
 	var invalid *graph.SpecError

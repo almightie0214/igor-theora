@@ -1,4 +1,6 @@
 {
+  "gate 명령 실행 파일을 찾을 수 없다: %s (theora.gate.json). 등록 전에 gate를 고친다": "找不到 gate 命令的可执行文件: %s (theora.gate.json)。请在注册前修复 gate",
+  "theora.gate.json을 읽거나 해석하지 못했다: %v. 등록 전에 gate를 고친다": "无法读取或解析 theora.gate.json: %v。请在注册前修复 gate",
   "project.branch의 upstream이 완전하지 않다: branch.<b>.remote·merge와 추적 ref를 맞춘다": "project.branch 的 upstream 不完整：请对齐 branch.<b>.remote、merge 和跟踪 ref",
   "upstream이 완전하지 않아 엔진이 참가하지 못한다: git branch --set-upstream-to=%s/%s %s\n": "upstream 不完整，引擎无法加入：git branch --set-upstream-to=%s/%s %s\n",
   "다른 실행 파일(%s)로 띄운 Theora가 실행 중입니다. 그것을 종료한 뒤 다시 실행하세요": "由其他可执行文件（%s）启动的 Theora 正在运行。请将其关闭后重试",

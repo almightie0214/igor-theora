@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -20,6 +21,9 @@ func registerGoalCard(ctx context.Context, project string, s *store.Store, data 
 	if err != nil {
 		return goalSpecError(ctx, project, data, err)
 	}
+	if err := engine.CheckGateRunnable(project); err != nil {
+		return err
+	}
 	return s.AddGoal(ctx, goal, tasks, edges)
 }
 
@@ -27,7 +31,7 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, target consoleTa
 	err := registerGoalCard(ctx, target.Path, target.Store, data)
 	if err != nil {
 		var invalid *graph.SpecError
-		if errors.As(err, &invalid) {
+		if errors.As(err, &invalid) || errors.Is(err, engine.ErrGateUnrunnable) {
 			return nil, 400, err
 		}
 		var constraint interface{ Code() int }

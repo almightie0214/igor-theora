@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -524,6 +525,12 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	}
 	if input.Chat <= 0 || input.Revision <= 0 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(input.Goal) {
 		return nil, 400, errors.New(lang.Text(language, "chat, goal, revision을 확인하세요"))
+	}
+	if err := engine.CheckGateRunnable(target.Path); err != nil {
+		if errors.Is(err, engine.ErrGateUnrunnable) {
+			return nil, 400, err
+		}
+		return nil, 500, err
 	}
 	_, err := s.RegisterReadyDesign(ctx, input.Chat, input.Goal, input.Revision, c.now())
 	switch {

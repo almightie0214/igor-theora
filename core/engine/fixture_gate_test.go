@@ -92,7 +92,7 @@ func (g *fakeGitBound) BaseCheckCommit(ctx context.Context, candidate, base stri
 
 func scriptCommand(dir string, argv []string) (gate.CommandResult, error) {
 	r := gate.CommandResult{Argv: argv}
-	if len(argv) < 2 || argv[0] != "fixture" {
+	if len(argv) < 2 || (argv[0] != "fixture" && argv[0] != "./fixture") {
 		return r, fmt.Errorf("unexpected gate argv: %v", argv)
 	}
 	switch argv[1] {

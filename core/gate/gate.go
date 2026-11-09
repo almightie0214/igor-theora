@@ -15,6 +15,12 @@ import (
 
 const maxOutput = 1 << 20
 
+// LookPath uses the same executable search as gate command execution.
+func LookPath(file string) error {
+	_, err := exec.LookPath(file)
+	return err
+}
+
 // Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
 // Affected selects packages from ChangedFiles when a command uses {affected}; All replaces selection with ./... .
 type Options struct {

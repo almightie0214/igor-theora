@@ -21,7 +21,7 @@ func TestDraftRegister(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	for _, mode := range []string{"success", "changed", "atomic", "duplicate", "update", "update-atomic", "completed"} {
+	for _, mode := range []string{"success", "changed", "atomic", "duplicate", "update", "update-atomic", "completed", "gate-missing"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDraftRegistration(t, mode) }))
 	}
 	for _, mode := range []string{"console-first", "console-reset"} {
@@ -35,6 +35,10 @@ func TestDraftRegister(t *testing.T) {
 func checkDraftRegistration(t *testing.T, mode string) {
 	f := newDesignFixture(t, nil)
 	clearSelection(t, f)
+	if mode == "gate-missing" {
+		f.write("theora.gate.json", gateFile([]string{"theora-missing-gate-cmd"}))
+		t.Setenv("PATH", t.TempDir())
+	}
 	card := draftGoal("draft")
 	if mode == "duplicate" {
 		card["id"] = "theora-compare-draft"
@@ -320,6 +324,10 @@ func bubbleTestDraftReviewHistory(t *testing.T) {
 
 func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode string) bool {
 	row := readDesignTurn(t, f, turn)
+	if mode == "gate-missing" {
+		checkDraftGateRefusal(t, f, turn)
+		return true
+	}
 	if strings.HasSuffix(mode, "atomic") {
 		checkDraftAtomic(t, f, turn, mode)
 		return true
@@ -352,6 +360,27 @@ func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 		return true
 	}
 	return false
+}
+
+func checkDraftGateRefusal(t *testing.T, f *fixture, turn store.DesignTurn) {
+	row := readDesignTurn(t, f, turn)
+	if row.Error != "" || !strings.Contains(row.Answer, "PASS") {
+		t.Fatal("review did not pass", row)
+	}
+	requireText(t, row.Notice, "Goal을 등록하지 못했습니다:", "theora-missing-gate-cmd", "등록 전에 gate를 고친다")
+	checkDesignReviewUnregistered(t, f, turn.ChatID)
+	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if len(drafts) != 1 || drafts[0].RegisteredRun != 0 || drafts[0].GoalID != "" {
+		t.Fatal("refused gate left registration markers", drafts)
+	}
+	selections, err := f.db.TaskSelections(f.ctx)
+	designOK(t, err)
+	for key, state := range selections {
+		if state.Selected {
+			t.Fatal("refused gate selected execution", key, state)
+		}
+	}
 }
 
 func checkDraftAtomic(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {

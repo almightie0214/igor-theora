@@ -246,6 +246,7 @@ func TestCLICommands(t *testing.T) {
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
 	t.Run("RunControlFlags", caseRunControlFlags)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
+	t.Run("GoalAddGateRunnable", caseGoalAddGateRunnable)
 	t.Run("TaskReopenArguments", func(t *testing.T) {
 		dir := t.TempDir()
 		for _, args := range [][]string{

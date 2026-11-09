@@ -157,6 +157,7 @@ func caseDesignDraftWidth(t *testing.T) {
 
 func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
 	f := newFixture(t, tasks, nil)
+	f.setGate([]string{"./fixture", "pass"})
 	f.write(".theora/config/theora.json", `{}`)
 	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}}}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))

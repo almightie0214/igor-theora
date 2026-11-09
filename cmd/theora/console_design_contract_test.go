@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -114,7 +115,9 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 	testHome(t)
 	// Registration is local even when neither Git nor gh is available.
 	t.Setenv("PATH", t.TempDir())
-	_, s, _, h := writeConsole(t)
+	dir, s, c, h := writeConsole(t)
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
 	ctx := context.Background()
 	chat := consoleReadyDesign(t, s)
 	path := fmt.Sprintf("/api/design/%d", chat)
@@ -123,6 +126,17 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 		t.Fatal(draft)
 	}
 	body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
+	gatePath := filepath.Join(dir, "theora.gate.json")
+	writeTestFile(t, gatePath, `{"commands":[["theora-missing-gate-cmd"]]}`)
+	designStatus(t, consolePost(h, "/design/register", body), 400, "theora-missing-gate-cmd")
+	if _, err := s.Goal(ctx, "g"); !errors.Is(err, store.ErrGoalNotFound) {
+		t.Fatal("refused registration stored Goal", err)
+	}
+	draft = designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
+	if draft["ready"] != true || draft["goal_id"] != "" || wakes != 0 {
+		t.Fatal("refused registration changed ready draft or woke engine", draft, wakes)
+	}
+	designOK(t, os.Remove(gatePath))
 	r := consolePost(h, "/design/register", body)
 	designStatus(t, r, 200, `"goal":"g"`)
 	assertDesignGoal(t, s, issueSpec)
