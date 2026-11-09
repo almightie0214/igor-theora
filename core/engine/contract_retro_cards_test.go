@@ -160,6 +160,7 @@ func bubblecaseRetroCardGhFailureRetries(t *testing.T) {
 
 func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f := newIssueFixture(t, oneTask(), nil, 0)
+	f.setGate([]string{"./fixture", "pass"})
 	// This fixture observes retro copies, not the ordinary Goal issue job.
 	designOK(t, f.db.SetIssueClosed(f.ctx, "g1", 1))
 	f.write(".theora/config/theora.json", `{}`)
