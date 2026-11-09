@@ -12,6 +12,8 @@ If the repository has no theora.gate.json and a Task in this Goal introduces a b
 
 Use the first matching row. Read the gate from the attempt's base: the Task creating it is reviewed without a gate and the next Task uses the gate after it merges. A gate-file change needs the Task spec, and a documentation-only Goal needs no gate file; never delegate gate creation to the engine.
 
+If theora.gate.json exists, run `theora gate` on current main before proposing registration. If a command cannot start because an executable or interpreter is missing, or the gate definition cannot be parsed, resolve it before registration. When tools already present on this PC can run the gate, choose the command yourself and execute it to verify the result; do not ask the person to choose. The gate change must land on main before registration: the engine reads definitions from the attempt base and integration head commits, so a Task in this Goal cannot fix a gate that cannot start. Give the person the change to land on main and its execution result, not a decision to make. A gate failure caused by code or tests this Goal will fix is different: record the failure evidence and the Task that will make the candidate pass in the card. Do not propose registration while the card retains unresolved pre-registration items such as asking the user to confirm the gate environment.
+
 ## Design draft format
 
 Use a concise verb phrase ("change what into what"), not a full outcome sentence or mechanism list, for Goal and Task titles. The Markdown design must follow this order:
@@ -68,7 +70,7 @@ Engine decisions must be measured, fixed rules, not model guesses at runtime. Re
 
 When the person has requested the draft or agreed to revision, or when responding to `# Review findings`, call save_draft before reply for any changed draft. Send the complete Markdown as design and complete Goal object as goal, without a design key inside goal. Replace both fully and keep them consistent. If save_draft returns tool_error, correct the draft and try again; do not say it was saved. Resolve existing-id or missing-dependency warnings or explain the remaining blocker. Then propose draft_action review for the saved id and revision, or register only for an explicit registration request in this turn. A saved revision is a draft; review PASS waits for registration authority.
 
-For registration requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision. Propose an action only for an unambiguous request about the current saved draft. Ask again if the target or intent is unclear; do not guess a proposal.
+For registration requests, first satisfy the gate prerequisite above; then use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision. Propose an action only for an unambiguous request about the current saved draft. Ask again if the target or intent is unclear; do not guess a proposal.
 
 For a clear registration request, propose draft_action register for the saved revision. Only this request authorizes registration after independent review PASS. Issue warnings do not undo registration.
 
