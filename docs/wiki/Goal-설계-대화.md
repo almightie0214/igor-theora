@@ -13,6 +13,21 @@ Goal은 사용자가 정한 결과이고 로컬 Goal 카드가 정본이다. Git
 
 Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_goals`, `design`, `tasks`이다. Task 필드는 `id`, `title`, `spec`, `deps`, `touches`(1–50), `allowed`(touches를 포함해야 함), `brief`, `checks`(argv 8개 이하)다. 모르는 키와 중복 키는 거부한다. `design`은 크기 상한이 없다 — `applyDesign`(`core/graph/spec.go`)은 문자열로 읽기만 하고 길이로 거부하지 않는다. 콘솔 `/goal/add`의 요청 본문은 16 MiB까지 받는다(`consoleGoalAddWriteRoutes`, `cmd/theora/console_goal_write.go`). HTTP 경계의 본문 상한은 남겨 무한 본문은 읽지 않는다. 모델 입력 예산은 카드 상한이 아니라 각 packet이 따로 정한다(설계 대화의 `designTextBudget` 등). id·title·spec·touches 같은 다른 필드의 길이 상한은 그대로다. 설계(`design`)는 Goal 카드의 열이며 저장소에 발행하지 않는다 — 그래서 사서 packet이 Goal 설계 전문을 카드에서 읽는다([[위키-파이프라인]]).
 
+## 등록 전 gate 실행 파일 확인
+
+새 Goal을 등록하는 네 진입점은 저장 전에 `engine.CheckGateRunnable`([[Gate와-검사#등록 때 실행 파일 확인]])을 부른다. 찾지 못한 실행 파일이 있으면(`ErrGateUnrunnable`) 아무것도 저장하지 않고 등록 표식도 자동 시작도 생기지 않는다.
+
+| 진입점 | 호출 위치 | 거부 방식 |
+| --- | --- | --- |
+| `theora goal add` | `cmd/theora/tasks.go`의 `addGoalFromGit`, `ParseGoalSpec` 성공 뒤 `AddGoal` 전 | exit 2 |
+| 콘솔 `/goal/add` | `cmd/theora/console_goal_write.go`의 `registerGoalCard` → `goal` | 400 |
+| 설계 대화(검토 PASS 뒤 엔진) | `core/engine/design_review.go`의 `registerDesignReview`, `designPassAnswer` 뒤 `BeginDesignReviewRegistration` 전, `e.deps.ProjectPath` 기준 | 답은 남기고 turn Notice에 "Goal을 등록하지 못했습니다: …" |
+| 설계 화면·받은편지함 등록 버튼 `/design/register` | `cmd/theora/console_design.go`의 `designRegister`, 입력 검사 뒤 `RegisterReadyDesign` 전 | 400 |
+
+- 설계 대화의 같은 호출이 Goal 갱신 등록도 덮는다. 버튼 쪽은 등록 준비 상태 초안을 그대로 둔다 — gate를 고친 뒤 같은 버튼으로 다시 등록할 수 있다.
+- 이 검사 밖에 두는 것: `compare add`, `goal revert`, CLI `goal update`. revert는 이미 등록됐던 카드이고, compare는 별도 흐름이며, update는 기존 Goal의 부분 갱신이기 때문이다(`docs/core/DESIGN.md` §10 `goal add` 아래 설명).
+- 테스트 자리: `cmd/theora/goal_gate_test.go`(CLI·콘솔), `cmd/theora/console_design_contract_test.go`(등록 버튼), `core/engine/draft_register_test.go`(설계 대화).
+
 ## 갱신·닫기·되돌림
 
 - `goal update <patch.json>`은 바꿀 부분만 받는다(`ParseGoalPatch`). done Task 변경, Goal review 시작 뒤 설계 변경, cycle을 거부한다(`core/store/goal_update.go`).

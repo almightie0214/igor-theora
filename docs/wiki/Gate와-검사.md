@@ -24,6 +24,18 @@ description: gate 정의·실행 방식, 후보 검사와 프로젝트 gate와 �
 
 이 저장소의 gate(`theora.gate.json`)는 `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `go test {affected} -timeout=45m` → `go run ./cmd/theora uicheck`이고 timeout은 60분이다.
 
+## 등록 때 실행 파일 확인
+
+새 Goal을 등록하는 진입점은 gate 명령이 시작할 수 있는지 먼저 확인한다. 정의의 실행 파일·해석 문제는 Task로 고칠 수 없기 때문이다. 엔진은 gate 정의를 attempt base와 병합 직전 head의 commit에서 읽으므로(위 `loadGate`), 그 Goal의 Task가 gate 파일을 고쳐도 이미 정해진 base·head의 옛 정의로 돈다. 반대로 명령이 실행하는 코드·테스트의 결함은 Task가 고칠 수 있다.
+
+- 검사는 `core/engine/gate_ready.go`의 `CheckGateRunnable(project)`다. `<project>/theora.gate.json`을 디스크에서 읽어 `config.ParseGate`로 해석하고, `Commands`와 `Affected`의 서로 다른 `argv[0]`을 `gate.LookPath`(`core/gate/gate.go`, `exec.LookPath`를 감싸 gate 실행과 같은 탐색을 쓴다)로 찾는다. 파일이 없으면 nil이라 등록은 그대로 된다.
+- 경로 구분자가 있는 상대 경로(`./bin/tool`)는 확인하지 않는다. gate는 attempt worktree 기준으로 돌고 앞 명령이 만드는 파일일 수 있다. 이름과 절대 경로만 PATH 탐색으로 판정한다.
+- 실패하면 `ErrGateUnrunnable`로 감싼 오류 하나에 못 찾은 이름을 모두 담는다. 읽기·해석 오류도 같은 sentinel이다. 문구는 "등록 전에 gate를 고친다"로 끝나며 번역은 `core/lang/*/cli.json`에 있다.
+- 호출 위치와 거부 방식은 [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]에 있다.
+- **한계(제한적인 사전 검사):** 엔진은 `project.branch` commit에서 정의를 읽지만 이 검사는 checkout 파일을 읽는다. checkout이 다른 브랜치이거나 gate 파일에 commit 안 된 변경이 있으면 결과가 다를 수 있다. 호출한 프로세스(사용자 셸, 콘솔, 엔진)의 PATH로 찾으므로 엔진 프로세스의 PATH가 다르면 놓칠 수 있다. gate를 실제로 돌리지 않으므로 엔진 실행 보증이 아니다(`docs/core/DESIGN.md` §10).
+
+설계자 쪽 규칙: `theora.gate.json`이 있으면 등록을 제안하기 전에 현재 main에서 `theora gate`를 실행해 시작 여부를 확인하고, 이미 이 PC에 있는 도구로 돌릴 수 있으면 사용자에게 묻지 않고 명령을 정해 실행으로 확인한다. 그 변경은 등록 전에 main에 들어가야 한다(`roles/designer/skills/draft.md`, `roles/designer/skills/sketch-review.md`, `docs/core/OPERATOR-BRIEF.md` §2 "검사").
+
 ## 실행: `core/gate`
 
 - `gate.Run(ctx, dir, commands, Options)`가 명령을 차례로 실행해 `Report`를 만든다. `Options`에는 timeout, idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`ChangedFiles`/`Packages`/`All`, `Observe` 진행 콜백이 있다.
