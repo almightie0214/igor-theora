@@ -66,44 +66,84 @@ func caseRoundCache(t *testing.T) {
 
 func checkCacheSnapshot(t *testing.T) {
 	for _, provider := range []string{"claude", "codex"} {
-		t.Run(provider, parallelFixtureBubble(func(t *testing.T) {
-
-			f := newFixture(t, oneTask(), nil)
-			at := f.clock.Now()
-			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
-			if err != nil {
-				t.Fatal(err)
-			}
-			appendEvent := func(kind string, value any) {
-				data, err := json.Marshal(value)
-				if err == nil {
-					err = f.db.AppendEvent(f.ctx, id, kind, string(data), at)
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			req := codex.Request{Provider: "configured", Model: "configured", Instructions: "contract", Items: []codex.Item{{Kind: "message", Role: "user", Text: "prefix"}}}
-			appendEvent(agent.ModelRequest, req)
-			appendEvent(agent.ModelResponse, codex.Response{Provider: provider, Model: "actual", Status: "completed"})
-			later := req
-			later.Refresh = true
-			appendEvent(agent.ModelRequest, later)
-			s, err := f.e.runCacheSnapshot(f.ctx, id, observedProvider{engine: f.e})
-			if err != nil || s == nil {
-				t.Fatalf("snapshot=%+v err=%v", s, err)
-			}
-			want := req
-			want.Provider, want.Model, want.Refresh = provider, "actual", true
-			if !reflect.DeepEqual(s.request, want) || s.at != at {
-				t.Fatalf("snapshot request=%+v at=%s; want %+v at=%s", s.request, s.at, want, at)
-			}
-			f.e.startCache(f.ctx, s, at.Add(time.Hour))()
-			if f.provider.requestCount() != 0 {
-				t.Fatal("disabled snapshot sent a request")
-			}
-		}))
+		for _, mode := range []string{"pending", "sent", "other provider", "other model", "other account", "zero input"} {
+			t.Run(provider+"/"+mode, parallelFixtureBubble(func(t *testing.T) { checkCacheSnapshotMode(t, provider, mode) }))
+		}
 	}
+}
+
+func checkCacheSnapshotMode(t *testing.T, provider, mode string) {
+	f := newFixture(t, oneTask(), nil)
+	at := f.clock.Now()
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendEvent := func(kind string, value any) {
+		data, err := json.Marshal(value)
+		if err == nil {
+			err = f.db.AppendEvent(f.ctx, id, kind, string(data), at)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := codex.Request{Provider: "configured", Model: "configured", Instructions: "contract", Items: []codex.Item{{Kind: "message", Role: "user", Text: "prefix"}}}
+	appendEvent(agent.ModelRequest, req)
+	resp := codex.Response{Provider: provider, Model: "actual", Account: "account-a", Status: "completed", CacheTTL: "5m", Usage: codex.Usage{Input: 10000, CachedInput: 9000}}
+	appendEvent(agent.ModelResponse, resp)
+	sent := at.Add(cacheRefreshInterval)
+	at = at.Add(8 * time.Minute) // The busy request delayed persistence, not sending.
+	later := req
+	later.Refresh = true
+	appendEvent(agent.ModelRequest, later)
+	if mode != "pending" {
+		appendEvent(agent.ModelResponse, agent.RefreshResponse(snapshotRefreshResponse(resp, mode), sent))
+	}
+	s, err := f.e.runCacheSnapshot(f.ctx, id, observedProvider{engine: f.e})
+	if err != nil || s == nil {
+		t.Fatalf("snapshot=%+v err=%v", s, err)
+	}
+	want := req
+	want.Provider, want.Model, want.Refresh, want.CacheTTL = provider, "actual", true, "5m"
+	if !reflect.DeepEqual(s.request, want) || s.at != f.clock.Now() {
+		t.Fatalf("snapshot request=%+v at=%s; want %+v", s.request, s.at, want)
+	}
+	r, w, _ := codex.CacheRates(provider, "actual")
+	wantSpent, wantAt, wantPending := float64(0), time.Time{}, mode == "pending"
+	switch mode {
+	case "pending":
+		wantSpent = w * 10000
+	case "sent":
+		wantSpent, wantAt = 9000*r+1000, sent
+	case "zero input":
+		wantSpent, wantAt = w*10000, sent
+	}
+	if s.spent != wantSpent || s.basis.RefreshAt != wantAt || s.pending != wantPending {
+		t.Fatalf("snapshot spent=%v RefreshAt=%s pending=%v; want %v %s %v", s.spent, s.basis.RefreshAt, s.pending, wantSpent, wantAt, wantPending)
+	}
+	if mode == "pending" {
+		f.clock.advance(8 * time.Minute)
+		f.e.startCache(f.ctx, s, at.Add(time.Hour))()
+		if f.provider.requestCount() != 0 {
+			t.Fatal("pending snapshot sent a request")
+		}
+	}
+}
+
+func snapshotRefreshResponse(resp codex.Response, mode string) codex.Response {
+	resp.Refresh, resp.Status = true, "incomplete"
+	switch mode {
+	case "other provider":
+		resp.Provider = "other"
+	case "other model":
+		resp.Model = "other"
+	case "other account":
+		resp.Account = "other"
+	case "zero input":
+		resp.Usage = codex.Usage{}
+	}
+	return resp
 }
 
 // Review and merge waits have no cache worker; a tool wait keeps the cache through the agent's own Refresh.
@@ -200,6 +240,7 @@ func (g *cacheSubmitGit) SubmitTree(ctx context.Context, path, base string) (str
 
 type cacheObservation struct {
 	codex.Response
+	Sent  time.Time
 	Cache struct {
 		Kept       bool
 		Result     string

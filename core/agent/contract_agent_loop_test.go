@@ -34,6 +34,7 @@ func TestAgentLoop(t *testing.T) {
 		{"cache records", checkCacheRecord},
 		{"batch result counts", checkBatchResultCounts},
 		{"tool refresh", checkToolRefresh},
+		{"stream refresh", checkStreamRefresh},
 		{"continuation frame", checkContinuationFrame},
 		{"changed reads", checkChangedReads},
 	} {

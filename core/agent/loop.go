@@ -233,10 +233,13 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		return codex.Response{}, err
 	}
 	l.lastRequestAt = l.spec.Clock.Now()
+	stop := l.keepBusyCache(ctx)
 	resp, err = l.spec.Provider.Complete(ctx, req)
+	finish := stop()
+	defer func() { err = finish(err) }()
 	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
 		// Keep accounting even if preview publication failed, but do not execute tools.
-		defer func() { err = errors.Join(streamErr, err) }()
+		defer func() { err = recordingFailure(streamErr, err) }()
 	}
 	if noteErr := l.countTried(resp, err); noteErr != nil {
 		return resp, noteErr
@@ -275,7 +278,7 @@ func (l *loop) emit(kind string, value any) error {
 		err = l.requests.record(kind, data)
 	}
 	if err != nil {
-		return &RunError{Failure: "internal_error", Cause: fmt.Errorf("record %s: %w", kind, err)}
+		return &RunError{Failure: "internal_error", Cause: fmt.Errorf("record %s: %w", kind, recordingError{err})}
 	}
 	return nil
 }
@@ -288,6 +291,10 @@ func runCanceled(ctx context.Context) error {
 }
 
 func requestFailure(parent, ctx context.Context, err error) error {
+	var recordErr recordingError
+	if errors.As(err, &recordErr) {
+		return err
+	}
 	if parent.Err() != nil {
 		return &RunError{Failure: "interrupted", Cause: parent.Err()}
 	}

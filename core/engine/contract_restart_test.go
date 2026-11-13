@@ -685,7 +685,11 @@ func appendRestartLookSide(t *testing.T, f *fixture, id int64, events []store.Ev
 		req.Refresh, resp.Refresh = true, true
 	}
 	appendRestartEvent(t, f, id, agent.ModelRequest, req, f.clock.Now())
-	appendRestartEvent(t, f, id, agent.ModelResponse, resp, f.clock.Now())
+	var recorded any = resp
+	if req.Refresh {
+		recorded = agent.RefreshResponse(resp, f.clock.Now())
+	}
+	appendRestartEvent(t, f, id, agent.ModelResponse, recorded, f.clock.Now())
 	events, err = f.db.Events(f.ctx, id)
 	if err != nil {
 		t.Fatal(err)

@@ -22,6 +22,7 @@ type cacheSnapshot struct {
 	provider        observedProvider
 	basis           agent.CacheBasis
 	spent           float64
+	reserved        float64
 	refreshes       int
 	mainSeen        bool
 	pending, failed bool
@@ -65,18 +66,22 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 				s.mainSeen = true
 				s.request = codex.Request{}
 				s.at, s.basis = time.Time{}, agent.CacheBasis{}
-				s.spent, s.refreshes, s.pending, s.failed = 0, 0, false, false
+				s.spent, s.reserved, s.refreshes, s.pending, s.failed = 0, 0, 0, false, false
 			}
 		case agent.ModelResponse:
 			if agent.CheckpointRequest(request) {
 				continue
 			}
-			var resp codex.Response
-			if err := json.Unmarshal([]byte(event.Payload), &resp); err != nil {
+			var record struct {
+				codex.Response
+				Sent time.Time
+			}
+			if err := json.Unmarshal([]byte(event.Payload), &record); err != nil {
 				return err
 			}
+			resp := record.Response
 			if request.Refresh || resp.Refresh {
-				s.applyRefresh(request, at, &resp)
+				s.applyRefresh(request, record.Sent, &resp)
 			} else {
 				s.basis = agent.CacheBasis{Request: request, At: at, Response: resp}
 				s.request, s.at = request, at
@@ -92,17 +97,27 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 func (s *cacheSnapshot) applyRefresh(request codex.Request, at time.Time, resp *codex.Response) {
 	r, w, _ := codex.CacheRates(s.request.Provider, s.request.Model)
 	if resp == nil {
-		s.spent += w * float64(s.basis.Response.Usage.Input)
+		s.reserved = w * float64(s.basis.Response.Usage.Input)
+		s.spent += s.reserved
 		s.refreshes++
 		s.pending = true
+		return
+	}
+	reserved := s.reserved
+	s.spent -= reserved
+	s.reserved, s.pending = 0, false
+	if resp.Target() != s.basis.Response.Target() {
+		s.refreshes--
 		return
 	}
 	if resp.Usage.Input > 0 {
 		u := resp.Usage
 		write := u.CacheWrite5m + u.CacheWrite1h
-		s.spent += float64(u.CachedInput)*r + float64(write)*w + float64(u.Input-u.CachedInput-write) - w*float64(s.basis.Response.Usage.Input)
+		s.spent += float64(u.CachedInput)*r + float64(write)*w + float64(u.Input-u.CachedInput-write)
+	} else {
+		s.spent += reserved
 	}
-	s.pending, s.failed = false, s.failed || resp.Status == "failed"
+	s.failed = s.failed || resp.Status == "failed"
 	if resp.Status != "failed" && !s.at.IsZero() {
 		s.basis.RefreshRequest, s.basis.RefreshTarget, s.basis.RefreshAt = &request, resp.Target(), at
 	}
@@ -187,12 +202,13 @@ func (e *Engine) refreshCache(ctx context.Context, s *cacheSnapshot) error {
 		return err
 	}
 	s.applyRefresh(s.request, s.at, nil)
+	s.at = e.deps.Clock.Now()
 	resp, err := s.provider.Complete(ctx, s.request)
 	if err != nil {
 		return err
 	}
 	resp.Refresh, resp.Items = true, nil
-	payload, err = json.Marshal(agent.RefreshResponse(resp))
+	payload, err = json.Marshal(agent.RefreshResponse(resp, s.at))
 	if err != nil {
 		return err
 	}

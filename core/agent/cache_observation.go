@@ -156,8 +156,11 @@ func storedResponse(resp codex.Response, record cacheRecord, judged bool) respon
 	return responseRecord{Response: resp, Cache: record}
 }
 
-func RefreshResponse(resp codex.Response) any {
-	return responseRecord{Response: resp, Cache: struct{}{}}
+func RefreshResponse(resp codex.Response, sent time.Time) any {
+	return struct {
+		responseRecord
+		Sent time.Time
+	}{responseRecord{Response: resp, Cache: struct{}{}}, sent}
 }
 
 func (b *CacheBasis) state() cacheState {

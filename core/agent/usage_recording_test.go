@@ -126,6 +126,7 @@ func checkUsageRefresh(t *testing.T) {
 		if value["Refresh"] == true {
 			found++
 			checkRecordedUsage(t, value["Usage"])
+			loopEqual(t, value["Sent"], time.Time{}.Add(cacheRefreshInterval).Format(time.RFC3339Nano))
 		} else if cache := value["Cache"].(map[string]any); cache["PrevInput"] != nil {
 			compared++
 			loopEqual(t, cache["PrevInputKnown"], false)
@@ -174,7 +175,14 @@ func checkUsageCacheKept(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			prev := cacheNext(req, at.Add(-10*time.Minute), codex.Response{Provider: target.Provider, Model: target.Model, Account: target.Account,
 				CacheTTL: tc.ttl, Usage: codex.Usage{Input: 5000}})
-			refresh := cacheNext(req, at, codex.Response{})
+			refreshData, err := json.Marshal(RefreshResponse(resp, at))
+			loopEqual(t, err, nil)
+			var refreshRecord struct {
+				codex.Response
+				Sent time.Time
+			}
+			loopEqual(t, json.Unmarshal(refreshData, &refreshRecord), nil)
+			refresh := cacheNext(req, refreshRecord.Sent, refreshRecord.Response)
 			refresh.target = target
 			prev.refresh = &refresh
 			record, judged := prev.judge(req, at.Add(time.Minute), resp)

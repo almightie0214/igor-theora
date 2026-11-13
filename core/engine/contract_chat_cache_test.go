@@ -23,6 +23,7 @@ func caseDesignerChatCacheKeep(t *testing.T) {
 	t.Run("cost cap before configured minutes", checkChatCacheCap)
 	t.Run("late collection", checkChatCacheLate)
 	t.Run("next turn", checkChatCacheNext)
+	t.Run("review turn", fixtureBubble(checkChatCacheReview))
 	t.Run("independent join", checkChatCacheIndependentJoin)
 	t.Run("shutdown", checkChatCacheShutdown)
 	for _, mode := range []string{"no ttl", "failed", "stopped", "steered", "compact", "stopping"} {
@@ -163,7 +164,11 @@ func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, read
 		t.Fatalf("requests=%d want=%d", len(requests), reads+1)
 	}
 	responses := 0
+	var sent time.Time
 	for _, event := range events {
+		if event.Kind == agent.ModelRequest {
+			sent = event.At
+		}
 		if event.Kind != agent.ModelResponse {
 			continue
 		}
@@ -171,7 +176,7 @@ func checkChatCacheRecords(t *testing.T, f *fixture, turn store.DesignTurn, read
 		designOK(t, json.Unmarshal([]byte(event.Payload), &record))
 		if record.Refresh {
 			responses++
-			if record.Usage.CachedInput != 9000 {
+			if record.Usage.CachedInput != 9000 || !record.Sent.Equal(sent) {
 				t.Fatal(event.Payload)
 			}
 		}
@@ -285,6 +290,77 @@ func bubblecheckChatCacheNext(t *testing.T) {
 		}
 	}
 	t.Fatal("next response missing")
+}
+
+func checkChatCacheReview(t *testing.T) {
+	f, waits, sent := newChatCacheFixture(t)
+	f.e.deps.ChatKeepMinutes = func() int { return 10 }
+	first := queueCacheChat(t, f, 0)
+	card := draftGoal("draft")
+	card["design"] = reviewDraftText
+	_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(card)), f.clock.Now())
+	designOK(t, err)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		sent <- req
+		r := response(toolCall("reply", map[string]any{"text": "ready", "draft_action": &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}}))
+		r.Provider, r.Model, r.Account, r.CacheTTL = req.Provider, req.Model, "account-a", "5m"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000}
+		if req.Refresh {
+			r.Items, r.Status = nil, "incomplete"
+		}
+		return r, nil
+	})
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		select {
+		case <-release:
+			r := passReview()
+			r.Provider, r.Model = req.Provider, req.Model
+			return r, nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, first, 0)
+	worker := awaitSignal(t, f.waitCtx, waits)
+	awaitSignal(t, f.waitCtx, entered)
+	first = readDesignTurn(t, f, first)
+	for n := 0; n < 2; n++ {
+		f.clock.advance(cacheRefreshInterval)
+		got := awaitSignal(t, f.waitCtx, sent)
+		if !got.Refresh || got.RunID != fmt.Sprint(first.RunID) {
+			t.Fatal("review did not keep designer's cache", got)
+		}
+		awaitSignal(t, f.waitCtx, waits)
+		if n == 0 {
+			release <- struct{}{}
+			job := f.e.designers[first.ChatID]
+			review := store.DesignTurn{ChatID: first.ChatID, ID: job.turnID}
+			collectCacheChat(t, f, review, 0)
+			if worker.Err() != nil {
+				t.Fatal("collecting review stopped designer cache")
+			}
+		}
+	}
+	// Review collection at 4m30s must not extend the original 10-minute budget.
+	f.clock.advance(time.Minute)
+	awaitSignal(t, f.waitCtx, worker.Done())
+	f.e.stopChatCache(first.ChatID)
+	f.clock.advance(time.Hour)
+	if len(sent) != 0 {
+		t.Fatal("review extended designer cache deadline")
+	}
+	events, err := f.db.Events(f.waitCtx, first.RunID)
+	designOK(t, err)
+	requests, err := RunRequests(events)
+	designOK(t, err)
+	if len(requests) != 3 {
+		t.Fatal("designer Refresh records missing", len(requests))
+	}
 }
 
 func checkChatCacheExcluded(t *testing.T, mode string) {
