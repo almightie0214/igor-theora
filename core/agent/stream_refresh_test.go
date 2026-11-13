@@ -47,7 +47,7 @@ func checkStreamRefresh(t *testing.T) {
 		{name: "reviewer", role: "reviewer", ticks: 1},
 		{name: "short request", short: true},
 		{name: "no TTL", noTTL: true},
-		{name: "new run", fresh: true},
+		{name: "new run", role: "reviewer", fresh: true},
 		{name: "inherited", inherited: true, ticks: 1},
 		{name: "larger input", ticks: 11, input: 200000},
 		{name: "generation cost cap", role: "reviewer", mode: "generation cap", ticks: 11},
