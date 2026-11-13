@@ -30,3 +30,4 @@ header{height:auto;min-height:40px;padding-top:calc(5px + var(--safe-top));paddi
 .project-table .bulk-execution{margin:0}
 .project-table .row-actions{flex-wrap:nowrap}
 @media (width < 689px){.goal-table td>strong{display:inline}}
+@media (hover: none),(pointer: coarse){.design-task-spec>summary{min-height:44px}}

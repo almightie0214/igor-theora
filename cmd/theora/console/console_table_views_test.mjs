@@ -6,7 +6,20 @@ import * as dom from './restart_dom.mjs';
 const source=await readFile(new URL('./console/table.js',import.meta.url),'utf8');
 const T=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const proto=Object.getPrototypeOf(dom.document.createElement('div'));
-Object.defineProperty(proto,'checkVisibility',{value(){for(let node=this;node;node=node.parent)if(node.hidden||node.style?.display==='none')return false;return this.isConnected;}});
+// Model native details disclosure; this fixture does not perform browser layout.
+Object.defineProperty(proto,'open',{get(){return this.getAttribute('open')!==undefined;},set(value){this.toggleAttribute('open',value);}});
+Object.defineProperty(proto,'click',{value(){
+ let prevented=false;
+ dom.root.fire('click',{target:this,preventDefault(){prevented=true;},stopPropagation(){},stopImmediatePropagation(){}});
+ if(!prevented&&this.tagName==='summary'&&this.parentElement?.tagName==='details')this.parentElement.open=!this.parentElement.open;
+}});
+Object.defineProperty(proto,'checkVisibility',{value(){
+ for(let node=this,child=null;node;child=node,node=node.parent){
+  if(node.hidden||node.style?.display==='none')return false;
+  if(node.tagName==='details'&&!node.open&&child&&child!==node.querySelector('summary'))return false;
+ }
+ return this.isConnected;
+}});
 const html=Object.getOwnPropertyDescriptor(proto,'innerHTML');
 Object.defineProperty(proto,'innerHTML',{get:html.get,set(value){html.set.call(this,value.replace(/<col\b[^>]*>/g,tag=>tag.replace(/\/?>$/,'/>')));}});
 Object.defineProperty(proto,'closest',{value:function closest(selector){for(let node=this;node;node=node.parent)if(node.matches?.(selector))return node;return null;}});
@@ -295,17 +308,42 @@ const viewsURL='data:text/javascript;base64,'+Buffer.from((await readFile(new UR
 const languageURL='data:text/javascript;base64,'+Buffer.from(await readFile(new URL('./console/lang.js',import.meta.url),'utf8')).toString('base64');
 const loadView=async(name,extra)=>import('data:text/javascript;base64,'+Buffer.from((await readFile(new URL('./console/'+name,import.meta.url),'utf8')).replace("'/static/views.js'",JSON.stringify(viewsURL)).replaceAll("'/static/lang.js'",JSON.stringify(languageURL))+extra).toString('base64'));
 const design=await loadView('design.js','\nexport {draftPanel,thread};');
-const current={id:'d1',revision:1,ready:false,body:{design:'설계 본문',tasks:[{id:'t2',title:'둘째',deps:['t1'],touches:['b.go']},{id:'t1',title:'첫째',deps:[],touches:['a.go']}]}};
+const longTitle='첫째 '+ '긴 제목 <그대로> & 확인 '.repeat(20);
+const current={id:'d1',revision:1,ready:false,body:{design:'설계 본문',tasks:[
+ {id:'t2',title:'둘째',spec:'## 둘째 명세\n\n- 둘째 완료 조건',deps:['t1'],touches:['b.go']},
+ {id:'t1',title:longTitle,spec:'## 첫째 명세\n\n- 첫째 완료 조건',deps:[],touches:['a.go']},
+ {id:'t3',title:'빈 명세',spec:'',deps:[],touches:[]}
+]}};
 table=draw(design.draftPanel([{id:'d1',title:'초안'}],'tasks',current),'design-tasks');
 frame(table,['id','title','deps','touches'],'id');
 assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['id','제목','deps','touches']);
-assert.deepEqual(values(table,'title'),['둘째','첫째']);
-click(table,'title');assert.deepEqual(values(table,'title'),['둘째','첫째']);assert.equal(mark(table,'title'),'ascending');
-click(table,'title');assert.deepEqual(values(table,'title'),['첫째','둘째']);assert.equal(mark(table,'title'),'descending');
-click(table,'title');assert.deepEqual(values(table,'title'),['둘째','첫째'],'the third press restores the draft order');
+assert.deepEqual(values(table,'title'),['둘째',longTitle,'빈 명세']);
+const disclosures=dom.root.querySelectorAll('details');
+assert.equal(disclosures.length,2,'only Tasks with a spec have a disclosure');
+assert.deepEqual(disclosures.map(node=>node.querySelector('summary').textContent),['t2 · 둘째','t1 · '+longTitle],'full headers follow the draft order, including a long user title');
+const draftBody=dom.root.querySelector('.design-draft-body');
+assert.deepEqual(draftBody.children.slice(1),disclosures,'disclosures are below the existing table');
+for(const [i,details] of disclosures.entries()) {
+ const summary=details.querySelector('summary'),body=details.querySelector('.markdown');
+ assert.ok(summary.querySelector('[data-user]'),'user heading is not translated');
+ assert.notEqual(body.getAttribute('data-user'),undefined,'spec is user content');
+ assert.equal(details.open,false,'a Task spec starts closed');
+ assert.equal(body.checkVisibility(),false,'closed details hides its spec');
+ summary.click();
+ assert.equal(details.open,true,'summary activation opens the spec');
+ assert.equal(body.checkVisibility(),true);
+ assert.equal(body.querySelector('li').textContent,i===0?'둘째 완료 조건':'첫째 완료 조건','the owning spec renders a Markdown list');
+ summary.click();
+ assert.equal(details.open,false,'summary activation closes the spec again');
+ assert.equal(body.checkVisibility(),false);
+}
+click(table,'title');assert.deepEqual(values(table,'title'),['둘째','빈 명세',longTitle]);assert.equal(mark(table,'title'),'ascending');
+click(table,'title');assert.deepEqual(values(table,'title'),[longTitle,'빈 명세','둘째']);assert.equal(mark(table,'title'),'descending');
+click(table,'title');assert.deepEqual(values(table,'title'),['둘째',longTitle,'빈 명세'],'the third press restores the draft order');
+assert.deepEqual(dom.root.querySelectorAll('details'),disclosures,'table sorting does not reorder Task specs');
 assert.equal(table.querySelectorAll('th .column-sort')[0].querySelector('.chevron'),null,'the default draft order shows no chevron');
 click(table,'title');assert.ok(table.querySelector('th[data-col="title"] .column-sort').querySelector('.chevron').querySelector('svg'),'a sorted draft head shows its direction arrow');
-console.log('PASS design tasks: the draft Task tab renders the shared design-tasks frame with its head, boundary, three-state order and direction chevron');
+console.log('PASS design tasks: unchanged columns and three-state sorting, two closed native disclosures below the table in draft order, full user headings and Markdown specs through modeled open/close');
 const designMD=design.draftPanel([],'design',{...current,body:{design:mdA}});
 const threadMD=design.thread({chat:{id:7},drafts:[],turns:[{id:71,text:'one',answer:mdA},{id:72,text:'two',answer:mdA}]},null,null,'A').messages;
 const otherThreadMD=design.thread({chat:{id:7},drafts:[],turns:[{id:71,text:'one',answer:mdA}]},null,null,'B').messages;

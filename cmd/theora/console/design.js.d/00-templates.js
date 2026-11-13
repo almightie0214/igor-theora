@@ -211,7 +211,10 @@ function draftPanel(drafts,tab,current,source) {
  let body=t('설계자가 초안을 저장하면 여기에 보입니다.');
  if(d) {
   if(tab==='design')body=`<div data-user>${V.md(d.design||'','design-draft-'+current.id,source)}</div>`;
-  if(tab==='tasks')body=V.tableFrame('design-tasks','',d.tasks.map(turn=>`<tr><td data-col="id" data-user>${V.esc(turn.id)}</td><td data-col="title" data-user>${V.esc(turn.title)}</td><td data-col="deps" data-user>${V.esc((turn.deps||[]).join(', '))}</td><td data-col="touches" data-user>${V.esc((turn.touches||[]).join(', '))}</td></tr>`).join(''),{arrow:V.icons.down});
+  if(tab==='tasks') {
+   body=V.tableFrame('design-tasks','',d.tasks.map(turn=>`<tr><td data-col="id" data-user>${V.esc(turn.id)}</td><td data-col="title" data-user>${V.esc(turn.title)}</td><td data-col="deps" data-user>${V.esc((turn.deps||[]).join(', '))}</td><td data-col="touches" data-user>${V.esc((turn.touches||[]).join(', '))}</td></tr>`).join(''),{arrow:V.icons.down});
+   body+=d.tasks.filter(task=>task.spec).map(task=>`<details class="design-task-spec"><summary>${V.chevron(false)}<span data-user>${V.esc(task.id+' · '+task.title)}</span></summary><div data-user class="markdown">${V.md(task.spec,'design-draft-task-'+current.id+'/'+task.id,source)}</div></details>`).join('');
+  }
   if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
  return `<div class="design-draft-heading"><h2>${t('초안 r{0}',current?.revision||0)}</h2><nav aria-label="${t("초안 목록")}">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="${t("초안 보기")}">${[['design',t('설계')],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="${t("초안 JSON 복사")}">${V.icons.copy}</button>`:''}${current?.ready?`<button id="design-register" class="small-label">${t("등록")}</button>`:''}</div><div class="design-draft-body">${body}</div>`;

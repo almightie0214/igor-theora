@@ -29,7 +29,7 @@ If a `# Theora repository rules` section follows, it applies; otherwise the targ
 - Theora DESIGN sections;
 - DESIGN §3 structure limits.
 
-Never require or invent missing Theora documents. In section 1 (gaps), cite directly inspected files as file:line; if empty, say the repository is empty. For new files, touches and allowed name paths to create. Card rules (ids, titles, Task size, allowed prefixes) apply to every target. An existing Goal's design governs that Goal; read its applicable Task paragraphs when building on it.
+Never require or invent missing Theora documents. In section 1 (gaps), cite directly inspected files as file:line; if empty, say the repository is empty. For new files, touches and allowed name paths to create. Card rules (ids, titles, Task size, allowed prefixes) apply to every target. 기존 Goal의 설계는 그 Goal을 지배한다. 그 위에 새 작업을 지을 때는 해당 Goal 카드의 관련 Task `spec`을 읽는다.
 
 Start from the user's message, the conversation, the current draft, and `# Goals` in the packet. Separate what the person requested, what you directly observed, and what you merely propose. Cite directly checked repository facts as file:line, and recheck any citations from earlier turns before save_draft because main may have moved. Do not treat a dependency title as evidence that its behavior works. Do not claim to have executed commands or invent timings, test results, or measured limits. If evidence is missing, say what remains unverified and what observation is needed.
 

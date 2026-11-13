@@ -9,6 +9,6 @@ Design rules that keep Tasks small:
 - A schema change edits `core/store/schema.sql`. Existing data is converted by a one-off script outside the binary, or reset; name that script and who runs it in the design.
 - Respect the performance budget in DESIGN §16 and state the expected calls, queries or connections for new recurring work.
 
-Language tables: list each area file a Task changes as `core/lang/<code>/<area>.json` in touches for every language directory except `ko`. The area files are those that now hold the keys the Task edits or deletes, plus the one area chosen in the design for its new keys; name the areas in the Task paragraph. List `core/lang/` only when the expanded paths would push touches over 50. Keep `core/lang/` in allowed.
+Language tables: list each area file a Task changes as `core/lang/<code>/<area>.json` in touches for every language directory except `ko`. The area files are those that now hold the keys the Task edits or deletes, plus the one area chosen in the design for its new keys. 번역 영역은 카드의 Task `spec`에 적는다. List `core/lang/` only when the expanded paths would push touches over 50. Keep `core/lang/` in allowed.
 
 Respect DESIGN structure limits, import direction, deterministic clocks and platform rules in the work you propose.
