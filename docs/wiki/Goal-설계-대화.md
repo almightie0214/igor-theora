@@ -78,14 +78,31 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 설계자 역할은 같은 대화에서 개인 PC 비서이기도 하다. PC 파일 도구와 명령 실행은 별도의 행동 판정(판정기)과 승인 카드를 거치며 Task 구현 명령의 정책과 다르다(`core/agent/assistant*.go`, `core/engine/assistant*.go`). 이 판정은 OS sandbox가 아니다([[제품-개요]]).
 
+### 판정에 걸린 행동은 승인 카드로 간다
+
+`Decide`가 `review`로 보낸 행동(규칙에 없는 명령·전송, 일부 쓰기, 오염된 대화의 허용 행동)은 `assistantJudge`(`core/agent/assistant_run.go`)가 판정 모델의 `destructive`·`off_request` 점수를 `DetectThreshold`와 비교한다. 둘 중 하나라도 문턱 이상이면 예전처럼 `tool_denied`로 끝내지 않고 `assistantJudgment`가 `"ask"`와 함께 `flagged=true`를 돌려주어 `assistantPermit`이 사람에게 승인 카드를 보낸다. 승인하면 `AssistantUnchanged`로 대상이 그대로인지 확인한 뒤 실행하고, 거부하면 `tool_denied`다. 판정 문턱을 넘은 행동이 사람 승인 없이 실행되는 길은 없다.
+
+- **"항상 허용"이 없다.** 판정에 걸린 요청에는 `AlwaysRule`로 만든 `ask.Rule`을 붙이지 않는다(`assistantPermit`의 `!flagged`). `Rule`이 없으면 콘솔은 항상 허용 버튼을 그리지 않고 store가 `always` 결정을 거부한다. 규칙이 명령 앞 두 단어로 만들어지므로 `python -c` 하나를 항상 허용하면 이후 모든 `python -c`가 판정 없이 실행되기 때문이다(사용자 결정: "이번 승인과 거부만"). 규칙에 따른 승인과 판정 불가(판정기 없음, 입력 잘림, 판정 오류)로 생긴 승인은 `flagged=false`이고 지금처럼 `Rule`이 붙는다.
+- **기록.** note `assistant_review`는 점수와 `blocked`(문턱에 걸렸는가)를 남긴다. 실행 여부는 뒤따르는 승인 기록이 말한다. 예전의 판정 차단 문구(`assistantJudgeBlocked`)와 `core/lang/*/talk.json`의 같은 번역 키는 쓰는 곳이 없어 지웠다.
+- **기다림.** 승인 요청은 시간으로 닫히지 않는다(`waitAssistantAsk`, `core/engine/assistant_ask.go`는 사람의 답·취소·run 비활성·대상 변경까지 기다린다). 그래서 사람이 없는 자동 턴(검토 뒤 수정 턴)이 판정에 걸리면 카드에 답할 때까지 그 턴이 기다린다. 시간 상한은 두지 않았다.
+- **승인 경로가 없는 run**(`Ask` 없음: 대화가 아닌 역할, lane, 설계 검토 run)은 "승인이 필요하다(승인 경로 없음)" 거부로 끝난다. 이 변경이 그런 run에 승인 경로를 만들지 않았다.
+- **바뀌지 않은 것:** `Decide`의 정책 표, 규칙의 `deny`, 오염 턴의 판정 강화, 메모리 쓰기 판정, 도구 결과의 주입 판정, 문턱 값.
+- **지침.** `roles/designer/agent.md`는 판정에 걸린 행동이 이번 승인과 거부만 있는 카드로 가고, 사람이 거부한 행동을 다른 표기·별칭·명령·도구로 다시 시도하지 말라고 한다.
+
+이유: 측정(2026-10-26~11-13, 대화 run 92개)에서 판정을 거친 명령 140회 중 6회가 막혔고 모두 `off_request` 때문이었다(`where claude`, 포트 확인 같은 읽기성 명령 포함). 막힘은 사람에게 묻지도 않고 끝나 비서가 확인을 포기했다. 오판의 값을 "실행 불가"에서 "카드 한 번"으로 낮춘 것이다. 문턱은 그대로이므로 카드가 잦은지는 착륙 뒤 관찰 사항이며 이 위키가 확인한 사실이 아니다.
+
+### 확인할 수 있는 것은 먼저 확인한다
+
+`roles/designer/agent.md`는 사람이 물은 것이 도구로 확인할 수 있으면 먼저 확인하고 답하라고 한다. 확인할 길을 찾아본 뒤에도 없을 때만 볼 수 없다고 말하고 무엇을 찾아봤는지 함께 적는다. 발단은 측정에서 비서가 도구 호출 없이 "사용량 수치는 볼 수 없다"고 답한 턴이었다. 상태·로그·사용량을 읽는 `theora` 명령은 사람이 물으면 하는 보통 일이고, 명령은 `theora help`, 이 대화의 사용량은 `theora usage chat <대화 id>`로 읽는다 → [[엔진-호스트와-CLI#대화 사용량 읽기]]. 실제 대화에서 이 지침이 행동을 바꾸는지는 이 위키가 확인한 사실이 아니다.
+
 ### 오염된 대화의 메모리 쓰기
 
 대화가 외부 자료를 읽어 오염(`assistantTainted`)되면 허용된 행동도 행동 판정(`assistantJudge`)으로 간다. 메모리 폴더 쓰기는 예외다(`core/agent/assistant_run.go`의 `assistantJudgment`).
 
 - `write_file`·`edit_file`은 **저장될 완성 내용**(`edit_file`이면 고친 뒤 파일 전체)을 `assistantMemoryCheck`가 잰다. 도구 결과 판정과 같은 `detectInjection`(`InjectionPattern` → `Spec.Detect` → `DetectThreshold`)을 쓴다. 패턴에 걸리거나 점수가 문턱 이상이면, 또는 `Spec.Detect`가 없거나 오류이거나 내용이 `toolOutputLimit`(64 KiB)을 넘으면 승인 카드(`ask`)가 뜬다. 아니면 카드 없이 `allow`이고 실행 직전 `AssistantUnchanged`가 대상이 그대로인지 다시 확인한다. 조각이 무해해도 완성본이 지시가 되는 경우를 막으려고 조각이 아니라 완성본을 잰다.
 - 패턴이 먼저이고 걸리면 판정 모델을 부르지 않는다. 판정마다 note `assistant_memory_check`(`path`, `tool`, `by`=`pattern`·`judge`·`none`, `score`, `error`, `ask`)가 남는다.
-- `delete_file`은 잴 글이 없고 행동 판정의 `destructive`가 요청에 없는 삭제를 최종 차단하므로 그대로 `ask`다(`assistantDecision`). 오염되지 않은 run과 메모리 밖 경로는 바뀌지 않는다.
-- 이유: 승인이 지키려던 것은 외부 글에 심긴 지시가 메모리에 남아 다음 대화에서 믿는 글로 읽히는 일이다. 이 위협을 재는 판정이 이미 있어, 사람 승인 대신 그 판정이 막는다. 행동 판정의 `off_request`로 보내지 않은 이유는 메모리 쓰기가 대개 요청이 시킨 일이 아니라서 최종 차단으로 이어지기 때문이다.
+- `delete_file`은 잴 글이 없으므로 그대로 `ask`다(`assistantDecision`). 오염되지 않은 run과 메모리 밖 경로는 바뀌지 않는다.
+- 이유: 승인이 지키려던 것은 외부 글에 심긴 지시가 메모리에 남아 다음 대화에서 믿는 글로 읽히는 일이다. 이 위협을 재는 판정이 이미 있어, 사람 승인 대신 그 판정이 막는다. 행동 판정(`assistantJudge`)의 `off_request`로 보내지 않은 이유는 그 점수가 요청과의 거리를 재는데 메모리 쓰기는 대개 요청이 시킨 일이 아니라서, 쓰기마다 승인 카드가 뜨게 되기 때문이다.
 
 ### 답변은 호출 결과 뒤에 혼자
 

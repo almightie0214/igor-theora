@@ -19,10 +19,25 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 | `run [--start]` | 홈 감독 부모. 냉기동은 실행 선택을 비운다 |
 | `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
 | `task reopen\|tell` | closed Task 다시 열기, Task 입력 저장 |
-| `status`·`log`·`usage`·`retro metrics\|attempts` | 상태·로그·`usage` 표 집계·회고 지표 |
+| `status`·`log`·`usage [goal]`·`retro metrics\|attempts` | 상태·로그·Goal별 `usage` 표 집계·회고 지표 |
+| `usage chat <id>` | 대화 하나의 턴별 사용량과 합계([[엔진-호스트와-CLI#대화 사용량 읽기]]) |
+| `help` | 명령 목록·인자 형식·설명 한 줄씩 |
 | `ui`·`ui stop`·`window`·`gate`·`uicheck`·`version` | 콘솔, 앱 창, gate 실행([[Gate와-검사]]), UI 판정, 판본 |
 
-`login`, `project *`, `gate`, `uicheck`, `version`은 프로젝트 설정 파일 없이도 돈다(`dispatchSettingsFree`) — gate worktree처럼 `.theora/config`가 없는 곳에서 `uicheck`가 돌아야 하기 때문이다. 나머지는 프로젝트 `config.Load`를 먼저 한다([[설정]]).
+`login`, `project *`, `gate`, `uicheck`, `version`, `help`는 프로젝트 설정 파일 없이도 돈다(`dispatchSettingsFree`) — gate worktree처럼 `.theora/config`가 없는 곳에서 `uicheck`가 돌아야 하기 때문이다. 나머지는 프로젝트 `config.Load`를 먼저 한다([[설정]]).
+
+### 명령 표 하나와 `theora help`
+
+명령 이름·인자 형식·설명·허용 인자 수는 `cmd/theora/usage_chat.go`의 `cliCommands()` 한 곳에 있다. `validateCommandValues`가 인자 검증에, `helpOutput`이 `theora help` 출력에 같은 표를 쓰므로 명령을 더하면 도움말에서 빠질 수 없다. `commandWords`가 `goal`·`task`·`ui`·`retro`·`compare`·`project` 다음 낱말을 명령 이름에 붙이고, `usage`는 `chat` 다음에 인자가 하나 더 있을 때만 `usage chat`으로 읽는다. 그래서 인자가 하나인 `theora usage chat`은 이름이 `chat`인 Goal 조회로 남는다. `parseArguments`는 인자 오류 끝에 `theora help` 안내를 붙인다(`cmd/theora/main.go`). 비서가 명령을 스스로 찾을 수 있게 하려는 것이다.
+
+### 대화 사용량 읽기
+
+`theora usage chat <id>`(`usageChatOutput`)는 대화의 턴을 id 순서로 한 줄씩 내고 `judge` 줄(판정기 호출)과 `합계` 줄을 붙인다. 열은 턴·종류·만든 시각·상태(답함·실패·중단·대기)·모델·요청·입력·캐시 읽기·캐시 쓰기·출력이다. 숫자가 아닌 id는 인자 오류(종료 코드 2)이고 `design_chats`에 없는 대화는 `ChatUsage`가 `sql.ErrNoRows`를 돌려주어 "대화 <id>가 없다"(종료 코드 1)다. provider가 값을 주지 않은 열(NULL)은 0이 아니라 `-`로 쓰고 한 턴의 일부 행만 NULL이면 있는 값의 합이다(`ChatUsageRow`의 `sql.NullInt64`).
+
+- **한 턴의 run이 여럿일 수 있다.** 엔진이 중단된 턴을 다시 처리하면 새 run을 만들고 `design_turns.run_id`가 새 run으로 바뀐다. `claimDesignQueue`(`core/store/design_delivery.go`)가 `run_id`를 바꾸는 같은 트랜잭션에서 앞 run이 있었으면 새 run에 note `turn_prior_run`(앞 run id)을 쓴다. 대화 복원 기록인 `continued_from`은 "이 턴이 쓴 모든 run"을 뜻하지 않아 사용량 조회가 읽지 않는다.
+- **쿼리 하나.** `chatUsageSQL`(`core/store/usage.go`)이 `turn_runs` 재귀 CTE로 `run_id`에서 `turn_prior_run`을 따라 앞 run을 모으고(`events_run_kind` 인덱스, note 행만) `usage_run` 인덱스로 `usage` 행을 더한다. 모델 요청·응답 기록은 읽지 않는다. 본 응답, 캐시 갱신, 전환 전 시도가 모두 요청 수에 들어가고 캐시 쓰기는 5분·1시간 열의 합이다. 판정기 행은 같은 run 목록으로 찾아 턴 줄이 아닌 `judge` 줄로 합친다(`owner_run`은 인덱스가 없어 쓰지 않는다). run이 없는 턴은 값이 `-`인 줄이다.
+- **한계.** 이 연결이 생기기 전에 run이 교체된 턴은 마지막 run의 사용량만 나오고 옛 기록을 다른 방법으로 잇지 않았다. 턴을 지운 대화의 run은 어느 턴도 가리키지 않아 합계에 들어가지 않는다.
+- **쓰는 이.** 설계자 비서가 자기 대화의 사용량을 읽는 길이다. 대화 id는 packet의 `# Chat` 줄에 있고 `roles/designer/agent.md`·`roles/designer/tools.md`가 `theora help`와 이 명령을 안내한다 → [[Goal-설계-대화#개인 PC 비서]].
 
 ## 프로세스 구조
 
