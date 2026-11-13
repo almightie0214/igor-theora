@@ -312,7 +312,7 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
  const previousMedia=window.matchMedia,queries=new Map();
  window.matchMedia=query=>{if(!queries.has(query))queries.set(query,{matches:false,addEventListener(_type,fn){this.change=fn;}});return queries.get(query);};
  const room={chat:{id:7,title:'말풍선',pending_choice:70},drafts:[],turns:[
-  {id:70,text:'내 글',answer:'저장 답',delivery:'done',run_id:700,answered_model:'measured-model',uncached:4,cached:2,output:3,created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:01:02Z',attachments:[{id:1,name:'note.txt',mime:'text/plain',size:4}],asks:[{run:700,status:'pending',request:{kind:'run',seq:1,argv:['echo'],reason:'승인 이유'}}],decision:{questions:[{title:'질문',options:[{id:'a',label:'하나'}]}]}},
+  {id:70,text:'내 글',answer:'저장 답',delivery:'done',run_id:700,answered_model:'measured-model',uncached:4,cached:2,output:3,created_at:'2026-10-17T00:00:00Z',answered_at:'2026-10-17T00:01:02Z',attachments:[{id:1,name:'note.txt',mime:'text/plain',size:4}],asks:[{run:700,status:'pending',request:{kind:'run',seq:1,argv:['echo','승인 대상','숨길 인자'],reason:'승인 이유'}}],decision:{questions:[{title:'질문',options:[{id:'a',label:'하나'}]}]}},
   {id:71,text:'진행 글',delivery:'running',run_id:701,created_at:'2026-10-17T00:02:00Z'},
   {id:72,text:'오류 질문',error:'오류',delivery:'done',answered_at:'2026-10-17T00:03:00Z'},
   {id:73,text:'시작 대기',delivery:'ready',created_at:'2026-10-17T00:04:00Z'}
@@ -392,7 +392,8 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   note.oncompositionend();assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
   answer(70).querySelector('[data-assistant-decision="allow"]').click();await flush();
   assert.deepEqual(writes,[{path:'/design/decide',body:{run:700,seq:1,decision:'allow'}}]);
-  assert.equal(answer(70).querySelector('.assistant-ask'),null);assert.match(answer(70).querySelector('[data-ask-result]').textContent,/이번 승인/);
+  assert.equal(answer(70).querySelector('.assistant-ask'),null);assert.equal(answer(70).querySelector('[data-ask-result]').textContent,'명령 · echo 승인 대상 · 이번 승인');
+  assert.equal(answer(70).querySelector('[data-ask-result] [data-user]').textContent,'echo 승인 대상');
   assert.equal(answer(70).querySelector('[data-choice]'),card);assert.equal(card.querySelector('[data-choice-note]'),note);assert.equal(note.value,'조합 중인 답');
   card.querySelector('[data-choice-advance]').click();await flush();
   assert.equal(writes.length,2);assert.equal(writes[1].path,'/design/choice/answer');
@@ -1477,6 +1478,27 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
    s.setClipboard(()=>Promise.resolve());copy('answer',70).click();await flush();assert.equal(s.values.at(-1),'alpha 새 답');assert.equal(s.notes.length,1);
   });
  } finally {window.matchMedia=priorMedia;root.replaceChildren();records.clear();location.pathname='/design/7';location.search='';}
+});
+
+test('processed approvals name their operation, authored target and decision',()=>{
+ const cases=[
+  [{kind:'write',tool:'write_file',path:'/notes/새 메모.md',exists:false},'allow','만들기','새 메모.md','이번 승인'],
+  [{kind:'write',tool:'write_file',path:'C:\\notes\\MEMORY.md',exists:true},'always','덮어쓰기','MEMORY.md','항상 허용'],
+  [{kind:'write',tool:'edit_file',path:'/notes/MEMORY.md',exists:true},'allow','고치기','MEMORY.md','이번 승인'],
+  [{kind:'write',tool:'delete_file',path:'C:\\notes\\old.md',exists:true},'deny','지우기','old.md','거부'],
+  [{kind:'run',argv:['git','show','HEAD:private.md']},'expired','명령','git show','만료 · 실행하지 않음'],
+  [{kind:'run',argv:['명령']},'allow','명령','명령','이번 승인'],
+  [{kind:'send',tool:'서버.<tool>',input:'not the target'},'deny','MCP','서버.<tool>','거부'],
+  [{kind:'send',tool:'forward_chat',input:'not the target'},'allow','MCP','forward_chat','이번 승인']
+ ];
+ for(const [request,status,kind,target,decision] of cases){
+  const section=document.createElement('div');section.innerHTML=V.assistantTurn({asks:[{run:700,request:{seq:1,...request},status}]});
+  const results=section.querySelectorAll('[data-ask-result]');assert.equal(results.length,1);
+  assert.equal(results[0].tagName,'p');assert.equal(results[0].textContent,`${kind} · ${target} · ${decision}`);
+  assert.equal(results[0].querySelector('[data-user]').textContent,target);
+  assert.equal(results[0].querySelector('tool'),null,'authored target must be escaped, not parsed as markup');
+  assert.equal(section.querySelector('.assistant-ask'),null);
+ }
 });
 
 test('settings tab exposes shared conversation profile and new-chat scope',()=>{

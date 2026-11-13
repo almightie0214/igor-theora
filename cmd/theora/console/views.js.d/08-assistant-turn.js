@@ -25,8 +25,11 @@ export function assistantTurn(turn) {
  const json=value=>JSON.stringify(value,null,2);
  const labels={allow:t('이번 승인'),always:t('항상 허용'),deny:t('거부'),expired:t('만료 · 실행하지 않음')};
  const asks=(turn.asks||[]).map(({run,request:a,status})=>{
-  if(status!=='pending')return `<p data-ask-result>${esc(labels[status]||status)}</p>`;
   const kind=a.kind==='run'?t('명령'):a.kind==='send'?'MCP':a.tool==='edit_file'?t('고치기'):a.tool==='delete_file'?t('지우기'):a.exists?t('덮어쓰기'):t('만들기');
+  if(status!=='pending'){
+   const target=a.kind==='run'?a.argv.slice(0,2).join(' '):a.kind==='send'?a.tool:a.path.split(/[/\\]/).pop();
+   return `<p data-ask-result>${esc(kind)} · <span data-user>${esc(target)}</span> · ${esc(labels[status]||status)}</p>`;
+  }
   const input=a.kind==='run'?`argv ${json(a.argv)}\ncwd ${a.cwd||''}\noutside ${a.outside}`:a.kind==='send'?`${a.tool}\n${a.input}`:`${kind}\n${a.path}\n${t('{0} 바이트',a.bytes)}\n${a.tool==='edit_file'?`old:\n${a.old??''}\nnew:\n${a.new??''}`:a.preview||''}`;
   return `<section class="assistant-ask" data-ask-run="${run}" data-ask-seq="${a.seq}"><h3>🔐 ${t('승인 요청')}</h3><p>${kind}${a.outside?' · '+t('샌드박스 밖'):''}</p>${code(input)}<p data-user class="assistant-reason">${esc(a.reason)}</p>${a.rule?`<p>${t('항상 허용 규칙')}</p>${code(json(a.rule))}`:''}${a.kind==='run'?`<p>${t('웹에서 내용을 받는 명령(curl 등)은 항상 허용하지 마세요.')}</p>`:''}<div class="assistant-actions">${['allow',...(a.rule?['always']:[]),'deny'].map(d=>smallButton(d==='allow'?t('승인'):d==='always'?t('항상 허용'):t('거부'),`data-assistant-decision="${d}"`)).join('')}</div><p class="error-text" role="status"></p></section>`;
  }).join('');
