@@ -51,9 +51,9 @@ func TestDesignSteer(t *testing.T) {
 	}
 }
 
-func (d *steerDraft) SaveDraft(design string, goal json.RawMessage) (string, error) {
+func (d *steerDraft) SaveDraft(args DraftArguments) (string, error) {
 	d.accept() // Accept mid-call to exercise the boundary before the next call.
-	return d.draftRecorder.SaveDraft(design, goal)
+	return d.draftRecorder.SaveDraft(args)
 }
 
 type steerDraft struct {
@@ -75,21 +75,19 @@ func checkSteerTools(t *testing.T, r Result, point string, d *steerDraft) {
 	if point == "tool" || point == "terminal" {
 		want = 1
 	}
-	if outputs != want || (point == "tool" && len(d.designs) != 1) {
-		t.Fatal("finished tool result lost or extra tool executed", outputs, d.designs)
+	if outputs != want || (point == "tool" && len(d.arguments) != 1) {
+		t.Fatal("finished tool result lost or extra tool executed", outputs, d.arguments)
 	}
 }
 
 type draftRecorder struct {
-	designs []string
-	goals   []json.RawMessage
-	out     string
-	err     error
+	arguments []DraftArguments
+	out       string
+	err       error
 }
 
-func (d *draftRecorder) SaveDraft(design string, goal json.RawMessage) (string, error) {
-	d.designs = append(d.designs, design)
-	d.goals = append(d.goals, append(json.RawMessage(nil), goal...))
+func (d *draftRecorder) SaveDraft(args DraftArguments) (string, error) {
+	d.arguments = append(d.arguments, args)
 	return d.out, d.err
 }
 

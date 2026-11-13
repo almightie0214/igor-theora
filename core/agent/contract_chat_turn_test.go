@@ -50,8 +50,8 @@ func TestChatTurn(t *testing.T) {
 		t.Fatal(result, err, asked, executed, len(p.requests))
 	}
 	assistantContents(t, path, "after")
-	if len(draft.designs) != 1 || draft.designs[0] != "saved design" {
-		t.Fatal(draft.designs)
+	if len(draft.arguments) != 1 || draft.arguments[0].Design == nil || *draft.arguments[0].Design != "saved design" {
+		t.Fatal(draft.arguments)
 	}
 	assertAnsweredCalls(t, result.Conversation.Items)
 	if skipped, err := RestoreAssistantTurn(s.Assistant.UndoDir); err != nil || len(skipped) != 0 {

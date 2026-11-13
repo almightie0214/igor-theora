@@ -467,31 +467,6 @@ func designDraftCard(design string, raw json.RawMessage) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, error) {
-	card, err := designDraftCard(design, raw)
-	if err != nil {
-		return "", err
-	}
-	goal, tasks, edges, err := graph.ParseGoalSpec(card)
-	if err != nil {
-		return "", err
-	}
-	warnings, err := a.e.designWarnings(a.ctx, a.chat, goal, edges)
-	if err != nil {
-		return "", err
-	}
-	revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, card, a.e.deps.Clock.Now())
-	if err != nil {
-		return "", err
-	}
-	width := graph.GraphWidth(goal.ID, tasks, edges)
-	line := width.String()
-	if width.Warn() {
-		line = "warning: " + line
-	}
-	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d\n%s%s", revision, goal.ID, len(tasks), len(edges), line, warnings), nil
-}
-
 func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal, edges []graph.Edge) (string, error) {
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {

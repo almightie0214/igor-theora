@@ -48,10 +48,22 @@ type DraftAction struct {
 	Goal     string `json:"goal"`
 }
 
+type DraftArguments struct {
+	ID     string
+	Design *string
+	Edits  []DraftEdit
+	Goal   json.RawMessage
+}
+
+type DraftEdit struct {
+	Old string
+	New string
+}
+
 type DesignActions interface {
 	NewChat(text string, attachments []string, tainted bool) (string, error)
 	ForwardChat(project, text string) (string, error)
-	SaveDraft(design string, goal json.RawMessage) (string, error)
+	SaveDraft(args DraftArguments) (string, error)
 	UpdateCard(id, status, reason string, body *string) (string, error)
 }
 
@@ -63,7 +75,7 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 		description += " decision asks one to four blocking questions; put every independent decision in one card. It must not accompany draft_action. Recommendation is not a user choice."
 	}
 	return []codex.ToolSpec{
-		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
+		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omitted design or goal reuses this chat's saved draft with the same id. A new draft needs complete design and goal. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. id is required without goal and must equal goal.id when both are given. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": field("object")}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
 		toolSchema("new_chat", "Open one chat in this project only when the user chooses new-chat or requests a new chat. text must cover only that topic and stand alone; attachments names select files from this chat. No approval or action review. Continue here after linking to the returned chat id.", "text", map[string]any{"text": field("string"), "attachments": array(field("string"))}),
 		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from theora project list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
@@ -103,14 +115,14 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 		l.result.Reply = reply
 		return true, "ok", nil
 	case "save_draft":
-		design, goal, err := parseDraftArguments(call.Arguments)
+		args, err := parseDraftArguments(call.Arguments)
 		if err != nil {
 			return false, "tool_error: " + err.Error(), nil
 		}
 		if l.spec.Design == nil {
 			return false, "tool_error: design actions unavailable", nil
 		}
-		out, err := l.spec.Design.SaveDraft(design, goal)
+		out, err := l.spec.Design.SaveDraft(args)
 		if err != nil {
 			out = "tool_error: " + err.Error()
 		}
@@ -221,23 +233,87 @@ func designerChoiceSchema() map[string]any {
 	return object("questions", map[string]any{"questions": questions})
 }
 
-func parseDraftArguments(raw string) (string, json.RawMessage, error) {
-	var args struct {
-		Design *string         `json:"design"`
+func parseDraftArguments(raw string) (DraftArguments, error) {
+	var fields struct {
+		ID     json.RawMessage `json:"id"`
+		Design json.RawMessage `json:"design"`
+		Edits  json.RawMessage `json:"edits"`
 		Goal   json.RawMessage `json:"goal"`
 	}
-	if err := decodeArguments(raw, &args); err != nil {
-		return "", nil, err
+	var args DraftArguments
+	if err := decodeArguments(raw, &fields); err != nil {
+		return args, err
 	}
-	if args.Design == nil {
-		return "", nil, errors.New("design must be a string")
+	for key, value := range map[string]json.RawMessage{"id": fields.ID, "design": fields.Design, "edits": fields.Edits, "goal": fields.Goal} {
+		if strings.TrimSpace(string(value)) == "null" {
+			return args, fmt.Errorf("%s must not be null", key)
+		}
 	}
-	var goal map[string]json.RawMessage
-	if err := json.Unmarshal(args.Goal, &goal); err != nil {
-		return "", nil, fmt.Errorf("goal must be a JSON object: %w", err)
+	if fields.ID != nil {
+		id, ok := editText(fields.ID)
+		if !ok || strings.TrimSpace(id) == "" {
+			return args, errors.New("id must be a nonempty string")
+		}
+		args.ID = id
 	}
-	if goal == nil {
-		return "", nil, errors.New("goal must be a JSON object")
+	if fields.Design != nil {
+		design, ok := editText(fields.Design)
+		if !ok {
+			return args, errors.New("design must be a string")
+		}
+		args.Design = &design
 	}
-	return *args.Design, args.Goal, nil
+	if fields.Edits != nil {
+		if fields.Design != nil {
+			return args, errors.New("design and edits cannot be supplied together")
+		}
+		var err error
+		args.Edits, err = parseDraftEdits(fields.Edits)
+		if err != nil {
+			return args, err
+		}
+	}
+	return draftGoalArguments(args, fields.Goal)
+}
+
+func draftGoalArguments(args DraftArguments, raw json.RawMessage) (DraftArguments, error) {
+	if raw != nil {
+		var goal map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &goal); err != nil || goal == nil {
+			return args, errors.New("goal must be a JSON object")
+		}
+		id, ok := editText(goal["id"])
+		if !ok || strings.TrimSpace(id) == "" {
+			return args, errors.New("goal.id must be a nonempty string")
+		}
+		if args.ID != "" && args.ID != id {
+			return args, errors.New("id must equal goal.id")
+		}
+		args.ID, args.Goal = id, raw
+	}
+	if args.ID == "" {
+		return args, errors.New("id is required when goal is omitted")
+	}
+	return args, nil
+}
+
+func parseDraftEdits(raw json.RawMessage) ([]DraftEdit, error) {
+	var entries []struct {
+		Old *string `json:"old"`
+		New *string `json:"new"`
+	}
+	if err := decodeArguments(string(raw), &entries); err != nil {
+		return nil, fmt.Errorf("edits: %w", err)
+	}
+	if len(entries) == 0 {
+		return nil, errors.New("edits must contain at least one object")
+	}
+	edits := make([]DraftEdit, 0, len(entries))
+	for i, entry := range entries {
+		if entry.Old == nil || entry.New == nil || *entry.Old == "" {
+			return nil, fmt.Errorf("edits[%d] requires a nonempty old string and a new string (new may be empty)", i+1)
+		}
+		edits = append(edits, DraftEdit{Old: *entry.Old, New: *entry.New})
+	}
+	return edits, nil
 }

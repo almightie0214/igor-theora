@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +20,8 @@ func TestDesignerReply(t *testing.T) {
 		{"DesignerDraftAction", checkDesignerDraftAction},
 		{"DesignChoiceProducerDisabled", checkDesignChoiceProducerDisabled},
 		{"ReplyAfterCalls", checkReplyAfterCalls},
+		{"DraftArguments", checkDraftArguments},
+		{"DraftArgumentErrors", checkDraftArgumentErrors},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -212,6 +215,89 @@ func checkReplyAfterCalls(t *testing.T) {
 				assistantContents(t, path, "saved")
 			} else if _, err := os.Stat(path); !os.IsNotExist(err) {
 				t.Fatal("write executed", err)
+			}
+		})
+	}
+}
+
+func checkDraftArguments(t *testing.T) {
+	design, empty := "draft", ""
+	goal := json.RawMessage(`{"id":"draft"}`)
+	edits := []DraftEdit{{Old: "before", New: "after"}, {Old: "after", New: ""}}
+	for _, tc := range []struct {
+		name, raw string
+		want      DraftArguments
+		failure   error
+	}{
+		{"complete", `{"design":"draft","goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Design: &design, Goal: goal}, nil},
+		{"complete-id", `{"id":"draft","design":"draft","goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Design: &design, Goal: goal}, nil},
+		{"empty-design", `{"id":"draft","design":""}`, DraftArguments{ID: "draft", Design: &empty}, nil},
+		{"edits", `{"id":"draft","edits":[{"old":"before","new":"after"},{"old":"after","new":""}]}`, DraftArguments{ID: "draft", Edits: edits}, nil},
+		{"goal-only", `{"goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Goal: goal}, nil},
+		{"both", `{"edits":[{"old":"before","new":"after"},{"old":"after","new":""}],"goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Edits: edits, Goal: goal}, nil},
+		{"id-only", `{"id":"draft"}`, DraftArguments{ID: "draft"}, nil},
+		{"save-error", `{"id":"draft"}`, DraftArguments{ID: "draft"}, errors.New("saved draft not found")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t, response(call("save_draft", tc.raw)), response(call("reply", `{"text":"continued"}`)))
+			recorder := &draftRecorder{out: "saved revision 2", err: tc.failure}
+			s.Role, s.Design = "designer", recorder
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Reply == nil || r.Reply.Text != "continued" || len(p.requests) != 2 {
+				t.Fatal(r, err)
+			}
+			if !reflect.DeepEqual(recorder.arguments, []DraftArguments{tc.want}) {
+				t.Fatalf("arguments = %#v, want %#v", recorder.arguments, tc.want)
+			}
+			want := recorder.out
+			if tc.failure != nil {
+				want = "tool_error: " + tc.failure.Error()
+			}
+			if out := skillOutput(t, p.requests[1].Items, "save_draft"); out != want {
+				t.Fatal(out)
+			}
+			for _, tool := range p.requests[0].Tools {
+				if tool.Name != "save_draft" {
+					continue
+				}
+				var schema struct {
+					Required   []string
+					Properties map[string]json.RawMessage
+				}
+				if err := json.Unmarshal(tool.Parameters, &schema); err != nil || len(schema.Required) != 0 || len(schema.Properties) != 4 {
+					t.Fatal(string(tool.Parameters), err)
+				}
+			}
+		})
+	}
+}
+
+func checkDraftArgumentErrors(t *testing.T) {
+	for _, raw := range []string{
+		`null`, `[]`, `{}`, `{} {}`, `{"id":"draft","extra":true}`,
+		`{"id":null}`, `{"id":"draft","design":null}`, `{"id":"draft","edits":null}`, `{"id":"draft","goal":null}`,
+		`{"id":""}`, `{"id":2}`, `{"id":"draft","design":2}`,
+		`{"id":"draft","goal":[]}`, `{"id":"draft","goal":"bad"}`, `{"goal":{}}`, `{"goal":{"id":null}}`,
+		`{"goal":{"id":2}}`, `{"goal":{"id":""}}`, `{"id":"other","goal":{"id":"draft"}}`,
+		`{"design":"draft"}`, `{"edits":[{"old":"old","new":"new"}]}`,
+		`{"id":"draft","design":"draft","edits":[{"old":"old","new":"new"}]}`,
+		`{"id":"draft","edits":[]}`, `{"id":"draft","edits":{}}`, `{"id":"draft","edits":[null]}`,
+		`{"id":"draft","edits":[{}]}`, `{"id":"draft","edits":[{"old":"old"}]}`,
+		`{"id":"draft","edits":[{"new":"new"}]}`, `{"id":"draft","edits":[{"old":"","new":"new"}]}`,
+		`{"id":"draft","edits":[{"old":null,"new":"new"}]}`, `{"id":"draft","edits":[{"old":"old","new":null}]}`,
+		`{"id":"draft","edits":[{"old":1,"new":"new"}]}`, `{"id":"draft","edits":[{"old":"old","new":false}]}`,
+		`{"id":"draft","edits":[{"old":"old","new":"new","extra":true}]}`,
+	} {
+		t.Run(raw, func(t *testing.T) {
+			s, p := testSpec(t, response(call("save_draft", raw)), response(call("reply", `{"text":"corrected"}`)))
+			recorder := &draftRecorder{}
+			s.Role, s.Design = "designer", recorder
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Reply == nil || r.Reply.Text != "corrected" || len(p.requests) != 2 || len(recorder.arguments) != 0 {
+				t.Fatal(r, err, recorder.arguments)
+			}
+			if out := skillOutput(t, p.requests[1].Items, "save_draft"); !strings.HasPrefix(out, "tool_error:") {
+				t.Fatal("invalid arguments reached save", out)
 			}
 		})
 	}

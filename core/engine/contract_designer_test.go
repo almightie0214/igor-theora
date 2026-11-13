@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -18,6 +19,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	t.Run("SaveDraftWidth", caseDesignDraftWidth)
+	t.Run("SaveDraftEdits", caseDesignDraftEdits)
 	t.Run("RelatedGoals", caseDesignRelatedGoals)
 	t.Run("RelatedGoalsErrors", caseDesignRelatedErrors)
 	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "failed", "incomplete"} {
@@ -98,6 +100,131 @@ func assertDesignProviderWait(t *testing.T, f *fixture, turn store.DesignTurn, a
 	}
 	if f.e.authPaused != auth || (!auth && (f.e.backoff == 0 || f.e.startAfter.IsZero())) {
 		t.Fatal("provider wait has wrong admission scope", f.e.authPaused, f.e.backoff, f.e.startAfter)
+	}
+}
+
+type draftEditCase struct {
+	name, scope, wantDesign, wantTitle, wantError string
+	args                                          map[string]any
+}
+
+func caseDesignDraftEdits(t *testing.T) {
+	changedGoal := draftGoal("sample")
+	changedGoal["title"] = "새 카드"
+	invalidGoal := draftGoal("sample")
+	invalidGoal["tasks"].([]any)[0].(map[string]any)["touches"] = []string{}
+	edit := func(old, next string) map[string]string { return map[string]string{"old": old, "new": next} }
+	for _, tc := range []draftEditCase{
+		{name: "edits only", args: map[string]any{"id": "sample", "edits": []any{edit("alpha α", "new α")}}, wantDesign: "new α\nbeta β"},
+		{name: "goal only", args: map[string]any{"goal": changedGoal}, wantTitle: "새 카드"},
+		{name: "edits and goal", args: map[string]any{"edits": []any{edit("alpha α", "new α")}, "goal": changedGoal}, wantDesign: "new α\nbeta β", wantTitle: "새 카드"},
+		{name: "sequential edits", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next"), edit("next α", "final α")}}, wantDesign: "final α\nbeta β"},
+		{name: "delete text", args: map[string]any{"id": "sample", "edits": []any{edit("alpha α\n", "")}}, wantDesign: "beta β"},
+		{name: "design only", args: map[string]any{"id": "sample", "design": "replacement"}, wantDesign: "replacement"},
+		{name: "empty design", args: map[string]any{"id": "sample", "design": ""}},
+		{name: "id only", args: map[string]any{"id": "sample"}},
+		{name: "target among two", scope: "two", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "target")}}, wantDesign: "target α\nbeta β"},
+		{name: "missing old", args: map[string]any{"id": "sample", "edits": []any{edit("absent", "next")}}, wantError: "edits[1].old"},
+		{name: "repeated old", args: map[string]any{"id": "sample", "edits": []any{edit("a", "next")}}, wantError: "found 3 matches"},
+		{name: "atomic edits", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next"), edit("absent", "bad")}}, wantError: "edits[2].old"},
+		{name: "invalid merged card", args: map[string]any{"edits": []any{edit("alpha", "next")}, "goal": invalidGoal}, wantError: "touches_required"},
+		{name: "goal cannot contain design", args: map[string]any{"id": "sample", "goal": map[string]any{"id": "sample", "design": "bad"}}, wantError: "goal must not contain design"},
+		{name: "new edits", scope: "none", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
+		{name: "new goal only", scope: "none", args: map[string]any{"goal": changedGoal}, wantError: "stored draft"},
+		{name: "new design only", scope: "none", args: map[string]any{"id": "sample", "design": "new"}, wantError: "stored draft"},
+		{name: "other chat is not a base", scope: "other chat", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
+		{name: "registered goal is not a base", scope: "registered", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
+	} {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) { checkDesignDraftEdit(t, tc) }))
+	}
+}
+
+func checkDesignDraftEdit(t *testing.T, tc draftEditCase) {
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "edit draft")
+	original := draftGoal("sample")
+	original["design"] = "alpha α\nbeta β"
+	seedDraftEditCase(t, f, turn, original, tc.scope)
+	before, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("save_draft", tc.args)), nil
+		}
+		out := ""
+		for _, item := range req.Items {
+			if item.Kind == "function_call_output" {
+				out = item.Output
+			}
+		}
+		if tc.wantError != "" {
+			if !strings.HasPrefix(out, "tool_error:") || !strings.Contains(out, tc.wantError) {
+				t.Errorf("expected tool error %q, got %q", tc.wantError, out)
+			}
+		} else if !strings.HasPrefix(out, "saved revision 2: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0") {
+			t.Errorf("unexpected save result %q", out)
+		}
+		return response(toolCall("reply", map[string]any{"text": "continued"})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, turn); row.Answer != "continued" || row.Error != "" {
+		t.Fatal("save result did not continue run", row)
+	}
+	after, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if tc.wantError != "" {
+		if briefJSON(after) != briefJSON(before) {
+			t.Fatal("failed save changed stored drafts", before, after)
+		}
+		return
+	}
+	if len(after) != len(before) {
+		t.Fatal("changed draft count", before, after)
+	}
+	for i, draft := range after {
+		if draft.ID != "sample" {
+			if briefJSON(draft) != briefJSON(before[i]) {
+				t.Fatal("changed another draft", draft)
+			}
+			continue
+		}
+		if tc.wantDesign != "" || tc.name == "empty design" {
+			original["design"] = tc.wantDesign
+		}
+		if tc.wantTitle != "" {
+			original["title"] = tc.wantTitle
+		}
+		var body map[string]any
+		designOK(t, json.Unmarshal(draft.Body, &body))
+		if draft.Revision != 2 || briefJSON(body) != briefJSON(original) {
+			t.Fatal("merged draft differs from complete save", draft.Revision, string(draft.Body), briefJSON(original))
+		}
+	}
+}
+
+func seedDraftEditCase(t *testing.T, f *fixture, turn store.DesignTurn, card map[string]any, scope string) {
+	switch scope {
+	case "none":
+		return
+	case "registered":
+		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
+		designOK(t, err)
+		designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
+	case "other chat":
+		chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
+		designOK(t, err)
+		_, err = seedIdleDesignDraft(t, f, chat, []byte(briefJSON(card)))
+		designOK(t, err)
+	default:
+		_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
+		designOK(t, err)
+		if scope == "two" {
+			other := draftGoal("other")
+			other["design"] = "alpha α\nbeta β"
+			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(other)), f.clock.Now())
+			designOK(t, err)
+		}
 	}
 }
 
