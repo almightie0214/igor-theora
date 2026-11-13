@@ -159,6 +159,71 @@ func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	return totals, nil
 }
 
+// ChatUsageRow preserves unknown token counts separately from provider-reported zeroes.
+type ChatUsageRow struct {
+	TurnID                                      int64
+	Kind, CreatedAt, State, Models              string
+	Requests, Input, Cached, CacheWrite, Output sql.NullInt64
+}
+
+const chatUsageSQL = `WITH RECURSIVE
+ turns AS (SELECT id,kind,created_at,answer,error,run_id FROM design_turns WHERE chat_id=?1),
+ turn_runs(turn_id,run_id) AS (
+  SELECT id,run_id FROM turns WHERE run_id IS NOT NULL
+  UNION
+  SELECT r.turn_id,json_extract(e.payload,'$.turn_prior_run') FROM turn_runs r
+  JOIN events e INDEXED BY events_run_kind ON e.run_id=r.run_id AND e.kind='note'
+  WHERE json_type(e.payload,'$.turn_prior_run')='integer'),
+ calls AS MATERIALIZED (
+  SELECT r.turn_id,u.* FROM turn_runs r JOIN usage u INDEXED BY usage_run ON u.run_id=r.run_id),
+ totals AS (
+  SELECT CASE WHEN kind='judge' THEN 0 ELSE turn_id END AS turn_id,
+   GROUP_CONCAT(DISTINCT COALESCE(provider||'/','')||COALESCE(model,'')) AS models,
+   COUNT(*) AS requests,SUM(input) AS input,SUM(cached_input) AS cached,
+   SUM(CASE WHEN cache_write_5m IS NOT NULL OR cache_write_1h IS NOT NULL
+    THEN COALESCE(cache_write_5m,0)+COALESCE(cache_write_1h,0) END) AS cache_write,SUM(output) AS output
+  FROM (SELECT * FROM calls ORDER BY provider,model) GROUP BY CASE WHEN kind='judge' THEN 0 ELSE turn_id END),
+ report AS (
+  SELECT t.id,CASE WHEN t.kind='' THEN 'chat' ELSE t.kind END AS kind,t.created_at,
+   CASE WHEN t.answer IS NOT NULL THEN '답함' WHEN t.error=?2 THEN '중단' WHEN t.error<>'' THEN '실패'
+    WHEN t.run_id IS NOT NULL THEN '중단' ELSE '대기' END AS state,
+   COALESCE(u.models,'') AS models,CASE WHEN t.run_id IS NOT NULL THEN COALESCE(u.requests,0) END AS requests,
+   u.input,u.cached,u.cache_write,u.output
+  FROM turns t LEFT JOIN totals u ON u.turn_id=t.id
+  UNION ALL SELECT 0,'judge','','',models,requests,input,cached,cache_write,output FROM totals WHERE turn_id=0)
+ SELECT r.* FROM design_chats c LEFT JOIN report r ON 1 WHERE c.id=?1 ORDER BY r.id=0,r.id`
+
+// ChatUsage follows only durable turn/run replacement links, never conversation restoration notes.
+func (s *Store) ChatUsage(ctx context.Context, chat int64) ([]ChatUsageRow, error) {
+	rows, err := s.db.QueryContext(ctx, chatUsageSQL, chat, DesignTurnStopped)
+	if err != nil {
+		return nil, fmt.Errorf("query chat usage: %w", err)
+	}
+	defer rows.Close()
+	var report []ChatUsageRow
+	found := false
+	for rows.Next() {
+		found = true
+		var id sql.NullInt64
+		var kind, at, state, models sql.NullString
+		var row ChatUsageRow
+		if err := rows.Scan(&id, &kind, &at, &state, &models, &row.Requests, &row.Input, &row.Cached, &row.CacheWrite, &row.Output); err != nil {
+			return nil, fmt.Errorf("read chat usage: %w", err)
+		}
+		if id.Valid {
+			row.TurnID, row.Kind, row.CreatedAt, row.State, row.Models = id.Int64, kind.String, at.String, state.String, models.String
+			report = append(report, row)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read chat usage rows: %w", err)
+	}
+	if !found {
+		return nil, sql.ErrNoRows
+	}
+	return report, nil
+}
+
 // One judge call is one usage row, so Requests counts calls and TypeSafe follows the provider column.
 type JudgeTotal struct {
 	Requests, InputTokens, OutputTokens int64

@@ -179,6 +179,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
 | `task reopen\|tell` | closed Task 다시 열기, Task 입력 저장 |
 | `status`·`log`·`usage`·`retro` | 상태·로그·`usage` 표 집계·회고 |
+| `usage chat <id>` | 대화의 턴별 사용량과 판정기·전체 합계(run 교체 연결 포함) |
+| `help` | 프로젝트 설정 없이 명령 목록·인자·하는 일 조회 |
 | `ui`·`window`·`gate`·`uicheck`·`version` | 콘솔, 창, gate 실행, UI 판정, 판본 |
 
 - Goal 입력은 모르는 키·중복 키를 거부한다. Task 필드: deps, touches(1–50), allowed ⊇ touches, brief, checks(≤8 argv). 등록은 한 트랜잭션이다.

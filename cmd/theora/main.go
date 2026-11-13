@@ -79,8 +79,13 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 	return code
 }
 
-func parseArguments(args []string, cwd string) (arguments, error) {
-	a := arguments{project: cwd, childArgs: append([]string{"--child"}, args...)}
+func parseArguments(args []string, cwd string) (a arguments, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%w; 명령 목록과 인자: theora help", err)
+		}
+	}()
+	a = arguments{project: cwd, childArgs: append([]string{"--child"}, args...)}
 	fs := flag.NewFlagSet("theora", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
@@ -129,17 +134,10 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <project add|project remove|project rename|project path|project list|login|logout|goal add|goal show|compare add|goal update|goal close|goal revert|goal stop|goal start|run|start|stop|status|log|task reopen|task tell|usage|retro metrics|retro attempts|ui|window|gate|uicheck|version>")
+		return a, errors.New("usage: theora <command>")
 	}
-	a.command, a.values = words[0], words[1:]
-	switch a.command {
-	case "goal", "task", "ui", "retro", "compare", "project":
-		if len(a.values) > 0 {
-			a.command += " " + a.values[0]
-			a.values = a.values[1:]
-		}
-	}
-	err := validateArguments(a, fs)
+	a.command, a.values = commandWords(words)
+	err = validateArguments(a, fs)
 	if !filepath.IsAbs(a.project) {
 		a.project = filepath.Join(cwd, a.project)
 	}
@@ -150,10 +148,8 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.project) == "" {
 		return errors.New("--project must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "project remove": {1, 1}, "project rename": {2, 2}, "project path": {2, 2}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal show": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal revert": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task reopen": {1, 1}, "task tell": {2, 2}, "gate": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "window": {0, 0}, "version": {0, 0}}
-	count, ok := counts[a.command]
-	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
-		return fmt.Errorf("invalid command or arguments for %q", a.command)
+	if err := validateCommandValues(a); err != nil {
+		return err
 	}
 	if p, ok := codex.ProviderByID(a.provider); !ok || !p.Login {
 		return errors.New("--provider must allow login")
@@ -253,12 +249,16 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if a.command == "retro attempts" {
 		return retroAttemptsCommand(ctx, a, cfg, out, time.Now())
 	}
-	if a.command == "usage" {
+	if a.command == "usage" || a.command == "usage chat" {
 		s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 		if err != nil {
 			return 1, err
 		}
-		err = usageOutput(ctx, s, a.values, out, cfg.Project.Path)
+		if a.command == "usage chat" {
+			err = usageChatOutput(ctx, s, a.values[0], out)
+		} else {
+			err = usageOutput(ctx, s, a.values, out, cfg.Project.Path)
+		}
 		err = errors.Join(err, s.Close())
 		return commandCode(err), err
 	}
@@ -271,6 +271,9 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 // These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
 func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logins ...func(context.Context, string) error) (int, bool, error) {
 	switch a.command {
+	case "help":
+		err := helpOutput(out)
+		return resultCode(err), true, err
 	case "login", "logout":
 		err := authenticate(ctx, a.command, a.provider, a.account, a.project, out, logins...)
 		return resultCode(err), true, err

@@ -244,6 +244,7 @@ func caseRefreshOutcomes(t *testing.T) {
 func TestCLICommands(t *testing.T) {
 	testHome(t)
 	t.Run("ArgumentsAndVersion", caseArgumentsAndVersion)
+	t.Run("HelpAndChatArguments", caseHelpAndChatArguments)
 	t.Run("RunControlFlags", caseRunControlFlags)
 	t.Run("GoalAddIsAllOrNothing", caseGoalAddIsAllOrNothing)
 	t.Run("GoalAddGateRunnable", caseGoalAddGateRunnable)
@@ -898,6 +899,7 @@ func TestUILifecycle(t *testing.T) {
 func TestUsageOutput(t *testing.T) {
 	testHome(t)
 	t.Run("UsageOutput", caseUsageOutput)
+	t.Run("ChatUsage", caseChatUsage)
 	t.Run("RetroMetricsCommand", caseRetroMetricsCommand)
 	t.Run("RetroAttemptsCommand", caseRetroAttemptsCommand)
 }

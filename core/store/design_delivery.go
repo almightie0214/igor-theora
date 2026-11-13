@@ -257,6 +257,10 @@ func claimDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, version
 	if err := writeDesignClaim(ctx, tx, d, at); err != nil {
 		return d, err
 	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload)
+ SELECT ?,?,'note',json_object('turn_prior_run',run_id) FROM design_turns WHERE id=? AND run_id IS NOT NULL AND run_id<>?`, run, timestamp(at), d.ID, run); err != nil {
+		return d, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='running',run_id=?,edit_version=edit_version+1 WHERE id=?`, run, d.ID); err != nil {
 		return d, err
 	}

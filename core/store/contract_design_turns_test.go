@@ -22,6 +22,7 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle)
 	t.Run("StoreDesignTurnAtomic", checkStoreDesignTurnAtomic)
 	t.Run("StoreDesignTurnUsage", checkStoreDesignTurnUsage)
+	t.Run("turn run replacement links", checkTurnRunReplacementLinks)
 	t.Run("bounded read statements", checkDesignTurnReadStatements)
 	t.Run("StoreDesignChatSnapshot", checkStoreDesignChatSnapshot)
 	t.Run("StoreDesignChatSnapshotErrors", checkStoreDesignChatSnapshotErrors)
@@ -30,6 +31,48 @@ func TestDesignTurns(t *testing.T) {
 	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
 	t.Run("reserved request prefixes", checkReservedDesignRequests)
 	t.Run("reserved choice and lookup", checkReservedDesignChoice)
+}
+
+func checkTurnRunReplacementLinks(t *testing.T) {
+	for _, kind := range []string{"", "review", "compact"} {
+		t.Run("kind="+kind, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := t.Context(), designAt()
+			chat, turn := newDesignChat(t, s, "question", at)
+			_, err := s.db.Exec(`UPDATE design_turns SET kind=? WHERE id=?`, kind, turn)
+			designError(t, err, nil)
+			var prior int64
+			for version := int64(0); version < 3; version++ {
+				run := fieldRun(t, s, designRunStage(kind), "", true)
+				claimed, err := s.ClaimDesignQueue(ctx, chat, turn, version, run, at)
+				designError(t, err, nil)
+				if claimed.RunID != run {
+					t.Fatal(claimed)
+				}
+				got := seqRows(t, s, fmt.Sprintf(`SELECT json_extract(payload,'$.turn_prior_run') FROM events WHERE run_id=%d AND kind='note' AND json_type(payload,'$.turn_prior_run') IS NOT NULL`, run))
+				want := ""
+				if prior != 0 {
+					want = fmt.Sprint(prior)
+				}
+				if got != want {
+					t.Fatalf("version %d link=%q want=%q", version, got, want)
+				}
+				designError(t, s.FinishRun(ctx, run, "interrupted", "interrupted", "null", at), nil)
+				prior = run
+			}
+			_, err = s.db.Exec(`CREATE TRIGGER reject_turn_link BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.turn_prior_run') IS NOT NULL BEGIN SELECT RAISE(ABORT,'link write failed'); END`)
+			designError(t, err, nil)
+			run := fieldRun(t, s, designRunStage(kind), "", true)
+			if _, err := s.ClaimDesignQueue(ctx, chat, turn, 3, run, at); err == nil || !strings.Contains(err.Error(), "link write failed") {
+				t.Fatal("link failure hidden", err)
+			}
+			d, err := s.DesignDeliveries(ctx, chat)
+			designError(t, err, nil)
+			if len(d) != 1 || d[0].RunID != prior || d[0].EditVersion != 3 {
+				t.Fatal("failed claim changed turn", d)
+			}
+		})
+	}
 }
 
 func checkDesignTurnReadStatements(t *testing.T) {

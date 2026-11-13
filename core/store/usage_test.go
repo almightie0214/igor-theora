@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 // One model or judge call is one usage row; stored columns are compared so a NULL stays
 // distinct from zero.
 func TestUsageRows(t *testing.T) {
+	t.Run("chat usage", checkChatUsage)
 	s := newStore(t)
 	ref := addTasks(t, s)
 	ctx := context.Background()
@@ -58,6 +61,96 @@ func TestUsageRows(t *testing.T) {
 	}, ","); got != want {
 		t.Fatalf("usage rows:\n%s\nwant:\n%s", got, want)
 	}
+}
+
+func checkChatUsage(t *testing.T) {
+	s, path := newExecutionStore(t)
+	ctx, at := t.Context(), designAt()
+	chat, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	designError(t, err, nil)
+	rows, err := s.ChatUsage(ctx, chat)
+	designError(t, err, nil)
+	if len(rows) != 0 {
+		t.Fatal("empty chat", rows)
+	}
+	_, err = s.ChatUsage(ctx, chat+100)
+	designError(t, err, sql.ErrNoRows)
+	runs := make([]int64, 5)
+	for i := range runs {
+		runs[i] = fieldRun(t, s, "design", "", true)
+		recordUsage(t, s, runs[i], Usage{Input: (i + 1) * 10, Output: i + 1}, at)
+	}
+	for i := 1; i <= 2; i++ {
+		designError(t, s.AppendEvent(ctx, runs[i], "note", fmt.Sprintf(`{"turn_prior_run":%d}`, runs[i-1]), at), nil)
+	}
+	designError(t, s.AppendEvent(ctx, runs[3], "note", fmt.Sprintf(`{"continued_from":%d}`, runs[4]), at), nil)
+	designError(t, s.AppendEvent(ctx, runs[2], "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"CacheWrite5m":3,"CacheWrite1h":4,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}},"Tried":[{"Provider":"codex","Model":"tried"}]}`, at.Add(time.Hour)), nil)
+	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: runs[0], Provider: "codex", Model: "judge", Input: 7, Output: 2}), nil)
+	// An unrelated child owned by this run must not be counted by owner_run.
+	_, err = s.db.Exec(`INSERT INTO usage(at,kind,run_id,owner_run,input,goal_id,task_id,stage) VALUES(?,'judge',?,?,999,'','','')`, timestamp(at), fieldRun(t, s, "design", "", true), runs[2])
+	designError(t, err, nil)
+	for _, turn := range []struct {
+		kind, answer, failure string
+		run                   any
+	}{{"", "answered", "", runs[2]}, {"review", "", "failed", runs[3]}, {"revise", "", DesignTurnStopped, runs[4]}, {"compact", "", "", nil}, {"", "task answer", "", nil}} {
+		var answer any
+		if turn.answer != "" {
+			answer = turn.answer
+		}
+		_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,text,kind,created_at,answer,error,run_id) VALUES(?,'question',?,?,?,?,?)`, chat, turn.kind, timestamp(at), answer, turn.failure, turn.run)
+		designError(t, err, nil)
+	}
+	statements := wrapWriterWait(t, s, path, nil, nil)
+	rows, err = s.ChatUsage(ctx, chat)
+	designError(t, err, nil)
+	if *statements != 1 || len(rows) != 6 {
+		t.Fatalf("statements=%d rows=%+v", *statements, rows)
+	}
+	checkChatUsageRows(t, rows)
+	if rows[0].CreatedAt != timestamp(at) || !strings.Contains(rows[0].Models, "claude/refresh") || !strings.Contains(rows[0].Models, "codex/tried") {
+		t.Fatal(rows[0])
+	}
+	checkChatUsagePlan(t, s, chat)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = s.ChatUsage(canceled, chat)
+	designError(t, err, context.Canceled)
+	_, err = s.db.Exec(`DROP TABLE usage`)
+	designError(t, err, nil)
+	if _, err := s.ChatUsage(ctx, chat); err == nil {
+		t.Fatal("query failure hidden")
+	}
+}
+
+func checkChatUsageRows(t *testing.T, rows []ChatUsageRow) {
+	for i, want := range []struct {
+		kind, state string
+		counts      []int64
+	}{{"chat", "답함", []int64{5, 60, 0, 7, 6}}, {"review", "실패", []int64{1, 40, 0, -1, 4}}, {"revise", "중단", []int64{1, 50, 0, -1, 5}}, {"compact", "대기", []int64{-1, -1, -1, -1, -1}}, {"chat", "답함", []int64{-1, -1, -1, -1, -1}}, {"judge", "", []int64{1, 7, -1, -1, 2}}} {
+		row := rows[i]
+		if row.Kind != want.kind || row.State != want.state {
+			t.Fatal(i, row)
+		}
+		got := []sql.NullInt64{row.Requests, row.Input, row.Cached, row.CacheWrite, row.Output}
+		for j, value := range want.counts {
+			if got[j] != (sql.NullInt64{Int64: max(value, 0), Valid: value >= 0}) {
+				t.Fatalf("row %d column %d: %+v want %d", i, j, got[j], value)
+			}
+		}
+	}
+}
+
+func checkChatUsagePlan(t *testing.T, s *Store, chat int64) {
+	plan := humanQuestionPlan(t, s.db, chatUsageSQL, chat, DesignTurnStopped)
+	for _, index := range []string{"events_run_kind (run_id=? AND kind=?)", "usage_run (run_id=?)"} {
+		if !strings.Contains(plan, index) {
+			t.Fatal(index, plan)
+		}
+	}
+	if strings.Contains(plan, "SCAN e ") || strings.Contains(plan, "SCAN usage") {
+		t.Fatal("unbounded history scan", plan)
+	}
+	t.Log(plan)
 }
 
 func usageStored(t *testing.T, s *Store) string {
