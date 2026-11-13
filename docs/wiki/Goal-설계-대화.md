@@ -44,6 +44,32 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 - 결정 카드(질문 1–4개, 추천 포함)는 답을 원자적으로 저장한다(`core/store/design_choices.go`). 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
 - 진행 표시는 `/api/design/stream/<chat>` SSE이다([[콘솔]]).
 
+## 초안은 한 번만 싣고 바뀐 부분만 저장한다
+
+초안 만들기가 길어지면 같은 글이 대화에 여러 번 쌓이고 저장마다 전문을 다시 쓰는 비용이 컸다. 이를 줄이는 세 가지 규칙이 현재 코드에 있다. 줄어든 실제 양과 화면 검수는 착륙 뒤 운영 관찰 몫이며 이 위키가 확인한 사실이 아니다.
+
+### 이어지는 턴에는 대화에 없는 것만 붙인다
+
+- `designMessage`(`core/engine/designer_packet.go`)는 이어지는 턴(`continuing`)에서 복원된 대화(`spec.Prior.Items`)를 `designLiveGoals`(`core/engine/design_goal_context.go`)에 넘긴다. 새로 시작하는 턴(`designPacket`)에는 복원된 대화가 없어 전부 붙는다. 설계 검토 입력도 매번 새 요청이라 전부 붙는다.
+- 초안(`designDrafts`): 머리 줄 `## <id> revision <n>` 아래 본문을 `designBodyUnchanged`("본문은 앞에 실린 그대로다") 한 줄로 바꾸는 조건은 둘 중 하나다. (가) `designPriorContains`: 붙이려는 블록 글이 복원된 대화의 사용자 메시지에 글자 그대로 있다. (나) `designPriorSaved`: 복원된 대화의 `save_draft` 호출 가운데 `design`과 `goal`을 모두 가진 것으로 `designDraftCard`가 만든 카드가 저장본과 바이트가 같다. 부분 저장(`edits`) 호출은 (나)에 해당하지 않으므로 그 다음 턴에는 합쳐진 새 판이 한 번 붙고 이후는 (가)가 된다.
+- 관련 Goal(`designGoalContext`): `Candidate … related_goals […]` 줄은 항상 쓰고, Goal마다 `writeDesignGoal`이 만든 카드 글이 복원된 대화에 있으면 `G-<n> <id> (<제목>)` 머리와 같은 한 줄 표시만 쓴다. Task 상태가 바뀌면 글이 달라져 다시 붙는다.
+- 판정 근거는 내용 일치뿐이다. "대화가 가진 판본"을 따로 적은 기록을 두지 않는다. 압축·재시작으로 그 메시지나 호출이 복원에서 빠지면 다시 붙는다. `# Goals` 한 줄 목록은 매번 붙는다.
+- 대화 안에 이미 쌓인 사본을 지우지는 않는다. 그 흐름이 끝날 때까지 남는다.
+
+### `save_draft`는 바뀐 부분만 받을 수 있다
+
+- 인자는 `id`, `design`, `edits`, `goal`이며 필수 인자가 없다(`core/agent/designer.go`의 `DraftArguments`, `parseDraftArguments`). 생략은 키가 없는 것이고 `null`은 오류다. `edits`는 1개 이상의 `{old, new}` 목록이고 `old`는 비어 있을 수 없으며 `design`과 함께 올 수 없다. `goal`이 없으면 `id`가 필수이고 `goal`이 있으면 그 id와 같아야 한다. provider가 도구 schema를 강제하지 않으므로 이 검증은 엔진 쪽에서 한다(`designerSchemas`는 설명용).
+- 합치기는 `designActions.SaveDraft`와 `mergeDraft`(`core/engine/design_draft_save.go`)가 한다. 대상은 이 대화의 같은 id 초안(`DesignDrafts`)이고 다른 대화의 초안이나 등록된 Goal을 대신 쓰지 않는다. `edits`는 저장된 본문에 순서대로 적용하며 각 `old`가 적용 시점에 정확히 한 번 있어야 한다(`edit_file`과 같은 규칙). 저장된 초안 없이 생략한 부분이 있으면 오류다.
+- 합친 뒤는 전문 저장과 같은 경로다: `designDraftCard`, `graph.ParseGoalSpec`, `designWarnings`, `SaveDesignTurnDraft`, 결과 글 `saved revision <n>: …`. 오류는 `tool_error`로 돌려주고 저장하지 않으며 run은 이어진다.
+- 지침은 `roles/designer/tools.md`와 `roles/designer/skills/draft.md`("Save the draft")다: 새 초안은 전문, 고칠 때는 `edits`와 필요하면 `goal`만 보낸다.
+
+### Task 명세는 카드의 `spec`에만 둔다
+
+- 설계 본문의 Task 절은 `width:` 줄 아래 Task마다 한 줄(id·제목·예상 줄 수·부족 번호·deps와 그 계약)만 둔다. 읽을 절·완료 조건 테스트와 동작은 카드의 Task `spec`에 한 번만 적고, 경로와 검사는 카드의 `allowed`·`touches`·`checks`, brief는 `brief` 필드가 정본이다(`roles/designer/skills/draft.md`). 이유는 엔진이 Task `spec`만 따로 읽는 곳이 여럿이어서(관련 규칙 고르기·판정 입력·교훈·관련 Goal 문맥·Goal review 입력) `spec`을 본문 참조로 줄이면 내용을 잃기 때문이다.
+- 본문에서 명세가 빠지므로 사람은 초안 패널의 Task 탭에서 읽는다. `draftPanel`(`cmd/theora/console/design.js.d/00-templates.js`)은 `design-tasks` 표 아래에 `spec`이 있는 Task마다 `<details class="design-task-spec">`를 초안 순서로 그린다. 머리는 `id · 제목`이고 본문은 `spec`을 Markdown으로 그린다. 닫힌 머리는 한 줄 말줄임, 열면 줄바꿈, 터치에서 높이 44다(`cmd/theora/console/console.css.d/38-design.css`, `52-touch.css`, 규칙은 `docs/core/ui-design-standard.md`의 대화 절). 표 열과 정렬은 그대로다 → [[콘솔]].
+- "Task 단락"을 가리키던 지침은 새 자리로 고쳤다: `roles/designer/skills/sketch-review.md`, `roles/designer/agent.md`, `roles/designer/theora.md`, `docs/core/OPERATOR-BRIEF.md`. 이미 저장·등록된 초안과 Goal의 본문·spec은 고쳐 쓰지 않으며 새로 쓰거나 고치는 초안부터 따른다.
+- 테스트 자리: `core/engine/contract_designer_test.go`와 `core/engine/contract_designer_turn_continue_test.go`(이어지는 턴), `core/agent/contract_design_steer_test.go`(저장 인자), `cmd/theora/console/console_table_views_test.mjs`(Task 탭).
+
 ## 설계자가 위키를 읽는다
 
 설계자 계약(`roles/designer/agent.md`)은 `docs/wiki/index.md`가 있으면 먼저 읽고 링크를 따라 현재 작업에 관련된 페이지를 읽으라고 한다. 위키가 코드보다 늦을 수 있으므로 서로 다르면 코드가 맞다. 그래서 이 위키의 설명은 코드 경로와 식별자를 명시해 독자가 바로 확인할 수 있게 쓴다 → [[위키-파이프라인]].
