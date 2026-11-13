@@ -59,15 +59,17 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	}
 	files = designHistoryFiles(files, history, turn.ID)
 	heading := "#"
+	var prior []codex.Item
 	if continuing {
 		heading = "##"
 		files = designHistoryFiles(files, nil, turn.ID)
+		prior = spec.Prior.Items
 	}
 	if err := writeDesignContext(&out, chat, history, turn.ID, chain, continuing, name); err != nil {
 		return "", nil, err
 	}
 	out.WriteString(taskQuestionAnswers(designTurns(turns)))
-	if err := e.designLiveGoals(ctx, &out, drafts, heading); err != nil {
+	if err := e.designLiveGoals(ctx, &out, drafts, heading, prior); err != nil {
 		return "", nil, err
 	}
 	if !continuing || memory != "" {
@@ -151,10 +153,47 @@ func (e *Engine) designBase(ctx context.Context) string {
 	return fmt.Sprintf("%.12s, 미커밋 변경 %d건", head, count)
 }
 
-func designDrafts(drafts []store.DesignDraft) string {
+const designBodyUnchanged = "본문은 앞에 실린 그대로다\n"
+
+func designPriorContains(prior []codex.Item, block string) bool {
+	for _, item := range prior {
+		if item.Kind == "message" && item.Role == "user" && strings.Contains(item.Text, block) {
+			return true
+		}
+	}
+	return false
+}
+
+func designPriorSaved(prior []codex.Item, body []byte) bool {
+	for _, item := range prior {
+		if item.Kind != "function_call" || item.Name != "save_draft" {
+			continue
+		}
+		var args struct {
+			Design *string         `json:"design"`
+			Goal   json.RawMessage `json:"goal"`
+		}
+		if json.Unmarshal([]byte(item.Arguments), &args) != nil || args.Design == nil || len(args.Goal) == 0 {
+			continue
+		}
+		card, err := designDraftCard(*args.Design, args.Goal)
+		if err == nil && string(card) == string(body) {
+			return true
+		}
+	}
+	return false
+}
+
+func designDrafts(drafts []store.DesignDraft, prior []codex.Item) string {
 	var out strings.Builder
 	for _, draft := range drafts {
-		fmt.Fprintf(&out, "## %s revision %d\n%s\n", draft.ID, draft.Revision, draft.Body)
+		header := fmt.Sprintf("## %s revision %d\n", draft.ID, draft.Revision)
+		block := header + string(draft.Body) + "\n"
+		if designPriorContains(prior, block) || designPriorSaved(prior, draft.Body) {
+			out.WriteString(header + designBodyUnchanged)
+		} else {
+			out.WriteString(block)
+		}
 	}
 	if len(drafts) == 0 {
 		return "아직 없음\n"

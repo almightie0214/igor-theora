@@ -24,6 +24,8 @@ func TestDesignConversation(t *testing.T) {
 		{"DesignerStopOnlyThatChat", caseDesignerStopOnlyThatChat},
 		{"DesignerDeletedChat", caseDesignerDeletedChat},
 		{"DesignerContinuesTurn", caseDesignerContinuesTurn},
+		{"DraftCarry", checkDesignDraftCarry},
+		{"DraftCompaction", checkDesignDraftCompaction},
 		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
 		{"DesignerChoiceFiles", caseDesignerChoiceFiles},
 		{"DesignerContinuesPriorTurn", caseDesignerContinuesPriorTurn},

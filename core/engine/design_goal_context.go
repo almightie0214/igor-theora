@@ -7,12 +7,13 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Omission inherits only the registered card with the same id, never another draft.
-func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, body []byte) error {
+func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, body []byte, prior ...codex.Item) error {
 	candidate, _, _, err := graph.ParseGoalSpec(body)
 	if err != nil {
 		return fmt.Errorf("read related goal candidate: %w", err)
@@ -34,7 +35,13 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 		if err != nil {
 			return fmt.Errorf("read related Goal %s: %w", id, err)
 		}
-		writeDesignGoal(out, goal, tasks, edges)
+		var block strings.Builder
+		writeDesignGoal(&block, goal, tasks, edges)
+		if designPriorContains(prior, block.String()) {
+			fmt.Fprintf(out, "\nG-%d %s (%s)\n%s", goal.Seq, goal.ID, goal.Title, designBodyUnchanged)
+		} else {
+			out.WriteString(block.String())
+		}
 	}
 	return nil
 }
@@ -65,7 +72,7 @@ func designTaskDeps(task graph.Task, edges []graph.Edge) []string {
 	return deps
 }
 
-func (e *Engine) designLiveGoals(ctx context.Context, out *strings.Builder, drafts []store.DesignDraft, heading string) error {
+func (e *Engine) designLiveGoals(ctx context.Context, out *strings.Builder, drafts []store.DesignDraft, heading string, prior []codex.Item) error {
 	var candidates []store.DesignDraft
 	for _, draft := range drafts {
 		if draft.Revision != draft.RegisteredRevision {
@@ -73,10 +80,10 @@ func (e *Engine) designLiveGoals(ctx context.Context, out *strings.Builder, draf
 		}
 	}
 	out.WriteString("\n" + heading + " Draft\n")
-	out.WriteString(designDrafts(candidates))
+	out.WriteString(designDrafts(candidates, prior))
 	for _, draft := range candidates {
 		fmt.Fprintf(out, "\n%s Related goals (%s revision %d)\n", heading, draft.ID, draft.Revision)
-		if err := e.designGoalContext(ctx, out, draft.Body); err != nil {
+		if err := e.designGoalContext(ctx, out, draft.Body, prior...); err != nil {
 			return err
 		}
 	}

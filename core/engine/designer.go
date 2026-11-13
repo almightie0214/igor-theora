@@ -447,24 +447,28 @@ type designActions struct {
 	chat, turn int64
 }
 
-func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, error) {
+func designDraftCard(design string, raw json.RawMessage) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, exists := fields["design"]; exists {
-		return "", &graph.SpecError{Rule: "design", Path: "$.design", Detail: "goal must not contain design"}
+		return nil, &graph.SpecError{Rule: "design", Path: "$.design", Detail: "goal must not contain design"}
 	}
 	// Validate the original object too, before map encoding could hide duplicate keys.
 	if _, _, _, err := graph.ParseGoalSpec(raw); err != nil {
-		return "", err
+		return nil, err
 	}
 	data, err := json.Marshal(design)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	fields["design"] = data
-	card, err := json.Marshal(fields)
+	return json.Marshal(fields)
+}
+
+func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, error) {
+	card, err := designDraftCard(design, raw)
 	if err != nil {
 		return "", err
 	}

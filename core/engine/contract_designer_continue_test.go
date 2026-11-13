@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -57,7 +58,10 @@ func bubblecaseDesignerContinuesTurn(t *testing.T) {
 	if message.Role != "user" || !strings.HasPrefix(message.Text, "# Turn\n") {
 		t.Fatal(message)
 	}
-	requireText(t, message.Text, "네 이름: Theora\n", "current draft 原文", "## Draft\n## draft revision 1", "\n## Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
+	requireText(t, message.Text, "네 이름: Theora\n", "## Draft\n## draft revision 1\n본문은 앞에 실린 그대로다", "\n## Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
+	if strings.Contains(message.Text, "current draft 原文") {
+		t.Fatal("full save was attached again", message.Text)
+	}
 	if strings.Contains(message.Text, `"function_call"`) || strings.Contains(message.Text, "function_call_output") || strings.Contains(message.Text, store.DesignSteeredText) {
 		t.Fatal("an earlier tool call, result or notice entered the packet", message.Text)
 	}
@@ -404,5 +408,240 @@ func bubblecheckDesignReviseCarry(t *testing.T) {
 	}
 	if row := readDesignTurn(t, f, pending[0]); row.Answer != "revised answer" || row.Error != "" {
 		t.Fatal(row)
+	}
+}
+
+func checkDesignDraftCarry(t *testing.T) {
+	for _, mode := range []string{"attached", "full save", "changed", "missing design", "missing goal", "unanswered", "removed", "assistant block", "failed compaction", "fresh"} {
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignDraftCarried(t, mode) }))
+	}
+}
+
+func startDraftCarry(t *testing.T, f *fixture, mode string) (store.DesignTurn, codex.Request, chan codex.Request) {
+	first := queueDesign(t, f, 0, "prepare draft")
+	goal := draftGoal("draft")
+	if mode == "failed compaction" {
+		seedDesignRelated(t, f, "sample")
+		goal["related_goals"] = []string{"done-src", "closed-src"}
+	}
+	attached := mode == "attached" || mode == "assistant block" || mode == "failed compaction"
+	const body = "draft body 原文"
+	if attached {
+		goal["design"] = body
+		_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(goal)), f.clock.Now())
+		designOK(t, err)
+	}
+	requests := make(chan codex.Request, 3)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		if n == 0 && !attached {
+			r := response(toolCall("save_draft", map[string]any{"design": body, "goal": goal}))
+			r.Provider, r.Model = req.Provider, req.Model
+			return r, nil
+		}
+		return designAnswer(req, "saved"), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	last := awaitSignal(t, f.waitCtx, requests)
+	if !attached {
+		last = awaitSignal(t, f.waitCtx, requests)
+	}
+	return first, last, requests
+}
+
+func checkDesignDraftCarried(t *testing.T, mode string) {
+	f := newDesignFixture(t, nil)
+	first, last, requests := startDraftCarry(t, f, mode)
+	appendDesignSnapshot(t, f, first, last, mode)
+	next := queueDesign(t, f, first.ChatID, "continue")
+	want := "draft body 原文"
+	if mode == "changed" {
+		card := draftGoal("draft")
+		want = "changed draft body"
+		card["design"] = want
+		_, err := f.db.SaveDesignTurnDraft(f.ctx, next.ChatID, next.ID, []byte(briefJSON(card)), f.clock.Now())
+		designOK(t, err)
+	}
+	if mode == "fresh" {
+		designOK(t, f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now()))
+	}
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, requests)
+	text := req.Items[len(req.Items)-1].Text
+	omitted := mode == "attached" || mode == "full save" || mode == "failed compaction"
+	if strings.Contains(text, want) == omitted {
+		t.Fatal("draft content does not match restored conversation", mode, text)
+	}
+	requireText(t, text, "## draft revision", "Candidate draft; related_goals [", "Goals\n")
+	if mode == "failed compaction" {
+		requireText(t, text, "Candidate draft; related_goals [done-src, closed-src]")
+		checkDesignRelatedOmitted(t, f, text, "done-src", "closed-src")
+	}
+	if omitted {
+		requireText(t, text, "## draft revision 1\n본문은 앞에 실린 그대로다")
+	}
+	chain := designChainAt(t, f, next)
+	if (chain.Prior == 0) != (mode == "fresh") {
+		t.Fatal("unexpected fresh/continued boundary", mode, chain)
+	}
+	third := queueDesign(t, f, first.ChatID, "continue again")
+	f.tick()
+	finishDesigner(t, f)
+	req = awaitSignal(t, f.waitCtx, requests)
+	text = req.Items[len(req.Items)-1].Text
+	if strings.Contains(text, want) {
+		t.Fatal("once attached, draft was repeated", text)
+	}
+	requireText(t, text, "본문은 앞에 실린 그대로다")
+	if row := readDesignTurn(t, f, third); row.Answer != "saved" || row.Error != "" {
+		t.Fatal(row)
+	}
+}
+
+// Store a last-request boundary to vary exactly what restoration carries, not a separate seen-version record.
+func appendDesignSnapshot(t *testing.T, f *fixture, turn store.DesignTurn, req codex.Request, mode string) {
+	run := readDesignTurn(t, f, turn).RunID
+	r := response()
+	r.Provider, r.Model = "codex", "designer"
+	switch mode {
+	case "missing design", "missing goal", "unanswered", "removed", "assistant block":
+		prior, _, err := conversationFromEvents(designRunEvents(t, f, turn))
+		designOK(t, err)
+		req.Items = draftCarrySnapshot(t, prior.Items, mode)
+	case "failed compaction":
+		// A failed auxiliary request is not the main conversation snapshot.
+		req = agent.ChatCheckpointRequest(agent.Spec{}, nil, "old conversation")
+		r = codex.Response{Status: "failed", Error: "summary failed"}
+	default:
+		return
+	}
+	designOK(t, f.db.AppendEvent(f.ctx, run, agent.ModelRequest, briefJSON(req), f.clock.Now()))
+	designOK(t, f.db.AppendEvent(f.ctx, run, agent.ModelResponse, briefJSON(r), f.clock.Now()))
+}
+
+func draftCarrySnapshot(t *testing.T, items []codex.Item, mode string) []codex.Item {
+	var kept []codex.Item
+	for _, item := range items {
+		if mode == "removed" && item.Kind == "function_call" && item.Name == "save_draft" {
+			continue
+		}
+		if (mode == "removed" || mode == "unanswered") && item.Kind == "function_call_output" && item.CallID == "save_draft" {
+			continue
+		}
+		if item.Kind == "function_call" && item.Name == "save_draft" && strings.HasPrefix(mode, "missing ") {
+			var args map[string]json.RawMessage
+			designOK(t, json.Unmarshal([]byte(item.Arguments), &args))
+			delete(args, strings.TrimPrefix(mode, "missing "))
+			item.Arguments = briefJSON(args)
+		}
+		if mode == "assistant block" && item.Kind == "message" && item.Role == "user" {
+			item.Role = "assistant"
+		}
+		kept = append(kept, item)
+	}
+	return kept
+}
+
+func checkDesignDraftCompaction(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprintf("restart=%t", restart), fixtureBubble(func(t *testing.T) {
+			checkDesignDraftCompacted(t, restart)
+		}))
+	}
+}
+
+func checkDesignDraftCompacted(t *testing.T, restart bool) {
+	f := newDesignFixture(t, nil)
+	seedDesignRelated(t, f, "sample")
+	first := queueDesign(t, f, 0, "start without draft")
+	requests := make(chan codex.Request, 8)
+	entered := make(chan struct{})
+	f.write("small.txt", "small result")
+	compacted := false
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if agent.CheckpointRequest(req) {
+			compacted = true
+			requireText(t, req.Items[0].Text, "draft content before compaction", "responsibility-done-src", "responsibility-closed-src")
+			return chatDeltaResponse(chatDelta), nil
+		}
+		if n == 3 {
+			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: req.Provider, Model: req.Model, ContextTokens: 40000}
+		}
+		requests <- req
+		if n == 2 {
+			r := response(toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, "small.txt")}))
+			r.Provider, r.Model, r.Usage.Input = req.Provider, req.Model, 20000
+			return r, nil
+		}
+		if restart && compacted {
+			close(entered)
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		}
+		text := "answer"
+		if n == 1 {
+			text = strings.Repeat("old answer ", 2000)
+		}
+		r := response(codex.Item{Kind: "message", Role: "assistant", Text: text})
+		r.Provider, r.Model = req.Provider, req.Model
+		return r, nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	awaitSignal(t, f.waitCtx, requests)
+	second := queueDesign(t, f, first.ChatID, "attach draft once")
+	card := draftGoal("draft")
+	card["design"] = "draft content before compaction"
+	card["related_goals"] = []string{"done-src", "closed-src"}
+	_, err := f.db.SaveDesignTurnDraft(f.ctx, second.ChatID, second.ID, []byte(briefJSON(card)), f.clock.Now())
+	designOK(t, err)
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, requests)
+	requireText(t, req.Items[len(req.Items)-1].Text, "draft content before compaction", "responsibility-done-src", "responsibility-closed-src")
+	third := queueDesign(t, f, first.ChatID, "compact during this turn")
+	f.tick()
+	if restart {
+		awaitSignal(t, f.waitCtx, entered)
+		f.e.designers[first.ChatID].cancel()
+	}
+	finishDesigner(t, f)
+	awaitSignal(t, f.waitCtx, requests)
+	after := awaitSignal(t, f.waitCtx, requests)
+	if !compacted || strings.Contains(requestText(after), "draft content before compaction") || strings.Contains(requestText(after), "responsibility-done-src") {
+		t.Fatalf("run compaction must remove the full draft and related blocks: compacted=%t items=%d; turn=%+v", compacted, len(after.Items), readDesignTurn(t, f, third))
+	}
+	requireText(t, requestText(after), "# Checkpoint")
+	if restart {
+		reopenDesignQueue(t, f)
+		f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			requests <- req
+			return designAnswer(req, "resumed"), nil
+		})
+		f.tick()
+		finishDesigner(t, f)
+		req = awaitSignal(t, f.waitCtx, requests)
+		requireText(t, req.Items[len(req.Items)-1].Text, "# Restart")
+		if strings.Contains(req.Items[len(req.Items)-1].Text, "## Draft") {
+			t.Fatal("restart message changed", req.Items)
+		}
+	}
+	if row := readDesignTurn(t, f, third); row.Answer == "" || row.Error != "" {
+		t.Fatal(row)
+	}
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return designAnswer(req, "continued"), nil
+	})
+	next := queueDesign(t, f, first.ChatID, "after compaction")
+	f.tick()
+	finishDesigner(t, f)
+	req = awaitSignal(t, f.waitCtx, requests)
+	text := req.Items[len(req.Items)-1].Text
+	requireText(t, text, "# Turn", "## draft revision 1", "draft content before compaction", "Candidate draft; related_goals [done-src, closed-src]", "responsibility-done-src", "responsibility-closed-src")
+	if chain := designChainAt(t, f, next); chain.Start != designChainAt(t, f, first).Start || chain.Prior == 0 {
+		t.Fatal("compaction lost the chat chain", chain)
 	}
 }

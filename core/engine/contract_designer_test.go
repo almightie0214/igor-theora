@@ -384,8 +384,22 @@ func checkDesignRelatedSection(t *testing.T, f *fixture, section string, ids ...
 	}
 }
 
+func checkDesignRelatedOmitted(t *testing.T, f *fixture, section string, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		goal, err := f.db.Goal(f.ctx, id)
+		designOK(t, err)
+		requireText(t, section, fmt.Sprintf("G-%d %s (%s)\n본문은 앞에 실린 그대로다", goal.Seq, id, goal.Title))
+		for _, absent := range []string{"summary: summary-" + id, "responsibility-" + id, "Task " + id + "/", "supply-contract-" + id, "consume-contract-" + id} {
+			if strings.Contains(section, absent) {
+				t.Errorf("unchanged Goal %s was attached again: %s", id, section)
+			}
+		}
+	}
+}
+
 func caseDesignRelatedGoals(t *testing.T) {
-	for index, name := range []string{"omitted", "changed", "cleared", "omitted again"} {
+	for index, name := range []string{"omitted", "changed", "cleared", "omitted again", "task status changed"} {
 		testBody := func(t *testing.T) {
 			checkDesignRelatedGoalsThrough(t, index)
 		}
@@ -420,8 +434,13 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 		{"changed", []string{"active-src"}, []string{"active-src"}},
 		{"cleared", []string{}, nil},
 		{"omitted again", nil, []string{"done-src", "closed-src"}},
+		{"task status changed", nil, []string{"done-src", "closed-src"}},
 	} {
 		func() {
+			if row.name == "task status changed" {
+				executionSQL(t, f, "UPDATE tasks SET status='pending',blocked_reason='' WHERE goal_id='closed-src' AND id='supply'")
+				before = designWorkSnapshot(t, f)
+			}
 			card := draftGoal("sample")
 			if row.ids != nil {
 				card["related_goals"] = row.ids
@@ -440,7 +459,19 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 			req := awaitSignal(t, f.waitCtx, requests)
 			text := req.Items[len(req.Items)-1].Text
 			requireText(t, text, fmt.Sprintf("## sample revision %d\n%s\n", revision, briefJSON(card)))
-			checkDesignRelatedSection(t, f, designRelatedSection(text, "sample"), row.want...)
+			section := designRelatedSection(text, "sample")
+			requireText(t, section, "related_goals ["+strings.Join(row.want, ", ")+"]")
+			switch row.name {
+			case "omitted again":
+				checkDesignRelatedOmitted(t, f, section, row.want...)
+			case "task status changed":
+				checkDesignRelatedOmitted(t, f, section, "done-src")
+				requireText(t, section, "summary: summary-closed-src", "responsibility-closed-src",
+					"Task closed-src/supply pending", "supply-contract-closed-src", "consume-contract-closed-src",
+					"blocked_reason: closed: user choice", "deps [closed-src/supply, done-src/supply]")
+			default:
+				checkDesignRelatedSection(t, f, section, row.want...)
+			}
 			if i == 0 {
 				requireText(t, text, "# Related goals", "Candidate other-draft; related_goals [unrelated]")
 				if chain := designChainAt(t, f, turn); chain.Prior != 0 {
