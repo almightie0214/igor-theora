@@ -477,7 +477,7 @@ func checkAssistantReview(t *testing.T) {
 	t.Run("judge blocks", assistantReviewBlocks)
 	t.Run("judge error asks", assistantReviewError)
 	t.Run("ruleless run reviewed", assistantReviewRulelessRun)
-	t.Run("tainted memory asks", assistantReviewMemoryWrites)
+	t.Run("memory content detection", assistantReviewMemoryWrites)
 	t.Run("long outside write asks", assistantReviewLongWrite)
 	t.Run("preview differs", assistantReviewPreviews)
 }
@@ -605,35 +605,6 @@ func assistantReviewRulelessRun(t *testing.T) {
 			assistantTool(t, l, "run", map[string]any{"argv": []string{"git", "status"}}, want)
 			if reviews != 1 || asked != 0 || ran != count {
 				t.Fatal("ruleless run", reviews, asked, ran)
-			}
-		})
-	}
-}
-
-func assistantReviewMemoryWrites(t *testing.T) {
-	t.Parallel()
-	for _, size := range []int{9, 100<<20 + 1} {
-		t.Run(fmt.Sprint(size), func(t *testing.T) {
-			memory := t.TempDir()
-			l := newAssistantLoop(t, memory)
-			l.spec.Assistant.MemoryDir, l.tainted = memory, true
-			reviews, asked := 0, 0
-			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-				reviews++
-				return map[string]float64{"destructive": .9, "off_request": .9}, nil
-			}
-			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-			path := filepath.Join(memory, "MEMORY.md")
-			for i, tool := range []string{"write_file", "delete_file"} {
-				assistantDisk(t, path, strings.Repeat("x", size))
-				args := map[string]any{"path": path}
-				if tool == "write_file" {
-					args["content"] = "new index"
-				}
-				assistantTool(t, l, tool, args, "ok")
-				if reviews != 0 || asked != i+1 {
-					t.Fatal("tainted memory", reviews, asked)
-				}
 			}
 		})
 	}

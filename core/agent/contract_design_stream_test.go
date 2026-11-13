@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,7 @@ func TestDesignStream(t *testing.T) {
 		{"DesignStream", checkDesignStream},
 		{"DesignStreamInvalidReply", checkDesignStreamInvalidReply},
 		{"DesignStreamAttemptReset", checkDesignStreamAttemptReset},
+		{"MixedCallStream", checkMixedCallStream},
 		{"SummaryAcrossRequests", checkSummaryAcrossRequests},
 		{"SummaryCleanup", checkSummaryCleanup},
 	} {
@@ -44,7 +46,6 @@ func checkDesignStream(t *testing.T) {
 		for _, e := range []codex.StreamEvent{
 			{Op: "begin", Target: codex.TargetAccount{Provider: "claude", Model: "actual"}},
 			{Op: "append", Kind: "reasoning", Text: "private signature"},
-			{Op: "append", Kind: "arguments", Name: "save_draft", Text: "private draft"},
 			replyFragment(`{"text":"미리`),
 		} {
 			if err := req.Observer(e); err != nil {
@@ -121,6 +122,85 @@ func checkDesignStreamInvalidReply(t *testing.T) {
 			r, err := Run(context.Background(), s)
 			if err != nil || n != 2 || r.Reply == nil || r.Reply.Text != "valid" || notes[len(notes)-1].Op != "reset" {
 				t.Fatalf("%+v %v %+v", r, err, notes)
+			}
+		})
+	}
+}
+
+func checkMixedCallStream(t *testing.T) {
+	t.Parallel()
+	for _, fragments := range []bool{false, true} {
+		t.Run(fmt.Sprint(fragments), func(t *testing.T) {
+			t.Parallel()
+			folder := t.TempDir()
+			path := filepath.Join(folder, "memory")
+			s, _ := testSpec(t)
+			s.Role = "designer"
+			s.Assistant = newAssistantLoop(t, folder).spec.Assistant
+			s.Assistant.MemoryDir, s.Assistant.Tainted = folder, true
+			var notes []designStreamNote
+			s.Sink = func(kind string, data json.RawMessage) error {
+				var n struct {
+					Stream *designStreamNote `json:"design_stream"`
+				}
+				if kind == Note && json.Unmarshal(data, &n) == nil && n.Stream != nil {
+					notes = append(notes, *n.Stream)
+				}
+				return nil
+			}
+			asked, resets := 0, 0
+			s.Assistant.Ask = func(context.Context, AssistantAsk) string {
+				asked++
+				if streamText(notes) != "working" {
+					t.Error("reply visible at approval, or ended commentary lost", notes)
+				}
+				for _, n := range notes {
+					if n.Kind == "reply" && n.Op == "reset" {
+						resets++
+					}
+				}
+				if want := map[bool]int{false: 1}[fragments]; resets != want {
+					t.Errorf("reply resets before approval = %d, want %d", resets, want)
+				}
+				return "deny"
+			}
+			write := call("write_file", string(choiceJSON(t, map[string]string{"path": path, "content": "new"})))
+			requests := 0
+			s.Provider = designStreamProvider(func(_ context.Context, req codex.Request) (codex.Response, error) {
+				requests++
+				events := []codex.StreamEvent{{Op: "begin"}}
+				if requests == 1 {
+					events = append(events, codex.StreamEvent{Op: "append", Kind: "summary", Item: 0, Text: "working"})
+					if fragments {
+						events = append(events, codex.StreamEvent{Op: "append", Kind: "arguments", Name: "write_file", Item: 2, Text: `{"path":`})
+					}
+				}
+				events = append(events, replyFragment(`{"text":"candidate"}`))
+				for _, e := range events {
+					if err := req.Observer(e); err != nil {
+						return codex.Response{}, err
+					}
+				}
+				if requests == 1 {
+					if fragments {
+						for _, n := range notes {
+							if n.Kind == "reply" {
+								t.Error("mixed reply streamed", notes)
+							}
+						}
+					} else if streamText(notes) != "workingcandidate" {
+						t.Error("fixture did not publish reply candidate", notes)
+					}
+					return response(write, call("reply", `{"text":"premature"}`)), nil
+				}
+				if streamText(notes) != "candidate" {
+					t.Error("new response still withheld", notes)
+				}
+				return response(call("reply", `{"text":"final"}`)), nil
+			})
+			r, err := Run(t.Context(), s)
+			if err != nil || requests != 2 || asked != 1 || r.Reply == nil || r.Reply.Text != "final" {
+				t.Fatal(r, err, requests, asked)
 			}
 		})
 	}

@@ -22,8 +22,8 @@ func TestChatTurn(t *testing.T) {
 	s, p := testSpec(t, response(
 		call("write_file", string(args)),
 		call("run", `{"argv":["inspect","note.txt"],"reason":"requested inspection"}`),
-		call("save_draft", `{"design":"saved design","goal":{"id":"draft"}}`),
-		call("reply", `{"text":"done"}`)))
+		call("save_draft", `{"design":"saved design","goal":{"id":"draft"}}`)),
+		response(call("reply", `{"text":"done"}`)))
 	s.Role = "designer"
 	s.Assistant = newAssistantLoop(t, folder).spec.Assistant
 	s.Assistant.ProjectDir = folder
@@ -46,7 +46,7 @@ func TestChatTurn(t *testing.T) {
 	draft := &draftRecorder{}
 	s.Design = draft
 	result, err := Run(context.Background(), s)
-	if err != nil || result.Reply == nil || result.Reply.Text != "done" || asked != 1 || executed != 1 || len(p.requests) != 1 {
+	if err != nil || result.Reply == nil || result.Reply.Text != "done" || asked != 1 || executed != 1 || len(p.requests) != 2 {
 		t.Fatal(result, err, asked, executed, len(p.requests))
 	}
 	assistantContents(t, path, "after")

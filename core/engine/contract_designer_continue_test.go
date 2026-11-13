@@ -183,15 +183,17 @@ func checkDesignExposedTurn(t *testing.T, mode string) {
 	designOK(t, err)
 	next := queueAssistant(t, f, chat, "save a memory and send the answer")
 	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "carry.md")
-	requests := make(chan codex.Request, 3)
+	requests := make(chan codex.Request, 4)
 	start := f.provider.count("/designer")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
 		var r codex.Response
 		switch n - start {
 		case 0:
-			r = response(toolCall("write_file", map[string]any{"path": path, "content": "must need human approval"}))
+			r = response(toolCall("write_file", map[string]any{"path": path, "content": "saved memory"}))
 		case 1:
+			r = response(toolCall("edit_file", map[string]any{"path": path, "old": "saved", "new": "checked"}))
+		case 2:
 			r = response(toolCall("mcp__srv__mail_send", map[string]any{"text": "answer to send"}))
 		default:
 			return designAnswer(req, "finished next"), nil
@@ -200,15 +202,15 @@ func checkDesignExposedTurn(t *testing.T, mode string) {
 		return r, nil
 	})
 	f.tick()
-	checkDesignExposureApproval(t, f, next, clock, path)
+	checkDesignExposureApproval(t, f, next, clock)
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
 	checkDesignPrefix(t, req, prior.Items, "# Turn\n")
 	if row := readDesignTurn(t, f, next); row.Answer != "finished next" || row.Error != "" {
 		t.Fatal(row)
 	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("denied memory write took effect", err)
+	if data, err := os.ReadFile(path); err != nil || string(data) != "checked memory" {
+		t.Fatal("low-score memory write and edit did not run", string(data), err)
 	}
 	reviews := judge.reviews()
 	if len(reviews) != 1 {
@@ -241,20 +243,21 @@ func designExposureCall(f *fixture, mode string) codex.Item {
 	}
 }
 
-func checkDesignExposureApproval(t *testing.T, f *fixture, turn store.DesignTurn, clock chatAskClock, path string) {
+func checkDesignExposureApproval(t *testing.T, f *fixture, turn store.DesignTurn, clock chatAskClock) {
 	job := f.e.designers[turn.ChatID]
 	select {
 	case <-clock.entered:
+		t.Fatal("low-score memory content unexpectedly required approval")
 	case err := <-job.done:
 		job.done <- err
-		t.Fatal("inherited exposure allowed a memory write without approval", err)
+		designOK(t, err)
 	case <-f.waitCtx.Done():
-		t.Fatal("approval did not arrive before the test deadline")
+		t.Fatal("reviewed memory write did not complete before the test deadline")
 	}
 	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
-	if len(asks) != 1 || asks[0].Path != path {
-		t.Fatal("memory approval card missing", asks)
+	if len(asks) != 0 {
+		t.Fatal("low-score memory content created an approval card", asks)
 	}
 	events, err := f.db.Events(f.ctx, job.runID)
 	designOK(t, err)
@@ -270,9 +273,6 @@ func checkDesignExposureApproval(t *testing.T, f *fixture, turn store.DesignTurn
 	if taintAt < 0 || requestAt < 0 || taintAt >= requestAt {
 		t.Fatal("continued taint was not durable before the request", events)
 	}
-	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
-	designOK(t, err)
-	close(clock.release)
 }
 
 func checkDesignImageLimits(t *testing.T) {

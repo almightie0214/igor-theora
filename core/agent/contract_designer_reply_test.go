@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,6 +18,7 @@ func TestDesignerReply(t *testing.T) {
 		{"DesignChoiceValidation", checkDesignChoiceValidation},
 		{"DesignerDraftAction", checkDesignerDraftAction},
 		{"DesignChoiceProducerDisabled", checkDesignChoiceProducerDisabled},
+		{"ReplyAfterCalls", checkReplyAfterCalls},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -157,6 +160,60 @@ func checkDesignChoiceProducerDisabled(t *testing.T) {
 				t.Fatal("wrong decision capability", string(tool.Parameters))
 			}
 		}
+	}
+}
+
+func checkReplyAfterCalls(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"allow", "deny", "error", "reply first"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			folder := t.TempDir()
+			path := filepath.Join(folder, "note")
+			write := call("write_file", string(choiceJSON(t, map[string]string{"path": path, "content": "saved"})))
+			write.CallID = "write"
+			if mode == "error" {
+				write.Arguments = `{}`
+			}
+			early := call("reply", `{"text":"premature"}`)
+			early.CallID = "early"
+			first := response(write, early)
+			if mode == "reply first" {
+				first = response(early, write)
+			}
+			s, p := testSpec(t, first, response(call("reply", `{"text":"after results"}`)))
+			s.Role = "designer"
+			s.Assistant = newAssistantLoop(t, folder).spec.Assistant
+			s.Assistant.Tainted, s.Assistant.MemoryDir = true, folder
+			asked := 0
+			s.Assistant.Ask = func(context.Context, AssistantAsk) string {
+				asked++
+				return mode
+			}
+			r, err := Run(t.Context(), s)
+			want, requests := "after results", 2
+			if mode == "reply first" {
+				want, requests = "premature", 1
+			}
+			if err != nil || r.Reply == nil || r.Reply.Text != want || len(p.requests) != requests {
+				t.Fatal(r, err, len(p.requests))
+			}
+			assertAnsweredCalls(t, r.Conversation.Items)
+			if requests == 2 {
+				out := skillOutput(t, p.requests[1].Items, "early")
+				loopEqual(t, out, "tool_error: reply는 다른 호출과 한 응답에 보낼 수 없다. 호출 결과를 읽고 reply만 보낸다")
+				prefix := map[string]string{"allow": "ok", "deny": "tool_denied:", "error": "tool_error:"}[mode]
+				if out := skillOutput(t, p.requests[1].Items, "write"); !strings.HasPrefix(out, prefix) {
+					t.Fatal("missing preceding call result", out)
+				}
+			}
+			loopEqual(t, asked, map[string]int{"allow": 1, "deny": 1}[mode])
+			if mode == "allow" {
+				assistantContents(t, path, "saved")
+			} else if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("write executed", err)
+			}
+		})
 	}
 }
 

@@ -16,6 +16,7 @@ type designStream struct {
 	items            map[int]*designStreamItem
 	order            []int
 	reply            *designStreamItem
+	otherCall        bool
 	err              error
 }
 
@@ -73,6 +74,7 @@ func (s *designStream) observe(event codex.StreamEvent) error {
 			return err
 		}
 		s.attempt++
+		s.otherCall = false
 		s.target = event.Target
 		s.items, s.order, s.reply = make(map[int]*designStreamItem), nil, nil
 	case "invalidate":
@@ -93,15 +95,8 @@ func (s *designStream) append(event codex.StreamEvent) error {
 		}
 	}
 	s.lastItem = event.Item
-	kind := "commentary"
-	switch event.Kind {
-	case "text", "summary":
-	case "arguments":
-		if event.Name != "reply" {
-			return nil
-		}
-		kind = "reply"
-	default:
+	kind := s.previewKind(event)
+	if kind == "" {
 		return nil
 	}
 	item := s.items[event.Item]
@@ -120,6 +115,20 @@ func (s *designStream) append(event codex.StreamEvent) error {
 		return nil
 	}
 	return s.publish(item, event)
+}
+
+func (s *designStream) previewKind(event codex.StreamEvent) string {
+	switch event.Kind {
+	case "text", "summary":
+		return "commentary"
+	case "arguments":
+		if event.Name != "reply" {
+			s.otherCall = true
+		} else if !s.otherCall {
+			return "reply"
+		}
+	}
+	return ""
 }
 
 func (s *designStream) publish(item *designStreamItem, event codex.StreamEvent) error {

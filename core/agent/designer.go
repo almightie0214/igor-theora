@@ -29,6 +29,11 @@ func (l *loop) chatBoundary(ctx context.Context) (bool, error) {
 }
 
 func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bool, error) {
+	if call.Name != "reply" {
+		if err := l.stream.close(false); err != nil {
+			return false, err
+		}
+	}
 	done, err := l.executeCall(ctx, parent, call)
 	if err != nil {
 		return done, err
@@ -87,6 +92,9 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 		}
 		return false, out, nil
 	case "reply":
+		if l.responseCalls > 0 {
+			return false, "tool_error: reply는 다른 호출과 한 응답에 보낼 수 없다. 호출 결과를 읽고 reply만 보낸다", l.stream.close(true)
+		}
 		reply, err := parseDesignReply(call.Arguments, l.spec.AcceptsChoices)
 		if err != nil {
 			return false, "tool_error: " + err.Error(), l.stream.close(true)
@@ -152,7 +160,7 @@ func (l *loop) forwardChat(ctx context.Context, call codex.Item) (string, error)
 	}
 	action := AssistantAction{Kind: "send", Tool: "forward_chat"}
 	ask := AssistantAsk{Kind: "send", Tool: "forward_chat", Input: string(input), Reason: args.Reason}
-	if err := l.assistantPermit(ctx, action, ask, len([]rune(args.Text)) > 2000); err != nil {
+	if err := l.assistantPermit(ctx, action, ask, len([]rune(args.Text)) > 2000, nil); err != nil {
 		return "", err
 	}
 	return l.spec.Design.ForwardChat(args.Project, args.Text)

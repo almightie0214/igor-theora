@@ -33,6 +33,7 @@ type loop struct {
 	requests                   requestLog
 	rules                      ruleState
 	designRequests             int
+	responseCalls              int
 	stream                     *designStream
 	tainted                    bool
 	patternOnly                bool
@@ -374,6 +375,7 @@ func (l *loop) finishTools() string {
 func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
 	defer l.ruleMessage()
 	l.pauseCalls = false
+	l.responseCalls = 0
 	count := 0
 	start := len(l.result.Conversation.Items) - len(items)
 	if done, err := l.chatBoundary(ctx); done || err != nil {
@@ -390,6 +392,7 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			return false, err
 		}
 		done, err := l.executeChatCall(ctx, parent, call)
+		l.responseCalls++
 		if done || err != nil {
 			l.dropCalls(start+index+1, start+len(items))
 			if err == nil {
