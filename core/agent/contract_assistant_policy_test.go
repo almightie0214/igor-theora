@@ -474,7 +474,8 @@ func checkAssistantReview(t *testing.T) {
 	t.Parallel()
 	t.Run("clean allow runs", assistantReviewCleanAllow)
 	t.Run("tainted send reviewed", assistantReviewTaintedSend)
-	t.Run("judge blocks", assistantReviewBlocks)
+	t.Run("judge flags", assistantReviewFlags)
+	t.Run("flagged run cancelled", assistantReviewCancelled)
 	t.Run("judge error asks", assistantReviewError)
 	t.Run("ruleless run reviewed", assistantReviewRulelessRun)
 	t.Run("memory content detection", assistantReviewMemoryWrites)
@@ -540,30 +541,6 @@ func assistantReviewTaintedSend(t *testing.T) {
 	}
 }
 
-func assistantReviewBlocks(t *testing.T) {
-	t.Parallel()
-	session, calls := assistantSendServer(t)
-	l := newAssistantLoop(t, t.TempDir())
-	l.spec.MCP = session
-	l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "send", Target: []string{"mcp__srv__send"}, Action: "allow"}}
-	l.spec.DetectThreshold = .65
-	events, asked := &assistantEvents{}, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		return map[string]float64{"destructive": .7, "off_request": .1}, nil
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-	l.spec.Sink = events.sink
-	assistantTool(t, l, "mcp__srv__listed", map[string]any{}, "external fact")
-	awaitSignal(t, calls, "MCP read before blocked send")
-	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, assistantJudgeBlocked)
-	if len(calls) != 0 || asked != 0 {
-		t.Fatal("blocked send executed or asked", len(calls), asked)
-	}
-	if len(events.reviews) != 1 || events.reviews[0]["blocked"] != true || events.reviews[0]["destructive"] != .7 {
-		t.Fatal(events.reviews)
-	}
-}
-
 func assistantReviewError(t *testing.T) {
 	t.Parallel()
 	l := newAssistantLoop(t, t.TempDir())
@@ -579,34 +556,6 @@ func assistantReviewError(t *testing.T) {
 	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "사용자가 거부했다")
 	if asked != 1 || len(events.reviews) != 1 || events.reviews[0]["error"] != "judge request failed" {
 		t.Fatal(asked, events.reviews)
-	}
-}
-
-func assistantReviewRulelessRun(t *testing.T) {
-	t.Parallel()
-	for _, score := range []float64{.3, .9} {
-		t.Run(fmt.Sprint(score), func(t *testing.T) {
-			l := newAssistantLoop(t, t.TempDir())
-			l.spec.Assistant.ProjectDir = t.TempDir()
-			ran, asked, reviews := 0, 0, 0
-			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-				reviews++
-				return map[string]float64{"destructive": .2, "off_request": score}, nil
-			}
-			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-			l.spec.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-				ran++
-				return gate.CommandResult{}, nil
-			}}
-			want, count := "exit 0", 1
-			if score == .9 {
-				want, count = assistantJudgeBlocked, 0
-			}
-			assistantTool(t, l, "run", map[string]any{"argv": []string{"git", "status"}}, want)
-			if reviews != 1 || asked != 0 || ran != count {
-				t.Fatal("ruleless run", reviews, asked, ran)
-			}
-		})
 	}
 }
 

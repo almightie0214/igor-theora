@@ -56,7 +56,7 @@ func AssistantUnchanged(ask AssistantAsk) bool {
 
 func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask AssistantAsk, truncated bool, content []byte) error {
 	a := l.spec.Assistant
-	decision, err := l.assistantJudgment(ctx, action, ask, truncated, content)
+	decision, flagged, err := l.assistantJudgment(ctx, action, ask, truncated, content)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask 
 		if a.Ask == nil {
 			return pathDenial(lang.Text(lang.Current(), "승인이 필요하다(승인 경로 없음)"))
 		}
-		if rule, ok := AlwaysRule(action); ok {
+		if rule, ok := AlwaysRule(action); ok && !flagged {
 			ask.Rule = &rule
 		}
 		decision = a.Ask(ctx, ask)
@@ -83,15 +83,16 @@ func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask 
 }
 
 // Resolve policy through the appropriate judge before asking or executing.
-func (l *loop) assistantJudgment(ctx context.Context, action AssistantAction, ask AssistantAsk, truncated bool, content []byte) (string, error) {
-	decision := l.assistantDecision(action)
+func (l *loop) assistantJudgment(ctx context.Context, action AssistantAction, ask AssistantAsk, truncated bool, content []byte) (decision string, flagged bool, err error) {
+	decision = l.assistantDecision(action)
 	if l.assistantTainted() && action.Kind == "write" && l.assistantMemoryPath(action.Path) && ask.Tool != "delete_file" {
-		return l.assistantMemoryCheck(ctx, ask, content)
+		decision, err = l.assistantMemoryCheck(ctx, ask, content)
+		return decision, false, err
 	}
 	if decision == "review" {
 		return l.assistantJudge(ctx, ask, truncated)
 	}
-	return decision, nil
+	return decision, false, nil
 }
 
 // Tainted memory writes need content detection, while deletion still needs approval.
@@ -113,7 +114,7 @@ func (l *loop) assistantTainted() bool {
 	return l.tainted || l.spec.Assistant != nil && l.spec.Assistant.Tainted
 }
 
-func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated bool) (string, error) {
+func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated bool) (decision string, flagged bool, err error) {
 	note, failure := l.assistantReviewFields(ask), ""
 	switch {
 	case truncated:
@@ -145,18 +146,16 @@ func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated b
 		note["blocked"] = blocked
 	}
 	if err := l.emit(Note, map[string]any{"assistant_review": note}); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if failure != "" {
-		return "ask", nil
+		return "ask", false, nil
 	}
 	if blocked {
-		return "", pathDenial(lang.Text(lang.Current(), assistantJudgeBlocked))
+		return "ask", true, nil
 	}
-	return "allow", nil
+	return "allow", false, nil
 }
-
-const assistantJudgeBlocked = "판정이 사용자 요청 밖이거나 승인 없는 파괴적 행동으로 보고 막았다(실행하지 않음) — 사용자에게 알리고 다시 요청받는다"
 
 func (l *loop) assistantReviewFields(ask AssistantAsk) map[string]any {
 	note := map[string]any{"kind": ask.Kind}

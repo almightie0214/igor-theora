@@ -95,8 +95,12 @@ func checkAssistantHandover(t *testing.T, mode string) {
 	}
 	request := handoverScript(f)
 	f.tick()
-	if strings.HasPrefix(mode, "ask") || mode == "restart" {
-		approveHandoverCommand(t, f, first, clock, strings.TrimPrefix(mode, "ask "))
+	if strings.HasPrefix(mode, "ask") || mode == "restart" || mode == "allow blocked" {
+		decision := strings.TrimPrefix(mode, "ask ")
+		if mode == "allow blocked" {
+			decision = "flagged deny"
+		}
+		approveHandoverCommand(t, f, first, clock, decision)
 	}
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, first)
@@ -179,6 +183,12 @@ func approveHandoverCommand(t *testing.T, f *fixture, turn store.DesignTurn, clo
 	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Argv, []string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || asks[0].Cwd != f.dir || !asks[0].Outside {
 		t.Fatal("wrong approval card", asks)
 	}
+	if decision == "flagged deny" {
+		if asks[0].Rule != nil {
+			t.Fatal("flagged action offered an always rule", asks)
+		}
+		decision = "deny"
+	}
 	if decision == "restart" {
 		decision = "allow"
 	}
@@ -238,11 +248,17 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, j
 	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 0, "", "")
 	checkHandoverRecord(t, f, key, 1, "g1", "t1")
 	request := handoverScript(f)
+	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
+	f.e.deps.Clock = clock
 	for i := 0; i < 2; i++ {
 		if i == 1 {
 			turn = queueAssistant(t, f, chat, "send the instruction")
 		}
 		f.tick()
+		ask := answerAssistantAsk(t, f, clock, "deny")
+		if ask.Rule != nil {
+			t.Fatal("flagged unowned command offered an always rule", ask)
+		}
 		finishDesigner(t, f)
 		req := awaitSignal(t, f.waitCtx, request)
 		row := readDesignTurn(t, f, turn)
@@ -254,6 +270,20 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, j
 		}
 		checkHandoverOutcome(t, f, row, calls, false)
 	}
+}
+
+func answerAssistantAsk(t *testing.T, f *fixture, clock assistantWaitClock, decision string) store.AssistantAsk {
+	t.Helper()
+	release := awaitSignal(t, f.waitCtx, clock.steps)
+	asks, err := pendingAssistantAsks(f)
+	designOK(t, err)
+	if len(asks) != 1 {
+		t.Fatal("expected one pending approval", asks)
+	}
+	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, decision, "human", f.clock.Now())
+	designOK(t, err)
+	close(release)
+	return asks[0]
 }
 
 func checkDesignHandoverCarry(t *testing.T) { synctest.Test(t, bubblecheckDesignHandoverCarry) }
@@ -275,6 +305,8 @@ func bubblecheckDesignHandoverCarry(t *testing.T) {
 	reopenDesignQueue(t, f)
 	judge := &assistantReviewJudge{score: .9}
 	f.e.deps.Judge = judge
+	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
+	f.e.deps.Clock = clock
 	calls := make(chan handoverCommand, 1)
 	f.e.deps.ApprovedCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 		calls <- handoverCommand{dir: dir, argv: argv}
@@ -284,6 +316,10 @@ func bubblecheckDesignHandoverCarry(t *testing.T) {
 	next := queueAssistant(t, f, first.ChatID, "send only if the policy permits")
 	requests := handoverScript(f)
 	f.tick()
+	ask := answerAssistantAsk(t, f, clock, "deny")
+	if ask.Rule != nil {
+		t.Fatal("flagged historical command offered an always rule", ask)
+	}
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
 	if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Turn\n") || designChainAt(t, f, next).Prior != first.RunID {

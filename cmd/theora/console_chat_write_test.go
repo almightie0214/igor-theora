@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,7 @@ import (
 )
 
 // The provider, judge and repository are fake; no process execution is requested.
-func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat int64, folder string) {
+func checkConsoleChatWrite(t *testing.T, s *store.Store, h http.Handler, project string, chat int64, folder string) {
 	settings := settingsFileIn("theora.json")
 	cfg, err := config.ParseWith(settings, []byte("{}"), []byte(readFileString(t, settings)))
 	designOK(t, err)
@@ -37,19 +38,39 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat in
 	parent := contractContext(t)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteClock{at: time.Now()}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
+	waiting := make(chan chan struct{})
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteApprovalClock{chatWriteClock{at: time.Now()}, waiting}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
 		_, turns, err := s.DesignChat(parent, chat)
 		if err == nil && len(turns) > 0 && turns[0].Complete() {
 			cancel()
 		}
 	}})
-	err = e.Run(ctx)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("engine run: %v; calls=%d", err, provider.calls)
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		runErr = e.Run(ctx)
+		close(done)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+	select {
+	case release := <-waiting:
+		checkConsoleChatWriteApproval(t, h, chat, outside)
+		close(release)
+	case <-done:
+		t.Fatalf("engine finished without requesting approval: %v", runErr)
+	case <-parent.Done():
+		t.Fatal("engine did not request approval", parent.Err())
+	}
+	<-done
+	if !errors.Is(runErr, context.Canceled) {
+		t.Fatalf("engine run: %v; calls=%d", runErr, provider.calls)
 	}
 	_, turns, err := s.DesignChat(parent, chat)
 	designOK(t, err)
-	if len(turns) != 1 || turns[0].Answer != "wrote" || provider.results["write"] != "ok" || !strings.Contains(provider.results["outside"], "실행하지 않음") {
+	if len(turns) != 1 || turns[0].Answer != "wrote" || provider.results["write"] != "ok" || !strings.Contains(provider.results["outside"], "tool_denied: 사용자가 거부했다") {
 		t.Fatalf("turns=%+v calls=%d results=%v", turns, provider.calls, provider.results)
 	}
 	if _, err := os.Stat(outside); !os.IsNotExist(err) {
@@ -60,6 +81,48 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat in
 	}
 	if string(mcpBytes(t, path)) != "sandbox write" {
 		t.Fatal("write_file did not write the chat folder")
+	}
+}
+
+func checkConsoleChatWriteApproval(t *testing.T, h http.Handler, chat int64, outside string) {
+	t.Helper()
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+	turn := detail["turns"].([]any)[0].(map[string]any)
+	asks := turn["asks"].([]any)
+	if len(asks) != 1 {
+		t.Fatalf("want one approval request: %v", turn)
+	}
+	ask := asks[0].(map[string]any)
+	request := ask["request"].(map[string]any)
+	if ask["status"] != "pending" || request["path"] != outside || request["rule"] != nil {
+		t.Fatalf("unexpected flagged approval: %v", ask)
+	}
+	if _, err := os.Stat(outside); !os.IsNotExist(err) {
+		t.Fatal("action executed before approval", err)
+	}
+	chatPost(t, h, "/design/decide", consoleRow{"run": ask["run"], "seq": request["seq"], "decision": "deny"}, 200)
+}
+
+type chatWriteApprovalClock struct {
+	chatWriteClock
+	waiting chan chan struct{}
+}
+
+func (c chatWriteApprovalClock) Wait(ctx context.Context, d time.Duration) error {
+	if d != time.Second {
+		return c.chatWriteClock.Wait(ctx, d)
+	}
+	release := make(chan struct{})
+	select {
+	case c.waiting <- release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -91,7 +154,7 @@ func (p *chatWriteProvider) Complete(_ context.Context, req codex.Request) (code
 			p.results[item.CallID] = item.Output
 		}
 	}
-	if p.results["write"] != "ok" || !strings.Contains(p.results["outside"], "실행하지 않음") {
+	if p.results["write"] != "ok" || !strings.Contains(p.results["outside"], "tool_denied: 사용자가 거부했다") {
 		return codex.Response{}, fmt.Errorf("write_file results: %v", p.results)
 	}
 	return codex.Response{Status: "completed", Provider: req.Provider, Model: req.Model, Items: []codex.Item{{Kind: "function_call", Name: "reply", CallID: "reply", Arguments: `{"text":"wrote"}`}}}, nil

@@ -102,7 +102,7 @@ func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h
 	}
 	// Defaults can change after admission; execution must consume this chat's range.
 	chatPost(t, h, "/settings/assistant", consoleRow{"name": "나래", "mode": "sandbox", "folders": []string{t.TempDir()}, "detect_threshold": 0.8}, 200)
-	checkConsoleChatWrite(t, s, c.home, latest.ID, folder)
+	checkConsoleChatWrite(t, s, h, c.home, latest.ID, folder)
 	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
 	designOK(t, err)
 	if cfg.Assistant == nil || cfg.Assistant.Name != "나래" {

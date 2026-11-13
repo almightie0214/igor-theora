@@ -282,7 +282,7 @@ func interruptTaskContext(t *testing.T, f *fixture, turn store.DesignTurn, seq i
 
 func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) codex.Request {
 	judge := &assistantReviewJudge{score: .9}
-	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
+	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
 	calls := make(chan handoverCommand, 1)
 	f.e.deps.Judge, f.e.deps.Clock = judge, clock
 	f.e.deps.ApprovedCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
@@ -305,23 +305,14 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 		}
 	})
 	f.tick()
-	job := f.e.designers[turn.ChatID]
-	select {
-	case <-clock.entered:
-	case err := <-job.done:
-		job.done <- err
-		t.Fatal("question taint did not require memory approval", err)
-	case <-f.waitCtx.Done():
-		t.Fatal("memory approval did not arrive before deadline")
+	ask := answerAssistantAsk(t, f, clock, "deny")
+	if ask.Path != path {
+		t.Fatal("wrong memory approval", ask)
 	}
-	asks, err := pendingAssistantAsks(f)
-	designOK(t, err)
-	if len(asks) != 1 || asks[0].Path != path {
-		t.Fatal("wrong memory approval", asks)
+	flagged := answerAssistantAsk(t, f, clock, "deny")
+	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || flagged.Rule != nil {
+		t.Fatal("wrong flagged command approval", flagged)
 	}
-	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
-	designOK(t, err)
-	close(clock.release)
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, turn)
 	if row.Answer != "protected answer" || row.Error != "" {

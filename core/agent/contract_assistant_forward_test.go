@@ -42,7 +42,7 @@ func checkAssistantForward(t *testing.T) {
 		reviews, asks, calls int
 	}{
 		{"judged allow", "", "", false, false, false, 1, 0, 1},
-		{"judged deny", "", "", false, false, true, 1, 0, 0},
+		{"judged deny", "", "deny", false, false, true, 1, 1, 0},
 		{"approval denied", "ask", "deny", false, false, false, 0, 1, 0},
 		{"allow rule", "allow", "", false, false, false, 0, 0, 1},
 		{"tainted allow", "allow", "", true, false, false, 1, 0, 1},
@@ -81,7 +81,7 @@ func checkAssistantForward(t *testing.T) {
 			l.spec.Assistant.Ask = func(_ context.Context, ask AssistantAsk) string {
 				asks++
 				check(ask)
-				if ask.Rule == nil || ask.Rule.Kind != "send" || strings.Join(ask.Rule.Target, ",") != "forward_chat" || ask.Rule.Action != "allow" {
+				if tc.block && ask.Rule != nil || !tc.block && (ask.Rule == nil || ask.Rule.Kind != "send" || strings.Join(ask.Rule.Target, ",") != "forward_chat" || ask.Rule.Action != "allow") {
 					t.Fatal(ask.Rule)
 				}
 				return tc.decision
