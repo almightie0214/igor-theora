@@ -1,5 +1,5 @@
 ---
-description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 크레딧 소진 유지와 풀림, 엔진 쪽 backoff와 인증 대기
+description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 한도 초과 사용량 멈춤과 대상 없음 오류, 크레딧 소진 유지와 풀림, backoff와 인증 대기
 ---
 
 # Provider와 계정
@@ -38,9 +38,26 @@ Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·re
 | 모델 미지원 코드, 400 "model is not supported" | `ErrModelUnsupported`, 계정 `exhausted`·`model_unsupported:`로 1시간 쉼 | `provider_unavailable` |
 | 훅이 분류하지 않은 나머지 4xx, 표에 없는 stream `failed` | 요청 거부 `ErrRequestRejected`, 계정 상태 없음 | `internal_error` |
 
+- 사용량 멈춤은 재시도 없이 그 응답에서 끝난다. 사용률이 한도를 넘으면 provider가 100%를 넘는 값(Anthropic 헤더의 `5h-Utilization: 1.06` 등)을 보내는데, 이 값은 유효한 관측이라 창에 그대로 남는다(깎지 않는다). 사용률 해석 다섯 곳(`core/claude/quota.go`의 `quotaFromHeaders`·`claudeQuota`, `core/codex/quota_headers.go`의 `headerPercent`, `core/codex/quota.go`의 `codexQuota`·`xaiQuota`)은 상한을 두지 않고 변환한 최종 값이 유한한 0 이상일 때만 창을 만든다. 예전에는 상한을 넘는 값을 버려 한도를 넘긴 응답에서 그 창이 사라졌고, 남은 창이 가득하지 않아 일반 재시도로 빠져 같은 429를 여러 번 보내다 `model request retry limit`으로 끝났으며 다음 계정으로도 넘어가지 못했다. `xaiQuotaHeaders`는 `remaining`/`limit`에서 계산해 100을 넘지 않고 `coralQuota`는 창을 만들지 않는다.
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며(전환 reason `request`) 다른 run·다음 요청에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다.
 - `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - provider 장애와 소진은 Task의 결함이 아니다. 전역 backoff이며 attempt를 쓰지 않는다([[Task-생명주기]]).
+
+## 모든 대상이 막혔을 때의 오류
+
+`fileProvider.Complete`(`cmd/theora/account_switch.go`)는 `nextModel`로 (계정, 모델) 후보를 고르다 대상이 없으면 `noTarget`으로 최종 오류를 정한다. 오류 종류는 사유에 따라 갈린다. 둘 다 `provider_unavailable`이다.
+
+| 막힘의 구성 | 최종 오류 | 대화 턴 |
+| --- | --- | --- |
+| 마지막 선택에서 `quotaSkip`으로 건너뛴 대상이 있거나, 이 요청에서 사용량 멈춤(`accountResult`의 상태 `quota`)으로 끝난 대상이 있음 | `ErrQuotaReached`. `Quota.Windows`는 마지막 선택의 차단 창만, `Body`는 마지막 사용량 멈춤 원문 | `사용량 부족 · <provider> / <model> · <MM-DD HH:MM> 리셋 · …` 줄(`core/engine/designer.go`의 `designQuotaText`). 차단 창이 없으면 리셋 절이 없다 |
+| 크레딧 소진·모델 미지원만 | `ErrAccountExhausted`, `Until`은 마지막 선택의 `until` | 일반 턴은 줄 없이 대기, 검토 지적 반영 턴은 `provider_unavailable` 문구 |
+| 둘 다 아님 | 마지막 요청 거부·자격 거부, 시도가 없으면 로그인 없음 | 지금까지와 같음 |
+
+- **관측과 사실을 나눈다.** 저장 상태(`quotas`, `accounts.state`)에서 읽은 막힘은 선택 한 번의 관측이다. `blockedTargets`(`cmd/theora/quota_skip.go`)는 `nextModel` 한 번이 새로 만들어 돌려주고 `Complete`는 앞선 선택의 것을 이어 쓰지 않는다. `usage`·`until`·`changed`와 차단 창 목록(`windows`, `selectAccount`의 `quotaSkip`이 돌려준 창, 같은 계정·창은 한 번)을 담는다. 반면 이 요청이 받은 사용량 멈춤은 요청 동안 남는 사실이라 `Complete`가 지역 변수 `quota`(`ErrQuotaReached`)로 따로 갖는다.
+- **이유.** 한 요청 안에서도 저장된 창은 바뀐다. `quotaRecheck`의 조회 결과를 `keepQueried`가 그 계정의 창 전체로 바꿔 쓰므로, 앞선 선택에서 건너뛴 창이 뒤 선택에서는 없을 수 있다. 앞선 선택에서만 보인 막힘이 마지막 실제 오류(요청 거부 등)를 소진 실패로 바꾸거나 사라진 창의 리셋 시각을 남기지 않게 하려는 규칙이다. 사용량 멈춤 오류가 담은 창을 직접 모으지도 않는다. 그 창은 `accountResult`가 저장하고, 그 계정이 여전히 막혀 있으면 다음 선택에서 `quotaSkip`(모델에 적용되는 창 중 reset이 가장 늦은 것)이 같은 기준으로 돌려준다. 그 모델을 막지 않은 창의 리셋이 보이지 않게 하는 선택이다.
+- **창 없는 사용량 멈춤.** Codex `usage_limit_reached` 본문에 50% 헤더 창, stream `failed`의 `rate_limit_exceeded`, 다시 조회하니 가득한 창이 없는 경우가 있다. 그래서 사용량 멈춤 판정은 창이 모였는지가 아니라 상태 `quota` 사실로 한다.
+- **엔진은 그대로.** `core/engine`의 `finishDesignTurn`이 `ErrQuotaReached`만 `사용량 부족` 줄로 끝내므로 계정 층이 맞는 오류를 돌려주는 것이 경계다. 엔진이 `ErrAccountExhausted`를 사용량 부족으로 다시 추측하게 하지 않았다. 한도가 풀려도 스스로 이어가지 않고 사용자가 다시 보내면 답하지 못한 메시지를 포함해 이어간다. Task run은 둘을 `provider_unavailable`로 같게 다룬다.
+- 계약 설명은 `docs/core/DESIGN.md` §8. 한도 초과의 실제 화면은 아직 운영에서 관찰하지 못했다(다음 Claude 5시간 한도 초과 때 확인할 계획이며 지금은 미확인이다).
 
 ## 크레딧 소진 유지와 풀림
 
@@ -48,7 +65,7 @@ Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·re
 
 - **상태.** 크레딧 소진은 `accounts.state`의 `exhausted` + 사유가 `credit:`로 시작하는 상태이며 `Until`이 없다. 판별은 `creditExhausted`(`account_state.go`) 하나를 `selectAccount`·`recordAccountOutcome`·`markAccountActive`·`resetAccounts`·`keepQueried`가 같이 쓴다. 원문이 빈 오류도 같다. 모델 미지원(`model_unsupported:`)의 1시간 쉼과 재시작 복원은 그대로다.
 - **기록은 한 곳.** `sendAccount`가 `client.Complete` 결과를 `accountOutcome`으로 판정해 크레딧 소진이면 그 자리에서 `recordAccountOutcome`을 부른다. 역할 요청·판정 요청(`judgeComplete`)·캐시 갱신(`refreshAccount`)이 모두 이 길을 지나므로 세 길 모두 소진을 남긴다. 판정·캐시 갱신은 그 밖의 결과를 여전히 기록하지 않는다. 역할 요청의 `accountResult`는 크레딧 소진을 다시 쓰지 않아, 두 처리 사이에 잔액 조회가 상태를 풀어도 같은 실패가 되살리지 못한다.
-- **우선순위와 지킴.** `recordAccountOutcome`은 크레딧 소진 > 자격 거부 > 그 밖의 순이다. 직전이 크레딧 소진이면 늦은 모델 미지원·자격 거부·성공이 덮지 못하고(`markAccountActive`도 시각과 무관하게 지우지 않음), 새 결과가 크레딧 소진이면 먼저 기록된 거부를 바꾼다. 그래서 거부가 재시작(`resetAccounts`)이나 자격 판 변경(`replacedRejections`)으로 지워져도 잔액 확인 없이 다시 고르지 않는다. `selectAccount`는 `accountExhaustion`으로 이 계정을 시각 없이 막고, 모든 대상이 막히면 지금처럼 `ErrAccountExhausted`(전역 backoff)다. `resetAccounts`는 크레딧 소진과 끝나지 않은 모델 미지원을 되살리고 `rejected`·`active`는 버린다(거부는 재시작에 풀린다).
+- **우선순위와 지킴.** `recordAccountOutcome`은 크레딧 소진 > 자격 거부 > 그 밖의 순이다. 직전이 크레딧 소진이면 늦은 모델 미지원·자격 거부·성공이 덮지 못하고(`markAccountActive`도 시각과 무관하게 지우지 않음), 새 결과가 크레딧 소진이면 먼저 기록된 거부를 바꾼다. 그래서 거부가 재시작(`resetAccounts`)이나 자격 판 변경(`replacedRejections`)으로 지워져도 잔액 확인 없이 다시 고르지 않는다. `selectAccount`는 `accountExhaustion`으로 이 계정을 시각 없이 막고, 크레딧 소진·모델 미지원만으로 모든 대상이 막히면 `ErrAccountExhausted`(전역 backoff)다. 사용량 창이 섞이면 위 "모든 대상이 막혔을 때의 오류" 규칙이 우선한다. `resetAccounts`는 크레딧 소진과 끝나지 않은 모델 미지원을 되살리고 `rejected`·`active`는 버린다(거부는 재시작에 풀린다).
 - **풀림은 잔액 조회 하나.** 기록 때 그 계정의 `quotas[key].CreditState`를 `accountState.Credit`에 적는다. `fileProvider.quota`(`child_signals.go`)는 조회 시작 시각을 호출 지역값으로 잡아 `keepQueried`(`quota_skip.go`)에 넘긴다. `keepQueried`는 그 시작이 소진 상태의 `At`보다 뒤일 때만 본다. 결과가 `none`이면 `Credit`을 `none`으로, `At`을 그 조회 시작으로 바꾸고, `usable`이며 기록된 `Credit`이 `usable`이 아니면 상태를 지운다. 조회 실패, 이미 `usable`이던 소진 때의 `usable`(지출 한도처럼 잔액이 아닌 원인), 더 오래 전에 시작해 늦게 도착한 결과는 아무것도 바꾸지 않는다. 기동 때 읽은 저장 잔액(`setQuotas`)과 응답 헤더 관측(`saveQuota`)도 풀지 않는다. 자격 판은 토큰 자동 갱신에도 바뀌어 크레딧 변화의 근거가 아니므로 쓰지 않는다.
 - **잔액을 읽을 수 없는 계정.** 포털 세션이 없는 API 키는 소진 때 `Credit`이 빈 값이다. 크레딧을 채운 뒤 계정 줄에서 포털 로그인으로 잔액을 읽게 하면 사용량 조회가 `usable`을 읽어 풀린다. 연결 해제 뒤 다시 연결하면 새 key라 옛 상태와 무관하다.
 - **화면.** 콘솔 계정 줄은 기존 `크레딧 소진` 배지를 그대로 쓰며 `Until`이 없어 `…까지` 설명이 붙지 않는다 → [[콘솔]].
