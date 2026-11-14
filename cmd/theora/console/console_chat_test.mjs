@@ -307,7 +307,7 @@ test('phone heading menu and turn folds keep their content without posting',asyn
  detail.turns=[{id:1,text:'hello',answer:'안녕',delivery:'done'}];
 });
 
-test('bubbles keep time, metadata, work and decision input through updates',async()=>{
+test('bubbles keep time, metadata, work and decision selection through updates',async()=>{
  root.replaceChildren();window.innerWidth=1440;
  const previousMedia=window.matchMedia,queries=new Map();
  window.matchMedia=query=>{if(!queries.has(query))queries.set(query,{matches:false,addEventListener(_type,fn){this.change=fn;}});return queries.get(query);};
@@ -324,7 +324,7 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   if(path==='/design/decide')room.turns[0].asks[0].status=body.decision;
   if(path==='/design/choice/answer'){
    room.chat.pending_choice=0;
-   room.turns.push({id:74,kind:'answer',source_turn_id:body.source_turn_id,text:'질문: '+body.answers[0].text,created_at:'2026-10-17T00:05:00Z',delivery:'ready'});
+   room.turns.push({id:74,kind:'answer',source_turn_id:body.source_turn_id,text:'질문: '+body.answers[0].option_id,created_at:'2026-10-17T00:05:00Z',delivery:'ready'});
   }
   if(path==='/design/choice/close'){
    room.chat.pending_choice=0;
@@ -381,36 +381,36 @@ test('bubbles keep time, metadata, work and decision input through updates',asyn
   source.emit('snapshot',4,{turn:71,run:701,items:[{request:2,attempt:1,kind:'reply',item:0,op:'end',text:'다시 받은 후보'}]});
   assert.equal(answer(71).querySelector('.design-bubble').querySelector('.design-stream-text').textContent,'다시 받은 후보');
   source.emit('snapshot',5,{turn:71,run:701,items:[]});assert.equal(answer(71).querySelector('.design-bubble'),null);
-  const card=answer(70).querySelector('[data-choice]'),direct=card.querySelectorAll('[data-choice-option]').find(n=>n.dataset.choiceOption==='');
-  direct.onchange();const note=card.querySelector('[data-choice-note]');note.value='조합 중인 답';note.oninput();note.selectionStart=2;note.selectionEnd=5;note.focus();note.oncompositionstart();
-  const chain=[];for(let n=note;n&&n!==root;n=n.parentElement)chain.push(n);
+  const card=answer(70).querySelector('[data-choice]'),radio=card.querySelector('[data-choice-option]');
+  radio.onchange();radio.focus();
+  const chain=[];for(let n=radio;n&&n!==root;n=n.parentElement)chain.push(n);
   const remove=proto.remove;
-  proto.remove=function(){assert.equal(this.contains(note),false,'redraw disconnected the composing decision input');return remove.call(this);};
+  proto.remove=function(){assert.equal(this.contains(radio),false,'redraw disconnected the focused decision radio');return remove.call(this);};
   try {room.turns[0].answer+=' 새 본문';await render();await flush();} finally {proto.remove=remove;}
-  assert.ok(answer(70).querySelector('[data-choice]')===card,'redraw replaced the open decision card');assert.ok(card.querySelector('[data-choice-note]')===note,'redraw replaced its input');
-  for(const node of chain)assert.ok(node.isConnected);assert.equal(document.activeElement,note);assert.equal(note.value,'조합 중인 답');assert.equal(note.selectionStart,2);assert.equal(note.selectionEnd,5);assert.equal(note.designComposing,true);
-  note.oncompositionend();assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
+  assert.ok(answer(70).querySelector('[data-choice]')===card,'redraw replaced the open decision card');assert.ok(card.querySelector('[data-choice-option]')===radio,'redraw replaced its radio');
+  for(const node of chain)assert.ok(node.isConnected);assert.equal(document.activeElement,radio);assert.equal(radio.checked,true);
+  assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
   answer(70).querySelector('[data-assistant-decision="allow"]').click();await flush();
   assert.deepEqual(writes,[{path:'/design/decide',body:{run:700,seq:1,decision:'allow'}}]);
   assert.equal(answer(70).querySelector('.assistant-ask'),null);assert.equal(answer(70).querySelector('[data-ask-result]').textContent,'명령 · echo 승인 대상 · 이번 승인');
   assert.equal(answer(70).querySelector('[data-ask-result] [data-user]').textContent,'echo 승인 대상');
-  assert.equal(answer(70).querySelector('[data-choice]'),card);assert.equal(card.querySelector('[data-choice-note]'),note);assert.equal(note.value,'조합 중인 답');
+  assert.equal(answer(70).querySelector('[data-choice]'),card);assert.equal(card.querySelector('[data-choice-option]'),radio);assert.equal(radio.checked,true);
   card.querySelector('[data-choice-advance]').click();await flush();
   assert.equal(writes.length,2);assert.equal(writes[1].path,'/design/choice/answer');
   assert.equal(writes[1].body.chat,7);assert.equal(writes[1].body.source_turn_id,70);assert.ok(writes[1].body.request_id);
-  assert.deepEqual(writes[1].body.answers,[{text:'조합 중인 답'}]);
+  assert.deepEqual(writes[1].body.answers,[{option_id:'a'}]);
   const completed=answer(70).querySelector('[data-choice]');
-  assert.equal(completed.querySelector('[data-choice-note]'),null);assert.equal(completed.querySelector('.design-choice-answer').textContent,'✓ 질문: 조합 중인 답');
+  assert.equal(completed.querySelectorAll('input,textarea').length,0);assert.equal(completed.querySelector('.design-choice-answer').textContent,'✓ 질문: a');
   assert.equal(completed.querySelector('[data-delivery="74"] [role=img]').getAttribute('aria-label'),'반영 중');
-  room.turns.push({id:75,text:'닫을 질문',answer:'다음 선택',delivery:'done',decision:{questions:[{title:'다음 질문',options:[]}]}});room.chat.pending_choice=75;
+  room.turns.push({id:75,text:'닫을 질문',answer:'다음 선택',delivery:'done',decision:{questions:[{title:'다음 질문',options:[{id:'a',label:'하나'}]}]}});room.chat.pending_choice=75;
   await render();await flush();
   const closing=answer(75).querySelector('[data-choice]');closing.querySelector('[data-choice-option]').onchange();
-  const closingNote=closing.querySelector('[data-choice-note]');closingNote.value='닫을 글';closingNote.oninput();room.turns.find(turn=>turn.id===74).delivery='done';
-  await render();await flush();assert.equal(answer(75).querySelector('[data-choice-note]'),closingNote);
+  const closingRadio=closing.querySelector('[data-choice-option]');room.turns.find(turn=>turn.id===74).delivery='done';
+  await render();await flush();assert.equal(answer(75).querySelector('[data-choice-option]'),closingRadio);
   closing.querySelector('[data-choice-close]').click();await flush();
   assert.deepEqual(writes[2],{path:'/design/choice/close',body:{chat:7,source_turn_id:75}});assert.equal(writes.length,3);
   const closed=answer(75).querySelector('[data-choice]');
-  assert.equal(closed.querySelector('[data-choice-note]'),null);assert.equal(closed.querySelector('.design-choice-reply').textContent,'닫음');
+  assert.equal(closed.querySelectorAll('input,textarea').length,0);assert.equal(closed.querySelector('.design-choice-reply').textContent,'닫음');
   assert.equal(document.getElementById('design-text').disabled,false);assert.equal(document.activeElement,document.getElementById('design-text'));
  } finally {window.matchMedia=previousMedia;window.innerWidth=1024;root.replaceChildren();}
 });
@@ -987,7 +987,7 @@ test('queue bubbles toggle delivery, edit, cancel and keep accessible actions th
   const version=room.turns[1].edit_version;await action('cancel').onclick();
   assert.deepEqual(writes.at(-1),{path:'/design/queue/cancel',body:{chat:7,turn:71,edit_version:version}});
   assert.equal(root.querySelector('[data-thread-turn="71"]'),null);await render();assert.equal(root.querySelector('[data-thread-turn="71"]'),null);
-  room.turns.push({id:74,text:'새 질문',answer:'골라 주세요',delivery:'done',decision:{questions:[{title:'선택',options:[{id:'a',label:'하나'}]}]}});room.chat.pending_choice=74;await render();assert.equal(input().placeholder,'결정 카드에 먼저 답하세요');assert.equal(input().disabled,true);assert.equal(document.getElementById('design-attach').disabled,true);assert.equal(document.getElementById('design-send').hidden,true);
+  room.turns.push({id:74,text:'새 질문',answer:'골라 주세요',delivery:'done',decision:{questions:[{title:'선택',options:[{id:'a',label:'하나'}]}]}});room.chat.pending_choice=74;await render();assert.equal(input().placeholder,'글을 보내면 결정 카드가 닫힙니다');assert.equal(input().disabled,false);assert.equal(document.getElementById('design-attach').disabled,false);
   room.chat.pending_choice=0;room.turns[0].answer='끝남';await render();
   input().value='멈춘 대화의 새 글';input().dispatchEvent({type:'input'});await document.getElementById('design-send').onclick();
   assert.equal(writes.at(-1).body.mode,'steer');input().value='';input().dispatchEvent({type:'input'});
@@ -1112,13 +1112,12 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
    assert.equal(records.get(7).text,'프로그램 교체 원문');assert.deepEqual(s.writes,[]);
   } finally {window.matchMedia=media;}
  });
- await t.test('decision lock retains textarea drafts and blocks image attachments until unlocked',async()=>{
-  const s=await setup();type('잠금 전 글');const composer=input();await s.idle();s.room.chat.pending_choice=70;await s.draw();
-  assert.equal(composer.disabled,true);assert.equal(composer.placeholder,'결정 카드에 먼저 답하세요');
+ await t.test('pending decision retains an active draft and accepts pasted composer images',async()=>{
+  const s=await setup();type('잠금 전 글');const composer=input();await s.idle();s.room.turns.push({id:70,text:'질문',answer:'고르세요',delivery:'done',decision:{questions:[{title:'선택',options:[{id:'a',label:'하나'}]}]}});s.room.chat.pending_choice=70;await s.draw();
+  assert.equal(input(),composer);assert.equal(composer.disabled,false);assert.equal(composer.placeholder,'글을 보내면 결정 카드가 닫힙니다');
   const image=new File(['image bytes'],'paste.png',{type:'image/png'}),paste=()=>({type:'paste',clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>image}]},preventDefault(){this.defaultPrevented=true;}});
-  composer.dispatchEvent(paste());await button().onclick();await s.idle();
-  assert.equal(composer.value,'잠금 전 글');assert.equal(records.get(7).text,'잠금 전 글');assert.equal((records.get('7:files')?.files||[]).length,0);assert.deepEqual(s.writes,[]);
-  delete s.room.chat.pending_choice;await s.draw();const allowed=paste();composer.dispatchEvent(allowed);await s.idle();assert.equal(allowed.defaultPrevented,true);assert.equal(composer.disabled,false);
+  const allowed=paste();composer.dispatchEvent(allowed);await s.idle();assert.equal(allowed.defaultPrevented,true);
+  assert.equal(composer.value,'잠금 전 글');assert.equal(records.get(7).text,'잠금 전 글');assert.equal(document.getElementById('design-files').querySelectorAll('.design-file').length,1);assert.equal(root.querySelector('[data-choice="70"]').querySelectorAll('.design-file').length,0);assert.deepEqual(s.writes,[]);
   assert.equal(await records.get('7:files').files[0].blob.text(),'image bytes');assert.equal(input().value,'잠금 전 글');
  });
  await t.test('raw edits, clearing and composition keep one editor and never submit on their own',async()=>{

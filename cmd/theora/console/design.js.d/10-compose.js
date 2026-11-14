@@ -67,7 +67,6 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
   return composeTask(composeWrite(draft,attachments)).then(()=>true,()=>false);
  }
  function saveCompose(attachments=false) {
-  if(choiceState?.typing&&choiceState.chat===chatID)return;
   if(!currentEditor(editor)||editor.editing)return;
   const key=editor.composeKey??composeKey();
   let draft=pendingFiles.get(key);
@@ -78,15 +77,13 @@ export function create(read,write,navigate,fail,reload,drawLogRun,toast) {
  async function chatIdle() {
   await editor?.composeLoad;
   for(;;) {
-   const attachments=adding,choices=choiceState?.adding;
-   await Promise.all([attachments,choices]);
+   const attachments=adding;await attachments;
    const drafts=composeQueue;await drafts;
-   if(attachments===adding && choices===choiceState?.adding && drafts===composeQueue)break;
+   if(attachments===adding && drafts===composeQueue)break;
   }
   return !!editor?.input.value || !!files.length || [...pendingFiles.values()].some(draft=>draft.unsaved);
  }
  async function loadCompose(e,key) {
-  if(choiceState?.typing&&choiceState.chat===chatID)return;
   const change=e?.change,oldFiles=files,pending=pendingFiles.get(key);
   if(pending){e.input.value=pending.text;files=pending.files;paintFiles();resizeText();return;}
   try {

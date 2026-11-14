@@ -630,7 +630,6 @@ const waitingCard=designRoot.querySelector('[data-choice="73"]');
 const questionCard=i=>waitingCard.querySelector(`[data-choice-question="${i}"]`);
 const radios=i=>questionCard(i).querySelectorAll('[data-choice-option]');
 const head=i=>questionCard(i).querySelector('[data-choice-head]');
-const note=i=>questionCard(i).querySelector('[data-choice-note]');
 const field=i=>questionCard(i).querySelector('[data-choice-fieldset]');
 const advance=i=>questionCard(i).querySelector('[data-choice-advance]');
 const choiceKey=(target,extra={})=>target.dispatchEvent({type:'keydown',bubbles:true,key:'Enter',ctrlKey:true,preventDefault(){this.defaultPrevented=true;},...extra});
@@ -640,7 +639,10 @@ assert.ok(closeButton?.checkVisibility());
 assert.equal(closeButton.getAttribute('aria-label'),'결정 카드 닫기');assert.equal(closeButton.getAttribute('data-tip'),'결정 카드 닫기');
 assert.ok(closeButton.querySelector('[data-icon="x"]'));assert.equal(closeButton.disabled,false);
 assert.equal(waitingCard.querySelectorAll('.design-choice').length,0,'questions must not be separate cards');
-assert.equal(radios(0).length,3,'the first question shows its options and direct input');
+assert.equal(radios(0).length,2,'only the supplied options are radios');
+assert.ok(radios(0).every(r=>r.dataset.choiceOption),'no empty direct-input option');
+assert.equal(waitingCard.querySelectorAll('textarea,input[type="file"]').length,0);
+assert.equal(questionCard(0).querySelector('legend').textContent,'답을 선택하세요');
 assert.equal(field(1).hidden,true,'a later question shows only its title');
 assert.ok([...radios(0)].every(r=>!r.checked),'recommendation selected an answer');
 assert.equal(head(0).getAttribute('aria-expanded'),'true');
@@ -649,140 +651,47 @@ assert.equal(head(0).getAttribute('aria-expanded'),'false');
 assert.ok([field(0),field(1)].every(n=>n.hidden),'toggling an open question must leave all fields closed');
 head(0).click();
 assert.equal(head(0).getAttribute('aria-expanded'),'true');
-assert.equal(questionCard(0).querySelector('[data-choice-entry]').hidden,true);
+assert.equal(advance(0).checkVisibility(),false,'unselected question has no Next');
 radios(0)[0].onchange();await flush();
-assert.equal(field(0).hidden,false,'choosing an option must keep its question open');
-assert.equal(questionCard(0).querySelector('[data-choice-entry]').hidden,false);
-assert.equal(note(0).getAttribute('aria-label'),'덧붙이기 (선택)');
-assert.equal(note(0).getAttribute('placeholder'),'덧붙이기 (선택)');
-const nextButton=advance(0),firstNote=note(0);
-const nextText=value=>{
- assert.equal(advance(0),nextButton,'changing presentation replaced Next');
- assert.equal(nextButton.textContent,value);
- assert.equal(nextButton.getAttribute('aria-label'),'다음 질문 (Ctrl+Enter)');
- assert.equal(nextButton.disabled,false);assert.equal(nextButton.checkVisibility(),true);
-};
-nextText('다음 질문');
-firstNote.value='  \n ';firstNote.dispatchEvent({type:'input'});nextText('다음 질문');
-firstNote.focus();firstNote.value='  이 부분 수정  ';firstNote.selectionStart=2;firstNote.selectionEnd=6;firstNote.selectionDirection='backward';
-firstNote.dispatchEvent({type:'input'});nextText('');
-assert.equal(note(0),firstNote);assert.equal(firstNote.value,'  이 부분 수정  ');
-assert.equal(globalThis.document.activeElement,firstNote);assert.equal(firstNote.selectionStart,2);assert.equal(firstNote.selectionEnd,6);assert.equal(firstNote.selectionDirection,'backward');
-radios(0).at(-1).onchange();
-assert.equal(note(0),firstNote);assert.equal(firstNote.value,'  이 부분 수정  ');
-assert.equal(firstNote.getAttribute('placeholder'),'직접 입력');assert.equal(firstNote.getAttribute('aria-label'),'직접 입력');
-radios(0)[0].onchange();
-firstNote.value='';firstNote.dispatchEvent({type:'input'});nextText('다음 질문');
-nextButton.focus();firstNote.value='글';firstNote.dispatchEvent({type:'input'});nextText('');
-assert.equal(globalThis.document.activeElement,nextButton,'moving the focused advance button lost focus');
-firstNote.value='';firstNote.dispatchEvent({type:'input'});nextText('다음 질문');
-assert.equal(globalThis.document.activeElement,nextButton,'moving the focused button back lost focus');
-firstNote.value='  이 부분 수정  ';firstNote.dispatchEvent({type:'input'});
-head(0).click();head(0).click();
-assert.equal(radios(0)[0].checked,true);assert.equal(note(0).value,'  이 부분 수정  ','toggle lost the note');
-note(0).oncompositionstart();choiceKey(note(0));note(0).oncompositionend();
+assert.equal(field(0).hidden,false,'choosing an option keeps its question open');
+assert.equal(advance(0).textContent,'다음 질문');
+assert.equal(advance(0).getAttribute('aria-label'),'다음 질문 (Ctrl+Enter)');
 choiceKey(radios(0)[0],{isComposing:true});
-assert.equal(head(0).getAttribute('aria-expanded'),'true');assert.equal(head(1).getAttribute('aria-expanded'),'false');
+assert.equal(head(0).getAttribute('aria-expanded'),'true');
 assert.equal(choicePosts.length,0,'IME must neither advance nor send');
 for(const trigger of [()=>advance(0).click(),()=>choiceKey(radios(0)[0])]) {
- assert.equal(advance(0).textContent,'');
  trigger();
- assert.equal(head(0).textContent,'✓ 어떻게 진행할까요?: 첫째 — 이 부분 수정');
+ assert.equal(head(0).textContent,'✓ 어떻게 진행할까요?: 첫째');
  assert.equal(head(1).getAttribute('aria-expanded'),'true');
  assert.equal(field(0).hidden,true);assert.equal(field(1).hidden,false);
  assert.equal(globalThis.document.activeElement,head(1));
  assert.equal(choicePosts.length,0,'advancing an incomplete card must not POST');
  head(0).click();
 }
-firstNote.value='';firstNote.dispatchEvent({type:'input'});
-for(const trigger of [()=>nextButton.click(),()=>choiceKey(firstNote)]) {
- nextText('다음 질문');trigger();
- assert.equal(head(0).textContent,'✓ 어떻게 진행할까요?: 첫째');
- assert.equal(head(1).getAttribute('aria-expanded'),'true');assert.equal(globalThis.document.activeElement,head(1));
- assert.equal(choicePosts.length,0,'text Next must only open the next question');head(0).click();
-}
-firstNote.value='  이 부분 수정  ';firstNote.dispatchEvent({type:'input'});
 head(1).click();
+assert.equal(radios(1).length,cardData.questions[1].options.length);assert.ok(radios(1).every(r=>r.dataset.choiceOption));
+assert.equal(questionCard(1).querySelector('legend').textContent,'답을 선택하세요');
+assert.equal(waitingCard.querySelectorAll('textarea,input[type="file"]').length,0);
+radios(1)[0].onchange();await flush();
 const text=control('design-text'),sendButton=control('design-send');
-assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값'},'the pre-card draft was not saved');
-const cardWrites=composeWrites.length;
-radios(1)[2].onchange();await flush();
-assert.equal(note(1).getAttribute('aria-label'),'직접 입력');
-assert.equal(globalThis.document.activeElement,note(1));
-assert.equal(text.disabled,true);assert.equal(text.value,'카드 전 작성값');
-assert.equal(sendButton.hidden,true);assert.equal(control('design-attach').disabled,true);
-assert.equal(advance(1).getAttribute('aria-label'),'다음 질문 (Ctrl+Enter)','empty direct input must not count as an answer');
-advance(1).click();assert.equal(head(1).getAttribute('aria-expanded'),'true');assert.equal(choicePosts.length,0);
-const png=Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ahtsAAAAASUVORK5CYII=','base64'));
-const shot=new Blob([png],{type:'image/png'});shot.name='shot.png';
-questionCard(1).querySelector('[data-choice-file-input]').onchange({target:{files:[shot],value:''}});await flush();
-assert.equal(waitingCard.querySelector('[data-choice-error]').textContent,'');
-const chips=()=>questionCard(1).querySelector('[data-choice-files]');
-assert.equal(chips().querySelectorAll('.design-file').length,1);
-assert.equal(chips().querySelector('canvas').getAttribute('aria-label'),'shot.png','image must have a preview');
-assert.equal(advance(1).disabled,false);
-assert.equal(advance(1).getAttribute('aria-label'),'선택 보내기 (Ctrl+Enter)','attachment-only direct input must count as an answer');
-assert.equal(advance(1).textContent,'','attachment-only input must use the icon');
-const sendAdvance=advance(1);
-const focusedRemove=chips().querySelector('[data-choice-remove]');focusedRemove.focus();
-detail.turns[0].answer+=' 첨부 갱신';await drawChoices();
-assert.ok(chips().querySelector('[data-choice-remove]')===focusedRemove,'unchanged attachment controls must stay connected through a transcript refresh');
-assert.equal(focusedRemove.isConnected,true);assert.ok(globalThis.document.activeElement===focusedRemove,'refresh must retain focus on the connected remove button');
-note(1).focus();
-note(1).value='  직접 쓴 답\n';note(1).oninput();
-const writingNote=note(1);writingNote.selectionStart=2;writingNote.selectionEnd=5;writingNote.oncompositionstart();
-detail.turns[0].answer+=' 갱신';await drawChoices();
-assert.equal(note(1),writingNote,'a transcript update disconnected the card input');
-assert.equal(globalThis.document.activeElement,writingNote);assert.equal(writingNote.selectionStart,2);assert.equal(writingNote.selectionEnd,5);
-writingNote.oncompositionend();
-const writingChip=chips().querySelector('.design-file');
-for(const radio of [radios(1)[0],radios(1)[1],radios(1).at(-1)]) {
- radio.onchange();
- assert.equal(note(1),writingNote,'changing options replaced the note node');
- assert.equal(note(1).value,'  직접 쓴 답\n','changing options lost the note');
- assert.equal(chips().querySelectorAll('.design-file').length,1,'changing options lost the screenshot');
- assert.equal(chips().querySelector('.design-file'),writingChip,'changing options replaced the attachment chip');
-}
-// All questions share the card attachment limit; pasted images use that same path.
-head(0).click();
-let pastePrevented=false;
-note(0).onpaste({clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>shot}]},preventDefault(){pastePrevented=true;}});await flush();
-assert.equal(pastePrevented,true);
-assert.equal(questionCard(0).querySelector('[data-choice-files]').querySelectorAll('.design-file').length,1);
-head(1).click();
-questionCard(1).querySelector('[data-choice-file-input]').onchange({target:{files:[shot,shot,shot,shot],value:''}});await flush();
-assert.equal(waitingCard.querySelectorAll('.design-file').length,5,'sixth card file must not be added');
-assert.match(waitingCard.querySelector('[data-choice-error]').textContent,/한 카드에 5개/);
-head(0).click();
-for(const button of [...questionCard(0).querySelectorAll('[data-choice-remove]')])button.click();
-head(1).click();
-const removeButtons=chips().querySelectorAll('[data-choice-remove]'),previousRemove=removeButtons.at(-2),tailRemove=removeButtons.at(-1);
-tailRemove.focus();tailRemove.click();
-assert.equal(tailRemove.isConnected,false);assert.equal(previousRemove.isConnected,true);assert.ok(globalThis.document.activeElement===previousRemove,'removing the last of several chips must focus its preceding control');
-while(chips().querySelectorAll('[data-choice-remove]').length>1) {
- const buttons=chips().querySelectorAll('[data-choice-remove]'),first=buttons[0],next=buttons[1];first.focus();first.click();
- assert.equal(first.isConnected,false);assert.equal(next.isConnected,true);assert.ok(globalThis.document.activeElement===next,'removing a focused chip must focus the next surviving remove control');
-}
-const lastRemove=chips().querySelector('[data-choice-remove]');lastRemove.focus();lastRemove.click();
-assert.ok(globalThis.document.activeElement===questionCard(1).querySelector('[data-choice-attach]'),'removing the last chip must return focus to Attach');
-questionCard(1).querySelector('[data-choice-file-input]').onchange({target:{files:[shot],value:''}});await flush();
-assert.equal(chips().querySelectorAll('.design-file').length,1);
-assert.equal(advance(1),sendAdvance,'attachment edits replaced Send');
-assert.equal(composeWrites.length,cardWrites,'card input must not overwrite the stored draft');
 assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값'});
-assert.equal(text.value,'카드 전 작성값');assert.equal(text.disabled,true);
+assert.equal(text.disabled,false);assert.equal(text.value,'카드 전 작성값');
+assert.equal(text.placeholder,'글을 보내면 결정 카드가 닫힙니다');
+assert.equal(sendButton.hidden,false);assert.equal(control('design-attach').disabled,false);
+const focusedRadio=radios(1)[0];focusedRadio.focus();
+detail.turns[0].answer+=' 갱신';await drawChoices();
+assert.equal(designRoot.querySelector('[data-choice="73"]'),waitingCard);
+assert.equal(radios(1)[0],focusedRadio);assert.equal(globalThis.document.activeElement,focusedRadio);
 let finishChoice;choiceReply=new Promise(resolve=>finishChoice=resolve);
-note(1).oncompositionstart();choiceKey(note(1));note(1).oncompositionend();
-choiceKey(radios(1).at(-1),{isComposing:true});
-assert.equal(choicePosts.length,0,'IME must not send an answer');
-assert.equal(head(1).getAttribute('aria-expanded'),'true');assert.equal(head(0).getAttribute('aria-expanded'),'false');
-choiceKey(radios(1).at(-1));choiceKey(radios(1).at(-1));await flush();
+choiceKey(focusedRadio,{isComposing:true});assert.equal(choicePosts.length,0);
+choiceKey(focusedRadio);choiceKey(focusedRadio);await flush();
 assert.equal(choicePosts.length,1,'card Ctrl+Enter must send exactly once while busy');
-assert.equal(advance(1).disabled,true);assert.equal(note(1).disabled,true);
+assert.equal(advance(1).disabled,true);assert.equal(focusedRadio.disabled,true);
+assert.equal(text.disabled,false,'checking a card answer must not lock the composer');
 assert.equal(waitingCard.querySelector('[data-choice-status]').textContent,'답 확인 중…');
 assert.equal(closeButton.disabled,true);closeButton.click();assert.equal(closePosts.length,0,'answer in flight must not close the card');
 const posted=choicePosts.at(-1);
-assert.deepEqual(posted.answers,[{option_id:'a',text:'이 부분 수정'},{text:'  직접 쓴 답\n',attachments:[{name:'shot.png',mime:'image/png',data:Buffer.from(png).toString('base64')}]}]);
+assert.deepEqual(posted.answers,[{option_id:'a'},{option_id:'b'}]);
 assert.equal(posted.source_turn_id,73);assert.equal(posted.option_id,undefined);assert.equal(posted.text,undefined);
 finishChoice({status:503,error:'다시 확인하세요'});await flush();
 assert.equal(advance(1).getAttribute('aria-label'),'같은 답 재확인');assert.equal(advance(1).disabled,false);
@@ -812,7 +721,7 @@ const radioAdvance=i=>radioQuestion(i).querySelector('[data-choice-advance]');
 assert.equal(radioAdvance(1).disabled,false,'option-only answers must enable card Send');
 assert.equal(radioAdvance(1).checkVisibility(),true);assert.equal(radioAdvance(1).textContent,'선택 보내기');
 assert.equal(radioAdvance(1).getAttribute('aria-label'),'선택 보내기 (Ctrl+Enter)');
-assert.equal(control('design-send').hidden,true);
+assert.equal(control('design-send').hidden,false);
 radioHead(1).click();
 assert.equal(radioHead(0).getAttribute('aria-expanded'),'false');assert.equal(radioHead(1).getAttribute('aria-expanded'),'false');
 choiceReply={status:503,error:'접힌 카드 재확인'};
@@ -826,25 +735,22 @@ radioHead(0).click();radioHead(1).click();
 assert.equal(radioHead(0).getAttribute('aria-expanded'),'true');assert.equal(radioHead(1).getAttribute('aria-expanded'),'false');
 choiceReply={status:200};radioAdvance(0).click();await flush();
 assert.equal(choicePosts.length,radioPosts+2);assert.deepEqual(choicePosts.at(-1),foldedPost,'folded card retry changed its request');
-for(const [index,value] of ['', '덧붙인 답'].entries()) {
- const source=90+index;detail.turns.push({id:source,text:'클릭 질문',answer:'선택하세요',delivery:'done',decision:cardData});
+{
+ const source=90;detail.turns.push({id:source,text:'클릭 질문',answer:'선택하세요',delivery:'done',decision:cardData});
  detail.chat.pending_choice=source;await drawChoices();
  const card=designRoot.querySelector(`[data-choice="${source}"]`),questions=card.querySelectorAll('[data-choice-question]');
  questions[0].querySelector('[data-choice-option]').onchange();questions[0].querySelector('[data-choice-advance]').click();
  questions[1].querySelector('[data-choice-option]').onchange();
- const button=questions[1].querySelector('[data-choice-advance]'),input=questions[1].querySelector('[data-choice-note]');
- assert.equal(button.textContent,'선택 보내기');
- input.value=value;input.dispatchEvent({type:'input'});
- assert.equal(questions[1].querySelector('[data-choice-advance]'),button);
- assert.equal(button.textContent,value?'':'선택 보내기');assert.equal(button.checkVisibility(),true);assert.equal(button.disabled,false);
+ const button=questions[1].querySelector('[data-choice-advance]');
+ assert.equal(button.textContent,'선택 보내기');assert.equal(button.checkVisibility(),true);assert.equal(button.disabled,false);
  assert.equal(button.getAttribute('aria-label'),'선택 보내기 (Ctrl+Enter)');
  const countBefore=choicePosts.length;let finishClick;choiceReply=new Promise(resolve=>finishClick=resolve);
  button.click();button.click();await flush();
  assert.equal(choicePosts.length,countBefore+1,'each Send presentation must post exactly once while busy');
- assert.deepEqual(choicePosts.at(-1).answers,[{option_id:'a'},{option_id:'b',...(value?{text:value}:{})}]);
+ assert.deepEqual(choicePosts.at(-1).answers,[{option_id:'a'},{option_id:'b'}]);
  finishClick({status:200});await flush();
 }
-console.log('PASS choice entry: hint follows the same textarea; whitespace/text/clear/file button forms retain node, focus and selection; text/icon clicks and Ctrl+Enter advance or send once');
+console.log('PASS choices: options only, focused radio survives refresh, Next and card Ctrl+Enter send only option_id once');
 {
  const drawClose=()=>api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7',{source:'B'});
  globalThis.location.search='?source=B';
@@ -853,21 +759,21 @@ console.log('PASS choice entry: hint follows the same textarea; whitespace/text/
  await drawClose();
  const card=designRoot.querySelector('[data-choice="95"]'),close=card.querySelector('[data-choice-close]');
  card.querySelector('[data-choice-option]').onchange();
- const input=card.querySelector('[data-choice-note]');input.value='실패해도 남길 글';input.dispatchEvent({type:'input'});
+ const selected=card.querySelector('[data-choice-option]');
  control('design-text').value='닫은 뒤 보낼 글';control('design-text').dispatchEvent({type:'input'});
- assert.equal(control('design-text').disabled,true);
+ assert.equal(control('design-text').disabled,false);
  let rereads=0;choiceReload=async()=>{rereads++;await drawClose();};
  for(const failure of [{status:503,error:'닫기 저장 실패'},new Error('닫기 연결 실패')]) {
   closeReply=failure;close.click();await flush();
   assert.equal(card.querySelector('[data-choice-error]').textContent,failure.error||failure.message);
-  assert.equal(designRoot.querySelector('[data-choice="95"]'),card);assert.equal(input.value,'실패해도 남길 글');
+  assert.equal(designRoot.querySelector('[data-choice="95"]'),card);assert.equal(selected.checked,true);
   assert.equal(close.disabled,false);assert.equal(rereads,0,'failed close must keep the card without a read');
  }
  let finishClose;closeReply=new Promise(resolve=>finishClose=resolve);
  close.click();close.click();await flush();
  assert.equal(closePosts.length,3,'an in-flight close must not be sent twice');
  assert.deepEqual(closePosts.at(-1),{body:{chat:7,source_turn_id:95},source:'B'});
- assert.equal(close.disabled,true);assert.equal(input.disabled,true);
+ assert.equal(close.disabled,true);assert.equal(selected.disabled,true);
  assert.equal(card.querySelector('[data-choice-status]').textContent,'결정 카드 닫는 중…');
  detail.chat.pending_choice=0;detail.turns[0].choice_closed_at='2026-10-17T00:05:00Z';
  await drawClose();
@@ -896,11 +802,65 @@ console.log('PASS choice entry: hint follows the same textarea; whitespace/text/
  assert.equal(rereads,2);assert.equal(answered.querySelectorAll('button,input,textarea,[data-choice-error]').length,0);
  assert.equal(answered.querySelector('.design-choice-answer').textContent,'✓ 다른 곳의 답');
  globalThis.location.search='';
- console.log('PASS choice close: source-bound request, disabled while answer/close is in flight, failure keeps card/note, 200 re-reads closed titles/time/status and unlocks/focuses composer, 409 re-reads without error');
+ console.log('PASS choice close: source-bound request, disabled while answer/close is in flight, failure keeps selected radio, 200 re-reads closed titles/time/status and focuses composer, 409 re-reads without error');
 }
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
-console.log('PASS design choices: one card, head toggles, option notes and Next, card direct input/files/paste/preview and shared five-file limit, unchanged composer draft, attachment-only validity, Ctrl+Enter/IME, frozen same-request retry and 409 convergence');
+console.log('PASS design choices: options and Next, unchanged active composer draft, Ctrl+Enter/IME, frozen same-request retry and 409 convergence');
 
+// User messages use the ordinary send request even with selected card answers.
+{
+ globalThis.location.pathname='/design/7';
+ const setup=async()=>{
+  designRoot.replaceChildren();composeRecords.clear();
+  const room={chat:{id:7,pending_choice:100},turns:[{id:100,text:'질문',answer:'선택하세요',delivery:'done',decision:cardData}],drafts:[]},posts=[];
+  let controller,response={status:200};
+  const render=async()=>{await controller.draw(designRoot,7,'running',()=>true);await controller.chatIdle();await flush();};
+  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:structuredClone(room),async(path,body)=>{
+   posts.push({path,body:structuredClone(body)});
+   if(response.status!==200)return response;
+   assert.equal(path,'/design/send');
+   room.chat.pending_choice=0;room.turns[0].choice_closed_at='2026-10-17T00:07:00Z';
+   const input={id:101,text:body.text,request_id:body.request_id,delivery:'queued'};room.turns.push(input);
+   return {status:200,chat:7,turn:101,input};
+  },()=>{},error=>assert.fail(error.message),render,()=>{});
+  await render();return {room,posts,render,controller,respond:value=>{response=value;}};
+ };
+ for(const kind of ['text','file']) {
+  const s=await setup(),card=designRoot.querySelector('[data-choice="100"]');
+  card.querySelector('[data-choice-option]').onchange();
+  assert.equal(control('design-text').disabled,false);assert.equal(control('design-attach').disabled,false);
+  assert.equal(control('design-text').placeholder,'글을 보내면 결정 카드가 닫힙니다');
+  if(kind==='text'){control('design-text').value='고르기 전에 더 이야기해요';control('design-text').dispatchEvent({type:'input'});}
+  else {const file=new Blob(['ordinary attachment'],{type:'text/plain'});file.name='ordinary.txt';control('design-file-input').onchange({target:{files:[file],value:''}});await s.controller.chatIdle();}
+  await control('design-send').onclick();await s.controller.chatIdle();await flush();
+  assert.deepEqual(s.posts.map(p=>p.path),['/design/send'],'message must not separately answer or close a card');
+  if(kind==='text')assert.equal(s.posts[0].body.text,'고르기 전에 더 이야기해요');
+  else {assert.equal(s.posts[0].body.text,'');assert.equal(s.posts[0].body.attachments[0].name,'ordinary.txt');}
+  assert.equal(designRoot.querySelector('[data-choice="100"]').querySelector('.design-choice-reply').textContent,'닫음');
+  assert.notEqual(control('design-text').placeholder,'글을 보내면 결정 카드가 닫힙니다');
+ }
+ {
+  const s=await setup(),card=designRoot.querySelector('[data-choice="100"]');
+  control('design-text').onkeydown({key:'Enter',ctrlKey:true,preventDefault(){}});await s.controller.chatIdle();
+  assert.deepEqual(s.posts,[]);assert.equal(designRoot.querySelector('[data-choice="100"]'),card);assert.equal(s.room.chat.pending_choice,100);
+  control('design-text').value='결과 모를 글';control('design-text').dispatchEvent({type:'input'});s.respond({status:503,error:'결과 미확인'});
+  await control('design-send').onclick();await s.controller.chatIdle();
+  const original=structuredClone(s.posts[0]),retry=designRoot.querySelector('[data-local-action]');
+  assert.equal(retry.disabled,false,'pending choice must not disable result confirmation');
+  s.respond({status:200});await retry.onclick();await s.controller.chatIdle();
+  assert.deepEqual(s.posts,[original,original],'confirmation resends only the same ordinary message');
+ }
+ {
+  const s=await setup();s.room.chat.pending_choice=0;s.room.turns=[{id:102,text:'대기 원문',delivery:'queued',edit_version:1}];await s.render();
+  await designRoot.querySelector('[data-queue="102"]').querySelector('[data-queue-action="edit"]').onclick();
+  control('design-text').value='대기 수정';control('design-text').dispatchEvent({type:'input'});
+  s.room.turns.push({id:100,text:'새 질문',answer:'고르세요',delivery:'done',decision:cardData});s.room.chat.pending_choice=100;await s.render();await control('design-send').onclick();await s.controller.chatIdle();
+  assert.deepEqual(s.posts,[],'queue edit Send must remain blocked while a card waits');
+  assert.equal(s.room.chat.pending_choice,100);assert.equal(control('design-text').value,'대기 수정');
+ }
+ designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
+ console.log('PASS pending card composer: text and file send only one ordinary POST, refresh shows closed card, empty Ctrl+Enter is inert, uncertain request confirms unchanged, queue edit stays blocked');
+}
 composeRecords.clear();
 globalThis.location.pathname='/design/7';
 detail.chat.pending_choice=0;detail.chat.pending=true;
@@ -991,7 +951,7 @@ assert.equal(control('design-send').hidden,true);assert.equal(control('design-st
 const passive=control('design-context-read'),beforePassive=composerPosts.length;passive.focus();assert.equal(globalThis.document.activeElement,passive);passive.click();await flush();assert.equal(composerPosts.length,beforePassive);
 detail.chat.queue_paused=false;await drawChoices();
 assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,true);
-detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.equal(control('design-text').placeholder,'결정 카드에 먼저 답하세요');actionReading();
+detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.equal(control('design-text').placeholder,'글을 보내면 결정 카드가 닫힙니다');actionReading();
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS composer: attachment label, one-row textarea, bubble time, one shared profile per answer; exclusive Send/Stop for empty/whitespace/attachment/text/retry, Stop name and tip, sole Stop POST, disabled cleanup before and after reply, draft during cleanup, paused/idle actions and choice placeholder');
 

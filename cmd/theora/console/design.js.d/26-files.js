@@ -5,7 +5,7 @@
    const button=chip.querySelector('[data-draft-photo]');
    if(button){if(files[i].preview)button.prepend(files[i].preview);bindLocalPhoto(button,files,files[i],editor);}
   }
-  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending&&editor?.editing)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose(true);paintFiles();};
+  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(sending&&editor?.editing)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose(true);paintFiles();};
   $('design-error').textContent=fileError;resizeText();
  });}
  function bindLocalPhoto(button,items,file,owner) {
@@ -15,20 +15,19 @@
    const photos=items.filter(isPhoto),index=photos.indexOf(file);
    if(index<0)return;
    const entries=photos.map(a=>{const bytes=new Blob([a.bytes],{type:a.mime});return {name:a.name,mime:a.mime,read:()=>bytes};});
-   const find=()=>button.isConnected?button:[...document.querySelectorAll('[data-draft-photo],[data-choice-photo],[data-local-photo]')].find(node=>node.photoFile===file&&node.photoOwner===owner);
+   const find=()=>button.isConnected?button:[...document.querySelectorAll('[data-draft-photo],[data-local-photo]')].find(node=>node.photoFile===file&&node.photoOwner===owner);
    const trigger={get isConnected(){return !!find();},checkVisibility:()=>!!find()?.checkVisibility(),focus:options=>find()?.focus(options),dataset:{}};
    openPhoto(entries,index,trigger,chatSource,chatID);
   };
  }
  function queueFiles(incoming) {
-  if(data?.chat.pending_choice)return;
   if(sending&&editor?.editing)return;
   const e=editor,key=e.composeKey??composeKey(),editing=e.editing;e.change++;
   // Navigation may replace the editor, but not the in-flight draft this selection belongs to.
   let draft=pendingFiles.get(key);
   if(!draft){draft={key,text:e.input.value,files,jobs:0};if(!editing)pendingFiles.set(key,draft);}
   draft.jobs++;
-  const visible=()=>currentEditor(editor)&&(editor.composeKey??composeKey())===draft.key&&editor.editing===editing&&!data?.chat.pending_choice;
+  const visible=()=>currentEditor(editor)&&(editor.composeKey??composeKey())===draft.key&&editor.editing===editing;
   adding=adding.then(async()=>{
    if(visible())fileError='';
    for(const file of incoming) {
@@ -45,24 +44,6 @@
     }catch(error){if(visible()){fileError=error.message;paintFiles();}}
    }
   }).finally(()=>{--draft.jobs;releaseCompose(draft);});
- }
- function queueChoiceFiles(state,i,incoming) {
-  if(state!==choiceState||state.busy||state.retry||!state.answers[i])return;
-  state.jobs++;mountChoice(document);
-  state.adding=state.adding.then(async()=>{
-   state.error='';
-   for(const file of incoming) {
-    try {
-     const attachment=await readFile(file);
-     if(state!==choiceState)return;
-     const all=state.answers.flatMap(answer=>answer?.attachments||[]);
-     if(all.length>=5)throw Error(t('첨부는 한 카드에 5개까지입니다'));
-     const next=[...all,attachment],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
-     if(total>10*1048576||text>256*1024)throw Error(t('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다'));
-     state.answers[i].attachments.push(attachment);
-    }catch(error){state.error=error.message;}
-   }
-  }).finally(()=>{state.jobs--;if(state===choiceState)mountChoice(document);});
  }
  async function readFile(file) {
   if(!file.name||new TextEncoder().encode(file.name).length>200||/[\/\\\x00]/.test(file.name))throw Error(t('첨부 이름은 경로 구분자 없이 1–200 byte여야 합니다'));

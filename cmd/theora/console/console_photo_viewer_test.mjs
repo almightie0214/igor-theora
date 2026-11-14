@@ -247,37 +247,17 @@ test('draft and queued edit view only their verified photos without saving or re
  assert.notEqual(draftPhoto(1),original);assert.match(count(),/1\s*\/\s*2/);closeView();assert.equal(document.activeElement,draftPhoto(1));
  draftFiles().querySelector('[data-remove-file="3"]').click();await s.c.chatIdle();
  room.chat.pending_choice=70;room.turns.push({id:70,text:'질문',answer:'답',delivery:'done',decision:{questions:[{title:'선택',options:[]}]}});await s.draw();
- assert.equal(text().disabled,true);assert.equal(draftFiles().querySelector('[data-remove-file="1"]').disabled,true);const lockedWrites=composeWrites.length;
- draftFiles().querySelector('[data-remove-file="1"]').click();await assertPhoto(draftPhoto(1),'one.png','one bytes',1,2);closeView();
- assert.equal(draftFiles().children.length,3);assert.equal(composeWrites.length,lockedWrites);assert.deepEqual(s.posted,[]);
- room.chat.pending_choice=0;room.turns.pop();await s.draw();
+ assert.equal(text().disabled,false);assert.equal(draftFiles().querySelector('[data-remove-file="1"]').disabled,false);const pendingWrites=composeWrites.length;
+ await assertPhoto(draftPhoto(1),'one.png','one bytes',1,2);closeView();
+ assert.equal(composeWrites.length,pendingWrites);assert.deepEqual(s.posted,[]);
  draftFiles().querySelector('[data-remove-file="1"]').click();await s.c.chatIdle();assert.equal(dialog()?.open||false,false);assert.equal(draftFiles().children.length,2);
+ assert.deepEqual(composeRecords.get('7:files').files.map(f=>f.name),['note.txt','two.jpg']);
+ room.chat.pending_choice=0;room.turns.pop();await s.draw();
  for(const b of [...draftFiles().querySelectorAll('[data-remove-file]')].reverse())b.click();text().value='';await s.c.chatIdle();
  root.querySelector('[data-queue-action="edit"]').click();await s.c.chatIdle();await flush();
  assert.equal(text().value,'대기 원문');text().selectionStart=1;text().selectionEnd=2;
  const saves=composeWrites.length;await assertPhoto(draftPhoto(1),'queue.png',String.fromCharCode(15),1,1);
  closeView();assert.equal(text().value,'대기 원문');assert.equal(text().selectionStart,1);assert.equal(text().selectionEnd,2);assert.equal(composeWrites.length,saves);assert.deepEqual(s.posted,[]);
-});
-
-test('choice photos stay in their question and remain readable when locked',async()=>{
- const room={chat:{id:7,title:'결정',pending_choice:70},drafts:[],turns:[{id:70,text:'질문',answer:'답',delivery:'done',decision:{questions:[{title:'첫 질문',options:[]},{title:'둘째 질문',options:[]}]}}]};
- const reply=deferred(),arrived=deferred();const s=await localRoom(room,async(path)=>{if(path==='/design/choice/answer'){arrived.resolve();return reply.promise;}return {status:200};});
- const card=()=>root.querySelector('[data-choice="70"]'),question=i=>card().querySelector(`[data-choice-question="${i}"]`);
- question(0).querySelector('[data-choice-option]').onchange();
- let input=question(0).querySelector('[data-choice-note]');input.value='첫 답';input.oninput();input.selectionStart=1;input.selectionEnd=2;
- await addFiles(question(0).querySelector('[data-choice-file-input]'),mixed(),s.c);
- const saves=composeWrites.length;await assertPhoto(question(0).querySelector('[data-choice-photo="2"]'),'two.jpg','two bytes',2,2);
- closeView();assert.equal(input.value,'첫 답');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,2);assert.equal(composeWrites.length,saves);assert.deepEqual(s.posted,[]);
- question(0).querySelector('[data-choice-advance]').click();question(1).querySelector('[data-choice-option]').onchange();
- input=question(1).querySelector('[data-choice-note]');input.value='둘째 답';input.oninput();
- await addFiles(question(1).querySelector('[data-choice-file-input]'),[chosen('other.png','other','image/png')],s.c);
- await assertPhoto(question(1).querySelector('[data-choice-photo="0"]'),'other.png','other',1,1);closeView();
- question(1).querySelector('[data-choice-advance]').click();await arrived.promise;await flush();
- assert.equal(question(1).querySelector('[data-choice-remove]').disabled,true);
- const lockWrites=composeWrites.length;await assertPhoto(question(1).querySelector('[data-choice-photo="0"]'),'other.png','other',1,1);closeView();
- assert.equal(composeWrites.length,lockWrites);assert.equal(s.posted.length,1);assert.equal(s.posted[0].body.answers[0].text,'첫 답');assert.equal(s.posted[0].body.answers[1].text,'둘째 답');
- assert.deepEqual(s.posted[0].body.answers[0].attachments.map(a=>a.name),['note.txt','one.png','two.jpg']);assert.equal(s.posted[0].body.answers[1].attachments[0].data,btoa('other'));
- reply.resolve({status:500,error:'미확인'});await flush();
 });
 
 test('local request photos remain readable while sending and uncertain',async()=>{
