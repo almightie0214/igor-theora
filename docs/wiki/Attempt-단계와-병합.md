@@ -13,7 +13,7 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 1. **prepare.** upstream을 fetch한 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` 브랜치의 worktree를 만든다(`taskTree`가 `.theora/worktrees/<goal>--<task>--a<n>`을 정한다). 되돌림(revert) Task는 대상 범위를 되돌린 commit으로 시작한다.
 2. **implement.** `implementer` run이 `submit` 종료 tool을 불러야 성공이다. 안 부르면 `no_submit`이다. 병렬 lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하고 사람 답 대기는 20분 뒤 paused가 된다([[에이전트-루프]], [[교훈-판정기-회고]]).
 3. **capture.** `add -A`와 고정 신원 commit으로 candidate를 만든다(`gitops.Capture`). round 1에 변경이 없으면 `empty_candidate`이고 충돌 표식이 남으면 충돌 round로 간다. 구현자가 만든 개발 보조물(`save_skill`·`save_tool`)은 `core/engine/asset_*.go`가 얼려 두었다가 리뷰 통과 뒤 한 번만 게시한다.
-4. **review.** `reviewRound`가 먼저 Task `checks`와 base/candidate 회귀 검사(`runCandidateChecks`, 구현자가 `submit`의 `adjacent`에 `2a` 규칙으로 선언한 검사를 base와 candidate에서 한 쌍으로 돌린다)를 후보에서 실행한다. gate 정의가 없어도 돈다. 실패하면 reviewer 없이 `gate_failed`다. 통과하면 새 대화의 `reviewer`가 base..candidate를 읽기 전용으로 판정한다(`submit_review`). `changes_requested`면 `review_rejected`로 같은 implementer 대화에 findings를 붙인 수정 round를 돈다.
+4. **review.** `reviewRound`가 먼저 Task `checks`와 base/candidate 회귀 검사(`runCandidateChecks`, 구현자가 `submit`의 `adjacent`에 `2a` 규칙으로 선언한 검사를 base와 candidate에서 한 쌍으로 돌린다)를 후보에서 실행한다. gate 정의가 없어도 돈다. 실패하면 reviewer 없이 `gate_failed`다. 통과하면 새 대화의 `reviewer`가 base..candidate를 읽기 전용으로 판정한다(`submit_review`). `changes_requested`면 `review_rejected`로 같은 implementer 대화에 findings를 붙인 수정 round를 돈다. 검토 범위(allowed 경로와 바뀐 파일) 안 파일의 지적은 minor일 수 없고 `submit_review`가 범위 안 minor를 거부하므로, 작은 결함도 이 수정 round에서 고친다 → [[검토-범위와-minor-지적]].
 5. **gate.** review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다(`roundGate`). 정의 파일이 없으면 건너뛴다(통과가 아니다). 실패는 같은 대화의 수정 round로 가고 `limits.max_fix_rounds`에 닿으면 소진 실패다. 이유는 [[Gate와-검사]].
 6. **merge.** `mergeLocked`가 엔진 전역 `mergeMu` 아래에서 최대 4번 `publishDirect`를 시도한다. 각 시도는 fetch → 병합 대상 head 계산 → 필요하면 `integrationCandidate`(base와 head가 다르면 병합하고 병합 tree gate `mergedGate`를 다시 돌림, 리뷰는 다시 하지 않음) → `publishMerge`다. `merge_validated{head, commit}` 노트를 **push 전에** 남기고 non-force push하며, 결과를 저장한 뒤에만 done이다. push가 경쟁에서 지면 다시 시도하고 4번 다 지면 `merge_raced`다.
 
@@ -37,7 +37,7 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 
 ## Goal review
 
-Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task가 붙는다. `checkGoalReviews`(`core/engine/goal_review.go`)는 이 Task를 일반 attempt 슬롯이 아닌 슬롯 밖 `goalReview` run으로 먼저 돌려 Task별 병합 범위(`goalReviewMerge`)와 현재 main을 검토한다. PASS면 곧바로 done(`ReviewPassed` 이벤트), 지적이면 그 Task가 일반 attempt(round 1 `# Findings`)로 고친다.
+Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task가 붙는다. `checkGoalReviews`(`core/engine/goal_review.go`)는 이 Task를 일반 attempt 슬롯이 아닌 슬롯 밖 `goalReview` run으로 먼저 돌려 Task별 병합 범위(`goalReviewMerge`)와 현재 main을 검토한다. PASS면 곧바로 done(`ReviewPassed` 이벤트), 지적이면 그 Task가 일반 attempt(round 1 `# Findings`)로 고친다. packet은 `goal-review` Task의 allowed가 있으면 `Allowed paths:` 줄로 싣고, 검토 범위는 그 줄과 `# Files now`다(`goalReviewPacket`, [[검토-범위와-minor-지적]]).
 
 ## 병합 뒤 후속
 

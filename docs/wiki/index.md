@@ -17,6 +17,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
 - [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, 수정 round, 병합 직렬화와 재시작 복구, Goal review.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
+- [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
 - [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, `{affected}` 선택, 구조 검사기.
 - [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본.
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
@@ -54,6 +55,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
 - 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
 - Goal 등록이 "gate 명령 실행 파일을 찾을 수 없다"로 거부되면? → [[Gate와-검사#등록 때 실행 파일 확인]], [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]
+- 검토자가 minor로 낸 지적이 거부되거나 작은 결함도 수정 round로 가는 이유 / 지운 이름의 남은 소비자는 누가 찾나? → [[검토-범위와-minor-지적]]
 - 계정이 거부되면 어떻게 되나? → [[Provider와-계정]], [[엔진-스케줄러]]
 - 크레딧 없는 계정은 언제 다시 고르나 / 전환 로그 reason `order`와 `quota`의 차이? → [[Provider와-계정#크레딧 소진 유지와 풀림]]
 - 한도를 넘기면(100% 초과) 왜 바로 멈추나 / 대화에 `사용량 부족` 줄이 나오는 조건과 리셋 시각이 없는 경우? → [[Provider와-계정#모든 대상이 막혔을 때의 오류]]
