@@ -29,6 +29,7 @@ func TestRoleTools(t *testing.T) {
 		{"CheckerSubmission", checkCheckerSubmission},
 		{"ReviewerHasNoWriteOrRunTools", checkReviewerHasNoWriteOrRunTools},
 		{"AdvisorTools", checkAdvisorTools},
+		{"SharedTaskSchema", checkSharedTaskSchema},
 		{"AdvisorSubmission", checkAdvisorSubmission},
 		{"AdvisorInvalidRequest", checkAdvisorInvalidRequest},
 		{"DesignerNewChat", checkDesignerNewChat},
@@ -42,6 +43,39 @@ func TestRoleTools(t *testing.T) {
 		{"look image lifetime", checkLookImageLifetime},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkSharedTaskSchema(t *testing.T) {
+	tasks := make(map[string]map[string]any)
+	for _, role := range []string{"designer", "advisor"} {
+		s, p := testSpec(t, response(roleEnd(role)))
+		s.Role = role
+		toolName, parent := "save_draft", "goal"
+		if role == "advisor" {
+			s, p = advisorSpec(t, "decision", response(call("submit_advice", `{"request_id":7,"verdict":"ok"}`)))
+			toolName, parent = "submit_advice", "split"
+		}
+		if _, err := Run(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range p.requests[0].Tools {
+			if tool.Name != toolName {
+				continue
+			}
+			var schema struct {
+				Properties map[string]struct {
+					Properties map[string]struct{ Items map[string]any }
+				}
+			}
+			if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+				t.Fatal(err)
+			}
+			tasks[role] = schema.Properties[parent].Properties["tasks"].Items
+		}
+	}
+	if tasks["designer"] == nil || !reflect.DeepEqual(tasks["designer"], tasks["advisor"]) {
+		t.Fatalf("Task schemas differ: designer=%+v advisor=%+v", tasks["designer"], tasks["advisor"])
 	}
 }
 

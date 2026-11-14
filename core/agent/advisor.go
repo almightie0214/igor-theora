@@ -175,14 +175,8 @@ func validateQuestionAdvice(request *AdviceRequest, value *Advice) error {
 }
 
 func adviceSplitSchema() map[string]any {
-	task := object("id title spec touches", map[string]any{
-		"id": field("string"), "title": field("string"), "spec": field("string"),
-		"deps": array(field("string")), "touches": array(field("string")),
-		"allowed": array(field("string")), "checks": array(array(field("string"))),
-		"brief": object("why what how", map[string]any{"why": field("string"), "what": field("string"), "how": field("string")}),
-	})
 	return object("tasks integration_spec", map[string]any{
-		"tasks": array(task), "integration_spec": field("string"),
+		"tasks": array(taskSchema()), "integration_spec": field("string"),
 	})
 }
 

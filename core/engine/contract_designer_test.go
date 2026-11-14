@@ -18,6 +18,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
+	t.Run("SaveDraftSchema", fixtureBubble(caseDesignDraftSchema))
 	t.Run("SaveDraftWidth", caseDesignDraftWidth)
 	t.Run("SaveDraftEdits", caseDesignDraftEdits)
 	t.Run("RelatedGoals", caseDesignRelatedGoals)
@@ -225,6 +226,95 @@ func seedDraftEditCase(t *testing.T, f *fixture, turn store.DesignTurn, card map
 			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(other)), f.clock.Now())
 			designOK(t, err)
 		}
+	}
+}
+
+func caseDesignDraftSchema(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "save every declared card field")
+	var card map[string]any
+	var saved []store.DesignDraft
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0:
+			for _, tool := range req.Tools {
+				if tool.Name != "save_draft" {
+					continue
+				}
+				var schema struct{ Properties map[string]json.RawMessage }
+				designOK(t, json.Unmarshal(tool.Parameters, &schema))
+				card = designDeclaredValue(t, schema.Properties["goal"], "goal").(map[string]any)
+				return response(toolCall("save_draft", map[string]any{"design": "schema design", "goal": card})), nil
+			}
+			return codex.Response{}, fmt.Errorf("save_draft declaration missing")
+		case 1:
+			output := req.Items[len(req.Items)-1].Output
+			if !strings.HasPrefix(output, "saved revision 1: sample tasks 1 edges 1\n") {
+				return codex.Response{}, fmt.Errorf("declared card rejected: %s", output)
+			}
+			var err error
+			saved, err = f.db.DesignDrafts(f.ctx, turn.ChatID)
+			designOK(t, err)
+			var invalid map[string]any
+			designOK(t, json.Unmarshal([]byte(briefJSON(card)), &invalid))
+			invalid["tasks"].([]any)[0].(map[string]any)["brief"] = "why: reason; what: result; how: method"
+			return response(toolCall("save_draft", map[string]any{"design": "must not be saved", "goal": invalid})), nil
+		default:
+			if output := req.Items[len(req.Items)-1].Output; !strings.HasPrefix(output, "tool_error: json_type at $.tasks[0].brief: expected object") {
+				t.Errorf("string brief did not retain json_type rejection: %s", output)
+			}
+			return response(toolCall("reply", map[string]any{"text": "schema checked"})), nil
+		}
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, turn); row.Answer != "schema checked" || row.Error != "" {
+		t.Fatal(row)
+	}
+	after, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if len(saved) != 1 || saved[0].Revision != 1 || briefJSON(after) != briefJSON(saved) {
+		t.Fatal("rejected brief changed stored draft", saved, after)
+	}
+	card["design"] = "schema design"
+	var stored map[string]any
+	designOK(t, json.Unmarshal(after[0].Body, &stored))
+	if briefJSON(stored) != briefJSON(card) {
+		t.Fatal("declared card values were not preserved", string(after[0].Body), briefJSON(card))
+	}
+}
+
+func designDeclaredValue(t *testing.T, raw json.RawMessage, at string) any {
+	t.Helper()
+	var schema struct {
+		Type       string
+		Properties map[string]json.RawMessage
+		Items      json.RawMessage
+	}
+	designOK(t, json.Unmarshal(raw, &schema))
+	switch schema.Type {
+	case "object":
+		value := make(map[string]any, len(schema.Properties))
+		for name, property := range schema.Properties {
+			value[name] = designDeclaredValue(t, property, at+"."+name)
+		}
+		return value
+	case "array":
+		return []any{designDeclaredValue(t, schema.Items, at+"[]")}
+	case "string":
+		values := map[string]string{
+			"goal.id": "sample", "goal.defect_of": "source/build", "goal.related_goals[]": "source",
+			"goal.tasks[].id": "build", "goal.tasks[].deps[]": "source/build",
+			"goal.tasks[].touches[]": "core/engine/designer.go", "goal.tasks[].allowed[]": "core/engine/",
+			"goal.tasks[].checks[][]": "echo",
+		}
+		if value, ok := values[at]; ok {
+			return value
+		}
+		return "value for " + at
+	default:
+		t.Errorf("unsupported declared kind %q at %s", schema.Type, at)
+		return nil
 	}
 }
 
