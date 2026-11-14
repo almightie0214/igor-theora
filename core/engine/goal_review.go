@@ -522,8 +522,11 @@ func (e *Engine) goalFixReview(ctx context.Context, a *attemptState) error {
 	if err != nil || value == nil {
 		return err
 	}
-	a.packet.UnchangedFix = value.Needs == "fix" && a.candidate == a.base
 	if value.Needs == "fix" {
+		a.packet.UnchangedFix, err = e.sameContent(ctx, a.base, a.candidate)
+		if err != nil {
+			return err
+		}
 		return e.goalFixAssets(ctx, a)
 	}
 	return nil

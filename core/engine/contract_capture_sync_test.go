@@ -3,10 +3,13 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func syncFixture(t *testing.T) (*fixture, *mergedCheck) {
@@ -61,4 +64,91 @@ func bubblecaseCaptureSyncSkipsMergedGate(t *testing.T) {
 	if parents := f.parents(merged); len(parents) != 2 || parents[1] != head || parents[0] == head {
 		t.Fatalf("merged parents %v for sync %+v", parents, value.Synced)
 	}
+}
+
+func caseEmptySyncedCapture(t *testing.T) {
+	t.Parallel()
+	for _, state := range []string{"same-commit", "same-content", "main-moved-again", "comparison-error"} {
+		t.Run(state, parallelFixtureBubble(func(t *testing.T) {
+			f, g := syncFixture(t)
+			prepareAttemptChoices(t, f)
+			_, a := seedTaskImplementRun(t, f, "t1")
+			if state != "same-commit" {
+				syncUnchangedWorktree(t, f, a)
+			}
+			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				if state == "main-moved-again" {
+					moveSyncHead(f, "later.txt", "later main\n")
+				}
+				return response(laneTerminal("submit")), nil
+			})
+			designOK(t, f.e.implement(f.ctx, a))
+			designOK(t, f.e.closeStage(f.ctx, a, nil, ""))
+			cause := errors.New("content comparison failed")
+			if state == "comparison-error" {
+				f.e.deps.Git = contentErrorGit{Git: f.git, err: cause}
+			}
+			a.entry = "capture"
+			out := f.e.runAttempt(f.ctx, a, false)
+			if out.err != nil {
+				t.Fatal(out.err)
+			}
+			want := graph.EmptyCandidate
+			if state == "comparison-error" {
+				want = graph.InternalError
+			}
+			runs := f.runs("t1")
+			captures := runsAt(runs, "capture")
+			if len(captures) != 1 || captures[0].Status != "failed" || captures[0].Failure != want {
+				t.Fatalf("empty submission was accepted: %+v", runs)
+			}
+			if state == "comparison-error" {
+				requireText(t, captures[0].Result, cause.Error())
+			}
+			for _, stage := range []string{"review", "gate", "merge"} {
+				if len(runsAt(runs, stage)) != 0 {
+					t.Fatal("empty submission reached "+stage, runs)
+				}
+			}
+			if len(g.trees) != 0 || f.provider.count("t1/reviewer") != 0 {
+				t.Fatal("empty submission reached checks, review or gate", runs)
+			}
+			if f.provider.count("t1/implementer") != 1 || a.candidate != "" {
+				t.Fatal("empty submission continued the round or adopted a candidate")
+			}
+		}))
+	}
+}
+
+// Opening synchronization makes a merge commit with the new base's contents, without a Task change.
+func syncUnchangedWorktree(t *testing.T, f *fixture, a *attemptState) string {
+	t.Helper()
+	base := moveSyncHead(f, "upstream.txt", "opening sync\n")
+	designOK(t, f.e.syncOpeningImplement(f.ctx, a))
+	head := f.treeHead(a.worktree)
+	files, err := f.git.ChangedFiles(f.ctx, base, head)
+	if err != nil || a.base != base || head == base || len(files) != 0 || a.candidate != "" {
+		t.Fatalf("not an unaccepted content-identical merge: base=%s head=%s candidate=%s files=%v err=%v", a.base, head, a.candidate, files, err)
+	}
+	return head
+}
+
+func requireCapturedCandidate(t *testing.T, run store.Run, round int, candidate string) {
+	t.Helper()
+	var result attemptRunResult
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if run.Status != "succeeded" || run.Round != round || result.CandidateCommit != candidate {
+		t.Fatalf("capture did not retain candidate %s in round %d: %+v", candidate, round, run)
+	}
+}
+
+type contentErrorGit struct {
+	Git
+	err error
+}
+
+func (g contentErrorGit) ChangedFiles(context.Context, string, string) ([]string, error) {
+	return nil, g.err
 }

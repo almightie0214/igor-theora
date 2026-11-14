@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -464,6 +465,63 @@ func goalFixedSubmit(body string, roundOne bool, extra ...int) codex.Response {
 		}
 	}
 	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{"fixture gate"}, "dispositions": dispositions}))
+}
+
+func caseGoalReviewUnchangedFix(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, checkGoalReviewUnchangedFix)
+}
+
+func checkGoalReviewUnchangedFix(t *testing.T) {
+	f := newFixture(t, twoReviewTasks(), nil)
+	var base, candidate string
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if strings.Contains(req.Items[0].Text, "# Goal review") {
+			return rejectReview(), nil
+		}
+		requireText(t, req.Items[0].Text, "이 fix Task는 변경 없이 제출됐다.", "Diff: "+base+".."+candidate)
+		return passPacketReview(req), nil
+	})
+	f.until(func() bool { return f.e.goalReview != nil })
+	f.waitJobs()
+	g := &goalFixGate{failures: 1}
+	f.e.deps.Gate = g
+	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("goal-review"), nil)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	candidate = syncUnchangedWorktree(t, f, a)
+	base = a.base
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		dispositions := []agent.Disposition{}
+		if n == 0 {
+			requireText(t, requestText(req), "# Findings", "Check behavior")
+			dispositions = append(dispositions, agent.Disposition{Finding: 1, Action: "rejected", Reason: "Existing behavior already satisfies the requirement"})
+		} else {
+			requireText(t, requestText(req), "# Round 2")
+		}
+		return response(toolCall("submit", agent.Submit{Summary: "No correction needed", TestsRun: []string{}, Dispositions: dispositions})), nil
+	})
+	out := f.e.runAttempt(f.ctx, a, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || out.event.Commit != candidate {
+		t.Fatalf("unchanged Goal fix did not finish: %+v; %s", out, f.log.String())
+	}
+	runs := f.runs("goal-review")
+	captures, gates := runsAt(runs, "capture"), runsAt(runs, "gate")
+	if len(captures) != 2 || len(gates) != 2 || gates[0].Failure != graph.GateFailed || gates[1].Status != "succeeded" || len(runsAt(runs, "review")) != 2 {
+		t.Fatalf("unchanged gate retry changed: %+v", runs)
+	}
+	for i, run := range captures {
+		requireCapturedCandidate(t, run, i+1, candidate)
+	}
+	if len(runsAt(runs, "implement")) != 2 || f.task("goal-review").Attempt != 1 {
+		t.Fatal("gate retry consumed an attempt", runs)
+	}
+	// A failed content read must not turn into an unchanged notice or silently continue review preparation.
+	cause := errors.New("Goal fix content comparison failed")
+	f.e.deps.Git = contentErrorGit{Git: f.git, err: cause}
+	if err := f.e.goalFixReview(f.ctx, a); err != cause || a.packet.UnchangedFix {
+		t.Fatalf("content error was not propagated unchanged: %v, notice=%t", err, a.packet.UnchangedFix)
+	}
 }
 
 func caseGoalDefinitionRelated(t *testing.T) {

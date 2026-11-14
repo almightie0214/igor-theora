@@ -104,6 +104,7 @@ func TestHeadSynchronization(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"CaptureSyncSkipsMergedGate", caseCaptureSyncSkipsMergedGate},
+		{"EmptySyncedCapture", caseEmptySyncedCapture},
 		{"OpeningSyncLeavesWorktree", caseOpeningSyncLeavesWorktree},
 	})
 }
@@ -116,6 +117,7 @@ func TestRestart(t *testing.T) {
 		{"RestartReplacesTree", caseRestartReplacesTree},
 		{"RestartOwnership", caseRestartOwnership},
 		{"RestartRecaptures", caseRestartRecaptures},
+		{"RestartSyncedCandidate", caseRestartSyncedCandidate},
 		{"RestartAfterSplit", caseRestartAfterSplit},
 		{"TickShutdownErrors", caseRestartTickErrors},
 		{"WorkerShutdownErrors", caseRestartWorkerErrors},
@@ -174,6 +176,7 @@ func TestGoalReview(t *testing.T) {
 		{"RegisteredGoalRelated", caseGoalDefinitionRelated},
 		{"PublishedRanges", casePublishedRanges},
 		{"GoalReviewFindingsFixedInRounds", caseGoalReviewFindingsFixedInRounds},
+		{"GoalReviewUnchangedFix", caseGoalReviewUnchangedFix},
 		{"GoalReviewStopBeforePoll", caseGoalReviewStopBeforePoll},
 		{"GoalReviewFixNarrowsTouches", caseGoalReviewFixNarrowsTouches},
 		{"GoalReviewFixTouchesUseCurrentAllowed", caseGoalReviewFixTouchesUseCurrentAllowed},

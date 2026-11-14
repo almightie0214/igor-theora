@@ -544,6 +544,61 @@ func bubblecaseRestartRecaptures(t *testing.T) {
 	}
 }
 
+func caseRestartSyncedCandidate(t *testing.T) {
+	t.Parallel()
+	for _, boundary := range []string{"after-capture", "after-review-pass"} {
+		t.Run(boundary, parallelFixtureBubble(func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			originalBase := f.base
+			base, candidate := seedSyncedCandidate(t, f, boundary)
+			f.e = New(f.deps)
+			designOK(t, f.e.Reset(f.ctx))
+			prior, err := f.e.resume(f.ctx, f.task("t1"))
+			if err != nil || prior == nil || prior.entry != "capture" || prior.round != 1 {
+				t.Fatalf("round 1 capture entry missing: %+v %v", prior, err)
+			}
+			wantBase, wantCandidate := originalBase, ""
+			wantReviews := 1
+			if boundary == "after-review-pass" {
+				wantBase, wantCandidate, wantReviews = base, candidate, 2
+			}
+			if prior.base != wantBase || prior.candidate != wantCandidate {
+				t.Fatalf("restart preconditions changed: base=%s candidate=%s", prior.base, prior.candidate)
+			}
+			out := f.e.runAttempt(f.ctx, prior, false)
+			if out.err != nil || out.event.Kind != graph.AttemptMerged || out.event.Commit != candidate {
+				t.Fatalf("recapture rejected an accepted sync: %+v; %s", out, f.log.String())
+			}
+			runs := f.runs("t1")
+			captures := runsAt(runs, "capture")
+			if len(captures) != 2 {
+				t.Fatal("restart did not recapture the synchronized candidate", captures)
+			}
+			requireCapturedCandidate(t, captures[1], 1, candidate)
+			counts := []int{len(runsAt(runs, "implement")), len(runsAt(runs, "review")), len(runsAt(runs, "gate")), f.task("t1").Attempt}
+			if !reflect.DeepEqual(counts, []int{1, wantReviews, 1, 1}) {
+				t.Fatal("restart did not continue to review and gate in the same round", runs)
+			}
+		}))
+	}
+}
+
+// Accept a real Task change which main independently includes before capture synchronizes it.
+func seedSyncedCandidate(t *testing.T, f *fixture, boundary string) (string, string) {
+	t.Helper()
+	a := seedSubmittedAttempt(t, f)
+	base := moveSyncHead(f, "t1.txt", "first\n")
+	designOK(t, f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) }))
+	files, err := f.git.ChangedFiles(f.ctx, base, a.candidate)
+	if err != nil || a.base != base || a.candidate == base || len(files) != 0 {
+		t.Fatalf("not a content-identical synchronized candidate: base=%s candidate=%s files=%v err=%v", a.base, a.candidate, files, err)
+	}
+	if boundary == "after-review-pass" {
+		designOK(t, f.e.stage(f.ctx, a, "review", func() error { return f.e.reviewRound(f.ctx, a) }))
+	}
+	return base, a.candidate
+}
+
 func seedRestartAttempt(t *testing.T, f *fixture) (graph.Task, *attemptState) {
 	task, a := seedTaskImplementRun(t, f, "t1")
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
