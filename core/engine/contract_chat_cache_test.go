@@ -102,9 +102,22 @@ func checkChatCacheSchedule(t *testing.T, minutes int) {
 	checkChatCacheRecords(t, f, turn, reads)
 }
 
-func checkChatCacheCap(t *testing.T) { synctest.Test(t, bubblecheckChatCacheCap) }
+func checkChatCacheCap(t *testing.T) {
+	for _, tc := range []struct {
+		model   string
+		reads   int
+		costCap bool
+	}{
+		{"claude-haiku-5-5", 11, true},
+		{"claude-fable-5-2", 13, false},
+	} {
+		t.Run(tc.model, parallelFixtureBubble(func(t *testing.T) {
+			bubblecheckChatCacheCap(t, tc.model, tc.reads, tc.costCap)
+		}))
+	}
+}
 
-func bubblecheckChatCacheCap(t *testing.T) {
+func bubblecheckChatCacheCap(t *testing.T, model string, reads int, costCap bool) {
 	f, waits, sent := newChatCacheFixture(t)
 	f.e.deps.ChatKeepMinutes = func() int { return 60 }
 	stopped := make(chan string, 2)
@@ -112,7 +125,7 @@ func bubblecheckChatCacheCap(t *testing.T) {
 	respond := func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		sent <- req
 		r := designAnswer(req, "answer")
-		r.Provider, r.Model, r.CacheTTL = "claude", "claude-haiku-5-5", "5m"
+		r.Provider, r.Model, r.CacheTTL = "claude", model, "5m"
 		r.Usage = codex.Usage{Input: 10000, CachedInput: 10000, Known: codex.UsageKnown{Input: true, CachedInput: true}}
 		if req.Refresh {
 			r.Status, r.Items = "incomplete", nil
@@ -120,37 +133,52 @@ func bubblecheckChatCacheCap(t *testing.T) {
 		return r, nil
 	}
 	f.provider.set("/designer", respond)
-	f.provider.set("/claude-haiku-5-5", respond)
+	f.provider.set("/"+model, respond)
 	turn := queueCacheChat(t, f, 0)
 	f.tick()
 	awaitSignal(t, f.waitCtx, sent)
 	collectCacheChat(t, f, turn, 0)
 	worker := awaitSignal(t, f.waitCtx, waits)
-	for n := 0; n < 11; n++ {
+	for n := 0; n < reads; n++ {
 		f.clock.advance(cacheRefreshInterval)
-		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
-			t.Fatal("not Refresh")
+		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh || req.Model != model {
+			t.Fatal("not the target Refresh", req)
 		}
-		if n < 10 {
-			awaitSignal(t, f.waitCtx, waits)
+		if n < reads-1 || !costCap {
+			select {
+			case <-waits:
+			case got := <-stopped:
+				t.Fatal("chat stopped early", got)
+			}
 		}
 	}
-	if got := awaitSignal(t, f.waitCtx, stopped); !strings.Contains(got, "cost cap") {
-		t.Fatal(got)
+	if costCap {
+		if got := awaitSignal(t, f.waitCtx, stopped); !strings.Contains(got, "cost cap") {
+			t.Fatal(got)
+		}
+	} else {
+		f.clock.advance(time.Hour - time.Duration(reads)*cacheRefreshInterval - time.Second)
+		if worker.Err() != nil {
+			t.Fatal("chat ended before 60 minutes")
+		}
+		f.clock.advance(time.Second)
 	}
 	awaitSignal(t, f.waitCtx, worker.Done())
 	f.e.stopChatCache(turn.ChatID)
-	f.clock.advance(11 * time.Minute)
+	if got := strings.Contains(f.log.String(), "cache refresh stopped: cost cap"); got != costCap {
+		t.Fatal("unexpected cost cap outcome", f.log.String())
+	}
+	f.clock.advance(time.Hour)
 	if len(sent) != 0 {
-		t.Fatal("chat exceeded cost cap")
+		t.Fatal("chat Refresh after worker stopped")
 	}
 	turn = readDesignTurn(t, f, turn)
 	events, err := f.db.Events(f.waitCtx, turn.RunID)
 	designOK(t, err)
 	requests, err := RunRequests(events)
 	designOK(t, err)
-	if len(requests) != 12 {
-		t.Fatal("chat Refresh count", len(requests)-1)
+	if len(requests) != reads+1 {
+		t.Fatal("chat Refresh count", len(requests)-1, "want", reads)
 	}
 }
 
