@@ -190,9 +190,10 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	var packet string
 	var ranges []agent.DiffRange
 	if err == nil {
-		packet, a.goalMerges, err = e.goalReviewPacket(ctx, goal, head)
+		packet, a.goalMerges, err = e.goalReviewPacket(ctx, goal, head, task.Allowed)
 		for _, merge := range a.goalMerges {
 			ranges = append(ranges, merge.DiffRange)
+			a.reviewFiles = append(a.reviewFiles, merge.Files...)
 		}
 	}
 	if err == nil {
@@ -345,9 +346,14 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 }
 
 // Each range is that Task's successful merge, never a continuous Goal diff.
-func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []goalReviewMerge, error) {
+func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string, allowed []string) (string, []goalReviewMerge, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.Design, e.deps.Branch, head)
+	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n", goal.ID, goal.Title, goal.Spec, goal.Design)
+	if len(allowed) > 0 {
+		data, _ := json.Marshal(allowed)
+		fmt.Fprintf(&b, "\nAllowed paths: %s\n", data)
+	}
+	fmt.Fprintf(&b, "\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", e.deps.Branch, head)
 	ranges, err := e.goalReviewMerges(ctx, goal.ID)
 	if err != nil {
 		return "", nil, err

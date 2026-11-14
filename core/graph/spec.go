@@ -345,7 +345,7 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 		return Task{}, nil, &SpecError{"touches_count", path + ".touches", "maximum 50 paths"}
 	}
 	for i, touch := range touches {
-		if !relativePrefix(touch) {
+		if !RelativePrefix(touch) {
 			return Task{}, nil, &SpecError{"touches_path", fmt.Sprintf("%s.touches[%d]", path, i), "expected relative path without .."}
 		}
 	}
@@ -440,7 +440,7 @@ func validateAllowed(allowed, touches []string, path string) error {
 		return &SpecError{"allowed_count", path + ".allowed", "maximum 100 paths"}
 	}
 	for i, prefix := range allowed {
-		if !relativePrefix(prefix) {
+		if !RelativePrefix(prefix) {
 			return &SpecError{"allowed_path", fmt.Sprintf("%s.allowed[%d]", path, i), "expected relative path without .."}
 		}
 	}
@@ -461,7 +461,8 @@ func CoversPath(prefixes []string, value string) bool {
 	return false
 }
 
-func relativePrefix(value string) bool {
+// RelativePrefix reports whether value is a repository-relative path without .. components.
+func RelativePrefix(value string) bool {
 	value = strings.ReplaceAll(value, `\`, "/")
 	if value == "" || strings.HasPrefix(value, "/") || strings.ContainsAny(value, ":\x00") {
 		return false

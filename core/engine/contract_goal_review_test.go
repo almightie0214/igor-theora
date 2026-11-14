@@ -102,7 +102,7 @@ func checkGoalReviewMissed(t *testing.T, last string) {
 	earlyReview := seedMissedTask(f, first, base, early)
 	ids := map[string]int64{first: earlyReview, other: lateReview}
 	findings := []agent.Finding{
-		{Severity: "minor", File: "shared.txt", Summary: "Minor", Reason: "Advice"},
+		{Severity: "minor", File: "follow-up.txt", Summary: "Minor", Reason: "Advice"},
 		{Severity: "blocking", File: "shared.txt", Summary: "Shared", Reason: "Defect", Trigger: "Run the shared behavior", Rule: "DESIGN §14"},
 		{Severity: "blocking", File: "t1.txt", Summary: "First", Reason: "Defect", Trigger: "Run the first behavior", Rule: "DESIGN §14"},
 		{Severity: "blocking", File: "t2.txt", Summary: "Second", Reason: "Defect", Trigger: "Run the second behavior", Rule: "DESIGN §14"},
@@ -308,6 +308,11 @@ func (g *goalFixGate) Run(ctx context.Context, dir string, commands [][]string, 
 
 func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 	t.Parallel()
+	for _, allowed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("minor-scope/allowed=%t", allowed), parallelFixtureBubble(func(t *testing.T) {
+			checkGoalReviewMinorScope(t, allowed)
+		}))
+	}
 	for _, retry := range []bool{false, true} {
 		t.Run(fmt.Sprint(retry), fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, twoReviewTasks(), nil)
@@ -351,6 +356,60 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 				t.Fatal("fix not in remote main")
 			}
 		}))
+	}
+}
+
+func checkGoalReviewMinorScope(t *testing.T, allowed bool) {
+	tasks := twoReviewTasks()
+	file := "t1.txt"
+	if allowed {
+		tasks[0].Allowed = []string{"t1.txt", "allowed-only.txt"}
+		tasks[1].Allowed = []string{"t2.txt"}
+		file = "allowed-only.txt"
+	}
+	f := newFixture(t, tasks, nil)
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if !strings.Contains(req.Items[0].Text, "# Goal review") {
+			return passPacketReview(req), nil
+		}
+		packet := req.Items[0].Text
+		if allowed {
+			want, _ := json.Marshal(f.task("goal-review").Allowed)
+			requireText(t, packet, "Allowed paths: "+string(want))
+		} else {
+			_, files, _ := strings.Cut(packet, "# Files now\n")
+			requireText(t, files, file)
+			if strings.Contains(packet, "Allowed paths:") {
+				t.Error("empty Goal allowed must not produce an Allowed paths line")
+			}
+		}
+		finding := agent.Finding{Severity: "minor", File: file, Summary: "Scope defect", Reason: "Broken interaction", Trigger: "Run the Goal interaction", Rule: "DESIGN §14"}
+		verdict := "pass"
+		if n > 0 {
+			requireText(t, producerOutput(req, "submit_review"), "submit_review rejected", "review scope", "blocking", file)
+			finding.Severity, verdict = "blocking", "changes_requested"
+		}
+		return response(toolCall("submit_review", agent.Review{Verdict: verdict, Findings: []agent.Finding{finding}, Summary: "Goal scope verdict", Prior: []agent.PriorFinding{}})), nil
+	})
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			requireText(t, requestText(req), "# Findings", file, "Scope defect")
+			runs := runsAt(f.runs("goal-review"), "implement")
+			if len(runs) != 1 || runs[0].Round != 1 || runs[0].Attempt != 1 || !currentRoundHasFindings(req) {
+				t.Error("Goal blocking did not enter round 1 findings", runs)
+			}
+		}
+		return goalFixedSubmit("fixed Goal scope defect\n", currentRoundHasFindings(req)), nil
+	})
+	f.done()
+	runs := f.runs("goal-review")
+	reviews := runsAt(runs, "goal_review")
+	var review goalReviewResult
+	if len(reviews) != 1 || json.Unmarshal([]byte(reviews[0].Result), &review) != nil || review.Verdict != "changes_requested" || len(review.Findings) != 1 || review.Findings[0].Severity != "blocking" || review.Findings[0].File != file {
+		t.Fatal("Goal scope rejection did not persist blocking", reviews, review)
+	}
+	if len(runsAt(runs, "implement")) != 1 || f.task("goal-review").Attempt != 1 || len(runsAt(runs, "merge")) != 1 {
+		t.Fatal("Goal minor bypassed a fix round", runs)
 	}
 }
 

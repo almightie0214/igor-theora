@@ -148,7 +148,7 @@ func reviewSchema() codex.ToolSpec {
 		"rule":    field("string"), "reraises": field("integer"),
 	})
 	p := priorSchema()
-	return toolSchema("submit_review", "Finish review. Judge every prior finding exactly once; each unresolved finding must be reraised exactly once. changes_requested requires blocking findings; pass permits only minor findings; blocking needs rule and trigger.", "verdict findings summary prior", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string"), "prior": array(p)})
+	return toolSchema("submit_review", "Finish review. Judge every prior finding exactly once; each unresolved finding must be reraised exactly once. changes_requested requires blocking findings; pass permits only minor findings; blocking needs rule and trigger. For Task and Goal reviews, findings in review scope must be blocking and file must be a repository-relative path.", "verdict findings summary prior", map[string]any{"verdict": map[string]any{"type": "string", "enum": []string{"pass", "changes_requested"}}, "findings": array(f), "summary": field("string"), "prior": array(p)})
 }
 
 func priorSchema() map[string]any {

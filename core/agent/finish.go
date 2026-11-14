@@ -201,11 +201,27 @@ func (l *loop) finishReview(call codex.Item) (bool, string, error) {
 	if err == nil {
 		err = validateReview(value, l.spec.PriorFindings)
 	}
+	if err == nil && l.spec.ReviewScope != nil {
+		err = validateReviewScope(value, l.spec.ReviewScope)
+	}
 	if err != nil {
 		return false, "submit_review rejected: " + err.Error(), nil
 	}
 	l.result.Kind, l.result.Review = "submit_review", &value
 	return true, "review submitted", nil
+}
+
+func validateReviewScope(review Review, scope func(string) (bool, error)) error {
+	for _, finding := range review.Findings {
+		inside, err := scope(finding.File)
+		if err != nil {
+			return fmt.Errorf("finding file %q: %w", finding.File, err)
+		}
+		if inside && finding.Severity == "minor" {
+			return fmt.Errorf("finding file %q is in review scope: promote it to blocking if a change is needed, or remove the finding and put the observation in the summary", finding.File)
+		}
+	}
+	return nil
 }
 
 func (l *loop) finishCause(call codex.Item) (bool, string, error) {

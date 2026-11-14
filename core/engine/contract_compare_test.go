@@ -94,7 +94,7 @@ func caseCompareGrade(t *testing.T) {
 		}
 	}
 	t.Run("changed-lines", func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
-	for _, verdict := range []string{"pass", "changes_requested"} {
+	for _, verdict := range []string{"pass", "changes_requested", "minor-in-scope"} {
 		bubble := func(t *testing.T) {
 			f := newCompareFixture(t, "t1")
 			scopeSQL(t, f, "UPDATE tasks SET checks=? WHERE goal_id=? AND id='t1'", briefJSON([][]string{gateArgs("pass", "grade-check")}), f.goalID)
@@ -106,7 +106,11 @@ func caseCompareGrade(t *testing.T) {
 			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", string(meta), f.goalID)
 			installCompareRoles(t, f, false)
 			entered, release := make(chan struct{}), make(chan struct{})
-			f.provider.set("t1/grader", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("t1/grader", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n > 0 && verdict == "minor-in-scope" {
+					requireText(t, producerOutput(req, "submit_review"), "submit_review rejected", "review scope", "blocking", "t1.txt")
+					return rejectReview(), nil
+				}
 				err := checkGradeRequest(t, f, req)
 				close(entered)
 				if err != nil {
@@ -119,6 +123,9 @@ func caseCompareGrade(t *testing.T) {
 				}
 				if verdict == "pass" {
 					return passReview(), nil
+				}
+				if verdict == "minor-in-scope" {
+					return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Grade follow-up", Prior: []agent.PriorFinding{}, Findings: []agent.Finding{{Severity: "minor", File: "t1.txt", Summary: "Check behavior", Reason: "Needs evidence"}}})), nil
 				}
 				return rejectReview(), nil
 			})
@@ -136,7 +143,14 @@ func caseCompareGrade(t *testing.T) {
 			}
 			close(release)
 			f.until(func() bool { return f.e.grade == nil })
-			checkGradeResult(t, f, verdict)
+			wantVerdict := verdict
+			if verdict == "minor-in-scope" {
+				wantVerdict = "changes_requested"
+				if f.provider.count("t1/grader") != 2 {
+					t.Error("grader did not correct the rejected minor")
+				}
+			}
+			checkGradeResult(t, f, wantVerdict)
 			if !reflect.DeepEqual(before, f.task("t1")) {
 				t.Fatal("grade changed arm result", before, f.task("t1"))
 			}
@@ -196,6 +210,9 @@ func checkGradeResult(t *testing.T, f *fixture, verdict string) {
 	var result gradeResult
 	if len(grades) != 1 || grades[0].Status != "succeeded" || json.Unmarshal([]byte(grades[0].Result), &result) != nil || result.Verdict != verdict || result.Lines != 1 || runUsage(t, f, grades[0].ID).Output == 0 {
 		t.Fatal("grade result lost", grades, result)
+	}
+	if verdict == "changes_requested" && (len(result.Findings) != 1 || result.Findings[0].Severity != "blocking" || result.Findings[0].File != "t1.txt") {
+		t.Fatal("grade lost corrected blocking finding", result)
 	}
 }
 

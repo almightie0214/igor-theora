@@ -95,6 +95,9 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	if role == "reviewer" {
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
+		if a.stage != "design_review" {
+			spec.ReviewScope = reviewScope(a.task.Allowed, a.reviewFiles)
+		}
 		reviewAssetSpec(a, &spec)
 		if spec.Prior != nil && a.packet.Decisions != "" {
 			spec.RoundMessage += fmt.Sprintf("\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", a.task.Attempt, a.packet.Decisions)
@@ -127,6 +130,17 @@ func fillAllowed(spec *agent.Spec, paths []string) {
 	allowed := append([]string(nil), paths...)
 	spec.Allowed = allowed
 	spec.AllowedPath = func(rel string) bool { return graph.CoversPath(allowed, rel) }
+}
+
+// Scope is review evidence, not permission to edit files outside allowed paths.
+func reviewScope(allowed, files []string) func(string) (bool, error) {
+	paths := append(append([]string(nil), allowed...), files...)
+	return func(file string) (bool, error) {
+		if !graph.RelativePrefix(file) {
+			return false, fmt.Errorf("finding file %q must be a repository-relative path without .. or a drive letter", file)
+		}
+		return graph.CoversPath(paths, file), nil
+	}
 }
 
 func agentModel(s Settings, role string) Role {
@@ -351,6 +365,7 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	if err != nil {
 		return err
 	}
+	a.reviewFiles = append([]string(nil), files...)
 	if err := e.reviewDecisions(ctx, a); err != nil {
 		return err
 	}

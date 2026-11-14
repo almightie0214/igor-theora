@@ -66,7 +66,7 @@
 1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다.
 2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인 해결을 판정한다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
 3. **capture**: `add -A`와 고정 신원 commit으로 candidate를 만든다. round 1 무변경은 `empty_candidate`, 충돌 표식이 남으면 충돌 round다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
-4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만.
+4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만.
 5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사나 gate 실패는 같은 대화의 fix round로 가고, `max_fix_rounds`에 닿으면 소진 실패다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
 6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 

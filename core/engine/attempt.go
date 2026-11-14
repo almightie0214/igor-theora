@@ -21,6 +21,7 @@ type attemptState struct {
 	task                                      graph.Task
 	compare                                   *compareMeta
 	goalMerges                                []goalReviewMerge
+	reviewFiles                               []string
 	modelTurn                                 *Role
 	designModel                               *Role
 	designWait                                *chatWait

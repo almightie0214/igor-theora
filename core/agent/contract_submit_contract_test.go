@@ -20,6 +20,7 @@ func TestSubmitContract(t *testing.T) {
 	}{
 		{"SubmitInFixRoundRequiresAllDispositions", checkSubmitInFixRoundRequiresAllDispositions},
 		{"SubmitReviewConsistency", checkSubmitReviewConsistency},
+		{"ReviewScope", checkReviewScope},
 		{"CauseAndRule", checkCauseAndRule},
 		{"ReviewFieldSchema", checkReviewFieldSchema},
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
@@ -149,6 +150,84 @@ func checkSubmitReviewConsistency(t *testing.T) {
 	r, err := Run(context.Background(), s)
 	if err != nil || r.Review.Verdict != "pass" || !strings.Contains(p.requests[1].Items[len(p.requests[1].Items)-1].Output, "blocking") {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func checkReviewScope(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, file, severity, rejection string
+		inside, noScope, invalidPath    bool
+	}{
+		{name: "in scope minor", file: "planned/file.go", inside: true, rejection: "promote it to blocking"},
+		{name: "outside minor", file: "outside/file.go"},
+		{name: "no scope", file: "planned/file.go", inside: true, noScope: true},
+		{name: "no scope path check", file: "/absolute.go", noScope: true},
+		{name: "in scope blocking", file: "planned/file.go", inside: true, severity: "blocking"},
+		{name: "absolute", file: "/absolute.go", invalidPath: true, rejection: "repository-relative"},
+		{name: "parent", file: "../outside.go", invalidPath: true, rejection: "repository-relative"},
+		{name: "drive", file: `C:\outside.go`, invalidPath: true, rejection: "repository-relative"},
+		{name: "empty", file: "", invalidPath: true, rejection: "finding requires file"},
+		{name: "blocking invalid path", file: "/absolute.go", severity: "blocking", invalidPath: true, rejection: "repository-relative"},
+		{name: "backslash", file: `planned\file.go`, inside: true, rejection: "promote it to blocking"},
+		{name: "case", file: "PLANNED/File.go", inside: true, rejection: "promote it to blocking"},
+		{name: "dot prefix", file: "./planned/file.go", inside: true, rejection: "promote it to blocking"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			severity, verdict := "minor", "pass"
+			if tc.severity != "" {
+				severity, verdict = tc.severity, "changes_requested"
+			}
+			value := Review{Verdict: verdict, Summary: "checked", Prior: []PriorFinding{}, Findings: []Finding{{
+				Severity: severity, File: tc.file, Summary: "defect", Reason: "observed behavior", Rule: "required behavior", Trigger: "allowed input",
+			}}}
+			args, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, p := testSpec(t, response(call("submit_review", string(args))))
+			s.Role = "reviewer"
+			if !tc.noScope {
+				// The engine owns path validation and normalization. Verify delegation with the raw file.
+				s.ReviewScope = func(file string) (bool, error) {
+					if file != tc.file {
+						t.Errorf("scope file=%q want raw %q", file, tc.file)
+					}
+					if tc.invalidPath {
+						return false, errors.New("expected repository-relative path")
+					}
+					return tc.inside, nil
+				}
+			}
+			if tc.rejection != "" {
+				p.responses = append(p.responses, response(call("submit_review", `{"verdict":"pass","summary":"observation only","findings":[],"prior":[]}`)))
+			}
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Review == nil {
+				t.Fatalf("result=%+v err=%v", r, err)
+			}
+			if tc.rejection == "" {
+				if len(p.requests) != 1 || len(r.Review.Findings) != 1 || r.Review.Verdict != verdict {
+					t.Fatalf("accepted review changed: requests=%d review=%+v", len(p.requests), r.Review)
+				}
+				return
+			}
+			if len(p.requests) != 2 || len(r.Review.Findings) != 0 {
+				t.Fatalf("invalid review accepted: requests=%d review=%+v", len(p.requests), r.Review)
+			}
+			checkScopeRejection(t, p.requests[1], tc.rejection, tc.inside)
+		})
+	}
+}
+
+func checkScopeRejection(t *testing.T, request codex.Request, rejection string, inside bool) {
+	t.Helper()
+	out := skillOutput(t, request.Items, "submit_review")
+	if !strings.HasPrefix(out, "submit_review rejected: ") || !strings.Contains(out, rejection) {
+		t.Fatalf("rejection=%q", out)
+	}
+	if inside && !strings.Contains(out, "summary") {
+		t.Fatalf("missing observation alternative: %q", out)
 	}
 }
 

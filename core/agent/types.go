@@ -122,6 +122,7 @@ type Spec struct {
 	RunIdleTimeout                                    time.Duration
 	Allowed                                           []string
 	AllowedPath                                       func(rel string) bool
+	ReviewScope                                       func(file string) (bool, error)
 	Clock                                             Clock
 	Provider                                          Provider
 	Sink                                              Sink

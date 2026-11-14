@@ -19,6 +19,44 @@ func TestReviewCurrentTask(t *testing.T) {
 			checkReviewCurrentTask(t, name)
 		}))
 	}
+	for _, tc := range []struct {
+		name, file string
+		changed    bool
+		blocking   bool
+	}{
+		{"allowed_minor", "t1.txt", false, true},
+		{"changed_outside_minor", "companion.txt", true, true},
+		{"unchanged_outside_minor", "followup.txt", false, false},
+		{"normalized_minor", `.\T1.TXT`, false, true},
+	} {
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
+			checkCurrentReviewScope(t, tc.file, tc.changed, tc.blocking)
+		}))
+	}
+	for _, file := range []string{"", "/absolute.txt", `C:\absolute.txt`, "../outside.txt", `folder\..\outside.txt`} {
+		t.Run("invalid_file/"+file, parallelFixtureBubble(func(t *testing.T) {
+			checkCurrentReviewFile(t, file)
+		}))
+	}
+}
+
+func checkCurrentReviewFile(t *testing.T, file string) {
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Checked", Prior: []agent.PriorFinding{}, Findings: []agent.Finding{{Severity: "minor", File: file, Summary: "Follow-up", Reason: "Evidence"}}})), nil
+		}
+		reason := "repository-relative"
+		if file == "" {
+			reason = "finding requires file"
+		}
+		requireText(t, req.Items[len(req.Items)-1].Output, "submit_review rejected:", reason)
+		return passReview(), nil
+	})
+	f.done()
+	if f.provider.count("t1/reviewer") != 2 || len(runsAt(f.runs("t1"), "implement")) != 1 {
+		t.Fatalf("invalid file was not corrected within the review: %+v", f.runs("t1"))
+	}
 }
 
 func checkReviewCurrentTask(t *testing.T, name string) {
@@ -43,6 +81,53 @@ func checkReviewCurrentTask(t *testing.T, name string) {
 	}
 	if !reviewed || len(runsAt(f.runs("t1"), "review")) != 1 {
 		t.Fatal("restarted attempt did not complete its reviewer request")
+	}
+}
+
+func checkCurrentReviewScope(t *testing.T, file string, changed, blocking bool) {
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			initial := "t1.txt"
+			if file == "t1.txt" {
+				initial = "companion.txt" // Allowed alone must cover an unchanged file.
+			}
+			out := writeSubmit(initial, "initial\n")
+			if changed {
+				out.Items = append([]codex.Item{toolCall("write_file", map[string]any{"path": file, "content": "companion\n"})}, out.Items...)
+			}
+			return out, nil
+		}
+		requireText(t, requestText(req), "# Round 2", "# Findings", "Scope defect")
+		return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "evidence documented\n"}), toolCall("submit", map[string]any{
+			"summary": "Document evidence", "tests_run": []string{},
+			"dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "Verified fixture requirement"}},
+		})), nil
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		finding := agent.Finding{Severity: "minor", File: file, Summary: "Scope defect", Reason: "Needs evidence"}
+		if n == 0 {
+			return response(toolCall("submit_review", agent.Review{Verdict: "pass", Findings: []agent.Finding{finding}, Summary: "Checked", Prior: []agent.PriorFinding{}})), nil
+		}
+		if n == 1 {
+			requireText(t, req.Items[len(req.Items)-1].Output, "submit_review rejected:", "blocking", "summary")
+			finding.Severity, finding.Rule, finding.Trigger = "blocking", "Evidence required", "Review candidate without evidence"
+			return response(toolCall("submit_review", agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{finding}, Summary: "Needs evidence", Prior: []agent.PriorFinding{}})), nil
+		}
+		return passPacketReview(req), nil
+	})
+	f.done()
+	wantRounds := 1
+	if blocking {
+		wantRounds = 2
+	}
+	runs := f.runs("t1")
+	implements, reviews := runsAt(runs, "implement"), runsAt(runs, "review")
+	if len(implements) != wantRounds || len(reviews) != wantRounds || f.task("t1").Attempt != 1 {
+		t.Fatalf("scope review rounds: implement=%+v review=%+v task=%+v", implements, reviews, f.task("t1"))
+	}
+	if blocking && (reviews[0].Failure != graph.ReviewRejected || implements[1].Round != 2) {
+		t.Fatalf("blocking submission did not open a fix round: %+v", runs)
 	}
 }
 

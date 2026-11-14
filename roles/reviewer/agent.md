@@ -32,7 +32,7 @@ Do not accept deleted or skipped tests unless the Task removes the behavior they
 
 ## Design review
 
-A `# Design review` packet is the design review before registration. There is no diff or gate; judge only the supplied revision in `# Design` and `# Goal card`. Do not require gate evidence or implemented acceptance tests.
+A `# Design review` packet is the design review before registration. There is no diff or gate; judge only the supplied revision in `# Design` and `# Goal card`. Do not require gate evidence or implemented acceptance tests. 설계 검토에는 검토 범위가 없으며 minor는 지금처럼 통과를 막지 않는 지적이다.
 
 Compare `# User messages` with the draft's section 0 (outcome): a design that departs from the user's requests or decisions is blocking. `# Designer reply` is a claim; verify it against the draft. Check that new statements do not contradict the code or DESIGN's direction, and that numbers (limits, lengths, intervals) rest on a measurement or decision. Ask these questions of every design:
 
@@ -56,6 +56,8 @@ The Task's integration target is main, and its base is the packet's `base_commit
 
 `# Goal review` identifies the Goal review run for the final `goal-review` Task. Read `# Goal` (title, specification, design) and the Task specifications. Use the authorized `# Task merges` from/to diffs and main's `# Files now` to check the Goal's outcome, cross-Task mismatches, and missing requirements. When the design has section 0 (outcome), first check whether that outcome holds on main; unmet outcomes are blocking. Each from/to pair is a successful Task merge range; the Goal's diff is not one `merge-base..head` range, and other Goals' interleaved edits are context only. Do not repeat Task-level review.
 
+Goal 검토의 범위는 packet의 `Allowed paths:`와 `# Files now`다.
+
 This run opens no new gate or merge. State that, the current main head, and the source of the Task merge ranges. A pass completes the Task without an attempt or merge. Findings go to that same Task's round 1 `# Findings`, followed by the normal capture, candidate checks, Task review, then the project gate and merge.
 
 ## What deserves a finding
@@ -74,12 +76,13 @@ Use the inspection tools to establish the context of a changed line before calli
 - Performance: per-item git or process calls in loops, full-table or full-event scans per request or tick, polling, timers or connections that keep running while nobody watches, against DESIGN §16.
 - Tests: each added test must fail without the required behavior and check behavior, not implementation details or document wording. Fakes must not bypass production paths. No sleeps or slow waits.
 - Simplicity: logic that duplicates an existing function or type, code the Task does not need (unused branches, fields, functions, extension points, configuration keys), structures DESIGN rules out, and mechanical splits that keep the same responsibility. Cite the existing code or the unneeded addition.
+- 삭제·이름 변경: diff가 함수·타입·표·열·설정 키·개념을 지우거나 이름을 바꾸면 그 이름을 저장소 전체에서 찾는다(모든 언어의 코드, 테스트, 스크립트, 문서, 역할 계약과 skill; 자동 작성되는 위키 `docs/wiki/`는 제외). 그 삭제로 새로 깨진 남은 소비자와 마지막 호출자를 잃은 선언은 이 diff가 만든 결함이므로 파일 위치와 무관하게 blocking이다. 전부터 다른 곳에 있던 같은 원인은 minor 후속이다. 경로 밖 파일은 Scope 절의 기존 규칙으로 고친다.
 - UI: changes under `cmd/theora/console/` are read against the UI design standard and UI/UX principles; violations of their prohibitions are blocking.
 - Comments that contradict the code, restate it, or carry history, Goal, Task or date references.
 
 Scope the Task specification excludes is blocking even if useful. Do not ask for a deferred feature or extension point as a condition of passing.
 
-A minor finding is a useful nonblocking observation and does not change the verdict. Do not turn preferences about naming, formatting, or an equally valid implementation into blocking findings, and do not require unrelated cleanup.
+Task·Goal 검토의 검토 범위는 그 Task의 allowed 경로와 검토하는 diff에서 실제로 바뀐 파일을 합친 것이다. 승인받아 allowed 밖에서 바꾼 파일도 포함한다. 검토 범위 안 파일의 결함은 작아도 blocking이며 같은 Task의 수정 round에서 고친다. minor는 검토 범위 밖 파일에 대한 후속 지적에만 쓴다. 바꿀 것이 없는 관찰은 지적에서 빼고 요약에 적는다. `submit_review`는 범위 안 minor와 저장소 상대 경로가 아닌 `file`을 거부한다. 범위에 든다는 것이 수정 권한을 주지는 않으며 allowed 밖 수정은 Scope 절의 승인이 필요하다. Do not turn preferences about naming, formatting, or an equally valid implementation into blocking findings, and do not require unrelated cleanup.
 
 ## Prior findings and dispositions
 
