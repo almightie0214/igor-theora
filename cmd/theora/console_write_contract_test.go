@@ -494,6 +494,7 @@ func caseCacheEffects(t *testing.T) {
 		want                  any
 	}{
 		{"fable", "claude", "claude-fable-5-1", 1, 500, 1000, -64.0},
+		{"fable 5.2", "claude", "claude-fable-5-2", 1, 500, 1000, -64.0},
 		{"opus", "claude", "claude-opus-5-5", 1, 500, 1000, -61.0},
 		{"haiku", "claude", "claude-haiku-5-5", 1, 500, 1000, -55.1},
 		{"xai", "xai", "grok-4.7", 1, 500, 1000, nil},

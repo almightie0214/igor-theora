@@ -30,13 +30,14 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 	if len(ids) == 0 {
 		out.WriteString("없음\n")
 	}
+	shown := designShownGoalCards(prior)
 	for _, id := range ids {
 		goal, tasks, edges, err := e.deps.Store.GoalCard(ctx, id)
 		if err != nil {
 			return fmt.Errorf("read related Goal %s: %w", id, err)
 		}
 		var block strings.Builder
-		writeDesignGoal(&block, goal, tasks, edges)
+		writeDesignGoal(&block, goal, tasks, edges, designGoalCardRead(shown, goal, tasks, edges))
 		if designPriorContains(prior, block.String()) {
 			fmt.Fprintf(out, "\nG-%d %s (%s)\n%s", goal.Seq, goal.ID, goal.Title, designBodyUnchanged)
 		} else {
@@ -46,20 +47,53 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 	return nil
 }
 
-func writeDesignGoal(out *strings.Builder, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) {
+func writeDesignGoal(out *strings.Builder, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, bodyRead bool) {
 	ref := "없음"
 	if goal.Design != "" {
 		ref = "있음 (theora goal show " + goal.ID + "로 현재 등록본 확인)"
 	}
-	fmt.Fprintf(out, "\nG-%d %s (%s); status %s\nsummary: %s\nspec:\n%s\ndesign: %s\n", goal.Seq, goal.ID, goal.Title, graph.GoalStatus(tasks), goal.Summary, goal.Spec, ref)
+	spec := goal.Spec
+	if bodyRead {
+		spec = strings.TrimSuffix(designBodyUnchanged, "\n")
+	}
+	fmt.Fprintf(out, "\nG-%d %s (%s); status %s\nsummary: %s\nspec:\n%s\ndesign: %s\n", goal.Seq, goal.ID, goal.Title, graph.GoalStatus(tasks), goal.Summary, spec, ref)
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].ID < tasks[j].ID })
 	for _, task := range tasks {
 		fmt.Fprintf(out, "Task %s/%s %s — %s; deps [%s]\n", goal.ID, task.ID, task.Status, task.Title, strings.Join(designTaskDeps(task, edges), ", "))
 		if task.BlockedReason != "" {
 			fmt.Fprintf(out, "blocked_reason: %s\n", task.BlockedReason)
 		}
-		fmt.Fprintf(out, "spec:\n%s\n", task.Spec)
+		spec := task.Spec
+		if bodyRead {
+			spec = strings.TrimSuffix(designBodyUnchanged, "\n")
+		}
+		fmt.Fprintf(out, "spec:\n%s\n", spec)
 	}
+}
+
+// Compare complete JSON lines: string-value substrings cannot stand in for fields.
+// The design line alone may be clipped; the head and entire tasks tail must survive.
+func designGoalCardRead(shown []string, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) bool {
+	if len(shown) == 0 {
+		return false
+	}
+	card, err := graph.FormatGoalCard(goal, tasks, edges)
+	if err != nil {
+		return false
+	}
+	head, _, _ := strings.Cut(card, "\n  \"design\":")
+	_, tail, _ := strings.Cut(card, "\n  \"tasks\":")
+	head += "\n"
+	for _, output := range shown {
+		if !strings.HasPrefix(output, head) {
+			continue
+		}
+		_, rest, ok := strings.Cut(output[len(head):], "\n  \"tasks\":")
+		if ok && strings.HasPrefix(rest, tail) {
+			return true
+		}
+	}
+	return false
 }
 
 func designTaskDeps(task graph.Task, edges []graph.Edge) []string {

@@ -52,13 +52,26 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 - `designMessage`(`core/engine/designer_packet.go`)는 이어지는 턴(`continuing`)에서 복원된 대화(`spec.Prior.Items`)를 `designLiveGoals`(`core/engine/design_goal_context.go`)에 넘긴다. 새로 시작하는 턴(`designPacket`)에는 복원된 대화가 없어 전부 붙는다. 설계 검토 입력도 매번 새 요청이라 전부 붙는다.
 - 초안(`designDrafts`): 머리 줄 `## <id> revision <n>` 아래 본문을 `designBodyUnchanged`("본문은 앞에 실린 그대로다") 한 줄로 바꾸는 조건은 둘 중 하나다. (가) `designPriorContains`: 붙이려는 블록 글이 복원된 대화의 사용자 메시지에 글자 그대로 있다. (나) `designPriorSaved`: 복원된 대화의 `save_draft` 호출 가운데 `design`과 `goal`을 모두 가진 것으로 `designDraftCard`가 만든 카드가 저장본과 바이트가 같다. 부분 저장(`edits`) 호출은 (나)에 해당하지 않으므로 그 다음 턴에는 합쳐진 새 판이 한 번 붙고 이후는 (가)가 된다.
-- 관련 Goal(`designGoalContext`): `Candidate … related_goals […]` 줄은 항상 쓰고, Goal마다 `writeDesignGoal`이 만든 카드 글이 복원된 대화에 있으면 `G-<n> <id> (<제목>)` 머리와 같은 한 줄 표시만 쓴다. Task 상태가 바뀌면 글이 달라져 다시 붙는다.
+- 관련 Goal(`designGoalContext`): `Candidate … related_goals […]` 줄은 항상 쓰고, Goal마다 `writeDesignGoal`이 카드 글을 만든다. 생략 길은 둘이다.
+  1. 같은 블록 글이 복원된 대화의 사용자 메시지에 글자 그대로 있으면(`designPriorContains`) `G-<n> <id> (<제목>)` 머리와 같은 한 줄 표시만 쓴다. Task 상태가 바뀌면 글이 달라져 다시 붙는다.
+  2. 설계자가 이 대화에서 `theora goal show`로 그 Goal의 카드를 읽었고 읽은 뒤 바뀌지 않았으면(`designGoalCardRead`) 블록은 그대로 쓰되 Goal `spec`과 Task `spec`만 `본문은 앞에 실린 그대로다`로 바꾼다. 머리의 상태·요약, Task 줄(상태·제목·deps)과 `blocked_reason`은 지금 값이다. 아래 "읽은 카드" 절.
 - 판정 근거는 내용 일치뿐이다. "대화가 가진 판본"을 따로 적은 기록을 두지 않는다. 압축·재시작으로 그 메시지나 호출이 복원에서 빠지면 다시 붙는다. `# Goals` 한 줄 목록은 매번 붙는다.
+
+#### 읽은 카드
+
+설계자는 첫 초안 턴에 후보 초안이 없어 엔진이 관련 Goal을 알 수 없으므로 본문을 `theora goal show`로 읽는다. 그 결과(`function_call_output`)와 저장된 초안 다음 턴의 `Related goals`가 같은 본문을 두 번 싣던 것을 줄이는 규칙이다. 설계 검토 입력은 `designGoalContext`를 복원된 대화 없이 부르므로(`core/engine/design_review.go`) 관련 Goal 전문이 그대로 간다.
+
+- 출처는 호출이 정한다(`designShownGoalCards`, `core/engine/designer_packet.go`). 복원된 대화에서 `run` 호출의 `argv`가 정확히 `theora goal show <하나>`(4개)인 `function_call`의 `CallID`와 같은 `function_call_output`만 "카드 하나를 읽은 결과"로 친다. 대상은 Goal id나 `G-3` 같은 번호여도 된다. 출력 글만으로는 카드 경계를 정할 수 없다: `run` 출력 상한이 가운데를 지우므로 카드 둘을 이은 출력이 잘리면 앞 카드의 머리와 뒤 카드의 `tasks`만 남는다. `read_file`로 읽은 카드나 다른 명령의 출력, 사용자 메시지에 붙은 같은 글은 인정하지 않고 그럴 때는 전문이 다시 붙을 뿐이다.
+- 판정은 지금 카드와의 비교다(`designGoalCardRead`). `graph.FormatGoalCard`(`core/graph/card.go`)로 지금 카드를 만들어 `"design"` 앞의 머리(`id`부터 `spec`까지)가 읽은 출력의 맨 앞에 그대로 있고, 그 뒤에 `"tasks"` 이하 전체가 그대로 이어져야 한다(그 사이 `design` 줄은 잘렸어도 된다). `design` 줄 밖에서 머리나 Task가 잘렸거나 `spec`·Task 어느 본문이든 바뀌었으면 전문이 온다. 글 조각이 아니라 완결된 JSON 줄을 견주는 이유는 JSON 문자열 값 안의 부분 글(예: 다른 Goal의 `spec`에서 읽은 글)이 다른 필드를 대신하지 못하게 하려는 것이다.
+- `theora goal show`(`cmd/theora/goal_show.go`의 `goalShowCommand`)와 엔진이 같은 `graph.FormatGoalCard`를 쓴다. 엔진은 `cmd/theora`를 import할 수 없으므로 글 모양을 `core/graph`로 옮겨 둔 것이다. 카드 글 모양을 바꾸면 이 비교가 맞지 않아 전문이 다시 붙는다.
+- 테스트 자리: `core/engine/contract_designer_continue_test.go`의 `checkDesignReadCards`(완전·`design` 잘림·Goal/Task 본문 변경·조각 일치·`tasks` 잘림·`read_file`·다른 명령·이은 출력·번호 인자 등)와 `checkDesignReadCardsReview`(검토 입력은 전문).
+- 확인하지 못한 것: 설계가 `Related goals` 구획 글자 수(측정 60,870자)와 `save_draft` 거절 건수를 착륙 뒤 읽기 전용으로 확인한다고 적었다. 이 위키는 그 결과를 읽지 못했다.
 - 대화 안에 이미 쌓인 사본을 지우지는 않는다. 그 흐름이 끝날 때까지 남는다.
 
 ### `save_draft`는 바뀐 부분만 받을 수 있다
 
 - 인자는 `id`, `design`, `edits`, `goal`이며 필수 인자가 없다(`core/agent/designer.go`의 `DraftArguments`, `parseDraftArguments`). 생략은 키가 없는 것이고 `null`은 오류다. `edits`는 1개 이상의 `{old, new}` 목록이고 `old`는 비어 있을 수 없으며 `design`과 함께 올 수 없다. `goal`이 없으면 `id`가 필수이고 `goal`이 있으면 그 id와 같아야 한다. provider가 도구 schema를 강제하지 않으므로 이 검증은 엔진 쪽에서 한다(`designerSchemas`는 설명용).
+- `goal` 인자는 카드 형식을 선언에 담는다(`designerGoalSchema`, `core/agent/designer.go`): 필수 `id`·`title`·`spec`, 선택 `summary`·`defect_of`·`related_goals`·`tasks`이고 `design`은 없다. Task 항목은 `taskSchema`(`core/agent/schema.go`)로 필수 `id`·`title`·`spec`·`touches`, 선택 `deps`·`allowed`·`checks`와 `brief`다. `brief`는 `why`·`what`·`how`가 모두 필요한 객체이며 모든 객체는 `additionalProperties: false`다. 같은 `taskSchema`를 조언자 분할 도구(`adviceSplitSchema`, `core/agent/advisor.go`)도 쓴다. 발단은 `brief`를 `"why: … what: … how: …"` 한 문자열로 보내 `tool_error: json_type at $.tasks[0].brief`로 거절되고 21,000자대 전문을 다시 쓴 사례다(설계 측정: 20번 중 3번). 선언은 모델이 읽는 안내일 뿐이고 최종 검사는 여전히 `graph.ParseGoalSpec`이며 거절 규칙은 그대로다. 길이 제한(제목·요약·brief 길이)은 선언에 적지 않았다. 선언 테스트는 `core/agent/contract_designer_reply_test.go`의 `checkDraftSchema`다.
 - 합치기는 `designActions.SaveDraft`와 `mergeDraft`(`core/engine/design_draft_save.go`)가 한다. 대상은 이 대화의 같은 id 초안(`DesignDrafts`)이고 다른 대화의 초안이나 등록된 Goal을 대신 쓰지 않는다. `edits`는 저장된 본문에 순서대로 적용하며 각 `old`가 적용 시점에 정확히 한 번 있어야 한다(`edit_file`과 같은 규칙). 저장된 초안 없이 생략한 부분이 있으면 오류다.
 - 합친 뒤는 전문 저장과 같은 경로다: `designDraftCard`, `graph.ParseGoalSpec`, `designWarnings`, `SaveDesignTurnDraft`, 결과 글 `saved revision <n>: …`. 오류는 `tool_error`로 돌려주고 저장하지 않으며 run은 이어진다.
 - 지침은 `roles/designer/tools.md`와 `roles/designer/skills/draft.md`("Save the draft")다: 새 초안은 전문, 고칠 때는 `edits`와 필요하면 `goal`만 보낸다.

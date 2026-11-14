@@ -15,7 +15,10 @@ import (
 	"testing/synctest"
 )
 
-func caseDesignReviewChanges(t *testing.T) { synctest.Test(t, bubbleCaseDesignReviewChanges) }
+func caseDesignReviewChanges(t *testing.T) {
+	t.Run("read cards", fixtureBubble(checkDesignReadCardsReview))
+	t.Run("changes", fixtureBubble(bubbleCaseDesignReviewChanges))
+}
 
 func caseDesignListReads(t *testing.T) {
 	baseline := make(map[string]map[string]int64)
