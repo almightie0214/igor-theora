@@ -1,5 +1,5 @@
 ---
-description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·초안·독립 설계 검토·등록 흐름, 비교 Goal과 되돌림 Goal
+description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드·초안·독립 설계 검토·등록 흐름, 비교 Goal과 되돌림 Goal
 ---
 
 # Goal 설계 대화와 등록
@@ -41,8 +41,31 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 - 대화·턴·초안·첨부는 `design_*` 표에 있다. 입력은 send·queue·steer이고 `request_id`로 멱등이다. steer는 도구 경계에서만 반영되고 stop은 provider 요청만 취소한다.
 - 설계자 run은 슬롯 밖 예약 Task(`theora-designer`/`designer`)이며 대화당 job 하나다(`core/engine/designer.go`의 `startDesigner`, `designers`). 슬롯 한도를 쓰지 않으므로 Task 병렬 한도와 무관하게 대화가 진행된다. 대화를 이어 갈 때는 이전 run의 대화를 이어 붙인다(`designer_continue.go`). 문맥이 커지면 checkpoint로 압축한다(`chat_checkpoint.go`).
 - 설계 리뷰는 `design_review` 단계의 reviewer run이다(`core/engine/design_review.go`). 검토할 초안 revision이 지금 초안과 다르면 검토하지 않는다(`designReviewMismatch`). 지적이면 설계자가 고쳐 다시 리뷰받는다. 같은 판본의 PASS는 등록 때 재사용한다(`reuseDesignReview`). 검토 턴은 설계자 대화를 이어 쓰지 않으므로 그 동안에도 설계자 대화의 캐시 유지 갱신이 계속 돈다(`runDesignWork`가 review 턴에서 `stopChatCache`를 부르지 않는다) → [[캐시-유지-갱신]].
-- 결정 카드(질문 1–4개, 추천 포함)는 답을 원자적으로 저장한다(`core/store/design_choices.go`). 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
+- 결정 카드(질문 1–4개, 추천 포함)는 선택지 답을 원자적으로 저장하고, 대기 중인 카드가 있는 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다(`core/store/design_choices.go`, `core/store/design_chats.go`). 아래 "결정 카드는 선택만 받는다" 절. 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
 - 진행 표시는 `/api/design/stream/<chat>` SSE이다([[콘솔]]).
+
+## 결정 카드는 선택만 받는다
+
+카드에는 설계자가 준 선택지만 있고, 글과 첨부는 대화 화면 아래의 기본 입력칸(글 칸과 첨부)이 맡는다. 예전에는 카드 안에 `직접 입력` 라디오·입력 상자·`덧붙이기`가 있었고 카드가 대기 중이면 기본 입력칸이 잠겼다. 글 쓰는 자리가 둘이고, 아직 고를 단계가 아닐 때도 카드 안에서 쓰거나 X로 닫아야 말할 수 있었다. 사용자는 "입력칸에 쓰면 모든 질문 카드를 무시하고 그냥 대화가 되게 하자"고 정했다. 입력칸의 글을 카드의 직접 입력 답으로 받는 설계는 불편하다고 버려졌다.
+
+### 서버: 메시지를 접수하는 쓰기가 카드를 닫는다
+
+- `AcceptDesignTurn`(`core/store/design_chats.go`)은 같은 `request_id`의 재전송 조회와 `checkDesignTurnInput`을 지난 뒤, `insertDesignTurn` 전에 그 대화의 대기 카드(`designChoicePending`, `core/store/design_choices.go`)에 `choice_closed_at`을 쓴다. 한 트랜잭션이므로 턴을 넣지 못하면 닫기도 없던 일이 된다. 화면이 "카드 닫기"와 "메시지 보내기"를 두 요청으로 나누면 그 사이에 쓴 글의 소유, 사이에 뜬 새 카드, 이미 다른 곳에서 닫힌 카드의 판정을 화면이 다시 다뤄야 하므로 서버의 한 쓰기로 두었다.
+- 재전송(같은 요청 id)은 저장된 턴을 돌려줄 뿐이고 그 뒤에 새로 뜬 카드를 닫지 않는다. 검사에 걸려 접수되지 않은 메시지(빈 글, 32 KiB, 첨부 한도)도 카드를 닫지 않는다.
+- `insertDesignTurn`의 `checkDesignChoice`(`ErrDesignChoicePending`)는 그대로 남아 있다. `AcceptDesignTurn` 밖에서 턴을 넣는 길(압축 `core/store/design_checkpoint.go`, 엔진이 만드는 전달·이어받기 입력)은 카드가 끝날 때까지 거절된다. 대기 글의 수정·승격·보류(`designQueueForWrite`)도 같고 취소만 받는다. 그래서 대기 글 수정 모드의 보내기는 카드를 닫지 않고 막힌다. 닫는 순간 수정 전 원문이 먼저 실행될 수 있기 때문이다.
+- 카드 답(`store.DesignAnswer`)은 `OptionID`뿐이다. `designChoiceText`는 질문마다 그 질문의 선택지 하나를 요구하고, `designChoiceHash`는 첨부가 딸린 답을 거절한다. `/design/choice/answer`(`cmd/theora/console_design_choices.go`의 `designChoiceAnswer`)는 요청의 `text`·`attachments`를 모르는 키로 400 처리하고 본문 한도는 기본 64 KiB다. 16 MiB 예외는 `/design/send`에만 있다(`consoleDesignWriteRoutes`, `cmd/theora/console_design.go`).
+- 설계자 요청 문장 `assistantChoiceRequest`(`core/engine/assistant.go`)는 `고른 선택지:` 줄만 적는다. 저장된 옛 답 행의 `answers`에 남은 글·첨부는 읽는 쪽이 무시하고, 표시는 그 턴에 저장된 글을 쓴다. 이관 코드는 없다.
+- 카드를 직접 닫는 `/design/choice/close`(`CloseDesignChoice`), 같은 답 재확인, 이미 끝난 질문의 거절(`ErrDesignChoiceStale`)은 그대로다. 답과 메시지가 겹치면 서버가 먼저 접수한 쪽이 이긴다(답이 먼저면 메시지는 평소 메시지, 메시지가 먼저면 답은 `ErrDesignChoiceStale`).
+
+### 화면: 카드는 선택지, 입력칸은 잠그지 않는다
+
+- `choiceRadios`(`cmd/theora/console/design.js.d/00-templates.js`)에는 `직접 입력` 항목이 없고, `choiceFields`(`28-choice.js`)는 범례 `답을 선택하세요`·설명·라디오·넘기기 버튼만 만든다. 카드 상태의 답은 `{option_id}`뿐이고(`validChoiceAnswer`), `answerChoice`가 그 모양으로 `/design/choice/answer`를 보낸다.
+- `paintSend`(`30-send.js`)는 `pending_choice`가 있어도 입력칸·첨부·보내기를 잠그지 않고 글 칸 안내 문구만 `글을 보내면 결정 카드가 닫힙니다`로 바꾼다. 화면은 카드를 닫는 요청을 따로 보내지 않는다. 보낸 메시지가 접수된 뒤 다시 읽은 대화에서 카드가 `닫음`으로 보인다. 카드에서 골라 둔 선택지는 메시지에 섞이지 않는다.
+- `pending_choice`로 막는 것은 대기 글 동작(`26-files.js`의 `paintQueue`·`queueAction`)과 수정 모드의 보내기(`send`의 `editor.editing`·`editRequest.uncertain` 조건)뿐이다. 카드가 답을 확인하는 중에도 입력칸 보내기를 따로 막지 않는다.
+- `putChoiceMessages`(`12-panels.js`)는 열린 카드 DOM과 포커스된 라디오·버튼이 대화 다시 그리기로 끊기지 않게 한다.
+- 설계자 쪽 지침 `roles/designer/tools.md`는 카드 뒤에 답 없이 사용자 메시지가 이어지면 아직 고를 단계가 아니라고 읽고 같은 카드를 다시 내지 말고 그 메시지에서 대화를 이으라고 한다. 서버가 카드 거절을 따로 알리지는 않는다 → [[역할-계약]].
+
+규칙 문장은 `docs/core/DESIGN.md`의 설계 대화 절, `docs/core/uiux-principles.md`, `docs/core/ui-design-standard.md`(대화 수정·잠금, 결정 카드 선택)에 있다. 테스트 자리: `core/store/contract_design_decisions_test.go`(`MessageClosesChoice`, `MessageChoiceRollback`), `cmd/theora/console_design_choice_files_test.go`(콘솔의 메시지 접수와 선택지 외 답 거절), 화면은 `cmd/theora/console/console_rows_test.mjs`·`console_chat_test.mjs`·`console_photo_viewer_test.mjs`와 `cmd/theora/console_language_chat_test.mjs`다. 이 위키는 착륙 뒤 실제 화면 캡처나 실제 대화 확인 결과를 읽지 못했다.
 
 ## 초안은 한 번만 싣고 바뀐 부분만 저장한다
 
