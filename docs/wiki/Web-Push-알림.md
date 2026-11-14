@@ -47,6 +47,7 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 - **outbox.** `recordNotices`(`push_notices.go`)는 오류만 돌려준다. `Baseline`이 아닌 새 키를 모두 메모리 `pushStore.outbox`에 넣되, 키 집합을 디스크에 저장한 **뒤에만** 공개한다. 같은 tag는 나중 것이 앞 것의 자리에서 덮는다(`pushEnqueue`). tag가 없는 일반 항목은 따로 쌓인다. outbox는 디스크에 쓰지 않으므로 보내기 전에 프로세스가 죽으면 그 push는 나가지 않는다(받은편지함과 안 읽은 표시는 그대로 남는다). 예전의 "보낼 것 있음" bool과 `noticeWatch.fresh` 누적은 없다.
 - **보내기.** `sendPending(ctx, wg)`은 outbox가 비면 설정 파일도 읽지 않고 돌아간다. 아니면 기기마다 `queueDevice`로 대기열에 넣는다. 대기 중인 같은 tag는 내용만 바뀐다. 일반 항목은 그 기기에 일반 push가 보내는 중이거나 대기 중이면 버린다. 이 호출은 `noticeWatch.dispatch`가 round마다 한다.
 - **송신 goroutine의 수명.** 기기마다 대기열이 있을 때만 `sendDevice` goroutine 하나가 돈다. `pushFlight`로 `p.flights[device]`에 등록하고 `noticeWatch.sends` WaitGroup에 더하며, 대기열이 비면 등록을 지우고 끝난다. 구독 해제와 404·410 만료가 쓰는 기존 `cancelFlights`가 그 ctx를 취소하면 남은 대기열을 버리고 끝나고, 해제는 종료를 기다린다(`push_devices.go`). 404·410이면 `expire`로 기기를 지운다. `test()`는 대기열과 별개의 본문 없는 1회 송신이다. 보낼 것이 없으면 goroutine도, 폴링도 타이머도 없다.
+- **취소된 송신은 세지 않는다.** `queueDevice`는 그 기기의 `p.flights`를 훑을 때 `flight.ctx.Err() != nil`인 flight를 건너뛴다. 건너뛴 flight는 송신자 후보(`flight.queue`)도 아니고 일반 알림이 진행 중인지 보는 `generalActive`에도 들지 않는다. 살아 있는 송신자가 없으면 새 flight와 `sendDevice`가 시작되므로, 구독을 해제하거나 만료된 뒤 같은 기기를 다시 등록했을 때 그 뒤 알림은 새 송신으로 한 번 도착한다. 건너뛰기를 두지 않으면 알림이 곧 끝날 취소된 flight의 queue에 붙어 보내지지 않고 버려지고, 취소된 flight의 `active`가 일반 알림이면 새 일반 알림도 막힌다. 등록과 삭제 시점은 바꾸지 않았다. flight 등록은 "끝나지 않은 송신"의 추적도 맡아서 `unsubscribe`가 `cancelFlights`가 돌려준 flight의 `done`을 기다리는 데 쓰이기 때문이다. 그래서 살아 있는지는 등록 여부가 아니라 flight 자신의 ctx가 답한다. 취소된 이전 송신의 transport 호출이 돌아오기 전에 새 송신이 시작될 수 있으나, 살아 있는 queue 송신자는 기기마다 하나라는 규칙은 유지된다. `test()`의 flight도 요청 ctx를 `pushFlight.ctx`에 담아(`push_devices.go`) 요청이 취소되면 transport가 돌아오기 전에도 새 일반 알림을 막지 않는다. 취소가 없을 때의 동작(진행 중 송신에 이어 붙기, 진행 중인 일반 알림이 있으면 일반 알림 버리기)은 그대로다.
 - **깨우는 수의 상한.** 한 round에 대화당 하나, 대화가 아닌 알림이 있으면 일반 하나를 더한 것을 넘지 않는다. 같은 대화의 새 글이 보내는 중에 오면 끝난 뒤 새 글 하나가 나간다.
 
 ## 서비스 워커와 콘솔
@@ -65,6 +66,6 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 
 ## 테스트
 
-- 서버: `cmd/theora/push_wire_test.go`·`push_crypt_test.go`(암호화·요청 형태), `push_devices_test.go`(`TestPushDevices`), `console_push_test.go`(`TestConsolePushAPI` 등), `push_notices_test.go`(`TestPushNotices`), `push_send_test.go`(대기열·교체·해제), `notice_watch_test.go`(`TestPushWatch`).
+- 서버: `cmd/theora/push_wire_test.go`·`push_crypt_test.go`(암호화·요청 형태), `push_devices_test.go`(`TestPushDevices`), `console_push_test.go`(`TestConsolePushAPI` 등), `push_notices_test.go`(`TestPushNotices`), `push_send_test.go`(대기열·교체·해제, `checkPushCancelledFlight`가 구독 해제 중 대화·일반 알림과 취소된 `test` 요청 세 경우에서 transport가 첫 송신을 잡고 있는 동안 새 알림이 정확히 한 번 도착하는지 본다), `notice_watch_test.go`(`TestPushWatch`).
 - 화면·워커: `cmd/theora/console_push_test.mjs`(구독·켜기·끄기), `cmd/theora/console_push_worker_test.mjs`가 서버가 내주는 `push-worker.js`로 워커와 콘솔 DOM 장면을 돈다. Go 쪽 진입은 `TestConsolePushWorker`(`cmd/theora/console_browser_test.go`)이다. 이 위키를 쓰면서 테스트를 실행하지는 않았다.
 - 실제 폰의 표시·소리·잠금 화면, Tailscale HTTPS 주소에서의 동작은 자동 검사로 확인되지 않는다.
