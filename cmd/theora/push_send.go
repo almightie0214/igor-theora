@@ -38,6 +38,9 @@ func (p *pushStore) queueDevice(ctx context.Context, wg *sync.WaitGroup, device 
 	var sender *pushFlight
 	generalActive := false
 	for flight := range p.flights[device.ID] {
+		if flight.ctx.Err() != nil {
+			continue
+		}
 		if flight.queue != nil {
 			sender = flight
 		}

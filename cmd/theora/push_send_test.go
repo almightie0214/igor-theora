@@ -24,6 +24,7 @@ func checkPushSend(t *testing.T) {
 	t.Run("in-flight device skips", checkPushSendInFlight)
 	t.Run("independent and cancellation", checkPushSendJoin)
 	t.Run("context cancellation", checkPushSendCancel)
+	t.Run("cancelled flight admission", checkPushCancelledFlight)
 	t.Run("encrypted conversations", checkPushChatSend)
 	t.Run("queued replacement and shutdown", checkPushQueue)
 	t.Run("empty outbox", checkPushSendEmpty)
@@ -167,6 +168,116 @@ func checkPushSendCancel(t *testing.T) {
 	designOK(t, p.recordNotices([]pushNotice{{Key: "canceled"}}))
 	if err := p.sendPending(ctx, &canceled); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled admission: %v", err)
+	}
+}
+
+func checkPushCancelledFlight(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		chat int64
+		test bool
+	}{
+		{"unsubscribe conversation", 1, false},
+		{"unsubscribe general", 0, false},
+		{"cancel test", 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkPushCancelledFlightCase(t, tc.chat, tc.test) })
+	}
+}
+
+func checkPushCancelledFlightCase(t *testing.T, chat int64, test bool) {
+	ctx := contractContext(t)
+	firstCtx, cancel := context.WithCancel(ctx)
+	p := newPushStore(t.TempDir())
+	receiver, auth, id := pushReceiver(t, p, "a")
+	origin := "https://one.ts.net"
+	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	captures := make(chan pushCapture, 8)
+	var once sync.Once
+	p.transport = pushTestTransport(func(r *http.Request) (*http.Response, error) {
+		first := false
+		once.Do(func() { first = true })
+		if first {
+			close(entered)
+			<-r.Context().Done()
+			close(canceled)
+			<-release
+			return nil, r.Context().Err()
+		}
+		captures <- capturePush(r)
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	var first, next, action sync.WaitGroup
+	releaseSend := sync.OnceFunc(func() { close(release) })
+	defer func() {
+		cancel()
+		releaseSend()
+		awaitGroup(t, &first)
+		awaitGroup(t, &next)
+		awaitGroup(t, &action)
+	}()
+	project := strings.Repeat("a", 64)
+	designOK(t, p.recordNotices([]pushNotice{{Project: project, Key: "project", Baseline: true}}))
+	result := make(chan int, 1)
+	if test {
+		action.Add(1)
+		go func() {
+			defer action.Done()
+			_, code, _ := p.test(firstCtx, origin, id)
+			result <- code
+		}()
+	} else {
+		designOK(t, p.recordNotices([]pushNotice{{Project: project, Key: "first", Chat: chat, Text: "first"}}))
+		designOK(t, p.sendPending(firstCtx, &first))
+	}
+	awaitSignal(t, entered)
+	if test {
+		cancel()
+	} else {
+		action.Add(1)
+		go func() {
+			defer action.Done()
+			_, code, _ := p.unsubscribe(origin, id)
+			result <- code
+		}()
+	}
+	awaitSignal(t, canceled)
+	if !test {
+		var freshID string
+		receiver, auth, freshID = pushReceiver(t, p, "a")
+		if freshID != id {
+			t.Fatal("re-registration changed device id")
+		}
+	}
+	designOK(t, p.recordNotices([]pushNotice{{Project: project, Key: "next", Chat: chat, Text: "next"}}))
+	designOK(t, p.sendPending(ctx, &next))
+	awaitGroup(t, &next)
+	// The old transport is still held: a live sender must already have delivered the new notice.
+	if len(captures) != 1 {
+		t.Fatalf("new deliveries while canceled transport is held: got %d, want 1", len(captures))
+	}
+	releaseSend()
+	awaitGroup(t, &first)
+	awaitGroup(t, &action)
+	wantCode := http.StatusOK
+	if test {
+		wantCode = http.StatusBadGateway
+	}
+	if code := awaitSignal(t, result); code != wantCode {
+		t.Fatal("canceled action status", code, "want", wantCode)
+	}
+	close(captures)
+	if len(captures) != 1 {
+		t.Fatal("new notice was not delivered exactly once", len(captures))
+	}
+	c := <-captures
+	designOK(t, c.err)
+	if chat != 0 {
+		if message := readPushMessage(t, c, receiver, auth); message.Body != "next" || message.Tag != "theora:chat:"+project+":1" {
+			t.Fatal("wrong conversation notice", message)
+		}
+	} else if len(c.body) != 0 || c.header.Get("Topic") != "" {
+		t.Fatal("general notice carried a payload", c.header, c.body)
 	}
 }
 
