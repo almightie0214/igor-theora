@@ -164,6 +164,29 @@ func designPriorContains(prior []codex.Item, block string) bool {
 	return false
 }
 
+// Only a single goal-show invocation establishes the provenance of a card result.
+func designShownGoalCards(prior []codex.Item) []string {
+	calls := make(map[string]bool)
+	for _, item := range prior {
+		if item.Kind != "function_call" || item.Name != "run" || item.CallID == "" {
+			continue
+		}
+		var args struct {
+			Argv []string `json:"argv"`
+		}
+		if json.Unmarshal([]byte(item.Arguments), &args) == nil && len(args.Argv) == 4 && args.Argv[0] == "theora" && args.Argv[1] == "goal" && args.Argv[2] == "show" {
+			calls[item.CallID] = true
+		}
+	}
+	var outputs []string
+	for _, item := range prior {
+		if item.Kind == "function_call_output" && calls[item.CallID] {
+			outputs = append(outputs, item.Output)
+		}
+	}
+	return outputs
+}
+
 func designPriorSaved(prior []codex.Item, body []byte) bool {
 	for _, item := range prior {
 		if item.Kind != "function_call" || item.Name != "save_draft" {
