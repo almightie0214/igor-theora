@@ -358,7 +358,7 @@ func TestConsoleData(t *testing.T) {
 func TestConsoleDesign(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleDesignSend", caseConsoleDesignSend)
-	t.Run("ConsoleDesignChoiceFiles", caseConsoleDesignChoiceFiles)
+	t.Run("ConsoleDesignChoiceAnswers", caseConsoleDesignChoiceAnswers)
 	t.Run("ConsoleDesignChoiceClose", caseConsoleDesignChoiceClose)
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
 	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)

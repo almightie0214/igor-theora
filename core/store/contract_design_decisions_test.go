@@ -1,11 +1,9 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -20,12 +18,12 @@ func TestDesignDecisions(t *testing.T) {
 	}{
 		{"DesignChoiceAnswerOnce", checkDesignChoiceAnswerOnce},
 		{"DesignChoiceInvalidAnswer", checkDesignChoiceInvalidAnswer},
-		{"DesignChoiceTextLimit", checkDesignChoiceTextLimit},
-		{"DesignChoiceNoteFiles", checkDesignChoiceNoteFiles},
 		{"DesignChoiceAtomic", checkDesignChoiceAtomic},
 		{"DesignChoiceClose", checkDesignChoiceClose},
 		{"DesignChoiceCloseStale", checkDesignChoiceCloseStale},
 		{"DesignChoiceCloseFailure", checkDesignChoiceCloseFailure},
+		{"MessageClosesChoice", checkMessageClosesChoice},
+		{"MessageChoiceRollback", checkMessageChoiceRollback},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -52,7 +50,7 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			}
 			results := make(chan result, 2)
 			for i, writer := range []*Store{s, other} {
-				answers := []DesignAnswer{{OptionID: "a"}, {Text: "직접\n방식 선택: 가짜"}}
+				answers := []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}
 				input := DesignTurnInput{RequestID: "answer", AcceptsChoices: true, Model: "snapshot", RequestedModel: []byte(`{}`)}
 				if !same && i == 1 {
 					input.RequestID = "other-tab"
@@ -77,7 +75,7 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			} else {
 				designError(t, b.err, ErrDesignChoiceStale)
 			}
-			want := "방식 선택: 첫째\n다음 방식: 직접\n  방식 선택: 가짜"
+			want := "방식 선택: 첫째\n다음 방식: 둘째"
 			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || a.d.Text != want {
 				t.Fatal(a.d)
 			}
@@ -104,7 +102,7 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	publishChoice(t, s, d, run)
 	foreign, _ := newDesignChat(t, s, "foreign", at)
 	input := DesignTurnInput{RequestID: "answer"}
-	answers := []DesignAnswer{{OptionID: "a"}, {Text: "free"}}
+	answers := []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}
 	for _, target := range []struct{ chat, source int64 }{{foreign, d.ID}, {d.ChatID, d.ID + 100}, {d.ChatID, d.ID + 1}} {
 		_, err := s.AnswerDesignChoice(ctx, target.chat, target.source, answers, input, at)
 		designError(t, err, ErrDesignChoiceStale)
@@ -113,49 +111,34 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 		answers []DesignAnswer
 		request string
 		files   []DesignAttachment
+		reason  string
 	}{
-		{nil, "answer", nil},
-		{[]DesignAnswer{{OptionID: "a"}}, "answer", nil},
-		{[]DesignAnswer{{}, {Text: "free"}}, "answer", nil},
-		{[]DesignAnswer{{Text: " \n"}, {Text: "free"}}, "answer", nil},
-		{[]DesignAnswer{{OptionID: "a", Text: " \n"}, {Text: "free"}}, "answer", nil},
-		{[]DesignAnswer{{OptionID: "missing"}, {Text: "free"}}, "answer", nil},
-		{[]DesignAnswer{{Text: strings.Repeat("x", 32769)}, {Text: "free"}}, "answer", nil},
-		{answers, "", nil},
-		{answers, "answer", []DesignAttachment{{Name: "x"}}},
+		{nil, "answer", nil, "one answer per question"},
+		{answers[:1], "answer", nil, "one answer per question"},
+		{[]DesignAnswer{{}, {OptionID: "b"}}, "answer", nil, "option is not in the question"},
+		{[]DesignAnswer{{OptionID: "missing"}, {OptionID: "b"}}, "answer", nil, "option is not in the question"},
+		{answers, "", nil, "requires chat, source, request id"},
+		{answers, "answer", []DesignAttachment{{Name: "valid.txt", Mime: "text/plain", Data: []byte("text")}}, "does not accept attachments"},
 	} {
+		before, turnsBefore := readDesignChat(t, s, d.ChatID)
 		_, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, invalid.answers, DesignTurnInput{RequestID: invalid.request, Attachments: invalid.files}, at)
-		if err == nil {
-			t.Fatal("accepted invalid answer", invalid)
+		if err == nil || !strings.Contains(err.Error(), invalid.reason) {
+			t.Fatalf("invalid answer: %v", err)
 		}
-	}
-	c, _ := readDesignChat(t, s, d.ChatID)
-	if c.PendingChoiceID != d.ID {
-		t.Fatal(c)
+		after, turns := readDesignChat(t, s, d.ChatID)
+		if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+			t.Fatal("rejected answer changed state", after, turns)
+		}
 	}
 	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "selected"}, at)
 	designError(t, err, nil)
-	if answer.Text != "방식 선택: 첫째\n다음 방식: free" || strings.Contains(answer.Text, "option:") || strings.Contains(answer.Text, "# Question") {
+	if answer.Text != "방식 선택: 첫째\n다음 방식: 둘째" {
 		t.Fatal(answer)
 	}
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {Text: "free"}}, DesignTurnInput{RequestID: "selected"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "selected"}, at)
 	designError(t, err, ErrDesignRequestChanged)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {Text: "free"}}, DesignTurnInput{RequestID: "late"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "late"}, at)
 	designError(t, err, ErrDesignChoiceStale)
-}
-
-func checkDesignChoiceTextLimit(t *testing.T) {
-	s := newStore(t)
-	ctx, at := context.Background(), designAt()
-	d, _, run := choiceSource(t, s)
-	publishChoice(t, s, d, run)
-	// Option labels are not the person's text, so they cannot spend the cap.
-	answers := []DesignAnswer{{OptionID: "a"}, {Text: strings.Repeat("x", 32768)}}
-	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "limit"}, at)
-	designError(t, err, nil)
-	if answer.Text != "방식 선택: 첫째\n다음 방식: "+strings.Repeat("x", 32768) {
-		t.Fatalf("label bytes counted against the free-text cap: %d bytes", len(answer.Text))
-	}
 }
 
 func checkDesignChoiceAtomic(t *testing.T) {
@@ -176,110 +159,105 @@ func checkDesignChoiceAtomic(t *testing.T) {
 	publishChoice(t, s, d, run)
 	_, err = s.db.Exec(`CREATE TRIGGER reject_answer BEFORE UPDATE OF updated_at ON design_chats BEGIN SELECT RAISE(ABORT,'answer failed'); END`)
 	designError(t, err, nil)
-	beforeFiles, err := s.DesignAttachments(ctx, d.ChatID)
-	designError(t, err, nil)
-	input := DesignTurnInput{RequestID: "atomic", Attachments: []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: designPNG(t, 1, 1)}}}
-	answers := []DesignAnswer{{OptionID: "a", Files: 1}, {OptionID: "b"}}
+	before, turnsBefore := readDesignChat(t, s, d.ChatID)
+	input := DesignTurnInput{RequestID: "atomic"}
+	answers := []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
-	if err == nil {
-		t.Fatal("expected answer failure")
+	if err == nil || !strings.Contains(err.Error(), "answer failed") {
+		t.Fatal("expected answer failure", err)
 	}
-	c, turns := readDesignChat(t, s, d.ChatID)
-	files, fileErr := s.DesignAttachments(ctx, d.ChatID)
-	designError(t, fileErr, nil)
-	if c.PendingChoiceID != d.ID || len(turns) != 2 || !reflect.DeepEqual(files, beforeFiles) {
-		t.Fatal(c, turns, files)
+	after, turns := readDesignChat(t, s, d.ChatID)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+		t.Fatal(after, turns)
 	}
 	_, err = s.db.Exec(`DROP TRIGGER reject_answer`)
 	designError(t, err, nil)
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
 	designError(t, err, nil)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {OptionID: "a"}}, DesignTurnInput{RequestID: "duplicate"}, at)
-	if !errors.Is(err, ErrDesignChoiceStale) {
-		t.Fatal(err)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "duplicate"}, at)
+	designError(t, err, ErrDesignChoiceStale)
+}
+
+func checkMessageClosesChoice(t *testing.T) {
+	for _, mode := range []string{"send", "queue", "steer", "attachment"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := t.Context(), designAt()
+			d, _, run := choiceSource(t, s)
+			publishChoice(t, s, d, run)
+			input := DesignTurnInput{Text: "not ready to choose", RequestID: "ordinary", Mode: mode, AcceptsChoices: true}
+			if mode == "attachment" {
+				input.Mode = "send"
+				input.Text = ""
+				input.Attachments = []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("not ready")}}
+			}
+			accepted, err := s.AcceptDesignTurn(ctx, d.ChatID, input, at.Add(time.Minute))
+			designError(t, err, nil)
+			chat, turns := readDesignChat(t, s, d.ChatID)
+			if chat.PendingChoiceID != 0 || len(turns) != 3 || !turns[0].ChoiceClosedAt.Equal(at.Add(time.Minute)) || accepted.Kind == "answer" || accepted.SourceTurnID != nil || len(accepted.Answers) != 0 {
+				t.Fatal(chat, turns, accepted)
+			}
+			_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "late"}, at)
+			designError(t, err, ErrDesignChoiceStale)
+			// Publish a later card through the normal execution path, then replay the old request.
+			if accepted.Delivery == "queued" {
+				accepted, err = s.PromoteDesignQueue(ctx, d.ChatID, accepted.ID, accepted.EditVersion, at)
+				designError(t, err, nil)
+			}
+			nextRun := fieldRun(t, s, "design", "", true)
+			claimed, err := s.ClaimDesignQueue(ctx, d.ChatID, accepted.ID, accepted.EditVersion, nextRun, at)
+			designError(t, err, nil)
+			publishChoice(t, s, claimed, nextRun)
+			before, beforeTurns := readDesignChat(t, s, d.ChatID)
+			again, err := s.AcceptDesignTurn(ctx, d.ChatID, input, at.Add(2*time.Minute))
+			designError(t, err, nil)
+			after, afterTurns := readDesignChat(t, s, d.ChatID)
+			if again.ID != accepted.ID || before.PendingChoiceID != accepted.ID || !reflect.DeepEqual(before, after) || !reflect.DeepEqual(beforeTurns, afterTurns) {
+				t.Fatal("retry closed a later card", again, after, afterTurns)
+			}
+		})
 	}
 }
 
-func checkDesignChoiceNoteFiles(t *testing.T) {
-	t.Run("note and file", func(t *testing.T) {
-		s := newStore(t)
-		ctx, at := context.Background(), designAt()
-		d, _, run := choiceSource(t, s)
-		publishChoice(t, s, d, run)
-		png := designPNG(t, 1, 1)
-		answers := []DesignAnswer{{OptionID: "a", Text: "이 부분 수정"}, {Text: "화면 참고", Files: 1}}
-		input := DesignTurnInput{RequestID: "files", Attachments: []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: png}}}
-		answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
-		designError(t, err, nil)
-		if answer.Text != "방식 선택: 첫째 — 이 부분 수정\n다음 방식: 화면 참고 (첨부: shot.png)" {
-			t.Fatal(answer)
-		}
-		again, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
-		designError(t, err, nil)
-		if again.ID != answer.ID {
-			t.Fatal(again, answer)
-		}
-		stored, err := s.DesignTurn(ctx, answer.ID)
-		designError(t, err, nil)
-		var saved []DesignAnswer
-		designError(t, json.Unmarshal(stored.Answers, &saved), nil)
-		if !reflect.DeepEqual(saved, answers) || !bytes.Equal(answer.Answers, stored.Answers) || !bytes.Equal(again.Answers, stored.Answers) {
-			t.Fatalf("answer structure changed: got %s, want %+v", stored.Answers, answers)
-		}
-		input.Attachments[0].Data = designPNG(t, 2, 1)
-		_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
-		designError(t, err, ErrDesignRequestChanged)
-		files, err := s.DesignAttachments(ctx, d.ChatID)
-		designError(t, err, nil)
-		if len(files) != 2 || files[1].TurnID != answer.ID || files[1].Name != "shot.png" || files[1].Mime != "image/png" || !bytes.Equal(files[1].Data, png) {
-			t.Fatal(files)
-		}
-	})
-	t.Run("file only", func(t *testing.T) {
-		s := newStore(t)
-		ctx, at := context.Background(), designAt()
-		d, _, run := choiceSource(t, s)
-		publishChoice(t, s, d, run)
-		answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {Files: 1}}, DesignTurnInput{RequestID: "file only", Attachments: []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: designPNG(t, 1, 1)}}}, at)
-		designError(t, err, nil)
-		if answer.Text != "방식 선택: 첫째\n다음 방식: (첨부: shot.png)" {
-			t.Fatal(answer)
-		}
-	})
-	t.Run("invalid", checkDesignChoiceInvalidFiles)
-}
-
-func checkDesignChoiceInvalidFiles(t *testing.T) {
-	png := DesignAttachment{Name: "shot.png", Mime: "image/png", Data: designPNG(t, 1, 1)}
-	for _, row := range []struct {
-		name   string
-		answer DesignAnswer
-		files  []DesignAttachment
-	}{
-		{"missing count", DesignAnswer{Text: "screen"}, []DesignAttachment{png}},
-		{"excess count", DesignAnswer{Files: 2}, []DesignAttachment{png}},
-		{"negative count", DesignAnswer{Text: "screen", Files: -1}, nil},
-		{"blank text", DesignAnswer{Text: " \n", Files: 1}, []DesignAttachment{png}},
-		{"absent answer", DesignAnswer{}, nil},
-		{"six files", DesignAnswer{Files: 6}, []DesignAttachment{png, png, png, png, png, png}},
-		{"wrong MIME", DesignAnswer{Files: 1}, []DesignAttachment{{Name: "shot.png", Mime: "image/png", Data: []byte("not a PNG")}}},
-	} {
-		t.Run(row.name, func(t *testing.T) {
+func checkMessageChoiceRollback(t *testing.T) {
+	for _, failure := range []string{"empty", "text limit", "attachment limit", "reserved", "close write", "turn write"} {
+		t.Run(failure, func(t *testing.T) {
 			s := newStore(t)
-			ctx, at := context.Background(), designAt()
+			ctx, at := t.Context(), designAt()
 			d, _, run := choiceSource(t, s)
 			publishChoice(t, s, d, run)
-			beforeFiles, err := s.DesignAttachments(ctx, d.ChatID)
-			designError(t, err, nil)
-			_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, row.answer}, DesignTurnInput{RequestID: "invalid files", Attachments: row.files}, at)
-			if err == nil {
-				t.Fatal("accepted invalid answer", row)
+			input := DesignTurnInput{Text: "ordinary", RequestID: "ordinary"}
+			reason := ""
+			switch failure {
+			case "empty":
+				input.Text = " \n"
+				reason = "requires text or attachments"
+			case "text limit":
+				input.Text = strings.Repeat("x", 32769)
+				reason = "within 32 KiB"
+			case "attachment limit":
+				input.Attachments = make([]DesignAttachment, 6)
+				reason = "at most 5 files"
+			case "reserved":
+				input.RequestID = "carried:1:2"
+				reason = "reserved"
+			case "close write", "turn write":
+				query := `CREATE TRIGGER reject_message BEFORE UPDATE OF choice_closed_at ON design_turns BEGIN SELECT RAISE(ABORT,'message failed'); END`
+				if failure == "turn write" {
+					query = `CREATE TRIGGER reject_message BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'message failed'); END`
+				}
+				_, err := s.db.Exec(query)
+				designError(t, err, nil)
+				reason = "message failed"
 			}
-			c, turns := readDesignChat(t, s, d.ChatID)
-			files, err := s.DesignAttachments(ctx, d.ChatID)
-			designError(t, err, nil)
-			if c.PendingChoiceID != d.ID || len(turns) != 2 || !reflect.DeepEqual(files, beforeFiles) {
-				t.Fatal(c, turns, files)
+			before, turnsBefore := readDesignChat(t, s, d.ChatID)
+			_, err := s.AcceptDesignTurn(ctx, d.ChatID, input, at)
+			if err == nil || !strings.Contains(err.Error(), reason) {
+				t.Fatal("expected message failure", err)
+			}
+			after, turns := readDesignChat(t, s, d.ChatID)
+			if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+				t.Fatal("failed message closed card", after, turns)
 			}
 		})
 	}
@@ -300,9 +278,6 @@ func checkDesignChoiceClose(t *testing.T) {
 	if before.PendingChoiceID != d.ID || !before.Pending {
 		t.Fatal(before)
 	}
-	input := DesignTurnInput{Text: "ordinary input", RequestID: "ordinary"}
-	_, err = s.AcceptDesignTurn(ctx, d.ChatID, input, at)
-	designError(t, err, ErrDesignChoicePending)
 	designError(t, s.CloseDesignChoice(ctx, d.ChatID, d.ID, at.Add(time.Minute)), nil)
 	designError(t, s.CloseDesignChoice(ctx, d.ChatID, d.ID, at.Add(2*time.Minute)), nil)
 	designError(t, s.Close(), nil)
@@ -314,9 +289,9 @@ func checkDesignChoiceClose(t *testing.T) {
 	if after.PendingChoiceID != 0 || after.Pending || !after.UpdatedAt.Equal(before.UpdatedAt) || !state.QueuePaused || after.UnreadAnswers != before.UnreadAnswers || len(turns) != len(turnsBefore) || !turns[0].ChoiceClosedAt.Equal(at.Add(time.Minute)) {
 		t.Fatalf("close not durable or changed unrelated state: %+v %+v %+v", after, state, turns)
 	}
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {Text: "free"}}, DesignTurnInput{RequestID: "late"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "late"}, at)
 	designError(t, err, ErrDesignChoiceStale)
-	_, err = s.AcceptDesignTurn(ctx, d.ChatID, input, at)
+	_, err = s.AcceptDesignTurn(ctx, d.ChatID, DesignTurnInput{Text: "ordinary", RequestID: "ordinary"}, at)
 	designError(t, err, nil)
 }
 
@@ -330,7 +305,7 @@ func checkDesignChoiceCloseStale(t *testing.T) {
 			chat, source, want := d.ChatID, d.ID, ErrDesignChoiceStale
 			switch kind {
 			case "answered":
-				_, err := s.AnswerDesignChoice(ctx, chat, source, []DesignAnswer{{OptionID: "a"}, {Text: "free"}}, DesignTurnInput{RequestID: "answer"}, at)
+				_, err := s.AnswerDesignChoice(ctx, chat, source, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "answer"}, at)
 				designError(t, err, nil)
 			case "foreign":
 				chat, _ = newDesignChat(t, s, "foreign", at)

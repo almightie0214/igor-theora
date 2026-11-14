@@ -213,7 +213,7 @@ func checkReservedDesignPrior(t *testing.T, id string, choice bool) {
 		d, _, run := choiceSource(t, s)
 		publishChoice(t, s, d, run)
 		chat, source = d.ChatID, d.ID
-		answers = []DesignAnswer{{OptionID: "a"}, {Text: "free"}}
+		answers = []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}
 		hash, err = designChoiceHash(chat, source, answers, input)
 		designError(t, err, nil)
 		prior, err = s.AnswerDesignChoice(ctx, chat, source, answers, input, at)

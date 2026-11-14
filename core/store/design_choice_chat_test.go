@@ -29,10 +29,6 @@ func TestNewChatChoice(t *testing.T) {
 			}
 			input := DesignTurnInput{RequestID: "choice"}
 			answers := []DesignAnswer{{OptionID: selected}, {OptionID: "continue"}}
-			if option == "new-chat" {
-				input.Attachments = []DesignAttachment{{Name: "reply.txt", Mime: "text/plain", Data: []byte("next steps")}}
-				answers[0].Text, answers[0].Files = "이어 주세요", 1
-			}
 			answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
 			if option == "rollback" {
 				if err == nil {

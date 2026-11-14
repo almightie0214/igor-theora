@@ -89,21 +89,13 @@ func (c *consoleControl) designChoiceClose(ctx context.Context, data []byte, s *
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store, target consoleTarget) (consoleRow, int, error) {
 	language := lang.Current()
 	var in struct {
-		Chat           int64           `json:"chat"`
-		Source         int64           `json:"source_turn_id"`
-		Model          json.RawMessage `json:"model"`
-		Mode           string          `json:"mode"`
-		RequestID      string          `json:"request_id"`
-		AcceptsChoices bool            `json:"accepts_choices"`
-		Answers        []struct {
-			OptionID    string  `json:"option_id"`
-			Text        *string `json:"text"`
-			Attachments []struct {
-				Name string `json:"name"`
-				Mime string `json:"mime"`
-				Data []byte `json:"data"`
-			} `json:"attachments"`
-		} `json:"answers"`
+		Chat           int64                `json:"chat"`
+		Source         int64                `json:"source_turn_id"`
+		Model          json.RawMessage      `json:"model"`
+		Mode           string               `json:"mode"`
+		RequestID      string               `json:"request_id"`
+		AcceptsChoices bool                 `json:"accepts_choices"`
+		Answers        []store.DesignAnswer `json:"answers"`
 	}
 	if err := decodeConsole(data, &in); err != nil {
 		return nil, 400, err
@@ -113,22 +105,9 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 		return nil, 400, err
 	}
 	if in.Chat <= 0 || in.Source <= 0 || (in.Mode != "" && in.Mode != "send") {
-		return nil, 400, errors.New(lang.Text(language, "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id·text·첨부, text 합 32 KiB 이하)가 필요합니다"))
+		return nil, 400, errors.New(lang.Text(language, "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id)가 필요합니다"))
 	}
-	answers := make([]store.DesignAnswer, 0, len(in.Answers))
-	for _, answer := range in.Answers {
-		item := store.DesignAnswer{OptionID: answer.OptionID, Files: len(answer.Attachments)}
-		if answer.Text != nil {
-			if strings.TrimSpace(*answer.Text) == "" {
-				return nil, 400, errors.New(lang.Text(language, "답 text는 공백만일 수 없습니다"))
-			}
-			item.Text = *answer.Text
-		}
-		answers = append(answers, item)
-		for _, file := range answer.Attachments {
-			input.Attachments = append(input.Attachments, store.DesignAttachment{Name: file.Name, Mime: file.Mime, Data: file.Data})
-		}
-	}
+	answers := in.Answers
 	// Cloning copies the source scope; serialize it with scope edits and labels.
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -186,21 +165,10 @@ func designAnswersValid(card designAnswerCard, answers []store.DesignAnswer) (in
 	if len(answers) != len(card.Questions) {
 		return 400, errors.New(lang.Text(language, "답의 수가 질문 수와 다릅니다"))
 	}
-	total := 0
 	for i, item := range answers {
-		if item.OptionID == "" && item.Text == "" && item.Files == 0 {
-			return 400, errors.New(lang.Text(language, "답마다 option_id·text·첨부 중 하나 이상이 필요합니다"))
-		}
-		if item.Text != "" && strings.TrimSpace(item.Text) == "" {
-			return 400, errors.New(lang.Text(language, "답 text는 공백만일 수 없습니다"))
-		}
-		total += len(item.Text)
-		if item.OptionID != "" && !designOptionIn(card.Questions[i].Options, item.OptionID) {
+		if item.OptionID == "" || !designOptionIn(card.Questions[i].Options, item.OptionID) {
 			return 400, errors.New(lang.Text(language, "option_id가 질문에 없습니다"))
 		}
-	}
-	if total > 32768 {
-		return 400, errors.New(lang.Text(language, "답 text는 합계 32 KiB 이하여야 합니다"))
 	}
 	return 200, nil
 }

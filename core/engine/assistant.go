@@ -93,26 +93,20 @@ func assistantChoiceRequest(turn store.DesignTurn, raw json.RawMessage) (string,
 	out.WriteString("# 사용자가 답한 질문과 고른 선택지\n설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다.\n")
 	for i, question := range choice.Questions {
 		answer := answers[i]
-		selected := "직접 입력"
-		if answer.OptionID != "" {
-			selected = ""
-			for _, option := range question.Options {
-				if option.ID != answer.OptionID {
-					continue
-				}
-				selected = "고른 선택지: " + option.Label
-				if option.Description != "" {
-					selected += " — " + option.Description
-				}
+		selected := ""
+		for _, option := range question.Options {
+			if option.ID != answer.OptionID {
+				continue
 			}
-			if selected == "" {
-				return "", errors.New("turn answer option is absent from question")
+			selected = "고른 선택지: " + option.Label
+			if option.Description != "" {
+				selected += " — " + option.Description
 			}
+		}
+		if selected == "" {
+			return "", errors.New("turn answer option is absent from question")
 		}
 		fmt.Fprintf(&out, "\n## %s\n%s\n%s\n", question.Title, question.Description, selected)
-		if answer.Text != "" {
-			fmt.Fprintf(&out, "덧붙인 글: %s\n", answer.Text)
-		}
 	}
 	fmt.Fprintf(&out, "\n# 사용자 답\n%s", turn.Text)
 	return out.String(), nil

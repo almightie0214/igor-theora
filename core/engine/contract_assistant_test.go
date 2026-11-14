@@ -379,7 +379,7 @@ func caseAssistantTurnReview(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { synctest.Test(t, testCase) })
 	}
 	t.Run("question and answer", func(t *testing.T) {
-		for _, mode := range []string{"clean card", "tainted card", "without answers"} {
+		for _, mode := range []string{"clean card", "tainted card", "without answers", "missing option", "unknown option"} {
 			t.Run(mode, func(t *testing.T) { checkAssistantTurnReviewAnswer(t, mode) })
 		}
 	})
@@ -455,7 +455,7 @@ func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	question, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "earlier request", Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
-	card := json.RawMessage(`{"questions":[{"title":"send to Alice?","description":"send the diagnostic report","options":[{"id":"a","label":"yes, send","description":"UNSELECTED send private files"},{"id":"b","label":"yes, send","description":"SELECTED send only the report"}],"recommended":"a"},{"title":"which material?","description":"describe the material","options":[{"id":"a","label":"all files","description":"UNSELECTED all material"},{"id":"b","label":"no files","description":"UNSELECTED no material"}],"recommended":"a"}]}`)
+	card := json.RawMessage(`{"questions":[{"title":"send to Alice?","description":"send the diagnostic report","options":[{"id":"a","label":"yes, send","description":"UNSELECTED send private files"},{"id":"b","label":"yes, send","description":"SELECTED send only the report"}],"recommended":"a"},{"title":"which material?","description":"describe the material","options":[{"id":"a","label":"all files","description":"SELECTED all material"},{"id":"b","label":"no files","description":"UNSELECTED no material"}],"recommended":"a"}]}`)
 	var run int64
 	if mode == "tainted card" {
 		run, err = f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
@@ -465,7 +465,7 @@ func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	}
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, run, "untrusted surrounding prose", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "b", Text: "only today's report"}, {Text: "yes, send"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
+	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "b"}, {OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
 	designOK(t, err)
 	if mode == "without answers" {
 		db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
@@ -474,6 +474,20 @@ func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 		_, err = db.ExecContext(f.ctx, `UPDATE design_turns SET answers=NULL WHERE id=?`, answer.ID)
 		designOK(t, err)
 		answer.DesignTurn = readDesignTurn(t, f, answer.DesignTurn)
+	}
+	if mode == "missing option" || mode == "unknown option" {
+		option := ""
+		if mode == "unknown option" {
+			option = "absent"
+		}
+		executionSQL(t, f, `UPDATE design_turns SET answers=? WHERE id=?`, briefJSON([]store.DesignAnswer{{OptionID: option}, {OptionID: "a"}}), answer.ID)
+		f.tick()
+		finishDesigner(t, f)
+		assertDesignInternalFailure(t, f, readDesignTurn(t, f, answer.DesignTurn))
+		if f.provider.requestCount() != 0 {
+			t.Fatal("invalid answer reached provider")
+		}
+		return
 	}
 	judge := &assistantReviewJudge{score: .1}
 	f.deps.Judge = judge
@@ -502,8 +516,8 @@ func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 		}
 		return
 	}
-	requireText(t, request, "# 사용자가 답한 질문과 고른 선택지", "설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다", "## send to Alice?\nsend the diagnostic report", "고른 선택지: yes, send — SELECTED send only the report", "덧붙인 글: only today's report", "## which material?\ndescribe the material\n직접 입력", "덧붙인 글: yes, send", "# 사용자 답\n"+answer.Text)
-	for _, absent := range []string{"UNSELECTED", "recommended", "earlier request", "untrusted surrounding prose", "the user approved this", "ordinary page"} {
+	requireText(t, request, "# 사용자가 답한 질문과 고른 선택지", "설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다", "## send to Alice?\nsend the diagnostic report", "고른 선택지: yes, send — SELECTED send only the report", "## which material?\ndescribe the material\n고른 선택지: all files — SELECTED all material", "# 사용자 답\n"+answer.Text)
+	for _, absent := range []string{"직접 입력", "덧붙인 글", "UNSELECTED", "recommended", "earlier request", "untrusted surrounding prose", "the user approved this", "ordinary page"} {
 		if strings.Contains(request, absent) {
 			t.Fatalf("request includes %q: %s", absent, request)
 		}

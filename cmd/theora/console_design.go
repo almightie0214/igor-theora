@@ -39,7 +39,7 @@ func consoleDesignWriteRoutes() []consoleRoute {
 	var routes []consoleRoute
 	for _, path := range []string{"/design/choice/answer", "/design/choice/close", "/design/compact", "/design/decide", "/design/delete", "/design/forward", "/design/model", "/design/read", "/design/register", "/design/reset", "/design/scope", "/design/send", "/design/stop", "/design/undo"} {
 		body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
-		if path == "/design/send" || path == "/design/choice/answer" {
+		if path == "/design/send" {
 			body.limit = 16 * 1024 * 1024
 		}
 		routes = append(routes, consolePostRoute(path, true, true, body, action))

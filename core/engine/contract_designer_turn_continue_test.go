@@ -27,7 +27,6 @@ func TestDesignConversation(t *testing.T) {
 		{"DraftCarry", checkDesignDraftCarry},
 		{"DraftCompaction", checkDesignDraftCompaction},
 		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
-		{"DesignerChoiceFiles", caseDesignerChoiceFiles},
 		{"DesignerContinuesPriorTurn", caseDesignerContinuesPriorTurn},
 		{"TurnRunLink", caseTurnRunLink},
 		{"HandoverHistory", checkDesignHandoverCarry},

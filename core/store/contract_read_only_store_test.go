@@ -308,7 +308,7 @@ func checkDesignChoiceRead(t *testing.T, action string) {
 		if action == "close" {
 			designError(t, writer.CloseDesignChoice(ctx, d.ChatID, d.ID, designAt()), nil)
 		} else {
-			answer, err = writer.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {Text: "free"}}, DesignTurnInput{RequestID: "snapshot-answer"}, designAt())
+			answer, err = writer.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "snapshot-answer"}, designAt())
 			designError(t, err, nil)
 		}
 	})

@@ -124,6 +124,9 @@ func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTu
 	if err = checkDesignTurnInput(input); err != nil {
 		return turn, err
 	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_turns AS q SET choice_closed_at=? WHERE q.chat_id=? AND `+designChoicePending, timestamp(at), chat); err != nil {
+		return turn, err
+	}
 	id, err := insertDesignTurn(ctx, tx, chat, input, hash, at)
 	if err != nil {
 		return turn, err

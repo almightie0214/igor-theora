@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -73,18 +71,8 @@ func designChoiceHash(chat, source int64, answers []DesignAnswer, input DesignTu
 	if input.RequestID == "" || source <= 0 || chat <= 0 || (input.Mode != "" && input.Mode != "send") {
 		return "", errors.New("design choice answer requires chat, source, request id and no queue mode")
 	}
-	remaining := len(input.Attachments)
-	for _, answer := range answers {
-		if answer.Files < 0 || answer.Files > remaining {
-			return "", errors.New("design answer file counts do not match attachments")
-		}
-		remaining -= answer.Files
-	}
-	if remaining != 0 {
-		return "", errors.New("design answer file counts do not match attachments")
-	}
-	if err := checkDesignAttachments(input.Attachments); err != nil {
-		return "", err
+	if len(input.Attachments) != 0 {
+		return "", errors.New("design choice answer does not accept attachments")
 	}
 	hash, err := designRequestHash(chat, input)
 	if err != nil {
@@ -128,7 +116,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	text, err := designChoiceText(raw, answers, input.Attachments)
+	text, err := designChoiceText(raw, answers)
 	if err != nil {
 		return d, err
 	}
@@ -188,16 +176,14 @@ func insertDesignChoice(ctx context.Context, tx *sql.Tx, chat, source int64, tex
 	if err != nil {
 		return 0, err
 	}
-	return id, insertDesignAttachments(ctx, tx, id, input.Attachments)
+	return id, nil
 }
 
 type DesignAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
-	Text     string `json:"text,omitempty"`
-	Files    int    `json:"files,omitempty"`
 }
 
-func designChoiceText(raw string, answers []DesignAnswer, files []DesignAttachment) (string, error) {
+func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 	var choice struct {
 		Questions []struct {
 			Title   string `json:"title"`
@@ -213,50 +199,18 @@ func designChoiceText(raw string, answers []DesignAnswer, files []DesignAttachme
 	if len(answers) != len(choice.Questions) {
 		return "", errors.New("design answer requires one answer per question")
 	}
-	total, lines := 0, make([]string, 0, len(answers))
+	lines := make([]string, 0, len(answers))
 	for i, answer := range answers {
-		if answer.OptionID == "" && answer.Text == "" && answer.Files == 0 {
-			return "", errors.New("design answer requires an option, text or attachments")
-		}
-		if answer.Text != "" && strings.TrimSpace(answer.Text) == "" {
-			return "", errors.New("design answer text must not be blank")
-		}
-		text := answer.Text
-		if answer.OptionID != "" {
-			text = ""
-			for _, option := range choice.Questions[i].Options {
-				if option.ID == answer.OptionID {
-					text = option.Label
-				}
-			}
-			if text == "" {
-				return "", errors.New("design answer option is not in the question")
-			}
-			if answer.Text != "" {
-				text += " — " + answer.Text
+		text := ""
+		for _, option := range choice.Questions[i].Options {
+			if answer.OptionID != "" && option.ID == answer.OptionID {
+				text = option.Label
 			}
 		}
-		total += len(answer.Text)
-		if total > 32768 {
-			return "", errors.New("design answer text exceeds 32 KiB")
+		if text == "" {
+			return "", errors.New("design answer option is not in the question")
 		}
-		text = designAnswerFileText(text, files[:answer.Files])
-		files = files[answer.Files:]
 		lines = append(lines, choice.Questions[i].Title+": "+strings.ReplaceAll(text, "\n", "\n  "))
 	}
 	return strings.Join(lines, "\n"), nil
-}
-
-func designAnswerFileText(text string, files []DesignAttachment) string {
-	if len(files) == 0 {
-		return text
-	}
-	names := make([]string, 0, len(files))
-	for _, file := range files {
-		names = append(names, file.Name)
-	}
-	if text != "" {
-		text += " "
-	}
-	return text + fmt.Sprintf(lang.Text(lang.Current(), "(첨부: %s)"), strings.Join(names, ", "))
 }

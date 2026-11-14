@@ -92,7 +92,7 @@ func bubblecheckChatNewChatPacket(t *testing.T) {
 	card := []byte(`{"questions":[{"title":"어디서 할까요","recommended":"new-chat","options":[{"id":"new-chat","label":"새 대화로"},{"id":"stay","label":"여기서"}]},{"title":"나머지는 어떻게 할까요","recommended":"continue","options":[{"id":"continue","label":"계속 진행"},{"id":"wait","label":"기다리기"}]}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, origin.ID, run, "PLAN-BODY", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, origin.ChatID, origin.ID, []store.DesignAnswer{{OptionID: "new-chat", Text: "separate this topic"}, {OptionID: "continue", Text: "keep the other work here"}}, store.DesignTurnInput{RequestID: "choice", Model: origin.Model}, f.clock.Now())
+	answer, err := f.db.AnswerDesignChoice(f.ctx, origin.ChatID, origin.ID, []store.DesignAnswer{{OptionID: "new-chat"}, {OptionID: "continue"}}, store.DesignTurnInput{RequestID: "choice", Model: origin.Model}, f.clock.Now())
 	designOK(t, err)
 	pending, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
@@ -118,7 +118,7 @@ func bubblecheckChatNewChatPacket(t *testing.T) {
 	if !ok {
 		t.Fatal("Message missing", req.Items)
 	}
-	requireText(t, message, "어디서 할까요: 새 대화로 — separate this topic\n나머지는 어떻게 할까요: 계속 진행 — keep the other work here")
+	requireText(t, message, "어디서 할까요: 새 대화로\n나머지는 어떻게 할까요: 계속 진행")
 	chats, err := f.db.DesignChats(f.ctx)
 	designOK(t, err)
 	if len(chats) != 1 || chats[0].ID != origin.ChatID {

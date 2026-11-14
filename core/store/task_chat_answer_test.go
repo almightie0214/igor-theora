@@ -127,7 +127,7 @@ func checkTaskAnswerDecision(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	designError(t, s.AnswerDesignTurn(ctx, f.turn, f.run, "choose", DesignTurnMeta{Decision: json.RawMessage(choiceCard)}, at), nil)
 	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "", at), nil)
-	d, err := s.AnswerDesignChoice(ctx, f.chat, f.turn, []DesignAnswer{{OptionID: "a"}, {Text: "決めた"}}, DesignTurnInput{RequestID: "human-choice"}, at)
+	d, err := s.AnswerDesignChoice(ctx, f.chat, f.turn, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "human-choice"}, at)
 	designError(t, err, nil)
 	f.turn = d.ID
 	f.run, err = s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
