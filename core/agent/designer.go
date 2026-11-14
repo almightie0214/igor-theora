@@ -75,12 +75,20 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 		description += " decision asks one to four blocking questions; put every independent decision in one card. It must not accompany draft_action. Recommendation is not a user choice."
 	}
 	return []codex.ToolSpec{
-		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omitted design or goal reuses this chat's saved draft with the same id. A new draft needs complete design and goal. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. id is required without goal and must equal goal.id when both are given. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": field("object")}),
+		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omitted design or goal reuses this chat's saved draft with the same id. A new draft needs complete design and goal. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. id is required without goal and must equal goal.id when both are given. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": designerGoalSchema()}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
 		toolSchema("new_chat", "Open one chat in this project only when the user chooses new-chat or requests a new chat. text must cover only that topic and stand alone; attachments names select files from this chat. No approval or action review. Continue here after linking to the returned chat id.", "text", map[string]any{"text": field("string"), "attachments": array(field("string"))}),
 		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from theora project list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
 		toolSchema("reply", description, "text", properties),
 	}
+}
+
+func designerGoalSchema() map[string]any {
+	return object("id title spec", map[string]any{
+		"id": field("string"), "title": field("string"), "spec": field("string"),
+		"summary": field("string"), "defect_of": field("string"),
+		"related_goals": array(field("string")), "tasks": array(taskSchema()),
+	})
 }
 
 func (l *loop) designerCall(call codex.Item) (bool, string, error) {

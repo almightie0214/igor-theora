@@ -20,6 +20,7 @@ func TestDesignerReply(t *testing.T) {
 		{"DesignerDraftAction", checkDesignerDraftAction},
 		{"DesignChoiceProducerDisabled", checkDesignChoiceProducerDisabled},
 		{"ReplyAfterCalls", checkReplyAfterCalls},
+		{"DraftSchema", checkDraftSchema},
 		{"DraftArguments", checkDraftArguments},
 		{"DraftArgumentErrors", checkDraftArgumentErrors},
 	} {
@@ -256,19 +257,70 @@ func checkDraftArguments(t *testing.T) {
 			if out := skillOutput(t, p.requests[1].Items, "save_draft"); out != want {
 				t.Fatal(out)
 			}
-			for _, tool := range p.requests[0].Tools {
-				if tool.Name != "save_draft" {
-					continue
-				}
-				var schema struct {
-					Required   []string
-					Properties map[string]json.RawMessage
-				}
-				if err := json.Unmarshal(tool.Parameters, &schema); err != nil || len(schema.Required) != 0 || len(schema.Properties) != 4 {
-					t.Fatal(string(tool.Parameters), err)
-				}
-			}
 		})
+	}
+}
+
+type draftToolSchema struct {
+	Type       string
+	Properties map[string]draftToolSchema
+	Required   []string
+	Items      *draftToolSchema
+}
+
+func checkDraftSchema(t *testing.T) {
+	s, p := testSpec(t, response(call("reply", `{"text":"done"}`)))
+	s.Role = "designer"
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "save_draft" {
+			continue
+		}
+		var schema draftToolSchema
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		checkDraftSchemaObject(t, schema, "", map[string]string{"id": "string", "design": "string", "edits": "array", "goal": "object"})
+		goal := schema.Properties["goal"]
+		checkDraftSchemaObject(t, goal, "id title spec", map[string]string{
+			"id": "string", "title": "string", "summary": "string", "defect_of": "string", "related_goals": "array", "spec": "string", "tasks": "array",
+		})
+		if items := goal.Properties["related_goals"].Items; items == nil || items.Type != "string" {
+			t.Fatalf("related_goals items: %+v", items)
+		}
+		task := goal.Properties["tasks"].Items
+		if task == nil {
+			t.Fatal("tasks items missing")
+		}
+		checkDraftSchemaObject(t, *task, "id title spec touches", map[string]string{
+			"id": "string", "title": "string", "spec": "string", "deps": "array", "touches": "array", "allowed": "array", "checks": "array", "brief": "object",
+		})
+		for _, name := range []string{"deps", "touches", "allowed"} {
+			if items := task.Properties[name].Items; items == nil || items.Type != "string" {
+				t.Fatalf("%s items: %+v", name, items)
+			}
+		}
+		checks := task.Properties["checks"].Items
+		if checks == nil || checks.Type != "array" || checks.Items == nil || checks.Items.Type != "string" {
+			t.Fatalf("checks items: %+v", checks)
+		}
+		checkDraftSchemaObject(t, task.Properties["brief"], "why what how", map[string]string{"why": "string", "what": "string", "how": "string"})
+		return
+	}
+	t.Fatal("save_draft not advertised")
+}
+
+func checkDraftSchemaObject(t *testing.T, schema draftToolSchema, required string, properties map[string]string) {
+	t.Helper()
+	if schema.Type != "object" || !reflect.DeepEqual(schema.Required, strings.Fields(required)) || len(schema.Properties) != len(properties) {
+		t.Fatalf("object schema: %+v", schema)
+	}
+	for name, kind := range properties {
+		if schema.Properties[name].Type != kind {
+			t.Errorf("%s type = %q, want %q", name, schema.Properties[name].Type, kind)
+		}
 	}
 }
 
