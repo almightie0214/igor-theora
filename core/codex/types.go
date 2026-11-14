@@ -196,7 +196,8 @@ func (e *ErrAccountExhausted) Error() string {
 	return fmt.Sprintf("account_exhausted until %s: %s", e.Until.UTC().Format(time.RFC3339), e.Body)
 }
 
-// A 429 from a header window at 100% or a Codex usage_limit_reached body; Quota holds the windows that 429 reported.
+// A usage stop, including a 429 with a window at 100% or above or a usage_limit_reached body; Quota holds the response windows.
+// The account layer also returns it when no target remains; Quota then holds only the last selection's blocking windows.
 type ErrQuotaReached struct {
 	Quota Quota
 	Body  string

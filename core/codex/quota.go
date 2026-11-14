@@ -114,7 +114,7 @@ func codexQuota(data []byte) (Quota, error) {
 		if w.Used == nil {
 			return Quota{}, ErrQuotaFormat
 		}
-		if *w.Used < 0 || *w.Used > 100 {
+		if *w.Used < 0 {
 			continue
 		}
 		q.Windows = append(q.Windows, QuotaWindow{Label: quotaLabel(w.Seconds), UsedPercent: *w.Used, ResetsAt: time.Unix(w.Reset, 0).UTC()})
@@ -167,7 +167,7 @@ func xaiQuota(data []byte) (Quota, error) {
 			q.CreditState = "usable"
 		}
 	}
-	if *cfg.Percent < 0 || *cfg.Percent > 100 {
+	if *cfg.Percent < 0 {
 		return q, nil
 	}
 	label := cfg.Period.Type

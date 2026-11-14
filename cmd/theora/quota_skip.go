@@ -24,6 +24,22 @@ type blockedTargets struct {
 	until   time.Time
 	usage   bool
 	changed bool
+	windows []blockedWindow
+}
+
+type blockedWindow struct {
+	account string
+	window  codex.QuotaWindow
+}
+
+func (b *blockedTargets) addWindow(account string, window codex.QuotaWindow) {
+	for _, held := range b.windows {
+		if held.account == account && held.window.Label == window.Label {
+			return
+		}
+	}
+	b.windows = append(b.windows, blockedWindow{account: account, window: window})
+	b.add(window.ResetsAt)
 }
 
 func (b *blockedTargets) add(until time.Time) {

@@ -57,6 +57,10 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("RefreshSkipped", caseRefreshSkipped)
 	t.Run("RefreshOutcomes", caseRefreshOutcomes)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
+	t.Run("QuotaNoTargetWindows", caseQuotaNoTargetWindows)
+	t.Run("QuotaNoTargetWithoutWindows", caseQuotaNoTargetWithoutWindows)
+	t.Run("QuotaLastSelection", caseQuotaLastSelection)
+	t.Run("QuotaAndExhaustedTargets", caseQuotaAndExhaustedTargets)
 	t.Run("WindowTooSmallStopsTheChain", func(t *testing.T) {
 		for _, tc := range []struct {
 			name          string

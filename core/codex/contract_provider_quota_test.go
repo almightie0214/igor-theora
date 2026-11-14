@@ -24,6 +24,7 @@ func TestProviderQuota(t *testing.T) {
 		{"OptionsQuota", checkOptionsQuota},
 		{"CodexQuotaDecodesWhamUsage", checkCodexQuotaDecodesWhamUsage},
 		{"XAIQuotaDecodesBilling", checkXAIQuotaDecodesBilling},
+		{"QuotaPercentages", checkQuotaPercentages},
 		{"CoralBalance", checkCoralBalance},
 		{"CoralCreditLimit", checkCoralCreditLimit},
 		{"CodexKeyCreditLimit", checkCodexKeyCreditLimit},
@@ -73,12 +74,6 @@ func checkCodexQuotaDecodesWhamUsage(t *testing.T) {
 	}
 	if q.Windows[0].Label != "1주" || q.Windows[0].UsedPercent != 88 || q.Windows[0].ResetsAt.Unix() != 1791374400 {
 		t.Fatal(q)
-	}
-	for _, used := range []string{"-1", "101"} {
-		q, err := codexQuota([]byte(strings.Replace(string(data), "88", used, 1)))
-		if err != nil || len(q.Windows) != 0 {
-			t.Fatalf("invalid percentage: %+v %v", q, err)
-		}
 	}
 }
 
@@ -513,13 +508,17 @@ func checkCompleteAttachesQuotaOnSuccessOnly(t *testing.T) {
 }
 
 func assertFullWindowStops(t *testing.T) {
-	for _, opts := range []Options{CodexOptions(testAuth()), XAIOptions()} {
-		header := quotaHeader("secondary", "100", "10080")
+	for _, tc := range []struct {
+		opts Options
+		used string
+		want float64
+	}{{CodexOptions(testAuth()), "100", 100}, {CodexOptions(testAuth()), "101", 101}, {XAIOptions(), "100", 100}} {
+		header := quotaHeader("secondary", tc.used, "10080")
 		header.Set("x-ratelimit-limit-tokens", "100")
 		header.Set("x-ratelimit-remaining-tokens", "0")
-		_, calls, waits, err := runLimit(t, opts, http.StatusTooManyRequests, header, []byte(`{"error":{"type":"other"}}`), 3)
+		_, calls, waits, err := runLimit(t, tc.opts, http.StatusTooManyRequests, header, []byte(`{"error":{"type":"other"}}`), 3)
 		reached := assertQuotaReached(t, err, calls, waits)
-		if len(reached.Quota.Windows) != 1 || reached.Quota.Windows[0].UsedPercent != 100 {
+		if len(reached.Quota.Windows) != 1 || reached.Quota.Windows[0].UsedPercent != tc.want {
 			t.Fatalf("%+v", reached.Quota)
 		}
 	}

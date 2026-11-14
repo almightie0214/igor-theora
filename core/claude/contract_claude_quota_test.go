@@ -21,6 +21,7 @@ func TestClaudeQuota(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"ClaudeQuotaDecodesLimits", checkClaudeQuotaDecodesLimits},
+		{"ClaudeQuotaValues", checkClaudeQuotaValues},
 		{"ClaudeUnknownWindowIsModelScoped", checkClaudeUnknownWindowIsModelScoped},
 		{"ClaudeRejectedHeadersMergeQuota", checkClaudeRejectedHeadersMergeQuota},
 		{"ClaudeCreditExhausted", checkClaudeCreditExhausted},
@@ -97,6 +98,70 @@ func checkClaudeQuotaDecodesLimits(t *testing.T) {
 	}
 }
 
+func checkClaudeQuotaValues(t *testing.T) {
+	reset := time.Unix(1794567600, 0).UTC()
+	for _, tc := range []struct {
+		value string
+		want  float64
+		valid bool
+	}{
+		{"1.06", 106, true},
+		{"0", 0, true},
+		{"-0.01", 0, false},
+		{"NaN", 0, false},
+		{"Inf", 0, false},
+		{"-Inf", 0, false},
+		{"not-a-number", 0, false},
+		{"1e307", 0, false},
+	} {
+		t.Run("header/"+tc.value, func(t *testing.T) {
+			h := make(http.Header)
+			h.Set(unifiedPrefix+"5h-utilization", tc.value)
+			h.Set(unifiedPrefix+"5h-status", "rejected")
+			h.Set(unifiedPrefix+"5h-reset", "1794567600")
+			q, ok := Options(nil).QuotaFromHeaders(h, "claude-fable-5-2")
+			if !tc.valid {
+				if ok || len(q.Windows) != 0 {
+					t.Fatalf("invalid usage produced quota: %+v", q)
+				}
+				return
+			}
+			want := codex.QuotaWindow{Label: "5h", UsedPercent: tc.want, Severity: "rejected", ResetsAt: reset}
+			if !ok || len(q.Windows) != 1 || q.Windows[0] != want {
+				t.Fatalf("quota = %+v, want %+v", q, want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		value       string
+		want        float64
+		windows     int
+		formatError bool
+	}{
+		{"106", 106, 1, false},
+		{"0", 0, 1, false},
+		{"-1", 0, 0, false},
+		{"NaN", 0, 0, true},
+		{"Inf", 0, 0, true},
+		{"1e309", 0, 0, true},
+		{"\"not-a-number\"", 0, 0, true},
+	} {
+		t.Run("query/"+tc.value, func(t *testing.T) {
+			data := []byte(fmt.Sprintf(`{"limits":[{"kind":"session","percent":%s,"severity":"rejected","resets_at":%q}]}`, tc.value, reset.Format(time.RFC3339)))
+			q, err := Options(nil).Quota(data)
+			if errors.Is(err, codex.ErrQuotaFormat) != tc.formatError || len(q.Windows) != tc.windows {
+				t.Fatalf("quota = %+v, error = %v", q, err)
+			}
+			if tc.windows != 0 {
+				want := codex.QuotaWindow{Label: "5h", UsedPercent: tc.want, Severity: "rejected", ResetsAt: reset}
+				if q.Windows[0] != want {
+					t.Fatalf("window = %+v, want %+v", q.Windows[0], want)
+				}
+			}
+		})
+	}
+}
+
 func checkClaudeUnknownWindowIsModelScoped(t *testing.T) {
 	h := make(http.Header)
 	h.Set("anthropic-ratelimit-unified-7d_xx-utilization", "0.5")
@@ -116,24 +181,38 @@ func checkClaudeUnknownWindowIsModelScoped(t *testing.T) {
 
 func checkClaudeRejectedHeadersMergeQuota(t *testing.T) {
 	body := []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit. Please try again later. test-access"}}`)
-	result, calls, waits, err := runProviderLimit(t, Options(claudeAuth()), fableRejected(), body, 3)
-	var reached *codex.ErrQuotaReached
-	if !errors.As(err, &reached) || !errors.Is(err, codex.ErrProviderUnavailable) || calls != 1 || len(waits) != 0 {
-		t.Fatalf("calls %d waits %v err %T %v", calls, waits, err, err)
-	}
-	if strings.Contains(reached.Body, "test-access") || !strings.Contains(reached.Body, "rate_limit_error") {
-		t.Fatal("body not scrubbed", reached.Body)
-	}
-	want := map[string]float64{"5h": 9, "1주": 77, "1주 · Fable": 100}
-	for name, q := range map[string]*codex.Quota{"error": &reached.Quota, "response": result.Quota} {
-		if q == nil || q.CreditState != "none" || len(q.Windows) != 3 {
-			t.Fatalf("%s quota %+v", name, q)
-		}
-		for _, w := range q.Windows {
-			if want[w.Label] != w.UsedPercent || w.ResetsAt.IsZero() {
-				t.Fatalf("%s window %+v", name, w)
+	over := fableRejected()
+	over.Set(unifiedPrefix+"5h-utilization", "1.06")
+	over.Set(unifiedPrefix+"5h-status", "rejected")
+	over.Set(unifiedPrefix+"7d_oi-utilization", "0.72")
+	for _, tc := range []struct {
+		name   string
+		header http.Header
+		want   map[string]float64
+	}{
+		{"full", fableRejected(), map[string]float64{"5h": 9, "1주": 77, "1주 · Fable": 100}},
+		{"over", over, map[string]float64{"5h": 106, "1주": 77, "1주 · Fable": 72}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, calls, waits, err := runProviderLimit(t, Options(claudeAuth()), tc.header, body, 3)
+			var reached *codex.ErrQuotaReached
+			if !errors.As(err, &reached) || !errors.Is(err, codex.ErrProviderUnavailable) || calls != 1 || len(waits) != 0 {
+				t.Fatalf("calls %d waits %v err %T %v", calls, waits, err, err)
 			}
-		}
+			if strings.Contains(reached.Body, "test-access") || !strings.Contains(reached.Body, "rate_limit_error") {
+				t.Fatal("body not scrubbed", reached.Body)
+			}
+			for name, q := range map[string]*codex.Quota{"error": &reached.Quota, "response": result.Quota} {
+				if q == nil || q.CreditState != "none" || len(q.Windows) != 3 {
+					t.Fatalf("%s quota %+v", name, q)
+				}
+				for _, w := range q.Windows {
+					if tc.want[w.Label] != w.UsedPercent || w.ResetsAt.IsZero() {
+						t.Fatalf("%s window %+v", name, w)
+					}
+				}
+			}
+		})
 	}
 }
 

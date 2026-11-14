@@ -211,6 +211,7 @@ func caseFileProviderSwitchesOnExhausted(t *testing.T) {
 					first = false
 					if explicit {
 						writeFullWindow(w, "codex", p.now().Add(time.Hour))
+						w.Header().Set("x-codex-primary-used-percent", "101")
 					}
 					w.WriteHeader(429)
 					fmt.Fprint(w, `{"error":{"type":"usage_limit_reached"}}`)

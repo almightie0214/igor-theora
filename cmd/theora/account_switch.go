@@ -25,7 +25,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		req.Provider = "codex"
 	}
 	attempted := make(map[string]bool)
-	var blocked blockedTargets
+	var quota *codex.ErrQuotaReached
 	var result codex.Response
 	var err error
 	from, state := p.previousTarget(req)
@@ -34,9 +34,9 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
-		sent, file, key := p.nextModel(req, attempted, &blocked)
+		sent, file, key, blocked := p.nextModel(req, attempted)
 		if file == nil {
-			return noTarget(req, len(attempted) > 0, blocked, tried, result, err)
+			return noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
 		}
 		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
 			// The chain order stays the priority; a smaller later target is no substitute (§8.4).
@@ -53,14 +53,25 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 			result.Tried = tried
 			return result, err
 		}
-		blocked.usage = blocked.usage || state.State == "quota"
+		if state.State == "quota" {
+			quota = &codex.ErrQuotaReached{Body: state.Reason}
+		}
 		attempted[scope] = true
 		from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
 	}
 }
 
-// Usage and model-support blocks win over the last rejection, with the earliest known reset (§8.4).
-func noTarget(req codex.Request, attempted bool, blocked blockedTargets, tried []codex.Tried, result codex.Response, err error) (codex.Response, error) {
+// Only the last selection's blocks are current; a received usage stop remains a request fact (§8).
+func noTarget(req codex.Request, attempted bool, blocked blockedTargets, quota *codex.ErrQuotaReached, tried []codex.Tried, result codex.Response, err error) (codex.Response, error) {
+	if quota != nil || len(blocked.windows) > 0 {
+		if quota == nil {
+			quota = &codex.ErrQuotaReached{}
+		}
+		for _, held := range blocked.windows {
+			quota.Quota.Windows = append(quota.Quota.Windows, held.window)
+		}
+		return triedError(tried, result, quota)
+	}
 	if blocked.usage {
 		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until})
 	}
@@ -167,12 +178,12 @@ func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Re
 	return codex.Response{Tried: appendFailed(tried, result)}, err
 }
 
-func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, blocked *blockedTargets) (codex.Request, *providerFile, string) {
+func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (codex.Request, *providerFile, string, blockedTargets) {
+	var blocked blockedTargets
 	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier, ContextTokens: req.ContextTokens}}, req.Fallback...)
 	defer func() {
 		// A changed skip decision was logged under the mutex; wake outside it.
 		if blocked.changed {
-			blocked.changed = false
 			connectProjectWake(p.project, p.wake)
 		}
 	}()
@@ -181,14 +192,17 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		if seen.usage {
 			blocked.add(seen.until)
 		}
+		for _, held := range seen.windows {
+			blocked.addWindow(held.account, held.window)
+		}
 		blocked.changed = blocked.changed || seen.changed
 		if file != nil {
 			req.Provider, req.Model, req.Effort, req.ServiceTier, req.ContextTokens = target.Provider, target.Model, target.Effort, target.ServiceTier, target.ContextTokens
 			req.Fallback = nil
-			return req, file, key
+			return req, file, key, blocked
 		}
 	}
-	return req, nil, ""
+	return req, nil, "", blocked
 }
 
 func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {
@@ -328,7 +342,7 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 				blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
 			}
 			if skip {
-				blocked.add(w.ResetsAt)
+				blocked.addWindow(key, w)
 				continue
 			}
 		}

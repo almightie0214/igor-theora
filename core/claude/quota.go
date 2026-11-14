@@ -19,7 +19,8 @@ func quotaFromHeaders(h http.Header, model string) (codex.Quota, bool) {
 	for _, key := range unifiedKeys(h) {
 		prefix := unifiedPrefix + key
 		used, err := strconv.ParseFloat(h.Get(prefix+"-utilization"), 64)
-		if err != nil || math.IsNaN(used) || used < 0 || used > 1 {
+		used *= 100
+		if err != nil || math.IsNaN(used) || math.IsInf(used, 0) || used < 0 {
 			continue
 		}
 		label := windowLabel(key, model)
@@ -30,7 +31,7 @@ func quotaFromHeaders(h http.Header, model string) (codex.Quota, bool) {
 		if n, err := strconv.ParseInt(h.Get(prefix+"-reset"), 10, 64); err == nil {
 			reset = time.Unix(n, 0).UTC()
 		}
-		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: used * 100, ResetsAt: reset, Severity: severity(h.Get(prefix + "-status"))})
+		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: used, ResetsAt: reset, Severity: severity(h.Get(prefix + "-status"))})
 	}
 	switch h.Get(unifiedPrefix + "overage-status") {
 	case "allowed", "allowed_warning":
@@ -121,7 +122,7 @@ func claudeQuota(data []byte) (codex.Quota, error) {
 		if w.Percent == nil || w.Kind == "" {
 			return codex.Quota{}, codex.ErrQuotaFormat
 		}
-		if *w.Percent < 0 || *w.Percent > 100 {
+		if *w.Percent < 0 {
 			continue
 		}
 		label := w.Kind

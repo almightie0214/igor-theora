@@ -8,9 +8,9 @@ import (
 	"time"
 )
 
-func headerPercent(value string, max float64) (float64, bool) {
+func headerPercent(value string) (float64, bool) {
 	n, err := strconv.ParseFloat(value, 64)
-	return n, err == nil && !math.IsNaN(n) && n >= 0 && n <= max
+	return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n >= 0
 }
 
 func headerReset(value string) time.Time {
@@ -37,7 +37,7 @@ func codexQuotaHeaders(h http.Header, _ string) (Quota, bool) {
 	}
 	for _, name := range []string{"primary", "secondary"} {
 		prefix := "x-codex-" + name
-		used, ok := headerPercent(h.Get(prefix+"-used-percent"), 100)
+		used, ok := headerPercent(h.Get(prefix + "-used-percent"))
 		minutes, err := strconv.ParseInt(h.Get(prefix+"-window-minutes"), 10, 64)
 		if !ok || err != nil || minutes <= 0 || minutes > math.MaxInt64/60 {
 			continue
