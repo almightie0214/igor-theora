@@ -4,7 +4,7 @@ package codex
 // Unknown models use conservative TTL-cache rates for retention budgets.
 func CacheRates(provider, model string) (read, write float64, known bool) {
 	switch provider + "/" + model {
-	case "claude/claude-fable-5-1":
+	case "claude/claude-fable-5-1", "claude/claude-fable-5-2":
 		return 0.025, 1.25, true
 	case "claude/claude-opus-5-5", "claude/claude-sonnet-5-5":
 		return 0.05, 1.25, true
