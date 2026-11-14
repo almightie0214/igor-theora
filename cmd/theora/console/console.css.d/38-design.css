@@ -150,18 +150,13 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-choice-question+.design-choice-question{border-top:1px solid var(--line);margin-top:var(--sp-3);padding-top:var(--sp-3)}
 .design-choice-question p{margin:var(--sp-1) 0 0;color:var(--text-sub)}
 .design-choice-head{width:100%;min-width:0;margin:0;padding:0;border:0;background:transparent;color:var(--text);font-size:var(--fs-read);text-align:left;justify-content:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
-.design-choice-entry{margin-top:var(--sp-2)}
 .design-choice-next{display:flex;justify-content:flex-end;margin-top:var(--sp-2)}
-.design-choice [data-choice-note]{display:block;flex:1;min-width:0;min-height:28px;max-height:68px;padding:var(--sp-1);border:0;margin:0;font-size:var(--fs-md);line-height:20px;resize:none;overflow-y:auto}
-.design-choice [data-choice-note]:focus{outline:none;border:0;box-shadow:none}
-.design-choice-entry>.design-files{gap:var(--sp-2);margin-top:var(--sp-2)}
-.design-choice-entry>.design-files:empty{display:none}
 .design-choice-foot{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
 .design-choice-foot>[data-choice-error]{flex:1 1 160px;min-width:0;margin:0;color:var(--p-danger-text-text);font-size:var(--fs-xs)}
 .design-choice-foot>[data-choice-error]:empty{display:none}
 .design-choice-foot>[data-choice-status]{color:var(--text-sub);font-size:var(--fs-xs)}
 .design-choice-foot>[data-choice-status]:empty{display:none}
-@media (hover:none),(pointer:coarse){.design-choice-head{min-width:44px;min-height:44px}.design-choice label{min-height:44px}.design-choice [data-choice-note]{font-size:16px}.design-choice .design-compose{gap:0}}
+@media (hover:none),(pointer:coarse){.design-choice-head{min-width:44px;min-height:44px}.design-choice label{min-height:44px}}
 .design-queue [data-delivery],.design-choice-meta [data-delivery]{display:inline-flex;align-items:center;justify-content:center;line-height:0}
 .design-queue [data-delivery]:empty,.design-choice-meta [data-delivery]:empty{display:none}
 .design-bubble-meta time,.design-choice-meta time{display:inline-flex;align-items:center;line-height:16px}

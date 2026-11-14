@@ -21,15 +21,11 @@
   if(!pendingTurn()||sending||stopWaiting()||stopPress&&stopPress.turn!==pendingTurn().id)clearStopPress();
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!!stopPress||!hasDraft()&&!uncertainSend()&&!editor?.editRequest?.uncertain;
-  button.disabled=sending||pendingSend()||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
+  button.disabled=sending||pendingSend()||!!accepted||stopWaiting()||!!data?.chat.pending_choice&&!!(editor?.editing||editor?.editRequest?.uncertain);
   const sendLabel=uncertainSend()?t('앞 메시지의 전송 결과를 먼저 확인하세요'):t('보내기 (Ctrl+Enter)');
   button.setAttribute('aria-label',sendLabel);button.setAttribute('data-tip',sendLabel);
   const input=$('design-text');
-  const locked=!!data?.chat.pending_choice;
-  if(input)input.placeholder=locked?t('결정 카드에 먼저 답하세요'):'';
-  for(const id of ['design-text','design-attach','design-file-input'])if($(id))$(id).disabled=locked;
-  for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
-  if(locked)button.hidden=true;
+  if(input)input.placeholder=data?.chat.pending_choice?t('글을 보내면 결정 카드가 닫힙니다'):'';
   const stop=$('design-stop');
   if(stop) {
    stop.hidden=!button.hidden||!pendingTurn()&&!stopWaiting();
@@ -73,7 +69,7 @@
     }
    }
    for(const button of node.querySelectorAll('[data-local-action]')) {
-    const r=requests.get(button.dataset.localAction);button.disabled=sending||!!data?.chat.pending_choice;
+    const r=requests.get(button.dataset.localAction);button.disabled=sending;
     button.onclick=()=>r.state==='rejected'?restoreRequest(r,true).catch(fail):transmit(r);
    }
    if(focus&&bodyShown()) {
@@ -121,7 +117,7 @@
   }});
  }
  async function transmit(r) {
-  if(sending||r.posting||r.state==='rejected'||data?.chat.pending_choice)return;
+  if(sending||r.posting||r.state==='rejected')return;
   const e=editor;r.posting=true;r.state='sending';sending=true;paintSend();paintLocal();
   let result;
   try {
@@ -158,12 +154,12 @@
  }
  async function send() {
   const e=editor;
-  if(!currentEditor(e)||e.composing||sending||pendingSend()||stopWaiting()||accepted||data?.chat.pending_choice)return;
+  if(!currentEditor(e)||e.composing||sending||pendingSend()||stopWaiting()||accepted||data?.chat.pending_choice&&(e.editing||e.editRequest?.uncertain))return;
   if(!chatID&&$('design-project')&&!chatSource){fileError=t('프로젝트를 선택하세요');paintFiles();return;}
   sending=true;paintSend();
   try {
    await e.composeLoad;await adding;
-   if(!currentEditor(e)||e.composing||pendingSend()||stopWaiting()||accepted||data?.chat.pending_choice)return;
+   if(!currentEditor(e)||e.composing||pendingSend()||stopWaiting()||accepted||data?.chat.pending_choice&&(e.editing||e.editRequest?.uncertain))return;
    if(e.editRequest?.uncertain){await sendEdit(e,e.editRequest.payload);return;}
    const text=e.input.value,chat=chatID||0;
    if(new TextEncoder().encode(text).length>32768){fileError=t('메시지는 32 KiB 이하의 text여야 합니다');paintFiles();return;}

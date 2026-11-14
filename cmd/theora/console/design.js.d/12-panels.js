@@ -36,7 +36,7 @@
   node.innerHTML=html;node.designHTML=html;
  }
  function putChoiceMessages(node,html,card) {
-  // Only the question's transcript siblings change; moving the input out and back would terminate native IME.
+  // Keep the open card and its focused radio or button while transcript siblings change.
   const staged=document.createElement('div');staged.innerHTML=html;
   const column=card.parentElement,answer=column.parentElement,article=answer.parentElement,keys=new Set();
   for(const next of [...staged.children]) {
