@@ -103,7 +103,7 @@ CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 
 | 이어 실행 | `theora start <goal>` 또는 `theora start <goal>/<task>`. 필요한 미완료 선행도 선택한다. start/stop 성공은 요청 접수이지 실제 실행·정리 완료가 아니다. |
 | 닫기 | 실행 중이면 먼저 stop하고 정리를 확인한 뒤 `theora goal close <goal> "<이유>"`. running Task가 있으면 거부하며 done은 두고 미완료 Task를 닫는다. **닫힘은 완료가 아니다.** |
 | 닫힘 취소 | 닫힌 Task만 `theora task reopen <goal>/<task>` 후 필요한 `theora start <goal>/<task>`. 의존에 따라 ready/pending·attempt 0으로 열지만 미선택이며 자동 실행되지 않는다. 일반 blocked의 재시작과 다르다. |
-| 등록본 수정 | `theora goal show <goal>`의 현재 카드에서 시작하여 대화의 초안·검토·등록/갱신을 거친다. CLI는 `theora goal update <patch.json>`으로 바꿀 부분만 보낸다. Goal review 시작 뒤 design 변경은 거부되므로 필요하면 닫고 새 Goal로 설계한다. |
+| 등록본 수정 | 카드를 `theora goal show <goal>`, 설계 본문을 `theora goal show <goal> --design`으로 각각 읽고 거기서 시작하여 대화의 초안·검토·등록/갱신을 거친다. CLI는 `theora goal update <patch.json>`으로 바꿀 부분만 보낸다. Goal review 시작 뒤 design 변경은 거부되므로 필요하면 닫고 새 Goal로 설계한다. |
 
 실행 제어 상세는 [DESIGN §4.4](docs/core/DESIGN.md), 입력·갱신은 [§10](docs/core/DESIGN.md)를 본다. 일반 소모 실패는 엔진의 실패 판단으로 새 attempt를 잇는다. 사람에게 매 오류마다 retry·명령 승인을 요구하지 않는다.
 

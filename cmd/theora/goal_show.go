@@ -11,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func goalShowCommand(ctx context.Context, project, text string, out io.Writer) (code int, err error) {
+func goalShowCommand(ctx context.Context, project, text string, design bool, out io.Writer) (code int, err error) {
 	s, err := store.OpenReadOnly(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return 1, err
@@ -36,6 +36,10 @@ func goalShowCommand(ctx context.Context, project, text string, out io.Writer) (
 	goal, tasks, edges, err := s.GoalCard(ctx, id)
 	if err != nil {
 		return 1, err
+	}
+	if design {
+		_, err = io.WriteString(out, goal.Design)
+		return resultCode(err), err
 	}
 	card, err := graph.FormatGoalCard(goal, tasks, edges)
 	if err != nil {

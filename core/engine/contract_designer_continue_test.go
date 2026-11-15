@@ -550,7 +550,7 @@ func draftCarrySnapshot(t *testing.T, items []codex.Item, mode string) []codex.I
 }
 
 func checkDesignReadCards(t *testing.T) {
-	for _, mode := range []string{"complete", "design clipped", "goal changed", "task changed", "swapped spec", "quoted", "substring", "other substring", "tasks clipped", "prefixed", "read_file", "command", "extra argv", "orphan", "joined", "number", "user", "arguments"} {
+	for _, mode := range []string{"complete", "large design", "old shape", "goal changed", "task changed", "swapped spec", "quoted", "substring", "other substring", "tasks clipped", "prefixed", "read_file", "command", "extra argv", "orphan", "joined", "number", "user", "arguments"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignReadCard(t, mode) }))
 	}
 }
@@ -568,7 +568,7 @@ func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTu
 	if mode == "quoted" || mode == "substring" || mode == "other substring" {
 		executionSQL(t, f, `UPDATE goals SET spec='prefix "foo\bar' WHERE id='closed-src'`)
 	}
-	if mode == "design clipped" || mode == "joined" {
+	if mode == "large design" {
 		executionSQL(t, f, "UPDATE goals SET design='"+strings.Repeat("d", 100000)+"' WHERE id IN ('closed-src','done-src')")
 	}
 	a, b := designReadCardText(t, f, "closed-src"), designReadCardText(t, f, "done-src")
@@ -577,13 +577,7 @@ func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTu
 		argv[3] = "G-3"
 	}
 	if mode == "joined" {
-		goal, _, _, err := f.db.GoalCard(f.ctx, "done-src")
-		designOK(t, err)
-		_, tasks, edges, err := f.db.GoalCard(f.ctx, "closed-src")
-		designOK(t, err)
-		other, err := graph.FormatGoalCard(goal, tasks, edges)
-		designOK(t, err)
-		a += other // B's tail is identical to A's, but this is not a single-card command.
+		a += b
 		argv = []string{"theora", "status"}
 	}
 	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","goal"],"action":"allow"},{"kind":"run","target":["theora","status"],"action":"allow"}],"detect_threshold":0.65}}`)
@@ -616,21 +610,7 @@ func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTu
 	if row := readDesignTurn(t, f, first); row.Answer != "cards read" || row.Error != "" {
 		t.Fatal(row)
 	}
-	checkDesignCardClipping(t, last, mode)
 	return first, last, requests
-}
-
-func checkDesignCardClipping(t *testing.T, last codex.Request, mode string) {
-	if mode == "design clipped" || mode == "joined" {
-		for _, item := range last.Items {
-			if item.Kind == "function_call_output" && item.CallID == "card-a" {
-				requireText(t, item.Output, "[truncated ", "\n  \"tasks\":", "[exit 0]")
-				if mode == "joined" && strings.Contains(item.Output, `"id": "done-src"`) {
-					t.Fatal("clipping did not erase the boundary between cards")
-				}
-			}
-		}
-	}
 }
 
 func designReadCardSnapshot(items []codex.Item, mode string) []codex.Item {
@@ -652,6 +632,8 @@ func designReadCardSnapshot(items []codex.Item, mode string) []codex.Item {
 				}
 			} else if item.Kind == "function_call_output" {
 				switch mode {
+				case "old shape":
+					item.Output = strings.Replace(item.Output, "\n  \"tasks\":", "\n  \"design\": \"old design\",\n  \"tasks\":", 1)
 				case "tasks clipped":
 					head, _, _ := strings.Cut(item.Output, `      "spec":`)
 					item.Output = head + "\n[truncated 100 bytes]\n  ]\n}\n\n[exit 0]"
@@ -721,7 +703,7 @@ func checkDesignReadCard(t *testing.T, mode string) {
 func checkDesignReadCardSection(t *testing.T, f *fixture, section, mode string) {
 	_, a, _ := strings.Cut(section, " closed-src (title-closed-src)")
 	a, _, _ = strings.Cut(a, "\nG-")
-	omitted := mode == "complete" || mode == "design clipped" || mode == "quoted" || mode == "number" || mode == "other substring"
+	omitted := mode == "complete" || mode == "large design" || mode == "quoted" || mode == "number" || mode == "other substring"
 	goal, tasks, _, err := f.db.GoalCard(f.ctx, "closed-src")
 	designOK(t, err)
 	requireText(t, a, "; status closed", "summary: summary-closed-src", "design: 있음", "Task closed-src/supply blocked — supply-closed-src", "Task closed-src/consume blocked — consume-closed-src; deps [closed-src/supply, done-src/supply]", "blocked_reason: closed: user choice")

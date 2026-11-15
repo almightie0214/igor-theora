@@ -185,6 +185,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - Goal 입력은 모르는 키·중복 키를 거부한다. Task 필드: deps, touches(1–50), allowed ⊇ touches, brief, checks(≤8 argv). 등록은 한 트랜잭션이다.
 - 새 Goal 등록(goal add·콘솔 `/goal/add`·설계 대화·설계 등록 버튼)은 프로젝트 checkout의 theora.gate.json 명령 실행 파일을 PATH 탐색으로 확인하고 없으면 거부한다. 엔진 실행 보증은 아니다.
+- `theora goal show <goal>`은 `design`을 뺀 카드를 쓰고, `theora goal show <goal> --design`은 저장된 설계 본문만 그대로 쓴다. 설계가 없으면 빈 출력이다.
 - update는 바꿀 부분만 받으며 done Task 변경, Goal review 시작 뒤 변경, cycle을 거부한다.
 
 ## 11. 설정

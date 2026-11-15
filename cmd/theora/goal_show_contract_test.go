@@ -23,7 +23,7 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	for _, body := range []string{
 		`{"id":"other","title":"선행","spec":"other spec","tasks":[{"id":"x","title":"선행 작업","spec":"x spec","touches":["x.txt"]}]}`,
 		`{"id":"z-source","title":"관련 자료","spec":"context spec","tasks":[{"id":"a","title":"자료 작업","spec":"a spec","touches":["context.txt"]}]}`,
-		`{"id":"g","title":"저장한 Goal","summary":"결과 요약","related_goals":["z-source","other"],"spec":"Goal 본문","design":"# 설계\n내용","tasks":[{"id":"z","title":"첫 작업","spec":"첫 본문","deps":["other/x"],"touches":["z.txt"],"allowed":["z.txt"],"brief":{"how":"기존 경계 사용","why":"필요한 이유","what":"바꿀 동작"}},{"id":"a","title":"둘째 작업","spec":"둘째 본문","deps":["z","other/x"],"touches":["a.txt"]}]}`,
+		`{"id":"g","title":"저장한 Goal","summary":"결과 요약","related_goals":["z-source","other"],"spec":"Goal 본문","design":"# 설계\n\"<내용>\"\n\n","tasks":[{"id":"z","title":"첫 작업","spec":"첫 본문","deps":["other/x"],"touches":["z.txt"],"allowed":["z.txt"],"brief":{"how":"기존 경계 사용","why":"필요한 이유","what":"바꿀 동작"}},{"id":"a","title":"둘째 작업","spec":"둘째 본문","deps":["z","other/x"],"touches":["a.txt"]}]}`,
 		`{"id":"downstream","title":"후행","spec":"downstream spec","tasks":[{"id":"a","title":"후행 작업","spec":"a spec","deps":["g/z"],"touches":["d.txt"]}]}`,
 	} {
 		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(body))
@@ -51,9 +51,13 @@ func caseGoalShowPrintsCard(t *testing.T) {
 		output = out
 	}
 	checkShownGoal(t, s, goal, output)
+	checkShownDesign(t, dir, s)
 	for _, args := range [][]string{
 		{"goal", "show", "missing"}, {"goal", "show", "theora-designer"},
 		{"goal", "show"}, {"goal", "show", "g", "extra"}, {"goal", "show", "g", "--raw"},
+		{"goal", "show", "missing", "--design"}, {"goal", "show", "theora-designer", "--design"},
+		{"goal", "show", "--design"}, {"goal", "show", "g", "extra", "--design"},
+		{"status", "--design"}, {"goal", "update", "patch.json", "--design"},
 	} {
 		code, out, stderr := invoke(t, dir, args...)
 		if code != 2 || out != "" || stderr == "" {
@@ -85,13 +89,36 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	})
 }
 
+func checkShownDesign(t *testing.T, dir string, s *store.Store) {
+	t.Helper()
+	for _, id := range []string{"g", "other"} {
+		goal, err := s.Goal(contractContext(t), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, arg := range []string{id, goalNumbers(dir).Label(goal.Seq)} {
+			code, out, stderr := invoke(t, t.TempDir(), "goal", "show", arg, "--design", "--project", dir)
+			if code != 0 || stderr != "" || out != goal.Design {
+				t.Fatalf("show %s --design: %d %q %s; want %q", arg, code, out, stderr, goal.Design)
+			}
+		}
+	}
+}
+
 func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output string) {
 	goal, tasks, _, err := graph.ParseGoalSpec([]byte(output))
 	if err != nil {
 		t.Fatal("output is not a Goal card", err, output)
 	}
-	if !reflect.DeepEqual([]any{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.RelatedGoals, goal.Spec, goal.Design}, []any{stored.ID, stored.Title, stored.Summary, stored.DefectOf, stored.RelatedGoals, stored.Spec, stored.Design}) {
+	if !reflect.DeepEqual([]any{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.RelatedGoals, goal.Spec}, []any{stored.ID, stored.Title, stored.Summary, stored.DefectOf, stored.RelatedGoals, stored.Spec}) {
 		t.Fatal("Goal fields changed", goal, stored)
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(output), &object); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := object["design"]; exists {
+		t.Fatal("card must not include design", output)
 	}
 	var wire struct {
 		DefectOf     *string                      `json:"defect_of"`

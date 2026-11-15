@@ -33,7 +33,7 @@ type arguments struct {
 	attempt                                     int
 	run                                         int64
 	newBranch                                   bool
-	raw, child, all, start, jsonOutput          bool
+	raw, child, all, start, jsonOutput, design  bool
 	calibrate                                   bool
 	serve                                       int
 	since                                       string
@@ -104,6 +104,7 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 	fs.BoolVar(&a.calibrate, "calibrate", false, "uicheck question calibration")
 	fs.IntVar(&a.serve, "serve", 0, "uicheck fixture console port")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
+	fs.BoolVar(&a.design, "design", false, "stored Goal design text")
 	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
 	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
 	fs.BoolVar(&a.child, "child", false, "")
@@ -125,7 +126,7 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "json": true, "calibrate": true, "new-branch": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "json": true, "calibrate": true, "new-branch": true, "design": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -212,6 +213,7 @@ func flagAllowed(command, name string) bool {
 		"run":            {"project", "child", "cold-start", "binary", "start"},
 		"gate":           {"project", "all"},
 		"status":         {"project", "all"},
+		"goal show":      {"project", "design"},
 		"uicheck":        {"project", "out", "browser", "calibrate", "serve"},
 		"retro metrics":  {"project", "since", "json"},
 		"retro attempts": {"project", "since", "json"},
@@ -263,7 +265,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return commandCode(err), err
 	}
 	if a.command == "goal show" {
-		return goalShowCommand(ctx, cfg.Project.Path, a.values[0], out)
+		return goalShowCommand(ctx, cfg.Project.Path, a.values[0], a.design, out)
 	}
 	return databaseWithCompare(ctx, a, cfg, cwd, out, logger)
 }

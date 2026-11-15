@@ -13,7 +13,6 @@ type goalCard struct {
 	DefectOf     string     `json:"defect_of,omitempty"`
 	RelatedGoals []string   `json:"related_goals"`
 	Spec         string     `json:"spec"`
-	Design       string     `json:"design"`
 	Tasks        []goalTask `json:"tasks"`
 }
 
@@ -30,7 +29,7 @@ type goalTask struct {
 
 // FormatGoalCard formats the editable Goal card printed by goal show.
 func FormatGoalCard(goal Goal, tasks []Task, edges []Edge) (string, error) {
-	card := goalCard{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.RelatedGoals, goal.Spec, goal.Design, goalCardTasks(tasks, edges)}
+	card := goalCard{goal.ID, goal.Title, goal.Summary, goal.DefectOf, goal.RelatedGoals, goal.Spec, goalCardTasks(tasks, edges)}
 	var out strings.Builder
 	encoder := json.NewEncoder(&out)
 	encoder.SetIndent("", "  ")

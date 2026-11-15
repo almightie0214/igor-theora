@@ -36,7 +36,7 @@ func cliCommands() []cliCommand {
 		{"usage chat", "<id>", "대화의 턴별 사용량과 합계 조회", 1, 1},
 		{"log", "<goal/task> [--attempt <n>] [--run <id>] [--raw]", "실행 로그 조회", 1, 1},
 		{"goal add", "<goal.json>", "Goal 등록", 1, 1},
-		{"goal show", "<goal>", "Goal 카드 조회", 1, 1},
+		{"goal show", "<goal> [--design]", "Goal 카드 조회", 1, 1},
 		{"compare add", "<comparison.json>", "비교 Goal 등록", 1, 1},
 		{"goal update", "<patch.json>", "Goal 부분 갱신", 1, 1},
 		{"goal close", "<goal> <reason>", "미완료 Task 닫기", 2, 2},

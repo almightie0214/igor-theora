@@ -20,7 +20,7 @@ theora status --all
 
 ## 2. Goal 작성 체크리스트 (등록 전)
 
-초안은 대화에서 요청하고 설계자가 `save_draft`로 저장한 판본을 쓴다. 독립 설계 검토 PASS와 사람의 등록 요청을 구별한다. 등록된 로컬 Goal 카드가 정본이고 GitHub issue는 사본이다. 기존 Goal 수정은 `theora goal show <goal>`의 현재 카드에서 시작한다.
+초안은 대화에서 요청하고 설계자가 `save_draft`로 저장한 판본을 쓴다. 독립 설계 검토 PASS와 사람의 등록 요청을 구별한다. 등록된 로컬 Goal 카드가 정본이고 GitHub issue는 사본이다. 기존 Goal 수정은 카드를 `theora goal show <goal>`, 설계 본문을 `theora goal show <goal> --design`으로 각각 읽고 거기서 시작한다.
 
 - **결과와 확인:** 사용자 결과·대상·확인 방법·제외 범위를 적는다. 초안 저장·설계 검토·등록·실행·완료를 같은 성공으로 쓰지 않는다.
 - **관련 Goal:** 관련 Goal의 현재 책임과 겹치면 이 Goal을 키우거나 deps를 더하기 전에 겹치는 미완료 spec을 고친다.

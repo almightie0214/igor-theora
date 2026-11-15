@@ -50,7 +50,7 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 func writeDesignGoal(out *strings.Builder, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, bodyRead bool) {
 	ref := "없음"
 	if goal.Design != "" {
-		ref = "있음 (theora goal show " + goal.ID + "로 현재 등록본 확인)"
+		ref = "있음 (theora goal show " + goal.ID + " --design으로 현재 등록본 확인)"
 	}
 	spec := goal.Spec
 	if bodyRead {
@@ -71,8 +71,6 @@ func writeDesignGoal(out *strings.Builder, goal graph.Goal, tasks []graph.Task, 
 	}
 }
 
-// Compare complete JSON lines: string-value substrings cannot stand in for fields.
-// The design line alone may be clipped; the head and entire tasks tail must survive.
 func designGoalCardRead(shown []string, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) bool {
 	if len(shown) == 0 {
 		return false
@@ -81,15 +79,8 @@ func designGoalCardRead(shown []string, goal graph.Goal, tasks []graph.Task, edg
 	if err != nil {
 		return false
 	}
-	head, _, _ := strings.Cut(card, "\n  \"design\":")
-	_, tail, _ := strings.Cut(card, "\n  \"tasks\":")
-	head += "\n"
 	for _, output := range shown {
-		if !strings.HasPrefix(output, head) {
-			continue
-		}
-		_, rest, ok := strings.Cut(output[len(head):], "\n  \"tasks\":")
-		if ok && strings.HasPrefix(rest, tail) {
+		if strings.HasPrefix(output, card) {
 			return true
 		}
 	}

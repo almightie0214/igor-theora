@@ -585,7 +585,7 @@ func checkDesignRelatedSection(t *testing.T, f *fixture, section string, ids ...
 		designOK(t, err)
 		requireText(t, section, fmt.Sprintf("G-%d %s", goal.Seq, id))
 		requireText(t, section, id+" (title-"+id+"); status ", "summary: summary-"+id, "responsibility-"+id,
-			"design: 있음 (theora goal show "+id+"로 현재 등록본 확인)", "supply-"+id, "consume-"+id,
+			"design: 있음 (theora goal show "+id+" --design으로 현재 등록본 확인)", "supply-"+id, "consume-"+id,
 			"supply-contract-"+id, "consume-contract-"+id)
 	}
 	if strings.Contains(section, "done-src (") {
@@ -632,6 +632,7 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 	card["related_goals"] = []string{"done-src", "closed-src"}
 	registered := registerContextDraft(t, f, 0, card)
 	first := queueDesign(t, f, registered.ChatID, "review related responsibilities")
+	executionSQL(t, f, "UPDATE goals SET design='' WHERE id='unrelated'")
 	other := draftGoal("other-draft")
 	other["related_goals"] = []string{"unrelated"}
 	_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(other)), f.clock.Now())
@@ -691,6 +692,7 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 			}
 			if i == 0 {
 				requireText(t, text, "# Related goals", "Candidate other-draft; related_goals [unrelated]")
+				requireText(t, designRelatedSection(text, "other-draft"), "design: 없음\n")
 				if chain := designChainAt(t, f, turn); chain.Prior != 0 {
 					t.Fatal("expected new request after registration", chain)
 				}
