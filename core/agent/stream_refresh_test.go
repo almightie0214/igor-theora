@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 type streamRefreshCase struct {
@@ -70,9 +71,10 @@ func checkStreamRefresh(t *testing.T) {
 		{name: "fallback target", role: "reviewer", mode: "fallback", ticks: 1},
 		{name: "fallback tool budget", mode: "fallback tool", ticks: 6},
 		{name: "shared budget", mode: "shared budget", ticks: 6},
+		{name: "reviewer shared budget", role: "reviewer", mode: "shared budget", ticks: 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.mode == "generation cap" || tc.mode == "recovery" || tc.mode == "error" || tc.mode == "failed" || tc.mode == "skipped" {
+			if tc.mode == "generation cap" || tc.mode == "recovery" || tc.mode == "error" || tc.mode == "failed" || tc.mode == "skipped" || (tc.role == "reviewer" && (tc.mode == "shared budget" || tc.mode == "fallback")) {
 				synctest.Test(t, func(t *testing.T) { runStreamRefreshCase(t, tc, t.Context()) })
 				return
 			}
@@ -102,6 +104,14 @@ func runStreamRefreshCase(t *testing.T, tc streamRefreshCase, parent context.Con
 	s.ProviderName, s.Model, s.Effort, s.ServiceTier = "codex", "configured", "high", "priority"
 	s.RunID, s.CacheKey, s.Fallback = "busy-run", "busy-cache", []codex.Target{{Provider: "codex", Model: "fallback"}}
 	s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return x.toolWait(ctx) }
+	waits := 0
+	var waitErr error
+	s.ReadOutput = func(string) (string, error) {
+		waits++
+		var out string
+		out, waitErr = x.toolWait(ctx)
+		return out, waitErr
+	}
 	if tc.inherited {
 		s.PriorCache = &CacheBasis{At: x.clock.Now().Add(-time.Minute), Response: x.reply(nil)}
 	}
@@ -122,6 +132,12 @@ func runStreamRefreshCase(t *testing.T, tc streamRefreshCase, parent context.Con
 		})
 	}
 	result, err := Run(ctx, s)
+	if waitErr != nil {
+		t.Fatal(waitErr)
+	}
+	if tc.role == "reviewer" && (tc.mode == "shared budget" || tc.mode == "fallback" || tc.mode == "generation cap") {
+		loopEqual(t, waits, 1)
+	}
 	if tc.compact {
 		loopEqual(t, compactions, 1)
 	}
@@ -227,7 +243,15 @@ func (x *streamRefreshTrial) busyResponse(ctx context.Context, req codex.Request
 	}
 	x.clock.advance(time.Minute)
 	r := x.reply([]codex.Item{call("list_dir", `{"path":"."}`)})
-	if x.tc.mode == "shared budget" || x.tc.mode == "fallback tool" || (x.tc.mode == "recovery" && x.main == 2) {
+	switch x.tc.mode {
+	case "shared budget", "fallback tool", "generation cap", "fallback":
+		tool := call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`)
+		if x.tc.role == "reviewer" {
+			tool = call("read_output", `{"call_id":"waiting"}`)
+		}
+		r = x.reply([]codex.Item{tool})
+	}
+	if x.tc.mode == "recovery" && x.main == 2 {
 		r = x.reply([]codex.Item{call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`)})
 	}
 	if strings.HasPrefix(x.tc.mode, "fallback") {
@@ -274,10 +298,16 @@ func (x *streamRefreshTrial) refreshResponse(ctx context.Context, req codex.Requ
 		x.mu.Lock()
 		toolActive := x.toolActive
 		x.mu.Unlock()
-		if !toolActive {
+		// An already-due fallback refresh can reach the provider before the tool.
+		if !toolActive && req.Model != "other" {
 			x.signal <- "response"
-		} else if x.tc.mode == "fallback tool" {
-			r.Model, r.Account = "other", "other-account"
+		} else {
+			if strings.HasPrefix(x.tc.mode, "fallback") {
+				r.Model, r.Account = "other", "other-account"
+			}
+			if x.tc.role != "implementer" {
+				x.signal <- "tool response"
+			}
 		}
 	}
 	return r, nil
@@ -365,13 +395,13 @@ func (x *streamRefreshTrial) sink(kind string, raw json.RawMessage) error {
 	if kind == ModelResponse && refresh {
 		x.recorded = append(x.recorded, x.clock.Now())
 	}
-	toolActive := x.toolActive
+	toolActive := x.toolActive || string(fields["Model"]) == `"other"`
 	x.mu.Unlock()
 	if kind == Note && strings.Contains(string(raw), "cost cap") {
 		x.signal <- "cap"
 	}
 	if kind == ModelResponse && refresh && toolActive {
-		x.signal <- "tool response"
+		x.signal <- "tool recorded"
 	}
 	return nil
 }
@@ -404,6 +434,9 @@ func (x *streamRefreshTrial) toolWait(ctx context.Context) (string, error) {
 		}
 		return "pending refresh blocked", nil
 	}
+	if x.tc.role != "implementer" {
+		return x.bufferedToolWait(ctx)
+	}
 	// Six generation refreshes and five tool refreshes exhaust one shared budget.
 	x.alarm = nil
 	x.mu.Lock()
@@ -430,24 +463,66 @@ func (x *streamRefreshTrial) toolWait(ctx context.Context) (string, error) {
 		if signal == "cap" {
 			return "tool done", nil
 		}
-		if signal != "tool response" {
+		if signal != "tool recorded" {
 			return "", fmt.Errorf("tool signal %s", signal)
 		}
 	}
 	return "", errors.New("shared budget was not enforced")
 }
 
+func (x *streamRefreshTrial) bufferedToolWait(ctx context.Context) (string, error) {
+	x.alarm = nil
+	x.mu.Lock()
+	x.toolActive = true
+	before, records := x.tc.ticks, len(x.events)
+	x.mu.Unlock()
+	remaining := 5
+	if x.tc.mode == "fallback" {
+		remaining = 11
+	} else if x.tc.mode == "generation cap" {
+		remaining = 0
+	}
+	for i := 0; i <= remaining; i++ {
+		a, err := x.toolAlarm(ctx, i)
+		if err != nil {
+			return "", err
+		}
+		if wait := a.at.Sub(x.clock.Now()); wait > 0 {
+			x.clock.advance(wait)
+		}
+		if i < remaining {
+			select {
+			case signal := <-x.signal:
+				if signal != "tool response" {
+					return "", fmt.Errorf("unexpected provider signal %s", signal)
+				}
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		synctest.Wait() // Includes the cap check, which cannot publish a note yet.
+		x.mu.Lock()
+		count, recorded := x.refresh, len(x.events)
+		x.mu.Unlock()
+		if count != before+min(i+1, remaining) || recorded != records {
+			return "", fmt.Errorf("buffered tool refreshes=%d records=%d", count-before, recorded-records)
+		}
+	}
+	return "tool done", nil
+}
+
 func (x *streamRefreshTrial) toolAlarm(ctx context.Context, index int) (toolAlarm, error) {
-	if x.tc.mode != "fallback tool" || index != 0 {
+	if index != 0 || (!strings.HasPrefix(x.tc.mode, "fallback") && x.tc.mode != "generation cap") {
 		return x.next(ctx)
 	}
-	// The mismatched busy refreshes cannot postpone this already-due deadline.
+	// Fallback and exhausted generation retention can leave the tool's first
+	// deadline in the past; those already-fired alarms still need to be observed.
 	a, err := x.clock.next(ctx)
 	if err != nil {
 		return a, err
 	}
 	start := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
-	if !a.at.Equal(start.Add(cacheRefreshInterval)) {
+	if strings.HasPrefix(x.tc.mode, "fallback") && !a.at.Equal(start.Add(cacheRefreshInterval)) {
 		return a, fmt.Errorf("fallback refresh moved tool deadline: %s", a.at)
 	}
 	return a, nil
@@ -484,7 +559,7 @@ func (x *streamRefreshTrial) check(t *testing.T, result Result, err error) {
 	if x.tc.mode == "shared budget" {
 		want = 11
 	}
-	if x.tc.mode == "fallback tool" {
+	if strings.HasPrefix(x.tc.mode, "fallback") {
 		want = x.tc.ticks + 11
 	}
 	loopEqual(t, x.refresh, want)
@@ -504,7 +579,7 @@ func (x *streamRefreshTrial) check(t *testing.T, result Result, err error) {
 func (x *streamRefreshTrial) checkRequests(t *testing.T) {
 	t.Helper()
 	var busy codex.Request
-	n := 0
+	n, refreshes := 0, 0
 	for _, req := range x.requests {
 		if !req.Refresh {
 			n++
@@ -517,11 +592,12 @@ func (x *streamRefreshTrial) checkRequests(t *testing.T) {
 		// Function fields are not comparable; the sent refresh must have no observer.
 		expected.Observer = nil
 		expected.Provider, expected.Model, expected.Effort, expected.ServiceTier = "claude", "actual", "low", "auto"
-		if req.Model == "other" && x.tc.mode == "fallback tool" {
+		if strings.HasPrefix(x.tc.mode, "fallback") && refreshes >= x.tc.ticks {
 			expected.Model = "other"
 		}
 		expected.CacheTTL, expected.Fallback, expected.Refresh = "5m", nil, true
 		loopEqual(t, reflect.DeepEqual(req, expected), true)
+		refreshes++
 	}
 }
 
@@ -623,8 +699,10 @@ func (x *streamRefreshTrial) checkNotes(t *testing.T) {
 	}
 	wantCaps, wantErrors := 0, 0
 	switch x.tc.mode {
-	case "shared budget", "fallback tool", "generation cap":
+	case "shared budget", "fallback tool", "fallback":
 		wantCaps = 1
+	case "generation cap":
+		wantCaps = 2
 	case "error", "failed", "inflight", "recovery":
 		wantErrors = 1
 	}
@@ -663,4 +741,157 @@ func (x *streamRefreshTrial) checkAccounted(t *testing.T, result Result, judgmen
 			t.Fatal("refresh output leaked")
 		}
 	}
+}
+
+func checkBufferedToolRefresh(t *testing.T) {
+	for _, role := range []string{"designer", "reviewer"} {
+		for _, mode := range []string{"ten minutes", "short", "empty ttl claude", "no sink", "error", "failed", "skipped", "inflight", "parent cancel", "model_request sink", "model_response sink", "note sink", "note"} {
+			if mode == "note" && role != "designer" {
+				continue
+			}
+			t.Run(role+"/"+mode, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) { runBufferedToolRefresh(t, role, mode) })
+			})
+		}
+	}
+}
+
+func runBufferedToolRefresh(t *testing.T, role, mode string) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	x := &toolRefreshTrial{mode: mode, role: role, clock: &toolClock{armed: make(chan toolAlarm, 32)}, signal: make(chan string, 32), stopped: make(chan struct{}), cancel: cancel, sinkErr: errors.New("buffered sink failure"), note: make(chan struct{})}
+	s, _ := testSpec(t)
+	s.Role, s.Clock, s.Provider, s.Sink = role, x.clock, designStreamProvider(x.complete), x.sink
+	s.ProviderName, s.Model, s.Effort, s.ServiceTier = "codex", "configured", "high", "priority"
+	s.Fallback = []codex.Target{{Provider: "codex", Model: "fallback"}}
+	if mode == "no sink" {
+		s.Sink = nil
+	}
+	waits := 0
+	var waitErr error
+	s.ReadOutput = func(string) (string, error) {
+		waits++
+		waitErr = x.bufferedWait(ctx)
+		return "tool done", waitErr
+	}
+	if mode == "note" {
+		s.Sink = func(kind string, data json.RawMessage) error {
+			err := x.sink(kind, data)
+			if kind == Note && strings.Contains(string(data), "assistant_detect") {
+				close(x.note)
+				synctest.Wait() // Finish the response before the tool can cancel retention.
+			}
+			return err
+		}
+	}
+	if role == "designer" {
+		s.Assistant = &Assistant{ProjectDir: s.Worktree, Ask: func(ctx context.Context, _ AssistantAsk) string {
+			waits++
+			waitErr = x.bufferedWait(ctx)
+			return "allow"
+		}, Command: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+			return gate.CommandResult{}, nil
+		}}
+	}
+	r, err := Run(ctx, s)
+	loopEqual(t, waits, 1)
+	if waitErr != nil {
+		t.Fatal(waitErr)
+	}
+	synctest.Wait()
+	if mode == "no sink" {
+		loopEqual(t, err, nil)
+		loopEqual(t, x.refresh, 0)
+		return
+	}
+	if strings.HasSuffix(mode, " sink") {
+		assertFailure(t, err, "internal_error")
+		if !errors.Is(err, x.sinkErr) {
+			t.Fatalf("recording cause lost: %v", err)
+		}
+		for _, e := range x.events {
+			if e.Kind == ToolResult {
+				t.Fatalf("tool result recorded after refresh sink failure: %+v", x.events)
+			}
+		}
+		loopEqual(t, x.main, 1)
+		x.checkRequests(t)
+		return
+	}
+	if mode == "parent cancel" {
+		assertFailure(t, err, "interrupted")
+	} else {
+		loopEqual(t, err, nil)
+		loopEqual(t, r.Kind, roleEnd(role).Name)
+	}
+	x.check(t, r)
+	x.checkBufferedRecords(t)
+}
+
+func (x *toolRefreshTrial) bufferedWait(ctx context.Context) error {
+	end := x.clock.Now().Add(10 * time.Minute)
+	if x.mode == "short" || x.mode == "empty ttl claude" || x.mode == "no sink" {
+		x.clock.advance(map[bool]time.Duration{true: time.Minute, false: 10 * time.Minute}[x.mode == "short"])
+		synctest.Wait()
+		return nil
+	}
+	rounds := 2
+	if x.failed() && !x.canceling() || strings.HasSuffix(x.mode, " sink") {
+		rounds = 1
+	}
+	for i := 0; i < rounds; i++ {
+		if err := x.tick(ctx); err != nil {
+			return err
+		}
+		synctest.Wait() // The provider has returned, or the inflight request is blocked.
+		for _, e := range x.events {
+			if strings.Contains(e.Payload, `"Refresh":true`) {
+				return errors.New("refresh recorded while tool is waiting")
+			}
+		}
+	}
+	x.clock.advance(end.Sub(x.clock.Now()))
+	synctest.Wait()
+	if x.mode == "parent cancel" {
+		x.cancel()
+	}
+	return nil
+}
+
+func (x *toolRefreshTrial) checkBufferedRecords(t *testing.T) {
+	t.Helper()
+	n := 0
+	pending := false
+	for _, e := range x.events {
+		if !strings.Contains(e.Payload, `"Refresh":true`) {
+			continue
+		}
+		if e.Kind == ModelRequest {
+			if pending {
+				t.Fatal("refresh request recorded before the preceding response")
+			}
+			pending = true
+			continue
+		}
+		if !pending || e.Kind != ModelResponse {
+			t.Fatal("refresh response recorded without its request")
+		}
+		pending = false
+		var r struct {
+			codex.Response
+			Sent time.Time
+		}
+		loopEqual(t, json.Unmarshal([]byte(e.Payload), &r), nil)
+		loopEqual(t, r.Sent, x.sent[n])
+		loopEqual(t, r.Sent, time.Time{}.Add(time.Duration(n+1)*cacheRefreshInterval))
+		if !x.recorded[n].After(r.Sent) {
+			t.Fatal("refresh was not deferred")
+		}
+		n++
+	}
+	want := x.refresh
+	if x.canceling() || x.mode == "error" || x.mode == "skipped" {
+		want--
+	}
+	loopEqual(t, n, want)
 }

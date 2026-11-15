@@ -12,11 +12,15 @@ import (
 
 const cacheRefreshInterval = 4*time.Minute + 30*time.Second
 
-// Only the worker writes events during an implementer call; join it before
-// recording the tool result or continuing the conversation. Without a sink,
-// transmissions cannot be accounted for, so retention must not send them.
+// Implementer workers record immediately; other roles may write tool notes, so
+// their workers buffer results until joined, before the tool result is recorded.
+// Without a sink, transmissions cannot be accounted for and must not be sent.
 func (l *loop) keepCache(ctx context.Context) func() error {
-	if !writerRole(l.spec.Role) || ctx.Err() != nil || l.lastSent.CacheTTL == "" || l.spec.Sink == nil {
+	if !writerRole(l.spec.Role) {
+		stop := l.keepBusyCache(ctx)
+		return func() error { return stop()(nil) }
+	}
+	if ctx.Err() != nil || l.lastSent.CacheTTL == "" || l.spec.Sink == nil {
 		return func() error { return nil }
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -188,8 +192,9 @@ func (l *loop) refreshTarget() codex.Response {
 	return l.lastSent
 }
 
-// The worker owns only transmissions and private results. In particular it must
-// not read requestLog while the designer's synchronous observer writes notes.
+// The worker owns only transmissions and private results. It must not read
+// requestLog while the main flow writes stream or tool notes. The caller joins
+// before recording results, after the main response or before the tool result.
 func (l *loop) keepBusyCache(ctx context.Context) func() func(error) error {
 	target := l.refreshTarget()
 	if target.CacheTTL == "" || l.spec.Sink == nil || ctx.Err() != nil {
