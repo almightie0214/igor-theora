@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"unicode/utf8"
 )
@@ -141,20 +140,25 @@ func checkOutsideSearch(t *testing.T) {
 			}
 		})
 	}
-	t.Run("subdirectory file link", func(t *testing.T) {
-		link := filepath.Join(outside, "sub", "linked.txt")
-		if err := os.Symlink(filepath.Join(outside, "sibling", "target.txt"), link); err != nil {
-			if os.IsPermission(err) || errors.Is(err, syscall.Errno(1314)) {
-				t.Skipf("file symlink privilege unavailable: %v", err)
-			}
+	t.Run("subdirectory linked file", func(t *testing.T) {
+		linkDir := filepath.Join(outside, "sub", "linked")
+		path := filepath.Join(linkDir, "target.txt")
+		// Keep a Git candidate beneath the link on both platforms; Windows can use a junction.
+		putSkillText(t, path, "before link\n")
+		searchGit(t, repo, "add", "sub/linked/target.txt")
+		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
-		out, denied := invokeTool(t, s, "search", map[string]any{"path": filepath.Dir(link), "pattern": "needle sibling"})
-		if denied || out != link+":1:needle sibling\n" {
+		if err := os.Remove(linkDir); err != nil {
+			t.Fatal(err)
+		}
+		toolDirectoryLink(t, filepath.Join(outside, "sibling"), linkDir)
+		out, denied := invokeTool(t, s, "search", map[string]any{"path": filepath.Join(outside, "sub"), "pattern": "needle sibling", "glob": "*.txt"})
+		if denied || out != path+":1:needle sibling\n" {
 			t.Fatalf("outside link search: %q denied=%v", out, denied)
 		}
-		out, denied = invokeTool(t, s, "read_file", map[string]any{"path": link})
-		if denied || out != link+": 1 lines, showing 1-1\n1: needle sibling\n" {
+		out, denied = invokeTool(t, s, "read_file", map[string]any{"path": path})
+		if denied || out != path+": 1 lines, showing 1-1\n1: needle sibling\n" {
 			t.Fatalf("outside link read: %q denied=%v", out, denied)
 		}
 	})

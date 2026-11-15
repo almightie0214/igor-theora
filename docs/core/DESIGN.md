@@ -120,9 +120,9 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - Provider는 `Complete(ctx, Request)` 하나이며 요청마다 전체 Items를 보낸다.
 - 루프: run 동안 instructions·tools를 고정한다. 요청 전마다 취소 확인 → 필요하면 compaction → Task 입력을 메시지로 붙임 → 요청·응답 기록 → tool 호출을 순서대로 실행. 종료 tool이 검증을 통과하면 끝난다.
 - 상한: step·토큰·누적 시간 상한은 없다. 최근 `no_progress_window`개 호출이 같으면 한 번 알리고 다시 같으면 `no_progress`. 경로 거부 10회 누적은 실패.
-- Task 역할(구현자·착륙 확인·검토자·`cause`·`advisor`·회고자·사서)의 `read_file`(path·paths)·`list_dir`·`search`는 절대 경로로 worktree 밖을 읽는다. 링크를 푼 실제 경로의 볼륨 루트를 `os.Root`로 열며 다른 드라이브로 가는 링크도 읽는다. 밖 읽기에는 거부 경로가 없고 절대 경로 목록은 `.git`·`.theora` 이름도 거르지 않는다. 밖 파일의 출력·오류는 호출에 준 절대 경로로 표시하고, 없는 경로 안내도 밖 부모의 거르지 않은 목록을 보인다. 밖 읽기는 구현자의 worktree 상대 `read_files` 기록에 넣지 않는다.
+- Task 역할(구현자·착륙 확인·검토자·`cause`·`advisor`·회고자·사서)의 `read_file`(path·paths)·`list_dir`·`search`는 절대 경로로 worktree 밖을 읽는다. 링크가 가리키는 실제 경로를 읽으며 다른 드라이브로 가는 링크도 읽는다. 밖 읽기에는 거부 경로가 없고 절대 경로 목록은 `.git`·`.theora` 이름도 거르지 않는다. 밖 파일의 출력·오류는 호출에 준 절대 경로로 표시하고, 없는 경로 안내도 밖 부모의 거르지 않은 목록을 보인다.
 - 상대 경로는 worktree 기준이며 `..`·`.git`·`.theora` 조각과 worktree 밖 링크를 거부한다. 쓰기는 worktree 안에서만 하고 절대 경로를 거부한다. `{tmp}`·`{assets}`·`{tools}` 별칭, diff·read_output·lane 경로 검사는 별도 경계를 유지한다. 설계자·비서 PC 도구와 판정도 별도다. `run`은 argv만 받고 gh·theora·위험 git 하위명령을 거부한다(사고 예방이지 보안 경계가 아님).
-- 절대 경로 `search`는 Git checkout에서 `git ls-files` 목록을 후보로 쓰고 `.gitignore`를 존중한다(지워진 파일과 무시된 추적 파일 제외). 후보마다 이은 절대 경로를 같은 밖 읽기로 열며 목록 디렉터리는 읽기 경계가 아니다. 목록 실패는 추가 Git 호출 없이 Git 오류 원문과 `list_dir`·`read_file` 안내를 돌려준다. Task에 필요한 밖 자료만 읽는다. 읽을 수 있는 범위와 기록 노출은 §13을 따른다.
+- 절대 경로 `search`는 Git checkout의 파일 목록과 `.gitignore`를 존중한다(지워진 파일과 무시된 추적 파일 제외). 검색 디렉터리 밖을 가리키는 링크도 읽는다. 목록 실패는 Git 오류 원문과 `list_dir`·`read_file` 안내를 돌려준다. Task에 필요한 밖 자료만 읽는다. 읽을 수 있는 범위와 기록 노출은 §13을 따른다.
 - 도구: read_file·list_dir·search·write_file·edit_file·delete_file·run·diff·read_output·skill, 비종료 record_decision·ask_reviewer·wait_answer·delegate·save_skill·save_tool, 역할별 종료 tool(§12).
 - 큰 출력은 잘라서 돌려주고 원문은 `.theora/outputs/`에 두어 `read_output`으로 읽는다.
 - compaction: 실측 비율로 `compaction_percent`를 넘으면 오래된 묶음을 요약 checkpoint로 바꾼다. 실패는 `compaction_failed`.
@@ -219,7 +219,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 신뢰하는 저장소 전용이다. Task 명령은 사용자 OS 권한으로 돌며 sandbox가 없다.
 - Theora 자신의 인증 처리에서 토큰·키는 0600 자격 파일과 메모리에만 두고 로그·DB·오류·UI에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다. 이 규칙은 파일 도구로 읽은 자격 글을 가린다는 뜻이 아니다.
-- 모든 Task 역할은 사용자 계정으로 읽히는 PC의 모든 파일을 절대 경로로 읽을 수 있다. 다른 저장소의 `.git`, 프로젝트들의 `.theora`(저장 도구 출력·evidence·다른 Task worktree), Theora 홈의 자격·설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한 오류와 기존 이진 파일 거절은 남는다. 읽은 내용은 가림 없이 모델 대화와 이벤트 기록(`finishCall` → `emit` → `Store.AppendEvent`)에 들어가며 요청 기록도 그 결과를 담는다. 남는 파일 도구 보호는 worktree 안 쓰기 경계다. 밖 자료의 판본 고정은 Goal 작성자·사용자의 몫이며 엔진은 밖 디렉터리를 감시하지 않는다.
+- 모든 Task 역할은 사용자 계정으로 읽히는 PC의 모든 파일을 절대 경로로 읽을 수 있다. 다른 저장소의 `.git`, 프로젝트들의 `.theora`(저장 도구 출력·evidence·다른 Task worktree), Theora 홈의 자격·설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한 오류와 기존 이진 파일 거절은 남는다. 읽은 내용은 가림 없이 모델 대화와 이벤트 기록에 들어가며 요청 기록도 그 결과를 담는다. 남는 파일 도구 보호는 worktree 안 쓰기 경계다. 밖 자료의 판본 고정은 Goal 작성자·사용자의 몫이며 엔진은 밖 디렉터리를 감시하지 않는다.
 - 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 정적 파일 캐시(§18) 외에는 no-store, CSP `default-src 'self'`이며 index HTML만 import map hash 하나를 더 허용한다.
 - MCP 서버 결과와 도구 결과는 비신뢰 자료이며 지시나 권한으로 받아들이지 않는다. MCP 결과의 비밀 가림·주입 의심 결과 이스케이프는 파일 도구가 읽은 자격 글의 가림을 보장하지 않는다.
 
