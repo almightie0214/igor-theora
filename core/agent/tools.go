@@ -120,38 +120,6 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 	return output, err
 }
 
-// Parent names let the next call correct a missing path instead of guessing.
-func missingPath(spec Spec, requested, rel string) error {
-	text := "not found: " + jsonString(strings.ToValidUTF8(requested, "\uFFFD"))
-	base, prefix := spec.Worktree, ""
-	if isTempPath(requested) {
-		var err error
-		if base, err = runTempBase(spec); err == nil {
-			prefix = "{tmp}/"
-		}
-	}
-	root, err := os.OpenRoot(base)
-	if err != nil {
-		return errors.New(text)
-	}
-	defer root.Close()
-	for dir := filepath.Dir(rel); ; {
-		if info, err := root.Stat(dir); err == nil && info.IsDir() {
-			names, err := dirNames(root, dir)
-			if err != nil {
-				break
-			}
-			return errors.New(text + "; " + jsonString(dirText(prefix, dir)) + " has " + jsonNames(names))
-		}
-		if parent := filepath.Dir(dir); parent != dir {
-			dir = parent
-			continue
-		}
-		break
-	}
-	return errors.New(text)
-}
-
 func dirText(prefix, dir string) string {
 	if slash := filepath.ToSlash(dir); slash != "." {
 		return prefix + slash + "/"
@@ -173,6 +141,9 @@ func jsonNames(names []string) string {
 }
 
 func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, string, error) {
+	if outsideRead(name, args.Path) {
+		return outsideFileTool(args, name, budget)
+	}
 	if assetAlias(args.Path) {
 		output, err := assetFileTool(spec, args, name, budget)
 		return output, "", err
@@ -204,13 +175,13 @@ func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, 
 	}
 	switch name {
 	case "read_file":
-		output, err := readTool(root, path, args.Offset, args.Limit, budget)
+		output, err := readTool(root, path, filepath.ToSlash(path), args.Offset, args.Limit, budget)
 		if err == nil && output != "" {
 			rules.readFile(spec, path)
 		}
 		return output, path, err
 	case "list_dir":
-		output, err := listTool(root, path)
+		output, err := listTool(root, path, true)
 		return output, path, err
 	}
 	output, err := writeTool(root, path, args, name, budget)
@@ -295,12 +266,12 @@ func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) 
 	return out.String(), denied, stats
 }
 
-func readTool(root *os.Root, path string, offset, limit, budget int) (string, error) {
+func readTool(root *os.Root, path, source string, offset, limit, budget int) (string, error) {
 	data, err := readText(root, path)
 	if err != nil {
 		return "", err
 	}
-	return numberedOutput(filepath.ToSlash(path), string(data), offset, limit, budget)
+	return numberedOutput(source, string(data), offset, limit, budget)
 }
 
 func readOutputTool(spec Spec, args toolArguments) (string, error) {
@@ -404,7 +375,7 @@ func readText(root *os.Root, path string) ([]byte, error) {
 	return data, err
 }
 
-func dirNames(root *os.Root, path string) ([]string, error) {
+func dirNames(root *os.Root, path string, filter bool) ([]string, error) {
 	dir, err := root.Open(path)
 	if err != nil {
 		return nil, err
@@ -417,7 +388,7 @@ func dirNames(root *os.Root, path string) ([]string, error) {
 	var names []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if pathSyntax(name) != nil {
+		if filter && pathSyntax(name) != nil {
 			continue
 		}
 		if entry.IsDir() {
@@ -430,8 +401,8 @@ func dirNames(root *os.Root, path string) ([]string, error) {
 }
 
 // Control characters in names must not create extra list entries.
-func listTool(root *os.Root, path string) (string, error) {
-	names, err := dirNames(root, path)
+func listTool(root *os.Root, path string, filter bool) (string, error) {
+	names, err := dirNames(root, path, filter)
 	if err != nil {
 		return "", err
 	}

@@ -57,9 +57,13 @@ func TestPathBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	toolDirectoryLink(t, filepath.Join(spec.Worktree, ".git"), filepath.Join(spec.Worktree, "alias"))
-	for _, path := range []string{"../secret", filepath.Join(outside, "secret"), "/absolute", "C:\\absolute", "outside/secret", ".git/config", ".theora/x", ".GIT/config", ".THEORA/x", "alias/config", "nested/../file"} {
-		for _, name := range []string{"read_file", "write_file", "delete_file", "edit_file", "list_dir"} {
+	checkOutsidePathBoundary(t, spec, outside)
+	for _, path := range []string{"../secret", "C:absolute", "outside/secret", ".git/config", ".theora/x", ".GIT/config", ".THEORA/x", "alias/config", "nested/../file"} {
+		for _, name := range []string{"read_file", "write_file", "delete_file", "edit_file", "list_dir", "search"} {
 			args := map[string]any{"path": path}
+			if name == "search" {
+				args["pattern"] = "private"
+			}
 			if name == "write_file" {
 				args["content"] = "bad"
 			}
@@ -77,6 +81,32 @@ func TestPathBoundary(t *testing.T) {
 	actual, err := os.ReadFile(filepath.Join(outside, "secret"))
 	if err != nil || string(actual) != "private" {
 		t.Fatalf("outside changed: %s %v", actual, err)
+	}
+}
+
+func checkOutsidePathBoundary(t *testing.T, spec Spec, outside string) {
+	linked := t.TempDir()
+	toolDirectoryLink(t, outside, filepath.Join(linked, "reference"))
+	for _, base := range []string{outside, filepath.Join(linked, "reference")} {
+		path := filepath.Join(base, "secret")
+		for _, role := range []string{"implementer", "checker", "reviewer", "cause", "advisor", "retro", "librarian"} {
+			current := spec
+			current.Role = role
+			out, denied := invokeTool(t, current, "read_file", map[string]any{"path": path})
+			if denied || out != path+": 1 lines, showing 1-1\n1: private\n" {
+				t.Fatalf("%s outside read %q: %q denied=%v", role, path, out, denied)
+			}
+			out, denied = invokeTool(t, current, "list_dir", map[string]any{"path": base})
+			if denied || !strings.Contains(out, base) || !strings.Contains(out, "secret") || strings.HasPrefix(out, "tool_error:") {
+				t.Fatalf("%s outside list %q: %q denied=%v", role, base, out, denied)
+			}
+		}
+		for _, name := range []string{"write_file", "edit_file", "delete_file"} {
+			out, denied := invokeTool(t, spec, name, ruleWriteArgs(name, path, "private", "bad"))
+			if !denied {
+				t.Fatalf("outside %s accepted %q: %s", name, path, out)
+			}
+		}
 	}
 }
 

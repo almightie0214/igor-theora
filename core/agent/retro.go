@@ -26,7 +26,7 @@ type Cards struct {
 	Cards []Card `json:"cards"`
 }
 
-const retroToolInstructions = "Use read_file, list_dir and search in the detached read-only worktree. Never access .git or .theora. End with submit_cards({cards:[...]}); 0 to 5 cards, each with title, problem, improvement, effect, evidence [{metric,value}] and proposal. Evidence must match the input Metrics. tool_error means fix the cards and submit again. No write, command, registration or ask_user tools are available."
+const retroToolInstructions = "read_file·list_dir·search의 상대 경로는 분리된 읽기 전용 worktree 기준이며 부모 탐색·.git·.theora 조각과 밖 링크는 거부한다. 절대 경로는 링크를 푼 실제 경로의 밖 자료를 읽고 거부 경로가 없다. 절대 목록은 이름을 거르지 않고 절대 검색은 Git checkout의 목록을 쓴다. Task에 필요한 밖 자료만 읽는다. 자격 파일도 읽히며 읽은 내용은 가림 없이 모델 대화·이벤트와 그 결과를 담은 요청 기록에 남는다. End with submit_cards({cards:[...]}); 0 to 5 cards, each with title, problem, improvement, effect, evidence [{metric,value}] and proposal. Evidence must match the input Metrics. tool_error means fix the cards and submit again. No write, command, registration or ask_user tools are available."
 
 // Missing values must not become valid claims of a measured zero.
 func checkCardInput(text string) error {

@@ -34,13 +34,23 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 	if _, err = filepath.Match(args.Glob, ""); err != nil {
 		return "", fmt.Errorf("invalid glob: %w", err)
 	}
-	root, path, err := checkedPath(spec.Worktree, args.Path)
-	if err != nil {
-		return "", err
+	path := "."
+	outside := filepath.IsAbs(args.Path)
+	if outside {
+		spec.Worktree = args.Path
+	} else {
+		root, rel, err := checkedPath(spec.Worktree, args.Path)
+		if err != nil {
+			return "", err
+		}
+		root.Close()
+		path = rel
 	}
-	root.Close()
 	files, err := searchFiles(ctx, spec, path)
 	if err != nil {
+		if outside {
+			return "", fmt.Errorf("search %q: %w; use list_dir and read_file to read this directory", args.Path, err)
+		}
 		return "", err
 	}
 	var out strings.Builder
@@ -52,9 +62,9 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		text, err := searchFile(spec.Worktree, name, args.Glob, pattern, args.Max-count)
+		text, err := searchFile(spec.Worktree, name, args.Glob, pattern, args.Max-count, outside)
 		if err != nil {
-			return "", fmt.Errorf("search %q: %w", name, err)
+			return "", err
 		}
 		count += len(text)
 		for _, line := range text {
@@ -108,11 +118,23 @@ func searchName(name, glob string) bool {
 	return match || baseMatch
 }
 
-func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining int) ([]string, error) {
+func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining int, outside bool) (matches []string, err error) {
 	if !searchName(name, glob) {
 		return nil, nil
 	}
-	root, path, err := checkedPath(worktree, name)
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("search %q: %w", name, err)
+		}
+	}()
+	var root *os.Root
+	var path string
+	if outside {
+		name = filepath.Join(worktree, name)
+		root, path, err = outsideReadPath(name)
+	} else {
+		root, path, err = checkedPath(worktree, name)
+	}
 	if err != nil {
 		var denied pathDenial
 		if errors.As(err, &denied) {
@@ -198,7 +220,12 @@ func (commandExecutor) ReadGit(ctx context.Context, worktree string, out io.Writ
 	cmd := exec.CommandContext(ctx, git, argv...)
 	cmd.Env = append(gate.Environment(nil), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
 	cmd.Stdout = out
-	return cmd.Run()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: %s", err, stderr.String())
+	}
+	return nil
 }
 
 type countedOutput struct {

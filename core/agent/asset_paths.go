@@ -173,7 +173,7 @@ func assetFileTool(spec Spec, args toolArguments, name string, budget int) (stri
 	}
 	defer root.Close()
 	if name == "list_dir" {
-		names, err := dirNames(root, rel)
+		names, err := dirNames(root, rel, true)
 		if err != nil {
 			return "", err
 		}

@@ -177,7 +177,7 @@ func (l *loop) assistantReadFile(ctx context.Context, real string, args toolArgu
 		return "", err
 	}
 	if call.Name == "list_dir" {
-		return listTool(root, path)
+		return listTool(root, path, true)
 	}
 	data, err := readText(root, path)
 	if err != nil {

@@ -53,7 +53,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 .theora/bin/theora.exe run --project "<프로젝트 절대 경로>"
 ```
 
-로그인 안내의 URL을 사람이 브라우저로 열어 승인한다 (xAI는 출력된 코드도 입력). 자격은 프로젝트가 아닌 홈 `~/.theora/config/`의 `<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터, n≥2)에 0600으로 저장한다. 외부 모델 CLI의 자격을 읽지 않는다. 계정 종류별 절차는 [DESIGN §8](docs/core/DESIGN.md)을 따른다. 로그아웃은 `theora logout --provider <provider> [--account <key>]`다.
+로그인 안내의 URL을 사람이 브라우저로 열어 승인한다 (xAI는 출력된 코드도 입력). 자격은 프로젝트가 아닌 홈 `~/.theora/config/`의 `<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터, n≥2)에 0600으로 저장한다. Theora의 로그인은 외부 모델 CLI의 자격을 읽지 않는다. 계정 종류별 절차는 [DESIGN §8](docs/core/DESIGN.md)을 따른다. 로그아웃은 `theora logout --provider <provider> [--account <key>]`다.
 
 `run`은 홈에서 등록 프로젝트 전체를 맡는 foreground 부모와 엔진 자식을 띄우고 콘솔 `http://127.0.0.1:7470/`을 재사용하거나 시작한다. 예의 `--project`는 콘솔 시작 프로젝트를 지정하며 엔진이 맡는 범위를 한 프로젝트로 좁히지 않는다. **`--start` 없는 냉기동은 실행 선택·자동시작을 비우고 대기한다.** 엔진이 켜졌다는 것과 Task가 선택됐다는 것은 다르다. Ctrl+C는 부모·자식을 종료하며 Task 범위의 stop과 다르다. `run --start`는 초기화 뒤 처음 들인 프로젝트 전체를 시작하므로 처음에는 위처럼 대기로 켜고 필요한 범위를 고르는 편이 명확하다 ([DESIGN §15.1](docs/core/DESIGN.md)).
 
@@ -131,9 +131,9 @@ CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 
 
 ## 신뢰 경계
 
-**신뢰하는 저장소에서 자기 계정으로 쓰는 도구다.** 모델의 파일 도구는 worktree 밖·경계 밖 링크·Git 메타데이터·Theora 실행 상태 접근을 제한한다. 그러나 Task 명령과 저장소의 빌드·테스트 스크립트는 사용자 계정의 OS 권한으로 돈다. 직접 위험 Git·`gh`·`theora` 명령의 고정 거부는 사고 예방이지 **OS sandbox나 계정 분리**가 아니다. 이름 변경·별칭·스크립트 내부 호출·SSH·로컬 bare 원격 쓰기까지 차단한다고 보장하지 않는다. Task 구현 명령에는 사람의 개별 명령 승인을 요구하지 않으며 **비서 대화의 PC 행동 판정·승인은 별도**다.
+**신뢰하는 저장소에서 자기 계정으로 쓰는 도구다.** Task 역할의 `read_file`(path·paths)·`list_dir`·`search`는 절대 경로로 worktree 밖을 읽는다. 링크를 푼 실제 경로를 따르고 읽기에 거부 경로가 없으며 절대 경로 목록은 이름을 거르지 않는다. 절대 검색은 Git checkout의 `git ls-files` 목록을 쓰고 `.gitignore`를 존중하며, 목록 실패는 Git 오류 원문과 `list_dir`·`read_file` 안내를 돌려준다. 상대 경로는 worktree 기준이고 부모 탐색·`.git`·`.theora` 조각·밖 링크는 거부한다. 쓰기는 worktree 안에서만 하며 절대 경로를 거부한다. 별칭·diff·lane·run의 경계는 별도다. Task에 필요한 밖 자료만 읽는다. Task 명령과 저장소의 빌드·테스트 스크립트도 사용자 계정의 OS 권한으로 돈다. 직접 위험 Git·`gh`·`theora` 명령의 고정 거부는 사고 예방이지 **OS sandbox나 계정 분리**가 아니다. 이름 변경·별칭·스크립트 내부 호출·SSH·로컬 bare 원격 쓰기까지 차단한다고 보장하지 않는다. Task 구현 명령에는 사람의 개별 명령 승인을 요구하지 않으며 **비서 대화의 PC 행동 판정·승인은 별도**다.
 
-provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push, 선택적인 GitHub 연동에는 `gh`·release 조회가 있다. 판정기가 활성화되면 설정된 TypeSafe/Jev·로컬 서버·채팅 provider에도 판정 자료를 보낸다. MCP를 설정하면 사용자 지정 command/HTTPS 연결도 추가된다. 허용 host·전송 자료·보호의 상세는 [DESIGN §13](docs/core/DESIGN.md)을 확인한다. 자격은 홈의 자체 파일과 메모리에서 취급하고 로그·DB·콘솔 응답에 원문을 노출하지 않는다. 비밀을 Goal·대화·증거에 넣지 않으며 브라우저 로그인·계정/권한·비용 변경은 사람이 맡는다.
+provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push, 선택적인 GitHub 연동에는 `gh`·release 조회가 있다. 판정기가 활성화되면 설정된 TypeSafe/Jev·로컬 서버·채팅 provider에도 판정 자료를 보낸다. MCP를 설정하면 사용자 지정 command/HTTPS 연결도 추가된다. 허용 host·전송 자료·보호의 상세는 [DESIGN §13](docs/core/DESIGN.md)을 확인한다. Theora 자신의 인증 처리는 자격을 홈의 자체 파일과 메모리에서 취급하고 로그·DB·콘솔 응답에 원문을 노출하지 않는다. 그러나 모든 Task 역할(특히 run이 없는 검토자·`cause`·`advisor`·회고자·사서)은 사용자 계정으로 읽히는 PC의 모든 파일을 읽을 수 있다. 다른 저장소의 `.git`, 프로젝트 `.theora`의 저장 도구 출력·evidence·다른 Task worktree, Theora 홈의 자격·설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한과 기존 이진 파일 거절은 남지만, 파일 도구가 읽은 자격 글은 가림 없이 모델 대화·이벤트와 그 결과를 담은 요청 기록에 남는다. 비밀을 Goal·대화·증거에 넣지 않으며 브라우저 로그인·계정/권한·비용 변경은 사람이 맡는다.
 
 ## 설정과 문서
 

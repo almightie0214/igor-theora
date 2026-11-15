@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode/utf8"
 )
@@ -36,8 +38,180 @@ func TestFileTools(t *testing.T) {
 		{"lane path syntax", checkLanePathSyntax},
 		{"lane write locks", checkLaneWriteLocks},
 		{"missing paths", checkMissingPaths},
+		{"outside files and names", checkOutsideFiles},
+		{"outside Git search", checkOutsideSearch},
+		{"outside search failures", checkOutsideSearchFailures},
+		{"outside read records", checkOutsideReadRecords},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkOutsideFiles(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir()}
+	outside := t.TempDir()
+	putSkillText(t, filepath.Join(s.Worktree, "local"), "inside")
+	for _, base := range []string{s.Worktree, outside} {
+		for _, dir := range []string{".git", ".theora"} {
+			putSkillText(t, filepath.Join(base, dir, "page"), "outside text")
+		}
+	}
+	for _, dir := range []string{".git", ".theora"} {
+		path := filepath.Join(outside, dir, "page")
+		out, denied := invokeTool(t, s, "read_file", map[string]any{"path": path})
+		if denied || out != path+": 1 lines, showing 1-1\n1: outside text\n" {
+			t.Fatalf("reserved outside read: %q denied=%v", out, denied)
+		}
+		base := filepath.Dir(path)
+		out, denied = invokeTool(t, s, "list_dir", map[string]any{"path": base})
+		if denied || !strings.Contains(out, base) || !strings.Contains(out, "page") {
+			t.Fatalf("reserved outside list: %q denied=%v", out, denied)
+		}
+	}
+	out, denied := invokeTool(t, s, "list_dir", map[string]any{"path": outside})
+	if denied || !strings.Contains(out, outside) || !strings.Contains(out, ".git/") || !strings.Contains(out, ".theora/") {
+		t.Fatalf("outside names: %q denied=%v", out, denied)
+	}
+	out, denied = invokeTool(t, s, "list_dir", map[string]any{"path": "."})
+	if denied || out != "local" {
+		t.Fatalf("relative names: %q denied=%v", out, denied)
+	}
+	checkOutsideBatch(t, s, outside)
+}
+
+func checkOutsideBatch(t *testing.T, s Spec, outside string) {
+	missing := filepath.Join(outside, "missing", "page")
+	out, denied := invokeTool(t, s, "read_file", map[string]any{"paths": []string{"local", filepath.Join(outside, ".git", "page"), missing}})
+	parts := strings.Split(out, "\n\n")
+	if denied || len(parts) != 3 {
+		t.Fatalf("mixed paths: %q denied=%v", out, denied)
+	}
+	filePage(t, "local", parts[0], 1, 1)
+	filePage(t, filepath.Join(outside, ".git", "page"), parts[1], 1, 1)
+	if !strings.HasPrefix(parts[2], "tool_error: not found: "+jsonString(missing)) ||
+		!strings.Contains(parts[2], strings.TrimSuffix(jsonString(outside), `"`)) || !strings.Contains(parts[2], `has [".git/",".theora/"]`) {
+		t.Fatalf("outside missing parent: %q", parts[2])
+	}
+}
+
+func checkOutsideSearch(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	s := Spec{Role: "reviewer", Worktree: t.TempDir()}
+	outside := t.TempDir()
+	repo := Spec{Worktree: outside}
+	for name, text := range map[string]string{
+		"a.txt": "needle tracked\n", "deleted.txt": "needle deleted\n", "ignored.txt": "needle ignored\n",
+		"sub/b.txt": "needle nested\n", "sibling/target.txt": "needle sibling\n", "binary.txt": "needle\x00binary",
+	} {
+		putSkillText(t, filepath.Join(outside, name), text)
+	}
+	searchGit(t, repo, "init", "-q")
+	searchGit(t, repo, "add", "-A")
+	putSkillText(t, filepath.Join(outside, ".gitignore"), "ignored*.txt\n")
+	putSkillText(t, filepath.Join(outside, "ignored-untracked.txt"), "needle ignored untracked\n")
+	putSkillText(t, filepath.Join(outside, "untracked.txt"), "needle untracked\n")
+	if err := os.Remove(filepath.Join(outside, "deleted.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, path, glob string
+		max              int
+		files            []string
+	}{
+		{"all", outside, "", 0, []string{"a.txt", "sibling/target.txt", "sub/b.txt", "untracked.txt"}},
+		{"glob", outside, "sub/*.txt", 0, []string{"sub/b.txt"}},
+		{"max", outside, "", 1, []string{"a.txt"}},
+		{"subdirectory", filepath.Join(outside, "sub"), "", 0, []string{"sub/b.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, denied := invokeTool(t, s, "search", map[string]any{"path": tc.path, "pattern": "needle", "glob": tc.glob, "max": tc.max})
+			var want strings.Builder
+			for _, name := range tc.files {
+				path := filepath.Join(outside, filepath.FromSlash(name))
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want.WriteString(path + ":1:" + string(data))
+			}
+			if denied || out != want.String() {
+				t.Fatalf("outside search: %q denied=%v want=%q", out, denied, want.String())
+			}
+		})
+	}
+	t.Run("subdirectory file link", func(t *testing.T) {
+		link := filepath.Join(outside, "sub", "linked.txt")
+		if err := os.Symlink(filepath.Join(outside, "sibling", "target.txt"), link); err != nil {
+			if os.IsPermission(err) || errors.Is(err, syscall.Errno(1314)) {
+				t.Skipf("file symlink privilege unavailable: %v", err)
+			}
+			t.Fatal(err)
+		}
+		out, denied := invokeTool(t, s, "search", map[string]any{"path": filepath.Dir(link), "pattern": "needle sibling"})
+		if denied || out != link+":1:needle sibling\n" {
+			t.Fatalf("outside link search: %q denied=%v", out, denied)
+		}
+		out, denied = invokeTool(t, s, "read_file", map[string]any{"path": link})
+		if denied || out != link+": 1 lines, showing 1-1\n1: needle sibling\n" {
+			t.Fatalf("outside link read: %q denied=%v", out, denied)
+		}
+	})
+}
+
+func checkOutsideSearchFailures(t *testing.T) {
+	s := Spec{Role: "reviewer", Worktree: t.TempDir()}
+	outside := t.TempDir()
+	// Stop Git discovering the enclosing checkout when engine temp lives under .theora/tmp.
+	putSkillText(t, filepath.Join(outside, ".git"), "gitdir: missing-repository\n")
+	var ignored bytes.Buffer
+	err := (commandExecutor{}).ReadGit(t.Context(), outside, &ignored, "ls-files")
+	if err == nil || !strings.Contains(err.Error(), "fatal:") {
+		t.Fatalf("Git failure lost its stderr: %v", err)
+	}
+	out, denied := invokeTool(t, s, "search", map[string]any{"path": outside, "pattern": "needle"})
+	if denied || !strings.HasPrefix(out, "tool_error:") || !strings.Contains(out, "fatal:") ||
+		!strings.Contains(out, "not a git repository") || !strings.Contains(out, "list_dir") || !strings.Contains(out, "read_file") {
+		t.Fatalf("outside non-Git search: %q denied=%v", out, denied)
+	}
+	e := &scriptedExecutor{git: func([]string) (string, error) { return "", errors.New("fatal: fixture permission denied") }}
+	s.executor = e
+	out, denied = invokeTool(t, s, "search", map[string]any{"path": outside, "pattern": "needle"})
+	if denied || !strings.Contains(out, "fatal: fixture permission denied") || !strings.Contains(out, "list_dir") ||
+		!strings.Contains(out, "read_file") || len(e.gitCalls) != 1 || e.gitDirs[0] != outside {
+		t.Fatalf("outside Git error: %q calls=%v dirs=%v", out, e.gitCalls, e.gitDirs)
+	}
+}
+
+func checkOutsideReadRecords(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), ".theora", "reference")
+	putSkillText(t, outside, "outside")
+	raw, err := json.Marshal(map[string]any{"paths": []string{"local", outside}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, p := testSpec(t, response(call("read_file", string(raw))), response(roleEnd("implementer")))
+	putSkillText(t, filepath.Join(s.Worktree, "local"), "inside")
+	var recorded []string
+	s.Sink = func(kind string, data json.RawMessage) error {
+		if kind == Note {
+			var note struct {
+				ReadFiles []string `json:"read_files"`
+			}
+			if err := json.Unmarshal(data, &note); err != nil {
+				return err
+			}
+			recorded = append(recorded, note.ReadFiles...)
+		}
+		return nil
+	}
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	out := skillOutput(t, p.requests[1].Items, "read_file")
+	if !strings.Contains(out, "1: outside") || !strings.Contains(out, "1: inside") || !reflect.DeepEqual(recorded, []string{"local"}) {
+		t.Fatalf("read output=%q read_files=%v", out, recorded)
 	}
 }
 

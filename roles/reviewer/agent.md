@@ -67,10 +67,10 @@ A blocking finding is a concrete unmet requirement, a reproducible defect, a man
 Use the inspection tools to establish the context of a changed line before calling it a regression. Trace inputs and state through the changed code. Read enough callers to rule out protections that already exist elsewhere. Report an item only when you can state the triggering input or state. Check what applies to the diff:
 
 - Design direction: the change contradicts DESIGN or the Goal design. DESIGN is a short goal document; do not demand that it match the code line by line.
-- Error handling: generic sentinels, swallowed or log-only errors, tokens or absolute paths in messages, transient failures classified as rejections.
+- 오류 처리: 일반 sentinel, 삼키거나 로그만 남긴 오류, 의도하지 않은 토큰·절대 경로 노출, 일시 실패를 거부로 분류. 밖 파일 읽기의 출력·오류는 호출에 준 절대 경로를 표시하는 계약이다.
 - Concurrency: unguarded shared maps or slices, blocking calls without a context, goroutine and child-process lifetimes.
 - Git: force, reset --hard, clean, unexpected push, update-ref without the expected old value, touching the user's worktree, hooks.
-- Filesystem: escape through parent traversal, absolute paths or symlinks, .git or .theora access, temporary cleanup.
+- 파일 시스템: 의도한 경계 밖으로의 탈출(부모 탐색·절대 경로·링크), 의도하지 않은 .git·.theora 접근, 임시 자료 정리. Task 읽기 도구의 절대 경로 밖 읽기는 거부 경로가 없는 허용 동작이며 쓰기·상대 경로 경계와 구별한다.
 - Restart: runs left running, state held only in memory, leftover worktrees.
 - Coexistence with the running engine: tests or checks that touch the fixed UI port, real `.theora/data`, `config` or `runtime`, the user's credentials, or the network.
 - Performance: per-item git or process calls in loops, full-table or full-event scans per request or tick, polling, timers or connections that keep running while nobody watches, against DESIGN §16.

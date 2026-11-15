@@ -13,10 +13,10 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		return []codex.ToolSpec{toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})}
 	}
 	tools := []codex.ToolSpec{
-		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); offset and limit apply to each file.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); offset and limit apply to each file. 절대 경로는 worktree 밖을 읽기 전용으로 읽는다.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("read_output", "Read stored tool output by call_id or gate-<run>-<n>; offset is one based, limit defaults to 2000 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
-		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
-		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
+		toolSchema("list_dir", "List one directory level. 절대 경로는 worktree 밖을 읽기 전용으로 읽으며 이름을 거르지 않는다.", "path", map[string]any{"path": field("string")}),
+		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200. 절대 경로는 worktree 밖을 읽기 전용으로 읽으며 Git checkout이어야 한다.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 	}
 	if role == "advisor" {
 		return append(tools, adviceSchema())

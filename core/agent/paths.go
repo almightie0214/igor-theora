@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -38,6 +39,94 @@ func checkedPath(worktree, name string) (*os.Root, string, error) {
 	}
 	root, err := os.OpenRoot(base)
 	return root, rel, err
+}
+
+func outsideRead(tool, path string) bool {
+	return !isWrite(tool) && filepath.IsAbs(path)
+}
+
+// Open the resolved volume, not the listing directory: links may cross volumes.
+func outsideReadPath(name string) (*os.Root, string, error) {
+	real, err := resolveExisting(filepath.Clean(name), 0)
+	if err != nil {
+		return nil, "", err
+	}
+	volume := filepath.VolumeName(real) + string(filepath.Separator)
+	path, err := filepath.Rel(volume, real)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := os.OpenRoot(volume)
+	return root, path, err
+}
+
+func outsideFileTool(args toolArguments, name string, budget int) (output, path string, err error) {
+	path = args.Path
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("%s %q: %w", name, args.Path, err)
+		}
+	}()
+	root, rel, err := outsideReadPath(args.Path)
+	if err != nil {
+		return "", path, err
+	}
+	defer root.Close()
+	if name == "read_file" {
+		output, err = readTool(root, rel, args.Path, args.Offset, args.Limit, budget)
+	} else {
+		output, err = listTool(root, rel, false)
+		if err == nil {
+			output = args.Path + ":\n" + output
+		}
+	}
+	return output, path, err
+}
+
+// Parent names let the next call correct a missing path instead of guessing.
+func missingPath(spec Spec, requested, rel string) error {
+	text := "not found: " + jsonString(strings.ToValidUTF8(requested, "\uFFFD"))
+	for dir := filepath.Dir(rel); ; {
+		names, err := missingDirNames(spec, requested, dir)
+		if err == nil {
+			prefix := ""
+			if isTempPath(requested) {
+				prefix = "{tmp}/"
+			}
+			label := dirText(prefix, dir)
+			if filepath.IsAbs(requested) {
+				label = dir
+			}
+			return errors.New(text + "; " + jsonString(label) + " has " + jsonNames(names))
+		}
+		if parent := filepath.Dir(dir); parent != dir {
+			dir = parent
+			continue
+		}
+		return errors.New(text)
+	}
+}
+
+func missingDirNames(spec Spec, requested, dir string) ([]string, error) {
+	base := spec.Worktree
+	var root *os.Root
+	var err error
+	if filepath.IsAbs(requested) {
+		root, dir, err = outsideReadPath(dir)
+	} else {
+		if isTempPath(requested) {
+			base, err = runTempBase(spec)
+			if err != nil {
+				return nil, err
+			}
+		}
+		root, err = os.OpenRoot(base)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return dirNames(root, dir, !filepath.IsAbs(requested))
 }
 
 func checkFileWrite(spec Spec, path, name string) error {
