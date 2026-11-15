@@ -13,6 +13,10 @@ const cacheMinInput = 4096
 
 const cacheHitGap, cacheLongGap = 5 * time.Minute, 60 * time.Minute
 
+func (b *CacheBasis) Expired(now time.Time) bool {
+	return b != nil && b.Response.CacheTTL == "5m" && !b.RespondedAt.IsZero() && now.Sub(b.RespondedAt) >= cacheHitGap
+}
+
 const (
 	cachePrefix  = "prefix"
 	cacheTarget  = "target"
@@ -27,6 +31,7 @@ type CacheBasis struct {
 	Request        codex.Request
 	At             time.Time
 	Response       codex.Response
+	RespondedAt    time.Time
 	RefreshRequest *codex.Request
 	RefreshTarget  codex.TargetAccount
 	RefreshAt      time.Time
