@@ -250,6 +250,10 @@ func (e *Engine) continueDesignChat(ctx context.Context, a *attemptState, turn s
 		e.designFresh(turn, previous.RunID, "continuation exceeds context or image limits")
 		return false, nil
 	}
+	if prior.cache.Expired(e.deps.Clock.Now()) {
+		e.designFresh(turn, previous.RunID, "prior cache expired")
+		return false, nil
+	}
 	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": chain}); err != nil {
 		return false, err
 	}
@@ -350,6 +354,9 @@ func (e *Engine) designTurnPrior(ctx context.Context, chat store.DesignChat, tur
 	basis, err := e.runCacheBasis(ctx, previous.RunID)
 	if err != nil {
 		return nil, "", err
+	}
+	if basis.Expired(e.deps.Clock.Now()) {
+		return nil, "prior cache expired", nil
 	}
 	exposed, err := e.deps.Store.AssistantExposedRuns(ctx, []int64{previous.RunID})
 	return &designContinuation{conversation: conversation, chain: chain, target: target, cache: basis, tainted: exposed[previous.RunID]}, "", err

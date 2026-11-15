@@ -9,9 +9,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 	"testing/synctest"
 )
@@ -291,7 +293,7 @@ func applyDesignBoundary(t *testing.T, f *fixture, first store.DesignTurn, mode 
 }
 
 func checkDesignTurnRestart(t *testing.T) {
-	for _, mode := range []string{"before request", "after request", "reset after request", "changed read"} {
+	for _, mode := range []string{"before request", "after request", "reset after request", "changed read", "expired cache"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignInterruptedTurn(t, mode) }))
 	}
 }
@@ -311,6 +313,9 @@ func checkDesignInterruptedTurn(t *testing.T, mode string) {
 	if mode == "before request" {
 		claimDesignInput(t, f, next)
 		reopenDesignQueue(t, f)
+	} else if mode == "expired cache" {
+		interruptDesignCachedTool(t, f, next)
+		f.clock.advance(6 * time.Minute)
 	} else {
 		interruptAssistant(t, f, next, "closed interrupted", toolCall("read_file", map[string]any{"path": path}))
 		if mode == "reset after request" {
@@ -359,6 +364,30 @@ func checkDesignInterruptedTurn(t *testing.T, mode string) {
 	}
 	if row := readDesignTurn(t, f, next); row.RunID == before.RunID || row.Answer != "finished" {
 		t.Fatal(row)
+	}
+}
+
+func interruptDesignCachedTool(t *testing.T, f *fixture, turn store.DesignTurn) {
+	entered := make(chan struct{})
+	f.e.deps.ApprovedCommand = func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {
+		close(entered)
+		<-ctx.Done()
+		return gate.CommandResult{}, ctx.Err()
+	}
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		r := response(toolCall("run", map[string]any{"argv": []string{"theora", "status"}, "outside": true}))
+		r.Provider, r.Model, r.CacheTTL = req.Provider, req.Model, "5m"
+		return r, nil
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	f.e.designers[turn.ChatID].cancel()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	basis, err := f.e.runCacheBasis(f.ctx, row.RunID)
+	designOK(t, err)
+	if row.Answer != "" || row.Error != "" || basis == nil || basis.Response.CacheTTL != "5m" {
+		t.Fatal("expected interrupted turn with a recorded TTL response", row, basis)
 	}
 }
 

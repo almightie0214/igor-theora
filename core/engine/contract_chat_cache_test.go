@@ -23,11 +23,149 @@ func caseDesignerChatCacheKeep(t *testing.T) {
 	t.Run("cost cap before configured minutes", checkChatCacheCap)
 	t.Run("late collection", checkChatCacheLate)
 	t.Run("next turn", checkChatCacheNext)
+	for _, tc := range []chatCacheTurnCase{
+		{name: "expired", gap: 5 * time.Minute, fresh: true, memory: true},
+		{name: "warm", gap: 5*time.Minute - time.Second},
+		{name: "expires during memory selection", gap: 5*time.Minute - time.Second, selection: 2 * time.Second, memory: true, fresh: true},
+		{name: "ttl unknown", gap: time.Hour, noTTL: true},
+		{name: "slow main warm", mainDelay: 4 * time.Minute, gap: 2 * time.Minute},
+		{name: "slow main expired", mainDelay: 4 * time.Minute, gap: 5 * time.Minute, fresh: true},
+		{name: "tried main warm", mainDelay: 4 * time.Minute, tried: true, gap: 2 * time.Minute},
+		{name: "tried main expired", mainDelay: 4 * time.Minute, tried: true, gap: 5 * time.Minute, fresh: true},
+		{name: "refresh warm", refresh: "same", gap: 90 * time.Second},
+		{name: "refresh expired", refresh: "same", gap: 5 * time.Minute, fresh: true},
+		{name: "failed refresh warm", refresh: "failed", gap: 90 * time.Second},
+		{name: "other account refresh", refresh: "other", gap: 90 * time.Second, fresh: true},
+		{name: "slow refresh warm", refresh: "same", refreshDelay: 2 * time.Minute, gap: 5*time.Minute - time.Second},
+		{name: "pending refresh boundary", refresh: "pending", gap: 31 * time.Second},
+		{name: "pending refresh old", refresh: "pending", gap: 10 * time.Minute},
+	} {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) { checkChatCacheTurn(t, tc) }))
+	}
 	t.Run("review turn", fixtureBubble(checkChatCacheReview))
 	t.Run("independent join", checkChatCacheIndependentJoin)
 	t.Run("shutdown", checkChatCacheShutdown)
 	for _, mode := range []string{"no ttl", "failed", "stopped", "steered", "compact", "stopping"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkChatCacheExcluded(t, mode) }))
+	}
+}
+
+type chatCacheTurnCase struct {
+	name, refresh                           string
+	gap, mainDelay, refreshDelay, selection time.Duration
+	fresh, noTTL, tried, memory             bool
+}
+
+func chatCacheTurnProvider(f *fixture, sent chan<- codex.Request, tc chatCacheTurnCase) script {
+	return func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		sent <- req
+		r := designAnswer(req, "answer")
+		r.CacheTTL, r.Account = "5m", "account-a"
+		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000}
+		if tc.noTTL {
+			r.CacheTTL = ""
+		}
+		if n == 0 {
+			f.clock.advance(tc.mainDelay)
+			if tc.tried {
+				r.Tried = []codex.Tried{{Provider: req.Provider, Model: req.Model, Account: "other", ErrorCode: "overloaded"}}
+			}
+		}
+		if req.Refresh {
+			if tc.refresh == "pending" {
+				<-ctx.Done()
+				return codex.Response{}, ctx.Err()
+			}
+			f.clock.advance(tc.refreshDelay)
+			r.Items, r.Status = nil, "incomplete"
+			switch tc.refresh {
+			case "failed":
+				r.Status = "failed"
+			case "other":
+				r.Account = "account-b"
+			}
+		}
+		return r, nil
+	}
+}
+
+func checkChatCacheTurn(t *testing.T, tc chatCacheTurnCase) {
+	f, waits, sent := newChatCacheFixture(t)
+	f.e.deps.ChatKeepMinutes = func() int { return 5 }
+	f.provider.set("/designer", chatCacheTurnProvider(f, sent, tc))
+	first := queueCacheChat(t, f, 0)
+	f.tick()
+	awaitSignal(t, f.waitCtx, sent)
+	collectCacheChat(t, f, first, 0)
+	first = readDesignTurn(t, f, first)
+	if tc.refresh != "" {
+		awaitSignal(t, f.waitCtx, waits)
+		f.clock.advance(cacheRefreshInterval)
+		if req := awaitSignal(t, f.waitCtx, sent); !req.Refresh {
+			t.Fatal("expected Refresh", req)
+		}
+		// Join all runnable work: a completed refresh is persisted, or the provider is waiting for cancellation.
+		synctest.Wait()
+	} else {
+		f.e.stopChatCache(first.ChatID)
+	}
+	f.clock.advance(tc.gap)
+	// The five-minute keep window has ended for completed refreshes; pending calls are canceled by the next turn.
+	if tc.refresh != "pending" {
+		f.e.stopChatCache(first.ChatID)
+	}
+	selections := 0
+	if tc.memory {
+		f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
+		f.write(".theora/assistant/memory/topic.md", "topic")
+		f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+			selections++
+			f.clock.advance(tc.selection)
+			return map[string]float64{"topic.md": .9}, nil
+		}}
+	}
+	next := queueCacheChat(t, f, first.ChatID)
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, sent)
+	checkChatCacheTurnRequest(t, f, first, next, req, tc.fresh)
+	if tc.memory {
+		want := 1
+		if tc.selection > 0 {
+			want = 2
+		}
+		if selections != want {
+			t.Fatalf("memory selections=%d want=%d", selections, want)
+		}
+	}
+	if tc.name == "expired" {
+		f.e.stopChatCache(first.ChatID)
+		third := queueCacheChat(t, f, first.ChatID)
+		f.tick()
+		finishDesigner(t, f)
+		checkChatCacheTurnRequest(t, f, readDesignTurn(t, f, next), third, awaitSignal(t, f.waitCtx, sent), false)
+	}
+}
+
+func checkChatCacheTurnRequest(t *testing.T, f *fixture, first, next store.DesignTurn, req codex.Request, fresh bool) {
+	t.Helper()
+	next = readDesignTurn(t, f, next)
+	if next.Answer != "answer" || next.Error != "" {
+		t.Fatal(next, f.log.String())
+	}
+	chain := designChainAt(t, f, next)
+	if fresh {
+		if len(req.Items) != 1 || !strings.HasPrefix(req.Items[0].Text, "# Chat\n") || chain.Prior != 0 || chain.Start != next.RunID {
+			t.Fatal("expected fresh packet and chain", req.Items, chain)
+		}
+		requireText(t, f.log.String(), "design turn starts fresh", `"reason":"prior cache expired"`)
+	} else {
+		prior, _, err := conversationFromEvents(designRunEvents(t, f, first))
+		designOK(t, err)
+		checkDesignPrefix(t, req, prior.Items, "# Turn\n")
+		if chain.Prior != first.RunID || chain.Start != designChainAt(t, f, first).Start {
+			t.Fatal("expected inherited chain", chain)
+		}
 	}
 }
 

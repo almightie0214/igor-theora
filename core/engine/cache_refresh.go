@@ -49,7 +49,7 @@ func (e *Engine) runCacheSnapshot(ctx context.Context, run int64, provider obser
 }
 
 func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) error {
-	index := 0
+	index, pendingRefreshes := 0, 0
 	var request codex.Request
 	var at time.Time
 	for _, event := range events {
@@ -61,9 +61,11 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 			if agent.CheckpointRequest(request) {
 				s.basis.Compacted = true
 			} else if request.Refresh {
+				pendingRefreshes++
 				s.applyRefresh(request, at, nil)
 			} else {
 				s.mainSeen = true
+				pendingRefreshes = 0
 				s.request = codex.Request{}
 				s.at, s.basis = time.Time{}, agent.CacheBasis{}
 				s.spent, s.reserved, s.refreshes, s.pending, s.failed = 0, 0, 0, false, false
@@ -81,14 +83,23 @@ func (s *cacheSnapshot) read(events []store.Event, requests []codex.Request) err
 			}
 			resp := record.Response
 			if request.Refresh || resp.Refresh {
+				if request.Refresh {
+					pendingRefreshes--
+				}
+				if resp.Target() == s.basis.Response.Target() && event.At.After(s.basis.RespondedAt) {
+					s.basis.RespondedAt = event.At
+				}
 				s.applyRefresh(request, record.Sent, &resp)
 			} else {
-				s.basis = agent.CacheBasis{Request: request, At: at, Response: resp}
+				s.basis = agent.CacheBasis{Request: request, At: at, Response: resp, RespondedAt: event.At}
 				s.request, s.at = request, at
 				s.request.Provider, s.request.Model = resp.Provider, resp.Model
 				s.request.Effort, s.request.ServiceTier, s.request.CacheTTL = resp.Effort, resp.ServiceTier, resp.CacheTTL
 			}
 		}
+	}
+	if pendingRefreshes > 0 {
+		s.basis.RespondedAt = time.Time{}
 	}
 	return nil
 }
