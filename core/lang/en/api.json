@@ -3,7 +3,6 @@
   "자격 파일 형식 오류": "Invalid credential file format",
   "API 크레딧": "API credits",
   "run, seq, decision을 확인하세요": "Check run, seq, and decision",
-  "허용했지만 규칙 저장 실패: %s": "Allowed, but failed to save the rule: %s",
   "turn을 확인하세요": "Check turn",
   "되돌릴 턴이 없습니다": "No turn to undo",
   "실행이 끝난 뒤 되돌릴 수 있습니다": "You can undo after execution finishes",

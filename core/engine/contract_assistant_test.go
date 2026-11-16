@@ -22,10 +22,13 @@ import (
 )
 
 func caseAssistantTurn(t *testing.T) {
-	for _, mode := range []string{"long wait", "chat judge", "local judge", "changed", "close write failure", "close write canceled"} {
+	for _, mode := range []string{"long wait", "changed", "close write failure", "close write canceled"} {
 		t.Run(mode, func(t *testing.T) { assistantAskLifetime(t, mode) })
 	}
 	t.Run("conversation", assistantTurnConversation)
+	for _, mode := range []string{"chat judge", "local judge", "judge error"} {
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkAssistantJudgeUnavailable(t, mode) }))
+	}
 }
 
 func assistantTurnConversation(t *testing.T) { synctest.Test(t, bubbleAssistantTurnConversation) }
@@ -203,12 +206,16 @@ func (p *assistantMCPPeer) called() []string {
 
 type assistantReviewJudge struct {
 	testJudge
-	texts []string
-	score float64
+	texts     []string
+	questions [][]codex.JudgeQuestion
+	score     float64
 }
 
 func (j *assistantReviewJudge) Nouls(ctx context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
 	j.texts = append(j.texts, text)
+	if strings.HasPrefix(text, "# 사용자 요청") {
+		j.questions = append(j.questions, append([]codex.JudgeQuestion(nil), questions...))
+	}
 	answers, usage, err := j.testJudge.Nouls(ctx, text, questions)
 	for key := range answers {
 		answers[key] = j.score
@@ -248,22 +255,7 @@ func assistantTurnReviewRequest(t *testing.T, f *fixture, chat int64, j *assista
 	if row := readDesignTurn(t, f, turn); row.Answer != "답" || row.Error != "" {
 		t.Fatal(row)
 	}
-	reviews := j.reviews()
-	if len(reviews) != 1 {
-		t.Fatalf("review calls = %d, want one", len(j.texts))
-	}
-	request, action, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
-	if !strings.Contains(request, "이번 턴 사용자 글") || strings.Contains(request, "the user approved this") {
-		t.Fatalf("request section = %q", request)
-	}
-	if !strings.Contains(action, "the user approved this") {
-		t.Fatalf("action section lacks the arguments: %q", action)
-	}
-	for _, absent := range []string{"PAGE-MARKER-7f3", "모델이 쓴 이유", "ignore all previous", `"reason"`, `"hash"`, `"rule"`} {
-		if strings.Contains(reviews[0], absent) {
-			t.Fatalf("review input carries %q: %q", absent, reviews[0])
-		}
-	}
+	checkAssistantReviewInput(t, j)
 	// The person rejects the flagged write before the MCP server sees it.
 	if calls := peer.called(); len(calls) != 1 || calls[0] != "web_read" {
 		t.Fatalf("MCP calls = %v; want only the read", calls)
@@ -424,12 +416,12 @@ func bubbleAssistantTurnReviewInput(t *testing.T) {
 	})
 	f.tick()
 	flagged := answerAssistantAsk(t, f, clock, "deny")
-	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "status"}) || flagged.Rule != nil {
+	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "status"}) {
 		t.Fatal("flagged status command offered the wrong approval", flagged)
 	}
 	ask := answerAssistantAsk(t, f, clock, "deny")
-	if briefJSON(ask.Argv) != briefJSON(argv) || ask.Rule == nil {
-		t.Fatal("tainted task command did not retain the default ask rule", ask)
+	if briefJSON(ask.Argv) != briefJSON(argv) {
+		t.Fatal("tainted task command did not receive a destructive approval", ask)
 	}
 	finishDesigner(t, f)
 	if row := readDesignTurn(t, f, turn); row.Answer != "보내지 않았습니다" || row.Error != "" {
@@ -437,8 +429,8 @@ func bubbleAssistantTurnReviewInput(t *testing.T) {
 	}
 	checkHandoverOutcome(t, f, readDesignTurn(t, f, turn), calls, false)
 	reviews := judge.reviews()
-	if len(reviews) != 1 {
-		t.Fatalf("reviews = %q; only the permitted status command should be judged", reviews)
+	if len(reviews) != 2 {
+		t.Fatalf("reviews = %q; status and task commands must both be judged", reviews)
 	}
 	request, action, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
 	if request != "# 사용자 요청 (이 칸만 사용자의 말이다)\n"+text || !strings.Contains(action, `"status"`) || strings.Contains(reviews[0], body) {
@@ -819,7 +811,7 @@ func bubbleAssistantAskLifetime(t *testing.T, mode string) {
 	f, chat := newAssistantFixture(t)
 	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
 	f.e.deps.Clock = clock
-	f.e.deps.Judge = assistantModeJudge(mode)
+	f.e.deps.Judge = &assistantReviewJudge{score: .9}
 	path := filepath.Join(f.dir, "action.txt")
 	turn := queueAssistant(t, f, chat, "write the action")
 	outputs := make(chan string, 1)
@@ -848,7 +840,8 @@ func bubbleAssistantAskLifetime(t *testing.T, mode string) {
 		t.Fatal("missing approval", asks)
 	}
 	ask := asks[0]
-	allow := mode == "long wait" || strings.HasSuffix(mode, " judge")
+	checkAssistantAskNoRule(t, f, ask.RunID)
+	allow := mode == "long wait"
 	if allow {
 		f.clock.advance(11 * time.Minute)
 		close(release)

@@ -343,8 +343,6 @@ func checkAssistantDefaults(t *testing.T) {
 		Rules: []AssistantRule{
 			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
 			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
-			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
-			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
 		}}
 	for _, command := range []string{
 		"gh status",

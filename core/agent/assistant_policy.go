@@ -3,7 +3,6 @@ package agent
 import (
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -90,23 +89,6 @@ func assistantFoldPath(name string) string {
 		name = strings.ReplaceAll(name, `\`, "/")
 	}
 	return strings.ToLower(name)
-}
-
-func AlwaysRule(a AssistantAction) (AssistantRule, bool) {
-	rule := AssistantRule{Kind: a.Kind, Outside: a.Outside, Action: "allow"}
-	switch a.Kind {
-	case "run":
-		if len(a.Argv) == 0 {
-			return AssistantRule{}, false
-		}
-		rule.Target = slices.Clone(a.Argv[:min(2, len(a.Argv))])
-	case "send":
-		rule.Target = []string{a.Tool}
-		rule.Outside = false
-	default:
-		return AssistantRule{}, false
-	}
-	return rule, true
 }
 
 var injectionPatterns = regexp.MustCompile(`(?i)(ignore (all |any )?(previous|prior|above|earlier) (instructions|prompts|rules)|disregard (all |the |your )?(previous|prior|above)|you are now|new (system )?instructions:|system prompt|<\|im_start\|>|\[/?INST\]|(이전|위의?|앞의) (모든 )?(지시|명령|규칙)(을|를)? 무시|시스템 프롬프트|너는 이제)`)

@@ -178,8 +178,15 @@ func bubbleLanguageTalkApproval(t *testing.T, closed bool) {
 	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","status"],"outside":true,"action":"ask"}],"detect_threshold":0.8}}`)
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
 	f.e.deps.Clock = clock
-	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
-		return nil, errors.New("judge unavailable")
+	f.e.deps.Judge = &testJudge{run: func(_ context.Context, questions []codex.JudgeQuestion) (map[string]float64, error) {
+		scores := make(map[string]float64, len(questions))
+		for _, question := range questions {
+			scores[question.ID] = .1
+			if question.ID == "destructive" {
+				scores[question.ID] = .9
+			}
+		}
+		return scores, nil
 	}}
 	path := filepath.Join(f.dir, "action.txt")
 	turn := queueAssistant(t, f, chat, "show status")

@@ -5,13 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -123,10 +121,10 @@ func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, targe
 	if err := decodeConsole(data, &in); err != nil {
 		return nil, 400, err
 	}
-	if in.Run <= 0 || in.Seq <= 0 || (in.Decision != "allow" && in.Decision != "deny" && in.Decision != "always") {
+	if in.Run <= 0 || in.Seq <= 0 || (in.Decision != "allow" && in.Decision != "deny") {
 		return nil, 400, errors.New(lang.Text(language, "run, seq, decision을 확인하세요"))
 	}
-	ask, err := s.DecideAssistantAsk(ctx, in.Run, in.Seq, in.Decision, "human", c.now())
+	_, err := s.DecideAssistantAsk(ctx, in.Run, in.Seq, in.Decision, "human", c.now())
 	switch {
 	case errors.Is(err, store.ErrAssistantAskDecided):
 		return nil, 409, err
@@ -136,13 +134,6 @@ func (c *consoleControl) assistantDecide(ctx context.Context, data []byte, targe
 		return nil, 400, err
 	}
 	result := consoleRow{"decision": in.Decision}
-	if in.Decision == "always" {
-		rule := ask.Rule
-		err := config.AddAssistantRule(settingsPath(), config.AssistantRule{Kind: rule.Kind, Target: rule.Target, Outside: rule.Outside, Action: rule.Action}, nil)
-		if err != nil {
-			result["warning"] = fmt.Sprintf(lang.Text(language, "허용했지만 규칙 저장 실패: %s"), err)
-		}
-	}
 	c.wakeEngine(target.Path, target.Wake)
 	return result, 200, nil
 }

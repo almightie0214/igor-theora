@@ -13,7 +13,7 @@
   "judge.unused.lessons": "Lesson selection — uses frequent types without scores.",
   "judge.unused.relevant_files": "Related files — with more than 20 candidates, prioritizes current findings, then up to 5 files in path order.",
   "judge.unused.memory": "Memory selection — includes the index but not topic bodies.",
-  "judge.unused.assistant_review": "Assistant action review — actions covered by review rules require user approval.",
+  "judge.unused.assistant_review": "Assistant action review — actions that cannot be judged are logged and run without approval.",
   "judge.unused.assistant_detect": "Assistant injection detection — uses pattern checks only.",
   "judge.unused.uicheck": "Screen judging — uicheck is SKIPPED."
 }

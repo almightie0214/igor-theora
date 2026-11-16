@@ -46,7 +46,7 @@ func checkAssistantForward(t *testing.T) {
 		{"approval denied", "ask", "deny", false, false, false, 0, 1, 0},
 		{"allow rule", "allow", "", false, false, false, 0, 0, 1},
 		{"tainted allow", "allow", "", true, false, false, 1, 0, 1},
-		{"long approval", "", "allow", false, true, false, 0, 1, 1},
+		{"long judged allow", "", "", false, true, false, 1, 0, 1},
 		{"long allow", "allow", "", false, true, false, 0, 0, 1},
 		{"long deny", "deny", "", false, true, false, 0, 0, 0},
 	} {
@@ -76,14 +76,12 @@ func checkAssistantForward(t *testing.T) {
 				if tc.block {
 					score = 1
 				}
-				return map[string]float64{"off_request": score}, nil
+				return map[string]float64{"destructive": score}, nil
 			}
 			l.spec.Assistant.Ask = func(_ context.Context, ask AssistantAsk) string {
 				asks++
 				check(ask)
-				if tc.block && ask.Rule != nil || !tc.block && (ask.Rule == nil || ask.Rule.Kind != "send" || strings.Join(ask.Rule.Target, ",") != "forward_chat" || ask.Rule.Action != "allow") {
-					t.Fatal(ask.Rule)
-				}
+				checkAssistantCard(t, ask)
 				return tc.decision
 			}
 			l.spec.Detect = func(context.Context, string) (float64, error) {
@@ -105,7 +103,7 @@ func checkAssistantForward(t *testing.T) {
 			if reviews != tc.reviews || asks != tc.asks || calls != tc.calls || l.tainted != tc.tainted {
 				t.Fatal(reviews, asks, calls, l.tainted)
 			}
-			if tc.long && tc.rule == "" && (len(events.reviews) != 1 || events.reviews[0]["error"] != "input truncated") {
+			if tc.long && tc.rule == "" && (len(events.reviews) != 1 || events.reviews[0]["destructive"] != .1 || events.reviews[0]["error"] != nil) {
 				t.Fatal(events.reviews)
 			}
 		})

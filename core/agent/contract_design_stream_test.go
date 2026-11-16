@@ -138,6 +138,9 @@ func checkMixedCallStream(t *testing.T) {
 			s.Role = "designer"
 			s.Assistant = newAssistantLoop(t, folder).spec.Assistant
 			s.Assistant.MemoryDir, s.Assistant.Tainted = folder, true
+			s.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				return map[string]float64{"destructive": 1}, nil
+			}
 			var notes []designStreamNote
 			s.Sink = func(kind string, data json.RawMessage) error {
 				var n struct {

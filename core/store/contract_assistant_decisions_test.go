@@ -26,25 +26,25 @@ func TestAssistantDecisions(t *testing.T) {
 
 func checkAssistantAskDecisions(t *testing.T) {
 	t.Parallel()
-	for _, decision := range []string{"allow", "always", "deny"} {
+	for _, decision := range []string{"allow", "deny"} {
 		t.Run(decision, func(t *testing.T) {
 			t.Parallel()
 			s := newStore(t)
-			_, _, run := newAssistantAsk(t, s, true)
+			_, _, run := newAssistantAsk(t, s)
 			ctx := context.Background()
 			asks, err := s.openAssistantAsks(ctx)
-			if err != nil || len(asks) != 1 || asks[0].RunID != run || asks[0].Seq != 1 || asks[0].Rule == nil {
+			if err != nil || len(asks) != 1 || asks[0].RunID != run || asks[0].Seq != 1 {
 				t.Fatal(asks, err)
 			}
 			got, err := s.DecideAssistantAsk(ctx, run, 1, decision, "human", designAt().Add(time.Second))
-			if err != nil || got.Cwd != asks[0].Cwd || got.Rule.Kind != "run" {
+			if err != nil || got.Cwd != asks[0].Cwd || got.Kind != "run" {
 				t.Fatal(got, err)
 			}
 			saved, err := s.AssistantDecision(ctx, run, 1)
 			if err != nil || saved != decision {
 				t.Fatal(saved, err)
 			}
-			_, err = s.DecideAssistantAsk(ctx, run, 1, "always", "human", designAt())
+			_, err = s.DecideAssistantAsk(ctx, run, 1, "allow", "human", designAt())
 			designError(t, err, ErrAssistantAskDecided)
 			asks, err = s.openAssistantAsks(ctx)
 			if err != nil || len(asks) != 0 {
@@ -56,7 +56,7 @@ func checkAssistantAskDecisions(t *testing.T) {
 
 func checkAssistantAskWriteFailure(t *testing.T) {
 	s := newStore(t)
-	_, _, run := newAssistantAsk(t, s, true)
+	_, _, run := newAssistantAsk(t, s)
 	ctx := context.Background()
 	_, err := s.db.Exec(`CREATE TRIGGER reject_decision BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.assistant_decision')='object' BEGIN SELECT RAISE(ABORT,'decision refused'); END`)
 	if err != nil {
@@ -97,7 +97,7 @@ func checkAssistantAskExpired(t *testing.T) {
 		{"stopped", "closed", "", true, ErrAssistantAskExpired, 0},
 		{"answered", "closed", "", true, ErrAssistantAskExpired, 0},
 		{"missing", "closed", "", true, ErrAssistantAskExpired, 1},
-		{"no rule", "open", "", true, nil, 1},
+		{"always", "open", "", true, nil, 1},
 		{"bad decision", "open", "", true, nil, 1},
 		{"bad by", "open", "", true, ErrInvalidBy, 1},
 		{"human closed", "open", "", true, nil, 1},
@@ -106,12 +106,15 @@ func checkAssistantAskExpired(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := newStore(t)
-			chat, turn, run := newAssistantAsk(t, s, false)
+			chat, turn, run := newAssistantAsk(t, s)
 			ctx := context.Background()
 			decision, by, seq, now := assistantAskCase(t, s, chat, turn, run, tc.name)
 			_, err := s.DecideAssistantAsk(ctx, run, seq, decision, by, now)
 			if (err != nil) != tc.reject {
 				t.Fatal("decision acceptance", err)
+			}
+			if tc.name == "always" && (err == nil || err.Error() != "invalid assistant decision") {
+				t.Fatalf("always must be an invalid decision: %v", err)
 			}
 			if tc.want != nil {
 				designError(t, err, tc.want)
@@ -140,7 +143,7 @@ func checkAssistantAskConcurrent(t *testing.T) {
 		second string
 		race   bool
 	}{
-		{"human human", "always", "always", true},
+		{"human human", "allow", "deny", true},
 		{"human first", "allow", "closed", false},
 		{"engine first", "closed", "allow", false},
 		{"human engine race", "allow", "closed", true},
@@ -155,7 +158,7 @@ func checkAssistantAskConcurrent(t *testing.T) {
 			designError(t, err, nil)
 			defer other.Close()
 			ctx := context.Background()
-			_, _, run := newAssistantAsk(t, s, true)
+			_, _, run := newAssistantAsk(t, s)
 			type result struct {
 				decision string
 				err      error
@@ -212,7 +215,7 @@ func checkAssistantAskConcurrent(t *testing.T) {
 	}
 }
 
-func newAssistantAsk(t *testing.T, s *Store, rule bool) (int64, int64, int64) {
+func newAssistantAsk(t *testing.T, s *Store) (int64, int64, int64) {
 	ctx := context.Background()
 	chat, err := s.AddDesignChat(ctx, "sandbox", nil, designAt())
 	designError(t, err, nil)
@@ -222,9 +225,6 @@ func newAssistantAsk(t *testing.T, s *Store, rule bool) (int64, int64, int64) {
 	designError(t, err, nil)
 	designError(t, s.seedDesignRun(ctx, turn.ID, run), nil)
 	ask := AssistantAsk{Seq: 1, At: designAt(), Kind: "run", Argv: []string{"theora", "status"}, Cwd: t.TempDir(), Outside: true}
-	if rule {
-		ask.Rule = &AssistantRule{Kind: "run", Target: ask.Argv, Outside: true, Action: "allow"}
-	}
 	raw, err := json.Marshal(map[string]any{"assistant_ask": ask})
 	designError(t, err, nil)
 	designError(t, s.AppendEvent(ctx, run, "note", string(raw), designAt()), nil)
@@ -252,7 +252,7 @@ func assistantAskCase(t *testing.T, s *Store, chat, turn, run int64, mode string
 		designError(t, s.AnswerDesignTurn(ctx, turn, run, "done", DesignTurnMeta{}, now), nil)
 	case "missing":
 		seq = 2
-	case "no rule":
+	case "always":
 		decision = "always"
 	case "bad decision":
 		decision = "bad"

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,8 +44,20 @@ func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {
 }
 
 func assistantTurnHandover(t *testing.T) {
-	for _, mode := range []string{"ask allow", "ask deny", "allow judged", "allow blocked", "deny priority", "restart", "unowned"} {
-		t.Run(mode, fixtureBubble(func(t *testing.T) { checkAssistantHandover(t, mode) }))
+	for _, tc := range []struct {
+		mode            string
+		allowed, judged bool
+	}{
+		{"ask allow", true, false},
+		{"ask deny", false, false},
+		{"default judged", true, true},
+		{"allow judged", true, true},
+		{"allow blocked", false, true},
+		{"deny priority", false, false},
+		{"restart", true, false},
+		{"unowned", false, true},
+	} {
+		t.Run(tc.mode, fixtureBubble(func(t *testing.T) { checkAssistantHandover(t, tc.mode, tc.allowed, tc.judged) }))
 	}
 }
 
@@ -67,7 +80,7 @@ func seedAssistantHandover(t *testing.T, f *fixture) store.DesignTurn {
 	return turn
 }
 
-func checkAssistantHandover(t *testing.T, mode string) {
+func checkAssistantHandover(t *testing.T, mode string, allowed, judged bool) {
 	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
 	first := seedAssistantHandover(t, f)
 	judge := &assistantReviewJudge{score: .9}
@@ -84,7 +97,7 @@ func checkAssistantHandover(t *testing.T, mode string) {
 		return
 	}
 	setHandoverRules(f, mode)
-	if mode == "allow judged" {
+	if mode == "allow judged" || mode == "default judged" {
 		judge.score = .1
 	}
 	var source int64
@@ -115,9 +128,8 @@ func checkAssistantHandover(t *testing.T, mode string) {
 		requireText(t, requestText(req), "PRIVATE-HANDOVER-BODY")
 		requireText(t, briefJSON(designRunEvents(t, f, row)), `\"assistant_taint\":\"handover\"`)
 	}
-	allowed := mode == "ask allow" || mode == "allow judged" || mode == "restart"
 	checkHandoverOutcome(t, f, row, calls, allowed)
-	checkHandoverReview(t, judge, first.Text, strings.HasPrefix(mode, "allow"))
+	checkHandoverReview(t, judge, first.Text, judged)
 	stored := readDesignTurn(t, f, first)
 	if stored.Text != first.Text || !reflect.DeepEqual(stored.Attachments, first.Attachments) {
 		t.Fatal("historical input or attachments changed", stored, first)
@@ -127,6 +139,9 @@ func checkAssistantHandover(t *testing.T, mode string) {
 
 func setHandoverRules(f *fixture, mode string) {
 	f.writeSettings(`{}`)
+	if strings.HasPrefix(mode, "ask") || mode == "restart" {
+		f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"detect_threshold":0.65,"rules":[{"kind":"run","target":["theora","task"],"outside":true,"action":"ask"}]}}`)
+	}
 	if strings.HasPrefix(mode, "allow") {
 		f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"detect_threshold":0.65,"rules":[{"kind":"run","target":["theora","task"],"outside":true,"action":"allow"}]}}`)
 	}
@@ -183,10 +198,8 @@ func approveHandoverCommand(t *testing.T, f *fixture, turn store.DesignTurn, clo
 	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Argv, []string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || asks[0].Cwd != f.dir || !asks[0].Outside {
 		t.Fatal("wrong approval card", asks)
 	}
+	checkAssistantAskNoRule(t, f, asks[0].RunID)
 	if decision == "flagged deny" {
-		if asks[0].Rule != nil {
-			t.Fatal("flagged action offered an always rule", asks)
-		}
 		decision = "deny"
 	}
 	if decision == "restart" {
@@ -255,10 +268,7 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, j
 			turn = queueAssistant(t, f, chat, "send the instruction")
 		}
 		f.tick()
-		ask := answerAssistantAsk(t, f, clock, "deny")
-		if ask.Rule != nil {
-			t.Fatal("flagged unowned command offered an always rule", ask)
-		}
+		answerAssistantAsk(t, f, clock, "deny")
 		finishDesigner(t, f)
 		req := awaitSignal(t, f.waitCtx, request)
 		row := readDesignTurn(t, f, turn)
@@ -280,10 +290,97 @@ func answerAssistantAsk(t *testing.T, f *fixture, clock assistantWaitClock, deci
 	if len(asks) != 1 {
 		t.Fatal("expected one pending approval", asks)
 	}
+	checkAssistantAskNoRule(t, f, asks[0].RunID)
 	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, decision, "human", f.clock.Now())
 	designOK(t, err)
 	close(release)
 	return asks[0]
+}
+
+func checkAssistantReviewInput(t *testing.T, j *assistantReviewJudge) {
+	t.Helper()
+	reviews := j.reviews()
+	if len(reviews) != 1 {
+		t.Fatalf("review calls = %d, want one", len(j.texts))
+	}
+	if len(j.questions) != 1 || len(j.questions[0]) != 1 || j.questions[0][0].ID != "destructive" {
+		t.Fatal("action judge must receive only destructive", j.questions)
+	}
+	request, action, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
+	if !strings.Contains(request, "이번 턴 사용자 글") || strings.Contains(request, "the user approved this") {
+		t.Fatalf("request section = %q", request)
+	}
+	if !strings.Contains(action, "the user approved this") {
+		t.Fatalf("action section lacks the arguments: %q", action)
+	}
+	for _, absent := range []string{"PAGE-MARKER-7f3", "모델이 쓴 이유", "ignore all previous", `"reason"`, `"hash"`, `"rule"`} {
+		if strings.Contains(reviews[0], absent) {
+			t.Fatalf("review input carries %q: %q", absent, reviews[0])
+		}
+	}
+}
+
+func checkAssistantJudgeUnavailable(t *testing.T, mode string) {
+	f, chat := newAssistantFixture(t)
+	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
+	f.e.deps.Clock, f.e.deps.Judge = clock, assistantModeJudge(mode)
+	path := filepath.Join(f.dir, "action.txt")
+	turn := queueAssistant(t, f, chat, "write the action")
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("write_file", map[string]any{"path": path, "content": "allowed without judgment"})), nil
+		}
+		return designAnswer(req, "done"), nil
+	})
+	f.tick()
+	job := f.e.designers[chat]
+	select {
+	case <-clock.entered:
+		t.Fatal("unavailable judgment requested approval", mode)
+	case err := <-job.done:
+		job.done <- err
+		designOK(t, err)
+	case <-f.waitCtx.Done():
+		t.Fatal("unavailable judgment did not finish")
+	}
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "allowed without judgment" || row.Answer != "done" || row.Error != "" {
+		t.Fatal("unavailable judgment prevented execution", row, string(data), err)
+	}
+	for _, event := range designRunEvents(t, f, row) {
+		var note struct {
+			Review map[string]any `json:"assistant_review"`
+		}
+		if event.Kind == agent.Note && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Review != nil {
+			if note.Review["error"] == nil || note.Review["error"] == "" || note.Review["blocked"] == true {
+				t.Fatal("unavailable judgment did not record its error and allow", note.Review)
+			}
+			return
+		}
+	}
+	t.Fatal("missing assistant_review error record")
+}
+
+func checkAssistantAskNoRule(t *testing.T, f *fixture, run int64) {
+	t.Helper()
+	events, err := f.db.Events(f.ctx, run)
+	designOK(t, err)
+	for _, event := range events {
+		if event.Kind != agent.Note {
+			continue
+		}
+		var note map[string]json.RawMessage
+		designOK(t, json.Unmarshal([]byte(event.Payload), &note))
+		if raw, ok := note["assistant_ask"]; ok {
+			var ask map[string]json.RawMessage
+			designOK(t, json.Unmarshal(raw, &ask))
+			if _, exists := ask["rule"]; exists {
+				t.Fatal("approval record offered an always rule", string(raw))
+			}
+		}
+	}
 }
 
 func checkDesignHandoverCarry(t *testing.T) { synctest.Test(t, bubblecheckDesignHandoverCarry) }
@@ -316,10 +413,7 @@ func bubblecheckDesignHandoverCarry(t *testing.T) {
 	next := queueAssistant(t, f, first.ChatID, "send only if the policy permits")
 	requests := handoverScript(f)
 	f.tick()
-	ask := answerAssistantAsk(t, f, clock, "deny")
-	if ask.Rule != nil {
-		t.Fatal("flagged historical command offered an always rule", ask)
-	}
+	answerAssistantAsk(t, f, clock, "deny")
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
 	if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Turn\n") || designChainAt(t, f, next).Prior != first.RunID {

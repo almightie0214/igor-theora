@@ -112,7 +112,7 @@ assert.equal(answer.url.searchParams.get('project'),'A');
 console.log('PASS '+code+' decision legend/composer hint translate, composer stays available, and selection sends only the original option ID');
 
 // Application-generated text inside data-user approval code is checked separately.
-const asks=['pending','allow','always','deny','expired'].map((status,index)=>({run:42,status,request:{kind:'edit',tool:'edit_file',seq:index+1,at:'2099-01-01T00:00:00Z',path:status==='pending'?'/notes/draft.txt':'/notes/사용자 초안.txt',bytes:42,old:authored[1],new:authored[2],reason:authored[9],outside:true}}));
+const asks=['pending','allow','deny','expired'].map((status,index)=>({run:42,status,request:{kind:'edit',tool:'edit_file',seq:index+1,at:'2099-01-01T00:00:00Z',path:status==='pending'?'/notes/draft.txt':'/notes/사용자 초안.txt',bytes:42,old:authored[1],new:authored[2],reason:authored[9],outside:true}}));
 const assistant=render(V.assistantTurn({id:12,asks,blocked:[{source:'web',text:authored[10]}],undo:['/notes/draft.txt']}));
 translated(assistant);
 const approvalCode=assistant.querySelector('.assistant-ask code').textContent;
@@ -120,7 +120,7 @@ if(english)assert.doesNotMatch(withoutAuthored(approvalCode),hangul);
 assert.match(approvalCode,/사람이 쓴 질문/);assert.match(approvalCode,/agent가 쓴 답/);
 assert.match(assistant.querySelector('.assistant-reason').textContent,/승인 사유 원문/);
 const askStatuses=assistant.querySelectorAll('[data-ask-result]');
-assert.equal(askStatuses.length,4);
+assert.equal(askStatuses.length,3);
 for(const result of askStatuses){
  assert.equal(result.querySelector('[data-user]').textContent,'사용자 초안.txt');
  const copy=result.cloneNode(true);

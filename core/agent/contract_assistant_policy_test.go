@@ -100,6 +100,7 @@ func checkAssistantCommands(t *testing.T) {
 	for _, decision := range []string{"allow", "deny", "expired", "stopped"} {
 		t.Run(decision, func(t *testing.T) {
 			l := newAssistantLoop(t, t.TempDir())
+			l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "run", Target: []string{"theora"}, Action: "ask"}}
 			l.spec.Assistant.ProjectDir = t.TempDir()
 			l.spec.Assistant.TmpDir = t.TempDir()
 			l.spec.Assistant.Executable = "chosen-theora"
@@ -176,8 +177,11 @@ func checkAssistantAskFiles(t *testing.T) {
 			l := newAssistantLoop(t, dir)
 			path := filepath.Join(outside, "file")
 			content := strings.Repeat("가", 2500)
+			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				return map[string]float64{"destructive": .9}, nil
+			}
 			l.spec.Assistant.Ask = func(_ context.Context, ask AssistantAsk) string {
-				if ask.Tool != "write_file" || ask.Exists || !ask.Outside || len([]rune(ask.Preview)) != 2000 || ask.Bytes != len(content) || ask.Rule != nil {
+				if ask.Tool != "write_file" || ask.Exists || !ask.Outside || len([]rune(ask.Preview)) != 2000 || ask.Bytes != len(content) {
 					t.Error(ask)
 				}
 				switch mode {
@@ -476,10 +480,10 @@ func checkAssistantReview(t *testing.T) {
 	t.Run("tainted send reviewed", assistantReviewTaintedSend)
 	t.Run("judge flags", assistantReviewFlags)
 	t.Run("flagged run cancelled", assistantReviewCancelled)
-	t.Run("judge error asks", assistantReviewError)
+	t.Run("judge failure allows", assistantReviewError)
 	t.Run("ruleless run reviewed", assistantReviewRulelessRun)
-	t.Run("memory content detection", assistantReviewMemoryWrites)
-	t.Run("long outside write asks", assistantReviewLongWrite)
+	t.Run("exposed memory writes", assistantReviewMemoryWrites)
+	t.Run("long outside write reviewed", assistantReviewLongWrite)
 	t.Run("preview differs", assistantReviewPreviews)
 }
 
@@ -536,44 +540,70 @@ func assistantReviewTaintedSend(t *testing.T) {
 	if out := awaitSignal(t, calls, "reviewed MCP send"); out != "send" {
 		t.Fatal(out)
 	}
-	if asks != 1 || asked != 0 || len(events.reviews) != 1 || events.reviews[0]["blocked"] != false || events.reviews[0]["off_request"] != .2 {
+	if asks != 1 || asked != 0 || len(events.reviews) != 1 || events.reviews[0]["blocked"] != false || events.reviews[0]["off_request"] != nil {
 		t.Fatal("review", asks, asked, events.reviews)
 	}
 }
 
 func assistantReviewError(t *testing.T) {
 	t.Parallel()
-	l := newAssistantLoop(t, t.TempDir())
-	l.spec.Assistant.Policy.Rules = []AssistantRule{{Kind: "send", Target: []string{"mcp__srv__send"}, Action: "allow"}}
-	events, asked := &assistantEvents{}, 0
-	l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-		return nil, errors.New("judge request failed")
-	}
-	l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "deny" }
-	l.spec.Sink = events.sink
-	l.spec.MCP, _ = assistantSendServer(t)
-	l.tainted = true
-	assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "사용자가 거부했다")
-	if asked != 1 || len(events.reviews) != 1 || events.reviews[0]["error"] != "judge request failed" {
-		t.Fatal(asked, events.reviews)
+	for _, unavailable := range []bool{false, true} {
+		t.Run(fmt.Sprint(unavailable), func(t *testing.T) {
+			l := newAssistantLoop(t, t.TempDir())
+			events, asked := &assistantEvents{}, 0
+			failure := "judge unavailable"
+			if !unavailable {
+				failure = "judge request failed"
+				l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+					return map[string]float64{"destructive": 1}, errors.New(failure)
+				}
+			}
+			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "deny" }
+			l.spec.Sink = events.sink
+			var calls chan string
+			l.spec.MCP, calls = assistantSendServer(t)
+			l.tainted = true
+			assistantTool(t, l, "mcp__srv__send", map[string]any{"text": "hi"}, "external fact")
+			loopEqual(t, awaitSignal(t, calls, "unjudged send"), "send")
+			if asked != 0 || len(events.reviews) != 1 || events.reviews[0]["error"] != failure {
+				t.Fatal(asked, events.reviews)
+			}
+		})
 	}
 }
 
 func assistantReviewLongWrite(t *testing.T) {
 	t.Parallel()
-	for _, size := range []int{2000, 2001} {
-		t.Run(fmt.Sprint(size), func(t *testing.T) {
+	for _, tc := range []struct {
+		tool string
+		size int
+	}{
+		{"write_file", 2000}, {"write_file", 2001},
+		{"edit_file", 1000}, {"edit_file", 1001},
+	} {
+		t.Run(fmt.Sprintf("%s/%d", tc.tool, tc.size), func(t *testing.T) {
 			l := newAssistantLoop(t, t.TempDir())
 			reviews, asked := 0, 0
-			l.spec.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+			path, content := filepath.Join(t.TempDir(), "file"), strings.Repeat("가", tc.size)
+			old := strings.Repeat("나", tc.size)
+			if tc.tool == "edit_file" {
+				assistantDisk(t, path, old)
+			}
+			l.spec.Assistant.Review = func(_ context.Context, ask AssistantAsk) (map[string]float64, error) {
 				reviews++
-				return map[string]float64{"destructive": .1, "off_request": .1}, nil
+				loopEqual(t, ask.Bytes, len(content))
+				if tc.tool == "write_file" {
+					loopEqual(t, ask.Preview, assistantPrefix(content, 2000))
+				} else {
+					loopEqual(t, ask.Old, assistantPrefix(old, 1000))
+					loopEqual(t, ask.New, assistantPrefix(content, 1000))
+				}
+				return map[string]float64{"destructive": .1}, nil
 			}
-			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "allow" }
-			assistantTool(t, l, "write_file", map[string]any{"path": filepath.Join(t.TempDir(), "file"), "content": strings.Repeat("가", size)}, "ok")
-			if reviews != 2001-size || asked != size-2000 {
-				t.Fatal("outside write", reviews, asked)
-			}
+			l.spec.Assistant.Ask = func(context.Context, AssistantAsk) string { asked++; return "deny" }
+			assistantTool(t, l, tc.tool, ruleWriteArgs(tc.tool, path, old, content), "ok")
+			assistantContents(t, path, content)
+			loopEqual(t, []int{reviews, asked}, []int{1, 0})
 		})
 	}
 }
@@ -640,7 +670,7 @@ func checkAssistantMCPSends(t *testing.T, s *MCPSession, entry MCPServer, calls 
 	if len(calls) != 0 {
 		t.Fatal("denied tool called server")
 	}
-	l.spec.Assistant.Policy.Rules[0].Action = "allow"
+	l.spec.Assistant.Policy.Rules[0].Action = "ask"
 	assistantTool(t, l, "mcp__srv__listed", map[string]any{}, "external fact")
 	awaitSignal(t, calls, "approved MCP read")
 	if !l.tainted {
@@ -649,7 +679,7 @@ func checkAssistantMCPSends(t *testing.T, s *MCPSession, entry MCPServer, calls 
 	asked := false
 	l.spec.Assistant.Ask = func(_ context.Context, ask AssistantAsk) string {
 		asked = true
-		if len(calls) != 0 || ask.Rule == nil || ask.Input != `{"text":"[redacted]"}` {
+		if len(calls) != 0 || ask.Input != `{"text":"[redacted]"}` {
 			t.Error("card", ask)
 		}
 		return "allow"

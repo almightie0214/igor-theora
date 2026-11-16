@@ -94,7 +94,8 @@ func checkConsoleChatWriteApproval(t *testing.T, h http.Handler, chat int64, out
 	}
 	ask := asks[0].(map[string]any)
 	request := ask["request"].(map[string]any)
-	if ask["status"] != "pending" || request["path"] != outside || request["rule"] != nil {
+	_, hasRule := request["rule"]
+	if ask["status"] != "pending" || request["path"] != outside || hasRule {
 		t.Fatalf("unexpected flagged approval: %v", ask)
 	}
 	if _, err := os.Stat(outside); !os.IsNotExist(err) {
@@ -197,17 +198,9 @@ func (c chatWriteClock) Wait(ctx context.Context, _ time.Duration) error {
 type chatWriteJudge struct{ texts []string }
 
 func (j *chatWriteJudge) Nouls(_ context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
-	scores := map[string]float64{}
-	review := false
-	for _, q := range questions {
-		scores[q.ID] = 0
-		if q.ID == "destructive" || q.ID == "off_request" {
-			scores[q.ID] = 1
-			review = true
-		}
+	if len(questions) != 1 || questions[0].ID != "destructive" {
+		return nil, codex.Usage{}, fmt.Errorf("unexpected action questions: %+v", questions)
 	}
-	if review {
-		j.texts = append(j.texts, text)
-	}
-	return scores, codex.Usage{}, nil
+	j.texts = append(j.texts, text)
+	return map[string]float64{"destructive": 1}, codex.Usage{}, nil
 }

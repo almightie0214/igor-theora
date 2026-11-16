@@ -785,7 +785,7 @@ func runBufferedToolRefresh(t *testing.T, role, mode string) {
 		}
 	}
 	if role == "designer" {
-		s.Assistant = &Assistant{ProjectDir: s.Worktree, Ask: func(ctx context.Context, _ AssistantAsk) string {
+		s.Assistant = &Assistant{Policy: AssistantPolicy{Rules: []AssistantRule{{Kind: "run", Target: []string{"go", "test"}, Action: "ask"}}}, ProjectDir: s.Worktree, Ask: func(ctx context.Context, _ AssistantAsk) string {
 			waits++
 			waitErr = x.bufferedWait(ctx)
 			return "allow"

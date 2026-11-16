@@ -14,31 +14,23 @@ var (
 )
 
 type AssistantAsk struct {
-	RunID   int64          `json:"-"`
-	Seq     int64          `json:"seq"`
-	At      time.Time      `json:"at"`
-	Kind    string         `json:"kind"`
-	Path    string         `json:"path,omitempty"`
-	Argv    []string       `json:"argv,omitempty"`
-	Cwd     string         `json:"cwd,omitempty"`
-	Outside bool           `json:"outside"`
-	Tool    string         `json:"tool,omitempty"`
-	Exists  bool           `json:"exists"`
-	Hash    string         `json:"hash,omitempty"`
-	Input   string         `json:"input,omitempty"`
-	Preview string         `json:"preview,omitempty"`
-	Old     string         `json:"old,omitempty"`
-	New     string         `json:"new,omitempty"`
-	Bytes   int            `json:"bytes"`
-	Reason  string         `json:"reason"`
-	Rule    *AssistantRule `json:"rule,omitempty"`
-}
-
-type AssistantRule struct {
-	Kind    string   `json:"kind"`
-	Target  []string `json:"target"`
-	Outside bool     `json:"outside"`
-	Action  string   `json:"action"`
+	RunID   int64     `json:"-"`
+	Seq     int64     `json:"seq"`
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	Path    string    `json:"path,omitempty"`
+	Argv    []string  `json:"argv,omitempty"`
+	Cwd     string    `json:"cwd,omitempty"`
+	Outside bool      `json:"outside"`
+	Tool    string    `json:"tool,omitempty"`
+	Exists  bool      `json:"exists"`
+	Hash    string    `json:"hash,omitempty"`
+	Input   string    `json:"input,omitempty"`
+	Preview string    `json:"preview,omitempty"`
+	Old     string    `json:"old,omitempty"`
+	New     string    `json:"new,omitempty"`
+	Bytes   int       `json:"bytes"`
+	Reason  string    `json:"reason"`
 }
 
 const assistantActiveSQL = `SELECT EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id WHERE r.id=? AND r.stage='design' AND r.status='running' AND t.answer IS NULL AND t.error='')`
@@ -78,7 +70,7 @@ func (s *Store) DecideAssistantAsk(ctx context.Context, runID, seq int64, decisi
 	switch by {
 	case "human":
 		switch decision {
-		case "allow", "always", "deny":
+		case "allow", "deny":
 		default:
 			return ask, errors.New("invalid assistant decision")
 		}
@@ -107,9 +99,6 @@ func (s *Store) DecideAssistantAsk(ctx context.Context, runID, seq int64, decisi
 	ask, err = readAssistantAsk(ctx, tx, runID, seq)
 	if err != nil {
 		return ask, err
-	}
-	if decision == "always" && ask.Rule == nil {
-		return ask, errors.New("assistant request has no always rule")
 	}
 	if err = appendNote(ctx, tx, runID, map[string]any{"assistant_decision": map[string]any{"seq": seq, "decision": decision, "by": by}}, now); err != nil {
 		return ask, err

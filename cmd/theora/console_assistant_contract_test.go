@@ -119,7 +119,7 @@ func caseConsoleAssistantDOM(t *testing.T) {
 
 func caseConsoleAssistantDecide(t *testing.T) {
 	testHome(t)
-	for _, decision := range []string{"allow", "deny", "always", "telegram", "timeout", "closed", "run ended", "save error"} {
+	for _, decision := range []string{"allow", "deny", "always", "telegram", "timeout", "closed", "run ended"} {
 		t.Run(decision, func(t *testing.T) {
 			_, s, c, h := assistantConsole(t)
 			at := time.Now()
@@ -128,53 +128,47 @@ func caseConsoleAssistantDecide(t *testing.T) {
 			}
 			chat, turn, run := assistantConsoleAsk(t, s, at)
 			c.now = func() time.Time { return at.Add(time.Second) }
+			wakes := 0
+			c.wakeEngine = func(string, string) { wakes++ }
 			path := settingsFileIn("theora.json")
 			before := mcpBytes(t, path)
-			choice, want := decision, 200
+			choice, want, expected := decision, 200, decision
 			switch decision {
+			case "always":
+				want, expected = 400, ""
 			case "telegram":
 				if _, err := s.DecideAssistantAsk(context.Background(), run, 1, "deny", "human", at); err != nil {
 					t.Fatal(err)
 				}
-				choice, want = "always", 409
+				choice, want, expected = "allow", 409, "deny"
 			case "timeout":
 				c.now = time.Now
-				choice = "allow"
+				choice, expected = "allow", "allow"
 				checkAssistantCardStatus(t, h, chat, "pending")
 			case "closed":
 				_, err := s.DecideAssistantAsk(context.Background(), run, 1, "closed", "engine", at)
 				designOK(t, err)
 				checkAssistantCardStatus(t, h, chat, "expired")
-				choice, want = "always", 410
+				choice, want = "allow", 410
 			case "run ended":
 				assistantFinished(t, s, turn, run)
-				choice, want = "always", 410
-			case "save error":
-				designOK(t, os.WriteFile(path, []byte(`{`), 0600))
-				choice = "always"
+				choice, want, expected = "allow", 410, ""
 			}
 			body := fmt.Sprintf(`{"run":%d,"seq":1,"decision":%q}`, run, choice)
 			out := consolePost(h, "/design/decide", body)
 			designStatus(t, out, want, "")
-			if decision == "save error" {
-				designStatus(t, out, 200, "허용했지만 규칙 저장 실패")
-				return
-			}
-			if decision == "always" {
-				assistantSavedRule(t, path)
-				saved := mcpBytes(t, path)
-				designStatus(t, consolePost(h, "/design/decide", body), 409, "")
-				if !bytes.Equal(saved, mcpBytes(t, path)) {
-					t.Fatal("duplicate saved rule")
-				}
-			} else if !bytes.Equal(before, mcpBytes(t, path)) {
+			if !bytes.Equal(before, mcpBytes(t, path)) {
 				t.Fatal("unexpected config write")
 			}
+			if wakes != map[int]int{200: 1}[want] {
+				t.Fatal("unexpected engine wake count", wakes)
+			}
+			got, err := s.AssistantDecision(context.Background(), run, 1)
+			if err != nil || got != expected {
+				t.Fatal(got, err)
+			}
 			if want == 200 {
-				got, err := s.AssistantDecision(context.Background(), run, 1)
-				if err != nil || got != choice {
-					t.Fatal(got, err)
-				}
+				designStatus(t, consolePost(h, "/design/decide", body), 409, "")
 			}
 		})
 	}
@@ -233,7 +227,7 @@ func assistantConsoleAsk(t *testing.T, s *store.Store, at time.Time) (int64, int
 	if _, err := s.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, run, at); err != nil {
 		t.Fatal(err)
 	}
-	ask := store.AssistantAsk{Seq: 1, At: at, Kind: "run", Argv: []string{"echo", "<img src=x onerror=alert(1)>  two\nlines"}, Cwd: "C:\\work", Outside: true, Reason: "외부 내용\n  확인", Rule: &store.AssistantRule{Kind: "run", Target: []string{"echo"}, Outside: true, Action: "allow"}}
+	ask := store.AssistantAsk{Seq: 1, At: at, Kind: "run", Argv: []string{"echo", "<img src=x onerror=alert(1)>  two\nlines"}, Cwd: "C:\\work", Outside: true, Reason: "외부 내용\n  확인"}
 	assistantNote(t, s, run, map[string]any{"assistant_ask": ask}, at)
 	assistantNote(t, s, run, map[string]any{"assistant_blocked": map[string]any{"source": "<img src=x>", "text": "<script>blocked()</script>\n  original"}}, at)
 	return chat, turn.ID, run
@@ -242,7 +236,7 @@ func assistantConsoleAsk(t *testing.T, s *store.Store, at time.Time) (int64, int
 func assistantDisplayAsks(t *testing.T, s *store.Store, run int64) {
 	at := time.Now()
 	asks := []store.AssistantAsk{
-		{Seq: 2, At: at, Kind: "send", Tool: "mail.send", Input: `{"body":"<img src=x>","token":"[redacted]"}`, Reason: "메일 보내기", Rule: &store.AssistantRule{Kind: "send", Target: []string{"mail.send"}, Action: "allow"}},
+		{Seq: 2, At: at, Kind: "send", Tool: "mail.send", Input: `{"body":"<img src=x>","token":"[redacted]"}`, Reason: "메일 보내기"},
 		{Seq: 3, At: at, Kind: "write", Tool: "edit_file", Exists: true, Path: "C:\\notes\\<draft>.txt", Bytes: 42, Old: "<script>old</script>\n  old", New: "<img src=x>\n  new", Reason: "폴더 밖 파일"},
 		{Seq: 4, At: at.Add(-11 * time.Minute), Kind: "run", Argv: []string{"old-open"}},
 		{Seq: 5, At: at, Kind: "write", Tool: "write_file", Path: "C:\\new.txt", Bytes: 14, Preview: "<b>preview</b>"},
@@ -286,20 +280,6 @@ func assistantNote(t *testing.T, s *store.Store, run int64, note any, at time.Ti
 	raw, err := json.Marshal(note)
 	designOK(t, err)
 	designOK(t, s.AppendEvent(context.Background(), run, "note", string(raw), at))
-}
-
-func assistantSavedRule(t *testing.T, path string) {
-	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
-	designOK(t, err)
-	count := 0
-	for _, r := range cfg.Assistant.Rules {
-		if len(r.Target) > 0 && r.Target[0] == "echo" {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Fatal(cfg.Assistant.Rules)
-	}
 }
 
 func checkAssistantUndoStopping(t *testing.T) {

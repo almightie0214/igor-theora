@@ -189,6 +189,9 @@ func checkReplyAfterCalls(t *testing.T) {
 			s.Role = "designer"
 			s.Assistant = newAssistantLoop(t, folder).spec.Assistant
 			s.Assistant.Tainted, s.Assistant.MemoryDir = true, folder
+			s.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
+				return map[string]float64{"destructive": 1}, nil
+			}
 			asked := 0
 			s.Assistant.Ask = func(context.Context, AssistantAsk) string {
 				asked++

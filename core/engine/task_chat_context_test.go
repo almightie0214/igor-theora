@@ -310,7 +310,7 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 		t.Fatal("wrong memory approval", ask)
 	}
 	flagged := answerAssistantAsk(t, f, clock, "deny")
-	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || flagged.Rule != nil {
+	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "task", "tell", "g1/t1", "fix the cause"}) {
 		t.Fatal("wrong flagged command approval", flagged)
 	}
 	finishDesigner(t, f)
@@ -322,13 +322,15 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 		t.Fatal("unapproved memory was written", err)
 	}
 	reviews := judge.reviews()
-	if len(reviews) != 1 {
-		t.Fatal("Task question tell bypassed the action judge", reviews)
+	if len(reviews) != 2 {
+		t.Fatal("memory write or Task question tell bypassed the action judge", reviews)
 	}
-	user, _, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
-	requireText(t, user, taskContextUser)
-	if strings.Contains(user, "QUESTION-RAW") || strings.Contains(user, "earlier normal") {
-		t.Fatal("question or previous answer entered the current user request", user)
+	for _, review := range reviews {
+		user, _, _ := strings.Cut(review, "\n# 실행하려는 행동")
+		requireText(t, user, taskContextUser)
+		if strings.Contains(user, "QUESTION-RAW") || strings.Contains(user, "earlier normal") {
+			t.Fatal("question or previous answer entered the current user request", user)
+		}
 	}
 	select {
 	case call := <-calls:

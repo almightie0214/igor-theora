@@ -69,7 +69,7 @@ func pcSchemas() []codex.ToolSpec {
 		toolSchema("write_file", "Create or overwrite a text file at an absolute path, subject to engine policy.", "path content", map[string]any{"path": field("string"), "content": field("string"), "reason": field("string")}),
 		toolSchema("edit_file", "Replace old text exactly once at an absolute path, subject to engine policy.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "reason": field("string")}),
 		toolSchema("delete_file", "Delete a regular file, never a directory, subject to engine policy.", "path", map[string]any{"path": field("string"), "reason": field("string")}),
-		toolSchema("run", "Execute argv without a shell, subject to approval. Never recommend always allowing commands that fetch web content.", "argv", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1}, "cwd": field("string"), "outside": field("boolean"), "reason": field("string")}),
+		toolSchema("run", "Execute argv without a shell, subject to engine policy.", "argv", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1}, "cwd": field("string"), "outside": field("boolean"), "reason": field("string")}),
 	}
 }
 

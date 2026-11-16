@@ -239,6 +239,7 @@ func checkCheckpointMemoryAsk(t *testing.T, f *fixture, chat int64) {
 	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "facts.md")
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
 	f.e.deps.Clock = clock
+	f.e.deps.Judge = &assistantReviewJudge{score: .9}
 	turn := queueDesign(t, f, chat, "write a memory")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if len(req.Items) == 1 {

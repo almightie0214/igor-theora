@@ -39,8 +39,6 @@ func DefaultAssistant() *Assistant {
 		Rules: []AssistantRule{
 			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
 			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
-			{Kind: "run", Target: []string{"theora", "task"}, Outside: true, Action: "ask"},
-			{Kind: "run", Target: []string{"theora", "task"}, Outside: false, Action: "ask"},
 		}}
 	// Leaf prefixes leave flags before subcommands, aliases and unlisted operations for review.
 	for _, target := range [][]string{

@@ -13,7 +13,7 @@
   "judge.unused.lessons": "教訓の選択 — スコアなしで頻出する種類から入れます。",
   "judge.unused.relevant_files": "関連ファイル — 候補が20件を超える場合は現在の指摘を優先し、パス順で最大5件を入れます。",
   "judge.unused.memory": "メモリ選択 — 索引のみ入れ、トピック本文は入れません。",
-  "judge.unused.assistant_review": "アシスタント行動の検討 — reviewルールの行動はユーザーの承認を求めます。",
+  "judge.unused.assistant_review": "アシスタント行動の検討 — 判定できない行動はその事実を記録し、承認なしで実行します。",
   "judge.unused.assistant_detect": "アシスタントの注入検知 — パターン検査のみ行います。",
   "judge.unused.uicheck": "画面判定検査 — uicheckはSKIPPEDでスキップします。"
 }

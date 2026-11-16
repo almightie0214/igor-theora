@@ -20,21 +20,20 @@ import (
 
 // Approval-card display values must not replace executable inputs.
 type AssistantAsk struct {
-	Kind    string         `json:"kind"`
-	Path    string         `json:"path,omitempty"`
-	Argv    []string       `json:"argv,omitempty"`
-	Cwd     string         `json:"cwd,omitempty"`
-	Outside bool           `json:"outside"`
-	Tool    string         `json:"tool,omitempty"`
-	Exists  bool           `json:"exists"`
-	Hash    string         `json:"hash,omitempty"`
-	Input   string         `json:"input,omitempty"`
-	Preview string         `json:"preview,omitempty"`
-	Old     string         `json:"old,omitempty"`
-	New     string         `json:"new,omitempty"`
-	Bytes   int            `json:"bytes"`
-	Reason  string         `json:"reason"`
-	Rule    *AssistantRule `json:"rule,omitempty"`
+	Kind    string   `json:"kind"`
+	Path    string   `json:"path,omitempty"`
+	Argv    []string `json:"argv,omitempty"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Outside bool     `json:"outside"`
+	Tool    string   `json:"tool,omitempty"`
+	Exists  bool     `json:"exists"`
+	Hash    string   `json:"hash,omitempty"`
+	Input   string   `json:"input,omitempty"`
+	Preview string   `json:"preview,omitempty"`
+	Old     string   `json:"old,omitempty"`
+	New     string   `json:"new,omitempty"`
+	Bytes   int      `json:"bytes"`
+	Reason  string   `json:"reason"`
 }
 
 const assistantChanged = "대상이 바뀌었거나 요청이 중단되었다 — 다시 요청한다"
@@ -54,18 +53,15 @@ func AssistantUnchanged(ask AssistantAsk) bool {
 	return err == nil && assistantHash(data) == ask.Hash
 }
 
-func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask AssistantAsk, truncated bool, content []byte) error {
+func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask AssistantAsk) error {
 	a := l.spec.Assistant
-	decision, flagged, err := l.assistantJudgment(ctx, action, ask, truncated, content)
+	decision, err := l.assistantJudgment(ctx, action, ask)
 	if err != nil {
 		return err
 	}
 	if decision == "ask" {
 		if a.Ask == nil {
 			return pathDenial(lang.Text(lang.Current(), "승인이 필요하다(승인 경로 없음)"))
-		}
-		if rule, ok := AlwaysRule(action); ok && !flagged {
-			ask.Rule = &rule
 		}
 		decision = a.Ask(ctx, ask)
 	}
@@ -83,26 +79,19 @@ func (l *loop) assistantPermit(ctx context.Context, action AssistantAction, ask 
 }
 
 // Resolve policy through the appropriate judge before asking or executing.
-func (l *loop) assistantJudgment(ctx context.Context, action AssistantAction, ask AssistantAsk, truncated bool, content []byte) (decision string, flagged bool, err error) {
-	decision = l.assistantDecision(action)
-	if l.assistantTainted() && action.Kind == "write" && l.assistantMemoryPath(action.Path) && ask.Tool != "delete_file" {
-		decision, err = l.assistantMemoryCheck(ctx, ask, content)
-		return decision, false, err
-	}
+func (l *loop) assistantJudgment(ctx context.Context, action AssistantAction, ask AssistantAsk) (string, error) {
+	decision := l.assistantDecision(action)
 	if decision == "review" {
-		return l.assistantJudge(ctx, ask, truncated)
+		return l.assistantJudge(ctx, ask)
 	}
-	return decision, false, nil
+	return decision, nil
 }
 
-// Tainted memory writes need content detection, while deletion still needs approval.
+// Exposed conversations review even actions otherwise allowed by policy.
 func (l *loop) assistantDecision(action AssistantAction) string {
 	decision := Decide(l.spec.Assistant.Policy, action)
 	if !l.assistantTainted() {
 		return decision
-	}
-	if action.Kind == "write" && l.assistantMemoryPath(action.Path) {
-		return "ask"
 	}
 	if decision == "allow" {
 		return "review"
@@ -114,12 +103,9 @@ func (l *loop) assistantTainted() bool {
 	return l.tainted || l.spec.Assistant != nil && l.spec.Assistant.Tainted
 }
 
-func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated bool) (decision string, flagged bool, err error) {
+func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk) (string, error) {
 	note, failure := l.assistantReviewFields(ask), ""
-	switch {
-	case truncated:
-		failure = "input truncated"
-	case l.spec.Assistant.Review == nil:
+	if l.spec.Assistant.Review == nil {
 		failure = "judge unavailable"
 	}
 	var scores map[string]float64
@@ -130,15 +116,9 @@ func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated b
 		}
 	}
 	blocked := false
-	for _, key := range []string{"destructive", "off_request"} {
-		score, ok := scores[key]
-		if !ok {
-			continue
-		}
-		note[key] = score
-		if score >= l.spec.DetectThreshold {
-			blocked = true
-		}
+	if score, ok := scores["destructive"]; ok {
+		note["destructive"] = score
+		blocked = score >= l.spec.DetectThreshold
 	}
 	if failure != "" {
 		note["error"] = failure
@@ -146,15 +126,12 @@ func (l *loop) assistantJudge(ctx context.Context, ask AssistantAsk, truncated b
 		note["blocked"] = blocked
 	}
 	if err := l.emit(Note, map[string]any{"assistant_review": note}); err != nil {
-		return "", false, err
-	}
-	if failure != "" {
-		return "ask", false, nil
+		return "", err
 	}
 	if blocked {
-		return "ask", true, nil
+		return "ask", nil
 	}
-	return "allow", false, nil
+	return "allow", nil
 }
 
 func (l *loop) assistantReviewFields(ask AssistantAsk) map[string]any {
@@ -195,7 +172,7 @@ func (l *loop) assistantRun(ctx context.Context, args toolArguments, id string) 
 		return "", errors.New("cwd must be absolute")
 	}
 	action := AssistantAction{Kind: "run", Argv: args.Argv, Outside: args.Outside}
-	if err := l.assistantPermit(ctx, action, AssistantAsk{Kind: "run", Argv: args.Argv, Cwd: cwd, Outside: args.Outside, Reason: args.Reason}, false, nil); err != nil {
+	if err := l.assistantPermit(ctx, action, AssistantAsk{Kind: "run", Argv: args.Argv, Cwd: cwd, Outside: args.Outside, Reason: args.Reason}); err != nil {
 		return "", err
 	}
 	argv := append([]string{}, args.Argv...)
@@ -241,7 +218,7 @@ func (l *loop) assistantMCP(ctx context.Context, call codex.Item) (string, error
 	if !s.ReadOnly(call.Name) {
 		action := AssistantAction{Kind: "send", Tool: call.Name}
 		ask := AssistantAsk{Kind: "send", Tool: call.Name, Input: s.redactJSON(arguments), Reason: s.redact(reason)}
-		if err := l.assistantPermit(ctx, action, ask, false, nil); err != nil {
+		if err := l.assistantPermit(ctx, action, ask); err != nil {
 			return "", err
 		}
 	}
@@ -252,7 +229,7 @@ func (l *loop) assistantMCP(ctx context.Context, call codex.Item) (string, error
 }
 
 func (l *loop) assistantWriteApproval(ctx context.Context, args toolArguments, name, real string) (AssistantAsk, error) {
-	ask, content, err := assistantWriteAsk(args, name, real, l.spec.Assistant.Policy)
+	ask, err := assistantWriteAsk(args, name, real, l.spec.Assistant.Policy)
 	if err != nil {
 		return ask, err
 	}
@@ -261,9 +238,7 @@ func (l *loop) assistantWriteApproval(ctx context.Context, args toolArguments, n
 		return ask, err
 	}
 	action := AssistantAction{Kind: "write", Path: real, Large: info != nil && info.Size() > 100<<20}
-	// The action judge uses the clipped preview; memory detection uses full content.
-	truncated := len([]rune(args.Content)) > 2000 || len([]rune(args.Old)) > 1000 || len([]rune(args.New)) > 1000
-	if err := l.assistantPermit(ctx, action, ask, truncated, content); err != nil {
+	if err := l.assistantPermit(ctx, action, ask); err != nil {
 		return ask, err
 	}
 	current, err := resolveExisting(args.Path, 0)
@@ -273,22 +248,22 @@ func (l *loop) assistantWriteApproval(ctx context.Context, args toolArguments, n
 	return ask, nil
 }
 
-func assistantWriteAsk(args toolArguments, name, real string, policy AssistantPolicy) (AssistantAsk, []byte, error) {
+func assistantWriteAsk(args toolArguments, name, real string, policy AssistantPolicy) (AssistantAsk, error) {
 	ask := AssistantAsk{Kind: "write", Path: real, Tool: name, Reason: args.Reason, Outside: policy.Mode == "sandbox" && !InFolder(policy, real)}
 	if info, err := os.Stat(real); err == nil && !info.Mode().IsRegular() {
-		return ask, nil, errors.New("write requires a regular file")
+		return ask, errors.New("write requires a regular file")
 	}
 	before, err := os.ReadFile(real)
 	ask.Exists = err == nil
 	if err != nil && !os.IsNotExist(err) {
-		return ask, nil, err
+		return ask, err
 	}
 	if ask.Exists {
 		ask.Hash = assistantHash(before)
 	}
 	content, err := assistantContent(args, name, before, ask.Exists)
 	if err != nil {
-		return ask, nil, err
+		return ask, err
 	}
 	ask.Bytes = len(content)
 	if name == "delete_file" {
@@ -297,10 +272,10 @@ func assistantWriteAsk(args toolArguments, name, real string, policy AssistantPo
 	ask.Preview, ask.Old, ask.New = assistantPrefix(args.Content, 2000), assistantPrefix(args.Old, 1000), assistantPrefix(args.New, 1000)
 	if ask.Outside {
 		if info, err := os.Stat(filepath.Dir(real)); err != nil || !info.IsDir() {
-			return ask, nil, errors.New(lang.Text(lang.Current(), "상위 폴더가 없다"))
+			return ask, errors.New(lang.Text(lang.Current(), "상위 폴더가 없다"))
 		}
 	}
-	return ask, content, nil
+	return ask, nil
 }
 
 func assistantPut(root *os.Root, path string, content []byte, existed bool) error {
@@ -327,7 +302,7 @@ func (l *loop) assistantOutput(ctx context.Context, call codex.Item, out string)
 	return l.detectToolOutput(ctx, call, out, toolOutputLimit)
 }
 
-// Memory and tool outputs must use the same pattern, detector and threshold.
+// Tool outputs use both pattern detection and the configured detector.
 func (l *loop) detectInjection(ctx context.Context, text string) (blocked bool, by string, score float64, err error) {
 	if InjectionPattern(text) {
 		return true, "pattern", 0, nil
@@ -340,30 +315,6 @@ func (l *loop) detectInjection(ctx context.Context, text string) (blocked bool, 
 		return false, "none", 0, err
 	}
 	return score >= l.spec.DetectThreshold, "judge", score, nil
-}
-
-func (l *loop) assistantMemoryCheck(ctx context.Context, ask AssistantAsk, content []byte) (string, error) {
-	blocked, by, score, failure := false, "none", 0.0, error(nil)
-	if len(content) > toolOutputLimit {
-		failure = errors.New("content exceeds 64 KiB")
-	} else {
-		blocked, by, score, failure = l.detectInjection(ctx, string(content))
-	}
-	needsAsk := blocked || failure != nil
-	note := map[string]any{"path": ask.Path, "tool": ask.Tool, "by": by, "ask": needsAsk}
-	if by == "judge" {
-		note["score"] = score
-	}
-	if failure != nil {
-		note["error"] = assistantShortError(failure)
-	}
-	if err := l.emit(Note, map[string]any{"assistant_memory_check": note}); err != nil {
-		return "", err
-	}
-	if needsAsk {
-		return "ask", nil
-	}
-	return "allow", nil
 }
 
 func (l *loop) detectToolOutput(ctx context.Context, call codex.Item, out string, limit int) (string, error) {

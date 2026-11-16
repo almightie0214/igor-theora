@@ -13,7 +13,7 @@
   "judge.unused.lessons": "經驗選擇 — 不評分，按常見類型加入。",
   "judge.unused.relevant_files": "相關檔案 — 候選超過20個時優先目前問題檔案，再按路徑順序加入最多5個。",
   "judge.unused.memory": "記憶選擇 — 僅加入索引，不加入主題內文。",
-  "judge.unused.assistant_review": "助理行為審查 — review規則的行為需要使用者核准。",
+  "judge.unused.assistant_review": "助理行為審查 — 無法判定的行為會記錄這一事實，並無需核准直接執行。",
   "judge.unused.assistant_detect": "助理注入偵測 — 僅使用模式檢查。",
   "judge.unused.uicheck": "畫面判定檢查 — uicheck以SKIPPED略過。"
 }

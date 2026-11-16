@@ -540,7 +540,7 @@ func seedDesignRelated(t *testing.T, f *fixture, candidate string) {
 	g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
 	designOK(t, err)
 	designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
-	selectExecution(t, f, "task", "stop", candidate+"/build")
+	selectExecution(t, f, "project", "stop", "")
 }
 
 func designWorkSnapshot(t *testing.T, f *fixture) string {

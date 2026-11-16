@@ -219,10 +219,12 @@ func checkDesignExposedTurn(t *testing.T, mode string) {
 		t.Fatal("low-score memory write and edit did not run", string(data), err)
 	}
 	reviews := judge.reviews()
-	if len(reviews) != 1 {
-		t.Fatal("allowed send was not rejudged", reviews)
+	if len(reviews) != 3 {
+		t.Fatal("exposed memory write, edit and allowed send must all be judged", reviews)
 	}
-	requireText(t, reviews[0], "save a memory and send the answer", "answer to send")
+	requireText(t, reviews[0], "save a memory and send the answer", "saved memory")
+	requireText(t, reviews[1], "save a memory and send the answer", `"old":"saved"`, `"new":"checked"`)
+	requireText(t, reviews[2], "save a memory and send the answer", "answer to send")
 	if calls := peer.called(); len(calls) == 0 || calls[len(calls)-1] != "mail_send" {
 		t.Fatal("rejudged send did not reach MCP", calls)
 	}

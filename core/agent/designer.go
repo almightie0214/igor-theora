@@ -180,7 +180,7 @@ func (l *loop) forwardChat(ctx context.Context, call codex.Item) (string, error)
 	}
 	action := AssistantAction{Kind: "send", Tool: "forward_chat"}
 	ask := AssistantAsk{Kind: "send", Tool: "forward_chat", Input: string(input), Reason: args.Reason}
-	if err := l.assistantPermit(ctx, action, ask, len([]rune(args.Text)) > 2000, nil); err != nil {
+	if err := l.assistantPermit(ctx, action, ask); err != nil {
 		return "", err
 	}
 	return l.spec.Design.ForwardChat(args.Project, args.Text)

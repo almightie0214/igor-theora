@@ -23,7 +23,7 @@ export function confirmAssistantUndo(turn,button,action,refresh) {
 export function assistantTurn(turn) {
  const code=value=>`<div class="source-box"><button type="button" class="icon-btn source-copy" aria-label="${esc(t('원문 복사'))}">${icons.copy}</button><pre class="source-text"><code data-user>${esc(value)}</code></pre></div>`;
  const json=value=>JSON.stringify(value,null,2);
- const labels={allow:t('이번 승인'),always:t('항상 허용'),deny:t('거부'),expired:t('만료 · 실행하지 않음')};
+ const labels={allow:t('이번 승인'),deny:t('거부'),expired:t('만료 · 실행하지 않음')};
  const asks=(turn.asks||[]).map(({run,request:a,status})=>{
   const kind=a.kind==='run'?t('명령'):a.kind==='send'?'MCP':a.tool==='edit_file'?t('고치기'):a.tool==='delete_file'?t('지우기'):a.exists?t('덮어쓰기'):t('만들기');
   if(status!=='pending'){
@@ -31,7 +31,7 @@ export function assistantTurn(turn) {
    return `<p data-ask-result>${esc(kind)} · <span data-user>${esc(target)}</span> · ${esc(labels[status]||status)}</p>`;
   }
   const input=a.kind==='run'?`argv ${json(a.argv)}\ncwd ${a.cwd||''}\noutside ${a.outside}`:a.kind==='send'?`${a.tool}\n${a.input}`:`${kind}\n${a.path}\n${t('{0} 바이트',a.bytes)}\n${a.tool==='edit_file'?`old:\n${a.old??''}\nnew:\n${a.new??''}`:a.preview||''}`;
-  return `<section class="assistant-ask" data-ask-run="${run}" data-ask-seq="${a.seq}"><h3>🔐 ${t('승인 요청')}</h3><p>${kind}${a.outside?' · '+t('샌드박스 밖'):''}</p>${code(input)}<p data-user class="assistant-reason">${esc(a.reason)}</p>${a.rule?`<p>${t('항상 허용 규칙')}</p>${code(json(a.rule))}`:''}${a.kind==='run'?`<p>${t('웹에서 내용을 받는 명령(curl 등)은 항상 허용하지 마세요.')}</p>`:''}<div class="assistant-actions">${['allow',...(a.rule?['always']:[]),'deny'].map(d=>smallButton(d==='allow'?t('승인'):d==='always'?t('항상 허용'):t('거부'),`data-assistant-decision="${d}"`)).join('')}</div><p class="error-text" role="status"></p></section>`;
+  return `<section class="assistant-ask" data-ask-run="${run}" data-ask-seq="${a.seq}"><h3>🔐 ${t('승인 요청')}</h3><p>${kind}${a.outside?' · '+t('샌드박스 밖'):''}</p>${code(input)}<p data-user class="assistant-reason">${esc(a.reason)}</p><div class="assistant-actions">${['allow','deny'].map(d=>smallButton(d==='allow'?t('승인'):t('거부'),`data-assistant-decision="${d}"`)).join('')}</div><p class="error-text" role="status"></p></section>`;
  }).join('');
  const blocked=(turn.blocked||[]).map(b=>`<details class="assistant-blocked"><summary>⚠ ${t('주입 의심 표시:')} <span data-user>${esc(b.source)}</span></summary>${code(b.text)}</details>`).join('');
  return asks+blocked+(turn.undo?.length?smallButton(t('되돌리기'),`data-assistant-undo="${turn.id}"`):'')+(turn.undo_result?`<p data-user class="assistant-result">${esc(turn.undo_result)}</p>`:'');

@@ -132,7 +132,12 @@ assert.equal(activity(),'시작하는 중','empty snapshot retained old commenta
 console.log('PASS stream progress: thinking header and latest last line, commentary excluded from reply preview, reset fallback, stale seq ignored, reply whitespace/limit, snapshot and empty snapshot');
 assert.ok(card);assert.match(card.textContent,/승인 요청/);assert.match(card.textContent,/샌드박스 밖/);
 assert.match(card.querySelector('code').textContent,/"echo"/);assert.match(card.querySelector('code').textContent,/<img src=x onerror=alert\(1\)>  two/);
-assert.match(card.querySelector('code').textContent,/cwd C:\\work/);assert.match(card.textContent,/항상 허용 규칙/);
+assert.match(card.querySelector('code').textContent,/cwd C:\\work/);
+for(const approval of document.querySelectorAll('.assistant-ask')){
+ assert.deepEqual(approval.querySelectorAll('[data-assistant-decision]').map(button=>[button.dataset.assistantDecision,button.textContent]),[['allow','승인'],['deny','거부']]);
+ assert.doesNotMatch(approval.textContent,/항상 허용|curl/);
+ assert.equal(approval.querySelectorAll('code').length,1,'approval must show only its action, not a rule');
+}
 assert.equal(card.querySelector('img,script,[onerror]'),null);
 const blocked=document.querySelector('.assistant-blocked');
 assert.ok(blocked);assert.equal(blocked.hasAttribute('open'),false);
@@ -164,15 +169,16 @@ await frame('log',note);await flush();assert.equal(readCount(),beforeEvents+1,'d
 const progressTimers=[...timers.values()].filter(timer=>timer.ms===1000);assert.ok(progressTimers.length);
 for(let i=0;i<3;i++)for(const timer of progressTimers)timer.fn();
 card=askCard(1);
-card.querySelector('[data-assistant-decision="always"]').click();
+card.querySelector('[data-assistant-decision="allow"]').click();
 await waitFor(()=>!askCard(1));
 for(const [seq,decision] of [[2,'deny'],[3,'allow'],[4,'allow'],[5,'allow'],[6,'deny'],[8,'allow']]) {
  askCard(seq).querySelector(`[data-assistant-decision="${decision}"]`).click();await waitFor(()=>!askCard(seq));
  assert.ok(calls.some(c=>c.path==='/design/decide'&&c.body.seq===seq&&c.body.decision===decision));
 }
 assert.equal(document.querySelector('.assistant-ask'),null);
-assert.deepEqual(calls.find(c=>c.path==='/design/decide'),{path:'/design/decide',method:'POST',body:{run:runID,seq,decision:'always'}});
-assert.match($('content').textContent,/항상 허용/);
+assert.deepEqual(calls.find(c=>c.path==='/design/decide'),{path:'/design/decide',method:'POST',body:{run:runID,seq,decision:'allow'}});
+assert.doesNotMatch($('content').textContent,/항상 허용/);
+assert.match($('content').textContent,/이번 승인/);
 let undo=document.querySelector('[data-assistant-undo]');assert.ok(undo);
 await flush();
 const turn=Number(undo.dataset.assistantUndo),before=calls.filter(c=>c.method==='POST').length;
@@ -196,7 +202,7 @@ $('design-stop').click();await waitFor(()=>calls.some(c=>c.path==='/design/stop'
 assert.deepEqual(calls.find(c=>c.path==='/design/stop').body,{chat,turn:streamTurn});
 assert.equal(run('location.pathname'),'/design/1');
 assert.equal(run('assistantUnexpected.length'),0,'assistant control reached the generic write dispatcher');
-console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, scoped note refresh and dedup, allow/deny/always POST/result, blocked text, undo confirmation/cancel/POST/result');
+console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, scoped note refresh and dedup, allow/deny POST/result, blocked text, undo confirmation/cancel/POST/result');
 
 assert.equal(run('assistantSettingsReads'),1,'assistant refresh re-read settings');
 console.log('PASS assistant uses one saved settings read and zero live model-list reads');

@@ -1479,10 +1479,10 @@ test('bubble copy reads owned bodies at click time and keeps independent actions
  } finally {window.matchMedia=priorMedia;root.replaceChildren();records.clear();location.pathname='/design/7';location.search='';}
 });
 
-test('processed approvals name their operation, authored target and decision',()=>{
+test('approvals offer allow and deny, then name their operation, authored target and decision',()=>{
  const cases=[
   [{kind:'write',tool:'write_file',path:'/notes/새 메모.md',exists:false},'allow','만들기','새 메모.md','이번 승인'],
-  [{kind:'write',tool:'write_file',path:'C:\\notes\\MEMORY.md',exists:true},'always','덮어쓰기','MEMORY.md','항상 허용'],
+  [{kind:'write',tool:'write_file',path:'C:\\notes\\MEMORY.md',exists:true},'allow','덮어쓰기','MEMORY.md','이번 승인'],
   [{kind:'write',tool:'edit_file',path:'/notes/MEMORY.md',exists:true},'allow','고치기','MEMORY.md','이번 승인'],
   [{kind:'write',tool:'delete_file',path:'C:\\notes\\old.md',exists:true},'deny','지우기','old.md','거부'],
   [{kind:'run',argv:['git','show','HEAD:private.md']},'expired','명령','git show','만료 · 실행하지 않음'],
@@ -1491,7 +1491,12 @@ test('processed approvals name their operation, authored target and decision',()
   [{kind:'send',tool:'forward_chat',input:'not the target'},'allow','MCP','forward_chat','이번 승인']
  ];
  for(const [request,status,kind,target,decision] of cases){
-  const section=document.createElement('div');section.innerHTML=V.assistantTurn({asks:[{run:700,request:{seq:1,...request},status}]});
+  const section=document.createElement('div');
+  section.innerHTML=V.assistantTurn({asks:[{run:700,request:{seq:1,reason:'파괴적인 행동',...request},status:'pending'}]});
+  assert.deepEqual(section.querySelectorAll('[data-assistant-decision]').map(button=>[button.dataset.assistantDecision,button.textContent]),[['allow','승인'],['deny','거부']]);
+  assert.doesNotMatch(section.textContent,/항상 허용|curl/);
+  assert.equal(section.querySelectorAll('code').length,1);
+  section.innerHTML=V.assistantTurn({asks:[{run:700,request:{seq:1,...request},status}]});
   const results=section.querySelectorAll('[data-ask-result]');assert.equal(results.length,1);
   assert.equal(results[0].tagName,'p');assert.equal(results[0].textContent,`${kind} · ${target} · ${decision}`);
   assert.equal(results[0].querySelector('[data-user]').textContent,target);
