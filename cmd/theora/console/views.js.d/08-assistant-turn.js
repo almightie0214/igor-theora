@@ -20,7 +20,7 @@ export function confirmAssistantUndo(turn,button,action,refresh) {
  };
  dialog.showModal();
 }
-export function assistantTurn(turn) {
+export function assistantApprovals(turn) {
  const code=value=>`<div class="source-box"><button type="button" class="icon-btn source-copy" aria-label="${esc(t('원문 복사'))}">${icons.copy}</button><pre class="source-text"><code data-user>${esc(value)}</code></pre></div>`;
  const json=value=>JSON.stringify(value,null,2);
  const labels={allow:t('이번 승인'),deny:t('거부'),expired:t('만료 · 실행하지 않음')};
@@ -34,7 +34,10 @@ export function assistantTurn(turn) {
   return `<section class="assistant-ask" data-ask-run="${run}" data-ask-seq="${a.seq}"><h3>🔐 ${t('승인 요청')}</h3><p>${kind}${a.outside?' · '+t('샌드박스 밖'):''}</p>${code(input)}<p data-user class="assistant-reason">${esc(a.reason)}</p><div class="assistant-actions">${['allow','deny'].map(d=>smallButton(d==='allow'?t('승인'):t('거부'),`data-assistant-decision="${d}"`)).join('')}</div><p class="error-text" role="status"></p></section>`;
  }).join('');
  const blocked=(turn.blocked||[]).map(b=>`<details class="assistant-blocked"><summary>⚠ ${t('주입 의심 표시:')} <span data-user>${esc(b.source)}</span></summary>${code(b.text)}</details>`).join('');
- return asks+blocked+(turn.undo?.length?smallButton(t('되돌리기'),`data-assistant-undo="${turn.id}"`):'')+(turn.undo_result?`<p data-user class="assistant-result">${esc(turn.undo_result)}</p>`:'');
+ return asks+blocked;
+}
+export function assistantUndo(turn) {
+ return (turn.undo?.length?smallButton(t('되돌리기'),`data-assistant-undo="${turn.id}"`):'')+(turn.undo_result?`<p data-user class="assistant-result">${esc(turn.undo_result)}</p>`:'');
 }
 
 export function projectMenu(p) {

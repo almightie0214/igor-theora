@@ -345,8 +345,9 @@ test('bubbles keep time, metadata, work and decision selection through updates',
   assert.ok(bubble.classList.contains('theirs'));assert.match(bubble.textContent,/저장 답/);
   assert.equal(button().querySelector('time').getAttribute('datetime'),room.turns[0].answered_at);
   assert.equal(button().getAttribute('aria-expanded'),'false');assert.equal(meta().querySelector('[data-fold-content]').hidden,true);
-  assert.ok(work.nextElementSibling===bubble,'the work line must precede the answer bubble');assert.equal(work.classList.contains('design-turn-card'),false,'the work line must not be a bordered card');assert.deepEqual(logReads,['/api/log/theora-designer/designer?run=701&after=0'],'only the running turn read its log on entry');
-  assert.equal(bubble.nextElementSibling.className,'assistant-ask');assert.equal(bubble.nextElementSibling.nextElementSibling.dataset.choice,'70');
+  assert.ok(work.nextElementSibling===answer(70).querySelector('.assistant-ask'),'the approval card must follow the work line');
+  assert.ok(work.nextElementSibling.nextElementSibling===bubble,'the answer bubble must follow approval history');assert.equal(work.classList.contains('design-turn-card'),false,'the work line must not be a bordered card');assert.deepEqual(logReads,['/api/log/theora-designer/designer?run=701&after=0'],'only the running turn read its log on entry');
+  assert.equal(bubble.nextElementSibling.dataset.choice,'70');
   const head=work.querySelector('.design-progress-head'),arrow=head.querySelector('.design-progress-arrow');
   assert.equal(head.children.filter(n=>n.tagName!=='#text').at(-1),arrow);assert.ok(arrow.classList.contains('folded'));
   head.click();assert.equal(head.getAttribute('aria-expanded'),'true');assert.equal(arrow.classList.contains('folded'),false);assert.equal(work.querySelector('.design-progress-log').hidden,false);
@@ -1124,7 +1125,7 @@ test('request bubbles own sending, uncertainty, rejection and drafts across cont
   const s=await setup(),composer=input(),fileInput=document.getElementById('design-file-input');
   const controls=['design-model','design-attach','design-edit-cancel','design-action','design-context-read','design-send','design-stop'].map(id=>[id,document.getElementById(id)]);
   const kept=()=>{assert.equal(input(),composer);assert.equal(document.getElementById('design-file-input'),fileInput);for(const [id,node] of controls)assert.equal(document.getElementById(id),node);assert.ok(composer.isConnected);};
-  type(' \n');await button().onclick();assert.deepEqual(s.writes,[]);assert.equal(composer.value,' \n');assert.equal(button().hidden,true);
+  type(' \n');await button().onclick();assert.deepEqual(s.writes,[]);assert.equal(composer.value,' \n');assert.equal(button().hidden,false);assert.equal(button().disabled,true);
   type('');await s.attach();assert.equal(composer.value,'');
   for(const value of [' \n', '  본문\n다음 줄  ', '']){
    type(value);composer.setSelectionRange(0,value.length,'backward');composer.focus();
@@ -1492,11 +1493,11 @@ test('approvals offer allow and deny, then name their operation, authored target
  ];
  for(const [request,status,kind,target,decision] of cases){
   const section=document.createElement('div');
-  section.innerHTML=V.assistantTurn({asks:[{run:700,request:{seq:1,reason:'파괴적인 행동',...request},status:'pending'}]});
+  section.innerHTML=V.assistantApprovals({asks:[{run:700,request:{seq:1,reason:'파괴적인 행동',...request},status:'pending'}]});
   assert.deepEqual(section.querySelectorAll('[data-assistant-decision]').map(button=>[button.dataset.assistantDecision,button.textContent]),[['allow','승인'],['deny','거부']]);
   assert.doesNotMatch(section.textContent,/항상 허용|curl/);
   assert.equal(section.querySelectorAll('code').length,1);
-  section.innerHTML=V.assistantTurn({asks:[{run:700,request:{seq:1,...request},status}]});
+  section.innerHTML=V.assistantApprovals({asks:[{run:700,request:{seq:1,...request},status}]});
   const results=section.querySelectorAll('[data-ask-result]');assert.equal(results.length,1);
   assert.equal(results[0].tagName,'p');assert.equal(results[0].textContent,`${kind} · ${target} · ${decision}`);
   assert.equal(results[0].querySelector('[data-user]').textContent,target);

@@ -37,7 +37,13 @@ run('globalThis').assistantNetwork=async(path,options={})=>{
  const url=new URL(path,process.argv[2]);
  calls.push({path:url.pathname,method:options.method||'GET',...(options.body?{body:JSON.parse(options.body)}:{})});
  const reply=await fetch(url,{...options,headers:{...options.headers,Origin:'http://localhost:1234'}}),text=await reply.text();
- return {ok:reply.ok,status:reply.status,text:async()=>text,json:async()=>JSON.parse(text)};
+ // Add a stopped-turn fixture without changing the server's active run or undo state.
+ const value=JSON.parse(text);
+ if(url.pathname==='/api/design/1'){
+  const finished=value.turns.find(turn=>turn.answer);
+  if(finished)value.turns.splice(value.turns.indexOf(finished)+1,0,{...finished,id:900001,answer:'',error:'사용자가 생성을 정지했습니다.',undo:[],blocked:[],asks:finished.asks.map(ask=>({...ask,status:'expired'}))});
+ }
+ return {ok:reply.ok,status:reply.status,text:async()=>text,json:async()=>value};
 };
 run(`
  const assistantBaseFetch=fetch,assistantUnexpected=[];let assistantSettingsReads=0;
@@ -78,7 +84,28 @@ const answerHeads=document.querySelectorAll('.design-heading .assistant-answer-h
 assert.ok(answerHeads.length>=1);
 for(const head of answerHeads){assert.equal(head.querySelector('[data-user]').textContent,'Theora');assert.equal(head.getAttribute('aria-label'),'Theora');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
 for(const answer of document.querySelectorAll('.design-answer'))assert.ok(answer.querySelector('.assistant-photo svg'),'the answer column keeps the shared profile icon');
+function approvalOrder(column,ending) {
+ const children=[...column.children],work=column.querySelector('[data-progress]');
+ const records=column.querySelectorAll('.assistant-ask,[data-ask-result],.assistant-blocked');
+ assert.ok(work);assert.ok(records.length);
+ for(const record of records){
+  assert.equal(record.parentElement,column,'approval record must remain a direct child');
+  assert.ok(children.indexOf(work)<children.indexOf(record),'approval must follow work');
+  if(ending)assert.ok(children.indexOf(record)<children.indexOf(ending),'approval must precede the answer/error');
+ }
+ return records.at(-1);
+}
+const finishedColumn=document.querySelector('[data-assistant-undo]').closest('.design-answer-column');
+const finishedBubble=finishedColumn.querySelector('.design-bubble.theirs');
+assert.ok(finishedBubble);assert.ok(finishedColumn.querySelector('[data-ask-result]'));assert.ok(finishedColumn.querySelector('.assistant-blocked'));
+approvalOrder(finishedColumn,finishedBubble);
+assert.ok([...finishedColumn.children].indexOf(finishedBubble)<[...finishedColumn.children].indexOf(finishedColumn.querySelector('[data-assistant-undo]')),'undo must follow the answer');
+const stoppedColumn=document.querySelector('[data-thread-turn="900001"] .design-answer-column');
+assert.match(stoppedColumn.querySelector('[data-ask-result]').textContent,/만료 · 실행하지 않음/);
+assert.equal(stoppedColumn.querySelector('.design-bubble.theirs .error-text').textContent,'사용자가 생성을 정지했습니다.');
+approvalOrder(stoppedColumn,stoppedColumn.querySelector('.design-bubble.theirs'));
 let card=document.querySelector('.assistant-ask');
+approvalOrder(card.closest('.design-answer-column'));
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
 const streamURL=new URL(source.path,'http://fixture.invalid'),chat=Number(streamURL.pathname.split('/').at(-1)),streamTurn=Number(streamURL.searchParams.get('turn')),streamRun=Number(streamURL.searchParams.get('run'));
 assert.equal($('design-model').value,'codex:first','empty room must use first reviewer');
@@ -93,6 +120,8 @@ const persisted=await (await fetch(new URL('/api/design/1',process.argv[2]))).js
 assert.equal(persisted.chat.model.model,'second');assert.equal(persisted.chat.model.effort,'low');assert.equal(persisted.chat.model.service_tier,'priority');
 source.handlers.update({lastEventId:'1',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'실시간 <img src=x>'}]})});
 assert.equal(document.querySelector('.design-stream-text').textContent,'실시간 <img src=x>');assert.equal(document.querySelector('.design-stream-text img'),null);
+const streamColumn=document.querySelector(`[data-message="${streamTurn}:answer"] .design-answer-column`);
+assert.equal(approvalOrder(streamColumn).nextElementSibling,streamColumn.querySelector('.design-stream'),'candidate must immediately follow the last approval record');
 const streamUpdate=(seq,events)=>source.handlers.update({lastEventId:String(seq),data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events})});
 streamUpdate(4,[{seq:2,request:1,attempt:1,kind:'reply',item:0,op:'reset'},
  {seq:3,request:1,attempt:1,kind:'commentary',item:1,op:'begin',text:'앞 요청 요약'},
@@ -165,6 +194,8 @@ assert.equal(readCount(),beforeEvents,'foreign or ordinary notes reread assistan
 const external=await fetch(new URL('/design/decide',process.argv[2]),{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:1234'},body:JSON.stringify({run:runID,seq:7,decision:'allow'})});assert.equal(external.status,200);
 await Promise.all([frame('log',note),frame('log',note)]);await waitFor(()=>!askCard(7));
 assert.equal(readCount(),beforeEvents+1,'assistant decision note did not refresh the card');
+const refreshedColumn=askCard(1).closest('.design-answer-column');
+assert.equal(approvalOrder(refreshedColumn).nextElementSibling,refreshedColumn.querySelector('.design-stream'),'refresh must reattach the candidate after approval records');
 await frame('log',note);await flush();assert.equal(readCount(),beforeEvents+1,'duplicate note reread assistant history');
 const progressTimers=[...timers.values()].filter(timer=>timer.ms===1000);assert.ok(progressTimers.length);
 for(let i=0;i<3;i++)for(const timer of progressTimers)timer.fn();
@@ -241,3 +272,22 @@ for(const name of ['', '코리스']) {
  assert.equal(settings.querySelector('#assistant-profile-photo img').getAttribute('alt'),expected);
 }
 console.log('PASS display name: chat heading, accessible name, heading/answer photo alt and settings profile use configured name or Theora; name placeholder is Theora');
+
+// Exercise the same controller and stream placement with a valid running turn but no approval history.
+await move('/tasks');
+const plainRoom=structuredClone(persisted);
+for(const turn of plainRoom.turns){turn.asks=[];turn.blocked=[];}
+run('globalThis').plainAssistantRoom=plainRoom;
+run(`{const network=assistantNetwork;assistantNetwork=async(path,options)=>{
+ if(path==='/api/design/1')return {ok:true,status:200,json:async()=>plainAssistantRoom};
+ return network(path,options);
+};}`);
+run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})());`);
+await move('/design/1');
+const plainSource=run('assistantStreams.at(-1)');
+plainSource.handlers.update({lastEventId:'1',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'승인 없는 답 후보'}]})});
+const plainColumn=document.querySelector(`[data-message="${streamTurn}:answer"] .design-answer-column`);
+assert.equal(plainColumn.querySelector('.assistant-ask,[data-ask-result],.assistant-blocked'),null);
+assert.equal(plainColumn.querySelector('[data-progress]').nextElementSibling,plainColumn.querySelector('.design-stream'));
+assert.equal(plainColumn.querySelector('.design-stream-text').textContent,'승인 없는 답 후보');
+console.log('PASS approval order: direct children after work and before answer/error, undo after answer, preview immediately after last record or work, including detail refresh');

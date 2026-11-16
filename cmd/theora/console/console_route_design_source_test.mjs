@@ -229,6 +229,8 @@ const detailPath='/api/design/1?project=B';
 const olderDetail={chat:{id:1,project:'B',model,stopping:true},turns:[{id:70,text:'B input',answer:'older answer'}],drafts:[]};
 const latestDetail={chat:{id:1,project:'B',model,stopping:false},turns:[{id:70,text:'B input',answer:'latest answer'}],drafts:[{id:'g',revision:1,ready:true,body:{design:'# Ready',tasks:[]}}]};
 apiOverrides.set(detailPath,olderDetail);await move('/design/1?source=B');
+$('design-text').value='draft while detail reads';$('design-text').dispatchEvent({type:'input'});
+assert.equal($('design-send').disabled,true,'cleanup must initially lock sending the draft');
 for(const fails of [false,true]) {
  let finish,deny;
  apiOverrides.set(detailPath,new Promise((resolve,reject)=>{finish=resolve;deny=reject;}));
@@ -242,7 +244,7 @@ for(const fails of [false,true]) {
  await older;await flush();
  assert.match(document.querySelector('.design-messages').textContent,/latest answer/);
  assert.doesNotMatch(document.querySelector('.design-messages').textContent,/older answer/);
- assert.ok($('design-register'));assert.equal($('design-send').disabled,false);
+ assert.ok($('design-register'));assert.equal($('design-text').value,'draft while detail reads');assert.equal($('design-send').disabled,false);
  assert.doesNotMatch($('toasts').textContent,/older read failed/);
 }
 console.log('PASS selected-source design reads: reversed completion and stale error keep the latest answer, ready draft and enabled composer');

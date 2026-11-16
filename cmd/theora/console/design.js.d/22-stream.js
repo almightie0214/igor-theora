@@ -14,7 +14,7 @@
   const copy=s.node.querySelector('[data-copy-body]');
   if(!streamCopyText(s)||s.done)copy?.parentElement.remove();
   else if(!copy){const box=document.createElement('div');box.className='design-bubble-meta';box.innerHTML=bodyCopyButton('stream',s.turn,true);s.node.append(box);}
-  const line=column.querySelector(`[data-progress="${s.turn}"]`);
+  const line=[...column.children].filter(node=>node.matches('.assistant-ask,[data-ask-result],.assistant-blocked')).at(-1)||column.querySelector(`[data-progress="${s.turn}"]`);
   if(line&&line.nextElementSibling!==s.node)line.parentElement.insertBefore(s.node,line.nextElementSibling);
  }
  function mountStream(root) {
