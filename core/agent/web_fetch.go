@@ -20,6 +20,8 @@ import (
 
 // WebAccess supplies the connection boundary; nil functions use the OS network.
 type WebAccess struct {
+	Cache   string
+	Flight  *WebFlight
 	Resolve func(context.Context, string) ([]netip.Addr, error)
 	Dial    func(context.Context, string, string) (net.Conn, error)
 }

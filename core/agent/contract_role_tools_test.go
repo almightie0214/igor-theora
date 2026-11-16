@@ -41,6 +41,8 @@ func TestRoleTools(t *testing.T) {
 		{"invalid arm contracts", checkInvalidArmContracts},
 		{"look input boundary", checkLookInputBoundary},
 		{"look image lifetime", checkLookImageLifetime},
+		{"web disabled", func(t *testing.T) { checkReadURLToolVisibility(t, false) }},
+		{"web enabled", func(t *testing.T) { checkReadURLToolVisibility(t, true) }},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
