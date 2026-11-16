@@ -319,16 +319,22 @@ func checkWebResponses(t *testing.T) {
 }
 
 func checkWebStreamBodies(t *testing.T) {
-	for _, mode := range []string{"chunked oversize", "gzip oversize", "invalid UTF8", "truncated"} {
+	for _, mode := range []string{"chunked oversize", "gzip", "gzip boundary", "gzip oversize", "invalid UTF8", "truncated"} {
 		t.Run(mode, func(t *testing.T) {
+			gzipBody := "hello"
+			if mode == "gzip boundary" {
+				gzipBody = strings.Repeat("x", webBodyLimit)
+			} else if mode == "gzip oversize" {
+				gzipBody = strings.Repeat("x", webBodyLimit+1)
+			}
 			s := newWebTestServer(t, func(c net.Conn, _ *http.Request) {
 				switch mode {
 				case "chunked oversize":
 					_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", webBodyLimit+1, strings.Repeat("x", webBodyLimit+1))
-				case "gzip oversize":
+				case "gzip", "gzip boundary", "gzip oversize":
 					var compressed bytes.Buffer
 					w := gzip.NewWriter(&compressed)
-					_, _ = io.WriteString(w, strings.Repeat("x", webBodyLimit+1))
+					_, _ = io.WriteString(w, gzipBody)
 					_ = w.Close()
 					_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\n", compressed.Len())
 					_, _ = c.Write(compressed.Bytes())
@@ -343,28 +349,37 @@ func checkWebStreamBodies(t *testing.T) {
 				if err != nil || string(page.body) != "a\uFFFDb" {
 					t.Fatalf("body=%q err=%v", page.body, err)
 				}
+			} else if mode == "gzip" || mode == "gzip boundary" {
+				if err != nil || string(page.body) != gzipBody {
+					t.Fatalf("gzip bytes=%d err=%v", len(page.body), err)
+				}
 			} else if err == nil || errors.Is(err, errWebDenied) {
 				t.Fatalf("wrong error: %v", err)
+			} else if strings.HasSuffix(mode, "oversize") && !strings.Contains(err.Error(), "2 MiB") {
+				t.Fatalf("expected size rejection, got %v", err)
 			}
 		})
 	}
 }
 
 func checkWebEarlyRejection(t *testing.T) {
-	for _, headers := range []string{
-		"Content-Type: application/pdf\r\nContent-Length: 1",
-		fmt.Sprintf("Content-Type: text/plain\r\nContent-Length: %d", webBodyLimit+1),
+	for _, tc := range []struct {
+		headers, wantErr string
+	}{
+		{"Content-Type: application/pdf\r\nContent-Length: 1", "Content-Type"},
+		{fmt.Sprintf("Content-Type: text/plain\r\nContent-Length: %d", webBodyLimit+1), "Content-Length"},
+		{fmt.Sprintf("Content-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: %d", webBodyLimit+1), "Content-Length"},
 	} {
-		t.Run(headers, func(t *testing.T) {
+		t.Run(tc.headers, func(t *testing.T) {
 			bodyWrite := make(chan int, 1)
 			s := newWebTestServer(t, func(c net.Conn, _ *http.Request) {
-				_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\n%s\r\n\r\n", headers)
+				_, _ = fmt.Fprintf(c, "HTTP/1.1 200 OK\r\n%s\r\n\r\n", tc.headers)
 				n, _ := io.WriteString(c, "x")
 				bodyWrite <- n
 			})
 			_, err := webTestFetch(t, s.access(nil), "http://pub.test/")
-			if err == nil {
-				t.Fatal("accepted response")
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected %s rejection, got %v", tc.wantErr, err)
 			}
 			select {
 			case n := <-bodyWrite:

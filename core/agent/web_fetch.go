@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -169,7 +170,8 @@ func fetchPage(ctx context.Context, clock Clock, access WebAccess, u *url.URL) (
 	ctx, cancel := clock.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	// A fresh connection for each hop also rechecks DNS on same-host redirects.
-	transport := &http.Transport{DialContext: webDial(access), DisableKeepAlives: true}
+	// Keep the wire Content-Length until it is validated, before decoding gzip.
+	transport := &http.Transport{DialContext: webDial(access), DisableKeepAlives: true, DisableCompression: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: webTransport{transport}, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		checked, err := checkURL(req.URL.String())
@@ -189,6 +191,7 @@ func fetchPage(ctx context.Context, clock Clock, access WebAccess, u *url.URL) (
 		return webPage{}, err
 	}
 	req.Header.Set("User-Agent", "Theora-read_url/1")
+	req.Header.Set("Accept-Encoding", "gzip")
 	req.Header.Set("Accept", "text/html, application/xhtml+xml, text/plain, application/json, application/xml, text/*;q=0.9")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -199,7 +202,16 @@ func fetchPage(ctx context.Context, clock Clock, access WebAccess, u *url.URL) (
 	if err != nil {
 		return webPage{}, err
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, webBodyLimit+1))
+	var reader io.Reader = resp.Body
+	if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+		decoded, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return webPage{}, err
+		}
+		defer decoded.Close()
+		reader = decoded
+	}
+	body, err := io.ReadAll(io.LimitReader(reader, webBodyLimit+1))
 	if err != nil {
 		return webPage{}, err
 	}
