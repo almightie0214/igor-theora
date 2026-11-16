@@ -61,7 +61,7 @@ func (b *BrowserAccess) serve(ctx context.Context, spec Spec, argv []string) (st
 		return b.serveCommand(ctx, spec, argv)
 	}
 	if b.static == nil {
-		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+		listener, err := b.listen(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -113,7 +113,7 @@ func (b *BrowserAccess) serveCommand(ctx context.Context, spec Spec, argv []stri
 	if err := b.stopCommand(); err != nil {
 		return "", err
 	}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	listener, err := b.listen(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -141,7 +141,7 @@ func (b *BrowserAccess) serveCommand(ctx context.Context, spec Spec, argv []stri
 		b.served = true
 	}
 	if err == nil {
-		err = waitBrowserServe(ctx, spec.Clock, b.command, browserServeOrigin(port))
+		err = b.waitServe(ctx, spec.Clock, b.command, browserServeOrigin(port))
 	}
 	if err != nil {
 		stopErr := b.stopCommand()
@@ -152,7 +152,14 @@ func (b *BrowserAccess) serveCommand(ctx context.Context, spec Spec, argv []stri
 	return browserServeOrigin(port), nil
 }
 
-func waitBrowserServe(ctx context.Context, clock Clock, process BrowserProcess, origin string) error {
+func (b *BrowserAccess) listen(ctx context.Context) (net.Listener, error) {
+	if b.Listen != nil {
+		return b.Listen("tcp", "127.0.0.1:0")
+	}
+	return (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+}
+
+func (b *BrowserAccess) waitServe(ctx context.Context, clock Clock, process BrowserProcess, origin string) error {
 	if process == nil {
 		return errors.New("serve returned no process")
 	}
@@ -167,7 +174,7 @@ func waitBrowserServe(ctx context.Context, clock Clock, process BrowserProcess, 
 		}
 	}()
 	defer func() { cancel(); <-joined }()
-	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true}
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: b.DialContext}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for {

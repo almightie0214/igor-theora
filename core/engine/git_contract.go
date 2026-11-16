@@ -26,6 +26,8 @@ type Git interface {
 	RemoveOwner(string) error
 	RenameBranch(context.Context, string, string) error
 	StageFiles(context.Context, string, string) ([]string, error)
+	TreeChanges(context.Context, string, string) ([]string, error)
+	RestoreTree(context.Context, string, string) ([]string, error)
 	TaskState(context.Context, string, string) (gitops.TaskState, error)
 	TaskCommitTree(context.Context, string) (string, error)
 	TaskMoveState(context.Context, string, string) (gitops.TaskState, error)

@@ -66,7 +66,7 @@
 1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다. 선행이 있는 running Task의 현재 실행 구간 base가 선행 병합 commit을 담지 못하거나 적용 전 실패 판단이 현재 정의와 다르면, 사용자 stop과 같은 정리를 거쳐 모델 교체·실패 알림 없이 다음 attempt로 넘기고 선행 뒤 새 base·worktree의 prepare부터 시작한다.
 2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인 해결을 판정한다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
 3. **capture**: 후보는 구현자의 직접 commit·reset 여부와 관계없이 capture 뒤 worktree HEAD이며, 남은 변경은 엔진이 그 위에 고정 신원으로 commit한다. 후보는 attempt base를 포함해야 하고 무변경은 앞 후보(없으면 base)와 내용을 비교하며, 앞 후보 없이 내용이 base와 같으면 기존 예외 외에는 `empty_candidate`이고 충돌 표식은 attempt base 기준으로 검사해 충돌 round로 돌려보낸다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
-4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만.
+4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만. 검토자 명령 serve 뒤 후보와 worktree가 다르면 엔진이 후보로 되돌리고 기존 검토 run 실패(`tool_denied`)로 처리하며 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 되돌리기만 하고 기존 중단 규칙을 따른다.
 5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사나 gate 실패는 같은 대화의 fix round로 가고, `max_fix_rounds`에 닿으면 소진 실패다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
 6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 
@@ -76,7 +76,7 @@
 
 ### 4.3 Goal review
 
-Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(선행은 나머지 전부). 슬롯 밖 run이 Task별 병합 범위와 현재 main을 검토한다. PASS면 바로 done, 지적이면 그 Task가 보통 attempt(round 1 `# Findings`)로 고친다.
+Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(선행은 나머지 전부). 슬롯 밖 run이 Task별 병합 범위와 현재 main을 검토한다. PASS면 바로 done, 지적이면 그 Task가 보통 attempt(round 1 `# Findings`)로 고친다. 검토자 명령 serve 뒤 검토한 head와 worktree가 다르면 기존 검토 run 실패(`tool_denied`)로 처리하고 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 기존 중단 규칙을 따르며 경로를 결과에 남기지 않고, 검토 worktree는 종료 때 지운다.
 
 ### 4.4 스케줄과 실행 제어
 
@@ -166,6 +166,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 모든 git 호출은 `core/gitops` 진입점 하나를 거친다: hooks 비활성, gpgsign·gc·maintenance·fsmonitor off, 부모 `GIT_*` 제거, stderr 원문 대신 원인 이름. Task 파일 도구의 절대 검색 목록 실패는 §7대로 Git 오류 원문을 담는다.
 - 공유 `refs.lock`으로 읽기는 함께, 쓰기는 혼자 실행한다. 원자적 흐름은 엔진 merge mutex가 맡는다.
 - 소유 worktree만 지우고 사용자 변경을 reset·clean·force push로 지우지 않는다. 게시는 non-force push 하나뿐이다. upstream이 없으면 `.theora/origin.git` 로컬 bare를 만든다.
+- `TreeChanges`는 엔진 worktree의 내용·index·HEAD를 지정 commit과 읽기 전용으로 비교한다. `RestoreTree`는 소유 Task worktree만 검토 대상 commit으로 되돌린다.
 - 위키는 소유 `wiki` worktree에서 `docs/wiki/`만 commit한다. 위키 job이 merge 잠금 안에서 non-force push하며, 실패하면 1분 뒤 재시도하고 충돌하면 버린 뒤 새 head에서 다시 작성한다.
 - Hosting: upstream이 GitHub이고 gh가 인증됐을 때만 issue 사본을 쓴다.
 

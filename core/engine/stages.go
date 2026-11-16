@@ -382,6 +382,7 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	result, err := e.agent(ctx, a, "reviewer")
+	err = e.guardReviewTree(ctx, a, result, err)
 	a.result = result.Review
 	if err != nil {
 		return err

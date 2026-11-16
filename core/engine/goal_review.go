@@ -211,6 +211,7 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		spec := e.agentSpec(ctx, a, "reviewer")
 		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
 		result, err = agent.Run(ctx, spec)
+		err = e.guardReviewTree(ctx, a, result, err)
 		if err == nil && result.Review == nil {
 			err = &agent.RunError{Failure: string(graph.NoSubmit)}
 		}
@@ -278,7 +279,11 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 	if kind == graph.Interrupted {
 		return e.interruptGoalReview(writeCtx, a)
 	}
-	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, e.deps.Clock.Now())
+	encoded, encodeErr := reviewTreeResult([]byte(data), err)
+	if encodeErr != nil {
+		return encodeErr
+	}
+	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, string(encoded), e.deps.Clock.Now())
 	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
 	if finishErr == nil {
 		e.recordReviewLessons(ctx, a, result.Review, missed)

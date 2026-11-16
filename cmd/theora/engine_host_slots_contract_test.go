@@ -271,6 +271,12 @@ func (g hostFinishGit) SubmitTree(context.Context, string, string) (string, []st
 	return "candidate", nil, nil
 }
 func (g hostFinishGit) StageFiles(context.Context, string, string) ([]string, error) { return nil, nil }
+func (g hostFinishGit) TreeChanges(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
+func (g hostFinishGit) RestoreTree(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
 func (g hostFinishGit) Capture(context.Context, string, gitops.Message) (string, error) {
 	return "candidate", nil
 }

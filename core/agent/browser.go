@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +21,8 @@ type BrowserAccess struct {
 	// CommandServe permits argv; otherwise only the static server is available.
 	CommandServe bool
 	Start        BrowserLaunch
+	Listen       func(network, address string) (net.Listener, error)
+	DialContext  func(context.Context, string, string) (net.Conn, error)
 
 	command     BrowserProcess
 	commandPort int

@@ -378,7 +378,11 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return attemptEndResult(data, a.roundEnd)
+	data, err = attemptEndResult(data, a.roundEnd)
+	if err != nil {
+		return nil, err
+	}
+	return reviewTreeResult(data, cause)
 }
 
 func attemptAbortResult(data []byte, next *mergedNext) ([]byte, error) {

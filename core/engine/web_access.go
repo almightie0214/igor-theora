@@ -24,6 +24,7 @@ func (e *Engine) bindWebAccess(spec *agent.Spec, a *attemptState) {
 	}
 	spec.Web = &agent.WebAccess{Cache: dir, Flight: &e.web}
 	spec.Browser = &agent.BrowserAccess{Root: filepath.Join(e.deps.ProjectPath, ".theora", "browser"),
-		CommandServe: spec.Role == "implementer" || spec.Role == "reviewer"}
+		CommandServe: spec.Role == "implementer" || spec.Role == "reviewer", Start: e.deps.startBrowserServe,
+		Listen: e.deps.Listen, DialContext: e.deps.DialContext}
 	spec.Look = e.taskLook(dir, spec.RunID)
 }
