@@ -32,6 +32,7 @@ description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달
 - **전달 전 로그.** Task 로그 맨 아래 "전달 대기" 묶음(`#log-pending-inputs`, `paintPendingInputs`, `cmd/theora/console/console.js.d/52-log.js`)에 입력마다 한 줄이 있다: 입력 번호·종류(사람 답이면 질문 번호)·접수 시각. 펼치면 본문이 `data-user` `<pre>`로 보인다. 전달 대기가 없으면 묶음이 없고, 새 실행 묶음은 이 묶음 앞에 삽입돼 묶음이 늘 맨 아래에 남는다. 원문 보기(`raw`)에서는 그리지 않는다.
 - **전달 뒤 로그.** `consoleRequestFields`(`cmd/theora/console_log_input.go`)가 `Inputs`가 있는 요청 이벤트를 label "입력", text "입력 59(사람 답) 전달 · 대화 N개"로 만들고 행에 `inputs`를 싣는다. 번호는 모두 적는다. HTTP 로그와 SSE가 모두 `consoleLogEvent`를 거쳐 같은 줄을 만든다. 캐시 갱신 요청(`Refresh`)은 입력 줄이 되지 않는다. 화면의 `appendModelEvent`는 `inputs`가 있는 요청 이벤트만 펼칠 수 있는 줄로 그리고(펼치면 요청 상세), 없으면 지금처럼 줄을 그리지 않는다. 로그 API 형식은 바꾸지 않았다.
 - 번역 키는 `core/lang/<언어>/board.json`·`log.json`에 네 언어로 있다("전달 대기", "입력 %s 전달 · 대화 %d개" 등).
+- **Task 질문 대화의 답 접수 줄.** Task 질문(`task_question`) 턴은 질문별로 "답 미접수" 또는 "Task 답을 입력 N로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다."를 `task_answer_status`로 받는다(`designTurnRow`, `cmd/theora/console_design.go`). 화면은 이 글을 `data-task-answer-status` 요소로 그린다(`thread()`의 `task_question` 분기, `cmd/theora/console/design.js.d/00-templates.js`). 이 줄은 질문 말풍선(`.design-bubble`) 안의 `small`이 아니라, 같은 `.design-answer-column` 안에서 말풍선 바로 다음 형제인 일반 글자 `div`다. 예전에는 말풍선 안에서 "Task 질문" 머리글과 같은 작은 회색 글씨여서, 답을 보낸 사용자가 접수를 알아보지 못하고 답이 안 갔다고 여긴 일이 있었다. 사용자는 상태 줄만 말풍선 밖으로 빼 일반 크기로 올리라고 정했고, 배지·답 원문·전달 여부 표시는 하지 않기로 했다. 문구와 상태 종류는 그대로다. 열 배치는 기존 규칙을 쓴다: `.design-answer-column`은 `display:contents`이고 자식은 넓은 화면에서 2열, 좁은 화면에서 1열이며(`cmd/theora/console/console.css.d/38-design.css`), 이 줄에는 말풍선과의 간격(`margin-top:var(--sp-2)`)만 둔다. 글자 크기·색은 대화 본문 기본값이고 새 토큰은 없다.
 
 ## 새로 고침 없이 갱신하는 규칙
 
@@ -50,7 +51,7 @@ description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달
 ## 테스트
 
 - 서버·store: `core/store/task_input_delivery_test.go`(전달 대기 읽기·`Inputs` 기록), `core/store/contract_screen_queries_test.go`, `cmd/theora/screen_rows_contract_test.go`, `cmd/theora/console_project_data_contract_test.go`, `cmd/theora/console_log_join_contract_test.go`.
-- 브라우저: `cmd/theora/console/console_board_columns_test.mjs`(보드 문구), `cmd/theora/console/console_route_log_test.mjs`(전달 대기 묶음·펼침·갱신), `cmd/theora/console/console_human_question_test.mjs`.
+- 브라우저: `cmd/theora/console/console_board_columns_test.mjs`(보드 문구), `cmd/theora/console/console_route_log_test.mjs`(전달 대기 묶음·펼침·갱신), `cmd/theora/console/console_human_question_test.mjs`, `cmd/theora/console/console_task_question_test.mjs`(질문 턴의 답 접수 줄이 말풍선 밖·말풍선 바로 다음 형제·`small` 아님이고, SSE `task_inputs` 뒤 글이 바뀌어도 작성창 값·선택·포커스가 유지됨).
 - 착륙 뒤 실제 프로젝트에서 일시정지 Task에 `theora task tell`을 보내 보는 운영 관찰은 계획이었고, 이 위키를 쓴 시점에 그 결과는 확인하지 못했다.
 
 관련: 콘솔 구조 [[콘솔]], 입력이 쌓이는 표 [[저장소-Store]], Task 상태 [[Task-생명주기]], 엔진의 전달 시점 [[Attempt-단계와-병합]].
