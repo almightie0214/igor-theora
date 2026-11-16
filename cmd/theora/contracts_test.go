@@ -662,6 +662,7 @@ func TestHTTPBoundary(t *testing.T) {
 func TestJudgeSettings(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
+	t.Run("GoogleJudge", caseGoogleJudge)
 	t.Run("ChatJudge", caseChatJudge)
 	t.Run("ChatAvailability", caseJudgeAvailability)
 	t.Run("ChildStateChanges", caseJudgeChildStateChanges)

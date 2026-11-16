@@ -48,7 +48,7 @@ func TestConfigParsing(t *testing.T) {
 
 func checkJudgeConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
-	for _, provider := range append([]string{"typesafe"}, Providers...) {
+	for _, provider := range append([]string{"typesafe", "google"}, Providers...) {
 		data, err := json.Marshal(map[string]any{"judge": Judge{Provider: provider, Model: "chosen"}})
 		if err != nil {
 			t.Fatal(err)
@@ -63,6 +63,7 @@ func checkJudgeConfig(t *testing.T) {
 		`{"judge":{"provider":"codex","model":" "}}`,
 		`{"judge":{"provider":"codex"}}`,
 		`{"judge":{"provider":"codex","model":"chosen","url":"http://localhost"}}`,
+		`{"judge":{"provider":"google","model":"gemini-decision-1","url":"http://localhost"}}`,
 		`{"judge":{"provider":"typesafe","model":"chosen","url":"file:///judge"}}`,
 	} {
 		if _, err := Parse(path, []byte(data)); err == nil {
@@ -79,6 +80,7 @@ func checkJudgeConfig(t *testing.T) {
 		{"jev", &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: .01}, "typesafe:jev-preview", true},
 		{"local", &Judge{Provider: "typesafe", Model: "laya", URL: "http://localhost/v1/systemone", MonthlyUSDCap: .01}, "local:laya", false},
 		{"chat", &Judge{Provider: "codex", Model: "luna", MonthlyUSDCap: .01}, "codex:luna", false},
+		{"google", &Judge{Provider: "google", Model: "gemini-decision-1", MonthlyUSDCap: .01}, "google:gemini-decision-1", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.j.ModelID() != tc.id || tc.j.IsJev() != tc.jev {
@@ -100,6 +102,7 @@ func checkJudgeSave(t *testing.T) {
 		for _, next := range []Judge{
 			{Provider: "typesafe", Model: "laya", URL: "http://localhost:8080/v1/systemone"},
 			{Provider: "codex", Model: "luna"},
+			{Provider: "google", Model: "gemini-decision-1"},
 			{Provider: "typesafe", Model: "jev-preview"},
 		} {
 			before := rawFields(t, assistantData(t, path))
@@ -152,6 +155,7 @@ func checkJudgeSaveRejected(t *testing.T) {
 		{Provider: "unknown", Model: "luna"},
 		{Provider: "codex", Model: " "},
 		{Provider: "codex", Model: "luna", URL: "http://localhost"},
+		{Provider: "google", Model: "gemini-decision-1", URL: "http://localhost"},
 		{Provider: "typesafe", Model: "laya", URL: "file:///judge"},
 	} {
 		if _, changed, err := SaveJudge(path, invalid, rolesRevision([]byte(original))); err == nil || changed {

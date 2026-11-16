@@ -140,8 +140,8 @@ func validateJudge(j *Judge) error {
 	if j == nil {
 		return nil
 	}
-	if j.Provider != "typesafe" && !slices.Contains(Providers, j.Provider) {
-		return fmt.Errorf("judge.provider must be typesafe or one of %s", strings.Join(Providers, ", "))
+	if j.Provider != "typesafe" && j.Provider != "google" && !slices.Contains(Providers, j.Provider) {
+		return fmt.Errorf("judge.provider must be typesafe, google or one of %s", strings.Join(Providers, ", "))
 	}
 	if strings.TrimSpace(j.Model) == "" {
 		return fmt.Errorf("judge.model must not be empty")

@@ -25,6 +25,10 @@ func TestJudgeRequests(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
+		{"JudgeGoogleRequests", checkJudgeGoogleRequests},
+		{"JudgeGoogleAnswers", checkJudgeGoogleAnswers},
+		{"JudgeGoogleInput", checkJudgeGoogleInput},
+		{"JudgeCredentialRedirect", checkJudgeCredentialRedirect},
 		{"JudgeNoulBatches", checkJudgeNoulBatches},
 		{"NoulsConcurrentBatches", checkNoulsConcurrentBatches},
 		{"JudgeImageRequest", checkJudgeImageRequest},
@@ -37,6 +41,159 @@ func TestJudgeRequests(t *testing.T) {
 		{"ResponseAuthRevision", checkResponseAuthRevision},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkJudgeGoogleRequests(t *testing.T) {
+	for _, count := range []int{41, 1000, 1001} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			var mu sync.Mutex
+			sizes := []int{}
+			key := "google-test-key"
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "POST" || r.URL.Path != "/v1beta/decisions" || r.Header.Get("x-goog-api-key") != key || r.Header.Get("Authorization") != "" {
+					t.Error("incorrect Google endpoint or authentication")
+				}
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				if len(body) != 3 || string(body["model"]) != `"gemini-decision-1"` || string(body["input"]) != `"task state"` {
+					t.Errorf("Google request fields: %s", body)
+				}
+				var questions map[string]map[string]any
+				if err := json.Unmarshal(body["questions"], &questions); err != nil {
+					t.Error(err)
+				}
+				mu.Lock()
+				sizes = append(sizes, len(questions))
+				mu.Unlock()
+				answers := map[string]any{}
+				for i := range len(questions) {
+					id := fmt.Sprintf("q%d", i)
+					q := questions[id]
+					want := map[string]any{"type": "noul", "instructions": "read it", "criteria": map[string]any{"true_description": "yes", "false_description": "no"}}
+					if !reflect.DeepEqual(q, want) {
+						t.Errorf("Google question %s: %v", id, q)
+					}
+					answers[id] = map[string]float64{"noul": float64(i+1) / 1001}
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"total_input_tokens": 17, "output_tokens": 99}})
+			}))
+			defer server.Close()
+			qs := make([]JudgeQuestion, count)
+			for i := range qs {
+				qs[i] = JudgeQuestion{fmt.Sprintf("core/file%d.go", i), "read it", "yes", "no"}
+			}
+			j := Judge{Google: true, Model: "gemini-decision-1", Key: key, URL: server.URL + "/v1beta/decisions", HTTP: server.Client()}
+			answers, usage, err := j.Nouls(t.Context(), "task state", qs)
+			mu.Lock()
+			defer mu.Unlock()
+			sort.Ints(sizes)
+			wantSizes := []int{count}
+			if count > 1000 {
+				wantSizes = []int{1, 1000}
+			}
+			if err != nil || len(answers) != count || usage != (Usage{Input: 17 * len(wantSizes)}) || !reflect.DeepEqual(sizes, wantSizes) {
+				t.Fatalf("Google answers=%d usage=%+v sizes=%v err=%v", len(answers), usage, sizes, err)
+			}
+			for i, q := range qs {
+				if answers[q.ID] != float64(i%1000+1)/1001 {
+					t.Errorf("answer not restored to original ID %q", q.ID)
+				}
+			}
+		})
+	}
+}
+
+func checkJudgeGoogleAnswers(t *testing.T) {
+	key := "google-secret-key"
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"missing", `{"answers":{},"usage":{"total_input_tokens":5}}`, 200},
+		{"null", `{"answers":{"q0":{"noul":null}},"usage":{"total_input_tokens":5}}`, 200},
+		{"low", `{"answers":{"q0":{"noul":-0.1}},"usage":{"total_input_tokens":5}}`, 200},
+		{"high", `{"answers":{"q0":{"noul":1.1}},"usage":{"total_input_tokens":5}}`, 200},
+		{"invalid", `not json ` + key, 200},
+		{"unauthorized", key, 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			j := Judge{Google: true, Key: key, URL: server.URL, HTTP: server.Client()}
+			answers, usage, err := j.Nouls(t.Context(), "state", []JudgeQuestion{{ID: "core/file.go"}})
+			if err == nil || strings.Contains(err.Error(), key) || answers != nil {
+				t.Fatal("missing or unsafe Google error")
+			}
+			if tc.name != "invalid" && tc.status == 200 && (usage != (Usage{Input: 5}) || !strings.Contains(err.Error(), "missing or invalid answer")) {
+				t.Fatalf("invalid answer lost usage or shared validation: %+v %v", usage, err)
+			}
+			var status *JudgeStatusError
+			if errors.As(err, &status) != (tc.status != 200) || tc.status != 200 && status.Status != tc.status {
+				t.Fatalf("incorrect Google status: %v", err)
+			}
+		})
+	}
+}
+
+func checkJudgeGoogleInput(t *testing.T) {
+	sent := make(chan struct{}, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent <- struct{}{}
+		w.WriteHeader(500)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		state  any
+		images map[string]JudgeImage
+	}{
+		{map[string]string{"state": "text"}, nil},
+		{nil, nil},
+		{"state", map[string]JudgeImage{"shot": {Format: "png", Data: []byte("png")}}},
+	} {
+		j := Judge{Google: true, URL: server.URL, HTTP: server.Client()}
+		_, usage, err := j.NoulsImages(t.Context(), tc.state, tc.images, []JudgeQuestion{{ID: "q"}})
+		if err == nil || usage != (Usage{}) || !strings.Contains(err.Error(), "string input without images") {
+			t.Fatalf("Google accepted unsupported input: %+v %v", usage, err)
+		}
+	}
+	if len(sent) != 0 {
+		t.Fatal("Google sent unsupported input")
+	}
+}
+
+func checkJudgeCredentialRedirect(t *testing.T) {
+	for _, google := range []bool{false, true} {
+		t.Run(fmt.Sprint(google), func(t *testing.T) {
+			forwarded := make(chan struct{}, 1)
+			destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				forwarded <- struct{}{}
+				_, _ = io.WriteString(w, `{"answers":{"q0":{"noul":0.5}}}`)
+			}))
+			defer destination.Close()
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, destination.URL, http.StatusTemporaryRedirect)
+			}))
+			defer origin.Close()
+			redirectCalled := false
+			client := origin.Client()
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { redirectCalled = true; return nil }
+			j := Judge{Google: google, Key: "redirect-secret", URL: origin.URL, HTTP: client}
+			_, _, err := j.Nouls(t.Context(), "state", []JudgeQuestion{{ID: "q"}})
+			var status *JudgeStatusError
+			if !errors.As(err, &status) || status.Status != http.StatusTemporaryRedirect || len(forwarded) != 0 || redirectCalled {
+				t.Fatalf("credential redirect followed: %v", err)
+			}
+			_ = client.CheckRedirect(nil, nil)
+			if !redirectCalled {
+				t.Fatal("injected client redirect policy was mutated")
+			}
+		})
 	}
 }
 

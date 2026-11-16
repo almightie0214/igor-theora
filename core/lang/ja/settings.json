@@ -1,4 +1,12 @@
 {
+  "Google 키 확인 실패": "Google キーの確認に失敗しました",
+  "Google 키 확인 실패 (HTTP %d)": "Google キーの確認に失敗しました (HTTP %d)",
+  "Google 연결 실패": "Google への接続に失敗しました",
+  "Google 키 저장 실패": "Google キーの保存に失敗しました",
+  "Google 키 삭제 실패": "Google キーの削除に失敗しました",
+  "Google API 키": "Google API キー",
+  "Google AI Studio 키 발급": "Google AI Studio でキーを取得",
+  "무료 등급에서는 보낸 내용을 Google이 제품 개선에 사용할 수 있습니다.": "無料枠では、送信した内容を Google が製品改善に使用する場合があります。",
   "무제한": "無制限",
   "수정 round 수": "修正 round 数",
   "수정 round 수는 양의 정수여야 합니다.": "修正 round 数は正の整数にしてください。",
