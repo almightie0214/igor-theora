@@ -18,7 +18,7 @@ description: 관련 파일·교훈·memory·skill 선택을 판정기(Jev·Googl
 ## 판정기로서 Google Decisions
 
 - `codex.Judge`의 `Google` 필드가 wire를 고른다(`core/codex/judge.go`). `noulBatch`가 `Batch`(채팅 모델) → `googleBatch`(`core/codex/judge_google.go`) → `systemBatch`(Jev·로컬) 순으로 나눈다. 누락·범위 검사와 키 가림(`responseError`)은 세 경로가 같다.
-- Google 요청은 `v1beta/decisions`에 `x-goog-api-key` 헤더로 가고 질문은 `criteria{true_description,false_description}`이다. 질문 ID가 파일 경로처럼 `/`·`.`를 담으므로 요청에서는 `q0`, `q1`… 순번 key를 쓰고 답을 원래 ID로 되돌린다. 입력은 문자열이어야 하고 그림은 허용하지 않는다(`validateInput`). 묶음 크기는 Google 1,000, 그 밖은 40이다. usage 입력은 `usage.total_input_tokens`이고 출력은 응답에 없다.
+- Google 요청은 `v1beta/decisions`에 `x-goog-api-key` 헤더로 가고 질문은 `criteria{true_description,false_description}`이다. 질문 ID가 파일 경로처럼 `/`·`.`를 담으므로 요청에서는 `q0`, `q1`… 순번 key를 쓰고 답을 원래 ID로 되돌린다. 입력은 문자열이어야 하고 그림은 허용하지 않는다(`validateInput`). 묶음 크기는 Google 1,000, 그 밖은 40이다. usage 입력은 `usage.total_input_tokens`가 있을 때만 보고된 값이고 출력은 응답에 없어 NULL로 남는다([[판정-사용량-요청-단위]]).
 - `IsJev`가 아니므로 Jev 월 상한·추정 비용은 적용되지 않는다. 한도는 Google의 거절(429 등)로 나타나고 선택은 fail-open으로 끝난다. Jev fallback 모델 재시도는 `typesafe`에만 있다. `liveJudge.client`는 provider `google`이면 Google 키 파일을 읽고 키가 없으면 준비 안 됨이다.
 - 이 Goal이 Google에서 쓰지 않기로 한 것: 비서 판정·화면 검사(평가한 Jev 전용), Vertex·서비스 계정(Decisions API가 Gemini Developer API 전용이라는 설계 조사), `choice`·`score` 질문 형식.
 
@@ -26,10 +26,10 @@ description: 관련 파일·교훈·memory·skill 선택을 판정기(Jev·Googl
 
 `core/codex/embed.go`의 `Embedder{Provider, Model, URL, Key, HTTP}.Embed(ctx, texts, query)`가 벡터를 만든다.
 
-- `gemini`: `models/<model>:batchEmbedContents`에 100개씩 나눠 보낸다(100은 응답 크기와 실패 범위를 줄이려는 값이지 API 상한이 아니다). 질의는 `RETRIEVAL_QUERY`, 문서는 `RETRIEVAL_DOCUMENT` taskType이다. 입력 사용량은 `usageMetadata.promptTokenCount`.
-- `local`: `<url>/api/embed {model, input}`(Ollama). 키를 보내지 않는다. 사용량은 `prompt_eval_count`.
+- `gemini`: `models/<model>:batchEmbedContents`에 100개씩 나눠 보낸다(100은 응답 크기와 실패 범위를 줄이려는 값이지 API 상한이 아니다). 질의는 `RETRIEVAL_QUERY`, 문서는 `RETRIEVAL_DOCUMENT` taskType이다. 입력 사용량은 응답에 `usageMetadata.promptTokenCount`가 있을 때만 보고된 값이다.
+- `local`: `<url>/api/embed {model, input}`(Ollama). 키를 보내지 않는다. 사용량은 `prompt_eval_count`가 있을 때만 보고된 입력이다.
 - 응답 읽기 상한은 요청에서 계산한다(문장 수 × 8,192차원 × 24바이트 + 64 KiB). 판정기의 응답 상한으로는 3,072차원 벡터 100개가 들어가지 않기 때문이다. 개수 불일치·빈 벡터·8,192차원 초과·차원 불일치·NaN/Inf는 오류다. 30초 timeout, 리다이렉트를 따르지 않음, 오류 문구에서 키 가림은 판정 클라이언트와 같다.
-- 일부 묶음이 실패해도 이미 끝난 요청의 사용량은 돌려준다.
+- `Embed`는 합계가 아니라 요청마다 `[]RequestUsage`(모델, 보고된 입력, `Failed`)를 돌려준다. 출력 토큰은 모름이다. 일부 묶음이 실패해도 이미 끝난 요청의 항목은 돌려주고 실패한 묶음의 항목은 `Failed`다.
 
 ## 호스트 쪽 연결과 문서 벡터 저장
 
@@ -45,7 +45,7 @@ description: 관련 파일·교훈·memory·skill 선택을 판정기(Jev·Googl
 
 - 방식은 `retrievalSnapshot()`의 `retrieval.method`로만 정한다. `decision`이면 `rankDecision`이 `judgeCall`·`Nouls`와 답 검증(누락·0~1 밖이면 오류)을 한 곳에서 부른다. 이전에 네 곳에 중복되던 검증 반복문이 여기로 모였다. 판정 입력 note(`judgeCallInput`)는 이 경로에서만 만든다.
 - `embedding`이면 `rankEmbedding`이 판정기를 부르지 않고 질의 1개와 문서 벡터의 cosine을 점수로 낸다(`embeddingScores`, `cosine`). `Deps.Embedder`가 없거나 준비되지 않았거나(키 없음·꺼짐) 오류거나 60초를 넘으면 오류를 돌려준다. **판정기로 대신 부르지 않는다.** 오류는 각 곳의 지금 판정 실패 분기로 간다.
-- 사용량은 판정과 같은 저장 함수(`recordJudgeUsage` → `store.AddJudgeCall`)로 목적 이름과 provider(`gemini`/`local`)·모델로 남는다. 추정 비용은 없다. 한 번의 점수 호출이 행 하나다. 요청 단위 행과 미보고 토큰의 NULL 기록은 이 Goal이 아니라 별도 Goal(usage-per-request)의 범위로 분리됐고, 이 위키는 그 구현 여부를 확인하지 않았다.
+- 사용량은 판정과 같은 행 만들기 함수(`JudgeRows`)와 저장 함수(`recordJudgeUsage` → `store.AddJudgeCall`)로 목적 이름과 provider(`gemini`/`local`)·모델로 남는다. 추정 비용은 없다. **embedding 요청 하나가 행 하나**이고(질의 요청, 100개씩 나눈 문서 요청 각각) 입력 토큰은 응답이 보고했을 때만 숫자, 출력은 늘 NULL이다. 문서 벡터를 저장분으로만 채운 검색은 요청이 없어 행도 없다. 규칙의 이유와 판정 쪽 대응은 [[판정-사용량-요청-단위]].
 - 모든 선택 note는 `method`를 남긴다. 점수가 필요 없었던 분기(후보 없음, 이름 신호 0~20개)에도 `selectionMethod`가 설정된 방식을 적는다.
 
 ### 곳마다 달라지는 선택

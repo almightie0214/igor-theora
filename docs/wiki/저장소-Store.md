@@ -22,7 +22,7 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 | 카드 | `goals`, `tasks`, `task_edges`. 위키 요청·실패 횟수(`wiki_request`, `wiki_failures`)와 issue 사본 상태는 `goals` 열, 병합 리뷰 댓글 전송 상태는 `tasks` 열 |
 | 실행 | `runs`, `events`, `run_control` |
 | Task 입력·결정 | `task_inputs`(tell·답·redirect의 유일한 정본), `human_questions`, `advisor_questions`, `advisor_requests`, `decisions`, `answer_waits`, `attempt_advice` |
-| 사용량 | `usage` — 모델 호출 하나에 한 행. 사용량 화면·`theora usage`·회고·판정기 월 상한이 모두 이 표의 SQL로 계산한다 |
+| 사용량 | `usage` — 모델 호출 하나에 한 행(판정·embedding은 서비스에 보낸 요청 하나에 한 행, 응답이 보고하지 않은 토큰은 NULL → [[판정-사용량-요청-단위]]). 사용량 화면·`theora usage`·회고·판정기 월 상한이 모두 이 표의 SQL로 계산한다 |
 | 계정·한도(홈) | `quotas`, `quota_observations` |
 | 설계 대화 | `design_chats`, `design_turns`, `design_drafts`, `design_attachments`, `chat_marks` |
 
