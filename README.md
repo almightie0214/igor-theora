@@ -53,7 +53,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 .theora/bin/theora.exe run --project "<프로젝트 절대 경로>"
 ```
 
-로그인 안내의 URL을 사람이 브라우저로 열어 승인한다 (xAI는 출력된 코드도 입력). 자격은 프로젝트가 아닌 홈 `~/.theora/config/`의 `<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터, n≥2)에 0600으로 저장한다. Theora의 로그인은 외부 모델 CLI의 자격을 읽지 않는다. 계정 종류별 절차는 [DESIGN §8](docs/core/DESIGN.md)을 따른다. 로그아웃은 `theora logout --provider <provider> [--account <key>]`다.
+로그인 안내의 URL을 사람이 브라우저로 열어 승인한다 (xAI는 출력된 코드도 입력). 자격은 프로젝트가 아닌 홈 `~/.theora/secrets/`의 `<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터, n≥2)에 0600으로 저장한다. Theora의 로그인은 외부 모델 CLI의 자격을 읽지 않는다. 계정 종류별 절차는 [DESIGN §8](docs/core/DESIGN.md)을 따른다. 로그아웃은 `theora logout --provider <provider> [--account <key>]`다.
 
 `run`은 홈에서 등록 프로젝트 전체를 맡는 foreground 부모와 엔진 자식을 띄우고 콘솔 `http://127.0.0.1:7470/`을 재사용하거나 시작한다. 예의 `--project`는 콘솔 시작 프로젝트를 지정하며 엔진이 맡는 범위를 한 프로젝트로 좁히지 않는다. **`--start` 없는 냉기동은 실행 선택·자동시작을 비우고 대기한다.** 엔진이 켜졌다는 것과 Task가 선택됐다는 것은 다르다. Ctrl+C는 부모·자식을 종료하며 Task 범위의 stop과 다르다. `run --start`는 초기화 뒤 처음 들인 프로젝트 전체를 시작하므로 처음에는 위처럼 대기로 켜고 필요한 범위를 고르는 편이 명확하다 ([DESIGN §15.1](docs/core/DESIGN.md)).
 
@@ -141,7 +141,8 @@ provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push,
 | --- | --- |
 | `~/.theora/config/theora.json` | PC 공통 일반 설정: 역할 provider/model/effort, limits, tools 등. 콘솔 설정도 여기에 저장한다. 파일 부재는 기본값이지만 잘못된 파일은 오류다. |
 | `<프로젝트>/.theora/config/theora.json` | `project` 블록만: 통합 브랜치·선택적인 계약 경로. 일반 설정·자격 저장 위치가 아니다. |
-| `~/.theora/config/` | provider 자격·계정·MCP·판정기·push 구독 등 수명이 다른 별도 파일. |
+| `~/.theora/config/` | 비밀 없는 일반 설정(`theora.json`)·설계 모델(`design-model.json`)·Jev 켜기/끄기(`judge.json`). |
+| `~/.theora/secrets/` | 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(TypeSafe·Google)·MCP·telegram·push 키와 구독·`keys/`. |
 | `<프로젝트>/.theora/data/core.sqlite3` | 프로젝트 Goal·Task·실행 기록. 계정 상태·사용량 관측은 홈 `~/.theora/data/`에 분리한다. |
 
 프로젝트별 계약은 복사하지 않는다. `.theora/AGENTS.md`는 하네스, `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신한다. 없으면 Theora 기본 계약을 쓰며 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 잘못된 프로젝트 계약은 기본으로 물러나지 않고 오류다. 기본 출처·길이·검증은 [DESIGN §7.7](docs/core/DESIGN.md), 설정은 [§11](docs/core/DESIGN.md)을 본다.

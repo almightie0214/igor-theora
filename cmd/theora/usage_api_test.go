@@ -122,7 +122,7 @@ func analysisRead(t *testing.T, s *store.Store, project, path string) analysisPa
 
 func checkAnalysisSources(t *testing.T) {
 	home, a, b, sa, sb := analysisFixture(t)
-	writeTestFile(t, filepath.Join(home, ".theora", "config", "codex-auth.json"), `{"AccessToken":"private-auth-value"}`)
+	writeTestFile(t, secretsFileIn("codex-auth.json"), `{"AccessToken":"private-auth-value"}`)
 	path := filepath.Join(home, ".theora", "data", "core.sqlite3")
 	hs, err := store.Open(path)
 	compareEqual(t, err, nil)

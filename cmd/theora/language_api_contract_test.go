@@ -62,7 +62,7 @@ func checkLanguageAPIMCPSave(t *testing.T) {
 	testHome(t)
 	_, _, _, h := writeConsole(t)
 	// A dangling directory link allows an absent-file read but refuses directory creation for publication.
-	dir, target := settingsDir(), t.TempDir()
+	dir, target := secretsDir(), t.TempDir()
 	designOK(t, os.RemoveAll(dir))
 	if !projectLink(t, target, dir) {
 		t.Skip("directory symlink permission unavailable")
@@ -74,7 +74,7 @@ func checkLanguageAPIMCPSave(t *testing.T) {
 		t.Fatal(out.Code, out.Body)
 	}
 	logNoKorean(t, out.Body.String())
-	if _, err := os.Stat(settingsFileIn("mcp.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(secretsFileIn("mcp.json")); !os.IsNotExist(err) {
 		t.Fatal("failed save published MCP settings", err)
 	}
 }
@@ -123,7 +123,7 @@ func checkLanguageAPIJudge(t *testing.T) {
 		t.Fatal(out.Code, out.Body)
 	}
 	logNoKorean(t, out.Body.String())
-	assertFileAbsent(t, settingsFileIn("typesafe-auth.json"))
+	assertFileAbsent(t, secretsFileIn("typesafe-auth.json"))
 }
 
 func checkLanguageAPIQuotas(t *testing.T, home string) {

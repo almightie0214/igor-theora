@@ -37,7 +37,7 @@ type consoleLoginError struct {
 }
 
 func authPath(provider string) string {
-	return filepath.Join(settingsDir(), provider+"-auth.json")
+	return filepath.Join(secretsDir(), provider+"-auth.json")
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
@@ -73,7 +73,7 @@ func (c *consoleControl) providerConnect(ctx context.Context, data []byte, targe
 		return nil, 400, fmt.Errorf(lang.Text(language, "%s은 API 키로 연결한다"), p.Name)
 	}
 	if input.Account != "" {
-		if _, err := subscriptionAccountPath(settingsDir(), input.Provider, input.Account); err != nil {
+		if _, err := subscriptionAccountPath(secretsDir(), input.Provider, input.Account); err != nil {
 			return nil, 400, err
 		}
 	}

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
@@ -89,9 +90,12 @@ func pushWrite(path string, value any) error {
 	}
 	return nil
 }
+func (p *pushStore) configPath() string {
+	return filepath.Join(config.SecretsIn(p.home), "push.json")
+}
 func (p *pushStore) config() (pushConfig, *ecdsa.PrivateKey, error) {
 	var c pushConfig
-	exists, err := pushRead(filepath.Join(p.home, "config", "push.json"), &c)
+	exists, err := pushRead(p.configPath(), &c)
 	if err != nil {
 		return c, nil, err
 	}
@@ -137,7 +141,7 @@ func (p *pushStore) data() (pushData, error) {
 	return d, nil
 }
 func (p *pushStore) saveConfig(c pushConfig) error {
-	return p.write(filepath.Join(p.home, "config", "push.json"), c)
+	return p.write(p.configPath(), c)
 }
 func (p *pushStore) saveData(d pushData) error {
 	return p.write(filepath.Join(p.home, "data", "push.json"), d)

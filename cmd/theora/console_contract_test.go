@@ -188,7 +188,7 @@ func caseConsoleQuotasReadStoreOnly(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 
-	path := settingsFileIn("codex-auth.json")
+	path := secretsFileIn("codex-auth.json")
 	raw := `{"account_id":"test-account","access_token":"secret-access","refresh_token":"secret-refresh","expires_at":"2020-01-01T00:00:00Z"}`
 	writeTestFile(t, path, raw)
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

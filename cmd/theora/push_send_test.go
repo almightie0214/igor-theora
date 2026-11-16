@@ -331,7 +331,7 @@ func checkPushSendJoin(t *testing.T) {
 
 func checkPushSendEmpty(t *testing.T) {
 	p := newPushStore(t.TempDir())
-	path := filepath.Join(p.home, "config")
+	path := filepath.Dir(p.configPath())
 	designOK(t, os.MkdirAll(path, 0700))
 	designOK(t, os.WriteFile(filepath.Join(path, "push.json"), []byte("broken"), 0600))
 	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {

@@ -15,7 +15,7 @@ theora status --all
 
 - 프로젝트 경로와 `project.branch`를 확인한다. Theora 자체의 통합 브랜치는 `main`이다. 사용자 checkout의 변경·브랜치를 작업 대상으로 착각하거나 지우지 않는다.
 - 엔진이 켜짐인지와 Task 실행 선택은 별개다. `theora run`의 플래그 없는 냉기동은 선택을 비우고 대기하므로 `theora start <goal>` 또는 `theora start <goal>/<task>`로 필요한 일을 명시한다. 시작은 필요한 미완료 선행도 포함한다.
-- 콘솔 설정에서 연결 계정과 필수 역할 **구현자·검토자**의 provider/model/effort를 확인한다. 미설정 역할에는 기본 모델이 없으며 Task는 대기한다. 브라우저 로그인·자격 입력은 사람이 한다. 일반 설정은 홈 `~/.theora/config/theora.json`, 프로젝트 `.theora/config/theora.json`은 `project` 블록만, 자격은 홈 `config/`에 둔다. 모르는 설정 키는 오류다.
+- 콘솔 설정에서 연결 계정과 필수 역할 **구현자·검토자**의 provider/model/effort를 확인한다. 미설정 역할에는 기본 모델이 없으며 Task는 대기한다. 브라우저 로그인·자격 입력은 사람이 한다. 일반 설정은 홈 `~/.theora/config/theora.json`, 프로젝트 `.theora/config/theora.json`은 `project` 블록만, 자격은 홈 `secrets/`에 둔다. 모르는 설정 키는 오류다.
 - 업데이트가 실패하면 백업한 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀는 없다.
 
 ## 2. Goal 작성 체크리스트 (등록 전)

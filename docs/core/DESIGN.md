@@ -131,7 +131,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 ## 8. Provider·계정
 
-- 자격은 홈 `config/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
+- 자격은 홈 `secrets/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
 - 모델 요청의 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 429는 먼저 provider `Limit` 훅, 그 밖의 non-2xx(408·5xx 제외)는 provider `Reject` 훅 → 400 "model is not supported" → 401·403 → 나머지 순으로 판정한다. TokenHarbor의 비인증 거절·Retry-After 없는 429, Hive 405, Claude 크레딧 400은 크레딧 소진이고 Claude "prompt is too long"은 context 초과다. 모델 미지원은 provider·자격별 `Reject` 훅에 둔다.
 - HTTP 429 훅과 stream `failed`는 `core/codex`의 코드 표 하나로 뜻을 정한다. stream은 그 표 → `rate_limit_exceeded` → 나머지 순서다.
 
@@ -193,6 +193,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 11. 설정
 
 - 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
+- 비밀은 홈 `~/.theora/secrets/`에만 두고 경로는 `config.SecretsDir()`에서 계산한다. 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(Google 키 포함)·MCP·telegram·push 키·`keys/`가 여기에 속한다. `config/`에는 비밀 없는 `theora.json`·`design-model.json`·`judge.json`만 둔다.
 - 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
 - **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
 - 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
@@ -219,7 +220,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 13. 보안
 
 - 신뢰하는 저장소 전용이다. Task 명령은 사용자 OS 권한으로 돌며 sandbox가 없다.
-- Theora 자신의 인증 처리에서 토큰·키는 0600 자격 파일과 메모리에만 두고 로그·DB·오류·UI에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다. 이 규칙은 파일 도구로 읽은 자격 글을 가린다는 뜻이 아니다.
+- Theora 자신의 인증 처리에서 토큰·키는 홈 `secrets/`의 0600 파일과 메모리에만 두고 로그·DB·오류·UI에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다. 이 규칙은 파일 도구로 읽은 자격 글을 가린다는 뜻이 아니다.
 - 모든 Task 역할은 사용자 계정으로 읽히는 PC의 모든 파일을 절대 경로로 읽을 수 있다. 다른 저장소의 `.git`, 프로젝트들의 `.theora`(저장 도구 출력·evidence·다른 Task worktree), Theora 홈의 자격·설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한 오류와 기존 이진 파일 거절은 남는다. 읽은 내용은 가림 없이 모델 대화와 이벤트 기록에 들어가며 요청 기록도 그 결과를 담는다. 남는 파일 도구 보호는 worktree 안 쓰기 경계다. 밖 자료의 판본 고정은 Goal 작성자·사용자의 몫이며 엔진은 밖 디렉터리를 감시하지 않는다.
 - 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 정적 파일 캐시(§18) 외에는 no-store, CSP `default-src 'self'`이며 index HTML만 import map hash 하나를 더 허용한다.
 - MCP 서버 결과와 도구 결과는 비신뢰 자료이며 지시나 권한으로 받아들이지 않는다. MCP 결과의 비밀 가림·주입 의심 결과 이스케이프는 파일 도구가 읽은 자격 글의 가림을 보장하지 않는다.

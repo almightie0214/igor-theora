@@ -170,7 +170,7 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 }
 
 func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer, logins ...func(context.Context, string) error) error {
-	dir, err := config.SettingsDir()
+	dir, err := config.SecretsDir()
 	if err != nil {
 		return err
 	}
@@ -260,7 +260,7 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 	deps = engine.Deps{
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
 		Judge:        judge, Hosting: hosting,
-		Embedder: liveEmbedder{dir: settingsDir(), settings: cfg.Retrieval},
+		Embedder: liveEmbedder{dir: secretsDir(), settings: cfg.Retrieval},
 		Store:    s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
 		Screenshot: func(ctx context.Context, url, png string, width, height int) error {
@@ -449,7 +449,7 @@ func newFileProviderState(project, statePath string, logger *slog.Logger, now fu
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: settingsDir(), project: project, logger: logger, now: now,
+	p := &fileProvider{files: make(map[string]*providerFile), dir: secretsDir(), project: project, logger: logger, now: now,
 		statePath: statePath,
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}

@@ -154,7 +154,7 @@ func caseCodexProfileRefresh(t *testing.T) {
 	if err := os.Chtimes(path, modified, modified); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(settingsDir(), "codex-auth-2.json"), `{"provider":"codex","api_key":"test-api-key"}`)
+	writeTestFile(t, filepath.Join(secretsDir(), "codex-auth-2.json"), `{"provider":"codex","api_key":"test-api-key"}`)
 	read := func(want int32, plan, expiry string) {
 		t.Helper()
 		rows := consoleRows(t, h, "/api/settings?profiles=1")

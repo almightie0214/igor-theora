@@ -92,7 +92,7 @@ func caseEmbeddingCache(t *testing.T) {
 	reader, _ := settingsFile(t)
 	one, two := newEmbeddingServer(t), newEmbeddingServer(t)
 	setEmbedding(t, reader, one.server.URL, "same-model")
-	live := liveEmbedder{dir: settingsDir(), read: reader.retrievalSettings}
+	live := liveEmbedder{dir: secretsDir(), read: reader.retrievalSettings}
 	for i := 0; i < 2; i++ {
 		frozen, _ := live.Snapshot()
 		searchEmbeddings(t, frozen)
@@ -174,7 +174,7 @@ func caseEmbeddingSnapshot(t *testing.T) {
 	defer releaseOnce.Do(func() { close(release) })
 	two := newEmbeddingServer(t)
 	setEmbedding(t, reader, one.URL, "first")
-	live := liveEmbedder{dir: settingsDir(), read: reader.retrievalSettings}
+	live := liveEmbedder{dir: secretsDir(), read: reader.retrievalSettings}
 	frozen, settings := live.Snapshot()
 	// The returned settings are not the snapshot's mutable source.
 	settings.URL = two.server.URL
@@ -221,12 +221,12 @@ func caseEmbeddingGoogleKey(t *testing.T) {
 		copy.URL.Scheme, copy.URL.Host = endpoint.Scheme, endpoint.Host
 		return http.DefaultTransport.RoundTrip(copy)
 	})}
-	live := liveEmbedder{dir: settingsDir(), settings: &config.Retrieval{Method: "embedding", Provider: "gemini", Model: "gemini-embedding-001"}, http: client}
+	live := liveEmbedder{dir: secretsDir(), settings: &config.Retrieval{Method: "embedding", Provider: "gemini", Model: "gemini-embedding-001"}, http: client}
 	_, _, err = live.Embed(context.Background(), []string{"query"}, true)
 	if live.Ready() || !errors.Is(err, errEmbedderOff) || calls.Load() != 0 {
 		t.Fatal("missing key sent a request", calls.Load(), err)
 	}
-	writeTestFile(t, filepath.Join(settingsDir(), googleAuthFile), `{"api_key":"embedding-secret"}`)
+	writeTestFile(t, filepath.Join(secretsDir(), googleAuthFile), `{"api_key":"embedding-secret"}`)
 	// The judge toggle has no authority over embedding availability.
 	writeTestFile(t, filepath.Join(settingsDir(), "judge.json"), `{"enabled":false}`)
 	frozen, _ := live.Snapshot()
@@ -234,7 +234,7 @@ func caseEmbeddingGoogleKey(t *testing.T) {
 	if calls.Load() != 2 {
 		t.Fatal("Google embedding did not use key file", calls.Load())
 	}
-	designOK(t, os.Remove(filepath.Join(settingsDir(), googleAuthFile)))
+	designOK(t, os.Remove(filepath.Join(secretsDir(), googleAuthFile)))
 	if live.Ready() {
 		t.Fatal("deleted key stayed ready")
 	}
