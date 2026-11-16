@@ -21,7 +21,6 @@ func TestModelTurn(t *testing.T) {
 	}{
 		{"stopped", `UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`},
 		{"stale_generation", `UPDATE tasks SET command_generation=2 WHERE goal_id='g' AND id='a'`},
-		{"comparison", `UPDATE tasks SET compare='{}' WHERE goal_id='g' AND id='a'`},
 		{"wrong_attempt", `UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`},
 		{"closed", `UPDATE tasks SET status='blocked',blocked_reason='closed' WHERE goal_id='g' AND id='a'`},
 		{"succeeded_source", `UPDATE runs SET status='succeeded',failure=NULL WHERE stage='capture'`},
@@ -29,7 +28,7 @@ func TestModelTurn(t *testing.T) {
 		{"child_source", `UPDATE runs SET parent_run=id WHERE stage='capture'`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, ref, plan, at := cycleFixture(t)
+			s, ref, plan, at := modelTurnFixture(t)
 			if _, err := s.db.Exec(tc.sql); err != nil {
 				t.Fatal(err)
 			}
@@ -42,21 +41,29 @@ func TestModelTurn(t *testing.T) {
 			}
 		})
 	}
-	for _, chain := range []string{`null`, `[]`, `{}`, `bad`} {
-		t.Run("invalid_chain_"+chain, func(t *testing.T) {
-			s, ref, plan, at := cycleFixture(t)
-			plan.Chain = json.RawMessage(chain)
-			if err := s.seedModelTurn(context.Background(), ref, plan, at); err == nil {
-				t.Fatal("invalid chain was accepted")
+	for _, field := range []string{"source", "attempt", "generation"} {
+		t.Run("invalid_"+field, func(t *testing.T) {
+			s, ref, plan, at := modelTurnFixture(t)
+			switch field {
+			case "source":
+				plan.SourceRun = 0
+			case "attempt":
+				plan.Attempt = 1
+			case "generation":
+				plan.Generation = -1
 			}
-			if events, err := s.Events(context.Background(), plan.SourceRun); err != nil || len(events) != 0 {
-				t.Fatalf("invalid chain left events: %+v %v", events, err)
+			before := goalUpdateSnapshot(t, s)
+			if err := s.seedModelTurn(context.Background(), ref, plan, at); err == nil {
+				t.Fatal("invalid position identity was accepted")
+			}
+			if after := goalUpdateSnapshot(t, s); after != before {
+				t.Fatal("rejected position changed stored state")
 			}
 		})
 	}
 }
 
-func cycleFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time) {
+func modelTurnFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time) {
 	s := newStore(t)
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -64,28 +71,49 @@ func cycleFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time) {
 		t.Fatal(err)
 	}
 	run := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
-	plan := ModelTurn{SourceRun: run, Attempt: 2, SettingsVersion: 4, Generation: 1,
-		Chain: json.RawMessage(`[{"Provider":"p","Model":"m"},{"Provider":"p","Model":"n"}]`), BasisProvider: "p", BasisModel: "m", BasisIndex: 0, SelectedIndex: 1, Reason: "next", Cycle: true}
+	plan := ModelTurn{SourceRun: run, Attempt: 2, Generation: 1, BasisProvider: "p", BasisModel: "m"}
 	return s, ref, plan, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 }
 
 func checkModelTurnHistory(t *testing.T) {
-	ctx := context.Background()
-	s, ref, plan, at := cycleFixture(t)
-	if got, err := s.ModelTurn(ctx, ref, 2); err != nil || got != nil {
-		t.Fatalf("absent plan: %+v %v", got, err)
-	}
-	if err := s.seedModelTurn(ctx, ref, plan, at); err != nil {
-		t.Fatal(err)
-	}
-	checkModelTurnApplicationHistory(t, s, ref, plan)
-	if err := s.seedModelTurn(ctx, ref, plan, at.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	changed := plan
-	changed.SettingsVersion++
-	if err := s.seedModelTurn(ctx, ref, changed, at); err == nil {
-		t.Fatal("changed plan replaced the source")
+	for _, name := range []string{"ordinary", "comparison", "unknown basis"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s, ref, plan, at := modelTurnFixture(t)
+			if name == "comparison" {
+				if _, err := s.db.Exec(`UPDATE tasks SET compare='{}' WHERE goal_id='g' AND id='a'`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name == "unknown basis" {
+				plan.BasisProvider, plan.BasisModel = "", ""
+			}
+			if got, err := s.ModelTurn(ctx, ref, 2); err != nil || got != nil {
+				t.Fatalf("absent plan: %+v %v", got, err)
+			}
+			if err := s.seedModelTurn(ctx, ref, plan, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.seedModelTurn(ctx, ref, plan, at.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			checkModelTurnApplicationHistory(t, s, ref, plan)
+			for _, field := range []string{"provider", "model"} {
+				changed := plan
+				if field == "provider" {
+					changed.BasisProvider = "other"
+				} else {
+					changed.BasisModel = "other"
+				}
+				before := goalUpdateSnapshot(t, s)
+				if err := s.seedModelTurn(ctx, ref, changed, at); err == nil {
+					t.Fatal("changed position replaced the source")
+				}
+				if after := goalUpdateSnapshot(t, s); after != before {
+					t.Fatal("rejected position changed stored state")
+				}
+			}
+		})
 	}
 }
 
@@ -103,13 +131,17 @@ func checkModelTurnApplicationHistory(t *testing.T, s *Store, ref graph.TaskRef,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || payload["model_turn"]["source_run"] != float64(plan.SourceRun) || payload["model_turn"]["attempt"] != float64(2) {
+	want := map[string]map[string]any{"model_turn": {
+		"source_run": float64(plan.SourceRun), "attempt": float64(plan.Attempt),
+		"generation": float64(plan.Generation), "basis_provider": plan.BasisProvider, "basis_model": plan.BasisModel,
+	}}
+	if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || !reflect.DeepEqual(payload, want) {
 		t.Fatalf("source payload: %s %v", events[0].Payload, err)
 	}
 }
 
 func checkModelTurnRollback(t *testing.T) {
-	s, ref, plan, at := cycleFixture(t)
+	s, ref, plan, at := modelTurnFixture(t)
 	before := goalUpdateSnapshot(t, s)
 	tx, err := s.db.BeginTx(context.Background(), nil)
 	if err != nil {
@@ -139,7 +171,7 @@ func checkModelTurnReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
-	plan := ModelTurn{SourceRun: id, Attempt: 2, Generation: 1, Chain: json.RawMessage(`[{}]`), Cycle: true}
+	plan := ModelTurn{SourceRun: id, Attempt: 2, Generation: 1, BasisProvider: "p", BasisModel: "m"}
 	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	if err := s.seedModelTurn(ctx, ref, plan, at); err != nil {
 		t.Fatal(err)

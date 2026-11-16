@@ -12,17 +12,11 @@ import (
 )
 
 type ModelTurn struct {
-	SourceRun       int64           `json:"source_run"`
-	Attempt         int             `json:"attempt"`
-	SettingsVersion uint64          `json:"settings_version"`
-	Generation      int64           `json:"generation"`
-	Chain           json.RawMessage `json:"chain"`
-	BasisProvider   string          `json:"basis_provider"`
-	BasisModel      string          `json:"basis_model"`
-	BasisIndex      int             `json:"basis_index"`
-	SelectedIndex   int             `json:"selected_index"`
-	Reason          string          `json:"reason"`
-	Cycle           bool            `json:"cycle"`
+	SourceRun     int64  `json:"source_run"`
+	Attempt       int    `json:"attempt"`
+	Generation    int64  `json:"generation"`
+	BasisProvider string `json:"basis_provider"`
+	BasisModel    string `json:"basis_model"`
 }
 
 func (s *Store) ModelTurn(ctx context.Context, ref graph.TaskRef, attempt int) (*ModelTurn, error) {
@@ -79,13 +73,6 @@ func RecordModelTurnTx(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, plan 
 }
 
 func checkModelTurn(plan ModelTurn) error {
-	var chain []json.RawMessage
-	if err := json.Unmarshal(plan.Chain, &chain); err != nil || len(chain) == 0 {
-		return fmt.Errorf("model turn requires a nonempty chain array")
-	}
-	if plan.BasisIndex < -1 || plan.BasisIndex >= len(chain) || plan.SelectedIndex < 0 || plan.SelectedIndex >= len(chain) {
-		return fmt.Errorf("model turn indices outside chain")
-	}
 	if plan.SourceRun <= 0 || plan.Attempt <= 1 || plan.Generation < 0 {
 		return fmt.Errorf("model turn requires source, next attempt and nonnegative generation")
 	}
@@ -93,20 +80,17 @@ func checkModelTurn(plan ModelTurn) error {
 }
 
 func modelTurnOwner(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, plan ModelTurn) error {
-	var current, comparison bool
+	var current bool
 	err := tx.QueryRowContext(ctx, `SELECT
  r.parent_run IS NULL AND r.status='failed' AND r.attempt+1=?
- AND t.attempt=r.attempt AND t.status='running' AND t.execution_selected=1 AND t.command_generation=?,
- t.compare<>'' FROM runs r JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE r.id=? AND r.goal_id=? AND r.task_id=?`, plan.Attempt, plan.Generation, plan.SourceRun, ref.GoalID, ref.ID).Scan(&current, &comparison)
+ AND t.attempt=r.attempt AND t.status='running' AND t.execution_selected=1 AND t.command_generation=?
+ FROM runs r JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
+ WHERE r.id=? AND r.goal_id=? AND r.task_id=?`, plan.Attempt, plan.Generation, plan.SourceRun, ref.GoalID, ref.ID).Scan(&current)
 	if err != nil {
 		return fmt.Errorf("read model turn source: %w", err)
 	}
 	if !current {
 		return fmt.Errorf("model turn source or execution is no longer current")
-	}
-	if comparison && plan.Cycle {
-		return fmt.Errorf("comparison model turn cannot cycle")
 	}
 	return nil
 }

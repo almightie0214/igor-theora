@@ -22,7 +22,7 @@ type attemptState struct {
 	compare                                   *compareMeta
 	goalMerges                                []goalReviewMerge
 	reviewFiles                               []string
-	modelTurn                                 *Role
+	modelTurn                                 *store.ModelTurn
 	designModel                               *Role
 	designWait                                *chatWait
 	designPrior                               *designContinuation

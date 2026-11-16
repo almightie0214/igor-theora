@@ -67,7 +67,7 @@ func (e *Engine) attemptRole(a *attemptState, s Settings, role string) (Role, st
 	model := agentModel(s, role)
 	if a.compare == nil {
 		if role == "implementer" && a.modelTurn != nil {
-			model = *a.modelTurn
+			model = turnRole(model, *a.modelTurn)
 		}
 		return model, "", nil
 	}

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -139,7 +138,7 @@ func checkContextChoiceStored(t *testing.T, s *Store, ref graph.TaskRef, source 
 		t.Fatal(err)
 	}
 	plan := ModelTurn{SourceRun: source, Attempt: 2, Generation: execution.Generation,
-		Chain: json.RawMessage(`[{"Provider":"p","Model":"m"}]`), BasisIndex: 0, SelectedIndex: 0, Cycle: true}
+		BasisProvider: "p", BasisModel: "m"}
 	before, err := s.Task(ctx, ref)
 	if err != nil {
 		t.Fatal(err)

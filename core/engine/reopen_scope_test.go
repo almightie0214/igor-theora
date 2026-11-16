@@ -26,7 +26,7 @@ func bubblecheckReopenModelBasis(t *testing.T) {
 	designOK(t, f.db.FinishRun(f.ctx, a.runID, "failed", graph.NoSubmit, `{}`, f.clock.Now()))
 	plan, err := f.e.nextModelTurn(f.ctx, a, a.runID, 0)
 	designOK(t, err)
-	if plan.BasisModel != "a" || plan.BasisIndex != 0 || plan.SelectedIndex != 1 || plan.Cycle || plan.Reason != "next" {
+	if plan.BasisProvider != "codex" || plan.BasisModel != "a" {
 		t.Fatal("old response replaced the fresh planned model", plan)
 	}
 	events, err := f.db.Events(f.ctx, old)

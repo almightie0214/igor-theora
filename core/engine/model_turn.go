@@ -18,24 +18,22 @@ func modelChain(role Role) []codex.Target {
 		ServiceTier: role.ServiceTier, ContextTokens: role.ContextTokens}}, role.Fallback...)
 }
 
-func turnRole(plan store.ModelTurn) (Role, error) {
-	var chain []codex.Target
-	if err := json.Unmarshal(plan.Chain, &chain); err != nil {
-		return Role{}, fmt.Errorf("decode model turn: %w", err)
-	}
-	if len(chain) == 0 || plan.SelectedIndex < 0 || plan.SelectedIndex >= len(chain) {
-		return Role{}, fmt.Errorf("model turn has invalid selection")
-	}
-	for _, target := range chain {
-		if target.Provider == "" || target.Model == "" || target.ContextTokens <= 0 {
-			return Role{}, fmt.Errorf("model turn has invalid target")
+func turnRole(role Role, plan store.ModelTurn) Role {
+	chain := modelChain(role)
+	for i, target := range chain {
+		if target.Provider != plan.BasisProvider || target.Model != plan.BasisModel {
+			continue
 		}
+		if i == len(chain)-1 {
+			return role
+		}
+		i++
+		first := chain[i]
+		return Role{Provider: first.Provider, Model: first.Model, Effort: first.Effort,
+			ServiceTier: first.ServiceTier, ContextTokens: first.ContextTokens,
+			Fallback: append(append([]codex.Target(nil), chain[i+1:]...), chain[:i]...)}
 	}
-	i := plan.SelectedIndex
-	first := chain[i]
-	return Role{Provider: first.Provider, Model: first.Model, Effort: first.Effort,
-		ServiceTier: first.ServiceTier, ContextTokens: first.ContextTokens,
-		Fallback: append(append([]codex.Target(nil), chain[i+1:]...), chain[:i]...)}, nil
+	return role
 }
 
 func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
@@ -54,51 +52,23 @@ func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
 	if runByID(runs, plan.SourceRun) == nil {
 		return nil
 	}
-	role, err := turnRole(*plan)
-	if err == nil {
-		a.modelTurn = &role
-	}
-	return err
+	a.modelTurn = plan
+	return nil
 }
 
 // Only the apply writer may persist this plan.
 func (e *Engine) nextModelTurn(ctx context.Context, a *attemptState, source, generation int64) (store.ModelTurn, error) {
-	e.settingsMu.Lock()
-	s, version := e.settingsLocked(), e.settingsVersion
-	e.settingsMu.Unlock()
-	role, _, _ := e.attemptRole(a, s, "implementer")
-	// A new continue reads current settings, not the previous attempt's frozen plan.
-	if a.compare == nil {
-		role = s.Roles.Implementer
-	}
-	chain := modelChain(role)
-	plan := store.ModelTurn{SourceRun: source, Attempt: a.task.Attempt + 1,
-		Generation: generation, SettingsVersion: version, BasisIndex: -1, Reason: "basis_missing"}
-	if len(chain) == 0 {
+	role, _, _ := e.attemptRole(a, e.settings(), "implementer")
+	plan := store.ModelTurn{SourceRun: source, Attempt: a.task.Attempt + 1, Generation: generation}
+	if len(modelChain(role)) == 0 {
 		return plan, fmt.Errorf("model turn requires implementer setup")
 	}
-	if a.compare != nil {
-		plan.Reason = "compare"
-	} else {
-		basis, err := e.modelTurnBasis(ctx, a, source)
-		if err != nil {
-			return plan, err
-		}
-		plan.BasisProvider, plan.BasisModel = basis.Provider, basis.Model
-		if basis.Provider != "" && basis.Model != "" {
-			plan.Reason = "basis_changed"
-		}
-		for i, target := range chain {
-			if target.Provider == basis.Provider && target.Model == basis.Model {
-				plan.BasisIndex, plan.SelectedIndex = i, (i+1)%len(chain)
-				plan.Cycle, plan.Reason = i == len(chain)-1, "next"
-				break
-			}
-		}
+	basis, err := e.modelTurnBasis(ctx, a, source)
+	if err != nil {
+		return plan, err
 	}
-	var err error
-	plan.Chain, err = json.Marshal(chain)
-	return plan, err
+	plan.BasisProvider, plan.BasisModel = basis.Provider, basis.Model
+	return plan, nil
 }
 
 func (e *Engine) modelTurnBasis(ctx context.Context, a *attemptState, source int64) (codex.Target, error) {

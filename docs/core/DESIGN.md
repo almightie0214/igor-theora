@@ -58,7 +58,7 @@
 - Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
 - 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
 - `ready→pending`: 새 선행이 남아 있으면 다시 기다린다. `running→ready`: provider 장애·중단·충돌 미해결은 attempt를 쓰지 않는다. 선행을 담지 못한 attempt는 소진 실패 없이 다음 attempt로 넘기며, 남은 선행이 있으면 pending으로 기다린다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
-- **소진 실패**(gate·리뷰·충돌 round 상한, no_submit, no_progress 등)는 blocked가 아니다. 처음이면 다음 모델·새 대화·새 worktree로 다음 attempt, 그 재시도도 소진되면 작은 선행 Task로 분할(원 Task는 pending). 분할된 Task도 같은 규칙. 단계마다 받은편지함 알림을 남긴다.
+- **소진 실패**(gate·리뷰·충돌 round 상한, no_submit, no_progress 등)는 blocked가 아니다. 처음이면 다음 모델·새 대화·새 worktree로 다음 attempt, 그 재시도도 소진되면 작은 선행 Task로 분할(원 Task는 pending). 분할된 Task도 같은 규칙. 다음 attempt의 구현자 모델은 run을 열 때마다 그때 설정 사슬에서 실패한 모델의 다음 항목이며(사슬에 없으면 첫 항목), 저장하는 것은 실패한 모델뿐이다. 단계마다 받은편지함 알림을 남긴다.
 - Close만 blocked를 만든다. closed Task는 Reopen으로 attempt 0, 미선택 상태로 다시 연다.
 
 ### 4.2 attempt 단계

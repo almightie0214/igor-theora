@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -29,7 +28,7 @@ func storedContinueChoice(t *testing.T, s *Store, ref graph.TaskRef, failure gra
 		t.Fatal(err)
 	}
 	plan := ModelTurn{SourceRun: id, Attempt: 2, Generation: execution.Generation,
-		Chain: json.RawMessage(`[{"Provider":"p","Model":"m"}]`), BasisIndex: 0, SelectedIndex: 0}
+		BasisProvider: "p", BasisModel: "m"}
 	return id, plan
 }
 
@@ -53,7 +52,6 @@ func checkAttemptContinue(t *testing.T) {
 				}
 			}
 			source, plan := storedContinueChoice(t, s, ref, row.failure)
-			plan.Cycle = !row.compare
 			ctx := context.Background()
 			if pending, err := s.PendingAttemptChoice(ctx, ref); err != nil || pending != source {
 				t.Fatal(pending, err)
