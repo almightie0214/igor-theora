@@ -571,7 +571,7 @@ func checkBrowserLaunch(t *testing.T) {
 }
 
 func checkBrowserLaunchFailures(t *testing.T) {
-	for _, mode := range []string{"early exit", "timeout", "launch error", "handshake error", "initialize error"} {
+	for _, mode := range []string{"early exit", "timeout", "launch error", "executor start error", "handshake error", "initialize error"} {
 		t.Run(mode, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "browser")
 			clock := &toolClock{armed: make(chan toolAlarm, 16)}
@@ -606,9 +606,23 @@ func checkBrowserLaunchFailures(t *testing.T) {
 				}
 				return p, nil
 			}
+			opts := browserLaunchOptions{Root: root, Clock: clock, Launch: launch}
+			if mode == "executor start error" {
+				// An executable candidate exists on every platform, but the working directory does not.
+				// Even an installed browser found before PATH cannot start in this directory.
+				bin := t.TempDir()
+				for _, name := range []string{"msedge", "msedge.exe"} {
+					if err := os.WriteFile(filepath.Join(bin, name), []byte("not a browser executable"), 0755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Setenv("PATH", bin)
+				opts.Worktree = filepath.Join(root, "missing-worktree")
+				opts.Launch = nil
+			}
 			finished := make(chan error, 1)
 			go func() {
-				_, err := launchBrowser(t.Context(), t.Context(), browserLaunchOptions{Root: root, Clock: clock, Launch: launch})
+				_, err := launchBrowser(t.Context(), t.Context(), opts)
 				finished <- err
 			}()
 			if mode == "timeout" {
@@ -621,29 +635,39 @@ func checkBrowserLaunchFailures(t *testing.T) {
 			if err == nil {
 				t.Fatal("startup failure accepted")
 			}
-			switch mode {
-			case "early exit":
-				want := "browser exited before DevTools was ready: " + strings.Repeat("old", 156) + "tail of browser output"
-				if err.Error() != want {
-					t.Fatal(err)
-				}
-			case "timeout":
-				if !errors.Is(err, context.Canceled) {
-					t.Fatal(err)
-				}
-			case "launch error":
-				if !errors.Is(err, launchErr) {
-					t.Fatal(err)
-				}
-			}
-			if mode != "launch error" && p.stops != 1 {
-				t.Fatalf("process not stopped: %d", p.stops)
+			checkBrowserLaunchError(t, mode, err, launchErr)
+			wantStops := map[string]int{"early exit": 1, "timeout": 1, "handshake error": 1, "initialize error": 1}[mode]
+			if p.stops != wantStops {
+				t.Fatalf("process stop count=%d want=%d", p.stops, wantStops)
 			}
 			entries, readErr := os.ReadDir(root)
 			if readErr != nil || len(entries) != 0 {
 				t.Fatalf("leaked profile: %v %v", entries, readErr)
 			}
 		})
+	}
+}
+
+func checkBrowserLaunchError(t *testing.T, mode string, err, launchErr error) {
+	t.Helper()
+	switch mode {
+	case "early exit":
+		want := "browser exited before DevTools was ready: " + strings.Repeat("old", 156) + "tail of browser output"
+		if err.Error() != want {
+			t.Fatal(err)
+		}
+	case "timeout":
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case "launch error":
+		if !errors.Is(err, launchErr) {
+			t.Fatal(err)
+		}
+	case "executor start error":
+		if !strings.Contains(err.Error(), "execute") {
+			t.Fatal(err)
+		}
 	}
 }
 

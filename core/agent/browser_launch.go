@@ -60,7 +60,11 @@ func startBrowserProcess(ctx context.Context, dir string, argv []string, out io.
 	if err != nil {
 		return nil, err
 	}
-	return gate.Start(ctx, dir, append([]string{path}, argv...), nil, out)
+	process, err := gate.Start(ctx, dir, append([]string{path}, argv...), nil, out)
+	if err != nil {
+		return nil, err
+	}
+	return process, nil
 }
 
 // The action context bounds startup; lifetime belongs to the run, not this action.
