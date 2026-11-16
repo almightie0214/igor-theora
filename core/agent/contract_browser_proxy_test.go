@@ -21,6 +21,7 @@ func TestBrowserProxy(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"HTTP", checkBrowserProxyHTTP},
+		{"early response", checkBrowserProxyEarlyResponses},
 		{"tunnels", checkBrowserProxyTunnels},
 		{"IP policy", checkBrowserProxyIPs},
 		{"errors", checkBrowserProxyErrors},
@@ -118,12 +119,124 @@ func proxyTestClosed(t *testing.T, reader io.Reader) {
 }
 
 func checkBrowserProxyHTTP(t *testing.T) {
+	t.Run("100 continue", checkBrowserProxyContinue)
 	for _, host := range []string{"public.test", "127.0.0.1", "[::1]", "local.test"} {
 		for _, mode := range []string{"GET", "POST length", "POST chunked", "upgrade rejected"} {
 			t.Run(host+"/"+mode, func(t *testing.T) {
 				checkBrowserProxyRequest(t, host, mode)
 			})
 		}
+	}
+}
+
+func checkBrowserProxyContinue(t *testing.T) {
+	bodyRead := make(chan string, 1)
+	access, _ := proxyTestAccess(t, []string{"93.184.216.34"}, func(c net.Conn) {
+		req, err := http.ReadRequest(bufio.NewReader(c))
+		if err != nil {
+			bodyRead <- err.Error()
+			return
+		}
+		_, _ = io.WriteString(c, "HTTP/1.1 100 Continue\r\n\r\n")
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			bodyRead <- err.Error()
+			return
+		}
+		bodyRead <- string(body)
+		webTestResponse(200, "text/plain", "accepted")(c, req)
+	})
+	p := proxyTestStart(t, loopContext(t), access)
+	// The browser waits for 100 Continue before sending any request body.
+	c, reader, interim := proxyTestRequest(t, p, "POST http://public.test/upload HTTP/1.1\r\nHost: public.test\r\nContent-Length: 5\r\nExpect: 100-continue\r\n\r\n")
+	if interim.StatusCode != 100 {
+		t.Fatalf("interim status=%d", interim.StatusCode)
+	}
+	if _, err := io.WriteString(c, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != 200 || string(body) != "accepted" {
+		t.Fatalf("final response: status=%d body=%q err=%v", resp.StatusCode, body, err)
+	}
+	if got := awaitSignal(t, bodyRead, "upload after Continue"); got != "hello" {
+		t.Fatalf("upstream body=%q", got)
+	}
+	proxyTestClosed(t, reader)
+}
+
+func checkBrowserProxyEarlyResponses(t *testing.T) {
+	for _, host := range []string{"public.test", "local.test"} {
+		for _, mode := range []string{"length", "chunked"} {
+			for _, hold := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s-%s-hold=%v", host, mode, hold), func(t *testing.T) {
+					checkBrowserProxyEarlyResponse(t, host, mode, hold)
+				})
+			}
+		}
+	}
+}
+
+func checkBrowserProxyEarlyResponse(t *testing.T, host, mode string, hold bool) {
+	headers := make(chan *http.Request, 1)
+	responded := make(chan error, 1)
+	release := make(chan struct{})
+	defer close(release)
+	ip := "93.184.216.34"
+	if host == "local.test" {
+		ip = "127.0.0.1"
+	}
+	status := 413
+	if mode == "chunked" {
+		status = 401
+	}
+	access, _ := proxyTestAccess(t, []string{ip}, func(c net.Conn) {
+		req, err := http.ReadRequest(bufio.NewReader(c))
+		if err != nil {
+			responded <- err
+			return
+		}
+		headers <- req
+		// Do not read or close req.Body: the final response must reach the
+		// browser while the request writer is still blocked on the upload.
+		_, err = fmt.Fprintf(c, "HTTP/1.1 %d %s\r\nContent-Length: 15\r\n\r\nupload rejected", status, http.StatusText(status))
+		responded <- err
+		if hold {
+			<-release
+		}
+	})
+	p := proxyTestStart(t, loopContext(t), access)
+	p.AllowPort(8123)
+	framing := "Content-Length: 1048576\r\n"
+	prefix := strings.Repeat("x", 1024)
+	if mode == "chunked" {
+		framing = "Transfer-Encoding: chunked\r\n"
+		prefix = "100000\r\n" + prefix
+	}
+	// The browser starts a large upload but does not finish it before reading
+	// the response. No EOF or peer close is needed to make the response progress.
+	raw := fmt.Sprintf("POST http://%s:8123/upload HTTP/1.1\r\nHost: %s:8123\r\n%s\r\n%s", host, host, framing, prefix)
+	_, reader, resp := proxyTestRequest(t, p, raw)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != status || string(body) != "upload rejected" || !resp.Close {
+		t.Fatalf("early response: status=%d body=%q err=%v", resp.StatusCode, body, err)
+	}
+	req := awaitSignal(t, headers, "upstream request headers")
+	if req.Method != "POST" || req.RequestURI != "/upload" {
+		t.Fatalf("upstream request: %s %s", req.Method, req.RequestURI)
+	}
+	if err := awaitSignal(t, responded, "upstream response write"); err != nil {
+		t.Fatal(err)
+	}
+	proxyTestClosed(t, reader)
+	closed := make(chan error, 1)
+	go func() { closed <- p.Close() }()
+	if err := awaitSignal(t, closed, "upload writer join after early response"); err != nil {
+		t.Fatal(err)
 	}
 }
 

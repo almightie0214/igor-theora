@@ -253,10 +253,20 @@ func browserProxyForward(client net.Conn, reader *bufio.Reader, upstream net.Con
 	req.Host = req.URL.Host
 	req.RequestURI = ""
 	req.URL.Scheme, req.URL.Host = "", ""
-	if err := req.Write(upstream); err != nil {
-		browserProxyError(client, http.StatusBadGateway)
-		return
-	}
+	written := make(chan struct{})
+	go func() {
+		// A rejected upload can fail to write while its real response is still
+		// readable. Only the response reader decides whether to return 502.
+		_ = req.Write(upstream)
+		close(written)
+	}()
+	defer func() {
+		// Abort any remaining upload after forwarding the final response, then
+		// join the writer even when it was blocked reading the browser body.
+		_ = client.Close()
+		_ = upstream.Close()
+		<-written
+	}()
 	upReader := bufio.NewReader(upstream)
 	for {
 		resp, err := http.ReadResponse(upReader, req)
@@ -273,11 +283,17 @@ func browserProxyForward(client net.Conn, reader *bufio.Reader, upstream net.Con
 				_, err = io.WriteString(client, "\r\n")
 			}
 			if err == nil {
+				// The tunnel takes over the same readers and writers only after
+				// the HTTP request writer has finished using them.
+				<-written
 				browserProxyTunnel(client, reader, upstream, upReader)
 			}
 			return
 		}
 		if resp.StatusCode < 200 {
+			if err := resp.Write(client); err != nil {
+				return
+			}
 			continue
 		}
 		resp.Close = true
