@@ -10,6 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"math"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -25,8 +26,122 @@ func TestReviewerLessons(t *testing.T) {
 	t.Run("requests", checkReviewerLessonRequests)
 	t.Run("snapshot", checkReviewerLessonSnapshot)
 	t.Run("SharedReviewerLessons", checkSharedReviewerLessons)
+	t.Run("embedding", func(t *testing.T) { checkLessonsEmbeddingCases(t, "reviewer") })
 	for _, mode := range []string{"judge_off", "judge_error"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkReviewerLessonFallback(t, mode) }))
+	}
+}
+
+func caseLessonsPickEmbedding(t *testing.T) {
+	checkLessonsEmbeddingCases(t, "implementer")
+}
+
+func checkLessonsEmbeddingCases(t *testing.T, role string) {
+	t.Parallel()
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failed=%t", failed), parallelFixtureBubble(func(t *testing.T) {
+			checkLessonsEmbedding(t, role, failed)
+		}))
+	}
+}
+
+type lessonsEmbedder struct {
+	failed    bool
+	documents []string
+	queries   []string
+}
+
+func (j *lessonsEmbedder) Ready() bool { return true }
+
+func (j *lessonsEmbedder) Embed(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+	if query {
+		j.queries = append(j.queries, texts...)
+	} else {
+		j.documents = append(j.documents, texts...)
+	}
+	if j.failed {
+		return nil, codex.Usage{}, errors.New("embedding failure")
+	}
+	scores := map[string]float64{"a": .6, "b": .6, "c": .6, "d": .4, "e": .3, "f": .2, "g": .1}
+	vectors := make([][]float32, len(texts))
+	for i, text := range texts {
+		vectors[i] = []float32{1, 0}
+		if !query {
+			id := text[len(text)-1:]
+			score := scores[id]
+			vectors[i] = []float32{float32(score), float32(math.Sqrt(1 - score*score))}
+		}
+	}
+	return vectors, codex.Usage{Input: 17}, nil
+}
+
+func checkLessonsEmbedding(t *testing.T, role string, failed bool) {
+	j := passingLessonJudge()
+	body := pickIntro
+	block := pickBlock
+	prefix := "Task changes "
+	if role == "reviewer" {
+		body, block, prefix = reviewerIntro, reviewerBlock, "Review changes "
+	}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		count := 2
+		if id == "b" {
+			count = 3
+		}
+		body += "\n\n" + block(id, count, "")
+	}
+	f, a := newLessonsPick(t, j, body)
+	embedder := &lessonsEmbedder{failed: failed}
+	f.deps.Embedder = &testRetrievalEmbedder{settings: config.Retrieval{Method: "embedding", Provider: "local", Model: "lessons-model"}, target: embedder}
+	f.e = New(f.deps)
+	var note lessonsNote
+	if role == "reviewer" {
+		f.write(".theora/lessons/reviewer/digest.md", "<!-- theora-lessons through=20 -->\n"+body)
+		if err := f.e.openStage(f.ctx, a, "review"); err != nil {
+			t.Fatal(err)
+		}
+		spec := f.e.agentSpec(f.ctx, a, "reviewer")
+		note = lessonsEvent(t, f, a.runID)
+		if spec.Lessons != note.Text {
+			t.Fatalf("reviewer did not consume selection: %q %+v", spec.Lessons, note)
+		}
+	} else {
+		note = prepareLessonsPick(t, f, a)
+		if a.lessons != note.Text {
+			t.Fatalf("implementer did not consume selection: %q %+v", a.lessons, note)
+		}
+	}
+	given := note.Given
+	if j.calls != 0 || given.Method != "embedding" || given.Input != nil || len(embedder.queries) != 1 {
+		t.Fatalf("embedding routing: judge=%d queries=%v note=%+v", j.calls, embedder.queries, given)
+	}
+	checkLessonsEmbeddingNote(t, note, embedder, prefix, failed)
+}
+
+func checkLessonsEmbeddingNote(t *testing.T, note lessonsNote, embedder *lessonsEmbedder, prefix string, failed bool) {
+	t.Helper()
+	given := note.Given
+	want := []string{"b", "a", "c", "d", "e"}
+	selection := "ranked"
+	if failed {
+		want, selection = []string{"b", "a", "c", "d", "e", "f", "g"}, "judge_error"
+		if given.Fallback != "embedding failure" || given.Scores != nil {
+			t.Fatalf("embedding fallback: %+v", given)
+		}
+	} else {
+		documents := []string{}
+		for _, id := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+			documents = append(documents, prefix+id)
+		}
+		if !reflect.DeepEqual(embedder.documents, documents) || len(given.Scores) != 7 || math.Abs(given.Scores["d"]-.4) > 1e-6 || math.Abs(given.Scores["g"]-.1) > 1e-6 {
+			t.Fatalf("When documents=%v scores=%v", embedder.documents, given.Scores)
+		}
+	}
+	if !reflect.DeepEqual(given.Types, want) || given.Selection != selection {
+		t.Fatalf("selected=%+v want=%v selection=%s", given, want, selection)
+	}
+	if strings.Contains(note.Text, "## f (") != failed || strings.Contains(note.Text, "## g (") != failed {
+		t.Fatalf("unselected lessons entered text: %q", note.Text)
 	}
 }
 
