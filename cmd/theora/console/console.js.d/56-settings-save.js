@@ -10,6 +10,10 @@ function settingsPayload(kind) {
  if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value),revision:state.settings.revision};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind==='judge-cap')return {monthly_usd_cap:Number($('judge-monthly-cap').value),revision:$('judge-cap').dataset.revision};
+ if(kind==='retrieval'){
+  const method=$('retrieval-method').value,provider=$('retrieval-provider').value;
+  return {method,...(method==='embedding'?{provider,model:$('retrieval-model').value.trim(),...(provider==='local'?{url:$('retrieval-url').value.trim()}:{})}:{}),revision:$('retrieval-settings').dataset.revision};
+ }
  if(kind==='judge-settings'){
   const mode=$('judge-mode').value, key=$('judge-chat-model').value, colon=key.indexOf(':');
   return {mode,...(mode==='local'?{url:$('judge-url').value.trim(),model:$('judge-model').value.trim()}:mode==='chat'?{provider:key.slice(0,colon),model:key.slice(colon+1)}:{}),revision:$('judge-settings').dataset.revision};
@@ -95,19 +99,23 @@ async function sendSettings() {
  if(kind.startsWith('role:'))state.saveMarks.set(kind,{...state.saveMarks.get(kind),sent:payload.entries.map(r=>({...r}))});
  saveMark(kind,'saving');
  try {
-  const path=kind.startsWith('role:')?'/settings/roles':kind==='judge-settings'?'/judge/settings':kind==='judge-cap'?'/judge/cap':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
+  const path=kind.startsWith('role:')?'/settings/roles':kind==='retrieval'?'/retrieval/save':kind==='judge-settings'?'/judge/settings':kind==='judge-cap'?'/judge/cap':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
-   const previous=result.previous_revision,form=$('judge-settings'),sameForm=form?.dataset.revision===previous,sameSettings=state.settings.revision===previous;
+   const previous=result.previous_revision,form=$(kind==='retrieval'?'retrieval-settings':'judge-settings'),sameForm=form?.dataset.revision===previous,sameSettings=state.settings.revision===previous;
    const snapshotCurrent=!result.snapshot_revision||result.snapshot_revision===result.revision;
    linkSettingsRevision(previous,result.revision,payload);
    if(!snapshotCurrent)state.settingsDirty=true;
    const judge=result.judge||(kind==='judge'?(await get('/api/settings')).judge:null);
    if(judge&&snapshotCurrent){
-    const current=!['judge-settings','judge-cap'].includes(kind)||sameSettings;
+    const current=!['judge-settings','judge-cap','retrieval'].includes(kind)||sameSettings;
     if(current){state.settings.judge={...judge};applyJudgeDraft(state.settings.judge,payload);}
-    if((!['judge-settings','judge-cap'].includes(kind)||sameForm)&&$('judge-state'))$('judge-state').innerHTML=V.judgeState(judge);
+    if((!['judge-settings','judge-cap','retrieval'].includes(kind)||sameForm)&&$('judge-state'))paintJudgeStatus(judge);
+   }
+   if(result.retrieval&&snapshotCurrent&&sameSettings){
+    const draft=state.saveDrafts.get('retrieval');
+    state.settings.retrieval={...(draft&&draft!==payload?draft:result.retrieval)};
    }
    if(kind==='models'){
     const beforeSaved=state.settings.savedModels;
@@ -231,7 +239,7 @@ async function post(path,data,source='',form=false,signal=null) {
  const response=await fetch(source?sourcePath(path,source):path,{method:'POST',keepalive:path.startsWith('/settings/'),...(signal?{signal}:{}),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok && !path.startsWith('/settings/') && !['/judge/settings','/judge/cap'].includes(path) && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
+ if(!response.ok && !path.startsWith('/settings/') && !['/judge/settings','/judge/cap','/retrieval/save'].includes(path) && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
  }catch(error){if(signal?.aborted)throw Object.assign(new Error(t('요청 취소')),{cancelled:true});throw Object.assign(error,{address:origin});}
 }

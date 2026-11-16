@@ -1,4 +1,8 @@
 {
+  "검색 방식": "検索方式",
+  "판정기": "判定器",
+  "Embedding 공급자": "Embedding プロバイダー",
+  "로컬 Ollama": "ローカル Ollama",
   "Google 키 확인 실패": "Google キーの確認に失敗しました",
   "Google 키 확인 실패 (HTTP %d)": "Google キーの確認に失敗しました (HTTP %d)",
   "Google 연결 실패": "Google への接続に失敗しました",

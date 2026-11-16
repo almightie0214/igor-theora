@@ -4,7 +4,7 @@ export function settings(data,tab) {
  const menus=settingsMenus;
  if(!menus.some(([key])=>key===tab))tab='accounts';
  let body='';
- if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
+ if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge,data.retrieval);
  if (tab==='gestures') body=gestureSettings(data.gestures);
  if (tab==='mcp') body=`<section class="settings-section" id="mcp-section"><h2>MCP</h2><p role="status">${t('서버를 읽는 중…')}</p></section>`;
  if (tab==='chat') body=assistantSettings(data.assistant);
