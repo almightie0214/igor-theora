@@ -214,6 +214,7 @@ func checkTaskQuestionResetChange(t *testing.T, change string) {
 	designOK(t, err)
 	body := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"pending","instruction":"choose","reason":"human"}`, request.ID)
 	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", body, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, a.runID, "interrupted", graph.Interrupted, "", f.clock.Now()))
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
 	writer, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
