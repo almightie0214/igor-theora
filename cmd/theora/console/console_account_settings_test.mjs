@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,role,openAccounts,installSettings} from './console_account_setup.mjs';
+import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,advance,role,openAccounts,installSettings} from './console_account_setup.mjs';
 import {document,run,flush,dispatch,move,V,mediaChange,eventStream} from './console_dom_fixture.mjs';
 
 await openAccounts();
@@ -75,6 +75,7 @@ assert.equal(run('settingsServer.judge.mode'),'jev');assert.equal(run('settingsS
 const pendingKey=$('judge-key-input');pendingKey.value='pending-key';choose('local');$('judge-url').value='bad';$('judge-model').value='unsaved';
 run('settingsStatus=400');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
 clearSent();judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+assert.equal($('judge-settings').querySelector('.model-error').textContent,'');assert.equal($('judge-settings').querySelector('[data-action="settings-retry"]'),null);assert.equal($('judge-settings').classList.contains('save-failed'),false);
 assert.equal(mode().value,'jev');assert.equal($('judge-key-input').value,'pending-key');await run('refresh(true)');await flush();
 assert.equal($('judge-key-input')===pendingKey,true,'cancelling the method discarded the independent key edit');
 judge().querySelector('[data-action="key-cancel"]').click();await run('refresh(true)');await flush();
@@ -324,4 +325,79 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.equal(run('state.settings.revision'),'accepted-r4','an earlier settings reply replaced the accepted snapshot');
  assert.equal(run('state.settings.limits.max_parallel_tasks'),8);assert.equal(form.dataset.revision,'accepted-r4');assert.equal(key.value,'unsent-key');
  console.log('PASS judge revisions: cancel snapshot, chained saves, newer accepted cancel and stale settings reads keep their own baselines and independent key edit');
+}
+
+{
+ await move('/settings/execution');
+ run('settingsStatus=200;settingsServer.retrieval={method:"decision"};settingsServer.judge={...settingsServer.judge,enabled:true,key:true,google_key:false,mode:"jev",provider:"typesafe",model:"jev-preview",url:""};state.settingsDirty=true');
+ await move('/settings/accounts');await run('refresh(true)');await flush();
+ const retrieval=()=>$('retrieval-settings'),change=(id,value)=>{$(id).value=value;dispatch('change',{target:$(id)});};
+ const submit=()=>retrieval().querySelector('[data-action="retrieval-save"]').click();
+ const cancel=()=>retrieval().querySelector('[data-action="retrieval-cancel"]').click();
+ const purposes=()=>unused().map(n=>n.dataset.judgeUnused);
+ assert.equal($('retrieval-method').value,'decision');assert.equal($('retrieval-embedding').hidden,true);
+ clearSent();change('retrieval-method','embedding');
+ assert.equal($('retrieval-embedding').hidden,false);assert.equal($('retrieval-provider').value,'gemini');assert.equal($('retrieval-model').value,'gemini-embedding-001');
+ assert.equal($('retrieval-local').hidden,true);assert.equal($('retrieval-google-key').hidden,false);assert.match($('retrieval-google-key').textContent,/키 없음/);assert.deepEqual(sent(),[]);
+ const model=$('retrieval-model');model.value='gemini-custom';model.focus();
+ run('settingsReadHold=true');const late=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsReadRelease()');await late;await flush();
+ assert.equal($('retrieval-model'),model);assert.equal(model.value,'gemini-custom');assert.equal(document.activeElement,model);
+ $('google-key-input').value='embedding-google';$('google-key').querySelector('[data-action="judge-key"]').click();await flush();
+ assert.equal($('retrieval-model'),model);assert.equal(model.value,'gemini-custom');assert.match($('retrieval-google-key').textContent,/키 있음/);
+ const revision=retrieval().dataset.revision;clearSent();submit();await save();
+ assert.deepEqual(sent().map(p=>[p.path,p.body]),[['/retrieval/save',{method:'embedding',provider:'gemini',model:'gemini-custom',revision}]]);
+ assert.deepEqual(purposes(),['lessons','relevant_files','memory']);assert.equal(run('settingsReplies.at(-1)'),200);
+ await move('/settings/execution');await move('/settings/accounts');await run('refresh(true)');await flush();
+ assert.equal($('retrieval-method').value,'embedding');assert.equal($('retrieval-model').value,'gemini-custom');assert.equal($('retrieval-embedding').hidden,false);
+ change('retrieval-provider','local');assert.equal($('retrieval-local').hidden,false);assert.equal($('retrieval-google-key').hidden,true);
+ $('retrieval-model').value='nomic-embed-text';$('retrieval-url').value='http://127.0.0.1:11434';
+ clearSent();submit();await save();assert.deepEqual({...sent()[0].body,revision:'r'},{method:'embedding',provider:'local',model:'nomic-embed-text',url:'http://127.0.0.1:11434',revision:'r'});
+ assert.equal(run('settingsReplies.at(-1)'),200);
+ run('settingsStatus=400');$('retrieval-url').value='invalid';const button=retrieval().querySelector('[data-action="retrieval-save"]');button.focus();submit();await save();
+ assert.equal($('retrieval-url').value,'invalid');assert.equal(document.activeElement,button);assert.match($('retrieval-error').textContent,/test refusal/);
+ run('settingsStatus=200');$('retrieval-url').value='http://localhost:11435';clearSent();retrieval().querySelector('[data-action="settings-retry"]').click();await flush();await save();
+ assert.equal(sent()[0].body.url,'http://localhost:11435');assert.equal(run('settingsReplies.at(-1)'),200);
+ $('google-key-input').value='independent-key';choose('local');$('judge-model').value='independent-judge';
+ for(const phase of ['error','pending']){
+  const form=retrieval(),status=form.querySelector('[data-save="retrieval"]');
+  $('retrieval-url').value='invalid';run('settingsStatus='+ (phase==='error'?400:200));submit();
+  if(phase==='error'){
+   await save();assert.match($('retrieval-error').textContent,/test refusal/);assert.equal(form.classList.contains('save-failed'),true);assert.ok(form.querySelector('[data-action="settings-retry"]'));
+  }else{
+   await flush();assert.equal(status.getAttribute('aria-label'),'저장 중');assert.ok(status.innerHTML);
+  }
+  clearSent();cancel();await flush();
+  assert.equal(retrieval(),form,'cancel replaced the form');assert.equal($('retrieval-url').value,'http://localhost:11435');
+  assert.equal($('retrieval-error').textContent,'','cancel kept the discarded search error');assert.equal(form.querySelector('[data-action="settings-retry"]'),null);assert.equal(form.classList.contains('save-failed'),false);
+  assert.equal(status.innerHTML,'','cancel kept the discarded search progress');assert.equal(status.getAttribute('aria-label'),'');assert.equal(status.title,'');
+  assert.equal($('google-key-input').value,'independent-key');assert.equal($('judge-model').value,'independent-judge');
+  await advance();await save();assert.deepEqual(sent(),[],'cancelled search draft was sent later');
+  assert.equal(run('settingsServer.retrieval.url'),'http://localhost:11435');
+ }
+ run('settingsStatus=200');change('retrieval-method','decision');clearSent();cancel();await flush();
+ assert.equal($('retrieval-method').value,'embedding');assert.equal($('retrieval-provider').value,'local');assert.equal($('retrieval-url').value,'http://localhost:11435');assert.deepEqual(sent(),[]);
+ assert.equal($('google-key-input').value,'independent-key');assert.equal($('judge-model').value,'independent-judge');
+ choose('jev');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ const linked=run('settingsServer.revision');assert.equal(retrieval().dataset.revision,linked);
+ change('retrieval-method','decision');clearSent();submit();await save();assert.deepEqual(sent()[0].body,{method:'decision',revision:linked});assert.equal($('retrieval-embedding').hidden,true);assert.deepEqual(purposes(),[]);
+ $('google-key').querySelector('[data-action="key-cancel"]').click();await run('refresh(true)');await flush();
+ run('settingsServer.revision="external-retrieval";settingsServer.retrieval={method:"embedding",provider:"local",model:"external-model",url:"http://localhost:9000"}');
+ change('retrieval-method','embedding');$('retrieval-model').value='stale';submit();await save();
+ assert.equal(run('settingsReplies.at(-1)'),409);assert.equal($('retrieval-model').value,'external-model');assert.equal($('retrieval-url').value,'http://localhost:9000');assert.deepEqual(purposes(),['lessons','relevant_files','memory']);
+ judge().querySelector('[data-judge-enabled]').click();await save();assert.equal(run('settingsServer.judge.enabled'),false);
+ $('retrieval-model').value='off-model';submit();await save();assert.equal(run('settingsServer.retrieval.model'),'off-model');assert.equal(run('settingsReplies.at(-1)'),200);
+ clearSent();run('settingsHold=true');$('retrieval-model').value='first-pending';submit();
+ const pending=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ $('retrieval-model').value='second-pending';submit();
+ run('settingsHold=false;settingsRelease()');await pending;await flush();const firstRevision=run('settingsServer.revision');await save();
+ assert.equal(sent().length,2);assert.equal(sent()[1].body.revision,firstRevision);assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(run('settingsServer.retrieval.model'),'second-pending');
+ run('settingsJudgeReplyHold=true');$('retrieval-model').value='old-save';submit();
+ const delayed=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ run('settingsServer.revision="accepted-retrieval";settingsServer.retrieval={method:"embedding",provider:"gemini",model:"accepted-model"}');
+ cancel();await flush();assert.equal(retrieval().dataset.revision,'accepted-retrieval');assert.equal($('retrieval-model').value,'accepted-model');
+ run('settingsJudgeReplyHold=false;settingsJudgeReplyRelease()');await delayed;await flush();
+ assert.equal(retrieval().dataset.revision,'accepted-retrieval');assert.equal(run('state.settings.retrieval.model'),'accepted-model');assert.equal($('retrieval-model').value,'accepted-model');
+ change('retrieval-method','decision');submit();await save();assert.equal(run('settingsReplies.at(-1)'),200);
+ console.log('PASS retrieval settings: saved snapshot, method/provider fields, shared Google key, local payload, independent drafts/focus, errors/retry, revision chain/409 and judge-off editing');
 }

@@ -1,4 +1,8 @@
 {
+  "검색 방식": "Retrieval method",
+  "판정기": "Judge",
+  "Embedding 공급자": "Embedding provider",
+  "로컬 Ollama": "Local Ollama",
   "Google 키 확인 실패": "Google key check failed",
   "Google 키 확인 실패 (HTTP %d)": "Google key check failed (HTTP %d)",
   "Google 연결 실패": "Google connection failed",

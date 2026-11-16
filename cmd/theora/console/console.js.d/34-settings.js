@@ -14,6 +14,7 @@ function applySettingsDrafts(data) {
   if(kind==='cache')data.cache={chat_minutes:payload.chat_minutes};
   if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
   if(kind==='judge-settings')Object.assign(data.judge,payload);
+  if(kind==='retrieval')data.retrieval={...payload};
   if(kind.startsWith('credits:')){
    if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
    else{state.saveDrafts.delete(kind);state.saveMarks.delete(kind);}
@@ -23,7 +24,7 @@ function applySettingsDrafts(data) {
 // Only a successful writer can connect these baselines; a settings read may include an external edit.
 function linkSettingsRevision(before,after,sent=null) {
  if(!before||!after)return;
- for(const id of ['judge-settings','judge-cap']){
+ for(const id of ['judge-settings','judge-cap','retrieval-settings']){
   const form=$(id);if(form?.dataset.revision===before)form.dataset.revision=after;
  }
  for(const draft of state.saveDrafts.values())if(draft!==sent&&draft.revision===before)draft.revision=after;
@@ -52,7 +53,7 @@ document.addEventListener('keydown',event=>{
 });
 // A reply that replaced an explicit-save form would resurrect a removed folder or a typed name, so it is withheld while the live form differs (§18.9).
 // The compaction range also keeps its live node until change hands the edit to the auto-save draft.
-const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-pat,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#mcp-tools,#judge-key-input,#google-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model';
+const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-pat,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#mcp-tools,#judge-key-input,#google-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model,#retrieval-method,#retrieval-provider,#retrieval-model,#retrieval-url';
 // The rule server's options arrive after the form is drawn, so only the person's own fields are read.
 function settingsFormValues(root) {
  const out=[];
@@ -89,7 +90,7 @@ function paintSettings(data,force=false) {
  const layout=V.settings({...data,limits:{...data.limits,run_idle_timeout:data.tools?.run_idle_timeout},roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
  if(!force && settingsFormDirty(tab)){paintJudgeStatus(data.judge);accountQuotas();paintSettingsNav();return;}
  keepFocus($('content'),()=>{$('content').innerHTML=layout;});
- for(const id of ['judge-settings','judge-cap'])if($(id))$(id).dataset.revision=data.revision;
+ for(const id of ['judge-settings','judge-cap','retrieval-settings'])if($(id))$(id).dataset.revision=data.revision;
  rememberSettingsForm(tab);
  paintSettingsNav();
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
@@ -109,6 +110,7 @@ function paintSettings(data,force=false) {
 function paintJudgeStatus(judge) {
  if(!judge||!$('judge-state'))return;
  $('judge-state').innerHTML=V.judgeState(judge);
+ if($('retrieval-google-key'))$('retrieval-google-key').textContent=judge.google_key?t('키 있음'):t('키 없음');
  for(const [id,service] of [['judge-key-status','typesafe'],['google-key-status','google']]){
   const box=$(id);
   if(box)keepFocus(box,()=>{box.innerHTML=V.judgeKeyStatus(judge,service);});
@@ -165,32 +167,48 @@ function judgeModeFields() {
  for(const node of document.querySelectorAll('[data-judge-mode]'))node.hidden=node.dataset.judgeMode!==mode;
  loadJudgeModels();
 }
-function rememberJudgeForm() {
- const form=$('judge-settings'),body=state.settingsDrawnNode;
+function rememberJudgeForm(id='judge-settings') {
+ const form=$(id),body=state.settingsDrawnNode;
  if(!form||body!==form.closest('.settings-body'))return;
  const values=settingsFormValues(body);
  [...body.querySelectorAll(settingsFormField)].forEach((node,i)=>{if(form.contains(node))state.settingsDrawn[i]=values[i];});
 }
-onAction('judge-settings-cancel', async ()=>{
- const form=$('judge-settings'),before=JSON.stringify(settingsFormValues(form)),revision=form.dataset.revision;
+async function cancelRankingSettings(kind) {
+ const id=kind==='retrieval'?'retrieval-settings':'judge-settings';
+ const form=$(id),before=JSON.stringify(settingsFormValues(form)),revision=form.dataset.revision;
  const settings=state.settings,settingsRevision=settings.revision,serial=state.settingsSerial;
  const data=await get('/api/settings');
- if($('judge-settings')!==form||JSON.stringify(settingsFormValues(form))!==before||form.dataset.revision!==revision||state.settings!==settings||state.settings.revision!==settingsRevision||state.settingsSerial!==serial)return;
+ if($(id)!==form||JSON.stringify(settingsFormValues(form))!==before||form.dataset.revision!==revision||state.settings!==settings||state.settings.revision!==settingsRevision||state.settingsSerial!==serial)return;
  // Accept one full snapshot and invalidate reads that began before this cancel.
  state.settingsSerial++;
- state.saveDrafts.delete('judge-settings');state.saveQueue.delete('judge-settings');state.saveMarks.delete('judge-settings');
+ state.saveDrafts.delete(kind);state.saveQueue.delete(kind);state.saveMarks.delete(kind);
  data.savedModels=data.models;applySettingsDrafts(data);state.settings=data;
  if(state.models)data.models=state.models;
+ form.dataset.revision=data.revision;
+ if(kind==='retrieval'){
+  const r=data.retrieval;
+  $('retrieval-method').value=r.method;$('retrieval-provider').value=r.provider||'gemini';
+  $('retrieval-model').value=r.model||($('retrieval-provider').value==='gemini'?'gemini-embedding-001':'');$('retrieval-url').value=r.url||'';
+  retrievalFields();paintJudgeStatus(data.judge);paintSaveMarks();$('retrieval-method').focus({preventScroll:true});rememberJudgeForm(id);return;
+ }
  const j=data.judge;
  $('judge-mode').value=j.mode;$('judge-url').value=j.url;$('judge-model').value=j.mode==='local'?j.model:'';
  const select=$('judge-chat-model');select.dataset.current=j.mode==='chat'?j.provider+':'+j.model:'';
  select.innerHTML=V.judgeModels(state.models,state.settings.accounts,select.dataset.current);select.value=select.dataset.current;
- form.dataset.revision=data.revision;
  const cap=$('judge-cap'),draft=state.saveDrafts.get('judge-cap');
  if(cap){cap.dataset.revision=draft?.revision||data.revision;if(!draft)$('judge-monthly-cap').value=j.monthly_usd_cap;}
  $('judge-state').innerHTML=V.judgeState(j);judgeModeFields();paintSaveMarks();$('judge-mode').focus({preventScroll:true});
  rememberJudgeForm();
-});
+}
+onAction('judge-settings-cancel',()=>cancelRankingSettings('judge-settings'));
+onAction('retrieval-cancel',()=>cancelRankingSettings('retrieval'));
+onAction('retrieval-save',()=>{autosave('retrieval');rememberJudgeForm('retrieval-settings');});
+function retrievalFields() {
+ $('retrieval-embedding').hidden=$('retrieval-method').value!=='embedding';
+ $('retrieval-local').hidden=$('retrieval-provider').value!=='local';
+ $('retrieval-google-key').hidden=$('retrieval-provider').value!=='gemini';
+}
+document.addEventListener('change',event=>{if(['retrieval-method','retrieval-provider'].includes(event.target.id))retrievalFields();});
 onAction('judge-settings-save', ()=>{autosave('judge-settings');rememberJudgeForm();});
 document.addEventListener('change',event=>{if(event.target.id==='judge-mode')judgeModeFields();});
 onAction('settings-retry', async button=>{autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();});
