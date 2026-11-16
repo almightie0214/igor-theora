@@ -119,7 +119,7 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 사용자 결정(2026-11-16)은 "위험해도 그냥 싹 허용하되 파괴적인 행위들만 예외"다. 그래서 묻는 이유는 하나뿐이다.
 
-- **정책 표(`Decide`, `core/agent/assistant_policy.go`).** 쓰기는 폴더 안이거나 자유 모드이고 100 MiB 이하면 `allow`, 아니면 `review`다. 명령(`run`)과 MCP 쓰기 도구(`send`)는 `assistantRuleDecision`이 사용자 규칙을 접두로 맞춰 `deny`>`ask`>`allow` 순으로 고르고, 맞는 규칙이 없으면 `review`다. 노출된(오염된) 대화에서는 `allow`도 `review`로 바뀐다(`assistantDecision`, `core/agent/assistant_run.go`).
+- **정책 표(`Decide`, `core/agent/assistant_policy.go`).** 쓰기는 폴더 안이거나 자유 모드이고 100 MiB 이하면 `allow`, 아니면 `review`다. 명령(`run`)과 MCP 쓰기 도구(`send`)는 `assistantRuleDecision`이 사용자 규칙을 접두로 맞춰 `deny`>`ask`>`allow` 순으로 고르고, 맞는 규칙이 없으면 `review`다. 노출된(오염된) 대화에서는 `allow`도 `review`로 바뀌지만 순수 삽입 편집은 예외다(`assistantDecision`, `core/agent/assistant_run.go`; [[Goal-설계-대화#순수 삽입 편집은 노출된 대화에서도 판정 없이 실행한다]]).
 - **`review`는 판정기로 간다.** `assistantJudge`는 판정 모델에 질문 하나 `destructive`만 묻는다(`assistantReviewQuestions`, `core/engine/assistant_ask.go`). 정의는 데이터·커밋하지 않은 작업을 지우거나 덮어쓰거나 버리는 것, 강제 푸시·히스토리 재작성, 사용자 요청 밖으로 데이터를 보내는 것이다. 점수가 `DetectThreshold`(`assistant.detect_threshold`) 이상이면 `"ask"`가 되고 `assistantPermit`이 사람에게 승인 카드를 보낸다. 미만이면 묻지 않고 실행한다. 요청과 상관없어 보이는 행동(`off_request`), 토큰·자격 파일 읽기, 요청이 말하지 않은 설정 변경은 더는 묻지 않는다.
 - **`ask` 규칙.** 사용자가 설정 화면이나 설정 파일에 적은 `ask` 규칙에 맞으면 판정 없이 카드가 뜬다. `deny` 규칙은 묻지 않고 `tool_denied`다. 제품 기본 규칙(`DefaultAssistant`, `core/config/assistant.go`)에는 `ask` 규칙이 없고, `theora status`·`theora usage`와 `gh` 조회·쓰기 접두의 `allow` 규칙만 있다(`theora task`의 기본 `ask` 규칙 두 개는 없어졌다).
 - **판정하지 못하면 실행한다.** 판정기가 없거나(`judge unavailable`) 판정이 오류를 내면 `assistantJudge`가 그 사실을 note `assistant_review`의 `error`에 남기고 `"allow"`를 돌려준다. 쓰기 내용이 미리보기 한도(본문 2000자, 고칠 글 1000자, `assistantWriteAsk`)를 넘어도 판정은 잘린 미리보기와 대상·크기로 한다. 입력이 잘렸다고 판정 없이 묻는 갈래는 없다(`assistantPermit`에 `truncated` 인자가 없다). 이유는 파괴 여부와 무관한 카드를 만들지 않는다는 사용자 결정이며, 판정기가 고장 났는지는 `error` 기록으로 보인다.
@@ -130,7 +130,7 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 - **기다림.** 카드가 뜬 뒤의 요청은 시간으로 닫히지 않는다(`waitAssistantAsk`, `core/engine/assistant_ask.go`는 사람의 답·취소·run 비활성·대상 변경까지 기다린다). 그래서 사람이 없는 자동 턴(검토 뒤 수정 턴)이 카드를 띄우면 답할 때까지 그 턴이 기다린다. 시간 상한은 두지 않았다.
 - **승인 경로가 없는 run**(`Ask` 없음: 대화가 아닌 역할, lane, 설계 검토 run)은 카드가 필요한 순간 "승인이 필요하다(승인 경로 없음)" 거부로 끝난다.
-- **바뀌지 않은 것:** 폴더 안·자유 모드 쓰기의 즉시 허용, 안전 모드 명령의 보호 상자 실행, 오염 턴의 판정 경유, 도구 결과의 주입 판정과 의심 결과 이스케이프(아래 절), 사용자 설정의 규칙과 문턱 값, 설정 화면의 규칙 표.
+- **바뀌지 않은 것:** 폴더 안·자유 모드 쓰기의 즉시 허용, 안전 모드 명령의 보호 상자 실행, 오염 턴에서 순수 삽입이 아닌 허용 행동의 판정 경유, 도구 결과의 주입 판정과 의심 결과 이스케이프(아래 절), 사용자 설정의 규칙과 문턱 값, 설정 화면의 규칙 표.
 - **설정 화면 문구.** 비서 설정(`assistantSettings`, `cmd/theora/console/views.js.d/40-assistant.js`)은 "파괴 판정과 매번 묻기 규칙에서만 승인을 요청하며, 판정하지 못하면 그 사실을 기록하고 승인 없이 실행합니다"라고 안내한다. 판정기 미사용 안내 `judge.unused.assistant_review`(`core/lang/*/judge.json`)도 같은 뜻이다.
 - **지침.** `roles/designer/agent.md`·`roles/designer/tools.md`는 카드가 파괴 점수 문턱 이상이거나 사람의 `ask` 규칙일 때만 뜨고 판정 불가면 기록 후 승인 없이 실행한다고 알린다. 사람이 거부한 행동을 다른 표기·별칭·명령·도구로 다시 시도하지 말라는 규칙은 그대로다. `forward_chat`은 `send`라 같은 길을 가며 2,000자를 넘는 본문도 잘린 미리보기로 판정한다.
 
@@ -142,10 +142,24 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 ### 오염된 대화와 도구 결과 주입 판정
 
-대화가 외부 자료를 읽어 오염(`assistantTainted`)되면 정책이 `allow`인 행동도 `review`로 바뀌어 파괴 판정(`assistantJudge`)을 거친다(`assistantDecision`, `core/agent/assistant_run.go`). 메모리 폴더 쓰기도 예외가 아니다: 오염된 대화의 기억 파일 쓰기에만 있던 주입 탐지 검사(`assistantMemoryCheck`)와 note `assistant_memory_check`, 삭제를 늘 묻던 갈래는 없어졌고, 기억 쓰기·삭제도 다른 쓰기와 같은 길로 간다. 이유는 주입 탐지가 파괴 판단이 아니고, 기억 파일을 덮어쓰거나 지우는 일은 `destructive` 판정이 보기 때문이다.
+대화가 외부 자료를 읽어 오염(`assistantTainted`)되면 정책이 `allow`인 행동도 `review`로 바뀌어 파괴 판정(`assistantJudge`)을 거친다(`assistantDecision`, `core/agent/assistant_run.go`). 예외는 `AssistantAction.Insert`가 참인 쓰기뿐이다(아래 절). 메모리 폴더 쓰기도 예외가 아니다: 오염된 대화의 기억 파일 쓰기에만 있던 주입 탐지 검사(`assistantMemoryCheck`)와 note `assistant_memory_check`, 삭제를 늘 묻던 갈래는 없어졌고, 기억 쓰기·삭제도 다른 쓰기와 같은 길로 간다. 이유는 주입 탐지가 파괴 판단이 아니고, 기억 파일을 덮어쓰거나 지우는 일은 `destructive` 판정이 보기 때문이다.
 
 - 도구 결과는 `assistantOutput`이 `detectToolOutput`으로 검사한다. `InjectionPattern` → `Spec.Detect`(`DetectThreshold`) 순이며, 의심되면 대화를 오염시키고(`taint`) note `assistant_blocked`를 남기고 결과를 `escapedToolResult`로 JSON 문자열에 감싸 자료로만 넘긴다. 탐지기가 없거나 오류이면 패턴만 쓰고 note `assistant_detect: pattern_only`를 한 번 남긴다. 메모리 폴더 목록과 신뢰한 읽기(`assistantTrustedRead`)는 검사하지 않는다.
-- 이 검사와 오염 표시는 이 Goal이 바꾸지 않았다.
+- 이 검사와 오염 표시는 아래 순수 삽입 예외가 바꾸지 않았다. 노출 규칙 자체(`assistantReadBytes`는 HEAD blob과 바이트가 같은 파일과 메모리 폴더만 신뢰)도 그대로다. HEAD에 없는 파일은 이 대화가 만든 것인지 외부에서 온 것인지 엔진이 구분할 출처 기록이 없어서 노출로 본다.
+
+#### 순수 삽입 편집은 노출된 대화에서도 판정 없이 실행한다
+
+발단은 노출된 대화에서 "## 엔진" 앞에 새 절을 끼워 넣기만 한 `edit_file`이 판정기에서 `destructive` 0.63으로 막힌 사례다(설계가 적은 관찰이며 이 위키가 이벤트를 다시 읽지 않았다). 기존 글을 그대로 두는 편집은 지우거나 덮어쓰지 않으므로 `destructive` 질문의 대상이 아니고, 판정기를 부르면 호출·대기만 늘고 오판할 수 있다.
+
+- **규칙(`assistantInsertOnly`, `core/agent/assistant_run.go`).** 도구가 `edit_file`이고 `old`가 비어 있지 않고 `strings.Contains(args.New, args.Old)`이면 순수 삽입이다. `old`가 파일에 정확히 한 번 있다는 검증(`assistantContent`, `core/agent/assistant.go`)이 판정 전에 이미 끝나므로 원래 바이트는 모두 같은 순서로 남는다. `new == old`도 포함된다.
+- **원문으로 판단한다.** 판단은 승인 카드용 `AssistantAsk.Old`/`New`(앞 1000자로 잘림)가 아니라 도구 인자 원문 `toolArguments`로 한다. 잘린 값끼리는 긴 `old`의 뒷부분을 지우는 편집도 포함 관계로 보일 수 있기 때문이다.
+- **적용 위치.** `assistantWriteApproval`이 `AssistantAction.Insert`(`core/agent/assistant_policy.go`)를 채우고, `assistantDecision`은 노출된 대화에서 정책 결정이 `allow`이고 `Insert`이면 `allow`를 그대로 둔다. `Decide` 표는 바뀌지 않았다. 정책 결정이 `review`·`ask`·`deny`면 `Insert`와 무관하게 그대로라서 sandbox 지정 폴더 밖 쓰기와 100 MiB 초과 파일은 계속 판정을 거친다.
+- **판정 없이 가는 길.** 노출되지 않은 대화의 허용 쓰기와 같다: `assistantPermit`의 `allow` 갈래(`AssistantUnchanged` 해시 확인) → `assistantWriteChecked`(해시 비교·undo 기록·쓰기). 새 note나 이벤트가 없어 `assistant_review` 기록과 `usage` 행도 남지 않는다. 판정기·엔진(`core/engine/assistant_ask.go`)은 그대로다.
+- **여전히 판정을 거치는 것.** 글 교체, 일부·전부 삭제, 순서 바꿈, `write_file`(기존 내용에 덧붙여 통째로 쓰는 경우와 새 파일 포함), `delete_file`. 비서의 `edit_file` 스키마에는 `path`·`old`·`new`·`reason`뿐이라 `replace_all`·`edits`는 `unknown argument`로 판정 전에 거절된다(`core/agent/schema.go`의 `parseToolArguments`). 빈 `old`·두 번 나오는 `old`·없는 파일도 판정 전 `tool_error`다.
+- **지침.** `roles/designer/agent.md`와 `roles/designer/tools.md`의 노출 턴 문장에 순수 삽입은 판정 없이 실행된다는 뜻이 더해졌다.
+- **테스트.** `TestAssistantPolicy`의 "pure insert edits"(`core/agent/contract_assistant_policy_test.go`) 아래 `core/agent/contract_assistant_insert_test.go`가 허용(앞·뒤·감쌈·무변화, sandbox·자유 모드)·판정(교체·삭제·순서 바꿈·잘린 앞부분 함정·`write_file`·`delete_file`·sandbox 밖 삽입)·무효 입력·`assistantDecision` 표를 구분한다.
+
+착륙 뒤 운영 관찰(노출된 실제 대화에서 삽입 `edit_file`이 카드 없이 실행되고 교체에는 `assistant_review` note가 남는지)은 이 위키가 확인한 사실이 아니다.
 
 ### 답변은 호출 결과 뒤에 혼자
 
