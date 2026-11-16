@@ -13,7 +13,7 @@ description: 관련 파일·교훈·memory·skill 선택을 판정기(Jev·Googl
 - `retrieval` 블록은 `core/config/retrieval.go`의 `Retrieval{Method, Provider, Model, URL}`이다. 키가 없으면 `method: decision`이다. `validateRetrieval`이 규칙을 가진다: `embedding`이면 provider(`gemini`|`local`)가 필수이고, `gemini`는 모델 기본값 `gemini-embedding-001`에 `url`을 받지 않으며, `local`은 `model`과 http/https `url`(자격·fragment 없음, `validateServiceURL`)이 필요하다.
 - `config.SaveRetrieval`이 revision을 비교하고 `retrieval` 키만 바꿔 쓴다. 다른 키의 원문은 보존한다(저장 규칙은 [[설정#저장과 적용]]).
 - 판정기 설정 `judge`에는 provider `google`(모델 `gemini-decision-1`)이 더해졌다. `url`은 `typesafe`에서만 받는다(`validateJudge`, `core/config/judge.go`).
-- 두 기능이 같은 Google API 키를 쓴다. 키는 홈 `config/google-auth.json`의 `{"api_key": …}`이고 읽기는 `readAPIKey(dir, googleAuthFile)`(`cmd/theora/judge.go`)다.
+- 두 기능이 같은 Google API 키를 쓴다. 키는 홈 `secrets/google-auth.json`의 `{"api_key": …}`이고 읽기는 `readAPIKey(dir, googleAuthFile)`(`cmd/theora/judge.go`)다. `dir`은 `secretsDir()`이며 `liveJudge`·`liveEmbedder`와 콘솔 키 저장이 같다. `config/`에만 있는 옛 파일은 읽히지 않는다 → [[홈-비밀-디렉터리]].
 
 ## 판정기로서 Google Decisions
 

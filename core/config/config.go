@@ -176,6 +176,18 @@ func SettingsDir() (string, error) {
 	return filepath.Join(home, "config"), nil
 }
 
+func SecretsIn(home string) string {
+	return filepath.Join(home, "secrets")
+}
+
+func SecretsDir() (string, error) {
+	home, err := HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return SecretsIn(home), nil
+}
+
 func readConfigBytes(path string) ([]byte, error) {
 	data, err := fileio.ReadFile(path)
 	if os.IsNotExist(err) {

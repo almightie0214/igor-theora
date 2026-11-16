@@ -104,11 +104,12 @@ func TestInstallHome(t *testing.T) {
 		project, _, _, handler := writeConsole(t)
 		original := readFileString(t, projectConfigPath(project))
 		designOK(t, os.RemoveAll(settingsDir()))
+		designOK(t, os.RemoveAll(secretsDir()))
 		response := consolePost(handler, "/mcp/add", `{"name":"first","url":"https://mcp.example.test"}`)
 		if response.Code != 200 {
 			t.Fatal(response.Code, response.Body)
 		}
-		servers, invalid, err := config.LoadMCP(settingsFileIn("mcp.json"))
+		servers, invalid, err := config.LoadMCP(secretsFileIn("mcp.json"))
 		if err != nil || len(invalid) != 0 || servers["first"].URL != "https://mcp.example.test" {
 			t.Fatal(servers, invalid, err)
 		}
@@ -172,7 +173,7 @@ func installHomeSaves(t *testing.T) {
 	if response.Code != 200 {
 		t.Fatal(response.Code, response.Body)
 	}
-	auth, err := codex.LoadAuth(filepath.Join(home, "config", "coral-auth.json"))
+	auth, err := codex.LoadAuth(filepath.Join(config.SecretsIn(home), "coral-auth.json"))
 	if err != nil || auth.APIKey != "home-api-key-123456789012345" {
 		t.Fatal(auth, err)
 	}
@@ -388,7 +389,7 @@ func installHomeLogin(t *testing.T) {
 		return os.WriteFile(path, []byte(`{"provider":"codex","access_token":"home-login","refresh_token":"refresh","account_id":"home-account","expires_at":"2099-01-01T00:00:00Z"}`), 0600)
 	}
 	for index, target := range []string{"", explicit} {
-		path := filepath.Join(settingsDir(), accountFileName("codex", index+1, ".json"))
+		path := filepath.Join(secretsDir(), accountFileName("codex", index+1, ".json"))
 		for _, command := range []string{"login", "logout"} {
 			words := []string{command}
 			if command == "logout" {

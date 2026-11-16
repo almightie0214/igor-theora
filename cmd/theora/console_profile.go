@@ -60,7 +60,7 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 	profileMu.Lock()
 	defer profileMu.Unlock()
 	profiles := readProfiles(project)
-	dir := settingsDir()
+	dir := secretsDir()
 	changed := false
 	for _, provider := range []string{"claude", "xai", "codex"} {
 		for _, key := range readAccountOrder(dir, provider, nil) {

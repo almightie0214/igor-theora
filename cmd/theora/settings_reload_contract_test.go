@@ -38,7 +38,7 @@ func caseSettingsReloadJudge(t *testing.T) {
 		designOK(t, err)
 	}
 	put("first")
-	j := liveJudge{dir: settingsDir(), read: r.judgeSettings}
+	j := liveJudge{dir: secretsDir(), read: r.judgeSettings}
 	old, settings := j.Snapshot()
 	oldRevision := j.Revision()
 	put("second")

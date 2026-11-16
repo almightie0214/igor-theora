@@ -119,7 +119,7 @@ func logScreenRoleLog(t *testing.T, home string, s *store.Store, dir string, eve
 
 func checkLanguageLogUsage(t *testing.T, home string) {
 	dir, s := projectStore(t)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"language-test-key"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"language-test-key"}`)
 	judge := &config.Judge{Provider: "typesafe", Model: "jev-preview"}
 	ledger, err := store.Open(filepath.Join(home, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
@@ -194,7 +194,7 @@ func checkLanguageLogHeaders(t *testing.T) {
 func checkLanguageLogAccount(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	writeTestFile(t, settingsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"language-test-key-1234"}`)
+	writeTestFile(t, secretsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"language-test-key-1234"}`)
 	var quotas []consoleRow
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/quotas")), &quotas); err != nil {
 		t.Fatal(err)

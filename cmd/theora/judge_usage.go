@@ -63,7 +63,7 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 		return nil, err
 	}
 	totals := spend.totals
-	active, err := judgeActive(ctx, settingsDir(), judge)
+	active, err := judgeActive(ctx, secretsDir(), judge)
 	if err != nil || !active && totals.All.Requests == 0 {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func judgeView(ctx context.Context, s *store.Store, judge *config.Judge, project
 	if state, err := readEngineState(); err == nil && len(state["judge_unauthorized"]) > 0 && string(state["judge_unauthorized"]) != "null" {
 		row["status"] = lang.Text(code, "인증 오류 (HTTP 401)")
 	}
-	if !judgeEnabled(settingsDir()) {
+	if !judgeEnabled() {
 		row["status"] = lang.Text(code, "꺼짐")
 	} else if !active {
 		row["status"] = lang.Text(code, "키 없음")

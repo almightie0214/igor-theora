@@ -158,7 +158,7 @@ func (e *Engine) providerAuthTime(provider string) time.Time {
 	if provider == "" {
 		provider = "codex"
 	}
-	dir, err := config.SettingsDir()
+	dir, err := config.SecretsDir()
 	if err != nil {
 		return time.Time{}
 	}

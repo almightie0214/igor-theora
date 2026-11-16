@@ -41,6 +41,12 @@ func TestFileTools(t *testing.T) {
 		{"outside Git search", checkOutsideSearch},
 		{"outside search failures", checkOutsideSearchFailures},
 		{"outside read records", checkOutsideReadRecords},
+		{"secret reads", checkSecretReads},
+		{"secret path identities", checkSecretPathIdentities},
+		{"secret search roots", checkSecretSearchRoots},
+		{"secret search candidates", checkSecretSearchCandidates},
+		{"outside reads disabled", checkOutsideReadOff},
+		{"secret denial limit", checkSecretDenialLimit},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}

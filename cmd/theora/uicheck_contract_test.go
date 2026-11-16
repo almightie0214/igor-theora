@@ -97,13 +97,13 @@ type uicheckHarness struct {
 func newUICheckHarness(t *testing.T, out string) *uicheckHarness {
 	h := &uicheckHarness{out: &bytes.Buffer{}, score: func(bool) float64 { return 0.1 }}
 	h.serverURL = h.serve(t)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
 	h.check = uicheck{
 		out:       out,
 		evidence:  t.TempDir(),
 		questions: uicheckTestQuestions(),
 		stdout:    h.out,
-		judge:     liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview"}, http: judgeTestHTTP(h.serverURL)},
+		judge:     liveJudge{dir: secretsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview"}, http: judgeTestHTTP(h.serverURL)},
 	}
 	h.check.capture = h.capture
 	audit, err := store.Open(filepath.Join(h.check.evidence, ".theora", "data", "core.sqlite3"))
@@ -589,19 +589,23 @@ func caseUICheckHomeSource(t *testing.T) {
 		calibrate, key, enabled bool
 		captures                int
 		writeFailure            bool
+		disableAfterCapture     bool
 	}{
-		{"judge", false, true, true, 4, false},
-		{"calibrate", true, true, true, 18, false},
-		{"URL without key", false, false, true, 0, false},
-		{"disabled", false, true, false, 0, false},
-		{"write failure", false, true, true, 4, true},
-		{"calibrate write failure", true, true, true, 18, true},
+		{"judge", false, true, true, 4, false, false},
+		{"calibrate", true, true, true, 18, false, false},
+		{"URL without key", false, false, true, 0, false, false},
+		{"disabled", false, true, false, 0, false, false},
+		{"write failure", false, true, true, 4, true, false},
+		{"calibrate write failure", true, true, true, 18, true, false},
+		{"disabled during capture", false, true, true, 4, false, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			testHome(t)
 			h := newUICheckHarness(t, t.TempDir())
 			h.check.browser, h.check.calibrate = "fake-browser", row.calibrate
 			project, source := t.TempDir(), settingsDir()
+			sourceKey := secretsFileIn("typesafe-auth.json")
+			sourceToggle := settingsFileIn("judge.json")
 			audit, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 			designOK(t, err)
 			designOK(t, audit.Close())
@@ -617,13 +621,13 @@ func caseUICheckHomeSource(t *testing.T) {
 				"judge":     map[string]any{"provider": "typesafe", "model": "home-judge", "url": judgeURL},
 				"assistant": map[string]any{"name": "HOME-PRIVATE", "mode": "sandbox", "detect_threshold": 0.65},
 			})))
-			writeTestFile(t, settingsFileIn("judge.json"), fmt.Sprintf(`{"enabled":%t}`, row.enabled))
+			writeTestFile(t, sourceToggle, fmt.Sprintf(`{"enabled":%t}`, row.enabled))
 			if row.key {
-				writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"initial-key"}`)
+				writeTestFile(t, sourceKey, `{"api_key":"initial-key"}`)
 			} else {
-				designOK(t, os.Remove(settingsFileIn("typesafe-auth.json")))
+				designOK(t, os.Remove(sourceKey))
 			}
-			writeTestFile(t, settingsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"HOME-PRIVATE-account"}`)
+			writeTestFile(t, secretsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"HOME-PRIVATE-account"}`)
 			registry, err := projectRegistryFile()
 			designOK(t, err)
 			writeTestFile(t, registry, string(mustJSON(t, []projectEntry{{Name: "HOME-PRIVATE-project", Path: project}})))
@@ -633,7 +637,10 @@ func caseUICheckHomeSource(t *testing.T) {
 				}
 				uicheckPrivateHome(t, ctx, address)
 				if row.key {
-					writeTestFile(t, filepath.Join(source, "typesafe-auth.json"), `{"api_key":"rotated-key"}`)
+					writeTestFile(t, sourceKey, `{"api_key":"rotated-key"}`)
+				}
+				if row.disableAfterCapture {
+					writeTestFile(t, sourceToggle, `{"enabled":false}`)
 				}
 				return h.capture(ctx, browser, address, png, width, height)
 			}
@@ -648,26 +655,35 @@ func caseUICheckHomeSource(t *testing.T) {
 				}
 			}
 			code, err := h.check.command(contractContext(t), arguments{project: t.TempDir()}, metadata)
-			if err != nil || code != 0 || h.captured() != row.captures || len(h.seen()) != row.captures {
+			requests := row.captures
+			if row.disableAfterCapture {
+				requests = 0
+			}
+			if err != nil || code != 0 || h.captured() != row.captures || len(h.seen()) != requests {
 				t.Fatal(code, err, h.captured(), h.seen(), h.out.String())
 			}
 			if settingsDir() != source {
 				t.Fatal("command did not restore its caller's home")
 			}
-			for _, request := range h.seen() {
-				want := ""
-				if row.key {
-					want = "Bearer rotated-key"
-				}
-				if request.model != "home-judge" || request.authorization != want {
-					t.Fatal("judge did not use the source configuration and current key", request)
-				}
-			}
-			if strings.Contains(h.out.String(), "SKIPPED") != (!row.enabled || !row.key) {
+			checkUICheckSourceRequests(t, h, row.key)
+			if strings.Contains(h.out.String(), "SKIPPED") != (!row.enabled || !row.key || row.disableAfterCapture) {
 				t.Fatal(h.out.String())
 			}
-			checkUICheckUsage(t, project, row.captures, row.writeFailure, h.out.String())
+			checkUICheckUsage(t, project, requests, row.writeFailure, h.out.String())
 		})
+	}
+}
+
+func checkUICheckSourceRequests(t *testing.T, h *uicheckHarness, key bool) {
+	t.Helper()
+	want := ""
+	if key {
+		want = "Bearer rotated-key"
+	}
+	for _, request := range h.seen() {
+		if request.model != "home-judge" || request.authorization != want {
+			t.Fatal("judge did not use the source configuration and current key", request)
+		}
 	}
 }
 

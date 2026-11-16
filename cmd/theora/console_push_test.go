@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -104,7 +105,7 @@ func checkPushSubscribeInput(t *testing.T, p *pushStore, h http.Handler, host st
 		bad[i] = strings.Replace(fields[i], name, strings.ToUpper(name), 1)
 		invalid = append(invalid, "{"+strings.Join(bad, ",")+"}")
 	}
-	path := filepath.Join(p.home, "config", "push.json")
+	path := filepath.Join(config.SecretsIn(p.home), "push.json")
 	before, err := os.ReadFile(path)
 	designOK(t, err)
 	for _, body := range invalid {

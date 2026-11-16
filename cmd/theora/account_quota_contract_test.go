@@ -42,7 +42,7 @@ func caseQuotaSkipsAccountDeletedDuringRefresh(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	writeTestFile(t, authPath("codex"), `{}`)
-	second := settingsFileIn("codex-auth-2.json")
+	second := secretsFileIn("codex-auth-2.json")
 	writeTestFile(t, second, `{}`)
 	signals := &childSignals{project: project, store: s, ctx: context.Background(), wake: "invalid-test-address", now: func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }}
 	var calls []string

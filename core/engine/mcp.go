@@ -13,7 +13,7 @@ import (
 )
 
 func (e *Engine) loadMCP() ([]agent.MCPServer, map[string]string, error) {
-	dir, err := config.SettingsDir()
+	dir, err := config.SecretsDir()
 	if err != nil {
 		return nil, nil, err
 	}

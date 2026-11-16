@@ -140,7 +140,7 @@ func (c *consoleControl) judgeSaved(target consoleTarget, previous, revision str
 
 func consoleJudge(settings *config.Judge, retrieval *config.Retrieval) (consoleRow, error) {
 	settings = judgeSettings(settings)
-	dir := settingsDir()
+	dir := secretsDir()
 	mode := "chat"
 	if settings.Provider == "typesafe" {
 		mode = "local"
@@ -163,7 +163,7 @@ func consoleJudge(settings *config.Judge, retrieval *config.Retrieval) (consoleR
 			unused = append(unused, purpose)
 		}
 	}
-	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "monthly_usd_cap": settings.MonthlyUSDCap, "key": readJudgeKey(dir) != "", "google_key": readAPIKey(dir, googleAuthFile) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "google_console_url": "https://aistudio.google.com/apikey", "ready": ready, "unused": unused}, nil
+	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "monthly_usd_cap": settings.MonthlyUSDCap, "key": readJudgeKey(dir) != "", "google_key": readAPIKey(dir, googleAuthFile) != "", "enabled": judgeEnabled(), "console_url": judgeConsoleHome, "google_console_url": "https://aistudio.google.com/apikey", "ready": ready, "unused": unused}, nil
 }
 
 // Keys are verified against their own service and never reach a response or an error.
@@ -204,7 +204,7 @@ func (c *consoleControl) judgeKey(ctx context.Context, data []byte) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir()
+	dir := secretsDir()
 	before := readAPIKey(dir, service.file)
 	if writeConfigJSON(dir, service.file, map[string]string{"api_key": input.Key}) != nil {
 		return nil, 500, errors.New(lang.Text(language, service.saveError))
@@ -233,8 +233,8 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir()
 	if path == "/judge/delete" {
+		dir := secretsDir()
 		before := readAPIKey(dir, service.file)
 		if err := os.Remove(filepath.Join(dir, service.file)); err != nil {
 			if !os.IsNotExist(err) {
@@ -245,8 +245,8 @@ func (c *consoleControl) judgeSet(path string, data []byte) (consoleRow, int, er
 		}
 		return consoleRow{}, 200, nil
 	}
-	before := judgeEnabled(dir)
-	if writeConfigJSON(dir, "judge.json", map[string]bool{"enabled": *input.Enabled}) != nil {
+	before := judgeEnabled()
+	if writeConfigJSON(settingsDir(), "judge.json", map[string]bool{"enabled": *input.Enabled}) != nil {
 		return nil, 500, errors.New(lang.Text(language, "Jev 설정 저장 실패"))
 	}
 	if before != *input.Enabled {

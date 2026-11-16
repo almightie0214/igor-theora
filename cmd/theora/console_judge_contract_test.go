@@ -47,7 +47,7 @@ func caseConsoleJudgeKey(t *testing.T) {
 	}))
 	defer server.Close()
 	c.judgeModels = server.URL + "/v1/models"
-	path := settingsFileIn("typesafe-auth.json")
+	path := secretsFileIn("typesafe-auth.json")
 	if key, enabled := settingsJudge(t, h); key || !enabled {
 		t.Fatal("judge before save", key, enabled)
 	}
@@ -57,8 +57,8 @@ func caseConsoleJudgeKey(t *testing.T) {
 	}
 	info, err := os.Stat(path)
 
-	if err != nil || (info.Mode().Perm() != 0600 && info.Mode().Perm() != 0666) || readJudgeKey(settingsDir()) != "good-key" {
-		t.Fatal(info, err, readJudgeKey(settingsDir()))
+	if err != nil || (info.Mode().Perm() != 0600 && info.Mode().Perm() != 0666) || readJudgeKey(secretsDir()) != "good-key" {
+		t.Fatal(info, err, readJudgeKey(secretsDir()))
 	}
 	if key, enabled := settingsJudge(t, h); !key || !enabled {
 		t.Fatal("judge after save", key, enabled)
@@ -129,8 +129,8 @@ func caseConsoleJudgeModes(t *testing.T) {
 	project, _, c, h := writeConsole(t)
 	c.wakeEngine = func(string, string) {}
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"typesafe","model":"custom","url":"http://localhost:9","usd_per_million_input":0.7,"monthly_usd_cap":3}}`)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"good-key"}`)
-	writeTestFile(t, settingsFileIn(googleAuthFile), `{"api_key":"google-good-key"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"good-key"}`)
+	writeTestFile(t, secretsFileIn(googleAuthFile), `{"api_key":"google-good-key"}`)
 	for _, row := range []struct {
 		mode, provider, model, url string
 		unused                     int
@@ -171,7 +171,7 @@ func caseConsoleJudgeModes(t *testing.T) {
 	}
 	checkJudgeSettingsRejected(t, h, project)
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"coral","model":"deepseek"}}`)
-	writeTestFile(t, settingsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"good-key"}`)
+	writeTestFile(t, secretsFileIn("coral-auth.json"), `{"provider":"coral","api_key":"good-key"}`)
 	card, err := consoleSettings(project)
 	designOK(t, err)
 	want := []string{"assistant_review", "assistant_detect", "uicheck"}
@@ -479,7 +479,7 @@ func caseJudgeScreenPCUsage(t *testing.T) {
 	home := projectHome(t)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}})
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":1}}`)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"test"}`)
 	seedTask(t, sb)
 	usd := .25
 	designOK(t, sa.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: new(int64(3)), EstimatedUSD: &usd}))
@@ -574,7 +574,7 @@ func caseJudgeScreenCredits(t *testing.T) {
 	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":"invalid"}`, 400, false)
 	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":false}`, 200, true)
 	checkJudgeScreenChange(t, f, p, false)
-	path := filepath.Join(settingsDir(), "credits.json")
+	path := filepath.Join(secretsDir(), "credits.json")
 	designOK(t, os.Remove(path))
 	designOK(t, os.Mkdir(path, 0700))
 	postJudgeSetting(t, p, "/provider/credits", `{"account":"codex","allow":true}`, 500, false)
@@ -594,7 +594,7 @@ func caseJudgeScreenOrder(t *testing.T) {
 	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex-2","codex"]}`, 200, false)
 	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex","codex"]}`, 400, false)
 	checkJudgeOrderWriteFailure(t, p)
-	path := filepath.Join(settingsDir(), "accounts.json")
+	path := filepath.Join(secretsDir(), "accounts.json")
 	designOK(t, os.Remove(path))
 	designOK(t, os.Mkdir(path, 0700))
 	postJudgeSetting(t, p, "/provider/order", `{"provider":"codex","accounts":["codex","codex-2"]}`, 500, false)
@@ -604,7 +604,7 @@ func caseJudgeScreenOrder(t *testing.T) {
 }
 
 func checkJudgeOrderWriteFailure(t *testing.T, p *judgeScreenProbe) {
-	path := filepath.Join(settingsDir(), "accounts.json")
+	path := filepath.Join(secretsDir(), "accounts.json")
 	original, err := os.ReadFile(path)
 	designOK(t, err)
 	before := p.count.Load()
@@ -674,7 +674,7 @@ func caseJudgeScreenCLIAccounts(t *testing.T) {
 		t.Fatal("duplicate account login succeeded", code, err)
 	}
 	p.noDirectChange(t, before)
-	writeTestFile(t, filepath.Join(settingsDir(), "claude-auth.json"), `{"provider":"claude","api_key":"same-key"}`)
+	writeTestFile(t, filepath.Join(secretsDir(), "claude-auth.json"), `{"provider":"claude","api_key":"same-key"}`)
 	before = p.count.Load()
 	duplicate := func(_ context.Context, path string) error {
 		return os.WriteFile(path, []byte(`{"provider":"claude","api_key":"same-key"}`), 0600)
@@ -782,7 +782,7 @@ func checkChildNotice(t *testing.T, notices <-chan []string, want string) {
 
 func caseLocalJudgeKey(t *testing.T) {
 	testHome(t)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"never-send-this-key"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"never-send-this-key"}`)
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -792,7 +792,7 @@ func caseLocalJudgeKey(t *testing.T) {
 		fmt.Fprint(w, `{"answers":{"q":{"noul":0.3}},"usage":{"input_tokens":5}}`)
 	}))
 	defer srv.Close()
-	j := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "local-text", URL: srv.URL}}
+	j := liveJudge{dir: secretsDir(), settings: &config.Judge{Provider: "typesafe", Model: "local-text", URL: srv.URL}}
 	answers, _, err := j.Nouls(contractContext(t), "s", []codex.JudgeQuestion{{ID: "q"}})
 	if err != nil || calls != 1 || answers["q"] != .3 {
 		t.Fatal(answers, calls, err)
@@ -802,8 +802,8 @@ func caseLocalJudgeKey(t *testing.T) {
 func caseConsoleGoogleKey(t *testing.T) {
 	testHome(t)
 	project, _, c, h := writeConsole(t)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"typesafe-retained"}`)
-	original := readFileString(t, settingsFileIn("typesafe-auth.json"))
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"typesafe-retained"}`)
+	original := readFileString(t, secretsFileIn("typesafe-auth.json"))
 	var hits atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -821,7 +821,7 @@ func caseConsoleGoogleKey(t *testing.T) {
 	}))
 	defer server.Close()
 	c.googleModels = server.URL + "/v1beta/models"
-	path := settingsFileIn(googleAuthFile)
+	path := secretsFileIn(googleAuthFile)
 	for _, key := range []string{"google-bad-key", "google-moved-key"} {
 		r := consolePost(h, "/judge/key", `{"service":"google","key":"`+key+`"}`)
 		if r.Code != 400 || strings.Contains(r.Body.String(), key) {
@@ -837,7 +837,7 @@ func caseConsoleGoogleKey(t *testing.T) {
 	if r := consolePost(h, "/judge/key", `{"service":"google","key":"google-good-key"}`); r.Code != 200 || strings.Contains(r.Body.String(), "google-good-key") {
 		t.Fatal("Google key save", r.Code, r.Body)
 	}
-	if readAPIKey(settingsDir(), googleAuthFile) != "google-good-key" {
+	if readAPIKey(secretsDir(), googleAuthFile) != "google-good-key" {
 		t.Fatal("Google key missing")
 	}
 	settings, err := consoleSettings(project)
@@ -850,7 +850,7 @@ func caseConsoleGoogleKey(t *testing.T) {
 }
 
 func checkConsoleGoogleDelete(t *testing.T, h http.Handler, project, original string) {
-	path := settingsFileIn(googleAuthFile)
+	path := secretsFileIn(googleAuthFile)
 	for _, body := range []string{`{"service":"unknown"}`, `{"service":"google","enabled":true}`} {
 		if r := consolePost(h, "/judge/delete", body); r.Code != 400 {
 			t.Fatal("invalid deletion", r.Code, r.Body)
@@ -864,7 +864,7 @@ func checkConsoleGoogleDelete(t *testing.T, h http.Handler, project, original st
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("Google key not deleted", err)
 	}
-	if original != readFileString(t, settingsFileIn("typesafe-auth.json")) {
+	if original != readFileString(t, secretsFileIn("typesafe-auth.json")) {
 		t.Fatal("Google deletion changed TypeSafe key")
 	}
 	settings, err := consoleSettings(project)

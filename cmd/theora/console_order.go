@@ -48,7 +48,7 @@ func (c *consoleControl) credits(data []byte, target consoleTarget) (consoleRow,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir()
+	dir := secretsDir()
 	allow := consoleCredits(dir, consoleAccounts(c.home))
 	previous, found := allow[input.Account]
 	if !found {
@@ -126,7 +126,7 @@ func (c *consoleControl) orderWith(data []byte, target consoleTarget, write func
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	dir := settingsDir()
+	dir := secretsDir()
 	keys := accountFiles(dir, input.Provider)
 	if !accountPermutation(keys, input.Accounts) {
 		return nil, 400, errors.New("accounts must contain each current provider key exactly once")

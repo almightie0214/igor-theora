@@ -195,12 +195,12 @@ func (f *portalPoll) row(key string) store.Quota { return quotaRowsByKey(f.t, f.
 func (f *portalPoll) addAccount(key string) {
 	provider, _, _ := strings.Cut(key, "-")
 	_, n, _ := accountNumberFromKey(provider, key)
-	writeTestFile(f.t, filepath.Join(settingsDir(), accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
+	writeTestFile(f.t, filepath.Join(secretsDir(), accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
 }
 
 func (f *portalPoll) addSession(key, cookie string) string {
 	provider, _, _ := strings.Cut(key, "-")
-	session, ok := portalSessionPath(settingsDir(), provider, key)
+	session, ok := portalSessionPath(secretsDir(), provider, key)
 	if !ok {
 		f.t.Fatal("no portal session path", key)
 	}
@@ -255,7 +255,7 @@ func checkKeyPortalPoll(t *testing.T, provider string) {
 	opts.QuotaURL, opts.TokenURL, opts.NoRefresh = f.provider.portalBase+"/oauth", f.provider.portalBase+"/token", true
 	file.current = codex.NewClient(file.auth, opts)
 	f.provider.files[provider+"-3"] = file
-	writeTestFile(t, filepath.Join(settingsDir(), provider+"-auth-3.portal.json"), `{"org_id":"77","session_key":"oauth","cookies":[{"name":"hive-portal-production","value":"oauth","path":"/"}]}`)
+	writeTestFile(t, filepath.Join(secretsDir(), provider+"-auth-3.portal.json"), `{"org_id":"77","session_key":"oauth","cookies":[{"name":"hive-portal-production","value":"oauth","path":"/"}]}`)
 	f.addSession(provider, "a")
 	balance, want := "9974", "$99.74"
 	if provider == "codex" {
@@ -284,7 +284,7 @@ func checkKeyPortalPoll(t *testing.T, provider string) {
 func checkKeyPortalFailure(f *portalPoll, provider string, first, last store.Quota) {
 	t := f.t
 	for _, n := range []int{2, 3} {
-		if err := os.Remove(filepath.Join(settingsDir(), accountFileName(provider, n, ".json"))); err != nil {
+		if err := os.Remove(filepath.Join(secretsDir(), accountFileName(provider, n, ".json"))); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -166,7 +166,7 @@ func (s *childSignals) close() {
 
 func (s *childSignals) refresh() {
 	defer connectProjectWake(s.project, s.wake)
-	dir := settingsDir()
+	dir := secretsDir()
 	for _, name := range accountProviders {
 		for _, key := range accountFiles(dir, name) {
 			if s.ctx.Err() != nil {

@@ -126,6 +126,12 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 	if (role == "implementer" || role == "reviewer" || role == "cause") && a.task.GoalID != "" && a.task.ID != "" && a.stage != "design_review" {
 		e.bindSkillSelection(&spec, a, a.runID)
 	}
+	var err error
+	spec.ReadDeny, err = config.SecretDirs()
+	if err != nil {
+		spec.Logger.Warn("secret read deny unavailable", "error", err)
+		spec.OutsideReadOff = true
+	}
 	spec.AssetHome, _ = config.HomeDir()
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""

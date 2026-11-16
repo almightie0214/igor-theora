@@ -84,7 +84,7 @@ func checkPushDeviceKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPushStore(t.TempDir())
 			addPushDevice(t, p, "https://one.ts.net", "a")
-			path := filepath.Join(p.home, "config", "push.json")
+			path := p.configPath()
 			before, err := os.ReadFile(path)
 			designOK(t, err)
 			_, code, err := p.subscribe("https://one.ts.net", "https://fcm.googleapis.com/a", tc.public, tc.auth)
@@ -156,7 +156,7 @@ func checkPushDeviceFailures(t *testing.T, home, origin string) {
 		row, _ := addPushDevice(t, p, origin, "a")
 		var code int
 		var err error
-		path := filepath.Join(home, "config", "push.json")
+		path := p.configPath()
 		before, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

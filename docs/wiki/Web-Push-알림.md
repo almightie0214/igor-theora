@@ -16,7 +16,7 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 
 ## 기기 기록과 구독
 
-- `pushDevice`(`cmd/theora/push_state.go`)는 `id`(origin+endpoint의 sha256)·`origin`·`endpoint`·`p256dh`·`auth`를 홈 `config/push.json`에 둔다. VAPID 키는 같은 파일의 `key`다.
+- `pushDevice`(`cmd/theora/push_state.go`)는 `id`(origin+endpoint의 sha256)·`origin`·`endpoint`·`p256dh`·`auth`를 홈 `secrets/push.json`에 둔다. VAPID 키는 같은 파일의 `key`다. 경로는 `pushStore.configPath()`(`config.SecretsIn(p.home)`)가 한 곳에서 계산한다. 송신 상태는 비밀이 아니라 `<home>/data/push.json`이다(`pushStore.data`). 콘솔 push 상태 조회는 키 파일이 없으면 새 키를 만들어 `secrets/`에 저장한다 → [[홈-비밀-디렉터리]].
 - `/settings/push/subscribe`는 정확히 `endpoint`·`p256dh`·`auth` 세 문자열만 받는다. 빠짐·중복·추가 필드·빈 값·뒤따르는 자료는 400이다(`pushInput`, `console_push.go`). `unsubscribe`·`test`는 `device` 하나만 받는다. `p256dh`는 base64url 65바이트 P-256 점, `auth`는 16바이트여야 한다(`pushKeys`, `push_crypt.go`).
 - 같은 id로 다시 구독하면 키를 새 값으로 바꾼다(`subscribe`, `push_devices.go`).
 - `config()`는 키가 없거나 잘못된 기기 기록을 `invalid push state`로 거부한다. 옛 형식(키 없는 기록)을 읽는 분기는 없다. 그래서 이 판본으로 바뀐 뒤 기존 기기 목록은 운영자가 한 번 비우고(`devices`를 빈 목록으로, VAPID `key`는 유지) 폰에서 알림을 다시 켜야 한다. 이 절차와 실제 폰 확인은 DESIGN 밖의 운영 몫이며 이 위키를 쓴 시점에 수행 결과는 확인하지 못했다.

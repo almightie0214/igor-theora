@@ -37,7 +37,7 @@ func loginAccount(ctx context.Context, provider, account, project string, run fu
 	if !loginProviderName(provider) {
 		return errors.New("invalid login provider")
 	}
-	dir := settingsDir()
+	dir := secretsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -331,7 +331,7 @@ func logoutAccount(project, provider, key string) (err error) {
 	if !loginProviderName(provider) || !ok {
 		return errInvalidAccount
 	}
-	dir := settingsDir()
+	dir := secretsDir()
 	path := filepath.Join(dir, accountFileName(provider, n, ".json"))
 	session, portal := portalSessionPath(dir, provider, key)
 	if portal {

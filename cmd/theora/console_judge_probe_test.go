@@ -67,7 +67,7 @@ func newJudgeScreenFor(t *testing.T, second, wantReady bool, prepare func(*judge
 		}
 	})
 	waitJudgeScreenTicks(t, f.project, ticks)
-	ready, err := judgeActive(contractContext(t), settingsDir(), f.live().settings)
+	ready, err := judgeActive(contractContext(t), secretsDir(), f.live().settings)
 	if err != nil || ready != wantReady {
 		t.Fatal("host is not ready", ready, err)
 	}

@@ -5,14 +5,16 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 func setAuthFileTime(t *testing.T, provider string, stamp time.Time) {
-	home, err := os.UserHomeDir()
+	dir, err := config.SecretsDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(home, ".theora", "config", provider+"-auth.json")
+	path := filepath.Join(dir, provider+"-auth.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
