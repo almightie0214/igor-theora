@@ -27,6 +27,7 @@ func TestBrowserTool(t *testing.T) {
 		{"URL policy", checkBrowserToolPolicy},
 		{"page actions", checkBrowserToolActions},
 		{"navigation scheme", checkBrowserToolNavigationScheme},
+		{"navigation continuity", checkBrowserToolNavigationContinuity},
 		{"logs", checkBrowserToolLogs},
 		{"screenshot", checkBrowserToolScreenshot},
 		{"deadline and reuse", checkBrowserToolDeadline},
@@ -315,6 +316,90 @@ func checkBrowserToolNavigationScheme(t *testing.T) {
 	last := srv.commands[len(srv.commands)-1]
 	if last.Method != "Page.navigate" || last.Params["url"] != "about:blank" {
 		t.Fatalf("did not reset forbidden navigation: %+v", last)
+	}
+}
+
+func checkBrowserToolNavigationContinuity(t *testing.T) {
+	for _, mode := range []string{"fragment", "replacement before reply", "replacement after reply"} {
+		t.Run(mode, func(t *testing.T) {
+			current, title := "https://example.com/start", "Start"
+			visits := 0
+			spec, _, _ := browserToolFixture(t, func(s *browserCDPServer, cmd browserTestCommand) (any, error) {
+				switch cmd.Method {
+				case "Runtime.evaluate":
+					return browserEvalResult(map[string]any{"url": current, "title": title}), nil
+				case "Page.navigate":
+					visits++
+					if visits == 1 {
+						return map[string]any{"frameId": "frame", "loaderId": "prime"}, browserNavigationDocument(s, "prime", current, 201, true)
+					}
+					if mode == "fragment" {
+						current += "#next"
+						return map[string]any{"frameId": "frame"}, browserTestEvent(s, "Page.navigatedWithinDocument", map[string]any{"frameId": "frame", "url": current})
+					}
+					return browserNavigationReplacement(s, cmd, mode, &current, &title)
+				}
+				return map[string]any{}, nil
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			checkBrowserNavigationResult(t, ctx, spec, "https://example.com/start", "https://example.com/start", "Start", 201)
+			if mode == "fragment" {
+				checkBrowserNavigationResult(t, ctx, spec, "https://example.com/start#next", "https://example.com/start#next", "Start", 201)
+			} else {
+				checkBrowserNavigationResult(t, ctx, spec, "https://example.com/initial", "https://example.com/final", "Final", 203)
+			}
+		})
+	}
+}
+
+func browserNavigationReplacement(s *browserCDPServer, cmd browserTestCommand, mode string, current, title *string) (any, error) {
+	var reply any = map[string]any{"frameId": "frame", "loaderId": "initial"}
+	if mode == "replacement after reply" {
+		if err := s.reply(cmd, reply); err != nil {
+			return nil, err
+		}
+		reply = nil // The fixture must not send a second response for this command.
+	}
+	// A prior document's load is not completion of the requested navigation.
+	if err := browserTestEvent(s, "Page.loadEventFired", map[string]any{"timestamp": 0}); err != nil {
+		return nil, err
+	}
+	if err := browserNavigationDocument(s, "initial", "https://example.com/initial", 202, false); err != nil {
+		return nil, err
+	}
+	*current, *title = "https://example.com/final", "Final"
+	return reply, browserNavigationDocument(s, "final", *current, 203, true)
+}
+
+func browserNavigationDocument(s *browserCDPServer, loader, url string, status int, loaded bool) error {
+	if err := browserTestEvent(s, "Network.responseReceived", map[string]any{"requestId": loader, "frameId": "frame", "loaderId": loader, "type": "Document", "response": map[string]any{"url": url, "status": status, "mimeType": "text/html"}}); err != nil {
+		return err
+	}
+	if err := browserTestEvent(s, "Page.frameNavigated", map[string]any{"frame": map[string]any{"id": "frame", "loaderId": loader, "url": url}}); err != nil {
+		return err
+	}
+	if loaded {
+		return browserTestEvent(s, "Page.loadEventFired", map[string]any{"timestamp": 1})
+	}
+	return nil
+}
+
+func checkBrowserNavigationResult(t *testing.T, ctx context.Context, spec Spec, target, final, title string, status int) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]string{"action": "open", "url": target})
+	out, denied, _ := executeToolObserved(ctx, spec, call("browser", string(raw)), nil)
+	_, body, _ := strings.Cut(out, "\nurl: ")
+	_, body, _ = strings.Cut(body, "\n")
+	var got struct {
+		URL, Title string
+		Status     int
+	}
+	if denied || json.Unmarshal([]byte(body), &got) != nil {
+		t.Fatalf("open %s failed: %s", target, out)
+	}
+	if got.URL != final || got.Title != title || got.Status != status {
+		t.Fatalf("open %s: got %+v; want url=%s title=%s status=%d", target, got, final, title, status)
 	}
 }
 

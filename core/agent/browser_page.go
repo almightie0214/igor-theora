@@ -19,6 +19,7 @@ type browserPage struct {
 	url                  string
 	loaded               chan struct{}
 	loader, loadedLoader string
+	navigated            map[string]bool
 	console              browserLog
 	network              []browserNetwork
 	dropped              int
@@ -100,6 +101,9 @@ func (p *browserPage) event(e browserEvent) {
 		}
 		if json.Unmarshal(e.Params, &data) == nil && data.Frame.ParentID == "" {
 			p.url, p.frame, p.loader = data.Frame.URL, data.Frame.ID, data.Frame.LoaderID
+			if p.navigated != nil {
+				p.navigated[p.loader] = true
+			}
 		}
 	case "Page.navigatedWithinDocument":
 		var data struct{ FrameID, URL string }
@@ -212,10 +216,10 @@ func (p *browserPage) evaluate(ctx context.Context, expression string, value any
 func (p *browserPage) open(ctx context.Context, target string) (string, error) {
 	loaded := make(chan struct{}, 1)
 	p.mu.Lock()
-	p.loaded, p.loadedLoader = loaded, ""
+	p.loaded, p.loadedLoader, p.navigated = loaded, "", make(map[string]bool)
 	p.mu.Unlock()
-	defer func() { p.mu.Lock(); p.loaded = nil; p.mu.Unlock() }()
-	var nav struct{ FrameID, LoaderID, ErrorText string }
+	defer func() { p.mu.Lock(); p.loaded, p.navigated = nil, nil; p.mu.Unlock() }()
+	var nav struct{ LoaderID, ErrorText string }
 	if err := p.session.call(ctx, "Page.navigate", map[string]any{"url": target}, &nav); err != nil {
 		return "", err
 	}
@@ -228,7 +232,7 @@ func (p *browserPage) open(ctx context.Context, target string) (string, error) {
 			return "", err
 		}
 	}
-	return p.describeNavigation(ctx, nav.FrameID, nav.LoaderID)
+	return p.describeNavigation(ctx)
 }
 
 func (p *browserPage) waitLoaded(ctx context.Context, loaded <-chan struct{}, loader string) error {
@@ -236,7 +240,9 @@ func (p *browserPage) waitLoaded(ctx context.Context, loaded <-chan struct{}, lo
 		select {
 		case <-loaded:
 			p.mu.Lock()
-			matched := p.loadedLoader == loader
+			// Anchor to the requested navigation, but a pre-load replacement
+			// completes with the current document rather than the first loader.
+			matched := p.navigated[loader] && p.loadedLoader != "" && p.loadedLoader == p.loader
 			p.mu.Unlock()
 			if matched {
 				return nil
@@ -249,7 +255,7 @@ func (p *browserPage) waitLoaded(ctx context.Context, loaded <-chan struct{}, lo
 	}
 }
 
-func (p *browserPage) describeNavigation(ctx context.Context, frame, loader string) (string, error) {
+func (p *browserPage) describeNavigation(ctx context.Context) (string, error) {
 	var info struct {
 		URL    string `json:"url"`
 		Title  string `json:"title"`
@@ -260,7 +266,7 @@ func (p *browserPage) describeNavigation(ctx context.Context, frame, loader stri
 	}
 	p.mu.Lock()
 	p.url = info.URL
-	if p.document.frame == frame && p.document.loader == loader {
+	if p.document.frame == p.frame && p.document.loader == p.loader {
 		info.Status = p.document.Status
 	}
 	p.mu.Unlock()
