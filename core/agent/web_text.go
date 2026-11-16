@@ -12,7 +12,7 @@ func pageText(mediaType string, body []byte, base *url.URL) string {
 	if mediaType != "text/html" && mediaType != "application/xhtml+xml" {
 		return source
 	}
-	p := webPage{base: base}
+	p := webTextPage{base: base}
 	for source != "" {
 		i := strings.IndexByte(source, '<')
 		if i < 0 {
@@ -48,14 +48,14 @@ func pageText(mediaType string, body []byte, base *url.URL) string {
 	return p.title.text.String() + "\n" + p.out.text.String()
 }
 
-type webPage struct {
+type webTextPage struct {
 	out, title   webTextWriter
 	inTitle, pre bool
 	link         string
 	base         *url.URL
 }
 
-func (p *webPage) write(s string) {
+func (p *webTextPage) write(s string) {
 	if p.inTitle {
 		p.title.write(s, false)
 	} else {
@@ -63,14 +63,14 @@ func (p *webPage) write(s string) {
 	}
 }
 
-func (p *webPage) endLink() {
+func (p *webTextPage) endLink() {
 	if p.link != "" {
 		p.out.write(" <"+p.link+">", p.pre)
 		p.link = ""
 	}
 }
 
-func (p *webPage) tag(tag webTag) {
+func (p *webTextPage) tag(tag webTag) {
 	if tag.name == "title" {
 		p.inTitle = !tag.closing
 		return
