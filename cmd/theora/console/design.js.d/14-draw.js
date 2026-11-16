@@ -182,6 +182,8 @@
   input.oninput=resizeText;
   input.addEventListener('input',saveCompose);
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
+  const keepInputFocus=event=>{if(modelTouch()&&document.activeElement===input)event.preventDefault();};
+  for(const id of ['design-send','design-edit-cancel'])$(id).onpointerdown=keepInputFocus;
   $('design-send').onclick=send;
   $('design-stop').onclick=stop;
   $('design-edit-cancel').onclick=()=>{if(!sending&&!pendingSend()&&!e.editRequest?.uncertain){e.editing=null;e.editRequest=null;fileError='';saveCompose(true);paintFiles();paintSend();paintQueue(document);input.focus({preventScroll:true});}};

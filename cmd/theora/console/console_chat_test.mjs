@@ -41,6 +41,7 @@ const D=await import(url((await read('design.js')).replace("'/static/views.js'",
 const proto=Object.getPrototypeOf(document.createElement('div'));
 Object.defineProperty(proto,'id',{configurable:true,get(){return this.getAttribute('id');},set(value){this.setAttribute('id',value);}});
 proto.hasAttribute=function(name){return this.getAttribute(name)!==undefined;};
+proto.blur=function(){if(document.activeElement!==this)return;document.activeElement=document.body;this.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:null});};
 proto.showModal=function(){this.open=true;};
 proto.showPopover=function(options){if(!this.open){this.invoker=options?.source;this.open=true;this.ontoggle?.({newState:'open'});}};
 proto.hidePopover=function(){if(this.open){this.open=false;this.ontoggle?.({newState:'closed'});}};
@@ -592,6 +593,106 @@ test('two separate Escape presses stop only an answering conversation',async t=>
    delete s.room.turns[0].answer;await s.render(8);s.key(900);s.hint();assert.deepEqual(s.writes,[]);
   });
  } finally {globalThis.setTimeout=nativeSet;globalThis.clearTimeout=nativeClear;proto.matches=match;}
+});
+
+test('touch send and edit cancel keep focus through a single press and dismiss only after handoff',async t=>{
+ const F=await import('./console_dom_fixture.mjs'),previousDocument=globalThis.document;
+ const designCode=(await read('design.js')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
+ const deferred=()=>{let resolve;const promise=new Promise(done=>resolve=done);return {promise,resolve};};
+ const setup=async(touch=true,chat=7)=>{
+  globalThis.document=F.document;records.clear();F.apiOverrides.clear();
+  F.boot('http://fixture.invalid/tasks');
+  Object.assign(F.context,{TextEncoder,TextDecoder,Blob,File,btoa,indexedDB,IDBKeyRange,crypto});
+  F.run(`window.innerWidth=${touch?390:1440};window.innerHeight=844;`);
+  F.mediaChange('(hover: none), (pointer: coarse)',touch);F.mediaChange('(width < 689px)',touch);F.mediaChange('(width < 1000px)',touch);
+  const room={chat:{id:chat,title:'한 번 누름'},turns:[{id:71,text:'수정할 글',delivery:'queued',edit_version:1}],drafts:[]};
+  F.apiOverrides.set('/api/design',{chats:[room.chat],projects:F.projects});F.apiOverrides.set('/api/design/7',room);F.apiOverrides.set('/api/settings',config);
+  F.run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);})());`);
+  await F.move(chat?'/design/7':'/design');await F.run('design.chatIdle()');
+  const input=F.$('design-text'),nav=F.$('bottom-tabs'),before=F.writes.length;
+  const focus=()=>{input.focus();input.dispatchEvent({type:'focusin',bubbles:true});assert.equal(F.document.activeElement,input);};
+  const type=text=>{input.value=text;input.dispatchEvent({type:'input'});};
+  const pointer=button=>{
+   const event={type:'pointerdown',bubbles:true,cancelable:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;}};
+   button.dispatchEvent(event);if(!event.defaultPrevented)input.blur();return event;
+  };
+  // Observe the promise from the real click handler without bypassing click dispatch.
+  const click=button=>{let work;const handler=button.onclick;button.onclick=event=>{work=handler(event);};button.click();return work;};
+  const press=id=>{
+   const button=F.$(id),event=pointer(button);
+   assert.equal(event.defaultPrevented,true,'touch press did not prevent native focus loss');
+   assert.equal(F.document.activeElement,input,'press blurred the input before click');
+   assert.equal(nav.parentElement.id,'toolbar-menu','press moved the phone nav before click');
+   button.dispatchEvent({type:'pointerup',bubbles:true});return click(button);
+  };
+  const holdPost=path=>{
+   const arrived=deferred(),result=deferred(),base=F.context.fetch;let status=200;
+   F.apiOverrides.set(path,result.promise);
+   F.context.fetch=async(url,options)=>{const work=base(url,options),match=new URL(url,F.location).pathname===path;if(match)arrived.resolve();const response=await work;return match?{...response,ok:status===200,status}:response;};
+   return {arrived:arrived.promise,finish:(body,code=200)=>{status=code;result.resolve(body);}};
+  };
+  const writes=()=>F.writes.slice(before);
+  const edit=async()=>{F.document.querySelector('[data-queue-action="edit"]').click();await F.run('design.chatIdle()');await F.flush();assert.equal(F.$('design-edit-cancel').hidden,false);};
+  return {room,input,nav,focus,type,pointer,click,press,holdPost,writes,edit};
+ };
+ try {
+  await t.test('one send preserves the nav during press, waits for durable handoff, then blurs before the response',async()=>{
+   const s=await setup();s.type('한 번 보낼 글');s.focus();assert.equal(s.nav.parentElement.id,'toolbar-menu');
+   const held=holdWrite(op=>op.kind==='put'&&String(op.key).startsWith('send:')),post=s.holdPost('/design/send');
+   let sending;
+   try {
+    sending=s.press('design-send');await held.reached;
+    assert.equal(s.input.value,'한 번 보낼 글');assert.equal(F.document.activeElement,s.input);assert.equal(s.writes().length,0);
+    held.release();await post.arrived;
+    assert.equal(s.writes().length,1);assert.equal(s.writes()[0].url.pathname,'/design/send');assert.equal(JSON.parse(s.writes()[0].options.body).text,'한 번 보낼 글');
+    assert.equal(s.input.value,'');assert.notEqual(F.document.activeElement,s.input);assert.equal(s.nav.parentElement.id,'workspace');
+   } finally {held.release();writeGate=null;post.finish({chat:7,turn:80});await sending;}
+   assert.equal(s.writes().length,1);
+  });
+  await t.test('missing project rejects before handoff without losing input focus',async()=>{
+   const s=await setup(true,0);s.type('프로젝트 없이 보낼 글');s.focus();
+   assert.ok(F.$('design-project'));assert.equal(F.$('design-project').value,'');
+   await s.press('design-send');
+   assert.equal(s.writes().length,0);assert.equal(F.document.activeElement,s.input);assert.equal(s.nav.parentElement.id,'toolbar-menu');
+   assert.equal(s.input.value,'프로젝트 없이 보낼 글');assert.match(F.$('design-error').textContent,/프로젝트를 선택하세요/);
+  });
+  await t.test('successful edit keeps focus until acceptance and then clears and blurs',async()=>{
+   const s=await setup();await s.edit();s.type('편집 전송');s.focus();const post=s.holdPost('/design/queue/edit');
+   let sending;
+   try {
+    sending=s.press('design-send');await post.arrived;
+    assert.equal(F.document.activeElement,s.input);assert.equal(s.input.value,'편집 전송');assert.equal(s.nav.parentElement.id,'toolbar-menu');
+   } finally {post.finish({chat:7,turn:71});await sending;}
+   assert.equal(s.writes().length,1);assert.equal(s.writes()[0].url.pathname,'/design/queue/edit');assert.equal(JSON.parse(s.writes()[0].options.body).text,'편집 전송');
+   assert.equal(s.input.value,'');assert.notEqual(F.document.activeElement,s.input);assert.equal(F.$('design-edit-cancel').hidden,true);
+  });
+  await t.test('one edit cancel keeps the draft and input focus without a request',async()=>{
+   const s=await setup();await s.edit();s.type('취소 뒤 남길 글');s.focus();await s.press('design-edit-cancel');
+   assert.equal(F.$('design-edit-cancel').hidden,true);assert.equal(F.document.activeElement,s.input);assert.equal(s.nav.parentElement.id,'toolbar-menu');
+   assert.equal(s.input.value,'취소 뒤 남길 글');assert.equal(s.writes().length,0);
+  });
+  await t.test('a server rejection restores text and the existing input focus behavior',async()=>{
+   const s=await setup();s.type('서버 거절 글');s.focus();const post=s.holdPost('/design/send');let sending;
+   try {sending=s.press('design-send');await post.arrived;assert.notEqual(F.document.activeElement,s.input);}
+   finally {post.finish({error:'입력 거절'},400);await sending;}
+   assert.equal(s.writes().length,1);assert.equal(s.input.value,'서버 거절 글');assert.equal(F.document.activeElement,s.input);
+   assert.match(F.$('design-error').textContent,/입력 거절/);
+  });
+  await t.test('precise pointer default stays native and sending never forces a focused input to blur',async()=>{
+   const s=await setup(false);s.type('PC 전송');s.focus();
+   assert.equal(s.pointer(F.$('design-send')).defaultPrevented,false);assert.notEqual(F.document.activeElement,s.input);
+   // A keyboard/programmatic click does not move focus: isolate send's explicit blur from pointer default.
+   s.focus();const post=s.holdPost('/design/send');let sending;
+   try {sending=s.click(F.$('design-send'));await post.arrived;assert.equal(s.input.value,'');assert.equal(F.document.activeElement,s.input);}
+   finally {post.finish({chat:7,turn:80});await sending;}
+   assert.equal(s.writes().length,1);assert.equal(F.document.activeElement,s.input);
+  });
+  await t.test('touch controls without input focus do not cancel native pointer default',async()=>{
+   const s=await setup();await s.edit();s.input.blur();
+   for(const id of ['design-send','design-edit-cancel'])assert.equal(s.pointer(F.$(id)).defaultPrevented,false);
+   assert.equal(s.writes().length,0);
+  });
+ } finally {globalThis.document=previousDocument;records.clear();F.apiOverrides.clear();F.boot('http://fixture.invalid/tasks');await F.flush();}
 });
 
 test('shell viewport listeners keep an open chat model search and failed scope form',async()=>{

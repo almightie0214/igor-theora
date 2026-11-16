@@ -150,7 +150,10 @@
   if(!currentEditor(e))return;
   if(result.status!==200){fileError=result.error;paintFiles();if(result.status===409)await reload();return;}
   e.editRequest=null;e.editing=null;files=files.filter(f=>!request.files.includes(f));
-  if(e.change===request.change&&!e.composing)e.input.value='';
+  if(e.change===request.change&&!e.composing){
+   e.input.value='';
+   if(modelTouch()&&document.activeElement===e.input)e.input.blur();
+  }
   fileError='';saveCompose(true);paintFiles();await showAccepted(result,{chat:chatID,source:e.source},e);
  }
  async function send() {
@@ -174,7 +177,10 @@
    requests.set(r.payload.request_id,r);
    try{await saveRequest(r);}catch(error){requests.delete(r.payload.request_id);throw error;}
    if(!currentEditor(e)){await deleteRequest(r);return;}
-   if(e.change===change&&!e.composing)e.input.value='';
+   if(e.change===change&&!e.composing){
+    e.input.value='';
+    if(modelTouch()&&document.activeElement===e.input)e.input.blur();
+   }
    files=files===items?[]:files.filter(f=>!r.files.includes(f));
    e.change++;fileError='';saveCompose(true);paintFiles();paintLocal();
    sending=false;await transmit(r);
