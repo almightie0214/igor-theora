@@ -14,7 +14,7 @@ func secretReadFixture(t *testing.T) (Spec, string, string) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	base := t.TempDir()
+	base := filepath.Join(home, ".theora")
 	secret, sibling := filepath.Join(base, "secrets"), filepath.Join(base, "config")
 	putSkillText(t, filepath.Join(secret, "sub", "page"), "needle confidential")
 	putSkillText(t, filepath.Join(sibling, "page"), "needle public")
@@ -33,6 +33,49 @@ func requireReadDenial(t *testing.T, s Spec, tool, path string) {
 	if !denied || !strings.HasPrefix(out, "tool_denied:") || !strings.Contains(out, jsonString(path)) ||
 		strings.Contains(out, "confidential") || strings.Contains(out, "has [") || strings.Contains(out, "fatal:") {
 		t.Fatalf("%s %q: %q denied=%v", tool, path, out, denied)
+	}
+}
+
+func checkSecretPathIdentities(t *testing.T) {
+	s, secret, sibling := secretReadFixture(t)
+	searchGit(t, Spec{Worktree: sibling}, "init", "-q")
+	for _, prefix := range []string{"", `\\?\`} {
+		t.Run(prefix+"absolute", func(t *testing.T) {
+			base := prefix + secret
+			if !filepath.IsAbs(base) {
+				t.Skip("path spelling is not absolute on this filesystem")
+			}
+			for _, tc := range []struct{ tool, path string }{
+				{"read_file", filepath.Join(base, "sub", "page")},
+				{"read_file", filepath.Join(base, "sub", "missing")},
+				{"list_dir", base}, {"list_dir", filepath.Join(base, "sub")},
+				{"search", base}, {"search", filepath.Join(base, "sub")},
+			} {
+				t.Run(tc.tool+tc.path, func(t *testing.T) {
+					e := &scriptedExecutor{git: func([]string) (string, error) { return "", errors.New("fatal: Git must not run") }}
+					s.executor = e
+					requireReadDenial(t, s, tc.tool, tc.path)
+					if len(e.gitCalls) != 0 {
+						t.Fatalf("denied alias invoked Git: %v", e.gitDirs)
+					}
+				})
+			}
+			// The same volume spelling remains usable for non-secret files.
+			s.executor = nil
+			path := filepath.Join(prefix+sibling, "page")
+			out, denied := invokeTool(t, s, "read_file", map[string]any{"path": path})
+			if denied || !strings.Contains(out, "1: needle public") {
+				t.Fatalf("public alias read: %q denied=%v", out, denied)
+			}
+			out, denied = invokeTool(t, s, "search", map[string]any{"path": prefix + sibling, "pattern": "needle"})
+			if denied || out != path+":1:needle public\n" {
+				t.Fatalf("public alias search: %q denied=%v", out, denied)
+			}
+			// Root identities must also agree when the policy uses the alias.
+			s.ReadDeny = []string{base}
+			requireReadDenial(t, s, "read_file", filepath.Join(secret, "sub", "page"))
+			s.ReadDeny = []string{secret}
+		})
 	}
 }
 

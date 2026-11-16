@@ -63,11 +63,44 @@ func outsideDenied(spec Spec, name string) error {
 			return err
 		}
 		rel, err := filepath.Rel(base, real)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		within := err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+		if !within {
+			within, err = sameAncestor(base, real)
+			if err != nil {
+				return err
+			}
+		}
+		if within {
 			return pathDenial("secret directory reads are denied")
 		}
 	}
 	return nil
+}
+
+// Different volume/path spellings can still name the same directory. Compare
+// filesystem identities when lexical containment could not establish ownership.
+func sameAncestor(base, name string) (bool, error) {
+	root, err := os.Stat(base)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for {
+		info, err := os.Stat(name)
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+		if err == nil && os.SameFile(root, info) {
+			return true, nil
+		}
+		parent := filepath.Dir(name)
+		if parent == name {
+			return false, nil
+		}
+		name = parent
+	}
 }
 
 // Open the resolved volume, not the listing directory: links may cross volumes.

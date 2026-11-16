@@ -42,6 +42,7 @@ func TestFileTools(t *testing.T) {
 		{"outside search failures", checkOutsideSearchFailures},
 		{"outside read records", checkOutsideReadRecords},
 		{"secret reads", checkSecretReads},
+		{"secret path identities", checkSecretPathIdentities},
 		{"secret search roots", checkSecretSearchRoots},
 		{"secret search candidates", checkSecretSearchCandidates},
 		{"outside reads disabled", checkOutsideReadOff},
