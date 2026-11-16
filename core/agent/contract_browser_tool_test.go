@@ -341,8 +341,7 @@ func checkBrowserToolNavigationContinuity(t *testing.T) {
 				}
 				return map[string]any{}, nil
 			})
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
+			ctx := loopContext(t)
 			checkBrowserNavigationResult(t, ctx, spec, "https://example.com/start", "https://example.com/start", "Start", 201)
 			if mode == "fragment" {
 				checkBrowserNavigationResult(t, ctx, spec, "https://example.com/start#next", "https://example.com/start#next", "Start", 201)
