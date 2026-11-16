@@ -511,5 +511,5 @@ func (e *Engine) finish(ctx context.Context, a *attemptState) error {
 	// The ref was confirmed under the merge mutex; another task may advance it again before cleanup finishes.
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return errors.Join(os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)), e.removeTaskTree(cleanup, a.worktree, a.branch))
+	return errors.Join(os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)), e.removeTaskTree(cleanup, a.worktree, a.branch), e.removeTaskWebCache(a.task.GoalID, a.task.ID))
 }

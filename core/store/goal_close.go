@@ -76,6 +76,18 @@ func goalCloseTasks(ctx context.Context, tx *sql.Tx, goal string) ([]graph.Task,
 	if !exists {
 		return nil, fmt.Errorf("close goal %s: %w", goal, ErrGoalNotFound)
 	}
+	var taskID string
+	var runID int64
+	err := tx.QueryRowContext(ctx, `SELECT t.id,r.id FROM tasks t
+		JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.id
+		WHERE t.goal_id=? AND t.status<>'done' AND r.status='running'
+		ORDER BY r.id LIMIT 1`, goal).Scan(&taskID, &runID)
+	if err == nil {
+		return nil, fmt.Errorf("close goal %s: %w (%s, run %d)", goal, ErrGoalHasRunningTask, taskID, runID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("read running runs for close: %w", err)
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? ORDER BY id", goal)
 	if err != nil {
 		return nil, fmt.Errorf("read tasks for close: %w", err)

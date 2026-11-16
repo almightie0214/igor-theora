@@ -68,6 +68,8 @@ func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.W
 	if err != nil {
 		return 1, err
 	}
+	// Close is already committed; Reset retries any failed cache cleanup.
+	_ = engine.RemoveGoalWebCache(a.project, id)
 	connectProjectWake(a.project, a.wakeAt)
 	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "Closed %d tasks\n"), count)
 	return resultCode(err), err

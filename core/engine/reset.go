@@ -35,6 +35,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 		return err
 	}
 	e.resetRunTemp(ctx)
+	e.resetWebCache(ctx)
 	if err := e.resetAssetState(ctx); err != nil {
 		return err
 	}
