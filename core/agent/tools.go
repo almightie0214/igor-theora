@@ -304,6 +304,11 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 
 // Number long-line chunks separately so every byte remains reachable across output pages.
 func numberedOutput(source, text string, offset, limit, budget int, splitBudget ...int) (string, error) {
+	return measuredNumberedOutput(source, text, offset, limit, budget, func(s string) int { return len(s) }, splitBudget...)
+}
+
+// Measure the final representation before admitting whole numbered chunks to a page.
+func measuredNumberedOutput(source, text string, offset, limit, budget int, size func(string) int, splitBudget ...int) (string, error) {
 	text = strings.ToValidUTF8(text, "\uFFFD")
 	if offset < 0 || limit < 0 || limit > 2000 {
 		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
@@ -319,16 +324,19 @@ func numberedOutput(source, text string, offset, limit, budget int, splitBudget 
 	end := start
 	// Reserve the widest header so line numbers cannot push the output over budget.
 	header := fmt.Sprintf("%s: %d lines, showing %d-%d\n", source, len(lines), len(lines), len(lines))
+	headerSize, bodySize := size(header), 0
 	var body strings.Builder
 	for end < len(lines) && end-start < limit {
 		line := fmt.Sprintf("%d: %s\n", end+1, lines[end])
-		if len(header)+body.Len()+len(line) > budget {
+		lineSize := size(line)
+		if headerSize+bodySize+lineSize > budget {
 			break
 		}
 		body.WriteString(line)
+		bodySize += lineSize
 		end++
 	}
-	if len(header) > budget || start < len(lines) && start == end {
+	if headerSize > budget || start < len(lines) && start == end {
 		return "", nil // The batch still has room for its reserved not-read status.
 	}
 	first, last := start+1, end
