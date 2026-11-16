@@ -1,4 +1,8 @@
 {
+  "검색 방식": "검색 방식",
+  "판정기": "판정기",
+  "Embedding 공급자": "Embedding 공급자",
+  "로컬 Ollama": "로컬 Ollama",
   "Google 키 확인 실패": "Google 키 확인 실패",
   "Google 키 확인 실패 (HTTP %d)": "Google 키 확인 실패 (HTTP %d)",
   "Google 연결 실패": "Google 연결 실패",

@@ -46,7 +46,7 @@ theora status --all
 | 이어 실행 | `theora start <goal>` 또는 `theora start <goal>/<task>`. 성공 출력은 접수이지 시작 완료가 아니다. |
 | 닫기 | 실행 중이면 먼저 stop한 뒤 `theora goal close <goal> "<이유>"`. done은 두고 미완료 Task를 닫는다. 닫힘은 완료가 아니다. 엔진이 Task를 막는 경로는 이것뿐이다. |
 | 닫힘 취소 | `theora task reopen <goal>/<task>` 후 필요하면 `theora start <goal>/<task>`. |
-| 사양 변경/새 작업 | 대화에서 초안·독립 검토·등록/갱신을 거친다. CLI 갱신은 `theora goal update <patch.json>`이며 바꿀 부분만 보낸다. |
+| 사양 변경/새 작업 | 대화에서 초안·독립 검토·등록/갱신을 거친다. CLI 갱신은 `theora goal update <patch.json>`이며 바꿀 부분만 보낸다. 실행 중인 Task가 새 Task를 먼저 기다려야 하면 tell로 기다리라고 하지 않고 `add_deps`로 선행을 건다. 엔진은 선행을 담지 못한 attempt를 끝내고 선행 착륙 뒤 다음 attempt의 prepare부터 시작한다. |
 
 ## 4. 사용 확인
 

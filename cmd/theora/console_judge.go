@@ -42,6 +42,9 @@ func consoleJudgeWriteRoutes() []consoleRoute {
 		return c.judgeSet(path, data)
 	}
 	return []consoleRoute{
+		consolePostRoute("/retrieval/save", false, false, body, func(c *consoleControl, _ context.Context, _ string, data []byte, target consoleTarget) (consoleRow, int, error) {
+			return c.retrievalSave(data, target)
+		}),
 		consolePostRoute("/judge/delete", false, false, body, set),
 		consolePostRoute("/judge/enabled", false, false, body, set),
 		consolePostRoute("/judge/key", false, false, body, func(c *consoleControl, ctx context.Context, _ string, data []byte, _ consoleTarget) (consoleRow, int, error) {
@@ -106,7 +109,7 @@ func (c *consoleControl) judgeCap(data []byte, target consoleTarget) (consoleRow
 		if settings["revision"] != input.Revision {
 			return nil, 409, config.ErrConfigChanged
 		}
-		return consoleRow{"previous_revision": input.Revision, "revision": settings["revision"], "snapshot_revision": settings["revision"], "judge": settings["judge"]}, 200, nil
+		return consoleRow{"previous_revision": input.Revision, "revision": settings["revision"], "snapshot_revision": settings["revision"], "judge": settings["judge"], "retrieval": settings["retrieval"]}, 200, nil
 	}
 	revision, changed, err := config.SaveJudgeCap(settingsPath(), capUSD, input.Revision)
 	return c.judgeSaved(target, input.Revision, revision, changed, err)
@@ -132,10 +135,10 @@ func (c *consoleControl) judgeSaved(target consoleTarget, previous, revision str
 	if err != nil {
 		return nil, 500, err
 	}
-	return consoleRow{"previous_revision": previous, "revision": revision, "snapshot_revision": result["revision"], "judge": result["judge"]}, 200, nil
+	return consoleRow{"previous_revision": previous, "revision": revision, "snapshot_revision": result["revision"], "judge": result["judge"], "retrieval": result["retrieval"]}, 200, nil
 }
 
-func consoleJudge(settings *config.Judge) (consoleRow, error) {
+func consoleJudge(settings *config.Judge, retrieval *config.Retrieval) (consoleRow, error) {
 	settings = judgeSettings(settings)
 	dir := settingsDir()
 	mode := "chat"
@@ -155,7 +158,8 @@ func consoleJudge(settings *config.Judge) (consoleRow, error) {
 	judge := liveJudge{dir: dir, settings: settings}
 	unused := []string{}
 	for _, purpose := range []string{"lessons", "relevant_files", "memory", "assistant_review", "assistant_detect", "uicheck"} {
-		if !ready || !judge.Supports(purpose) {
+		embedding := retrieval != nil && retrieval.Method == "embedding" && (purpose == "lessons" || purpose == "relevant_files" || purpose == "memory")
+		if embedding || !ready || !judge.Supports(purpose) {
 			unused = append(unused, purpose)
 		}
 	}

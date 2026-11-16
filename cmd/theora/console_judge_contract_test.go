@@ -25,6 +25,7 @@ import (
 )
 
 func caseConsoleJudgeKey(t *testing.T) {
+	t.Run("retrieval", caseConsoleRetrieval)
 	t.Run("google key", caseConsoleGoogleKey)
 	t.Run("modes", caseConsoleJudgeModes)
 	t.Run("key_case", caseJudgeSettingsCase)

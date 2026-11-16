@@ -349,3 +349,63 @@ func stopStage(t *testing.T, f *fixture, stage string) <-chan struct{} {
 	}
 	return entered
 }
+
+// A returned failure cannot be canceled into Interrupted: collection must honor
+// the durable prerequisite obligation rather than the worker's earlier result.
+func caseReturnedPrerequisiteFailure(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"implement", "review"} {
+		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
+			f := prerequisiteFixture(t)
+			f.provider.set("t1/"+map[string]string{"implement": "implementer", "review": "reviewer"}[stage], func(context.Context, codex.Request, int) (codex.Response, error) {
+				return codex.Response{}, codex.ErrProviderUnavailable
+			})
+			f.tick()
+			j := f.e.active[taskKey{"g1", "t1"}]
+			out := awaitSignal(t, f.waitCtx, j.done)
+			j.done <- out
+			if out.err != nil || out.event.Kind != graph.AttemptFailed || out.event.Failure != graph.ProviderUnavailable || f.task("t1").Status != graph.Running {
+				t.Fatal("fixture did not return failure before collection", out, f.task("t1"))
+			}
+			prepares := runsAt(f.runs("t1"), "prepare")
+			failed := runsAt(f.runs("t1"), stage)
+			if len(prepares) != 1 || prepares[0].Status != "succeeded" || len(failed) != 1 || failed[0].Failure != graph.ProviderUnavailable {
+				t.Fatal("fixture did not retain succeeded prepare and failed stage", prepares, failed)
+			}
+			before, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+			designOK(t, err)
+			addPrerequisite(t, f)
+			f.tick()
+			assertPrerequisiteRestart(t, f, 2, graph.Pending)
+			after, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+			designOK(t, err)
+			if before.Selected != after.Selected || before.Generation != after.Generation {
+				t.Fatal("collection overwrote selection", before, after)
+			}
+			if got := runsAt(f.runs("t1"), stage); len(got) != 1 || got[0] != failed[0] {
+				t.Fatal("collection rewrote the returned failure", got)
+			}
+			assertPrerequisiteNoChoice(t, f)
+			checkReturnedFailurePrepare(t, f)
+		}))
+	}
+}
+
+func checkReturnedFailurePrepare(t *testing.T, f *fixture) {
+	t.Helper()
+	next := f.commit(map[string]string{"wait.txt": "landed after returned failure"})
+	landPrerequisite(t, f, next)
+	entered, _ := holdControlTask(f, "t1")
+	f.clock.advance(f.deps.Limits.ProviderBackoffMax)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	prepares := runsAt(f.runs("t1"), "prepare")
+	if len(prepares) != 2 || prepares[1].Attempt != 2 || prepares[1].Round != 1 || resumeBase(prepares[1]) != next || prepares[1].Worktree == prepares[0].Worktree {
+		t.Fatal("returned failure resumed the old attempt instead of preparing", prepares)
+	}
+	impl := runsAt(f.runs("t1"), "implement")
+	last := impl[len(impl)-1]
+	if last.Attempt != 2 || last.Round != 1 || last.Worktree != prepares[1].Worktree {
+		t.Fatal("first execution after prerequisite did not use fresh prepare", impl)
+	}
+}

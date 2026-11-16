@@ -150,6 +150,11 @@ func TestAnswerContinuation(t *testing.T) {
 func TestTaskStop(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
+		{"PrerequisiteStages", casePrerequisiteStages},
+		{"PrerequisiteLandingRace", casePrerequisiteLandingRace},
+		{"ReturnedPrerequisiteFailure", caseReturnedPrerequisiteFailure},
+		{"PrerequisitePrepare", casePrerequisitePrepare},
+		{"PrerequisiteStopSelection", casePrerequisiteStopSelection},
 		{"TaskStopStages", caseTaskStopStages},
 		{"TaskStopBeforePrepare", caseTaskStopBeforePrepare},
 		{"TaskStopLatestStart", caseTaskStopLatestStart},

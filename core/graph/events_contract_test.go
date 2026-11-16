@@ -139,6 +139,7 @@ func checkNextCoversTransitionTable(t *testing.T) {
 		want  Transition
 	}{
 		{"dependencies", Task{Status: Pending}, Event{Kind: DependenciesDone, AllDependenciesDone: true}, Transition{From: Pending, To: ReadyStatus}},
+		{"dependencies added", Task{Status: ReadyStatus, Attempt: 2}, Event{Kind: DependenciesAdded}, Transition{From: ReadyStatus, To: Pending, Attempt: 2}},
 		{"start", Task{Status: ReadyStatus}, Event{Kind: AttemptStarted}, Transition{From: ReadyStatus, To: Running, Attempt: 1}},
 		{"merge", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged, Commit: "abc"}, Transition{From: Running, To: Done, Attempt: 1, MergedCommit: "abc"}},
 		{"provider unavailable", Task{Status: Running, Attempt: 3}, Event{Kind: AttemptFailed, Failure: ProviderUnavailable}, Transition{From: Running, To: ReadyStatus, Attempt: 3, Failure: ProviderUnavailable}},
@@ -171,18 +172,18 @@ func checkNextCoversTransitionTable(t *testing.T) {
 
 func testForbiddenTransitions(t *testing.T) {
 	allowed := map[EventKind]Status{
-		DependenciesDone: Pending, AttemptStarted: ReadyStatus, AttemptMerged: Running,
+		DependenciesDone: Pending, DependenciesAdded: ReadyStatus, AttemptStarted: ReadyStatus, AttemptMerged: Running,
 		AttemptFailed: Running, AttemptSplit: Running, AttemptContinued: Running, Reopen: Blocked,
 	}
 	count := 0
 	for kind, allowedState := range allowed {
-		for _, state := range []Status{Pending, ReadyStatus, Running, Done, Blocked, "invalid"} {
+		for _, state := range []Status{Pending, ReadyStatus, Running, Paused, Done, Blocked, "invalid"} {
 			if state == allowedState {
 				continue
 			}
 			count++
 			t.Run(fmt.Sprintf("%s/%s", state, kind), func(t *testing.T) {
-				_, err := Next(Task{Status: state, Attempt: 1}, Event{Kind: kind, Failure: GateFailed, Commit: "abc", AllDependenciesDone: true})
+				_, err := Next(Task{Status: state, Attempt: 1}, Event{Kind: kind, Failure: GateFailed, Commit: "abc", AllDependenciesDone: kind != DependenciesAdded})
 				if !errors.Is(err, ErrTransitionNotAllowed) || !strings.Contains(err.Error(), string(state)+" -> ") {
 					t.Fatalf("want from/to rejection, got %v", err)
 				}
@@ -201,6 +202,7 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 		event Event
 	}{
 		{"deps not done", Task{Status: Pending}, Event{Kind: DependenciesDone}},
+		{"added deps already done", Task{Status: ReadyStatus, Attempt: 2}, Event{Kind: DependenciesAdded, AllDependenciesDone: true}},
 		{"empty commit", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptMerged}},
 		{"retired question failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "needs_input"}},
 		{"unknown failure", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: "unknown"}},
