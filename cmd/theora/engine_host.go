@@ -56,6 +56,7 @@ type engineHost struct {
 	provider         *fileProvider
 	quota            *store.Store
 	judge            engine.Judge
+	embedder         engine.Embedder
 	projects         map[string]*hostProject
 	failed           map[string]string
 	order            []string
@@ -146,6 +147,7 @@ func (h *engineHost) loadSettings(ctx context.Context) error {
 	h.settingsMu.Lock()
 	if h.version == 0 {
 		h.judge = liveJudge{dir: settingsDir(), read: h.reader.judgeSettings, provider: h.provider, home: h.home, now: h.clock.Now}
+		h.embedder = liveEmbedder{dir: settingsDir(), home: h.home, read: h.reader.retrievalSettings}
 	}
 	h.settings, h.version = settings, version
 	h.slots.setLimit(settings.Limits.MaxParallelTasks)

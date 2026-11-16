@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -36,6 +33,7 @@ type lessonsGiven struct {
 	Pairs        []string           `json:"pairs"`
 	Types        []string           `json:"types"`
 	Scores       map[string]float64 `json:"scores,omitempty"`
+	Method       string             `json:"method"`
 	Fallback     string             `json:"fallback"`
 	Selection    string             `json:"selection,omitempty"`
 	Error        string             `json:"error,omitempty"`
@@ -107,6 +105,7 @@ func (e *Engine) readRoleLessons(ctx context.Context, a *attemptState, role stri
 	if body != "" || len(types) > 0 {
 		body = e.pickLessons(ctx, a, role, intro, types, given)
 	}
+	given.Method = e.selectionMethod(given.Method)
 	pairs, err := lessonPairs(dir)
 	if err != nil {
 		e.lessonsWarn(a, err.Error())
@@ -173,20 +172,7 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, intro s
 		e.deps.Logger.Warn("lessons judge skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "reason", given.Fallback)
 		intro = string([]rune(intro)[:min(lessonsFallbackRunes, utf8.RuneCountInString(intro))])
 	}
-	sort.Slice(types, func(i, j int) bool {
-		left, right := types[i], types[j]
-		if given.Scores[left.id] != given.Scores[right.id] {
-			return given.Scores[left.id] > given.Scores[right.id]
-		}
-		if left.count != right.count {
-			return left.count > right.count
-		}
-		return left.id < right.id
-	})
-	for _, typ := range types {
-		if err == nil && given.Scores[typ.id] < .7 {
-			continue
-		}
+	for _, typ := range rankedLessonTypes(types, given, err) {
 		next := strings.TrimSpace(intro + "\n\n" + typ.text)
 		if err != nil && utf8.RuneCountInString(next) > lessonsFallbackRunes {
 			continue
@@ -199,6 +185,32 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, role, intro s
 	}
 	lessonsOutcome(given, err)
 	return intro
+}
+
+func rankedLessonTypes(types []lessonType, given *lessonsGiven, err error) []lessonType {
+	sort.Slice(types, func(i, j int) bool {
+		left, right := types[i], types[j]
+		if given.Scores[left.id] != given.Scores[right.id] {
+			return given.Scores[left.id] > given.Scores[right.id]
+		}
+		if left.count != right.count {
+			return left.count > right.count
+		}
+		return left.id < right.id
+	})
+	if err != nil {
+		return types
+	}
+	if given.Method == "embedding" {
+		return types[:min(5, len(types))]
+	}
+	selected := make([]lessonType, 0, len(types))
+	for _, typ := range types {
+		if given.Scores[typ.id] >= .7 {
+			selected = append(selected, typ)
+		}
+	}
+	return selected
 }
 
 func lessonsOutcome(given *lessonsGiven, err error) {
@@ -215,41 +227,18 @@ func lessonsOutcome(given *lessonsGiven, err error) {
 }
 
 func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []lessonType, given *lessonsGiven) (map[string]float64, error) {
-	questions := make([]codex.JudgeQuestion, 0, len(types))
+	candidates := make([]rankCandidate, 0, len(types))
 	for _, typ := range types {
-		questions = append(questions, codex.JudgeQuestion{ID: typ.id,
+		candidates = append(candidates, rankCandidate{Document: typ.when, Question: codex.JudgeQuestion{ID: typ.id,
 			Instructions: judgeDataInstruction + "Does this When condition apply to work the current Task must directly perform or to fixing a current finding? When: " + typ.when,
 			True:         "The required implementation or verification (including explicitly required regression tests) satisfies the condition, or a current finding directly concerns this failure mode; there is a work connection beyond shared filenames or terms.",
-			False:        "The condition appears only in another Task, reference, history, quotation, or an allowed-path list, or the supplied data gives no evidence it applies to the current work."})
+			False:        "The condition appears only in another Task, reference, history, quotation, or an allowed-path list, or the supplied data gives no evidence it applies to the current work."}})
 	}
-	start := e.deps.Clock.Now()
-	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	var answers map[string]float64
-	err := e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.Usage, error) {
-		var usage codex.Usage
-		var err error
-		given.Input = e.judgeCallInput(a, questions, settings)
-		answers, usage, err = judge.Nouls(ctx, given.Input.State, questions)
-		given.Requests, given.InputTokens = 1, usage.Input
-		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
-			return usage, fmt.Errorf("selection exceeded 60 seconds")
-		}
-		if err != nil {
-			return usage, err
-		}
-		for _, q := range questions {
-			value, ok := answers[q.ID]
-			if !ok || !(value >= 0 && value <= 1) {
-				return usage, fmt.Errorf("judge omitted or returned invalid answer")
-			}
-		}
-		return usage, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return answers, nil
+	result, err := e.rankCandidates(ctx, rankRequest{purpose: "lessons", goal: a.task.GoalID, task: a.task.ID,
+		runID: a.runID, state: a.judgeInput.state, candidates: candidates, attempt: a})
+	given.Method, given.Input = result.Method, result.Input
+	given.Requests, given.InputTokens = result.Requests, result.InputTokens
+	return result.Scores, err
 }
 
 func (e *Engine) lessonSnapshot(ctx context.Context, a *attemptState, role string) (lessonsNote, int64, error) {

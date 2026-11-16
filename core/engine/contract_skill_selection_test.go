@@ -23,6 +23,9 @@ func TestSkillSelection(t *testing.T) {
 	for _, mode := range []string{"ranked", "off", "failure", "missing", "nan", "out_of_range", "cancel"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkSkillSelection(t, mode) }))
 	}
+	for _, mode := range []string{"embedding", "embedding_off", "embedding_failure"} {
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkSkillEmbedding(t, mode) }))
+	}
 	t.Run("cancel_during_judge", checkSkillCancel)
 	t.Run("lane_identity", checkSkillLane)
 	t.Run("goal_review", checkSkillGoalReview)
@@ -97,6 +100,77 @@ func checkSkillNote(t *testing.T, f *fixture, id int64, mode string) {
 		}
 	}
 	t.Fatal("missing selection note")
+}
+
+func checkSkillEmbedding(t *testing.T, mode string) {
+	f := newFixture(t, oneTask(), nil)
+	j := skillTestJudge("ranked")
+	if mode != "embedding_off" {
+		f.deps.Judge = j
+	}
+	embed := &selectionEmbedder{vectors: map[string][]float32{
+		"description dd": {4, 3}, "description cc": {3, 4}, "description bb": {-1, 0}, "description aa": {6, 8}, "description ee": {8, 6},
+	}}
+	if mode == "embedding_failure" {
+		embed.err = errors.New("embedding unavailable")
+	}
+	f.deps.Embedder = embed
+	f.e = New(f.deps)
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.task.Spec, a.task.Attempt = "implement boundary marker", 1
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
+	skills := []agent.Skill{}
+	for _, name := range []string{"dd", "cc", "bb", "aa", "ee"} {
+		skills = append(skills, agent.Skill{Name: name, Description: "description " + name, Body: "SECRET_BODY"})
+	}
+	got, err := spec.SelectSkills(f.ctx, skills)
+	want, outcome := []string{"dd", "ee", "aa"}, "ranked"
+	if embed.err != nil {
+		want, outcome = []string{"aa", "bb", "cc", "dd", "ee"}, "judge_error"
+	}
+	if err != nil || !reflect.DeepEqual(got, want) || j.calls != 0 {
+		t.Fatalf("embedding selection=%v want=%v err=%v judge calls=%d", got, want, err, j.calls)
+	}
+	if len(embed.queries) != 1 || len(embed.queries[0]) != 1 || !strings.Contains(embed.queries[0][0], "implement boundary marker") {
+		t.Fatalf("embedding state=%v", embed.queries)
+	}
+	if embed.err == nil && !reflect.DeepEqual(embed.documents, [][]string{{"description dd", "description cc", "description bb", "description aa", "description ee"}}) {
+		t.Fatalf("embedding documents=%v", embed.documents)
+	}
+	checkSkillEmbeddingNote(t, f, a.runID, want, outcome)
+}
+
+func checkSkillEmbeddingNote(t *testing.T, f *fixture, runID int64, want []string, outcome string) {
+	t.Helper()
+	events, err := f.db.Events(f.ctx, runID, "note")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		var note struct {
+			Skills *struct {
+				Method, Outcome string
+				Given           []string
+				Scores          map[string]float64
+				Input           *judgeInputNote
+			} `json:"skills"`
+		}
+		if json.Unmarshal([]byte(event.Payload), &note) != nil || note.Skills == nil {
+			continue
+		}
+		picked := note.Skills
+		if picked.Method != "embedding" || picked.Outcome != outcome || !reflect.DeepEqual(picked.Given, want) || picked.Input != nil {
+			t.Fatalf("embedding note=%s", event.Payload)
+		}
+		if outcome == "ranked" && (len(picked.Scores) != 5 || math.Abs(picked.Scores["aa"]-.6) > 1e-6 || math.Abs(picked.Scores["dd"]-.8) > 1e-6 || picked.Scores["bb"] != -1) {
+			t.Fatalf("embedding cosine=%v", picked.Scores)
+		}
+		return
+	}
+	t.Fatal("missing embedding selection note")
 }
 
 func skillTestJudge(mode string) *testJudge {

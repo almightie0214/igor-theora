@@ -4,11 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+var ErrAttemptMoved = errors.New("failure source attempt has moved")
+var ErrFailureSourceChanged = errors.New("failure source definition changed")
 
 // ApplyAttemptContinue follows publication under the Task decision lock.
 func (s *Store) ApplyAttemptContinue(ctx context.Context, ref graph.TaskRef, sourceID int64, plan ModelTurn, at time.Time, fallback bool) (err error) {
@@ -33,6 +37,9 @@ func (s *Store) ApplyAttemptContinue(ctx context.Context, ref graph.TaskRef, sou
 			return fmt.Errorf("failure source already has another applied choice")
 		}
 		return nil
+	}
+	if _, err := attemptChoiceTask(ctx, tx, source); err != nil {
+		return err
 	}
 	body, err := attemptAdviceBody(ctx, tx, source)
 	if err != nil {
@@ -84,12 +91,20 @@ func writeFailureChoice(ctx context.Context, tx *sql.Tx, sourceID int64, choice 
 	return err
 }
 
-func attemptChoiceExecution(ctx context.Context, tx *sql.Tx, source Run, body string) (graph.Task, int64, error) {
-	if err := currentAttemptAdvice(ctx, tx, source, body); err != nil {
-		return graph.Task{}, 0, err
-	}
+func attemptChoiceTask(ctx context.Context, tx *sql.Tx, source Run) (graph.Task, error) {
 	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", source.GoalID, source.TaskID))
+	if err == nil && task.Attempt != source.Attempt {
+		err = ErrAttemptMoved
+	}
+	return task, err
+}
+
+func attemptChoiceExecution(ctx context.Context, tx *sql.Tx, source Run, body string) (graph.Task, int64, error) {
+	task, err := attemptChoiceTask(ctx, tx, source)
 	if err != nil {
+		return task, 0, err
+	}
+	if err := currentAttemptAdvice(ctx, tx, source, body); err != nil {
 		return task, 0, err
 	}
 	var selected bool

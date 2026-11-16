@@ -8,11 +8,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -24,6 +22,7 @@ type memoryPickNote struct {
 	Given   []string           `json:"given"`
 	Scores  map[string]float64 `json:"scores"`
 	Outcome string             `json:"outcome"`
+	Method  string             `json:"method"`
 }
 
 func memoryTopics(index string) []memoryTopic {
@@ -75,38 +74,14 @@ func (e *Engine) memoryState(ctx context.Context, turn store.DesignTurn, turns [
 	return state.String(), nil
 }
 
-func (e *Engine) memoryScores(ctx context.Context, runID int64, state string, topics []memoryTopic) (map[string]float64, error) {
-	questions := make([]codex.JudgeQuestion, 0, len(topics))
+func (e *Engine) memoryScores(ctx context.Context, runID int64, state string, topics []memoryTopic) (rankResult, error) {
+	candidates := make([]rankCandidate, 0, len(topics))
 	for _, topic := range topics {
-		questions = append(questions, codex.JudgeQuestion{ID: topic.file,
+		candidates = append(candidates, rankCandidate{Document: topic.description, Question: codex.JudgeQuestion{ID: topic.file,
 			Instructions: judgeDataInstruction + "이 주제가 지금 사용자 요청을 처리하는 데 필요한가: " + topic.description,
-			True:         "필요하다", False: "필요하지 않다"})
+			True:         "필요하다", False: "필요하지 않다"}})
 	}
-	start := e.deps.Clock.Now()
-	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	var scores map[string]float64
-	err := e.judgeCall(bounded, "memory", store.DesignGoal, store.DesignTask, runID, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.Usage, error) {
-		answers, usage, err := judge.Nouls(ctx, state, questions)
-		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
-			return usage, fmt.Errorf("selection exceeded 60 seconds")
-		}
-		if err != nil {
-			return usage, err
-		}
-		for _, question := range questions {
-			p, ok := answers[question.ID]
-			if !ok || !(p >= 0 && p <= 1) {
-				return usage, fmt.Errorf("judge omitted or returned invalid answer")
-			}
-		}
-		scores = make(map[string]float64, len(questions))
-		for _, question := range questions {
-			scores[question.ID] = answers[question.ID]
-		}
-		return usage, nil
-	})
-	return scores, err
+	return e.rankCandidates(ctx, rankRequest{purpose: "memory", goal: store.DesignGoal, task: store.DesignTask, runID: runID, state: state, candidates: candidates})
 }
 
 func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string, includeIndex bool) (string, error) {
@@ -121,15 +96,17 @@ func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string,
 	topics := memoryTopics(index)
 	body := ""
 	if len(topics) > 0 {
-		note.Scores, err = e.memoryScores(ctx, runID, state, topics)
+		var result rankResult
+		result, err = e.memoryScores(ctx, runID, state, topics)
+		note.Scores, note.Method = result.Scores, result.Method
 		if err != nil {
 			note.Outcome = "judge_error"
-			if errors.Is(err, ErrJudgeOff) {
+			if note.Method == "decision" && errors.Is(err, ErrJudgeOff) {
 				note.Outcome = "judge_off"
 			}
 		} else {
 			note.Outcome = "below_threshold"
-			body, note.Given, err = memoryBodies(dir, topics, note.Scores)
+			body, note.Given, err = memoryBodies(dir, topics, note.Scores, note.Method)
 			if err != nil {
 				body, note.Given, note.Outcome = "", []string{}, "read_error"
 			} else if len(note.Given) > 0 {
@@ -137,6 +114,7 @@ func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string,
 			}
 		}
 	}
+	note.Method = e.selectionMethod(note.Method)
 	if err := e.writeNote(ctx, runID, map[string]any{"memory_pick": note}); err != nil {
 		return "", err
 	}
@@ -149,7 +127,7 @@ func (e *Engine) pickMemory(ctx context.Context, runID int64, dir, state string,
 	return fallback, nil
 }
 
-func memoryBodies(dir string, topics []memoryTopic, scores map[string]float64) (string, []string, error) {
+func memoryBodies(dir string, topics []memoryTopic, scores map[string]float64, method string) (string, []string, error) {
 	sort.SliceStable(topics, func(i, j int) bool { return scores[topics[i].file] > scores[topics[j].file] })
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -160,7 +138,10 @@ func memoryBodies(dir string, topics []memoryTopic, scores map[string]float64) (
 	given := []string{}
 	remaining := 12000
 	for _, topic := range topics {
-		if scores[topic.file] < .7 || remaining == 0 {
+		if remaining == 0 || (method == "embedding" && len(given) == 3) {
+			break
+		}
+		if method != "embedding" && scores[topic.file] < .7 {
 			continue
 		}
 		data, err := root.ReadFile(topic.file)

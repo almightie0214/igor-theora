@@ -659,9 +659,17 @@ func TestHTTPBoundary(t *testing.T) {
 	t.Run("ConsoleInspectSite", caseConsoleInspectSite)
 }
 
+func TestEmbedderSettings(t *testing.T) {
+	testHome(t)
+	t.Run("GoogleKey", caseEmbeddingGoogleKey)
+	t.Run("CacheAndSettings", caseEmbeddingCache)
+	t.Run("Snapshot", caseEmbeddingSnapshot)
+}
+
 func TestJudgeSettings(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleJudgeKey", caseConsoleJudgeKey)
+	t.Run("GoogleJudge", caseGoogleJudge)
 	t.Run("ChatJudge", caseChatJudge)
 	t.Run("ChatAvailability", caseJudgeAvailability)
 	t.Run("ChildStateChanges", caseJudgeChildStateChanges)

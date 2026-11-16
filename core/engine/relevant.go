@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // A nil dependency disables judging.
@@ -19,6 +18,7 @@ type Judge interface {
 }
 
 type relevantNote struct {
+	Method        string             `json:"method"`
 	BaseCommit    string             `json:"base_commit,omitempty"`
 	Paths         []string           `json:"paths,omitempty"`
 	Scores        []float64          `json:"scores,omitempty"`
@@ -61,6 +61,7 @@ func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	defer cancel()
 	note, section, err := e.rankRelevant(bounded, a)
 	note.MS = e.deps.Clock.Now().Sub(start).Milliseconds()
+	note.Method = e.selectionMethod(note.Method)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -81,7 +82,6 @@ func (e *Engine) relevantNote(ctx context.Context, a *attemptState, key string, 
 
 func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNote, string, error) {
 	note := relevantNote{Selection: "judge_error", BaseCommit: a.base}
-	start := e.deps.Clock.Now()
 	if err := e.prepareJudgeInput(ctx, a); err != nil {
 		return note, "", err
 	}
@@ -105,7 +105,7 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 	if err != nil {
 		return note, "", err
 	}
-	scores, err := e.relevantScores(ctx, a, pick, text, questions, &note, start)
+	scores, err := e.relevantScores(ctx, a, pick, text, questions, summaries, &note)
 	note.Paths = relevantPaths(pick, scores, note.Probabilities)
 	note.Truncated = max(0, len(pick.findings)-pick.limit)
 	for _, name := range note.Paths {
@@ -114,7 +114,7 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 	return note, relevantSection(note.Paths, summaries), err
 }
 
-func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relevantPlan, text string, questions []codex.JudgeQuestion, note *relevantNote, start time.Time) (map[string]float64, error) {
+func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relevantPlan, text string, questions []codex.JudgeQuestion, summaries map[string][]string, note *relevantNote) (map[string]float64, error) {
 	note.Bonuses = map[string]float64{}
 	scores := map[string]float64{}
 	for _, name := range pick.pool {
@@ -129,13 +129,25 @@ func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relev
 		note.Selection = "too_many"
 		return scores, nil
 	}
-	answers, err := e.relevantAnswers(ctx, a, questions, note, start)
+	candidates := make([]rankCandidate, 0, len(questions))
+	for _, q := range questions {
+		candidates = append(candidates, rankCandidate{Question: q, Document: q.ID + "\n" + strings.Join(summaries[q.ID], "\n")})
+	}
+	result, err := e.rankCandidates(ctx, rankRequest{purpose: "relevant_files", goal: a.task.GoalID, task: a.task.ID,
+		runID: a.runID, state: a.judgeInput.state, candidates: candidates, attempt: a})
+	note.Method, note.Input = result.Method, result.Input
+	note.Requests, note.InputTokens = result.Requests, result.InputTokens
+	if result.Method == "embedding" {
+		note.Bonuses, scores = nil, map[string]float64{}
+	}
+	if a.judgeInput.err != nil {
+		note.Selection = "input_error"
+	}
 	relevantOutcome(note, err)
 	if err == nil {
-		note.Probabilities = map[string]float64{}
-		for _, q := range questions {
-			note.Probabilities[q.ID] = answers[q.ID]
-			scores[q.ID] += answers[q.ID]
+		note.Probabilities = result.Scores
+		for id, score := range result.Scores {
+			scores[id] += score
 		}
 	}
 	return scores, err
@@ -278,38 +290,6 @@ func (e *Engine) relevantQuestions(ctx context.Context, base string, pool []stri
 			False:        "Only allowed scope, another Task, history, quotation, or similar words connect this file; or the supplied data does not establish a necessary connection"})
 	}
 	return questions, summaries, nil
-}
-
-func (e *Engine) relevantAnswers(ctx context.Context, a *attemptState, questions []codex.JudgeQuestion, note *relevantNote, start time.Time) (map[string]float64, error) {
-	if err := e.prepareJudgeInput(ctx, a); err != nil {
-		return nil, err
-	}
-	if a.judgeInput.err != nil {
-		note.Selection = "input_error"
-		return nil, a.judgeInput.err
-	}
-	var answers map[string]float64
-	err := e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.Usage, error) {
-		var usage codex.Usage
-		var err error
-		note.Input = e.judgeCallInput(a, questions, settings)
-		answers, usage, err = judge.Nouls(ctx, note.Input.State, questions)
-		note.Requests, note.InputTokens = 1, usage.Input
-		return usage, err
-	})
-	if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
-		return nil, fmt.Errorf("selection exceeded 60 seconds")
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, q := range questions {
-		value, ok := answers[q.ID]
-		if !ok || !(value >= 0 && value <= 1) {
-			return nil, fmt.Errorf("judge omitted or returned invalid answer")
-		}
-	}
-	return answers, nil
 }
 
 func pathBonus(name, text string) float64 {

@@ -30,7 +30,7 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 ## 갱신·닫기·되돌림
 
-- `goal update <patch.json>`은 바꿀 부분만 받는다(`ParseGoalPatch`). done Task 변경, Goal review 시작 뒤 설계 변경, cycle을 거부한다(`core/store/goal_update.go`).
+- `goal update <patch.json>`은 바꿀 부분만 받는다(`ParseGoalPatch`). done Task 변경, Goal review 시작 뒤 설계 변경, cycle을 거부한다(`core/store/goal_update.go`). `add_deps`는 done·`goal-review`·비교 Task가 아니면 running·ready·paused Task에도 받으며 엔진이 선행을 담지 못한 attempt를 끝낸다(`drop_deps`는 여전히 pending·blocked만) → [[실행-중-선행-추가]].
 - `goal close`는 미완료 Task를 닫는다(blocked `closed:`). running Task가 있으면 거부하며 done은 그대로 둔다. `task reopen`으로 닫힘을 취소한다.
 - `goal revert`는 병합된 Goal을 되돌리는 Goal(Task의 `reverts` 열)을 등록한다. 되돌림 Task는 대상 범위를 되돌린 commit으로 시작한다(`cmd/theora/goal_revert.go`, `core/engine/goal_revert.go`).
 - `compare add`는 비교 Goal을 등록한다. 같은 Task를 서로 다른 모델·계약(arm)으로 돌려 grader가 채점한다. 비교 Task는 `Compare` 메타(`compareMeta`: 원본, pair, base, arm, 역할 셋)를 갖고 touches 겹침으로 막히지 않으며 분할하지 않는다(`core/engine/compare.go`, `grade.go`, `cmd/theora/compare.go`).

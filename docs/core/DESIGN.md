@@ -11,7 +11,7 @@
 - **변경과 실패.** DB 형식 변경은 `schema.sql`을 고치고, 기존 DB는 바이너리 밖 일회성 스크립트로 옮기거나 초기화한다. 업데이트가 실패하면 백업을 복원한다.
 - **범위.** Task는 allowed 경로 안에서 끝난다. 계획 밖 경로는 reviewer가 승인할 때만 바꾸고, 같은 원인이 Task 밖에 남으면 후속으로 남긴다. 전환은 한 Task 안에서 끝내거나 Goal 전체로 착륙한다.
 - **실행과 검토의 경계.** Task마다 worktree를 두고 엔진이 capture·gate·독립 리뷰·통합을 소유한다. 구현 에이전트는 commit·merge·push하지 않는다. gate 실패나 blocking finding을 남긴 채 통합하지 않는다.
-- **멈춤.** 시작한 Task는 사용자 stop으로만 멈춘다. 엔진이 Task를 blocked로 만드는 길은 사용자 close 하나다.
+- **멈춤.** 사용자 stop은 실행을 일시정지한다. 실행 중인 Task가 선행을 담지 못한 attempt 위에 있으면 엔진이 그 attempt를 끝내고 선행 뒤 새 attempt로 시작한다. 엔진이 Task를 blocked로 만드는 길은 사용자 close 하나다.
 
 ## 1. 범위
 
@@ -57,13 +57,13 @@
 - Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·review·gate·merge가 그 번호를 쓴다.
 - Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
 - 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
-- `running→ready`: provider 장애·중단·충돌 미해결. attempt를 쓰지 않는다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
+- `ready→pending`: 새 선행이 남아 있으면 다시 기다린다. `running→ready`: provider 장애·중단·충돌 미해결은 attempt를 쓰지 않는다. 선행을 담지 못한 attempt는 소진 실패 없이 다음 attempt로 넘기며, 남은 선행이 있으면 pending으로 기다린다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
 - **소진 실패**(gate·리뷰·충돌 round 상한, no_submit, no_progress 등)는 blocked가 아니다. 처음이면 다음 모델·새 대화·새 worktree로 다음 attempt, 그 재시도도 소진되면 작은 선행 Task로 분할(원 Task는 pending). 분할된 Task도 같은 규칙. 단계마다 받은편지함 알림을 남긴다.
 - Close만 blocked를 만든다. closed Task는 Reopen으로 attempt 0, 미선택 상태로 다시 연다.
 
 ### 4.2 attempt 단계
 
-1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다.
+1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다. 선행이 있는 running Task의 현재 실행 구간 base가 선행 병합 commit을 담지 못하거나 적용 전 실패 판단이 현재 정의와 다르면, 사용자 stop과 같은 정리를 거쳐 모델 교체·실패 알림 없이 다음 attempt로 넘기고 선행 뒤 새 base·worktree의 prepare부터 시작한다.
 2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인 해결을 판정한다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
 3. **capture**: `add -A`와 고정 신원 commit으로 candidate를 만든다. round 1에서 내용이 base와 같은 후보(무변경)는 `empty_candidate`, 충돌 표식이 남으면 충돌 round다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
 4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만.
@@ -193,7 +193,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 11. 설정
 
 - 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
-- 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `assistant`.
+- 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
 - **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
 - 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
 - 엔진은 wake마다 설정 바이트를 비교해 바뀌면 다음 run·admission부터 적용한다. 열린 run은 시작 snapshot으로 끝난다.
@@ -213,7 +213,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | librarian | `docs/wiki/`를 쓴다(선택) | `submit_wiki` |
 
 - 계약은 `roles/<role>/agent.md`·`theora.md`·`tools.md`·`skills/`와 하네스 `AGENTS.md`로 조립한다. 바이너리에 embed되며 빌드 소스 checkout의 같은 파일이 모두 있으면 그쪽을 읽는다. 프로젝트 `.theora/AGENTS.md`·`.theora/roles/`가 있으면 우선한다.
-- 판정기(Jev)는 역할이 아니라 서비스다: 관련 파일·교훈·skill 선택, 비서 행동 판정. 사용량은 `usage` 표에 목적과 함께 남긴다.
+- 판정기는 역할이 아니라 서비스다: Jev(TypeSafe)·TypeSafe 호환 로컬 서버·채팅 모델·Google Decisions 중 하나를 쓴다. 비서 행동 판정·화면 검사는 Jev에서만 동작한다. 사용량은 `usage` 표에 목적과 함께 남긴다.
+- 검색(관련 파일·교훈·memory·skill 선택)은 `retrieval.method`에 따라 판정기 또는 embedding을 쓴다.
 
 ## 13. 보안
 
