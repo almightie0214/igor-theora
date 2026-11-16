@@ -204,17 +204,18 @@ func currentAttemptAdvice(ctx context.Context, tx *sql.Tx, run Run, payload stri
 	if err := json.Unmarshal([]byte(payload), &advice); err != nil {
 		return err
 	}
-	if advice.DefinitionHash != identity.DefinitionHash || advice.CommandGeneration != identity.CommandGeneration {
-		if advice.CommandGeneration != identity.CommandGeneration {
-			var stopped bool
-			if err := tx.QueryRowContext(ctx, `SELECT execution_selected=0 AND status='running' AND attempt=? FROM tasks WHERE goal_id=? AND id=?`, run.Attempt, run.GoalID, run.TaskID).Scan(&stopped); err != nil {
-				return err
-			}
-			if stopped {
-				return ErrTaskInputStopped
-			}
+	if advice.CommandGeneration != identity.CommandGeneration {
+		var stopped bool
+		if err := tx.QueryRowContext(ctx, `SELECT execution_selected=0 AND status='running' AND attempt=? FROM tasks WHERE goal_id=? AND id=?`, run.Attempt, run.GoalID, run.TaskID).Scan(&stopped); err != nil {
+			return err
 		}
-		return fmt.Errorf("failure source definition or execution generation changed")
+		if stopped {
+			return ErrTaskInputStopped
+		}
+		return fmt.Errorf("failure source execution generation changed")
+	}
+	if advice.DefinitionHash != identity.DefinitionHash {
+		return fmt.Errorf("%w: failure source definition changed", ErrFailureSourceChanged)
 	}
 	return nil
 }

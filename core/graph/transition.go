@@ -10,6 +10,7 @@ type EventKind string
 
 const (
 	DependenciesDone  EventKind = "dependencies_done"
+	DependenciesAdded EventKind = "dependencies_added"
 	AttemptStarted    EventKind = "attempt_started"
 	AttemptFailed     EventKind = "attempt_failed"
 	AttemptSplit      EventKind = "attempt_split"
@@ -162,6 +163,8 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 	switch kind {
 	case DependenciesDone:
 		return Pending, ReadyStatus
+	case DependenciesAdded:
+		return ReadyStatus, Pending
 	case AttemptStarted:
 		return ReadyStatus, Running
 	case AttemptFailed, AttemptContinued:
@@ -209,6 +212,10 @@ func validateEvent(task Task, ev Event) error {
 	case DependenciesDone:
 		if !ev.AllDependenciesDone {
 			return fmt.Errorf("%w: %s -> %s (dependencies incomplete)", ErrTransitionNotAllowed, task.Status, ReadyStatus)
+		}
+	case DependenciesAdded:
+		if ev.AllDependenciesDone {
+			return fmt.Errorf("%w: %s -> %s (dependencies complete)", ErrTransitionNotAllowed, task.Status, Pending)
 		}
 	case ReviewPassed:
 		return validateReviewPass(task, ev)

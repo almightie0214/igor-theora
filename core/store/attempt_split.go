@@ -26,11 +26,16 @@ func (s *Store) ApplyAttemptSplit(ctx context.Context, ref graph.TaskRef, source
 	if err != nil {
 		return err
 	}
-	choice, err := attemptChoiceDecision(ctx, tx, source, decisionSeq, "split")
+	applied, appliedDecision, err := attemptChoiceApplied(ctx, tx, source)
 	if err != nil {
 		return err
 	}
-	applied, appliedDecision, err := attemptChoiceApplied(ctx, tx, source)
+	if applied == "" {
+		if _, err := attemptChoiceTask(ctx, tx, source); err != nil {
+			return err
+		}
+	}
+	choice, err := attemptChoiceDecision(ctx, tx, source, decisionSeq, "split")
 	if err != nil {
 		return err
 	}
