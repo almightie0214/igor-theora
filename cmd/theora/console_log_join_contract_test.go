@@ -84,8 +84,31 @@ func caseConsoleLogEventDetail(t *testing.T) {
 	testConsoleDetailText(t, s, id, handler)
 	testConsoleDiffLimit(t)
 	checkConsoleLogModels(t, s, handler)
+	checkConsoleInputLog(t, s, id, handler)
 	checkConsoleBatchLog(t, s, id, handler)
 	checkLogUsageDOM(t)
+}
+
+func checkConsoleInputLog(t *testing.T, s *store.Store, id int64, handler http.Handler) {
+	for _, tc := range []struct {
+		payload, label, text string
+		inputs               []any
+	}{
+		{`{"Model":"m","Keep":2,"Append":[{"item":{}}],"Inputs":[{"id":59,"kind":"human_answer","question":23}]}`, "입력", "입력 59(사람 답) 전달 · 대화 3개", []any{map[string]any{"id": float64(59), "kind": "human_answer", "question": float64(23)}}},
+		{`{"Items":[{}],"Inputs":[{"id":59,"kind":"human_answer","question":23},{"id":60,"kind":"tell","question":0}]}`, "입력", "입력 59(사람 답), 60(지시) 전달 · 대화 1개", []any{map[string]any{"id": float64(59), "kind": "human_answer", "question": float64(23)}, map[string]any{"id": float64(60), "kind": "tell", "question": float64(0)}}},
+		{`{"Items":[{"text":"# Task input 59 (human_answer)"}]}`, "모델", "대화 1개", nil},
+		{`{"Keep":2,"Refresh":true}`, "캐시 갱신", "캐시 갱신", nil},
+	} {
+		designOK(t, s.AppendEvent(t.Context(), id, "model_request", tc.payload, time.Now()))
+		events, err := s.Events(t.Context(), id)
+		designOK(t, err)
+		seq := events[len(events)-1].Seq
+		want := consoleRow{"label": tc.label, "text": tc.text, "inputs": nil, "more": true}
+		if tc.inputs != nil {
+			want["inputs"] = tc.inputs
+		}
+		checkConsoleBatchSummary(t, handler, id, seq, want)
+	}
 }
 
 func checkLogUsageDOM(t *testing.T) {

@@ -157,7 +157,7 @@ async function refreshTask(snapshotSerial) {
  const task=await get(taskReadPath('/api/task/',key));
  if(serial!==state.detailSerial||snapshotSerial!==state.serial||!$('detail-facts')||!acceptExecution(state.source,task.execution_control))return;
  task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.related?.forEach(t=>t.project=state.source);
- state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});taskFacts(task);paintGoal();
+ state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});taskFacts(task);paintGoal();paintPendingInputs();
  const data=$('overview-data'), html=V.taskOverviewData(task);
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }

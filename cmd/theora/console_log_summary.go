@@ -322,6 +322,7 @@ type consoleRequest struct {
 	Keep                    int
 	Items, Append           []json.RawMessage
 	Refresh                 bool
+	Inputs                  []store.TaskRequestInput
 }
 
 func consoleNumber(n int) string {
@@ -588,17 +589,7 @@ func consoleLogEvent(event store.Event) consoleRow {
 		label, text, tone = consoleResultSummary(event.Payload)
 		row["result"], row["tone"] = consoleCut(text, 160), tone
 	case "model_request":
-		var request consoleRequest
-		if json.Unmarshal([]byte(event.Payload), &request) == nil {
-			label, text = "모델", fmt.Sprintf(lang.Text(code, "대화 %d개"), len(request.Items)+request.Keep+len(request.Append))
-			row["model"] = request.Model
-			if request.Refresh {
-				row["refresh"], label, text = true, "캐시 갱신", lang.Text(code, "캐시 갱신")
-			}
-			if request.Effort != "" {
-				row["effort"] = request.Effort
-			}
-		}
+		label, text = consoleRequestFields(row, event.Payload, label, text)
 	case "model_response":
 		text, label = consoleModelFields(row, event.Payload), "모델"
 		if row["refresh"] == true {
@@ -617,6 +608,9 @@ func consoleLogEvent(event store.Event) consoleRow {
 		label = lang.Text(code, label)
 	}
 	row["label"], row["text"] = label, consoleCut(text, 160)
+	if row["inputs"] != nil {
+		row["text"] = text
+	}
 	return row
 }
 

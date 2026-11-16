@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -25,6 +26,8 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"durable stop rejects request and retains inputs", checkInputRequestStopped},
 		{"question and answer event identity in pending and history", checkInputQuestionSources},
 		{"decision identity in directives and linked human answers", checkInputDecisionSources},
+		{"pending display states and request delivery identities", checkInputDisplayStates},
+		{"pending display read errors", checkInputDisplayErrors},
 	} {
 		t.Run(row.name, row.check)
 	}
@@ -229,8 +232,18 @@ func checkInputRequestReopen(t *testing.T) {
 	defer s.Close()
 	inputIDs(t, s, run, []string{})
 	events, err := s.Events(ctx, run)
-	if err != nil || len(events) != 1 || events[0].Kind != "model_request" || events[0].Payload != payload {
+	if err != nil || len(events) != 1 || events[0].Kind != "model_request" {
 		t.Fatalf("committed request unavailable: %+v %v", events, err)
+	}
+	var fields, want map[string]json.RawMessage
+	designError(t, json.Unmarshal([]byte(events[0].Payload), &fields), nil)
+	designError(t, json.Unmarshal([]byte(payload), &want), nil)
+	if string(fields["Inputs"]) != fmt.Sprintf(`[{"id":%d,"kind":"tell","question":0}]`, ids[0]) {
+		t.Fatalf("durable inputs: %s", fields["Inputs"])
+	}
+	delete(fields, "Inputs")
+	if !reflect.DeepEqual(fields, want) {
+		t.Fatal("request content changed", fields, want)
 	}
 }
 
@@ -373,6 +386,101 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 		designError(t, err, nil)
 	}
 	return "Choice B"
+}
+
+func checkInputDisplayStates(t *testing.T) {
+	s, path := newExecutionStore(t)
+	ref, run, question := humanQuestionTask(t, s)
+	ctx, at := t.Context(), designAt()
+	_, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`)
+	designError(t, err, nil)
+	for _, input := range []struct {
+		ref  graph.TaskRef
+		body string
+	}{
+		{ref, "raw answer"}, {ref, "raw directive"}, {graph.TaskRef{GoalID: "g", ID: "b"}, "other task"},
+	} {
+		designError(t, s.Tell(ctx, input.ref, input.body, "human"), nil)
+	}
+	_, err = s.db.Exec(`UPDATE task_inputs SET created_at=?`, timestamp(at))
+	designError(t, err, nil)
+	want := map[string][]TaskInputState{
+		"g/a": {{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}},
+		"g/b": {{ID: 3, Kind: "tell", At: at}},
+	}
+	statements := wrapWriterWait(t, s, path, nil, nil)
+	*statements = 0
+	got, err := s.PendingTaskInputsByTask(ctx)
+	if err != nil || *statements != 1 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("metadata=%+v err=%v statements=%d; want=%+v", got, err, *statements, want)
+	}
+	detail, err := s.TaskPendingInputs(ctx, ref)
+	designError(t, err, nil)
+	wantDetail := append([]TaskInputState{}, want["g/a"]...)
+	wantDetail[0].Body, wantDetail[1].Body = "raw answer", "raw directive"
+	if !reflect.DeepEqual(detail, wantDetail) {
+		t.Fatalf("raw detail=%+v; want=%+v", detail, wantDetail)
+	}
+	checkInputRequestMetadata(t, s, run, question)
+	delete(want, "g/a")
+	got, err = s.PendingTaskInputsByTask(ctx)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("after delivery=%+v err=%v; want=%+v", got, err, want)
+	}
+	detail, err = s.TaskPendingInputs(ctx, ref)
+	if err != nil || detail == nil || len(detail) != 0 {
+		t.Fatalf("delivered detail=%+v err=%v", detail, err)
+	}
+	designError(t, s.ReleaseTaskInputs(ctx, run), nil)
+	want["g/a"] = []TaskInputState{{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}}
+	got, err = s.PendingTaskInputsByTask(ctx)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("released=%+v err=%v; want=%+v", got, err, want)
+	}
+}
+
+func checkInputRequestMetadata(t *testing.T, s *Store, run, question int64) {
+	t.Helper()
+	ctx, at := t.Context(), designAt()
+	const payload = `{"Keep":0,"Items":[{"text":"# Task input 1"}],"Append":[{"text":"# Task input 3"}]}`
+	designError(t, s.AppendTaskRequest(ctx, run, payload, []int64{2, 1}, at), nil)
+	designError(t, s.AppendTaskRequest(ctx, run, payload, nil, at), nil)
+	events, err := s.Events(ctx, run, "model_request")
+	if err != nil || len(events) != 2 {
+		t.Fatalf("requests=%+v err=%v", events, err)
+	}
+	var fields map[string]json.RawMessage
+	designError(t, json.Unmarshal([]byte(events[0].Payload), &fields), nil)
+	if string(fields["Inputs"]) != fmt.Sprintf(`[{"id":1,"kind":"human_answer","question":%d},{"id":2,"kind":"tell","question":0}]`, question) {
+		t.Fatalf("request Inputs=%s", fields["Inputs"])
+	}
+	if events[1].Payload != payload {
+		t.Fatalf("input-free request changed: %s", events[1].Payload)
+	}
+}
+
+func checkInputDisplayErrors(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	for _, invalid := range []graph.TaskRef{{}, {GoalID: "g"}, {ID: "a"}} {
+		if _, err := s.TaskPendingInputs(t.Context(), invalid); err == nil {
+			t.Fatal("accepted incomplete Task", invalid)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := s.PendingTaskInputsByTask(ctx); err == nil {
+		t.Fatal("canceled board read succeeded")
+	}
+	if _, err := s.TaskPendingInputs(ctx, ref); err == nil {
+		t.Fatal("canceled detail read succeeded")
+	}
+	designError(t, s.Tell(t.Context(), ref, "body", "human"), nil)
+	_, err := s.db.Exec(`UPDATE task_inputs SET created_at='invalid'`)
+	designError(t, err, nil)
+	if _, err := s.PendingTaskInputsByTask(t.Context()); err == nil {
+		t.Fatal("invalid reception time accepted")
+	}
 }
 
 func checkInputSourcePlan(t *testing.T, s *Store) {

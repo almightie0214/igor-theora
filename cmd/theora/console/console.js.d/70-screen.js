@@ -1,7 +1,7 @@
 Object.assign(state,{reloading:false});
 let initialScreenReads;
 const screenReads=()=>Promise.allSettled([get('/api/projects'),get('/api/quotas')]);
-const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events','task_inputs'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  boardSearchChanged(message,base);
@@ -40,7 +40,7 @@ async function readPanelsOnce(message,base) {
  if(own && base || tables.includes('projects'))work.push(get('/api/projects').then(async data=>{if(serial!==state.serial)return;projectData(data);await loadBoardSearch();paintPush();syncPolling();}));
  if(own && hit('quotas'))work.push(get('/api/quotas').then(data=>{state.quotaReadError='';state.quotas=data;quotas();accountQuotas();quotaProgress();roleBadges();},error=>{if(!error.cancelled){state.quotaReadError=error.message;quotas();accountQuotas();}throw error;}));
  if(state.selected && source===state.source) {
-  if(hit('task')){if(state.detailTab==='task')work.push(refreshTask(state.serial));else state.taskDirty=true;}
+  if(hit('task')){if(['task','log'].includes(state.detailTab))work.push(refreshTask(state.serial));else state.taskDirty=true;}
   if(hit('decision'))work.push(invalidateDecisionTab());
   if(hit('goal') && state.detailTab==='goal')work.push(loadGoal(true));
   if(base)work.push(loadLog());
@@ -168,10 +168,10 @@ function screenLog(message) {
  if(!state.selected || [message.project,message.goal,message.task].join('/')!==state.selected)return;
  if($('raw').getAttribute('aria-pressed')==='true')return loadLog();
  const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;
- if(box.querySelector('.empty'))box.replaceChildren();
+ box.querySelector('.empty')?.remove();
  for(const run of message.runs) {
   let section=$('log-run-'+run.run);
-  if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
+  if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.insertBefore(section,$('log-pending-inputs'));}
   state.after=Math.max(state.after,drawLogRun(section,run,state.selected));
  }
  box.scrollTop=bottom?box.scrollHeight:top;noteLog(bottom,box.querySelectorAll('.event').length-before);focusTaskRun(box);

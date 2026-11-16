@@ -50,8 +50,63 @@ func caseConsoleProjectData(t *testing.T) {
 	t.Run("HistoryCompletionRead", checkHistoryCompletionRead)
 	t.Run("HistoryCompletionSummary", checkHistoryCompletionSummary)
 	t.Run("ActiveHumanQuestions", checkProjectHumanQuestions)
+	t.Run("PendingInputs", checkProjectPendingInputs)
 	t.Run("Search", checkConsoleSearch)
 	t.Run("FinishedHeads", checkProjectFinishedDone)
+}
+
+func checkProjectPendingInputs(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	question := consoleHumanQuestion(t, s, ref)
+	designOK(t, s.Tell(t.Context(), ref, "answer <untranslated>", "human"))
+	designOK(t, s.Tell(t.Context(), ref, "next instruction", "human"))
+	_, err := s.SelectExecution(t.Context(), store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/t"})
+	designOK(t, err)
+	id := seedRun(t, s, "implement", 1)
+	for _, delivered := range []bool{false, true} {
+		var detail consoleRow
+		decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/g/t"), &detail)
+		inputs := detail["pending_inputs"].([]any)
+		want := 2
+		if delivered {
+			want = 0
+		}
+		compareEqual(t, len(inputs), want)
+		ids := []int64{}
+		for i, raw := range inputs {
+			input := raw.(map[string]any)
+			kind, body, q := "human_answer", "answer <untranslated>", float64(question)
+			if i == 1 {
+				kind, body, q = "tell", "next instruction", 0
+			}
+			compareEqual(t, []any{input["kind"], input["question"], input["body"]}, []any{kind, q, body})
+			_, err := time.Parse(time.RFC3339, input["at"].(string))
+			designOK(t, err)
+			ids = append(ids, int64(input["id"].(float64)))
+		}
+		for _, path := range []string{"/api/snapshot", "/api/project-search?q=task"} {
+			var data struct{ Tasks, Matches []consoleRow }
+			decodeProjectJSON(t, consoleGet(t, s, project, path), &data)
+			rows := append(data.Tasks, data.Matches...)
+			compareEqual(t, len(rows), 1)
+			pending := rows[0]["pending_inputs"].([]any)
+			compareEqual(t, len(pending), want)
+			for i, raw := range pending {
+				input := raw.(map[string]any)
+				_, body := input["body"]
+				compareEqual(t, body, false)
+				for _, field := range []string{"id", "kind", "question", "at"} {
+					compareEqual(t, input[field], inputs[i].(map[string]any)[field])
+				}
+			}
+		}
+		if !delivered {
+			designOK(t, s.AppendTaskRequest(t.Context(), id, `{"Items":[]}`, ids, time.Now()))
+		}
+	}
 }
 
 func checkProjectHumanQuestions(t *testing.T) {

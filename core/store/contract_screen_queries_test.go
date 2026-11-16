@@ -17,6 +17,7 @@ func TestScreenQueries(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"ScreenEventsCursor", checkScreenEventsCursor},
+		{"ScreenRequestInputs", checkScreenRequestInputs},
 		{"ScreenResponseProjection", checkScreenResponseProjection},
 		{"ScreenResponseInputs", checkScreenResponseInputs},
 		{"ScreenRunsHeaders", checkScreenRunsHeaders},
@@ -145,6 +146,33 @@ func checkScreenEventsCursor(t *testing.T) {
 	none, err := reader.ScreenEvents(ctx, 5)
 	if err != nil || len(none) != 0 {
 		t.Fatalf("%+v %v", none, err)
+	}
+}
+
+func checkScreenRequestInputs(t *testing.T) {
+	reader, writer, _, run, _ := newTaskLogPair(t)
+	ctx := t.Context()
+	for _, inputs := range []string{
+		`[{"id":59,"kind":"human_answer","question":23}]`,
+		`[{"id":59,"kind":"human_answer","question":23},{"id":60,"kind":"tell","question":0}]`,
+	} {
+		seq, err := reader.ScreenLastSeq(ctx)
+		designError(t, err, nil)
+		payload := `{"Model":"m","Effort":"high","Keep":2,"Items":[{"text":"SECRET"}],"Append":[{},{}],"Inputs":` + inputs + `}`
+		designError(t, writer.AppendEvent(ctx, run, "model_request", payload, designAt()), nil)
+		events, err := reader.ScreenEvents(ctx, seq)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("events=%+v err=%v", events, err)
+		}
+		var fields map[string]json.RawMessage
+		designError(t, json.Unmarshal([]byte(events[0].Payload), &fields), nil)
+		if string(fields["Inputs"]) != inputs {
+			t.Fatalf("projected inputs=%s; want=%s", fields["Inputs"], inputs)
+		}
+		delete(fields, "Inputs")
+		raw, err := json.Marshal(fields)
+		designError(t, err, nil)
+		checkScreenRequest(t, string(raw))
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -353,6 +354,10 @@ func consoleTaskRows(ctx context.Context, s *store.Store, goal string) ([]consol
 	if err != nil {
 		return nil, nil, control, err
 	}
+	inputs, err := s.PendingTaskInputsByTask(ctx)
+	if err != nil {
+		return nil, nil, control, err
+	}
 	// Engine observation errors must not hide readable project data.
 	parent, _ := readParentState()
 	pid, _ := consoleEngineProcess(parent)
@@ -365,6 +370,7 @@ func consoleTaskRows(ctx context.Context, s *store.Store, goal string) ([]consol
 		key := t.GoalID + "/" + t.ID
 		row := consoleTaskRow(t, before[key], after[key], doneTasks)
 		consoleTaskQuestions(row, questions[key])
+		row["pending_inputs"] = append([]store.TaskInputState{}, inputs[key]...)
 		row["updated_at"] = task.UpdatedAt
 		run, ok := active[key]
 		consoleRunStage(row, t, run, ok)
@@ -373,15 +379,7 @@ func consoleTaskRows(ctx context.Context, s *store.Store, goal string) ([]consol
 	}
 	// Reduce only paths proven by the supplied edges; a scoped read does not load external ancestors.
 	consoleLinks(rows)
-	if goal != "" {
-		selected := []consoleRow{}
-		for _, row := range rows {
-			if row["goal"] == goal {
-				selected = append(selected, row)
-			}
-		}
-		rows = selected
-	}
+	rows = slices.DeleteFunc(rows, func(row consoleRow) bool { return goal != "" && row["goal"] != goal })
 	return rows, stored, control, consoleExecutionUnchanged(ctx, s, control)
 }
 

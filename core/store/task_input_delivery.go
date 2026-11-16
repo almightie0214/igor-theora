@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -15,6 +17,63 @@ var ErrTaskInputStopped = errors.New("task input request stopped")
 type TaskInput struct {
 	ID         int64
 	Kind, Body string
+}
+
+type TaskInputState struct {
+	ID       int64     `json:"id"`
+	Kind     string    `json:"kind"`
+	Question int64     `json:"question"`
+	At       time.Time `json:"at"`
+	Body     string    `json:"body,omitempty"`
+}
+
+type TaskRequestInput struct {
+	ID       int64  `json:"id"`
+	Kind     string `json:"kind"`
+	Question int64  `json:"question"`
+}
+
+// PendingTaskInputsByTask reads board metadata without loading input bodies.
+func (s *Store) PendingTaskInputsByTask(ctx context.Context) (map[string][]TaskInputState, error) {
+	return s.pendingInputStates(ctx, "''", "")
+}
+
+func (s *Store) TaskPendingInputs(ctx context.Context, ref graph.TaskRef) ([]TaskInputState, error) {
+	if ref.GoalID == "" || ref.ID == "" {
+		return nil, fmt.Errorf("pending inputs require a single task")
+	}
+	byTask, err := s.pendingInputStates(ctx, "body", " AND goal_id=? AND task_id=?", ref.GoalID, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	inputs := byTask[ref.GoalID+"/"+ref.ID]
+	if inputs == nil {
+		inputs = []TaskInputState{}
+	}
+	return inputs, nil
+}
+
+func (s *Store) pendingInputStates(ctx context.Context, body, filter string, args ...any) (map[string][]TaskInputState, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT goal_id,task_id,id,kind,COALESCE(source_question,0),created_at,`+body+`
+ FROM task_inputs WHERE delivered_run IS NULL`+filter+` ORDER BY id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query pending input states: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]TaskInputState{}
+	for rows.Next() {
+		var goal, task, at string
+		var input TaskInputState
+		if err := rows.Scan(&goal, &task, &input.ID, &input.Kind, &input.Question, &at, &input.Body); err != nil {
+			return nil, fmt.Errorf("read pending input state: %w", err)
+		}
+		if input.At, err = time.Parse(time.RFC3339, at); err != nil {
+			return nil, fmt.Errorf("read pending input time: %w", err)
+		}
+		key := goal + "/" + task
+		out[key] = append(out[key], input)
+	}
+	return out, rows.Err()
 }
 
 // A human answer keeps its question and accepting design turn, including answers
@@ -109,15 +168,14 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 	if !admitted {
 		return ErrTaskInputStopped
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'model_request',?)`, runID, timestamp(at), payload); err != nil {
-		return fmt.Errorf("append task request: %w", err)
-	}
-	for _, id := range ids {
-		result, failure := tx.ExecContext(ctx, `UPDATE task_inputs SET delivered_run=?
- WHERE id=? AND goal_id=? AND task_id=? AND delivered_run IS NULL`, runID, id, goal, task)
-		if err := affected(result, failure, "mark task input delivered"); err != nil {
+	if len(ids) > 0 {
+		payload, err = deliverRequestInputs(ctx, tx, runID, goal, task, payload, ids)
+		if err != nil {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'model_request',?)`, runID, timestamp(at), payload); err != nil {
+		return fmt.Errorf("append task request: %w", err)
 	}
 	if len(ids) > 0 {
 		if _, err := tx.ExecContext(ctx, `UPDATE answer_waits SET ended_at=? WHERE ended_at IS NULL AND
@@ -130,4 +188,34 @@ func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload stri
 		return fmt.Errorf("commit task request: %w", err)
 	}
 	return nil
+}
+
+func deliverRequestInputs(ctx context.Context, tx *sql.Tx, runID int64, goal, task, payload string, ids []int64) (string, error) {
+	inputs := make([]TaskRequestInput, 0, len(ids))
+	for _, id := range ids {
+		var input TaskRequestInput
+		err := tx.QueryRowContext(ctx, `UPDATE task_inputs SET delivered_run=?
+ WHERE id=? AND goal_id=? AND task_id=? AND delivered_run IS NULL
+ RETURNING id,kind,COALESCE(source_question,0)`, runID, id, goal, task).
+			Scan(&input.ID, &input.Kind, &input.Question)
+		if err != nil {
+			return "", fmt.Errorf("mark task input delivered: %w", err)
+		}
+		inputs = append(inputs, input)
+	}
+	sort.Slice(inputs, func(i, j int) bool { return inputs[i].ID < inputs[j].ID })
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+		return "", fmt.Errorf("decode task request: %w", err)
+	}
+	if fields == nil {
+		return "", fmt.Errorf("task request must be a JSON object")
+	}
+	raw, err := json.Marshal(inputs)
+	if err != nil {
+		return "", err
+	}
+	fields["Inputs"] = raw
+	raw, err = json.Marshal(fields)
+	return string(raw), err
 }

@@ -29,6 +29,8 @@
   "선행 +": "Dependency +",
   "선행": "Dependencies",
   "대화 %d개": "%d conversation items",
+  "전달 대기": "Awaiting delivery",
+  "입력 %s 전달 · 대화 %d개": "Input %s delivered · %d conversation items",
   "캐시 갱신": "Cache refresh",
   "Goal 갱신": "Goal update",
   "… %d자 더 (원문 보기)": "… %d more characters (view original)",

@@ -31,7 +31,7 @@ for(const stage of ['gate','review','merge']) {
 Object.assign(rows[1],{status:'blocked',blocked_reason:'Older question'});await push();
 assert.equal(tell().hidden,false);assert.equal(document.querySelector('#task-compose [data-action="answer"]'),null);
 assert.match($('task-questions').textContent,/막힘에 대한 지시/);assert.match($('task-questions').textContent,/Older question/);
-Object.assign(rows[1],{status:'paused',pause_reason:'answer_wait'});await push();
+Object.assign(rows[1],{status:'paused',pause_reason:'answer_wait',human_questions:[question]});await push();
 assert.equal(tell().hidden,false);assert.equal(V.taskHint(rows[1]),'답 대기');
 if($('inbox').hidden)$('bell').click();
 const dismiss=document.querySelector('#inbox [data-action="inbox-dismiss"][data-source="B"]');dismiss.click();await flush();

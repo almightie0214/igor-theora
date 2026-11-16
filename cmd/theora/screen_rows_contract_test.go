@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 func caseScreenBaseFirst(t *testing.T) {
 	t.Run("ActiveHumanQuestions", checkScreenHumanQuestions)
+	t.Run("TaskInputLog", checkScreenTaskInputLog)
 	t.Run("FirstScreenRows", checkScreenFirstRows)
 	testHome(t)
 	project, s := projectStore(t)
@@ -50,6 +52,44 @@ func caseScreenBaseFirst(t *testing.T) {
 	if task["status"] != "running" {
 		t.Fatal(task)
 	}
+}
+
+func checkScreenTaskInputLog(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	question := consoleHumanQuestion(t, s, ref)
+	_, err := s.SelectExecution(t.Context(), store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/t"})
+	designOK(t, err)
+	run := seedRun(t, s, "implement", 1)
+	signals := screenSignals(t.Context(), project)
+	events := openScreen(t, signals, project, "")
+	nextScreen(t, events)
+	designOK(t, s.Tell(t.Context(), ref, "answer", "human"))
+	signals.change(project, []string{"task_inputs"})
+	rows := screenFind(t, screenBatch(t, events), "rows").data["tasks"].([]any)
+	pending := rows[0].(map[string]any)["pending_inputs"].([]any)
+	compareEqual(t, len(pending), 1)
+	input := pending[0].(map[string]any)
+	compareEqual(t, []any{input["kind"], input["question"], input["body"]}, []any{"human_answer", float64(question), nil})
+	id := int64(input["id"].(float64))
+	designOK(t, s.AppendTaskRequest(t.Context(), run, `{"Keep":2,"Append":[{"item":{"type":"message"}}]}`, []int64{id}, time.Now()))
+	signals.change(project, []string{"events", "task_inputs"})
+	batch := screenBatch(t, events)
+	log := screenFind(t, batch, "log").data
+	runs := log["runs"].([]any)
+	compareEqual(t, len(runs), 1)
+	wire := runs[0].(map[string]any)["events"].([]any)[0].(map[string]any)
+	var httpRuns []struct{ Events []consoleRow }
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/log/g/t?run="+fmt.Sprint(run)), &httpRuns)
+	compareEqual(t, len(httpRuns), 1)
+	for _, key := range []string{"label", "text", "inputs", "more"} {
+		compareEqual(t, wire[key], httpRuns[0].Events[0][key])
+	}
+	compareEqual(t, []any{wire["label"], wire["text"], wire["inputs"]}, []any{"입력", fmt.Sprintf("입력 %d(사람 답) 전달 · 대화 3개", id), []any{map[string]any{"id": float64(id), "kind": "human_answer", "question": float64(question)}}})
+	changed := screenFind(t, batch, "rows").data["tasks"].([]any)[0].(map[string]any)
+	compareEqual(t, changed["pending_inputs"], []any{})
 }
 
 func checkScreenFirstRows(t *testing.T) {

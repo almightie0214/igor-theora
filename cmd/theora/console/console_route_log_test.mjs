@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,$,Element,response,requests,row,V,writes,storage,context,location} from './console_dom_fixture.mjs';
+import {run,flush,move,$,Element,response,requests,row,rows,V,writes,storage,context,location,document,eventStream} from './console_dom_fixture.mjs';
 
 async function checkLog() {
  const event=(seq,kind,extra={})=>({seq,kind,at:'2026-01-01T00:00:02Z',text:'event '+seq,...extra});
@@ -112,6 +112,38 @@ async function checkLog() {
  assert.equal(servedRows[0].querySelector('script'),null);assert.equal(servedRows[0].querySelector('.event-text').getAttribute('data-user'),'');
  assert.equal(servedRows[4].querySelector('.event-usage').textContent,'three');assert.equal(servedRows[7].querySelector('.event-usage').textContent,'four');
  assert.ok(!servedRows.some(n=>n.textContent.includes('refresh-only')));
+ await move('/task/g/t?source=A');run('t=consoleText;state.runFocus="";');
+ document.querySelector('[data-detail-tab="log"]').click();await flush();
+ const box=$('detail-log'),kept=$('log-run-61').querySelector('.event[role="button"]');
+ if(kept.getAttribute('aria-expanded')!=='true'){kept.click();await flush();}
+ kept.focus();box.scrollHeight=2000;box.clientHeight=200;box.scrollTop=123;
+ const cursor=run('state.after'),unread=run('state.logNew'),startRequests=requests.length;
+ const notify=async()=>{await eventStream.handlers.tables({data:JSON.stringify({project:'A',tables:['task_inputs']})});await flush();};
+ rows[0].pending_inputs=[{id:59,kind:'human_answer',question:23,at:'2026-01-01T00:10:00Z',body:'answer <script>not markup</script>\nsecond line'},{id:60,kind:'tell',at:'2026-01-01T00:11:00Z',body:'direction'}];
+ await notify();
+ const waitingInputs=$('log-pending-inputs'),input=waitingInputs.querySelector('[data-input="59"]');
+ assert.equal(waitingInputs.firstChild.textContent,'전달 대기');assert.equal(box.children.at(-1),waitingInputs);
+ assert.match(input.textContent,/입력 59 · 사람 답 · 질문 #23/);assert.ok(input.textContent.includes(V.stamp(rows[0].pending_inputs[0].at)));
+ assert.match(waitingInputs.querySelector('[data-input="60"]').textContent,/입력 60 · 지시/);
+ assert.equal(box.scrollTop,123);assert.equal(document.activeElement===kept,true);assert.equal(kept.getAttribute('aria-expanded'),'true');
+ assert.equal(run('state.after'),cursor);assert.equal(run('state.logNew'),unread+2);
+ assert.equal(requests.slice(startRequests).filter(p=>p.startsWith('/api/task/')).length,1);
+ assert.equal(requests.slice(startRequests).filter(p=>p.startsWith('/api/log/')).length,0,'input table updates must not reset or reread the log cursor');
+ input.onkeydown({target:input,key:'Enter',preventDefault(){}});await flush();
+ const inputBody=input.querySelector('pre');assert.equal(inputBody.textContent,rows[0].pending_inputs[0].body);assert.equal(inputBody.getAttribute('data-user'),'');assert.equal(input.querySelector('script'),null);
+ input.focus();await notify();assert.equal(waitingInputs.querySelector('[data-input="59"]'),input);assert.equal(input.querySelector('pre'),inputBody);assert.equal(document.activeElement===input,true);assert.equal(input.getAttribute('aria-expanded'),'true');assert.equal(run('state.logNew'),unread+2);
+ await eventStream.handlers.log({data:JSON.stringify({project:'A',goal:'g',task:'t',runs:[section(71,[event(70,'note')])]})});await flush();
+ assert.equal(box.children.at(-1),waitingInputs);assert.equal(box.children.at(-2),$('log-run-71'));assert.equal(box.scrollTop,123);assert.equal(document.activeElement,input);
+ batch=[section(72,[event(71,'note')])];await run('loadLog()');assert.equal(box.children.at(-1),waitingInputs);assert.equal(box.children.at(-2),$('log-run-72'));
+ const deliveryText='입력 59(사람 답), 60(지시) 전달 · 대화 3개';
+ bodies.set(72,{format:'text',text:'request with delivered inputs'});
+ await eventStream.handlers.log({data:JSON.stringify({project:'A',goal:'g',task:'t',runs:[section(73,[event(72,'model_request',{label:'입력',text:deliveryText,inputs:[{id:59,kind:'human_answer',question:23},{id:60,kind:'tell'}]})])]})});await flush();
+ const delivered=$('log-run-73').querySelector('.event');assert.equal(delivered.querySelector('.kind-chip').textContent,'입력');assert.equal(delivered.querySelector('.event-text').textContent,deliveryText);assert.equal(delivered.getAttribute('aria-expanded'),'false');
+ delivered.focus();rows[0].pending_inputs=[];const deliveredUnread=run('state.logNew');await notify();
+ assert.equal($('log-pending-inputs'),null);assert.equal(document.activeElement===delivered,true);assert.equal(box.scrollTop,123);assert.equal(run('state.after'),72);assert.equal(run('state.logNew'),deliveredUnread);assert.equal(kept.getAttribute('aria-expanded'),'true');
+ delivered.onkeydown({target:delivered,key:' ',preventDefault(){}});await flush();assert.equal(delivered.querySelector('pre').textContent,'request with delivered inputs');
+ assert.ok(requests.some(p=>p.endsWith('&after=70')));assert.ok(requests.some(p=>p.endsWith('&event=72')));
+ delete rows[0].pending_inputs;
  context.fetch=original;
  for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
   const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);if(shown)assert.equal(root.querySelector('.kind-chip').textContent,shown);

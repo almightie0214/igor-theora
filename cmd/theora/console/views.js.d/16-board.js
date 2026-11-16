@@ -57,7 +57,12 @@ function refLabel(dep, t) {
 }
 export function taskHint(task,tasks=[]) {
  if(task.status==='done')return '';
- if(task.status==='paused'&&task.pause_reason==='answer_wait')return t('답 대기');
+ const latest=(task.pending_inputs||[]).reduce((last,input)=>!last||input.id>last.id?input:last,null);
+ const prefix=latest?t(latest.kind==='human_answer'?'답 접수 · 전달 대기':latest.kind==='tell'?'지시 접수 · 전달 대기':'입력 접수 · 전달 대기'):'';
+ return [prefix,taskProgress(task,tasks)].filter(Boolean).join(' · ');
+}
+function taskProgress(task,tasks) {
+ if(task.status==='paused'&&task.pause_reason==='answer_wait'&&task.human_questions?.length)return t('답 대기');
  if(task.switch_wait)return t('엔진 교체 대기');
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===task.project && dep.goal+'/'+dep.id===(id.includes('/')?id:task.goal+'/'+id)),task)||id).join(', ');
  const blocked=(task.blocked_reason||'').split('\n')[0];

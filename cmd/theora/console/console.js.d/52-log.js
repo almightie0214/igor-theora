@@ -22,16 +22,47 @@ async function loadLog() {
    box.classList.remove('raw');
    for(const run of runs) {
     let section=$('log-run-'+run.run);
-    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
+    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.insertBefore(section,$('log-pending-inputs'));}
     state.after=Math.max(state.after,drawLogRun(section,run,key));
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty(t('아직 로그가 없습니다.'));
    const added=box.querySelectorAll('.event').length-before;
    box.scrollTop=bottom?box.scrollHeight:top;
    noteLog(bottom,added);
+   paintPendingInputs();
    focusTaskRun(box);
   }
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
+}
+function paintPendingInputs() {
+ const box=$('detail-log');if(!box||box.classList.contains('raw'))return;
+ const inputs=state.task?.pending_inputs||[],top=box.scrollTop,bottom=!box.hidden&&box.scrollHeight-top-box.clientHeight<40;
+ let section=$('log-pending-inputs'),added=0;
+ if(!section&&!inputs.length)return;
+ if(!section){
+  box.querySelector('.empty')?.remove();
+  section=document.createElement('section');section.id='log-pending-inputs';
+  section.innerHTML='<div class="run-heading">'+V.esc(t('전달 대기'))+'</div>';box.append(section);sizeRunHead(section);
+ }
+ const ids=new Set(inputs.map(input=>String(input.id)));
+ for(const line of section.querySelectorAll('.event'))if(!ids.has(line.dataset.input)){
+  if(line.contains(document.activeElement)){box.tabIndex=-1;box.focus({preventScroll:true});}
+  line.remove();
+ }
+ for(const input of inputs){
+  let line=section.querySelector('[data-input="'+input.id+'"]');
+  if(line||input.body===undefined)continue;
+  const kind=t(input.kind==='human_answer'?'사람 답':input.kind==='tell'?'지시':'입력');
+  const question=input.kind==='human_answer'&&input.question?' · '+t('질문')+' #'+input.question:'';
+  const text=t('입력')+' '+input.id+' · '+kind+question+' · '+V.stamp(input.at);
+  line=drawLogRow(section,{kind:'task_input',label:t('입력'),at:input.at,text,more:true,inputBody:input.body||''},false,state.selected);
+  line.dataset.input=String(input.id);added++;
+  const next=[...section.querySelectorAll('.event')].find(row=>Number(row.dataset.input)>input.id);
+  if(next)section.insertBefore(line,next);
+ }
+ if(!inputs.length)section.remove();
+ if(!box.hidden)box.scrollTop=bottom?box.scrollHeight:top;
+ noteLog(bottom,added);
 }
 function drawLogRun(section,run,key) {
  section.classList.toggle('run-open',!!run.open);
@@ -109,6 +140,7 @@ function appendModelEvent(section,e,open,key) {
   return;
  }
  if(e.kind==='model_request') {
+  if(e.inputs?.length)drawLogRow(section,{...e,more:true},false,key);
   data.request={at:e.at};data.effort=e.effort||'';
   paintRunHeading(section);
   section.querySelector(':scope>.event-waiting')?.remove();
@@ -210,6 +242,10 @@ async function showEventBody(line) {
  const data=line.logData,detail=line.querySelector('.event-detail');
  const resultTool=['read_file','list_dir','search','read_output','diff','skill','run','delete_file',''].includes(data.call?.label||'');
  const event=data.call?(data.result&&(resultTool||data.result.tone==='error')?data.result:data.call):data.response||data.result;
+ if(event.inputBody!==undefined){
+  if(!detail.firstChild){const body=document.createElement('pre');body.setAttribute('data-user','');body.textContent=event.inputBody;detail.append(body);}
+  return;
+ }
  const seq=event.seq;
  let part=detail.firstChild;
  if(!part){

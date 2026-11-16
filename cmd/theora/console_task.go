@@ -116,7 +116,8 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 				return nil, err
 			}
 			task["related"] = related
-			return task, nil
+			task["pending_inputs"], err = s.TaskPendingInputs(ctx, ref)
+			return task, err
 		}
 	}
 	return nil, store.ErrTaskNotFound
