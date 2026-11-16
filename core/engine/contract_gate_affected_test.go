@@ -335,6 +335,10 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	tasks[0].Checks = [][]string{gateArgs("pass")}
 	f := newFixture(t, tasks, nil)
 	_, a := seedTaskImplementRun(t, f, "t1")
+	if mode == "base" {
+		// Capture C above the future base without advancing the remote yet.
+		f.resetTree(a.worktree, f.commit(map[string]string{"external.txt": "new base\n"}))
+	}
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -346,8 +350,14 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	previous := a.candidate
+	previous, previousBase := a.candidate, a.base
 	changeTaskCheckInput(f, a, mode)
+	if mode == "base" {
+		included, err := f.git.IsAncestor(f.ctx, a.base, previous)
+		if err != nil || !included || a.base == previousBase || a.base == previous {
+			t.Fatalf("base change must preserve candidate ancestry: old=%s new=%s candidate=%s included=%t err=%v", previousBase, a.base, previous, included, err)
+		}
+	}
 	a.round, a.entry, a.fromReview = 2, "capture", true
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
@@ -754,7 +764,7 @@ func changeTaskCheckInput(f *fixture, a *attemptState, mode string) {
 	case "file":
 		a.submit.Adjacent[0].File = "c.go"
 	case "base":
-		a.base = f.commit(map[string]string{"external.txt": "new base\n"})
+		a.base = f.parents(a.candidate)[0]
 		f.moveMain(a.base)
 	case "reason":
 		a.submit.Adjacent[0].Reason = "clearer cause"
