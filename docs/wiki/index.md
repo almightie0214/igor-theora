@@ -17,6 +17,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
 - [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, 수정 round, 병합 직렬화와 재시작 복구, Goal review.
 - [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 엔진이 선행을 담지 못한 attempt를 끝내고 다음 attempt를 prepare부터 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
+- [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델을 run을 열 때마다 현재 설정 사슬에서 실패 모델의 다음 항목으로 고르는 규칙, `ModelTurn`이 저장하는 실패 위치.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
 - [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, `{affected}` 선택, 구조 검사기.
@@ -60,6 +61,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 - Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
 - 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
+- 재시도된 attempt가 왜 다른 모델로 시작하나 / 계획의 모델이 거절될 때 설정을 고치면 반영되나? → [[다음-attempt-모델-선택]]
 - 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
 - Goal 등록이 "gate 명령 실행 파일을 찾을 수 없다"로 거부되면? → [[Gate와-검사#등록 때 실행 파일 확인]], [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]
 - 검토자가 minor로 낸 지적이 거부되거나 작은 결함도 수정 round로 가는 이유 / 지운 이름의 남은 소비자는 누가 찾나? → [[검토-범위와-minor-지적]]
