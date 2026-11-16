@@ -18,7 +18,7 @@ Task worktree는 항상 `<project>/.theora/worktrees/` 바로 아래 자식이�
 
 ## 후보와 병합
 
-- `Capture`(`changes.go`)가 `add -A`와 고정 신원으로 candidate commit을 만든다. 변경이 없으면 `ErrNothingToCommit`. `Salvage`는 worktree를 잃을 때 patch를 남긴다. `Diff`·`DiffStat`·`ChangedFiles`는 reviewer packet과 touches 검사의 입력이다.
+- `Capture`(`changes.go`)가 `add -A`와 고정 신원으로 candidate commit을 만든다. 변경이 없으면 `ErrNothingToCommit`. 엔진은 이 오류를 받으면 worktree HEAD를 후보로 보고 base 포함·무변경 여부를 따로 판정한다([[Attempt-단계와-병합#capture 후보 판정]]). `StageFiles(worktree, from)`(`merge_head.go`)는 `add -A` 뒤 `from` 이후 바뀐 파일(commit된 것 포함, 삭제 제외)을 돌려주며 충돌 표식 검사의 입력이다. `from`은 commit id 검사를 거친다. `Salvage`는 worktree를 잃을 때 patch를 남긴다. `Diff`·`DiffStat`·`ChangedFiles`는 reviewer packet과 touches 검사의 입력이다.
 - `Merge`(`integration.go`)는 통합 worktree에서 head와 후보를 합치고 충돌이면 `ErrMergeConflict`(충돌 파일 목록 포함)를 돌려준다. 충돌 해소는 같은 Task의 round에서 구현자가 한다 — 충돌 전용 역할이나 자동 rebase는 없다.
 - `AdvanceBranch`는 사용자 checkout의 로컬 브랜치를 ff-only로 전진시키는 최선 노력이고, 브랜치가 체크아웃돼 있지 않으면 `ErrBranchNotCheckedOut`으로 구분한다.
 - `IsAncestor`, `CommitsBetween`, `BuildChanged`는 head가 바뀐 때에만 부르는 판정(재빌드·위키·main 전진)의 재료다.

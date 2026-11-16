@@ -12,10 +12,33 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 
 1. **prepare.** upstream을 fetch한 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` 브랜치의 worktree를 만든다(`taskTree`가 `.theora/worktrees/<goal>--<task>--a<n>`을 정한다). 되돌림(revert) Task는 대상 범위를 되돌린 commit으로 시작한다. 선행이 있는 running Task의 현재 실행 구간 base가 선행 병합 commit을 담지 못하면 엔진이 이 attempt를 끝내고 다음 attempt를 새 base로 prepare부터 시작한다 → [[실행-중-선행-추가]].
 2. **implement.** `implementer` run이 `submit` 종료 tool을 불러야 성공이다. 안 부르면 `no_submit`이다. 병렬 lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하고 사람 답 대기는 20분 뒤 paused가 된다([[에이전트-루프]], [[교훈-판정기-회고]]).
-3. **capture.** `add -A`와 고정 신원 commit으로 candidate를 만든다(`gitops.Capture`). 그 attempt가 아직 후보를 받아들이지 않은 round 1에서 worktree HEAD의 내용이 base와 같으면(무변경) `empty_candidate`이고(승인된 무변경 Goal fix는 `unchangedGoalFix`가 후보로 받는다) 충돌 표식이 남으면 충돌 round로 간다. "내용이 같다"는 commit 번호가 아니라 `sameContent`(`core/engine/task_git.go`)로 판정한다. 두 commit이 같거나 `Git.ChangedFiles(base, commit)`가 비면 같고, 조회가 실패하면 오류를 그대로 돌려준다. implement를 이어 가려고 통합 head를 병합한 commit은 번호만 base와 달라 예전에는 후보로 받아들여져 빈 diff가 검토까지 갔는데, 지금은 여기서 걸러진다. 이미 후보가 있는 재capture(재시작 뒤)와 round 2 이상의 이어 가기는 이전 후보를 그대로 잇는다(`unchangedCapture`). 같은 `sameContent`가 `goalFixReview`(`core/engine/goal_review.go`)에서 지적을 모두 거절한 수정 제출에 reviewer packet의 `UnchangedFix` 안내를 싣는 기준이다. 구현자가 만든 개발 보조물(`save_skill`·`save_tool`)은 `core/engine/asset_*.go`가 얼려 두었다가 리뷰 통과 뒤 한 번만 게시한다.
+3. **capture.** 후보는 capture 뒤의 worktree HEAD 하나다. 판정 규칙은 [[Attempt-단계와-병합#capture 후보 판정]]에 따로 적었다. 요지: 엔진이 `add -A`와 고정 신원 commit으로 남은 변경을 HEAD 위에 commit하고(`gitops.Capture`), 남은 변경이 없으면 구현자가 직접 옮겨 둔 HEAD가 후보다. 충돌 표식이 남으면 충돌 round로 간다. "내용이 같다"는 commit 번호가 아니라 `sameContent`(`core/engine/task_git.go`)로 판정한다. 두 commit이 같거나 `Git.ChangedFiles(base, commit)`가 비면 같고, 조회가 실패하면 오류를 그대로 돌려준다. implement를 이어 가려고 통합 head를 병합한 commit은 번호만 base와 달라 후보로 받아들여지면 빈 diff가 검토까지 가므로 이 판정으로 걸러진다. 같은 `sameContent`가 `goalFixReview`(`core/engine/goal_review.go`)에서 지적을 모두 거절한 수정 제출에 reviewer packet의 `UnchangedFix` 안내를 싣는 기준이다. 구현자가 만든 개발 보조물(`save_skill`·`save_tool`)은 `core/engine/asset_*.go`가 얼려 두었다가 리뷰 통과 뒤 한 번만 게시한다.
 4. **review.** `reviewRound`가 먼저 Task `checks`와 base/candidate 회귀 검사(`runCandidateChecks`, 구현자가 `submit`의 `adjacent`에 `2a` 규칙으로 선언한 검사를 base와 candidate에서 한 쌍으로 돌린다)를 후보에서 실행한다. gate 정의가 없어도 돈다. 실패하면 reviewer 없이 `gate_failed`다. 통과하면 새 대화의 `reviewer`가 base..candidate를 읽기 전용으로 판정한다(`submit_review`). `changes_requested`면 `review_rejected`로 같은 implementer 대화에 findings를 붙인 수정 round를 돈다. 검토 범위(allowed 경로와 바뀐 파일) 안 파일의 지적은 minor일 수 없고 `submit_review`가 범위 안 minor를 거부하므로, 작은 결함도 이 수정 round에서 고친다 → [[검토-범위와-minor-지적]].
 5. **gate.** review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다(`roundGate`). 정의 파일이 없으면 건너뛴다(통과가 아니다). 실패는 같은 대화의 수정 round로 가고 `limits.max_fix_rounds`에 닿으면 소진 실패다. 이유는 [[Gate와-검사]].
 6. **merge.** `mergeLocked`가 엔진 전역 `mergeMu` 아래에서 최대 4번 `publishDirect`를 시도한다. 각 시도는 fetch → 병합 대상 head 계산 → 필요하면 `integrationCandidate`(base와 head가 다르면 병합하고 병합 tree gate `mergedGate`를 다시 돌림, 리뷰는 다시 하지 않음) → `publishMerge`다. `merge_validated{head, commit}` 노트를 **push 전에** 남기고 non-force push하며, 결과를 저장한 뒤에만 done이다. push가 경쟁에서 지면 다시 시도하고 4번 다 지면 `merge_raced`다.
+
+## capture 후보 판정
+
+구현자는 `run` 도구로 `git commit`을 못 하지만(`TaskCommandPolicy`) 스크립트나 외부 바이너리 구현자는 worktree에서 직접 commit·reset·병합 마무리를 할 수 있다. 그래서 capture는 "엔진이 commit할 나머지"가 아니라 capture 뒤 worktree HEAD를 후보로 본다. 판정은 `captureCandidate`(`core/engine/stages.go`)가 `acceptCaptureHead`(`core/engine/task_git.go`)로 한 곳에서 round와 상관없이 같은 순서로 한다.
+
+1. `captureCandidate`는 엔진이 round 시작 전에 끝낸 병합(`a.capturedHead`)이 있으면 그것을 후보로 받고 끝난다. 아니면 충돌 표식을 검사한 뒤 `Git.Capture`를 부른다. `ErrNothingToCommit`이면 `treeHead`가 돌려준 HEAD를 쓴다. `gitops.Capture` 자체는 이 때문에 바뀌지 않았다.
+2. HEAD가 attempt base를 포함하지 않으면(`IsAncestor`) 후보가 없다. 고아 commit이나 base보다 오래된 commit이다. capture run 결과에 `head`·`base`·`rejected: "head_without_base"`를 남기고 `gitops.ErrNothingToCommit`(`empty_candidate`)로 끝난다.
+3. 앞 후보(`a.candidate`, 없으면 빈 값)가 없고 HEAD 내용이 base와 같으면 1라운드 무변경 규칙이다. 개발 보조물이 있거나(`a.assetDigest`) 승인된 무변경 Goal fix(`unchangedGoalFix`)면 받고 아니면 `empty_candidate`다.
+4. 그 밖에는 `a.candidate = HEAD`이고 결과는 `candidate_commit`이다. HEAD 내용이 앞 후보(없으면 base)와 같으면 `unchanged: true`가 붙는다. 이 값은 "후보 내용이 앞 후보와 같다"는 뜻이라, 엔진이 만든 revert commit에서 시작한 무수정 capture나 구현자가 마무리한 충돌 병합 commit에는 붙지 않는다. `unchanged`를 읽는 병합 tree round의 건너뜀(`unchangedMergedCapture`)은 후보 id가 앞 후보와 같을 때만 쓰므로 동작은 같다.
+
+후보 없음은 빈 값으로만 나타내고 base id로 바꿔 적지 않는다. 수정 round에서 구현자가 base로 되돌려 base commit 자체가 후보가 될 수 있어서다(앞 후보 내용은 착륙하지 않고 리뷰가 판단한다). `a.candidate`는 모든 round의 run 행 `CandidateCommit`에 적히고 재시작이 마지막 run 행에서 되살리므로, 다음 round·재시작 뒤 재capture도 같은 앞 후보를 본다. 그 뒤 `capture`(`core/engine/capture_sync.go`)가 통합 head가 움직였으면 `finishCaptureSync`로 후보에 병합하는 흐름은 그대로다.
+
+### 충돌 표식은 base 기준으로 검사한다
+
+`checkConflictMarkers`(`core/engine/conflict_markers.go`)는 `StageFiles(worktree, a.base)`(`core/gitops/merge_head.go`)를 본다. `StageFiles`는 `add -A` 뒤 `diff --cached --name-only --no-renames --diff-filter=d -z <from>`이라 `from` 뒤로 commit된 파일과 안 된 파일이 모두 나온다. 그래서 구현자가 표식이 남은 병합을 commit으로 마무리하거나 표식을 commit해도 `conflict_unresolved` round가 된다. 기준이 늘 attempt base(충돌 round에서는 새 통합 head)이므로 돌려보낸 표식 commit을 다시 내거나 엔진이 재시작해도 같은 표식이 다시 잡힌다. 표식은 main에 착륙하지 않는다. `dropConflictMarkers`(abort 뒤 정리)만 `from`을 그 worktree HEAD로 줘 staged 변경만 본다. `StageFiles`는 `engine.Git` interface(`core/engine/git_contract.go`)의 일부라 가짜 Git(`core/engine/fake_git_test.go`)과 `cmd/theora/engine_host_slots_contract_test.go`의 `hostFinishGit`도 이 메서드를 구현한다.
+
+표식 round의 상태는 HEAD가 엔진이 둔 자리에 있다고 가정하지 않는다(`core/engine/conflict.go`).
+- `openConflict`는 앞 후보가 없으면 `PreviousCandidate`를 비워 둔다. 검사를 통과하지 않은 구현자 HEAD를 앞 후보 자리에 적지 않는다.
+- `continueConflictRound`는 `a.candidate`를 비우지 않고 `PreviousCandidate`로 둔다. 충돌 round의 run 행에도 앞 후보가 적힌다.
+- `moveConflictTree`는 표식 round(`conflict_unresolved`)를 엔진 병합 복구와 따로 본다. 병합이 열려 있거나 HEAD가 `next.Base`를 포함하면 그대로 두고, 아니면 `next.Base`를 병합하되 깨끗해도 `a.capturedHead`를 두지 않는다. 표식 round의 후보는 늘 일반 capture(표식 검사 포함)로만 정해진다. HEAD가 `PreviousCandidate`와 다를 때의 `adoptConflictCommit`(`core/engine/conflict_entry.go`, base와 앞 후보를 둘 다 포함해야 엔진이 끝낸 병합을 capture 없이 받음)과 병합 뒤 `a.capturedHead`는 충돌 round(`conflict`)에만 쓴다.
+- 충돌 round 한도 `maxConflictRounds`(2)는 그대로이고 표식 round도 그 수에 든다. 넘으면 attempt가 `merge_conflict`로 끝난다.
+
+테스트는 `core/engine/contract_capture_head_test.go`(전부 commit·일부 commit·reset 뒤 다시 씀·무변경·재시작·고아 HEAD·1라운드 commit)와 `core/engine/contract_conflict_test.go`가 가짜 Git 구현자 응답 안에서 worktree를 직접 움직여 확인한다. 실제 Git 쪽은 `core/gitops/contract_merge_transfer_test.go`의 `StageFiles` 기준 commit 검사다. 이 위키 작성 때 테스트를 실행해 보지는 않았다.
 
 ## 왜 이렇게 나뉘나
 

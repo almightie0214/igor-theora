@@ -15,7 +15,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 ## 실행 모델
 
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
-- [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, 수정 round, 병합 직렬화와 재시작 복구, Goal review.
+- [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, capture 후보 판정(구현자가 직접 commit·reset해도 후보는 worktree HEAD, 충돌 표식은 base 기준 검사), 수정 round, 병합 직렬화와 재시작 복구, Goal review.
 - [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 엔진이 선행을 담지 못한 attempt를 끝내고 다음 attempt를 prepare부터 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
 - [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델을 run을 열 때마다 현재 설정 사슬에서 실패 모델의 다음 항목으로 고르는 규칙, `ModelTurn`이 저장하는 실패 위치.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
@@ -61,6 +61,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 ## 찾기 쉬운 질문
 
 - Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
+- 구현자가 직접 `git commit`·`reset`하면 후보와 착륙 내용은 어떻게 정해지나 / `head_without_base`는 무엇인가 / commit된 충돌 표식은 잡히나? → [[Attempt-단계와-병합#capture 후보 판정]]
 - 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
 - 재시도된 attempt가 왜 다른 모델로 시작하나 / 계획의 모델이 거절될 때 설정을 고치면 반영되나? → [[다음-attempt-모델-선택]]
 - 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
