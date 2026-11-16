@@ -1,0 +1,56 @@
+---
+description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달됐는지를 Task 보드와 로그에 보이는 경로 — 전달 대기 입력 읽기, 전달 트랜잭션의 Inputs 기록, 보드 문구, 로그 묶음, 갱신 규칙
+---
+
+# Task 입력 표시
+
+`theora task tell`·대화방 답처럼 사람이 Task에 넣은 입력은 접수(저장)와 전달(실행이 읽음)이 따로 일어난다. 콘솔은 이 두 상태를 새로 고침 없이 보인다. 상태의 정본은 `task_inputs`이며(`core/store/schema.sql`, [[저장소-Store]]) 전달은 엔진이 하고, 이 기능은 **화면만** 바꾼다. 엔진이 입력을 전달하는 때와 순서, Task 재개 규칙(사용자 stop은 답으로 풀리지 않는다), 답 대기 기한, DB schema, CLI 출력 형식은 그대로다.
+
+## 왜 만들었나
+
+답을 넣었는데도 로그에 변화가 없고 보드가 계속 "답 대기"로 보이던 사례에서 나왔다. 원인은 하나였다: 화면은 `status`·`pause_reason`과 실행·이벤트만 읽었고 `task_inputs`의 전달 여부를 읽지 않았다. 열린 질문은 답이 접수되면 `human_questions`에서 빠지지만 옛 문구는 그것을 보지 않았다.
+
+## 읽는 경로
+
+- **전달 대기 입력.** `delivered_run`이 비어 있는 `task_inputs`다. `Store.PendingTaskInputsByTask`(`core/store/task_input_delivery.go`)가 모든 Task 몫을 한 쿼리로 읽되 본문은 싣지 않고(`TaskInputState`의 `Body` 비어 있음), `consoleTaskRows`(`cmd/theora/console_snapshot.go`)가 한 번 불러 모든 행에 `pending_inputs`(번호·종류·질문 번호·접수 시각, 번호 순)를 싣는다. 보드·목록·SSE 행이 이 행을 같이 쓴다. 대기가 없으면 빈 배열이다.
+- **상세만 본문을 더한다.** `consoleTask`(`cmd/theora/console_task.go`)가 `Store.TaskPendingInputs`로 그 Task의 전달 대기 입력을 본문과 함께 읽어 `pending_inputs`를 교체한다. Task 하나가 아니면 오류다. 본문 전문은 행마다 싣지 않아 snapshot 크기가 입력 본문에 비례하지 않는다.
+- `ReleaseTaskInputs`가 재시작으로 버려진 대화의 전달 표시를 지우면 그 입력은 다시 전달 대기로 보인다.
+
+## 전달을 이벤트에 남긴다
+
+전달된 입력을 알아보는 방법은 요청 본문 글이 아니라 **요청 이벤트에 남긴 `Inputs` 목록**이다. 본문의 `Items`·`Append`는 직전 요청과 달라진 대화 항목이라 압축 뒤에는 과거 입력이 다시 실려 전달 여부를 가릴 수 없고, 실시간 투영에는 본문이 아예 없다.
+
+- `Store.AppendTaskRequest`는 입력 번호를 받으면 같은 트랜잭션에서 `deliverRequestInputs`로 각 입력에 `delivered_run`을 채우고, 그 호출이 전달한 입력만(`TaskRequestInput`: 번호·종류·질문 번호, 번호 순) payload의 최상위 `Inputs`에 더한 뒤 `model_request` 이벤트를 쓴다. 전달 입력이 없으면 `Inputs`를 붙이지 않는다.
+- 요청 본문을 다시 읽는 곳은 모르는 최상위 키를 무시하므로 재조립·재시작 복구·압축 동작은 같다.
+- 실시간 투영 `Store.ScreenEvents`(`core/store/events.go`)는 `model_request`를 개수로 줄이면서 `Inputs`만 그대로 싣는다.
+- 이 기능 이전에 쓰인 요청 이벤트에는 `Inputs`가 없다. 소급 표시나 본문 판독 분기는 두지 않았다.
+- `task_inputs`에 이벤트 번호 열을 더하지 않은 이유: schema 변경과 기존 자료 이관이 필요하고, 전달 트랜잭션이 이벤트를 직접 쓰므로 이벤트 쪽에 남기면 충분하기 때문이다.
+
+## 화면에 보이는 모양
+
+- **보드 문구**(`taskHint`·`taskProgress`, `cmd/theora/console/views.js.d/16-board.js`). 행 자료만으로 정한다. `pending_inputs`가 있으면 가장 큰 번호 입력의 종류로 접두어를 만든다: `human_answer`면 "답 접수 · 전달 대기", `tell`이면 "지시 접수 · 전달 대기", 그 밖은 "입력 접수 · 전달 대기". 그 뒤에 기본 진행 문구를 " · "로 잇고 한쪽이 비면 남은 것만 쓴다. `done`은 빈 문구다. "답 대기"는 `paused`+`answer_wait`이면서 `human_questions`가 남아 있을 때만 쓴다. 질문이 모두 답 접수된 뒤에는 그 갈래를 건너뛰고 일시정지·시작 대기, 파일 대기 같은 나머지 갈래(순서 불변)로 간다.
+- **전달 전 로그.** Task 로그 맨 아래 "전달 대기" 묶음(`#log-pending-inputs`, `paintPendingInputs`, `cmd/theora/console/console.js.d/52-log.js`)에 입력마다 한 줄이 있다: 입력 번호·종류(사람 답이면 질문 번호)·접수 시각. 펼치면 본문이 `data-user` `<pre>`로 보인다. 전달 대기가 없으면 묶음이 없고, 새 실행 묶음은 이 묶음 앞에 삽입돼 묶음이 늘 맨 아래에 남는다. 원문 보기(`raw`)에서는 그리지 않는다.
+- **전달 뒤 로그.** `consoleRequestFields`(`cmd/theora/console_log_input.go`)가 `Inputs`가 있는 요청 이벤트를 label "입력", text "입력 59(사람 답) 전달 · 대화 N개"로 만들고 행에 `inputs`를 싣는다. 번호는 모두 적는다. HTTP 로그와 SSE가 모두 `consoleLogEvent`를 거쳐 같은 줄을 만든다. 캐시 갱신 요청(`Refresh`)은 입력 줄이 되지 않는다. 화면의 `appendModelEvent`는 `inputs`가 있는 요청 이벤트만 펼칠 수 있는 줄로 그리고(펼치면 요청 상세), 없으면 지금처럼 줄을 그리지 않는다. 로그 API 형식은 바꾸지 않았다.
+- 번역 키는 `core/lang/<언어>/board.json`·`log.json`에 네 언어로 있다("전달 대기", "입력 %s 전달 · 대화 %d개" 등).
+
+## 새로 고침 없이 갱신하는 규칙
+
+- `task_inputs` 변경은 store 변경 hook에서 표 이름 그대로 SSE `tables`까지 오며, Task 패널의 `panelTables.task`에 `task_inputs`가 들어 있다(`cmd/theora/console/console.js.d/70-screen.js`).
+- Task 상세 자료는 개요 탭뿐 아니라 로그 탭이 보일 때도 `refreshTask`로 새로 읽는다. 다른 상세 탭(Goal·결정)이 보이는 동안의 변경은 `state.taskDirty`로 미뤘다가, 탭을 옮길 때 `detailTab`(`cmd/theora/console/console.js.d/14-panels.js`)이 `task`와 `log` 양쪽에서 소비한다. 이 소비 조건이 `task`만이어서, 다른 탭에서 접수된 입력이 로그로 돌아와도 안 보이던 결함이 리뷰에서 지적돼 고쳐졌다.
+- 보드 행 병합(`paintPush`, `70-screen.js`)은 상세의 `pending_inputs`를 보존한다. 보드 투영은 본문 없는 메타데이터라, 그대로 덮어쓰면 로그를 다시 그릴 때 대기 줄 본문이 사라지고 낡은 번호가 되살아난다. 상세 목록을 교체하는 곳은 상세 API·`refreshTask`뿐이다.
+- 펼침·포커스·스크롤·`after` 이어 받기·새 로그 알림 수는 갱신해도 유지한다(대기 줄이 사라질 때 포커스가 그 줄에 있으면 로그 상자로 옮긴다).
+
+## 하지 않은 것
+
+- 요청 본문에서 "# Task input N" 머리줄을 찾는 방법(압축 후 재실림, 실시간 투영에 본문 없음, `cmd/theora`가 `core/agent`를 읽지 못함).
+- 로그 API가 입력 줄을 실행 줄 사이에 시각 순으로 끼우는 방법(실행별 `after` 이어 받기와 안 맞음).
+- 답을 받으면 `answer_wait`을 다른 사유로 바꾸는 방법(화면 문제를 상태 전이로 고치게 되고 재개 규칙을 건드림).
+- CLI `theora status`·`theora log` 출력 변경, 대화방·결정 화면·받은편지함 문구 변경. `theora log`는 요청 원문을 찍으므로 `Inputs`가 함께 찍힐 수는 있다.
+
+## 테스트
+
+- 서버·store: `core/store/task_input_delivery_test.go`(전달 대기 읽기·`Inputs` 기록), `core/store/contract_screen_queries_test.go`, `cmd/theora/screen_rows_contract_test.go`, `cmd/theora/console_project_data_contract_test.go`, `cmd/theora/console_log_join_contract_test.go`.
+- 브라우저: `cmd/theora/console/console_board_columns_test.mjs`(보드 문구), `cmd/theora/console/console_route_log_test.mjs`(전달 대기 묶음·펼침·갱신), `cmd/theora/console/console_human_question_test.mjs`.
+- 착륙 뒤 실제 프로젝트에서 일시정지 Task에 `theora task tell`을 보내 보는 운영 관찰은 계획이었고, 이 위키를 쓴 시점에 그 결과는 확인하지 못했다.
+
+관련: 콘솔 구조 [[콘솔]], 입력이 쌓이는 표 [[저장소-Store]], Task 상태 [[Task-생명주기]], 엔진의 전달 시점 [[Attempt-단계와-병합]].
