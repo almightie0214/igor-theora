@@ -102,7 +102,7 @@ function detailTab(tab) {
  $('detail-decisions').hidden=state.detailTab!=='decision';
  if(state.detailTab==='decision'){paintDecisionTab();loadDecisionTab();}
  if(state.detailTab==='goal')loadGoal();
- if(state.detailTab==='task' && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
+ if(['task','log'].includes(state.detailTab) && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
 }
 for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);};
 $('detail').querySelector('nav').addEventListener('keydown',event=>{

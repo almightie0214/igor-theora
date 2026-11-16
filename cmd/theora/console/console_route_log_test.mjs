@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {run,flush,move,$,Element,response,requests,row,rows,V,writes,storage,context,location,document,eventStream} from './console_dom_fixture.mjs';
+import {run,flush,move,$,Element,response,requests,row,rows,V,writes,storage,context,location,document,eventStream,apiOverrides} from './console_dom_fixture.mjs';
 
 async function checkLog() {
  const event=(seq,kind,extra={})=>({seq,kind,at:'2026-01-01T00:00:02Z',text:'event '+seq,...extra});
@@ -143,6 +143,9 @@ async function checkLog() {
  assert.equal($('log-pending-inputs'),null);assert.equal(document.activeElement===delivered,true);assert.equal(box.scrollTop,123);assert.equal(run('state.after'),72);assert.equal(run('state.logNew'),deliveredUnread);assert.equal(kept.getAttribute('aria-expanded'),'true');
  delivered.onkeydown({target:delivered,key:' ',preventDefault(){}});await flush();assert.equal(delivered.querySelector('pre').textContent,'request with delivered inputs');
  assert.ok(requests.some(p=>p.endsWith('&after=70')));assert.ok(requests.some(p=>p.endsWith('&event=72')));
+ await checkPendingInputOwnership(notify);
+ batch=[section(74,[event(73,'note',{more:true})])];await run('loadLog()');
+ await checkPendingInputTabReturn(notify);
  delete rows[0].pending_inputs;
  context.fetch=original;
  for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
@@ -150,5 +153,61 @@ async function checkLog() {
   if(kind==='tool_call'){root.innerHTML=V.eventChip({kind,label,tone:'error'});assert.ok(root.querySelector('.kind-error'));}
  }
  console.log('PASS log: nested headings/order/waiting/dedup, model metadata/duration/pending, call-ID and immediate pairing, error tone, ARIA Enter/Space, one selected body/diff/Markdown, address-change retry and cache, server heading model without model events, stream cursor only, stable sections/closed finishing and run-address focus');
+}
+async function checkPendingInputOwnership(notify) {
+ const inputs=[{id:81,kind:'human_answer',question:31,at:'2026-01-01T00:20:00Z',body:'full answer <tag>\ncontinued'},{id:82,kind:'tell',question:0,at:'2026-01-01T00:21:00Z',body:'full directive'}];
+ rows[0].pending_inputs=inputs;
+ const metadata={...rows[0],pending_inputs:inputs.map(({body,...input})=>input)};
+ await eventStream.handlers.rows({data:JSON.stringify({source:'A',tasks:[metadata]})});await notify();
+ const expand=async id=>{const line=$('log-pending-inputs')?.querySelector('[data-input="'+id+'"]');assert.ok(line,'pending input '+id+' disappeared');line.click();await flush();assert.equal(line.querySelector('pre').textContent,inputs.find(input=>input.id===id).body);assert.equal(line.querySelector('pre').getAttribute('data-user'),'');};
+ await expand(81);
+ const before=requests.filter(p=>p.startsWith('/api/task/')).length;
+ const foreign=async title=>{await eventStream.handlers.rows({data:JSON.stringify({source:'B',tasks:[{...rows[1],title}]})});await eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['tasks']})});await flush();};
+ await foreign('Beta changed while Alpha detail is open');
+ assert.equal(requests.filter(p=>p.startsWith('/api/task/')).length,before,'foreign rows must not fetch the current Task detail');
+ const rawRoundTrip=async()=>{$('raw').click();await flush();assert.equal($('detail-log').textContent,'raw A');$('raw').click();await flush();};
+ await rawRoundTrip();
+ assert.equal($('log-pending-inputs').querySelectorAll('.event').length,2,'body-free board metadata erased detailed inputs');
+ await expand(81);await expand(82);
+ rows[0].pending_inputs=[];await notify();assert.equal($('log-pending-inputs'),null);
+ // A's board still contains the old numbers: another source's redraw must not resurrect them.
+ await foreign('Beta changed after Alpha delivery');await rawRoundTrip();
+ assert.equal($('log-pending-inputs'),null,'stale board metadata resurrected delivered input numbers');
+ console.log('PASS pending input ownership: foreign SSE rows, raw round-trip, full bodies and no delivered-number resurrection');
+}
+async function checkPendingInputTabReturn(notify) {
+ apiOverrides.set('/api/decisions',{project:'A',rows:[],total:0,page:1,goal_options:[]});
+ const tab=name=>document.querySelector('[data-detail-tab="'+name+'"]');
+ const taskReads=()=>requests.filter(path=>path.startsWith('/api/task/')).length;
+ const logReads=()=>requests.filter(path=>path.startsWith('/api/log/')).length;
+ const box=$('detail-log'),kept=box.querySelector('.event[role="button"]');
+ if(kept.getAttribute('aria-expanded')!=='true'){kept.click();await flush();}
+ for(const [i,name] of ['goal','decision'].entries()) {
+  const input={id:91+i,kind:'tell',question:0,at:'2026-01-01T00:30:00Z',body:'received while viewing '+name};
+  tab(name).click();await flush();
+  box.scrollTop=123;
+  const before=taskReads(),logs=logReads(),after=run('state.after'),unread=run('state.logNew');
+  rows[0].pending_inputs=[input];await notify();
+  assert.equal(taskReads(),before,'hidden Task data should remain deferred on '+name);
+  assert.equal($('log-pending-inputs'),null);
+  tab('log').click();await flush();
+  const line=$('log-pending-inputs')?.querySelector('[data-input="'+input.id+'"]');
+  assert.ok(line,'return from '+name+' did not consume the pending Task change');
+  assert.equal(taskReads(),before+1);assert.equal(logReads(),logs);
+  assert.equal(box.scrollTop,123);assert.equal(run('state.after'),after);assert.equal(run('state.logNew'),unread+1);
+  assert.equal(box.querySelector('.event[role="button"]'),kept);assert.equal(kept.getAttribute('aria-expanded'),'true');
+  line.click();await flush();assert.equal(line.querySelector('pre').textContent,input.body);
+  const clean=taskReads();tab(name).click();await flush();tab('log').click();await flush();
+  assert.equal(taskReads(),clean,'clean log re-entry must not refetch the Task');
+  assert.equal($('log-pending-inputs').querySelector('[data-input="'+input.id+'"]'),line);
+  assert.equal(line.getAttribute('aria-expanded'),'true');
+  tab(name).click();await flush();rows[0].pending_inputs=[];await notify();
+  assert.equal(taskReads(),clean);assert.ok($('log-pending-inputs'));
+  tab('log').click();await flush();
+  assert.equal(taskReads(),clean+1);assert.equal($('log-pending-inputs'),null,'delivery while viewing '+name+' left stale waiting inputs');
+  assert.equal(box.scrollTop,123);assert.equal(run('state.after'),after);assert.equal(logReads(),logs);
+ }
+ apiOverrides.delete('/api/decisions');
+ console.log('PASS pending input tabs: Goal/decision deferred receipts and delivery, no extra notifications, clean return and log continuity');
 }
 await checkLog();

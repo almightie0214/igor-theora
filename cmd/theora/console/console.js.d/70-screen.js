@@ -104,7 +104,8 @@ function paintPush() {
  if(state.task) {
   const view=sourceViews.get(state.source), rows=mergeRows(view?.tasks,view?.graph_tasks);
   const row=rows.find(t=>t.goal===state.task.goal && t.id===state.task.id);
-  if(row)state.task={...state.task,...row,execution_control:view.execution};
+  // Only the detail read owns input bodies and delivery membership; board rows are metadata.
+  if(row)state.task={...state.task,...row,pending_inputs:state.task.pending_inputs,execution_control:view.execution};
   if($('detail-facts'))taskFacts(state.task);
  }
  if(state.goal) {
