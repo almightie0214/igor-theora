@@ -216,6 +216,10 @@ func skipWebElement(source, name string) string {
 				return ""
 			}
 			source = source[i:]
+			if !webRawClosing(source, current) {
+				source = source[2:]
+				continue
+			}
 		}
 		i := strings.IndexByte(source, '<')
 		if i < 0 {
@@ -235,6 +239,16 @@ func skipWebElement(source, name string) string {
 		}
 	}
 	return source
+}
+
+// In raw text, quotes and attributes on unrelated tag-like strings have no
+// meaning. Check the closing name and its delimiter before parsing a tag.
+func webRawClosing(source, name string) bool {
+	end := 2 + len(name)
+	if len(source) <= end || !strings.EqualFold(source[2:end], name) {
+		return false
+	}
+	return strings.ContainsRune(" \t\r\n\f/>", rune(source[end]))
 }
 
 func webLink(href string, base *url.URL) string {
