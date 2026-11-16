@@ -173,6 +173,7 @@ type Engine struct {
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex
+	web                     agent.WebFlight
 	cardRetry               map[string]time.Time
 	retryMu                 sync.Mutex
 	retryAt                 map[string]time.Time

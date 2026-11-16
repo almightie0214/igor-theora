@@ -132,6 +132,7 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 		spec.Logger.Warn("secret read deny unavailable", "error", err)
 		spec.OutsideReadOff = true
 	}
+	e.bindWebAccess(&spec, a)
 	spec.AssetHome, _ = config.HomeDir()
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""

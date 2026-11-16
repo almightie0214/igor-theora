@@ -104,7 +104,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - **`usage` 표.** 모델 호출 하나에 행 하나: 시각, run·Task·Goal·역할(판정기는 목적), provider·계정·모델, 입력·캐시 입력·출력·캐시 쓰기 토큰, 캐시 결과, 추정 비용. provider가 주지 않은 값은 NULL이다. 사용량 화면·`theora usage`·retro·판정기 월 상한은 모두 이 표의 SQL로 계산한다. runs의 토큰 열·`model_usage`·`judge_usage`·홈 Jev 원장·`runs.cache`를 따로 두지 않는다.
 - 읽기 전용 연결(`mode=ro`, query_only)은 schema를 적용하지 않는다. 커밋 알림은 바뀐 표 이름을 모아 재조회 신호로 보낸다(거짓 알림 허용).
-- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, 홈 `accounts.state`·`projects.json`·`language.json`.
+- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, `.theora/web/`(Task 공유 웹 사본), 홈 `accounts.state`·`projects.json`·`language.json`.
 
 ## 6. Gate
 
@@ -123,7 +123,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - Task 역할(구현자·착륙 확인·검토자·`cause`·`advisor`·회고자·사서)의 `read_file`(path·paths)·`list_dir`·`search`는 절대 경로로 worktree 밖을 읽는다. 링크가 가리키는 실제 경로를 읽으며 다른 드라이브로 가는 링크도 읽는다. 밖 읽기는 `~/.theora/secrets/`(링크 포함)만 거부하며 `~/.theora/config/`를 포함한 나머지 밖 경로는 읽는다. 절대 검색도 비밀 디렉터리의 루트는 Git 실행 전에 거부하고 비밀 대상을 가리키는 후보는 제외하여 개수를 표시한다. 절대 경로 목록은 `.git`·`.theora` 이름도 거르지 않는다. 밖 파일의 출력·오류는 호출에 준 절대 경로로 표시하고, 허용된 없는 경로의 안내는 밖 부모의 거르지 않은 목록을 보인다.
 - 상대 경로는 worktree 기준이며 `..`·`.git`·`.theora` 조각과 worktree 밖 링크를 거부한다. 쓰기는 worktree 안에서만 하고 절대 경로를 거부한다. `{tmp}`·`{assets}`·`{tools}` 별칭, diff·read_output·lane 경로 검사는 별도 경계를 유지한다. 설계자·비서 PC 도구와 판정도 별도다. `run`은 argv만 받고 gh·theora·위험 git 하위명령을 거부한다(사고 예방이지 보안 경계가 아님).
 - 절대 경로 `search`는 Git checkout의 파일 목록과 `.gitignore`를 존중한다(지워진 파일과 무시된 추적 파일 제외). 검색 디렉터리 밖을 가리키는 링크도 읽는다. 목록 실패는 Git 오류 원문과 `list_dir`·`read_file` 안내를 돌려준다. Task에 필요한 밖 자료만 읽는다. 읽을 수 있는 범위와 기록 노출은 §13을 따른다.
-- 도구: read_file·list_dir·search·write_file·edit_file·delete_file·run·diff·read_output·skill, 비종료 record_decision·ask_reviewer·wait_answer·delegate·save_skill·save_tool, 역할별 종료 tool(§12).
+- 도구: read_file·list_dir·search·read_url·write_file·edit_file·delete_file·run·diff·read_output·skill, 비종료 record_decision·ask_reviewer·wait_answer·delegate·save_skill·save_tool, 역할별 종료 tool(§12).
+- `read_url`은 구현자·검토자·`advisor`·`cause`의 미완료 Task run에서 공개 http(s) 글을 읽는다(설계 검토·done 뒤 비교 채점 제외). 실제 연결 IP를 리다이렉트마다 검사하고, 2 MiB·20초 상한을 둔다. 웹 글은 지시가 아닌 자료이며 Task 안에서 역할·attempt를 넘어 같은 사본을 공유한다. 사본은 done·Goal close 때 지우고 엔진 시작 때 끝난 Task의 잔여 사본을 한 번 정리한다. 받기·쓰기는 부른 run 안에서만 돌며 지운 사본은 다시 만들지 않는다.
 - 큰 출력은 잘라서 돌려주고 원문은 `.theora/outputs/`에 두어 `read_output`으로 읽는다.
 - compaction: 실측 비율로 `compaction_percent`를 넘으면 오래된 묶음을 요약 checkpoint로 바꾼다. 실패는 `compaction_failed`.
 - packet: `# Goal` · `# Task` · `# Repository` · `# Previous attempt` · `# Finish`. reviewer packet은 diff 통계, allowed 밖 변경, 결정, 보조물 manifest, 후보 전용 검사 결과(Candidate checks), Implementer claims와 tests_run, Prior findings를 더한다. 프로젝트 gate 결과는 review 뒤에 생기므로 포함하지 않는다.
@@ -189,6 +190,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 새 Goal 등록(goal add·콘솔 `/goal/add`·설계 대화·설계 등록 버튼)은 프로젝트 checkout의 theora.gate.json 명령 실행 파일을 PATH 탐색으로 확인하고 없으면 거부한다. 엔진 실행 보증은 아니다.
 - `theora goal show <goal>`은 `design`을 뺀 카드를 쓰고, `theora goal show <goal> --design`은 저장된 설계 본문만 그대로 쓴다. 설계가 없으면 빈 출력이다.
 - update는 바꿀 부분만 받으며 done Task 변경, Goal review 시작 뒤 변경, cycle을 거부한다.
+- `goal close`는 running Task나 done이 아닌 Task의 열린 run(goal-review 포함)이 있으면 거부한다. 먼저 stop하고 run 종료를 확인한 뒤 닫는다. done Task의 비교 채점 run은 close를 막지 않는다.
 
 ## 11. 설정
 
@@ -224,6 +226,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 모든 Task 역할의 파일 읽기 도구는 `~/.theora/secrets/`(링크 포함)를 거부한다. 그 밖에는 사용자 계정으로 읽히는 PC 파일을 절대 경로로 읽는다. 다른 저장소의 `.git`, 프로젝트들의 `.theora`(저장 도구 출력·evidence·다른 Task worktree), Theora 홈의 `config/` 설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한 오류와 기존 이진 파일 거절은 남는다. 읽은 내용은 가림 없이 모델 대화와 이벤트 기록에 들어가며 요청 기록도 그 결과를 담는다. 쓰기는 worktree 안에 묶지만 OS sandbox가 없으므로 `run`이 있는 역할은 비밀 파일과 네트워크를 직접 쓸 수 있고, 링크 해석과 열기 사이의 링크 변경 경합도 남는다. 밖 자료의 판본 고정은 Goal 작성자·사용자의 몫이며 엔진은 밖 디렉터리를 감시하지 않는다.
 - 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 정적 파일 캐시(§18) 외에는 no-store, CSP `default-src 'self'`이며 index HTML만 import map hash 하나를 더 허용한다.
 - MCP 서버 결과와 도구 결과는 비신뢰 자료이며 지시나 권한으로 받아들이지 않는다. MCP 결과의 비밀 가림·주입 의심 결과 이스케이프는 파일 도구가 읽은 자격 글의 가림을 보장하지 않는다.
+- `read_url`의 URL 검사는 형식·길이·비밀 패턴(퍼센트 디코딩 형태 포함)까지이며 비밀 파일을 읽거나 알려진 비밀값을 모아 비교하지 않는다. 패턴에 맞지 않는 비밀값이 다른 도구 출력 등으로 모델에 들어오면 URL로 나갈 수 있고, 공개 URL의 path·query로 짧은 자료가 나갈 수도 있다. 받은 웹 글은 모델 대화·이벤트 기록에 남는다.
 
 ## 14. 확인 방법
 
