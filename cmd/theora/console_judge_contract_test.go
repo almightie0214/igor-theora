@@ -842,7 +842,7 @@ func caseConsoleGoogleKey(t *testing.T) {
 	settings, err := consoleSettings(project)
 	designOK(t, err)
 	card := settings["judge"].(consoleRow)
-	if card["mode"] != "jev" || card["google_key"] != true {
+	if card["mode"] != "jev" || card["google_key"] != true || card["google_console_url"] != "https://aistudio.google.com/apikey" {
 		t.Fatal("independent Google key state", card)
 	}
 	checkConsoleGoogleDelete(t, h, project, original)

@@ -30,7 +30,7 @@ const judge=()=>$('judge-key');let keyInput=$('judge-key-input');
 assert.equal(judge().querySelector('.toggle-state'),null);assert.equal(keyInput.getAttribute('type'),'password');assert.equal(keyInput.getAttribute('autocomplete'),'off');assert.match(judge().textContent,/키 없음/);
 assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,true);
 const link=judge().querySelector('a');assert.equal(link.getAttribute('rel'),'noopener noreferrer');assert.equal(link.href,'https://typesafe.invalid/');assert.equal(link.getAttribute('target'),'_blank');
-box.innerHTML=V.judgeKeyCard({console_url:'https://typesafe.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,2);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+box.innerHTML=V.judgeKeyCard({console_url:'https://typesafe.invalid/?q='+hostile,google_console_url:'https://google-keys.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,2);assert.equal(box.querySelectorAll('a')[1].getAttribute('href'),'https://google-keys.invalid/?q='+hostile);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
 run('settingsStatus=400');keyInput.value='typesafe-refused';judge().querySelector('[data-action="judge-key"]').click();await flush();
 assert.match($('judge-key-error').textContent,/test refusal/);assert.equal(keyInput.value,'typesafe-refused');assert.equal(keyInput.getAttribute('aria-invalid'),'true');assert.equal($('google-key-error').textContent,'');
 run('settingsStatus=200');keyInput.value='test-secret';clearSent();judge().querySelector('[data-action="judge-key"]').click();await flush();assert.equal(keyInput.value,'');assert.deepEqual(sent()[0].body,{key:'test-secret'});
@@ -84,7 +84,7 @@ assert.equal($('judge-key-input')===pendingKey,false,'cancelled method fields ke
  assert.match(google().textContent,/Google API 키/);
  assert.equal($('google-key-input').getAttribute('type'),'password');assert.equal($('google-key-input').getAttribute('autocomplete'),'off');
  assert.match(google().querySelector('#google-key-note').textContent,/무료 등급.*Google.*제품 개선/);
- const studio=google().querySelector('a');assert.equal(studio.href,'https://aistudio.google.com/apikey');assert.equal(studio.getAttribute('rel'),'noopener noreferrer');
+ const studio=google().querySelector('a');assert.equal(studio.href,'https://google-keys.invalid/');assert.equal(studio.getAttribute('rel'),'noopener noreferrer');
  assert.ok(mode().querySelector('option[value="google"]'));assert.equal(mode().querySelector('option[value="google"]').textContent,'Google Decision');
  for(const value of ['local','chat','google','jev']){choose(value);assert.equal(visible(google()),true,'Google key hidden in '+value);}
  const submit=()=>google().querySelector('[data-action="judge-key"]'),cancel=()=>google().querySelector('[data-action="key-cancel"]');

@@ -45,7 +45,7 @@ export function judgeKeyCard(j={}) {
 export function judgeKeyStatus(j,service) {
  const google=service==='google',hasKey=google?j.google_key:j.key;
  const attrs=google?'data-service="google" data-name="'+esc(t('Google API 키'))+'" ':'';
- const url=google?'https://aistudio.google.com/apikey':j.console_url||'',link=google?t('Google AI Studio 키 발급'):t('TypeSafe 콘솔');
+ const url=(google?j.google_console_url:j.console_url)||'',link=google?t('Google AI Studio 키 발급'):t('TypeSafe 콘솔');
  return actionButton(t('키 삭제'),'judge-delete',attrs+(hasKey?'':'disabled'))+`<p role="status">${hasKey?t('키 있음'):t('키 없음')} · <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${link}</a></p>`;
 }
 export function judgeState(j) {

@@ -159,7 +159,7 @@ func consoleJudge(settings *config.Judge) (consoleRow, error) {
 			unused = append(unused, purpose)
 		}
 	}
-	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "monthly_usd_cap": settings.MonthlyUSDCap, "key": readJudgeKey(dir) != "", "google_key": readAPIKey(dir, googleAuthFile) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "ready": ready, "unused": unused}, nil
+	return consoleRow{"mode": mode, "provider": settings.Provider, "model": settings.Model, "url": settings.URL, "monthly_usd_cap": settings.MonthlyUSDCap, "key": readJudgeKey(dir) != "", "google_key": readAPIKey(dir, googleAuthFile) != "", "enabled": judgeEnabled(dir), "console_url": judgeConsoleHome, "google_console_url": "https://aistudio.google.com/apikey", "ready": ready, "unused": unused}, nil
 }
 
 // Keys are verified against their own service and never reach a response or an error.
