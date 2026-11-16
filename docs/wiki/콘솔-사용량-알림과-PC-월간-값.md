@@ -11,6 +11,7 @@ description: 어느 등록 프로젝트의 사용량 커밋이든 콘솔의 PC �
 - `judgeView`(`cmd/theora/judge_usage.go`)가 출처 board snapshot의 `judge` 행을 만든다. 모든 출처의 `judge` 행이 같은 PC 값을 싣는다.
 - 사용량 칸의 원천은 `judgeSpend`가 한 번에 읽는 `judgeSpending`(자기 DB의 `store.JudgeTotals`, Jev 설정이면 `jevMonth`의 PC 이번 달 금액과 읽기 성공 여부)이다. `judgePCMonth`가 이 값으로 `pc_month_cost`·`percent`·`cap`·`status`(`미확인`·`한도 도달`)를 채운다. CLI `theora usage`도 같은 행 모양을 쓴다.
 - `jevMonth`(`cmd/theora/jev_spend.go`)는 `projects.json`의 등록 프로젝트 DB를 읽기 전용으로 열어 이번 달 판정 `estimated_usd`를 더한다. 같은 물리 경로는 한 번만 센다. 엔진의 판정 허용 판단(`jevCall.admit`)은 이 알림 경로와 별개로 부를 때마다 `jevMonth`를 새로 읽는다.
+- `jevMonth`가 더하는 `estimated_usd`는 보고된 입력이 있는 요청 행에만 값이 있다(미보고 요청 행은 NULL, `uicheck`의 Jev 요청도 같은 프로젝트 DB에 행을 남겨 합계에 든다 → [[판정-사용량-요청-단위]]).
 - 판정이 아닌 사용량 행(모델 응답 등)은 `estimated_usd`가 없고 `JudgeTotals`·`JudgeMonthUSD`가 `kind='judge'`만 세므로 `judge` 행을 바꾸지 않는다.
 
 ## 알림이 닿는 범위
