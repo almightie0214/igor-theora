@@ -73,7 +73,12 @@ func (e *Engine) stopIdleTasks(ctx context.Context) error {
 
 // Only after the worker has joined its stage work; never change selection or generation here, because a start during shutdown belongs to the next job.
 func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) error {
-	if (!j.userStop && !j.prereqStop) || out.err != nil || (out.event.Failure != graph.Interrupted && out.event.Kind != graph.AnswerWaitExpired) {
+	// A prerequisite stop owns any unapplied failure, even one returned before
+	// cancellation. Empty events belong to a choice writer; successes stay final.
+	if out.err != nil || (out.event.Kind != graph.AttemptFailed && out.event.Kind != graph.AnswerWaitExpired) {
+		return nil
+	}
+	if !j.prereqStop && (!j.userStop || (out.event.Failure != graph.Interrupted && out.event.Kind != graph.AnswerWaitExpired)) {
 		return nil
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)

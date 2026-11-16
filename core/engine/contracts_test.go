@@ -152,6 +152,7 @@ func TestTaskStop(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"PrerequisiteStages", casePrerequisiteStages},
 		{"PrerequisiteLandingRace", casePrerequisiteLandingRace},
+		{"ReturnedPrerequisiteFailure", caseReturnedPrerequisiteFailure},
 		{"PrerequisitePrepare", casePrerequisitePrepare},
 		{"PrerequisiteStopSelection", casePrerequisiteStopSelection},
 		{"TaskStopStages", caseTaskStopStages},
