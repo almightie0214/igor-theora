@@ -303,12 +303,12 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 }
 
 // Number long-line chunks separately so every byte remains reachable across output pages.
-func numberedOutput(source, text string, offset, limit, budget int) (string, error) {
+func numberedOutput(source, text string, offset, limit, budget int, splitBudget ...int) (string, error) {
 	text = strings.ToValidUTF8(text, "\uFFFD")
 	if offset < 0 || limit < 0 || limit > 2000 {
 		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
 	}
-	lines, err := outputLines(source, text)
+	lines, err := outputLines(source, text, splitBudget...)
 	if err != nil {
 		return "", err
 	}
@@ -338,8 +338,12 @@ func numberedOutput(source, text string, offset, limit, budget int) (string, err
 	return fmt.Sprintf("%s: %d lines, showing %d-%d\n", source, len(lines), first, last) + body.String(), nil
 }
 
-func outputLines(source, text string) ([]string, error) {
-	room := toolOutputLimit - len(source) - 128
+func outputLines(source, text string, splitBudget ...int) ([]string, error) {
+	room := toolOutputLimit
+	if len(splitBudget) > 0 {
+		room = min(room, splitBudget[0])
+	}
+	room -= len(source) + 128
 	if room < utf8.UTFMax {
 		return nil, fmt.Errorf("output id is too long")
 	}

@@ -9,6 +9,9 @@ import (
 
 func specTools(s Spec) []codex.ToolSpec {
 	tools := toolSpecs(s.Role, s.AcceptsChoices)
+	if s.Web != nil {
+		tools = append(tools, readURLSchema())
+	}
 	if s.Role == "designer" && s.AnswerTask != nil {
 		tools = append(tools, taskAnswerSchema())
 	}
