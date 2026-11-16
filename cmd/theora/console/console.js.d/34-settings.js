@@ -87,7 +87,7 @@ function paintSettings(data,force=false) {
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
  const layout=V.settings({...data,limits:{...data.limits,run_idle_timeout:data.tools?.run_idle_timeout},roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
- if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
+ if(!force && settingsFormDirty(tab)){paintJudgeStatus(data.judge);accountQuotas();paintSettingsNav();return;}
  keepFocus($('content'),()=>{$('content').innerHTML=layout;});
  for(const id of ['judge-settings','judge-cap'])if($(id))$(id).dataset.revision=data.revision;
  rememberSettingsForm(tab);
@@ -104,6 +104,15 @@ function paintSettings(data,force=false) {
  loadJudgeModels();
  loadCache();
  loadMCP();
+}
+// Saved key availability is observable even while an independent form edit blocks replacement.
+function paintJudgeStatus(judge) {
+ if(!judge||!$('judge-state'))return;
+ $('judge-state').innerHTML=V.judgeState(judge);
+ for(const [id,service] of [['judge-key-status','typesafe'],['google-key-status','google']]){
+  const box=$(id);
+  if(box)keepFocus(box,()=>{box.innerHTML=V.judgeKeyStatus(judge,service);});
+ }
 }
 function bindRoleRows() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
