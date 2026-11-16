@@ -183,6 +183,7 @@ func (c *Conversation) MeasureInput(req codex.Request, tokens int) {
 }
 
 type Result struct {
+	BrowserServed  bool
 	Kind           string
 	Submit         *Submit
 	Review         *Review
