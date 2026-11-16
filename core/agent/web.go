@@ -219,11 +219,16 @@ func webOutput(args readURLArgs, entry webEntry, cache string) (string, error) {
 	}
 	tail := fmt.Sprintf("\nfetched: %s\ncache: %s\n", entry.FetchedAt.UTC().Format(time.RFC3339), cache)
 	head += "type: " + clipOutput(entry.Type, webHeaderLimit-len(head)-len(tail)-len("type: ")) + tail
-	body, err := numberedOutput(entry.Final, entry.Text, args.Offset, args.Limit, toolOutputLimit-len(head), toolOutputLimit-webHeaderLimit)
+	// JSON can expand a byte to six bytes. Keep even the worst-case chunk
+	// reachable, and pack whole chunks using their actual encoded size.
+	size := func(s string) int { return len(jsonString(s)) - 2 }
+	budget := toolOutputLimit - len(injectionHeader) - len("\n\"\"")
+	body, err := measuredNumberedOutput(entry.Final, entry.Text, args.Offset, args.Limit,
+		budget-size(head), size, budget/6-webHeaderLimit)
 	if err != nil {
 		return "", err
 	}
-	out := clipOutput(head+body, toolOutputLimit)
+	out := head + body
 	if InjectionPattern(out) {
 		out = escapedToolResult("read_url", out, toolOutputLimit)
 	}
