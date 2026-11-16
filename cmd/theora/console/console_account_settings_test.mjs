@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,role,openAccounts,installSettings} from './console_account_setup.mjs';
+import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,advance,role,openAccounts,installSettings} from './console_account_setup.mjs';
 import {document,run,flush,dispatch,move,V,mediaChange,eventStream} from './console_dom_fixture.mjs';
 
 await openAccounts();
@@ -75,6 +75,7 @@ assert.equal(run('settingsServer.judge.mode'),'jev');assert.equal(run('settingsS
 const pendingKey=$('judge-key-input');pendingKey.value='pending-key';choose('local');$('judge-url').value='bad';$('judge-model').value='unsaved';
 run('settingsStatus=400');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
 clearSent();judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+assert.equal($('judge-settings').querySelector('.model-error').textContent,'');assert.equal($('judge-settings').querySelector('[data-action="settings-retry"]'),null);assert.equal($('judge-settings').classList.contains('save-failed'),false);
 assert.equal(mode().value,'jev');assert.equal($('judge-key-input').value,'pending-key');await run('refresh(true)');await flush();
 assert.equal($('judge-key-input')===pendingKey,true,'cancelling the method discarded the independent key edit');
 judge().querySelector('[data-action="key-cancel"]').click();await run('refresh(true)');await flush();
@@ -357,7 +358,24 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.equal($('retrieval-url').value,'invalid');assert.equal(document.activeElement,button);assert.match($('retrieval-error').textContent,/test refusal/);
  run('settingsStatus=200');$('retrieval-url').value='http://localhost:11435';clearSent();retrieval().querySelector('[data-action="settings-retry"]').click();await flush();await save();
  assert.equal(sent()[0].body.url,'http://localhost:11435');assert.equal(run('settingsReplies.at(-1)'),200);
- $('google-key-input').value='independent-key';choose('local');$('judge-model').value='independent-judge';change('retrieval-method','decision');clearSent();cancel();await flush();
+ $('google-key-input').value='independent-key';choose('local');$('judge-model').value='independent-judge';
+ for(const phase of ['error','pending']){
+  const form=retrieval(),status=form.querySelector('[data-save="retrieval"]');
+  $('retrieval-url').value='invalid';run('settingsStatus='+ (phase==='error'?400:200));submit();
+  if(phase==='error'){
+   await save();assert.match($('retrieval-error').textContent,/test refusal/);assert.equal(form.classList.contains('save-failed'),true);assert.ok(form.querySelector('[data-action="settings-retry"]'));
+  }else{
+   await flush();assert.equal(status.getAttribute('aria-label'),'저장 중');assert.ok(status.innerHTML);
+  }
+  clearSent();cancel();await flush();
+  assert.equal(retrieval(),form,'cancel replaced the form');assert.equal($('retrieval-url').value,'http://localhost:11435');
+  assert.equal($('retrieval-error').textContent,'','cancel kept the discarded search error');assert.equal(form.querySelector('[data-action="settings-retry"]'),null);assert.equal(form.classList.contains('save-failed'),false);
+  assert.equal(status.innerHTML,'','cancel kept the discarded search progress');assert.equal(status.getAttribute('aria-label'),'');assert.equal(status.title,'');
+  assert.equal($('google-key-input').value,'independent-key');assert.equal($('judge-model').value,'independent-judge');
+  await advance();await save();assert.deepEqual(sent(),[],'cancelled search draft was sent later');
+  assert.equal(run('settingsServer.retrieval.url'),'http://localhost:11435');
+ }
+ run('settingsStatus=200');change('retrieval-method','decision');clearSent();cancel();await flush();
  assert.equal($('retrieval-method').value,'embedding');assert.equal($('retrieval-provider').value,'local');assert.equal($('retrieval-url').value,'http://localhost:11435');assert.deepEqual(sent(),[]);
  assert.equal($('google-key-input').value,'independent-key');assert.equal($('judge-model').value,'independent-judge');
  choose('jev');judge().querySelector('[data-action="judge-settings-save"]').click();await save();

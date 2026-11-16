@@ -160,7 +160,7 @@ function saveMark(kind,phase,error='',row=null) {
 }
 function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
-  const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
+  const kind=node.dataset.save, mark=state.saveMarks.get(kind)||{phase:'',error:''};
   const {phase,error}=mark, saving=phase==='pending'||phase==='saving';
   node.innerHTML=saving?V.icons.spinner:'';
   const label=saving?t('저장 중'):'';
