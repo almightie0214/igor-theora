@@ -36,6 +36,19 @@ type webPage struct {
 }
 
 func checkURL(raw string) (*url.URL, error) {
+	u, err := checkURLFormat(raw)
+	if err != nil {
+		return nil, err
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && privateWebIP(ip) {
+		return nil, fmt.Errorf("%w: non-public IP", errWebDenied)
+	}
+	u.Fragment, u.RawFragment = "", ""
+	return u, nil
+}
+
+// Browser URLs share syntax and secret checks; its proxy owns the IP policy.
+func checkURLFormat(raw string) (*url.URL, error) {
 	if len(raw) > 512 {
 		return nil, fmt.Errorf("%w: URL exceeds 512 bytes", errWebDenied)
 	}
@@ -60,10 +73,6 @@ func checkURL(raw string) (*url.URL, error) {
 			return nil, fmt.Errorf("%w: secret pattern in URL", errWebDenied)
 		}
 	}
-	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && privateWebIP(ip) {
-		return nil, fmt.Errorf("%w: non-public IP", errWebDenied)
-	}
-	u.Fragment, u.RawFragment = "", ""
 	return u, nil
 }
 

@@ -61,12 +61,6 @@ type MCPSession struct {
 	secrets     []string
 }
 
-func Run(ctx context.Context, spec Spec) (Result, error) {
-	return runMCP(ctx, spec, func(ctx context.Context, servers []MCPServer, scope MCPScope) (*MCPSession, []MCPServerStatus) {
-		return openMCPStarted(ctx, servers, scope, spec.StartMCPCommand)
-	})
-}
-
 func runMCP(ctx context.Context, spec Spec, open func(context.Context, []MCPServer, MCPScope) (*MCPSession, []MCPServerStatus)) (result Result, runErr error) {
 	statuses := spec.MCPInvalid
 	if spec.MCP == nil && len(spec.MCPServers) > 0 {

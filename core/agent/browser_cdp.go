@@ -46,6 +46,7 @@ type browserCDP struct {
 	next                uint64
 	pending             map[uint64]chan browserReply
 	events              []browserEvent
+	observe             func(browserEvent)
 	eventBytes, dropped int
 	ready               chan struct{}
 	err                 error
@@ -316,6 +317,10 @@ func (c *browserCDP) deliver(data []byte) error {
 	}
 	if r.Method == "" {
 		return errors.New("invalid CDP event")
+	}
+	if c.observe != nil {
+		c.observe(r.browserEvent)
+		return nil
 	}
 	size := len(r.Method) + len(r.Params) + len(r.SessionID)
 	c.events = append(c.events, r.browserEvent)

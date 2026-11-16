@@ -88,6 +88,7 @@ type Spec struct {
 	AnswerTask                                        func(context.Context, int64, string) (int64, error)
 	Assistant                                         *Assistant
 	Web                                               *WebAccess
+	Browser                                           *BrowserAccess
 	MCP                                               *MCPSession
 	MCPScope                                          MCPScope
 	MCPServers                                        []MCPServer

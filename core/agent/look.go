@@ -57,6 +57,9 @@ func lookArguments(raw string) (LookRequest, error) {
 }
 
 func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool, batchStats) {
+	if call.Name == "browser" {
+		return browserTool(ctx, spec, call)
+	}
 	if call.Name == "read_url" {
 		return readURLTool(ctx, spec, call.Arguments)
 	}
