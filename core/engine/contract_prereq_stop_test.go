@@ -82,6 +82,7 @@ func casePrerequisiteStages(t *testing.T) {
 			awaitAttempt(f, j)
 			f.tick()
 			assertPrerequisiteRestart(t, f, 2, graph.Pending)
+			awaitAttempt(f, j) // Collection has consumed the old job's done value.
 			after, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
 			designOK(t, err)
 			if before.Selected != after.Selected || before.Generation != after.Generation {

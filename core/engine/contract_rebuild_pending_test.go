@@ -59,6 +59,13 @@ func awaitHeld(f *fixture, id, stage string) {
 
 func awaitAttempt(f *fixture, j *job) {
 	t := f.t
+	if j == nil {
+		t.Fatal("attempt did not start")
+	}
+	// A synchronous tick can already have consumed this job's outcome.
+	if f.e.active[taskKey{j.task.GoalID, j.task.ID}] != j {
+		return
+	}
 	select {
 	case out := <-j.done:
 		j.done <- out
