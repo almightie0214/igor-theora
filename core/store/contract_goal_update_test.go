@@ -33,6 +33,9 @@ func TestGoalUpdate(t *testing.T) {
 		{"GoalPatchKeepsOmittedFields", checkGoalPatchKeepsOmittedFields},
 		{"GoalPatchKeepsStoredBrief", checkGoalPatchKeepsStoredBrief},
 		{"GoalPatchRefusals", checkGoalPatchRefusals},
+		{"RestartAttempt", checkRestartAttempt},
+		{"ExecutionPrerequisites", checkExecutionPrerequisites},
+		{"PrerequisiteStates", checkPrerequisiteStates},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -437,7 +440,7 @@ func checkGoalPatchRefusals(t *testing.T) {
 		{"drop type", `{"update":[{"id":"b","drop_deps":"a"}]}`, "json_type", "$.update[0].drop_deps"},
 		{"drop null", `{"update":[{"id":"b","drop_deps":null}]}`, "json_type", "$.update[0].drop_deps"},
 		{"add drop overlap", `{"update":[{"id":"b","add_deps":["a"],"drop_deps":["a"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
-		{"deps state", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]}],"update":[{"id":"a","add_deps":["c"]}]}`, "deps_changed", "$.update[0].add_deps"},
+		{"done deps", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]}],"update":[{"id":"a","add_deps":["c"]}]}`, "deps_changed", "$.update[0].add_deps"},
 		{"review deps", `{"update":[{"id":"goal-review","add_deps":["other/t"]}]}`, "deps_changed", "$.update[0].add_deps"},
 		{"missing cross", `{"update":[{"id":"b","add_deps":["other/t"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
 		{"missing local", `{"update":[{"id":"b","add_deps":["absent"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
@@ -452,7 +455,7 @@ func checkGoalPatchRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
 			ref := seedUpdateGoal(t, s)
-			if tc.name == "done" {
+			if tc.name == "done" || tc.name == "done deps" {
 				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
 			}

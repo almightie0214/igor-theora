@@ -103,6 +103,7 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 		return engine.Deps{}, nil, err
 	}
 	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider { return h.provider }, h.judge, h.checkGh)
+	deps.Embedder = h.embedder
 	h.setHostingReason(strings.ToLower(cfg.Project.Path), reason)
 	if err == nil {
 		err = attachTheoraRules(ctx, &deps)
@@ -259,7 +260,8 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 	deps = engine.Deps{
 		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
 		Judge:        judge, Hosting: hosting,
-		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
+		Embedder: liveEmbedder{dir: settingsDir(), settings: cfg.Retrieval},
+		Store:    s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
 		Screenshot: func(ctx context.Context, url, png string, width, height int) error {
 			browser := uicheckBrowser()

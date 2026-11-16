@@ -103,8 +103,9 @@ type ForwardedChat struct {
 
 type taskKey struct{ goal, task string }
 type outcome struct {
-	event graph.Event
-	err   error
+	event      graph.Event
+	err        error
+	prereqStop bool
 }
 type job struct {
 	state         *attemptState // read by collection only after the done channel
@@ -118,6 +119,7 @@ type job struct {
 	held          bool      // guarded by mu and the engine's stageMu
 	answerWaiting bool      // durable wait, guarded by mu and stageMu
 	userStop      bool      // set under stageMu and mu; scheduler reads under Engine.mu
+	prereqStop    bool      // same locking; selects only the final lifecycle writer
 }
 
 // Kept after close, until the worker opens its next run.
@@ -177,7 +179,8 @@ type Engine struct {
 	retroWake               time.Time // guarded by mu
 	retroCancel             context.CancelFunc
 	goalReview              *backgroundJob
-	curator                 *backgroundJob // one digest run outside the attempt slots
+	curator                 *backgroundJob            // one digest run outside the attempt slots
+	prerequisiteCommits     map[prerequisitePair]bool // immutable ancestry, guarded by mu
 	active                  map[taskKey]*job
 	touchWaits              map[string][]string // this tick's write-only observation, guarded by mu
 	switchHeld              []string            // this tick's deferred Tasks, guarded by mu

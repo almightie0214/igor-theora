@@ -25,6 +25,8 @@ import (
 )
 
 func caseConsoleJudgeKey(t *testing.T) {
+	t.Run("retrieval", caseConsoleRetrieval)
+	t.Run("google key", caseConsoleGoogleKey)
 	t.Run("modes", caseConsoleJudgeModes)
 	t.Run("key_case", caseJudgeSettingsCase)
 	t.Run("monthly cap", caseJudgeCap)
@@ -128,12 +130,14 @@ func caseConsoleJudgeModes(t *testing.T) {
 	c.wakeEngine = func(string, string) {}
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"typesafe","model":"custom","url":"http://localhost:9","usd_per_million_input":0.7,"monthly_usd_cap":3}}`)
 	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"good-key"}`)
+	writeTestFile(t, settingsFileIn(googleAuthFile), `{"api_key":"google-good-key"}`)
 	for _, row := range []struct {
 		mode, provider, model, url string
 		unused                     int
 	}{
 		{"local", "typesafe", "laya", "http://127.0.0.1:8000/v1/systemone", 3},
 		{"chat", "codex", "cheap", "", 6},
+		{"google", "google", "gemini-decision-1", "", 3},
 		{"jev", "typesafe", "jev-preview", "", 0},
 	} {
 		t.Run(row.mode, func(t *testing.T) {
@@ -328,6 +332,7 @@ func checkJudgeSettingsRejected(t *testing.T, h http.Handler, project string) {
 		{"mode": "chat", "provider": "unknown", "model": "cheap"},
 		{"mode": "chat", "provider": "codex", "model": " "},
 		{"mode": "chat", "provider": "typesafe", "model": "cheap"},
+		{"mode": "chat", "provider": "google", "model": "cheap"},
 	} {
 		body["revision"] = settings["revision"]
 		r := consolePost(h, "/judge/settings", string(mustJSON(t, body)))
@@ -772,6 +777,100 @@ func checkChildNotice(t *testing.T, notices <-chan []string, want string) {
 		}
 	case <-contractContext(t).Done():
 		t.Fatal("missing state change", want)
+	}
+}
+
+func caseLocalJudgeKey(t *testing.T) {
+	testHome(t)
+	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"never-send-this-key"}`)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") != "" {
+			t.Error("TypeSafe key sent to local server")
+		}
+		fmt.Fprint(w, `{"answers":{"q":{"noul":0.3}},"usage":{"input_tokens":5}}`)
+	}))
+	defer srv.Close()
+	j := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "local-text", URL: srv.URL}}
+	answers, _, err := j.Nouls(contractContext(t), "s", []codex.JudgeQuestion{{ID: "q"}})
+	if err != nil || calls != 1 || answers["q"] != .3 {
+		t.Fatal(answers, calls, err)
+	}
+}
+
+func caseConsoleGoogleKey(t *testing.T) {
+	testHome(t)
+	project, _, c, h := writeConsole(t)
+	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"typesafe-retained"}`)
+	original := readFileString(t, settingsFileIn("typesafe-auth.json"))
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Method != "GET" || r.URL.Path != "/v1beta/models" || r.Header.Get("Authorization") != "" {
+			t.Error("invalid Google key verification request")
+		}
+		switch r.Header.Get("x-goog-api-key") {
+		case "google-good-key":
+		case "google-moved-key":
+			http.Redirect(w, r, "/landing", http.StatusFound)
+		default:
+			w.WriteHeader(403)
+			fmt.Fprint(w, "google-bad-key")
+		}
+	}))
+	defer server.Close()
+	c.googleModels = server.URL + "/v1beta/models"
+	path := settingsFileIn(googleAuthFile)
+	for _, key := range []string{"google-bad-key", "google-moved-key"} {
+		r := consolePost(h, "/judge/key", `{"service":"google","key":"`+key+`"}`)
+		if r.Code != 400 || strings.Contains(r.Body.String(), key) {
+			t.Fatal("unsafe or accepted rejected key", r.Code, r.Body)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("rejected key was saved", err)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatal("redirect followed", hits.Load())
+	}
+	if r := consolePost(h, "/judge/key", `{"service":"google","key":"google-good-key"}`); r.Code != 200 || strings.Contains(r.Body.String(), "google-good-key") {
+		t.Fatal("Google key save", r.Code, r.Body)
+	}
+	if readAPIKey(settingsDir(), googleAuthFile) != "google-good-key" {
+		t.Fatal("Google key missing")
+	}
+	settings, err := consoleSettings(project)
+	designOK(t, err)
+	card := settings["judge"].(consoleRow)
+	if card["mode"] != "jev" || card["google_key"] != true || card["google_console_url"] != "https://aistudio.google.com/apikey" {
+		t.Fatal("independent Google key state", card)
+	}
+	checkConsoleGoogleDelete(t, h, project, original)
+}
+
+func checkConsoleGoogleDelete(t *testing.T, h http.Handler, project, original string) {
+	path := settingsFileIn(googleAuthFile)
+	for _, body := range []string{`{"service":"unknown"}`, `{"service":"google","enabled":true}`} {
+		if r := consolePost(h, "/judge/delete", body); r.Code != 400 {
+			t.Fatal("invalid deletion", r.Code, r.Body)
+		}
+	}
+	for range 2 {
+		if r := consolePost(h, "/judge/delete", `{"service":"google"}`); r.Code != 200 {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("Google key not deleted", err)
+	}
+	if original != readFileString(t, settingsFileIn("typesafe-auth.json")) {
+		t.Fatal("Google deletion changed TypeSafe key")
+	}
+	settings, err := consoleSettings(project)
+	designOK(t, err)
+	if settings["judge"].(consoleRow)["google_key"] != false {
+		t.Fatal("deleted Google key still present")
 	}
 }
 

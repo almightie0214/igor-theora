@@ -20,6 +20,7 @@ type Config struct {
 	Tools     Tools      `json:"tools"`
 	Models    Models     `json:"models"`
 	Judge     *Judge     `json:"judge,omitempty"`
+	Retrieval *Retrieval `json:"retrieval,omitempty"`
 	Retro     Retro      `json:"retro"`
 	Assistant *Assistant `json:"assistant,omitempty"`
 	Cache     Cache      `json:"cache"`
@@ -113,11 +114,12 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 
 func Default(projectPath, roleContracts string) Config {
 	return Config{
-		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
-		Models:  Models{Shown: []string{}},
-		Judge:   &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap},
-		Retro:   Retro{Every: "1d", At: "09:00"},
-		Cache:   Cache{ChatMinutes: 10},
+		Project:   Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
+		Models:    Models{Shown: []string{}},
+		Judge:     &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap},
+		Retrieval: &Retrieval{Method: "decision"},
+		Retro:     Retro{Every: "1d", At: "09:00"},
+		Cache:     Cache{ChatMinutes: 10},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
 			MaxParallelTasks: 2, CompactionPercent: 50, MaxFixRounds: 2,
@@ -398,6 +400,9 @@ func (c Config) validate() error {
 		return err
 	}
 	if err := validateModelSettings(c); err != nil {
+		return err
+	}
+	if err := validateRetrieval(c.Retrieval); err != nil {
 		return err
 	}
 	if err := c.Retro.Validate(); err != nil {

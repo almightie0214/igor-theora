@@ -400,7 +400,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		return err
 	}
 	var missing bool
-	if task.Status == graph.Pending || task.Status == graph.Blocked || task.Status == graph.Paused {
+	if task.Status == graph.Pending || task.Status == graph.Blocked || task.Status == graph.Paused || task.Status == graph.ReadyStatus {
 		var err error
 		if missing, err = dependenciesMissing(ctx, tx, task.GoalID, task.ID); err != nil {
 			return err
@@ -409,6 +409,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	// A transition does not carry its source event, so ask graph.Next whether any applicable event produces this result and keep policy in graph.
 	events := []graph.Event{
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
+		{Kind: graph.DependenciesAdded, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
 		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
 		{Kind: graph.Reopen, AllDependenciesDone: !missing},

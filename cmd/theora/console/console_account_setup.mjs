@@ -137,7 +137,7 @@ async function installSettings(){run(`
  ]});
  const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2,compaction_percent:50,max_fix_rounds:2},cache:{chat_minutes:10},judge:{key:false,enabled:true,monthly_usd_cap:5,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],curator:[],retro:[],checker:[],librarian:[]},roles_inherited:{}};
+ const settingsServer={...accountSettings,revision:'r0',retrieval:{method:'decision'},limits:{max_parallel_tasks:2,compaction_percent:50,max_fix_rounds:2},cache:{chat_minutes:10},judge:{key:false,google_key:false,enabled:true,monthly_usd_cap:5,mode:'jev',provider:'typesafe',model:'jev-preview',url:'',console_url:'https://typesafe.invalid/',google_console_url:'https://google-keys.invalid/',ready:false,unused:['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],curator:[],retro:[],checker:[],librarian:[]},roles_inherited:{}};
  const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
  settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
@@ -145,8 +145,8 @@ async function installSettings(){run(`
  modelCatalog.claude.push({id:'retained',provider_tokens:0,context_tokens:0,listed:true,capability_lookup_failed:true});
  const settingsJudgeState=()=>{
   const j=settingsServer.judge;
-  j.ready=j.enabled&&(j.mode==='jev'?j.key:j.mode==='local'||settingsServer.accounts.some(a=>a.provider===j.provider&&a.connected));
-  j.unused=!j.ready?['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck']:j.mode==='jev'?[]:['assistant_review','assistant_detect','uicheck'];
+  j.ready=j.enabled&&(j.mode==='jev'?j.key:j.mode==='google'?j.google_key:j.mode==='local'||settingsServer.accounts.some(a=>a.provider===j.provider&&a.connected));
+  j.unused=['lessons','relevant_files','memory','assistant_review','assistant_detect','uicheck'].filter(p=>!j.ready||(['lessons','relevant_files','memory'].includes(p)?settingsServer.retrieval.method==='embedding':j.mode!=='jev'));
   return j;
  };
  fetch=async(path,options={})=>{
@@ -159,7 +159,7 @@ async function installSettings(){run(`
    }
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
    const body=JSON.parse(options.body),previous=settingsServer.revision;
-   const writesFile=['/settings/roles','/settings/models','/settings/retro','/settings/limits','/settings/cache','/settings/assistant','/settings/assistant/rule','/judge/settings','/judge/cap'].includes(url.pathname);
+   const writesFile=['/settings/roles','/settings/models','/settings/retro','/settings/limits','/settings/cache','/settings/assistant','/settings/assistant/rule','/judge/settings','/judge/cap','/retrieval/save'].includes(url.pathname);
    let status=settingsStatus;
    if(writesFile&&url.pathname!=='/settings/roles'&&body.revision!==undefined&&body.revision!==previous)status=409;
    if(status===200&&url.pathname==='/settings/cache'){settingsServer.cache={chat_minutes:body.chat_minutes};}
@@ -175,22 +175,27 @@ async function installSettings(){run(`
    if(status===200&&url.pathname==='/settings/limits'){const {revision,...limits}=body;settingsServer.limits={...settingsServer.limits,...limits};settingsServer.tools={...settingsServer.tools,run_idle_timeout:body.run_idle_timeout};}
    if(status===200&&url.pathname==='/settings/assistant'){const {revision,...assistant}=body;settingsServer.assistant={...settingsServer.assistant,...assistant};}
    if(status===200&&url.pathname==='/settings/assistant/rule'){const rules=settingsServer.assistant.rules;settingsServer.assistant.rules=body.op==='delete'?rules.filter(rule=>JSON.stringify(rule)!==JSON.stringify(body.rule)):[...rules,body.rule];}
+   if(status===200&&url.pathname==='/retrieval/save'){
+    if(body.revision!==previous)status=409;
+    else {const {revision,...retrieval}=body;settingsServer.retrieval={...retrieval,...(retrieval.provider==='gemini'&&!retrieval.model?{model:'gemini-embedding-001'}:{})};}
+   }
    if(status===200&&url.pathname==='/judge/cap'){
     if(body.revision!==settingsServer.revision)status=409;
     else settingsServer.judge.monthly_usd_cap=body.monthly_usd_cap;
    }
    if(status===200&&url.pathname==='/judge/settings'){
     if(body.revision!==settingsServer.revision)status=409;
-    else settingsServer.judge={...settingsServer.judge,mode:body.mode,provider:body.provider||'typesafe',model:body.model||'jev-preview',url:body.url||''};
+    else settingsServer.judge={...settingsServer.judge,mode:body.mode,provider:body.mode==='google'?'google':body.provider||'typesafe',model:body.mode==='google'?'gemini-decision-1':body.model||'jev-preview',url:body.url||''};
    }
+   if(status===200&&['/judge/key','/judge/delete'].includes(url.pathname))settingsServer.judge[body.service==='google'?'google_key':'key']=url.pathname==='/judge/key';
    if(status===200&&url.pathname==='/judge/enabled')settingsServer.judge.enabled=body.enabled;
    settingsReplies.push(status);if(status===200&&writesFile)settingsServer.revision='r'+(++settingsRevision);
    const revision=settingsServer.revision;
    if(status===200&&writesFile)settingsAfterWrite?.(url.pathname);
    const j=settingsJudgeState(),pair=writesFile&&(body.revision!==undefined||url.pathname==='/settings/roles')?{previous_revision:previous,revision}:{};
-   const value=url.pathname==='/settings/roles'?{...pair,snapshot_revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:['/judge/settings','/judge/cap'].includes(url.pathname)?{...pair,snapshot_revision:settingsServer.revision,judge:j}:url.pathname==='/judge/enabled'?{enabled:body.enabled}:url.pathname.startsWith('/settings/assistant')?{...pair,saved:true,warnings:[]}:['/settings/limits','/settings/cache'].includes(url.pathname)?{...body,...pair}:pair;
+   const value=url.pathname==='/settings/roles'?{...pair,snapshot_revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:['/judge/settings','/judge/cap','/retrieval/save'].includes(url.pathname)?{...pair,snapshot_revision:settingsServer.revision,judge:j,retrieval:settingsServer.retrieval}:url.pathname==='/judge/enabled'?{enabled:body.enabled}:url.pathname.startsWith('/settings/assistant')?{...pair,saved:true,warnings:[]}:['/settings/limits','/settings/cache'].includes(url.pathname)?{...body,...pair}:pair;
    const result=JSON.stringify(status===200?value:{error:url.pathname==='/settings/roles'?settingsRoleError:'test refusal'});
-   if(['/judge/settings','/judge/cap'].includes(url.pathname)&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
+   if(['/judge/settings','/judge/cap','/retrieval/save'].includes(url.pathname)&&status===200&&settingsJudgeReplyHold)await new Promise(resolve=>settingsJudgeReplyRelease=resolve);
    return {ok:status===200,status,text:async()=>result};
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);settingsJudgeState();const snapshot=JSON.parse(JSON.stringify(settingsServer));if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(snapshot);}

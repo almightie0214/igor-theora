@@ -8,10 +8,19 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// Embedder embeds queries before documents in a search, so cached documents can
+// be checked against the current model's query dimension. Snapshot providers
+// freeze the settings and credentials for both calls.
+type Embedder interface {
+	Ready() bool
+	Embed(context.Context, []string, bool) ([][]float32, codex.Usage, error)
+}
 
 type Deps struct {
 	Slots             Slots
@@ -27,6 +36,7 @@ type Deps struct {
 	Gate              Gate
 	Hosting           Hosting
 	Judge             Judge
+	Embedder          Embedder
 	Provider          agent.Provider
 	TaskChatDefaults  func(context.Context) (model, mode string, err error)
 	ChatKeepMinutes   func() int

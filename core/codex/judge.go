@@ -17,6 +17,7 @@ import (
 type Judge struct {
 	Model, Key, URL string
 	HTTP            *http.Client
+	Google          bool
 	Batch           func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, Usage, error)
 }
 
@@ -60,17 +61,12 @@ func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map
 func (j Judge) NoulsImages(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, Usage, error) {
 	answers := make(map[string]float64, len(qs))
 	usage := Usage{}
-	seen := map[string]bool{}
-	for _, q := range qs {
-		if q.ID == "" || seen[q.ID] {
-			return nil, usage, fmt.Errorf("judge question IDs must be nonempty and unique")
-		}
-		seen[q.ID] = true
+	batchSize := 40
+	if err := j.validateInput(state, images, qs); err != nil {
+		return nil, usage, err
 	}
-	for ref, image := range images {
-		if image.Format == "" || len(image.Data) == 0 {
-			return nil, usage, fmt.Errorf("judge image %q needs format and data", ref)
-		}
+	if j.Google {
+		batchSize = 1000
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -79,7 +75,7 @@ func (j Judge) NoulsImages(ctx context.Context, state any, images map[string]Jud
 	var firstErr error
 	slots := make(chan struct{}, 4)
 batches:
-	for start := 0; start < len(qs); start += 40 {
+	for start := 0; start < len(qs); start += batchSize {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -89,7 +85,7 @@ batches:
 			<-slots
 			break
 		}
-		batchQs := qs[start:min(start+40, len(qs))]
+		batchQs := qs[start:min(start+batchSize, len(qs))]
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -121,6 +117,27 @@ batches:
 	return answers, usage, nil
 }
 
+func (j Judge) validateInput(state any, images map[string]JudgeImage, qs []JudgeQuestion) error {
+	if j.Google {
+		if _, ok := state.(string); !ok || len(images) > 0 {
+			return fmt.Errorf("Google judge requires string input without images")
+		}
+	}
+	seen := map[string]bool{}
+	for _, q := range qs {
+		if q.ID == "" || seen[q.ID] {
+			return fmt.Errorf("judge question IDs must be nonempty and unique")
+		}
+		seen[q.ID] = true
+	}
+	for ref, image := range images {
+		if image.Format == "" || len(image.Data) == 0 {
+			return fmt.Errorf("judge image %q needs format and data", ref)
+		}
+	}
+	return nil
+}
+
 func (j Judge) noulBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, Usage, error) {
 	var values map[string]*float64
 	var usage Usage
@@ -131,6 +148,8 @@ func (j Judge) noulBatch(ctx context.Context, state any, images map[string]Judge
 		if err == nil && json.Unmarshal(data, &values) != nil {
 			err = j.responseError("invalid JSON", data)
 		}
+	} else if j.Google {
+		values, usage, data, err = j.googleBatch(ctx, state, qs)
 	} else {
 		values, usage, data, err = j.systemBatch(ctx, state, images, qs)
 	}
@@ -195,6 +214,9 @@ func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, erro
 	endpoint := j.URL
 	if endpoint == "" {
 		endpoint = "https://api.typesafe.ai/v1/systemone"
+		if j.Google {
+			endpoint = "https://generativelanguage.googleapis.com/v1beta/decisions"
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -205,13 +227,20 @@ func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, erro
 		req.Header.Set("TypeSafe-Danger-Zone-Images", "true")
 	}
 	if j.Key != "" {
-		req.Header.Set("Authorization", "Bearer "+j.Key)
+		if j.Google {
+			req.Header.Set("x-goog-api-key", j.Key)
+		} else {
+			req.Header.Set("Authorization", "Bearer "+j.Key)
+		}
 	}
 	client := j.HTTP
 	if client == nil {
 		client = http.DefaultClient
 	}
-	resp, err := client.Do(req)
+	// A redirect must never carry credentials to a different endpoint.
+	isolated := *client
+	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := isolated.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("judge request failed")
 	}

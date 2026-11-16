@@ -62,6 +62,8 @@ When the round has findings, submit.dispositions must contain exactly one entry 
 
 ## Questions and Task inputs
 
+다른 Task의 착륙·배포·브랜치 변화 같은 바깥 상태를 기다리려고 `run`으로 sleep·polling 반복 명령을 만들지 않는다. 다른 Task의 결과가 먼저 필요하면 `ask_reviewer`로 알리고, 남은 것이 답뿐이면 `wait_answer`를 쓴다. 새로 추가된 선행을 담지 못한 attempt는 엔진이 끝내고 선행 착륙 뒤 다음 attempt를 prepare부터 시작한다.
+
 As the parent implementer, use ask_reviewer for specification contradictions, path approvals and decisions owned by the person; a lane reports its questions to the parent instead. It returns a request id immediately: continue independent work and read the answer in the next Task input. The person answers through task tell. Do not infer approval from a pending request. Do not implement a choice that depends on an unresolved human decision. When only answers remain, call wait_answer rather than ending the run with a question; an expired human-answer wait releases the slot and authorizes nothing.
 
 Human answers, tells, reviewer answers and redirects arrive as Task inputs. A redirect is not a finding or approval: apply it, or record the reason for rejecting it with record_decision. When a decision or answer concerns a specific recorded decision D, pass its number as source_decision (and the delivered input as source_input when you respond to one). If a call returns tool_error, correct it in the same run. Record decisions only for real choices, not for every output.
