@@ -476,6 +476,7 @@ func checkAssistantEscapedRun(t *testing.T, l *loop) {
 
 func checkAssistantReview(t *testing.T) {
 	t.Parallel()
+	t.Run("pure insert edits", assistantReviewInsert)
 	t.Run("clean allow runs", assistantReviewCleanAllow)
 	t.Run("tainted send reviewed", assistantReviewTaintedSend)
 	t.Run("judge flags", assistantReviewFlags)
