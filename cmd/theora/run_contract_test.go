@@ -334,7 +334,7 @@ func checkJudgeKeyWrites(t *testing.T, f *judgeAvailabilityFixture, first, secon
 	checkJudgeTables(t, first, []any{"login"})
 	checkJudgeTables(t, second, []any{"login"})
 	checkJudgeCard(t, f, first, judgeScreenState{"chat", "codex", "after-error", "", "", "", true, true, true, 3})
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"good-key","extra":"ignored"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"good-key","extra":"ignored"}`)
 	secondCount = second.count.Load()
 	postJudgeSetting(t, first, "/judge/key", `{"key":"good-key"}`, 200, false)
 	second.noDirectChange(t, secondCount)
@@ -349,7 +349,7 @@ func checkJudgeKeyWrites(t *testing.T, f *judgeAvailabilityFixture, first, secon
 	secondCount = second.count.Load()
 	postJudgeSetting(t, first, "/judge/delete", `{}`, 200, false)
 	second.noDirectChange(t, secondCount)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":""}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":""}`)
 	secondCount = second.count.Load()
 	postJudgeSetting(t, first, "/judge/delete", `{}`, 200, false)
 	second.noDirectChange(t, secondCount)
@@ -381,7 +381,7 @@ func checkJudgeKeyWrites(t *testing.T, f *judgeAvailabilityFixture, first, secon
 }
 
 func checkJudgeKeyRotation(t *testing.T, f *judgeAvailabilityFixture, first, second *judgeScreenProbe, want judgeScreenState) {
-	judge := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview"}}
+	judge := liveJudge{dir: secretsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview"}}
 	revision := judge.Revision()
 	before := second.count.Load()
 	postJudgeSetting(t, first, "/judge/key", `{"key":"second-key"}`, 200, true)
@@ -390,13 +390,13 @@ func checkJudgeKeyRotation(t *testing.T, f *judgeAvailabilityFixture, first, sec
 	checkJudgeTables(t, second, []any{"login"})
 	checkJudgeCard(t, f, first, want)
 	checkJudgeCard(t, f, second, want)
-	if readJudgeKey(settingsDir()) != "second-key" || judge.Revision() == revision {
+	if readJudgeKey(secretsDir()) != "second-key" || judge.Revision() == revision {
 		t.Fatal("key rotation did not update the active identity")
 	}
 }
 
 func checkJudgeWriteFailures(t *testing.T, f *judgeAvailabilityFixture, first, second *judgeScreenProbe) {
-	key := settingsFileIn("typesafe-auth.json")
+	key := secretsFileIn("typesafe-auth.json")
 	designOK(t, os.Mkdir(key, 0700))
 	writeTestFile(t, filepath.Join(key, "block"), "unchanged")
 	for _, tc := range []struct{ path, body string }{{"/judge/key", `{"key":"good-key"}`}, {"/judge/delete", `{}`}} {

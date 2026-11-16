@@ -19,7 +19,7 @@ func caseConsoleMCPAddPreset(t *testing.T) {
 	if rows := mcpRows(t, h); len(rows) != 0 {
 		t.Fatal("missing file is not empty")
 	}
-	path := settingsFileIn("mcp.json")
+	path := secretsFileIn("mcp.json")
 	for _, body := range []string{`{"preset":"fetch"}`, `{"preset":"search"}`, `{"preset":"github","token":"saved-pat-unique"}`} {
 		out := consolePost(h, "/mcp/add", body)
 		if out.Code != 200 || strings.Contains(out.Body.String(), "saved-pat-unique") {
@@ -84,13 +84,13 @@ assert.match($('mcp-section').textContent,/definition, references, diagnostics, 
 assert.equal(run('settingsFormDirty("mcp")'),false,'the saved form must start clean');
 `)
 	runConsoleBrowser(t, dir, "mcp_direct_test.mjs", server.URL)
-	servers, invalid, err := config.LoadMCP(settingsFileIn("mcp.json"))
+	servers, invalid, err := config.LoadMCP(secretsFileIn("mcp.json"))
 	want := config.MCPServer{Command: []string{"runner", "--workspace", "{worktree}"}, Token: "direct-token-private", Tools: []string{"definition", "references", "diagnostics", "hover"}}
 	if err != nil || len(invalid) != 0 || !reflect.DeepEqual(servers["language"], want) {
 		t.Fatalf("direct add = %+v, invalid=%v, err=%v", servers, invalid, err)
 	}
 	out := consolePost(h, "/mcp/add", `{"name":"remote","url":"https://example.invalid/mcp","tools":"list  inspect"}`)
-	servers, invalid, err = config.LoadMCP(settingsFileIn("mcp.json"))
+	servers, invalid, err = config.LoadMCP(secretsFileIn("mcp.json"))
 	if out.Code != 200 || err != nil || len(invalid) != 0 || !reflect.DeepEqual(servers["remote"], config.MCPServer{URL: "https://example.invalid/mcp", Tools: []string{"list", "inspect"}}) {
 		t.Fatalf("direct URL add = %+v, status=%d, invalid=%v, err=%v", servers, out.Code, invalid, err)
 	}
@@ -119,7 +119,7 @@ func caseConsoleMCPDOM(t *testing.T) {
 func caseConsoleMCPDamaged(t *testing.T) {
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
-	path := settingsFileIn("mcp.json")
+	path := secretsFileIn("mcp.json")
 	for _, raw := range []string{`{"servers":{"good":{"command":["a"],"token":"saved-pat-unique"},"bad":{"url":"http://example.com","token":"saved-env-unique"}}}`, `{"servers":`} {
 		mcpFile(t, dir, raw)
 		for _, request := range [][2]string{{"/mcp/add", `{"preset":"fetch"}`}, {"/mcp/delete", `{"name":"good"}`}} {
@@ -174,10 +174,8 @@ func mcpBytes(t *testing.T, path string) []byte {
 }
 
 func mcpFile(t *testing.T, project, raw string) string {
-	path := settingsFileIn("mcp.json")
-	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := secretsFileIn("mcp.json")
+	writeTestFile(t, path, raw)
 	return path
 }
 

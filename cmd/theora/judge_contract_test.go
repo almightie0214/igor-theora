@@ -27,11 +27,11 @@ func caseRunJudgeFailsOpen(t *testing.T) {
 	testHome(t)
 	root := t.TempDir()
 	cfg := config.Default(root, filepath.Join(root, "roles"))
-	judge := liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge)}
+	judge := liveJudge{dir: secretsDir(), settings: judgeSettings(cfg.Judge)}
 	if judge.settings.Provider != "typesafe" || judge.settings.Model != "jev-preview" {
 		t.Fatalf("default judge: %+v", judge.settings)
 	}
-	name := settingsFileIn("typesafe-auth.json")
+	name := secretsFileIn("typesafe-auth.json")
 	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +94,9 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 		}{{"s", nil}, {map[string]string{"screen": "shot"}, images}} {
 			models, assets = nil, false
 			cfg.Judge = &config.Judge{Provider: "typesafe", Model: c.model}
-			judge := liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge)}
+			judge := liveJudge{dir: secretsDir(), settings: judgeSettings(cfg.Judge)}
 			judge.http = judgeTestHTTP(srv.URL)
-			writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
+			writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
 			answers, usage, err := judge.NoulsImages(contractContext(t), call.state, call.images, qs)
 			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || assets != (call.images != nil) || (c.ok && answers["q"] != 0.5) {
 				t.Fatalf("%s state=%v: models=%v assets=%v usage=%+v err=%v", c.model, call.state, models, assets, usage, err)
@@ -116,14 +116,14 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 }
 
 func checkJudgeToggle(t *testing.T, cfg config.Config, judge liveJudge, name string) {
-	toggle := filepath.Join(filepath.Dir(name), "judge.json")
+	toggle := settingsFileIn("judge.json")
 	for _, c := range []struct {
 		body string
 		want bool
 	}{{`{"enabled":false}`, false}, {`{}`, true}, {`not-json`, true}, {`{"enabled":true}`, true}} {
 		body, want := c.body, c.want
 		writeTestFile(t, toggle, body)
-		if judge.Ready() != want || judgeEnabled(settingsDir()) != want {
+		if judge.Ready() != want || judgeEnabled() != want {
 			t.Fatalf("toggle %s: ready=%v", body, judge.Ready())
 		}
 	}
@@ -131,7 +131,7 @@ func checkJudgeToggle(t *testing.T, cfg config.Config, judge liveJudge, name str
 		t.Fatal(err)
 	}
 	cfg.Judge = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: "http://127.0.0.1:8080/systemone"}
-	local := liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge)}
+	local := liveJudge{dir: secretsDir(), settings: judgeSettings(cfg.Judge)}
 	if !local.Ready() || judgeClient(local).Key != "" || judgeClient(local).Model != "jev-test" {
 		t.Fatal("local server without key")
 	}
@@ -590,7 +590,7 @@ func caseJudgeStoppedAvailability(t *testing.T) {
 			project, _, _, handler := writeConsole(t)
 			writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap-model"}}`)
 			now := time.Now()
-			writeProviderLogin(t, settingsFileIn("codex-auth.json"), "codex", "codex", now.Add(time.Hour), now)
+			writeProviderLogin(t, secretsFileIn("codex-auth.json"), "codex", "codex", now.Add(time.Hour), now)
 			until := ""
 			if row.until == "future" {
 				until = now.Add(time.Hour).UTC().Format(time.RFC3339)
@@ -626,7 +626,7 @@ func caseJudgeStoppedAvailability(t *testing.T) {
 			}
 			p := newFileProvider(project, quietLogger())
 			p.useStore(contractContext(t), quota)
-			judge := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
+			judge := liveJudge{dir: secretsDir(), settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
 			if judge.Ready() != row.ready {
 				t.Fatal("stopped view disagrees with actual initialization", judge.Ready())
 			}
@@ -694,15 +694,15 @@ func assertJudgeReadFailure(t *testing.T, f *judgeAvailabilityFixture) {
 func caseGoogleJudge(t *testing.T) {
 	testHome(t)
 	settings := &config.Judge{Provider: "google", Model: "gemini-decision-1", MonthlyUSDCap: .00001}
-	j := liveJudge{dir: settingsDir(), settings: settings}
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"typesafe-only"}`)
+	j := liveJudge{dir: secretsDir(), settings: settings}
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"typesafe-only"}`)
 	if j.Ready() {
 		t.Fatal("TypeSafe key enabled Google")
 	}
 	if _, _, err := j.Nouls(t.Context(), "state", []codex.JudgeQuestion{{ID: "q"}}); !errors.Is(err, engine.ErrJudgeOff) {
 		t.Fatal("keyless Google not off", err)
 	}
-	writeTestFile(t, settingsFileIn(googleAuthFile), `{"api_key":"google-secret"}`)
+	writeTestFile(t, secretsFileIn(googleAuthFile), `{"api_key":"google-secret"}`)
 	if !j.Ready() || !judgeClient(j).Google || judgeClient(j).Key != "google-secret" {
 		t.Fatal("Google not ready")
 	}
@@ -713,7 +713,7 @@ func caseGoogleJudge(t *testing.T) {
 	}
 	frozen, _ := j.Snapshot()
 	before := j.Revision()
-	writeTestFile(t, settingsFileIn(googleAuthFile), `{"api_key":"new-google-secret"}`)
+	writeTestFile(t, secretsFileIn(googleAuthFile), `{"api_key":"new-google-secret"}`)
 	if before == j.Revision() || frozen.(judgeSnapshot).client.Key != "google-secret" {
 		t.Fatal("key snapshot not stable")
 	}

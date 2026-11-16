@@ -100,7 +100,9 @@ func (u uicheck) command(ctx context.Context, a arguments, metadata gitMetadata)
 		if err != nil {
 			return u.skip(lines(), err.Error())
 		}
-		u.judge = liveJudge{dir: settingsDir(), settings: judgeSettings(cfg.Judge), http: u.judge.http, home: home, now: u.judge.now}
+		toggle := settingsFileIn("judge.json")
+		u.judge = liveJudge{dir: secretsDir(), settings: judgeSettings(cfg.Judge), http: u.judge.http, home: home, now: u.judge.now,
+			enabled: func() bool { return judgeEnabledFile(toggle) }}
 		if !u.judge.Supports("uicheck") {
 			return u.skip(lines(), "판정 방식이 화면 판정을 하지 않음")
 		}

@@ -13,7 +13,7 @@ func caseConsoleRetrieval(t *testing.T) {
 	project, _, c, h := writeConsole(t)
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"good-key"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"good-key"}`)
 	for _, row := range []struct {
 		body, field string
 		status      int

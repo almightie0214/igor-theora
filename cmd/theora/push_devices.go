@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -31,7 +30,7 @@ func (p *pushStore) status(origin, device string) (consoleRow, int, error) {
 	if _, err = p.data(); err != nil {
 		return pushError(err)
 	}
-	_, err = os.Stat(filepath.Join(p.home, "config", "push.json"))
+	_, err = os.Stat(p.configPath())
 	if os.IsNotExist(err) {
 		err = p.saveConfig(c)
 	}

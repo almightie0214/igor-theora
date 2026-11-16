@@ -40,7 +40,7 @@ func consoleQuotas(ctx context.Context, project string) ([]consoleRow, error) {
 	}
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
-	dir := settingsDir()
+	dir := secretsDir()
 	for _, provider := range accountProviders {
 		keys := readAccountOrder(dir, provider, nil)
 		// Retain the last observation for disconnected accounts, after live keys.
@@ -128,7 +128,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "max_fix_rounds": cfg.Limits.MaxFixRounds, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(settingsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "max_fix_rounds": cfg.Limits.MaxFixRounds, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
 }
 
 type consoleModelItem struct {
@@ -291,7 +291,7 @@ func consoleModelChoices(roles map[string][]config.Role, models config.Models, l
 }
 
 func consoleModelAuth(project, provider string) (*codex.Auth, string, error) {
-	dir := settingsDir()
+	dir := secretsDir()
 	keys := readAccountOrder(dir, provider, nil)
 	if len(keys) == 0 {
 		keys = []string{provider}

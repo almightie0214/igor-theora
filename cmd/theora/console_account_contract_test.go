@@ -21,7 +21,7 @@ func caseConsoleProviderDisconnectAccount(t *testing.T) {
 	first := consoleAccountFile(t, dir, "codex", "codex", "", "one")
 	second := consoleAccountFile(t, dir, "codex", "codex-2", "", "two")
 	other := consoleAccountFile(t, dir, "claude", "claude", "", "three")
-	path := settingsFileIn("accounts.json")
+	path := secretsFileIn("accounts.json")
 	writeTestFile(t, path, `{"codex":["codex-2","codex"],"claude":["claude"]}`)
 	files := map[string][]byte{}
 	for _, p := range []string{first, second, other, path} {
@@ -79,7 +79,7 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	writeTestFile(t, path, string(raw))
 	writeTestFile(t, profilesPath(dir), `{"codex-2":{"plan":"Pro","until":"2027-02-02T00:00:00Z","at":"2026-11-05T00:00:00Z"}}`)
 	consoleAccountFile(t, dir, "claude", "claude-3", "third@example.invalid", "third")
-	writeTestFile(t, settingsFileIn("accounts.json"), `{"codex":["codex-9","codex-2"]}`)
+	writeTestFile(t, secretsFileIn("accounts.json"), `{"codex":["codex-9","codex-2"]}`)
 	until := "2027-01-03T00:00:00Z"
 	state := accountsState{Accounts: map[string]accountState{"codex-2": {State: "active"}, "codex": {State: "exhausted", Until: until, Reason: "limit"}, "claude-3": {State: "rejected", Reason: "denied"}}}
 	if err := writeAccountState(filepath.Join(filepath.Dir(settingsDir()), "data", "accounts.state"), state); err != nil {
@@ -113,9 +113,9 @@ func caseHivePortalSessionTracked(t *testing.T) {
 	_, _, _, h := writeConsole(t)
 	for _, key := range []string{"hive", "hive-2"} {
 		_, n, _ := accountNumberFromKey("hive", key)
-		writeTestFile(t, filepath.Join(settingsDir(), accountFileName("hive", n, ".json")), `{"provider":"hive","api_key":"test-key-123456789012345"}`)
+		writeTestFile(t, filepath.Join(secretsDir(), accountFileName("hive", n, ".json")), `{"provider":"hive","api_key":"test-key-123456789012345"}`)
 	}
-	if err := writeConfigJSON(settingsDir(), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
+	if err := writeConfigJSON(secretsDir(), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
 		t.Fatal(err)
 	}
 	keys := map[string]bool{}
@@ -139,7 +139,7 @@ func caseClaudePortalSessionTracked(t *testing.T) {
 func checkKeyPortalTracked(t *testing.T, provider string) {
 	testHome(t)
 	project, _, _, h := writeConsole(t)
-	dir := settingsDir()
+	dir := secretsDir()
 	for _, n := range []int{1, 2} {
 		writeTestFile(t, filepath.Join(dir, accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
 	}
@@ -180,7 +180,7 @@ func consoleAccountFile(t *testing.T, dir, provider, key, email, id string) stri
 	if !ok {
 		t.Fatal(key)
 	}
-	path := settingsFileIn(accountFileName(provider, n, ".json"))
+	path := secretsFileIn(accountFileName(provider, n, ".json"))
 	body, _ := json.Marshal(consoleRow{"provider": provider, "account_id": id, "email": email, "access_token": "fake-access", "refresh_token": "fake-refresh", "expires_at": "2020-01-01T00:00:00Z", "user_agent": "claude-cli/2.1.292 (external, cli)"})
 	writeTestFile(t, path, string(body))
 	return path
@@ -211,7 +211,7 @@ func caseProviderSnapshots(t *testing.T) {
 	project, _, _, h := writeConsole(t)
 	shared := settingsDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
-	writeTestFile(t, filepath.Join(shared, "codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	writeTestFile(t, secretsFileIn("codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
 	writeTestFile(t, projectConfigPath(project), sharedOwnSettings(t, shared))
 	assertFileAbsent(t, filepath.Join(project, ".theora", "config", "codex-auth.json"))
 	out := httptest.NewRecorder()

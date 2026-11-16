@@ -41,9 +41,9 @@ func newJevFixture(t *testing.T) *jevFixture {
 	designOK(t, err)
 	f := &jevFixture{home: home, at: time.Date(2026, 6, 30, 23, 59, 0, 123, time.UTC)}
 	price := 1.0
-	f.judge = liveJudge{dir: settingsDir(), home: home, now: func() time.Time { return f.at },
+	f.judge = liveJudge{dir: secretsDir(), home: home, now: func() time.Time { return f.at },
 		settings: &config.Judge{Provider: "typesafe", Model: "jev-preview", USDPerMillionInput: &price, MonthlyUSDCap: 5}}
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test"}`)
+	writeTestFile(t, secretsFileIn("typesafe-auth.json"), `{"api_key":"test"}`)
 	f.judge.http = &http.Client{Transport: judgeTestTransport(func(r *http.Request) (*http.Response, error) {
 		f.calls.Add(1)
 		if f.wire != nil {

@@ -41,6 +41,7 @@ type liveJudge struct {
 	dir      string
 	settings *config.Judge
 	read     func() *config.Judge
+	enabled  func() bool
 	provider *fileProvider
 	http     *http.Client
 	home     string
@@ -68,7 +69,11 @@ func (j liveJudge) client() (codex.Judge, *config.Judge, bool, string) {
 	settings := j.current()
 	c := codex.Judge{Model: settings.Model, URL: settings.URL, HTTP: j.http}
 	key := ""
-	ready := judgeEnabled(j.dir)
+	enabled := j.enabled
+	if enabled == nil {
+		enabled = judgeEnabled
+	}
+	ready := enabled()
 	if settings.Provider == "typesafe" {
 		if settings.URL == "" {
 			c.Key = readJudgeKey(j.dir)
@@ -295,7 +300,7 @@ func judgeActive(ctx context.Context, dir string, settings *config.Judge) (bool,
 	if settings.Provider == "typesafe" || settings.Provider == "google" {
 		return (liveJudge{dir: dir, settings: settings}).Ready(), nil
 	}
-	if !judgeEnabled(dir) {
+	if !judgeEnabled() {
 		return false, nil
 	}
 	endpoint, err := readExecutionEndpoint()
@@ -373,8 +378,12 @@ func judgeEndpointReady(ctx context.Context, endpoint executionEndpoint, setting
 }
 
 // A missing or unreadable judge.json is on.
-func judgeEnabled(dir string) bool {
-	data, err := fileio.ReadFile(filepath.Join(dir, "judge.json"))
+func judgeEnabled() bool {
+	return judgeEnabledFile(settingsFileIn("judge.json"))
+}
+
+func judgeEnabledFile(path string) bool {
+	data, err := fileio.ReadFile(path)
 	var toggle struct {
 		Enabled *bool `json:"enabled"`
 	}

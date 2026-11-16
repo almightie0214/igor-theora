@@ -105,7 +105,7 @@ func caseLogoutAccountRemovesFileAndOrder(t *testing.T) {
 func accountProject(t *testing.T) (string, string) {
 	testHome(t)
 	project := t.TempDir()
-	dir := settingsDir()
+	dir := secretsDir()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -389,9 +389,7 @@ func storedAuthBody(provider, id, email string) string {
 
 func writeStoredAuth(t *testing.T, dir, name, provider, id, email string) string {
 	body := storedAuthBody(provider, id, email)
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(dir, name), body)
 	return body
 }
 
@@ -476,8 +474,8 @@ func checkReloginRefreshLock(t *testing.T) {
 func checkReloginHTTPSequence(t *testing.T) {
 	_, _, c, h := writeConsole(t)
 	c.wakeEngine = func(string, string) {}
-	writeStoredAuth(t, settingsDir(), "codex-auth.json", "codex", "one", "")
-	writeTestFile(t, filepath.Join(settingsDir(), "codex-auth-2.json"), `{"provider":"codex","api_key":"fixture-key"}`)
+	writeStoredAuth(t, secretsDir(), "codex-auth.json", "codex", "one", "")
+	writeTestFile(t, filepath.Join(secretsDir(), "codex-auth-2.json"), `{"provider":"codex","api_key":"fixture-key"}`)
 	for _, key := range []string{"missing", "claude", "codex-2", "../codex"} {
 		out := consolePost(h, "/provider/connect", string(mustJSON(t, consoleRow{"provider": "codex", "account": key})))
 		if out.Code != 400 {
@@ -514,7 +512,7 @@ func checkReloginHTTPSequence(t *testing.T) {
 		close(finish)
 		c.workWG.Wait()
 		checkLoginSnapshot(t, h, seq, false, failure)
-		assertStoredIdentity(t, settingsDir(), "codex-auth.json", "relogged")
+		assertStoredIdentity(t, secretsDir(), "codex-auth.json", "relogged")
 	}
 }
 
@@ -568,7 +566,7 @@ func caseCoralKey(t *testing.T) {
 			if r.Code != tc.want || strings.Contains(r.Body.String(), key) {
 				t.Fatal(r.Code, r.Body)
 			}
-			dir := settingsDir()
+			dir := secretsDir()
 			if tc.want != 200 {
 				if len(accountFiles(dir, "coral")) != 0 {
 					t.Fatal("rejected key saved")
@@ -593,7 +591,7 @@ func caseCoralKey(t *testing.T) {
 }
 
 func checkCoralKeySaved(t *testing.T, h http.Handler, project, body, key string) {
-	dir := settingsDir()
+	dir := secretsDir()
 	path := authPath("coral")
 	assertPrivateFile(t, path)
 	auth, err := codex.LoadAuth(path)
