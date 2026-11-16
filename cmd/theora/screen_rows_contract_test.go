@@ -340,7 +340,7 @@ func caseScreenBoardReuse(t *testing.T) {
 				judgeStore = ps
 			}
 			if tc.priorJudge {
-				designOK(t, s.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Purpose: "lessons", Provider: "typesafe", Input: 7}))
+				designOK(t, s.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Purpose: "lessons", Provider: "typesafe", Input: new(int64(7))}))
 			}
 			registry := consoleProjectSources(project)
 			signals := screenSignals(t.Context(), project)
@@ -366,7 +366,7 @@ func caseScreenBoardReuse(t *testing.T) {
 			}
 			if tc.judge {
 				usd := .25
-				designOK(t, judgeStore.AddJudgeCall(t.Context(), store.JudgeCall{At: now, Purpose: "lessons", Provider: "typesafe", Input: 13, EstimatedUSD: &usd}))
+				designOK(t, judgeStore.AddJudgeCall(t.Context(), store.JudgeCall{At: now, Purpose: "lessons", Provider: "typesafe", Input: new(int64(13)), EstimatedUSD: &usd}))
 			}
 			designOK(t, src.rebuild(t.Context(), tc.tables, nil))
 			want := before

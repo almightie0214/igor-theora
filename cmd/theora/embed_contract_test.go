@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -80,7 +81,7 @@ func searchEmbeddings(t *testing.T, e engine.Embedder) {
 			texts = []string{"task state"}
 		}
 		vectors, usage, err := e.Embed(contractContext(t), texts, query)
-		if err != nil || !reflect.DeepEqual(vectors, [][]float32{{1, 2, 3}}) || query && usage.Input != 7 {
+		if err != nil || !reflect.DeepEqual(vectors, [][]float32{{1, 2, 3}}) || query && codex.ReportedInput(usage) != 7 {
 			t.Fatalf("embedding query=%v vectors=%v usage=%+v err=%v", query, vectors, usage, err)
 		}
 	}
@@ -98,6 +99,11 @@ func caseEmbeddingCache(t *testing.T) {
 	}
 	if one.count() != 3 {
 		t.Fatal("documents were not reused or query was cached", one.count())
+	}
+	cached, _ := live.Snapshot()
+	_, usage, err := cached.Embed(contractContext(t), []string{"document"}, false)
+	if err != nil || len(usage) != 0 || one.count() != 3 {
+		t.Fatal("cached document invented a request", usage, err, one.count())
 	}
 	home, err := config.HomeDir()
 	designOK(t, err)

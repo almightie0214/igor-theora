@@ -60,7 +60,7 @@ func (e liveEmbedder) Ready() bool {
 	return frozen.Ready()
 }
 
-func (e liveEmbedder) Embed(ctx context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+func (e liveEmbedder) Embed(ctx context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
 	frozen, _ := e.Snapshot()
 	return frozen.Embed(ctx, texts, query)
 }
@@ -75,9 +75,9 @@ type embeddingSnapshot struct {
 
 func (e *embeddingSnapshot) Ready() bool { return e.ready }
 
-func (e *embeddingSnapshot) Embed(ctx context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+func (e *embeddingSnapshot) Embed(ctx context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
 	if !e.ready {
-		return nil, codex.Usage{}, errEmbedderOff
+		return nil, nil, errEmbedderOff
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -91,7 +91,7 @@ func (e *embeddingSnapshot) Embed(ctx context.Context, texts []string, query boo
 	return e.documents(ctx, texts)
 }
 
-func (e *embeddingSnapshot) documents(ctx context.Context, texts []string) ([][]float32, codex.Usage, error) {
+func (e *embeddingSnapshot) documents(ctx context.Context, texts []string) ([][]float32, []codex.RequestUsage, error) {
 	vectors := make([][]float32, len(texts))
 	var missing []string
 	var indexes []int
@@ -102,7 +102,7 @@ func (e *embeddingSnapshot) documents(ctx context.Context, texts []string) ([][]
 			indexes = append(indexes, i)
 		}
 	}
-	var usage codex.Usage
+	var usage []codex.RequestUsage
 	if len(missing) > 0 {
 		fresh, used, err := e.client.Embed(ctx, missing, false)
 		usage = used

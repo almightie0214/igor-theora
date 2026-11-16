@@ -87,6 +87,22 @@ type Usage struct {
 	Known                                                  UsageKnown
 }
 
+type RequestUsage struct {
+	Model  string
+	Usage  Usage
+	Failed bool
+}
+
+func ReportedInput(requests []RequestUsage) int {
+	var input int
+	for _, request := range requests {
+		if request.Usage.Known.Input {
+			input += request.Usage.Input
+		}
+	}
+	return input
+}
+
 // A false field means the producer did not observe that field.
 type UsageKnown struct {
 	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h bool

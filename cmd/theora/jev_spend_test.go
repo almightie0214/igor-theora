@@ -75,7 +75,7 @@ func jevResponse(tokens int) *http.Response {
 
 func (f *jevFixture) usage(t *testing.T, s *store.Store, tokens int64) {
 	usd := f.judge.settings.Cost(tokens)
-	designOK(t, s.AddJudgeCall(contractContext(t), store.JudgeCall{At: f.at, Purpose: "memory", Provider: "typesafe", Model: "jev-preview", Input: tokens, EstimatedUSD: &usd}))
+	designOK(t, s.AddJudgeCall(contractContext(t), store.JudgeCall{At: f.at, Purpose: "memory", Provider: "typesafe", Model: "jev-preview", Input: new(int64(tokens)), EstimatedUSD: &usd}))
 }
 
 func (f *jevFixture) month(t *testing.T) float64 {
@@ -84,7 +84,7 @@ func (f *jevFixture) month(t *testing.T) float64 {
 	return total
 }
 
-func (f *jevFixture) call(ctx context.Context) (codex.Usage, error) {
+func (f *jevFixture) call(ctx context.Context) ([]codex.RequestUsage, error) {
 	j, _ := f.judge.Snapshot()
 	_, usage, err := j.Nouls(ctx, "state", []codex.JudgeQuestion{{ID: "q"}})
 	return usage, err
@@ -100,7 +100,7 @@ func checkJevPC(t *testing.T) {
 	}
 	usage, err := f.call(contractContext(t))
 	designOK(t, err)
-	f.usage(t, f.projects[0], int64(usage.Input))
+	f.usage(t, f.projects[0], int64(codex.ReportedInput(usage)))
 	if got := f.month(t); got != 3.5 {
 		t.Fatal("registered projects and call", got)
 	}
@@ -221,7 +221,7 @@ func checkJevErrors(t *testing.T) {
 			usage, err := f.call(ctx)
 			if kind == "retry" {
 				designOK(t, err)
-				if f.calls.Load() != 2 || usage.Input != 2000000 {
+				if f.calls.Load() != 2 || codex.ReportedInput(usage) != 2000000 {
 					t.Fatal("retry usage lost", f.calls.Load(), usage)
 				}
 				return

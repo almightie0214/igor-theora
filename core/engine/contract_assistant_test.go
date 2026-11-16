@@ -211,7 +211,7 @@ type assistantReviewJudge struct {
 	score     float64
 }
 
-func (j *assistantReviewJudge) Nouls(ctx context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
+func (j *assistantReviewJudge) Nouls(ctx context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, []codex.RequestUsage, error) {
 	j.texts = append(j.texts, text)
 	if strings.HasPrefix(text, "# 사용자 요청") {
 		j.questions = append(j.questions, append([]codex.JudgeQuestion(nil), questions...))
