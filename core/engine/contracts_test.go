@@ -64,6 +64,7 @@ func TestTaskAttempt(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"HappyPathSingleTask", caseHappyPathSingleTask},
+		{"ImplementerHead", caseImplementerHead},
 		{"GateFailureTriggersFixRound", caseGateFailureTriggersFixRound},
 		{"ReviewRejectionThenPass", caseReviewRejectionThenPass},
 		{"RoundsExhaustedConsumeAttempt", caseRoundsExhaustedConsumeAttempt},

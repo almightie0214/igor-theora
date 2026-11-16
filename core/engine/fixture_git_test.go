@@ -48,17 +48,42 @@ func (f *fixture) fileAt(commit, path string) string {
 }
 
 func (f *fixture) resetHead(commit string) {
+	f.resetTree(f.dir, commit)
+}
+
+func (f *fixture) resetTree(path, commit string) {
 	g := f.git.(*fakeGit)
 	g.state.mu.Lock()
 	defer g.state.mu.Unlock()
 	record, ok := g.state.commits[commit]
 	if !ok {
-		f.t.Fatal("unknown reset commit")
+		f.t.Error("unknown reset commit")
+		return
 	}
-	if err := fakeWriteTree(f.dir, record.files); err != nil {
-		f.t.Fatal(err)
+	if err := fakeWriteTree(path, record.files); err != nil {
+		f.t.Error(err)
+		return
 	}
-	g.state.setHead(f.dir, commit)
+	g.state.setHead(path, commit)
+}
+
+func (f *fixture) orphanCommit(files map[string]string) string {
+	g := f.git.(*fakeGit)
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	tree := fakeClone(g.state.commits[f.base].files)
+	for name, body := range files {
+		tree[name] = []byte(body)
+	}
+	return g.state.commit(nil, tree, "orphan")
+}
+
+func (f *fixture) captureTree(path string) string {
+	id, err := f.git.Capture(f.ctx, path, gitops.Message{Summary: "Implementer commit", Task: "g1/t1", Attempt: 1, Round: 1})
+	if err != nil {
+		f.t.Error(err)
+	}
+	return id
 }
 
 func (f *fixture) remoteHead() string {

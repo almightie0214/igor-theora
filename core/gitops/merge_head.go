@@ -86,7 +86,10 @@ func (r *Repo) UpstreamLog(ctx context.Context, from, to string) ([]string, erro
 	return strings.Split(text, "\n"), nil
 }
 
-func (r *Repo) StageFiles(ctx context.Context, worktree string) ([]string, error) {
+func (r *Repo) StageFiles(ctx context.Context, worktree, from string) ([]string, error) {
+	if err := commitID(from); err != nil {
+		return nil, err
+	}
 	path, err := r.taskTree(ctx, worktree)
 	if err != nil {
 		return nil, err
@@ -94,7 +97,7 @@ func (r *Repo) StageFiles(ctx context.Context, worktree string) ([]string, error
 	if _, err := r.run(ctx, path, nil, nil, "add", "-A"); err != nil {
 		return nil, err
 	}
-	out, err := r.run(ctx, path, nil, nil, "diff", "--name-only", "--cached", "--no-renames", "--diff-filter=d", "-z")
+	out, err := r.run(ctx, path, nil, nil, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z", from)
 	return nulNames(out), err
 }
 

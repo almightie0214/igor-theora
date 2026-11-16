@@ -32,7 +32,11 @@ func conflictLines(content []byte) []int {
 
 // Abort can leave unrelated edits, including marker copies; discard only those changed paths, before salvage or carry.
 func (e *Engine) dropConflictMarkers(ctx context.Context, repo Git, worktree string) error {
-	files, err := repo.StageFiles(ctx, worktree)
+	head, err := repo.WorktreeHead(ctx, worktree)
+	if err != nil {
+		return err
+	}
+	files, err := repo.StageFiles(ctx, worktree, head)
 	if err != nil {
 		return err
 	}
@@ -56,7 +60,7 @@ func (e *Engine) checkConflictMarkers(ctx context.Context, a *attemptState) erro
 	if err != nil {
 		return err
 	}
-	files, err := repo.StageFiles(ctx, a.worktree)
+	files, err := repo.StageFiles(ctx, a.worktree, a.base)
 	if err != nil {
 		return err
 	}

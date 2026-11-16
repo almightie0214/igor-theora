@@ -215,27 +215,13 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
 	}
 	commit, err := e.deps.Git.Capture(ctx, a.worktree, gitops.Message{Summary: a.submit.Summary,
 		Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
-	if adopted, adoptErr := e.captureConflictHead(ctx, a, err); adopted || adoptErr != nil {
-		return adoptErr
-	}
 	if errors.Is(err, gitops.ErrNothingToCommit) {
-		if a.round == 1 && a.candidate == "" && a.assetDigest != "" {
-			commit, headErr := e.treeHead(ctx, a.worktree)
-			if headErr != nil {
-				return headErr
-			}
-			a.candidate = commit
-			a.result = map[string]any{"candidate_commit": commit, "unchanged": true}
-			return nil
-		}
-		return e.unchangedCapture(ctx, a, err)
+		commit, err = e.treeHead(ctx, a.worktree)
 	}
 	if err != nil {
 		return err
 	}
-	a.candidate = commit
-	a.result = map[string]string{"candidate_commit": commit}
-	return nil
+	return e.acceptCaptureHead(ctx, a, commit)
 }
 
 func (e *Engine) gateAbsent(ctx context.Context, commit string) (bool, error) {

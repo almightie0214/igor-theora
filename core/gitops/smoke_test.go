@@ -144,6 +144,7 @@ func TestMergeHead(t *testing.T) {
 	t.Run("GitMergeHeadReportsConflicts", checkGitMergeHeadReportsConflicts)
 	t.Run("MergeSameOlderAndConflict", checkMergeBoundaries)
 	t.Run("MixedConflictCapture", checkMixedConflictCapture)
+	t.Run("StageFilesFrom", checkStageFilesFrom)
 }
 
 // 자식 테스트 실행기는 운영 system 설정 대신 fixture 파일만 Git에 넘긴다.

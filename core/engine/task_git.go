@@ -1,6 +1,10 @@
 package engine
 
-import "context"
+import (
+	"context"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
+)
 
 func (e *Engine) sameContent(ctx context.Context, base, commit string) (bool, error) {
 	if base == commit {
@@ -13,35 +17,39 @@ func (e *Engine) sameContent(ctx context.Context, base, commit string) (bool, er
 	return len(files) == 0, nil
 }
 
-// An empty capture still names the candidate the round continues with.
-func (e *Engine) unchangedCapture(ctx context.Context, a *attemptState, empty error) error {
-	if a.round >= 2 && a.candidate != "" {
-		a.result = map[string]any{"candidate_commit": a.candidate, "unchanged": true}
-		return nil
-	}
-	if a.round != 1 {
-		return empty
-	}
-	head, err := e.treeHead(ctx, a.worktree)
+// Candidate identity follows the captured worktree, even when the implementer moved HEAD.
+func (e *Engine) acceptCaptureHead(ctx context.Context, a *attemptState, head string) error {
+	included, err := e.deps.Git.IsAncestor(ctx, a.base, head)
 	if err != nil {
 		return err
 	}
-	if a.candidate == "" {
-		same, err := e.sameContent(ctx, a.base, head)
+	if !included {
+		a.result = map[string]any{"head": head, "base": a.base, "rejected": "head_without_base"}
+		return gitops.ErrNothingToCommit
+	}
+	prior := a.candidate
+	ref := prior
+	if ref == "" {
+		ref = a.base
+	}
+	same, err := e.sameContent(ctx, ref, head)
+	if err != nil {
+		return err
+	}
+	if prior == "" && same && a.assetDigest == "" {
+		allowed, err := e.unchangedGoalFix(ctx, a)
 		if err != nil {
 			return err
 		}
-		if same {
-			allowed, err := e.unchangedGoalFix(ctx, a)
-			if err != nil {
-				return err
-			}
-			if !allowed {
-				return empty
-			}
+		if !allowed {
+			return gitops.ErrNothingToCommit
 		}
 	}
 	a.candidate = head
-	a.result = map[string]any{"candidate_commit": head, "unchanged": true}
+	result := map[string]any{"candidate_commit": head}
+	if same {
+		result["unchanged"] = true
+	}
+	a.result = result
 	return nil
 }

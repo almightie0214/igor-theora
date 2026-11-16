@@ -270,12 +270,15 @@ func (g hostFinishGit) Bind(context.Context, string) (engine.Git, error) { retur
 func (g hostFinishGit) SubmitTree(context.Context, string, string) (string, []string, error) {
 	return "candidate", nil, nil
 }
-func (g hostFinishGit) StageFiles(context.Context, string) ([]string, error) { return nil, nil }
+func (g hostFinishGit) StageFiles(context.Context, string, string) ([]string, error) { return nil, nil }
 func (g hostFinishGit) Capture(context.Context, string, gitops.Message) (string, error) {
 	return "candidate", nil
 }
 func (g hostFinishGit) DiffStat(context.Context, string, string) ([]byte, error) { return nil, nil }
-func (g hostFinishGit) ChangedFiles(context.Context, string, string) ([]string, error) {
-	return nil, nil
+func (g hostFinishGit) ChangedFiles(_ context.Context, from, to string) ([]string, error) {
+	if from == to {
+		return nil, nil
+	}
+	return []string{"low.txt"}, nil
 }
 func (g hostFinishGit) PushCommit(context.Context, string, string, string) error { return nil }

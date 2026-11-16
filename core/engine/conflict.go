@@ -100,12 +100,6 @@ func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string,
 	if previous == "" && a.conflictTree != nil {
 		previous = a.conflictTree.Next.PreviousCandidate
 	}
-	if previous == "" {
-		previous, err = e.treeHead(ctx, a.worktree)
-		if err != nil {
-			return err
-		}
-	}
 	next := &mergedNext{Kind: "conflict", Base: head, PreviousBase: a.base, PreviousCandidate: previous, Files: files, Commits: commits, Markers: markers}
 	kind := graph.MergeConflict
 	if len(markers) != 0 {
@@ -152,7 +146,7 @@ func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) 
 func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
 	a.keepReviewDispositions()
-	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
+	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.PreviousCandidate, tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = false
 	a.mergedTree = nil
@@ -186,23 +180,27 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	next := a.conflictTree.Next
-	if head != next.PreviousCandidate {
-		return e.adoptConflictCommit(ctx, a, repo, head, next)
-	}
-	if repo.PendingMerge(ctx, a.worktree) {
-		return nil
-	}
 	if next.Kind == "conflict_unresolved" {
+		if repo.PendingMerge(ctx, a.worktree) {
+			return nil
+		}
 		included, err := repo.IsAncestor(ctx, next.Base, head)
 		if err != nil || included {
 			return err
+		}
+	} else {
+		if head != next.PreviousCandidate {
+			return e.adoptConflictCommit(ctx, a, repo, head, next)
+		}
+		if repo.PendingMerge(ctx, a.worktree) {
+			return nil
 		}
 	}
 	files, err := repo.MergeHead(ctx, a.worktree, next.Base)
 	if err != nil {
 		return err
 	}
-	if len(files) == 0 {
+	if len(files) == 0 && next.Kind != "conflict_unresolved" {
 		a.capturedHead, err = e.treeHead(ctx, a.worktree)
 		if err != nil {
 			return err
@@ -216,13 +214,13 @@ func applyConflictNext(a *attemptState, run store.Run) error {
 	if next == nil {
 		return nil
 	}
-	if len(next.Base) != 40 || len(next.PreviousBase) != 40 || len(next.PreviousCandidate) != 40 || next.Candidate != "" {
+	if len(next.Base) != 40 || len(next.PreviousBase) != 40 || (len(next.PreviousCandidate) != 40 && !(next.Kind == "conflict_unresolved" && next.PreviousCandidate == "")) || next.Candidate != "" {
 		return fmt.Errorf("run %d invalid conflict continue", run.ID)
 	}
 	a.keepReviewDispositions()
 	a.conflictTree = &mergedTree{Next: *next, Round: run.Round}
 	a.mergedTree = nil
-	a.base, a.candidate, a.fromReview = next.Base, "", false
+	a.base, a.candidate, a.fromReview = next.Base, next.PreviousCandidate, false
 	a.mergedGateDue = false
 	return nil
 }

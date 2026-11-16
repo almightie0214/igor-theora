@@ -821,14 +821,18 @@ func (g *fakeGitBound) FastForwardTask(ctx context.Context, path, next, old stri
 	}
 	return g.state.checkout(path, next, old)
 }
-func (g *fakeGitBound) StageFiles(ctx context.Context, path string) ([]string, error) {
-	err := g.begin(ctx, "StageFiles", path)
+func (g *fakeGitBound) StageFiles(ctx context.Context, path, from string) ([]string, error) {
+	err := g.begin(ctx, "StageFiles", path, from)
 	defer g.state.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	base, ok := g.state.commits[from]
+	if !ok {
+		return nil, errors.New("unknown staged comparison commit")
+	}
 	files, err := fakeReadTree(path)
-	names := fakeChanges(g.state.commits[g.state.worktrees[path].head].files, files)
+	names := fakeChanges(base.files, files)
 	return slices.DeleteFunc(names, func(name string) bool { _, ok := files[name]; return !ok }), err
 }
 func (g *fakeGitBound) StagedData(ctx context.Context, path, name string) ([]byte, error) {

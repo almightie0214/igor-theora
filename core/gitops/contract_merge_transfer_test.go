@@ -12,6 +12,40 @@ import (
 	"testing"
 )
 
+func checkStageFilesFrom(t *testing.T) {
+	t.Parallel()
+	r, dir, _ := repository(t)
+	ctx := context.Background()
+	put(t, dir, "modified", "original\n")
+	put(t, dir, "deleted", "original\n")
+	gitTest(t, dir, "add", "-A")
+	gitTest(t, dir, "commit", "-qm", "stage comparison base")
+	from := gitTest(t, dir, "rev-parse", "HEAD")
+	path := taskTree(t, r, dir, from)
+	put(t, path, "committed", "committed change\n")
+	capture(t, r, path, 1)
+	put(t, path, "modified", "uncommitted change\n")
+	put(t, path, "untracked", "untracked change\n")
+	if err := os.Remove(filepath.Join(path, "deleted")); err != nil {
+		t.Fatal(err)
+	}
+	files, err := r.StageFiles(ctx, path, from)
+	if err != nil || !reflect.DeepEqual(files, []string{"committed", "modified", "untracked"}) {
+		t.Fatal("files changed since base", files, err)
+	}
+	for name, want := range map[string]string{"committed": "committed change\n", "modified": "uncommitted change\n", "untracked": "untracked change\n"} {
+		data, err := r.StagedData(ctx, path, name)
+		if err != nil || string(data) != want {
+			t.Fatal("staged worktree content", name, string(data), err)
+		}
+	}
+	for _, invalid := range []string{"", "HEAD", "--bad", strings.Repeat("0", len(from))} {
+		if files, err := r.StageFiles(ctx, path, invalid); err == nil || files != nil {
+			t.Fatal("invalid comparison commit accepted", invalid, files, err)
+		}
+	}
+}
+
 func checkMergeBoundaries(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
