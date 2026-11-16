@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -22,4 +23,7 @@ func (e *Engine) bindWebAccess(spec *agent.Spec, a *attemptState) {
 		return
 	}
 	spec.Web = &agent.WebAccess{Cache: dir, Flight: &e.web}
+	spec.Browser = &agent.BrowserAccess{Root: filepath.Join(e.deps.ProjectPath, ".theora", "browser"),
+		CommandServe: spec.Role == "implementer" || spec.Role == "reviewer"}
+	spec.Look = e.taskLook(dir, spec.RunID)
 }

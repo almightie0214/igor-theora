@@ -8,6 +8,8 @@ Use write_file to create or replace a file. Use edit_file when the old text occu
 
 The run tool accepts an argv array, not a shell command string. Commands execute in the worktree with the configured tools.run_idle_timeout (30 minutes by default) and return at most 64 KiB of combined stdout and stderr. Direct gh and theora calls and dangerous Git subcommands are refused with alternatives; the policy prevents accidents, not indirect execution through scripts or aliases. The engine owns capture, synchronization and publishing.
 
+개발 서버는 `browser`의 `serve` 동작에 `argv`를 주어 띄운다. argv에는 `{port}`가 있어야 하며 도구가 받은 포트로 치환해 worktree에서 실행한다. 반환된 origin을 `browser open`으로 연다. run마다 명령 serve는 하나이며 다시 부르면 앞 서버를 종료하고 포트 허용을 회수한 뒤 교체한다. 준비 실패는 서버 출력 끝을 담은 오류다. 일반 `run`으로 띄운 서버의 포트는 browser에 열리지 않는다.
+
 read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve stored tool output.
 
 record_decision accepts optional source_decision and source_input; ask_reviewer accepts optional source_decision. Write references as plain decimal numbers (`12`, not `D12`) and omit unused ones. A rejected reference returns tool_error: correct the call in the same run.

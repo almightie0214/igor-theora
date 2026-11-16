@@ -148,6 +148,9 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Provider = provider
 	spec.Logger = e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", lane.runID, "stage", a.stage)
 	spec.RunID = strconv.FormatInt(lane.runID, 10)
+	if spec.Look != nil {
+		spec.Look = e.taskLook(WebCacheDir(e.deps.ProjectPath, a.task.GoalID, a.task.ID), spec.RunID)
+	}
 	e.bindSkillSelection(&spec, a, lane.runID)
 	e.bindAssets(ctx, &spec, a, lane.runID)
 	e.bindDecision(&spec, a, lane.runID, true)
