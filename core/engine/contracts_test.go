@@ -286,10 +286,21 @@ func TestAssistantTurn(t *testing.T) {
 	})
 }
 
+func TestRetrievalRank(t *testing.T) {
+	t.Parallel()
+	checkInputs(t, []contractInput{
+		{"Decision", caseRetrievalDecision},
+		{"Embedding", caseRetrievalEmbedding},
+		{"EmbeddingFailure", caseRetrievalEmbeddingFailure},
+		{"InputError", caseRetrievalInputError},
+	})
+}
+
 func TestLessonSelection(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"LessonsPickByJudge", caseLessonsPickByJudge},
+		{"LessonsPickEmbedding", caseLessonsPickEmbedding},
 		{"LessonsPickFallback", caseLessonsPickFallback},
 		{"LessonsPickSnapshot", caseLessonsPickSnapshot},
 		{"SharedLessonsPick", caseSharedLessonsPick},
@@ -302,6 +313,7 @@ func TestRelevantFiles(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"RelevantFilesNamedFallback", caseRelevantFilesNamedFallback},
 		{"RelevantFilesUsageNote", caseRelevantFilesUsageNote},
+		{"RelevantRetrieval", caseRelevantRetrieval},
 	})
 }
 

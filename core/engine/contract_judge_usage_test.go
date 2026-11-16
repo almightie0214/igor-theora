@@ -88,7 +88,7 @@ func snapshotSelection(t *testing.T, f *fixture, a *attemptState, purpose string
 	switch purpose {
 	case "relevant_files":
 		note := relevantNote{}
-		_, err = f.e.relevantAnswers(f.ctx, a, []codex.JudgeQuestion{{ID: "file"}}, &note, f.clock.Now())
+		_, err = f.e.relevantScores(f.ctx, a, relevantPlan{judge: true, pool: []string{"file"}}, "", []codex.JudgeQuestion{{ID: "file"}}, nil, &note)
 		input = note.Input
 	case "lessons":
 		note := lessonsGiven{}

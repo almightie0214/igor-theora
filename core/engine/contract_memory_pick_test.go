@@ -13,10 +13,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 const memoryIndex = "- [Alpha](a.md) — alpha description\n- [Beta](b.md) — beta description\n- [Gamma](c.md) — gamma description\n"
+const embeddingMemoryIndex = memoryIndex + "- [Delta](d.md) — delta description\n"
+const embeddingMemoryRanked = embeddingMemoryIndex + "\n\n## Delta\ndelta description\nD-BODY\n\n## Gamma\ngamma description\nC-BODY\n\n## Alpha\nalpha description\nA-BODY"
 
 type memoryCase struct {
 	name, index, outcome, want                             string
@@ -24,6 +27,7 @@ type memoryCase struct {
 	given                                                  []string
 	err                                                    error
 	off, longBodies, longState, choice, missingFile, reset bool
+	embedding                                              bool
 }
 
 func TestMemoryPick(t *testing.T) {
@@ -48,6 +52,9 @@ func TestMemoryPick(t *testing.T) {
 		{name: "bounded state", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, longState: true},
 		{name: "question and answer", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, choice: true},
 		{name: "reset context", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, reset: true},
+		{name: "embedding", embedding: true, index: embeddingMemoryIndex, outcome: "ranked", want: embeddingMemoryRanked, given: []string{"d.md", "c.md", "a.md"}},
+		{name: "embedding judge off", embedding: true, off: true, index: embeddingMemoryIndex, outcome: "ranked", want: embeddingMemoryRanked, given: []string{"d.md", "c.md", "a.md"}},
+		{name: "embedding failure", embedding: true, index: embeddingMemoryIndex, outcome: "judge_error", want: embeddingMemoryIndex, err: errors.New("embedding unavailable")},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, fixtureBubble(func(t *testing.T) {
@@ -64,6 +71,7 @@ func runMemoryCase(t *testing.T, tc memoryCase) {
 	}
 	f.write(".theora/assistant/memory/MEMORY.md", tc.index)
 	f.write(".theora/assistant/memory/b.md", "beta description\nB-BODY")
+	f.write(".theora/assistant/memory/d.md", "delta description\nD-BODY")
 	a, c := "alpha description\nA-BODY", "gamma description\nC-BODY"
 	if tc.longBodies {
 		a, c = strings.Repeat("甲", 7000), strings.Repeat("丙", 7000)
@@ -83,6 +91,13 @@ func runMemoryCase(t *testing.T, tc memoryCase) {
 	if !tc.off {
 		f.e.deps.Judge = j
 	}
+	var embed *selectionEmbedder
+	if tc.embedding {
+		embed = &selectionEmbedder{err: tc.err, vectors: map[string][]float32{
+			"alpha description": {3, 4}, "beta description": {-1, 0}, "gamma description": {4, 3}, "delta description": {1, 0},
+		}}
+		f.e.deps.Embedder = embed
+	}
 	requests := make(chan codex.Request, 1)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requests <- req
@@ -101,6 +116,9 @@ func runMemoryCase(t *testing.T, tc memoryCase) {
 		t.Fatalf("memory = %q; want %q", memory, tc.want)
 	}
 	checkMemoryRecord(t, f, row.RunID, tc, j)
+	if tc.embedding {
+		checkMemoryEmbedding(t, tc, embed)
+	}
 }
 
 func memoryTurn(t *testing.T, f *fixture, tc memoryCase) store.DesignTurn {
@@ -138,7 +156,7 @@ func memoryTurn(t *testing.T, f *fixture, tc memoryCase) store.DesignTurn {
 	return queueDesign(t, f, prior.ChatID, request)
 }
 
-func checkMemoryRecord(t *testing.T, f *fixture, runID int64, tc memoryCase, j *testJudge) {
+func memoryPickEvent(t *testing.T, f *fixture, runID int64) *memoryPickNote {
 	events, err := f.db.Events(f.ctx, runID)
 	designOK(t, err)
 	var picked *memoryPickNote
@@ -150,6 +168,11 @@ func checkMemoryRecord(t *testing.T, f *fixture, runID int64, tc memoryCase, j *
 			picked = note.Pick
 		}
 	}
+	return picked
+}
+
+func checkMemoryRecord(t *testing.T, f *fixture, runID int64, tc memoryCase, j *testJudge) {
+	picked := memoryPickEvent(t, f, runID)
 	given := tc.given
 	if given == nil {
 		given = []string{}
@@ -157,7 +180,7 @@ func checkMemoryRecord(t *testing.T, f *fixture, runID int64, tc memoryCase, j *
 	if picked == nil || picked.Outcome != tc.outcome || !reflect.DeepEqual(picked.Given, given) {
 		t.Fatalf("note = %+v; want %s, %v", picked, tc.outcome, given)
 	}
-	called := !tc.off && tc.outcome != "no_topics"
+	called := !tc.off && !tc.embedding && tc.outcome != "no_topics"
 	wantRows := 0
 	if called {
 		wantRows = 1
@@ -168,10 +191,27 @@ func checkMemoryRecord(t *testing.T, f *fixture, runID int64, tc memoryCase, j *
 	} else if j.calls != 0 {
 		t.Fatalf("unexpected judge calls = %d", j.calls)
 	}
-	checkMemoryUsage(t, f, runID, tc.outcome, wantRows)
+	if tc.embedding {
+		wantRows = 1
+		checkMemoryEmbeddingRecord(t, picked, tc)
+	}
+	checkMemoryUsage(t, f, runID, tc.outcome, wantRows, tc.embedding)
 }
 
-func checkMemoryUsage(t *testing.T, f *fixture, runID int64, outcome string, wantRows int) {
+func checkMemoryEmbeddingRecord(t *testing.T, picked *memoryPickNote, tc memoryCase) {
+	t.Helper()
+	if picked.Method != "embedding" {
+		t.Fatalf("method = %q", picked.Method)
+	}
+	if tc.err != nil {
+		return
+	}
+	if len(picked.Scores) != 4 || math.Abs(picked.Scores["c.md"]-.8) > 1e-6 || picked.Scores["d.md"] != 1 || picked.Scores["b.md"] != -1 {
+		t.Fatalf("cosine scores = %v", picked.Scores)
+	}
+}
+
+func checkMemoryUsage(t *testing.T, f *fixture, runID int64, outcome string, wantRows int, embedding bool) {
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer db.Close()
@@ -179,7 +219,11 @@ func checkMemoryUsage(t *testing.T, f *fixture, runID int64, outcome string, wan
 	var failure string
 	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),COUNT(*),COALESCE(SUM(input),0),COALESCE(MAX(status),'') FROM usage WHERE kind='judge' AND run_id=? AND stage='memory'`, runID).Scan(&count, &requests, &tokens, &failure)
 	designOK(t, err)
-	if count != wantRows || requests != wantRows || tokens != wantRows*99 || (failure != "") != (outcome == "judge_error") {
+	wantTokens := wantRows * 99
+	if embedding && outcome != "judge_error" {
+		wantTokens = 198
+	}
+	if count != wantRows || requests != wantRows || tokens != wantTokens || (failure != "") != (outcome == "judge_error") {
 		t.Fatalf("usage = %d %d %d %q", count, requests, tokens, failure)
 	}
 }
@@ -212,6 +256,46 @@ func checkMemoryInput(t *testing.T, j *testJudge, tc memoryCase) {
 	for _, absent := range []string{"OLDER-USER", "OLDER-ANSWER", "PRIVATE-USER", "PRIVATE-NOTICE", "A-BODY", "B-BODY", "C-BODY"} {
 		if strings.Contains(j.state, absent) {
 			t.Fatalf("judge state contains %q", absent)
+		}
+	}
+}
+
+type selectionEmbedder struct {
+	vectors            map[string][]float32
+	queries, documents [][]string
+	err                error
+}
+
+func (s *selectionEmbedder) Snapshot() (Embedder, *config.Retrieval) {
+	return s, &config.Retrieval{Method: "embedding", Provider: "local", Model: "selection-test", URL: "http://embedding.test"}
+}
+
+func (s *selectionEmbedder) Ready() bool { return true }
+
+func (s *selectionEmbedder) Embed(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+	usage := codex.Usage{Input: 99, Known: codex.UsageKnown{Input: true}}
+	if query {
+		s.queries = append(s.queries, append([]string(nil), texts...))
+		return [][]float32{{1, 0}}, usage, s.err
+	}
+	s.documents = append(s.documents, append([]string(nil), texts...))
+	vectors := make([][]float32, len(texts))
+	for i, text := range texts {
+		vectors[i] = s.vectors[text]
+	}
+	return vectors, usage, s.err
+}
+
+func checkMemoryEmbedding(t *testing.T, tc memoryCase, embed *selectionEmbedder) {
+	t.Helper()
+	if len(embed.queries) != 1 || len(embed.queries[0]) != 1 {
+		t.Fatalf("embedding queries = %v", embed.queries)
+	}
+	requireText(t, embed.queries[0][0], "current request", "previous answer")
+	if tc.err == nil {
+		want := [][]string{{"alpha description", "beta description", "gamma description", "delta description"}}
+		if !reflect.DeepEqual(embed.documents, want) {
+			t.Fatalf("embedding documents = %v; want %v", embed.documents, want)
 		}
 	}
 }
