@@ -37,7 +37,13 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 	path := "."
 	outside := filepath.IsAbs(args.Path)
 	if outside {
-		spec.Worktree = args.Path
+		if err := outsideDenied(spec, args.Path); err != nil {
+			return "", fmt.Errorf("search %q: %w", args.Path, err)
+		}
+		spec.Worktree, err = resolveExisting(args.Path, 0)
+		if err != nil {
+			return "", fmt.Errorf("search %q: %w", args.Path, err)
+		}
 	} else {
 		root, rel, err := checkedPath(spec.Worktree, args.Path)
 		if err != nil {
@@ -53,8 +59,15 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 		}
 		return "", err
 	}
+	if outside {
+		spec.Worktree = args.Path
+	}
+	return searchMatches(ctx, spec, args, files, pattern, outside)
+}
+
+func searchMatches(ctx context.Context, spec Spec, args toolArguments, files []string, pattern *regexp.Regexp, outside bool) (string, error) {
 	var out strings.Builder
-	count := 0
+	count, excluded := 0, 0
 	for _, name := range files {
 		if count >= args.Max {
 			break
@@ -62,14 +75,22 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		text, err := searchFile(spec.Worktree, name, args.Glob, pattern, args.Max-count, outside)
+		text, err := searchFile(spec, name, args.Glob, pattern, args.Max-count, outside)
 		if err != nil {
+			var denied pathDenial
+			if outside && errors.As(err, &denied) {
+				excluded++
+				continue
+			}
 			return "", err
 		}
 		count += len(text)
 		for _, line := range text {
 			out.WriteString(line)
 		}
+	}
+	if excluded > 0 {
+		fmt.Fprintf(&out, "[excluded %d denied files]\n", excluded)
 	}
 	return out.String(), nil
 }
@@ -118,7 +139,7 @@ func searchName(name, glob string) bool {
 	return match || baseMatch
 }
 
-func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining int, outside bool) (matches []string, err error) {
+func searchFile(spec Spec, name, glob string, pattern *regexp.Regexp, remaining int, outside bool) (matches []string, err error) {
 	if !searchName(name, glob) {
 		return nil, nil
 	}
@@ -130,14 +151,14 @@ func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining i
 	var root *os.Root
 	var path string
 	if outside {
-		name = filepath.Join(worktree, name)
-		root, path, err = outsideReadPath(name)
+		name = strings.TrimRight(spec.Worktree, string(filepath.Separator)) + string(filepath.Separator) + filepath.FromSlash(name)
+		root, path, err = outsideReadPath(spec, name)
 	} else {
-		root, path, err = checkedPath(worktree, name)
+		root, path, err = checkedPath(spec.Worktree, name)
 	}
 	if err != nil {
 		var denied pathDenial
-		if errors.As(err, &denied) {
+		if !outside && errors.As(err, &denied) {
 			return nil, nil
 		}
 		return nil, err

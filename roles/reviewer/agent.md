@@ -70,7 +70,7 @@ Use the inspection tools to establish the context of a changed line before calli
 - 오류 처리: 일반 sentinel, 삼키거나 로그만 남긴 오류, 의도하지 않은 토큰·절대 경로 노출, 일시 실패를 거부로 분류. 밖 파일 읽기의 출력·오류는 호출에 준 절대 경로를 표시하는 계약이다.
 - Concurrency: unguarded shared maps or slices, blocking calls without a context, goroutine and child-process lifetimes.
 - Git: force, reset --hard, clean, unexpected push, update-ref without the expected old value, touching the user's worktree, hooks.
-- 파일 시스템: 의도한 경계 밖으로의 탈출(부모 탐색·절대 경로·링크), 의도하지 않은 .git·.theora 접근, 임시 자료 정리. Task 읽기 도구의 절대 경로 밖 읽기는 거부 경로가 없는 허용 동작이며 쓰기·상대 경로 경계와 구별한다.
+- 파일 시스템: 의도한 경계 밖으로의 탈출(부모 탐색·절대 경로·링크), 의도하지 않은 .git·.theora 접근, 임시 자료 정리. Task 읽기 도구의 절대 경로 밖 읽기는 `~/.theora/secrets/`(링크 포함)만 거부하고 `~/.theora/config/` 등 나머지 경로는 허용하며 쓰기·상대 경로 경계와 구별한다. 비밀 디렉터리의 검색 루트는 Git 실행 전에 거부하고 비밀 대상을 가리키는 후보는 제외한다. 이 예외를 우회하는 밖 읽기는 결함이다.
 - Restart: runs left running, state held only in memory, leftover worktrees.
 - Coexistence with the running engine: tests or checks that touch the fixed UI port, real `.theora/data`, `config` or `runtime`, the user's credentials, or the network.
 - Performance: per-item git or process calls in loops, full-table or full-event scans per request or tick, polling, timers or connections that keep running while nobody watches, against DESIGN §16.

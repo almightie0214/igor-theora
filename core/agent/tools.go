@@ -142,7 +142,7 @@ func jsonNames(names []string) string {
 
 func fileToolPath(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, string, error) {
 	if outsideRead(name, args.Path) {
-		return outsideFileTool(args, name, budget)
+		return outsideFileTool(spec, args, name, budget)
 	}
 	if assetAlias(args.Path) {
 		output, err := assetFileTool(spec, args, name, budget)

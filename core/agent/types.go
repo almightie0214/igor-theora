@@ -120,6 +120,8 @@ type Spec struct {
 	Limits                                            Limits
 	RunAllow                                          [][]string
 	RunIdleTimeout                                    time.Duration
+	ReadDeny                                          []string
+	OutsideReadOff                                    bool
 	Allowed                                           []string
 	AllowedPath                                       func(rel string) bool
 	ReviewScope                                       func(file string) (bool, error)

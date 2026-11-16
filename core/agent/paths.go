@@ -45,9 +45,37 @@ func outsideRead(tool, path string) bool {
 	return !isWrite(tool) && filepath.IsAbs(path)
 }
 
+func outsideDenied(spec Spec, name string) error {
+	if spec.OutsideReadOff {
+		return pathDenial("outside reads are unavailable")
+	}
+	real, err := resolveExisting(name, 0)
+	if err != nil {
+		return err
+	}
+	for _, denied := range spec.ReadDeny {
+		base, err := filepath.Abs(denied)
+		if err != nil {
+			return err
+		}
+		base, err = resolveExisting(base, 0)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(base, real)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return pathDenial("secret directory reads are denied")
+		}
+	}
+	return nil
+}
+
 // Open the resolved volume, not the listing directory: links may cross volumes.
-func outsideReadPath(name string) (*os.Root, string, error) {
-	real, err := resolveExisting(filepath.Clean(name), 0)
+func outsideReadPath(spec Spec, name string) (*os.Root, string, error) {
+	if err := outsideDenied(spec, name); err != nil {
+		return nil, "", err
+	}
+	real, err := resolveExisting(name, 0)
 	if err != nil {
 		return nil, "", err
 	}
@@ -60,14 +88,14 @@ func outsideReadPath(name string) (*os.Root, string, error) {
 	return root, path, err
 }
 
-func outsideFileTool(args toolArguments, name string, budget int) (output, path string, err error) {
+func outsideFileTool(spec Spec, args toolArguments, name string, budget int) (output, path string, err error) {
 	path = args.Path
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("%s %q: %w", name, args.Path, err)
 		}
 	}()
-	root, rel, err := outsideReadPath(args.Path)
+	root, rel, err := outsideReadPath(spec, args.Path)
 	if err != nil {
 		return "", path, err
 	}
@@ -112,7 +140,7 @@ func missingDirNames(spec Spec, requested, dir string) ([]string, error) {
 	var root *os.Root
 	var err error
 	if filepath.IsAbs(requested) {
-		root, dir, err = outsideReadPath(dir)
+		root, dir, err = outsideReadPath(spec, dir)
 	} else {
 		if isTempPath(requested) {
 			base, err = runTempBase(spec)
@@ -215,7 +243,11 @@ func resolveExisting(name string, links int) (string, error) {
 	if links > 255 {
 		return "", fmt.Errorf("too many directory links")
 	}
-	parent := filepath.Dir(name)
+	parent, leaf := filepath.Dir(name), filepath.Base(name)
+	// Resolve links before parent segments: lexical Clean changes link/..'s target.
+	if cut := strings.LastIndexAny(name, string(filepath.Separator)+"/"); cut > len(filepath.VolumeName(name)) {
+		parent, leaf = name[:cut], name[cut+1:]
+	}
 	if parent == name {
 		return name, nil
 	}
@@ -223,7 +255,7 @@ func resolveExisting(name string, links int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name = filepath.Join(parent, filepath.Base(name))
+	name = filepath.Join(parent, leaf)
 	info, err := os.Lstat(name)
 	if os.IsNotExist(err) {
 		return name, nil
@@ -240,7 +272,7 @@ func resolveExisting(name string, links int) (string, error) {
 		return "", fmt.Errorf("resolve link: %w", err)
 	}
 	if !filepath.IsAbs(target) {
-		target = filepath.Join(parent, target)
+		target = parent + string(filepath.Separator) + target
 	}
 	return resolveExisting(target, links+1)
 }
