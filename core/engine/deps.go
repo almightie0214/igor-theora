@@ -19,7 +19,7 @@ import (
 // freeze the settings and credentials for both calls.
 type Embedder interface {
 	Ready() bool
-	Embed(context.Context, []string, bool) ([][]float32, codex.Usage, error)
+	Embed(context.Context, []string, bool) ([][]float32, []codex.RequestUsage, error)
 }
 
 type Deps struct {

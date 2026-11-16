@@ -14,7 +14,7 @@ import (
 
 // A nil dependency disables judging.
 type Judge interface {
-	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, codex.Usage, error)
+	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, []codex.RequestUsage, error)
 }
 
 type relevantNote struct {

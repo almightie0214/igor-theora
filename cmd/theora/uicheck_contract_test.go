@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -105,6 +106,9 @@ func newUICheckHarness(t *testing.T, out string) *uicheckHarness {
 		judge:     liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "jev-preview"}, http: judgeTestHTTP(h.serverURL)},
 	}
 	h.check.capture = h.capture
+	audit, err := store.Open(filepath.Join(h.check.evidence, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	designOK(t, audit.Close())
 	return h
 }
 
@@ -245,14 +249,18 @@ func caseUICheckScreens(t *testing.T) {
 func caseUICheckVerdict(t *testing.T) {
 	testHome(t)
 	for _, c := range []struct {
-		name     string
-		disabled bool
-		score    float64
-		code     int
-		last     string
-	}{{"over threshold", false, 0.9, 1, "uicheck: FAIL"}, {"below threshold", false, 0.2, 0, "uicheck: PASS"}, {"disabled question over threshold", true, 0.9, 0, "uicheck: PASS"}} {
+		name         string
+		disabled     bool
+		score        float64
+		code         int
+		last         string
+		writeFailure bool
+	}{{"over threshold", false, 0.9, 1, "uicheck: FAIL", false}, {"below threshold", false, 0.2, 0, "uicheck: PASS", false}, {"disabled question over threshold", true, 0.9, 0, "uicheck: PASS", false}, {"write failure over threshold", false, 0.9, 1, "uicheck: FAIL", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newUICheckHarness(t, "")
+			if c.writeFailure {
+				uicheckRefuseUsage(t, h.check.evidence)
+			}
 			if c.disabled {
 				for i := range h.check.questions {
 					h.check.questions[i].Enabled = false
@@ -272,6 +280,9 @@ func caseUICheckVerdict(t *testing.T) {
 				t.Fatalf("%s: disabled answer not reported without a mark: %q", c.name, h.out)
 			}
 			checkUICheckEvidence(t, h, c.code)
+			if c.writeFailure && strings.Count(h.out.String(), "uicheck: 사용량 기록 실패:") != 1 {
+				t.Fatal("write failure changed verdict or warning count", h.out.String())
+			}
 		})
 	}
 }
@@ -367,11 +378,13 @@ func caseUICheckJudgeError(t *testing.T) {
 		failFrom, requests, tokens int
 		models                     []string
 		bad                        bool
+		writeFailure               bool
 	}{
-		{"all", 1, 2, 0, []string{"jev-preview", "jev-latest"}, false},
-		{"second screen", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}, false},
+		{"all", 1, 2, 0, []string{"jev-preview", "jev-latest"}, false, false},
+		{"second screen", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}, false, false},
+		{"usage write failure", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}, false, true},
 		// An answer-less response still reports usage, and the jev-latest retry answers the same way, so both spent requests count.
-		{"usage without answer", 0, 2, 10, []string{"jev-preview", "jev-latest"}, true},
+		{"usage without answer", 0, 2, 10, []string{"jev-preview", "jev-latest"}, true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out := t.TempDir()
@@ -381,6 +394,9 @@ func caseUICheckJudgeError(t *testing.T) {
 				h.status = http.StatusInternalServerError
 			}
 			h.failFrom, h.badAnswer = c.failFrom, c.bad
+			if c.writeFailure {
+				uicheckRefuseUsage(t, h.check.evidence)
+			}
 			code, err := h.check.run(contractContext(t))
 			seen := h.seen()
 			if code != 0 || err != nil || len(seen) != c.requests || !strings.Contains(h.out.String(), "uicheck: SKIPPED") {
@@ -399,8 +415,11 @@ func caseUICheckJudgeError(t *testing.T) {
 			}
 			uicheckCheckSkipReport(t, h)
 			// A failed request without usage adds nothing; an answered or usage-bearing one counts.
-			if want := fmt.Sprintf(", %d tokens", c.tokens); !strings.Contains(strings.SplitN(h.out.String(), "\n", 2)[0], want) {
+			if want := fmt.Sprintf(", %d tokens", c.tokens); !strings.Contains(h.out.String(), want+"\n") {
 				t.Fatalf("summary lacks %q: %q", want, h.out)
+			}
+			if c.writeFailure && strings.Count(h.out.String(), "uicheck: 사용량 기록 실패:") != 1 {
+				t.Fatal("skipped write warning count", h.out.String())
 			}
 		})
 	}
@@ -569,11 +588,14 @@ func caseUICheckHomeSource(t *testing.T) {
 		name                    string
 		calibrate, key, enabled bool
 		captures                int
+		writeFailure            bool
 	}{
-		{"judge", false, true, true, 4},
-		{"calibrate", true, true, true, 18},
-		{"URL without key", false, false, true, 0},
-		{"disabled", false, true, false, 0},
+		{"judge", false, true, true, 4, false},
+		{"calibrate", true, true, true, 18, false},
+		{"URL without key", false, false, true, 0, false},
+		{"disabled", false, true, false, 0, false},
+		{"write failure", false, true, true, 4, true},
+		{"calibrate write failure", true, true, true, 18, true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			testHome(t)
@@ -583,6 +605,9 @@ func caseUICheckHomeSource(t *testing.T) {
 			audit, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 			designOK(t, err)
 			designOK(t, audit.Close())
+			if row.writeFailure {
+				uicheckRefuseUsage(t, project)
+			}
 			writeTestFile(t, projectConfigPath(project), `{}`)
 			judgeURL := ""
 			if !row.key {
@@ -622,7 +647,7 @@ func caseUICheckHomeSource(t *testing.T) {
 					return nil, fmt.Errorf("unexpected metadata query: %v", args)
 				}
 			}
-			code, err := h.check.command(contractContext(t), arguments{project: project}, metadata)
+			code, err := h.check.command(contractContext(t), arguments{project: t.TempDir()}, metadata)
 			if err != nil || code != 0 || h.captured() != row.captures || len(h.seen()) != row.captures {
 				t.Fatal(code, err, h.captured(), h.seen(), h.out.String())
 			}
@@ -641,7 +666,39 @@ func caseUICheckHomeSource(t *testing.T) {
 			if strings.Contains(h.out.String(), "SKIPPED") != (!row.enabled || !row.key) {
 				t.Fatal(h.out.String())
 			}
+			checkUICheckUsage(t, project, row.captures, row.writeFailure, h.out.String())
 		})
+	}
+}
+
+func uicheckRefuseUsage(t *testing.T, project string) {
+	t.Helper()
+	db := compareDB(t, project)
+	compareSQL(t, db, `CREATE TRIGGER fail_usage BEFORE INSERT ON usage BEGIN SELECT RAISE(FAIL, 'usage write refused'); END`)
+}
+
+func checkUICheckUsage(t *testing.T, project string, requests int, failed bool, output string) {
+	t.Helper()
+	warnings := 0
+	if failed {
+		warnings, requests = 1, 0
+	}
+	if strings.Count(output, "uicheck: 사용량 기록 실패:") != warnings {
+		t.Fatal("usage write warning count", output)
+	}
+	db := compareDB(t, project)
+	var count, valid int
+	designOK(t, db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(stage='uicheck' AND goal_id='' AND task_id='' AND run_id IS NULL AND owner_run IS NULL AND provider='typesafe' AND model='home-judge' AND status IS NULL AND input=5 AND output IS NULL AND estimated_usd IS NOT NULL),0) FROM usage WHERE kind='judge'`).Scan(&count, &valid))
+	if count != requests || valid != requests {
+		t.Fatal("main checkout usage rows", count, valid, requests)
+	}
+	s, err := consoleProjectRead(project)
+	designOK(t, err)
+	defer s.Close()
+	usd, err := s.JudgeMonthUSD(t.Context(), time.Now())
+	want := (&config.Judge{}).Cost(int64(requests * 5))
+	if err != nil || usd < want-1e-12 || usd > want+1e-12 {
+		t.Fatal("uicheck month cost", usd, want, err)
 	}
 }
 

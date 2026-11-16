@@ -481,7 +481,7 @@ func caseJudgeScreenPCUsage(t *testing.T) {
 	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test"}`)
 	seedTask(t, sb)
 	usd := .25
-	designOK(t, sa.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: 3, EstimatedUSD: &usd}))
+	designOK(t, sa.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: new(int64(3)), EstimatedUSD: &usd}))
 	signals := screenSignals(t.Context(), a)
 	sources := consoleProjectSources(a).Sources
 	first := openScreen(t, signals, a, "")
@@ -492,7 +492,7 @@ func caseJudgeScreenPCUsage(t *testing.T) {
 		compareEqual(t, view["judge"].(map[string]any)["pc_month_cost"], "$0.2500")
 	}
 	usd = .8
-	designOK(t, sb.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: 11, EstimatedUSD: &usd}))
+	designOK(t, sb.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: new(int64(11)), EstimatedUSD: &usd}))
 	signals.hub.incoming(b, []string{"usage"})
 	for i, events := range []<-chan screenWire{first, second} {
 		batch := screenBatch(t, events)

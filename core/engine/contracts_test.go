@@ -316,6 +316,7 @@ func TestJudgeAdmission(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"JudgeOutputUsage", caseJudgeOutputUsage},
+		{"JudgeRequestRows", caseJudgeRequestRows},
 		{"JudgeStopsAfterUnauthorized", caseJudgeStopsAfterUnauthorized},
 		{"JudgeSettingsSnapshot", caseJudgeSettingsSnapshot},
 		{"JudgeModeSwitch", caseJudgeModeSwitch},

@@ -21,8 +21,8 @@ type Embedder struct {
 const maxEmbeddingDimensions = 8192
 
 // Embed retains usage from completed requests even when a later batch fails.
-func (e Embedder) Embed(ctx context.Context, texts []string, query bool) ([][]float32, Usage, error) {
-	var usage Usage
+func (e Embedder) Embed(ctx context.Context, texts []string, query bool) ([][]float32, []RequestUsage, error) {
+	var usage []RequestUsage
 	if e.Provider != "gemini" && e.Provider != "local" {
 		return nil, usage, fmt.Errorf("unsupported embedding provider")
 	}
@@ -35,11 +35,16 @@ func (e Embedder) Embed(ctx context.Context, texts []string, query bool) ([][]fl
 	for start := 0; start < len(texts); start += batchSize {
 		batch := texts[start:min(start+batchSize, len(texts))]
 		values, spent, err := e.embedBatch(ctx, batch, query)
-		usage.Input += spent.Input
-		if err != nil {
-			return nil, usage, err
+		var valid [][]float32
+		if err == nil {
+			valid, err = validateEmbeddings(values, len(batch), &dimensions)
 		}
-		valid, err := validateEmbeddings(values, len(batch), &dimensions)
+		if err != nil {
+			for i := range spent {
+				spent[i].Failed = true
+			}
+		}
+		usage = append(usage, spent...)
 		if err != nil {
 			return nil, usage, err
 		}
@@ -48,41 +53,47 @@ func (e Embedder) Embed(ctx context.Context, texts []string, query bool) ([][]fl
 	return vectors, usage, nil
 }
 
-func (e Embedder) embedBatch(ctx context.Context, texts []string, query bool) ([][]*float32, Usage, error) {
+func (e Embedder) embedBatch(ctx context.Context, texts []string, query bool) ([][]*float32, []RequestUsage, error) {
 	endpoint, body, err := e.embedRequest(texts, query)
 	if err != nil {
-		return nil, Usage{}, err
+		return nil, nil, err
 	}
-	data, err := e.embedPost(ctx, endpoint, body, len(texts))
+	data, usage, err := e.embedPost(ctx, endpoint, body, len(texts))
 	if err != nil {
-		return nil, Usage{}, err
+		return nil, usage, err
 	}
 	if e.Provider == "local" {
 		var response struct {
 			Embeddings [][]*float32 `json:"embeddings"`
-			Input      int          `json:"prompt_eval_count"`
+			Input      *int         `json:"prompt_eval_count"`
 		}
 		if json.Unmarshal(data, &response) != nil {
-			return nil, Usage{}, e.embedError("invalid JSON", data)
+			return nil, usage, e.embedError("invalid JSON", data)
 		}
-		return response.Embeddings, Usage{Input: response.Input}, nil
+		if response.Input != nil {
+			usage[0].Usage.Input, usage[0].Usage.Known.Input = *response.Input, true
+		}
+		return response.Embeddings, usage, nil
 	}
 	var response struct {
 		Embeddings []struct {
 			Values []*float32 `json:"values"`
 		} `json:"embeddings"`
 		Usage struct {
-			Input int `json:"promptTokenCount"`
+			Input *int `json:"promptTokenCount"`
 		} `json:"usageMetadata"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return nil, Usage{}, e.embedError("invalid JSON", data)
+		return nil, usage, e.embedError("invalid JSON", data)
 	}
 	values := make([][]*float32, len(response.Embeddings))
 	for i, embedding := range response.Embeddings {
 		values[i] = embedding.Values
 	}
-	return values, Usage{Input: response.Usage.Input}, nil
+	if response.Usage.Input != nil {
+		usage[0].Usage.Input, usage[0].Usage.Known.Input = *response.Usage.Input, true
+	}
+	return values, usage, nil
 }
 
 func (e Embedder) embedRequest(texts []string, query bool) (string, []byte, error) {
@@ -122,15 +133,15 @@ func (e Embedder) embedRequest(texts []string, query bool) (string, []byte, erro
 	return endpoint, body, nil
 }
 
-func (e Embedder) embedPost(ctx context.Context, endpoint string, body []byte, count int) ([]byte, error) {
+func (e Embedder) embedPost(ctx context.Context, endpoint string, body []byte, count int) ([]byte, []RequestUsage, error) {
 	if int64(count) > (math.MaxInt64-64*1024-1)/(maxEmbeddingDimensions*24) {
-		return nil, fmt.Errorf("embedding response size overflow")
+		return nil, nil, fmt.Errorf("embedding response size overflow")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("create embedding request")
+		return nil, nil, fmt.Errorf("create embedding request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if e.Provider == "gemini" && e.Key != "" {
@@ -142,24 +153,28 @@ func (e Embedder) embedPost(ctx context.Context, endpoint string, body []byte, c
 	}
 	isolated := *client
 	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	usage := []RequestUsage{{Model: e.Model}}
 	resp, err := isolated.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("embedding request failed")
+		return nil, usage, fmt.Errorf("embedding request failed")
 	}
 	defer resp.Body.Close()
 	// Bound the wire response, not just the decoded vectors.
 	limit := int64(count)*maxEmbeddingDimensions*24 + 64*1024
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("read embedding response failed")
+		return nil, usage, fmt.Errorf("read embedding response failed")
 	}
 	if int64(len(data)) > limit {
-		return nil, e.embedError("response too large", data)
+		return nil, usage, e.embedError("response too large", data)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, e.embedError(fmt.Sprintf("HTTP %d", resp.StatusCode), data)
+		return nil, usage, e.embedError(fmt.Sprintf("HTTP %d", resp.StatusCode), data)
 	}
-	return data, nil
+	return data, usage, nil
 }
 
 func (e Embedder) embedError(reason string, data []byte) error {

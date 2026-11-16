@@ -33,6 +33,7 @@ func TestJudgeRequests(t *testing.T) {
 		{"NoulsConcurrentBatches", checkNoulsConcurrentBatches},
 		{"JudgeImageRequest", checkJudgeImageRequest},
 		{"JudgeWithoutImages", checkJudgeWithoutImages},
+		{"ReportedUsage", checkJudgeReportedUsage},
 		{"JudgeImageValidation", checkJudgeImageValidation},
 		{"BatchRequests", checkJudgeBatchRequests},
 		{"BatchAnswers", checkJudgeBatchAnswers},
@@ -94,8 +95,13 @@ func checkJudgeGoogleRequests(t *testing.T) {
 			if count > 1000 {
 				wantSizes = []int{1, 1000}
 			}
-			if err != nil || len(answers) != count || usage != (Usage{Input: 17 * len(wantSizes)}) || !reflect.DeepEqual(sizes, wantSizes) {
+			if err != nil || len(answers) != count || len(usage) != len(wantSizes) || ReportedInput(usage) != 17*len(wantSizes) || !reflect.DeepEqual(sizes, wantSizes) {
 				t.Fatalf("Google answers=%d usage=%+v sizes=%v err=%v", len(answers), usage, sizes, err)
+			}
+			for _, request := range usage {
+				if request != (RequestUsage{Model: j.Model, Usage: Usage{Input: 17, Known: UsageKnown{Input: true}}}) {
+					t.Fatalf("Google request usage: %+v", request)
+				}
 			}
 			for i, q := range qs {
 				if answers[q.ID] != float64(i%1000+1)/1001 {
@@ -130,7 +136,7 @@ func checkJudgeGoogleAnswers(t *testing.T) {
 			if err == nil || strings.Contains(err.Error(), key) || answers != nil {
 				t.Fatal("missing or unsafe Google error")
 			}
-			if tc.name != "invalid" && tc.status == 200 && (usage != (Usage{Input: 5}) || !strings.Contains(err.Error(), "missing or invalid answer")) {
+			if tc.name != "invalid" && tc.status == 200 && (len(usage) != 1 || usage[0] != (RequestUsage{Model: j.Model, Usage: Usage{Input: 5, Known: UsageKnown{Input: true}}, Failed: true}) || !strings.Contains(err.Error(), "missing or invalid answer")) {
 				t.Fatalf("invalid answer lost usage or shared validation: %+v %v", usage, err)
 			}
 			var status *JudgeStatusError
@@ -158,7 +164,7 @@ func checkJudgeGoogleInput(t *testing.T) {
 	} {
 		j := Judge{Google: true, URL: server.URL, HTTP: server.Client()}
 		_, usage, err := j.NoulsImages(t.Context(), tc.state, tc.images, []JudgeQuestion{{ID: "q"}})
-		if err == nil || usage != (Usage{}) || !strings.Contains(err.Error(), "string input without images") {
+		if err == nil || len(usage) != 0 || !strings.Contains(err.Error(), "string input without images") {
 			t.Fatalf("Google accepted unsupported input: %+v %v", usage, err)
 		}
 	}
@@ -393,7 +399,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 	defer cancel()
 	arrivals := make(chan batchArrival, 5)
 	active := make(chan struct{}, 4)
-	j := Judge{Batch: func(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) ([]byte, Usage, error) {
+	j := Judge{Batch: func(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) ([]byte, []RequestUsage, error) {
 		select {
 		case active <- struct{}{}:
 			defer func() { <-active }()
@@ -409,7 +415,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		select {
 		case <-a.release:
 		case <-ctx.Done():
-			return nil, Usage{}, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 		answers := map[string]float64{}
 		for _, q := range qs {
@@ -418,7 +424,7 @@ func checkJudgeBatchRequests(t *testing.T) {
 		}
 		data, err := json.Marshal(answers)
 		close(a.written)
-		return data, Usage{Input: a.id + 1, Output: 2 * (a.id + 1)}, err
+		return data, []RequestUsage{{Model: fmt.Sprint(a.id), Usage: Usage{Input: a.id + 1, Output: 2 * (a.id + 1), Known: UsageKnown{Input: true, Output: true}}}}, err
 	}}
 	qs := make([]JudgeQuestion, 200)
 	for i := range qs {
@@ -439,8 +445,14 @@ func checkJudgeBatchRequests(t *testing.T) {
 		writeBatch(t, ctx, first[i])
 	}
 	r := takeBatchResult(t, ctx, done)
-	if r.err != nil || r.usage != (Usage{Input: 15, Output: 30}) || len(r.answers) != 200 {
+	if r.err != nil || len(r.usage) != 5 || ReportedInput(r.usage) != 15 || len(r.answers) != 200 {
 		t.Fatalf("batch result: %+v", r)
+	}
+	for _, request := range r.usage {
+		id, err := strconv.Atoi(request.Model)
+		if err != nil || request.Usage != (Usage{Input: id + 1, Output: 2 * (id + 1), Known: UsageKnown{Input: true, Output: true}}) || request.Failed {
+			t.Fatalf("batch usage changed: %+v", request)
+		}
 	}
 	for i := range qs {
 		if r.answers[fmt.Sprint(i)] != float64(i)/200 {
@@ -456,20 +468,26 @@ func checkJudgeBatchAnswers(t *testing.T) {
 		valid      bool
 	}{
 		{"valid", `{"q":0.75}`, nil, true},
+		{"unknown", `{"q":0.75}`, nil, true},
 		{"missing", `{}`, nil, false},
 		{"null", `{"q":null}`, nil, false},
 		{"not_number", `{"q":"0.5"}`, nil, false},
 		{"outside", `{"q":-0.1}`, nil, false},
 		{"malformed", `{"q":`, nil, false},
 		{"failed", ``, errors.New("provider failed"), false},
+		{"no response", ``, errors.New("no model response"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			spent := Usage{Input: 17, Output: 13}
-			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, Usage, error) {
-				return []byte(tc.data), spent, tc.err
+			spent := Usage{Input: 17, Output: 13, Known: UsageKnown{Input: tc.name != "unknown"}}
+			want := []RequestUsage{{Model: "fixture", Usage: spent, Failed: tc.err != nil}}
+			if tc.name == "no response" {
+				want = nil
+			}
+			j := Judge{Batch: func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, []RequestUsage, error) {
+				return []byte(tc.data), append([]RequestUsage(nil), want...), tc.err
 			}}
 			a, u, err := j.Nouls(context.Background(), "state", []JudgeQuestion{{ID: "q"}})
-			if (err == nil) != tc.valid || u != spent {
+			if (err == nil) != tc.valid || !reflect.DeepEqual(u, want) {
 				t.Fatalf("answers=%v usage=%+v err=%v", a, u, err)
 			}
 			if tc.err != nil && !errors.Is(err, tc.err) {
@@ -523,7 +541,7 @@ func checkJudgeNoulBatches(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	sort.Ints(sizes)
-	if err != nil || len(answers) != 95 || usage.Input != 30 || !reflect.DeepEqual(sizes, []int{15, 40, 40}) {
+	if err != nil || len(answers) != 95 || len(usage) != 3 || ReportedInput(usage) != 30 || !reflect.DeepEqual(sizes, []int{15, 40, 40}) {
 		t.Fatalf("answers=%d usage=%+v sizes=%v err=%v", len(answers), usage, sizes, err)
 	}
 	for _, value := range answers {
@@ -582,7 +600,7 @@ func checkJudgeImageRequest(t *testing.T) {
 	}
 	qs := []JudgeQuestion{{"clipped", "is it clipped?", "yes", "no"}}
 	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).NoulsImages(context.Background(), map[string]string{"screen": "shot"}, images, qs)
-	if err != nil || answers["clipped"] != .25 || usage != (Usage{Input: 5, Output: 7}) {
+	if err != nil || answers["clipped"] != .25 || !reflect.DeepEqual(usage, []RequestUsage{{Usage: Usage{Input: 5, Output: 7, Known: UsageKnown{Input: true, Output: true}}}}) {
 		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
 	}
 }
@@ -606,8 +624,28 @@ func checkJudgeWithoutImages(t *testing.T) {
 	}))
 	defer server.Close()
 	answers, usage, err := (Judge{URL: server.URL, HTTP: server.Client()}).Nouls(context.Background(), "task state", []JudgeQuestion{{ID: "q"}})
-	if err != nil || answers["q"] != .5 || usage.Input != 3 {
+	if err != nil || answers["q"] != .5 || len(usage) != 1 || usage[0].Usage != (Usage{Input: 3, Known: UsageKnown{Input: true}}) {
 		t.Fatalf("answers=%v usage=%+v err=%v", answers, usage, err)
+	}
+}
+
+func checkJudgeReportedUsage(t *testing.T) {
+	for _, google := range []bool{false, true} {
+		for _, reported := range []bool{false, true} {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := map[string]any{"answers": map[string]any{"q": map[string]float64{"noul": .5}, "q0": map[string]float64{"noul": .5}}}
+				if reported {
+					body["usage"] = map[string]int{"input_tokens": 0, "output_tokens": 0, "total_input_tokens": 0}
+				}
+				_ = json.NewEncoder(w).Encode(body)
+			}))
+			_, usage, err := (Judge{Model: "fixture", Google: google, URL: server.URL}).Nouls(t.Context(), "state", []JudgeQuestion{{ID: "q"}})
+			server.Close()
+			want := RequestUsage{Model: "fixture", Usage: Usage{Known: UsageKnown{Input: reported, Output: reported && !google}}}
+			if err != nil || !reflect.DeepEqual(usage, []RequestUsage{want}) {
+				t.Fatalf("google=%v reported=%v usage=%+v err=%v", google, reported, usage, err)
+			}
+		}
 	}
 }
 
@@ -628,8 +666,20 @@ func checkJudgeImageValidation(t *testing.T) {
 		{"no_data", JudgeImage{Format: "png"}},
 	} {
 		_, usage, err := j.NoulsImages(context.Background(), "s", map[string]JudgeImage{"shot": c.image}, qs)
-		if err == nil || !strings.Contains(err.Error(), `"shot"`) || usage != (Usage{}) {
+		if err == nil || !strings.Contains(err.Error(), `"shot"`) || len(usage) != 0 {
 			t.Fatalf("%s: usage=%+v err=%v", c.name, usage, err)
+		}
+	}
+	for _, tc := range []struct {
+		state any
+		qs    []JudgeQuestion
+	}{
+		{make(chan int), qs},
+		{"s", []JudgeQuestion{{ID: "q"}, {ID: "q"}}},
+	} {
+		_, usage, err := j.NoulsImages(t.Context(), tc.state, nil, tc.qs)
+		if err == nil || len(usage) != 0 {
+			t.Fatalf("pre-send failure: usage=%+v err=%v", usage, err)
 		}
 	}
 	if len(sent) != 0 {
@@ -654,8 +704,22 @@ func testNoulsCancel(t *testing.T) {
 	first[1].release <- 422
 	r := takeBatchResult(t, ctx, done)
 	var status *JudgeStatusError
-	if !errors.As(r.err, &status) || status.Status != 422 || r.answers != nil || r.usage != (Usage{Input: first[0].id + 1}) {
+	if !errors.As(r.err, &status) || status.Status != 422 || r.answers != nil || len(r.usage) != 5 || ReportedInput(r.usage) != first[0].id+1 {
 		t.Fatalf("partial failure: %+v", r)
+	}
+	successes := 0
+	for _, request := range r.usage {
+		want := RequestUsage{Failed: true}
+		if request.Usage.Known.Input {
+			successes++
+			want = RequestUsage{Usage: Usage{Input: first[0].id + 1, Known: UsageKnown{Input: true}}}
+		}
+		if request != want {
+			t.Fatalf("canceled batch outcome: %+v want %+v", request, want)
+		}
+	}
+	if successes != 1 {
+		t.Fatalf("successful requests=%d", successes)
 	}
 	want := map[int]bool{first[2].id: true, first[3].id: true, fifth.id: true}
 	for range 3 {
@@ -684,7 +748,7 @@ func takeBatchResult(t *testing.T, ctx context.Context, done <-chan batchResult)
 
 type batchResult struct {
 	answers map[string]float64
-	usage   Usage
+	usage   []RequestUsage
 	err     error
 }
 
@@ -783,7 +847,7 @@ func testNoulsBounded(t *testing.T) {
 		writeBatch(t, ctx, first[i])
 	}
 	r := takeBatchResult(t, ctx, done)
-	if r.err != nil || r.usage != (Usage{Input: 15}) || len(r.answers) != 200 {
+	if r.err != nil || len(r.usage) != 5 || ReportedInput(r.usage) != 15 || len(r.answers) != 200 {
 		t.Fatalf("result: %+v answers=%d", r, len(r.answers))
 	}
 	for i := 0; i < 200; i++ {

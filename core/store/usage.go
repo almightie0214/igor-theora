@@ -18,11 +18,12 @@ type UsageRow struct {
 	Runs, Failed, Input, Cached, Output int
 }
 
-// A judge call is one usage row; purpose is the stage.
+// One judge or embedding request is one usage row; purpose is the stage.
 type JudgeCall struct {
 	At                                               time.Time
 	Purpose, GoalID, TaskID, Provider, Model, Status string
-	RunID, Input, Output                             int64
+	RunID                                            int64
+	Input, Output                                    *int64
 	EstimatedUSD                                     *float64
 }
 
@@ -224,7 +225,7 @@ func (s *Store) ChatUsage(ctx context.Context, chat int64) ([]ChatUsageRow, erro
 	return report, nil
 }
 
-// One judge call is one usage row, so Requests counts calls and TypeSafe follows the provider column.
+// Requests counts judge and embedding requests; TypeSafe follows the provider column.
 type JudgeTotal struct {
 	Requests, InputTokens, OutputTokens int64
 	TypeSafeInputTokens, TypeSafeRows   int64

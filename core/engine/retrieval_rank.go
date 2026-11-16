@@ -85,12 +85,12 @@ func (e *Engine) rankDecision(ctx context.Context, req rankRequest, result *rank
 	for _, candidate := range req.candidates {
 		questions = append(questions, candidate.Question)
 	}
-	return e.judgeCall(ctx, req.purpose, req.goal, req.task, req.runID, func(ctx context.Context, judge Judge, settings *config.Judge) (codex.Usage, error) {
+	return e.judgeCall(ctx, req.purpose, req.goal, req.task, req.runID, func(ctx context.Context, judge Judge, settings *config.Judge) ([]codex.RequestUsage, error) {
 		if req.attempt != nil {
 			result.Input = e.judgeCallInput(req.attempt, questions, settings)
 		}
 		answers, usage, err := judge.Nouls(ctx, req.state, questions)
-		result.Requests, result.InputTokens = 1, usage.Input
+		result.Requests, result.InputTokens = 1, codex.ReportedInput(usage)
 		if ctx.Err() != nil {
 			return usage, fmt.Errorf("selection exceeded 60 seconds")
 		}
@@ -114,15 +114,17 @@ func (e *Engine) rankEmbedding(ctx context.Context, req rankRequest, embedder Em
 		return errors.New("embedding is off or unavailable")
 	}
 	scores, usage, err := embeddingScores(ctx, embedder, req)
-	result.Requests, result.InputTokens = 1, usage.Input
+	result.Requests, result.InputTokens = 1, codex.ReportedInput(usage)
 	result.Scores = scores
 	call := store.JudgeCall{At: e.deps.Clock.Now(), Purpose: req.purpose, GoalID: req.goal, TaskID: req.task, RunID: req.runID,
-		Provider: settings.Provider, Model: settings.Model, Input: int64(usage.Input)}
-	e.recordJudgeUsage(ctx, call, err)
+		Provider: settings.Provider}
+	for _, row := range JudgeRows(call, usage, nil) {
+		e.recordJudgeUsage(ctx, row)
+	}
 	return err
 }
 
-func embeddingScores(ctx context.Context, embedder Embedder, req rankRequest) (map[string]float64, codex.Usage, error) {
+func embeddingScores(ctx context.Context, embedder Embedder, req rankRequest) (map[string]float64, []codex.RequestUsage, error) {
 	query, usage, err := embedder.Embed(ctx, []string{req.state}, true)
 	if err != nil {
 		return nil, usage, err
@@ -135,7 +137,7 @@ func embeddingScores(ctx context.Context, embedder Embedder, req rankRequest) (m
 		documents = append(documents, candidate.Document)
 	}
 	vectors, used, err := embedder.Embed(ctx, documents, false)
-	usage.Input += used.Input
+	usage = append(usage, used...)
 	if err != nil {
 		return nil, usage, err
 	}

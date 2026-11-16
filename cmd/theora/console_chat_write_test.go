@@ -197,10 +197,10 @@ func (c chatWriteClock) Wait(ctx context.Context, _ time.Duration) error {
 
 type chatWriteJudge struct{ texts []string }
 
-func (j *chatWriteJudge) Nouls(_ context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
+func (j *chatWriteJudge) Nouls(_ context.Context, text string, questions []codex.JudgeQuestion) (map[string]float64, []codex.RequestUsage, error) {
 	if len(questions) != 1 || questions[0].ID != "destructive" {
-		return nil, codex.Usage{}, fmt.Errorf("unexpected action questions: %+v", questions)
+		return nil, nil, fmt.Errorf("unexpected action questions: %+v", questions)
 	}
 	j.texts = append(j.texts, text)
-	return map[string]float64{"destructive": 1}, codex.Usage{}, nil
+	return map[string]float64{"destructive": 1}, []codex.RequestUsage{{Model: "test"}}, nil
 }
