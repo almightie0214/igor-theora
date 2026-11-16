@@ -596,7 +596,7 @@ func checkPrerequisiteTarget(task graph.Task, added, automatic bool) error {
 	if added || automatic {
 		return nil
 	}
-	if task.ID == "goal-review" || (task.Status != graph.Pending && task.Status != graph.Blocked) {
+	if task.ID == "goal-review" || task.Status == graph.Done || task.Compare != "" {
 		return &graph.SpecError{Rule: "deps_changed", Path: task.ID + ".deps", Detail: fmt.Sprintf("cannot change dependencies of %s (%s)", task.ID, task.Status)}
 	}
 	return nil

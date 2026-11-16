@@ -12,27 +12,27 @@ import (
 // returnAttempt applies the only rule after an exhausted failure: retry, or split after a failed retry.
 func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	if err := e.answerExecution(ctx, a); err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	run, eligible, err := e.attemptAdviceSource(ctx, a.task, a.choiceSource)
 	if err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	if !eligible {
-		return e.choiceOutcome(ctx, fmt.Errorf("failure source is no longer an exhausted failure"))
+		return e.attemptChoiceOutcome(ctx, a, fmt.Errorf("failure source is no longer an exhausted failure"))
 	}
 	state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
 	if err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	if _, err := e.deps.Store.RecordAttemptAdvice(ctx, ref(a.task), a.choiceSource, e.deps.Clock.Now()); err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	if _, err := e.deps.Store.StartAttemptAdvice(ctx, ref(a.task), a.choiceSource, state.Generation, e.deps.Clock.Now()); err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	if err := e.loadModelTurn(ctx, a); err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	if graph.ChooseFailure(run.Failure, a.modelTurn != nil, a.compare != nil) != graph.ChoiceSplit {
 		return e.retryAttempt(ctx, a, false)
@@ -40,13 +40,13 @@ func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	seq, err := e.splitDecision(ctx, a)
 	if err != nil {
 		if choiceInterrupted(ctx, err) {
-			return e.choiceOutcome(ctx, err)
+			return e.attemptChoiceOutcome(ctx, a, err)
 		}
 		// The split-writing child is never rerun; its failure retries the already available next attempt.
 		e.deps.Logger.Warn("failure split fallback", "task", a.task.GoalID+"/"+a.task.ID, "reason", err.Error())
 		return e.retryAttempt(ctx, a, true)
 	}
-	return e.choiceOutcome(ctx, e.applyAttemptSplit(ctx, ref(a.task), a.choiceSource, seq))
+	return e.attemptChoiceOutcome(ctx, a, e.applyAttemptSplit(ctx, ref(a.task), a.choiceSource, seq))
 }
 
 // splitDecision runs one split-writing child and returns the decision it recorded.
@@ -70,14 +70,14 @@ func (e *Engine) splitDecision(ctx context.Context, a *attemptState) (int64, err
 func (e *Engine) retryAttempt(ctx context.Context, a *attemptState, fallback bool) outcome {
 	state, err := e.deps.Store.TaskExecution(ctx, ref(a.task))
 	if err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	plan, err := e.nextModelTurn(ctx, a, a.choiceSource, state.Generation)
 	if err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	if err := e.deps.Store.ApplyAttemptContinue(ctx, ref(a.task), a.choiceSource, plan, e.deps.Clock.Now(), fallback); err != nil {
-		return e.choiceOutcome(ctx, err)
+		return e.attemptChoiceOutcome(ctx, a, err)
 	}
 	return outcome{}
 }
