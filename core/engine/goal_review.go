@@ -116,7 +116,7 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 		return err
 	}
 	e.Wake()
-	return nil
+	return e.removeTaskWebCache(r.GoalID, r.ID)
 }
 
 func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {

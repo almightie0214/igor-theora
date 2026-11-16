@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -96,6 +97,8 @@ func (c *consoleControl) goalForm(ctx context.Context, target consoleTarget, a a
 	count, err := target.Store.CloseGoal(ctx, a.values[0], a.values[1], "human")
 	code := resultCode(err)
 	if err == nil {
+		// Close is already committed; Reset retries any failed cache cleanup.
+		_ = engine.RemoveGoalWebCache(target.Path, a.values[0])
 		c.wakeEngine(target.Path, target.Wake)
 	}
 	return code, fmt.Sprintf(lang.Text(lang.Current(), "closed %d tasks"), count), err
