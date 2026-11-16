@@ -412,7 +412,7 @@ func checkStoreDesignTurnUsage(t *testing.T) {
 	recordUsage(t, s, run, Usage{Input: 10, CachedInput: 4, Output: 2}, at)
 	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"answer","Usage":{"Input":7,"CachedInput":2,"Output":4,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Tried":[{"Provider":"codex","Model":"tried","Usage":{"Input":3,"CachedInput":1,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}}}]}`, at), nil)
 	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"Input":5,"CachedInput":3,"Output":0,"Known":{"Input":true,"CachedInput":true,"Output":true}}}`, at), nil)
-	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: run, Purpose: "assistant_review", GoalID: DesignGoal, TaskID: DesignTask, Input: 100, Output: 100}), nil)
+	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: run, Purpose: "assistant_review", GoalID: DesignGoal, TaskID: DesignTask, Input: new(int64(100)), Output: new(int64(100))}), nil)
 	other := fieldRun(t, s, "design", "", true)
 	for range 128 {
 		recordUsage(t, s, other, Usage{Input: 100, CachedInput: 50, Output: 100}, at)

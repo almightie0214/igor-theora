@@ -22,13 +22,13 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	now := time.Date(2026, 10, 10, 23, 30, 0, 0, time.FixedZone("KST", 9*3600))
-	// One judge call is one usage row; a failed call kept no tokens.
+	// Unreported requests count toward requests but not token or cost sums.
 	for _, call := range []JudgeCall{
 		// Today and this month in UTC, despite the local zone.
-		{At: now, Purpose: "relevant_files", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: 1000, Output: 5},
+		{At: now, Purpose: "relevant_files", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(1000)), Output: new(int64(5)), EstimatedUSD: new(.5)},
 		{At: now, Purpose: "curator", GoalID: "g", TaskID: "b", Provider: "local", Model: "jev", Status: "failed"},
-		{At: now, Purpose: "assistant_review", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: 500, Output: 10},
-		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), Purpose: "relevant_files", GoalID: "h", TaskID: "a", Provider: "typesafe", Model: "jev", Input: 30, Output: 1},
+		{At: now, Purpose: "assistant_review", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(500)), Output: new(int64(10)), EstimatedUSD: new(.25)},
+		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), Purpose: "relevant_files", GoalID: "h", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(30)), Output: new(int64(1)), EstimatedUSD: new(3.)},
 	} {
 		if err := s.AddJudgeCall(ctx, call); err != nil {
 			t.Fatal(err)
@@ -46,7 +46,7 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	checkJudgeSums(t, s, now)
 }
 
-// TypeSafe is the provider column, and a calls count is one row per call.
+// TypeSafe follows the provider column; each request counts once.
 func judgeUsageSourceTotals(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "core.sqlite3"))
 	if err != nil {
@@ -55,24 +55,24 @@ func judgeUsageSourceTotals(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	now := time.Date(2026, 10, 10, 23, 30, 0, 0, time.FixedZone("KST", 9*3600))
-	// TypeSafe is the provider column, and a calls count is one row per call. A local server
+	// TypeSafe follows the provider column; each request counts once. A local server
 	// keeps provider "local", which is what the writer records for it.
 	for _, call := range []JudgeCall{
-		{At: now, GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
-		{At: now, GoalID: "g", TaskID: "b", Provider: "typesafe", Model: "jev-latest", Input: 10, Output: 1},
-		{At: now, GoalID: "g", TaskID: "b", Provider: "typesafe", Model: "jev-latest", Input: 10, Output: 1},
-		{At: now, GoalID: "h", TaskID: "a", Provider: "local", Model: "laya", Input: 10, Output: 1},
-		{At: now, GoalID: "h", TaskID: "a", Provider: "local", Model: "laya", Input: 10, Output: 1},
-		{At: now, GoalID: "h", TaskID: "a", Provider: "local", Model: "laya", Input: 10, Output: 1},
-		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: 10, Output: 1},
-		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: 10, Output: 1},
-		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: 10, Output: 1},
-		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: 10, Output: 1},
-		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
-		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
-		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
-		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
-		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: 10, Output: 1},
+		{At: now, GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev-preview", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now, GoalID: "g", TaskID: "b", Provider: "typesafe", Model: "jev-latest", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now, GoalID: "g", TaskID: "b", Provider: "typesafe", Model: "jev-latest", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now, GoalID: "h", TaskID: "a", Provider: "local", Model: "laya", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now, GoalID: "h", TaskID: "a", Provider: "local", Model: "laya", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now, GoalID: "h", TaskID: "a", Provider: "local", Model: "laya", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: new(int64(10)), Output: new(int64(1))},
+		{At: now.Add(-24 * time.Hour), GoalID: "g", TaskID: "a", Provider: "codex", Model: "gpt-6-luna", Input: new(int64(10)), Output: new(int64(1))},
+		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: new(int64(10)), Output: new(int64(1))},
+		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: new(int64(10)), Output: new(int64(1))},
+		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: new(int64(10)), Output: new(int64(1))},
+		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: new(int64(10)), Output: new(int64(1))},
+		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), GoalID: "h", TaskID: "b", Provider: "typesafe", Model: "jev-preview", Input: new(int64(10)), Output: new(int64(1))},
 		{At: now, GoalID: "g", TaskID: "c", Provider: "local", Model: "laya", Status: "failed"},
 		{At: now, GoalID: "g", TaskID: "d", Provider: "coral", Model: "deepseek", Status: "failed"},
 		{At: now, GoalID: "h", TaskID: "c", Provider: "typesafe", Model: "jev-preview", Status: "failed"},
@@ -104,6 +104,10 @@ func judgeUsageSourceTotals(t *testing.T) {
 
 func checkJudgeSums(t *testing.T, s *Store, now time.Time) {
 	ctx := context.Background()
+	cost, err := s.JudgeMonthUSD(ctx, now)
+	if err != nil || cost != .75 {
+		t.Fatalf("month cost = %v, %v; want .75", cost, err)
+	}
 	totals, err := s.JudgeTotals(ctx, now)
 	if err != nil {
 		t.Fatal(err)

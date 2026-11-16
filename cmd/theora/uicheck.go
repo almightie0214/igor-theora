@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -72,6 +73,8 @@ type uicheck struct {
 	judge                  liveJudge
 	capture                func(ctx context.Context, browser, url, png string, width, height int) error
 	stdout                 io.Writer
+	usage                  *store.Store
+	usageWarned            bool
 }
 
 func uicheckCommand(ctx context.Context, a arguments, out io.Writer) (int, error) {
@@ -160,6 +163,10 @@ func (u uicheck) run(ctx context.Context) (int, error) {
 	if err := os.MkdirAll(captures, 0700); err != nil {
 		return 2, err
 	}
+	u.openUsage()
+	if u.usage != nil {
+		defer u.usage.Close()
+	}
 	if u.calibrate {
 		return u.calibrateRun(ctx, s, tmp, fixture, captures)
 	}
@@ -196,7 +203,7 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	for i, screen := range screens {
 		asked, usage, err := u.ask(ctx, pngs[i], screen)
 		// A failed request was still spent, so its reported usage belongs in the SKIPPED summary (§14.2).
-		tokens += usage.Input
+		tokens += codex.ReportedInput(usage)
 		if err != nil {
 			return u.skip(lines(), err.Error())
 		}
@@ -213,7 +220,7 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	return u.finish(lines(), verdict, pngs)
 }
 
-func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]uicheckValue, codex.Usage, error) {
+func (u *uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]uicheckValue, []codex.RequestUsage, error) {
 	applies := []uicheckQuestion{}
 	for _, q := range u.questions {
 		if uicheckApplies(q, screen.kind) {
@@ -221,23 +228,55 @@ func (u uicheck) ask(ctx context.Context, png string, screen uicheckScreen) ([]u
 		}
 	}
 	if len(applies) == 0 {
-		return nil, codex.Usage{}, nil
+		return nil, nil, nil
 	}
 	data, err := os.ReadFile(png)
 	if err != nil {
-		return nil, codex.Usage{}, fmt.Errorf("read capture: %w", err)
+		return nil, nil, fmt.Errorf("read capture: %w", err)
 	}
 	asked := make([]codex.JudgeQuestion, len(applies))
 	for i, q := range applies {
 		asked[i] = codex.JudgeQuestion{ID: q.ID, Instructions: q.Instructions, True: q.True, False: q.False}
 	}
 	images := map[string]codex.JudgeImage{uicheckShot: {Format: "png", Data: data}}
-	answers, usage, err := u.judge.NoulsImages(ctx, map[string]string{"screen": uicheckShot, "name": screen.name()}, images, asked)
+	frozen, settings := u.judge.Snapshot()
+	answers, usage, err := frozen.(judgeSnapshot).NoulsImages(ctx, map[string]string{"screen": uicheckShot, "name": screen.name()}, images, asked)
+	u.recordUsage(ctx, settings, usage)
 	values := make([]uicheckValue, len(applies))
 	for i, q := range applies {
 		values[i] = uicheckValue{screen: screen.name(), question: q.ID, value: answers[q.ID], enabled: q.Enabled, over: q.Enabled && answers[q.ID] > q.Threshold}
 	}
 	return values, usage, err
+}
+
+func (u *uicheck) openUsage() {
+	path, err := consoleProjectDatabase(u.evidence)
+	if err == nil {
+		u.usage, err = store.Open(path)
+	}
+	u.warnUsage(err)
+}
+
+func (u *uicheck) warnUsage(err error) {
+	if err != nil && !u.usageWarned {
+		fmt.Fprintln(u.stdout, "uicheck: 사용량 기록 실패:", err)
+		u.usageWarned = true
+	}
+}
+
+func (u *uicheck) recordUsage(ctx context.Context, settings *config.Judge, items []codex.RequestUsage) {
+	if u.usage == nil {
+		return
+	}
+	var cost func(int64) float64
+	if settings.IsJev() {
+		cost = settings.Cost
+	}
+	provider, _, _ := strings.Cut(settings.ModelID(), ":")
+	common := store.JudgeCall{At: time.Now(), Purpose: "uicheck", Provider: provider}
+	for _, row := range engine.JudgeRows(common, items, cost) {
+		u.warnUsage(u.usage.AddJudgeCall(context.WithoutCancel(ctx), row))
+	}
 }
 
 // A defect the screen cannot show is neither judged nor calibrated there.

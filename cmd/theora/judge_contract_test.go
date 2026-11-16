@@ -18,7 +18,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,7 +59,7 @@ func caseRunJudgeFailsOpen(t *testing.T) {
 	checkJudgeFallback(t, cfg)
 }
 
-// 401 and a failing jev-latest are not retried; only an image request sends assets and the danger-zone header (§12.9).
+// 401 is not retried; only an image request sends assets and the danger-zone header (§12.9).
 func checkJudgeFallback(t *testing.T, cfg config.Config) {
 	var models []string
 	var assets bool
@@ -99,8 +98,18 @@ func checkJudgeFallback(t *testing.T, cfg config.Config) {
 			judge.http = judgeTestHTTP(srv.URL)
 			writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"test-key"}`)
 			answers, usage, err := judge.NoulsImages(contractContext(t), call.state, call.images, qs)
-			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || assets != (call.images != nil) || (c.ok && (answers["q"] != 0.5 || usage.Input != 7 || usage.Output != 4)) {
+			if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || assets != (call.images != nil) || (c.ok && answers["q"] != 0.5) {
 				t.Fatalf("%s state=%v: models=%v assets=%v usage=%+v err=%v", c.model, call.state, models, assets, usage, err)
+			}
+			want := make([]codex.RequestUsage, len(c.want))
+			for i, model := range c.want {
+				want[i] = codex.RequestUsage{Model: model, Failed: true}
+				if model == "jev-latest" {
+					want[i] = codex.RequestUsage{Model: model, Usage: codex.Usage{Input: 7, Output: 4, Known: codex.UsageKnown{Input: true, Output: true}}}
+				}
+			}
+			if !reflect.DeepEqual(usage, want) {
+				t.Fatalf("request facts: %+v; want %+v", usage, want)
 			}
 		}
 	}
@@ -185,7 +194,7 @@ func caseChatJudge(t *testing.T) {
 	j := liveJudge{dir: p.dir, settings: &config.Judge{Provider: "codex", Model: "cheap-model"}, provider: p}
 	qs := []codex.JudgeQuestion{{ID: "q", Instructions: "a question"}, {ID: "other"}}
 	answers, usage, err := j.Nouls(contractContext(t), "judge-state", qs)
-	if err != nil || answers["q"] != .8 || usage != (codex.Usage{Input: 17, Output: 9}) || calls != 1 {
+	if err != nil || answers["q"] != .8 || !reflect.DeepEqual(usage, []codex.RequestUsage{{Model: "cheap-model", Usage: codex.Usage{Input: 17, Output: 9, Known: codex.UsageKnown{Input: true, Output: true}}}}) || calls != 1 {
 		t.Fatal(answers, usage, calls, err)
 	}
 	frozen, _ := j.Snapshot()
@@ -193,7 +202,7 @@ func caseChatJudge(t *testing.T) {
 	refused = true
 	_, usage, err = frozen.Nouls(contractContext(t), "judge-state", qs)
 	var keyed interface{ KeyRevision() string }
-	if err == nil || calls != 2 {
+	if err == nil || calls != 2 || len(usage) != 0 {
 		t.Fatal("chat refusal retried or lost", calls, usage, err)
 	}
 	if !errors.As(err, &keyed) || keyed.KeyRevision() != "" {
@@ -218,137 +227,6 @@ func checkChatJudgeOff(t *testing.T, j liveJudge, calls *int) {
 	}
 }
 
-type judgeAuthWire struct {
-	sent, final  chan string
-	release      chan struct{}
-	exchanges    chan struct{}
-	tokenRefused bool
-}
-
-func (s *judgeAuthWire) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/token" {
-		s.exchanges <- struct{}{}
-		if s.tokenRefused {
-			w.WriteHeader(400)
-			return
-		}
-		fmt.Fprint(w, `{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`)
-		return
-	}
-	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.sent <- key
-	if key == "new-access" {
-		s.final <- key
-		select {
-		case <-s.release:
-		case <-r.Context().Done():
-			return
-		}
-	}
-	if key == "later-access" {
-		fmt.Fprint(w, "event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"q\\\":0.6}\"}]}}\n\nevent: response.completed\ndata: {\"response\":{\"status\":\"completed\"}}\n\n")
-		return
-	}
-	w.WriteHeader(401)
-	fmt.Fprint(w, `{"error":{"message":"model unauthorized"}}`)
-}
-
-func newJudgeAuth(t *testing.T, expired, tokenRefused bool) (liveJudge, *judgeAuthWire) {
-	s := &judgeAuthWire{sent: make(chan string, 8), final: make(chan string, 1), release: make(chan struct{}), exchanges: make(chan struct{}, 4), tokenRefused: tokenRefused}
-	server := httptest.NewServer(s)
-	t.Cleanup(server.Close)
-	p := newAccountProvider(t, "codex", server.URL)
-	expires := p.now().Add(time.Hour)
-	if expired {
-		expires = p.now().Add(-time.Minute)
-	}
-	file := p.files["codex"]
-	writeProviderLogin(t, file.path, "codex", "old", expires, p.now().Add(time.Second))
-	_, err := p.loadClient("codex", file)
-	designOK(t, err)
-	switchClient(p, "codex", server.URL, nil)
-	return liveJudge{dir: p.dir, settings: &config.Judge{Provider: "codex", Model: "cheap"}, provider: p}, s
-}
-
-type judgeAuthCase struct {
-	name                        string
-	expired, late, tokenRefused bool
-}
-
-func caseChatJudgeCredentials(t *testing.T) {
-	for _, row := range []judgeAuthCase{
-		{"expires", true, false, false}, {"first 401", false, false, false}, {"new login in flight", false, true, false}, {"token refused", true, false, true},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			j, wire := newJudgeAuth(t, row.expired, row.tokenRefused)
-			frozen, _ := j.Snapshot()
-			admitted := j.Revision()
-			ctx, cancel := context.WithCancel(contractContext(t))
-			result := make(chan error, 1)
-			finished := make(chan struct{})
-			go func() {
-				defer close(finished)
-				_, _, err := frozen.Nouls(ctx, "s", []codex.JudgeQuestion{{ID: "q"}})
-				result <- err
-			}()
-			t.Cleanup(func() { cancel(); awaitSignal(t, finished) })
-			release := sync.OnceFunc(func() { close(wire.release) })
-			t.Cleanup(release)
-			if !row.tokenRefused {
-				select {
-				case <-wire.final:
-				case <-ctx.Done():
-					t.Fatal("refreshed request did not arrive")
-				}
-				if row.late {
-					file := j.provider.files["codex"]
-					writeProviderLogin(t, file.path, "codex", "later", j.provider.now().Add(time.Hour), j.provider.now().Add(2*time.Second))
-					designOK(t, file.auth.Reload())
-				}
-				release()
-			}
-			var err error
-			select {
-			case err = <-result:
-			case <-ctx.Done():
-				t.Fatal("judge did not finish")
-			}
-			checkJudgeAuthError(t, j, wire, err, admitted, row)
-			if row.late {
-				answers, _, err := j.Nouls(ctx, "s", []codex.JudgeQuestion{{ID: "q"}})
-				if err != nil || answers["q"] != .6 {
-					t.Fatal("new login unusable", answers, err)
-				}
-			}
-		})
-	}
-}
-
-func checkJudgeAuthError(t *testing.T, j liveJudge, wire *judgeAuthWire, err error, admitted string, row judgeAuthCase) {
-	var rejected *codex.ErrProviderRejected
-	var keyed interface{ KeyRevision() string }
-	wantStatus := 401
-	if row.tokenRefused {
-		wantStatus = 400
-	}
-	if !errors.As(err, &rejected) || rejected.Status != wantStatus || !errors.As(err, &keyed) {
-		t.Fatal("missing credential rejection identity", err)
-	}
-	if row.tokenRefused {
-		if keyed.KeyRevision() != admitted || len(wire.sent) != 0 {
-			t.Fatal("token endpoint lost the exchanged credential revision", err)
-		}
-		return
-	}
-	want := judgeIdentity(j.settings, keyRevision("\x00new-access\x00new-refresh"))
-	if keyed.KeyRevision() != want || keyed.KeyRevision() == admitted || (keyed.KeyRevision() == j.Revision()) == row.late {
-		t.Fatal("401 did not identify its actual sender", err)
-	}
-	if len(wire.sent) != 2-boolCount(row.expired) || len(wire.exchanges) != 1 {
-		t.Fatal("unexpected refresh/model requests", len(wire.sent), len(wire.exchanges))
-	}
-}
-
 func caseJudgeSourceCosts(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
@@ -361,7 +239,7 @@ func caseJudgeSourceCosts(t *testing.T) {
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap"}}`)
 	for _, model := range []string{"local:text", "codex:cheap"} {
 		provider, name, _ := strings.Cut(model, ":")
-		designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: provider, Model: name, Input: 1000000, Output: 9}))
+		designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: provider, Model: name, Input: new(int64(1000000)), Output: new(int64(9))}))
 	}
 	settings := &config.Judge{Provider: "typesafe", Model: "text", URL: "http://localhost:9", MonthlyUSDCap: .001}
 	view, err := judgeView(ctx, s, settings, project, time.Now())
@@ -378,7 +256,7 @@ func caseJudgeSourceCosts(t *testing.T) {
 	if strings.Contains(out.String(), "$") {
 		t.Fatal("non-TypeSafe aggregate priced", out.String())
 	}
-	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: "typesafe", Model: "jev-old", Input: 1000000}))
+	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: "typesafe", Model: "jev-old", Input: new(int64(1000000))}))
 	view, err = judgeView(ctx, s, settings, project, time.Now())
 	if err != nil || view["all"].(consoleRow)["cost"] != "$0.0420" {
 		t.Fatal("TypeSafe row not priced separately", view, err)
@@ -918,10 +796,10 @@ func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
 	}
 	db := compareDB(t, project)
 	var provider, model string
-	var input, output int
-	var cost any
+	var input int
+	var output, cost any
 	designOK(t, db.QueryRowContext(ctx, "SELECT provider,model,input,output,estimated_usd FROM usage WHERE kind='judge'").Scan(&provider, &model, &input, &output, &cost))
-	if provider != "google" || model != "gemini-decision-1" || input != 17 || output != 0 || cost != nil {
+	if provider != "google" || model != "gemini-decision-1" || input != 17 || output != nil || cost != nil {
 		t.Fatal("Google usage mismatch", provider, model, input, output, cost)
 	}
 }

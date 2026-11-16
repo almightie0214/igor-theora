@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// One model or judge call is one usage row; stored columns are compared so a NULL stays
+// One model response or judge request is one usage row; stored columns are compared so a NULL stays
 // distinct from zero.
 func TestUsageRows(t *testing.T) {
 	t.Run("chat usage", checkChatUsage)
@@ -43,8 +43,9 @@ func TestUsageRows(t *testing.T) {
 	}
 	cost := .5
 	for _, call := range []JudgeCall{
-		{At: at, Purpose: "relevant_files", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: 70, Output: 23, EstimatedUSD: &cost},
+		{At: at, Purpose: "relevant_files", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(70)), Output: new(int64(23)), EstimatedUSD: &cost},
 		{At: at, Purpose: "memory", GoalID: DesignGoal, TaskID: DesignTask, RunID: run, Provider: "codex", Model: "chat", Status: "failed"},
+		{At: at, Purpose: "memory", Provider: "local", Model: "zero", Input: new(int64(0)), Output: new(int64(0))},
 	} {
 		if err := s.AddJudgeCall(ctx, call); err != nil {
 			t.Fatal(err)
@@ -57,7 +58,8 @@ func TestUsageRows(t *testing.T) {
 		`["refresh",1,1,"g","a","implement","claude",null,"m",null,null,null,3,null,1,null,null,null,0,null,null]`,
 		`["tried",2,1,"g","a","review","xai","x1","mx",null,null,null,9,null,null,null,null,null,0,null,null]`,
 		`["judge",null,null,"g","a","relevant_files","typesafe",null,"jev",null,null,null,70,null,23,null,null,null,0,null,0.5]`,
-		`["judge",1,1,"theora-designer","designer","memory","codex",null,"chat",null,null,"failed",0,null,0,null,null,null,0,null,null]`,
+		`["judge",1,1,"theora-designer","designer","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,0,null,null]`,
+		`["judge",null,null,"","","memory","local",null,"zero",null,null,null,0,null,0,null,null,null,0,null,null]`,
 	}, ","); got != want {
 		t.Fatalf("usage rows:\n%s\nwant:\n%s", got, want)
 	}
@@ -85,7 +87,7 @@ func checkChatUsage(t *testing.T) {
 	}
 	designError(t, s.AppendEvent(ctx, runs[3], "note", fmt.Sprintf(`{"continued_from":%d}`, runs[4]), at), nil)
 	designError(t, s.AppendEvent(ctx, runs[2], "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"CacheWrite5m":3,"CacheWrite1h":4,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}},"Tried":[{"Provider":"codex","Model":"tried"}]}`, at.Add(time.Hour)), nil)
-	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: runs[0], Provider: "codex", Model: "judge", Input: 7, Output: 2}), nil)
+	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: runs[0], Provider: "codex", Model: "judge", Status: "failed"}), nil)
 	// An unrelated child owned by this run must not be counted by owner_run.
 	_, err = s.db.Exec(`INSERT INTO usage(at,kind,run_id,owner_run,input,goal_id,task_id,stage) VALUES(?,'judge',?,?,999,'','','')`, timestamp(at), fieldRun(t, s, "design", "", true), runs[2])
 	designError(t, err, nil)
@@ -100,6 +102,8 @@ func checkChatUsage(t *testing.T) {
 		_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,text,kind,created_at,answer,error,run_id) VALUES(?,'question',?,?,?,?,?)`, chat, turn.kind, timestamp(at), answer, turn.failure, turn.run)
 		designError(t, err, nil)
 	}
+	checkUnreportedChatJudge(t, s, chat)
+	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: runs[0], Provider: "codex", Model: "judge", Input: new(int64(7)), Output: new(int64(2))}), nil)
 	statements := wrapWriterWait(t, s, path, nil, nil)
 	rows, err = s.ChatUsage(ctx, chat)
 	designError(t, err, nil)
@@ -122,11 +126,19 @@ func checkChatUsage(t *testing.T) {
 	}
 }
 
+func checkUnreportedChatJudge(t *testing.T, s *Store, chat int64) {
+	rows, err := s.ChatUsage(t.Context(), chat)
+	designError(t, err, nil)
+	if len(rows) != 6 || rows[5].Kind != "judge" || rows[5].Requests != (sql.NullInt64{Int64: 1, Valid: true}) || rows[5].Input.Valid || rows[5].Output.Valid {
+		t.Fatalf("unreported judge usage: %+v", rows)
+	}
+}
+
 func checkChatUsageRows(t *testing.T, rows []ChatUsageRow) {
 	for i, want := range []struct {
 		kind, state string
 		counts      []int64
-	}{{"chat", "답함", []int64{5, 60, 0, 7, 6}}, {"review", "실패", []int64{1, 40, 0, -1, 4}}, {"revise", "중단", []int64{1, 50, 0, -1, 5}}, {"compact", "대기", []int64{-1, -1, -1, -1, -1}}, {"chat", "답함", []int64{-1, -1, -1, -1, -1}}, {"judge", "", []int64{1, 7, -1, -1, 2}}} {
+	}{{"chat", "답함", []int64{5, 60, 0, 7, 6}}, {"review", "실패", []int64{1, 40, 0, -1, 4}}, {"revise", "중단", []int64{1, 50, 0, -1, 5}}, {"compact", "대기", []int64{-1, -1, -1, -1, -1}}, {"chat", "답함", []int64{-1, -1, -1, -1, -1}}, {"judge", "", []int64{2, 7, -1, -1, 2}}} {
 		row := rows[i]
 		if row.Kind != want.kind || row.State != want.state {
 			t.Fatal(i, row)

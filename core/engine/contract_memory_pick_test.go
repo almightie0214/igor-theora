@@ -192,10 +192,13 @@ func checkMemoryRecord(t *testing.T, f *fixture, runID int64, tc memoryCase, j *
 		t.Fatalf("unexpected judge calls = %d", j.calls)
 	}
 	if tc.embedding {
-		wantRows = 1
+		wantRows = 2
+		if tc.err != nil {
+			wantRows = 1
+		}
 		checkMemoryEmbeddingRecord(t, picked, tc)
 	}
-	checkMemoryUsage(t, f, runID, tc.outcome, wantRows, tc.embedding)
+	checkMemoryUsage(t, f, runID, tc.err != nil, wantRows, tc.embedding)
 }
 
 func checkMemoryEmbeddingRecord(t *testing.T, picked *memoryPickNote, tc memoryCase) {
@@ -211,7 +214,7 @@ func checkMemoryEmbeddingRecord(t *testing.T, picked *memoryPickNote, tc memoryC
 	}
 }
 
-func checkMemoryUsage(t *testing.T, f *fixture, runID int64, outcome string, wantRows int, embedding bool) {
+func checkMemoryUsage(t *testing.T, f *fixture, runID int64, failed bool, wantRows int, embedding bool) {
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer db.Close()
@@ -220,10 +223,10 @@ func checkMemoryUsage(t *testing.T, f *fixture, runID int64, outcome string, wan
 	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),COUNT(*),COALESCE(SUM(input),0),COALESCE(MAX(status),'') FROM usage WHERE kind='judge' AND run_id=? AND stage='memory'`, runID).Scan(&count, &requests, &tokens, &failure)
 	designOK(t, err)
 	wantTokens := wantRows * 99
-	if embedding && outcome != "judge_error" {
+	if embedding && !failed {
 		wantTokens = 198
 	}
-	if count != wantRows || requests != wantRows || tokens != wantTokens || (failure != "") != (outcome == "judge_error") {
+	if count != wantRows || requests != wantRows || tokens != wantTokens || (failure != "") != failed {
 		t.Fatalf("usage = %d %d %d %q", count, requests, tokens, failure)
 	}
 }
@@ -272,8 +275,8 @@ func (s *selectionEmbedder) Snapshot() (Embedder, *config.Retrieval) {
 
 func (s *selectionEmbedder) Ready() bool { return true }
 
-func (s *selectionEmbedder) Embed(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
-	usage := codex.Usage{Input: 99, Known: codex.UsageKnown{Input: true}}
+func (s *selectionEmbedder) Embed(_ context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
+	usage := []codex.RequestUsage{{Model: "selection-test", Usage: codex.Usage{Input: 99, Known: codex.UsageKnown{Input: true}}, Failed: s.err != nil}}
 	if query {
 		s.queries = append(s.queries, append([]string(nil), texts...))
 		return [][]float32{{1, 0}}, usage, s.err

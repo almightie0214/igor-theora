@@ -128,10 +128,10 @@ func checkAnalysisSources(t *testing.T) {
 	compareEqual(t, err, nil)
 	defer hs.Close()
 	at, _ := time.Parse(time.RFC3339, analysisAt)
-	// One judge call is one usage row, so each project's call count is the number of rows it wrote.
+	// Each judge request contributes one row to its project's request count.
 	for project, calls := range map[*store.Store]int{sa: 7, sb: 99} {
 		for range calls {
-			compareEqual(t, project.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: 10}), nil)
+			compareEqual(t, project.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: new(int64(10))}), nil)
 		}
 	}
 	for _, account := range []string{"codex-auth", "codex-auth-2"} {

@@ -53,14 +53,14 @@ type lessonsEmbedder struct {
 
 func (j *lessonsEmbedder) Ready() bool { return true }
 
-func (j *lessonsEmbedder) Embed(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+func (j *lessonsEmbedder) Embed(_ context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
 	if query {
 		j.queries = append(j.queries, texts...)
 	} else {
 		j.documents = append(j.documents, texts...)
 	}
 	if j.failed {
-		return nil, codex.Usage{}, errors.New("embedding failure")
+		return nil, []codex.RequestUsage{{Model: "lessons-model", Failed: true}}, errors.New("embedding failure")
 	}
 	scores := map[string]float64{"a": .6, "b": .6, "c": .6, "d": .4, "e": .3, "f": .2, "g": .1}
 	vectors := make([][]float32, len(texts))
@@ -72,7 +72,7 @@ func (j *lessonsEmbedder) Embed(_ context.Context, texts []string, query bool) (
 			vectors[i] = []float32{float32(score), float32(math.Sqrt(1 - score*score))}
 		}
 	}
-	return vectors, codex.Usage{Input: 17}, nil
+	return vectors, []codex.RequestUsage{{Model: "lessons-model", Usage: codex.Usage{Input: 17, Known: codex.UsageKnown{Input: true}}}}, nil
 }
 
 func checkLessonsEmbedding(t *testing.T, role string, failed bool) {
@@ -184,7 +184,8 @@ func assertLessonsUsage(t *testing.T, f *fixture, a *attemptState, errorText str
 	var count, correct int
 	var recorded string
 	err = db.QueryRow(`SELECT COUNT(*),SUM(stage='lessons' AND goal_id='g1' AND task_id=? AND run_id=? AND provider='typesafe' AND model='jev-test' AND input=99),COALESCE(MAX(status),'') FROM usage WHERE kind='judge'`, a.task.ID, a.runID).Scan(&count, &correct, &recorded)
-	if err != nil || count != 1 || correct != 1 || (recorded == "failed") != (errorText != "") {
+	failed := errorText != "" && errorText != "judge omitted or returned invalid answer"
+	if err != nil || count != 1 || correct != 1 || (recorded == "failed") != failed {
 		t.Fatalf("usage count=%d correct=%d error=%q err=%v", count, correct, recorded, err)
 	}
 }

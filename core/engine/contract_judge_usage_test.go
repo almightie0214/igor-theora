@@ -29,6 +29,9 @@ type judgeChoice struct {
 
 func (j *judgeChoice) Snapshot() (Judge, *config.Judge) {
 	snapshot := *j
+	if fake, ok := snapshot.Judge.(*testJudge); ok {
+		fake.model = snapshot.settings.Model
+	}
 	after := j.afterSnapshot
 	j.afterSnapshot = nil
 	if after != nil {
@@ -320,15 +323,15 @@ func caseJudgeOutputUsage(t *testing.T) {
 				} else if mode == "admission_off" {
 					wantErr = ErrJudgeOff
 				}
-				j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, codex.Usage, error) {
+				j := codex.Judge{Batch: func(context.Context, any, map[string]codex.JudgeImage, []codex.JudgeQuestion) ([]byte, []codex.RequestUsage, error) {
 					if mode == "cancelled" {
 						cancel()
 					}
-					return []byte(`{"answer":0.8}`), codex.Usage{Input: 70, Output: 23, Known: codex.UsageKnown{Input: true, Output: true}}, wantErr
+					return []byte(`{"answer":0.8}`), []codex.RequestUsage{{Model: settings.Model, Usage: codex.Usage{Input: 70, Output: 23, Known: codex.UsageKnown{Input: true, Output: true}}, Failed: wantErr != nil}}, wantErr
 				}}
 				f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
 				f.e = New(f.deps)
-				err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) (codex.Usage, error) {
+				err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) ([]codex.RequestUsage, error) {
 					_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
 					return usage, err
 				})
@@ -382,7 +385,7 @@ func judgeProvider(settings config.Judge) string {
 	return provider
 }
 
-// One judge call is one usage row: purpose is the stage, and a Jev judge records its estimate.
+// A reported Jev request carries its estimate independently of the enclosing call.
 func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr error, ctx context.Context) {
 	var rows, input, output int
 	var stage, provider, model string
@@ -529,4 +532,86 @@ func (s *judgeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answers[id] = map[string]float64{"noul": .6}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 70}})
+}
+
+func caseJudgeRequestRows(t *testing.T) {
+	t.Parallel()
+	known := codex.UsageKnown{Input: true, Output: true}
+	for _, tc := range []struct {
+		name   string
+		items  []codex.RequestUsage
+		err    error
+		tokens int64
+	}{
+		{"fallback", []codex.RequestUsage{{Model: "jev-preview", Failed: true}, {Model: "jev-latest", Usage: codex.Usage{Input: 7, Output: 4, Known: known}}}, nil, 7},
+		{"partial cancellation", []codex.RequestUsage{{Model: "jev-preview", Usage: codex.Usage{Input: 5, Known: codex.UsageKnown{Input: true}}}, {Model: "jev-preview", Failed: true}, {Model: "jev-preview", Failed: true}}, context.Canceled, 5},
+		{"no response", nil, errors.New("no response"), 0},
+		{"off", nil, ErrJudgeOff, 0},
+		{"post-response failure", []codex.RequestUsage{{Model: "jev-latest", Usage: codex.Usage{Input: 0, Output: 4, Known: known}}}, errors.New("answer missing"), 0},
+	} {
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			settings := config.Judge{Provider: "typesafe", Model: "jev-preview"}
+			f.e.deps.Judge = &judgeChoice{Judge: &testJudge{}, settings: settings}
+			err := f.e.judgeCall(f.ctx, "memory", "g1", "t1", 0, func(context.Context, Judge, *config.Judge) ([]codex.RequestUsage, error) {
+				return tc.items, tc.err
+			})
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("call error=%v want %v", err, tc.err)
+			}
+			checkRequestUsageRows(t, f, tc.items, settings)
+			totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
+			if err != nil || totals.All.Requests != int64(len(tc.items)) || totals.All.InputTokens != tc.tokens {
+				t.Fatalf("totals=%+v err=%v", totals, err)
+			}
+			month, err := f.db.JudgeMonthUSD(f.ctx, f.clock.Now())
+			if err != nil || month != settings.Cost(tc.tokens) {
+				t.Fatalf("month=%v want=%v err=%v", month, settings.Cost(tc.tokens), err)
+			}
+		}))
+	}
+}
+
+func checkRequestUsageRows(t *testing.T, f *fixture, items []codex.RequestUsage, settings config.Judge) {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(f.ctx, `SELECT model,input,output,estimated_usd,COALESCE(status,'') FROM usage WHERE kind='judge' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for _, item := range items {
+		if !rows.Next() {
+			t.Fatal("missing request row", rows.Err())
+		}
+		var model, status string
+		var input, output sql.NullInt64
+		var cost sql.NullFloat64
+		if err := rows.Scan(&model, &input, &output, &cost, &status); err != nil {
+			t.Fatal(err)
+		}
+		gotKnown := codex.UsageKnown{Input: input.Valid, Output: output.Valid}
+		wantKnown := codex.UsageKnown{Input: item.Usage.Known.Input, Output: item.Usage.Known.Output}
+		if model != item.Model || gotKnown != wantKnown || cost.Valid != item.Usage.Known.Input || (status == "failed") != item.Failed {
+			t.Fatalf("request=%+v row=%q %v %v %v %q", item, model, input, output, cost, status)
+		}
+		checkRequestValues(t, item, settings, input, output, cost)
+	}
+	if rows.Next() || rows.Err() != nil {
+		t.Fatal("unexpected usage row", rows.Err())
+	}
+}
+
+func checkRequestValues(t *testing.T, item codex.RequestUsage, settings config.Judge, input, output sql.NullInt64, cost sql.NullFloat64) {
+	t.Helper()
+	if input.Valid && (input.Int64 != int64(item.Usage.Input) || cost.Float64 != settings.Cost(input.Int64)) {
+		t.Fatalf("reported input lost: request=%+v input=%v cost=%v", item, input, cost)
+	}
+	if output.Valid && output.Int64 != int64(item.Usage.Output) {
+		t.Fatalf("reported output lost: request=%+v output=%v", item, output)
+	}
 }

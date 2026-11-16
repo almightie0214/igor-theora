@@ -18,8 +18,8 @@ var (
 	ErrJudgeOff = errors.New("judge_off")
 )
 
-// No usage row when admit skips the call or the call returns ErrJudgeOff; every other result, including failure, records one.
-func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context, Judge, *config.Judge) (codex.Usage, error)) error {
+// Admission skips and ErrJudgeOff create no rows; otherwise each reported request is recorded.
+func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runID int64, call func(context.Context, Judge, *config.Judge) ([]codex.RequestUsage, error)) error {
 	judge, settings := e.deps.Judge, (*config.Judge)(nil)
 	if live, ok := judge.(interface{ Snapshot() (Judge, *config.Judge) }); ok {
 		judge, settings = live.Snapshot()
@@ -36,20 +36,18 @@ func (e *Engine) judgeCall(ctx context.Context, purpose, goal, task string, runI
 }
 
 // Records the row even on failure; a 401 stops judging for the key the request reports, else the admitted key.
-func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage codex.Usage, err error) {
-	// One judge call is one usage row: purpose is the stage and Jev cost is the estimate.
-	// The provider comes from ModelID's prefix so a local server is not read as TypeSafe.
-	call := store.JudgeCall{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID,
-		Input: int64(usage.Input), Output: int64(usage.Output)}
+func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpose, goal, task string, runID int64, key string, usage []codex.RequestUsage, err error) {
+	call := store.JudgeCall{At: e.deps.Clock.Now(), Purpose: purpose, GoalID: goal, TaskID: task, RunID: runID}
+	var cost func(int64) float64
 	if settings != nil {
 		call.Provider, _, _ = strings.Cut(settings.ModelID(), ":")
-		call.Model = settings.Model
 		if settings.IsJev() {
-			cost := settings.Cost(int64(usage.Input))
-			call.EstimatedUSD = &cost
+			cost = settings.Cost
 		}
 	}
-	e.recordJudgeUsage(ctx, call, err)
+	for _, row := range JudgeRows(call, usage, cost) {
+		e.recordJudgeUsage(ctx, row)
+	}
 	// The request's own key revision, when the judge reports it, wins over the admitted one.
 	var keyed interface{ KeyRevision() string }
 	if errors.As(err, &keyed) {
@@ -62,10 +60,34 @@ func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpos
 	}
 }
 
-func (e *Engine) recordJudgeUsage(ctx context.Context, call store.JudgeCall, err error) {
-	if err != nil {
-		call.Status = "failed"
+// JudgeRows preserves each request's reported values independently of the enclosing call's result.
+func JudgeRows(common store.JudgeCall, items []codex.RequestUsage, cost func(int64) float64) []store.JudgeCall {
+	rows := make([]store.JudgeCall, 0, len(items))
+	for _, item := range items {
+		row := common
+		row.Model, row.Status = item.Model, ""
+		row.Input, row.Output, row.EstimatedUSD = nil, nil, nil
+		if item.Usage.Known.Input {
+			input := int64(item.Usage.Input)
+			row.Input = &input
+			if cost != nil {
+				usd := cost(input)
+				row.EstimatedUSD = &usd
+			}
+		}
+		if item.Usage.Known.Output {
+			output := int64(item.Usage.Output)
+			row.Output = &output
+		}
+		if item.Failed {
+			row.Status = "failed"
+		}
+		rows = append(rows, row)
 	}
+	return rows
+}
+
+func (e *Engine) recordJudgeUsage(ctx context.Context, call store.JudgeCall) {
 	if werr := e.deps.Store.AddJudgeCall(context.WithoutCancel(ctx), call); werr != nil {
 		e.deps.Logger.Warn("judge usage row failed", "task", call.GoalID+"/"+call.TaskID, "run", call.RunID, "reason", werr.Error())
 	}

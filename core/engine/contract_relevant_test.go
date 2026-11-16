@@ -22,13 +22,14 @@ import (
 )
 
 type testJudge struct {
+	model     string
 	calls     int
 	state     string
 	questions []codex.JudgeQuestion
 	run       func(context.Context, []codex.JudgeQuestion) (map[string]float64, error)
 }
 
-func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.Usage, error) {
+func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, []codex.RequestUsage, error) {
 	j.calls++
 	j.state = state
 	j.questions = qs
@@ -40,7 +41,7 @@ func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQue
 	if j.run != nil {
 		answers, err = j.run(ctx, qs)
 	}
-	return answers, codex.Usage{Input: 99, Known: codex.UsageKnown{Input: true}}, err
+	return answers, []codex.RequestUsage{{Model: j.model, Usage: codex.Usage{Input: 99, Known: codex.UsageKnown{Input: true}}, Failed: err != nil}}, err
 }
 
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {
@@ -425,22 +426,22 @@ func relevantRetrievalFixture(t *testing.T) (*fixture, *testJudge, []string, []s
 
 func relevantRetrievalVectors(mode string, paths []string) *testRankVectors {
 	vectors := &testRankVectors{ready: true}
-	vectors.run = func(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+	vectors.run = func(_ context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
 		if mode == "error" {
-			return nil, codex.Usage{}, errors.New("embedding failed")
+			return nil, nil, errors.New("embedding failed")
 		}
 		if query {
-			return [][]float32{{1, 0}}, codex.Usage{}, nil
+			return [][]float32{{1, 0}}, nil, nil
 		}
 		out := make([][]float32, len(texts))
 		for i, text := range texts {
 			var n int
 			if _, err := fmt.Sscanf(text, "rank/f%d.go", &n); err != nil {
-				return nil, codex.Usage{}, err
+				return nil, nil, err
 			}
 			want := fmt.Sprintf("%s\npackage rank\nfunc Candidate%d()", paths[n], n)
 			if text != want {
-				return nil, codex.Usage{}, fmt.Errorf("wrong file document: %q want %q", text, want)
+				return nil, nil, fmt.Errorf("wrong file document: %q want %q", text, want)
 			}
 			out[i] = []float32{float32(n), 10}
 			if n == 20 {
@@ -450,7 +451,7 @@ func relevantRetrievalVectors(mode string, paths []string) *testRankVectors {
 				out[i] = []float32{-1, 0}
 			}
 		}
-		return out, codex.Usage{}, nil
+		return out, nil, nil
 	}
 	return vectors
 }

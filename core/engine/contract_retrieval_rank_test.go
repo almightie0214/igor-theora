@@ -25,18 +25,18 @@ func (e *testRetrievalEmbedder) Snapshot() (Embedder, *config.Retrieval) {
 	return e.target, &settings
 }
 func (e *testRetrievalEmbedder) Ready() bool { return false }
-func (e *testRetrievalEmbedder) Embed(context.Context, []string, bool) ([][]float32, codex.Usage, error) {
-	return nil, codex.Usage{}, errors.New("live embedder used without snapshot")
+func (e *testRetrievalEmbedder) Embed(context.Context, []string, bool) ([][]float32, []codex.RequestUsage, error) {
+	return nil, nil, errors.New("live embedder used without snapshot")
 }
 
 type testRankVectors struct {
 	ready bool
 	calls int
-	run   func(context.Context, []string, bool) ([][]float32, codex.Usage, error)
+	run   func(context.Context, []string, bool) ([][]float32, []codex.RequestUsage, error)
 }
 
 func (e *testRankVectors) Ready() bool { return e.ready }
-func (e *testRankVectors) Embed(ctx context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+func (e *testRankVectors) Embed(ctx context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
 	e.calls++
 	return e.run(ctx, texts, query)
 }
@@ -108,18 +108,18 @@ func caseRetrievalEmbedding(t *testing.T) {
 				req.purpose = purpose
 				live := &testRetrievalEmbedder{settings: config.Retrieval{Method: "embedding", Provider: provider, Model: "original"}}
 				vectors := &testRankVectors{ready: true}
-				vectors.run = func(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+				vectors.run = func(_ context.Context, texts []string, query bool) ([][]float32, []codex.RequestUsage, error) {
 					live.settings = config.Retrieval{Method: "decision", Provider: "changed", Model: "changed"}
 					if query {
 						if !reflect.DeepEqual(texts, []string{req.state}) {
-							return nil, codex.Usage{}, errors.New("wrong query text")
+							return nil, nil, errors.New("wrong query text")
 						}
-						return [][]float32{{3, 4}}, codex.Usage{Input: 11}, nil
+						return [][]float32{{3, 4}}, []codex.RequestUsage{{Model: "original"}}, nil
 					}
 					if !reflect.DeepEqual(texts, []string{"document A", "document B"}) {
-						return nil, codex.Usage{}, errors.New("wrong documents")
+						return nil, nil, errors.New("wrong documents")
 					}
-					return [][]float32{{4, 3}, {-3, -4}}, codex.Usage{Input: 17}, nil
+					return [][]float32{{4, 3}, {-3, -4}}, []codex.RequestUsage{{Model: "original", Usage: codex.Usage{Input: 17, Known: codex.UsageKnown{Input: true}}}}, nil
 				}
 				live.target = vectors
 				f.e.deps.Embedder = live
@@ -127,25 +127,23 @@ func caseRetrievalEmbedding(t *testing.T) {
 				if err != nil || result.Method != "embedding" || result.Input != nil || math.Abs(result.Scores["a"]-.96) > 1e-9 || result.Scores["b"] != -1 || len(result.Scores) != 2 || j.calls != 0 || vectors.calls != 2 {
 					t.Fatalf("embedding scores/requests: %+v %v judge=%d embed=%d", result, err, j.calls, vectors.calls)
 				}
-				checkEmbeddingUsage(t, f, provider, "original", purpose, 28, false)
+				checkEmbeddingUsage(t, f, provider, "original", purpose, 17, 2, 1, 0)
 			}))
 		}
 	}
 }
 
-func checkEmbeddingUsage(t *testing.T, f *fixture, provider, model, purpose string, tokens int, failed bool) {
+func checkEmbeddingUsage(t *testing.T, f *fixture, provider, model, purpose string, tokens, requests, unknown, failures int) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var rows, correct int
-	var status sql.NullString
-	var cost sql.NullFloat64
-	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(provider=? AND model=? AND stage=? AND input=? AND goal_id='g1' AND task_id='t1'),MAX(status),MAX(estimated_usd) FROM usage WHERE kind='judge'`, provider, model, purpose, tokens).Scan(&rows, &correct, &status, &cost)
-	if err != nil || rows != 1 || correct != 1 || cost.Valid || (status.String == "failed") != failed {
-		t.Fatalf("embedding usage: rows=%d correct=%d status=%v cost=%v err=%v", rows, correct, status, cost, err)
+	var rows, correct, input, nulls, failed, output, cost int
+	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(provider=? AND model=? AND stage=? AND goal_id='g1' AND task_id='t1'),COALESCE(SUM(input),0),SUM(input IS NULL),COALESCE(SUM(status='failed'),0),COUNT(output),COUNT(estimated_usd) FROM usage WHERE kind='judge'`, provider, model, purpose).Scan(&rows, &correct, &input, &nulls, &failed, &output, &cost)
+	if err != nil || rows != requests || correct != requests || input != tokens || nulls != unknown || failed != failures || output != 0 || cost != 0 {
+		t.Fatalf("embedding usage: rows=%d correct=%d input=%d nulls=%d failed=%d output=%d cost=%d err=%v", rows, correct, input, nulls, failed, output, cost, err)
 	}
 }
 
@@ -156,14 +154,16 @@ func caseRetrievalEmbeddingFailure(t *testing.T) {
 			j := &testJudge{}
 			f.e.deps.Judge = j
 			vectors := &testRankVectors{ready: mode != "off"}
-			vectors.run = func(ctx context.Context, _ []string, query bool) ([][]float32, codex.Usage, error) {
-				usage := codex.Usage{Input: 7}
+			vectors.run = func(ctx context.Context, _ []string, query bool) ([][]float32, []codex.RequestUsage, error) {
+				usage := []codex.RequestUsage{{Model: "test", Usage: codex.Usage{Input: 7, Known: codex.UsageKnown{Input: true}}}}
 				if mode == "timeout" {
 					f.clock.advance(60 * time.Second)
 					<-ctx.Done()
+					usage[0].Failed = true
 					return nil, usage, ctx.Err()
 				}
 				if mode == "query_error" || mode == "document_error" && !query {
+					usage[0].Failed = true
 					return nil, usage, errors.New("embedding request failed")
 				}
 				if query {
@@ -193,7 +193,8 @@ func caseRetrievalEmbeddingFailure(t *testing.T) {
 			if mode == "query_error" || mode == "query_count" || mode == "timeout" {
 				tokens = 7
 			}
-			checkEmbeddingUsage(t, f, "local", "test", "lessons", tokens, true)
+			failures := map[string]int{"query_error": 1, "document_error": 1, "timeout": 1}[mode]
+			checkEmbeddingUsage(t, f, "local", "test", "lessons", tokens, tokens/7, 0, failures)
 		}))
 	}
 }

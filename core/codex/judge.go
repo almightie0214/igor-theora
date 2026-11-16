@@ -18,7 +18,7 @@ type Judge struct {
 	Model, Key, URL string
 	HTTP            *http.Client
 	Google          bool
-	Batch           func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, Usage, error)
+	Batch           func(context.Context, any, map[string]JudgeImage, []JudgeQuestion) ([]byte, []RequestUsage, error)
 }
 
 type JudgeQuestion struct {
@@ -53,14 +53,14 @@ type judgeAsset struct {
 	DataBase64 string `json:"data_base64"`
 }
 
-func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, Usage, error) {
+func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, []RequestUsage, error) {
 	return j.NoulsImages(ctx, state, nil, qs)
 }
 
 // Retains usage for requests that completed before the error.
-func (j Judge) NoulsImages(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, Usage, error) {
+func (j Judge) NoulsImages(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, []RequestUsage, error) {
 	answers := make(map[string]float64, len(qs))
-	usage := Usage{}
+	var usage []RequestUsage
 	batchSize := 40
 	if err := j.validateInput(state, images, qs); err != nil {
 		return nil, usage, err
@@ -93,8 +93,7 @@ batches:
 			batch, spent, err := j.noulBatch(ctx, state, images, batchQs)
 			mu.Lock()
 			defer mu.Unlock()
-			usage.Input += spent.Input
-			usage.Output += spent.Output
+			usage = append(usage, spent...)
 			if err != nil {
 				if firstErr == nil {
 					firstErr = err
@@ -138,11 +137,16 @@ func (j Judge) validateInput(state any, images map[string]JudgeImage, qs []Judge
 	return nil
 }
 
-func (j Judge) noulBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]float64, Usage, error) {
+func (j Judge) noulBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (_ map[string]float64, usage []RequestUsage, err error) {
+	defer func() {
+		if j.Batch == nil && err != nil {
+			for i := range usage {
+				usage[i].Failed = true
+			}
+		}
+	}()
 	var values map[string]*float64
-	var usage Usage
 	var data []byte
-	var err error
 	if j.Batch != nil {
 		data, usage, err = j.Batch(ctx, state, images, qs)
 		if err == nil && json.Unmarshal(data, &values) != nil {
@@ -167,7 +171,7 @@ func (j Judge) noulBatch(ctx context.Context, state any, images map[string]Judge
 	return answers, usage, nil
 }
 
-func (j Judge) systemBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]*float64, Usage, []byte, error) {
+func (j Judge) systemBatch(ctx context.Context, state any, images map[string]JudgeImage, qs []JudgeQuestion) (map[string]*float64, []RequestUsage, []byte, error) {
 	questions := map[string]noulQuestion{}
 	for _, q := range qs {
 		questions[q.ID] = noulQuestion{"noul", q.Instructions, map[string]string{"true": q.True, "false": q.False}}
@@ -183,32 +187,38 @@ func (j Judge) systemBatch(ctx context.Context, state any, images map[string]Jud
 		Questions map[string]noulQuestion `json:"questions"`
 	}{state, j.Model, assets, questions})
 	if err != nil {
-		return nil, Usage{}, nil, fmt.Errorf("encode judge request")
+		return nil, nil, nil, fmt.Errorf("encode judge request")
 	}
-	data, err := j.post(ctx, body, len(images) > 0)
+	data, usage, err := j.post(ctx, body, len(images) > 0)
 	if err != nil {
-		return nil, Usage{}, data, err
+		return nil, usage, data, err
 	}
 	var response struct {
 		Answers map[string]struct {
 			Noul *float64 `json:"noul"`
 		} `json:"answers"`
 		Usage struct {
-			InputTokens  int `json:"input_tokens"`
-			OutputTokens int `json:"output_tokens"`
+			InputTokens  *int `json:"input_tokens"`
+			OutputTokens *int `json:"output_tokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return nil, Usage{}, data, j.responseError("invalid JSON", data)
+		return nil, usage, data, j.responseError("invalid JSON", data)
 	}
 	values := make(map[string]*float64, len(response.Answers))
 	for id, answer := range response.Answers {
 		values[id] = answer.Noul
 	}
-	return values, Usage{Input: response.Usage.InputTokens, Output: response.Usage.OutputTokens}, data, nil
+	if response.Usage.InputTokens != nil {
+		usage[0].Usage.Input, usage[0].Usage.Known.Input = *response.Usage.InputTokens, true
+	}
+	if response.Usage.OutputTokens != nil {
+		usage[0].Usage.Output, usage[0].Usage.Known.Output = *response.Usage.OutputTokens, true
+	}
+	return values, usage, data, nil
 }
 
-func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, error) {
+func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, []RequestUsage, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	endpoint := j.URL
@@ -220,7 +230,7 @@ func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, erro
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("create judge request")
+		return nil, nil, fmt.Errorf("create judge request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if images {
@@ -240,22 +250,26 @@ func (j Judge) post(ctx context.Context, body []byte, images bool) ([]byte, erro
 	// A redirect must never carry credentials to a different endpoint.
 	isolated := *client
 	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	usage := []RequestUsage{{Model: j.Model}}
 	resp, err := isolated.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("judge request failed")
+		return nil, usage, fmt.Errorf("judge request failed")
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024+1))
 	if err != nil {
-		return nil, fmt.Errorf("read judge response failed")
+		return nil, usage, fmt.Errorf("read judge response failed")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &JudgeStatusError{Status: resp.StatusCode, text: j.responseError(fmt.Sprintf("HTTP %d", resp.StatusCode), data).Error()}
+		return nil, usage, &JudgeStatusError{Status: resp.StatusCode, text: j.responseError(fmt.Sprintf("HTTP %d", resp.StatusCode), data).Error()}
 	}
 	if len(data) > 2*1024*1024 {
-		return data, j.responseError("response too large", data)
+		return data, usage, j.responseError("response too large", data)
 	}
-	return data, nil
+	return data, usage, nil
 }
 
 func (j Judge) responseError(reason string, data []byte) error {

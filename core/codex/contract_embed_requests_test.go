@@ -34,8 +34,11 @@ func TestEmbedRequests(t *testing.T) {
 }
 
 func checkEmbedGemini(t *testing.T) {
-	for _, query := range []bool{false, true} {
-		t.Run(fmt.Sprint(query), func(t *testing.T) {
+	for _, tc := range []struct {
+		query, missing bool
+		count          int
+	}{{false, false, 201}, {true, false, 201}, {false, false, 150}, {false, true, 150}} {
+		t.Run(fmt.Sprint(tc), func(t *testing.T) {
 			var sizes []int
 			var mu sync.Mutex
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +61,7 @@ func checkEmbedGemini(t *testing.T) {
 				embeddings := make([]map[string]any, len(body.Requests))
 				for i, request := range body.Requests {
 					wantTask := "RETRIEVAL_DOCUMENT"
-					if query {
+					if tc.query {
 						wantTask = "RETRIEVAL_QUERY"
 					}
 					if request.Model != "models/gemini-embedding-001" || request.TaskType != wantTask || len(request.Content.Parts) != 1 {
@@ -72,18 +75,34 @@ func checkEmbedGemini(t *testing.T) {
 					}
 					embeddings[i] = map[string]any{"values": []float32{float32(n), 1}}
 				}
-				json.NewEncoder(w).Encode(map[string]any{"embeddings": embeddings, "usageMetadata": map[string]int{"promptTokenCount": len(body.Requests) * 3}})
+				bodyOut := map[string]any{"embeddings": embeddings}
+				if !tc.missing || len(body.Requests) == 100 {
+					bodyOut["usageMetadata"] = map[string]int{"promptTokenCount": len(body.Requests) * 3}
+				}
+				json.NewEncoder(w).Encode(bodyOut)
 			}))
 			defer server.Close()
-			texts := make([]string, 201)
+			texts := make([]string, tc.count)
 			for i := range texts {
 				texts[i] = strconv.Itoa(i)
 			}
-			values, usage, err := (Embedder{Provider: "gemini", Model: "gemini-embedding-001", Key: "google-embed-key", URL: server.URL + "/"}).Embed(context.Background(), texts, query)
+			values, usage, err := (Embedder{Provider: "gemini", Model: "gemini-embedding-001", Key: "google-embed-key", URL: server.URL + "/"}).Embed(context.Background(), texts, tc.query)
 			mu.Lock()
 			gotSizes := append([]int(nil), sizes...)
 			mu.Unlock()
-			if err != nil || !reflect.DeepEqual(gotSizes, []int{100, 100, 1}) || usage.Input != 603 || usage.Output != 0 || len(values) != len(texts) {
+			wantSizes := []int{100, 50}
+			if tc.count == 201 {
+				wantSizes = []int{100, 100, 1}
+			}
+			var want []RequestUsage
+			for _, size := range wantSizes {
+				request := RequestUsage{Model: "gemini-embedding-001"}
+				if !tc.missing || size == 100 {
+					request.Usage = Usage{Input: size * 3, Known: UsageKnown{Input: true}}
+				}
+				want = append(want, request)
+			}
+			if err != nil || !reflect.DeepEqual(gotSizes, wantSizes) || !reflect.DeepEqual(usage, want) || len(values) != len(texts) {
 				t.Fatalf("sizes=%v count=%d usage=%+v err=%v", gotSizes, len(values), usage, err)
 			}
 			for i, value := range values {
@@ -96,26 +115,36 @@ func checkEmbedGemini(t *testing.T) {
 }
 
 func checkEmbedLocal(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" || r.URL.Path != "/ollama/api/embed" || r.URL.RawQuery != "keep=value/" || r.Header.Get("x-goog-api-key") != "" || r.Header.Get("Authorization") != "" {
-			t.Error("incorrect local endpoint or authentication")
+	for _, reported := range []bool{false, true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "POST" || r.URL.Path != "/ollama/api/embed" || r.URL.RawQuery != "keep=value/" || r.Header.Get("x-goog-api-key") != "" || r.Header.Get("Authorization") != "" {
+				t.Error("incorrect local endpoint or authentication")
+			}
+			var body map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			var model string
+			var input []string
+			if json.Unmarshal(body["model"], &model) != nil || json.Unmarshal(body["input"], &input) != nil || len(body) != 2 || model != "nomic-embed-text" || !reflect.DeepEqual(input, []string{"first", "second"}) {
+				t.Errorf("incorrect local request: %s", body)
+			}
+			response := map[string]any{"embeddings": [][]float32{{1, 2}, {3, 4}}}
+			if reported {
+				response["prompt_eval_count"] = 17
+			}
+			_ = json.NewEncoder(w).Encode(response)
+		}))
+		defer server.Close()
+		values, usage, err := (Embedder{Provider: "local", Model: "nomic-embed-text", URL: server.URL + "/ollama/?keep=value/", Key: "must-not-send"}).Embed(context.Background(), []string{"first", "second"}, true)
+		input := 0
+		if reported {
+			input = 17
 		}
-		var body map[string]json.RawMessage
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Error(err)
-			return
+		if err != nil || !reflect.DeepEqual(values, [][]float32{{1, 2}, {3, 4}}) || !reflect.DeepEqual(usage, []RequestUsage{{Model: "nomic-embed-text", Usage: Usage{Input: input, Known: UsageKnown{Input: reported}}}}) {
+			t.Fatalf("values=%v usage=%+v err=%v", values, usage, err)
 		}
-		var model string
-		var input []string
-		if json.Unmarshal(body["model"], &model) != nil || json.Unmarshal(body["input"], &input) != nil || len(body) != 2 || model != "nomic-embed-text" || !reflect.DeepEqual(input, []string{"first", "second"}) {
-			t.Errorf("incorrect local request: %s", body)
-		}
-		io.WriteString(w, `{"embeddings":[[1,2],[3,4]],"prompt_eval_count":17}`)
-	}))
-	defer server.Close()
-	values, usage, err := (Embedder{Provider: "local", Model: "nomic-embed-text", URL: server.URL + "/ollama/?keep=value/", Key: "must-not-send"}).Embed(context.Background(), []string{"first", "second"}, true)
-	if err != nil || !reflect.DeepEqual(values, [][]float32{{1, 2}, {3, 4}}) || usage.Input != 17 || usage.Output != 0 {
-		t.Fatalf("values=%v usage=%+v err=%v", values, usage, err)
 	}
 }
 
@@ -168,8 +197,8 @@ func checkEmbedInvalidResponses(t *testing.T) {
 				body := embedResponseBody(provider, tc.vectors)
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, body) }))
 				defer server.Close()
-				values, _, err := (Embedder{Provider: provider, Model: "m", URL: server.URL}).Embed(context.Background(), make([]string, tc.count), false)
-				if err == nil || values != nil || !strings.Contains(err.Error(), tc.want) {
+				values, usage, err := (Embedder{Provider: provider, Model: "m", URL: server.URL}).Embed(context.Background(), make([]string, tc.count), false)
+				if err == nil || values != nil || !strings.Contains(err.Error(), tc.want) || !reflect.DeepEqual(usage, []RequestUsage{{Model: "m", Failed: true}}) {
 					t.Fatalf("values=%v err=%v, want %s", values, err, tc.want)
 				}
 			})
@@ -236,8 +265,11 @@ func checkEmbedBatchFailures(t *testing.T) {
 			if mismatch {
 				wantUsage = 21
 			}
-			if err == nil || usage.Input != wantUsage || calls.Load() != 2 {
+			if err == nil || len(usage) != 2 || ReportedInput(usage) != wantUsage || calls.Load() != 2 {
 				t.Fatalf("calls=%d usage=%+v err=%v", calls.Load(), usage, err)
+			}
+			if usage[0].Failed || !usage[0].Usage.Known.Input || !usage[1].Failed || usage[1].Usage.Known.Input != mismatch || usage[0].Usage.Known.Output || usage[1].Usage.Known.Output {
+				t.Fatalf("batch outcome or reporting changed: %+v", usage)
 			}
 		})
 	}
