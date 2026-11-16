@@ -30,7 +30,7 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 - `events`는 run의 실행 로그(`model_request`, `model_response`, `tool_call`, `tool_result`, `note`)만 담는다. 질문·답·결정 같은 도메인 상태를 events JSON에서 읽지 않는다. 그래서 각각 자기 표를 둔다.
 - `runs.stage`는 `prepare`, `implement`, `capture`, `gate`, `review`, `merge`, `curate`, `goal_review`, `design`, `retro`, `design_review`, `check`, `wiki`, `grade`, `advisor` 중 하나다.
 - 예약 Goal: Task가 아닌 보조 run은 이름이 `theora-`로 시작하는 예약 Goal·Task에 매단다. `theora-wiki`/`wiki`(`core/store/wiki.go`), `theora-retro`/`retro`, `theora-check`/`check`, `theora-designer`/`designer`, `theora-lanes`/`lanes`. 이 Goal에는 `goal-review`가 붙지 않는다(`WithGoalReview`가 `theora-` 접두를 건너뜀).
-- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, 홈의 `accounts.state`·`projects.json`·`language.json`.
+- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, `.theora/web/`(Task 공유 웹 사본 → [[웹-읽기-도구]]), 홈의 `accounts.state`·`projects.json`·`language.json`.
 
 ## 상태 쓰기
 
