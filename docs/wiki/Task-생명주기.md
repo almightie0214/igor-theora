@@ -16,9 +16,10 @@ description: Goal·Task 모델, 상태 전이 규칙, 실패 분류와 재시도
 
 ## 전이: `graph.Next`
 
-`Next(task, event)`는 `EventKind`(`dependencies_done`, `attempt_started`, `attempt_failed`, `attempt_split`, `attempt_continued`, `attempt_merged`, `review_passed`, `reopen`, `close`, `user_stopped`, `execution_started`, `answer_wait_expired`)에 대해 `Transition`을 돌려주거나 `ErrTransitionNotAllowed`·`EventError`를 돌려준다. 호출자가 슬롯과 병합 참조를 확인하고, 이 패키지는 외부 효과가 없다.
+`Next(task, event)`는 `EventKind`(`dependencies_done`, `dependencies_added`, `attempt_started`, `attempt_failed`, `attempt_split`, `attempt_continued`, `attempt_merged`, `review_passed`, `reopen`, `close`, `user_stopped`, `execution_started`, `answer_wait_expired`)에 대해 `Transition`을 돌려주거나 `ErrTransitionNotAllowed`·`EventError`를 돌려준다. 호출자가 슬롯과 병합 참조를 확인하고, 이 패키지는 외부 효과가 없다.
 
 - `pending→ready`는 선행이 모두 done일 때, `ready→running`은 attempt 시작이다. attempt는 처음 시작에 0에서 1이 된다.
+- `ready→pending`(`dependencies_added`)은 새 선행이 걸려 선행이 남았을 때만 되고 모두 done이면 거부한다. 실행 중이던 attempt가 선행을 담지 못해 `attempt_continued`로 다음 attempt에 넘어간 Task도 이 전이로 pending이 된다. 규칙은 [[실행-중-선행-추가]]에 있다.
 - `running→ready`(`attempt_failed`, `attempt_continued`)와 `running→pending`(`attempt_split`), `running→done`(`attempt_merged`)이 있다. 병합 commit이 비면 거부한다.
 - `ReviewPassed`는 `goal-review` Task나 비교(compare) Task에서만 유효하다. 리뷰만 통과해 done이 되는 경로다.
 - 사용자 stop은 running(또는 background `goal-review`, 이미 답 대기 중인 paused)에서만 `paused`로 보낸다. 실행 선택 자체는 상태를 바꾸지 않는다. `execution_started`는 선행이 모두 끝난 paused Task를 attempt가 있으면 running으로, attempt 없는 background `goal-review`면 ready로 되돌릴 때만 쓴다.

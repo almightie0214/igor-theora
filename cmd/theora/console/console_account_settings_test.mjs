@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,role,openAccounts,installSettings} from './console_account_setup.mjs';
+import {$,table,row,keys,point,hostile,box,safe,sent,clearSent,save,advance,role,openAccounts,installSettings} from './console_account_setup.mjs';
 import {document,run,flush,dispatch,move,V,mediaChange,eventStream} from './console_dom_fixture.mjs';
 
 await openAccounts();
@@ -30,9 +30,11 @@ const judge=()=>$('judge-key');let keyInput=$('judge-key-input');
 assert.equal(judge().querySelector('.toggle-state'),null);assert.equal(keyInput.getAttribute('type'),'password');assert.equal(keyInput.getAttribute('autocomplete'),'off');assert.match(judge().textContent,/키 없음/);
 assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,true);
 const link=judge().querySelector('a');assert.equal(link.getAttribute('rel'),'noopener noreferrer');assert.equal(link.href,'https://typesafe.invalid/');assert.equal(link.getAttribute('target'),'_blank');
-box.innerHTML=V.judgeKeyCard({console_url:'https://typesafe.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,1);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
-keyInput.value='test-secret';clearSent();judge().querySelector('[data-action="judge-key"]').click();await flush();assert.equal(keyInput.value,'');assert.deepEqual(sent()[0].body,{key:'test-secret'});
-run('settingsServer.judge.key=true');await run('refresh(true)');await flush();assert.match(judge().textContent,/키 있음/);assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,false);
+box.innerHTML=V.judgeKeyCard({console_url:'https://typesafe.invalid/?q='+hostile,google_console_url:'https://google-keys.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,2);assert.equal(box.querySelectorAll('a')[1].getAttribute('href'),'https://google-keys.invalid/?q='+hostile);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+run('settingsStatus=400');keyInput.value='typesafe-refused';judge().querySelector('[data-action="judge-key"]').click();await flush();
+assert.match($('judge-key-error').textContent,/test refusal/);assert.equal(keyInput.value,'typesafe-refused');assert.equal(keyInput.getAttribute('aria-invalid'),'true');assert.equal($('google-key-error').textContent,'');
+run('settingsStatus=200');keyInput.value='test-secret';clearSent();judge().querySelector('[data-action="judge-key"]').click();await flush();assert.equal(keyInput.value,'');assert.deepEqual(sent()[0].body,{key:'test-secret'});
+await run('refresh(true)');await flush();assert.match(judge().textContent,/키 있음/);assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,false);
 clearSent();let toggle=judge().querySelector('[data-judge-enabled]');assert.equal(toggle.getAttribute('aria-label'),'판정 사용');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'false');assert.deepEqual(sent()[0].body,{enabled:false});assert.equal(sent()[0].path,'/judge/enabled');
 run('settingsStatus=400');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'true');assert.match(judge().querySelector('.model-error').textContent,/test refusal/);run('settingsStatus=200');
 const unused=()=>judge().querySelectorAll('[data-judge-unused]');
@@ -73,10 +75,56 @@ assert.equal(run('settingsServer.judge.mode'),'jev');assert.equal(run('settingsS
 const pendingKey=$('judge-key-input');pendingKey.value='pending-key';choose('local');$('judge-url').value='bad';$('judge-model').value='unsaved';
 run('settingsStatus=400');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
 clearSent();judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();
+assert.equal($('judge-settings').querySelector('.model-error').textContent,'');assert.equal($('judge-settings').querySelector('[data-action="settings-retry"]'),null);assert.equal($('judge-settings').classList.contains('save-failed'),false);
 assert.equal(mode().value,'jev');assert.equal($('judge-key-input').value,'pending-key');await run('refresh(true)');await flush();
 assert.equal($('judge-key-input')===pendingKey,true,'cancelling the method discarded the independent key edit');
 judge().querySelector('[data-action="key-cancel"]').click();await run('refresh(true)');await flush();
 assert.equal($('judge-key-input')===pendingKey,false,'cancelled method fields kept blocking later settings reads');assert.deepEqual(sent(),[]);run('settingsStatus=200');
+{
+ const google=()=>$('google-key'),visible=node=>!node.hidden&&(!node.parentElement||visible(node.parentElement));
+ assert.match(google().textContent,/Google API 키/);
+ assert.equal($('google-key-input').getAttribute('type'),'password');assert.equal($('google-key-input').getAttribute('autocomplete'),'off');
+ assert.match(google().querySelector('#google-key-note').textContent,/무료 등급.*Google.*제품 개선/);
+ const studio=google().querySelector('a');assert.equal(studio.href,'https://google-keys.invalid/');assert.equal(studio.getAttribute('rel'),'noopener noreferrer');
+ assert.ok(mode().querySelector('option[value="google"]'));assert.equal(mode().querySelector('option[value="google"]').textContent,'Google Decision');
+ for(const value of ['local','chat','google','jev']){choose(value);assert.equal(visible(google()),true,'Google key hidden in '+value);}
+ const submit=()=>google().querySelector('[data-action="judge-key"]'),cancel=()=>google().querySelector('[data-action="key-cancel"]');
+ $('google-key-input').value='google-refused';run('settingsStatus=400');clearSent();submit().click();await flush();
+ assert.equal($('google-key-input').value,'google-refused');assert.equal(run('settingsServer.judge.google_key'),false);assert.match(google().querySelector('.model-error').textContent,/test refusal/);
+ const errorID=google().querySelector('.model-error').id;assert.ok(errorID);assert.ok($('google-key-input').getAttribute('aria-describedby').split(' ').includes(errorID));assert.equal($('google-key-input').getAttribute('aria-invalid'),'true');
+ $('toasts').innerHTML='';assert.match(google().querySelector('.model-error').textContent,/test refusal/);
+ cancel().click();assert.equal($('google-key-input').value,'');assert.equal(google().querySelector('.model-error').textContent,'');assert.notEqual($('google-key-input').getAttribute('aria-invalid'),'true');
+ $('google-key-input').value='google-refused-again';submit().click();await flush();assert.match(google().querySelector('.model-error').textContent,/test refusal/);
+ assert.equal(run('settingsServer.judge.mode'),'jev');
+ const jevDraft=$('judge-key-input'),methodDraft=mode();jevDraft.value='pending-other';choose('google');methodDraft.focus();
+ run('settingsStatus=200;settingsHold=true');$('google-key-input').value='google-secret';clearSent();submit().click();await flush();
+ assert.equal(google().querySelector('.model-error').textContent,'');assert.notEqual($('google-key-input').getAttribute('aria-invalid'),'true');run('settingsHold=false;settingsRelease()');await flush();
+ assert.equal($('judge-key-input'),jevDraft);assert.equal(jevDraft.value,'pending-other');assert.equal(mode(),methodDraft);assert.equal(mode().value,'google');assert.equal(document.activeElement,methodDraft);
+ assert.equal(google().querySelector('.model-error').textContent,'');assert.notEqual($('google-key-input').getAttribute('aria-invalid'),'true');assert.equal(google().querySelector('[data-action="judge-delete"]').disabled,false);
+ assert.deepEqual(sent().map(p=>[p.path,p.body]),[['/judge/key',{key:'google-secret',service:'google'}]]);
+ assert.equal(run('settingsServer.judge.mode'),'jev');assert.equal($('google-key-input').value,'');assert.match(google().textContent,/키 있음/);assert.equal(google().textContent.includes('google-secret'),false);
+ const independent=$('google-key-input');independent.value='pending-google';clearSent();await run('refresh(true)');await flush();
+ assert.equal($('google-key-input'),independent,'a settings read discarded the Google-only key draft');assert.equal(independent.value,'pending-google');assert.deepEqual(sent(),[]);
+ $('judge-key-input').value='pending-jev';choose('google');
+ judge().querySelector('[data-action="judge-settings-cancel"]').click();await flush();await run('refresh(true)');await flush();
+ assert.equal(mode().value,'jev');assert.equal($('google-key-input'),independent);assert.equal(independent.value,'pending-google');assert.equal($('judge-key-input').value,'pending-jev');
+ cancel().click();assert.equal($('judge-key-input').value,'pending-jev');judge().querySelector('[data-action="key-cancel"]').click();assert.deepEqual(sent(),[]);
+ choose('google');assert.equal(visible($('judge-key-input')),false);assert.equal(visible($('judge-monthly-cap')),false);assert.equal(visible(google()),true);
+ judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ assert.deepEqual({...sent().at(-1).body,revision:'revision'},{mode:'google',revision:'revision'});assert.equal(sent().at(-1).path,'/judge/settings');
+ assert.equal(run('settingsServer.judge.provider'),'google');assert.equal(run('settingsServer.judge.model'),'gemini-decision-1');assert.match($('judge-state').textContent,/사용 중/);assert.equal(unused().length,3);
+ await run('refresh(true)');await flush();assert.equal(mode().value,'google');assert.equal(visible(google()),true);assert.equal(visible($('judge-monthly-cap')),false);
+ choose('local');const localDraft=$('judge-model');localDraft.value='unsaved-local';localDraft.focus();
+ clearSent();google().querySelector('[data-action="judge-delete"]').click();await flush();assert.match($('settings-confirm').textContent,/Google API 키/);$('settings-confirm').querySelector('[data-action="settings-confirm-cancel"]').click();await flush();assert.deepEqual(sent(),[]);
+ google().querySelector('[data-action="judge-delete"]').click();await flush();run('settingsReadHold=true');$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await flush();
+ localDraft.focus();run('settingsReadHold=false;settingsReadRelease()');await flush();
+ assert.deepEqual(sent().map(p=>[p.path,p.body]),[['/judge/delete',{service:'google'}]]);assert.equal(run('settingsServer.judge.key'),true);assert.equal(run('settingsServer.judge.google_key'),false);assert.match(google().textContent,/키 없음/);assert.match($('judge-state').textContent,/키 없음/);assert.equal(unused().length,6);
+ assert.equal(google().querySelector('[data-action="judge-delete"]').disabled,true);
+ assert.equal(mode().value,'local');assert.equal($('judge-model'),localDraft);assert.equal(localDraft.value,'unsaved-local');assert.equal(document.activeElement===localDraft,true,'key status refresh moved focus from the independent input');
+ $('google-key-input').value='replacement-google';submit().click();await flush();assert.match(google().textContent,/키 있음/);assert.equal(google().querySelector('[data-action="judge-delete"]').disabled,false);assert.match($('judge-state').textContent,/사용 중/);assert.equal(unused().length,3);assert.equal(mode().value,'local');assert.equal(localDraft.value,'unsaved-local');
+ choose('jev');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ console.log('PASS Google settings: always-visible key, independent edits, refused/successful saves, Google method, hidden Jev fields and service-scoped delete');
+}
 run('state.saveDrafts.clear();state.saveMarks.clear();state.saveQueue.clear();settingsHold=true');clearSent();
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});dispatch('keydown',{target:row('claude-2'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);const finalOrder=keys();
@@ -277,4 +325,79 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
  assert.equal(run('state.settings.revision'),'accepted-r4','an earlier settings reply replaced the accepted snapshot');
  assert.equal(run('state.settings.limits.max_parallel_tasks'),8);assert.equal(form.dataset.revision,'accepted-r4');assert.equal(key.value,'unsent-key');
  console.log('PASS judge revisions: cancel snapshot, chained saves, newer accepted cancel and stale settings reads keep their own baselines and independent key edit');
+}
+
+{
+ await move('/settings/execution');
+ run('settingsStatus=200;settingsServer.retrieval={method:"decision"};settingsServer.judge={...settingsServer.judge,enabled:true,key:true,google_key:false,mode:"jev",provider:"typesafe",model:"jev-preview",url:""};state.settingsDirty=true');
+ await move('/settings/accounts');await run('refresh(true)');await flush();
+ const retrieval=()=>$('retrieval-settings'),change=(id,value)=>{$(id).value=value;dispatch('change',{target:$(id)});};
+ const submit=()=>retrieval().querySelector('[data-action="retrieval-save"]').click();
+ const cancel=()=>retrieval().querySelector('[data-action="retrieval-cancel"]').click();
+ const purposes=()=>unused().map(n=>n.dataset.judgeUnused);
+ assert.equal($('retrieval-method').value,'decision');assert.equal($('retrieval-embedding').hidden,true);
+ clearSent();change('retrieval-method','embedding');
+ assert.equal($('retrieval-embedding').hidden,false);assert.equal($('retrieval-provider').value,'gemini');assert.equal($('retrieval-model').value,'gemini-embedding-001');
+ assert.equal($('retrieval-local').hidden,true);assert.equal($('retrieval-google-key').hidden,false);assert.match($('retrieval-google-key').textContent,/키 없음/);assert.deepEqual(sent(),[]);
+ const model=$('retrieval-model');model.value='gemini-custom';model.focus();
+ run('settingsReadHold=true');const late=run('refresh(true)');await flush();
+ run('settingsReadHold=false;settingsReadRelease()');await late;await flush();
+ assert.equal($('retrieval-model'),model);assert.equal(model.value,'gemini-custom');assert.equal(document.activeElement,model);
+ $('google-key-input').value='embedding-google';$('google-key').querySelector('[data-action="judge-key"]').click();await flush();
+ assert.equal($('retrieval-model'),model);assert.equal(model.value,'gemini-custom');assert.match($('retrieval-google-key').textContent,/키 있음/);
+ const revision=retrieval().dataset.revision;clearSent();submit();await save();
+ assert.deepEqual(sent().map(p=>[p.path,p.body]),[['/retrieval/save',{method:'embedding',provider:'gemini',model:'gemini-custom',revision}]]);
+ assert.deepEqual(purposes(),['lessons','relevant_files','memory']);assert.equal(run('settingsReplies.at(-1)'),200);
+ await move('/settings/execution');await move('/settings/accounts');await run('refresh(true)');await flush();
+ assert.equal($('retrieval-method').value,'embedding');assert.equal($('retrieval-model').value,'gemini-custom');assert.equal($('retrieval-embedding').hidden,false);
+ change('retrieval-provider','local');assert.equal($('retrieval-local').hidden,false);assert.equal($('retrieval-google-key').hidden,true);
+ $('retrieval-model').value='nomic-embed-text';$('retrieval-url').value='http://127.0.0.1:11434';
+ clearSent();submit();await save();assert.deepEqual({...sent()[0].body,revision:'r'},{method:'embedding',provider:'local',model:'nomic-embed-text',url:'http://127.0.0.1:11434',revision:'r'});
+ assert.equal(run('settingsReplies.at(-1)'),200);
+ run('settingsStatus=400');$('retrieval-url').value='invalid';const button=retrieval().querySelector('[data-action="retrieval-save"]');button.focus();submit();await save();
+ assert.equal($('retrieval-url').value,'invalid');assert.equal(document.activeElement,button);assert.match($('retrieval-error').textContent,/test refusal/);
+ run('settingsStatus=200');$('retrieval-url').value='http://localhost:11435';clearSent();retrieval().querySelector('[data-action="settings-retry"]').click();await flush();await save();
+ assert.equal(sent()[0].body.url,'http://localhost:11435');assert.equal(run('settingsReplies.at(-1)'),200);
+ $('google-key-input').value='independent-key';choose('local');$('judge-model').value='independent-judge';
+ for(const phase of ['error','pending']){
+  const form=retrieval(),status=form.querySelector('[data-save="retrieval"]');
+  $('retrieval-url').value='invalid';run('settingsStatus='+ (phase==='error'?400:200));submit();
+  if(phase==='error'){
+   await save();assert.match($('retrieval-error').textContent,/test refusal/);assert.equal(form.classList.contains('save-failed'),true);assert.ok(form.querySelector('[data-action="settings-retry"]'));
+  }else{
+   await flush();assert.equal(status.getAttribute('aria-label'),'저장 중');assert.ok(status.innerHTML);
+  }
+  clearSent();cancel();await flush();
+  assert.equal(retrieval(),form,'cancel replaced the form');assert.equal($('retrieval-url').value,'http://localhost:11435');
+  assert.equal($('retrieval-error').textContent,'','cancel kept the discarded search error');assert.equal(form.querySelector('[data-action="settings-retry"]'),null);assert.equal(form.classList.contains('save-failed'),false);
+  assert.equal(status.innerHTML,'','cancel kept the discarded search progress');assert.equal(status.getAttribute('aria-label'),'');assert.equal(status.title,'');
+  assert.equal($('google-key-input').value,'independent-key');assert.equal($('judge-model').value,'independent-judge');
+  await advance();await save();assert.deepEqual(sent(),[],'cancelled search draft was sent later');
+  assert.equal(run('settingsServer.retrieval.url'),'http://localhost:11435');
+ }
+ run('settingsStatus=200');change('retrieval-method','decision');clearSent();cancel();await flush();
+ assert.equal($('retrieval-method').value,'embedding');assert.equal($('retrieval-provider').value,'local');assert.equal($('retrieval-url').value,'http://localhost:11435');assert.deepEqual(sent(),[]);
+ assert.equal($('google-key-input').value,'independent-key');assert.equal($('judge-model').value,'independent-judge');
+ choose('jev');judge().querySelector('[data-action="judge-settings-save"]').click();await save();
+ const linked=run('settingsServer.revision');assert.equal(retrieval().dataset.revision,linked);
+ change('retrieval-method','decision');clearSent();submit();await save();assert.deepEqual(sent()[0].body,{method:'decision',revision:linked});assert.equal($('retrieval-embedding').hidden,true);assert.deepEqual(purposes(),[]);
+ $('google-key').querySelector('[data-action="key-cancel"]').click();await run('refresh(true)');await flush();
+ run('settingsServer.revision="external-retrieval";settingsServer.retrieval={method:"embedding",provider:"local",model:"external-model",url:"http://localhost:9000"}');
+ change('retrieval-method','embedding');$('retrieval-model').value='stale';submit();await save();
+ assert.equal(run('settingsReplies.at(-1)'),409);assert.equal($('retrieval-model').value,'external-model');assert.equal($('retrieval-url').value,'http://localhost:9000');assert.deepEqual(purposes(),['lessons','relevant_files','memory']);
+ judge().querySelector('[data-judge-enabled]').click();await save();assert.equal(run('settingsServer.judge.enabled'),false);
+ $('retrieval-model').value='off-model';submit();await save();assert.equal(run('settingsServer.retrieval.model'),'off-model');assert.equal(run('settingsReplies.at(-1)'),200);
+ clearSent();run('settingsHold=true');$('retrieval-model').value='first-pending';submit();
+ const pending=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ $('retrieval-model').value='second-pending';submit();
+ run('settingsHold=false;settingsRelease()');await pending;await flush();const firstRevision=run('settingsServer.revision');await save();
+ assert.equal(sent().length,2);assert.equal(sent()[1].body.revision,firstRevision);assert.equal(run('settingsReplies.at(-1)'),200);assert.equal(run('settingsServer.retrieval.model'),'second-pending');
+ run('settingsJudgeReplyHold=true');$('retrieval-model').value='old-save';submit();
+ const delayed=run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');await flush();
+ run('settingsServer.revision="accepted-retrieval";settingsServer.retrieval={method:"embedding",provider:"gemini",model:"accepted-model"}');
+ cancel();await flush();assert.equal(retrieval().dataset.revision,'accepted-retrieval');assert.equal($('retrieval-model').value,'accepted-model');
+ run('settingsJudgeReplyHold=false;settingsJudgeReplyRelease()');await delayed;await flush();
+ assert.equal(retrieval().dataset.revision,'accepted-retrieval');assert.equal(run('state.settings.retrieval.model'),'accepted-model');assert.equal($('retrieval-model').value,'accepted-model');
+ change('retrieval-method','decision');submit();await save();assert.equal(run('settingsReplies.at(-1)'),200);
+ console.log('PASS retrieval settings: saved snapshot, method/provider fields, shared Google key, local payload, independent drafts/focus, errors/retry, revision chain/409 and judge-off editing');
 }

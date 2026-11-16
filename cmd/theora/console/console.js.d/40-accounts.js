@@ -23,7 +23,13 @@ function accountOrderHint(table) {
   if(handle)handle.disabled=!ordered;
  }
 }
-onAction('key-cancel', button=>{$(button.dataset.input).value='';});
+function judgeKeyError(input,message='') {
+ const id=input.getAttribute('aria-errormessage'),error=id&&$(id);
+ if(!error)return;
+ error.textContent=message;
+ if(message)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');
+}
+onAction('key-cancel', button=>{const input=$(button.dataset.input);input.value='';judgeKeyError(input);});
 onAction('accounts-refresh', async ()=>{refreshQuota();await refresh(true);});
 posted('provider-portal',{refresh:'settings', send:button=>post('/provider/portal',{provider:button.dataset.provider,key:button.dataset.account})});
 posted('provider-disconnect',{confirm:true, refresh:'settings', send:button=>post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account})});
@@ -34,11 +40,14 @@ posted('provider-key',{accountDialog:true, fieldError:accountKeyErrors, refresh:
  return post('/provider/key',{provider,key,...(provider==='claude'?{workspace_id}:{})});
 }});
 posted('provider-connect',{login:true, accountDialog:true, refresh:'settings', send:button=>post('/provider/connect',{provider:button.dataset.provider,...(button.dataset.account?{account:button.dataset.account}:{})})});
-posted('judge-delete',{confirm:true, refresh:'settings'});
+posted('judge-delete',{confirm:true, refresh:'settings', send:button=>post('/judge/delete',button.dataset.service?{service:button.dataset.service}:{})});
 posted('judge-key',{refresh:'settings', send:async button=>{
- const input=$('judge-key-input'),key=input.value;
- const result=await post('/judge/key',{key});
- if(input.value===key)input.value='';
- return result;
+ const input=$(button.dataset.input||'judge-key-input'),key=input.value;
+ judgeKeyError(input);
+ try {
+  const result=await post('/judge/key',{key,...(button.dataset.service?{service:button.dataset.service}:{})});
+  if(input.value===key)input.value='';
+  return result;
+ }catch(error){if(!error.cancelled&&input.isConnected)judgeKeyError(input,error.message);throw error;}
 }});
 

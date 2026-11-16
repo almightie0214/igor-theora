@@ -490,28 +490,55 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
 		t.Fatalf("exhausted retry did not split: %+v %s", task, f.log.String())
 	}
-	completeSplitPrerequisite(t, f, "small")
+	next := f.commit(map[string]string{"small.go": "landed split prerequisite\n"})
+	f.moveMain(next)
+	completeSplitPrerequisite(t, f, "small", next)
 	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
 		t.Fatalf("split Task resumed an exhausted attempt instead of preparing again: %+v %v", prior, err)
 	}
+	checkSplitPrepareGap(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Done })
 	implements := runsAt(f.runs("t1"), "implement")
 	if len(implements) != 3 || implements[2].Attempt != 2 || implements[2].Round != 1 {
 		t.Fatalf("split Task did not implement the appended obligation: %+v %s", implements, f.log.String())
 	}
-	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 3 {
-		t.Fatalf("split Task reused the failed attempt's worktree: %+v", prepares)
+	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 3 || resumeBase(prepares[2]) != next {
+		t.Fatalf("split Task reused the failed attempt's worktree or base: %+v", prepares)
 	}
 }
 
+// The applied split retires its base before the new prepare opens, even across reset.
+func checkSplitPrepareGap(t *testing.T, f *fixture) {
+	t.Helper()
+	before, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
+	designOK(t, err)
+	if before == nil {
+		t.Fatal("split fixture lost retry model turn")
+	}
+	f.e = New(f.deps)
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	f.e.beforeAttempt = func() { close(entered); <-release }
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	f.tick()
+	after, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
+	designOK(t, err)
+	if j == nil || j.prereqStop || j.state.round != 1 || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "prepare")) != 2 || !reflect.DeepEqual(before, after) {
+		t.Fatal("split gap canceled the fresh execution or lost its model", f.task("t1"))
+	}
+	f.e.beforeAttempt = nil
+}
+
 // completeSplitPrerequisite finishes one child of a split so the original Task's dependencies are done.
-func completeSplitPrerequisite(t *testing.T, f *fixture, id string) {
+func completeSplitPrerequisite(t *testing.T, f *fixture, id, commit string) {
 	t.Helper()
 	if task := f.task(id); task.Status == graph.Pending {
 		f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	}
 	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
-	f.transition(id, graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
+	f.transition(id, graph.Event{Kind: graph.AttemptMerged, Commit: commit})
 	task := f.task(id)
 	if task.Status != graph.Done {
 		t.Fatalf("prerequisite %s not done: %+v", id, task)

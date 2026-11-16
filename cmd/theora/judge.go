@@ -23,6 +23,7 @@ import (
 )
 
 const judgeFallback = "jev-latest"
+const googleAuthFile = "google-auth.json"
 
 func judgeSettings(j *config.Judge) *config.Judge {
 	if j == nil {
@@ -74,6 +75,11 @@ func (j liveJudge) client() (codex.Judge, *config.Judge, bool, string) {
 		}
 		key = c.Key
 		ready = ready && (c.Key != "" || c.URL != "")
+	} else if settings.Provider == "google" {
+		c.Google = true
+		c.Key = readAPIKey(j.dir, googleAuthFile)
+		key = c.Key
+		ready = ready && c.Key != ""
 	} else {
 		available := false
 		if j.provider != nil {
@@ -284,7 +290,7 @@ func (h *engineHost) judgeReading() judgeReading {
 }
 
 func judgeActive(ctx context.Context, dir string, settings *config.Judge) (bool, error) {
-	if settings.Provider == "typesafe" {
+	if settings.Provider == "typesafe" || settings.Provider == "google" {
 		return (liveJudge{dir: dir, settings: settings}).Ready(), nil
 	}
 	if !judgeEnabled(dir) {
@@ -377,7 +383,11 @@ func judgeEnabled(dir string) bool {
 }
 
 func readJudgeKey(dir string) string {
-	data, err := fileio.ReadFile(filepath.Join(dir, "typesafe-auth.json"))
+	return readAPIKey(dir, "typesafe-auth.json")
+}
+
+func readAPIKey(dir, name string) string {
+	data, err := fileio.ReadFile(filepath.Join(dir, name))
 	var auth struct {
 		Key string `json:"api_key"`
 	}

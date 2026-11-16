@@ -12,6 +12,97 @@ import (
 	"time"
 )
 
+func checkRetrievalConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, tc := range []struct {
+		raw  string
+		want Retrieval
+	}{
+		{`{}`, Retrieval{Method: "decision"}},
+		{`{"retrieval":{}}`, Retrieval{Method: "decision"}},
+		{`{"retrieval":{"method":"decision"}}`, Retrieval{Method: "decision"}},
+		{`{"retrieval":{"method":"embedding","provider":"gemini"}}`, Retrieval{Method: "embedding", Provider: "gemini", Model: "gemini-embedding-001"}},
+		{`{"retrieval":{"method":"embedding","provider":"local","model":"nomic-embed-text","url":"http://127.0.0.1:11434"}}`, Retrieval{Method: "embedding", Provider: "local", Model: "nomic-embed-text", URL: "http://127.0.0.1:11434"}},
+	} {
+		cfg, err := Parse(path, []byte(tc.raw))
+		if err != nil || cfg.Retrieval == nil || *cfg.Retrieval != tc.want {
+			t.Fatalf("parse %s: retrieval=%+v error=%v", tc.raw, cfg.Retrieval, err)
+		}
+	}
+	for _, tc := range []struct{ raw, key string }{
+		{`{"method":""}`, "retrieval.method"},
+		{`{"method":"other"}`, "retrieval.method"},
+		{`{"method":"embedding"}`, "retrieval.provider"},
+		{`{"provider":"other"}`, "retrieval.provider"},
+		{`{"method":"embedding","provider":"gemini","url":"http://localhost"}`, "retrieval.url"},
+		{`{"method":"embedding","provider":"gemini","model":" "}`, "retrieval.model"},
+		{`{"method":"embedding","provider":"local","url":"http://localhost"}`, "retrieval.model"},
+		{`{"method":"embedding","provider":"local","model":"nomic"}`, "retrieval.url"},
+		{`{"method":"embedding","provider":"local","model":"nomic","url":"http://user:secret@localhost"}`, "retrieval.url"},
+		{`{"method":"embedding","provider":"local","model":"nomic","url":"http://localhost/#fragment"}`, "retrieval.url"},
+		{`{"method":"embedding","provider":"local","model":"nomic","url":"file:///embed"}`, "retrieval.url"},
+		{`{"typo":true}`, "typo"},
+		{`null`, "null"},
+	} {
+		if _, err := Parse(path, []byte(`{"retrieval":`+tc.raw+`}`)); err == nil || !strings.Contains(err.Error(), tc.key) {
+			t.Fatalf("invalid retrieval %s: %v", tc.raw, err)
+		}
+	}
+}
+
+func checkRetrievalSave(t *testing.T) {
+	for _, initial := range []string{
+		`{}`,
+		`{"cache": { "chat_minutes":12 },"judge":{"provider":"typesafe","model":"jev-preview","monthly_usd_cap":4.500},"retrieval":{"METHOD":"embedding","provider":"local","MODEL":"old","url":"http://localhost:7"}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		writeSettingsFile(t, path, initial)
+		revision := rolesRevision([]byte(initial))
+		for _, next := range []Retrieval{
+			{Method: "embedding", Provider: "gemini"},
+			{Method: "embedding", Provider: "local", Model: "nomic", URL: "http://localhost:8"},
+			{Method: "decision"},
+			{Method: "decision"},
+		} {
+			prior := assistantData(t, path)
+			before, err := Parse(path, prior)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nextRevision, changed, err := SaveRetrieval(path, next, revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := assistantData(t, path)
+			cfg, err := Parse(path, data)
+			if next.Provider == "gemini" && next.Model == "" {
+				next.Model = "gemini-embedding-001"
+			}
+			if err != nil || cfg.Retrieval == nil || *cfg.Retrieval != next || changed != (*before.Retrieval != next) || nextRevision != rolesRevision(data) {
+				t.Fatalf("save retrieval=%+v changed=%v revision=%q error=%v", cfg.Retrieval, changed, nextRevision, err)
+			}
+			a, b := rawFields(t, prior), rawFields(t, data)
+			delete(a, "retrieval")
+			delete(b, "retrieval")
+			if !reflect.DeepEqual(a, b) {
+				t.Fatalf("other raw keys changed: %s", data)
+			}
+			revision = nextRevision
+		}
+		checkRetrievalSaveRejected(t, path, revision)
+	}
+}
+
+func checkRetrievalSaveRejected(t *testing.T, path, revision string) {
+	prior := assistantData(t, path)
+	if _, changed, err := SaveRetrieval(path, Retrieval{Method: "decision"}, "stale"); err != ErrConfigChanged || changed || string(assistantData(t, path)) != string(prior) {
+		t.Fatalf("stale save changed=%v error=%v", changed, err)
+	}
+	if _, changed, err := SaveRetrieval(path, Retrieval{Method: "embedding", Provider: "local"}, revision); err == nil || changed || string(assistantData(t, path)) != string(prior) {
+		t.Fatalf("invalid save changed=%v error=%v", changed, err)
+	}
+}
+
 func checkJudgeCapSave(t *testing.T) {
 	for _, initial := range []string{
 		`{}`,

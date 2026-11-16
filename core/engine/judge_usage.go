@@ -49,12 +49,7 @@ func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpos
 			call.EstimatedUSD = &cost
 		}
 	}
-	if err != nil {
-		call.Status = "failed"
-	}
-	if werr := e.deps.Store.AddJudgeCall(context.WithoutCancel(ctx), call); werr != nil {
-		e.deps.Logger.Warn("judge usage row failed", "task", goal+"/"+task, "run", runID, "reason", werr.Error())
-	}
+	e.recordJudgeUsage(ctx, call, err)
 	// The request's own key revision, when the judge reports it, wins over the admitted one.
 	var keyed interface{ KeyRevision() string }
 	if errors.As(err, &keyed) {
@@ -64,6 +59,15 @@ func (e *Engine) judgeRecord(ctx context.Context, settings *config.Judge, purpos
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &status) && status.Status == http.StatusUnauthorized || errors.As(err, &rejected) && rejected.Status == http.StatusUnauthorized {
 		e.judgeStop(goal+"/"+task, runID, key)
+	}
+}
+
+func (e *Engine) recordJudgeUsage(ctx context.Context, call store.JudgeCall, err error) {
+	if err != nil {
+		call.Status = "failed"
+	}
+	if werr := e.deps.Store.AddJudgeCall(context.WithoutCancel(ctx), call); werr != nil {
+		e.deps.Logger.Warn("judge usage row failed", "task", call.GoalID+"/"+call.TaskID, "run", call.RunID, "reason", werr.Error())
 	}
 }
 

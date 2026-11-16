@@ -30,6 +30,7 @@ type settingsReader struct {
 	cacheMu     sync.Mutex
 	chatMinutes int
 	judge       *config.Judge
+	retrieval   *config.Retrieval
 	afterRead   func() // test hook: a save between reading and parsing
 }
 
@@ -47,6 +48,12 @@ func (r *settingsReader) judgeSettings() *config.Judge {
 	r.cacheMu.Lock()
 	defer r.cacheMu.Unlock()
 	return judgeSettings(r.judge)
+}
+
+func (r *settingsReader) retrievalSettings() *config.Retrieval {
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	return retrievalSettings(r.retrieval)
 }
 
 func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, error) {
@@ -79,6 +86,7 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	r.cacheMu.Lock()
 	r.chatMinutes = cfg.Cache.ChatMinutes
 	r.judge = judgeSettings(cfg.Judge)
+	r.retrieval = retrievalSettings(cfg.Retrieval)
 	r.cacheMu.Unlock()
 	r.version++
 	return r.current, r.version, nil

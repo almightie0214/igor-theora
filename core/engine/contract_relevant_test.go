@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
+	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -378,4 +381,135 @@ func relevantEvents(t *testing.T, f *fixture, run store.Run) []store.Event {
 		t.Fatal(err)
 	}
 	return events
+}
+
+func caseRelevantRetrieval(t *testing.T) {
+	for _, mode := range []string{"decision", "embedding", "error", "explicit"} {
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkRelevantRetrieval(t, mode) }))
+	}
+}
+
+func relevantRetrievalFixture(t *testing.T) (*fixture, *testJudge, []string, []string) {
+	f := newFixture(t, oneTask(), nil)
+	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n")
+	j := &testJudge{}
+	f.deps.Judge = j
+	paths, names := []string{}, []string{}
+	for i := range 22 {
+		name := fmt.Sprintf("rank/f%02d.go", i)
+		paths = append(paths, name)
+		names = append(names, path.Base(name))
+		f.write(name, fmt.Sprintf("package rank\nfunc Candidate%d() {}\n", i))
+	}
+	names[20] = paths[20] // A stronger path bonus must not influence embedding ranking.
+	f.commit(nil)
+	f.moveMain("HEAD")
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "review", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := attemptRunResult{Verdict: "changes_requested", Findings: []agent.Finding{{File: paths[21], Summary: "Fix current behavior"}}}
+	if err := f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(result), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+		scores := map[string]float64{}
+		for _, q := range qs {
+			scores[q.ID] = .1
+		}
+		scores[paths[21]] = .01
+		return scores, nil
+	}
+	return f, j, paths, names
+}
+
+func relevantRetrievalVectors(mode string, paths []string) *testRankVectors {
+	vectors := &testRankVectors{ready: true}
+	vectors.run = func(_ context.Context, texts []string, query bool) ([][]float32, codex.Usage, error) {
+		if mode == "error" {
+			return nil, codex.Usage{}, errors.New("embedding failed")
+		}
+		if query {
+			return [][]float32{{1, 0}}, codex.Usage{}, nil
+		}
+		out := make([][]float32, len(texts))
+		for i, text := range texts {
+			var n int
+			if _, err := fmt.Sscanf(text, "rank/f%d.go", &n); err != nil {
+				return nil, codex.Usage{}, err
+			}
+			want := fmt.Sprintf("%s\npackage rank\nfunc Candidate%d()", paths[n], n)
+			if text != want {
+				return nil, codex.Usage{}, fmt.Errorf("wrong file document: %q want %q", text, want)
+			}
+			out[i] = []float32{float32(n), 10}
+			if n == 20 {
+				out[i] = []float32{0, 1}
+			}
+			if n == 21 {
+				out[i] = []float32{-1, 0}
+			}
+		}
+		return out, codex.Usage{}, nil
+	}
+	return vectors
+}
+
+func checkRelevantRetrieval(t *testing.T, mode string) {
+	f, j, paths, names := relevantRetrievalFixture(t)
+	vectors := relevantRetrievalVectors(mode, paths)
+	method := "embedding"
+	if mode == "decision" {
+		method = mode
+	}
+	f.deps.Embedder = &testRetrievalEmbedder{settings: config.Retrieval{Method: method, Provider: "local", Model: "test"}, target: vectors}
+	f.e = New(f.deps)
+	if mode == "explicit" {
+		names = names[:2]
+	}
+	a := prepareRelevant(t, f, strings.Join(names, " "))
+	note := relevantFromEvents(relevantEvents(t, f, runsAt(f.runs("t1"), "prepare")[0]))
+	want := []string{paths[21], paths[0], paths[1], paths[2], paths[3]}
+	switch mode {
+	case "decision":
+		want = []string{paths[21], paths[20], paths[0], paths[1], paths[2]}
+	case "embedding":
+		want = []string{paths[21], paths[19], paths[18], paths[17], paths[16]}
+	case "explicit":
+		want = want[:3]
+	}
+	if note == nil || !reflect.DeepEqual(note.Paths, want) || !reflect.DeepEqual(sectionPaths(a.packet.RelevantFiles), want) {
+		t.Fatalf("%s paths: %+v want %v packet=%s", mode, note, want, a.packet.RelevantFiles)
+	}
+	checkRelevantRetrievalRoute(t, mode, method, note, j.calls, vectors.calls)
+	if mode != "explicit" {
+		checkRelevantRetrievalScores(t, mode, note, paths)
+	}
+}
+
+func checkRelevantRetrievalRoute(t *testing.T, mode, method string, note *relevantNote, judgeCalls, embedCalls int) {
+	t.Helper()
+	if mode == "explicit" {
+		if judgeCalls != 0 || embedCalls != 0 || note.Selection != "explicit" || note.Method != "embedding" {
+			t.Fatalf("explicit ranked: %+v", note)
+		}
+		return
+	}
+	if note.Method != method || (note.Input != nil) != (method == "decision") || judgeCalls != map[bool]int{true: 1}[method == "decision"] {
+		t.Fatalf("method/input/judge: %+v judge=%d", note, judgeCalls)
+	}
+}
+
+func checkRelevantRetrievalScores(t *testing.T, mode string, note *relevantNote, paths []string) {
+	if mode == "error" {
+		if note.Selection != "judge_error" || note.Error != "embedding failed" {
+			t.Fatal(note)
+		}
+	} else if mode == "embedding" {
+		if len(note.Bonuses) != 0 || note.Scores[0] != -1 || math.Abs(note.Scores[1]-19/math.Sqrt(461)) > 1e-9 || note.Selection != "ranked" {
+			t.Fatal(note)
+		}
+	} else if note.Probabilities[paths[0]] != .1 || note.Scores[0] != 1.01 || note.Scores[1] != 2.1 {
+		t.Fatalf("decision probabilities/bonuses changed: %+v", note)
+	}
 }
