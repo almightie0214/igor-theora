@@ -26,6 +26,7 @@ type AssistantAction struct {
 	Outside bool
 	Tool    string
 	Large   bool
+	Insert  bool
 }
 
 func Decide(p AssistantPolicy, a AssistantAction) string {

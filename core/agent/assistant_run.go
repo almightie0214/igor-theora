@@ -87,13 +87,13 @@ func (l *loop) assistantJudgment(ctx context.Context, action AssistantAction, as
 	return decision, nil
 }
 
-// Exposed conversations review even actions otherwise allowed by policy.
+// Exposed conversations review allowed actions except pure insertions.
 func (l *loop) assistantDecision(action AssistantAction) string {
 	decision := Decide(l.spec.Assistant.Policy, action)
 	if !l.assistantTainted() {
 		return decision
 	}
-	if decision == "allow" {
+	if decision == "allow" && !action.Insert {
 		return "review"
 	}
 	return decision
@@ -237,7 +237,7 @@ func (l *loop) assistantWriteApproval(ctx context.Context, args toolArguments, n
 	if err != nil && !os.IsNotExist(err) {
 		return ask, err
 	}
-	action := AssistantAction{Kind: "write", Path: real, Large: info != nil && info.Size() > 100<<20}
+	action := AssistantAction{Kind: "write", Path: real, Large: info != nil && info.Size() > 100<<20, Insert: assistantInsertOnly(name, args)}
 	if err := l.assistantPermit(ctx, action, ask); err != nil {
 		return ask, err
 	}
@@ -246,6 +246,10 @@ func (l *loop) assistantWriteApproval(ctx context.Context, args toolArguments, n
 		return ask, pathDenial(lang.Text(lang.Current(), assistantChanged))
 	}
 	return ask, nil
+}
+
+func assistantInsertOnly(name string, args toolArguments) bool {
+	return name == "edit_file" && args.Old != "" && strings.Contains(args.New, args.Old)
 }
 
 func assistantWriteAsk(args toolArguments, name, real string, policy AssistantPolicy) (AssistantAsk, error) {
