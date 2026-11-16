@@ -159,7 +159,7 @@ func checkRestartAppliedChoices(t *testing.T) {
 }
 
 func restartPlan(source int64) ModelTurn {
-	return ModelTurn{SourceRun: source, Attempt: 2, Generation: 1, Chain: []byte(`[{}]`), Cycle: true}
+	return ModelTurn{SourceRun: source, Attempt: 2, Generation: 1}
 }
 
 func checkRetiredChoice(t *testing.T, s *Store, ref graph.TaskRef, source, decision int64, want error) {
