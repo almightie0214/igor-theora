@@ -35,7 +35,17 @@ assert.equal(message.querySelector('.design-user'),null,'a generated question mu
 assert.equal(message.querySelector('.design-message').textContent,text);
 assert.equal(message.querySelector('.design-message').textContent.split('\n').length,3);
 assert.equal(message.querySelector('account'),null);assert.equal(message.querySelector('.design-message code'),null,'question text is not assistant Markdown');
-assert.equal(message.querySelector('[data-task-answer-status]').textContent,'답 미접수');
+function answerStatus(turn,expected) {
+ const status=turn.querySelector('[data-task-answer-status]'),bubble=turn.querySelector('.design-bubble');
+ assert.ok(status);assert.ok(bubble);
+ assert.equal(status.closest('[data-thread-turn]'),turn);
+ assert.equal(status.closest('.design-bubble'),null,'answer status must be outside the question bubble');
+ assert.equal(status.parentElement,turn.querySelector('.design-answer-column'));
+ assert.equal(bubble.nextElementSibling,status,'answer status must immediately follow the question bubble');
+ assert.equal(status.closest('small'),null,'answer status must not use small text');
+ assert.equal(status.textContent,expected);
+}
+answerStatus(message,'답 미접수');
 assert.match(message.textContent,/Task 질문/);assert.ok(!message.textContent.includes('다른 출처 질문'));
 $('design-menu-button').click();
 let menu=$('design-chat-menu'),remove=menu.querySelector('[data-chat-action="delete"]');
@@ -53,9 +63,9 @@ assert.equal(writes.some(w=>w.url.pathname==='/task/tell'||w.url.pathname==='/de
 const accepted='Task 답을 입력 7로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.';
 b.turns[0].task_answer_input=7;b.turns[0].task_answer_status=accepted;
 F.eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['task_inputs']})});await flush();
-assert.equal(document.querySelector('[data-thread-turn="1"] [data-task-answer-status]').textContent,accepted);
-assert.equal(document.querySelector('[data-thread-turn="2"] [data-task-answer-status]').textContent,'답 미접수');
-assert.equal($('design-text'),input);assert.equal(input.value,'쓰던 답');assert.equal(document.activeElement,input);
+answerStatus(document.querySelector('[data-thread-turn="1"]'),accepted);
+answerStatus(document.querySelector('[data-thread-turn="2"]'),'답 미접수');
+assert.equal($('design-text'),input);assert.equal(input.value,'쓰던 답');assert.equal(input.selectionStart,1);assert.equal(input.selectionEnd,3);assert.equal(input.selectionDirection,'backward');assert.equal(document.activeElement,input);
 delete b.chat.delete_reason;
 F.eventStream.handlers.tables({data:JSON.stringify({project:'B',tables:['tasks']})});await flush();
 $('design-menu-button').click();

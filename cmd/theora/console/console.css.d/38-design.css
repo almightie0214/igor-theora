@@ -103,6 +103,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .design-answer>.assistant-photo{grid-area:1/1}
 .design-answer-column{display:contents}
 .design-answer-column>*{grid-column:2;min-width:0}
+.design-answer-column>[data-task-answer-status]{margin-top:var(--sp-2)}
 .design-answer-column>:is(.design-choice,.assistant-ask,.assistant-blocked){grid-column:1/-1}
 .design-answer:not(:has(.design-bubble))>.assistant-photo{display:none}
 .design-answer h2{font-size:18px;line-height:1.5;letter-spacing:-.5px;font-weight:500;margin:2px 0 13px}
