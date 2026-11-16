@@ -52,7 +52,7 @@ document.addEventListener('keydown',event=>{
 });
 // A reply that replaced an explicit-save form would resurrect a removed folder or a typed name, so it is withheld while the live form differs (§18.9).
 // The compaction range also keeps its live node until change hands the edit to the auto-save draft.
-const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-pat,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#mcp-tools,#judge-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model';
+const settingsFormField='#compaction-percent,#assistant-name,#assistant-threshold,#assistant-folders [data-assistant-folder],#assistant-folder-new,#assistant-rule-kind,#assistant-rule-outside,#assistant-rule-action,#assistant-rule-target,#assistant-rule-tool,#mcp-pat,#mcp-name,#mcp-command,#mcp-url,#mcp-token,#mcp-tools,#judge-key-input,#google-key-input,#judge-mode,#judge-url,#judge-model,#judge-chat-model';
 // The rule server's options arrive after the form is drawn, so only the person's own fields are read.
 function settingsFormValues(root) {
  const out=[];
@@ -87,7 +87,7 @@ function paintSettings(data,force=false) {
  // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
  closeModelPanel(false);
  const layout=V.settings({...data,limits:{...data.limits,run_idle_timeout:data.tools?.run_idle_timeout},roles:readRoles(),windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,modelsOpen:state.modelsOpen,newModels:state.newModels,modelsBusy:state.modelsBusy,roleFolds:state.roleFolds,roleEdited:state.roleEdited,cacheReport:state.cacheReport},tab);
- if(!force && settingsFormDirty(tab)){accountQuotas();paintSettingsNav();return;}
+ if(!force && settingsFormDirty(tab)){paintJudgeStatus(data.judge);accountQuotas();paintSettingsNav();return;}
  keepFocus($('content'),()=>{$('content').innerHTML=layout;});
  for(const id of ['judge-settings','judge-cap'])if($(id))$(id).dataset.revision=data.revision;
  rememberSettingsForm(tab);
@@ -104,6 +104,15 @@ function paintSettings(data,force=false) {
  loadJudgeModels();
  loadCache();
  loadMCP();
+}
+// Saved key availability is observable even while an independent form edit blocks replacement.
+function paintJudgeStatus(judge) {
+ if(!judge||!$('judge-state'))return;
+ $('judge-state').innerHTML=V.judgeState(judge);
+ for(const [id,service] of [['judge-key-status','typesafe'],['google-key-status','google']]){
+  const box=$(id);
+  if(box)keepFocus(box,()=>{box.innerHTML=V.judgeKeyStatus(judge,service);});
+ }
 }
 function bindRoleRows() {
  for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);

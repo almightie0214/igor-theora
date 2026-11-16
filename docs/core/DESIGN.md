@@ -193,7 +193,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 11. 설정
 
 - 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
-- 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `assistant`.
+- 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
 - **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
 - 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
 - 엔진은 wake마다 설정 바이트를 비교해 바뀌면 다음 run·admission부터 적용한다. 열린 run은 시작 snapshot으로 끝난다.
@@ -213,7 +213,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | librarian | `docs/wiki/`를 쓴다(선택) | `submit_wiki` |
 
 - 계약은 `roles/<role>/agent.md`·`theora.md`·`tools.md`·`skills/`와 하네스 `AGENTS.md`로 조립한다. 바이너리에 embed되며 빌드 소스 checkout의 같은 파일이 모두 있으면 그쪽을 읽는다. 프로젝트 `.theora/AGENTS.md`·`.theora/roles/`가 있으면 우선한다.
-- 판정기(Jev)는 역할이 아니라 서비스다: 관련 파일·교훈·skill 선택, 비서 행동 판정. 사용량은 `usage` 표에 목적과 함께 남긴다.
+- 판정기는 역할이 아니라 서비스다: Jev(TypeSafe)·TypeSafe 호환 로컬 서버·채팅 모델·Google Decisions 중 하나로 관련 파일·교훈·memory·skill을 선택한다. 비서 행동 판정·화면 검사는 Jev에서만 동작한다. 사용량은 `usage` 표에 목적과 함께 남긴다.
 
 ## 13. 보안
 

@@ -140,8 +140,8 @@ func validateJudge(j *Judge) error {
 	if j == nil {
 		return nil
 	}
-	if j.Provider != "typesafe" && !slices.Contains(Providers, j.Provider) {
-		return fmt.Errorf("judge.provider must be typesafe or one of %s", strings.Join(Providers, ", "))
+	if j.Provider != "typesafe" && j.Provider != "google" && !slices.Contains(Providers, j.Provider) {
+		return fmt.Errorf("judge.provider must be typesafe, google or one of %s", strings.Join(Providers, ", "))
 	}
 	if strings.TrimSpace(j.Model) == "" {
 		return fmt.Errorf("judge.model must not be empty")
@@ -155,9 +155,13 @@ func validateJudge(j *Judge) error {
 	if j.Provider != "typesafe" {
 		return fmt.Errorf("judge.url is only allowed for typesafe")
 	}
-	u, err := url.Parse(j.URL)
+	return validateServiceURL("judge.url", j.URL)
+}
+
+func validateServiceURL(key, value string) error {
+	u, err := url.Parse(value)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-		return fmt.Errorf("judge.url must be an absolute http or https URL without credentials or fragment")
+		return fmt.Errorf("%s must be an absolute http or https URL without credentials or fragment", key)
 	}
 	return nil
 }

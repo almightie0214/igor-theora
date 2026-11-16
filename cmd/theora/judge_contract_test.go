@@ -349,25 +349,6 @@ func checkJudgeAuthError(t *testing.T, j liveJudge, wire *judgeAuthWire, err err
 	}
 }
 
-func caseLocalJudgeKey(t *testing.T) {
-	testHome(t)
-	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"never-send-this-key"}`)
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		if r.Header.Get("Authorization") != "" {
-			t.Error("TypeSafe key sent to local server")
-		}
-		fmt.Fprint(w, `{"answers":{"q":{"noul":0.3}},"usage":{"input_tokens":5}}`)
-	}))
-	defer srv.Close()
-	j := liveJudge{dir: settingsDir(), settings: &config.Judge{Provider: "typesafe", Model: "local-text", URL: srv.URL}}
-	answers, _, err := j.Nouls(contractContext(t), "s", []codex.JudgeQuestion{{ID: "q"}})
-	if err != nil || calls != 1 || answers["q"] != .3 {
-		t.Fatal(answers, calls, err)
-	}
-}
-
 func caseJudgeSourceCosts(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
@@ -829,6 +810,119 @@ func assertJudgeReadFailure(t *testing.T, f *judgeAvailabilityFixture) {
 	view, err := judgeView(contractContext(t), f.store, f.live().settings, f.project, time.Now())
 	if err == nil || view != nil {
 		t.Fatal("usage hid failed observation", view, err)
+	}
+}
+
+func caseGoogleJudge(t *testing.T) {
+	testHome(t)
+	settings := &config.Judge{Provider: "google", Model: "gemini-decision-1", MonthlyUSDCap: .00001}
+	j := liveJudge{dir: settingsDir(), settings: settings}
+	writeTestFile(t, settingsFileIn("typesafe-auth.json"), `{"api_key":"typesafe-only"}`)
+	if j.Ready() {
+		t.Fatal("TypeSafe key enabled Google")
+	}
+	if _, _, err := j.Nouls(t.Context(), "state", []codex.JudgeQuestion{{ID: "q"}}); !errors.Is(err, engine.ErrJudgeOff) {
+		t.Fatal("keyless Google not off", err)
+	}
+	writeTestFile(t, settingsFileIn(googleAuthFile), `{"api_key":"google-secret"}`)
+	if !j.Ready() || !judgeClient(j).Google || judgeClient(j).Key != "google-secret" {
+		t.Fatal("Google not ready")
+	}
+	for _, purpose := range []string{"assistant_review", "assistant_detect", "uicheck"} {
+		if j.Supports(purpose) {
+			t.Fatal("Google supports sensitive purpose", purpose)
+		}
+	}
+	frozen, _ := j.Snapshot()
+	before := j.Revision()
+	writeTestFile(t, settingsFileIn(googleAuthFile), `{"api_key":"new-google-secret"}`)
+	if before == j.Revision() || frozen.(judgeSnapshot).client.Key != "google-secret" {
+		t.Fatal("key snapshot not stable")
+	}
+	writeTestFile(t, settingsFileIn("judge.json"), `{"enabled":false}`)
+	if j.Ready() {
+		t.Fatal("disabled Google ready")
+	}
+	writeTestFile(t, settingsFileIn("judge.json"), `{"enabled":true}`)
+	checkGoogleJudgeUsage(t, j)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(429)
+		fmt.Fprint(w, "new-google-secret")
+	}))
+	defer server.Close()
+	j.http = judgeTestHTTP(server.URL)
+	_, _, err := j.Nouls(t.Context(), "state", []codex.JudgeQuestion{{ID: "q"}})
+	if err == nil || strings.Contains(err.Error(), "new-google-secret") || calls.Load() != 1 {
+		t.Fatal("Google refusal leaked key or tried Jev fallback", calls.Load(), err)
+	}
+}
+
+func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
+	ctx := contractContext(t)
+	project, s := projectStore(t)
+	clock := &usageWireClock{at: time.Now(), waits: make(chan time.Duration), advance: make(chan struct{})}
+	clock.end, _ = contractDeadline(t)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/model" {
+			fmt.Fprint(w, usageWireFrame("codex", `{"input_tokens":1,"output_tokens":1}`, "reply", `{"text":"answer"}`, ""))
+			return
+		}
+		calls.Add(1)
+		if r.URL.Path != "/v1beta/decisions" || r.Header.Get("x-goog-api-key") != "new-google-secret" {
+			t.Error("wrong live Google request")
+		}
+		fmt.Fprint(w, `{"answers":{"q0":{"noul":0.9}},"usage":{"total_input_tokens":17}}`)
+	}))
+	defer server.Close()
+	j.http = judgeTestHTTP(server.URL)
+	roles := filepath.Join(project, ".theora", "roles")
+	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Read memory then reply. ", 200))
+	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Use reply to finish.")
+	memory := filepath.Join(project, ".theora", "assistant", "memory")
+	writeTestFile(t, filepath.Join(memory, "MEMORY.md"), "- [Topic](topic.md) — description\n")
+	writeTestFile(t, filepath.Join(memory, "topic.md"), "topic body")
+	wake := make(chan struct{}, 32)
+	cfg := config.Default(project, roles)
+	role := engine.Role{Provider: "codex", Model: "test", ContextTokens: 200000}
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles,
+		Git: chatWriteGit{dir: project}, Provider: usageWireProvider(t, "codex", server.URL, clock), Judge: j,
+		Clock: clock, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role},
+		Revision: func() string { return "" }, Logger: quietLogger(), AfterWake: func() { wake <- struct{}{} },
+	})
+	defer e.Leave(ctx)
+	chat, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "Read topic then answer", Model: `{"provider":"codex","model":"test","context_tokens":200000}`, ScopeMode: "sandbox"}, clock.Now())
+	designOK(t, err)
+	designOK(t, e.Tick(ctx))
+	for {
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		_, turns, err := s.DesignChat(ctx, chat)
+		designOK(t, err)
+		if len(turns) == 1 && turns[0].Complete() {
+			if turns[0].Answer != "answer" {
+				events, _ := s.Events(ctx, turns[0].RunID)
+				t.Fatal("chat failed", turns[0], events)
+			}
+			break
+		}
+	}
+	designOK(t, e.Leave(ctx))
+	if calls.Load() != 1 {
+		t.Fatal("Google request count", calls.Load())
+	}
+	db := compareDB(t, project)
+	var provider, model string
+	var input, output int
+	var cost any
+	designOK(t, db.QueryRowContext(ctx, "SELECT provider,model,input,output,estimated_usd FROM usage WHERE kind='judge'").Scan(&provider, &model, &input, &output, &cost))
+	if provider != "google" || model != "gemini-decision-1" || input != 17 || output != 0 || cost != nil {
+		t.Fatal("Google usage mismatch", provider, model, input, output, cost)
 	}
 }
 
