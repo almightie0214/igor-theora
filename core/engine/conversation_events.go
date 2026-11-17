@@ -45,7 +45,7 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			if response.Refresh {
 				continue
 			}
-			conversation.MeasureInput(request, response.Usage.Input)
+			conversation.MeasureInput(request, response)
 			request = codex.Request{}
 		}
 		added, err := agent.EventItems(agent.EventRecord{Kind: event.Kind, Payload: event.Payload})
