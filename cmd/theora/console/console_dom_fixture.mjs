@@ -60,6 +60,13 @@ class Element {
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get disabled(){return this.hasAttribute('disabled');} set disabled(value){this.toggleAttribute('disabled',!!value);}
  get inert(){return this.hasAttribute('inert');} set inert(value){this.toggleAttribute('inert',!!value);}
+ get open(){return this.hasAttribute('open');} set open(value){this.toggleAttribute('open',!!value);}
+ get size(){return this.getAttribute('size')||'';} set size(value){this.setAttribute('size',value);}
+ get variant(){return this.getAttribute('variant')||'';} set variant(value){this.setAttribute('variant',value);}
+ // Only the public lifecycle is modeled; no custom-element registration or shadow tree.
+ waOpenEvents(open){if(!this.tag.startsWith('wa-'))return;const phase=open?'show':'hide';this.dispatchEvent({type:'wa-'+phase,bubbles:true});queueMicrotask(()=>this.dispatchEvent({type:'wa-after-'+phase,bubbles:true}));}
+ show(){this.open=true;return Promise.resolve();}
+ hide(){this.open=false;return Promise.resolve();}
  get hidden(){return this.hasAttribute('hidden');} set hidden(value){this.toggleAttribute('hidden',!!value);}
  // Detached browser elements have no scrolling box, even if they were scrolled before removal.
  get scrollLeft(){return this.isConnected?this._scrollLeft:0;}
@@ -79,9 +86,9 @@ class Element {
  setSelectionRange(start,end,direction='none'){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
- setAttribute(k,v){const changed=this.getAttribute(k)!==String(v);this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='value')this.value=v;if(changed)attributeMutation(this,k);}
+ setAttribute(k,v){const existed=this.hasAttribute(k),changed=this.getAttribute(k)!==String(v);this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='value')this.value=v;if(changed)attributeMutation(this,k);if(k==='open'&&!existed)this.waOpenEvents(true);}
  getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
- removeAttribute(k){const changed=this.hasAttribute(k);delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];if(changed)attributeMutation(this,k);}
+ removeAttribute(k){const changed=this.hasAttribute(k);delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];if(changed)attributeMutation(this,k);if(k==='open'&&changed)this.waOpenEvents(false);}
  getAttributeNames(){return [...new Set([...Object.keys(this.attrs).filter(k=>!k.startsWith('data-')), ...Object.keys(this.dataset).map(k=>'data-'+k.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()))])];}
  cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);childMutation(this,[n]);}}
@@ -131,7 +138,7 @@ class Element {
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
  removeEventListener(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);}
- checkVisibility(){if(getComputedStyle(this).display==='contents')return false;for(let node=this;node;node=node.parentElement){if(node.hidden||getComputedStyle(node).display==='none'||node.hasAttribute('popover')&&!node.popoverOpen||node.tag==='dialog'&&!node.open)return false;}return this.isConnected;}
+ checkVisibility(){if(getComputedStyle(this).display==='contents')return false;for(let node=this;node;node=node.parentElement){if(node.hidden||getComputedStyle(node).display==='none'||node.hasAttribute('popover')&&!node.popoverOpen||['dialog','wa-dialog'].includes(node.tag)&&!node.open)return false;}return this.isConnected;}
  focus(options){if(this.disabled||this.hasAttribute('disabled')||!this.checkVisibility())return;for(let node=this;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
  blur(){if(document.activeElement!==this)return;document.activeElement=document.body;this.dispatchEvent({type:'blur'});this.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:null});}
  click(){if(this.disabled||this.hasAttribute('disabled'))return;for(let node=this.parentElement;node;node=node.parentElement)if(node.inert&&!this.closest('dialog')?.modal||node.tag==='fieldset'&&node.hasAttribute('disabled')&&['button','input','select','textarea'].includes(this.tag))return;const event={target:this,button:0,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};for(let n=this;n;n=n.parentElement){n.onclick?.(event);for(const fn of n.handlers.click||[])fn(event);if(event.stopped)return;}dispatch('click',event);if(!event.defaultPrevented){const invoker=this.closest('[popovertarget]');if(invoker)document.getElementById(invoker.getAttribute('popovertarget'))?.togglePopover({source:invoker});}}

@@ -18,6 +18,8 @@
 
 ## 3. 토큰
 
+Web Awesome의 `--wa-*` 변수는 `00-tokens.css`의 `:root,[data-theme]`에서 이 절의 토큰으로 파생합니다. surface·text·brand·danger는 기존 배경·글자·강조·위험 토큰, font·space·radius는 기존 글자·간격·모서리, focus·shadow는 `--accent-ring`·`--shadow-pop`을 따릅니다. 입력은 부분 토큰 `--p-input-*`을 읽습니다. 컨트롤은 기본 28·작게 24이며 터치 대상과 글자 확대 예외는 §3.7 그대로입니다. 미리보기 경계에서도 다시 계산하고, 밝고 어두움은 기존 `data-theme`·`data-scheme`·`color-scheme`이 결정합니다. Web Awesome 기본 팔레트나 크기로 이 표준을 대체하지 않습니다.
+
 ### 3.1 기본 색
 
 표의 라이트·다크는 기본 테마 둘의 값이다. 테마 블록(`[data-theme=<id>]`)은 기본 토큰 11개(`--bg`·`--bg-sub`·`--line`·`--line-strong`·`--text`·`--text-sub`·`--muted`·`--accent`·`--accent-text`·`--accent-fill`·`--on-accent`)와 `color-scheme`, 덧씌움(§3.9 보정 또는 사용자 테마의 섞기·직접 값)만 적고 파생 토큰은 `:root,[data-theme]`·scheme 블록의 비율 변수와 `color-mix` 규칙이 만든다. 테마 카드도 자기 기본색으로 다시 계산되도록 `[data-theme]` 경계마다 규칙을 둔다. 덧씌움이 있는 테마 블록은 파생 규칙 뒤에 둔다. 상태 기본색·`--danger-fill`·`--shadow-pop`·별칭(`--danger*`·`--log-*`·`--accent-ring:var(--accent)`)은 scheme 기본값을 받는다. 테마 목록은 `views.js`의 `themes`이며 색은 CSS에만 있다.

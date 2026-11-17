@@ -103,3 +103,43 @@ for(const phase of ['hidden boot','before base','pending first draw']) {
 }
 apiOverrides.clear();
 console.log('PASS hidden startup, hide-before-base and hide-during-first-read: no hidden boot GET, fresh visible pair once, late abandoned registration/limits discarded');
+
+// The fixture exposes only the WA public surface consumed by console interactions.
+const controls=document.createElement('section');document.body.append(controls);
+controls.innerHTML='<wa-input value="initial" size="small"></wa-input><wa-select value="one"></wa-select><wa-button variant="brand" disabled></wa-button><wa-dialog><wa-button></wa-button></wa-dialog>';
+for(const [selector,attribute,value,next] of [['wa-input','size','small','medium'],['wa-button','variant','brand','neutral']]) {
+ const node=controls.querySelector(selector);assert.equal(node[attribute],value);
+ node[attribute]=next;assert.equal(node.getAttribute(attribute),next);
+ node.setAttribute(attribute,value);assert.equal(node[attribute],value);
+}
+for(const tag of ['wa-input','wa-select']) {
+ const node=controls.querySelector(tag),events=[];
+ node.addEventListener('input',event=>events.push([event.type,event.target.value]));
+ node.addEventListener('change',event=>events.push([event.type,event.target.value]));
+ assert.equal(node.value,tag==='wa-input'?'initial':'one');
+ node.value='two';assert.deepEqual(events,[],'programmatic values must not imply a user edit');
+ node.dispatchEvent({type:'input',bubbles:true});node.dispatchEvent({type:'change',bubbles:true});
+ assert.deepEqual(events,[['input','two'],['change','two']]);
+ node.setAttribute('checked','');assert.equal(node.checked,true);
+ node.checked=false;assert.equal(node.checked,false);node.checked=true;assert.equal(node.checked,true);
+}
+const action=controls.querySelector('wa-button');let clicks=0;
+action.onclick=()=>clicks++;
+document.activeElement=document.body;action.click();action.focus();
+assert.equal(clicks,0);assert.equal(document.activeElement,document.body,'disabled WA control must not take focus');
+action.disabled=false;assert.equal(action.hasAttribute('disabled'),false);
+action.click();action.focus({preventScroll:true});
+assert.equal(clicks,1);assert.equal(document.activeElement,action);assert.equal(action.focusOptions.preventScroll,true);
+action.setAttribute('disabled','');assert.equal(action.disabled,true);
+const dialog=controls.querySelector('wa-dialog'),inside=dialog.querySelector('wa-button'),lifecycle=[];
+for(const type of ['wa-show','wa-after-show','wa-hide','wa-after-hide'])controls.addEventListener(type,event=>{assert.equal(event.target,dialog);lifecycle.push([event.type,dialog.open]);});
+assert.equal(dialog.open,false);inside.focus();assert.equal(document.activeElement,action,'closed WA dialog must not expose focusable content');
+await dialog.show();assert.equal(dialog.open,true);assert.equal(dialog.hasAttribute('open'),true);
+inside.focus();assert.equal(document.activeElement,inside);
+await dialog.show();assert.deepEqual(lifecycle,[['wa-show',true],['wa-after-show',true]],'showing an open surface must not duplicate lifecycle events');
+await dialog.hide();assert.equal(dialog.open,false);assert.equal(dialog.hasAttribute('open'),false);
+await dialog.hide();assert.deepEqual(lifecycle,[['wa-show',true],['wa-after-show',true],['wa-hide',false],['wa-after-hide',false]]);
+lifecycle.length=0;dialog.open=true;await Promise.resolve();dialog.open=false;await Promise.resolve();
+assert.deepEqual(lifecycle,[['wa-show',true],['wa-after-show',true],['wa-hide',false],['wa-after-hide',false]],'property changes and methods must expose the same public lifecycle');
+controls.remove();
+console.log('PASS WA public properties, input/change, disabled actions, focus, show/hide and ordered bubbling lifecycle without shadow DOM');

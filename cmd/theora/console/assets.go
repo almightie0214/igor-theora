@@ -15,9 +15,9 @@ import (
 )
 
 // Files is the embedded screen tree, rooted at this package directory. Every asset the
-// server answers sits directly here; a *.d directory is a bundle whose fragments are joined in name order.
+// server answers is here or in the pinned Web Awesome tree; *.d bundles join fragments in name order.
 //
-//go:embed *.html *.js *.css.d *.js.d *.svg *.txt
+//go:embed *.html *.js *.css.d *.js.d *.svg *.txt webawesome
 var Files embed.FS
 
 var pageHash, styleHash, hashError = Hashes(Files)
@@ -29,6 +29,9 @@ func PageHashes() (string, string, error) {
 
 // AssetBytes is one asset's bytes: a bundle directory if it exists, else the single file.
 func AssetBytes(fsys fs.FS, name string) ([]byte, error) {
+	if webAwesomeAsset(name) {
+		return fs.ReadFile(fsys, name)
+	}
 	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
 		return nil, fs.ErrNotExist
 	}
@@ -64,7 +67,7 @@ func JoinFiles(fsys fs.FS, dir string, entries []fs.DirEntry) ([]byte, error) {
 
 // AssetType is the media type of a servable asset name, or empty when it is not servable.
 func AssetType(name string) string {
-	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+	if !webAwesomeAsset(name) && (name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\")) {
 		return ""
 	}
 	switch path.Ext(name) {
@@ -79,6 +82,12 @@ func AssetType(name string) string {
 	default:
 		return ""
 	}
+}
+
+func webAwesomeAsset(name string) bool {
+	return strings.HasPrefix(name, "webawesome/3.14.0/") && fs.ValidPath(name) &&
+		!strings.Contains(name, "\\") && !strings.Contains(name, "..") &&
+		(path.Ext(name) == ".js" || path.Ext(name) == ".css")
 }
 
 // StaticKnown reports whether a request path is an asset the server answers.
@@ -119,7 +128,7 @@ func ServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
 	if name == "console.css" {
 		version = styleHash
 	}
-	if hashError == nil && version != "" && r.URL.Query().Get("v") == version {
+	if webAwesomeAsset(name) || (hashError == nil && version != "" && r.URL.Query().Get("v") == version) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
 	w.Header().Set("ETag", etag)

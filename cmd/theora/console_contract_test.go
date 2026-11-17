@@ -222,7 +222,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/lang.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/goal-tasks/g", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
+	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/wa.js", "/static/webawesome/3.14.0/components/button/button.js", "/static/webawesome/3.14.0/styles/themes/default.css", "/static/lang.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/goal-tasks/g", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()
@@ -257,7 +257,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/index.html", "/static/../ui.go", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
+	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/index.html", "/static/../ui.go", "/static/webawesome/3.14.0/../console.js", "/static/webawesome/3.14.0/%2e%2e/console.js", "/static/webawesome/3.14.0/%5cconsole.js", "/static/webawesome/3.14.0//components/button/button.js", "/static/webawesome/3.14.0/LICENSE.md", "/static/webawesome/other/components/button/button.js", "/static/webawesome/3.14.0/nope.js", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
 		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)
@@ -282,6 +282,9 @@ func checkConsoleReadHeaders(t *testing.T, path string, out *httptest.ResponseRe
 	cache := "no-store"
 	if strings.HasPrefix(path, "/static/") && path != "/static/lang.js" {
 		cache = "no-cache"
+		if strings.HasPrefix(path, "/static/webawesome/3.14.0/") {
+			cache = "public, max-age=31536000, immutable"
+		}
 		if out.Header().Get("ETag") == "" {
 			t.Fatal("missing static ETag", path)
 		}
@@ -302,7 +305,7 @@ func caseConsoleCompression(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/api/snapshot", "/static/console.js", "/", "/static/lang.js", "/icon-32.png", "/static/pipette.svg"} {
+	for _, path := range []string{"/api/snapshot", "/static/console.js", "/static/webawesome/3.14.0/components/button/button.js", "/static/webawesome/3.14.0/styles/themes/default.css", "/", "/static/lang.js", "/icon-32.png", "/static/pipette.svg"} {
 		plain := consoleGetRequest(handler, path)
 		if plain.Code != 200 || plain.Header().Get("Content-Encoding") != "" || !strings.Contains(plain.Header().Get("Vary"), "Accept-Encoding") {
 			t.Fatal(path, plain.Code, plain.Header())
@@ -343,13 +346,18 @@ func caseConsoleStaticRevalidation(t *testing.T) {
 	if etag == "" || etag == css.Header().Get("ETag") {
 		t.Fatal("content ETags", js.Header(), css.Header())
 	}
-	for _, path := range []string{"/static/console.js", "/static/console.js?v=other"} {
-		checkConsoleRevalidation(t, handler, path, etag)
+	for _, path := range []string{"/static/console.js", "/static/console.js?v=other", "/static/webawesome/3.14.0/components/button/button.js"} {
+		asset := consoleGetRequest(handler, path)
+		checkConsoleRevalidation(t, handler, path, asset.Header().Get("ETag"))
 	}
 }
 
 func checkConsoleRevalidation(t *testing.T, handler http.Handler, path, etag string) {
 	t.Helper()
+	cache := "no-cache"
+	if strings.HasPrefix(path, "/static/webawesome/3.14.0/") {
+		cache = "public, max-age=31536000, immutable"
+	}
 	for _, encoding := range []string{"", "gzip"} {
 		for _, tag := range []string{etag, "W/" + etag, `"other", ` + etag, "*", `"different"`} {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
@@ -361,7 +369,7 @@ func checkConsoleRevalidation(t *testing.T, handler http.Handler, path, etag str
 				compareEqual(t, out.Code, http.StatusOK)
 				continue
 			}
-			if out.Code != http.StatusNotModified || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" || out.Header().Get("ETag") != etag || out.Header().Get("Cache-Control") != "no-cache" {
+			if out.Code != http.StatusNotModified || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" || out.Header().Get("ETag") != etag || out.Header().Get("Cache-Control") != cache {
 				t.Fatalf("%s %s: %d %v body=%d", encoding, tag, out.Code, out.Header(), out.Body.Len())
 			}
 		}
@@ -398,7 +406,7 @@ func caseConsoleVersionedAssets(t *testing.T) {
 		}
 	}
 	seen := checkConsoleModuleTree(t, handler, queue, imports)
-	for _, path := range []string{"/static/console.js", "/static/console.css", "/static/graph.js", "/static/lang.js"} {
+	for _, path := range []string{"/static/console.js", "/static/console.css", "/static/graph.js", "/static/lang.js", "/static/wa.js", "/static/webawesome/3.14.0/components/button/button.js", "/static/webawesome/3.14.0/styles/themes/default.css"} {
 		if !seen[path] {
 			t.Fatalf("asset traversal did not reach %s", path)
 		}
@@ -407,6 +415,7 @@ func caseConsoleVersionedAssets(t *testing.T) {
 		{"/static/console.js?v=other", "no-cache"},
 		{"/static/console.css?v=" + consolePageHash, "no-cache"},
 		{"/static/lang.js?v=" + consolePageHash, "no-store"},
+		{"/static/webawesome/3.14.0/components/button/button.js?v=other", "public, max-age=31536000, immutable"},
 	} {
 		out := consoleGetRequest(handler, tc.path)
 		compareEqual(t, out.Code, http.StatusOK)
@@ -425,7 +434,7 @@ func consoleResolvedURL(t *testing.T, base *url.URL, reference string) *url.URL 
 func checkConsoleModuleTree(t *testing.T, handler http.Handler, queue []*url.URL, imports map[string]string) map[string]bool {
 	t.Helper()
 	seen, paths := map[string]bool{}, map[string]bool{}
-	pattern := regexp.MustCompile(`(?m)^\s*(?:import|export)\s+(?:[^;\n]*?\s+from\s+)?['"]([^'"]+)['"]`)
+	pattern := regexp.MustCompile(`(?m)^\s*(?:(?:import|export)\s+(?:[^;]*?\s+from\s+)?|(?:const\b[^\n;]*?=\s*)?await\s+import\(\s*|@import\s+url\(\s*)['"]([^'"]+)['"]`)
 	for len(queue) > 0 {
 		asset := queue[0]
 		queue = queue[1:]
@@ -448,7 +457,7 @@ func checkConsoleModuleTree(t *testing.T, handler http.Handler, queue []*url.URL
 		if asset.Path == "/static/console.css" {
 			version = consoleStyleHash
 		}
-		if asset.Query().Get("v") != version || out.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		if (!strings.HasPrefix(asset.Path, "/static/webawesome/3.14.0/") && asset.Query().Get("v") != version) || out.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 			t.Fatalf("unversioned first-page asset %s: %v", asset, out.Header())
 		}
 		for _, match := range pattern.FindAllStringSubmatch(out.Body.String(), -1) {
@@ -547,6 +556,46 @@ func caseConsoleBundleFragment(t *testing.T) {
 	console.ServeStatic(out, req, fake)
 	if out.Code != http.StatusNotModified || out.Body.Len() != 0 {
 		t.Fatal("unchanged bundle was not revalidated", out.Code, out.Body)
+	}
+}
+
+func TestConsoleWebAwesomeStaticPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		allow bool
+	}{
+		{"webawesome/3.14.0/components/button/button.js", true},
+		{"webawesome/3.14.0/styles/themes/default.css", true},
+		{"webawesome/other/chunk.js", false},
+		{"other/chunk.js", false},
+		{"webawesome/3.14.0/metadata.json", false},
+		{"webawesome/3.14.0/LICENSE.txt", false},
+		{"webawesome/3.14.0/../console.js", false},
+		{"webawesome/3.14.0//chunk.js", false},
+		{"webawesome/3.14.0/./chunk.js", false},
+		{"/webawesome/3.14.0/chunk.js", false},
+		{`webawesome/3.14.0/dir\chunk.js`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := fstest.MapFS{tc.name: {Data: []byte("asset")}}
+			data, err := console.AssetBytes(fake, tc.name)
+			if (err == nil) != tc.allow || (tc.allow && string(data) != "asset") {
+				t.Fatalf("read %q: %q %v", tc.name, data, err)
+			}
+			compareEqual(t, console.AssetType(tc.name) != "", tc.allow)
+			compareEqual(t, console.StaticKnown(fake, "/static/"+tc.name), tc.allow)
+			req := httptest.NewRequest("GET", "http://localhost:1234/static/asset", nil)
+			req.URL.Path = "/static/" + tc.name
+			out := httptest.NewRecorder()
+			compareEqual(t, console.ServeStatic(out, req, fake), true)
+			if tc.allow {
+				compareEqual(t, out.Code, http.StatusOK)
+				compareEqual(t, out.Body.String(), "asset")
+				compareEqual(t, out.Header().Get("Cache-Control"), "public, max-age=31536000, immutable")
+			} else {
+				compareEqual(t, out.Code, http.StatusNotFound)
+			}
+		})
 	}
 }
 
