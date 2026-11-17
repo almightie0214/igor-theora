@@ -253,14 +253,17 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		}
 		return resp, err
 	}
-	l.result.Conversation.MeasureInput(req, resp.Usage.Input)
+	l.result.Conversation.MeasureInput(req, resp)
 	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)
 	l.addUsage(resp.Usage)
 	l.lastSent = resp
 	l.cache.compacted = l.cache.compacted || l.skipInput
 	l.skipInput = false
-	l.lastInput = resp.Usage.Input
-	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input
+	l.lastInput = 0
+	if !resp.Agent {
+		l.lastInput = resp.Usage.Input
+	}
+	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, l.lastInput
 	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
 	l.cache = cacheNext(req, l.lastRequestAt, resp)
 	return resp, l.recordMainResponse(req, resp, record, judged)
@@ -291,6 +294,10 @@ func runCanceled(ctx context.Context) error {
 }
 
 func requestFailure(parent, ctx context.Context, err error) error {
+	var observerErr *codex.ErrStreamObserver
+	if errors.As(err, &observerErr) {
+		return requestFailure(parent, ctx, observerErr.Cause)
+	}
 	var recordErr recordingError
 	if errors.As(err, &recordErr) {
 		return err

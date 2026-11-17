@@ -70,6 +70,9 @@ type cacheState struct {
 
 func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
 	record := cacheRecord{}
+	if resp.Agent {
+		return record, false
+	}
 	if kept := prev.keptTokens(req, sent, resp); kept > 0 {
 		record.Kept = true
 	}
@@ -135,6 +138,9 @@ func hitResult(gap time.Duration) string {
 
 // Copy items so later conversation appends cannot change this prefix.
 func cacheNext(req codex.Request, sent time.Time, resp codex.Response) cacheState {
+	if resp.Agent {
+		return cacheState{}
+	}
 	return cacheState{used: true, instructions: req.Instructions, tools: toolsKey(req.Tools),
 		items: append([]codex.Item(nil), req.Items...), sent: sent, target: resp.Target(),
 		ttl: resp.CacheTTL, input: resp.Usage.Input,

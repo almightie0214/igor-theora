@@ -1,11 +1,47 @@
 package agent
 
 import (
+	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+func (l *loop) cliContext() *codex.CLIContext {
+	dir := l.spec.CLIDir
+	if dir == "" {
+		dir = l.spec.TempDir
+		if l.hasTool("write_file") {
+			dir = l.spec.Worktree
+			if l.spec.Assistant != nil {
+				dir = l.spec.Assistant.ProjectDir
+			}
+		}
+	}
+	paths := map[string]string{"{tmp}": l.spec.TempDir, "{assets}": l.spec.AssetRoot}
+	if l.spec.AssetHome != "" {
+		paths["{tools}"] = filepath.Join(l.spec.AssetHome, "tools")
+	}
+	return &codex.CLIContext{Dir: dir, Paths: paths, IdleTimeout: l.spec.RunIdleTimeout, Tool: l.cliTool}
+}
+
+func (l *loop) cliTool(event codex.StreamEvent) error {
+	switch event.Op {
+	case "tool_call":
+		if err := l.emit(ToolCall, map[string]string{"type": "cli_tool_call", "call_id": event.CallID, "name": event.Name, "arguments": event.Text}); err != nil {
+			return err
+		}
+		if l.spec.Assistant != nil {
+			return l.taint(codex.Item{CallID: event.CallID, Name: event.Name})
+		}
+	case "tool_result":
+		return l.emit(ToolResult, map[string]string{"type": "cli_tool_output", "call_id": event.CallID,
+			"output": clipOutput(strings.ToValidUTF8(event.Text, "\uFFFD"), 64<<10)})
+	}
+	return nil
+}
 
 // Provider callbacks are synchronous, so one request needs no stream locking.
 type designStream struct {

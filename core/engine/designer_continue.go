@@ -277,9 +277,12 @@ func designCallsExposed(events []store.Event) (bool, error) {
 		if event.Kind != agent.ToolCall {
 			continue
 		}
-		var call struct{ Name string }
+		var call struct{ Name, Type string }
 		if err := json.Unmarshal([]byte(event.Payload), &call); err != nil {
 			return false, err
+		}
+		if call.Type == "cli_tool_call" {
+			return true, nil
 		}
 		switch call.Name {
 		case "reply", "save_draft", "update_card", "skill":

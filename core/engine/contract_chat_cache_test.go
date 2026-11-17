@@ -211,6 +211,9 @@ func checkChatCacheSchedule(t *testing.T, minutes int) {
 	turn := queueCacheChat(t, f, 0)
 	f.tick()
 	main := awaitSignal(t, f.waitCtx, sent)
+	if main.CLI == nil || main.CLI.Tool == nil || main.CLI.Dir != f.e.deps.ProjectPath {
+		t.Fatalf("main request lost designer CLI context: %+v", main.CLI)
+	}
 	collectCacheChat(t, f, turn, 0)
 	worker := awaitSignal(t, f.waitCtx, waits)
 	if f.e.readWorkersActive() {
@@ -223,6 +226,7 @@ func checkChatCacheSchedule(t *testing.T, minutes int) {
 		want := main
 		want.Refresh, want.Fallback, want.CacheTTL = true, nil, "5m"
 		want.Observer, want.ContextTokens, want.NeedsWindow = nil, 0, 0
+		want.CLI = nil // Run-local paths and callbacks are not persisted in request events.
 		if !reflect.DeepEqual(got, want) {
 			t.Fatal("Refresh changed the last main request")
 		}
