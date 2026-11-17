@@ -60,6 +60,7 @@ type cliFixture struct {
 	launches    []*cliLaunch
 	diagnostic  error
 	beforeInput map[int]bool
+	rawInput    bool
 }
 
 func (f *cliFixture) start(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
@@ -68,11 +69,13 @@ func (f *cliFixture) start(ctx context.Context, dir string, argv, env []string) 
 		return nil, nil, nil, fmt.Errorf("unexpected process %d", index)
 	}
 	launch := &cliLaunch{dir: dir, argv: slices.Clone(argv), promptPath: cliArg(argv, "--append-system-prompt-file")}
-	prompt, err := os.ReadFile(launch.promptPath)
-	if err != nil {
-		return nil, nil, nil, err
+	if launch.promptPath != "" {
+		prompt, err := os.ReadFile(launch.promptPath)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		launch.prompt = string(prompt)
 	}
-	launch.prompt = string(prompt)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, nil, nil, err
@@ -90,7 +93,10 @@ func (f *cliFixture) start(ctx context.Context, dir string, argv, env []string) 
 			return
 		}
 		peer := &cliPeer{input: json.NewDecoder(bufio.NewReader(serverInput)), output: json.NewEncoder(serverOutput), rawOutput: serverOutput, stopping: stopping}
-		err := peer.input.Decode(&peer.user)
+		var err error
+		if !f.rawInput {
+			err = peer.input.Decode(&peer.user)
+		}
 		if err == nil {
 			launch.user = peer.user
 			err = f.scripts[index](peer)
@@ -107,7 +113,7 @@ func (f *cliFixture) start(ctx context.Context, dir string, argv, env []string) 
 			serverInput.Close()
 			serverOutput.Close()
 			if err := <-done; err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, io.EOF) {
-				f.t.Errorf("fake Claude: %v", err)
+				f.t.Errorf("fake CLI: %v", err)
 			}
 			launch.stopped = true
 		})
@@ -170,7 +176,7 @@ func cliAssertStopped(t *testing.T, fixture *cliFixture) {
 		if !launch.stopped {
 			t.Fatal("Complete returned before process stopped")
 		}
-		if _, err := os.Stat(launch.promptPath); !os.IsNotExist(err) {
+		if _, err := os.Stat(launch.promptPath); launch.promptPath != "" && !os.IsNotExist(err) {
 			t.Fatalf("system prompt not removed: %s: %v", launch.promptPath, err)
 		}
 	}
