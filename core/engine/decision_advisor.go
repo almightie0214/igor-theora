@@ -56,6 +56,7 @@ func (q *advisorQueue) bindProducers(spec *agent.Spec) {
 					}
 					return 0, &agent.ClaimHeld{Holders: refs}
 				}
+				question.Context += fmt.Sprintf("\n\n승인 요청 경로(paths): %q", question.Paths)
 			}
 			event, err := q.engine.deps.Store.RecordDecisionQuestion(ctx, q.owner.runID, callID, question.Question, question.Context, source, q.engine.deps.Clock.Now())
 			if err != nil {
