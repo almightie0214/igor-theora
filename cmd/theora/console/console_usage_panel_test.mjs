@@ -58,6 +58,15 @@ class Node {
  get ownerDocument(){return document;}
  getBoundingClientRect(){return {top:0,left:0,right:0,bottom:0,width:0,height:0};}
  get isConnected(){return this===document.body||!!this.parent?.isConnected||nodes.get(this.id)===this;}
+ checkVisibility({visibilityProperty=false}={}) {
+  if(!this.isConnected||this.style.getPropertyValue('display')==='contents')return false;
+  let visibility='';
+  for(let node=this;node;node=node.parentElement) {
+   if(node.hidden||node.hasAttribute('hidden')||node.style.getPropertyValue('display')==='none')return false;
+   visibility ||= node.style.getPropertyValue('visibility');
+  }
+  return !visibilityProperty||!['hidden','collapse'].includes(visibility);
+ }
  contains(node){return node===this||this.children.some(child=>child.contains(node));}
  addEventListener(type,fn){this.handlers.set(type,fn);}
  set open(value){if(this.opened===value)return;this.opened=value;if(!this.queued){this.queued=true;queueMicrotask(()=>{this.queued=false;this.handlers.get('toggle')?.();});}}
@@ -98,6 +107,25 @@ class Node {
 document.body=new Node('fixture-body');
 document.documentElement=new Node();document.defaultView={innerWidth:1200,innerHeight:900};
 nodes.set('quota-card',new Node('quota-card'));nodes.set('snapshot-status',new Node('snapshot-status'));
+// Only modeled DOM state is checked here; the fixture has no layout engine.
+for(const [name,change,boxVisible,cssVisible=boxVisible] of [
+ ['connected',()=>{},true],
+ ['detached',parent=>parent.parent=null,false],
+ ['hidden ancestor',parent=>parent.setAttribute('hidden',''),false],
+ ['hidden target',(_parent,child)=>child.hidden=true,false],
+ ['display:none ancestor',parent=>parent.style.setProperty('display','none'),false],
+ ['display:contents target',(_parent,child)=>child.style.setProperty('display','contents'),false],
+ ['visibility:hidden ancestor',parent=>parent.style.setProperty('visibility','hidden'),true,false],
+ ['visibility:collapse target',(_parent,child)=>child.style.setProperty('visibility','collapse'),true,false],
+ ['visible descendant override',(parent,child)=>{parent.style.setProperty('visibility','hidden');child.style.setProperty('visibility','visible');},true],
+ ['inert and disabled remain visible',(parent,child)=>{parent.setAttribute('inert','');child.setAttribute('disabled','');},true]
+]) {
+ const parent=new Node('',document.body),child=new Node('',parent);parent.children=[child];
+ change(parent,child);
+ assert.equal(child.checkVisibility(),boxVisible,name+' box visibility');
+ assert.equal(child.checkVisibility({visibilityProperty:true}),cssVisible,name+' requested CSS visibility');
+}
+console.log('PASS local DOM visibility: connected/detached, hidden, display, requested visibility inheritance and inert/disabled separation');
 const apiRows=structuredClone(rows), apiSnapshot={providers:[{id:'codex',name:'Codex',login:true,key:false,connected:true},{id:'claude',name:'Claude',login:true,key:true,connected:true},{id:'xai',name:'xAI',login:true,key:false,connected:true},{id:'coral',name:'Coral',login:false,key:true,connected:true},{id:'hive',name:'Hive',login:false,key:true,connected:true}],engine:{state:'running'}};
 const state={quotas:structuredClone(rows),quota:'codex',quotaHTML:null,quotaOpen:false,quotaPending:0,quotaTimer:null,quotaError:'',snapshot:structuredClone(apiSnapshot),serial:0,uiRestart:null};
 V.setProviderSource(()=>state.snapshot?.providers||[]);
