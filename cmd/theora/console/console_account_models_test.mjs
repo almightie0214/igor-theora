@@ -86,7 +86,7 @@ const extraProvider={id:'orca',name:'Orca',login:false,key:true,connected:true};
 V.setProviderSource(()=>[...providerRows,extraProvider]);
 box.innerHTML=V.accountDialog();
 assert.equal(box.querySelector('[data-action="provider-connect"][data-provider="orca"]'),null);
-assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').textContent,'API');
+assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').querySelector('.button-label').textContent,'API');
 assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').getAttribute('aria-label'),'Orca API 키');
 for(const [login,key] of [[true,true],[true,false],[false,true]]){
  const renamed={...extraProvider,name:'Ocean & <Blue>',login,key};
