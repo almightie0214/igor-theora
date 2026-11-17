@@ -85,7 +85,7 @@ type Spec struct {
 	DiffRanges                                        []DiffRange
 	AcceptsChoices                                    bool
 	Design                                            DesignActions
-	AnswerTask                                        func(context.Context, int64, string) (int64, error)
+	CheckTaskAnswers                                  func(context.Context, []TaskAnswer) error
 	Assistant                                         *Assistant
 	Web                                               *WebAccess
 	Browser                                           *BrowserAccess

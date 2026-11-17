@@ -31,83 +31,114 @@ func newTaskAnswer(t *testing.T, s *Store) taskAnswerFixture {
 }
 
 func TestTaskQuestionAnswer(t *testing.T) {
-	t.Run("atomic acceptance and durable repeated input", checkTaskAnswerAccept)
+	t.Run("answers and turn completion commit together", checkTaskAnswerAccept)
+	t.Run("second answer rejection rolls back completion", checkTaskAnswerBatch)
+	t.Run("answers cannot leave a card or follow-up", checkTaskAnswerCombination)
+	t.Run("malformed answers rejected without writes", checkTaskAnswerInvalid)
 	t.Run("decision answer is human input", checkTaskAnswerDecision)
 	t.Run("failed source and queue writes roll back", checkTaskAnswerFailure)
 	t.Run("different answers serialize", checkTaskAnswerRace)
 	for _, state := range []string{"user_stop", "answer_wait", "deselected", "interrupted question"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerState(t, state) })
 	}
-	for _, state := range []string{"other room", "other task", "general room", "automatic", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "answered by tell", "blank"} {
+	for _, state := range []string{"other task", "general room", "automatic", "review", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "answered by tell"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerReject(t, state) })
 	}
+}
+
+func completeTaskAnswer(t *testing.T, s *Store, turn, run, question int64, text string) int64 {
+	t.Helper()
+	designError(t, s.AnswerDesignTurn(context.Background(), turn, run, "접수", DesignTurnMeta{TaskAnswers: []TaskAnswer{{Question: question, Text: text}}}, designAt()), nil)
+	var id int64
+	designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_turn=? AND source_question=?`, turn, question).Scan(&id), nil)
+	return id
 }
 
 func checkTaskAnswerAccept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "answers.sqlite3")
 	s, err := Open(path)
 	designError(t, err, nil)
+	defer func() { s.Close() }()
 	f := newTaskAnswer(t, s)
 	ctx, at := context.Background(), designAt()
-	// Answer an explicit later seq, never the minimum question guessed by tell.
 	var parent int64
 	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
 	later := taskWaitQuestion(t, s, parent, at)
+	answers := []TaskAnswer{{Question: later, Text: "選択 B\n確認済み"}, {Question: f.question, Text: "first question answer"}}
 	before, err := s.Task(ctx, f.ref)
 	designError(t, err, nil)
-	id, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "選択 B\n確認済み", at)
+	designError(t, s.CheckTaskAnswers(ctx, f.turn, f.run, answers), nil)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
+	turn, err := s.DesignTurn(ctx, f.turn)
 	designError(t, err, nil)
-	if id <= 0 {
-		t.Fatal("answer has no input id")
+	if turn.Complete() {
+		t.Fatal("read check completed turn", turn)
 	}
-	checkTaskAnswerSource(t, s, f, later, id, "選択 B\n確認済み")
+	designError(t, s.AnswerDesignTurnThen(ctx, f.turn, f.run, "accepted", DesignTurnMeta{TaskAnswers: answers}, at, nil), nil)
+	for _, answer := range answers {
+		var id int64
+		designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_question=?`, answer.Question).Scan(&id), nil)
+		checkTaskAnswerSource(t, s, f, answer.Question, id, answer.Text)
+	}
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 2)
+	turn, err = s.DesignTurn(ctx, f.turn)
+	designError(t, err, nil)
+	if turn.Answer != "accepted" || turn.AnsweredAt.IsZero() {
+		t.Fatal("answer committed without completed reply", turn)
+	}
 	questions, err := s.HumanQuestions(ctx, f.ref)
 	designError(t, err, nil)
-	if len(questions) != 1 || questions[0].Seq != f.question {
-		t.Fatal("explicit answer resolved the wrong question", questions)
+	if len(questions) != 0 {
+		t.Fatal("accepted answers did not resolve questions", questions)
 	}
 	after, err := s.Task(ctx, f.ref)
 	designError(t, err, nil)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("answer changed task execution", before, after)
 	}
-	designError(t, s.Close(), nil)
-	s, err = Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	designError(t, s.FinishRun(ctx, f.run, "interrupted", graph.Interrupted, "{}", at), nil)
-	restarted, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
-	designError(t, err, nil)
-	inputs, err := s.DesignDeliveries(ctx, f.chat)
-	designError(t, err, nil)
-	for _, input := range inputs {
-		if input.ID == f.turn {
-			_, err = s.ClaimDesignQueue(ctx, f.chat, f.turn, input.EditVersion, restarted, at)
-			designError(t, err, nil)
-		}
+	if err := s.AnswerDesignTurn(ctx, f.turn, f.run, "accepted", DesignTurnMeta{TaskAnswers: answers}, at); err == nil {
+		t.Fatal("completed turn accepted answers again")
 	}
-	again, err := s.AnswerTaskChat(ctx, f.chat, f.turn, restarted, later, "選択 B\n確認済み", at)
-	designError(t, err, nil)
-	if again != id {
-		t.Fatalf("reopened answer changed id: %d != %d", again, id)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 2)
+}
+
+func checkTaskAnswerBatch(t *testing.T) {
+	s := newStore(t)
+	f := newTaskAnswer(t, s)
+	answers := []TaskAnswer{{Question: f.question, Text: "first"}, {Question: f.question + 1, Text: "not open"}}
+	before := decisionViewSourceState(t, s, f.chat)
+	if err := s.AnswerDesignTurn(context.Background(), f.turn, f.run, "reply", DesignTurnMeta{TaskAnswers: answers}, designAt()); err == nil {
+		t.Fatal("accepted nonexistent second question")
 	}
-	if _, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "different", at); err == nil {
-		t.Fatal("same turn changed an accepted answer")
+	if !reflect.DeepEqual(before, decisionViewSourceState(t, s, f.chat)) {
+		t.Fatal("rejected batch changed inputs or turn")
 	}
-	_, err = s.db.Exec(`UPDATE design_turns SET answer='done',delivery='done' WHERE id=?`, f.turn)
-	designError(t, err, nil)
-	designError(t, s.FinishRun(ctx, restarted, "succeeded", "", "", at), nil)
-	again, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "選択 B\n確認済み", at)
-	designError(t, err, nil)
-	if again != id {
-		t.Fatal("completed acceptance lost its input id", again, id)
+}
+
+func checkTaskAnswerCombination(t *testing.T) {
+	for _, kind := range []string{"decision", "review", "revise"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newStore(t)
+			f := newTaskAnswer(t, s)
+			meta := DesignTurnMeta{TaskAnswers: []TaskAnswer{{Question: f.question, Text: "answer"}}}
+			var next *DesignTurnNext
+			if kind == "decision" {
+				meta.Decision = json.RawMessage(choiceCard)
+			} else {
+				next = &DesignTurnNext{Kind: kind, Text: "follow-up"}
+			}
+			before := decisionViewSourceState(t, s, f.chat)
+			if err := s.AnswerDesignTurnThen(context.Background(), f.turn, f.run, "reply", meta, designAt(), next); err == nil {
+				t.Fatal("accepted answers with card or follow-up")
+			}
+			if !reflect.DeepEqual(before, decisionViewSourceState(t, s, f.chat)) {
+				t.Fatal("rejected combination changed inputs or turn")
+			}
+		})
 	}
-	d, err := s.AcceptDesignTurn(ctx, f.chat, DesignTurnInput{Text: "new answer"}, at)
-	designError(t, err, nil)
-	if _, err = s.AnswerTaskChat(ctx, f.chat, d.ID, f.run, later, "選択 B\n確認済み", at); err == nil {
-		t.Fatal("later human turn replaced an accepted answer")
-	}
-	checkTaskAnswerSource(t, s, f, later, id, "選択 B\n確認済み")
 }
 
 func checkTaskAnswerSource(t *testing.T, s *Store, f taskAnswerFixture, question, id int64, text string) {
@@ -134,8 +165,7 @@ func checkTaskAnswerDecision(t *testing.T) {
 	designError(t, err, nil)
 	_, err = s.ClaimDesignQueue(ctx, f.chat, d.ID, d.EditVersion, f.run, at)
 	designError(t, err, nil)
-	id, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, "決定", at)
-	designError(t, err, nil)
+	id := completeTaskAnswer(t, s, f.turn, f.run, f.question, "決定")
 	checkTaskAnswerSource(t, s, f, f.question, id, "決定")
 }
 
@@ -147,14 +177,20 @@ func checkTaskAnswerFailure(t *testing.T) {
 	defer reader.Close()
 	ctx := context.Background()
 	before := goalUpdateSnapshot(t, s)
-	for _, target := range []string{"task_inputs"} {
-		_, err = s.db.Exec(`CREATE TRIGGER reject_chat_answer BEFORE INSERT ON ` + target + ` BEGIN SELECT RAISE(ABORT,'answer failure'); END`)
+	for _, target := range []string{"INSERT ON task_inputs", "UPDATE ON design_turns"} {
+		_, err = s.db.Exec(`CREATE TRIGGER reject_chat_answer BEFORE ` + target + ` BEGIN SELECT RAISE(ABORT,'answer failure'); END`)
 		designError(t, err, nil)
-		if _, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, "answer", designAt()); err == nil {
+		if err = s.AnswerDesignTurn(ctx, f.turn, f.run, "reply", DesignTurnMeta{TaskAnswers: []TaskAnswer{{Question: f.question, Text: "answer"}}}, designAt()); err == nil {
 			t.Fatal("failed write accepted", target)
 		}
 		if before != goalUpdateSnapshot(t, s) || before != goalUpdateSnapshot(t, reader) {
 			t.Fatal("failed answer left partial state", target)
+		}
+		inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 0)
+		turn, readErr := reader.DesignTurn(ctx, f.turn)
+		designError(t, readErr, nil)
+		if turn.Complete() {
+			t.Fatal("failed write completed turn", turn)
 		}
 		questions, err := reader.HumanQuestions(ctx, f.ref)
 		designError(t, err, nil)
@@ -185,8 +221,8 @@ func checkTaskAnswerRace(t *testing.T) {
 	for i, s := range []*Store{a, b} {
 		go func(s *Store, text string) {
 			<-start
-			id, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, text, designAt())
-			results <- result{id, text, err}
+			err := s.AnswerDesignTurn(ctx, f.turn, f.run, "reply", DesignTurnMeta{TaskAnswers: []TaskAnswer{{Question: f.question, Text: text}}}, designAt())
+			results <- result{text: text, err: err}
 		}(s, fmt.Sprint(i))
 	}
 	close(start)
@@ -200,6 +236,7 @@ func checkTaskAnswerRace(t *testing.T) {
 	if first.err != nil {
 		first = second
 	}
+	designError(t, a.db.QueryRow(`SELECT id FROM task_inputs WHERE source_question=?`, f.question).Scan(&first.id), nil)
 	checkTaskAnswerSource(t, a, f, f.question, first.id, first.text)
 }
 
@@ -207,11 +244,11 @@ func checkTaskAnswerReject(t *testing.T, state string) {
 	s := newStore(t)
 	f := newTaskAnswer(t, s)
 	ctx, at := context.Background(), designAt()
-	text := "answer"
 	query := map[string]string{
 		"other task":       `UPDATE design_chats SET task_id='b'`,
 		"general room":     `UPDATE design_chats SET task_goal_id='',task_id=''`,
 		"automatic":        `UPDATE design_turns SET kind='revise' WHERE id=?`,
+		"review":           `UPDATE design_turns SET kind='review' WHERE id=?`,
 		"question display": `UPDATE design_turns SET kind='task_question' WHERE id=?`,
 		"forward":          `UPDATE design_turns SET request_id='forward:1:2' WHERE id=?`,
 		"cancelled":        `UPDATE design_turns SET delivery='cancelled' WHERE id=?`,
@@ -230,8 +267,6 @@ func checkTaskAnswerReject(t *testing.T, state string) {
 		designError(t, err, nil)
 	}
 	switch state {
-	case "other room":
-		f.chat, _ = newDesignChat(t, s, "other", at)
 	case "wrong run":
 		f.run++
 	case "pending steer":
@@ -240,16 +275,62 @@ func checkTaskAnswerReject(t *testing.T, state string) {
 	case "stopped":
 		designError(t, s.StopDesignTurn(ctx, f.chat, f.turn, at), nil)
 	case "answered by tell":
+		designError(t, s.CheckTaskAnswers(ctx, f.turn, f.run, []TaskAnswer{{Question: f.question, Text: "answer"}}), nil)
 		designError(t, s.Tell(ctx, f.ref, "already accepted", "human"), nil)
-	case "blank":
-		text = " \n"
 	}
+	answers := []TaskAnswer{{Question: f.question, Text: "answer"}}
 	before := goalUpdateSnapshot(t, s)
-	if _, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, text, at); err == nil {
+	if err := s.CheckTaskAnswers(ctx, f.turn, f.run, answers); err == nil {
+		t.Fatal("invalid read check accepted", state)
+	} else if state == "answered by tell" && err.Error() != "task question already answered by another input" {
+		t.Fatal("read check lost conflicting answer cause", err)
+	}
+	err := s.AnswerDesignTurn(ctx, f.turn, f.run, "reply", DesignTurnMeta{TaskAnswers: answers}, at)
+	if err == nil {
 		t.Fatal("invalid answer accepted", state)
 	}
-	if before != goalUpdateSnapshot(t, s) {
+	if state != "pending steer" && before != goalUpdateSnapshot(t, s) {
 		t.Fatal("rejected answer changed durable state", state)
+	}
+	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs WHERE source_turn IS NOT NULL`, 0)
+	turn, readErr := s.DesignTurn(ctx, f.turn)
+	designError(t, readErr, nil)
+	if state == "pending steer" {
+		designError(t, err, ErrDesignSteered)
+	} else if turn.Answer != "" {
+		t.Fatal("rejected answer completed turn", turn)
+	}
+}
+
+func checkTaskAnswerInvalid(t *testing.T) {
+	for _, state := range []string{"blank", "zero", "negative", "invalid UTF-8", "duplicate"} {
+		t.Run(state, func(t *testing.T) {
+			s := newStore(t)
+			f := newTaskAnswer(t, s)
+			answers := []TaskAnswer{{Question: f.question, Text: "answer"}}
+			switch state {
+			case "blank":
+				answers[0].Text = " \n"
+			case "zero":
+				answers[0].Question = 0
+			case "negative":
+				answers[0].Question = -1
+			case "invalid UTF-8":
+				answers[0].Text = string([]byte{0xff})
+			case "duplicate":
+				answers = append(answers, answers[0])
+			}
+			before := decisionViewSourceState(t, s, f.chat)
+			if err := s.CheckTaskAnswers(context.Background(), f.turn, f.run, answers); err == nil {
+				t.Fatal("malformed answers passed read check")
+			}
+			if err := s.AnswerDesignTurn(context.Background(), f.turn, f.run, "reply", DesignTurnMeta{TaskAnswers: answers}, designAt()); err == nil {
+				t.Fatal("malformed answers accepted")
+			}
+			if !reflect.DeepEqual(before, decisionViewSourceState(t, s, f.chat)) {
+				t.Fatal("malformed answers changed inputs or turn")
+			}
+		})
 	}
 }
 
@@ -267,8 +348,7 @@ func checkTaskAnswerState(t *testing.T, state string) {
 	ctx := context.Background()
 	before, err := s.Task(ctx, f.ref)
 	designError(t, err, nil)
-	id, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, "human answer", designAt())
-	designError(t, err, nil)
+	id := completeTaskAnswer(t, s, f.turn, f.run, f.question, "human answer")
 	checkTaskAnswerSource(t, s, f, f.question, id, "human answer")
 	after, err := s.Task(ctx, f.ref)
 	designError(t, err, nil)
