@@ -18,7 +18,7 @@
 - 단일 바이너리 `cmd/theora`가 CLI, 감독 부모·엔진 자식, 127.0.0.1 콘솔을 제공한다. UI는 별도 프로세스라 엔진이 꺼져도 조회·설정이 된다.
 - 홈 `~/.theora`의 엔진 프로세스 하나가 등록된 모든 프로젝트를 맡는다. 프로젝트마다 `engine.Engine`이 Store·Git·gate·worktree·병합을 소유하고, 호스트가 provider·계정·설정·동시 Task 한도·바이너리 교체를 소유한다.
 - Goal의 Task DAG에서 ready Task를 Task별 worktree에서 병렬 실행하고 통합은 직렬화한다.
-- provider는 codex·claude·xai·coral·hive·tokenharbor이며 로그인·refresh는 외부 CLI 없이 직접 한다.
+- provider는 codex·claude·xai·coral·hive·tokenharbor와 CLI 방식 agy(Antigravity CLI)·claudecode(Claude Code CLI)다. 앞의 여섯은 로그인·refresh를 직접 하고, CLI 방식은 사용자가 터미널에서 로그인한 공식 바이너리를 그대로 쓴다. 기존 claude 직접 연결은 유지한다.
 - 두지 않는 것: 별도 checkpoint·정산 상태, 충돌 해소 전용 역할·자동 rebase, 중간 diff를 감시하는 LLM 감독, 전역 자원 예약, 별도 검색 서비스, 코드 규모 상한, 프로젝트 사이 의존·통합 큐, Plugin·확장점.
 
 ## 2. 패키지와 의존
@@ -117,7 +117,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 ## 7. 에이전트
 
-- Provider는 `Complete(ctx, Request)` 하나이며 요청마다 전체 Items를 보낸다.
+- Provider는 `Complete(ctx, Request)` 하나다. HTTP provider는 요청마다 전체 Items를 보내고, CLI provider는 요청 한 번(turn)마다 공식 바이너리를 띄워 역할 계약을 전달한다. 대화 앞부분이 같으면 바이너리 세션을 이어 쓰며, 실패·취소된 세션은 다시 쓰지 않는다.
+- CLI turn은 파일·검색·명령에 바이너리 자체 도구를 쓰고, 나머지 Theora 도구는 끝 답 JSON의 호출 목록으로 지금 검증·기록·종료 경로에 넣는다. 도구 결과는 다음 turn으로 보낸다. 바이너리 도구 호출·결과와 turn 답·사용량을 기록하며, 바이너리 안 여러 요청의 합인 사용량을 Theora 대화 크기의 실측으로 쓰지 않는다.
 - 루프: run 동안 instructions·tools를 고정한다. 요청 전마다 취소 확인 → 필요하면 compaction → Task 입력을 메시지로 붙임 → 요청·응답 기록 → tool 호출을 순서대로 실행. 종료 tool이 검증을 통과하면 끝난다.
 - 상한: step·토큰·누적 시간 상한은 없다. 최근 `no_progress_window`개 호출이 같으면 한 번 알리고 다시 같으면 `no_progress`. 경로 거부 10회 누적은 실패.
 - Task 역할(구현자·착륙 확인·검토자·`cause`·`advisor`·회고자·사서)의 `read_file`(path·paths)·`list_dir`·`search`는 절대 경로로 worktree 밖을 읽는다. 링크가 가리키는 실제 경로를 읽으며 다른 드라이브로 가는 링크도 읽는다. 밖 읽기는 `~/.theora/secrets/`(링크 포함)만 거부하며 `~/.theora/config/`를 포함한 나머지 밖 경로는 읽는다. 절대 검색도 비밀 디렉터리의 루트는 Git 실행 전에 거부하고 비밀 대상을 가리키는 후보는 제외하여 개수를 표시한다. 절대 경로 목록은 `.git`·`.theora` 이름도 거르지 않는다. 밖 파일의 출력·오류는 호출에 준 절대 경로로 표시하고, 허용된 없는 경로의 안내는 밖 부모의 거르지 않은 목록을 보인다.
@@ -133,8 +134,9 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 ## 8. Provider·계정
 
-- 자격은 홈 `secrets/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
-- 모델 요청의 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 429는 먼저 provider `Limit` 훅, 그 밖의 non-2xx(408·5xx 제외)는 provider `Reject` 훅 → 400 "model is not supported" → 401·403 → 나머지 순으로 판정한다. TokenHarbor의 비인증 거절·Retry-After 없는 429, Hive 405, Claude 크레딧 400은 크레딧 소진이고 Claude "prompt is too long"은 context 초과다. 모델 미지원은 provider·자격별 `Reject` 훅에 둔다.
+- 직접 연결 provider의 자격은 홈 `secrets/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
+- CLI provider는 이름과 같은 계정 key 하나를 가지며 요청마다 PATH의 바이너리 유무로 연결을 판단한다. 바이너리가 없으면 그 대상을 건너뛴다. 연결 안 된 CLI 대상도 설정 사슬에 남겨 설치 뒤 다음 재시도에서 쓸 수 있게 한다. Theora 로그인·자격 파일 목록에는 넣지 않으며 바이너리의 로그인 파일도 읽지 않는다.
+- HTTP 모델 요청의 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 429는 먼저 provider `Limit` 훅, 그 밖의 non-2xx(408·5xx 제외)는 provider `Reject` 훅 → 400 "model is not supported" → 401·403 → 나머지 순으로 판정한다. TokenHarbor의 비인증 거절·Retry-After 없는 429, Hive 405, Claude 크레딧 400은 크레딧 소진이고 Claude "prompt is too long"은 context 초과다. 모델 미지원은 provider·자격별 `Reject` 훅에 둔다.
 - HTTP 429 훅과 stream `failed`는 `core/codex`의 코드 표 하나로 뜻을 정한다. stream은 그 표 → `rate_limit_exceeded` → 나머지 순서다.
 
 | 코드·조건 | 오류·범위 |
@@ -152,7 +154,10 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 크레딧 소진은 역할·판정·캐시 갱신 요청 모두 `sendAccount`에서 한 번 기록하며, 판정·캐시 갱신은 그 밖의 계정 상태·cache 기록을 쓰지 않는다. 기록 우선순위는 크레딧 소진 > 자격 거절 > 그 밖이다. 소진 기록에 그때 알던 잔액 상태(`credit`: `usable`·`none`·빈 값)를 남기며 시간 경과·재시작·자격 판 변경으로 풀지 않는다.
 - 잔액 조회는 그 호출의 시작 시각이 소진 상태의 `At`(마지막으로 받아들인 관측) 뒤일 때만 풀림을 판단한다. `none`이면 `credit`을 `none`으로, `At`을 조회 시작 시각으로 갱신한다. `usable`이고 기록된 `credit`이 `usable`이 아니면 지운다. 바뀌지 않은 `usable`·조회 실패·더 오래된 조회 결과는 소진 상태를 바꾸지 않는다. 기동 때 읽은 저장 잔액과 모델 응답 헤더도 풀지 않는다.
 - 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. 막힌 (계정, 모델)은 건너뛴다. 모두 막혔을 때 그 마지막 선택에서 사용량 창으로 건너뛴 대상이 있거나 그 요청에서 사용량 멈춤으로 끝난 대상이 있으면 사용량 멈춤(`ErrQuotaReached`)이고 그 마지막 선택의 차단 창만 담는다. 앞선 선택에서만 보인 막힘은 최종 오류를 정하지 않는다. 크레딧 소진·모델 미지원만이면 소진 실패(`ErrAccountExhausted`)다. 둘 다 최종 `provider_unavailable`이며 대화 턴은 사용량 멈춤일 때 `사용량 부족` 줄로 끝나고 차단 창이 없으면 리셋 시각을 적지 않는다. 전환 로그의 `quota`는 직전 계정이 그 모델의 사용량 창으로 건너뛰어질 때만 쓰며, 막히지 않은 직전 계정에서 앞 순서 계정으로 돌아가는 전환은 `order`다.
-- provider 장애는 Task 결함이 아니다: 장애·소진은 전역 backoff다. 계정 거부는 자격 거절에만 쓰고 `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지한다. 자격 파일이 다른 판으로 바뀌면 풀리며, 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
+- CLI 모델·강도 미지원은 대상이 1시간 쉬고 다음 대상으로 넘어가며, Claude Code의 한도 창이 있는 사용량 멈춤은 그 창이 끝날 때까지 건너뛴다. 바이너리 시작 실패·로그인 문제·비정상 종료·프로토콜 오류·무출력 한도는 `ErrProviderUnavailable`이며 다음 대상으로 넘기지 않고 전역 backoff로 재시도한다. 원인과 설치·PATH·터미널 로그인·모델 수정 안내를 실패 문구에 남긴다. CLI 로그인 문제는 Theora 자격 판으로 풀 수 없어 인증 대기를 만들지 않는다.
+- 최종 대상이 없을 때 사용량 창·소진 막힘 다음으로 바이너리 없음이 우선한다. 설치로 복구할 CLI 대상이 남은 사슬은 다른 HTTP 대상의 자격 거절이 있어도 인증 대기 대신 `ErrProviderUnavailable`이다. HTTP 대상만 있는 사슬의 인증 대기는 그대로다.
+- 오류와 함께 받은 실패 응답의 사용량도 시도한 provider·계정·대상 모델로 한 번만 남긴다. 성공 응답의 모델은 사슬의 대상이며 바이너리가 알린 실제 모델은 별도로 기록한다.
+- provider 장애는 Task 결함이 아니다: 장애·소진은 전역 backoff다. 계정 거부는 자격 거절에만 쓰고 `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지한다. 자격 파일이 다른 판으로 바뀌면 풀리며, 이전 판의 늦은 거부는 새 판을 막지 않는다. 설치로 복구할 CLI 대상도 없이 남은 대상이 모두 자격 거절이면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - 한도·잔액 관측은 홈 `quotas`·`quota_observations`에 쓴다. 사용률은 한도를 넘으면 100%를 넘을 수 있고 넘은 값도 그대로 관측으로 쓴다. 최종 값이 유한한 0 이상이 아니면 그 창을 버린다. 포털 조회는 사용량 화면을 볼 때만 한다(§16).
 - 구독 계정 재로그인은 같은 key의 자격 파일을 refresh·UA 갱신과 같은 파일 잠금 안에서 원자 교체하며, 순서·번호·크레딧 설정을 바꾸지 않는다. 토큰 교환 거부에는 짧은 OAuth `error` 식별자만 남기고 description·토큰은 남기지 않는다.
 
@@ -199,6 +204,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
 - 비밀은 홈 `~/.theora/secrets/`에만 두고 경로는 `config.SecretsDir()`에서 계산한다. 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(Google 키 포함)·MCP·telegram·push 키·`keys/`가 여기에 속한다. `config/`에는 비밀 없는 `theora.json`·`design-model.json`·`judge.json`만 둔다.
 - 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
+- 역할 사슬과 사용 모델 표는 HTTP·CLI provider를 함께 받는다. CLI 모델도 같은 창 규칙을 쓰며 목록·표에 없는 창은 사용 모델 표에 적는다. CLI provider에는 HTTP live 모델 목록을 묻지 않는다.
 - **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
 - 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
 - 엔진은 wake마다 설정 바이트를 비교해 바뀌면 다음 run·admission부터 적용한다. 열린 run은 시작 snapshot으로 끝난다.
@@ -218,12 +224,13 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | librarian | `docs/wiki/`를 쓴다(선택) | `submit_wiki` |
 
 - 계약은 `roles/<role>/agent.md`·`theora.md`·`tools.md`·`skills/`와 하네스 `AGENTS.md`로 조립한다. 바이너리에 embed되며 빌드 소스 checkout의 같은 파일이 모두 있으면 그쪽을 읽는다. 프로젝트 `.theora/AGENTS.md`·`.theora/roles/`가 있으면 우선한다.
-- 판정기는 역할이 아니라 서비스다: Jev(TypeSafe)·TypeSafe 호환 로컬 서버·채팅 모델·Google Decisions 중 하나를 쓴다. 비서 행동 판정·화면 검사는 Jev에서만 동작한다. 사용량은 `usage` 표에 목적과 함께 남긴다.
+- 모든 역할의 모델 사슬에 HTTP·CLI 대상을 섞을 수 있다. 판정기는 역할이 아니라 서비스이며 CLI provider를 받지 않는다: Jev(TypeSafe)·TypeSafe 호환 로컬 서버·HTTP 채팅 모델·Google Decisions 중 하나를 쓴다. 비서 행동 판정·화면 검사는 Jev에서만 동작한다. 사용량은 `usage` 표에 목적과 함께 남긴다.
 - 검색(관련 파일·교훈·memory·skill 선택)은 `retrieval.method`에 따라 판정기 또는 embedding을 쓴다.
 
 ## 13. 보안
 
 - 신뢰하는 저장소 전용이다. Task 명령은 사용자 OS 권한으로 돌며 sandbox가 없다.
+- CLI 바이너리 안의 읽기·쓰기·명령은 바이너리에 맡기고 권한 요청에는 모두 허용으로 답한다. Theora 파일·명령 도구의 경계, checker 명령 제한, 비서 행동 판정·승인·되돌리기는 Theora 도구에만 적용한다. 바이너리 자체 workspace 규칙과 사용자의 거부 설정은 유지하며 하네스 계약은 instructions로 전달한다. 작업 위치의 분리는 보안 경계가 아니며 바이너리의 절대 경로 쓰기를 막지 않는다.
 - Theora 자신의 인증 처리에서 토큰·키는 홈 `secrets/`의 0600 파일과 메모리에만 두고 로그·DB·오류·UI에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다. 이 규칙은 파일 도구로 읽은 자격 글을 가린다는 뜻이 아니다.
 - 모든 Task 역할의 파일 읽기 도구는 `~/.theora/secrets/`(링크 포함)를 거부한다. 그 밖에는 사용자 계정으로 읽히는 PC 파일을 절대 경로로 읽는다. 다른 저장소의 `.git`, 프로젝트들의 `.theora`(저장 도구 출력·evidence·다른 Task worktree), Theora 홈의 `config/` 설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한 오류와 기존 이진 파일 거절은 남는다. 읽은 내용은 가림 없이 모델 대화와 이벤트 기록에 들어가며 요청 기록도 그 결과를 담는다. 쓰기는 worktree 안에 묶지만 OS sandbox가 없으므로 `run`이 있는 역할은 비밀 파일과 네트워크를 직접 쓸 수 있고, 링크 해석과 열기 사이의 링크 변경 경합도 남는다. 밖 자료의 판본 고정은 Goal 작성자·사용자의 몫이며 엔진은 밖 디렉터리를 감시하지 않는다.
 - 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 정적 파일 캐시(§18) 외에는 no-store, CSP `default-src 'self'`이며 index HTML만 import map hash 하나를 더 허용한다.

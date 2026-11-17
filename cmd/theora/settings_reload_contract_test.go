@@ -299,6 +299,9 @@ func settingsAccountFiles(t *testing.T) {
 				t.Fatal("account files did not determine the applied version", s.Roles, next, version, err)
 			}
 			want := map[string]bool{}
+			for _, provider := range config.CLIProviders {
+				want[provider] = true
+			}
 			if step.connected {
 				want["claude"] = true
 			}
