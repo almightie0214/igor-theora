@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -12,6 +13,9 @@ import (
 
 func liveRoleWindows(ctx context.Context, client func(string) (*codex.Client, error)) func(string) (map[string]int, error) {
 	return func(provider string) (map[string]int, error) {
+		if slices.Contains(config.CLIProviders, provider) {
+			return nil, nil
+		}
 		c, err := client(provider)
 		if err != nil {
 			return nil, err
@@ -81,6 +85,9 @@ func resolveRoleList(name string, role config.Role, catalogs map[string]map[stri
 
 func roleProviders(ctx context.Context, client func(context.Context, string) (*codex.Client, error)) map[string]bool {
 	available := make(map[string]bool)
+	for _, provider := range config.CLIProviders {
+		available[provider] = true
+	}
 	for _, provider := range codex.Providers {
 		_, err := client(ctx, provider.ID)
 		if err == nil {

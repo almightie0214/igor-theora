@@ -8,7 +8,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-var Providers = []string{"codex", "claude", "xai", "coral", "hive", "tokenharbor"}
+var Providers = []string{"codex", "claude", "xai", "coral", "hive", "tokenharbor", "agy", "claudecode"}
+
+var CLIProviders = []string{"agy", "claudecode"}
 
 // Embedding Role would let its JSON methods override this snapshot's shape.
 type RoleWindow struct {

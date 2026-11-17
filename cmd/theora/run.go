@@ -411,6 +411,7 @@ func engineLimits(c config.Config) engine.Limits {
 type fileProvider struct {
 	mu         sync.Mutex
 	files      map[string]*providerFile
+	cli        map[string]*codex.CLIClient
 	dir        string
 	project    string
 	order      accountOrderCache
@@ -455,6 +456,10 @@ func newFileProviderState(project, statePath string, logger *slog.Logger, now fu
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
 	for _, provider := range codex.Providers {
 		p.files[provider.ID] = &providerFile{path: authPath(provider.ID)}
+	}
+	p.cli = make(map[string]*codex.CLIClient)
+	for _, provider := range config.CLIProviders {
+		p.cli[provider] = &codex.CLIClient{Provider: provider, StartAgent: startCLIAgent, IdleTimeout: time.Duration(config.Default("", "").Tools.RunIdleTimeout)}
 	}
 	p.resetAccountState()
 	return p

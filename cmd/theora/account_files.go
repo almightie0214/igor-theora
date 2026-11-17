@@ -1,17 +1,24 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 type accountOrderDoc map[string][]string
@@ -176,6 +183,12 @@ func readAccountOrder(dir, provider string, logger *slog.Logger) []string {
 }
 
 func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, logger *slog.Logger) []string {
+	if slices.Contains(config.CLIProviders, provider) {
+		if gate.LookPath(cliBinary(provider)) == nil {
+			return []string{provider}
+		}
+		return nil
+	}
 	path := filepath.Join(dir, "accounts.json")
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
@@ -204,6 +217,70 @@ func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, l
 		cache.stamp = info.ModTime()
 	}
 	return orderAccounts(accountFiles(dir, provider), cache.order, provider)
+}
+
+// Caller holds the selection mutex; CLI absence is recoverable without new credentials.
+func (p *fileProvider) accountOrder(provider string) ([]string, blockedTargets) {
+	keys := readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger)
+	var blocked blockedTargets
+	if len(keys) == 0 && slices.Contains(config.CLIProviders, provider) {
+		blocked.missing = provider
+	}
+	return keys, blocked
+}
+
+func cliBinary(provider string) string {
+	if provider == "claudecode" {
+		return "claude"
+	}
+	return provider
+}
+
+func (p *fileProvider) accountClient(ctx context.Context, provider string, file *providerFile) (func(context.Context, codex.Request) (codex.Response, error), error) {
+	if client := p.cli[provider]; client != nil {
+		return client.Complete, nil
+	}
+	client, err := p.loadClient(provider, file)
+	if err != nil {
+		return nil, err
+	}
+	p.updateUserAgent(ctx, provider, file)
+	return client.Complete, nil
+}
+
+// Stop joins stderr draining before the diagnostic tail is read.
+func startCLIAgent(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+	var tail cliStderr
+	process, input, output, err := gate.StartPipe(ctx, dir, argv, env, &tail)
+	if err != nil {
+		return input, output, nil, err
+	}
+	return input, output, func() error {
+		err := process.Stop()
+		tail.mu.Lock()
+		defer tail.mu.Unlock()
+		return &codex.CLIStopError{Stderr: string(tail.data), Cause: err}
+	}, nil
+}
+
+type cliStderr struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (w *cliStderr) Write(data []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := len(data)
+	const limit = 64 << 10
+	if n >= limit {
+		w.data = append(w.data[:0], data[n-limit:]...)
+	} else {
+		keep := min(len(w.data), limit-n)
+		w.data = append(w.data[:0], w.data[len(w.data)-keep:]...)
+		w.data = append(w.data, data...)
+	}
+	return n, nil
 }
 
 func warnAccountOrder(logger *slog.Logger, err error) {
