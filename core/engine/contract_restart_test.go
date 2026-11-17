@@ -525,7 +525,7 @@ func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	f.tick()
 	after, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
 	designOK(t, err)
-	if j == nil || j.prereqStop || j.state.round != 1 || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "prepare")) != 2 || !reflect.DeepEqual(before, after) {
+	if j == nil || j.restartStop || j.state.round != 1 || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "prepare")) != 2 || !reflect.DeepEqual(before, after) {
 		t.Fatal("split gap canceled the fresh execution or lost its model", f.task("t1"))
 	}
 	f.e.beforeAttempt = nil

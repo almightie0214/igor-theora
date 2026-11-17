@@ -15,8 +15,13 @@ import (
 
 // Selection is already durable before this tick signals a worker; do not use switching, because process replacement leaves running Tasks for startup.
 func (e *Engine) stopTasks(ctx context.Context) error {
-	for _, j := range e.active {
-		if j.userStop || j.prereqStop {
+	tasks, err := e.deps.Store.RunningTasks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		j := e.active[taskKey{task.GoalID, task.ID}]
+		if j == nil || j.userStop || j.restartStop {
 			continue
 		}
 		state, err := e.deps.Store.TaskExecution(ctx, ref(j.task))
@@ -27,24 +32,21 @@ func (e *Engine) stopTasks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if !state.Selected || missing {
+		restart := missing || task.ClaimRestart
+		if !state.Selected || restart {
 			e.stageMu.Lock()
 			j.mu.Lock()
-			j.userStop, j.prereqStop = !state.Selected, missing
+			j.userStop, j.restartStop = !state.Selected, restart
 			j.mu.Unlock()
 			e.stageMu.Unlock()
 			j.cancel()
 		}
 	}
-	return e.stopIdleTasks(ctx)
+	return e.stopIdleTasks(ctx, tasks)
 }
 
 // A joined worker can be waiting for admission; a durable deselection must not leave that Task running indefinitely.
-func (e *Engine) stopIdleTasks(ctx context.Context) error {
-	tasks, err := e.deps.Store.RunningTasks(ctx)
-	if err != nil {
-		return err
-	}
+func (e *Engine) stopIdleTasks(ctx context.Context, tasks []graph.Task) error {
 	for _, task := range tasks {
 		if e.active[taskKey{task.GoalID, task.ID}] != nil {
 			continue
@@ -57,11 +59,12 @@ func (e *Engine) stopIdleTasks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if state.Selected && !missing {
+		restart := missing || task.ClaimRestart
+		if state.Selected && !restart {
 			continue
 		}
 		out := outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
-		if err := e.stoppedResult(ctx, &job{task: task, userStop: !state.Selected, prereqStop: missing}, &out); err != nil {
+		if err := e.stoppedResult(ctx, &job{task: task, userStop: !state.Selected, restartStop: restart}, &out); err != nil {
 			return err
 		}
 		if err := e.applyCompleted(ctx, task, out); err != nil {
@@ -73,12 +76,12 @@ func (e *Engine) stopIdleTasks(ctx context.Context) error {
 
 // Only after the worker has joined its stage work; never change selection or generation here, because a start during shutdown belongs to the next job.
 func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) error {
-	// A prerequisite stop owns any unapplied failure, even one returned before
+	// A restart stop owns any unapplied failure, even one returned before
 	// cancellation. Empty events belong to a choice writer; successes stay final.
 	if out.err != nil || (out.event.Kind != graph.AttemptFailed && out.event.Kind != graph.AnswerWaitExpired) {
 		return nil
 	}
-	if !j.prereqStop && (!j.userStop || (out.event.Failure != graph.Interrupted && out.event.Kind != graph.AnswerWaitExpired)) {
+	if !j.restartStop && (!j.userStop || (out.event.Failure != graph.Interrupted && out.event.Kind != graph.AnswerWaitExpired)) {
 		return nil
 	}
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
@@ -98,7 +101,7 @@ func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) err
 	if err := e.cleanStoppedRuns(ctx, j.task, runs); err != nil {
 		return err
 	}
-	if j.prereqStop {
+	if j.restartStop {
 		if err := e.deps.Store.RestartAttempt(ctx, ref(j.task), j.task.Attempt, e.deps.Clock.Now()); err != nil {
 			return err
 		}

@@ -39,10 +39,84 @@ func checkRestartAttempt(t *testing.T) {
 			}
 		})
 	}
+	t.Run("claim restart", checkRestartClaims)
+	t.Run("ClaimRestartSince", checkClaimRestartSince)
 	t.Run("refusals and no-ops", checkRestartRefusals)
 	t.Run("joined descendants", checkRestartChildren)
 	t.Run("choice definition changed", checkRestartStaleChoice)
 	t.Run("already applied choices", checkRestartAppliedChoices)
+}
+
+func checkRestartClaims(t *testing.T) {
+	for _, row := range []struct {
+		name    string
+		attempt int
+		reject  bool
+	}{
+		{"current claim without edge", 1, false},
+		{"old claim without edge", 2, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "claims.sqlite3"), false)
+			if _, err := s.db.Exec("DELETE FROM task_edges WHERE goal_id='g' AND to_task='a'"); err != nil {
+				t.Fatal(err)
+			}
+			moveTask(t, s, graph.TaskRef{GoalID: "outside", ID: "other"}, graph.Event{Kind: graph.AttemptStarted})
+			run := newAttemptSource(t, s, ref, Run{Stage: "implement"}, "running", "", "")
+			mustClaim(t, s, run, []string{"other/file"}, nil, "outside/other")
+			if err := s.FinishRun(t.Context(), run, "interrupted", graph.Interrupted, "{}", designAt()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=? WHERE goal_id='g' AND id='a'", row.attempt); err != nil {
+				t.Fatal(err)
+			}
+			before := goalUpdateSnapshot(t, s)
+			unchanged := goalUpdateSnapshot(t, s, "attempt_advice", "events", "task_edges", "task_claims")
+			selection := restartSelection(t, s)
+			err := s.RestartAttempt(t.Context(), ref, row.attempt, designAt())
+			if row.reject {
+				if err == nil || before != goalUpdateSnapshot(t, s) {
+					t.Fatalf("old claim accepted or changed state: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkRestartTask(t, s, ref, graph.ReadyStatus, 2, "")
+			if unchanged != goalUpdateSnapshot(t, s, "attempt_advice", "events", "task_edges", "task_claims") || selection != restartSelection(t, s) {
+				t.Fatal("claim restart wrote advice, model turn, notice, edge, claim or selection")
+			}
+		})
+	}
+}
+
+func checkClaimRestartSince(t *testing.T) {
+	for _, row := range []struct {
+		name    string
+		markers []int
+		attempt int
+		want    bool
+	}{
+		{"no claims", nil, 1, false},
+		{"no collision", []int{0}, 1, false},
+		{"all older", []int{1, 2}, 3, false},
+		{"maximum equals source", []int{1, 3}, 3, true},
+		{"maximum after source", []int{1, 4}, 3, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "since.sqlite3"), false)
+			for i, marker := range row.markers {
+				if _, err := s.db.Exec(`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES('g','a',?,?,?)`, string(rune('a'+i)), marker, timestamp(designAt())); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := s.ClaimRestartSince(t.Context(), ref, row.attempt)
+			if err != nil || got != row.want {
+				t.Fatalf("ClaimRestartSince(%d)=%v, %v; want %v", row.attempt, got, err, row.want)
+			}
+		})
+	}
 }
 
 func checkRestartRefusals(t *testing.T) {

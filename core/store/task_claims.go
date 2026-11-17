@@ -14,6 +14,14 @@ type ErrTouchesHeld struct{ Holders []graph.TaskRef }
 
 func (e *ErrTouchesHeld) Error() string { return fmt.Sprintf("task touches held: %v", e.Holders) }
 
+// ClaimRestartSince identifies whether a source attempt was retired by a claim.
+// Its durable marker survives advancing the Task to a later attempt.
+func (s *Store) ClaimRestartSince(ctx context.Context, ref graph.TaskRef, attempt int) (bool, error) {
+	var restart bool
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(restart_attempt)>=?,0) FROM task_claims WHERE goal_id=? AND task_id=?`, attempt, ref.GoalID, ref.ID).Scan(&restart)
+	return restart, err
+}
+
 // ClaimPaths reserves Task-scoped exclusion paths, not permission to edit them.
 func (s *Store) ClaimPaths(ctx context.Context, runID int64, paths, shared []string, at time.Time) (holders []graph.TaskRef, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)

@@ -103,9 +103,9 @@ type ForwardedChat struct {
 
 type taskKey struct{ goal, task string }
 type outcome struct {
-	event      graph.Event
-	err        error
-	prereqStop bool
+	event       graph.Event
+	err         error
+	restartStop bool
 }
 type job struct {
 	state         *attemptState // read by collection only after the done channel
@@ -119,7 +119,7 @@ type job struct {
 	held          bool      // guarded by mu and the engine's stageMu
 	answerWaiting bool      // durable wait, guarded by mu and stageMu
 	userStop      bool      // set under stageMu and mu; scheduler reads under Engine.mu
-	prereqStop    bool      // same locking; selects only the final lifecycle writer
+	restartStop   bool      // same locking; selects only the final lifecycle writer
 }
 
 // Kept after close, until the worker opens its next run.

@@ -322,15 +322,15 @@ func (e *Engine) collect(ctx context.Context) error {
 	for key, j := range e.active {
 		select {
 		case result := <-j.done:
-			if result.prereqStop {
-				j.prereqStop = true // The worker has joined; it no longer reads the stop reason.
+			if result.restartStop {
+				j.restartStop = true // The worker has joined; it no longer reads the stop reason.
 			}
 			if err := e.stoppedResult(ctx, j, &result); err != nil {
 				j.done <- result // Retain ownership until publication/cleanup is confirmed.
 				return err
 			}
 			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
-				if j.userStop || j.prereqStop {
+				if j.userStop || j.restartStop {
 					j.done <- result
 				} else {
 					delete(e.active, key)
