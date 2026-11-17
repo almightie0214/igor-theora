@@ -1,7 +1,8 @@
 // Timers and fetch responses are synthetic; browser layout is not measured.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,requests,mediaChange} from './console_dom_fixture.mjs';
+import {webcrypto} from 'node:crypto';
+import {document,run,flush,move,requests,mediaChange,context} from './console_dom_fixture.mjs';
 const $=id=>document.getElementById(id), stack=()=>[...$('toasts').children];
 const keyed=key=>stack().find(n=>n.dataset.toastKey===key);
 const messages=()=>stack().map(n=>n.dataset.message);
@@ -342,6 +343,38 @@ console.log('PASS retro card payload, inbox closes and design route; vanished ca
  faults.delete('/design/register');data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await move('/tasks');clear();
 }
 console.log('PASS ready design sibling controls, registration payload/conflict/success, snapshot removal and read-only chat navigation');
+
+Object.assign(context,{crypto:webcrypto});
+for(const [ask,kind,label,turn] of [['draft','초안 작성','작성',41],['revise','초안 수정','수정',42]]) {
+ const card={kind:'design_ask',id:'23/'+turn,chat:23,source_turn_id:turn,ask,title:'다른 프로젝트의 초안',text:'초안 확인',key:'design-ask:23/'+turn};
+ run('screenRows({source:"B",inbox:'+JSON.stringify([card])+'})');
+ const open=$('inbox').querySelector('[data-action="design-open"]'),answer=$('inbox').querySelector('[data-action="design-ask"]');
+ assert.ok(open);assert.ok(answer);assert.equal(answer.textContent,label);
+ assert.equal(open.querySelector('.inbox-kind').textContent,kind);
+ assert.equal(open.querySelector('button'),null);assert.equal(answer.parent,open.parent);
+ if($('inbox').hidden)$('bell').click();
+ const waiting=deferred(),before=calls.length;
+ faults.set('/design/choice/answer',()=>waiting.promise);
+ answer.click();answer.click();await flush();
+ const posts=calls.slice(before).filter(([,method])=>method==='POST');
+ assert.equal(posts.length,1,'a second click while sending must not answer twice');
+ assert.equal(posts[0][0],'/design/choice/answer');assert.equal(posts[0][3],'B');
+ const payload=JSON.parse(posts[0][2]);assert.equal(typeof payload.request_id,'string');assert.ok(payload.request_id.length>0);
+ assert.deepEqual(payload,{chat:23,source_turn_id:turn,request_id:payload.request_id,accepts_choices:true,answers:[{option_id:'go'}]});
+ waiting.resolve({ok:false,status:409,text:async()=>JSON.stringify({error:'카드가 더 이상 열려 있지 않습니다.'})});await flush();
+ assert.match($('toasts').textContent,/카드가 더 이상 열려 있지 않습니다/);assert.equal(answer.disabled,false);clear();
+ faults.set('/design/choice/answer',()=>response({turn:turn+1}));
+ const retry=calls.length;answer.click();await flush();assert.equal(calls.length,retry+1,'answering relies on SSE instead of extra reads');
+ assert.equal(run('route'),'/tasks');assert.equal(stack().length,0);
+ run('screenRows({source:"B",inbox:[]})');await flush();assert.equal($('inbox').querySelector('[data-action="design-ask"]'),null);
+ run('screenRows({source:"B",inbox:'+JSON.stringify([card])+'})');
+ const readsOnly=calls.filter(([,method])=>method==='POST').length;
+ $('inbox').querySelector('[data-action="design-open"]').click();await flush();
+ assert.equal(run('route'),'/design/23');assert.equal(new URLSearchParams(run('location.search')).get('source'),'B');assert.equal($('inbox').hidden,true);
+ assert.equal(calls.filter(([,method])=>method==='POST').length,readsOnly,'opening the conversation must not answer');
+ faults.delete('/design/choice/answer');run('screenRows({source:"B",inbox:[]})');await move('/tasks');clear();
+}
+console.log('PASS draft/revise inbox labels, sibling action, foreign-source exact one-shot answer, error toast, SSE removal and read-only navigation');
 
 // Execute the shipped page script with the host present before its constants initialize.
 const pageCode=js.replace(/^import .*;\r?\n/gm,'');

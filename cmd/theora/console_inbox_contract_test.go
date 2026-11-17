@@ -199,6 +199,7 @@ func caseInboxShowsDesignReady(t *testing.T) {
 	testHome(t)
 	t.Run("all-projects", consoleInboxAllProjects)
 	t.Run("project-dismiss", consoleDismissProject)
+	t.Run("draft asks", consoleInboxDesignAsks)
 	for _, action := range []string{"register", "revision", "dismiss"} {
 		t.Run(action, func(t *testing.T) {
 			dir, s, _, h := writeConsole(t)
@@ -243,6 +244,61 @@ func caseInboxShowsDesignReady(t *testing.T) {
 				t.Fatal("design card remains after "+action, inbox)
 			}
 		})
+	}
+}
+
+func consoleInboxDesignAsks(t *testing.T) {
+	for _, kind := range []string{"draft", "revise"} {
+		for _, action := range []string{"answer", "dismiss"} {
+			t.Run(kind+"/"+action, func(t *testing.T) {
+				dir, s, _, h := writeConsole(t)
+				ctx, at := t.Context(), time.Now()
+				q, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "초안 상담", AcceptsChoices: true}, at)
+				designOK(t, err)
+				card := json.RawMessage(fmt.Sprintf(`{"kind":%q,"questions":[{"title":"초안","options":[{"id":"go","label":"진행"},{"id":"later","label":"아직"}],"recommended":"go"}]}`, kind))
+				designOK(t, s.AnswerDesignTurn(ctx, q.ID, 0, "결과와 확인 방법", store.DesignTurnMeta{Decision: card}, at))
+				chat, _, err := s.DesignChat(ctx, q.ChatID)
+				designOK(t, err)
+				id := fmt.Sprintf("%d/%d", q.ChatID, q.ID)
+				key := "design-ask:" + id
+				text := "대화 %s에서 초안 작성 여부를 묻고 있습니다."
+				if kind == "revise" {
+					text = "대화 %s에서 초안 수정 여부를 묻고 있습니다."
+				}
+				rows := consoleInboxOf(t, s, dir)
+				if len(rows) != 1 {
+					t.Fatal(rows)
+				}
+				for field, want := range (consoleRow{
+					"kind": "design_ask", "id": id, "chat": float64(q.ChatID), "source_turn_id": float64(q.ID),
+					"ask": kind, "title": chat.Title, "text": fmt.Sprintf(text, chat.Title), "key": key,
+				}) {
+					if rows[0][field] != want {
+						t.Fatalf("%s = %v; want %v", field, rows[0][field], want)
+					}
+				}
+				if action == "answer" {
+					body := fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"request_id":"inbox-ask","accepts_choices":true,"answers":[{"option_id":"go"}]}`, q.ChatID, q.ID)
+					designStatus(t, consolePost(h, "/design/choice/answer", body), 200, "")
+				} else {
+					dismissConsoleKeys(t, h, key)
+				}
+				if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
+					t.Fatal("ask remains after "+action, rows)
+				}
+				t.Run("stored card state", func(t *testing.T) {
+					chat, turns, err := s.DesignChatSnapshot(ctx, q.ChatID)
+					designOK(t, err)
+					if action == "dismiss" {
+						if chat.PendingChoiceID != q.ID || len(turns) != 1 || !turns[0].ChoiceClosedAt.IsZero() {
+							t.Fatal("dismiss changed the card", chat, turns)
+						}
+					} else if len(turns) != 2 || chat.PendingChoiceID != 0 || turns[1].Kind != "answer" || turns[1].SourceTurnID == nil || *turns[1].SourceTurnID != q.ID || !turns[1].AcceptsChoices || string(turns[1].Answers) != `[{"option_id":"go"}]` {
+						t.Fatal("go answer was not saved", chat, turns)
+					}
+				})
+			})
+		}
 	}
 }
 
