@@ -376,7 +376,7 @@ run("langCode='en'");
 run("const originalProjectFetch=fetch;let cliWarn=true;fetch=async(path,options)=>{const route=new URL(path,location).pathname;if(route==='/api/project/inspect')return {ok:true,status:200,json:async()=>({state:'empty',branch:'main',head:'',branches:[],actions:{init:true,files:[]}})};return route==='/project/add'?{ok:true,status:200,text:async()=>JSON.stringify({output:'Registry: WARN locked',warn:cliWarn})}:originalProjectFetch(path,options);}");
 for(const warning of [true,false]) {
  run('cliWarn='+warning);
- const opener=$('page-create').querySelector('button');assert.equal(opener.checkVisibility(),true);opener.click();await flush();
+ const opener=$('page-create').querySelector('wa-button');assert.equal(opener.checkVisibility(),true);opener.click();await flush();
  $('project-path').value='/isolated/new';$('project-name').value='Example';
  await run('readProjectInspect($("project-dialog"))');await flush();
  $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
