@@ -7,7 +7,8 @@ function checkDoneTime() {
  for(const [offset,want]of [[0,'방금'],[-180000,'3분 전'],[-7500000,'2시간 5분 전'],[-259200000,'3일 전'],[30000,'1분 이내 후'],[180000,'3분 후']]){
   const at=new Date(now+offset).toISOString();assert.equal(V.relative(at,now),want);
  }
- for(const [value,want]of Object.entries({pending:'대기',ready:'대기',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘'})){assert.equal(V.statusName(value),want);assert.ok(V.badge(value).includes('>'+want+'</span>'));}
+ const badgeRoot=new Element();
+ for(const [value,want]of Object.entries({pending:'대기',ready:'대기',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘'})){assert.equal(V.statusName(value),want);badgeRoot.innerHTML=V.badge(value);assert.equal(badgeRoot.querySelector('wa-badge').textContent,want);}
  for(const [value,want]of Object.entries({implement:'구현',review:'검토',advisor:'검토',merge:'병합',goal_review:'Goal 최종 검토',gate:'Gate',design_review:'설계 검토',prepare:'준비',capture:'후보 기록'}))assert.equal(V.stageName(value),want);
  assert.equal(V.stamp('2025-12-31T18:30:00-05:00'),'2026-01-01 08:30 KST');
  assert.equal(V.stamp('2025-12-31T16:00:00Z'),'2026-01-01 01:00 KST');

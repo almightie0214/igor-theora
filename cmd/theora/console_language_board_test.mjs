@@ -86,12 +86,12 @@ console.log('PASS '+code+' raw merge gate grouped under merge run, English displ
 for(const kind of ['api_key','oauth']){
  const row=render('<table><tbody>'+V.accountRow({provider:'codex',key:'a',kind,rank:1,name:'account',connected:true})+'</tbody></table>');
  const button=row.querySelector('[data-action="provider-disconnect"]');assert.ok(button);
- assert.equal(button.querySelector('[data-icon]').dataset.icon,'x');
+ assert.equal(button.querySelector('wa-icon').getAttribute('name'),'x');
  assert.equal(button.getAttribute('aria-label'),english?'Disconnect':'연결 해제');
  translated(row);
  // Display text is not the operation selector, even for a caller-provided label.
  const arbitrary=render(V.actionButton('arbitrary label','provider-disconnect',''));
- assert.equal(arbitrary.querySelector('[data-icon]').dataset.icon,'x');
+ assert.equal(arbitrary.querySelector('wa-icon').getAttribute('name'),'x');
 }
 console.log('PASS '+code+' account disconnection uses x for api_key and oauth independent of wording');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped console/views/table/ELK with isolated DOM/API, no native layout or operational state');

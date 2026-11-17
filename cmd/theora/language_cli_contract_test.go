@@ -388,7 +388,7 @@ for(const warning of [true,false]) {
   notice.dispatchEvent({type:'pointerleave'});notice.dispatchEvent({type:'focusout',relatedTarget:document.body});
   assert.equal(notice.toastTimer,undefined);assert.equal(notice.isConnected,true);
  }else assert.equal(notice.dataset.toastStay,undefined);
- notice.querySelector('button').click();assert.equal(notice.isConnected,false);
+ notice.querySelector('.toast-close').click();assert.equal(notice.isConnected,false);
 }
 console.log('PASS English project response warn controls persistent toast and explicit dismissal');
 `

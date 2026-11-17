@@ -92,7 +92,7 @@ const rule={kind:'send',target:['mcp__github__create_issue'],outside:false,actio
 assert.deepEqual(posts().at(-1),{path:'/settings/assistant/rule',method:'POST',body:{op:'add',rule,revision}});
 assert.deepEqual($('assistant-rules').querySelectorAll('tr').at(-1).children.slice(0,3).map(n=>n.textContent),['MCP 서버 「github」의 도구 「create_issue」 사용','—','항상 막기']);
 assert.equal($('assistant-name').value,'초안');assert.equal($('assistant-threshold').dataset.current,0.5);
-revision=run('state.settings.revision');$('assistant-rules').querySelectorAll('tr').at(-1).querySelector('button').click();await waitFor(()=>!run('state.writeBusy'));
+revision=run('state.settings.revision');$('assistant-rules').querySelectorAll('tr').at(-1).querySelector('[data-action="assistant-rule-delete"]').click();await waitFor(()=>!run('state.writeBusy'));
 assert.deepEqual(posts().at(-1).body,{op:'delete',rule,revision});
 let count=posts().length;$('assistant-rule-tool').value='';await click('rule-add');assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/MCP 서버와 도구/);
 $('assistant-rule-kind').value='run';$('assistant-rule-kind').onchange();$('assistant-rule-target').value='git "open';await click('rule-add');assert.equal(posts().length,count);assert.match($('assistant-settings-error').textContent,/큰따옴표/);
@@ -112,7 +112,7 @@ await photo({type:'image/png',width:300,height:300});$('assistant-name').value='
 const saved=await settingsFile(),savedAssistant=JSON.stringify(run('state.settings.assistant'));
 $('assistant-name').value='x'.repeat(21);await click('save');assert.equal(await settingsFile(),saved);assert.ok($('assistant-settings-error').textContent);$('assistant-name').value='새 이름';
 $('assistant-folder-new').value='missing-folder';await click('folder-add');await click('save');assert.equal(await settingsFile(),saved);assert.equal(JSON.stringify(run('state.settings.assistant')),savedAssistant);assert.equal($('assistant-settings-error').textContent,'이 폴더를 찾을 수 없습니다: missing-folder');
-$('assistant-folders').querySelectorAll('button').at(-1).click();await flush();$('assistant-folders').querySelector('button').click();await flush();await click('save');assert.deepEqual(posts().at(-1).body.folders,[]);
+$('assistant-folders').querySelectorAll('[data-action="assistant-folder-delete"]').at(-1).click();await flush();$('assistant-folders').querySelector('[data-action="assistant-folder-delete"]').click();await flush();await click('save');assert.deepEqual(posts().at(-1).body.folders,[]);
 const savedBeforeFlag=await settingsFile();
 const rejected=await fetch(new URL('/settings/assistant',process.argv[2]),{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:1234'},body:JSON.stringify({enabled:false})});
 assert.equal(rejected.status,400);assert.equal(await settingsFile(),savedBeforeFlag);
