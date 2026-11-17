@@ -17,6 +17,8 @@ func TestDesignerReply(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"DesignChoiceValidation", checkDesignChoiceValidation},
+		{"DesignChoiceKinds", checkDesignChoiceKinds},
+		{"DesignChoiceSchema", checkDesignChoiceSchema},
 		{"DesignerDraftAction", checkDesignerDraftAction},
 		{"DesignChoiceProducerDisabled", checkDesignChoiceProducerDisabled},
 		{"ReplyAfterCalls", checkReplyAfterCalls},
@@ -83,6 +85,89 @@ func checkDesignChoiceValidation(t *testing.T) {
 	if _, err := ParseDesignChoice(choiceJSON(t, c)); err != nil {
 		t.Fatal("boundary", err)
 	}
+}
+
+func checkDesignChoiceKinds(t *testing.T) {
+	for _, kind := range []string{"draft", "revise", "register", "unknown"} {
+		for _, tc := range []struct {
+			name   string
+			mutate func(*DesignChoice)
+		}{
+			{"valid", func(*DesignChoice) {}},
+			{"reversed", func(c *DesignChoice) {
+				options := c.Questions[0].Options
+				options[0], options[1] = options[1], options[0]
+			}},
+			{"two questions", func(c *DesignChoice) { c.Questions = append(c.Questions, c.Questions[0]) }},
+			{"three options", func(c *DesignChoice) {
+				c.Questions[0].Options = append(c.Questions[0].Options, DesignChoiceOption{ID: "other", Label: "다른 것"})
+			}},
+			{"missing go", func(c *DesignChoice) {
+				c.Questions[0].Options[0].ID, c.Questions[0].Recommended = "other", "other"
+			}},
+			{"missing later", func(c *DesignChoice) { c.Questions[0].Options[1].ID = "other" }},
+			{"duplicate go", func(c *DesignChoice) { c.Questions[0].Options[1].ID = "go" }},
+		} {
+			valid := (tc.name == "valid" || tc.name == "reversed") && kind != "unknown"
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				choice := validChoice()
+				choice.Kind = kind
+				choice.Questions[0].Options[0].ID, choice.Questions[0].Options[1].ID = "go", "later"
+				choice.Questions[0].Recommended = "go"
+				tc.mutate(&choice)
+				raw := choiceJSON(t, map[string]any{"kind": kind, "questions": choice.Questions})
+				stored, err := ParseDesignChoice(raw)
+				if (err == nil) != valid || (valid && !reflect.DeepEqual(stored, &choice)) {
+					t.Fatalf("stored card = %+v, error = %v, valid = %v", stored, err, valid)
+				}
+				s, p := testSpec(t, response(call("reply", `{"text":"질문","decision":`+string(raw)+`}`)), response(call("reply", `{"text":"수정한 답"}`)))
+				s.Role, s.AcceptsChoices = "designer", true
+				r, err := Run(t.Context(), s)
+				if err != nil || r.Reply == nil {
+					t.Fatal(r, err)
+				}
+				if valid && kind != "register" {
+					if !reflect.DeepEqual(r.Reply.Decision, &choice) || len(p.requests) != 1 {
+						t.Fatal("card not retained", r, len(p.requests))
+					}
+				} else {
+					if r.Reply.Text != "수정한 답" || r.Reply.Decision != nil || len(p.requests) != 2 {
+						t.Fatal("invalid producer card accepted", r, len(p.requests))
+					}
+					if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {
+						t.Fatal(out)
+					}
+				}
+			})
+		}
+	}
+}
+
+func checkDesignChoiceSchema(t *testing.T) {
+	s, p := testSpec(t, response(call("reply", `{"text":"답"}`)))
+	s.Role, s.AcceptsChoices = "designer", true
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "reply" {
+			continue
+		}
+		var schema draftToolSchema
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		decision := schema.Properties["decision"]
+		kind := decision.Properties["kind"]
+		if kind.Type != "string" || !reflect.DeepEqual(kind.Enum, []string{"draft", "revise"}) {
+			t.Fatalf("decision kind schema = %+v", kind)
+		}
+		if !reflect.DeepEqual(decision.Required, []string{"questions"}) {
+			t.Fatal("kind must remain optional", decision.Required)
+		}
+		return
+	}
+	t.Fatal("reply not advertised")
 }
 
 func checkDesignerDraftAction(t *testing.T) {
@@ -265,6 +350,7 @@ func checkDraftArguments(t *testing.T) {
 }
 
 type draftToolSchema struct {
+	Enum       []string
 	Type       string
 	Properties map[string]draftToolSchema
 	Required   []string

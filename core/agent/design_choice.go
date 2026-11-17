@@ -10,6 +10,7 @@ import (
 
 // Clients must be able to display and answer question cards before receiving them.
 type DesignChoice struct {
+	Kind      string           `json:"kind,omitempty"`
 	Questions []DesignQuestion `json:"questions"`
 }
 
@@ -37,12 +38,45 @@ func ParseDesignChoice(raw json.RawMessage) (*DesignChoice, error) {
 	if choice == nil || len(choice.Questions) < 1 || len(choice.Questions) > 4 {
 		return nil, errors.New("decision requires one to four questions")
 	}
+	if err := checkDesignChoiceKind(choice); err != nil {
+		return nil, err
+	}
 	for _, question := range choice.Questions {
 		if err := checkDesignQuestion(question); err != nil {
 			return nil, err
 		}
 	}
 	return choice, nil
+}
+
+func parseDesignerChoice(raw json.RawMessage) (*DesignChoice, error) {
+	choice, err := ParseDesignChoice(raw)
+	if err != nil {
+		return nil, err
+	}
+	if choice.Kind == "register" {
+		return nil, errors.New("register decision is reserved for the engine")
+	}
+	return choice, nil
+}
+
+func checkDesignChoiceKind(choice *DesignChoice) error {
+	switch choice.Kind {
+	case "":
+		return nil
+	case "draft", "revise", "register":
+	default:
+		return errors.New("unknown decision kind")
+	}
+	if len(choice.Questions) != 1 || len(choice.Questions[0].Options) != 2 {
+		return errors.New("decision kind requires one question with go and later options")
+	}
+	for _, option := range choice.Questions[0].Options {
+		if option.ID != "go" && option.ID != "later" {
+			return errors.New("decision kind requires go and later option ids")
+		}
+	}
+	return nil
 }
 
 func checkDesignQuestion(question DesignQuestion) error {

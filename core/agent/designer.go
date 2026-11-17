@@ -204,7 +204,7 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) 
 			return nil, errors.New("decision requires client capability and no draft_action")
 		}
 		var err error
-		r.Decision, err = ParseDesignChoice(args.Decision)
+		r.Decision, err = parseDesignerChoice(args.Decision)
 		return r, err
 	}
 	if args.DraftAction == nil {
@@ -238,7 +238,10 @@ func designerChoiceSchema() map[string]any {
 	options["minItems"], options["maxItems"] = 2, 5
 	questions := array(object("title options recommended", map[string]any{"title": text(1, 160), "description": text(0, 400), "options": options, "recommended": id}))
 	questions["minItems"], questions["maxItems"] = 1, 4
-	return object("questions", map[string]any{"questions": questions})
+	return object("questions", map[string]any{
+		"kind":      map[string]any{"type": "string", "enum": []string{"draft", "revise"}, "description": "Optional draft creation or revision consent card: exactly one question with go and later options. register cards are engine-only."},
+		"questions": questions,
+	})
 }
 
 func parseDraftArguments(raw string) (DraftArguments, error) {
