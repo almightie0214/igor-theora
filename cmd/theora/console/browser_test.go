@@ -414,7 +414,7 @@ try {
  await evaluate("document.getElementById('parts-label').disabled=false");
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home',windowsVirtualKeyCode:36});
  assert.equal(await evaluate("document.activeElement.id"),'parts-label','real key restores first WA host');
- for(const [id,name] of [['a11y-accounts-refresh','계정 정보 새로고침'],['a11y-provider-disconnect','연결 해제'],['a11y-judge-delete','키 삭제'],['a11y-role-add','모델 추가'],['a11y-models-refresh','새 모델 갱신'],['a11y-toast-close','알림 닫기']]){
+ for(const [id,name] of [['a11y-accounts-refresh','계정 정보 새로고침'],['a11y-provider-disconnect','연결 해제'],['a11y-judge-delete','키 삭제'],['a11y-role-add','모델 추가'],['a11y-models-refresh','새 모델 갱신'],['a11y-toast-close','알림 닫기'],['a11y-account-codex-provider-connect','Codex 로그인'],['a11y-account-claude-provider-connect','Claude 로그인'],['a11y-account-claude-provider-key-open','Claude API 키'],['a11y-account-xai-provider-connect','xAI 로그인'],['a11y-account-coral-provider-key-open','Coral API 키'],['a11y-text-action','호출자 "이름" & <키>']]){
   await evaluate("document.getElementById("+JSON.stringify(id)+").focus()");
   const focused=await call('Runtime.evaluate',{expression:'document.activeElement.shadowRoot.activeElement'});
   const {nodes}=await call('Accessibility.getPartialAXTree',{objectId:focused.result.objectId,fetchRelatives:false});
@@ -515,6 +515,10 @@ try {
  const stack=document.createElement('div');stack.id='toasts';document.body.append(stack);
  const {toast}=await import('/toast.js');toast('완료','success');
  const accessible=document.createElement('section');accessible.innerHTML=[['accounts-refresh','계정 정보 새로고침'],['provider-disconnect','연결 해제'],['judge-delete','키 삭제'],['role-add','모델 추가'],['models-refresh','새 모델 갱신']].map(([action,name])=>V.actionButton(name,action,'id="a11y-'+action+'"')).join('');document.body.append(accessible);
+ V.setProviderSource(()=>[{id:'codex',name:'Codex',login:true},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true},{id:'coral',name:'Coral',key:true}]);
+ const account=document.createElement('section');account.innerHTML=V.accountDialog();document.body.append(account);
+ for(const control of account.querySelectorAll('#account-choices wa-button'))control.id='a11y-account-'+control.dataset.provider+'-'+control.dataset.action;
+ const textAction=document.createElement('section');textAction.innerHTML=V.actionButton('저장','provider-key','id="a11y-text-action" aria-label="'+V.esc('호출자 "이름" & <키>')+'"');document.body.append(textAction);
  const notice=stack.firstElementChild;await notice.updateComplete;
  assert(notice.localName==='wa-callout'&&notice.getAttribute('role')==='status','shipped toast callout');
  const toastIcon=notice.querySelector('.toast-icon');await toastIcon.updateComplete;await new Promise(resolve=>setTimeout(resolve,0));await toastIcon.updateComplete;

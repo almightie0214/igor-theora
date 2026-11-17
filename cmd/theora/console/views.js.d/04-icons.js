@@ -60,7 +60,12 @@ export const icons = {
 export const chevron = folded => `<span class="chevron ${folded?'folded':''}">${icons.down}</span>`;
 const buttonTone = attrs => /\b(?:btn-danger|menu-danger)\b/.test(attrs)?'danger':/\bbtn-accent\b/.test(attrs)?'brand':'neutral';
 const buttonAppearance = attrs => /\bbtn-accent\b/.test(attrs)?'accent':'outlined';
-export const smallButton = (text,attrs='') => `<wa-button size="s" variant="${buttonTone(attrs)}" appearance="${buttonAppearance(attrs)}" ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${esc(text)}</wa-button>`;
+const buttonLabel = (text,attrs) => {
+ const label=attrs.match(/(?:^|\s)aria-label="([^"]*)"/)?.[1];
+ // Attribute entities are already encoded; only literal '<' changes meaning in text content.
+ return label===undefined?esc(text):`<span class="button-label" aria-hidden="true">${esc(text)}</span><span class="button-name">${label.replaceAll('<','&lt;')}</span>`;
+};
+export const smallButton = (text,attrs='') => `<wa-button size="s" variant="${buttonTone(attrs)}" appearance="${buttonAppearance(attrs)}" ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${buttonLabel(text,attrs)}</wa-button>`;
 export function sourceParts(text) {
  const raw=String(text??''), mark=raw.match(/… (\d+)자 더 \(원문 보기\)$/);
  if(!mark)return {text:raw,cut:0};

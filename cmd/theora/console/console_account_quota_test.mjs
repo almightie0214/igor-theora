@@ -223,7 +223,7 @@ async function accountKeyPending() {
 }
 const add=document.querySelector('[data-action="account-add"]');assert.equal(table().contains(add),false);
 add.click();assert.equal($('account-dialog').open,true);
-assert.deepEqual($('account-choices').querySelectorAll('wa-button').map(n=>n.textContent),['구독','구독','API','구독','API']);
+assert.deepEqual($('account-choices').querySelectorAll('wa-button').map(n=>n.querySelector('.button-label').textContent),['구독','구독','API','구독','API']);
 assert.deepEqual($('account-choices').querySelectorAll('wa-button').map(n=>n.getAttribute('aria-label')),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인','Coral API 키']);
 clear();$('account-dialog').querySelector('[data-provider="claude"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/connect',body:{provider:'claude'}}]);assert.ok(!$('account-dialog'));
