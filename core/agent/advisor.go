@@ -13,9 +13,18 @@ import (
 )
 
 type ReviewQuestion struct {
-	Question       string `json:"question"`
-	Context        string `json:"context,omitempty"`
-	SourceDecision string `json:"source_decision,omitempty"`
+	Question       string   `json:"question"`
+	Context        string   `json:"context,omitempty"`
+	SourceDecision string   `json:"source_decision,omitempty"`
+	Paths          []string `json:"paths,omitempty"`
+}
+
+type ClaimHeld struct {
+	Holders []string
+}
+
+func (e *ClaimHeld) Error() string {
+	return fmt.Sprintf("요청한 경로를 %s가 쓰고 있어 검토자 요청을 만들지 않았다. 엔진이 이 attempt를 끝내고 그 Task가 끝난 뒤 새 base에서 다시 시작한다. 더 바꾸거나 submit하지 말라.", strings.Join(e.Holders, ", "))
 }
 
 type AdviceRequest struct {
@@ -51,6 +60,9 @@ func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, 
 	if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {
 		err = errors.New("question must contain 1-2000 characters")
 	}
+	if err == nil {
+		err = validateQuestionPaths(value.Paths)
+	}
 	if err == nil && strings.TrimSpace(call.CallID) == "" {
 		err = errors.New("call ID is required")
 	}
@@ -58,6 +70,9 @@ func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, 
 		return false, "tool_error: " + err.Error(), nil
 	}
 	id, err := l.spec.AskReviewer(ctx, call.CallID, value)
+	if held, ok := err.(*ClaimHeld); ok {
+		return false, held.Error(), nil
+	}
 	if rejected, ok := err.(*InputError); ok {
 		return false, "tool_error: " + rejected.Error(), nil
 	}
@@ -65,6 +80,18 @@ func (l *loop) askReviewer(ctx context.Context, call codex.Item) (bool, string, 
 		return false, "", err
 	}
 	return false, fmt.Sprintf("검토자 요청 %d를 접수했다. 다른 작업을 계속하라. 답은 Task 입력으로 전달된다.", id), nil
+}
+
+func validateQuestionPaths(paths []string) error {
+	if len(paths) > 16 {
+		return errors.New("paths requires at most 16 paths")
+	}
+	for _, path := range paths {
+		if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) || len(path) > 200 {
+			return errors.New("each path must contain 1-200 bytes without NUL")
+		}
+	}
+	return CheckLanePaths(paths)
 }
 
 func adviceSchema() codex.ToolSpec {
