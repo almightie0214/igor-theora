@@ -468,9 +468,18 @@ func claimStartFixture(t *testing.T, s *Store, a int64, kind string) ([]string, 
 		}
 		blocked = true
 	case "StartingClaims":
+		executionCommand(t, s, 0, "task", "start", "g/b")
 		b := claimRun(t, s, "b")
 		mustClaim(t, s, b, []string{"a/file"}, nil, "g/a")
-		moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
+		if err := s.FinishRun(t.Context(), b, "interrupted", graph.Interrupted, "{}", claimTime()); err != nil {
+			t.Fatal(err)
+		}
+		ref := graph.TaskRef{GoalID: "g", ID: "b"}
+		if err := s.RestartAttempt(t.Context(), ref, 1, claimTime()); err != nil {
+			t.Fatal(err)
+		}
+		checkRestartTask(t, s, ref, graph.ReadyStatus, 2, "")
+		assertClaimReads(t, s, "b", []string{"a/file"}, false)
 		blocked = true
 	}
 	return shared, blocked
