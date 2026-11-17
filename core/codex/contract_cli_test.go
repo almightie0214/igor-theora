@@ -1,0 +1,761 @@
+package codex
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestCLITurn(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"protocol", checkCLIProtocol},
+		{"answer", checkCLIAnswer},
+		{"resume", checkCLIResume},
+		{"resumeFailures", checkCLIResumeFailures},
+		{"failures", checkCLIFailures},
+		{"temporaryResources", checkCLITemporaryResources},
+		{"refreshAndModels", checkCLIRefreshAndModels},
+		{"observerFailure", checkCLIObserverFailure},
+		{"usageKnown", checkCLIUsageKnown},
+		{"processCleanup", checkCLIProcessCleanup},
+	} {
+		t.Run(test.name, test.check)
+	}
+}
+
+type cliPeer struct {
+	input     *json.Decoder
+	output    *json.Encoder
+	rawOutput io.Writer
+	stopping  <-chan struct{}
+	user      map[string]any
+}
+
+type cliLaunch struct {
+	dir                string
+	argv               []string
+	promptPath, prompt string
+	user               map[string]any
+	stopped            bool
+	entries            int
+}
+
+type cliFixture struct {
+	t           *testing.T
+	scripts     []func(*cliPeer) error
+	launches    []*cliLaunch
+	diagnostic  error
+	beforeInput map[int]bool
+}
+
+func (f *cliFixture) start(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+	index := len(f.launches)
+	if index >= len(f.scripts) {
+		return nil, nil, nil, fmt.Errorf("unexpected process %d", index)
+	}
+	launch := &cliLaunch{dir: dir, argv: slices.Clone(argv), promptPath: cliArg(argv, "--append-system-prompt-file")}
+	prompt, err := os.ReadFile(launch.promptPath)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	launch.prompt = string(prompt)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	launch.entries = len(entries)
+	f.launches = append(f.launches, launch)
+	serverInput, clientInput := io.Pipe()
+	clientOutput, serverOutput := io.Pipe()
+	stopping, done := make(chan struct{}), make(chan error, 1)
+	go func() {
+		if f.beforeInput[index] {
+			serverInput.Close()
+			serverOutput.Close()
+			done <- nil
+			return
+		}
+		peer := &cliPeer{input: json.NewDecoder(bufio.NewReader(serverInput)), output: json.NewEncoder(serverOutput), rawOutput: serverOutput, stopping: stopping}
+		err := peer.input.Decode(&peer.user)
+		if err == nil {
+			launch.user = peer.user
+			err = f.scripts[index](peer)
+		}
+		serverOutput.Close()
+		done <- err
+	}()
+	var once sync.Once
+	stop := func() error {
+		once.Do(func() {
+			close(stopping)
+			clientInput.Close()
+			clientOutput.Close()
+			serverInput.Close()
+			serverOutput.Close()
+			if err := <-done; err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, io.EOF) {
+				f.t.Errorf("fake Claude: %v", err)
+			}
+			launch.stopped = true
+		})
+		return f.diagnostic
+	}
+	return clientInput, clientOutput, stop, nil
+}
+
+func cliArg(argv []string, flag string) string {
+	index := slices.Index(argv, flag)
+	if index < 0 || index+1 >= len(argv) {
+		return ""
+	}
+	return argv[index+1]
+}
+
+func cliRequest(t *testing.T) Request {
+	t.Helper()
+	return Request{Provider: "claudecode", Model: "haiku", Effort: "high", RunID: "run-1", CacheKey: "cache-1",
+		Instructions: "Contract for this role", CLI: &CLIContext{Dir: t.TempDir(), IdleTimeout: time.Second},
+		Items: []Item{{Kind: "message", Role: "user", Text: "first user text"}}}
+}
+
+func cliSuccess(text string) func(*cliPeer) error {
+	return func(peer *cliPeer) error {
+		return peer.send(cliInit, cliResult(text, false))
+	}
+}
+
+func (p *cliPeer) send(lines ...string) error {
+	for _, line := range lines {
+		var value any
+		if err := json.Unmarshal([]byte(line), &value); err != nil {
+			return err
+		}
+		if err := p.output.Encode(value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const cliInit = `{"type":"system","subtype":"init","session_id":"session-1","model":"claude-haiku-4-5-20251001"}`
+const cliTurnUsage = `"usage":{"input_tokens":10,"cache_read_input_tokens":32913,"cache_creation_input_tokens":140,"output_tokens":57,"cache_creation":{"ephemeral_5m_input_tokens":20,"ephemeral_1h_input_tokens":120}}`
+
+func cliResult(text string, failed bool) string {
+	encoded, _ := json.Marshal(text)
+	return fmt.Sprintf(`{"type":"result","subtype":"success","session_id":"session-1","is_error":%t,"result":%s,%s,"modelUsage":{"actual":{"inputTokens":20,"outputTokens":147,"cacheReadInputTokens":61675}}}`, failed, encoded, cliTurnUsage)
+}
+
+func cliUserText(launch *cliLaunch) string {
+	message, _ := launch.user["message"].(map[string]any)
+	content, _ := json.Marshal(message["content"])
+	return string(content)
+}
+
+func cliAssertStopped(t *testing.T, fixture *cliFixture) {
+	t.Helper()
+	for _, launch := range fixture.launches {
+		if !launch.stopped {
+			t.Fatal("Complete returned before process stopped")
+		}
+		if _, err := os.Stat(launch.promptPath); !os.IsNotExist(err) {
+			t.Fatalf("system prompt not removed: %s: %v", launch.promptPath, err)
+		}
+	}
+}
+
+func checkCLIProtocol(t *testing.T) {
+	fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliProtocolPeer}}
+	client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+	req := cliRequest(t)
+	req.CLI.Paths = map[string]string{"{tmp}": "actual-tmp-path", "{assets}": "actual-assets-path", "{tools}": "actual-tools-path"}
+	req.Items = append(req.Items, Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","secret":"hidden-thought"}`)})
+	req.Items[0].Images = []Image{{Mime: "image/png", Data: []byte("picture")}}
+	for _, name := range []string{"read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate", "submit", "record_decision", "mcp__test__tool"} {
+		req.Tools = append(req.Tools, ToolSpec{Name: name, Parameters: json.RawMessage(`{"type":"object","properties":{"marker":{"type":"string"}}}`)})
+	}
+	var events []StreamEvent
+	req.CLI.Tool = func(event StreamEvent) error { events = append(events, event); return nil }
+	req.Observer = func(StreamEvent) error { t.Error("HTTP observer called"); return nil }
+	response, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliAssertStopped(t, fixture)
+	launch := fixture.launches[0]
+	wantArgs := []string{"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio", "--permission-mode", "default", "--safe-mode", "--model", "haiku", "--effort", "high", "--append-system-prompt-file", launch.promptPath}
+	if launch.dir != req.CLI.Dir || !reflect.DeepEqual(launch.argv, wantArgs) {
+		t.Fatalf("dir %s argv %v", launch.dir, launch.argv)
+	}
+	checkCLIPrompt(t, launch, req)
+	checkCLIResponse(t, response)
+	wantEvents := []StreamEvent{{Op: "tool_call", CallID: "write-1", Name: "Write", Text: `{"file_path":"inside.txt","content":"hi"}`},
+		{Op: "tool_call", CallID: "bash-1", Name: "Bash", Text: `{"command":"go version"}`},
+		{Op: "tool_result", CallID: "write-1", Name: "Write", Text: "created"},
+		{Op: "tool_result", CallID: "bash-1", Name: "Bash", Text: "go version go1.26"}}
+	if len(events) != len(wantEvents) {
+		t.Fatalf("events %+v", events)
+	}
+	for i, event := range events {
+		want := wantEvents[i]
+		if event.Op != want.Op || event.CallID != want.CallID || event.Name != want.Name || !cliEqualJSONOrText(event.Text, want.Text) {
+			t.Fatalf("event %+v want %+v", event, want)
+		}
+	}
+	encoded, err := json.Marshal(req)
+	if err != nil || strings.Contains(string(encoded), "actual-tmp-path") {
+		t.Fatalf("CLI context serialized: %s error %v", encoded, err)
+	}
+}
+
+func cliEqualJSONOrText(a, b string) bool {
+	var left, right any
+	if json.Unmarshal([]byte(a), &left) == nil && json.Unmarshal([]byte(b), &right) == nil {
+		return reflect.DeepEqual(left, right)
+	}
+	return a == b
+}
+
+func cliProtocolPeer(p *cliPeer) error {
+	if err := p.send(cliInit,
+		`{"type":"assistant","message":{"id":"msg-1","content":[{"type":"tool_use","id":"write-1","name":"Write","input":{"file_path":"inside.txt","content":"hi"}}]}}`,
+		`{"type":"assistant","message":{"id":"msg-1","content":[{"type":"tool_use","id":"write-1","name":"Write","input":{"file_path":"inside.txt","content":"hi"}},{"type":"tool_use","id":"bash-1","name":"Bash","input":{"command":"go version"}}]}}`); err != nil {
+		return err
+	}
+	for _, test := range []struct{ name, input string }{{"Write", `{"file_path":"inside.txt","content":"hi"}`}, {"Bash", `{"command":"go version"}`}} {
+		request := fmt.Sprintf(`{"type":"control_request","request_id":"permission-%s","request":{"subtype":"can_use_tool","tool_name":"%s","input":%s}}`, test.name, test.name, test.input)
+		if err := p.send(request); err != nil {
+			return err
+		}
+		var actual any
+		if err := p.input.Decode(&actual); err != nil {
+			return err
+		}
+		var expected any
+		json.Unmarshal([]byte(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":"permission-%s","response":{"behavior":"allow","updatedInput":%s}}}`, test.name, test.input)), &expected)
+		if !reflect.DeepEqual(actual, expected) {
+			return fmt.Errorf("permission response %#v want %#v", actual, expected)
+		}
+	}
+	return p.send(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"write-1","content":"created"},{"type":"tool_result","tool_use_id":"bash-1","content":"go version go1.26"}]}}`,
+		cliResult("```json\n{\"calls\":[{\"name\":\"record_decision\",\"arguments\":{\"choice\":\"yes\"}},{\"name\":\"submit\",\"arguments\":{\"summary\":\"done\"}}]}\n```", false))
+}
+
+func checkCLIPrompt(t *testing.T, launch *cliLaunch, req Request) {
+	t.Helper()
+	for _, text := range []string{req.Instructions, "actual-tmp-path", "actual-assets-path", "actual-tools-path", "calls", "submit", "record_decision", "mcp__test__tool", "marker"} {
+		if !strings.Contains(launch.prompt, text) {
+			t.Fatalf("system prompt lacks %q: %s", text, launch.prompt)
+		}
+	}
+	// Omitted native schemas must not survive as available Theora functions.
+	for _, name := range []string{"read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate"} {
+		if strings.Contains(launch.prompt, `"Name":"`+name+`"`) || strings.Contains(launch.prompt, `"name":"`+name+`"`) {
+			t.Fatalf("native tool schema exposed: %s", name)
+		}
+	}
+	checkCLIImage(t, launch)
+	text := cliUserText(launch)
+	for _, want := range []string{"first user text", "image", "image/png", base64.StdEncoding.EncodeToString([]byte("picture"))} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("user message missing %q: %s", want, text)
+		}
+	}
+	if strings.Contains(text, "hidden-thought") {
+		t.Fatal("reasoning sent as text")
+	}
+}
+
+func checkCLIImage(t *testing.T, launch *cliLaunch) {
+	t.Helper()
+	message, _ := launch.user["message"].(map[string]any)
+	if launch.user["type"] != "user" || message["role"] != "user" {
+		t.Fatalf("user envelope %#v", launch.user)
+	}
+	content, _ := message["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("content %#v", content)
+	}
+	expected := map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": base64.StdEncoding.EncodeToString([]byte("picture"))}}
+	if !reflect.DeepEqual(content[1], expected) {
+		t.Fatalf("image block %#v want %#v", content[1], expected)
+	}
+}
+
+func checkCLIUsageKnown(t *testing.T) {
+	for _, test := range []struct {
+		name, usage string
+		want        Usage
+	}{
+		{"unsplit", `{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":6}`, Usage{Input: 12, CachedInput: 4, Output: 6, Known: UsageKnown{Input: true, CachedInput: true, Output: true}}},
+		{"splitOnly", `{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3},"output_tokens":6}`, Usage{Input: 12, CachedInput: 4, Output: 6, CacheWrite5m: 2, CacheWrite1h: 3, Known: UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite5m: true, CacheWrite1h: true}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{func(p *cliPeer) error {
+				return p.send(cliInit, `{"type":"result","is_error":false,"result":"done","usage":`+test.usage+`}`)
+			}}}
+			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+			response, err := client.Complete(context.Background(), cliRequest(t))
+			if err != nil || !reflect.DeepEqual(response.Usage, test.want) {
+				t.Fatalf("usage %+v want %+v error %v", response.Usage, test.want, err)
+			}
+			cliAssertStopped(t, fixture)
+		})
+	}
+}
+
+func checkCLIResponse(t *testing.T, response Response) {
+	t.Helper()
+	if response.Provider != "claudecode" || response.Model != "haiku" || response.Effort != "high" || !response.Agent || response.Status != "completed" || !reflect.DeepEqual(response.Served, []string{"claude-haiku-4-5-20251001"}) {
+		t.Fatalf("response %+v", response)
+	}
+	wantUsage := Usage{Input: 33063, CachedInput: 32913, Output: 57, CacheWrite5m: 20, CacheWrite1h: 120,
+		Known: UsageKnown{Input: true, CachedInput: true, Output: true, CacheWrite5m: true, CacheWrite1h: true}}
+	if !reflect.DeepEqual(response.Usage, wantUsage) {
+		t.Fatalf("usage %+v want %+v", response.Usage, wantUsage)
+	}
+	checkCLICalls(t, response.Items)
+}
+
+func checkCLICalls(t *testing.T, items []Item) {
+	t.Helper()
+	if len(items) != 3 || items[0].Kind != "message" || items[0].Role != "assistant" || !strings.Contains(items[0].Text, `"calls"`) {
+		t.Fatalf("items %+v", items)
+	}
+	ids := map[string]bool{"write-1": true, "bash-1": true}
+	for i, name := range []string{"record_decision", "submit"} {
+		item := items[i+1]
+		if item.Kind != "function_call" || item.Name != name || item.CallID == "" || ids[item.CallID] || !json.Valid([]byte(item.Arguments)) {
+			t.Fatalf("call %+v", item)
+		}
+		ids[item.CallID] = true
+	}
+	if !cliEqualJSONOrText(items[1].Arguments, `{"choice":"yes"}`) || !cliEqualJSONOrText(items[2].Arguments, `{"summary":"done"}`) {
+		t.Fatalf("call arguments %+v", items)
+	}
+}
+
+func checkCLIAnswer(t *testing.T) {
+	for _, answer := range []string{"plain answer", `{"summary":"checkpoint"}`, `{"calls":"bad"}`, `{"calls":[{"name":"reply","arguments":{"text":"ok"}}]}`} {
+		t.Run(answer, func(t *testing.T) {
+			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}
+			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+			req := cliRequest(t)
+			req.OutputSchema = json.RawMessage(`{"type":"object","properties":{"summary":{"type":"string"}}}`)
+			response, err := client.Complete(context.Background(), req)
+			if err != nil || len(response.Items) != 1 || response.Items[0].Kind != "message" || response.Items[0].Text != answer {
+				t.Fatalf("response %+v error %v", response, err)
+			}
+			if !strings.Contains(fixture.launches[0].prompt, string(req.OutputSchema)) {
+				t.Fatalf("output schema not delivered: %s", fixture.launches[0].prompt)
+			}
+			cliAssertStopped(t, fixture)
+		})
+	}
+	for _, answer := range []string{"not JSON", `{"summary":"not calls"}`, `{"calls":"bad"}`} {
+		fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}
+		client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+		response, err := client.Complete(context.Background(), cliRequest(t))
+		if err != nil || len(response.Items) != 1 || response.Items[0].Text != answer {
+			t.Fatalf("non-call response %+v error %v", response, err)
+		}
+		cliAssertStopped(t, fixture)
+	}
+}
+
+func checkCLIResume(t *testing.T) {
+	fixture := &cliFixture{t: t}
+	for range 6 {
+		fixture.scripts = append(fixture.scripts, cliSuccess(`{"calls":[{"name":"submit","arguments":{}}]}`))
+	}
+	client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+	req := cliRequest(t)
+	first, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Items = append(req.Items, first.Items...)
+	req.Items = append(req.Items, Item{Kind: "function_call_output", CallID: first.Items[1].CallID, Name: "submit", Output: "validation error"},
+		Item{Kind: "message", Role: "assistant", Text: "intervening HTTP answer"}, Item{Kind: "message", Role: "user", Text: "next user text"})
+	second, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch := fixture.launches[1]
+	if cliArg(launch.argv, "--resume") != "session-1" {
+		t.Fatalf("resume argv %v", launch.argv)
+	}
+	text := cliUserText(launch)
+	for _, want := range []string{first.Items[1].CallID, "submit", "validation error", "next user text", "intervening HTTP answer"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("delta missing %q: %s", want, text)
+		}
+	}
+	if strings.Contains(text, "first user text") {
+		t.Fatalf("old prefix resent: %s", text)
+	}
+	if second.Items[1].CallID == first.Items[1].CallID {
+		t.Fatal("Theora call IDs reused across turns")
+	}
+	if second.Usage.Input != first.Usage.Input || second.Usage.Output != 57 {
+		t.Fatalf("cumulative usage used: %+v", second.Usage)
+	}
+	req.Items = append(req.Items, second.Items...)
+	req.Items[0].Text = "compacted checkpoint"
+	third, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliAssertFresh(t, fixture.launches[2], "compacted checkpoint")
+	req.Items = append(req.Items, third.Items...)
+	req.CacheKey = "other-key"
+	fourth, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliAssertFresh(t, fixture.launches[3], "compacted checkpoint")
+	req.Items = append(req.Items, fourth.Items...)
+	client = &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+	if _, err := client.Complete(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	cliAssertFresh(t, fixture.launches[4], "compacted checkpoint")
+	cliAssertStopped(t, fixture)
+}
+
+func cliAssertFresh(t *testing.T, launch *cliLaunch, contains string) {
+	t.Helper()
+	if slices.Contains(launch.argv, "--resume") || !strings.Contains(cliUserText(launch), contains) {
+		t.Fatalf("expected fresh session: argv %v user %s", launch.argv, cliUserText(launch))
+	}
+}
+
+func checkCLIResumeFailures(t *testing.T) {
+	for _, mode := range []string{"beforeInit", "beforeInput", "afterInit", "cancel"} {
+		t.Run(mode, func(t *testing.T) { checkCLIResumeFailure(t, mode) })
+	}
+}
+
+func checkCLIResumeFailure(t *testing.T, mode string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fixture := &cliFixture{t: t}
+	if mode == "beforeInput" {
+		fixture.beforeInput = map[int]bool{1: true}
+	}
+	fixture.scripts = []func(*cliPeer) error{cliSuccess("first"), func(p *cliPeer) error {
+		if mode == "beforeInit" {
+			return nil
+		}
+		if err := p.send(cliInit); err != nil {
+			return err
+		}
+		if mode == "cancel" {
+			cancel()
+			<-p.stopping
+			return nil
+		}
+		return p.send(cliResult("failure after init", true))
+	}, cliSuccess("fresh")}
+	client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+	req := cliRequest(t)
+	first, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Items = append(req.Items, first.Items...)
+	req.Items = append(req.Items, Item{Kind: "message", Role: "user", Text: "second"})
+	response, err := client.Complete(ctx, req)
+	if mode == "beforeInit" || mode == "beforeInput" {
+		if err != nil || len(fixture.launches) != 3 {
+			t.Fatalf("resume retry response %+v err %v starts %d", response, err, len(fixture.launches))
+		}
+		cliAssertFresh(t, fixture.launches[2], "first user text")
+	} else {
+		if err == nil || len(fixture.launches) != 2 {
+			t.Fatalf("unexpected retry: response %+v err %v starts %d", response, err, len(fixture.launches))
+		}
+		if mode == "cancel" && !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel error %v", err)
+		}
+		if mode == "afterInit" && (response.Status != "failed" || response.Usage.Input != 33063) {
+			t.Fatalf("lost failed usage %+v", response)
+		}
+		if _, err := client.Complete(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		cliAssertFresh(t, fixture.launches[2], "first user text")
+	}
+	cliAssertStopped(t, fixture)
+}
+
+func checkCLIFailures(t *testing.T) {
+	for _, mode := range []string{"model", "auth", "quota", "quotaNoWindows", "eof", "malformed", "idle", "cancel", "start"} {
+		t.Run(mode, func(t *testing.T) { checkCLIFailure(t, mode) })
+	}
+}
+
+func checkCLIFailure(t *testing.T, mode string) {
+	ctx, cancel := authTestContext(t)
+	defer cancel()
+	fixture := &cliFixture{t: t, diagnostic: &CLIStopError{Stderr: "stderr-end-marker"}, scripts: []func(*cliPeer) error{func(p *cliPeer) error {
+		if mode == "eof" {
+			return nil
+		}
+		if mode == "idle" {
+			<-p.stopping
+			return nil
+		}
+		if err := p.send(cliInit); err != nil {
+			return err
+		}
+		switch mode {
+		case "model", "auth":
+			code := "model_not_found"
+			if mode == "auth" {
+				code = "authentication_failed"
+			}
+			if err := p.send(fmt.Sprintf(`{"type":"assistant","error":"%s","message":{"content":[{"type":"text","text":"provider explanation"}]}}`, code)); err != nil {
+				return err
+			}
+			return p.send(cliResult("provider explanation", true))
+		case "quota", "quotaNoWindows":
+			windows := `"unifiedWindows":{"five_hour":{"utilization":1.06,"resetsAt":1794842400},"seven_day":{"utilization":0.66,"resetsAt":1795233600}}`
+			if mode == "quotaNoWindows" {
+				windows = `"unifiedWindows":{}`
+			}
+			if err := p.send(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected",` + windows + `}}`); err != nil {
+				return err
+			}
+			return p.send(cliResult("rate limited", true))
+		case "malformed":
+			_, err := io.WriteString(p.rawOutput, "not-json\n")
+			return err
+		case "cancel":
+			cancel()
+			<-p.stopping
+		}
+		return nil
+	}}}
+	client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+	if mode == "start" {
+		client.StartAgent = func(context.Context, string, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+			return nil, nil, nil, errors.New("binary not found")
+		}
+	}
+	req := cliRequest(t)
+	if mode == "idle" {
+		req.CLI.IdleTimeout = 20 * time.Millisecond
+	}
+	response, err := client.Complete(ctx, req)
+	checkCLIErrorKind(t, mode, response, err)
+	cliAssertStopped(t, fixture)
+}
+
+func checkCLIErrorKind(t *testing.T, mode string, response Response, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("%s succeeded: %+v", mode, response)
+	}
+	if mode == "cancel" {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel: %v", err)
+		}
+		return
+	}
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("%s not unavailable: %v", mode, err)
+	}
+	checkCLIErrorDetail(t, mode, err)
+}
+
+func checkCLIErrorDetail(t *testing.T, mode string, err error) {
+	t.Helper()
+	var unsupported *ErrModelUnsupported
+	var quota *ErrQuotaReached
+	switch mode {
+	case "model":
+		if !errors.As(err, &unsupported) || !strings.Contains(err.Error(), "model") {
+			t.Fatalf("model error %v", err)
+		}
+	case "quota":
+		if !errors.As(err, &quota) || len(quota.Quota.Windows) != 2 {
+			t.Fatalf("quota error %v", err)
+		}
+		checkCLIQuotaWindows(t, quota.Quota.Windows)
+	case "quotaNoWindows":
+		if errors.As(err, &quota) {
+			t.Fatalf("windowless quota: %v", err)
+		}
+	case "auth":
+		if !strings.Contains(err.Error(), "claude") || !(strings.Contains(strings.ToLower(err.Error()), "login") || strings.Contains(strings.ToLower(err.Error()), "log in")) {
+			t.Fatalf("missing login action: %v", err)
+		}
+	case "eof", "malformed":
+		if !strings.Contains(err.Error(), "stderr-end-marker") {
+			t.Fatalf("stderr lost: %v", err)
+		}
+	}
+}
+
+func checkCLIQuotaWindows(t *testing.T, windows []QuotaWindow) {
+	t.Helper()
+	actual := map[int64]float64{}
+	for _, window := range windows {
+		actual[window.ResetsAt.Unix()] = window.UsedPercent
+	}
+	if actual[1794842400] != 106 || actual[1795233600] != 66 {
+		t.Fatalf("quota windows %+v", windows)
+	}
+}
+
+func checkCLITemporaryResources(t *testing.T) {
+	for _, mode := range []string{"success", "failed", "cancel", "idle"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := authTestContext(t)
+			defer cancel()
+			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{func(p *cliPeer) error {
+				if mode == "idle" {
+					<-p.stopping
+					return nil
+				}
+				if err := p.send(cliInit); err != nil {
+					return err
+				}
+				if mode == "cancel" {
+					cancel()
+					<-p.stopping
+					return nil
+				}
+				return p.send(cliResult(`{"summary":"done"}`, mode == "failed"))
+			}}}
+			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start, IdleTimeout: time.Second}
+			if mode == "idle" {
+				client.IdleTimeout = 20 * time.Millisecond
+			}
+			req := Request{Model: "haiku", Effort: "high", OutputSchema: json.RawMessage(`{"type":"object"}`), Items: []Item{{Kind: "message", Role: "user", Text: "summarize"}}}
+			response, err := client.Complete(ctx, req)
+			if mode == "success" && err != nil {
+				t.Fatal(err)
+			}
+			if mode != "success" && err == nil {
+				t.Fatalf("expected %s failure: %+v", mode, response)
+			}
+			cliAssertStopped(t, fixture)
+			if len(fixture.launches) != 1 {
+				t.Fatalf("starts %d", len(fixture.launches))
+			}
+			if fixture.launches[0].entries != 0 {
+				t.Fatal("context-free workspace was not empty")
+			}
+			if _, err := os.Stat(fixture.launches[0].dir); !os.IsNotExist(err) {
+				t.Fatalf("temporary workspace remains: %v", err)
+			}
+		})
+	}
+}
+
+func checkCLIRefreshAndModels(t *testing.T) {
+	start := func(context.Context, string, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		t.Error("unexpected binary start")
+		return nil, nil, nil, errors.New("unexpected start")
+	}
+	client := &CLIClient{Provider: "claudecode", StartAgent: start}
+	if _, err := client.Complete(context.Background(), Request{Refresh: true}); !errors.Is(err, ErrRefreshSkipped) {
+		t.Fatalf("refresh error %v", err)
+	}
+	models, err := CLIModels(context.Background(), "claudecode", start)
+	if err != nil || len(models) != 4 {
+		t.Fatalf("models %v err %v", models, err)
+	}
+	for _, name := range []string{"fable", "opus", "sonnet", "haiku"} {
+		if !reflect.DeepEqual(models[name].ReasoningEfforts, []string{"low", "medium", "high", "xhigh", "max"}) {
+			t.Fatalf("model %s capabilities %+v", name, models[name])
+		}
+	}
+}
+
+func checkCLIProcessCleanup(t *testing.T) {
+	cleanup := errors.New("process collection failed")
+	for _, mode := range []string{"warning", "tail", "cleanup", "canceledCleanup"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := authTestContext(t)
+			defer cancel()
+			diagnostic := &CLIStopError{Stderr: "obsolete-prefix" + strings.Repeat("x", 64<<10) + "tail-marker"}
+			if mode == "cleanup" || mode == "canceledCleanup" {
+				diagnostic.Cause = cleanup
+			}
+			fixture := &cliFixture{t: t, diagnostic: diagnostic, scripts: []func(*cliPeer) error{func(p *cliPeer) error {
+				if err := p.send(cliInit); err != nil {
+					return err
+				}
+				switch mode {
+				case "tail":
+					return nil
+				case "canceledCleanup":
+					cancel()
+					<-p.stopping
+					return nil
+				default:
+					return p.send(cliResult("done", false))
+				}
+			}}}
+			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+			response, err := client.Complete(ctx, cliRequest(t))
+			cliAssertStopped(t, fixture)
+			checkCLIStopOutcome(t, mode, response, err, cleanup)
+		})
+	}
+}
+
+func checkCLIStopOutcome(t *testing.T, mode string, response Response, err, cleanup error) {
+	t.Helper()
+	if mode == "warning" {
+		if err != nil || response.Status != "completed" {
+			t.Fatalf("stderr warning failed turn: %+v %v", response, err)
+		}
+		return
+	}
+	if err == nil || response.Status != "failed" {
+		t.Fatalf("missing failure: %+v %v", response, err)
+	}
+	if mode == "tail" {
+		if !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "tail-marker") || strings.Contains(err.Error(), "obsolete-prefix") {
+			t.Fatalf("unbounded/missing stderr tail: %v", err)
+		}
+		return
+	}
+	if !errors.Is(err, cleanup) {
+		t.Fatalf("cleanup error lost: %v", err)
+	}
+	if mode == "canceledCleanup" && !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation identity lost: %v", err)
+	}
+}
+
+func checkCLIObserverFailure(t *testing.T) {
+	fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{func(p *cliPeer) error {
+		return p.send(cliInit, `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call","name":"Read","input":{}}]}}`)
+	}}}
+	client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+	req := cliRequest(t)
+	req.CLI.Tool = func(StreamEvent) error { return errors.New("sink failed") }
+	_, err := client.Complete(context.Background(), req)
+	var delivery *ErrStreamObserver
+	if !errors.As(err, &delivery) || errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("observer failure misclassified: %v", err)
+	}
+	cliAssertStopped(t, fixture)
+}

@@ -48,7 +48,15 @@ type ErrStreamObserver struct{ Cause error }
 
 func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
 
+type CLIContext struct {
+	Dir         string
+	Paths       map[string]string
+	IdleTimeout time.Duration
+	Tool        StreamObserver
+}
+
 type Request struct {
+	CLI      *CLIContext    `json:"-"`
 	Observer StreamObserver `json:"-"`
 	Fallback []Target       `json:"-"`
 	Provider string         `json:"-"`
@@ -120,6 +128,7 @@ type Response struct {
 	ModelHeaders             map[string][]string `json:"ModelHeaders,omitempty"`
 	CacheTTL                 string              `json:"CacheTTL,omitempty"`
 	Refresh                  bool                `json:"Refresh,omitempty"`
+	Agent                    bool                `json:"Agent,omitempty"`
 	Effort, ServiceTier      string
 }
 
