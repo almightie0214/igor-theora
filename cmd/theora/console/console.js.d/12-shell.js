@@ -235,7 +235,7 @@ $('toolbar-menu').addEventListener('wa-after-hide',event=>{
  scheduleToolbar();
 });
 $('toolbar-menu').addEventListener('keydown',event=>{
- if(themeMenu.open || $('language-menu').open || event.target.matches('wa-select') && event.target.open)return;
+ if(themeMenu.open || $('language-menu').open || event.target.closest('wa-select')?.open)return;
  if(event.defaultPrevented)return;
  if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();$('toolbar-menu').hide();$('toolbar-more').focus();return;}
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select,wa-input,wa-select'))return;

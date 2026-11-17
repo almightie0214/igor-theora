@@ -76,6 +76,7 @@ body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0
 #detail-tabs wa-tab-panel{--padding:0;min-height:0;flex:1}
 #detail-tabs wa-tab-panel::part(base){padding:0;height:100%;min-height:0}
 #detail-tabs>.tab-tools{display:flex;align-items:center;margin-left:auto;gap:var(--sp-1);flex:none}
-#detail-tabs>.tab-tools .icon-btn{width:24px;min-width:24px;height:24px;min-height:24px}
+#detail-tabs>.tab-tools .icon-btn{width:24px;min-width:24px;height:auto;min-height:24px;padding:0}
+#detail-tabs>.tab-tools wa-button.icon-btn::part(base){width:100%;height:auto;min-height:24px}
 @media (width < 689px){#detail-tabs::part(tabs){min-height:48px}}
-@media (hover:none),(pointer:coarse){#detail-tabs::part(tabs){min-height:48px;gap:0}#detail-tabs wa-tab::part(base){min-height:44px;min-width:44px;justify-content:center}#detail-tabs>.tab-tools{gap:0}#detail-tabs>.tab-tools .icon-btn{width:44px;min-width:44px;height:44px;min-height:44px}}
+@media (hover:none),(pointer:coarse){#detail-tabs::part(tabs){min-height:48px;gap:0}#detail-tabs wa-tab::part(base){min-height:44px;min-width:44px;justify-content:center}#detail-tabs>.tab-tools{gap:0}#detail-tabs>.tab-tools .icon-btn{width:44px;min-width:44px;height:auto;min-height:44px}#detail-tabs>.tab-tools wa-button.icon-btn::part(base){min-height:44px}}

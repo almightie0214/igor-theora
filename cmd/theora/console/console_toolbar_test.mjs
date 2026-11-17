@@ -465,6 +465,24 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  theme.focus=focus;run('resetToolbar()');
  console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
+{
+ const menu=$('toolbar-menu'),select=$('project-filter');
+ select.bounds={width:120};run('foldTool($("project-filter"))');
+ menu.show();await flush();select.open=true;await flush();
+ const option=select.querySelector('wa-option');assert.ok(option);
+ // WA owns option navigation and dismissal; test only the parent's boundary.
+ for(const target of [select,option])for(const key of ['ArrowDown','ArrowUp','Home','End','Escape']) {
+  target.focus();assert.equal(document.activeElement,target);
+  const event={type:'keydown',key,bubbles:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
+  target.dispatchEvent(event);await flush();
+  assert.equal(event.defaultPrevented,false,target.tag+' '+key+' must remain owned by the select');
+  assert.notEqual(event.stopped,true,target.tag+' '+key+' must reach the select');
+  assert.equal(document.activeElement,target,target.tag+' '+key+' must not move parent focus');
+  assert.equal(menu.open,true,target.tag+' '+key+' must not dismiss the toolbar');
+ }
+ select.open=false;menu.hide();await flush();run('resetToolbar()');
+ console.log('PASS folded select boundary: host and light-DOM option navigation/Escape remain child-owned without moving focus or closing the toolbar');
+}
 boot('http://fixture.invalid/tasks?project=B');await flush();
 assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('wa-button').getAttribute('aria-label'),'Goal 추가');
 console.log('PASS direct filtered board entry: Goal create appears for another project without waiting on the project list');

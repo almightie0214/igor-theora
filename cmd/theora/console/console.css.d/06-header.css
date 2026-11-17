@@ -83,13 +83,15 @@ body.collapsed #sidebar nav a .unread-count{left:calc(50% + 4px);right:auto;top:
 #project-filter:focus-within::part(combobox),#search:focus-within::part(base){border-color:var(--p-input-focus-line);box-shadow:0 0 0 2px color-mix(in srgb,var(--p-input-focus-line) var(--mix-soft),transparent)}
 #search::part(input),#project-filter::part(display-input){font:inherit;color:var(--text)}
 #project-filter::part(listbox){background:var(--p-popover-bg);color:var(--p-popover-text);border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
-#project-filter wa-option::part(base){min-height:28px;padding:var(--sp-1) var(--sp-2);border-radius:var(--r-md)}
+#project-filter wa-option{min-height:28px;padding:var(--sp-1) var(--sp-2);border-radius:var(--r-md);background:transparent;color:var(--text)}
+#project-filter wa-option::part(checked-icon){width:16px;font-size:16px;margin-inline-end:var(--sp-2);color:var(--p-menu-on-icon)}
+#project-filter wa-option:state(selected)::part(label){font-weight:600}
 #engine-menu wa-button::part(base),#language-menu wa-button::part(base){justify-content:flex-start;min-height:28px;padding:0 var(--sp-2);font-size:var(--fs-md);border:0}
 #language-menu wa-button::part(label){display:flex;align-items:center;gap:var(--sp-2)}
 #language-menu .menu-check{width:16px;flex:none}
-#language-menu wa-button[aria-checked=true]::part(base),#project-filter wa-option[aria-selected=true]::part(base){color:var(--p-menu-on-text);font-weight:600}
+#language-menu wa-button[aria-checked=true]::part(base),#project-filter wa-option:state(selected){color:var(--p-menu-on-text);font-weight:600}
 #language-menu [aria-checked=true] wa-icon{color:var(--p-menu-on-icon)}
-#project-filter wa-option::part(base):hover,#project-filter wa-option:focus::part(base){background:var(--p-menu-hover-bg)}
+#project-filter wa-option:not(:state(disabled)):is(:hover,:state(hover),:state(current),:focus){background:var(--p-menu-hover-bg)}
 #inbox-count::part(base),.unread-count::part(base){padding:0;background:transparent;color:inherit;border:0;border-radius:var(--r-sm);font:inherit;line-height:inherit}
 #inbox-count::part(start),#inbox-count::part(end),.unread-count::part(start),.unread-count::part(end){display:none}
-@media (hover:none),(pointer:coarse){#engine-menu wa-button::part(base),#language-menu wa-button::part(base),#project-filter wa-option::part(base){min-height:44px}}
+@media (hover:none),(pointer:coarse){#engine-menu wa-button::part(base),#language-menu wa-button::part(base),#project-filter wa-option{min-height:44px}}

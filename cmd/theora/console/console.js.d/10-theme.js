@@ -28,10 +28,10 @@ for(const type of ['pointerover','focusin'])themeMenu.addEventListener(type,even
  const card=event.target.closest('.theme-card');if(card&&!card.hasAttribute('data-maker'))applyTheme(card.dataset.custom||card.dataset.theme);
 });
 themeMenu.addEventListener('pointerleave',restoreThemePreview);
-themeMenu.addEventListener('wa-show',event=>{if(event.target===themeMenu)shellSurfaceSpace(themeMenu);});
+themeMenu.addEventListener('wa-show',event=>{if(event.target===themeMenu){$('theme').setAttribute('aria-expanded','true');shellSurfaceSpace(themeMenu);}});
 themeMenu.addEventListener('wa-after-hide',event=>{
  if(event.target!==themeMenu)return;
- restoreThemePreview();
+ $('theme').setAttribute('aria-expanded','false');restoreThemePreview();
  const toolbar=$('toolbar-menu');
  if(toolbar.contains($('theme')) && !toolbar.open){toolbar.show().then(()=>$('theme').focus({preventScroll:true}));return;}
  $('theme').focus({preventScroll:true});

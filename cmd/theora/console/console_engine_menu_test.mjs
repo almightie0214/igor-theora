@@ -27,7 +27,7 @@ const data=run('menuData');
 const refresh=()=>run('events.handlers.rows({data:JSON.stringify({source:currentProject(),engine:menuData.engine,execution:menuData.execution})});refreshOnce()');
 const show=()=>{$('engine').click();assert.ok($('engine-menu').open);};
 const item=action=>$('engine-menu').querySelector('[data-action="'+action+'"]');
-const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
+const labels=()=>$('engine-menu').querySelectorAll('[data-shell-role="menuitem"]').map(n=>n.textContent);
 {
  const stop=item('engine-stop'),restart=item('ui-restart');
  assert.equal(stop.tag,'wa-button');assert.equal(stop.variant,'danger');

@@ -73,7 +73,8 @@ function engineMenu() {
  const controls=engine?.error?V.esc(t('상태 확인 불가')):V.actionButton(waiting?status:stopped?t('엔진 켜기'):t('엔진 끄기'),action,`role="menuitem" class="btn${stopped?'':' menu-danger'}" title="${V.esc(title)}" ${waiting?'disabled aria-busy="true"':''}`);
  const issues=(engine?.projects||[]).filter(p=>p.status!=='running').map(p=>`<div class="menu-label"><span data-user>${V.esc(p.name)}</span> · ${V.esc(p.status==='leaving'?t('내보내는 중'):t('맡지 못함'))}<br><span data-user>${V.esc(p.reason||'')}</span></div>`).join('');
  const html=controls+engineWorkLines(engine,projects)+issues+'<div class="menu-sep" role="separator"></div>'+V.actionButton(t('UI 재시작'),'ui-restart','role="menuitem" class="btn"');
- if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;
+ const controlsHTML=html.replaceAll('role="menuitem"','data-shell-role="menuitem"');
+ if($('engine-menu').innerHTML!==controlsHTML)$('engine-menu').innerHTML=controlsHTML;
 }
 $('engine-menu').addEventListener('wa-show',event=>{
  if(event.target!==$('engine-menu'))return;
@@ -96,7 +97,7 @@ for(const name of ['ui-stop','ui-restart'])posted(name,{refresh:false});
 
 const languageMenu=$('language-menu');
 languageMenu.innerHTML=languages.map(({code,name})=>
- '<wa-button appearance="plain" variant="neutral" class="menu-item" role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+V.esc(code)+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?'<wa-icon name="check"></wa-icon>':'')+'</span><span class="menu-label">'+V.esc(name)+'</span></wa-button>').join('');
+ '<wa-button appearance="plain" variant="neutral" class="menu-item" data-shell-role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+V.esc(code)+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?'<wa-icon name="check"></wa-icon>':'')+'</span><span class="menu-label">'+V.esc(name)+'</span></wa-button>').join('');
 languageMenu.addEventListener('wa-show',event=>{
  if(event.target!==languageMenu)return;
  $('language').setAttribute('aria-expanded','true');shellSurfaceSpace(languageMenu);
@@ -114,6 +115,45 @@ languageMenu.addEventListener('click',event=>{
  const option=event.target.closest('[data-language]');if(!option)return;
  languageMenu.hide();switchLanguage(option.dataset.language);
 });
+// Web Awesome 3.14.0 does not delegate host ARIA to its focused base button.
+// Keep shell state writers on their hosts; only this boundary bridges semantics.
+function bindShellSemantics() {
+ const roots=[...document.querySelectorAll('#sidebar,#filters,#toolbar-menu,#bottom-tabs,#bottom-menu,#engine-menu,#language-menu,#detail>.detail-head,#page-detail>.detail-head,#detail-tabs>.tab-tools')];
+ const names=['aria-label','aria-description','aria-pressed','aria-expanded','aria-checked','aria-haspopup'];
+ const relations=[['aria-controls','ariaControlsElements'],['aria-describedby','ariaDescribedByElements']];
+ const attributes=[...names,...relations.map(([name])=>name),'data-shell-role','aria-busy','loading'];
+ const linked=new Map(),owns=host=>host.isConnected && roots.some(root=>root.contains(host));
+ const write=(base,name,value)=>{if(value===null){if(base.hasAttribute(name))base.removeAttribute(name);}else if(base.getAttribute(name)!==value)base.setAttribute(name,value);};
+ function connect(host) {
+  if(!owns(host)){linked.get(host)?.watch?.disconnect();linked.delete(host);return;}
+  if(!linked.has(host))linked.set(host,{serial:0});
+  const link=linked.get(host),serial=++link.serial;
+  customElements.whenDefined('wa-button').then(()=>host.updateComplete).then(()=>{
+   if(!owns(host) || linked.get(host)!==link || link.serial!==serial)return;
+   const base=host.shadowRoot?.querySelector('button[part~="base"]');if(!base)return;
+   write(base,'role',host.getAttribute('data-shell-role')||'button');
+   for(const name of names)write(base,name,host.getAttribute(name));
+   write(base,'aria-busy',String(!!host.loading || host.getAttribute('aria-busy')==='true'));
+   for(const [name,property] of relations){
+    const targets=(host.getAttribute(name)||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)).filter(Boolean);
+    const current=base[property]||[];
+    if(current.length!==targets.length || targets.some((node,i)=>node!==current[i]))base[property]=targets;
+   }
+   if(!link.watch){link.watch=new MutationObserver(records=>{if(records.length)connect(host);});link.watch.observe(host.shadowRoot,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-busy',...names]});}
+   else link.watch.takeRecords();
+  });
+ }
+ const visit=node=>{if(node.nodeType!==1)return;if(node.matches('wa-button'))connect(node);node.querySelectorAll('wa-button').forEach(connect);};
+ const watch=new MutationObserver(records=>{
+  for(const record of records){
+   if(record.type==='attributes'){if(record.target.matches('wa-button'))connect(record.target);continue;}
+   for(const node of record.removedNodes)visit(node);
+   for(const node of record.addedNodes)visit(node);
+  }
+ });
+ for(const root of roots){visit(root);watch.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:attributes});}
+}
+bindShellSemantics();
 function languageDirty() {
  if(settingsFormDirty(state.settingsTab) || state.saveDrafts.size || document.querySelector('#stage .design-file'))return true;
  return [...document.querySelectorAll('#stage input,#stage textarea,#stage select,#stage [contenteditable]')].some(field=>{
