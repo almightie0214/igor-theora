@@ -50,3 +50,15 @@ await import('./webawesome/3.14.0/components/icon/icon.js');
 await import('./webawesome/3.14.0/components/tooltip/tooltip.js');
 await import('./webawesome/3.14.0/components/badge/badge.js');
 await import('./webawesome/3.14.0/components/callout/callout.js');
+// Shell input/menus are present at boot. Dialog shares their small primitives and
+// must be upgraded before a leave-confirm can interrupt a pending navigation.
+await import('./webawesome/3.14.0/components/input/input.js');
+await import('./webawesome/3.14.0/components/select/select.js');
+await import('./webawesome/3.14.0/components/option/option.js');
+await import('./webawesome/3.14.0/components/popover/popover.js');
+await import('./webawesome/3.14.0/components/dialog/dialog.js');
+
+// Detail tabs are in the initial shell; their selection is a single WA owner.
+await import('./webawesome/3.14.0/components/tab-group/tab-group.js');
+await import('./webawesome/3.14.0/components/tab/tab.js');
+await import('./webawesome/3.14.0/components/tab-panel/tab-panel.js');

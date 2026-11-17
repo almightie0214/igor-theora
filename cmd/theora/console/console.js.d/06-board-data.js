@@ -9,7 +9,7 @@ function browseHeader(data=state.browse) {
  $('title').textContent=screenByName(screen)?.title??'';
  $('search').placeholder=screen==='decisions'?t('결정·응답 검색'):t('id · 제목 · spec 검색');
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span data-user class="avatar">${V.esc(p.name[0])}</span><span data-user>${V.esc(p.name)}</span></a>`).join('');
- const options=(screen==='decisions'?(projects.some(p=>p.id===state.project)?'':`<option data-user value="${V.esc(state.project)}">${V.esc(state.project)}</option>`):`<option value="">${V.esc(t('전체 프로젝트'))}</option>`)+projects.map(p=>`<option data-user value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
+ const options=(screen==='decisions'?(projects.some(p=>p.id===state.project)?'':`<wa-option data-user value="${V.esc(state.project)}">${V.esc(state.project)}</wa-option>`):`<wa-option value="">${V.esc(t('전체 프로젝트'))}</wa-option>`)+projects.map(p=>`<wa-option data-user value="${V.esc(p.id)}">${V.esc(p.name)}</wa-option>`).join('');
  if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
  $('project-filter').value=state.project;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen && (!state.project || screen==='decisions'));

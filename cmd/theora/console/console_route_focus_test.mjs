@@ -24,6 +24,15 @@ const cases=[
  {name:'outside focus is unchanged while painting still runs',before:control,after:control,focus:alternative,target:alternative},
  {name:'no candidate leaves the browser focus drop unchanged',before:control,after:'<p>empty</p>',focus:'button',target:document.body},
 ];
+for(const tag of ['wa-input','wa-select','wa-textarea']) {
+ const field=`<${tag} data-new-control="x" value="draft"></${tag}>`;
+ cases.push(
+  {name:tag+' host is a restored control',before:field,after:field,focus:tag,target:tag},
+  {name:tag+' disabled host uses alternatives',before:field,after:`<${tag} data-new-control="x" disabled></${tag}>`,focus:tag,target:alternative,options},
+  {name:tag+' inside disabled fieldset uses alternatives',before:field,after:'<fieldset disabled>'+field+'</fieldset>',focus:tag,target:alternative,options},
+  {name:tag+' hidden host uses alternatives',before:field,after:'<div hidden>'+field+'</div>',focus:tag,target:alternative,options}
+ );
+}
 for(const row of cases){
  box.innerHTML=row.before;
  const old=typeof row.focus==='string'?box.querySelectorAll(row.focus)[row.index||0]:row.focus;

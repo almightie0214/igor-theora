@@ -25,17 +25,40 @@ run(`
 `);
 const data=run('menuData');
 const refresh=()=>run('events.handlers.rows({data:JSON.stringify({source:currentProject(),engine:menuData.engine,execution:menuData.execution})});refreshOnce()');
-const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
+const show=()=>{$('engine').click();assert.ok($('engine-menu').open);};
 const item=action=>$('engine-menu').querySelector('[data-action="'+action+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
 {
  const stop=item('engine-stop'),restart=item('ui-restart');
  assert.equal(stop.tag,'wa-button');assert.equal(stop.variant,'danger');
- stop.disabled=true;show();assert.equal(document.activeElement,restart,'first focus skips a disabled host');
+ stop.disabled=true;show();await flush();assert.equal(document.activeElement,restart,'first focus skips a disabled host');
  const key=key=>$('engine-menu').dispatchEvent({type:'keydown',target:document.activeElement,key,preventDefault(){this.defaultPrevented=true;}});
  for(const name of ['ArrowDown','ArrowUp','Home','End']){key(name);assert.equal(document.activeElement,restart,'skip disabled: '+name);}
  stop.disabled=false;key('Home');assert.equal(document.activeElement,stop);key('ArrowDown');assert.equal(document.activeElement,restart);key('End');assert.equal(document.activeElement,restart);
- key('Escape');assert.equal($('engine-menu').matches(':popover-open'),false);assert.equal(document.activeElement,$('engine'));
+ key('Escape');await flush();assert.equal($('engine-menu').open,false);assert.equal(document.activeElement,$('engine'));
+ for(const name of ['engine','language']){
+  const trigger=$(name),menu=$(name+'-menu');
+  for(const close of ['trigger','escape']){
+   trigger.click();await flush();assert.ok(menu.open);assert.equal(trigger.getAttribute('aria-expanded'),'true');
+   if(name==='language'){
+    const options=menu.querySelectorAll('[data-language]'),key=value=>menu.dispatchEvent({type:'keydown',target:document.activeElement,key:value,preventDefault(){}});
+    assert.equal(options.length,5);assert.ok(options.every(option=>option.tag==='wa-button'));
+    assert.equal(document.activeElement,menu.querySelector('[aria-checked="true"]'));
+    for(const [value,index] of [['End',4],['ArrowDown',0],['ArrowUp',4],['Home',0]]){key(value);assert.equal(document.activeElement,options[index]);}
+   }
+   if(close==='trigger')trigger.click();else menu.dispatchEvent({type:'keydown',target:document.activeElement,key:'Escape',preventDefault(){}});
+   await flush();assert.equal(menu.open,false);assert.equal(trigger.getAttribute('aria-expanded'),'false');assert.equal(document.activeElement,trigger);
+  }
+ }
+ const draft=document.createElement('textarea');draft.value='keep draft';$('content').append(draft);draft.focus();draft.setSelectionRange(2,6,'backward');
+ for(const accept of [false,true]){
+  $('language').click();await flush();$('language-menu').querySelector('[data-language="en"]').click();await flush();
+  const dialog=$('language-confirm');assert.ok(dialog?.open);assert.equal(dialog.tag,'wa-dialog');assert.equal(document.body.inert,false,'custom modal must not inherit body inert');
+  dialog.querySelector('[data-action="dialog-'+(accept?'confirm':'cancel')+'"]').click();await flush();
+  assert.equal($('language-confirm'),null);assert.equal(draft.value,'keep draft');assert.equal(run('menuReloads'),accept?1:0);
+ }
+ draft.remove();run('menuReloads=0');
+ console.log('PASS header engine/language menus: invoker toggle, current language focus, five WA options, Arrow/Home/End, Esc and focus return; language dirty WA dialog cancel/confirm');
 }
 await move('/projects');document.querySelector('[data-project="A"]').click();await flush();
 const ready={stage:'ready',head:'candidate'};
@@ -54,7 +77,7 @@ for(const [update,label] of [
  assert.equal($('page-detail-heading').querySelector('.badge').textContent,label);
  show();
  for(const action of ['engine-start','engine-stop'])assert.equal(!!item(action),!data.engine.error && action===(data.engine.state==='stopped'?'engine-start':'engine-stop'));
- $('engine-menu').hidePopover();
+ $('engine-menu').hide();
 }
 Object.assign(data.engine,{state:'running',restarting:false,parent_restart_required:false,error:'',rebuild:ready});
 snapshot.engine=data.engine;
@@ -83,11 +106,11 @@ await move('/tasks?project=A&view=status');
   assert.equal($('engine').getAttribute('aria-label'),'엔진 상태 · '+label+' · 사서');
   show();assert.deepEqual(workLines().map(n=>n.textContent),['사서 · run 366 · '+V.relative(since),...(rebuild===ready?['교체 대기 · 사서 run 366, g/t Gate 기다리는 중']:[])]);
   assert.equal($('engine-menu').children[0],item('engine-stop'));
-  $('engine-menu').hidePopover();
+  $('engine-menu').hide();
  }
  for(const patch of [{state:'stopped'},{restarting:true},{error:'unreadable'},{state:undefined,error:'unreadable'}]) {
   Object.assign(data.engine,{state:'running',restarting:false,error:'',rebuild:ready},patch);await refresh();show();
-  assert.equal(workLabel(),null);assert.equal(workLines().length,0);$('engine-menu').hidePopover();
+  assert.equal(workLabel(),null);assert.equal(workLines().length,0);$('engine-menu').hide();
  }
  Object.assign(data.engine,{state:'running',restarting:false,error:'',rebuild:ready});
  const longName='Project<repo>'+('無空白'.repeat(30)),task='g/'+('task-id'.repeat(15));
@@ -104,7 +127,7 @@ await move('/tasks?project=A&view=status');
   assert.equal(line.classList.contains('clip'),false);assert.equal(line.querySelector('.clip'),null);
   assert.equal(line.getAttribute('title'),null);assert.equal(line.getAttribute('data-tip'),null);
  }
- assert.equal($('engine-menu').querySelector('repo'),null);$('engine-menu').hidePopover();
+ assert.equal($('engine-menu').querySelector('repo'),null);$('engine-menu').hide();
  run('window.innerWidth=390');$('filters').clientWidth=390;$('filters').bounds={width:390};
  for(const id of ['language','theme'])$(id).bounds={width:28};
  run('fitToolbar()');
@@ -115,22 +138,22 @@ await move('/tasks?project=A&view=status');
  assert.equal(workLabel(),null);assert.equal(workLines().length,0);
  data.engine.projects=[{name:'Alpha',status:'running',observation:{background:['card_sync','issue','retro','check','grade','wiki','goal_review','curate'].map(stage=>({stage}))}}];await refresh();show();
  assert.deepEqual(workLines().map(n=>n.textContent),['회고 카드 동기화','Goal issue 사본','회고','착륙 확인','심판','사서','Goal 최종 검토','정리']);
- $('engine-menu').hidePopover();
+ $('engine-menu').hide();
  console.log('PASS background observation: state gating, ready switch waits, full escaped menu text, optional run/time, deduplicated header names/aria, phone folds language/theme but keeps engine');
 }
 data.engine.projects=[{name:'Broken <repo>',status:'unavailable',reason:'invalid config <value>'},{name:'Departing',status:'leaving',reason:'worker pending'}];
 await refresh();show();
 for(const text of ['Broken <repo>','맡지 못함','invalid config <value>','Departing','내보내는 중','worker pending'])assert.ok($('engine-menu').textContent.includes(text));
 assert.equal($('engine-menu').querySelectorAll('repo,value').length,0);
-$('engine-menu').hidePopover();
+$('engine-menu').hide();
 data.engine.projects.push({name:'Alpha',status:'running',observation:{background:[{stage:'wiki',run:366}]}});
 data.engine.state='stopped';await refresh();
 for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
  if(action==='engine-stop'){Object.assign(data.engine,{state:'running',rebuild:ready});await refresh();}
  show();const button=item(action);assert.ok(button);run('menuHold=true');button.click();await flush();
- assert.equal($('engine-menu').matches(':popover-open'),false);
+ assert.equal($('engine-menu').open,false);
  assert.deepEqual(Array.from(run('menuPosts.at(-1)')),[path,null]);assert.equal(button.disabled,true);
- if(waiting){assert.equal($('engine').querySelector('.eng-label').textContent,waiting);assert.equal($('engine').querySelector('.eng-work'),null);show();assert.ok(labels().includes(waiting));$('engine-menu').hidePopover();}
+ if(waiting){assert.equal($('engine').querySelector('.eng-label').textContent,waiting);assert.equal($('engine').querySelector('.eng-work'),null);show();assert.ok(labels().includes(waiting));$('engine-menu').hide();}
  run('menuRelease();menuHold=false');await flush();assert.equal(button.disabled,false);
  if(waiting)assert.equal(run('state.enginePending'),null);
 }
@@ -141,9 +164,9 @@ await emit(build);await flush();const notice=$('toasts').querySelector('[data-to
 assert.ok(notice.textContent.includes('compile failed'));await emit(build);assert.equal($('toasts').querySelector('[data-toast-key="rebuild:engine"]'),notice);
 const readError={error:'bad runtime',ui_page:data.engine.ui_page,ui_style:data.engine.ui_style,ui_revision:data.engine.ui_revision};
 await emit(readError);await flush();assert.ok($('engine').textContent.includes('상태 확인 불가'));show();
-assert.equal(item('engine-start'),null);assert.equal(item('engine-stop'),null);$('engine-menu').hidePopover();
+assert.equal(item('engine-start'),null);assert.equal(item('engine-stop'),null);$('engine-menu').hide();
 assert.ok(document.querySelector('tr[data-task="A/g/t"]'));assert.ok($('toasts').textContent.includes('bad runtime'));
-await refresh();show();assert.ok(item('engine-stop'));$('engine-menu').hidePopover();
+await refresh();show();assert.ok(item('engine-stop'));$('engine-menu').hide();
 snapshot.engine=data.engine;
 await move('/projects');run('screenRows({source:"A",counts:{...sourceViews.get("A").counts,running:2}})');await flush();
 const remove=document.querySelector('[data-action="project-remove"][data-name="Alpha"]');assert.ok(remove);remove.click();await flush();

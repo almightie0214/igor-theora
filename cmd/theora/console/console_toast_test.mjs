@@ -226,7 +226,7 @@ await advance(5000);assert.equal(stack().length,0);run('state.loginPending=null'
 console.log('PASS login link/code persist through repeated connect, new keys and 4s; sequenced success/error completion and request failure close login; plain pending hint expires');
 
 const engineControl=()=>$('engine-menu').querySelector('[data-action="engine-start"],[data-action="engine-stop"]');
-const openEngine=()=>{if(!$('engine-menu').matches(':popover-open'))$('engine').click();return engineControl();};
+const openEngine=()=>{if(!$('engine-menu').open)$('engine').click();return engineControl();};
 await move('/tasks?view=status');run('toastPost={}');
 openEngine().click();await flush();await advance(30000);assert.match(keyed('engine').textContent,/엔진 상태가 아직 바뀌지 않았습니다/);
 run(`fail(new Error('keep this'))`);openEngine().click();await flush();assert.equal(keyed('engine'),undefined);assert.deepEqual(messages(),['keep this']);

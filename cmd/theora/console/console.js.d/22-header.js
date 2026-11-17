@@ -75,32 +75,44 @@ function engineMenu() {
  const html=controls+engineWorkLines(engine,projects)+issues+'<div class="menu-sep" role="separator"></div>'+V.actionButton(t('UI 재시작'),'ui-restart','role="menuitem" class="btn"');
  if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;
 }
-$('engine').onclick=()=>{
- const menu=$('engine-menu');
- if(menu.matches(':popover-open')){menu.hidePopover();return;}
- menu.showPopover();
-};
-$('engine-menu').addEventListener('toggle',event=>{
- $('engine').setAttribute('aria-expanded',String(event.newState==='open'));
- if(event.newState==='open'){V.placeSurface($('engine-menu'),$('engine'));[...$('engine-menu').querySelectorAll('button:not(:disabled),wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();}
- else $('engine').focus({preventScroll:true});
+$('engine-menu').addEventListener('wa-show',event=>{
+ if(event.target!==$('engine-menu'))return;
+ $('engine').setAttribute('aria-expanded','true');shellSurfaceSpace($('engine-menu'));
+ const items=[...$('engine-menu').querySelectorAll('wa-button')];
+ items.forEach(node=>node.removeAttribute('autofocus'));items.find(node=>!node.disabled)?.setAttribute('autofocus','');
 });
-$('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));
+$('engine-menu').addEventListener('wa-after-show',event=>{
+ if(event.target!==$('engine-menu'))return;
+ [...$('engine-menu').querySelectorAll('wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();
+});
+$('engine-menu').addEventListener('wa-after-hide',event=>{
+ if(event.target!==$('engine-menu'))return;
+ $('engine').setAttribute('aria-expanded','false');$('engine').focus({preventScroll:true});
+});
+$('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hide()));
+$('engine-menu').addEventListener('click',event=>{if(event.target.closest('[data-action]'))$('engine-menu').hide();});
 for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:()=>post('/engine/'+name.slice(7),{})});
 for(const name of ['ui-stop','ui-restart'])posted(name,{refresh:false});
 
 const languageMenu=$('language-menu');
 languageMenu.innerHTML=languages.map(({code,name})=>
- '<button type="button" class="menu-item" role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+V.esc(code)+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?V.icons.check:'')+'</span><span class="menu-label">'+V.esc(name)+'</span></button>').join('');
-languageMenu.addEventListener('toggle',event=>{
- const open=event.newState==='open';$('language').setAttribute('aria-expanded',String(open));
- if(open){V.placeSurface(languageMenu,$('language'));languageMenu.querySelector('[aria-checked="true"]')?.focus();}
- else {if($('toolbar-menu').contains($('language')) && !$('toolbar-menu').matches(':popover-open'))$('toolbar-menu').showPopover();$('language').focus({preventScroll:true});}
+ '<wa-button appearance="plain" variant="neutral" class="menu-item" role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+V.esc(code)+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?'<wa-icon name="check"></wa-icon>':'')+'</span><span class="menu-label">'+V.esc(name)+'</span></wa-button>').join('');
+languageMenu.addEventListener('wa-show',event=>{
+ if(event.target!==languageMenu)return;
+ $('language').setAttribute('aria-expanded','true');shellSurfaceSpace(languageMenu);
+ languageMenu.querySelector('[aria-checked="true"]')?.setAttribute('autofocus','');
 });
-languageMenu.addEventListener('keydown',event=>V.menuKeys(event,languageMenu,$('language'),()=>languageMenu.hidePopover()));
+languageMenu.addEventListener('wa-after-show',event=>{if(event.target===languageMenu)languageMenu.querySelector('[aria-checked="true"]')?.focus();});
+languageMenu.addEventListener('wa-after-hide',event=>{
+ if(event.target!==languageMenu)return;
+ $('language').setAttribute('aria-expanded','false');
+ if($('toolbar-menu').contains($('language')) && !$('toolbar-menu').open){$('toolbar-menu').show().then(()=>$('language').focus({preventScroll:true}));return;}
+ $('language').focus({preventScroll:true});
+});
+languageMenu.addEventListener('keydown',event=>V.menuKeys(event,languageMenu,$('language'),()=>languageMenu.hide()));
 languageMenu.addEventListener('click',event=>{
  const option=event.target.closest('[data-language]');if(!option)return;
- languageMenu.hidePopover();switchLanguage(option.dataset.language);
+ languageMenu.hide();switchLanguage(option.dataset.language);
 });
 function languageDirty() {
  if(settingsFormDirty(state.settingsTab) || state.saveDrafts.size || document.querySelector('#stage .design-file'))return true;
@@ -116,15 +128,26 @@ function languageDirty() {
 }
 function askPageLeave(options) {
  return new Promise((resolve,reject)=>{
-  const dialog=document.createElement('dialog');dialog.id=options.id;
-  const cancel=()=>dialog.close();
+  const dialog=document.createElement('wa-dialog');dialog.id=options.id;
+  dialog.setAttribute('without-header','');dialog.setAttribute('light-dismiss','');dialog.setAttribute('label',options.title);
+  let accepted=false;
+  const cancel=()=>{dialog.open=false;};
   dialog.innerHTML=V.dialogShell({title:options.title,note:options.note,cancel:t('취소'),confirm:options.confirm});
   dialog.querySelector('[data-action="dialog-cancel"]').onclick=cancel;
-  dialog.querySelector('[data-action="dialog-confirm"]').onclick=()=>dialog.close('yes');
-  dialog.onclose=()=>{options.signal?.removeEventListener('abort',cancel);const accepted=dialog.returnValue==='yes';dialog.remove();resolve(accepted);};
+  dialog.querySelector('[data-action="dialog-confirm"]').onclick=()=>{accepted=true;dialog.open=false;};
+  dialog.addEventListener('keydown',event=>{
+   if(event.key!=='Tab')return;
+   const items=[...dialog.querySelectorAll('wa-button')].filter(node=>!node.disabled);
+   const active=event.composedPath().find(node=>items.includes(node)),last=items.length-1;
+   if(event.shiftKey?active===items[0]:active===items[last]){event.preventDefault();items[event.shiftKey?last:0]?.focus({preventScroll:true});}
+  });
+  dialog.addEventListener('wa-after-hide',()=>{options.signal?.removeEventListener('abort',cancel);dialog.remove();resolve(accepted);});
   document.body.append(dialog);
-  try {dialog.showModal();options.signal?.addEventListener('abort',cancel,{once:true});}
-  catch(error){dialog.remove();reject(error);}
+  options.signal?.addEventListener('abort',cancel,{once:true});
+  Promise.resolve(dialog.updateComplete).then(()=>{
+   if(options.signal?.aborted){dialog.remove();resolve(false);return;}
+   return dialog.show();
+  }).catch(error=>{options.signal?.removeEventListener('abort',cancel);dialog.remove();reject(error);});
  });
 }
 async function leavePage(options) {
@@ -141,7 +164,12 @@ async function leavePage(options) {
   if(!await wait(leaveSettings()) || !current())return;
   const chatDirty=await wait(design.chatIdle());
   if(!current())return;
-  if((languageDirty() || chatDirty) && !await wait(askPageLeave(options)))return;
+  if(languageDirty() || chatDirty){
+   // The shadow dialog owns modal blocking; inherited body inert would block it too.
+   document.body.inert=wasInert;
+   if(!await wait(askPageLeave(options)))return;
+   document.body.inert=true;
+  }
   if(current())await options.commit();
  }catch(error){if(current())fail(error);}
  finally{

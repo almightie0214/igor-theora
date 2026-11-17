@@ -20,7 +20,7 @@ $('close-detail').onclick=()=>closeTaskDetail();
 function paintExpand() {
   const button=$('expand'),expanded=$('detail').classList.contains('expanded');
   button.setAttribute('aria-label',expanded?t('축소'):t('확대'));
-  button.innerHTML=V.icons[expanded?'collapse':'expand'];
+  button.innerHTML=`<wa-icon name="${expanded?'collapse':'expand'}" label="${V.esc(expanded?t('축소'):t('확대'))}"></wa-icon>`;
 }
 $('expand').onclick=()=>{if(screen==='decisions')captureDecisionListPlace();$('detail').classList.toggle('expanded');sizePanels();paintExpand();};
 paintExpand();
@@ -93,9 +93,10 @@ $('detail-back').onclick=()=>closeTaskDetail();
 $('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();pruneRunHeads();loadLog();};
 function detailTab(tab) {
  state.detailTab=['log','goal','task','decision'].includes(tab)?tab:'log';
+ $('detail-tabs').active=state.detailTab;
  for (const button of document.querySelectorAll('[data-detail-tab]')) {
   const active=button.dataset.detailTab===state.detailTab;
-  button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
+  button.classList.toggle('active',active);
  }
  $('detail-log').hidden=state.detailTab!=='log';$('log-pane').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
  $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
@@ -104,15 +105,9 @@ function detailTab(tab) {
  if(state.detailTab==='goal')loadGoal();
  if(['task','log'].includes(state.detailTab) && state.task && state.taskDirty){state.taskDirty=false;refreshTask(state.serial).catch(fail);}
 }
-for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);};
-$('detail').querySelector('nav').addEventListener('keydown',event=>{
-  const tabs=[...document.querySelectorAll('[data-detail-tab]')];
-  const index=tabs.indexOf(document.activeElement);
-  if(index<0||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-  event.preventDefault();
-  const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
-  const button=tabs[next];
-  remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);button.focus();
+$('detail-tabs').addEventListener('wa-tab-show',event=>{
+ if(event.target!==$('detail-tabs') || event.detail.name===state.detailTab)return;
+ remember('detailTab',event.detail.name);detailTab(event.detail.name);
 });
 $('log-copy').onclick=async()=>{
   const panel=state.detailTab==='goal'?$('detail-goal'):state.detailTab==='task'?$('detail-overview'):state.detailTab==='decision'?$('detail-decisions'):$('detail-log');

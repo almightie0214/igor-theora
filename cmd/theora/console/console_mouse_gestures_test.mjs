@@ -91,6 +91,7 @@ console.log('PASS identical runtime/recording samples: jitter/threshold/diagonal
 
 for(const [name,make] of [
  ['input',()=>new Element('input')],['textarea',()=>new Element('textarea')],['select',()=>new Element('select')],
+ ['WA input',()=>new Element('wa-input')],['WA select',()=>new Element('wa-select')],
  ['editable',()=>{const n=new Element();n.setAttribute('contenteditable','true');return n;}],
  ['link',()=>{const n=new Element('a');n.setAttribute('href','/tasks');return n;}],['image',()=>new Element('img')],
  ['selected text',()=>{document.selection='selected words';return new Element();}],
@@ -286,13 +287,14 @@ for(const [origin,source] of [['/task/g/t?source=B&project=A','B'],['/tasks?proj
 }
 console.log('PASS added navigation: exact preview, list scope/query, single history entry and blank new chat with selected/default source, without writes');
 
-for(const surface of ['dialog','popover','inbox']){
+for(const surface of ['dialog','WA dialog','popover','inbox']){
  const node=await mousePage();bindAction('reload');let open;
  if(surface==='dialog'){open=new Element('dialog');document.body.append(open);open.showModal();}
- else if(surface==='popover'){open=$('theme-menu');open.showPopover();}
+ else if(surface==='WA dialog'){open=new Element('wa-dialog');document.body.append(open);open.show();}
+ else if(surface==='popover'){open=$('theme-menu');open.show();}
  else {$('inbox').hidden=false;open=$('inbox');}
  start(node);event('pointermove',node,{clientX:80});finish(node,100,100);assert.equal(feedback(),null);assert.notEqual(menu(node).defaultPrevented,true);await flush();assert.equal(reloads,0,surface+' blocks general gestures outside the editing surface too');
- if(surface==='dialog')open.remove();else if(surface==='popover')open.hidePopover();else open.hidden=true;
+ if(surface==='dialog'||surface==='WA dialog')open.remove();else if(surface==='popover')open.hide();else open.hidden=true;
  await gesture(node,'LR');assert.equal(reloads,1,surface+' closing restores general input');
 }
 console.log('PASS open dialog/popover/inbox block new runtime input, preserve native menus and allow input after closing');

@@ -45,8 +45,24 @@ assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey
  mediaChange('(width < 689px)',false);document.defaultView.innerWidth=1440;
  stage.bounds={width:1440,height:900,bottom:0};run('sizePanels()');
  boardRow().click();await flush();
+ const expandIcon=()=>$('expand').querySelector('wa-icon');
+ assert.equal(expandIcon().getAttribute('name'),'expand');assert.equal(expandIcon().getAttribute('label'),'확대');
  $('expand').click();assert.equal($('detail').classList.contains('expanded'),true);assert.equal($('content-wrap').inert,true);
+ assert.equal(expandIcon().getAttribute('name'),'collapse');assert.equal(expandIcon().getAttribute('label'),'축소');
  $('expand').click();assert.equal($('detail').classList.contains('expanded'),false);assert.equal($('content-wrap').inert,false);
+ assert.equal(expandIcon().getAttribute('name'),'expand');assert.equal(expandIcon().getAttribute('label'),'확대');
+ const tabs=document.querySelectorAll('wa-tab[data-detail-tab]');assert.equal(tabs.length,4);
+ tabs[0].focus();
+ // The fixture models public selection; real tab keys run in browser_test.go.
+ for(const name of ['log','goal','log','goal','decision','log']) {
+  $('detail-tabs').active=name;
+  const selected=tabs.find(tab=>tab.dataset.detailTab===name);
+  selected.focus();assert.equal(document.activeElement,selected,'selected tab is focusable');
+  assert.equal(run('state.detailTab'),name);assert.equal(selected.getAttribute('aria-selected'),'true');
+  assert.equal(selected.tabIndex,0);assert.equal(tabs.filter(tab=>tab.getAttribute('aria-selected')==='true').length,1);
+  for(const tab of tabs.filter(tab=>tab!==selected))assert.equal(tab.tabIndex,-1);
+  await flush();
+ }
  $('close-detail').click();await flush();assert.equal($('detail').hidden,true);assert.equal(document.activeElement,boardRow());
  delete stage.bounds;run('sizePanels()');
  console.log('PASS narrow detail: title click/Enter/Space and refresh retain expanded reading and focus; wide expand/close retain focus; the covered list is inert to the repaint, the back button and browser back return the same scope/search/view/page with selection cleared and focus on the opener');

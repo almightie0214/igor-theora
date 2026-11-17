@@ -54,6 +54,7 @@ console.log('PASS short/retreated/final sample, locked direction, noncancelable,
 
 for(const [name,make] of [
  ['input',()=>new Element('input')],['textarea',()=>new Element('textarea')],['select',()=>new Element('select')],
+ ['WA input',()=>new Element('wa-input')],['WA select',()=>new Element('wa-select')],
  ['button',()=>new Element('button')],
  ['common label',()=>{const box=new Element();box.innerHTML=F.V.smallButton('동작');return box.firstElementChild;}],
  ['common icon',()=>{const box=new Element();box.innerHTML=F.V.actionButton('연결 해제','provider-disconnect');return box.firstElementChild;}],
@@ -76,7 +77,9 @@ for(const [name,prepare] of [
  ['zoomed',()=>{viewport.scale=2;}],['hidden',()=>{document.hidden=true;}],
  ['text selection',()=>{document.selection='  ';}],
  ['editor focus',()=>{const field=new Element('textarea');$('content').append(field);field.focus();}],
- ['inbox',()=>{$('inbox').hidden=false;}],['popover',()=>{$('theme-menu').showPopover();}],
+ ['WA input focus',()=>{const field=new Element('wa-input');$('content').append(field);field.focus();}],
+ ['WA select open',()=>{$('project-filter').open=true;}],
+ ['inbox',()=>{$('inbox').hidden=false;}],['popover',()=>{$('theme-menu').show();}],
  ['dialog',()=>{const dialog=new Element('dialog');document.body.append(dialog);dialog.showModal();}]
 ]){
  target=await phone();prepare();start(target);assert.notEqual(motion(target).defaultPrevented,true,name);release(target);await flush();assert.equal(reloads,0,name);
@@ -101,13 +104,14 @@ for(const [name,cancel] of [
  ['removed ancestor',()=>{const content=$('content');content.remove();$('content-wrap').append(content);}],
  ['hidden ancestor',()=>$('content').hidden=true],
  ['inert ancestor',()=>$('stage').inert=true],
- ['surface opens',()=>{$('theme-menu').showPopover();}],
+ ['surface opens',()=>{$('theme-menu').show();}],
+ ['WA select opens',()=>{$('project-filter').open=true;}],
  ['address round trip',async()=>{await move('/done');await move('/tasks');}],
  ['navigation generation',()=>run('state.navigation++')]
 ]){
  target=await phone();start(target);motion(target,110);await cancel(target);await flush();release(target,110);await flush();assert.equal(reloads,0,name);
  if(!target.isConnected)$('content').append(target);
- $('content').hidden=false;$('stage').inert=false;$('content').scrollTop=0;viewport.scale=1;$('theme-menu').hidePopover();await flush();
+ $('content').hidden=false;$('stage').inert=false;$('content').scrollTop=0;viewport.scale=1;$('theme-menu').hide();$('project-filter').open=false;await flush();
  trackReload();await pull(target);assert.equal(reloads,1,name+' leaves the next independent input usable without a new shell');
 }
 console.log('PASS cancellation: touchcancel/blur/hidden/viewport/layout/zoom/scroll/removal/inactivation/surface/address/navigation');
@@ -130,9 +134,9 @@ target=await phone();$('content').append(new Element('textarea'));const draft=$(
 const anchor=new Element('button');$('content').append(anchor);anchor.focus();
 await pull(target);let dialog=$('pull-refresh-confirm');assert.ok(dialog?.open);assert.equal(reloads,0);assert.match(dialog.textContent,/새로고침하면 작성 중인 내용이 사라질 수 있습니다. 계속할까요\?/);
 dialog.querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal(reloads,0);assert.equal(document.body.inert,false);assert.equal(draft.value,'남길 글');assert.equal(draft.selectionStart,2);assert.equal(draft.selectionEnd,4);assert.equal(document.activeElement,anchor);
-await pull(target);dialog=$('pull-refresh-confirm');const escape=new F.context.Event('cancel',{cancelable:true});dialog.dispatchEvent(escape);if(!escape.defaultPrevented)dialog.close();await flush();assert.equal(reloads,0);assert.equal(draft.value,'남길 글');
+await pull(target);dialog=$('pull-refresh-confirm');dialog.open=false;await flush();assert.equal(reloads,0);assert.equal(draft.value,'남길 글');
 await pull(target);$('pull-refresh-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,1);
-console.log('PASS dirty cancel/Esc/confirm preserves value, selection, focus and inert on cancellation');
+console.log('PASS dirty cancel/public dialog dismissal/confirm preserves value, selection, focus and inert on cancellation');
 for(const name of ['confirmation navigation','confirmation hidden']){
  target=await phone();const field=new Element('textarea');field.value='확인 중 남길 글';$('content').append(field);await pull(target);assert.ok($('pull-refresh-confirm'));
  if(name==='confirmation navigation'){await move('/done');await move('/tasks');trackReload();}

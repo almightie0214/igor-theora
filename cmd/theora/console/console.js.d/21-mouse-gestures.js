@@ -36,7 +36,7 @@ function mouseScrollBox(target) {
 }
 function mouseNativeTarget(target) {
  if(String(window.getSelection()||''))return true;
- if(target.closest('input,textarea,select,[contenteditable],a[href],img,image,[role="img"]'))return true;
+ if(target.closest('input,wa-input,textarea,select,wa-select,[contenteditable],a[href],img,image,[role="img"]'))return true;
  // App titlebar regions belong to the host, including their noninteractive descendants.
  for(let node=target;node;node=node.parentElement) {
   const region=getComputedStyle(node).getPropertyValue('app-region')||getComputedStyle(node).getPropertyValue('-webkit-app-region');

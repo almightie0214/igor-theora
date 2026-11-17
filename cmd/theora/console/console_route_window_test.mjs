@@ -18,7 +18,7 @@ for(const [message,label,icon] of [['maximized','이전 크기로 복원','resto
  state(message);
  const button=$('window-maximize');
  assert.equal(button.getAttribute('aria-label'),label);assert.equal(button.dataset.tip,label);
- assert.equal(button.querySelector('svg').dataset.icon,icon);
+ assert.equal(button.querySelector('wa-icon').getAttribute('name'),icon);
 }
 collapse.click();
 assert.equal(body.classList.contains('collapsed'),true);
