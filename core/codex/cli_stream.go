@@ -41,8 +41,8 @@ func claudeTurn(ctx context.Context, client *CLIClient, req Request, session cli
 		for {
 			var line claudeCLILine
 			if err := wire.read(&line); err != nil {
-				if state.failure != nil {
-					return cliTurnResult{response: state.response}, errors.Join(state.failure, err)
+				if failure := state.turnFailure(); failure != nil {
+					return cliTurnResult{response: state.response}, errors.Join(failure, err)
 				}
 				return cliTurnResult{response: state.response, retry: session.id != "" && !state.initialized && errors.Is(err, io.EOF)}, errors.Join(err, sendErr)
 			}
@@ -139,11 +139,11 @@ func (s *claudeCLIState) apply(wire *cliWire, line claudeCLILine) (bool, error) 
 		}
 		s.response.Usage = usage
 		s.response.Items = cliAnswer(line.Result, s.req.OutputSchema)
-		if s.failure != nil {
+		if failure := s.turnFailure(); failure != nil {
 			if line.Result != "" {
-				return true, errors.Join(s.failure, errors.New(line.Result))
+				return true, errors.Join(failure, errors.New(line.Result))
 			}
-			return true, s.failure
+			return true, failure
 		}
 		if line.IsError {
 			return true, claudeCLIError(line.Subtype, fmt.Sprintf("%s %v", line.Result, line.Errors))
@@ -206,7 +206,19 @@ func (s *claudeCLIState) rateLimit(line claudeCLILine) {
 		return
 	}
 	s.response.Quota = &quota
-	s.failure = &ErrQuotaReached{Quota: quota, Body: "Claude Code usage limit reached"}
+}
+
+func (s *claudeCLIState) turnFailure() error {
+	// A rejected window is a turn outcome; later error lines only add its explanation.
+	if s.response.Quota != nil {
+		detail := "Claude Code usage limit reached"
+		if s.failure != nil {
+			detail += "; " + s.failure.Error()
+		}
+		s.response.ErrorCode = "rate_limit"
+		return &ErrQuotaReached{Quota: *s.response.Quota, Body: detail}
+	}
+	return s.failure
 }
 
 func claudeCLIError(code, detail string) error {

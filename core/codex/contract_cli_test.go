@@ -502,7 +502,7 @@ func checkCLIResumeFailure(t *testing.T, mode string) {
 }
 
 func checkCLIFailures(t *testing.T) {
-	for _, mode := range []string{"model", "auth", "quota", "quotaNoWindows", "eof", "malformed", "idle", "cancel", "start"} {
+	for _, mode := range []string{"model", "auth", "quota", "quotaAssistant", "quotaAssistantFirst", "quotaWindowlessLater", "quotaEOF", "quotaNoWindows", "eof", "malformed", "idle", "cancel", "start"} {
 		t.Run(mode, func(t *testing.T) { checkCLIFailure(t, mode) })
 	}
 }
@@ -531,15 +531,8 @@ func checkCLIFailure(t *testing.T, mode string) {
 				return err
 			}
 			return p.send(cliResult("provider explanation", true))
-		case "quota", "quotaNoWindows":
-			windows := `"unifiedWindows":{"five_hour":{"utilization":1.06,"resetsAt":1794842400},"seven_day":{"utilization":0.66,"resetsAt":1795233600}}`
-			if mode == "quotaNoWindows" {
-				windows = `"unifiedWindows":{}`
-			}
-			if err := p.send(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected",` + windows + `}}`); err != nil {
-				return err
-			}
-			return p.send(cliResult("rate limited", true))
+		case "quota", "quotaAssistant", "quotaAssistantFirst", "quotaWindowlessLater", "quotaEOF", "quotaNoWindows":
+			return cliQuotaFailure(p, mode)
 		case "malformed":
 			_, err := io.WriteString(p.rawOutput, "not-json\n")
 			return err
@@ -562,6 +555,27 @@ func checkCLIFailure(t *testing.T, mode string) {
 	response, err := client.Complete(ctx, req)
 	checkCLIErrorKind(t, mode, response, err)
 	cliAssertStopped(t, fixture)
+}
+
+func cliQuotaFailure(p *cliPeer, mode string) error {
+	event := `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"five_hour":{"utilization":1.06,"resetsAt":1794842400},"seven_day":{"utilization":0.66,"resetsAt":1795233600}}}}`
+	windowless := `{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{}}}`
+	assistant := `{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"rate limited"}]}}`
+	lines := []string{event}
+	switch mode {
+	case "quotaAssistant", "quotaEOF":
+		lines = append(lines, assistant)
+	case "quotaAssistantFirst":
+		lines = []string{assistant, event}
+	case "quotaWindowlessLater":
+		lines = append(lines, windowless)
+	case "quotaNoWindows":
+		lines = []string{windowless}
+	}
+	if mode != "quotaEOF" {
+		lines = append(lines, cliResult("rate limited", true))
+	}
+	return p.send(lines...)
 }
 
 func checkCLIErrorKind(t *testing.T, mode string, response Response, err error) {
@@ -590,7 +604,7 @@ func checkCLIErrorDetail(t *testing.T, mode string, err error) {
 		if !errors.As(err, &unsupported) || !strings.Contains(err.Error(), "model") {
 			t.Fatalf("model error %v", err)
 		}
-	case "quota":
+	case "quota", "quotaAssistant", "quotaAssistantFirst", "quotaWindowlessLater", "quotaEOF":
 		if !errors.As(err, &quota) || len(quota.Quota.Windows) != 2 {
 			t.Fatalf("quota error %v", err)
 		}
