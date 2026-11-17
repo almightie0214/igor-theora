@@ -67,6 +67,7 @@ type cliDriver struct {
 }
 
 var cliDrivers = map[string]cliDriver{
+	"agy":        {turn: acpTurn, models: acpCLIModels},
 	"claudecode": {turn: claudeTurn, models: claudeCLIModels},
 }
 
