@@ -52,7 +52,8 @@ function focusConcealed(node) {
  }
  return false;
 }
-let focusPending=null;
+// Pending restoration and the synchronous paint stack have different lifetimes.
+let focusPending=null,focusPainting=null;
 function restoreFocus(intent,{first,others=[]}) {
  const {box,saved}=intent;
  const candidates=[first?.(),...focusTargets(box,saved),...others.map(other=>typeof other==='function'?other():document.querySelector(other))];
@@ -93,22 +94,23 @@ function restoreFocus(intent,{first,others=[]}) {
  return result;
 }
 function keepFocus(box,paint,options={}) {
- const previous=focusPending,active=document.activeElement;
+ const previous=focusPending,parent=focusPainting,active=document.activeElement;
  let source=active && active!==box && box.contains(active)?active:null;
  if(!source && previous?.valid()) {
   const pending=previous.painting?focusTargets(previous.box,previous.saved).find(focusCandidate):previous.target;
   if(pending && pending!==box && box.contains(pending))source=pending;
  }
  const saved=source?focusPath(box,source):null,before=focusActive();
- const intent=saved?{box,saved,target:source,options,parent:previous?.painting?previous:null,painting:true}:null;
+ const intent=saved?{box,saved,target:source,options,parent,painting:true}:null;
  if(intent) {
   previous?.cancel();focusPending=intent;
   intent.cancel=()=>{if(focusPending===intent)focusPending=null;};
   intent.valid=()=>focusPending===intent;
  }
+ if(intent)focusPainting=intent;
  try {paint();}catch(error){focusPending?.cancel();throw error;}
+ finally {focusPainting=parent;if(intent)intent.painting=false;}
  if(!intent)return;
- intent.painting=false;
  // A newer nested intent owns a surviving target. Otherwise use the identity it
  // handed to this paint, resolving it against the final DOM only once.
  if(focusPending!==intent) {

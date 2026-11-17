@@ -73,10 +73,10 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{reso
 const registry=F.context.customElements,whenDefined=registry.whenDefined;
 const start=(paint,opts='{}')=>{F.context.focusPaint=paint;return run('keepFocus(document.getElementById("focus-case"),focusPaint,'+opts+')');};
 const prepare=(html=waControl)=>{box.innerHTML=html;box.querySelector('wa-button').focus();};
-function delayedPaint({html=waControl,shadow=false}={}) {
+function delayedPaint({html=waControl,shadow=false,selector='wa-button'}={}) {
  const render=deferred();let target,ready=false,calls=0;
  const paint=()=>{
-  box.innerHTML=html;target=box.querySelector('wa-button');target.updateComplete=render.promise;
+  box.innerHTML=html;target=box.querySelector(selector);target.updateComplete=render.promise;
   if(shadow)target.shadowRoot={activeElement:null};
   target.checkVisibility=()=>{assert.equal(ready,true,'visibility is evaluated only after render');return true;};
   const focus=target.focus.bind(target);
@@ -123,6 +123,37 @@ start(()=>{
  box.innerHTML='<section data-group="x"><button data-new-control="native">native</button>'+waControl+'</section>';
 });
 assert.equal(document.activeElement,box.querySelector('button'),'enclosing replacement preserves the newer native identity immediately');
+
+// Two sibling nested paints must both hand their identity to the still-running
+// outer paint, whether the previous nested restore is pending WA or completed native.
+for(const firstTag of ['wa-button','button']) {
+ prepare('<section data-group="x">'+waControl+'</section>');
+ const y=`<${firstTag} data-new-control="y">older</${firstTag}>`,z='<wa-button data-new-control="z">latest</wa-button>';
+ const innerRenders=[],innerResults=[],superseded=[];
+ const final=delayedPaint({html:'<section data-group="x">'+y+z+'</section>',selector:'[data-new-control="z"]'});
+ const outer=start(()=>{
+  for(const [index,html,key] of [[0,y,'y'],[1,y+z,'z']]) {
+   F.context.siblingPaint=()=>{
+    box.querySelector('section').innerHTML=html;
+    const target=box.querySelector('[data-new-control="'+key+'"]');
+    if(target.tagName==='WA-BUTTON') {
+     const render=deferred();innerRenders.push(render);target.updateComplete=render.promise;
+     const record={calls:0};superseded.push(record);const focus=target.focus.bind(target);
+     target.focus=opts=>{record.calls++;focus(opts);};
+    }
+   };
+   innerResults.push(run('keepFocus(document.querySelector("#focus-case section"),siblingPaint,{first:()=>document.querySelector(\'[data-new-control="'+key+'"]\')})'));
+   assert.equal(box.querySelector('[data-new-control="'+key+'"]')!==null,true,'nested '+index+' painted synchronously');
+  }
+  final.paint();
+ });
+ assert.ok(box.querySelector('[data-new-control="y"]'),'final DOM keeps the stale identity as a discriminating counterexample');
+ final.finish();await outer;
+ for(const render of innerRenders.reverse())render.resolve();await Promise.all(innerResults);await flush();
+ assert.ok(document.activeElement===final.target,firstTag+' sibling nested paints preserve latest z through the final outer replacement');
+ assert.equal(final.calls,1);assert.equal(final.target.focusOptions.preventScroll,true);
+ assert.equal(superseded.every(record=>record.calls===0),true,'superseded inner WA restorations never focus');
+}
 
 const cancellations=[
  ['user moves elsewhere',next=>{alternative.focus();F.dispatch('focusin',{target:alternative});}],
