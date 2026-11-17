@@ -27,6 +27,7 @@ func TestDesignDrafts(t *testing.T) {
 	t.Run("CrossChatUpdate", checkDesignDraftCrossChatUpdate)
 	t.Run("DependencyLists", checkDesignDraftDependencyLists)
 	t.Run("RelatedGoals", checkRelatedDrafts)
+	t.Run("RegisterClosesCards", checkRegisterClosesCards)
 }
 
 func checkDesignDraftDependencyLists(t *testing.T) {
@@ -62,6 +63,45 @@ func checkDesignDraftDependencyLists(t *testing.T) {
 				t.Fatalf("registered deps: %v; want work=%v and omitted review intact", deps, row.want)
 			}
 		})
+	}
+}
+
+func checkRegisterClosesCards(t *testing.T) {
+	s := newStore(t)
+	ctx, at := t.Context(), designAt()
+	chat, source, _ := registerChoiceSource(t, s)
+	otherChat, otherSource, _ := registerChoiceSource(t, s)
+	otherRun := fieldRun(t, s, "design_review", `{"goal":"another","revision":1,"review":{"verdict":"pass"}}`, false)
+	var untouched []int64
+	untouched = append(untouched, otherSource)
+	for _, row := range []struct {
+		kind, card string
+		run        int64
+	}{{"", choiceCard, 0}, {"review", registerChoiceCard, otherRun}} {
+		res, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,delivery,answer,accepts_choices,decision) VALUES(?,?,'other',?,?,'done','answer',1,?)`, chat, row.kind, timestamp(at), row.run, row.card)
+		designError(t, err, nil)
+		id, err := res.LastInsertId()
+		designError(t, err, nil)
+		untouched = append(untouched, id)
+	}
+	_, beforeOther := readDesignChat(t, s, otherChat)
+	_, err := s.RegisterReadyDesign(ctx, chat, "ready", 1, at.Add(time.Minute))
+	designError(t, err, nil)
+	turn, err := s.DesignTurn(ctx, source)
+	designError(t, err, nil)
+	if !turn.ChoiceClosedAt.Equal(at.Add(time.Minute)) {
+		t.Fatal("registration left its card open", turn)
+	}
+	for _, id := range untouched {
+		turn, err := s.DesignTurn(ctx, id)
+		designError(t, err, nil)
+		if !turn.ChoiceClosedAt.IsZero() {
+			t.Fatal("registration closed unrelated card", turn)
+		}
+	}
+	_, afterOther := readDesignChat(t, s, otherChat)
+	if !reflect.DeepEqual(beforeOther, afterOther) {
+		t.Fatal("registration changed other conversation")
 	}
 }
 

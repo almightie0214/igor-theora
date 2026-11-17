@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -24,6 +25,11 @@ func TestDesignDecisions(t *testing.T) {
 		{"DesignChoiceCloseFailure", checkDesignChoiceCloseFailure},
 		{"MessageClosesChoice", checkMessageClosesChoice},
 		{"MessageChoiceRollback", checkMessageChoiceRollback},
+		{"RegisterCardAnswer", checkRegisterCardAnswer},
+		{"RegisterCardNotReady", checkRegisterCardNotReady},
+		{"RegisterCardAuthority", checkRegisterCardAuthority},
+		{"RegisterCardAtomic", checkRegisterCardAtomic},
+		{"RegisterCardRecoveryPriority", checkRegisterCardRecoveryPriority},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -367,6 +373,191 @@ func checkDesignChoiceCloseFailure(t *testing.T) {
 	chat, turns := readDesignChat(t, s, d.ChatID)
 	if chat.PendingChoiceID != d.ID || !turns[0].ChoiceClosedAt.IsZero() {
 		t.Fatal("failed close changed state", chat, turns)
+	}
+}
+
+func checkRegisterCardAnswer(t *testing.T) {
+	for _, option := range []string{"go", "later"} {
+		for _, note := range []string{"", "초안에 반영할 글"} {
+			t.Run(option+"/"+note, func(t *testing.T) {
+				s := newStore(t)
+				ctx, at := t.Context(), designAt()
+				chat, source, _ := registerChoiceSource(t, s)
+				answers := []DesignAnswer{{OptionID: option, Text: note}}
+				input := DesignTurnInput{RequestID: "register-answer", AcceptsChoices: true}
+				d, err := s.AnswerDesignChoice(ctx, chat, source, answers, input, at)
+				designError(t, err, nil)
+				drafts, err := s.DesignDrafts(ctx, chat)
+				designError(t, err, nil)
+				var goals int
+				designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&goals), nil)
+				if (goals == 1) != (option == "go") || (drafts[0].GoalID == "ready") != (option == "go") {
+					t.Fatal("registration outcome", goals, drafts)
+				}
+				want := "등록하지 않았습니다. 초안 패널이나 알림의 등록 버튼으로 나중에 등록할 수 있습니다."
+				if option == "go" {
+					want = "Goal ready를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
+				}
+				assertRegisterAnswerDelivery(t, s, d, note, want)
+				again, err := s.AnswerDesignChoice(ctx, chat, source, answers, input, at)
+				designError(t, err, nil)
+				if !reflect.DeepEqual(again, d) {
+					t.Fatal("retry changed answer", again, d)
+				}
+				var count int
+				designError(t, s.db.QueryRow(`SELECT count(*) FROM design_turns WHERE source_turn_id=? AND kind='answer'`, source).Scan(&count), nil)
+				if count != 1 {
+					t.Fatal("duplicate answer", count)
+				}
+			})
+		}
+	}
+}
+
+func assertRegisterAnswerDelivery(t *testing.T, s *Store, d DesignDelivery, note, want string) {
+	t.Helper()
+	pending, err := s.PendingDesignTurns(t.Context())
+	designError(t, err, nil)
+	if note == "" {
+		if d.Delivery != "done" || d.RunID != 0 || !d.AnsweredAt.Equal(designAt()) || d.Answer != want || len(pending) != 0 {
+			t.Fatal("model-free answer", d, pending)
+		}
+	} else if d.Delivery != "ready" || d.Answer != "" || len(pending) != 1 || pending[0].ID != d.ID {
+		t.Fatal("noted answer must reach designer", d, pending)
+	}
+}
+
+func checkRegisterCardNotReady(t *testing.T) {
+	for _, mode := range []string{"changed", "registered", "registering", "later-pass"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := t.Context(), designAt()
+			chat, source, run := registerChoiceSource(t, s)
+			switch mode {
+			case "changed":
+				_, err := s.db.Exec(`UPDATE design_drafts SET revision=2 WHERE chat_id=?`, chat)
+				designError(t, err, nil)
+			case "registered":
+				_, err := s.db.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=?`, run, chat)
+				designError(t, err, nil)
+			case "registering":
+				_, err := s.db.Exec(`UPDATE design_chats SET registering_turn_id=? WHERE id=?`, source, chat)
+				designError(t, err, nil)
+			case "later-pass":
+				draftPass(t, s, chat, 1, "pass", "done", "")
+			}
+			before, turnsBefore := readDesignChat(t, s, chat)
+			draftsBefore, err := s.DesignDrafts(ctx, chat)
+			designError(t, err, nil)
+			_, err = s.AnswerDesignChoice(ctx, chat, source, []DesignAnswer{{OptionID: "go"}}, DesignTurnInput{RequestID: "refused"}, at)
+			designError(t, err, ErrDesignNotReady)
+			after, turnsAfter := readDesignChat(t, s, chat)
+			draftsAfter, err := s.DesignDrafts(ctx, chat)
+			designError(t, err, nil)
+			if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turnsAfter) || !reflect.DeepEqual(draftsBefore, draftsAfter) {
+				t.Fatal("refusal changed state", after, turnsAfter, draftsAfter)
+			}
+			var count int
+			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
+			if count != 0 {
+				t.Fatal("refused answer registered Goal")
+			}
+		})
+	}
+}
+
+func checkRegisterCardAuthority(t *testing.T) {
+	for _, recovery := range []bool{false, true} {
+		for _, row := range []struct {
+			kind, card       string
+			accepts, allowed bool
+		}{
+			{"review", registerChoiceCard, true, true},
+			{"review", choiceCard, true, false},
+			{"review", registerChoiceCard, false, false},
+			{"", registerChoiceCard, true, false},
+			{"revise", registerChoiceCard, true, false},
+			{"answer", registerChoiceCard, true, false},
+			{"", choiceCard, true, true},
+		} {
+			t.Run(fmt.Sprintf("recovery=%t/%s/accepts=%t/register=%t", recovery, row.kind, row.accepts, row.card == registerChoiceCard), func(t *testing.T) {
+				s := newStore(t)
+				ctx, at := t.Context(), designAt()
+				chat, turn := newDesignChat(t, s, "authority", at)
+				_, err := s.db.Exec(`UPDATE design_turns SET kind=?,accepts_choices=? WHERE id=?`, row.kind, row.accepts, turn)
+				designError(t, err, nil)
+				before, turnsBefore := readDesignChat(t, s, chat)
+				meta := DesignTurnMeta{Decision: json.RawMessage(row.card)}
+				if recovery {
+					err = s.FinishDesignReviewRegistration(ctx, chat, turn, 0, "PASS", meta, at)
+				} else {
+					err = s.AnswerDesignTurnThen(ctx, turn, 0, "answer", meta, at, nil)
+				}
+				allowed := row.allowed && (!recovery || row.kind == "review")
+				if allowed {
+					designError(t, err, nil)
+					after, turns := readDesignChat(t, s, chat)
+					if after.PendingChoiceID != turn || string(turns[0].Decision) != row.card {
+						t.Fatal("allowed decision not published", after, turns)
+					}
+				} else {
+					if err == nil {
+						t.Fatal("published unauthorized decision")
+					}
+					after, turns := readDesignChat(t, s, chat)
+					if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+						t.Fatal("unauthorized write changed turn", after, turns)
+					}
+				}
+			})
+		}
+	}
+}
+
+func checkRegisterCardRecoveryPriority(t *testing.T) {
+	for _, mode := range []string{"normal", "stopped", "waiting"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := t.Context(), designAt()
+			chat, source, run := registerChoiceSource(t, s)
+			_, err := s.db.Exec(`UPDATE design_turns SET answer=NULL,decision=NULL,delivery='running' WHERE id=?`, source)
+			designError(t, err, nil)
+			if mode == "stopped" {
+				designError(t, s.StopDesignTurn(ctx, chat, source, at), nil)
+			}
+			if mode == "waiting" {
+				_, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "new direction", Mode: "queue", RequestID: "waiting"}, at)
+				designError(t, err, nil)
+			}
+			meta := DesignTurnMeta{Decision: json.RawMessage(registerChoiceCard), Notice: "ready"}
+			designError(t, s.FinishDesignReviewRegistration(ctx, chat, source, run, "PASS", meta, at), nil)
+			c, turns := readDesignChat(t, s, chat)
+			review := turns[1]
+			if review.ID != source || review.Answer != "PASS" || review.Notice != "ready" || review.Error != "" || (c.PendingChoiceID == source) != (mode == "normal") || (review.Decision != nil) != (mode == "normal") {
+				t.Fatal("recovery ignored input priority", c, turns)
+			}
+		})
+	}
+}
+
+func checkRegisterCardAtomic(t *testing.T) {
+	s := newStore(t)
+	ctx, at := t.Context(), designAt()
+	chat, source, _ := registerChoiceSource(t, s)
+	_, err := s.db.Exec(`CREATE TRIGGER reject_card_answer BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'card answer failed'); END`)
+	designError(t, err, nil)
+	before, turnsBefore := readDesignChat(t, s, chat)
+	_, err = s.AnswerDesignChoice(ctx, chat, source, []DesignAnswer{{OptionID: "go"}}, DesignTurnInput{RequestID: "atomic"}, at)
+	if err == nil || !strings.Contains(err.Error(), "card answer failed") {
+		t.Fatal("expected answer failure", err)
+	}
+	after, turnsAfter := readDesignChat(t, s, chat)
+	drafts, err := s.DesignDrafts(ctx, chat)
+	designError(t, err, nil)
+	var count int
+	designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turnsAfter) || drafts[0].GoalID != "" || count != 0 {
+		t.Fatal("partial card registration", after, turnsAfter, drafts, count)
 	}
 }
 

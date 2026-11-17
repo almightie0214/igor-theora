@@ -57,5 +57,10 @@
   "등록 결과를 확인하지 못했습니다. Goal 목록을 확인하고 필요하면 새 제안을 요청하세요. 자동으로 다시 등록하지 않습니다.": "Could not confirm the registration result. Check the Goal list and request a new proposal if needed. Registration will not be retried automatically.",
   "후속 메시지의 출처를 확인하지 못해 대기합니다. 이전 대화를 확인하고 새 요청을 보내 주세요.": "Waiting because the source of the follow-up message could not be confirmed. Check the earlier conversation and send a new request.",
   "사용자가 생성을 정지했습니다.": "The user stopped generation.",
-  "Goal 등록을 처리하고 있습니다.": "Goal registration is in progress."
+  "Goal 등록을 처리하고 있습니다.": "Goal registration is in progress.",
+  "등록": "Register",
+  "아직": "Not yet",
+  "Goal %s를 등록할까요?": "Register Goal %s?",
+  "r%d 검토를 통과했습니다.": "Revision r%d passed review.",
+  "등록하지 않았습니다. 초안 패널이나 알림의 등록 버튼으로 나중에 등록할 수 있습니다.": "Not registered. You can register later using the Register button in the draft panel or notifications."
 }

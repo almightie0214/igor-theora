@@ -50,6 +50,21 @@ func queueInput(request string) DesignTurnInput {
 		AcceptsChoices: true, Attachments: []DesignAttachment{{Name: "notes", Mime: "text/plain", Data: []byte("original")}}}
 }
 
+const registerChoiceCard = `{"kind":"register","questions":[{"title":"Goal ready를 등록할까요?","options":[{"id":"go","label":"등록"},{"id":"later","label":"아직"}],"recommended":"go"}]}`
+
+func registerChoiceSource(t *testing.T, s *Store) (int64, int64, int64) {
+	t.Helper()
+	ctx, at := t.Context(), designAt()
+	chat := readyDraft(t, s)
+	run := fieldRun(t, s, "design_review", `{"goal":"ready","revision":1,"review":{"verdict":"pass"}}`, false)
+	res, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,delivery,accepts_choices) VALUES(?,'review','review',?,?,'running',1)`, chat, timestamp(at), run)
+	designError(t, err, nil)
+	turn, err := res.LastInsertId()
+	designError(t, err, nil)
+	designError(t, s.AnswerDesignTurnThen(ctx, turn, run, "PASS", DesignTurnMeta{Decision: json.RawMessage(registerChoiceCard), Notice: "ready"}, at, nil), nil)
+	return chat, turn, run
+}
+
 func queueCounts(t *testing.T, s *Store, chats, turns, files int) {
 	for table, want := range map[string]int{"design_chats": chats, "design_turns": turns, "design_attachments": files} {
 		var got int

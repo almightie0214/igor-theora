@@ -111,6 +111,9 @@ func assistantChoiceRequest(turn store.DesignTurn, raw json.RawMessage) (string,
 			fmt.Fprintf(&out, "덧붙인 글: %s\n", answer.Text)
 		}
 	}
+	if choice.Kind == "register" && answers[0].OptionID == "go" {
+		out.WriteString("\n이 답으로 Goal을 이미 등록했다. 다시 등록하지 않는다.\n")
+	}
 	fmt.Fprintf(&out, "\n# 사용자 답\n%s", turn.Text)
 	return out.String(), nil
 }

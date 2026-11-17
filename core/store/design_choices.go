@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 var (
@@ -108,8 +110,8 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	var raw string
-	err = tx.QueryRowContext(ctx, `SELECT q.decision FROM design_turns q WHERE q.id=? AND q.chat_id=? AND q.answer IS NOT NULL AND q.error='' AND `+designChoicePending, source, chat).Scan(&raw)
+	var raw, kind string
+	err = tx.QueryRowContext(ctx, `SELECT q.decision,COALESCE(json_extract(q.decision,'$.kind'),'') FROM design_turns q WHERE q.id=? AND q.chat_id=? AND q.answer IS NOT NULL AND q.error='' AND `+designChoicePending, source, chat).Scan(&raw, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrDesignChoiceStale
 	}
@@ -120,22 +122,70 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	input.Model, err = designInputSnapshot(ctx, tx, c, input)
-	if err != nil {
-		return d, err
+	var final string
+	if kind == "register" {
+		final, err = answerDesignRegister(ctx, tx, chat, source, answers, at)
+		if err != nil {
+			return d, err
+		}
 	}
-	id, err := insertDesignChoice(ctx, tx, chat, source, text, hash, answers, input, at)
-	if err != nil {
-		return d, err
-	}
-	if err = finishDesignChoice(ctx, tx, c, source, id, input.Model, answers, at); err != nil {
-		return d, err
-	}
-	d, err = designDelivery(ctx, tx, id)
+	d, err = writeDesignChoiceAnswer(ctx, tx, c, source, text, hash, final, answers, input, at)
 	if err != nil {
 		return d, err
 	}
 	return d, tx.Commit()
+}
+
+func writeDesignChoiceAnswer(ctx context.Context, tx *sql.Tx, c DesignChat, source int64, text, hash, final string, answers []DesignAnswer, input DesignTurnInput, at time.Time) (DesignDelivery, error) {
+	var d DesignDelivery
+	var err error
+	input.Model, err = designInputSnapshot(ctx, tx, c, input)
+	if err != nil {
+		return d, err
+	}
+	id, err := insertDesignChoice(ctx, tx, c.ID, source, text, hash, answers, input, at)
+	if err != nil {
+		return d, err
+	}
+	if final != "" && answers[0].Text == "" {
+		if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answered_at=?,answer=? WHERE id=?`, timestamp(at), final, id); err != nil {
+			return d, err
+		}
+	}
+	if err = finishDesignChoice(ctx, tx, c, source, id, input.Model, answers, at); err != nil {
+		return d, err
+	}
+	return designDelivery(ctx, tx, id)
+}
+
+// Registration authority comes from the review run, never from card text.
+func answerDesignRegister(ctx context.Context, tx *sql.Tx, chat, source int64, answers []DesignAnswer, at time.Time) (string, error) {
+	if len(answers) != 1 {
+		return "", ErrDesignNotReady
+	}
+	if answers[0].OptionID == "later" {
+		return lang.Text(lang.Current(), "등록하지 않았습니다. 초안 패널이나 알림의 등록 버튼으로 나중에 등록할 수 있습니다."), nil
+	}
+	if answers[0].OptionID != "go" {
+		return "", ErrDesignNotReady
+	}
+	var goal string
+	var revision, run int64
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(r.result,'$.goal'),''),COALESCE(json_extract(r.result,'$.revision'),0),r.id FROM design_turns t JOIN runs r ON r.id=t.run_id WHERE t.id=? AND t.chat_id=? AND t.kind='review' AND r.stage='design_review'`, source, chat).Scan(&goal, &revision, &run)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrDesignNotReady
+	}
+	if err != nil {
+		return "", err
+	}
+	if goal == "" || revision <= 0 {
+		return "", ErrDesignNotReady
+	}
+	_, notice, err := registerReadyDesign(ctx, tx, chat, goal, revision, run, at)
+	if errors.Is(err, ErrDesignDraftChanged) || errors.Is(err, ErrDesignAlreadyRegistered) {
+		err = ErrDesignNotReady
+	}
+	return notice, err
 }
 
 func (s *Store) CloseDesignChoice(ctx context.Context, chat, source int64, at time.Time) (err error) {

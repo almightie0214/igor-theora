@@ -77,38 +77,53 @@ func (s *Store) RegisterReadyDesign(ctx context.Context, chat int64, goal string
 	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
 		return nil, err
 	}
-	var current int64
-	var body string
-	if err = tx.QueryRowContext(ctx, `SELECT revision,body FROM design_drafts WHERE chat_id=? AND id=?`, chat, goal).Scan(&current, &body); errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrDesignNotReady
-	}
+	card, _, err = registerReadyDesign(ctx, tx, chat, goal, revision, 0, at)
 	if err != nil {
 		return nil, err
 	}
+	return card, tx.Commit()
+}
+
+// passRun binds a card answer to its source review, not a later PASS.
+func registerReadyDesign(ctx context.Context, tx *sql.Tx, chat int64, goal string, revision, passRun int64, at time.Time) ([]byte, string, error) {
+	var current int64
+	var body string
+	err := tx.QueryRowContext(ctx, `SELECT revision,body FROM design_drafts WHERE chat_id=? AND id=?`, chat, goal).Scan(&current, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", ErrDesignNotReady
+	}
+	if err != nil {
+		return nil, "", err
+	}
 	if current != revision {
-		return nil, ErrDesignDraftChanged
+		return nil, "", ErrDesignDraftChanged
 	}
 	ready, err := designReady(ctx, tx, `c.id=? AND d.id=?`, chat, goal)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var registering bool
 	if err = tx.QueryRowContext(ctx, `SELECT registering_turn_id IS NOT NULL FROM design_chats WHERE id=?`, chat).Scan(&registering); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if len(ready) == 0 || registering {
-		return nil, ErrDesignNotReady
+		return nil, "", ErrDesignNotReady
+	}
+	if passRun != 0 && passRun != ready[0].PassRun {
+		return nil, "", ErrDesignNotReady
 	}
 	started, err := registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, goal, at)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	notice := "Goal %s를 등록했습니다. [Goal 확인](/projects)."
 	if started {
 		notice = "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, fmt.Sprintf(lang.Text(lang.Current(), notice), goal), chat, ready[0].PassRun); err != nil {
-		return nil, err
+	notice = fmt.Sprintf(lang.Text(lang.Current(), notice), goal)
+	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET notice=? WHERE chat_id=? AND kind='review' AND run_id=?`, notice, chat, ready[0].PassRun); err != nil {
+		return nil, "", err
 	}
-	return []byte(body), tx.Commit()
+	_, err = tx.ExecContext(ctx, `UPDATE design_turns AS q SET choice_closed_at=? WHERE q.chat_id=? AND json_extract(q.decision,'$.kind')='register' AND `+designChoicePending+` AND EXISTS(SELECT 1 FROM runs r WHERE r.id=q.run_id AND r.stage='design_review' AND json_extract(r.result,'$.goal')=?)`, timestamp(at), chat, goal)
+	return []byte(body), notice, err
 }

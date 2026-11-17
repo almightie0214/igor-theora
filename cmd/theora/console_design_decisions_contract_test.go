@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -42,6 +43,66 @@ func caseConsoleDesignDecision(t *testing.T) {
 	})
 }
 
+func testConsoleDesignRegisterCard(t *testing.T) {
+	for _, scenario := range []string{"register", "missing gate", "not ready"} {
+		t.Run(scenario, func(t *testing.T) {
+			testHome(t)
+			dir, s, _, h := writeConsole(t)
+			card := []byte(`{"kind":"register","questions":[{"title":"Goal g를 등록할까요?","options":[{"id":"go","label":"등록"},{"id":"later","label":"아직"}],"recommended":"go"}]}`)
+			chat := consoleReadyDesignDecision(t, s, card)
+			state, _ := designDecisionChat(t, s, chat)
+			source := state.PendingChoiceID
+			if source == 0 {
+				t.Fatal("review did not leave a pending card", state)
+			}
+			inbox := consoleInboxOf(t, s, dir)
+			if len(inbox) != 1 || inbox[0]["kind"] != "design_ready" {
+				t.Fatal("ready fixture", inbox)
+			}
+			code, message := 200, ""
+			switch scenario {
+			case "missing gate":
+				writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["theora-missing-gate-cmd"]]}`)
+				code, message = 400, "theora-missing-gate-cmd"
+			case "not ready":
+				compareSQL(t, compareDB(t, dir), `UPDATE design_drafts SET revision=revision+1 WHERE chat_id=? AND id='g'`, chat)
+				code, message = 409, "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요."
+			}
+			before, turnsBefore := designDecisionChat(t, s, chat)
+			body := fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"request_id":"register-card","accepts_choices":true,"answers":[{"option_id":"go"}]}`, chat, source)
+			designStatus(t, consolePost(h, "/design/choice/answer", body), code, message)
+			if code != 200 {
+				consoleRegisterCardRefused(t, s, before, turnsBefore)
+				if scenario == "missing gate" {
+					designOK(t, os.Remove(filepath.Join(dir, "theora.gate.json")))
+					designStatus(t, consolePost(h, "/design/choice/answer", body), 200, "")
+					assertDesignGoal(t, s, issueSpec)
+				}
+				return
+			}
+			assertDesignGoal(t, s, issueSpec)
+			if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
+				t.Fatal("registered design remains in inbox", inbox)
+			}
+			state, turns := designDecisionChat(t, s, chat)
+			if state.Pending || state.PendingChoiceID != 0 || len(turns) != len(turnsBefore)+1 || !turns[len(turns)-1].Complete() || turns[len(turns)-1].RunID != 0 {
+				t.Fatal("registration reply requires a model turn", state, turns)
+			}
+		})
+	}
+}
+
+func consoleRegisterCardRefused(t *testing.T, s *store.Store, before store.DesignChat, turnsBefore []store.DesignTurn) {
+	t.Helper()
+	after, turnsAfter := designDecisionChat(t, s, before.ID)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turnsAfter) || after.PendingChoiceID != before.PendingChoiceID {
+		t.Fatal("refusal changed pending card", after, turnsAfter)
+	}
+	if _, err := s.Goal(t.Context(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
+		t.Fatal("refusal registered Goal", err)
+	}
+}
+
 func designDecisionChat(t *testing.T, s *store.Store, chat int64) (store.DesignChat, []store.DesignTurn) {
 	c, turns, err := s.DesignChat(context.Background(), chat)
 	if err != nil {
@@ -68,8 +129,12 @@ func designOldDecision(t *testing.T, dir string, s *store.Store, chat int64) {
 }
 
 func designProposed(t *testing.T, s *store.Store, card, action, state string) int64 {
+	return designProposedInput(t, s, card, action, state, false)
+}
+
+func designProposedInput(t *testing.T, s *store.Store, card, action, state string, acceptsChoices bool) int64 {
 	ctx, at := context.Background(), time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
-	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "proposal request", Attachments: []store.DesignAttachment{{Name: "notes.txt", Mime: "text/plain", Data: []byte("keep these notes")}}}, at)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "proposal request", AcceptsChoices: acceptsChoices, Attachments: []store.DesignAttachment{{Name: "notes.txt", Mime: "text/plain", Data: []byte("keep these notes")}}}, at)
 	if err != nil {
 		t.Fatal(err)
 	}

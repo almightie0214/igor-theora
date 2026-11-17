@@ -403,12 +403,8 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 		return nil, 409, errors.New(lang.Text(language, "설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요"))
 	case errors.Is(err, store.ErrDesignProposalAbsent):
 		return nil, 409, errors.New(lang.Text(language, "최신 답에 확인할 제안이 없습니다. 새 제안을 요청하세요"))
-	case errors.Is(err, store.ErrDesignDraftChanged):
-		c, _, readErr := s.DesignChat(ctx, chat)
-		if readErr != nil {
-			return nil, 500, readErr
-		}
-		return nil, 409, fmt.Errorf(lang.Text(language, "초안이 바뀌었습니다 (r%d). 다시 확인하세요"), c.Revision)
+	case errors.Is(err, store.ErrDesignNotReady), errors.Is(err, store.ErrDesignDraftChanged), errors.Is(err, store.ErrDesignAlreadyRegistered):
+		return nil, 409, errors.New(lang.Text(language, "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요."))
 	default:
 		return nil, 500, err
 	}

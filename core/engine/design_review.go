@@ -348,6 +348,7 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 			return err
 		}
 		meta.Notice = designReadyNotice(value.Revision)
+		meta.Decision = designRegisterCard(turn, value)
 		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now())
 	}
 	answer := ""
@@ -471,6 +472,24 @@ func (e *Engine) designPassAnswer(ctx context.Context, turn store.DesignTurn, va
 	return fmt.Sprintf("설계 검토 r%d: PASS. %s\n\n%s", value.Revision, value.Review.Summary, designReviewTable(rounds)), nil
 }
 
+func designRegisterCard(turn store.DesignTurn, value *designReviewResult) json.RawMessage {
+	if !turn.AcceptsChoices || value.action != "review" || value.Review == nil || value.Review.Verdict != "pass" {
+		return nil
+	}
+	code := lang.Current()
+	card := agent.DesignChoice{Kind: "register", Questions: []agent.DesignQuestion{{
+		Title:       fmt.Sprintf(lang.Text(code, "Goal %s를 등록할까요?"), value.Goal),
+		Description: fmt.Sprintf(lang.Text(code, "r%d 검토를 통과했습니다."), value.Revision),
+		Options: []agent.DesignChoiceOption{
+			{ID: "go", Label: lang.Text(code, "등록")},
+			{ID: "later", Label: lang.Text(code, "아직")},
+		},
+		Recommended: "go",
+	}}}
+	data, _ := json.Marshal(card)
+	return data
+}
+
 func designReadyNotice(revision int64) string {
 	return fmt.Sprintf(lang.Text(lang.Current(), "r%d은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다."), revision)
 }
@@ -537,6 +556,7 @@ func (e *Engine) resetDesignRegistration(ctx context.Context, chat store.DesignC
 		return err
 	}
 	if value.action == "review" {
+		meta.Decision = designRegisterCard(turn, &value)
 		meta.Notice = designReadyNotice(value.Revision)
 		return e.deps.Store.FinishDesignReviewRegistration(ctx, chat.ID, turn.ID, turn.RunID, answer, meta, e.deps.Clock.Now())
 	}

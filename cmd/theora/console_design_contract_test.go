@@ -62,6 +62,7 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 	testHome(t)
 	t.Run("ready registration", testConsoleDesignReadyRegistration)
 	t.Run("registration input", testConsoleDesignRegisterInput)
+	t.Run("register card", testConsoleDesignRegisterCard)
 	t.Run("in progress", func(t *testing.T) {
 		_, s, _, h := writeConsole(t)
 		chat := designProposed(t, s, issueSpec, "register", "answered")
@@ -186,8 +187,12 @@ func testConsoleDesignRegisterInput(t *testing.T) {
 }
 
 func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
+	return consoleReadyDesignDecision(t, s, nil)
+}
+
+func consoleReadyDesignDecision(t *testing.T, s *store.Store, decision json.RawMessage) int64 {
 	ctx, at := context.Background(), time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
-	chat := designProposed(t, s, issueSpec, "review", "pending")
+	chat := designProposedInput(t, s, issueSpec, "review", "pending", decision != nil)
 	_, turns := designDecisionChat(t, s, chat)
 	source := turns[0]
 	designOK(t, s.AnswerDesignTurnThen(ctx, source.ID, source.RunID, "review", store.DesignTurnMeta{}, at, &store.DesignTurnNext{Kind: "review", Text: "review g"}))
@@ -201,7 +206,7 @@ func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
 	_, err = s.ClaimDesignQueue(ctx, chat, pending[0].ID, 0, run, at)
 	designOK(t, err)
 	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"goal":"g","review":{"verdict":"pass","summary":"ready"}}`, at))
-	designOK(t, s.AnswerDesignTurn(ctx, pending[0].ID, run, "PASS", store.DesignTurnMeta{}, at))
+	designOK(t, s.AnswerDesignTurn(ctx, pending[0].ID, run, "PASS", store.DesignTurnMeta{Decision: decision}, at))
 	return chat
 }
 

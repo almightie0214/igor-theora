@@ -79,15 +79,9 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	if !continuing {
 		out.WriteString("\n# Turn\n")
 	}
-	folders := "없음"
-	if len(chat.Folders) > 0 {
-		folders = strings.Join(chat.Folders, ", ")
+	if err := e.writeDesignMessage(ctx, &out, chat, turn, spec, name, continuing); err != nil {
+		return "", nil, err
 	}
-	base := e.designBase(ctx)
-	if continuing {
-		base += designReadNotice(ctx, spec)
-	}
-	writeDesignTurn(&out, e.deps.Clock.Now(), name, chat.Mode, folders, spec.Assistant.MemoryDir, e.deps.ProjectPath, turn.Text, base)
 	rest := utf8.RuneCountInString(out.String() + designAttachments(files, nil, true) + designFinish)
 	included := designIncluded(files, designTextBudget(spec.ContextTokens, rest), max(0, spec.ContextTokens*27/25-rest))
 	out.WriteString(designAttachments(files, included, false))
@@ -127,6 +121,23 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		chain.Turns = append(chain.Turns, row.ID)
 	}
 	chain.Turns = append(chain.Turns, current)
+	return nil
+}
+
+func (e *Engine) writeDesignMessage(ctx context.Context, out *strings.Builder, chat store.DesignChat, turn store.DesignTurn, spec agent.Spec, name string, continuing bool) error {
+	folders := "없음"
+	if len(chat.Folders) > 0 {
+		folders = strings.Join(chat.Folders, ", ")
+	}
+	base := e.designBase(ctx)
+	if continuing {
+		base += designReadNotice(ctx, spec)
+	}
+	message, err := e.assistantRequest(ctx, turn)
+	if err != nil {
+		return err
+	}
+	writeDesignTurn(out, e.deps.Clock.Now(), name, chat.Mode, folders, spec.Assistant.MemoryDir, e.deps.ProjectPath, message, base)
 	return nil
 }
 

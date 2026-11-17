@@ -26,6 +26,7 @@ func caseAssistantTurn(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { assistantAskLifetime(t, mode) })
 	}
 	t.Run("conversation", assistantTurnConversation)
+	t.Run("register card", caseAssistantRegisterCard)
 	for _, mode := range []string{"chat judge", "local judge", "judge error"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkAssistantJudgeUnavailable(t, mode) }))
 	}

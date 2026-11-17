@@ -360,7 +360,10 @@ func bubbleCaseDesignReviewLateReply(t *testing.T) {
 const reviewDraftText = "# 結果\n保存した設計の原文\n"
 
 func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.DraftAction, related ...string) store.DesignTurn {
-	request := queueDesign(t, f, chat, "登録してください")
+	return queueDesignReviewInput(t, f, queueDesign(t, f, chat, "登録してください"), proposal, related...)
+}
+
+func queueDesignReviewInput(t *testing.T, f *fixture, request store.DesignTurn, proposal *agent.DraftAction, related ...string) store.DesignTurn {
 	card := draftGoal("draft")
 	card["design"] = reviewDraftText
 	if related != nil {

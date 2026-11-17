@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -115,10 +116,18 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, in.Chat, prior, err, target)
 	}
-	if code, err := designChoiceAnswers(ctx, s, in.Chat, in.Source, answers); err != nil {
+	card, code, err := designChoiceAnswers(ctx, s, in.Chat, in.Source, answers)
+	if err != nil {
 		return nil, code, err
 	}
-	var code int
+	if card.Kind == "register" && len(answers) == 1 && answers[0].OptionID == "go" {
+		if err := engine.CheckGateRunnable(target.Path); err != nil {
+			if errors.Is(err, engine.ErrGateUnrunnable) {
+				return nil, 400, err
+			}
+			return nil, 500, err
+		}
+	}
 	input.Model, code, err = c.designInputModel(ctx, in.Model, s, in.Chat)
 	if err != nil {
 		return nil, code, err
@@ -129,6 +138,7 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 
 // Pre-admission read of the stored card; the store repeats the same rules under writer authority.
 type designAnswerCard struct {
+	Kind      string `json:"kind"`
 	Questions []struct {
 		Options []struct {
 			ID string `json:"id"`
@@ -136,28 +146,29 @@ type designAnswerCard struct {
 	} `json:"questions"`
 }
 
-func designChoiceAnswers(ctx context.Context, s *store.Store, chat, source int64, answers []store.DesignAnswer) (int, error) {
+func designChoiceAnswers(ctx context.Context, s *store.Store, chat, source int64, answers []store.DesignAnswer) (designAnswerCard, int, error) {
+	var card designAnswerCard
 	state, turns, err := s.DesignChat(ctx, chat)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 404, err
+		return card, 404, err
 	}
 	if err != nil {
-		return 500, err
+		return card, 500, err
 	}
 	if state.PendingChoiceID != source {
-		return 409, store.ErrDesignChoiceStale
+		return card, 409, store.ErrDesignChoiceStale
 	}
 	for _, turn := range turns {
 		if turn.ID != source || len(turn.Decision) == 0 {
 			continue
 		}
-		var card designAnswerCard
 		if err := json.Unmarshal(turn.Decision, &card); err != nil {
-			return 500, err
+			return card, 500, err
 		}
-		return designAnswersValid(card, answers)
+		code, err := designAnswersValid(card, answers)
+		return card, code, err
 	}
-	return 409, store.ErrDesignChoiceStale
+	return card, 409, store.ErrDesignChoiceStale
 }
 
 func designAnswersValid(card designAnswerCard, answers []store.DesignAnswer) (int, error) {
