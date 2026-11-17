@@ -318,9 +318,16 @@ try {
   assert(color(inner,'color')===rgb(color(button,'--on-accent')),theme+' foreground');
   assert(color(button,'--wa-color-surface-default')===color(button,'--bg'),theme+' surface');
  }
+ document.documentElement.dataset.theme='light';document.documentElement.dataset.scheme='light';
  const card=document.createElement('div');card.dataset.theme='light';card.dataset.scheme='light';card.style.setProperty('--accent-fill','#123456');card.style.setProperty('--bg','#fedcba');card.append(button);document.body.append(card);
  assert(color(inner,'background-color')==='rgb(18, 52, 86)','custom boundary brand color');
  assert(color(button,'--wa-color-surface-default')==='#fedcba','custom boundary surface');
+ card.style.setProperty('--accent-ring','#ff0000');
+ assert(rgb(color(document.documentElement,'--accent-ring'))!=='rgb(255, 0, 0)','focus fixture needs a different parent color');
+ button.focus();assert(inner.matches(':focus-visible'),'keyboard focus must activate the real shadow button outline');
+ assert(color(inner,'outline-color')==='rgb(255, 0, 0)','nested theme focus outline: '+color(inner,'outline-color'));
+ card.style.setProperty('--accent-ring','#00ff00');
+ assert(color(inner,'outline-color')==='rgb(0, 255, 0)','live nested theme focus outline: '+color(inner,'outline-color'));
  card.style.setProperty('--accent-fill','#654321');color(inner,'background-color');for(const animation of inner.getAnimations())animation.finish();assert(color(inner,'background-color')==='rgb(101, 67, 33)','live custom edit: '+color(inner,'background-color'));
  button.loading=true;await button.updateComplete;
  const spinner=button.shadowRoot.querySelector('wa-spinner');await spinner.updateComplete;
