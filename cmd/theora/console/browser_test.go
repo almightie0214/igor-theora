@@ -293,7 +293,7 @@ func TestConsoleWebAwesome(t *testing.T) {
 			t.Fatalf("browser reduced=%t: %v\n%.500s", reduced, err, result)
 		}
 	}
-	runConsoleStateInteractions(t, browser, server.URL)
+	runConsoleStateInteractions(t, browser, server.URL, consoleWebAwesomeStates)
 	mu.Lock()
 	defer mu.Unlock()
 	for _, name := range []string{"/static/wa.js", "/static/webawesome/3.14.0/components/button/button.js"} {
@@ -321,7 +321,7 @@ func consoleBrowserExecutable() string {
 	return ""
 }
 
-func runConsoleStateInteractions(t *testing.T, browser, address string) {
+func runConsoleStateInteractions(t *testing.T, browser, address, source string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), browser, "--headless=new", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir="+t.TempDir(), "about:blank")
 	stderr, err := cmd.StderrPipe()
@@ -343,18 +343,18 @@ func runConsoleStateInteractions(t *testing.T, browser, address string) {
 	if endpoint == "" {
 		t.Fatalf("no DevTools endpoint: %v", scanner.Err())
 	}
-	script := filepath.Join(t.TempDir(), "shell-states.mjs")
-	writeTestFile(t, script, consoleWebAwesomeStates)
+	script := filepath.Join(t.TempDir(), "interactions.mjs")
+	writeTestFile(t, script, source)
 	output, err := exec.CommandContext(t.Context(), "node", script, endpoint, address).CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
-		t.Fatalf("Web Awesome pointer states: %v", err)
+		t.Fatalf("Web Awesome browser interactions: %v", err)
 	}
 }
 
 // Node's built-in WebSocket transports CDP; no Web Awesome internals or fake
 // pseudo-classes are used. Chrome receives real mouse move/down/up commands.
-const consoleWebAwesomeStates = shellBrowserInteractions + `
+const consoleBrowserCDP = `
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 const ws=new WebSocket(process.argv[2]);await once(ws,'open');
@@ -370,6 +370,9 @@ const evaluate=async expression=>{
  const reply=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
  assert.ok(!reply.exceptionDetails,JSON.stringify(reply.exceptionDetails));return reply.result.value;
 };
+`
+
+const consoleWebAwesomeStates = shellBrowserInteractions + consoleBrowserCDP + `
 try {
  const target=await call('Target.createTarget',{url:'about:blank'});
  session=(await call('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;

@@ -31,15 +31,92 @@ function focusTargets(box,{path,firstClass,ordinals}) {
  }
  return [target,...ancestors];
 }
-function focusReady(node) {
- if(!node?.isConnected || node.closest('[hidden]'))return false;
- if(!node.hasAttribute('tabindex') && !node.matches('a[href],button,wa-button,input,wa-input,select,wa-select,textarea,wa-textarea,summary'))return false;
- return !node.matches('button,wa-button,input,wa-input,select,wa-select,textarea,wa-textarea,fieldset') || !node.disabled && !node.hasAttribute('disabled') && !node.closest('fieldset[disabled]');
+// Identity selection must not measure an unregistered or not-yet-rendered WA host.
+function focusCandidate(node) {
+ if(!node?.isConnected || node.closest('[hidden],[inert]') || node.disabled || node.hasAttribute('disabled'))return false;
+ if(!node.hasAttribute('tabindex') && !node.matches('a[href],button,wa-button,input,wa-input,select,wa-select,textarea,wa-textarea,wa-tab,summary'))return false;
+ return !node.matches('button,wa-button,input,wa-input,select,wa-select,textarea,wa-textarea') || !node.closest('fieldset[disabled]');
 }
-function keepFocus(box,paint,{first,others=[]}={}) {
- const active=document.activeElement, saved=active && active!==box && box.contains(active)?focusPath(box,active):null;
- paint();
- if(!saved || box.closest('[hidden]'))return;
+function focusReady(node) {
+ return focusCandidate(node) && node.checkVisibility({visibilityProperty:true});
+}
+function focusActive() {
+ let node=document.activeElement;
+ while(node?.shadowRoot?.activeElement)node=node.shadowRoot.activeElement;
+ return node;
+}
+function focusConcealed(node) {
+ for(let parent=node;parent;parent=parent.parentElement) {
+  const style=getComputedStyle(parent);
+  if(style.display==='none' || ['hidden','collapse'].includes(style.visibility))return true;
+ }
+ return false;
+}
+let focusPending=null;
+function restoreFocus(intent,{first,others=[]}) {
+ const {box,saved}=intent;
  const candidates=[first?.(),...focusTargets(box,saved),...others.map(other=>typeof other==='function'?other():document.querySelector(other))];
- candidates.find(focusReady)?.focus({preventScroll:true});
+ const target=candidates.find(node=>focusCandidate(node) && (node.tagName.startsWith('WA-') || focusReady(node)));
+ if(!target || document.hidden || box.closest('[hidden],[inert]')){intent.cancel();return;}
+ intent.target=target;
+ // A nested paint can choose a newer identity. Preserve it if an enclosing paint
+ // subsequently replaces that subtree again, rather than resurrecting its old key.
+ for(let parent=intent.parent;parent;parent=parent.parent)if(parent.box.contains(target)) {
+  parent.saved=focusPath(parent.box,target);parent.options={others:parent.options.others};parent.nested=intent;
+ }
+ if(!target.tagName.startsWith('WA-')){intent.cancel();target.focus({preventScroll:true});intent.restored=true;return;}
+ const baseline=focusActive(),controller=new AbortController();
+ const observer=new MutationObserver(records=>{
+  const concealed=records.some(record=>record.type==='attributes' && record.target.contains(target)) && focusConcealed(target);
+  if(!intent.valid() || concealed)intent.cancel();
+ });
+ const cancel=intent.cancel;
+ intent.cancel=()=>{observer.disconnect();controller.abort();cancel();};
+ intent.valid=()=>focusPending===intent && !document.hidden && box.isConnected && focusCandidate(target) && focusActive()===baseline;
+ const listen=(root,type,handler)=>root.addEventListener(type,handler,{capture:true,signal:controller.signal});
+ listen(document,'focusin',intent.cancel);listen(document,'focusout',intent.cancel);
+ listen(window,'blur',intent.cancel);
+ listen(document,'visibilitychange',()=>{if(document.hidden)intent.cancel();});
+ const watch={subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','disabled','class','style']};
+ observer.observe(document.body,watch);observer.observe(document.documentElement,{attributes:true,attributeFilter:watch.attributeFilter});
+ const result=(async()=>{
+  await customElements.whenDefined(target.tagName.toLowerCase());
+  if(!intent.valid())return;
+  await target.updateComplete;
+  if(!intent.valid())return;
+  // Some WA controls focus their host (e.g. wa-tab); only their public focus()
+  // contract is used. A shadowRoot alone says nothing about render readiness.
+  if(!focusReady(target)){intent.cancel();return;}
+  intent.cancel();target.focus({preventScroll:true});intent.restored=true;
+ })().finally(()=>intent.cancel());
+ result.catch(fail);
+ return result;
+}
+function keepFocus(box,paint,options={}) {
+ const previous=focusPending,active=document.activeElement;
+ let source=active && active!==box && box.contains(active)?active:null;
+ if(!source && previous?.valid()) {
+  const pending=previous.painting?focusTargets(previous.box,previous.saved).find(focusCandidate):previous.target;
+  if(pending && pending!==box && box.contains(pending))source=pending;
+ }
+ const saved=source?focusPath(box,source):null,before=focusActive();
+ const intent=saved?{box,saved,target:source,options,parent:previous?.painting?previous:null,painting:true}:null;
+ if(intent) {
+  previous?.cancel();focusPending=intent;
+  intent.cancel=()=>{if(focusPending===intent)focusPending=null;};
+  intent.valid=()=>focusPending===intent;
+ }
+ try {paint();}catch(error){focusPending?.cancel();throw error;}
+ if(!intent)return;
+ intent.painting=false;
+ // A newer nested intent owns a surviving target. Otherwise use the identity it
+ // handed to this paint, resolving it against the final DOM only once.
+ if(focusPending!==intent) {
+  const nested=focusPending || intent.nested;
+  if(!nested || nested.target.isConnected || !focusPending && !nested.restored)return;
+  focusPending?.cancel();focusPending=intent;
+ }
+ const after=focusActive();
+ if(after!==before && document.activeElement!==document.body){intent.cancel();return;}
+ return restoreFocus(intent,intent.options);
 }
