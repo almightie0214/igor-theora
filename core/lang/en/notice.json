@@ -1,4 +1,6 @@
 {
+  "대화 %s에서 초안 작성 여부를 묻고 있습니다.": "Conversation %s is asking whether to write a draft.",
+  "대화 %s에서 초안 수정 여부를 묻고 있습니다.": "Conversation %s is asking whether to revise the draft.",
   "답 필요: T-%v": "Answer needed: T-%v",
   "T-%d · 필요: %s": "T-%d · Need: %s",
   "이유: %s": "Reason: %s",

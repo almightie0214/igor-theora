@@ -171,6 +171,22 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
 		})
 	}
+	asks, err := s.DesignAsks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, ask := range asks {
+		id := fmt.Sprintf("%d/%d", ask.ChatID, ask.TurnID)
+		text := lang.Text(lang.Current(), "대화 %s에서 초안 작성 여부를 묻고 있습니다.")
+		if ask.Kind == "revise" {
+			text = lang.Text(lang.Current(), "대화 %s에서 초안 수정 여부를 묻고 있습니다.")
+		}
+		d.Inbox = append(d.Inbox, consoleRow{
+			"kind": "design_ask", "id": id, "chat": ask.ChatID, "source_turn_id": ask.TurnID,
+			"ask": ask.Kind, "title": ask.ChatTitle, "text": fmt.Sprintf(text, ask.ChatTitle),
+			"key": "design-ask:" + id,
+		})
+	}
 	return nil
 }
 
