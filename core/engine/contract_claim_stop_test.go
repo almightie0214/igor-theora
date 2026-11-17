@@ -19,6 +19,7 @@ import (
 func caseClaimStop(t *testing.T) {
 	t.Parallel()
 	t.Run("after stop snapshot", caseClaimAfterStopSnapshot)
+	t.Run("published cleanup", parallelFixtureBubble(checkRestartPublishedCleanup))
 	for _, mode := range []string{"active", "engine restart", "returned failure", "holder done before tick"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkClaimStop(t, mode) }))
 	}
@@ -125,6 +126,64 @@ func claimCollision(t *testing.T, f *fixture, run int64, path, goal, task string
 	designOK(t, err)
 	if len(holders) != 1 || holders[0].GoalID != goal || holders[0].ID != task || !f.task("t1").ClaimRestart {
 		t.Fatal("fixture did not persist claim collision", holders, f.task("t1"))
+	}
+}
+
+type claimFinishGit struct {
+	Git
+	fail      bool
+	calls     int
+	afterPush func()
+}
+
+func (g *claimFinishGit) PushCommit(ctx context.Context, remote, commit, branch string) error {
+	err := g.Git.PushCommit(ctx, remote, commit, branch)
+	g.afterPush()
+	return err
+}
+
+func (g *claimFinishGit) RemoveWorktree(ctx context.Context, path, branch string) error {
+	if strings.Contains(branch, "/t1/") {
+		g.calls++
+		if g.fail {
+			return errors.New("published worktree cleanup failed")
+		}
+	}
+	return g.Git.RemoveWorktree(ctx, path, branch)
+}
+
+func checkRestartPublishedCleanup(t *testing.T) {
+	f := prerequisiteFixture(t)
+	published := &taskStopGit{Git: f.git, entered: make(chan struct{}), publish: true}
+	release := make(chan struct{}, 1)
+	defer close(release)
+	cleanup := &claimFinishGit{Git: published, fail: true, afterPush: func() { <-release }}
+	f.e.deps.Git = cleanup
+	f.tick()
+	awaitSignal(t, f.waitCtx, published.entered)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	addPrerequisite(t, f)
+	f.tick()
+	release <- struct{}{}
+	awaitAttempt(f, j)
+	err := f.e.collect(f.ctx)
+	if err == nil || !strings.Contains(err.Error(), "published worktree cleanup failed") || !j.restartStop {
+		t.Fatal("fixture did not fail post-publication cleanup after restart stop", err)
+	}
+	done, runs := f.task("t1"), f.runs("t1")
+	if done.Status != graph.Done || done.Attempt != 1 || done.MergedCommit == "" {
+		t.Fatal("cleanup failed before the success lifecycle was stored", done)
+	}
+	retained := f.e.active[taskKey{"g1", "t1"}] != nil
+	cleanup.fail = false
+	if err := f.e.collect(f.ctx); err != nil || retained {
+		t.Fatal("success was retained or reapplied after post-transition failure", retained, err)
+	}
+	if err := f.e.stop(f.ctx); err != nil {
+		t.Fatal("final collection reapplied published success", err)
+	}
+	if !reflect.DeepEqual(done, f.task("t1")) || !reflect.DeepEqual(runs, f.runs("t1")) || published.calls != 1 || cleanup.calls != 1 {
+		t.Fatal("collection repeated successful lifecycle or publication", f.task("t1"), cleanup.calls, published.calls)
 	}
 }
 

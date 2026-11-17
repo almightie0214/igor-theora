@@ -100,7 +100,9 @@ func (e *Engine) collectJob(ctx context.Context, j *job, result *outcome) (bool,
 		}
 		err = e.applyCompleted(ctx, j.task, *result)
 	}
-	return j.restartStop && err != nil, err
+	// Final lifecycle application keeps ordinary collection semantics: success
+	// may already be durable when post-transition cleanup fails; do not replay it.
+	return false, err
 }
 
 // Only after the worker has joined its stage work; never change selection or generation here, because a start during shutdown belongs to the next job.
