@@ -337,8 +337,8 @@ func (c *consoleControl) launchExecution(ctx context.Context) (*consoleExecution
 	c.execution = flight
 	go func() {
 		flight.err = wait()
-		close(flight.done)
 		c.signals.engineChanged(c.home)
+		close(flight.done)
 	}()
 	return flight, nil
 }
