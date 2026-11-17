@@ -53,7 +53,7 @@ func readCompare(text string) (*compareMeta, error) {
 }
 
 func ref(task graph.Task) graph.TaskRef {
-	r := graph.TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: task.Touches, Isolated: task.Compare != ""}
+	r := graph.TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: graph.ExclusionTouches(task), Isolated: task.Compare != ""}
 	if r.Isolated {
 		var meta compareMeta
 		if json.Unmarshal([]byte(task.Compare), &meta) == nil && meta.Pair > 0 {

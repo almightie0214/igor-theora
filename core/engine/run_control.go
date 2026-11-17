@@ -26,7 +26,8 @@ func (e *Engine) readControl(ctx context.Context) error {
 	return e.readExecution(ctx)
 }
 
-// A running task without a job resumes from its runs; an active one occupies a slot and its touches.
+// Jobless running tasks remain candidates; only live jobs consume slots.
+// startableCandidates separately preserves every running task's path occupancy.
 func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) ([]graph.TaskRef, []graph.Task) {
 	var candidates []graph.TaskRef
 	var occupied []graph.Task
@@ -46,4 +47,23 @@ func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) 
 		}
 	}
 	return e.ctl.orderExecution(candidates), occupied
+}
+
+func (e *Engine) startableCandidates(candidates []graph.TaskRef, running, occupied []graph.Task, shared []string) []graph.TaskRef {
+	var idle []graph.TaskRef
+	for _, task := range running {
+		if e.active[taskKey{task.GoalID, task.ID}] == nil {
+			idle = append(idle, ref(task))
+		}
+	}
+	// TouchWaits ignores a candidate's own reservation; Startable still rejects
+	// duplicate starts against live jobs and the previously selected candidates.
+	waits := graph.TouchWaits(candidates, idle, shared)
+	var unblocked []graph.TaskRef
+	for _, task := range candidates {
+		if len(waits[task.GoalID+"/"+task.ID]) == 0 {
+			unblocked = append(unblocked, task)
+		}
+	}
+	return graph.Startable(unblocked, occupied, shared)
 }
