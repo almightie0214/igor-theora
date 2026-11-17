@@ -176,6 +176,24 @@ for(const [name,change] of cancellations) {
  if(!box.isConnected)document.body.append(box);
  next.finish();await result;assert.equal(next.calls,0,name+' cancels delayed restore');
 }
+// Hiding and reopening during either lifecycle wait permanently cancels the
+// intent, except a details summary, which never stopped being displayed.
+const surfaces=[
+ {name:'details body',html:'<details open><summary>summary</summary><div>'+waControl+'</div></details>',hide:()=>box.querySelector('details').open=false,show:()=>box.querySelector('details').open=true,calls:0},
+ {name:'details summary',html:'<details open><summary>'+waControl+'</summary><div>body</div></details>',hide:()=>box.querySelector('details').open=false,show:()=>box.querySelector('details').open=true,calls:1},
+ {name:'content-visibility ancestor',html:'<div data-focus-surface>'+waControl+'</div>',hide:()=>{const surface=box.querySelector('[data-focus-surface]');surface.computedStyle={contentVisibility:'hidden'};surface.setAttribute('style','content-visibility:hidden');},show:()=>{const surface=box.querySelector('[data-focus-surface]');surface.computedStyle={contentVisibility:'visible'};surface.setAttribute('style','content-visibility:visible');},calls:0}
+];
+for(const phase of ['registration','render'])for(const surface of surfaces) {
+ prepare(surface.html);const definition=deferred(),next=delayedPaint({html:surface.html});
+ registry.whenDefined=()=>definition.promise;const result=start(next.paint);
+ if(phase==='render'){definition.resolve();await flush();}
+ surface.hide();await flush();surface.show();await flush();
+ definition.resolve();next.finish();await result;
+ assert.equal(next.calls,surface.calls,surface.name+' '+phase+' wait keeps cancellation across reopen');
+ assert.ok(document.activeElement===(surface.calls?next.target:document.body),surface.name+' does not require another user focus move');
+}
+registry.whenDefined=whenDefined;
+
 // Rendered CSS visibility is a separate, post-update decision.
 prepare();const invisible=delayedPaint(),invisibleResult=start(invisible.paint);invisible.target.checkVisibility=()=>false;
 invisible.finish();await invisibleResult;assert.equal(invisible.calls,0,'CSS-hidden rendered control is not focused');

@@ -48,7 +48,11 @@ function focusActive() {
 function focusConcealed(node) {
  for(let parent=node;parent;parent=parent.parentElement) {
   const style=getComputedStyle(parent);
-  if(style.display==='none' || ['hidden','collapse'].includes(style.visibility))return true;
+  if(style.display==='none' || style.contentVisibility==='hidden' || ['hidden','collapse'].includes(style.visibility))return true;
+  if(parent!==node && parent.tagName==='DETAILS' && !parent.open) {
+   const summary=[...parent.children].find(child=>child.tagName==='SUMMARY');
+   if(!summary?.contains(node))return true;
+  }
  }
  return false;
 }
@@ -68,7 +72,7 @@ function restoreFocus(intent,{first,others=[]}) {
  if(!target.tagName.startsWith('WA-')){intent.cancel();target.focus({preventScroll:true});intent.restored=true;return;}
  const baseline=focusActive(),controller=new AbortController();
  const observer=new MutationObserver(records=>{
-  const concealed=records.some(record=>record.type==='attributes' && record.target.contains(target)) && focusConcealed(target);
+  const concealed=records.some(record=>record.target.contains(target)) && focusConcealed(target);
   if(!intent.valid() || concealed)intent.cancel();
  });
  const cancel=intent.cancel;
@@ -78,8 +82,10 @@ function restoreFocus(intent,{first,others=[]}) {
  listen(document,'focusin',intent.cancel);listen(document,'focusout',intent.cancel);
  listen(window,'blur',intent.cancel);
  listen(document,'visibilitychange',()=>{if(document.hidden)intent.cancel();});
- const watch={subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','disabled','class','style']};
- observer.observe(document.body,watch);observer.observe(document.documentElement,{attributes:true,attributeFilter:watch.attributeFilter});
+ // Display can depend on any ancestor attribute (including details.open), or
+ // on moving the target out of a summary. Observe state, never render dimensions.
+ observer.observe(document.body,{subtree:true,childList:true,attributes:true});
+ observer.observe(document.documentElement,{attributes:true});
  const result=(async()=>{
   await customElements.whenDefined(target.tagName.toLowerCase());
   if(!intent.valid())return;

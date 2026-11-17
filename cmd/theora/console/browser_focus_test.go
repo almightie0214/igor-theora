@@ -64,12 +64,15 @@ try {
   await result;assert(focused(fresh),tag+' restores its actual focus target');
   return {tag,inner:fresh.shadowRoot.activeElement?.localName||null};
  };
- window.holdRestore=async()=>{
-  box.hidden=false;box.inert=false;box.innerHTML=markup('wa-button');const old=box.firstElementChild;await old.updateComplete;old.focus();
+ window.holdRestore=async(surface='plain')=>{
+  const control=markup('wa-button');
+  box.hidden=false;box.inert=false;
+  box.innerHTML=surface==='content'?'<div data-focus-surface>'+control+'</div>':surface==='body'?'<details open><summary>summary</summary><div>'+control+'</div></details>':surface==='summary'?'<details open><summary>'+control+'</summary><div>body</div></details>':control;
+  const old=box.querySelector('wa-button');await old.updateComplete;old.focus();
   const fresh=document.createElement('wa-button');fresh.dataset.control='x';fresh.textContent='control';
   let release;const gate=new Promise(resolve=>release=resolve),schedule=fresh.scheduleUpdate.bind(fresh);
   fresh.scheduleUpdate=async()=>{await gate;return schedule();};
-  const result=keepFocus(box,()=>box.replaceChildren(fresh));
+  const result=keepFocus(box,()=>old.replaceWith(fresh));
   assert(fresh.shadowRoot && !fresh.shadowRoot.querySelector('button'),'shadow exists before actual first render');
   assert(document.activeElement===document.body,'replacement dropped old focus');
   window.pendingFocus={fresh,release,result};
@@ -101,6 +104,17 @@ try {
   await evaluate('holdRestore()');
   await evaluate("(()=>{const box=document.getElementById('focus-case');"+mutation+";})()");
   const actual=await evaluate('releaseRestore()');assert.equal(actual.host,false,mutation);assert.equal(actual.inner,false,mutation);
+ }
+ for(const [surface,hide,show,displayed,restored] of [
+  ['content',"document.querySelector('[data-focus-surface]').style.contentVisibility='hidden'","document.querySelector('[data-focus-surface]').style.contentVisibility='visible'",false,false],
+  ['body',"document.querySelector('details').open=false","document.querySelector('details').open=true",false,false],
+  ['summary',"document.querySelector('details').open=false","document.querySelector('details').open=true",true,true]
+ ]) {
+  await evaluate('holdRestore('+JSON.stringify(surface)+')');
+  await evaluate(hide);
+  assert.equal(await evaluate('pendingFocus.fresh.checkVisibility({visibilityProperty:true})'),displayed,surface+' actual displayed state while render is pending');
+  await evaluate(show);
+  assert.deepEqual(await evaluate('releaseRestore()'),{host:restored,inner:restored,outside:false},surface+' hide/reopen does not resurrect a cancelled restore; summary remains visible');
  }
  assert.deepEqual(await evaluate('focusErrors'),[]);assert.deepEqual(await evaluate('focusCSP'),[]);
  assert.equal(await evaluate("performance.getEntriesByType('resource').every(e=>new URL(e.name).origin===location.origin)"),true,'no external resources');
