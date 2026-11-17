@@ -27,6 +27,8 @@
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id)가 필요합니다": "回答问题需要 chat、source_turn_id，以及与问题数量相同的 answers（option_id）",
   "답의 수가 질문 수와 다릅니다": "回答数量与问题数量不同",
   "option_id가 질문에 없습니다": "问题中没有此 option_id",
+  "답 text는 공백만일 수 없습니다": "回答 text 不能仅包含空白字符",
+  "답 text는 합계 32 KiB 이하여야 합니다": "回答 text 的总大小不得超过 32 KiB",
   "메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다": "消息必须包含 text 或附件，且 text 不得超过 32 KiB",
   "mode는 queue 또는 steer여야 합니다": "mode 必须为 queue 或 steer",
   "request_id가 필요합니다": "需要 request_id",

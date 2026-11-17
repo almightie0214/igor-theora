@@ -165,10 +165,18 @@ func designAnswersValid(card designAnswerCard, answers []store.DesignAnswer) (in
 	if len(answers) != len(card.Questions) {
 		return 400, errors.New(lang.Text(language, "답의 수가 질문 수와 다릅니다"))
 	}
+	total := 0
 	for i, item := range answers {
 		if item.OptionID == "" || !designOptionIn(card.Questions[i].Options, item.OptionID) {
 			return 400, errors.New(lang.Text(language, "option_id가 질문에 없습니다"))
 		}
+		if item.Text != "" && strings.TrimSpace(item.Text) == "" {
+			return 400, errors.New(lang.Text(language, "답 text는 공백만일 수 없습니다"))
+		}
+		total += len(item.Text)
+	}
+	if total > 32*1024 {
+		return 400, errors.New(lang.Text(language, "답 text는 합계 32 KiB 이하여야 합니다"))
 	}
 	return 200, nil
 }

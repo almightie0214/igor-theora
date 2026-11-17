@@ -50,7 +50,7 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			}
 			results := make(chan result, 2)
 			for i, writer := range []*Store{s, other} {
-				answers := []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}
+				answers := []DesignAnswer{{OptionID: "a", Text: "첫 줄\n둘째 줄"}, {OptionID: "b", Text: " 원문 유지 "}}
 				input := DesignTurnInput{RequestID: "answer", AcceptsChoices: true, Model: "snapshot", RequestedModel: []byte(`{}`)}
 				if !same && i == 1 {
 					input.RequestID = "other-tab"
@@ -75,10 +75,7 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			} else {
 				designError(t, b.err, ErrDesignChoiceStale)
 			}
-			want := "방식 선택: 첫째\n다음 방식: 둘째"
-			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || a.d.Text != want {
-				t.Fatal(a.d)
-			}
+			assertDesignChoiceAnswer(t, a.d, d.ID, a.answers)
 			designError(t, s.AnswerDesignTurn(context.Background(), a.d.ID, 0, "done", DesignTurnMeta{}, designAt()), nil)
 			input := a.input
 			input.Model = "changed effective default"
@@ -87,11 +84,26 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			if again.ID != a.d.ID || again.Answer != "done" || again.Model != "snapshot" {
 				t.Fatal(again)
 			}
-			changed := []DesignAnswer{{OptionID: "b"}, a.answers[1]}
-			_, err = s.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, changed, input, designAt())
-			designError(t, err, ErrDesignRequestChanged)
+			for _, first := range []DesignAnswer{{OptionID: "b", Text: a.answers[0].Text}, {OptionID: "a", Text: "다른 글"}} {
+				changed := []DesignAnswer{first, a.answers[1]}
+				_, err = s.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, changed, input, designAt())
+				designError(t, err, ErrDesignRequestChanged)
+			}
 			queueCounts(t, s, 1, 3, 1)
 		})
+	}
+}
+
+func assertDesignChoiceAnswer(t *testing.T, answer DesignDelivery, source int64, answers []DesignAnswer) {
+	t.Helper()
+	want := "방식 선택: 첫째 — 첫 줄\n  둘째 줄\n다음 방식: 둘째 —  원문 유지 "
+	var saved []DesignAnswer
+	designError(t, json.Unmarshal(answer.Answers, &saved), nil)
+	if !reflect.DeepEqual(saved, answers) {
+		t.Fatal("answer notes were not stored", saved)
+	}
+	if answer.Kind != "answer" || answer.SourceTurnID == nil || *answer.SourceTurnID != source || !answer.AcceptsChoices || answer.Text != want {
+		t.Fatal(answer)
 	}
 }
 
@@ -116,6 +128,10 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 		{nil, "answer", nil, "one answer per question"},
 		{answers[:1], "answer", nil, "one answer per question"},
 		{[]DesignAnswer{{}, {OptionID: "b"}}, "answer", nil, "option is not in the question"},
+		{[]DesignAnswer{{Text: "글만"}, {OptionID: "b"}}, "answer", nil, "option is not in the question"},
+		{[]DesignAnswer{{OptionID: "a", Text: " \t\n\u2003"}, {OptionID: "b"}}, "answer", nil, "must not be whitespace only"},
+		{[]DesignAnswer{{OptionID: "a"}, {OptionID: "b", Text: " \n"}}, "answer", nil, "must not be whitespace only"},
+		{[]DesignAnswer{{OptionID: "a", Text: strings.Repeat("x", 16384)}, {OptionID: "b", Text: strings.Repeat("가", 5461) + "xy"}}, "answer", nil, "exceeds 32 KiB"},
 		{[]DesignAnswer{{OptionID: "missing"}, {OptionID: "b"}}, "answer", nil, "option is not in the question"},
 		{answers, "", nil, "requires chat, source, request id"},
 		{answers, "answer", []DesignAttachment{{Name: "valid.txt", Mime: "text/plain", Data: []byte("text")}}, "does not accept attachments"},
@@ -139,6 +155,17 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	designError(t, err, ErrDesignRequestChanged)
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "late"}, at)
 	designError(t, err, ErrDesignChoiceStale)
+	t.Run("text limit boundary excludes labels", func(t *testing.T) {
+		s := newStore(t)
+		d, _, run := choiceSource(t, s)
+		publishChoice(t, s, d, run)
+		answers := []DesignAnswer{{OptionID: "a", Text: strings.Repeat("x", 16384)}, {OptionID: "b", Text: strings.Repeat("가", 5461) + "x"}}
+		answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
+		designError(t, err, nil)
+		if answer.Text != "방식 선택: 첫째 — "+answers[0].Text+"\n다음 방식: 둘째 — "+answers[1].Text {
+			t.Fatal("boundary answer text changed")
+		}
+	})
 }
 
 func checkDesignChoiceAtomic(t *testing.T) {
@@ -161,7 +188,7 @@ func checkDesignChoiceAtomic(t *testing.T) {
 	designError(t, err, nil)
 	before, turnsBefore := readDesignChat(t, s, d.ChatID)
 	input := DesignTurnInput{RequestID: "atomic"}
-	answers := []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}
+	answers := []DesignAnswer{{OptionID: "a", Text: "원자적 저장"}, {OptionID: "b"}}
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, input, at)
 	if err == nil || !strings.Contains(err.Error(), "answer failed") {
 		t.Fatal("expected answer failure", err)

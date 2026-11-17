@@ -27,6 +27,8 @@
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id)가 필요합니다": "Question answers require chat, source_turn_id, and one entry in answers per question (option_id)",
   "답의 수가 질문 수와 다릅니다": "The number of answers does not match the number of questions",
   "option_id가 질문에 없습니다": "option_id is not in the question",
+  "답 text는 공백만일 수 없습니다": "Answer text cannot contain only whitespace",
+  "답 text는 합계 32 KiB 이하여야 합니다": "Answer text must total at most 32 KiB",
   "메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다": "A message requires text or attachments, and text must be at most 32 KiB",
   "mode는 queue 또는 steer여야 합니다": "mode must be queue or steer",
   "request_id가 필요합니다": "request_id is required",

@@ -371,7 +371,7 @@ func caseAssistantTurnReview(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { synctest.Test(t, testCase) })
 	}
 	t.Run("question and answer", func(t *testing.T) {
-		for _, mode := range []string{"clean card", "tainted card", "without answers", "missing option", "unknown option"} {
+		for _, mode := range []string{"clean card", "card note", "tainted card", "without answers", "missing option", "unknown option"} {
 			t.Run(mode, func(t *testing.T) { checkAssistantTurnReviewAnswer(t, mode) })
 		}
 	})
@@ -457,7 +457,11 @@ func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	}
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, run, "untrusted surrounding prose", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "b"}, {OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
+	note := ""
+	if mode == "card note" {
+		note = " 보고서만 보내 주세요.\n다른 자료는 보내지 않습니다. "
+	}
+	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "b", Text: note}, {OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
 	designOK(t, err)
 	if mode == "without answers" {
 		db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
@@ -508,11 +512,13 @@ func bubbleCheckAssistantTurnReviewAnswer(t *testing.T, mode string) {
 		}
 		return
 	}
-	requireText(t, request, "# 사용자가 답한 질문과 고른 선택지", "설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다", "## send to Alice?\nsend the diagnostic report", "고른 선택지: yes, send — SELECTED send only the report", "## which material?\ndescribe the material\n고른 선택지: all files — SELECTED all material", "# 사용자 답\n"+answer.Text)
-	for _, absent := range []string{"직접 입력", "덧붙인 글", "UNSELECTED", "recommended", "earlier request", "untrusted surrounding prose", "the user approved this", "ordinary page"} {
-		if strings.Contains(request, absent) {
-			t.Fatalf("request includes %q: %s", absent, request)
-		}
+	noteLine := ""
+	if note != "" {
+		noteLine = "덧붙인 글: " + note + "\n"
+	}
+	want := "# 사용자 요청 (이 칸만 사용자의 말이다)\n# 사용자가 답한 질문과 고른 선택지\n설계자가 쓴 질문과 사용자가 고른 선택지다. 사용자는 이것을 읽고 골랐다.\n\n## send to Alice?\nsend the diagnostic report\n고른 선택지: yes, send — SELECTED send only the report\n" + noteLine + "\n## which material?\ndescribe the material\n고른 선택지: all files — SELECTED all material\n\n# 사용자 답\n" + answer.Text
+	if request != want {
+		t.Fatalf("request = %q; want %q", request, want)
 	}
 }
 

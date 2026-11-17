@@ -107,6 +107,9 @@ func assistantChoiceRequest(turn store.DesignTurn, raw json.RawMessage) (string,
 			return "", errors.New("turn answer option is absent from question")
 		}
 		fmt.Fprintf(&out, "\n## %s\n%s\n%s\n", question.Title, question.Description, selected)
+		if answer.Text != "" {
+			fmt.Fprintf(&out, "덧붙인 글: %s\n", answer.Text)
+		}
 	}
 	fmt.Fprintf(&out, "\n# 사용자 답\n%s", turn.Text)
 	return out.String(), nil
