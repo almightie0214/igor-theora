@@ -3,11 +3,15 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+// ErrClaimRestart leaves ordinary resets to the claim restart finalizer.
+var ErrClaimRestart = errors.New("current claim restart requires RestartAttempt")
 
 // ErrTouchesHeld leaves the proposed start unchanged.
 type ErrTouchesHeld struct{ Holders []graph.TaskRef }

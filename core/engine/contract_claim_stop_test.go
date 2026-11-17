@@ -3,10 +3,13 @@ package engine
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -15,6 +18,7 @@ import (
 
 func caseClaimStop(t *testing.T) {
 	t.Parallel()
+	t.Run("after stop snapshot", caseClaimAfterStopSnapshot)
 	for _, mode := range []string{"active", "engine restart", "returned failure", "holder done before tick"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkClaimStop(t, mode) }))
 	}
@@ -121,6 +125,136 @@ func claimCollision(t *testing.T, f *fixture, run int64, path, goal, task string
 	designOK(t, err)
 	if len(holders) != 1 || holders[0].GoalID != goal || holders[0].ID != task || !f.task("t1").ClaimRestart {
 		t.Fatal("fixture did not persist claim collision", holders, f.task("t1"))
+	}
+}
+
+// The holder's prerequisite ancestry is read after RunningTasks. The claimant
+// itself has no prerequisite, so only its claim can retire the failed attempt.
+type claimSnapshotGit struct {
+	Git
+	once          sync.Once
+	afterSnapshot func()
+}
+
+func (g *claimSnapshotGit) IsAncestor(ctx context.Context, from, to string) (bool, error) {
+	g.once.Do(g.afterSnapshot)
+	return g.Git.IsAncestor(ctx, from, to)
+}
+
+func caseClaimAfterStopSnapshot(t *testing.T) {
+	for _, fault := range []string{"none", "cleanup", "restart write", "answer wait", "answer wait user stop"} {
+		t.Run(fault, parallelFixtureBubble(func(t *testing.T) { checkClaimAfterStopSnapshot(t, fault) }))
+	}
+}
+
+func checkClaimAfterStopSnapshot(t *testing.T, fault string) {
+	f := newFixture(t, controlTasks("t1", "wait", "prior"), []graph.Edge{{From: "prior", To: "wait"}})
+	clearSelection(t, f)
+	selectExecution(t, f, "task", "start", "g1/prior")
+	f.until(func() bool { return f.task("prior").Status == graph.Done })
+	selectExecution(t, f, "goal", "start", "g1")
+	holder, releaseHolder := holdControlTask(f, "wait")
+	ready, finish, want := claimSnapshotWorker(t, f, strings.HasPrefix(fault, "answer wait"))
+	f.tick()
+	ready()
+	awaitSignal(t, f.waitCtx, holder)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	before := f.runs("t1")
+	claimed := make(chan struct{})
+	var returned []store.Run
+	f.e.deps.Git = &claimSnapshotGit{Git: f.git, afterSnapshot: func() {
+		claimCollision(t, f, runsAt(before, "implement")[0].ID, "wait.txt", "g1", "wait")
+		finish()
+		out := awaitSignal(t, f.waitCtx, j.done)
+		j.done <- out
+		if out.err != nil || out.event != want || j.restartStop {
+			t.Fatal("snapshot race did not return an unmarked nonconsuming failure", out)
+		}
+		returned = f.runs("t1")
+		injectClaimStopFault(t, f, fault)
+		if fault == "answer wait user stop" {
+			selectExecution(t, f, "task", "stop", "g1/t1")
+		}
+		close(claimed)
+	}}
+	err := f.e.Tick(f.ctx)
+	awaitSignal(t, f.waitCtx, claimed)
+	if fault == "cleanup" || fault == "restart write" {
+		checkClaimStopFault(t, f, j, fault, err)
+		f.tick()
+	} else {
+		designOK(t, err)
+	}
+	if fault == "answer wait user stop" {
+		if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.Paused || task.PauseReason != graph.UserStop {
+			t.Fatal("late claim overrode user stop", task)
+		}
+		return
+	}
+	assertPrerequisiteRestart(t, f, 2, graph.ReadyStatus)
+	assertPrerequisiteNoChoice(t, f)
+	if got := f.runs("t1"); len(got) != len(before) || !reflect.DeepEqual(got, returned) {
+		t.Fatal("late claim reopened a stage or rewrote the returned failure", got)
+	}
+	resumeAfterClaimStop(t, f, "after snapshot", holder, releaseHolder)
+}
+
+func claimSnapshotWorker(t *testing.T, f *fixture, answer bool) (ready, finish func(), want graph.Event) {
+	if answer {
+		entered := make(chan time.Duration, 10)
+		f.e.deps.Clock = answerClock{f.clock, entered}
+		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			if err := seedHumanQuestion(f, req.RunID); err != nil {
+				return codex.Response{}, err
+			}
+			return response(toolCall("wait_answer", map[string]any{})), nil
+		})
+		return func() { awaitSignal(t, f.waitCtx, entered) }, func() { f.clock.advance(20 * time.Minute) }, graph.Event{Kind: graph.AnswerWaitExpired}
+	}
+	entered, fail := make(chan struct{}), make(chan struct{})
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		select {
+		case <-fail:
+			return codex.Response{}, codex.ErrProviderUnavailable
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	return func() { awaitSignal(t, f.waitCtx, entered) }, func() { close(fail) }, graph.Event{Kind: graph.AttemptFailed, Failure: graph.ProviderUnavailable}
+}
+
+func injectClaimStopFault(t *testing.T, f *fixture, fault string) {
+	switch fault {
+	case "cleanup":
+		designOK(t, os.RemoveAll(filepath.Join(f.dir, ".theora", "tmp")))
+		f.write(".theora/tmp", "not a directory")
+	case "restart write":
+		scopeSQL(t, f, `CREATE TRIGGER reject_late_claim_restart BEFORE UPDATE ON tasks WHEN NEW.id='t1' AND NEW.attempt=2 BEGIN SELECT RAISE(ABORT,'late claim restart failed'); END`)
+	}
+}
+
+func checkClaimStopFault(t *testing.T, f *fixture, j *job, fault string, err error) {
+	t.Helper()
+	want := "run temp root is not a directory"
+	if fault == "restart write" {
+		want = "late claim restart failed"
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatal("stop fault hidden", err)
+	}
+	if f.e.active[taskKey{"g1", "t1"}] != j || !j.restartStop || f.task("t1").Attempt != 1 || f.task("t1").Status != graph.Running {
+		t.Fatal("failed stop lost job ownership or advanced attempt", f.task("t1"))
+	}
+	out := awaitSignal(t, f.waitCtx, j.done)
+	j.done <- out
+	if out.err != nil || out.event.Failure != graph.ProviderUnavailable {
+		t.Fatal("failed stop lost original result", out)
+	}
+	if fault == "cleanup" {
+		designOK(t, os.Remove(filepath.Join(f.dir, ".theora", "tmp")))
+	} else {
+		scopeSQL(t, f, "DROP TRIGGER reject_late_claim_restart")
 	}
 }
 

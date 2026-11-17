@@ -443,9 +443,16 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	return fmt.Errorf("apply transition to %s/%s: %w", task.GoalID, task.ID, graph.ErrTransitionNotAllowed)
 }
 
-// An ordinary reset must not discard a source owned by the failure-choice path.
+// Ordinary failure or answer-wait completion must not discard a claim restart.
+// Failure-choice ownership applies only to ready resets.
 func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
-	if task.Status != graph.Running || tr.To != graph.ReadyStatus {
+	if task.Status != graph.Running {
+		return nil
+	}
+	if task.ClaimRestart && (tr.To == graph.ReadyStatus || tr.To == graph.Paused && tr.PauseReason == graph.AnswerWait) {
+		return ErrClaimRestart
+	}
+	if tr.To != graph.ReadyStatus {
 		return nil
 	}
 	owned, err := attemptTransitionOwned(ctx, tx, task)

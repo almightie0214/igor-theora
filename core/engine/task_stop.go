@@ -74,6 +74,35 @@ func (e *Engine) stopIdleTasks(ctx context.Context, tasks []graph.Task) error {
 	return nil
 }
 
+// Collection's ordinary failure write can discover a claim committed after the
+// stop snapshot. Keep ownership until the same stop finalizer settles it.
+func (e *Engine) collectJob(ctx context.Context, j *job, result *outcome) (bool, error) {
+	if result.restartStop {
+		j.restartStop = true // The joined worker no longer reads the stop reason.
+	}
+	if err := e.stoppedResult(ctx, j, result); err != nil {
+		return true, err
+	}
+	if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
+		return j.userStop || j.restartStop, workerError(result.err)
+	}
+	if result.event.Kind == "" {
+		return false, nil // A lifecycle writer already settled this result.
+	}
+	if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
+		return false, nil // Keep running state for startup continuation or reset.
+	}
+	err := e.applyCompleted(ctx, j.task, *result)
+	if err == store.ErrClaimRestart {
+		j.restartStop = true
+		if err := e.stoppedResult(ctx, j, result); err != nil {
+			return true, err
+		}
+		err = e.applyCompleted(ctx, j.task, *result)
+	}
+	return j.restartStop && err != nil, err
+}
+
 // Only after the worker has joined its stage work; never change selection or generation here, because a start during shutdown belongs to the next job.
 func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) error {
 	// A restart stop owns any unapplied failure, even one returned before

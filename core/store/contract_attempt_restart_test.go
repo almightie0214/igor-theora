@@ -40,6 +40,7 @@ func checkRestartAttempt(t *testing.T) {
 		})
 	}
 	t.Run("claim restart", checkRestartClaims)
+	t.Run("claim ordinary reset", checkClaimOrdinaryReset)
 	t.Run("ClaimRestartSince", checkClaimRestartSince)
 	t.Run("refusals and no-ops", checkRestartRefusals)
 	t.Run("joined descendants", checkRestartChildren)
@@ -86,6 +87,69 @@ func checkRestartClaims(t *testing.T) {
 			checkRestartTask(t, s, ref, graph.ReadyStatus, 2, "")
 			if unchanged != goalUpdateSnapshot(t, s, "attempt_advice", "events", "task_edges", "task_claims") || selection != restartSelection(t, s) {
 				t.Fatal("claim restart wrote advice, model turn, notice, edge, claim or selection")
+			}
+		})
+	}
+}
+
+func checkClaimOrdinaryReset(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		marker int
+		reject bool
+		kind   graph.EventKind
+	}{
+		{"current claim rejects reset", 2, true, graph.AttemptFailed},
+		{"old claim allows nonconsuming reset", 1, false, graph.AttemptFailed},
+		{"no claim allows nonconsuming reset", -1, false, graph.AttemptFailed},
+		{"current claim rejects answer wait", 2, true, graph.AnswerWaitExpired},
+		{"old claim allows answer wait", 1, false, graph.AnswerWaitExpired},
+		{"no claim allows answer wait", -1, false, graph.AnswerWaitExpired},
+		{"current claim allows user stop", 2, false, graph.UserStopped},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "claim-reset.sqlite3"), false)
+			if _, err := s.db.Exec("DELETE FROM task_edges WHERE goal_id='g' AND to_task='a'"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'"); err != nil {
+				t.Fatal(err)
+			}
+			if row.marker >= 0 {
+				if _, err := s.db.Exec(`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES('g','a','other/file',?,?)`, row.marker, timestamp(designAt())); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if row.kind == graph.UserStopped {
+				if _, err := s.db.Exec("UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			newAttemptSource(t, s, ref, Run{Stage: "implement", Attempt: 2}, "failed", graph.ProviderUnavailable, "{}")
+			task, err := s.Task(t.Context(), ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr, err := graph.Next(task, graph.Event{Kind: row.kind, Failure: graph.ProviderUnavailable})
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := goalUpdateSnapshot(t, s)
+			unchanged := goalUpdateSnapshot(t, s, "attempt_advice", "events", "task_edges", "task_claims", "runs")
+			selection := restartSelection(t, s)
+			err = s.ApplyTransition(t.Context(), ref, tr, designAt())
+			if row.reject {
+				if !errors.Is(err, ErrClaimRestart) || before != goalUpdateSnapshot(t, s) {
+					t.Fatalf("current claim reset error=%v or changed state", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkRestartTask(t, s, ref, tr.To, 2, tr.PauseReason)
+			}
+			if unchanged != goalUpdateSnapshot(t, s, "attempt_advice", "events", "task_edges", "task_claims", "runs") || selection != restartSelection(t, s) {
+				t.Fatal("ordinary reset changed advice, events, edges, claims, runs or selection")
 			}
 		})
 	}

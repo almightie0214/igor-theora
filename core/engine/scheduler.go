@@ -322,29 +322,13 @@ func (e *Engine) collect(ctx context.Context) error {
 	for key, j := range e.active {
 		select {
 		case result := <-j.done:
-			if result.restartStop {
-				j.restartStop = true // The worker has joined; it no longer reads the stop reason.
+			retain, err := e.collectJob(ctx, j, &result)
+			if retain {
+				j.done <- result // Publication, cleanup and restart still own this job.
+			} else {
+				delete(e.active, key)
 			}
-			if err := e.stoppedResult(ctx, j, &result); err != nil {
-				j.done <- result // Retain ownership until publication/cleanup is confirmed.
-				return err
-			}
-			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
-				if j.userStop || j.restartStop {
-					j.done <- result
-				} else {
-					delete(e.active, key)
-				}
-				return workerError(result.err)
-			}
-			delete(e.active, key)
-			if result.event.Kind == "" {
-				continue // The failure-choice writer already applied this lifecycle change.
-			}
-			if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
-				continue // Keep running state for startup continuation or reset.
-			}
-			if err := e.applyCompleted(ctx, j.task, result); err != nil {
+			if err != nil {
 				return err
 			}
 		default:
