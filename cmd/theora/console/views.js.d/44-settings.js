@@ -21,7 +21,7 @@ export function menuKeys(event,menu,opener,close) {
  if(event.defaultPrevented)return;
  if(event.key==='Escape'){event.preventDefault();event.stopPropagation?.();close();if(opener?.isConnected)opener.focus({preventScroll:true});return;}
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select,textarea'))return;
- const items=[...menu.querySelectorAll('button:not(:disabled),a[href],[data-quota]')].filter(el=>el.checkVisibility());
+ const items=[...menu.querySelectorAll('button:not(:disabled),wa-button:not([disabled]),a[href],[data-quota]')].filter(el=>!el.disabled && el.checkVisibility());
  if(!items.length)return;
  event.preventDefault();
  const at=items.indexOf(menu.ownerDocument.activeElement);

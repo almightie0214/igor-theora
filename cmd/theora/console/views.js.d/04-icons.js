@@ -58,7 +58,9 @@ export const icons = {
  moon: icon('moon','<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
 };
 export const chevron = folded => `<span class="chevron ${folded?'folded':''}">${icons.down}</span>`;
-export const smallButton = (text,attrs='') => `<button ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${esc(text)}</button>`;
+const buttonTone = attrs => /\b(?:btn-danger|menu-danger)\b/.test(attrs)?'danger':/\bbtn-accent\b/.test(attrs)?'brand':'neutral';
+const buttonAppearance = attrs => /\bbtn-accent\b/.test(attrs)?'accent':'outlined';
+export const smallButton = (text,attrs='') => `<wa-button size="s" variant="${buttonTone(attrs)}" appearance="${buttonAppearance(attrs)}" ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${esc(text)}</wa-button>`;
 export function sourceParts(text) {
  const raw=String(text??''), mark=raw.match(/… (\d+)자 더 \(원문 보기\)$/);
  if(!mark)return {text:raw,cut:0};

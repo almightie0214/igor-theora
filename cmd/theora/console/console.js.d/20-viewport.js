@@ -39,7 +39,7 @@ function touchRows() {
   if(prior && region.dataset.actionLimit===String(limit))continue;
   if(prior){prior.before(...prior.querySelector('[popover]').children);prior.remove();}
   region.dataset.actionLimit=String(limit);
-  const actions=[...region.querySelectorAll('button')];if(actions.length<=limit)continue;
+  const actions=[...region.querySelectorAll('button,wa-button')];if(actions.length<=limit)continue;
   const more=document.createElement('span');more.className='row-more';
   const trigger=document.createElement('button');trigger.className='icon-btn';trigger.type='button';trigger.setAttribute('aria-label',t('행 동작 더 보기'));trigger.setAttribute('aria-expanded','false');trigger.innerHTML=V.icons.more;
   const menu=document.createElement('div');menu.setAttribute('popover','auto');menu.className='row-menu';
@@ -49,11 +49,11 @@ function touchRows() {
    trigger.setAttribute('aria-expanded',String(event.newState==='open'));
    if(event.newState==='open'){
     V.placeSurface(menu,trigger);
-    menu.querySelector('button:not(:disabled)')?.focus();
+    [...menu.querySelectorAll('button:not(:disabled),wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();
    }
   });
   menu.addEventListener('toggle',event=>{if(event.newState==='closed' && trigger.checkVisibility())trigger.focus({preventScroll:true});});
-  menu.addEventListener('click',event=>{if(event.target.closest('button'))menu.hidePopover();});
+  menu.addEventListener('click',event=>{if(event.target.closest('button,wa-button'))menu.hidePopover();});
   menu.addEventListener('keydown',event=>V.menuKeys(event,menu,trigger,()=>menu.hidePopover()));
   more.append(trigger,menu);region.append(more);
  }

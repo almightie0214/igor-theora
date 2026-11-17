@@ -150,6 +150,10 @@ function popoverWithin(menu,node){
  return false;
 }
 function match(node,s){
+ const negations=[...s.matchAll(/:not\(([^()]*)\)/g)];
+ if(negations.some(([,selector])=>match(node,selector)))return false;
+ s=s.replace(/:not\([^()]*\)/g,'');
+ if(s.includes(':disabled')&&(!['button','input','select','textarea','fieldset','option'].includes(node.tag)||!node.disabled))return false;
  if(s.includes(':popover-open')&&!node.popoverOpen)return false;
  if(s.includes(':modal')&&(!node.open||!node.modal))return false;
  const parts=s.match(/(?:\[[^\]]*\]|[^\s\[])+/g)||[];if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}

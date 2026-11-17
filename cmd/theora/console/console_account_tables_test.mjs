@@ -14,6 +14,7 @@ run(`const settingsTableFetch=fetch;
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)});
   if(url.pathname==='/api/settings/cache')return reply(tableCache);
   if(url.pathname==='/api/mcp')return reply(tableMCP);
+   if(url.pathname==='/mcp/delete'){accountPosts.push({path:url.pathname,body:JSON.parse(options.body)});return reply({});}
   if(url.pathname==='/settings/assistant/rule'){
    const body=JSON.parse(options.body);accountPosts.push({path:url.pathname,body});
    accountSettings.assistant.rules=accountSettings.assistant.rules.filter(r=>JSON.stringify(r)!==JSON.stringify(body.rule));return reply({});
@@ -46,16 +47,26 @@ await move('/settings/mcp');await flush();
 const mcpTable=settingsFrame('mcp',['name','kind','status','tools','actions'],'name');
 mcpTable.querySelector('[data-sort="tools"]').click();
 assert.deepEqual(mcpTable.querySelectorAll('[data-action="mcp-delete"]').map(n=>n.dataset.name),['small','large']);
+for(const method of ['cancel','Escape','confirm']){
+ clear();const opener=document.querySelector('[data-action="mcp-delete"]');opener.focus();opener.click();await flush();
+ const dialog=$('settings-confirm'),ok=dialog.querySelector('[data-action="settings-confirm-ok"]');
+ assert.equal(ok.variant,'danger');assert.equal(ok.getAttribute('appearance'),'accent');assert.deepEqual(posts(),[],'MCP delete before confirmation');
+ let deadline;const closed=new Promise((resolve,reject)=>{deadline=setTimeout(()=>reject(Error('confirmation did not close: '+method)),5000);dialog.addEventListener('close',resolve);});
+ if(method==='Escape')dispatch('keydown',{target:ok,key:'Escape'});else dialog.querySelector('[data-action="settings-confirm-'+(method==='confirm'?'ok':'cancel')+'"]').click();
+ await closed.finally(()=>clearTimeout(deadline));await flush();assert.equal($('settings-confirm')===null,true,method+' must close the confirmation');
+ if(method==='confirm')assert.deepEqual(posts(),[{path:'/mcp/delete',body:{name:'small'}}]);
+ else {assert.deepEqual(posts(),[]);assert.equal(document.activeElement,opener);}
+}
 await move('/settings/chat');await flush();
 const rulesTable=settingsFrame('rules',['target','outside','action','delete'],'target');
 rulesTable.querySelector('[data-sort="action"]').click();
 const firstRule=$('assistant-rules').querySelector('tr');
 assert.equal(firstRule.querySelector('[data-col="action"]').textContent,'매번 묻기');
-assert.equal(firstRule.querySelector('button').dataset.index,'1');
-clear();firstRule.querySelector('button').click();await flush();
+assert.equal(firstRule.querySelector('[data-action="assistant-rule-delete"]').dataset.index,'1');
+clear();firstRule.querySelector('[data-action="assistant-rule-delete"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/settings/assistant/rule',body:{op:'delete',rule:{kind:'run',target:['first'],outside:true,action:'ask'}}}]);
 assert.equal($('assistant-rules').querySelector('tr [data-col="action"]').textContent,'바로 허락','the updated rule rows lost the chosen order');
-assert.equal($('assistant-rules').querySelector('button').dataset.index,'1','updated rows must use the new saved array indices');
+assert.equal($('assistant-rules').querySelector('[data-action="assistant-rule-delete"]').dataset.index,'1','updated rows must use the new saved array indices');
 assert.equal(rulesTable.querySelector('th[data-col="action"]').getAttribute('aria-sort'),'ascending');
 run('fetch=settingsTableFetch');await move('/settings/accounts');
 console.log('PASS cache/MCP/rules: shared heads and adjacent +10/-10 sizing, raw numeric break/tool order, sorted deletion sends original rule and updated rows retain sort with new indices');

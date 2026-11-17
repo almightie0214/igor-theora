@@ -33,8 +33,8 @@ function focusTargets(box,{path,firstClass,ordinals}) {
 }
 function focusReady(node) {
  if(!node?.isConnected || node.closest('[hidden]'))return false;
- if(!node.hasAttribute('tabindex') && !node.matches('a[href],button,input,select,textarea,summary'))return false;
- return !node.matches('button,input,select,textarea,fieldset') || !node.hasAttribute('disabled') && !node.closest('fieldset[disabled]');
+ if(!node.hasAttribute('tabindex') && !node.matches('a[href],button,wa-button,input,select,textarea,summary'))return false;
+ return !node.matches('button,wa-button,input,select,textarea,fieldset') || !node.disabled && !node.hasAttribute('disabled') && !node.closest('fieldset[disabled]');
 }
 function keepFocus(box,paint,{first,others=[]}={}) {
  const active=document.activeElement, saved=active && active!==box && box.contains(active)?focusPath(box,active):null;

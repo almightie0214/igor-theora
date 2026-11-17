@@ -248,6 +248,14 @@ func TestConsoleWebAwesome(t *testing.T) {
 		case "/probe.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			fmt.Fprint(w, consoleWebAwesomeProbe)
+		case "/toast.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			data, err := Files.ReadFile("console.js.d/18-toast.js")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			fmt.Fprint(w, "import * as V from '/static/views.js';const t=id=>id,$=id=>document.getElementById(id);\n"+string(data)+"\nexport {toast};")
 		case "/static/views.js":
 			data, _ := AssetBytes(Files, "views.js")
 			w.Header().Set("Content-Type", "text/javascript")
@@ -389,7 +397,22 @@ try {
   await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
   await evaluate("(async()=>{stateButton["+JSON.stringify(property)+"]=false;await stateButton.updateComplete;})()");
  }
- console.log('PASS real mouse hover/active: light parent + dark child, neutral/brand/danger x five appearances, live text/bg/ratio edits, primary fill and disabled/loading preserved');
+ await evaluate("document.getElementById('parts-label').focus()");
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'End',code:'End',windowsVirtualKeyCode:35});
+ assert.equal(await evaluate("document.activeElement.id"),'parts-danger','real key traverses to WA host');
+ await evaluate("document.getElementById('parts-label').disabled=true");
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home',windowsVirtualKeyCode:36});
+ assert.equal(await evaluate("document.activeElement.id"),'parts-danger','real key skips disabled WA host');
+ await evaluate("document.getElementById('parts-label').disabled=false");
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home',windowsVirtualKeyCode:36});
+ assert.equal(await evaluate("document.activeElement.id"),'parts-label','real key restores first WA host');
+ const confirmPoint=await evaluate("(()=>{const b=document.getElementById('parts-confirm');b.style.setProperty('--p-danger-bg','#123456');b.style.setProperty('--p-danger-text','#ffffff');const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+ for(const type of ['mouseMoved','mousePressed']){
+  await call('Input.dispatchMouseEvent',{type,...confirmPoint,...(type==='mousePressed'?{button:'left',clickCount:1}:{})});
+  assert.equal(await evaluate("getComputedStyle(document.getElementById('parts-confirm').shadowRoot.querySelector('[part~=base]')).backgroundColor"),'rgb(18, 52, 86)','final danger fill retains its part token through '+type);
+ }
+ await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...confirmPoint});
+ console.log('PASS real mouse/keyboard: five appearances, live themes, disabled/loading, Web Awesome host traversal, disabled exclusion and final danger part tokens');
 } finally {ws.close();}
 `
 
@@ -441,6 +464,31 @@ try {
  assert(shape&&shape.getBBox().width>0,'default Lucide is rendered in shadow DOM');
  assert(shape.getAttribute('d')==='M5 12h14M12 5v14'&&shape.namespaceURI==='http://www.w3.org/2000/svg','renderable original Lucide path');
  button.focus();assert(document.activeElement===button,'focus');let clicks=0;button.addEventListener('click',()=>clicks++);button.click();assert(clicks===1,'click');button.disabled=true;await button.updateComplete;button.click();assert(clicks===1,'disabled click');
+ const V=await import('/static/views.js'),parts=document.createElement('section');
+ parts.innerHTML=V.smallButton('작은 동작','id="parts-label"')+V.actionButton('연결 해제','provider-disconnect','class="btn-danger" id="parts-danger"')+V.badge('done');
+ document.body.append(parts);V.bindTips(document);
+ parts.addEventListener('keydown',event=>V.menuKeys(event,parts,document.getElementById('parts-danger'),()=>{}));
+ const danger=parts.querySelector('#parts-danger');await danger.updateComplete;
+ assert(danger.localName==='wa-button'&&danger.variant==='danger'&&danger.appearance==='plain','first danger stage');
+ assert(parts.querySelector('#parts-label').localName==='wa-button'&&parts.querySelector('wa-badge'),'shared assemblies');
+ await new Promise(resolve=>setTimeout(resolve,0));danger.focus();
+ const tip=document.getElementById('control-tip');await tip.updateComplete;
+ assert(tip.localName==='wa-tooltip'&&tip.open&&tip.anchor===danger,'host focus opens anchored WA tooltip');
+ await new Promise(resolve=>setTimeout(resolve,0));await tip.updateComplete;
+ assert(tip.shadowRoot.querySelector('[part=body]').getBoundingClientRect().width>0,'focus tooltip is actually rendered');
+ assert(danger.getAttribute('aria-describedby').split(' ').includes(tip.id),'tooltip description');
+ const shell=document.createElement('div');shell.innerHTML=V.dialogShell({title:'확인',confirm:'해제'});document.body.append(shell);
+ const final=shell.querySelector('[data-action="dialog-confirm"]');final.id='parts-confirm';final.classList.remove('btn-accent');final.classList.add('btn-danger');final.setAttribute('variant','danger');final.setAttribute('appearance','accent');await final.updateComplete;
+ assert(color(final.shadowRoot.querySelector('[part~=base]'),'background-color')===rgb(color(final,'--p-danger-bg')),'final danger fill');
+ assert(color(final.shadowRoot.querySelector('[part~=base]'),'color')===rgb(color(final,'--p-danger-text')),'final danger foreground');
+ const stack=document.createElement('div');stack.id='toasts';document.body.append(stack);
+ const {toast}=await import('/toast.js');toast('완료','success');
+ const notice=stack.firstElementChild;await notice.updateComplete;
+ assert(notice.localName==='wa-callout'&&notice.getAttribute('role')==='status','shipped toast callout');
+ const toastIcon=notice.querySelector('.toast-icon');await toastIcon.updateComplete;await new Promise(resolve=>setTimeout(resolve,0));await toastIcon.updateComplete;
+ assert(toastIcon.shadowRoot.querySelector('svg').getBoundingClientRect().width>0,'toast status icon must render through its named slot');
+ assert(color(notice,'background-color')===rgb(color(notice,'--p-toast-bg')),'neutral toast surface');
+ const close=notice.querySelector('.toast-close');await close.updateComplete;close.click();assert(!notice.isConnected,'toast close');
  await new Promise(resolve=>setTimeout(resolve,0));
  assert(failures.length===0,failures.join(';'));
  assert(performance.getEntriesByType('resource').every(entry=>new URL(entry.name).origin===location.origin),'external request');

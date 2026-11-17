@@ -145,7 +145,7 @@ function paintRetroStartEffort(form) {
  paint();
 }
 function retroStartControls(form) {
- for(const control of form.dialog.querySelectorAll('button,input,select'))control.disabled=form.busy;
+ for(const control of form.dialog.querySelectorAll('button,wa-button,input,select'))control.disabled=form.busy;
  form.dialog.querySelector('[data-action="retro-start-submit"]').disabled=form.busy||!form.settings||!form.model.provider||!form.model.model;
 }
 async function submitRetroStart(form) {

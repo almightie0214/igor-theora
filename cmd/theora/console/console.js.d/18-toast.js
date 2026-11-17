@@ -17,13 +17,13 @@ function resumeToast(node) {
 function toast(message,kind='error',key='',content=null,stay=false) {
  const old=[...$('toasts').children].find(node=>key?node.dataset.toastKey===key:kind==='error' && node.getAttribute('role')==='alert' && !node.dataset.toastKey && node.dataset.message===message);
  if(old)removeToast(old);
- const node=document.createElement('div');
- node.className='toast toast-'+kind;
+ const node=document.createElement('wa-callout');
+ node.className='toast toast-'+kind;node.setAttribute('appearance','plain');node.setAttribute('variant','neutral');
  node.setAttribute('role',kind==='error'?'alert':'status');
  node.dataset.toastKey=key;node.dataset.message=message;
  if(stay||kind==='error')node.dataset.toastStay='true';
- const icon=document.createElement('span');icon.className='toast-icon';icon.setAttribute('aria-hidden','true');
- icon.innerHTML=V.icons[{error:'x',success:'check',done:'check',warn:'alert',warning:'alert',info:'alert'}[kind]||'alert'];
+ const icon=document.createElement('wa-icon');icon.className='toast-icon';icon.setAttribute('slot','icon');icon.setAttribute('aria-hidden','true');
+ icon.setAttribute('name',{error:'x',success:'check',done:'check',warn:'alert',warning:'alert',info:'alert'}[kind]||'alert');
  const copy=document.createElement('div');copy.className='toast-copy read-expand';
  copy.setAttribute('role','button');copy.setAttribute('tabindex','0');copy.setAttribute('aria-expanded','false');
  const expand=event=>{
@@ -35,7 +35,7 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  if(content){const desc=document.createElement('div');desc.className='toast-desc';desc.append(content);copy.append(desc);}
  node.append(icon,copy);
  if(key!=='partial') {
-  const button=document.createElement('button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('aria-label',t('알림 닫기'));button.innerHTML=V.icons.x;
+  const button=document.createElement('wa-button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('size','s');button.setAttribute('appearance','plain');button.setAttribute('variant','neutral');button.setAttribute('aria-label',t('알림 닫기'));button.innerHTML='<wa-icon name="x" aria-hidden="true"></wa-icon>';
   button.onclick=()=>removeToast(node);node.append(button);
  }
  $('toasts').append(node);

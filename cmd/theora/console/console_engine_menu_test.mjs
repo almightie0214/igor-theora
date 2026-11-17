@@ -28,6 +28,15 @@ const refresh=()=>run('events.handlers.rows({data:JSON.stringify({source:current
 const show=()=>{$('engine').onclick();assert.ok($('engine-menu').matches(':popover-open'));};
 const item=action=>$('engine-menu').querySelector('[data-action="'+action+'"]');
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
+{
+ const stop=item('engine-stop'),restart=item('ui-restart');
+ assert.equal(stop.tag,'wa-button');assert.equal(stop.variant,'danger');
+ stop.disabled=true;show();assert.equal(document.activeElement,restart,'first focus skips a disabled host');
+ const key=key=>$('engine-menu').dispatchEvent({type:'keydown',target:document.activeElement,key,preventDefault(){this.defaultPrevented=true;}});
+ for(const name of ['ArrowDown','ArrowUp','Home','End']){key(name);assert.equal(document.activeElement,restart,'skip disabled: '+name);}
+ stop.disabled=false;key('Home');assert.equal(document.activeElement,stop);key('ArrowDown');assert.equal(document.activeElement,restart);key('End');assert.equal(document.activeElement,restart);
+ key('Escape');assert.equal($('engine-menu').matches(':popover-open'),false);assert.equal(document.activeElement,$('engine'));
+}
 await move('/projects');document.querySelector('[data-project="A"]').click();await flush();
 const ready={stage:'ready',head:'candidate'};
 for(const [update,label] of [

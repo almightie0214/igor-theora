@@ -28,7 +28,7 @@ box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+
 await move('/settings/accounts');
 const judge=()=>$('judge-key');let keyInput=$('judge-key-input');
 assert.equal(judge().querySelector('.toggle-state'),null);assert.equal(keyInput.getAttribute('type'),'password');assert.equal(keyInput.getAttribute('autocomplete'),'off');assert.match(judge().textContent,/키 없음/);
-assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,true);
+assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,true);assert.equal(judge().querySelector('[data-action="judge-delete"]').variant,'danger');
 const link=judge().querySelector('a');assert.equal(link.getAttribute('rel'),'noopener noreferrer');assert.equal(link.href,'https://typesafe.invalid/');assert.equal(link.getAttribute('target'),'_blank');
 box.innerHTML=V.judgeKeyCard({console_url:'https://typesafe.invalid/?q='+hostile,google_console_url:'https://google-keys.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,2);assert.equal(box.querySelectorAll('a')[1].getAttribute('href'),'https://google-keys.invalid/?q='+hostile);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
 run('settingsStatus=400');keyInput.value='typesafe-refused';judge().querySelector('[data-action="judge-key"]').click();await flush();
@@ -115,7 +115,9 @@ assert.equal($('judge-key-input')===pendingKey,false,'cancelled method fields ke
  assert.equal(run('settingsServer.judge.provider'),'google');assert.equal(run('settingsServer.judge.model'),'gemini-decision-1');assert.match($('judge-state').textContent,/사용 중/);assert.equal(unused().length,3);
  await run('refresh(true)');await flush();assert.equal(mode().value,'google');assert.equal(visible(google()),true);assert.equal(visible($('judge-monthly-cap')),false);
  choose('local');const localDraft=$('judge-model');localDraft.value='unsaved-local';localDraft.focus();
- clearSent();google().querySelector('[data-action="judge-delete"]').click();await flush();assert.match($('settings-confirm').textContent,/Google API 키/);$('settings-confirm').querySelector('[data-action="settings-confirm-cancel"]').click();await flush();assert.deepEqual(sent(),[]);
+ clearSent();const deleteKey=google().querySelector('[data-action="judge-delete"]');deleteKey.focus();deleteKey.click();await flush();assert.match($('settings-confirm').textContent,/Google API 키/);
+  const deleteConfirm=$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]');assert.equal(deleteConfirm.variant,'danger');assert.equal(deleteConfirm.getAttribute('appearance'),'accent');assert.deepEqual(sent(),[],'delete before confirmation');
+  $('settings-confirm').querySelector('[data-action="settings-confirm-cancel"]').click();await flush();assert.deepEqual(sent(),[]);assert.equal(document.activeElement,deleteKey);
  google().querySelector('[data-action="judge-delete"]').click();await flush();run('settingsReadHold=true');$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await flush();
  localDraft.focus();run('settingsReadHold=false;settingsReadRelease()');await flush();
  assert.deepEqual(sent().map(p=>[p.path,p.body]),[['/judge/delete',{service:'google'}]]);assert.equal(run('settingsServer.judge.key'),true);assert.equal(run('settingsServer.judge.google_key'),false);assert.match(google().textContent,/키 없음/);assert.match($('judge-state').textContent,/키 없음/);assert.equal(unused().length,6);

@@ -58,7 +58,7 @@ document.addEventListener('touchstart',event=>{
  if(pullCandidate){cancelPullRefresh();return;}
  if(pullRequest || state.languageBusy || !pullEnvironment() || event.touches.length!==1 || !event.cancelable || pullSurfaceOpen() || pullEditable(document.activeElement))return;
  const target=event.target;
- if(String(window.getSelection()||'') || target.closest('input,textarea,select,button,a[href],label,summary,[contenteditable],iframe,img,image,[role="img"],[role="slider"],[role="button"],[role="separator"],.design-file,.design-photo-viewer,.order-handle,.panel-size,.column-size,[draggable="true"]'))return;
+ if(String(window.getSelection()||'') || target.closest('input,textarea,select,button,wa-button,a[href],label,summary,[contenteditable],iframe,img,image,[role="img"],[role="slider"],[role="button"],[role="separator"],.design-file,.design-photo-viewer,.order-handle,.panel-size,.column-size,[draggable="true"]'))return;
  const touch=event.touches[0],g={path:pullPath(target),id:touch.identifier,x:touch.clientX,y:touch.clientY,distance:0,owned:false,address:location.href,navigation:state.navigation};
  if(!pullCandidateValid(g))return;
  g.watch=new MutationObserver(records=>{

@@ -82,7 +82,7 @@ $('engine').onclick=()=>{
 };
 $('engine-menu').addEventListener('toggle',event=>{
  $('engine').setAttribute('aria-expanded',String(event.newState==='open'));
- if(event.newState==='open'){V.placeSurface($('engine-menu'),$('engine'));$('engine-menu').querySelector('button:not(:disabled)')?.focus();}
+ if(event.newState==='open'){V.placeSurface($('engine-menu'),$('engine'));[...$('engine-menu').querySelectorAll('button:not(:disabled),wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();}
  else $('engine').focus({preventScroll:true});
 });
 $('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));

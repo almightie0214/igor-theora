@@ -577,6 +577,11 @@ async function checkFloatingPanels() {
  dispatch('keydown',{key:'Escape',target:input,preventDefault(){}});
  assert.equal(run('state.columnMenu'),null);assert.equal(document.activeElement===filter,true);
  input.focus();assert.equal(document.activeElement===filter,true,'removed filter input cannot take focus');
+ const overflow=document.createElement('table');overflow.innerHTML='<tbody><tr><td data-col="actions">'+V.smallButton('A')+V.smallButton('B','disabled')+V.smallButton('C')+'</td></tr></tbody>';$('content').append(overflow);await flush();
+ const more=overflow.querySelector('.row-more'),rowMenu=more.querySelector('[popover]'),rowTrigger=more.querySelector('button');
+ assert.deepEqual(rowMenu.querySelectorAll('wa-button').map(node=>node.textContent),['B','C'],'common hosts must enter row overflow in DOM order');
+ rowTrigger.click();await flush();const enabled=rowMenu.querySelectorAll('wa-button')[1];assert.equal(document.activeElement,enabled,'row menu skips disabled hosts');
+ enabled.click();assert.equal(rowMenu.matches(':popover-open'),false);assert.equal(document.activeElement,rowTrigger);overflow.remove();
  mediaDefaults.clear();
  console.log('PASS floating panels: open engine/filter viewport changes retain focus, input selection and target without writes; Escape/native outside dismissal restore opener and closed inputs cannot focus');
 }
