@@ -21,6 +21,7 @@
  --wa-space-2xs:var(--sp-1);--wa-space-xs:var(--sp-2);--wa-space-s:var(--sp-3);--wa-space-m:var(--sp-4);--wa-space-l:var(--sp-6);
  --wa-border-radius-s:var(--r-sm);--wa-border-radius-m:var(--r-md);--wa-border-radius-l:var(--r-lg);--wa-border-radius-pill:var(--r-sm);
  --wa-color-surface-raised:var(--bg);--wa-color-surface-default:var(--bg);--wa-color-surface-lowered:var(--bg-sub);--wa-color-surface-border:var(--line);
+ --wa-color-mix-hover:var(--text) var(--mix-hover);--wa-color-mix-active:var(--text) var(--mix-active);
  --wa-color-text-normal:var(--text);--wa-color-text-quiet:var(--text-sub);--wa-color-text-link:var(--accent-text);--wa-color-focus:var(--accent-ring);--wa-color-overlay-modal:var(--p-backdrop-bg);
  --wa-color-neutral-fill-quiet:var(--bg-hover);--wa-color-neutral-fill-normal:var(--bg-active);--wa-color-neutral-fill-loud:var(--text);--wa-color-neutral-border-quiet:var(--line);--wa-color-neutral-border-normal:var(--line);--wa-color-neutral-border-loud:var(--line);--wa-color-neutral-on-quiet:var(--text-sub);--wa-color-neutral-on-normal:var(--text);--wa-color-neutral-on-loud:var(--bg);
  --wa-color-brand-fill-quiet:var(--accent-soft);--wa-color-brand-fill-normal:var(--accent-soft);--wa-color-brand-fill-loud:var(--accent-fill);--wa-color-brand-border-quiet:var(--accent);--wa-color-brand-border-normal:var(--accent);--wa-color-brand-border-loud:var(--accent-fill);--wa-color-brand-on-quiet:var(--accent-text);--wa-color-brand-on-normal:var(--accent-text);--wa-color-brand-on-loud:var(--on-accent);

@@ -1,6 +1,7 @@
 package console
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net/http"
@@ -274,6 +275,7 @@ func TestConsoleWebAwesome(t *testing.T) {
 			t.Fatalf("browser reduced=%t: %v\n%.500s", reduced, err, result)
 		}
 	}
+	runConsoleStateInteractions(t, browser, server.URL)
 	mu.Lock()
 	defer mu.Unlock()
 	for _, name := range []string{"/static/wa.js", "/static/webawesome/3.14.0/components/button/button.js"} {
@@ -300,6 +302,96 @@ func consoleBrowserExecutable() string {
 	}
 	return ""
 }
+
+func runConsoleStateInteractions(t *testing.T, browser, address string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), browser, "--headless=new", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir="+t.TempDir(), "about:blank")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	var endpoint string
+	scanner := bufio.NewScanner(stderr)
+	for scanner.Scan() {
+		if _, value, found := strings.Cut(scanner.Text(), "DevTools listening on "); found {
+			endpoint = strings.TrimSpace(value)
+			break
+		}
+	}
+	if endpoint == "" {
+		t.Fatalf("no DevTools endpoint: %v", scanner.Err())
+	}
+	output, err := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", consoleWebAwesomeStates, endpoint, address).CombinedOutput()
+	t.Log(string(output))
+	if err != nil {
+		t.Fatalf("Web Awesome pointer states: %v", err)
+	}
+}
+
+// Node's built-in WebSocket transports CDP; no Web Awesome internals or fake
+// pseudo-classes are used. Chrome receives real mouse move/down/up commands.
+const consoleWebAwesomeStates = `
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+const ws=new WebSocket(process.argv[1]);await once(ws,'open');
+let sequence=0,session,loaded;
+const waiting=new Map();
+ws.addEventListener('message',event=>{
+ const message=JSON.parse(event.data);
+ if(message.id){const pending=waiting.get(message.id);waiting.delete(message.id);message.error?pending.reject(Error(JSON.stringify(message.error))):pending.resolve(message.result);}
+ if(message.method==='Page.loadEventFired'&&message.sessionId===session)loaded?.();
+});
+const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;waiting.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params,...(session?{sessionId:session}:{})}));});
+const evaluate=async expression=>{
+ const reply=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});
+ assert.ok(!reply.exceptionDetails,JSON.stringify(reply.exceptionDetails));return reply.result.value;
+};
+try {
+ const target=await call('Target.createTarget',{url:'about:blank'});
+ session=(await call('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;
+ await call('Page.enable');
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ const load=new Promise(resolve=>loaded=resolve);
+ await call('Page.navigate',{url:process.argv[2]+'/?reduced=true'});await load;
+ assert.equal(await evaluate("new Promise(resolve=>{const check=()=>{if(document.body.dataset.waResult){observer.disconnect();resolve(document.body.dataset.waResult);}};const observer=new MutationObserver(check);observer.observe(document.body,{attributes:true});check();})"),'pass');
+ await evaluate("document.documentElement.dataset.theme='light';document.documentElement.dataset.scheme='light';const card=document.createElement('div');card.id='wa-state-card';card.dataset.theme='dark';card.dataset.scheme='dark';const button=document.createElement('wa-button');button.id='wa-state-button';button.textContent='Task';card.append(button);document.body.append(card);window.stateButton=button;window.stateCard=card;window.stateColor=(token)=>{const probe=document.createElement('span');probe.style.backgroundColor='var('+token+')';card.append(probe);const color=getComputedStyle(probe).backgroundColor;probe.remove();return color;};");
+ const check=async(token,state)=>{
+  const colors=await evaluate("(()=>{const inner=stateButton.shadowRoot.querySelector('button');return {actual:getComputedStyle(inner).backgroundColor,expected:stateColor("+JSON.stringify(token)+"),surface:getComputedStyle(stateCard).backgroundColor,expectedSurface:stateColor('--bg'),active:inner.matches(':active'),hover:inner.matches(':hover')};})()");
+  assert.equal(colors[state],true,'real '+state+' state');assert.equal(colors.surface,colors.expectedSurface,'rendered child theme surface');assert.equal(colors.actual,colors.expected,token+' '+state+' '+JSON.stringify(colors));
+ };
+ for(const variant of ['neutral','brand','danger'])for(const appearance of ['plain','outlined','filled','filled-outlined','accent']) {
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:900,y:700});
+  const point=await evaluate("(async()=>{stateCard.style.cssText='background:var(--bg)';stateButton.variant="+JSON.stringify(variant)+";stateButton.appearance="+JSON.stringify(appearance)+";await stateButton.updateComplete;const rect=stateButton.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};})()");
+  const loud=variant==='brand'?'--accent-fill':variant==='danger'?'--danger-fill':'--text';
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+  await check(appearance==='accent'?loud:'--p-button-hover-bg','hover');
+  if(variant==='neutral'&&appearance!=='accent')assert.equal(await evaluate("getComputedStyle(stateButton.shadowRoot.querySelector('button')).color"),await evaluate("stateColor('--p-button-hover-text')"),'neutral hover foreground');
+  await evaluate("stateCard.style.setProperty('--text','#aabbcc');stateCard.style.setProperty('--mix-hover','35%');stateCard.style.setProperty('--bg','#123456');");
+  await check(appearance==='accent'?loud:'--p-button-hover-bg','hover');
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+  await check(appearance==='accent'?loud:'--bg-active','active');
+  await evaluate("stateCard.style.setProperty('--mix-active','25%');stateCard.style.setProperty('--text','#fedcba');");
+  await check(appearance==='accent'?loud:'--bg-active','active');
+  const mixes=await evaluate("({hover:getComputedStyle(stateButton).getPropertyValue('--wa-color-mix-hover').trim(),active:getComputedStyle(stateButton).getPropertyValue('--wa-color-mix-active').trim()})");
+  assert.deepEqual(mixes,{hover:'#fedcba 35%',active:'#fedcba 25%'},'nested live mix derivation');
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
+ }
+ for(const property of ['disabled','loading']) {
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:900,y:700});
+  const point=await evaluate("(async()=>{stateButton.variant='neutral';stateButton.appearance='plain';stateButton["+JSON.stringify(property)+"]=true;await stateButton.updateComplete;const rect=stateButton.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};})()");
+  const normal=await evaluate("getComputedStyle(stateButton.shadowRoot.querySelector('button')).backgroundColor");
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+  assert.equal(await evaluate("getComputedStyle(stateButton.shadowRoot.querySelector('button')).backgroundColor"),normal,property+' must not receive interaction paint');
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
+  await evaluate("(async()=>{stateButton["+JSON.stringify(property)+"]=false;await stateButton.updateComplete;})()");
+ }
+ console.log('PASS real mouse hover/active: light parent + dark child, neutral/brand/danger x five appearances, live text/bg/ratio edits, primary fill and disabled/loading preserved');
+} finally {ws.close();}
+`
 
 const consoleWebAwesomeProbe = `
 const failures=[];

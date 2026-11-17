@@ -6,6 +6,12 @@ wa-icon{font-size:16px;flex:none}
 wa-button[disabled]{opacity:.4}
 wa-button::part(base){min-height:var(--wa-form-control-height);height:auto;padding-block:0}
 wa-button:has(>wa-icon:only-child)::part(base){padding-inline:0}
+@media (hover:hover){
+ wa-button:not([appearance=accent]):not([loading]):not(:state(disabled))::part(base):not(:disabled):hover{background-color:var(--p-button-hover-bg)}
+ wa-button[variant=neutral]:not([appearance=accent]):not([loading]):not(:state(disabled))::part(base):not(:disabled):hover{color:var(--p-button-hover-text)}
+}
+wa-button:not([appearance=accent]):not([loading]):not(:state(disabled))::part(base):not(:disabled):active{background-color:var(--wa-color-neutral-fill-normal)}
+wa-button[appearance=accent]:not([loading]):not(:state(disabled))::part(base):not(:disabled):hover,wa-button[appearance=accent]:not([loading]):not(:state(disabled))::part(base):not(:disabled):active{background-color:var(--wa-color-fill-loud,var(--wa-color-neutral-fill-loud))}
 @media (hover:none),(pointer:coarse){wa-button,wa-input,wa-select,wa-textarea{--wa-form-control-height:44px} :is(wa-button,wa-input,wa-select,wa-textarea)[size=s]{--wa-form-control-height:44px}wa-input,wa-textarea,wa-input[size=s],wa-textarea[size=s]{font-size:16px}}
 @media (prefers-reduced-motion:reduce){:root,[data-theme]{--wa-transition-fast:0ms;--wa-transition-normal:0ms;--wa-transition-slow:0ms}}
 html[data-scheme=light]{color-scheme:light}html[data-scheme=dark]{color-scheme:dark}
