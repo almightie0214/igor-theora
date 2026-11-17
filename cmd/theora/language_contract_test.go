@@ -131,27 +131,9 @@ var languageConstantIDs = []string{
 func TestLanguageTables(t *testing.T) {
 	testHome(t)
 	ids := map[string]bool{}
-	root := filepath.Join("..", "..")
-	for _, dir := range []string{"core", "cmd/theora"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
-				return err
-			}
-			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-				return languageGoIDs(path, ids)
-			}
-			if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, "index.html") {
-				data, err := os.ReadFile(path)
-				if err != nil {
-					return err
-				}
-				languageScriptIDs(string(data), ids)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	t.Run("SourceOwnership", checkLanguageSourceOwnership)
+	if err := languageSourceIDs(filepath.Join("..", ".."), ids); err != nil {
+		t.Fatal(err)
 	}
 	if len(ids) == 0 {
 		t.Fatal("no literal language calls found")
@@ -176,6 +158,66 @@ func TestLanguageTables(t *testing.T) {
 				t.Errorf("%s %q: placeholder mismatch in %q", code, id, text)
 			}
 		}
+	}
+}
+
+func languageSourceIDs(root string, ids map[string]bool) error {
+	for _, dir := range []string{"core", "cmd/theora"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				if path == filepath.Join(root, "cmd/theora/console/webawesome") {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				return languageGoIDs(path, ids)
+			}
+			if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, "index.html") {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				languageScriptIDs(string(data), ids)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkLanguageSourceOwnership(t *testing.T) {
+	root := t.TempDir()
+	for _, row := range []struct {
+		path, text string
+	}{
+		{"core/example.go", `package sample; func sample() { lang.Text("en", "core") }`},
+		{"cmd/theora/example.go", `package sample; func sample() { lang.All("console Go") }`},
+		{"cmd/theora/console/wa.js", `t("WA adapter")`},
+		{"cmd/theora/console/views.js.d/example.js", `t("console JS")`},
+		{"cmd/theora/console/index.html", `{{t "console HTML"}}`},
+		{"cmd/theora/console/webawesome-adapter/example.js", `t("neighbor")`},
+		{"cmd/theora/console/other/webawesome/example.js", `t("nested same name")`},
+		{"cmd/theora/webawesome/example.js", `t("outside console")`},
+		{"cmd/theora/console/webawesome/3.4.0/example.js", `t("vendor JS")`},
+		{"cmd/theora/console/webawesome/index.html", `{{t "vendor HTML"}}`},
+		{"cmd/theora/console/webawesome/example.go", `not Go source`},
+	} {
+		writeTestFile(t, filepath.Join(root, row.path), row.text)
+	}
+	ids := map[string]bool{}
+	if err := languageSourceIDs(root, ids); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"core": true, "console Go": true, "WA adapter": true, "console JS": true, "console HTML": true, "neighbor": true, "nested same name": true, "outside console": true}
+	if !reflect.DeepEqual(ids, want) {
+		t.Fatalf("owned language IDs = %v, want %v", ids, want)
 	}
 }
 

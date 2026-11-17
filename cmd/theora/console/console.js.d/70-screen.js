@@ -89,7 +89,7 @@ function paintPush() {
  const {ui_page:page,ui_style:style}=state.snapshot.engine;
  if(state.uiPage!==undefined && state.uiPage!==page){if(!state.reloading){state.reloading=true;location.reload();}return;}
  if(state.uiStyle!==undefined && state.uiStyle!==style) {
-  const links=[...document.querySelectorAll('link[rel="stylesheet"]')],old=links.at(-1),link=old.cloneNode();
+  const links=[...document.querySelectorAll('link[rel="stylesheet"]')].filter(node=>{const url=new URL(node.href,location.href);return url.origin===location.origin && url.pathname==='/static/console.css';}),old=links.at(-1),link=old.cloneNode();
   link.href='/static/console.css?v='+style;link.onload=()=>links.forEach(n=>n.remove());
   old.parentElement.insertBefore(link,old.nextElementSibling);
  }
