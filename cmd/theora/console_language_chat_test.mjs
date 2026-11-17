@@ -95,9 +95,14 @@ console.log('PASS '+code+' real chat list/composer/draft, raw review/stopped/cod
 
 const card=document.querySelector('[data-choice="5"]');
 assert.match(card.textContent,/카드 질문 원문/);assert.match(card.textContent,/선택지 원문/);
+assert.equal(card.querySelector('[data-choice-note]'),null);
 const option=card.querySelector('[data-choice-option="keep"]');assert.ok(option);option.onchange();
 assert.equal(card.querySelectorAll('[data-choice-option]').length,1);
-assert.equal(card.querySelector('textarea'),null);assert.equal(card.querySelector('input[type="file"]'),null);
+const note=card.querySelector('textarea[data-choice-note]');assert.ok(note);
+const noteHint=english?'Add a note (optional)':'덧붙이기 (선택)';
+assert.equal(note.getAttribute('aria-label'),noteHint);assert.equal(note.placeholder,noteHint);
+assert.equal(card.querySelector('input[type="file"]'),null);
+note.value='  '+authored[8]+'\n원문 그대로  ';note.oninput();
 assert.equal(card.querySelector('legend').textContent,english?'Choose an answer':'답을 선택하세요');
 translated(card);translated(document.querySelector('.design-input'));
 assert.equal($('design-text').disabled,false,'pending decision must not lock the composer');
@@ -107,9 +112,9 @@ card.querySelector('[data-choice-advance]').click();await flush();
 const answer=writes.filter(item=>item.url.pathname==='/design/choice/answer').at(-1);assert.ok(answer,'the displayed decision button did not send');
 const answerBody=JSON.parse(answer.options.body);
 assert.equal(answerBody.chat,7);assert.equal(answerBody.source_turn_id,5);
-assert.deepEqual(answerBody.answers,[{option_id:'keep'}]);
+assert.deepEqual(answerBody.answers,[{option_id:'keep',text:'  '+authored[8]+'\n원문 그대로  '}]);
 assert.equal(answer.url.searchParams.get('project'),'A');
-console.log('PASS '+code+' decision legend/composer hint translate, composer stays available, and selection sends only the original option ID');
+console.log('PASS '+code+' decision legend/note/composer hints translate, composer stays available, and selection sends the original note unchanged');
 
 // Application-generated text inside data-user approval code is checked separately.
 const asks=['pending','allow','deny','expired'].map((status,index)=>({run:42,status,request:{kind:'edit',tool:'edit_file',seq:index+1,at:'2099-01-01T00:00:00Z',path:status==='pending'?'/notes/draft.txt':'/notes/사용자 초안.txt',bytes:42,old:authored[1],new:authored[2],reason:authored[9],outside:true}}));
