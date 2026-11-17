@@ -56,6 +56,7 @@ func TestTaskAdmission(t *testing.T) {
 		{"DependencyOrder", caseDependencyOrder},
 		{"TouchesPreventConcurrentStart", caseTouchesPreventConcurrentStart},
 		{"ClaimsPreventStart", caseClaimsPreventStart},
+		{"SharedClaimRestart", caseSharedClaimRestart},
 		{"ClaimStartRace", caseClaimStartRace},
 		{"SharedSlotReservations", caseSharedSlotReservations},
 		{"VacantAdmission", caseVacantAdmission},

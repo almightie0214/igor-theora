@@ -3,8 +3,10 @@ package engine
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -35,6 +37,118 @@ func caseClaimsPreventStart(t *testing.T) {
 			t.Fatal("started Task retained a claim wait", readState(t, f).TouchWaits)
 		}
 	}))
+}
+
+func caseSharedClaimRestart(t *testing.T) {
+	t.Parallel()
+	for _, paused := range []bool{false, true} {
+		name := "ready"
+		if paused {
+			name = "paused"
+		}
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) { checkSharedClaimRestart(t, paused) }))
+	}
+}
+
+func checkSharedClaimRestart(t *testing.T, paused bool) {
+	f := sharedClaimRestartFixture(t)
+	addExecutionGoal(t, f, "other", []graph.Task{{ID: "t3", Touches: []string{"vendor/shared.js"}, Allowed: []string{"t3.txt", "vendor/shared.js"}}}, nil)
+	setSchedulingPriority(t, f, []string{"other"})
+	if paused {
+		for _, event := range []graph.Event{{Kind: graph.DependenciesDone, AllDependenciesDone: true}, {Kind: graph.AttemptStarted}, {Kind: graph.UserStopped}} {
+			designOK(t, f.e.transition(f.ctx, reviewTask(f, "other", "t3"), event))
+		}
+	}
+	a, releaseA := holdReviewFile(f, "t1", "t1.txt")
+	b, releaseB := holdReviewFile(f, "t2", "t2.txt")
+	c, releaseC := holdReviewFile(f, "t3", "t3.txt")
+	f.tick()
+	first := onlyClaimJob(t, f, "g1", "t1")
+	awaitSignal(t, f.waitCtx, a)
+	waiting := f.runs("t2")
+	f.tick()
+	if onlyClaimJob(t, f, "g1", "t1") != first || !reflect.DeepEqual(waiting, f.runs("t2")) {
+		t.Fatal("running owner did not exclude other resumes and new starts", f.e.active)
+	}
+	if got := readState(t, f).TouchWaits["g1/t2"]; !reflect.DeepEqual(got, []string{"g1/t1"}) {
+		t.Fatal("waiting resume did not report live owner", got)
+	}
+	close(releaseA)
+	awaitAttempt(f, first)
+	f.tick()
+	second := onlyClaimJob(t, f, "g1", "t2")
+	if f.task("t1").Status != graph.Done {
+		t.Fatal("second owner did not resume ahead of higher-priority new start", f.e.active)
+	}
+	awaitSignal(t, f.waitCtx, b)
+	close(releaseB)
+	awaitAttempt(f, second)
+	f.tick()
+	third := onlyClaimJob(t, f, "other", "t3")
+	if f.task("t2").Status != graph.Done {
+		t.Fatal("new start did not follow completed owners", f.e.active)
+	}
+	awaitSignal(t, f.waitCtx, c)
+	close(releaseC)
+	awaitAttempt(f, third)
+	f.done()
+	for _, id := range []string{"t1", "t2"} {
+		if task := f.task(id); task.Status != graph.Done || task.Attempt != 1 || len(task.Claims) != 0 {
+			t.Fatal("sequential resume changed attempt or retained completed claims", task)
+		}
+	}
+}
+
+func onlyClaimJob(t *testing.T, f *fixture, goal, id string) *job {
+	t.Helper()
+	j := f.e.active[taskKey{goal, id}]
+	if j == nil || len(f.e.active) != 1 {
+		t.Fatalf("want only %s/%s running; active=%+v", goal, id, f.e.active)
+	}
+	return j
+}
+
+func sharedClaimRestartFixture(t *testing.T) *fixture {
+	f := newFixture(t, []graph.Task{
+		{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
+		{ID: "t2", Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
+	}, nil)
+	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge only this request. ", 180))
+	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
+	f.e.deps.Limits.SharedPaths = []string{"vendor/"}
+	started, ask := make(chan struct{}, 2), make(chan struct{})
+	outputs := make([]chan string, 2)
+	for i, id := range []string{"t1", "t2"} {
+		outputs[i] = make(chan string, 1)
+		f.provider.set(id+"/implementer", touchClaimScript(started, ask, outputs[i], []string{"vendor/shared.js"}))
+		f.provider.set(id+"/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			if request := flowRequestID(req); request != 0 {
+				return advisorReply(request, "answer"), nil
+			}
+			return passPacketReview(req), nil
+		})
+	}
+	f.tick()
+	for range 2 {
+		awaitSignal(t, f.waitCtx, started)
+	}
+	close(ask)
+	for _, out := range outputs {
+		checkTouchClaimReply(t, awaitSignal(t, f.waitCtx, out), "accepted")
+	}
+	checkTouchClaimTaskState(t, f, "shared", "vendor/shared.js")
+	// Remove the shared exception, then simulate process replacement without
+	// applying the old workers' returned outcomes to the durable running Tasks.
+	f.e.settingsMu.Lock()
+	f.e.deps.Limits.SharedPaths = nil
+	f.e.settingsMu.Unlock()
+	f.deps.Limits.SharedPaths = nil
+	f.cancel()
+	f.waitJobs()
+	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
+	t.Cleanup(f.cancel)
+	f.e = New(f.deps)
+	return f
 }
 
 func checkJoblessClaimOwner(t *testing.T) {

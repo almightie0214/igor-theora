@@ -51,17 +51,22 @@ func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) 
 
 func (e *Engine) startableCandidates(candidates []graph.TaskRef, running, occupied []graph.Task, shared []string) []graph.TaskRef {
 	var idle []graph.TaskRef
+	resuming := make(map[taskKey]bool)
 	for _, task := range running {
-		if e.active[taskKey{task.GoalID, task.ID}] == nil {
+		key := taskKey{task.GoalID, task.ID}
+		if e.active[key] == nil {
 			idle = append(idle, ref(task))
+			resuming[key] = true
 		}
 	}
-	// TouchWaits ignores a candidate's own reservation; Startable still rejects
-	// duplicate starts against live jobs and the previously selected candidates.
+	// New starts cannot bypass idle reservations. Resumes compete in candidate
+	// order below: shared_paths changes can leave overlapping idle owners, so
+	// filtering them against one another would prevent every owner from running.
+	// Startable excludes live jobs and previously selected candidates for both.
 	waits := graph.TouchWaits(candidates, idle, shared)
 	var unblocked []graph.TaskRef
 	for _, task := range candidates {
-		if len(waits[task.GoalID+"/"+task.ID]) == 0 {
+		if resuming[taskKey{task.GoalID, task.ID}] || len(waits[task.GoalID+"/"+task.ID]) == 0 {
 			unblocked = append(unblocked, task)
 		}
 	}
