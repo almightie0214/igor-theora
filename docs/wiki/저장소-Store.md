@@ -20,7 +20,7 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 | 도메인 | 표 |
 | --- | --- |
 | 카드 | `goals`, `tasks`, `task_edges`. 위키 요청·실패 횟수(`wiki_request`, `wiki_failures`)와 issue 사본 상태는 `goals` 열, 병합 리뷰 댓글 전송 상태는 `tasks` 열 |
-| 실행 | `runs`, `events`, `run_control` |
+| 실행 | `runs`, `events`, `run_control`, `task_claims`(Task의 경로 점유와 충돌 종료 attempt 번호 `restart_attempt` → [[경로-점유와-동시-실행-배제]]) |
 | Task 입력·결정 | `task_inputs`(tell·답·redirect의 유일한 정본), `human_questions`, `advisor_questions`, `advisor_requests`, `decisions`, `answer_waits`, `attempt_advice` |
 | 사용량 | `usage` — 모델 호출 하나에 한 행(판정·embedding은 서비스에 보낸 요청 하나에 한 행, 응답이 보고하지 않은 토큰은 NULL → [[판정-사용량-요청-단위]]). 사용량 화면·`theora usage`·회고·판정기 월 상한이 모두 이 표의 SQL로 계산한다 |
 | 계정·한도(홈) | `quotas`, `quota_observations` |
@@ -30,12 +30,13 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 - `events`는 run의 실행 로그(`model_request`, `model_response`, `tool_call`, `tool_result`, `note`)만 담는다. 질문·답·결정 같은 도메인 상태를 events JSON에서 읽지 않는다. 그래서 각각 자기 표를 둔다.
 - `runs.stage`는 `prepare`, `implement`, `capture`, `gate`, `review`, `merge`, `curate`, `goal_review`, `design`, `retro`, `design_review`, `check`, `wiki`, `grade`, `advisor` 중 하나다.
 - 예약 Goal: Task가 아닌 보조 run은 이름이 `theora-`로 시작하는 예약 Goal·Task에 매단다. `theora-wiki`/`wiki`(`core/store/wiki.go`), `theora-retro`/`retro`, `theora-check`/`check`, `theora-designer`/`designer`, `theora-lanes`/`lanes`. 이 Goal에는 `goal-review`가 붙지 않는다(`WithGoalReview`가 `theora-` 접두를 건너뜀).
-- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, `.theora/web/`(Task 공유 웹 사본 → [[웹-읽기-도구]]), 홈의 `accounts.state`·`projects.json`·`language.json`.
+- DB 밖 파일(프로젝트 아래): `<project>/.theora/salvage/`, `<project>/.theora/outputs/`, `<project>/.theora/lessons/`, `<project>/.theora/retro/cards/`, `<project>/.theora/web/`(Task 공유 웹 사본 → [[웹-읽기-도구]]), 홈의 `accounts.state`·`projects.json`·`language.json`.
 
 ## 상태 쓰기
 
 - Task 상태·attempt·사유·commit은 `ApplyTransition`(`core/store/tasks.go`)이 writer 잠금 아래 `graph.Transition`을 재검증해 한 번에 쓴다. 다른 컴포넌트가 `tasks`를 직접 고치지 않는다([[Task-생명주기]]).
 - 실행 선택(`execution_selected`, `command_generation`)은 `core/store/execution.go`가 generation 비교로 쓴다.
+- 시작 전이(ready·paused→running)는 `StartTransition`(`core/store/task_claims.go`)이 쓴다. 한 트랜잭션에서 `checkTransition`과 다른 running Task와의 경로 겹침 검사를 함께 하고 겹치면 `ErrTouchesHeld`로 아무것도 쓰지 않는다. 점유 쓰기(`ClaimPaths`)와 같은 SQLite 쓰기 직렬화 위에서 서로를 본다. `writeTaskTransition`은 Task가 done이거나 닫힐 때 그 Task의 점유를 같은 트랜잭션에서 지운다.
 - Goal 등록은 한 트랜잭션이다(`AddGoal`). 갱신은 바뀐 부분만 받으며 done Task·Goal review 시작 뒤 설계·cycle을 거부한다(`goal_update.go`, `goal_update_drop.go`).
 - 위키 요청은 `RequestWiki`/`ConsumeWiki`/`FailWiki`/`PendingWiki`(`core/store/wiki.go`)로 `goals`의 두 열을 갱신한다 → [[위키-파이프라인]].
 - 사용량·시각은 RFC3339 UTC 문자열이다.

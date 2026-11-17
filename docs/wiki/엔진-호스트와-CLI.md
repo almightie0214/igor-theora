@@ -24,7 +24,7 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 | `help` | 명령 목록·인자 형식·설명 한 줄씩 |
 | `ui`·`ui stop`·`window`·`gate`·`uicheck`·`version` | 콘솔, 앱 창, gate 실행([[Gate와-검사]]), UI 판정, 판본 |
 
-`login`, `project *`, `gate`, `uicheck`, `version`, `help`는 프로젝트 설정 파일 없이도 돈다(`dispatchSettingsFree`) — gate worktree처럼 `.theora/config`가 없는 곳에서 `uicheck`가 돌아야 하기 때문이다. 나머지는 프로젝트 `config.Load`를 먼저 한다([[설정]]).
+`login`, `project *`, `gate`, `uicheck`, `version`, `help`는 프로젝트 설정 파일 없이도 돈다(`dispatchSettingsFree`) — gate worktree처럼 `<project>/.theora/config`가 없는 곳에서 `uicheck`가 돌아야 하기 때문이다. 나머지는 프로젝트 `config.Load`를 먼저 한다([[설정]]).
 
 ### 명령 표 하나와 `theora help`
 
