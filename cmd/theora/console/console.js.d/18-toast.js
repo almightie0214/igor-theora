@@ -35,7 +35,7 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  if(content){const desc=document.createElement('div');desc.className='toast-desc';desc.append(content);copy.append(desc);}
  node.append(icon,copy);
  if(key!=='partial') {
-  const button=document.createElement('wa-button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('size','s');button.setAttribute('appearance','plain');button.setAttribute('variant','neutral');button.setAttribute('aria-label',t('알림 닫기'));button.innerHTML='<wa-icon name="x" aria-hidden="true"></wa-icon>';
+  const button=document.createElement('wa-button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('size','s');button.setAttribute('appearance','plain');button.setAttribute('variant','neutral');button.setAttribute('aria-label',t('알림 닫기'));button.innerHTML=`<wa-icon name="x" label="${V.esc(t('알림 닫기'))}"></wa-icon>`;
   button.onclick=()=>removeToast(node);node.append(button);
  }
  $('toasts').append(node);

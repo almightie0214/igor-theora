@@ -37,7 +37,7 @@ export const actionButton = (text, action, attrs='') => {
  text=t(text);
  const all=`data-action="${esc(action)}" ${attrs}`;
  const icon=action==='provider-disconnect'?'x':action==='judge-delete'?'trash':action==='role-add'?'plus':action==='accounts-refresh'||action==='models-refresh'?'refresh':'';
- if(icon)return `<wa-button type="button" size="s" variant="${icon==='x'||icon==='trash'?'danger':buttonTone(attrs)}" appearance="plain" class="icon-btn" aria-label="${esc(text)}" data-tip="${esc(text)}" ${all.replace(/class="[^"]*"/g,'')}><wa-icon name="${icon}"></wa-icon></wa-button>`;
+ if(icon)return `<wa-button type="button" size="s" variant="${icon==='x'||icon==='trash'?'danger':buttonTone(attrs)}" appearance="plain" class="icon-btn" aria-label="${esc(text)}" data-tip="${esc(text)}" ${all.replace(/class="[^"]*"/g,'')}><wa-icon name="${icon}" label="${esc(text)}"></wa-icon></wa-button>`;
  return attrs.includes('role="menuitem"')||['account-cancel','goal-close','provider-key','judge-key'].includes(action)?`<wa-button variant="${buttonTone(attrs)}" appearance="${attrs.includes('role="menuitem"')?'plain':buttonAppearance(attrs)}" ${all}>${esc(text)}</wa-button>`:smallButton(text,all);
 };
 export const relative = (value,now=Date.now()) => {

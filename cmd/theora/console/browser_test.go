@@ -256,6 +256,14 @@ func TestConsoleWebAwesome(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, "import * as V from '/static/views.js';const t=id=>id,$=id=>document.getElementById(id);\n"+string(data)+"\nexport {toast};")
+		case "/assistant.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			data, err := Files.ReadFile("design.js.d/18-assistant.js")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			fmt.Fprint(w, "import * as V from '/static/views.js';export function bind(root,post,reload,fail){let fileError='';const paintFiles=()=>{};\n"+string(data)+"\nbindAssistant(root);}")
 		case "/static/views.js":
 			data, _ := AssetBytes(Files, "views.js")
 			w.Header().Set("Content-Type", "text/javascript")
@@ -406,6 +414,29 @@ try {
  await evaluate("document.getElementById('parts-label').disabled=false");
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home',windowsVirtualKeyCode:36});
  assert.equal(await evaluate("document.activeElement.id"),'parts-label','real key restores first WA host');
+ for(const [id,name] of [['a11y-accounts-refresh','계정 정보 새로고침'],['a11y-provider-disconnect','연결 해제'],['a11y-judge-delete','키 삭제'],['a11y-role-add','모델 추가'],['a11y-models-refresh','새 모델 갱신'],['a11y-toast-close','알림 닫기']]){
+  await evaluate("document.getElementById("+JSON.stringify(id)+").focus()");
+  const focused=await call('Runtime.evaluate',{expression:'document.activeElement.shadowRoot.activeElement'});
+  const {nodes}=await call('Accessibility.getPartialAXTree',{objectId:focused.result.objectId,fetchRelatives:false});
+  assert.equal(nodes[0]?.role?.value,'button',id+' real focus target');assert.equal(nodes[0]?.name?.value,name,id+' accessible name of focused shadow button');
+ }
+ await evaluate("document.getElementById('a11y-toast-close').click()");
+ const approvalPoint=async index=>evaluate("(()=>{const b=document.querySelectorAll('#browser-approval [data-assistant-decision]')["+index+"];const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+ const press=async point=>{await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});};
+ await press(await approvalPoint(0));
+ assert.equal(await evaluate("approvalCalls"),1);
+ assert.equal(await evaluate("[...document.querySelectorAll('#browser-approval [data-assistant-decision]')].every(b=>b.disabled&&b.shadowRoot.querySelector('button').disabled)"),true,'both approval hosts and real shadow buttons lock');
+ for(const index of [0,1]){
+  await press(await approvalPoint(index));
+  await evaluate("document.querySelectorAll('#browser-approval [data-assistant-decision]')["+index+"].focus()");
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ }
+ assert.equal(await evaluate("approvalCalls"),1,'disabled pointer and keyboard cannot repeat the approval request');
+ await evaluate("rejectApproval(new Error('browser approval unavailable'))");
+ assert.equal(await evaluate("document.querySelector('#browser-approval .error-text').textContent"),'browser approval unavailable');
+ assert.equal(await evaluate("[...document.querySelectorAll('#browser-approval [data-assistant-decision]')].every(b=>!b.disabled)"),true,'failure unlocks both approval hosts');
+ await press(await approvalPoint(0));assert.equal(await evaluate("approvalCalls"),2,'failure permits retry');
+ await evaluate("document.getElementById('browser-approval').remove()");
  const confirmPoint=await evaluate("(()=>{const b=document.getElementById('parts-confirm');b.style.setProperty('--p-danger-bg','#123456');b.style.setProperty('--p-danger-text','#ffffff');const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
  for(const type of ['mouseMoved','mousePressed']){
   await call('Input.dispatchMouseEvent',{type,...confirmPoint,...(type==='mousePressed'?{button:'left',clickCount:1}:{})});
@@ -483,13 +514,18 @@ try {
  assert(color(final.shadowRoot.querySelector('[part~=base]'),'color')===rgb(color(final,'--p-danger-text')),'final danger foreground');
  const stack=document.createElement('div');stack.id='toasts';document.body.append(stack);
  const {toast}=await import('/toast.js');toast('완료','success');
+ const accessible=document.createElement('section');accessible.innerHTML=[['accounts-refresh','계정 정보 새로고침'],['provider-disconnect','연결 해제'],['judge-delete','키 삭제'],['role-add','모델 추가'],['models-refresh','새 모델 갱신']].map(([action,name])=>V.actionButton(name,action,'id="a11y-'+action+'"')).join('');document.body.append(accessible);
  const notice=stack.firstElementChild;await notice.updateComplete;
  assert(notice.localName==='wa-callout'&&notice.getAttribute('role')==='status','shipped toast callout');
  const toastIcon=notice.querySelector('.toast-icon');await toastIcon.updateComplete;await new Promise(resolve=>setTimeout(resolve,0));await toastIcon.updateComplete;
  assert(toastIcon.shadowRoot.querySelector('svg').getBoundingClientRect().width>0,'toast status icon must render through its named slot');
  assert(color(notice,'background-color')===rgb(color(notice,'--p-toast-bg')),'neutral toast surface');
  const close=notice.querySelector('.toast-close');await close.updateComplete;close.click();assert(!notice.isConnected,'toast close');
+ toast('접근성 확인','info','a11y',null,true);stack.lastElementChild.querySelector('.toast-close').id='a11y-toast-close';
  await new Promise(resolve=>setTimeout(resolve,0));
+ const approvalRoot=document.createElement('section');approvalRoot.id='browser-approval';approvalRoot.style.cssText='position:fixed;top:100px;right:20px;z-index:10000';approvalRoot.innerHTML=V.assistantApprovals({asks:[{run:7,status:'pending',request:{kind:'run',seq:1,argv:['echo','approval'],reason:'reason'}}]});document.body.append(approvalRoot);
+ const {bind}=await import('/assistant.js');window.approvalCalls=0;
+ bind(approvalRoot,async()=>{window.approvalCalls++;return await new Promise((resolve,reject)=>window.rejectApproval=reject);},async()=>{},()=>{});
  assert(failures.length===0,failures.join(';'));
  assert(performance.getEntriesByType('resource').every(entry=>new URL(entry.name).origin===location.origin),'external request');
  document.body.dataset.waResult='pass';

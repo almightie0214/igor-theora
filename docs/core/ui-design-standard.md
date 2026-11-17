@@ -261,7 +261,7 @@ Web Awesome 대응은 아래 한 표에서 관리합니다. 요소·속성은 �
 | 표준 부품 / 조립 함수 | Web Awesome 대응 | 표준 모양과 기본 모양 해제 |
 |---|---|---|
 | 작은 라벨 / `smallButton` | `wa-button size="s"`, `variant="neutral"`, `appearance="outlined"` | `base` part가 §5.5의 글자·안쪽 여백·모서리를 소유합니다. |
-| 기본·주 동작·위험 / `actionButton` | `wa-button`, `neutral` / `brand` / `danger` variant, `outlined` / `accent` / `plain` appearance | 아이콘 단독은 `plain`과 `wa-icon`, 주 동작은 `accent`입니다. 위험 첫 단계는 글자 테두리 또는 기본 아이콘이고 마지막 확인은 `danger` + `accent`로 `--p-danger-bg`·`--p-danger-text`를 씁니다. |
+| 기본·주 동작·위험 / `actionButton` | `wa-button`, `neutral` / `brand` / `danger` variant, `outlined` / `accent` / `plain` appearance | 아이콘 단독은 `plain`과 기존 동작 이름을 `label`로 가진 `wa-icon`, 주 동작은 `accent`입니다. host의 `aria-label`만으로 shadow 버튼의 이름을 대신하지 않습니다. 위험 첫 단계는 글자 테두리 또는 기본 아이콘이고 마지막 확인은 `danger` + `accent`로 `--p-danger-bg`·`--p-danger-text`를 씁니다. |
 | 툴팁 / `bindTips` | `wa-tooltip trigger="manual" without-arrow distance="6"` | 공통 입력 연결이 focus·hover·닫힘을 소유하고, `anchor`가 실제 제어를 가리킵니다. `body` part와 툴팁 부분 토큰으로 §5.4를 입히며 기본 화살표는 끕니다. |
 | 상태 배지 / `badge` | `wa-badge variant="neutral" appearance="filled"` | `pill`·attention 애니메이션을 쓰지 않고 사각 모서리·상태 점·상태별 부분 토큰을 유지합니다. 빈 `start`·`end` part는 간격을 차지하지 않습니다. |
 | 대화상자 내부 / `dialogShell` | 화면 소유 `wa-dialog without-header light-dismiss`의 기본 slot | `label`에 제목을 주고 내부 제목·설명·스크롤 본문·동작 줄은 조립 함수가 만듭니다. `dialog`·`body` part가 §5.11의 표면·가시 영역 상한을 입힙니다. 바깥 요소·열기/닫기·포커스 수명은 화면이 소유합니다. |
