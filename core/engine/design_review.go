@@ -68,7 +68,14 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	spec.Worktree = e.deps.ProjectPath
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
 	spec.ChatBoundary = e.designBoundary(turn.ID)
-	result, err := e.runCLIReadOnly(ctx, spec, a.runID, "", "")
+	commit := ""
+	if cliChain(spec.ProviderName, spec.Fallback) {
+		commit, err = e.deps.Git.Local(ctx, e.deps.ProjectPath, "rev-parse", "--verify", "HEAD^{commit}")
+		if err != nil {
+			return store.DesignTurnMeta{}, err
+		}
+	}
+	result, err := e.runCLIReadOnly(ctx, spec, a.runID, strings.TrimSpace(commit), "")
 	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, action: proposal.Action}
 	if result.Kind == "steered" {
 		a.result = designSteeredResult()

@@ -90,7 +90,7 @@ func (e *Engine) prepareCLIWorkDir(ctx context.Context, spec *agent.Spec, id int
 	if tree != "" {
 		commit, err = e.deps.Git.SnapshotCommit(ctx, tree, commit)
 	} else if commit == "" {
-		commit, err = e.deps.Git.WorktreeHead(ctx, spec.Worktree)
+		return noop, fmt.Errorf("CLI worktree requires an explicit commit")
 	}
 	if err != nil {
 		return noop, err

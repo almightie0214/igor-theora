@@ -27,7 +27,9 @@ func TestCLIWorkDir(t *testing.T) {
 	t.Run("advisor-request-snapshot", parallelFixtureBubble(checkCLIAdvisorDir))
 	t.Run("advisor-cancel-queued", parallelFixtureBubble(checkCLIAdvisorCancel))
 	t.Run("advisor-snapshot-error", parallelFixtureBubble(checkCLIAdvisorSnapshotError))
-	t.Run("design-review", parallelFixtureBubble(checkCLIDesignDir))
+	for _, mode := range []string{"http", "primary", "fallback", "head-error"} {
+		t.Run("design-review/"+mode, parallelFixtureBubble(func(t *testing.T) { checkCLIDesignDir(t, mode) }))
+	}
 	for _, original := range []bool{false, true} {
 		t.Run(fmt.Sprintf("goal-review/original=%t", original), parallelFixtureBubble(func(t *testing.T) { checkCLIGoalDir(t, original) }))
 	}
@@ -54,6 +56,11 @@ func cliPath(f *fixture, req codex.Request) string {
 	return filepath.Join(f.dir, ".theora", "tmp", "run-"+req.RunID+"-cli")
 }
 
+func cliCheckoutHead(ctx context.Context, git Git, path string) (string, error) {
+	head, err := git.Local(ctx, path, "rev-parse", "--verify", "HEAD^{commit}")
+	return strings.TrimSpace(head), err
+}
+
 func checkCLITree(t *testing.T, f *fixture, req codex.Request, commit string) {
 	t.Helper()
 	want := cliPath(f, req)
@@ -61,7 +68,7 @@ func checkCLITree(t *testing.T, f *fixture, req codex.Request, commit string) {
 		t.Errorf("CLI dir = %+v, want %s", req.CLI, want)
 		return
 	}
-	head, err := f.git.WorktreeHead(context.Background(), want)
+	head, err := cliCheckoutHead(context.Background(), f.git, want)
 	if err != nil || head != commit {
 		t.Errorf("CLI revision = %s, %v; want %s", head, err, commit)
 	}
@@ -168,7 +175,7 @@ func checkCLICauseDir(t *testing.T) {
 			if err != nil {
 				return codex.Response{}, err
 			}
-			head, err := f.git.WorktreeHead(f.ctx, req.CLI.Dir)
+			head, err := cliCheckoutHead(f.ctx, f.git, req.CLI.Dir)
 			if err != nil {
 				return codex.Response{}, err
 			}
@@ -221,7 +228,7 @@ func checkCLIAdvisorDir(t *testing.T) {
 				return codex.Response{}, ctx.Err()
 			}
 		}
-		head, err := f.git.WorktreeHead(ctx, req.CLI.Dir)
+		head, err := cliCheckoutHead(ctx, f.git, req.CLI.Dir)
 		if err != nil {
 			return codex.Response{}, err
 		}
@@ -331,15 +338,59 @@ func writeCLIFile(t *testing.T, dir, file, body string) {
 	}
 }
 
-func checkCLIDesignDir(t *testing.T) {
+// WorktreeHead is for engine worktrees, not the user's checkout or run tmp trees.
+// Keep this strict boundary local until the independent designBase defect is fixed.
+type cliStrictGit struct {
+	Git
+	project string
+}
+
+func (g cliStrictGit) WorktreeHead(ctx context.Context, path string) (string, error) {
+	if filepath.Dir(filepath.Clean(path)) != filepath.Join(g.project, ".theora", "worktrees") {
+		return "", errors.New("worktree must be a direct child of .theora/worktrees")
+	}
+	return g.Git.WorktreeHead(ctx, path)
+}
+
+func (g cliStrictGit) Bind(ctx context.Context, branch string) (Git, error) {
+	bound, err := g.Git.Bind(ctx, branch)
+	g.Git = bound
+	return g, err
+}
+
+type cliCheckoutHeadFailure struct{ Git }
+
+func (g cliCheckoutHeadFailure) Local(ctx context.Context, path string, args ...string) (string, error) {
+	if slices.Equal(args, []string{"rev-parse", "--verify", "HEAD^{commit}"}) {
+		return "", errors.New("checkout HEAD read failed")
+	}
+	return g.Git.Local(ctx, path, args...)
+}
+
+func checkCLIDesignDir(t *testing.T, mode string) {
 	f := newDesignFixture(t, nil)
-	f.e.deps.Roles.Reviewer = cliTestRole(f.e.deps.Roles.Reviewer, "primary")
-	// The user's checkout HEAD, not the integration tracking head, is authoritative.
+	f.e.deps.Git = cliStrictGit{Git: f.git, project: f.dir}
+	roleMode := mode
+	if mode == "head-error" {
+		roleMode = "primary"
+		f.e.deps.Git = cliCheckoutHeadFailure{Git: f.e.deps.Git}
+	}
+	f.e.deps.Roles.Reviewer = cliTestRole(f.e.deps.Roles.Reviewer, roleMode)
+	// Keep both the bound branch and integration head behind the user's detached HEAD.
 	head := f.commit(map[string]string{"checkout.txt": "user HEAD"})
+	f.resetHead(f.base)
+	if _, err := f.git.Local(f.ctx, f.dir, "checkout", "--detach", head); err != nil {
+		t.Fatal(err)
+	}
+	if f.branchHead("main") == head || f.remoteHead() == head {
+		t.Fatal("fixture must distinguish checkout HEAD from branch heads")
+	}
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
 	requests := make(chan codex.Request, 1)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkCLITree(t, f, req, head)
+		if mode != "http" {
+			checkCLITree(t, f, req, head)
+		}
 		if req.CLI.Dir == f.dir {
 			t.Error("design reviewer uses user checkout")
 		}
@@ -348,8 +399,40 @@ func checkCLIDesignDir(t *testing.T) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
+	if mode == "head-error" {
+		checkCLIDesignReadFailure(t, f)
+		return
+	}
 	checkDesignPassOnly(t, f, turn, 1)
-	checkCLIClean(t, f, awaitSignal(t, f.waitCtx, requests))
+	req := awaitSignal(t, f.waitCtx, requests)
+	if mode == "http" {
+		if slices.Contains(f.calls("Local"), fmt.Sprintf("Local [%s [rev-parse --verify HEAD^{commit}]]", f.dir)) {
+			t.Error("HTTP review newly requires checkout HEAD")
+		}
+		for _, call := range f.calls("AddWorktree") {
+			if strings.Contains(call, "-cli ") {
+				t.Error("HTTP design review created CLI worktree", call)
+			}
+		}
+	} else {
+		checkCLIClean(t, f, req)
+	}
+}
+
+func checkCLIDesignReadFailure(t *testing.T, f *fixture) {
+	t.Helper()
+	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
+	if err != nil || run.Status != "failed" || !strings.Contains(run.Result, "checkout HEAD read failed") {
+		t.Fatal("checkout read failure lost", run, err)
+	}
+	if f.provider.count("/reviewer") != 0 {
+		t.Fatal("failed checkout read reached provider")
+	}
+	for _, call := range f.calls("AddWorktree") {
+		if strings.Contains(call, "-cli ") {
+			t.Error("failed checkout read created CLI worktree", call)
+		}
+	}
 }
 
 func checkCLIGoalDir(t *testing.T, original bool) {

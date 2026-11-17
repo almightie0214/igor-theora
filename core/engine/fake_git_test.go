@@ -551,6 +551,9 @@ func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (
 		return g.localGradeStat(args[6])
 	case len(args) == 3 && slices.Equal(args[:2], []string{"checkout", "--detach"}):
 		return g.localCheckout(path, args[2])
+	case slices.Equal(args, []string{"rev-parse", "--verify", "HEAD^{commit}"}):
+		w, err := g.state.tree(path)
+		return w.head + "\n", err
 	case slices.Equal(args, []string{"status", "--porcelain"}):
 		return g.localStatus(path)
 	case slices.Equal(args, []string{"rev-parse", "--verify", "MERGE_HEAD"}):
