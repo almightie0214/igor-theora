@@ -384,13 +384,17 @@ test('bubbles keep time, metadata, work and decision selection through updates',
   assert.equal(answer(71).querySelector('.design-bubble').querySelector('.design-stream-text').textContent,'다시 받은 후보');
   source.emit('snapshot',5,{turn:71,run:701,items:[]});assert.equal(answer(71).querySelector('.design-bubble'),null);
   const card=answer(70).querySelector('[data-choice]'),radio=card.querySelector('[data-choice-option]');
-  radio.onchange();radio.focus();
-  const chain=[];for(let n=radio;n&&n!==root;n=n.parentElement)chain.push(n);
+  radio.onchange();
+  const note=card.querySelector('[data-choice-note]'),noteText='  초안에 반영해 주세요\n다음 줄  ';
+  note.value=noteText;note.dispatchEvent({type:'input'});note.setSelectionRange(2,5,'backward');note.focus();
+  const chain=[];for(let n=note;n&&n!==root;n=n.parentElement)chain.push(n);
   const remove=proto.remove;
-  proto.remove=function(){assert.equal(this.contains(radio),false,'redraw disconnected the focused decision radio');return remove.call(this);};
+  proto.remove=function(){assert.equal(this.contains(note),false,'redraw disconnected the focused decision note');return remove.call(this);};
   try {room.turns[0].answer+=' 새 본문';await render();await flush();} finally {proto.remove=remove;}
   assert.ok(answer(70).querySelector('[data-choice]')===card,'redraw replaced the open decision card');assert.ok(card.querySelector('[data-choice-option]')===radio,'redraw replaced its radio');
-  for(const node of chain)assert.ok(node.isConnected);assert.equal(document.activeElement,radio);assert.equal(radio.checked,true);
+  for(const node of chain)assert.ok(node.isConnected);assert.equal(document.activeElement,note);assert.equal(radio.checked,true);
+  assert.equal(card.querySelector('[data-choice-note]'),note);assert.equal(note.value,noteText);
+  assert.deepEqual([note.selectionStart,note.selectionEnd,note.selectionDirection],[2,5,'backward']);
   assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
   answer(70).querySelector('[data-assistant-decision="allow"]').click();await flush();
   assert.deepEqual(writes,[{path:'/design/decide',body:{run:700,seq:1,decision:'allow'}}]);
@@ -400,7 +404,7 @@ test('bubbles keep time, metadata, work and decision selection through updates',
   card.querySelector('[data-choice-advance]').click();await flush();
   assert.equal(writes.length,2);assert.equal(writes[1].path,'/design/choice/answer');
   assert.equal(writes[1].body.chat,7);assert.equal(writes[1].body.source_turn_id,70);assert.ok(writes[1].body.request_id);
-  assert.deepEqual(writes[1].body.answers,[{option_id:'a'}]);
+  assert.deepEqual(writes[1].body.answers,[{option_id:'a',text:noteText}]);
   const completed=answer(70).querySelector('[data-choice]');
   assert.equal(completed.querySelectorAll('input,textarea').length,0);assert.equal(completed.querySelector('.design-choice-answer').textContent,'✓ 질문: a');
   assert.equal(completed.querySelector('[data-delivery="74"] [role=img]').getAttribute('aria-label'),'반영 중');

@@ -38,17 +38,40 @@
     radio.disabled=locked;
     radio.onchange=()=>{
      if(locked)return;
-     state.answers[i]={option_id:radio.dataset.choiceOption};
+     state.answers[i]={...state.answers[i],option_id:radio.dataset.choiceOption};
      paintChoice(state,node);
     };
    }
-   if(fieldset.children.length)paintChoiceAdvance(state,node,card,i,locked);
+   if(fieldset.children.length) {
+    paintChoiceNote(state,fieldset,i,locked);
+    paintChoiceAdvance(state,node,card,i,locked);
+   }
   }
   node.querySelector('[data-choice-error]').textContent=state.error;
   const status=node.querySelector('[data-choice-status]');
   status.textContent=state.closing?t('결정 카드 닫는 중…'):state.busy?t('답 확인 중…'):state.retry?t('같은 답 재확인 · 보내기 버튼을 다시 누르세요'):'';
   node.querySelector('.design-choice-foot').hidden=!status.textContent&&!state.error;
   paintSend();
+ }
+ function paintChoiceNote(state,fieldset,i,locked) {
+  const selected=[...fieldset.querySelectorAll('[data-choice-option]')].find(radio=>radio.checked);
+  if(!selected)return;
+  let note=fieldset.querySelector('[data-choice-note]');
+  if(!note) {
+   note=document.createElement('textarea');
+   note.setAttribute('data-choice-note','');note.setAttribute('rows','1');
+   note.setAttribute('aria-label',t('덧붙이기 (선택)'));note.placeholder=t('덧붙이기 (선택)');
+   note.value=state.answers[i].text||'';
+  }
+  const option=selected.closest('.design-choice-option');
+  if(note.parentElement!==option) {
+   const focused=document.activeElement===note,start=note.selectionStart,end=note.selectionEnd,direction=note.selectionDirection;
+   option.append(note);
+   if(focused)note.focus({preventScroll:true});
+   note.setSelectionRange(start,end,direction);
+  }
+  note.disabled=locked;
+  note.oninput=()=>{if(!locked)state.answers[i].text=note.value;};
  }
  function paintChoiceAdvance(state,node,card,i,locked) {
   const advance=card.querySelector('[data-choice-advance]'),done=choiceDone(state);
@@ -71,7 +94,7 @@
   if(state!==choiceState||state.busy||state.closing||!choiceDone(state))return;
   if(!state.retry) {
    const model=modelDirty?$('design-model').designModel:null;
-   const answers=state.answers.map(({option_id})=>({option_id}));
+   const answers=state.answers.map(({option_id,text})=>({option_id,...(text?.trim()?{text}:{})}));
    state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,answers,...(model?{model:{...model}}:{})};
   }
   if(state.open<0)state.open=from>=0?from:state.questions.length-1;
