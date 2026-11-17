@@ -210,7 +210,7 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	if err == nil {
 		spec := e.agentSpec(ctx, a, "reviewer")
 		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
-		result, err = agent.Run(ctx, spec)
+		result, err = e.runCLIReadOnly(ctx, spec, a.runID, head, "")
 		err = e.guardReviewTree(ctx, a, result, err)
 		if err == nil && result.Review == nil {
 			err = &agent.RunError{Failure: string(graph.NoSubmit)}
