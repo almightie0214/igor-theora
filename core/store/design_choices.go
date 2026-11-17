@@ -181,6 +181,7 @@ func insertDesignChoice(ctx context.Context, tx *sql.Tx, chat, source int64, tex
 
 type DesignAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
+	Text     string `json:"text,omitempty"`
 }
 
 func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
@@ -200,6 +201,7 @@ func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 		return "", errors.New("design answer requires one answer per question")
 	}
 	lines := make([]string, 0, len(answers))
+	total := 0
 	for i, answer := range answers {
 		text := ""
 		for _, option := range choice.Questions[i].Options {
@@ -210,7 +212,17 @@ func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 		if text == "" {
 			return "", errors.New("design answer option is not in the question")
 		}
+		if answer.Text != "" {
+			if strings.TrimSpace(answer.Text) == "" {
+				return "", errors.New("design answer text must not be whitespace only")
+			}
+			text += " — " + answer.Text
+		}
+		total += len(answer.Text)
 		lines = append(lines, choice.Questions[i].Title+": "+strings.ReplaceAll(text, "\n", "\n  "))
+	}
+	if total > 32768 {
+		return "", errors.New("design answer text exceeds 32 KiB")
 	}
 	return strings.Join(lines, "\n"), nil
 }

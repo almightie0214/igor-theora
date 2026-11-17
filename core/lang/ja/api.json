@@ -27,6 +27,8 @@
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id)가 필요합니다": "質問への回答には chat、source_turn_id と質問数と同じ数の answers（option_id）が必要です",
   "답의 수가 질문 수와 다릅니다": "回答数が質問数と異なります",
   "option_id가 질문에 없습니다": "option_id が質問にありません",
+  "답 text는 공백만일 수 없습니다": "回答の text を空白のみにすることはできません",
+  "답 text는 합계 32 KiB 이하여야 합니다": "回答の text は合計 32 KiB 以下にしてください",
   "메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다": "メッセージには text または添付ファイルが必要で、text は 32 KiB 以下にしてください",
   "mode는 queue 또는 steer여야 합니다": "mode は queue または steer である必要があります",
   "request_id가 필요합니다": "request_id が必要です",
