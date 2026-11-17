@@ -1,5 +1,5 @@
 ---
-description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드·초안·독립 설계 검토·등록 흐름, 비교 Goal과 되돌림 Goal
+description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드(덧붙인 글, 초안·등록 카드)·초안·독립 설계 검토·등록 흐름, 비교 Goal과 되돌림 Goal
 ---
 
 # Goal 설계 대화와 등록
@@ -8,14 +8,14 @@ Goal은 사용자가 정한 결과이고 로컬 Goal 카드가 정본이다. Git
 
 ## 등록 경로 두 개
 
-1. **설계 대화(기본).** 콘솔에서 프로젝트를 고르고 설계자(`designer`)와 대화한다. 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가). 독립 검토자가 제안된 판본을 설계 리뷰하고, PASS 뒤에 사람이 등록을 요청한 경우에만 등록한다. 설계 검토 PASS만으로는 등록하거나 실행하지 않는다. 같은 id 등록은 기존 Goal 갱신이다.
+1. **설계 대화(기본).** 콘솔에서 프로젝트를 고르고 설계자(`designer`)와 대화한다. 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가). 독립 검토자가 제안된 판본을 설계 리뷰하고, PASS 뒤에 사람이 등록을 요청한 경우에만 등록한다(검토 통과 뒤 엔진이 낸 등록 카드에서 등록을 고르는 것도 요청이다). 설계 검토 PASS만으로는 등록하거나 실행하지 않는다. 같은 id 등록은 기존 Goal 갱신이다.
 2. **CLI JSON.** `theora goal add <goal.json>`이 같은 카드 형식을 직접 등록한다. 대화의 독립 설계 검토는 거치지 않지만 구현 뒤 gate·독립 검토는 같다(`README.md`).
 
 Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_goals`, `design`, `tasks`이다. Task 필드는 `id`, `title`, `spec`, `deps`, `touches`(1–50), `allowed`(touches를 포함해야 함), `brief`, `checks`(argv 8개 이하)다. 모르는 키와 중복 키는 거부한다. `design`은 크기 상한이 없다 — `applyDesign`(`core/graph/spec.go`)은 문자열로 읽기만 하고 길이로 거부하지 않는다. 콘솔 `/goal/add`의 요청 본문은 16 MiB까지 받는다(`consoleGoalAddWriteRoutes`, `cmd/theora/console_goal_write.go`). HTTP 경계의 본문 상한은 남겨 무한 본문은 읽지 않는다. 모델 입력 예산은 카드 상한이 아니라 각 packet이 따로 정한다(설계 대화의 `designTextBudget` 등). id·title·spec·touches 같은 다른 필드의 길이 상한은 그대로다. 설계(`design`)는 Goal 카드의 열이며 저장소에 발행하지 않는다 — 그래서 사서 packet이 Goal 설계 전문을 카드에서 읽는다([[위키-파이프라인]]).
 
 ## 등록 전 gate 실행 파일 확인
 
-새 Goal을 등록하는 네 진입점은 저장 전에 `engine.CheckGateRunnable`([[Gate와-검사#등록 때 실행 파일 확인]])을 부른다. 찾지 못한 실행 파일이 있으면(`ErrGateUnrunnable`) 아무것도 저장하지 않고 등록 표식도 자동 시작도 생기지 않는다.
+새 Goal을 등록하는 다섯 진입점은 저장 전에 `engine.CheckGateRunnable`([[Gate와-검사#등록 때 실행 파일 확인]])을 부른다. 찾지 못한 실행 파일이 있으면(`ErrGateUnrunnable`) 아무것도 저장하지 않고 등록 표식도 자동 시작도 생기지 않는다.
 
 | 진입점 | 호출 위치 | 거부 방식 |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 | 콘솔 `/goal/add` | `cmd/theora/console_goal_write.go`의 `registerGoalCard` → `goal` | 400 |
 | 설계 대화(검토 PASS 뒤 엔진) | `core/engine/design_review.go`의 `registerDesignReview`, `designPassAnswer` 뒤 `BeginDesignReviewRegistration` 전, `e.deps.ProjectPath` 기준 | 답은 남기고 turn Notice에 "Goal을 등록하지 못했습니다: …" |
 | 설계 화면·받은편지함 등록 버튼 `/design/register` | `cmd/theora/console_design.go`의 `designRegister`, 입력 검사 뒤 `RegisterReadyDesign` 전 | 400 |
+| 설계 대화의 등록 카드에서 `go` | `cmd/theora/console_design_choices.go`의 `designChoiceAnswer`, 카드 검사 뒤 `AnswerDesignChoice` 전 | 400, 카드는 대기 중으로 남음 |
 
 - 설계 대화의 같은 호출이 Goal 갱신 등록도 덮는다. 버튼 쪽은 등록 준비 상태 초안을 그대로 둔다 — gate를 고친 뒤 같은 버튼으로 다시 등록할 수 있다.
 - 이 검사 밖에 두는 것: `compare add`, `goal revert`, CLI `goal update`. revert는 이미 등록됐던 카드이고, compare는 별도 흐름이며, update는 기존 Goal의 부분 갱신이기 때문이다(`docs/core/DESIGN.md` §10 `goal add` 아래 설명).
@@ -41,31 +42,55 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 - 대화·턴·초안·첨부는 `design_*` 표에 있다. 입력은 send·queue·steer이고 `request_id`로 멱등이다. steer는 도구 경계에서만 반영되고 stop은 provider 요청만 취소한다.
 - 설계자 run은 슬롯 밖 예약 Task(`theora-designer`/`designer`)이며 대화당 job 하나다(`core/engine/designer.go`의 `startDesigner`, `designers`). 슬롯 한도를 쓰지 않으므로 Task 병렬 한도와 무관하게 대화가 진행된다. 대화를 이어 갈 때는 이전 run의 대화를 이어 붙이지만(`designer_continue.go`), 직전 실행의 캐시가 이미 식었으면(응답 기록 시각에서 5분, TTL 없는 provider는 제외) 이어 붙이지 않고 checkpoint·대화 글·초안으로 새로 시작한다. 판정은 이어 받기용 문맥을 만들기 전과 만든 뒤 두 번이다 → [[캐시-유지-갱신#식은 캐시는 이어 받지 않는다]]. 문맥이 커지면 checkpoint로 압축한다(`chat_checkpoint.go`).
 - 설계 리뷰는 `design_review` 단계의 reviewer run이다(`core/engine/design_review.go`). 검토할 초안 revision이 지금 초안과 다르면 검토하지 않는다(`designReviewMismatch`). 지적이면 설계자가 고쳐 다시 리뷰받는다. 같은 판본의 PASS는 등록 때 재사용한다(`reuseDesignReview`). 검토 턴은 설계자 대화를 이어 쓰지 않으므로 그 동안에도 설계자 대화의 캐시 유지 갱신이 계속 돈다(`runDesignWork`가 review 턴에서 `stopChatCache`를 부르지 않는다) → [[캐시-유지-갱신]].
-- 결정 카드(질문 1–4개, 추천 포함)는 선택지 답을 원자적으로 저장하고, 대기 중인 카드가 있는 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다(`core/store/design_choices.go`, `core/store/design_chats.go`). 아래 "결정 카드는 선택만 받는다" 절. 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
+- 결정 카드(질문 1–4개, 추천 포함)는 선택지 답을 원자적으로 저장하고, 대기 중인 카드가 있는 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다(`core/store/design_choices.go`, `core/store/design_chats.go`). 아래 "결정 카드와 덧붙인 글" 절. 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
 - 진행 표시는 `/api/design/stream/<chat>` SSE이다([[콘솔]]).
 
-## 결정 카드는 선택만 받는다
+## 결정 카드와 덧붙인 글
 
-카드에는 설계자가 준 선택지만 있고, 글과 첨부는 대화 화면 아래의 기본 입력칸(글 칸과 첨부)이 맡는다. 예전에는 카드 안에 `직접 입력` 라디오·입력 상자·`덧붙이기`가 있었고 카드가 대기 중이면 기본 입력칸이 잠겼다. 글 쓰는 자리가 둘이고, 아직 고를 단계가 아닐 때도 카드 안에서 쓰거나 X로 닫아야 말할 수 있었다. 사용자는 "입력칸에 쓰면 모든 질문 카드를 무시하고 그냥 대화가 되게 하자"고 정했다. 입력칸의 글을 카드의 직접 입력 답으로 받는 설계는 불편하다고 버려졌다.
+카드 답은 질문마다 선택지 하나와 덧붙인 글(선택)이다. 글은 고른 선택지 아래의 글 칸에서만 받고 첨부는 받지 않는다. 첨부와 일반 글은 대화 화면 아래의 기본 입력칸이 맡는다. 카드 안에 `직접 입력` 라디오는 없고, 카드가 대기 중이어도 기본 입력칸은 잠기지 않는다. 사용자 결정은 둘이다. 하나는 "입력칸에 쓰면 모든 질문 카드를 무시하고 그냥 대화가 되게 하자"(입력칸의 글을 카드의 직접 입력 답으로 받는 설계는 버려졌다)이고, 다른 하나는 선택지마다 덧붙일 글을 다시 두고 초안 작성·수정 여부와 Goal 등록 여부도 카드로 묻는 것이다(Goal choice-notes-asks의 설계). 카드 종류는 일반·`draft`·`revise`·`register` 넷이다.
 
 ### 서버: 메시지를 접수하는 쓰기가 카드를 닫는다
 
 - `AcceptDesignTurn`(`core/store/design_chats.go`)은 같은 `request_id`의 재전송 조회와 `checkDesignTurnInput`을 지난 뒤, `insertDesignTurn` 전에 그 대화의 대기 카드(`designChoicePending`, `core/store/design_choices.go`)에 `choice_closed_at`을 쓴다. 한 트랜잭션이므로 턴을 넣지 못하면 닫기도 없던 일이 된다. 화면이 "카드 닫기"와 "메시지 보내기"를 두 요청으로 나누면 그 사이에 쓴 글의 소유, 사이에 뜬 새 카드, 이미 다른 곳에서 닫힌 카드의 판정을 화면이 다시 다뤄야 하므로 서버의 한 쓰기로 두었다.
 - 재전송(같은 요청 id)은 저장된 턴을 돌려줄 뿐이고 그 뒤에 새로 뜬 카드를 닫지 않는다. 검사에 걸려 접수되지 않은 메시지(빈 글, 32 KiB, 첨부 한도)도 카드를 닫지 않는다.
 - `insertDesignTurn`의 `checkDesignChoice`(`ErrDesignChoicePending`)는 그대로 남아 있다. `AcceptDesignTurn` 밖에서 턴을 넣는 길(압축 `core/store/design_checkpoint.go`, 엔진이 만드는 전달·이어받기 입력)은 카드가 끝날 때까지 거절된다. 대기 글의 수정·승격·보류(`designQueueForWrite`)도 같고 취소만 받는다. 그래서 대기 글 수정 모드의 보내기는 카드를 닫지 않고 막힌다. 닫는 순간 수정 전 원문이 먼저 실행될 수 있기 때문이다.
-- 카드 답(`store.DesignAnswer`)은 `OptionID`뿐이다. `designChoiceText`는 질문마다 그 질문의 선택지 하나를 요구하고, `designChoiceHash`는 첨부가 딸린 답을 거절한다. `/design/choice/answer`(`cmd/theora/console_design_choices.go`의 `designChoiceAnswer`)는 요청의 `text`·`attachments`를 모르는 키로 400 처리하고 본문 한도는 기본 64 KiB다. 16 MiB 예외는 `/design/send`에만 있다(`consoleDesignWriteRoutes`, `cmd/theora/console_design.go`).
-- 설계자 요청 문장 `assistantChoiceRequest`(`core/engine/assistant.go`)는 `고른 선택지:` 줄만 적는다. 저장된 옛 답 행의 `answers`에 남은 글·첨부는 읽는 쪽이 무시하고, 표시는 그 턴에 저장된 글을 쓴다. 이관 코드는 없다.
+- 카드 답(`store.DesignAnswer`, `core/store/design_choices.go`)은 `OptionID`와 선택적 `Text`(JSON 키 `text`)다. `designChoiceText`는 질문마다 그 질문의 선택지 하나를 요구하고, 답 턴 글을 `제목: 라벨`(글이 있으면 `제목: 라벨 — 글`)로 만든다. 글의 줄바꿈은 `\n  `으로 들여 쓴다. 글이 공백뿐이면 거절하고 모든 답의 글 합계가 32 KiB를 넘어도 거절한다. `designChoiceHash`는 글을 포함한 답을 해시하므로 같은 request id에 다른 글을 보내면 충돌이고, 첨부가 딸린 답은 거절한다.
+- 콘솔의 `designChoiceAnswer`(`cmd/theora/console_design_choices.go`)가 저장 전에 같은 규칙(`designAnswersValid`)을 400으로 돌려준다. 요청의 `attachments`는 모르는 키로 400 처리하고 본문 한도는 기본 64 KiB다. 16 MiB 예외는 `/design/send`에만 있다(`consoleDesignWriteRoutes`, `cmd/theora/console_design.go`).
+- 설계자 요청 문장 `assistantChoiceRequest`(`core/engine/assistant.go`)는 `고른 선택지:` 줄 다음에 글이 있을 때만 `덧붙인 글:` 줄을 적는다. 원천 카드가 `register`이고 답이 `go`면 "이 답으로 Goal을 이미 등록했다. 다시 등록하지 않는다." 줄이 더해진다.
 - 카드를 직접 닫는 `/design/choice/close`(`CloseDesignChoice`), 같은 답 재확인, 이미 끝난 질문의 거절(`ErrDesignChoiceStale`)은 그대로다. 답과 메시지가 겹치면 서버가 먼저 접수한 쪽이 이긴다(답이 먼저면 메시지는 평소 메시지, 메시지가 먼저면 답은 `ErrDesignChoiceStale`).
 
-### 화면: 카드는 선택지, 입력칸은 잠그지 않는다
+### 카드 종류: 초안 작성·수정과 등록
 
-- `choiceRadios`(`cmd/theora/console/design.js.d/00-templates.js`)에는 `직접 입력` 항목이 없고, `choiceFields`(`28-choice.js`)는 범례 `답을 선택하세요`·설명·라디오·넘기기 버튼만 만든다. 카드 상태의 답은 `{option_id}`뿐이고(`validChoiceAnswer`), `answerChoice`가 그 모양으로 `/design/choice/answer`를 보낸다.
+- `agent.DesignChoice`에 `Kind`(`core/agent/design_choice.go`)가 있다. 빈 값이 일반 카드이고 `draft`·`revise`·`register`는 질문 하나에 선택지 둘(id `go`·`later`)이어야 한다(`checkDesignChoiceKind`). 알 수 없는 kind는 거절한다. 엔진이 저장된 카드를 읽는 쪽은 `ParseDesignChoice`로 네 값을 모두 읽지만, 설계자의 `reply`는 `parseDesignerChoice`를 거쳐 `register`를 "엔진 전용"으로 거절한다. 설계자 도구 schema의 `decision.kind`도 `draft`·`revise`만 상정한다(`core/agent/designer.go`). 등록 권한을 설계자가 스스로 카드로 만들 수 없게 하려는 경계다. 설계자가 낸 카드의 답 턴에는 여전히 등록 권한이 없다(`designChoiceResult`, `core/engine/designer.go`).
+- 설계자 지침(`roles/designer/agent.md`)은 더 물을 것이 없으면 결과와 확인 방법을 reply 글로 쓰고 마지막에 kind `draft`(저장된 초안을 고칠 때는 `revise`) 카드 하나로 작성·수정 여부만 묻게 한다. `go`(알림 버튼 포함)는 동의라 다시 묻지 않고 초안을 저장하며 덧붙인 글은 초안에 반영한다. `later`나 카드 뒤 입력칸 메시지는 아직 동의가 아니다. `roles/designer/tools.md`는 `register` 카드가 엔진만 만든다고 적고, 그 답 턴 문장이 이미 등록했는지 알려 주므로 설계자가 다시 등록하지 않는다고 한다 → [[역할-계약]].
+
+### 알림의 초안 작성·수정 줄
+
+- `Store.DesignAsks`(`core/store/design_asks.go`)는 읽기 전용 쿼리 한 번으로, 답을 기다리는(`designChoicePending`, 오류 없는 답이 있는) 카드 중 kind가 `draft`·`revise`인 것의 대화·턴·kind를 대화·턴 순으로 돌려준다. 대화 수에 비례하는 쿼리를 만들지 않는다.
+- `consoleActionInbox`(`cmd/theora/console_inbox.go`)가 행마다 `kind: design_ask`(`id`는 `<chat>/<turn>`, `ask`는 `draft`|`revise`, `source_turn_id`, `key`는 `design-ask:<chat>/<turn>`)을 더한다. 숨김은 다른 알림과 같은 키 규칙이다.
+- 화면(`cmd/theora/console/console.js.d/24-inbox.js`)은 종류 이름을 `초안 작성`·`초안 수정`으로 그리고, 줄 본문은 `design-open`으로 그 대화를 열며, 줄 옆 `작성`·`수정` 버튼(`posted('design-ask')`)이 `/design/choice/answer`에 `answers:[{option_id:'go'}]`을 새 `request_id`로 한 번 보낸다. 알림 버튼은 덧붙인 글을 쓰지 않고 모델을 보내지 않아 대화의 모델을 쓴다(`designInputModel`). 카드 답과 같은 쓰기라 대화 화면에서 먼저 답했거나 카드가 닫혔으면 일반 규칙대로 거절(`ErrDesignChoiceStale`, 409)된다.
+
+### 등록 카드는 엔진이 내고 모델 없이 등록한다
+
+- 만드는 곳: `designRegisterCard`(`core/engine/design_review.go`)는 검토 턴이 카드를 받을 수 있고(`turn.AcceptsChoices`) 제안이 `review`이며 결과가 PASS일 때만 kind `register` 카드(제목 `Goal <id>를 등록할까요?`, 선택지 `go`=등록·`later`=아직, 추천 `go`)를 만든다. `register` 제안의 PASS는 지금처럼 바로 등록하므로 카드가 없다. PASS를 검토 턴에 쓰는 두 길이 같은 함수를 부른다: 정상 완료(`finishDesignReview`)와 재시작 복구(`resetDesignRegistration`의 `review` 분기). 복구 길이 빠지면 재시작 뒤 PASS만 남고 카드가 없는 검토 턴이 생기므로 두 길이 같은 카드를 만든다.
+- 사람 입력과 중지가 카드보다 먼저다. 저장은 store가 턴을 마치는 같은 쓰기에서 정한다. `AnswerDesignTurnThen`(`core/store/design_reviews.go`)은 검토 턴 뒤에 기다리는 입력이 있으면 steered로 끝내며 decision을 지운다. `FinishDesignReviewRegistration`은 그 턴이 중지되지 않았고(`error=''`) 기다리는 입력이 없을 때만 decision을 쓴다. 두 쓰기 모두 검토 턴은 `register` 카드만 가질 수 있고 `accepts_choices=1`이어야 하며, 다른 턴은 `register` 카드를 가질 수 없다.
+- 답: `AnswerDesignChoice`가 원천 카드 kind를 읽고 `register`이면 `answerDesignRegister`를 같은 트랜잭션에서 부른다. 등록 권한은 카드 글이 아니라 원천 검토 run의 결과(`runs.result`의 `goal`·`revision`)에서 나온다. `go`는 `registerReadyDesign`(`core/store/design_ready.go`, 등록 버튼 `RegisterReadyDesign`과 같은 몸통)을 원천 run을 `passRun`으로 묶어 부른다. 초안 판본이 같아야 하고, 이 검토가 지금도 PASS로 준비 상태여야 하며, 등록 중이면 안 된다. 아니면 `ErrDesignNotReady`를 돌려주고 아무것도 쓰지 않는다. `later`는 등록하지 않는다.
+- 덧붙인 글이 없으면 답 턴은 모델 없이 `delivery='done'`으로 끝나고 등록 알림 문장(`later`면 "등록하지 않았습니다. …")이 답이 된다(`writeDesignChoiceAnswer`). 글이 있으면 답 턴이 `ready`로 남아 설계자가 그 글에 답한다. 같은 request id 재전송은 같은 턴을 돌려주어 두 번 등록하지 않는다.
+- 등록 몸통이 `registerReadyDesign` 하나라서 버튼 경로(`RegisterReadyDesign`)도 등록을 끝낸 같은 쓰기에서 그 Goal의 대기 등록 카드에 `choice_closed_at`을 쓴다. 초안 패널·알림의 등록 버튼으로 먼저 등록하면 남은 카드가 닫히는 이유다.
+- 콘솔: `designChoiceAnswer`가 원천 카드가 `register`이고 답이 `go`일 때 쓰기 전에 `engine.CheckGateRunnable`을 부른다. 실패하면 등록 버튼과 같이 400이고 카드는 대기 중으로 남는다. `ErrDesignNotReady`·`ErrDesignDraftChanged`·`ErrDesignAlreadyRegistered`는 `designWriteError`(`cmd/theora/console_design.go`)가 등록 버튼과 같은 409 문장으로 돌려준다.
+- 등록 카드가 대기 중이면 엔진이 만드는 입력(전달·이어받기)도 다른 카드와 같이 카드가 끝날 때까지 받지 않는다. 사람은 답하거나 X로 닫거나 입력칸으로 보내서 끝낸다.
+- 알림의 `설계 등록` 줄과 등록 버튼은 그대로다. 등록 카드는 따로 알림 줄이 없다.
+
+### 화면: 카드는 선택지와 덧붙이기, 입력칸은 잠그지 않는다
+
+- `choiceRadios`(`cmd/theora/console/design.js.d/00-templates.js`)에는 `직접 입력` 항목이 없고, `choiceFields`(`28-choice.js`)는 범례 `답을 선택하세요`·설명·라디오·넘기기 버튼만 만든다. 카드 상태의 답은 `{option_id, text}`다(`validChoiceAnswer`는 `option_id`만 본다). `answerChoice`는 `text`의 trim이 비면 `text` 키를 빼고 아니면 쓴 그대로 넣어 `/design/choice/answer`를 보낸다.
+- 글 칸(`paintChoiceNote`): 열린 질문에서 선택지를 고르면 고른 선택지 상자(`.design-choice-option`) 안 라디오 아래에 `textarea[data-choice-note]` 하나가 열린다(`aria-label`과 placeholder는 `덧붙이기 (선택)`). 고르기 전에는 없고, 다른 선택지를 고르면 같은 노드를 새 상자로 옮기며 값·선택 범위·포커스를 유지한다. 답 확인 중·닫는 중·재확인 대기 중에는 글 칸도 비활성이다. 카드의 Ctrl+Enter(`node.onkeydown`)는 글 칸 안에서도 다음 질문/보내기이고 조합 중(`isComposing`)에는 아무 일도 하지 않는다. 접힌 질문 머리는 그대로 `✓ 제목: 라벨`이다. 글 칸의 CSS는 `cmd/theora/console/console.css.d/38-design.css`의 `[data-choice-note]`에 있다.
 - `paintSend`(`30-send.js`)는 `pending_choice`가 있어도 입력칸·첨부·보내기를 잠그지 않고 글 칸 안내 문구만 `글을 보내면 결정 카드가 닫힙니다`로 바꾼다. 화면은 카드를 닫는 요청을 따로 보내지 않는다. 보낸 메시지가 접수된 뒤 다시 읽은 대화에서 카드가 `닫음`으로 보인다. 카드에서 골라 둔 선택지는 메시지에 섞이지 않는다.
 - `pending_choice`로 막는 것은 대기 글 동작(`26-files.js`의 `paintQueue`·`queueAction`)과 수정 모드의 보내기(`send`의 `editor.editing`·`editRequest.uncertain` 조건)뿐이다. 카드가 답을 확인하는 중에도 입력칸 보내기를 따로 막지 않는다.
-- `putChoiceMessages`(`12-panels.js`)는 열린 카드 DOM과 포커스된 라디오·버튼이 대화 다시 그리기로 끊기지 않게 한다.
+- `putChoiceMessages`(`12-panels.js`)는 열린 카드 DOM과 포커스된 라디오·버튼이 대화 다시 그리기로 끊기지 않게 한다(글 칸이 열린 카드의 노드·값 유지는 `console_chat_test.mjs`가 다룬다).
 - 설계자 쪽 지침 `roles/designer/tools.md`는 카드 뒤에 답 없이 사용자 메시지가 이어지면 아직 고를 단계가 아니라고 읽고 같은 카드를 다시 내지 말고 그 메시지에서 대화를 이으라고 한다. 서버가 카드 거절을 따로 알리지는 않는다 → [[역할-계약]].
 
-규칙 문장은 `docs/core/DESIGN.md`의 설계 대화 절, `docs/core/uiux-principles.md`, `docs/core/ui-design-standard.md`(대화 수정·잠금, 결정 카드 선택)에 있다. 테스트 자리: `core/store/contract_design_decisions_test.go`(`MessageClosesChoice`, `MessageChoiceRollback`), `cmd/theora/console_design_choice_files_test.go`(콘솔의 메시지 접수와 선택지 외 답 거절), 화면은 `cmd/theora/console/console_rows_test.mjs`·`console_chat_test.mjs`·`console_photo_viewer_test.mjs`와 `cmd/theora/console_language_chat_test.mjs`다. 이 위키는 착륙 뒤 실제 화면 캡처나 실제 대화 확인 결과를 읽지 못했다.
+규칙 문장은 `docs/core/DESIGN.md`의 설계 대화 절, `docs/core/uiux-principles.md`, `docs/core/ui-design-standard.md`(대화 수정·잠금, 결정 카드 선택)에 있다. 테스트 자리: `core/store/contract_design_decisions_test.go`(`MessageClosesChoice`, `MessageChoiceRollback`, `RegisterCardAnswer`·`RegisterCardNotReady`·`RegisterCardAuthority`·`RegisterCardAtomic`·`RegisterCardRecoveryPriority`), `core/store/design_asks_test.go`(알림 줄 쿼리), `core/engine/contract_design_register_card_test.go`(등록 카드 생성·복구), `core/agent/contract_designer_reply_test.go`(kind 검사), `cmd/theora/console_design_choice_files_test.go`(콘솔의 메시지 접수와 답 거절), `cmd/theora/console_inbox_contract_test.go`(알림 행), 화면은 `cmd/theora/console/console_rows_test.mjs`·`console_chat_test.mjs`·`console_photo_viewer_test.mjs`와 `cmd/theora/console_language_chat_test.mjs`다. 이 위키는 착륙 뒤 실제 화면 캡처나 실제 대화 확인 결과를 읽지 못했다.
 
 ## 초안은 한 번만 싣고 바뀐 부분만 저장한다
 
@@ -165,7 +190,7 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 - `reply`가 같은 응답에서 다른 호출 뒤에 오면 `designerCall`이 run을 끝내지 않고 `tool_error: reply는 다른 호출과 한 응답에 보낼 수 없다. 호출 결과를 읽고 reply만 보낸다`를 돌려준다(`core/agent/designer.go`, 앞선 호출 수는 `loop.responseCalls`, `core/agent/loop.go`의 `calls`). 앞선 호출은 모두 실행되고 결과가 모델에게 간다. 그래서 저장되는 답은 항상 그 턴의 쓰기 승인·거부·오류 결과를 본 뒤에 쓴 글이다. 실패 종류를 가려 거부하는 대신 "답이 결과보다 먼저 쓰인다"는 원인을 없애는 규칙이다. `reply`가 맨 앞이고 다른 호출이 뒤에 오는 응답은 `reply`가 먼저 끝나 뒤 호출이 버려진다(`dropCalls`).
 - 받지 않을 답이 화면에 흐르지 않게 한다. `designStream`은 한 응답 시도에서 `reply`가 아닌 호출의 인자 조각을 본 뒤에는 reply 후보를 만들지 않고(`previewKind`의 `otherCall`), `executeChatCall`은 `reply`가 아닌 호출을 실행하기 전에 `l.stream.close(false)`로 이미 나간 reply 후보를 reset한다(`core/agent/design_stream.go`, `core/agent/designer.go`). 승인을 기다리는 동안 화면에는 작업 줄과 승인 카드만 있다. 스트림이 앞선 호출의 조각을 보지 못한 응답이어도 후보는 호출 실행 전 reset으로 사라지므로 승인 대기 중에는 화면에 남지 않는다.
-- 선택지는 가능하면 결정 카드로 묻도록 `roles/designer/skills/grill.md`와 `roles/designer/agent.md`("Save the draft, then reply")에 지침이 있다. 선택지 없는 동의 질문("초안 만들까요?")은 카드 없이 묻는 기존 규칙 그대로다 → [[역할-계약]].
+- 선택지는 가능하면 결정 카드로 묻도록 `roles/designer/skills/grill.md`와 `roles/designer/agent.md`("Save the draft, then reply")에 지침이 있다. 초안 작성·수정 여부를 묻는 동의 질문은 kind `draft`·`revise` 카드로 묻는다(아래 "카드 종류") → [[역할-계약]].
 - 콘솔의 처리된 승인 줄은 `종류 · 대상 · 결정`(예: `고치기 · MEMORY.md · 이번 승인`)으로 그린다. 파일은 경로의 마지막 이름, 명령은 argv 앞 두 토큰, MCP는 tool 이름이 대상이고 `data-user`로 감싼다(`cmd/theora/console/views.js.d/08-assistant-turn.js`의 `assistantApprovals`). 이 승인 기록은 답 말풍선 앞, 작업 기록 줄 바로 아래에 놓인다. 답보다 먼저 일어난 일이기 때문이다. 화면 규칙은 `docs/core/ui-design-standard.md`의 대화 턴 절이다 → [[콘솔#설계 대화 턴의 승인 기록 자리와 보내기·중지 자리]].
 
 이 절의 동작은 코드와 지침 문서를 읽어 확인했다. 실제 대화에서 승인 카드 없이 쓰이는지 같은 운영 관찰은 이 위키가 확인한 사실이 아니다.
