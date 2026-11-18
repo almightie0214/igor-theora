@@ -22,7 +22,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
 - [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, `{affected}` 선택, 구조 검사기.
-- [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본.
+- [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 검사 도구용 작업트리 파일 목록(`WorktreeFiles`).
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
 - [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수, 문장 수가 개수에 비례하지 않는 경로, 콘솔 검색의 spec 채우기.
 
@@ -70,6 +70,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - 구현자가 allowed 밖 경로를 `ask_reviewer`로 요청하면 무슨 일이 생기나 / 같은 경로를 쓰는 Task가 왜 시작하지 않고 `touch_waits`에 보이나 / 점유 충돌로 attempt가 끝나고 다시 시작되는 이유 / 공용 등록 지점은 누가 소유하나? → [[경로-점유와-동시-실행-배제]]
 - 재시도된 attempt가 왜 다른 모델로 시작하나 / 계획의 모델이 거절될 때 설정을 고치면 반영되나? → [[다음-attempt-모델-선택]]
 - 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
+- 구조 검사나 중복 함수 측정이 `node_modules`·`.venv` 같은 의존성 폴더를 왜 읽지 않나 / 추적 중인 소스를 `.gitignore`로 검사에서 뺄 수 있나 / git 작업트리가 아닌 root에서는? / 캐시되는 Go 테스트가 이 파일 목록을 입력으로 못 쓰는 이유? → [[Git-경계#작업트리 파일 목록]], [[Gate와-검사#구조 검사기]]
 - Goal 등록이 "gate 명령 실행 파일을 찾을 수 없다"로 거부되면? → [[Gate와-검사#등록 때 실행 파일 확인]], [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]
 - 검토자가 minor로 낸 지적이 거부되거나 작은 결함도 수정 round로 가는 이유 / 지운 이름의 남은 소비자는 누가 찾나? → [[검토-범위와-minor-지적]]
 - 계정이 거부되면 어떻게 되나? → [[Provider와-계정]], [[엔진-스케줄러]]
