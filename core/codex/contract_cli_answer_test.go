@@ -26,6 +26,10 @@ func checkCLIAnswer(t *testing.T) {
 		{"multiline bare value after enclosed prose", "```\nWaiting.\n```{\n}\n```json\n{}\n```", "```\nWaiting.\n```{\n}\n```json\n{}\n```"},
 		{"multiline bare value glued on both ends", "```\nWaiting.\n```{\n}```json\n{}\n```", "```\nWaiting.\n```{\n}```json\n{}\n```"},
 		{"invalid final answer after enclosed prose", "```\nWaiting.\n```{}\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}\n```json\n{\"summary\":}\n```"},
+		{"JSON string fence before invalid final answer", "```\nWaiting.\n```{}\"```\"\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}\"```\"\n```json\n{\"summary\":}\n```"},
+		{"JSON string fence after Unicode space", "```\nWaiting.\n```{}\u00a0\"```\"\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}\u00a0\"```\"\n```json\n{\"summary\":}\n```"},
+		{"JSON string fence inside invalid middle object", "```\nWaiting.\n```{}{\"x\":\"```\",\"y\":}\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}{\"x\":\"```\",\"y\":}\n```json\n{\"summary\":}\n```"},
+		{"nested JSON string fence before invalid final answer", "```\nWaiting.\n```{}[\"```\"]{\"text\":\"```\"}\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}[\"```\"]{\"text\":\"```\"}\n```json\n{\"summary\":}\n```"},
 		{"invalid glued final answer after enclosed prose", "```\nWaiting.\n```{\n}```json\n{\"summary\":}\n```", "```\nWaiting.\n```{\n}```json\n{\"summary\":}\n```"},
 		{"invalid same-line middle answer", "```\nWaiting.\n```{}{\"x\":}\n```json\n{}\n```", "```\nWaiting.\n```{}{\"x\":}\n```json\n{}\n```"},
 		{"invalid same-line middle answer glued to fence", "```\nWaiting.\n```{}{\"x\":}```json\n{}\n```", "```\nWaiting.\n```{}{\"x\":}```json\n{}\n```"},
@@ -51,6 +55,7 @@ func checkCLIAnswer(t *testing.T) {
 	for _, answer := range []string{
 		"not JSON", `{"summary":"not calls"}`, `{"calls":"bad"}`,
 		"```\nWaiting.\n```{}\n```json\n{\"calls\":}\n```",
+		"```\nWaiting.\n```{}\"```\"\n```json\n{\"calls\":}\n```",
 		"```\nWaiting.\n```1```json\n{\"calls\":}\n```",
 	} {
 		fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}

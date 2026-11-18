@@ -361,27 +361,51 @@ func cliEarlierFenceClose(body string) bool {
 
 func cliAnswerFollows(text string) bool {
 	text = strings.TrimLeftFunc(text, unicode.IsSpace)
-	if cliJSONFence(text) {
-		return true
+	consumed := false
+	for {
+		if cliJSONFence(text) {
+			return true
+		}
+		part, tail := cliAnswerPart(text)
+		if part == "" {
+			break
+		}
+		consumed = true
+		// Consume whole JSON values before checking inline backticks, including
+		// backticks inside strings in any of the following values.
+		text = strings.TrimLeftFunc(tail, func(r rune) bool { return r != '\n' && unicode.IsSpace(r) })
+		if text == "" || strings.HasPrefix(text, "\n") {
+			return true
+		}
 	}
-	part, tail := cliAnswerPart(text)
-	if part == "" {
+	if !consumed {
 		return false
 	}
-	tail = strings.TrimLeft(tail, " \t\r")
-	if tail == "" || strings.HasPrefix(tail, "\n") {
-		return true
-	}
-	if cliJSONFence(tail) {
-		return true
-	}
-	line, _, _ := strings.Cut(tail, "\n")
-	if at := strings.Index(line, cliFence); at >= 0 && !cliJSONFence(tail[at:]) {
+	if cliInlineFenceClose(text) {
 		return false // A paired inline expression, not a following answer.
 	}
 	// Only the next fragment's lexical start matters here, not its validity:
 	// a malformed later JSON value cannot erase this earlier boundary.
-	return strings.ContainsRune("{[\"-0123456789tfn", rune(tail[0]))
+	return strings.ContainsRune("{[\"-0123456789tfn", rune(text[0]))
+}
+
+// Ignore JSON string contents even when the surrounding value is malformed.
+func cliInlineFenceClose(text string) bool {
+	for text != "" && text[0] != '\n' {
+		if text[0] == '"' {
+			part, tail := cliAnswerPart(text)
+			if part == "" {
+				return false
+			}
+			text = tail
+			continue
+		}
+		if strings.HasPrefix(text, cliFence) {
+			return !cliJSONFence(text)
+		}
+		text = text[1:]
+	}
+	return false
 }
 
 func cliJSONFence(text string) bool {
