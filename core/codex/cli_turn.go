@@ -341,8 +341,10 @@ func cliEarlierFenceClose(body string) bool {
 	remaining := body
 	for line := range strings.Lines(body) {
 		remaining = remaining[len(line):]
-		content := strings.TrimLeft(line, " ")
-		if len(line)-len(content) >= 4 {
+		content := strings.TrimLeft(line, " \t")
+		indent := line[:len(line)-len(content)]
+		// Any leading tab reaches at least the first four-column tab stop.
+		if len(indent) >= 4 || strings.ContainsRune(indent, '\t') {
 			continue // An indented code example is part of the prose.
 		}
 		if cliLineFenceBoundary(content, remaining != "") {
