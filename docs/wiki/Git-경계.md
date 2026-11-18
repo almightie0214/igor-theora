@@ -16,6 +16,8 @@ description: core/gitops가 Git 실행·worktree·병합·push·로컬 origin·�
 
 Task worktree는 항상 `<project>/.theora/worktrees/` 바로 아래 자식이어야 한다(`treeAreaPath`가 다른 위치·링크·경로 길이 초과를 거부). 이름 규칙은 `<goal>--<task>--a<n>`이고 보조 역할은 이름 고정 worktree(`wiki`, `build`, `check`, `grade`, `retro`)를 쓴다. `AddWorktree`, `RemoveWorktree`, `Registration`(소유자 확인), `CheckoutDetached`, `PrepareIntegration`(통합용 worktree) 등이 있다.
 
+run 임시 detached worktree는 프로젝트의 임시 폴더 아래 `run-<id>-gate-base`(base 검사)와 `run-<id>-cli`(구독 CLI 대상이 있는 읽기 전용 역할의 바이너리 작업 위치) 두 이름만 허용된다(`core/gitops/detached.go`의 `detachedPath`). `-cli` worktree의 판은 후보·base·HEAD commit 또는 `SnapshotCommit`(`core/gitops/submit_tree.go`: tree와 parent로 ref·index 없이 `commit-tree`한 객체)이다 → [[CLI-대상의-루프와-작업-폴더#읽기 전용 역할의 작업 폴더]].
+
 ## 후보와 병합
 
 - `Capture`(`changes.go`)가 `add -A`와 고정 신원으로 candidate commit을 만든다. 변경이 없으면 `ErrNothingToCommit`. 엔진은 이 오류를 받으면 worktree HEAD를 후보로 보고 base 포함·무변경 여부를 따로 판정한다([[Attempt-단계와-병합#capture 후보 판정]]). `StageFiles(worktree, from)`(`merge_head.go`)는 `add -A` 뒤 `from` 이후 바뀐 파일(commit된 것 포함, 삭제 제외)을 돌려주며 충돌 표식 검사의 입력이다. `from`은 commit id 검사를 거친다. `Salvage`는 worktree를 잃을 때 patch를 남긴다. `Diff`·`DiffStat`·`ChangedFiles`는 reviewer packet과 touches 검사의 입력이다.
