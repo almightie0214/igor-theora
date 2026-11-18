@@ -315,13 +315,13 @@ func installHomeUnavailable(t *testing.T) {
 			}
 			snapshot, err := consoleSnapshot(ctx, s, a.Path)
 			designOK(t, err)
-			connected := 0
+			var connectedHTTP []any
 			for _, provider := range snapshot.Providers {
-				if provider["connected"] == true {
-					connected++
+				if provider["connected"] == true && provider["cli"] != true {
+					connectedHTTP = append(connectedHTTP, provider["id"])
 				}
 			}
-			if connected != 1 || strings.Join(snapshot.Engine["setup_needed"].([]string), ",") != step.needed {
+			if len(connectedHTTP) != 1 || connectedHTTP[0] != "codex" || strings.Join(snapshot.Engine["setup_needed"].([]string), ",") != step.needed {
 				t.Fatal("snapshot lost home setup guidance", snapshot.Providers, snapshot.Engine)
 			}
 		})
