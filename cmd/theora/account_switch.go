@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
+const modelUnsupportedCooldown = time.Hour
+
 // Selection and state changes hold the provider mutex; model, query, and refresh I/O do not (§8).
-// This request's attempted set is an account, or an account and model after a usage stop or request rejection, even if a reset passes meanwhile (§8).
+// Keep request-local skips even if a reset passes meanwhile: account, account/model, or CLI target (§8).
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	if ctx.Value(judgeRequestKey{}) != nil {
 		return p.judgeComplete(ctx, req)
@@ -76,7 +79,7 @@ func noTarget(req codex.Request, attempted bool, blocked blockedTargets, quota *
 		return triedError(tried, result, quota)
 	}
 	if blocked.usage {
-		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until})
+		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until, Body: blocked.cooldown.Body})
 	}
 	if blocked.missing != "" {
 		binary := cliBinary(blocked.missing)
@@ -198,7 +201,8 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (
 		}
 	}()
 	for _, target := range targets {
-		file, key, seen := p.nextAccount(target.Provider, target.Model, attempted)
+		file, key, seen := p.selectTargetAccount(target, attempted, true)
+		blocked.addCooldown(seen.cooldown)
 		if seen.usage {
 			blocked.add(seen.until)
 		}
@@ -295,6 +299,17 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	if creditExhausted(state) {
 		return state, key
 	}
+	if state.State == "exhausted" && slices.Contains(config.CLIProviders, provider) {
+		// sendAccount stamps the selected effort onto the failed response.
+		scope := cliTargetKey(provider, model, result.Effort)
+		detail := state.Reason
+		if result.Error != "" {
+			detail = accountDetail(result.Error)
+		}
+		body := fmt.Sprintf("%s/%s (effort %q): correct model/effort; %s", provider, model, result.Effort, detail)
+		p.recordCLICooldown(scope, cliCooldown{Until: state.At.Add(modelUnsupportedCooldown), Body: body})
+		return state, scope
+	}
 	return p.recordAccountOutcome(provider, key, state), key
 }
 
@@ -331,6 +346,11 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 }
 
 func (p *fileProvider) selectAccount(provider, model string, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
+	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, tried, record)
+}
+
+func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
+	provider, model := target.Provider, target.Model
 	var stale map[string]accountState
 	if model != "" {
 		stale = p.replacedRejections(provider, record)
@@ -358,7 +378,7 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 				continue
 			}
 		}
-		if tried[key+"\x00"+model] {
+		if p.targetBlocked(target, key, tried, &blocked, now) {
 			continue
 		}
 		file := p.files[key]
@@ -372,6 +392,21 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 		return file, key, blocked
 	}
 	return nil, "", blocked
+}
+
+// Caller holds the provider mutex. A quota applies across efforts; a CLI rejection does not.
+func (p *fileProvider) targetBlocked(target codex.Target, account string, tried map[string]bool, blocked *blockedTargets, now time.Time) bool {
+	if target.Model != "" && slices.Contains(config.CLIProviders, target.Provider) {
+		key := cliTargetKey(target.Provider, target.Model, target.Effort)
+		if cooldown := p.state.CLICooldowns[key]; cooldown.Until.After(now) {
+			blocked.addCooldown(cooldown)
+			return true
+		}
+		if tried[key] {
+			return true
+		}
+	}
+	return tried[account+"\x00"+target.Model]
 }
 
 func accountExhaustion(state accountState, now time.Time) (time.Time, bool) {
@@ -396,7 +431,7 @@ func accountOutcome(result codex.Response, err error, now time.Time) accountStat
 	switch {
 	case errors.As(err, &unsupported):
 		state.State, state.Reason = "exhausted", "model_unsupported: "+unsupported.Body
-		state.Until = now.Add(time.Hour).UTC().Format(time.RFC3339)
+		state.Until = now.Add(modelUnsupportedCooldown).UTC().Format(time.RFC3339)
 	case errors.As(err, &credit):
 		state.State, state.Reason = "exhausted", "credit: "+credit.Body
 	case errors.As(err, &reached):

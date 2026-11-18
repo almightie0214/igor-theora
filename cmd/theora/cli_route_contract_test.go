@@ -32,6 +32,8 @@ func TestCLIRoute(t *testing.T) {
 	t.Run("settingsAndInstall", checkCLISettingsInstall)
 	t.Run("HTTPFailures", checkCLIHTTPFailures)
 	t.Run("stderrTail", checkCLIRouteStderr)
+	t.Run("targetCooldown", checkCLITargetCooldown)
+	t.Run("partialFailedUsage", checkCLIRoutePartialUsage)
 	t.Run("HTTPFailedUsage", checkCLIRouteHTTPUsage)
 }
 
@@ -55,16 +57,21 @@ func cliRouteInstall(t *testing.T, dir string) {
 
 // Each launch consumes a real stream-json user line before replying over the pipes.
 type routePeer struct {
-	t      *testing.T
-	mode   string
-	starts int
-	reset  time.Time
+	t            *testing.T
+	mode         string
+	rejectTarget string
+	starts       int
+	reset        time.Time
 }
 
 func (p *routePeer) start(_ context.Context, _ string, argv, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
 	p.starts++
-	if argv[0] != "claude" || !slices.Contains(argv, "sonnet") || !slices.Contains(argv, "--safe-mode") {
+	model, effort := slices.Index(argv, "--model"), slices.Index(argv, "--effort")
+	mode := p.mode
+	if argv[0] != "claude" || !slices.Contains(argv, "--safe-mode") || model < 0 || model+1 >= len(argv) || effort < 0 || effort+1 >= len(argv) {
 		p.t.Errorf("wrong CLI argv %v", argv)
+	} else if argv[model+1]+"/"+argv[effort+1] == p.rejectTarget {
+		mode = "model"
 	}
 	in, input := io.Pipe()
 	output, out := io.Pipe()
@@ -77,7 +84,7 @@ func (p *routePeer) start(_ context.Context, _ string, argv, _ []string) (io.Wri
 			err = errors.New("not a user stream-json line")
 		}
 		if err == nil {
-			err = p.reply(out)
+			err = p.reply(out, mode)
 		}
 		done <- err
 	}()
@@ -97,17 +104,30 @@ func (p *routePeer) start(_ context.Context, _ string, argv, _ []string) (io.Wri
 	return input, output, stop, nil
 }
 
-func (p *routePeer) reply(out io.Writer) error {
+func (p *routePeer) reply(out io.Writer, mode string) error {
 	fmt.Fprintln(out, `{"type":"system","subtype":"init","session_id":"route-session","model":"claude-sonnet-actual"}`)
-	switch p.mode {
+	switch mode {
 	case "model":
 		fmt.Fprintln(out, `{"type":"assistant","error":"model_not_found","message":{"content":[]}}`)
 	case "unavailable":
 		fmt.Fprintln(out, `{"type":"assistant","error":"authentication_failed","message":{"content":[]}}`)
 	case "quota":
 		fmt.Fprintf(out, "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"rejected\",\"unifiedWindows\":{\"five_hour\":{\"utilization\":1,\"resetsAt\":%d}}}}\n", p.reset.Unix())
+	case "partial":
+		return routePartialReply(out)
 	}
-	_, err := fmt.Fprintf(out, "{\"type\":\"result\",\"is_error\":%t,\"result\":\"route answer\",\"usage\":{\"input_tokens\":3,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":5,\"output_tokens\":6}}\n", p.mode != "")
+	answer := "route answer"
+	if mode == "model" {
+		answer = "fixture rejected this model and effort"
+	}
+	_, err := fmt.Fprintf(out, "{\"type\":\"result\",\"is_error\":%t,\"result\":%q,\"usage\":{\"input_tokens\":3,\"cache_read_input_tokens\":4,\"cache_creation_input_tokens\":5,\"output_tokens\":6}}\n", mode != "", answer)
+	return err
+}
+
+func routePartialReply(out io.Writer) error {
+	_, err := io.WriteString(out, `{"type":"assistant","message":{"id":"msg_route","content":[{"type":"thinking","thinking":"working"}],"usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1}}}
+{"type":"assistant","message":{"id":"msg_route","content":[{"type":"tool_use","id":"toolu_route","name":"Read","input":{"file_path":"demo.txt"}}],"usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":1}}}
+`)
 	return err
 }
 
@@ -201,7 +221,8 @@ func checkCLIRouteFailures(t *testing.T) {
 				t.Fatal(resp, err)
 			}
 			assertCLIRouteTried(t, resp)
-			checkCLITriedStored(t, resp.Tried, p.now())
+			output := int64(6)
+			checkCLITriedStored(t, resp.Tried, p.now(), &output)
 			if mode == "unavailable" {
 				return
 			}
@@ -212,12 +233,7 @@ func checkCLIRouteFailures(t *testing.T) {
 
 func checkCLICooldown(t *testing.T, p *fileProvider, peer *routePeer, calls *int) {
 	req := cliRouteRequest()
-	if peer.mode == "model" {
-		state := p.state.Accounts["claudecode"]
-		if state.State != "exhausted" || state.Until != p.now().Add(time.Hour).Format(time.RFC3339) {
-			t.Fatal(state)
-		}
-	} else if len(p.quotas["claudecode"].Windows) != 1 {
+	if peer.mode == "quota" && len(p.quotas["claudecode"].Windows) != 1 {
 		t.Fatal("quota not saved")
 	}
 	resp, err := p.Complete(t.Context(), req)
@@ -233,6 +249,91 @@ func checkCLICooldown(t *testing.T, p *fileProvider, peer *routePeer, calls *int
 	}
 }
 
+func checkCLITargetCooldown(t *testing.T) {
+	for _, alternate := range []codex.Target{
+		{Provider: "claudecode", Model: "haiku", Effort: "high"},
+		{Provider: "claudecode", Model: "sonnet", Effort: "low"},
+	} {
+		t.Run(alternate.Model+"/"+alternate.Effort, func(t *testing.T) {
+			p, peer, calls := cliRouteProvider(t, 200)
+			cliRoutePATH(t, true)
+			peer.rejectTarget = "sonnet/high"
+			req := cliRouteRequest()
+			req.Fallback = []codex.Target{alternate}
+			for _, n := range []struct{ starts, tried int }{{2, 1}, {3, 0}} {
+				resp, err := p.Complete(t.Context(), req)
+				if err != nil || resp.Account != "claudecode" || resp.Model != alternate.Model || resp.Effort != alternate.Effort || peer.starts != n.starts || len(resp.Tried) != n.tried {
+					t.Fatal("alternate target did not remain eligible", resp, err, peer.starts)
+				}
+			}
+			p.resetAccountState()
+			req.Fallback = nil
+			until := p.now().Add(time.Hour)
+			p.now = func() time.Time { return until.Add(-time.Nanosecond) }
+			resp, err := p.Complete(t.Context(), req)
+			assertRouteExhaustion(t, err, until)
+			if len(resp.Tried) != 0 || peer.starts != 3 {
+				t.Fatal("unexpired cooldown did not survive restart", resp, peer.starts)
+			}
+			p.now = func() time.Time { return until }
+			peer.rejectTarget = ""
+			resp, err = p.Complete(t.Context(), req)
+			if err != nil || resp.Model != req.Model || resp.Effort != req.Effort || peer.starts != 4 || *calls != 0 {
+				t.Fatal("target not eligible at expiry", resp, err, peer.starts, *calls)
+			}
+		})
+	}
+	t.Run("errorPriority", checkCLICooldownErrors)
+}
+
+func checkCLICooldownErrors(t *testing.T) {
+	p, peer, calls := cliRouteProvider(t, 200)
+	path := cliRoutePATH(t, true)
+	for _, name := range []string{"agy", "agy.exe"} {
+		designOK(t, os.Remove(filepath.Join(path, name)))
+	}
+	peer.rejectTarget = "sonnet/high"
+	req := cliRouteRequest()
+	req.Fallback = []codex.Target{{Provider: "agy", Model: "uninstalled", Effort: "high"}}
+	resp, err := p.Complete(t.Context(), req)
+	assertRouteExhaustion(t, err, p.now().Add(time.Hour))
+	assertCLIRouteTried(t, resp)
+	p.saveQuota(t.Context(), "claudecode", codex.Quota{Windows: []codex.QuotaWindow{{Label: "5h", UsedPercent: 100, ResetsAt: p.now().Add(2 * time.Hour)}}})
+	resp, err = p.Complete(t.Context(), req)
+	var quota *codex.ErrQuotaReached
+	if !errors.As(err, &quota) || len(quota.Quota.Windows) != 1 || len(resp.Tried) != 0 || peer.starts != 1 || *calls != 0 {
+		t.Fatal("quota did not take precedence over cooldown and missing CLI", resp, err, peer.starts, *calls)
+	}
+}
+
+func assertRouteExhaustion(t *testing.T, err error, until time.Time) {
+	t.Helper()
+	var exhausted *codex.ErrAccountExhausted
+	if !errors.As(err, &exhausted) || !errors.Is(err, codex.ErrProviderUnavailable) || !exhausted.Until.Equal(until) {
+		t.Fatal("wrong exhaustion classification or expiry", err)
+	}
+	for _, fragment := range []string{"claudecode/sonnet", `effort "high"`, "fixture rejected this model and effort", "correct model/effort"} {
+		if !strings.Contains(exhausted.Error(), fragment) {
+			t.Fatalf("exhaustion diagnostic missing %q: %v", fragment, exhausted)
+		}
+	}
+}
+
+func checkCLIRoutePartialUsage(t *testing.T) {
+	p, peer, calls := cliRouteProvider(t, 200)
+	cliRoutePATH(t, true)
+	peer.mode = "partial"
+	resp, err := p.Complete(t.Context(), cliRouteRequest())
+	if !errors.Is(err, codex.ErrProviderUnavailable) || len(resp.Tried) != 1 || peer.starts != 1 || *calls != 0 {
+		t.Fatal("incomplete turn was replayed or not counted once", resp, err, peer.starts, *calls)
+	}
+	tried := resp.Tried[0]
+	if tried.Provider != "claudecode" || tried.Model != "sonnet" || tried.Account != "claudecode" || tried.Usage.Input != 12 || !tried.Usage.Known.Input || tried.Usage.CachedInput != 4 || !tried.Usage.Known.CachedInput || tried.Usage.Output != 0 || tried.Usage.Known.Output {
+		t.Fatal("wrong partial usage", tried)
+	}
+	checkCLITriedStored(t, resp.Tried, p.now(), nil)
+}
+
 func assertCLIRouteTried(t *testing.T, resp codex.Response) {
 	t.Helper()
 	if len(resp.Tried) != 1 {
@@ -244,7 +345,7 @@ func assertCLIRouteTried(t *testing.T, resp codex.Response) {
 	}
 }
 
-func checkCLITriedStored(t *testing.T, tried []codex.Tried, at time.Time) {
+func checkCLITriedStored(t *testing.T, tried []codex.Tried, at time.Time, wantOutput *int64) {
 	t.Helper()
 	s := homeQuotaStore(t)
 	run, err := s.StartRun(t.Context(), store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Attempt: 1, Round: 1, StartedAt: at})
@@ -256,8 +357,14 @@ func checkCLITriedStored(t *testing.T, tried []codex.Tried, at time.Time) {
 		t.Fatal(rows)
 	}
 	row := rows[0]
-	if row.RequestKind != "tried" || row.Provider == nil || *row.Provider != "claudecode" || row.Account == nil || *row.Account != "claudecode" || row.Model == nil || *row.Model != "sonnet" || row.Usage.Input == nil || *row.Usage.Input != 12 || row.Usage.CachedInput == nil || *row.Usage.CachedInput != 4 || row.Usage.Output == nil || *row.Usage.Output != 6 {
+	if row.RequestKind != "tried" || row.Provider == nil || *row.Provider != "claudecode" || row.Account == nil || *row.Account != "claudecode" || row.Model == nil || *row.Model != "sonnet" {
 		t.Fatal(row)
+	}
+	if row.Usage.Input == nil || *row.Usage.Input != 12 || row.Usage.CachedInput == nil || *row.Usage.CachedInput != 4 {
+		t.Fatalf("wrong stored input: %+v", row.Usage)
+	}
+	if !reflect.DeepEqual(row.Usage.Output, wantOutput) {
+		t.Fatalf("wrong stored output: %+v", row.Usage)
 	}
 }
 

@@ -79,7 +79,7 @@ func ChangedReads(ctx context.Context, spec Spec, items []codex.Item) []string {
 			continue
 		}
 		call, ok := calls[item.CallID]
-		if !ok {
+		if !ok || item.Output == unknownTool(call.Name) {
 			continue
 		}
 		args, err := parseToolArguments(spec.Role, call)

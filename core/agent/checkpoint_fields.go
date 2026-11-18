@@ -122,7 +122,7 @@ func checkpointRun(id, arguments, output string) (checkpointCommand, bool, error
 		}
 	}
 	// A process may print these prefixes itself, so check the exit line first.
-	if strings.HasPrefix(output, "tool_denied:") || strings.HasPrefix(output, "tool_error:") {
+	if output == unknownTool("run") || strings.HasPrefix(output, "tool_denied:") || strings.HasPrefix(output, "tool_error:") {
 		return checkpointCommand{}, false, nil
 	}
 	return checkpointCommand{}, false, fmt.Errorf("run %s has no exit line", id)

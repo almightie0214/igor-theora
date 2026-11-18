@@ -15,8 +15,30 @@ import (
 )
 
 type accountsState struct {
-	Accounts  map[string]accountState `json:"accounts"`
-	CacheKeys map[string]accountCache `json:"cache_keys"`
+	Accounts     map[string]accountState `json:"accounts"`
+	CacheKeys    map[string]accountCache `json:"cache_keys"`
+	CLICooldowns map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
+}
+
+type cliCooldown struct {
+	Until time.Time `json:"until"`
+	Body  string    `json:"body"`
+}
+
+func cliTargetKey(provider, model, effort string) string {
+	return provider + "\x00" + model + "\x00" + effort
+}
+
+func (p *fileProvider) recordCLICooldown(key string, cooldown cliCooldown) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state.CLICooldowns == nil {
+		p.state.CLICooldowns = make(map[string]cliCooldown)
+	}
+	if !p.state.CLICooldowns[key].Until.After(cooldown.Until) {
+		p.state.CLICooldowns[key] = cooldown
+		p.saveAccountState()
+	}
 }
 
 type accountState struct {
@@ -50,7 +72,7 @@ func accountCacheFromRecord(cache accountCache) accountCache {
 	return cache
 }
 
-// Credit exhaustion and still-future model denial survive restart; usage is read from quotas (§8).
+// Credit exhaustion and unexpired HTTP/CLI model denials survive restart; usage is read from quotas (§8).
 // Cache records outlive the child because agent events still hold the original items.
 func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()
@@ -88,12 +110,24 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	for key, cache := range saved.CacheKeys {
 		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
+	state.CLICooldowns = saved.CLICooldowns
+	pruneCLICooldowns(state.CLICooldowns, now)
 	return state
+}
+
+func pruneCLICooldowns(cooldowns map[string]cliCooldown, now time.Time) {
+	for key, cooldown := range cooldowns {
+		if !cooldown.Until.After(now) {
+			delete(cooldowns, key)
+		}
+	}
 }
 
 // Caller holds the provider mutex. A failed write cannot change a model result.
 func (p *fileProvider) saveAccountState() {
-	cutoff := p.now().Add(-7 * 24 * time.Hour)
+	now := p.now()
+	pruneCLICooldowns(p.state.CLICooldowns, now)
+	cutoff := now.Add(-7 * 24 * time.Hour)
 	for key, cache := range p.state.CacheKeys {
 		if cache.At.Before(cutoff) {
 			delete(p.state.CacheKeys, key)

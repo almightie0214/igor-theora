@@ -193,8 +193,7 @@ func cliInstructions(req Request) string {
 	}
 	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message. Available Theora tools:\n")
 	for _, tool := range req.Tools {
-		switch tool.Name {
-		case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+		if !CLIToolAllowed(tool.Name) {
 			continue
 		}
 		data, _ := json.Marshal(tool)
@@ -202,6 +201,17 @@ func cliInstructions(req Request) string {
 		text.WriteByte('\n')
 	}
 	return text.String()
+}
+
+// CLIToolAllowed reports whether CLI turns may call a Theora tool, in addition
+// to the role's usual tool permissions.
+func CLIToolAllowed(name string) bool {
+	switch name {
+	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+		return false
+	default:
+		return true
+	}
 }
 
 func cliMessage(items []Item) (string, []Image) {
@@ -292,13 +302,35 @@ func (w *cliWire) read(value any) error {
 	return nil
 }
 
+func cliEnvironment() []string {
+	// Headless binaries can select a paid API or a different endpoint ahead of
+	// their saved login. Filter the launch copy, not the parent or login files.
+	env := os.Environ()
+	kept := env[:0]
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		switch strings.ToUpper(name) {
+		case "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
+			"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID",
+			"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+			"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+			"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA",
+			"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL":
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
 func (c *CLIClient) process(ctx context.Context, req Request, argv []string, turn func(*cliWire) (cliTurnResult, error)) (result cliTurnResult, err error) {
 	if c.StartAgent == nil {
 		return result, cliUnavailable(c.Provider, "missing process launcher")
 	}
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
-	input, output, stop, err := c.StartAgent(child, req.CLI.Dir, argv, os.Environ())
+	input, output, stop, err := c.StartAgent(child, req.CLI.Dir, argv, cliEnvironment())
 	if err != nil {
 		if stop != nil {
 			err = errors.Join(err, stop())

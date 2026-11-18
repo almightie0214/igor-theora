@@ -89,20 +89,27 @@ func RunRequestEvents(events []store.Event) ([]store.Event, error) {
 }
 
 func answeredConversationItems(items []codex.Item) []codex.Item {
-	calls := make(map[string]bool)
-	answered := make(map[string]bool)
+	calls := make(map[string]string)
+	answered := make(map[string]string)
 	for _, item := range items {
 		if item.Kind == "function_call" {
-			calls[item.CallID] = true
+			calls[item.CallID] = item.Name
 		}
-		if item.Kind == "function_call_output" && calls[item.CallID] {
-			answered[item.CallID] = true
+		if name, found := calls[item.CallID]; item.Kind == "function_call_output" && found {
+			answered[item.CallID] = name
 		}
 	}
 	kept := make([]codex.Item, 0, len(items))
 	for _, item := range items {
-		if (item.Kind == "function_call" || item.Kind == "function_call_output") && !answered[item.CallID] {
-			continue
+		if item.Kind == "function_call" || item.Kind == "function_call_output" {
+			name, found := answered[item.CallID]
+			if !found {
+				continue
+			}
+			if item.Kind == "function_call_output" {
+				// The wire omits the result name; CLI replay and session matching need the live item.
+				item.Name = name
+			}
 		}
 		kept = append(kept, item)
 	}

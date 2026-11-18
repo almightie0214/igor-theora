@@ -21,11 +21,12 @@ type creditsCache struct {
 }
 
 type blockedTargets struct {
-	missing string
-	until   time.Time
-	usage   bool
-	changed bool
-	windows []blockedWindow
+	missing  string
+	until    time.Time
+	usage    bool
+	changed  bool
+	windows  []blockedWindow
+	cooldown cliCooldown
 }
 
 type blockedWindow struct {
@@ -41,6 +42,13 @@ func (b *blockedTargets) addWindow(account string, window codex.QuotaWindow) {
 	}
 	b.windows = append(b.windows, blockedWindow{account: account, window: window})
 	b.add(window.ResetsAt)
+}
+
+func (b *blockedTargets) addCooldown(cooldown cliCooldown) {
+	if !cooldown.Until.IsZero() && (b.cooldown.Until.IsZero() || cooldown.Until.Before(b.cooldown.Until)) {
+		b.cooldown = cooldown
+		b.add(cooldown.Until)
+	}
 }
 
 func (b *blockedTargets) add(until time.Time) {

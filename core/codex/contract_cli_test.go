@@ -31,6 +31,8 @@ func TestCLITurn(t *testing.T) {
 		{"refreshAndModels", checkCLIRefreshAndModels},
 		{"observerFailure", checkCLIObserverFailure},
 		{"usageKnown", checkCLIUsageKnown},
+		{"observedUsage", checkCLIObservedUsage},
+		{"childEnvironment", checkCLIChildEnvironment},
 		{"processCleanup", checkCLIProcessCleanup},
 	} {
 		t.Run(test.name, test.check)
@@ -300,6 +302,90 @@ func checkCLIImage(t *testing.T, launch *cliLaunch) {
 	}
 }
 
+func checkCLIChildEnvironment(t *testing.T) {
+	overrides := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
+		"CLAUDE_CODE_OAUTH_TOKEN", "claude_code_api_key_file_descriptor", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_APPLICATION_CREDENTIALS"}
+	for _, name := range overrides {
+		t.Setenv(name, "substitute-for-saved-login")
+	}
+	preserved := []string{"PATH", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "THEORA_CLI_TEST_UNRELATED"}
+	for _, name := range preserved {
+		t.Setenv(name, "preserved=value")
+	}
+	for _, test := range []struct {
+		provider string
+		fixture  *cliFixture
+		request  Request
+	}{
+		{"claudecode", &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess("done")}}, cliRequest(t)},
+		{"agy", acpFixture(t, acpSimple("session/new", true, "done", nil)), acpRequest(t)},
+	} {
+		var env []string
+		client := &CLIClient{Provider: test.provider, StartAgent: func(ctx context.Context, dir string, argv, childEnv []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+			env = slices.Clone(childEnv)
+			return test.fixture.start(ctx, dir, argv, childEnv)
+		}}
+		if _, err := client.Complete(context.Background(), test.request); err != nil {
+			t.Fatal(err)
+		}
+		cliAssertStopped(t, test.fixture)
+		received := make(map[string]string)
+		for _, entry := range env {
+			name, value, _ := strings.Cut(entry, "=")
+			received[strings.ToUpper(name)] = value
+		}
+		for _, name := range overrides {
+			if _, found := received[strings.ToUpper(name)]; found || os.Getenv(name) != "substitute-for-saved-login" {
+				t.Errorf("%s: %s not filtered only in the child", test.provider, name)
+			}
+		}
+		for _, name := range preserved {
+			if received[name] != "preserved=value" {
+				t.Errorf("%s: %s not preserved", test.provider, name)
+			}
+		}
+	}
+}
+
+func checkCLIObservedUsage(t *testing.T) {
+	step := `{"type":"assistant","message":{"id":"msg-1","content":[{"type":"text","text":"{\"calls\":[{\"name\":\"submit\",\"arguments\":{}}]}"}],"usage":{"input_tokens":3,"cache_read_input_tokens":4,"cache_creation_input_tokens":5,"output_tokens":6,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}}}}`
+	secondStep := `{"type":"assistant","message":{"id":"msg-2","content":[],"usage":{"input_tokens":1,"cache_read_input_tokens":2,"cache_creation_input_tokens":3,"output_tokens":4,"cache_creation":{"ephemeral_5m_input_tokens":1,"ephemeral_1h_input_tokens":2}}}}`
+	repeated := strings.Replace(step, `"type":"text"`, `"type":"thinking"`, 1)
+	subagent := strings.Replace(secondStep, `"type":"assistant",`, `"type":"assistant","parent_tool_use_id":"toolu_1",`, 1)
+	subagent = strings.Replace(subagent, `"id":"msg-2"`, `"id":"msg-subagent"`, 1)
+	known := UsageKnown{Input: true, CachedInput: true, CacheWrite5m: true, CacheWrite1h: true}
+	observed := Usage{Input: 18, CachedInput: 6, CacheWrite5m: 3, CacheWrite1h: 5, Known: known}
+	known.Output = true
+	for _, test := range []struct {
+		name, last string
+		want       Usage
+	}{
+		{"noResult", "", observed},
+		{"noFinalUsage", `{"type":"result","is_error":true,"result":"final"}`, observed},
+		{"finalResult", cliResult("final", true), Usage{Input: 33063, CachedInput: 32913, Output: 57, CacheWrite5m: 20, CacheWrite1h: 120, Known: known}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{func(p *cliPeer) error {
+				lines := []string{cliInit, step, secondStep, repeated, subagent}
+				if test.last != "" {
+					lines = append(lines, test.last)
+				}
+				return p.send(lines...)
+			}}}
+			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
+			response, err := client.Complete(context.Background(), cliRequest(t))
+			if !errors.Is(err, ErrProviderUnavailable) || response.Status != "failed" || response.Usage != test.want {
+				t.Fatalf("response %+v want usage %+v error %v", response, test.want, err)
+			}
+			if test.last == "" && len(response.Items) != 0 || test.last != "" && (len(response.Items) != 1 || response.Items[0].Text != "final") {
+				t.Fatalf("intermediate text used as final: %+v", response.Items)
+			}
+			cliAssertStopped(t, fixture)
+		})
+	}
+}
+
 func checkCLIUsageKnown(t *testing.T) {
 	for _, test := range []struct {
 		name, usage string
@@ -449,7 +535,7 @@ func cliAssertFresh(t *testing.T, launch *cliLaunch, contains string) {
 }
 
 func checkCLIResumeFailures(t *testing.T) {
-	for _, mode := range []string{"beforeInit", "beforeInput", "afterInit", "cancel"} {
+	for _, mode := range []string{"beforeInit", "beforeInput", "progressBeforeInit", "usageBeforeInit", "afterInit", "cancel"} {
 		t.Run(mode, func(t *testing.T) { checkCLIResumeFailure(t, mode) })
 	}
 }
@@ -461,20 +547,7 @@ func checkCLIResumeFailure(t *testing.T, mode string) {
 	if mode == "beforeInput" {
 		fixture.beforeInput = map[int]bool{1: true}
 	}
-	fixture.scripts = []func(*cliPeer) error{cliSuccess("first"), func(p *cliPeer) error {
-		if mode == "beforeInit" {
-			return nil
-		}
-		if err := p.send(cliInit); err != nil {
-			return err
-		}
-		if mode == "cancel" {
-			cancel()
-			<-p.stopping
-			return nil
-		}
-		return p.send(cliResult("failure after init", true))
-	}, cliSuccess("fresh")}
+	fixture.scripts = []func(*cliPeer) error{cliSuccess("first"), cliResumeFailurePeer(mode, cancel), cliSuccess("fresh")}
 	client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
 	req := cliRequest(t)
 	first, err := client.Complete(context.Background(), req)
@@ -493,18 +566,48 @@ func checkCLIResumeFailure(t *testing.T, mode string) {
 		if err == nil || len(fixture.launches) != 2 {
 			t.Fatalf("unexpected retry: response %+v err %v starts %d", response, err, len(fixture.launches))
 		}
-		if mode == "cancel" && !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancel error %v", err)
-		}
-		if mode == "afterInit" && (response.Status != "failed" || response.Usage.Input != 33063) {
-			t.Fatalf("lost failed usage %+v", response)
-		}
+		checkCLIResumeFailureOutcome(t, mode, response, err)
 		if _, err := client.Complete(context.Background(), req); err != nil {
 			t.Fatal(err)
 		}
 		cliAssertFresh(t, fixture.launches[2], "first user text")
 	}
 	cliAssertStopped(t, fixture)
+}
+
+func checkCLIResumeFailureOutcome(t *testing.T, mode string, response Response, err error) {
+	t.Helper()
+	if mode == "cancel" && !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel error %v", err)
+	}
+	if mode == "afterInit" && (response.Status != "failed" || response.Usage.Input != 33063) {
+		t.Fatalf("lost failed usage %+v", response)
+	}
+	if mode == "usageBeforeInit" && (response.Status != "failed" || response.Usage.Input != 7 || !response.Usage.Known.Input || response.Usage.Known.Output) {
+		t.Fatalf("lost usage observed before init %+v", response)
+	}
+}
+
+func cliResumeFailurePeer(mode string, cancel context.CancelFunc) func(*cliPeer) error {
+	return func(p *cliPeer) error {
+		switch mode {
+		case "beforeInit":
+			return nil
+		case "progressBeforeInit":
+			return p.send(`{"type":"stream_event","event":{"type":"message_start"}}`)
+		case "usageBeforeInit":
+			return p.send(`{"type":"assistant","message":{"id":"msg","content":[],"usage":{"input_tokens":7,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":5}}}`)
+		}
+		if err := p.send(cliInit); err != nil {
+			return err
+		}
+		if mode == "cancel" {
+			cancel()
+			<-p.stopping
+			return nil
+		}
+		return p.send(cliResult("failure after init", true))
+	}
 }
 
 func checkCLIFailures(t *testing.T) {
