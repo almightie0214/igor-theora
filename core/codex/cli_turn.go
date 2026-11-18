@@ -383,12 +383,16 @@ func cliLineFenceBoundary(line string, more bool) bool {
 	return false
 }
 
-// Quoted contents cannot contribute fence markers. Prose and native command
-// examples need not use valid JSON escapes, so only lexical quoting matters.
+// Only closed quotes hide fence markers. Prose and native command examples
+// need not use valid JSON escapes, so only lexical quoting matters.
 func cliNextFence(text string) (int, bool) {
 	quoted, escaped := false, false
+	pending := -1
 	for at, r := range text {
 		if quoted {
+			if pending < 0 && strings.HasPrefix(text[at:], cliFence) {
+				pending = at
+			}
 			switch {
 			case escaped:
 				escaped = false
@@ -396,6 +400,7 @@ func cliNextFence(text string) (int, bool) {
 				escaped = true
 			case r == '"':
 				quoted = false
+				pending = -1
 			}
 			continue
 		}
@@ -407,7 +412,7 @@ func cliNextFence(text string) (int, bool) {
 			return at, true
 		}
 	}
-	return 0, false
+	return pending, pending >= 0
 }
 
 func cliUnavailable(provider, detail string) error {
