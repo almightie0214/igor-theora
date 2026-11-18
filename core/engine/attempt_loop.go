@@ -26,14 +26,16 @@ func readReviewLineage(runs []store.Run, before int64) (reviewLineage, error) {
 		}
 		switch run.Stage {
 		case "implement":
-			if run.Status != "succeeded" || len(lineage.dispositions) != 0 {
+			if run.Status == "running" || len(lineage.dispositions) != 0 {
 				continue
 			}
-			var value attemptRunResult
-			if err := json.Unmarshal(normalizeResult(run.Result), &value); err != nil {
-				return reviewLineage{}, fmt.Errorf("decode implement run %d: %w", run.ID, err)
+			submit, err := storedImplementSubmit(run)
+			if err != nil {
+				return reviewLineage{}, err
 			}
-			lineage.dispositions = value.Dispositions
+			if submit != nil {
+				lineage.dispositions = submit.Dispositions
+			}
 		case "review":
 			verdict := acceptedReviewVerdict(run)
 			if verdict == "" {

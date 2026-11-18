@@ -12,18 +12,14 @@ import (
 )
 
 type attemptRunResult struct {
-	BaseCommit      string              `json:"base_commit"`
-	CandidateCommit string              `json:"candidate_commit"`
-	Output          string              `json:"output"`
-	Findings        []agent.Finding     `json:"findings"`
-	Verdict         string              `json:"verdict"`
-	Summary         string              `json:"summary"`
-	TestsRun        []string            `json:"tests_run"`
-	Dispositions    []agent.Disposition `json:"dispositions"`
-	Adjacent        []agent.Adjacent    `json:"adjacent"`
-	Continue        *mergedNext         `json:"continue"`
-	AfterAbort      *mergedNext         `json:"after_abort"`
-	Synced          *syncedTree         `json:"synced"`
+	BaseCommit      string          `json:"base_commit"`
+	CandidateCommit string          `json:"candidate_commit"`
+	Output          string          `json:"output"`
+	Findings        []agent.Finding `json:"findings"`
+	Verdict         string          `json:"verdict"`
+	Continue        *mergedNext     `json:"continue"`
+	AfterAbort      *mergedNext     `json:"after_abort"`
+	Synced          *syncedTree     `json:"synced"`
 }
 
 func implementEntry(a *attemptState) bool {
@@ -117,20 +113,31 @@ func resumeBase(run store.Run) string {
 	return value.BaseCommit
 }
 
-// A capture needs the reviewed submission of the implement run that produced its candidate.
+// A capture needs the submission that produced its candidate. An interrupted implement may have finished submitting.
 func resumeSubmit(runs []store.Run) *agent.Submit {
 	for i := len(runs) - 1; i >= 0; i-- {
 		run := runs[i]
-		if run.Stage != "implement" || run.Status != "succeeded" {
+		if run.Stage != "implement" || !store.AttemptExecutionRoot(run) || (run.Status != "succeeded" && run.Status != "interrupted") {
 			continue
 		}
-		var value attemptRunResult
-		if json.Unmarshal(normalizeResult(run.Result), &value) != nil || value.Summary == "" {
-			return nil
+		submit, err := storedImplementSubmit(run)
+		if err != nil || submit != nil || run.Status == "succeeded" {
+			return submit
 		}
-		return &agent.Submit{Summary: value.Summary, TestsRun: value.TestsRun, Dispositions: value.Dispositions, Adjacent: value.Adjacent}
 	}
 	return nil
+}
+
+// The implement result contains an accepted Submit only if the implementer reached submit, regardless of stage status.
+func storedImplementSubmit(run store.Run) (*agent.Submit, error) {
+	var submit agent.Submit
+	if err := json.Unmarshal(normalizeResult(run.Result), &submit); err != nil {
+		return nil, fmt.Errorf("decode implement run %d: %w", run.ID, err)
+	}
+	if submit.Summary == "" {
+		return nil, nil
+	}
+	return &submit, nil
 }
 
 // resume restores an open attempt from its run rows so the job starts again at the recorded stage.
