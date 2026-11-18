@@ -32,6 +32,7 @@ func TestLanes(t *testing.T) {
 		{"Reset", checkLaneReset},
 		{"Published", checkLanePublished},
 		{"ExecutionReferences", checkLaneExecutionReferences},
+		{"JoinedExecutionReferences", checkJoinedCheckReferences},
 	} {
 		t.Run(test.name, test.check)
 	}

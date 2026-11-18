@@ -23,6 +23,7 @@ type loop struct {
 	repeatCount                int
 	warned                     bool
 	pauseCalls                 bool
+	checkedSubmit              bool
 	lastInput                  int
 	skipInput                  bool
 	lastRequest                codex.Request
@@ -457,6 +458,7 @@ func (l *loop) dropCalls(start, end int) {
 }
 
 func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, error) {
+	l.checkedSubmit = false
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
@@ -535,16 +537,6 @@ func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, stri
 			return false, out, &RunError{Failure: "internal_error", Cause: err}
 		}
 		return false, out, nil
-	}
-	if call.Name == "submit" && l.spec.Join != nil {
-		notice, err := l.spec.Join(ctx)
-		if err != nil {
-			return false, notice, &RunError{Failure: "internal_error", Cause: err}
-		}
-		if notice != "" {
-			l.pauseCalls = true
-			return false, notice, nil
-		}
 	}
 	return l.terminal(ctx, call)
 }

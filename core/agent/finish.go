@@ -14,15 +14,17 @@ import (
 )
 
 func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string, error) {
-	var value Submit
-	err := decodeArguments(call.Arguments, &value)
-	if err == nil {
-		err = l.validateSubmission(value)
+	value, rejection := l.submissionArguments(ctx, call.Arguments)
+	if rejection != "" {
+		return false, rejection, nil
 	}
-	if err == nil && l.spec.CheckTestsRun != nil {
-		if checkErr := l.spec.CheckTestsRun(ctx, value.TestsRun); checkErr != nil {
-			return false, "tool_error: submit tests_run rejected: " + checkErr.Error(), nil
-		}
+	l.checkedSubmit = true
+	if notice, joinErr := l.joinSubmission(ctx); notice != "" || joinErr != nil {
+		return false, notice, joinErr
+	}
+	var err error
+	if l.spec.CheckSubmit != nil {
+		err = l.spec.CheckSubmit()
 	}
 	var notice string
 	if err == nil && l.spec.Role == "implementer" && l.spec.SubmitNotice != nil {
@@ -32,6 +34,7 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 		}
 	}
 	if err != nil {
+		l.checkedSubmit = false
 		return false, "submit rejected: " + err.Error(), nil
 	}
 	if notice != "" {
@@ -41,19 +44,37 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 	return l.submitAfterAnswer(ctx, value)
 }
 
-func (l *loop) validateSubmission(value Submit) error {
-	if err := validateSubmit(value, l.spec.RoundMessage, l.spec.Lane); err != nil {
-		return err
+func (l *loop) joinSubmission(ctx context.Context) (string, error) {
+	if l.spec.Join == nil {
+		return "", nil
 	}
-	if !l.spec.Lane {
-		if err := validateAdjacentCommands(value.Adjacent); err != nil {
-			return err
+	notice, err := l.spec.Join(ctx)
+	if err != nil {
+		return notice, &RunError{Failure: "internal_error", Cause: err}
+	}
+	l.pauseCalls = notice != ""
+	return notice, nil
+}
+
+// Only argument and execution-reference validation belongs before lane join.
+func (l *loop) submissionArguments(ctx context.Context, raw string) (Submit, string) {
+	var value Submit
+	err := decodeArguments(raw, &value)
+	if err == nil {
+		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
+	}
+	if err == nil && !l.spec.Lane {
+		err = validateAdjacentCommands(value.Adjacent)
+	}
+	if err != nil {
+		return value, "submit rejected: " + err.Error()
+	}
+	if l.spec.CheckTestsRun != nil {
+		if err := l.spec.CheckTestsRun(ctx, value.TestsRun); err != nil {
+			return value, "tool_error: submit tests_run rejected: " + err.Error()
 		}
 	}
-	if l.spec.CheckSubmit != nil {
-		return l.spec.CheckSubmit()
-	}
-	return nil
+	return value, ""
 }
 
 func (l *loop) terminal(ctx context.Context, call codex.Item) (bool, string, error) {

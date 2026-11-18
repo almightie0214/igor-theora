@@ -2,8 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -42,11 +40,11 @@ func checkReadOutputGatePages(t *testing.T) {
 				}
 				return text, nil
 			}}
-			if err := os.WriteFile(filepath.Join(s.OutputDir, "gate-12-3.txt"), []byte("wrong file"), 0600); err != nil {
+			if err := WriteToolOutput(s.OutputDir, "gate-12-3", "wrong file"); err != nil {
 				t.Fatal(err)
 			}
 			readAllOutputPages(t, s, "gate-12-3", text)
-			if err := os.WriteFile(filepath.Join(s.OutputDir, "call_gate-12-3.txt"), []byte(text), 0600); err != nil {
+			if err := WriteToolOutput(s.OutputDir, "call_gate-12-3", text); err != nil {
 				t.Fatal(err)
 			}
 			readAllOutputPages(t, s, "call_gate-12-3", text)

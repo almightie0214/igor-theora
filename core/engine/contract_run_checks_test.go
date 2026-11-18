@@ -34,11 +34,11 @@ func seedCheckRecord(t *testing.T, f *fixture, run int64, call string, check age
 		designOK(t, err)
 		designOK(t, f.db.AppendEvent(f.ctx, run, event.kind, string(data), f.clock.Now()))
 	}
-	return fmt.Sprintf("%d/%s", run, call)
+	return agent.RunReference(fmt.Sprint(run), call)
 }
 
 func checkReviewExecutionEvidence(t *testing.T) {
-	for _, mode := range []string{"later edit", "rerun", "command changes files", "missing tree", "legacy citation"} {
+	for _, mode := range []string{"later edit", "rerun", "command changes files", "missing tree", "legacy citation", "legacy multiline", "browser output"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkReviewExecutionCase(t, mode) }))
 	}
 }
@@ -54,13 +54,20 @@ func checkReviewExecutionCase(t *testing.T, mode string) {
 	if mode == "rerun" {
 		finish := f.e.agentSpec(f.ctx, a, "implementer").ObserveRun(f.ctx)
 		check = finish(f.ctx)
-		check.Argv, check.ExitCode = []string{"node", "verify.mjs"}, 0
+		check.Argv, check.ExitCode = []string{"node", "verify.mjs", "{tmp}"}, 0
 		refs = []string{seedCheckRecord(t, f, a.runID, "check", check, "r2 output")}
 		dir := f.e.runOutputs(a.task, a.runID)
-		designOK(t, os.MkdirAll(dir, 0700))
-		designOK(t, os.WriteFile(filepath.Join(dir, "check.txt"), []byte("r2 full output"), 0600))
+		designOK(t, agent.WriteRunOutput(dir, "check", "r2 full output"))
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	reading := false
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if mode == "browser output" {
+			if !reading {
+				reading = true
+				return response(toolCall("read_output", map[string]any{"call_id": "browser", "offset": 20000, "limit": 10})), nil
+			}
+			requireText(t, producerOutput(req, "read_output"), "BROWSER LAST")
+		}
 		return response(toolCall("submit", agent.Submit{Summary: "second", TestsRun: refs})), nil
 	})
 	designOK(t, f.e.implement(f.ctx, a))
@@ -68,10 +75,13 @@ func checkReviewExecutionCase(t *testing.T, mode string) {
 	designOK(t, f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureCandidate(f.ctx, a) }))
 	designOK(t, f.e.reviewPacket(f.ctx, a))
 	text := a.packet.ImplementerChecks
-	if mode == "legacy citation" {
-		requireText(t, text, "참조를 풀 수 없음: old free text")
+	if strings.HasPrefix(mode, "legacy") {
+		requireText(t, text, fmt.Sprintf("참조를 풀 수 없음: %q", legacyCheckText(mode)))
+		if strings.Count(text, "\n") != 1 {
+			t.Fatal("unresolved citation escaped its data row", text)
+		}
 	} else {
-		requireText(t, text, `["node","verify.mjs"]`, "시작 "+check.StartTree, "끝 "+check.EndTree)
+		requireText(t, text, `["node","verify.mjs","{tmp}"]`, "시작 "+check.StartTree, "끝 "+check.EndTree)
 		if mode == "rerun" {
 			requireText(t, text, refs[0], "· r2 ·", "exit 0", "후보와 같음")
 			if strings.Contains(text, ref) {
@@ -84,7 +94,7 @@ func checkReviewExecutionCase(t *testing.T, mode string) {
 	if mode == "later edit" {
 		requireText(t, text, "이 실행 뒤 바뀐 파일", "later.txt")
 	}
-	if mode != "legacy citation" {
+	if !strings.HasPrefix(mode, "legacy") {
 		assertCheckDiffBases(t, f, a, check)
 	}
 	// The same durable rows feed a new engine's resume and review packet.
@@ -99,7 +109,7 @@ func checkReviewExecutionCase(t *testing.T, mode string) {
 	if resumed.packet.ImplementerChecks != text {
 		t.Fatalf("restart changed checks:\n%s\n%s", text, resumed.packet.ImplementerChecks)
 	}
-	if mode != "legacy citation" {
+	if !strings.HasPrefix(mode, "legacy") {
 		out, err := f.e.agentSpec(f.ctx, resumed, "reviewer").ReadOutput(ref)
 		designOK(t, err)
 		if out != "r1 full command output" {
@@ -119,7 +129,7 @@ func seedCheckedSubmission(t *testing.T, f *fixture, a *attemptState, mode strin
 		designOK(t, os.WriteFile(filepath.Join(a.worktree, "during.txt"), []byte("during\n"), 0600))
 	}
 	check := finish(f.ctx)
-	check.Argv, check.ExitCode = []string{"node", "verify.mjs"}, 7
+	check.Argv, check.ExitCode = []string{"node", "verify.mjs", "{tmp}"}, 7
 	if mode == "command changes files" && (check.StartTree == "" || check.StartTree == check.EndTree) {
 		t.Fatal("command mutation lost", check)
 	}
@@ -130,15 +140,17 @@ func seedCheckedSubmission(t *testing.T, f *fixture, a *attemptState, mode strin
 		f.e.deps.Git = f.git
 	}
 	ref := seedCheckRecord(t, f, a.runID, "check", check, "r1 clipped output")
-	designOK(t, os.MkdirAll(spec.OutputDir, 0700))
-	designOK(t, os.WriteFile(filepath.Join(spec.OutputDir, "check.txt"), []byte("r1 full command output"), 0600))
-	if mode == "legacy citation" {
-		ref = "old free text"
+	designOK(t, agent.WriteRunOutput(spec.RunOutputDir, "check", "r1 full command output"))
+	if strings.HasPrefix(mode, "legacy") {
+		ref = legacyCheckText(mode)
+	}
+	if mode == "browser output" {
+		seedBrowserOutput(t, f, a, spec)
 	}
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "first\n"}), toolCall("submit", agent.Submit{Summary: "first", TestsRun: []string{ref}})), nil
 	})
-	if mode == "legacy citation" {
+	if strings.HasPrefix(mode, "legacy") {
 		// A stored submit is restored unchanged, not resubmitted through current validation.
 		a.submit = &agent.Submit{Summary: "first", TestsRun: []string{ref}}
 		a.result = a.submit
@@ -277,8 +289,7 @@ func checkLaneOutput(t *testing.T, f *fixture, a *attemptState, refs []string, i
 		}
 	}
 	dir := f.e.runOutputs(a.task, ids[0])
-	designOK(t, os.MkdirAll(dir, 0700))
-	designOK(t, os.WriteFile(filepath.Join(dir, "same-call.txt"), []byte("untruncated lane output"), 0600))
+	designOK(t, agent.WriteRunOutput(dir, "same-call", "untruncated lane output"))
 	out, err := spec.ReadOutput(refs[0])
 	designOK(t, err)
 	if out != "untruncated lane output" {

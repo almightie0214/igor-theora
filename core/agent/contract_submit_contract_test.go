@@ -31,6 +31,7 @@ func TestSubmitContract(t *testing.T) {
 		{"CauseSubmission", checkCauseSubmission},
 		{"SubmitNoticeContext", checkSubmitNoticeContext},
 		{"ExecutionReferences", checkSubmitExecutionReferences},
+		{"JoinedExecutionReferences", checkJoinedExecutionReferences},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}

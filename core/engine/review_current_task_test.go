@@ -26,6 +26,9 @@ func TestReviewCurrentTask(t *testing.T) {
 	}
 	t.Run("review_evidence/held_implement", parallelFixtureBubble(checkReviewLineageAfterSwitch))
 	t.Run("execution_evidence", checkReviewExecutionEvidence)
+	t.Run("execution_ids", parallelFixtureBubble(checkExecutionIDs))
+	t.Run("output_identity_collision", parallelFixtureBubble(checkOutputIdentityCollision))
+	t.Run("writer_observation_failure", checkWriterObservationFailures)
 	for _, tc := range []struct {
 		name, file string
 		changed    bool

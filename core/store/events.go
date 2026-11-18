@@ -21,6 +21,11 @@ func (s *Store) ToolOutput(ctx context.Context, ref graph.TaskRef, callID string
 	if parts := regexp.MustCompile(`^gate-([0-9]+)-([0-9]+)$`).FindStringSubmatch(callID); parts != nil {
 		return s.gateOutput(ctx, ref, callID, parts[1], parts[2])
 	}
+	return s.LiteralToolOutput(ctx, ref, callID)
+}
+
+// LiteralToolOutput reads an opaque tool ID without interpreting reserved references.
+func (s *Store) LiteralToolOutput(ctx context.Context, ref graph.TaskRef, callID string) (string, error) {
 	var output string
 	err := s.db.QueryRowContext(ctx, `SELECT json_extract(e.payload,'$.output')
 		FROM events e JOIN runs r ON r.id=e.run_id

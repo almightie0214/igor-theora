@@ -79,6 +79,7 @@ type Spec struct {
 	executor                                          executor
 	refreshPath                                       func() error
 	runCheck                                          *RunCheck
+	runArgv                                           []string
 	assetOps                                          *assetOps
 	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
@@ -133,6 +134,7 @@ type Spec struct {
 	Provider                                          Provider
 	Sink                                              Sink
 	OutputDir                                         string
+	RunOutputDir                                      string
 	TempDir                                           string
 	AssetRoot, AssetHome                              string
 	Logger                                            *slog.Logger

@@ -10,10 +10,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -277,11 +275,15 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if args.CallID == "" {
 		return "", fmt.Errorf("call_id must not be empty")
 	}
-	gateID := regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(args.CallID)
-	if spec.OutputDir != "" && !gateID && !strings.Contains(args.CallID, "/") {
-		output, err := ReadRunOutput(spec.OutputDir, args.CallID)
+	callID, literal, err := ParseOutputReference(args.CallID)
+	if err != nil {
+		return "", err
+	}
+	_, _, executionErr := ParseRunReference(args.CallID)
+	if spec.OutputDir != "" && executionErr != nil && (literal || !gateOutputID(args.CallID)) {
+		output, err := ReadToolOutput(spec.OutputDir, callID)
 		if err == nil {
-			return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
+			return numberedOutput(outputLabel(args.CallID), output, args.Offset, args.Limit, toolOutputLimit)
 		}
 		if !os.IsNotExist(err) {
 			return "", err
@@ -294,7 +296,7 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
+	return numberedOutput(outputLabel(args.CallID), output, args.Offset, args.Limit, toolOutputLimit)
 }
 
 // Number long-line chunks separately so every byte remains reachable across output pages.
@@ -475,7 +477,7 @@ func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string
 	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
 	if finish != nil {
 		check := finish(ctx)
-		check.Argv, check.ExitCode = append([]string(nil), argv...), result.ExitCode
+		check.Argv, check.ExitCode = spec.runArgv, result.ExitCode
 		if spec.runCheck != nil {
 			*spec.runCheck = check
 		}
@@ -485,71 +487,31 @@ func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string
 	if err != nil {
 		tail += "\n" + err.Error()
 	}
+	outputID := OutputReference(callID)
 	if finish != nil {
-		tail += "\n" + spec.RunID + "/" + callID
+		outputID = RunReference(spec.RunID, callID)
+		tail += "\n" + outputID
 	}
 	raw := string(result.Stdout) + string(result.Stderr)
 	notice := ""
 	if spec.OutputDir != "" {
-		if err := writeFullOutput(spec.OutputDir, callID, raw); err != nil {
+		write := WriteToolOutput
+		if finish != nil {
+			write = WriteRunOutput
+		}
+		if err := write(spec.OutputDir, callID, raw); err != nil {
 			logger := spec.Logger
 			if logger == nil {
 				logger = slog.Default().With("run", spec.RunID)
 			}
 			logger.Warn("full run output unavailable", "call_id", callID, "error", err)
 		} else {
-			notice = fmt.Sprintf("; full output: read_output %q", callID)
+			notice = fmt.Sprintf("; full output: read_output %q", outputID)
 		}
 	}
 	output := strings.ToValidUTF8(raw, "\uFFFD")
 	limit := max(0, toolOutputLimit-len(tail))
 	return clipHeadTailNotice(output, limit, result.StdoutTruncated || result.StderrTruncated, notice) + tail, false
-}
-
-// Tool-supplied paths must not choose stored output filenames.
-func outputFilename(callID string) (string, error) {
-	if callID == "" || callID == "." || callID == ".." || len(callID) > 200 ||
-		strings.ContainsAny(callID, "/\\:*?\"<>|\x00\r\n") {
-		return "", fmt.Errorf("call_id cannot name an output file")
-	}
-	return callID + ".txt", nil
-}
-
-func writeFullOutput(dir, callID, output string) error {
-	name, err := outputFilename(callID)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return root.WriteFile(name, []byte(output), 0600)
-}
-
-func readFullOutput(dir, name string) (string, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		// Only a non-directory proves no output file exists; other errors must not trigger fallback.
-		if info, statErr := os.Stat(dir); errors.Is(err, syscall.ENOTDIR) || statErr == nil && !info.IsDir() {
-			return "", os.ErrNotExist
-		}
-		return "", err
-	}
-	defer root.Close()
-	info, err := root.Stat(name)
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("output must name a regular file")
-	}
-	data, err := root.ReadFile(name)
-	return string(data), err
 }
 
 func argvAllowed(argv []string, allowed [][]string) bool {

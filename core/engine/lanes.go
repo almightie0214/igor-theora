@@ -164,7 +164,8 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	e.bindDecision(&spec, a, lane.runID, true)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/lane%d", a.task.GoalID, a.task.ID, a.task.Attempt, lane.index)
 	spec.TempDir = filepath.Join(e.runTemp(a.runID, "implementer"), fmt.Sprintf("lane%d", lane.index))
-	spec.OutputDir = e.runOutputs(a.task, lane.runID)
+	spec.OutputDir = filepath.Join(e.attemptOutputs(a.task, a.task.Attempt), fmt.Sprintf("lane%d", lane.runID))
+	spec.RunOutputDir = e.runOutputs(a.task, lane.runID)
 	spec.Sink = func(kind string, payload json.RawMessage) error {
 		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -172,13 +173,17 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	}
 	task, runID := a.task, spec.RunID
 	spec.ReadOutput = func(callID string) (string, error) {
-		if strings.Contains(callID, "/") {
+		if _, _, err := agent.ParseRunReference(callID); err == nil {
 			if !strings.HasPrefix(callID, runID+"/") {
 				return "", fmt.Errorf("output outside lane")
 			}
 			return e.checkOutput(ctx, task, callID)
 		}
-		return e.deps.Store.RunToolOutput(ctx, lane.runID, callID)
+		id, _, err := agent.ParseOutputReference(callID)
+		if err != nil {
+			return "", err
+		}
+		return e.deps.Store.RunToolOutput(ctx, lane.runID, id)
 	}
 	owner := *a
 	owner.runID, owner.lanes = lane.runID, nil

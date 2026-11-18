@@ -15,6 +15,8 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
 	var payload any = item
 	switch {
+	case l.checkedSubmit:
+		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output, "submit_checked": true}
 	case l.pauseCalls:
 		// Item omits output names on the provider wire; events need the notice name.
 		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}

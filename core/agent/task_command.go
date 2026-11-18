@@ -193,6 +193,10 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 			return "tool_error: " + hint, false
 		}
 	}
+	spec.runArgv = append([]string(nil), argv...)
+	if spec.RunOutputDir != "" {
+		spec.OutputDir = spec.RunOutputDir
+	}
 	argv, err := expandTempArgs(spec, argv)
 	if err != nil {
 		return toolFailure("run", err)

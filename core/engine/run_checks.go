@@ -30,14 +30,21 @@ func (e *Engine) bindRunChecks(spec *agent.Spec, task graph.Task, worktree, base
 			defer cancel()
 			check := agent.RunCheck{StartTree: start, EndTree: e.runTree(ctx, worktree, base)}
 			after, err := e.deps.Store.WriterRuns(ctx, parent, self)
-			if beforeErr != nil || err != nil {
-				check.StartTree, check.EndTree = "", ""
-				return check
-			}
+			check.WritersIncomplete = beforeErr != nil || err != nil
 			for _, run := range after {
-				if open[run.ID] || run.ID > last {
-					check.OtherWriters = append(check.OtherWriters, strconv.FormatInt(run.ID, 10))
+				if run.Status == "running" || beforeErr == nil && run.ID > last {
+					open[run.ID] = true
 				}
+			}
+			var ids []int64
+			for id, writer := range open {
+				if writer {
+					ids = append(ids, id)
+				}
+			}
+			slices.Sort(ids)
+			for _, id := range ids {
+				check.OtherWriters = append(check.OtherWriters, strconv.FormatInt(id, 10))
 			}
 			return check
 		}
@@ -95,19 +102,20 @@ func (e *Engine) checkRuns(ctx context.Context, task graph.Task) ([]store.Run, e
 }
 
 type citedCheck struct {
-	ref   string
-	run   store.Run
-	seq   int64
-	check agent.RunCheck
+	ref    string
+	callID string
+	run    store.Run
+	seq    int64
+	check  agent.RunCheck
 }
 
 func (e *Engine) resolveCheck(ctx context.Context, runs []store.Run, ref string) (citedCheck, error) {
 	result := citedCheck{ref: ref}
-	id, call, ok := strings.Cut(ref, "/")
-	n, err := strconv.ParseInt(id, 10, 64)
-	if !ok || err != nil || n <= 0 || strconv.FormatInt(n, 10) != id || call == "" || strings.ContainsAny(call, "/\\") {
-		return result, fmt.Errorf("invalid execution reference")
+	n, call, err := agent.ParseRunReference(ref)
+	if err != nil {
+		return result, err
 	}
+	result.callID = call
 	index := slices.IndexFunc(runs, func(run store.Run) bool { return run.ID == n })
 	if index < 0 {
 		return result, fmt.Errorf("execution outside attempt")
@@ -212,7 +220,7 @@ func (e *Engine) checksText(ctx context.Context, a *attemptState, latest map[str
 	}
 	slices.Sort(invalid)
 	for _, ref := range invalid {
-		fmt.Fprintf(&b, "- 참조를 풀 수 없음: %s\n", ref)
+		fmt.Fprintf(&b, "- 참조를 풀 수 없음: %q\n", ref)
 	}
 	return b.String(), bases, nil
 }
@@ -224,7 +232,10 @@ func (entry citedCheck) text(tree string) string {
 	if len(check.OtherWriters) > 0 {
 		writers = strings.Join(check.OtherWriters, ", ")
 	}
-	if tree != "" && check.StartTree == tree && check.EndTree == tree && len(check.OtherWriters) == 0 {
+	if check.WritersIncomplete {
+		writers = "확인 미완료 (확인된 run: " + writers + ")"
+	}
+	if tree != "" && check.StartTree == tree && check.EndTree == tree && len(check.OtherWriters) == 0 && !check.WritersIncomplete {
 		verdict = "후보와 같음"
 	}
 	return fmt.Sprintf("- %s · r%d · %s · exit %d · 시작 %s · 끝 %s · 다른 쓰기 run %s · %s\n", entry.ref, entry.run.Round, argv, check.ExitCode, check.StartTree, check.EndTree, writers, verdict)
@@ -243,14 +254,13 @@ func (e *Engine) checkOutput(ctx context.Context, task graph.Task, ref string) (
 	if err != nil {
 		return "", err
 	}
-	_, call, _ := strings.Cut(ref, "/")
 	dir := e.runOutputs(task, check.run.ID)
-	output, err := agent.ReadRunOutput(dir, call)
+	output, err := agent.ReadRunOutput(dir, check.callID)
 	if err == nil {
 		return output, nil
 	}
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	return e.deps.Store.RunToolOutput(ctx, check.run.ID, call)
+	return e.deps.Store.RunToolOutput(ctx, check.run.ID, check.callID)
 }

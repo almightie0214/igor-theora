@@ -230,10 +230,10 @@ func formatBrowserOutput(spec Spec, callID, raw string) (string, error) {
 	}
 	tail := ""
 	if len(out) > toolOutputLimit && spec.OutputDir != "" {
-		if err := writeFullOutput(spec.OutputDir, callID, out); err != nil {
+		if err := WriteToolOutput(spec.OutputDir, callID, out); err != nil {
 			return "", err
 		}
-		tail = fmt.Sprintf("\nfull output: read_output %q", callID)
+		tail = fmt.Sprintf("\nfull output: read_output %q", OutputReference(callID))
 	}
 	budget := toolOutputLimit - len(tail)
 	if injection {

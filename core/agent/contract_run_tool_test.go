@@ -69,7 +69,7 @@ func TestRunTool(t *testing.T) {
 		if denied || len(out) > toolOutputLimit || !strings.Contains(out, `full output: read_output "call-output"`) || !strings.HasSuffix(out, "THE END\n[exit 9]") {
 			t.Fatalf("output tail=%q", out[max(0, len(out)-160):])
 		}
-		stored, err := readFullOutput(s.OutputDir, "call-output.txt")
+		stored, err := ReadToolOutput(s.OutputDir, "call-output")
 		if err != nil || stored != raw {
 			t.Fatalf("full output length=%d err=%v", len(stored), err)
 		}
