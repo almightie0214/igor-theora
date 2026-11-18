@@ -51,14 +51,43 @@ func checkGoFailureItems(t *testing.T) {
 	}
 	base := oneFailureItem(t, command)
 	command.Argv = []string{"go", "test", "-race", "./..."}
-	if item := oneFailureItem(t, command); item.Key == base.Key {
-		t.Fatalf("different Go test argv has the same identity: %+v", item)
+	if item := oneFailureItem(t, command); item.Key == base.Key || item.TestKey != base.TestKey {
+		t.Fatalf("different argv must change command identity but preserve test identity: %+v", item)
 	}
+	checkGoTestByteIdentity(t)
 	command.Argv = []string{"./checks", "a b"}
 	joined := oneFailureItem(t, command)
 	command.Argv = []string{"./checks", "a", "b"}
 	if split := oneFailureItem(t, command); split.Key == joined.Key {
 		t.Fatalf("Go leaf identity lost argv boundaries: %+v, %+v", joined, split)
+	}
+}
+
+func checkGoTestByteIdentity(t *testing.T) {
+	t.Helper()
+	var items []FailureItem
+	for _, pair := range [][2]string{{"m/pkg", "TestX/\x80"}, {"m/pkg", "TestX/\x81"}, {"m/pkg\x80", "TestX"}, {"m/pkg\x81", "TestX"}} {
+		command := CommandResult{Argv: []string{"check"}, ExitCode: 1,
+			Stdout: []byte("--- FAIL: " + pair[1] + " (0.00s)\nFAIL\t" + pair[0] + "\n")}
+		items = append(items, oneFailureItem(t, command))
+	}
+	data, err := json.Marshal(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []FailureItem
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool)
+	for _, item := range decoded {
+		if item.TestKey == "" || seen[item.TestKey] {
+			t.Fatalf("raw package/test identity lost in JSON: %s", data)
+		}
+		seen[item.TestKey] = true
+	}
+	if decoded[0].Test != decoded[1].Test || decoded[2].Package != decoded[3].Package {
+		t.Fatal("fixture did not exercise lossy display strings")
 	}
 }
 

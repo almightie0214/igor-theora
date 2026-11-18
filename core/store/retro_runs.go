@@ -68,6 +68,7 @@ func (m Metrics) gateMetrics(h retroHistory, candidates map[int64]bool) {
 	successes := successfulCandidates(h.runs, candidates)
 	tests := make(map[string]map[string]bool)
 	testIDs := make(map[string][]int64)
+	names := make(map[string]string)
 	m.put("gate_flaky", 0)
 	for _, r := range h.runs {
 		if !m.contains(r.StartedAt) || h.tasks[r.GoalID+"/"+r.TaskID].reserved() {
@@ -81,20 +82,21 @@ func (m Metrics) gateMetrics(h retroHistory, candidates map[int64]bool) {
 		}
 		// Candidate checks store their failures on the review run.
 		for _, item := range h.results[r.ID].FailureItems {
-			if item.Kind != "go_test" || item.Package == "" || item.Test == "" {
+			if item.Kind != "go_test" || item.TestKey == "" {
 				continue
 			}
-			name := item.Package + " " + item.Test
-			if tests[name] == nil {
-				tests[name] = make(map[string]bool)
+			key := item.TestKey
+			names[key] = item.Package + " " + item.Test
+			if tests[key] == nil {
+				tests[key] = make(map[string]bool)
 			}
-			tests[name][r.GoalID] = true
-			testIDs[name] = append(testIDs[name], r.ID)
+			tests[key][r.GoalID] = true
+			testIDs[key] = append(testIDs[key], r.ID)
 		}
 	}
-	for name, goals := range tests {
+	for key, goals := range tests {
 		if len(goals) >= 2 {
-			m.put("test_failed_goals@"+name, float64(len(goals)), testIDs[name]...)
+			m.put("test_failed_goals@"+names[key]+" ["+key+"]", float64(len(goals)), testIDs[key]...)
 		}
 	}
 }

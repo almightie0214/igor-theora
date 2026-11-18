@@ -16,7 +16,7 @@ import (
 )
 
 func checkAttemptAdviceOutput(t *testing.T) {
-	for _, stage := range []string{"gate", "merge", "merge tree", "review", "prior review"} {
+	for _, stage := range []string{"gate", "gate Go leaf", "merge", "merge tree", "review", "prior review"} {
 		t.Run(stage+" raw output", fixtureBubble(func(t *testing.T) { checkFailureGateOutput(t, stage) }))
 	}
 	for _, kind := range []string{"decision", "question"} {
@@ -34,7 +34,11 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 	}
 	command := gate.CommandResult{Argv: []string{"fixture", "long"}, ExitCode: 1,
 		Stdout: []byte("FIRST-RAW-ONLY\n" + strings.Repeat(longGateDiagnostic, 2500) + "LAST-RAW-ONLY\n"), Stderr: []byte("RAW-STDERR")}
-	if stage == "gate" {
+	if stage == "gate Go leaf" {
+		command.Argv = []string{"go", "test", "./..."}
+		command.Stdout = []byte("--- FAIL: TestCase/LEAF-RAW-ONLY" + strings.Repeat("x", 80<<10) + " (0.00s)\nFAIL\tm/pkg\t0.01s\n")
+	}
+	if strings.HasPrefix(stage, "gate") {
 		return f, a, finishAdviceFailureGate(t, f, a, command), blocked
 	}
 	return f, a, seedAdviceFailureOutput(t, f, a, stage, command), blocked
@@ -86,7 +90,7 @@ func seedAdviceFailureOutput(t *testing.T, f *fixture, a *attemptState, stage st
 type adviceDiagnosticGate struct{ command gate.CommandResult }
 
 func (g adviceDiagnosticGate) Run(_ context.Context, _ string, commands [][]string, _ gate.Options) (gate.Report, error) {
-	if len(commands) != 1 || strings.Join(commands[0], " ") != "fixture long" {
+	if len(commands) != 1 || strings.Join(commands[0], " ") != strings.Join(g.command.Argv, " ") {
 		return gate.Report{}, fmt.Errorf("unexpected diagnostic commands: %q", commands)
 	}
 	return gate.Report{Commands: []gate.CommandResult{g.command}}, nil
@@ -149,7 +153,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 	f, a, gateID, blocked := failureGateOutputFixture(t, stage)
 	callID := fmt.Sprintf("gate-%d-1", gateID)
 	sourceID := a.runID
-	if stage == "gate" {
+	if strings.HasPrefix(stage, "gate") {
 		sourceID = gateID
 	}
 	var requestID int64
@@ -158,8 +162,8 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 		case 0:
 			text := requestText(req)
 			requireText(t, text, fmt.Sprintf("Parent run: %d", sourceID), callID)
-			if stage == "gate" {
-				requireText(t, text, `"failure_items":[{"kind":"command"`)
+			if strings.Contains(text, `"failure_items"`) || strings.Contains(text, "LEAF-RAW-ONLY") {
+				t.Error("failure request copied storage-only failure items")
 			}
 			if stage == "prior review" {
 				requireText(t, text, "# Failure execution history", fmt.Sprintf("run %d / parent 0 / stage review / round 1 / failed / gate_failed", gateID), fmt.Sprintf("run %d / parent 0 / stage gate / round 2 / failed / gate_failed", sourceID))
@@ -172,6 +176,9 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 			call.CallID = "first-page"
 			return response(call), nil
 		case 1:
+			if stage == "gate Go leaf" {
+				return finishLongLeafAdvice(t, req, requestID), nil
+			}
 			requireText(t, req.Items[len(req.Items)-1].Output, "showing 1-2", "FIRST-RAW-ONLY")
 			return response(toolCall("read_output", map[string]any{"call_id": callID, "offset": 2501, "limit": 4})), nil
 		case 2:
@@ -193,9 +200,18 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 		}
 	})
 	child, err := f.e.attemptAdvice(f.ctx, a, sourceID)
-	if err != nil || child.Status != "succeeded" || f.provider.count("t1/reviewer") != 4 {
+	wantCalls := 4
+	if stage == "gate Go leaf" {
+		wantCalls = 2
+	}
+	if err != nil || child.Status != "succeeded" || f.provider.count("t1/reviewer") != wantCalls {
 		t.Fatal("failure advisor did not consume scoped raw output", child, err)
 	}
+}
+
+func finishLongLeafAdvice(t *testing.T, req codex.Request, id int64) codex.Response {
+	requireText(t, req.Items[len(req.Items)-1].Output, "LEAF-RAW-ONLY")
+	return response(attemptAdviceReply(id, "split"))
 }
 
 func adviceOutputBoundaries(t *testing.T, f *fixture, a *attemptState) []string {

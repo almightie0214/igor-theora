@@ -38,6 +38,7 @@ type retroResult struct {
 		Kind    string `json:"kind"`
 		Package string `json:"package"`
 		Test    string `json:"test"`
+		TestKey string `json:"test_key"`
 	} `json:"failure_items"`
 	Findings []struct {
 		Reraises int    `json:"reraises"`

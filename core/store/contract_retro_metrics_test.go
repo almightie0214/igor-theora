@@ -249,8 +249,8 @@ func checkRetroGateFailureItems(t *testing.T) {
 	for i, goal := range []string{"a", "b", "c", "old"} {
 		retroTaskRow(t, s, goal, "work", "ready", i+1, `[]`)
 	}
-	const leaf = `{"failure_items":[{"kind":"go_test","package":"example.org/one","test":"TestParent/child"}]}`
-	const other = `{"failure_items":[{"kind":"go_test","package":"example.org/two","test":"TestParent/child"},
+	const leaf = `{"failure_items":[{"kind":"go_test","test_key":"leaf","package":"example.org/one","test":"TestParent/child"}]}`
+	const other = `{"failure_items":[{"kind":"go_test","test_key":"other","package":"example.org/two","test":"TestParent/child"},
 		{"kind":"command","package":"example.org/one","test":"TestParent/child"}]}`
 	const old = `{"output":"--- FAIL: TestParent (0.00s)\n--- FAIL: TestParent/child (0.00s)\n--- FAIL: TestSummaryOnly (0.00s)"}`
 	check := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "review", Status: "failed", Failure: graph.GateFailed, Result: leaf})
@@ -260,8 +260,12 @@ func checkRetroGateFailureItems(t *testing.T) {
 	for _, goal := range []string{"a", "old"} {
 		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: old})
 	}
+	for i, goal := range []string{"a", "b"} {
+		result := fmt.Sprintf(`{"failure_items":[{"kind":"go_test","test_key":"raw-%d","package":"m/pkg","test":"TestX/�"}]}`, i)
+		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
+	}
 	m := retroRead(t, s)
-	const metric = "test_failed_goals@example.org/one TestParent/child"
+	const metric = "test_failed_goals@example.org/one TestParent/child [leaf]"
 	retroValue(t, m, metric, 2)
 	retroIDs(t, m, metric, check, gate, merged)
 	for key := range m.Values {
