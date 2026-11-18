@@ -36,7 +36,9 @@ export const providerIDs = () => providers().filter(p => p.connected).map(p => p
 const quotaTracked = q => q.tracked !== false;
 export const quotaQueryable = q => q.connected && quotaTracked(q);
 export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? t('잔액 {0}',quotaCredits(q.credits)) : t('API 크레딧');
-export const providerName = id => providers().find(p => p.id === id)?.name || id;
+const providerRow = id => providers().find(p => p.id === id);
+export const providerName = id => providerRow(id)?.name || id;
+const isCLIProvider = id => !!providerRow(id)?.cli;
 export const quotaTone = w => {
  const p=Math.round(w.used_percent);
  return p>=90 ? 'critical' : p>=75 || w.severity && w.severity!=='normal' ? 'warning':'';

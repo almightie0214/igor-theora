@@ -50,14 +50,23 @@ func consoleSnapshotRoutes() []consoleRoute {
 	}}}
 }
 
+func consoleProviderRows() []consoleRow {
+	rows := make([]consoleRow, 0, len(config.Providers))
+	dir := secretsDir()
+	for _, p := range codex.Providers {
+		rows = append(rows, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": len(accountFiles(dir, p.ID)) > 0})
+	}
+	names := map[string]string{"agy": "Antigravity CLI", "claudecode": "Claude Code CLI"}
+	for _, provider := range config.CLIProviders {
+		rows = append(rows, consoleRow{"id": provider, "name": names[provider], "cli": true, "command": cliBinary(provider), "connected": cliInPath(provider) == nil})
+	}
+	return rows
+}
+
 // The screen source supplies its last repository metadata without blocking the base on Git.
 func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
-	// connected hides a provider with no saved account from group lists; the add dialog still offers it. Shared settings mean shared accounts.
-	dir := secretsDir()
-	for _, p := range codex.Providers {
-		d.Providers = append(d.Providers, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": len(accountFiles(dir, p.ID)) > 0})
-	}
+	d.Providers = consoleProviderRows()
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return d, err

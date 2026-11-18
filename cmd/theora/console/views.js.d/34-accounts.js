@@ -25,15 +25,26 @@ export function accountDetail(a) {
  return (a.plan?`<p>${t('플랜 {0}',esc(a.plan))}</p>`:'')+(a.subscription_until?`<p class="${expired?'warning':''}">${t('구독 만료 {0}',timeTag(a.subscription_until))}</p>`:'')+(credit?`<p>${esc(credit)}</p>`:'');
 }
 export function accountDialog() {
- const choices=providers().map(p=>`<div class="account-provider"><i class="dot provider-${esc(p.id)}"></i><strong>${esc(p.name)}</strong>${p.login?actionButton(t('구독'),'provider-connect',`type="button" data-provider="${esc(p.id)}" aria-label="${esc(t('{0} 로그인',p.name))}"`):''}${p.key?actionButton(t('API'),'provider-key-open',`type="button" data-provider="${esc(p.id)}" aria-label="${esc(t('{0} API 키',p.name))}"`):''}</div>`).join('');
+ const choices=providers().filter(p=>!p.cli).map(p=>`<div class="account-provider"><i class="dot provider-${esc(p.id)}"></i><strong>${esc(p.name)}</strong>${p.login?actionButton(t('구독'),'provider-connect',`type="button" data-provider="${esc(p.id)}" aria-label="${esc(t('{0} 로그인',p.name))}"`):''}${p.key?actionButton(t('API'),'provider-key-open',`type="button" data-provider="${esc(p.id)}" aria-label="${esc(t('{0} API 키',p.name))}"`):''}</div>`).join('');
  return `<form id="account-form" class="dialog-form"><div class="account-heading"><button type="button" class="icon-btn" data-action="account-key-back" aria-label="${t('뒤로')}" data-tip="${t('뒤로')}" hidden>${icons.reply}</button><h2 id="account-title">${t('계정 추가')}</h2></div><p class="dialog-note">${t('공급자에 로그인하거나 API 키를 저장합니다.')}</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label for="claude-key-input">${t('API 키')}</label><div class="account-key-row"><input id="claude-key-input" type="password" autocomplete="off"><button type="button" class="icon-btn" data-action="account-key-visibility" aria-label="${t('API 키 보기')}" data-tip="${t('API 키 보기')}" aria-pressed="false">${icons.eye}</button></div><p id="account-key-error" class="error-text" role="alert"></p><div id="key-workspace"><label for="claude-workspace-input">${t('워크스페이스 ID (선택)')}</label><input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"><p id="account-workspace-error" class="error-text" role="alert"></p><p>${t('조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.')}</p></div></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">${t('취소')}</button><button type="button" class="btn-accent" data-action="provider-key" hidden>${t('저장')}</button></div></form>`;
 }
+function accountGroup(p,meta,rows='') {
+ const id=esc(p.id);
+ return `<tbody data-provider="${id}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${id}"></i><strong>${esc(p.name||p.id)}</strong>${meta}</td></tr>${rows}</tbody>`;
+}
+function cliAccountStatus(p) {
+ const status=p.connected?badge('done',t('연결됨')):badge('pending',t('연결 안 됨'));
+ const note=p.connected?t('터미널에서 {0}를 실행해 로그인할 수 있습니다.',p.command):t('CLI를 설치하고 PATH에 추가한 뒤 터미널에서 {0}를 실행해 로그인하세요.',p.command);
+ return `<span class="account-cli">${status}<span class="account-cli-note">${esc(note)}</span></span>`;
+}
 export function accountGroups(data) {
- const groups=providers().map(p=>p.id).map(provider=>{
-  const accounts=data.accounts.filter(a=>a.provider===provider);
-  const error=data.login_error?.provider===provider?data.login_error:null;
+ const groups=providers().map(p=>{
+  if(p.cli)return accountGroup(p,cliAccountStatus(p));
+  const accounts=data.accounts.filter(a=>a.provider===p.id);
+  const error=data.login_error?.provider===p.id?data.login_error:null;
   if(!accounts.length && !error)return '';
-  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="4"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits,data.portal_logins)).join('')}</tbody>`;
+  const problem=error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:'';
+  return accountGroup(p,`<span class="count">${accounts.length}</span>`,problem+accounts.map(a=>accountRow(a,data.credits,data.portal_logins)).join(''));
  }).join('');
  return '<div class="row account-tools">'+actionButton(t('계정 정보 새로고침'),'accounts-refresh')+actionButton(t('계정 추가'),'account-add','class="btn-accent"')+'</div>'+tableFrame('accounts','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
 }
@@ -57,9 +68,9 @@ export function judgeState(j) {
  return `<p role="status">${esc(status)}</p>${j.unused?.length?`<p>${t('판정을 쓰지 않는 기능')}</p><ul>${j.unused.map(id=>{const message='judge.unused.'+id;return `<li data-judge-unused="${esc(id)}">${esc(t(message))}</li>`;}).join('')}</ul>`:''}`;
 }
 export function judgeModels(models,accounts,current) {
- const connected=providerIDs().filter(p=>accounts.some(a=>a.provider===p&&a.connected));
+ const connected=providerIDs().filter(p=>!isCLIProvider(p)&&accounts.some(a=>a.provider===p&&a.connected));
  const available=connected.flatMap(p=>(models?.[p]||[]).filter(m=>m.listed!==false).map(m=>p+':'+m.id));
- const saved=current&&!available.includes(current)?`<option value="${esc(current)}" selected disabled>${esc(current)}</option>`:'';
+ const saved=current&&!isCLIProvider(current.split(':',1)[0])&&!available.includes(current)?`<option value="${esc(current)}" selected disabled>${esc(current)}</option>`:'';
  return `<option value="">${t('모델 선택')}</option>`+saved+connected.map(p=>`<optgroup label="${esc(providerName(p))}">${(models?.[p]||[]).filter(m=>m.listed!==false).map(m=>{const key=p+':'+m.id;return `<option value="${esc(key)}" ${key===current?'selected':''}>${esc(m.id)}</option>`;}).join('')}</optgroup>`).join('');
 }
 export function retroStatus(retro) {

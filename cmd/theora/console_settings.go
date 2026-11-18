@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -166,11 +169,11 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
 			_, err = c.queryModels(ctx, provider)
 		}
-		state := consoleModelStatus{OK: err == nil}
-		if err != nil {
-			state.Error = strings.Join(strings.Fields(err.Error()), " ")
-		}
-		status[provider] = state
+		status[provider] = modelListStatus(err)
+	}
+	for _, provider := range config.CLIProviders {
+		_, err := c.queryModels(ctx, provider)
+		status[provider] = modelListStatus(err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -185,6 +188,13 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	}
 	value["status"] = status
 	return value, nil
+}
+
+func modelListStatus(err error) consoleModelStatus {
+	if err != nil {
+		return consoleModelStatus{Error: strings.Join(strings.Fields(err.Error()), " ")}
+	}
+	return consoleModelStatus{OK: true}
 }
 
 func (c *consoleControl) savedToken(provider string) string {
@@ -262,7 +272,7 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 
 func consoleModelChoices(roles map[string][]config.Role, models config.Models, listed map[string]consoleModelList, catalog map[string]map[string]int) map[string][]consoleModelItem {
 	choices := map[string][]consoleModelItem{}
-	for _, provider := range accountProviders {
+	for _, provider := range config.Providers {
 		list := listed[provider]
 		windows := consoleSavedCatalog(models, provider)
 		for model, window := range catalog[provider] {
@@ -311,7 +321,22 @@ func consoleModelAuth(project, provider string) (*codex.Auth, string, error) {
 	return nil, "", lastErr
 }
 
+func cliInPath(provider string) error {
+	return gate.LookPath(cliBinary(provider))
+}
+
 func consoleModels(ctx context.Context, project, provider string) (consoleModelList, error) {
+	return consoleModelLookup(ctx, project, provider, startCLIAgent)
+}
+
+func consoleModelLookup(ctx context.Context, project, provider string, start codex.StartAgent) (consoleModelList, error) {
+	if slices.Contains(config.CLIProviders, provider) {
+		if err := cliInPath(provider); err != nil {
+			return consoleModelList{}, err
+		}
+		caps, err := codex.CLIModels(ctx, provider, start)
+		return consoleModelList{IDs: slices.Sorted(maps.Keys(caps)), Capabilities: caps}, err
+	}
 	auth, _, err := consoleModelAuth(project, provider)
 	if err != nil {
 		var pathErr *os.PathError

@@ -209,6 +209,7 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 func caseProviderSnapshots(t *testing.T) {
 	testHome(t)
 	project, _, _, h := writeConsole(t)
+	cliRoutePATH(t, false)
 	shared := settingsDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
 	writeTestFile(t, secretsFileIn("codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
@@ -228,10 +229,14 @@ func caseProviderSnapshots(t *testing.T) {
 		t.Fatal(base)
 	}
 	stream := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
-	want := make([]any, 0, len(codex.Providers))
+	want := make([]any, 0, len(codex.Providers)+2)
 	for _, p := range codex.Providers {
 		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": p.ID == "codex"})
 	}
+	want = append(want,
+		map[string]any{"id": "agy", "name": "Antigravity CLI", "cli": true, "command": "agy", "connected": false},
+		map[string]any{"id": "claudecode", "name": "Claude Code CLI", "cli": true, "command": "claude", "connected": false},
+	)
 	for name, got := range map[string]any{"api": api["providers"], "events": stream["providers"]} {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s providers = %#v want %#v", name, got, want)
