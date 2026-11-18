@@ -147,25 +147,18 @@ func commandFailures(command CommandResult) []FailureItem {
 	case command.regression == regressionBasePassed:
 		return []FailureItem{{Kind: FailureBasePassed, Argv: command.Argv, Key: failureKey(FailureBasePassed, command.Argv)}}
 	}
-	args, goTest := goTestArgs(command.Argv)
-	var footers map[int]goJSONFooter
-	if goTest {
-		var items []FailureItem
-		items, footers = goFailureItems(command, args)
+	stdout := string(command.Stdout)
+	if args, goTest := goTestArgs(command.Argv); goTest {
+		items, normalized := goFailureItems(command, args)
 		if len(items) > 0 {
 			return items
 		}
+		stdout = normalized
+	} else if !command.StdoutTruncated && !command.StderrTruncated {
+		stdout = normalizeTerminalTime(stdout, command.Argv)
 	}
 	if command.StdoutTruncated || command.StderrTruncated {
 		return nil
-	}
-	stdout := string(command.Stdout)
-	if footers != nil {
-		stdout = normalizeGoJSONTime(stdout, footers)
-	} else if goTest {
-		stdout = normalizeGoTextTime(stdout)
-	} else {
-		stdout = normalizeTerminalTime(stdout, command.Argv)
 	}
 	key := failureKey(FailureCommand, command.Argv, stdout, string(command.Stderr))
 	return []FailureItem{{Kind: FailureCommand, Argv: command.Argv, Key: key}}

@@ -10,8 +10,7 @@ import (
 )
 
 var (
-	goTestFailure    = regexp.MustCompile(`^[ \t]*--- FAIL: ([^ \t\r\n]+)(?: \(` + elapsedNumber + `s\))?[ \t]*\r?$`)
-	goTestTime       = regexp.MustCompile(`^(--- (PASS|FAIL|SKIP): ([^ \t\r\n]+) \()(` + elapsedNumber + `)s\)\r?$`)
+	goTestTime       = regexp.MustCompile(`^(--- (PASS|FAIL|SKIP): ([^ \t\r\n]+))(?: \((` + elapsedNumber + `)s\))?[ \t]*\r?$`)
 	goTestRun        = regexp.MustCompile(`^=== RUN[ \t]+([^ \t\r\n]+)\r?$`)
 	goPackageTime    = regexp.MustCompile(`(?m)^((ok|FAIL)[ \t]+([^ \t\r\n]+)[ \t]+)(` + elapsedNumber + `)(s(?:[ \t]*\[[^\r\n]*\]|[ \t]+coverage: [^\r\n]*)?[ \t]*\r?)$`)
 	goPackageUntimed = regexp.MustCompile(`^(?:ok|FAIL|\?)[ \t]+[^ \t\r\n]+[ \t]+(?:\(cached\)|\[(?:no test files|build failed|setup failed)\])[ \t]*\r?$`)
@@ -194,113 +193,209 @@ func completeOutput(data []byte, truncated bool) string {
 	return text
 }
 
-func goFailureItems(command CommandResult, args []string) ([]FailureItem, map[int]goJSONFooter) {
+func goFailureItems(command CommandResult, args []string) ([]FailureItem, string) {
 	stdout := completeOutput(command.Stdout, command.StdoutTruncated)
-	var byPackage map[string][]string
-	var footers map[int]goJSONFooter
+	byPackage := make(map[string][]string)
+	normalize := !command.StdoutTruncated && !command.StderrTruncated
 	if !command.StdoutTruncated || command.goJSON || requestsGoJSON(args, false) {
-		byPackage, footers = goJSONFailures(stdout)
+		if tests, footers := goJSONFailures(stdout); tests != nil {
+			return goItemsAndJSON(command.Argv, tests, stdout, footers, normalize)
+		}
 	}
-	if byPackage == nil {
-		byPackage = make(map[string][]string)
-		collectGoTextFailures(byPackage, stdout)
-		collectGoTextFailures(byPackage, completeOutput(command.Stderr, command.StderrTruncated))
+	stdout = goPlainReport(byPackage, stdout, normalize)
+	goPlainReport(byPackage, completeOutput(command.Stderr, command.StderrTruncated), false)
+	return goItemsByPackage(command.Argv, byPackage), stdout
+}
+
+func goItemsAndJSON(argv []string, tests map[string][]string, stdout string, footers map[int]goJSONFooter, normalize bool) ([]FailureItem, string) {
+	items := goItemsByPackage(argv, tests)
+	if len(items) == 0 && normalize {
+		stdout = normalizeGoJSONTime(stdout, footers)
 	}
+	return items, stdout
+}
+
+func goItemsByPackage(argv []string, byPackage map[string][]string) []FailureItem {
 	var items []FailureItem
 	for _, pkg := range slices.Sorted(maps.Keys(byPackage)) {
-		items = append(items, leafTestFailures(command.Argv, pkg, byPackage[pkg])...)
+		items = append(items, leafTestFailures(argv, pkg, byPackage[pkg])...)
 	}
-	return items, footers
+	return items
 }
 
-func collectGoTextFailures(byPackage map[string][]string, text string) {
-	var names []string
-	ended := false
-	// The package footer names the block, but the test binary can already
-	// have finished its report: TestMain may print more before cmd/go exits.
-	for line := range strings.SplitSeq(text, "\n") {
-		if footer := goPackageTime.FindStringSubmatch(line); footer != nil {
-			if footer[2] == "FAIL" && len(names) > 0 {
-				pkg := footer[3]
-				byPackage[pkg] = append(byPackage[pkg], names...)
-			}
-			names, ended = names[:0], false
-		} else if goPackageUntimed.MatchString(line) {
-			names, ended = names[:0], false
-		} else if goTestBinaryEnded(line) {
-			ended = true
-		} else if !ended {
-			if match := goTestFailure.FindStringSubmatch(line); match != nil {
-				names = append(names, match[1])
-			}
-		}
-	}
-}
-
-func goTestBinaryEnded(line string) bool {
-	line = strings.TrimSuffix(line, "\r")
-	return line == "PASS" || line == "FAIL"
-}
-
-// In verbose plain output, the harness announces a run before its result.
-// Keep the last matching result for that execution, not test-shaped logs
-// printed while it ran. A new run of the same name or the end of the test
-// binary's report closes it, before TestMain's cleanup diagnostics.
-func normalizeGoTextTime(text string) string {
-	lines := strings.SplitAfter(text, "\n")
-	started := make(map[string]goTextTiming)
-	ended := false
-	for i, raw := range lines {
-		line := strings.TrimSuffix(raw, "\n")
+func goPlainReport(byPackage map[string][]string, text string, normalize bool) string {
+	lines := strings.Split(text, "\n")
+	start := 0
+	for i, line := range lines {
 		if footer := goPackageTime.FindStringSubmatchIndex(line); footer != nil {
-			lines[i] = raw[:footer[8]] + raw[footer[9]:]
-			finishGoTextTimings(lines, started)
-			ended = false
+			results := goPlainResults(lines[start:i])
+			if line[footer[4]:footer[5]] == "FAIL" {
+				pkg := line[footer[6]:footer[7]]
+				byPackage[pkg] = append(byPackage[pkg], goPlainFailed(results)...)
+			}
+			if normalize {
+				stripGoPlainTimings(lines[start:i], results)
+				lines[i] = line[:footer[8]] + line[footer[9]:]
+			}
+			start = i + 1
 		} else if goPackageUntimed.MatchString(line) {
-			finishGoTextTimings(lines, started)
-			ended = false
-		} else if goTestBinaryEnded(line) {
-			finishGoTextTimings(lines, started)
-			ended = true
-		} else if !ended {
-			recordGoTextTiming(lines, started, line, i)
+			start = i + 1
 		}
 	}
-	return strings.Join(lines, "")
+	if normalize {
+		return strings.Join(lines, "\n")
+	}
+	return text
 }
 
-type goTextTiming struct{ line, indent, start, stop int }
+type goPlainResult struct {
+	name, status              string
+	line, indent, start, stop int
+}
 
-func (v goTextTiming) strip(lines []string) {
-	if v.stop > 0 {
-		raw := lines[v.line]
-		lines[v.line] = raw[:v.start] + raw[v.stop:]
+func plainGoResult(line string, i int) goPlainResult {
+	body := strings.TrimLeft(line, " \t")
+	m := goTestTime.FindStringSubmatchIndex(body)
+	if m == nil {
+		return goPlainResult{}
+	}
+	indent := len(line) - len(body)
+	result := goPlainResult{name: body[m[6]:m[7]], status: body[m[4]:m[5]], line: i, indent: indent}
+	if m[8] >= 0 {
+		result.start, result.stop = indent+m[8], indent+m[9]
+	}
+	return result
+}
+
+func goPlainFailed(results []goPlainResult) []string {
+	var names []string
+	for _, result := range results {
+		if result.status == "FAIL" {
+			names = append(names, result.name)
+		}
+	}
+	return names
+}
+
+func stripGoPlainTimings(lines []string, results []goPlainResult) {
+	for _, result := range results {
+		if result.stop > 0 {
+			line := lines[result.line]
+			lines[result.line] = line[:result.start] + line[result.stop:]
+		}
 	}
 }
 
-func recordGoTextTiming(lines []string, started map[string]goTextTiming, line string, i int) {
-	if run := goTestRun.FindStringSubmatch(line); run != nil {
-		started[run[1]].strip(lines)
-		started[run[1]] = goTextTiming{}
+// A bare status before all announced runs have reported is test output, not
+// the end of the binary's report. Confirm it within a complete package block.
+func goPlainResults(lines []string) []goPlainResult {
+	runs := goVerboseRuns{active: make(map[string]goPlainRun)}
+	lastStatus := len(lines)
+	for i, line := range lines {
+		if run := goTestRun.FindStringSubmatch(line); run != nil {
+			runs.start(run[1])
+		} else if status := strings.TrimSuffix(line, "\r"); status == "PASS" || status == "FAIL" {
+			lastStatus = i
+			if runs.complete(status) {
+				return runs.results()
+			}
+		} else if len(runs.active) > 0 {
+			runs.report(plainGoResult(line, i))
+		}
+	}
+	if len(runs.active) > 0 {
+		return runs.results()
+	}
+	return goQuietResults(lines[:lastStatus])
+}
+
+type goPlainRun struct {
+	indent int
+	result goPlainResult
+}
+
+type goVerboseRuns struct {
+	active          map[string]goPlainRun
+	previous        []goPlainResult
+	pending, failed int
+}
+
+func (r *goVerboseRuns) start(name string) {
+	prior, restarting := r.active[name]
+	if prior.result.status != "" {
+		r.previous = append(r.previous, prior.result)
+	}
+	if !restarting || prior.result.status != "" {
+		r.pending++
+	}
+	r.active[name] = goPlainRun{indent: goRunIndent(name, r.active)}
+}
+
+func goRunIndent(name string, runs map[string]goPlainRun) int {
+	for i := strings.LastIndexByte(name, '/'); i >= 0; i = strings.LastIndexByte(name, '/') {
+		name = name[:i]
+		if parent, ok := runs[name]; ok {
+			return parent.indent + 4
+		}
+	}
+	return 0
+}
+
+func (r *goVerboseRuns) report(result goPlainResult) {
+	run, ok := r.active[result.name]
+	if !ok || result.indent != run.indent {
 		return
 	}
-	withoutIndent := strings.TrimLeft(line, " \t")
-	if result := goTestTime.FindStringSubmatchIndex(withoutIndent); result != nil {
-		name := withoutIndent[result[6]:result[7]]
-		previous, ok := started[name]
-		indent := len(line) - len(withoutIndent)
-		// Buffered diagnostics are more deeply indented than the result.
-		if ok && (previous.stop == 0 || indent <= previous.indent) {
-			started[name] = goTextTiming{i, indent, indent + result[8], indent + result[9]}
-		}
+	if run.result.status == "" {
+		r.pending--
+	} else if run.result.status == "FAIL" {
+		r.failed--
 	}
+	if result.status == "FAIL" {
+		r.failed++
+	}
+	run.result = result
+	r.active[result.name] = run
 }
 
-func finishGoTextTimings(lines []string, started map[string]goTextTiming) {
-	for _, timing := range started {
-		timing.strip(lines)
+func (r *goVerboseRuns) complete(status string) bool {
+	return len(r.active) > 0 && r.pending == 0 && (status == "FAIL" || r.failed == 0)
+}
+
+func (r *goVerboseRuns) results() []goPlainResult {
+	results := r.previous
+	for _, run := range r.active {
+		if run.result.status != "" {
+			results = append(results, run.result)
+		}
 	}
-	clear(started)
+	return results
+}
+
+// Quiet reports omit run announcements. A nested outcome must belong to
+// the preceding result tree at exactly the harness's next indentation level.
+func goQuietResults(lines []string) []goPlainResult {
+	var results, parents []goPlainResult
+	for i, line := range lines {
+		result := plainGoResult(line, i)
+		if result.name == "" || result.indent%4 != 0 {
+			continue
+		}
+		depth := result.indent / 4
+		if depth > len(parents) || !goResultParent(result.name, parents[:depth]) {
+			continue
+		}
+		parents = append(parents[:depth], result)
+		results = append(results, result)
+	}
+	return results
+}
+
+func goResultParent(name string, parents []goPlainResult) bool {
+	if len(parents) == 0 {
+		return !strings.Contains(name, "/")
+	}
+	return strings.HasPrefix(name, parents[len(parents)-1].name+"/")
 }
 
 type goTestEvent struct {
@@ -434,14 +529,18 @@ func goOutputFooter(event goTestEvent, line int) goJSONFooter {
 	}
 	lineText := strings.TrimSuffix(event.Output, "\n")
 	match := pattern.FindStringSubmatch(lineText)
-	if match == nil || match[0] != lineText || match[3] != name {
+	if match == nil || match[0] != lineText || match[3] != name || match[4] == "" {
 		return goJSONFooter{}
 	}
 	status := strings.ToLower(match[2])
 	if status == "ok" {
 		status = "pass"
 	}
-	return goJSONFooter{line: line, status: status, prefix: match[1], digits: match[4]}
+	prefix := match[1]
+	if event.Test != "" {
+		prefix += " ("
+	}
+	return goJSONFooter{line: line, status: status, prefix: prefix, digits: match[4]}
 }
 
 // Locate timing values in the original bytes instead of marshaling the

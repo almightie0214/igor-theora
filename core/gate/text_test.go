@@ -55,6 +55,27 @@ func checkGoFailureItems(t *testing.T) {
 			t.Errorf("same package/test has different identity: %+v, %+v", items[0], next)
 		}
 	}
+	t.Run("plain result provenance", checkPlainGoFailureProvenance)
+}
+
+func checkPlainGoFailureProvenance(t *testing.T) {
+	const body = "=== RUN   TestParent\n=== RUN   TestParent/leaf\nPASS\n--- FAIL: TestParent (0.10s)\n" +
+		"    --- FAIL: TestParent/leaf (0.10s)\n        fixture_test.go:5: unexpected report:\n            --- FAIL: TestSample (0.00s)\n" +
+		"FAIL\n=== RUN   TestCleanup\n--- FAIL: TestCleanup (0.00s)\nFAIL\nFAIL\tm/a\t0.12s\n"
+	command := CommandResult{Argv: []string{"go", "test", "-v", "./a"}, ExitCode: 1, Stdout: []byte(body)}
+	leaf := oneFailureItem(t, command)
+	if leaf.Kind != FailureGoTest || leaf.Package != "m/a" || leaf.Test != "TestParent/leaf" {
+		t.Fatalf("want only the reported failing leaf, got %+v", leaf)
+	}
+	command.Stdout = []byte(strings.Replace(body, "unexpected report", "different diagnostic", 1))
+	if item := oneFailureItem(t, command); item.Key != leaf.Key {
+		t.Fatalf("same leaf changed key after a diagnostic changed: %+v", item)
+	}
+	command.Stdout = []byte("=== RUN   TestParserB\n--- FAIL: TestParserB (0.00s)\n    fixture_test.go:9: example\n" +
+		"        --- FAIL: TestSample (0.00s)\nFAIL\nFAIL\tm/a\t0.12s\n")
+	if item := oneFailureItem(t, command); item.Test != "TestParserB" || item.Key == leaf.Key {
+		t.Fatalf("only the new failure should be reported, got %+v", item)
+	}
 }
 
 func checkGoJSONFailures(t *testing.T) {
@@ -63,7 +84,8 @@ func checkGoJSONFailures(t *testing.T) {
 	const example = `{"Action":"start","Package":"sample"}` + "\n" + `{"Action":"fail","Package":"sample","Test":"TestExample"}` + "\n"
 	t.Run("plain JSON diagnostics", func(t *testing.T) {
 		logs := example + "=== RUN   TestWritesJSON\n--- PASS: TestWritesJSON (0.00s)\nPASS\nok  \tm/log\t0.05s\n"
-		command := CommandResult{Argv: []string{"go", "test", "-v", "./..."}, ExitCode: 1, Stdout: []byte(logs + text)}
+		runs := "=== RUN   TestParent\n=== RUN   TestParent/leaf\n"
+		command := CommandResult{Argv: []string{"go", "test", "-v", "./..."}, ExitCode: 1, Stdout: []byte(logs + runs + text)}
 		if item := oneFailureItem(t, command); item.Key != plain.Key {
 			t.Fatalf("plain Go diagnostics changed the failed leaf: %+v", item)
 		}
@@ -102,20 +124,22 @@ func checkGoJSONFailures(t *testing.T) {
 	t.Run("clipped event stream", func(t *testing.T) {
 		checkClippedGoJSONFailures(t, plain.Key)
 	})
-	t.Run("GOFLAGS environment", checkGoJSONEnvironment)
+	t.Run("real Go output", checkRealGoOutput)
 }
 
-func checkGoJSONEnvironment(t *testing.T) {
+func checkRealGoOutput(t *testing.T) {
 	project := writeGoOutputFixture(t)
 	for _, tc := range []struct {
-		name, flags string
-		args        []string
-		json        bool
+		name, flags   string
+		args          []string
+		clipped, leaf bool
 	}{
-		{"environment", `-json`, []string{"-p=1", "./a", "./b"}, true},
-		{"quoted GOFLAGS and last value", `-json=false "--json=true"`, []string{"-p=1", "./a", "./b"}, true},
-		{"argv disables JSON", `-json`, []string{"-json=false", "./b"}, false},
-		{"a quoted flag value is not JSON", `'-ldflags=-X "example.test/report.fake= -json"'`, []string{"./b"}, false},
+		{"environment", `-json`, []string{"-p=1", "./a", "./b"}, true, true},
+		{"quoted GOFLAGS and last value", `-json=false "--json=true"`, []string{"-p=1", "./a", "./b"}, true, true},
+		{"argv disables JSON", `-json`, []string{"-json=false", "./b"}, true, false},
+		{"a quoted flag value is not JSON", `'-ldflags=-X "example.test/report.fake= -json"'`, []string{"./b"}, true, false},
+		{"verbose diagnostics in a failing test", `-trimpath`, []string{"-v", "./a"}, false, true},
+		{"quiet diagnostics in a failing test", `-trimpath`, []string{"./a"}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := processContext(t)
@@ -123,11 +147,11 @@ func checkGoJSONEnvironment(t *testing.T) {
 			argv := append([]string{"go", "test", "-run", "^TestFixture$"}, tc.args...)
 			options := Options{Env: map[string]string{"GOFLAGS": tc.flags, "GOTOOLCHAIN": "local"}, OutputLimit: 4096}
 			report, err := Run(ctx, project, [][]string{argv}, options)
-			if err == nil || len(report.Commands) != 1 || !report.Commands[0].StdoutTruncated {
-				t.Fatalf("want a failed gate with clipped stdout: report=%+v err=%v", report, err)
+			if err == nil || len(report.Commands) != 1 || report.Commands[0].StdoutTruncated != tc.clipped {
+				t.Fatalf("want failed gate with stdout truncated=%t: report=%+v err=%v", tc.clipped, report, err)
 			}
 			items := FailureItems(report)
-			if tc.json {
+			if tc.leaf {
 				if len(items) != 1 || items[0].Package != "example.test/report/a" || items[0].Test != "TestFixture/leaf" {
 					t.Fatalf("only package A has a proven failing leaf, got %+v", items)
 				}
@@ -142,8 +166,13 @@ func writeGoOutputFixture(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	const first = `package a
-import "testing"
-func TestFixture(t *testing.T) { t.Run("leaf", func(t *testing.T) { t.Fatal("fixture failure") }) }
+import ("fmt"; "testing")
+func TestFixture(t *testing.T) {
+    t.Run("leaf", func(t *testing.T) {
+        fmt.Println("PASS")
+        t.Fatal("unexpected report:\n--- FAIL: TestSample (0.00s)")
+    })
+}
 `
 	const second = `package b
 import ("fmt"; "os"; "strings"; "testing")
