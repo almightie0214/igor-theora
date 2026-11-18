@@ -1,10 +1,12 @@
 ---
-description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 한도 초과 사용량 멈춤과 대상 없음 오류, 크레딧 소진 유지와 풀림, backoff와 인증 대기
+description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 한도 초과 사용량 멈춤과 대상 없음 오류, 크레딧 소진 유지와 풀림, backoff와 인증 대기(구독 CLI provider는 별도 페이지)
 ---
 
 # Provider와 계정
 
-Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·refresh도 직접 한다. provider는 `codex`, `claude`, `xai`, `coral`, `hive`, `tokenharbor`이다(`core/codex/provider.go`의 `Providers`). 로그인이 되는 것은 codex·claude·xai이고, 나머지는 키 전용이다.
+Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하고 로그인·refresh도 직접 한다. 이 provider는 `codex`, `claude`, `xai`, `coral`, `hive`, `tokenharbor`이다(`core/codex/provider.go`의 `Providers`). 로그인이 되는 것은 codex·claude·xai이고, 나머지는 키 전용이다.
+
+여기에 더해 사용자가 터미널에서 로그인한 공식 바이너리를 turn마다 띄우는 CLI provider `agy`·`claudecode`가 역할 provider 목록(`core/config/context.go`의 `Providers`, `CLIProviders`)에 있다. 자격 파일·로그인·refresh가 없으므로 이 페이지의 자격·로그인·인증 대기 규칙은 CLI에 적용되지 않으며, 계정 상태·사슬 전환·전역 backoff만 같은 코드를 쓴다 → [[구독-CLI-provider]].
 
 ## 코드 위치
 
@@ -42,6 +44,8 @@ Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·re
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며(전환 reason `request`) 다른 run·다음 요청에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다.
 - `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - provider 장애와 소진은 Task의 결함이 아니다. 전역 backoff이며 attempt를 쓰지 않는다([[Task-생명주기]]).
+- 오류로 끝난 마지막 대상의 실패 응답 usage도 버리지 않는다. `fileProvider.Complete`의 `triedError`가 실패 응답을 `Tried`에 넣고 `sendAccount`가 실패 응답에도 Provider·Model·Account를 채워 `usage` 표 `tried` 행이 한 번 생긴다(HTTP·CLI 공통).
+- CLI provider의 모델 미지원은 계정이 하나라서 위 계정 단위 1시간 쉼 대신 (provider·모델·강도) 단위 쉼(`accounts.state`의 `cli_cooldowns`)으로 기록된다 → [[구독-CLI-provider#사슬·계정·설정에 잇기]].
 
 ## 모든 대상이 막혔을 때의 오류
 
@@ -51,7 +55,7 @@ Theora는 외부 모델 CLI 없이 provider에 직접 요청하고 로그인·re
 | --- | --- | --- |
 | 마지막 선택에서 `quotaSkip`으로 건너뛴 대상이 있거나, 이 요청에서 사용량 멈춤(`accountResult`의 상태 `quota`)으로 끝난 대상이 있음 | `ErrQuotaReached`. `Quota.Windows`는 마지막 선택의 차단 창만, `Body`는 마지막 사용량 멈춤 원문 | `사용량 부족 · <provider> / <model> · <MM-DD HH:MM> 리셋 · …` 줄(`core/engine/designer.go`의 `designQuotaText`). 차단 창이 없으면 리셋 절이 없다 |
 | 크레딧 소진·모델 미지원만 | `ErrAccountExhausted`, `Until`은 마지막 선택의 `until` | 일반 턴은 줄 없이 대기, 검토 지적 반영 턴은 `provider_unavailable` 문구 |
-| 둘 다 아님 | 마지막 요청 거부·자격 거부, 시도가 없으면 로그인 없음 | 지금까지와 같음 |
+| 둘 다 아님 | 마지막 요청 거부·자격 거부, 시도가 없으면 로그인 없음. 단 사슬에 바이너리가 없어 빠진 CLI 대상이 있으면(`blockedTargets.missing`) 인증 대기 대신 바이너리 없음 `ErrProviderUnavailable`(전역 backoff 재시도) | 지금까지와 같음 |
 
 - **관측과 사실을 나눈다.** 저장 상태(`quotas`, `accounts.state`)에서 읽은 막힘은 선택 한 번의 관측이다. `blockedTargets`(`cmd/theora/quota_skip.go`)는 `nextModel` 한 번이 새로 만들어 돌려주고 `Complete`는 앞선 선택의 것을 이어 쓰지 않는다. `usage`·`until`·`changed`와 차단 창 목록(`windows`, `selectAccount`의 `quotaSkip`이 돌려준 창, 같은 계정·창은 한 번)을 담는다. 반면 이 요청이 받은 사용량 멈춤은 요청 동안 남는 사실이라 `Complete`가 지역 변수 `quota`(`ErrQuotaReached`)로 따로 갖는다.
 - **이유.** 한 요청 안에서도 저장된 창은 바뀐다. `quotaRecheck`의 조회 결과를 `keepQueried`가 그 계정의 창 전체로 바꿔 쓰므로, 앞선 선택에서 건너뛴 창이 뒤 선택에서는 없을 수 있다. 앞선 선택에서만 보인 막힘이 마지막 실제 오류(요청 거부 등)를 소진 실패로 바꾸거나 사라진 창의 리셋 시각을 남기지 않게 하려는 규칙이다. 사용량 멈춤 오류가 담은 창을 직접 모으지도 않는다. 그 창은 `accountResult`가 저장하고, 그 계정이 여전히 막혀 있으면 다음 선택에서 `quotaSkip`(모델에 적용되는 창 중 reset이 가장 늦은 것)이 같은 기준으로 돌려준다. 그 모델을 막지 않은 창의 리셋이 보이지 않게 하는 선택이다.
