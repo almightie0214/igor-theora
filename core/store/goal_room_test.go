@@ -55,7 +55,7 @@ func checkConcurrentGoalRoomInput(t *testing.T, same bool) {
 		t.Fatal("registration or viewing created a room", before)
 	}
 	ctx, at := contractContext(t), designAt()
-	input := DesignTurnInput{GoalID: ref.GoalID, Mode: "queue", RequestID: "first", Text: "first"}
+	input := DesignTurnInput{GoalID: ref.GoalID, RequestID: "first", Text: "first"}
 	other := input
 	if !same {
 		other.RequestID, other.Text = "second", "second"
@@ -79,12 +79,32 @@ func checkConcurrentGoalRoomInput(t *testing.T, same bool) {
 	if first.turn.ChatID == 0 || first.turn.ChatID != second.turn.ChatID || first.turn.ID == 0 || (first.turn.ID == second.turn.ID) != same {
 		t.Fatal("concurrent Goal sends resolved to wrong identities", first, second)
 	}
-	checkGoalRoomRetry(t, a, input, first.turn.ChatID)
-	want := 2
+	chat := first.turn.ChatID
+	checkGoalRoomRetry(t, a, input, chat)
+	checkGoalRoomSendDeliveries(t, b, chat, input, other, same)
+}
+
+func checkGoalRoomSendDeliveries(t *testing.T, s *Store, chat int64, input, other DesignTurnInput, same bool) {
+	t.Helper()
+	deliveries, err := s.DesignDeliveries(t.Context(), chat)
+	designError(t, err, nil)
+	want := []string{"ready", "queued"}
 	if same {
-		want = 1
+		want = want[:1]
 	}
-	queueCounts(t, b, 1, want, 0)
+	if len(deliveries) != len(want) {
+		t.Fatalf("stored deliveries = %+v; want %d", deliveries, len(want))
+	}
+	bodies := map[string]string{input.RequestID: input.Text, other.RequestID: other.Text}
+	for i, d := range deliveries {
+		if d.Delivery != want[i] || d.Text != bodies[d.RequestID] {
+			t.Fatalf("unexpected delivery in commit order: %+v", d)
+		}
+		delete(bodies, d.RequestID)
+	}
+	_, err = s.AcceptDesignTurn(t.Context(), chat, DesignTurnInput{RequestID: "chat-request", Text: "direct send"}, designAt())
+	designError(t, err, ErrDesignTurnPending)
+	queueCounts(t, s, 1, len(want), 0)
 }
 
 func checkGoalRoomRetry(t *testing.T, s *Store, input DesignTurnInput, chat int64) {

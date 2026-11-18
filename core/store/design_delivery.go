@@ -70,18 +70,22 @@ type DesignDelivery struct {
 	PreviousTurnID, SourceTurnID *int64
 }
 
-func designInputDelivery(pending bool, mode string) (string, error) {
+func designInputDelivery(pending bool, input DesignTurnInput) (string, error) {
 	if !pending {
 		return "ready", nil
 	}
-	switch mode {
+	switch input.Mode {
 	case "queue":
 		return "queued", nil
 	case "steer":
 		return "steer", nil
-	default:
-		return "", ErrDesignTurnPending
+	case "", "send":
+		// Goal-addressed sends have no chat snapshot to choose a busy-room mode from.
+		if input.GoalID != "" {
+			return "queued", nil
+		}
 	}
+	return "", ErrDesignTurnPending
 }
 
 func designQueueUnexecuted(d DesignDelivery) bool {

@@ -40,7 +40,7 @@ func consoleQuestionInbox(ctx context.Context, s *store.Store, d *consoleData, c
 	return nil
 }
 
-const goalRoomDeleteMessage = "Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다."
+const goalRoomDeleteMessage = "이 Goal의 모든 Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다."
 
 func consoleGoalRoomFields(row consoleRow, chat store.DesignChat) {
 	if chat.GoalID != "" && chat.GoalRoomUnfinished {

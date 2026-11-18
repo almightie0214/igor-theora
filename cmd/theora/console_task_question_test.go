@@ -118,29 +118,36 @@ func consoleQuestionDelete(t *testing.T) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
 
-	checkGoalRoomDelete(t, s, dir, chat, 409)
+	t.Run("questioned Task unfinished", func(t *testing.T) {
+		checkGoalRoomDelete(t, s, dir, chat, 409)
+	})
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
-	checkGoalRoomDelete(t, s, dir, chat, 409)
+	t.Run("questioned Task done but another unfinished", func(t *testing.T) {
+		checkGoalRoomDelete(t, s, dir, chat, 409)
+	})
 	_, err = s.CloseGoal(t.Context(), goal.ID, "operator", "human")
 	designOK(t, err)
-	checkGoalRoomDelete(t, s, dir, chat, 200)
+	t.Run("all Tasks done or closed", func(t *testing.T) {
+		checkGoalRoomDelete(t, s, dir, chat, 200)
+	})
 }
 
 func checkGoalRoomDelete(t *testing.T, s *store.Store, dir string, chat int64, status int) {
 	t.Helper()
-	r := httptest.NewRequest("GET", fmt.Sprintf("/api/design/%d", chat), nil)
-	value, err, code := consoleDesignDetail(r, s)
-	if err != nil || code != 200 {
-		t.Fatal(value, code, err)
+	h := designFresh(dir, s)
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)
+	list := designRead(t, h, "/api/design")["chats"].([]any)
+	compareEqual(t, len(list), 1)
+
+	response := consolePost(h, "/design/delete", fmt.Sprintf(`{"chat":%d}`, chat))
+	designStatus(t, response, status, "")
+	var want any
+	if status == 409 {
+		want = "이 Goal의 모든 Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다."
+		var body map[string]any
+		decodeProjectJSON(t, response.Body.String(), &body)
+		compareEqual(t, body["error"], want)
 	}
-	reason := value.(consoleRow)["chat"].(consoleRow)["delete_reason"]
-	list := consoleDesignList(t.Context(), s, dir)["chats"].([]consoleRow)
-	if len(list) != 1 || list[0]["delete_reason"] != reason {
-		t.Fatal("list and detail deletion reasons differ", list, reason)
-	}
-	message, _ := reason.(string)
-	if (message != "") != (status == 409) {
-		t.Fatal("incorrect deletion reason", reason, status)
-	}
-	designStatus(t, consolePost(designFresh(dir, s), "/design/delete", fmt.Sprintf(`{"chat":%d}`, chat)), status, message)
+	compareEqual(t, detail["delete_reason"], want)
+	compareEqual(t, list[0].(map[string]any)["delete_reason"], want)
 }

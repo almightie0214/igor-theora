@@ -13,7 +13,7 @@ globalThis.MutationObserver=class {observe(){}disconnect(){}};
 const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.designViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const model={provider:'codex',model:'fixture',effort:'high',context_tokens:200000};
-const reason='Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다.';
+const reason='이 Goal의 모든 Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다.';
 const text='T-1 · 필요: <account> 선택\n이유: 사람 판단\n추천: `계정`을 골라 답하기';
 const question={id:1,task_question_seq:42,task_answer_input:0,task_answer_status:'답 미접수',kind:'task_question',text:'',answer:text,delivery:'done',run_id:0,created_at:'2026-01-02T03:04:05Z',answered_at:'2026-01-02T03:04:05Z'};
 const detail=project=>({chat:{id:1,title:'T-1',project,model,mode:'sandbox',folders:[],delete_reason:reason},turns:[{...question,answer:project==='B'?text:'다른 출처 질문'}],drafts:[]});

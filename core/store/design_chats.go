@@ -190,7 +190,7 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 	if err != nil {
 		return 0, err
 	}
-	delivery, err := designInputDelivery(c.Pending, input.Mode)
+	delivery, err := designInputDelivery(c.Pending, input)
 	if err != nil {
 		return 0, err
 	}
