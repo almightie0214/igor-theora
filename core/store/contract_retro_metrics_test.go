@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestRetroMissedMetrics(t *testing.T) {
@@ -227,6 +229,7 @@ func TestRetroMetrics(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"RetroTaskMetrics", checkRetroTaskMetrics},
+		{"GateFailureItems", checkRetroGateFailureItems},
 		{"AcceptedHumanQuestions", checkRetroQuestions},
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
@@ -237,6 +240,34 @@ func TestRetroMetrics(t *testing.T) {
 		{"GradeSchema", checkGradeSchema},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRetroGateFailureItems(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	for i, goal := range []string{"a", "b", "c", "old"} {
+		retroTaskRow(t, s, goal, "work", "ready", i+1, `[]`)
+	}
+	const leaf = `{"failure_items":[{"kind":"go_test","package":"example.org/one","test":"TestParent/child"}]}`
+	const other = `{"failure_items":[{"kind":"go_test","package":"example.org/two","test":"TestParent/child"},
+		{"kind":"command","package":"example.org/one","test":"TestParent/child"}]}`
+	const old = `{"output":"--- FAIL: TestParent (0.00s)\n--- FAIL: TestParent/child (0.00s)\n--- FAIL: TestSummaryOnly (0.00s)"}`
+	check := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "review", Status: "failed", Failure: graph.GateFailed, Result: leaf})
+	gate := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: leaf})
+	merged := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.MergedGateFailed, Result: leaf})
+	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: other})
+	for _, goal := range []string{"a", "old"} {
+		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: old})
+	}
+	m := retroRead(t, s)
+	const metric = "test_failed_goals@example.org/one TestParent/child"
+	retroValue(t, m, metric, 2)
+	retroIDs(t, m, metric, check, gate, merged)
+	for key := range m.Values {
+		if strings.HasPrefix(key, "test_failed_goals@") && key != metric {
+			t.Errorf("unexpected test failure metric: %s", key)
+		}
 	}
 }
 

@@ -24,12 +24,24 @@ func checkAttemptAdviceOutput(t *testing.T) {
 	}
 }
 
+const longGateDiagnostic = "long gate output diagnostic line\n"
+
 func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptState, int64, []string) {
 	f, a, _, _ := advisorFixture(t)
 	blocked := adviceOutputBoundaries(t, f, a)
 	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
 		t.Fatal(err)
 	}
+	command := gate.CommandResult{Argv: []string{"fixture", "long"}, ExitCode: 1,
+		Stdout: []byte("FIRST-RAW-ONLY\n" + strings.Repeat(longGateDiagnostic, 2500) + "LAST-RAW-ONLY\n"), Stderr: []byte("RAW-STDERR")}
+	if stage == "gate" {
+		return f, a, finishAdviceFailureGate(t, f, a, command), blocked
+	}
+	return f, a, seedAdviceFailureOutput(t, f, a, stage, command), blocked
+}
+
+func seedAdviceFailureOutput(t *testing.T, f *fixture, a *attemptState, stage string, command gate.CommandResult) int64 {
+	t.Helper()
 	opened := "gate"
 	if stage == "review" || stage == "prior review" {
 		opened = "review"
@@ -38,8 +50,6 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 		t.Fatal(err)
 	}
 	gateID := a.runID
-	command := gate.CommandResult{Argv: []string{"fixture", "long"}, ExitCode: 1,
-		Stdout: []byte("FIRST-RAW-ONLY\n" + strings.Repeat("long gate output diagnostic line\n", 2500) + "LAST-RAW-ONLY\n"), Stderr: []byte("RAW-STDERR")}
 	appendAdvisorOutput(t, f, gateID, command)
 	summary := gate.Summary(gate.Report{Commands: []gate.CommandResult{command}}, gateID, "", nil)
 	data, err := json.Marshal(map[string]any{"passed": false, "output": summary,
@@ -70,7 +80,35 @@ func failureGateOutputFixture(t *testing.T, stage string) (*fixture, *attemptSta
 			t.Fatal(err)
 		}
 	}
-	return f, a, gateID, blocked
+	return gateID
+}
+
+type adviceDiagnosticGate struct{ command gate.CommandResult }
+
+func (g adviceDiagnosticGate) Run(_ context.Context, _ string, commands [][]string, _ gate.Options) (gate.Report, error) {
+	if len(commands) != 1 || strings.Join(commands[0], " ") != "fixture long" {
+		return gate.Report{}, fmt.Errorf("unexpected diagnostic commands: %q", commands)
+	}
+	return gate.Report{Commands: []gate.CommandResult{g.command}}, nil
+}
+
+func finishAdviceFailureGate(t *testing.T, f *fixture, a *attemptState, command gate.CommandResult) int64 {
+	t.Helper()
+	f.setGate(command.Argv)
+	a.base = f.base
+	f.e.deps.Gate = adviceDiagnosticGate{command}
+	cause := f.e.roundGate(f.ctx, a)
+	if failure(cause) != graph.GateFailed || a.runID == 0 {
+		t.Fatalf("candidate gate did not fail: %v", cause)
+	}
+	id := a.runID
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	run, err := f.db.LastRun(f.ctx, ref(a.task), "gate")
+	if err != nil || run.ID != id || run.Status != "failed" {
+		t.Fatalf("missing completed diagnostic gate run %d: found %d (%s), %v", id, run.ID, run.Status, err)
+	}
+	assertGateFailureItems(t, run, command)
+	return id
 }
 
 // A later round can exhaust the attempt after an earlier candidate-check failure.
@@ -110,16 +148,24 @@ func nestedAdviceGate(t *testing.T, f *fixture, a *attemptState, command gate.Co
 func checkFailureGateOutput(t *testing.T, stage string) {
 	f, a, gateID, blocked := failureGateOutputFixture(t, stage)
 	callID := fmt.Sprintf("gate-%d-1", gateID)
+	sourceID := a.runID
+	if stage == "gate" {
+		sourceID = gateID
+	}
 	var requestID int64
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
-			requireText(t, requestText(req), fmt.Sprintf("Parent run: %d", a.runID), callID)
-			if stage == "prior review" {
-				requireText(t, requestText(req), "# Failure execution history", fmt.Sprintf("run %d / parent 0 / stage review / round 1 / failed / gate_failed", gateID), fmt.Sprintf("run %d / parent 0 / stage gate / round 2 / failed / gate_failed", a.runID))
+			text := requestText(req)
+			requireText(t, text, fmt.Sprintf("Parent run: %d", sourceID), callID)
+			if stage == "gate" {
+				requireText(t, text, `"failure_items":[{"kind":"command"`)
 			}
-			if strings.Contains(requestText(req), "FIRST-RAW-ONLY") {
-				t.Error("fixture did not omit the raw diagnostic from its summary")
+			if stage == "prior review" {
+				requireText(t, text, "# Failure execution history", fmt.Sprintf("run %d / parent 0 / stage review / round 1 / failed / gate_failed", gateID), fmt.Sprintf("run %d / parent 0 / stage gate / round 2 / failed / gate_failed", sourceID))
+			}
+			if strings.Contains(text, "FIRST-RAW-ONLY") || len(text) >= len(longGateDiagnostic)*2500 {
+				t.Errorf("first failure request includes raw output (%d bytes)", len(text))
 			}
 			fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &requestID)
 			call := toolCall("read_output", map[string]any{"call_id": callID, "limit": 2})
@@ -146,7 +192,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 			return response(attemptAdviceReply(requestID, "split")), nil
 		}
 	})
-	child, err := f.e.attemptAdvice(f.ctx, a, a.runID)
+	child, err := f.e.attemptAdvice(f.ctx, a, sourceID)
 	if err != nil || child.Status != "succeeded" || f.provider.count("t1/reviewer") != 4 {
 		t.Fatal("failure advisor did not consume scoped raw output", child, err)
 	}

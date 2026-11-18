@@ -276,13 +276,14 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		}
 	}
 	a.result = struct {
-		ChecksKey string          `json:"checks_key,omitempty"`
-		Commands  []commandRecord `json:"commands"`
-		Passed    bool            `json:"passed"`
-		Output    string          `json:"output"`
-		Affected  any             `json:"affected,omitempty"`
-		Skipped   *gateSkipRecord `json:"skipped,omitempty"`
-	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
+		ChecksKey    string             `json:"checks_key,omitempty"`
+		Commands     []commandRecord    `json:"commands"`
+		Passed       bool               `json:"passed"`
+		Output       string             `json:"output"`
+		Affected     any                `json:"affected,omitempty"`
+		Skipped      *gateSkipRecord    `json:"skipped,omitempty"`
+		FailureItems []gate.FailureItem `json:"failure_items,omitempty"`
+	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped, gate.FailureItems(report)}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

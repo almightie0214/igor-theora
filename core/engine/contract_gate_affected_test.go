@@ -151,6 +151,21 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 	if !reflect.DeepEqual(results, want.Commands) {
 		t.Fatalf("raw results=%+v want=%+v", results, want.Commands)
 	}
+	assertGateFailureItems(t, run, want.Commands...)
+}
+
+func assertGateFailureItems(t *testing.T, run store.Run, commands ...gate.CommandResult) {
+	t.Helper()
+	var result struct {
+		Items []gate.FailureItem `json:"failure_items"`
+	}
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := gate.FailureItems(gate.Report{Commands: commands})
+	if !reflect.DeepEqual(result.Items, want) {
+		t.Fatalf("run %d (%s) failure_items = %+v; want %+v", run.ID, run.Stage, result.Items, want)
+	}
 }
 
 func TestGateTaskChecks(t *testing.T) {
@@ -290,9 +305,18 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 	// Each review row carries the candidate check result the reviewer read.
 	requireText(t, reviews[0].Result, `"checks_key"`, `"commands"`)
 	if mode == "check_failure" {
+		if reviews[0].Status != "failed" || reviews[0].Failure != graph.GateFailed {
+			t.Fatalf("candidate check run did not fail: %+v", reviews[0])
+		}
 		requireText(t, reviews[0].Result, `"argv":["fixture","fail"]`, `"exit_code":1`)
+		command, err := scriptCommand(f.dir, gateArgs("fail"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertGateFailureItems(t, reviews[0], command)
 	} else {
 		requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
+		assertGateFailureItems(t, reviews[0])
 	}
 	rows := runsAt(f.runs("t1"), "gate")
 	want := map[string][][]string{

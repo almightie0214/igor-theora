@@ -34,7 +34,11 @@ type retroTask struct {
 }
 
 type retroResult struct {
-	Output   string `json:"output"`
+	FailureItems []struct {
+		Kind    string `json:"kind"`
+		Package string `json:"package"`
+		Test    string `json:"test"`
+	} `json:"failure_items"`
 	Findings []struct {
 		Reraises int    `json:"reraises"`
 		Severity string `json:"severity"`

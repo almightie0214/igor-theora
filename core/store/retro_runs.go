@@ -1,10 +1,6 @@
 package store
 
-import (
-	"regexp"
-
-	"github.com/almightie0214/igor-theora/core/graph"
-)
+import "github.com/almightie0214/igor-theora/core/graph"
 
 type retroGateKey struct {
 	goal, task     string
@@ -72,21 +68,23 @@ func (m Metrics) gateMetrics(h retroHistory, candidates map[int64]bool) {
 	successes := successfulCandidates(h.runs, candidates)
 	tests := make(map[string]map[string]bool)
 	testIDs := make(map[string][]int64)
-	failedTest := regexp.MustCompile(`(?m)^[\t ]*--- FAIL: ([^\t \r\n]+)`)
 	m.put("gate_flaky", 0)
 	for _, r := range h.runs {
-		if !m.contains(r.StartedAt) || r.Stage != "gate" || h.tasks[r.GoalID+"/"+r.TaskID].reserved() {
+		if !m.contains(r.StartedAt) || h.tasks[r.GoalID+"/"+r.TaskID].reserved() {
 			continue
 		}
-		key := retroCommitKey{r.GoalID, r.TaskID, r.BaseCommit, r.CandidateCommit}
-		if candidates[r.ID] && r.Failure == graph.GateFailed && successes[key] {
+		if candidates[r.ID] && r.Failure == graph.GateFailed && successes[retroCommitKey{r.GoalID, r.TaskID, r.BaseCommit, r.CandidateCommit}] {
 			m.add("gate_flaky", 1, r.ID)
 		}
 		if r.Status != "failed" {
 			continue
 		}
-		for _, match := range failedTest.FindAllStringSubmatch(h.results[r.ID].Output, -1) {
-			name := match[1]
+		// Candidate checks store their failures on the review run.
+		for _, item := range h.results[r.ID].FailureItems {
+			if item.Kind != "go_test" || item.Package == "" || item.Test == "" {
+				continue
+			}
+			name := item.Package + " " + item.Test
 			if tests[name] == nil {
 				tests[name] = make(map[string]bool)
 			}
