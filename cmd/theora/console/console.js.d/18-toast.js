@@ -45,28 +45,33 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  node.addEventListener('focusin',()=>{node.toastFocus=true;pauseToast(node);});
  node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget)){node.toastFocus=false;resumeToast(node);}});
 }
-let areaReadAddress=addressKey;
-const areaReadVersions=new Map(); // Only paths with failures not yet followed by success.
+// Keep the last owner's ID after clearing so an older report cannot take its place.
+let areaReadAddress=addressKey, areaErrorID=0;
+const areaReadSuccess=new Map(); // Latest successful request ID per path, even if no error was visible.
 function fail(error,key='') {
  if(error.cancelled)return;
  const message=error.jsonSource?'JSON · '+error.jsonSource+' · '+error.message:error.message;
  toast(message,'error',key);
- if(error.readVersion!==undefined && error.readVersion!==areaReadVersions.get(error.readPath))return;
- leaveError(message,key,error.address??addressKey,error.readPath);
+ leaveError(message,key,error.address??addressKey,error.readPath,error.readID);
 }
-function leaveError(message,key='',origin=addressKey,readPath) {
+function leaveError(message,key='',origin=addressKey,readPath,id=++readID) {
  if(origin!==addressKey)return;
+ if(id<=Math.max(areaErrorID,areaReadSuccess.get(readPath)??0))return;
  if(['refresh','partial','quota','login'].includes(key))return;
  let node=$('area-error');
  if([...document.querySelectorAll('.error-text,.stale')].some(el=>el!==node && el.textContent.includes(message)))return;
  if(!node){node=document.createElement('p');node.id='area-error';node.className='callout error-text';node.setAttribute('role','status');$('content').before(node);}
- node.readPath=readPath;
+ areaErrorID=id;node.readPath=readPath;
  if(!node.firstChild || node.textContent!==message)node.innerHTML=`${V.icons.alert}<span>${V.esc(message)}</span>`;
 }
-function clearAreaError(readPath) {
- if(areaReadAddress!==addressKey){areaReadAddress=addressKey;areaReadVersions.clear();}
+function clearAreaError(readPath,id) {
+ if(areaReadAddress!==addressKey){areaReadAddress=addressKey;areaReadSuccess.clear();areaErrorID=readID;}
  const node=$('area-error');
- if(node && (readPath===undefined || node.readPath===readPath))node.remove();
+ if(id!==undefined){
+  areaReadSuccess.set(readPath,Math.max(id,areaReadSuccess.get(readPath)??0));
+  if(node?.readPath!==readPath || id<=areaErrorID)return;
+ }
+ node?.remove();
 }
 function restartToasts(engine) {
  const source='engine',name=t('엔진');

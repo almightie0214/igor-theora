@@ -207,26 +207,45 @@ console.log('PASS refresh snapshot/quota failure → success closes only refresh
  const [path]=calls.findLast(([path])=>path.startsWith('/api/project-done?'));
  const tables=(source,names)=>run(`${source==='A'?'events':'projectStreams.get("B")'}.handlers.tables({data:${JSON.stringify(JSON.stringify({project:source,tables:names}))}})`);
  const message='500: history unavailable', failure={ok:false,status:500,text:async()=>'history unavailable'};
- for(const failureFirst of [true,false]){
-  const history=deferred(),quotas=deferred(),before=calls.length;
-  faults.set(path,()=>history.promise);faults.set('/api/quotas',()=>quotas.promise);
-  // A's tables round cannot report a failed history GET until its quota GET also settles.
+ const good=response(JSON.parse(run('JSON.stringify(state.browse)'))), area=()=>$('area-error')?.textContent;
+ const readsSince=before=>calls.slice(before).filter(([p])=>p===path).length;
+ const read=source=>tables(source,['tasks']);
+ {
+  const quotas=deferred(),before=calls.length,stopMessage='stop unavailable';
+  faults.set(path,()=>failure);faults.set('/api/quotas',()=>quotas.promise);
+  // The history GET fails, but the tables round cannot report it until quota also settles.
   const reporting=tables('A',['tasks','quotas']);await flush();
   assert.deepEqual(Array.from(calls.slice(before),([p])=>p).sort(),['/api/quotas',path].sort());
-  if(failureFirst){history.resolve(failure);await flush();}
+  assert.deepEqual(messages(),[]);
+  faults.set('/ui/stop',()=>({ok:false,status:500,text:async()=>JSON.stringify({error:stopMessage})}));
+  await act('ui-stop');faults.delete('/ui/stop');
+  assert.ok(calls.slice(before).some(([p,method])=>p==='/ui/stop'&&method==='POST'));
+  assert.equal(area(),stopMessage);
+  quotas.resolve(response([]));await reporting;faults.delete('/api/quotas');
+  assert.deepEqual(messages(),[stopMessage,message],'the delayed failure still has its toast');
+  assert.equal(area(),stopMessage,'an older history failure cannot overwrite the stop error');
+  faults.delete(path);await read('B');assert.equal(readsSince(before),2);
+  assert.equal(area(),stopMessage,'history recovery cannot clear the stop error');
+  faults.set(path,()=>failure);await read('B');assert.equal(area(),message,'a newer read failure replaces the stop error');
+  faults.delete(path);await read('B');assert.equal(area(),undefined);clear();
+ }
+ for(const olderFails of [true,false]){
+  const history=deferred(),before=calls.length;
+  faults.set(path,()=>history.promise);
+  const older=read('A');await flush();assert.equal(readsSince(before),1);
+  if(olderFails)faults.delete(path);else faults.set(path,()=>failure);
+  await read('B');assert.equal(readsSince(before),2,'both streams fetch the exact same history query');
+  const want=olderFails?undefined:message;
+  assert.equal(area(),want);
+  history.resolve(olderFails?failure:good);await older;
+  assert.equal(area(),want,olderFails?'newer success suppresses an older failure':'older success cannot clear a newer failure');
+  assert.deepEqual(messages(),[message]);
   faults.delete(path);
-  await tables('B',['tasks']);
-  assert.equal(calls.slice(before).filter(([p])=>p===path).length,2,'both streams fetch the exact same history query');
-  assert.equal($('area-error'),null);assert.deepEqual(messages(),[]);
-  if(!failureFirst)history.resolve(failure);
-  quotas.resolve(response([]));await reporting;
-  assert.deepEqual(messages(),[message],'the delayed failure still has its toast');
-  assert.equal($('area-error')?.textContent,failureFirst?undefined:message,
-   failureFirst?'a delayed report cannot restore a recovered area error':'a failure completing after success still marks the area');
-  faults.delete('/api/quotas');clear();
+  if(!olderFails){await read('A');assert.equal(area(),undefined,'a newer successful read clears its path');}
+  clear();
  }
  await move('/tasks?view=status');
- console.log('PASS two projects’ SSE tables: a delayed report keeps its toast; exact-query success suppresses only earlier failures');
+ console.log('PASS SSE reads and stop report: area ownership follows request start order, not response or report order');
 }
 
 const boardPath='/api/projects';
