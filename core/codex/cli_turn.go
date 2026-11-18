@@ -323,34 +323,52 @@ func cliAnswerPart(text string) (part, rest string) {
 // Only unwrap one enclosing fence for display, never for call decoding.
 func cliUnfenceMessage(text string) string {
 	_, body, opened := cliFenceOpen(text)
-	body, closed := strings.CutSuffix(body, cliFence)
+	content, closed := strings.CutSuffix(body, cliFence)
 	if !opened || !closed || cliEarlierFenceClose(body) {
 		return text
 	}
-	return strings.TrimSpace(body)
+	return strings.TrimSpace(content)
 }
 
 func cliEarlierFenceClose(body string) bool {
+	remaining := body
 	for line := range strings.Lines(body) {
+		at := remaining
+		remaining = remaining[len(line):]
 		marker := strings.TrimLeft(line, " ")
 		if len(line)-len(marker) >= 4 {
 			continue // An indented code example is part of the prose.
 		}
-		tail, found := strings.CutPrefix(marker, cliFence)
+		lineTail, found := strings.CutPrefix(marker, cliFence)
 		if !found {
 			continue
 		}
-		tail = strings.TrimLeftFunc(tail, unicode.IsSpace)
-		if tail == "" {
-			return true
-		}
-		// Adjacent fragments can glue a new answer to the closing marker.
-		_, _, opens := cliFenceOpen(tail)
-		if opens || json.Valid([]byte(tail)) {
+		// Lines locate markers; the next answer may span several lines.
+		after := at[len(line)-len(lineTail):]
+		if after != "" && (strings.TrimSpace(lineTail) == "" || cliAnswerFollows(after)) {
 			return true
 		}
 	}
 	return false
+}
+
+func cliAnswerFollows(text string) bool {
+	text = strings.TrimLeftFunc(text, unicode.IsSpace)
+	if _, _, opens := cliFenceOpen(text); opens {
+		return true
+	}
+	part, tail := cliAnswerPart(text)
+	if part == "" {
+		return false
+	}
+	lineTail, _, _ := strings.Cut(tail, "\n")
+	if strings.Contains(part, "\n") || !strings.HasPrefix(strings.TrimSpace(lineTail), cliFence) {
+		return true
+	}
+	// A JSON literal between backticks can be an inline example. A following
+	// fence on the same line is a boundary only if it starts another answer.
+	next, _ := cliAnswerPart(strings.TrimLeftFunc(tail, unicode.IsSpace))
+	return next != ""
 }
 
 func cliUnavailable(provider, detail string) error {

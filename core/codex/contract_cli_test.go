@@ -491,8 +491,11 @@ func checkCLIAnswer(t *testing.T) {
 		{"single fenced text", "```\nplain answer with ``` inline\n```", "plain answer with ``` inline"},
 		{"single fence with indented example", "```\n예시:\n    ```go\n    func f() {}\n    ```\n```", "예시:\n    ```go\n    func f() {}\n    ```"},
 		{"single fence with inline code on a new line", "```\n예시:\n```go test```를 실행한다.\n```", "예시:\n```go test```를 실행한다."},
+		{"single fence with inline JSON example", "```\n예시:\n```{}```는 빈 객체다.\n```", "예시:\n```{}```는 빈 객체다."},
 		{"last checkpoint", `{"summary":"draft"}` + "\t\n" + `{ "summary": "checkpoint" }`, `{ "summary": "checkpoint" }`},
 		{"bare value after enclosed prose", "```\nWaiting.\n```{}\n```json\n{}\n```", "```\nWaiting.\n```{}\n```json\n{}\n```"},
+		{"multiline bare value after enclosed prose", "```\nWaiting.\n```{\n}\n```json\n{}\n```", "```\nWaiting.\n```{\n}\n```json\n{}\n```"},
+		{"multiline bare value glued on both ends", "```\nWaiting.\n```{\n}```json\n{}\n```", "```\nWaiting.\n```{\n}```json\n{}\n```"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(tc.answer)}}
