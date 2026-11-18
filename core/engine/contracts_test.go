@@ -121,6 +121,7 @@ func TestRestart(t *testing.T) {
 		{"RestartReplacesTree", caseRestartReplacesTree},
 		{"RestartOwnership", caseRestartOwnership},
 		{"RestartRecaptures", caseRestartRecaptures},
+		{"ReviewLineageBoundary", caseReviewLineageBoundary},
 		{"RestartSyncedCandidate", caseRestartSyncedCandidate},
 		{"RestartAfterSplit", caseRestartAfterSplit},
 		{"TickShutdownErrors", caseRestartTickErrors},

@@ -361,10 +361,6 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
 	a.packet.ChecksSummary, a.packet.ImplementerSummary = checkSummary(a.checks), a.submit.Summary
 	a.packet.TestsRun = a.submit.TestsRun
-	a.packet.PriorFindings, a.packet.Dispositions = a.findings, a.submit.Dispositions
-	if len(a.findings) > 0 && len(a.packet.Dispositions) == 0 {
-		a.packet.Dispositions = a.reviewDispositions
-	}
 	a.packet.Allowed, a.packet.Adjacent = a.task.Allowed, a.submit.Adjacent
 	a.packet.OutsideAllowed = nil
 	a.packet.OutsideTouches = nil
@@ -383,6 +379,10 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 	if err := e.reviewPacket(ctx, a); err != nil {
 		return err
 	}
+	if err := e.reviewPriorPacket(ctx, a); err != nil {
+		return err
+	}
+	defer func() { a.packet.PriorFindings, a.packet.Dispositions = nil, nil }()
 	result, err := e.agent(ctx, a, "reviewer")
 	err = e.guardReviewTree(ctx, a, result, err)
 	a.result = result.Review

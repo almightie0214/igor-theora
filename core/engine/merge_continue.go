@@ -43,12 +43,10 @@ func mergeContinue(run store.Run) *mergedNext {
 
 func (e *Engine) continueMergedRound(a *attemptState) {
 	tree := a.mergedTree
-	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.Candidate, tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = true
 	a.packet.BaseCommit = a.base
-	a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 	a.gateOutput = tree.Output
 	a.feedback = mergedRoundMessage(a.round, tree)
 }
