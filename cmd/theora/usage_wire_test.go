@@ -157,12 +157,13 @@ func usageWireProvider(t *testing.T, name, endpoint string, clock *usageWireCloc
 func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project string, p *fileProvider, clock *usageWireClock, row usageWireCase) int64 {
 	t.Helper()
 	roles := filepath.Join(project, ".theora", "roles")
+	writeTestFile(t, filepath.Join(roles, "AGENTS.md"), "Common harness instructions.")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Read the directory and reply. ", 200))
 	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Use list_dir and reply.")
 	cfg := config.Default(project, roles)
 	wake := make(chan struct{}, 32)
 	role := engine.Role{Provider: row.provider, Model: "test", ContextTokens: 200000}
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles,
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, HarnessContract: filepath.Join(roles, "AGENTS.md"),
 		Git: chatWriteGit{dir: project}, Provider: p, Clock: clock, Limits: engineLimits(cfg),
 		Roles:    engine.Roles{Implementer: role, Reviewer: role},
 		Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),

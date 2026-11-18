@@ -757,6 +757,7 @@ func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
 	defer server.Close()
 	j.http = judgeTestHTTP(server.URL)
 	roles := filepath.Join(project, ".theora", "roles")
+	writeTestFile(t, filepath.Join(roles, "AGENTS.md"), "Common harness instructions.")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Read memory then reply. ", 200))
 	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Use reply to finish.")
 	memory := filepath.Join(project, ".theora", "assistant", "memory")
@@ -765,7 +766,7 @@ func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
 	wake := make(chan struct{}, 32)
 	cfg := config.Default(project, roles)
 	role := engine.Role{Provider: "codex", Model: "test", ContextTokens: 200000}
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles,
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, HarnessContract: filepath.Join(roles, "AGENTS.md"),
 		Git: chatWriteGit{dir: project}, Provider: usageWireProvider(t, "codex", server.URL, clock), Judge: j,
 		Clock: clock, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role},
 		Revision: func() string { return "" }, Logger: quietLogger(), AfterWake: func() { wake <- struct{}{} },

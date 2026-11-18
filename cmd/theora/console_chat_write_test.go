@@ -27,6 +27,7 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, h http.Handler, project
 	cfg, err := config.ParseWith(settings, []byte("{}"), []byte(readFileString(t, settings)))
 	designOK(t, err)
 	roles := filepath.Join(project, ".theora", "roles")
+	writeTestFile(t, filepath.Join(roles, "AGENTS.md"), "Common harness instructions.")
 	designOK(t, os.MkdirAll(filepath.Join(roles, "designer"), 0700))
 	designOK(t, os.WriteFile(filepath.Join(roles, "designer", "agent.md"), []byte(strings.Repeat("Work within the chat scope. Finish with reply. ", 100)), 0600))
 	designOK(t, os.WriteFile(filepath.Join(roles, "designer", "tools.md"), []byte("Use write_file for edits and reply to finish."), 0600))
@@ -39,7 +40,7 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, h http.Handler, project
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	waiting := make(chan chan struct{})
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteApprovalClock{chatWriteClock{at: time.Now()}, waiting}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, HarnessContract: filepath.Join(roles, "AGENTS.md"), Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteApprovalClock{chatWriteClock{at: time.Now()}, waiting}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
 		_, turns, err := s.DesignChat(parent, chat)
 		if err == nil && len(turns) > 0 && turns[0].Complete() {
 			cancel()
