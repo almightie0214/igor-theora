@@ -38,7 +38,7 @@ const advance=async ms=>{
  }
  await flush();
 };
-const clear=()=>{for(const n of stack())n.querySelector('wa-button.toast-close')?.onclick();assert.equal(stack().length,0);};
+const clear=()=>{for(const n of stack())n.querySelector('button')?.onclick();assert.equal(stack().length,0);};
 const button=(action,attrs={})=>{
  const b=document.createElement('button');b.setAttribute('data-action',action);
  for(const [k,v] of Object.entries(attrs))b.setAttribute('data-'+k,v);
@@ -63,13 +63,11 @@ run(`toast('info','info')`);assert.equal(stack()[0].getAttribute('role'),'status
 await advance(4999);assert.equal(stack().length,1);await advance(1);assert.equal(stack().length,0);
 run(`toast('same','info');fail(new Error('same'));fail(new Error('same'))`);assert.equal(stack().length,2);
 for(const [i,kind] of ['info','error'].entries()){
- const node=stack()[i];
- assert.equal(node.tagName,'WA-CALLOUT');assert.equal(node.getAttribute('appearance'),'plain');assert.equal(node.getAttribute('variant'),'neutral');
+ const node=stack()[i],dot=node.children[0];
  assert.equal(node.className,'toast toast-'+kind);
- const icon=node.querySelector('wa-icon.toast-icon');assert.ok(icon);assert.equal(icon.getAttribute('slot'),'icon');assert.equal(icon.getAttribute('name'),kind==='error'?'x':'alert');
+ assert.equal(node.querySelector('.toast-icon svg').getAttribute('data-icon'),kind==='error'?'x':'alert');
  assert.equal(node.querySelector('.toast-title').textContent,'same');
- const close=node.querySelector('wa-button.toast-close');assert.ok(close);assert.equal(close.getAttribute('aria-label'),'알림 닫기');assert.equal(close.querySelector('wa-icon').getAttribute('name'),'x');
- assert.equal(node.querySelector('.toast-dot'),null);assert.equal(node.querySelector('button'),null);
+ assert.equal(node.querySelector('.toast-dot'),null);assert.ok(node.querySelector('button.toast-close'));
 }
 clear();console.log('PASS info/error toast uses a status icon, title, and close button');
 run(`toast('hold','info')`);
@@ -79,19 +77,6 @@ await advance(5000);assert.ok(stack().includes(held),'hover pauses the timer');
 for(const fn of held.handlers.pointerleave||[])fn();
 await advance(4999);assert.ok(stack().includes(held));await advance(1);assert.equal(stack().includes(held),false);
 console.log('PASS dedup moves newest down, keys are independent, replacement/close, alert/status, exact 5s timer, hover pause');
-run(`toast('focus','info','focus')`);
-{
- const node=keyed('focus'),copy=node.querySelector('.toast-copy'),close=node.querySelector('.toast-close');
- await advance(1200);copy.focus();copy.dispatchEvent({type:'focusin',bubbles:true});
- await advance(6000);assert.equal(keyed('focus'),node,'focus pauses the remaining timer');
- copy.dispatchEvent({type:'focusout',bubbles:true,relatedTarget:close});close.focus();
- await advance(6000);assert.equal(keyed('focus'),node,'focus moving inside the toast keeps it paused');
- node.dispatchEvent({type:'pointerenter'});close.blur();
- await advance(6000);assert.equal(keyed('focus'),node,'hover still holds after focus leaves');
- node.dispatchEvent({type:'pointerleave'});
- await advance(3799);assert.equal(keyed('focus'),node);await advance(1);assert.equal(keyed('focus'),undefined);
-}
-console.log('PASS focus within Web Awesome toast controls and simultaneous hover preserve the exact remaining timer');
 
 mediaChange('(width < 689px)',true);
 for(const description of [false,true]) {
@@ -111,10 +96,6 @@ run(`const toastLink=document.createElement('a');toastLink.href='https://login.i
  const node=keyed('phone-link'),copy=node.querySelector('.toast-copy'),link=node.querySelector('a');
  const linkEvent={type:'click',target:link,button:0,bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
  link.dispatchEvent(linkEvent);assert.ok(!linkEvent.defaultPrevented);assert.equal(copy.getAttribute('aria-expanded'),'false');assert.equal(link.href,'https://login.invalid/phone');
- const extra=document.createElement('div');extra.innerHTML=run('V.smallButton("읽기 동작")');copy.querySelector('.toast-desc').append(extra);
- const nested=extra.querySelector('wa-button');let pressed=0;nested.onclick=()=>pressed++;nested.click();
- assert.equal(pressed,1);assert.equal(copy.getAttribute('aria-expanded'),'false','nested Web Awesome action is not a read toggle');
- nested.dispatchEvent({type:'keydown',key:'Enter',bubbles:true});assert.equal(copy.getAttribute('aria-expanded'),'false');
  let prevented=false;
  copy.dispatchEvent({type:'keydown',key:'Enter',bubbles:true,preventDefault(){prevented=true;},stopPropagation(){this.stopped=true;}});
  assert.equal(prevented,true);assert.equal(copy.getAttribute('aria-expanded'),'true');
@@ -189,7 +170,7 @@ const boardPath='/api/projects';
 const board=JSON.parse(run('JSON.stringify(state.browse)'));
 board.partial=true;board.registry_error='registry offline';
 faults.set(boardPath,()=>response(board));await run('(++state.serial,readPanels({tables:["projects"]}))');
-assert.match(keyed('partial').textContent,/registry offline/);assert.equal(keyed('partial').querySelector('wa-button'),null);
+assert.match(keyed('partial').textContent,/registry offline/);assert.equal(keyed('partial').querySelector('button'),null);
 await move('/design');await run('refreshOnce()');assert.ok(keyed('partial'),'snapshot success does not close partial');
 await move('/tasks?view=status');faults.set(boardPath,()=>bad('board unavailable'));await run('refreshOnce()');
 assert.ok(keyed('partial'));assert.match(keyed('refresh').textContent,/board unavailable/);

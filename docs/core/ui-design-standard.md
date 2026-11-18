@@ -256,22 +256,6 @@ PC 대화 모델 목록의 선택 틴트는 대화 모델 전용 `--p-chat-model
 
 ## 5. 컴포넌트
 
-Web Awesome 대응은 아래 한 표에서 관리합니다. 요소·속성은 동작의 소유자이고, 색·치수는 이 문서의 기존 토큰과 CSS part로 입힙니다. 조립 함수의 이름·인자는 유지합니다.
-
-| 표준 부품 / 조립 함수 | Web Awesome 대응 | 표준 모양과 기본 모양 해제 |
-|---|---|---|
-| 작은 라벨 / `smallButton` | `wa-button size="s"`, `variant="neutral"`, `appearance="outlined"` | `base` part가 §5.5의 글자·안쪽 여백·모서리를 소유합니다. 호출자가 `aria-label`을 주면 짧은 표시 글자는 그대로 두고, 실제 shadow 버튼은 기본 slot의 시각적으로 숨긴 전체 이름을 읽습니다. 일반 크기 글자 버튼도 같은 이름 조립을 씁니다. |
-| 기본·주 동작·위험 / `actionButton` | `wa-button`, `neutral` / `brand` / `danger` variant, `outlined` / `accent` / `plain` appearance | 아이콘 단독은 `plain`과 기존 동작 이름을 `label`로 가진 `wa-icon`, 주 동작은 `accent`입니다. host의 `aria-label`만으로 shadow 버튼의 이름을 대신하지 않습니다. 위험 첫 단계는 글자 테두리 또는 기본 아이콘이고 마지막 확인은 `danger` + `accent`로 `--p-danger-bg`·`--p-danger-text`를 씁니다. |
-| 툴팁 / `bindTips` | `wa-tooltip trigger="manual" without-arrow distance="6"` | 공통 입력 연결이 focus·hover·닫힘을 소유하고, `anchor`가 실제 제어를 가리킵니다. `body` part와 툴팁 부분 토큰으로 §5.4를 입히며 기본 화살표는 끕니다. |
-| 상태 배지 / `badge` | `wa-badge variant="neutral" appearance="filled"` | `pill`·attention 애니메이션을 쓰지 않고 사각 모서리·상태 점·상태별 부분 토큰을 유지합니다. 빈 `start`·`end` part는 간격을 차지하지 않습니다. |
-| 대화상자 내부 / `dialogShell` | 화면 소유 `wa-dialog without-header light-dismiss`의 기본 slot | `label`에 제목을 주고 내부 제목·설명·스크롤 본문·동작 줄은 조립 함수가 만듭니다. `dialog`·`body` part가 §5.11의 표면·가시 영역 상한을 입힙니다. 바깥 요소·열기/닫기·포커스 수명은 화면이 소유합니다. |
-| 팝오버 배치 / `placeSurface` | 화면 소유 `wa-popover without-arrow`의 기본 slot | `body` part가 §5.10의 표면·여백·내부 스크롤을 입힙니다. 화면이 `for` 또는 열림 제어 한 곳을 소유하여 트리거·배치·닫힘을 연결합니다. 배치 함수의 인자는 유지합니다. |
-| 토스트 | `wa-callout variant="neutral" appearance="plain"` + `wa-icon` + 닫기 `wa-button` | `message`·`icon` part는 기존 스택 안의 내용을 그대로 배치합니다. 기본 테두리·색 면을 없애 §5.12의 중립 면·그림자만 입힙니다. 수명·펼쳐 읽기·남은 시간은 공통 토스트가 소유합니다. |
-
-`dialogShell`은 내부 조각, `placeSurface`는 전달받은 표면의 배치·스크롤 보존 계약입니다. 공용 CSS 준비와 실제 바깥 요소 전환은 구별합니다. 화면 Task가 `wa-dialog`·`wa-popover`의 반입·등록과 host 생성, 가시 영역 배치, 열기/닫기·Esc·바깥 누름·포커스 가둠/반환·오류 복구를 연결하고 검증한 뒤 그 화면의 native 규칙을 제거합니다. 공통 조립에서 native host를 자동 교체하거나 수명 메서드를 덮어쓰지 않습니다.
-
-탭·세그먼트를 전환할 때도 §5.6의 선택 면을 쓰고 기본 밑줄 indicator는 표시하지 않습니다. 배지의 `pill`, callout·토스트의 색 띠는 쓰지 않습니다. 독립 이진 설정은 `wa-switch`·`wa-checkbox`가 아니라 `wa-button appearance="plain"`과 `aria-pressed`인 아이콘 토글입니다(§10). 다중 선택 목록은 이 예외의 대상이 아닙니다.
-
 ### 5.1 표·목록 행
 - 행은 36이고, 아래 1px `--line` 구분선을 둡니다. 열은 id(muted 모노 12) → 제목(13/500) → 보조 정보(muted, 오른쪽)입니다.
 - 비교용 목록의 셀은 한 줄이고, 넘치면 말줄임합니다. 대화 목록 행은 첫 글자 원과 제목·갱신 시각·배지의 첫 줄, 마지막 메시지 미리보기의 둘째 줄로 두고 각 줄을 말줄임합니다. 원은 대화별 색조로 구별하고 `chat-initial` 부분의 배경을 쓰며, 원 안의 글자와 바탕은 §3.9의 대비 기준을 따릅니다. 휴대폰에서는 표 머리도 라벨·정렬·필터를 한 줄로 유지하고, 여러 값은 셀 안에서 가로로 잇습니다. 원문을 읽는 개요·Markdown·펼친 로그 본문은 줄바꿈을 유지합니다. 답 말풍선 안 Markdown 표의 본문 셀은 비교 목록이 아니라 읽는 글이므로 문장·긴 URL·인라인 코드를 열 폭 안에서 줄바꿈하고 높이를 내용에 맞추며 위쪽 정렬합니다. 표 머리와 다른 표의 셀은 기존 규칙을 유지합니다. 줄인 내용 전체를 어디서 보는지는 [원칙 14](uiux-principles.md)에 있습니다.
@@ -475,7 +459,6 @@ Web Awesome 대응은 아래 한 표에서 관리합니다. 요소·속성은 �
 4. **비활성**: 행을 흐리게 하지 않습니다(위 표 참고).
 
 ## 7. 아이콘
-- `wa.js`가 `V.icons`를 Web Awesome의 `default`·`system` 라이브러리에 등록합니다. `wa-icon`과 내부 chevron·닫기도 같은 Lucide 원문을 쓰며 CDN·Font Awesome·아이콘 kit 요청은 없습니다. `system`의 `chevron-down`은 `down`, `xmark`는 `x`에 연결합니다.
 - **세트**: Lucide 도형 한 벌을 쓰고, 콘솔 자체 아이콘 객체(`V.icons`)에 담습니다. 창 버튼(`minimize`·`maximize`·`restore`·`close`)은 Lucide가 아닌 자체 도형입니다. 외부 패키지는 쓰지 않습니다.
 - **크기와 선**: 16(viewBox 24, 기본 stroke-width 2.25이고 16 크기에서 선 1.5). 창 버튼(`minimize`·`maximize`·`restore`·`close`)과 `panel`만 stroke-width 1.5(16 크기에서 1px)로 윈도우 기본 창 버튼과 굵기를 맞춥니다. 이 다섯 아이콘의 선 중심은 100% 배율의 픽셀 중앙 좌표(0.75 + 1.5k)에 놓고, 창 버튼 도형의 바깥 범위는 5.25–18.75로 맞춥니다. 다른 `x`와 나머지 아이콘은 2.25를 유지합니다. round cap/join, `stroke="currentColor"`. 색을 박아 넣지 않습니다.
 - **크기 배치**: 28 버튼은 헤더, 블록 머리, 상세 머리에, 24 버튼은 표 행, 그룹 행, 입력 안쪽에 둡니다.

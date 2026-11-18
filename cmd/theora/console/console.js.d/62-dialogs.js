@@ -139,7 +139,7 @@ function askProjectRemove(button) {
 }
 async function projectWrite(dialog, path, body, title) {
  if(dialog.busy||state.writeBusy)return;
- const controls=[...dialog.querySelectorAll('button,wa-button,input,select')].filter(node=>node.dataset.action!=='project-cancel' && node.dataset.action!=='project-remove-cancel');
+ const controls=[...dialog.querySelectorAll('button,input,select')].filter(node=>node.dataset.action!=='project-cancel' && node.dataset.action!=='project-remove-cancel');
  const controller=new AbortController();
  dialog.projectAbort=controller;dialog.busy=true;state.writeBusy=true;controls.forEach(node=>node.disabled=true);
  if($('project-error'))$('project-error').textContent='';

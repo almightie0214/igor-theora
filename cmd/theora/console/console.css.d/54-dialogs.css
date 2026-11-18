@@ -71,33 +71,6 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [data-detail-tab]:not(.active):hover,.panel-tabs button:not(.active):hover,.tabs button:not(.active):hover{background:var(--p-button-hover-bg);color:var(--p-button-hover-text)}
 .btn-danger:not(.icon-btn):hover,.menu-danger:not(.icon-btn):hover,#filters .small-label.btn-danger:hover{color:var(--p-danger-text-text)}
 
-.dialog-actions button.btn-danger,.dialog-actions button.btn-danger:hover{background:var(--p-danger-bg);color:var(--p-danger-text);border-color:var(--p-danger-bg)}
-/* dialogShell stays default-slot content; screen owners supply the modal host. */
-wa-dialog{--width:min(440px,calc(var(--surface-width) - 32px));color:var(--p-dialog-text)}
-wa-dialog::part(dialog){max-width:calc(var(--surface-width) - 32px);max-height:calc(var(--surface-height) - 32px);border:0;border-radius:var(--r-lg);padding:0;background:var(--p-dialog-bg);box-shadow:var(--shadow-pop)}
-wa-dialog::part(body){display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:16px}
-wa-dialog h2,wa-dialog .dialog-note{flex:none;overflow-wrap:anywhere}
-wa-dialog h2{margin:0;font-size:15px;font-weight:600}
-wa-popover::part(body){max-width:var(--surface-width);max-height:min(var(--menu-surface-limit),var(--surface-room,var(--surface-height)));overflow:auto;padding:4px;border:0;border-radius:var(--r-lg);background:var(--p-popover-bg);color:var(--p-popover-text);box-shadow:var(--shadow-pop)}
-@media (width < 689px){wa-dialog h2{white-space:nowrap;overflow-x:auto}}
-/* The host owns placement; the Web Awesome base owns control paint. */
-wa-button.small-label,wa-button.icon-btn,wa-button.btn,wa-button.btn-accent,wa-button.btn-danger{padding:0;border:0;background:transparent;color:inherit;gap:0;flex:none}
-wa-button.small-label{--wa-border-radius-m:var(--r-sm)}
-wa-button.small-label::part(base){min-height:24px;padding:0 8px;font-size:12px;line-height:20px;font-weight:500;color:var(--text-sub);border-color:var(--line);gap:6px}
-wa-button.icon-btn::part(base){padding:0;width:100%;color:var(--text-sub);border:0;border-radius:var(--r-md)}
-@media (hover:hover){wa-button.icon-btn[variant=danger]:not([disabled])::part(base):hover{color:var(--p-danger-hover-icon)}[data-scheme=dark] wa-button.icon-btn[variant=danger]:not([disabled])::part(base):hover{color:var(--p-danger-dark-hover-icon)}}
-wa-button.btn-accent{--wa-color-fill-loud:var(--p-primary-bg);--wa-color-on-loud:var(--p-primary-text)}
-wa-button.btn-accent::part(base){background:var(--p-primary-bg);border-color:var(--p-primary-bg);color:var(--p-primary-text)}
-wa-button[variant=danger][appearance=outlined]::part(base),wa-button.btn-danger:not(.icon-btn)::part(base),wa-button.menu-danger::part(base){color:var(--p-danger-text-text);border-color:var(--p-danger-label-line)}
-wa-button[variant=danger][appearance=plain]::part(base){border-color:transparent}
-.dialog-actions wa-button.btn-danger{--wa-color-fill-loud:var(--p-danger-bg);--wa-color-on-loud:var(--p-danger-text)}
-.dialog-actions wa-button.btn-danger::part(base){background:var(--p-danger-bg);border-color:var(--p-danger-bg);color:var(--p-danger-text)}
-wa-button[aria-pressed=true]::part(base){background:var(--p-label-on-bg);color:var(--p-label-on-text)}
-wa-button.icon-btn[aria-pressed=true]::part(base){background:var(--p-icon-on-bg);color:var(--p-icon-on-icon)}
-@media (hover:none),(pointer:coarse){wa-button.small-label::part(base){min-height:44px}wa-button.icon-btn{width:44px;min-width:44px}wa-button.icon-btn::part(base){min-height:44px}}
-wa-callout.toast{border:0;border-radius:var(--r-lg);background:var(--p-toast-bg);color:var(--p-toast-text)}
-wa-callout.toast::part(message){display:contents}
-wa-callout.toast::part(icon){display:contents}
-wa-callout.toast>.toast-icon{margin-inline-end:0}
-@media (width < 689px){dialog h2{white-space:nowrap;overflow-x:auto}.toast-close.icon-btn.icon-btn{width:44px;min-width:44px;height:44px;min-height:44px}wa-button.toast-close::part(base){min-height:44px}}
+.dialog-actions .btn-danger,.dialog-actions .btn-danger:hover{background:var(--p-danger-bg);color:var(--p-danger-text);border-color:var(--p-danger-bg)}
+@media (width < 689px){dialog h2{white-space:nowrap;overflow-x:auto}.toast-close.icon-btn.icon-btn{width:44px;min-width:44px;height:44px;min-height:44px}}
 

@@ -23,7 +23,6 @@ await run('refresh(true)');await flush();assert.equal(cap().value,'2.75');
 
 clearSent();edit(cap(),'8');const cancelled=drain();await flush();
 assert.ok($('settings-confirm'));assert.match($('settings-confirm').textContent,/PC 전체.*\$2.75.*\$8/);
- const costConfirm=$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]');assert.equal(costConfirm.variant,'brand');assert.equal(costConfirm.getAttribute('appearance'),'accent');
 assert.deepEqual(sent(),[],'money was saved before confirmation');
 confirm(false);await cancelled;await flush();
 assert.deepEqual(sent(),[]);assert.equal(cap().value,'8');assert.equal(document.activeElement,cap());

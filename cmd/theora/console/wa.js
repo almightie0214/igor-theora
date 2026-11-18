@@ -8,8 +8,8 @@ import traditional from './webawesome/3.14.0/translations/zh-tw.js';
 
 // Only first-screen primitives are eager. Screen parts add their explicit imports here,
 // and audit their consumed translation keys. No autoloader or document-tree observer.
-// Button's spinner and dialog's close action consume these terms.
-registerTranslation({...en,$code:'ko',$name:'한국어',$dir:'ltr',loading:'불러오는 중…',close:'닫기'});
+// Button's internal spinner consumes "loading"; button and icon consume no other terms.
+registerTranslation({...en,$code:'ko',$name:'한국어',$dir:'ltr',loading:'불러오는 중…'});
 // Upstream localization selects language + region, not script. Preserve html lang,
 // selecting the Chinese script at this registration boundary instead.
 function registerChinese() {
@@ -22,7 +22,7 @@ new MutationObserver(registerChinese).observe(document.documentElement,{attribut
 // The sprite-sheet path bypasses fetch(data:) (blocked by the unchanged CSP).
 // Its public mutator supplies Lucide SVG directly: cross-shadow <use> references
 // cannot resolve light-DOM symbols consistently. No network or shared DOM sprite.
-const system={'chevron-down':'down',xmark:'x'},parsedIcons=new Map();
+const system={'chevron-down':'down'},parsedIcons=new Map();
 const resolver=name=>Object.hasOwn(icons,name)?'#theora-wa-'+name:'';
 function lucide(svg,host) {
  const name=(host.library==='system'?system[host.name]:null)||host.name;
@@ -47,6 +47,3 @@ document.addEventListener('visibilitychange',animationVisibility);animationVisib
 // Register after the local libraries so upgrading existing elements cannot use CDN defaults.
 await import('./webawesome/3.14.0/components/button/button.js');
 await import('./webawesome/3.14.0/components/icon/icon.js');
-await import('./webawesome/3.14.0/components/tooltip/tooltip.js');
-await import('./webawesome/3.14.0/components/badge/badge.js');
-await import('./webawesome/3.14.0/components/callout/callout.js');

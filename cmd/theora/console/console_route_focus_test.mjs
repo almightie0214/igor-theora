@@ -6,12 +6,8 @@ const box=new Element('div');box.id='focus-case';document.body.append(box);
 const alternative=new Element('button');alternative.id='focus-alternative';document.body.append(alternative);
 const last=new Element('button');last.id='focus-last';document.body.append(last);
 const control='<button data-new-control="x">control</button>';
-const waControl=F.V.smallButton('control','data-new-control="x"');
 const options='{others:["#missing-focus",()=>document.getElementById("focus-alternative"),"#focus-last"]}';
 const cases=[
- {name:'Web Awesome host is a restored control',before:waControl,after:waControl,focus:'wa-button',target:'wa-button'},
- {name:'disabled Web Awesome candidate uses alternatives',before:waControl,after:F.V.smallButton('control','data-new-control="x" disabled'),focus:'wa-button',target:alternative,options},
- {name:'disabled fieldset excludes Web Awesome candidate',before:waControl,after:'<fieldset disabled>'+waControl+'</fieldset>',focus:'wa-button',target:alternative,options},
  {name:'new data key without a screen-specific list',before:control,after:control,focus:'button',target:'button'},
  {name:'unkeyed button ordinal within its keyed row',before:'<div data-row="r" tabindex="-1"><button class="order-handle">first</button><button class="order-handle">second</button></div>',after:'<div data-row="r" tabindex="-1"><button class="other">other</button><button class="order-handle">first</button><button class="order-handle">second</button></div>',focus:'.order-handle',index:1,target:'.order-handle',targetIndex:1},
  {name:'display-only tooltip value changes',before:'<button data-new-control="x" data-tip="before">control</button>',after:'<button data-new-control="x" data-tip="after">control</button>',focus:'button',target:'button'},

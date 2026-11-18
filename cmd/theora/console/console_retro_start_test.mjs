@@ -131,7 +131,7 @@ for(const status of [404,500]){
 }
 console.log('PASS missing/failed card reads show a dialog error without send; retry reads the latest original');
 
-dialog=await start();assert.equal(action('submit').tagName,'WA-BUTTON');assert.equal(action('cancel').tagName,'WA-BUTTON');holdCard=true;action('submit').click();await flush();
+dialog=await start();holdCard=true;action('submit').click();await flush();
 assert.equal(cardReads().length,1);assert.equal(sends().length,0);
 assert.equal(action('submit').disabled,true);assert.equal(action('cancel').disabled,true);
 escape(dialog);assert.equal(dialog.open,true);action('submit').click();assert.equal(cardReads().length,1);

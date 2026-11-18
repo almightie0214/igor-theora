@@ -61,7 +61,7 @@ for(const [chat,expected] of [[a[0],'12:34'],[a[1],`${pad(month+1)}-${pad(day===
 const clock=row('A',a[0].id).querySelector('time');
 clock.focus();F.dispatch('focusin',{target:clock});
 assert.equal(document.activeElement,clock);assert.equal($('control-tip').textContent,F.V.stamp(a[0].updated_at));
-assert.equal($('control-tip').tag,'wa-tooltip');assert.equal($('control-tip').open,true);assert.equal($('control-tip').anchor,clock);
+assert.equal($('control-tip').matches(':popover-open'),true);
 const touch={target:clock,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
 F.dispatch('click',touch);
 assert.equal(touch.defaultPrevented,true);assert.equal(touch.stopped,true);

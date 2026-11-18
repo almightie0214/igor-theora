@@ -1,6 +1,6 @@
 export function dialogShell({title,note='',body='',cancel=t('취소'),confirm='',cancelAction='dialog-cancel',confirmAction='dialog-confirm'}) {
- const ok=confirm?`<wa-button type="button" variant="brand" appearance="accent" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</wa-button>`:'';
- return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><wa-button type="button" variant="neutral" appearance="outlined" data-action="${esc(cancelAction)}">${esc(cancel)}</wa-button>${ok}</div>`;
+ const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
+ return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;
 }
 export function placeSurface(surface,opener,before=null) {
  surface.surfaceAnchor=opener;
@@ -49,12 +49,12 @@ export function placeSurface(surface,opener,before=null) {
 export function bindTips(doc) {
  const win=doc.defaultView;
  if(!win?.MutationObserver)return;
- const tip=doc.createElement('wa-tooltip');tip.id='control-tip';tip.className='control-tip';tip.setAttribute('role','tooltip');tip.setAttribute('trigger','manual');tip.setAttribute('without-arrow','');tip.setAttribute('distance','6');doc.body.append(tip);
+ const tip=doc.createElement('div');tip.id='control-tip';tip.className='control-tip';tip.setAttribute('role','tooltip');tip.setAttribute('popover','manual');doc.body.append(tip);
  let target=null,timer=null,pending=null;
  const label=el=>el.getAttribute('aria-label')||el.dataset.tip||el.getAttribute('title')||'';
  function prepare(el,attribute='') {
-  if(!el.matches('button,wa-button,[data-tip]'))return;
-  const iconOnly=el.matches('button,wa-button')&&(el.classList.contains('icon-btn')||el.querySelector('svg,wa-icon')&&!el.textContent.trim()),name=attribute==='data-tip'&&el.dataset.tip?el.dataset.tip:label(el),description=el.getAttribute('title');
+  if(!el.matches('button,[data-tip]'))return;
+  const iconOnly=el.matches('button')&&(el.classList.contains('icon-btn')||el.querySelector('svg')&&!el.textContent.trim()),name=attribute==='data-tip'&&el.dataset.tip?el.dataset.tip:label(el),description=el.getAttribute('title');
   if(iconOnly){
    el.classList.add('icon-btn');el.removeAttribute('title');
    if(description&&description!==name)el.setAttribute('aria-description',description);
@@ -62,13 +62,13 @@ export function bindTips(doc) {
   if(iconOnly||el.hasAttribute('data-tip')){
    if(name&&el.getAttribute('aria-label')!==name)el.setAttribute('aria-label',name);
    if(el.dataset.tip!==name)el.dataset.tip=name;
-   if(!el.matches('button,wa-button,a[href],input,select,textarea,[tabindex]'))el.setAttribute('tabindex','0');
+   if(!el.matches('button,a[href],input,select,textarea,[tabindex]'))el.setAttribute('tabindex','0');
   }
  }
  function hide() {
   clearTimeout(timer);timer=null;pending=null;
   if(target){const ids=(target.getAttribute('aria-describedby')||'').split(' ').filter(id=>id&&id!==tip.id);if(ids.length)target.setAttribute('aria-describedby',ids.join(' '));else target.removeAttribute('aria-describedby');}
-  target=null;tip.open=false;
+  target=null;if(tip.matches(':popover-open'))tip.hidePopover();
  }
  function show(el) {
   hide();if(!el.isConnected||!label(el))return;target=el;
@@ -76,16 +76,18 @@ export function bindTips(doc) {
   tip.replaceChildren(doc.createTextNode(shortcut?text.slice(0,shortcut.index):text));
   if(shortcut){const key=doc.createElement('kbd');key.textContent=shortcut[1];tip.append(key);}
   el.setAttribute('aria-describedby',[(el.getAttribute('aria-describedby')||''),tip.id].filter(Boolean).join(' '));
-  tip.anchor=el;tip.open=true;
+  tip.showPopover();const r=el.getBoundingClientRect(),box=tip.getBoundingClientRect();
+  tip.style.left=Math.max(4,Math.min(win.innerWidth-box.width-4,r.left+(r.width-box.width)/2))+'px';
+  tip.style.top=Math.max(4,Math.min(win.innerHeight-box.height-4,r.top>=box.height+10?r.top-box.height-6:r.bottom+6))+'px';
  }
- const control=event=>event.target.closest('button.icon-btn,wa-button.icon-btn,[data-tip]');
- doc.querySelectorAll('button,wa-button,[data-tip]').forEach(prepare);
+ const control=event=>event.target.closest('button.icon-btn,[data-tip]');
+ doc.querySelectorAll('button,[data-tip]').forEach(prepare);
  new win.MutationObserver(records=>{
   records=records.filter(record=>!tip.contains(record.target));
   if(!records.length)return;
   for(const record of records){
    if(record.type==='attributes')prepare(record.target,record.attributeName);
-   for(const node of record.addedNodes||[])if(node.nodeType===1){prepare(node);node.querySelectorAll('button,wa-button,[data-tip]').forEach(prepare);}
+   for(const node of record.addedNodes||[])if(node.nodeType===1){prepare(node);node.querySelectorAll('button,[data-tip]').forEach(prepare);}
   }
   if(target&&(!target.isConnected||target.hidden))hide();
   else if(target&&tip.textContent!==label(target))show(target);
@@ -93,7 +95,7 @@ export function bindTips(doc) {
  doc.addEventListener('pointerover',event=>{const el=control(event);if(!el||el.contains(event.relatedTarget))return;hide();pending=el;timer=win.setTimeout(()=>{pending=null;show(el);},300);});
  doc.addEventListener('pointerout',event=>{const el=control(event);if(el&&(el===target||el===pending)&&!el.contains(event.relatedTarget))hide();});
  doc.addEventListener('focusin',event=>{const el=control(event);if(el)show(el);else if(target)hide();});
- doc.addEventListener('focusout',event=>{const el=event.target.closest?.('button.icon-btn,wa-button.icon-btn,[data-tip]');if(el&&(el===target||el===pending))hide();});
+ doc.addEventListener('focusout',event=>{const el=event.target.closest?.('button.icon-btn,[data-tip]');if(el&&(el===target||el===pending))hide();});
  doc.addEventListener('pointerdown',event=>{if(target||pending)hide();});
  // Reading a timestamp must not activate its surrounding row, link or button.
  doc.addEventListener('click',event=>{const el=event.target.closest('time[data-tip]');if(el){event.preventDefault();event.stopPropagation();el.focus();show(el);}},true);
@@ -101,5 +103,4 @@ export function bindTips(doc) {
  // A reflow while the pointer is still entering must not cancel the delay.
  const hideShown=()=>{if(target)hide();};
  doc.addEventListener('scroll',hideShown,true);win.addEventListener('resize',hideShown);
- doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hide();});
 }

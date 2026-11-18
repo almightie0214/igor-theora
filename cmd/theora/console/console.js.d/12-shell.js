@@ -17,7 +17,7 @@ $('collapse').onclick=()=>{if(sidebarWidth.matches)return;sidebarSaved=String(!d
 function showInbox(open) {
  $('inbox').hidden=!open;
  $('bell').setAttribute('aria-expanded',String(open));
- if(open){V.placeSurface($('inbox'),$('bell'),document.querySelector('.design-input'));[...$('inbox').querySelectorAll('button:not(:disabled),wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();}
+ if(open){V.placeSurface($('inbox'),$('bell'),document.querySelector('.design-input'));$('inbox').querySelector('button')?.focus();}
  else $('bell').focus({preventScroll:true});
 }
 $('bell').onclick=()=>showInbox($('inbox').hidden);

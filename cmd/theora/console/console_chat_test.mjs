@@ -318,11 +318,11 @@ test('bubbles keep time, metadata, work and decision selection through updates',
   {id:72,text:'오류 질문',error:'오류',delivery:'done',answered_at:'2026-10-17T00:03:00Z'},
   {id:73,text:'시작 대기',delivery:'ready',created_at:'2026-10-17T00:04:00Z'}
  ]};
- const writes=[],logReads=[],approvalFailures=[];let controller,decisionReply=null;
+ const writes=[],logReads=[];let controller;
  const render=()=>controller.draw(root,7,'running',()=>true);
  controller=D.create(async path=>path==='/api/design'?{chats:[room.chat]}:path==='/api/settings'?config:path.startsWith('/api/log/')?(logReads.push(path),[]):structuredClone(room),async(path,body)=>{
   writes.push({path,body:structuredClone(body)});
-  if(path==='/design/decide'){if(decisionReply)await decisionReply;room.turns[0].asks[0].status=body.decision;}
+  if(path==='/design/decide')room.turns[0].asks[0].status=body.decision;
   if(path==='/design/choice/answer'){
    room.chat.pending_choice=0;
    room.turns.push({id:74,kind:'answer',source_turn_id:body.source_turn_id,text:'질문: '+body.answers[0].option_id,created_at:'2026-10-17T00:05:00Z',delivery:'ready'});
@@ -332,7 +332,7 @@ test('bubbles keep time, metadata, work and decision selection through updates',
    room.turns.find(turn=>turn.id===body.source_turn_id).choice_closed_at='2026-10-17T00:06:00Z';
   }
   return {status:200};
- },async()=>{},error=>approvalFailures.push(error.message),render,()=>{});
+ },async()=>{},error=>assert.fail(error.message),render,()=>{});
  const answer=id=>root.querySelector(`[data-message="${id}:answer"]`),meta=()=>answer(70).querySelector('.design-bubble-meta'),button=()=>meta().querySelector('.design-fold');
  const width=async value=>{window.innerWidth=value;for(const [query,entry] of queries){const next=value<(query.includes('689')?689:1000);if(entry.matches!==next){entry.matches=next;entry.change?.();}}await flush();};
  // The DOM double dispatches listeners; the unprevented native button default activates Enter and Space.
@@ -396,22 +396,15 @@ test('bubbles keep time, metadata, work and decision selection through updates',
   assert.equal(card.querySelector('[data-choice-note]'),note);assert.equal(note.value,noteText);
   assert.deepEqual([note.selectionStart,note.selectionEnd,note.selectionDirection],[2,5,'backward']);
   assert.match(answer(70).querySelector('.design-bubble').textContent,/새 본문/);assert.deepEqual(writes,[]);
-  const approval=answer(70).querySelector('.assistant-ask'),actions=approval.querySelectorAll('[data-assistant-decision]');
-  let rejectDecision;decisionReply=new Promise((_,reject)=>rejectDecision=reject);
-  actions[0].click();await flush();assert.ok(actions.every(button=>button.disabled),'approval and denial lock while awaiting HTTP');assert.equal(approval.querySelector('.source-copy').disabled,true,'native source-copy remains in the card lock');
-  for(const action of actions){action.click();action.click();}await flush();
-  assert.deepEqual(writes,[{path:'/design/decide',body:{run:700,seq:1,decision:'allow'}}],'locked actions cannot post again');
-  rejectDecision(Error('approval request unavailable'));await flush();
-  assert.equal(approval.querySelector('.error-text').textContent,'approval request unavailable');assert.ok(actions.every(button=>!button.disabled),'request failure unlocks both actions');assert.deepEqual(approvalFailures,['approval request unavailable']);assert.equal(approval.querySelector('.source-copy').disabled,false,'failure also unlocks native source-copy');
-  decisionReply=null;actions[0].click();await flush();
-  assert.deepEqual(writes,Array.from({length:2},()=>({path:'/design/decide',body:{run:700,seq:1,decision:'allow'}})));
+  answer(70).querySelector('[data-assistant-decision="allow"]').click();await flush();
+  assert.deepEqual(writes,[{path:'/design/decide',body:{run:700,seq:1,decision:'allow'}}]);
   assert.equal(answer(70).querySelector('.assistant-ask'),null);assert.equal(answer(70).querySelector('[data-ask-result]').textContent,'명령 · echo 승인 대상 · 이번 승인');
   assert.equal(answer(70).querySelector('[data-ask-result] [data-user]').textContent,'echo 승인 대상');
   assert.equal(answer(70).querySelector('[data-choice]'),card);assert.equal(card.querySelector('[data-choice-option]'),radio);assert.equal(radio.checked,true);
   card.querySelector('[data-choice-advance]').click();await flush();
-  assert.equal(writes.length,3);assert.equal(writes[2].path,'/design/choice/answer');
-  assert.equal(writes[2].body.chat,7);assert.equal(writes[2].body.source_turn_id,70);assert.ok(writes[2].body.request_id);
-  assert.deepEqual(writes[2].body.answers,[{option_id:'a',text:noteText}]);
+  assert.equal(writes.length,2);assert.equal(writes[1].path,'/design/choice/answer');
+  assert.equal(writes[1].body.chat,7);assert.equal(writes[1].body.source_turn_id,70);assert.ok(writes[1].body.request_id);
+  assert.deepEqual(writes[1].body.answers,[{option_id:'a',text:noteText}]);
   const completed=answer(70).querySelector('[data-choice]');
   assert.equal(completed.querySelectorAll('input,textarea').length,0);assert.equal(completed.querySelector('.design-choice-answer').textContent,'✓ 질문: a');
   assert.equal(completed.querySelector('[data-delivery="74"] [role=img]').getAttribute('aria-label'),'반영 중');
@@ -421,10 +414,10 @@ test('bubbles keep time, metadata, work and decision selection through updates',
   const closingRadio=closing.querySelector('[data-choice-option]');room.turns.find(turn=>turn.id===74).delivery='done';
   await render();await flush();assert.equal(answer(75).querySelector('[data-choice-option]'),closingRadio);
   closing.querySelector('[data-choice-close]').click();await flush();
-  assert.deepEqual(writes[3],{path:'/design/choice/close',body:{chat:7,source_turn_id:75}});assert.equal(writes.length,4);
+  assert.deepEqual(writes[2],{path:'/design/choice/close',body:{chat:7,source_turn_id:75}});assert.equal(writes.length,3);
   const closed=answer(75).querySelector('[data-choice]');
   assert.equal(closed.querySelectorAll('input,textarea').length,0);assert.equal(closed.querySelector('.design-choice-reply').textContent,'닫음');
-  assert.equal(document.getElementById('design-text').disabled,false);assert.equal(document.activeElement,document.getElementById('design-text'));assert.deepEqual(approvalFailures,['approval request unavailable']);
+  assert.equal(document.getElementById('design-text').disabled,false);assert.equal(document.activeElement,document.getElementById('design-text'));
  } finally {window.matchMedia=previousMedia;window.innerWidth=1024;root.replaceChildren();}
 });
 

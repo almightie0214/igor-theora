@@ -109,7 +109,6 @@ function askSetting(button,details=null) {
  const note=button.dataset.action==='mcp-delete'?t('{0} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.',name)+' '+t('구현·리뷰 run에도 다음 시작부터 적용됩니다.'):remove?t('{0}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.',name):t('{0} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.',name);
  const dialog=document.createElement('dialog');dialog.id='settings-confirm';
  dialog.innerHTML=V.dialogShell({title:details?.title||verb,note:details?.note||note,confirm:details?.title||verb,cancelAction:'settings-confirm-cancel',confirmAction:'settings-confirm-ok'});
- if(!details){const confirm=dialog.querySelector('[data-action="settings-confirm-ok"]');confirm.setAttribute('variant','danger');confirm.setAttribute('appearance','accent');confirm.classList.remove('btn-accent');confirm.classList.add('btn-danger');}
  dialog.returnFocus=button;
  return new Promise(resolve=>{
   dialog.addEventListener('close',()=>{const accepted=dialog.returnValue==='ok';dialog.remove();returnFocus(button);resolve(accepted);});

@@ -54,10 +54,7 @@ console.log('PASS short/retreated/final sample, locked direction, noncancelable,
 
 for(const [name,make] of [
  ['input',()=>new Element('input')],['textarea',()=>new Element('textarea')],['select',()=>new Element('select')],
- ['button',()=>new Element('button')],
- ['common label',()=>{const box=new Element();box.innerHTML=F.V.smallButton('동작');return box.firstElementChild;}],
- ['common icon',()=>{const box=new Element();box.innerHTML=F.V.actionButton('연결 해제','provider-disconnect');return box.firstElementChild;}],
- ['disabled common icon',()=>{const box=new Element();box.innerHTML=F.V.actionButton('연결 해제','provider-disconnect','disabled');return box.firstElementChild;}],['link',()=>{const n=new Element('a');n.setAttribute('href','/done');return n;}],
+ ['button',()=>new Element('button')],['link',()=>{const n=new Element('a');n.setAttribute('href','/done');return n;}],
  ['image',()=>new Element('img')],['semantic image',()=>{const n=new Element('canvas');n.setAttribute('role','img');return n;}],
  ['iframe',()=>new Element('iframe')],['slider',()=>{const n=new Element();n.setAttribute('role','slider');return n;}],
  ['editable',()=>{const n=new Element();n.setAttribute('contenteditable','true');return n;}],
