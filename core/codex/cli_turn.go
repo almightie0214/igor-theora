@@ -268,14 +268,21 @@ func cliAnswer(text string, schema json.RawMessage) []Item {
 
 func cliLastAnswer(text string) (string, bool) {
 	text = strings.TrimSpace(text)
-	var last string
-	for rest := text; rest != ""; {
+	last, parsed := cliJSONAnswers(text)
+	if parsed {
+		return last, true
+	}
+	if last == "" {
+		return cliUnfenceMessage(text), false
+	}
+	return text, false
+}
+
+func cliJSONAnswers(text string) (last string, parsed bool) {
+	for rest := strings.TrimSpace(text); rest != ""; {
 		part, tail := cliAnswerPart(rest)
 		if part == "" {
-			if last == "" {
-				return cliUnfenceMessage(text), false
-			}
-			return text, false
+			return last, false
 		}
 		last, rest = part, strings.TrimLeftFunc(tail, unicode.IsSpace)
 	}
@@ -357,18 +364,10 @@ func cliAnswerFollows(text string) bool {
 	if _, _, opens := cliFenceOpen(text); opens {
 		return true
 	}
-	part, tail := cliAnswerPart(text)
-	if part == "" {
-		return false
-	}
-	lineTail, _, _ := strings.Cut(tail, "\n")
-	if strings.Contains(part, "\n") || !strings.HasPrefix(strings.TrimSpace(lineTail), cliFence) {
-		return true
-	}
-	// A JSON literal between backticks can be an inline example. A following
-	// fence on the same line is a boundary only if it starts another answer.
-	next, _ := cliAnswerPart(strings.TrimLeftFunc(tail, unicode.IsSpace))
-	return next != ""
+	// A JSON prefix can belong to an inline expression, not an answer.
+	// Use the same whole-sequence parser as final-answer selection.
+	_, parsed := cliJSONAnswers(text)
+	return parsed
 }
 
 func cliUnavailable(provider, detail string) error {
