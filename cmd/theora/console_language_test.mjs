@@ -16,10 +16,10 @@ let reloads=0;
 function trackReload(){F.location.reload=()=>reloads++;}
 async function pick(code='en') {
  $('language').click();
- assert.equal($('language-menu').open,true);
+ assert.equal($('language-menu').matches(':popover-open'),true);
  $('language-menu').querySelector(`[data-language="${code}"] .menu-label`).click();await flush();
 }
-const menu=$('language-menu');$('language').click();await flush();
+const menu=$('language-menu');$('language').click();
 assert.deepEqual(menu.querySelectorAll('[data-language]').map(n=>[n.dataset.language,n.textContent]),L.languages.map(({code,name})=>[code,name]));
 assert.equal(menu.querySelector('[data-language="de"]').textContent,'Extra & <Language>');
 assert.equal(menu.querySelector('[aria-checked="true"]').dataset.language,'ko');
@@ -27,22 +27,22 @@ assert.equal(document.activeElement,menu.querySelector('[data-language="ko"]'));
 function key(value){document.activeElement.dispatchEvent({type:'keydown',key:value,bubbles:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}});}
 key('End');assert.equal(document.activeElement.dataset.language,L.languages.at(-1).code);
 key('Home');assert.equal(document.activeElement.dataset.language,'ko');key('Escape');
-assert.equal(menu.open,false);assert.equal(document.activeElement,$('language'));
+assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement,$('language'));
 run('window.innerWidth=390');
 for(const id of ['filters','toolbar-left','toolbar-right','language','theme'])$(id).bounds={width:id==='filters'?390:28,bottom:60};
 const resized=run('new Promise(resolve=>{const timer=setTimeout;setTimeout=(fn,delay)=>timer(()=>{fn();if(delay===0){setTimeout=timer;resolve();}},delay).ref();})');
 $('filters').resize();await resized;await flush();
 assert.equal($('language').checkVisibility(),false);assert.equal($('toolbar-more').checkVisibility(),true);
 $('toolbar-more').click();await flush();assert.equal($('language').checkVisibility(),true);
-$('language').querySelector('wa-icon').click();await flush();
-assert.equal($('toolbar-menu').open,true);assert.equal(menu.open,true);assert.equal($('language').checkVisibility(),true);
+$('language').querySelector('[data-icon]').click();await flush();
+assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(menu.matches(':popover-open'),true);assert.equal($('language').checkVisibility(),true);
 assert.equal(document.activeElement,menu.querySelector('[aria-checked="true"]'));
 const currentLanguage=L.languages.findIndex(({code})=>code===L.langCode);
 key('ArrowDown');assert.equal(document.activeElement.dataset.language,L.languages[(currentLanguage+1)%L.languages.length].code);
 key('ArrowUp');assert.equal(document.activeElement.dataset.language,L.langCode);
-key('Escape');await flush();assert.equal(menu.open,false);assert.equal($('toolbar-menu').open,true);assert.equal(document.activeElement,$('language'));
-$('language').click();await flush();assert.equal(menu.open,true);
-$('language').click();await flush();assert.equal(menu.open,false);assert.equal($('toolbar-menu').open,true);
+key('Escape');await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);assert.equal(document.activeElement,$('language'));
+$('language').click();await flush();assert.equal(menu.matches(':popover-open'),true);
+$('language').click();await flush();assert.equal(menu.matches(':popover-open'),false);assert.equal($('toolbar-menu').matches(':popover-open'),true);
 await pick('ko');assert.equal(languageWrites().length,0);
 boot('http://fixture.invalid/tasks');await flush();trackReload();
 await pick('de');assert.equal(reloads,1);assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'de'});
@@ -51,7 +51,7 @@ assert.deepEqual(JSON.parse(languageWrites().at(-1).options.body),{language:'en'
 
 $('content').innerHTML='<textarea id="draft"></textarea>';$('draft').value='unsent';
 const before=languageWrites().length;
-await pick();assert.equal($('language-confirm').tag,'wa-dialog');assert.ok($('language-confirm').open);assert.equal(document.body.inert,false,'modal dialog owns blocking instead of inherited inert');
+await pick();assert.equal(document.body.inert,true);assert.ok($('language-confirm').open);
 $('language-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();
 assert.equal(document.body.inert,false);assert.equal($('draft').value,'unsent');assert.equal(languageWrites().length,before);
 await pick();$('language-confirm').querySelector('[data-action="dialog-confirm"]').click();await flush();assert.equal(reloads,3);

@@ -218,7 +218,7 @@ for(const destination of ['/design/1?source=B','/tasks']) {
  menu.hidePopover=function(){this.popoverOpen=false;delayed.push(()=>this.dispatchEvent({type:'toggle',newState:'closed'}));};
  $('design-text').click();assert.equal(delayed.length,1);
  await move(destination);
- const next=destination==='/tasks'?$('page-create').querySelector('wa-button'):$('design-text');next.focus();
+ const next=destination==='/tasks'?$('page-create').querySelector('button'):$('design-text');next.focus();
  for(const notice of delayed)notice();assert.equal(document.activeElement,next,'late close stole another screen focus');
  await move('/design?source=A');
 }

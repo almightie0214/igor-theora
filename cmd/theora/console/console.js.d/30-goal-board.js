@@ -119,7 +119,7 @@ function togglePriorityPanel() {
  // A press takes the right side: an open Task detail closes, and the panel is on unless it already was.
  const open=!priorityPanelShown();
  state.priorityPanel=open;remember('priorityPanel',open?'on':'off');
- if($('toolbar-menu').open)$('toolbar-menu').hide();
+ if($('toolbar-menu').matches(':popover-open'))$('toolbar-menu').hidePopover();
  if(open && state.selected)closeTaskDetail();
  if(!open)$('page-detail').classList.remove('expanded');
  boardTools();

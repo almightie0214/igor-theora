@@ -73,87 +73,35 @@ function engineMenu() {
  const controls=engine?.error?V.esc(t('상태 확인 불가')):V.actionButton(waiting?status:stopped?t('엔진 켜기'):t('엔진 끄기'),action,`role="menuitem" class="btn${stopped?'':' menu-danger'}" title="${V.esc(title)}" ${waiting?'disabled aria-busy="true"':''}`);
  const issues=(engine?.projects||[]).filter(p=>p.status!=='running').map(p=>`<div class="menu-label"><span data-user>${V.esc(p.name)}</span> · ${V.esc(p.status==='leaving'?t('내보내는 중'):t('맡지 못함'))}<br><span data-user>${V.esc(p.reason||'')}</span></div>`).join('');
  const html=controls+engineWorkLines(engine,projects)+issues+'<div class="menu-sep" role="separator"></div>'+V.actionButton(t('UI 재시작'),'ui-restart','role="menuitem" class="btn"');
- const controlsHTML=html.replaceAll('role="menuitem"','data-shell-role="menuitem"');
- if($('engine-menu').innerHTML!==controlsHTML)$('engine-menu').innerHTML=controlsHTML;
+ if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;
 }
-$('engine-menu').addEventListener('wa-show',event=>{
- if(event.target!==$('engine-menu'))return;
- $('engine').setAttribute('aria-expanded','true');shellSurfaceSpace($('engine-menu'));
- const items=[...$('engine-menu').querySelectorAll('wa-button')];
- items.forEach(node=>node.removeAttribute('autofocus'));items.find(node=>!node.disabled)?.setAttribute('autofocus','');
+$('engine').onclick=()=>{
+ const menu=$('engine-menu');
+ if(menu.matches(':popover-open')){menu.hidePopover();return;}
+ menu.showPopover();
+};
+$('engine-menu').addEventListener('toggle',event=>{
+ $('engine').setAttribute('aria-expanded',String(event.newState==='open'));
+ if(event.newState==='open'){V.placeSurface($('engine-menu'),$('engine'));[...$('engine-menu').querySelectorAll('button:not(:disabled),wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();}
+ else $('engine').focus({preventScroll:true});
 });
-$('engine-menu').addEventListener('wa-after-show',event=>{
- if(event.target!==$('engine-menu'))return;
- [...$('engine-menu').querySelectorAll('wa-button:not([disabled])')].find(el=>!el.disabled && el.checkVisibility())?.focus();
-});
-$('engine-menu').addEventListener('wa-after-hide',event=>{
- if(event.target!==$('engine-menu'))return;
- $('engine').setAttribute('aria-expanded','false');$('engine').focus({preventScroll:true});
-});
-$('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hide()));
-$('engine-menu').addEventListener('click',event=>{if(event.target.closest('[data-action]'))$('engine-menu').hide();});
+$('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));
 for(const name of ['engine-start','engine-stop'])posted(name,{engine:true, send:()=>post('/engine/'+name.slice(7),{})});
 for(const name of ['ui-stop','ui-restart'])posted(name,{refresh:false});
 
 const languageMenu=$('language-menu');
 languageMenu.innerHTML=languages.map(({code,name})=>
- '<wa-button appearance="plain" variant="neutral" class="menu-item" data-shell-role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+V.esc(code)+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?'<wa-icon name="check"></wa-icon>':'')+'</span><span class="menu-label">'+V.esc(name)+'</span></wa-button>').join('');
-languageMenu.addEventListener('wa-show',event=>{
- if(event.target!==languageMenu)return;
- $('language').setAttribute('aria-expanded','true');shellSurfaceSpace(languageMenu);
- languageMenu.querySelector('[aria-checked="true"]')?.setAttribute('autofocus','');
+ '<button type="button" class="menu-item" role="menuitemradio" aria-checked="'+(code===langCode)+'" data-language="'+V.esc(code)+'"><span class="menu-check" aria-hidden="true">'+(code===langCode?V.icons.check:'')+'</span><span class="menu-label">'+V.esc(name)+'</span></button>').join('');
+languageMenu.addEventListener('toggle',event=>{
+ const open=event.newState==='open';$('language').setAttribute('aria-expanded',String(open));
+ if(open){V.placeSurface(languageMenu,$('language'));languageMenu.querySelector('[aria-checked="true"]')?.focus();}
+ else {if($('toolbar-menu').contains($('language')) && !$('toolbar-menu').matches(':popover-open'))$('toolbar-menu').showPopover();$('language').focus({preventScroll:true});}
 });
-languageMenu.addEventListener('wa-after-show',event=>{if(event.target===languageMenu)languageMenu.querySelector('[aria-checked="true"]')?.focus();});
-languageMenu.addEventListener('wa-after-hide',event=>{
- if(event.target!==languageMenu)return;
- $('language').setAttribute('aria-expanded','false');
- if($('toolbar-menu').contains($('language')) && !$('toolbar-menu').open){$('toolbar-menu').show().then(()=>$('language').focus({preventScroll:true}));return;}
- $('language').focus({preventScroll:true});
-});
-languageMenu.addEventListener('keydown',event=>V.menuKeys(event,languageMenu,$('language'),()=>languageMenu.hide()));
+languageMenu.addEventListener('keydown',event=>V.menuKeys(event,languageMenu,$('language'),()=>languageMenu.hidePopover()));
 languageMenu.addEventListener('click',event=>{
  const option=event.target.closest('[data-language]');if(!option)return;
- languageMenu.hide();switchLanguage(option.dataset.language);
+ languageMenu.hidePopover();switchLanguage(option.dataset.language);
 });
-// Web Awesome 3.14.0 does not delegate host ARIA to its focused base button.
-// Keep shell state writers on their hosts; only this boundary bridges semantics.
-function bindShellSemantics() {
- const roots=[...document.querySelectorAll('#sidebar,#filters,#toolbar-menu,#bottom-tabs,#bottom-menu,#engine-menu,#language-menu,#detail>.detail-head,#page-detail>.detail-head,#detail-tabs>.tab-tools')];
- const names=['aria-label','aria-description','aria-pressed','aria-expanded','aria-checked','aria-haspopup'];
- const relations=[['aria-controls','ariaControlsElements'],['aria-describedby','ariaDescribedByElements']];
- const attributes=[...names,...relations.map(([name])=>name),'data-shell-role','aria-busy','loading'];
- const linked=new Map(),owns=host=>host.isConnected && roots.some(root=>root.contains(host));
- const write=(base,name,value)=>{if(value===null){if(base.hasAttribute(name))base.removeAttribute(name);}else if(base.getAttribute(name)!==value)base.setAttribute(name,value);};
- function connect(host) {
-  if(!owns(host)){linked.get(host)?.watch?.disconnect();linked.delete(host);return;}
-  if(!linked.has(host))linked.set(host,{serial:0});
-  const link=linked.get(host),serial=++link.serial;
-  customElements.whenDefined('wa-button').then(()=>host.updateComplete).then(()=>{
-   if(!owns(host) || linked.get(host)!==link || link.serial!==serial)return;
-   const base=host.shadowRoot?.querySelector('button[part~="base"]');if(!base)return;
-   write(base,'role',host.getAttribute('data-shell-role')||'button');
-   for(const name of names)write(base,name,host.getAttribute(name));
-   write(base,'aria-busy',String(!!host.loading || host.getAttribute('aria-busy')==='true'));
-   for(const [name,property] of relations){
-    const targets=(host.getAttribute(name)||'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)).filter(Boolean);
-    const current=base[property]||[];
-    if(current.length!==targets.length || targets.some((node,i)=>node!==current[i]))base[property]=targets;
-   }
-   if(!link.watch){link.watch=new MutationObserver(records=>{if(records.length)connect(host);});link.watch.observe(host.shadowRoot,{subtree:true,childList:true,attributes:true,attributeFilter:['role','aria-busy',...names]});}
-   else link.watch.takeRecords();
-  });
- }
- const visit=node=>{if(node.nodeType!==1)return;if(node.matches('wa-button'))connect(node);node.querySelectorAll('wa-button').forEach(connect);};
- const watch=new MutationObserver(records=>{
-  for(const record of records){
-   if(record.type==='attributes'){if(record.target.matches('wa-button'))connect(record.target);continue;}
-   for(const node of record.removedNodes)visit(node);
-   for(const node of record.addedNodes)visit(node);
-  }
- });
- for(const root of roots){visit(root);watch.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:attributes});}
-}
-bindShellSemantics();
 function languageDirty() {
  if(settingsFormDirty(state.settingsTab) || state.saveDrafts.size || document.querySelector('#stage .design-file'))return true;
  return [...document.querySelectorAll('#stage input,#stage textarea,#stage select,#stage [contenteditable]')].some(field=>{
@@ -168,26 +116,15 @@ function languageDirty() {
 }
 function askPageLeave(options) {
  return new Promise((resolve,reject)=>{
-  const dialog=document.createElement('wa-dialog');dialog.id=options.id;
-  dialog.setAttribute('without-header','');dialog.setAttribute('light-dismiss','');dialog.setAttribute('label',options.title);
-  let accepted=false;
-  const cancel=()=>{dialog.open=false;};
+  const dialog=document.createElement('dialog');dialog.id=options.id;
+  const cancel=()=>dialog.close();
   dialog.innerHTML=V.dialogShell({title:options.title,note:options.note,cancel:t('취소'),confirm:options.confirm});
   dialog.querySelector('[data-action="dialog-cancel"]').onclick=cancel;
-  dialog.querySelector('[data-action="dialog-confirm"]').onclick=()=>{accepted=true;dialog.open=false;};
-  dialog.addEventListener('keydown',event=>{
-   if(event.key!=='Tab')return;
-   const items=[...dialog.querySelectorAll('wa-button')].filter(node=>!node.disabled);
-   const active=event.composedPath().find(node=>items.includes(node)),last=items.length-1;
-   if(event.shiftKey?active===items[0]:active===items[last]){event.preventDefault();items[event.shiftKey?last:0]?.focus({preventScroll:true});}
-  });
-  dialog.addEventListener('wa-after-hide',()=>{options.signal?.removeEventListener('abort',cancel);dialog.remove();resolve(accepted);});
+  dialog.querySelector('[data-action="dialog-confirm"]').onclick=()=>dialog.close('yes');
+  dialog.onclose=()=>{options.signal?.removeEventListener('abort',cancel);const accepted=dialog.returnValue==='yes';dialog.remove();resolve(accepted);};
   document.body.append(dialog);
-  options.signal?.addEventListener('abort',cancel,{once:true});
-  Promise.resolve(dialog.updateComplete).then(()=>{
-   if(options.signal?.aborted){dialog.remove();resolve(false);return;}
-   return dialog.show();
-  }).catch(error=>{options.signal?.removeEventListener('abort',cancel);dialog.remove();reject(error);});
+  try {dialog.showModal();options.signal?.addEventListener('abort',cancel,{once:true});}
+  catch(error){dialog.remove();reject(error);}
  });
 }
 async function leavePage(options) {
@@ -204,12 +141,7 @@ async function leavePage(options) {
   if(!await wait(leaveSettings()) || !current())return;
   const chatDirty=await wait(design.chatIdle());
   if(!current())return;
-  if(languageDirty() || chatDirty){
-   // The shadow dialog owns modal blocking; inherited body inert would block it too.
-   document.body.inert=wasInert;
-   if(!await wait(askPageLeave(options)))return;
-   document.body.inert=true;
-  }
+  if((languageDirty() || chatDirty) && !await wait(askPageLeave(options)))return;
   if(current())await options.commit();
  }catch(error){if(current())fail(error);}
  finally{

@@ -71,7 +71,7 @@ assert.equal(document.querySelector('#goal-board [data-action="goal-start"]'),nu
 assert.equal(document.querySelector('#goal-board [data-action="goal-stop"]'),null);
 assert.equal(document.querySelector('#goal-board [data-action="run-until"]'),null);
 const engineAction=async action=>{
- if(!$('engine-menu').open)$('engine').click();
+ if(!$('engine-menu').matches(':popover-open'))$('engine').click();
  const button=$('engine-menu').querySelector('[data-action="'+action+'"]');assert.ok(button,action);
  button.click();await flush();
  const write=writes.at(-1);assert.equal(write.url.pathname,'/engine/'+action.slice(7));assert.equal(write.url.searchParams.has('project'),false);
@@ -83,7 +83,7 @@ await engineAction('engine-start');await engineAction('engine-stop');
 assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.engine.state'),'stopped');
 await move('/tasks?project=&view=status');$('engine').click();
 assert.equal($('engine-menu').querySelectorAll('[data-action="engine-start"]').length,1);
-assert.equal($('engine-menu').querySelectorAll('[data-action="ui-restart"]').length,1);$('engine-menu').hide();
+assert.equal($('engine-menu').querySelectorAll('[data-action="ui-restart"]').length,1);$('engine-menu').hidePopover();
 await move('/projects');
 assert.ok(document.querySelector('.project-table th[data-col="engine"]'));
 await engineAction('engine-start');await engineAction('engine-stop');

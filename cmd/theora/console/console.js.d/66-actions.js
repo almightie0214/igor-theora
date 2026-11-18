@@ -3,6 +3,7 @@ async function writeAction(button) {
  if(!def)return;
  if(def.local)return def.local(button);
  if(def.confirm && !await askSetting(button))return;
+ if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
  if(def.engine && state.enginePending)return;
  // A second request must not erase observation of the first login's result.
  if(def.login && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast(t('로그인이 진행 중이다'),'info');return;}

@@ -109,9 +109,7 @@ function menuKey(event) {
  if(event.key==='Enter' && event.target.matches('[data-pick]')){event.preventDefault();pickModel(event.target);}
 }
 function returnFocus(opener) {
- let target=opener?.isConnected?opener:document.querySelector('#page-create wa-button')||$('title');
- const toolbar=target.closest('#toolbar-menu');
- if(toolbar && !toolbar.open){toolbar.show().then(()=>target.focus({preventScroll:true}));return;}
+ let target=opener?.isConnected?opener:document.querySelector('#page-create button')||$('title');
  const pop=target.closest('[popover]');
  if(pop && !pop.matches(':popover-open'))pop.showPopover();
  if(!target.checkVisibility())target=$('title');

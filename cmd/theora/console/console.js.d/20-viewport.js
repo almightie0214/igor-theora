@@ -11,7 +11,6 @@ function viewportFit() {
   else style.removeProperty('--view-'+name);
  }
  for(const surface of document.querySelectorAll('[popover]'))if(surface.matches(':popover-open') && surface.surfaceAnchor)V.placeSurface(surface,surface.surfaceAnchor);
- for(const menu of document.querySelectorAll('#toolbar-menu[open],#language-menu[open],#engine-menu[open],#bottom-menu[open],#theme-menu[open]'))shellSurfaceSpace(menu);
  if(!$('inbox').hidden)V.placeSurface($('inbox'),$('bell'),document.querySelector('.design-input'));
  const quota=$('quota-menu');if(quota?.open)placeQuota();
 }

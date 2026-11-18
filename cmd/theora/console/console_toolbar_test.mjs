@@ -61,16 +61,16 @@ const auto=$('project-operations').querySelector('[data-execution-action="auto"]
 assert.match(auto.getAttribute('title'),/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
 assert.equal(auto.getAttribute('aria-pressed'),'false');
 // Text nodes only: target names in accessibility/title attributes remain intact.
-const visibleText=node=>node.hidden||node.id==='engine'?'':['option','wa-option'].includes(node.tag)?'':node._text+node.children.map(visibleText).join('');
+const visibleText=node=>node.hidden||node.id==='engine'?'':node.tag==='option'?'':node._text+node.children.map(visibleText).join('');
 assert.doesNotMatch(visibleText(document.querySelector('header'))+visibleText($('filters')),/Alpha/);
-assert.ok($('project-filter').querySelectorAll('wa-option').some(n=>n.textContent==='Alpha'));
+assert.ok($('project-filter').querySelectorAll('option').some(n=>n.textContent==='Alpha'));
 assert.match(auto.getAttribute('aria-label'),/Alpha/);
 await run('refresh()');toolbar();assert.equal($('search').value,'Alpha');
 await move('/done?project=A');toolbar();assert.equal($('project-operations').hidden,true);
 await move('/projects');toolbar();
 assert.equal($('page-summary').parent,$('toolbar-right'));
 assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
-assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('wa-button').getAttribute('aria-label'),'프로젝트 추가');
+assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'프로젝트 추가');
 await checkProjectCreate();
 await checkProjectManage();
 await move('/usage');toolbar();
@@ -131,8 +131,8 @@ async function checkProjectCreate() {
  const box=$('page-create'),markup=Object.getOwnPropertyDescriptor(proto,'innerHTML');
  // Browsers serialize a self-closing SVG path with an explicit closing tag.
  Object.defineProperty(box,'innerHTML',{configurable:true,get(){return markup.get.call(this).replace(/<path ([^>]+)\/>/g,'<path $1></path>');},set(text){markup.set.call(this,text);}});
- const opener=box.querySelector('wa-button');opener.focus();await run('refresh()');await flush();
- assert.equal(box.querySelector('wa-button'),opener,'project refresh discarded the dialog opener');
+ const opener=box.querySelector('button');opener.focus();await run('refresh()');await flush();
+ assert.equal(box.querySelector('button'),opener,'project refresh discarded the dialog opener');
  opener.click();await flush();
  assert.equal($('project-dialog').open,true);assert.equal($('project-dialog').getAttribute('aria-label'),'프로젝트 추가');
  assert.equal($('project-path').value,'');assert.equal($('project-name').value,'');assert.equal(document.activeElement,$('project-path'));
@@ -185,7 +185,7 @@ async function checkProjectCreate() {
  for(const scope of ['','A','B']) {
   await move('/tasks?project='+scope);
   assert.equal($('page-create').hidden,false);
-  const goal=$('page-create').querySelector('wa-button');assert.equal(goal.getAttribute('aria-label'),'Goal 추가');goal.click();await flush();
+  const goal=$('page-create').querySelector('button');assert.equal(goal.getAttribute('aria-label'),'Goal 추가');goal.click();await flush();
   assert.equal($('goal-dialog').open,true);assert.ok($('goal-json'));assert.match($('goal-dialog').textContent,/Goal 추가/);
   assert.equal($('goal-project').value,scope);
   $('goal-project').value=scope||'B';
@@ -197,7 +197,7 @@ async function checkProjectCreate() {
  }
  run('fetch=projectFetch');
  await move('/tasks?project=');
- $('page-create').querySelector('wa-button').click();await flush();
+ $('page-create').querySelector('button').click();await flush();
  assert.equal($('goal-project').value,'');run('goalPosts.length=0');
  $('goal-json').value='{"goal":"none"}';
  $('goal-dialog').querySelector('[data-action="goal-submit"]').click();await flush();
@@ -208,7 +208,7 @@ async function checkProjectCreate() {
 }
 async function checkProjectManage() {
  await move('/projects');
- const opener=$('page-create').querySelector('wa-button');
+ const opener=$('page-create').querySelector('button');
  run(`
   const manageFetch=fetch;let inspects=[],posts=[],inspectMode='no_git',holdAdd=false,addAborted=false;
   fetch=async(path,options={})=>{
@@ -402,11 +402,11 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
 {
  const menu=$('theme-menu'),all=menu.querySelectorAll('.theme-card'),cards=all.filter(c=>!c.hasAttribute('data-custom')&&!c.hasAttribute('data-maker'));
  assert.equal(all.at(-1).hasAttribute('data-maker'),true);
- assert.equal(menu.getAttribute('for'),'theme');
+ assert.equal($('theme').getAttribute('popovertarget'),menu.id);
  assert.equal($('theme').getAttribute('aria-label'),'테마');
- assert.equal(menu.tag==='wa-popover',true);
+ assert.equal(menu.hasAttribute('popover'),true);
  assert.equal(menu.parent,document.body);
- menu.show();await flush();
+ menu.showPopover();
  assert.equal(cards.length,28);
  assert.deepEqual(cards.map(card=>card.dataset.theme),V.themes.map(theme=>theme.id));
  assert.deepEqual(cards.map(card=>card.dataset.scheme),V.themes.map(theme=>theme.scheme));
@@ -427,12 +427,12 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  const dark=cards.find(card=>card.dataset.theme==='dark');
  for(const fn of menu.handlers.pointerover||[])fn({target:dark});
  dark.focus();
- menu.hide();await flush();
+ menu.hidePopover();
  assert.equal(document.documentElement.dataset.theme,'light');
  assert.equal(document.documentElement.dataset.scheme,'light');
  assert.equal(document.activeElement,$('theme'));
- menu.show();await flush();
- cards.find(card=>card.dataset.theme==='emerald').querySelector('.theme-read').click();await flush();
+ menu.showPopover();
+ cards.find(card=>card.dataset.theme==='emerald').querySelector('.theme-read').click();
  assert.equal(run("localStorage.getItem('theme')"),'emerald');
  assert.equal(document.documentElement.dataset.theme,'emerald');
  assert.equal(document.documentElement.dataset.scheme,'dark');
@@ -450,41 +450,23 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  const theme=$('theme'),toolbar=$('toolbar-menu'),picker=$('theme-menu'),focus=theme.focus;
  theme.bounds={width:28};run('foldTool($("theme"))');
  assert.equal(theme.parent,toolbar);
- theme.focus=function(options){if(toolbar.open)focus.call(this,options);};
- toolbar.show();await flush();theme.click();await flush();theme.focus();
+ theme.focus=function(options){if(toolbar.matches(':popover-open'))focus.call(this,options);};
+ toolbar.showPopover();theme.click();theme.focus();
  let prevented=false;
  for(const fn of toolbar.handlers.keydown||[])fn({key:'Escape',target:theme,preventDefault(){prevented=true;}});
- assert.equal(toolbar.open,true,'Esc with child open must not close parent');
+ assert.equal(toolbar.matches(':popover-open'),true,'Esc with child open must not close parent');
  assert.equal(prevented,false,'leave child dismissal to native Esc');
- picker.hide();await flush();
+ picker.hidePopover();
  assert.equal(document.activeElement,theme);
- theme.click();await flush();$('content').focus();toolbar.hide();picker.hide();await flush();
- assert.equal(toolbar.open,true,'reopen parent before returning focus');
+ theme.click();$('content').focus();toolbar.hidePopover();picker.hidePopover();
+ assert.equal(toolbar.matches(':popover-open'),true,'reopen parent before returning focus');
  assert.equal(document.activeElement,theme,'return focus to a visible theme button');
  assert.equal(document.documentElement.dataset.theme,'emerald');
  theme.focus=focus;run('resetToolbar()');
  console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
-{
- const menu=$('toolbar-menu'),select=$('project-filter');
- select.bounds={width:120};run('foldTool($("project-filter"))');
- menu.show();await flush();select.open=true;await flush();
- const option=select.querySelector('wa-option');assert.ok(option);
- // WA owns option navigation and dismissal; test only the parent's boundary.
- for(const target of [select,option])for(const key of ['ArrowDown','ArrowUp','Home','End','Escape']) {
-  target.focus();assert.equal(document.activeElement,target);
-  const event={type:'keydown',key,bubbles:true,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
-  target.dispatchEvent(event);await flush();
-  assert.equal(event.defaultPrevented,false,target.tag+' '+key+' must remain owned by the select');
-  assert.notEqual(event.stopped,true,target.tag+' '+key+' must reach the select');
-  assert.equal(document.activeElement,target,target.tag+' '+key+' must not move parent focus');
-  assert.equal(menu.open,true,target.tag+' '+key+' must not dismiss the toolbar');
- }
- select.open=false;menu.hide();await flush();run('resetToolbar()');
- console.log('PASS folded select boundary: host and light-DOM option navigation/Escape remain child-owned without moving focus or closing the toolbar');
-}
 boot('http://fixture.invalid/tasks?project=B');await flush();
-assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('wa-button').getAttribute('aria-label'),'Goal 추가');
+assert.equal($('page-create').hidden,false);assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 console.log('PASS direct filtered board entry: Goal create appears for another project without waiting on the project list');
 
 await checkViewportFrame();
@@ -570,16 +552,16 @@ async function checkFloatingPanels() {
  boot('http://fixture.invalid/tasks');await flush();
  const trigger=$('engine');trigger.click();await flush();
  const menu=$('engine-menu'),item=document.activeElement,route=run('location.href'),before=writes.length;
- assert.equal(menu.open,true);
+ assert.equal(menu.matches(':popover-open'),true);
  viewport.height=420;viewport.offsetTop=48;viewportEvent('resize');viewportEvent('scroll');
- assert.equal(menu.open,true);assert.equal(document.activeElement===item,true);
+ assert.equal(menu.matches(':popover-open'),true);assert.equal(document.activeElement===item,true);
  assert.equal(run('location.href'),route);assert.equal(writes.length,before);
  const escape={type:'keydown',key:'Escape',target:item,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}};
  menu.dispatchEvent(escape);dispatch('keydown',escape);
- assert.equal(escape.defaultPrevented,true);await flush();assert.equal(menu.open,false);assert.equal(document.activeElement===trigger,true);
+ assert.equal(escape.defaultPrevented,true);assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement===trigger,true);
  item.focus();assert.equal(document.activeElement===trigger,true,'a closed popover cannot take focus');
- trigger.click();await flush();$('content').click();await flush();
- assert.equal(menu.open,false);assert.equal(document.activeElement===trigger,true,'native outside dismissal returns to the trigger');
+ trigger.click();await flush();$('content').click();
+ assert.equal(menu.matches(':popover-open'),false);assert.equal(document.activeElement===trigger,true,'native outside dismissal returns to the trigger');
  const filter=$('content').querySelector('[data-column-filter]');filter.click();await flush();
  const input=run('state.columnMenu.input');input.value='Alpha';input.selectionStart=1;input.selectionEnd=3;
  const surface=run('state.columnMenu.root'),bounds=surface.getBoundingClientRect;
@@ -651,7 +633,7 @@ async function checkViewportFrame() {
  assert.equal($('bottom-tabs').parent===menu,true,'pressing the header trigger keeps the folded links before the menu opens');
  assert.equal($('toolbar-more').hidden,false,'the trigger stays reachable through the press');
  $('toolbar-more').click();await flush();
- assert.equal(menu.open,true);
+ assert.equal(menu.matches(':popover-open'),true);
  assert.equal($('bottom-tabs').parent===menu,true,'the menu the press opened still holds the folded links');
  const link=$('bottom-tabs').querySelector('a[href="/done"]');
  dispatch('focusout',{target:input,relatedTarget:link});
@@ -662,7 +644,7 @@ async function checkViewportFrame() {
  assert.equal($('title').textContent,'작업 이력');
  assert.equal($('bottom-tabs').parent===$('workspace'),true,'following the folded link returns the original nav');
  assert.equal($('bottom-tabs').querySelector('a[href="/done"]').classList.contains('active'),true);
- assert.equal(menu.open,false);
+ assert.equal(menu.matches(':popover-open'),false);
  assert.equal($('toolbar-more').hidden,true,'ending the fold releases the header menu button');
  assert.equal(writes.length,writesAtFold,'the folded nav link must not write');
 

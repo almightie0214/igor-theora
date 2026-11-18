@@ -272,9 +272,7 @@ func TestConsoleWebAwesome(t *testing.T) {
 			w.Header().Set("Content-Type", "text/javascript")
 			w.Write(LanguageModule("ko"))
 		default:
-			if !serveShellBrowser(w, r) {
-				ServeStatic(w, r, Files)
-			}
+			ServeStatic(w, r, Files)
 		}
 	}))
 	defer server.Close()
@@ -343,9 +341,7 @@ func runConsoleStateInteractions(t *testing.T, browser, address string) {
 	if endpoint == "" {
 		t.Fatalf("no DevTools endpoint: %v", scanner.Err())
 	}
-	script := filepath.Join(t.TempDir(), "shell-states.mjs")
-	writeTestFile(t, script, consoleWebAwesomeStates)
-	output, err := exec.CommandContext(t.Context(), "node", script, endpoint, address).CombinedOutput()
+	output, err := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", consoleWebAwesomeStates, endpoint, address).CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
 		t.Fatalf("Web Awesome pointer states: %v", err)
@@ -354,10 +350,10 @@ func runConsoleStateInteractions(t *testing.T, browser, address string) {
 
 // Node's built-in WebSocket transports CDP; no Web Awesome internals or fake
 // pseudo-classes are used. Chrome receives real mouse move/down/up commands.
-const consoleWebAwesomeStates = shellBrowserInteractions + `
+const consoleWebAwesomeStates = `
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-const ws=new WebSocket(process.argv[2]);await once(ws,'open');
+const ws=new WebSocket(process.argv[1]);await once(ws,'open');
 let sequence=0,session,loaded;
 const waiting=new Map();
 ws.addEventListener('message',event=>{
@@ -376,7 +372,7 @@ try {
  await call('Page.enable');
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  const load=new Promise(resolve=>loaded=resolve);
- await call('Page.navigate',{url:process.argv[3]+'/?reduced=true'});await load;
+ await call('Page.navigate',{url:process.argv[2]+'/?reduced=true'});await load;
  assert.equal(await evaluate("new Promise(resolve=>{const check=()=>{if(document.body.dataset.waResult){observer.disconnect();resolve(document.body.dataset.waResult);}};const observer=new MutationObserver(check);observer.observe(document.body,{attributes:true});check();})"),'pass');
  await evaluate("document.documentElement.dataset.theme='light';document.documentElement.dataset.scheme='light';const card=document.createElement('div');card.id='wa-state-card';card.dataset.theme='dark';card.dataset.scheme='dark';const button=document.createElement('wa-button');button.id='wa-state-button';button.textContent='Task';card.append(button);document.body.append(card);window.stateButton=button;window.stateCard=card;window.stateColor=(token)=>{const probe=document.createElement('span');probe.style.backgroundColor='var('+token+')';card.append(probe);const color=getComputedStyle(probe).backgroundColor;probe.remove();return color;};");
  const check=async(token,state)=>{
@@ -448,7 +444,6 @@ try {
  }
  await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...confirmPoint});
  console.log('PASS real mouse/keyboard: five appearances, live themes, disabled/loading, Web Awesome host traversal, disabled exclusion and final danger part tokens');
-  await shellInteractions(call,evaluate,process.argv[3]);
 } finally {ws.close();}
 `
 
@@ -539,212 +534,4 @@ try {
  assert(performance.getEntriesByType('resource').every(entry=>new URL(entry.name).origin===location.origin),'external request');
  document.body.dataset.waResult='pass';
 } catch(error) { document.body.dataset.waResult=error.message; }
-`
-
-// The shell uses its shipped HTML, modules and handlers, with isolated HTTP data.
-func serveShellBrowser(w http.ResponseWriter, r *http.Request) bool {
-	switch r.URL.Path {
-	case "/shell":
-		data, _ := Files.ReadFile("index.html")
-		page, err := LanguagePage(data, "ko")
-		if err != nil {
-			http.Error(w, err.Error(), 500)
-			return true
-		}
-		w.Header().Set("Content-Security-Policy", IndexCSP())
-		w.Header().Set("Content-Type", "text/html")
-		w.Write(page)
-	case "/events":
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprintf(w, `event: base
-data: {"sources":[{"project":"A","current":true,"snapshot":{"project":{"id":"A","name":"Alpha","path":"/isolated/A"},"engine":{"state":"stopped","revision":"test","ui_revision":"test","projects":[{"name":"Long shell project","status":"unavailable","reason":%q}]},"counts":{"ready":0,"pending":0,"blocked":0,"running":0,"done":0},"tasks":[{"goal":"g","id":"t","title":"Shell Task","status":"ready","seq":1,"goal_title":"Shell Goal"}],"graph_tasks":[],"goals":[{"id":"g","title":"Shell Goal","status":"open","total":1,"done":0}],"inbox":[]}}]}
-
-`, strings.Repeat("Long shell status ", 300))
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-	case "/api/projects":
-		fmt.Fprint(w, `{"projects":[{"id":"A","name":"Alpha","current":true},{"id":"B","name":"Beta"}]}`)
-	case "/api/quotas", "/api/log/g/t":
-		fmt.Fprint(w, `[]`)
-	case "/log/g/t":
-		fmt.Fprint(w, "raw shell log")
-	case "/api/task/g/t":
-		fmt.Fprintf(w, `{"goal":"g","id":"t","title":"Shell Task","status":"ready","seq":1,"goal_title":"Shell Goal","spec":%q,"related":[],"before":[],"after":[],"deps":[],"touches":[],"runs":[]}`, strings.Repeat("Shell overview\n\n", 100))
-	case "/api/goal/g":
-		fmt.Fprint(w, `{"id":"g","title":"Shell Goal","status":"open","summary":"Shell Goal summary","tasks":[]}`)
-	case "/api/decisions":
-		fmt.Fprint(w, `{"project":"A","rows":[],"total":0,"page":1}`)
-	case "/api/project-board":
-		fmt.Fprint(w, `{"goals":[]}`)
-	case "/engine/start", "/settings/language":
-		http.Error(w, `{"error":"isolated shell failure"}`, http.StatusServiceUnavailable)
-	default:
-		return false
-	}
-	return true
-}
-
-const shellBrowserInteractions = `
-async function shellInteractions(call,evaluate,address) {
- await call('Page.addScriptToEvaluateOnNewDocument',{source:"window.shellCSP=[];addEventListener('securitypolicyviolation',e=>shellCSP.push(e.violatedDirective));"});
- await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
- await call('Page.navigate',{url:address+'/shell'});
- const wait=expression=>evaluate("new Promise((resolve,reject)=>{const timer=setTimeout(()=>{observer.disconnect();reject(Error('shell wait: '+"+JSON.stringify(expression)+"));},10000);const check=()=>{if("+expression+"){clearTimeout(timer);observer.disconnect();resolve(true);}};const observer=new MutationObserver(check);observer.observe(document,{subtree:true,attributes:true,childList:true});check();})").catch(async error=>{console.log(await evaluate("JSON.stringify({active:document.activeElement.id||document.activeElement.localName,open:[...document.querySelectorAll('wa-popover,wa-select')].map(n=>[n.id,n.open,n.getBoundingClientRect().toJSON()]),toast:document.getElementById('toasts')?.textContent})"));throw error;});
- await wait("document.querySelector('#engine-menu [data-action=engine-start]') && customElements.get('wa-popover')");
- const key=async(key,code,modifiers=0)=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:code,modifiers,...(key==='Enter'?{text:'\r'}:{})});await call('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code,modifiers});};
- const click=async selector=>{
-  const point=await evaluate("(()=>{const r=document.querySelector("+JSON.stringify(selector)+").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
-  for(const type of ['mouseMoved','mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,...point,...(type==='mouseMoved'?{}:{button:'left',clickCount:1})});
-  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
- };
- const settle=()=>evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
- const controlAX=async(selector,role,property,value,name,focus=true)=>{
-  await evaluate("(async()=>{const host=document.querySelector("+JSON.stringify(selector)+");await host.updateComplete;"+(focus?'host.focus();':'')+"})()");await settle();
-  const focused=await call('Runtime.evaluate',{expression:focus?'document.activeElement.shadowRoot.activeElement':'document.querySelector('+JSON.stringify(selector)+').shadowRoot.querySelector("button[part~=base]")'});
-  const {nodes}=await call('Accessibility.getPartialAXTree',{objectId:focused.result.objectId,fetchRelatives:true});
-  assert.equal(nodes[0]?.role?.value,role,selector+' focused role');
-  const actual=nodes[0]?.properties?.find(p=>p.name===property)?.value?.value;
-  assert.equal(String(property==='busy'?!!actual:actual),String(value),selector+' focused '+property);
-  if(name)assert.equal(nodes[0]?.name?.value,name,selector+' focused name');
-  // Named generic containers are not additional controls or keyboard stops.
-  for(let parent=nodes.find(n=>n.nodeId===nodes[0].parentId);parent;parent=nodes.find(n=>n.nodeId===parent.parentId)){
-   assert.ok(!['button','menuitemradio','menuitem'].includes(parent.role?.value),'no nested interactive shell role: '+selector);
-  }
-  if(selector==='#collapse')assert.ok(nodes[0].properties.find(p=>p.name==='controls')?.value?.relatedNodes?.some(n=>n.idref==='sidebar'),'cross-root controls relation');
- };
- const toolSize=async(size)=>{
-  await settle();const metrics=await evaluate("['raw','log-copy'].map(id=>{const h=document.getElementById(id),b=h.shadowRoot.querySelector('[part~=base]');return {id,host:[h.getBoundingClientRect().width,h.getBoundingClientRect().height],base:[b.getBoundingClientRect().width,b.getBoundingClientRect().height]};})");
-  for(const item of metrics)for(const box of ['host','base'])for(const dimension of item[box])assert.ok(Math.abs(dimension-size)<0.5,item.id+' '+box+' '+JSON.stringify(item));
- };
- const optionStyle=async(size)=>{
-  await evaluate("Promise.all([...document.querySelectorAll('#project-filter wa-option')].map(o=>o.updateComplete))");await settle();
-  const style=await evaluate("(()=>{const host=document.querySelector('#project-filter wa-option:state(current)'),selected=document.querySelector('#project-filter wa-option:state(selected)'),color=token=>{const p=document.createElement('span');p.style.color='var('+token+')';host.append(p);const c=getComputedStyle(p).color;p.remove();return c;},paint=token=>{const p=document.createElement('span');p.style.backgroundColor='var('+token+')';host.append(p);const c=getComputedStyle(p).backgroundColor;p.remove();return c;};return {height:host.getBoundingClientRect().height,bg:getComputedStyle(host).backgroundColor,expectedBG:paint('--p-menu-hover-bg'),color:getComputedStyle(host).color,expectedColor:color(host.selected?'--p-menu-on-text':'--text'),selected:getComputedStyle(selected).color,expectedSelected:color('--p-menu-on-text'),check:getComputedStyle(selected.shadowRoot.querySelector('[part=checked-icon]')).color,expectedCheck:color('--p-menu-on-icon')};})()");
-  assert.ok(style.height>=size&&style.height<size+1,JSON.stringify(style));
-  assert.equal(style.bg,style.expectedBG,'current option uses neutral keyboard surface');assert.equal(style.color,style.expectedColor,'current foreground');assert.equal(style.selected,style.expectedSelected,'selected foreground');assert.equal(style.check,style.expectedCheck,'selected check');
- };
- const bounds=async(id,left,top,right,bottom)=>{
-  const r=await evaluate("new Promise((resolve,reject)=>{const m=document.getElementById("+JSON.stringify(id)+");let frame;const clear=()=>{clearTimeout(timer);cancelAnimationFrame(frame);m.removeEventListener('wa-reposition',quiet);};const quiet=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>{clear();resolve(m.shadowRoot.querySelector('[part=body]').getBoundingClientRect().toJSON());});});};const timer=setTimeout(()=>{clear();reject(Error('surface reposition did not settle'));},10000);m.addEventListener('wa-reposition',quiet);quiet();})");
-  assert.ok(r.width>0 && r.height>0 && r.left>=left-1 && r.top>=top-1 && r.right<=right+1 && r.bottom<=bottom+1,id+' visible bounds '+JSON.stringify(r)+' '+await evaluate("(()=>{const m=document.getElementById("+JSON.stringify(id)+"),a=document.getElementById(m.getAttribute('for'));return JSON.stringify({placement:m.getAttribute('placement'),skid:m.getAttribute('skidding'),anchor:a.getBoundingClientRect().toJSON(),scrollX,scrollY,style:m.getAttribute('style'),popup:[...m.shadowRoot.querySelectorAll('wa-popup')].map(p=>({placement:p.placement,skid:p.skidding,anchor:p.anchor?.getBoundingClientRect?.().toJSON(),boundary:p.boundary,flip:p.flipBoundary,shift:p.shiftBoundary,native:p.SUPPORTS_POPOVER,host:p.getBoundingClientRect().toJSON(),box:p.shadowRoot.querySelector('[part=popup]').getBoundingClientRect().toJSON(),dimensions:[p.shadowRoot.querySelector('[part=popup]').offsetWidth,getComputedStyle(p.shadowRoot.querySelector('[part=popup]')).width,getComputedStyle(p.shadowRoot.querySelector('[part=popup]')).boxSizing],offset:p.shadowRoot.querySelector('[part=popup]').style.cssText})),modules:performance.getEntriesByType('resource').filter(e=>e.name.includes('/webawesome/')&&!e.name.includes('/3.14.0/')).map(e=>e.name)});})()"));
- };
- await controlAX('#collapse','button','expanded',true,'사이드바 접기');
- await key('Tab',9);assert.notEqual(await evaluate('document.activeElement.id'),'collapse','no second host stop after collapse');await key('Tab',9,8);assert.equal(await evaluate('document.activeElement.id'),'collapse');await key('Tab',9,8);assert.notEqual(await evaluate('document.activeElement.id'),'collapse','no second host stop before collapse');await key('Tab',9);assert.equal(await evaluate('document.activeElement.id'),'collapse');
- await click('#collapse');await controlAX('#collapse','button','expanded',false,'사이드바 펼치기');await click('#collapse');
- await controlAX('#language','button','expanded',false,'언어');await key('Tab',9);assert.equal(await evaluate('document.activeElement.id'),'theme');await key('Tab',9,8);assert.equal(await evaluate('document.activeElement.id'),'language');
- await click('#language');await wait("document.activeElement?.dataset.language==='ko'");
- await controlAX('#language','button','expanded',true,'언어');await controlAX('#language-menu [data-language=ko]','menuitemradio','checked',true,'한국어');
- await key('Tab',9);assert.equal(await evaluate('document.activeElement.dataset.language'),'en');await key('Tab',9,8);assert.equal(await evaluate('document.activeElement.dataset.language'),'ko');
- await evaluate("window.shellKeys=[];document.addEventListener('keydown',e=>shellKeys.push([e.key,e.target.localName,e.defaultPrevented,document.activeElement.dataset.language]));");
- await key('ArrowDown',40);assert.equal(await evaluate('document.activeElement.dataset.language'),'en',await evaluate("JSON.stringify({keys:shellKeys,focus:document.hasFocus(),items:[...document.querySelectorAll('[data-language]')].map(n=>[n.dataset.language,n.checkVisibility()])})"));
- await controlAX('#language-menu [data-language=en]','menuitemradio','checked',false,'English');
- await key('Escape',27);await wait("!document.getElementById('language-menu').open && document.activeElement.id==='language'");
- await controlAX('#language','button','expanded',false,'언어');
- await click('#language');await wait("document.activeElement?.dataset.language==='ko'");
- await click('#language');await wait("!document.getElementById('language-menu').open");
- await click('#engine');await wait("document.activeElement?.dataset.action==='engine-start'");
- await evaluate("for(const [name,value] of [['top',12],['bottom',16],['left',14],['right',10]])document.documentElement.style.setProperty('--safe-'+name,value+'px')");
- await call('Emulation.setDeviceMetricsOverride',{width:1440,height:300,deviceScaleFactor:1,mobile:false});await bounds('engine-menu',22,20,1422,276);
- await key('End',35);assert.equal(await evaluate('document.activeElement.dataset.action'),'ui-restart');
- assert.equal(await evaluate("(()=>{const item=document.activeElement.getBoundingClientRect(),body=document.getElementById('engine-menu').shadowRoot.querySelector('[part=body]').getBoundingClientRect();return item.top>=body.top && item.bottom<=body.bottom;})()"),true,'long engine last action can be reached');
- await key('Home',36);await evaluate("document.getElementById('engine-menu').shadowRoot.querySelector('[part=body]').scrollTop=100");
- const menuScroll=await evaluate("document.getElementById('engine-menu').shadowRoot.querySelector('[part=body]').scrollTop");assert.ok(menuScroll>0);
- await call('Emulation.setDeviceMetricsOverride',{width:1440,height:340,deviceScaleFactor:1,mobile:false});await bounds('engine-menu',22,20,1422,316);
- assert.equal(await evaluate("document.getElementById('engine-menu').shadowRoot.querySelector('[part=body]').scrollTop"),menuScroll);
- assert.equal(await evaluate('document.activeElement.dataset.action'),'engine-start');
- await evaluate("for(const name of ['top','bottom','left','right'])document.documentElement.style.removeProperty('--safe-'+name)");
- await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});await settle();
- await key('ArrowDown',40);assert.equal(await evaluate('document.activeElement.dataset.action'),'ui-restart',await evaluate("JSON.stringify({keys:shellKeys,active:document.activeElement.outerHTML,open:document.getElementById('engine-menu').open})"));
- await key('Escape',27);await wait("!document.getElementById('engine-menu').open && document.activeElement.id==='engine'");
- await click('#engine');await wait("document.activeElement?.dataset.action==='engine-start'");
- await controlAX('#engine-menu [data-action=engine-start]','menuitem','busy',false,'엔진 켜기');
- await evaluate("window.oldEngineControl=document.querySelector('#engine-menu [data-action=engine-start]');const original=window.fetch;window.fetch=(path,options)=>new URL(path,location).pathname==='/engine/start'?new Promise((resolve,reject)=>window.releaseEngine=()=>{window.fetch=original;original(path,options).then(resolve,reject);}):original(path,options);");
- await click('#engine-menu [data-action=engine-start]');await wait("document.querySelector('#engine-menu [aria-busy=true]') && document.querySelector('#engine-menu [data-action=engine-start]')!==oldEngineControl");
- await click('#engine');await wait("document.activeElement?.dataset.action==='ui-restart'");
- await controlAX('#engine-menu [data-action=engine-start]','menuitem','busy',true,'켜는 중…',false);
- await evaluate('releaseEngine()');await wait("document.querySelector('.toast-error') && !document.querySelector('#engine-menu [aria-busy=true]')");
- await controlAX('#engine-menu [data-action=engine-start]','menuitem','busy',false,'엔진 켜기');
- await key('Escape',27);await wait("!document.getElementById('engine-menu').open && document.activeElement.id==='engine'");await click('.toast-error .toast-close');
- await click('#board tr[data-task]');await wait("document.getElementById('detail-facts') && customElements.get('wa-tab-group')");
- await evaluate("document.querySelector('[data-detail-tab=log]').focus()");
- for(const [value,code,name] of [['End',35,'goal'],['ArrowRight',39,'log'],['ArrowLeft',37,'goal'],['Home',36,'log'],['ArrowRight',39,'task'],['ArrowRight',39,'decision'],['Home',36,'log']]){
-  await key(value,code);await wait("document.getElementById('detail-tabs').active==="+JSON.stringify(name));
-  assert.equal(await evaluate('document.activeElement.dataset.detailTab'),name);
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('wa-tab[data-detail-tab]')].filter(n=>n.tabIndex===0).map(n=>n.dataset.detailTab)"),[name]);
-  assert.equal(await evaluate("[...document.querySelectorAll('#detail-tabs wa-tab-panel')].filter(n=>n.checkVisibility()).length"),1);
-  assert.equal(await evaluate("(()=>{const tab=document.activeElement,panel=document.getElementById(tab.getAttribute('aria-controls'));return tab.role==='tab' && panel.role==='tabpanel' && panel.getAttribute('aria-labelledby')===tab.id;})()"),true);
- }
- await key('Tab',9);assert.equal(await evaluate('document.activeElement.id'),'raw','tab strip has one keyboard entry before its actions');
- await toolSize(24);await controlAX('#raw','button','pressed',false,'원본 보기');
- await key('Tab',9);assert.equal(await evaluate('document.activeElement.id'),'log-copy');await key('Tab',9,8);assert.equal(await evaluate('document.activeElement.id'),'raw');await key('Tab',9,8);assert.equal(await evaluate('document.activeElement.dataset.detailTab'),'log');await key('Tab',9);assert.equal(await evaluate('document.activeElement.id'),'raw');
- await key('Enter',13);await wait("document.getElementById('raw').getAttribute('aria-pressed')==='true'");await controlAX('#raw','button','pressed',true,'원본 보기');
- await evaluate("document.getElementById('raw').removeAttribute('aria-pressed')");await controlAX('#raw','button','pressed',undefined,'원본 보기');
- await evaluate("const raw=document.getElementById('raw');raw.setAttribute('aria-busy','true');raw.loading=true;raw.removeAttribute('aria-busy');");await controlAX('#raw','button','busy',true,'원본 보기',false);
- await evaluate("document.getElementById('raw').loading=false");await controlAX('#raw','button','busy',false,'원본 보기');
- await evaluate("document.getElementById('raw').setAttribute('aria-pressed','true')");await key('Enter',13);await controlAX('#raw','button','pressed',false,'원본 보기');
- await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});await toolSize(44);await call('Emulation.setTouchEmulationEnabled',{enabled:false});await settle();
- await evaluate("document.getElementById('detail-tabs').active='task'");await wait("document.querySelector('[data-detail-tab=task][active]') && document.getElementById('detail-overview').checkVisibility()");
- await evaluate("document.querySelector('#detail-overview summary').focus()");await key('Enter',13);await wait("document.querySelector('#detail-overview details').open");
- await evaluate("document.getElementById('detail-overview').scrollTop=100");
- const scroll=await evaluate("document.getElementById('detail-overview').scrollTop");assert.ok(scroll>0,await evaluate("JSON.stringify(['detail','detail-tabs','detail-overview'].map(id=>{const n=document.getElementById(id);return [id,n.clientHeight,n.scrollHeight,n.hidden,getComputedStyle(n).display]}))"));
- await call('Emulation.setDeviceMetricsOverride',{width:1024,height:768,deviceScaleFactor:1,mobile:false});
- assert.equal(await evaluate("document.getElementById('detail-overview').scrollTop"),scroll);
- await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
- await click('#close-detail');await click('#board tr[data-task]');await wait("document.getElementById('detail-facts') && document.querySelector('[data-detail-tab=task][active]')");
- await click('#close-detail');
- await evaluate("document.getElementById('project-filter').focus()");await key('ArrowDown',40);await wait("document.activeElement.localName==='wa-option' && document.activeElement.closest('#project-filter') && document.activeElement.current");
- await key('Home',36);await key('ArrowDown',40);assert.equal(await evaluate('document.activeElement.value'),'A');await optionStyle(28);
- await key('End',35);await optionStyle(28);await key('Enter',13);
- await wait("document.getElementById('project-filter').value==='B'");
- await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
- assert.equal(await evaluate("new URL(location).searchParams.get('project')"),'B');
- await evaluate("const input=document.createElement('input');input.id='shell-draft';document.getElementById('stage').append(input);input.value='keep draft';");
- await click('#language');await wait("document.activeElement?.dataset.language==='ko'");await key('ArrowDown',40);await key('Enter',13);
- try {await wait("document.querySelector('#language-confirm[open]')");}catch(error){console.log(await evaluate("JSON.stringify({active:document.activeElement.outerHTML,bodyInert:document.body.inert,dialog:document.getElementById('language-confirm')?.outerHTML,draft:document.getElementById('shell-draft')?.value,toast:document.getElementById('toasts').textContent,keys:shellKeys})"));throw error;}
- await evaluate("document.getElementById('engine').focus()");assert.notEqual(await evaluate('document.activeElement.id'),'engine','modal blocks background focus');
- for(let i=0;i<3;i++){await key('Tab',9);assert.equal(await evaluate("!!document.activeElement.closest('wa-dialog')"),true,await evaluate("JSON.stringify({active:document.activeElement.id||document.activeElement.localName,focus:document.hasFocus()})"));}
- await evaluate("document.querySelector('#language-confirm [data-action=dialog-cancel]').focus()");await key('Tab',9,8);
- assert.equal(await evaluate('document.activeElement.dataset.action'),'dialog-confirm','backward modal boundary');
- await key('Escape',27);await wait("!document.getElementById('language-confirm')");
- assert.equal(await evaluate("document.getElementById('shell-draft').value"),'keep draft');
- assert.equal(await evaluate('document.activeElement.id'),'language');
- await click('#language');await wait("document.activeElement?.dataset.language==='ko'");await key('ArrowDown',40);await key('Enter',13);
- await wait("document.querySelector('#language-confirm[open]')");await click('#language-confirm [data-action=dialog-confirm]');
- await wait("!document.getElementById('language-confirm') && !document.body.inert");
- assert.equal(await evaluate("document.getElementById('shell-draft').value"),'keep draft');
- assert.equal(await evaluate('document.activeElement.id'),'language');
- await evaluate("document.getElementById('shell-draft').remove()");
- await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
- await wait("document.getElementById('language').closest('#toolbar-menu')");
- await call('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
- await call('Emulation.setDeviceMetricsOverride',{width:390,height:340,deviceScaleFactor:1,mobile:false});
- await evaluate("for(const [name,value] of [['top',12],['bottom',16],['left',14],['right',10]])document.documentElement.style.setProperty('--safe-'+name,value+'px');window.shellView={width:390,height:280,offsetTop:32,offsetLeft:0,scale:1};Object.defineProperty(window,'visualViewport',{configurable:true,value:shellView});window.dispatchEvent(new Event('resize'));");
- assert.equal(await evaluate("matchMedia('(hover: none), (pointer: coarse)').matches"),true,'touch viewport emulation');
- await click('#toolbar-more');await wait("document.getElementById('toolbar-menu').open");await bounds('toolbar-menu',22,52,372,288);
- assert.equal(await evaluate("!!document.getElementById('project-filter').closest('#toolbar-menu')"),true,'phone project select is folded');
- await controlAX('#toolbar-more','button','expanded',true,'더 보기');
- await evaluate("document.getElementById('project-filter').focus()");await key('ArrowDown',40);await wait("document.activeElement.localName==='wa-option' && document.activeElement.closest('#project-filter') && document.activeElement.current");
- assert.equal(await evaluate("document.getElementById('toolbar-menu').open"),true,'nested select lifecycle leaves parent open');
- for(const [name,code,value] of [['Home',36,''],['ArrowDown',40,'A'],['End',35,'B']]){await key(name,code);assert.equal(await evaluate('document.activeElement.value'),value,'option owns '+name);await optionStyle(44);}
- await key('Home',36);await key('ArrowDown',40);await key('Enter',13);await wait("!document.getElementById('project-filter').open && new URL(location).searchParams.get('project')==='A'");
- assert.equal(await evaluate("document.getElementById('project-filter').value"),'A','option Enter selects and routes its own project');
- await wait("!document.getElementById('toolbar-menu').open");await click('#toolbar-more');await wait("document.getElementById('toolbar-menu').open");
- await evaluate("document.getElementById('project-filter').focus()");await key('ArrowDown',40);await wait("document.activeElement.localName==='wa-option' && document.activeElement.closest('#project-filter') && document.activeElement.current");
- await key('Escape',27);await wait("!document.getElementById('project-filter').open");assert.equal(await evaluate("document.getElementById('toolbar-menu').open"),true,'option Escape closes only its list');
- assert.equal(await evaluate('document.activeElement.id'),'project-filter');
- await evaluate("document.getElementById('language').scrollIntoView({block:'nearest'})");await click('#language');await wait("document.activeElement?.dataset.language==='ko'");await bounds('language-menu',22,52,372,288);
- await evaluate("shellView.height=240;shellView.offsetTop=40;window.dispatchEvent(new Event('resize'))");await bounds('language-menu',22,60,372,256);
- assert.equal(await evaluate("document.getElementById('toolbar-menu').open"),true,'folded parent remains open');
- await controlAX('#language-menu [data-language=ko]','menuitemradio','checked',true,'한국어');
- await key('ArrowDown',40);assert.equal(await evaluate('document.activeElement.dataset.language'),'en');
- await key('Escape',27);await wait("!document.getElementById('language-menu').open && document.activeElement.id==='language'");
- assert.equal(await evaluate("document.getElementById('toolbar-menu').open"),true);
- await evaluate("document.getElementById('theme').scrollIntoView({block:'nearest'})");await click('#theme');await wait("document.getElementById('theme-menu').open");await bounds('theme-menu',22,60,372,256);await controlAX('#theme','button','expanded',true,'테마');
- await evaluate("document.querySelectorAll('#theme-menu .theme-card').item(document.querySelectorAll('#theme-menu .theme-card').length-1).focus()");
- assert.equal(await evaluate("(()=>{const item=document.activeElement.getBoundingClientRect(),body=document.getElementById('theme-menu').shadowRoot.querySelector('[part=body]').getBoundingClientRect();return item.top>=body.top && item.bottom<=body.bottom;})()"),true,'last theme action remains reachable');
- for(const type of ['mouseMoved','mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,x:4,y:200,...(type==='mouseMoved'?{}:{button:'left',clickCount:1})});
- await wait("!document.getElementById('theme-menu').open && document.activeElement.id==='theme'");await controlAX('#theme','button','expanded',false,'테마');
- await key('Escape',27);await wait("!document.getElementById('toolbar-menu').open");await controlAX('#toolbar-more','button','expanded',false,'더 보기');
- assert.deepEqual(await evaluate('shellCSP'),[],'shipped shell CSP');
- assert.equal(await evaluate("performance.getEntriesByType('resource').every(e=>new URL(e.name).origin===location.origin && (!e.name.includes('/static/') || e.responseStatus===200))"),true,'local shell modules without 404');
- console.log('PASS shipped shell: real menu keys/toggle, engine failure, project select, leave cancel/error, focus, CSP and local modules');
-}
 `
