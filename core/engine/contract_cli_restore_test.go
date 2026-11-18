@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,6 +19,7 @@ import (
 func TestCLIRestore(t *testing.T) {
 	t.Parallel()
 	t.Run("native exposure names", checkCLINativeExposureNames)
+	t.Run("designer resumes after draft", fixtureBubble(checkCLIDesignerResume))
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprintf("designer continuation/native=%t", native), fixtureBubble(func(t *testing.T) { checkDesignerCLIContinuation(t, native) }))
 	}
@@ -88,6 +91,92 @@ func checkDesignerCLIContinuation(t *testing.T, native bool) {
 	}
 	if continued != native {
 		t.Fatalf("continued taint=%t want=%t", continued, native)
+	}
+}
+
+type cliDesignPrompt struct {
+	resumed bool
+	text    string
+}
+
+func checkCLIDesignerResume(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	prompts := make(chan cliDesignPrompt, 4)
+	client := &codex.CLIClient{Provider: "claudecode", StartAgent: cliDesignerPeer(prompts)}
+	f.provider.set("/sonnet", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return client.Complete(ctx, req)
+	})
+	var chatID int64
+	for i, text := range []string{"write the draft", "continue after draft", "continue after compaction"} {
+		if i == 2 {
+			designOK(t, f.db.CompactDesignChat(f.ctx, chatID, `{"notes":["replacement checkpoint"]}`, nil, false, 0, f.clock.Now()))
+		}
+		chat, id, err := f.db.AddDesignTurn(f.ctx, chatID, store.DesignTurnInput{
+			Text: text, Model: `{"provider":"claudecode","model":"sonnet","effort":"high","context_tokens":166667}`,
+		}, f.clock.Now())
+		designOK(t, err)
+		f.tick()
+		finishDesigner(t, f)
+		chatID = chat
+		row := readDesignTurn(t, f, store.DesignTurn{ChatID: chatID, ID: id})
+		if row.Answer != "CLI answer" || row.Error != "" {
+			t.Fatalf("turn %d: %+v\n%s", i, row, f.log.String())
+		}
+		checkCLIDesignerPrompt(t, f, prompts, i, text)
+	}
+}
+
+func checkCLIDesignerPrompt(t *testing.T, f *fixture, prompts <-chan cliDesignPrompt, turn int, text string) {
+	prompt := awaitSignal(t, f.waitCtx, prompts)
+	if prompt.resumed != (turn == 1) || !strings.Contains(prompt.text, text) {
+		t.Fatalf("turn %d: unexpected CLI prompt: %+v", turn, prompt)
+	}
+	switch turn {
+	case 0:
+		followup := awaitSignal(t, f.waitCtx, prompts)
+		if !followup.resumed || !strings.Contains(followup.text, " save_draft]\n") || !strings.Contains(followup.text, "saved revision 1") {
+			t.Fatalf("draft follow-up did not receive the tool result on the same session: %+v", followup)
+		}
+	case 1:
+		if strings.Contains(prompt.text, "write the draft") {
+			t.Fatal("resumed turn replayed the old prompt")
+		}
+	case 2:
+		if !strings.Contains(prompt.text, "replacement checkpoint") {
+			t.Fatal("fresh turn omitted the replacement checkpoint")
+		}
+	}
+}
+
+func cliDesignerPeer(prompts chan<- cliDesignPrompt) codex.StartAgent {
+	firstLaunch := true
+	return func(_ context.Context, _ string, argv, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		produceDraft := firstLaunch
+		firstLaunch = false
+		input, send := io.Pipe()
+		receive, output := io.Pipe()
+		go func() {
+			defer input.Close()
+			defer output.Close()
+			var user struct {
+				Message struct{ Content []struct{ Text string } }
+			}
+			if err := json.NewDecoder(input).Decode(&user); err != nil {
+				return
+			}
+			text := user.Message.Content[0].Text
+			resumed := slices.Contains(argv, "--resume")
+			prompts <- cliDesignPrompt{resumed, text}
+			answer := `{"calls":[{"name":"reply","arguments":{"text":"CLI answer"}}]}`
+			if produceDraft {
+				args := map[string]any{"design": "subscription CLI draft", "goal": draftGoal("draft")}
+				answer = briefJSON(map[string]any{"calls": []map[string]any{{"name": "save_draft", "arguments": args}}})
+			}
+			enc := json.NewEncoder(output)
+			_ = enc.Encode(map[string]string{"type": "system", "subtype": "init", "session_id": "designer-session", "model": "sonnet"})
+			_ = enc.Encode(map[string]string{"type": "result", "result": answer})
+		}()
+		return send, receive, func() error { return nil }, nil
 	}
 }
 
@@ -167,12 +256,6 @@ func checkCLIRestoreEvents(t *testing.T, events []store.Event, live agent.Conver
 		t.Fatalf("ratio restored=%g live=%g want=%g", restored.CharsPerToken, live.CharsPerToken, wantRatio)
 	}
 	checkCLIRestoreItems(t, events, restored.Items)
-	// Item names are event-only metadata on function_call_output.
-	for i := range live.Items {
-		if live.Items[i].Kind == "function_call_output" {
-			live.Items[i].Name = ""
-		}
-	}
 	if !reflect.DeepEqual(restored.Items, live.Items) {
 		t.Fatalf("restored items differ from live conversation:\nrestored=%+v\nlive=%+v", restored.Items, live.Items)
 	}

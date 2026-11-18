@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -119,4 +120,34 @@ func checkChangedReads(t *testing.T) {
 	c := call("read_file", `{"path":"missing"}`)
 	out, _, _ := executeToolObserved(t.Context(), s, c, nil)
 	loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{c, {Kind: "function_call_output", CallID: c.CallID, Output: out}}), []string{"missing"})
+	t.Run("unknown tools are not re-read", checkChangedReadsRejectedTools)
+}
+
+func checkChangedReadsRejectedTools(t *testing.T) {
+	s, _ := testSpec(t)
+	s.Role = "designer"
+	s.Assistant = &Assistant{ProjectDir: s.Worktree}
+	external := t.TempDir()
+	file := filepath.Join(external, "untrusted.txt")
+	putSkillText(t, file, "untrusted but ordinary content")
+	detected := 0
+	s.Detect = func(context.Context, string) (float64, error) {
+		detected++
+		return 0, nil
+	}
+	for _, entry := range []struct{ name, path string }{{"read_file", file}, {"list_dir", external}} {
+		t.Run(entry.name, func(t *testing.T) {
+			args, err := json.Marshal(map[string]string{"path": entry.path})
+			loopEqual(t, err, nil)
+			c := call(entry.name, string(args))
+			out := codex.Item{Kind: "function_call_output", CallID: c.CallID, Output: "prior contents"}
+			detected = 0
+			loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{c, out}), []string{entry.path})
+			loopEqual(t, detected, 1)
+			out.Output = "unknown tool: " + entry.name
+			detected = 0
+			loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{c, out}), []string(nil))
+			loopEqual(t, detected, 0)
+		})
+	}
 }

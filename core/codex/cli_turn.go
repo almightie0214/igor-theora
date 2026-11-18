@@ -193,8 +193,7 @@ func cliInstructions(req Request) string {
 	}
 	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message. Available Theora tools:\n")
 	for _, tool := range req.Tools {
-		switch tool.Name {
-		case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+		if !CLIToolAllowed(tool.Name) {
 			continue
 		}
 		data, _ := json.Marshal(tool)
@@ -202,6 +201,17 @@ func cliInstructions(req Request) string {
 		text.WriteByte('\n')
 	}
 	return text.String()
+}
+
+// CLIToolAllowed reports whether CLI turns may call a Theora tool, in addition
+// to the role's usual tool permissions.
+func CLIToolAllowed(name string) bool {
+	switch name {
+	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+		return false
+	default:
+		return true
+	}
 }
 
 func cliMessage(items []Item) (string, []Image) {
@@ -292,13 +302,51 @@ func (w *cliWire) read(value any) error {
 	return nil
 }
 
+func cliEnvironment() []string {
+	// Saved sign-in chooses the account; the request chooses model and effort.
+	// Preserve login discovery and native tool settings, not inherited overrides.
+	env := os.Environ()
+	kept := env[:0]
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if cliInheritsEnv(strings.ToUpper(name)) {
+			kept = append(kept, entry)
+		}
+	}
+	return kept
+}
+
+func cliInheritsEnv(name string) bool {
+	switch name {
+	case "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_SHELL":
+		// The native command tool needs the user's shell choice and nonstandard installation paths.
+		return true
+	case "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CODE_SCRIPT_CAPS":
+		// Do not remove the user's auditing or limits on native subprocesses.
+		return true
+	case "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":
+		// Do not undo the user's opt-out of telemetry and other optional traffic.
+		return true
+	case "GEMINI_API_KEY", "GOOGLE_API_KEY", "MAX_THINKING_TOKENS":
+		// These request controls are published outside the CLI-specific namespaces.
+		return false
+	}
+	// Reserve provider namespaces, including settings introduced by newer binaries.
+	for _, prefix := range [...]string{"CLAUDE_CODE_", "ANTHROPIC_", "AGY_", "GOOGLE_APPLICATION_", "GOOGLE_CLOUD_", "GOOGLE_GENAI_", "GOOGLE_GEMINI_", "GOOGLE_VERTEX_"} {
+		if strings.HasPrefix(name, prefix) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *CLIClient) process(ctx context.Context, req Request, argv []string, turn func(*cliWire) (cliTurnResult, error)) (result cliTurnResult, err error) {
 	if c.StartAgent == nil {
 		return result, cliUnavailable(c.Provider, "missing process launcher")
 	}
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
-	input, output, stop, err := c.StartAgent(child, req.CLI.Dir, argv, os.Environ())
+	input, output, stop, err := c.StartAgent(child, req.CLI.Dir, argv, cliEnvironment())
 	if err != nil {
 		if stop != nil {
 			err = errors.Join(err, stop())

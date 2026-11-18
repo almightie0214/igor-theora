@@ -456,9 +456,9 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
-	if !l.hasTool(call.Name) {
+	if !l.responseToolAllowed(call.Name) {
 		l.denials++
-		return false, l.finishCall(call, "unknown tool: "+call.Name, batchStats{})
+		return false, l.finishCall(call, unknownTool(call.Name), batchStats{})
 	}
 	stop := l.keepCache(ctx)
 	done, out, err := l.acceptTerminal(ctx, call)
@@ -482,6 +482,12 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	}
 	return done, err
 }
+
+func (l *loop) responseToolAllowed(name string) bool {
+	return l.hasTool(name) && (!l.lastSent.Agent || codex.CLIToolAllowed(name))
+}
+
+func unknownTool(name string) string { return "unknown tool: " + name }
 
 func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 	limit := 64 << 10

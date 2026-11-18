@@ -18,6 +18,7 @@ import (
 func TestCLILoop(t *testing.T) {
 	t.Run("working directories", checkCLIDirectories)
 	t.Run("progress and submit validation", checkCLIProgress)
+	t.Run("tool execution matches selected provider", checkCLIToolExecution)
 	t.Run("measurement and cache", checkCLIMeasurement)
 	t.Run("unmeasured transition compacts", checkCLIWindow)
 	t.Run("assistant exposure", checkCLIExposure)
@@ -142,6 +143,51 @@ func checkCLIProgress(t *testing.T) {
 	if !strings.Contains(skillOutputForCLI(requests[1].Items, "submit"), "candidate not ready") {
 		t.Fatal("reconstructed request lost submit rejection")
 	}
+}
+
+func checkCLIToolExecution(t *testing.T) {
+	for _, cli := range []bool{true, false} {
+		t.Run(fmt.Sprintf("write/cli=%t", cli), func(t *testing.T) {
+			s, _ := testSpec(t)
+			turns := 0
+			s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+				turns++
+				if turns == 1 {
+					r := response(call("write_file", `{"path":"cli.txt","content":"written"}`))
+					r.Agent = cli
+					return r, nil
+				}
+				denied := skillOutputForCLI(req.Items, "write_file") == "unknown tool: write_file"
+				if denied != cli {
+					return codex.Response{}, fmt.Errorf("write_file denied=%t, CLI=%t", denied, cli)
+				}
+				r := response(roleEnd("implementer"))
+				r.Agent = cli
+				return r, nil
+			})
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Kind != "submit" || turns != 2 {
+				t.Fatalf("kind=%s turns=%d err=%v", r.Kind, turns, err)
+			}
+			body, err := os.ReadFile(filepath.Join(s.Worktree, "cli.txt"))
+			if cli && !errors.Is(err, os.ErrNotExist) || !cli && (err != nil || string(body) != "written") {
+				t.Fatalf("unexpected worktree state: %q, %v", body, err)
+			}
+		})
+	}
+	t.Run("review", func(t *testing.T) {
+		s, p := testSpec(t, cliResponse(call("diff", `{}`), call("read_file", `{"path":"subject.txt"}`)), cliResponse(roleEnd("reviewer")))
+		s.Role, s.BaseCommit, s.CandidateCommit = "reviewer", "base", "candidate"
+		s.executor = &scriptedExecutor{git: func(_ []string) (string, error) { return "candidate patch", nil }}
+		putSkillText(t, filepath.Join(s.Worktree, "subject.txt"), "Theora worktree copy")
+		r, err := Run(t.Context(), s)
+		if err != nil || r.Kind != "submit_review" || len(p.requests) != 2 {
+			t.Fatalf("kind=%s turns=%d err=%v", r.Kind, len(p.requests), err)
+		}
+		items := p.requests[1].Items
+		loopEqual(t, skillOutputForCLI(items, "read_file"), "unknown tool: read_file")
+		loopEqual(t, skillOutputForCLI(items, "diff"), "candidate patch")
+	})
 }
 
 func assertCLIProgressEvents(t *testing.T, events []EventRecord, long string) {
@@ -290,8 +336,12 @@ func checkCLIWindow(t *testing.T) {
 		t.Run(fmt.Sprintf("agent=%t", agent), func(t *testing.T) {
 			s, _ := testSpec(t)
 			s.TempDir, s.CLIDir = filepath.Join(t.TempDir(), "run"), t.TempDir()
-			s.executor = snapshotExecutor()
-			if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(strings.Repeat("x", 30000)), 0600); err != nil {
+			large := strings.Repeat("x", 30000)
+			s.executor = cliWindowExecutor(large)
+			if agent {
+				s.Role, s.BaseCommit, s.CandidateCommit = "reviewer", "base", "candidate"
+			}
+			if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(large), 0600); err != nil {
 				t.Fatal(err)
 			}
 			events := cliEvents(&s)
@@ -319,18 +369,12 @@ func checkCLIWindow(t *testing.T) {
 					if agent && (!refused || !checkpointMessage(req.Items[1])) {
 						return codex.Response{}, errors.New("window transition did not compact")
 					}
-					return response(roleEnd("implementer")), nil
+					return response(roleEnd(s.Role)), nil
 				}
-				r := cliResponse(call("read_file", `{"path":"large"}`))
-				r.Items[0].CallID = fmt.Sprint(normal)
-				r.Agent = agent
-				if !agent {
-					r.Usage.Input = requestChars(req) / 4
-				}
-				return r, nil
+				return cliWindowResponse(req, normal, agent), nil
 			})
 			r, err := Run(t.Context(), s)
-			if err != nil || r.Kind != "submit" {
+			if err != nil || r.Kind != roleEnd(s.Role).Name {
 				t.Fatalf("normal=%d deltas=%d err=%v", normal, deltas, err)
 			}
 			loopEqual(t, refused, agent)
@@ -339,14 +383,64 @@ func checkCLIWindow(t *testing.T) {
 				loopEqual(t, r.Conversation.CharsPerToken >= 4, true)
 			}
 			if agent {
-				for _, e := range *events {
-					if note := compactionNote([]byte(e.Payload)); note != nil && (note["chars_per_token"] != float64(1) || note["input_before"] != float64(0)) {
-						t.Fatalf("Agent measurement leaked: %v", note)
-					}
-				}
+				checkCLIWindowCheckpoint(t, *events)
 			}
 		})
 	}
+}
+
+func cliWindowResponse(req codex.Request, turn int, agent bool) codex.Response {
+	if !agent {
+		item := call("read_file", `{"path":"large"}`)
+		item.CallID = fmt.Sprint(turn)
+		r := response(item)
+		r.Usage.Input = requestChars(req) / 4
+		return r
+	}
+	item := call("diff", `{}`)
+	item.CallID = fmt.Sprint(turn)
+	r := cliResponse(item)
+	if turn == 1 {
+		// A rejected call must not turn the next checkpoint into a failed run.
+		r.Items = append(r.Items, call("run", `{"argv":["fixture"]}`))
+	}
+	return r
+}
+
+func checkCLIWindowCheckpoint(t *testing.T, events []EventRecord) {
+	t.Helper()
+	for _, e := range events {
+		note := compactionNote([]byte(e.Payload))
+		if note == nil {
+			continue
+		}
+		if note["chars_per_token"] != float64(1) || note["input_before"] != float64(0) {
+			t.Fatalf("Agent measurement leaked: %v", note)
+		}
+		raw, err := json.Marshal(note["checkpoint"])
+		loopEqual(t, err, nil)
+		var cp checkpoint
+		loopEqual(t, json.Unmarshal(raw, &cp), nil)
+		loopEqual(t, len(cp.Commands), 0)
+		for _, out := range cp.RetiredOutputs {
+			if out.CallID == "run" {
+				return
+			}
+		}
+	}
+	t.Fatal("checkpoint did not remove the rejected invocation")
+}
+
+func cliWindowExecutor(patch string) *scriptedExecutor {
+	e := snapshotExecutor()
+	snapshot := e.git
+	e.git = func(argv []string) (string, error) {
+		if argv[0] == "--literal-pathspecs" {
+			return patch, nil
+		}
+		return snapshot(argv)
+	}
+	return e
 }
 
 func checkCLIExposure(t *testing.T) {

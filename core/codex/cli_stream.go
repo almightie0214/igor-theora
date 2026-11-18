@@ -35,22 +35,10 @@ func claudeTurn(ctx context.Context, client *CLIClient, req Request, session cli
 		argv = append(argv, "--resume", session.id)
 	}
 	return client.process(ctx, req, argv, func(wire *cliWire) (cliTurnResult, error) {
-		// Even a broken stdin needs stdout collection: only EOF before init proves a safe resume retry.
-		sendErr := wire.encoder.Encode(claudeUser(req.Items))
-		state := claudeCLIState{req: req, seen: make(map[string]string)}
-		for {
-			var line claudeCLILine
-			if err := wire.read(&line); err != nil {
-				if failure := state.turnFailure(); failure != nil {
-					return cliTurnResult{response: state.response}, errors.Join(failure, err)
-				}
-				return cliTurnResult{response: state.response, retry: session.id != "" && !state.initialized && errors.Is(err, io.EOF)}, errors.Join(err, sendErr)
-			}
-			done, err := state.apply(wire, line)
-			if done || err != nil {
-				return cliTurnResult{response: state.response, session: state.session}, errors.Join(err, sendErr)
-			}
-		}
+		state := claudeCLIState{req: req, seen: make(map[string]string), usageIDs: make(map[string]bool)}
+		exitedBeforeInit, err := state.readTurn(wire)
+		state.response.Usage = state.turnUsage()
+		return cliTurnResult{response: state.response, session: state.session, retry: session.id != "" && exitedBeforeInit}, err
 	})
 }
 
@@ -74,23 +62,26 @@ type claudeCLIBlock struct {
 }
 
 type claudeCLILine struct {
-	Type      string   `json:"type"`
-	Subtype   string   `json:"subtype"`
-	SessionID string   `json:"session_id"`
-	Model     string   `json:"model"`
-	Error     string   `json:"error"`
-	Result    string   `json:"result"`
-	IsError   bool     `json:"is_error"`
-	Errors    []string `json:"errors"`
-	RequestID string   `json:"request_id"`
-	Request   struct {
+	Type            string   `json:"type"`
+	Subtype         string   `json:"subtype"`
+	SessionID       string   `json:"session_id"`
+	Model           string   `json:"model"`
+	Error           string   `json:"error"`
+	Result          string   `json:"result"`
+	IsError         bool     `json:"is_error"`
+	Errors          []string `json:"errors"`
+	RequestID       string   `json:"request_id"`
+	ParentToolUseID string   `json:"parent_tool_use_id"`
+	Request         struct {
 		Subtype string          `json:"subtype"`
 		Input   json.RawMessage `json:"input"`
 	} `json:"request"`
 	Message struct {
+		ID      string           `json:"id"`
 		Content []claudeCLIBlock `json:"content"`
+		Usage   *claudeCLICounts `json:"usage"`
 	} `json:"message"`
-	Usage json.RawMessage `json:"usage"`
+	Usage *claudeCLICounts `json:"usage"`
 	Rate  struct {
 		Status  string `json:"status"`
 		Windows map[string]struct {
@@ -101,19 +92,39 @@ type claudeCLILine struct {
 }
 
 type claudeCLIState struct {
-	req         Request
-	response    Response
-	initialized bool
-	session     string
-	seen        map[string]string
-	failure     error
+	req        Request
+	response   Response
+	session    string
+	seen       map[string]string
+	failure    error
+	usageIDs   map[string]bool
+	stepUsage  Usage
+	finalUsage *claudeCLICounts
+}
+
+func (s *claudeCLIState) readTurn(wire *cliWire) (exitedBeforeInit bool, err error) {
+	// Collect stdout even on a broken stdin. Retry only on EOF without any
+	// protocol lines: later work or charges may be visible even without init.
+	sendErr := wire.encoder.Encode(claudeUser(s.req.Items))
+	observed := false
+	for {
+		var line claudeCLILine
+		if err := wire.read(&line); err != nil {
+			return !observed && errors.Is(err, io.EOF), errors.Join(s.turnFailure(), err, sendErr)
+		}
+		observed = true
+		done, err := s.apply(wire, line)
+		if done || err != nil {
+			return false, errors.Join(err, sendErr)
+		}
+	}
 }
 
 func (s *claudeCLIState) apply(wire *cliWire, line claudeCLILine) (bool, error) {
 	switch line.Type {
 	case "system":
 		if line.Subtype == "init" {
-			s.initialized, s.session = true, line.SessionID
+			s.session = line.SessionID
 			s.response.recordServed(line.Model)
 		}
 	case "control_request":
@@ -125,6 +136,7 @@ func (s *claudeCLIState) apply(wire *cliWire, line claudeCLILine) (bool, error) 
 			"response": map[string]any{"behavior": "allow", "updatedInput": line.Request.Input}}}
 		return false, wire.encoder.Encode(reply)
 	case "assistant", "user":
+		s.recordStepUsage(line)
 		if line.Error != "" {
 			s.response.ErrorCode = line.Error
 			s.failure = claudeCLIError(line.Error, line.Error)
@@ -133,11 +145,7 @@ func (s *claudeCLIState) apply(wire *cliWire, line claudeCLILine) (bool, error) 
 	case "rate_limit_event":
 		s.rateLimit(line)
 	case "result":
-		usage, err := claudeCLIUsage(line.Usage)
-		if err != nil {
-			return true, err
-		}
-		s.response.Usage = usage
+		s.finalUsage = line.Usage
 		s.response.Items = cliAnswer(line.Result, s.req.OutputSchema)
 		if failure := s.turnFailure(); failure != nil {
 			if line.Result != "" {
@@ -228,23 +236,50 @@ func claudeCLIError(code, detail string) error {
 	return cliUnavailable("claudecode", code+": "+detail)
 }
 
-func claudeCLIUsage(raw json.RawMessage) (Usage, error) {
-	var counts struct {
-		Input    *int `json:"input_tokens"`
-		Read     *int `json:"cache_read_input_tokens"`
-		Creation *int `json:"cache_creation_input_tokens"`
-		Output   *int `json:"output_tokens"`
-		Cache    struct {
-			Five *int `json:"ephemeral_5m_input_tokens"`
-			Hour *int `json:"ephemeral_1h_input_tokens"`
-		} `json:"cache_creation"`
+func (s *claudeCLIState) recordStepUsage(line claudeCLILine) {
+	msg := line.Message
+	// Match result.usage's main-loop scope and count each message once, not each block.
+	if line.Type != "assistant" || line.ParentToolUseID != "" || msg.Usage == nil || msg.ID == "" || s.usageIDs[msg.ID] {
+		return
 	}
-	if len(raw) == 0 {
-		return Usage{}, nil
+	step := msg.Usage.normalized()
+	// Claude reports a placeholder output count on assistant messages; only result.usage settles it.
+	step.Output, step.Known.Output = 0, false
+	total := &s.stepUsage
+	if len(s.usageIDs) == 0 {
+		*total = step
+	} else {
+		total.Input += step.Input
+		total.CachedInput += step.CachedInput
+		total.CacheWrite5m += step.CacheWrite5m
+		total.CacheWrite1h += step.CacheWrite1h
+		total.Known.Input = total.Known.Input && step.Known.Input
+		total.Known.CachedInput = total.Known.CachedInput && step.Known.CachedInput
+		total.Known.CacheWrite5m = total.Known.CacheWrite5m && step.Known.CacheWrite5m
+		total.Known.CacheWrite1h = total.Known.CacheWrite1h && step.Known.CacheWrite1h
 	}
-	if err := json.Unmarshal(raw, &counts); err != nil {
-		return Usage{}, err
+	s.usageIDs[msg.ID] = true
+}
+
+func (s *claudeCLIState) turnUsage() Usage {
+	if s.finalUsage != nil {
+		return s.finalUsage.normalized()
 	}
+	return s.stepUsage
+}
+
+type claudeCLICounts struct {
+	Input    *int `json:"input_tokens"`
+	Read     *int `json:"cache_read_input_tokens"`
+	Creation *int `json:"cache_creation_input_tokens"`
+	Output   *int `json:"output_tokens"`
+	Cache    struct {
+		Five *int `json:"ephemeral_5m_input_tokens"`
+		Hour *int `json:"ephemeral_1h_input_tokens"`
+	} `json:"cache_creation"`
+}
+
+func (counts claudeCLICounts) normalized() Usage {
 	var usage Usage
 	usage.observe(counts.Input, counts.Output, counts.Read)
 	if counts.Cache.Five != nil {
@@ -263,5 +298,5 @@ func claudeCLIUsage(raw json.RawMessage) (Usage, error) {
 		usage.Input += *total
 	}
 	usage.Known.Input = usage.Known.Input && usage.Known.CachedInput && total != nil
-	return usage, nil
+	return usage
 }
