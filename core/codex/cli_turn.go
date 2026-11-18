@@ -361,13 +361,32 @@ func cliEarlierFenceClose(body string) bool {
 
 func cliAnswerFollows(text string) bool {
 	text = strings.TrimLeftFunc(text, unicode.IsSpace)
-	if _, _, opens := cliFenceOpen(text); opens {
+	if cliJSONFence(text) {
 		return true
 	}
-	// A JSON prefix can belong to an inline expression, not an answer.
-	// Use the same whole-sequence parser as final-answer selection.
-	_, parsed := cliJSONAnswers(text)
-	return parsed
+	part, tail := cliAnswerPart(text)
+	if part == "" {
+		return false
+	}
+	tail = strings.TrimLeft(tail, " \t\r")
+	if tail == "" || strings.HasPrefix(tail, "\n") {
+		return true
+	}
+	if cliJSONFence(tail) {
+		return true
+	}
+	line, _, _ := strings.Cut(tail, "\n")
+	if at := strings.Index(line, cliFence); at >= 0 && !cliJSONFence(tail[at:]) {
+		return false // A paired inline expression, not a following answer.
+	}
+	// Only the next fragment's lexical start matters here, not its validity:
+	// a malformed later JSON value cannot erase this earlier boundary.
+	return strings.ContainsRune("{[\"-0123456789tfn", rune(tail[0]))
+}
+
+func cliJSONFence(text string) bool {
+	lang, _, opens := cliFenceOpen(text)
+	return opens && (lang == "" || lang == "json")
 }
 
 func cliUnavailable(provider, detail string) error {
