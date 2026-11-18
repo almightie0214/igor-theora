@@ -190,7 +190,6 @@ type CommandResult struct {
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
 	regression                       regressionOutcome
-	goJSON                           bool
 }
 
 type regressionOutcome uint8
@@ -367,9 +366,6 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, env
-	if args, ok := goTestArgs(argv); ok {
-		result.goJSON = requestsGoJSON(args, goJSONEnvironment(cmd.Env))
-	}
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
