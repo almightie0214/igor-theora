@@ -340,77 +340,72 @@ func cliUnfenceMessage(text string) string {
 func cliEarlierFenceClose(body string) bool {
 	remaining := body
 	for line := range strings.Lines(body) {
-		at := remaining
 		remaining = remaining[len(line):]
-		marker := strings.TrimLeft(line, " ")
-		if len(line)-len(marker) >= 4 {
+		content := strings.TrimLeft(line, " ")
+		if len(line)-len(content) >= 4 {
 			continue // An indented code example is part of the prose.
 		}
-		lineTail, found := strings.CutPrefix(marker, cliFence)
-		if !found {
-			continue
-		}
-		// Lines locate markers; the next answer may span several lines.
-		after := at[len(line)-len(lineTail):]
-		if after != "" && (strings.TrimSpace(lineTail) == "" || cliAnswerFollows(after)) {
+		if cliLineFenceBoundary(content, remaining != "") {
 			return true
 		}
 	}
 	return false
 }
 
-func cliAnswerFollows(text string) bool {
-	text = strings.TrimLeftFunc(text, unicode.IsSpace)
-	for {
-		if cliJSONFence(text) {
+// Display boundaries depend on fence syntax, not on inline contents being JSON.
+func cliLineFenceBoundary(line string, more bool) bool {
+	for rest := line; rest != ""; {
+		at, found := cliNextFence(rest)
+		if !found {
+			return false
+		}
+		marker := rest[at:]
+		lang, _, opens := cliFenceOpen(marker)
+		if opens && (lang == "" || lang == "json") {
+			return more
+		}
+		tail := marker[len(cliFence):]
+		end, closed := cliNextFence(tail)
+		if !closed {
+			return rest == line && at == 0 && more
+		}
+		closing := tail[end:]
+		lang, _, opens = cliFenceOpen(closing)
+		// An explicit answer opener takes precedence over an inline closing
+		// marker. A bare marker closes this pair and is not counted twice.
+		if opens && lang == "json" {
 			return true
 		}
-		part, tail := cliAnswerPart(text)
-		if part == "" {
-			// Display boundaries do not require valid JSON between fences.
-			// Only a paired inline expression can keep this marker in the prose.
-			return !cliInlineFenceClose(text)
-		}
-		// Consume whole JSON values before checking inline backticks, including
-		// backticks inside strings in any of the following values.
-		text = strings.TrimLeftFunc(tail, func(r rune) bool { return r != '\n' && unicode.IsSpace(r) })
-		if text == "" || strings.HasPrefix(text, "\n") {
-			return true
-		}
+		rest = closing[len(cliFence):]
 	}
+	return false
 }
 
-// Ignore JSON string contents even when the surrounding value is malformed.
-func cliInlineFenceClose(text string) bool {
-	paired := false
-	for text != "" && text[0] != '\n' {
-		if text[0] == '"' {
-			part, tail := cliAnswerPart(text)
-			if part == "" {
-				return false
+// Quoted contents cannot contribute fence markers. Prose and native command
+// examples need not use valid JSON escapes, so only lexical quoting matters.
+func cliNextFence(text string) (int, bool) {
+	quoted, escaped := false, false
+	for at, r := range text {
+		if quoted {
+			switch {
+			case escaped:
+				escaped = false
+			case r == '\\':
+				escaped = true
+			case r == '"':
+				quoted = false
 			}
-			text = tail
 			continue
 		}
-		if strings.HasPrefix(text, cliFence) {
-			lang, _, opens := cliFenceOpen(text)
-			// A bare marker can close the initial inline span at end of line.
-			// After that span, an independent answer opener takes precedence.
-			if opens && (lang == "json" || (paired && lang == "")) {
-				return false
-			}
-			paired = true
-			text = text[len(cliFence):]
+		if r == '"' {
+			quoted = true
 			continue
 		}
-		text = text[1:]
+		if strings.HasPrefix(text[at:], cliFence) {
+			return at, true
+		}
 	}
-	return paired
-}
-
-func cliJSONFence(text string) bool {
-	lang, _, opens := cliFenceOpen(text)
-	return opens && (lang == "" || lang == "json")
+	return 0, false
 }
 
 func cliUnavailable(provider, detail string) error {
