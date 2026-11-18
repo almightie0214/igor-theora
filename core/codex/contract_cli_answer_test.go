@@ -16,6 +16,7 @@ func checkCLIAnswer(t *testing.T) {
 		{"single fenced text", "```\nplain answer with ``` inline\n```", "plain answer with ``` inline"},
 		{"single fence with indented example", "```\n예시:\n    ```go\n    func f() {}\n    ```\n```", "예시:\n    ```go\n    func f() {}\n    ```"},
 		{"single fence with inline code on a new line", "```\n예시:\n```go test```를 실행한다.\n```", "예시:\n```go test```를 실행한다."},
+		{"single fence with inline code ending the line", "```\n예시:\n```go test```\n```", "예시:\n```go test```"},
 		{"single fence with inline JSON example", "```\n예시:\n```{}```는 빈 객체다.\n```", "예시:\n```{}```는 빈 객체다."},
 		{"single fence with inline expression", "```\n예시:\n```1 + 2```를 계산한다.\n```", "예시:\n```1 + 2```를 계산한다."},
 		{"single fence with inline subtraction", "```\n예시:\n```1 - 2```를 계산한다.\n```", "예시:\n```1 - 2```를 계산한다."},
@@ -31,6 +32,11 @@ func checkCLIAnswer(t *testing.T) {
 		{"JSON string fence inside invalid middle object", "```\nWaiting.\n```{}{\"x\":\"```\",\"y\":}\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}{\"x\":\"```\",\"y\":}\n```json\n{\"summary\":}\n```"},
 		{"nested JSON string fence before invalid final answer", "```\nWaiting.\n```{}[\"```\"]{\"text\":\"```\"}\n```json\n{\"summary\":}\n```", "```\nWaiting.\n```{}[\"```\"]{\"text\":\"```\"}\n```json\n{\"summary\":}\n```"},
 		{"invalid glued final answer after enclosed prose", "```\nWaiting.\n```{\n}```json\n{\"summary\":}\n```", "```\nWaiting.\n```{\n}```json\n{\"summary\":}\n```"},
+		{"invalid value directly after enclosed prose", "```\nWaiting.\n```{\"x\":}\n```json\n{}\n```", "```\nWaiting.\n```{\"x\":}\n```json\n{}\n```"},
+		{"inline code before independent bare fence", "```\nWaiting.\n```실행 중: ```go test```.```\n{}\n```", "```\nWaiting.\n```실행 중: ```go test```.```\n{}\n```"},
+		{"inline code before independent invalid JSON fence", "```\nWaiting.\n```실행 중: ```go test```.```json\n{\"x\":}\n```", "```\nWaiting.\n```실행 중: ```go test```.```json\n{\"x\":}\n```"},
+		{"inline code between independent fences", "```\nWaiting.\n```실행 중: ```go test```.```json\n{}\n```", "```\nWaiting.\n```실행 중: ```go test```.```json\n{}\n```"},
+		{"plain text directly after enclosed prose", "```\nWaiting.\n```still waiting\n```json\n{}\n```", "```\nWaiting.\n```still waiting\n```json\n{}\n```"},
 		{"invalid same-line middle answer", "```\nWaiting.\n```{}{\"x\":}\n```json\n{}\n```", "```\nWaiting.\n```{}{\"x\":}\n```json\n{}\n```"},
 		{"invalid same-line middle answer glued to fence", "```\nWaiting.\n```{}{\"x\":}```json\n{}\n```", "```\nWaiting.\n```{}{\"x\":}```json\n{}\n```"},
 	} {
@@ -57,6 +63,8 @@ func checkCLIAnswer(t *testing.T) {
 		"```\nWaiting.\n```{}\n```json\n{\"calls\":}\n```",
 		"```\nWaiting.\n```{}\"```\"\n```json\n{\"calls\":}\n```",
 		"```\nWaiting.\n```1```json\n{\"calls\":}\n```",
+		"```\nWaiting.\n```{\"x\":}\n```json\n{\"calls\":[{\"name\":\"reply\",\"arguments\":{}}]}\n```",
+		"```\nWaiting.\n```실행 중: ```go test```.```json\n{\"calls\":[{\"name\":\"reply\",\"arguments\":{}}]}\n```",
 	} {
 		fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}
 		client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}

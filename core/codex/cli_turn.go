@@ -361,16 +361,16 @@ func cliEarlierFenceClose(body string) bool {
 
 func cliAnswerFollows(text string) bool {
 	text = strings.TrimLeftFunc(text, unicode.IsSpace)
-	consumed := false
 	for {
 		if cliJSONFence(text) {
 			return true
 		}
 		part, tail := cliAnswerPart(text)
 		if part == "" {
-			break
+			// Display boundaries do not require valid JSON between fences.
+			// Only a paired inline expression can keep this marker in the prose.
+			return !cliInlineFenceClose(text)
 		}
-		consumed = true
 		// Consume whole JSON values before checking inline backticks, including
 		// backticks inside strings in any of the following values.
 		text = strings.TrimLeftFunc(tail, func(r rune) bool { return r != '\n' && unicode.IsSpace(r) })
@@ -378,19 +378,11 @@ func cliAnswerFollows(text string) bool {
 			return true
 		}
 	}
-	if !consumed {
-		return false
-	}
-	if cliInlineFenceClose(text) {
-		return false // A paired inline expression, not a following answer.
-	}
-	// Only the next fragment's lexical start matters here, not its validity:
-	// a malformed later JSON value cannot erase this earlier boundary.
-	return strings.ContainsRune("{[\"-0123456789tfn", rune(text[0]))
 }
 
 // Ignore JSON string contents even when the surrounding value is malformed.
 func cliInlineFenceClose(text string) bool {
+	paired := false
 	for text != "" && text[0] != '\n' {
 		if text[0] == '"' {
 			part, tail := cliAnswerPart(text)
@@ -401,11 +393,19 @@ func cliInlineFenceClose(text string) bool {
 			continue
 		}
 		if strings.HasPrefix(text, cliFence) {
-			return !cliJSONFence(text)
+			lang, _, opens := cliFenceOpen(text)
+			// A bare marker can close the initial inline span at end of line.
+			// After that span, an independent answer opener takes precedence.
+			if opens && (lang == "json" || (paired && lang == "")) {
+				return false
+			}
+			paired = true
+			text = text[len(cliFence):]
+			continue
 		}
 		text = text[1:]
 	}
-	return false
+	return paired
 }
 
 func cliJSONFence(text string) bool {
