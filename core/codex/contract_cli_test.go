@@ -303,18 +303,36 @@ func checkCLIImage(t *testing.T, launch *cliLaunch) {
 }
 
 func checkCLIChildEnvironment(t *testing.T) {
-	overrides := map[string]string{
-		"AGY_ADC_AUTH": "true", "GOOGLE_CLOUD_QUOTA_PROJECT": "other-project", "GOOGLE_CLOUD_LOCATION": "us",
-		"GOOGLE_API_KEY": "fixture", "GEMINI_API_KEY": "fixture", "GOOGLE_GENAI_USE_VERTEXAI": "true", "GOOGLE_APPLICATION_CREDENTIALS": "fixture-path",
-		"ANTHROPIC_API_KEY": "fixture", "ANTHROPIC_AUTH_TOKEN": "fixture", "ANTHROPIC_BASE_URL": "https://fixture.invalid", "ANTHROPIC_CUSTOM_HEADERS": "header: fixture",
-		"CLAUDE_CODE_OAUTH_TOKEN": "fixture", "claude_code_api_key_file_descriptor": "3", "CLAUDE_CODE_USE_BEDROCK": "true", "CLAUDE_CODE_USE_VERTEX": "true", "CLAUDE_CODE_USE_FOUNDRY": "true",
-		"ANTHROPIC_DEFAULT_HAIKU_MODEL": "other-model", "CLAUDE_CODE_EFFORT_LEVEL": "low", "CLAUDE_CODE_EXTRA_BODY": `{"output_config":{"effort":"low"}}`,
-		"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1", "CLAUDE_CODE_DISABLE_THINKING": "1", "MAX_THINKING_TOKENS": "0",
-	}
+	t.Run("bareMode", func(t *testing.T) {
+		checkCLIChildLaunches(t, map[string]string{"CLAUDE_CODE_SIMPLE": "1"})
+	})
+	t.Run("noPromptHistory", func(t *testing.T) {
+		checkCLIChildLaunches(t, map[string]string{"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"})
+	})
+	t.Run("settingFamilies", func(t *testing.T) {
+		checkCLIChildLaunches(t, map[string]string{
+			"AGY_ADC_AUTH": "true", "GOOGLE_CLOUD_QUOTA_PROJECT": "other-project", "GOOGLE_CLOUD_LOCATION": "us",
+			"GOOGLE_API_KEY": "fixture", "GEMINI_API_KEY": "fixture", "GOOGLE_GENAI_USE_VERTEXAI": "true", "GOOGLE_APPLICATION_CREDENTIALS": "fixture-path",
+			"ANTHROPIC_API_KEY": "fixture", "ANTHROPIC_AUTH_TOKEN": "fixture", "ANTHROPIC_BASE_URL": "https://fixture.invalid", "ANTHROPIC_CUSTOM_HEADERS": "header: fixture",
+			"CLAUDE_CODE_OAUTH_TOKEN": "fixture", "claude_code_api_key_file_descriptor": "3", "CLAUDE_CODE_USE_BEDROCK": "true", "CLAUDE_CODE_USE_VERTEX": "true", "CLAUDE_CODE_USE_FOUNDRY": "true",
+			"ANTHROPIC_DEFAULT_HAIKU_MODEL": "other-model", "CLAUDE_CODE_EFFORT_LEVEL": "low", "CLAUDE_CODE_EXTRA_BODY": `{"output_config":{"effort":"low"}}`,
+			"MAX_THINKING_TOKENS":             "0",
+			"claude_code_fixture_new_setting": "1", "ANTHROPIC_FIXTURE_NEW_SETTING": "1",
+			"AGY_FIXTURE_NEW_SETTING": "1", "GOOGLE_CLOUD_FIXTURE_NEW_SETTING": "1",
+		})
+	})
+}
+
+func checkCLIChildLaunches(t *testing.T, overrides map[string]string) {
+	t.Helper()
 	for name, value := range overrides {
 		t.Setenv(name, value)
 	}
-	preserved := []string{"PATH", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "THEORA_CLI_TEST_UNRELATED"}
+	preserved := []string{
+		"PATH", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "THEORA_CLI_TEST_UNRELATED",
+		"CLAUDE_CODE_USE_POWERSHELL_TOOL", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_SHELL",
+		"CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CODE_SCRIPT_CAPS", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+	}
 	for _, name := range preserved {
 		t.Setenv(name, "preserved=value")
 	}

@@ -309,33 +309,35 @@ func cliEnvironment() []string {
 	kept := env[:0]
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
-		if !cliLaunchOverride(strings.ToUpper(name)) {
+		if cliInheritsEnv(strings.ToUpper(name)) {
 			kept = append(kept, entry)
 		}
 	}
 	return kept
 }
 
-func cliLaunchOverride(name string) bool {
+func cliInheritsEnv(name string) bool {
 	switch name {
-	case "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
-		"GOOGLE_CLOUD_QUOTA_PROJECT", "GOOGLE_CLOUD_LOCATION":
+	case "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_SHELL":
+		// The native command tool needs the user's shell choice and nonstandard installation paths.
 		return true
-	case "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
-		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD":
+	case "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "CLAUDE_CODE_SCRIPT_CAPS":
+		// Do not remove the user's auditing or limits on native subprocesses.
 		return true
-	case "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXTRA_BODY", "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT",
-		"CLAUDE_CODE_DISABLE_THINKING", "MAX_THINKING_TOKENS":
+	case "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":
+		// Do not undo the user's opt-out of telemetry and other optional traffic.
 		return true
+	case "GEMINI_API_KEY", "GOOGLE_API_KEY", "MAX_THINKING_TOKENS":
+		// These request controls are published outside the CLI-specific namespaces.
+		return false
 	}
-	// Include ADC selection with implicit credentials, and endpoint/model-alias families.
-	for _, prefix := range [...]string{"AGY_ADC_", "GOOGLE_GENAI_", "GOOGLE_GEMINI_", "GOOGLE_VERTEX_", "ANTHROPIC_"} {
+	// Reserve provider namespaces, including settings introduced by newer binaries.
+	for _, prefix := range [...]string{"CLAUDE_CODE_", "ANTHROPIC_", "AGY_", "GOOGLE_APPLICATION_", "GOOGLE_CLOUD_", "GOOGLE_GENAI_", "GOOGLE_GEMINI_", "GOOGLE_VERTEX_"} {
 		if strings.HasPrefix(name, prefix) {
-			return true
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func (c *CLIClient) process(ctx context.Context, req Request, argv []string, turn func(*cliWire) (cliTurnResult, error)) (result cliTurnResult, err error) {
