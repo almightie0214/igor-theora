@@ -372,8 +372,12 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 	return []byte(result.Stdout), truncated, err
 }
 
-// Network commands may need credentials in Git for Windows' system gitconfig.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
+	return r.executeGit(ctx, dir, input, env, nil, limit, args...)
+}
+
+// An explicit stdout writer receives command data without affecting diagnostics.
+func (r *Repo) executeGit(ctx context.Context, dir string, input io.Reader, env []string, stdout io.Writer, limit int, args ...string) (CommandResult, bool, error) {
 	i := gitSubcommand(args)
 	if i == len(args) || (strings.HasPrefix(args[i], "-") && args[i] != "--version") {
 		return CommandResult{ExitCode: -1}, false, errors.New("git requires a subcommand, not global options")
@@ -400,8 +404,9 @@ func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, 
 	defer os.Remove(hooks)
 	cmd := exec.CommandContext(ctx, r.executable, gitArguments(dir, hooks, args, class)...)
 	cmd.WaitDelay = 5 * time.Second
+	// Network commands may need credentials in Git for Windows' system gitconfig.
 	cmd.Env = gitEnvironment(env, class == gitNetwork)
-	cmd.Stdin = input
+	cmd.Stdin, cmd.Stdout = input, stdout
 	return runCommand(ctx, cmd, limit, operation)
 }
 

@@ -33,11 +33,11 @@ func WorktreeFiles(ctx context.Context, root string) ([]string, error) {
 	if strings.TrimSpace(string(inside)) != "true" {
 		return nil, errors.New("root must be in a Git worktree")
 	}
-	out, err := r.run(ctx, root, nil, nil, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	if err != nil {
+	var out bytes.Buffer
+	if _, _, err := r.executeGit(ctx, root, nil, nil, &out, outputLimit/2, "ls-files", "-z", "--cached", "--others", "--exclude-standard"); err != nil {
 		return nil, err
 	}
-	names := nulNames(out)
+	names := nulNames(out.Bytes())
 	slices.Sort(names)
 	files := names[:0]
 	for _, name := range slices.Compact(names) {

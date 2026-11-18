@@ -17,7 +17,10 @@ type CommandResult struct {
 func runCommand(ctx context.Context, cmd *exec.Cmd, limit int, operation string) (CommandResult, bool, error) {
 	result := CommandResult{Argv: append([]string(nil), cmd.Args...), ExitCode: -1}
 	out, diag := &commandOutput{limit: limit}, &commandOutput{limit: limit}
-	cmd.Stdout, cmd.Stderr = out, diag
+	if cmd.Stdout == nil {
+		cmd.Stdout = out
+	}
+	cmd.Stderr = diag
 	err := cmd.Run()
 	result.Stdout, result.Stderr = out.data.String(), diag.data.String()
 	if cmd.ProcessState != nil {

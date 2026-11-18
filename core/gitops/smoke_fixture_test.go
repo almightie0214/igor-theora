@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +18,7 @@ func checkWorktreeFiles(t *testing.T) {
 	t.Run("selection", checkWorktreeFileSelection)
 	t.Run("linked and subdirectory", checkWorktreeFilesLinked)
 	t.Run("no worktree", checkWorktreeFilesWithoutWorktree)
+	t.Run("large list", checkWorktreeFilesLargeList)
 }
 
 func checkWorktreeFileSelection(t *testing.T) {
@@ -88,6 +90,31 @@ func checkWorktreeFilesWithoutWorktree(t *testing.T) {
 	gitTest(t, dir, "init", "--bare")
 	if got, err := WorktreeFiles(ctx, dir); err == nil {
 		t.Fatalf("bare repository accepted: %q", got)
+	}
+}
+
+func checkWorktreeFilesLargeList(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitTest(t, root, "init", "--template=")
+	suffix := strings.Repeat("x", 110) + ".txt"
+	// These 4,600 paths produce more than 512 KiB of NUL-delimited output.
+	want := make([]string, 4600)
+	for i := range want {
+		want[i] = fmt.Sprintf("%04d-%s", i, suffix)
+		put(t, root, want[i], "")
+	}
+	got, err := WorktreeFiles(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("listed %d files, want %d", len(got), len(want))
+	}
+	for i, name := range got {
+		if name != want[i] {
+			t.Fatalf("path %d = %q, want %q", i, name, want[i])
+		}
 	}
 }
 
