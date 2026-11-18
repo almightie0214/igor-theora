@@ -60,7 +60,7 @@ agy는 사용자 메시지 하나에서 앞 192,000바이트만 모델에 넘기
 
 ### system prompt
 
-`cliInstructions`는 `Request.Instructions` 뒤에 고정 안내와 별칭(`{tmp}`·`{assets}`·`{tools}`)의 실제 경로, Theora 도구 schema를 붙인다. 안내는 Theora 계약의 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run` 대신 바이너리 도구를 쓰라고 하고, 나머지 Theora 도구는 turn을 끝내는 답으로 부르라고 한다: `{"calls":[{"name":…,"arguments":{…}}]}`. `CLIToolAllowed`가 일곱 개 대체 도구와 `delegate`를 도구 목록에서 뺀다. `OutputSchema`가 있는 요청(compaction checkpoint)은 그 schema의 JSON 하나로 답하라는 안내로 바뀐다.
+`cliInstructions`는 `Request.Instructions` 뒤에 고정 안내와 별칭(`{tmp}`·`{assets}`·`{tools}`)의 실제 경로, Theora 도구 schema를 붙인다. 안내는 Theora 계약의 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file` 대신 바이너리 도구를 쓰라고 한다. 일반 명령도 native 도구로 하되 submit에 인용할 검사는 Theora `run`으로 돌리라고 한다(native 명령은 엔진 검사 기록이 아니라 `tests_run`에 인용할 수 없다 → [[검사-증거-실행-기록#구독 CLI 구현자]]). 나머지 Theora 도구는 turn을 끝내는 답으로 부르라고 한다: `{"calls":[{"name":…,"arguments":{…}}]}`. `CLIToolAllowed`가 여섯 개 대체 도구(`run` 제외)와 `delegate`를 도구 목록에서 뺀다. `OutputSchema`가 있는 요청(compaction checkpoint)은 그 schema의 JSON 하나로 답하라는 안내로 바뀐다.
 
 두 경우 모두 `finalAnswer` 문장이 붙는다: 최종 답이 Theora turn을 끝내고, 그때 띄워 둔 백그라운드 명령·하위 작업은 멈추며 결과가 오지 않으니 필요한 결과는 기다린 뒤 답하라는 것이다. turn마다 바이너리 프로세스를 새로 띄우고 끝나면 멈추므로(위 "왜 provider 요청 하나로 넣었나") 모델이 "다음 turn에 결과가 온다"고 믿지 않게 하려는 안내다. 프로세스와 백그라운드 작업을 turn 뒤에도 살려 두는 일은 하지 않기로 했다.
 
