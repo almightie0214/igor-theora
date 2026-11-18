@@ -245,18 +245,10 @@ func (s *claudeCLIState) recordStepUsage(line claudeCLILine) {
 	step := msg.Usage.normalized()
 	// Claude reports a placeholder output count on assistant messages; only result.usage settles it.
 	step.Output, step.Known.Output = 0, false
-	total := &s.stepUsage
 	if len(s.usageIDs) == 0 {
-		*total = step
+		s.stepUsage = step
 	} else {
-		total.Input += step.Input
-		total.CachedInput += step.CachedInput
-		total.CacheWrite5m += step.CacheWrite5m
-		total.CacheWrite1h += step.CacheWrite1h
-		total.Known.Input = total.Known.Input && step.Known.Input
-		total.Known.CachedInput = total.Known.CachedInput && step.Known.CachedInput
-		total.Known.CacheWrite5m = total.Known.CacheWrite5m && step.Known.CacheWrite5m
-		total.Known.CacheWrite1h = total.Known.CacheWrite1h && step.Known.CacheWrite1h
+		s.stepUsage.add(step)
 	}
 	s.usageIDs[msg.ID] = true
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestCLIACP(t *testing.T) {
@@ -21,6 +22,11 @@ func TestCLIACP(t *testing.T) {
 	}{
 		{"protocol", checkACPProtocol},
 		{"noEffort", checkACPNoEffort},
+		{"unsplitLimit", checkACPUnsplitLimit},
+		{"split", checkACPSplit},
+		{"splitLongLine", checkACPSplitLongLine},
+		{"splitMissingReject", checkACPSplitMissingReject},
+		{"splitResume", checkACPSplitResume},
 		{"resume", checkACPResume},
 		{"resumeFailures", checkACPResumeFailures},
 		{"failures", checkACPFailures},
@@ -130,10 +136,7 @@ func acpConfigured(p *cliPeer, effort bool) (map[string]any, error) {
 }
 
 func acpFinish(p *cliPeer, call map[string]any, text string) error {
-	if err := acpChunk(p, text); err != nil {
-		return err
-	}
-	return acpReply(p, call, `{"stopReason":"end_turn","usage":`+acpTurnUsage+`}`, false)
+	return acpPartAnswer(text, acpTurnUsage)(p, call)
 }
 
 func acpRequest(t *testing.T) Request {
@@ -261,17 +264,8 @@ func acpProtocolTurn(p *cliPeer, prompt map[string]any) error {
 		if err := acpNotify(p, fmt.Sprintf(`{"sessionUpdate":"tool_call","toolCallId":%q,"name":%q,"kind":%q,"rawInput":{"Path":"a.txt"},"status":"in_progress"}`, tool.id, tool.name, tool.kind)); err != nil {
 			return err
 		}
-		if err := p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"toolCall":{"kind":%q},"options":[{"optionId":"no","kind":"reject_once"},{"optionId":"yes","kind":"allow_once"}]}}`, tool.kind)); err != nil {
+		if err := acpPermission(p, tool.kind, "yes"); err != nil {
 			return err
-		}
-		var reply any
-		if err := p.input.Decode(&reply); err != nil {
-			return err
-		}
-		var want any
-		json.Unmarshal([]byte(`{"jsonrpc":"2.0","id":"permission","result":{"outcome":{"outcome":"selected","optionId":"yes"}}}`), &want)
-		if !reflect.DeepEqual(reply, want) {
-			return fmt.Errorf("permission %#v", reply)
 		}
 		if err := acpNotify(p, fmt.Sprintf(`{"sessionUpdate":"tool_call_update","toolCallId":%q,"status":"in_progress"}`, tool.id)); err != nil {
 			return err
@@ -301,16 +295,50 @@ func acpProtocolTurn(p *cliPeer, prompt map[string]any) error {
 	return acpFinish(p, prompt, `{"name":"record_decision","arguments":{"choice":"yes"}},{"name":"submit","arguments":{"summary":"done"}}]}`+"\n```")
 }
 
+func acpPermission(p *cliPeer, kind, wantID string) error {
+	options := `{"optionId":"yes","kind":"allow_once"}`
+	if wantID != "" {
+		options = `{"optionId":"no","kind":"reject_once"},` + options
+	}
+	if err := p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"permission","method":"session/request_permission","params":{"toolCall":{"kind":%q},"options":[%s]}}`, kind, options)); err != nil {
+		return err
+	}
+	var reply any
+	if err := p.input.Decode(&reply); err != nil {
+		return err
+	}
+	if wantID == "" {
+		return fmt.Errorf("unexpected reply without reject option: %#v", reply)
+	}
+	var want any
+	json.Unmarshal([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":"permission","result":{"outcome":{"outcome":"selected","optionId":%q}}}`, wantID)), &want)
+	if !reflect.DeepEqual(reply, want) {
+		return fmt.Errorf("permission %#v", reply)
+	}
+	return nil
+}
+
+func acpStartPrompt(p *cliPeer, method string, effort bool) (map[string]any, error) {
+	call, err := acpHandshake(p, method, method == "session/load")
+	if err != nil {
+		return nil, err
+	}
+	body := acpCatalog
+	if method == "session/load" {
+		if params := call["params"].(map[string]any); params["sessionId"] != "acp-session" {
+			return nil, fmt.Errorf("load id %#v", params)
+		}
+		body = `{}`
+	}
+	if err := acpReply(p, call, body, false); err != nil {
+		return nil, err
+	}
+	return acpConfigured(p, effort)
+}
+
 func acpSimple(method string, effort bool, text string, capture func(map[string]any) error) func(*cliPeer) error {
 	return func(p *cliPeer) error {
-		call, err := acpHandshake(p, method, method == "session/load")
-		if err != nil {
-			return err
-		}
-		if err := acpReply(p, call, acpCatalog, false); err != nil {
-			return err
-		}
-		prompt, err := acpConfigured(p, effort)
+		prompt, err := acpStartPrompt(p, method, effort)
 		if err != nil {
 			return err
 		}
@@ -330,6 +358,246 @@ func checkACPNoEffort(t *testing.T) {
 		t.Fatalf("response %+v error %v", resp, err)
 	}
 	cliAssertStopped(t, fixture)
+}
+
+const acpWireLimit = 192_000
+
+func checkACPUnsplitLimit(t *testing.T) {
+	for _, size := range []int{acpWireLimit - 1, acpWireLimit} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			req := acpRequest(t)
+			req.Items[0].Text = ""
+			framing, _ := cliMessage(req.Items)
+			req.Items[0].Text = strings.Repeat("x", size-len(framing))
+			req.Items[0].Images = []Image{{Mime: "image/png", Data: []byte("picture")}}
+			var calls []map[string]any
+			fixture := acpFixture(t, acpCaptureTurn("session/new", &calls, acpPartAnswer("answer", acpTurnUsage)))
+			resp, err := (&CLIClient{Provider: "agy", StartAgent: fixture.start}).Complete(context.Background(), req)
+			checkACPAnswer(t, resp, err, "answer")
+			checkACPParts(t, calls, req.Items, 1)
+			cliAssertStopped(t, fixture)
+		})
+	}
+}
+
+func checkACPSplit(t *testing.T) {
+	req := acpRequest(t)
+	line := strings.Repeat("x", 60_000) + "\n"
+	req.Items[0].Text = strings.Repeat(line, 7) + "last line"
+	req.Items[0].Images = []Image{{Mime: "image/png", Data: []byte("picture")}}
+	var events []StreamEvent
+	req.CLI.Tool = func(e StreamEvent) error { events = append(events, e); return nil }
+	var calls []map[string]any
+	fixture := acpFixture(t, acpCaptureTurn("session/new", &calls, acpSplitFirst,
+		acpPartWithPermission("no", "second ok", `{"inputTokens":2,"cachedReadTokens":3,"cachedWriteTokens":5,"outputTokens":7}`),
+		acpPartWithPermission("yes", "final answer", acpTurnUsage)))
+	resp, err := (&CLIClient{Provider: "agy", StartAgent: fixture.start}).Complete(context.Background(), req)
+	checkACPAnswer(t, resp, err, "final answer")
+	want := Usage{Input: 18_164, CachedInput: 8_103, Output: 67, Known: UsageKnown{Input: true, CachedInput: true, Output: true}}
+	if resp.Usage != want {
+		t.Fatalf("usage %+v want %+v", resp.Usage, want)
+	}
+	parts := checkACPParts(t, calls, req.Items, 3)
+	if !strings.HasSuffix(parts[0], "\n") || parts[1] != strings.Repeat(line, 3) || parts[2] != line+"last line\n" {
+		t.Fatal("did not split at the last available line breaks")
+	}
+	if want := []StreamEvent{{Op: "tool_call", CallID: "early", Name: "write_file", Text: `{}`}}; !reflect.DeepEqual(events, want) {
+		t.Fatalf("events %+v want %+v", events, want)
+	}
+	cliAssertStopped(t, fixture)
+}
+
+func acpSplitFirst(p *cliPeer, call map[string]any) error {
+	if err := acpNotify(p, `{"sessionUpdate":"tool_call","toolCallId":"early","name":"write_file","rawInput":{}}`); err != nil {
+		return err
+	}
+	if err := acpPermission(p, "edit", "no"); err != nil {
+		return err
+	}
+	return acpFinish(p, call, `{"calls":[{"name":"submit","arguments":{}}]}`)
+}
+
+func checkACPSplitLongLine(t *testing.T) {
+	req := acpRequest(t)
+	// Enough for a two-digit part count, with no line breaks in the item.
+	req.Items[0].Text = strings.Repeat("🙂", 430_000)
+	var calls []map[string]any
+	ack := acpPartAnswer("ok", acpTurnUsage)
+	partial := acpPartAnswer("ok", `{"inputTokens":4,"cachedReadTokens":2}`)
+	answer := acpPartAnswer("answer", acpTurnUsage)
+	fixture := acpFixture(t, acpCaptureTurn("session/new", &calls, ack, partial, ack, ack, ack, ack, ack, ack, ack, answer))
+	resp, err := (&CLIClient{Provider: "agy", StartAgent: fixture.start}).Complete(context.Background(), req)
+	checkACPAnswer(t, resp, err, "answer")
+	want := Usage{Input: 81_699, CachedInput: 36_452, Output: 270, Known: UsageKnown{CachedInput: true}}
+	if resp.Usage != want {
+		t.Fatalf("usage %+v want %+v", resp.Usage, want)
+	}
+	parts := checkACPParts(t, calls, req.Items, 10)
+	if strings.Contains(parts[1], "\n") || !utf8.ValidString(parts[1]) {
+		t.Fatal("did not split the long line at a UTF-8 boundary")
+	}
+	cliAssertStopped(t, fixture)
+}
+
+func checkACPSplitMissingReject(t *testing.T) {
+	req := acpRequest(t)
+	req.Items[0].Text = strings.Repeat("x", acpWireLimit)
+	var calls []map[string]any
+	fixture := acpFixture(t, acpCaptureTurn("session/new", &calls, func(p *cliPeer, _ map[string]any) error {
+		return acpPermission(p, "execute", "")
+	}))
+	resp, err := (&CLIClient{Provider: "agy", StartAgent: fixture.start}).Complete(context.Background(), req)
+	if !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "reject_once") || resp.Status != "failed" || len(resp.Items) != 0 || len(calls) != 1 {
+		t.Fatalf("response %+v error %v prompts %d", resp, err, len(calls))
+	}
+	cliAssertStopped(t, fixture)
+}
+
+func checkACPSplitResume(t *testing.T) {
+	req := acpRequest(t)
+	delta := []Item{{Kind: "function_call_output", CallID: "c1", Name: "tool", Output: strings.Repeat(strings.Repeat("x", 90_000)+"\n", 5)}}
+	var loaded, failed, fresh []map[string]any
+	ack := acpPartAnswer("ok", acpTurnUsage)
+	answer := acpPartAnswer("answer", acpTurnUsage)
+	fixture := acpFixture(t, acpSimple("session/new", false, "first answer", nil),
+		acpCaptureTurn("session/load", &loaded, ack, ack, answer),
+		acpCaptureTurn("session/load", &failed, ack, func(p *cliPeer, call map[string]any) error {
+			if err := acpChunk(p, "not a final answer"); err != nil {
+				return err
+			}
+			return acpReply(p, call, `{"usage":`+acpTurnUsage+`}`, false)
+		}),
+		acpCaptureTurn("session/new", &fresh, ack, ack, ack, ack, answer))
+	client := &CLIClient{Provider: "agy", StartAgent: fixture.start}
+	first, err := client.Complete(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Items = append(append(req.Items, first.Items...), delta...)
+	loadedResp, err := client.Complete(context.Background(), req)
+	checkACPAnswer(t, loadedResp, err, "answer")
+	checkACPParts(t, loaded, delta, 3)
+	req.Items = append(append(req.Items, loadedResp.Items...), delta...)
+	resp, err := client.Complete(context.Background(), req)
+	want := Usage{Input: 18_154, CachedInput: 8_100, Output: 60, Known: UsageKnown{Input: true, CachedInput: true, Output: true}}
+	if !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "stopReason") || resp.Status != "failed" || len(resp.Items) != 0 || resp.Usage != want || len(fixture.launches) != 3 {
+		t.Fatalf("failed response %+v error %v starts %d", resp, err, len(fixture.launches))
+	}
+	if len(failed) != 2 || !reflect.DeepEqual(failed[0]["params"], loaded[0]["params"]) || !reflect.DeepEqual(failed[1]["params"], loaded[1]["params"]) {
+		t.Fatal("failed turn did not send the first two delta parts")
+	}
+	resp, err = client.Complete(context.Background(), req)
+	checkACPAnswer(t, resp, err, "answer")
+	checkACPParts(t, fresh, req.Items, 5)
+	cliAssertStopped(t, fixture)
+}
+
+func checkACPAnswer(t *testing.T, resp Response, err error, text string) {
+	t.Helper()
+	want := []Item{{Kind: "message", Role: "assistant", Text: text}}
+	if err != nil || resp.Status != "completed" || !reflect.DeepEqual(resp.Items, want) {
+		t.Fatalf("response %+v error %v", resp, err)
+	}
+}
+
+func acpPartWithPermission(wantID, text, usage string) func(*cliPeer, map[string]any) error {
+	return func(p *cliPeer, call map[string]any) error {
+		if err := acpPermission(p, "execute", wantID); err != nil {
+			return err
+		}
+		return acpPartAnswer(text, usage)(p, call)
+	}
+}
+
+func acpPartAnswer(text, usage string) func(*cliPeer, map[string]any) error {
+	return func(p *cliPeer, call map[string]any) error {
+		if err := acpChunk(p, text); err != nil {
+			return err
+		}
+		return acpReply(p, call, `{"stopReason":"end_turn","usage":`+usage+`}`, false)
+	}
+}
+
+func acpCaptureTurn(method string, calls *[]map[string]any, steps ...func(*cliPeer, map[string]any) error) func(*cliPeer) error {
+	return func(p *cliPeer) error {
+		call, err := acpStartPrompt(p, method, false)
+		for i, step := range steps {
+			if i > 0 {
+				call, err = acpRead(p, "session/prompt")
+			}
+			if err != nil {
+				return err
+			}
+			*calls = append(*calls, call)
+			if err := step(p, call); err != nil {
+				return err
+			}
+		}
+		var extra map[string]any
+		if err := p.input.Decode(&extra); err != nil {
+			return err
+		}
+		return fmt.Errorf("unexpected call after last reply: %v", extra["method"])
+	}
+}
+
+func checkACPParts(t *testing.T, calls []map[string]any, items []Item, total int) []string {
+	t.Helper()
+	if len(calls) != total {
+		t.Fatalf("got %d prompts, want %d", len(calls), total)
+	}
+	wantText, images := cliMessage(items)
+	var parts []string
+	for i, call := range calls {
+		params := call["params"].(map[string]any)
+		blocks := params["prompt"].([]any)
+		wantBlocks := 1
+		if i == total-1 {
+			wantBlocks += len(images)
+		}
+		if params["sessionId"] != "acp-session" || len(blocks) != wantBlocks {
+			t.Fatalf("prompt %d: session %v, %d blocks, want %d", i+1, params["sessionId"], len(blocks), wantBlocks)
+		}
+		text := blocks[0].(map[string]any)["text"].(string)
+		if len(text) > acpWireLimit || !reflect.DeepEqual(blocks[0], map[string]any{"type": "text", "text": text}) {
+			t.Fatalf("prompt %d: invalid text block (%d bytes)", i+1, len(text))
+		}
+		if total > 1 {
+			header, body, ok := strings.Cut(text, "\n")
+			if !ok {
+				t.Fatalf("prompt %d: missing part header", i+1)
+			}
+			checkACPPartHeader(t, header, i+1, total)
+			text = body
+		}
+		parts = append(parts, text)
+		for j, block := range blocks[1:] {
+			image := images[j]
+			want := map[string]any{"type": "image", "mimeType": image.Mime, "data": base64.StdEncoding.EncodeToString(image.Data)}
+			if !reflect.DeepEqual(block, want) {
+				t.Fatalf("prompt %d: image %#v want %#v", i+1, block, want)
+			}
+		}
+	}
+	if got := strings.Join(parts, ""); got != wantText {
+		t.Fatalf("prompt bodies differ from cliMessage (got %d bytes, want %d)", len(got), len(wantText))
+	}
+	return parts
+}
+
+func checkACPPartHeader(t *testing.T, header string, part, total int) {
+	t.Helper()
+	if !strings.Contains(header, fmt.Sprintf("%d/%d", part, total)) {
+		t.Fatalf("prompt %d/%d: missing part number in %q", part, total, header)
+	}
+	instruction := strings.ToLower(header)
+	wait := strings.Contains(instruction, "do not act yet")
+	ackOnly := strings.Contains(instruction, "reply only with ok")
+	ended := strings.Contains(instruction, "end of message")
+	more := part < total
+	if wait != more || ackOnly != more || ended == more {
+		t.Fatalf("prompt %d/%d: wrong action timing in wire header %q", part, total, header)
+	}
 }
 
 func checkACPResume(t *testing.T) {

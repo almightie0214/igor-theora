@@ -7,9 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+// User message byte limit measured on agy 1.5.9 (2026-11-18).
+// Update if a new binary changes the limit.
+const acpMessageLimit = 192_000
 
 type acpLine struct {
 	Version string          `json:"jsonrpc"`
@@ -46,13 +52,14 @@ type acpResult struct {
 }
 
 type acpState struct {
-	wire     *cliWire
-	req      Request
-	id       int
-	active   bool
-	text     strings.Builder
-	response Response
-	tools    map[string]string
+	wire       *cliWire
+	req        Request
+	id         int
+	active     bool
+	lastPrompt bool
+	text       strings.Builder
+	response   Response
+	tools      map[string]string
 }
 
 func acpTurn(ctx context.Context, client *CLIClient, req Request, session cliSession) (cliTurnResult, error) {
@@ -83,16 +90,36 @@ func acpTurn(ctx context.Context, client *CLIClient, req Request, session cliSes
 				return cliTurnResult{response: s.response}, err
 			}
 		}
-		s.active = true
-		end, err := s.call("session/prompt", map[string]any{"sessionId": id, "prompt": acpPrompt(req.Items)})
+		return s.prompt(id)
+	})
+}
+
+func (s *acpState) prompt(id string) (cliTurnResult, error) {
+	prompts := acpPrompt(s.req.Items)
+	s.active = true
+	for i, blocks := range prompts {
+		s.lastPrompt = i == len(prompts)-1
+		if s.lastPrompt {
+			s.text.Reset()
+		}
+		end, err := s.call("session/prompt", map[string]any{"sessionId": id, "prompt": blocks})
 		usage, usageErr := acpUsage(end.Usage)
-		s.response.Usage = usage
-		s.response.Items = cliAnswer(s.text.String(), req.OutputSchema)
+		if i == 0 {
+			s.response.Usage = usage
+		} else {
+			s.response.Usage.add(usage)
+		}
+		if s.lastPrompt {
+			s.response.Items = cliAnswer(s.text.String(), s.req.OutputSchema)
+		}
 		if err == nil && end.Stop == "" {
 			err = errors.New("ACP prompt response omitted stopReason")
 		}
-		return cliTurnResult{response: s.response, session: id}, errors.Join(err, usageErr)
-	})
+		if err := errors.Join(err, usageErr); err != nil {
+			return cliTurnResult{response: s.response}, err
+		}
+	}
+	return cliTurnResult{response: s.response, session: id}, nil
 }
 
 func (s *acpState) open(session string) (acpResult, bool, error) {
@@ -176,13 +203,17 @@ func (s *acpState) incoming(line acpLine) error {
 		if err := json.Unmarshal(line.Params, &params); err != nil {
 			return err
 		}
+		kind := "allow_once"
+		if s.active && !s.lastPrompt {
+			kind = "reject_once"
+		}
 		for _, option := range params.Options {
-			if option.Kind == "allow_once" {
+			if option.Kind == kind {
 				reply["result"] = map[string]any{"outcome": map[string]string{"outcome": "selected", "optionId": option.ID}}
 				return s.wire.encoder.Encode(reply)
 			}
 		}
-		return errors.New("ACP permission request omitted allow_once")
+		return fmt.Errorf("ACP permission request omitted %s", kind)
 	}
 	reply["error"] = acpError{Code: -32601, Message: "Method not found"}
 	return s.wire.encoder.Encode(reply)
@@ -234,13 +265,54 @@ func (s *acpState) update(raw json.RawMessage) error {
 	return nil
 }
 
-func acpPrompt(items []Item) []any {
+func acpPrompt(items []Item) [][]any {
 	text, images := cliMessage(items)
-	blocks := []any{map[string]string{"type": "text", "text": text}}
-	for _, image := range images {
-		blocks = append(blocks, map[string]string{"type": "image", "data": base64.StdEncoding.EncodeToString(image.Data), "mimeType": image.Mime})
+	parts := []string{text}
+	if len(text) > acpMessageLimit {
+		// Re-split only when the actual part count needs more header digits.
+		for total := 2; ; total = len(parts) {
+			parts = acpSplitText(text, total)
+			if len(strconv.Itoa(len(parts))) == len(strconv.Itoa(total)) {
+				break
+			}
+		}
 	}
-	return blocks
+	prompts := make([][]any, len(parts))
+	for i, part := range parts {
+		if len(parts) > 1 {
+			part = acpPartHeader(i+1, len(parts), i == len(parts)-1) + part
+		}
+		prompts[i] = []any{map[string]string{"type": "text", "text": part}}
+	}
+	last := len(prompts) - 1
+	for _, image := range images {
+		prompts[last] = append(prompts[last], map[string]string{"type": "image", "data": base64.StdEncoding.EncodeToString(image.Data), "mimeType": image.Mime})
+	}
+	return prompts
+}
+
+func acpPartHeader(part, total int, last bool) string {
+	if last {
+		return fmt.Sprintf("Part %d/%d. End of message. Respond to all parts now.\n", part, total)
+	}
+	return fmt.Sprintf("Part %d/%d of one message. Do not act yet; reply only with ok.\n", part, total)
+}
+
+func acpSplitText(text string, total int) []string {
+	var parts []string
+	for part := 1; len(text) > acpMessageLimit-len(acpPartHeader(part, total, true)); part++ {
+		end := acpMessageLimit - len(acpPartHeader(part, total, false))
+		if newline := strings.LastIndexByte(text[:end], '\n'); newline >= 0 {
+			end = newline + 1
+		} else {
+			// A UTF-8 rune can straddle the limit by at most UTFMax-1 bytes.
+			for lower := end - utf8.UTFMax + 1; end > lower && !utf8.RuneStart(text[end]); end-- {
+			}
+		}
+		parts = append(parts, text[:end])
+		text = text[end:]
+	}
+	return append(parts, text)
 }
 
 func acpUsage(raw json.RawMessage) (Usage, error) {
