@@ -1,12 +1,160 @@
 package gate
 
 import (
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+func oneFailureItem(t *testing.T, command CommandResult) FailureItem {
+	t.Helper()
+	items := FailureItems(Report{Commands: []CommandResult{command}})
+	if len(items) != 1 || items[0].Key == "" {
+		t.Fatalf("expected one comparable failure item, got %+v", items)
+	}
+	if !reflect.DeepEqual(items[0].Argv, command.Argv) {
+		t.Fatalf("failure argv = %q, want %q", items[0].Argv, command.Argv)
+	}
+	return items[0]
+}
+
+func checkGoFailureItems(t *testing.T) {
+	command := CommandResult{Argv: []string{"go", "test", "./..."}, ExitCode: 1, Stdout: []byte(
+		"--- FAIL: TestParent (0.12s)\n    --- FAIL: TestParent/a (0.12s)\n        --- FAIL: TestParent/a/leaf (0.12s)\n" +
+			"    --- FAIL: TestParent/b (0.00s)\nFAIL\nFAIL\tm/a\t0.13s\n" +
+			"--- FAIL: TestParent (0.00s)\nFAIL\nFAIL\tm/b\t0.04s\n" +
+			"--- FAIL: TestParent (0.00s)\n    --- FAIL: TestParent/a/leaf (0.00s)\nFAIL\nFAIL\tm/c\t0.04s\nFAIL\n")}
+	items := FailureItems(Report{Commands: []CommandResult{command}})
+	want := []string{"m/a TestParent/a/leaf", "m/a TestParent/b", "m/b TestParent", "m/c TestParent/a/leaf"}
+	var got []string
+	seen := map[string]bool{}
+	for _, item := range items {
+		if item.Kind != FailureGoTest || item.Key == "" || seen[item.Key] {
+			t.Fatalf("invalid or duplicate Go failure: %+v", item)
+		}
+		seen[item.Key] = true
+		got = append(got, item.Package+" "+item.Test)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("failures = %v, want %v", got, want)
+	}
+	command.Argv = []string{"go", "test", "./a"}
+	command.Stdout = []byte("--- FAIL: TestParent (0.22s)\n    --- FAIL: TestParent/a/leaf (0.20s)\nFAIL\nFAIL\tm/a\t0.23s\n")
+	if next := oneFailureItem(t, command); next.Key != items[0].Key {
+		t.Fatalf("same package/test has different identity: %+v, %+v", items[0], next)
+	}
+}
+
+func checkTruncatedFailureItems(t *testing.T) {
+	for _, tc := range []struct {
+		name, output string
+		argv         []string
+		stderr, leaf bool
+	}{
+		{"command stdout", "error: diagnostic", []string{"tool"}, false, false},
+		{"command stderr", "error: diagnostic", []string{"tool"}, true, false},
+		{"missing package", "--- FAIL: TestX (0.00s)\nFAIL\tpart/of/pkg", []string{"go", "test", "./..."}, false, false},
+		{"complete package", "--- FAIL: TestX (0.00s)\nFAIL\tm/pkg\t0.01s\n--- FAIL: TestY (0.", []string{"go", "test", "./..."}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := CommandResult{Argv: tc.argv, ExitCode: 1}
+			if tc.stderr {
+				command.Stderr, command.StderrTruncated = []byte(tc.output), true
+			} else {
+				command.Stdout, command.StdoutTruncated = []byte(tc.output), true
+			}
+			if tc.leaf {
+				if item := oneFailureItem(t, command); item.Kind != FailureGoTest || item.Package != "m/pkg" || item.Test != "TestX" {
+					t.Fatalf("wrong retained failure: %+v", item)
+				}
+			} else if items := FailureItems(Report{Commands: []CommandResult{command}}); len(items) != 0 {
+				t.Fatalf("truncated command produced items: %+v", items)
+			}
+		})
+	}
+}
+
+func checkBaseFailureItems(t *testing.T) {
+	check := []string{"go", "test", "./pkg", "-run", "TestRegression"}
+	base := CommandResult{Argv: check, ExpectFailure: true}
+	item := oneFailureItem(t, base)
+	if item.Kind != "base_passed" {
+		t.Fatalf("base pass classified as %+v", item)
+	}
+	base.Stdout, base.StdoutTruncated = []byte("different successful output"), true
+	if next := oneFailureItem(t, base); next.Key != item.Key {
+		t.Fatalf("base pass identity depends on output: %+v, %+v", item, next)
+	}
+	if next := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./other"}, ExpectFailure: true}); next.Key == item.Key {
+		t.Fatalf("different base command has the same identity: %+v, %+v", item, next)
+	}
+	report := Report{Commands: []CommandResult{
+		{Argv: check, ExpectFailure: true, ExitCode: 1, Stdout: []byte("--- FAIL: TestRegression (0.00s)\nFAIL\tm/pkg\t0.01s\n")},
+		{Argv: check, ExpectFailure: true, Skipped: "no affected packages"},
+		{Argv: check, ExitCode: 0},
+	}}
+	if got := FailureItems(report); len(got) != 0 {
+		t.Fatalf("expected failure, skip or candidate success counted as failure: %+v", got)
+	}
+}
+
+func checkCommandFailureIdentity(t *testing.T) {
+	argv := []string{"checker", "a b"}
+	for _, tc := range []struct {
+		name string
+		a, b CommandResult
+	}{
+		{"non-UTF-8 output", CommandResult{Argv: argv, Stderr: []byte("diagnostic: \x80\n")}, CommandResult{Argv: argv, Stderr: []byte("diagnostic: \x81\n")}},
+		{"stream boundary", CommandResult{Argv: argv, Stdout: []byte("a\nb"), Stderr: []byte("c")}, CommandResult{Argv: argv, Stdout: []byte("a"), Stderr: []byte("b\nc")}},
+		{"argv boundary", CommandResult{Argv: argv}, CommandResult{Argv: []string{"checker", "a", "b"}}},
+		{"before summary tail", CommandResult{Argv: argv, Stdout: []byte("first\n" + strings.Repeat("x", 20<<10))}, CommandResult{Argv: argv, Stdout: []byte("other\n" + strings.Repeat("x", 20<<10))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.a.ExitCode, tc.b.ExitCode = 1, 1
+			a, b := oneFailureItem(t, tc.a), oneFailureItem(t, tc.b)
+			data, err := json.Marshal([]FailureItem{a, b})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded []FailureItem
+			if err := json.Unmarshal(data, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if a.Kind != FailureCommand || b.Kind != FailureCommand || !reflect.DeepEqual(decoded, []FailureItem{a, b}) || decoded[0].Key == decoded[1].Key {
+				t.Fatalf("different commands or output lost identity after JSON: %s", data)
+			}
+		})
+	}
+}
+
+func checkFailureTimeIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, base, changedTime, changedFailure string
+		argv                                    []string
+	}{
+		{"pytest count", "1 failed in 0.12s", "1 failed in 1.46s", "2 failed in 1.46s", []string{"pytest", "-q"}},
+		{"pytest filename", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 0.12s ===\n", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", "FAILED test_2s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", []string{"python", "-m", "pytest"}},
+		{"uicheck value", "uicheck: 2 screens, 3 questions, 7s, 454 tokens\r\nscreen question 0.72!\r\n", "uicheck: 2 screens, 3 questions, 17s, 454 tokens\r\nscreen question 0.72!\r\n", "uicheck: 2 screens, 3 questions, 17s, 454 tokens\r\nscreen question 0.73!\r\n", []string{"go", "run", "./cmd/theora", "uicheck"}},
+		{"Go package time", "panic: bad value 3s\nFAIL\tm/a\t0.11s\n", "panic: bad value 3s\nFAIL\tm/a\t0.12s\n", "panic: bad value 4s\nFAIL\tm/a\t0.12s\n", []string{"go", "test", "./a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := CommandResult{Argv: tc.argv, ExitCode: 1, Stdout: []byte(tc.base)}
+			base := oneFailureItem(t, command)
+			command.Stdout = []byte(tc.changedTime)
+			if got := oneFailureItem(t, command); got.Key != base.Key {
+				t.Errorf("elapsed time changed failure identity: %+v, %+v", base, got)
+			}
+			command.Stdout = []byte(tc.changedFailure)
+			if got := oneFailureItem(t, command); got.Key == base.Key {
+				t.Errorf("changed failure retained the same identity: %+v, %+v", base, got)
+			}
+		})
+	}
+}
 
 func failedSummary(argv []string, stdout, stderr string) string {
 	return Summary(Report{Commands: []CommandResult{{Argv: argv, ExitCode: 1, Stdout: []byte(stdout), Stderr: []byte(stderr)}}}, 6197, "", nil)
