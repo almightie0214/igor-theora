@@ -153,9 +153,7 @@ func (c *consoleControl) inboxDismiss(data []byte, target consoleTarget) (consol
 }
 
 func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, closed map[string]bool) error {
-	if err := consoleQuestionInbox(ctx, s, d, closed); err != nil {
-		return err
-	}
+	consoleQuestionInbox(d, closed)
 	if err := consoleCycleInbox(ctx, s, d); err != nil {
 		return err
 	}

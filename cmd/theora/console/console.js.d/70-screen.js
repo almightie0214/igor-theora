@@ -1,7 +1,7 @@
 Object.assign(state,{reloading:false});
 let initialScreenReads;
 const screenReads=()=>Promise.allSettled([get('/api/projects'),get('/api/quotas')]);
-const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events','task_inputs'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={decision:['events','runs','task_inputs','design_chats','design_turns'],task:['tasks','runs','events','task_inputs','design_chats','design_turns'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs','goals','tasks','task_inputs'],done:['tasks','goals','runs'],usage:['usage','quotas','quota_observations','login','projects'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  boardSearchChanged(message,base);
@@ -105,7 +105,15 @@ function paintPush() {
   const view=sourceViews.get(state.source), rows=mergeRows(view?.tasks,view?.graph_tasks);
   const row=rows.find(t=>t.goal===state.task.goal && t.id===state.task.id);
   // Only the detail read owns input bodies and delivery membership; board rows are metadata.
-  if(row)state.task={...state.task,...row,pending_inputs:state.task.pending_inputs,execution_control:view.execution};
+  if(row){
+    // Board rows own question membership but only project the newest link. Input bodies stay detail-owned.
+    const links=new Map(state.task.human_questions?.map(q=>[q.seq,q.chat]));
+    const questions=row.human_questions?.map((q,i,all)=>{
+     const chat=i<all.length-1&&!V.taskEnded(row)&&!row.closed&&links.get(q.seq);
+     return chat&&!q.chat?{...q,chat}:q;
+    });
+    state.task={...state.task,...row,human_questions:questions,pending_inputs:state.task.pending_inputs,execution_control:view.execution};
+   }
   if($('detail-facts'))taskFacts(state.task);
  }
  if(state.goal) {

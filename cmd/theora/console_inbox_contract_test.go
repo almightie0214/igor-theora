@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/store"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseConsoleHumanQuestions(t *testing.T) {
@@ -31,7 +33,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 				transitionTask(t, s, ref, graph.Event{Kind: kind})
 			}
 			rows := consoleInboxOf(t, s, dir)
-			if len(rows) != 1 || rows[0]["kind"] != "human_question" || rows[0]["question_seq"] != float64(question) || rows[0]["chat"] == nil || rows[0]["title"] != "답 필요: T-4" || rows[0]["text"] != nil {
+			if len(rows) != 1 || rows[0]["kind"] != "human_question" || rows[0]["question_seq"] != float64(question) || rows[0]["chat"] == nil || rows[0]["title"] != "goal" || rows[0]["text"] != nil {
 				t.Fatal(rows)
 			}
 			consoleHumanQuestionAnswer(t, s, dir, ref, rows[0]["key"].(string))
@@ -41,15 +43,19 @@ func caseConsoleHumanQuestions(t *testing.T) {
 	t.Run("question lifetime", consoleQuestionLifetime)
 	t.Run("unlinked question", consoleQuestionUnlinked)
 	t.Run("existing room missing question", consoleQuestionMissingDisplay)
+	t.Run("task detail reads only its question links", consoleQuestionDetailScope)
 }
 
 func consoleQuestionMissingDisplay(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
+	first := consoleHumanQuestion(t, s, ref)
+	chat := consoleQuestionLink(t, s, ref, first)
 	question := consoleHumanQuestion(t, s, ref)
 	key := fmt.Sprintf("human-question:%d", question)
+	h := designFresh(dir, s)
+	consoleQuestionProjection(t, h, first, question, float64(chat), nil)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 {
 		t.Fatal(rows)
@@ -68,18 +74,63 @@ func consoleQuestionMissingDisplay(t *testing.T) {
 	if got := consoleQuestionLink(t, s, ref, question); got != chat {
 		t.Fatal("question completion changed rooms", got, chat)
 	}
+	consoleQuestionProjection(t, h, first, question, float64(chat), float64(chat))
 	rows = consoleInboxOf(t, s, dir)
 	if len(rows) != 1 {
 		t.Fatal(rows)
 	}
 	for field, want := range (consoleRow{
-		"key": key, "question_seq": float64(question), "title": "답 필요: T-4", "chat": float64(chat),
+		"key": key, "question_seq": float64(question), "title": "goal", "chat": float64(chat),
 		"text": nil, "instruction": nil, "reason": nil, "run": nil,
 	}) {
 		if rows[0][field] != want {
 			t.Fatal("completed question did not replace detail with its link", field, rows)
 		}
 	}
+}
+
+// The detail exposes a link per displayed question; the board row carries only the newest link.
+func consoleQuestionProjection(t *testing.T, h http.Handler, first, latest int64, firstChat, latestChat any) {
+	t.Helper()
+	detail := designRead(t, h, "/api/task/g/t")
+	board := designRead(t, h, "/api/snapshot")["tasks"].([]any)
+	if len(board) != 1 {
+		t.Fatal(board)
+	}
+	for _, view := range []struct {
+		row       map[string]any
+		firstChat any
+	}{{detail, firstChat}, {board[0].(map[string]any), nil}} {
+		questions := view.row["human_questions"].([]any)
+		if len(questions) != 2 {
+			t.Fatal(questions)
+		}
+		a, b := questions[0].(map[string]any), questions[1].(map[string]any)
+		if a["seq"] != float64(first) || a["chat"] != view.firstChat || b["seq"] != float64(latest) || b["chat"] != latestChat {
+			t.Fatalf("question links = %v; want first %v, latest %v", questions, view.firstChat, latestChat)
+		}
+	}
+}
+
+func consoleQuestionDetailScope(t *testing.T) {
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	ref := graph.TaskRef{GoalID: "other", ID: "t"}
+	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: ref.GoalID, Title: "Other Goal"}, []graph.Task{{GoalID: ref.GoalID, ID: ref.ID, Status: graph.ReadyStatus}}, nil))
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
+	db := compareDB(t, dir)
+	// Tripwire on the room read: Task metadata and question bodies stay readable.
+	compareSQL(t, db, `ALTER TABLE design_chats RENAME TO test_chats`)
+	compareSQL(t, db, fmt.Sprintf(`CREATE VIEW design_chats AS SELECT id,
+	 CASE WHEN id=%d THEN json('unrelated room was read') ELSE goal_id END AS goal_id FROM test_chats`, chat))
+	h := designFresh(dir, s)
+	got := designRead(t, h, "/api/task/g/t")
+	if len(got["human_questions"].([]any)) != 0 {
+		t.Fatal(got)
+	}
+	// Positive control: the other Goal's Task really reads its own room.
+	designStatus(t, projectRequest(h, "GET", "/api/task/other/t", "", ""), 500, "malformed JSON")
 }
 
 func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {

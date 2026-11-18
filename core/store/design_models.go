@@ -11,6 +11,9 @@ func designInputSnapshot(ctx context.Context, tx *sql.Tx, chat DesignChat, input
 	if input.RequestedModel == nil && chat.Model != "" {
 		return chat.Model, nil
 	}
+	if input.ModelError != nil {
+		return "", input.ModelError
+	}
 	if input.Model == "" {
 		return chat.Model, nil
 	}

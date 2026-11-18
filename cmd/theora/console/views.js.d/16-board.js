@@ -49,7 +49,9 @@ export function bulkExecution(task,auto=false,compact=false) {
 export function taskRow(t, tasks) {
  const hint=taskHint(t,tasks);
  const task=`<span class="goal-number"><span class="mono muted">${esc(taskLabel(t,false))}</span>${taskCell(t)}</span>`;
- return `<td data-col="goal">${goalCell(t)}</td><td data-col="task" class="task-title">${task}</td><td data-col="stage">${clipped(hint,'subtext',t.status==='blocked')}</td><td data-col="actions"><span class="row-actions">${taskExecution(t,true)}</span></td>`;
+ const chat=taskAnswerWaiting(t)?taskGoalChat(t,t.human_questions.at(-1)):'';
+ const stage=clipped(hint,'subtext',t.status==='blocked');
+ return `<td data-col="goal">${goalCell(t)}</td><td data-col="task" class="task-title">${task}</td><td data-col="stage">${chat?`<span class="task-answer-wait">${stage}${chat}</span>`:stage}</td><td data-col="actions"><span class="row-actions">${taskExecution(t,true)}</span></td>`;
 }
 function refLabel(dep, t) {
  if(!dep)return '';
@@ -61,8 +63,10 @@ export function taskHint(task,tasks=[]) {
  const prefix=latest?t(latest.kind==='human_answer'?'답 접수 · 전달 대기':latest.kind==='tell'?'지시 접수 · 전달 대기':'입력 접수 · 전달 대기'):'';
  return [prefix,taskProgress(task,tasks)].filter(Boolean).join(' · ');
 }
+const taskAnswerWaiting=task=>task.status==='paused'&&task.pause_reason==='answer_wait'&&task.human_questions?.length;
+const taskGoalChat=(task,q)=>q.chat?`<a class="small-label" data-goal-chat href="${esc(designChatPath(q.chat,task.project))}">${esc(t('Goal 대화'))}</a>`:'';
 function taskProgress(task,tasks) {
- if(task.status==='paused'&&task.pause_reason==='answer_wait'&&task.human_questions?.length)return t('답 대기');
+ if(taskAnswerWaiting(task))return t('답 대기');
  if(task.switch_wait)return t('엔진 교체 대기');
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===task.project && dep.goal+'/'+dep.id===(id.includes('/')?id:task.goal+'/'+id)),task)||id).join(', ');
  const blocked=(task.blocked_reason||'').split('\n')[0];
@@ -93,7 +97,7 @@ export function detailFacts(task) {
 export function taskQuestions(task) {
   const questions=task.human_questions||[],first=questions[0];
   const target=first?t('답할 질문 #{0}',first.seq):task.status==='blocked'?t('막힘에 대한 지시'):t('일반 지시');
-  return `<p class="muted">${esc(target)}</p>`+(!first&&task.status==='blocked'?`<p data-user>${esc(task.blocked_reason)}</p>`:'')+questions.map(q=>`<div data-question="${esc(q.seq)}"><strong>${esc(t('질문'))} #${esc(q.seq)}</strong><p data-user>${esc(q.summary)}</p><p data-user>${esc(q.instruction)}</p><p data-user>${esc(q.reason)}</p></div>`).join('');
+  return `<p class="muted">${esc(target)}</p>`+(!first&&task.status==='blocked'?`<p data-user>${esc(task.blocked_reason)}</p>`:'')+questions.map(q=>`<div data-question="${esc(q.seq)}"><strong>${esc(t('질문'))} #${esc(q.seq)}</strong><p data-user>${esc(q.summary)}</p><p data-user>${esc(q.instruction)}</p><p data-user>${esc(q.reason)}</p>${taskGoalChat(task,q)}</div>`).join('');
 }
 export function detailActions(task) {
   return taskExecution(task,true);

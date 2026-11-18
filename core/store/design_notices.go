@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 type FailureChoiceNotice struct {
@@ -53,14 +55,38 @@ func (s *Store) FailureChoiceNotices(ctx context.Context) ([]FailureChoiceNotice
 	return notices, rows.Err()
 }
 
-// An existing Goal room may still be missing this question's display.
-func (s *Store) TaskQuestionChatID(ctx context.Context, goal, task string, question int64) (int64, error) {
-	var chat int64
-	err := s.db.QueryRowContext(ctx, `SELECT c.id`+goalRoomQuestionDisplaySQL+` AND h.id=? AND h.goal_id=? AND h.task_id=?`, question, goal, task).Scan(&chat)
-	if err == sql.ErrNoRows {
-		return 0, nil
+// An existing Goal room may still be missing a requested question's display.
+func (s *Store) TaskQuestionChats(ctx context.Context, refs map[int64]graph.TaskRef) (map[int64]int64, error) {
+	if len(refs) == 0 {
+		return nil, nil
 	}
-	return chat, err
+	seqs := make([]int64, 0, len(refs))
+	for seq := range refs {
+		seqs = append(seqs, seq)
+	}
+	ids, err := json.Marshal(seqs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT h.id,h.goal_id,h.task_id,c.id`+goalRoomQuestionDisplaySQL+
+		` AND t.task_question_seq IN (SELECT value FROM json_each(?))`, string(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int64]int64)
+	for rows.Next() {
+		var seq, chat int64
+		var ref graph.TaskRef
+		if err := rows.Scan(&seq, &ref.GoalID, &ref.ID, &chat); err != nil {
+			return nil, err
+		}
+		// A display only links the question whose own Task and Goal it recorded.
+		if requested := refs[seq]; ref.GoalID == requested.GoalID && ref.ID == requested.ID {
+			out[seq] = chat
+		}
+	}
+	return out, rows.Err()
 }
 
 type DesignNotice struct {
@@ -92,9 +118,9 @@ func (s *Store) DesignNotices(ctx context.Context) (notices []DesignNotice, err 
 const designNoticeDeliverySQL = `EXISTS(SELECT 1 FROM chat_marks m WHERE m.key='delivery:'||t.chat_id||':'||t.id)`
 
 func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,c.title,t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`,
+	rows, err := tx.QueryContext(ctx, `SELECT t.id,t.chat_id,COALESCE(g.title,c.title),t.text,COALESCE(t.answer,''),t.notice,t.error,t.delivery,`+designNoticeDeliverySQL+`,
  t.kind='task_question' AND NOT EXISTS(SELECT 1 FROM human_questions q WHERE q.id=t.task_question_seq AND q.category IN ('login','account','outcome'))
- FROM design_turns t JOIN design_chats c ON c.id=t.chat_id
+ FROM design_turns t JOIN design_chats c ON c.id=t.chat_id LEFT JOIN goals g ON g.id=c.goal_id
  WHERE (t.delivery NOT IN ('steered','cancelled') AND t.error<>? AND
  (COALESCE(t.answer,'')<>'' OR t.notice<>'' OR t.error<>'')) OR `+designNoticeDeliverySQL+` ORDER BY t.id`, DesignTurnStopped)
 	if err != nil {
@@ -129,9 +155,9 @@ func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) 
 }
 
 func designNoticeAsks(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.chat_id,c.title,e.run_id,json_extract(e.payload,'$.assistant_ask')
+	rows, err := tx.QueryContext(ctx, `SELECT t.chat_id,COALESCE(g.title,c.title),e.run_id,json_extract(e.payload,'$.assistant_ask')
  FROM runs r JOIN design_turns t ON t.run_id=r.id JOIN design_chats c ON c.id=t.chat_id
- JOIN events e ON e.run_id=r.id AND e.kind='note'
+ LEFT JOIN goals g ON g.id=c.goal_id JOIN events e ON e.run_id=r.id AND e.kind='note'
  WHERE r.status='running' AND r.stage='design' AND t.answer IS NULL AND t.error=''
  AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'
  AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload)

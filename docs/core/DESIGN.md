@@ -90,7 +90,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 프로젝트 DB `<project>/.theora/data/core.sqlite3`, 홈 DB `~/.theora/data/core.sqlite3` 각각 파일 하나다. WAL에서는 파일 사이 트랜잭션이 원자적이지 않으므로 한 도메인의 표를 여러 파일로 나누지 않는다.
 - 연결: WAL, foreign_keys, busy_timeout 5000ms, 연결 하나, 쓰기는 immediate transaction. 시각은 RFC3339 UTC.
-- **schema.** 표·인덱스·trigger는 모두 `schema.sql`에 있고 Open이 적용한다. Open은 `user_version`이 다르면 거부한다. Go 문자열 DDL·ALTER·재구성·backfill은 없다. trigger는 싼 불변식(pause_reason 등)에만 쓴다.
+- **schema v3.** 표·인덱스·trigger는 모두 `schema.sql`에 있고 Open이 적용한다. 지원하지 않는 `user_version`은 거부한다. Go 문자열 DDL·ALTER·재구성·backfill은 없다. trigger는 싼 불변식에만 쓴다. DB는 Goal마다 Goal 대화를 최대 하나로 제한하고, 끝나지 않은 Task가 있는 Goal의 대화 삭제를 막는다.
 - **표는 도메인별로 사실 하나씩 소유한다.** `events`는 run의 실행 로그(모델 요청·응답, tool 호출·결과)만 담는다. 질문·답·advisor 요청·결정·답 대기·Task 입력·사용량은 각자 표에 두고 events JSON note에서 도메인 상태를 읽지 않는다. Store 코드도 도메인별 파일·타입으로 나눈다.
 
 | 도메인 | 표 (목표) |
@@ -279,8 +279,12 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - `theora ui`는 엔진과 별개 프로세스로 `127.0.0.1:7470`에서 뜬다. 경로는 기능 파일마다 선언하고 `console_routes.go`가 한 번 합친다. JSON 본문은 엄격하게(모르는 필드 거부, 기본 64KiB) 읽는다.
 - 출처는 시작 프로젝트와 등록 목록이며 읽기 전용 연결로 읽는다. 쓰기는 `?project=` 출처, 설정·계정은 홈, 엔진 제어는 홈 엔진이 대상이다.
+- `POST /design/send`는 기존 대화의 `chat` 또는 선택한 출처에 있는 Goal의 `goal`(id)을 받는다. 둘 다 주면 거부하고, 둘 다 없으면 새 일반 대화에 접수한다. `goal` 전송은 한 요청·한 쓰기에서 Goal 대화를 찾거나 만들고 메시지를 접수해 대화 id를 돌려준다. 접수가 실패하면 새 대화도 남지 않으며, 동시 첫 전송에도 대화는 하나뿐이다. 같은 `request_id`의 입력을 먼저 확인해 재전송에는 기존 대화와 턴을 돌려주고 대상이나 내용이 다르면 충돌로 거부한다.
+- 사람이 전송할 때 모델을 생략하면 `chat`과 `goal` 모두 대화에 저장된 모델을 우선하고, 없으면 기본 모델을 쓴다. 명시 모델이 잘못됐거나 필요한 기본 모델을 정할 수 없으면 대화나 카드를 바꾸지 않고 거부한다. 자동 질문 게시는 모델을 정할 수 없어도 보존한다.
+- 대화 행은 연결된 `goal`을 싣고 Goal 대화의 제목은 Goal 번호와 제목이다. 목록과 Task 조회는 대화를 만들지 않는다.
 - 화면 갱신은 `/events` SSE 하나: 처음 `base`(snapshot+cursor)는 첫 화면이 그리는 행만 담고(Goal 머리는 열린 Goal만, 끝난 Goal은 수와 `rev`이며 머리는 보는 화면이 `/api/project-board`로 읽음; 끝난 Goal의 Task는 선행 출처 말고는 펼칠 때 읽음), git 읽기는 base 뒤에 하고, 이후 `rows`(출처 id는 `source`, `project` 메타데이터를 포함한 snapshot 키별 병합)·`log`(열린 Task만)·`tables`(보이는 패널만 다시 읽으라는 신호). 서버는 출처마다 읽기를 공유하고 커밋 알림을 표 이름으로 묶는다. PC 전체 값(Jev 이번 달)을 싣는 출처 snapshot은 다른 등록 프로젝트의 `usage` 커밋을 `usage.pc` 알림으로 받아 판정 사용량 값이 바뀔 때만 다시 만든다(가용성 조회 없음). 시작·정지 응답은 접수일 뿐이고 실제 상태는 SSE rows로만 반영한다.
 - 화면: Task 보드(상태별·Goal별·그래프), Task 상세(로그·개요·결정·Goal), 실행 제어, 작업 이력, 프로젝트, 사용량, 비교, 설정, 사용현황 패널, 받은편지함, 설계 대화(§20). Task 보드는 접수된 전달 대기 입력을 진행 문구 앞에 보인다. Task 로그는 전달 대기 입력을 맨 아래 묶음에, 전달 트랜잭션이 요청 이벤트에 남긴 입력을 펼칠 수 있는 “입력” 줄로 보인다.
+- Task 상세의 질문과 보드의 답 대기 줄, 결정 보기의 Goal 대화 링크는 해당 Goal의 대화를 연다.
 - 검색·사용량 응답은 자기 행의 Goal 머리·이름을 싣는다. 검색은 일치한 Task의 Goal 머리만 `summary` 없이 보내고, 사용량은 필터·facet·집계 행과 Task 키에 나온 Goal의 번호·제목만 보낸다. 화면은 base에 없는 검색 Goal 머리를 결과에서 보충하고, 사용량 Goal 이름은 사용량 응답에서 찾는다.
 - UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), 정적 파일은 판본이 맞는 주소(`?v=<ui_page>`, `console.css`는 `?v=<ui_style>`)면 immutable, 그 밖은 `no-cache`와 내용 hash `ETag`로 재검증한다(`lang.js`·HTML·API는 `no-store`). 모듈 판본 주소는 HTML의 import map이 정하고 HTML 응답 CSP는 그 import map 내용의 hash 하나만 더 허용한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다.
 - 콘솔 viewport는 홈 화면 앱(standalone)의 헤더를 상태 표시줄 아래에 두기 위해 cover를 쓰지 않으며, 안전 영역 여백은 `--safe-*`(`env`)가 맡는다.
@@ -288,17 +292,19 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 ## 19. 알림·받은편지함
 
-- 받은편지함의 읽기·숨기기는 Task·질문 상태를 바꾸지 않는다. 답 버튼은 해당 카드의 답을 접수한다. 모든 프로젝트의 행을 `(project,key)`로 합친다.
+- 받은편지함의 읽기·숨기기는 Task·질문 상태를 바꾸지 않는다. 사람 질문의 대화 링크는 그 Goal 대화를 열고, 카드의 답 버튼은 해당 카드의 답을 접수한다. 모든 프로젝트의 행을 `(project,key)`로 합친다.
 - 행: 사람에게 넘긴 질문, 사람이 닫은 Goal 외의 막힘, 실패 선택(재시도·분할) 알림, retro 카드, 답을 기다리는 초안 작성·수정 카드, 등록 준비된 설계, 엔진 정지·재시작 필요, 인증 대기, push 실패. retro 카드 원문은 받은편지함에 싣지 않고 상담 시작 때 `/api/retro-card/<id>?project=`로 그 출처의 열린 카드 하나를 읽는다.
 - 숨김은 `.theora/data/inbox-dismissed.json` 하나에 키로 저장한다.
-- Web Push는 대화 알림만 주소·제목·본문 앞 100자를 암호화해 싣고 나머지는 본문 없이 보낸다(VAPID, HTTPS endpoint, redirect 거부). 같은 대화는 tag·Topic 하나로 바꿔 끼우고 기기마다 하나씩 보내며, 워커는 push·클릭 때 네트워크를 쓰지 않는다. 404·410이면 구독을 지우고, 기기별 journal·위치·baseline은 두지 않는다.
+- Web Push는 대화 알림만 주소·제목·본문 앞 100자를 암호화해 싣고 나머지는 본문 없이 보낸다(VAPID, HTTPS endpoint, redirect 거부). Goal 대화의 알림 제목은 Goal 제목이며 알림을 열면 그 대화로 간다. 같은 대화는 tag·Topic 하나로 바꿔 끼우고 기기마다 하나씩 보내며, 워커는 push·클릭 때 네트워크를 쓰지 않는다. 404·410이면 구독을 지우고, 기기별 journal·위치·baseline은 두지 않는다.
 - Goal issue 사본: 등록·닫기는 gh를 부르지 않는다. 엔진 issue job이 Goal 상태와 사본 상태를 비교해 생성·본문 갱신·병합 리뷰 댓글·닫기(done·goal close)를 보낸다. 한 Goal의 실패는 다른 Goal 전송을 막지 않고, 1분 뒤 다시 시도한다. Goal 종료와 사본 완료는 별개이며 로컬 카드가 정본이다.
 
 ## 20. 설계 대화
 
 - 대화·턴·초안·첨부는 `design_*` 표에 둔다. 입력은 send·queue·steer이고 request_id로 멱등이다.
 - 설계자 run은 슬롯 밖 예약 Task이며 대화당 job 하나다. steer는 도구 경계에서만 반영하고 stop은 provider 요청만 취소한다.
-- Task 대화의 사람 답은 설계자 `reply`의 `task_answers`로 턴 완료와 같은 쓰기에서 접수하고, 결정 카드나 `draft_action`을 싣는 답글은 접수하지 못한다.
+- 설계 대화가 Goal을 처음 등록할 때, 그 대화가 어느 Goal에도 연결되지 않았고 그 Goal에 연결된 대화도 없다면 등록과 같은 쓰기에서 연결한다. 같은 대화에서 다른 Goal을 등록하거나 다른 대화에서 기존 Goal을 갱신해도 연결은 바뀌지 않는다. 대화 없는 Goal에는 사람에게 묻는 첫 Task 질문이 게시되거나 `goal`을 대상으로 첫 메시지가 접수될 때 대화가 생긴다. Goal에 `done`도 `closed:`도 아닌 Task가 남아 있으면 대화를 지울 수 없다.
+- 구현자가 사람에게 묻는 질문은 질문 기록과 같은 쓰기에서 해당 Goal 대화의 `task_question` 턴으로 게시한다. 질문마다 표시 턴은 하나다. 설계자는 이 대화의 Goal 제목·요약, Task와 상태, 열린 질문을 문맥으로 받는다. 질문 턴이 있는 대화의 PC 동작은 기존 오염 판정 규칙을 따른다.
+- 설계자는 Goal 대화의 사람 입력 턴에서 그 Goal에 열린 질문이 있을 때 `reply`의 `task_answers`로 답을 접수할 수 있다. 질문 번호로 Task를 찾고 그 Goal에서 끝나지 않은 Task의 열린 질문에만 질문당 답 입력 하나를 저장한다. 여러 Task에 대한 답도 턴 완료와 같은 쓰기로 접수하며 결정 카드나 `draft_action`을 싣는 답글에는 답을 담지 않는다. CLI·Task 상세의 tell은 그대로다.
 - 사람이 초안을 요청하면 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가, width 줄). 설계의 정본은 Goal 카드의 `design`이며 저장소에 발행하지 않는다.
 - 제안된 판본은 독립 reviewer가 설계 리뷰한다. 지적이면 설계자가 고쳐 다시 리뷰받고, PASS 뒤에는 사람이 등록을 요청한 경우에만 등록한다. 등록 카드에서 등록을 고른 것도 사람의 등록 요청이다. 같은 id 등록은 기존 Goal 갱신이다.
 - 결정 카드(질문 1–4개, 추천 포함)는 답을 원자적으로 저장하며, 카드 답은 질문마다 선택지 하나와 덧붙인 글(선택)이다. 초안 작성·수정 카드는 설계자가 내고, 검토 통과 뒤 등록 카드는 엔진이 낸다. 카드가 대기 중인 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다. 대기 글의 수정·승격·보류와 엔진이 만드는 입력은 카드가 끝날 때까지 받지 않는다(대기 글 취소는 받는다). 다른 주제는 새 대화로, 다른 프로젝트 일은 `forward_chat`으로 넘긴다.

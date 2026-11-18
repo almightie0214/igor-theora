@@ -1,0 +1,278 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestConsoleGoalRoomSend(t *testing.T) {
+	testHome(t)
+	t.Run("first message and retry", checkConsoleGoalRoomFirst)
+	t.Run("strict target and rollback", checkConsoleGoalRoomRejects)
+	t.Run("stored model and scope by chat and goal", checkConsoleGoalRoomModel)
+	t.Run("reserved goals are not send targets", checkConsoleGoalRoomReserved)
+	t.Run("compare and revert goals are send targets", checkConsoleGoalRoomDerived)
+	t.Run("concurrent first messages", checkConsoleGoalRoomConcurrent)
+}
+
+const (
+	goalRoomUnresolvedModel = `{"roles":{"reviewer":{"provider":"codex","model":"unknown-window","effort":"high"}}}`
+	// Valid JSON with an assistant scope the console refuses, so a new chat cannot be prepared.
+	goalRoomInvalidScope = `{"assistant":{"mode":"invalid","detect_threshold":0.8}}`
+)
+
+// Both addresses run one admission rule: a stored model outranks a prepared default,
+// a prepared failure only blocks the work it would have to do, and a retry keeps its identity.
+func checkConsoleGoalRoomModel(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	ctx := t.Context()
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	question := consoleHumanQuestion(t, s, ref)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
+	writeTestFile(t, settingsPath(), designRoomConfig)
+	// A question posts without an initial model, so this room has no stored selection.
+	chat := consoleQuestionLink(t, s, ref, question)
+	h := designFresh(dir, s)
+	before, turns, err := s.DesignChat(ctx, chat)
+	designOK(t, err)
+	if before.Model != "" || len(turns) != 1 {
+		t.Fatal("fixture requires an empty stored model", before, turns)
+	}
+	byGoal := fmt.Sprintf(`{"goal":%q,"text":"A reply","request_id":"goal-reply"}`, ref.GoalID)
+	byChat := fmt.Sprintf(`{"chat":%d,"text":"A reply","request_id":"chat-reply"}`, chat)
+	// With no stored model both addresses report the same missing default and write nothing.
+	writeTestFile(t, settingsPath(), goalRoomUnresolvedModel)
+	goalMissing, chatMissing := consolePost(h, "/design/send", byGoal), consolePost(h, "/design/send", byChat)
+	designStatus(t, goalMissing, 400, "")
+	designStatus(t, chatMissing, 400, "")
+	if goalMissing.Body.String() != chatMissing.Body.String() {
+		t.Fatal("different model errors by target", goalMissing.Body, chatMissing.Body)
+	}
+	checkConsoleGoalRoomUnchanged(t, s, chat, before, turns)
+	// A prepared scope failure blocks only the chat this input would create.
+	writeTestFile(t, settingsPath(), goalRoomInvalidScope)
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"absent","text":"New room","request_id":"absent-reply"}`), 404, "")
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"g","text":"Fresh room","request_id":"fresh-reply"}`), 500, "assistant.mode must be sandbox or unrestricted")
+	checkConsoleGoalRoomUnchanged(t, s, chat, before, turns)
+	// A stored selection makes both addresses independent of the prepared default.
+	checkConsoleGoalRoomStored(t, h, s, chat, byChat, byGoal)
+}
+
+func checkConsoleGoalRoomUnchanged(t *testing.T, s *store.Store, chat int64, before store.DesignChat, turns []store.DesignTurn) {
+	t.Helper()
+	after, rejected, err := s.DesignChat(t.Context(), chat)
+	designOK(t, err)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, rejected) {
+		t.Fatal("rejected model changed room, card or turns", before, after, rejected)
+	}
+}
+
+// A stored selection keeps both addresses working, and a repeated request_id keeps its turn.
+func checkConsoleGoalRoomStored(t *testing.T, h http.Handler, s *store.Store, chat int64, sends ...string) {
+	ctx := t.Context()
+	writeTestFile(t, settingsPath(), designRoomConfig)
+	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, designSecondPick)), 200, "")
+	writeTestFile(t, settingsPath(), goalRoomUnresolvedModel)
+	first := map[string]int64{}
+	for _, body := range sends {
+		got, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", body))
+		if got != chat {
+			t.Fatal("send changed room", got, chat)
+		}
+		first[body] = turn
+	}
+	_, turns, err := s.DesignChat(ctx, chat)
+	designOK(t, err)
+	for body, turn := range first {
+		for _, stored := range turns {
+			if stored.ID == turn && stored.Model == "" {
+				t.Fatal("accepted turn lost the stored selection", body, stored)
+			}
+		}
+	}
+	checkTaskQuestionInitialModel(t, turns[len(turns)-1].Model, "second")
+	// A retry keeps both its room and its turn after the defaults break again.
+	writeTestFile(t, settingsPath(), goalRoomInvalidScope)
+	for _, body := range sends {
+		got, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", body))
+		if got != chat || turn != first[body] {
+			t.Fatal("retry changed identity", got, turn, first[body], chat)
+		}
+	}
+}
+
+func checkConsoleGoalRoomFirst(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	h := designFresh(dir, s)
+	task := designRead(t, h, "/api/task/g/t")
+	if task["goal"] != ref.GoalID || len(task["human_questions"].([]any)) != 0 {
+		t.Fatal(task)
+	}
+	designRead(t, h, "/api/goal/g")
+	checkConsoleRoomCount(t, h, 0)
+
+	const first = `{"goal":"g","text":"First message","request_id":"first"}`
+	chat, turn := consoleRoomSendResult(t, projectRequest(h, "POST", "/design/send", "application/json", first))
+	if gotChat, gotTurn := consoleRoomSendResult(t, projectRequest(h, "POST", "/design/send", "application/json", first)); gotChat != chat || gotTurn != turn {
+		t.Fatal("retry returned different identities", gotChat, gotTurn, chat, turn)
+	}
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"g","text":"Changed message","request_id":"first"}`), 409, "")
+	room := checkConsoleRoomCount(t, h, 1)[0].(map[string]any)
+	goal, err := s.Goal(t.Context(), ref.GoalID)
+	designOK(t, err)
+	if room["id"] != float64(chat) || room["goal"] != ref.GoalID || room["title"] != fmt.Sprintf("G-%d · goal", goal.Seq) {
+		t.Fatal(room)
+	}
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+	turns := detail["turns"].([]any)
+	if detail["chat"].(map[string]any)["goal"] != ref.GoalID || len(turns) != 1 {
+		t.Fatal(detail)
+	}
+	input := turns[0].(map[string]any)
+	if input["id"] != float64(turn) || input["text"] != "First message" || input["delivery"] != "ready" {
+		t.Fatal(input)
+	}
+}
+
+func checkConsoleGoalRoomRejects(t *testing.T) {
+	home := projectHome(t)
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	foreign, _ := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: foreign}})
+	other := consoleProjectSources(dir).Sources[1].ID
+	h := designFresh(dir, s)
+	for _, row := range []struct {
+		query, body string
+		status      int
+	}{
+		{"", `{"chat":1,"goal":"g","text":"both"}`, 400},
+		{"", `{"chat":0,"goal":"g","text":"both"}`, 400},
+		{"", `{"goal":null,"text":"invalid goal"}`, 400},
+		{"", `{"goal":"absent","text":"missing"}`, 404},
+		{"", `{"goal":"g","source":"other","text":"foreign body"}`, 400},
+		{"?source=" + other, `{"goal":"g","text":"foreign route"}`, 400},
+		{"?project=" + other, `{"goal":"g","text":"foreign database"}`, 404},
+		{"?project=unknown", `{"goal":"g","text":"unknown source"}`, 400},
+	} {
+		designStatus(t, consolePost(h, "/design/send"+row.query, row.body), row.status, "")
+	}
+	compareSQL(t, compareDB(t, dir), `CREATE TRIGGER reject_goal_room_turn BEFORE INSERT ON design_turns
+	 WHEN NEW.text='reject turn' BEGIN SELECT RAISE(ABORT,'test rejects turn after room creation'); END`)
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"g","text":"reject turn"}`), 500, "test rejects turn after room creation")
+	checkConsoleRoomCount(t, h, 0)
+}
+
+func checkConsoleGoalRoomReserved(t *testing.T) {
+	dir, s := projectStore(t)
+	ctx := t.Context()
+	run := store.Run{StartedAt: compareAt(0)}
+	_, err := s.StartCheckRun(ctx, run)
+	designOK(t, err)
+	_, err = s.StartWikiRun(ctx, run)
+	designOK(t, err)
+	h := designFresh(dir, s)
+	for _, goal := range []string{store.DesignGoal, store.RetroGoal, store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+		t.Run(goal, func(t *testing.T) {
+			_, err := s.Goal(t.Context(), goal)
+			designOK(t, err)
+			body := fmt.Sprintf(`{"goal":%q,"text":"Reserved target","request_id":%q}`, goal, goal)
+			designStatus(t, consolePost(h, "/design/send", body), 404, "")
+		})
+	}
+	var chats, turns int
+	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&chats, &turns))
+	if chats != 0 || turns != 0 {
+		t.Fatalf("reserved sends wrote %d chats and %d turns", chats, turns)
+	}
+}
+
+func checkConsoleGoalRoomDerived(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	original, err := s.Goal(t.Context(), ref.GoalID)
+	designOK(t, err)
+	h := designFresh(dir, s)
+	for _, task := range []graph.Task{
+		{GoalID: "theora-compare-room", ID: "p1-a", Compare: `{"source":"g/t","pair":1,"arm":"a"}`, Status: graph.ReadyStatus},
+		{GoalID: fmt.Sprintf("revert-%d", original.Seq), ID: "t1", Reverts: ref.GoalID + "/" + ref.ID, Status: graph.ReadyStatus},
+	} {
+		t.Run(task.GoalID, func(t *testing.T) {
+			designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: task.GoalID, Title: task.GoalID}, []graph.Task{task}, nil))
+			body := fmt.Sprintf(`{"goal":%q,"text":"First message","request_id":%q}`, task.GoalID, task.GoalID)
+			chat, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", body))
+			detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+			turns := detail["turns"].([]any)
+			if detail["chat"].(map[string]any)["goal"] != task.GoalID || len(turns) != 1 || turns[0].(map[string]any)["id"] != float64(turn) {
+				t.Fatal(detail)
+			}
+		})
+	}
+	checkConsoleRoomCount(t, h, 2)
+}
+
+func checkConsoleGoalRoomConcurrent(t *testing.T) {
+	dir, first := projectStore(t)
+	seedTask(t, first)
+	second, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	t.Cleanup(func() { designOK(t, second.Close()) })
+	arrived := make(chan struct{}, 2)
+	release := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for i, s := range []*store.Store{first, second} {
+		h := designFresh(dir, s)
+		go func(h http.Handler, i int) {
+			arrived <- struct{}{}
+			<-release
+			body := fmt.Sprintf(`{"goal":"g","text":"Message %d","request_id":"concurrent-%d"}`, i, i)
+			results <- projectRequest(h, "POST", "/design/send", "application/json", body)
+		}(h, i)
+	}
+	<-arrived
+	<-arrived
+	close(release)
+	a, b := <-results, <-results
+	chatA, turnA := consoleRoomSendResult(t, a)
+	chatB, turnB := consoleRoomSendResult(t, b)
+	if chatA != chatB || turnA == turnB {
+		t.Fatal(chatA, chatB, turnA, turnB)
+	}
+	h := designFresh(dir, first)
+	checkConsoleRoomCount(t, h, 1)
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chatA))
+	if len(detail["turns"].([]any)) != 2 {
+		t.Fatal(detail)
+	}
+}
+
+func checkConsoleRoomCount(t *testing.T, h http.Handler, want int) []any {
+	t.Helper()
+	rows := designRead(t, h, "/api/design")["chats"].([]any)
+	if len(rows) != want {
+		t.Fatalf("chat list = %v, want %d rows", rows, want)
+	}
+	return rows
+}
+
+func consoleRoomSendResult(t *testing.T, out *httptest.ResponseRecorder) (chat, turn int64) {
+	t.Helper()
+	designStatus(t, out, 200, "")
+	var reply struct{ Chat, Turn int64 }
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &reply))
+	if reply.Chat <= 0 || reply.Turn <= 0 {
+		t.Fatal(out.Body.String())
+	}
+	return reply.Chat, reply.Turn
+}

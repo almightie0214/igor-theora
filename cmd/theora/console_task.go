@@ -85,18 +85,9 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 		}
 	}
 	tasks := view["tasks"].([]consoleRow)
-	runs, err := s.Runs(ctx, ref, nil)
+	rows, err := consoleTaskRunRows(ctx, s, ref)
 	if err != nil {
 		return nil, err
-	}
-	tokens, err := s.RunTokens(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
-	rows := []consoleRow{}
-	for _, run := range runs {
-		usage := tokens[run.ID]
-		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": usage.Input - usage.CachedInput, "input": usage.Input, "cached": usage.CachedInput, "output": usage.Output})
 	}
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
@@ -116,11 +107,31 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 				return nil, err
 			}
 			task["related"] = related
+			if err := consoleQuestionLinks(ctx, s, []consoleRow{task}, false); err != nil {
+				return nil, err
+			}
 			task["pending_inputs"], err = s.TaskPendingInputs(ctx, ref)
 			return task, err
 		}
 	}
 	return nil, store.ErrTaskNotFound
+}
+
+func consoleTaskRunRows(ctx context.Context, s *store.Store, ref graph.TaskRef) ([]consoleRow, error) {
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := s.RunTokens(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	rows := []consoleRow{}
+	for _, run := range runs {
+		usage := tokens[run.ID]
+		rows = append(rows, consoleRow{"id": run.ID, "attempt": run.Attempt, "round": run.Round, "stage": run.Stage, "status": run.Status, "failure": run.Failure, "started_at": run.StartedAt, "finished_at": run.FinishedAt, "uncached": usage.Input - usage.CachedInput, "input": usage.Input, "cached": usage.CachedInput, "output": usage.Output})
+	}
+	return rows, nil
 }
 
 func consoleTaskWriteRoutes() []consoleRoute {

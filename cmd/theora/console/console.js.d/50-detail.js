@@ -134,6 +134,18 @@ async function openTask(key,changeURL=true,opener=null,decision='') {
   state.task=task;executionUI().observe({project:state.source,execution:task.execution_control,tasks:[task]});syncPolling();$('detail-overview').innerHTML=V.taskOverview(task);taskFacts(task);detailTab(state.detailTab);await loadLog();
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
+function paintTaskQuestions(task) {
+ const box=$('task-questions');if(!box)return;
+ const html=V.taskQuestions(task);
+ if(box.innerHTML===html)return;
+ const active=document.activeElement;
+ const seq=box.contains(active)&&active.matches('[data-goal-chat]')?active.closest('[data-question]')?.dataset.question:null;
+ box.innerHTML=html;
+ if(seq){
+  const question=[...box.querySelectorAll('[data-question]')].find(row=>row.dataset.question===seq);
+  (question?.querySelector('[data-goal-chat]')||box).focus({preventScroll:true});
+ }
+}
 function taskFacts(task) {
  task=executionTask(task);
  const facts=$('detail-facts'), html=V.detailFacts(task);
@@ -149,7 +161,7 @@ function taskFacts(task) {
  const actions=$('detail-actions'), actionHTML=V.detailActions(task);
  if(actions&&actions.innerHTML!==actionHTML){const focused=actions.contains(document.activeElement)?document.activeElement?.dataset.executionKey:null;actions.innerHTML=actionHTML;if(focused)focusExecution(actions,focused);}
  const compose=$('task-compose'), tell=!V.taskEnded(task)&&!task.closed;
- const questions=$('task-questions');if(questions){const content=V.taskQuestions(task);if(questions.innerHTML!==content)questions.innerHTML=content;}
+ paintTaskQuestions(task);
  const tellButton=compose.querySelector('[data-action="tell"]');tellButton.textContent=task.human_questions?.length?t('답변'):t('지시');
  compose.querySelector('[data-action="tell"]').hidden=!tell;
  compose.hidden=!tell&&!$('task-message').value;

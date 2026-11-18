@@ -16,7 +16,7 @@ function decisionLink(item,seq,key) {
 }
 function decisionChat(item,id,key,label,turn='') {
  if(!/^[1-9]\d*$/.test(id||''))return esc(t('대화 없음'));
- return `<a data-decision-focus="${esc(key)}" href="${esc('/design/'+id+'?'+new URLSearchParams({source:item.project}))}">${esc(t(label))}${turn?' · #'+esc(turn):''}</a>`;
+ return `<a data-decision-focus="${esc(key)}" href="${esc(designChatPath(id,item.project))}">${esc(t(label))}${turn?' · #'+esc(turn):''}</a>`;
 }
 function decisionRaw(text,key) {
  return `<div class="source-box" data-decision-scroll="${esc(key)}"><button type="button" class="icon-btn source-copy" data-decision-focus="${esc(key)}:copy" aria-label="${esc(t('원문 복사'))}">${icons.copy}</button><pre data-user class="source-text" tabindex="0" data-decision-focus="${esc(key)}">${esc(text)}</pre></div>`;
@@ -51,7 +51,7 @@ function decisionBody(item) {
   `<dt>${esc(t('판정'))}</dt><dd>${decisionState(item.verdict)}${item.advice?.length?decisionAdvice(item,item.advice,item.seq+':advice'):''}</dd>`+
   `<dt>${esc(t('구현자 응답'))}</dt><dd>${item.response_status==='recorded'?esc(t('기록됨')):''}${decisionResponses(item)}</dd>`+
   `<dt>${esc(t('질문'))}</dt><dd>${decisionQuestions(item)}</dd>`+
-  (!linked?`<dt>${esc(t('Task 대화'))}</dt><dd>${decisionChat(item,item.task_chat,item.seq+':chat','Task 대화')}</dd>`:'')+'</dl>';
+  (!linked?`<dt>${esc(t('Goal 대화'))}</dt><dd>${decisionChat(item,item.task_chat,item.seq+':chat','Goal 대화')}</dd>`:'')+'</dl>';
 }
 function decisionEntry(row,data) {
  const open=data.open.has(row.seq);

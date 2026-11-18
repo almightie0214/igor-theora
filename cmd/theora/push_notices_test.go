@@ -29,6 +29,7 @@ func TestPushNotices(t *testing.T) {
 	t.Run("chat outbox", checkPushChatOutbox)
 	t.Run("excerpts", checkPushExcerpts)
 	t.Run("task questions and late display", checkPushTaskQuestions)
+	t.Run("registered Goal room title and target", checkPushGoalRoom)
 }
 
 func checkPushNoticeProjects(t *testing.T, p *pushStore, a, b *store.Store, now time.Time) {

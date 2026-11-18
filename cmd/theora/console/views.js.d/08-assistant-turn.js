@@ -2,6 +2,7 @@ export function retroCardText(text) {
  const match=String(text??'').match(/^retro 카드 (\S+?)(를 상담하자)?$/);
  return match?t(match[2]?'회고 카드 {0}를 상담하자':'회고 카드 {0}',match[1]):text;
 }
+export const designChatPath=(chat,source)=>'/design'+(chat?'/'+encodeURIComponent(chat):'')+(source?'?source='+encodeURIComponent(source):'');
 export function chatTitle(chat) {
  const title=chat?.title;if(!title)return t('새 대화');
  return title.match(/^retro 카드 /)?retroCardText(title):title;

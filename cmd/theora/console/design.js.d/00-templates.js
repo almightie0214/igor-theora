@@ -26,7 +26,7 @@ const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml
 const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
 const foldAttrs=(key,label)=>`data-fold="${V.esc(key)}" data-fold-label="${V.esc(label)}"`;
 const projectPath=(path,source)=>source?path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source):path;
-const chatPath=(id,source)=>'/design'+(id?'/'+id:'')+(source?'?source='+encodeURIComponent(source):'');
+const chatPath=V.designChatPath;
 const isPhoto=a=>a.mime==='image/png'||a.mime==='image/jpeg';
 function attachment(a,source,media='') {
  const path=projectPath('/api/design/attachment/'+a.id,source),label=`<span data-user>${V.esc(a.name)} · ${size(a.size)}</span>`;

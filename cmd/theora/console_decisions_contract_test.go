@@ -208,6 +208,9 @@ func decisionReadHistoryShape(t *testing.T, detail map[string]any, d store.Decis
 	if detail["response_status"] != "recorded" || detail["question_status"] != "linked" {
 		t.Fatal("recorded history was replaced by fixed absence", detail)
 	}
+	if detail["task_chat"] != strconv.FormatInt(ids.chat, 10) {
+		t.Fatal("decision link did not target the shared Goal room", detail)
+	}
 	response := decisionReadHistoryItem(t, detail, "responses")
 	for key, value := range map[string]any{"seq": strconv.FormatInt(ids.response, 10), "run_id": strconv.FormatInt(d.RunID, 10), "at": detail["at"], "situation": "new situation", "choice": "new choice", "reason": marker, "source_input": strconv.FormatInt(ids.input, 10)} {
 		if response[key] != value {

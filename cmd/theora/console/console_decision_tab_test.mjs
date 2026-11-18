@@ -41,7 +41,7 @@ for(const [value,expanded] of [['Enter','false'],[' ','true']]) {
 for(const text of [d.situation,d.choice,d.reason,'cmd/a\ncmd/b','판정 원문\n지시 전체','시도 2 · 검토 3회차','미기록','연결 없음'])assert.ok($('detail-decisions').textContent.includes(text),text);
 assert.equal($('detail-decisions').querySelector('script'),null);
 const chat=$('detail-decisions').querySelector('[data-decision-focus="'+d.seq+':chat"]');
-assert.equal(new URL(chat.href).pathname,'/design/7');assert.equal(new URL(chat.href).searchParams.get('source'),'A');assert.equal(chat.textContent,'Task 대화');
+assert.equal(new URL(chat.href).pathname,'/design/7');assert.equal(new URL(chat.href).searchParams.get('source'),'A');assert.equal(chat.textContent,'Goal 대화');
 const runLink=$('detail-decisions').querySelector('[data-decision-focus="'+d.seq+':run"]');
 assert.equal(new URL(runLink.href).searchParams.get('run'),d.run_id);assert.equal(new URL(runLink.href).searchParams.get('source'),'A');assert.equal(new URL(runLink.href).pathname,'/task/g/t');
 await $('log-copy').onclick();assert.equal(context.copied,$('detail-decisions').textContent);assert.ok(context.copied.includes(d.reason));
@@ -126,7 +126,7 @@ for(const text of ['원천 결정','원천 입력','#'+history.source_input,'기
 assert.equal(box.querySelector('script'),null);assert.equal(box.querySelector('img'),null);
 const related=()=>box.querySelector('[data-decision-focus="'+d.seq+':question:9007199254741081:105:human:chat"]');
 assert.equal(new URL(related().href).pathname,'/design/7');assert.equal(new URL(related().href).searchParams.get('source'),'A');assert.match(related().textContent,/관련 대화/);
-assert.equal(box.querySelector('[data-decision-focus="'+d.seq+':chat"]'),null,'linked room was advertised as an unrelated Task room');
+assert.equal(box.querySelector('[data-decision-focus="'+d.seq+':chat"]'),null,'the same Goal room was linked twice');
 related().click();await flush();assert.equal(run('screen'),'design');assert.equal(run('state.source'),'A');assert.equal(location.pathname,'/design/7');
 await back(-1);await flush();assert.equal(run('state.detailTab'),'decision');assert.equal(head(d.seq).getAttribute('aria-expanded'),'true');
 const responseLink=box.querySelector('[data-decision-focus="'+d.seq+':response:'+history.responses[1].seq+':decision"]');
@@ -171,12 +171,12 @@ try {
   console.log(`PASS hidden in-flight ${failed?'error':'success'}: zero hidden offset reads, reading DOM kept, pending result painted on return without GET, panel/raw scroll and selected-tab focus kept`);
  }
 }finally{for(const [name,descriptor] of offsets)Object.defineProperty(Element.prototype,name,descriptor);}
-// Losing a display removes only that link: canonical question/answers remain, and Task room is distinct.
+// Losing a display removes only that link: canonical question/answers and the Goal-level room link remain.
 const noDisplay=structuredClone(history);delete noDisplay.questions[0].advice.at(-1).human_question.chat_id;delete noDisplay.questions[0].advice.at(-1).human_question.turn_id;
 related().focus();apiOverrides.set(detail(d.seq),noDisplay);await tables({project:'A',tables:['design_chats']});await flush();
 assert.equal(related(),null);assert.equal(document.activeElement,head(d.seq));
 assert.ok(box.textContent.includes(human.answers[0].body));
-const separate=box.querySelector('[data-decision-focus="'+d.seq+':chat"]');assert.equal(separate.textContent,'Task 대화');assert.equal(new URL(separate.href).pathname,'/design/7');
+const separate=box.querySelector('[data-decision-focus="'+d.seq+':chat"]');assert.equal(separate.textContent,'Goal 대화');assert.equal(new URL(separate.href).pathname,'/design/7');
 assert.equal(writes.length,0,'read-only interactions wrote state');
-console.log('PASS ConsoleDecisionTab: keyboard/memory/hiding/copy and raw log/draft kept; full decision/advice/multiple responses/questions/human answers and source identities; related chat round-trip vs separate Task chat; empty/error/retry, late source/Task/address replies, tables during read/hidden return, open/scroll/focus continuity including raw text and error, off-page D, zero writes');
+console.log('PASS ConsoleDecisionTab: keyboard/memory/hiding/copy and raw log/draft kept; full decision/advice/multiple responses/questions/human answers and source identities; question-linked vs Goal-level chat navigation; empty/error/retry, late source/Task/address replies, tables during read/hidden return, open/scroll/focus continuity including raw text and error, off-page D, zero writes');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console assets, isolated DOM/API, actual history JSON field names; browser layout/touch/IME and merged reader integration not tested`);

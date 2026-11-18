@@ -5,7 +5,16 @@ const inboxTitle=n=>{
  return title;
 };
 const inboxKey=(project,key)=>JSON.stringify([project,key]);
-const inboxButtonKey=button=>button?inboxKey(button.dataset.source,button.dataset.key):null;
+const inboxOccurrenceKey=node=>node?inboxKey(node.dataset.source,node.dataset.key):null;
+function inboxActionFocus(box) {
+ const active=document.activeElement,row=active?.closest('.inbox-row'),action=active?.dataset.action;
+ if(!action||!row||!box.contains(row))return;
+ const key=inboxOccurrenceKey(row);
+ return ()=>{
+  const next=[...box.querySelectorAll('.inbox-row')].find(item=>inboxOccurrenceKey(item)===key);
+  return next&&[...next.querySelectorAll('[data-action]')].find(control=>control.dataset.action===action);
+ };
+}
 const inboxItems=()=>state.projects.flatMap(p=>(sourceViews.get(p.id)?.inbox||[]).map(n=>({...n,project:p.id,project_name:n.project_name||p.name})));
 function setupInbox() {
  const providers=state.snapshot?.providers, engine=state.snapshot?.engine;
@@ -24,11 +33,21 @@ function setupInbox() {
  if(hosting.length)steps.push(`${V.esc(t('GitHub 작업(issue 사본)에 gh (선택)'))} · <span data-user>${hosting.map(project=>V.esc(project.name)).join(' · ')}</span><br><code>winget install --id GitHub.cli -e --source winget</code> → <code>gh auth login</code> ${V.actionButton(t('다시 확인'),'hosting-check')}`);
  return `<div class="inbox-item" data-setup><strong class="inbox-title">${t('처음 설정')}</strong><ol>${steps.map(step=>`<li>${step}</li>`).join('')}</ol></div>`;
 }
+function inboxNoticeItem(n,text,source,linked) {
+ if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(t("등록"),'design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
+ if (n.kind==='design_ask') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(n.ask==='revise'?t('수정'):t('작성'),'design-ask',`data-chat="${n.chat}" data-turn="${n.source_turn_id}" ${source}`);
+ if (linked) return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
+ if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}" ${source}>${text}</button>`;
+ if (n.kind==='failure_choice') return `<button class="inbox-item" data-action="cycle-open" data-task="${V.esc(n.goal+'/'+n.task)}" data-run="${n.run}" ${source}>${text}</button>`;
+ if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}" ${source}>${text}</button>`;
+ if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
+ if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+ return `<div class="inbox-item">${text}</div>`;
+}
 function paintInbox() {
  const all=inboxItems(),present=new Set(all.map(n=>inboxKey(n.project,n.key)));
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=all.filter(n=>!state.inboxHidden.has(inboxKey(n.project,n.key)));
- const focus=$('inbox').contains(document.activeElement)?inboxButtonKey(document.activeElement?.closest('[data-action="inbox-dismiss"]')):null;
  const kinds={failure_choice:t("실패 처리"),human_question:t("질문"),blocked:V.statusName('blocked'),retro:t("자가개선"),design_ready:t("설계 등록"),engine_stopped:t("엔진 정지"),release:'release',auth_paused:t("계정"),push_failed:t("전송 실패")};
  const setup=setupInbox(),count=shown.length+(setup?1:0);
  $('inbox-count').textContent=count;$('inbox-count').hidden=count===0;
@@ -36,34 +55,29 @@ function paintInbox() {
   const task=n.task?sourceViews.get(n.project)?.tasks?.find(t=>t.goal===n.goal && t.id===n.task):null;
   const source=`data-source="${V.esc(n.project)}"`,project=`<span data-user>${V.esc(n.project_name)}</span>`;
   const linked=n.kind==='human_question'&&n.chat;
-  const title=n.task&&!linked?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
+  const taskIdentity=linked?V.taskLabel({id:n.task,seq:n.seq||task?.seq},false):'';
+  const title=linked?[taskIdentity,n.title].filter(Boolean).join(' · '):n.task?V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)}):inboxTitle(n);
   const message=String(n.text||''),body=linked?'':V.esc(n.kind==='human_question'?[message,n.instruction,n.reason].filter(Boolean).join('\n'):message.split('\n').slice(0,2).join('\n'));
   const kind=n.kind==='design_ask'?(n.ask==='revise'?t('초안 수정'):t('초안 작성')):kinds[n.kind]||V.esc(n.kind);
-  const line=`<div class="inbox-line">${project}<span class="inbox-kind">${kind}</span><strong ${linked?'':'data-user'} class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
+  const line=`<div class="inbox-line">${project}<span class="inbox-kind">${kind}</span><strong data-user class="inbox-title">${V.esc(title)}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span ${n.kind==='failure_choice'?'':'data-user'} class="inbox-body">${body}</span>`:'');
-  if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(t("등록"),'design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}" ${source}`);
-  if (n.kind==='design_ask') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`+V.actionButton(n.ask==='revise'?t('수정'):t('작성'),'design-ask',`data-chat="${n.chat}" data-turn="${n.source_turn_id}" ${source}`);
-  if (linked) return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}" ${source}>${text}</button>`;
-  if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}" ${source}>${text}</button>`;
-  if (n.kind==='failure_choice') return `<button class="inbox-item" data-action="cycle-open" data-task="${V.esc(n.goal+'/'+n.task)}" data-run="${n.run}" ${source}>${text}</button>`;
-  if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}" ${source}>${text}</button>`;
-  if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
-  if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-  return `<div class="inbox-item">${text}</div>`;
- }).map((item,i)=>`<div class="inbox-row">${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(shown[i].key)}" data-source="${V.esc(shown[i].project)}" aria-label="${V.esc(t("알림 지우기"))}">${V.icons.x}</button></div>`).join('');
- $('inbox').innerHTML=setup||items?`<div class="inbox-head"><strong>${t("알림")}</strong>${items?`<button class="small-label" data-action="inbox-dismiss-all">${V.icons.checkcheck}${t('모두 읽음')}</button>`:''}</div>${setup}${items}`:V.empty(t("볼 것이 없습니다"));
- if(focus)[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].find(b=>inboxButtonKey(b)===focus)?.focus({preventScroll:true});
+  const item=inboxNoticeItem(n,text,source,linked),dismiss=t("알림 지우기");
+  const dismissLabel=linked?[dismiss,n.project_name,n.title,taskIdentity].filter(Boolean).join(' · '):dismiss;
+  return `<div class="inbox-row" data-key="${V.esc(n.key)}" ${source}>${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(n.key)}" ${source} aria-label="${V.esc(dismissLabel)}">${V.icons.x}</button></div>`;
+ }).join('');
+ const box=$('inbox'), html=setup||items?`<div class="inbox-head"><strong>${t("알림")}</strong>${items?`<button class="small-label" data-action="inbox-dismiss-all">${V.icons.checkcheck}${t('모두 읽음')}</button>`:''}</div>${setup}${items}`:V.empty(t("볼 것이 없습니다"));
+ keepFocus(box,()=>{box.innerHTML=html;},{first:inboxActionFocus(box)});
 }
 function dismissInbox(selected,button) {
  const buttons=[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')],index=buttons.indexOf(button);
- const focus=index<0?null:inboxButtonKey(buttons[index+1]||buttons[index-1]),groups=new Map();
+ const focus=index<0?null:inboxOccurrenceKey(buttons[index+1]||buttons[index-1]),groups=new Map();
  for(const b of selected) {
   const source=b.dataset.source,key=b.dataset.key;
   state.inboxHidden.add(inboxKey(source,key));
   if(!groups.has(source))groups.set(source,[]);groups.get(source).push(key);
  }
  paintInbox();
- ([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].find(b=>inboxButtonKey(b)===focus)||$('bell')).focus({preventScroll:true});
+ ([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].find(b=>inboxOccurrenceKey(b)===focus)||$('bell')).focus({preventScroll:true});
  for(const [source,keys] of groups)post('/inbox/dismiss',{keys},source).catch(error=>{
   for(const key of keys)state.inboxHidden.delete(inboxKey(source,key));
   paintInbox();fail(error);
@@ -76,7 +90,7 @@ onAction('cycle-open', async button=>{
  url.searchParams.set('run',button.dataset.run);
  await navigate(url.pathname+url.search);
 });
-onAction('design-open', async button=>{showInbox(false);await navigate('/design/'+button.dataset.chat+'?source='+encodeURIComponent(button.dataset.source));});
+onAction('design-open', async button=>{showInbox(false);await navigate(V.designChatPath(button.dataset.chat,button.dataset.source));});
 onAction('inbox-dismiss', button=>dismissInbox([button],button));
 onAction('inbox-dismiss-all', button=>dismissInbox([...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')],button));
 posted('design-ask',{send:async button=>{

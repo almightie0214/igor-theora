@@ -8,6 +8,8 @@
   "실행이 끝난 뒤 되돌릴 수 있습니다": "You can undo after execution finishes",
   "되돌릴 파일이 없습니다": "No files to restore",
   "chat은 양수여야 합니다": "chat must be positive",
+  "대화와 Goal을 함께 지정할 수 없습니다": "You cannot specify both a chat and a Goal",
+  "Goal id는 비어 있지 않은 문자열이어야 합니다": "The Goal ID must be a nonempty string",
   "목록에 없는 모델입니다": "The model is not in the list",
   "대화 중": "Chatting",
   "답하는 중": "Answering",

@@ -141,14 +141,14 @@ func checkTaskQuestionOther(t *testing.T, s *Store, ref graph.TaskRef, question,
 	if len(turns) != 3 || !reflect.DeepEqual(turns[0].TaskQuestionTask, ref) || !reflect.DeepEqual(turns[2].TaskQuestionTask, other) || turns[2].TaskQuestionSeq != seq {
 		t.Fatal("shared room did not retain per-question Task provenance", turns)
 	}
-	linked, err := s.TaskQuestionChatID(ctx, other.GoalID, other.ID, seq)
+	linked, err := s.TaskQuestionChats(ctx, map[int64]graph.TaskRef{seq: other})
 	designError(t, err, nil)
-	if linked != chat {
+	if linked[seq] != chat {
 		t.Fatal("second Task question did not link to Goal room", linked)
 	}
-	linked, err = s.TaskQuestionChatID(ctx, other.GoalID, ref.ID, seq)
+	linked, err = s.TaskQuestionChats(ctx, map[int64]graph.TaskRef{seq: ref})
 	designError(t, err, nil)
-	if linked != 0 {
+	if linked[seq] != 0 {
 		t.Fatal("same-Goal Task matched a different Task's question", linked)
 	}
 }

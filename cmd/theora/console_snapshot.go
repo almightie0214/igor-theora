@@ -99,6 +99,9 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	consoleGoalWaitsFor(goals, tasks)
 	open, closed := consoleProjectGoals(goals)
 	consoleBoardRows(&d, tasks, open, closed)
+	if err := consoleQuestionLinks(ctx, s, d.Tasks, true); err != nil {
+		return d, err
+	}
 	d.GraphTasks = consoleGraphSources(d.Tasks, d.GraphTasks, tasks)
 	consoleDepths(d.Tasks, d.GraphTasks)
 	if err := consoleActionInbox(ctx, s, &d, closed); err != nil {

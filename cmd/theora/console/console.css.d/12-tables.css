@@ -26,6 +26,8 @@
 .full-title:is(:hover,:focus){white-space:nowrap}
 .full-title:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
 .subtext{font-size:12px;color:var(--muted)}
+.task-answer-wait{display:flex;align-items:center;gap:var(--sp-2)}
+[data-goal-chat]{display:inline-flex;flex:none;align-items:center;white-space:nowrap}
 tr.group button{border:0;background:transparent;padding:0;justify-content:flex-start;width:100%;font-weight:600;height:auto;min-height:28px}
 #page-tools:has([data-board-view]){display:flex;align-items:center;gap:4px}
 [data-project-group] .clip{min-width:0;font-size:13px;font-weight:600}

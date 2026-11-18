@@ -15,18 +15,7 @@ import (
 )
 
 func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessage, s *store.Store, chat int64) (string, int, error) {
-	language := lang.Current()
-	if raw != nil {
-		var window config.RoleWindow
-		if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
-			return "", 400, errors.New(lang.Text(language, "model은 객체여야 합니다"))
-		}
-		if err := decodeConsole(raw, &window); err != nil {
-			return "", 400, err
-		}
-		return designModel(c.home, window, true)
-	}
-	if chat > 0 {
+	if raw == nil && chat > 0 {
 		room, _, err := s.DesignChat(ctx, chat)
 		if err != nil {
 			return "", consoleErrorCode(err), err
@@ -35,7 +24,21 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 			return room.Model, 200, nil
 		}
 	}
-	return designInitialModel(c.home)
+	return designRequestedModel(c.home, raw)
+}
+
+func designRequestedModel(project string, raw json.RawMessage) (string, int, error) {
+	if raw == nil {
+		return designInitialModel(project)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
+		return "", 400, errors.New(lang.Text(lang.Current(), "model은 객체여야 합니다"))
+	}
+	var window config.RoleWindow
+	if err := decodeConsole(raw, &window); err != nil {
+		return "", 400, err
+	}
+	return designModel(project, window, true)
 }
 
 func designInitialModel(project string) (string, int, error) {

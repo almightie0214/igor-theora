@@ -65,7 +65,7 @@ func consoleQuestionUnlinked(t *testing.T) {
 		t.Fatal("link missing")
 	}
 	rows = consoleInboxOf(t, s, dir)
-	if len(rows) != 1 || rows[0]["chat"] == nil || rows[0]["text"] != nil || rows[0]["title"] != "답 필요: T-4" {
+	if len(rows) != 1 || rows[0]["chat"] == nil || rows[0]["text"] != nil || rows[0]["title"] != "goal" {
 		t.Fatal("linked question kept the detail row", rows)
 	}
 }

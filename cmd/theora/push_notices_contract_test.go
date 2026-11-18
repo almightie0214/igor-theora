@@ -43,6 +43,42 @@ func checkPushTaskQuestions(t *testing.T) {
 	}
 }
 
+// A Goal room's notification carries the Goal's current title; the target and tag stay the room.
+func checkPushGoalRoom(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	ctx, at := t.Context(), time.Now()
+	chat := consoleReadyDesign(t, s)
+	_, err := s.RegisterReadyDesign(ctx, chat, "g", 1, at)
+	designOK(t, err)
+	compareSQL(t, compareDB(t, dir), `UPDATE goals SET title='Current Goal title' WHERE id='g'`)
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	designOK(t, err)
+	question := pushQuestionSource(t, s, ref, parent, false, at)
+	room, questionTurn, err := s.CompleteTaskQuestion(ctx, ref, question, "", "sandbox", "question for this Goal", at)
+	designOK(t, err)
+	if room != chat {
+		t.Fatal("question did not post into the registered conversation", room, chat)
+	}
+	const source = "test-source"
+	notices, err := pushProjectNotices(ctx, s, consoleProjectSource{ID: source})
+	designOK(t, err)
+	key := fmt.Sprintf("turn:%d", questionTurn)
+	expected := pushMessage{Title: "Current Goal title", Body: "question for this Goal", URL: fmt.Sprintf("/design/%d?source=%s", chat, source), Tag: fmt.Sprintf("theora:chat:%s:%d", source, chat)}
+	for _, n := range notices {
+		if n.Key != key {
+			continue
+		}
+		if got := pushChatMessage(n); got != expected {
+			t.Fatalf("%s: %+v, want %+v", n.Key, got, expected)
+		}
+		return
+	}
+	t.Fatal("missing Goal-room notification", key, notices)
+}
+
 func pushQuestionSource(t *testing.T, s *store.Store, ref graph.TaskRef, parent int64, old bool, at time.Time) int64 {
 	ctx := t.Context()
 	sources, err := s.AdvisorSources(ctx, parent)

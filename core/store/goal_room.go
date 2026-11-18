@@ -15,14 +15,24 @@ const goalRoomTitleSQL = `'G-'||g.seq||' · '||g.title`
 
 // The caller holds the writer transaction through publication of the first turn.
 func findOrCreateGoalRoom(ctx context.Context, tx *sql.Tx, goal, model, mode string, at time.Time) (int64, error) {
-	var chat int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE goal_id=?`, goal).Scan(&chat)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return chat, err
+	return findOrCreateGoalRoomWithScope(ctx, tx, goal, model, mode, nil, at)
+}
+
+// A prepared scope failure only matters when a room must be created.
+func findOrCreateGoalRoomWithScope(ctx context.Context, tx *sql.Tx, goal, model, mode string, scopeErr error, at time.Time) (int64, error) {
+	var room sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT c.id FROM goals g LEFT JOIN design_chats c ON c.goal_id=g.id
+	 WHERE g.id=? AND g.id NOT IN `+reservedGoals, goal).Scan(&room)
+	if err != nil || room.Valid {
+		return room.Int64, err
+	}
+	if scopeErr != nil {
+		return 0, scopeErr
 	}
 	if err := checkDesignChatScope(mode, nil); err != nil {
 		return 0, err
 	}
+	var chat int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO design_chats(goal_id,title,model,mode,created_at,updated_at)
 	 SELECT g.id,`+goalRoomTitleSQL+`,?,?,?,? FROM goals g WHERE g.id=? RETURNING id`, model, mode, timestamp(at), timestamp(at), goal).Scan(&chat)
 	return chat, err

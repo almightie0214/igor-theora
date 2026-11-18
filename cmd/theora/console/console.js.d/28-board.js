@@ -141,6 +141,7 @@ function board() {
  const focusedRun=focused?.closest('[data-group-action]')?.dataset.groupAction;
  const focusedCommand=focused?.closest('[data-execution-key]')?.dataset.executionKey;
  const focusedProject=focused?.closest('[data-project-group]')?.dataset.projectGroup;
+ const focusedChatRow=focused?.matches('[data-goal-chat]')?focused.closest('tr[data-task]'):null;
  const statuses=['running','blocked','pending'], nodes=[];
  if(projectGroups()) {
   for(const project of state.projects) {
@@ -163,6 +164,9 @@ function board() {
   (target||$('board').closest('.table-scroll')).focus({preventScroll:true});
  }
  else if(focusedProject)[...body.querySelectorAll('[data-project-group]')].find(b=>b.dataset.projectGroup===focusedProject)?.focus({preventScroll:true});
+ else if(focusedChatRow){
+  if(body.contains(focusedChatRow)&&!focusedChatRow.hidden)(focusedChatRow.querySelector('[data-goal-chat]')||focusedChatRow).focus({preventScroll:true});
+ }
  else if(focused && body.contains(focused))focused.focus({preventScroll:true});
  else if(focusedGroup)body.querySelector(`[data-group="${focusedGroup}"]`)?.focus({preventScroll:true});
  else if(focusedRun)groupFocus(focusedRun)?.focus({preventScroll:true});

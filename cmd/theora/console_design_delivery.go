@@ -41,6 +41,34 @@ type designInput struct {
 	} `json:"attachments"`
 }
 
+func designSendInput(data []byte) (int64, store.DesignTurnInput, error) {
+	var in struct {
+		designInput
+		Chat json.RawMessage `json:"chat"`
+		Goal json.RawMessage `json:"goal"`
+	}
+	var goal string
+	if err := decodeConsole(data, &in); err != nil {
+		return 0, store.DesignTurnInput{}, err
+	}
+	if in.Goal != nil {
+		if in.Chat != nil {
+			return 0, store.DesignTurnInput{}, errors.New(lang.Text(lang.Current(), "대화와 Goal을 함께 지정할 수 없습니다"))
+		}
+		if err := json.Unmarshal(in.Goal, &goal); err != nil || strings.TrimSpace(goal) == "" {
+			return 0, store.DesignTurnInput{}, errors.New(lang.Text(lang.Current(), "Goal id는 비어 있지 않은 문자열이어야 합니다"))
+		}
+	}
+	if in.Chat != nil {
+		if err := json.Unmarshal(in.Chat, &in.designInput.Chat); err != nil {
+			return 0, store.DesignTurnInput{}, err
+		}
+	}
+	input, err := in.turnInput(false)
+	input.GoalID = goal
+	return in.designInput.Chat, input, err
+}
+
 func (in designInput) turnInput(answer bool) (store.DesignTurnInput, error) {
 	language := lang.Current()
 	input := store.DesignTurnInput{Text: in.Text, Mode: in.Mode, RequestID: in.RequestID, RequestedModel: in.Model, AcceptsChoices: in.AcceptsChoices}

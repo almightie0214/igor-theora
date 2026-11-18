@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -108,7 +107,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.Model != "" {
 		model = json.RawMessage(c.Model)
 	}
-	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"kind": c.Kind, "goal": c.GoalID, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
 // Stores the read mark only; the store commit already tells the console, so this wakes no engine.
@@ -380,7 +379,16 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	return row, nil
 }
 
+type designSendModelError struct {
+	error
+	status int
+}
+
 func designWriteError(ctx context.Context, s *store.Store, chat int64, err error) (consoleRow, int, error) {
+	var prepared *designSendModelError
+	if errors.As(err, &prepared) {
+		return nil, prepared.status, prepared.error
+	}
 	language := lang.Current()
 	var attachment *store.DesignAttachmentError
 	if errors.As(err, &attachment) {
@@ -411,38 +419,44 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 // Serialize chat admission with scope and label changes.
 func (c *consoleControl) designSend(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	s := target.Store
-	var input designInput
-	if err := decodeConsole(data, &input); err != nil {
-		return nil, 400, err
-	}
-	turnInput, err := input.turnInput(false)
+	chat, input, err := designSendInput(data)
 	if err != nil {
 		return nil, 400, err
 	}
-	prior, err := s.FindDesignRequest(ctx, input.Chat, 0, nil, turnInput)
+	prior, err := s.FindDesignRequest(ctx, chat, 0, nil, input)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return c.designDeliveryResult(ctx, s, input.Chat, prior, err, target)
+		return c.designDeliveryResult(ctx, s, chat, prior, err, target)
 	}
-	model, code, err := c.designInputModel(ctx, input.Model, s, input.Chat)
-	if err != nil {
-		return nil, code, err
-	}
-	turnInput.Model = model
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if input.Chat == 0 {
-		cfg, err := config.Load(filepath.Join(c.home, ".theora", "config", "theora.json"))
-		if err != nil {
-			return nil, 500, err
-		}
-		defaults := cfg.Assistant
-		if defaults == nil {
-			defaults = config.DefaultAssistant()
-		}
-		turnInput.ScopeMode, turnInput.ScopeFolders = defaults.Mode, defaults.Folders
+	c.prepareDesignSend(chat, &input, target.Path)
+	turn, err := s.AcceptDesignTurn(ctx, chat, input, c.now())
+	return c.designDeliveryResult(ctx, s, chat, turn, err, target)
+}
+
+// The store decides whether the stored model or this prepared selection applies.
+// Scope defaults are prepared here too; they only matter when this input creates a chat.
+func (c *consoleControl) prepareDesignSend(chat int64, input *store.DesignTurnInput, project string) {
+	model, code, err := designRequestedModel(c.home, input.RequestedModel)
+	input.Model = model
+	if err != nil {
+		input.ModelError = &designSendModelError{error: err, status: code}
 	}
-	turn, err := s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
-	return c.designDeliveryResult(ctx, s, input.Chat, turn, err, target)
+	if chat != 0 {
+		return
+	}
+	if input.GoalID == "" {
+		project = c.home
+	}
+	defaults, err := designAssistantDefaults(project)
+	if err != nil {
+		input.ScopeError = err
+		return
+	}
+	input.ScopeMode = defaults.Mode
+	if input.GoalID == "" {
+		input.ScopeFolders = defaults.Folders
+	}
 }
 
 func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.Store) {

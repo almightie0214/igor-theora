@@ -62,9 +62,11 @@ type DesignTurnInput struct {
 	Attachments     []DesignAttachment
 	Mode, RequestID string
 	RequestedModel  json.RawMessage // nil means the client omitted model selection.
+	ModelError      error           // Prepared model failure, reported when no stored selection applies.
 	AcceptsChoices  bool
 	ScopeMode       string // New chat defaults supplied by the console.
 	ScopeFolders    []string
+	ScopeError      error // Prepared scope failure, applied only when this input creates a chat.
 }
 
 type DesignTurnMeta struct {
@@ -149,7 +151,7 @@ func insertAcceptedDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input
 		if mode == "" {
 			mode = "sandbox"
 		}
-		room, err := findOrCreateGoalRoom(ctx, tx, input.GoalID, input.Model, mode, at)
+		room, err := findOrCreateGoalRoomWithScope(ctx, tx, input.GoalID, input.Model, mode, input.ScopeError, at)
 		if err != nil {
 			return 0, err
 		}
@@ -520,6 +522,9 @@ func (s *Store) DesignTurn(ctx context.Context, id int64) (DesignTurn, error) {
 }
 
 func createDesignInputChat(ctx context.Context, tx *sql.Tx, input DesignTurnInput, at time.Time) (int64, error) {
+	if input.ScopeError != nil {
+		return 0, input.ScopeError
+	}
 	chat, err := createDesignChat(ctx, tx, input.Text, at)
 	if err != nil {
 		return 0, err
