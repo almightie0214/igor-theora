@@ -107,7 +107,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.Model != "" {
 		model = json.RawMessage(c.Model)
 	}
-	return consoleRow{"kind": c.Kind, "goal": c.GoalID, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"kind": c.Kind, "goal": c.GoalID, "goal_seq": c.GoalSeq, "goal_title": c.GoalTitle, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
 // Stores the read mark only; the store commit already tells the console, so this wakes no engine.

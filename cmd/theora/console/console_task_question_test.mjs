@@ -16,7 +16,7 @@ const model={provider:'codex',model:'fixture',effort:'high',context_tokens:20000
 const reason='이 Goal의 모든 Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다.';
 const text='T-1 · 필요: <account> 선택\n이유: 사람 판단\n추천: `계정`을 골라 답하기';
 const question={id:1,task_question_seq:42,task_answer_input:0,task_answer_status:'답 미접수',kind:'task_question',text:'',answer:text,delivery:'done',run_id:0,created_at:'2026-01-02T03:04:05Z',answered_at:'2026-01-02T03:04:05Z'};
-const detail=project=>({chat:{id:1,goal:'g',title:'G-1 · Example Goal',project,model,mode:'sandbox',folders:[],delete_reason:reason},turns:[{...question,answer:project==='B'?text:'다른 출처 질문'}],drafts:[]});
+const detail=project=>({chat:{id:1,goal:'g',goal_seq:1,goal_title:'Example Goal',title:'G-1 · Example Goal',project,model,mode:'sandbox',folders:[],delete_reason:reason},turns:[{...question,answer:project==='B'?text:'다른 출처 질문'}],drafts:[]});
 const a=detail('A'),b=detail('B');
 F.snapshot.providers=[{id:'codex',name:'Codex',connected:true}];
 apiOverrides.set('/api/settings',{design_model:model,roles:{reviewer:[model]},models:{},models_shown:[]});
@@ -52,7 +52,11 @@ let menu=$('design-chat-menu'),remove=menu.querySelector('[data-chat-action="del
 assert.equal(remove.getAttribute('aria-disabled'),'true');assert.equal(remove.getAttribute('aria-description'),reason);
 assert.equal(menu.querySelector('[data-chat-delete-note]').textContent,reason);assert.equal(menu.querySelector('[data-chat-delete-note]').hidden,false);
 remove.click();await flush();assert.equal(document.querySelector('dialog'),null);assert.equal(writes.some(w=>w.url.pathname==='/design/delete'),false);
-const row=document.querySelector('[data-chat-menu="1"][data-project="B"]');assert.match(row.parentElement.textContent,/G-1 · Example Goal/);row.click();
+const row=document.querySelector('[data-chat-menu="1"][data-project="B"]');
+// The list names the Goal by its own source prefix (BE), not the stored default `G-`.
+assert.match(row.parentElement.textContent,/BE-1 · Example Goal/);
+assert.match(document.querySelector('.design-heading').textContent,/BE-1 · Example Goal/);
+row.click();
 menu=$('design-row-menu');assert.equal(menu.querySelector('[data-chat-action="delete"]').getAttribute('aria-disabled'),'true');assert.equal(menu.querySelector('[data-chat-delete-note]').textContent,reason);menu.hidePopover();
 const input=$('design-text');input.value='쓰던 답';input.setSelectionRange(1,3,'backward');input.dispatchEvent({type:'input'});input.focus();
 b.turns.push({...question,id:2,answer:'T-1 · 필요: 다음 선택\n이유: 새 질문\n추천: 답하기'});

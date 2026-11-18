@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -17,7 +18,9 @@ func TestConsoleGoalRoomSend(t *testing.T) {
 	testHome(t)
 	t.Run("first message and retry", checkConsoleGoalRoomFirst)
 	t.Run("strict target and rollback", checkConsoleGoalRoomRejects)
-	t.Run("stored model and scope by chat and goal", checkConsoleGoalRoomModel)
+	t.Run("stored model and open card by chat and goal", checkConsoleGoalRoomModel)
+	t.Run("scope failure only blocks creation", checkConsoleGoalRoomScope)
+	t.Run("Goal number uses the source prefix", checkConsoleGoalRoomPrefix)
 	t.Run("reserved goals are not send targets", checkConsoleGoalRoomReserved)
 	t.Run("compare and revert goals are send targets", checkConsoleGoalRoomDerived)
 	t.Run("concurrent first messages", checkConsoleGoalRoomConcurrent)
@@ -42,15 +45,17 @@ func checkConsoleGoalRoomModel(t *testing.T) {
 	writeTestFile(t, settingsPath(), designRoomConfig)
 	// A question posts without an initial model, so this room has no stored selection.
 	chat := consoleQuestionLink(t, s, ref, question)
+	// The room also holds an open decision card, the write that happens before the model verdict.
+	card := designOpenCard(t, s, chat)
 	h := designFresh(dir, s)
 	before, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
-	if before.Model != "" || len(turns) != 1 {
-		t.Fatal("fixture requires an empty stored model", before, turns)
+	if before.Model != "" || before.PendingChoiceID != card || len(turns) != 2 {
+		t.Fatal("fixture requires an empty stored model and an open card", before, turns)
 	}
 	byGoal := fmt.Sprintf(`{"goal":%q,"text":"A reply","request_id":"goal-reply"}`, ref.GoalID)
 	byChat := fmt.Sprintf(`{"chat":%d,"text":"A reply","request_id":"chat-reply"}`, chat)
-	// With no stored model both addresses report the same missing default and write nothing.
+	// With no stored model both addresses report the same missing default and keep card, turns and room.
 	writeTestFile(t, settingsPath(), goalRoomUnresolvedModel)
 	goalMissing, chatMissing := consolePost(h, "/design/send", byGoal), consolePost(h, "/design/send", byChat)
 	designStatus(t, goalMissing, 400, "")
@@ -59,13 +64,76 @@ func checkConsoleGoalRoomModel(t *testing.T) {
 		t.Fatal("different model errors by target", goalMissing.Body, chatMissing.Body)
 	}
 	checkConsoleGoalRoomUnchanged(t, s, chat, before, turns)
-	// A prepared scope failure blocks only the chat this input would create.
-	writeTestFile(t, settingsPath(), goalRoomInvalidScope)
-	designStatus(t, consolePost(h, "/design/send", `{"goal":"absent","text":"New room","request_id":"absent-reply"}`), 404, "")
-	designStatus(t, consolePost(h, "/design/send", `{"goal":"g","text":"Fresh room","request_id":"fresh-reply"}`), 500, "assistant.mode must be sandbox or unrestricted")
-	checkConsoleGoalRoomUnchanged(t, s, chat, before, turns)
 	// A stored selection makes both addresses independent of the prepared default.
 	checkConsoleGoalRoomStored(t, h, s, chat, byChat, byGoal)
+}
+
+func designOpenCard(t *testing.T, s *store.Store, chat int64) int64 {
+	t.Helper()
+	ctx, at := t.Context(), time.Now()
+	q, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "choose", AcceptsChoices: true}, at)
+	designOK(t, err)
+	card := json.RawMessage(`{"questions":[{"title":"방향","options":[{"id":"a","label":"수정"}]}]}`)
+	designOK(t, s.AnswerDesignTurn(ctx, q.ID, 0, "choose", store.DesignTurnMeta{Decision: card}, at))
+	return q.ID
+}
+
+// A broken scope default only blocks the room it would have to create.
+func checkConsoleGoalRoomScope(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	ctx := t.Context()
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	question := consoleHumanQuestion(t, s, ref)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
+	writeTestFile(t, settingsPath(), designRoomConfig)
+	chat := consoleQuestionLink(t, s, ref, question)
+	h := designFresh(dir, s)
+	// Store a model so the message can be admitted without the broken default.
+	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, designSecondPick)), 200, "")
+	writeTestFile(t, settingsPath(), goalRoomInvalidScope)
+	// A new message addressed to the existing Goal room is admitted: no chat would be created.
+	accepted, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", fmt.Sprintf(`{"goal":%q,"text":"Existing room","request_id":"existing-reply"}`, ref.GoalID)))
+	if accepted != chat {
+		t.Fatal("existing room moved", accepted, chat)
+	}
+	if stored, err := s.DesignTurn(ctx, turn); err != nil || stored.Text != "Existing room" {
+		t.Fatal("existing room rejected a new message under a broken scope default", stored, err)
+	}
+	// A Goal that has no room yet needs the scope, so it is refused and leaves no room or turn.
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "fresh", Title: "Fresh Goal"}, []graph.Task{{GoalID: "fresh", ID: "t", Status: graph.ReadyStatus}}, nil))
+	var rooms, turns int
+	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&rooms, &turns))
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"fresh","text":"New room","request_id":"fresh-reply"}`), 500, "assistant.mode must be sandbox or unrestricted")
+	var afterRooms, afterTurns int
+	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&afterRooms, &afterTurns))
+	if afterRooms != rooms || afterTurns != turns {
+		t.Fatalf("refused creation wrote a room or turn: %d/%d -> %d/%d", rooms, turns, afterRooms, afterTurns)
+	}
+}
+
+// A Goal room exposes its Goal seq and title, so the source's own prefix can name it.
+func checkConsoleGoalRoomPrefix(t *testing.T) {
+	home := projectHome(t)
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: dir, Prefix: "OT"}})
+	if prefix := consoleProjectSources(dir).Sources[0].Prefix; prefix != "OT" {
+		t.Fatalf("fixture requires a registered prefix, got %q", prefix)
+	}
+	h := designFresh(dir, s)
+	chat, _ := consoleRoomSendResult(t, consolePost(h, "/design/send", `{"goal":"g","text":"First message","request_id":"prefix-first"}`))
+	goal, err := s.Goal(t.Context(), ref.GoalID)
+	designOK(t, err)
+	for _, row := range []struct {
+		name string
+		row  map[string]any
+	}{{"list", checkConsoleRoomCount(t, h, 1)[0].(map[string]any)}, {"detail", designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)}} {
+		if row.row["goal"] != ref.GoalID || row.row["goal_seq"] != float64(goal.Seq) || row.row["goal_title"] != goal.Title {
+			t.Fatalf("%s row did not expose the Goal identity: %v", row.name, row.row)
+		}
+	}
 }
 
 func checkConsoleGoalRoomUnchanged(t *testing.T, s *store.Store, chat int64, before store.DesignChat, turns []store.DesignTurn) {

@@ -26,6 +26,7 @@ type DesignChat struct {
 	Model                                                 string
 	ID, Revision, GoalSeq, ContextVersion                 int64
 	Title, DraftID, DraftTitle, GoalID, Error, Kind, Mode string
+	GoalTitle                                             string
 	Checkpoint, Preview                                   string
 	PreviewMine                                           bool
 	CheckpointTainted                                     bool
@@ -346,7 +347,7 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 
 const designChatRunning = `EXISTS(SELECT 1 FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE t.chat_id=c.id AND t.run_id IS NOT NULL AND ((t.answer IS NULL AND t.error='') OR r.status='running'))`
 
-const designChatColumns = `c.model,c.kind,c.id,COALESCE(` + goalRoomTitleSQL + `,c.title),c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
+const designChatColumns = `c.model,c.kind,c.id,COALESCE(` + goalRoomTitleSQL + `,c.title),c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(g.title,''),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),` + designChatRunning + `,
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
@@ -361,7 +362,7 @@ const designChatPreviewColumns = `,
 func scanDesignChat(row interface{ Scan(...any) error }, preview bool) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered, folders string
-	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.ContextVersion, &c.UnreadAnswers, &c.UnreadErrors, &c.GoalRoomUnfinished}
+	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &c.GoalTitle, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.ContextVersion, &c.UnreadAnswers, &c.UnreadErrors, &c.GoalRoomUnfinished}
 	if preview {
 		fields = append(fields, &c.Preview, &c.PreviewMine)
 	}

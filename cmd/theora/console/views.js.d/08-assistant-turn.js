@@ -4,7 +4,9 @@ export function retroCardText(text) {
 }
 export const designChatPath=(chat,source)=>'/design'+(chat?'/'+encodeURIComponent(chat):'')+(source?'?source='+encodeURIComponent(source):'');
 export function chatTitle(chat) {
- const title=chat?.title;if(!title)return t('새 대화');
+ // A Goal room is named by its Goal number from the row's own source prefix, not a stored default.
+ const goal=chat?.goal&&chat.goal_seq?`${goalLabel({project:chat.project,seq:chat.goal_seq,id:chat.goal})} · ${chat.goal_title||''}`.replace(/ · $/,''):'';
+ const title=goal||chat?.title;if(!title)return t('새 대화');
  return title.match(/^retro 카드 /)?retroCardText(title):title;
 }
 export function confirmAssistantUndo(turn,button,action,refresh) {
