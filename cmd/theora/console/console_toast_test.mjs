@@ -58,7 +58,7 @@ assert.deepEqual(messages(),['other','same']);assert.ok(stack().every(n=>n.getAt
 run(`fail(new Error('same'),'refresh')`);assert.equal(stack().length,3);
 await run('refreshOnce()');assert.equal(keyed('refresh'),undefined);assert.deepEqual(messages(),['other','same']);
 run(`toast('first','error','engine');toast('second','error','engine');closeToast('engine');`);
-assert.deepEqual(messages(),['other','same']);clear();
+assert.deepEqual(messages(),['other','same']);assert.equal($('area-error'),null);clear();
 run(`toast('info','info')`);assert.equal(stack()[0].getAttribute('role'),'status');
 await advance(4999);assert.equal(stack().length,1);await advance(1);assert.equal(stack().length,0);
 run(`toast('same','info');fail(new Error('same'));fail(new Error('same'))`);assert.equal(stack().length,2);
@@ -162,7 +162,9 @@ console.log('PASS refresh snapshot/quota failure → success closes only refresh
  await move('/tasks?view=status');run('fail')(late);
  assert.ok(messages().at(-1).includes(original),'an already failed read still has its global toast');
  assert.match(messages().at(-1),/GET \/api\/quotas/);assert.equal($('area-error'),null,'old address failure must not mark the new area');
- faults.delete(path);clear();run('clearAreaError()');
+ clear();await move('/projects');run('fail')(late);
+ assert.ok(messages().at(-1).includes(original));assert.equal($('area-error'),null,'returning to the old URL does not revive its delayed error');
+ faults.delete(path);clear();await move('/tasks?view=status');
  console.log('PASS JSON GET: safe original diagnostic/pathname in toast/area, parser body quotes removed with type/position retained, no query/fragment/host/body or retry; text/apply are not parsing errors; cancelled body and late old-address error keep ownership');
 }
 
@@ -186,6 +188,10 @@ console.log('PASS refresh snapshot/quota failure → success closes only refresh
  faults.set(y,failed);await get(y);assert.equal(area(),message);
  faults.delete(x);await get(x);assert.equal(area(),message,'the same text from a new read replaces the old source');
  faults.delete(y);await get(y);assert.equal(area(),undefined);clear();
+ faults.set(x,failed);
+ const delayed=await run(`get(${JSON.stringify(x)}).catch(error=>error)`);
+ await get(y);run('fail')(delayed);assert.equal(area(),message,'another query cannot suppress a delayed report');
+ faults.delete(x);await get(x);assert.equal(area(),undefined);clear();
 
  faults.set(path,failed);await read();assert.equal(area(),message);
  faults.set('/ui/stop',()=>({ok:false,status:500,text:async()=>JSON.stringify({error:'stop unavailable'})}));
@@ -194,6 +200,33 @@ console.log('PASS refresh snapshot/quota failure → success closes only refresh
  faults.delete(path);await read();assert.equal(area(),'stop unavailable','GET recovery does not clear a newer write error');
  faults.delete('/ui/stop');clear();run('clearAreaError()');
  console.log('PASS area errors recover after parsing the same GET only, including query identity and replacement by a newer read or stop');
+}
+
+{
+ await move('/done?view=tasks');clear();
+ const [path]=calls.findLast(([path])=>path.startsWith('/api/project-done?'));
+ const tables=(source,names)=>run(`${source==='A'?'events':'projectStreams.get("B")'}.handlers.tables({data:${JSON.stringify(JSON.stringify({project:source,tables:names}))}})`);
+ const message='500: history unavailable', failure={ok:false,status:500,text:async()=>'history unavailable'};
+ for(const failureFirst of [true,false]){
+  const history=deferred(),quotas=deferred(),before=calls.length;
+  faults.set(path,()=>history.promise);faults.set('/api/quotas',()=>quotas.promise);
+  // A's tables round cannot report a failed history GET until its quota GET also settles.
+  const reporting=tables('A',['tasks','quotas']);await flush();
+  assert.deepEqual(Array.from(calls.slice(before),([p])=>p).sort(),['/api/quotas',path].sort());
+  if(failureFirst){history.resolve(failure);await flush();}
+  faults.delete(path);
+  await tables('B',['tasks']);
+  assert.equal(calls.slice(before).filter(([p])=>p===path).length,2,'both streams fetch the exact same history query');
+  assert.equal($('area-error'),null);assert.deepEqual(messages(),[]);
+  if(!failureFirst)history.resolve(failure);
+  quotas.resolve(response([]));await reporting;
+  assert.deepEqual(messages(),[message],'the delayed failure still has its toast');
+  assert.equal($('area-error')?.textContent,failureFirst?undefined:message,
+   failureFirst?'a delayed report cannot restore a recovered area error':'a failure completing after success still marks the area');
+  faults.delete('/api/quotas');clear();
+ }
+ await move('/tasks?view=status');
+ console.log('PASS two projects’ SSE tables: a delayed report keeps its toast; exact-query success suppresses only earlier failures');
 }
 
 const boardPath='/api/projects';

@@ -45,10 +45,14 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  node.addEventListener('focusin',()=>{node.toastFocus=true;pauseToast(node);});
  node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget)){node.toastFocus=false;resumeToast(node);}});
 }
+let areaReadAddress=addressKey;
+const areaReadVersions=new Map(); // Only paths with failures not yet followed by success.
 function fail(error,key='') {
  if(error.cancelled)return;
  const message=error.jsonSource?'JSON · '+error.jsonSource+' · '+error.message:error.message;
- toast(message,'error',key);leaveError(message,key,error.address??addressKey,error.readPath);
+ toast(message,'error',key);
+ if(error.readVersion!==undefined && error.readVersion!==areaReadVersions.get(error.readPath))return;
+ leaveError(message,key,error.address??addressKey,error.readPath);
 }
 function leaveError(message,key='',origin=addressKey,readPath) {
  if(origin!==addressKey)return;
@@ -60,6 +64,7 @@ function leaveError(message,key='',origin=addressKey,readPath) {
  if(!node.firstChild || node.textContent!==message)node.innerHTML=`${V.icons.alert}<span>${V.esc(message)}</span>`;
 }
 function clearAreaError(readPath) {
+ if(areaReadAddress!==addressKey){areaReadAddress=addressKey;areaReadVersions.clear();}
  const node=$('area-error');
  if(node && (readPath===undefined || node.readPath===readPath))node.remove();
 }

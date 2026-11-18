@@ -141,8 +141,13 @@ function get(path,format='json') {
   catch(error){throw jsonSource?jsonReadError(error,jsonSource):error;}
  })();
  const promise=Promise.race([result,stopped]).then(data=>{
-  if(origin===addressKey && !controller.signal.aborted)clearAreaError(path);
+  if(origin===addressKey && !controller.signal.aborted){areaReadVersions.delete(path);clearAreaError(path);}
   return data;
- },error=>{throw Object.assign(controller.signal.aborted?cancelled():error,{address:origin,readPath:path});}).finally(()=>liveReads.delete(id));
+ },error=>{
+  if(controller.signal.aborted)throw cancelled();
+  // The caller may wait for sibling reads before reporting this failure.
+  const readVersion=areaReadVersions.get(path)??Symbol();areaReadVersions.set(path,readVersion);
+  throw Object.assign(error,{address:origin,readPath:path,readVersion});
+ }).finally(()=>liveReads.delete(id));
  liveReads.set(id,{address:origin,controller,promise});return promise;
 }

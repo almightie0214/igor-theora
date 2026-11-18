@@ -395,14 +395,18 @@ func checkUIExitLocked(t *testing.T) {
 	testHome(t)
 	clock := &uiTestClock{alarms: make(chan uiTestAlarm, 2)}
 	locked, rescue := make(chan struct{}), make(chan struct{})
-	returned := make(chan error, 1)
+	type observation struct {
+		at  time.Time
+		err error
+	}
+	returned := make(chan observation, 1)
 	checking, checked := make(chan struct{}), make(chan struct{})
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	releaseCheck := func() { releaseOnce.Do(func() { close(release) }) }
 	f := newUIShutdown(t, func(f *uiShutdownTest) {
 		f.after = clock.after
-		f.c.shutdownWait = 100 * time.Millisecond
+		f.c.shutdownWait = 300 * time.Millisecond
 		initialState := f.c.engineState
 		f.c.engineState = func(ctx context.Context, project string) (consoleRow, error) {
 			_, err := initialState(ctx, project)
@@ -424,7 +428,7 @@ func checkUIExitLocked(t *testing.T) {
 			close(locked)
 			select {
 			case <-ctx.Done():
-				returned <- ctx.Err()
+				returned <- observation{time.Now(), ctx.Err()}
 			case <-rescue:
 			}
 			return 1, ctx.Err()
@@ -434,26 +438,38 @@ func checkUIExitLocked(t *testing.T) {
 	defer close(rescue)
 	defer releaseCheck()
 	alarm := nextUIAlarm(t, clock, 15*time.Second)
-	client := make(chan error, 1)
+	client := make(chan observation, 1)
 	body := fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir())
 	go func() {
 		resp, err := f.request(t, "POST", "/project/add", body)
+		at := time.Now()
 		if resp != nil {
 			resp.Body.Close()
 		}
-		client <- err
+		client <- observation{at, err}
 	}()
 	awaitUIShutdown(t, f.c, locked)
 	f.c.signals.change(f.c.home, []string{"run.state"})
 	awaitUIShutdown(t, f.c, alarm.stopped) // The notified check was dispatched while the request held control.mu.
+	started := time.Now()
 	f.stop()
-	f.forceWarning(t)
-	if err := awaitUIShutdown(t, f.c, returned); !errors.Is(err, context.Canceled) {
+	observe := func(event string, signal <-chan observation) error {
+		t.Helper()
+		result := awaitUIShutdown(t, f.c, signal)
+		elapsed, wait := result.at.Sub(started), f.c.shutdownWait
+		// Give the server, client, and timers scheduling slack, not another drain window.
+		if latest := wait + 150*time.Millisecond; elapsed < wait || elapsed > latest {
+			t.Errorf("%s %v after UI cancellation, want [%v, %v]", event, elapsed, wait, latest)
+		}
+		return result.err
+	}
+	if err := observe("request canceled", returned); !errors.Is(err, context.Canceled) {
 		t.Fatal("forced shutdown did not cancel the locked request", err)
 	}
-	if err := awaitUIShutdown(t, f.c, client); err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if err := observe("connection closed", client); err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal("locked HTTP request was not disconnected by the server", err)
 	}
+	f.forceWarning(t)
 	awaitUIShutdown(t, f.c, checking)
 	releaseCheck()
 	f.finish(t, nil, false)
