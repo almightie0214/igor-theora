@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -42,10 +43,36 @@ func checkGoFailureItems(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("failures = %v, want %v", got, want)
 	}
-	command.Argv = []string{"go", "test", "./a"}
 	command.Stdout = []byte("--- FAIL: TestParent (0.22s)\n    --- FAIL: TestParent/a/leaf (0.20s)\nFAIL\nFAIL\tm/a\t0.23s\n")
-	if next := oneFailureItem(t, command); next.Key != items[0].Key {
-		t.Fatalf("same package/test has different identity: %+v, %+v", items[0], next)
+	for _, executable := range []string{"go", "/usr/local/go/bin/go", "go.exe", `C:\Go\bin\GO.EXE`} {
+		command.Argv = []string{executable, "test", "./a"}
+		if next := oneFailureItem(t, command); next.Key != items[0].Key {
+			t.Errorf("same package/test has different identity: %+v, %+v", items[0], next)
+		}
+	}
+}
+
+func checkGoJSONFailures(t *testing.T) {
+	text := "--- FAIL: TestParent (0.12s)\n    --- FAIL: TestParent/leaf (0.10s)\nFAIL\nFAIL\tm/a\t0.13s\n"
+	plain := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./a"}, ExitCode: 1, Stdout: []byte(text)})
+	const stream = `{"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Test":"TestParent","Output":"--- FAIL: TestParent (0.12s)\n"}
+{"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Test":"TestParent/leaf","Elapsed":0.1}
+{"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/b","Test":"TestParent/leaf","Elapsed":0.1}
+{"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Test":"TestParent","Elapsed":0.12}
+{"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Elapsed":0.13}
+`
+	command := CommandResult{Argv: []string{"go", "test", "-json", "./..."}, ExitCode: 1}
+	var otherKey string
+	for _, output := range []string{stream, strings.ReplaceAll(stream, "00:00:01Z", "00:00:05Z")} {
+		command.Stdout = []byte(output)
+		items := FailureItems(Report{Commands: []CommandResult{command}})
+		if len(items) != 2 || items[0].Key != plain.Key || items[1].Package != "m/b" || items[1].Test != "TestParent/leaf" || items[1].Key == plain.Key {
+			t.Fatalf("Go JSON failures = %+v; want distinct package leaves matching plain text by key", items)
+		}
+		if otherKey != "" && items[1].Key != otherKey {
+			t.Fatalf("JSON event time changed failure identity: %s != %s", items[1].Key, otherKey)
+		}
+		otherKey = items[1].Key
 	}
 }
 
@@ -79,26 +106,58 @@ func checkTruncatedFailureItems(t *testing.T) {
 }
 
 func checkBaseFailureItems(t *testing.T) {
-	check := []string{"go", "test", "./pkg", "-run", "TestRegression"}
-	base := CommandResult{Argv: check, ExpectFailure: true}
-	item := oneFailureItem(t, base)
-	if item.Kind != "base_passed" {
-		t.Fatalf("base pass classified as %+v", item)
-	}
-	base.Stdout, base.StdoutTruncated = []byte("different successful output"), true
-	if next := oneFailureItem(t, base); next.Key != item.Key {
-		t.Fatalf("base pass identity depends on output: %+v, %+v", item, next)
-	}
-	if next := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./other"}, ExpectFailure: true}); next.Key == item.Key {
-		t.Fatalf("different base command has the same identity: %+v, %+v", item, next)
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name     string
+		argv     []string
+		wantKind string
+	}{
+		{"base fails", childArgs("fail"), ""},
+		{"base process terminated", childArgs("killed"), ""},
+		{"base fails to start", []string{filepath.Join(dir, "absent")}, FailureCommand},
+		{"base passes", childArgs("args", "base output"), "base_passed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := processContext(t)
+			defer cancel()
+			opts := Options{CommandOptions: []CommandOptions{{ExpectFailure: true}}}
+			report, err := Run(ctx, dir, [][]string{tc.argv}, opts)
+			if ctx.Err() != nil || len(report.Commands) != 1 || (err != nil) != (tc.wantKind != "") {
+				t.Fatalf("unexpected run: report=%+v err=%v ctx=%v", report, err, ctx.Err())
+			}
+			items := FailureItems(report)
+			if tc.wantKind == "" {
+				if len(items) != 0 {
+					t.Fatalf("expected failure counted: %+v", items)
+				}
+				return
+			}
+			if len(items) != 1 || items[0].Kind != tc.wantKind || items[0].Key == "" || !reflect.DeepEqual(items[0].Argv, tc.argv) {
+				t.Fatalf("items = %+v; want one %s for %q", items, tc.wantKind, tc.argv)
+			}
+			if tc.wantKind == "base_passed" {
+				checkBasePassIdentity(t, report.Commands[0], items[0].Key)
+			}
+		})
 	}
 	report := Report{Commands: []CommandResult{
-		{Argv: check, ExpectFailure: true, ExitCode: 1, Stdout: []byte("--- FAIL: TestRegression (0.00s)\nFAIL\tm/pkg\t0.01s\n")},
-		{Argv: check, ExpectFailure: true, Skipped: "no affected packages"},
-		{Argv: check, ExitCode: 0},
+		{Argv: []string{"check", "{affected}"}, ExpectFailure: true, Skipped: "no affected packages"},
+		{Argv: []string{"check"}, ExitCode: 0},
 	}}
 	if got := FailureItems(report); len(got) != 0 {
-		t.Fatalf("expected failure, skip or candidate success counted as failure: %+v", got)
+		t.Fatalf("skipped or successful command counted as failure: %+v", got)
+	}
+}
+
+func checkBasePassIdentity(t *testing.T, base CommandResult, key string) {
+	t.Helper()
+	base.Stdout, base.StdoutTruncated = []byte("different successful output"), true
+	if next := oneFailureItem(t, base); next.Key != key {
+		t.Fatalf("base pass identity depends on output: %s != %s", next.Key, key)
+	}
+	base.Argv = childArgs("args", "other check")
+	if next := oneFailureItem(t, base); next.Key == key {
+		t.Fatalf("different base command has the same identity: %+v", next)
 	}
 }
 
@@ -132,12 +191,20 @@ func checkCommandFailureIdentity(t *testing.T) {
 }
 
 func checkFailureTimeIdentity(t *testing.T) {
+	const durations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.12s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.12s\r\n"
+	const nextDurations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.15s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.15s\r\n"
+	pytest := []string{"pytest", "-q", "--durations=1"}
 	for _, tc := range []struct {
 		name, base, changedTime, changedFailure string
 		argv                                    []string
 	}{
 		{"pytest count", "1 failed in 0.12s", "1 failed in 1.46s", "2 failed in 1.46s", []string{"pytest", "-q"}},
 		{"pytest filename", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 0.12s ===\n", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", "FAILED test_2s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", []string{"python", "-m", "pytest"}},
+		{"pytest duration file", durations, nextDurations, strings.Replace(nextDurations, "test_1s.py", "test_2s.py", 1), pytest},
+		{"pytest duration test", durations, nextDurations, strings.Replace(nextDurations, "::test_x", "::test_y", 1), pytest},
+		{"pytest duration phase", durations, nextDurations, strings.Replace(nextDurations, "0.15s call", "0.15s setup", 1), pytest},
+		{"pytest diagnostic before table", durations, nextDurations, strings.Replace(nextDurations, "0.13s call", "0.16s call", 1), pytest},
+		{"pytest diagnostic after table", durations, nextDurations, strings.Replace(nextDurations, "0.14s call", "0.16s call", 1), pytest},
 		{"uicheck value", "uicheck: 2 screens, 3 questions, 7s, 454 tokens\r\nscreen question 0.72!\r\n", "uicheck: 2 screens, 3 questions, 17s, 454 tokens\r\nscreen question 0.72!\r\n", "uicheck: 2 screens, 3 questions, 17s, 454 tokens\r\nscreen question 0.73!\r\n", []string{"go", "run", "./cmd/theora", "uicheck"}},
 		{"Go package time", "panic: bad value 3s\nFAIL\tm/a\t0.11s\n", "panic: bad value 3s\nFAIL\tm/a\t0.12s\n", "panic: bad value 4s\nFAIL\tm/a\t0.12s\n", []string{"go", "test", "./a"}},
 	} {

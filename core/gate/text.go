@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -36,7 +38,7 @@ func Summary(report Report, runID int64, skipped string, runErr error) string {
 		} else if command.ExitCode != 0 || command.ExpectFailure {
 			text := string(command.Stdout) + "\n" + string(command.Stderr)
 			var lines []string
-			if isGoTest(command.Argv) {
+			if len(command.Argv) >= 2 && command.Argv[0] == "go" && command.Argv[1] == "test" {
 				lines = testFailureLines(text)
 			}
 			if len(lines) > 0 {
@@ -47,10 +49,6 @@ func Summary(report Report, runID int64, skipped string, runErr error) string {
 		}
 	}
 	return out.String()
-}
-
-func isGoTest(argv []string) bool {
-	return len(argv) >= 2 && argv[0] == "go" && argv[1] == "test"
 }
 
 func testFailureLines(text string) []string {
@@ -147,24 +145,22 @@ func FailureItems(report Report) []FailureItem {
 
 func commandFailures(command CommandResult) []FailureItem {
 	switch {
-	case command.Skipped != "", (command.ExitCode != 0) == command.ExpectFailure:
+	case command.Skipped != "", command.regression == regressionFailureAccepted, !command.ExpectFailure && command.ExitCode == 0:
 		return nil
-	case command.ExpectFailure:
+	case command.regression == regressionBasePassed:
 		return []FailureItem{{Kind: FailureBasePassed, Argv: command.Argv, Key: failureKey(FailureBasePassed, command.Argv)}}
 	}
-	stdout, stderr := string(command.Stdout), string(command.Stderr)
 	goTest := isGoTest(command.Argv)
 	if goTest {
-		items := goTestFailures(command.Argv, stdout, command.StdoutTruncated)
-		items = append(items, goTestFailures(command.Argv, stderr, command.StderrTruncated)...)
-		if len(items) > 0 {
+		if items := goFailureItems(command); len(items) > 0 {
 			return items
 		}
 	}
 	if command.StdoutTruncated || command.StderrTruncated {
 		return nil
 	}
-	key := failureKey(FailureCommand, command.Argv, normalizeFailureTime(stdout, goTest), normalizeFailureTime(stderr, goTest))
+	key := failureKey(FailureCommand, command.Argv,
+		normalizeFailureTime(string(command.Stdout), goTest), normalizeFailureTime(string(command.Stderr), goTest))
 	return []FailureItem{{Kind: FailureCommand, Argv: command.Argv, Key: key}}
 }
 
@@ -194,30 +190,68 @@ var (
 	goPackageTime    = regexp.MustCompile(`(?m)^((ok|FAIL)[ \t]+([^ \t\r\n]+)[ \t]+)` + elapsedNumber + `(s(?:[ \t]*\[[^\r\n]*\]|[ \t]+coverage: [^\r\n]*)?[ \t]*\r?)$`)
 	goPackageUntimed = regexp.MustCompile(`^(?:ok|FAIL|\?)[ \t]+[^ \t\r\n]+[ \t]+(?:\(cached\)|\[(?:no test files|build failed|setup failed)\])[ \t]*\r?$`)
 	pytestTime       = regexp.MustCompile(`(?m)^([= \t]*(?:[0-9]+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?)(?:, )?)+ in )` + elapsedNumber + `(s)(?: \([0-9]+:[0-9]{2}:[0-9]{2}\))?([= \t]*\r?)$`)
+	pytestDurations  = regexp.MustCompile(`(?m)^[= \t]*slowest (?:[0-9]+ )?durations[= \t]*\r?$`)
+	pytestDuration   = regexp.MustCompile(`^([ \t]*)` + elapsedNumber + `(s[ \t]+(?:setup|call|teardown)[ \t]+\S[^\n]*)$`)
 	uicheckTime      = regexp.MustCompile(`(?m)^(uicheck: [0-9]+ screens, [0-9]+ questions, )` + elapsedNumber + `(s, [0-9]+ tokens[ \t]*\r?)$`)
 )
 
-func goTestFailures(argv []string, text string, truncated bool) []FailureItem {
-	if truncated && !strings.HasSuffix(text, "\n") {
-		text = text[:strings.LastIndexByte(text, '\n')+1]
+func isGoTest(argv []string) bool {
+	if len(argv) < 2 || argv[1] != "test" {
+		return false
 	}
+	name := argv[0][strings.LastIndexAny(argv[0], `/\`)+1:]
+	return name == "go" || strings.EqualFold(name, "go.exe")
+}
+
+func completeOutput(data []byte, truncated bool) string {
+	text := string(data)
+	if truncated {
+		return text[:strings.LastIndexByte(text, '\n')+1]
+	}
+	return text
+}
+
+func goFailureItems(command CommandResult) []FailureItem {
+	byPackage := make(map[string][]string)
+	collectGoFailures(byPackage, completeOutput(command.Stdout, command.StdoutTruncated))
+	collectGoFailures(byPackage, completeOutput(command.Stderr, command.StderrTruncated))
 	var items []FailureItem
+	for _, pkg := range slices.Sorted(maps.Keys(byPackage)) {
+		items = append(items, leafTestFailures(command.Argv, pkg, byPackage[pkg])...)
+	}
+	return items
+}
+
+func collectGoFailures(byPackage map[string][]string, text string) {
 	var names []string
 	// Each package's buffered output ends with its own package status line.
 	// An incomplete block cannot provide package-qualified test identities.
 	for line := range strings.SplitSeq(text, "\n") {
-		if match := goTestFailure.FindStringSubmatch(line); match != nil {
+		if strings.HasPrefix(line, "{") {
+			collectGoJSONFailure(byPackage, line)
+		} else if match := goTestFailure.FindStringSubmatch(line); match != nil {
 			names = append(names, match[1])
 		} else if footer := goPackageTime.FindStringSubmatch(line); footer != nil {
-			if footer[2] == "FAIL" {
-				items = append(items, leafTestFailures(argv, footer[3], names)...)
+			if footer[2] == "FAIL" && len(names) > 0 {
+				pkg := footer[3]
+				byPackage[pkg] = append(byPackage[pkg], names...)
 			}
 			names = names[:0]
 		} else if goPackageUntimed.MatchString(line) {
 			names = names[:0]
 		}
 	}
-	return items
+}
+
+func collectGoJSONFailure(byPackage map[string][]string, line string) {
+	var event struct {
+		Action  string
+		Package string
+		Test    string
+	}
+	if json.Unmarshal([]byte(line), &event) == nil && event.Action == "fail" && event.Package != "" && event.Test != "" {
+		byPackage[event.Package] = append(byPackage[event.Package], event.Test)
+	}
 }
 
 func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {
@@ -239,5 +273,24 @@ func normalizeFailureTime(text string, goTest bool) string {
 		text = goPackageTime.ReplaceAllString(text, "${1}${4}")
 	}
 	text = pytestTime.ReplaceAllString(text, "${1}${2}${3}")
-	return uicheckTime.ReplaceAllString(text, "${1}${2}")
+	return uicheckTime.ReplaceAllString(normalizePytestDurations(text), "${1}${2}")
+}
+
+func normalizePytestDurations(text string) string {
+	if !pytestDurations.MatchString(text) {
+		return text
+	}
+	var out strings.Builder
+	inTable := false
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		row := strings.TrimSuffix(line, "\n")
+		if inTable && pytestDuration.MatchString(row) {
+			out.WriteString(pytestDuration.ReplaceAllString(row, "${1}${2}"))
+			out.WriteString(line[len(row):])
+			continue
+		}
+		inTable = pytestDurations.MatchString(row)
+		out.WriteString(line)
+	}
+	return out.String()
 }

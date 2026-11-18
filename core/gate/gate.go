@@ -189,7 +189,15 @@ type CommandResult struct {
 	Skipped                          string `json:"skipped,omitempty"`
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
+	regression                       regressionOutcome
 }
+
+type regressionOutcome uint8
+
+const (
+	regressionFailureAccepted regressionOutcome = iota + 1
+	regressionBasePassed
+)
 
 func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
 	var report Report
@@ -378,8 +386,10 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 			if command.ExpectFailure && ctx.Err() == nil {
 				var exit *exec.ExitError
 				if errors.As(err, &exit) && exit.ExitCode() != 0 {
+					result.regression = regressionFailureAccepted
 					err = nil
 				} else if err == nil {
+					result.regression = regressionBasePassed
 					err = fmt.Errorf("regression check passes without fix")
 				}
 			}

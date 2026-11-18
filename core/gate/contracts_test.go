@@ -21,7 +21,8 @@ func TestGateOutput(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"capture", checkOutputCapture}, {"failure summary", checkSummaryFailures}, {"build summary", checkSummaryBuild}, {"summary caps", checkSummaryCaps}, {"summary order", checkSummaryOrder},
-		{"Go failure items", checkGoFailureItems}, {"truncated failure items", checkTruncatedFailureItems}, {"base failure items", checkBaseFailureItems},
+		{"Go failure items", checkGoFailureItems}, {"Go JSON failures", checkGoJSONFailures},
+		{"truncated failure items", checkTruncatedFailureItems}, {"base failure items", checkBaseFailureItems},
 		{"command failure identity", checkCommandFailureIdentity}, {"elapsed time identity", checkFailureTimeIdentity},
 	} {
 		t.Run(tc.name, tc.run)
