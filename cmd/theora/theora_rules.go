@@ -30,7 +30,11 @@ func attachTheoraRules(ctx context.Context, deps *engine.Deps) error {
 }
 
 func measureDuplicates(root string) ([]engine.Duplicate, error) {
-	groups, err := policy.Duplicates(root)
+	paths, err := gitops.WorktreeFiles(context.Background(), root)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := policy.Duplicates(root, paths)
 	out := make([]engine.Duplicate, len(groups))
 	for i, group := range groups {
 		out[i] = engine.Duplicate{Lines: group.Lines, Functions: group.Functions}

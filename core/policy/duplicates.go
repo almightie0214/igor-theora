@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -30,25 +29,16 @@ func (f duplicateFunction) label() string {
 	return f.path + ":" + strconv.Itoa(f.line) + " " + f.name
 }
 
-func Duplicates(root string) ([]Duplicate, error) {
+// Duplicates measures the Go sources in paths, given as root-relative slash paths.
+func Duplicates(root string, paths []string) ([]Duplicate, error) {
 	groups := map[string][]duplicateFunction{}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+	for _, path := range paths {
+		if !duplicateSource(path) {
+			continue
 		}
-		if entry.IsDir() {
-			if path != root && skippedDirectory(entry.Name()) {
-				return fs.SkipDir
-			}
-			return nil
+		if err := addDuplicates(root, path, groups); err != nil {
+			return nil, err
 		}
-		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			return nil
-		}
-		return addDuplicates(root, path, groups)
-	})
-	if err != nil {
-		return nil, err
 	}
 	var found []Duplicate
 	for _, functions := range groups {
@@ -65,17 +55,21 @@ func Duplicates(root string) ([]Duplicate, error) {
 	return found, nil
 }
 
-func skippedDirectory(name string) bool {
-	return strings.HasPrefix(name, ".") || name == "vendor" || name == "testdata" || name == "node_modules"
+func duplicateSource(path string) bool {
+	if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		return false
+	}
+	for part := range strings.SplitSeq(path, "/") {
+		if part == "vendor" || part == "testdata" {
+			return false
+		}
+	}
+	return true
 }
 
 func addDuplicates(root, path string, groups map[string][]duplicateFunction) error {
 	set := token.NewFileSet()
-	file, err := parser.ParseFile(set, path, nil, parser.SkipObjectResolution)
-	if err != nil {
-		return err
-	}
-	relative, err := filepath.Rel(root, path)
+	file, err := parser.ParseFile(set, filepath.Join(root, filepath.FromSlash(path)), nil, parser.SkipObjectResolution)
 	if err != nil {
 		return err
 	}
@@ -88,7 +82,7 @@ func addDuplicates(root, path string, groups map[string][]duplicateFunction) err
 		if lines < duplicateBodyLines {
 			continue
 		}
-		function := duplicateFunction{path: filepath.ToSlash(relative), name: functionName(fn), lines: lines, line: physicalLine(set, fn.Pos())}
+		function := duplicateFunction{path: path, name: functionName(fn), lines: lines, line: physicalLine(set, fn.Pos())}
 		body := bodyShape(fn.Body)
 		groups[body] = append(groups[body], function)
 	}

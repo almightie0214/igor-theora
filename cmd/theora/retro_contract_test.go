@@ -4,16 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
-
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseRetroAttemptsCommand(t *testing.T) {
@@ -94,9 +95,64 @@ func checkRetroGradeTable(t *testing.T) {
 	}
 }
 
+func retroProjectStore(t *testing.T) (string, *store.Store) {
+	t.Helper()
+	dir, s := projectStore(t)
+	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
+	designOK(t, err)
+	originGit(t, repo, "init", "-b", "main")
+	return dir, s
+}
+
+func caseRetroMetricsDuplicates(t *testing.T) {
+	testHome(t)
+	dir, _ := retroProjectStore(t)
+	writeTestFile(t, filepath.Join(dir, ".gitignore"), "/dist/\n")
+	body := func(name, value string) string {
+		return "package p\n\nfunc " + name + "(target Target) int {\n\ttotal := target.Len\n\ttarget.Append(total)\n\ttotal += len(\"" + value + "\")\n\treturn target.Done(total)\n}\n"
+	}
+	writeTestFile(t, filepath.Join(dir, "dist", "a.go"), body("ignoredOne", "first"))
+	writeTestFile(t, filepath.Join(dir, "dist", "b.go"), body("ignoredTwo", "second"))
+	checkRetroDuplicateRows(t, dir, map[string]string{"dup_groups": "0.00", "dup_lines": "0.00"})
+
+	writeTestFile(t, filepath.Join(dir, "core", "a", "a.go"), body("one", "first"))
+	writeTestFile(t, filepath.Join(dir, "core", "b", "b.go"), body("two", "second"))
+	checkRetroDuplicateRows(t, dir, map[string]string{"dup_groups": "1.00", "dup_lines": "6.00"})
+}
+
+func checkRetroDuplicateRows(t *testing.T, dir string, want map[string]string) {
+	for _, args := range [][]string{{"retro", "metrics", "--json"}, {"retro", "metrics", "--since", "36h", "--json"}} {
+		code, out, stderr := invoke(t, dir, args...)
+		var got store.Metrics
+		if code != 0 || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%v: %d %s", args, code, stderr)
+		}
+		for name, value := range want {
+			metric, ok := got.Values[name]
+			if !ok || fmt.Sprintf("%.2f", metric.Value) != value || len(metric.Runs) != 0 {
+				t.Fatalf("%v %s = %+v (present %v); want %s", args, name, metric, ok, value)
+			}
+		}
+	}
+	code, out, stderr := invoke(t, dir, "retro", "metrics")
+	if code != 0 {
+		t.Fatalf("table: %d %s", code, stderr)
+	}
+	found := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && want[fields[0]] != "" {
+			found[fields[0]] = fields[1]
+		}
+	}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatalf("table rows %v; want %v: %s", found, want, out)
+	}
+}
+
 func caseRetroMetricsCommand(t *testing.T) {
 	testHome(t)
-	dir, s := projectStore(t)
+	dir, s := retroProjectStore(t)
 	ctx := context.Background()
 	path := settingsFileIn("theora.json")
 	cfg, err := config.ParseWith(path, []byte("{}"), []byte(readFileString(t, path)))
@@ -174,14 +230,9 @@ func checkRetroJSON(t *testing.T, s *store.Store, cfg config.Config, dir string,
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The command also adds the current tree's duplicate measurement.
-	groups, err := measureDuplicates(cfg.Project.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range engine.DuplicateValues(groups) {
-		want.Values[name] = store.Metric{Value: value, Runs: []int64{}}
-	}
+	// This fixture has no Go source, so the command adds zero duplicate metrics.
+	want.Values["dup_groups"] = store.Metric{Runs: []int64{}}
+	want.Values["dup_lines"] = store.Metric{Runs: []int64{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("JSON round trip: got %+v want %+v", got, want)
 	}
