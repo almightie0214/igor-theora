@@ -105,6 +105,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	} else if writer {
 		if role == "implementer" {
 			e.bindTaskInputs(&spec, a.runID)
+			e.bindRunChecks(&spec, a.task, a.worktree, a.base, a.runID, a.runID, false)
 			e.bindAssets(ctx, &spec, a, 0)
 			e.bindDecision(&spec, a, a.runID, false)
 			e.bindLanes(&spec, a, s)
@@ -361,7 +362,10 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	a.packet.AssetManifest = a.assetManifest
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
 	a.packet.ChecksSummary, a.packet.ImplementerSummary = checkSummary(a.checks), a.submit.Summary
-	a.packet.TestsRun = a.submit.TestsRun
+	a.packet.ImplementerChecks, a.diffBases, err = e.implementerChecks(ctx, a)
+	if err != nil {
+		return err
+	}
 	a.packet.Allowed, a.packet.Adjacent = a.task.Allowed, a.submit.Adjacent
 	a.packet.OutsideAllowed = nil
 	a.packet.OutsideTouches = nil

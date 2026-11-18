@@ -326,7 +326,7 @@ func stopStage(t *testing.T, f *fixture, stage string) <-chan struct{} {
 				<-ctx.Done()
 				return codex.Response{}, ctx.Err()
 			}
-			return response(toolCall("submit", map[string]any{"summary": "Continue", "tests_run": []string{"gate"}})), nil
+			return response(toolCall("submit", map[string]any{"summary": "Continue", "tests_run": []string{}})), nil
 		})
 	case "gate":
 		f.e.deps.Gate = &taskStopGate{entered: entered}

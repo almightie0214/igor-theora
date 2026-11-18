@@ -184,7 +184,7 @@ func response(items ...codex.Item) codex.Response {
 }
 
 func writeSubmit(path, body string) codex.Response {
-	return response(toolCall("write_file", map[string]any{"path": path, "content": body}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"fixture gate"}}))
+	return response(toolCall("write_file", map[string]any{"path": path, "content": body}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{}}))
 }
 
 func passPacketReview(req codex.Request) codex.Response {

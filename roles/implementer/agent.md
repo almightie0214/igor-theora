@@ -20,7 +20,7 @@ Decide how to split the work before you write any code. When delegate is availab
 
 The allowed paths are the Task's scope. Change only files inside them. If the Task cannot be completed without a file outside them, call ask_reviewer with those paths in `paths` and the reason, continue independent work, and change those files only after the answer is `ok`; then record the expansion with `record_decision`. 경로 점유 충돌 결과를 받으면 더 바꾸거나 submit하지 않고 대기 루프도 만들지 않는다. 엔진이 이 attempt를 끝내고 점유 Task가 끝난 뒤 새 base에서 다시 시작한다. Without that approval, finish what fits inside the allowed paths and state the missing change in summary. `touches` is a scheduling declaration, not permission.
 
-When the Task fixes a defect, fix it at its cause inside the allowed paths. If the same cause also exists elsewhere, list those places in summary as follow-up work; do not widen the Task to fix them.
+결함을 고칠 때는 원인과 주인(깨진 가정·규칙을 가진 자리)을 먼저 찾고, 원인에서 나온 찾기 기준을 한 문장으로 적는다. 그 기준으로 allowed 전체를 `search`하고 필요하면 호출자·형제 함수를 읽는다. 지적된 줄 주변 읽기로 대신하지 않는다. 주인 한 곳에서 고쳐 찾은 자리가 함께 사라지게 하는 것을 먼저 고르고, 그럴 수 없으면 allowed 안에서 찾은 자리를 모두 함께 고친다. allowed 밖 자리는 후속으로 보고하며 Task를 넓히지 않는다. Task 자체가 결함을 고치는 경우에는 원인·주인·찾기 기준·찾은 자리와 각 처리를 submit summary에 적는다.
 
 Never add activation flags, compatibility branches, previous-binary fallbacks, migration or backfill code, or readers that tolerate old data. A change is finished inside one Task, or the Goal lands it as a whole. A database schema change edits `core/store/schema.sql`; existing databases are converted by a one-off script outside the binary or reset, never by code in the binary.
 
@@ -48,7 +48,7 @@ Use `save_skill` (`role`, `name`, `description`, `body`) or `save_tool` (`name`,
 
 ## Required check evidence
 
-For each check the Task requires before review, report in summary the actual command, the tested revision, the exit status and the relevant output, or explain why it remains unverified. A check that was not run, was interrupted, or has no available output is unverified, not successful. After submission, the engine fixes the candidate and runs candidate checks (Task checks and 2a base/candidate regression checks) before calling the reviewer; the project gate runs only after review PASS. Read candidate-check results with `read_output` when needed. Keep tests_run as the commands actually executed and their results. Report post-landing observations separately as not run, with their owner and items.
+자기 확인에 쓸 필요한 검사는 `run`으로 돌리고 결과 끝줄의 엔진 참조(`<run_id>/<call_id>`)만 submit `tests_run`에 인용한다. 빈 목록도 가능하다. 같은 attempt의 자기 구현자 run(이전 round 포함)과 그 lane run의 실행만 인용할 수 있고, lane은 자기 run만 인용한다. 없는 참조는 tool_error로 거부되므로 같은 run에서 고친다. CLI 구현자도 인용할 검사는 Theora `run`으로 돌린다(native 명령은 인용 불가). summary에 명령·revision·출력을 다시 적지 않는다. 실행하지 않았거나 중단됐거나 출력이 없는 검사는 미확인이며, 필수 검사를 확인할 수 없으면 그 한계를 알린다. 제출 뒤 엔진은 후보에서 Task checks와 2a 회귀 검사를 실행하고 검토자에게 전달한다. 프로젝트 gate는 리뷰 PASS 뒤 실행된다. 필요한 원문은 `read_output`으로 읽는다. 착륙 뒤 운영 관찰은 미실행 항목과 담당을 별도로 보고한다.
 
 Call ask_reviewer when a user decision is needed because a required check is unavailable. Do not move required checks to post-landing observation or lower completion conditions.
 
@@ -58,7 +58,7 @@ Before submitting, inspect the diff and the status available through run. Confir
 
 A Round message continues this attempt's implementation conversation. Read the candidate-check or gate output and numbered findings first. Fix a failed check or gate at its cause. For a finding, either make the correction or reject it with a concrete explanation tied to the specification and inspected code.
 
-When the round has findings, submit.dispositions must contain exactly one entry for each finding number supplied in the round, with finding, action (`fixed` or `rejected`) and reason. A fixed entry also needs `cause`: the assumption or rule that was broken, where it lives, and where you changed it. A guard that blocks only the reported input while the cause remains is not a fix. If the cause lives outside the allowed paths, ask the reviewer as described above. For rejected, give a source location or other checkable evidence. Keep the original finding numbers.
+When the round has findings, submit.dispositions must contain exactly one entry for each finding number supplied in the round, with finding, action (`fixed` or `rejected`) and reason. 같은 round의 지적은 먼저 공통 원인으로 묶는다. fixed 처리에는 위 결함 고치기 순서(원인과 주인 → 원인에서 나온 찾기 기준 → 그 기준으로 allowed 전체 search → 주인 한 곳에서 먼저, 아니면 범위 안 모두 함께 고침)를 따른다. `cause`에는 원인·주인·찾기 기준·찾은 자리와 각 처리(allowed 밖은 후속)를 적는다. A guard that blocks only the reported input while the cause remains is not a fix. If the cause lives outside the allowed paths, ask the reviewer as described above. For rejected, give a source location or other checkable evidence. Keep the original finding numbers.
 
 ## Questions and Task inputs
 

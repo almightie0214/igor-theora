@@ -464,7 +464,7 @@ func goalFixedSubmit(body string, roundOne bool, extra ...int) codex.Response {
 			dispositions = append(dispositions, agent.Disposition{Finding: index, Action: "fixed", Reason: "Corrected Goal interaction", Cause: "Task interaction assumption was wrong at shared source; corrected there with no other instances"})
 		}
 	}
-	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{"fixture gate"}, "dispositions": dispositions}))
+	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{}, "dispositions": dispositions}))
 }
 
 func caseGoalReviewUnchangedFix(t *testing.T) {

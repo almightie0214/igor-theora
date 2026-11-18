@@ -25,6 +25,7 @@ func TestReviewCurrentTask(t *testing.T) {
 		}))
 	}
 	t.Run("review_evidence/held_implement", parallelFixtureBubble(checkReviewLineageAfterSwitch))
+	t.Run("execution_evidence", checkReviewExecutionEvidence)
 	for _, tc := range []struct {
 		name, file string
 		changed    bool
@@ -215,7 +216,7 @@ func checkReviewLineageAfterRestart(t *testing.T, failedStage string) {
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewed = true
 		packet := req.Items[0].Text
-		requireText(t, packet, "Diff statistics:\nt1.txt", "# Implementer claims", "Implement task", "# Implementer tests_run\n\n- fixture gate")
+		requireText(t, packet, "Diff statistics:\nt1.txt", "# Implementer claims", "Implement task", "# Implementer checks\n\n(없음)")
 		_, prior, _ := strings.Cut(packet, "# Prior findings\n\n")
 		if wantFindings > 0 {
 			requireText(t, packet, `["fixture" "content" "base.txt" "base\n"]: exit 0`)
@@ -267,7 +268,7 @@ func seedFailedReviewLineage(t *testing.T, f *fixture, failedStage string) {
 
 func lineageFixSubmit(content string) codex.Response {
 	return response(toolCall("write_file", map[string]string{"path": "base.txt", "content": content}), toolCall("submit", agent.Submit{
-		Summary: "Address review", TestsRun: []string{"fixture fix check"},
+		Summary: "Address review", TestsRun: []string{},
 		Dispositions: []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Documented current candidate", Cause: "Missing evidence in the original candidate"}},
 	}))
 }
@@ -304,7 +305,7 @@ func checkReviewLineageAfterSwitch(t *testing.T) {
 		}
 		_, prior, _ := strings.Cut(packet, "# Prior findings\n\n")
 		requireText(t, prior, `1. {"rule":`, "Check behavior", "Dispositions:\n1. fixed: Documented current candidate", "cause: Missing evidence in the original candidate")
-		requireText(t, packet, "Address review", "# Implementer tests_run\n\n- fixture fix check")
+		requireText(t, packet, "Address review", "# Implementer checks\n\n(없음)")
 		return passReview(1), nil
 	})
 	f.tick()

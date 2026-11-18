@@ -184,8 +184,8 @@ func checkUpdatedCheckReview(t *testing.T, f *fixture, req codex.Request, check 
 		t.Fatalf("review reused an old candidate check or conversation: reviews=%d packet=%s", len(rows), requestText(req))
 	}
 	encoded, _ := json.Marshal(check)
-	// The implementer's tests_run is restored with the submission, so it is in this restarted review's packet too.
-	requireText(t, requestText(req), "Task checks:\n- "+string(encoded), "# Implementer tests_run\n\n- fixture gate\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[len(rows)-1].ID))
+	// This restored submission cited no implementer executions.
+	requireText(t, requestText(req), "Task checks:\n- "+string(encoded), "# Implementer checks\n\n(없음)\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[len(rows)-1].ID))
 }
 
 func checkFailedUpdatedCheck(t *testing.T, f *fixture, a *attemptState, err error, reviewed bool) {

@@ -49,6 +49,8 @@ func TestTaskCommandPolicy(t *testing.T) {
 			t.Fatalf("out=%q denied=%v", out, denied)
 		}
 	})
+	t.Run("run execution observations", checkRunObservations)
+	t.Run("review execution outputs", checkReviewExecutionTools)
 	t.Run("continue after rejection", checkTaskCommandContinue)
 	t.Run("repeated rejection", checkTaskCommandProgress)
 }

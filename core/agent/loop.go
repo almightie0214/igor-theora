@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -493,35 +492,6 @@ func (l *loop) responseToolAllowed(name string) bool {
 }
 
 func unknownTool(name string) string { return "unknown tool: " + name }
-
-func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
-	limit := 64 << 10
-	if call.Name == "diff" {
-		limit = 512 << 10
-	}
-	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(strings.ToValidUTF8(out, "\uFFFD"), limit)}
-	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
-	var payload any = item
-	switch {
-	case l.pauseCalls:
-		// Item omits output names on the provider wire; events need the notice name.
-		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}
-	case stats.items > 0:
-		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "items": stats.items, "failed": stats.failed}
-	case stats.look != nil:
-		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "look": stats.look}
-	}
-	if err := l.emit(ToolResult, payload); err != nil {
-		return err
-	}
-	if stats.look != nil {
-		l.result.Conversation.Items = append(l.result.Conversation.Items, *stats.look)
-	}
-	if err := l.ruleNotes(); err != nil {
-		return err
-	}
-	return nil
-}
 
 func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	if call.Name == "look" {

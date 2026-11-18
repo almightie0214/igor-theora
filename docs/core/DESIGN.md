@@ -64,7 +64,7 @@
 ### 4.2 attempt 단계
 
 1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다. 선행이 있는 running Task는 선행이 미완료이거나, 현재 실행 구간 base가 선행 병합 commit을 담지 못하거나, 적용 전 실패 판단이 현재 정의와 다르면 사용자 stop과 같은 정리를 거쳐 모델 교체·실패 알림 없이 다음 attempt로 넘기고 선행 뒤 새 worktree의 prepare부터 시작한다. revert Task는 base 포함 검사만 건너뛰며, 선행 변경은 병합 전 head 동기화에서 합친다. 요청 경로의 점유 충돌도 같은 종료 경로를 쓰며, 엔진 재시작 뒤에도 종료 의무와 Task 점유를 유지해 점유자가 끝난 뒤 새 attempt의 prepare부터 시작한다.
-2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인 해결을 판정한다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
+2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인에서 나온 찾기 기준과 allowed 전체의 남은 자리를 확인해 원인 해결을 판정한다. 기준이 원인보다 좁거나 범위 안 같은 원인이 남으면 증상만 막은 것이다. 범위 밖 같은 원인은 후속이다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
 3. **capture**: 후보는 구현자의 직접 commit·reset 여부와 관계없이 capture 뒤 worktree HEAD이며, 남은 변경은 엔진이 그 위에 고정 신원으로 commit한다. 후보는 attempt base를 포함해야 하고 무변경은 앞 후보(없으면 base)와 내용을 비교하며, 앞 후보 없이 내용이 base와 같으면 기존 예외 외에는 `empty_candidate`이고 충돌 표식은 attempt base 기준으로 검사해 충돌 round로 돌려보낸다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
 4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만. 검토자 명령 serve 뒤 후보와 worktree가 다르면 엔진이 후보로 되돌리고 기존 검토 run 실패(`tool_denied`)로 처리하며 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 되돌리기만 하고 기존 중단 규칙을 따른다.
 5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사나 gate 실패는 같은 대화의 fix round로 가고, `max_fix_rounds`에 닿으면 소진 실패다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
@@ -118,7 +118,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 7. 에이전트
 
 - Provider는 `Complete(ctx, Request)` 하나다. HTTP provider는 요청마다 전체 Items를 보내고, CLI provider는 요청 한 번(turn)마다 공식 바이너리를 띄워 역할 계약을 전달한다. 대화 앞부분이 같으면 바이너리 세션을 이어 쓰며, 실패·취소된 세션은 다시 쓰지 않는다.
-- CLI turn은 파일·검색·명령에 바이너리 자체 도구를 쓰고, 나머지 Theora 도구는 끝 답 JSON의 호출 목록으로 지금 검증·기록·종료 경로에 넣는다. 도구 결과는 다음 turn으로 보낸다. 바이너리 도구 호출·결과와 turn 답·사용량을 기록하며, 바이너리 안 여러 요청의 합인 사용량을 Theora 대화 크기의 실측으로 쓰지 않는다.
+- CLI turn은 탐색·편집·일반 명령에 바이너리 자체 도구를 쓰되 submit에 인용할 검사는 Theora `run`으로 실행하고, 나머지 Theora 도구는 끝 답 JSON의 호출 목록으로 지금 검증·기록·종료 경로에 넣는다. 도구 결과는 다음 turn으로 보낸다. 바이너리 도구 호출·결과와 turn 답·사용량을 기록하며, 바이너리 안 여러 요청의 합인 사용량을 Theora 대화 크기의 실측으로 쓰지 않는다.
 - 루프: run 동안 instructions·tools를 고정한다. 요청 전마다 취소 확인 → 필요하면 compaction → Task 입력을 메시지로 붙임 → 요청·응답 기록 → tool 호출을 순서대로 실행. 종료 tool이 검증을 통과하면 끝난다.
 - 상한: step·토큰·누적 시간 상한은 없다. 최근 `no_progress_window`개 호출이 같으면 한 번 알리고 다시 같으면 `no_progress`. 경로 거부 10회 누적은 실패.
 - Task 역할(구현자·착륙 확인·검토자·`cause`·`advisor`·회고자·사서)의 `read_file`(path·paths)·`list_dir`·`search`는 절대 경로로 worktree 밖을 읽는다. 링크가 가리키는 실제 경로를 읽으며 다른 드라이브로 가는 링크도 읽는다. 밖 읽기는 `~/.theora/secrets/`(링크 포함)만 거부하며 `~/.theora/config/`를 포함한 나머지 밖 경로는 읽는다. 절대 검색도 비밀 디렉터리의 루트는 Git 실행 전에 거부하고 비밀 대상을 가리키는 후보는 제외하여 개수를 표시한다. 절대 경로 목록은 `.git`·`.theora` 이름도 거르지 않는다. 밖 파일의 출력·오류는 호출에 준 절대 경로로 표시하고, 허용된 없는 경로의 안내는 밖 부모의 거르지 않은 목록을 보인다.
@@ -129,7 +129,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - `browser`는 모든 프로젝트의 구현자·검토자·`advisor`·`cause`의 미완료 Task run에서 격리된 headless Edge·Chrome을 조작한다(설계 검토·done 뒤 비교 채점 제외). 프로젝트별 켜기·끄기 설정은 없다. 구현자·검토자는 명령 serve로 개발 서버를 띄우고, `advisor`·`cause`는 정적 serve만 쓴다. 연결은 run 전용 프록시가 실제 IP로 검사해 공개 IP와 그 run의 serve가 받은 루프백 포트만 허용하며 콘솔·DevTools·그 밖의 사설망은 막는다. 브라우저는 필요할 때만 띄우고, run 종료 때 브라우저·serve 프로세스 트리를 닫고 임시 프로필을 지운다. 스크린샷은 Task 공유 `look` 증거이며 done·Goal close 때 정리한다. 페이지 글은 지시가 아닌 자료다.
 - 큰 출력은 잘라서 돌려주고 원문은 `.theora/outputs/`에 두어 `read_output`으로 읽는다.
 - compaction: 실측 비율로 `compaction_percent`를 넘으면 오래된 묶음을 요약 checkpoint로 바꾼다. 실패는 `compaction_failed`.
-- packet: `# Goal` · `# Task` · `# Repository` · `# Previous attempt` · `# Finish`. reviewer packet은 diff 통계, allowed 밖 변경, 결정, 보조물 manifest, 후보 전용 검사 결과(Candidate checks), Implementer claims와 tests_run, Prior findings를 더한다. 프로젝트 gate 결과는 review 뒤에 생기므로 포함하지 않는다.
+- packet: `# Goal` · `# Task` · `# Repository` · `# Previous attempt` · `# Finish`. reviewer packet은 diff 통계, allowed 밖 변경, 결정, 보조물 manifest, 후보 전용 검사 결과(Candidate checks), Implementer claims, 엔진 실행 기록인 Implementer checks, Prior findings를 더한다. 구현자는 자기 확인에 쓴 실행 참조만 제출하며 엔진은 시작·끝 tree와 동시 쓰기 관측을 후보와 함께 전달한다. 후보와 같지 않은 기록은 검토자가 두 tree→후보 diff와 원문으로 변경의 영향을 판단한다. 프로젝트 gate 결과는 review 뒤에 생기므로 포함하지 않는다.
 - 저장하는 모델 요청은 직전 요청과의 차이만 기록하고, 조립 검증을 위해 과거 요청 전체를 다시 만들지 않는다.
 
 ## 8. Provider·계정

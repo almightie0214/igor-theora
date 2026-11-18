@@ -13,7 +13,7 @@ import (
 )
 
 func submitMergedFix() codex.Response {
-	return response(toolCall("submit", map[string]any{"summary": "TestChanged is unrelated to candidate behavior; retry unchanged", "tests_run": []string{"fixture"}, "dispositions": []any{}}))
+	return response(toolCall("submit", map[string]any{"summary": "TestChanged is unrelated to candidate behavior; retry unchanged", "tests_run": []string{}, "dispositions": []any{}}))
 }
 
 func caseMergedGateFailureContinuesAttempt(t *testing.T) {

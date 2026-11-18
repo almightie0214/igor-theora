@@ -17,13 +17,12 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 	var value Submit
 	err := decodeArguments(call.Arguments, &value)
 	if err == nil {
-		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
+		err = l.validateSubmission(value)
 	}
-	if err == nil && !l.spec.Lane {
-		err = validateAdjacentCommands(value.Adjacent)
-	}
-	if err == nil && l.spec.CheckSubmit != nil {
-		err = l.spec.CheckSubmit()
+	if err == nil && l.spec.CheckTestsRun != nil {
+		if checkErr := l.spec.CheckTestsRun(ctx, value.TestsRun); checkErr != nil {
+			return false, "tool_error: submit tests_run rejected: " + checkErr.Error(), nil
+		}
 	}
 	var notice string
 	if err == nil && l.spec.Role == "implementer" && l.spec.SubmitNotice != nil {
@@ -40,6 +39,21 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 		return false, notice, nil
 	}
 	return l.submitAfterAnswer(ctx, value)
+}
+
+func (l *loop) validateSubmission(value Submit) error {
+	if err := validateSubmit(value, l.spec.RoundMessage, l.spec.Lane); err != nil {
+		return err
+	}
+	if !l.spec.Lane {
+		if err := validateAdjacentCommands(value.Adjacent); err != nil {
+			return err
+		}
+	}
+	if l.spec.CheckSubmit != nil {
+		return l.spec.CheckSubmit()
+	}
+	return nil
 }
 
 func (l *loop) terminal(ctx context.Context, call codex.Item) (bool, string, error) {
@@ -109,7 +123,7 @@ func validateDispositions(dispositions []Disposition, indices []int) error {
 			return errors.New("disposition reason is required")
 		}
 		if d.Action == "fixed" && strings.TrimSpace(d.Cause) == "" {
-			return errors.New("fixed disposition requires cause: the broken rule or assumption, where it lives, and whether the same cause exists elsewhere")
+			return errors.New("fixed disposition requires cause: 원인과 주인 → 원인에서 나온 찾기 기준 → allowed 전체 search → 찾은 자리와 처리(주인 한 곳에서 먼저, 아니면 범위 안 모두 함께; 범위 밖은 후속)")
 		}
 		seen[d.Finding] = true
 	}

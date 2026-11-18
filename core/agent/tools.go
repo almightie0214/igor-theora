@@ -26,6 +26,7 @@ const toolOutputLimit = 64 << 10
 type batchStats struct {
 	items, failed int
 	look          *codex.Item
+	run           *RunCheck
 }
 
 type binaryTextError struct{}
@@ -56,11 +57,12 @@ func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *rul
 		}
 		return fileBatch(spec, call.Name, items, rules)
 	}
+	if call.Name == "run" {
+		return observedRunTool(ctx, spec, args.Argv, call.CallID)
+	}
 	var output string
 	var denied bool
 	switch call.Name {
-	case "run":
-		output, denied = runTool(ctx, spec, args.Argv, call.CallID)
 	case "diff":
 		output, err = diffTool(ctx, spec, args)
 	case "search":
@@ -76,9 +78,6 @@ func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *rul
 		stats.failed = 1
 	}
 	switch call.Name {
-	case "run":
-		// runCommandTool already budgets the exit line; clipping again could cut it.
-		return output, denied, batchStats{}
 	case "diff":
 		return clipOutput(output, 512<<10), denied, batchStats{}
 	case "search":
@@ -279,12 +278,8 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 		return "", fmt.Errorf("call_id must not be empty")
 	}
 	gateID := regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(args.CallID)
-	if spec.OutputDir != "" && !gateID {
-		name, err := outputFilename(args.CallID)
-		if err != nil {
-			return "", err
-		}
-		output, err := readFullOutput(spec.OutputDir, name)
+	if spec.OutputDir != "" && !gateID && !strings.Contains(args.CallID, "/") {
+		output, err := ReadRunOutput(spec.OutputDir, args.CallID)
 		if err == nil {
 			return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
 		}
@@ -473,11 +468,25 @@ func editOutput(source, text string, first, last, budget int) (string, error) {
 }
 
 func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {
+	var finish func(context.Context) RunCheck
+	if spec.Role == "implementer" && spec.ObserveRun != nil {
+		finish = spec.ObserveRun(ctx)
+	}
 	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
+	if finish != nil {
+		check := finish(ctx)
+		check.Argv, check.ExitCode = append([]string(nil), argv...), result.ExitCode
+		if spec.runCheck != nil {
+			*spec.runCheck = check
+		}
+	}
 	// Long output must not displace the command's exit status or error.
 	tail := fmt.Sprintf("\n[exit %d]", result.ExitCode)
 	if err != nil {
 		tail += "\n" + err.Error()
+	}
+	if finish != nil {
+		tail += "\n" + spec.RunID + "/" + callID
 	}
 	raw := string(result.Stdout) + string(result.Stderr)
 	notice := ""

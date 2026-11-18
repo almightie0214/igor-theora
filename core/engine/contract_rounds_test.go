@@ -76,7 +76,7 @@ func bubblecaseReviewRejectionThenPass(t *testing.T) {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
 		requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "Check behavior")
-		return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "evidence documented\n"}), toolCall("submit", map[string]any{"summary": "Document behavior evidence", "tests_run": []string{"fixture gate"}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Verified fixture requirement"}}})), nil
+		return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "evidence documented\n"}), toolCall("submit", map[string]any{"summary": "Document behavior evidence", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Verified fixture requirement"}}})), nil
 	})
 	f.done()
 	if f.provider.count("t1/reviewer") != 2 || f.task("t1").Attempt != 1 {

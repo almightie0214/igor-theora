@@ -155,6 +155,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	spec.Provider = provider
 	spec.Logger = e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", lane.runID, "stage", a.stage)
 	spec.RunID = strconv.FormatInt(lane.runID, 10)
+	e.bindRunChecks(&spec, a.task, a.worktree, a.base, lane.runID, a.runID, true)
 	if spec.Look != nil {
 		spec.Look = e.taskLook(WebCacheDir(e.deps.ProjectPath, a.task.GoalID, a.task.ID), spec.RunID)
 	}
@@ -163,13 +164,22 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	e.bindDecision(&spec, a, lane.runID, true)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/lane%d", a.task.GoalID, a.task.ID, a.task.Attempt, lane.index)
 	spec.TempDir = filepath.Join(e.runTemp(a.runID, "implementer"), fmt.Sprintf("lane%d", lane.index))
-	spec.OutputDir = filepath.Join(e.attemptOutputs(a.task, a.task.Attempt), fmt.Sprintf("lane%d", lane.runID))
+	spec.OutputDir = e.runOutputs(a.task, lane.runID)
 	spec.Sink = func(kind string, payload json.RawMessage) error {
 		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		return e.deps.Store.AppendEvent(writeCtx, lane.runID, kind, string(payload), e.deps.Clock.Now())
 	}
-	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, lane.runID, callID) }
+	task, runID := a.task, spec.RunID
+	spec.ReadOutput = func(callID string) (string, error) {
+		if strings.Contains(callID, "/") {
+			if !strings.HasPrefix(callID, runID+"/") {
+				return "", fmt.Errorf("output outside lane")
+			}
+			return e.checkOutput(ctx, task, callID)
+		}
+		return e.deps.Store.RunToolOutput(ctx, lane.runID, callID)
+	}
 	owner := *a
 	owner.runID, owner.lanes = lane.runID, nil
 	lane.advisors = e.bindAdvisors(&spec, &owner)

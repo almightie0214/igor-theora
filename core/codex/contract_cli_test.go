@@ -23,6 +23,7 @@ func TestCLITurn(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"protocol", checkCLIProtocol},
+		{"runCall", checkCLIRunCall},
 		{"answer", checkCLIAnswer},
 		{"resume", checkCLIResume},
 		{"resumeFailures", checkCLIResumeFailures},
@@ -275,13 +276,13 @@ func checkCLIPrompt(t *testing.T, launch *cliLaunch, req Request) {
 	if err := cliBackgroundGuidance(launch.prompt); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{req.Instructions, "actual-tmp-path", "actual-assets-path", "actual-tools-path", "calls", "submit", "record_decision", "mcp__test__tool", "marker"} {
+	for _, text := range []string{req.Instructions, "actual-tmp-path", "actual-assets-path", "actual-tools-path", "calls", "submit", "record_decision", "mcp__test__tool", "marker", `"Name":"run"`} {
 		if !strings.Contains(launch.prompt, text) {
 			t.Fatalf("system prompt lacks %q: %s", text, launch.prompt)
 		}
 	}
 	// Omitted native schemas must not survive as available Theora functions.
-	for _, name := range []string{"read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate"} {
+	for _, name := range []string{"read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "delegate"} {
 		if strings.Contains(launch.prompt, `"Name":"`+name+`"`) || strings.Contains(launch.prompt, `"name":"`+name+`"`) {
 			t.Fatalf("native tool schema exposed: %s", name)
 		}

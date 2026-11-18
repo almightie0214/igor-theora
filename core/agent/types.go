@@ -78,6 +78,7 @@ type Spec struct {
 	contract                                          *requestContract
 	executor                                          executor
 	refreshPath                                       func() error
+	runCheck                                          *RunCheck
 	assetOps                                          *assetOps
 	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
@@ -138,6 +139,8 @@ type Spec struct {
 	ReadOutput                                        func(callID string) (string, error)
 	Look                                              func(context.Context, LookRequest) (string, codex.Image, error)
 	CheckSubmit                                       func() error
+	CheckTestsRun                                     func(context.Context, []string) error
+	ObserveRun                                        func(context.Context) func(context.Context) RunCheck
 	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)

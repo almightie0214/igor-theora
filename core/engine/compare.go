@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -107,6 +108,9 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 		Limits: agent.Limits{CompactionPercent: l.CompactionPercent,
 			NoProgressWindow: l.NoProgressWindow, RunTimeout: l.RunTimeout},
 		ReadOutput: func(callID string) (string, error) {
+			if strings.Contains(callID, "/") {
+				return e.checkOutput(ctx, a.task, callID)
+			}
 			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
 		},
 		Sink: func(kind string, payload json.RawMessage) error {
@@ -123,6 +127,9 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 			defer cancel()
 			return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
+	if role == "implementer" {
+		spec.OutputDir = e.runOutputs(a.task, a.runID)
+	}
 	if (role == "implementer" || role == "reviewer" || role == "cause") && a.task.GoalID != "" && a.task.ID != "" && a.stage != "design_review" {
 		e.bindSkillSelection(&spec, a, a.runID)
 	}

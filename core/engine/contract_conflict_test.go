@@ -253,7 +253,7 @@ func checkResetMarkerCommit(t *testing.T) {
 }
 
 func rejectedFindingSubmit() codex.Response {
-	return response(toolCall("submit", map[string]any{"summary": "Fixture finding does not apply", "tests_run": []string{"fixture"}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Fixture evidence"}}}))
+	return response(toolCall("submit", map[string]any{"summary": "Fixture finding does not apply", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Fixture evidence"}}}))
 }
 
 func checkCleanMergeMarker(t *testing.T) {
@@ -428,7 +428,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 				return writeSubmit("base.txt", "combined\n"), nil
 			}
 			requireText(t, req.Items[len(req.Items)-1].Text, "# Round 3", "# Findings")
-			return response(toolCall("submit", map[string]any{"summary": "Checked behavior", "tests_run": []string{"fixture"}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Tested behavior"}}})), nil
+			return response(toolCall("submit", map[string]any{"summary": "Checked behavior", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Tested behavior"}}})), nil
 		})
 		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})

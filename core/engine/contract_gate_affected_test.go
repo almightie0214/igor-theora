@@ -313,8 +313,8 @@ func checkTaskChecks(t *testing.T, mode string) {
 			return passReview(), nil
 		}
 		rows := runsAt(f.runs("t1"), "review")
-		// The first review reads the candidate results and the implementer's own tests_run.
-		requireText(t, requestText(req), "Candidate checks:", `["fixture" "pass"]: exit 0`, "# Implementer tests_run\n\n- fixture gate\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[0].ID))
+		// The first review reads candidate results; this implementer cited no executions.
+		requireText(t, requestText(req), "Candidate checks:", `["fixture" "pass"]: exit 0`, "# Implementer checks\n\n(없음)\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[0].ID))
 		if mode == "merged" {
 			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
 		}

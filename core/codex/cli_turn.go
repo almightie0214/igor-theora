@@ -185,7 +185,7 @@ func CLIModels(ctx context.Context, provider string, start StartAgent) (map[stri
 func cliInstructions(req Request) string {
 	var text strings.Builder
 	text.WriteString(req.Instructions)
-	text.WriteString("\n\nUse your native tools instead of Theora read_file, list_dir, search, write_file, edit_file, delete_file and run. Continue to follow the role contract.\n")
+	text.WriteString("\n\n탐색·편집·일반 명령에는 native 도구를 쓰되, submit에 인용할 검사는 Theora `run`으로 실행한다. native 명령은 엔진 검사 기록이 아니므로 tests_run에 인용할 수 없다. 역할 계약을 계속 따른다.\n")
 	paths, _ := json.Marshal(req.CLI.Paths)
 	text.WriteString("Path aliases (use the real paths with native tools): " + string(paths) + "\n")
 	const finalAnswer = "Your final answer ends the Theora turn: background commands, subagents and tasks you started stop then and their results never arrive, so wait for any result you need before answering.\n"
@@ -212,7 +212,7 @@ func cliInstructions(req Request) string {
 // to the role's usual tool permissions.
 func CLIToolAllowed(name string) bool {
 	switch name {
-	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "delegate":
 		return false
 	default:
 		return true
