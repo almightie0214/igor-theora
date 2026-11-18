@@ -45,54 +45,56 @@ func checkOpenUserVersion(t *testing.T) {
 	}{
 		{"empty", "PRAGMA user_version=0", 0, false},
 		{"unversioned tables", "CREATE TABLE kept(value TEXT); INSERT INTO kept VALUES('original')", 0, true},
-		{"v2", "PRAGMA user_version=2", 2, true},
 		{"unsupported", fmt.Sprintf("PRAGMA user_version=%d", schemaVersion+1), schemaVersion + 1, true},
 		{"current", schema + "UPDATE run_control SET command_generation=7 WHERE id=1", schemaVersion, false},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "version.sqlite3")
-			db, err := sql.Open("sqlite", writerDSN(path))
-			designError(t, err, nil)
-			defer db.Close()
-			_, err = db.Exec(tc.setup)
-			designError(t, err, nil)
-			var before int
-			designError(t, db.QueryRow("PRAGMA schema_version").Scan(&before), nil)
-			s, err := Open(path)
-			if tc.reject {
-				if s != nil {
-					s.Close()
-				}
-				if err == nil || !strings.Contains(err.Error(), "DB 초기화 필요") {
-					t.Fatalf("unsupported database accepted: %v", err)
-				}
-				var version, after int
-				if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != tc.version {
-					t.Fatal(version, err)
-				}
-				if err := db.QueryRow("PRAGMA schema_version").Scan(&after); err != nil || after != before {
-					t.Fatal("rejected database schema changed", before, after, err)
-				}
-				if tc.version == 0 {
-					var value string
-					if err := db.QueryRow("SELECT value FROM kept").Scan(&value); err != nil || value != "original" {
-						t.Fatal(value, err)
-					}
-				}
-				return
+		t.Run(tc.name, func(t *testing.T) { checkOpenVersionCase(t, tc.setup, tc.version, tc.reject) })
+	}
+}
+
+func checkOpenVersionCase(t *testing.T, setup string, initialVersion int, reject bool) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "version.sqlite3")
+	db, err := sql.Open("sqlite", writerDSN(path))
+	designError(t, err, nil)
+	defer db.Close()
+	_, err = db.Exec(setup)
+	designError(t, err, nil)
+	var before int
+	designError(t, db.QueryRow("PRAGMA schema_version").Scan(&before), nil)
+	s, err := Open(path)
+	if reject {
+		if s != nil {
+			s.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "DB 초기화 필요") {
+			t.Fatalf("unsupported database accepted: %v", err)
+		}
+		var version, after int
+		if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != initialVersion {
+			t.Fatal(version, err)
+		}
+		if err := db.QueryRow("PRAGMA schema_version").Scan(&after); err != nil || after != before {
+			t.Fatal("rejected database schema changed", before, after, err)
+		}
+		if initialVersion == 0 {
+			var value string
+			if err := db.QueryRow("SELECT value FROM kept").Scan(&value); err != nil || value != "original" {
+				t.Fatal(value, err)
 			}
-			designError(t, err, nil)
-			defer s.Close()
-			assertCanonicalSeeds(t, s.db)
-			var generation int
-			want := 0
-			if tc.version == schemaVersion {
-				want = 7
-			}
-			if err := s.db.QueryRow("SELECT command_generation FROM run_control WHERE id=1").Scan(&generation); err != nil || generation != want {
-				t.Fatal(generation, err)
-			}
-		})
+		}
+		return
+	}
+	designError(t, err, nil)
+	defer s.Close()
+	assertCanonicalSeeds(t, s.db)
+	var generation int
+	want := 0
+	if initialVersion == schemaVersion {
+		want = 7
+	}
+	if err := s.db.QueryRow("SELECT command_generation FROM run_control WHERE id=1").Scan(&generation); err != nil || generation != want {
+		t.Fatal(generation, err)
 	}
 }
 

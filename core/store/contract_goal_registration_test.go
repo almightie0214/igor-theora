@@ -25,6 +25,9 @@ func TestGoalRegistration(t *testing.T) {
 		{"GoalSeqAssignedInOrder", checkGoalSeqAssignedInOrder},
 		{"RevertsSurvivesReopen", checkRevertsSurvivesReopen},
 		{"RevertsJSONBoundary", checkRevertsJSONBoundary},
+		{"DesignRegisterOnce", checkDesignDraftRegisterOnce},
+		{"DesignCrossChatUpdate", checkDesignDraftCrossChatUpdate},
+		{"GoalRoomRegistration", checkDesignDraftGoalRoom},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestGoalRoomInput(t *testing.T) {
+func checkGoalRoomInput(t *testing.T) {
 	t.Run("rollback includes first room", checkGoalRoomInputFailure)
 	for _, same := range []bool{true, false} {
 		t.Run(fmt.Sprintf("same request=%t", same), func(t *testing.T) { checkConcurrentGoalRoomInput(t, same) })

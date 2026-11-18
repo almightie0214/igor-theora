@@ -278,7 +278,6 @@ func checkChatAnswerRequestStop(t *testing.T, input bool) {
 }
 
 func checkChatAnswerDelivery(t *testing.T) {
-	t.Run("tool scope", checkChatAnswerScope)
 	t.Run("explicit question sources across restart", checkChatAnswerSources)
 	for _, input := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stop at request/%t", input), fixtureBubble(func(t *testing.T) { checkChatAnswerRequestStop(t, input) }))

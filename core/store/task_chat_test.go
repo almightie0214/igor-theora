@@ -14,6 +14,10 @@ import (
 const taskQuestionBody = "T-4 · 필요: 선택\n이유: 사람 결정\n추천: 답변"
 
 func TestTaskQuestionStorage(t *testing.T) {
+	t.Run("Goal room requires schema v3", func(t *testing.T) {
+		checkOpenVersionCase(t, "PRAGMA user_version=2", 2, true)
+	})
+	t.Run("Goal room input", checkGoalRoomInput)
 	t.Run("concurrent identity and explicit settings", checkTaskQuestionIdentity)
 	t.Run("source and write failures", checkTaskQuestionFailure)
 	t.Run("reserved user requests", checkTaskQuestionRequests)

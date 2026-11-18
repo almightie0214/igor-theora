@@ -23,6 +23,7 @@ func TestTaskChatContext(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Run("tool scope", checkChatAnswerScope)
 	for _, mode := range []string{"fresh", "first question after a reply", "continue", "manual", "automatic", "restart", "reset", "restart reset", "unlinked question history"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkTaskChatContext(t, mode) }))
 	}
