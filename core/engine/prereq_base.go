@@ -27,7 +27,8 @@ func (e *Engine) prerequisitesMissing(ctx context.Context, task graph.Task) (boo
 		if dep.Status != graph.Done {
 			return true, nil
 		}
-		if state.Base == "" {
+		// Reverts start from the target range; head sync incorporates prerequisite changes.
+		if task.Reverts != "" || state.Base == "" {
 			continue
 		}
 		included, err := e.prerequisiteIncluded(ctx, state.Base, dep.MergedCommit)
