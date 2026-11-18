@@ -279,7 +279,6 @@ func caseUIShutdownWork(t *testing.T) {
 		t.Run("join", checkUIReadJoin)
 		t.Run("forced", func(t *testing.T) { checkUIWorkClose(t, "read") })
 	})
-	t.Run("locked request", func(t *testing.T) { checkUIWorkClose(t, "locked") })
 	t.Run("locked state check", checkUIExitLocked)
 	t.Run("state check join", checkUIStateJoin)
 	t.Run("streams", checkUIStreamsDrain)
@@ -393,50 +392,75 @@ func checkUIStreamsDrain(t *testing.T) {
 }
 
 func checkUIExitLocked(t *testing.T) {
-	ctx, stopUI := context.WithCancel(t.Context())
-	defer stopUI()
-	request, stopRequest := context.WithCancel(t.Context())
-	defer stopRequest()
-	c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
-	c.shutdownWait = 100 * time.Millisecond
-	f := &uiTestClock{alarms: make(chan uiTestAlarm, 1)}
-	checked := make(chan struct{})
-	checks := 0 // engineState is called under control.mu by the exit detector.
-	c.engineState = func(context.Context, string) (consoleRow, error) {
-		checks++
-		if checks == 2 {
-			close(checked)
+	testHome(t)
+	clock := &uiTestClock{alarms: make(chan uiTestAlarm, 2)}
+	locked, rescue := make(chan struct{}), make(chan struct{})
+	returned := make(chan error, 1)
+	checking, checked := make(chan struct{}), make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseCheck := func() { releaseOnce.Do(func() { close(release) }) }
+	f := newUIShutdown(t, func(f *uiShutdownTest) {
+		f.after = clock.after
+		f.c.shutdownWait = 100 * time.Millisecond
+		initialState := f.c.engineState
+		f.c.engineState = func(ctx context.Context, project string) (consoleRow, error) {
+			_, err := initialState(ctx, project)
+			return consoleRow{"pid": 1, "next_ready": true}, err
 		}
-		return consoleRow{"pid": 1, "next_ready": true}, nil
-	}
-	c.now = func() time.Time { return time.Unix(100, 0) }
-	exited := make(chan error, 1)
+		nowCalls := 0
+		f.c.now = func() time.Time {
+			nowCalls++
+			if nowCalls == 4 { // The notified check computes its deadline outside control.mu.
+				close(checking)
+				<-release
+				close(checked)
+			}
+			return time.Unix(100, 0)
+		}
+		f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
+			f.c.mu.Lock()
+			defer f.c.mu.Unlock()
+			close(locked)
+			select {
+			case <-ctx.Done():
+				returned <- ctx.Err()
+			case <-rescue:
+			}
+			return 1, ctx.Err()
+		}
+	})
+	// Only a failing test releases the request without server cancellation.
+	defer close(rescue)
+	defer releaseCheck()
+	alarm := nextUIAlarm(t, clock, 15*time.Second)
+	client := make(chan error, 1)
+	body := fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir())
 	go func() {
-		_, err := consoleUIExitWait(ctx, c, nil, f.after, nil)
-		exited <- err
+		resp, err := f.request(t, "POST", "/project/add", body)
+		if resp != nil {
+			resp.Body.Close()
+		}
+		client <- err
 	}()
-	alarm := nextUIAlarm(t, f, 15*time.Second)
-	locked := make(chan struct{})
-	h := c.handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		close(locked)
-		<-r.Context().Done()
-	}))
-	returned := make(chan struct{})
-	go func() { defer close(returned); h.ServeHTTP(newStreamTestWriter(""), streamRequest(request, "/run")) }()
-	awaitUIShutdown(t, c, locked)
-	c.signals.change(c.home, []string{"run.state"})
-	awaitUIShutdown(t, c, alarm.stopped) // The check has been dispatched, but the request owns its lock.
-	stopUI()
-	designOK(t, awaitUIShutdown(t, c, exited))
-	screenStillWaiting(t, returned)
-	stopRequest() // The real server's forced cancellation is covered by the locked-request case.
-	c.joinWork()
+	awaitUIShutdown(t, f.c, locked)
+	f.c.signals.change(f.c.home, []string{"run.state"})
+	awaitUIShutdown(t, f.c, alarm.stopped) // The notified check was dispatched while the request held control.mu.
+	f.stop()
+	f.forceWarning(t)
+	if err := awaitUIShutdown(t, f.c, returned); !errors.Is(err, context.Canceled) {
+		t.Fatal("forced shutdown did not cancel the locked request", err)
+	}
+	if err := awaitUIShutdown(t, f.c, client); err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("locked HTTP request was not disconnected by the server", err)
+	}
+	awaitUIShutdown(t, f.c, checking)
+	releaseCheck()
+	f.finish(t, nil, false)
 	select {
 	case <-checked:
 	default:
-		t.Error("final join lost the pending state check")
+		t.Error("UI exited before the pending state check finished")
 	}
 }
 
@@ -459,7 +483,7 @@ func checkUIStateJoin(t *testing.T) {
 			return time.Unix(100, 0)
 		}
 		exited := make(chan struct{})
-		go func() { defer close(exited); _, _ = consoleUIExit(ctx, c, nil, nil) }()
+		go func() { defer close(exited); _, _ = consoleUIExitWait(ctx, c, nil, uiUpdateAfter, nil) }()
 		<-entered
 		cancel()
 		<-exited
@@ -511,10 +535,6 @@ func checkUIWorkClose(t *testing.T, kind string) {
 			}
 		} else {
 			f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
-				if kind == "locked" {
-					f.c.mu.Lock()
-					defer f.c.mu.Unlock()
-				}
 				hold(ctx)
 				return 1, ctx.Err()
 			}
@@ -546,25 +566,15 @@ func checkUIWorkClose(t *testing.T, kind string) {
 	if releaseSource != nil {
 		releaseSource()
 	}
-	// The lock holder cannot call the restart route: that route also takes control.mu.
-	if kind == "locked" {
-		f.stop()
-	} else {
-		conn := f.partial(t)
-		f.post(t, "/ui/restart", "{}")
-		f.forced(t, conn)
-	}
+	conn := f.partial(t)
+	f.post(t, "/ui/restart", "{}")
+	f.forced(t, conn)
 	awaitUIShutdown(t, f.c, canceled)
-	if kind == "locked" {
-		f.forceWarning(t)
-	}
 	// Check disconnect while the handler is still held, then let the join finish.
 	awaitUIShutdown(t, f.c, requestDone)
-	if kind != "locked" {
-		checkUIClosedAdmission(t, f.c)
-	}
+	checkUIClosedAdmission(t, f.c)
 	unblock()
-	f.finish(t, nil, kind != "locked")
+	f.finish(t, nil, true)
 	awaitSignal(t, ended)
 }
 
@@ -664,6 +674,7 @@ type uiShutdownTest struct {
 	c          *consoleControl
 	store      *store.Store
 	stop       context.CancelFunc
+	after      uiUpdateTimer
 	address    string
 	client     *http.Client
 	done       chan error
@@ -717,7 +728,18 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	}
 	configure(f)
 	closed := make(chan struct{})
-	go func() { defer close(closed); f.done <- c.serveConsole(ctx, cancel, s, address, "") }()
+	go func() {
+		defer close(closed)
+		if f.after == nil {
+			f.done <- c.serveConsole(ctx, cancel, s, address, "")
+			return
+		}
+		next, err := serveConsoleControl(ctx, cancel, s, project, address, "", c, f.after)
+		if next != "" {
+			t.Error("external cancellation selected a replacement", next)
+		}
+		f.done <- err
+	}()
 	t.Cleanup(func() {
 		cancel()
 		awaitSignal(t, closed)

@@ -27,7 +27,7 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 }
 
 func (c *consoleControl) serveConsole(ctx context.Context, cancel context.CancelFunc, s *store.Store, address, wake string) error {
-	next, err := serveConsoleControl(ctx, cancel, s, c.home, address, wake, c)
+	next, err := serveConsoleControl(ctx, cancel, s, c.home, address, wake, c, uiUpdateAfter)
 	if err == nil && next != "" {
 		_, wait, startErr := c.start(next, []string{"ui"}, c.home, "ui.log")
 		if startErr != nil {
@@ -38,7 +38,9 @@ func (c *consoleControl) serveConsole(ctx context.Context, cancel context.Cancel
 	return err
 }
 
-func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl) (next string, err error) {
+type uiUpdateTimer func(time.Duration) (<-chan time.Time, func())
+
+func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl, after uiUpdateTimer) (next string, err error) {
 	defer func() { cancel(); control.joinWork() }()
 	listener, err := listenConsole(ctx, address)
 	if err != nil {
@@ -78,7 +80,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	go func() { done <- server.Serve(listener) }()
 	stopTray, trayDone, exitErr := control.tray(control.trayMenu, control.traySelect)
 	if exitErr == nil {
-		next, exitErr = consoleUIExit(ctx, control, done, trayDone)
+		next, exitErr = consoleUIExitWait(ctx, control, done, after, trayDone)
 	}
 	if next != "" {
 		signals.publish(4)
@@ -167,14 +169,12 @@ func (u *consoleUIUpdate) ready(state consoleRow, now time.Time) bool {
 	return now.Sub(u.since) >= 15*time.Second
 }
 
-func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error, tray <-chan error) (string, error) {
-	return consoleUIExitWait(ctx, c, done, func(delay time.Duration) (<-chan time.Time, func()) {
-		timer := time.NewTimer(delay)
-		return timer.C, func() { timer.Stop() }
-	}, tray)
+func uiUpdateAfter(delay time.Duration) (<-chan time.Time, func()) {
+	timer := time.NewTimer(delay)
+	return timer.C, func() { timer.Stop() }
 }
 
-func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after func(time.Duration) (<-chan time.Time, func()), tray <-chan error) (string, error) {
+func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after uiUpdateTimer, tray <-chan error) (string, error) {
 	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
 	if err != nil {
 		return "", err
