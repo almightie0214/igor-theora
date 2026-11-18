@@ -50,7 +50,7 @@ const readTurns=()=>[turn(70,false,{answer:'첫 답'}),turn(71,false,{error:'설
 const settings={roles:{reviewer:[{provider:'codex',model:'fixture'}]},models:{}};
 
 async function page(hidden) {
- apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{error:true,unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram',unread_answers:1,unread_errors:1}),chat(11,{pending:true,error:true,unread_answers:2,unread_errors:1})]});
+ apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{error:true,unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram',unread_answers:1,unread_errors:1}),chat(11,{pending:true,error:true,unread_answers:2,unread_errors:1}),chat(12,{pending:true,pending_choice:120,running:false}),chat(13)]});
  apiOverrides.set('/api/design/7',detail(7,unread()));
  apiOverrides.set('/api/design/9',detail(9,[]));
  apiOverrides.set('/api/settings',settings);
@@ -86,12 +86,15 @@ assert.deepEqual(counts(item(10)),[['2','img','읽지 않은 답 2개']],'a stor
 assert.equal(item(9).querySelector('.design-chat-status'),null);
 assert.equal(item(10).querySelector('.design-chat-status'),null);
 assert.deepEqual(counts(item(11)),[['3','img','읽지 않은 답 3개']]);
-for(const [id,icon,label] of [[11,'spinner','답하는 중'],[8,'triangle','오류']]) {
+assert.ok(item(12),'an open decision card beyond the five-row limit must remain in the list');
+assert.equal(item(13),undefined,'an ordinary chat beyond the five-row limit must stay collapsed');
+for(const [id,icon,label] of [[11,'spinner','답하는 중'],[8,'triangle','오류'],[12,'list','답을 선택하세요']]) {
  assert.equal(item(id).querySelectorAll('.design-chat-status').length,1);
  const status=item(id).querySelector('[role="img"]');
  assert.equal(status.getAttribute('aria-label'),label);
  assert.equal(status.getAttribute('title'),label);
  assert.equal(status.querySelector('svg').dataset.icon,icon);
+ if(id===12)assert.equal(status.querySelector('svg[data-icon="spinner"]'),null);
  assert.equal(status.textContent,'');
 }
 for(const row of document.querySelectorAll('.design-chat')) {
@@ -204,6 +207,6 @@ const fresh=F.baseFor('B');fresh.snapshot.design_unread={'7':6,'12':4};
 await emit('B','base',{sources:[fresh]});await flush();navigationCount(16);
 for(const project of ['A','B'])await emit(project,'rows',{source:project,design_unread:{}});
 await flush();navigationCount(0);
-console.log('PASS unread icons and totals: accessible spinner/triangle, one combined numeric row badge, list update time, stored chat kind uses ordinary counts, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
+console.log('PASS unread icons and totals: accessible spinner/triangle/list, open decision cards beyond the row limit, one combined numeric row badge, list update time, stored chat kind uses ordinary counts, source-qualified open exclusion, all-source navigation counts and settings rows updates, empty totals hide and clear link labels');
 console.log('PASS console page entry: a hidden tab opens no stream and draws nothing, the first visible base draws without a stored read then reads once, unread-free draws do not, held and abandoned detail reads store nothing, a narrow screen\'s list or draft covering the body stores nothing and its return reads the turns it shows, a failed read leaves no toast and retries');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);

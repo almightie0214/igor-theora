@@ -18,6 +18,9 @@ func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) er
 	if strings.TrimSpace(text) == "" && strings.TrimSpace(meta.Notice) == "" {
 		return errors.New("design answer must not be empty")
 	}
+	if len(meta.TaskAnswers) > 0 && (meta.Decision != nil || next != nil) {
+		return errors.New("task answers require a design reply without a decision or follow-up action")
+	}
 	if meta.Decision != nil && (next != nil || !json.Valid(meta.Decision) || string(meta.Decision) == "null") {
 		return errors.New("design question requires a validated decision and no follow-up action")
 	}
@@ -51,6 +54,11 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 	}
 	if next != nil {
 		if err = checkDesignFollowup(ctx, tx, turn); err != nil {
+			return err
+		}
+	}
+	if len(meta.TaskAnswers) > 0 {
+		if err = insertTaskAnswers(ctx, tx, turn, run, meta.TaskAnswers, at); err != nil {
 			return err
 		}
 	}
@@ -154,8 +162,8 @@ func checkReviewRegistrationSource(ctx context.Context, tx *sql.Tx, chat, turn, 
 
 // Records the outcome even if a stop arrived after the Goal transaction; other inputs stay executable.
 func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, run int64, answer string, meta DesignTurnMeta, at time.Time) (err error) {
-	if strings.TrimSpace(answer) == "" {
-		return errors.New("design review registration requires a final answer")
+	if strings.TrimSpace(answer) == "" || len(meta.TaskAnswers) > 0 {
+		return errors.New("design review registration requires a final answer without Task answers")
 	}
 	if err = checkDesignReply(answer, meta, nil); err != nil {
 		return err

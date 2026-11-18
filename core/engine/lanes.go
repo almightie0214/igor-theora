@@ -39,6 +39,9 @@ type laneResult struct {
 func lanesRef() graph.TaskRef { return graph.TaskRef{GoalID: store.LanesGoal, ID: store.LanesTask} }
 
 func (e *Engine) bindLanes(spec *agent.Spec, a *attemptState, s Settings) {
+	if cliChain(spec.ProviderName, spec.Fallback) {
+		return
+	}
 	spec.Delegate = func(ctx context.Context, lanes []agent.Lane) (string, error) { return e.delegate(ctx, a, lanes, s) }
 	for _, name := range spec.Without {
 		if name == "delegate" {
@@ -97,6 +100,10 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 		return "", err
 	}
 	s = *next
+	model, _, _ := e.attemptRole(a, s, "implementer")
+	if cliChain(s.Roles.Implementer.Provider, s.Roles.Implementer.Fallback) || cliChain(model.Provider, model.Fallback) {
+		return "tool_error: delegate is unavailable with CLI targets in the implementer chain", nil
+	}
 	var opened []*laneState
 	var specs []agent.Spec
 	for i, lane := range lanes {

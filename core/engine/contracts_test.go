@@ -55,6 +55,9 @@ func TestTaskAdmission(t *testing.T) {
 		{"ExecutionAdmission", caseExecutionAdmission},
 		{"DependencyOrder", caseDependencyOrder},
 		{"TouchesPreventConcurrentStart", caseTouchesPreventConcurrentStart},
+		{"ClaimsPreventStart", caseClaimsPreventStart},
+		{"SharedClaimRestart", caseSharedClaimRestart},
+		{"ClaimStartRace", caseClaimStartRace},
 		{"SharedSlotReservations", caseSharedSlotReservations},
 		{"VacantAdmission", caseVacantAdmission},
 	})
@@ -151,6 +154,8 @@ func TestAnswerContinuation(t *testing.T) {
 func TestTaskStop(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
+		{"ClaimStop", caseClaimStop},
+		{"ClaimChoiceRace", caseClaimChoiceRace},
 		{"PrerequisiteStages", casePrerequisiteStages},
 		{"PrerequisiteLandingRace", casePrerequisiteLandingRace},
 		{"ReturnedPrerequisiteFailure", caseReturnedPrerequisiteFailure},

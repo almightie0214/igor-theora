@@ -182,8 +182,8 @@ func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d sto
 	designOK(t, err)
 	_, err = s.ClaimDesignQueue(ctx, chat, answer.ID, answer.EditVersion, run, at)
 	designOK(t, err)
-	_, err = s.AnswerTaskChat(ctx, chat, answer.ID, run, human, marker+" answer", at)
-	designOK(t, err)
+	meta := store.DesignTurnMeta{TaskAnswers: []store.TaskAnswer{{Question: human, Text: marker + " answer"}}}
+	designOK(t, s.AnswerDesignTurnThen(ctx, answer.ID, run, "accepted", meta, at, nil))
 	inputs, err := s.TaskInputHistory(ctx, ref)
 	designOK(t, err)
 	if len(inputs) == 0 || inputs[len(inputs)-1].Kind != "human_answer" {

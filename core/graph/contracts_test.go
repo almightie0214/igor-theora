@@ -106,6 +106,7 @@ func TestTaskReadiness(t *testing.T) {
 	}{
 		{"ReadyOrderIsDeterministic", checkReadyOrderIsDeterministic},
 		{"StartableExcludesOverlappingTouches", checkStartableExcludesOverlappingTouches},
+		{"StartableBlocksClaims", checkStartableBlocksClaims},
 		{"StartableIgnoresSharedPaths", checkStartableIgnoresSharedPaths},
 		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
 		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
@@ -682,50 +683,6 @@ func checkGoalStatus(t *testing.T) {
 		if got := GoalStatus(tc.tasks); got != tc.want {
 			t.Fatalf("got %s; want %s", got, tc.want)
 		}
-	}
-}
-
-func checkStartableIgnoresSharedPaths(t *testing.T) {
-	ready := []TaskRef{
-		{GoalID: "g", ID: "a", Touches: []string{"core/graph/", "docs/core/DESIGN.md"}},
-		{GoalID: "g", ID: "b", Touches: []string{"core/engine/", "docs/core/DESIGN.md"}},
-	}
-	shared := []string{"docs/", "theora.budget.json"}
-	if got := Startable(ready, nil, shared); !reflect.DeepEqual(got, ready) {
-		t.Fatal(got)
-	}
-	running := []Task{{GoalID: "g", ID: "a", Touches: ready[0].Touches}}
-	if got := Startable(ready, running, shared); !reflect.DeepEqual(got, ready[1:]) {
-		t.Fatal(got)
-	}
-	if got := Startable(ready, nil, nil); !reflect.DeepEqual(got, ready[:1]) {
-		t.Fatal("without shared paths", got)
-	}
-	ready[1].Touches = []string{"CORE\\GRAPH\\spec.go", "docs/core/DESIGN.md"}
-	if got := Startable(ready, nil, shared); !reflect.DeepEqual(got, ready[:1]) {
-		t.Fatal("code overlap", got)
-	}
-
-	ready[1].Touches = []string{"."}
-	if got := Startable(ready, nil, shared); len(got) != 1 {
-		t.Fatal("broad declaration", got)
-	}
-	for _, tc := range []struct {
-		name, shared, touch, other string
-		want                       bool
-	}{
-		{"shared child", "core/shared/", "core/shared/x.go", "core/shared/x.go", false},
-		{"private parent", "core/shared/", "core/", "core/private/x.go", true},
-		{"shared name boundary", "core/shared", "core/sharedx/a.go", "core/sharedx/a.go", true},
-		{"shared directory itself", "core/shared/", "core/shared", "core/shared/x.go", false},
-		{"shared root", ".", "core/x.go", "core/x.go", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, b, shared := []string{tc.touch}, []string{tc.other}, []string{tc.shared}
-			if TouchesBlock(a, b, shared) != tc.want || TouchesBlock(b, a, shared) != tc.want {
-				t.Fatal("wrong shared-path blocking")
-			}
-		})
 	}
 }
 

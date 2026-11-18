@@ -80,6 +80,6 @@ cosine에는 문턱을 두지 않았다. 모델마다 점수 분포가 달라 �
 
 ## 확인하지 않은 것
 
-- 실제 Google 키·Ollama로 운영 검색을 돌려 본 결과(`usage` 행, 선택 note의 `method`)는 이 위키를 쓴 시점에 확인하지 못했다. 설계는 착륙 뒤 운영 관찰을 `.theora/evidence/rag-retrieval/`에 남기도록 정했다.
+- 실제 Google 키·Ollama로 운영 검색을 돌려 본 결과(`usage` 행, 선택 note의 `method`)는 이 위키를 쓴 시점에 확인하지 못했다. 설계는 착륙 뒤 운영 관찰을 프로젝트의 `<project>/.theora/evidence/rag-retrieval/`에 남기도록 정했다.
 - 선택 품질(embedding이 판정기보다 나은지)은 목표가 아니며 측정하지 않았다.
 - 계약 테스트 위치: `core/codex/contract_embed_requests_test.go`, `core/engine/contract_retrieval_rank_test.go`, `cmd/theora/embed_contract_test.go`, `cmd/theora/judge_contract_test.go`(`caseGoogleJudge`), `cmd/theora/console_retrieval_contract_test.go`, `core/config/settings_contract_test.go`.

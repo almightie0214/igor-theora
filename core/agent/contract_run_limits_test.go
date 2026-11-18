@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -160,7 +161,7 @@ func checkTextResponses(t *testing.T) {
 			if err != nil || r.Kind != "reply" || r.Reply == nil {
 				t.Fatalf("result=%+v error=%v", r, err)
 			}
-			if *r.Reply != (ReplyResult{Action: "reply", Text: tc.want}) || len(p.requests) != 1 || len(notices) != 0 {
+			if !reflect.DeepEqual(*r.Reply, ReplyResult{Action: "reply", Text: tc.want}) || len(p.requests) != 1 || len(notices) != 0 {
 				t.Fatalf("reply=%+v requests=%d notices=%+v", r.Reply, len(p.requests), notices)
 			}
 		})

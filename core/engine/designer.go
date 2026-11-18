@@ -144,6 +144,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		a.result, err = designSteeredResult(), nil
 		turnErr = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result)
 	}
+	err = errors.Join(err, turnErr)
 	value, _ := a.result.(*designReviewResult)
 	registering := value != nil && value.registering
 	cancel()
@@ -379,37 +380,17 @@ func designChoiceResult(turn store.DesignTurn, value *agent.ReplyResult) (json.R
 }
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
-	code := lang.Current()
 	if err == nil && turn.Kind != "review" {
 		meta.Decision, err = designChoiceResult(turn, result.(*agent.ReplyResult))
 	}
 	var writeErr error
-	var quota *codex.ErrQuotaReached
-	if errors.As(err, &quota) {
-		line, readErr := e.designQuotaText(turn, quota)
-		if readErr != nil {
-			return readErr
-		}
-		writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, line, meta)
-	} else if err == nil {
+	if err == nil {
 		writeErr = e.publishDesignTurn(ctx, turn, runID, result, meta)
-	} else if turn.Kind == "review" {
-		writeErr = e.finishDesignReview(ctx, turn, runID, result, meta, err)
-	} else {
-		kind := failure(err)
-		switch kind {
-		case graph.Interrupted:
-		case graph.ProviderUnavailable, graph.ProviderRejected:
-			if turn.Kind == "revise" {
-				writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf(lang.Text(code, "설계자가 답하지 못했습니다 (%s)."), kind), meta)
-			} else {
-				writeErr = e.deps.Store.PauseDesignQueue(ctx, turn.ChatID)
-			}
-		case graph.ContextOverflow:
-			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, lang.Text(code, designContextLine), meta)
-		default:
-			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf(lang.Text(code, "설계자가 답하지 못했습니다 (%s)."), kind), meta)
+		if writeErr != nil && !errors.Is(writeErr, store.ErrDesignSteered) {
+			writeErr = errors.Join(writeErr, e.failDesignTurn(ctx, turn, runID, result, meta, writeErr))
 		}
+	} else {
+		writeErr = e.failDesignTurn(ctx, turn, runID, result, meta, err)
 	}
 	if value, ok := result.(*designReviewResult); ok && value.registering {
 		return writeErr // Registration already recorded with a fresh deadline and stop precedence.
@@ -420,6 +401,33 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 		return e.deps.Store.FinishStoppedDesignTurn(ctx, turn.ID, runID, meta)
 	}
 	return errors.Join(writeErr, readErr)
+}
+
+func (e *Engine) failDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
+	code := lang.Current()
+	var quota *codex.ErrQuotaReached
+	if errors.As(err, &quota) {
+		line, readErr := e.designQuotaText(turn, quota)
+		if readErr != nil {
+			return readErr
+		}
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, line, meta)
+	}
+	if turn.Kind == "review" {
+		return e.finishDesignReview(ctx, turn, runID, result, meta, err)
+	}
+	kind := failure(err)
+	switch kind {
+	case graph.Interrupted:
+		return nil
+	case graph.ProviderUnavailable, graph.ProviderRejected:
+		if turn.Kind != "revise" {
+			return e.deps.Store.PauseDesignQueue(ctx, turn.ChatID)
+		}
+	case graph.ContextOverflow:
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, lang.Text(code, designContextLine), meta)
+	}
+	return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf(lang.Text(code, "설계자가 답하지 못했습니다 (%s)."), kind), meta)
 }
 
 func (e *Engine) resetDesigner(ctx context.Context) error {

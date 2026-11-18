@@ -9,6 +9,14 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func taskAnswers(answers []agent.TaskAnswer) []store.TaskAnswer {
+	var result []store.TaskAnswer
+	for _, answer := range answers {
+		result = append(result, store.TaskAnswer{Question: answer.Question, Text: answer.Text})
+	}
+	return result
+}
+
 func (e *Engine) bindTaskAnswer(ctx context.Context, spec *agent.Spec, turn store.DesignTurn, run int64) error {
 	if turn.Kind != "" && turn.Kind != "answer" {
 		return nil
@@ -34,12 +42,8 @@ func (e *Engine) bindTaskAnswer(ctx context.Context, spec *agent.Spec, turn stor
 		if _, external := untrustedInput(input.RequestID); external {
 			return nil
 		}
-		spec.AnswerTask = func(ctx context.Context, question int64, text string) (int64, error) {
-			id, err := e.deps.Store.AnswerTaskChat(ctx, turn.ChatID, turn.ID, run, question, text, e.deps.Clock.Now())
-			if err == nil {
-				e.Wake()
-			}
-			return id, err
+		spec.CheckTaskAnswers = func(ctx context.Context, answers []agent.TaskAnswer) error {
+			return e.deps.Store.CheckTaskAnswers(ctx, turn.ID, run, taskAnswers(answers))
 		}
 		break
 	}

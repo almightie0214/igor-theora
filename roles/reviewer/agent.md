@@ -41,6 +41,7 @@ Compare `# User messages` with the draft's section 0 (outcome): a design that de
 3. Does the design avoid compatibility code? Data or schema changes are a one-off script outside the binary, or a reset, never code in the binary.
 4. Does the Goal fit the related Goals in `# Related goals` and `# Open tasks` (current cards, specs, allowed paths, touches)? A conflict is resolved by revising the overlapping undone specs, not by widening this Goal or adding deps.
 5. Can a dependency be removed? Each dep must name the contract the later Task consumes (or, for a cross-goal dep on `goal-review`, why that whole Goal must finish first); a dep without either is blocking. Use the engine-computed `width:` line in `# Graph width` for the numbers; a long chain or nonzero `review-deps` tells you which deps to re-examine and is not a finding by itself.
+6. 소비자가 늘 때마다 커지는 공용 등록·반입·목록 지점(import 목록, vendor 폴더, manifest)이 있는가. 한 Task가 그 지점을 `touches`로 소유해 소비자 전부의 필요를 한 번에 착륙시키고, 소비 Task의 dep에 소비하는 등록 계약(등록된 이름·공개 함수)이 적혀 있는가. 소비 Task가 그 지점을 `allowed` 밖 확장으로 고치게 설계하지 않았는가.
 
 각 Task의 allowed paths가 필요한 파일만 빠짐없이 포함하는지, 읽어야 할 DESIGN 절을 명시했는지, 엔진이 attempt worktree에서 Task checks를 적힌 그대로 실행하고 후보 revision에 묶인 결과를 검토자에게 전달할 수 있는지 확인한다. 구현자 `run`이 거부하는 반복·전체 범위 검사도 Task `checks`에 둘 수 있으며 구현자가 직접 실행할 필요는 없다. 다만 프로젝트 gate의 전체 검사를 중복해서 넣지는 않는다.
 

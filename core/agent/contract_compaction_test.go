@@ -81,9 +81,9 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 		if l.requestWindow(codex.Request{Items: items}) != 0 {
 			t.Fatal("unmeasured conversation required a window")
 		}
-		l.result.Conversation.MeasureInput(codex.Request{Items: items}, 250000)
-		l.result.Conversation.MeasureInput(codex.Request{Items: items}, 0)
-		l.result.Conversation.MeasureInput(codex.Request{}, 1)
+		l.result.Conversation.MeasureInput(codex.Request{Items: items}, codex.Response{Usage: codex.Usage{Input: 250000}})
+		l.result.Conversation.MeasureInput(codex.Request{Items: items}, codex.Response{})
+		l.result.Conversation.MeasureInput(codex.Request{}, codex.Response{Usage: codex.Usage{Input: 1}})
 		if l.result.Conversation.CharsPerToken != 4 {
 			t.Fatal("last positive measure lost")
 		}

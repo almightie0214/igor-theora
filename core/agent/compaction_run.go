@@ -214,6 +214,7 @@ func (l *loop) checkpointRequest(items []codex.Item, groups [][]int, previous *c
 	}
 	text, _ := json.Marshal(input)
 	req := ChatCheckpointRequest(l.spec, prior, string(text))
+	req.CLI = l.cliContext()
 	req.ContextTokens, req.NeedsWindow = l.spec.ContextTokens, l.requestWindow(req)
 	return req
 }

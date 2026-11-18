@@ -21,6 +21,7 @@ type creditsCache struct {
 }
 
 type blockedTargets struct {
+	missing string
 	until   time.Time
 	usage   bool
 	changed bool

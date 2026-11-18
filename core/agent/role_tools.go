@@ -8,15 +8,12 @@ import (
 )
 
 func specTools(s Spec) []codex.ToolSpec {
-	tools := toolSpecs(s.Role, s.AcceptsChoices)
+	tools := toolSpecs(s.Role, s.AcceptsChoices, s.CheckTaskAnswers != nil)
 	if s.Browser != nil {
 		tools = append(tools, browserSchema())
 	}
 	if s.Web != nil {
 		tools = append(tools, readURLSchema())
-	}
-	if s.Role == "designer" && s.AnswerTask != nil {
-		tools = append(tools, taskAnswerSchema())
 	}
 	if s.Look != nil && s.Role != "advisor" {
 		tools = append(tools, lookSchema())

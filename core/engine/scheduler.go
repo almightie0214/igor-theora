@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // The only entry that changes task lifecycle state; stage work runs concurrently and outcomes apply on the next tick.
@@ -85,16 +86,16 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	var candidates []graph.TaskRef
-	var occupied []graph.Task
+	var occupied, running []graph.Task
 	limits := e.settings().Limits
 	defer func() {
-		e.touchWaits = touchWaitsAfterAdmit(candidates, occupied, func(r graph.TaskRef) bool {
+		e.touchWaits = touchWaitsAfterAdmit(candidates, running, func(r graph.TaskRef) bool {
 			return e.active[taskKey{r.GoalID, r.ID}] != nil
 		}, limits.SharedPaths)
 	}()
 	if !e.canStart() {
 		// No selection occurs, but actual occupied tasks can still block ready work.
-		running, err := e.deps.Store.RunningTasks(ctx)
+		running, err = e.deps.Store.RunningTasks(ctx)
 		if err != nil {
 			return err
 		}
@@ -104,7 +105,7 @@ func (e *Engine) admit(ctx context.Context) error {
 	if err := e.startAncillary(ctx); err != nil {
 		return err
 	}
-	running, err := e.deps.Store.RunningTasks(ctx)
+	running, err = e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func (e *Engine) admit(ctx context.Context) error {
 		limit = e.deps.Slots.Available()
 	}
 	slots := max(0, limit-len(occupied))
-	return e.startCandidates(ctx, ready, graph.Startable(candidates, occupied, limits.SharedPaths), slots)
+	return e.startCandidates(ctx, ready, e.startableCandidates(candidates, running, occupied, limits.SharedPaths), slots)
 }
 
 // Admits the non-Task roles before the Task occupancy snapshot.
@@ -135,15 +136,21 @@ func (e *Engine) startAncillary(ctx context.Context) error {
 	return nil
 }
 
-func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, started func(graph.TaskRef) bool, shared []string) map[string][]string {
-	active := make([]graph.TaskRef, 0, len(occupied)+len(candidates))
-	for _, task := range occupied {
+func touchWaitsAfterAdmit(candidates []graph.TaskRef, running []graph.Task, started func(graph.TaskRef) bool, shared []string) map[string][]string {
+	active := make([]graph.TaskRef, 0, len(running)+len(candidates))
+	seen := make(map[taskKey]bool, len(running)+len(candidates))
+	for _, task := range running {
 		active = append(active, ref(task))
+		seen[taskKey{task.GoalID, task.ID}] = true
 	}
 	var waiting []graph.TaskRef
 	for _, r := range candidates {
 		if started(r) {
-			active = append(active, r)
+			key := taskKey{r.GoalID, r.ID}
+			if !seen[key] {
+				active = append(active, r)
+				seen[key] = true
+			}
 		} else {
 			waiting = append(waiting, r)
 		}
@@ -242,6 +249,19 @@ func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
 	return nil
 }
 
+func (e *Engine) startTransition(ctx context.Context, task graph.Task, event graph.Event) (bool, error) {
+	tr, err := graph.Next(task, event)
+	if err != nil {
+		return false, err
+	}
+	err = e.deps.Store.StartTransition(ctx, ref(task), tr, e.settings().Limits.SharedPaths, e.deps.Clock.Now())
+	var held *store.ErrTouchesHeld
+	if errors.As(err, &held) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // An open attempt starts again from its recorded stage; a Task without one prepares first.
 func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	r := ref(task)
@@ -252,7 +272,7 @@ func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
 	}
-	if err := e.transition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil {
+	if started, err := e.startTransition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil || !started {
 		return err
 	}
 	task, err = e.deps.Store.Task(ctx, r)
@@ -302,29 +322,13 @@ func (e *Engine) collect(ctx context.Context) error {
 	for key, j := range e.active {
 		select {
 		case result := <-j.done:
-			if result.prereqStop {
-				j.prereqStop = true // The worker has joined; it no longer reads the stop reason.
+			retain, err := e.collectJob(ctx, j, &result)
+			if retain {
+				j.done <- result // Publication, cleanup and restart still own this job.
+			} else {
+				delete(e.active, key)
 			}
-			if err := e.stoppedResult(ctx, j, &result); err != nil {
-				j.done <- result // Retain ownership until publication/cleanup is confirmed.
-				return err
-			}
-			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
-				if j.userStop || j.prereqStop {
-					j.done <- result
-				} else {
-					delete(e.active, key)
-				}
-				return workerError(result.err)
-			}
-			delete(e.active, key)
-			if result.event.Kind == "" {
-				continue // The failure-choice writer already applied this lifecycle change.
-			}
-			if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
-				continue // Keep running state for startup continuation or reset.
-			}
-			if err := e.applyCompleted(ctx, j.task, result); err != nil {
+			if err != nil {
 				return err
 			}
 		default:

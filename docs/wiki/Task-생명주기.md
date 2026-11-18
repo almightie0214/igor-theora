@@ -34,7 +34,7 @@ description: Goal·Task 모델, 상태 전이 규칙, 실패 분류와 재시도
 ## 준비·선택·우선순위
 
 - `Ready(tasks, edges)`는 선행이 모두 done인 pending/ready Task를 seq 순으로 모은다.
-- `Startable(ready, running, shared)`는 이미 실행 중이거나 먼저 고른 Task와 `touches`가 겹치는 Task를 뺀다. `limits.shared_paths`는 겹침에서 제외되지만, 한쪽이 `touches`를 비워 두면 전체와 겹치는 것으로 본다(`TouchesBlock`). 슬롯 한도는 호출자(엔진) 몫이다. 비교 Task(`Isolated`)는 touches 겹침으로 막거나 막히지 않는다.
+- `Startable(ready, running, shared)`는 이미 실행 중이거나 먼저 고른 Task와 배제 경로가 겹치는 Task를 뺀다. 배제 경로는 `ExclusionTouches`로 카드 `touches`에 `ask_reviewer paths`로 얻은 점유(`Task.Claims`)를 더한 것이며, `touches`가 비면 점유가 있어도 비어 있는 전역 잠금이다. `limits.shared_paths`는 겹침에서 제외되지만, 한쪽이 경로를 비워 두면 전체와 겹치는 것으로 본다(`TouchesBlock`). 슬롯 한도는 호출자(엔진) 몫이다. 비교 Task(`Isolated`)는 겹침으로 막거나 막히지 않는다. 점유의 저장·시작 경쟁·종료는 [[경로-점유와-동시-실행-배제]]에 있다.
 - `ExecutionScope`/`ExecutionCandidates`(`core/graph/execution.go`)는 start·stop 범위(project·goal·task·tasks)를 Task로 펼치고 필요한 미완료 선행을 포함한다. 선택 상태의 저장은 `core/store/execution.go`가 generation 비교로 한다.
 - `PriorityGroups`·`ChainLengths`(`core/graph/priority.go`)는 Goal 우선순위와 후행 사슬 길이로 후보 순서를 만든다.
 - `WithGoalReview(tasks, edges, title)`는 Task가 2개 이상이고 `theora-` 접두의 예약 Goal이 아닐 때 마지막 `goal-review` Task를 모든 Task의 후행으로 덧붙인다. touches·allowed는 Task들의 합집합이며 너무 크면 접두로 줄인다(`GoalReviewPaths`).

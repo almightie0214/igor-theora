@@ -20,7 +20,11 @@ func TestHumanAnswerWait(t *testing.T) {
 	t.Parallel()
 	t.Run("expiry and answer dispatch", checkHumanExpiry)
 	t.Run("answer before deadline", checkHumanEarlyAnswer)
+	for _, rejected := range []bool{false, true} {
+		t.Run(fmt.Sprintf("card waits for conclusion/%t", rejected), fixtureBubble(func(t *testing.T) { checkHumanCardConclusion(t, rejected) }))
+	}
 	t.Run("answer request storage fails", checkHumanAnswerRequestFailure)
+	t.Run("reply completion storage fails", fixtureBubble(checkHumanReplyFailure))
 	t.Run("reviewer has no human deadline", checkHumanReviewer)
 	t.Run("missing request is a tool error", checkHumanNoRequest)
 	t.Run("answer admission", checkHumanAdmission)

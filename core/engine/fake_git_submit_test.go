@@ -7,6 +7,22 @@ import (
 	"fmt"
 )
 
+func (g *fakeGitBound) SnapshotCommit(ctx context.Context, tree, parent string) (string, error) {
+	err := g.begin(ctx, "SnapshotCommit", tree, parent)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	files, ok := g.state.trees[tree]
+	if !ok {
+		return "", fmt.Errorf("unknown snapshot tree %s", tree)
+	}
+	if _, ok := g.state.commits[parent]; !ok {
+		return "", fmt.Errorf("unknown snapshot parent %s", parent)
+	}
+	return g.state.commit([]string{parent}, files), nil
+}
+
 // Observes content without creating commits or moving a branch; JSON map order is enough, Git's hash is not.
 func (g *fakeGitBound) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
 	err := g.begin(ctx, "SubmitTree", path, base)
@@ -29,5 +45,7 @@ func (g *fakeGitBound) SubmitTree(ctx context.Context, path, base string) (strin
 	if err != nil {
 		return "", nil, err
 	}
-	return fmt.Sprintf("%x", sha1.Sum(data)), fakeChanges(before.files, files), nil
+	tree := fmt.Sprintf("%x", sha1.Sum(data))
+	g.state.trees[tree] = fakeClone(files)
+	return tree, fakeChanges(before.files, files), nil
 }

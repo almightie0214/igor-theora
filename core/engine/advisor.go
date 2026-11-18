@@ -157,12 +157,18 @@ func (q *advisorQueue) requestFrom(ctx context.Context, parentID int64, request 
 		previous = q.jobs[len(q.jobs)-1].done
 	}
 	spec := e.advisorSpec(child, &owner, run.ID, request, *settings)
+	cleanup, err := e.prepareAdvisorCLI(child, &spec, run.ID, &owner)
+	if err != nil {
+		cancel()
+		_, _, recordErr := e.finishAdvisor(ctx, ref(q.owner.task), run.ID, request, agent.Result{}, err)
+		return 0, errors.Join(err, recordErr)
+	}
 	q.jobs = append(q.jobs, job)
-	go q.run(child, job, spec, previous)
+	go q.run(child, job, spec, previous, cleanup)
 	return run.ID, nil
 }
 
-func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec, previous <-chan struct{}) {
+func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec, previous <-chan struct{}, cleanup func() error) {
 	defer close(job.done)
 	defer job.cancel()
 	if previous != nil {
@@ -176,6 +182,7 @@ func (q *advisorQueue) run(ctx context.Context, job *advisorJob, spec agent.Spec
 	if err == nil {
 		result, err = agent.Run(ctx, spec)
 	}
+	err = errors.Join(err, cleanup())
 	job.question, job.chat, job.err = q.engine.finishAdvisor(ctx, ref(q.owner.task), job.id, *spec.AdviceRequest, result, err)
 	if errors.Is(err, store.ErrTaskInputStopped) || err != nil && spec.AdviceRequest.Kind == "failure" && ctx.Err() != nil && failure(err) == graph.InternalError {
 		job.err = errors.Join(err, job.err)

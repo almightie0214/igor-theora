@@ -146,7 +146,7 @@ func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
 	if e.pendingSwitch() && !implementEntry(prior) {
 		return nil
 	}
-	if err := e.transition(ctx, task, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true}); err != nil {
+	if started, err := e.startTransition(ctx, task, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true}); err != nil || !started {
 		if errors.Is(err, graph.ErrTransitionNotAllowed) {
 			return nil
 		}

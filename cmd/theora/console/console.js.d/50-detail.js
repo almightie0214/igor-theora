@@ -11,7 +11,9 @@ function paintGoal() {
  const box=$('goal-data');if(!box)return;
  const snapshotGoal=boardData()?.goals?.find(g=>g.id===state.goal.id && g.project===state.source);
  const control=state.task?.execution_control||snapshotGoal?.execution||state.goal.execution;
- const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,V.goalIssueURL(state.goal,sourceViews.get(state.source)?.project?.repo))+(state.goal.status==='done'?'<div class="goal-close">'+V.actionButton(t('Goal 되돌리기'),'goal-revert',`data-goal="${V.esc(state.goal.id)}" data-source="${V.esc(state.source)}"`)+'</div>':'');
+ const {status,tasks}=state.goal;
+ const canRevert=status==='done' || (status==='closed' && tasks.some(t=>t.status==='done'));
+ const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,V.goalIssueURL(state.goal,sourceViews.get(state.source)?.project?.repo))+(canRevert?'<div class="goal-close">'+V.actionButton(t('Goal 되돌리기'),'goal-revert',`data-goal="${V.esc(state.goal.id)}" data-source="${V.esc(state.source)}"`)+'</div>':'');
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
 async function loadGoal(force=false) {

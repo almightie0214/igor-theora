@@ -101,7 +101,12 @@ func consoleMenuStart(t *testing.T, mode string) {
 	calls := 0
 	address, _ := quotaListener(t)
 	wait := make(chan struct{})
-	defer close(wait)
+	defer func() {
+		close(wait)
+		if c.execution != nil {
+			awaitSignal(t, c.execution.done)
+		}
+	}()
 	c.binary = "fixture.exe"
 	c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
 		calls++

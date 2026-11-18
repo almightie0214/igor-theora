@@ -118,9 +118,7 @@ func decisionHistoryAnswer(t *testing.T, s *Store, chat, question int64) (int64,
 	designError(t, err, nil)
 	_, err = s.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, run, at)
 	designError(t, err, nil)
-	id, err := s.AnswerTaskChat(ctx, chat, turn.ID, run, question, "사람의 답", at)
-	designError(t, err, nil)
-	designError(t, s.AnswerDesignTurn(ctx, turn.ID, run, "접수", DesignTurnMeta{}, at), nil)
+	id := completeTaskAnswer(t, s, turn.ID, run, question, "사람의 답")
 	designError(t, s.FinishRun(ctx, run, "succeeded", "", "{}", at), nil)
 	return id, turn.ID, run
 }

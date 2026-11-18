@@ -23,6 +23,8 @@ type Task struct {
 	Attempt                     int
 	BlockedReason, MergedCommit string
 	Touches                     []string
+	Claims                      []string
+	ClaimRestart                bool
 	Brief                       string
 	BriefSet                    bool
 	Allowed                     []string

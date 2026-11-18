@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -74,6 +75,10 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 		properties["decision"] = designerChoiceSchema()
 		description += " decision asks one to four blocking questions; put every independent decision in one card. It must not accompany draft_action. Recommendation is not a user choice."
 	}
+	if len(acceptsChoices) > 1 && acceptsChoices[1] {
+		properties["task_answers"] = taskAnswersSchema()
+		description += " task_answers accepts confirmed Task answers when this reply ends the conversation without decision or draft_action."
+	}
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omitted design or goal reuses this chat's saved draft with the same id. A new draft needs complete design and goal. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. id is required without goal and must equal goal.id when both are given. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": designerGoalSchema()}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
@@ -91,7 +96,7 @@ func designerGoalSchema() map[string]any {
 	})
 }
 
-func (l *loop) designerCall(call codex.Item) (bool, string, error) {
+func (l *loop) designerCall(ctx context.Context, call codex.Item) (bool, string, error) {
 	switch call.Name {
 	case "update_card":
 		var args struct {
@@ -115,7 +120,13 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 		if l.responseCalls > 0 {
 			return false, "tool_error: reply는 다른 호출과 한 응답에 보낼 수 없다. 호출 결과를 읽고 reply만 보낸다", l.stream.close(true)
 		}
-		reply, err := parseDesignReply(call.Arguments, l.spec.AcceptsChoices)
+		reply, err := parseDesignReply(call.Arguments, l.spec.AcceptsChoices, l.spec.CheckTaskAnswers != nil)
+		if err == nil && len(reply.TaskAnswers) > 0 {
+			err = l.spec.CheckTaskAnswers(ctx, reply.TaskAnswers)
+			if ctx.Err() != nil {
+				return false, "", ctx.Err()
+			}
+		}
 		if err != nil {
 			return false, "tool_error: " + err.Error(), l.stream.close(true)
 		}
@@ -191,6 +202,7 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) 
 		Text        *string         `json:"text"`
 		DraftAction json.RawMessage `json:"draft_action"`
 		Decision    json.RawMessage `json:"decision"`
+		TaskAnswers json.RawMessage `json:"task_answers"`
 	}
 	if err := decodeArguments(raw, &args); err != nil {
 		return nil, err
@@ -199,6 +211,13 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) 
 		return nil, errors.New("text must be a nonempty string")
 	}
 	r := &ReplyResult{Action: "reply", Text: *args.Text}
+	if args.TaskAnswers != nil {
+		var err error
+		r.TaskAnswers, err = parseTaskAnswers(args.TaskAnswers, len(acceptsChoices) > 1 && acceptsChoices[1], utf8.ValidString(raw), args.Decision != nil || args.DraftAction != nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if args.Decision != nil {
 		if len(acceptsChoices) == 0 || !acceptsChoices[0] || args.DraftAction != nil {
 			return nil, errors.New("decision requires client capability and no draft_action")
@@ -210,8 +229,14 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) 
 	if args.DraftAction == nil {
 		return r, nil
 	}
+	var err error
+	r.DraftAction, err = parseDesignDraftAction(args.DraftAction)
+	return r, err
+}
+
+func parseDesignDraftAction(raw json.RawMessage) (*DraftAction, error) {
 	var a DraftAction
-	if err := decodeArguments(string(args.DraftAction), &a); err != nil {
+	if err := decodeArguments(string(raw), &a); err != nil {
 		return nil, fmt.Errorf("draft_action: %w", err)
 	}
 	if a.Action != "review" && a.Action != "register" {
@@ -224,8 +249,7 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) 
 	if !valid {
 		return nil, errors.New("draft_action.goal must be a Goal id")
 	}
-	r.DraftAction = &a
-	return r, nil
+	return &a, nil
 }
 
 func designerChoiceSchema() map[string]any {
