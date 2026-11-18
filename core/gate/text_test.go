@@ -44,8 +44,12 @@ func checkGoFailureItems(t *testing.T) {
 		t.Fatalf("failures = %v, want %v", got, want)
 	}
 	command.Stdout = []byte("--- FAIL: TestParent (0.22s)\n    --- FAIL: TestParent/a/leaf (0.20s)\nFAIL\nFAIL\tm/a\t0.23s\n")
-	for _, executable := range []string{"go", "/usr/local/go/bin/go", "go.exe", `C:\Go\bin\GO.EXE`} {
-		command.Argv = []string{executable, "test", "./a"}
+	for _, argv := range [][]string{
+		{"go", "test", "./a"}, {"/usr/local/go/bin/go", "test", "./a"}, {"go.exe", "test", "./a"}, {`C:\Go\bin\GO.EXE`, "test", "./a"},
+		{"go", "-C", "submodule", "test", "./a"}, {"go", "-C=submodule", "test", "./a"},
+		{"go", "--C", "submodule", "test", "./a"}, {"go", "--C=submodule", "test", "./a"},
+	} {
+		command.Argv = argv
 		if next := oneFailureItem(t, command); next.Key != items[0].Key {
 			t.Errorf("same package/test has different identity: %+v, %+v", items[0], next)
 		}
@@ -55,13 +59,32 @@ func checkGoFailureItems(t *testing.T) {
 func checkGoJSONFailures(t *testing.T) {
 	text := "--- FAIL: TestParent (0.12s)\n    --- FAIL: TestParent/leaf (0.10s)\nFAIL\nFAIL\tm/a\t0.13s\n"
 	plain := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./a"}, ExitCode: 1, Stdout: []byte(text)})
-	const stream = `{"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Test":"TestParent","Output":"--- FAIL: TestParent (0.12s)\n"}
+	const example = `{"Action":"start","Package":"sample"}` + "\n" + `{"Action":"fail","Package":"sample","Test":"TestExample"}` + "\n"
+	t.Run("plain JSON diagnostics", func(t *testing.T) {
+		logs := example + "=== RUN   TestWritesJSON\n--- PASS: TestWritesJSON (0.00s)\nPASS\nok  \tm/log\t0.05s\n"
+		command := CommandResult{Argv: []string{"go", "test", "-v", "./..."}, ExitCode: 1, Stdout: []byte(logs + text)}
+		if item := oneFailureItem(t, command); item.Key != plain.Key {
+			t.Fatalf("plain Go diagnostics changed the failed leaf: %+v", item)
+		}
+	})
+	t.Run("truncated plain JSON diagnostics", func(t *testing.T) {
+		command := CommandResult{Argv: []string{"go", "test", "-v", "./..."}, ExitCode: 1,
+			Stdout: []byte(example + "more diagnostic tex"), StdoutTruncated: true}
+		if items := FailureItems(Report{Commands: []CommandResult{command}}); len(items) != 0 {
+			t.Fatalf("unverified JSON prefix became failure evidence: %+v", items)
+		}
+	})
+	const stream = `{"ImportPath":"m/other","Action":"build-output","Output":"compiler message\n"}
+{"Time":"2026-11-18T00:00:01Z","Action":"start","Package":"m/a"}
+{"Time":"2026-11-18T00:00:01Z","Action":"start","Package":"m/b"}
+{"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Test":"TestParent","Output":"--- FAIL: TestParent (0.12s)\n"}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Test":"TestParent/leaf","Elapsed":0.1}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/b","Test":"TestParent/leaf","Elapsed":0.1}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Test":"TestParent","Elapsed":0.12}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Elapsed":0.13}
 `
-	command := CommandResult{Argv: []string{"go", "test", "-json", "./..."}, ExitCode: 1}
+	command := CommandResult{Argv: []string{"go", "test", "-json", "./..."}, ExitCode: 1,
+		Stderr: []byte("unrelated toolchain diagnosti"), StderrTruncated: true}
 	var otherKey string
 	for _, output := range []string{stream, strings.ReplaceAll(stream, "00:00:01Z", "00:00:05Z")} {
 		command.Stdout = []byte(output)
@@ -193,12 +216,16 @@ func checkCommandFailureIdentity(t *testing.T) {
 func checkFailureTimeIdentity(t *testing.T) {
 	const durations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.12s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.12s\r\n"
 	const nextDurations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.15s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.15s\r\n"
+	const decorated = "=== diagnostic value 9.99s ===\n=============================== 1 failed in 9.99s ===============================\n"
+	const nextDecorated = "=== diagnostic value 9.99s ===\n=============================== 1 failed in 10.00s ==============================\n"
 	pytest := []string{"pytest", "-q", "--durations=1"}
 	for _, tc := range []struct {
 		name, base, changedTime, changedFailure string
 		argv                                    []string
 	}{
 		{"pytest count", "1 failed in 0.12s", "1 failed in 1.46s", "2 failed in 1.46s", []string{"pytest", "-q"}},
+		{"pytest summary padding", decorated, nextDecorated, strings.Replace(nextDecorated, "1 failed", "2 failed", 1), []string{"pytest"}},
+		{"pytest decorated diagnostic", decorated, nextDecorated, strings.Replace(nextDecorated, "value 9.99s", "value 10.00s", 1), []string{"pytest"}},
 		{"pytest filename", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 0.12s ===\n", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", "FAILED test_2s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", []string{"python", "-m", "pytest"}},
 		{"pytest duration file", durations, nextDurations, strings.Replace(nextDurations, "test_1s.py", "test_2s.py", 1), pytest},
 		{"pytest duration test", durations, nextDurations, strings.Replace(nextDurations, "::test_x", "::test_y", 1), pytest},

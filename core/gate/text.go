@@ -189,18 +189,28 @@ var (
 	goTestFailure    = regexp.MustCompile(`^[ \t]*--- FAIL: ([^ \t\r\n]+)(?: \(` + elapsedNumber + `s\))?[ \t]*\r?$`)
 	goPackageTime    = regexp.MustCompile(`(?m)^((ok|FAIL)[ \t]+([^ \t\r\n]+)[ \t]+)` + elapsedNumber + `(s(?:[ \t]*\[[^\r\n]*\]|[ \t]+coverage: [^\r\n]*)?[ \t]*\r?)$`)
 	goPackageUntimed = regexp.MustCompile(`^(?:ok|FAIL|\?)[ \t]+[^ \t\r\n]+[ \t]+(?:\(cached\)|\[(?:no test files|build failed|setup failed)\])[ \t]*\r?$`)
-	pytestTime       = regexp.MustCompile(`(?m)^([= \t]*(?:[0-9]+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?)(?:, )?)+ in )` + elapsedNumber + `(s)(?: \([0-9]+:[0-9]{2}:[0-9]{2}\))?([= \t]*\r?)$`)
+	pytestTime       = regexp.MustCompile(`(?m)^[= \t]*((?:[0-9]+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?)(?:, )?)+ in )` + elapsedNumber + `(s)(?: \([0-9]+:[0-9]{2}:[0-9]{2}\))?[= \t]*(\r?)$`)
 	pytestDurations  = regexp.MustCompile(`(?m)^[= \t]*slowest (?:[0-9]+ )?durations[= \t]*\r?$`)
 	pytestDuration   = regexp.MustCompile(`^([ \t]*)` + elapsedNumber + `(s[ \t]+(?:setup|call|teardown)[ \t]+\S[^\n]*)$`)
 	uicheckTime      = regexp.MustCompile(`(?m)^(uicheck: [0-9]+ screens, [0-9]+ questions, )` + elapsedNumber + `(s, [0-9]+ tokens[ \t]*\r?)$`)
 )
 
 func isGoTest(argv []string) bool {
-	if len(argv) < 2 || argv[1] != "test" {
+	if len(argv) < 2 {
 		return false
 	}
 	name := argv[0][strings.LastIndexAny(argv[0], `/\`)+1:]
-	return name == "go" || strings.EqualFold(name, "go.exe")
+	if name != "go" && !strings.EqualFold(name, "go.exe") {
+		return false
+	}
+	index := 1
+	if flag, _, joined := strings.Cut(argv[index], "="); flag == "-C" || flag == "--C" {
+		index++
+		if !joined {
+			index++
+		}
+	}
+	return index < len(argv) && argv[index] == "test"
 }
 
 func completeOutput(data []byte, truncated bool) string {
@@ -212,9 +222,12 @@ func completeOutput(data []byte, truncated bool) string {
 }
 
 func goFailureItems(command CommandResult) []FailureItem {
-	byPackage := make(map[string][]string)
-	collectGoFailures(byPackage, completeOutput(command.Stdout, command.StdoutTruncated))
-	collectGoFailures(byPackage, completeOutput(command.Stderr, command.StderrTruncated))
+	byPackage := goJSONFailures(command.Stdout, command.StdoutTruncated)
+	if byPackage == nil {
+		byPackage = make(map[string][]string)
+		collectGoTextFailures(byPackage, completeOutput(command.Stdout, command.StdoutTruncated))
+		collectGoTextFailures(byPackage, completeOutput(command.Stderr, command.StderrTruncated))
+	}
 	var items []FailureItem
 	for _, pkg := range slices.Sorted(maps.Keys(byPackage)) {
 		items = append(items, leafTestFailures(command.Argv, pkg, byPackage[pkg])...)
@@ -222,14 +235,12 @@ func goFailureItems(command CommandResult) []FailureItem {
 	return items
 }
 
-func collectGoFailures(byPackage map[string][]string, text string) {
+func collectGoTextFailures(byPackage map[string][]string, text string) {
 	var names []string
 	// Each package's buffered output ends with its own package status line.
 	// An incomplete block cannot provide package-qualified test identities.
 	for line := range strings.SplitSeq(text, "\n") {
-		if strings.HasPrefix(line, "{") {
-			collectGoJSONFailure(byPackage, line)
-		} else if match := goTestFailure.FindStringSubmatch(line); match != nil {
+		if match := goTestFailure.FindStringSubmatch(line); match != nil {
 			names = append(names, match[1])
 		} else if footer := goPackageTime.FindStringSubmatch(line); footer != nil {
 			if footer[2] == "FAIL" && len(names) > 0 {
@@ -243,15 +254,38 @@ func collectGoFailures(byPackage map[string][]string, text string) {
 	}
 }
 
-func collectGoJSONFailure(byPackage map[string][]string, line string) {
-	var event struct {
-		Action  string
-		Package string
-		Test    string
+// Go writes an event stream on stdout, including one start per test package.
+// GOFLAGS may enable -json, so infer the format from the complete stream.
+// A truncated prefix, even of complete records, could be plain diagnostics
+// whose package footer was lost. It cannot establish JSON provenance.
+func goJSONFailures(stdout []byte, truncated bool) map[string][]string {
+	if truncated {
+		return nil
 	}
-	if json.Unmarshal([]byte(line), &event) == nil && event.Action == "fail" && event.Package != "" && event.Test != "" {
-		byPackage[event.Package] = append(byPackage[event.Package], event.Test)
+	byPackage := make(map[string][]string)
+	for line := range strings.SplitSeq(string(stdout), "\n") {
+		if line == "" {
+			continue
+		}
+		var event struct{ Action, Package, Test string }
+		if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &event) != nil || event.Action == "" {
+			return nil
+		}
+		if event.Package == "" {
+			continue // Build events use ImportPath instead of Package.
+		}
+		names, started := byPackage[event.Package]
+		switch {
+		case event.Action == "start" && event.Test == "" && !started:
+			byPackage[event.Package] = nil
+		case event.Action == "fail" && event.Test != "" && started:
+			byPackage[event.Package] = append(names, event.Test)
+		}
 	}
+	if len(byPackage) == 0 {
+		return nil
+	}
+	return byPackage
 }
 
 func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {
@@ -272,6 +306,7 @@ func normalizeFailureTime(text string, goTest bool) string {
 	if goTest {
 		text = goPackageTime.ReplaceAllString(text, "${1}${4}")
 	}
+	// Pytest centers its summary, so the padding also depends on the time's width.
 	text = pytestTime.ReplaceAllString(text, "${1}${2}${3}")
 	return uicheckTime.ReplaceAllString(normalizePytestDurations(text), "${1}${2}")
 }
