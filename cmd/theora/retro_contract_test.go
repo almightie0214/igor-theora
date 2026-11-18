@@ -101,6 +101,10 @@ func retroProjectStore(t *testing.T) (string, *store.Store) {
 	repo, err := gitops.CloneBoundary(filepath.Join(dir, "unused"))
 	designOK(t, err)
 	originGit(t, repo, "init", "-b", "main")
+	// The fixture's untracked files must not depend on the user's global excludes.
+	excludes := filepath.Join(t.TempDir(), "git-excludes")
+	writeTestFile(t, excludes, "")
+	originGit(t, repo, "config", "--local", "core.excludesFile", excludes)
 	return dir, s
 }
 

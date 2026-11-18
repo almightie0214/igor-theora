@@ -39,9 +39,9 @@ func checkWorktreeFileSelection(t *testing.T) {
 	}
 	put(t, dir, ".gitignore", "deps/\n")
 	put(t, dir, ".git/info/exclude", "/local.go\n")
-	excludes := filepath.Join(t.TempDir(), "excludes")
-	put(t, filepath.Dir(excludes), filepath.Base(excludes), "global.go\n")
-	gitTest(t, dir, "config", "core.excludesFile", excludes)
+	if err := setWorktreeFixtureExcludes(dir, "global.go\n"); err != nil {
+		t.Fatal(err)
+	}
 	put(t, dir, "nested/.gitignore", "/generated.go\n")
 	for _, name := range []string{"deps/new.go", "global.go", "local.go", "nested/generated.go", "nested/new file.go", "replaced", "generated.go"} {
 		put(t, dir, name, "new\n")
@@ -56,6 +56,15 @@ func checkWorktreeFileSelection(t *testing.T) {
 	if got, err := WorktreeFiles(ctx, dir); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("WorktreeFiles = %q, %v; want %q", got, err, want)
 	}
+}
+
+func setWorktreeFixtureExcludes(root, patterns string) error {
+	path := filepath.Join(root, ".git", "fixture-excludes")
+	if err := os.WriteFile(path, []byte(patterns), 0600); err != nil {
+		return err
+	}
+	_, err := gitRun(root, "config", "--local", "core.excludesFile", path)
+	return err
 }
 
 func checkWorktreeFilesLinked(t *testing.T) {
@@ -97,6 +106,9 @@ func checkWorktreeFilesLargeList(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	gitTest(t, root, "init", "--template=")
+	if err := setWorktreeFixtureExcludes(root, ""); err != nil {
+		t.Fatal(err)
+	}
 	suffix := strings.Repeat("x", 110) + ".txt"
 	// These 4,600 paths produce more than 512 KiB of NUL-delimited output.
 	want := make([]string, 4600)
@@ -618,7 +630,14 @@ var baselineRepository = sync.OnceValues(func() (baselineRepo, error) {
 			return baselineRepo{}, err
 		}
 	}
-	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "core.autocrlf", "false"}, {"add", "-A"}, {"commit", "-m", "initial"}} {
+	if _, err := gitRun(dir, "init", "-b", "main"); err != nil {
+		return baselineRepo{}, err
+	}
+	// Copies of the baseline share its immutable empty excludes file.
+	if err := setWorktreeFixtureExcludes(dir, ""); err != nil {
+		return baselineRepo{}, err
+	}
+	for _, args := range [][]string{{"config", "core.autocrlf", "false"}, {"add", "-A"}, {"commit", "-m", "initial"}} {
 		if _, err := gitRun(dir, args...); err != nil {
 			return baselineRepo{}, err
 		}
