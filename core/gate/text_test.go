@@ -118,6 +118,10 @@ func checkClippedGoJSONFailures(t *testing.T, plainKey string) {
 		{[]string{"go", "test", "-p=1", "-json", "./..."}, true},
 		{[]string{"go", "test", "-p", "1", "-mod", "readonly", "-test.coverprofile=cover.out", "-json", "./..."}, true},
 		{[]string{"go.exe", "-C=sub", "test", "./...", "-run", "TestParent", "--json=true"}, true},
+		{[]string{"go", "test", "./a", "./b", "-mode=integration", "-json"}, true},
+		{[]string{"go", "test", "./a", "./b", "-mode", "integration", "-json"}, true},
+		{[]string{"go", "test", "./a", "./b", "-mode=integration", "literal", "-json"}, false},
+		{[]string{"go", "test", "./a", "./b", "-mode=integration", "-args", "-json"}, false},
 		{[]string{"go", "test", "./...", "-args", "-json"}, false},
 		{[]string{"go", "test", "-run", "-json", "./..."}, false},
 		{[]string{"go", "test", "-json", "-json=false", "./..."}, false},
@@ -250,20 +254,33 @@ func checkCommandFailureIdentity(t *testing.T) {
 }
 
 func checkFailureTimeIdentity(t *testing.T) {
-	const durations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.12s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.12s\r\n"
-	const nextDurations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.15s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.15s\r\n"
+	const durationSample = "---- Captured stdout call ----\r\n=== slowest 1 durations ===\r\n0.13s call diagnostic before table\r\n"
+	const durationSummary = "=== short test summary info ===\r\nFAILED tests/test_1s.py::test_x - 0.14s call diagnostic after table\r\n"
+	const durations = durationSample + "=== slowest 1 durations ===\r\n0.12s call     tests/test_1s.py::test_x\r\n" + durationSummary + "1 failed in 0.12s\r\n"
+	const nextDurations = durationSample + "=== slowest 1 durations ===\r\n0.15s call     tests/test_1s.py::test_x\r\n" + durationSummary + "1 failed in 0.15s\r\n"
+	const sampleOnly = durationSample + durationSummary + "1 failed in 0.12s\r\n"
+	const nextSampleOnly = durationSample + durationSummary + "1 failed in 0.15s\r\n"
+	const hiddenDurations = durationSample + durationSummary + "=== slowest 1 durations ===\r\n\r\n(1 durations < 999s hidden.)\r\n"
+	const hiddenTable = hiddenDurations + "1 failed in 0.12s\r\n"
+	const nextHiddenTable = hiddenDurations + "1 failed in 0.15s\r\n"
 	const decorated = "=== diagnostic value 9.99s ===\n=============================== 1 failed in 9.99s ===============================\n"
 	const nextDecorated = "=== diagnostic value 9.99s ===\n=============================== 1 failed in 10.00s ==============================\n"
 	const captured = "---- Captured stdout call ----\n1 failed in 0.12s\n==== short test summary info ====\nFAILED tests/test_x.py::test_x\n1 failed in 0.12s\n"
 	const nextCaptured = "---- Captured stdout call ----\n1 failed in 0.12s\n==== short test summary info ====\nFAILED tests/test_x.py::test_x\n1 failed in 0.15s\n"
 	const goJSON = `{"Time":"2026-11-18T00:00:01Z","Action":"start","Package":"m/a"}
+{"Action":"run","Package":"m/a","Test":"TestOK"}
+{"Action":"output","Package":"m/a","Test":"TestOK","Output":"--- PASS: TestOK (0.44s)\n"}
+{"Action":"output","Package":"m/a","Test":"TestOK","Output":"--- PASS: TestOK (0.01s)\n"}
+{"Action":"output","Package":"m/a","Test":"TestOK","Output":"    --- PASS: TestOK (0.01s)\n"}
+{"Action":"output","Package":"m/a","Test":"TestOK","Output":"    buffered diagnostic\n"}
+{"Action":"pass","Package":"m/a","Test":"TestOK","Elapsed":0.01}
 {"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Output":"FAIL\tm/a\t0.777s\n"}
 {"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Output":"init failed: {\"Elapsed\":0.12}\n"}
 {"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Output":"FAIL\tm/a\t0.013s\n"}
 {"ImportPath":"m/other","Action":"build-output","Output":"compiler message\n"}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Elapsed": 0.1}
 `
-	nextJSON := strings.NewReplacer("00:00:01Z", "00:00:05Z", `"Elapsed": 0.1`, `"Elapsed": 10.001`, `\t0.013s`, `\t0.014s`).Replace(goJSON)
+	nextJSON := strings.NewReplacer("00:00:01Z", "00:00:05Z", `"Elapsed": 0.1`, `"Elapsed": 10.001`, `\t0.013s`, `\t0.014s`, `"Output":"--- PASS: TestOK (0.01s)`, `"Output":"--- PASS: TestOK (0.02s)`, `"Elapsed":0.01`, `"Elapsed":0.02`).Replace(goJSON)
 	goTest := []string{"go", "test", "-json", "./a"}
 	pytest := []string{"pytest", "-q", "--durations=1"}
 	for _, tc := range []struct {
@@ -277,8 +294,12 @@ func checkFailureTimeIdentity(t *testing.T) {
 		{"Go JSON diagnostic", goJSON, nextJSON, strings.Replace(nextJSON, `\"Elapsed\":0.12`, `\"Elapsed\":0.90`, 1), goTest},
 		{"Go JSON package", goJSON, nextJSON, strings.ReplaceAll(nextJSON, "m/a", "m/b"), goTest},
 		{"Go JSON footer-shaped diagnostic", goJSON, nextJSON, strings.Replace(nextJSON, `\t0.777s`, `\t0.888s`, 1), goTest},
+		{"Go JSON pass-shaped diagnostic", goJSON, nextJSON, strings.Replace(nextJSON, "(0.44s)", "(0.90s)", 1), goTest},
+		{"Go JSON buffered pass-shaped diagnostic", goJSON, nextJSON, strings.Replace(nextJSON, "    --- PASS: TestOK (0.01s)", "    --- PASS: TestOK (0.90s)", 1), goTest},
 		{"Go JSON diagnostic bytes", goJSON, nextJSON, strings.Replace(nextJSON, "init failed", `init fail\u0065d`, 1), goTest},
 		{"pytest filename", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 0.12s ===\n", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", "FAILED test_2s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", []string{"python", "-m", "pytest"}},
+		{"pytest captured table without durations flag", sampleOnly, nextSampleOnly, strings.Replace(nextSampleOnly, "0.13s call", "0.90s call", 1), []string{"pytest", "-q"}},
+		{"pytest captured report with real rows hidden", hiddenTable, nextHiddenTable, strings.Replace(nextHiddenTable, "0.13s call", "0.90s call", 1), []string{"pytest", "-q", "-rN", "--disable-warnings", "--durations=1", "--durations-min=999"}},
 		{"pytest duration file", durations, nextDurations, strings.Replace(nextDurations, "test_1s.py", "test_2s.py", 1), pytest},
 		{"pytest duration test", durations, nextDurations, strings.Replace(nextDurations, "::test_x", "::test_y", 1), pytest},
 		{"pytest duration phase", durations, nextDurations, strings.Replace(nextDurations, "0.15s call", "0.15s setup", 1), pytest},

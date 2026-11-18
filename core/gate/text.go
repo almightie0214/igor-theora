@@ -167,9 +167,9 @@ func commandFailures(command CommandResult) []FailureItem {
 	if footers != nil {
 		stdout = normalizeGoJSONTime(stdout, footers)
 	} else {
-		stdout = normalizeFailureTime(stdout, goTest, true)
+		stdout = normalizeFailureTime(stdout, goTest, command.Argv)
 	}
-	key := failureKey(FailureCommand, command.Argv, stdout, normalizeFailureTime(string(command.Stderr), goTest, false))
+	key := failureKey(FailureCommand, command.Argv, stdout, normalizeFailureTime(string(command.Stderr), goTest, nil))
 	return []FailureItem{{Kind: FailureCommand, Argv: command.Argv, Key: key}}
 }
 
@@ -193,15 +193,18 @@ func failureKey(kind string, argv []string, fields ...string) string {
 }
 
 const elapsedNumber = `[0-9]+(?:\.[0-9]+)?`
+const pytestDurationRow = `([ \t]*)` + elapsedNumber + `(s[ \t]+(?:setup|call|teardown)[ \t]+\S[^\n]*)`
+const pytestShortResult = `(?:FAILED|ERROR|SKIPPED|XFAIL|XPASS|PASSED|RERUN)[ \t]+`
 
 var (
-	goTestFailure    = regexp.MustCompile(`^[ \t]*--- FAIL: ([^ \t\r\n]+)(?: \(` + elapsedNumber + `s\))?[ \t]*\r?$`)
-	goPackageTime    = regexp.MustCompile(`(?m)^((ok|FAIL)[ \t]+([^ \t\r\n]+)[ \t]+)(` + elapsedNumber + `)(s(?:[ \t]*\[[^\r\n]*\]|[ \t]+coverage: [^\r\n]*)?[ \t]*\r?)$`)
-	goPackageUntimed = regexp.MustCompile(`^(?:ok|FAIL|\?)[ \t]+[^ \t\r\n]+[ \t]+(?:\(cached\)|\[(?:no test files|build failed|setup failed)\])[ \t]*\r?$`)
-	pytestTime       = regexp.MustCompile(`(?m)^[= \t]*((?:[0-9]+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?)(?:, )?)+ in )` + elapsedNumber + `(s)(?: \([0-9]+:[0-9]{2}:[0-9]{2}\))?[= \t]*(\r?(?:\n[ \t\r\n]*)?)\z`)
-	pytestDurations  = regexp.MustCompile(`(?m)^[= \t]*slowest (?:[0-9]+ )?durations[= \t]*\r?$`)
-	pytestDuration   = regexp.MustCompile(`^([ \t]*)` + elapsedNumber + `(s[ \t]+(?:setup|call|teardown)[ \t]+\S[^\n]*)$`)
-	uicheckTime      = regexp.MustCompile(`(?m)^(uicheck: [0-9]+ screens, [0-9]+ questions, )` + elapsedNumber + `(s, [0-9]+ tokens[ \t]*\r?)$`)
+	goTestFailure      = regexp.MustCompile(`^[ \t]*--- FAIL: ([^ \t\r\n]+)(?: \(` + elapsedNumber + `s\))?[ \t]*\r?$`)
+	goTestTime         = regexp.MustCompile(`^(--- (PASS|FAIL|SKIP): ([^ \t\r\n]+) \()(` + elapsedNumber + `)s\)\r?$`)
+	goPackageTime      = regexp.MustCompile(`(?m)^((ok|FAIL)[ \t]+([^ \t\r\n]+)[ \t]+)(` + elapsedNumber + `)(s(?:[ \t]*\[[^\r\n]*\]|[ \t]+coverage: [^\r\n]*)?[ \t]*\r?)$`)
+	goPackageUntimed   = regexp.MustCompile(`^(?:ok|FAIL|\?)[ \t]+[^ \t\r\n]+[ \t]+(?:\(cached\)|\[(?:no test files|build failed|setup failed)\])[ \t]*\r?$`)
+	pytestTime         = regexp.MustCompile(`(?m)^[= \t]*((?:[0-9]+ (?:failed|passed|skipped|deselected|xfailed|xpassed|warnings?|errors?)(?:, )?)+ in )` + elapsedNumber + `(s)(?: \([0-9]+:[0-9]{2}:[0-9]{2}\))?[= \t]*(\r?(?:\n[ \t\r\n]*)?)\z`)
+	pytestDuration     = regexp.MustCompile(`(?m)^` + pytestDurationRow + `$`)
+	pytestDurationTail = regexp.MustCompile(`(?m)^[= \t]*slowest (?:[0-9]+ )?durations[= \t]*\r?\n((?:` + pytestDurationRow + `\n)*)(?:[ \t\r\n]*\([0-9]+ durations < ` + elapsedNumber + `s hidden\.[^\r\n]*\)\r?\n)?[ \t\r\n]*(?:=+[ \t]+short test summary info[ \t]+=+[ \t]*\r?\n(?:` + pytestShortResult + `[^\n]*\n)+[ \t\r\n]*)?\z`)
+	uicheckTime        = regexp.MustCompile(`(?m)^(uicheck: [0-9]+ screens, [0-9]+ questions, )` + elapsedNumber + `(s, [0-9]+ tokens[ \t]*\r?)$`)
 )
 
 func goTestArgs(argv []string) ([]string, bool) {
@@ -225,39 +228,62 @@ func goTestArgs(argv []string) ([]string, bool) {
 	return argv[index+1:], true
 }
 
-// Only use argv as proof of JSON when -json is a Go flag, not a value or
-// an argument forwarded to the test binary. Stop inferring at unknown flags.
+type goArgPosition uint8
+
+const (
+	beforePackages goArgPosition = iota
+	inPackages
+	afterPackages
+	possibleTestFlagValue
+)
+
+// cmd/go keeps parsing flags after a custom test flag. That flag closes the
+// package list, and only its unjoined form may have a following positional
+// value. Other positional arguments past the package list end Go parsing.
 func requestsGoJSON(args []string) bool {
-	var enabled, packages, afterPackages bool
+	var position goArgPosition
+	var enabled bool
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
-			if afterPackages {
-				break // Go forwards the second group of positional arguments.
-			}
-			packages = true
-			continue
-		}
-		afterPackages = packages
-		if arg == "--" || arg == "-args" || arg == "--args" {
-			break
+		switch arg {
+		case "--", "-args", "--args":
+			return enabled
 		}
 		name, value, joined := goFlag(arg)
-		arity := goTestFlagArity(name)
-		switch arity {
+		if name == "" {
+			if position == afterPackages {
+				return enabled
+			}
+			position = positionalGoArg(position)
+			continue
+		}
+		if position != beforePackages {
+			position = afterPackages
+		}
+		switch goTestFlagArity(name) {
 		case goJSONSwitch:
-			enabled = !joined || goBool(value)
-		case goSwitch, goValue:
-			if arity == goValue && !joined && len(args) > 0 {
+			on, _ := strconv.ParseBool(value)
+			enabled = !joined || on
+		case goValue:
+			if !joined && len(args) > 0 {
 				args = args[1:]
 			}
-		default:
-			// A previously parsed -json remains proof only if no later token could turn it off.
-			return enabled && !slices.ContainsFunc(args, disablesGoJSON)
+		case goUnknown:
+			position = afterPackages
+			if !joined {
+				position = possibleTestFlagValue
+			}
 		}
 	}
 	return enabled
+}
+
+func positionalGoArg(position goArgPosition) goArgPosition {
+	if position == possibleTestFlagValue {
+		return afterPackages
+	}
+	return inPackages
 }
 
 type goFlagArity uint8
@@ -270,8 +296,7 @@ const (
 )
 
 // Arity follows cmd/go's test flags (and their test.* aliases) and the
-// build flags accepted by go test. Unknown flags may be forwarded to the
-// test binary, so they cannot establish a later -json as a Go option.
+// build flags accepted by go test.
 func goTestFlagArity(name string) goFlagArity {
 	switch strings.TrimPrefix(name, "test.") {
 	case "artifacts", "benchmem", "failfast", "fullpath", "short", "v":
@@ -292,17 +317,12 @@ func goTestFlagArity(name string) goFlagArity {
 }
 
 func goFlag(arg string) (name, value string, joined bool) {
-	return strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-}
-
-func goBool(value string) bool {
-	enabled, _ := strconv.ParseBool(value)
-	return enabled
-}
-
-func disablesGoJSON(arg string) bool {
-	name, value, joined := goFlag(arg)
-	return name == "json" && joined && !goBool(value)
+	flag, ok := strings.CutPrefix(arg, "-")
+	flag = strings.TrimPrefix(flag, "-")
+	if !ok || strings.HasPrefix(flag, "-") {
+		return "", "", false
+	}
+	return strings.Cut(flag, "=")
 }
 
 func completeOutput(data []byte, truncated bool) string {
@@ -351,7 +371,10 @@ func collectGoTextFailures(byPackage map[string][]string, text string) {
 	}
 }
 
-type goTestEvent struct{ Action, Package, Test, Output string }
+type goTestEvent struct {
+	Action, Package, Test, Output string
+	Elapsed                       *float64
+}
 
 type goTestPackages struct {
 	started, failed map[string][]string
@@ -362,7 +385,7 @@ type goTestPackages struct {
 // independent format evidence from argv before its records can be trusted.
 func goJSONFailures(stdout string) (map[string][]string, map[int]goJSONFooter) {
 	packages := goTestPackages{started: make(map[string][]string), failed: make(map[string][]string)}
-	footers := goJSONFooters{pending: make(map[string]goJSONFooter), complete: make(map[int]goJSONFooter)}
+	footers := goJSONFooters{pending: make(map[[2]string][]goJSONFooter), complete: make(map[int]goJSONFooter)}
 	lineNo := 0
 	for line := range strings.SplitSeq(stdout, "\n") {
 		lineNo++
@@ -429,41 +452,62 @@ type goJSONFooter struct {
 }
 
 type goJSONFooters struct {
-	pending  map[string]goJSONFooter
+	pending  map[[2]string][]goJSONFooter
 	complete map[int]goJSONFooter
 }
 
-// Test output is diagnostic except for the package timing footer immediately
-// preceding that package's terminal event. Other packages may interleave.
+// A timing line must match the terminal event for the same package or test.
+// A package footer is last. For a test, testing emits an unindented header
+// before buffered logs; the terminal event repeats the header's elapsed value.
 func (f goJSONFooters) record(event goTestEvent, lineNo int) {
 	if event.Package == "" {
 		return
 	}
-	previous := f.pending[event.Package]
-	delete(f.pending, event.Package)
-	if event.Test != "" {
+	key := [2]string{event.Package, event.Test}
+	previous := f.pending[key]
+	if event.Action == "output" {
+		if event.Test == "" {
+			previous = previous[:0]
+		}
+		if footer := goOutputFooter(event, lineNo); footer.status != "" {
+			previous = append(previous, footer)
+		}
+		f.pending[key] = previous
 		return
 	}
-	if previous.status != "" && previous.status == event.Action {
-		f.complete[previous.line] = previous
-	}
-	if footer := goOutputFooter(event, lineNo); footer.status != "" {
-		f.pending[event.Package] = footer
+	delete(f.pending, key)
+	for _, footer := range slices.Backward(previous) {
+		if footer.matches(event) {
+			f.complete[footer.line] = footer
+			return
+		}
 	}
 }
 
+func (f goJSONFooter) matches(event goTestEvent) bool {
+	if f.status != event.Action {
+		return false
+	}
+	if event.Test == "" {
+		return true
+	}
+	elapsed, err := strconv.ParseFloat(f.digits, 64)
+	return event.Elapsed != nil && err == nil && elapsed == *event.Elapsed
+}
+
 func goOutputFooter(event goTestEvent, line int) goJSONFooter {
-	if event.Action != "output" {
-		return goJSONFooter{}
+	pattern, name := goPackageTime, event.Package
+	if event.Test != "" {
+		pattern, name = goTestTime, event.Test
 	}
 	lineText := strings.TrimSuffix(event.Output, "\n")
-	match := goPackageTime.FindStringSubmatch(lineText)
-	if match == nil || match[0] != lineText || match[3] != event.Package {
+	match := pattern.FindStringSubmatch(lineText)
+	if match == nil || match[0] != lineText || match[3] != name {
 		return goJSONFooter{}
 	}
-	status := "pass"
-	if match[2] == "FAIL" {
-		status = "fail"
+	status := strings.ToLower(match[2])
+	if status == "ok" {
+		status = "pass"
 	}
 	return goJSONFooter{line: line, status: status, prefix: match[1], digits: match[4]}
 }
@@ -534,34 +578,53 @@ func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {
 	return items
 }
 
-func normalizeFailureTime(text string, goTest, stdout bool) string {
+func normalizeFailureTime(text string, goTest bool, terminalArgv []string) string {
 	if goTest {
 		text = goPackageTime.ReplaceAllString(text, "${1}${5}")
 	}
-	if stdout {
+	if terminalArgv != nil {
 		// Pytest's terminal report is on stdout; stderr may be uncaptured
 		// test diagnostics, even if its last line looks like a summary.
+		if requestsPytestDurations(terminalArgv) {
+			text = normalizePytestDurations(text)
+		}
 		text = pytestTime.ReplaceAllString(text, "${1}${2}${3}")
-		text = normalizePytestDurations(text)
 	}
 	return uicheckTime.ReplaceAllString(text, "${1}${2}")
 }
 
+func requestsPytestDurations(argv []string) bool {
+	if len(argv) < 2 {
+		return false
+	}
+	requested := false
+	for _, arg := range argv[1:] {
+		if arg == "--" {
+			break
+		}
+		name, _, _ := strings.Cut(arg, "=")
+		switch name {
+		case "--no-summary":
+			return false
+		case "--durations":
+			requested = true
+		}
+	}
+	return requested
+}
+
+// Recognize a duration block only as part of the terminal suffix ending at
+// the final totals. A captured short-summary heading is not a boundary:
+// everything between the table and totals must match the report suffix.
 func normalizePytestDurations(text string) string {
-	if !pytestDurations.MatchString(text) {
+	final := pytestTime.FindStringIndex(text)
+	if final == nil {
 		return text
 	}
-	var out strings.Builder
-	inTable := false
-	for line := range strings.SplitAfterSeq(text, "\n") {
-		row := strings.TrimSuffix(line, "\n")
-		if inTable && pytestDuration.MatchString(row) {
-			out.WriteString(pytestDuration.ReplaceAllString(row, "${1}${2}"))
-			out.WriteString(line[len(row):])
-			continue
-		}
-		inTable = pytestDurations.MatchString(row)
-		out.WriteString(line)
+	match := pytestDurationTail.FindStringSubmatchIndex(text[:final[0]])
+	if match == nil || match[2] == match[3] {
+		return text
 	}
-	return out.String()
+	start, stop := match[2], match[3]
+	return text[:start] + pytestDuration.ReplaceAllString(text[start:stop], "${1}${2}") + text[stop:]
 }
