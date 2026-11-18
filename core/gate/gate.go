@@ -189,7 +189,16 @@ type CommandResult struct {
 	Skipped                          string `json:"skipped,omitempty"`
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
+	regression                       regressionOutcome
+	executionFailed                  bool // runCommand returned an error, independently of the process exit code.
 }
+
+type regressionOutcome uint8
+
+const (
+	regressionFailureAccepted regressionOutcome = iota + 1
+	regressionBasePassed
+)
 
 func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
 	var report Report
@@ -329,6 +338,8 @@ func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (C
 func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions) (result CommandResult, resultErr error) {
 	started := time.Now()
 	result = CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
+	// Record the final error after cleanup has had a chance to add to it.
+	defer func() { result.executionFailed = resultErr != nil }()
 	opts, err := checkedOptions(opts)
 	if err != nil {
 		return result, err
@@ -378,8 +389,10 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 			if command.ExpectFailure && ctx.Err() == nil {
 				var exit *exec.ExitError
 				if errors.As(err, &exit) && exit.ExitCode() != 0 {
+					result.regression = regressionFailureAccepted
 					err = nil
 				} else if err == nil {
+					result.regression = regressionBasePassed
 					err = fmt.Errorf("regression check passes without fix")
 				}
 			}
