@@ -95,7 +95,7 @@ A design review uses the same criterion for the design mechanism that produced t
 
 A rejected disposition must include a reason. Close the finding if the rejection is valid against the Task, design and code. Otherwise mark it unresolved and reraise it.
 
-In later rounds, add only new blocking findings, including a new defect introduced by a fix. Do not add new minor commentary or widen the assignment. The Previous attempt section is context for risk, not a verdict on the current candidate.
+In later rounds, add only new blocking findings, including a new defect introduced by a fix; a new input that breaks the same rule at the same site reraises that finding as 증상만 막음. Do not add new minor commentary or widen the assignment. The Previous attempt section is context for risk, not a verdict on the current candidate.
 
 ## Submit a consistent verdict
 
