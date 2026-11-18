@@ -151,6 +151,21 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 	if !reflect.DeepEqual(results, want.Commands) {
 		t.Fatalf("raw results=%+v want=%+v", results, want.Commands)
 	}
+	assertGateFailureItems(t, run, want.Commands...)
+}
+
+func assertGateFailureItems(t *testing.T, run store.Run, commands ...gate.CommandResult) {
+	t.Helper()
+	var result struct {
+		Items []gate.FailureItem `json:"failure_items"`
+	}
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := gate.FailureItems(gate.Report{Commands: commands})
+	if !reflect.DeepEqual(result.Items, want) {
+		t.Fatalf("run %d (%s) failure_items = %+v; want %+v", run.ID, run.Stage, result.Items, want)
+	}
 }
 
 func TestGateTaskChecks(t *testing.T) {
@@ -162,6 +177,7 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, parallelFixtureBubble(func(t *testing.T) { checkUnchangedChecks(t, mode) }))
 	}
 	t.Run("packages", checkTaskCheckPackages)
+	t.Run("metric_byte_identity", parallelFixtureBubble(checkGateMetricByteIdentity))
 	for _, mode := range []string{"valid", "absent", "invalid"} {
 		t.Run("timeout_"+mode, parallelFixtureBubble(func(t *testing.T) { checkCandidateTimeout(t, mode) }))
 	}
@@ -171,6 +187,48 @@ func TestGateTaskChecks(t *testing.T) {
 	t.Run("earlier_results", checkEarlierCheckResults)
 	for _, check := range []string{"A", "B"} {
 		t.Run("reused_review_restart_"+check, parallelFixtureBubble(func(t *testing.T) { checkReusedReviewRestart(t, check) }))
+	}
+}
+
+func checkGateMetricByteIdentity(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	var ids []int64
+	for i, suffix := range []string{"\x80", "\x81", "\x80", "\x81"} {
+		goal := fmt.Sprintf("bytes-%d", i)
+		addExecutionGoal(t, f, goal, []graph.Task{{ID: "t1"}}, nil)
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: "t1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.Attempt = 1
+		a := f.e.newAttempt(task, nil)
+		command := gate.CommandResult{Argv: []string{"check", fmt.Sprint(i)}, ExitCode: 1,
+			Stdout: []byte("--- FAIL: TestX/" + suffix + " (0.00s)\nFAIL\tm/pkg\n")}
+		f.e.deps.Gate = adviceDiagnosticGate{command}
+		f.setGate(command.Argv)
+		a.base = f.base
+		cause := f.e.roundGate(f.ctx, a)
+		if failure(cause) != graph.GateFailed {
+			t.Fatalf("gate did not fail: %v", cause)
+		}
+		ids = append(ids, a.runID)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	}
+	metrics, err := f.db.RetroMetrics(f.ctx, f.clock.Now(), f.clock.Now().Add(time.Minute), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool)
+	for key, metric := range metrics.Values {
+		if strings.HasPrefix(key, "test_failed_goals@") {
+			if metric.Value != 2 {
+				t.Fatalf("different raw names combined: %s = %+v", key, metric)
+			}
+			got[fmt.Sprint(metric.Runs)] = true
+		}
+	}
+	if len(got) != 2 || !got[fmt.Sprint([]int64{ids[0], ids[2]})] || !got[fmt.Sprint([]int64{ids[1], ids[3]})] {
+		t.Fatalf("test identity must ignore argv and retain raw names: got %v from runs %v", got, ids)
 	}
 }
 
@@ -290,9 +348,18 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 	// Each review row carries the candidate check result the reviewer read.
 	requireText(t, reviews[0].Result, `"checks_key"`, `"commands"`)
 	if mode == "check_failure" {
+		if reviews[0].Status != "failed" || reviews[0].Failure != graph.GateFailed {
+			t.Fatalf("candidate check run did not fail: %+v", reviews[0])
+		}
 		requireText(t, reviews[0].Result, `"argv":["fixture","fail"]`, `"exit_code":1`)
+		command, err := scriptCommand(f.dir, gateArgs("fail"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertGateFailureItems(t, reviews[0], command)
 	} else {
 		requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
+		assertGateFailureItems(t, reviews[0])
 	}
 	rows := runsAt(f.runs("t1"), "gate")
 	want := map[string][][]string{

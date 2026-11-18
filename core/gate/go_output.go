@@ -25,6 +25,7 @@ type FailureItem struct {
 	Argv     []string `json:"argv"`
 	Package  string   `json:"package,omitempty"`
 	Test     string   `json:"test,omitempty"`
+	TestKey  string   `json:"test_key,omitempty"` // Raw package/test identity, independent of argv.
 	ExitCode int      `json:"exit_code,omitempty"`
 }
 
@@ -128,7 +129,8 @@ func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {
 			continue
 		}
 		items = append(items, FailureItem{Kind: FailureGoTest, Argv: argv, Package: pkg, Test: name,
-			Key: failureKey(FailureGoTest, argv, []byte(pkg), []byte(name))})
+			Key:     failureKey(FailureGoTest, argv, []byte(pkg), []byte(name)),
+			TestKey: failureKey(FailureGoTest, nil, []byte(pkg), []byte(name))})
 	}
 	return items
 }

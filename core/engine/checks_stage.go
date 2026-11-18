@@ -31,6 +31,8 @@ type candidateChecks struct {
 	ChecksKey string          `json:"checks_key"`
 	Commands  []commandRecord `json:"commands,omitempty"`
 	Output    string          `json:"output"`
+
+	failureItems []gate.FailureItem // Stored at the same run-result level as gate failures.
 }
 
 type reviewEvidenceRecord struct {
@@ -88,6 +90,7 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 	// Preparation can fail before any command starts; keep its cause in the same durable summary as execution errors.
 	defer func() {
 		checks.Commands, checks.Output = commandRecords(report.Commands), gate.Summary(report, a.runID, "", err)
+		checks.failureItems = gate.FailureItems(report)
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		} else if err != nil || !report.Passed {
@@ -161,5 +164,8 @@ func checksStageResult(data []byte, a *attemptState) ([]byte, error) {
 		value = make(map[string]json.RawMessage)
 	}
 	value["candidate_checks"], _ = json.Marshal(a.checks)
+	if len(a.checks.failureItems) > 0 {
+		value["failure_items"], _ = json.Marshal(a.checks.failureItems)
+	}
 	return json.Marshal(value)
 }
