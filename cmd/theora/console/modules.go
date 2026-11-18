@@ -80,7 +80,7 @@ func DOMLanguage(text, url string) string {
 
 func moduleBundle(dir, rel, tableURL string) error {
 	if !strings.HasSuffix(rel, ".d") {
-		return os.MkdirAll(filepath.Join(dir, "console", filepath.FromSlash(rel)), 0700)
+		return os.MkdirAll(filepath.Join(dir, filepath.FromSlash(rel)), 0700)
 	}
 	name := strings.TrimSuffix(path.Base(rel), ".d")
 	data, err := AssetBytes(Files, name)

@@ -15,7 +15,7 @@ var indexCSP = "default-src 'self'; script-src 'self' 'sha256-" + importMapDiges
 
 func pageImportMap() string {
 	imports := make(map[string]string)
-	for _, name := range []string{"views.js", "design.js", "table.js", "execution.js", "theme.js", "gestures.js", "graph.js", "wa.js"} {
+	for _, name := range []string{"views.js", "design.js", "table.js", "execution.js", "theme.js", "gestures.js", "graph.js"} {
 		address := "/static/" + name
 		imports[address] = address + "?v=" + pageHash
 	}

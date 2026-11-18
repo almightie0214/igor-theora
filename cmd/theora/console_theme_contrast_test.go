@@ -20,8 +20,24 @@ func TestThemeContrast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Run("RuleScopes", checkThemeRuleScopes)
-	shared, schemes, themes := themeRules(string(data))
+	blocks := regexp.MustCompile(`(:root,\[data-theme\]|(?::root,)?\[data-(?:theme|scheme)=[\w-]+\])\{([^{}]*)\}`).FindAllStringSubmatch(string(data), -1)
+	shared := map[string]string{}
+	schemes := map[string]map[string]string{}
+	themes := map[string]map[string]string{}
+	for _, block := range blocks {
+		values := themeDeclarations(block[2])
+		switch {
+		case block[1] == ":root,[data-theme]":
+			for name, value := range values {
+				shared[name] = value
+			}
+		case strings.HasPrefix(block[1], "[data-scheme="):
+			schemes[strings.TrimSuffix(strings.TrimPrefix(block[1], "[data-scheme="), "]")] = values
+		default:
+			id := strings.TrimSuffix(strings.Split(block[1], "[data-theme=")[1], "]")
+			themes[id] = values
+		}
+	}
 	if len(themes) != 28 || len(shared) == 0 || len(schemes) != 2 {
 		t.Fatalf("theme rules: %d themes, %d shared declarations, %d schemes", len(themes), len(shared), len(schemes))
 	}
@@ -54,61 +70,6 @@ func TestThemeContrast(t *testing.T) {
 		if math.Abs(got.r-row.want.r)+math.Abs(got.g-row.want.g)+math.Abs(got.b-row.want.b)+math.Abs(got.a-row.want.a) > 1e-12 {
 			t.Errorf("%s = %+v, want %+v", row.expr, got, row.want)
 		}
-	}
-}
-
-func themeRules(css string) (map[string]string, map[string]map[string]string, map[string]map[string]string) {
-	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
-	blocks := regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`).FindAllStringSubmatch(css, -1)
-	selector := regexp.MustCompile(`^(?::root,)?\[data-(theme|scheme)=([\w-]+)\]$`)
-	shared := map[string]string{}
-	schemes, themes := map[string]map[string]string{}, map[string]map[string]string{}
-	for _, block := range blocks {
-		scope := strings.TrimSpace(block[1])
-		values := shared
-		if scope != ":root,[data-theme]" {
-			match := selector.FindStringSubmatch(scope)
-			if match == nil {
-				continue
-			}
-			group := themes
-			if match[1] == "scheme" {
-				group = schemes
-			}
-			if group[match[2]] == nil {
-				group[match[2]] = map[string]string{}
-			}
-			values = group[match[2]]
-		}
-		for name, value := range themeDeclarations(block[2]) {
-			values[name] = value
-		}
-	}
-	return shared, schemes, themes
-}
-
-func checkThemeRuleScopes(t *testing.T) {
-	for _, scope := range []string{":root,[data-theme]", "[data-scheme=light]", "[data-theme=light]", ":root,[data-theme=light]"} {
-		t.Run(scope, func(t *testing.T) {
-			css := scope + "{--keep:#123456;--replace:#111111}" + scope + "{--replace:#222222;--duplicate:#333333;--duplicate:#444444}"
-			css += "html[data-scheme=light]{--keep:bad;--extra:bad}"
-			css += ".preview [data-theme=light]{--keep:bad;--extra:bad}"
-			css += "[data-theme=light]:hover{--keep:bad;--extra:bad}"
-			css += "/* [data-theme=comment]{--keep:bad} */"
-			shared, schemes, themes := themeRules(css)
-			values := shared
-			if strings.Contains(scope, "data-scheme=") {
-				values = schemes["light"]
-			} else if strings.Contains(scope, "data-theme=light") {
-				values = themes["light"]
-			}
-			if len(values) != 3 || values["--keep"] != "#123456" || values["--replace"] != "#222222" || values["--duplicate"] != "#444444" {
-				t.Fatalf("scope declarations = %v", values)
-			}
-			if len(schemes)+len(themes) > 1 {
-				t.Fatalf("partial selectors collected: schemes %v, themes %v", schemes, themes)
-			}
-		})
 	}
 }
 

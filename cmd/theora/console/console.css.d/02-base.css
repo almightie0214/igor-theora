@@ -1,20 +1,5 @@
 *{box-sizing:border-box}
 html,body{height:100%}
-wa-button,wa-input,wa-select,wa-textarea{font-size:var(--fs-md)}
-:is(wa-button,wa-input,wa-select,wa-textarea)[size=s]{font-size:var(--fs-sm);--wa-form-control-height:var(--sp-6);--wa-form-control-padding-inline:var(--sp-2)}
-wa-icon{font-size:16px;flex:none}
-wa-button[disabled]{opacity:.4}
-wa-button::part(base){min-height:var(--wa-form-control-height);height:auto;padding-block:0}
-wa-button:has(>wa-icon:only-child)::part(base){padding-inline:0}
-@media (hover:hover){
- wa-button:not([appearance=accent]):not([loading]):not(:state(disabled))::part(base):not(:disabled):hover{background-color:var(--p-button-hover-bg)}
- wa-button[variant=neutral]:not([appearance=accent]):not([loading]):not(:state(disabled))::part(base):not(:disabled):hover{color:var(--p-button-hover-text)}
-}
-wa-button:not([appearance=accent]):not([loading]):not(:state(disabled))::part(base):not(:disabled):active{background-color:var(--wa-color-neutral-fill-normal)}
-wa-button[appearance=accent]:not([loading]):not(:state(disabled))::part(base):not(:disabled):hover,wa-button[appearance=accent]:not([loading]):not(:state(disabled))::part(base):not(:disabled):active{background-color:var(--wa-color-fill-loud,var(--wa-color-neutral-fill-loud))}
-@media (hover:none),(pointer:coarse){wa-button,wa-input,wa-select,wa-textarea{--wa-form-control-height:44px} :is(wa-button,wa-input,wa-select,wa-textarea)[size=s]{--wa-form-control-height:44px}wa-input,wa-textarea,wa-input[size=s],wa-textarea[size=s]{font-size:16px}}
-@media (prefers-reduced-motion:reduce){:root,[data-theme]{--wa-transition-fast:0ms;--wa-transition-normal:0ms;--wa-transition-slow:0ms}}
-html[data-scheme=light]{color-scheme:light}html[data-scheme=dark]{color-scheme:dark}
 body{margin:0;overflow:hidden;background:var(--bg);color:var(--text)}
 button,.btn,input,select,textarea{font:inherit;color:inherit}
 button,.btn{min-height:28px;padding:0 10px;background:var(--p-button-bg);border:1px solid var(--p-button-line);border-radius:6px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}

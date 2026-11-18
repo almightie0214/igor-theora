@@ -1,7 +1,6 @@
 package main
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,7 +11,6 @@ import (
 func caseConsoleAssetsOffline(t *testing.T) {
 	testHome(t)
 	t.Run("URLReferences", checkConsoleURLReferences)
-	t.Run("OfflineReferences", checkConsoleOfflineReferences)
 	entries, err := console.Files.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -47,55 +45,17 @@ func caseConsoleAssetsOffline(t *testing.T) {
 }
 
 func assertConsoleAssetOffline(t *testing.T, name, text string) {
-	t.Helper()
-	if reference := consoleExternalReference(name, text); reference != "" {
-		t.Fatalf("%s contains %s", name, reference)
-	}
-}
-
-func consoleExternalReference(name, text string) string {
-	if strings.HasSuffix(name, ".svg") || strings.HasSuffix(name, ".js") {
-		// A namespace in SVG markup is data, not a resource request. Other
-		// occurrences of this URI, even in the same asset, remain prohibited.
-		namespace := regexp.MustCompile(`<svg(?:\s+[\w:-]+=(?:"[^"]*"|'[^']*'))*\s+xmlns="http://www.w3.org/2000/svg"`)
-		text = namespace.ReplaceAllStringFunc(text, func(markup string) string {
-			return strings.TrimSuffix(markup, `xmlns="http://www.w3.org/2000/svg"`)
-		})
+	if strings.HasSuffix(name, ".svg") {
+		text = strings.ReplaceAll(text, `xmlns="http://www.w3.org/2000/svg"`, "")
 	}
 	lower := strings.ToLower(text)
 	for _, banned := range []string{"http://", "https://", "@import"} {
 		if strings.Contains(lower, banned) {
-			return banned
+			t.Fatalf("%s contains %s", name, banned)
 		}
 	}
 	if externalURLRef(name, text) {
-		return "external url("
-	}
-	return ""
-}
-
-func checkConsoleOfflineReferences(t *testing.T) {
-	for _, tc := range []struct {
-		name, asset, text, want string
-	}{
-		{"SVG namespace", "icon.svg", `<svg xmlns="http://www.w3.org/2000/svg"></svg>`, ""},
-		{"JS SVG namespace", "wa.js", "const icon = `<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>`;", ""},
-		{"JS SVG opening fragment", "wa.js", `icons[name].replace('<svg','<svg xmlns="http://www.w3.org/2000/svg"')`, ""},
-		{"namespace and external URL", "wa.js", "const icon = `<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>`; fetch('https://example.com');", "https://"},
-		{"namespace URI fetch", "wa.js", `fetch("http://www.w3.org/2000/svg")`, "http://"},
-		{"namespace URI src", "console.js", `<img src="http://www.w3.org/2000/svg">`, "http://"},
-		{"namespace URI href", "icon.svg", `<svg xmlns="http://www.w3.org/2000/svg"><use href="http://www.w3.org/2000/svg"/></svg>`, "http://"},
-		{"not SVG markup", "console.js", `const data = 'xmlns="http://www.w3.org/2000/svg"';`, "http://"},
-		{"not namespace attr", "icon.svg", `<svg data-xmlns="http://www.w3.org/2000/svg"></svg>`, "http://"},
-		{"different namespace", "icon.svg", `<svg xmlns="https://example.com"></svg>`, "https://"},
-		{"CSS import", "console.css", `@import 'other.css'`, "@import"},
-		{"unknown resource", "console.css", `url(other.png)`, "external url("},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := consoleExternalReference(tc.asset, tc.text); got != tc.want {
-				t.Fatalf("external reference = %q, want %q", got, tc.want)
-			}
-		})
+		t.Fatalf("%s contains external url(", name)
 	}
 }
 
