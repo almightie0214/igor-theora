@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -97,7 +98,7 @@ func designTaskDeps(task graph.Task, edges []graph.Edge) []string {
 	return deps
 }
 
-func (e *Engine) designLiveGoals(ctx context.Context, out *strings.Builder, drafts []store.DesignDraft, heading string, prior []codex.Item) error {
+func (e *Engine) designLiveDrafts(ctx context.Context, out *strings.Builder, drafts []store.DesignDraft, heading string, prior []codex.Item) error {
 	var candidates []store.DesignDraft
 	for _, draft := range drafts {
 		if draft.Revision != draft.RegisteredRevision {
@@ -112,6 +113,87 @@ func (e *Engine) designLiveGoals(ctx context.Context, out *strings.Builder, draf
 			return err
 		}
 	}
+	return nil
+}
+
+const designRecentGoals = 40
+
+// The result reports whether the room block included posted question material.
+func (e *Engine) designGoals(ctx context.Context, out *strings.Builder, heading, roomID string, turns []store.DesignTurn, recentLimit int) (bool, error) {
+	if roomID == "" && recentLimit == 0 {
+		return false, nil
+	}
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return false, err
+	}
+	sort.Slice(goals, func(i, j int) bool { return goals[i].Seq > goals[j].Seq })
+	roomIndex := slices.IndexFunc(goals, func(g graph.Goal) bool { return g.ID == roomID })
+	recent := goals[:min(recentLimit, len(goals))]
+	ids := make([]string, 0, len(recent)+1)
+	for _, goal := range recent {
+		ids = append(ids, goal.ID)
+	}
+	if roomIndex >= len(recent) {
+		ids = append(ids, roomID)
+	}
+	tasks, err := e.deps.Store.GoalTasks(ctx, ids)
+	if err != nil {
+		return false, err
+	}
+	byGoal := make(map[string][]graph.Task)
+	for _, task := range tasks {
+		byGoal[task.GoalID] = append(byGoal[task.GoalID], task)
+	}
+	var questionMaterial bool
+	if roomIndex >= 0 {
+		questions, err := e.deps.Store.GoalOpenQuestions(ctx, roomID)
+		if err != nil {
+			return false, err
+		}
+		questionMaterial = writeDesignGoalRoom(out, heading, goals[roomIndex], byGoal[roomID], questions, turns)
+	}
+	if recentLimit == 0 {
+		return questionMaterial, nil
+	}
 	out.WriteString("\n" + heading + " Goals\n")
-	return e.designGoals(ctx, out)
+	for _, goal := range recent {
+		fmt.Fprintf(out, "G-%d %s (%s) —", goal.Seq, goal.ID, goal.Title)
+		for _, task := range byGoal[goal.ID] {
+			fmt.Fprintf(out, " %s:%s", task.ID, task.Status)
+		}
+		out.WriteByte('\n')
+	}
+	return questionMaterial, nil
+}
+
+func writeDesignGoalRoom(out *strings.Builder, heading string, goal graph.Goal, tasks []graph.Task, questions map[string][]int64, turns []store.DesignTurn) bool {
+	fmt.Fprintf(out, "\n%s Goal room\nG-%d %s (%s); status %s\nsummary: %s\n", heading, goal.Seq, goal.ID, goal.Title, graph.GoalStatus(tasks), goal.Summary)
+	for _, task := range tasks {
+		fmt.Fprintf(out, "Task %s/%s %s — %s\n", goal.ID, task.ID, task.Status, task.Title)
+	}
+	out.WriteString("\n열린 Task 질문 (현재 정본):\n")
+	if len(questions) == 0 {
+		out.WriteString("없음\n")
+		return false
+	}
+	// The live query decides what is open; the room's snapshot supplies posted material.
+	posted := make(map[int64]store.DesignTurn)
+	for _, turn := range turns {
+		if turn.Kind == "task_question" {
+			posted[turn.TaskQuestionSeq] = turn
+		}
+	}
+	var questionMaterial bool
+	for _, task := range tasks {
+		for _, seq := range questions[task.ID] {
+			if turn, ok := posted[seq]; ok {
+				out.WriteString(taskQuestionBlock(turn))
+				questionMaterial = true
+			} else {
+				fmt.Fprintf(out, "Task %s/%s · 질문 seq %d\n", goal.ID, task.ID, seq)
+			}
+		}
+	}
+	return questionMaterial
 }

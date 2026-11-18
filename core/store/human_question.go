@@ -93,6 +93,25 @@ func (s *Store) GoalHasOpenQuestions(ctx context.Context, goal string) (bool, er
 	return open, err
 }
 
+// GoalOpenQuestions lists current unanswered question seqs by unfinished Task ID.
+func (s *Store) GoalOpenQuestions(ctx context.Context, goal string) (map[string][]int64, error) {
+	rows, err := s.db.QueryContext(ctx, humanQuestionsSQL(humanGoalTasksSQL)+`SELECT h.task_id,q.id`+openTaskQuestionRows+` AND h.goal_id=?1 ORDER BY q.id`, goal)
+	if err != nil {
+		return nil, fmt.Errorf("query open questions for Goal %s: %w", goal, err)
+	}
+	defer rows.Close()
+	out := make(map[string][]int64)
+	for rows.Next() {
+		var task string
+		var seq int64
+		if err := rows.Scan(&task, &seq); err != nil {
+			return nil, err
+		}
+		out[task] = append(out[task], seq)
+	}
+	return out, rows.Err()
+}
+
 // HumanQuestionsByTask reads every Task's open questions once, so a board snapshot
 // does not repeat the execution scope query for each Task.
 func (s *Store) HumanQuestionsByTask(ctx context.Context) (map[string][]HumanQuestion, error) {

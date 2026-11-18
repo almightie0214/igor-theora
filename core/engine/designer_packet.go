@@ -12,7 +12,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -44,7 +43,8 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	if err != nil {
 		return "", nil, err
 	}
-	state, err := e.memoryState(ctx, turn, designTurns(turns))
+	chatTurns := designTurns(turns)
+	state, err := e.memoryState(ctx, turn, chatTurns)
 	if err != nil {
 		return "", nil, err
 	}
@@ -53,7 +53,7 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		return "", nil, err
 	}
 	var out strings.Builder
-	history, err := e.taskChatContext(ctx, runID, spec.Assistant, designTurns(turns), turn.ID)
+	history, err := e.taskChatContext(ctx, runID, spec.Assistant, chatTurns, turn.ID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -68,8 +68,11 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	if err := writeDesignContext(&out, chat, history, turn.ID, chain, continuing, name); err != nil {
 		return "", nil, err
 	}
-	out.WriteString(taskQuestionAnswers(designTurns(turns)))
-	if err := e.designLiveGoals(ctx, &out, drafts, heading, prior); err != nil {
+	out.WriteString(taskQuestionAnswers(chatTurns))
+	if err := e.designLiveDrafts(ctx, &out, drafts, heading, prior); err != nil {
+		return "", nil, err
+	}
+	if _, err := e.designGoals(ctx, &out, heading, chat.GoalID, chatTurns, designRecentGoals); err != nil {
 		return "", nil, err
 	}
 	if !continuing || memory != "" {
@@ -338,35 +341,6 @@ func designConversation(blocks []string) string {
 		used += utf8.RuneCountInString(blocks[start])
 	}
 	return blocks[0] + fmt.Sprintf("(중간 %d턴 생략)\n\n", start-1) + strings.Join(blocks[start:], "")
-}
-
-func (e *Engine) designGoals(ctx context.Context, out *strings.Builder) error {
-	goals, err := e.deps.Store.Goals(ctx)
-	if err != nil {
-		return err
-	}
-	sort.Slice(goals, func(i, j int) bool { return goals[i].Seq > goals[j].Seq })
-	goals = goals[:min(40, len(goals))]
-	ids := make([]string, 0, len(goals))
-	for _, goal := range goals {
-		ids = append(ids, goal.ID)
-	}
-	tasks, err := e.deps.Store.GoalTasks(ctx, ids)
-	if err != nil {
-		return err
-	}
-	byGoal := make(map[string][]graph.Task)
-	for _, task := range tasks {
-		byGoal[task.GoalID] = append(byGoal[task.GoalID], task)
-	}
-	for _, goal := range goals {
-		fmt.Fprintf(out, "G-%d %s (%s) —", goal.Seq, goal.ID, goal.Title)
-		for _, task := range byGoal[goal.ID] {
-			fmt.Fprintf(out, " %s:%s", task.ID, task.Status)
-		}
-		out.WriteByte('\n')
-	}
-	return nil
 }
 
 func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, mcp ...*agent.MCPSession) (agent.Spec, error) {

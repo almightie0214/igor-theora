@@ -87,6 +87,7 @@ func checkTaskContextAnswerStatus(t *testing.T, mode string) {
 	req := awaitSignal(t, f.waitCtx, requests)
 	live := req.Items[len(req.Items)-1].Text
 	requireText(t, live, fmt.Sprintf("질문 seq %d: 답 접수됨 · Task input %d", first, input), fmt.Sprintf("질문 seq %d: 답 미접수", second), "실제 구현 반영이나 Task 성공을 뜻하지 않는다")
+	assertGoalRoomOpenQuestions(t, live, first, second)
 	if mode == "continue" && !strings.HasPrefix(live, "# Turn\n") {
 		t.Fatal("status update abandoned continuation", live)
 	}

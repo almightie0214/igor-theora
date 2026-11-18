@@ -301,11 +301,19 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 	}
 	spec.Prior, spec.PriorTarget = prior.conversation, prior.target
 	spec.PriorCache = prior.cache
-	spec.RoundMessage = designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec) + taskQuestionAnswers(designTurns(turns))
+	chatTurns := designTurns(turns)
+	var message strings.Builder
+	message.WriteString(designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec) + taskQuestionAnswers(chatTurns))
+	questionMaterial, err := e.designGoals(ctx, &message, "##", chat.GoalID, chatTurns, 0)
+	if err != nil {
+		return false, err
+	}
+	spec.RoundMessage = message.String()
 	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": prior.chain}); err != nil {
 		return false, err
 	}
-	prior.tainted = prior.tainted || chat.CheckpointTainted
+	// The room block may also carry a question posted after the interrupted request.
+	prior.tainted = prior.tainted || chat.CheckpointTainted || questionMaterial
 	for _, row := range turns {
 		if row.Kind == "task_question" && slices.Contains(prior.chain.Turns, row.ID) {
 			prior.tainted = true

@@ -21,6 +21,7 @@ func TestChatPacket(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	t.Run("context", checkChatPacket)
+	t.Run("goal room", checkGoalRoomPacket)
 	t.Run("new-chat", checkChatNewChatPacket)
 	t.Run("base unavailable", checkChatBaseUnavailable)
 }
