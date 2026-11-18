@@ -64,4 +64,4 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task가 붙는다. `c
 
 ## 병합 뒤 후속
 
-Task가 done이 되어 Goal의 마지막 Task면 `requestCheck`(`core/engine/check.go`)가 `RequestWiki`를 기록한다 → [[위키-파이프라인]]. 같은 곳에서 착륙 확인(checker) 요청도 정한다 → [[교훈-판정기-회고]]. 병합이 성공하면 교훈 쌍을 기록하고 curator를 깨운다(`recordLessons`, `lessonsDue`).
+Task가 done이 되어 Goal의 마지막 Task면 `requestCheck`(`core/engine/check.go`)가 `RequestWiki`를 기록한다 → [[위키-파이프라인]]. 같은 곳에서 착륙 확인(checker) 요청도 정한다 → [[교훈-판정기-회고]]. 병합이 성공하면 교훈 쌍을 기록하고 `curate` 단계(`retro` 역할)를 깨운다(`recordLessons`, `lessonsDue`).
