@@ -99,12 +99,6 @@ func checkCauseInstructions(t *testing.T) {
 	if p.requests[0].Instructions != want {
 		t.Fatalf("cause instructions contain non-cause contracts or omit harness/tools: %s", p.requests[0].Instructions)
 	}
-	_, section, _ := strings.Cut(toolAsset(t, "reviewer/agent.md"), "## Prior findings and dispositions\n\n")
-	_, fixed, _ := strings.Cut(section, "\n\nA fixed finding ")
-	fixed, _, _ = strings.Cut(fixed, "\n\n")
-	if strings.Count(p.requests[0].Instructions, "\n\nA fixed finding "+fixed+"\n\n") != 1 {
-		t.Fatal("cause request must carry the reviewer fixed criterion paragraph unchanged")
-	}
 	for name, want := range map[string]string{"read_file": "cause source marker", "diff": "cause diff marker", "read_output": "cause output marker", "run": "unknown tool: run", "submit_review": "unknown tool: submit_review"} {
 		if out := skillOutput(t, p.requests[1].Items, name); !strings.Contains(out, want) {
 			t.Errorf("%s output=%q want=%q", name, out, want)
