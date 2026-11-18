@@ -564,9 +564,10 @@ func checkACPParts(t *testing.T, calls []map[string]any, items []Item, total int
 		}
 		if total > 1 {
 			header, body, ok := strings.Cut(text, "\n")
-			if !ok || !strings.Contains(header, fmt.Sprintf("%d/%d", i+1, total)) {
-				t.Fatalf("prompt %d: missing part number", i+1)
+			if !ok {
+				t.Fatalf("prompt %d: missing part header", i+1)
 			}
+			checkACPPartHeader(t, header, i+1, total)
 			text = body
 		}
 		parts = append(parts, text)
@@ -582,6 +583,21 @@ func checkACPParts(t *testing.T, calls []map[string]any, items []Item, total int
 		t.Fatalf("prompt bodies differ from cliMessage (got %d bytes, want %d)", len(got), len(wantText))
 	}
 	return parts
+}
+
+func checkACPPartHeader(t *testing.T, header string, part, total int) {
+	t.Helper()
+	if !strings.Contains(header, fmt.Sprintf("%d/%d", part, total)) {
+		t.Fatalf("prompt %d/%d: missing part number in %q", part, total, header)
+	}
+	instruction := strings.ToLower(header)
+	wait := strings.Contains(instruction, "do not act yet")
+	ackOnly := strings.Contains(instruction, "reply only with ok")
+	ended := strings.Contains(instruction, "end of message")
+	more := part < total
+	if wait != more || ackOnly != more || ended == more {
+		t.Fatalf("prompt %d/%d: wrong action timing in wire header %q", part, total, header)
+	}
 }
 
 func checkACPResume(t *testing.T) {
