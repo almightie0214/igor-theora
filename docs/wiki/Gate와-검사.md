@@ -55,6 +55,8 @@ description: gate 정의·실행 방식, 후보 검사와 프로젝트 gate와 �
 
 gate의 세 번째 명령이 `cmd/structurecheck`(구현은 `internal/structurecheck`)다. Go source의 logical line, cyclomatic complexity, nesting을 AST로 재고 production 600줄·테스트 900줄·함수 100줄·복잡도 15·중첩 4의 하드 상한과 `go/format` 일치를 판정한다. 규칙과 판정 우선순위는 [[개발-규칙과-문서]]에 있다.
 
+검사 대상 파일은 검사기가 디렉터리를 훑어 고르지 않고 git 규칙으로 받는다. `cmd/structurecheck/main.go`의 `checkWorktree`가 `gitops.WorktreeFiles`로 목록을 받아 `structurecheck.Check(root, paths)`에 넘기고, `Discover`(`internal/structurecheck/discovery.go`)는 그 목록의 `.go`만 읽는다. 목록은 `git ls-files -z --cached --others --exclude-standard` 결과 중 작업트리에 있는 것이라 `.gitignore`가 가리는 `node_modules`·`.venv`·`target`·`dist` 같은 의존성·빌드 산출물은 언어와 무관하게 빠진다. 이 이름 목록은 검사기에 없다. Git이 추적하는 파일은 무시 규칙에 걸려도 대상이어서 추적 중인 소스를 `.gitignore`로 검사에서 숨길 수 없고, 무시된 미추적 파일은 capture가 후보 commit에 넣지 않으므로 대상이 아니다. root가 Git 작업트리가 아니면 목록 실패이므로 파일 0개로 통과하지 않고 discovery 실패(exit 2)다. `vendor`·`testdata` 자동 예외, symlink 처리(디렉터리 symlink는 따라가지 않음, root 밖을 가리키는 파일 alias는 discovery 실패)는 그대로다. 정책 본문은 `docs/code-structure-policy.md`의 "Source discovery"이고 목록 함수는 [[Git-경계#작업트리 파일 목록]]에 있다.
+
 ## 로그와 확인
 
 gate 명령 결과는 run의 `tool_result` 이벤트로 남고 진행 상황은 `runs.progress`에 갱신된다(`gateEvents`). 구현자는 `read_output`으로 잘린 출력을 읽는다([[에이전트-루프]]). 착륙 뒤 검사 통과를 실사용 확인으로 넓히지 않는다 — 운영 관찰은 [[개발-규칙과-문서]]의 확인 방법을 따른다.

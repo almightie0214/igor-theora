@@ -3,10 +3,12 @@ package policy
 import (
 	"fmt"
 	"go/build"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -499,9 +501,18 @@ func checkPolicyImports(t *testing.T) {
 }
 
 func TestDuplicateScan(t *testing.T) {
+	t.Run("only listed files", func(t *testing.T) {
+		root := fixtureRoot(t, map[string]string{
+			"listed.go":   duplicateBody("one", "Append", "first", 0),
+			"unlisted.go": duplicateBody("two", "Append", "second", 0),
+		})
+		if got, err := Duplicates(root, []string{"listed.go"}); err != nil || len(got) != 0 {
+			t.Fatalf("unlisted duplicate: %+v, %v", got, err)
+		}
+	})
 	for _, test := range duplicateCases() {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := Duplicates(fixtureRoot(t, test.files))
+			got, err := Duplicates(fixtureRoot(t, test.files), slices.Collect(maps.Keys(test.files)))
 			if test.err != "" {
 				if err == nil || !strings.Contains(err.Error(), test.err) {
 					t.Fatalf("got %v; want error containing %q", err, test.err)
@@ -546,10 +557,12 @@ func duplicateCases() []struct {
 			"a.go": "package p\n\nfunc one() int {\n\ttotal := 1\n\ttotal++\n\treturn total\n}\n",
 			"b.go": "package p\n\nfunc two() int {\n\ttotal := 2\n\ttotal++\n\treturn total\n}\n",
 		}, nil, ""},
-		{"skipped files and directories", map[string]string{
+		{"Go exclusions", map[string]string{
 			"keep.go":   named,
-			"a_test.go": named, "vendor/c.go": named, "testdata/d.go": named, "node_modules/e.go": named, ".hidden/f.go": named,
+			"a_test.go": named, "vendor/c.go": named, "nested/testdata/d.go": named, "notes.txt": named,
 		}, nil, ""},
+		{"listed files in dot and dependency directories", map[string]string{".hidden/a.go": named, "node_modules/b.go": other},
+			[]Duplicate{{Lines: 6, Functions: []string{".hidden/a.go:3 one", "node_modules/b.go:3 two"}}}, ""},
 		{"line directive", map[string]string{"a.go": named,
 			// Replacing the blank line keeps the physical declaration at line 3.
 			"b.go": strings.Replace(other, "package p\n\n", "package p\n//line generated.go:100\n", 1)},

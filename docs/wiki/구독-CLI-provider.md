@@ -11,7 +11,7 @@ provider 연결에 CLI 방식 둘이 있다. `agy`(Google Antigravity CLI의 `ag
 ## 왜 provider 요청 하나로 넣었나
 
 - 별도 CLI 에이전트 루프를 만들면 역할마다 종료 경로·대화·기록·실패·backoff를 다시 이어야 하고 한 역할에 묶인다. provider `Complete` 하나로 넣으면 모든 역할·사슬·계정 상태·전역 backoff가 지금 코드로 간다.
-- 바이너리는 자기 도구(읽기·쓰기·명령)를 이미 갖고 있으므로 Theora 도구를 MCP로 넘기지 않는다. 바이너리 안의 일은 Theora가 판정하거나 막지 않고 권한 요청에는 모두 허용으로 답한다(사용자 결정). Theora 파일·`run` 도구의 경계, checker의 명령 prefix, 비서의 행동 판정은 Theora 도구에만 적용된다.
+- 바이너리는 자기 도구(읽기·쓰기·명령)를 이미 갖고 있으므로 Theora 도구를 MCP로 넘기지 않는다. 바이너리 안의 일은 Theora가 판정하거나 막지 않고 권한 요청에는 모두 허용으로 답한다(사용자 결정; 긴 메시지를 나눠 보내는 중 앞 조각 동안만 거절). Theora 파일·`run` 도구의 경계, checker의 명령 prefix, 비서의 행동 판정은 Theora 도구에만 적용된다.
 - 바이너리 도구가 아닌 Theora 도구(종료 도구 포함)는 turn 끝 답 JSON으로 부른다. 그래서 인자 검증·종료·안내·거절은 HTTP provider와 같은 루프 경로를 탄다.
 - 프로세스를 run 동안 살려 두지 않는다. run 끝을 provider가 알 길이 없어 수명 관리가 생기기 때문이다. turn마다 띄우고 세션을 이어 쓴다.
 
@@ -21,7 +21,8 @@ provider 연결에 CLI 방식 둘이 있다. `agy`(Google Antigravity CLI의 `ag
 | --- | --- |
 | `core/codex/cli_turn.go` | `CLIClient.Complete`(turn 하나), 세션 표(`takeSession`·`saveSession`), system prompt 조립(`cliInstructions`), 끝 답 변환(`cliAnswer`), 프로세스 수명(`process`), 무출력 감시(`cliWait`), 환경 걸러내기(`cliEnvironment`), 실패 문구(`cliUnavailable`), 모델 목록 입구(`CLIModels`) |
 | `core/codex/cli_stream.go` | claudecode: argv, stream-json 판독(`claudeCLIState`), 사용량·한도·오류 분류 |
-| `core/codex/cli_acp.go` | agy: ACP 호출 순서, 권한 응답, 도구 진행 관측, 사용량, `acpCLIModels` |
+| `core/codex/cli_acp.go` | agy: ACP 호출 순서, 긴 메시지 나누기(`acpPrompt`·`acpSplitText`·`acpMessageLimit`), 권한 응답, 도구 진행 관측, 사용량, `acpCLIModels` |
+| `core/codex/usage_observation.go` | `Usage.add`(두 관측의 합, `Known`은 양쪽이 알 때만 참)와 `observe` |
 | `core/codex/types.go` | `Request.CLI`(`CLIContext`: `Dir`·`Paths`·`IdleTimeout`·`Tool`), `Response.Agent` |
 | `cmd/theora/account_files.go` | `startCLIAgent`(`gate.StartPipe`로 프로세스를 띄우는 `codex.StartAgent` 구현), `cliBinary`, CLI 계정 목록 |
 | `cmd/theora/run.go` | `fileProvider.cli`: provider마다 `CLIClient` 하나 |
@@ -41,8 +42,21 @@ provider 연결에 CLI 방식 둘이 있다. `agy`(Google Antigravity CLI의 `ag
 ### 프로토콜별 실행
 
 - **claudecode**(`claudeTurn`): `claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --permission-mode default --safe-mode --model <모델> --effort <강도> --append-system-prompt-file <turn 임시 파일>`, 이어 쓰기면 `--resume <id>`가 붙는다. `--safe-mode`는 작업 폴더의 CLAUDE.md가 Theora 계약과 겨루지 않게 한다. 세션 이어 쓰기에 저장이 필요하므로 `--no-session-persistence`는 쓰지 않고, OAuth를 읽지 않는 `--bare`도 쓰지 않는다. 권한 요청(`control_request`의 `can_use_tool`)에는 `behavior: allow`와 받은 input을 그대로 돌려준다.
-- **agy**(`acpTurn`): `agy acp --disable-telemetry`에 `initialize` → `session/new`(또는 `session/load`) → `session/set_config_option` `model` → 그 응답에 `thought_level`이 있을 때만 `thought_level` → `session/prompt`. system prompt는 `_meta.antigravity.systemPrompt.append`로 넘기고 mode는 기본 그대로 둔다(`plan`은 읽기 전용 보장이 아니다). 권한 요청은 `allow_once` 선택지로 답하고, 알리지 않은 클라이언트 요청(`fs/*`·`terminal/*` 등)에는 method-not-found(-32601)로 답한다. `set_config_option`의 -32602는 모델 미지원이다.
+- **agy**(`acpTurn`): `agy acp --disable-telemetry`에 `initialize` → `session/new`(또는 `session/load`) → `session/set_config_option` `model` → 그 응답에 `thought_level`이 있을 때만 `thought_level` → `session/prompt`. system prompt는 `_meta.antigravity.systemPrompt.append`로 넘기고 mode는 기본 그대로 둔다(`plan`은 읽기 전용 보장이 아니다). `session/prompt`는 메시지가 한도를 넘으면 여러 번 간다(아래 "agy의 긴 메시지 나누기"). 권한 요청은 마지막 prompt 동안 `allow_once` 선택지로 답하고(앞 조각 동안은 `reject_once`), 알리지 않은 클라이언트 요청(`fs/*`·`terminal/*` 등)에는 method-not-found(-32601)로 답한다. `set_config_option`의 -32602는 모델 미지원이다.
 - 두 프로토콜 모두 입력은 새 세션이면 Items 전체, 이어 쓰기면 기록 뒤 항목을 한 메시지로 만든다(`cliMessage`: 사용자 message, 도구 결과, 앞선 모델 답·호출을 표지가 붙은 글로, `reasoning` 항목은 제외, 사용자 그림은 image block). 그래서 `look` 결과와 첨부 그림이 다음 turn에 간다.
+
+### agy의 긴 메시지 나누기
+
+agy는 사용자 메시지 하나에서 앞 192,000바이트만 모델에 넘기고 나머지를 버린다(설계 때 agy 1.5.9로 잰 값). 프로토콜에 잘림 신호가 없고 텍스트 블록을 여럿으로 나눠도 하나로 합쳐진 뒤 잘리므로, Theora가 보내는 쪽에서 나눈다. 한도는 `core/codex/cli_acp.go`의 상수 `acpMessageLimit`이며, 바이너리가 바뀌어 한도가 달라지면 이 값을 고친다. 새 세션의 첫 요청(Items 전체), 이어 쓰는 세션의 큰 도구 결과 하나가 이 크기가 될 수 있다.
+
+- **나누기.** `acpPrompt`가 `cliMessage` 텍스트를 `acpSplitText`로 조각 낸다. 각 조각은 머리를 포함해 한도 이하이며 한도 안의 마지막 줄바꿈 뒤에서 자른다. 줄바꿈이 없으면 UTF-8 글자 경계에서 자른다. 머리의 자릿수가 조각 수에 달려 있어 실제 조각 수의 자릿수가 가정과 다르면 다시 나눈다. 조각이 하나면 머리를 달지 않아 이전과 같은 wire다. 이미지 블록은 마지막 조각에만 붙는다.
+- **머리 문구.** 앞 조각은 `Part k/n of one message. Do not act yet; reply only with ok.`, 마지막 조각은 `Part n/n. End of message. Respond to all parts now.`(`acpPartHeader`). 머리를 뗀 조각을 이으면 원래 텍스트와 바이트 단위로 같다.
+- **보내기.** `acpState.prompt`가 조각마다 같은 세션에 `session/prompt`를 보낸다. 조각마다 `stopReason`이 있어야 한다. 한 조각이 실패하면 turn 전체가 실패하므로 세션을 저장하지 않고(`saveSession`은 성공에서만), 다음 요청은 새 세션으로 Items 전체를 보낸다.
+- **권한.** 아직 메시지를 다 받지 않은 모델이 행동하지 않게, 앞 조각 동안 `session/request_permission`에는 `reject_once` 선택지로 답한다(`acpState.lastPrompt`가 거짓일 때). 그 선택지가 없으면 오류다. 마지막 조각 동안은 지금까지처럼 `allow_once`다.
+- **답과 사용량.** 마지막 조각을 보내기 전에 `acpState.text`를 비우고 `Response.Items`는 마지막 조각의 답만으로 만든다(앞 조각의 "ok"는 섞이지 않는다). 앞 조각 중의 `tool_call` 관찰은 평소처럼 Tool 관찰자로 간다. 사용량은 조각별 `acpUsage`를 `Usage.add`로 더한다. 실패한 조각 전까지의 사용량은 실패 응답에 남는다.
+- **범위 밖.** claudecode는 같은 잘림이 관측되지 않아 나누지 않는다. agy system prompt 덧붙임의 한도는 재지 않았다.
+
+근거: `core/codex/cli_acp.go`, `core/codex/usage_observation.go`, 계약 테스트 `core/codex/contract_cli_acp_test.go`(`TestCLIACP`). 이 테스트는 조각 번호뿐 아니라 위치별 머리 지시(`checkACPPartHeader`: 앞 조각은 대기, 마지막은 메시지 끝)를 가짜 상대 wire에서 확인한다. 번호만 확인하면 두 지시가 뒤바뀌어도 통과했기 때문이다(교훈). 실제 agy로 `transcript_full.jsonl`에 `<truncated` 표시가 없는지 보는 운영 관찰은 이 위키가 읽은 범위에서는 확인하지 못했다.
 
 ### system prompt
 
@@ -66,8 +80,9 @@ provider 연결에 CLI 방식 둘이 있다. `agy`(Google Antigravity CLI의 `ag
 
 응답 usage는 그 turn 몫이다. 뜻은 `core/claude` 변환과 같다: Input = 비캐시 입력 + 캐시 읽기 + 캐시 쓰기, CachedInput = 캐시 읽기.
 
-- agy: `session/prompt` 응답의 `usage`. 캐시 쓰기의 5분·1시간 구분이 없어 캐시 쓰기 필드가 없으면 Input을 확정으로 보지 않는다(`acpUsage`).
-- claudecode: `result.usage`가 우선이고, 없으면 `result` 전에 종료된 경우를 위해 주 에이전트의 `assistant` 메시지 id를 한 번씩만 더한 입력·캐시 값(출력은 확정 전이라 제외)을 쓴다(`recordStepUsage`, `turnUsage`). `modelUsage`는 세션 누적이라 쓰지 않는다.
+- agy: `session/prompt` 응답의 `usage`. 캐시 쓰기의 5분·1시간 구분이 없어 캐시 쓰기 필드가 없으면 Input을 확정으로 보지 않는다(`acpUsage`). 메시지를 나눠 보낸 turn은 조각별 값을 `Usage.add`로 더한다.
+- 더하기(`Usage.add`, `core/codex/usage_observation.go`)는 두 관측 모두에서 알려진 항목만 `Known`으로 남긴다. agy 조각 합과 claudecode step 합이 이것을 같이 쓴다.
+- claudecode: `result.usage`가 우선이고, 없으면 `result` 전에 종료된 경우를 위해 주 에이전트의 `assistant` 메시지 id를 한 번씩만 더한 입력·캐시 값(출력은 확정 전이라 제외)을 쓴다(`recordStepUsage`, `turnUsage`). `modelUsage`는 세션 누적이라 쓰지 않는다. step 합도 `Usage.add`다.
 - 이 usage는 바이너리 안 여러 요청의 합이어서 Theora 대화 크기의 측정이 아니다. 루프는 `Response.Agent`로 그 사실을 알아 측정에 쓰지 않는다 → [[CLI-대상의-루프와-작업-폴더#측정이 아닌 응답]].
 - 오류로 끝난 turn의 usage도 버리지 않는다. `fileProvider.Complete`의 `triedError`가 마지막 실패 응답을 `Tried`에 넣고, `sendAccount`가 실패 응답에도 Provider·Model·Account를 채운다. 루프가 `provider_tried` note로 남겨 `usage` 표 `tried` 행이 생긴다 → [[판정-사용량-요청-단위]]. HTTP provider도 같은 규칙이다.
 

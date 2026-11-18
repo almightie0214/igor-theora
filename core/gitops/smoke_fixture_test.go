@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +12,123 @@ import (
 	"sync"
 	"testing"
 )
+
+func checkWorktreeFiles(t *testing.T) {
+	t.Parallel()
+	t.Run("selection", checkWorktreeFileSelection)
+	t.Run("linked and subdirectory", checkWorktreeFilesLinked)
+	t.Run("no worktree", checkWorktreeFilesWithoutWorktree)
+	t.Run("large list", checkWorktreeFilesLargeList)
+}
+
+func checkWorktreeFileSelection(t *testing.T) {
+	t.Parallel()
+	r, dir, _ := repository(t)
+	ctx := context.Background()
+	for _, name := range []string{"deleted.go", "replaced/stale.go", "deps/tracked.go"} {
+		put(t, dir, name, "package sample\n")
+	}
+	gitTest(t, dir, "add", "-f", "--", "deleted.go", "replaced/stale.go", "deps/tracked.go")
+	for _, name := range []string{"deleted.go", "replaced/stale.go"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, "replaced")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, ".gitignore", "deps/\n")
+	put(t, dir, ".git/info/exclude", "/local.go\n")
+	if err := setWorktreeFixtureExcludes(dir, "global.go\n"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, "nested/.gitignore", "/generated.go\n")
+	for _, name := range []string{"deps/new.go", "global.go", "local.go", "nested/generated.go", "nested/new file.go", "replaced", "generated.go"} {
+		put(t, dir, name, "new\n")
+	}
+	blob := gitTest(t, dir, "rev-parse", ":file")
+	// An unmerged file has several index entries but only one worktree path.
+	stages := "0 " + strings.Repeat("0", len(blob)) + "\tfile\n100644 " + blob + " 1\tfile\n100644 " + blob + " 2\tfile\n"
+	if _, err := r.run(ctx, dir, strings.NewReader(stages), nil, "update-index", "--index-info"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{".gitignore", "deps/tracked.go", "file", "generated.go", "nested/.gitignore", "nested/new file.go", "replaced"}
+	if got, err := WorktreeFiles(ctx, dir); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("WorktreeFiles = %q, %v; want %q", got, err, want)
+	}
+}
+
+func setWorktreeFixtureExcludes(root, patterns string) error {
+	path := filepath.Join(root, ".git", "fixture-excludes")
+	if err := os.WriteFile(path, []byte(patterns), 0600); err != nil {
+		return err
+	}
+	_, err := gitRun(root, "config", "--local", "core.excludesFile", path)
+	return err
+}
+
+func checkWorktreeFilesLinked(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	root := taskTree(t, r, dir, base)
+	put(t, dir, "main-only.go", "package sample\n")
+	put(t, root, "pkg/new.go", "package sample\n")
+	for _, tc := range []struct {
+		root string
+		want []string
+	}{
+		{root, []string{".gitignore", "file", "pkg/new.go"}},
+		{filepath.Join(root, "pkg"), []string{"new.go"}},
+	} {
+		if got, err := WorktreeFiles(context.Background(), tc.root); err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("WorktreeFiles(%q) = %q, %v; want %q", tc.root, got, err, tc.want)
+		}
+	}
+}
+
+func checkWorktreeFilesWithoutWorktree(t *testing.T) {
+	t.Parallel()
+	dir, err := os.MkdirTemp(testRootDir, "no-worktree-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if got, err := WorktreeFiles(ctx, dir); err == nil {
+		t.Fatalf("directory outside Git accepted: %q", got)
+	}
+	gitTest(t, dir, "init", "--bare")
+	if got, err := WorktreeFiles(ctx, dir); err == nil {
+		t.Fatalf("bare repository accepted: %q", got)
+	}
+}
+
+func checkWorktreeFilesLargeList(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	gitTest(t, root, "init", "--template=")
+	if err := setWorktreeFixtureExcludes(root, ""); err != nil {
+		t.Fatal(err)
+	}
+	suffix := strings.Repeat("x", 110) + ".txt"
+	// These 4,600 paths produce more than 512 KiB of NUL-delimited output.
+	want := make([]string, 4600)
+	for i := range want {
+		want[i] = fmt.Sprintf("%04d-%s", i, suffix)
+		put(t, root, want[i], "")
+	}
+	got, err := WorktreeFiles(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("listed %d files, want %d", len(got), len(want))
+	}
+	for i, name := range got {
+		if name != want[i] {
+			t.Fatalf("path %d = %q, want %q", i, name, want[i])
+		}
+	}
+}
 
 func checkCommitsBetweenReachabilityAndErrors(t *testing.T) {
 	t.Parallel()
@@ -512,7 +630,14 @@ var baselineRepository = sync.OnceValues(func() (baselineRepo, error) {
 			return baselineRepo{}, err
 		}
 	}
-	for _, args := range [][]string{{"init", "-b", "main"}, {"config", "core.autocrlf", "false"}, {"add", "-A"}, {"commit", "-m", "initial"}} {
+	if _, err := gitRun(dir, "init", "-b", "main"); err != nil {
+		return baselineRepo{}, err
+	}
+	// Copies of the baseline share its immutable empty excludes file.
+	if err := setWorktreeFixtureExcludes(dir, ""); err != nil {
+		return baselineRepo{}, err
+	}
+	for _, args := range [][]string{{"config", "core.autocrlf", "false"}, {"add", "-A"}, {"commit", "-m", "initial"}} {
 		if _, err := gitRun(dir, args...); err != nil {
 			return baselineRepo{}, err
 		}

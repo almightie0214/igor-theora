@@ -129,9 +129,9 @@ CLI는 `cmd/structurecheck`, 구현은 `internal/structurecheck`다. `-root`(기
 
 ### Source discovery
 
-- root 아래 regular `.go`를 재귀적으로 찾는다. build tag·OS·architecture suffix와 무관하게 검사한다.
-- `.git/**`, root가 아닌 디렉터리 중 `.git` 항목(파일 또는 디렉터리)이 있는 디렉터리 아래 전체, root 바로 아래 로컬 자료 예약 영역 `.relay/**`·`.theora/**`를 제외한다. 이 예약 영역에는 production source를 배치하지 않는다. `.gitignore`·hidden directory·넓은 임시 이름을 암묵적 제외로 쓰지 않는다.
-- directory symlink는 따라가지 않는다. 파일 alias의 canonical target이 root 밖 또는 제외된 root `.relay`·`.theora` 안이면 discovery failure다. 일반 in-root alias와 중첩 `.relay`·`.theora` target은 허용한다. 예약 영역 자체를 root로 지정하면 그 안 source는 검사한다.
+- `git ls-files -z --cached --others --exclude-standard`가 고른 root 상대 경로 중 작업트리에 있는 regular `.go`를 검사한다. build tag·OS·architecture suffix와 무관하다. root가 Git 작업트리에 속하지 않거나 목록을 읽을 수 없으면 discovery failure(exit 2)다.
+- Git이 추적하는 파일은 무시 규칙에 걸려도 검사한다. 무시된 미추적 파일은 capture의 후보 commit에 들어가지 않으므로 검사하지 않는다. 검사기 자체의 디렉터리 이름 제외 목록은 없다.
+- 디렉터리 symlink는 따라가지 않는다. 파일 alias는 canonical target이 root 안이면 허용하고 root 밖이면 discovery failure다.
 - parse 실패를 clean으로 보지 않고 다른 파일은 가능한 범위에서 계속 분석한다. `go/format`한 바이트와 원문이 다르면 hard finding으로 남기고 metric도 유지한다. 포맷을 자동 수정하지 않는다.
 
 ### 판정과 출력

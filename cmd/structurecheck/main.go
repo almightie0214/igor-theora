@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/internal/structurecheck"
 )
 
@@ -26,7 +28,7 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		return writeInvocationFailure(stdout, stderr, "validate arguments", *includeFiles)
 	}
 
-	result := structurecheck.Check(*root)
+	result := checkWorktree(*root)
 	output, err := structurecheck.RenderJSON(result, *includeFiles)
 	if err != nil {
 		fmt.Fprintln(stderr, "structurecheck: render report failed")
@@ -40,6 +42,17 @@ func run(arguments []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "structurecheck: %s %s failed\n", failure.Kind, failure.Operation)
 	}
 	return structurecheck.ExitCode(result)
+}
+
+func checkWorktree(root string) structurecheck.Result {
+	paths, err := gitops.WorktreeFiles(context.Background(), root)
+	if err != nil {
+		return structurecheck.Result{OperationalFailures: []structurecheck.OperationalFailure{{
+			Kind: structurecheck.OperationalDiscovery, Operation: "list worktree files",
+			Message: "could not list Git worktree files",
+		}}}
+	}
+	return structurecheck.Check(root, paths)
 }
 
 func writeInvocationFailure(stdout, stderr io.Writer, operation string, includeFiles bool) int {

@@ -2,7 +2,6 @@ package structurecheck
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,80 +10,39 @@ import (
 	"testing"
 )
 
-func TestDiscoverExcludesOnlyRootLocalData(t *testing.T) {
+func TestDiscoverReadsOnlyListedGoSources(t *testing.T) {
 	root := t.TempDir()
-	writeTestFile(t, root, ".relay/historical.go", "package historical\n")
-	writeTestFile(t, root, "nested/.relay/source.go", "package source\n")
-	writeTestFile(t, root, ".theora/historical.go", "package historical\n")
-	writeTestFile(t, root, "nested/.theora/source.go", "package source\n")
-	writeTestFile(t, root, "source.go", "package source\n")
+	for name, body := range map[string]string{
+		".theora/tool.go":  "package tool\n",
+		"nested/a_test.go": "package nested\n",
+		"nested/note.txt":  "not Go\n",
+		"unlisted.go":      "not Go\n",
+		"z.go":             "//go:build windows\n\npackage sample\n",
+	} {
+		writeTestFile(t, root, name, body)
+	}
 
-	sources, err := Discover(root)
+	sources, err := Discover(root, []string{".theora/tool.go", "nested/a_test.go", "nested/note.txt", "z.go"})
 	if err != nil {
 		t.Fatalf("Discover() error = %v", err)
 	}
-	got := make([]string, 0, len(sources))
+	var got []string
 	for _, source := range sources {
 		got = append(got, source.Path)
 	}
-	want := []string{"nested/.relay/source.go", "nested/.theora/source.go", "source.go"}
+	want := []string{".theora/tool.go", "nested/a_test.go", "z.go"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Discover() paths = %v, want %v", got, want)
 	}
-
-	for _, name := range []string{".relay", ".theora"} {
-		rebased, err := Discover(filepath.Join(root, name))
-		if err != nil || len(rebased) != 1 || rebased[0].Path != "historical.go" {
-			t.Fatalf("Discover(%s) = %v, %v; want historical.go", name, rebased, err)
-		}
-	}
-}
-
-func TestDiscoverIncludesAllSourceNamesWithoutBroadIgnores(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		files    map[string]string
-		want     []string
-		classify bool
-	}{
-		{"sorted", map[string]string{
-			"z.go": "package sample\n", "nested/a_test.go": "package nested\n",
-			"nested/ignore.txt": "not Go\n", ".git/ignored.go": "package ignored\n",
-		}, []string{"nested/a_test.go", "z.go"}, true},
-		{"all source names", map[string]string{
-			".hidden/hidden.go": "package hidden\n", ".github/tool.go": "package github\n",
-			"build/tagged_windows.go": "//go:build windows\n\npackage tagged\n",
-			"testdata/fixture.go":     "package fixture\n", "tmp/temporary.go": "package temporary\n",
-			"vendor/dependency.go": "package dependency\n",
-		}, []string{".github/tool.go", ".hidden/hidden.go", "build/tagged_windows.go", "testdata/fixture.go", "tmp/temporary.go", "vendor/dependency.go"}, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			for name, body := range tc.files {
-				writeTestFile(t, root, name, body)
-			}
-			sources, err := Discover(root)
-			if err != nil {
-				t.Fatalf("Discover() error = %v", err)
-			}
-			got := make([]string, 0, len(sources))
-			for _, source := range sources {
-				got = append(got, source.Path)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("Discover() paths = %v, want %v", got, tc.want)
-			}
-			if tc.classify && (!sources[0].Test || sources[1].Test) {
-				t.Fatal("test source classification lost", sources)
-			}
-		})
+	if sources[0].Test || !sources[1].Test || sources[2].Test {
+		t.Fatal("test source classification lost", sources)
 	}
 }
 
 func TestDiscoverReturnsTypedRootError(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "missing")
 
-	_, err := Discover(root)
+	_, err := Discover(root, nil)
 	var discoveryErr *DiscoveryError
 	if !errors.As(err, &discoveryErr) {
 		t.Fatalf("Discover() error = %T %v, want *DiscoveryError", err, err)
@@ -103,7 +61,7 @@ func TestDiscoverDoesNotFollowDirectorySymlink(t *testing.T) {
 		t.Fatalf("Symlink() error = %v", err)
 	}
 
-	sources, err := Discover(root)
+	sources, err := Discover(root, []string{"linked.go"})
 	if err != nil {
 		t.Fatalf("Discover() error = %v", err)
 	}
@@ -121,120 +79,25 @@ func TestDiscoverRejectsFileSymlinkOutsideRoot(t *testing.T) {
 		t.Fatalf("Symlink() error = %v", err)
 	}
 
-	_, err := Discover(root)
-	if err == nil {
-		t.Fatal("Discover() error = nil, want outside-root symlink error")
-	}
-}
-
-func TestDiscoverRejectsFileSymlinkIntoRootRelay(t *testing.T) {
-	requireSymlink(t)
-	root := t.TempDir()
-	writeTestFile(t, root, "a.go", "package sample\n")
-	target := writeTestFile(t, root, ".relay/historical.go", "package historical\n")
-	if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
-
-	sources, err := Discover(root)
+	_, err := Discover(root, []string{"linked.go"})
 	var discoveryErr *DiscoveryError
-	if !errors.As(err, &discoveryErr) {
-		t.Fatalf("Discover() error = %T %v, want *DiscoveryError", err, err)
-	}
-	if discoveryErr.Path != "z.go" || discoveryErr.Op != "validate symlink" {
-		t.Fatalf("DiscoveryError = %#v, want z.go validation failure", discoveryErr)
-	}
-	if len(sources) != 1 || sources[0].Path != "a.go" {
-		t.Fatalf("Discover() sources = %v, want collected a.go", sources)
-	}
-}
-
-func TestReadRegularSourceDetectsSymlinkWhenDirEntryTypeIsUnknown(t *testing.T) {
-	requireSymlink(t)
-	root := t.TempDir()
-	outside := t.TempDir()
-	target := writeTestFile(t, outside, "outside.go", "package outside\n")
-	path := filepath.Join(root, "linked.go")
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
-
-	_, _, err := readRegularSource(root, []string{filepath.Join(root, ".relay"), filepath.Join(root, ".theora")}, path, "linked.go", unknownTypeDirEntry{name: "linked.go"})
-	if err == nil {
-		t.Fatal("readRegularSource() error = nil, want outside-root symlink error")
-	}
-}
-
-func TestValidateSourceTargetUsesOnlyRootLocalDataBoundaries(t *testing.T) {
-	root := t.TempDir()
-	rootRelay := filepath.Join(root, ".relay")
-	rootTheora := filepath.Join(root, ".theora")
-	outside := filepath.Join(t.TempDir(), "outside.go")
-	tests := []struct {
-		name   string
-		target string
-		valid  bool
-	}{
-		{name: "ordinary root file", target: filepath.Join(root, "source.go"), valid: true},
-		{name: "nested relay file", target: filepath.Join(root, "nested", ".relay", "source.go"), valid: true},
-		{name: "root relay file", target: filepath.Join(rootRelay, "historical.go")},
-		{name: "root theora file", target: filepath.Join(rootTheora, "historical.go")},
-		{name: "nested theora file", target: filepath.Join(root, "nested", ".theora", "source.go"), valid: true},
-		{name: "similar directory name", target: filepath.Join(root, ".theora-source", "source.go"), valid: true},
-		{name: "outside file", target: outside},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			err := validateSourceTarget(root, []string{rootRelay, rootTheora}, test.target)
-			if (err == nil) != test.valid {
-				t.Fatalf("validateSourceTarget() error = %v, valid = %t", err, test.valid)
-			}
-		})
-	}
-}
-
-func TestDiscoverPreservesSourcesCollectedBeforeFailure(t *testing.T) {
-	requireSymlink(t)
-	root := t.TempDir()
-	outside := t.TempDir()
-	writeTestFile(t, root, "a.go", "package sample\n")
-	target := writeTestFile(t, outside, "outside.go", "package outside\n")
-	if err := os.Symlink(target, filepath.Join(root, "z.go")); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
-
-	sources, err := Discover(root)
-	if err == nil {
-		t.Fatal("Discover() error = nil, want outside-root symlink error")
-	}
-	if len(sources) != 1 || sources[0].Path != "a.go" {
-		t.Fatalf("Discover() sources = %v, want collected a.go", sources)
+	if !errors.As(err, &discoveryErr) || discoveryErr.Path != "linked.go" || discoveryErr.Op != "validate symlink" {
+		t.Fatalf("Discover() error = %#v, want linked.go validation failure", err)
 	}
 }
 
 func TestDiscoverAcceptsFileSymlinkWithinRoot(t *testing.T) {
 	requireSymlink(t)
 	root := t.TempDir()
-	target := writeTestFile(t, root, "source.go", "package sample\n")
+	body := "package sample\n"
+	target := writeTestFile(t, root, ".relay/source.go", body)
 	if err := os.Symlink(target, filepath.Join(root, "alias.go")); err != nil {
 		t.Fatalf("Symlink() error = %v", err)
 	}
-	nestedTarget := writeTestFile(t, root, "nested/.relay/source.go", "package nested\n")
-	if err := os.Symlink(nestedTarget, filepath.Join(root, "nested-alias.go")); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
 
-	sources, err := Discover(root)
-	if err != nil {
-		t.Fatalf("Discover() error = %v", err)
-	}
-	got := make([]string, 0, len(sources))
-	for _, source := range sources {
-		got = append(got, source.Path)
-	}
-	want := []string{"alias.go", "nested-alias.go", "nested/.relay/source.go", "source.go"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	sources, err := Discover(root, []string{"alias.go"})
+	if err != nil || len(sources) != 1 || sources[0].Path != "alias.go" || string(sources[0].Bytes) != body {
+		t.Fatalf("Discover() = %v, %v; want alias.go with target bytes", sources, err)
 	}
 }
 
@@ -242,7 +105,7 @@ func TestParseSourcesPreservesSuccessAndTypedFailure(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "bad.go", "package sample\nfunc broken( {\n")
 	writeTestFile(t, root, "good.go", "package sample\nfunc good() {}\n")
-	sources, err := Discover(root)
+	sources, err := Discover(root, []string{"bad.go", "good.go"})
 	if err != nil {
 		t.Fatalf("Discover() error = %v", err)
 	}
@@ -280,7 +143,7 @@ func TestParseSourcesUsesPhysicalPositionForLineDirectiveErrors(t *testing.T) {
 			root := t.TempDir()
 			writeTestFile(t, root, "bad.go", "package sample\n"+test.directive+"\nfunc broken( {\n")
 			writeTestFile(t, root, "good.go", "package sample\nfunc good() {}\n")
-			sources, err := Discover(root)
+			sources, err := Discover(root, []string{"bad.go", "good.go"})
 			if err != nil {
 				t.Fatalf("Discover() error = %v", err)
 			}
@@ -308,7 +171,7 @@ func TestParseSourcesRejectsInvalidUTF8(t *testing.T) {
 		t.Fatalf("WriteFile() error = %v", err)
 	}
 
-	sources, err := Discover(root)
+	sources, err := Discover(root, []string{"invalid.go"})
 	if err != nil {
 		t.Fatalf("Discover() error = %v", err)
 	}
@@ -365,15 +228,6 @@ func TestGeneratedHeaderMustUseStandardFormBeforePackage(t *testing.T) {
 		}
 	}
 }
-
-type unknownTypeDirEntry struct {
-	name string
-}
-
-func (entry unknownTypeDirEntry) Name() string         { return entry.name }
-func (unknownTypeDirEntry) IsDir() bool                { return false }
-func (unknownTypeDirEntry) Type() fs.FileMode          { return 0 }
-func (unknownTypeDirEntry) Info() (fs.FileInfo, error) { return nil, errors.New("not implemented") }
 
 func writeTestFile(t *testing.T, root, relative, contents string) string {
 	t.Helper()

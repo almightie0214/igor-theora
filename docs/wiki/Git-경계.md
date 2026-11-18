@@ -26,6 +26,15 @@ run 임시 detached worktree는 프로젝트의 임시 폴더 아래 `run-<id>-g
 - `AdvanceBranch`는 사용자 checkout의 로컬 브랜치를 ff-only로 전진시키는 최선 노력이고, 브랜치가 체크아웃돼 있지 않으면 `ErrBranchNotCheckedOut`으로 구분한다.
 - `IsAncestor`, `CommitsBetween`, `BuildChanged`는 head가 바뀐 때에만 부르는 판정(재빌드·위키·main 전진)의 재료다.
 
+## 작업트리 파일 목록
+
+`WorktreeFiles(ctx, root)`(`core/gitops/tree.go`)는 프로젝트 파일이 무엇인가에 답하는 한 곳이다. root가 Git 작업트리인지 `rev-parse --is-inside-work-tree`로 확인하고(아니면 오류) `ls-files -z --cached --others --exclude-standard`를 돌려, 정렬·중복 제거한 root 상대 slash 경로를 돌려준다. 작업트리에서 지워진 추적 파일, 디렉터리나 symlink로 바뀐 경로 아래의 항목, 미추적 임베디드 저장소 디렉터리 항목은 뺀다(`worktreeFileExists`). capture가 후보 commit에 넣는 규칙과 같아 검사 대상과 실제 commit되는 파일이 일치한다.
+
+- 소비자는 두 곳이다. 구조 검사기(`cmd/structurecheck`, [[Gate와-검사#구조 검사기]])와 중복 함수 측정(`cmd/theora/theora_rules.go`의 `measureDuplicates` → `policy.Duplicates`). 후자는 `theora retro metrics`와 엔진 회고(`MeasureDuplicates` 의존)가 대상 프로젝트 작업트리에 쓴다. `Duplicates`는 받은 목록에서 `_test.go`와 `vendor`·`testdata` 경로를 뺀 Go 소스만 읽는다. 옛 `node_modules`·점 디렉터리 건너뛰기는 없다.
+- git 실행은 `core/gitops` 밖에서 못 하므로 목록을 받는 일이 여기 있다. 목록은 완전해야 해서 `Repo.run`의 제한 캡처(512 KiB) 대신 `executeGit`(`core/gitops/repo.go`)의 명시적 stdout 수신기로 전체를 받는다. 실행이나 수신이 실패하면 부분 목록을 돌려주지 않는다. stderr 한도·오류 원문 비공개는 그대로이고 `BaseTreeFiles` 등 다른 호출의 캡처 한도는 바꾸지 않았다(`TestTreeReads/WorktreeFiles/large_list`가 512 KiB 넘는 목록을 확인).
+- 결과가 캐시되는 Go 테스트는 이 목록으로 자기 입력을 고르지 않는다. Go 테스트 캐시는 인덱스·`.gitignore`·저장소의 info/exclude 파일·전역 제외 파일을 입력으로 보지 못해, 제외 규칙만 바뀌어도 옛 성공을 다시 쓸 수 있기 때문이다. 그래서 목록은 `go run`, `theora retro metrics`, 엔진 회고처럼 캐시되지 않는 실행의 입력이다(함수 주석에 적혀 있다).
+- 테스트 fixture 주의: 새 임시 저장소는 사용자 전역 제외 규칙(`XDG_CONFIG_HOME/git/ignore`)을 상속해 미추적 파일이 사라질 수 있다. 목록을 기대하는 fixture(`core/gitops/smoke_fixture_test.go`의 기준 저장소, `cmd/theora/retro_contract_test.go`)는 저장소 로컬 `core.excludesFile`을 빈 파일에 연결해 제외 입력을 스스로 정한다. 운영 코드가 환경을 차단하지는 않는다. 실제 CLI를 도는 테스트는 fixture를 git 작업트리로 만들되 `os/exec`를 직접 쓰지 않고 `core/gitops`의 기존 경로를 쓴다.
+
 ## upstream
 
 통합 브랜치 `project.branch`의 upstream이 착륙 지점이다. 원격 설정이 없으면 `AttachLocalOrigin`(`local_origin.go`)이 `<프로젝트>/.theora/origin.git` bare 저장소와 `theora-local` 원격을 만들고 첫 head를 push·fetch로 확인한 뒤 `branch.<b>.remote`를 마지막에 써서 중단 후 재시도가 가능하게 한다. 불완전한 사용자 upstream은 자동으로 덮어쓰지 않는다. 엔진은 `Upstream`/`RemoteHead`로 remote-tracking head를 읽고 `Fetch`로 갱신한다.

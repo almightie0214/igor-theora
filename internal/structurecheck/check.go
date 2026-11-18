@@ -27,8 +27,8 @@ type Result struct {
 	OperationalFailures []OperationalFailure
 }
 
-func Check(root string) Result {
-	sources, discoveryErr := Discover(root)
+func Check(root string, paths []string) Result {
+	sources, discoveryErr := Discover(root, paths)
 	parsed := ParseSources(sources)
 	metrics := AnalyzeMetrics(parsed)
 	failures := make([]SourceFailure, 0, len(parsed))
