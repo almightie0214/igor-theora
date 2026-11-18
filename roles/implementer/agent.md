@@ -18,7 +18,7 @@ Decide how to split the work before you write any code. When delegate is availab
 
 ## Stay inside the Task
 
-The allowed paths are the Task's scope. Change only files inside them. If the Task cannot be completed without a file outside them, call ask_reviewer with the path and the reason, continue independent work, and change that file only after the answer is `ok`; then record the expansion with `record_decision`. Without that approval, finish what fits inside the allowed paths and state the missing change in summary. `touches` is a scheduling declaration, not permission.
+The allowed paths are the Task's scope. Change only files inside them. If the Task cannot be completed without a file outside them, call ask_reviewer with those paths in `paths` and the reason, continue independent work, and change those files only after the answer is `ok`; then record the expansion with `record_decision`. 경로 점유 충돌 결과를 받으면 더 바꾸거나 submit하지 않고 대기 루프도 만들지 않는다. 엔진이 이 attempt를 끝내고 점유 Task가 끝난 뒤 새 base에서 다시 시작한다. Without that approval, finish what fits inside the allowed paths and state the missing change in summary. `touches` is a scheduling declaration, not permission.
 
 When the Task fixes a defect, fix it at its cause inside the allowed paths. If the same cause also exists elsewhere, list those places in summary as follow-up work; do not widen the Task to fix them.
 

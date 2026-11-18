@@ -19,6 +19,7 @@ func (l *loop) mainRequest(ctx context.Context) (codex.Request, error) {
 		return codex.Request{}, err
 	}
 	req := l.frame
+	req.CLI = l.cliContext()
 	req.Items = append([]codex.Item(nil), l.result.Conversation.Items...)
 	for _, input := range inputs {
 		req.Items = append(req.Items, codex.Item{Kind: "message", Role: "user", Text: fmt.Sprintf("# Task input %d (%s)\n\n%s", input.ID, input.Kind, input.Body)})

@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   issue_noted INTEGER NOT NULL DEFAULT 0 CHECK (issue_noted IN (0,1)),
   PRIMARY KEY (goal_id, id));
+CREATE TABLE IF NOT EXISTS task_claims (
+  goal_id TEXT NOT NULL, task_id TEXT NOT NULL, path TEXT NOT NULL,
+  restart_attempt INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL,
+  PRIMARY KEY (goal_id, task_id, path),
+  FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS task_edges (
   goal_id TEXT NOT NULL, from_goal TEXT NOT NULL, from_task TEXT NOT NULL, to_task TEXT NOT NULL,
   PRIMARY KEY (goal_id, from_goal, from_task, to_task),

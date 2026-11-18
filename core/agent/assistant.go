@@ -79,9 +79,6 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		return false, "", err
 	}
 	switch call.Name {
-	case "answer_task":
-		out, err := l.answerTask(ctx, call)
-		return false, out, err
 	case "new_chat":
 		out, err := l.newChat(call)
 		return false, out, err
@@ -96,7 +93,7 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		}
 		return false, out, nil
 	case "save_draft", "update_card", "reply":
-		return l.designerCall(call)
+		return l.designerCall(ctx, call)
 	}
 	if strings.HasPrefix(call.Name, "mcp__") {
 		out, err := l.assistantMCP(ctx, call)

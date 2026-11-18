@@ -277,9 +277,12 @@ func designCallsExposed(events []store.Event) (bool, error) {
 		if event.Kind != agent.ToolCall {
 			continue
 		}
-		var call struct{ Name string }
+		var call struct{ Name, Type string }
 		if err := json.Unmarshal([]byte(event.Payload), &call); err != nil {
 			return false, err
+		}
+		if call.Type == "cli_tool_call" {
+			return true, nil
 		}
 		switch call.Name {
 		case "reply", "save_draft", "update_card", "skill":
@@ -381,6 +384,7 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	value, _ := result.(*agent.ReplyResult)
 	if steer || (value != nil && value.Action == "steered") {
 		meta.Decision = nil
+		meta.TaskAnswers = nil
 		meta.Notice = lang.Text(lang.Current(), store.DesignSteeredText)
 		return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, "", meta, e.deps.Clock.Now(), nil)
 	}
@@ -391,7 +395,14 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	if proposal := value.DraftAction; proposal != nil && (proposal.Action == "review" || proposal.Action == "register") {
 		next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 검토 · %s r%d", proposal.Goal, proposal.Revision)}
 	}
-	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, value.Text, meta, e.deps.Clock.Now(), next)
+	meta.TaskAnswers = taskAnswers(value.TaskAnswers)
+	if err := e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, value.Text, meta, e.deps.Clock.Now(), next); err != nil {
+		return err
+	}
+	if len(meta.TaskAnswers) > 0 {
+		e.Wake()
+	}
+	return nil
 }
 
 // Walk durable execution links, not creation ids; a follow-up review may accompany a revise but never supplies its conversation.

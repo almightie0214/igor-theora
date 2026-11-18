@@ -247,7 +247,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
-		if a.job.switching || a.job.userStop || a.job.prereqStop {
+		if a.job.switching || a.job.userStop || a.job.restartStop {
 			return context.Canceled
 		}
 		a.job.runSettings = settings

@@ -163,8 +163,10 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 		}
 		spec.PriorCache = basis
 	}
-	result, err := e.runAdvised(ctx, a, spec)
-	return result, err
+	if role == "reviewer" {
+		return e.runCLIReadOnly(ctx, spec, a.runID, a.candidate, "")
+	}
+	return e.runAdvised(ctx, a, spec)
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {

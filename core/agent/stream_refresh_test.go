@@ -74,7 +74,7 @@ func checkStreamRefresh(t *testing.T) {
 		{name: "reviewer shared budget", role: "reviewer", mode: "shared budget", ticks: 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.mode == "generation cap" || tc.mode == "recovery" || tc.mode == "error" || tc.mode == "failed" || tc.mode == "skipped" || (tc.role == "reviewer" && (tc.mode == "shared budget" || tc.mode == "fallback")) {
+			if tc.fresh || tc.mode == "generation cap" || tc.mode == "recovery" || tc.mode == "error" || tc.mode == "failed" || tc.mode == "skipped" || (tc.role == "reviewer" && (tc.mode == "shared budget" || tc.mode == "fallback")) {
 				synctest.Test(t, func(t *testing.T) { runStreamRefreshCase(t, tc, t.Context()) })
 				return
 			}
@@ -185,7 +185,21 @@ func (x *streamRefreshTrial) complete(ctx context.Context, req codex.Request) (c
 		}
 		return x.reply([]codex.Item{roleEnd(x.tc.role)}), nil
 	}
-	if x.tc.short || x.tc.fresh || x.tc.noTTL {
+	if x.tc.fresh {
+		x.clock.advance(10 * time.Minute)
+		synctest.Wait() // Inspect generation before returning the first main response.
+		x.mu.Lock()
+		refreshes := x.refresh
+		x.mu.Unlock()
+		if refreshes != 0 {
+			return codex.Response{}, fmt.Errorf("fresh generation sent %d refreshes without a target", refreshes)
+		}
+		r := x.reply([]codex.Item{roleEnd(x.tc.role)})
+		// Tool retention is a separate contract; an overdue tool timer must not race this assertion.
+		r.CacheTTL = ""
+		return r, nil
+	}
+	if x.tc.short || x.tc.noTTL {
 		x.clock.advance(map[bool]time.Duration{true: time.Minute, false: 10 * time.Minute}[x.tc.short])
 		return x.reply([]codex.Item{roleEnd(x.tc.role)}), nil
 	}

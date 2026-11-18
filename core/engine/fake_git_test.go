@@ -31,6 +31,7 @@ type fakeWorktree struct {
 }
 type fakeGitState struct {
 	mu                         sync.Mutex
+	trees                      map[string]map[string][]byte
 	commits                    map[string]fakeCommit
 	branches, remote, tracking map[string]string
 	worktrees                  map[string]fakeWorktree
@@ -48,7 +49,7 @@ var _ Git = (*fakeGit)(nil)
 var _ Git = (*fakeGitBound)(nil)
 
 func newFakeGit(dir, branch string, files map[string][]byte) (*fakeGit, error) {
-	s := &fakeGitState{commits: map[string]fakeCommit{}, branches: map[string]string{}, remote: map[string]string{}, tracking: map[string]string{}, worktrees: map[string]fakeWorktree{}, dir: dir}
+	s := &fakeGitState{trees: map[string]map[string][]byte{}, commits: map[string]fakeCommit{}, branches: map[string]string{}, remote: map[string]string{}, tracking: map[string]string{}, worktrees: map[string]fakeWorktree{}, dir: dir}
 	id := s.commit(nil, files)
 	s.branches[branch], s.remote[branch], s.tracking[branch] = id, id, id
 	s.worktrees[dir] = fakeWorktree{branch: branch, head: id, dir: dir}
@@ -550,6 +551,9 @@ func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (
 		return g.localGradeStat(args[6])
 	case len(args) == 3 && slices.Equal(args[:2], []string{"checkout", "--detach"}):
 		return g.localCheckout(path, args[2])
+	case slices.Equal(args, []string{"rev-parse", "--verify", "HEAD^{commit}"}):
+		w, err := g.state.tree(path)
+		return w.head + "\n", err
 	case slices.Equal(args, []string{"status", "--porcelain"}):
 		return g.localStatus(path)
 	case slices.Equal(args, []string{"rev-parse", "--verify", "MERGE_HEAD"}):

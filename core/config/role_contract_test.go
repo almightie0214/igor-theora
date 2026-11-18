@@ -23,6 +23,7 @@ func TestRoleConfiguration(t *testing.T) {
 			t.Fatalf("role=%+v err=%v", cfg.Roles.Implementer, err)
 		}
 	})
+	t.Run("CLI providers", func(t *testing.T) { checkCLIProviderConfiguration(t, path) })
 	t.Run("optional roles", checkOptionalRoleConfiguration)
 	t.Run("serialized roles", checkRoleRoundTrips)
 	t.Run("invalid roles", func(t *testing.T) { checkRoleConfigurationErrors(t, path) })
@@ -81,6 +82,25 @@ func TestRoleConfiguration(t *testing.T) {
 		})
 	}
 	t.Run("required fields", func(t *testing.T) { checkRequiredRoleFields(t, path) })
+}
+
+func checkCLIProviderConfiguration(t *testing.T, path string) {
+	for _, provider := range []string{"agy", "claudecode"} {
+		t.Run(provider, func(t *testing.T) {
+			raw := `{"roles":{"implementer":{"provider":"` + provider + `","model":"model","effort":"high"}},"models":{"shown":["` + provider + `:model"]}}`
+			cfg, err := Parse(path, []byte(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Roles.Implementer.Provider != provider || !reflect.DeepEqual(cfg.Models.Shown, []string{provider + ":model"}) {
+				t.Fatal(cfg.Roles, cfg.Models)
+			}
+			_, err = Parse(path, []byte(`{"judge":{"provider":"`+provider+`","model":"model"}}`))
+			if err == nil || !strings.Contains(err.Error(), "judge.provider") {
+				t.Fatalf("CLI judge accepted: %v", err)
+			}
+		})
+	}
 }
 
 func checkRoleRoundTrips(t *testing.T) {

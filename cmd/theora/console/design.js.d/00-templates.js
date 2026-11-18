@@ -69,8 +69,8 @@ function chatTone(project,id) {
  return (hash>>>0)%6;
 }
 function chatBadge(c,open) {
- const name=c.pending?'spinner':c.error?'triangle':'';
- const label=c.pending?t('답하는 중'):c.error?t('오류'):'';
+ const name=c.pending_choice?'list':c.pending?'spinner':c.error?'triangle':'';
+ const label=c.pending_choice?t('답을 선택하세요'):c.pending?t('답하는 중'):c.error?t('오류'):'';
  const total=(c.unread_answers||0)+(c.unread_errors||0);
  const status=name?`<span class="design-chat-status ${name}" role="img" aria-label="${label}" title="${label}">${V.icons[name]}</span>`:'';
  const unread=!open&&total>0?`<span class="unread-count" role="img" aria-label="${t('읽지 않은 답 {0}개',total)}">${total}</span>`:'';

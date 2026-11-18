@@ -138,7 +138,7 @@ func (e *Engine) runRetro(ctx context.Context, a *attemptState, spec agent.Spec,
 			values[key] = m.Value
 		}
 		spec.CheckCards = func(cards []agent.Card) error { return agent.ValidateCards(cards, values) }
-		result, runErr := agent.Run(ctx, spec)
+		result, runErr := e.runCLIReadOnly(ctx, spec, a.runID, a.base, "")
 		err = runErr
 		if err == nil && result.Cards == nil {
 			err = &agent.RunError{Failure: string(graph.NoSubmit)}

@@ -230,14 +230,14 @@ func casePrerequisitePrepare(t *testing.T) {
 			landPrerequisite(t, f, next)
 			addPrerequisite(t, f)
 			f.tick()
-			if j.prereqStop {
+			if j.restartStop {
 				t.Fatal("done prerequisite canceled unfinished prepare")
 			}
 			close(release)
 			awaitSignal(t, f.waitCtx, entered)
 			f.tick()
 			if included {
-				if j.prereqStop || f.task("t1").Attempt != 1 {
+				if j.restartStop || f.task("t1").Attempt != 1 {
 					t.Fatal("included base canceled")
 				}
 			} else {
@@ -403,7 +403,7 @@ func prerequisiteIncludedBase(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		f.tick()
 	}
-	if j.prereqStop || f.e.active[taskKey{"g1", "t1"}] != j || f.task("t1").Attempt != 1 {
+	if j.restartStop || f.e.active[taskKey{"g1", "t1"}] != j || f.task("t1").Attempt != 1 {
 		t.Fatal("included prerequisite ended attempt")
 	}
 	if calls := f.calls("IsAncestor"); len(calls) != before+1 {
@@ -427,7 +427,7 @@ func prerequisiteNoEdges(t *testing.T) {
 	_, err = f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","goal":{"spec":"updated goal","design":"updated design"}}`), "human")
 	designOK(t, err)
 	f.tick()
-	if j.prereqStop || f.e.active[taskKey{"g1", "t1"}] != j || f.task("t1").Attempt != 1 {
+	if j.restartStop || f.e.active[taskKey{"g1", "t1"}] != j || f.task("t1").Attempt != 1 {
 		t.Fatal("definition-only change stopped an edgeless task")
 	}
 	close(release)
@@ -800,7 +800,7 @@ func prerequisiteChoiceRefusal(t *testing.T) {
 			out := <-j.done
 			j.done <- out
 			if mode == "edge changed" {
-				if out.err != nil || !out.prereqStop {
+				if out.err != nil || !out.restartStop {
 					t.Fatal("stale writer refusal not a prerequisite stop", out)
 				}
 				f.tick()
@@ -850,7 +850,7 @@ func prerequisiteFailureReturnRace(t *testing.T) {
 	awaitAttempt(f, j)
 	out := <-j.done
 	j.done <- out
-	if out.err != nil || out.event.Failure != graph.Interrupted || j.prereqStop {
+	if out.err != nil || out.event.Failure != graph.Interrupted || j.restartStop {
 		t.Fatal("failureChoice did not return its canceled exhausted source", out)
 	}
 	f.tick()
@@ -886,7 +886,7 @@ func prerequisiteMovedChoice(t *testing.T) {
 	awaitAttempt(f, j)
 	out := <-j.done
 	j.done <- out
-	if out.err != nil || !out.prereqStop {
+	if out.err != nil || !out.restartStop {
 		t.Fatal("moved split writer was not a stop", out)
 	}
 	designOK(t, f.e.collect(f.ctx))

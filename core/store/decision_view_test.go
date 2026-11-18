@@ -184,8 +184,7 @@ func checkDecisionViewLinks(t *testing.T) {
 	d := decisionViewRecord(t, s, parent, "original")
 	r := decisionViewStart(t, s, d)
 	designError(t, s.FinishAdvisor(ctx, r.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"redirect","instruction":"choose another"}`, d.Seq), at), nil)
-	_, err := s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, f.question, "explicit answer", at)
-	designError(t, err, nil)
+	completeTaskAnswer(t, s, f.turn, f.run, f.question, "explicit answer")
 	decisionViewRecord(t, s, parent, "subsequent response mentions D"+fmt.Sprint(d.Seq))
 	before := decisionViewSourceState(t, s, f.chat)
 	v := decisionViewDetail(t, s, d)
@@ -197,7 +196,6 @@ func checkDecisionViewLinks(t *testing.T) {
 	if got := decisionViewSourceState(t, s, f.chat); !reflect.DeepEqual(before, got) {
 		t.Fatal("read changed canonical rows or state")
 	}
-	designError(t, s.AnswerDesignTurn(ctx, f.turn, f.run, "done", DesignTurnMeta{}, at), nil)
 	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "{}", at), nil)
 	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g' AND id='a'`)
 	designError(t, err, nil)

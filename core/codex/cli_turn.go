@@ -1,0 +1,395 @@
+package codex
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// StartAgent owns process-tree termination and collection through the returned stop.
+// The launcher returns CLIStopError after stop to deliver stderr separately from cleanup failure.
+type StartAgent func(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error)
+
+// CLIStopError is returned after process collection, even when Cause is nil.
+// Stderr alone is diagnostic, not a failure of an otherwise successful turn.
+type CLIStopError struct {
+	Stderr string
+	Cause  error
+}
+
+func (e *CLIStopError) Unwrap() error { return e.Cause }
+
+func (e *CLIStopError) Error() string {
+	tail := e.Stderr
+	if len(tail) > 64<<10 {
+		tail = tail[len(tail)-(64<<10):]
+	}
+	if e.Cause != nil {
+		return e.Cause.Error() + ": " + tail
+	}
+	return tail
+}
+
+type CLIClient struct {
+	Provider    string
+	StartAgent  StartAgent
+	IdleTimeout time.Duration
+	mu          sync.Mutex
+	sessions    map[string]cliSession
+}
+
+type cliSession struct {
+	id    string
+	count int
+	hash  [32]byte
+	at    time.Time
+}
+
+type cliTurnResult struct {
+	response Response
+	session  string
+	retry    bool
+}
+
+type cliDriver struct {
+	turn   func(context.Context, *CLIClient, Request, cliSession) (cliTurnResult, error)
+	models func(context.Context, StartAgent) (map[string]ModelCapabilities, error)
+}
+
+var cliDrivers = map[string]cliDriver{
+	"agy":        {turn: acpTurn, models: acpCLIModels},
+	"claudecode": {turn: claudeTurn, models: claudeCLIModels},
+}
+
+func (c *CLIClient) Complete(ctx context.Context, req Request) (resp Response, err error) {
+	if req.Refresh {
+		return Response{}, ErrRefreshSkipped
+	}
+	driver, ok := cliDrivers[c.Provider]
+	if !ok {
+		return Response{}, cliUnavailable(c.Provider, "unknown CLI provider")
+	}
+	if ctx.Err() != nil {
+		return Response{}, ctx.Err()
+	}
+	key := c.Provider + ":" + req.cacheID()
+	session := c.takeSession(key, req.Items)
+	original := req.Items
+	var cli CLIContext
+	if req.CLI != nil {
+		cli = *req.CLI
+	}
+	if cli.IdleTimeout <= 0 {
+		cli.IdleTimeout = c.IdleTimeout
+	}
+	if cli.IdleTimeout <= 0 {
+		cli.IdleTimeout = 30 * time.Minute
+	}
+	var temp string
+	if cli.Dir == "" {
+		dir, makeErr := os.MkdirTemp("", "theora-cli-*")
+		if makeErr != nil {
+			return Response{}, cliUnavailable(c.Provider, makeErr.Error())
+		}
+		temp, cli.Dir = dir, dir
+	}
+	req.CLI = &cli
+	if session.id != "" {
+		req.Items = original[session.count:]
+	}
+	result, err := driver.turn(ctx, c, req, session)
+	if result.retry && ctx.Err() == nil {
+		req.Items = original
+		result, err = driver.turn(ctx, c, req, cliSession{})
+	}
+	if temp != "" {
+		err = errors.Join(err, os.RemoveAll(temp))
+	}
+	resp = result.response
+	resp.Provider, resp.Model, resp.Effort, resp.Agent = c.Provider, req.Model, req.Effort, true
+	if err != nil {
+		resp.Status, resp.Error = "failed", err.Error()
+		return resp, err
+	}
+	resp.Status = "completed"
+	if result.session != "" {
+		items := append(append([]Item(nil), original...), resp.Items...)
+		c.saveSession(key, result.session, items)
+	}
+	return resp, nil
+}
+
+func cliItemsHash(items []Item) [32]byte {
+	// Item's wire encoding omits fields; raw reasoning bytes must also be hashable without decoding.
+	type plain Item
+	type fingerprint struct {
+		plain
+		Raw []byte
+	}
+	values := make([]fingerprint, len(items))
+	for i, item := range items {
+		values[i] = fingerprint{plain: plain(item), Raw: item.Raw}
+	}
+	data, _ := json.Marshal(values)
+	return sha256.Sum256(data)
+}
+
+func (c *CLIClient) takeSession(key string, items []Item) cliSession {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	session := c.sessions[key]
+	delete(c.sessions, key)
+	if session.id == "" || session.count > len(items) || time.Since(session.at) >= 24*time.Hour {
+		return cliSession{}
+	}
+	if cliItemsHash(items[:session.count]) != session.hash {
+		return cliSession{}
+	}
+	return session
+}
+
+func (c *CLIClient) saveSession(key, id string, items []Item) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sessions == nil {
+		c.sessions = make(map[string]cliSession)
+	}
+	now := time.Now()
+	for key, session := range c.sessions {
+		if now.Sub(session.at) >= 24*time.Hour {
+			delete(c.sessions, key)
+		}
+	}
+	c.sessions[key] = cliSession{id: id, count: len(items), hash: cliItemsHash(items), at: now}
+}
+
+func CLIModels(ctx context.Context, provider string, start StartAgent) (map[string]ModelCapabilities, error) {
+	driver, ok := cliDrivers[provider]
+	if !ok {
+		return nil, cliUnavailable(provider, "unknown CLI provider")
+	}
+	return driver.models(ctx, start)
+}
+
+func cliInstructions(req Request) string {
+	var text strings.Builder
+	text.WriteString(req.Instructions)
+	text.WriteString("\n\nUse your native tools instead of Theora read_file, list_dir, search, write_file, edit_file, delete_file and run. Continue to follow the role contract.\n")
+	paths, _ := json.Marshal(req.CLI.Paths)
+	text.WriteString("Path aliases (use the real paths with native tools): " + string(paths) + "\n")
+	if len(req.OutputSchema) > 0 {
+		text.WriteString("End the turn with one JSON value conforming to this output schema:\n" + string(req.OutputSchema))
+		return text.String()
+	}
+	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message. Available Theora tools:\n")
+	for _, tool := range req.Tools {
+		switch tool.Name {
+		case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+			continue
+		}
+		data, _ := json.Marshal(tool)
+		text.Write(data)
+		text.WriteByte('\n')
+	}
+	return text.String()
+}
+
+func cliMessage(items []Item) (string, []Image) {
+	var text strings.Builder
+	var images []Image
+	for _, item := range items {
+		switch item.Kind {
+		case "message":
+			fmt.Fprintf(&text, "[%s message]\n%s\n", item.Role, item.Text)
+			if item.Role == "user" {
+				images = append(images, item.Images...)
+			}
+		case "function_call":
+			fmt.Fprintf(&text, "[assistant tool call %s %s]\n%s\n", item.CallID, item.Name, item.Arguments)
+		case "function_call_output":
+			fmt.Fprintf(&text, "[tool result %s %s]\n%s\n", item.CallID, item.Name, item.Output)
+		}
+	}
+	return text.String(), images
+}
+
+func cliAnswer(text string, schema json.RawMessage) []Item {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") {
+		if _, body, ok := strings.Cut(text, "\n"); ok {
+			text = strings.TrimSpace(strings.TrimSuffix(body, "```"))
+		}
+	}
+	items := []Item{{Kind: "message", Role: "assistant", Text: text}}
+	if len(schema) > 0 {
+		return items
+	}
+	var answer struct {
+		Calls []struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		} `json:"calls"`
+	}
+	if json.Unmarshal([]byte(text), &answer) != nil || answer.Calls == nil {
+		return items
+	}
+	for _, call := range answer.Calls {
+		if call.Name == "" || len(call.Arguments) == 0 || call.Arguments[0] != '{' {
+			return items[:1]
+		}
+	}
+	for _, call := range answer.Calls {
+		var id [16]byte
+		_, _ = rand.Read(id[:])
+		items = append(items, Item{Kind: "function_call", CallID: "cli_" + hex.EncodeToString(id[:]), Name: call.Name, Arguments: string(call.Arguments)})
+	}
+	return items
+}
+
+func cliUnavailable(provider, detail string) error {
+	binary := provider
+	if provider == "claudecode" {
+		binary = "claude"
+	}
+	if len(detail) > 64<<10 {
+		detail = detail[len(detail)-(64<<10):]
+	}
+	return fmt.Errorf("%w: %s: %s; install %s, check PATH and log in/account in terminal with `%s`", ErrProviderUnavailable, provider, detail, binary, binary)
+}
+
+type cliWire struct {
+	reader   *bufio.Reader
+	encoder  *json.Encoder
+	activity chan struct{}
+}
+
+func (w *cliWire) read(value any) error {
+	bytes, err := w.reader.ReadBytes('\n')
+	if err != nil && !(errors.Is(err, io.EOF) && len(bytes) > 0) {
+		return err
+	}
+	select {
+	case w.activity <- struct{}{}:
+	default:
+	}
+	line := strings.TrimSpace(string(bytes))
+	if len(line) == 0 || line[0] != '{' {
+		return errors.New("invalid CLI protocol line")
+	}
+	if err := json.Unmarshal([]byte(line), value); err != nil {
+		return fmt.Errorf("invalid CLI protocol JSON: %w", err)
+	}
+	return nil
+}
+
+func (c *CLIClient) process(ctx context.Context, req Request, argv []string, turn func(*cliWire) (cliTurnResult, error)) (result cliTurnResult, err error) {
+	if c.StartAgent == nil {
+		return result, cliUnavailable(c.Provider, "missing process launcher")
+	}
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	input, output, stop, err := c.StartAgent(child, req.CLI.Dir, argv, os.Environ())
+	if err != nil {
+		if stop != nil {
+			err = errors.Join(err, stop())
+		}
+		if input != nil {
+			err = errors.Join(err, input.Close())
+		}
+		if output != nil {
+			err = errors.Join(err, output.Close())
+		}
+		if ctx.Err() != nil {
+			return result, errors.Join(ctx.Err(), err)
+		}
+		return result, errors.Join(cliUnavailable(c.Provider, err.Error()), err)
+	}
+	wire := &cliWire{reader: bufio.NewReader(output), encoder: json.NewEncoder(input), activity: make(chan struct{}, 1)}
+	done := make(chan struct{})
+	var turnErr error
+	go func() { result, turnErr = turn(wire); close(done) }()
+	err = cliWait(ctx, req.CLI.IdleTimeout, wire.activity, done)
+	cancel()
+	// Close both owned pipes even when the launcher fails to collect the process.
+	stopErr := stop()
+	pipeErr := errors.Join(cliClose(input), cliClose(output))
+	<-done
+	var stopped *CLIStopError
+	cleanupErr := stopErr
+	if errors.As(stopErr, &stopped) {
+		cleanupErr = stopped.Cause
+	}
+	cleanupErr = errors.Join(cleanupErr, pipeErr)
+	stopErr = errors.Join(stopErr, pipeErr)
+	if cleanupErr != nil {
+		result.retry = false
+	}
+	if ctx.Err() != nil {
+		return result, errors.Join(ctx.Err(), stopErr)
+	}
+	if err != nil {
+		result.retry = false
+	} else {
+		err = turnErr
+	}
+	if err != nil {
+		return result, cliProcessError(c.Provider, err, stopErr)
+	}
+	if cleanupErr != nil {
+		return result, errors.Join(cliUnavailable(c.Provider, cleanupErr.Error()), cleanupErr)
+	}
+	return result, nil
+}
+
+func cliClose(pipe io.Closer) error {
+	err := pipe.Close()
+	if errors.Is(err, os.ErrClosed) || errors.Is(err, io.ErrClosedPipe) {
+		return nil
+	}
+	return err
+}
+
+func cliProcessError(provider string, err, stopErr error) error {
+	if observerFailed(err) {
+		return errors.Join(err, stopErr)
+	}
+	var unsupported *ErrModelUnsupported
+	var quota *ErrQuotaReached
+	if errors.As(err, &unsupported) || errors.As(err, &quota) {
+		return errors.Join(err, stopErr)
+	}
+	return errors.Join(cliUnavailable(provider, err.Error()), stopErr)
+}
+
+func cliWait(ctx context.Context, idle time.Duration, activity <-chan struct{}, done <-chan struct{}) error {
+	timer := time.NewTimer(idle)
+	defer timer.Stop()
+	for {
+		select {
+		case <-done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return errors.New("CLI output idle timeout")
+		case <-activity:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(idle)
+		}
+	}
+}

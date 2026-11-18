@@ -262,8 +262,7 @@ func checkInputQuestionSources(t *testing.T) {
 	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, designAt()), nil)
 	var later int64
 	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, child.ID).Scan(&later), nil)
-	_, err = s.AnswerTaskChat(ctx, f.chat, f.turn, f.run, later, "account B", designAt())
-	designError(t, err, nil)
+	completeTaskAnswer(t, s, f.turn, f.run, later, "account B")
 	designError(t, s.Tell(ctx, f.ref, "choice A", "human"), nil)
 	pending, err := s.PendingTaskInputs(ctx, parent)
 	designError(t, err, nil)
@@ -382,8 +381,7 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 		designError(t, err, nil)
 		_, err = s.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, designRun, at)
 		designError(t, err, nil)
-		_, err = s.AnswerTaskChat(ctx, chat, turn.ID, designRun, question, "Choice B", at)
-		designError(t, err, nil)
+		completeTaskAnswer(t, s, turn.ID, designRun, question, "Choice B")
 	}
 	return "Choice B"
 }

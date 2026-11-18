@@ -44,8 +44,9 @@ func caseExecutionAdmission(t *testing.T) {
 	t.Parallel()
 	t.Run("G5 then project with slots touches and dependencies", testExecutionOrder)
 	t.Run("paused does not jump earlier requests", testExecutionPaused)
-	t.Run("process continued precedes same-rank longer chain", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, false) }))
-	t.Run("higher-rank new task precedes process continued", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, true) }))
+	t.Run("process continued precedes same-rank longer chain", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, false, true) }))
+	t.Run("running occupancy blocks higher-rank overlapping task", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, true, true) }))
+	t.Run("higher-rank disjoint task precedes process continued", parallelFixtureBubble(func(t *testing.T) { testExecutionContinued(t, true, false) }))
 	t.Run("active is not preempted", testExecutionActive)
 	t.Run("earlier paused task precedes new work", testExecutionOlderPaused)
 }
@@ -145,7 +146,7 @@ func bubbletestExecutionPaused(t *testing.T) {
 	}
 }
 
-func testExecutionContinued(t *testing.T, higherRank bool) {
+func testExecutionContinued(t *testing.T, higherRank, overlap bool) {
 
 	f := newFixture(t, []graph.Task{{ID: "old", Touches: []string{"same.txt"}}}, nil)
 	entered, _ := holdControlTask(f, "old")
@@ -160,7 +161,11 @@ func testExecutionContinued(t *testing.T, higherRank bool) {
 	}
 	clearSelection(t, f)
 	f.transition("old", graph.Event{Kind: graph.AttemptStarted})
-	addExecutionGoal(t, f, "g5", []graph.Task{{ID: "new", Touches: []string{"same.txt"}}, {ID: "next", Touches: []string{"next.txt"}}}, []graph.Edge{{From: "new", To: "next"}})
+	touch := "new.txt"
+	if overlap {
+		touch = "same.txt"
+	}
+	addExecutionGoal(t, f, "g5", []graph.Task{{ID: "new", Touches: []string{touch}}, {ID: "next", Touches: []string{"next.txt"}}}, []graph.Edge{{From: "new", To: "next"}})
 	selectExecution(t, f, "goal", "start", "g5")
 	selectExecution(t, f, "goal", "start", "g1")
 	if higherRank {
@@ -168,21 +173,34 @@ func testExecutionContinued(t *testing.T, higherRank bool) {
 	}
 	old, _ := holdControlTask(f, "old")
 	fresh, _ := holdControlTask(f, "new")
-	f.e.deps.Limits.MaxParallelTasks = 2
+	f.e.deps.Limits.MaxParallelTasks = 1
 	f.tick()
 	want, blocked, started := taskKey{"g1", "old"}, taskKey{"g5", "new"}, old
-	if higherRank {
+	if higherRank && !overlap {
 		want, blocked, started = blocked, want, fresh
 	}
 	if len(f.e.active) != 1 || f.e.active[want] == nil || f.e.active[blocked] != nil {
 		t.Fatalf("wrong continued admission: want %v, blocked %v, active %v", want, blocked, f.e.active)
 	}
 	awaitSignal(t, f.waitCtx, started)
-	if !higherRank {
-		runs := runsAt(f.runs("old"), "implement")
-		if len(runs) != 2 || runs[1].Attempt != first.Attempt || runs[1].Worktree != first.Worktree || f.task("old").Attempt != first.Attempt {
-			t.Fatal("continued work did not keep its attempt and worktree", runs, f.task("old"))
-		}
+	waits := readState(t, f).TouchWaits
+	expected := map[string][]string{}
+	if overlap {
+		expected["g5/new"] = []string{"g1/old"}
+	}
+	if !reflect.DeepEqual(waits, expected) {
+		t.Fatalf("running occupancy waits=%v want=%v", waits, expected)
+	}
+	if overlap {
+		checkContinuedAttempt(t, f, "old", first)
+	}
+}
+
+func checkContinuedAttempt(t *testing.T, f *fixture, id string, first store.Run) {
+	t.Helper()
+	runs := runsAt(f.runs(id), "implement")
+	if len(runs) != 2 || runs[1].Attempt != first.Attempt || runs[1].Worktree != first.Worktree || f.task(id).Attempt != first.Attempt {
+		t.Fatal("continued work did not keep its attempt and worktree", runs, f.task(id))
 	}
 }
 

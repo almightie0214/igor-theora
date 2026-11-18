@@ -32,21 +32,12 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	firstRequest := f.provider.count("/designer")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == firstRequest {
-			found := false
-			for _, tool := range req.Tools {
-				found = found || tool.Name == "answer_task"
+			if !taskAnswerReplySchema(req) {
+				return codex.Response{}, fmt.Errorf("Task room did not expose reply.task_answers")
 			}
-			if !found {
-				return codex.Response{}, fmt.Errorf("Task room did not expose answer_task")
-			}
-			return response(toolCall("answer_task", map[string]any{"question": question, "text": text})), nil
+			return response(toolCall("reply", map[string]any{"text": "Task가 이 답으로 다시 진행합니다.", "task_answers": []map[string]any{{"question": question, "text": text}}})), nil
 		}
-		for _, item := range req.Items {
-			if item.CallID == "answer_task" && strings.HasPrefix(item.Output, "tool_error:") {
-				return codex.Response{}, fmt.Errorf("answer rejected: %s", item.Output)
-			}
-		}
-		return designAnswer(req, "접수했습니다. 실제 반영은 구현자가 확인합니다."), nil
+		return codex.Response{}, fmt.Errorf("answer reply rejected: %s", requestText(req))
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
@@ -70,6 +61,115 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	}
 	t.Fatalf("chat answer %q did not enter the canonical queue: %+v", text, inputs)
 	return 0
+}
+
+func taskAnswerReplySchema(req codex.Request) bool {
+	for _, tool := range req.Tools {
+		if tool.Name == "reply" {
+			var schema struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			}
+			if json.Unmarshal(tool.Parameters, &schema) == nil {
+				return schema.Properties["task_answers"] != nil
+			}
+		}
+	}
+	return false
+}
+
+func checkHumanCardConclusion(t *testing.T, rejected bool) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	question := currentTaskAnswerQuestion(t, f, "t1", nil)
+	f.write(".theora/config/theora.json", `{}`)
+	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("t1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
+	designOK(t, err)
+	input, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "그렇게 해", Model: taskContextModel, AcceptsChoices: true}, f.clock.Now())
+	designOK(t, err)
+	card := json.RawMessage(`{"questions":[{"title":"이 방향인가요?","options":[{"id":"a","label":"진행"},{"id":"b","label":"다시 논의"}],"recommended":"a"}]}`)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		args := map[string]any{"text": "진행 방향을 선택해 주세요", "decision": card}
+		if rejected && n == 0 {
+			args["task_answers"] = []map[string]any{{"question": question.Seq, "text": "사람의 답"}}
+		} else if rejected {
+			found := false
+			for _, item := range req.Items {
+				found = found || item.CallID == "reply" && strings.HasPrefix(item.Output, "tool_error:")
+			}
+			if !found {
+				return codex.Response{}, fmt.Errorf("combined reply did not return tool_error")
+			}
+		}
+		return response(toolCall("reply", args)), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, input.DesignTurn)
+	if row.Error != "" || row.Answer == "" || len(row.Decision) == 0 {
+		t.Fatal("expected completed reply with decision card", row)
+	}
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	designOK(t, err)
+	synctest.Wait()
+	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("t1")))
+	designOK(t, err)
+	if len(inputs) != 0 || wait.ID != question.Seq || f.provider.count("t1/implementer") != 1 {
+		t.Fatal("decision card moved the waiting Task", inputs, wait, f.runs("t1"))
+	}
+	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, row.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "human-conclusion"}, f.clock.Now())
+	designOK(t, err)
+	f.provider.set("/designer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "Task가 이 답으로 다시 진행합니다.", "task_answers": []map[string]any{{"question": question.Seq, "text": "사람의 답"}}})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, answer.DesignTurn); row.Answer == "" || row.Error != "" {
+		t.Fatal("conclusion reply did not finish", row)
+	}
+	inputs, err = f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	designOK(t, err)
+	if len(inputs) != 1 || inputs[0].Kind != "human_answer" {
+		t.Fatal("conclusion did not accept exactly one answer", inputs)
+	}
+	f.done()
+	if f.provider.count("t1/implementer") != 2 || len(runsAt(f.runs("t1"), "implement")) != 1 {
+		t.Fatal("conclusion did not resume the waiting implementation", f.runs("t1"))
+	}
+}
+
+func checkHumanReplyFailure(t *testing.T) {
+	f, entered := humanWaitFixture(t)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	question := currentTaskAnswerQuestion(t, f, "t1", nil)
+	f.write(".theora/config/theora.json", `{}`)
+	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("t1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
+	designOK(t, err)
+	turn := queueDesign(t, f, chat, "사람의 답")
+	executionSQL(t, f, fmt.Sprintf(`CREATE TRIGGER fail_answer_reply BEFORE UPDATE OF answer ON design_turns WHEN NEW.id=%d AND NEW.answer IS NOT NULL BEGIN SELECT RAISE(FAIL,'reply write failed'); END`, turn.ID))
+	f.provider.set("/designer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "Task가 이 답으로 다시 진행합니다.", "task_answers": []map[string]any{{"question": question.Seq, "text": "사람의 답"}}})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	slot := f.e.designers[chat]
+	err = waitDesigner(t, f, slot)
+	if err == nil || !strings.Contains(err.Error(), "reply write failed") {
+		t.Fatal("completion write failure not propagated", err)
+	}
+	delete(f.e.designers, chat)
+	row := readDesignTurn(t, f, turn)
+	assertDesignInternalFailure(t, f, row)
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	designOK(t, err)
+	synctest.Wait()
+	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("t1")))
+	designOK(t, err)
+	if len(inputs) != 0 || wait.ID != question.Seq || f.provider.count("t1/implementer") != 1 {
+		t.Fatal("failed reply accepted an answer or moved Task", inputs, wait)
+	}
 }
 
 func currentTaskAnswerQuestion(t *testing.T, f *fixture, task string, target []int64) store.HumanQuestion {
@@ -103,10 +203,8 @@ func checkChatAnswerScope(t *testing.T) {
 			}
 			designOK(t, err)
 			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				for _, tool := range req.Tools {
-					if tool.Name == "answer_task" {
-						return codex.Response{}, fmt.Errorf("%s chat exposed answer_task", kind)
-					}
+				if taskAnswerReplySchema(req) {
+					return codex.Response{}, fmt.Errorf("%s chat exposed reply.task_answers", kind)
 				}
 				return designAnswer(req, "ordinary reply"), nil
 			})

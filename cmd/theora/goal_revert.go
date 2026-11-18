@@ -69,8 +69,8 @@ func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, ou
 	if err != nil {
 		return 1, err
 	}
-	if graph.GoalStatus(tasks) != "done" {
-		return 2, errors.New(lang.Text(lang.Current(), "완료된 Goal만 되돌릴 수 있습니다"))
+	if status := graph.GoalStatus(tasks); status != "done" && status != "closed" {
+		return 2, errors.New(lang.Text(lang.Current(), "완료되거나 닫힌 Goal만 되돌릴 수 있습니다"))
 	}
 	dependent, err := revertDependents(ctx, s, project, id)
 	if err != nil {

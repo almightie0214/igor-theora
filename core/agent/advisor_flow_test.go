@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,6 +25,7 @@ func TestAdvisorFlow(t *testing.T) {
 	t.Run("invalid question", checkAdvisorQuestionInvalid)
 	t.Run("request failure", checkAdvisorQuestionFailure)
 	t.Run("reference rejection", checkAdvisorQuestionRejection)
+	t.Run("question paths", checkAdvisorQuestionPaths)
 }
 
 func checkAdvisorQuestionContinues(t *testing.T, key, source string) {
@@ -101,18 +104,87 @@ func checkAdvisorQuestionInvalid(t *testing.T) {
 	for _, raw := range []string{`""`, `null`, `"-1"`} {
 		invalid = append(invalid, `{"question":"ok","\u017fource_deci\u017fion":`+raw+`}`)
 	}
+	for _, paths := range [][]string{
+		{""}, {" "}, {"{tmp}"}, {"{tmp}/file"}, {"/absolute"}, {`C:\absolute`}, {"../escape"}, {".git/config"},
+		{strings.Repeat("a", 201)}, {strings.Repeat("가", 67)}, {"nul\x00path"}, make([]string, 17),
+	} {
+		if len(paths) == 17 {
+			for i := range paths {
+				paths[i] = "valid/path"
+			}
+		}
+		raw, err := json.Marshal(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		invalid = append(invalid, `{"question":"ok","paths":`+string(raw)+`}`)
+	}
 	for _, raw := range invalid {
 		t.Run(raw, func(t *testing.T) {
 			s, p := testSpec(t, response(call("ask_reviewer", raw)), response(roleEnd("implementer")))
+			invoked := false
 			s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) {
+				invoked = true
 				return 0, errors.New("invalid question reached writer")
 			}
 			r, err := Run(t.Context(), s)
-			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
-				t.Fatalf("invalid question did not continue: kind=%s requests=%d err=%v", r.Kind, len(p.requests), err)
+			if err != nil || r.Kind != "submit" || len(p.requests) != 2 || invoked {
+				t.Fatalf("invalid question did not continue: kind=%s requests=%d invoked=%v err=%v", r.Kind, len(p.requests), invoked, err)
 			}
 			if out := skillOutput(t, p.requests[1].Items, "ask_reviewer"); !strings.HasPrefix(out, "tool_error:") {
 				t.Fatalf("invalid question accepted: %s", out)
+			}
+		})
+	}
+}
+
+func checkAdvisorQuestionPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, extra string
+		paths       []string
+		held        bool
+	}{
+		{name: "omitted"},
+		{name: "empty", extra: `,"paths":[]`},
+		{name: "paths", extra: `,"paths":["outside/file","outside/vendor"]`, paths: []string{"outside/file", "outside/vendor"}},
+		{name: "byte boundary", extra: `,"paths":["` + strings.Repeat("a", 200) + `"]`, paths: []string{strings.Repeat("a", 200)}},
+		{name: "held", extra: `,"paths":["outside/file"]`, paths: []string{"outside/file"}, held: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ask := call("ask_reviewer", `{"question":"경로를 확장해도 되는가?"`+tc.extra+`}`)
+			s, p := testSpec(t, response(ask), response(roleEnd("implementer")))
+			invoked := 0
+			s.AskReviewer = func(_ context.Context, _ string, question ReviewQuestion) (int64, error) {
+				invoked++
+				if !slices.Equal(question.Paths, tc.paths) {
+					return 0, errors.New("question paths changed")
+				}
+				if tc.held {
+					return 0, &ClaimHeld{Holders: []string{"goal-a/task-a", "goal-b/task-b"}}
+				}
+				return 73, nil
+			}
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Kind != "submit" || invoked != 1 || len(p.requests) != 2 {
+				t.Fatalf("question paths: kind=%s invoked=%d requests=%d err=%v", r.Kind, invoked, len(p.requests), err)
+			}
+			out := skillOutput(t, p.requests[1].Items, ask.CallID)
+			if strings.Contains(out, "tool_error:") {
+				t.Fatalf("valid paths returned tool_error: %s", out)
+			}
+			if !tc.held {
+				if !strings.Contains(out, "73") || !strings.Contains(out, "접수") {
+					t.Fatalf("request receipt missing: %s", out)
+				}
+				return
+			}
+			for _, want := range []string{"goal-a/task-a", "goal-b/task-b", "검토자 요청을 만들지 않았다", "엔진이 이 attempt를 끝내고", "새 base", "더 바꾸거나 submit하지 말라"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("claim notice lacks %q: %s", want, out)
+				}
+			}
+			if strings.Contains(out, "접수") {
+				t.Fatalf("held claim reported a receipt: %s", out)
 			}
 		})
 	}

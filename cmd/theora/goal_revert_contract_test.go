@@ -135,6 +135,7 @@ func (f revertRequestFixture) dependent(t *testing.T, id, status string) graph.G
 
 func caseGoalRevertRequests(t *testing.T) {
 	t.Run("registration", caseGoalRevertRegistration)
+	t.Run("closed", caseGoalRevertClosed)
 	t.Run("rejections", caseGoalRevertRejections)
 	t.Run("routing", caseGoalRevertRouting)
 	t.Run("start failure", caseGoalRevertStartFailure)
@@ -222,6 +223,41 @@ func caseGoalRevertRegistration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func caseGoalRevertClosed(t *testing.T) {
+	testHome(t)
+	f := newRevertRequest(t, false)
+	closeRevertTarget(t, f)
+	wake := readyConsoleExecution(t, f.project)
+	t.Setenv("PATH", t.TempDir())
+	var out bytes.Buffer
+	code, err := sendRevertRequest(t, f, "cli", "target", &out)
+	if code != 0 || err != nil {
+		t.Fatalf("revert closed Goal: %d %v output=%s", code, err, &out)
+	}
+	awaitSignal(t, wake)
+	ctx := t.Context()
+	target, err := f.s.Goal(ctx, "target")
+	designOK(t, err)
+	id := fmt.Sprintf("revert-%d", target.Seq)
+	tasks, err := f.s.Tasks(ctx, id)
+	designOK(t, err)
+	counts := map[string]int{}
+	for _, task := range tasks {
+		counts[task.Reverts]++
+	}
+	compareEqual(t, counts, map[string]int{"target/newer": 1, "target/older": 1, "": 1})
+	checkRevertReview(t, f.s, id)
+}
+
+func closeRevertTarget(t *testing.T, f revertRequestFixture) {
+	t.Helper()
+	// This fixture has no merge run for the original goal-review Task.
+	compareSQL(t, f.db, "UPDATE tasks SET status='ready',merged_commit=NULL WHERE goal_id='target' AND id='goal-review'")
+	count, err := f.s.CloseGoal(t.Context(), "target", "withdrawn", "human")
+	designOK(t, err)
+	compareEqual(t, count, 1)
 }
 
 func sendRevertRequest(t *testing.T, f revertRequestFixture, mode, arg string, out io.Writer) (int, error) {
@@ -322,7 +358,7 @@ func checkRevertTask(t *testing.T, f revertRequestFixture, task, target graph.Ta
 }
 
 func caseGoalRevertRejections(t *testing.T) {
-	for _, name := range []string{"empty range", "protected paths", "mismatch", "unrelated", "open", "revert", "files", "ancestor"} {
+	for _, name := range []string{"not done", "closed without merge", "empty range", "protected paths", "mismatch", "unrelated", "open", "revert", "files", "ancestor"} {
 		t.Run(name, func(t *testing.T) {
 			testHome(t)
 			f := newRevertRequest(t, false)
@@ -342,8 +378,12 @@ func caseGoalRevertRejections(t *testing.T) {
 func prepareRevertRejection(t *testing.T, f revertRequestFixture, name string) (int, string) {
 	switch name {
 	case "not done":
-		compareSQL(t, f.db, "UPDATE tasks SET status='ready' WHERE goal_id='target' AND id='older'")
-		return 2, "완료된 Goal"
+		compareSQL(t, f.db, "UPDATE tasks SET status='ready',merged_commit=NULL WHERE goal_id='target' AND id='goal-review'")
+		return 2, "완료되거나 닫힌 Goal"
+	case "closed without merge":
+		closeRevertTarget(t, f)
+		compareSQL(t, f.db, "DELETE FROM runs WHERE goal_id='target'")
+		return 2, "되돌릴 변경"
 	case "no merge":
 		compareSQL(t, f.db, "DELETE FROM runs WHERE goal_id='target'")
 		return 2, "되돌릴 변경"

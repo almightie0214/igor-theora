@@ -59,6 +59,21 @@ func caseConsoleDesignChoiceClose(t *testing.T) {
 	if before["chat"].(map[string]any)["pending_choice"] != float64(q.ID) || len(wakes) != 0 {
 		t.Fatal("refused close changed the card or woke engine", before, wakes)
 	}
+	t.Run("waiting status", func(t *testing.T) {
+		if before["chat"].(map[string]any)["status"] != "답을 선택하세요" {
+			t.Fatal("an open card is waiting for a choice, not an answer in progress", before)
+		}
+		for _, value := range designRead(t, h, "/api/design")["chats"].([]any) {
+			row := value.(map[string]any)
+			if row["id"] == float64(q.ChatID) && row["project"] == id {
+				if row["pending_choice"] != float64(q.ID) || row["status"] != "답을 선택하세요" {
+					t.Fatal("list lost the open card or marked it as answering", row)
+				}
+				return
+			}
+		}
+		t.Fatal("open card missing from list")
+	})
 	designStatus(t, consolePost(h, path, body), 200, "")
 	if len(wakes) != 1 || wakes[0] != b {
 		t.Fatal("close must wake only the target project once", wakes)
