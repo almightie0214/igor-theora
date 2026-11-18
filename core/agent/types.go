@@ -83,6 +83,7 @@ type Spec struct {
 	assetOps                                          *assetOps
 	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
+	Stage                                             string
 	CLIDir                                            string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange

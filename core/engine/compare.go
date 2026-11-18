@@ -94,10 +94,10 @@ func (e *Engine) attemptProvider(a *attemptState, role string, s Settings) obser
 
 func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
 	model, contracts, without := e.attemptRole(a, s, role)
-	writer := role == "implementer" || role == "curator"
+	writer := role == "implementer" || a.stage == "curate"
 	a.packet.Role, a.packet.Round = role, a.round
 	l := s.Limits
-	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
+	spec := agent.Spec{Role: role, Stage: a.stage, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
 		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
 		TheoraRules: e.deps.TheoraRules, ArmContracts: contracts, Without: without,
 		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),

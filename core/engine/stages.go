@@ -91,7 +91,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.MCPServers, spec.MCPInvalid = e.runMCPServers()
 		spec.MCPScope = agent.MCPScope{Worktree: a.worktree, Required: "{worktree}", ReadOnly: true}
 	}
-	writer := role == "implementer" || role == "curator"
+	writer := role == "implementer" || a.stage == "curate"
 	if role == "reviewer" {
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
@@ -146,11 +146,8 @@ func reviewScope(allowed, files []string) func(string) (bool, error) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
+	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
 		model = selected
-	}
-	if role == "curator" && model.Provider == "" {
-		model = s.Roles.Implementer
 	}
 	return model
 }

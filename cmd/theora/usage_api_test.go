@@ -131,7 +131,7 @@ func checkAnalysisSources(t *testing.T) {
 	// Each judge request contributes one row to its project's request count.
 	for project, calls := range map[*store.Store]int{sa: 7, sb: 99} {
 		for range calls {
-			compareEqual(t, project.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "curator", Provider: "typesafe", Model: "jev", Input: new(int64(10))}), nil)
+			compareEqual(t, project.AddJudgeCall(contractContext(t), store.JudgeCall{At: at, Purpose: "lessons", Provider: "typesafe", Model: "jev", Input: new(int64(10))}), nil)
 		}
 	}
 	for _, account := range []string{"codex-auth", "codex-auth-2"} {

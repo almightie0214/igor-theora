@@ -48,6 +48,7 @@ func checkRoleContractsLength(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("role contracts: %v %d", err, len(files))
 	}
+	files = append(files, filepath.Join("..", "..", "roles", "retro", "digest.md"))
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -62,7 +63,7 @@ func checkRoleContractsLength(t *testing.T) {
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
 	// Literal role directories let affected select this package for new skill files.
-	for _, role := range []string{"curator", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"retro", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)

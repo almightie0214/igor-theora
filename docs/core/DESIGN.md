@@ -204,7 +204,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
 - 비밀은 홈 `~/.theora/secrets/`에만 두고 경로는 `config.SecretsDir()`에서 계산한다. 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(Google 키 포함)·MCP·telegram·push 키·`keys/`가 여기에 속한다. `config/`에는 비밀 없는 `theora.json`·`design-model.json`·`judge.json`만 둔다.
-- 키 그룹: `roles`(implementer·reviewer 필수, curator·retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
+- 키 그룹: `roles`(implementer·reviewer 필수, retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
 - 역할 사슬과 사용 모델 표는 HTTP·CLI provider를 함께 받는다. CLI 모델도 같은 창 규칙을 쓰며 목록·표에 없는 창은 사용 모델 표에 적는다. CLI provider에는 HTTP live 모델 목록을 묻지 않는다.
 - **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
 - 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
@@ -219,13 +219,12 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | cause | fixed 지적의 원인이 닫혔는지만 판정한다 | `submit_cause` |
 | advisor | 구현자 질문·경로 승인·실패에 답한다(읽기 전용 자식) | `submit_advice` |
 | designer | 사람과 Goal 설계·카드를 만든다, 개인 PC 비서 | `reply` |
-| curator | 리뷰 교훈 쌍을 digest로 접는다(선택) | `submit_digest` |
-| retro | 사용량·결과 지표에서 개선 카드를 낸다(선택) | `submit_cards` |
+| retro | 리뷰 교훈 쌍을 digest로 접고 사용량·결과 지표에서 개선 카드를 낸다(선택) | `curate`: `submit_digest`, `retro`: `submit_cards` |
 | checker | done 뒤 앱을 확인한다(선택) | `submit_check` |
 | librarian | `docs/wiki/`를 쓴다(선택) | `submit_wiki` |
 
 - 모든 역할은 공통 하네스 계약(`roles/AGENTS.md`, `project.harness_contract`로 지정 가능) → 프로젝트 규칙(`.theora/AGENTS.md`, 있을 때) → 역할 계약 → 대상이 Theora일 때의 전용 규칙 → 도구·skill·언어 순서로 지시를 받는다. 공통 계약은 필수이며 프로젝트 규칙이 대체하지 않는다. 진행 방식은 하네스가, 제품 내용은 프로젝트가 우선한다.
-- 역할 계약은 `roles/<role>/agent.md`이며 프로젝트 `.theora/roles/<role>/`로 대체할 수 있다. 공통·역할 계약은 바이너리에 내장되고 완전한 빌드 소스 checkout이 있으면 그쪽을 읽는다. 대상 저장소 루트의 AGENTS.md·CLAUDE.md는 직접 읽지 않으며, Theora 루트 `AGENTS.md`는 개발 세션 안내일 뿐 내장 계약이 아니다.
+- 역할 계약은 `roles/<role>/` 아래에 두며 프로젝트 `.theora/roles/<role>/`로 대체할 수 있다. 회고자는 교훈 정리와 운영 회고의 단계별 계약을 받는다. 공통·역할 계약은 바이너리에 내장되고 완전한 빌드 소스 checkout이 있으면 그쪽을 읽는다. 대상 저장소 루트의 AGENTS.md·CLAUDE.md는 직접 읽지 않으며, Theora 루트 `AGENTS.md`는 개발 세션 안내일 뿐 내장 계약이 아니다.
 - 모든 역할의 모델 사슬에 HTTP·CLI 대상을 섞을 수 있다. 판정기는 역할이 아니라 서비스이며 CLI provider를 받지 않는다: Jev(TypeSafe)·TypeSafe 호환 로컬 서버·HTTP 채팅 모델·Google Decisions 중 하나를 쓴다. 비서 행동 판정·화면 검사는 Jev에서만 동작한다. 사용량은 `usage` 표에 목적과 함께 남긴다.
 - 검색(관련 파일·교훈·memory·skill 선택)은 `retrieval.method`에 따라 판정기 또는 embedding을 쓴다.
 

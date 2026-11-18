@@ -8,6 +8,9 @@ import (
 )
 
 func specTools(s Spec) []codex.ToolSpec {
+	if s.Role == "retro" && s.Stage == "curate" {
+		return []codex.ToolSpec{digestSchema()}
+	}
 	tools := toolSpecs(s.Role, s.AcceptsChoices, s.CheckTaskAnswers != nil)
 	if s.Browser != nil {
 		tools = append(tools, browserSchema())

@@ -9,9 +9,6 @@ import (
 )
 
 func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
-	if role == "curator" {
-		return []codex.ToolSpec{toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})}
-	}
 	tools := []codex.ToolSpec{
 		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); offset and limit apply to each file. 절대 경로는 worktree 밖을 읽기 전용으로 읽되 ~/.theora/secrets/(링크 포함)는 거부한다. ~/.theora/config/ 등 나머지 밖 경로는 읽는다.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("read_output", "Read stored tool output by call_id, execution reference <run_id>/<engine-issued-call-id>, literal output:<escaped-ID> or owned output-file:<hash> when supplied, or gate-<run>-<n>; offset is one based, limit defaults to 2000 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
@@ -70,6 +67,10 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		}
 	}
 	return tools
+}
+
+func digestSchema() codex.ToolSpec {
+	return toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})
 }
 
 func runDescription(role string) string {

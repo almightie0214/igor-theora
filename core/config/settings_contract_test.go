@@ -445,7 +445,7 @@ func checkRemovedRoleWrites(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
-			raw := `{"roles":{"implementer":` + listJSON + `,"curator":{"provider":"codex","model":"chosen","effort":"high"}},"limits":{"no_progress_window":7}}`
+			raw := `{"roles":{"implementer":` + listJSON + `,"retro":{"provider":"codex","model":"chosen","effort":"high"}},"limits":{"no_progress_window":7}}`
 			writeSettingsFile(t, path, raw)
 			cfg, err := Parse(path, []byte(raw))
 			if err != nil {
@@ -466,7 +466,7 @@ func checkUnknownRoleSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	raw := `{}`
 	writeSettingsFile(t, path, raw)
-	for _, name := range []string{"briefer", "maestro"} {
+	for _, name := range []string{"briefer", "maestro", "curator"} {
 		previous := "untouched"
 		_, err := SaveRole(path, name, nil, []Role{{Provider: "codex", Model: "new", Effort: "high"}}, &previous)
 		if err == nil || err.Error() != "unknown role: "+name || previous != "untouched" {

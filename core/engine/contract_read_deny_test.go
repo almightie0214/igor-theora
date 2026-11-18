@@ -16,7 +16,7 @@ import (
 )
 
 func TestReadDeny(t *testing.T) {
-	for _, role := range []string{"implementer", "lane", "reviewer", "advisor", "cause", "checker", "retro", "librarian", "curator"} {
+	for _, role := range []string{"implementer", "lane", "reviewer", "advisor", "cause", "checker", "retro", "librarian"} {
 		t.Run(role, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { checkReadDenyRole(t, role) })
 		})
@@ -59,10 +59,7 @@ func checkReadDenyRole(t *testing.T, role string) {
 	if !slices.Equal(spec.ReadDeny, dirs) || spec.OutsideReadOff {
 		t.Fatalf("ReadDeny=%v OutsideReadOff=%v, want %v", spec.ReadDeny, spec.OutsideReadOff, dirs)
 	}
-	// curator exposes only submit_digest, not file tools.
-	if role != "curator" {
-		checkReadDenySettings(t, f, spec, path)
-	}
+	checkReadDenySettings(t, f, spec, path)
 }
 
 func checkReadDenySettings(t *testing.T, f *fixture, spec agent.Spec, path string) {

@@ -124,9 +124,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "advisor", "curator", "designer", "retro", "checker", "librarian":
+	case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "checker", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, advisor, curator, designer, retro, checker, or librarian")
+		return s, errors.New("role must be implementer, reviewer, cause, advisor, designer, retro, checker, or librarian")
 	}
 	if s.Role == "advisor" {
 		if err := validateAdviceRequest(s.AdviceRequest); err != nil {
@@ -161,7 +161,7 @@ func finishSpec(s Spec) Spec {
 func languageSection() string {
 	code := lang.Current()
 	line := "In text written for a person, call roles "
-	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "정리자", "회고자", "착륙 확인"} {
+	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "회고자", "착륙 확인"} {
 		if i > 0 {
 			line += "·"
 		}
@@ -170,8 +170,11 @@ func languageSection() string {
 	return "\n\n# Language\n\nWrite human-facing text in " + lang.Name(code) + ".\n" + line + " and a conversation " + lang.Text(code, "대화") + "; leave identifiers, commands, paths and quoted source text unchanged."
 }
 
-func toolGuidance(role string) string {
-	switch role {
+func toolGuidance(s Spec) string {
+	if s.Role == "retro" && s.Stage == "curate" {
+		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
+	}
+	switch s.Role {
 	case "retro":
 		return retroToolInstructions
 	case "checker":
@@ -180,8 +183,6 @@ func toolGuidance(role string) string {
 		return librarianToolInstructions
 	case "implementer", "reviewer", "cause", "designer":
 		return ""
-	case "curator":
-		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
 		return ""
 	}
@@ -361,8 +362,11 @@ func (l *loop) notice(body string) {
 }
 
 func (l *loop) finishTools() string {
+	if l.spec.Role == "retro" && l.spec.Stage == "curate" {
+		return "`submit_digest`"
+	}
 	names := map[string]string{
-		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
+		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`",
 		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
@@ -487,6 +491,9 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	case "advisor":
 		return l.advisorCall(ctx, call)
 	case "retro":
+		if l.spec.Stage == "curate" {
+			return l.digestCall(call)
+		}
 		return l.retroCall(call)
 	case "checker":
 		return l.checkCall(call)
@@ -494,8 +501,6 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 		return l.wikiCall(call)
 	case "designer":
 		return l.assistantCall(ctx, call)
-	case "curator":
-		return l.digestCall(call)
 	case "implementer":
 		return l.implementerCall(ctx, call)
 	default:
@@ -532,7 +537,7 @@ func isWrite(name string) bool {
 func (l *loop) digestCall(call codex.Item) (bool, string, error) {
 	if call.Name != "submit_digest" {
 		l.denials++
-		return false, "tool_denied: curator only has submit_digest", nil
+		return false, "tool_denied: curate only has submit_digest", nil
 	}
 	var value Digest
 	if err := decodeArguments(call.Arguments, &value); err != nil {

@@ -30,7 +30,7 @@ func TestReadURLRoles(t *testing.T) {
 		{name: "checker", role: "checker", stage: "check"},
 		{name: "retro", role: "retro", stage: "retro"},
 		{name: "librarian", role: "librarian", stage: "wiki"},
-		{name: "curator", role: "curator", stage: "curate"},
+		{name: "curate", role: "retro", stage: "curate"},
 		{name: "designer", role: "designer", stage: "design"},
 		{name: "done-grade", role: "reviewer", stage: "grade", done: true},
 		{name: "no-task", role: "implementer", stage: "implement", noTask: true},

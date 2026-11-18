@@ -28,7 +28,7 @@ func (s Spec) ContractPath(relative string) (path, source, root string, err erro
 			return "", "", "", nil
 		}
 		if err == nil {
-			err = checkProjectContract(s.ProjectContracts, "AGENTS.md")
+			err = checkProjectContract(s.ProjectContracts, "AGENTS.md", s.roleContractFile())
 		}
 		return file, "project", s.ProjectContracts, err
 	}
@@ -42,7 +42,7 @@ func (s Spec) ContractPath(relative string) (path, source, root string, err erro
 		}
 		file, err := projectContractPath(entry.root, relative)
 		if err == nil {
-			return file, entry.source, entry.root, checkProjectContract(entry.root, relative)
+			return file, entry.source, entry.root, checkProjectContract(entry.root, relative, s.roleContractFile())
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return file, entry.source, entry.root, err
@@ -73,9 +73,9 @@ func projectContractPath(root, relative string) (string, error) {
 	return file, nil
 }
 
-func checkProjectContract(root, relative string) error {
+func checkProjectContract(root, relative, filename string) error {
 	if relative != "AGENTS.md" {
-		relative = filepath.Join(relative, "agent.md")
+		relative = filepath.Join(relative, filename)
 	}
 	file, err := projectContractPath(root, relative)
 	if err != nil {
@@ -83,6 +83,13 @@ func checkProjectContract(root, relative string) error {
 	}
 	_, err = readRepositoryFile(file)
 	return err
+}
+
+func (s Spec) roleContractFile() string {
+	if s.Role == "retro" && s.Stage == "curate" {
+		return "digest.md"
+	}
+	return "agent.md"
 }
 
 func readRoleContract(s *Spec) (string, error) {
@@ -93,7 +100,7 @@ func readRoleContract(s *Spec) (string, error) {
 	if dir == "" {
 		return source, nil
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "agent.md"))
+	data, err := os.ReadFile(filepath.Join(dir, s.roleContractFile()))
 	if err != nil {
 		return source, fmt.Errorf("role contract unreadable: %w", err)
 	}
@@ -169,7 +176,7 @@ func assembleContracts(s Spec) (Spec, error) {
 	if err := addSharedTools(&s); err != nil {
 		return s, err
 	}
-	if guidance := toolGuidance(s.Role); guidance != "" {
+	if guidance := toolGuidance(s); guidance != "" {
 		s.Instructions += "\n\n" + guidance
 	}
 	s, err = addGuidance(s)

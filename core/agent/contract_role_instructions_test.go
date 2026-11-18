@@ -22,8 +22,55 @@ func TestRoleInstructions(t *testing.T) {
 		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
+		{"RetroStageContracts", checkRetroStageContracts},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRetroStageContracts(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"curate", "retro"} {
+		for _, source := range []string{"theora", "project", "arm"} {
+			t.Run(stage+"/"+source, func(t *testing.T) {
+				s, _ := skillRunSpec(t, "retro")
+				s.Stage = stage
+				s.ProjectContracts, s.ArmContracts = t.TempDir(), t.TempDir()
+				for _, entry := range []struct{ root, name string }{
+					{s.RoleContracts, "theora"}, {filepath.Join(s.ProjectContracts, "roles"), "project"}, {filepath.Join(s.ArmContracts, "roles"), "arm"},
+				} {
+					for _, file := range []string{"agent.md", "digest.md"} {
+						putSkillText(t, filepath.Join(entry.root, "retro", file), strings.Repeat(entry.name+"/"+file+" marker. ", 300))
+					}
+					if entry.name == source {
+						break
+					}
+				}
+				frame, err := RequestFrame(&s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				file, other := "agent.md", "digest.md"
+				if stage == "curate" {
+					file, other = other, file
+				}
+				if !strings.HasPrefix(frame.Instructions, repositoryInstructions+"\n\nTest harness marker\n\n"+source+"/"+file+" marker.") || strings.Contains(frame.Instructions, other+" marker.") {
+					t.Fatal("wrong stage contract", frame.Instructions)
+				}
+			})
+		}
+	}
+	for _, stage := range []string{"curate", "retro"} {
+		s, _ := skillRunSpec(t, "retro")
+		s.Stage, s.ProjectContracts = stage, t.TempDir()
+		other := "agent.md"
+		if stage == "retro" {
+			other = "digest.md"
+		}
+		putSkillText(t, filepath.Join(s.ProjectContracts, "roles", "retro", other), s.Instructions)
+		if _, err := RequestFrame(&s); err == nil {
+			t.Fatal("missing stage contract fell back", stage)
+		}
 	}
 }
 
@@ -95,10 +142,14 @@ func checkProjectRoleContractOverridesTheora(t *testing.T) {
 
 func checkCommonAndProjectLayersForEveryRole(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "designer", "curator", "retro", "checker", "librarian"} {
-		t.Run(role, func(t *testing.T) {
+	for _, entry := range []struct{ role, stage string }{
+		{"implementer", "implement"}, {"reviewer", "review"}, {"cause", "cause"}, {"advisor", "advisor"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}, {"checker", "check"}, {"librarian", "wiki"},
+	} {
+		role := entry.role
+		t.Run(entry.stage, func(t *testing.T) {
 			for _, present := range []bool{false, true} {
 				s, _ := skillRunSpec(t, role)
+				s.Stage = entry.stage
 				if role == "advisor" {
 					s, _ = advisorSpec(t, "decision")
 				}
@@ -233,13 +284,17 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 }
 
 func checkLessonsExcludedRoles(t *testing.T) {
-	for _, role := range []string{"cause", "designer", "curator"} {
-		t.Run(role, func(t *testing.T) {
+	for _, entry := range []struct{ role, stage string }{{"cause", "cause"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}} {
+		role := entry.role
+		t.Run(entry.stage, func(t *testing.T) {
 			end := roleEnd(role)
 			if role == "cause" {
 				end = call("submit_cause", `{"prior":[]}`)
+			} else if entry.stage == "curate" {
+				end = call("submit_digest", `{"content":"done"}`)
 			}
 			s, p := skillRunSpec(t, role, response(end))
+			s.Stage = entry.stage
 			if role == "cause" {
 				putSkillText(t, filepath.Join(s.RoleContracts, role, "tools.md"), toolAsset(t, role+"/tools.md"))
 			}
@@ -314,13 +369,15 @@ func sharedToolsFailure(t *testing.T, role, source, relative, mode string) {
 }
 
 func sharedToolsOtherRoles(t *testing.T) {
-	for _, role := range []string{"retro", "curator"} {
-		t.Run(role, func(t *testing.T) {
-			end := roleEnd(role)
-			if role == "retro" {
-				end = call("submit_cards", `{"cards":[]}`)
+	for _, stage := range []string{"retro", "curate"} {
+		t.Run(stage, func(t *testing.T) {
+			end := call("submit_cards", `{"cards":[]}`)
+			if stage == "curate" {
+				end = call("submit_digest", `{"content":"done"}`)
 			}
-			s, p := skillRunSpec(t, role, response(end))
+			s, p := skillRunSpec(t, "retro", response(end))
+			s.Stage = stage
+			putSkillText(t, filepath.Join(s.RoleContracts, "retro", "digest.md"), s.Instructions)
 			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
 			if err := os.Remove(filepath.Join(s.RoleContracts, "tools.md")); err != nil {
 				t.Fatal(err)
@@ -328,7 +385,7 @@ func sharedToolsOtherRoles(t *testing.T) {
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}
-			if len(p.requests) != 1 || p.requests[0].Instructions != repositoryInstructions+"\n\nTest harness marker\n\n"+s.Instructions+"\n\n"+toolGuidance(role)+languageSection() {
+			if len(p.requests) != 1 || p.requests[0].Instructions != repositoryInstructions+"\n\nTest harness marker\n\n"+s.Instructions+"\n\n"+toolGuidance(s)+languageSection() {
 				t.Fatal("tools changed a non-repository role")
 			}
 		})
