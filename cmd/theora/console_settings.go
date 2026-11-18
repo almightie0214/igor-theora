@@ -165,15 +165,21 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	status := map[string]consoleModelStatus{}
 	for _, provider := range accountProviders {
 		before := c.savedToken(provider)
-		_, err := c.queryModels(ctx, provider)
+		err := c.queryModels(ctx, provider, c.httpModelLookup)
 		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
-			_, err = c.queryModels(ctx, provider)
+			err = c.queryModels(ctx, provider, c.httpModelLookup)
 		}
 		status[provider] = modelListStatus(err)
 	}
 	for _, provider := range config.CLIProviders {
-		_, err := c.queryModels(ctx, provider)
-		status[provider] = modelListStatus(err)
+		if cliInPath(provider) != nil {
+			c.mu.Lock()
+			delete(c.listed, provider)
+			delete(c.catalogByProvider, provider)
+			c.mu.Unlock()
+			continue
+		}
+		status[provider] = modelListStatus(c.queryModels(ctx, provider, c.cliModelLookup))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -244,14 +250,10 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 }
 
 // Caller holds modelMu so live list requests stay serialized.
-func (c *consoleControl) queryModels(ctx context.Context, provider string) (consoleModelList, error) {
+func (c *consoleControl) queryModels(ctx context.Context, provider string, lookup func(context.Context, string) (consoleModelList, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	list := consoleModelList{}
-	err := errors.New("model lookup unavailable")
-	if c.models != nil {
-		list, err = c.models(ctx, c.home, provider)
-	}
+	list, err := lookup(ctx, provider)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.listed == nil {
@@ -267,7 +269,7 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 		c.listed[provider] = list
 		c.catalogByProvider[provider] = list.Catalog
 	}
-	return list, err
+	return err
 }
 
 func consoleModelChoices(roles map[string][]config.Role, models config.Models, listed map[string]consoleModelList, catalog map[string]map[string]int) map[string][]consoleModelItem {
@@ -325,18 +327,19 @@ func cliInPath(provider string) error {
 	return gate.LookPath(cliBinary(provider))
 }
 
-func consoleModels(ctx context.Context, project, provider string) (consoleModelList, error) {
-	return consoleModelLookup(ctx, project, provider, startCLIAgent)
+func (c *consoleControl) httpModelLookup(ctx context.Context, provider string) (consoleModelList, error) {
+	if c.models == nil {
+		return consoleModelList{}, errors.New("model lookup unavailable")
+	}
+	return c.models(ctx, c.home, provider)
 }
 
-func consoleModelLookup(ctx context.Context, project, provider string, start codex.StartAgent) (consoleModelList, error) {
-	if slices.Contains(config.CLIProviders, provider) {
-		if err := cliInPath(provider); err != nil {
-			return consoleModelList{}, err
-		}
-		caps, err := codex.CLIModels(ctx, provider, start)
-		return consoleModelList{IDs: slices.Sorted(maps.Keys(caps)), Capabilities: caps}, err
-	}
+func (c *consoleControl) cliModelLookup(ctx context.Context, provider string) (consoleModelList, error) {
+	caps, err := codex.CLIModels(ctx, provider, c.modelAgent)
+	return consoleModelList{IDs: slices.Sorted(maps.Keys(caps)), Capabilities: caps}, err
+}
+
+func consoleModels(ctx context.Context, project, provider string) (consoleModelList, error) {
 	auth, _, err := consoleModelAuth(project, provider)
 	if err != nil {
 		var pathErr *os.PathError

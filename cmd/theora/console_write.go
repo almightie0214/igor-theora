@@ -54,6 +54,7 @@ type consoleControl struct {
 	projectRename     func(string, string, io.Writer) (int, error)
 	projectPath       func(context.Context, string, string, string, string, io.Writer, projectInspect, projectCloneBoundary) (int, error)
 	models            func(context.Context, string, string) (consoleModelList, error)
+	modelAgent        codex.StartAgent
 	modelMu           sync.Mutex
 	measureMu         sync.Mutex
 	measureGate       chan struct{}
@@ -83,7 +84,7 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 		return startAppWindow(entry, []string{"window"})
 	}, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, readCodexSession: readCodexSession, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		return consoleEngineAt(ctx, project, current, binary, consoleGitMetadata)
-	}, wakeEngine: connectConsoleWake, models: consoleModels, now: time.Now, judgeModels: judgeModelsURL, googleModels: googleModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
+	}, wakeEngine: connectConsoleWake, models: consoleModels, modelAgent: startCLIAgent, now: time.Now, judgeModels: judgeModelsURL, googleModels: googleModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
 		return startConsoleCommand(binary, args, project, logName)
 	}, loginRun: func(ctx context.Context, provider, account, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, account, project, out)

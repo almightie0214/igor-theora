@@ -17,6 +17,7 @@ func emptyConsoleModels(context.Context, string, string) (consoleModelList, erro
 
 func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 	dir, _, c, h := writeConsole(t)
+	cliRoutePATH(t, false)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-access" {
 			t.Error("missing bearer")

@@ -28,9 +28,6 @@ func checkCLIConsoleServer(t *testing.T) consoleRow {
 	_, _, c, h := writeConsole(t)
 	dir := cliRoutePATH(t, false)
 	checkCLIConsoleConnection(t, designRead(t, h, "/api/snapshot")["providers"], false)
-	cliRouteInstall(t, dir)
-	rows := designRead(t, h, "/api/snapshot")["providers"]
-	checkCLIConsoleConnection(t, rows, true)
 	writeTestFile(t, settingsPath(), `{
 		"models":{"shown":["agy:gemini-4-carbon","claudecode:sonnet","claudecode:manual-model"],"capabilities":{
 			"agy:gemini-4-carbon":{"context_tokens":200000,"reasoning_efforts":["low","high"]},
@@ -38,19 +35,33 @@ func checkCLIConsoleServer(t *testing.T) consoleRow {
 		}}
 	}`)
 	starts := 0
-	c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
-		return consoleModelLookup(ctx, project, provider, func(_ context.Context, _ string, args, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
-			starts++
-			if !reflect.DeepEqual(args, []string{"agy", "acp", "--disable-telemetry"}) {
-				t.Errorf("unexpected catalog process: %v", args)
-			}
-			return cliConsoleACP(t, starts == 2)
-		})
+	c.modelAgent = func(_ context.Context, _ string, args, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		starts++
+		if !reflect.DeepEqual(args, []string{"agy", "acp", "--disable-telemetry"}) {
+			t.Errorf("unexpected catalog process: %v", args)
+		}
+		return cliConsoleACP(t, starts == 2)
 	}
+	httpLookups := 0
+	c.models = func(_ context.Context, _, provider string) (consoleModelList, error) {
+		if !containsAccount(accountProviders, provider) {
+			t.Errorf("HTTP model lookup received %q", provider)
+		}
+		httpLookups++
+		return consoleModelList{}, nil
+	}
+	checkCLIConsoleDisconnected(t, readCLIConsoleModels(t, h))
+	compareEqual(t, starts, 0)
+	cliRouteInstall(t, dir)
+	rows := designRead(t, h, "/api/snapshot")["providers"]
+	checkCLIConsoleConnection(t, rows, true)
 	models := readCLIConsoleModels(t, h)
 	checkCLIConsoleModels(t, models, true)
 	checkCLIConsoleModels(t, readCLIConsoleModels(t, h), false)
+	t.Setenv("PATH", t.TempDir())
+	checkCLIConsoleDisconnected(t, readCLIConsoleModels(t, h))
 	compareEqual(t, starts, 2)
+	compareEqual(t, httpLookups, 4*len(accountProviders))
 	checkCLIConsoleSaves(t, h)
 	return consoleRow{"providers": rows, "settings": designRead(t, h, "/api/settings"), "models": models}
 }
@@ -75,6 +86,30 @@ func readCLIConsoleModels(t *testing.T, h http.Handler) map[string]json.RawMessa
 	var models map[string]json.RawMessage
 	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings/models")), &models))
 	return models
+}
+
+func checkCLIConsoleDisconnected(t *testing.T, models map[string]json.RawMessage) {
+	t.Helper()
+	var status map[string]consoleModelStatus
+	designOK(t, json.Unmarshal(models["status"], &status))
+	if len(status) != len(accountProviders) || !status["codex"].OK {
+		t.Fatal("disconnected CLI changed HTTP catalog status", status)
+	}
+	for provider, saved := range map[string]map[string]int{
+		"agy":        {"gemini-4-carbon": 200000},
+		"claudecode": {"sonnet": 200000, "manual-model": 0},
+	} {
+		var items []consoleModelItem
+		designOK(t, json.Unmarshal(models[provider], &items))
+		if len(items) != len(saved) {
+			t.Fatal("live or saved model list incorrect after disconnect", provider, items)
+		}
+		for _, item := range items {
+			if window, ok := saved[item.ID]; !ok || item.ContextTokens != window || item.Listed || item.CapabilityLookupFailed {
+				t.Fatal("saved model not preserved across disconnect", provider, item)
+			}
+		}
+	}
 }
 
 func checkCLIConsoleModels(t *testing.T, models map[string]json.RawMessage, agyOK bool) {
