@@ -82,6 +82,7 @@ func checkGoJSONFailures(t *testing.T) {
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/b","Test":"TestParent/leaf","Elapsed":0.1}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Test":"TestParent","Elapsed":0.12}
 {"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Elapsed":0.13}
+{"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/b","Elapsed":0.14}
 `
 	command := CommandResult{Argv: []string{"go", "test", "-json", "./..."}, ExitCode: 1,
 		Stderr: []byte("unrelated toolchain diagnosti"), StderrTruncated: true}
@@ -96,6 +97,41 @@ func checkGoJSONFailures(t *testing.T) {
 			t.Fatalf("JSON event time changed failure identity: %s != %s", items[1].Key, otherKey)
 		}
 		otherKey = items[1].Key
+	}
+	t.Run("clipped event stream", func(t *testing.T) {
+		checkClippedGoJSONFailures(t, plain.Key)
+	})
+}
+
+func checkClippedGoJSONFailures(t *testing.T, plainKey string) {
+	const stream = `{"Action":"start","Package":"m/a"}
+{"Action":"start","Package":"m/b"}
+{"Action":"fail","Package":"m/a","Test":"TestParent/leaf"}
+{"Action":"fail","Package":"m/a"}
+{"Action":"fail","Package":"m/b","Test":"TestUnfinished"}
+{"Action":"output","Package":"m/b","Output":"partial`
+	for _, tc := range []struct {
+		argv       []string
+		recognized bool
+	}{
+		{[]string{"go", "test", "-json", "./..."}, true},
+		{[]string{"go", "test", "-p=1", "-json", "./..."}, true},
+		{[]string{"go", "test", "-p", "1", "-mod", "readonly", "-test.coverprofile=cover.out", "-json", "./..."}, true},
+		{[]string{"go.exe", "-C=sub", "test", "./...", "-run", "TestParent", "--json=true"}, true},
+		{[]string{"go", "test", "./...", "-args", "-json"}, false},
+		{[]string{"go", "test", "-run", "-json", "./..."}, false},
+		{[]string{"go", "test", "-json", "-json=false", "./..."}, false},
+		{[]string{"go", "test", "-custom=value", "first-test-arg", "-json"}, false},
+	} {
+		command := CommandResult{Argv: tc.argv, ExitCode: 1, Stdout: []byte(stream), StdoutTruncated: true}
+		items := FailureItems(Report{Commands: []CommandResult{command}})
+		if !tc.recognized {
+			if len(items) != 0 {
+				t.Errorf("%q: unverified JSON prefix produced items: %+v", tc.argv, items)
+			}
+		} else if len(items) != 1 || items[0].Key != plainKey {
+			t.Errorf("%q: want only the completed package's leaf, got %+v", tc.argv, items)
+		}
 	}
 }
 
@@ -218,6 +254,17 @@ func checkFailureTimeIdentity(t *testing.T) {
 	const nextDurations = "0.13s call diagnostic before table\r\n=== slowest 1 durations ===\r\n0.15s call     tests/test_1s.py::test_x\r\n\r\n0.14s call diagnostic after table\r\n1 failed in 0.15s\r\n"
 	const decorated = "=== diagnostic value 9.99s ===\n=============================== 1 failed in 9.99s ===============================\n"
 	const nextDecorated = "=== diagnostic value 9.99s ===\n=============================== 1 failed in 10.00s ==============================\n"
+	const captured = "---- Captured stdout call ----\n1 failed in 0.12s\n==== short test summary info ====\nFAILED tests/test_x.py::test_x\n1 failed in 0.12s\n"
+	const nextCaptured = "---- Captured stdout call ----\n1 failed in 0.12s\n==== short test summary info ====\nFAILED tests/test_x.py::test_x\n1 failed in 0.15s\n"
+	const goJSON = `{"Time":"2026-11-18T00:00:01Z","Action":"start","Package":"m/a"}
+{"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Output":"FAIL\tm/a\t0.777s\n"}
+{"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Output":"init failed: {\"Elapsed\":0.12}\n"}
+{"Time":"2026-11-18T00:00:01Z","Action":"output","Package":"m/a","Output":"FAIL\tm/a\t0.013s\n"}
+{"ImportPath":"m/other","Action":"build-output","Output":"compiler message\n"}
+{"Time":"2026-11-18T00:00:01Z","Action":"fail","Package":"m/a","Elapsed": 0.1}
+`
+	nextJSON := strings.NewReplacer("00:00:01Z", "00:00:05Z", `"Elapsed": 0.1`, `"Elapsed": 10.001`, `\t0.013s`, `\t0.014s`).Replace(goJSON)
+	goTest := []string{"go", "test", "-json", "./a"}
 	pytest := []string{"pytest", "-q", "--durations=1"}
 	for _, tc := range []struct {
 		name, base, changedTime, changedFailure string
@@ -226,6 +273,11 @@ func checkFailureTimeIdentity(t *testing.T) {
 		{"pytest count", "1 failed in 0.12s", "1 failed in 1.46s", "2 failed in 1.46s", []string{"pytest", "-q"}},
 		{"pytest summary padding", decorated, nextDecorated, strings.Replace(nextDecorated, "1 failed", "2 failed", 1), []string{"pytest"}},
 		{"pytest decorated diagnostic", decorated, nextDecorated, strings.Replace(nextDecorated, "value 9.99s", "value 10.00s", 1), []string{"pytest"}},
+		{"pytest captured timing diagnostic", captured, nextCaptured, strings.Replace(nextCaptured, "1 failed in 0.12s", "1 failed in 0.90s", 1), pytest},
+		{"Go JSON diagnostic", goJSON, nextJSON, strings.Replace(nextJSON, `\"Elapsed\":0.12`, `\"Elapsed\":0.90`, 1), goTest},
+		{"Go JSON package", goJSON, nextJSON, strings.ReplaceAll(nextJSON, "m/a", "m/b"), goTest},
+		{"Go JSON footer-shaped diagnostic", goJSON, nextJSON, strings.Replace(nextJSON, `\t0.777s`, `\t0.888s`, 1), goTest},
+		{"Go JSON diagnostic bytes", goJSON, nextJSON, strings.Replace(nextJSON, "init failed", `init fail\u0065d`, 1), goTest},
 		{"pytest filename", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 0.12s ===\n", "FAILED test_1s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", "FAILED test_2s.py::test_x\n=== 1 failed, 2 passed in 1.46s ===\n", []string{"python", "-m", "pytest"}},
 		{"pytest duration file", durations, nextDurations, strings.Replace(nextDurations, "test_1s.py", "test_2s.py", 1), pytest},
 		{"pytest duration test", durations, nextDurations, strings.Replace(nextDurations, "::test_x", "::test_y", 1), pytest},
@@ -248,6 +300,19 @@ func checkFailureTimeIdentity(t *testing.T) {
 			}
 		})
 	}
+	t.Run("pytest stderr diagnostic", func(t *testing.T) {
+		command := CommandResult{Argv: []string{"pytest", "-s", "-q"}, ExitCode: 1,
+			Stdout: []byte("FAILED tests/test_x.py::test_x\n1 failed in 0.12s\n"), Stderr: []byte("1 failed in 0.12s\n")}
+		base := oneFailureItem(t, command)
+		command.Stdout = []byte("FAILED tests/test_x.py::test_x\n1 failed in 0.90s\n")
+		if got := oneFailureItem(t, command); got.Key != base.Key {
+			t.Errorf("terminal summary time changed the key: %+v, %+v", base, got)
+		}
+		command.Stderr = []byte("1 failed in 0.90s\n")
+		if got := oneFailureItem(t, command); got.Key == base.Key {
+			t.Errorf("uncaptured stderr diagnostic did not change the key: %+v, %+v", base, got)
+		}
+	})
 }
 
 func failedSummary(argv []string, stdout, stderr string) string {
