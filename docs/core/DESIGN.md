@@ -183,7 +183,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | --- | --- |
 | `project add\|list\|remove\|rename\|path` | 프로젝트 등록·조회·제거(디렉터리·DB는 남김) |
 | `login`·`logout` | 계정 자격 추가·삭제 |
-| `goal add\|update\|show\|close\|revert` | Goal 원자 등록·부분 갱신·카드 출력·닫기·되돌림 Goal 등록 |
+| `goal add\|update\|show\|close` | Goal 원자 등록·부분 갱신·카드 출력·닫기 |
+| `goal revert` | 완료·닫힌 Goal의 착륙분을 되돌릴 Goal 등록 |
 | `compare add` | 비교 Goal 등록 |
 | `run [--start]` | 홈 감독 부모. 냉기동은 실행 선택을 비운다 |
 | `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
