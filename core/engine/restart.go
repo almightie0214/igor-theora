@@ -176,6 +176,11 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 	if err := e.historyBefore(ctx, a, prepare.ID); err != nil {
 		return nil, err
 	}
+	lineage, err := e.attemptReviewLineage(ctx, task, runs, 0)
+	if err != nil {
+		return nil, err
+	}
+	a.fromReview, a.findings = lineage.runID != 0, lineage.findings
 	return a, e.taskPacket(ctx, a)
 }
 

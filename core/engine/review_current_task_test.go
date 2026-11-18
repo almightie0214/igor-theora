@@ -13,10 +13,15 @@ import (
 // A reviewer packet names the current Task authority and every earlier run as history, never a stale snapshot.
 func TestReviewCurrentTask(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"updated_scope", "unchanged_scope", "review_evidence"} {
+	for _, name := range []string{"updated_scope", "unchanged_scope"} {
 		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
 
 			checkReviewCurrentTask(t, name)
+		}))
+	}
+	for _, stage := range []string{"review", "gate"} {
+		t.Run("review_evidence/"+stage, parallelFixtureBubble(func(t *testing.T) {
+			checkReviewLineageAfterRestart(t, stage)
 		}))
 	}
 	for _, tc := range []struct {
@@ -64,11 +69,6 @@ func checkReviewCurrentTask(t *testing.T, name string) {
 	a, err := seedCurrentReview(t, f, name)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if name == "review_evidence" {
-		a.round = 2
-		a.findings = []agent.Finding{{Severity: "blocking", Rule: "Current evidence required", File: "t1.txt", Summary: "Prior review issue", Reason: "Check current candidate"}}
-		a.submit.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Updated current candidate", Cause: "Missing current evidence at request assembly"}}
 	}
 	reviewed := false
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -183,7 +183,95 @@ func checkCurrentReviewRequest(t *testing.T, req codex.Request, a *attemptState,
 	if name == "unchanged_scope" {
 		requireText(t, packet, "Title: t1", "Implement t1", `Allowed paths: ["t1.txt"]`, "# Advisor history", "Only t1.txt is authorized")
 	}
-	if name == "review_evidence" {
-		requireText(t, packet, "Diff statistics:\nt1.txt\n\nCandidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)", "# Implementer claims", "Implement task", "# Implementer tests_run\n\n- fixture gate", "# Prior findings", `"severity":"blocking"`, "Prior review issue", "Dispositions:\n1. fixed: Updated current candidate", "cause: Missing current evidence at request assembly")
+}
+
+func checkReviewLineageAfterRestart(t *testing.T, failedStage string) {
+	tasks := oneTask()
+	check := gateArgs("content", "base.txt", "base\n")
+	if failedStage == "review" {
+		tasks[0].Checks = [][]string{check}
 	}
+	f := newFixture(t, tasks, nil)
+	if failedStage == "gate" {
+		f.setGate(check)
+	}
+	seedFailedReviewLineage(t, f, failedStage)
+
+	f.e = New(f.deps)
+	designOK(t, f.e.Reset(f.ctx))
+	a, err := f.e.resume(f.ctx, f.task("t1"))
+	if err != nil || a == nil || a.entry != "capture" || a.round != 3 {
+		t.Fatalf("restart from round 3 capture: %+v, %v", a, err)
+	}
+	wantFindings := 0
+	if failedStage == "review" {
+		wantFindings = 1
+	}
+	if len(a.findings) != wantFindings {
+		t.Errorf("resume restored the wrong findings: %+v", a.findings)
+	}
+	reviewed := false
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		reviewed = true
+		packet := req.Items[0].Text
+		requireText(t, packet, "Diff statistics:\nt1.txt", "# Implementer claims", "Implement task", "# Implementer tests_run\n\n- fixture gate")
+		_, prior, _ := strings.Cut(packet, "# Prior findings\n\n")
+		if wantFindings > 0 {
+			requireText(t, packet, `["fixture" "content" "base.txt" "base\n"]: exit 0`)
+			requireText(t, prior, `1. {"rule":`, `"severity":"blocking"`, "Check behavior", "Dispositions:\n1. fixed: Documented current candidate", "cause: Missing evidence in the original candidate")
+		} else {
+			requireText(t, packet, "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)")
+			if strings.Contains(prior, "Check behavior") || strings.Contains(prior, "Documented current candidate") {
+				t.Error("latest PASS did not retire the earlier findings and dispositions", packet)
+			}
+		}
+		return passPacketReview(req), nil
+	})
+	out := f.e.runAttempt(f.ctx, a, false)
+	if !reviewed || out.err != nil || out.event.Kind != graph.AttemptMerged {
+		t.Fatalf("resumed review did not finish: %+v; %s", out, f.log.String())
+	}
+}
+
+func seedFailedReviewLineage(t *testing.T, f *fixture, failedStage string) {
+	t.Helper()
+	a := seedSubmittedAttempt(t, f)
+	f.write(".theora/roles/cause/agent.md", "Judge only fixed causes.")
+	f.write(".theora/roles/cause/tools.md", "Use read-only tools and submit_cause.")
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if strings.Contains(req.Items[0].Text, "# Cause check") {
+			return causeReply(true), nil
+		}
+		if n == 0 {
+			return rejectReview(), nil
+		}
+		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "1. fixed: Documented current candidate")
+		return passReview(1), nil
+	})
+	a.entry = "capture"
+	recordLineageFailure(t, f, a, graph.ReviewRejected, "review")
+
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if currentRoundHasFindings(req) {
+			return response(toolCall("write_file", map[string]string{"path": "base.txt", "content": "broken\n"}), toolCall("submit", agent.Submit{
+				Summary: "Address review", TestsRun: []string{},
+				Dispositions: []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Documented current candidate", Cause: "Missing evidence in the original candidate"}},
+			})), nil
+		}
+		return writeSubmit("base.txt", "base\n"), nil
+	})
+	a.round, a.feedback = 2, agent.BuildRoundMessage(2, "", a.findings)
+	recordLineageFailure(t, f, a, graph.GateFailed, failedStage)
+	a.round, a.feedback = 3, agent.BuildRoundMessage(3, a.gateOutput, nil)
+	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
+	designOK(t, f.e.openStage(f.ctx, a, "capture"))
+}
+
+func recordLineageFailure(t *testing.T, f *fixture, a *attemptState, want graph.Failure, stage string) {
+	t.Helper()
+	err := f.e.roundStages(f.ctx, a)
+	if err == nil || failure(err) != want || a.stage != stage {
+		t.Fatalf("round %d ended in %s with %v, want %s/%s", a.round, a.stage, err, stage, want)
+	}
+	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
 }

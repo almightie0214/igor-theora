@@ -36,7 +36,6 @@ type attemptState struct {
 	priorTarget                               codex.TargetAccount
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
-	reviewDispositions                        []agent.Disposition
 	feedback, gateOutput                      string
 	checks                                    *candidateChecks
 	runID                                     int64
@@ -62,13 +61,6 @@ type attemptState struct {
 	job                                       *job
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
-}
-
-// Non-review rounds submit no dispositions; retain the last finding response.
-func (a *attemptState) keepReviewDispositions() {
-	if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
-		a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-	}
 }
 
 func (e *Engine) newAttempt(task graph.Task, prior *attemptState) *attemptState {
@@ -223,8 +215,6 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 		a.mergedGateDue = false
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {
-			a.keepReviewDispositions()
-			a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 			a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
 		} else {
 			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)

@@ -196,9 +196,11 @@ func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
 		t.Error(err)
 		return err
 	}
+	lastReview := reviews[len(reviews)-1]
+	requireText(t, lastReview.Result, "Arm follow-up")
 	_, checks, _ := strings.Cut(requestText(req), "Candidate checks:\n")
 	checks, _, _ = strings.Cut(checks, "# Implementer claims")
-	requireText(t, checks, `["fixture" "pass" "grade-check"]: exit 0`, fmt.Sprintf(`read_output "gate-%d-1"`, reviews[len(reviews)-1].ID))
+	requireText(t, checks, `["fixture" "pass" "grade-check"]: exit 0`, fmt.Sprintf(`read_output "gate-%d-1"`, lastReview.ID))
 	if strings.Contains(requestText(req), "# Prior findings") || strings.Contains(req.Instructions, "Arm reviewer contract") {
 		t.Error("grade inherited arm review history or contract")
 	}
@@ -372,7 +374,10 @@ func installCompareRoles(t *testing.T, f *fixture, lanes bool) {
 		if reviews == 1 {
 			return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Fix", Findings: causeFindings()})), nil
 		}
-		return passReview(1, 2), nil
+		return response(toolCall("submit_review", agent.Review{
+			Verdict: "pass", Summary: "Arm passed", Findings: []agent.Finding{{Severity: "minor", File: "followup.txt", Summary: "Arm follow-up", Reason: "Outside arm scope"}},
+			Prior: []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "Verified diff"}, {Finding: 2, Resolved: true, Reason: "Verified diff"}},
+		})), nil
 	})
 }
 

@@ -145,13 +145,11 @@ func applyCaptureResult(a *attemptState, run store.Run, value attemptRunResult) 
 
 func (e *Engine) continueConflictRound(a *attemptState) {
 	tree := a.conflictTree
-	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.PreviousCandidate, tree.Round+1
 	a.entry, a.fromReview = "implement", false
 	a.mergedGateDue = false
 	a.mergedTree = nil
 	a.packet.BaseCommit = a.base
-	a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 	a.feedback = conflictRoundMessage(a.round, tree.Next)
 }
 
@@ -217,7 +215,6 @@ func applyConflictNext(a *attemptState, run store.Run) error {
 	if len(next.Base) != 40 || len(next.PreviousBase) != 40 || (len(next.PreviousCandidate) != 40 && !(next.Kind == "conflict_unresolved" && next.PreviousCandidate == "")) || next.Candidate != "" {
 		return fmt.Errorf("run %d invalid conflict continue", run.ID)
 	}
-	a.keepReviewDispositions()
 	a.conflictTree = &mergedTree{Next: *next, Round: run.Round}
 	a.mergedTree = nil
 	a.base, a.candidate, a.fromReview = next.Base, next.PreviousCandidate, false
