@@ -321,14 +321,15 @@ func parseKnown(path string, data []byte) (Config, error) {
 	if contractsErr != nil {
 		var supplied struct {
 			Project struct {
-				RoleContracts *string `json:"role_contracts"`
+				RoleContracts   *string `json:"role_contracts"`
+				HarnessContract *string `json:"harness_contract"`
 			} `json:"project"`
 		}
 		if err := json.Unmarshal(data, &supplied); err != nil {
 			return Config{}, err
 		}
-		if supplied.Project.RoleContracts == nil {
-			return Config{}, fmt.Errorf("resolve default role contracts: %w", contractsErr)
+		if supplied.Project.RoleContracts == nil || supplied.Project.HarnessContract == nil {
+			return Config{}, fmt.Errorf("resolve default contracts: %w", contractsErr)
 		}
 	}
 	if err := inheritRoles(&cfg.Roles, fields["roles"]); err != nil {

@@ -26,7 +26,7 @@ func DefaultRoles(projectPath string) string {
 
 // The target project's AGENTS.md is not Theora's harness contract.
 func DefaultHarness() string {
-	return defaultContract(sourceCheckout(), "AGENTS.md")
+	return defaultContract(sourceCheckout(), filepath.Join("roles", "AGENTS.md"))
 }
 
 func defaultContract(source, name string) string {

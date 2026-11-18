@@ -287,14 +287,15 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 		return err
 	}
 	file := project.HarnessContract
-	if sources["harness"] == "project" {
-		file = filepath.Join(project.Path, ".theora", "AGENTS.md")
-	} else if err := openHarnessFile(file); err != nil {
+	if err := openHarnessFile(file); err != nil {
 		return err
 	}
 	attrs := []any{"harness_file", file}
 	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "curator", "retro", "checker", "librarian"} {
 		attrs = append(attrs, name, sources[name])
+	}
+	if source := sources["project_rules"]; source != "" {
+		attrs = append(attrs, "project_rules", source)
 	}
 	logger.Info("contracts", attrs...)
 	return nil

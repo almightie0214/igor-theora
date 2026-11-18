@@ -136,27 +136,11 @@ func prepareSpec(s Spec) (Spec, error) {
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
 	}
-	roleSource, err := readRoleContract(&s)
-	if err != nil {
-		return s, err
-	}
-	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
-		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
-	}
-	if err := addTheoraRules(&s, roleSource); err != nil {
-		return s, err
-	}
 	s.Limits = limitsWithDefaults(s.Limits)
 	if err := validateLimits(s.Limits); err != nil {
 		return s, err
 	}
-	if err := addSharedTools(&s); err != nil {
-		return s, err
-	}
-	if guidance := toolGuidance(s.Role); guidance != "" {
-		s.Instructions += "\n\n" + guidance
-	}
-	s, err = addGuidance(s, roleSource)
+	s, err := assembleContracts(s)
 	if err != nil {
 		return s, err
 	}

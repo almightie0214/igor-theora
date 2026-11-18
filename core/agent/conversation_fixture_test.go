@@ -183,7 +183,9 @@ func response(items ...codex.Item) codex.Response {
 func testSpec(t *testing.T, replies ...codex.Response) (Spec, *queuedProvider) {
 	p := &queuedProvider{responses: replies}
 	text := strings.Repeat("contract ", 500)
-	return Spec{executor: &scriptedExecutor{}, Role: "implementer", RoleContracts: newRoleFiles(t, text), Worktree: t.TempDir(), Instructions: text, Packet: "task", Clock: &fixedClock{}, Provider: p}, p
+	harness := filepath.Join(t.TempDir(), "AGENTS.md")
+	putSkillText(t, harness, "Test harness marker")
+	return Spec{executor: &scriptedExecutor{}, Role: "implementer", HarnessContract: harness, RoleContracts: newRoleFiles(t, text), Worktree: t.TempDir(), Instructions: text, Packet: "task", Clock: &fixedClock{}, Provider: p}, p
 }
 
 type fixedClock struct {

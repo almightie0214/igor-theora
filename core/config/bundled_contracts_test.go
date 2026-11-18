@@ -18,6 +18,12 @@ import (
 )
 
 func TestBundledContracts(t *testing.T) {
+	if _, err := theora.Contracts.ReadFile("roles/AGENTS.md"); err != nil {
+		t.Fatal("bundled harness missing", err)
+	}
+	if _, err := theora.Contracts.ReadFile("AGENTS.md"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("root development instructions bundled: %v", err)
+	}
 	for _, mode := range []string{"missing", "empty", "agent", "designer-tools", "relative", "complete", "spaces"} {
 		t.Run(mode, func(t *testing.T) { checkBundledSource(t, mode) })
 	}
@@ -38,7 +44,7 @@ func TestBundledContracts(t *testing.T) {
 		if root, err := contractsRoot(""); err == nil || root != "" {
 			t.Fatalf("unwritable home = %q, %v", root, err)
 		}
-		if got := defaultContract("", "AGENTS.md"); got != "" {
+		if got := defaultContract("", filepath.Join("roles", "AGENTS.md")); got != "" {
 			t.Fatalf("unavailable harness = %q", got)
 		}
 	})
@@ -55,10 +61,10 @@ func checkBundledLoadError(t *testing.T) {
 	}{
 		{"omitted", "publication", map[string]string{}},
 		{"harness only", "publication", map[string]string{"harness_contract": harness}},
-		{"roles only", "", map[string]string{"role_contracts": roles}},
+		{"roles only", "publication", map[string]string{"role_contracts": roles}},
 		{"explicit", "", map[string]string{"role_contracts": roles, "harness_contract": harness}},
-		{"blank", "invalid", map[string]string{"role_contracts": ""}},
-		{"relative", "invalid", map[string]string{"role_contracts": "roles"}},
+		{"blank", "invalid", map[string]string{"role_contracts": "", "harness_contract": harness}},
+		{"relative", "invalid", map[string]string{"role_contracts": "roles", "harness_contract": harness}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			configHome(t)
@@ -131,7 +137,7 @@ func checkBundledSource(t *testing.T, mode string) {
 	if mode == "complete" || mode == "spaces" {
 		want = source
 	}
-	if DefaultRoles(t.TempDir()) != filepath.Join(want, "roles") || DefaultHarness() != filepath.Join(want, "AGENTS.md") {
+	if DefaultRoles(t.TempDir()) != filepath.Join(want, "roles") || DefaultHarness() != filepath.Join(want, "roles", "AGENTS.md") {
 		t.Fatalf("defaults did not use %q: roles=%q harness=%q", want, DefaultRoles(""), DefaultHarness())
 	}
 	assertBundledTree(t, want)
@@ -151,7 +157,7 @@ func checkBundledDevelopment(t *testing.T) {
 	if want == "" {
 		want = bundledPath(t)
 	}
-	if DefaultRoles("") != filepath.Join(want, "roles") || DefaultHarness() != filepath.Join(want, "AGENTS.md") {
+	if DefaultRoles("") != filepath.Join(want, "roles") || DefaultHarness() != filepath.Join(want, "roles", "AGENTS.md") {
 		t.Fatalf("development defaults did not use %q", want)
 	}
 }
@@ -209,7 +215,7 @@ func assertBundledTree(t *testing.T, root string) {
 }
 
 func checkBundledUnchanged(t *testing.T, source, root string) {
-	path := filepath.Join(root, "AGENTS.md")
+	path := filepath.Join(root, "roles", "AGENTS.md")
 	stamp := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err := os.Chtimes(path, stamp, stamp); err != nil {
 		t.Fatal(err)
@@ -232,11 +238,11 @@ func checkBundledPublished(t *testing.T, mode string) {
 	configHome(t)
 	root := bundledPath(t)
 	if mode == "partial" {
-		data, err := theora.Contracts.ReadFile("AGENTS.md")
+		data, err := theora.Contracts.ReadFile("roles/AGENTS.md")
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeSettingsFile(t, filepath.Join(root, "AGENTS.md"), string(data))
+		writeSettingsFile(t, filepath.Join(root, "roles", "AGENTS.md"), string(data))
 		files, _, err := bundledFiles()
 		if err != nil {
 			t.Fatal(err)

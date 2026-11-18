@@ -383,7 +383,7 @@ func projectInstall(ctx context.Context, a *arguments, cwd string, out io.Writer
 	}
 	fmt.Fprintln(out, settings)
 	fmt.Fprintf(out, "gate: %s\ngit: %s\ncommit: %s\n", lang.Text(language, target.plan.Gate), target.git, commit)
-	fmt.Fprintln(out, lang.Text(language, "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)"))
+	fmt.Fprintln(out, lang.Text(language, ".theora/AGENTS.md는 Theora 공통 계약 뒤에 더해진다. 역할 계약을 바꾸려면 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 역할 계약을 쓴다)"))
 	return 0, nil
 }
 

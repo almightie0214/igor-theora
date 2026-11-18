@@ -300,7 +300,8 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	for _, role := range []string{"implementer", "reviewer", "designer"} {
 		f.write(filepath.Join(".theora", "roles", role, "tools.md"), role+" tool instructions.")
 	}
-	f.deps = Deps{Store: f.db, Git: f.git, Gate: scriptGate{}, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.write(filepath.Join(".theora", "roles", "AGENTS.md"), "Common harness instructions.")
+	f.deps = Deps{Store: f.db, Git: f.git, Gate: scriptGate{}, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, HarnessContract: filepath.Join(roles, "AGENTS.md"), Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.network = newMemoryNetwork()
 	f.deps.Listen, f.deps.DialContext = f.network.listen, f.network.dial
 	f.deps.AfterWake = func() {

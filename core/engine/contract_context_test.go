@@ -49,9 +49,13 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 	if err := os.WriteFile(filepath.Join(roles, "tools.md"), []byte("Shared tool instructions."), 0600); err != nil {
 		t.Fatal(err)
 	}
+	harness := filepath.Join(roles, "AGENTS.md")
+	if err := os.WriteFile(harness, []byte("Common harness instructions."), 0600); err != nil {
+		t.Fatal(err)
+	}
 	model := func(name string) Role { return Role{Provider: "codex", Model: name, ContextTokens: 166667} }
 	return Deps{Store: db, Clock: newClock(), Provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}},
-		ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Limits: fixtureLimits(),
+		ProjectPath: dir, Branch: "main", RoleContractsDir: roles, HarnessContract: harness, Limits: fixtureLimits(),
 		Roles:  Roles{Implementer: model("implementer"), Reviewer: model("reviewer")},
 		Logger: slog.New(slog.NewJSONHandler(&testLog{}, nil))}
 }

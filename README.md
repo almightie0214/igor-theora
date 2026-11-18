@@ -145,7 +145,7 @@ provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push,
 | `~/.theora/secrets/` | 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(TypeSafe·Google)·MCP·telegram·push 키와 구독·`keys/`. |
 | `<프로젝트>/.theora/data/core.sqlite3` | 프로젝트 Goal·Task·실행 기록. 계정 상태·사용량 관측은 홈 `~/.theora/data/`에 분리한다. |
 
-프로젝트별 계약은 복사하지 않는다. `.theora/AGENTS.md`는 하네스, `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신한다. 없으면 Theora 기본 계약을 쓰며 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 잘못된 프로젝트 계약은 기본으로 물러나지 않고 오류다. 기본 출처·길이·검증은 [DESIGN §7.7](docs/core/DESIGN.md), 설정은 [§11](docs/core/DESIGN.md)을 본다.
+모든 역할은 Theora 공통 하네스 계약(`roles/AGENTS.md`, 설정 `project.harness_contract`로 지정 가능)을 먼저 받는다. 프로젝트 `.theora/AGENTS.md`가 있으면 공통 계약 뒤에 프로젝트 규칙으로 더해진다. `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신하며, 없으면 Theora 역할 계약을 쓴다. 대상 저장소 루트의 AGENTS.md·CLAUDE.md는 직접 읽지 않는다. 공통 계약을 읽지 못하거나 프로젝트 계약이 잘못되면 기본으로 물러나지 않고 오류다. 계약 구조는 [DESIGN §12](docs/core/DESIGN.md#12-역할), 설정은 [§11](docs/core/DESIGN.md#11-설정)을 본다.
 
 알림은 콘솔 받은편지함에서 확인한다. 기기별 PWA push는 **설정 → 알림**에서 각 기기마다 켜고 테스트하며 서비스 수용과 실제 기기 수신을 구별한다 ([DESIGN §19](docs/core/DESIGN.md)).
 

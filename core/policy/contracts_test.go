@@ -171,18 +171,22 @@ func checkPolicyToolchainRoot(t *testing.T) {
 
 func TestContractSeparation(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "AGENTS.md"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "roles", "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, word := range []string{"DESIGN.md", "legacy-core", "core/p1", ".theora/drafts"} {
+	for _, word := range []string{"DESIGN.md", "legacy-core", "core/p1", ".theora/drafts", "OPERATOR-BRIEF"} {
 		if strings.Contains(text, word) {
 			t.Errorf("harness contains Theora-only detail %q", word)
 		}
 	}
-	if strings.Count(text, "OPERATOR-BRIEF.md") != 1 {
-		t.Error("harness must point once to the Theora operator brief")
+	root, err := os.ReadFile(filepath.Join("..", "..", "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(root), "OPERATOR-BRIEF.md") != 1 || !strings.Contains(string(root), "roles/AGENTS.md") {
+		t.Error("development instructions must point once to the operator brief and to roles/AGENTS.md")
 	}
 }
 

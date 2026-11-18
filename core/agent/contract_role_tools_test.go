@@ -484,8 +484,8 @@ func armContractRun(t *testing.T, source string, projectHarness bool) {
 	}
 	harness := "Theora harness"
 	if projectHarness {
-		harness = "Project harness"
-		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), harness)
+		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Project harness")
+		harness += "\n\n# Project rules (.theora/AGENTS.md)\n\nProject harness"
 	}
 	selected := map[string]string{"arm": s.ArmContracts, "project": s.ProjectContracts, "theora": s.RoleContracts}[source]
 	contract := strings.Repeat(source+" role contract. ", 300)

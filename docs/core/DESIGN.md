@@ -224,7 +224,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | checker | done 뒤 앱을 확인한다(선택) | `submit_check` |
 | librarian | `docs/wiki/`를 쓴다(선택) | `submit_wiki` |
 
-- 계약은 `roles/<role>/agent.md`·`theora.md`·`tools.md`·`skills/`와 하네스 `AGENTS.md`로 조립한다. 바이너리에 embed되며 빌드 소스 checkout의 같은 파일이 모두 있으면 그쪽을 읽는다. 프로젝트 `.theora/AGENTS.md`·`.theora/roles/`가 있으면 우선한다.
+- 모든 역할은 공통 하네스 계약(`roles/AGENTS.md`, `project.harness_contract`로 지정 가능) → 프로젝트 규칙(`.theora/AGENTS.md`, 있을 때) → 역할 계약 → 대상이 Theora일 때의 전용 규칙 → 도구·skill·언어 순서로 지시를 받는다. 공통 계약은 필수이며 프로젝트 규칙이 대체하지 않는다. 진행 방식은 하네스가, 제품 내용은 프로젝트가 우선한다.
+- 역할 계약은 `roles/<role>/agent.md`이며 프로젝트 `.theora/roles/<role>/`로 대체할 수 있다. 공통·역할 계약은 바이너리에 내장되고 완전한 빌드 소스 checkout이 있으면 그쪽을 읽는다. 대상 저장소 루트의 AGENTS.md·CLAUDE.md는 직접 읽지 않으며, Theora 루트 `AGENTS.md`는 개발 세션 안내일 뿐 내장 계약이 아니다.
 - 모든 역할의 모델 사슬에 HTTP·CLI 대상을 섞을 수 있다. 판정기는 역할이 아니라 서비스이며 CLI provider를 받지 않는다: Jev(TypeSafe)·TypeSafe 호환 로컬 서버·HTTP 채팅 모델·Google Decisions 중 하나를 쓴다. 비서 행동 판정·화면 검사는 Jev에서만 동작한다. 사용량은 `usage` 표에 목적과 함께 남긴다.
 - 검색(관련 파일·교훈·memory·skill 선택)은 `retrieval.method`에 따라 판정기 또는 embedding을 쓴다.
 
@@ -249,7 +250,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 부모(`theora run`, 홈 `parent.lock`)는 자식 `run --child`를 띄우고 기다린다. 자식은 홈 `engine.lock`을 쥐고 모든 프로젝트를 맡는다. 잠금은 OS 파일 잠금이다.
 - 자식 종료: 0 종료 · 2 설정 오류 종료 · 3 `<bin>.new`를 설치하고 재시작 · 그 밖은 잠시 뒤 재시작. 새 바이너리가 시작에 실패하면 사람이 백업 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀·수정 Goal 자동 등록은 없다.
-- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·go.mod·contracts.go·AGENTS.md·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점에 있을 때 교체한다.
+- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·go.mod·go.sum·contracts.go·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점에 있을 때 교체한다.
 - 프로젝트 참가 실패는 그 프로젝트만 unavailable로 두고 나머지는 계속 돈다. 종료는 취소 → worker 합류 → 마지막 기록 → Store 닫기 순서다.
 - wake: 버퍼 1 채널(관리·채팅)과 답 대기 방송. job 완료·Store commit·시각 예약(backoff 등)이 깨운다. 주기 tick·안전망 polling은 없다.
 - 관찰 파일 `parent.state`·`run.state`는 단일 writer가 내용이 바뀔 때만 쓴다.

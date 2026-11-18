@@ -602,7 +602,7 @@ func checkConfigHarnessContractValues(t *testing.T) {
 		}
 	}
 	cfg, err := Parse(path, []byte(`{}`))
-	if err != nil || cfg.Project.HarnessContract != filepath.Join(BuildSourceRoot, "AGENTS.md") || cfg.Project.RoleContracts != filepath.Join(BuildSourceRoot, "roles") {
+	if err != nil || cfg.Project.HarnessContract != filepath.Join(BuildSourceRoot, "roles", "AGENTS.md") || cfg.Project.RoleContracts != filepath.Join(BuildSourceRoot, "roles") {
 		t.Fatalf("omitted harness=%+v err=%v", cfg.Project, err)
 	}
 }
