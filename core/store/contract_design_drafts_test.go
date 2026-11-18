@@ -25,6 +25,7 @@ func TestDesignDrafts(t *testing.T) {
 	t.Run("RegisterOnce", checkDesignDraftRegisterOnce)
 	t.Run("RegisteredRevision", checkDesignDraftRegisteredRevision)
 	t.Run("CrossChatUpdate", checkDesignDraftCrossChatUpdate)
+	t.Run("GoalRoomRegistration", checkDesignDraftGoalRoom)
 	t.Run("DependencyLists", checkDesignDraftDependencyLists)
 	t.Run("RelatedGoals", checkRelatedDrafts)
 	t.Run("RegisterClosesCards", checkRegisterClosesCards)
@@ -299,7 +300,7 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 		run := draftPass(t, s, chat, revision, "pass", "done", "")
 		tx, err := s.db.Begin()
 		designError(t, err, nil)
-		designError(t, writeDesignGoal(context.Background(), tx, []byte(readyCard)), nil)
+		designError(t, writeDesignGoal(context.Background(), tx, chat, []byte(readyCard)), nil)
 		_, err = tx.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, run, chat)
 		if revision == 1 {
 			if err == nil || !strings.Contains(err.Error(), ErrDesignAlreadyRegistered.Error()) {
@@ -309,6 +310,10 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
 			if count != 0 {
 				t.Fatal("Goal write survived aborted transaction")
+			}
+			c, _ := readDesignChat(t, s, chat)
+			if c.GoalID != "" {
+				t.Fatalf("Goal room link survived aborted transaction: %+v", c)
 			}
 		} else {
 			designError(t, err, nil)
@@ -334,6 +339,7 @@ func checkDesignDraftCrossChatUpdate(t *testing.T) {
 		t.Fatalf("B before update: %+v", bDrafts)
 	}
 	bChat, bTurns := readDesignChat(t, s, b)
+	assertGoalRoom(t, bChat, "g", "B1")
 	a, turn := newDesignChat(t, s, "A", at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
 	aPass := passDraftCard(t, s, a, "g", "A", "b", 1)
@@ -346,7 +352,12 @@ func checkDesignDraftCrossChatUpdate(t *testing.T) {
 	if goal.Title != "A" || len(tasks) != 3 || !reflect.DeepEqual(tasks[0], original) || tasks[1].ID != "b" || tasks[2].ID != "goal-review" {
 		t.Fatalf("cross-chat Goal: %+v, tasks: %+v", goal, tasks)
 	}
+	bChat.Title = fmt.Sprintf("G-%d · A", bChat.GoalSeq)
 	checkDraftChatUnchanged(t, s, b, bDrafts, bChat, bTurns)
+	aChat, _ := readDesignChat(t, s, a)
+	if aChat.GoalID != "" {
+		t.Fatal("update from another chat claimed the Goal room", aChat)
+	}
 	aDrafts, err := s.DesignDrafts(ctx, a)
 	designError(t, err, nil)
 	if len(aDrafts) != 1 || aDrafts[0].GoalID != "g" || aDrafts[0].RegisteredRun != aPass {
@@ -354,6 +365,49 @@ func checkDesignDraftCrossChatUpdate(t *testing.T) {
 	}
 	checkEarlierDraftPass(t, s, a, b, tasks)
 	checkCrossChatDraftRefusals(t, s, a)
+}
+
+func assertGoalRoom(t *testing.T, c DesignChat, goal, title string) {
+	t.Helper()
+	if c.GoalID != goal || c.GoalSeq == 0 || c.Title != fmt.Sprintf("G-%d · %s", c.GoalSeq, title) {
+		t.Fatal("registration did not link its chat", c)
+	}
+}
+
+func checkDesignDraftGoalRoom(t *testing.T) {
+	s := newStore(t)
+	ctx, at := t.Context(), designAt()
+	b := readyDraft(t, s)
+	draftPass(t, s, b, 1, "pass", "done", "")
+	_, err := s.RegisterReadyDesign(ctx, b, "ready", 1, at)
+	designError(t, err, nil)
+	passDraftCard(t, s, b, "second", "Second", "work", 1)
+	_, err = s.RegisterReadyDesign(ctx, b, "second", 1, at)
+	designError(t, err, nil)
+	addGoalText(t, s, seqGoal("from-cli", "work"))
+	a := readyDraft(t, s)
+	for _, id := range []string{"second", "from-cli"} {
+		passDraftCard(t, s, a, id, "Updated", "work", 1)
+		_, err = s.RegisterReadyDesign(ctx, a, id, 1, at)
+		designError(t, err, nil)
+	}
+	first, _ := readDesignChat(t, s, b)
+	second, _ := readDesignChat(t, s, a)
+	if first.GoalID != "ready" || second.GoalID != "" {
+		t.Fatal("second registration or existing Goal update changed room links", first, second)
+	}
+	input, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: "second", Text: "open"}, at)
+	designError(t, err, nil)
+	if input.ChatID == a || input.ChatID == b {
+		t.Fatal("first use did not make an independent room for second Goal", input)
+	}
+	ref := graph.TaskRef{GoalID: "ready", ID: "work"}
+	question := goalRoomQuestion(t, s, ref)
+	chat, turn, err := s.CompleteTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	designError(t, err, nil)
+	if chat != b || turn == 0 {
+		t.Fatal("first Task question did not join the registration conversation", chat, turn)
+	}
 }
 
 func checkEarlierDraftPass(t *testing.T, s *Store, a, b int64, tasks []graph.Task) {

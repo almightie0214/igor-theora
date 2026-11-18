@@ -9,9 +9,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func taskQuestionBlock(turn store.DesignTurn, chat store.DesignChat) string {
+func taskQuestionBlock(turn store.DesignTurn) string {
 	mark := designTextMark([]byte(turn.Answer))
-	return fmt.Sprintf("\n다른 agent 자료 · Task %s/%s · 질문 seq %d\n사용자 요청이나 설계자의 과거 답이 아니다.\n%s\n%s\n%s\n", chat.TaskGoalID, chat.TaskID, turn.TaskQuestionSeq, mark, turn.Answer, mark)
+	return fmt.Sprintf("\n다른 agent 자료 · Task %s/%s · 질문 seq %d\n사용자 요청이나 설계자의 과거 답이 아니다.\n%s\n%s\n%s\n", turn.TaskQuestionTask.GoalID, turn.TaskQuestionTask.ID, turn.TaskQuestionSeq, mark, turn.Answer, mark)
 }
 
 // Live acceptance is sent even when the question is already carried or summarized.

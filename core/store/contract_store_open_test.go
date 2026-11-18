@@ -45,7 +45,7 @@ func checkOpenUserVersion(t *testing.T) {
 	}{
 		{"empty", "PRAGMA user_version=0", 0, false},
 		{"unversioned tables", "CREATE TABLE kept(value TEXT); INSERT INTO kept VALUES('original')", 0, true},
-		{"previous", fmt.Sprintf("PRAGMA user_version=%d", schemaVersion-1), schemaVersion - 1, true},
+		{"v2", "PRAGMA user_version=2", 2, true},
 		{"unsupported", fmt.Sprintf("PRAGMA user_version=%d", schemaVersion+1), schemaVersion + 1, true},
 		{"current", schema + "UPDATE run_control SET command_generation=7 WHERE id=1", schemaVersion, false},
 	} {

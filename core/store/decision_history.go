@@ -138,12 +138,9 @@ func decisionHumanQuestion(ctx context.Context, tx *sql.Tx, advisorRun int64) (*
 	if err != nil {
 		return nil, err
 	}
-	// Only a completed display in the actual Task room is a conversation link.
-	err = tx.QueryRowContext(ctx, `SELECT CAST(c.id AS TEXT),CAST(t.id AS TEXT) FROM design_turns t
- JOIN design_chats c ON c.id=t.chat_id CROSS JOIN (`+runTaskSQL("?1")+`) owner
- WHERE t.task_question_seq=?2 AND t.kind='task_question' AND t.delivery='done'
- AND t.answer IS NOT NULL AND t.answered_at IS NOT NULL AND t.error=''
- AND c.task_goal_id=owner.goal_id AND c.task_id=owner.task_id`, advisorRun, q.Seq).Scan(&q.ChatID, &q.TurnID)
+	// Only a completed display in the question's Goal room is a conversation link.
+	err = tx.QueryRowContext(ctx, `SELECT CAST(c.id AS TEXT),CAST(t.id AS TEXT)`+goalRoomQuestionDisplaySQL+`
+ AND h.id=?2 AND (h.goal_id,h.task_id)=(`+runTaskSQL("?1")+`)`, advisorRun, q.Seq).Scan(&q.ChatID, &q.TurnID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}

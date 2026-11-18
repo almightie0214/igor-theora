@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -25,14 +23,7 @@ func (e *Engine) bindTaskAnswer(ctx context.Context, spec *agent.Spec, turn stor
 	if err != nil {
 		return err
 	}
-	if chat.TaskGoalID == "" || chat.TaskID == "" {
-		return nil
-	}
-	task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: chat.TaskGoalID, ID: chat.TaskID})
-	if err != nil {
-		return err
-	}
-	if task.Status == graph.Done || strings.HasPrefix(task.BlockedReason, "closed: ") {
+	if chat.GoalID == "" {
 		return nil
 	}
 	for _, input := range turns {
@@ -41,6 +32,10 @@ func (e *Engine) bindTaskAnswer(ctx context.Context, spec *agent.Spec, turn stor
 		}
 		if _, external := untrustedInput(input.RequestID); external {
 			return nil
+		}
+		open, err := e.deps.Store.GoalHasOpenQuestions(ctx, chat.GoalID)
+		if err != nil || !open {
+			return err
 		}
 		spec.CheckTaskAnswers = func(ctx context.Context, answers []agent.TaskAnswer) error {
 			return e.deps.Store.CheckTaskAnswers(ctx, turn.ID, run, taskAnswers(answers))

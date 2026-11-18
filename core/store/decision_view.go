@@ -159,7 +159,8 @@ func projectDecision(ctx context.Context, tx *sql.Tx, d Decision) (view Decision
 	if err = decisionReferences(ctx, tx, d); err != nil {
 		return view, err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT g.title,t.title FROM goals g JOIN tasks t ON t.goal_id=g.id WHERE g.id=? AND t.id=?`, d.Goal, d.Task).Scan(&view.GoalTitle, &view.TaskTitle); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT g.title,t.title,COALESCE(CAST(c.id AS TEXT),'') FROM goals g JOIN tasks t ON t.goal_id=g.id
+	 LEFT JOIN design_chats c ON c.goal_id=g.id WHERE g.id=? AND t.id=?`, d.Goal, d.Task).Scan(&view.GoalTitle, &view.TaskTitle, &view.TaskChat); err != nil {
 		return view, err
 	}
 	view.Seq, view.RunID = strconv.FormatInt(d.Seq, 10), strconv.FormatInt(d.RunID, 10)
@@ -187,8 +188,7 @@ func projectDecision(ctx context.Context, tx *sql.Tx, d Decision) (view Decision
 	if err = decisionHistory(ctx, tx, d, &view); err != nil {
 		return view, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT CAST(id AS TEXT) FROM design_chats WHERE task_goal_id=? AND task_id=?),'')`, view.Goal, view.Task).Scan(&view.TaskChat)
-	return view, err
+	return view, nil
 }
 
 func decisionAdvice(ctx context.Context, tx *sql.Tx, run, seq int64, kind, payload string) ([]DecisionAdvice, error) {

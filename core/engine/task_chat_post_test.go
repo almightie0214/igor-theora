@@ -22,6 +22,7 @@ func TestTaskQuestionPost(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Run("posted question protects normal PC input", checkPostedTaskContext)
+	t.Run("one Goal room for two Tasks", fixtureBubble(checkGoalRoomQuestionFlow))
 	t.Run("settings failure leaves canonical question for reset", checkTaskQuestionPending)
 	t.Run("prior unanswered original", checkPriorTaskQuestion)
 	t.Run("cancel during initial settings", checkTaskQuestionCancel)
@@ -78,7 +79,7 @@ func bubblecheckPostedTaskContext(t *testing.T) {
 	if len(questions) != 1 || len(laneRows(t, f, a.runID)) != 1 {
 		t.Fatal("rejection created a question or another child", questions)
 	}
-	requireText(t, notice, fmt.Sprintf("질문 seq %d", questions[0].Seq), fmt.Sprintf("대화 %d", chat))
+	requireText(t, notice, fmt.Sprintf("질문 seq %d", questions[0].Seq), fmt.Sprintf("Goal 대화 %d에 게시했다", chat))
 	room, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
 	if len(turns) != 1 || turns[0].RunID != 0 || turns[0].Kind != "task_question" || room.Running {

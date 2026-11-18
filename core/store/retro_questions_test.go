@@ -76,7 +76,7 @@ func checkRetroQuestionHistory(t *testing.T) {
 	checkRetroQuestionRead(t, s, ids)
 	humanQuestionBeginExecution(t, s, ref, "retry", retroAt(601))
 	checkRetroQuestionRead(t, s, ids)
-	_, err = s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	_, err = s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id=?`, ref.GoalID)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, chat), nil)
 	inputCount(t, s.db, `SELECT count(*) FROM design_turns`, 0)

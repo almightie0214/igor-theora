@@ -14,7 +14,7 @@ import (
 func TestDecisionHistory(t *testing.T) {
 	t.Run("direct responses questions search and prior attempts", checkDecisionHistoryLinks)
 	t.Run("human answers displays and deleted rooms", checkDecisionHistoryHuman)
-	t.Run("display links require completed actual Task", checkDecisionHistoryDisplay)
+	t.Run("display links require completed display in the question's Goal", checkDecisionHistoryDisplay)
 	t.Run("history shares the list and detail snapshot", checkDecisionHistorySnapshot)
 	t.Run("decimal source and history identities", checkDecisionHistoryWire)
 	for _, broken := range []string{"question parent", "human source", "response source", "SQL"} {
@@ -167,7 +167,7 @@ func checkDecisionHistoryHuman(t *testing.T) {
 	if got := decisionViewDetail(t, reader, d); !reflect.DeepEqual(v, got) {
 		t.Fatal("current unanswered reader cut prior history", got)
 	}
-	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id=?`, ref.GoalID)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, chat), nil)
 	after := decisionViewDetail(t, reader, d)
@@ -210,8 +210,8 @@ func checkDecisionHistoryDisplay(t *testing.T) {
 	for _, change := range []string{
 		`UPDATE design_turns SET delivery='queued' WHERE task_question_seq IS NOT NULL`,
 		`UPDATE design_turns SET kind='' WHERE task_question_seq IS NOT NULL`,
-		`UPDATE design_chats SET task_goal_id='',task_id=''`,
-		`UPDATE design_chats SET task_id='b' WHERE task_goal_id='g'`,
+		`UPDATE design_chats SET goal_id=NULL`,
+		`UPDATE design_chats SET goal_id='other' WHERE goal_id='g'`,
 	} {
 		s := newStore(t)
 		ref, run, d := decisionHistoryStart(t, s)
@@ -224,6 +224,7 @@ func checkDecisionHistoryDisplay(t *testing.T) {
 		if chat == 0 || turn == 0 {
 			t.Fatal("missing display fixture")
 		}
+		addGoalText(t, s, seqGoal("other", "work"))
 		_, err = s.db.Exec(change)
 		designError(t, err, nil)
 		v := decisionViewDetail(t, s, d)

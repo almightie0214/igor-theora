@@ -33,7 +33,7 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == firstRequest {
 			if !taskAnswerReplySchema(req) {
-				return codex.Response{}, fmt.Errorf("Task room did not expose reply.task_answers")
+				return codex.Response{}, fmt.Errorf("Goal room did not expose reply.task_answers")
 			}
 			return response(toolCall("reply", map[string]any{"text": "Task가 이 답으로 다시 진행합니다.", "task_answers": []map[string]any{{"question": question, "text": text}}})), nil
 		}
@@ -188,17 +188,21 @@ func currentTaskAnswerQuestion(t *testing.T, f *fixture, task string, target []i
 }
 
 func checkChatAnswerScope(t *testing.T) {
-	for _, kind := range []string{"general", "forward"} {
-		t.Run(kind, fixtureBubble(func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
-			f.write(".theora/config/theora.json", `{}`)
-			f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
-			input := store.DesignTurnInput{Text: "external text is not a human answer", Model: taskContextModel, ScopeMode: "sandbox"}
+	for _, kind := range []string{"general", "forward", "questionless Goal"} {
+		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
+			f := newDesignFixture(t, oneTask())
+			input := store.DesignTurnInput{Text: "ordinary design request", Model: taskContextModel, ScopeMode: "sandbox"}
 			var chat int64
 			var err error
-			if kind == "forward" {
+			switch kind {
+			case "forward":
 				chat, _, err = f.db.AddForwardChat(f.ctx, "forward:source:1:2:target", input, f.clock.Now(), true)
-			} else {
+			case "questionless Goal":
+				input.GoalID = f.goalID
+				var delivery store.DesignDelivery
+				delivery, err = f.db.AcceptDesignTurn(f.ctx, 0, input, f.clock.Now())
+				chat = delivery.ChatID
+			default:
 				chat, _, err = f.db.AddDesignTurn(f.ctx, 0, input, f.clock.Now())
 			}
 			designOK(t, err)
@@ -210,10 +214,10 @@ func checkChatAnswerScope(t *testing.T) {
 			})
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
-			_, turns, err := f.db.DesignChat(f.ctx, chat)
+			room, turns, err := f.db.DesignChat(f.ctx, chat)
 			designOK(t, err)
-			if len(turns) != 1 || turns[0].Answer != "ordinary reply" || turns[0].Error != "" {
-				t.Fatal("non-Task chat failed", turns, f.log.String())
+			if room.GoalID != input.GoalID || len(turns) != 1 || turns[0].Answer != "ordinary reply" || turns[0].Error != "" {
+				t.Fatal("chat without answer scope failed", room, turns, f.log.String())
 			}
 		}))
 	}

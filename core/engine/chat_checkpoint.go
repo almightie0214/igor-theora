@@ -53,14 +53,14 @@ func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store
 	return store.DesignTurnMeta{}, err
 }
 
-func chatCompactCount(turns []store.DesignTurn, all bool, name string, chat store.DesignChat) (int, int) {
-	before := utf8.RuneCountInString(assistantConversation(turns, 0, name, chat))
+func chatCompactCount(turns []store.DesignTurn, all bool, name string) (int, int) {
+	before := utf8.RuneCountInString(assistantConversation(turns, 0, name))
 	if all {
 		return len(turns), before
 	}
 	n := 0
 	if before > 39900 {
-		for n < len(turns)-1 && utf8.RuneCountInString(assistantConversation(turns[n:], 0, name, chat)) > before/2 {
+		for n < len(turns)-1 && utf8.RuneCountInString(assistantConversation(turns[n:], 0, name)) > before/2 {
 			n++
 		}
 	}
@@ -74,11 +74,11 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 		return 0, err
 	}
 	kept := assistantContextTurns(turns, turn.ID)
-	n, before := chatCompactCount(kept, all, name, chat)
+	n, before := chatCompactCount(kept, all, name)
 	if n == 0 {
 		return 0, nil // The newest completed turn must remain.
 	}
-	resp, err := e.chatCheckpointCall(ctx, a, spec, agent.ChatCheckpointRequest(*spec, []byte(chat.Checkpoint), assistantConversation(kept[:n], 0, name, chat)))
+	resp, err := e.chatCheckpointCall(ctx, a, spec, agent.ChatCheckpointRequest(*spec, []byte(chat.Checkpoint), assistantConversation(kept[:n], 0, name)))
 	var data []byte
 	if err == nil {
 		data, err = agent.MergeChatCheckpoint([]byte(chat.Checkpoint), resp)
@@ -87,7 +87,7 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 	if err == nil {
 		err = errors.Join(writeChatCheckpoint(&previous, chat.Checkpoint), writeChatCheckpoint(&next, string(data)))
 	}
-	after := utf8.RuneCountInString(assistantConversation(kept[n:], 0, name, chat)) + utf8.RuneCountInString(next.String())
+	after := utf8.RuneCountInString(assistantConversation(kept[n:], 0, name)) + utf8.RuneCountInString(next.String())
 	charsBefore := before + utf8.RuneCountInString(previous.String())
 	if err == nil && after >= charsBefore {
 		err = errors.New("compaction did not reduce input")

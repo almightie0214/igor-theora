@@ -269,7 +269,7 @@ func (q *advisorQueue) join(ctx context.Context) (string, error) {
 		if !job.joined {
 			fmt.Fprintf(&notice, "검토자 자식 run %d 판단이 저장되었다. Task 입력의 답·지시를 확인한다.\n", job.id)
 			if job.question != 0 {
-				fmt.Fprintf(&notice, "사람 질문 seq %d · 대화 %d에 게시했다.\n", job.question, job.chat)
+				fmt.Fprintf(&notice, "사람 질문 seq %d · Goal 대화 %d에 게시했다.\n", job.question, job.chat)
 			}
 			job.joined = true
 		}

@@ -56,7 +56,7 @@ func checkTaskQuestionIdentity(t *testing.T) {
 	checkTaskQuestionSettings(t, a, b, c.ID, run, question, first.turn, ref)
 	checkTaskQuestionOther(t, a, ref, question, c.ID, at)
 	for _, query := range []string{
-		`INSERT INTO design_chats(task_goal_id,task_id,title,created_at,updated_at) SELECT task_goal_id,task_id,title,created_at,updated_at FROM design_chats WHERE id=?`,
+		`INSERT INTO design_chats(goal_id,title,created_at,updated_at) SELECT goal_id,title,created_at,updated_at FROM design_chats WHERE id=?`,
 		`INSERT INTO design_turns(chat_id,task_question_seq,text,created_at) SELECT chat_id,task_question_seq,text,created_at FROM design_turns WHERE chat_id=? LIMIT 1`,
 	} {
 		if _, err := a.db.Exec(query, c.ID); err == nil {
@@ -66,8 +66,8 @@ func checkTaskQuestionIdentity(t *testing.T) {
 }
 
 func checkTaskQuestionRoom(t *testing.T, c DesignChat, ref graph.TaskRef) {
-	if c.TaskGoalID != ref.GoalID || c.TaskID != ref.ID || c.GoalID != "" || c.Model != "initial" || c.Mode != "sandbox" || c.Folders == nil || len(c.Folders) != 0 || c.Pending || c.Running || c.UnreadAnswers != 1 {
-		t.Fatalf("new task room: %+v", c)
+	if c.GoalID != ref.GoalID || c.Title != fmt.Sprintf("G-%d · goal", c.GoalSeq) || !c.GoalRoomUnfinished || c.Model != "initial" || c.Mode != "sandbox" || c.Folders == nil || len(c.Folders) != 0 || c.Pending || c.Running || c.UnreadAnswers != 1 {
+		t.Fatalf("new Goal room: %+v", c)
 	}
 }
 
@@ -129,10 +129,24 @@ func checkTaskQuestionOther(t *testing.T, s *Store, ref graph.TaskRef, question,
 	seq := taskWaitQuestion(t, s, run, at)
 	id, _, err := s.seedTaskQuestion(ctx, other, seq, "", "sandbox", "other task", at)
 	designError(t, err, nil)
-	if id == chat {
-		t.Fatal("different tasks share a room")
+	if id != chat {
+		t.Fatal("two Tasks of the same Goal need one room", id, chat)
 	}
-	inputCount(t, s.db, `SELECT count(*) FROM design_chats WHERE task_goal_id='g'`, 2)
+	inputCount(t, s.db, `SELECT count(*) FROM design_chats WHERE goal_id='g'`, 1)
+	_, turns := readDesignChat(t, s, id)
+	if len(turns) != 3 || !reflect.DeepEqual(turns[0].TaskQuestionTask, ref) || !reflect.DeepEqual(turns[2].TaskQuestionTask, other) || turns[2].TaskQuestionSeq != seq {
+		t.Fatal("shared room did not retain per-question Task provenance", turns)
+	}
+	linked, err := s.TaskQuestionChatID(ctx, other.GoalID, other.ID, seq)
+	designError(t, err, nil)
+	if linked != chat {
+		t.Fatal("second Task question did not link to Goal room", linked)
+	}
+	linked, err = s.TaskQuestionChatID(ctx, other.GoalID, ref.ID, seq)
+	designError(t, err, nil)
+	if linked != 0 {
+		t.Fatal("same-Goal Task matched a different Task's question", linked)
+	}
 }
 
 func checkTaskQuestionFailure(t *testing.T) {
@@ -218,7 +232,7 @@ func checkTaskQuestionRequests(t *testing.T) {
 }
 
 func checkTaskQuestionReset(t *testing.T) {
-	for _, state := range []string{"unanswered", "answered", "retired", "different task", "different kind"} {
+	for _, state := range []string{"unanswered", "answered", "retired", "done", "different goal", "different kind"} {
 		t.Run(state, func(t *testing.T) {
 			s := newStore(t)
 			ref, _, question := humanQuestionTask(t, s)
@@ -305,8 +319,11 @@ func setTaskQuestionResetState(t *testing.T, s *Store, ref graph.TaskRef, chat, 
 		err = s.Tell(context.Background(), ref, "human answer", "human")
 	case "retired":
 		_, err = s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
-	case "different task":
-		_, err = s.db.Exec(`UPDATE design_chats SET task_id='b' WHERE id=?`, chat)
+	case "done":
+		_, err = s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	case "different goal":
+		addGoalText(t, s, seqGoal("other", "work"))
+		_, err = s.db.Exec(`UPDATE design_chats SET goal_id='other' WHERE id=?`, chat)
 	case "different kind":
 		_, err = s.db.Exec(`UPDATE design_turns SET kind='' WHERE id=?`, turn)
 	}

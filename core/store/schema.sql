@@ -176,8 +176,6 @@ CREATE TABLE IF NOT EXISTS design_chats (
   draft TEXT NOT NULL DEFAULT '',
   draft_revision INTEGER NOT NULL DEFAULT 0,
   goal_id TEXT,
-  task_goal_id TEXT NOT NULL DEFAULT '',
-  task_id TEXT NOT NULL DEFAULT '',
   registered_at TEXT,
   registering_revision INTEGER,
   last_design_turn_id INTEGER,
@@ -253,7 +251,7 @@ CREATE INDEX IF NOT EXISTS design_turns_chat ON design_turns(chat_id);
 CREATE INDEX IF NOT EXISTS design_attachments_turn ON design_attachments(turn_id);
 CREATE UNIQUE INDEX IF NOT EXISTS design_request_id ON design_turns(request_id) WHERE request_id<>'';
 CREATE UNIQUE INDEX IF NOT EXISTS design_answer_source ON design_turns(source_turn_id) WHERE kind='answer';
-CREATE UNIQUE INDEX IF NOT EXISTS task_chat_task ON design_chats(task_goal_id,task_id) WHERE task_goal_id<>'' AND task_id<>'';
+CREATE UNIQUE INDEX IF NOT EXISTS goal_room ON design_chats(goal_id) WHERE goal_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS task_chat_question ON design_turns(task_question_seq) WHERE task_question_seq IS NOT NULL;
 -- Any update that completes an unfinished turn records the transition once, instead of at every writer.
 CREATE TRIGGER IF NOT EXISTS design_turn_unread AFTER UPDATE OF answer,notice,error ON design_turns WHEN COALESCE(OLD.answer,'')='' AND OLD.notice='' AND OLD.error='' AND (COALESCE(NEW.answer,'')<>'' OR NEW.notice<>'' OR NEW.error<>'') AND NEW.delivery<>'steered' BEGIN UPDATE design_turns SET unread=1 WHERE id=NEW.id; END;
@@ -274,9 +272,10 @@ CREATE TRIGGER IF NOT EXISTS task_pause_insert AFTER INSERT ON tasks
  WHEN NEW.status='paused' AND NEW.pause_reason='' BEGIN
  UPDATE tasks SET pause_reason='user_stop' WHERE goal_id=NEW.goal_id AND id=NEW.id;
  END;
-CREATE TRIGGER IF NOT EXISTS task_chat_delete BEFORE DELETE ON design_chats WHEN EXISTS(SELECT 1 FROM design_chats c WHERE c.id=OLD.id AND (c.task_goal_id<>'' OR c.task_id<>'') AND NOT EXISTS(
-  SELECT 1 FROM tasks task WHERE task.goal_id=c.task_goal_id AND task.id=c.task_id
-  AND (task.status='done' OR (task.status='blocked' AND substr(COALESCE(task.blocked_reason,''),1,8)='closed: ')))) BEGIN SELECT RAISE(ABORT,'task chat belongs to an unfinished task'); END;
+CREATE TRIGGER IF NOT EXISTS goal_room_delete BEFORE DELETE ON design_chats WHEN EXISTS(
+  SELECT 1 FROM tasks task WHERE task.goal_id=OLD.goal_id AND task.status<>'done'
+  AND NOT (task.status='blocked' AND substr(COALESCE(task.blocked_reason,''),1,8)='closed: '))
+  BEGIN SELECT RAISE(ABORT,'goal room belongs to a goal with unfinished tasks'); END;
 -- Both direct transfer and plain INSERT validate the same facts, including
 -- target provenance; request text and deletion marks cannot establish it.
 CREATE TRIGGER IF NOT EXISTS chat_marks_validate BEFORE INSERT ON chat_marks BEGIN
@@ -306,4 +305,4 @@ INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
  SELECT 'theora-lanes','Delegate lanes','Reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;
 INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
  SELECT 'theora-lanes','lanes','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM tasks;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;

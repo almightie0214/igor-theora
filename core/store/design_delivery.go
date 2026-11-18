@@ -145,7 +145,8 @@ func designRequestHash(chat int64, input DesignTurnInput) (string, error) {
 		Model                        any
 		ModelPresent, AcceptsChoices bool
 		Files                        []file
-	}{chat, mode, input.Text, model, input.RequestedModel != nil, input.AcceptsChoices, files})
+		Goal                         string `json:",omitempty"`
+	}{chat, mode, input.Text, model, input.RequestedModel != nil, input.AcceptsChoices, files, input.GoalID})
 	if err != nil {
 		return "", err
 	}

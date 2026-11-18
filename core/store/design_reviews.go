@@ -220,7 +220,7 @@ func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision in
 	if err != nil {
 		return false, err
 	}
-	if err = writeDesignGoal(ctx, tx, []byte(body)); err != nil {
+	if err = writeDesignGoal(ctx, tx, chat, []byte(body)); err != nil {
 		return false, err
 	}
 	started, err := startDesignTasks(ctx, tx, goal, before)

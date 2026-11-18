@@ -40,16 +40,10 @@ func consoleQuestionInbox(ctx context.Context, s *store.Store, d *consoleData, c
 	return nil
 }
 
-func consoleTaskChatFields(ctx context.Context, s *store.Store, row consoleRow, chat store.DesignChat) error {
-	if chat.TaskGoalID == "" || chat.TaskID == "" {
-		return nil
+const goalRoomDeleteMessage = "Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다."
+
+func consoleGoalRoomFields(row consoleRow, chat store.DesignChat) {
+	if chat.GoalID != "" && chat.GoalRoomUnfinished {
+		row["delete_reason"] = lang.Text(lang.Current(), goalRoomDeleteMessage)
 	}
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: chat.TaskGoalID, ID: chat.TaskID})
-	if err != nil {
-		return err
-	}
-	if task.Status != graph.Done && !(task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")) {
-		row["delete_reason"] = lang.Text(lang.Current(), "Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다.")
-	}
-	return nil
 }

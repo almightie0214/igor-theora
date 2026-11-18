@@ -13,8 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-var ErrTaskChatUnfinished = errors.New("task chat belongs to an unfinished task")
-
 // FinishTaskAdvisor commits the canonical result and question display together.
 func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time, model, mode, display string) (question, chat int64, err error) {
 	if err = checkRunFinish(status, fail); err != nil {
@@ -101,7 +99,13 @@ func (value advisorValue) checkTaskQuestion() error {
 	return nil
 }
 
-const taskQuestionSourceSQL = `SELECT h.at,t.seq FROM task_questions q JOIN human_questions h ON h.id=q.id JOIN tasks t ON t.goal_id=h.goal_id AND t.id=h.task_id WHERE q.id=?3 AND t.status<>'done' AND NOT (t.status='blocked' AND substr(COALESCE(t.blocked_reason,''),1,8)='closed: ')`
+const openTaskQuestionRows = ` FROM task_questions q JOIN human_questions h ON h.id=q.id
+ JOIN tasks task ON task.goal_id=h.goal_id AND task.id=h.task_id WHERE ` + taskUnfinishedSQL
+const taskQuestionSourceSQL = `SELECT h.at` + openTaskQuestionRows + ` AND h.goal_id=?1 AND h.task_id=?2 AND q.id=?3`
+
+const goalRoomQuestionDisplaySQL = ` FROM design_turns t JOIN design_chats c ON c.id=t.chat_id
+ JOIN human_questions h ON h.id=t.task_question_seq AND h.goal_id=c.goal_id
+ WHERE t.kind='task_question' AND t.delivery='done' AND t.answer IS NOT NULL AND t.answered_at IS NOT NULL AND t.error=''`
 
 // CompleteTaskQuestion omits an unshown question that is no longer current.
 // Its writer lock keeps a concurrent answer or new execution from reviving the question.
@@ -129,29 +133,35 @@ func completeTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, qu
 	return putTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
 }
 
+func existingTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, body string) (chat, turn int64, err error) {
+	var stored, goal, task string
+	var roomGoal sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT c.id,t.id,c.goal_id,h.goal_id,h.task_id,t.answer FROM design_turns t
+	 JOIN design_chats c ON c.id=t.chat_id JOIN human_questions h ON h.id=t.task_question_seq WHERE h.id=?`, question).Scan(&chat, &turn, &roomGoal, &goal, &task, &stored)
+	if err != nil {
+		return 0, 0, err
+	}
+	if roomGoal.String != ref.GoalID || goal != ref.GoalID || task != ref.ID || stored != body {
+		return 0, 0, errors.New("task question display differs from its stored source")
+	}
+	return chat, turn, nil
+}
+
 func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
 	if ref.GoalID == "" || ref.ID == "" || question <= 0 || strings.TrimSpace(body) == "" {
 		return 0, 0, errors.New("task question requires a task, question seq and display body")
 	}
-	var stored, goal, task string
-	err = tx.QueryRowContext(ctx, `SELECT c.id,t.id,c.task_goal_id,c.task_id,t.answer FROM design_turns t JOIN design_chats c ON c.id=t.chat_id WHERE t.task_question_seq=?`, question).Scan(&chat, &turn, &goal, &task, &stored)
-	if err == nil {
-		if goal != ref.GoalID || task != ref.ID || stored != body {
-			return 0, 0, errors.New("task question display differs from its stored source")
-		}
-		return chat, turn, nil
-	}
+	chat, turn, err = existingTaskQuestion(ctx, tx, ref, question, body)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, 0, err
+		return chat, turn, err
 	}
 	var accepted string
-	var seq int64
 	// The inbox reader owns current execution and unanswered-question semantics.
-	err = tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+taskQuestionSourceSQL, ref.GoalID, ref.ID, question).Scan(&accepted, &seq)
+	err = tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+taskQuestionSourceSQL, ref.GoalID, ref.ID, question).Scan(&accepted)
 	if err != nil {
 		return 0, 0, fmt.Errorf("read task question source: %w", err)
 	}
-	chat, err = taskQuestionChat(ctx, tx, ref, seq, model, mode, at)
+	chat, err = findOrCreateGoalRoom(ctx, tx, ref.GoalID, model, mode, at)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -169,23 +179,4 @@ func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, questio
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat)
 	return chat, turn, err
-}
-
-func taskQuestionChat(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, seq int64, model, mode string, at time.Time) (int64, error) {
-	var chat int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE task_goal_id=? AND task_id=?`, ref.GoalID, ref.ID).Scan(&chat)
-	if err == nil {
-		return chat, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, err
-	}
-	if err := checkDesignChatScope(mode, nil); err != nil {
-		return 0, err
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_chats(task_goal_id,task_id,title,model,mode,folders,created_at,updated_at) VALUES(?,?,?,?,?,'[]',?,?)`, ref.GoalID, ref.ID, fmt.Sprintf("T-%d", seq), model, mode, timestamp(at), timestamp(at))
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }

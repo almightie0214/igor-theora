@@ -112,7 +112,7 @@ func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, que
 		{"wait", taskAnswerWaitSQL, []any{ref.GoalID, ref.ID}},
 		{"answer input", answerWaitInputSQL, []any{ref.GoalID, ref.ID}},
 		{"display writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionSourceSQL, []any{ref.GoalID, ref.ID, question}},
-		{"reset writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionResetSQL, []any{ref.GoalID, ref.ID, chat}},
+		{"reset writer", humanQuestionsSQL(humanGoalTasksSQL) + taskQuestionResetSQL, []any{ref.GoalID, chat}},
 	} {
 		t.Run(row.name, func(t *testing.T) { checkHumanQuestionPlan(t, s.db, row.query, row.args...) })
 	}

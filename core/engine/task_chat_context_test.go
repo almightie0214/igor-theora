@@ -23,7 +23,7 @@ func TestTaskChatContext(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	for _, mode := range []string{"fresh", "continue", "manual", "automatic", "restart", "reset", "restart reset"} {
+	for _, mode := range []string{"fresh", "first question after a reply", "continue", "manual", "automatic", "restart", "reset", "restart reset", "unlinked question history"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkTaskChatContext(t, mode) }))
 	}
 	for _, mode := range []string{"fresh", "continue", "restart", "compacted", "reset"} {
@@ -100,7 +100,7 @@ func checkTaskContextAnswerStatus(t *testing.T, mode string) {
 func newTaskContext(t *testing.T) (*fixture, int64, int64) {
 	f, chat := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
-	executionSQL(t, f, `UPDATE design_chats SET task_goal_id='g1',task_id='t1' WHERE id=?`, chat)
+	executionSQL(t, f, `UPDATE design_chats SET goal_id='g1' WHERE id=?`, chat)
 	path, branch := f.e.taskTree(f.task("t1"), 1)
 	designOK(t, f.git.AddWorktree(f.ctx, path, branch, f.base))
 	designOK(t, os.WriteFile(path+".owner", []byte(branch), 0600))
@@ -127,7 +127,7 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 	id, turn, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
 	designOK(t, err)
 	if id != chat {
-		t.Fatal("question did not reuse task room", id, chat)
+		t.Fatal("question did not reuse Goal room", id, chat)
 	}
 	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, fmt.Sprintf("plain-display-key:%d", turn), turn)
 	row := readDesignTurn(t, f, store.DesignTurn{ID: turn, ChatID: chat})
@@ -144,6 +144,10 @@ func checkTaskChatContext(t *testing.T, mode string) {
 	}
 	var first store.DesignTurn
 	if mode == "continue" {
+		// A question was already open on the prior turn; reply.task_answers stays enabled.
+		addTaskContextQuestion(t, f, chat, parent)
+	}
+	if mode == "continue" || mode == "first question after a reply" {
 		first = queueDesign(t, f, chat, "earlier normal user request")
 		f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			return designAnswer(req, "earlier normal answer"), nil
@@ -152,6 +156,10 @@ func checkTaskChatContext(t *testing.T, mode string) {
 		finishDesigner(t, f)
 	}
 	seq := addTaskContextQuestion(t, f, chat, parent)
+	if mode == "unlinked question history" {
+		designOK(t, f.db.Tell(f.ctx, ref(f.task("t1")), "confirmed result", "human"))
+		executionSQL(t, f, `UPDATE design_chats SET goal_id=NULL WHERE id=?`, chat)
+	}
 	if mode == "manual" || mode == "automatic" {
 		foldTaskContext(t, f, chat, seq, mode)
 	}
@@ -179,18 +187,32 @@ func assertTaskContextResult(t *testing.T, f *fixture, first, turn store.DesignT
 		assertTaskContextMaterial(t, requestText(req), seq)
 	}
 	assertTaskContextTaint(t, f, row, want)
-	if mode == "continue" {
+	assertTaskContextPacketMode(t, f, first, turn, req, mode)
+}
+
+func assertTaskContextPacketMode(t *testing.T, f *fixture, first, turn store.DesignTurn, req codex.Request, mode string) {
+	t.Helper()
+	switch mode {
+	case "continue":
 		tail := req.Items[len(req.Items)-1].Text
 		requireText(t, tail, "# Turn\n", "## 그 사이 대화", taskContextBody)
 		if designChainAt(t, f, turn).Prior != readDesignTurn(t, f, first).RunID {
 			t.Fatal("question forced a fresh request instead of continuation")
 		}
-	}
-	if mode == "restart" {
+	case "first question after a reply":
+		if !strings.HasPrefix(req.Items[0].Text, "# Chat\n") || !taskAnswerReplySchema(req) {
+			t.Fatal("enabling task_answers should start a fresh packet", req.Items)
+		}
+	case "unlinked question history":
+		if taskAnswerReplySchema(req) {
+			t.Fatal("question history in an unlinked chat must not enable task_answers")
+		}
+	case "restart":
 		requireText(t, req.Items[len(req.Items)-1].Text, "# Restart\n")
-	}
-	if strings.Contains(mode, "reset") && (len(req.Items) != 1 || !strings.HasPrefix(req.Items[0].Text, "# Chat\n")) {
-		t.Fatal("reset must start a fresh packet", req.Items)
+	case "reset", "restart reset":
+		if len(req.Items) != 1 || !strings.HasPrefix(req.Items[0].Text, "# Chat\n") {
+			t.Fatal("reset must start a fresh packet", req.Items)
+		}
 	}
 }
 
@@ -334,7 +356,7 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 	}
 	select {
 	case call := <-calls:
-		t.Fatal("Task room received the old handover tell exception", call)
+		t.Fatal("Goal room received the old handover tell exception", call)
 	default:
 	}
 	return awaitSignal(t, f.waitCtx, requests)

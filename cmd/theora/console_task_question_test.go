@@ -108,30 +108,39 @@ func consoleQuestionAnswerStatus(t *testing.T) {
 
 func consoleQuestionDelete(t *testing.T) {
 	dir, s := projectStore(t)
-	ref := seedTask(t, s)
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[
+		{"id":"t","title":"Question","spec":"spec","touches":["t.txt"]},
+		{"id":"other","title":"Other work","spec":"spec","touches":["other.txt"]}
+	]}`))
+	designOK(t, err)
+	designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
+	ref := graph.TaskRef{GoalID: goal.ID, ID: "t"}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
-	for _, done := range []bool{false, true} {
-		if done {
-			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
-		}
-		r := httptest.NewRequest("GET", fmt.Sprintf("/api/design/%d", chat), nil)
-		value, err, code := consoleDesignDetail(r, s)
-		if err != nil || code != 200 {
-			t.Fatal(value, code, err)
-		}
-		reason := value.(consoleRow)["chat"].(consoleRow)["delete_reason"]
-		list := consoleDesignList(t.Context(), s, dir)["chats"].([]consoleRow)
-		if len(list) != 1 || list[0]["delete_reason"] != reason {
-			t.Fatal("list and detail deletion reasons differ", list, reason)
-		}
-		if (reason != nil) == done {
-			t.Fatal("incorrect deletion reason", reason, done)
-		}
-		want := 409
-		if done {
-			want = 200
-		}
-		designStatus(t, consolePost(designFresh(dir, s), "/design/delete", fmt.Sprintf(`{"chat":%d}`, chat)), want, "")
+
+	checkGoalRoomDelete(t, s, dir, chat, 409)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
+	checkGoalRoomDelete(t, s, dir, chat, 409)
+	_, err = s.CloseGoal(t.Context(), goal.ID, "operator", "human")
+	designOK(t, err)
+	checkGoalRoomDelete(t, s, dir, chat, 200)
+}
+
+func checkGoalRoomDelete(t *testing.T, s *store.Store, dir string, chat int64, status int) {
+	t.Helper()
+	r := httptest.NewRequest("GET", fmt.Sprintf("/api/design/%d", chat), nil)
+	value, err, code := consoleDesignDetail(r, s)
+	if err != nil || code != 200 {
+		t.Fatal(value, code, err)
 	}
+	reason := value.(consoleRow)["chat"].(consoleRow)["delete_reason"]
+	list := consoleDesignList(t.Context(), s, dir)["chats"].([]consoleRow)
+	if len(list) != 1 || list[0]["delete_reason"] != reason {
+		t.Fatal("list and detail deletion reasons differ", list, reason)
+	}
+	message, _ := reason.(string)
+	if (message != "") != (status == 409) {
+		t.Fatal("incorrect deletion reason", reason, status)
+	}
+	designStatus(t, consolePost(designFresh(dir, s), "/design/delete", fmt.Sprintf(`{"chat":%d}`, chat)), status, message)
 }

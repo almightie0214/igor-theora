@@ -41,7 +41,7 @@ func TestTaskQuestionAnswer(t *testing.T) {
 	for _, state := range []string{"user_stop", "answer_wait", "deselected", "interrupted question"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerState(t, state) })
 	}
-	for _, state := range []string{"other task", "general room", "automatic", "review", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "answered by tell"} {
+	for _, state := range []string{"other goal", "general room", "automatic", "review", "question display", "forward", "cancelled", "steered", "pending steer", "stopped", "closed run", "wrong run", "done", "closed", "retired", "answered by tell"} {
 		t.Run(state, func(t *testing.T) { checkTaskAnswerReject(t, state) })
 	}
 }
@@ -61,9 +61,13 @@ func checkTaskAnswerAccept(t *testing.T) {
 	defer func() { s.Close() }()
 	f := newTaskAnswer(t, s)
 	ctx, at := context.Background(), designAt()
-	var parent int64
-	designError(t, s.db.QueryRow(`SELECT parent_run FROM runs WHERE id=(SELECT advisor_run FROM human_questions WHERE id=?)`, f.question).Scan(&parent), nil)
-	later := taskWaitQuestion(t, s, parent, at)
+	other := graph.TaskRef{GoalID: f.ref.GoalID, ID: "b"}
+	later := goalRoomQuestion(t, s, other)
+	chat, display, err := s.seedTaskQuestion(ctx, other, later, "", "sandbox", "second task", at)
+	designError(t, err, nil)
+	if chat != f.chat {
+		t.Fatal("second question did not join the first room", chat, f.chat)
+	}
 	answers := []TaskAnswer{{Question: later, Text: "選択 B\n確認済み"}, {Question: f.question, Text: "first question answer"}}
 	before, err := s.Task(ctx, f.ref)
 	designError(t, err, nil)
@@ -78,7 +82,16 @@ func checkTaskAnswerAccept(t *testing.T) {
 	for _, answer := range answers {
 		var id int64
 		designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_question=?`, answer.Question).Scan(&id), nil)
-		checkTaskAnswerSource(t, s, f, answer.Question, id, answer.Text)
+		owner := f
+		if answer.Question == later {
+			owner.ref = other
+		}
+		checkTaskAnswerSource(t, s, owner, answer.Question, id, answer.Text)
+	}
+	posted, err := s.DesignTurn(ctx, display)
+	designError(t, err, nil)
+	if posted.TaskAnswerInput == 0 || !reflect.DeepEqual(posted.TaskQuestionTask, other) {
+		t.Fatal("second Task answer did not appear on its display", posted)
 	}
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
@@ -103,6 +116,15 @@ func checkTaskAnswerAccept(t *testing.T) {
 		t.Fatal("completed turn accepted answers again")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM task_inputs`, 2)
+}
+
+func goalRoomQuestion(t *testing.T, s *Store, ref graph.TaskRef) int64 {
+	t.Helper()
+	_, err := s.db.Exec(`UPDATE tasks SET status='running',attempt=1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
+	designError(t, err, nil)
+	at := designAt()
+	parent := humanQuestionRun(t, s, ref, "implement", 1, at)
+	return taskWaitQuestion(t, s, parent, at)
 }
 
 func checkTaskAnswerBatch(t *testing.T) {
@@ -240,13 +262,11 @@ func checkTaskAnswerRace(t *testing.T) {
 	checkTaskAnswerSource(t, a, f, f.question, first.id, first.text)
 }
 
-func checkTaskAnswerReject(t *testing.T, state string) {
-	s := newStore(t)
-	f := newTaskAnswer(t, s)
-	ctx, at := context.Background(), designAt()
+func setInvalidTaskAnswer(t *testing.T, s *Store, f taskAnswerFixture, state string) taskAnswerFixture {
+	t.Helper()
+	ctx, at := t.Context(), designAt()
 	query := map[string]string{
-		"other task":       `UPDATE design_chats SET task_id='b'`,
-		"general room":     `UPDATE design_chats SET task_goal_id='',task_id=''`,
+		"general room":     `UPDATE design_chats SET goal_id=NULL WHERE id=(SELECT chat_id FROM design_turns WHERE id=?)`,
 		"automatic":        `UPDATE design_turns SET kind='revise' WHERE id=?`,
 		"review":           `UPDATE design_turns SET kind='review' WHERE id=?`,
 		"question display": `UPDATE design_turns SET kind='task_question' WHERE id=?`,
@@ -267,6 +287,9 @@ func checkTaskAnswerReject(t *testing.T, state string) {
 		designError(t, err, nil)
 	}
 	switch state {
+	case "other goal":
+		addGoalText(t, s, seqGoal("other", "a"))
+		f.question = goalRoomQuestion(t, s, graph.TaskRef{GoalID: "other", ID: "a"})
 	case "wrong run":
 		f.run++
 	case "pending steer":
@@ -278,6 +301,13 @@ func checkTaskAnswerReject(t *testing.T, state string) {
 		designError(t, s.CheckTaskAnswers(ctx, f.turn, f.run, []TaskAnswer{{Question: f.question, Text: "answer"}}), nil)
 		designError(t, s.Tell(ctx, f.ref, "already accepted", "human"), nil)
 	}
+	return f
+}
+
+func checkTaskAnswerReject(t *testing.T, state string) {
+	s := newStore(t)
+	f := setInvalidTaskAnswer(t, s, newTaskAnswer(t, s), state)
+	ctx, at := t.Context(), designAt()
 	answers := []TaskAnswer{{Question: f.question, Text: "answer"}}
 	before := goalUpdateSnapshot(t, s)
 	if err := s.CheckTaskAnswers(ctx, f.turn, f.run, answers); err == nil {

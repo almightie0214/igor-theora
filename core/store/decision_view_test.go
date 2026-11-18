@@ -197,7 +197,7 @@ func checkDecisionViewLinks(t *testing.T) {
 		t.Fatal("read changed canonical rows or state")
 	}
 	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "{}", at), nil)
-	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g' AND id='a'`)
+	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g'`)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, f.chat), nil)
 	if got := decisionViewDetail(t, s, d); got.TaskChat != "" || got.QuestionStatus != "unlinked" || got.Verdict != v.Verdict {

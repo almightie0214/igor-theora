@@ -22,6 +22,7 @@ type HumanQuestion struct {
 }
 
 const humanTaskSQL = `SELECT ?1 AS goal_id,?2 AS task_id`
+const humanGoalTasksSQL = `SELECT goal_id,id AS task_id FROM tasks task WHERE goal_id=?1 AND ` + taskUnfinishedSQL
 
 // Attempt numbers repeat after a reopen; only root execution boundaries retire
 // questions. Descendants stay tied to their root even if they finish later.
@@ -84,6 +85,12 @@ func (s *Store) HumanQuestions(ctx context.Context, ref graph.TaskRef) ([]HumanQ
 		out = append(out, q)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) GoalHasOpenQuestions(ctx context.Context, goal string) (bool, error) {
+	var open bool
+	err := s.db.QueryRowContext(ctx, humanQuestionsSQL(humanGoalTasksSQL)+`SELECT EXISTS(SELECT 1`+openTaskQuestionRows+` AND h.goal_id=?1)`, goal).Scan(&open)
+	return open, err
 }
 
 // HumanQuestionsByTask reads every Task's open questions once, so a board snapshot

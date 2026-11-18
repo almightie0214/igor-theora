@@ -80,11 +80,14 @@ func decisionReadSeed(t *testing.T, s *store.Store, project, situation string) s
 	}
 	room, turns, err := s.DesignChat(t.Context(), chat)
 	designOK(t, err)
-	if room.TaskGoalID != ref.GoalID || room.TaskID != ref.ID || len(turns) != 1 {
-		t.Fatal("fixture must have a task-linked room and question turn", room, turns)
+	if room.GoalID != ref.GoalID || len(turns) != 1 {
+		t.Fatal("fixture must have a goal room and question turn", room, turns)
 	}
 	if turns[0].ID != turn || turns[0].TaskQuestionSeq != question || !turns[0].Unread || turns[0].Answer != "kept question" {
 		t.Fatal("fixture must have an unread question display", turns)
+	}
+	if got := turns[0].TaskQuestionTask; got.GoalID != ref.GoalID || got.ID != ref.ID {
+		t.Fatal("question display did not retain its Task identity", got, ref)
 	}
 	decisionReadInput(t, project)
 	return d

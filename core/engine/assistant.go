@@ -184,9 +184,9 @@ func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTur
 	return blocks
 }
 
-func assistantTurnBlock(turn store.DesignTurn, name string, chat store.DesignChat) string {
+func assistantTurnBlock(turn store.DesignTurn, name string) string {
 	if turn.Kind == "task_question" {
-		return taskQuestionBlock(turn, chat)
+		return taskQuestionBlock(turn)
 	}
 	block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
 	for _, file := range turn.Attachments {
@@ -201,7 +201,7 @@ func assistantTurnBlock(turn store.DesignTurn, name string, chat store.DesignCha
 	return block
 }
 
-func assistantConversation(turns []store.DesignTurn, id int64, name string, chat store.DesignChat) string {
+func assistantConversation(turns []store.DesignTurn, id int64, name string) string {
 	kept := assistantContextTurns(turns, id)
 	prefix := ""
 	var blocks, missed []string
@@ -214,7 +214,7 @@ func assistantConversation(turns []store.DesignTurn, id int64, name string, chat
 			missed = append(missed, line)
 			continue
 		}
-		blocks = append(blocks, assistantTurnBlock(turn, name, chat))
+		blocks = append(blocks, assistantTurnBlock(turn, name))
 	}
 	if len(missed) > 0 {
 		prefix += "## 답하지 못한 메시지\n" + strings.Join(missed, "")

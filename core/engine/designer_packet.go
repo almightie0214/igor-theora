@@ -105,7 +105,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		history = designUncarried(history, chain.Turns)
 		if len(history) > 0 {
 			out.WriteString("\n## 그 사이 대화\n")
-			out.WriteString(assistantConversation(history, current, name, chat))
+			out.WriteString(assistantConversation(history, current, name))
 		}
 	} else {
 		fmt.Fprintf(out, "# Chat\n%d — %s\n", chat.ID, chat.Title)
@@ -115,7 +115,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		chain.Checkpoint = designCheckpointHash(chat.Checkpoint)
 		chain.ContextVersion = chat.ContextVersion
 		out.WriteString("\n# Conversation\n")
-		out.WriteString(assistantConversation(history, current, name, chat))
+		out.WriteString(assistantConversation(history, current, name))
 	}
 	for _, row := range history {
 		chain.Turns = append(chain.Turns, row.ID)

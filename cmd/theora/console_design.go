@@ -253,9 +253,7 @@ func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProj
 	for _, chat := range chats {
 		row := designChatRow(chat)
 		row["preview"], row["preview_mine"] = designListPreview(chat.Preview), chat.PreviewMine
-		if err := consoleTaskChatFields(ctx, s, row, chat); err != nil {
-			return nil, err
-		}
+		consoleGoalRoomFields(row, chat)
 		rows = append(rows, row)
 	}
 	return rows, nil
@@ -326,9 +324,7 @@ func consoleDesignChat(r *http.Request, s *store.Store, id int64, readChat func(
 		return nil, err, 500
 	}
 	chat := designChatRow(c)
-	if err := consoleTaskChatFields(ctx, s, chat, c); err != nil {
-		return nil, err, 500
-	}
+	consoleGoalRoomFields(chat, c)
 	chat["queue_paused"], chat["registering_turn_id"], chat["last_design_turn_id"], chat["current_run"] = state.QueuePaused, state.RegisteringTurnID, state.LastDesignTurnID, state.CurrentRun
 	chat["stopping"] = cleaning
 	chat["uncached"], chat["cached"], chat["output"] = uncached, cached, output
@@ -397,8 +393,8 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 		return nil, 404, errors.New("not found")
 	case errors.Is(err, store.ErrDesignRequestChanged), errors.Is(err, store.ErrDesignQueueChanged), errors.Is(err, store.ErrDesignChoicePending), errors.Is(err, store.ErrDesignChoiceStale), errors.Is(err, store.ErrDesignTurnChatMismatch):
 		return nil, 409, err
-	case errors.Is(err, store.ErrTaskChatUnfinished):
-		return nil, 409, errors.New(lang.Text(language, "Task가 완료되거나 닫힌 뒤 삭제할 수 있습니다."))
+	case errors.Is(err, store.ErrGoalRoomUnfinished):
+		return nil, 409, errors.New(lang.Text(language, goalRoomDeleteMessage))
 	case errors.Is(err, store.ErrDesignChatRunning):
 		return nil, 409, errors.New(lang.Text(language, "작업 중에는 삭제할 수 없습니다. 먼저 중지하세요."))
 	case errors.Is(err, store.ErrDesignTurnPending):

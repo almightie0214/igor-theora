@@ -14,7 +14,7 @@ func DesignGoalUpdatable(id string) bool {
 	return !strings.HasPrefix(id, "theora-")
 }
 
-func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte) error {
+func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) error {
 	goal, tasks, edges, err := graph.ParseGoalSpec(body)
 	if err != nil {
 		return err
@@ -24,7 +24,10 @@ func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte) error {
 		return err
 	}
 	if !exists || !DesignGoalUpdatable(goal.ID) {
-		return addGoalTx(ctx, tx, goal, tasks, edges, false)
+		if err := addGoalTx(ctx, tx, goal, tasks, edges, false); err != nil {
+			return err
+		}
+		return linkGoalRoom(ctx, tx, chat, goal.ID)
 	}
 	body, err = designGoalUpdate(ctx, tx, body, goal.ID, tasks)
 	if err != nil {
