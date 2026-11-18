@@ -190,6 +190,7 @@ type CommandResult struct {
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
 	regression                       regressionOutcome
+	executionFailed                  bool // runCommand returned an error, independently of the process exit code.
 }
 
 type regressionOutcome uint8
@@ -337,6 +338,8 @@ func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (C
 func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions) (result CommandResult, resultErr error) {
 	started := time.Now()
 	result = CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
+	// Record the final error after cleanup has had a chance to add to it.
+	defer func() { result.executionFailed = resultErr != nil }()
 	opts, err := checkedOptions(opts)
 	if err != nil {
 		return result, err

@@ -45,11 +45,11 @@ func FailureItems(report Report) []FailureItem {
 
 func commandFailures(command CommandResult) []FailureItem {
 	switch {
-	case command.Skipped != "", command.regression == regressionFailureAccepted, !command.ExpectFailure && command.ExitCode == 0:
+	case command.Skipped != "", command.regression == regressionFailureAccepted:
 		return nil
 	case command.regression == regressionBasePassed:
 		return []FailureItem{{Kind: FailureBasePassed, Argv: command.Argv, Key: failureKey(FailureBasePassed, command.Argv)}}
-	case command.StdoutTruncated || command.StderrTruncated:
+	case command.ExitCode == 0 && !command.executionFailed, command.StdoutTruncated || command.StderrTruncated:
 		return nil
 	}
 	if items := goFailureItems(command.Argv, string(command.Stdout)); len(items) > 0 {

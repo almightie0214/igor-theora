@@ -24,6 +24,7 @@ func TestGateOutput(t *testing.T) {
 		{"Go failure items", checkGoFailureItems}, {"Go failure grammar", checkGoFailureGrammar}, {"Go JSON fingerprint", checkGoJSONFailures},
 		{"truncated failure items", checkTruncatedFailureItems}, {"base failure items", checkBaseFailureItems},
 		{"command failure identity", checkCommandFailureIdentity}, {"elapsed time identity", checkFailureTimeIdentity},
+		{"execution failure with exit zero", checkExitZeroFailureItem},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -44,6 +45,32 @@ func TestGateOutput(t *testing.T) {
 	}
 	if len(observed) != 5 || observed[0].Next != "m/a" || observed[1].Next != "m/b" {
 		t.Fatalf("progress sequence=%+v", observed)
+	}
+}
+
+func checkExitZeroFailureItem(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := processContext(t)
+	defer cancel()
+	// The launcher exits normally, but its descendant holds the output pipes
+	// open while waiting for the peer to close the connection.
+	commands := [][]string{childArgs("args"), childArgs("open-tree", listener.Addr().String())}
+	report, err := Run(ctx, t.TempDir(), commands, Options{})
+	if ctx.Err() != nil || err == nil || report.Passed || len(report.Commands) != len(commands) {
+		t.Fatalf("want command execution failure: report=%+v err=%v ctx=%v", report, err, ctx.Err())
+	}
+	for _, command := range report.Commands {
+		if command.ExitCode != 0 || command.StdoutTruncated || command.StderrTruncated {
+			t.Fatalf("want an exit-zero command with untruncated output, got %+v", command)
+		}
+	}
+	items := FailureItems(report)
+	if len(items) != 1 || items[0].Kind != FailureCommand || items[0].Key == "" || items[0].ExitCode != 0 || !reflect.DeepEqual(items[0].Argv, commands[1]) {
+		t.Fatalf("want one fingerprint for the failed exit-zero command, got %+v", items)
 	}
 }
 
