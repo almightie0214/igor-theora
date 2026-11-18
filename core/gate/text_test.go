@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -101,6 +102,70 @@ func checkGoJSONFailures(t *testing.T) {
 	t.Run("clipped event stream", func(t *testing.T) {
 		checkClippedGoJSONFailures(t, plain.Key)
 	})
+	t.Run("GOFLAGS environment", checkGoJSONEnvironment)
+}
+
+func checkGoJSONEnvironment(t *testing.T) {
+	project := writeGoOutputFixture(t)
+	for _, tc := range []struct {
+		name, flags string
+		args        []string
+		json        bool
+	}{
+		{"environment", `-json`, []string{"-p=1", "./a", "./b"}, true},
+		{"quoted GOFLAGS and last value", `-json=false "--json=true"`, []string{"-p=1", "./a", "./b"}, true},
+		{"argv disables JSON", `-json`, []string{"-json=false", "./b"}, false},
+		{"a quoted flag value is not JSON", `'-ldflags=-X "example.test/report.fake= -json"'`, []string{"./b"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := processContext(t)
+			defer cancel()
+			argv := append([]string{"go", "test", "-run", "^TestFixture$"}, tc.args...)
+			options := Options{Env: map[string]string{"GOFLAGS": tc.flags, "GOTOOLCHAIN": "local"}, OutputLimit: 4096}
+			report, err := Run(ctx, project, [][]string{argv}, options)
+			if err == nil || len(report.Commands) != 1 || !report.Commands[0].StdoutTruncated {
+				t.Fatalf("want a failed gate with clipped stdout: report=%+v err=%v", report, err)
+			}
+			items := FailureItems(report)
+			if tc.json {
+				if len(items) != 1 || items[0].Package != "example.test/report/a" || items[0].Test != "TestFixture/leaf" {
+					t.Fatalf("only package A has a proven failing leaf, got %+v", items)
+				}
+			} else if len(items) != 0 {
+				t.Fatalf("plain JSON-like diagnostics became failure evidence: %+v", items)
+			}
+		})
+	}
+}
+
+func writeGoOutputFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	const first = `package a
+import "testing"
+func TestFixture(t *testing.T) { t.Run("leaf", func(t *testing.T) { t.Fatal("fixture failure") }) }
+`
+	const second = `package b
+import ("fmt"; "os"; "strings"; "testing")
+func TestMain(m *testing.M) {
+    fmt.Println("{\"Action\":\"start\",\"Package\":\"sample\"}")
+    fmt.Println("{\"Action\":\"fail\",\"Package\":\"sample\",\"Test\":\"TestFake\"}")
+    fmt.Println("{\"Action\":\"fail\",\"Package\":\"sample\"}")
+    fmt.Println(strings.Repeat("x", 16<<10))
+    os.Exit(m.Run())
+}
+func TestFixture(t *testing.T) { t.Fatal("failure after clipping") }
+`
+	for file, contents := range map[string]string{"go.mod": "module example.test/report\n\ngo 1.26.0\n", "a/fixture_test.go": first, "b/fixture_test.go": second} {
+		path := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
 
 func checkClippedGoJSONFailures(t *testing.T, plainKey string) {
@@ -283,6 +348,12 @@ func checkFailureTimeIdentity(t *testing.T) {
 	nextJSON := strings.NewReplacer("00:00:01Z", "00:00:05Z", `"Elapsed": 0.1`, `"Elapsed": 10.001`, `\t0.013s`, `\t0.014s`, `"Output":"--- PASS: TestOK (0.01s)`, `"Output":"--- PASS: TestOK (0.02s)`, `"Elapsed":0.01`, `"Elapsed":0.02`).Replace(goJSON)
 	goTest := []string{"go", "test", "-json", "./a"}
 	pytest := []string{"pytest", "-q", "--durations=1"}
+	const goVerbose = "=== RUN   TestOK\n--- PASS: TestOK (0.44s)\n--- PASS: TestOK (0.01s)\n    --- PASS: TestOK (0.01s)\nPASS\n--- PASS: TestOK (0.88s)\n=== RUN   TestOK\n--- PASS: TestOK (0.77s)\n--- FAIL: TestFake (0.66s)\ncleanup failed\nFAIL\tm/a\t0.11s\n"
+	nextVerbose := strings.NewReplacer("\n--- PASS: TestOK (0.01s)", "\n--- PASS: TestOK (0.02s)", "\t0.11s", "\t0.12s").Replace(goVerbose)
+	const uicheck = "uicheck: 2 screens, 3 questions, 7s, 454 tokens\r\nscreen         question     noul\r\nsettings       density      0.72!\r\nuicheck: FAIL\r\n"
+	nextUICheck := strings.Replace(uicheck, "7s", "17s", 1)
+	const capturedUICheck = "---- Captured stdout call ----\r\n" + uicheck + "1 failed in 0.12s\r\n"
+	const nextCapturedUICheck = "---- Captured stdout call ----\r\n" + uicheck + "1 failed in 0.15s\r\n"
 	for _, tc := range []struct {
 		name, base, changedTime, changedFailure string
 		argv                                    []string
@@ -305,7 +376,13 @@ func checkFailureTimeIdentity(t *testing.T) {
 		{"pytest duration phase", durations, nextDurations, strings.Replace(nextDurations, "0.15s call", "0.15s setup", 1), pytest},
 		{"pytest diagnostic before table", durations, nextDurations, strings.Replace(nextDurations, "0.13s call", "0.16s call", 1), pytest},
 		{"pytest diagnostic after table", durations, nextDurations, strings.Replace(nextDurations, "0.14s call", "0.16s call", 1), pytest},
-		{"uicheck value", "uicheck: 2 screens, 3 questions, 7s, 454 tokens\r\nscreen question 0.72!\r\n", "uicheck: 2 screens, 3 questions, 17s, 454 tokens\r\nscreen question 0.72!\r\n", "uicheck: 2 screens, 3 questions, 17s, 454 tokens\r\nscreen question 0.73!\r\n", []string{"go", "run", "./cmd/theora", "uicheck"}},
+		{"uicheck go run value", uicheck, nextUICheck, strings.Replace(nextUICheck, "0.72!", "0.73!", 1), []string{"go", "run", "./cmd/theora", "uicheck"}},
+		{"uicheck binary value", uicheck, nextUICheck, strings.Replace(nextUICheck, "0.72!", "0.73!", 1), []string{"theora.exe", "uicheck"}},
+		{"uicheck sample in pytest", capturedUICheck, nextCapturedUICheck, strings.Replace(nextCapturedUICheck, "7s", "17s", 1), []string{"pytest", "-q"}},
+		{"plain Go pass-shaped diagnostic", goVerbose, nextVerbose, strings.Replace(nextVerbose, "(0.44s)", "(0.55s)", 1), []string{"go", "test", "-v", "./a"}},
+		{"plain Go buffered diagnostic", goVerbose, nextVerbose, strings.Replace(nextVerbose, "    --- PASS: TestOK (0.01s)", "    --- PASS: TestOK (0.55s)", 1), []string{"go", "test", "-v", "./a"}},
+		{"plain Go cleanup diagnostic", goVerbose, nextVerbose, strings.Replace(nextVerbose, "(0.88s)", "(0.99s)", 1), []string{"go", "test", "-v", "./a"}},
+		{"plain Go cleanup diagnostic looks like a run", goVerbose, nextVerbose, strings.Replace(nextVerbose, "(0.77s)", "(0.99s)", 1), []string{"go", "test", "-v", "./a"}},
 		{"Go package time", "panic: bad value 3s\nFAIL\tm/a\t0.11s\n", "panic: bad value 3s\nFAIL\tm/a\t0.12s\n", "panic: bad value 4s\nFAIL\tm/a\t0.12s\n", []string{"go", "test", "./a"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
