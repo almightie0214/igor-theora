@@ -9,13 +9,21 @@ import (
 )
 
 // A request owns the cancellation callback, including any in-flight deadline call.
-func newConsoleStream(ctx context.Context, w http.ResponseWriter) (func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+func newConsoleStream(request, ui context.Context, w http.ResponseWriter) (context.Context, func(), error) {
+	if err := request.Err(); err != nil {
+		return request, nil, err
+	}
+	if err := ui.Err(); err != nil {
+		return ui, nil, err
 	}
 	control := http.NewResponseController(w)
 	if err := control.SetWriteDeadline(time.Time{}); err != nil {
-		return nil, fmt.Errorf("start stream cancellation: %w", err)
+		return request, nil, fmt.Errorf("start stream cancellation: %w", err)
+	}
+	ctx, cancel := context.WithCancel(request)
+	stopUI := context.AfterFunc(ui, cancel)
+	if ui.Err() != nil {
+		cancel()
 	}
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
@@ -24,10 +32,12 @@ func newConsoleStream(ctx context.Context, w http.ResponseWriter) (func(), error
 			slog.Warn("cancel stream write", "error", err)
 		}
 	})
-	return func() {
+	return ctx, func() {
 		if !stop() {
 			<-done
 		}
+		stopUI()
+		cancel()
 	}, nil
 }
 

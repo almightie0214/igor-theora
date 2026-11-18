@@ -48,17 +48,21 @@ function toast(message,kind='error',key='',content=null,stay=false) {
 function fail(error,key='') {
  if(error.cancelled)return;
  const message=error.jsonSource?'JSON · '+error.jsonSource+' · '+error.message:error.message;
- toast(message,'error',key);leaveError(message,key,error.address??addressKey);
+ toast(message,'error',key);leaveError(message,key,error.address??addressKey,error.readPath);
 }
-function leaveError(message,key='',origin=addressKey) {
+function leaveError(message,key='',origin=addressKey,readPath) {
  if(origin!==addressKey)return;
  if(['refresh','partial','quota','login'].includes(key))return;
- if([...document.querySelectorAll('.error-text,.stale')].some(el=>el.textContent.includes(message)))return;
  let node=$('area-error');
+ if([...document.querySelectorAll('.error-text,.stale')].some(el=>el!==node && el.textContent.includes(message)))return;
  if(!node){node=document.createElement('p');node.id='area-error';node.className='callout error-text';node.setAttribute('role','status');$('content').before(node);}
- node.innerHTML=`${V.icons.alert}<span>${V.esc(message)}</span>`;
+ node.readPath=readPath;
+ if(!node.firstChild || node.textContent!==message)node.innerHTML=`${V.icons.alert}<span>${V.esc(message)}</span>`;
 }
-function clearAreaError() { $('area-error')?.remove(); }
+function clearAreaError(readPath) {
+ const node=$('area-error');
+ if(node && (readPath===undefined || node.readPath===readPath))node.remove();
+}
 function restartToasts(engine) {
  const source='engine',name=t('엔진');
  const notices=state.engineNotices??=new Map(), previous=notices.get(source);

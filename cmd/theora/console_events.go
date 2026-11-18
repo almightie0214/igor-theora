@@ -149,7 +149,7 @@ func (s *consoleSignals) subscribe() (chan struct{}, func() uint8, func()) {
 	return ch, take, remove
 }
 
-func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow, refs []*screenSource) {
+func (s *consoleSignals) stream(w http.ResponseWriter, ctx context.Context, feed *screenFeed, bases []consoleRow, refs []*screenSource) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	text, err := screenText([]screenMessage{{"base", consoleRow{"sources": bases}}})
 	if err != nil || !consoleStreamWrite(w, text) {
@@ -165,7 +165,7 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *sc
 	for {
 		text := ""
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			text = ": keepalive\n\n"
@@ -225,9 +225,9 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		consoleJSON(w, nil, err, http.StatusBadRequest)
 		return
 	}
-	stop, err := newConsoleStream(r.Context(), w)
+	ctx, stop, err := newConsoleStream(r.Context(), s.ctx, w)
 	if err != nil {
-		if r.Context().Err() == nil {
+		if ctx.Err() == nil {
 			consoleJSON(w, nil, err, http.StatusInternalServerError)
 		}
 		return
@@ -238,14 +238,14 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 	defer func() { s.screenRemove(refs, feed) }()
 	bases := []consoleRow{}
 	for _, source := range sources {
-		src, err := s.screenSource(r.Context(), registry, source)
+		src, err := s.screenSource(ctx, registry, source)
 		if err != nil {
 			return
 		}
 		refs = append(refs, src)
-		base, err := src.base(r.Context(), feed)
+		base, err := src.base(ctx, feed)
 		if err != nil {
-			if r.Context().Err() != nil || s.ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return
 			}
 			// A closed SSE response lets EventSource retry; an HTTP error here would stop automatic reconnect.
@@ -255,7 +255,7 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		}
 		bases = append(bases, base)
 	}
-	s.stream(w, r, feed, bases, refs)
+	s.stream(w, ctx, feed, bases, refs)
 }
 
 // The UI owns engine connections; opening or closing a browser must not change their number.

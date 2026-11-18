@@ -71,7 +71,9 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	noticesDone := make(chan error, 1)
 	go func() { noticesDone <- control.watchNotices(ctx, push) }()
 	defer func() { cancel(); err = errors.Join(err, <-noticesDone) }()
-	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	requests, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRequests()
+	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return requests }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	stopTray, trayDone, exitErr := control.tray(control.trayMenu, control.traySelect)
@@ -84,18 +86,20 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	}
 	// Close admission before Shutdown; Close alone does not wait for handlers.
 	cancel()
-	control.mu.Lock()
-	control.closing = true
-	control.mu.Unlock()
-	if stopTray != nil {
-		exitErr = errors.Join(exitErr, stopTray())
-	}
 	shutdown, stop := context.WithTimeout(context.Background(), control.shutdownWait)
 	defer stop()
 	err = exitErr
 	if shutdownErr := server.Shutdown(shutdown); shutdownErr != nil {
-		control.logger.Warn("ui shutdown forced", "error", shutdownErr)
 		err = errors.Join(err, server.Close())
+		cancelRequests()
+		control.logger.Warn("ui shutdown forced", "error", shutdownErr)
+	}
+	// The UI context already closed admission; this marker can wait for the lock.
+	control.mu.Lock()
+	control.closing = true
+	control.mu.Unlock()
+	if stopTray != nil {
+		err = errors.Join(err, stopTray())
 	}
 	if exitErr == nil {
 		if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
@@ -179,23 +183,34 @@ func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error
 	var alarm <-chan time.Time
 	stop := func() {}
 	defer func() { stop() }()
+	type update struct {
+		next  string
+		ready bool
+		delay time.Duration
+	}
+	results := make(chan update, 1)
+	var pending <-chan struct{}
 	check := func() {
-		stop()
-		alarm = nil
-		row, _, err := c.lifecycle(ctx, "/ui/update", consoleTarget{Path: c.home, Wake: ""})
-		if err == nil {
-			select {
-			case c.exit <- row["next"].(string):
-			default:
-			}
+		alarm, pending = nil, nil // The subscription retains a notice while a check is running.
+		if ctx.Err() != nil {
 			return
 		}
-		c.mu.Lock()
-		since := c.uiUpdate.since
-		c.mu.Unlock()
-		if delay := since.Add(15 * time.Second).Sub(c.now()); !since.IsZero() && delay > 0 {
-			alarm, stop = after(delay)
-		}
+		c.workWG.Go(func() {
+			row, _, err := c.lifecycle(ctx, "/ui/update", consoleTarget{Path: c.home})
+			if err == nil {
+				results <- update{next: row["next"].(string), ready: true}
+				return
+			}
+			c.mu.Lock()
+			since := c.uiUpdate.since
+			c.mu.Unlock()
+			result := update{}
+			if !since.IsZero() {
+				result.delay = since.Add(15 * time.Second).Sub(c.now())
+			}
+			results <- result
+		})
+		stop()
 	}
 	// Subscribe before the startup read so readiness already present is not lost.
 	check()
@@ -209,7 +224,20 @@ func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error
 			return "", nil
 		case next := <-c.exit:
 			return next, nil
-		case <-changes:
+		case result := <-results:
+			if result.ready {
+				select {
+				case next := <-c.exit:
+					return next, nil
+				default:
+					return result.next, nil
+				}
+			}
+			pending = changes
+			if result.delay > 0 {
+				alarm, stop = after(result.delay)
+			}
+		case <-pending:
 			check()
 		case <-alarm:
 			check()

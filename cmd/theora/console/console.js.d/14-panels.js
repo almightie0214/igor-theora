@@ -131,7 +131,7 @@ function jsonReadError(error,source) {
 function get(path,format='json') {
  const id=++readID, controller=new AbortController(), origin=addressKey;
  const jsonSource=format==='json'?'GET '+new URL(path,location.href).pathname:'';
- const cancelled=()=>Object.assign(new Error(t('읽기 취소')),{cancelled:true,address:origin});
+ const cancelled=()=>Object.assign(new Error(t('읽기 취소')),{cancelled:true});
  // Finish locally even if a transport delivers its body after abort.
  const stopped=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(cancelled()),{once:true}));
  const result=(async()=>{
@@ -140,6 +140,9 @@ function get(path,format='json') {
   try{return await response[format]();}
   catch(error){throw jsonSource?jsonReadError(error,jsonSource):error;}
  })();
- const promise=Promise.race([result,stopped]).catch(error=>{throw controller.signal.aborted?cancelled():Object.assign(error,{address:origin});}).finally(()=>liveReads.delete(id));
+ const promise=Promise.race([result,stopped]).then(data=>{
+  if(origin===addressKey && !controller.signal.aborted)clearAreaError(path);
+  return data;
+ },error=>{throw Object.assign(controller.signal.aborted?cancelled():error,{address:origin,readPath:path});}).finally(()=>liveReads.delete(id));
  liveReads.set(id,{address:origin,controller,promise});return promise;
 }

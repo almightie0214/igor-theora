@@ -122,6 +122,12 @@ func streamFixture(t *testing.T, kind string) (*consoleSignals, http.Handler, st
 	if kind == "screen" {
 		return c.signals, h, "/events", func() { c.signals.screenChange(consoleProjectSources(project).Sources[0].ID, []string{"tasks"}) }
 	}
+	path, finish := seedDesignStream(t, s)
+	return c.signals, h, path, func() { finish(); c.signals.change(project, []string{"design_turns"}) }
+}
+
+func seedDesignStream(t *testing.T, s *store.Store) (string, func()) {
+	t.Helper()
 	ctx, at := t.Context(), time.Now()
 	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "stream"}, at)
 	designOK(t, err)
@@ -135,9 +141,8 @@ func streamFixture(t *testing.T, kind string) (*consoleSignals, http.Handler, st
 		if err := s.AnswerDesignTurn(ctx, turn, run, "stored answer", store.DesignTurnMeta{}, at); err != nil {
 			t.Error(err)
 		}
-		c.signals.change(project, []string{"design_turns"})
 	}
-	return c.signals, h, path, finish
+	return path, finish
 }
 
 func caseScreenGzipFlush(t *testing.T) {
@@ -211,6 +216,9 @@ func checkStreamSendLife(t *testing.T, kind string) {
 	}
 	t.Run("start", func(t *testing.T) { checkStreamStart(t, kind) })
 	t.Run("keepalive", func(t *testing.T) { checkStreamKeepalive(t, kind) })
+	for _, end := range []string{"UI", "request"} {
+		t.Run("idle/"+end, func(t *testing.T) { checkStreamIdleCancel(t, kind, end) })
+	}
 	if kind == "design" {
 		t.Run("terminal", checkStreamTerminal)
 		t.Run("peer", checkDesignStreamPeer)
@@ -218,9 +226,10 @@ func checkStreamSendLife(t *testing.T, kind string) {
 }
 
 func checkStreamSend(t *testing.T, kind, phase, outcome string, signals *consoleSignals, h http.Handler, path string, finish func()) {
-	uiCtx, stopUI := context.WithCancel(t.Context())
+	uiCtx, stopUI := context.WithCancel(signals.ctx)
 	defer stopUI()
-	ctx, cancel := context.WithCancel(uiCtx)
+	signals.ctx = uiCtx // No stream has started using this test fixture yet.
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	w := newStreamTestWriter(phase)
 	w.cancelHold = make(chan struct{})
@@ -266,6 +275,7 @@ func checkStreamSend(t *testing.T, kind, phase, outcome string, signals *console
 	before := w.deadlines
 	w.mu.Unlock()
 	cancel()
+	stopUI()
 	synctest.Wait()
 	if w.deadlines != before {
 		t.Error("callback touched writer after handler returned")
@@ -273,6 +283,38 @@ func checkStreamSend(t *testing.T, kind, phase, outcome string, signals *console
 	if kind == "design" && outcome == "slow" && !strings.Contains(w.Body.String(), "event: terminal\n") {
 		t.Error("normal end lost terminal", w.Body.String())
 	}
+}
+
+func checkStreamIdleCancel(t *testing.T, kind, end string) {
+	synctest.Test(t, func(t *testing.T) {
+		signals, h, path, _ := streamFixture(t, kind)
+		ui, stopUI := context.WithCancel(signals.ctx)
+		defer stopUI()
+		signals.ctx = ui
+		request, stopRequest := context.WithCancel(t.Context())
+		defer stopRequest()
+		w := newStreamTestWriter("")
+		returned := make(chan struct{})
+		go func() { h.ServeHTTP(w, streamRequest(request, path)); close(returned) }()
+		synctest.Wait()
+		checkStreamFrame(t, w, kind)
+		screenStillWaiting(t, returned)
+		if end == "UI" {
+			stopUI()
+		} else {
+			stopRequest()
+		}
+		synctest.Wait()
+		select {
+		case <-returned:
+			checkStreamNoSubscribers(t, signals)
+		default:
+			t.Error("idle stream did not end on", end, "cancellation")
+			stopUI()
+			stopRequest()
+			<-returned
+		}
+	})
 }
 
 func checkStreamFrame(t *testing.T, w *streamTestWriter, kind string) {

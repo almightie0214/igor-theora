@@ -395,7 +395,7 @@ func checkUIScreenSourceJoin(t *testing.T, project string, s *store.Store, phase
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stopUI := context.WithCancel(t.Context())
 		defer stopUI()
-		requestCtx, stopRequest := context.WithCancel(ctx)
+		requestCtx, stopRequest := context.WithCancel(t.Context())
 		defer stopRequest()
 		signals := newConsoleSignals(ctx)
 		c := newConsoleControl(ctx, project, "", signals)
@@ -602,7 +602,7 @@ func checkUIScreenSendJoin(t *testing.T, project string, s *store.Store, phase, 
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stopUI := context.WithCancel(t.Context())
 		defer stopUI()
-		requestCtx, stopRequest := context.WithCancel(ctx)
+		requestCtx, stopRequest := context.WithCancel(t.Context())
 		defer stopRequest()
 		signals := newConsoleSignals(ctx)
 		c := newConsoleControl(ctx, project, "", signals)
@@ -640,6 +640,7 @@ func checkUIScreenSendJoin(t *testing.T, project string, s *store.Store, phase, 
 		synctest.Wait()
 		screenStillWaiting(t, returned)
 		screenStillWaiting(t, joined)
+		before := w.deadlines
 		close(w.cancelHold)
 		synctest.Wait()
 		screenStillWaiting(t, returned)
@@ -654,6 +655,12 @@ func checkUIScreenSendJoin(t *testing.T, project string, s *store.Store, phase, 
 		<-joined
 		if !reflect.DeepEqual(src.last, initial) {
 			t.Error("canceled send advanced source cursor", src.last)
+		}
+		stopUI()
+		stopRequest()
+		synctest.Wait()
+		if before != w.deadlines {
+			t.Error("callback touched writer after handler returned")
 		}
 		checkScreenClosed(t, signals, src)
 	})

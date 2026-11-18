@@ -88,37 +88,35 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 		consoleJSON(w, nil, errors.New("invalid design stream query"), 400)
 		return
 	}
-	batch, err := s.ReadDesignStream(r.Context(), a.chat, a.turn, a.run, a.after)
+	ctx, stop, err := newConsoleStream(r.Context(), source.signals.ctx, w)
 	if err != nil {
-		code := 500
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			code = 404
-		case errors.Is(err, store.ErrDesignTurnChatMismatch), errors.Is(err, store.ErrDesignStreamRun):
-			code = 409
-		case errors.Is(err, store.ErrDesignStreamCursor):
-			code = 400
-		}
-		consoleJSON(w, nil, errors.New(http.StatusText(code)), code)
-		return
-	}
-	stop, err := newConsoleStream(r.Context(), w)
-	if err != nil {
-		if r.Context().Err() == nil {
+		if ctx.Err() == nil {
 			consoleJSON(w, nil, err, http.StatusInternalServerError)
 		}
 		return
 	}
 	defer stop()
+	batch, err := s.ReadDesignStream(ctx, a.chat, a.turn, a.run, a.after)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		code := designStreamStatus(err)
+		consoleJSON(w, nil, errors.New(http.StatusText(code)), code)
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	if !batch.Active {
-		designStreamTerminal(w, r, s, a, batch.Latest)
+		designStreamTerminal(w, ctx, s, a, batch.Latest)
 		return
 	}
-	items, cursor, err := designStreamProjection(r.Context(), s, a)
+	items, cursor, err := designStreamProjection(ctx, s, a)
+	if ctx.Err() != nil {
+		return
+	}
 	if errors.Is(err, store.ErrDesignStreamRun) {
-		designStreamTerminal(w, r, s, a, a.after)
+		designStreamTerminal(w, ctx, s, a, a.after)
 		return
 	}
 	if err != nil {
@@ -132,19 +130,32 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 	defer keep.Stop()
 	feed := designStreamFeed{changes: changes, keep: keep.C,
 		read: func(after int64) (store.DesignStreamBatch, error) {
-			return s.ReadDesignStream(r.Context(), a.chat, a.turn, a.run, after)
+			return s.ReadDesignStream(ctx, a.chat, a.turn, a.run, after)
 		},
-		terminal: func(after int64) { designStreamTerminal(w, r, s, a, after) },
+		terminal: func(after int64) { designStreamTerminal(w, ctx, s, a, after) },
 	}
-	designStreamUpdates(w, r, feed, a, cursor)
+	designStreamUpdates(w, ctx, feed, a, cursor)
 }
 
-func designStreamTerminal(w http.ResponseWriter, r *http.Request, s *store.Store, a designStreamAddress, cursor int64) {
-	chat, turns, err := s.DesignChat(r.Context(), a.chat)
+func designStreamStatus(err error) int {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return http.StatusNotFound
+	case errors.Is(err, store.ErrDesignTurnChatMismatch), errors.Is(err, store.ErrDesignStreamRun):
+		return http.StatusConflict
+	case errors.Is(err, store.ErrDesignStreamCursor):
+		return http.StatusBadRequest
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func designStreamTerminal(w http.ResponseWriter, ctx context.Context, s *store.Store, a designStreamAddress, cursor int64) {
+	chat, turns, err := s.DesignChat(ctx, a.chat)
 	if err != nil {
 		return
 	}
-	stopping, err := designStopping(r.Context(), s, turns)
+	stopping, err := designStopping(ctx, s, turns)
 	if err != nil {
 		return
 	}
@@ -170,7 +181,7 @@ type designStreamFeed struct {
 	terminal func(int64)
 }
 
-func designStreamUpdates(w http.ResponseWriter, r *http.Request, feed designStreamFeed, a designStreamAddress, cursor int64) {
+func designStreamUpdates(w http.ResponseWriter, ctx context.Context, feed designStreamFeed, a designStreamAddress, cursor int64) {
 	for {
 		batch, err := feed.read(cursor)
 		if errors.Is(err, store.ErrDesignStreamRun) || (err == nil && !batch.Active) {
@@ -192,7 +203,7 @@ func designStreamUpdates(w http.ResponseWriter, r *http.Request, feed designStre
 				continue
 			}
 		}
-		if !feed.wait(w, r.Context()) {
+		if !feed.wait(w, ctx) {
 			return
 		}
 	}

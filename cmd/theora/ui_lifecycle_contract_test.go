@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (f *uiTestClock) after(delay time.Duration) (<-chan time.Time, func()) {
@@ -169,13 +172,19 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 	result := make(chan string, 1)
 	go func() {
 		next, err := consoleUIExitWait(ctx, c, nil, f.after, nil)
+		defer close(result)
 		if err != nil {
 			result <- "error: " + err.Error()
 		} else {
 			result <- next
 		}
 	}()
-	t.Cleanup(cancel)
+	t.Cleanup(func() {
+		cancel()
+		for range result {
+		}
+		c.joinWork()
+	})
 	select {
 	case <-f.reads:
 	case <-contractContext(t).Done():
@@ -260,16 +269,20 @@ func caseUIShutdown(t *testing.T) {
 				return errors.New("unexpected login")
 			}
 			checkUIClosedAdmission(t, f.c)
-			select {
-			case log := <-f.logs:
-				t.Fatal("unexpected shutdown warning", log)
-			default:
-			}
+			f.noWarning(t)
 		})
 	}
 }
 
 func caseUIShutdownWork(t *testing.T) {
+	t.Run("read", func(t *testing.T) {
+		t.Run("join", checkUIReadJoin)
+		t.Run("forced", func(t *testing.T) { checkUIWorkClose(t, "read") })
+	})
+	t.Run("locked request", func(t *testing.T) { checkUIWorkClose(t, "locked") })
+	t.Run("locked state check", checkUIExitLocked)
+	t.Run("state check join", checkUIStateJoin)
+	t.Run("streams", checkUIStreamsDrain)
 	for _, kind := range []string{"OAuth", "write", "screen"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Run("join", func(t *testing.T) {
@@ -285,8 +298,185 @@ func caseUIShutdownWork(t *testing.T) {
 	}
 }
 
+func awaitUIShutdown[T any](t *testing.T, c *consoleControl, signal <-chan T) T {
+	t.Helper()
+	// Allow for scheduling and Shutdown's connection polling around the configured wait.
+	timer := time.NewTimer(10 * c.shutdownWait)
+	defer timer.Stop()
+	select {
+	case value := <-signal:
+		return value
+	case <-timer.C:
+		t.Fatal("UI shutdown did not advance within the test budget")
+		var zero T
+		return zero
+	}
+}
+
+func checkUIReadJoin(t *testing.T) {
+	testHome(t)
+	t.Setenv("PATH", t.TempDir()) // The read uses only the injected model catalog.
+	entered, release := make(chan struct{}), make(chan struct{})
+	f := newUIShutdown(t, func(f *uiShutdownTest) {
+		f.c.shutdownWait = time.Second
+		f.c.models = func(ctx context.Context, _, provider string) (consoleModelList, error) {
+			if provider != "codex" {
+				return consoleModelList{}, nil
+			}
+			if ctx.Value(uiShutdownValue{}) != "ui value" {
+				t.Error("request lost the UI context value")
+			}
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			if err := ctx.Err(); err != nil {
+				t.Error("UI canceled an admitted read", err)
+				return consoleModelList{}, err
+			}
+			return consoleModelList{IDs: []string{"shutdown-read-result"}}, nil
+		}
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		resp, err := f.request(t, "GET", "/api/settings/models", "")
+		if err != nil {
+			t.Error("admitted read disconnected", err)
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"shutdown-read-result"`) {
+			t.Error("admitted read lost its response", resp.StatusCode, string(body), err)
+		}
+	}()
+	awaitSignal(t, entered)
+	f.stop()
+	close(release)
+	awaitUIShutdown(t, f.c, done)
+	f.finish(t, nil, false)
+	f.noWarning(t)
+}
+
+func checkUIStreamsDrain(t *testing.T) {
+	testHome(t)
+	f := newUIShutdown(t, func(f *uiShutdownTest) { f.c.shutdownWait = time.Second })
+	design, _ := seedDesignStream(t, f.store)
+	var streams []*bufio.Reader
+	for _, stream := range []struct{ path, event string }{{"/events", "base"}, {design, "snapshot"}} {
+		resp, err := f.request(t, "GET", stream.path, "")
+		designOK(t, err)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
+			t.Fatal(stream.path, resp.StatusCode, resp.Header)
+		}
+		lines := bufio.NewReader(resp.Body)
+		for {
+			line, err := lines.ReadString('\n')
+			designOK(t, err)
+			if line == "event: "+stream.event+"\n" {
+				break
+			}
+		}
+		streams = append(streams, lines)
+	}
+	f.stop()
+	f.finish(t, nil, false)
+	f.noWarning(t) // Shutdown only finishes without force after both handlers return.
+	for _, stream := range streams {
+		if _, err := io.Copy(io.Discard, stream); err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Error("stream did not end with server shutdown", err)
+		}
+	}
+}
+
+func checkUIExitLocked(t *testing.T) {
+	ctx, stopUI := context.WithCancel(t.Context())
+	defer stopUI()
+	request, stopRequest := context.WithCancel(t.Context())
+	defer stopRequest()
+	c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
+	c.shutdownWait = 100 * time.Millisecond
+	f := &uiTestClock{alarms: make(chan uiTestAlarm, 1)}
+	checked := make(chan struct{})
+	checks := 0 // engineState is called under control.mu by the exit detector.
+	c.engineState = func(context.Context, string) (consoleRow, error) {
+		checks++
+		if checks == 2 {
+			close(checked)
+		}
+		return consoleRow{"pid": 1, "next_ready": true}, nil
+	}
+	c.now = func() time.Time { return time.Unix(100, 0) }
+	exited := make(chan error, 1)
+	go func() {
+		_, err := consoleUIExitWait(ctx, c, nil, f.after, nil)
+		exited <- err
+	}()
+	alarm := nextUIAlarm(t, f, 15*time.Second)
+	locked := make(chan struct{})
+	h := c.handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		close(locked)
+		<-r.Context().Done()
+	}))
+	returned := make(chan struct{})
+	go func() { defer close(returned); h.ServeHTTP(newStreamTestWriter(""), streamRequest(request, "/run")) }()
+	awaitUIShutdown(t, c, locked)
+	c.signals.change(c.home, []string{"run.state"})
+	awaitUIShutdown(t, c, alarm.stopped) // The check has been dispatched, but the request owns its lock.
+	stopUI()
+	designOK(t, awaitUIShutdown(t, c, exited))
+	screenStillWaiting(t, returned)
+	stopRequest() // The real server's forced cancellation is covered by the locked-request case.
+	c.joinWork()
+	select {
+	case <-checked:
+	default:
+		t.Error("final join lost the pending state check")
+	}
+}
+
+func checkUIStateJoin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
+		c.engineState = func(context.Context, string) (consoleRow, error) {
+			return consoleRow{"pid": 1, "next_ready": true}, nil
+		}
+		entered, release := make(chan struct{}), make(chan struct{})
+		nowCalls := 0
+		c.now = func() time.Time {
+			nowCalls++
+			if nowCalls == 2 { // Hold deadline calculation after the check has released control.mu.
+				close(entered)
+				<-release
+			}
+			return time.Unix(100, 0)
+		}
+		exited := make(chan struct{})
+		go func() { defer close(exited); _, _ = consoleUIExit(ctx, c, nil, nil) }()
+		<-entered
+		cancel()
+		<-exited
+		joined := make(chan struct{})
+		go func() { c.joinWork(); close(joined) }()
+		synctest.Wait()
+		screenStillWaiting(t, joined)
+		close(release)
+		<-joined
+	})
+}
+
 func checkUIWorkClose(t *testing.T, kind string) {
 	testHome(t)
+	if kind == "read" {
+		t.Setenv("PATH", t.TempDir())
+	}
 	entered, canceled, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	unblock := func() { once.Do(func() { close(release) }) }
@@ -312,8 +502,19 @@ func checkUIWorkClose(t *testing.T, kind string) {
 			}
 		} else if kind == "screen" {
 			_, releaseSource = uiHoldScreen(t, f.c, hold)
+		} else if kind == "read" {
+			f.c.models = func(ctx context.Context, _, _ string) (consoleModelList, error) {
+				if ctx.Err() == nil {
+					hold(ctx)
+				}
+				return consoleModelList{}, ctx.Err()
+			}
 		} else {
 			f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
+				if kind == "locked" {
+					f.c.mu.Lock()
+					defer f.c.mu.Unlock()
+				}
 				hold(ctx)
 				return 1, ctx.Err()
 			}
@@ -331,6 +532,8 @@ func checkUIWorkClose(t *testing.T, kind string) {
 			method, path, body := "POST", "/project/add", fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir())
 			if kind == "screen" {
 				method, path, body = "GET", "/events", ""
+			} else if kind == "read" {
+				method, path, body = "GET", "/api/settings/models", ""
 			}
 			resp, err := f.request(t, method, path, body)
 			if err == nil {
@@ -343,14 +546,26 @@ func checkUIWorkClose(t *testing.T, kind string) {
 	if releaseSource != nil {
 		releaseSource()
 	}
-	conn := f.partial(t)
-	f.post(t, "/ui/restart", "{}")
-	awaitSignal(t, canceled)
-	f.forced(t, conn)
-	checkUIClosedAdmission(t, f.c)
+	// The lock holder cannot call the restart route: that route also takes control.mu.
+	if kind == "locked" {
+		f.stop()
+	} else {
+		conn := f.partial(t)
+		f.post(t, "/ui/restart", "{}")
+		f.forced(t, conn)
+	}
+	awaitUIShutdown(t, f.c, canceled)
+	if kind == "locked" {
+		f.forceWarning(t)
+	}
+	// Check disconnect while the handler is still held, then let the join finish.
+	awaitUIShutdown(t, f.c, requestDone)
+	if kind != "locked" {
+		checkUIClosedAdmission(t, f.c)
+	}
 	unblock()
-	awaitSignal(t, requestDone)
-	f.finish(t, nil, true)
+	f.finish(t, nil, kind != "locked")
+	awaitSignal(t, ended)
 }
 
 func checkUIWorkJoin(t *testing.T, kind string) {
@@ -359,21 +574,23 @@ func checkUIWorkJoin(t *testing.T, kind string) {
 		defer cancel()
 		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
 		entered, release := make(chan struct{}), make(chan struct{})
-		hold := func() {
+		hold := func(work context.Context) {
 			close(entered)
-			<-ctx.Done()
 			<-release
+			if got := work.Err(); (got != nil) != (kind == "OAuth") {
+				t.Error("unexpected work context after UI cancellation", got)
+			}
 		}
 		if kind == "OAuth" {
-			c.loginRun = func(context.Context, string, string, string, io.Writer) error {
-				hold()
-				return ctx.Err()
+			c.loginRun = func(work context.Context, _, _, _ string, _ io.Writer) error {
+				hold(work)
+				return work.Err()
 			}
 			go func() {
 				_, _, _ = c.provider(t.Context(), "/provider/connect", []byte(`{"provider":"codex"}`), consoleTarget{Path: c.home})
 			}()
 		} else {
-			h := c.handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hold() }))
+			h := c.handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { hold(r.Context()) }))
 			go func() { consolePost(h, "/settings/limits", `{}`) }()
 		}
 		<-entered
@@ -441,8 +658,12 @@ func checkUIClosedAdmission(t *testing.T, c *consoleControl) {
 	}
 }
 
+type uiShutdownValue struct{}
+
 type uiShutdownTest struct {
 	c          *consoleControl
+	store      *store.Store
+	stop       context.CancelFunc
 	address    string
 	client     *http.Client
 	done       chan error
@@ -457,7 +678,7 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	// A restart notice is already sent by the time the process stops; the wait before stopping is shortened.
 	shortenWait(t, &uiNoticeWait, 50*time.Millisecond)
 	project, s := projectStore(t)
-	ctx, cancel := context.WithCancel(contractContext(t))
+	ctx, cancel := context.WithCancel(context.WithValue(contractContext(t), uiShutdownValue{}, "ui value"))
 	c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
 	c.tray = trayNoop
 	c.shutdownWait = 20 * time.Millisecond
@@ -469,7 +690,7 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	f := &uiShutdownTest{c: c, address: address, client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, done: make(chan error, 1), logs: make(chan string, 4)}
+	f := &uiShutdownTest{c: c, store: s, stop: cancel, address: address, client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, done: make(chan error, 1), logs: make(chan string, 4)}
 	c.logger = slog.New(slog.NewJSONHandler(accountLogSink(func(data []byte) { f.logs <- string(data) }), nil))
 	ready := make(chan struct{})
 	var once sync.Once
@@ -499,9 +720,6 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	go func() { defer close(closed); f.done <- c.serveConsole(ctx, cancel, s, address, "") }()
 	t.Cleanup(func() {
 		cancel()
-		joined := make(chan struct{})
-		go func() { c.joinWork(); close(joined) }()
-		awaitSignal(t, joined)
 		awaitSignal(t, closed)
 		f.client.CloseIdleConnections()
 	})
@@ -574,16 +792,26 @@ func (f *uiShutdownTest) partial(t *testing.T) net.Conn {
 	return conn
 }
 
-func (f *uiShutdownTest) forced(t *testing.T, conn net.Conn) {
+func (f *uiShutdownTest) noWarning(t *testing.T) {
 	t.Helper()
 	select {
-	case line := <-f.logs:
-		if !strings.Contains(line, `"level":"WARN"`) || !strings.Contains(line, `"msg":"ui shutdown forced"`) || !strings.Contains(line, `"error":"context deadline exceeded"`) {
-			t.Fatal(line)
-		}
-	case <-contractContext(t).Done():
-		t.Fatal("missing forced shutdown warning")
+	case log := <-f.logs:
+		t.Fatal("unexpected shutdown warning", log)
+	default:
 	}
+}
+
+func (f *uiShutdownTest) forceWarning(t *testing.T) {
+	t.Helper()
+	line := awaitUIShutdown(t, f.c, f.logs)
+	if !strings.Contains(line, `"level":"WARN"`) || !strings.Contains(line, `"msg":"ui shutdown forced"`) || !strings.Contains(line, `"error":"context deadline exceeded"`) {
+		t.Fatal(line)
+	}
+}
+
+func (f *uiShutdownTest) forced(t *testing.T, conn net.Conn) {
+	t.Helper()
+	f.forceWarning(t)
 	data, err := io.ReadAll(conn)
 	var networkError net.Error
 	if len(data) != 0 || errors.As(err, &networkError) && networkError.Timeout() {

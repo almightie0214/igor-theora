@@ -166,6 +166,36 @@ console.log('PASS refresh snapshot/quota failure → success closes only refresh
  console.log('PASS JSON GET: safe original diagnostic/pathname in toast/area, parser body quotes removed with type/position retained, no query/fragment/host/body or retry; text/apply are not parsing errors; cancelled body and late old-address error keep ownership');
 }
 
+{
+ const path='/api/quotas', read=()=>run('events.handlers.tables({data:JSON.stringify({project:currentProject(),tables:["quotas"]})})');
+ const failed=()=>({ok:false,status:500,text:async()=>'read unavailable'}), message='500: read unavailable';
+ const area=()=>$('area-error')?.textContent;
+ faults.set(path,failed);await read();assert.equal(area(),message);
+ const started=deferred(),body=deferred();
+ faults.set(path,()=>({ok:true,status:200,json:()=>{started.resolve();return body.promise;}}));
+ const recovering=read();await started.promise;assert.equal(area(),message,'HTTP success alone does not clear before parsing');
+ body.resolve([]);await recovering;
+ assert.equal(area(),undefined,'successful GET must clear its area error');
+ assert.deepEqual(messages(),[message],'GET recovery only clears the area');clear();
+ faults.delete(path);
+
+ const x='/api/goal/g?project=A',y='/api/goal/g?project=B';
+ const get=path=>run('get('+JSON.stringify(path)+').catch(fail)');
+ faults.set(x,failed);await get(x);assert.equal(area(),message);
+ await get(y);assert.equal(area(),message,'another project query does not clear the failed read');
+ faults.set(y,failed);await get(y);assert.equal(area(),message);
+ faults.delete(x);await get(x);assert.equal(area(),message,'the same text from a new read replaces the old source');
+ faults.delete(y);await get(y);assert.equal(area(),undefined);clear();
+
+ faults.set(path,failed);await read();assert.equal(area(),message);
+ faults.set('/ui/stop',()=>({ok:false,status:500,text:async()=>JSON.stringify({error:'stop unavailable'})}));
+ await act('ui-stop');assert.ok(calls.some(([path,method])=>path==='/ui/stop'&&method==='POST'));
+ assert.equal(area(),'stop unavailable');
+ faults.delete(path);await read();assert.equal(area(),'stop unavailable','GET recovery does not clear a newer write error');
+ faults.delete('/ui/stop');clear();run('clearAreaError()');
+ console.log('PASS area errors recover after parsing the same GET only, including query identity and replacement by a newer read or stop');
+}
+
 const boardPath='/api/projects';
 const board=JSON.parse(run('JSON.stringify(state.browse)'));
 board.partial=true;board.registry_error='registry offline';
