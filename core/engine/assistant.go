@@ -186,7 +186,7 @@ func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTur
 
 func assistantTurnBlock(turn store.DesignTurn, name string) string {
 	if turn.Kind == "task_question" {
-		return taskQuestionBlock(turn)
+		return taskQuestionBlock(turn.TaskQuestionTask, turn.TaskQuestionSeq, turn.Answer)
 	}
 	block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
 	for _, file := range turn.Attachments {

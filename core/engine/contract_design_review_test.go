@@ -89,7 +89,7 @@ func checkDesignListRead(t *testing.T, f *fixture, name string, count int) {
 			t.Fatal(warning)
 		}
 	case "goals":
-		_, err := f.e.designGoals(f.ctx, &out, "#", "", nil, designRecentGoals)
+		_, err := f.e.designGoals(f.ctx, &out, "#", "")
 		designOK(t, err)
 		requireText(t, out.String(), "g1 (Fixture)", fmt.Sprintf("g%d (Fixture)", count), "finished:done", "visible:pending")
 	}

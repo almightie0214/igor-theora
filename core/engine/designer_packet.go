@@ -53,10 +53,7 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		return "", nil, err
 	}
 	var out strings.Builder
-	history, err := e.taskChatContext(ctx, runID, spec.Assistant, chatTurns, turn.ID)
-	if err != nil {
-		return "", nil, err
-	}
+	history := assistantContextTurns(chatTurns, turn.ID)
 	files = designHistoryFiles(files, history, turn.ID)
 	heading := "#"
 	var prior []codex.Item
@@ -72,7 +69,11 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	if err := e.designLiveDrafts(ctx, &out, drafts, heading, prior); err != nil {
 		return "", nil, err
 	}
-	if _, err := e.designGoals(ctx, &out, heading, chat.GoalID, chatTurns, designRecentGoals); err != nil {
+	questionMaterial, err := e.designGoals(ctx, &out, heading, chat.GoalID)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := e.applyTaskQuestionTaint(ctx, runID, spec.Assistant, history, questionMaterial); err != nil {
 		return "", nil, err
 	}
 	if !continuing || memory != "" {

@@ -304,7 +304,7 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 	chatTurns := designTurns(turns)
 	var message strings.Builder
 	message.WriteString(designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec) + taskQuestionAnswers(chatTurns))
-	questionMaterial, err := e.designGoals(ctx, &message, "##", chat.GoalID, chatTurns, 0)
+	questionMaterial, err := e.restartGoalRoom(ctx, &message, chat.GoalID)
 	if err != nil {
 		return false, err
 	}

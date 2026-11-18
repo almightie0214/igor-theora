@@ -22,6 +22,8 @@ func TestChatPacket(t *testing.T) {
 
 	t.Run("context", checkChatPacket)
 	t.Run("goal room", checkGoalRoomPacket)
+	t.Run("late Goal question", checkLateGoalQuestion)
+	t.Run("Goal room restart reads", checkGoalRoomRestartReads)
 	t.Run("new-chat", checkChatNewChatPacket)
 	t.Run("base unavailable", checkChatBaseUnavailable)
 }

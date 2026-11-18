@@ -55,9 +55,10 @@ func humanQuestionsSQL(task string) string {
 ) `
 }
 
-const humanQuestionColumns = `q.id,q.advisor_run,summary,instruction,reason,
- COALESCE((SELECT d.answer FROM design_turns d WHERE d.task_question_seq=q.id),
- (SELECT json_extract(r.result,'$.display') FROM runs r WHERE r.id=q.advisor_run),''),h.at`
+const humanQuestionPostedDisplaySQL = `(SELECT d.answer FROM design_turns d WHERE d.task_question_seq=q.id)`
+const humanQuestionResultDisplaySQL = `(SELECT json_extract(r.result,'$.display') FROM runs r WHERE r.id=q.advisor_run)`
+const humanQuestionColumns = `q.id,q.advisor_run,h.summary,h.instruction,h.reason,
+ COALESCE(` + humanQuestionPostedDisplaySQL + `,` + humanQuestionResultDisplaySQL + `,''),h.at`
 
 var humanQuestionsListSQL = humanQuestionsSQL(humanTaskSQL) + `SELECT ` + humanQuestionColumns + `
  FROM task_questions q JOIN human_questions h ON h.id=q.id ORDER BY q.id`
@@ -93,21 +94,31 @@ func (s *Store) GoalHasOpenQuestions(ctx context.Context, goal string) (bool, er
 	return open, err
 }
 
-// GoalOpenQuestions lists current unanswered question seqs by unfinished Task ID.
-func (s *Store) GoalOpenQuestions(ctx context.Context, goal string) (map[string][]int64, error) {
-	rows, err := s.db.QueryContext(ctx, humanQuestionsSQL(humanGoalTasksSQL)+`SELECT h.task_id,q.id`+openTaskQuestionRows+` AND h.goal_id=?1 ORDER BY q.id`, goal)
+type GoalQuestion struct {
+	TaskID  string
+	Seq     int64
+	Display string
+}
+
+// Advisor results can be committed even when settings prevent posting a turn.
+var goalOpenQuestionsSQL = humanQuestionsSQL(humanGoalTasksSQL) + `SELECT h.task_id,q.id,COALESCE(` +
+	humanQuestionPostedDisplaySQL + `,NULLIF(` + humanQuestionResultDisplaySQL + `,''),
+ h.summary||char(10)||h.reason||char(10)||h.instruction)` + openTaskQuestionRows + ` AND h.goal_id=?1 ORDER BY q.id`
+
+// GoalOpenQuestions reads current unanswered questions of unfinished Tasks in seq order.
+func (s *Store) GoalOpenQuestions(ctx context.Context, goal string) ([]GoalQuestion, error) {
+	rows, err := s.db.QueryContext(ctx, goalOpenQuestionsSQL, goal)
 	if err != nil {
 		return nil, fmt.Errorf("query open questions for Goal %s: %w", goal, err)
 	}
 	defer rows.Close()
-	out := make(map[string][]int64)
+	var out []GoalQuestion
 	for rows.Next() {
-		var task string
-		var seq int64
-		if err := rows.Scan(&task, &seq); err != nil {
+		var q GoalQuestion
+		if err := rows.Scan(&q.TaskID, &q.Seq, &q.Display); err != nil {
 			return nil, err
 		}
-		out[task] = append(out[task], seq)
+		out = append(out, q)
 	}
 	return out, rows.Err()
 }

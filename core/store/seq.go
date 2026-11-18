@@ -13,6 +13,19 @@ func (s *Store) Goal(ctx context.Context, id string) (graph.Goal, error) {
 	return scanGoal(s.db.QueryRowContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id=?", id))
 }
 
+// GoalHeading reads only the heading and summary of one registered Goal.
+func (s *Store) GoalHeading(ctx context.Context, id string) (graph.Goal, error) {
+	goal := graph.Goal{ID: id}
+	err := s.db.QueryRowContext(ctx, `SELECT seq,title,summary FROM goals WHERE id=?`, id).Scan(&goal.Seq, &goal.Title, &goal.Summary)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrGoalNotFound
+	}
+	if err != nil {
+		return graph.Goal{}, fmt.Errorf("read goal heading %s: %w", id, err)
+	}
+	return goal, nil
+}
+
 func (s *Store) GoalBySeq(ctx context.Context, seq int) (graph.Goal, error) {
 	return scanGoal(s.db.QueryRowContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE seq=?", seq))
 }
