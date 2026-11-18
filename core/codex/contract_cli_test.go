@@ -303,13 +303,18 @@ func checkCLIImage(t *testing.T, launch *cliLaunch) {
 }
 
 func checkCLIChildEnvironment(t *testing.T) {
-	overrides := []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
-		"CLAUDE_CODE_OAUTH_TOKEN", "claude_code_api_key_file_descriptor", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
-		"GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_APPLICATION_CREDENTIALS"}
-	for _, name := range overrides {
-		t.Setenv(name, "substitute-for-saved-login")
+	overrides := map[string]string{
+		"AGY_ADC_AUTH": "true", "GOOGLE_CLOUD_QUOTA_PROJECT": "other-project", "GOOGLE_CLOUD_LOCATION": "us",
+		"GOOGLE_API_KEY": "fixture", "GEMINI_API_KEY": "fixture", "GOOGLE_GENAI_USE_VERTEXAI": "true", "GOOGLE_APPLICATION_CREDENTIALS": "fixture-path",
+		"ANTHROPIC_API_KEY": "fixture", "ANTHROPIC_AUTH_TOKEN": "fixture", "ANTHROPIC_BASE_URL": "https://fixture.invalid", "ANTHROPIC_CUSTOM_HEADERS": "header: fixture",
+		"CLAUDE_CODE_OAUTH_TOKEN": "fixture", "claude_code_api_key_file_descriptor": "3", "CLAUDE_CODE_USE_BEDROCK": "true", "CLAUDE_CODE_USE_VERTEX": "true", "CLAUDE_CODE_USE_FOUNDRY": "true",
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL": "other-model", "CLAUDE_CODE_EFFORT_LEVEL": "low", "CLAUDE_CODE_EXTRA_BODY": `{"output_config":{"effort":"low"}}`,
+		"CLAUDE_CODE_ALWAYS_ENABLE_EFFORT": "1", "CLAUDE_CODE_DISABLE_THINKING": "1", "MAX_THINKING_TOKENS": "0",
 	}
-	preserved := []string{"PATH", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "THEORA_CLI_TEST_UNRELATED"}
+	for name, value := range overrides {
+		t.Setenv(name, value)
+	}
+	preserved := []string{"PATH", "HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "THEORA_CLI_TEST_UNRELATED"}
 	for _, name := range preserved {
 		t.Setenv(name, "preserved=value")
 	}
@@ -321,22 +326,30 @@ func checkCLIChildEnvironment(t *testing.T) {
 		{"claudecode", &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess("done")}}, cliRequest(t)},
 		{"agy", acpFixture(t, acpSimple("session/new", true, "done", nil)), acpRequest(t)},
 	} {
-		var env []string
+		received := make(map[string]string)
 		client := &CLIClient{Provider: test.provider, StartAgent: func(ctx context.Context, dir string, argv, childEnv []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
-			env = slices.Clone(childEnv)
+			for _, entry := range childEnv {
+				name, value, _ := strings.Cut(entry, "=")
+				received[strings.ToUpper(name)] = value
+			}
+			if argv[0] == "claude" {
+				effort := received["CLAUDE_CODE_EFFORT_LEVEL"]
+				if effort == "" {
+					effort = cliArg(argv, "--effort")
+				}
+				if effort != test.request.Effort {
+					t.Errorf("effective effort %q, requested %q", effort, test.request.Effort)
+				}
+			}
 			return test.fixture.start(ctx, dir, argv, childEnv)
 		}}
-		if _, err := client.Complete(context.Background(), test.request); err != nil {
-			t.Fatal(err)
+		resp, err := client.Complete(context.Background(), test.request)
+		if err != nil || resp.Effort != test.request.Effort {
+			t.Fatalf("response effort=%q err=%v", resp.Effort, err)
 		}
 		cliAssertStopped(t, test.fixture)
-		received := make(map[string]string)
-		for _, entry := range env {
-			name, value, _ := strings.Cut(entry, "=")
-			received[strings.ToUpper(name)] = value
-		}
-		for _, name := range overrides {
-			if _, found := received[strings.ToUpper(name)]; found || os.Getenv(name) != "substitute-for-saved-login" {
+		for name, value := range overrides {
+			if _, found := received[strings.ToUpper(name)]; found || os.Getenv(name) != value {
 				t.Errorf("%s: %s not filtered only in the child", test.provider, name)
 			}
 		}

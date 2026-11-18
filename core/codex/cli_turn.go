@@ -303,25 +303,39 @@ func (w *cliWire) read(value any) error {
 }
 
 func cliEnvironment() []string {
-	// Headless binaries can select a paid API or a different endpoint ahead of
-	// their saved login. Filter the launch copy, not the parent or login files.
+	// Saved sign-in chooses the account; the request chooses model and effort.
+	// Preserve login discovery and native tool settings, not inherited overrides.
 	env := os.Environ()
 	kept := env[:0]
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
-		switch strings.ToUpper(name) {
-		case "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
-			"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID",
-			"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
-			"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
-			"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-			"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA",
-			"GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL":
-			continue
+		if !cliLaunchOverride(strings.ToUpper(name)) {
+			kept = append(kept, entry)
 		}
-		kept = append(kept, entry)
 	}
 	return kept
+}
+
+func cliLaunchOverride(name string) bool {
+	switch name {
+	case "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
+		"GOOGLE_CLOUD_QUOTA_PROJECT", "GOOGLE_CLOUD_LOCATION":
+		return true
+	case "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD":
+		return true
+	case "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXTRA_BODY", "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT",
+		"CLAUDE_CODE_DISABLE_THINKING", "MAX_THINKING_TOKENS":
+		return true
+	}
+	// Include ADC selection with implicit credentials, and endpoint/model-alias families.
+	for _, prefix := range [...]string{"AGY_ADC_", "GOOGLE_GENAI_", "GOOGLE_GEMINI_", "GOOGLE_VERTEX_", "ANTHROPIC_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *CLIClient) process(ctx context.Context, req Request, argv []string, turn func(*cliWire) (cliTurnResult, error)) (result cliTurnResult, err error) {
