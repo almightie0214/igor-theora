@@ -493,6 +493,10 @@ func designModel(project string, window config.RoleWindow, input bool) (string, 
 			return "", 400, errors.New(lang.Text(language, "목록에 없는 모델입니다"))
 		}
 	}
+	if cliEffortUnsupported(role.Provider, cfg.Models.Capabilities[role.Provider+":"+role.Model].ReasoningEfforts) {
+		// Pickers can inherit the previous model's effort; this target has no setting to apply.
+		role.Effort, window.Effort = "none", "none"
+	}
 	if err := checkDesignModel(role, roles, cfg.Models); err != nil {
 		return "", 400, err
 	}

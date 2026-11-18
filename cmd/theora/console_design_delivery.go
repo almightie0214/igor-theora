@@ -134,10 +134,15 @@ func checkDesignModel(role config.Role, roles map[string][]config.Role, models c
 	}
 	caps := models.Capabilities[role.Provider+":"+role.Model]
 	levels := caps.ReasoningEfforts
-	if role.Effort == "" || !savedEffort && levels != nil && !containsAccount(levels, role.Effort) {
+	outOfList := levels != nil && !containsAccount(levels, role.Effort)
+	if role.Effort == "" || !savedEffort && outOfList && !cliEffortUnsupported(role.Provider, levels) {
 		return errors.New(lang.Text(language, "모델 provider와 effort를 확인하세요"))
 	}
 	return checkDesignTier(role, caps.ServiceTiers, savedTier)
+}
+
+func cliEffortUnsupported(provider string, levels []string) bool {
+	return levels != nil && len(levels) == 0 && slices.Contains(config.CLIProviders, provider)
 }
 
 func checkDesignTier(role config.Role, tiers []config.ModelServiceTier, saved bool) error {
