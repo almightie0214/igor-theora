@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // StartAgent owns process-tree termination and collection through the returned stop.
@@ -187,11 +188,15 @@ func cliInstructions(req Request) string {
 	text.WriteString("\n\nUse your native tools instead of Theora read_file, list_dir, search, write_file, edit_file, delete_file and run. Continue to follow the role contract.\n")
 	paths, _ := json.Marshal(req.CLI.Paths)
 	text.WriteString("Path aliases (use the real paths with native tools): " + string(paths) + "\n")
+	const finalAnswer = "Your final answer ends the Theora turn: background commands, subagents and tasks you started stop then and their results never arrive, so wait for any result you need before answering.\n"
 	if len(req.OutputSchema) > 0 {
+		text.WriteString(finalAnswer)
 		text.WriteString("End the turn with one JSON value conforming to this output schema:\n" + string(req.OutputSchema))
 		return text.String()
 	}
-	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message. Available Theora tools:\n")
+	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message.\n")
+	text.WriteString(finalAnswer)
+	text.WriteString("Available Theora tools:\n")
 	for _, tool := range req.Tools {
 		if !CLIToolAllowed(tool.Name) {
 			continue
@@ -234,12 +239,7 @@ func cliMessage(items []Item) (string, []Image) {
 }
 
 func cliAnswer(text string, schema json.RawMessage) []Item {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") {
-		if _, body, ok := strings.Cut(text, "\n"); ok {
-			text = strings.TrimSpace(strings.TrimSuffix(body, "```"))
-		}
-	}
+	text = cliLastAnswer(text)
 	items := []Item{{Kind: "message", Role: "assistant", Text: text}}
 	if len(schema) > 0 {
 		return items
@@ -264,6 +264,69 @@ func cliAnswer(text string, schema json.RawMessage) []Item {
 		items = append(items, Item{Kind: "function_call", CallID: "cli_" + hex.EncodeToString(id[:]), Name: call.Name, Arguments: string(call.Arguments)})
 	}
 	return items
+}
+
+func cliLastAnswer(text string) string {
+	text = strings.TrimSpace(text)
+	var last string
+	for rest := text; rest != ""; {
+		part, tail := cliAnswerPart(rest)
+		if part == "" {
+			if last == "" {
+				return cliUnfenceMessage(text)
+			}
+			return text
+		}
+		last, rest = part, strings.TrimLeftFunc(tail, unicode.IsSpace)
+	}
+	return last
+}
+
+func cliAnswerPart(text string) (part, rest string) {
+	header, fenced := strings.CutPrefix(text, "```")
+	if fenced {
+		lang, body, ok := strings.Cut(header, "\n")
+		lang = strings.TrimSpace(lang)
+		if !ok || (lang != "" && lang != "json") {
+			return "", ""
+		}
+		text = strings.TrimLeftFunc(body, unicode.IsSpace)
+	}
+	// Decode one value before looking for the fence: backticks can occur in JSON strings.
+	decoder := json.NewDecoder(strings.NewReader(text))
+	var value json.RawMessage
+	if err := decoder.Decode(&value); err != nil {
+		return "", ""
+	}
+	end := decoder.InputOffset()
+	part, rest = text[:end], text[end:]
+	if fenced {
+		var closed bool
+		rest, closed = strings.CutPrefix(strings.TrimLeftFunc(rest, unicode.IsSpace), "```")
+		if !closed {
+			return "", ""
+		}
+	}
+	return part, rest
+}
+
+// Keep the display of a lone fenced message, but don't strip the outer markers
+// from a failed sequence of answers.
+func cliUnfenceMessage(text string) string {
+	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") {
+		return text
+	}
+	_, body, ok := strings.Cut(text, "\n")
+	if !ok {
+		return text
+	}
+	body = strings.TrimSuffix(body, "```")
+	for line := range strings.Lines(body) {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			return text
+		}
+	}
+	return strings.TrimSpace(body)
 }
 
 func cliUnavailable(provider, detail string) error {

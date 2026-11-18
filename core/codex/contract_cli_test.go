@@ -261,8 +261,20 @@ func cliProtocolPeer(p *cliPeer) error {
 		cliResult("```json\n{\"calls\":[{\"name\":\"record_decision\",\"arguments\":{\"choice\":\"yes\"}},{\"name\":\"submit\",\"arguments\":{\"summary\":\"done\"}}]}\n```", false))
 }
 
+func cliBackgroundGuidance(prompt string) error {
+	for line := range strings.Lines(prompt) {
+		if strings.Contains(line, "background") && strings.Contains(line, "final answer") && strings.Contains(line, "stop") && strings.Contains(line, "results never arrive") && strings.Contains(line, "wait") {
+			return nil
+		}
+	}
+	return errors.New("system prompt did not tell the CLI to wait for needed background results before the final answer")
+}
+
 func checkCLIPrompt(t *testing.T, launch *cliLaunch, req Request) {
 	t.Helper()
+	if err := cliBackgroundGuidance(launch.prompt); err != nil {
+		t.Fatal(err)
+	}
 	for _, text := range []string{req.Instructions, "actual-tmp-path", "actual-assets-path", "actual-tools-path", "calls", "submit", "record_decision", "mcp__test__tool", "marker"} {
 		if !strings.Contains(launch.prompt, text) {
 			t.Fatalf("system prompt lacks %q: %s", text, launch.prompt)
@@ -471,15 +483,25 @@ func checkCLICalls(t *testing.T, items []Item) {
 }
 
 func checkCLIAnswer(t *testing.T) {
-	for _, answer := range []string{"plain answer", `{"summary":"checkpoint"}`, `{"calls":"bad"}`, `{"calls":[{"name":"reply","arguments":{"text":"ok"}}]}`} {
-		t.Run(answer, func(t *testing.T) {
-			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}
+	for _, tc := range []struct{ name, answer, want string }{
+		{"plain", "plain answer", "plain answer"},
+		{"checkpoint", `{"summary":"checkpoint"}`, `{"summary":"checkpoint"}`},
+		{"malformed calls", `{"calls":"bad"}`, `{"calls":"bad"}`},
+		{"schema suppresses calls", `{"calls":[{"name":"reply","arguments":{"text":"ok"}}]}`, `{"calls":[{"name":"reply","arguments":{"text":"ok"}}]}`},
+		{"single fenced text", "```\nplain answer with ``` inline\n```", "plain answer with ``` inline"},
+		{"last checkpoint", `{"summary":"draft"}` + "\t\n" + `{ "summary": "checkpoint" }`, `{ "summary": "checkpoint" }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(tc.answer)}}
 			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
 			req := cliRequest(t)
 			req.OutputSchema = json.RawMessage(`{"type":"object","properties":{"summary":{"type":"string"}}}`)
 			response, err := client.Complete(context.Background(), req)
-			if err != nil || len(response.Items) != 1 || response.Items[0].Kind != "message" || response.Items[0].Text != answer {
+			if err != nil || len(response.Items) != 1 || response.Items[0].Kind != "message" || response.Items[0].Role != "assistant" || response.Items[0].Text != tc.want {
 				t.Fatalf("response %+v error %v", response, err)
+			}
+			if err := cliBackgroundGuidance(fixture.launches[0].prompt); err != nil {
+				t.Fatal(err)
 			}
 			if !strings.Contains(fixture.launches[0].prompt, string(req.OutputSchema)) {
 				t.Fatalf("output schema not delivered: %s", fixture.launches[0].prompt)

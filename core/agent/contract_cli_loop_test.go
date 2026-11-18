@@ -19,6 +19,7 @@ func TestCLILoop(t *testing.T) {
 	t.Run("working directories", checkCLIDirectories)
 	t.Run("progress and submit validation", checkCLIProgress)
 	t.Run("tool execution matches selected provider", checkCLIToolExecution)
+	t.Run("tool call format notice", checkCLIToolCallNotice)
 	t.Run("measurement and cache", checkCLIMeasurement)
 	t.Run("unmeasured transition compacts", checkCLIWindow)
 	t.Run("assistant exposure", checkCLIExposure)
@@ -142,6 +143,25 @@ func checkCLIProgress(t *testing.T) {
 	}
 	if !strings.Contains(skillOutputForCLI(requests[1].Items, "submit"), "candidate not ready") {
 		t.Fatal("reconstructed request lost submit rejection")
+	}
+}
+
+func checkCLIToolCallNotice(t *testing.T) {
+	resp := cliResponse(codex.Item{Kind: "message", Role: "assistant", Text: "Waiting for results."})
+	s, p := testSpec(t, resp, resp)
+	r, err := Run(t.Context(), s)
+	assertFailure(t, err, "no_progress")
+	if len(p.requests) != 2 || len(engineNotices(r.Conversation.Items)) != 1 {
+		t.Fatalf("requests=%d notices=%+v", len(p.requests), engineNotices(r.Conversation.Items))
+	}
+	notices := engineNotices(p.requests[1].Items)
+	if len(notices) != 1 || notices[0].Role != "user" {
+		t.Fatalf("retry notices=%+v", notices)
+	}
+	for _, want := range []string{"tool 호출이 없다", "`submit`", `{"calls":[{"name":`, `"arguments":{}`, "최종 답 전체", "JSON 값 하나"} {
+		if !strings.Contains(notices[0].Text, want) {
+			t.Fatalf("notice missing %q: %q", want, notices[0].Text)
+		}
 	}
 }
 

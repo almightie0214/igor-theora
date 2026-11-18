@@ -388,9 +388,7 @@ func (l *loop) finishTools() string {
 
 func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
 	defer l.ruleMessage()
-	l.pauseCalls = false
-	l.responseCalls = 0
-	count := 0
+	l.pauseCalls, l.responseCalls = false, 0
 	start := len(l.result.Conversation.Items) - len(items)
 	if done, err := l.chatBoundary(ctx); done || err != nil {
 		l.dropCalls(start, start+len(items))
@@ -400,7 +398,6 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		if call.Kind != "function_call" {
 			continue
 		}
-		count++
 		l.empty = 0
 		if err := runCanceled(ctx); err != nil {
 			return false, err
@@ -425,9 +422,13 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			return false, err
 		}
 	}
-	if count > 0 {
+	if l.responseCalls > 0 {
 		return false, nil
 	}
+	return l.withoutCalls(items)
+}
+
+func (l *loop) withoutCalls(items []codex.Item) (bool, error) {
 	if l.textReply(items) {
 		return true, nil
 	}
@@ -435,7 +436,11 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 	if l.empty >= 2 {
 		return false, &RunError{Failure: "no_progress", Cause: errors.New("two responses without a tool call")}
 	}
-	l.notice("이 응답에 tool 호출이 없다. 필요한 tool을 부르거나 " + l.finishTools() + "로 끝내라.")
+	notice := "이 응답에 tool 호출이 없다. 필요한 tool을 부르거나 " + l.finishTools() + "로 끝내라."
+	if l.lastSent.Agent {
+		notice += " Theora tool은 최종 답 전체를 `{\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}` 같은 JSON 값 하나로 써서 부른다."
+	}
+	l.notice(notice)
 	return false, nil
 }
 

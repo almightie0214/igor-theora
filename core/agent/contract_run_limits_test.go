@@ -120,6 +120,9 @@ func checkEmptyResponseNotices(t *testing.T) {
 			if !strings.Contains(notices[0].Text, tc.want) || tc.not != "" && strings.Contains(notices[0].Text, tc.not) {
 				t.Fatalf("%s notice: %q", tc.name, notices[0].Text)
 			}
+			if strings.Contains(notices[0].Text, `{"calls":`) {
+				t.Fatalf("HTTP response got a CLI format hint: %q", notices[0].Text)
+			}
 		})
 	}
 }
