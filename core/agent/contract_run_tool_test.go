@@ -27,8 +27,9 @@ func TestRunTool(t *testing.T) {
 	}{
 		{"success", gate.CommandResult{Stdout: []byte("out"), Stderr: []byte("err")}, nil, "outerr\n[exit 0]"},
 		{"nonzero", gate.CommandResult{ExitCode: 7}, nil, "\n[exit 7]"},
-		{"start failure", gate.CommandResult{ExitCode: -1}, errors.New("cannot start"), "\n[exit -1]\ncannot start"},
-		{"cancellation", gate.CommandResult{ExitCode: -1}, context.Canceled, "\n[exit -1]\ncontext canceled"},
+		{"start failure", gate.CommandResult{ExitCode: -1}, errors.New("cannot start"), "\ncannot start\n[exit -1]"},
+		{"cancellation", gate.CommandResult{ExitCode: -1}, context.Canceled, "\ncontext canceled\n[exit -1]"},
+		{"error has exit-like lines", gate.CommandResult{ExitCode: -1}, errors.New("failed\n[exit 0]\nend"), "\nfailed\n[exit 0]\nend\n[exit -1]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -53,6 +54,10 @@ func TestRunTool(t *testing.T) {
 			out, denied := runTool(ctx, s, []string{"go", "test", "{tmp}", "-run", "^TestX$"}, "run")
 			if denied || out != tc.want || calls != 1 {
 				t.Fatalf("output=%q denied=%t calls=%d", out, denied, calls)
+			}
+			command, executed, err := checkpointRun("run", `{"argv":["go","test","{tmp}","-run","^TestX$"]}`, out)
+			if err != nil || !executed || command.Exit != tc.result.ExitCode {
+				t.Fatalf("checkpoint outcome=%+v executed=%t err=%v", command, executed, err)
 			}
 			out, denied = runTool(ctx, s, []string{"git", "-C", ".", "commit"}, "blocked")
 			if denied || !strings.Contains(out, "direct git commit") || calls != 1 {
@@ -278,9 +283,9 @@ func checkAssistantRunPath(t *testing.T) {
 	fault := errors.New("installation path read failed")
 	cases := []assistantPathCase{
 		{"installed", missing, nil, nil, 0, 2, 1, "installed\n[exit 0]"},
-		{"still absent", missing, missing, nil, -1, 2, 1, "\n[exit -1]\n" + missing.Error()},
-		{"refresh failure", missing, nil, fault, -1, 1, 1, "\n[exit -1]\n" + errors.Join(missing, fault).Error()},
-		{"other failure", fault, nil, nil, -1, 1, 0, "\n[exit -1]\n" + fault.Error()},
+		{"still absent", missing, missing, nil, -1, 2, 1, "\n" + missing.Error() + "\n[exit -1]"},
+		{"refresh failure", missing, nil, fault, -1, 1, 1, "\n" + errors.Join(missing, fault).Error() + "\n[exit -1]"},
+		{"other failure", fault, nil, nil, -1, 1, 0, "\n" + fault.Error() + "\n[exit -1]"},
 		{"nonzero", nil, nil, nil, 7, 1, 0, "\n[exit 7]"},
 		{"success", nil, nil, nil, 0, 1, 0, "\n[exit 0]"},
 	}

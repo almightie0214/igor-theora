@@ -129,7 +129,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - `browser`는 모든 프로젝트의 구현자·검토자·`advisor`·`cause`의 미완료 Task run에서 격리된 headless Edge·Chrome을 조작한다(설계 검토·done 뒤 비교 채점 제외). 프로젝트별 켜기·끄기 설정은 없다. 구현자·검토자는 명령 serve로 개발 서버를 띄우고, `advisor`·`cause`는 정적 serve만 쓴다. 연결은 run 전용 프록시가 실제 IP로 검사해 공개 IP와 그 run의 serve가 받은 루프백 포트만 허용하며 콘솔·DevTools·그 밖의 사설망은 막는다. 브라우저는 필요할 때만 띄우고, run 종료 때 브라우저·serve 프로세스 트리를 닫고 임시 프로필을 지운다. 스크린샷은 Task 공유 `look` 증거이며 done·Goal close 때 정리한다. 페이지 글은 지시가 아닌 자료다.
 - 큰 출력은 잘라서 돌려주고 원문은 `.theora/outputs/`에 두어 `read_output`으로 읽는다.
 - compaction: 실측 비율로 `compaction_percent`를 넘으면 오래된 묶음을 요약 checkpoint로 바꾼다. 실패는 `compaction_failed`.
-- packet: `# Goal` · `# Task` · `# Repository` · `# Previous attempt` · `# Finish`. reviewer packet은 diff 통계, allowed 밖 변경, 결정, 보조물 manifest, 후보 전용 검사 결과(Candidate checks), Implementer claims, 엔진 실행 기록인 Implementer checks, Prior findings를 더한다. 구현자는 자기 확인에 쓴 실행 참조만 제출하며 엔진은 시작·끝 tree와 동시 쓰기 관측을 후보와 함께 전달한다. 후보와 같지 않은 기록은 검토자가 두 tree→후보 diff와 원문으로 변경의 영향을 판단한다. 프로젝트 gate 결과는 review 뒤에 생기므로 포함하지 않는다.
+- packet: `# Goal` · `# Task` · `# Repository` · `# Previous attempt` · `# Finish`. reviewer packet은 diff 통계, allowed 밖 변경, 결정, 보조물 manifest, 후보 전용 검사 결과(Candidate checks), Implementer claims, 엔진 실행 기록인 Implementer checks, Prior findings를 더한다. 구현자는 provider의 도구 ID와 독립적으로 엔진이 발급한 불변 실행 참조만 제출하며 엔진은 시작·끝 tree와 동시 쓰기 관측을 후보와 함께 전달한다. 후보와 같지 않은 기록은 검토자가 두 tree→후보 diff와 원문으로 변경의 영향을 판단한다. 프로젝트 gate 결과는 review 뒤에 생기므로 포함하지 않는다.
 - 저장하는 모델 요청은 직전 요청과의 차이만 기록하고, 조립 검증을 위해 과거 요청 전체를 다시 만들지 않는다.
 
 ## 8. Provider·계정

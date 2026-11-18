@@ -275,6 +275,13 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if args.CallID == "" {
 		return "", fmt.Errorf("call_id must not be empty")
 	}
+	if strings.HasPrefix(args.CallID, outputFilePrefix) {
+		output, err := readOutputFileReference(spec.OutputDir, args.CallID)
+		if err != nil {
+			return "", err
+		}
+		return numberedOutput(outputLabel(args.CallID), output, args.Offset, args.Limit, toolOutputLimit)
+	}
 	callID, literal, err := ParseOutputReference(args.CallID)
 	if err != nil {
 		return "", err
@@ -471,42 +478,51 @@ func editOutput(source, text string, first, last, budget int) (string, error) {
 
 func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {
 	var finish func(context.Context) RunCheck
+	var executionID string
 	if spec.Role == "implementer" && spec.ObserveRun != nil {
+		var err error
+		executionID, err = newRunCallID()
+		if err != nil {
+			return "tool_error: " + err.Error(), false
+		}
 		finish = spec.ObserveRun(ctx)
 	}
 	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
 	if finish != nil {
 		check := finish(ctx)
-		check.Argv, check.ExitCode = spec.runArgv, result.ExitCode
+		check.CallID, check.Argv, check.ExitCode = executionID, spec.runArgv, result.ExitCode
 		if spec.runCheck != nil {
 			*spec.runCheck = check
 		}
 	}
-	// Long output must not displace the command's exit status or error.
-	tail := fmt.Sprintf("\n[exit %d]", result.ExitCode)
-	if err != nil {
-		tail += "\n" + err.Error()
-	}
-	outputID := OutputReference(callID)
+	// Reserve the status and issued reference once, before budgeting any body or error.
+	status, reference := fmt.Sprintf("\n[exit %d]", result.ExitCode), ""
+	outputID, fileID := "", callID
 	if finish != nil {
-		outputID = RunReference(spec.RunID, callID)
-		tail += "\n" + outputID
+		outputID, fileID = RunReference(spec.RunID, executionID), executionID
+		reference = "\n" + outputID
+	} else {
+		outputID = OutputReference(callID)
 	}
+	tail := status + reference
 	raw := string(result.Stdout) + string(result.Stderr)
+	if err != nil {
+		raw += "\n" + err.Error()
+	}
 	notice := ""
 	if spec.OutputDir != "" {
 		write := WriteToolOutput
 		if finish != nil {
 			write = WriteRunOutput
 		}
-		if err := write(spec.OutputDir, callID, raw); err != nil {
+		if err := write(spec.OutputDir, fileID, raw); err != nil {
 			logger := spec.Logger
 			if logger == nil {
 				logger = slog.Default().With("run", spec.RunID)
 			}
 			logger.Warn("full run output unavailable", "call_id", callID, "error", err)
-		} else {
-			notice = fmt.Sprintf("; full output: read_output %q", outputID)
+		} else if finish == nil {
+			notice = fmt.Sprintf("; full output: read_output %q", fullOutputReference(callID))
 		}
 	}
 	output := strings.ToValidUTF8(raw, "\uFFFD")
@@ -527,6 +543,9 @@ func argvAllowed(argv []string, allowed [][]string) bool {
 }
 
 func clipOutput(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
 	if len(text) <= limit {
 		return text
 	}
@@ -534,10 +553,16 @@ func clipOutput(text string, limit int) string {
 }
 
 func truncatedOutput(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
 	kept := min(len(text), limit)
 	for {
 		kept = outputBoundary(text, kept)
 		marker := fmt.Sprintf("\n[truncated %d bytes]", len(text)-kept)
+		if len(marker) > limit {
+			return ""
+		}
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:kept] + marker
@@ -551,6 +576,9 @@ func clipHeadTailOutput(text string, limit int) string {
 }
 
 func clipHeadTailNotice(text string, limit int, atLeast bool, notice string) string {
+	if limit <= 0 {
+		return ""
+	}
 	if len(text) <= limit && !atLeast {
 		return text
 	}
@@ -570,6 +598,13 @@ func clipHeadTailNotice(text string, limit int, atLeast bool, notice string) str
 			count++
 		}
 		marker := fmt.Sprintf("\n[truncated %s%d bytes%s]\n", prefix, count, notice)
+		if len(marker) > limit {
+			if notice == "" {
+				return ""
+			}
+			notice = ""
+			continue
+		}
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:head] + marker + text[start:]

@@ -53,6 +53,8 @@ func TestTaskCommandPolicy(t *testing.T) {
 	t.Run("review execution outputs", checkReviewExecutionTools)
 	t.Run("opaque run call IDs", checkOpaqueRunIDs)
 	t.Run("logical run argv", checkLogicalRunArgv)
+	t.Run("reused provider run ID", checkReusedProviderRunID)
+	t.Run("bounded output renderers", checkBoundedOutputRenderers)
 	t.Run("continue after rejection", checkTaskCommandContinue)
 	t.Run("repeated rejection", checkTaskCommandProgress)
 }

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -36,6 +37,30 @@ func outputLabel(ref string) string {
 		return ref
 	}
 	return fmt.Sprintf("output sha256:%x", sha256.Sum256([]byte(ref)))
+}
+
+const outputFilePrefix = "output-file:"
+
+// Full-output notices have a fixed budget even when an opaque provider ID does not.
+func fullOutputReference(callID string) string {
+	ref := OutputReference(callID)
+	minimum := len(injectionHeader) + len("\n\"\"\n[truncated]")
+	if len(fmt.Sprintf("\nfull output: read_output %q", ref)) <= toolOutputLimit-minimum {
+		return ref
+	}
+	return fmt.Sprintf("%s%x", outputFilePrefix, sha256.Sum256([]byte(callID)))
+}
+
+func readOutputFileReference(dir, ref string) (string, error) {
+	digest := strings.TrimPrefix(ref, outputFilePrefix)
+	decoded, err := hex.DecodeString(digest)
+	if err != nil || len(decoded) != sha256.Size || hex.EncodeToString(decoded) != digest {
+		return "", fmt.Errorf("invalid full-output reference")
+	}
+	if dir == "" {
+		return "", fmt.Errorf("full-output files are unavailable in this run")
+	}
+	return readFullOutput(dir, filepath.Join("opaque", digest+".txt"))
 }
 
 func ReadToolOutput(dir, callID string) (string, error) {

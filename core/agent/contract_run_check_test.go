@@ -71,6 +71,34 @@ func checkReviewExecutionTools(t *testing.T) {
 	}
 }
 
+func assertRecordedRunCheck(t *testing.T, events []EventRecord, want RunCheck, ref string) {
+	t.Helper()
+	for _, event := range events {
+		if event.Kind != ToolResult {
+			continue
+		}
+		var value struct {
+			CallID string    `json:"call_id"`
+			Check  *RunCheck `json:"run_check"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+			t.Fatal(err)
+		}
+		if value.CallID != "run" {
+			continue
+		}
+		if value.Check == nil || value.Check.CallID == "" {
+			t.Fatal("missing execution observation")
+		}
+		want.CallID = value.Check.CallID
+		if ref != RunReference("42", value.Check.CallID) || !reflect.DeepEqual(*value.Check, want) {
+			t.Fatalf("check=%+v want=%+v", value.Check, want)
+		}
+		return
+	}
+	t.Fatal("run observation not recorded")
+}
+
 func checkRunObservations(t *testing.T) {
 	for _, lane := range []bool{false, true} {
 		for _, cli := range []bool{false, true} {
@@ -102,31 +130,10 @@ func checkRunObservations(t *testing.T) {
 						t.Fatalf("result=%+v err=%v order=%v", r, err, order)
 					}
 					out := skillOutput(t, p.requests[1].Items, "run")
-					if len(out) > toolOutputLimit || !strings.HasSuffix(out, "[exit 7]\n42/run") {
+					if len(out) > toolOutputLimit || issuedRunReference(out) == "" {
 						t.Fatalf("output tail=%q", out[max(0, len(out)-100):])
 					}
-					recorded := false
-					for _, event := range *events {
-						if event.Kind != ToolResult {
-							continue
-						}
-						var value struct {
-							CallID string    `json:"call_id"`
-							Check  *RunCheck `json:"run_check"`
-						}
-						if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
-							t.Fatal(err)
-						}
-						if value.CallID == "run" {
-							recorded = true
-							if value.Check == nil || !reflect.DeepEqual(*value.Check, want) {
-								t.Fatalf("check=%+v want=%+v", value.Check, want)
-							}
-						}
-					}
-					if !recorded {
-						t.Fatal("run observation not recorded")
-					}
+					assertRecordedRunCheck(t, *events, want, issuedRunReference(out))
 				})
 			}
 		}

@@ -179,11 +179,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 			}
 			return e.checkOutput(ctx, task, callID)
 		}
-		id, _, err := agent.ParseOutputReference(callID)
-		if err != nil {
-			return "", err
-		}
-		return e.deps.Store.RunToolOutput(ctx, lane.runID, id)
+		return e.ownRunOutput(ctx, lane.runID, callID)
 	}
 	owner := *a
 	owner.runID, owner.lanes = lane.runID, nil

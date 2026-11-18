@@ -33,6 +33,7 @@ func TestBrowserTool(t *testing.T) {
 		{"deadline and reuse", checkBrowserToolDeadline},
 		{"run cleanup", checkBrowserToolCleanup},
 		{"large output", checkBrowserToolLargeOutput},
+		{"output budget", checkBrowserOutputBudget},
 	} {
 		t.Run(tc.name, tc.check)
 	}
@@ -656,7 +657,7 @@ func checkBrowserToolCleanup(t *testing.T) {
 }
 
 func checkBrowserToolLargeOutput(t *testing.T) {
-	for _, id := range []string{"browser", "42/check", "output:42%2Fcheck", "gate-42-1"} {
+	for _, id := range []string{"browser", "42/check", "output:42%2Fcheck", "output-file:note", "gate-42-1"} {
 		t.Run(id, func(t *testing.T) { checkBrowserLargeOutputID(t, id) })
 	}
 }

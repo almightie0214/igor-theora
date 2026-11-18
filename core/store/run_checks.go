@@ -5,16 +5,17 @@ import (
 	"fmt"
 )
 
-// RunCommandRecord only returns recorded Theora run executions, never native CLI tools.
+// RunCommandRecord resolves an engine-issued execution ID, never a provider ID
+// or a native CLI tool result.
 func (s *Store) RunCommandRecord(ctx context.Context, runID int64, callID string) (seq int64, payload string, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT e.seq,e.payload FROM events e
- WHERE e.run_id=? AND e.kind='tool_result' AND json_extract(e.payload,'$.call_id')=?
+ WHERE e.run_id=? AND e.kind='tool_result' AND json_extract(e.payload,'$.run_check.call_id')=?
  AND json_type(e.payload,'$.run_check')='object'
  AND json_extract(e.payload,'$.type')='function_call_output'
  AND EXISTS(SELECT 1 FROM events c WHERE c.run_id=e.run_id AND c.kind='tool_call'
- AND c.seq<e.seq AND json_extract(c.payload,'$.call_id')=? AND json_extract(c.payload,'$.name')='run'
+ AND c.seq<e.seq AND json_extract(c.payload,'$.call_id')=json_extract(e.payload,'$.call_id') AND json_extract(c.payload,'$.name')='run'
  AND json_extract(c.payload,'$.type')='function_call')
- ORDER BY e.seq DESC LIMIT 1`, runID, callID, callID).Scan(&seq, &payload)
+ ORDER BY e.seq LIMIT 1`, runID, callID).Scan(&seq, &payload)
 	if err != nil {
 		err = fmt.Errorf("read run execution %d/%s: %w", runID, callID, err)
 	}

@@ -29,6 +29,12 @@ func TestReviewCurrentTask(t *testing.T) {
 	t.Run("execution_ids", parallelFixtureBubble(checkExecutionIDs))
 	t.Run("output_identity_collision", parallelFixtureBubble(checkOutputIdentityCollision))
 	t.Run("writer_observation_failure", checkWriterObservationFailures)
+	t.Run("reused_provider_id", parallelFixtureBubble(checkReusedExecutionSource))
+	t.Run("check_diff_budget", checkReviewDiffBudget)
+	t.Run("cause_literal_output", parallelFixtureBubble(checkCauseLiteralOutput))
+	for _, kind := range []string{"decision", "question"} {
+		t.Run("advisor_literal_output/"+kind, parallelFixtureBubble(func(t *testing.T) { checkOrdinaryAdvisorOutput(t, kind) }))
+	}
 	for _, tc := range []struct {
 		name, file string
 		changed    bool

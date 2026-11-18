@@ -19,6 +19,15 @@ import (
 // Fixture records exercise the consumer independently of command launching (owned by agent tests).
 func seedCheckRecord(t *testing.T, f *fixture, run int64, call string, check agent.RunCheck, output string) string {
 	t.Helper()
+	reference, err := appendCheckRecord(f, run, call, check, output)
+	designOK(t, err)
+	return reference
+}
+
+func appendCheckRecord(f *fixture, run int64, call string, check agent.RunCheck, output string) (string, error) {
+	if check.CallID == "" {
+		check.CallID = call
+	}
 	for _, event := range []struct {
 		kind  string
 		value any
@@ -31,10 +40,14 @@ func seedCheckRecord(t *testing.T, f *fixture, run int64, call string, check age
 		{agent.ToolResult, map[string]any{"type": "function_call_output", "call_id": call, "output": output, "run_check": check}},
 	} {
 		data, err := json.Marshal(event.value)
-		designOK(t, err)
-		designOK(t, f.db.AppendEvent(f.ctx, run, event.kind, string(data), f.clock.Now()))
+		if err != nil {
+			return "", err
+		}
+		if err := f.db.AppendEvent(f.ctx, run, event.kind, string(data), f.clock.Now()); err != nil {
+			return "", err
+		}
 	}
-	return agent.RunReference(fmt.Sprint(run), call)
+	return agent.RunReference(fmt.Sprint(run), check.CallID), nil
 }
 
 func checkReviewExecutionEvidence(t *testing.T) {

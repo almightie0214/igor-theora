@@ -108,7 +108,7 @@ func (e *Engine) causeSpec(ctx context.Context, a *attemptState, submit agent.Su
 	child.runID, child.stage, child.base, child.candidate, child.packet = id, "review", base, tree, packet
 	spec := e.roleSpec(ctx, &child, "cause", e.contextSettings(ctx))
 	spec.Cause, spec.OutputDir, spec.CheckSubmit = fixed, "", nil
-	spec.ReadOutput = func(callID string) (string, error) { return e.deps.Store.RunToolOutput(ctx, id, callID) }
+	spec.ReadOutput = func(callID string) (string, error) { return e.ownRunOutput(ctx, id, callID) }
 	return spec, nil
 }
 

@@ -19,9 +19,6 @@ func checkAttemptAdviceOutput(t *testing.T) {
 	for _, stage := range []string{"gate", "gate Go leaf", "merge", "merge tree", "review", "prior review"} {
 		t.Run(stage+" raw output", fixtureBubble(func(t *testing.T) { checkFailureGateOutput(t, stage) }))
 	}
-	for _, kind := range []string{"decision", "question"} {
-		t.Run(kind+" output isolation", fixtureBubble(func(t *testing.T) { checkOrdinaryAdvisorOutput(t, kind) }))
-	}
 }
 
 const longGateDiagnostic = "long gate output diagnostic line\n"
@@ -173,7 +170,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 			}
 			fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &requestID)
 			call := toolCall("read_output", map[string]any{"call_id": callID, "limit": 2})
-			call.CallID = "first-page"
+			call.CallID = "output:note"
 			return response(call), nil
 		case 1:
 			if stage == "gate Go leaf" {
@@ -183,7 +180,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 			return response(toolCall("read_output", map[string]any{"call_id": callID, "offset": 2501, "limit": 4})), nil
 		case 2:
 			requireText(t, req.Items[len(req.Items)-1].Output, "showing 2501-2504", "LAST-RAW-ONLY", "RAW-STDERR")
-			calls := []codex.Item{toolCall("read_output", map[string]any{"call_id": "first-page", "limit": 2})}
+			calls := []codex.Item{toolCall("read_output", map[string]any{"call_id": agent.OutputReference("output:note"), "limit": 2})}
 			for _, id := range blocked {
 				calls = append(calls, toolCall("read_output", map[string]any{"call_id": id}))
 			}
@@ -268,14 +265,19 @@ func checkOrdinaryAdvisorOutput(t *testing.T, kind string) {
 	gateID := fmt.Sprintf("gate-%d-1", a.runID)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			return response(toolCall("read_output", map[string]any{"call_id": gateID}),
-				toolCall("read_output", map[string]any{"call_id": "parent-private"})), nil
+			first := toolCall("read_output", map[string]any{"call_id": gateID})
+			first.CallID = "output:note"
+			return response(first, toolCall("read_output", map[string]any{"call_id": "parent-private"})), nil
 		}
-		for _, item := range req.Items[len(req.Items)-2:] {
-			if !strings.Contains(item.Output, "tool_error:") || strings.Contains(item.Output, "PRIVATE-OUTPUT") {
-				t.Errorf("ordinary advisor read parent output: %s", item.Output)
+		if n == 1 {
+			for _, item := range req.Items[len(req.Items)-2:] {
+				if !strings.Contains(item.Output, "tool_error:") || strings.Contains(item.Output, "PRIVATE-OUTPUT") {
+					t.Errorf("ordinary advisor read parent output: %s", item.Output)
+				}
 			}
+			return response(toolCall("read_output", map[string]any{"call_id": agent.OutputReference("output:note")})), nil
 		}
+		requireText(t, req.Items[len(req.Items)-1].Output, "1: tool_error:")
 		verdict := "ok"
 		if kind == "question" {
 			verdict = "answer"
@@ -288,7 +290,7 @@ func checkOrdinaryAdvisorOutput(t *testing.T, kind string) {
 	if _, err := spec.Join(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.provider.count("t1/reviewer") != 2 {
-		t.Fatal("output isolation was not exercised")
+	if f.provider.count("t1/reviewer") != 3 {
+		t.Fatal("literal output and isolation were not exercised")
 	}
 }

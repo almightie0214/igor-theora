@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// The last request is the authoritative snapshot, including elided outputs.
+// The last request is the authoritative snapshot.
 func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, error) {
 	requests, err := RunRequests(events)
 	if err != nil {
@@ -89,26 +89,20 @@ func RunRequestEvents(events []store.Event) ([]store.Event, error) {
 }
 
 func answeredConversationItems(items []codex.Item) []codex.Item {
-	calls := make(map[string]string)
-	answered := make(map[string]string)
-	for _, item := range items {
-		if item.Kind == "function_call" {
-			calls[item.CallID] = item.Name
-		}
-		if name, found := calls[item.CallID]; item.Kind == "function_call_output" && found {
-			answered[item.CallID] = name
-		}
+	paired := agent.ToolCallPairs(items)
+	answered := make(map[int]bool)
+	for output, call := range paired {
+		answered[output], answered[call] = true, true
 	}
 	kept := make([]codex.Item, 0, len(items))
-	for _, item := range items {
+	for index, item := range items {
 		if item.Kind == "function_call" || item.Kind == "function_call_output" {
-			name, found := answered[item.CallID]
-			if !found {
+			if !answered[index] {
 				continue
 			}
 			if item.Kind == "function_call_output" {
-				// The wire omits the result name; CLI replay and session matching need the live item.
-				item.Name = name
+				// The wire omits names; each result belongs to its own call occurrence.
+				item.Name = items[paired[index]].Name
 			}
 		}
 		kept = append(kept, item)

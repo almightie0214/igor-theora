@@ -107,6 +107,7 @@ type citedCheck struct {
 	run    store.Run
 	seq    int64
 	check  agent.RunCheck
+	output string
 }
 
 func (e *Engine) resolveCheck(ctx context.Context, runs []store.Run, ref string) (citedCheck, error) {
@@ -126,12 +127,13 @@ func (e *Engine) resolveCheck(ctx context.Context, runs []store.Run, ref string)
 		return result, err
 	}
 	var value struct {
-		Check agent.RunCheck `json:"run_check"`
+		Check  agent.RunCheck `json:"run_check"`
+		Output string         `json:"output"`
 	}
 	if err := json.Unmarshal([]byte(payload), &value); err != nil {
 		return result, err
 	}
-	result.seq, result.check = seq, value.Check
+	result.seq, result.check, result.output = seq, value.Check, value.Output
 	return result, nil
 }
 
@@ -195,6 +197,10 @@ func (e *Engine) checksText(ctx context.Context, a *attemptState, latest map[str
 		}
 		return 0
 	})
+	changes, err := e.checkChanges(ctx, a.candidate, tree, checks)
+	if err != nil {
+		return "", nil, err
+	}
 	var b strings.Builder
 	var bases []string
 	for _, entry := range checks {
@@ -206,11 +212,7 @@ func (e *Engine) checksText(ctx context.Context, a *attemptState, latest map[str
 			}
 		}
 		if check.StartTree != "" {
-			files, err := e.deps.Git.ChangedFiles(ctx, check.StartTree, a.candidate)
-			if err != nil {
-				return "", nil, err
-			}
-			encoded, _ := json.Marshal(files)
+			encoded, _ := json.Marshal(changes[check.StartTree])
 			fmt.Fprintf(&b, "  이 실행 뒤 바뀐 파일(시작→후보): %s\n", encoded)
 		}
 	}
@@ -223,6 +225,26 @@ func (e *Engine) checksText(ctx context.Context, a *attemptState, latest map[str
 		fmt.Fprintf(&b, "- 참조를 풀 수 없음: %q\n", ref)
 	}
 	return b.String(), bases, nil
+}
+
+// A review has one fixed candidate; identical start trees share its diff.
+func (e *Engine) checkChanges(ctx context.Context, candidate, tree string, checks []citedCheck) (map[string][]string, error) {
+	changes := map[string][]string{tree: {}}
+	for _, check := range checks {
+		start := check.check.StartTree
+		if start == "" {
+			continue
+		}
+		if _, known := changes[start]; known {
+			continue
+		}
+		files, err := e.deps.Git.ChangedFiles(ctx, start, candidate)
+		if err != nil {
+			return nil, err
+		}
+		changes[start] = files
+	}
+	return changes, nil
 }
 
 func (entry citedCheck) text(tree string) string {
@@ -262,5 +284,5 @@ func (e *Engine) checkOutput(ctx context.Context, task graph.Task, ref string) (
 	if !os.IsNotExist(err) {
 		return "", err
 	}
-	return e.deps.Store.RunToolOutput(ctx, check.run.ID, check.callID)
+	return check.output, nil
 }

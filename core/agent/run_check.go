@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -9,7 +10,15 @@ import (
 	"strings"
 )
 
-// References escape the call ID as data, independently of output filenames.
+func newRunCallID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", fmt.Errorf("allocate run execution ID: %w", err)
+	}
+	return fmt.Sprintf("run_%x", id), nil
+}
+
+// References name the engine-issued execution ID, not the provider's tool-call ID.
 func RunReference(runID, callID string) string { return runID + "/" + url.PathEscape(callID) }
 
 func ParseRunReference(ref string) (int64, string, error) {
@@ -27,13 +36,16 @@ const outputReferencePrefix = "output:"
 // OutputReference keeps ordinary IDs bare unless they overlap a reserved query form.
 func OutputReference(callID string) string {
 	_, _, executionErr := ParseRunReference(callID)
-	if executionErr == nil || strings.HasPrefix(callID, outputReferencePrefix) || gateOutputID(callID) {
+	if executionErr == nil || strings.HasPrefix(callID, outputReferencePrefix) || strings.HasPrefix(callID, outputFilePrefix) || gateOutputID(callID) {
 		return outputReferencePrefix + url.PathEscape(callID)
 	}
 	return callID
 }
 
 func ParseOutputReference(ref string) (string, bool, error) {
+	if strings.HasPrefix(ref, outputFilePrefix) {
+		return "", false, fmt.Errorf("full-output reference requires its owned output directory")
+	}
 	encoded, literal := strings.CutPrefix(ref, outputReferencePrefix)
 	if !literal {
 		return ref, false, nil
@@ -49,6 +61,14 @@ func gateOutputID(ref string) bool {
 	return regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(ref)
 }
 
+func issuedRunReference(output string) string {
+	last := output[strings.LastIndex(output, "\n")+1:]
+	if _, _, err := ParseRunReference(last); err == nil {
+		return last
+	}
+	return ""
+}
+
 func observedRunTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool, batchStats) {
 	var check RunCheck
 	spec.runCheck = &check
@@ -62,6 +82,7 @@ func observedRunTool(ctx context.Context, spec Spec, argv []string, callID strin
 
 // RunCheck contains observations, not a verdict about the checked files.
 type RunCheck struct {
+	CallID            string   `json:"call_id"`
 	Argv              []string `json:"argv"`
 	ExitCode          int      `json:"exit_code"`
 	StartTree         string   `json:"start_tree"`

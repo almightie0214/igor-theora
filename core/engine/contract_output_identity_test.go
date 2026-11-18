@@ -45,8 +45,15 @@ func checkOutputIdentityCollision(t *testing.T) {
 
 func seedGenericOutput(t *testing.T, f *fixture, run int64, id, output string) {
 	t.Helper()
-	raw, _ := json.Marshal(map[string]string{"type": "function_call_output", "call_id": id, "output": output})
-	designOK(t, f.db.AppendEvent(f.ctx, run, agent.ToolResult, string(raw), f.clock.Now()))
+	designOK(t, appendGenericOutput(f, run, id, output))
+}
+
+func appendGenericOutput(f *fixture, run int64, id, output string) error {
+	raw, err := json.Marshal(map[string]string{"type": "function_call_output", "call_id": id, "output": output})
+	if err != nil {
+		return err
+	}
+	return f.db.AppendEvent(f.ctx, run, agent.ToolResult, string(raw), f.clock.Now())
 }
 
 func runOutputQueries(t *testing.T, f *fixture, spec agent.Spec, queries [][2]string) {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -74,55 +75,66 @@ func checkJoinedExecutionReferences(t *testing.T) {
 }
 
 func checkOpaqueRunIDs(t *testing.T) {
-	for i, id := range []string{"check:1", "check/1", `check\1`, "check%1", "..", "한글\n# row", strings.Repeat("x", 300), strings.Repeat("x", 65408)} {
-		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) {
+	for i, id := range []string{"check:1", "check/1", `check\1`, "check%1", "..", "한글\n# row", strings.Repeat("x", 65408), strings.Repeat("x", 80000)} {
+		t.Run(fmt.Sprintf("case-%d", i), func(t *testing.T) { checkOpaqueRunID(t, id) })
+	}
+}
+
+func checkOpaqueRunID(t *testing.T, id string) {
+	s, _ := testSpec(t)
+	s.RunID, s.RunOutputDir, s.ContextTokens = "42", t.TempDir(), 10000000
+	s.ObserveRun = func(context.Context) func(context.Context) RunCheck {
+		return func(context.Context) RunCheck { return RunCheck{} }
+	}
+	body := strings.Repeat("recorded line\n", 10000) + "LAST"
+	s.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+		return gate.CommandResult{Stdout: []byte(body)}, nil
+	}}
+	var reference string
+	s.ReadOutput = func(ref string) (string, error) {
+		if ref != reference {
+			return "", errors.New("wrong reference")
+		}
+		_, execution, err := ParseRunReference(ref)
+		if err != nil {
+			return "", err
+		}
+		return ReadRunOutput(s.RunOutputDir, execution)
+	}
+	step := 0
+	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
+		step++
+		switch step {
+		case 1:
 			item := call("run", `{"argv":["node","verify.mjs"]}`)
 			item.CallID = id
-			offset := 10000
-			if len(id) > 1000 {
-				offset = 1
+			return response(item), nil
+		case 2:
+			out := req.Items[len(req.Items)-1].Output
+			reference = issuedRunReference(out)
+			if len(out) > toolOutputLimit || reference == "" || len(reference) > 128 || strings.Count(out, reference) != 1 {
+				return codex.Response{}, errors.New("execution reference was not returned intact once")
 			}
-			query, _ := json.Marshal(map[string]any{"call_id": RunReference("42", id), "offset": offset, "limit": 10})
-			s, p := testSpec(t, response(item), response(call("read_output", string(query))), response(roleEnd("implementer")))
-			s.RunID, s.RunOutputDir = "42", t.TempDir()
-			s.ReadOutput = func(ref string) (string, error) {
-				if ref != RunReference("42", id) {
-					return "", errors.New("wrong reference")
-				}
-				return ReadRunOutput(s.RunOutputDir, id)
+			return response(ruleCall("read_output", map[string]any{"call_id": reference, "offset": 10000, "limit": 10})), nil
+		case 3:
+			if out := req.Items[len(req.Items)-1].Output; !strings.Contains(out, "LAST") || len(out) > toolOutputLimit {
+				return codex.Response{}, errors.New("execution output unreadable")
 			}
-			s.ObserveRun = func(context.Context) func(context.Context) RunCheck {
-				return func(context.Context) RunCheck { return RunCheck{} }
-			}
-			body := strings.Repeat("recorded line\n", 10000) + "LAST"
-			if len(id) > 1000 {
-				body = "LAST"
-			}
-			s.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-				return gate.CommandResult{Stdout: []byte(body)}, nil
-			}}
-			result, err := Run(t.Context(), s)
-			if err != nil || result.Submit == nil {
-				t.Fatalf("result=%+v err=%v", result, err)
-			}
-			out := skillOutput(t, p.requests[1].Items, id)
-			_, ref, _ := strings.Cut(out, "[exit 0]\n")
-			run, call, err := ParseRunReference(ref)
-			if err != nil || run != 42 || call != id || strings.ContainsAny(ref, "\n\r") {
-				t.Fatalf("reference=%q call=%q err=%v", ref, call, err)
-			}
-			if len(body) > toolOutputLimit && !strings.Contains(out, fmt.Sprintf("full output: read_output %q", ref)) {
-				t.Fatal("run guidance does not name its full output", out)
-			}
-			page := skillOutput(t, p.requests[2].Items, "read_output")
-			if !strings.Contains(page, "LAST") || len(page) > toolOutputLimit {
-				t.Fatalf("reference page=%q", page)
-			}
-			stored, err := ReadRunOutput(s.RunOutputDir, call)
-			if err != nil || stored != body {
-				t.Fatalf("output=%q err=%v", stored, err)
-			}
-		})
+			return response(roleEnd("implementer")), nil
+		}
+		return codex.Response{}, errors.New("unexpected turn")
+	})
+	result, err := Run(t.Context(), s)
+	if err != nil || result.Submit == nil || step != 3 {
+		t.Fatalf("result=%+v err=%v step=%d", result, err, step)
+	}
+	_, execution, err := ParseRunReference(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := ReadRunOutput(s.RunOutputDir, execution)
+	if err != nil || stored != body {
+		t.Fatalf("stored bytes=%d err=%v", len(stored), err)
 	}
 }
 
@@ -134,7 +146,7 @@ func checkLogicalRunArgv(t *testing.T) {
 			first := response(call("run", string(raw)))
 			first.Agent = cli
 			s, _ := testSpec(t, first, response(roleEnd("implementer")))
-			s.TempDir, s.AssetHome = t.TempDir(), t.TempDir()
+			s.RunID, s.TempDir, s.AssetHome = "42", t.TempDir(), t.TempDir()
 			putSkillText(t, filepath.Join(s.AssetHome, "tools", "shared", "main.txt"), "tool")
 			putSkillText(t, filepath.Join(s.AssetHome, "tools", "shared", "tool.json"), `{"name":"shared","description":"tool"}`)
 			s.ObserveRun = func(context.Context) func(context.Context) RunCheck {

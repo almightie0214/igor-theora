@@ -81,8 +81,11 @@ func compactionFits(chars, window int, ratio float64) bool {
 func compactionGroups(items []codex.Item) ([]causalGroup, *checkpoint, error) {
 	var groups []causalGroup
 	var previous *checkpoint
-	calls := make(map[string]int)
-	outputs := make(map[string]bool)
+	paired, err := toolOutputCalls(items)
+	if err != nil {
+		return nil, nil, err
+	}
+	calls := make(map[int]int)
 	current := -1
 	for index := 1; index < len(items); index++ {
 		item := items[index]
@@ -99,11 +102,7 @@ func compactionGroups(items []codex.Item) ([]causalGroup, *checkpoint, error) {
 			continue
 		}
 		if item.Kind == "function_call_output" {
-			group, ok := calls[item.CallID]
-			if !ok || outputs[item.CallID] {
-				return nil, nil, fmt.Errorf("unpaired or duplicate tool output %q", item.CallID)
-			}
-			outputs[item.CallID] = true
+			group := calls[paired[index]]
 			groups[group].pending--
 			addGroupItem(&groups[group], index, items)
 			current = -1
@@ -123,10 +122,7 @@ func compactionGroups(items []codex.Item) ([]causalGroup, *checkpoint, error) {
 			current = len(groups) - 1
 		}
 		if item.Kind == "function_call" {
-			if _, exists := calls[item.CallID]; exists || item.CallID == "" {
-				return nil, nil, errors.New("compaction call IDs must be nonempty and unique")
-			}
-			calls[item.CallID] = current
+			calls[index] = current
 			groups[current].pending++
 		}
 		addGroupItem(&groups[current], index, items)

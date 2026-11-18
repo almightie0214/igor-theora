@@ -78,14 +78,15 @@ func checkExecutionIDs(t *testing.T) {
 	a := laneAttempt(t, f)
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
 	for i, id := range []string{"check:1", "check/1", `check\1`, "check%1", "한글\n# row", strings.Repeat("x", 300), strings.Repeat("x", 65408)} {
-		ref := seedCheckRecord(t, f, a.runID, id, agent.RunCheck{Argv: []string{"node", fmt.Sprint(i)}}, "DB output")
+		execution := fmt.Sprintf("execution-%d", i)
+		ref := seedCheckRecord(t, f, a.runID, id, agent.RunCheck{CallID: execution, Argv: []string{"node", fmt.Sprint(i)}}, "DB output")
 		runReferenceSubmits(t, f, spec, nil, []string{ref})
 		out, err := spec.ReadOutput(ref)
 		designOK(t, err)
 		if out != "DB output" {
 			t.Fatal("missing optional file did not read DB", out)
 		}
-		designOK(t, agent.WriteRunOutput(spec.RunOutputDir, id, "full output"))
+		designOK(t, agent.WriteRunOutput(spec.RunOutputDir, execution, "full output"))
 		out, err = spec.ReadOutput(ref)
 		designOK(t, err)
 		if out != "full output" {
