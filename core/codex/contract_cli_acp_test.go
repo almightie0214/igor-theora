@@ -369,8 +369,10 @@ func checkACPLastAnswer(t *testing.T) {
 		{"fenced", fencedFirst, fencedLast, last, true},
 		{"mixed", "[null, true]\t", fencedLast, last, true},
 		{"prose prefix", "Waiting for results.\n", last, "Waiting for results.\n" + last, false},
+		{"inline code before fenced calls", "```go test``` 결과를 기다린다.", fencedLast, "```go test``` 결과를 기다린다." + fencedLast, false},
 		{"prose suffix", first, "\nWaiting for results.", first + "\nWaiting for results.", false},
 		{"bad fenced part", "```json\nWaiting for results.\n```\n", fencedLast, "```json\nWaiting for results.\n```\n" + fencedLast, false},
+		{"indented closer between answers", "```\n기다린다\n  ```", fencedLast, "```\n기다린다\n  ```" + fencedLast, false},
 		{"multiple values in one fence", "```\n" + first + last + "\n```\n", fencedLast, "```\n" + first + last + "\n```\n" + fencedLast, false},
 		{"no calls in last", first, `{"summary":"done"}`, `{"summary":"done"}`, false},
 	} {

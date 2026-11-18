@@ -239,9 +239,9 @@ func cliMessage(items []Item) (string, []Image) {
 }
 
 func cliAnswer(text string, schema json.RawMessage) []Item {
-	text = cliLastAnswer(text)
+	text, parsed := cliLastAnswer(text)
 	items := []Item{{Kind: "message", Role: "assistant", Text: text}}
-	if len(schema) > 0 {
+	if !parsed || len(schema) > 0 {
 		return items
 	}
 	var answer struct {
@@ -266,27 +266,37 @@ func cliAnswer(text string, schema json.RawMessage) []Item {
 	return items
 }
 
-func cliLastAnswer(text string) string {
+func cliLastAnswer(text string) (string, bool) {
 	text = strings.TrimSpace(text)
 	var last string
 	for rest := text; rest != ""; {
 		part, tail := cliAnswerPart(rest)
 		if part == "" {
 			if last == "" {
-				return cliUnfenceMessage(text)
+				return cliUnfenceMessage(text), false
 			}
-			return text
+			return text, false
 		}
 		last, rest = part, strings.TrimLeftFunc(tail, unicode.IsSpace)
 	}
-	return last
+	return last, last != ""
+}
+
+const cliFence = "```"
+
+func cliFenceOpen(text string) (info, body string, ok bool) {
+	header, found := strings.CutPrefix(text, cliFence)
+	if !found {
+		return "", "", false
+	}
+	info, body, ok = strings.Cut(header, "\n")
+	return strings.TrimSpace(info), body, ok && !strings.ContainsRune(info, '`')
 }
 
 func cliAnswerPart(text string) (part, rest string) {
-	header, fenced := strings.CutPrefix(text, "```")
+	fenced := strings.HasPrefix(text, cliFence)
 	if fenced {
-		lang, body, ok := strings.Cut(header, "\n")
-		lang = strings.TrimSpace(lang)
+		lang, body, ok := cliFenceOpen(text)
 		if !ok || (lang != "" && lang != "json") {
 			return "", ""
 		}
@@ -302,7 +312,7 @@ func cliAnswerPart(text string) (part, rest string) {
 	part, rest = text[:end], text[end:]
 	if fenced {
 		var closed bool
-		rest, closed = strings.CutPrefix(strings.TrimLeftFunc(rest, unicode.IsSpace), "```")
+		rest, closed = strings.CutPrefix(strings.TrimLeftFunc(rest, unicode.IsSpace), cliFence)
 		if !closed {
 			return "", ""
 		}
@@ -310,23 +320,37 @@ func cliAnswerPart(text string) (part, rest string) {
 	return part, rest
 }
 
-// Keep the display of a lone fenced message, but don't strip the outer markers
-// from a failed sequence of answers.
+// Only unwrap one enclosing fence for display, never for call decoding.
 func cliUnfenceMessage(text string) string {
-	if !strings.HasPrefix(text, "```") || !strings.HasSuffix(text, "```") {
+	_, body, opened := cliFenceOpen(text)
+	body, closed := strings.CutSuffix(body, cliFence)
+	if !opened || !closed || cliEarlierFenceClose(body) {
 		return text
-	}
-	_, body, ok := strings.Cut(text, "\n")
-	if !ok {
-		return text
-	}
-	body = strings.TrimSuffix(body, "```")
-	for line := range strings.Lines(body) {
-		if strings.HasPrefix(strings.TrimSpace(line), "```") {
-			return text
-		}
 	}
 	return strings.TrimSpace(body)
+}
+
+func cliEarlierFenceClose(body string) bool {
+	for line := range strings.Lines(body) {
+		marker := strings.TrimLeft(line, " ")
+		if len(line)-len(marker) >= 4 {
+			continue // An indented code example is part of the prose.
+		}
+		tail, found := strings.CutPrefix(marker, cliFence)
+		if !found {
+			continue
+		}
+		tail = strings.TrimLeftFunc(tail, unicode.IsSpace)
+		if tail == "" {
+			return true
+		}
+		// Adjacent fragments can glue a new answer to the closing marker.
+		_, _, opens := cliFenceOpen(tail)
+		if opens || json.Valid([]byte(tail)) {
+			return true
+		}
+	}
+	return false
 }
 
 func cliUnavailable(provider, detail string) error {
