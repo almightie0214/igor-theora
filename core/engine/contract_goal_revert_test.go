@@ -20,6 +20,7 @@ func TestGoalRevert(t *testing.T) {
 	t.Run("conflict_round", parallelFixtureBubble(func(t *testing.T) { checkRevertCapture(t, true) }))
 	t.Run("after_prepare", checkRevertAdoption)
 	t.Run("invalid_range", checkRevertInvalidRange)
+	t.Run("prerequisite_chain", parallelFixtureBubble(checkRevertPrerequisiteChain))
 }
 
 func revertFixture(t *testing.T) (*fixture, string, string) {
@@ -35,6 +36,11 @@ func registerRevertSource(t *testing.T, f *fixture, to, result string) {
 	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: r.GoalID, Title: "Source", Spec: "Source"}, []graph.Task{{GoalID: r.GoalID, ID: r.ID, Title: "Task", Spec: "Task", Touches: []string{"base.txt"}, Status: graph.Pending}}, nil); err != nil {
 		t.Fatal(err)
 	}
+	recordRevertLanding(t, f, r, to, result)
+}
+
+func recordRevertLanding(t *testing.T, f *fixture, r graph.TaskRef, to, result string) {
+	t.Helper()
 	for _, event := range []graph.Event{{Kind: graph.DependenciesDone, AllDependenciesDone: true}, {Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: to}} {
 		task, err := f.db.Task(f.ctx, r)
 		if err != nil {
@@ -57,6 +63,80 @@ func registerRevertSource(t *testing.T, f *fixture, to, result string) {
 	}
 	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", result, f.clock.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func revertPrerequisiteFixture(t *testing.T) (*fixture, string, string) {
+	t.Helper()
+	f := newFixture(t, []graph.Task{
+		{ID: "first", Touches: []string{"base.txt"}, Reverts: "source/t2"},
+		{ID: "t1", Touches: []string{"base.txt"}, Reverts: "source/t1"},
+		{ID: "wait", Touches: []string{"wait.txt"}},
+	}, []graph.Edge{{From: "first", To: "t1"}})
+	addExecutionGoal(t, f, "source", []graph.Task{
+		{ID: "t1", Touches: []string{"base.txt"}}, {ID: "t2", Touches: []string{"base.txt"}},
+	}, nil)
+	older := f.commit(map[string]string{"base.txt": "older landing\n"})
+	newer := f.commit(map[string]string{"base.txt": "newer landing\n"})
+	recordRevertLanding(t, f, graph.TaskRef{GoalID: "source", ID: "t1"}, older, `{"expected_old":"`+f.base+`","new":"`+older+`"}`)
+	recordRevertLanding(t, f, graph.TaskRef{GoalID: "source", ID: "t2"}, newer, `{"expected_old":"`+older+`","new":"`+newer+`"}`)
+	first := f.commit(map[string]string{"base.txt": "older landing\n"})
+	recordRevertLanding(t, f, graph.TaskRef{GoalID: f.goalID, ID: "first"}, first, "")
+	f.moveMain(first)
+	clearSelection(t, f)
+	selectExecution(t, f, "task", "start", "g1/t1")
+	return f, older, first
+}
+
+func checkRevertPrerequisiteChain(t *testing.T) {
+	f, base, first := revertPrerequisiteFixture(t)
+	entered, _ := holdControlTask(f, "t1")
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	assertRevertPrepare(t, f, 1, base)
+	included, err := f.git.IsAncestor(f.ctx, first, base)
+	designOK(t, err)
+	if included {
+		t.Fatal("fixture base already contains the first revert landing")
+	}
+
+	key := taskKey{f.goalID, "t1"}
+	j := f.e.active[key]
+	f.tick()
+	if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.Running || f.e.active[key] != j || j.userStop || j.restartStop {
+		t.Fatalf("done revert prerequisite stopped attempt 1: %+v; %s", task, f.runSummary())
+	}
+	for _, run := range f.runs("t1") {
+		if run.Status == "interrupted" {
+			t.Fatal("done revert prerequisite interrupted a run", run)
+		}
+	}
+
+	addPrerequisite(t, f)
+	f.tick()
+	awaitAttempt(f, j)
+	f.tick()
+	assertPrerequisiteRestart(t, f, 2, graph.Pending)
+	implements := runsAt(f.runs("t1"), "implement")
+	if len(implements) != 1 || implements[0].Status != "interrupted" {
+		t.Fatal("unfinished prerequisite did not interrupt implement", implements)
+	}
+
+	landPrerequisite(t, f, f.commit(map[string]string{"wait.txt": "landed\n"}))
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	assertRevertPrepare(t, f, 2, base)
+}
+
+func assertRevertPrepare(t *testing.T, f *fixture, attempt int, base string) {
+	t.Helper()
+	prepares := runsAt(f.runs("t1"), "prepare")
+	if len(prepares) != attempt {
+		t.Fatalf("want one prepare per attempt through attempt %d: %+v", attempt, prepares)
+	}
+	last := prepares[attempt-1]
+	if last.Attempt != attempt || last.Status != "succeeded" || resumeBase(last) != base {
+		t.Fatalf("attempt %d did not prepare at revert base %s: %+v", attempt, base, last)
 	}
 }
 

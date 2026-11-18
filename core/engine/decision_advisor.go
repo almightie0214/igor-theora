@@ -43,6 +43,21 @@ func (q *advisorQueue) bindProducers(spec *agent.Spec) {
 			if err != nil {
 				return 0, err
 			}
+			if len(question.Paths) > 0 {
+				holders, err := q.engine.deps.Store.ClaimPaths(ctx, q.owner.runID, question.Paths, q.engine.settings().Limits.SharedPaths, q.engine.deps.Clock.Now())
+				if err != nil {
+					return 0, decisionInputError(err)
+				}
+				if len(holders) > 0 {
+					q.engine.Wake()
+					refs := make([]string, 0, len(holders))
+					for _, holder := range holders {
+						refs = append(refs, holder.GoalID+"/"+holder.ID)
+					}
+					return 0, &agent.ClaimHeld{Holders: refs}
+				}
+				question.Context += fmt.Sprintf("\n\n승인 요청 경로(paths): %q", question.Paths)
+			}
 			event, err := q.engine.deps.Store.RecordDecisionQuestion(ctx, q.owner.runID, callID, question.Question, question.Context, source, q.engine.deps.Clock.Now())
 			if err != nil {
 				return 0, decisionInputError(err)

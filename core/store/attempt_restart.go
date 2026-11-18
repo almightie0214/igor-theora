@@ -8,7 +8,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// RestartAttempt retires an execution after its prerequisites invalidated its base.
+// RestartAttempt retires an execution invalidated by prerequisites or a path claim.
 // Failure choices and user intent race this write under the same transaction lock.
 func (s *Store) RestartAttempt(ctx context.Context, ref graph.TaskRef, attempt int, at time.Time) (err error) {
 	if attempt <= 0 || at.IsZero() {
@@ -34,8 +34,8 @@ func (s *Store) RestartAttempt(ctx context.Context, ref graph.TaskRef, attempt i
 	if err != nil {
 		return err
 	}
-	if open || !prerequisites {
-		return fmt.Errorf("restart requires joined runs and prerequisites")
+	if open || (!prerequisites && !task.ClaimRestart) {
+		return fmt.Errorf("restart requires joined runs and prerequisites or a current claim restart")
 	}
 	kind := graph.AttemptContinued
 	if !selected {

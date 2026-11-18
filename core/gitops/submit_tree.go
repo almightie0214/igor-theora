@@ -61,6 +61,16 @@ func (r *Repo) SubmitTree(ctx context.Context, worktree, base string) (tree stri
 	return tree, unique, nil
 }
 
+// SnapshotCommit retains a submitted tree without moving a ref or touching an index.
+func (r *Repo) SnapshotCommit(ctx context.Context, tree, parent string) (string, error) {
+	for _, id := range []string{tree, parent} {
+		if err := commitID(id); err != nil {
+			return "", err
+		}
+	}
+	return r.LocalIndex(ctx, "", "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "commit-tree", tree, "-p", parent, "-m", "Theora run snapshot")
+}
+
 // Keep both bytes and mtime: Git uses index mtime to detect racy cached file
 // stats. A newer copy would let add trust entries that capture must rehash.
 func copySubmitIndex(index, temporary string) error {

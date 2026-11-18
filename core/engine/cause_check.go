@@ -53,7 +53,7 @@ func (e *Engine) checkCause(ctx context.Context, a *attemptState, submit agent.S
 	spec, err := e.causeSpec(context.WithValue(ctx, modelSettingsKey{}, *s), a, submit, fixed, id, base, tree)
 	var result agent.Result
 	if err == nil {
-		result, err = agent.Run(ctx, spec)
+		result, err = e.runCLIReadOnly(ctx, spec, id, a.base, tree)
 	}
 	return e.finishCause(ctx, id, header, result, err)
 }

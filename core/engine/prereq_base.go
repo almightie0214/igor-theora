@@ -27,7 +27,8 @@ func (e *Engine) prerequisitesMissing(ctx context.Context, task graph.Task) (boo
 		if dep.Status != graph.Done {
 			return true, nil
 		}
-		if state.Base == "" {
+		// Reverts start from the target range; head sync incorporates prerequisite changes.
+		if task.Reverts != "" || state.Base == "" {
 			continue
 		}
 		included, err := e.prerequisiteIncluded(ctx, state.Base, dep.MergedCommit)
@@ -54,18 +55,25 @@ func (e *Engine) prerequisiteIncluded(ctx context.Context, base, commit string) 
 	return included, nil
 }
 
-// Lost choice authority is a stop only for Tasks with prerequisites. Other write
-// and cleanup failures must still reach collection, including joined failures.
+// Lost choice authority retires prerequisite- or claim-invalidated executions.
+// Other write and cleanup failures must still reach collection, including joins.
 func (e *Engine) attemptChoiceOutcome(parent context.Context, a *attemptState, err error) outcome {
-	if changedChoiceSource(err) {
+	if changedChoiceSource(err) && a.compare == nil && a.task.ID != "goal-review" {
 		ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 		defer cancel()
 		state, readErr := e.deps.Store.ExecutionPrerequisites(ctx, ref(a.task))
 		if readErr != nil {
 			return outcome{err: errors.Join(err, readErr)}
 		}
-		if len(state.Prerequisites) != 0 && a.compare == nil && a.task.ID != "goal-review" {
-			return outcome{prereqStop: true, event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
+		restart := len(state.Prerequisites) != 0
+		if !restart {
+			restart, readErr = e.deps.Store.ClaimRestartSince(ctx, ref(a.task), a.task.Attempt)
+			if readErr != nil {
+				return outcome{err: errors.Join(err, readErr)}
+			}
+		}
+		if restart {
+			return outcome{restartStop: true, event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
 		}
 	}
 	return e.choiceOutcome(parent, err)

@@ -33,7 +33,8 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 
 - `goal update <patch.json>`은 바꿀 부분만 받는다(`ParseGoalPatch`). done Task 변경, Goal review 시작 뒤 설계 변경, cycle을 거부한다(`core/store/goal_update.go`). `add_deps`는 done·`goal-review`·비교 Task가 아니면 running·ready·paused Task에도 받으며 엔진이 선행을 담지 못한 attempt를 끝낸다(`drop_deps`는 여전히 pending·blocked만) → [[실행-중-선행-추가]].
 - `goal close`는 미완료 Task를 닫는다(blocked `closed:`). running Task가 있거나 done이 아닌 Task에 열린 run(goal-review 포함)이 있으면 거부하며(먼저 stop), done은 그대로 둔다. 성공한 close는 그 Goal의 웹 사본을 지운다 → [[웹-읽기-도구#사본 정리]]. `task reopen`으로 닫힘을 취소한다.
-- `goal revert`는 병합된 Goal을 되돌리는 Goal(Task의 `reverts` 열)을 등록한다. 되돌림 Task는 대상 범위를 되돌린 commit으로 시작한다(`cmd/theora/goal_revert.go`, `core/engine/goal_revert.go`).
+- `goal revert`는 착륙한 Goal을 되돌리는 Goal(Task의 `reverts` 열)을 등록한다. 대상 Goal 상태(`graph.GoalStatus`)는 `done`이거나 `closed`여야 한다. 남은 Task를 `goal close`로 닫고 버린 Goal도 이미 착륙한 Task는 되돌릴 수 있어야 하기 때문이다. `open`·`blocked`·실행 중이면 DB에 쓰지 않고 "완료되거나 닫힌 Goal만 되돌릴 수 있습니다"로 거절한다(`core/lang/*/cli.json`에 4개 언어 번역). 되돌림 Task는 병합 범위(`engine.MergeRange`)가 있는 Task에만 생기고 닫힌 Task는 범위가 없어 건너뛰므로, 닫힌 Goal에 착륙한 Task가 없거나 되돌릴 변경이 없으면 "되돌릴 변경이 없습니다"로 거절한다. 의존 Goal 확인(`revertDependents`: 열린 의존 Goal이면 거절)·카드 모양(`revertCard`)·정렬·등록 뒤 시작은 `done`과 `closed`에 같다. 되돌림 Task는 대상 범위를 되돌린 commit으로 시작한다(`cmd/theora/goal_revert.go`의 `goalRevert`·`revertLandings`, `core/engine/goal_revert.go`). 테스트 자리: `cmd/theora/goal_revert_contract_test.go`(`caseGoalRevertClosed`).
+- 콘솔 Goal 개요의 "Goal 되돌리기" 버튼(`cmd/theora/console/console.js.d/50-detail.js`의 `paintGoal`)은 `done`이거나, done Task가 하나 이상인 `closed`에서만 보인다. done Task가 무변경으로 끝나 되돌릴 범위가 없을 수 있으므로 버튼은 판정하지 않고, 눌렀을 때 서버(`goalRevert`)의 거절 문구가 토스트로 나온다. 되돌릴 변경의 판정은 서버 한 곳이 한다(`cmd/theora/console/goal_revert_test.mjs`).
 - `compare add`는 비교 Goal을 등록한다. 같은 Task를 서로 다른 모델·계약(arm)으로 돌려 grader가 채점한다. 비교 Task는 `Compare` 메타(`compareMeta`: 원본, pair, base, arm, 역할 셋)를 갖고 touches 겹침으로 막히지 않으며 분할하지 않는다(`core/engine/compare.go`, `grade.go`, `cmd/theora/compare.go`).
 - 카드의 `defect_of`는 이 Goal이 고치는 결함의 원 Goal이고 `related_goals`는 함께 읽을 문맥일 뿐 실행 선행이 아니다.
 
@@ -44,6 +45,19 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 - 설계 리뷰는 `design_review` 단계의 reviewer run이다(`core/engine/design_review.go`). 검토할 초안 revision이 지금 초안과 다르면 검토하지 않는다(`designReviewMismatch`). 지적이면 설계자가 고쳐 다시 리뷰받는다. 같은 판본의 PASS는 등록 때 재사용한다(`reuseDesignReview`). 검토 턴은 설계자 대화를 이어 쓰지 않으므로 그 동안에도 설계자 대화의 캐시 유지 갱신이 계속 돈다(`runDesignWork`가 review 턴에서 `stopChatCache`를 부르지 않는다) → [[캐시-유지-갱신]].
 - 결정 카드(질문 1–4개, 추천 포함)는 선택지 답을 원자적으로 저장하고, 대기 중인 카드가 있는 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다(`core/store/design_choices.go`, `core/store/design_chats.go`). 아래 "결정 카드와 덧붙인 글" 절. 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
 - 진행 표시는 `/api/design/stream/<chat>` SSE이다([[콘솔]]).
+
+## Task 질문 대화의 사람 답은 답글이 결론 날 때 접수한다
+
+구현자가 `wait_answer`로 사람의 답을 기다리는 Task 질문 대화에서, 사람 답은 설계자가 더 물을 것 없이 답글을 끝낼 때에만 Task 입력이 된다. 이전에는 비종료 도구 `answer_task`가 호출 즉시 입력을 넣어 Task를 깨웠고, 그 뒤 같은 턴이 결정 카드로 끝나도 Task는 이미 그 답으로 진행했다. 사용자는 카드가 열린 대화가 이어진다고 여겼으므로 "대화에서 결론이 난 뒤에 Task를 움직이는 것"이 맞다고 정했다. 지금 구조는 이렇다.
+
+- **접수 자리는 `reply`의 `task_answers`다.** 항목은 `{question, text}`(정본 질문 seq와 사람이 확정한 답)이고 도구 `answer_task`는 없다. schema에는 접수가 열린 run에만 `task_answers`가 실린다(`core/agent/designer.go`의 `designerSchemas`). 접수가 열리는 조건은 `bindTaskAnswer`(`core/engine/task_answer.go`)가 정한다: Task 연결 대화, 사람 입력 턴(`kind`가 비었거나 `answer`), 끝나지 않고 닫히지 않은 Task, 외부 입력이 아닌 턴. 열리면 `Spec.CheckTaskAnswers`를 묶는다.
+- **답글 검증은 agent에서, 쓰기는 한 번이다.** `parseDesignReply`·`parseTaskAnswers`(`core/agent/task_answer.go`)는 열리지 않은 run의 `task_answers`, 잘못된 항목·중복 질문, `decision` 또는 `draft_action`과의 동행을 tool_error로 돌려 모델이 다시 `reply`하게 한다. 통과한 항목은 `Store.CheckTaskAnswers`(`core/store/task_chat_answer.go`, 읽기 전용)로 이 Task의 열린 질문인지·다른 입력이 이미 답했는지 확인한다. 이 확인은 모델이 사람에게 접수 못 한 까닭을 말하게 하는 안내용이고, 진짜 쓰기는 `publishDesignTurn`(`core/engine/designer_continue.go`)이 `DesignTurnMeta.TaskAnswers`에 실어 `Store.AnswerDesignTurnThen`(`core/store/design_reviews.go`)에 넘길 때 같은 검사를 트랜잭션 안에서 반복하며(`insertTaskAnswers`) 입력(`human_answer`)과 턴 완료를 함께 커밋한다. 하나라도 실패하면 둘 다 없다. `Wake`는 커밋 뒤에 한다.
+- **카드·후속 검토를 싣는 답글은 접수하지 못한다.** `checkDesignReply`가 답 목록이 `meta.Decision`이나 후속 턴(`next`, 검토·등록 제안)과 함께 오면 거절하므로, agent 검증을 지나친 조합도 입력을 만들지 못한다. 카드로 끝난 턴에서는 Task 입력이 생기지 않고 구현자는 계속 답을 기다린다. 사용자가 카드에 답하거나 글을 보낸 다음 턴의 `reply`가 `task_answers`를 보내면 그때 접수되어 Task가 다시 움직인다.
+- **steer·중단·검토 턴은 입력이 없다.** steer로 끝나는 턴은 `publishDesignTurn`이 `meta.TaskAnswers`를 비우고 `AnswerDesignTurnThen`의 steer 갈래(`finishDesignSteered`)로 입력 없이 끝낸다. 검토(`review`) 턴과 엔진이 만드는 턴은 답 목록을 싣지 않으며 `FinishDesignReviewRegistration`은 답 목록이 있으면 거절한다.
+- **글로만 되묻는 답글은 엔진이 가리지 않는다.** 엔진이 막는 것은 카드·`draft_action`과 같은 답글뿐이다. 카드 없이 글로 되묻는 답글에서 접수하지 않는 일은 설계자 규칙(`roles/designer/agent.md`의 Task 사람 답 접수 절, `roles/designer/tools.md`)이 맡는다: 더 물을 것이 남으면 접수 없이 먼저 묻고, 접수한 답글에는 Task가 그 답으로 다시 진행한다고 적는다. 글의 뜻을 모델로 검사하는 장치는 없다.
+- **바뀌지 않은 것.** 사람이 직접 보내는 `theora task tell`·Task 상세 작성란의 답은 지금처럼 바로 접수된다. 구현자의 답 대기 기한(설정값, 기본 20분)과 `answer_wait` 재개 규칙, 접수 상태 줄은 그대로다 → [[Task-입력-표시]], [[Task-생명주기]]. 규칙 한 줄은 `docs/core/DESIGN.md`의 설계 대화 절(§20)에 있다.
+
+테스트 자리: `core/agent/task_answer_test.go`(`TestTaskAnswerTool`: 도구 목록에 `answer_task` 없음, schema 노출 조건, 거절 조합), `core/store/task_chat_answer_test.go`(한 번의 쓰기·롤백·steer·카드 동행 거절), `core/engine/task_answer_test.go`·`core/engine/answer_wait_test.go`(카드로 끝난 턴은 입력이 없고 구현자가 계속 기다림). 이 위키는 착륙 뒤 실제 대화로 확인한 결과를 읽지 못했다.
 
 ## 결정 카드와 덧붙인 글
 
@@ -88,6 +102,7 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 - `paintSend`(`30-send.js`)는 `pending_choice`가 있어도 입력칸·첨부·보내기를 잠그지 않고 글 칸 안내 문구만 `글을 보내면 결정 카드가 닫힙니다`로 바꾼다. 화면은 카드를 닫는 요청을 따로 보내지 않는다. 보낸 메시지가 접수된 뒤 다시 읽은 대화에서 카드가 `닫음`으로 보인다. 카드에서 골라 둔 선택지는 메시지에 섞이지 않는다.
 - `pending_choice`로 막는 것은 대기 글 동작(`26-files.js`의 `paintQueue`·`queueAction`)과 수정 모드의 보내기(`send`의 `editor.editing`·`editRequest.uncertain` 조건)뿐이다. 카드가 답을 확인하는 중에도 입력칸 보내기를 따로 막지 않는다.
 - `putChoiceMessages`(`12-panels.js`)는 열린 카드 DOM과 포커스된 라디오·버튼이 대화 다시 그리기로 끊기지 않게 한다(글 칸이 열린 카드의 노드·값 유지는 `console_chat_test.mjs`가 다룬다).
+- 대화 목록 행의 상태 표시는 열린 카드와 답하는 중을 구별한다. `chatBadge`(`cmd/theora/console/design.js.d/00-templates.js`)는 `pending_choice`가 있으면 `list` 아이콘과 접근 이름 `답을 선택하세요`를, 없고 `pending`이면 회전 아이콘과 `답하는 중`을 그린다. 서버의 `designChatRow`(`cmd/theora/console_design.go`)도 `PendingChoiceID`가 있으면 `status`를 `답을 선택하세요`로 먼저 정해 열린 카드만 있는 대화를 `답하는 중`으로 내지 않는다. `store.DesignChat.Pending`은 카드가 열려 있어도 참으로 남아(`core/store/design_chats.go`) "답할 것이 남은 대화"라는 뜻이고, 둘의 구별은 행에 같이 실리는 `pending_choice`로 한다. 설계자가 실제로 답하는 동안에만 회전 표시가 돈다.
 - 설계자 쪽 지침 `roles/designer/tools.md`는 카드 뒤에 답 없이 사용자 메시지가 이어지면 아직 고를 단계가 아니라고 읽고 같은 카드를 다시 내지 말고 그 메시지에서 대화를 이으라고 한다. 서버가 카드 거절을 따로 알리지는 않는다 → [[역할-계약]].
 
 규칙 문장은 `docs/core/DESIGN.md`의 설계 대화 절, `docs/core/uiux-principles.md`, `docs/core/ui-design-standard.md`(대화 수정·잠금, 결정 카드 선택)에 있다. 테스트 자리: `core/store/contract_design_decisions_test.go`(`MessageClosesChoice`, `MessageChoiceRollback`, `RegisterCardAnswer`·`RegisterCardNotReady`·`RegisterCardAuthority`·`RegisterCardAtomic`·`RegisterCardRecoveryPriority`), `core/store/design_asks_test.go`(알림 줄 쿼리), `core/engine/contract_design_register_card_test.go`(등록 카드 생성·복구), `core/agent/contract_designer_reply_test.go`(kind 검사), `cmd/theora/console_design_choice_files_test.go`(콘솔의 메시지 접수와 답 거절), `cmd/theora/console_inbox_contract_test.go`(알림 행), 화면은 `cmd/theora/console/console_rows_test.mjs`·`console_chat_test.mjs`·`console_photo_viewer_test.mjs`와 `cmd/theora/console_language_chat_test.mjs`다. 이 위키는 착륙 뒤 실제 화면 캡처나 실제 대화 확인 결과를 읽지 못했다.

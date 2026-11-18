@@ -50,6 +50,9 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		var scope string
 		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
 		if scope == "" {
+			if err != nil {
+				return triedError(tried, result, err)
+			}
 			result.Tried = tried
 			return result, err
 		}
@@ -75,8 +78,15 @@ func noTarget(req codex.Request, attempted bool, blocked blockedTargets, quota *
 	if blocked.usage {
 		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until})
 	}
+	if blocked.missing != "" {
+		binary := cliBinary(blocked.missing)
+		return triedError(tried, result, fmt.Errorf("%w: %s binary missing; install %s, check PATH and log in in terminal with `%s`", codex.ErrProviderUnavailable, blocked.missing, binary, binary))
+	}
 	if !attempted {
 		err = &codex.ErrProviderRejected{Body: fmt.Sprintf("not logged in to %s; run theora login --provider %s", req.Provider, req.Provider)}
+	}
+	if err != nil {
+		return triedError(tried, result, err)
 	}
 	result.Tried = tried
 	return result, err
@@ -196,6 +206,9 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (
 			blocked.addWindow(held.account, held.window)
 		}
 		blocked.changed = blocked.changed || seen.changed
+		if seen.missing != "" {
+			blocked.missing = seen.missing
+		}
 		if file != nil {
 			req.Provider, req.Model, req.Effort, req.ServiceTier, req.ContextTokens = target.Provider, target.Model, target.Effort, target.ServiceTier, target.ContextTokens
 			req.Fallback = nil
@@ -210,9 +223,8 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 	if req.Provider == "claude" {
 		req.CacheTTL = "5m"
 	}
-	client, err := p.loadClient(req.Provider, file)
+	complete, err := p.accountClient(ctx, req.Provider, file)
 	if err == nil {
-		p.updateUserAgent(ctx, req.Provider, file)
 		if ctx.Value(judgeRequestKey{}) == nil {
 			req = p.accountRequest(key, req)
 		}
@@ -231,11 +243,11 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 			return observer(event)
 		}
 	}
-	result, err := client.Complete(ctx, req)
+	result, err := complete(ctx, req)
 	if outcome := accountOutcome(result, err, p.now()); creditExhausted(outcome) {
 		p.recordAccountOutcome(req.Provider, key, outcome)
 	}
-	if err == nil {
+	if err == nil || result.Status == "failed" {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
 		result.CacheTTL, result.Effort, result.ServiceTier = req.CacheTTL, req.Effort, req.ServiceTier
 		result.Refresh = req.Refresh
@@ -325,9 +337,9 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var blocked blockedTargets
+	keys, blocked := p.accountOrder(provider)
 	now := p.now()
-	for _, key := range readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger) {
+	for _, key := range keys {
 		if model != "" {
 			state := p.state.Accounts[key]
 			if until, held := accountExhaustion(state, now); held {

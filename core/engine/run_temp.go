@@ -2,15 +2,19 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -40,13 +44,13 @@ func (e *Engine) resetRunTemp(ctx context.Context) {
 	seen := make(map[string]bool)
 	for _, entry := range entries {
 		name := strings.TrimSuffix(entry.Name(), ".owner")
-		if strings.HasPrefix(name, "run-") && strings.HasSuffix(name, "-gate-base") {
+		if strings.HasPrefix(name, "run-") && (strings.HasSuffix(name, "-gate-base") || strings.HasSuffix(name, "-cli")) {
 			if seen[name] {
 				continue
 			}
 			seen[name] = true
 			if err := e.deps.Git.RemoveWorktree(ctx, filepath.Join(dir, name), ""); err != nil {
-				e.deps.Logger.Warn("remove gate base worktree", "path", name, "error", err)
+				e.deps.Logger.Warn("remove run worktree", "path", name, "error", err)
 			}
 		} else if strings.HasPrefix(name, "run-") {
 			e.removeRunTemp(filepath.Join(dir, entry.Name()))
@@ -58,6 +62,55 @@ func (e *Engine) removeGateBase(ctx context.Context, path string) error {
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return e.deps.Git.RemoveWorktree(cleanup, path, "")
+}
+
+func cliChain(provider string, fallback []codex.Target) bool {
+	if slices.Contains(config.CLIProviders, provider) {
+		return true
+	}
+	for _, target := range fallback {
+		if slices.Contains(config.CLIProviders, target.Provider) {
+			return true
+		}
+	}
+	return false
+}
+
+// Only read-only role callers use this workspace; Theora tools retain Spec.Worktree.
+func (e *Engine) prepareCLIWorkDir(ctx context.Context, spec *agent.Spec, id int64, commit, tree string) (func() error, error) {
+	noop := func() error { return nil }
+	if !cliChain(spec.ProviderName, spec.Fallback) {
+		return noop, nil
+	}
+	path := e.runTemp(id, "cli")
+	if path == "" {
+		return noop, fmt.Errorf("CLI worktree requires a run id")
+	}
+	var err error
+	if tree != "" {
+		commit, err = e.deps.Git.SnapshotCommit(ctx, tree, commit)
+	} else if commit == "" {
+		return noop, fmt.Errorf("CLI worktree requires an explicit commit")
+	}
+	if err != nil {
+		return noop, err
+	}
+	if err := e.deps.Git.AddWorktree(ctx, path, "", commit); err != nil {
+		// Add may have claimed or registered the tree before checkout failed.
+		// Removal checks the existing ownership rather than deleting a directory.
+		return noop, errors.Join(err, e.removeGateBase(ctx, path))
+	}
+	spec.CLIDir = path
+	return func() error { return e.removeGateBase(ctx, path) }, nil
+}
+
+func (e *Engine) runCLIReadOnly(ctx context.Context, spec agent.Spec, id int64, commit, tree string) (result agent.Result, err error) {
+	cleanup, err := e.prepareCLIWorkDir(ctx, &spec, id, commit, tree)
+	if err != nil {
+		return result, err
+	}
+	defer func() { err = errors.Join(err, cleanup()) }()
+	return agent.Run(ctx, spec)
 }
 
 func adjacentPath(file string) string {

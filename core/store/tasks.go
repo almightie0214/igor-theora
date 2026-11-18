@@ -190,9 +190,11 @@ const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,pr
 const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
 const goalListColumns = "id,title,'',summary,defect_of,seq,'',issue,stopped,priority,related_goals"
 const taskPauseColumn = ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
-const taskColumns = taskBaseColumns + taskPauseColumn
+const taskClaimColumns = `,(SELECT json_group_array(path) FROM task_claims c WHERE c.goal_id=tasks.goal_id AND c.task_id=tasks.id),
+ CASE WHEN status='running' THEN EXISTS(SELECT 1 FROM task_claims c WHERE c.goal_id=tasks.goal_id AND c.task_id=tasks.id AND c.restart_attempt=tasks.attempt) ELSE 0 END`
+const taskColumns = taskBaseColumns + taskPauseColumn + taskClaimColumns
 const taskListPrefix = "goal_id,id,title,'',status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,'',"
-const taskListSuffix = ",compare,reverts,'[]'" + taskPauseColumn
+const taskListSuffix = ",compare,reverts,'[]'" + taskPauseColumn + taskClaimColumns
 const taskListColumns = taskListPrefix + "'[]'" + taskListSuffix
 const taskUnfinishedColumns = taskListPrefix + "allowed" + taskListSuffix
 const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,id"
@@ -200,8 +202,8 @@ const edgeGraphSQL = "SELECT goal_id,from_goal,from_task,to_task FROM task_edges
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
-	var touches, allowed string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw, &task.PauseReason); err != nil {
+	var touches, allowed, claims string
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw, &task.PauseReason, &claims, &task.ClaimRestart); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}
@@ -221,6 +223,12 @@ func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	}
 	if len(task.Checks) == 0 {
 		task.Checks = nil
+	}
+	if err := json.Unmarshal([]byte(claims), &task.Claims); err != nil {
+		return task, fmt.Errorf("decode claims: %w", err)
+	}
+	if len(task.Claims) == 0 {
+		task.Claims = nil
 	}
 	return task, nil
 }
@@ -375,6 +383,11 @@ func writeTaskTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr gr
 	if err := affected(result, err, "apply transition"); err != nil {
 		return err
 	}
+	if tr.To == graph.Done || tr.To == graph.Blocked {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM task_claims WHERE goal_id=? AND task_id=?", task.GoalID, task.ID); err != nil {
+			return fmt.Errorf("clear task claims: %w", err)
+		}
+	}
 	return clearEndedPriority(ctx, tx, task.GoalID)
 }
 
@@ -430,9 +443,16 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	return fmt.Errorf("apply transition to %s/%s: %w", task.GoalID, task.ID, graph.ErrTransitionNotAllowed)
 }
 
-// An ordinary reset must not discard a source owned by the failure-choice path.
+// Ordinary failure or answer-wait completion must not discard a claim restart.
+// Failure-choice ownership applies only to ready resets.
 func checkAttemptTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
-	if task.Status != graph.Running || tr.To != graph.ReadyStatus {
+	if task.Status != graph.Running {
+		return nil
+	}
+	if task.ClaimRestart && (tr.To == graph.ReadyStatus || tr.To == graph.Paused && tr.PauseReason == graph.AnswerWait) {
+		return ErrClaimRestart
+	}
+	if tr.To != graph.ReadyStatus {
 		return nil
 	}
 	owned, err := attemptTransitionOwned(ctx, tx, task)

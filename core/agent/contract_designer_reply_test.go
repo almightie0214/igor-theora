@@ -238,7 +238,7 @@ func checkDesignChoiceProducerDisabled(t *testing.T) {
 		s, p := testSpec(t, response(call("reply", raw)), response(call("reply", `{"text":"valid"}`)))
 		s.Role, s.AcceptsChoices = "designer", capable
 		r, err := Run(t.Context(), s)
-		if err != nil || r.Reply == nil || *r.Reply != (ReplyResult{Action: "reply", Text: "valid"}) || len(p.requests) != 2 {
+		if err != nil || r.Reply == nil || !reflect.DeepEqual(r.Reply, &ReplyResult{Action: "reply", Text: "valid"}) || len(p.requests) != 2 {
 			t.Fatal(r, err)
 		}
 		if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {

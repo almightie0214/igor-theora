@@ -64,6 +64,7 @@ type DesignTurnInput struct {
 }
 
 type DesignTurnMeta struct {
+	TaskAnswers                []TaskAnswer
 	Decision                   json.RawMessage // Validated by the engine before publication.
 	Notice                     string
 	AnsweredModel              string

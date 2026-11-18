@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,12 @@ func checkJudgeConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, err := Parse(path, data)
+		if slices.Contains(CLIProviders, provider) {
+			if err == nil || !strings.Contains(err.Error(), "judge.provider") {
+				t.Fatalf("CLI judge %s accepted: %v", provider, err)
+			}
+			continue
+		}
 		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != provider || cfg.Judge.Model != "chosen" {
 			t.Fatalf("provider %s: judge=%+v err=%v", provider, cfg.Judge, err)
 		}

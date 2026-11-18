@@ -32,6 +32,18 @@ func (e *Engine) advisorSpec(ctx context.Context, a *attemptState, id int64, req
 	return spec
 }
 
+// Freeze before returning the request ID: the implementer continues while advice waits.
+func (e *Engine) prepareAdvisorCLI(ctx context.Context, spec *agent.Spec, id int64, a *attemptState) (func() error, error) {
+	if !cliChain(spec.ProviderName, spec.Fallback) {
+		return func() error { return nil }, nil
+	}
+	tree, _, err := e.deps.Git.SubmitTree(ctx, a.worktree, a.base)
+	if err != nil {
+		return nil, err
+	}
+	return e.prepareCLIWorkDir(ctx, spec, id, a.base, tree)
+}
+
 func advisorPacket(a *attemptState, request agent.AdviceRequest) string {
 	p := a.packet
 	text := fmt.Sprintf("# Goal\n\n%s\n\n%s\n\nDesign: %s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\n# Repository\n\nbase_commit: %s\n\n# Advisor request\n\nRequest ID: %d\nKind: %s\nParent run: %d\n\n%s\n", p.GoalTitle, p.GoalSpec, p.GoalDesign, a.task.ID, a.task.Title, a.task.Spec, a.base, request.ID, request.Kind, a.runID, request.Body)

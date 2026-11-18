@@ -47,8 +47,22 @@ func Ready(tasks []Task, edges []Edge) []TaskRef {
 	return result
 }
 
+// ExclusionTouches preserves an empty declaration as a global lock.
+func ExclusionTouches(task Task) []string {
+	if len(task.Touches) == 0 {
+		return nil
+	}
+	result := slices.Clone(task.Touches)
+	for _, claim := range task.Claims {
+		if !slices.Contains(result, claim) {
+			result = append(result, claim)
+		}
+	}
+	return result
+}
+
 func taskRef(task Task) TaskRef {
-	r := TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: slices.Clone(task.Touches), Isolated: task.Compare != ""}
+	r := TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: ExclusionTouches(task), Isolated: task.Compare != ""}
 	if r.Isolated {
 		var meta struct {
 			Pair int `json:"pair"`

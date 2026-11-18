@@ -89,7 +89,7 @@ func (e *Engine) executeGrade(ctx context.Context, a *attemptState, s Settings) 
 	}
 	spec := e.agentSpecWith(ctx, a, "reviewer", s)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/grade", a.task.GoalID, a.task.ID, a.task.Attempt)
-	answer, err := agent.Run(ctx, spec)
+	answer, err := e.runCLIReadOnly(ctx, spec, a.runID, a.candidate, "")
 	if err == nil && answer.Review == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}

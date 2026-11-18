@@ -81,11 +81,12 @@ type Spec struct {
 	assetOps                                          *assetOps
 	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
+	CLIDir                                            string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
 	AcceptsChoices                                    bool
 	Design                                            DesignActions
-	AnswerTask                                        func(context.Context, int64, string) (int64, error)
+	CheckTaskAnswers                                  func(context.Context, []TaskAnswer) error
 	Assistant                                         *Assistant
 	Web                                               *WebAccess
 	Browser                                           *BrowserAccess
@@ -176,9 +177,15 @@ type Conversation struct {
 	CharsPerToken float64
 }
 
-func (c *Conversation) MeasureInput(req codex.Request, tokens int) {
-	if chars := requestChars(req); chars > 0 && tokens > 0 {
-		c.CharsPerToken = float64(chars) / float64(tokens)
+func (c *Conversation) MeasureInput(req codex.Request, resp codex.Response) {
+	if resp.Agent {
+		if c.CharsPerToken <= 0 {
+			c.CharsPerToken = 1
+		}
+		return
+	}
+	if chars := requestChars(req); chars > 0 && resp.Usage.Input > 0 {
+		c.CharsPerToken = float64(chars) / float64(resp.Usage.Input)
 	}
 }
 

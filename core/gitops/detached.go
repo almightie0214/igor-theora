@@ -30,9 +30,10 @@ func (r *Repo) removeDetachedTree(ctx context.Context, path string) error {
 func (r *Repo) detachedPath(path string) (string, error) {
 	if filepath.Base(filepath.Dir(path)) == "tmp" {
 		name := filepath.Base(path)
-		digits := strings.TrimSuffix(strings.TrimPrefix(name, "run-"), "-gate-base")
-		if name != "run-"+digits+"-gate-base" || !decimalID(digits) {
-			return "", errors.New("temporary detached worktree requires run-<id>-gate-base")
+		stem := strings.TrimSuffix(strings.TrimSuffix(name, "-gate-base"), "-cli")
+		digits := strings.TrimPrefix(stem, "run-")
+		if !decimalID(digits) || (name != "run-"+digits+"-gate-base" && name != "run-"+digits+"-cli") {
+			return "", errors.New("temporary detached worktree requires run-<id>-gate-base or run-<id>-cli")
 		}
 		return r.treeAreaPath(path, "tmp")
 	}

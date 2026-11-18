@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -620,10 +621,14 @@ func caseProviderRegistration(t *testing.T) {
 	ids := make([]string, 0, len(codex.Providers))
 	for _, p := range codex.Providers {
 		ids = append(ids, p.ID)
+		if slices.Contains(config.CLIProviders, p.ID) {
+			t.Fatal("CLI provider registered for login", p.ID)
+		}
 		if providerPresets[p.ID] == nil {
 			t.Fatal("missing preset", p.ID)
 		}
 	}
+	ids = append(ids, config.CLIProviders...)
 	if !reflect.DeepEqual(ids, config.Providers) {
 		t.Fatal(ids, config.Providers)
 	}

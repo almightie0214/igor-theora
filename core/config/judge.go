@@ -140,6 +140,9 @@ func validateJudge(j *Judge) error {
 	if j == nil {
 		return nil
 	}
+	if slices.Contains(CLIProviders, j.Provider) {
+		return fmt.Errorf("judge.provider does not support CLI providers")
+	}
 	if j.Provider != "typesafe" && j.Provider != "google" && !slices.Contains(Providers, j.Provider) {
 		return fmt.Errorf("judge.provider must be typesafe, google or one of %s", strings.Join(Providers, ", "))
 	}

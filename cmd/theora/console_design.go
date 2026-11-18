@@ -96,7 +96,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 func designChatRow(c store.DesignChat) consoleRow {
 	language := lang.Current()
 	status := lang.Text(language, "대화 중")
-	if c.Pending {
+	if c.PendingChoiceID != 0 {
+		status = lang.Text(language, "답을 선택하세요")
+	} else if c.Pending {
 		status = lang.Text(language, "답하는 중")
 	}
 	if c.Error != "" {
