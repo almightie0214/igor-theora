@@ -11,7 +11,7 @@
 --p-chip-bg:var(--bg-sub);--p-quota-account-on-bg:var(--accent-soft);--p-quota-text:var(--text);--p-quota-reset-text:var(--text-sub);
 --p-engine-on-icon:var(--done);--p-quota-bg:transparent;--p-header-bg:var(--bg);--p-header-line:var(--line);
 --p-dot-blocked-icon:var(--blocked);--p-dot-running-icon:var(--running);--p-engine-restart-icon:var(--warn);
---p-toast-warn-icon:var(--warn-icon);--p-toast-done-icon:var(--done-icon);--p-popover-line:var(--line);
+--p-popover-line:var(--line);
 --p-priority-on-bg:var(--accent-soft);--p-priority-on-text:var(--accent-text);--p-badge-closed-table-icon:var(--done);
 --p-detail-bg:var(--bg);--p-detail-line:var(--line);--p-dot-done-icon:var(--done);--p-danger-text-line:var(--danger-text);
 --p-log-bg:var(--bg);--p-log-new-bg:var(--bg);--p-log-open-bg:var(--bg);--p-log-other-bg:var(--pending-bg);--p-log-other-text:var(--text-sub);

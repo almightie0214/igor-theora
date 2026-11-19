@@ -29,7 +29,7 @@ const rules: ThemeRule[] = [
   { selector: '[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
 ];
 const current = { id: 'light', name: '기본 라이트', scheme: 'light' as const };
-afterEach(() => { root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.unstubAllGlobals(); });
+afterEach(() => { root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function openPalette(part = '주 버튼', role = '배경') {
   const user = userEvent.setup();
@@ -39,6 +39,16 @@ async function openPalette(part = '주 버튼', role = '배경') {
   return screen.findByRole('dialog', { name: '색 팔레트' });
 }
 const editor = (rules_: ThemeRule[] = rules) => mountTheme(<ThemeEditor current={current} rules={rules_} />);
+// A pick starts outside the palette: the sample part is reachable by keyboard, then its role.
+async function pickSource(part: string, role: string) {
+  const user = userEvent.setup();
+  const node = screen.getByRole('button', { name: new RegExp(`^${part}$`) });
+  node.focus();
+  expect(node).toBe(document.activeElement);
+  await user.keyboard('{Enter}');
+  const menu = await screen.findByRole('dialog', { name: new RegExp(part) });
+  await user.click(within(menu).getByRole('button', { name: `${part} · ${role}` }));
+}
 
 it('stores the chosen theme and previews cards without writing', async () => {
   const user = userEvent.setup(), storage = memoryStorage({ theme: 'light' });
@@ -94,28 +104,66 @@ it('rejects a cycle and leaves the applied map unchanged', async () => {
   editor();
   const palette = await openPalette('주 버튼', '글자');
   await user.click(within(palette).getByRole('button', { name: '연결' }));
-  const target = await screen.findByRole('dialog', { name: '연결할 색 · 주 버튼' });
-  await user.click(within(target).getByRole('menuitem', { name: '배경' }));
+  await pickSource('주 버튼', '배경');
   expect(inline('--p-primary-text')).toBe('var(--p-primary-bg)');
   await user.keyboard('{Escape}');
   const second = await openPalette('주 버튼', '배경');
   await user.click(within(second).getByRole('button', { name: '연결' }));
-  const sources = await screen.findByRole('dialog', { name: '연결할 색 · 주 버튼' });
-  await user.click(within(sources).getByRole('menuitem', { name: '글자' }));
+  await pickSource('주 버튼', '글자');
   expect(await screen.findByText('순환')).toBeTruthy();
   expect(inline('--p-primary-bg')).toBe('');
   expect(inline('--p-primary-text')).toBe('var(--p-primary-bg)');
 });
 
-it('imports another part and explains an unreadable color', async () => {
+it('picks the source from another sample part by keyboard and reports its followers', async () => {
+  const user = userEvent.setup();
+  // Computed colors need a browser; the probe is the only getComputedStyle caller here.
+  const real = getComputedStyle;
+  let unreadable = false;
+  vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) =>
+    (element as HTMLElement).style?.getPropertyValue('color')?.startsWith('var(')
+      ? { color: unreadable ? 'lab(50 0 0)' : 'rgb(0, 0, 0)' } as CSSStyleDeclaration
+      : real(element, pseudo));
+  editor();
+  const palette = await openPalette('링크', '글자');
+  await user.click(within(palette).getByRole('button', { name: '가져오기' }));
+  // The pick starts outside the palette: the sample stays reachable for Tab and pointer.
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+  expect(screen.getByRole('button', { name: '주 버튼' }).hasAttribute('disabled')).toBe(false);
+  await pickSource('주 버튼', '배경');
+  expect(inline('--p-link-text')).toBe('#000000');
+  const back = await openPalette('링크', '글자');
+  await user.click(within(back).getByRole('button', { name: '연결' }));
+  await pickSource('주 버튼', '배경');
+  expect(inline('--p-link-text')).toBe('var(--p-primary-bg)');
+  const target = await openPalette('주 버튼', '배경');
+  expect(within(target).getByText(/^같이 바뀜 · 링크 글자$/)).toBeTruthy();
+  await user.keyboard('{Escape}');
+  unreadable = true;
+  const again = await openPalette('링크', '글자');
+  await user.click(within(again).getByRole('button', { name: '가져오기' }));
+  await pickSource('주 버튼', '배경');
+  expect(await screen.findByText('색을 읽을 수 없습니다')).toBeTruthy();
+  expect(inline('--p-link-text')).toBe('var(--p-primary-bg)');
+});
+
+it('keeps the source-pick map intact on Escape and on an outside press', async () => {
   const user = userEvent.setup();
   editor();
-  const palette = await openPalette('주 버튼', '배경');
-  await user.click(within(palette).getByRole('button', { name: '가져오기' }));
-  const source = await screen.findByRole('dialog', { name: '가져올 색 · 주 버튼' });
-  await user.click(within(source).getByRole('menuitem', { name: '글자' }));
-  expect(await screen.findByText('색을 읽을 수 없습니다')).toBeTruthy();
-  expect(inline('--p-primary-bg')).toBe('');
+  const applied = () => document.documentElement.getAttribute('style');
+  for (const dismiss of ['Escape', 'outside'] as const) {
+    const palette = await openPalette('링크', '글자');
+    await user.click(within(palette).getByRole('button', { name: '연결' }));
+    const before = applied();
+    if (dismiss === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(screen.getByRole('textbox', { name: '이름' }));
+    expect(applied()).toBe(before);
+    expect(screen.queryByRole('dialog', { name: /연결할 색/ })).toBeNull();
+    // The mode ended: the next part opens its roles again instead of a source menu.
+    await user.click(screen.getByRole('button', { name: /^본문$/ }));
+    expect(await screen.findByRole('dialog', { name: '본문' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+  }
 });
 
 it('saves once under the same id and deletes the custom theme after one confirmation', async () => {

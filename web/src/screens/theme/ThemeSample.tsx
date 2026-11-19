@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Button as AriaButton, Dialog, DialogTrigger, Menu, MenuItem, Text } from 'react-aria-components';
+import { Button as AriaButton, Dialog, DialogTrigger } from 'react-aria-components';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Icon } from '../../parts/controls';
@@ -7,7 +7,8 @@ import { SurfacePopover } from '../../parts/surfaces';
 import type { Part } from './catalog';
 import { roleNames } from './catalog';
 
-export type Picking = { kind: 'import' | 'link'; target: string; part?: Part } | null;
+export type Picking = { kind: 'import' | 'link'; target: string; part: Part; role: string } | null;
+export type Selection = { part: Part; role?: string } | null;
 export function Swatch({ token }: { token: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => { ref.current?.style.setProperty('background', `var(${token})`); }, [token]);
@@ -29,55 +30,68 @@ function SampleFace({ part }: { part: Part }) {
     {part.roles.fill ? <span className="theme-meter"><span /></span> : part.name}
   </span>;
 }
-function RoleMenu({ part, title, onPick }: { part: Part; title: string; onPick: (key: string) => void }) {
-  return <><h3>{title}</h3><Menu aria-label={title} className="surface-menu" onAction={key => onPick(String(key))}>
-    {Object.entries(part.roles).map(([role, key]) => <MenuItem key={key} id={key} textValue={t(roleNames[role])} className="surface-item">
-      <Swatch token={key} /><Text slot="label">{t(roleNames[role])}</Text>
-    </MenuItem>)}
-  </Menu></>;
+function RoleList({ part, valueText, onPick }: { part: Part; valueText: (key: string) => string; onPick: (key: string) => void }) {
+  return <div className="theme-role-list">{Object.entries(part.roles).map(([role, key]) => <AriaButton key={key}
+    className="theme-role" aria-label={part.name + ' · ' + t(roleNames[role])} onPress={() => onPick(key)}>
+    <Swatch token={key} /><span>{t(roleNames[role])}</span><small>{valueText(key)}</small>
+  </AriaButton>)}</div>;
 }
-function PartControl({ part, view, setView, picking, setPicking, chooseSource, valueText, palette }: {
-  part: Part; view: Part | null; setView: (part: Part | null) => void; picking: Picking;
-  setPicking: (picking: Picking) => void; chooseSource: (key: string) => void;
-  valueText: (key: string) => string; palette: (key: string, back: () => void) => ReactNode;
+type Roles = { valueText: (key: string) => string };
+function PartDialog({ part, picking, selection, setSelection, chooseSource, roles, palette }: {
+  part: Part; picking: Picking; selection: Selection; setSelection: (selection: Selection) => void;
+  chooseSource: (key: string) => void; roles: Roles; palette: (key: string, back: () => void) => ReactNode;
 }) {
-  const [role, setRole] = useState('');
-  const pickingThis = picking?.part?.id === part.id, open = view?.id === part.id || pickingThis;
-  const allowed = picking?.kind !== 'link' || Object.values(part.roles).every(key => key.startsWith('--p-'));
-  const pickTitle = picking?.kind === 'import' ? t('가져올 색 · {0}', part.name) : t('연결할 색 · {0}', part.name);
+  if (picking) {
+    return <><h3>{dialogLabel(part, picking, selection)}</h3><RoleList part={part} {...roles} onPick={chooseSource} /></>;
+  }
+  const role = selection?.part.id === part.id ? selection.role : undefined;
+  if (role) return palette(role, () => setSelection({ part }));
+  return <><h3>{part.name}</h3><RoleList part={part} {...roles} onPick={key => setSelection({ part, role: key })} /></>;
+}
+function dialogLabel(part: Part, picking: Picking, selection: Selection) {
+  if (picking) return picking.kind === 'import' ? t('가져올 색 · {0}', part.name) : t('연결할 색 · {0}', part.name);
+  return selection?.part.id === part.id && selection.role ? t('색 팔레트') : part.name;
+}
+function PartControl({ part, selection, setSelection, picking, chooseSource, valueText, palette }: {
+  part: Part; selection: Selection; setSelection: (selection: Selection) => void; picking: Picking;
+  chooseSource: (key: string) => void; valueText: (key: string) => string;
+  palette: (key: string, back: () => void) => ReactNode;
+}) {
+  // The open source menu belongs to one pick; a new or finished pick never reopens it.
+  const [source, setSource] = useState<{ pick: Picking; id: string } | null>(null);
+  const roles = Object.entries(part.roles), keys = roles.map(([, key]) => key);
+  const sourceOpen = !!picking && source?.pick === picking && source.id === part.id;
+  const open = picking ? sourceOpen : selection?.part.id === part.id;
+  const allowed = picking?.kind !== 'link' || keys.every(key => key.startsWith('--p-'));
   const change = (next: boolean) => {
-    if (!next) { setRole(''); setView(null); if (picking?.part) setPicking({ ...picking, part: undefined }); return; }
-    if (!picking) { setView(part); return; }
+    if (!picking) { setSelection(next ? { part } : null); return; }
+    if (!next) { setSource(null); return; }
     if (!allowed) return;
-    const roles = Object.values(part.roles);
-    if (roles.length === 1) { chooseSource(roles[0]); return; }
-    setPicking({ ...picking, part });
+    if (keys.length === 1) { chooseSource(keys[0]); return; }
+    setSource({ pick: picking, id: part.id });
   };
+  const label = dialogLabel(part, picking, selection);
   return <DialogTrigger isOpen={open} onOpenChange={change}>
     <AriaButton className="theme-sample-part" aria-label={part.name} data-part={part.id} isDisabled={!!picking && !allowed}>
       <SampleFace part={part} />
     </AriaButton>
-    <SurfacePopover className={'theme-roles' + (picking ? ' theme-source-menu' : '')}>
-      <Dialog aria-label={pickingThis ? pickTitle : role ? t('색 팔레트') : part.name} className="surface-popover-dialog">
-        {pickingThis ? <RoleMenu part={part} title={pickTitle} onPick={chooseSource} />
-          : role ? palette(role, () => setRole(''))
-            : <><h3>{part.name}</h3><div className="theme-role-list">{Object.entries(part.roles).map(([name, key]) => <AriaButton key={key}
-              className="theme-role" aria-label={part.name + ' · ' + t(roleNames[name])} onPress={() => setRole(key)}>
-              <Swatch token={key} /><span>{t(roleNames[name])}</span><small>{valueText(key)}</small>
-            </AriaButton>)}</div></>}
+    <SurfacePopover className={'theme-roles' + (picking ? ' theme-source-menu' : '')}
+      isNonModal={!!picking || !!selection?.role}>
+      <Dialog aria-label={label} className="surface-popover-dialog">
+        <PartDialog part={part} picking={picking} selection={selection} setSelection={setSelection}
+          chooseSource={key => { setSource(null); chooseSource(key); }} roles={{ valueText }} palette={palette} />
       </Dialog>
     </SurfacePopover>
   </DialogTrigger>;
 }
-export function ThemeSample({ parts, picking, setPicking, chooseSource, valueText, palette }: {
-  parts: Part[]; picking: Picking; setPicking: (picking: Picking) => void;
+export function ThemeSample({ parts, selection, setSelection, picking, chooseSource, valueText, palette }: {
+  parts: Part[]; selection: Selection; setSelection: (selection: Selection) => void; picking: Picking;
   chooseSource: (key: string) => void; valueText: (key: string) => string;
   palette: (key: string, part: Part, back: () => void) => ReactNode;
 }) {
-  const [view, setView] = useState<Part | null>(null);
   return <div className="theme-sample-scroll"><div className="theme-sample" aria-label={t('테마 샘플')}>
-    {parts.map(part => <PartControl key={part.id} part={part} view={view} setView={setView} picking={picking}
-      setPicking={setPicking} chooseSource={chooseSource} valueText={valueText}
+    {parts.map(part => <PartControl key={part.id} part={part} selection={selection} setSelection={setSelection}
+      picking={picking} chooseSource={chooseSource} valueText={valueText}
       palette={(key, back) => palette(key, part, back)} />)}
   </div></div>;
 }

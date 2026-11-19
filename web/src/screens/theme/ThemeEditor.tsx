@@ -12,14 +12,14 @@ import { sampleColor, themeRules } from './browser';
 import { useThemes } from './ThemeServices';
 import type { Theme } from './ThemeServices';
 import { ThemeSample } from './ThemeSample';
-import type { Picking } from './ThemeSample';
+import type { Picking, Selection } from './ThemeSample';
 import { Palette, valueText } from './Palette';
 
 export function ThemeEditor({ current, rules: supplied }: { current: Theme; rules?: ThemeRule[] }) {
   const service = useThemes(), { parts } = catalog(), root = useRef<HTMLDivElement>(null);
   const [edit, setEdit] = useState<ThemeEdit>(() => ({ base: current.base ?? current.id, scheme: current.scheme, vars: { ...current.vars } }));
   const [name, setName] = useState(current.base ? current.name : t('나의 테마')), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const [picking, setPicking] = useState<Picking>(null);
+  const [picking, setPicking] = useState<Picking>(null), [selection, setSelection] = useState<Selection>(null);
   const rules = useMemo(() => supplied ?? themeRules(), [supplied]);
   const declared = declarations(rules, edit.base, edit.scheme);
   const saved = useRef({ edit, name });
@@ -35,14 +35,17 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
     setEdit({ ...edit, vars }); setError(''); return true;
   };
   const cancelPick = () => {
+    const target = picking?.part.id;
     setPicking(null);
-    queueMicrotask(() => root.current?.querySelector<HTMLElement>('.theme-sample-part')?.focus({ preventScroll: true }));
+    queueMicrotask(() => root.current?.querySelector<HTMLElement>(`[data-part="${target}"]`)?.focus({ preventScroll: true }));
   };
   const chooseSource = (key: string) => {
     if (!picking) return;
     const value = picking.kind === 'link' ? `var(${key})` : sampleColor(key);
-    if (value === null) { setError(t('색을 읽을 수 없습니다')); return; }
-    if (update(picking.target, value)) setPicking(null);
+    if (value === null) setError(t('색을 읽을 수 없습니다'));
+    else update(picking.target, value);
+    const { part, role } = picking;
+    setPicking(null); setSelection({ part, role });
   };
   useEffect(() => {
     if (!picking) return;
@@ -81,8 +84,8 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
     <div className="theme-ratios">{ratios().map(([key, label]) => <ColorRange key={key} label={label}
       value={ratioAmount(key as RatioKey, edit, declared)} onChange={value => update('--mix-' + key, value + '%')} />)}</div>
     <h3>{t('샘플')}</h3>{picking && <p role="status">{picking.kind === 'import' ? t('가져올 부분을 누르세요 · Esc 취소') : t('연결할 부분을 누르세요 · Esc 취소')}</p>}
-    <ThemeSample parts={parts} picking={picking} setPicking={setPicking} chooseSource={chooseSource} valueText={key => valueText(key, edit, parts)}
+    <ThemeSample parts={parts} selection={selection} setSelection={setSelection} picking={picking} chooseSource={chooseSource} valueText={key => valueText(key, edit, parts)}
       palette={(key, part, back) => <Palette key={key} token={key} part={part} edit={edit} declared={declared} rules={rules} update={update} back={back}
-        startPick={(kind, target) => setPicking({ kind, target, part })} />} />
+        startPick={(kind, target) => { setSelection(null); setPicking({ kind, target, part, role: target }); }} />} />
   </div>;
 }

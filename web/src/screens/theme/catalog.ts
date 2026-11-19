@@ -2,6 +2,11 @@ import { t } from '../../app/language';
 
 export type Part = { id: string; name: string; roles: Record<string, string>; badgeText: boolean };
 export const roleNames: Record<string, string> = { bg: '배경', text: '글자', icon: '아이콘', line: '테두리', fill: '채움', tick: '눈금' };
+// The sample keeps the old part identities; a few tokens carry a different name in this app's stylesheets.
+const renamed: Record<string, string> = {
+  '--p-toast-done-icon': '--p-toast-success-icon', '--p-toast-warn-icon': '--p-toast-warning-icon',
+};
+const tokenKey = (key: string) => renamed[key] ?? key;
 export function catalog() {
   const states = [['pending', t('대기')], ['ready', t('읽기·시작')], ['running', t('실행 중')],
     ['blocked', t('막힘')], ['done', t('완료')], ['warn', t('경고')]];
@@ -52,6 +57,7 @@ export function catalog() {
     ['danger-text', t('위험 글자 버튼'), 'text line'], ['button', t('보통 버튼'), 'bg line'], ['button-hover', t('버튼 hover'), 'bg text'],
     ['link', t('링크'), 'text'], ['until', t('기간 버튼 글자'), 'text'], ['until-on', t('켜진 기간 버튼'), 'bg line'],
     ['check', t('체크박스'), 'bg icon line'], ['check-off', t('빈 체크박스'), 'bg'],
+    ['input', t('입력칸'), 'bg line'], ['input-focus', t('포커스된 입력칸'), 'line'], ['input-error', t('입력 오류 테두리'), 'line'],
     ...['codex', 'claude', 'coral', 'hive', 'xai', 'tokenharbor'].map(p => ['provider-' + p, t('{0} 제공자 아이콘', p), 'icon']),
     ['diff-add', t('추가 변경량'), 'text'], ['diff-del', t('삭제 변경량'), 'text'], ['diff-line', t('변경량 행 바탕'), 'bg'],
     ['popover', t('팝오버 메뉴'), 'bg text line'], ['menu-hover', t('메뉴 항목 hover'), 'bg'], ['menu-head', t('메뉴 묶음 머리'), 'bg'],
@@ -76,7 +82,7 @@ export function catalog() {
     ['folder-on', t('고른 폴더'), 'bg line'], ['source', t('원문 상자'), 'bg'], ['callout-error', t('오류 안내 아이콘'), 'icon'],
   ];
   const parts: Part[] = [...common, ...rows.map(([id, name, roles]) => ({ id, name,
-    roles: Object.fromEntries(roles.split(' ').map(role => [role, `--p-${id}-${role}`])),
+    roles: Object.fromEntries(roles.split(' ').map(role => [role, tokenKey(`--p-${id}-${role}`)])),
     badgeText: id.startsWith('badge-') && roles.includes('text'),
   }))];
   return { tokens, parts };

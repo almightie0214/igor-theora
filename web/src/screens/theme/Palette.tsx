@@ -28,10 +28,13 @@ function sourceText(key: string, edit: ThemeEdit, declared: Variables) {
 }
 function paletteInfo(key: string, part: Part, edit: ThemeEdit, declared: Variables) {
   const { tokens, parts } = catalog(), shared = !key.startsWith('--p-');
-  const isLabel = key.endsWith('-label') || part.badgeText && key === part.roles.text;
+  // The palette follows the token: a shared-color jump may leave the part that opened it.
+  const owner = parts.find(item => Object.values(item.roles).includes(key)) ?? part;
+  const role = Object.keys(owner.roles).find(role => owner.roles[role] === key);
+  const isLabel = key.endsWith('-label') || !!role && owner.badgeText && role === 'text';
   const chosen = isLabel ? labelMode(key, edit.vars) : mode(key, edit.vars), source = partDefault(key, declared);
   const name = shared ? t('공통 색') + ' · ' + (tokens.find(token => token.key === key)?.name ?? sourceText(key, edit, declared))
-    : part.name + ' · ' + t(roleNames[Object.keys(part.roles).find(role => part.roles[role] === key)!]);
+    : owner.name + ' · ' + t(roleNames[role!]);
   let origin = '';
   if (chosen === 'auto') origin = shared ? sourceText(key, edit, declared)
     : source ? t("공통 색 '{0}'을 따름", sourceText(key, edit, declared)) : t('기본값 {0}', declared[key] ?? '');
