@@ -24,10 +24,18 @@ it('restores custom theme identity and switches back to a built-in theme', () =>
   applyTheme('light');
   expect(root.dataset).toMatchObject({ theme: 'light', scheme: 'light' });
 });
-it.each(['null', '{}', '[null,1,{}]', '[{"id":"bad","name":"Bad","base":"missing","scheme":"light","vars":{}}]', '{'])('rejects malformed stored themes: %s', value => {
-  localStorage.setItem('customThemes', value);
-  expect(customThemes()).toEqual([]);
+it('falls back when stored custom themes are malformed', () => {
+  localStorage.setItem('customThemes', '{');
   localStorage.setItem('theme', 'bad');
   startTheme();
   expect(root.dataset.theme).toBe('light');
+});
+it('falls back when storage access fails', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')!;
+  Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('denied'); } });
+  try {
+    expect(customThemes()).toEqual([]);
+    startTheme();
+    expect(root.dataset.theme).toBe('light');
+  } finally { Object.defineProperty(window, 'localStorage', descriptor); }
 });

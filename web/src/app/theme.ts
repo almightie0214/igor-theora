@@ -1,8 +1,10 @@
 import { t } from './language';
+import { parseCustomThemes } from '../screens/theme/calc/custom';
+import type { CustomTheme } from '../screens/theme/calc/custom';
+export type { CustomTheme } from '../screens/theme/calc/custom';
 
 type Scheme = 'light' | 'dark';
 type BuiltInTheme = { id: string; label: () => string; scheme: Scheme };
-export type CustomTheme = { id: string; name: string; base: string; scheme: Scheme; vars: Record<string, string> };
 
 export const builtInThemes: readonly BuiltInTheme[] = [
   { id: 'light', label: () => t('기본 라이트'), scheme: 'light' },
@@ -40,24 +42,8 @@ function stored(key: string): string | null {
   catch { return null; }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isCustomTheme(value: unknown): value is CustomTheme {
-  if (!isRecord(value)) return false;
-  const { id, name, base, scheme, vars } = value;
-  return typeof id === 'string' && typeof name === 'string'
-    && builtInThemes.some(theme => theme.id === base)
-    && (scheme === 'light' || scheme === 'dark') && isRecord(vars)
-    && Object.values(vars).every(item => typeof item === 'string');
-}
-
 export function customThemes(): CustomTheme[] {
-  try {
-    const list: unknown = JSON.parse(stored('customThemes') ?? '[]');
-    return Array.isArray(list) ? list.filter(isCustomTheme) : [];
-  } catch { return []; }
+  return parseCustomThemes(stored('customThemes'), builtInThemes.map(theme => theme.id));
 }
 
 const colorFunctions = new Set(['var', 'color-mix', 'color', 'rgb', 'rgba', 'hsl', 'hsla']);
