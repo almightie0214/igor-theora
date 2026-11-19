@@ -50,8 +50,19 @@ it('reselects the current model by click and Enter once each, not on candidate u
   await user.click(screen.getByRole('searchbox'));
   await user.keyboard('{Home}{ArrowDown}{Enter}');
   expect(picks).toEqual([{ provider: 'codex', model: 'Beta' }, { provider: 'codex', model: 'Beta' }]);
-  rerender(<ModelListPanel groups={groups.map(group => ({ ...group, options: [...group.options] }))} onSelect={onSelect} pc />);
+  const latestPicks: unknown[] = [];
+  const latestOnSelect = (value: unknown) => latestPicks.push(value);
+  rerender(<ModelListPanel groups={groups} onSelect={latestOnSelect} />);
+  expect(latestPicks).toEqual([]);
+  await user.click(screen.getByRole('option', { name: 'codex / Beta' }));
+  expect(latestPicks).toEqual([{ provider: 'codex', model: 'Beta' }]);
   expect(picks).toHaveLength(2);
+  await user.click(screen.getByRole('searchbox'));
+  await user.keyboard('{Home}{ArrowDown}{Enter}');
+  expect(latestPicks).toEqual([{ provider: 'codex', model: 'Beta' }, { provider: 'codex', model: 'Beta' }]);
+  expect(picks).toHaveLength(2);
+  rerender(<ModelListPanel groups={groups.map(group => ({ ...group, options: [...group.options] }))} onSelect={latestOnSelect} pc />);
+  expect(latestPicks).toHaveLength(2);
 });
 
 it('filters case-insensitively by model or provider, preserves search on updates, and exposes zero results', async () => {

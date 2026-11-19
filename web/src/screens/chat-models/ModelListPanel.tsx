@@ -44,13 +44,13 @@ export function ModelListPanel({ groups, onSelect, onEscape, inputRef, autoFocus
         <Input className="control-input" placeholder={t('모델 검색')} ref={inputRef} autoFocus={autoFocus} />
       </SearchField>
       <span id={countId} className="chat-model-count" role="status">{t('{0}개', count)}</span>
-      <ListBox className="chat-model-results" aria-label={t('모델')} items={groups}
+      <ListBox className="chat-model-results" aria-label={t('모델')} items={groups} dependencies={[onSelect]}
         selectionMode="single" selectionBehavior="toggle"
         selectedKeys={options.filter(option => option.selected).map(option => option.value)}
         renderEmptyState={() => <p className="chat-model-empty">{t('일치하는 모델 없음')}</p>}>
         {group => <ListBoxSection id={group.provider} className="chat-model-section">
           <Header className="chat-model-provider">{group.name}</Header>
-          <Collection items={group.options}>
+          <Collection items={group.options} dependencies={[onSelect]}>
             {option => <ListBoxItem id={option.value} textValue={option.label} aria-label={option.label}
               className="chat-model-option"
               onPress={() => onSelect({ provider: option.provider, model: option.model })}>
