@@ -1,5 +1,37 @@
 import { expect, test } from './test';
 
+test.describe('touch settings input', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('raw number and time fields keep editing through touch zoom and viewport changes', async ({ page }) => {
+    const zoom = await page.context().newCDPSession(page);
+    const fields = [
+      ['/settings/execution', '최대 병렬작업 허용 설정값', '17'],
+      ['/settings/execution', '대화 캐시 유지 시간', '61'],
+      ['/settings/accounts', '월 상한 (USD)', '-1'],
+      ['/settings/notify', '시각', ''],
+    ];
+    for (const [path, label, value] of fields) {
+      await page.goto(path);
+      const field = page.getByLabel(label, { exact: true });
+      await field.tap();
+      await expect(field).toBeFocused();
+      await field.fill(value);
+      await zoom.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(value);
+      await zoom.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+      await page.setViewportSize({ width: 780, height: 600 });
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(value);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(value);
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+    }
+    await zoom.detach();
+  });
+});
+
 test('settings execution validates and autosaves through the fixture API', async ({ page }) => {
   await page.goto('/settings/execution');
   const parallel = page.getByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });

@@ -14,7 +14,7 @@ export function SaveState({ id }: { id: string }) {
   if (entry.phase === 'pending' || entry.phase === 'saving') return <span role="status" aria-label={t('저장 중')} title={t('저장 중')} className="settings-saving"><Icon name="spinner" className="control-spin" /></span>;
   return entry.error ? <p role="alert" id={`${id}-error`} className="settings-error">{entry.error}
     {entry.phase === 'conflict'
-      ? <SmallLabelButton onPress={() => { void controller.reloadConflict(); }}>{t('새로고침')}</SmallLabelButton>
+      ? <SmallLabelButton onPress={() => { void controller.reloadConflict(id); }}>{t('새로고침')}</SmallLabelButton>
       : entry.phase === 'error' && <SmallLabelButton onPress={() => controller.retry(id)}>{t('다시 시도')}</SmallLabelButton>}
   </p> : null;
 }
@@ -27,7 +27,7 @@ export function RawField({ id, label, value, onChange, type = 'text', error, des
   type?: 'text' | 'number' | 'time'; error?: string; description?: string; saveId?: string;
 }) {
   const feedback = useFieldFeedback(saveId);
-  return <TextField {...feedback} id={id} className="control-field" isInvalid={!!error || feedback.isInvalid}>
+  return <TextField {...feedback} id={id} className="control-field" data-size="normal" isInvalid={!!error || feedback.isInvalid}>
     <Label className="control-label">{label}</Label>
     <Input type={type} value={value} onChange={event => onChange(event.currentTarget.value)}
       aria-invalid={!!error || feedback.isInvalid} aria-describedby={error ? `${id}-error` : feedback['aria-describedby']} className="control-input" />

@@ -68,6 +68,22 @@ it.each(['judge', 'retrieval'] as const)('keeps newer %s form edits through an o
   expect(field.value).toBe('newer');
 });
 
+it.each(['judge', 'retrieval'] as const)('keeps newer %s edits when the older save conflicts', async kind => {
+  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  await screen.findByText('판정을 쓰지 않는 기능');
+  await choose(kind === 'judge' ? '판정 방식' : '검색 방식', kind === 'judge' ? '로컬 서버' : 'embedding');
+  const field = box(kind).getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  change(field, 'first');
+  const held = deferred<Response>(); f.state.post = held.promise;
+  await user.click(box(kind).getAllByRole('button', { name: '저장' })[0]);
+  await waitFor(() => expect(f.calls.some(call => call.method === 'POST')).toBe(true));
+  change(field, 'newer');
+  await act(async () => held.resolve(Response.json({ error: 'external edit' }, { status: 409 })));
+  expect(field.value).toBe('newer');
+  expect(box(kind).getByRole('button', { name: '새로고침' })).toBeTruthy();
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1);
+});
+
 it('filters chat judge models to connected non-CLI accounts and listed models', async () => {
   const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
@@ -126,6 +142,52 @@ it('confirms cap increases and unlimited costs but not decreases, and rejects in
   change(cap, '4');
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2), { timeout: 2500 });
   expect(screen.queryByRole('dialog', { name: '월 상한 변경' })).toBeNull();
+});
+
+it.each([2, 0])('confirms queued cap %s against the preceding completed decrease', async next => {
+  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' });
+  const held = deferred<Response>(); f.state.post = held.promise;
+  change(cap, '1');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1), { timeout: 2500 });
+  change(cap, String(next));
+  f.state.post = null;
+  f.state.data = { ...f.state.data, revision: 'r1', judge: { ...f.state.data.judge, monthly_usd_cap: 1 } };
+  await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', judge: f.state.data.judge })));
+  const dialog = await screen.findByRole('dialog', { name: '월 상한 변경' }, { timeout: 2500 });
+  expect(dialog.textContent).toContain('$1');
+  expect(dialog.textContent).toContain(next === 0 ? '무제한' : '$2');
+  expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1);
+  await user.click(within(dialog).getByRole('button', { name: '월 상한 변경' }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/judge/cap')[1].body).toMatchObject({ monthly_usd_cap: next, revision: 'r1' });
+});
+
+it('recovers only the conflicted field and retains keys and unrelated forms even when recovery fails', async () => {
+  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  const key = await screen.findByLabelText('Google API 키') as HTMLInputElement;
+  change(key, 'keep-secret');
+  await choose('검색 방식', 'embedding');
+  const model = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  change(model, 'keep-model');
+  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+  const time = await screen.findByLabelText('시각') as HTMLInputElement;
+  f.state.status = 409; change(time, '04:15');
+  await box('retro').findByText('save refused', {}, { timeout: 2500 });
+  f.state.status = 200; f.state.read = Promise.resolve(Response.json({ error: 'recovery failed' }, { status: 500 }));
+  await user.click(box('retro').getByRole('button', { name: '새로고침' }));
+  await screen.findByText(/recovery failed/);
+  expect(time.value).toBe('04:15');
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  expect(screen.getByLabelText('Google API 키')).toBe(key); expect(key.value).toBe('keep-secret');
+  expect(model.value).toBe('keep-model');
+  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+  f.state.read = null; f.state.data.revision = 'r9';
+  await user.click(box('retro').getByRole('button', { name: '새로고침' }));
+  await waitFor(() => expect(time.value).toBe('03:00'));
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  expect(key.value).toBe('keep-secret'); expect(model.value).toBe('keep-model');
+  expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
 });
 
 it('keeps explicit retrieval edits across tabs and saves only the selected provider fields', async () => {

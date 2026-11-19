@@ -16,15 +16,21 @@ export function SettingsProvider({ children, needsServer, tab }: { children: Rea
   const project = useDataSelector(state => state.currentProject);
   const visible = useDataSelector(state => state.visible);
   const revision = usePanelRevision(project, tab === 'notify' ? ['login', 'runs'] : ['login']);
+  const observed = useRef(revision);
   useEffect(() => {
     const remove = register({ settle: controller.flush, dirty: controller.dirty });
     return () => { remove(); void controller.flush(); };
   }, [register, controller]);
   useEffect(() => {
-    controller.setVisible(visible);
+    controller.setVisible(visible && needsServer);
     if (visible && needsServer) void controller.refresh(false, !controller.savedData());
     return () => controller.setVisible(false);
-  }, [controller, visible, needsServer, revision]);
+  }, [controller, visible, needsServer]);
+  useEffect(() => {
+    if (observed.current === revision) return;
+    observed.current = revision;
+    controller.invalidate();
+  }, [controller, revision]);
   return <SettingsContext value={{ controller, snapshot }}>{children}</SettingsContext>;
 }
 

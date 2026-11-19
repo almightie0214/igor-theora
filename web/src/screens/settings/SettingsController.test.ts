@@ -82,16 +82,23 @@ it('withholds stale GET results that began before an edit and refreshes a mismat
   f.state.revision = 'r2'; await c.flush(); await c.refresh();
   expect(c.getSnapshot().data?.revision).toBe('r2');
 });
-it('resets all config drafts and invalidates pending writes on conflict, including failed reload', async () => {
+it('keeps unrelated drafts and failed recovery input while stopping stale queued config writes', async () => {
   const f = fixture(), c = f.controller;
-  await c.refresh(); c.edit('explicit', { model: 'm1' });
+  await c.refresh(); c.edit('explicit', { model: 'm1' }); c.edit('key:google', 'secret');
   f.state.status = 409;
   f.state.heldGet = Promise.resolve(Response.json({ error: 'read failure' }, { status: 500 }));
   c.schedule('cache', cache(14)); c.schedule('other', cache(15)); await c.flush();
   expect(f.posts).toHaveLength(1);
-  expect(c.getSnapshot().conflict).toBe(1);
+  expect(c.getSnapshot().conflict).toBe(0);
   expect(c.getSnapshot().error).toBe('read failure');
-  expect(c.getSnapshot().saves.size).toBe(0); expect(c.getSnapshot().forms.size).toBe(0);
+  expect(c.getSnapshot().saves.size).toBe(2); expect(c.getSnapshot().forms.size).toBe(2);
+  expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(15);
+  f.state.heldGet = null; f.state.revision = 'r9';
+  await c.reloadConflict('cache');
+  expect(c.getSnapshot().saves.has('cache')).toBe(false);
+  expect(c.getSnapshot().saves.get('other')?.phase).toBe('conflict');
+  expect(c.form('explicit')?.value).toEqual({ model: 'm1' });
+  expect(c.form('key:google')?.value).toBe('secret');
 });
 it('does not send or refresh while dragging and keeps cancelled confirmation unsaved', async () => {
   const f = fixture(), c = f.controller;

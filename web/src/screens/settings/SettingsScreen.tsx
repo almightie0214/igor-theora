@@ -55,7 +55,7 @@ function Panel({ sections, tab }: { sections: readonly SettingsSection[]; tab: S
     if (node) node.toggleAttribute('data-repeat-heading', node.querySelector('h2')?.textContent === settingsMenus.find(([id]) => id === tab)?.[1]());
   }, [snapshot.data, sections, tab]);
   return <div ref={ref}>{sections.map(section => snapshot.data || section.needsServerSettings === false
-    ? <section.Component key={`${section.id}:${section.needsServerSettings === false ? 0 : snapshot.conflict}`} /> : null)}</div>;
+    ? <section.Component key={section.id} /> : null)}</div>;
 }
 function SettingsBody({ tab, sections }: { tab: SettingsTab; sections: readonly SettingsSection[] }) {
   const { controller, snapshot } = useSettings();

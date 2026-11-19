@@ -9,7 +9,7 @@ export class SettingsController {
   async track<T>(work: Promise<T>): Promise<T> {
     this.external.add(work);
     try { const result = await work; this.writeSerial++; return result; }
-    finally { this.external.delete(work); }
+    finally { this.external.delete(work); this.consumeRefresh(); }
   }
   private saves = new Map<string, SaveEntry>();
   private forms = new Map<string, FormDraft>();
@@ -23,6 +23,8 @@ export class SettingsController {
   setVisible(visible: boolean) { this.visible = visible; }
   private writeSerial = 0;
   private refreshDeferred = false;
+  private refreshRequest?: Promise<void>;
+  invalidate() { this.refreshDeferred = true; this.consumeRefresh(); }
   private paused = false;
   private state: SettingsSnapshot = { data: null, loading: false, error: '', conflict: 0, saves: this.saves, forms: this.forms };
 
@@ -38,12 +40,17 @@ export class SettingsController {
     this.state = { ...this.state, ...patch, data, saves: new Map(this.saves), forms: new Map(this.forms) };
     this.listeners.forEach(listener => listener());
   }
-  async refresh(force = false, profiles = false) {
-    if (!this.visible || !force && (this.active || this.queue.size || this.paused)) {
+  refresh(force = false, profiles = false): Promise<void> {
+    if (!this.visible || !force && (this.active || this.external.size || this.queue.size || this.paused)) {
       this.refreshDeferred = true;
-      return;
+      return Promise.resolve();
     }
+    if (this.refreshRequest) return this.refreshRequest;
     this.refreshDeferred = false;
+    this.refreshRequest = this.fetchSettings(profiles);
+    return this.refreshRequest;
+  }
+  private async fetchSettings(profiles: boolean) {
     const serial = ++this.readSerial;
     const read = this.readSettings(profiles ? '/api/settings?profiles=1' : '/api/settings');
     this.emit({ loading: true });
@@ -57,6 +64,7 @@ export class SettingsController {
       if (serial === this.readSerial) this.emit({ error: message(error) });
     } finally {
       if (serial === this.readSerial) this.emit({ loading: false });
+      this.refreshRequest = undefined;
       this.consumeRefresh();
     }
   }
@@ -69,7 +77,7 @@ export class SettingsController {
     return read;
   }
   private consumeRefresh() {
-    if (!this.refreshDeferred || !this.visible || this.active || this.queue.size || this.paused) return;
+    if (!this.refreshDeferred || !this.visible || this.active || this.external.size || this.queue.size || this.paused || this.refreshRequest) return;
     this.refreshDeferred = false;
     void this.refresh();
   }
@@ -146,6 +154,7 @@ export class SettingsController {
     }
   }
   private async send(id: string, entry: SaveEntry) {
+    const sentForm = this.forms.get(id);
     try {
       if (entry.confirm) {
         const accepted = await entry.confirm();
@@ -158,12 +167,19 @@ export class SettingsController {
       this.accept(id, entry, result);
     } catch (error) {
       const conflict = (error as { status?: number }).status === 409;
-      if (conflict && !['/settings/retro', '/judge/enabled'].includes(entry.path)) { await this.reloadConflict(); return; }
+      if (conflict) {
+        if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = message(error); }
+        this.blockRevisionQueue(message(error));
+        if (this.saves.get(id) === entry && this.forms.get(id) === sentForm
+          && !['/settings/retro', '/judge/enabled'].includes(entry.path)) await this.reloadConflict(id);
+        return;
+      }
       if (this.saves.get(id) !== entry) return;
-      entry.phase = conflict ? 'conflict' : 'error'; entry.error = message(error); this.emit();
+      entry.phase = 'error'; entry.error = message(error); this.emit();
     }
   }
   private accept(id: string, entry: SaveEntry, result: Record<string, unknown>) {
+    this.writeSerial++;
     const before = result.previous_revision, after = result.revision;
     if (typeof before === 'string' && typeof after === 'string') this.linkRevision(before, after, entry);
     if (this.raw) this.raw = entry.apply?.(this.raw, entry.payload) ?? this.raw;
@@ -185,11 +201,33 @@ export class SettingsController {
     if (this.raw?.revision === before) this.raw = { ...this.raw, revision: after };
     this.emit();
   }
-  async reloadConflict() {
-    this.clearTimer(); this.queue.clear(); this.saves.clear(); this.forms.clear();
-    this.writeSerial++; this.refreshDeferred = false;
-    this.emit({ conflict: this.state.conflict + 1 });
-    await this.refresh(true);
+  private blockRevisionQueue(error: string) {
+    for (const [id, entry] of this.saves) {
+      if (!entry.revision) continue;
+      this.queue.delete(id);
+      if (entry.phase !== 'invalid') { entry.phase = 'conflict'; entry.error = error; }
+    }
+    if (!this.queue.size) this.clearTimer();
+    this.emit();
+  }
+  /** A field recovery discards only that field, and only after a successful read. */
+  async reloadConflict(id: string) {
+    if (!this.visible) return false;
+    const entry = this.saves.get(id), draft = this.forms.get(id);
+    const serial = ++this.readSerial;
+    this.emit({ loading: true });
+    try {
+      const read = this.readSettings('/api/settings'), data = await read.promise;
+      if (serial !== this.readSerial || read.writes !== this.writeSerial) return false;
+      if (this.saves.get(id) !== entry || this.forms.get(id) !== draft) return false;
+      this.raw = data;
+      this.queue.delete(id); this.saves.delete(id); this.forms.delete(id);
+      this.emit({ error: '', checkedAt: new Date().toISOString(), conflict: this.state.conflict + 1 });
+      return true;
+    } catch (failure) {
+      if (serial === this.readSerial) this.emit({ error: message(failure) });
+      return false;
+    } finally { if (serial === this.readSerial) this.emit({ loading: false }); }
   }
 }
 export function message(error: unknown) { return error instanceof Error ? error.message : String(error); }

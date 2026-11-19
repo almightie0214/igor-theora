@@ -7,7 +7,6 @@ import { RawField, SaveState } from './fields';
 
 export function JudgeCap() {
   const { controller, snapshot } = useSettings();
-  const prior = controller.savedData()?.judge?.monthly_usd_cap ?? 5;
   const raw = String(snapshot.data?.judge?.monthly_usd_cap ?? 5);
   const [prompt, setPrompt] = useState<{ before: number; next: number } | null>(null);
   const resolve = useRef<((yes: boolean) => void) | null>(null);
@@ -18,9 +17,13 @@ export function JudgeCap() {
     const error = !value.trim() || !Number.isFinite(next) || next < 0 ? t('월 상한은 0 이상의 유한한 금액이어야 합니다.') : '';
     controller.schedule('judge-cap', { path: '/judge/cap', revision: true, payload: { monthly_usd_cap: error ? value : next },
       apply: (data, payload) => ({ ...data, judge: { ...data.judge, monthly_usd_cap: payload.monthly_usd_cap as number } }),
-      confirm: prior > 0 && (next === 0 || next > prior) ? () => new Promise<boolean>(done => {
-        resolve.current = done; setPrompt({ before: prior, next });
-      }) : undefined,
+      confirm: async () => {
+        const prior = controller.savedData()?.judge?.monthly_usd_cap ?? 5;
+        if (!(prior > 0 && (next === 0 || next > prior))) return true;
+        return new Promise<boolean>(done => {
+          resolve.current = done; setPrompt({ before: prior, next });
+        });
+      },
     }, error);
   };
   const error = snapshot.saves.get('judge-cap')?.error;

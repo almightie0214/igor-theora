@@ -51,6 +51,7 @@ it('defers a successful hidden key follow-up until visibility resynchronization'
   f.state.post = held.promise;
   await perform('/judge/key');
   act(() => f.store.setVisible(false));
+  for (let i = 0; i < 3; i++) act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   f.state.data.judge = { ...f.state.data.judge, google_key: true };
   await act(async () => held.resolve(Response.json({})));
   expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(0);
@@ -58,6 +59,91 @@ it('defers a successful hidden key follow-up until visibility resynchronization'
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
 });
+it.each(endpoints)('%s coalesces a pre-response signal with its one direct status read', async path => {
+  const f = await ready(path), post = deferred<Response>(), read = deferred<Response>();
+  f.state.post = post.promise; f.state.read = read.promise;
+  await perform(path);
+  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1), { timeout: 2500 });
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(0);
+  f.state.post = null;
+  await act(async () => post.resolve(Response.json({})));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
+  await act(async () => read.resolve(Response.json(f.state.data)));
+  expect(f.calls).toHaveLength(2);
+});
+it.each(endpoints)('%s retains a late signal after its direct status read has completed', async path => {
+  const f = await ready(path), read = deferred<Response>(); f.state.read = read.promise;
+  await perform(path);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1), { timeout: 2500 });
+  await act(async () => read.resolve(Response.json(f.state.data)));
+  f.state.read = null;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2));
+  expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
+  expect(f.calls).toHaveLength(3); // Two direct requests, then one independent SSE read.
+});
+it.each(endpoints)('%s does not lose an independent signal deferred during a failed write', async path => {
+  const f = await ready(path), post = deferred<Response>(); f.state.post = post.promise;
+  await perform(path);
+  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1), { timeout: 2500 });
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(0);
+  f.state.post = null;
+  await act(async () => post.resolve(Response.json({ error: 'save refused' }, { status: 400 })));
+  await screen.findByText('save refused');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
+  expect(f.calls).toHaveLength(2);
+});
+it('observes an external key change after a successful write that emitted no signal', async () => {
+  const f = await ready('/judge/delete'), read = deferred<Response>();
+  f.state.read = read.promise;
+  // The key already exists and this successful write emits no login signal.
+  await perform('/judge/key');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
+  await act(async () => read.resolve(Response.json(f.state.data)));
+  expect(f.calls).toHaveLength(2);
+  f.state.read = null;
+  f.state.data.judge = { ...f.state.data.judge, google_key: false };
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await googleArea().findByText(/키 없음/);
+  expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2);
+  expect(f.calls).toHaveLength(3); // No guessed self-signal suppression.
+});
+it('merges signal bursts during a settings read into at most one subsequent read', async () => {
+  const f = await ready('/judge/key'), first = deferred<Response>(), trailing = deferred<Response>();
+  f.state.read = first.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(f.calls).toHaveLength(1));
+  for (let i = 0; i < 6; i++) act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect(f.calls).toHaveLength(1);
+  f.state.read = trailing.promise;
+  await act(async () => first.resolve(Response.json(f.state.data)));
+  await waitFor(() => expect(f.calls).toHaveLength(2));
+  await act(async () => trailing.resolve(Response.json(f.state.data)));
+  expect(f.calls).toHaveLength(2);
+});
+it.each(['/judge/settings', '/judge/cap'])('%s adds no direct follow-up read and keeps a delayed signal', async path => {
+  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  await screen.findByRole('heading', { name: '판정' });
+  if (path === '/judge/settings') {
+    await user.click(screen.getByRole('button', { name: /판정 방식/ }));
+    await user.click(await screen.findByRole('option', { name: '로컬 서버' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '서버 주소' }), { target: { value: 'http://localhost:8000' } });
+  }
+  f.calls.length = 0;
+  if (path === '/judge/cap') fireEvent.change(screen.getByRole('spinbutton', { name: '월 상한 (USD)' }), { target: { value: '4' } });
+  else await user.click(within(document.getElementById('judge')!).getAllByRole('button', { name: '저장' })[0]);
+  await waitFor(() => expect(f.calls).toHaveLength(1), { timeout: 2500 });
+  expect(f.calls[0].path).toBe(path);
+  await act(async () => {});
+  expect(f.calls).toHaveLength(1);
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
+  expect(f.calls).toHaveLength(2);
+});
+
 it('reports retro acknowledgement separately and waits for settings observation before showing running', async () => {
   const f = await ready('/retro/run'), held = deferred<Response>();
   f.state.read = held.promise;
