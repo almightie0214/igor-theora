@@ -14,6 +14,8 @@
 
 React Aria Popover가 배치·충돌·바깥 누름·blur를, Autocomplete가 검색·활성 후보를 소유한다. PC의 설정/오른쪽 목록은 하나의 overlay 안에 두 개의 독립된 모양 표면으로 배치한다. 목록을 감추거나 모드를 바꾸어도 검색·결과의 DOM은 이동하지 않는다. 열림·검색·닫기는 쓰기를 만들지 않는다.
 
+모드 commit 직전 `ModelReading`이 sticky provider 머리 아래에서 읽던 모델 option과 실제 읽기 영역에 대한 상대 위치를 잡는다. 터치의 전체 패널 스크롤과 정밀 포인터의 결과 스크롤 사이를 전환한 뒤 새 소유자에 그 항목을 인계한다. 같은 DOM의 `scrollTop` 값만 남기는 방식은 쓰지 않는다. 설정 블록은 공용 `LayoutFocus`로 능력/표현 변경 전 포커스를 잡고, 같은 제어가 남으면 그대로 두며 추론 표현이 교체되면 새 제어로, 제거되면 모델명 또는 검색으로 인계한다. 이미 바깥에 있는 포커스는 가로채지 않는다.
+
 공용 `SurfacePopover`는 실제 요소의 ref를 제공하지 않으므로 같은 React Aria Popover와 공용 `surface-popover` skin을 직접 사용한다. 이 요소와 내부 툴팁만 native manual popover top layer로 올린다. native light-dismiss·script toggle을 별도 실행하지 않는다. Fast도 공용 IconToggle의 tooltip ref가 없어 같은 control skin·Lucide·React Aria ToggleButton으로 조립했다. Esc는 목록을 먼저, 설정은 툴팁보다 먼저 처리한다.
 
 ## 옛 정본 대응표
@@ -24,8 +26,8 @@ React Aria Popover가 배치·충돌·바깥 누름·blur를, Autocomplete가 �
 | `setRoomModel`, `saveModel`, 초기값/실패/출처/직렬 쓰기 | 선행 `useChatModelState.ts`와 동명 테스트. 이번 `ChatModelPicker.test.tsx`는 조작 → state → 정확한 `/design/model?project=…` 본문 → 성공/실패 표시를 연결한다 |
 | `paintEffort`, 강도/Fast 조작 | 선행 `EffortSlider`, `effortDisplay` 및 해당 테스트. picker 통합 검사는 저장 중·성공 후 포커스와 열림 유지, 재선택 복구를 확인한다 |
 | `paintModelList`, `markModelOption`, 검색·IME·키보드·접근 이름 | 선행 `ModelListPanel` 및 해당 테스트. 이번 통합 검사는 모드/SSE/viewport·저장 중 query·활성 후보·스크롤·작성 DOM 보존을 확인한다 |
-| `modelMenu`, `modelSide`, `syncModelMode`, `bindModels`의 표면·복귀 | `ChatModelPicker`, `PickerSurface`. PC 두 표면 / 좁은 정밀 포인터 단일 표면 / 터치 붙은 패널, 목록/설정 Esc·바깥 포커스·textarea 복귀·숨김/재노출을 통합 검사한다 |
-| 키보드 높이, 내비 여백, 붙은 패널 정리 | `useModelKeyboard`, `useModelDock`. 설치된 Chromium의 격리된 임시 작성부로 native top layer와 세 입력 모드도 확인한다(검사 실행 기록 참조). 실제 휴대폰 OS 키보드는 운영 관찰이다 |
+| `modelMenu`, `modelSide`, `syncModelMode`, `bindModels`의 표면·복귀 | `ChatModelPicker`, `PickerSurface`, `ModelReading` 및 공용 `LayoutFocus`. PC 두 표면 / 좁은 정밀 포인터 단일 표면 / 터치 붙은 패널, 목록/설정 Esc·바깥 포커스·textarea 복귀·숨김/재노출·능력 갱신의 제어 교체/제거를 통합 검사한다 |
+| 키보드 높이, 내비 여백, 붙은 패널 정리 | `useModelKeyboard`, `useModelDock`. 설치된 Chromium의 격리된 임시 작성부로 native top layer와 세 입력 모드도 확인한다(검사 실행 기록 참조). `surface.browser.test.ts`는 실제 Chromium과 넘치는 80개 항목으로 양방향 소유권 전환의 읽던 항목/상대 위치, 능력 실패의 추론·Fast 포커스 인계를 검사한다. 실패 trace·스크린샷·콘솔은 `web/test-results/chat-models`에 남는다. 실제 휴대폰 OS 키보드는 운영 관찰이다 |
 | 컨텍스트 값·출처·게이지 접근 경로 | 선행 `contextDisplay`, 이번 `ContextDisplay`, `ChatContextGauge` 및 접근/전송 분리 테스트 |
 | `resizeText`·전송/편집·카드 답의 모델 snapshot | `web-chat-compose`가 이어받는다. 이 부품은 현재 선택·dirty·waitForWrites만 제공한다 |
 

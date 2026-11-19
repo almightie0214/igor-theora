@@ -74,7 +74,7 @@ export function EffortSlider({ display, value, onCommit, pc = false, modelTrigge
   return <div className="chat-effort" data-pc={pc || undefined}>
     {pc && <strong className="chat-effort-name">{current}</strong>}
     {modelTrigger}
-    <EffortInput {...rangeProps} disabled={disabled} current={current} />
+    <div data-layout-focus="effort"><EffortInput {...rangeProps} disabled={disabled} current={current} /></div>
     <small id={description} className="chat-effort-description">{details}</small>
   </div>;
 }

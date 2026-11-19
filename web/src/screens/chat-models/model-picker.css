@@ -47,7 +47,7 @@
   max-height: calc(var(--view-height, 100dvh) - var(--safe-top, 0px) - 16px);
   background: transparent; box-shadow: none; padding: 0; overflow: visible; pointer-events: none;
 }
-.chat-model-surface[data-pc] > :is(.chat-model-settings,.chat-model-list-surface) {
+.chat-model-surface[data-pc] :is(.chat-model-settings,.chat-model-list-surface) {
   box-sizing: border-box; max-height: 100%; min-height: 0; pointer-events: auto;
   background: var(--p-popover-bg); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-pop);
 }

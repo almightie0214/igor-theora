@@ -186,7 +186,80 @@ it('목록 Esc는 모델명, 설정 Esc는 입력부 버튼으로 돌아가고 �
   expect(requests).toHaveLength(0);
 });
 
-it('SSE·모드·viewport 갱신은 검색·활성 후보·스크롤·작성 DOM과 선택 범위를 보존한다', async () => {
+function capabilitySettings(levels: readonly string[], failure?: 'status' | 'lookup'): ModelSettings {
+  return { ...settings, models: {
+    codex: [{ ...settings.models.codex![1], reasoning_efforts: levels, capability_lookup_failed: failure === 'lookup' }],
+    status: failure === 'status' ? { codex: { ok: false } } : undefined,
+  } };
+}
+
+it.each([
+  { control: '추론', failure: 'status' as const },
+  { control: 'Fast', failure: 'lookup' as const },
+])('능력 $failure 갱신은 포커스된 $control 제거 뒤 보이는 모델명/검색으로 인계한다', async ({ control, failure }) => {
+  const user = userEvent.setup();
+  const { rerender, tree, input, requests } = setup();
+  await user.click(trigger());
+  const focused = control === '추론' ? screen.getByRole('slider') : screen.getByRole('button', { name: 'Fast: 추가 사용량이 생길 수 있습니다.' });
+  act(() => focused.focus());
+  rerender(tree({ ...input, settings: capabilitySettings([], failure) }));
+  expect(focused.isConnected).toBe(false);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Beta' }));
+  expect(screen.getByRole('dialog', { name: '모델 선택' })).toBeTruthy();
+  expect(requests).toHaveLength(0);
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(trigger());
+});
+
+it('비PC 능력 갱신은 검색으로 인계하고 이미 바깥으로 이동한 포커스를 가로채지 않는다', async () => {
+  await mode(550);
+  const user = userEvent.setup();
+  const { rerender, tree, input, requests } = setup();
+  const search = await openList(user, false);
+  act(() => screen.getByRole('slider').focus());
+  rerender(tree({ ...input, settings: capabilitySettings([], 'lookup') }));
+  expect(document.activeElement).toBe(search);
+  const outside = screen.getByRole('button', { name: '바깥' });
+  act(() => outside.focus());
+  rerender(tree({ ...input, settings: capabilitySettings(['low']) }));
+  expect(document.activeElement).toBe(outside);
+  expect(requests).toHaveLength(0);
+});
+
+it.each([
+  { before: ['low', 'high'], after: ['low', 'medium', 'high'], replaced: true },
+  { before: ['low', 'medium', 'high'], after: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], replaced: true },
+  { before: ['low', 'medium', 'high'], after: ['low', 'medium', 'high', 'max'], replaced: false },
+])('추론 표현 교체 $before → $after 뒤 키 조작을 현재 제어에서 이어간다', async ({ before, after, replaced }) => {
+  const user = userEvent.setup();
+  const { rerender, tree, input, requests, reply } = setup({ settings: capabilitySettings(before) });
+  await user.click(trigger());
+  const previous = screen.getByRole('slider');
+  expect(document.activeElement).toBe(previous);
+  rerender(tree({ ...input, settings: capabilitySettings(after) }));
+  const current = screen.getByRole('slider');
+  expect(current === previous).toBe(!replaced);
+  expect(document.activeElement).toBe(current);
+  expect(requests).toHaveLength(0);
+  await user.keyboard('{ArrowLeft}');
+  await waitFor(() => expect(requests).toHaveLength(1));
+  expect(body(requests[0]).model.effort).toBe('medium');
+  await reply(0);
+  expect(document.activeElement).toBe(current);
+});
+
+it('슬라이더 → 한 단계 버튼 → 미지원 전이도 포커스를 인계하며 읽기 갱신은 저장하지 않는다', async () => {
+  const user = userEvent.setup();
+  const { rerender, tree, input, requests } = setup();
+  await user.click(trigger());
+  rerender(tree({ ...input, settings: capabilitySettings(['low']) }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '추론 강도 · low' }));
+  rerender(tree({ ...input, settings: capabilitySettings([]) }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Beta' }));
+  expect(requests).toHaveLength(0);
+});
+
+it('SSE·모드·viewport 갱신은 검색·활성 후보·작성 DOM과 선택 범위를 보존한다', async () => {
   const user = userEvent.setup();
   const { rerender, tree, input, requests, reply } = setup();
   const draft = screen.getByRole('textbox', { name: '작성' }) as HTMLTextAreaElement;
@@ -195,12 +268,11 @@ it('SSE·모드·viewport 갱신은 검색·활성 후보·스크롤·작성 DOM
   await user.type(search, 'codex');
   await user.keyboard('{End}');
   const active = candidate(search);
-  const list = screen.getByRole('listbox'); list.scrollTop = 86;
+  const list = screen.getByRole('listbox');
   await user.click(screen.getByRole('button', { name: 'Fast: 추가 사용량이 생길 수 있습니다.' }));
   await waitFor(() => expect(requests).toHaveLength(1));
   await reply(0);
   act(() => search.focus());
-  expect(list.scrollTop).toBe(86);
   rerender(tree({ ...input, settings: { ...settings, models: { codex: [...settings.models.codex!, { id: 'Delta' }] } } }));
   await mode(550);
   await mode(550, true);
@@ -211,7 +283,6 @@ it('SSE·모드·viewport 갱신은 검색·활성 후보·스크롤·작성 DOM
   expect(candidate(search)).toBe(active);
   expect(document.activeElement).toBe(search);
   expect(screen.getByRole('listbox')).toBe(list);
-  expect(list.scrollTop).toBe(86);
   expect(screen.getByRole('textbox', { name: '작성' })).toBe(draft);
   expect(draft.value).toBe('미전송 초안');
   expect([draft.selectionStart, draft.selectionEnd, draft.selectionDirection]).toEqual([1, 3, 'backward']);
