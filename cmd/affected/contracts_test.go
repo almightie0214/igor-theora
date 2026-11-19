@@ -5,6 +5,7 @@ import (
 	json "encoding/json"
 	errors "errors"
 	os "os"
+	path "path"
 	filepath "path/filepath"
 	strings "strings"
 	testing "testing"
@@ -19,6 +20,7 @@ func TestAffectedPackages(t *testing.T) {
 		{"AffectedAddsReverseImporters", checkAffectedAddsReverseImporters},
 		{"AffectedMapsDocsByTestMentions", checkAffectedMapsDocsByTestMentions},
 		{"AffectedFollowsConsolePackage", checkAffectedFollowsConsolePackage},
+		{"AffectedFindsWebTestsOutsideGoPackages", checkAffectedFindsWebTestsOutsideGoPackages},
 		{"AffectedWholeRepoTriggers", checkAffectedWholeRepoTriggers},
 		{"AffectedEmptyForUnmentionedDocs", checkAffectedEmptyForUnmentionedDocs},
 		{"AffectedFailures", checkAffectedFailures},
@@ -40,6 +42,12 @@ func packageRecords(root string) ([]byte, error) {
 		"parent": nil, "wrong": nil, "split": nil, "one": nil,
 		"cmd/theora": {"cmd/theora/console", "core/engine"}, "cmd/theora/console": nil,
 		"core/engine": nil, "core/policy": nil, "core/store": nil, "core/config": nil,
+		"cmd/theora/webcheck": nil, "rootimporter": {"."},
+	}
+	if _, err := os.Stat(filepath.Join(root, "root.go")); err == nil {
+		imports["."] = nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	consumer, err := os.ReadFile(filepath.Join(root, "consumer", "a.go"))
 	if err == nil {
@@ -59,9 +67,9 @@ func packageRecords(root string) ([]byte, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		pkg := listedPackage{Dir: full, ImportPath: "example.org/project/" + dir, Module: &struct{ Main bool }{true}}
+		pkg := listedPackage{Dir: full, ImportPath: path.Join("example.org/project", dir), Module: &struct{ Main bool }{true}}
 		for _, dep := range deps {
-			pkg.Imports = append(pkg.Imports, "example.org/project/"+dep)
+			pkg.Imports = append(pkg.Imports, path.Join("example.org/project", dep))
 		}
 		if err := json.NewEncoder(&output).Encode(pkg); err != nil {
 			return nil, err
@@ -172,6 +180,22 @@ func checkAffectedFollowsConsolePackage(t *testing.T) {
 	// A core change reaches the command through its import, never through the screen package.
 	assertSelection(t, root, "core/engine/a.go\n", "./cmd/theora\n./core/engine\n./core/policy\n")
 	assertSelection(t, root, "cmd/theora/console/screen.js\n", "./cmd/theora\n./cmd/theora/console\n")
+}
+
+func checkAffectedFindsWebTestsOutsideGoPackages(t *testing.T) {
+	root := newModule(t, map[string]string{
+		"root.go":                         "package project\n",
+		"rootimporter/a.go":               "package rootimporter\nimport _ \"example.org/project\"\n",
+		"cmd/theora/webcheck/web_test.go": "package webcheck\nvar path = \"web\"\n",
+		"cmd/theora/a.go":                 "package main\n",
+	})
+	// This nested module has no package in the root go list ./... result.
+	putFile(t, root, "web/go.mod", "module web\n\ngo 1.26\n")
+	putFile(t, root, "web/src/x.tsx", "export const value = 1;\n")
+	assertSelection(t, root, "web/src/x.tsx\n", "./.\n./cmd/theora/webcheck\n./rootimporter\n")
+	assertSelection(t, root, "cmd/theora/a.go\n", "./cmd/theora\n./core/policy\n")
+	assertSelection(t, root, "web/a.go\n", "./.\n./core/policy\n./rootimporter\n")
+	assertSelection(t, root, "web\n", "./.\n./rootimporter\n")
 }
 
 func checkAffectedWholeRepoTriggers(t *testing.T) {

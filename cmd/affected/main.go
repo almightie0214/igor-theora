@@ -35,15 +35,7 @@ func run(root string, input io.Reader, output io.Writer, list func(string) ([]by
 	}
 	selected := make(map[string]bool)
 	for _, changed := range paths {
-		if dir, ok := containingPackage(changed, packages); ok {
-			selected[dir] = true
-		} else {
-			for dir, mentions := range packages {
-				if mentionsPath(changed, mentions) {
-					selected[dir] = true
-				}
-			}
-		}
+		selectChangedPackages(changed, packages, selected)
 	}
 	addImporters(selected, reverse)
 	for _, changed := range paths {
@@ -84,6 +76,21 @@ func changedPaths(input io.Reader) ([]string, bool, error) {
 		}
 	}
 	return paths, whole, scanner.Err()
+}
+
+func selectChangedPackages(changed string, packages map[string][]map[string]bool, selected map[string]bool) {
+	if dir, ok := containingPackage(changed, packages); ok {
+		selected[dir] = true
+		// Root ownership of embedded assets must not hide explicit test readers.
+		if dir != "." || path.Dir(changed) == "." || strings.HasSuffix(changed, ".go") {
+			return
+		}
+	}
+	for dir, mentions := range packages {
+		if mentionsPath(changed, mentions) {
+			selected[dir] = true
+		}
+	}
 }
 
 func containingPackage(changed string, packages map[string][]map[string]bool) (string, bool) {

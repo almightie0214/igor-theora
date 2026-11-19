@@ -130,28 +130,9 @@ var languageConstantIDs = []string{
 
 func TestLanguageTables(t *testing.T) {
 	testHome(t)
-	ids := map[string]bool{}
-	root := filepath.Join("..", "..")
-	for _, dir := range []string{"core", "cmd/theora"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
-				return err
-			}
-			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-				return languageGoIDs(path, ids)
-			}
-			if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, "index.html") {
-				data, err := os.ReadFile(path)
-				if err != nil {
-					return err
-				}
-				languageScriptIDs(string(data), ids)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+	ids, err := languageSourceIDs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(ids) == 0 {
 		t.Fatal("no literal language calls found")
@@ -166,15 +147,88 @@ func TestLanguageTables(t *testing.T) {
 			continue
 		}
 		table := lang.Table(code)
-		for id := range ids {
-			if table[id] == "" {
-				t.Errorf("%s missing %q", code, id)
-			}
+		for _, id := range missingLanguageIDs(ids, table) {
+			t.Errorf("%s missing %q", code, id)
 		}
 		for id, text := range table {
 			if !reflect.DeepEqual(languageSlots(id), languageSlots(text)) {
 				t.Errorf("%s %q: placeholder mismatch in %q", code, id, text)
 			}
+		}
+	}
+}
+
+func missingLanguageIDs(ids map[string]bool, table map[string]string) []string {
+	var missing []string
+	for id := range ids {
+		if table[id] == "" {
+			missing = append(missing, id)
+		}
+	}
+	sort.Strings(missing)
+	return missing
+}
+
+func languageSourceIDs(root string) (map[string]bool, error) {
+	ids := map[string]bool{}
+	for _, dir := range []string{"core", "cmd/theora", "web/src"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			if dir != "web/src" && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				return languageGoIDs(path, ids)
+			}
+			script := strings.HasSuffix(path, ".js") || strings.HasSuffix(path, "index.html")
+			if dir == "web/src" {
+				script = filepath.Ext(path) == ".ts" || filepath.Ext(path) == ".tsx"
+			}
+			if script {
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				languageScriptIDs(string(data), ids)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+func TestWebLanguageSource(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"core", "cmd/theora", "web/src"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []struct{ path, source string }{
+		{"web/src/known.tsx", `export const label = <p>{t ('언어')}</p>;`},
+		{"web/src/labels.ts", `export const label = t('web fixture: missing TS');`},
+		{"web/src/screens/sample/route.tsx", "export const label = <p>{t(\n'web fixture: missing TSX'\n)}</p>;"},
+		{"web/e2e/outside.ts", `t('not an input');`},
+		{"web/src/node_modules/included.ts", `t('web fixture: no exclusions');`},
+	} {
+		writeTestFile(t, filepath.Join(root, file.path), file.source)
+	}
+	ids, err := languageSourceIDs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ids["언어"] {
+		t.Fatal("known translation not collected")
+	}
+	want := []string{"web fixture: missing TS", "web fixture: missing TSX", "web fixture: no exclusions"}
+	for _, language := range lang.Languages() {
+		if language.Code == "ko" {
+			continue
+		}
+		if got := missingLanguageIDs(ids, lang.Table(language.Code)); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s missing = %q, want %q", language.Code, got, want)
 		}
 	}
 }
@@ -219,7 +273,7 @@ func languageGoIDs(path string, ids map[string]bool) error {
 }
 
 func languageScriptIDs(text string, ids map[string]bool) {
-	pattern := regexp.MustCompile(`\bt\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")`)
+	pattern := regexp.MustCompile(`\bt\s*\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")`)
 	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
 		literal := match[1]
 		if literal[0] == '\'' {

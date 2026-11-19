@@ -13,6 +13,7 @@ func execAllowedFiles() map[string]bool {
 		"core/gitops/smoke_test.go":          true,
 		"cmd/theora/console_browser_test.go": true,
 		"cmd/theora/console/browser_test.go": true,
+		"cmd/theora/webcheck/web_test.go":    true,
 	}
 }
 

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { readAddress, taskHref } from './address';
+
+const read = (path: string) => readAddress(new URL(path, 'http://console.test'));
+
+describe('legacy addresses', () => {
+  it.each<[string, string | undefined]>([
+    ['/?view=status', 'tasks'], ['/tasks?view=goals', 'tasks'], ['/tasks?view=graph', 'tasks'],
+    ['/task/g/t?from=tasks', 'tasks'], ['/task/g/t?from=done', 'done'], ['/task/g/t?from=decisions', 'decisions'],
+    ['/task/g/t?from=other', 'tasks'], ['/done?view=done', 'done'], ['/decisions', 'decisions'],
+    ['/projects', 'projects'], ['/usage', 'usage'], ['/usage-view?by=goal', 'usage'],
+    ['/design', 'design'], ['/design/123', 'design'], ['/design/00042', 'design'], ['/design/+42', 'design'],
+    ['/design/%2B%30%34%32', 'design'], ['/%64esign%2F42', 'design'],
+    ['/design/9223372036854775807', 'design'], ['/design/0', undefined], ['/design/+000', undefined],
+    ['/design/-1', undefined], ['/design/9223372036854775808', undefined], ['/design/10000000000000000000', undefined],
+    ['/design/1e2', undefined], ['/design/1%0A', undefined], ['/design/1%2F2', undefined], ['/design/%2531', undefined],
+    ['/compare', 'compare'], ['/compare/report/baseline-2', 'compare'], ['/settings', 'settings'],
+    ...['accounts', 'roles', 'execution', 'mcp', 'chat', 'notify', 'theme', 'gestures'].map((tab): [string, string] => [`/settings/${tab}`, 'settings']),
+    ['/settings-other', undefined], ['/task/g/t/extra', undefined], ['/task/g', undefined],
+    ['/design/send', undefined], ['/compare/report/has_underscore', undefined], ['/absent', undefined],
+  ])('%s resolves to %s', (path, screen) => {
+    expect(read(path).legacyScreen).toBe(screen);
+  });
+
+  it('keeps the original URL and a lossless chat ID', () => {
+    const address = read('/design/%2B009223372036854775807?source=Beta');
+    expect(address).toMatchObject({ chatId: '9223372036854775807', source: 'Beta', project: '' });
+    expect(address.url.pathname).toBe('/design/%2B009223372036854775807');
+    expect(address.query.has('project')).toBe(false);
+  });
+
+  it.each([
+    ['9223372036854775807', '9223372036854775807'], ['%34%32', '42'],
+    ['0', ''], ['04', ''], ['%2B42', ''], ['9223372036854775808', ''],
+  ])('reads canonical run focus IDs: %s', (query, run) => {
+    expect(read(`/task/g/t?run=${query}`).run).toBe(run);
+  });
+
+  it('separates source, project selection and list query', () => {
+    const board = read('/tasks?project=Alpha&q=work+item&view=graph&page=2');
+    const detail = read(taskHref('g/t', 'Beta', 'tasks', board.query) + '&run=42');
+    expect(detail).toMatchObject({
+      goal: 'g', taskId: 't', source: 'Beta', project: 'Alpha', search: 'work item', boardView: 'graph', page: 2, run: '42',
+    });
+    expect(board.query.has('source')).toBe(false);
+    expect(read('/task/g/t?page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: 'status', run: '' });
+  });
+
+  it('removes board-only query from history links', () => {
+    const history = read('/done?view=done&sort=id&dir=asc&goal=g&page=5');
+    const detail = read(taskHref('h/t', 'Beta', 'done', history.query));
+    expect(detail.legacyScreen).toBe('done');
+    expect(detail.doneView).toBe('tasks');
+    expect(detail.query.toString()).toBe('view=tasks&page=5&source=Beta&from=done');
+  });
+});

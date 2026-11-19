@@ -37,7 +37,7 @@
 | `core/fileio` | 파일 교체·한 번 게시·이름 바꾸기·대상 읽기, Windows 일시 거부의 유한 재시도를 맡는 leaf |
 
 - import는 표준 라이브러리, 직접 의존 4개(modernc sqlite, x/sys, MCP go-sdk는 agent에서만, go-webview2 loader는 cmd/theora에서만), 허용 방향의 core만 쓴다. 역방향은 테스트에도 금지다. 의존을 늘리려면 이 표부터 바꾼다.
-- 콘솔 JS는 번들 vanilla JS이며 외부 라이브러리는 고정한 elkjs 하나다.
+- 콘솔의 목표 구조는 `web/`의 React·TypeScript 앱이다. 모양은 UI 디자인 표준을 따르고 React Aria는 조작·접근성만 맡는다. 의존성은 판본을 고정하고 앱은 외부 자산을 요청하지 않는다. 모든 화면이 준비될 때까지 기존 콘솔을 내며, 준비가 끝나면 서빙을 한 번에 전환한다.
 
 ## 3. 코드와 테스트 규칙
 
@@ -47,8 +47,8 @@
 - 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
 - interface는 소비자가 정의한다. 환경변수로 동작을 바꾸지 않는다. 로그는 slog JSON stderr 하나다. 주석은 코드로 알 수 없는 이유만 쓴다.
-- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, 콘솔 browser). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
-- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, `os/exec` 허용 4파일, `core/gitops` 밖 `git` 실행 금지.
+- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, 콘솔 browser, `cmd/theora/webcheck`의 실제 Chromium fixture 스모크). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
+- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, `os/exec` 파일 허용 목록, `core/gitops` 밖 `git` 실행 금지.
 
 ## 4. 실행 모델
 
