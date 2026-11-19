@@ -25,14 +25,17 @@ it('opens the roles section without writes, exposes connected CLI/unlisted choic
   await user.click(within(modelRow('codex:sol')).getByRole('button', { name: 'sol' }));
   expect(f.posts()).toHaveLength(before);
 });
-it('adds a chain entry without saving an empty model, reorders only default order, edits by saved index and disables optional roles', async () => {
-  const data = initial(); data.roles = { ...data.roles, retro: [entry('first'), entry('second')] };
-  const f = await mount(data), user = userEvent.setup();
+it('adds a chain entry only after its model has been selected', async () => {
+  const f = await mount(), user = userEvent.setup();
   await user.click(screen.getAllByRole('button', { name: '모델 추가' })[0]); await flush(f);
   expect(f.posts()).toHaveLength(0);
   expect(screen.getByRole('listbox')).toBeTruthy();
   await user.click(screen.getByRole('option', { name: 'unknown' })); await flush(f);
   expect(f.posts().at(-1)?.body.entries).toEqual([entry(), entry('unknown')]);
+});
+it('keeps sorted edits attached to saved indexes and only reorders the default chain', async () => {
+  const data = initial(); data.roles = { ...data.roles, implementer: [entry(), entry('unknown')] };
+  const f = await mount(data), user = userEvent.setup();
   const firstMenu = within(roleRow('sol')).getByRole('button', { name: '순서' });
   await user.click(firstMenu); await user.click(screen.getByRole('menuitem', { name: '아래로' })); await flush(f);
   expect((f.posts().at(-1)?.body.entries as { model: string }[]).map(item => item.model)).toEqual(['unknown', 'sol']);
@@ -41,6 +44,10 @@ it('adds a chain entry without saving an empty model, reorders only default orde
   await user.click(within(roleRow('sol')).getByRole('button', { name: '빠른 모드' })); await flush(f);
   expect((f.posts().at(-1)?.body.entries as { model: string }[]).map(item => item.model)).toEqual(['unknown', 'sol']);
   expect((f.posts().at(-1)?.body.entries as { service_tier?: string }[])[1].service_tier).toBe('priority');
+});
+it('turns an optional multi-entry role off atomically', async () => {
+  const data = initial(); data.roles = { ...data.roles, retro: [entry('first'), entry('second')] };
+  const f = await mount(data), user = userEvent.setup();
   await user.click(within(roleRow('first')).getByRole('button', { name: 'first 모델' })); await user.click(screen.getByRole('option', { name: '끄기' })); await flush(f);
   expect(f.posts().at(-1)?.body).toEqual({ role: 'retro', before: [entry('first'), entry('second')], entries: [] });
 });
@@ -80,7 +87,7 @@ it('filters model rows in memory and preserves search/caret/scroll and refreshed
   expect(f.posts()).toHaveLength(0);
   fireEvent.change(search, { target: { value: 'no match' } }); expect(screen.getByText('일치하는 모델 없음')).toBeTruthy();
 });
-it('edits unknown capabilities, validates raw windows, preserves drafts and focus, and makes CLI editing manual-only', async () => {
+it('validates raw windows and preserves field focus through saving', async () => {
   const f = await mount(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
   const opener = within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }); await user.click(opener);
@@ -90,6 +97,11 @@ it('edits unknown capabilities, validates raw windows, preserves drafts and focu
   fireEvent.change(field, { target: { value: '555' } }); await flush(f);
   expect((f.posts().at(-1)?.body.capabilities as Record<string, { context_tokens: number }>)['codex:unknown'].context_tokens).toBe(555);
   expect(f.posts().length).toBeGreaterThan(count); expect(document.activeElement).toBe(field);
+});
+it('saves supported strengths in fixed order and clears manual abilities', async () => {
+  const f = await mount(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  const opener = within(modelRow('codex:unknown')).getByRole('button', { name: '지원 강도 지정' }); await user.click(opener);
   const dialog = screen.getByRole('dialog', { name: 'unknown' });
   await user.click(within(dialog).getByRole('checkbox', { name: 'low' }));
   await user.click(within(dialog).getByRole('checkbox', { name: 'high' })); await flush(f);
@@ -105,7 +117,7 @@ it('keeps CLI model capability editing manual-only', async () => {
   expect(screen.queryByRole('button', { name: '창 측정' })).toBeNull(); expect(screen.queryByRole('button', { name: '강도 측정' })).toBeNull();
   await user.keyboard('{Escape}');
 });
-it('measures each unknown part separately, never saves failed measurements, and aborts on dismissal', async () => {
+it('measures each unknown part separately and autosaves measured abilities', async () => {
   const f = await mount(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
   await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
@@ -114,10 +126,16 @@ it('measures each unknown part separately, never saves failed measurements, and 
   await flush(f); expect(f.posts().find(call => call.path === '/settings/models/measure')?.body).toEqual({ provider: 'codex', model: 'unknown', window: true, efforts: false });
   await user.click(screen.getByRole('button', { name: '강도 측정' })); await flush(f);
   expect(f.posts().filter(call => call.path === '/settings/models/measure').at(-1)?.body).toEqual({ provider: 'codex', model: 'unknown', window: false, efforts: true });
-  const before = f.posts().filter(call => call.path === '/settings/models').length;
+  expect((f.posts().filter(call => call.path === '/settings/models').at(-1)!.body.capabilities as Record<string, unknown>)['codex:unknown']).toEqual({ context_tokens: 4096, reasoning_efforts: ['low', 'high'], service_tiers: null });
+});
+it('retains stored abilities after failed measurement and aborts measurement on dismissal', async () => {
+  const f = await mount(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
   f.state.measure = { context_tokens: 0, window_error: 'window failed' };
   await user.click(screen.getByRole('button', { name: '창 측정' })); await screen.findByText('측정 실패 (window failed)'); await flush(f);
-  expect(f.posts().filter(call => call.path === '/settings/models')).toHaveLength(before);
+  expect(f.posts().filter(call => call.path === '/settings/models')).toHaveLength(0);
+  expect((screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement).value).toBe('300');
   const held = f.deferred<Response>(); f.state.measurePost = held.promise;
   await user.click(screen.getByRole('button', { name: '창 측정' }));
   expect(screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }).hasAttribute('disabled')).toBe(true);
