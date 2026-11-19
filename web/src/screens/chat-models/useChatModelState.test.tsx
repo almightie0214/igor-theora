@@ -168,12 +168,79 @@ it.each([200, 500])('새 대화의 프로젝트 이동은 선택을 보존하지
   expect(result.current.saving).toBe(1);
   expect(requests[1].path).toBe('/design/model?project=B');
   expect(body(requests[1]).chat).toBe(0);
-  await reply(1, { ...first, effort: 'low', context_tokens: 222 });
-  expect(result.current).toMatchObject({ model: { ...first, effort: 'low', context_tokens: 222 }, dirty: true, saving: 0 });
+  const confirmed = { ...first, effort: 'low', context_tokens: 222 };
+  await reply(1, confirmed);
+  expect(result.current).toMatchObject({ model: confirmed, dirty: true, saving: 0 });
   rerender({ chat: 9, source: 'B', settings, room: { model: last } });
   expect(result.current.model).toEqual(last);
-  rerender({ chat: 0, source: 'B', settings });
-  expect(result.current.model).toEqual({ ...first, effort: 'low', context_tokens: 222 });
+  rerender({ chat: 0, source: 'B', settings: { ...settings, design_model: confirmed } });
+  expect(result.current.model).toEqual(confirmed);
+});
+
+it.each([200, 500])('다음 새 대화의 서버 시작값은 성공 선택을 대체하고 실패 선택은 한 번만 보존한다 (%s)', async status => {
+  const input: ChatModelInput = { chat: 7, source: 'A', settings, room: { model: first } };
+  const { result, rerender, reply, requests } = setup(input);
+  await act(async () => { result.current.selectModel(first); });
+  await reply(0, first, status);
+  await result.current.waitForWrites();
+  const picked = result.current.model;
+  const read = deferred<ModelSettings>();
+  const selectionVersion = result.current.selectionVersion;
+  const moving = read.promise.then(config => rerender({ chat: 0, source: 'A', settings: config, startRead: { selectionVersion } }));
+  await act(async () => { read.resolve({ ...settings, design_model: last }); await moving; });
+  expect(result.current.model).toEqual(status === 200 ? last : picked);
+  rerender(input);
+  const nextRead = deferred<ModelSettings>();
+  const startingAgain = nextRead.promise.then(config => rerender({ chat: 0, source: 'A', settings: config }));
+  await act(async () => { nextRead.resolve({ ...settings, design_model: last }); await startingAgain; });
+  expect(result.current.model).toEqual(last);
+  expect(requests).toHaveLength(1);
+});
+
+it.each(['none', 'pending', 'saved', 'failed'] as const)('지연된 시작 설정보다 뒤의 로컬 선택만 시작값을 소유한다 (%s)', async outcome => {
+  const input: ChatModelInput = { chat: 7, source: 'A', settings, room: { model: first } };
+  const { result, rerender, reply, requests } = setup(input);
+  await result.current.waitForWrites();
+  const selectionVersion = result.current.selectionVersion;
+  const read = deferred<ModelSettings>();
+  const moving = read.promise.then(config => rerender({ chat: 0, source: 'A', settings: config, startRead: { selectionVersion } }));
+  if (outcome !== 'none') await act(async () => { result.current.selectModel(first); });
+  const picked = result.current.model;
+  if (outcome === 'saved') await reply(0, first);
+  if (outcome === 'failed') await reply(0, first, 500);
+  await act(async () => { read.resolve({ ...settings, design_model: last }); await moving; });
+  expect(result.current.model).toEqual(outcome === 'none' ? last : outcome === 'saved' ? first : picked);
+  expect(result.current.dirty).toBe(true);
+  if (outcome === 'pending') {
+    await reply(0, { ...first, context_tokens: 999 });
+    expect(result.current.model).toEqual(picked);
+  }
+  rerender(input);
+  const nextRead = deferred<ModelSettings>();
+  const nextVersion = result.current.selectionVersion;
+  const startingAgain = nextRead.promise.then(config => rerender({ chat: 0, source: 'A', settings: config, startRead: { selectionVersion: nextVersion } }));
+  await act(async () => { nextRead.resolve({ ...settings, design_model: last }); await startingAgain; });
+  expect(result.current.model).toEqual(last);
+  expect(requests).toHaveLength(outcome === 'none' ? 0 : 1);
+});
+
+it.each([false, true])('시작 설정 읽기 실패는 마지막 서버 또는 로컬 선택으로 열고 다음 성공 읽기에는 권한을 넘긴다 (로컬 %s)', async pick => {
+  const input: ChatModelInput = { chat: 7, source: 'A', settings, room: { model: first } };
+  const { result, rerender, reply, requests } = setup(input);
+  if (pick) {
+    await act(async () => { result.current.selectModel(first); });
+    await reply(0, first);
+  }
+  await result.current.waitForWrites();
+  const selectionVersion = result.current.selectionVersion;
+  const read = deferred<ModelSettings>();
+  const moving = read.promise.catch(() => rerender({ chat: 0, source: 'A', settings, startRead: { selectionVersion, failed: true } }));
+  await act(async () => { read.reject(new Error('설정 읽기 실패')); await moving; });
+  expect(result.current.model).toEqual(pick ? first : last);
+  rerender(input);
+  rerender({ chat: 0, source: 'A', settings: { ...settings, design_model: last }, startRead: { selectionVersion } });
+  expect(result.current.model).toEqual(last);
+  expect(requests).toHaveLength(pick ? 1 : 0);
 });
 
 it('쓰기 완료 대기는 기다리는 도중 추가된 선택의 저장까지 포함한다', async () => {

@@ -10,6 +10,11 @@ export type ChatModelInput = {
   chat: number;
   source: string;
   settings: ModelSettings | null;
+  /** For an async start read, capture selectionVersion after waitForWrites and
+   * before reading. Deliver the settled settings with the chat: 0 transition;
+   * failed means settings is the last available snapshot. Omit for a synchronous snapshot.
+   * Project-only moves and ordinary SSE/settings refreshes are not new starts. */
+  startRead?: { selectionVersion: number; failed?: boolean };
   /** undefined means the existing room has not been read yet. */
   room?: { readonly model?: ModelChoice | null } | null;
   editing?: boolean;
@@ -21,17 +26,19 @@ type ModelState = {
   saving: number;
   error: ApiError | null;
   note: string;
+  selectionVersion: number;
 };
 
 // This owner consumes room/settings projections; it does not open an SSE connection.
 class ChatModelState {
-  private state: ModelState = { model: null, dirty: false, saving: 0, error: null, note: '' };
+  private state: ModelState = { model: null, dirty: false, saving: 0, error: null, note: '', selectionVersion: 0 };
   private listeners = new Set<() => void>();
   private generation = 0;
   private change = 0;
   private active = false;
   private writes: Promise<void> = Promise.resolve();
   private knownStart: ModelChoice | null | undefined;
+  private unsavedStart = false;
   private roomValue = '';
   private input: ChatModelInput = { chat: 0, source: '', settings: null };
   private initialized = false;
@@ -47,8 +54,17 @@ class ChatModelState {
     const { chat, settings, room } = this.input;
     this.roomValue = JSON.stringify(room?.model ?? null);
     if (!settings || (chat && room === undefined)) return;
-    const model = initialModel(settings, chat ? room || {} : null, this.knownStart ?? settings.design_model);
+    const model = chat ? initialModel(settings, room || {}) : this.newRoomModel(settings);
     if (model) this.publish({ model, dirty: !chat });
+  }
+  private newRoomModel(settings: ModelSettings) {
+    const read = this.input.startRead;
+    const local = this.unsavedStart || read?.failed || (read && read.selectionVersion < this.change);
+    const model = initialModel(settings, null, local ? this.knownStart ?? settings.design_model : settings.design_model);
+    // A failed pick supplies one start, not a permanent replacement for server settings.
+    this.unsavedStart = false;
+    this.knownStart = model;
+    return model;
   }
   update = (input: ChatModelInput) => {
     const previous = this.input;
@@ -99,7 +115,8 @@ class ChatModelState {
     const { chat, source } = this.input, generation = this.generation, change = ++this.change;
     const current = () => this.active && this.generation === generation && this.change === change;
     this.knownStart = { ...model };
-    this.publish({ model, note, dirty: true, error: null, saving: this.state.saving + 1 });
+    this.unsavedStart = false;
+    this.publish({ model, note, dirty: true, error: null, saving: this.state.saving + 1, selectionVersion: change });
     this.writes = this.writes.then(async () => {
       try {
         const result = await this.api.post<{ model: ModelChoice; error?: string }>('/design/model', { chat, model }, { project: source });
@@ -111,6 +128,7 @@ class ChatModelState {
       } catch (failure) {
         if (current()) {
           const error = failure instanceof ApiError ? failure : new ApiError(String(failure), 'network', this.api.errors.begin());
+          this.unsavedStart = true;
           this.publish({ error });
           this.api.errors.report(error);
         }
