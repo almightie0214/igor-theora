@@ -219,7 +219,7 @@ func bubblecheckTaskInputStages(t *testing.T) {
 		t.Fatal("tell changed paused state")
 	}
 	f.transition("t1", graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
-	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", `{"attempt_end":{"loop":"review","evidence":[{"finding":1,"summary":"still failing"}]}}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	a.choiceSource = a.runID

@@ -164,27 +164,21 @@ func checkJudgeCapRejected(t *testing.T) {
 	}
 }
 
-func checkSaveFixRounds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "theora.json")
-	original := `{"limits":{"MAX_FIX_ROUNDS":7,"max_fix_roundſ":9,"no_progress_window":5}}`
-	writeSettingsFile(t, path, original)
-	for _, rounds := range []int{0, -1} {
-		if err := SaveLimits(path, 3, 80, "30m", "20m", &rounds, nil); err == nil || string(assistantData(t, path)) != original {
-			t.Fatalf("invalid rounds=%d error=%v", rounds, err)
-		}
+func checkRemovedFixRoundsKey(t *testing.T) {
+	shared := configHome(t)
+	own := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
+	const obsolete = `{"limits":{"max_fix_rounds":5}}`
+	const wantError = `unknown field "max_fix_rounds"`
+	writeSettingsFile(t, shared, obsolete)
+	if _, err := Load(own); err == nil || !strings.Contains(err.Error(), wantError) {
+		t.Fatalf("removed key: %v", err)
 	}
-	for _, rounds := range []*int{nil, new(int)} {
-		want := 9
-		if rounds != nil {
-			*rounds, want = 1000000, 1000000
-		}
-		if err := SaveLimits(path, 3, 80, "30m", "20m", rounds, nil); err != nil {
-			t.Fatal(err)
-		}
-		cfg, err := Parse(path, assistantData(t, path))
-		if err != nil || cfg.Limits.MaxFixRounds != want || cfg.Limits.NoProgressWindow != 5 {
-			t.Fatalf("rounds reload=%+v error=%v", cfg.Limits, err)
-		}
+	if err := SaveLimits(shared, 3, 80, "30m", "20m", nil); err == nil || !strings.Contains(err.Error(), wantError) {
+		t.Fatalf("save removed key: %v", err)
+	}
+	if got := readSettingsFile(t, shared); string(got) != obsolete {
+		t.Fatalf("rejected save changed file: %s", got)
 	}
 }
 
@@ -275,17 +269,17 @@ func checkFoldedUpdates(t *testing.T) {
 		correct                  func(Config) bool
 	}{
 		{"limits", "limits", `{"limits":{"no_progress_window":5,"NO_PROGRESS_WINDOW":7,"max_parallel_taſks":4}}`, "max_parallel_tasks", []string{"no_progress_window", "NO_PROGRESS_WINDOW"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil, nil) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
 			func(c Config) bool {
 				return c.Limits.MaxParallelTasks == 6 && c.Limits.CompactionPercent == 80 && c.Limits.NoProgressWindow == 7
 			}},
 		{"human wait", "limits", `{"limits":{"HUMAN_WAIT":"2h","human_wait":"3h","no_progress_window":7}}`, "human_wait", []string{"no_progress_window"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m", nil, nil) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m", nil) },
 			func(c Config) bool {
 				return c.Limits.HumanWait == Duration(25*time.Minute) && c.Limits.NoProgressWindow == 7
 			}},
 		{"tools", "tools", `{"tools":{"RUN_IDLE_TIMEOUT":"2h","run_idle_timeout":"3h"}}`, "run_idle_timeout", nil,
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil, nil) },
+			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
 			func(c Config) bool { return c.Tools.RunIdleTimeout == Duration(45*time.Minute) }},
 		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
 			func(path string, _ Config) error { return SaveChatMinutes(path, 12, nil) },
@@ -341,7 +335,7 @@ func checkPartialSaveRevision(t *testing.T) {
 		save func(string, *string) error
 	}{
 		{"limits", func(path string, revision *string) error {
-			return SaveLimits(path, 4, 80, "45m", "25m", nil, revision)
+			return SaveLimits(path, 4, 80, "45m", "25m", revision)
 		}},
 		{"cache", func(path string, revision *string) error { return SaveChatMinutes(path, 12, revision) }},
 		{"assistant", func(path string, revision *string) error {
@@ -440,7 +434,7 @@ func checkRemovedRoleWrites(t *testing.T) {
 			return err
 		}},
 		{"limits", func(path string, cfg Config) error {
-			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil, nil)
+			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -516,7 +510,7 @@ func checkConfigSharedSettingsDuplicates(t *testing.T) {
 	shared := configHome(t)
 	own := filepath.Join(root, ".theora", "config", "theora.json")
 	writeSettingsFile(t, shared, `{
- "limits":{"max_fix_rounds":5},
+ "limits":{"max_parallel_tasks":5},
  "limits":{"no_progress_window":7}
 }`)
 	writeSettingsFile(t, own, `{
@@ -530,7 +524,7 @@ func checkConfigSharedSettingsDuplicates(t *testing.T) {
 	want := Default(root, DefaultRoles(root))
 	want.Project.Branch = "topic"
 	want.Project.HarnessContract = ""
-	want.Limits.MaxFixRounds = 5
+	want.Limits.MaxParallelTasks = 5
 	want.Limits.NoProgressWindow = 7
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v; want %+v", cfg, want)
@@ -630,7 +624,7 @@ func checkFirstConfigSave(t *testing.T) {
 			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "custom", Effort: "high"}}, nil)
 			return err
 		}, func(cfg Config) bool { return cfg.Roles.Reviewer.Model == "custom" }},
-		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m", nil, nil) },
+		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m", nil) },
 			func(cfg Config) bool {
 				return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 && cfg.Tools.RunIdleTimeout == Duration(45*time.Minute) && cfg.Limits.HumanWait == Duration(25*time.Minute)
 			}},

@@ -148,22 +148,22 @@ target=await phone();$('stage').inert=true;await pull(target);assert.equal(reloa
 console.log('PASS idle errors use fail and unlock; inactive stage cannot begin');
 
 // A real settings writer must finish before either confirmation or reload.
-target=await phone();$('content').innerHTML='<p id="pull-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});target=$('pull-settings');
-run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');for(const id of ['max-parallel-tasks','max-fix-rounds'])$(id).validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
+target=await phone();$('content').innerHTML='<p id="pull-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m'});target=$('pull-settings');
+run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');$('max-parallel-tasks').validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
 let finishSettings;apiOverrides.set('/settings/limits',new Promise(resolve=>finishSettings=resolve));apiOverrides.set('/api/settings',{revision:'saved'});
 await pull(target);assert.equal(reloads,0);assert.equal($('pull-refresh-confirm'),null);assert.equal(writes.at(-1).url.pathname,'/settings/limits');
 finishSettings({});await flush();assert.ok($('pull-refresh-confirm'));$('pull-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal($('max-parallel-tasks').value,'3');assert.equal(reloads,0);apiOverrides.delete('/settings/limits');
 console.log('PASS settings flush precedes risk confirmation and cancel retains actual edited settings');
 // A navigation attempt must cancel the leave while its settings writer is still blocked.
-target=await phone();$('content').innerHTML='<p id="pull-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});target=$('pull-settings');
-run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');for(const id of ['max-parallel-tasks','max-fix-rounds'])$(id).validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
+target=await phone();$('content').innerHTML='<p id="pull-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m'});target=$('pull-settings');
+run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');$('max-parallel-tasks').validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
 apiOverrides.set('/settings/limits',new Promise(resolve=>finishSettings=resolve));await pull(target);assert.equal(document.body.inert,true);
 const moving=run('navigate("/done")');await flush();assert.equal(F.location.pathname,'/tasks');assert.equal(document.body.inert,false);assert.equal(run('state.languageBusy'),false);assert.equal(reloads,0);
 finishSettings({});await moving;await flush();trackReload();assert.equal(reloads,0);assert.equal($('pull-refresh-confirm'),null);apiOverrides.delete('/settings/limits');
 console.log('PASS navigation generation cancels even before the pending settings flush permits an address change');
 
-target=await phone();$('content').innerHTML='<p id="pull-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2});target=$('pull-settings');
-run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');for(const id of ['max-parallel-tasks','max-fix-rounds'])$(id).validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
+target=await phone();$('content').innerHTML='<p id="pull-settings">본문</p>'+F.V.limitsCard({max_parallel_tasks:2,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m'});target=$('pull-settings');
+run('state.settings={limits:{max_parallel_tasks:2,compaction_percent:80,human_wait:"20m"}}');$('max-parallel-tasks').validity={valid:true};$('max-parallel-tasks').value='3';$('max-parallel-tasks').dispatchEvent({type:'input',bubbles:true});
 run(`const settingsFetch=fetch;fetch=async(path,options)=>path==='/settings/limits'?{ok:false,status:500,text:async()=>JSON.stringify({error:'settings disk full'})}:settingsFetch(path,options);`);
 await pull(target);assert.equal(reloads,0);assert.ok($('pull-refresh-confirm'));assert.ok(run('state.saveDrafts.size')>0);
 $('pull-refresh-confirm').querySelector('[data-action="dialog-cancel"]').click();await flush();assert.equal($('max-parallel-tasks').value,'3');assert.equal(reloads,0);assert.equal(document.body.inert,false);

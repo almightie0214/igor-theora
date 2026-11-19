@@ -17,7 +17,6 @@ func caseMergedGrowth(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 			f.e.deps.Gate = g
-			f.e.deps.Limits.MaxFixRounds = 1
 			if outcome != "pass" {
 				argv := []string{"fixture", "fail"}
 				if outcome == "structure violation" {

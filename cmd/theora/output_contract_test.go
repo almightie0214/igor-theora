@@ -18,6 +18,44 @@ import (
 	"modernc.org/sqlite"
 )
 
+func TestLogAttemptEnd(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	results := []string{
+		`{"attempt_end":{"loop":"review","evidence":[{"finding":3,"previous_finding":2,"original_finding":1,"summary":"missing validation"}]}}`,
+		`{"attempt_end":{"loop":"gate","evidence":[{"kind":"go_test","key":"hash","package":"m/pkg","test":"TestA/sub"}]}}`,
+		`{"attempt_end":{"loop":"conflict","evidence":["a.go"]}}`,
+		`{"output":"--- FAIL: TestNotEvidence (0.1s)"}`,
+	}
+	for i, result := range results {
+		id := seedRun(t, s, "review", i+1)
+		if i < 2 {
+			for _, delta := range []time.Duration{time.Duration(i) * time.Second, time.Duration(i+2) * time.Second} {
+				designOK(t, s.AppendEvent(t.Context(), id, "note", `{"phase":"recorded"}`, at.Add(delta)))
+			}
+		}
+		designOK(t, s.FinishRun(t.Context(), id, "failed", graph.ReviewRejected, result, at.Add(5*time.Second)))
+	}
+	for _, tc := range []struct {
+		args []string
+		ends int
+	}{{nil, 3}, {[]string{"--run", "2", "--attempt", "1"}, 1}, {[]string{"--raw"}, 0}, {[]string{"--run", "4"}, 0}} {
+		code, text, stderr := invoke(t, dir, append([]string{"log", "g/t"}, tc.args...)...)
+		if code != 0 || stderr != "" || strings.Count(text, "attempt_end loop=") != tc.ends {
+			t.Fatalf("log %v: %d %q %s", tc.args, code, text, stderr)
+		}
+		if tc.ends == 3 {
+			for _, want := range []string{"loop=review", `"finding":3`, "missing validation", "loop=gate", "m/pkg", "TestA/sub", "loop=conflict", "a.go"} {
+				if !strings.Contains(text, want) {
+					t.Fatalf("missing %q: %s", want, text)
+				}
+			}
+		}
+	}
+}
+
 func caseLogAssemblesRequestRefs(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)

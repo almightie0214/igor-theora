@@ -333,7 +333,7 @@ func (f *fixture) requireBubble() {
 }
 
 func fixtureLimits() Limits {
-	return Limits{MaxParallelTasks: 2, MaxFixRounds: 2, CompactionPercent: 50,
+	return Limits{MaxParallelTasks: 2, CompactionPercent: 50,
 		NoProgressWindow: 4,
 		RunTimeout:       15 * time.Minute, HumanWait: 20 * time.Minute,
 		ProviderBackoffInitial: time.Minute, ProviderBackoffMax: 30 * time.Minute}

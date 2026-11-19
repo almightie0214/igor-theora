@@ -81,7 +81,6 @@ type Limits struct {
 	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	CompactionPercent      int      `json:"compaction_percent"`
-	MaxFixRounds           int      `json:"max_fix_rounds"`
 	HumanWait              Duration `json:"human_wait"`
 	NoProgressWindow       int      `json:"no_progress_window"`
 	ProviderBackoffInitial Duration `json:"provider_backoff_initial"`
@@ -121,7 +120,7 @@ func Default(projectPath, roleContracts string) Config {
 		Cache:     Cache{ChatMinutes: 10},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
-			MaxParallelTasks: 2, CompactionPercent: 50, MaxFixRounds: 2,
+			MaxParallelTasks: 2, CompactionPercent: 50,
 			NoProgressWindow:       4,
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
 			HumanWait: Duration(20 * time.Minute),
@@ -382,7 +381,6 @@ func (c Config) validate() error {
 		value int
 	}{
 		{"max_parallel_tasks", c.Limits.MaxParallelTasks},
-		{"max_fix_rounds", c.Limits.MaxFixRounds},
 		{"no_progress_window", c.Limits.NoProgressWindow},
 	} {
 		if entry.value <= 0 {

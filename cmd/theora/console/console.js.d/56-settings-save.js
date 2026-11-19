@@ -6,7 +6,7 @@ function settingsPayload(kind) {
  if(kind==='gestures')return gesturePreferences.read();
  if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role]||[],entries:roleArray(role).map(r=>({...r}))};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
- if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value,max_fix_rounds:Number($('max-fix-rounds').value),revision:state.settings.revision};
+ if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value),compaction_percent:Number($('compaction-percent').dataset.current),run_idle_timeout:$('run-idle-timeout').value,human_wait:$('human-wait').value,revision:state.settings.revision};
  if(kind==='cache')return {chat_minutes:Number($('chat-minutes').value),revision:state.settings.revision};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind==='judge-cap')return {monthly_usd_cap:Number($('judge-monthly-cap').value),revision:$('judge-cap').dataset.revision};
@@ -36,7 +36,7 @@ function settingsPayload(kind) {
 function keepInvalidSettings(kind) {
  state.saveQueue.delete(kind);
  const payload=settingsPayload(kind);
- if(kind==='limits'){payload.max_parallel_tasks=$('max-parallel-tasks').value;payload.max_fix_rounds=$('max-fix-rounds').value;}
+ if(kind==='limits')payload.max_parallel_tasks=$('max-parallel-tasks').value;
  if(kind==='judge-cap')payload.monthly_usd_cap=$('judge-monthly-cap').value;
  if(kind==='cache')payload.chat_minutes=$('chat-minutes').value;
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
@@ -47,7 +47,6 @@ function keepInvalidSettings(kind) {
 function autosave(kind) {
  if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('병렬 수는 1~16 정수입니다.'));return;}
- if(kind==='limits'&&!$('max-fix-rounds').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('수정 round 수는 양의 정수여야 합니다.'));return;}
  if(kind==='judge-cap'&&(!$('judge-monthly-cap').validity.valid||!Number.isFinite(Number($('judge-monthly-cap').value)))){keepInvalidSettings(kind);settingsError(kind,t('월 상한은 0 이상의 유한한 금액이어야 합니다.'));return;}
  if(kind==='cache'&&!$('chat-minutes').validity.valid){keepInvalidSettings(kind);settingsError(kind,t('대화 캐시 유지 시간은 1~60 정수입니다.'));return;}
  if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,t('빈도와 시각을 확인하세요.'));return;}
@@ -56,7 +55,7 @@ function autosave(kind) {
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
- if(kind==='limits'){state.settings.limits={...state.settings.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait,max_fix_rounds:payload.max_fix_rounds};state.settings.tools={...state.settings.tools,run_idle_timeout:payload.run_idle_timeout};}
+ if(kind==='limits'){state.settings.limits={...state.settings.limits,max_parallel_tasks:payload.max_parallel_tasks,compaction_percent:payload.compaction_percent,human_wait:payload.human_wait};state.settings.tools={...state.settings.tools,run_idle_timeout:payload.run_idle_timeout};}
  if(kind==='cache')state.settings.cache={chat_minutes:payload.chat_minutes};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
  if(kind==='judge-cap')state.settings.judge={...state.settings.judge,monthly_usd_cap:payload.monthly_usd_cap};
@@ -224,7 +223,7 @@ document.addEventListener('input',event=>{
   event.target.dataset.current=event.target.value;
   $('compaction-percent-value').textContent=event.target.value+'%';
  }
- if(['max-parallel-tasks','run-idle-timeout','human-wait','max-fix-rounds'].includes(event.target.id))autosave('limits');
+ if(['max-parallel-tasks','run-idle-timeout','human-wait'].includes(event.target.id))autosave('limits');
  if(event.target.id==='chat-minutes')autosave('cache');
  if(event.target.id==='judge-monthly-cap')autosave('judge-cap');
 });

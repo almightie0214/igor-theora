@@ -200,6 +200,34 @@ const (
 	regressionBasePassed
 )
 
+// EvaluateCommand records the execution outcome before resource cleanup. exited
+// means a completed process (including signal termination), not a start or wait
+// error. Callers must preserve any later cleanup error in their final result.
+func EvaluateCommand(result *CommandResult, exited bool, cancelErr, err error) (failure error) {
+	defer func() { result.executionFailed = failure != nil }()
+	result.regression = 0
+	if cancelErr != nil {
+		return errors.Join(cancelErr, err)
+	}
+	if !exited {
+		return err
+	}
+	if result.ExpectFailure {
+		if result.ExitCode != 0 {
+			result.regression = regressionFailureAccepted
+			return nil
+		}
+		if err == nil {
+			result.regression = regressionBasePassed
+			return fmt.Errorf("regression check passes without fix")
+		}
+	}
+	if err == nil && result.ExitCode != 0 {
+		return fmt.Errorf("command exited with code %d", result.ExitCode)
+	}
+	return err
+}
+
 func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
 	var report Report
 	opts, err := checkedOptions(opts)
@@ -383,19 +411,10 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	if err == nil {
 		err = p.wait(cmd, func(err error) error {
 			watch.close()
-			if cause := context.Cause(ctx); cause != nil {
-				err = errors.Join(cause, err)
-			}
-			if command.ExpectFailure && ctx.Err() == nil {
-				var exit *exec.ExitError
-				if errors.As(err, &exit) && exit.ExitCode() != 0 {
-					result.regression = regressionFailureAccepted
-					err = nil
-				} else if err == nil {
-					result.regression = regressionBasePassed
-					err = fmt.Errorf("regression check passes without fix")
-				}
-			}
+			result.ExitCode = cmd.ProcessState.ExitCode()
+			var exit *exec.ExitError
+			exited := err == nil || errors.As(err, &exit)
+			err = EvaluateCommand(&result, exited, context.Cause(ctx), err)
 			return errors.Join(err, group.close())
 		})
 		result.ExitCode = cmd.ProcessState.ExitCode()

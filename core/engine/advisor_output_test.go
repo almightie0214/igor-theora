@@ -54,7 +54,7 @@ func seedAdviceFailureOutput(t *testing.T, f *fixture, a *attemptState, stage st
 	appendAdvisorOutput(t, f, gateID, command)
 	summary := gate.Summary(gate.Report{Commands: []gate.CommandResult{command}}, gateID, "", nil)
 	data, err := json.Marshal(map[string]any{"passed": false, "output": summary,
-		"attempt_end": map[string]any{"max_fix_rounds": 1, "ordinary_rounds": 1, "consuming": true}})
+		"attempt_end": map[string]any{"loop": "gate", "evidence": gate.FailureItems(gate.Report{Commands: []gate.CommandResult{command}})}})
 	if err != nil {
 		t.Fatal(err)
 	}

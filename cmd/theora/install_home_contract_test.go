@@ -121,11 +121,11 @@ func TestInstallHome(t *testing.T) {
 	t.Run("project-free authentication", installHomeLogin)
 	t.Run("home settings reload", func(t *testing.T) {
 		testHome(t)
-		project, _ := sharedSettingsProject(t, `{"limits":{"max_fix_rounds":7}}`)
+		project, _ := sharedSettingsProject(t, `{"limits":{"max_parallel_tasks":7}}`)
 		reader := sharedSettingsReader(t, project)
-		writeTestFile(t, settingsPath(), `{"limits":{"max_fix_rounds":9}}`)
+		writeTestFile(t, settingsPath(), `{"limits":{"max_parallel_tasks":9}}`)
 		value, version, err := reader.reload(contractContext(t))
-		if err != nil || version == 0 || value.Limits.MaxFixRounds != 9 {
+		if err != nil || version == 0 || value.Limits.MaxParallelTasks != 9 {
 			t.Fatal(value, err)
 		}
 	})

@@ -396,7 +396,6 @@ func bubbleCheckAssetRejected(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
 
-	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", publicationScript("rejected bytes"))
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
 	f.until(func() bool {

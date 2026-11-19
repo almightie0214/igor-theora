@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -189,6 +190,7 @@ func finishMarkerRestart(t *testing.T, f *fixture, prior *attemptState) {
 
 func checkCommittedMarkerFirst(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	var stop context.CancelFunc
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
@@ -205,7 +207,6 @@ func checkCommittedMarkerFirst(t *testing.T) {
 			stop()
 			return codex.Response{}, context.Canceled
 		default:
-			requireMarkerCapture(t, f, req, "t1.txt")
 			return writeSubmit("t1.txt", "resolved\n"), nil
 		}
 	})
@@ -213,12 +214,16 @@ func checkCommittedMarkerFirst(t *testing.T) {
 	if prior.candidate != "" {
 		t.Errorf("restart invented a candidate before successful capture: %s", prior.candidate)
 	}
-	finishMarkerRestart(t, f, prior)
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || f.task("t1").Attempt != 2 {
+		t.Fatalf("marker loop restart: %+v %+v", out, f.task("t1"))
+	}
+	f.done()
 	captures := runsAt(f.runs("t1"), "capture")
-	if len(captures) != 3 || captures[0].Failure != graph.ConflictUnresolved || captures[1].Failure != graph.ConflictUnresolved {
+	if len(captures) != 3 || captures[0].Failure != graph.ConflictUnresolved || captures[1].Failure != graph.MergeConflict {
 		t.Fatalf("restart lost committed marker rejection: %+v", captures)
 	}
-	requireMarkerFreeDone(t, f, "t1.txt", 1)
+	requireMarkerFreeDone(t, f, "t1.txt", 2)
 }
 
 func markerReviewFix(f *fixture) {
@@ -258,6 +263,7 @@ func rejectedFindingSubmit() codex.Response {
 
 func checkCleanMergeMarker(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
 	parent := f.base
 	f.base = f.commit(map[string]string{"upstream.txt": "upstream\n"})
 	f.moveMain(f.base)
@@ -282,16 +288,15 @@ func checkCleanMergeMarker(t *testing.T) {
 			}
 			return submitMergedFix(), nil
 		default:
-			requireMarkerCapture(t, f, req, "marker.txt")
 			return writeSubmit("marker.txt", "resolved\n"), nil
 		}
 	})
 	f.done()
 	captures := runsAt(f.runs("t1"), "capture")
-	if len(captures) != 4 || captures[1].Failure != graph.ConflictUnresolved || captures[2].Failure != graph.ConflictUnresolved {
+	if len(captures) != 4 || captures[1].Failure != graph.ConflictUnresolved || captures[2].Failure != graph.MergeConflict {
 		t.Fatalf("clean merge bypassed marker capture: %+v", captures)
 	}
-	requireMarkerFreeDone(t, f, "marker.txt", 1)
+	requireMarkerFreeDone(t, f, "marker.txt", 2)
 }
 
 func checkConflictPriorRestart(t *testing.T) {
@@ -368,7 +373,7 @@ func checkCommittedMarkerLimit(t *testing.T) {
 	prepareAttemptChoices(t, f)
 	var markers []string
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n >= 3 {
+		if n >= 2 {
 			return writeSubmit("t1.txt", "resolved\n"), nil
 		}
 		if n > 0 {
@@ -381,7 +386,7 @@ func checkCommittedMarkerLimit(t *testing.T) {
 	})
 	f.done()
 	captures := runsAt(f.runs("t1"), "capture")
-	if len(captures) != 4 || captures[2].Failure != graph.MergeConflict || captures[2].Attempt != 1 {
+	if len(captures) != 3 || captures[1].Failure != graph.MergeConflict || captures[1].Attempt != 1 {
 		t.Fatalf("third marker did not exhaust attempt: %+v", captures)
 	}
 	for _, stage := range []string{"review", "merge"} {
@@ -427,7 +432,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			if n == 1 {
 				return writeSubmit("base.txt", "combined\n"), nil
 			}
-			requireText(t, req.Items[len(req.Items)-1].Text, "# Round 3", "# Findings")
+			requireText(t, req.Items[len(req.Items)-1].Text, fmt.Sprintf("# Round %d", n+1), "# Findings")
 			return response(toolCall("submit", map[string]any{"summary": "Checked behavior", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Tested behavior"}}})), nil
 		})
 		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
@@ -435,29 +440,20 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 		a := f.e.newAttempt(f.task("t1"), nil)
 		cause := f.e.runAttemptStages(f.ctx, a, true)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
-		if len(runsAt(f.runs("t1"), "implement")) != 3 {
-			t.Fatalf("wrong cap: %+v", f.runs("t1"))
-		}
-		ordinary, conflicts := roundCounts(f.runs("t1"), 3)
-		if ordinary != 2 || conflicts != 1 {
-			t.Fatalf("counts %d %d", ordinary, conflicts)
+		if len(runsAt(f.runs("t1"), "implement")) != 4 || a.roundEnd == nil || a.roundEnd.Loop != "review" {
+			t.Fatalf("wrong review loop: %+v %+v", a.roundEnd, f.runs("t1"))
 		}
 		f.e = New(f.e.deps)
 		restored, err := f.e.resume(f.ctx, f.task("t1"))
 		designOK(t, err)
-		if _, err := f.e.resumeTree(f.ctx, restored); err != nil {
-			t.Fatal(err)
+		if restored == nil || restored.entry != "loop" {
+			t.Fatalf("missing exhausted entry: %+v", restored)
 		}
-		again, count, err := f.e.attemptRoundCounts(f.ctx, restored)
-		if err != nil || again != 2 || count != 1 {
-			t.Fatalf("restored counts %d %d %v", again, count, err)
+		out := f.e.runAttempt(f.ctx, restored, false)
+		if out.err != nil || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "implement")) != 4 {
+			t.Fatalf("restart reopened exhausted round: %+v", out)
 		}
-		if err := f.e.rounds(f.ctx, restored); failure(err) == "" {
-			t.Fatal("restart finished an exhausted attempt")
-		}
-		if len(runsAt(f.runs("t1"), "implement")) != 3 {
-			t.Fatal("restart reopened exhausted fix round")
-		}
+
 	}))
 	t.Run("third_conflict_abort", parallelFixtureBubble(func(t *testing.T) {
 
@@ -490,31 +486,24 @@ func seedConflictExhausted(t *testing.T) *fixture {
 			t.Fatal(err)
 		}
 		err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) })
+		if failure(err) != graph.ConflictUnresolved {
+			t.Fatal(err)
+		}
+		end, loopErr := f.e.detectAttemptLoop(f.ctx, a, err)
+		designOK(t, loopErr)
 		if i == 0 {
-			if failure(err) != graph.ConflictUnresolved {
-				t.Fatal(err)
+			if end != nil {
+				t.Fatalf("first marker looped: %+v", end)
 			}
-			if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
-				t.Fatal(err)
-			}
-			ordinary, conflicts := roundCounts(f.runs("t1"), a.round)
-			if ordinary != 1 || conflicts != 2 {
-				t.Fatalf("counts %d %d", ordinary, conflicts)
-			}
-			// A restarted attempt re-enters its conflict round through capture, which keeps the recorded base.
-			if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.e.moveConflictTree(f.ctx, a); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, f.e.closeStage(f.ctx, a, err, ""))
+			a.round++
+			designOK(t, f.e.openStage(f.ctx, a, "implement"))
 		} else {
-			if failure(err) != graph.MergeConflict {
-				t.Fatal(err)
+			if end == nil || end.Loop != "conflict" {
+				t.Fatalf("missing marker loop: %+v", end)
 			}
+			a.roundEnd = end
+			err = &agent.RunError{Failure: string(graph.MergeConflict), Cause: err}
 			designOK(t, f.e.abortConflict(f.ctx, a))
 			patch, salvageErr := f.e.salvage(f.ctx, a)
 			designOK(t, salvageErr)

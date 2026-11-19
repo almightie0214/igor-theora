@@ -23,14 +23,14 @@ assert.ok($('compaction-percent')===percent,'a late settings reply replaced the 
 assert.equal(percent.value,'80');assert.equal(percent.dataset.current,'80');assert.equal($('compaction-percent-value'),percentText);assert.equal(percentText.textContent,'80%');
 await run('refresh(true)');await flush();assert.ok($('compaction-percent')===percent,'a settings read started during the edit replaced the bar');assert.equal(document.activeElement,percent);
 await save();assert.deepEqual(sent(),[],'input must only update the percent label');
-const percentRevision=run('state.settings.revision');dispatch('change',{target:percent});await save();assert.deepEqual(sent().map(r=>[r.path,r.body]),[['/settings/limits',{max_parallel_tasks:3,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2,revision:percentRevision}]]);
+const percentRevision=run('state.settings.revision');dispatch('change',{target:percent});await save();assert.deepEqual(sent().map(r=>[r.path,r.body]),[['/settings/limits',{max_parallel_tasks:3,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',revision:percentRevision}]]);
 assert.equal(run('state.settings.limits.compaction_percent'),80);
-const parallelRevision=run('state.settings.revision');clearSent();limit.value='4';dispatch('input',{target:limit});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:4,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2,revision:parallelRevision});
+const parallelRevision=run('state.settings.revision');clearSent();limit.value='4';dispatch('input',{target:limit});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:4,compaction_percent:80,run_idle_timeout:'30m',human_wait:'20m',revision:parallelRevision});
 clearSent();
 run('settingsServer.limits={max_parallel_tasks:4,compaction_percent:81,human_wait:"20m"}');await run('refresh(true)');await flush();
 assert.equal($('compaction-percent-value').textContent,'81%');
 // Browsers snap a range value to its step, but changing the other limit must retain the saved integer.
-const roundedRevision=run('state.settings.revision');$('compaction-percent').value='80';$('max-parallel-tasks').value='5';dispatch('input',{target:$('max-parallel-tasks')});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:5,compaction_percent:81,run_idle_timeout:'30m',human_wait:'20m',max_fix_rounds:2,revision:roundedRevision});
+const roundedRevision=run('state.settings.revision');$('compaction-percent').value='80';$('max-parallel-tasks').value='5';dispatch('input',{target:$('max-parallel-tasks')});await save();assert.deepEqual(sent().at(-1).body,{max_parallel_tasks:5,compaction_percent:81,run_idle_timeout:'30m',human_wait:'20m',revision:roundedRevision});
 clearSent();
 const minutes=()=>$('chat-minutes');
 assert.equal(document.querySelectorAll('#cache-section .provider-group button').length,0);

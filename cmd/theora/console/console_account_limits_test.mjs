@@ -5,7 +5,7 @@ import {document,run,flush,dispatch,move,V} from './console_dom_fixture.mjs';
 await openAccounts();await installSettings();
 run('settingsServer.tools={run_idle_timeout:"30m"};settingsServer.limits.human_wait="20m"');
 await run('refresh(true)');await flush();
-const cap=()=>$('judge-monthly-cap'),rounds=()=>$('max-fix-rounds');
+const cap=()=>$('judge-monthly-cap');
 const edit=(node,value)=>{node.value=value;node.focus();dispatch('input',{target:node});};
 const drain=()=>run('clearTimeout(state.saveTimer);state.saveTimer=null;flushSettings()');
 const confirm=accepted=>$('settings-confirm').querySelector('[data-action="settings-confirm-'+(accepted?'ok':'cancel')+'"]').click();
@@ -68,20 +68,9 @@ assert.equal(sent().at(-1).path,'/judge/cap');assert.equal(sent().at(-1).body.mo
 console.log('PASS monthly cap: finite decimal/zero, delayed save, cost confirmation/cancel, tab draft, late response, method isolation, revision chain and conflict reload');
 
 await move('/settings/execution');await flush();
-assert.equal(rounds().value,'2');assert.match($('max-fix-rounds-note').textContent,/다음 round 판정/);
-for(const value of ['', '0', '1.5']){
- clearSent();edit(rounds(),value);await save();assert.deepEqual(sent(),[]);
- assert.equal(rounds().value,value);assert.match($('limits-section').textContent,/양의 정수/);
-}
-clearSent();edit(rounds(),'1000');await advance(500);await flush();
-assert.equal(sent().at(-1).body.max_fix_rounds,1000,'fix rounds had an arbitrary maximum');
-await run('refresh(true)');await flush();assert.equal(rounds().value,'1000');
-run('settingsHold=true');edit(rounds(),'6');const fixing=drain();await flush();
-edit(rounds(),'7');const field=rounds();run('settingsHold=false;settingsRelease()');await fixing;await flush();
-assert.equal(rounds(),field);assert.equal(rounds().value,'7');assert.equal(document.activeElement,field);
-await run('refresh(true)');await flush();assert.equal(rounds().value,'7');await save();
-await move('/settings/accounts');await move('/settings/execution');await flush();assert.equal(rounds().value,'7');
-console.log('PASS fix rounds: positive integers, no artificial maximum, serialized autosave, reload and late response draft/focus');
+const limitInputs=Array.from(document.querySelectorAll('#limits-section input, #compaction-section input'),node=>node.id);
+assert.deepEqual(limitInputs.sort(),['compaction-percent','human-wait','max-parallel-tasks','run-idle-timeout']);
+assert.equal($('max-fix-rounds'),null);
 
 const box=document.createElement('div'),period={requests:1,input:100,output:10,cost:'$0.0100'};
 const usage={name:'Jev (TypeSafe)',today:period,month:period,all:period,pc_month_cost:'$4.2000',cap:'$5',percent:84,status:'정상',url:'https://typesafe.invalid/'};

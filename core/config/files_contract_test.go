@@ -204,7 +204,7 @@ const listJSON = `[{"provider":"xai","model":"grok-4.7","effort":"high"},{"provi
 
 func checkAmbiguousTopLevelKeys(t *testing.T) {
 	for _, tc := range []struct{ name, text, key string }{
-		{"duplicate limits", `{"limits":{"no_progress_window":7},"limits":{"max_fix_rounds":5}}`, "limits"},
+		{"duplicate limits", `{"limits":{"no_progress_window":7},"limits":{"max_parallel_tasks":5}}`, "limits"},
 		{"nonstandard roles", `{"ROLES":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`, "ROLES"},
 		{"nonstandard folded roles", `{"roleſ":{}}`, "roleſ"},
 	} {
@@ -221,7 +221,7 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
 				}},
-				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil, nil) }},
+				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil) }},
 				{"cache", func(path string, _ Config, _ string) error {
 					return SaveChatMinutes(path, 12, nil)
 				}},

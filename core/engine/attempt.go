@@ -189,36 +189,39 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 		kind := failure(err)
-		if continuedCaptureConflict(kind, a.result) {
-			if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
-				return closeErr
-			}
-			e.continueConflictRound(a)
-			continue
-		}
-		ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
-		if countErr != nil {
-			return countErr
-		}
-		if kind != graph.GateFailed && kind != graph.ReviewRejected {
+		if kind != graph.GateFailed && kind != graph.ReviewRejected && !continuedCaptureConflict(kind, a.result) {
 			return err
 		}
-		a.roundEnd = &attemptEnd{MaxFixRounds: e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
-		a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
-		if a.roundEnd.Consuming {
+		end, loopErr := e.detectAttemptLoop(ctx, a, err)
+		if loopErr != nil {
+			return loopErr
+		}
+		if end != nil {
+			a.roundEnd = end
+			if kind == graph.ConflictUnresolved {
+				return &agent.RunError{Failure: string(graph.MergeConflict), Cause: err}
+			}
 			return err
 		}
 		if closeErr := e.closeStage(ctx, a, err, ""); closeErr != nil {
 			return closeErr
 		}
-		a.round++
-		a.mergedGateDue = false
-		a.fromReview = kind == graph.ReviewRejected
-		if kind == graph.GateFailed {
-			a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
-		} else {
-			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
+		if continuedCaptureConflict(kind, a.result) {
+			e.continueConflictRound(a)
+			continue
 		}
+		e.continueFixRound(a, kind)
+	}
+}
+
+func (e *Engine) continueFixRound(a *attemptState, kind graph.Failure) {
+	a.round++
+	a.mergedGateDue = false
+	a.fromReview = kind == graph.ReviewRejected
+	if kind == graph.GateFailed {
+		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
+	} else {
+		a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
 	}
 }
 

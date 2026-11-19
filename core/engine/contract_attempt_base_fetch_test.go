@@ -33,7 +33,6 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 	}
 	if kind == "inherited" {
 		continueAttemptChoices(t, f)
-		f.e.deps.Limits.MaxFixRounds = 1
 		f.setGate(gateArgs("fail"))
 		f.tick()
 		f.waitJobs()

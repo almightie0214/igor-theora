@@ -58,7 +58,7 @@
 - Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
 - 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
 - `ready→pending`: 새 선행이 남아 있으면 다시 기다린다. `running→ready`: provider 장애·중단·충돌 미해결은 attempt를 쓰지 않는다. 선행을 담지 못하거나 요청 경로 점유가 충돌한 attempt는 소진 실패 없이 다음 attempt로 넘긴다. 남은 선행은 pending에서, 경로 점유자의 종료는 ready에서 기다린다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
-- **소진 실패**(gate·리뷰·충돌 round 상한, no_submit, no_progress 등)는 blocked가 아니다. 처음이면 다음 모델·새 대화·새 worktree로 다음 attempt, 그 재시도도 소진되면 작은 선행 Task로 분할(원 Task는 pending). 분할된 Task도 같은 규칙. 다음 attempt의 구현자 모델은 run을 열 때마다 그때 설정 사슬에서 실패한 모델의 다음 항목이며(사슬에 없으면 첫 항목), 저장하는 것은 실패한 모델뿐이다. 단계마다 받은편지함 알림을 남긴다.
+- **소진 실패**(리뷰·gate·충돌 되풀이, no_submit, no_progress 등)는 blocked가 아니다. 처음이면 다음 모델·새 대화·새 worktree로 다음 attempt, 그 재시도도 소진되면 작은 선행 Task로 분할(원 Task는 pending). 분할된 Task도 같은 규칙. 다음 attempt의 구현자 모델은 run을 열 때마다 그때 설정 사슬에서 실패한 모델의 다음 항목이며(사슬에 없으면 첫 항목), 저장하는 것은 실패한 모델뿐이다. 단계마다 받은편지함 알림을 남긴다.
 - Close만 blocked를 만든다. closed Task는 Reopen으로 attempt 0, 미선택 상태로 다시 연다.
 
 ### 4.2 attempt 단계
@@ -67,7 +67,7 @@
 2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인에서 나온 찾기 기준과 allowed 전체의 남은 자리를 확인해 원인 해결을 판정한다. 기준이 원인보다 좁거나 범위 안 같은 원인이 남으면 증상만 막은 것이다. 범위 밖 같은 원인은 후속이다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
 3. **capture**: 후보는 구현자의 직접 commit·reset 여부와 관계없이 capture 뒤 worktree HEAD이며, 남은 변경은 엔진이 그 위에 고정 신원으로 commit한다. 후보는 attempt base를 포함해야 하고 무변경은 앞 후보(없으면 base)와 내용을 비교하며, 앞 후보 없이 내용이 base와 같으면 기존 예외 외에는 `empty_candidate`이고 충돌 표식은 attempt base 기준으로 검사해 충돌 round로 돌려보낸다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
 4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만. 검토자 명령 serve 뒤 후보와 worktree가 다르면 엔진이 후보로 되돌리고 기존 검토 run 실패(`tool_denied`)로 처리하며 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 되돌리기만 하고 기존 중단 규칙을 따른다.
-5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사나 gate 실패는 같은 대화의 fix round로 가고, `max_fix_rounds`에 닿으면 소진 실패다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
+5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사·gate 실패·리뷰 반려·충돌은 되풀이가 없는 한 같은 대화의 다음 fix round로 간다. 같은 blocking 지적이 두 번 연속 미해결이거나, 앞 수정 round의 gate 실패 항목이 반복되거나, 연속 미해결 충돌의 남은 표식 파일이 겹치면 소진 실패다. 횟수로 attempt를 끝내지 않는다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
 6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 
 - 재시작하면 열린 run은 interrupted로 닫고, 진행 중이던 attempt는 capture부터 다시 한다(capture → review → gate). 단계 중간 재개는 없다.
@@ -204,7 +204,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 홈 `~/.theora/config/theora.json`이 일반 설정, 프로젝트 `.theora/config/theora.json`은 `project` 블록만 둔다. 홈 경로는 `config.HomeDir()` 하나에서 계산한다.
 - 비밀은 홈 `~/.theora/secrets/`에만 두고 경로는 `config.SecretsDir()`에서 계산한다. 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(Google 키 포함)·MCP·telegram·push 키·`keys/`가 여기에 속한다. `config/`에는 비밀 없는 `theora.json`·`design-model.json`·`judge.json`만 둔다.
-- 키 그룹: `roles`(implementer·reviewer 필수, retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, max_fix_rounds, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
+- 키 그룹: `roles`(implementer·reviewer 필수, retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
 - 역할 사슬과 사용 모델 표는 HTTP·CLI provider를 함께 받는다. CLI 모델도 같은 창 규칙을 쓰며 목록·표에 없는 창은 사용 모델 표에 적는다. CLI provider에는 HTTP live 모델 목록을 묻지 않는다.
 - **모르는 키는 오류다.** 기본값은 `config.Default` 하나다.
 - 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.

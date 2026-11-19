@@ -126,7 +126,9 @@ func runMergedCheckAttempt(t *testing.T, f *fixture) {
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := f.e.newAttempt(f.task("t1"), nil)
-	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	designOK(t, f.e.roundStages(f.ctx, a))
+	cause := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) })
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 }
 
@@ -181,7 +183,6 @@ func mergedCheckFixture(t *testing.T, f *fixture, command gate.CommandResult, ch
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
 
-	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		body := "candidate\n"
 		if changed == "go.mod" {

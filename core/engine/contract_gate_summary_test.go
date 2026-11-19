@@ -111,7 +111,7 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n"})
 	f.moveMain(f.base)
-	f.e.deps.Limits.MaxFixRounds = 3
+
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		check := gateArgs("content", "pkg/cause.go", "fixed\n")
 		if n == 1 {
@@ -188,15 +188,12 @@ func checkUpdatedCheckReview(t *testing.T, f *fixture, req codex.Request, check 
 	requireText(t, requestText(req), "Task checks:\n- "+string(encoded), "# Implementer checks\n\n(없음)\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[len(rows)-1].ID))
 }
 
-func checkFailedUpdatedCheck(t *testing.T, f *fixture, a *attemptState, err error, reviewed bool) {
+func checkFailedUpdatedCheck(t *testing.T, _ *fixture, _ *attemptState, err error, reviewed bool) {
 	t.Helper()
 	if failure(err) != graph.GateFailed || reviewed {
 		t.Fatalf("failed updated check reached review: %v, reviewed=%v", err, reviewed)
 	}
-	ordinary, _, countErr := f.e.attemptRoundCounts(f.ctx, a)
-	designOK(t, countErr)
-	a.roundEnd = &attemptEnd{MaxFixRounds: f.e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
-	a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
+
 }
 
 func checkReusedReviewRestart(t *testing.T, current string) {
@@ -292,13 +289,12 @@ func checkReadOutputGateResult(t *testing.T, stage string) {
 	if stage == "gate" {
 		f.setGate(gateArgs("large", "t1.txt"))
 	}
-	f.e.deps.Limits.MaxFixRounds = 1
 
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
-		case 0:
+		case 0, 1:
 			return writeSubmit("t1.txt", "broken\n"), nil
-		case 1:
+		case 2:
 			task := f.task("t1")
 			if task.Attempt != 2 {
 				t.Errorf("expected a new attempt, got %d", task.Attempt)
@@ -328,7 +324,7 @@ func checkReadOutputGateResult(t *testing.T, stage string) {
 		}
 	})
 	f.done()
-	if task := f.task("t1"); task.Attempt != 2 || f.provider.count("t1/implementer") != 3 {
+	if task := f.task("t1"); task.Attempt != 2 || f.provider.count("t1/implementer") != 4 {
 		t.Fatalf("gate repair did not finish in the new attempt: %+v", task)
 	}
 }

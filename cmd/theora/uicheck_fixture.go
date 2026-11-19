@@ -87,7 +87,7 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 	if err != nil {
 		return uicheckFixture{}, err
 	}
-	if err := s.FinishRun(ctx, failed, "failed", graph.GateFailed, `{"attempt_end":{"max_fix_rounds":1,"ordinary_rounds":1,"consuming":true}}`, now.Add(-70*time.Minute)); err != nil {
+	if err := s.FinishRun(ctx, failed, "failed", graph.GateFailed, `{"attempt_end":{"loop":"gate","evidence":[{"kind":"command","argv":["go","build"],"key":"fixture"}]}}`, now.Add(-70*time.Minute)); err != nil {
 		return uicheckFixture{}, err
 	}
 	run, err := uicheckRuns(ctx, s, graph.TaskRef{GoalID: uicheckGoal, ID: "board-states"}, now)

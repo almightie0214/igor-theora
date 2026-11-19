@@ -301,7 +301,7 @@ func (g *goalFixGate) Run(ctx context.Context, dir string, commands [][]string, 
 		fail := g.calls <= g.failures
 		g.mu.Unlock()
 		if fail {
-			return gate.Report{Passed: false}, nil
+			return gate.Report{Commands: []gate.CommandResult{{Argv: commands[0], ExitCode: 1, Stderr: []byte("goal fix gate failed")}}}, nil
 		}
 	}
 	return scriptGate{}.Run(ctx, dir, commands, opts)
@@ -321,7 +321,7 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 			f.deps.Gate = g
 
 			if retry {
-				f.deps.Limits.MaxFixRounds = 1
+				g.failures = 2
 			}
 			f.e = New(f.deps)
 			if retry {
@@ -332,7 +332,7 @@ func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 				text := requestText(req)
 
 				first := currentRoundHasFindings(req)
-				if n == 0 || (retry && n == 2) {
+				if n == 0 {
 					requireText(t, text, "# Findings", "Check behavior")
 				}
 				if n == 0 {

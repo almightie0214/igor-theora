@@ -7,19 +7,22 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type attemptRunResult struct {
-	BaseCommit      string          `json:"base_commit"`
-	CandidateCommit string          `json:"candidate_commit"`
-	Output          string          `json:"output"`
-	Findings        []agent.Finding `json:"findings"`
-	Verdict         string          `json:"verdict"`
-	Continue        *mergedNext     `json:"continue"`
-	AfterAbort      *mergedNext     `json:"after_abort"`
-	Synced          *syncedTree     `json:"synced"`
+	FailureItems    []gate.FailureItem `json:"failure_items"`
+	AttemptEnd      *attemptEnd        `json:"attempt_end"`
+	BaseCommit      string             `json:"base_commit"`
+	CandidateCommit string             `json:"candidate_commit"`
+	Output          string             `json:"output"`
+	Findings        []agent.Finding    `json:"findings"`
+	Verdict         string             `json:"verdict"`
+	Continue        *mergedNext        `json:"continue"`
+	AfterAbort      *mergedNext        `json:"after_abort"`
+	Synced          *syncedTree        `json:"synced"`
 }
 
 func implementEntry(a *attemptState) bool {
@@ -49,8 +52,14 @@ func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string 
 	if (task.Status == graph.Pending || task.Status == graph.ReadyStatus) && exhaustedRoot(last) {
 		return ""
 	}
+	if loopEnd(last) {
+		return "loop"
+	}
 	if last.Stage == "merge" {
 		return "merge_confirm"
+	}
+	if fixRoundEnd(last) {
+		return "implement"
 	}
 	// The caller confirmed a stored answer for this wait.
 	if task.Status == graph.Paused && task.PauseReason == graph.AnswerWait {
@@ -170,25 +179,38 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 	if a.compareErr != nil {
 		return nil, a.compareErr
 	}
-	if entry == "attempt_choice" {
+	if entry == "attempt_choice" || entry == "loop" {
 		a.entry, a.choiceSource = entry, pending
+		if entry == "loop" {
+			a.choiceSource = last.ID
+		}
 		return a, nil
 	}
+	return a, e.restoreResumedContext(ctx, a, runs, entry, last)
+}
+
+func (e *Engine) restoreResumedContext(ctx context.Context, a *attemptState, runs []store.Run, entry string, last store.Run) error {
 	prepare, _ := resumePrepare(runs)
 	// A base moved by the interrupted capture synchronization is restored by repeating it.
 	a.entry, a.round, a.base, a.candidate = entry, last.Round, resumeBase(last), last.CandidateCommit
+	if entry == "implement" && fixRoundEnd(last) {
+		a.round++
+	}
 	a.packetBase = resumeBase(prepare)
 	// A capture repeats the submission of its implement run.
 	a.submit = resumeSubmit(runs)
 	if err := e.historyBefore(ctx, a, prepare.ID); err != nil {
-		return nil, err
+		return err
 	}
-	lineage, err := e.attemptReviewLineage(ctx, task, runs, 0)
+	lineage, err := e.attemptReviewLineage(ctx, a.task, runs, 0)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	a.fromReview, a.findings = lineage.runID != 0, lineage.findings
-	return a, e.taskPacket(ctx, a)
+	if err := restoreRoundFeedback(a, runs); err != nil {
+		return err
+	}
+	return e.taskPacket(ctx, a)
 }
 
 // resumeTree judges the owned worktree once at the start of an implement or capture entry.

@@ -36,7 +36,7 @@ func caseConsoleRetrieval(t *testing.T) {
 		{`{"method":"decision","revision":"stale"}`, "", 409, config.Retrieval{}},
 	} {
 		t.Run(row.body, func(t *testing.T) {
-			const original = `{"limits":{"max_fix_rounds":7}}`
+			const original = `{"limits":{"max_parallel_tasks":7}}`
 			writeTestFile(t, settingsPath(), original)
 			revision := checkConsoleRetrievalResponse(t, servedConsoleText(t, h, "/api/settings"), config.Retrieval{Method: "decision"})
 			var body consoleRow
@@ -57,7 +57,7 @@ func caseConsoleRetrieval(t *testing.T) {
 			cfg, err := config.Load(projectConfigPath(project))
 			designOK(t, err)
 			compareEqual(t, *cfg.Retrieval, row.want)
-			compareEqual(t, cfg.Limits.MaxFixRounds, 7)
+			compareEqual(t, cfg.Limits.MaxParallelTasks, 7)
 			designOK(t, json.Unmarshal(r.Body.Bytes(), &body))
 			compareEqual(t, []any{body["previous_revision"], body["revision"], wakes}, []any{revision, body["snapshot_revision"], before + 1})
 			posted := checkConsoleRetrievalResponse(t, r.Body.String(), row.want)

@@ -24,8 +24,6 @@ func continuedCaptureConflict(kind graph.Failure, result any) bool {
 	return (kind == graph.MergeConflict || kind == graph.ConflictUnresolved) && conflictResult(result)
 }
 
-const maxConflictRounds = 2
-
 func conflictContinue(run store.Run) *mergedNext {
 	if run.Status != "failed" || (run.Failure != graph.MergeConflict && run.Failure != graph.ConflictUnresolved) {
 		return nil
@@ -34,7 +32,7 @@ func conflictContinue(run store.Run) *mergedNext {
 		return nil
 	}
 	var value attemptRunResult
-	if json.Unmarshal([]byte(run.Result), &value) != nil || value.Continue == nil || value.AfterAbort != nil {
+	if json.Unmarshal([]byte(run.Result), &value) != nil || value.Continue == nil || value.AfterAbort != nil || value.AttemptEnd != nil {
 		return nil
 	}
 	if value.Continue.Kind != "conflict" && value.Continue.Kind != "conflict_unresolved" {
@@ -43,51 +41,7 @@ func conflictContinue(run store.Run) *mergedNext {
 	return value.Continue
 }
 
-// Count opened rounds, not stage retries or continued rows.
-// A requestless future row can precede its trigger's reset, so count only ordinary rounds through the active round.
-func roundCounts(runs []store.Run, through int) (ordinary, conflicts int) {
-	ordinary = 1
-	seen := map[int]bool{1: true}
-	var trigger store.Run
-	for _, run := range runs {
-		if integrationGate(run) {
-			continue
-		}
-		if conflictContinue(run) != nil {
-			conflicts++
-		}
-		if run.Stage != "implement" {
-			trigger = run
-			continue
-		}
-		if seen[run.Round] || run.Round > through {
-			continue
-		}
-		seen[run.Round] = true
-		if trigger.Failure == graph.GateFailed || trigger.Failure == graph.ReviewRejected || mergeContinue(trigger) != nil {
-			ordinary++
-		}
-	}
-	return ordinary, conflicts
-}
-
-func (e *Engine) attemptRoundCounts(ctx context.Context, a *attemptState) (int, int, error) {
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	if err != nil {
-		return 0, 0, err
-	}
-	ordinary, conflicts := roundCounts(runs, a.round)
-	return ordinary, conflicts, nil
-}
-
 func (e *Engine) openConflict(ctx context.Context, a *attemptState, head string, files []string, markers []conflictMarker) error {
-	_, count, err := e.attemptRoundCounts(ctx, a)
-	if err != nil {
-		return err
-	}
-	if count >= maxConflictRounds {
-		return &agent.RunError{Failure: string(graph.MergeConflict)}
-	}
 	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
