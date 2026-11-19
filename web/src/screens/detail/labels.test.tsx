@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { TimeTag } from './TimeTag';
 import { actionLabel, bulkSentence, clock, dateAt, goalLabel, groupOutcomeText, groupSentence, relative, stamp, taskEnded, taskLabel } from './labels';
 
 const language = { langCode, languages, t };
 const format = (id: string, ...args: unknown[]) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
-afterEach(() => applyLanguage(language));
+afterEach(() => { applyLanguage(language); vi.useRealTimers(); });
 const now = Date.parse('2026-11-18T12:00:00Z');
 
 it.each([
@@ -40,12 +40,25 @@ it('keeps offset instants and KST date rollover accurate and lets touch and keyb
   await user.keyboard('{Enter}'); expect(trigger.textContent).toBe('시각');
 });
 
+it('keeps its initial time across unrelated renders and uses an explicitly updated time when supplied', () => {
+  applyLanguage({ ...language, t: format });
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
+  const at = new Date(now - 60000).toISOString();
+  const { rerender } = render(<TimeTag at={at} />);
+  const trigger = screen.getByRole('button', { name: '1분 전' });
+  vi.setSystemTime(now + 600000);
+  rerender(<TimeTag at={at} />);
+  expect(screen.getByRole('button', { name: '1분 전' })).toBe(trigger);
+  rerender(<TimeTag at={at} now={now + 600000} />);
+  expect(screen.getByRole('button', { name: '11분 전' })).toBe(trigger);
+});
+
 it('uses runtime translations rather than fixing labels before language loading', () => {
   expect(actionLabel('stop')).toBe('일시정지');
   applyLanguage({ ...language, t: id => `translated:${id}` });
   expect(actionLabel('stop')).toBe('translated:일시정지');
   expect(actionLabel('restart')).toBe('translated:다시 시작');
-  expect(relative('invalid')).toBe('translated:관측 없음');
+  expect(relative('invalid', now)).toBe('translated:관측 없음');
 });
 
 it.each([

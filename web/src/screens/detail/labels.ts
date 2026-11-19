@@ -69,7 +69,7 @@ export function stamp(at?: string) {
   const kst = new Date(date.getTime() + 9 * 3600000);
   return `${String(kst.getUTCFullYear()).padStart(4, '0')}-${pad(kst.getUTCMonth() + 1)}-${pad(kst.getUTCDate())} ${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())} KST`;
 }
-export function relative(at: string, now = Date.now()) {
+export function relative(at: string, now: number) {
   const date = dateAt(at);
   if (!date) return t('관측 없음');
   const seconds = Math.floor((now - date.getTime()) / 1000), ahead = seconds < 0, abs = Math.abs(seconds);
