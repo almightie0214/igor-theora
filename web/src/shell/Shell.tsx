@@ -10,6 +10,7 @@ import { readPreference, useEditing, useMedia, useViewport, writePreference } fr
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
+import { UsagePanelProvider, UsagePanelTrigger } from '../screens/usage/UsagePanel';
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
 
@@ -31,7 +32,7 @@ export function Shell({ children, header, attentionCount = 0, windowHost = insta
   };
   const sidebarToggle = !forcedCompact && <IconButton icon="panel" onPress={toggle} data-layout-focus="sidebar-toggle"
     aria-expanded={!compact} label={compact ? t('사이드바 펼치기') : t('사이드바 접기')} />;
-  return <LayoutFocus mode={`${phone}:${forcedCompact}:${editing}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
+  return <UsagePanelProvider><LayoutFocus mode={`${phone}:${forcedCompact}:${editing}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
     <RouterProvider navigate={navigate}>
       {/* usePress recognizes its stylesheet ID and does not inject an inline copy. */}
       <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles} />
@@ -40,7 +41,7 @@ export function Shell({ children, header, attentionCount = 0, windowHost = insta
           <div className="shell-sidebar-head"><a className="shell-brand" href="/" aria-label="Theora" data-layout-focus="brand">
             <img src="/icon-32.png" alt="" width={28} height={28} />{!compact && 'Theora'}</a></div>
           <Navigation address={address} compact={compact} attentionCount={attentionCount} />
-          {!windowMode && <div className="shell-sidebar-bottom">{sidebarToggle}</div>}
+          <div className="shell-sidebar-bottom"><UsagePanelTrigger compact={compact} />{!windowMode && sidebarToggle}</div>
         </aside>}
         <div className="shell-workspace">
           <ShellHeader header={header} toggle={windowMode && sidebarToggle} host={windowHost} mode={windowMode}>
@@ -51,7 +52,7 @@ export function Shell({ children, header, attentionCount = 0, windowHost = insta
         </div>
       </div>
     </RouterProvider>
-  </LayoutFocus>;
+  </LayoutFocus></UsagePanelProvider>;
 }
 
 function ShellHeader({ header, toggle, host, mode, children }: {

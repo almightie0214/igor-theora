@@ -23,12 +23,12 @@ test('sidebar navigation opens auxiliary screens and browser Back restores the p
   await expect(navigation.getByRole('link', { name: '설정' })).toBeFocused();
   await expect(navigation.getByRole('link', { name: 'Task 보드' })).toHaveAttribute('aria-current', 'page');
   await navigation.getByRole('link', { name: '사용량' }).click();
-  await expect(page).toHaveURL(/\/usage$/);
+  await expect(page).toHaveURL(url => url.pathname === '/usage');
   await expect(banner.getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
   await navigation.getByRole('link', { name: '프로젝트', exact: true }).click();
   await expect(banner.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(/\/usage$/);
+  await expect(page).toHaveURL(url => url.pathname === '/usage');
   await expect(banner.getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: '사용량' })).toHaveAttribute('aria-current', 'page');
   await page.goBack();
@@ -49,7 +49,7 @@ test('phone navigation exposes secondary destinations through a keyboard menu', 
   await page.getByRole('button', { name: '더 보기', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: '프로젝트', exact: true })).toBeVisible();
   await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: '받은편지함', exact: true })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: '사용현황', exact: true })).toBeFocused();
   await page.keyboard.press('Home');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/projects$/);
