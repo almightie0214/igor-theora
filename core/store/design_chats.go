@@ -29,6 +29,8 @@ type DesignChat struct {
 	GoalTitle                                             string
 	Checkpoint, Preview                                   string
 	PreviewMine                                           bool
+	HasDraft                                              bool
+	Asks                                                  int64
 	CheckpointTainted                                     bool
 	Draft                                                 []byte
 	GoalRoomUnfinished                                    bool
@@ -357,14 +359,15 @@ const designChatColumns = `c.model,c.kind,c.id,COALESCE(` + goalRoomTitleSQL + `
 
 const designChatPreviewColumns = `,
  COALESCE((SELECT substr(CASE WHEN COALESCE(t.answer,'')<>'' THEN t.answer WHEN t.error<>'' THEN t.error ELSE t.text END,1,1000) FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),''),
- COALESCE((SELECT COALESCE(t.answer,'')='' AND t.error='' FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),0)`
+ COALESCE((SELECT COALESCE(t.answer,'')='' AND t.error='' FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),0),
+ EXISTS(SELECT 1 FROM design_drafts d WHERE d.chat_id=c.id),` + assistantChatAsksSQL
 
 func scanDesignChat(row interface{ Scan(...any) error }, preview bool) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered, folders string
 	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &c.GoalTitle, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.ContextVersion, &c.UnreadAnswers, &c.UnreadErrors, &c.GoalRoomUnfinished}
 	if preview {
-		fields = append(fields, &c.Preview, &c.PreviewMine)
+		fields = append(fields, &c.Preview, &c.PreviewMine, &c.HasDraft, &c.Asks)
 	}
 	err := row.Scan(fields...)
 	if err != nil {
