@@ -19,10 +19,11 @@ export function CandidateSearch({ project, selected, onChange, onTools }: {
 function CandidateResults({ project, search, selected, onChange, onTools }: {
   project: string; search: string; selected: readonly string[]; onChange: (value: readonly string[]) => void; onTools: (tools: readonly string[]) => void;
 }) {
-  const [pages, setPages] = useState(1), [retry, setRetry] = useState(0);
+  const [pages, setPages] = useState(1), [retries, setRetries] = useState<Readonly<Record<string, number>>>({});
   const reads = useRead<CandidatePage>(Array.from({ length: pages }, (_, index) => ({ key: String(index + 1), project,
-    path: `/api/compare/candidates?q=${encodeURIComponent(search)}&page=${index + 1}`, revision: String(retry) })), true);
-  const first = reads['1'], last = reads[String(pages)];
+    path: `/api/compare/candidates?q=${encodeURIComponent(search)}&page=${index + 1}`, revision: String(retries[index + 1] ?? 0) })), true);
+  const first = reads['1'], complete = Object.values(reads).every(read => read.fresh);
+  const totalPages = first.data ? Math.max(1, Math.ceil(first.data.total / 50)) : '—';
   const rows = Object.values(reads).flatMap(read => read.data?.rows ?? []);
   // The server owns the list of removable tools; this is delivered after a successful read only.
   const tools = first.data?.without_tools;
@@ -33,7 +34,10 @@ function CandidateResults({ project, search, selected, onChange, onTools }: {
       <span className="surface-check"><Icon name="check" /></span><span>{candidateLabel(row)} · touches {row.touches}</span>
     </Checkbox>; })}
     {!rows.length && !first.error && <p role="status">{first.phase === 'ready' ? t('비교 가능한 완료 Task가 없습니다') : t('불러오는 중…')}</p>}
-    {last.error && <Callout kind="error">{last.error}<SmallLabelButton onPress={() => setRetry(retry + 1)}>{t('다시 시도')}</SmallLabelButton></Callout>}
-    {(first.data?.total ?? 0) > pages * 50 && <SmallLabelButton isDisabled={!last.fresh} onPress={() => setPages(pages + 1)}>{t('더 보기')}</SmallLabelButton>}
+    {Object.entries(reads).filter(([, read]) => read.error).map(([page, read]) => <Callout key={page} kind="error">
+      {t('{0} / {1} 페이지', page, totalPages)} · {read.error}
+      <SmallLabelButton onPress={() => setRetries(previous => ({ ...previous, [page]: (previous[page] ?? 0) + 1 }))}>{t('다시 시도')}</SmallLabelButton>
+    </Callout>)}
+    {(first.data?.total ?? 0) > pages * 50 && <SmallLabelButton isDisabled={!complete} onPress={() => setPages(pages + 1)}>{t('더 보기')}</SmallLabelButton>}
   </div>;
 }

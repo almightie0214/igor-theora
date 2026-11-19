@@ -112,6 +112,56 @@ it('retains cross-search selections, ignores stale candidates, and appends pages
   expect(calls.at(-1)?.path).toBe('/api/compare/candidates?q=xy&page=2&project=B');
 });
 
+it.each([2, 3])('retries only the failed candidate page %s and preserves successful pages and selections', async failedPage => {
+  const { state, calls, show } = mountCompare(), user = userEvent.setup();
+  const reads = new Map<number, number>(), retry = deferred<Response>();
+  state.candidateReply = async url => {
+    const page = Number(url.searchParams.get('page'));
+    reads.set(page, (reads.get(page) ?? 0) + 1);
+    if (page === failedPage) return reads.get(page) === 1
+      ? Response.json({ error: 'page unavailable' }, { status: 500 }) : retry.promise;
+    if (reads.get(page)! > 1) return Response.json({ error: 'successful page was reloaded' }, { status: 500 });
+    return Response.json({ rows: [{ goal: 'source', id: String(page), title: `Page ${page}`, touches: 1 }],
+      page, total: failedPage * 50, without_tools: ['delegate', 'run'] });
+  };
+  await user.click(await screen.findByRole('button', { name: '비교 만들기' }));
+  const first = await screen.findByRole('checkbox', { name: /Page 1/ });
+  await user.click(first);
+  await user.click(screen.getAllByRole('checkbox', { name: 'delegate' })[0]);
+  for (let page = 2; page <= failedPage; page++) {
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    if (page < failedPage) await screen.findByRole('checkbox', { name: new RegExp(`Page ${page}`) });
+  }
+  expect((await screen.findByRole('alert')).textContent).toContain('page unavailable');
+  const before = calls.length;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(calls.slice(before)).toEqual([{ path: `/api/compare/candidates?q=&page=${failedPage}&project=B`, method: 'GET', body: undefined }]);
+  expect((first as HTMLInputElement).checked).toBe(true);
+  await act(async () => retry.resolve(Response.json({ rows: [{ goal: 'source', id: String(failedPage), title: `Page ${failedPage}`, touches: 1 }],
+    page: failedPage, total: failedPage * 50, without_tools: ['delegate', 'run'] })));
+  await screen.findByRole('checkbox', { name: new RegExp(`Page ${failedPage}`) });
+  expect(screen.getByRole('checkbox', { name: /Page 1/ })).toBe(first);
+  expect((first as HTMLInputElement).checked).toBe(true);
+  expect((screen.getAllByRole('checkbox', { name: 'delegate' })[0] as HTMLInputElement).checked).toBe(true);
+  expect(screen.queryByRole('alert')).toBeNull();
+  show(false);
+  const pageReply = (page: number) => Response.json({ rows: [{ goal: 'source', id: String(page), title: `Page ${page}`, touches: 1 }],
+    page, total: failedPage * 50, without_tools: ['delegate', 'run'] });
+  state.candidateReply = async url => Number(url.searchParams.get('page')) === 1
+    ? Response.json({ error: 'earlier page unavailable' }, { status: 500 }) : pageReply(Number(url.searchParams.get('page')));
+  show(true);
+  expect((await screen.findByRole('alert')).textContent).toContain('earlier page unavailable');
+  expect(screen.getByRole('button', { name: /심판/, expanded: false })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: 'id' })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull());
+  state.candidateReply = async url => pageReply(Number(url.searchParams.get('page')));
+  const beforeEarlierRetry = calls.length;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(calls.slice(beforeEarlierRetry)).toEqual([{ path: '/api/compare/candidates?q=&page=1&project=B', method: 'GET', body: undefined }]);
+  expect((screen.getByRole('checkbox', { name: /Page 1/ }) as HTMLInputElement).checked).toBe(true);
+});
+
 it('recovers a failed candidate read in place without showing a false empty result', async () => {
   const { state } = mountCompare(), user = userEvent.setup();
   state.candidateReply = async () => Response.json({ error: 'candidates unavailable' }, { status: 500 });

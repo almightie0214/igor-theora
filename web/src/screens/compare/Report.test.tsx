@@ -59,7 +59,7 @@ describe('comparison report', () => {
 
   it.each([true, false])('confirms goal control once and waits for SSE before the reverse action (stopped %s)', async stopped => {
     const data = { ...report(), stopped };
-    const { state, calls, store } = mountCompare('/compare/report/sample?project=B', data), user = userEvent.setup();
+    const { state, calls, store, show } = mountCompare('/compare/report/sample?project=B', data), user = userEvent.setup();
     const label = stopped ? '시작' : '일시정지';
     await user.click(await screen.findByRole('button', { name: label }));
     expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
@@ -71,7 +71,15 @@ describe('comparison report', () => {
     expect(screen.getByRole('button', { name: label + ' 중…' }).hasAttribute('disabled')).toBe(true);
     state.report = { ...state.report, stopped: !stopped };
     act(() => store.tables({ project: 'B', tables: ['goals'] }));
-    await screen.findByRole('button', { name: stopped ? '일시정지' : '시작' });
+    const reverse = await screen.findByRole('button', { name: stopped ? '일시정지' : '시작' });
+    expect(reverse.hasAttribute('disabled')).toBe(false);
+    show(false);
+    state.report = { ...state.report, stopped };
+    act(() => store.tables({ project: 'B', tables: ['goals'] }));
+    show(true);
+    const external = await screen.findByRole('button', { name: label });
+    expect(external.hasAttribute('disabled')).toBe(false);
+    expect(screen.queryByRole('button', { name: label + ' 중…' })).toBeNull();
     expect(calls.filter(call => call.method === 'POST')).toHaveLength(1);
   });
 

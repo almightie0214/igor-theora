@@ -43,7 +43,8 @@ function CompareList({ rows, project, now }: { rows: readonly Comparison[]; proj
 }
 function GoalControl({ data, project }: { data: Report; project: string }) {
   const api = useApi(), [pending, setPending] = useState<{ target: boolean; data: Report } | null>(null);
-  const busy = !!pending && (pending.data === data || pending.target !== data.stopped);
+  if (pending && pending.data !== data && pending.target === data.stopped) setPending(null);
+  const busy = !!pending;
   const action = data.stopped ? 'start' : 'stop', label = data.stopped ? t('시작') : t('일시정지');
   return <ConfirmDialog title={label} confirmLabel={label}
     description={t('{0} 의 미완료 Task 전체를 {1}할까요?{2}', data.id, label, action === 'start' ? t(' 필요한 미완료 선행 Task도 함께 시작합니다.') : '')}

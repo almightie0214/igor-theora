@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { render } from '@testing-library/react';
 import { applyLanguage } from '../../app/language';
 import { CurrentProjectContext, useAddress } from '../../app/navigation';
@@ -42,8 +43,9 @@ export function mountCompare(path = '/compare?project=B', initialReport = report
   });
   const store = new ConsoleStore(api); store.base(base('A')); store.base(base('B')); store.setVisible(true);
   function Screen() { return <CompareScreen address={useAddress()} />; }
-  const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary><HeaderToolsProvider>
-    <HeaderToolSlot name="create" /><Screen />
-  </HeaderToolsProvider></ReloadBoundary></CurrentProjectContext></ConsoleDataProvider>);
-  return { state, calls, store, ...view };
+  const content = (visible: boolean) => <ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary><HeaderToolsProvider>
+    <HeaderToolSlot name="create" /><Activity mode={visible ? 'visible' : 'hidden'}><Screen /></Activity>
+  </HeaderToolsProvider></ReloadBoundary></CurrentProjectContext></ConsoleDataProvider>;
+  const view = render(content(true));
+  return { state, calls, store, ...view, show: (visible: boolean) => view.rerender(content(visible)) };
 }
