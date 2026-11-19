@@ -1,11 +1,12 @@
 import { StrictMode, useEffect } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
 import { useAddress, useNavigate } from '../../app/navigation';
 import type { ScreenProps } from '../../app/route';
-import { ConsoleDataProvider } from '../../data';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import { CreateComparison } from '../compare/CreateComparison';
 import { deferred } from '../../data/test-helpers';
 import { useReload } from '../../header/ReloadBoundary';
 import { fixture } from './test-helpers';
@@ -64,6 +65,15 @@ it('waits for pending settings work and only applies the newest click', async ()
   await act(async () => pending.resolve()); expect(location.pathname).toBe('/design/18');
 });
 
+it('retains the destination as a retry link if pending work rejects', async () => {
+  const f = fixture(); window.history.replaceState(null, '', '/tasks');
+  render(f.tree(<Probe settle={async () => { throw new Error('save refused'); }} />));
+  await send(f.messages, { type: 'theora-open', url: chat });
+  expect(location.pathname).toBe('/tasks');
+  expect(await screen.findByText('save refused')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '다시 시도' }).getAttribute('href')).toBe(chat);
+});
+
 it('does not override a newer manual navigation while settings are settling', async () => {
   const f = fixture(), pending = deferred<void>();
   window.history.replaceState(null, '', '/settings/notify');
@@ -82,26 +92,39 @@ it('discards pending navigation when the receiving service unmounts', async () =
 });
 
 function Screen({ address }: ScreenProps) {
-  return <main><h1>{address.path}</h1><input aria-label="Draft" /></main>;
+  return <main><h1>{address.path}</h1></main>;
 }
-it('connects the worker in the real app shell, retains drafts and supports browser Back', async () => {
-  const f = fixture(); window.history.replaceState(null, '', '/tasks');
+function ComparisonScreen() {
+  return <main><h1>/compare</h1><CreateComparison project="A" ids={[]} /></main>;
+}
+it('opens a notification from a real dirty comparison form and retains its draft on Back', async () => {
+  const f = fixture(); window.history.replaceState(null, '', '/compare');
+  const store = new ConsoleStore(new ApiClient(async path => Response.json(path.startsWith('/api/compare/candidates')
+    ? { rows: [], total: 0, without_tools: [] } : { models: {} })));
   const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: f.messages });
   try {
-    const view = render(<ConsoleDataProvider store={f.store}><RoutedApp routes={[
-      { name: 'tasks', paths: ['/tasks'], Screen }, { name: 'design', paths: ['/design', /^\/design\/[1-9]\d*$/], Screen },
+    const view = render(<ConsoleDataProvider store={store}><RoutedApp routes={[
+      { name: 'compare', paths: ['/compare'], Screen: ComparisonScreen },
+      { name: 'design', paths: ['/design', /^\/design\/[1-9]\d*$/], Screen },
     ]} /></ConsoleDataProvider>);
-    const shell = screen.getByRole('banner');
-    const draft = screen.getByRole('textbox', { name: 'Draft' }); await userEvent.setup().type(draft, 'keep me');
+    const shell = screen.getByRole('banner'), user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '비교 만들기' }));
+    const dialog = await screen.findByRole('dialog', { name: '비교 만들기' });
+    const id = within(dialog).getByRole('textbox', { name: 'id' }) as HTMLInputElement;
+    await user.clear(id); await user.type(id, 'unsent-comparison');
+    const draft = within(dialog).getAllByRole('textbox', { name: '계약 폴더 (선택)' })[0] as HTMLInputElement;
+    await user.type(draft, 'unsent/contracts');
     await send(f.messages, { type: 'theora-open', url: chat });
     expect(screen.getByRole('heading', { name: '/design/17' })).toBeTruthy(); expect(screen.getByRole('banner')).toBe(shell);
     await act(async () => {
       const popped = new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
       history.back(); await popped;
     });
-    await screen.findByRole('heading', { name: '/tasks' });
-    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Draft' }) as HTMLInputElement).value).toBe('keep me'));
+    await screen.findByRole('dialog', { name: '비교 만들기' });
+    await waitFor(() => expect(draft.value).toBe('unsent/contracts'));
+    expect(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'id' })).toBe(id);
+    expect(id.value).toBe('unsent-comparison');
     view.unmount();
   } finally {
     if (original) Object.defineProperty(navigator, 'serviceWorker', original);

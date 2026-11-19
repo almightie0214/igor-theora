@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { readAddress } from '../../app/address';
+import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import { useApi } from '../../data';
 import { useReload } from '../../header/ReloadBoundary';
@@ -42,10 +43,13 @@ export function PushServices({ children, browser = browserPush, messages = navig
     if (!url || sameChat(url)) return;
     const order = ++sequence.current;
     try {
-      if (!await reload.settle() || order !== sequence.current || sameChat(url)) return;
+      // Activity retains drafts on in-app navigation; dirty only blocks document reloads.
+      await reload.settle();
+      if (order !== sequence.current || sameChat(url)) return;
       navigate(url.pathname + url.search + url.hash);
     } catch (error) {
-      toasts.show({ title: error instanceof Error ? error.message : String(error), key: 'push-open', kind: 'error' });
+      toasts.show({ title: error instanceof Error ? error.message : String(error), key: 'push-open', kind: 'error',
+        description: <a href={url.pathname + url.search + url.hash}>{t('다시 시도')}</a> });
     }
   });
   useEffect(() => {
