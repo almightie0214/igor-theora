@@ -2,7 +2,7 @@ import { expect, test } from './test';
 
 test('opens completed history, expands a Goal and reads completion and merge metadata in both views', async ({ page }) => {
   await page.goto('/done');
-  await expect(page.getByRole('heading', { name: '작업 이력', exact: true })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('heading', { name: '작업 이력', exact: true })).toBeVisible();
   await expect(page.getByText('1–1 / 1 Goal')).toBeVisible();
   const goal = page.getByRole('row', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ });
   await expect(goal.getByText('1/4')).toBeVisible();
