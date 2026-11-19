@@ -139,7 +139,7 @@ function NewFolderRow({ name, busy, rowRef, inputRef, onChange, onSubmit, onCanc
           onSubmit();
         }
       }} />
-    <SmallLabelButton isDisabled={busy} onPress={onSubmit}>{t('만들기')}</SmallLabelButton>
+    <SmallLabelButton isBusy={busy} onPress={onSubmit}>{t('만들기')}</SmallLabelButton>
     <SmallLabelButton isDisabled={busy} onPress={onCancel}>{t('취소')}</SmallLabelButton>
   </div>;
 }
@@ -217,7 +217,9 @@ function FolderTreeView({ tree, treeRef, listLoading, busy, busyRef, treeWrapRef
       selectionMode="single" selectionBehavior="replace" disallowEmptySelection escapeKeyBehavior="none"
       selectedKeys={selected} onSelectionChange={handleSelectionChange}
       expandedKeys={expanded} onExpandedChange={handleExpandedChange}
-      renderEmptyState={() => listLoading ? null : <p className="folder-picker-empty">{t('폴더가 없습니다')}</p>}>
+      renderEmptyState={() => listLoading
+        ? <p className="folder-picker-loading" role="status"><Icon name="spinner" className="control-spin" /><span>{t('불러오는 중')}</span></p>
+        : <p className="folder-picker-empty">{t('폴더가 없습니다')}</p>}>
       <TreeStateBridge stateRef={treeStateRef} />
       <Collection items={rootNodes} dependencies={[tree.nodes]}>
         {node => <FolderTreeItem node={node} nodes={tree.nodes} busy={busy}

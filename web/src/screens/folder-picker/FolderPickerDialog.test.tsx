@@ -123,12 +123,20 @@ async function openPicker(user: ReturnType<typeof userEvent.setup>, h: ReturnTyp
   return screen.getByRole('dialog', { name: '폴더 찾기' });
 }
 
-it('opens over a parent dialog, resolves initial ancestor chain, and restores focus on cancel and Escape', async () => {
+it('opens over a parent dialog, shows initial loading state, resolves ancestor chain, and restores focus on cancel and Escape', async () => {
     const user = userEvent.setup();
     const h = createHarness('/isolated/A');
+    const pendingInitial = deferred<Reply>();
+    h.answers.set('/isolated', pendingInitial.promise);
     const dialog = await openPicker(user, h);
 
+    expect(within(dialog).getAllByRole('status').map(node => node.textContent)).toEqual(['폴더를 고르세요', '불러오는 중']);
+    expect(dialog.querySelector('[aria-busy="true"]')).toBeTruthy();
+
+    await act(async () => { pendingInitial.resolve(ok(list('/isolated', '/', ['A', 'B']))); });
     await waitFor(() => expect(rowNames(dialog)).toEqual(['/', 'isolated', 'A', 'B']));
+    expect(within(dialog).queryByText('불러오는 중')).toBeNull();
+    expect(dialog.querySelector('[aria-busy="true"]')).toBeNull();
     expect(h.folderReads).toEqual(['/isolated', '/', '']);
     expect(rowLevels(dialog)).toEqual([1, 2, 3, 3]);
     expectSelected(dialog, '/isolated');
@@ -301,6 +309,7 @@ it('opens over a parent dialog, resolves initial ancestor chain, and restores fo
     const createBtn = within(dialog).getByRole('button', { name: '만들기' }) as HTMLButtonElement;
     await user.click(createBtn);
     expect(createBtn.disabled).toBe(true);
+    expect(createBtn.getAttribute('aria-busy')).toBe('true');
     expect(h.creates).toEqual([{ path: '/isolated', name: 'new' }]);
 
     const busyReads = h.folderReads.length;
@@ -320,6 +329,7 @@ it('opens over a parent dialog, resolves initial ancestor chain, and restores fo
     h.setCreateReply(() => fail('이미 있는 이름입니다'));
     await user.keyboard('{Enter}');
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain('이미 있는 이름입니다'));
+    expect(within(dialog).getByRole('button', { name: '만들기' }).getAttribute('aria-busy')).toBeNull();
     expect(dupInput.value).toBe('duplicate');
     expectSelected(dialog, '/isolated/new');
 

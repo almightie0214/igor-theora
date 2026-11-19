@@ -88,11 +88,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.folder-picker-empty {
+.folder-picker-empty, .folder-picker-loading {
   margin: 0;
   padding: var(--sp-2);
   color: var(--muted);
   font-size: var(--fs-sm);
+}
+.folder-picker-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
 }
 @media (hover: none), (pointer: coarse) {
   .folder-picker-row {
