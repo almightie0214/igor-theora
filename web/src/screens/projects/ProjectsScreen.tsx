@@ -10,11 +10,11 @@ import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { PanelLayout } from '../../shell/PanelLayout';
 import { progress } from '../../shell/names';
-import { BulkExecutionControls, ExecutionProvider } from '../detail/ExecutionControls';
-import type { ExecutionControl } from '../detail/types';
+import { BulkExecutionControls, ExecutionProvider, useExecution } from '../detail/ExecutionControls';
+import type { ExecutionControl, Task } from '../detail/types';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectPanel, ReadText } from './ProjectPanel';
-import { editTitle, projectEngine, projectProgress } from './model';
+import { editTitle, projectEngine, projectExecutionNext, projectProgress } from './model';
 import type { Edit, EditKind, Project, ProjectView } from './model';
 import './projects.css';
 
@@ -37,9 +37,9 @@ function ProjectMenu({ project, edit }: { project: ProjectView; edit: (kind: Edi
       danger: kind === 'remove' }))} onAction={key => edit(String(key) as EditKind)} />;
 }
 function ProjectExecution({ project }: { project: ProjectView }) {
-  const control = project.snapshot?.execution as ExecutionControl | undefined;
-  const tasks = project.snapshot?.tasks ?? [];
-  const next = tasks.some(task => (task.execution as { selected?: boolean } | undefined)?.selected) ? 'stop' : 'start';
+  const owner = useExecution(), control = project.snapshot?.execution as ExecutionControl | undefined;
+  const tasks = project.snapshot?.tasks as readonly Task[] | undefined ?? [];
+  const next = projectExecutionNext(tasks.map(task => owner.decorate({ ...task, project: project.id, execution_control: control })));
   return <BulkExecutionControls name={project.name} compact auto next={next}
     target={{ project: project.id, execution_scope: 'project', execution_control: control }} />;
 }
@@ -75,7 +75,7 @@ function ProjectsBody() {
     return (state: ConsoleState) => entries.map(item => {
       const snapshot = state.sources[item.id];
       const value: ProjectView = { ...item, ...snapshot?.project, id: item.id,
-        name: String(snapshot?.project?.name ?? item.name), snapshot };
+        name: item.name, snapshot };
       return { id: item.id, value, textValue: value.name };
     });
   }, [registryKey]);

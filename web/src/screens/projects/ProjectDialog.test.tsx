@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { deferred } from '../../data/test-helpers';
-import { gitInspect, harness, json } from './test-helpers';
+import { gitInspect, harness, json, projects } from './test-helpers';
 import type { Inspect } from './model';
 
 const language = { langCode, languages, t };
@@ -42,6 +42,47 @@ it.each([
   await waitFor(() => expect(screen.queryByRole('dialog', { name: label })).toBeNull());
   expect(posts(h)).toHaveLength(2);
   expect(screen.getByText('saved')).toBeTruthy();
+});
+
+it('updates row and panel names from the registry after rename and sends that name on the next edit despite an old snapshot', async () => {
+  const user = userEvent.setup(); let registry = [...projects];
+  const h = harness(async (path, init) => {
+    if (path === '/api/projects') return json({ projects: registry });
+    if (path === '/project/rename') {
+      const body = JSON.parse(String(init.body));
+      registry = registry.map(project => project.name === body.name ? { ...project, name: body.new_name } : project);
+      return json({ output: 'renamed' });
+    }
+    if (path === '/project/prefix') return json({});
+  });
+  await h.show();
+  const dialog = await openAction(user, '이름 수정');
+  await user.clear(within(dialog).getByRole('textbox', { name: '이름' }));
+  await user.type(within(dialog).getByRole('textbox', { name: '이름' }), 'New name');
+  await user.click(within(dialog).getByRole('button', { name: '저장' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '이름 수정' })).toBeNull());
+  expect(screen.getByRole('link', { name: 'Alpha' })).toBeTruthy();
+  act(() => h.store.tables({ project: 'A', tables: ['projects'] }));
+  const link = await screen.findByRole('link', { name: 'New name' });
+  expect(h.store.getSnapshot().sources.A.project?.name).toBe('Alpha');
+  h.rows('A', { project: { id: 'A', name: 'Alpha', branch: 'updated-branch' } });
+  expect(screen.getByRole('link', { name: 'New name' })).toBe(link);
+  const row = link.closest('[role=row]') as HTMLElement;
+  await user.click(within(row).getByRole('button', { name: 'Goal · 개요' }));
+  expect(screen.getByRole('heading', { level: 2, name: 'New name' })).toBeTruthy();
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(screen.getByText('updated-branch')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '뒤로' }));
+  await user.click(within(row).getByRole('button', { name: '프로젝트 메뉴' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Goal 접두 수정' }));
+  const prefix = screen.getByRole('dialog', { name: 'Goal 접두 수정' });
+  await user.clear(within(prefix).getByRole('textbox', { name: 'Goal 접두' }));
+  await user.type(within(prefix).getByRole('textbox', { name: 'Goal 접두' }), 'NEW');
+  await user.click(within(prefix).getByRole('button', { name: '저장' }));
+  expect(posts(h).map(request => [request.path, JSON.parse(String(request.init.body))])).toEqual([
+    ['/project/rename', { name: 'Alpha', new_name: 'New name' }], ['/project/prefix', { name: 'New name', prefix: 'NEW' }],
+  ]);
+  expect(h.requests.filter(request => request.path === '/api/projects')).toHaveLength(2);
 });
 
 it('confirms removal with name and running count, preserves failures and aborts a cancelled write without applying its late reply', async () => {

@@ -68,9 +68,10 @@ it('isolates failed completed-head reads, supports retry and revision invalidati
   expect(screen.getByRole('link', { name: 'A-1 | Open goal' })).toBeTruthy();
 });
 
-it('uses one source-scoped execution request and waits for SSE rather than repainting from the reply', async () => {
+it('starts a partially selected project with one source-scoped request and waits for SSE rather than repainting from the reply', async () => {
   const user = userEvent.setup(), reply = deferred<Response>();
   const h = harness(async path => path.startsWith('/execution') ? reply.promise : undefined);
+  h.rows('A', { tasks: [{ id: 'selected', goal: 'open', status: 'running', execution: { selected: true, active: true } }] });
   await h.show(); const row = alphaRow();
   await user.click(within(row).getByRole('button', { name: 'Alpha · 전체 시작' }));
   const confirm = screen.getByRole('dialog', { name: '전체 시작' });

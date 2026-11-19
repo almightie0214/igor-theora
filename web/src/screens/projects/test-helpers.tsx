@@ -12,7 +12,7 @@ export const projects: Project[] = [
 ];
 export function snapshot(project: Project): SourceSnapshot {
   return { project, goals: [{ id: 'open', seq: 1, title: 'Open goal', summary: 'Summary', status: 'open', done: 1, total: 3 }],
-    tasks: [{ id: 'one', goal: 'open', execution: { selected: false } }],
+    tasks: [{ id: 'one', title: 'One', status: 'ready', goal: 'open', execution: { selected: false } }],
     finished: { rev: '1', goals: 1, done: 2, total: 2 }, counts: { running: 1, pending: 2, ready: 3 },
     execution: { available: project.id === 'A', generation: 1, auto_start: false },
     engine: { state: 'running', projects: [{ path: project.path, status: 'running' }] } };

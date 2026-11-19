@@ -1,6 +1,8 @@
 import { t } from '../../app/language';
 import type { EngineState, Row, SourceSnapshot } from '../../data';
 import { engineLabel } from '../../header/engine';
+import { taskEnded } from '../detail/labels';
+import type { ExecutionDecoration, Task } from '../detail/types';
 
 export type Project = {
   id: string; name: string; path?: string; prefix?: string; branch?: string;
@@ -58,3 +60,11 @@ export function projectEngine(project: ProjectView) {
   return { label, reason: member?.reason };
 }
 export const issueURL = (goal: Goal, repo?: string) => goal.issue && repo?.startsWith('https://') ? `${repo}/issues/${goal.issue}` : '';
+
+type BulkTask = Pick<Task, 'status' | 'closed' | 'goal' | 'blocked_reason' | 'execution'> & Partial<Pick<ExecutionDecoration, 'execution_pending'>>;
+export function projectExecutionNext(tasks: readonly BulkTask[]): 'start' | 'stop' {
+  const members = tasks.filter(task => !task.closed && !taskEnded(task) && !task.goal.startsWith('theora-'));
+  const on = (task: BulkTask) => task.execution_pending ? task.execution_pending !== 'stop'
+    : !task.execution?.stopping && !!(task.execution?.selected || task.execution?.active);
+  return members.length && members.every(on) ? 'stop' : 'start';
+}

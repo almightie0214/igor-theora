@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { existingRepo, inspectActions, inspectBranches, inspectStatus, issueURL, pathName, projectEngine, projectProgress } from './model';
+import { existingRepo, inspectActions, inspectBranches, inspectStatus, issueURL, pathName, projectEngine, projectExecutionNext, projectProgress } from './model';
 import type { Inspect } from './model';
 import { submitBody } from './useProjectForm';
 import { gitInspect, projects, snapshot } from './test-helpers';
@@ -44,3 +44,26 @@ it.each([
 it.each([
   [undefined, ''], ['http://example.org/repo', ''], ['https://example.org/repo', 'https://example.org/repo/issues/10'],
 ])('only links issues for https repository %s', (repo, expected) => expect(issueURL({ id: 'g', issue: 10 }, repo)).toBe(expected));
+
+const off = { goal: 'g', status: 'ready' as const, execution: { selected: false } };
+const on = { ...off, execution: { selected: true } };
+const excluded = [
+  { ...off, status: 'done' as const }, { ...off, closed: true },
+  { ...off, status: 'blocked' as const, blocked_reason: 'closed: done' }, { ...off, goal: 'theora-review' },
+];
+const executionCases: { name: string; tasks: Parameters<typeof projectExecutionNext>[0]; next: 'start' | 'stop' }[] = [
+  { name: 'empty', tasks: [], next: 'start' },
+  { name: 'off', tasks: [off], next: 'start' },
+  { name: 'partially selected', tasks: [on, off], next: 'start' },
+  { name: 'all selected', tasks: [on, on], next: 'stop' },
+  { name: 'active but not selected', tasks: [{ ...off, execution: { active: true } }], next: 'stop' },
+  { name: 'stopping with selected and active flags', tasks: [on, { ...on, execution: { stopping: true, selected: true, active: true } }], next: 'start' },
+  { name: 'ignores done, closed and internal Goals', tasks: [on, ...excluded], next: 'stop' },
+  { name: 'excluded only', tasks: excluded, next: 'start' },
+  { name: 'blocked is still a member', tasks: [on, { ...off, status: 'blocked' }], next: 'start' },
+  { name: 'no execution state', tasks: [{ ...off, execution: undefined }], next: 'start' },
+  { name: 'pending start', tasks: [{ ...off, execution_pending: 'start' }], next: 'stop' },
+  { name: 'pending restart', tasks: [{ ...off, execution_pending: 'restart' }], next: 'stop' },
+  { name: 'pending stop', tasks: [{ ...on, execution_pending: 'stop' }], next: 'start' },
+];
+it.each(executionCases)('chooses the project action for $name', ({ tasks, next }) => expect(projectExecutionNext(tasks)).toBe(next));

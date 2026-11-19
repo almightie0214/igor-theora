@@ -39,7 +39,7 @@ function ProjectSources({ children }: { children: ReactNode }) {
     }, failure => { if (!controller.signal.aborted) setError(String(failure.message)); });
     return () => controller.abort();
   }, [api, current, visible, revision]);
-  const projects = registry.map(project => ({ ...project, name: String(sources[project.id]?.project?.name ?? project.name) }));
+  const projects = [...registry];
   if (current && !projects.some(project => project.id === current)) projects.unshift({ id: current, name: String(sources[current]?.project?.name ?? current) });
   const ids = JSON.stringify([...new Set([...projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
   useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
