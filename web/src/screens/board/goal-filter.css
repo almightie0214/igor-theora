@@ -9,12 +9,16 @@
 .goal-filter-label{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .goal-filter-option small{flex:none;color:var(--muted);font-size:var(--fs-sm)}
 .goal-filter-option[data-empty]{color:var(--muted)}
+.goal-filter-option:is([data-hovered],[data-focused]) small,.goal-filter-option[data-empty]:is([data-hovered],[data-focused]){color:var(--text-sub)}
 .goal-filter-check{box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border:1px solid var(--line-strong);border-radius:var(--r-sm)}
 .goal-filter-option[aria-selected=true] .goal-filter-check{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
 .goal-filter-actions{flex:none;border-top:1px solid var(--line);padding:var(--sp-1)}
 .goal-filter-empty{display:block;padding:var(--sp-2);color:var(--muted)}
 .goal-filter-input:focus-visible,.goal-filter-option[data-focus-visible]{outline:2px solid var(--accent-ring);outline-offset:2px}
-@media(max-width:688px),(pointer:coarse){
+@media(hover:none),(pointer:coarse){
   .goal-filter-option,.goal-filter-input,.goal-filter-actions button{min-height:44px}
+  .goal-filter-input{font-size:max(16px,var(--fs-md))}
+}
+@media(max-width:688px){
   .goal-filter-label{white-space:normal;overflow-wrap:anywhere}
 }
