@@ -1,11 +1,12 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Dialog, Heading } from 'react-aria-components';
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import { Button, IconButton, SmallLabelButton } from '../../parts/controls';
 import { SurfacePopover } from '../../parts/surfaces';
-import { quotaCredits, quotaName } from './charts/time';
+import { quotaCredits, quotaName, stamp } from './charts/time';
+import { quotaObservation } from './quotaObservation';
 import { useQuotaRefresh } from './useQuotaRefresh';
 import { QuotaAccounts, type QuotaAccount } from './QuotaAccounts';
 import { useUsageHome, useUsageRead, useUsageRevision } from './useUsageRead';
@@ -31,9 +32,10 @@ export function UsagePanelProvider({ children }: { children: ReactNode }) {
   </PanelContext>;
 }
 export function UsagePanelTrigger({ compact = false }: { compact?: boolean }) {
-  const open = useUsagePanel(), summary = useContext(SummaryContext), ref = useRef<HTMLButtonElement>(null);
-  return <Button ref={ref} className="usage-panel-trigger" aria-label={t('사용현황')} icon="chart" aria-haspopup="dialog"
-    onPress={() => { if (ref.current) open?.(ref.current); }}><span>{compact ? '' : summary || t('사용현황')}</span></Button>;
+  const open = useUsagePanel(), summary = useContext(SummaryContext), ref = useRef<HTMLButtonElement>(null), summaryId = useId();
+  return <><Button ref={ref} className="usage-panel-trigger" aria-label={t('사용현황')} icon="chart" aria-haspopup="dialog" aria-describedby={summary ? summaryId : undefined}
+    onPress={() => { if (ref.current) open?.(ref.current); }}><span title={summary || undefined}>{compact ? '' : summary || t('사용현황')}</span></Button>
+    {summary && <span id={summaryId} className="usage-visually-hidden">{summary}</span>}</>;
 }
 function chosenAccount(rows: readonly QuotaAccount[], choice: string) {
   return rows.find(row => row.key === choice) || rows.find(row => row.provider === choice && row.state === 'active') || rows.find(row => row.provider === choice) || rows[0];
@@ -43,6 +45,13 @@ function accountSummary(chosen: QuotaAccount | undefined, providers: readonly Us
   const top = [...(chosen.windows ?? [])].sort((a, b) => b.used_percent - a.used_percent)[0];
   const value = top ? `${Math.round(top.used_percent)}% · ${top.label_text || top.label}` : chosen.kind === 'api_key' ? quotaCredits(chosen.credits) : t('한도 정보 없음');
   return `${providers.find(provider => provider.id === chosen.provider)?.name || chosen.provider} · ${quotaName(chosen.name, chosen.key) || t('계정 {0}', chosen.rank)} · ${value}`;
+}
+function panelSummary(chosen: QuotaAccount | undefined, providers: readonly UsageProviderInfo[], status: { known: boolean; busy: boolean; error?: string }) {
+  if (!status.known && !status.error) return status.busy ? t('조회 중') : t('미확인');
+  const value = status.known ? accountSummary(chosen, providers) : t('미확인');
+  const observation = quotaObservation(chosen, status.error);
+  const issue = observation ? `${t('조회 실패')} · ${observation.at ? t('마지막 확인 {0}', stamp(observation.at)) : t('관측 없음')} · ${observation.error}` : '';
+  return [value, issue, status.busy ? t('조회 중…') : ''].filter(Boolean).join(' · ');
 }
 function JudgeLine({ judge }: { judge?: JudgeUsage }) {
   if (!judge) return null;
@@ -69,7 +78,9 @@ function QuotaPanel({ anchor, trigger, close, onSummary }: {
   const [choice, setChoice] = useState(() => { try { return localStorage.getItem('quota') || ''; } catch { return ''; } });
   const rows = (read.data ?? []).filter(row => row.connected), chosen = chosenAccount(rows, choice);
   const refresh = useQuotaRefresh(read.data, visible, engine);
-  useEffect(() => { onSummary(accountSummary(chosen, providers)); }, [chosen, providers, onSummary]);
+  const status = { known: read.data !== undefined, busy: visible && (read.busy || refresh.pending), error: read.error || refresh.error };
+  const summary = panelSummary(chosen, providers, status);
+  useEffect(() => { onSummary(summary); }, [summary, onSummary]);
   useEffect(() => {
     if (!visible) return;
     const timer = setInterval(() => setNow(Date.now()), 60000);
@@ -82,9 +93,9 @@ function QuotaPanel({ anchor, trigger, close, onSummary }: {
     placement="top start" className="usage-panel" data-expanded-side={expandedSide} data-shell-folded-nav={foldedNav || undefined}>
     <Dialog aria-label={t('사용현황')} className="surface-popover-dialog"><div className="usage-panel-head"><Heading slot="title">{t('사용현황')}</Heading>
       <IconButton icon="x" label={t('닫기')} onPress={close} /></div>
-      <PanelStatus stopped={engine === 'stopped'} pending={refresh.pending} error={read.error || refresh.error}
+      <PanelStatus stopped={engine === 'stopped'} pending={refresh.pending} error={status.error}
         loading={!read.data && read.busy} empty={!!read.data && !rows.length} retry={() => { if (read.error) setRetry(value => value + 1); else refresh.retry(); }} />
-      <QuotaAccounts rows={rows} choice={chosen?.key} choose={choose} now={now} providers={providers} />
+      <QuotaAccounts rows={rows} choice={chosen?.key} choose={choose} now={now} providers={providers} error={status.error} />
       <JudgeLine judge={judge} /><a href="/usage">{t('사용량')}</a>
     </Dialog>
   </SurfacePopover>;

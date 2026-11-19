@@ -27,7 +27,7 @@ test('gesture settings records while OFF, confirms a mapping and executes it thr
   await draw(page, page.getByRole('heading', { name: '조합', exact: true }));
   await expect(page.getByRole('status').filter({ hasText: '↓→ · 놓으면: 사용량' })).toBeAttached();
   await expect(page).toHaveURL(/\/settings\/gestures$/);
-  await page.mouse.up({ button: 'right' }); await expect(page).toHaveURL(/\/usage$/);
+  await page.mouse.up({ button: 'right' }); await expect(page).toHaveURL(url => url.pathname === '/usage');
   await page.goto('/settings/gestures');
   await expect(page.getByRole('button', { name: '매핑 편집 ↓→', exact: true })).toBeAttached();
   await page.getByRole('button', { name: '삭제 ↓→', exact: true }).click();
