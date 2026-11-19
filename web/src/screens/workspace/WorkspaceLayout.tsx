@@ -46,7 +46,7 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
     }
   }
   return <WorkspaceFocusBoundary className="workspace-layout" onHiddenFocus={handoff}>
-    <div ref={listRef} className="workspace-list" role="region" aria-label={t('Goal')}
+    <div ref={listRef} className="workspace-list" role="region" aria-label={t('Goal 목록')}
       tabIndex={-1} hidden={hideList} inert={hideList}>{list}</div>
     <div ref={areaRef} className="workspace-area" role="region" aria-label={t('진행')}
       tabIndex={-1} hidden={hideArea} inert={hideArea}>

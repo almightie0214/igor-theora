@@ -32,7 +32,7 @@ function Fixture({ initialList = true }: { initialList?: boolean }) {
 it('hands phone list focus into the opened area and Back to the exact opener without losing drafts or scroll', async () => {
   render(<Fixture />); const user = userEvent.setup();
   const opener = screen.getByRole('button', { name: 'Second' });
-  const list = screen.getByRole('region', { name: 'Goal' }); list.scrollTop = 80;
+  const list = screen.getByRole('region', { name: 'Goal 목록' }); list.scrollTop = 80;
   await user.click(opener);
   const area = screen.getByRole('region', { name: '진행' });
   expect(document.activeElement).toBe(area);
@@ -78,7 +78,7 @@ it('only moves focus when its own list, area or Back control becomes hidden', as
 it('returns focus from a disappearing area to the visible list even without an opener', async () => {
   window.innerWidth = 900; render(<Fixture />); const input = screen.getByRole('textbox');
   input.focus(); await resize(390);
-  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Goal' }));
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Goal 목록' }));
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
@@ -92,5 +92,5 @@ it('does not steal a nested panel handoff or focus a nested panel while the enti
   expect(document.activeElement).toBe(screen.getByRole('region', { name: '대화' }));
   await user.click(screen.getByRole('textbox', { name: 'Chat' }));
   mounted.rerender(view(true)); await resize(390);
-  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Goal' }));
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Goal 목록' }));
 });

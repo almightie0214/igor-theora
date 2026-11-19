@@ -32,7 +32,7 @@ export function ResponsivePanes({ progress, chat, initialPane = 'progress', pane
     <Tabs selectedKey={selected} onSelectionChange={key => select(key as Pane)}
       className="workspace-panes control-tabs" data-wide={wide || undefined}>
       <div ref={tabListRef} hidden={wide} inert={wide} className="workspace-pane-tabs">
-        <TabList aria-label={t('Goal')} className="control-tab-list">
+        <TabList aria-label={t('Goal 작업 공간')} className="control-tab-list">
           <Tab id="progress" className="control-tab" data-workspace-tab="progress">{t('진행')}</Tab>
           <Tab id="chat" className="control-tab" data-workspace-tab="chat">{t('대화')}</Tab>
         </TabList>
