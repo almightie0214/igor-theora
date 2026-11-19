@@ -80,7 +80,7 @@ export function Header() {
     <PortalSlot slot={slots.lang}><LanguageMenu isOpen={langOpen} onOpenChange={open => changeChild(slots.lang, setLangOpen, open)} /></PortalSlot>
     <div className="console-header" ref={root} data-reload-clean>
       <HeaderBrand counts={counts} />
-      <span className="header-title">{title(address)}</span><HeaderToolSlot name="create" />
+      <span className="header-title" role="heading" aria-level={1}>{title(address)}</span><HeaderToolSlot name="create" />
       {!phone && filter && <SlotHost node={slots.project} className="header-project-host" />}<HeaderToolSlot name="tools" />
       {address.list && <HeaderSearch slot={slots.search} inputRef={searchRef} folded={foldedSearch} isOpen={searchOpen} onOpenChange={setSearchOpen} />}
       <div className="header-right"><ToolsGroup narrow={narrow} moreVisible={moreOpen && moreMounted} onMoreOpenChange={toggleMore} childOpen={childOpen} langSlot={slots.lang}
