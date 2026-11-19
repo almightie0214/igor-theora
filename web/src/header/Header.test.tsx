@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { applyLanguage } from '../app/language';
+import { RoutedApp } from '../app/RoutedApp';
 import { CurrentProjectContext } from '../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../data';
 import type { Fetch } from '../data';
@@ -17,7 +18,7 @@ beforeEach(() => {
     { code: 'zh-CN', name: '简体中文' }, { code: 'zh-TW', name: '繁體中文' }],
     t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
 });
-function fixture(fetcher?: Fetch, children?: ReactNode) {
+function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode) {
   const calls: { path: string; init: RequestInit }[] = []; let reloads = 0;
   const api = new ApiClient(async (path, init) => {
     calls.push({ path, init });
@@ -27,13 +28,48 @@ function fixture(fetcher?: Fetch, children?: ReactNode) {
     return fetcher ? fetcher(path, init) : new Response('{}');
   });
   const store = new ConsoleStore(api); store.base(base()); store.base(base('B')); store.setVisible(true);
-  const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><HeaderServices reload={() => { reloads++; }}>
+  const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A">{application ?? <HeaderServices reload={() => { reloads++; }}>
     <Shell header={<Header />}>{children ?? <main />}</Shell>
-  </HeaderServices></CurrentProjectContext></ConsoleDataProvider>);
+  </HeaderServices>}</CurrentProjectContext></ConsoleDataProvider>);
   return { store, calls, reloads: () => reloads, ...view };
 }
 const posts = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method === 'POST');
 async function resize(width: number) { await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); }); }
+
+it.each([
+  [1440, '/tasks?view=goals'], [390, '/tasks'],
+] as const)('keeps the header heading on registered screens and history navigation at %ipx from %s', async (width, path) => {
+  window.innerWidth = width; history.replaceState({}, '', path);
+  const routes = ['/tasks', '/usage', '/projects'].map(route => ({
+    name: route, paths: [route], Screen: () => <main><p>등록 화면 본문</p></main>,
+  }));
+  fixture(undefined, undefined, <RoutedApp routes={routes} />);
+  const user = userEvent.setup(), banner = within(screen.getByRole('banner'));
+  const expectTitle = (name: string) => {
+    expect(banner.getByRole('heading', { name, level: 1 })).toBeTruthy();
+    expect(within(screen.getByRole('main')).queryByRole('heading')).toBeNull();
+    expect(within(screen.getByRole('main')).getByText('등록 화면 본문')).toBeTruthy();
+  };
+  expectTitle('Task 보드');
+  await resize(width === 1440 ? 390 : 1440); expectTitle('Task 보드');
+  await resize(width);
+  await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('link', { name: '사용량' }));
+  expect(location.pathname).toBe('/usage'); expectTitle('사용량');
+  if (width === 390) {
+    await user.click(screen.getByRole('button', { name: '더 보기' }));
+    await user.click(screen.getByRole('menuitem', { name: '프로젝트' }));
+  } else {
+    await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('link', { name: '프로젝트' }));
+  }
+  expect(location.pathname).toBe('/projects'); expectTitle('프로젝트');
+  await act(async () => history.back());
+  await banner.findByRole('heading', { name: '사용량' }); expectTitle('사용량');
+  await act(async () => history.back());
+  await banner.findByRole('heading', { name: 'Task 보드' }); expectTitle('Task 보드');
+  expect(location.pathname + location.search).toBe(path);
+  await act(async () => history.forward());
+  await banner.findByRole('heading', { name: '사용량' }); expectTitle('사용량');
+});
 
 it('opens language by keyboard, navigates Home and End, dismisses without writing and returns focus', async () => {
   const user = userEvent.setup(), f = fixture(), trigger = screen.getByRole('button', { name: '언어' });
