@@ -1,0 +1,33 @@
+.inbox-screen { padding: var(--sp-3) var(--sp-4); color: var(--text); }
+.inbox-heading { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; }
+.inbox-heading h1, .inbox-setup h2 { font-size: var(--fs-lg); font-weight: 600; margin: 0; }
+.inbox-heading .control-button { margin-left: auto; }
+.inbox-list { list-style: none; margin: 0; padding: 0; }
+.inbox-notice { border-bottom: 1px solid var(--line); }
+.inbox-line { display: flex; align-items: center; gap: var(--sp-1); min-height: 36px; }
+.inbox-line > :not(.inbox-summary) { flex-shrink: 0; }
+.inbox-summary { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; flex: 1; border: 0; background: none; color: inherit; text-decoration: none; text-align: left; font: inherit; padding: var(--sp-2) 0; cursor: pointer; }
+.inbox-summary strong { font-weight: 500; }
+.inbox-summary > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-project, .inbox-kind { color: var(--text-sub); font-size: var(--fs-sm); flex-shrink: 0; max-width: 20%; }
+.inbox-preview { color: var(--text-sub); }
+.inbox-notice:has(:focus-visible), .inbox-notice:hover { background: var(--bg-hover); }
+.inbox-summary:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.inbox-expanded { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-2) var(--sp-3); }
+.inbox-empty { color: var(--muted); padding: var(--sp-6) 0; }
+.inbox-setup { padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.inbox-setup p { overflow-wrap: anywhere; }
+.inbox-setup a { color: var(--accent-text); }
+.inbox-model-fields { display: flex; flex-direction: column; gap: var(--sp-3); border: 0; padding: 0; margin: 0; }
+@media (hover: none), (pointer: coarse) {
+  .inbox-line, .inbox-heading { min-height: 44px; }
+  .inbox-summary, .inbox-setup a { min-height: 44px; }
+  .inbox-setup a { display: inline-flex; align-items: center; }
+}
+@media (width < 760px) {
+  .inbox-screen { padding: var(--sp-3); }
+  .inbox-line { overflow-x: auto; }
+  .inbox-summary { min-width: 120px; }
+  .inbox-project, .inbox-kind { max-width: none; }
+  .inbox-preview { display: none; }
+}
