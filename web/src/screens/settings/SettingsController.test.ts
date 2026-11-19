@@ -121,6 +121,31 @@ it('joins concurrent identical settings GETs and does not send hidden refreshes'
   c.setVisible(true); await c.refresh();
   expect(f.reads()).toBe(3);
 });
+it.each(['cancel', 'recover'].flatMap(action => [1, 3].map(signals => ({ action, signals }))))(
+  '$action shares its GET with refresh and commits before draining $signals signals', async ({ action, signals }) => {
+    const f = fixture(), c = f.controller;
+    await c.refresh(); c.edit('explicit', 'discard'); c.edit('unrelated', 'keep');
+    if (action === 'recover') {
+      f.state.status = 409;
+      c.schedule('explicit', { ...cache(12), path: '/settings/retro' });
+      await c.flush(); f.state.status = 200;
+    }
+    const first = deferred<Response>(), trailing = deferred<Response>(); f.state.heldGet = first.promise;
+    const field = action === 'cancel' ? c.cancelForm('explicit') : c.reloadConflict('explicit');
+    const joined = c.refresh();
+    for (let i = 0; i < signals; i++) c.invalidate();
+    expect(f.reads()).toBe(2);
+    f.state.heldGet = trailing.promise;
+    first.resolve(Response.json({ revision: 'r0', cache: { chat_minutes: 10 } }));
+    await Promise.all([field, joined]);
+    expect(c.form('explicit')).toBeUndefined(); expect(c.form('unrelated')?.value).toBe('keep');
+    expect(c.getSnapshot().saves.has('explicit')).toBe(false);
+    expect(f.reads()).toBe(3);
+    trailing.resolve(Response.json({ revision: 'r9', cache: { chat_minutes: 10 } }));
+    await c.refresh();
+    expect(c.getSnapshot().data?.revision).toBe('r9'); expect(f.reads()).toBe(3);
+  },
+);
 it('does not erase edits made while a cancel read is in flight', async () => {
   const f = fixture(), c = f.controller;
   await c.refresh(); c.edit('explicit', 'first');

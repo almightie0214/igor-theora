@@ -17,13 +17,11 @@ export class SettingsController {
   private listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setTimeout>;
   private active?: Promise<void>;
-  private readSerial = 0;
   private visible = true;
-  private reads = new Map<string, { promise: Promise<SettingsData>; writes: number }>();
+  private reading?: { promise: Promise<SettingsData>; writes: number; users: number };
   setVisible(visible: boolean) { this.visible = visible; }
   private writeSerial = 0;
   private refreshDeferred = false;
-  private refreshRequest?: Promise<void>;
   invalidate() { this.refreshDeferred = true; this.consumeRefresh(); }
   private paused = false;
   private state: SettingsSnapshot = { data: null, loading: false, error: '', conflict: 0, saves: this.saves, forms: this.forms };
@@ -45,39 +43,42 @@ export class SettingsController {
       this.refreshDeferred = true;
       return Promise.resolve();
     }
-    if (this.refreshRequest) return this.refreshRequest;
-    this.refreshDeferred = false;
-    this.refreshRequest = this.fetchSettings(profiles);
-    return this.refreshRequest;
+    return this.readSettings(profiles).then(() => {});
   }
-  private async fetchSettings(profiles: boolean) {
-    const serial = ++this.readSerial;
-    const read = this.readSettings(profiles ? '/api/settings?profiles=1' : '/api/settings');
-    this.emit({ loading: true });
+  private async readSettings(profiles = false, action?: { current: () => boolean; commit: () => void }): Promise<boolean> {
+    if (!this.visible) { this.refreshDeferred = true; return false; }
+    const read = this.acquireRead(profiles);
     try {
       const data = await read.promise;
-      if (serial !== this.readSerial) return;
-      if (read.writes !== this.writeSerial) { this.refreshDeferred = true; return; }
+      if (read.writes !== this.writeSerial) { this.refreshDeferred = true; return false; }
+      if (action && !action.current()) return false;
       this.raw = data;
+      action?.commit();
       this.emit({ error: '', checkedAt: new Date().toISOString() });
+      return true;
     } catch (error) {
-      if (serial === this.readSerial) this.emit({ error: message(error) });
+      this.emit({ error: message(error) });
+      return false;
     } finally {
-      if (serial === this.readSerial) this.emit({ loading: false });
-      this.refreshRequest = undefined;
-      this.consumeRefresh();
+      // Keep the read occupied until every joined consumer has committed its fields.
+      if (--read.users === 0) {
+        this.reading = undefined;
+        this.emit({ loading: false });
+        this.consumeRefresh();
+      }
     }
   }
-  private readSettings(path: string) {
-    const current = this.reads.get(path);
-    if (current) return current;
-    const promise = this.api.get<SettingsData>(path).finally(() => { this.reads.delete(path); });
-    const read = { promise, writes: this.writeSerial };
-    this.reads.set(path, read);
+  private acquireRead(profiles: boolean) {
+    if (this.reading) { this.reading.users++; return this.reading; }
+    const path = profiles ? '/api/settings?profiles=1' : '/api/settings';
+    const read = { promise: this.api.get<SettingsData>(path), writes: this.writeSerial, users: 1 };
+    this.reading = read;
+    this.refreshDeferred = false;
+    this.emit({ loading: true });
     return read;
   }
   private consumeRefresh() {
-    if (!this.refreshDeferred || !this.visible || this.active || this.external.size || this.queue.size || this.paused || this.refreshRequest) return;
+    if (!this.refreshDeferred || !this.visible || this.active || this.external.size || this.queue.size || this.paused || this.reading) return;
     this.refreshDeferred = false;
     void this.refresh();
   }
@@ -91,14 +92,15 @@ export class SettingsController {
     this.emit();
   }
   async cancelForm(id: string) {
-    const draft = this.forms.get(id), serial = this.writeSerial;
-    try {
-      const data = await this.readSettings('/api/settings').promise;
-      if (this.forms.get(id) !== draft || this.writeSerial !== serial) return;
-      this.readSerial++;
-      this.raw = data; this.forms.delete(id); this.clear(id);
-      this.emit({ error: '', checkedAt: new Date().toISOString() });
-    } catch (failure) { this.emit({ error: message(failure) }); }
+    const draft = this.forms.get(id);
+    await this.readSettings(false, {
+      current: () => this.forms.get(id) === draft,
+      commit: () => this.discardDraft(id),
+    });
+  }
+  private discardDraft(id: string) {
+    this.queue.delete(id); this.saves.delete(id); this.forms.delete(id);
+    if (!this.queue.size) this.clearTimer();
   }
   clearForm(id: string, generation?: number) {
     if (generation !== undefined && this.forms.get(id)?.generation !== generation) return;
@@ -211,23 +213,15 @@ export class SettingsController {
     this.emit();
   }
   /** A field recovery discards only that field, and only after a successful read. */
-  async reloadConflict(id: string) {
-    if (!this.visible) return false;
+  reloadConflict(id: string) {
     const entry = this.saves.get(id), draft = this.forms.get(id);
-    const serial = ++this.readSerial;
-    this.emit({ loading: true });
-    try {
-      const read = this.readSettings('/api/settings'), data = await read.promise;
-      if (serial !== this.readSerial || read.writes !== this.writeSerial) return false;
-      if (this.saves.get(id) !== entry || this.forms.get(id) !== draft) return false;
-      this.raw = data;
-      this.queue.delete(id); this.saves.delete(id); this.forms.delete(id);
-      this.emit({ error: '', checkedAt: new Date().toISOString(), conflict: this.state.conflict + 1 });
-      return true;
-    } catch (failure) {
-      if (serial === this.readSerial) this.emit({ error: message(failure) });
-      return false;
-    } finally { if (serial === this.readSerial) this.emit({ loading: false }); }
+    return this.readSettings(false, {
+      current: () => this.saves.get(id) === entry && this.forms.get(id) === draft,
+      commit: () => {
+        this.discardDraft(id);
+        this.emit({ conflict: this.state.conflict + 1 });
+      },
+    });
   }
 }
 export function message(error: unknown) { return error instanceof Error ? error.message : String(error); }

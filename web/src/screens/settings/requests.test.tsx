@@ -144,6 +144,52 @@ it.each(['/judge/settings', '/judge/cap'])('%s adds no direct follow-up read and
   expect(f.calls).toHaveLength(2);
 });
 
+it.each(['cancel-judge', 'cancel-retrieval', 'recover-retro'].flatMap(entry => [1, 4].map(signals => ({ entry, signals }))))(
+  '$entry with $signals signals during its GET restores fields and observes the newer snapshot', async ({ entry, signals }) => {
+    const f = await ready('/judge/delete'), user = userEvent.setup();
+    const key = screen.getByLabelText('Google API 키') as HTMLInputElement;
+    fireEvent.change(key, { target: { value: 'keep-key' } });
+    await user.click(screen.getByRole('button', { name: /판정 방식/ }));
+    await user.click(await screen.findByRole('option', { name: '로컬 서버' }));
+    const judge = within(document.getElementById('judge')!);
+    const judgeModel = judge.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+    fireEvent.change(judgeModel, { target: { value: 'keep-judge' } });
+    await user.click(screen.getByRole('button', { name: /검색 방식/ }));
+    await user.click(await screen.findByRole('option', { name: 'embedding' }));
+    const retrieval = within(document.getElementById('retrieval')!);
+    const retrievalModel = retrieval.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+    fireEvent.change(retrievalModel, { target: { value: 'keep-retrieval' } });
+    if (entry === 'recover-retro') {
+      await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+      f.state.status = 409;
+      fireEvent.change(screen.getByLabelText('시각'), { target: { value: '04:15' } });
+      await within(document.getElementById('retro')!).findByText('save refused', {}, { timeout: 2500 });
+      f.state.status = 200;
+    }
+    const old = structuredClone(f.state.data), first = deferred<Response>(), trailing = deferred<Response>();
+    f.state.read = first.promise; f.calls.length = 0;
+    if (entry === 'recover-retro') await user.click(within(document.getElementById('retro')!).getByRole('button', { name: '새로고침' }));
+    else await user.click((entry === 'cancel-judge' ? judge : retrieval).getAllByRole('button', { name: '취소' })[0]);
+    await waitFor(() => expect(f.calls).toHaveLength(1));
+    f.state.data = { ...f.state.data, judge: { ...f.state.data.judge, google_key: false } };
+    for (let i = 0; i < signals; i++) act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+    expect(f.calls).toHaveLength(1);
+    f.state.read = trailing.promise;
+    await act(async () => first.resolve(Response.json(old)));
+    await waitFor(() => expect(f.calls).toHaveLength(2));
+    if (entry === 'cancel-judge') expect(judge.queryByRole('textbox', { name: '모델 이름' })).toBeNull();
+    else expect(judgeModel.value).toBe('keep-judge');
+    if (entry === 'cancel-retrieval') expect(retrieval.queryByRole('textbox', { name: '모델 이름' })).toBeNull();
+    else expect(retrievalModel.value).toBe('keep-retrieval');
+    if (entry === 'recover-retro') expect((screen.getByLabelText('시각') as HTMLInputElement).value).toBe('03:00');
+    await act(async () => trailing.resolve(Response.json(f.state.data)));
+    await waitFor(() => expect(key.closest('.settings-stack')?.textContent).toContain('키 없음'));
+    expect(key.value).toBe('keep-key');
+    expect(f.calls.filter(call => call.path === '/api/settings' && call.method === 'GET')).toHaveLength(2);
+    expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(0);
+  },
+);
+
 it('reports retro acknowledgement separately and waits for settings observation before showing running', async () => {
   const f = await ready('/retro/run'), held = deferred<Response>();
   f.state.read = held.promise;
