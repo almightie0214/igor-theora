@@ -4,7 +4,10 @@ import { t } from '../app/language';
 import { useNavigate } from '../app/navigation';
 import { CountBadge, Icon, IconButton } from '../parts/controls';
 import type { IconName } from '../parts/controls';
-import { Menu, SurfacePopover } from '../parts/surfaces/Menu';
+import { SurfacePopover } from '../parts/surfaces/Menu';
+import { layoutTarget } from './LayoutFocus';
+import type { LayoutFocusSnapshot } from './LayoutFocus';
+import { focusReady } from './ScreenRegion';
 
 type Destination = { href: string; label: string; icon: IconName; active: boolean; count?: number };
 export function destinations(address: Address, attentionCount: number): Destination[] {
@@ -24,7 +27,7 @@ export function destinations(address: Address, attentionCount: number): Destinat
 
 function NavigationLink({ item, compact }: { item: Destination; compact: boolean }) {
   return <TooltipTrigger delay={300} closeDelay={0}>
-    <Link href={item.href} className="shell-nav-link" aria-label={`${item.label}${item.count ? ` ${item.count}` : ''}`} aria-current={item.active ? 'page' : undefined}>
+    <Link href={item.href} className="shell-nav-link" aria-label={`${item.label}${item.count ? ` ${item.count}` : ''}`} aria-current={item.active ? 'page' : undefined} data-layout-focus="navigation">
       <span className="shell-nav-icon"><Icon name={item.icon} /><CountBadge count={item.count ?? 0} /></span>
       {!compact && <span>{item.label}</span>}
     </Link>
@@ -39,24 +42,44 @@ export function Navigation({ address, compact = false, phone = false, attentionC
   const navigate = useNavigate();
   return <nav aria-label={t('탐색')} className={phone ? 'shell-bottom-nav' : 'shell-nav'}>
     {(phone ? items.slice(0, 3) : items).map(item => <NavigationLink key={item.href} item={item} compact={compact} />)}
-    {phone && <Menu label={t('탐색 더 보기')} trigger={<IconButton icon="more" label={t('더 보기')} />}
-      items={items.slice(3).map(item => ({ id: item.href, label: item.label }))}
-      onAction={key => navigate(String(key))} />}
+    {phone && <NavigationMenu items={items.slice(3)} label={t('탐색 더 보기')} triggerLabel={t('더 보기')}
+      navigate={navigate} />}
   </nav>;
 }
 
 /** Editing moves the same destinations to a header menu, not out of reach. */
 export function FoldedNavigation({ address, attentionCount = 0 }: { address: Address; attentionCount?: number }) {
   const navigate = useNavigate();
-  return <span data-shell-folded-nav><MenuTrigger>
-    <IconButton icon="more" label={t('탐색 더 보기')} />
-    <SurfacePopover data-shell-folded-nav>
-      <AriaMenu aria-label={t('탐색')} aria-labelledby="" className="surface-menu"
-        items={destinations(address, attentionCount)} onAction={key => navigate(String(key))}>
-        {item => <MenuItem id={item.href} textValue={item.label} className="surface-item">
+  return <NavigationMenu items={destinations(address, attentionCount)} label={t('탐색')}
+    triggerLabel={t('탐색 더 보기')} folded navigate={navigate} />;
+}
+function NavigationMenu({ items, label, triggerLabel, folded = false, navigate }: {
+  items: Destination[]; label: string; triggerLabel: string; folded?: boolean; navigate: (to: string) => void;
+}) {
+  return <span data-shell-folded-nav={folded || undefined}><MenuTrigger>
+    <IconButton icon="more" label={triggerLabel} data-layout-focus="navigation-more" />
+    <SurfacePopover data-shell-folded-nav={folded || undefined}>
+      <AriaMenu aria-label={label} aria-labelledby="" className="surface-menu"
+        items={items} onAction={key => navigate(String(key))}>
+        {item => <MenuItem id={item.href} textValue={item.label} className="surface-item" data-layout-href={item.href}>
           <Text slot="label">{item.label}{Boolean(item.count) && <> <CountBadge count={item.count ?? 0} /></>}</Text>
         </MenuItem>}
       </AriaMenu>
     </SurfacePopover>
   </MenuTrigger></span>;
+}
+
+export function navigationFocusTarget(saved: LayoutFocusSnapshot, root: HTMLDivElement) {
+  if (saved.href) {
+    const link = [...root.querySelectorAll<HTMLElement>('.shell-nav-link[href]')]
+      .find(node => node.getAttribute('href') === saved.href && focusReady(node));
+    if (link) return link;
+  }
+  if (saved.key && saved.key !== 'navigation') {
+    const same = layoutTarget(root, saved.key);
+    if (same) return same;
+  }
+  return layoutTarget(root, 'navigation-more')
+    ?? root.querySelector<HTMLElement>('.shell-nav-link[aria-current=page]')
+    ?? layoutTarget(root, 'navigation') ?? layoutTarget(root, 'brand');
 }

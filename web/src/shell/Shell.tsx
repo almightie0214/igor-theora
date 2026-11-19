@@ -4,13 +4,17 @@ import { RouterProvider } from 'react-aria-components';
 import { useAddress, useNavigate } from '../app/navigation';
 import { t } from '../app/language';
 import { IconButton } from '../parts/controls';
-import { FoldedNavigation, Navigation } from './Navigation';
+import { FoldedNavigation, Navigation, navigationFocusTarget } from './Navigation';
+import { LayoutFocus } from './LayoutFocus';
 import { readPreference, useEditing, useMedia, useViewport, writePreference } from './environment';
+import { installedWindowHost, useWindowHost } from './window-host';
+import type { WindowHost, WindowMode } from './window-host';
+import { WindowControls } from './WindowControls';
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
 
-export function Shell({ children, header, attentionCount = 0 }: {
-  children: ReactNode; header?: ReactNode; attentionCount?: number;
+export function Shell({ children, header, attentionCount = 0, windowHost = installedWindowHost() }: {
+  children: ReactNode; header?: ReactNode; attentionCount?: number; windowHost?: WindowHost;
 }) {
   const address = useAddress();
   const navigate = useNavigate();
@@ -19,27 +23,42 @@ export function Shell({ children, header, attentionCount = 0 }: {
   const editing = useEditing();
   const [folded, setFolded] = useState(() => readPreference('shell:sidebar') === 'true');
   const compact = forcedCompact || folded;
+  const windowMode = useWindowHost(windowHost);
   useViewport();
   const toggle = () => {
     setFolded(!folded);
     writePreference('shell:sidebar', String(!folded));
   };
-  return <RouterProvider navigate={navigate}>
-    {/* usePress recognizes its stylesheet ID and does not inject an inline copy. */}
-    <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles} />
-    <div className="console-shell" data-compact={compact}>
-    {!phone && <aside className="shell-sidebar">
-      <a className="shell-brand" href="/" aria-label="Theora"><img src="/icon-32.png" alt="" width={28} height={28} />{!compact && 'Theora'}</a>
-      <Navigation address={address} compact={compact} attentionCount={attentionCount} />
-      {!forcedCompact && <div className="shell-sidebar-bottom"><IconButton icon="panel" onPress={toggle}
-        aria-expanded={!compact} label={compact ? t('사이드바 펼치기') : t('사이드바 접기')} /></div>}
-    </aside>}
-    <div className="shell-workspace">
-      <header className="shell-header">{header ?? <a href="/" className="shell-brand">Theora</a>}
-        {phone && editing && <FoldedNavigation address={address} attentionCount={attentionCount} />}
-      </header>
-      <div className="shell-stage">{children}</div>
-      {phone && !editing && <Navigation address={address} phone attentionCount={attentionCount} />}
-    </div>
-  </div></RouterProvider>;
+  const sidebarToggle = !forcedCompact && <IconButton icon="panel" onPress={toggle} data-layout-focus="sidebar-toggle"
+    aria-expanded={!compact} label={compact ? t('사이드바 펼치기') : t('사이드바 접기')} />;
+  return <LayoutFocus mode={`${phone}:${forcedCompact}:${editing}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
+    <RouterProvider navigate={navigate}>
+      {/* usePress recognizes its stylesheet ID and does not inject an inline copy. */}
+      <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles} />
+      <div className="console-shell" data-compact={compact} data-app-window={Boolean(windowMode)}>
+        {!phone && <aside className="shell-sidebar">
+          <div className="shell-sidebar-head"><a className="shell-brand" href="/" aria-label="Theora" data-layout-focus="brand">
+            <img src="/icon-32.png" alt="" width={28} height={28} />{!compact && 'Theora'}</a></div>
+          <Navigation address={address} compact={compact} attentionCount={attentionCount} />
+          {!windowMode && <div className="shell-sidebar-bottom">{sidebarToggle}</div>}
+        </aside>}
+        <div className="shell-workspace">
+          <ShellHeader header={header} toggle={windowMode && sidebarToggle} host={windowHost} mode={windowMode}>
+            {phone && editing && <FoldedNavigation address={address} attentionCount={attentionCount} />}
+          </ShellHeader>
+          <div className="shell-stage">{children}</div>
+          {phone && !editing && <Navigation address={address} phone attentionCount={attentionCount} />}
+        </div>
+      </div>
+    </RouterProvider>
+  </LayoutFocus>;
+}
+
+function ShellHeader({ header, toggle, host, mode, children }: {
+  header?: ReactNode; toggle: ReactNode; host?: WindowHost; mode?: WindowMode; children: ReactNode;
+}) {
+  return <header className="shell-header">
+    {toggle}{header ?? <a href="/" className="shell-brand" data-layout-focus="brand">Theora</a>}
+    {children}{host && mode && <WindowControls host={host} mode={mode} />}
+  </header>;
 }

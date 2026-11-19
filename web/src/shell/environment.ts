@@ -1,12 +1,12 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
 export function useMedia(query: string) {
-  const subscribe = (notify: () => void) => {
-    const media = window.matchMedia(query);
+  const media = useMemo(() => window.matchMedia(query), [query]);
+  const subscribe = useCallback((notify: () => void) => {
     media.addEventListener('change', notify);
     return () => media.removeEventListener('change', notify);
-  };
-  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
+  }, [media]);
+  return useSyncExternalStore(subscribe, () => media.matches);
 }
 
 export function editableField(target: Element | null): boolean {

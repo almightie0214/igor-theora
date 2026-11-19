@@ -1,0 +1,7 @@
+.console-shell[data-app-window=true] :is(.shell-header, .shell-sidebar-head) { -webkit-app-region: drag; app-region: drag; }
+.console-shell[data-app-window=true] :is(.shell-header, .shell-sidebar-head) :is(button, a, input, select, textarea, [role], [tabindex]) { -webkit-app-region: no-drag; app-region: no-drag; }
+.console-shell[data-app-window=true] .shell-header { padding-top: var(--safe-top); padding-bottom: 0; padding-right: 0; }
+.shell-window-controls { display: flex; align-self: stretch; flex: none; margin-left: auto; }
+.shell-window-controls > .control-icon-button { width: 46px; min-width: 46px; min-height: 40px; height: auto; padding: 0; border-radius: 0; }
+.shell-window-controls > .control-icon-button:hover { background: var(--p-menu-hover-bg); }
+.shell-window-controls > [data-layout-focus=window-close]:hover { background: var(--p-danger-bg, var(--blocked-bg)); color: var(--p-danger-text, var(--danger-text)); }

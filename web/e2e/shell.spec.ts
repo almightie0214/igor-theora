@@ -8,6 +8,18 @@ test('sidebar navigation opens auxiliary screens and browser Back restores the p
   await page.goto('/tasks?view=goals');
   expect((await connected).ok()).toBe(true);
   const navigation = page.getByRole('navigation', { name: '탐색' });
+  await navigation.getByRole('link', { name: '사용량' }).focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(navigation.getByRole('link', { name: '사용량' })).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(navigation.getByRole('link', { name: '사용량' })).toBeFocused();
+  await navigation.getByRole('link', { name: '설정' }).focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: '더 보기', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: '설정', exact: true }).focus();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(navigation.getByRole('link', { name: '설정' })).toBeFocused();
   await expect(navigation.getByRole('link', { name: 'Task 보드' })).toHaveAttribute('aria-current', 'page');
   await navigation.getByRole('link', { name: '사용량' }).click();
   await expect(page).toHaveURL(/\/usage$/);

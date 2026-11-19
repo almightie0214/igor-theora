@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { Button, IconButton } from '../parts/controls';
 import { t } from '../app/language';
 import { usePanelFocus } from './panel-focus';
+import { LayoutFocus, layoutTarget } from './LayoutFocus';
 import { panelRange, usePanelSizing, usePanelWidth } from './panel-sizing';
 import './panels.css';
 
@@ -21,12 +22,14 @@ export function PanelLayout({ children, detail, onClose, memoryKey, returnFocus 
   const { share, handle } = usePanelSizing(`shell:panel:${memoryKey}:${detail?.id ?? ''}`, width);
   const titleId = useId();
   const close = () => { setExpanded(false); onClose(); };
-  return <div className="shell-panels" ref={stage} data-overlay={Boolean(detail) && overlay}
+  return <LayoutFocus mode={`${Boolean(detail)}:${overlay}:${width >= 900}`}
+    resolve={(saved, root) => layoutTarget(root, saved.key) ?? layoutTarget(root, 'panel-title') ?? list.current}>
+    <div className="shell-panels" ref={stage} data-overlay={Boolean(detail) && overlay}
     style={{ '--panel-share': `${share}%` } as CSSProperties}>
     <div className="shell-panel-list" ref={list} tabIndex={-1} inert={Boolean(detail) && overlay}
       onFocusCapture={onFocusCapture}>{children}</div>
     <section className="shell-panel-detail" hidden={!detail} aria-labelledby={titleId}>
-      {detail && !overlay && <div className="shell-panel-resizer" role="separator" tabIndex={0}
+      {detail && !overlay && <div className="shell-panel-resizer" role="separator" tabIndex={0} data-layout-focus="panel-size"
         aria-label={t('상세 패널')} aria-orientation="vertical" aria-valuenow={share}
         aria-valuemin={panelRange(width).min} aria-valuemax={panelRange(width).max}
         aria-valuetext={`${Math.round(share)}%`} {...handle} />}
@@ -35,19 +38,19 @@ export function PanelLayout({ children, detail, onClose, memoryKey, returnFocus 
       {detail?.context && <div className="shell-panel-context">{detail.context}</div>}
       <RetainedDetail key={memoryKey} detail={detail} />
     </section>
-  </div>;
+  </div></LayoutFocus>;
 }
 function PanelHead({ detail, overlay, canExpand, expanded, onExpand, onClose, titleId, heading }: {
   detail?: PanelDetail; overlay: boolean; canExpand: boolean; expanded: boolean;
   onExpand: () => void; onClose: () => void; titleId: string; heading: RefObject<HTMLHeadingElement | null>;
 }) {
   return <div className="shell-panel-head">
-    {overlay && <IconButton icon="reply" label={t('뒤로')} onPress={onClose} />}
-    <h2 id={titleId} ref={heading} tabIndex={-1}><PanelTitle key={detail?.id} title={detail?.title ?? ''} overlay={overlay} /></h2>
+    {overlay && <IconButton icon="reply" label={t('뒤로')} onPress={onClose} data-layout-focus="panel-dismiss" />}
+    <h2 id={titleId} ref={heading} tabIndex={-1} data-layout-focus="panel-title"><PanelTitle key={detail?.id} title={detail?.title ?? ''} overlay={overlay} /></h2>
     <div className="shell-panel-actions">{detail?.actions}
       {canExpand && <IconButton icon={expanded ? 'collapse' : 'expand'}
-        label={expanded ? t('축소') : t('확대')} onPress={onExpand} />}
-      {!overlay && <IconButton icon="x" label={t('닫기')} onPress={onClose} />}
+        label={expanded ? t('축소') : t('확대')} onPress={onExpand} data-layout-focus="panel-expand" />}
+      {!overlay && <IconButton icon="x" label={t('닫기')} onPress={onClose} data-layout-focus="panel-dismiss" />}
     </div>
   </div>;
 }

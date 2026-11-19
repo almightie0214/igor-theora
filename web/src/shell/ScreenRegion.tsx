@@ -4,9 +4,12 @@ import type { Address } from '../app/address';
 import type { Route } from '../app/route';
 
 type Position = { node: HTMLElement; top: number; left: number };
+export function focusReady(node: HTMLElement | null | undefined): node is HTMLElement {
+  return Boolean(node?.isConnected && !node.closest('[hidden],[inert]') && !node.matches(':disabled')
+    && node.checkVisibility({ visibilityProperty: true }));
+}
 export function focusVisible(node: HTMLElement | null | undefined) {
-  if (!node?.isConnected || node.closest('[hidden],[inert]') || node.matches(':disabled')) return false;
-  if (!node.checkVisibility()) return false;
+  if (!focusReady(node)) return false;
   node.focus({ preventScroll: true });
   return document.activeElement === node;
 }
