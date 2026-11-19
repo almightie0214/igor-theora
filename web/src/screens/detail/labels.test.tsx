@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { TimeTag } from './TimeTag';
 import { actionLabel, bulkSentence, clock, dateAt, goalLabel, groupOutcomeText, groupSentence, relative, stamp, taskEnded, taskLabel } from './labels';
 
 const language = { langCode, languages, t };
 const format = (id: string, ...args: unknown[]) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
-afterEach(() => { applyLanguage(language); vi.useRealTimers(); });
+afterEach(() => applyLanguage(language));
 const now = Date.parse('2026-11-18T12:00:00Z');
 
 it.each([
@@ -40,17 +40,19 @@ it('keeps offset instants and KST date rollover accurate and lets touch and keyb
   await user.keyboard('{Enter}'); expect(trigger.textContent).toBe('시각');
 });
 
-it('keeps its initial time across unrelated renders and uses an explicitly updated time when supplied', () => {
+it.each([
+  [undefined, '2026-11-18T12:10:00Z', '방금'],
+  ['2026-11-18T11:59:00Z', '2026-11-18T12:10:00Z', '방금'],
+  ['2026-11-18T11:59:00Z', '2026-11-18T11:59:00Z', '11분 전'],
+] as const)('uses the injected clock when a mounted timestamp changes from %s to %s', (initialAt, nextAt, expected) => {
   applyLanguage({ ...language, t: format });
-  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
-  const at = new Date(now - 60000).toISOString();
-  const { rerender } = render(<TimeTag at={at} />);
-  const trigger = screen.getByRole('button', { name: '1분 전' });
-  vi.setSystemTime(now + 600000);
-  rerender(<TimeTag at={at} />);
-  expect(screen.getByRole('button', { name: '1분 전' })).toBe(trigger);
-  rerender(<TimeTag at={at} now={now + 600000} />);
-  expect(screen.getByRole('button', { name: '11분 전' })).toBe(trigger);
+  const { container, rerender } = render(<TimeTag at={initialAt} now={now} />);
+  expect(container.textContent).toBe(initialAt ? '1분 전' : '—');
+  const previous = screen.queryByRole('button');
+  rerender(<TimeTag at={nextAt} now={now + 600000} />);
+  const trigger = screen.getByRole('button', { name: expected });
+  if (previous) expect(trigger).toBe(previous);
+  expect(trigger.querySelector('time')?.dateTime).toBe(new Date(nextAt).toISOString());
 });
 
 it('uses runtime translations rather than fixing labels before language loading', () => {
