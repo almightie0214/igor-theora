@@ -44,7 +44,7 @@ function useGraphData(address: ScreenProps['address']) {
   const projects = useMemo(() => JSON.parse(projectKey) as Project[], [projectKey]);
   const search = useBoardSearch(address.search, address.project, projects);
   const { project, search: query } = address;
-  const projectGraph = useMemo(createGraphProjection, []);
+  const projectGraph = useMemo(() => createGraphProjection(), []);
   const select = useMemo(() => (state: ConsoleState) => projectGraph(state, projects, project, query, search.result), [projectGraph, projects, project, query, search.result]);
   const selected = useDataSelector(select);
   const groups = Object.values(selected);
