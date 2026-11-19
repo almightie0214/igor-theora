@@ -21,11 +21,11 @@ function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, lab
   defaultSortDescriptor, emptyState }: DataTableProps<T>) {
   const config = useMemo(() => ({ columns, widthKey, room, saved, memory }), [columns, widthKey, room, saved, memory]);
   const { preferences, widths, order } = useTablePreferences(config);
-  const { ref, layout } = useSizing(config);
-  const fitted = useMemo(() => fitWidths(config, layout.area, widths, layout.content, layout.heads), [config, layout, widths]);
-  const resize = useTableResize(config, fitted, layout, values => preferences.setWidths(config, values));
   const [collapsed, setCollapsed] = useState<ReadonlySet<string | number>>(() => new Set());
   const rows = useMemo(() => visibleRows(items, columns, order, collapsed), [items, columns, order, collapsed]);
+  const { ref, layout } = useSizing(config, rows.length);
+  const fitted = useMemo(() => fitWidths(config, layout.area, widths, layout.content, layout.heads), [config, layout, widths]);
+  const resize = useTableResize(config, fitted, layout, values => preferences.setWidths(config, values));
   const action = onRowAction && ((key: Key) => {
     if (!items.some(item => item.type === 'group' && item.id === key)) onRowAction(key);
   });

@@ -108,14 +108,15 @@ it('collapses groups without sorting across boundaries or selecting the header',
   expect(document.activeElement).toBe(toggle);
   expect(actions).toEqual([]);
 });
-it('keeps row actions and header action slots independent of selection and sorting', async () => {
+it.each(['none', 'multiple'] as const)('keeps row and header actions independent with %s selection', async selectionMode => {
   const user = userEvent.setup();
   let actions = 0, filters = 0;
   const withActions: readonly TableColumn<Value>[] = [
     { ...columns[0], headerActions: <IconButton label="필터" icon="filter" onPress={() => { filters++; }} /> },
     { ...columns[1], kind: 'actions', render: () => <Button onPress={() => { actions++; }}>실행</Button> },
   ];
-  draw({ columns: withActions, selectionMode: 'multiple' });
+  draw({ columns: withActions, selectionMode });
+  await user.hover(screen.getByRole('row', { name: /Alpha/ }));
   await user.click(screen.getAllByRole('button', { name: '실행' })[0]);
   await user.click(screen.getByRole('button', { name: '필터' }));
   expect(actions).toBe(1); expect(filters).toBe(1);
