@@ -41,9 +41,11 @@ function WindowCell({ row, part, expanded }: { row: ModelRow; part: 'window' | '
   const settings = useRoleSettings(), { live } = useModels();
   const value = ability(live, settings.models ?? {}, row.key);
   const editable = part === 'window' ? value.windowPart : value.effortPart;
+  const configured = part === 'window' ? value.windowConfigured : value.effortsConfigured;
   const text = part === 'window' ? value.context_tokens > 0 ? value.context_tokens.toLocaleString() : '—'
     : value.reasoning_efforts === null ? t('미확인') : !value.reasoning_efforts.length ? t('미지원') : value.reasoning_efforts.join(' · ');
-  return <div className="model-capability"><Read text={text} />{row.checked && editable && <ModelEditor modelKey={row.key} part={part} expanded={expanded} />}</div>;
+  return <div className="model-capability"><Read text={text} />{configured && <small className="model-configured">{t('설정값')}</small>}
+    {row.checked && editable && <ModelEditor modelKey={row.key} part={part} expanded={expanded} />}</div>;
 }
 export function Models() {
   const settings = useRoleSettings(), { live, providers, busy, newKeys, refresh } = useModels(), save = useModelSave();

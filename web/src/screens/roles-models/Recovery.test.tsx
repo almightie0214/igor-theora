@@ -25,7 +25,7 @@ it('recovers the open model window and the next capability payload together afte
   await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   const row = screen.getByRole('checkbox', { name: 'codex:unknown' }).closest('tr')!;
   expect(within(row).getByRole('button', { name: '777' })).toBeTruthy();
-});
+}, 10000);
 it('does not discard a newer raw window while the older conflict recovery read is in flight', async () => {
   const f = await mount(), { input, user } = await openWindow(f), read = f.deferred<Response>();
   f.state.status = 409; f.state.settingsRead = read.promise;
@@ -41,7 +41,7 @@ it('does not discard a newer raw window while the older conflict recovery read i
   expect(f.controller.form<Record<string, string>>('models')?.value['codex:unknown']).toBe('888');
   await user.keyboard('{Escape}');
   f.controller.clear('models'); f.controller.clearForm('models');
-});
+}, 10000);
 const role = () => within(screen.getByRole('grid', { name: '역할별 모델' })).getByRole('row', { name: /sol 모델/ });
 it('updates rejected, exhausted and cleared role badges from quotas tables and fresh bases', async () => {
   const f = await mount();

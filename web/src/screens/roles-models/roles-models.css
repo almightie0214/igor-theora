@@ -13,7 +13,7 @@
 .role-read[aria-expanded=true] { white-space: normal; overflow-wrap: anywhere; }
 .role-model-trigger[data-focus-visible], .role-read[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
 .role-provider-head { position: sticky; top: 0; background: var(--bg-sub); padding: var(--sp-1) var(--sp-2); color: var(--text-sub); font-size: var(--fs-sm); font-weight: 600; }
-.role-order { touch-action: none; cursor: grab; }
+.role-order { display: none; touch-action: none; cursor: grab; }
 .role-order[data-disabled] { cursor: default; }
 .roles-models .table-row:has([data-drag-source]) { opacity: .5; }
 .roles-models .table-row:has([data-drop-target]) { outline: 1px solid var(--accent-ring); outline-offset: -1px; }
@@ -29,6 +29,7 @@
 .role-effort { display: flex; align-items: center; gap: var(--sp-1); }
 .role-effort .control-slider { margin-block: 0; }
 .model-name > small { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
+.model-capability .model-configured { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
 .model-checkbox { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 28px; color: var(--text); }
 .model-checkbox-mark { display: inline-flex; width: 16px; height: 16px; border: 1px solid var(--p-model-check-line); border-radius: var(--r-sm); }
 .model-checkbox-mark svg { visibility: hidden; }
@@ -44,6 +45,6 @@
   .model-efforts .model-checkbox { flex: none; }
 }
 @media (hover: none), (pointer: coarse) {
+  .role-order { display: inline-flex; min-height: 44px; min-width: 44px; }
   .role-model-trigger, .role-read, .model-checkbox { min-height: 44px; }
-  .role-order { min-height: 44px; min-width: 44px; }
 }

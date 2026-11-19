@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -7,12 +7,12 @@ import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { chromium } from 'playwright-core';
-import type { Browser, BrowserContext, Page } from 'playwright-core';
+import type { Browser, BrowserContext, CDPSession, Page } from 'playwright-core';
 import { chromiumExecutable } from '../../../e2e/chromium';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifacts = resolve(root, 'test-results/role-reorder');
-let server: ViteDevServer, browser: Browser, context: BrowserContext, page: Page;
+let server: ViteDevServer, browser: Browser, context: BrowserContext, page: Page, cdp: CDPSession;
 let origin = '', messages: string[] = [];
 const entry = `
 import React, {useSyncExternalStore} from 'react';
@@ -59,44 +59,45 @@ beforeAll(async () => {
     }] });
   await server.listen(); origin = server.resolvedUrls!.local[0];
   browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true });
-}, 30000);
-beforeEach(async () => {
-  messages = [];
-  context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: true });
-  // Keep mouse a precise input; touch events still exercise the handle-only start rule.
-  await context.addInitScript(() => {
-    const media = window.matchMedia.bind(window);
-    window.matchMedia = query => query.includes('pointer: coarse') || query.includes('hover: none') ? media('(min-width: 99999px)') : media(query);
-  });
-  await context.tracing.start({ screenshots: true, snapshots: true }); page = await context.newPage();
+  context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  page = await context.newPage();
+  await context.tracing.start({ screenshots: true, snapshots: true });
   page.on('console', message => messages.push(`${message.type()}: ${message.text()}`));
   page.on('pageerror', error => messages.push(`pageerror: ${error.message}`));
+  cdp = await context.newCDPSession(page);
+}, 30000);
+// Touch emulation switches this one page between the precise and the coarse pointer layouts.
+async function open(coarse: boolean) {
+  messages = [];
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: coarse, maxTouchPoints: 1 });
   await page.goto(new URL('role-fixture', origin).href);
   await page.getByRole('button', { name: 'one 모델', exact: true }).waitFor();
-});
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(coarse);
+}
 afterEach(async test => {
-  const failed = test.task.result?.state === 'fail', name = test.task.id.replace(/[^a-z0-9-]/gi, '-');
-  if (failed) {
-    await mkdir(artifacts, { recursive: true });
-    await page.screenshot({ path: resolve(artifacts, `${name}.png`) });
-    await writeFile(resolve(artifacts, `${name}.log`), messages.join('\n'));
-  }
-  await context?.tracing.stop(failed ? { path: resolve(artifacts, `${name}.zip`) } : {}); await context?.close();
+  if (test.task.result?.state !== 'fail') return;
+  const name = test.task.id.replace(/[^a-z0-9-]/gi, '-');
+  await mkdir(artifacts, { recursive: true });
+  await page.screenshot({ path: resolve(artifacts, `${name}.png`) });
+  await writeFile(resolve(artifacts, `${name}.log`), messages.join('\n'));
 });
-afterAll(async () => { await browser?.close(); await server?.close(); });
+afterAll(async () => {
+  await context?.tracing.stop({ path: resolve(artifacts, 'trace.zip') }).catch(() => undefined);
+  await context?.close(); await browser?.close(); await server?.close();
+});
 
 type Point = { x: number; y: number };
 const row = (key: string) => page.locator(`#roles-card tr[data-key="${key}"]`);
+const handles = () => page.locator('#roles-card [data-role-order]');
 async function point(key: string, part = 'provider'): Promise<Point> {
   const box = await row(key).locator(part === 'handle' ? '[data-role-order]' : `td[data-column="${part}"]`).boundingBox();
   return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
 }
-async function drag(from: Point, path: Point[], touch = false) {
-  if (touch) {
-    const cdp = await context.newCDPSession(page);
+async function drag(from: Point, path: Point[], coarse = false) {
+  if (coarse) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
     for (const point of path) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } else {
     await page.mouse.move(from.x, from.y); await page.mouse.down();
     for (const point of path) await page.mouse.move(point.x, point.y, { steps: 3 });
@@ -104,44 +105,73 @@ async function drag(from: Point, path: Point[], touch = false) {
   }
   await page.evaluate('window.rolesFixture.flush()');
 }
-async function savedModels() { return page.evaluate<string[][]>('window.rolesFixture.requests.map(request=>request.body.entries.map(entry=>entry.model))'); }
+async function savedModels() { return page.evaluate<string[][]>('window.rolesFixture.requests.filter(request=>request.path==="/settings/roles").map(request=>request.body.entries.map(entry=>entry.model))'); }
+async function roleWrites() { return page.evaluate<number>('window.rolesFixture.requests.filter(request=>request.path==="/settings/roles").length'); }
+const visible = (locator: import('playwright-core').Locator) => locator.evaluate(node => getComputedStyle(node).display !== 'none' && node.getBoundingClientRect().width > 0);
 async function noWrites() {
   expect(await savedModels()).toEqual([]);
   expect(messages.filter(message => /^(error|pageerror):/.test(message))).toEqual([]);
 }
-it.each(['order', 'provider'])('precise pointer can start on the non-control %s cell of a role row', async part => {
-  await drag(await point('implementer:0', part), [await point('implementer:1', part)]);
+it('shows no order handle and no handle tab stop on a precise pointer while body drag still reorders', async () => {
+  await open(false);
+  expect(await visible(handles().first())).toBe(false);
+  expect(await page.getByRole('button', { name: '순서 이동' }).count()).toBe(0);
+  await drag(await point('implementer:0', 'order'), [await point('implementer:1', 'order')]);
   expect(await savedModels()).toEqual([['two', 'one']]);
 });
-it.each(['other-role', 'outside-x', 'outside-y'])('a handle passing a valid row then ending at %s cancels instead of saving its last valid target', async destination => {
-  const from = await point('implementer:0', 'handle'), valid = await point('implementer:1', 'handle');
-  const end = destination === 'other-role' ? await point('reviewer:0', 'handle')
-    : destination === 'outside-x' ? { x: 1, y: valid.y } : { x: valid.x, y: 890 };
-  await drag(from, [valid, end]); await noWrites();
+it('a precise pointer drag starting on the non-control provider cell reorders the chain', async () => {
+  await open(false);
+  await drag(await point('implementer:0'), [await point('implementer:1')]);
+  expect(await savedModels()).toEqual([['two', 'one']]);
+});
+it.each([
+  { name: 'another role', end: async () => point('reviewer:0') },
+  { name: 'left of the table', end: async (valid: Point) => ({ x: 1, y: valid.y }) },
+  { name: 'below the viewport', end: async (valid: Point) => ({ x: valid.x, y: 890 }) },
+])('a precise pointer gesture passing a valid row then ending at $name writes nothing', async ({ end }) => {
+  await open(false);
+  const from = await point('implementer:0'), valid = await point('implementer:1');
+  await drag(from, [valid, await end(valid)]); await noWrites();
   await page.getByRole('button', { name: 'one 모델', exact: true }).click();
   await page.getByRole('listbox').waitFor(); await page.keyboard.press('Escape');
 });
-it('controls cannot start a row drag and sorted rows reject both body and handle drags', async () => {
-  const button = await row('implementer:0').getByRole('button', { name: 'one 모델' }).boundingBox();
-  await drag({ x: button!.x + button!.width / 2, y: button!.y + button!.height / 2 }, [await point('implementer:1')]);
-  await page.keyboard.press('Escape'); await noWrites();
-  await page.getByRole('grid', { name: '역할별 모델' }).getByRole('button', { name: '모델', exact: true }).click();
-  await drag(await point('implementer:0'), [await point('implementer:1')]);
-  await drag(await point('implementer:0', 'handle'), [await point('implementer:1', 'handle')]); await noWrites();
+it('Escape cancels an active precise pointer reorder and keeps the next gesture usable', async () => {
+  await open(false);
+  const from = await point('implementer:0'), valid = await point('implementer:1');
+  await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(valid.x, valid.y);
+  await page.keyboard.press('Escape'); await page.mouse.up(); await page.evaluate('window.rolesFixture.flush()'); await noWrites();
+  await drag(from, [valid]); expect(await savedModels()).toEqual([['two', 'one']]);
 });
-it('a gesture on the effort track may edit effort but never changes chain order', async () => {
-  const track = await row('implementer:0').locator('.control-slider-track').boundingBox();
-  await drag({ x: track!.x + track!.width / 2, y: track!.y + track!.height / 2 }, [await point('implementer:1')]);
+it.each([
+  { name: 'model trigger', target: () => row('implementer:0').getByRole('button', { name: 'one 모델' }) },
+  { name: 'effort track', target: () => row('implementer:0').locator('.control-slider-track') },
+])('a precise pointer drag on the $name never changes the chain', async ({ target }) => {
+  await open(false);
+  const box = (await target().boundingBox())!;
+  await drag({ x: box.x + box.width / 2, y: box.y + box.height / 2 }, [await point('implementer:1')]);
+  await page.keyboard.press('Escape');
   for (const chain of await savedModels()) expect(chain).toEqual(['one', 'two']);
 });
-it('Escape cancels an active pointer reorder and leaves the next gesture usable', async () => {
-  const from = await point('implementer:0', 'handle'), to = await point('implementer:1', 'handle');
-  await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y);
-  await page.keyboard.press('Escape'); await page.mouse.up(); await page.evaluate('window.rolesFixture.flush()'); await noWrites();
-  await drag(from, [to]); expect(await savedModels()).toEqual([['two', 'one']]);
+it('a sorted table rejects precise pointer row drags', async () => {
+  await open(false);
+  await page.getByRole('grid', { name: '역할별 모델' }).getByRole('button', { name: '모델', exact: true }).click();
+  const before = await roleWrites();
+  await drag(await point('implementer:0'), [await point('implementer:1')]);
+  expect(await roleWrites()).toBe(before);
+  expect(messages.filter(message => /^(error|pageerror):/.test(message))).toEqual([]);
 });
-it('touch scroll on a row never reorders it, while the touch handle can reorder', async () => {
+it('shows a 44px order handle on a touch pointer', async () => {
+  await open(true);
+  const handle = handles().first();
+  expect(await visible(handle)).toBe(true);
+  const box = (await handle.boundingBox())!;
+  expect([box.width, box.height]).toEqual([44, 44]);
+});
+it('touch scroll on a row never reorders it, while the touch handle reorders and cancels outside the role', async () => {
+  await open(true);
   await drag(await point('implementer:0'), [await point('implementer:1')], true); await noWrites();
-  await drag(await point('implementer:0', 'handle'), [await point('implementer:1', 'handle')], true);
+  const from = await point('implementer:0', 'handle'), valid = await point('implementer:1', 'handle');
+  await drag(from, [valid, await point('reviewer:0', 'handle')], true); await noWrites();
+  await drag(from, [valid], true);
   expect(await savedModels()).toEqual([['two', 'one']]);
 });

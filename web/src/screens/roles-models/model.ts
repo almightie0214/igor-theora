@@ -34,9 +34,12 @@ export function ability(live: Catalog, saved: Catalog, key: string) {
 function mergeAbility(item: Item = { id: '' }, stored: Item = { id: '' }, given: boolean) {
   const providerWindow = item.provider_tokens || 0;
   const providerEfforts = item.reasoning_efforts ?? null;
+  const context_tokens = providerWindow || stored.context_tokens || 0;
+  const reasoning_efforts = providerEfforts ?? stored.reasoning_efforts ?? null;
   return { given, windowPart: !providerWindow, effortPart: providerEfforts === null,
-    context_tokens: providerWindow || stored.context_tokens || 0,
-    reasoning_efforts: providerEfforts ?? stored.reasoning_efforts ?? null,
+    windowConfigured: providerWindow === 0 && context_tokens > 0,
+    effortsConfigured: providerEfforts === null && Array.isArray(reasoning_efforts),
+    context_tokens, reasoning_efforts,
     service_tiers: given ? item.service_tiers ?? null : stored.service_tiers ?? null };
 }
 export function modelPayload(live: Catalog, saved: Catalog, shown: readonly string[]) {

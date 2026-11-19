@@ -66,6 +66,16 @@ it('commits effort only on a finished interaction, retains unsupported values an
   await user.click(slider); await user.keyboard('{ArrowRight}'); await flush(f);
   expect((f.posts().at(-1)?.body.entries as { effort: string }[])[0].effort).not.toBe('high');
 });
+it('marks model window and strength cells that come from configured values rather than the provider', async () => {
+  await mount(); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  const cell = (key: string, part: 'window' | 'efforts') => within(modelRow(key)).getAllByRole('gridcell').find(node => node.dataset.column === part)!;
+  const notes = (key: string, part: 'window' | 'efforts') => [...cell(key, part).querySelectorAll('small')].map(node => node.textContent);
+  expect(cell('codex:sol', 'window').textContent).toBe('100'); expect(notes('codex:sol', 'window')).toEqual([]);
+  expect(notes('codex:sol', 'efforts')).toEqual([]);
+  expect(cell('codex:unknown', 'window').textContent).toBe('300설정값'); expect(notes('codex:unknown', 'window')).toEqual(['설정값']);
+  expect(cell('codex:unknown', 'efforts').textContent).toBe('미확인'); expect(notes('codex:unknown', 'efforts')).toEqual([]);
+});
 it('filters model rows in memory and preserves search/caret/scroll and refreshed catalog failures', async () => {
   const f = await mount(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
