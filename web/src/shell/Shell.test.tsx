@@ -63,17 +63,17 @@ it('retains per-project drafts and does not focus another screen on a query upda
   window.history.replaceState(null, '', '/tasks?project=A');
   mountScreens();
   const user = userEvent.setup();
-  await user.type(screen.getByRole('textbox'), ' draft A');
+  await user.type(screen.getByRole('textbox', { name: 'Draft' }), ' draft A');
   await user.click(screen.getByRole('link', { name: 'other project' }));
-  const draftB = screen.getByRole('textbox') as HTMLInputElement;
+  const draftB = screen.getByRole('textbox', { name: 'Draft' }) as HTMLInputElement;
   expect(draftB.value).toBe('B');
   await user.type(draftB, ' draft B');
   await act(async () => window.history.back());
-  expect((await screen.findByRole('textbox') as HTMLInputElement).value).toBe('A draft A');
-  const draft = screen.getByRole('textbox');
+  expect((await screen.findByRole('textbox', { name: 'Draft' }) as HTMLInputElement).value).toBe('A draft A');
+  const draft = screen.getByRole('textbox', { name: 'Draft' });
   const query = screen.getByRole('link', { name: 'query' });
   await user.click(query);
-  expect(screen.getByRole('textbox')).toBe(draft);
+  expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
   expect(document.activeElement).toBe(query);
 });
 

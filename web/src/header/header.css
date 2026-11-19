@@ -1,0 +1,53 @@
+.header-reload-boundary { display: contents; }
+.header-pull-root { position: relative; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.console-header { display: flex; flex: 1; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
+.header-brand { display: inline-flex; position: relative; align-items: center; gap: var(--sp-1); color: var(--text); text-decoration: none; font-weight: 600; flex: none; }
+.header-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-lg); font-weight: 600; }
+.header-create, .header-tools, .header-right { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.header-create { flex: none; }
+.header-tools { overflow-x: auto; }
+.header-counts { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-sub); white-space: nowrap; overflow-x: auto; }
+.header-counts > span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.header-counts strong { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.header-counts a { color: var(--accent-text); font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
+.header-right { margin-left: auto; flex-shrink: 0; }
+.header-project-host { min-width: 0; }
+.header-project { min-width: 0; width: 140px; }
+.header-project .surface-select { gap: 0; }
+.header-project .surface-select > label, .header-search .control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.header-project button { max-width: 100%; }
+.header-project .react-aria-SelectValue { overflow: hidden; text-overflow: ellipsis; }
+.header-search-host { display: flex; min-width: 0; max-width: 100%; }
+.header-search { width: 240px; max-width: 100%; }
+.surface-popover .header-search { padding: var(--sp-1); }
+.header-engine.control-button { border: 0; background: transparent; padding-inline: var(--sp-1); }
+.header-engine .control-button-content { min-width: 0; }
+.header-engine-work { overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.header-engine-popover { max-width: min(480px, var(--surface-width, 90vw)); }
+.header-engine-observation { padding-inline: var(--sp-2); font-size: var(--fs-sm); white-space: normal; overflow-wrap: anywhere; }
+.header-engine-observation p { margin-block: var(--sp-1); }
+.header-work-time.control-button { border: 0; background: transparent; color: var(--text-sub); font-size: var(--fs-sm); }
+.header-error { color: var(--danger-text); white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.header-bell { position: relative; display: flex; }
+.header-bell > .control-count { position: absolute; left: calc(50% + 4px); bottom: calc(50% + 4px); pointer-events: none; }
+.header-choice { position: absolute; width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent); top: 0; left: 0; }
+.header-more { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1); outline: none; }
+.header-slot-portal { display: contents; }
+.header-more .header-project { width: 100%; }
+.header-pull-state { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); max-width: calc(100% - var(--sp-6)); border-radius: var(--r-lg); background: var(--bg); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); pointer-events: none; z-index: 8; }
+@media (width < 1100px) { .header-project { width: 120px; } .header-engine-work { max-width: 60px; } }
+@media (width < 760px) {
+  .console-header { gap: var(--sp-1); }
+  .header-brand { font-size: var(--fs-sm); }
+  .header-title { flex: 1; }
+  .header-engine-work { display: none; }
+  .header-engine .control-status { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .header-engine.control-button { min-width: 0; }
+  .header-work-time.control-button { padding: 0; min-height: 24px; }
+}
+@media (hover: none), (pointer: coarse) {
+  .header-brand, .header-counts a { min-width: 44px; min-height: 44px; justify-content: center; padding-inline: var(--sp-1); }
+  .header-work-time.control-button { padding-inline: var(--sp-1); }
+}

@@ -1,0 +1,155 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it } from 'vitest';
+import type { ReactNode } from 'react';
+import { applyLanguage } from '../app/language';
+import { CurrentProjectContext } from '../app/navigation';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../data';
+import type { Fetch } from '../data';
+import { base, deferred } from '../data/test-helpers';
+import { Shell } from '../shell/Shell';
+import { Header } from './Header';
+import { HeaderServices } from './HeaderServices';
+
+beforeEach(() => {
+  window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); history.replaceState({}, '', '/tasks');
+  applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }, { code: 'ja', name: '日本語' },
+    { code: 'zh-CN', name: '简体中文' }, { code: 'zh-TW', name: '繁體中文' }],
+    t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
+});
+function fixture(fetcher?: Fetch, children?: ReactNode) {
+  const calls: { path: string; init: RequestInit }[] = []; let reloads = 0;
+  const api = new ApiClient(async (path, init) => {
+    calls.push({ path, init });
+    if (path === '/api/projects') return new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }));
+    return fetcher ? fetcher(path, init) : new Response('{}');
+  });
+  const store = new ConsoleStore(api); store.base(base()); store.base(base('B')); store.setVisible(true);
+  const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><HeaderServices reload={() => { reloads++; }}>
+    <Shell header={<Header />}>{children ?? <main />}</Shell>
+  </HeaderServices></CurrentProjectContext></ConsoleDataProvider>);
+  return { store, calls, reloads: () => reloads, ...view };
+}
+const posts = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method === 'POST');
+async function resize(width: number) { await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); }); }
+
+it('opens language by keyboard, navigates Home and End, dismisses without writing and returns focus', async () => {
+  const user = userEvent.setup(), f = fixture(), trigger = screen.getByRole('button', { name: '언어' });
+  trigger.focus(); await user.keyboard('{Enter}'); await user.tab();
+  expect(screen.getAllByRole('menuitemradio')).toHaveLength(5);
+  expect(screen.getByRole('menuitemradio', { name: '한국어' }).getAttribute('aria-checked')).toBe('true');
+  await user.keyboard('{End}'); expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '繁體中文' }));
+  await user.keyboard('{Home}'); expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '한국어' }));
+  await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.queryByRole('menu')).toBeNull(); expect(posts(f)).toHaveLength(0);
+});
+it('confirms dirty language change, preserves edits on Escape and failure, and sends one request', async () => {
+  const user = userEvent.setup(), f = fixture(async () => new Response(JSON.stringify({ error: 'disk full' }), { status: 500 }), <textarea aria-label="작성" />);
+  const field = screen.getByRole('textbox', { name: '작성' }) as HTMLTextAreaElement;
+  await user.type(field, '남길 글'); field.setSelectionRange(1, 3, 'backward');
+  const choose = async () => { await user.click(screen.getByRole('button', { name: '언어' })); await user.click(screen.getByRole('menuitemradio', { name: 'English' })); };
+  await choose(); expect(screen.getByRole('dialog', { name: '언어 변경' })).toBeTruthy();
+  await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(posts(f)).toHaveLength(0); expect(field.value).toBe('남길 글'); expect(field.selectionDirection).toBe('backward');
+  await choose(); await user.click(screen.getByRole('button', { name: '변경' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('disk full'));
+  expect(field.value).toBe('남길 글'); expect(f.reloads()).toBe(0);
+  expect(posts(f).map(call => [call.path, JSON.parse(String(call.init.body))])).toEqual([['/settings/language', { language: 'en' }]]);
+});
+it('reloads a clean language change only after its single acknowledgement', async () => {
+  const user = userEvent.setup(), response = deferred<Response>(), f = fixture(() => response.promise);
+  await user.click(screen.getByRole('button', { name: '언어' })); await user.click(screen.getByRole('menuitemradio', { name: 'English' }));
+  expect(f.reloads()).toBe(0); expect(posts(f)).toHaveLength(1);
+  await act(async () => response.resolve(new Response('{}'))); await waitFor(() => expect(f.reloads()).toBe(1));
+});
+it('keeps engine admission pending through HTTP and foreign SSE until home engine reaches the target', async () => {
+  const user = userEvent.setup(), response = deferred<Response>(), f = fixture(() => response.promise);
+  act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } }));
+  const trigger = () => screen.getByRole('button', { name: /^엔진 상태/ });
+  await user.click(trigger()); await user.click(screen.getByRole('menuitem', { name: /엔진 켜기/ }));
+  expect(trigger().textContent).toContain('켜는 중…');
+  await user.click(trigger()); expect(screen.getByRole('menuitem', { name: '켜는 중…' }).getAttribute('aria-disabled')).toBe('true');
+  await user.keyboard('{Escape}'); await act(async () => response.resolve(new Response('{}')));
+  act(() => f.store.rows({ source: 'B', engine: { state: 'running' } })); expect(trigger().textContent).toContain('켜는 중…');
+  act(() => f.store.rows({ source: 'A', engine: { state: 'running', rebuild: { stage: 'ready' } } }));
+  expect(trigger().textContent).toContain('엔진 재시작 대기 중'); expect(posts(f).map(call => call.path)).toEqual(['/engine/start']);
+});
+it('confirms engine stop, shows full observations and failures, restores focus, and posts UI restart once', async () => {
+  const user = userEvent.setup(), f = fixture();
+  act(() => f.store.rows({ source: 'A', engine: { state: 'running', rebuild: { stage: 'ready' }, projects: [
+    { name: 'Alpha <repo>', status: 'running', observation: { background: [{ stage: 'wiki', run: 17 }], switch_waits: [{ task: 'g/t', stage: 'gate' }] } },
+    { name: 'Beta', status: 'leaving', reason: 'worker pending' },
+  ] } }));
+  const trigger = screen.getByRole('button', { name: /엔진 상태.*사서/ });
+  await user.click(trigger); await user.tab(); await user.keyboard('{End}{Escape}'); await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await user.click(trigger); expect(screen.getByText('Alpha <repo> · 사서 · run 17')).toBeTruthy();
+  expect(screen.getByText(/교체 대기.*g\/t Gate/)).toBeTruthy(); expect(screen.getByText(/Beta.*내보내는 중.*worker pending/)).toBeTruthy();
+  await user.click(screen.getByRole('menuitem', { name: '엔진 끄기' })); expect(posts(f)).toHaveLength(0);
+  await user.click(within(screen.getByRole('dialog', { name: '엔진 끄기' })).getByRole('button', { name: '엔진 끄기' }));
+  await waitFor(() => expect(posts(f)).toHaveLength(1)); expect(posts(f)[0].path).toBe('/engine/stop');
+  act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } })); expect(trigger.textContent).toContain('엔진 꺼짐');
+  await user.click(trigger); await user.click(screen.getByRole('menuitem', { name: 'UI 재시작' }));
+  await waitFor(() => expect(posts(f).map(call => call.path)).toEqual(['/engine/stop', '/ui/restart']));
+});
+it('filters projects and search through the route, clears pagination and retains the input on SSE', async () => {
+  const user = userEvent.setup(); history.replaceState({}, '', '/tasks?page=3'); const f = fixture();
+  await user.click(screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ }));
+  await user.click(await screen.findByRole('option', { name: 'B' }));
+  expect(new URLSearchParams(location.search).get('project')).toBe('B'); expect(new URLSearchParams(location.search).has('page')).toBe(false);
+  const field = screen.getByRole('searchbox', { name: '검색' }) as HTMLInputElement;
+  await user.type(field, 'needle'); field.setSelectionRange(1, 4);
+  act(() => f.store.rows({ source: 'A', counts: { running: 1 } }));
+  expect(screen.getByRole('searchbox')).toBe(field); expect(document.activeElement).toBe(field);
+  expect([field.selectionStart, field.selectionEnd]).toEqual([1, 4]); expect(new URLSearchParams(location.search).get('q')).toBe('needle');
+});
+it('aggregates unread and decisions by readable source without navigating, remounting or closing menus', async () => {
+  const user = userEvent.setup(), f = fixture(); await waitFor(() => expect(f.calls.some(call => call.path === '/api/projects')).toBe(true));
+  act(() => {
+    f.store.rows({ source: 'A', design_unread: { '7': 2 }, design_choices: [7], inbox: [{ key: 'one' }], counts: { running: 1, pending: 2, ready: 1, done: 2 } });
+    f.store.rows({ source: 'B', design_unread: { '7': 5 }, design_choices: [8], inbox: [{ key: 'one' }], counts: { running: 2, pending: 1, ready: 3, done: 7 } });
+  });
+  expect(screen.getByRole('link', { name: '대화 · 읽지 않은 답 7개 · 답할 결정 카드 2개' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '완료 9' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '언어' })); const option = screen.getByRole('menuitemradio', { name: 'English' }); option.focus();
+  act(() => f.store.rows({ source: 'B', design_unread: {} })); expect(document.activeElement).toBe(option); expect(location.pathname).toBe('/tasks');
+  await user.keyboard('{Escape}'); expect(screen.getByRole('link', { name: '대화 · 읽지 않은 답 2개 · 답할 결정 카드 2개' })).toBeTruthy();
+});
+it('preserves search selection across folding and supports folded search Escape', async () => {
+  const user = userEvent.setup(); fixture(); const input = screen.getByRole('searchbox') as HTMLInputElement;
+  await user.type(input, 'needle'); input.setSelectionRange(1, 4, 'backward'); await resize(800);
+  expect(document.activeElement).toBe(input); expect(input.selectionDirection).toBe('backward');
+  await resize(1440); expect(screen.getByRole('searchbox')).toBe(input); expect(document.activeElement).toBe(input);
+  await user.click(document.body); await resize(800); const trigger = screen.getByRole('button', { name: '검색' });
+  await user.click(trigger); expect(document.activeElement).toBe(input); await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '검색' })).toBeNull()); expect(document.activeElement).toBe(trigger);
+});
+it.each([770, 1000])('preserves the project list on phone to %ipx transition and returns to the visible bar trigger', async width => {
+  const user = userEvent.setup(); window.innerWidth = 390; fixture();
+  await user.click(screen.getByRole('button', { name: '도구 더 보기' }));
+  const trigger = screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ });
+  await user.click(trigger); await user.tab(); await user.keyboard('{End}');
+  const option = screen.getByRole('option', { name: 'B' }); expect(document.activeElement).toBe(option);
+  await resize(width); expect(document.activeElement).toBe(option); await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(trigger)); expect(screen.queryByRole('dialog', { name: '도구 더 보기' })).toBeNull();
+});
+it('preserves language and project menus on narrowing and returns into the folded parent before closing it', async () => {
+  const user = userEvent.setup(); fixture();
+  const language = screen.getByRole('button', { name: '언어' });
+  await user.click(language); await user.tab(); await user.keyboard('{End}'); const option = screen.getByRole('menuitemradio', { name: '繁體中文' });
+  await resize(1000); expect(document.activeElement).toBe(option); await resize(1440); expect(document.activeElement).toBe(option); await resize(1000);
+  await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(language));
+  expect(screen.getByRole('dialog', { name: '도구 더 보기' }).contains(language)).toBe(true);
+  await user.keyboard('{Escape}{Escape}'); await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '도구 더 보기' })));
+  const project = screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ }); await user.click(project); await user.tab(); await user.keyboard('{End}');
+  const active = screen.getByRole('option', { name: 'B' }); await resize(390); expect(document.activeElement).toBe(active); await resize(1000); expect(document.activeElement).toBe(active); await resize(390);
+  await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(project));
+  expect(screen.getByRole('dialog', { name: '도구 더 보기' }).contains(project)).toBe(true);
+  await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '도구 더 보기' })));
+});
+it('contains keyboard traversal in folded tools and returns focus after Escape', async () => {
+  const user = userEvent.setup(); window.innerWidth = 390; fixture(); const more = screen.getByRole('button', { name: '도구 더 보기' });
+  await user.click(more); const dialog = screen.getByRole('dialog', { name: '도구 더 보기' });
+  const done = within(dialog).getByRole('link', { name: /완료/ });
+  await user.tab(); expect(document.activeElement).toBe(done); await user.tab(); await user.tab(); await user.tab();
+  expect(document.activeElement).toBe(done); await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(more));
+});

@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { MenuTrigger, Menu as AriaMenu, MenuItem, Text } from 'react-aria-components';
+import { t, langCode } from '../app/language';
+import type { EngineState } from '../data';
+import { useConsoleData, useHomeEngine, useDataSelector } from '../data';
+import { Button, StatusIndicator } from '../parts/controls';
+import { EngineToasts, ModalDialog, SurfacePopover } from '../parts/surfaces';
+import { useActions } from './actions';
+import { EngineControl, engineLabel, engineProjects, workingProjects, workItem, workName } from './engine';
+
+export function EngineMenu() {
+  const store = useConsoleData(), engine = useHomeEngine(), actions = useActions();
+  const [control] = useState(() => new EngineControl(store, actions));
+  useEffect(() => control.start(), [control]);
+  const { pending, error } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
+  const [confirm, setConfirm] = useState(false), [uiError, setUiError] = useState(''), [uiBusy, setUiBusy] = useState(false);
+  const uiPending = useRef(false);
+  const names = pending ? '' : [...new Set(workingProjects(engine).flatMap(project => (project.observation?.background ?? []).map(work => workName(work.stage))))].join(', ');
+  const label = pendingLabel(pending?.action, engine);
+  const stopped = engine?.state === 'stopped';
+  const restart = async () => {
+    if (uiPending.current) return;
+    uiPending.current = true; setUiBusy(true); setUiError('');
+    try { await actions.run('ui-restart'); }
+    catch (failure) { setUiError(failure instanceof Error ? failure.message : String(failure)); }
+    finally { uiPending.current = false; setUiBusy(false); }
+  };
+  return <>
+    <MenuTrigger><EngineTrigger engine={engine} label={label} names={names} /><SurfacePopover className="header-engine-popover">
+      <AriaMenu className="surface-menu" aria-label={t('엔진 제어')} aria-labelledby=""
+        disabledKeys={[...(pending || !engine || engine.error ? ['engine'] : []), ...(uiBusy ? ['restart'] : [])]}
+        onAction={key => { if (key === 'restart') void restart(); else if (stopped) void control.request('engine-start'); else setConfirm(true); }}>
+        <MenuItem id="engine" textValue={label} className="surface-item" data-danger={!stopped}>
+          <Text slot="label">{pending ? label : stopped ? t('엔진 켜기') : t('엔진 끄기')}</Text>
+          {stopped && <Text slot="description" className="surface-description">{t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}</Text>}
+        </MenuItem>
+        <MenuItem id="restart" textValue={t('UI 재시작')} className="surface-item"><Text slot="label">{t('UI 재시작')}</Text></MenuItem>
+      </AriaMenu><Observations engine={engine} />
+    </SurfacePopover></MenuTrigger>
+    {(error || uiError) && <span role="alert" className="header-error">{error || uiError}</span>}
+    <ModalDialog isOpen={confirm} onOpenChange={setConfirm} title={t('엔진 끄기')} description={t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}
+      footer={<><Button autoFocus onPress={() => setConfirm(false)}>{t('취소')}</Button>
+        <Button variant="dangerConfirm" onPress={() => { setConfirm(false); void control.request('engine-stop'); }}>{t('엔진 끄기')}</Button></>}>{null}</ModalDialog>
+  </>;
+}
+function pendingLabel(action: string | undefined, engine?: EngineState) {
+  if (!action) return engineLabel(engine);
+  return action === 'engine-start' ? t('켜는 중…') : t('끄는 중…');
+}
+function EngineTrigger({ engine, label, names }: { engine?: EngineState; label: string; names: string }) {
+  return <>{engine && <EngineToasts engine={engine} />}<Button className="header-engine" aria-label={t('엔진 상태 · {0}', label + (names ? ' · ' + names : ''))}>
+    <StatusIndicator status={engine?.restarting ? 'warn' : engine?.state === 'running' ? 'running' : 'pending'} label={label} />
+    {names && <span className="header-engine-work">· {names}</span>}
+  </Button></>;
+}
+function Observations({ engine }: { engine?: EngineState }) {
+  const multiple = engineProjects(engine).length > 1;
+  return <div className="header-engine-observation">
+    {engine && <p>{engine.error || `revision ${engine.revision} · UI ${engine.ui_revision} · restarts ${engine.restarts} · last exit ${engine.last_exit} · pid ${engine.pid ?? '—'}`}</p>}
+    {workingProjects(engine).map((project, i) => <div key={i}>
+      {(project.observation?.background ?? []).map((work, j) => <p key={j}>{multiple && project.name + ' · '}{workItem(work, ' · ')}{work.since && <> · <WorkTime since={work.since} /></>}</p>)}
+      {engine?.rebuild?.stage === 'ready' && !!project.observation?.switch_waits?.length && <p>{multiple && project.name + ' · '}{t('교체 대기 · {0} 기다리는 중', project.observation.switch_waits.map(work => workItem(work)).join(', '))}</p>}
+    </div>)}
+    {engineProjects(engine).filter(project => project.status !== 'running').map((project, i) => <p key={i}>{project.name} · {project.status === 'leaving' ? t('내보내는 중') : t('맡지 못함')} · {project.reason}</p>)}
+  </div>;
+}
+function WorkTime({ since }: { since: string }) {
+  const visible = useDataSelector(state => state.visible);
+  const [now, setNow] = useState(Date.now), [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, [visible]);
+  const at = Date.parse(since);
+  if (!Number.isFinite(at) || since.startsWith('0001')) return t('관측 없음');
+  const relative = new Intl.RelativeTimeFormat(langCode, { numeric: 'auto' }).format(Math.trunc((at - now) / 60000), 'minute');
+  return <Button className="header-work-time" aria-expanded={expanded} onPress={() => setExpanded(!expanded)}>
+    <time dateTime={since}>{expanded ? new Date(at).toLocaleString(langCode) : relative}</time>
+  </Button>;
+}

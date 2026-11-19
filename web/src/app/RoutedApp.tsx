@@ -8,6 +8,9 @@ import type { Route } from './route';
 import { Shell } from '../shell/Shell';
 import { ShellServices } from '../shell/ShellServices';
 import { RegisteredScreens } from '../shell/ScreenRegion';
+import { Header } from '../header/Header';
+import { HeaderServices, useHeaderAttention } from '../header/HeaderServices';
+import { PullRefresh } from '../header/PullRefresh';
 
 function heading(address: Address) {
   if (address.path === '/' && !address.query.has('view')) return t('로컬 콘솔');
@@ -37,15 +40,15 @@ function RouteOutlet({ address, routes }: { address: Address; routes: readonly R
 }
 
 export function RoutedApp({ routes }: { routes: readonly Route[] }) {
-  return <ShellServices><RoutedShell routes={routes} /></ShellServices>;
+  return <ShellServices><HeaderServices><RoutedShell routes={routes} /></HeaderServices></ShellServices>;
 }
 function RoutedShell({ routes }: { routes: readonly Route[] }) {
-  const address = useAddress();
+  const address = useAddress(), attention = useHeaderAttention();
   return (
-    <Shell><ErrorBoundary resetKey={address.url.href}>
+    <Shell header={<Header />} attentionCount={attention.choices + attention.inbox}><PullRefresh><ErrorBoundary resetKey={address.url.href}>
       <Suspense fallback={<main role="status" className="app-message">{t('불러오는 중')}</main>}>
         <RouteOutlet address={address} routes={routes} />
       </Suspense>
-    </ErrorBoundary></Shell>
+    </ErrorBoundary></PullRefresh></Shell>
   );
 }
