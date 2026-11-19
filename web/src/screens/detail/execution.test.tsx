@@ -279,6 +279,51 @@ it('requires confirmation before discarding a blocked Task and exposes a rejecti
   expect(screen.getByRole('button', { name: /다시 시작$/ }).hasAttribute('disabled')).toBe(false);
 });
 
+it.each(['ready', 'running', 'done', 'closed', 'removed'] as const)(
+  'retains the restart confirmation and focus when SSE changes its Task to %s', async state => {
+  const { store, requests } = fixture(), user = userEvent.setup();
+  const blocked = { ...task(), status: 'blocked' as const }; seed(store, [blocked]);
+  render(provide(store, <TaskExecutionControls task={blocked} />));
+  await user.click(screen.getByRole('button', { name: /다시 시작$/ }));
+  const dialog = screen.getByRole('dialog'), cancel = within(dialog).getByRole('button', { name: '취소' });
+  cancel.focus(); expect(document.activeElement).toBe(cancel);
+  act(() => {
+    if (state === 'removed') store.rows({ source: 'A', removed: { tasks: [{ goal: 'g', id: 't' }] } });
+    else store.rows({ source: 'A', tasks: [{ ...task(), status: state, closed: state === 'closed', execution: { generation: 2, active: state === 'running' } }] });
+  });
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  expect(document.activeElement).toBe(cancel);
+  const confirm = within(dialog).getByRole('button', { name: '다시 시작' });
+  expect(confirm.hasAttribute('disabled')).toBe(true);
+  expect(within(dialog).getByRole('status').textContent).toContain(state === 'removed' ? '대상을 찾을 수 없습니다.' : '실행 제어 불가');
+  await user.click(confirm); expect(requests.calls).toHaveLength(0);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(requests.calls).toHaveLength(0);
+});
+
+it.each(['goal', 'project'] as const)('retains the %s confirmation and focus when SSE makes its source unavailable', async scope => {
+  const { store, requests } = fixture(), user = userEvent.setup(); seed(store, [task()]);
+  render(provide(store, <BulkExecutionControls target={{ project: 'A', goal: 'g', execution_scope: scope }} name="원래 대상" />));
+  await user.click(screen.getByRole('button', { name: /전체 시작$/ }));
+  const dialog = screen.getByRole('dialog'), cancel = within(dialog).getByRole('button', { name: '취소' });
+  cancel.focus();
+  act(() => store.rows({ source: 'A', execution: { ...control(2), available: false } }));
+  expect(screen.getByRole('dialog')).toBe(dialog); expect(document.activeElement).toBe(cancel);
+  expect(dialog.textContent).toContain('원래 대상');
+  expect(within(dialog).getByRole('status').textContent).toContain('실행 제어를 사용할 수 없습니다.');
+  const confirm = within(dialog).getByRole('button', { name: '시작' });
+  expect(confirm.hasAttribute('disabled')).toBe(true);
+  await user.click(confirm); expect(requests.calls).toHaveLength(0);
+  cancel.focus();
+  act(() => store.rows({ source: 'A', execution: control(3) }));
+  expect(screen.getByRole('dialog')).toBe(dialog); expect(document.activeElement).toBe(cancel);
+  expect(confirm.hasAttribute('disabled')).toBe(false);
+  await user.click(cancel);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(requests.calls).toHaveLength(0);
+});
+
 it('toggles automatic start without an optimistic state change or a follow-up read', async () => {
   const { store, requests } = fixture(), user = userEvent.setup(); seed(store, [task()]);
   render(provide(store, <BulkExecutionControls target={{ project: 'A', execution_scope: 'project', execution_control: control() }} name="A" auto />));
@@ -296,15 +341,39 @@ it('toggles automatic start without an optimistic state change or a follow-up re
   expect(requests.calls).toHaveLength(1);
 });
 
+it.each(['pending', 'running'] as const)('confirms the %s group outcome with its fixed context and sends nothing on cancel', async status => {
+  const { store, requests } = fixture(), user = userEvent.setup();
+  const targets = [0, 1].map(attempt => ({ ...task('A', String(attempt + 1)), attempt,
+    status: status === 'pending' ? 'ready' as const : 'running' as const,
+    execution: { generation: 1, selected: true, active: status === 'running' } }));
+  seed(store, targets);
+  const { rerender } = render(provide(store, <GroupExecutionControls targets={targets} action="stop" status={status} />));
+  const trigger = screen.getByRole('button', { name: '일시정지' });
+  await user.click(trigger);
+  const dialog = screen.getByRole('dialog');
+  if (status === 'pending') {
+    expect(dialog.textContent).toContain('선택을 풀 Task 2개');
+    expect(dialog.textContent).toContain('시작한 적 없는 Task는 대기로 돌아가고, 이미 시작했던 Task는 일시정지됩니다.');
+  } else expect(dialog.textContent).toContain('일시정지할 Task 2개');
+  const note = dialog.textContent;
+  rerender(provide(store, <GroupExecutionControls targets={targets} action="stop" status={status === 'pending' ? 'running' : 'pending'} />));
+  expect(dialog.textContent).toBe(note);
+  expect(requests.calls).toHaveLength(0);
+  await user.click(within(dialog).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(requests.calls).toHaveLength(0);
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
 it('keeps confirmed group members fixed across rerenders and reports partial acceptance without sending the remainder', async () => {
   const { store, requests } = fixture(), user = userEvent.setup();
   const targets = [task('A', '1'), task('B', '1'), task('C', '1')]; seed(store, targets);
-  const { rerender } = render(provide(store, <GroupExecutionControls targets={targets} action="start" />));
+  const { rerender } = render(provide(store, <GroupExecutionControls targets={targets} action="start" status="running" />));
   await user.click(screen.getByRole('button', { name: '시작' }));
   const dialog = screen.getByRole('dialog'); expect(within(dialog).getAllByRole('listitem')).toHaveLength(3);
   await user.click(within(dialog).getByRole('button', { name: '취소' })); expect(requests.calls).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: '시작' }));
-  rerender(provide(store, <GroupExecutionControls targets={[task('C', '2')]} action="stop" />));
+  rerender(provide(store, <GroupExecutionControls targets={[task('C', '2')]} action="stop" status="pending" />));
   expect(screen.getByRole('dialog').textContent).toContain('A · g/1');
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '시작' });
   await user.click(confirm); await user.click(confirm); await calls(requests, 1);

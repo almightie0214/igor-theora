@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { TimeTag } from './TimeTag';
-import { actionLabel, bulkSentence, clock, dateAt, goalLabel, groupOutcomeText, relative, stamp, taskEnded, taskLabel } from './labels';
+import { actionLabel, bulkSentence, clock, dateAt, goalLabel, groupOutcomeText, groupSentence, relative, stamp, taskEnded, taskLabel } from './labels';
 
 const language = { langCode, languages, t };
 const format = (id: string, ...args: unknown[]) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
@@ -52,6 +52,17 @@ it.each([
   ['done', '', true], ['blocked', 'closed: reason', true], ['blocked', 'retry', false], ['ready', '', false],
 ] as const)('identifies ended tasks without treating a retryable block as closed: %s', (status, blocked_reason, expected) => {
   expect(taskEnded({ status, blocked_reason })).toBe(expected);
+});
+
+it.each([
+  ['stop', 'pending', '선택을 풀 Task 2개', '시작한 적 없는 Task는 대기로 돌아가고, 이미 시작했던 Task는 일시정지됩니다.'],
+  ['stop', 'running', '일시정지할 Task 2개', 'Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.'],
+  ['start', 'pending', '시작할 Task 2개', '필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.'],
+  ['start', 'running', '시작할 Task 2개', '필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.'],
+] as const)('explains %s in the %s group without conflating selection with execution', (action, status, target, consequence) => {
+  applyLanguage({ ...language, t: format });
+  const sentence = groupSentence(action, 2, status);
+  expect(sentence).toContain(target); expect(sentence).toContain(consequence);
 });
 
 it('keeps user titles and project prefixes unchanged and explains bulk scope and partial outcomes', () => {

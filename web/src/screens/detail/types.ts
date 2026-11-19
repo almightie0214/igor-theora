@@ -5,6 +5,7 @@ export type ExecutionControl = { available: boolean; generation: number; auto_st
 export type ExecutionState = { generation?: number; selected?: boolean; active?: boolean; stopping?: boolean; state?: string };
 export type ExecutionAction = 'start' | 'stop' | 'restart' | 'auto' | 'priority';
 export type TaskAction = 'start' | 'stop' | 'restart';
+export type GroupStatus = 'pending' | 'running';
 export type ExecutionTarget = {
   project: string; goal?: string; id?: string; seq?: number;
   execution_scope?: 'task' | 'tasks' | 'goal' | 'project' | 'priority';

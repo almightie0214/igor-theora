@@ -1,5 +1,5 @@
 import { t } from '../../app/language';
-import type { ExecutionAction, ExecutionDecoration, ExecutionTarget, Goal, GroupResult, Task, TaskAction } from './types';
+import type { ExecutionAction, ExecutionDecoration, ExecutionTarget, Goal, GroupResult, GroupStatus, Task, TaskAction } from './types';
 export { taskStatus } from '../../parts/controls/Status';
 export { executionName, processText, roleName, stageName, statusName } from '../../shell/names';
 
@@ -37,7 +37,8 @@ export function bulkSentence(target: ExecutionTarget, name: string, action: 'sta
     target.execution_scope === 'project' ? t(' 자동시작도 꺼집니다.') : '';
   return t('{0} 의 미완료 Task 전체를 {1}할까요?{2}', name, actionLabel(action), extra);
 }
-export function groupSentence(action: 'start' | 'stop', count: number) {
+export function groupSentence(action: 'start' | 'stop', count: number, status: GroupStatus) {
+  if (action === 'stop' && status === 'pending') return t('선택을 풀 Task {0}개를 확인하세요. 시작한 적 없는 Task는 대기로 돌아가고, 이미 시작했던 Task는 일시정지됩니다. 엔진과 자동시작은 끄지 않습니다.', count);
   return action === 'stop' ? t('일시정지할 Task {0}개를 확인하세요. ', count) + t('Task만 일시정지하며 엔진과 자동시작은 끄지 않습니다.') :
     t('시작할 Task {0}개를 확인하세요. ', count) + t('필터 밖의 필요한 미완료 선행 Task도 함께 시작합니다.');
 }
