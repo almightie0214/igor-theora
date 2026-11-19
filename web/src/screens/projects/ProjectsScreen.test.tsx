@@ -1,0 +1,101 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { applyLanguage, langCode, languages, t } from '../../app/language';
+import { deferred } from '../../data/test-helpers';
+import { harness, json, projects } from './test-helpers';
+
+const language = { langCode, languages, t };
+beforeEach(() => applyLanguage({ ...language, t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) }));
+afterEach(() => applyLanguage(language));
+const alphaRow = () => screen.getByRole('link', { name: 'Alpha' }).closest('[role=row]') as HTMLElement;
+
+it('keeps a single project menu and inline execution controls, navigates the keyboard menu and restores dialog focus', async () => {
+  const user = userEvent.setup(), h = harness(); await h.show();
+  const row = alphaRow(), trigger = within(row).getByRole('button', { name: '프로젝트 메뉴' });
+  expect(within(row).getAllByRole('button').filter(button => ['menu', 'true'].includes(button.getAttribute('aria-haspopup') ?? ''))).toEqual([trigger]);
+  expect(within(row).getByRole('button', { name: 'Alpha · 전체 시작' })).toBeTruthy();
+  const beta = screen.getByRole('link', { name: 'Beta' }).closest('[role=row]') as HTMLElement;
+  expect(within(beta).queryByRole('button', { name: /전체 시작/ })).toBeNull();
+  await user.click(trigger);
+  const rename = screen.getByRole('menuitem', { name: '이름 수정' });
+  act(() => rename.focus());
+  await user.keyboard('{End}'); expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '제거' }));
+  await user.keyboard('{Home}{Enter}');
+  const dialog = screen.getByRole('dialog', { name: '이름 수정' });
+  expect((within(dialog).getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('Alpha');
+  await user.click(within(dialog).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(h.requests.filter(request => request.init.method === 'POST')).toEqual([]);
+});
+
+it('opens goals and overview, reads completed heads once per revision, preserves tabs and SSE input, and returns from history', async () => {
+  const user = userEvent.setup(), h = harness(); await h.show();
+  const opener = within(alphaRow()).getByRole('button', { name: 'Goal · 개요' });
+  await user.click(opener);
+  const goal = await screen.findByRole('link', { name: 'A-2 | Finished goal' });
+  expect(goal.getAttribute('href')).toBe('/goal/ended?project=A');
+  expect(screen.getByRole('link', { name: 'A-1 | Open goal' }).getAttribute('href')).toBe('/goal/open?project=A');
+  expect(h.requests.filter(request => request.path.includes('finished=1')).map(request => request.path)).toEqual(['/api/project-board?finished=1&summary=1&project=A']);
+  const summary = screen.getByRole('button', { name: 'Summary' });
+  await user.click(summary); expect(summary.getAttribute('aria-expanded')).toBe('true');
+  h.rows('A', { goals: [{ id: 'open', seq: 1, title: 'Changed goal', summary: 'Summary', status: 'open', done: 2, total: 3 }] });
+  expect(screen.getByRole('button', { name: 'Summary' })).toBe(summary);
+  expect(summary.getAttribute('aria-expanded')).toBe('true');
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(screen.getByText('/work/alpha/.theora/config/theora.json')).toBeTruthy();
+  h.rows('A', { project: { id: 'A', branch: 'topic' } });
+  expect(screen.getByText('topic')).toBeTruthy();
+  await act(async () => { window.history.back(); });
+  await waitFor(() => expect(screen.queryByRole('tab', { name: '개요' })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  await user.click(opener);
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+  await user.click(screen.getByRole('tab', { name: '목표' }));
+  expect(h.requests.filter(request => request.path.includes('finished=1'))).toHaveLength(1);
+});
+
+it('isolates failed completed-head reads, supports retry and revision invalidation without changing the selected project', async () => {
+  const user = userEvent.setup(); let fail = true;
+  const h = harness(async path => path.includes('finished=1') && fail ? json({ error: 'heads unavailable' }, 500) : undefined);
+  await h.show(); await user.click(within(alphaRow()).getByRole('button', { name: 'Goal · 개요' }));
+  const error = await screen.findByRole('alert'); expect(error.textContent).toContain('heads unavailable');
+  expect(screen.getByRole('link', { name: 'A-1 | Open goal' })).toBeTruthy();
+  fail = false; await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  await screen.findByRole('link', { name: 'A-2 | Finished goal' });
+  h.rows('A', { finished: { rev: '2', goals: 1, done: 2, total: 2 } });
+  await waitFor(() => expect(h.requests.filter(request => request.path.includes('finished=1'))).toHaveLength(3));
+  expect(screen.getByRole('link', { name: 'A-1 | Open goal' })).toBeTruthy();
+});
+
+it('uses one source-scoped execution request and waits for SSE rather than repainting from the reply', async () => {
+  const user = userEvent.setup(), reply = deferred<Response>();
+  const h = harness(async path => path.startsWith('/execution') ? reply.promise : undefined);
+  await h.show(); const row = alphaRow();
+  await user.click(within(row).getByRole('button', { name: 'Alpha · 전체 시작' }));
+  const confirm = screen.getByRole('dialog', { name: '전체 시작' });
+  expect(confirm.textContent).toContain('Alpha'); expect(confirm.textContent).not.toContain('Beta');
+  await user.click(within(confirm).getByRole('button', { name: '시작' }));
+  const posts = h.requests.filter(request => request.init.method === 'POST');
+  expect(posts.map(request => [request.path, JSON.parse(String(request.init.body))])).toEqual([
+    ['/execution?project=A', { project: 'A', scope: 'project', action: 'start', target: '', expected_generation: 1 }],
+  ]);
+  expect(within(row).getByRole('button', { name: /Alpha · 전체 시작/ }).getAttribute('aria-busy')).toBe('true');
+  h.rows('A', { counts: { running: 2, pending: 1, ready: 3 } });
+  await act(async () => reply.resolve(json({ project: 'A', accepted: true, generation: 2, control: { available: true, generation: 2 } })));
+  expect(within(row).getByRole('button', { name: /Alpha · 전체 시작/ }).getAttribute('aria-busy')).toBe('true');
+  h.rows('A', { execution: { available: true, generation: 2 }, tasks: [{ id: 'one', goal: 'open', execution: { selected: true } }] });
+  await screen.findByRole('button', { name: 'Alpha · 전체 일시정지' });
+  expect(h.requests.filter(request => request.init.method === 'POST')).toHaveLength(1);
+});
+
+it('keeps unreadable projects visible and blocks only destructive busy project menu entries', async () => {
+  const user = userEvent.setup(), h = harness(undefined, [projects[0], { ...projects[1], error: 'database offline', busy: '실행 중' }]);
+  await h.show();
+  const row = screen.getByRole('link', { name: 'Beta' }).closest('[role=row]') as HTMLElement;
+  expect(within(row).getByRole('alert').textContent).toBe('database offline');
+  await user.click(within(row).getByRole('button', { name: '프로젝트 메뉴' }));
+  expect(screen.getByRole('menuitem', { name: '이름 수정' }).getAttribute('aria-disabled')).not.toBe('true');
+  expect(screen.getByRole('menuitem', { name: /디렉터리 바꾸기/ }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('menuitem', { name: /제거/ }).getAttribute('aria-disabled')).toBe('true');
+});
