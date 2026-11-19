@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useAddress } from '../app/navigation';
 import { useApi, useDataSelector } from '../data';
 import { ShellEventsContext } from '../shell/ShellServices';
+import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
 import { Actions, ActionsContext } from './actions';
 import { ReloadBoundary } from './ReloadBoundary';
 import { HeaderToolsProvider } from './HeaderTools';
@@ -42,7 +43,8 @@ function ProjectSources({ children }: { children: ReactNode }) {
   if (current && !projects.some(project => project.id === current)) projects.unshift({ id: current, name: String(sources[current]?.project?.name ?? current) });
   const ids = JSON.stringify([...new Set([...projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
   useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
-  return <ProjectsContext value={{ projects, error }}>{children}</ProjectsContext>;
+  return <ProjectsContext value={{ projects, error }}><WorkspaceSummaryProvider projects={projects}>
+    {children}</WorkspaceSummaryProvider></ProjectsContext>;
 }
 export function useHeaderAttention() {
   const { projects } = useHeaderProjects();

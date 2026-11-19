@@ -9,8 +9,9 @@ import { Shell } from '../shell/Shell';
 import { ShellServices } from '../shell/ShellServices';
 import { RegisteredScreens } from '../shell/ScreenRegion';
 import { Header } from '../header/Header';
-import { HeaderServices, useHeaderAttention } from '../header/HeaderServices';
+import { HeaderServices } from '../header/HeaderServices';
 import { PullRefresh } from '../header/PullRefresh';
+import { useWorkspaceSummary } from '../screens/workspace/summary';
 
 function heading(address: Address) {
   if (address.path === '/' && !address.query.has('view')) return t('로컬 콘솔');
@@ -43,9 +44,9 @@ export function RoutedApp({ routes }: { routes: readonly Route[] }) {
   return <ShellServices><HeaderServices><RoutedShell routes={routes} /></HeaderServices></ShellServices>;
 }
 function RoutedShell({ routes }: { routes: readonly Route[] }) {
-  const address = useAddress(), attention = useHeaderAttention();
+  const address = useAddress(), summary = useWorkspaceSummary();
   return (
-    <Shell header={<Header />} attentionCount={attention.choices + attention.inbox}><PullRefresh><ErrorBoundary resetKey={address.url.href}>
+    <Shell header={<Header />} attentionCount={summary.attentionCount}><PullRefresh><ErrorBoundary resetKey={address.url.href}>
       <Suspense fallback={<main role="status" className="app-message">{t('불러오는 중')}</main>}>
         <RouteOutlet address={address} routes={routes} />
       </Suspense>
