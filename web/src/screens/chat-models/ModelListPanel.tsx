@@ -31,7 +31,7 @@ export function ModelListPanel({ groups, onSelect, onEscape, inputRef, autoFocus
     onCompositionEnd={() => { composing.current = false; }}
     onKeyDownCapture={event => {
       const ime = composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
-      if (event.key === 'Enter' && ime) { event.stopPropagation(); return; }
+      if ((event.key === 'Enter' || event.key === 'Escape') && ime) { event.stopPropagation(); return; }
       if (event.key === 'Escape' && !ime && onEscape) {
         event.preventDefault(); event.stopPropagation(); onEscape();
       }
