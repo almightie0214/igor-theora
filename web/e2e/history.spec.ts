@@ -1,0 +1,32 @@
+import { expect, test } from './test';
+
+test('opens completed history, expands a Goal and reads completion and merge metadata in both views', async ({ page }) => {
+  await page.goto('/done');
+  await expect(page.getByRole('main').getByRole('heading', { name: '작업 이력', exact: true })).toBeVisible();
+  await expect(page.getByText('1–1 / 1 Goal')).toBeVisible();
+  const goal = page.getByRole('row', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ });
+  await expect(goal.getByText('1/4')).toBeVisible();
+  await expect(page.locator('tr[data-task]')).toHaveCount(0);
+  const toggle = goal.getByRole('button');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const task = page.getByRole('row', { name: /병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목/ });
+  await expect(task.getByText('cccccccccccc')).toBeVisible();
+  await expect(task.locator('time')).toBeVisible();
+  await page.getByRole('radiogroup', { name: '작업 이력 보기' }).getByText('Task별').click();
+  await expect(page.getByText('1–1 / 1 Task')).toBeVisible();
+  await expect(task.getByRole('link')).toHaveAttribute('href', /^\/goal\/theora-uicheck-board\?project=/);
+  const time = task.locator('time').locator('..').locator('..');
+  await time.hover();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await time.click();
+  await expect(time).toHaveAttribute('aria-expanded', 'true');
+  await expect(page).toHaveURL(/\/done\?view=tasks/);
+  const filter = page.getByRole('button', { name: 'Goal 필터', exact: true });
+  await filter.click();
+  await expect(page.getByRole('combobox', { name: 'Goal 필터 값 찾기' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Goal 필터 · 1개 선택', exact: true })).toBeFocused();
+});
