@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { RoutedApp } from './RoutedApp';
 import { ConsoleDataProvider, ConsoleStore } from '../data';
@@ -24,7 +24,7 @@ it('renders the runtime translation module and applies document metadata, forwar
   render(<ConsoleDataProvider store={new ConsoleStore()}>
     <RoutedApp routes={[{ name: 'language-fixture', paths: ['/language-fixture'], Screen: LocalizedScreen }]} />
   </ConsoleDataProvider>);
-  expect(screen.getByRole('heading', { name: 'ローカルコンソール' })).toBeTruthy();
+  expect(within(screen.getByRole('main')).getByRole('heading', { name: 'ローカルコンソール' })).toBeTruthy();
   expect(document.documentElement.lang).toBe('ja');
   expect(document.title).toBe('Theora · ローカルコンソール');
   expect(langCode).toBe('ja');
