@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { readAddress, taskHref } from './address';
+import { normalizeListQuery, readAddress, taskHref } from './address';
 
 const read = (path: string) => readAddress(new URL(path, 'http://console.test'));
 
 describe('legacy addresses', () => {
   it.each<[string, string | undefined]>([
+    ['/', undefined], ['/?project=Alpha', undefined], ['/?view=', 'tasks'],
     ['/?view=status', 'tasks'], ['/tasks?view=goals', 'tasks'], ['/tasks?view=graph', 'tasks'],
     ['/task/g/t?from=tasks', 'tasks'], ['/task/g/t?from=done', 'done'], ['/task/g/t?from=decisions', 'decisions'],
     ['/task/g/t?from=other', 'tasks'], ['/done?view=done', 'done'], ['/decisions', 'decisions'],
@@ -20,6 +21,14 @@ describe('legacy addresses', () => {
     ['/design/send', undefined], ['/compare/report/has_underscore', undefined], ['/absent', undefined],
   ])('%s resolves to %s', (path, screen) => {
     expect(read(path).legacyScreen).toBe(screen);
+  });
+
+  it.each(['/', '/?project=Alpha'])('does not apply a stored board view to workspace %s', path => {
+    const address = readAddress(new URL(path, 'http://console.test'), { boardView: 'graph' });
+    normalizeListQuery(address.query, address.list, 'graph');
+    expect(address.query.has('view')).toBe(false);
+    expect(address.list).toBeUndefined();
+    expect(address.boardView).toBeUndefined();
   });
 
   it('keeps the original URL and a lossless chat ID', () => {

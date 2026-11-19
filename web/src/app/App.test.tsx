@@ -1,12 +1,24 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { useContext, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RoutedApp } from './RoutedApp';
+import { RoutedApp as ConnectedApp } from './RoutedApp';
+import { ConsoleDataProvider, ConsoleStore } from '../data';
 import { CurrentProjectContext, useNavigate } from './navigation';
 import { createRouter } from './route';
 import { readAddress } from './address';
 import type { Route, ScreenProps } from './route';
+
+function RoutedApp(props: { routes: readonly Route[] }) {
+  const currentProject = useContext(CurrentProjectContext);
+  const [store] = useState(() => {
+    const value = new ConsoleStore();
+    value.base({ sources: [{ project: currentProject, current: true, snapshot: {}, after: 0 }] });
+    return value;
+  });
+  return <ConsoleDataProvider store={store}><ConnectedApp {...props} /></ConsoleDataProvider>;
+}
 
 const taskDetail = '/task/g/t?run=42';
 const designPaths = ['/design?source=Beta', '/design/9?source=Beta', '/design/9?project=&source=Beta', '/design/9?project=Gamma&source=Beta'];

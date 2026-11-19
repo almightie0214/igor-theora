@@ -1,0 +1,6 @@
+/* React Aria 3.53.1, interactions/usePress (Adobe, Apache-2.0).
+   Serve its pressable rule from self rather than allowing an inline style element.
+   Keep pan gestures and pinch zoom: manipulation breaks Safari pointercancel. */
+@layer {
+  [data-react-aria-pressable] { touch-action: pan-x pan-y pinch-zoom; }
+}

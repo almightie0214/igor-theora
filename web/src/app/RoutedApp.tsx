@@ -5,9 +5,12 @@ import { t } from './language';
 import { CurrentProjectContext, followInternalLink, useAddress } from './navigation';
 import { createRouter } from './route';
 import type { Route } from './route';
+import { Shell } from '../shell/Shell';
+import { ShellServices } from '../shell/ShellServices';
+import { RegisteredScreens } from '../shell/ScreenRegion';
 
 function heading(address: Address) {
-  if (address.path === '/') return t('로컬 콘솔');
+  if (address.path === '/' && !address.query.has('view')) return t('로컬 콘솔');
   switch (address.legacyScreen) {
     case 'tasks': return t('Task 보드');
     case 'done': return t('작업 이력');
@@ -29,18 +32,20 @@ function RouteOutlet({ address, routes }: { address: Address; routes: readonly R
     document.addEventListener('click', follow);
     return () => document.removeEventListener('click', follow);
   }, [match, currentProject]);
-  const Screen = match(address)?.Screen;
-  if (Screen) return <Screen address={address} />;
-  return <main className="app-message"><h1>{heading(address)}</h1></main>;
+  return <RegisteredScreens route={match(address)} address={address}
+    fallback={<main className="app-message"><h1>{heading(address)}</h1></main>} />;
 }
 
 export function RoutedApp({ routes }: { routes: readonly Route[] }) {
+  return <ShellServices><RoutedShell routes={routes} /></ShellServices>;
+}
+function RoutedShell({ routes }: { routes: readonly Route[] }) {
   const address = useAddress();
   return (
-    <ErrorBoundary resetKey={address.url.href}>
+    <Shell><ErrorBoundary resetKey={address.url.href}>
       <Suspense fallback={<main role="status" className="app-message">{t('불러오는 중')}</main>}>
         <RouteOutlet address={address} routes={routes} />
       </Suspense>
-    </ErrorBoundary>
+    </ErrorBoundary></Shell>
   );
 }

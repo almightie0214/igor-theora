@@ -32,11 +32,11 @@ function readPath(rawPath: string) {
   return { path: path === '/usage-view' ? '/usage' : path, chatId: '' };
 }
 
-function listScreen(path: string, hasTask: boolean, from: string | null): ListScreen | undefined {
+function listScreen(path: string, hasTask: boolean, from: string | null, hasView: boolean): ListScreen | undefined {
   if (hasTask) return from === 'done' || from === 'decisions' ? from : 'tasks';
   if (path === '/done') return 'done';
   if (path === '/decisions') return 'decisions';
-  if (path === '/' || path === '/tasks') return 'tasks';
+  if (path === '/tasks' || path === '/' && hasView) return 'tasks';
 }
 
 function legacyScreen(path: string, chatId: string, list?: ListScreen) {
@@ -90,7 +90,7 @@ export function readAddress(url: URL, context: AddressContext = {}) {
   const { path, chatId } = readPath(pathname);
   const matchPath = path ?? '';
   const [, goal = '', taskId = ''] = taskPath.exec(matchPath) ?? [];
-  const list = listScreen(matchPath, Boolean(taskId), query.get('from'));
+  const list = listScreen(matchPath, Boolean(taskId), query.get('from'), query.has('view'));
   const run = query.get('run') ?? '';
   return {
     url, path, query, goal, taskId, list, chatId,

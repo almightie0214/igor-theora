@@ -1,0 +1,24 @@
+.shell-panels { position: relative; height: 100%; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+.shell-panel-list { flex: 1; min-width: 480px; min-height: 0; overflow: auto; }
+.shell-panel-detail { position: relative; display: flex; flex-direction: column; flex: none; width: var(--panel-share, 50%); min-width: 420px; min-height: 0; border-left: 1px solid var(--line); background: var(--bg); }
+.shell-panel-detail[hidden] { display: none; }
+.shell-panels[data-overlay=true] > .shell-panel-detail { position: absolute; inset: 0; width: 100%; min-width: 0; }
+.shell-panels[data-overlay=true] > .shell-panel-list { visibility: hidden; }
+.shell-panel-list:has(+ [hidden]) { min-width: 0; }
+.shell-panel-head { display: flex; align-items: center; flex: none; gap: var(--sp-1); min-height: 40px; padding: var(--sp-1) var(--sp-2); }
+.shell-panel-head h2 { min-width: 0; flex: 1; margin: 0; font-size: var(--fs-lg); line-height: 22px; font-weight: 600; }
+.shell-panel-head h2 > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell-panel-actions { display: flex; flex: none; align-items: center; gap: var(--sp-1); }
+.shell-panel-title.control-button { display: block; width: 100%; padding: 0; border: 0; min-height: 28px; font: inherit; text-align: left; }
+.shell-panel-title .control-button-content { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.shell-panel-title[aria-expanded=true] .control-button-content { white-space: normal; overflow-wrap: anywhere; }
+.shell-panel-context { flex: none; min-width: 0; max-height: 28px; padding-inline: var(--sp-2); overflow: auto; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.shell-panel-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.shell-panel-resizer { position: absolute; z-index: 1; inset: 0 auto 0 -2px; width: 4px; cursor: col-resize; touch-action: none; }
+.shell-panel-resizer:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 0; }
+@media (width < 760px), (hover: none), (pointer: coarse) {
+  .shell-panel-head { min-height: 52px; padding-block: 0; }
+  .shell-panel-head .control-icon-button { width: 44px; min-width: 44px; min-height: 44px; }
+  .shell-panel-title.control-button { min-height: 44px; }
+  .shell-panel-actions { gap: 0; }
+}
