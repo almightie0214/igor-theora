@@ -1,0 +1,60 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import { mount, Server } from './test-helpers';
+
+afterEach(() => { window.history.replaceState(null, '', '/'); localStorage.clear(); });
+
+it('defers finished heads until expansion, reuses the rev, refreshes only changed sources and lazily reads even zero-done closed Goals', async () => {
+  const user = userEvent.setup(); const { server, store } = mount('/done?project=A');
+  await screen.findByText('Alpha Goal');
+  expect(server.reads('/api/project-board')).toHaveLength(0);
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(0);
+  const band = screen.getByRole('button', { name: /끝난 Goal/ });
+  await user.click(band); await screen.findByText('AL-3 · Ended Goal');
+  expect(server.reads('/api/project-board')).toHaveLength(1);
+  const query = new URL(server.reads('/api/project-board')[0], 'http://fixture.test').searchParams;
+  expect(query.get('project')).toBe('A'); expect(query.get('finished')).toBe('1');
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(0);
+  await user.click(band); await user.click(band);
+  act(() => { store.rows({ source: 'A', tasks: [{ id: 't', goal: 'g', title: 'open row changed' }] }); store.tables({ project: 'A', tables: ['tasks'] }); });
+  expect(server.reads('/api/project-board')).toHaveLength(1);
+  server.heads = [...server.heads, { id: 'later', seq: 5, title: 'Later Goal', status: 'done', total: 1, done: 1 }];
+  act(() => store.rows({ source: 'A', finished: { rev: 'two', goals: 3 } }));
+  await screen.findByText('AL-5 · Later Goal');
+  expect(server.reads('/api/project-board')).toHaveLength(2);
+  const ended = screen.getByRole('button', { name: 'AL-3 | Ended Goal' });
+  await user.click(ended); await screen.findByText('T-1 · Lazy child');
+  expect(server.reads('/api/goal-tasks/')).toEqual(['/api/goal-tasks/ended?project=A']);
+  expect(server.reads('/api/goal/')).toHaveLength(0);
+  await user.click(ended); await user.click(ended);
+  await user.click(band); await user.click(band);
+  await screen.findByText('T-1 · Lazy child');
+  expect(ended.getAttribute('aria-expanded')).toBe('true');
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(1);
+  const closed = screen.getByRole('button', { name: 'AL-4 | Closed without done Tasks' });
+  await user.click(closed);
+  const block = closed.closest('li')!;
+  await within(block).findByText('T-1 · Lazy child');
+  expect(within(block).getByText('막힘')).toBeTruthy();
+  await user.click(within(block).getByRole('link', { name: 'T-1 · Lazy child' }));
+  await screen.findByText('Detail closed/child from=done');
+}, 15_000);
+
+it('shows source head and child errors, never loops on repaint, and retries explicitly on re-expand', async () => {
+  const user = userEvent.setup(); const server = new Server(); server.headFailure = true;
+  const { store } = mount('/done?project=A', server); await screen.findByText('Alpha Goal');
+  const band = screen.getByRole('button', { name: /끝난 Goal/ }); await user.click(band);
+  await screen.findByText(/A: 불러오지 못함/);
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  expect(server.reads('/api/project-board')).toHaveLength(1);
+  server.headFailure = false; await user.click(band); await user.click(band);
+  await screen.findByText('AL-3 · Ended Goal'); expect(server.reads('/api/project-board')).toHaveLength(2);
+  server.taskFailure = true;
+  const goal = screen.getByRole('button', { name: 'AL-3 | Ended Goal' }); await user.click(goal);
+  await screen.findByText(/tasks down/);
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(1));
+  server.taskFailure = false; await user.click(goal); await user.click(goal);
+  await screen.findByText('T-1 · Lazy child'); expect(server.reads('/api/goal-tasks/')).toHaveLength(2);
+}, 15_000);

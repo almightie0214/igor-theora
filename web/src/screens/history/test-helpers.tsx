@@ -1,0 +1,69 @@
+import { render } from '@testing-library/react';
+import type { ScreenProps } from '../../app/route';
+import { RoutedApp } from '../../app/RoutedApp';
+import { ApiClient } from '../../data/api';
+import { ConsoleDataProvider } from '../../data/context';
+import { ConsoleStore } from '../../data/store';
+import { base, deferred } from '../../data/test-helpers';
+import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
+import route from './route';
+import type { DonePage, Group, Task } from './types';
+
+export const projects = [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'BE' }];
+export const at = '2026-01-01T01:00:00Z';
+export const first: Task = { project: 'A', goal: 'g', goal_seq: 2, goal_title: 'Alpha Goal', id: 't', seq: 1,
+  title: 'Implementation', status: 'done', attempt: 0, merged_commit: '', updated_at: at };
+export const second: Task = { ...first, project: 'B', goal: 'z', goal_seq: 10, goal_title: 'Beta Goal', id: 'review',
+  title: 'Final review', attempt: null, merged_commit: '0123456789abcdef', updated_at: '2026-01-02T02:00:00Z' };
+export function group(task: Task, overrides: Partial<Group> = {}): Group {
+  return { project: task.project, goal: task.goal, goal_seq: task.goal_seq, goal_title: task.goal_title!,
+    goal_status: 'open', goal_done: 1, goal_total: 2, attempts: task.attempt ?? 0, count: 1, rows: [task], ...overrides };
+}
+export class Server {
+  paths: string[] = [];
+  data: DonePage = { projects, view: 'goals', rows: [first, second], groups: [group(first), group(second, {
+    goal_status: 'done', goal_done: 1, goal_total: 1, completed_at: second.updated_at,
+  })], total: 2, page: 1, goal_options: [
+    { value: 'A/g', label: 'AL-2 | Alpha Goal', count: 1 }, { value: 'B/z', label: 'BE-10 | Beta Goal', count: 1 },
+  ] };
+  failure = '';
+  headFailure = false;
+  taskFailure = false;
+  gate?: ReturnType<typeof deferred<Response>>;
+  heads = [{ id: 'ended', seq: 3, title: 'Ended Goal', status: 'done', done: 1, total: 1 },
+    { id: 'closed', seq: 4, title: 'Closed without done Tasks', status: 'closed', done: 0, total: 1 }];
+  fetch = async (path: string): Promise<Response> => {
+    this.paths.push(path);
+    const url = new URL(path, 'http://fixture.test');
+    const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+    if (url.pathname === '/api/projects') return json({ projects });
+    if (url.pathname === '/api/project-done') {
+      if (this.gate) { const gate = this.gate; this.gate = undefined; return gate.promise; }
+      if (this.failure) return json({ error: this.failure }, 500);
+      return json({ ...this.data, view: url.searchParams.get('view'), page: Number(url.searchParams.get('page')) });
+    }
+    if (url.pathname === '/api/project-board') return this.headFailure ? json({ error: 'heads down' }, 500) : json({ goals: this.heads });
+    if (url.pathname.startsWith('/api/goal-tasks/')) return this.taskFailure ? json({ error: 'tasks down' }, 500)
+      : json({ status: url.pathname.endsWith('/ended') ? 'done' : 'closed', tasks: [{ ...first, id: 'child', title: 'Lazy child', status: url.pathname.endsWith('/ended') ? 'done' : 'blocked' }] });
+    return json({});
+  };
+  reads(prefix = '/api/project-done') { return this.paths.filter(path => path.startsWith(prefix)); }
+  query() { return new URL(this.reads().at(-1)!, 'http://fixture.test').searchParams; }
+}
+function Detail({ address }: ScreenProps) { return <h1>Detail {address.goal}/{address.taskId} from={address.list}</h1>; }
+function Goal({ address }: ScreenProps) { return <h1>Workspace {address.path}</h1>; }
+export function mount(url = '/done', server = new Server()) {
+  window.history.replaceState(null, '', url);
+  const store = new ConsoleStore(new ApiClient(server.fetch));
+  for (const project of projects) {
+    const snapshot = base(project.id);
+    store.base({ sources: [{ ...snapshot.sources[0], snapshot: { ...snapshot.sources[0].snapshot, project } }] });
+  }
+  store.setVisible(true);
+  const preferences = new TablePreferences();
+  render(<TablePreferencesProvider preferences={preferences}><ConsoleDataProvider store={store}>
+    <RoutedApp routes={[route, { name: 'detail', paths: [/^\/task\//], Screen: Detail },
+      { name: 'goal', paths: [/^\/goal\//], Screen: Goal }]} />
+  </ConsoleDataProvider></TablePreferencesProvider>);
+  return { store, server };
+}
