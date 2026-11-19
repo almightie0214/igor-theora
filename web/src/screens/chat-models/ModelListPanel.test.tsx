@@ -104,8 +104,10 @@ it('does not confirm composing Enter and lets the parent own list Escape without
   await user.keyboard('{Home}');
   await waitFor(() => expect(active(input)?.getAttribute('aria-label')).toBe('codex / Beta'));
   fireEvent.compositionStart(input);
-  await user.keyboard('{Enter}');
+  await user.keyboard('{Enter}{Escape}');
   expect(picks).toEqual([]);
+  expect(escapes).toBe(0);
+  expect(outerEscapes).toBe(0);
   fireEvent.compositionEnd(input);
   fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
   fireEvent.keyUp(input, { key: 'Enter', isComposing: true });

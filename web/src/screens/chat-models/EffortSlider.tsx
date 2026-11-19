@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Label, Slider, SliderFill, SliderOutput, SliderThumb, SliderTrack } from 'react-aria-components';
 import { t } from '../../app/language';
 import { StepSlider } from '../../parts/controls/StepSlider';
@@ -13,6 +14,7 @@ export type EffortSliderProps = {
   // React Aria commits each keyboard step and the end of a pointer gesture.
   onCommit: (index: number) => void;
   pc?: boolean;
+  modelTrigger?: ReactNode;
 };
 
 function EffortThumb({ text }: { text: string }) {
@@ -53,7 +55,7 @@ function EffortInput({ disabled, current, description, ...range }: EffortRangePr
   return <OtherStepRange {...range} description={description} />;
 }
 
-export function EffortSlider({ display, value, onCommit, pc = false }: EffortSliderProps) {
+export function EffortSlider({ display, value, onCommit, pc = false, modelTrigger }: EffortSliderProps) {
   const description = useId();
   const { levels, index, disabled, note } = display;
   // Ignore a preview from a different saved value/capability without remounting the focused control.
@@ -71,7 +73,8 @@ export function EffortSlider({ display, value, onCommit, pc = false }: EffortSli
   const rangeProps = { steps, value: preview ?? index, onChange: change, onChangeEnd: commit, description };
   return <div className="chat-effort" data-pc={pc || undefined}>
     {pc && <strong className="chat-effort-name">{current}</strong>}
-    <EffortInput {...rangeProps} disabled={disabled} current={current} />
+    {modelTrigger}
+    <div data-layout-focus="effort"><EffortInput {...rangeProps} disabled={disabled} current={current} /></div>
     <small id={description} className="chat-effort-description">{details}</small>
   </div>;
 }
