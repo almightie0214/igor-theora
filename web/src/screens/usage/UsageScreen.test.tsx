@@ -1,0 +1,143 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import { deferred } from '../../data/test-helpers';
+import { data, mountUsage, range } from './test-helpers';
+import './charts/testData';
+
+const user = () => userEvent.setup();
+const settle = async () => { await act(async () => {}); };
+async function choose(label: string, value: RegExp) {
+  const u = user();
+  const facets = within(screen.getByRole('group', { name: '상세 필터' }));
+  if (!facets.queryByRole('button', { name: new RegExp(`^${label}( \\(\\d+\\))?$`) })) await u.click(screen.getByText('상세 필터', { exact: true }));
+  await u.click(facets.getByRole('button', { name: new RegExp(`^${label}( \\(\\d+\\))?$`) }));
+  const dialog = await screen.findByRole('dialog', { name: label });
+  await u.click(within(dialog).getByRole('checkbox', { name: value }));
+  await settle(); await u.keyboard('{Escape}');
+}
+async function grouping(label: string, option: string) {
+  const u = user(); await u.click(screen.getAllByRole('button', { name: new RegExp(' ' + label + '$') }).find(button => button.getAttribute('aria-haspopup') === 'listbox')!);
+  await u.click(await screen.findByRole('option', { name: option.replace(/\s+/g, ' ').trim() })); await settle();
+}
+afterEach(() => { window.history.replaceState({}, '', '/'); localStorage.clear(); });
+
+it('opens both usage addresses with defaults, independent OR facets, AND dimensions, chips and grouping', async () => {
+  const f = mountUsage('/usage-view'); await screen.findByText('응답 기록 기준', { exact: false });
+  expect(f.latest().get('mode')).toBe('analysis'); expect(f.latest().get('project')).toBe('all');
+  expect(f.latest().get('zone')).toBeTruthy(); expect(f.latest().get('by')).toBe('provider');
+  await choose('프로젝트', /^A /); await choose('프로젝트', /^B /);
+  expect(f.latest().getAll('project')).toEqual(['A', 'B']);
+  await choose('프로바이더', /^Codex /); await choose('모델', /^m2 /);
+  expect(f.latest().get('provider')).toBe('codex'); expect(f.latest().get('model')).toBe('m2');
+  await grouping('집계 기준', '모델'); expect(f.latest().get('by')).toBe('model');
+  expect(f.latest().getAll('project')).toEqual(['A', 'B']); expect(f.latest().get('provider')).toBe('codex');
+  await user().click(screen.getByRole('button', { name: '모델: m2 · 조건 해제' }));
+  expect(f.latest().has('model')).toBe(false);
+  await choose('계정', /^미기록 /); expect(f.latest().get('account')).toBe('null');
+  await choose('계정', /^all /); expect(f.latest().getAll('account')).toEqual(['null', 'all']);
+  await choose('계정', /^미기록 /); expect(f.latest().getAll('account')).toEqual(['all']);
+  await choose('계정', /^all /); expect(f.latest().has('account')).toBe(false);
+  expect(f.calls.filter(call => call.init.method === 'POST').map(call => call.url.pathname)).toEqual(['/quota/refresh']);
+}, 15000);
+it('keeps disappearing selections checked at zero, clears only filters and retains range/grouping', async () => {
+  const f = mountUsage(); await settle(); await choose('프로바이더', /^Codex /);
+  f.state.empty = true; await act(async () => f.store.tables({ project: 'B', tables: ['usage'] }));
+  await screen.findByText('조건에 맞는 기록이 없습니다.');
+  await user().click(screen.getByRole('button', { name: '프로바이더 (1)' }));
+  const checkbox = screen.getByRole('checkbox', { name: 'Codex (0)' });
+  expect((checkbox as HTMLInputElement).checked).toBe(true); await user().keyboard('{Escape}');
+  await user().click(screen.getByRole('button', { name: '필터 지우기' })); await settle();
+  expect(f.latest().has('provider')).toBe(false); expect(f.latest().get('project')).toBe('all');
+  expect(f.latest().get('by')).toBe('model'); expect(f.latest().get('to')).toBe('2026-01-05T00:00:00Z');
+});
+it('selects charts without requests, explicitly narrows and restores periods, toggles rates and preserves raw windows', async () => {
+  const f = mountUsage(); await settle(); const u = user();
+  const mark = f.container.querySelector<SVGElement>('[data-usage-chart=tokens] [data-usage-pick]')!;
+  const count = f.reads().length;
+  fireEvent.click(mark); await settle(); expect(f.reads()).toHaveLength(count);
+  await u.click(screen.getByRole('button', { name: '선택 조건으로 좁히기' })); await settle();
+  expect(f.latest().get('to')).toBe('2026-01-02T00:00:00.000Z');
+  await u.click(screen.getByRole('button', { name: '기간 되돌리기' })); await settle();
+  expect(f.latest().get('to')).toBe('2026-01-05T00:00:00Z');
+  const share = f.container.querySelector<SVGElement>('[data-usage-chart=share] [data-usage-pick]')!;
+  share.focus(); await u.keyboard('{Enter}'); await settle();
+  await u.click(screen.getByRole('button', { name: '선택 조건으로 좁히기' })); await settle();
+  expect(f.latest().get('model')).toBe('m1');
+  const beforeRate = f.reads().length;
+  await u.click(screen.getByRole('button', { name: '캐시 히트', pressed: true })); expect(f.reads()).toHaveLength(beforeRate);
+  expect(new URLSearchParams(location.search).getAll('hide')).toEqual(['hit']);
+  await grouping('한도 창', 'account<&> ·  1주 · model<&> ');
+  expect(f.latest().get('window_label')).toBe(' 1주 · model<&> ');
+  const cycle = screen.getAllByRole('button', { name: /현재 주기/ })[0]; await u.click(cycle); await settle();
+  expect(f.latest().get('to')).toBe('2026-01-04T00:00:00Z');
+});
+it('validates period drafts without HTTP and applies zone-aware presets only on explicit submit', async () => {
+  const f = mountUsage(); await settle(); const u = user();
+  await grouping('기간', '직접 지정');
+  const zone = screen.getByRole('textbox', { name: '시간대' });
+  fireEvent.change(zone, { target: { value: 'bad/zone' } });
+  const count = f.reads().length; await u.click(screen.getByRole('button', { name: '적용' }));
+  expect(screen.getByRole('alert').textContent).toContain('기간을 확인'); expect(f.reads()).toHaveLength(count);
+  fireEvent.change(zone, { target: { value: 'America/New_York' } });
+  await grouping('기간', '오늘'); await u.click(screen.getByRole('button', { name: '적용' })); await settle();
+  expect(f.latest().get('zone')).toBe('America/New_York');
+  expect(new Intl.DateTimeFormat('en', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date(f.latest().get('from')!))).toBe('00');
+});
+it('preserves DOM, drafts, focus, selection, open reads, sorting and scroll across relevant SSE and history', async () => {
+  const f = mountUsage(); await settle(); const u = user();
+  const grid = within(screen.getByRole('grid', { name: '상세 사용량' }));
+  await u.click(grid.getByRole('button', { name: '모델' })); await u.click(grid.getByRole('button', { name: '모델' }));
+  expect(grid.getAllByRole('rowheader').map(node => node.textContent)).toEqual(['m2', 'm1']);
+  await grouping('기간', '직접 지정');
+  const zone = screen.getByRole('textbox', { name: '시간대' }) as HTMLInputElement;
+  fireEvent.change(zone, { target: { value: 'draft zone' } }); zone.focus(); zone.setSelectionRange(2, 5);
+  const scroll = f.container.querySelector<HTMLElement>('.shell-screen')!; scroll.scrollTop = 322;
+  const table = f.container.querySelector<HTMLElement>('.table-scroll')!; table.scrollLeft = 77;
+  const detail = f.container.querySelector<HTMLDetailsElement>('.usage-read')!; detail.open = true;
+  const before = f.reads().length;
+  await act(async () => f.store.rows({ source: 'A', judge: { name: 'Jev', url: 'https://typesafe.invalid', status: '한도 도달', pc_month_cost: '$5.1000', cap: '$5', percent: 100,
+    today: { requests: 1, input: 1, output: 1, cost: '$1' }, month: { requests: 2, input: 2, output: 2, cost: '$2' }, all: { requests: 3, input: 3, output: 3, cost: '$3' } } }));
+  expect(f.reads()).toHaveLength(before); expect(screen.getByText(/PC 전체.*\$5.1000/)).toBeTruthy();
+  for (const tables of [['usage.pc'], ['task_edges'], ['usage'], ['quotas'], ['quota_observations'], ['login'], ['projects']]) {
+    const previous = f.reads().length;
+    await act(async () => f.store.tables({ project: 'B', tables }));
+    expect(f.reads().length).toBe(previous + (['usage.pc', 'task_edges'].includes(tables[0]) ? 0 : 1));
+    expect(screen.getByRole('textbox', { name: '시간대' })).toBe(zone); expect(zone.value).toBe('draft zone');
+    expect(document.activeElement).toBe(zone); expect(zone.selectionStart).toBe(2); expect(zone.selectionEnd).toBe(5);
+    expect(scroll.scrollTop).toBe(322); expect(table.scrollLeft).toBe(77); expect(detail.open).toBe(true);
+    expect(grid.getAllByRole('rowheader').map(node => node.textContent)).toEqual(['m2', 'm1']);
+  }
+  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await act(async () => window.history.back()); await screen.findByRole('textbox', { name: '시간대' });
+  expect(zone.value).toBe('draft zone'); expect(scroll.scrollTop).toBe(322); expect(table.scrollLeft).toBe(77);
+  expect(grid.getAllByRole('rowheader').map(node => node.textContent)).toEqual(['m2', 'm1']);
+});
+it('revokes old query/visibility ownership, coalesces invalidations and retains same-query data on failure', async () => {
+  const f = mountUsage(); await settle();
+  const first = deferred<Response>(); f.state.reply = first.promise;
+  await act(async () => f.store.tables({ project: 'A', tables: ['usage'] }));
+  const held = f.reads().at(-1)!;
+  await act(async () => { f.store.tables({ project: 'B', tables: ['usage'] }); f.store.tables({ project: 'A', tables: ['quotas'] }); });
+  const before = f.reads().length; f.state.reply = null;
+  await act(async () => first.resolve(Response.json(data(held.url.searchParams))));
+  expect(f.reads()).toHaveLength(before + 1);
+  f.state.status = 500; await act(async () => f.store.tables({ project: 'A', tables: ['usage'] }));
+  expect(screen.getByRole('alert').textContent).toContain('analysis failed'); expect(f.container.querySelector('.usage-summary')).not.toBeNull();
+  f.state.status = 200; await user().click(screen.getByRole('button', { name: '다시 시도' })); await settle(); expect(screen.queryByRole('alert')).toBeNull();
+  const tableScroll = f.container.querySelector<HTMLElement>('.table-scroll')!; tableScroll.scrollLeft = 77;
+  const old = deferred<Response>(); f.state.reply = old.promise;
+  await grouping('집계 기준', 'Goal'); const stale = f.reads().at(-1)!;
+  expect(screen.queryByRole('region', { name: '사용량' })).toBeNull();
+  expect(tableScroll.scrollLeft).toBe(77);
+  f.state.reply = null; await grouping('집계 기준', '역할');
+  expect(stale.init.signal?.aborted).toBe(true);
+  expect(f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft).toBe(77);
+  await act(async () => old.resolve(Response.json(data(stale.url.searchParams)))); expect(f.latest().get('by')).toBe('stage');
+  await act(async () => f.store.setVisible(false)); const hidden = f.reads().length;
+  await act(async () => f.store.tables({ project: 'B', tables: ['usage'] })); expect(f.reads()).toHaveLength(hidden);
+  await act(async () => f.store.setVisible(true)); expect(f.reads()).toHaveLength(hidden + 1);
+  await act(async () => { window.history.pushState({}, '', '/usage?' + range + '&pick=bad&period_before=bad'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await settle(); expect(screen.queryByRole('button', { name: '기간 되돌리기' })).toBeNull();
+  await waitFor(() => expect(screen.queryByText('조회 중')).toBeNull());
+});
