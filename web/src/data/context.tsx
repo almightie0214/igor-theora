@@ -46,7 +46,10 @@ export function useFinishedHeads(project: string, summary = false, visible = tru
   const rev = useDataSelector(state => state.sources[project]?.finished?.rev);
   const documentVisible = useDataSelector(state => state.visible);
   useEffect(() => {
-    if (visible && documentVisible) void store.finished.load(project, summary);
+    if (!visible || !documentVisible) return;
+    const demand = new AbortController();
+    void store.finished.load(project, summary, demand.signal);
+    return () => demand.abort();
   }, [store, project, rev, summary, visible, documentVisible]);
   const read = () => store.finished.get(project, summary);
   return useSyncExternalStore(store.finished.subscribe, read, read);

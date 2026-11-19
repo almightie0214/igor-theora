@@ -26,20 +26,24 @@ export class FinishedHeadsCache {
     });
     this.notify();
   }
-  async load(project: string, summary = false): Promise<void> {
+  /** The signal owns this consumer's demand, not the shared transport. */
+  async load(project: string, summary = false, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     const finished = this.source(project)?.finished;
     if (!this.visible() || !finished?.goals) return;
     const old = this.entries.get(project);
-    if (old && old.rev === finished.rev) {
-      if (old.request) return this.waitForHeads(project, summary, old);
-      if (old.value.rows && (!summary || old.value.summary)) return;
+    if (old) {
+      if (old.rev === finished.rev) {
+        if (old.request) return this.waitForHeads(project, summary, old, signal);
+        if (old.value.rows && (!summary || old.value.summary)) return;
+      }
+      old.request?.abort();
     }
-    if (old && old.request) old.request.abort();
     await this.readHeads(project, finished.rev, summary);
   }
-  private async waitForHeads(project: string, summary: boolean, entry: Entry) {
+  private async waitForHeads(project: string, summary: boolean, entry: Entry, signal?: AbortSignal) {
     await entry.pending;
-    if (summary && !entry.value.summary && !entry.value.error) await this.load(project, true);
+    if (summary && !entry.value.summary && !entry.value.error) await this.load(project, true, signal);
   }
   private async readHeads(project: string, rev: string, summary: boolean) {
     const request = new AbortController();

@@ -5,6 +5,32 @@ import { ConsoleDataProvider, useFinishedHeads } from './context';
 import { ConsoleStore } from './store';
 import { Requests, base } from './test-helpers';
 
+it.each([
+  ['hide', false], ['unmount', false], ['hide', true], ['unmount', true],
+] as const)('releases a queued summary demand on %s while preserving other consumers (%s)', async (close, survivingSummary) => {
+  const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
+  store.setVisible(true); store.base(base());
+  function Consumer({ summary = false, visible = true, id }: { summary?: boolean; visible?: boolean; id: string }) {
+    const heads = useFinishedHeads('A', summary, visible);
+    return <span data-testid={id}>{heads.rows?.[0].id ?? 'unloaded'}</span>;
+  }
+  render(<ConsoleDataProvider store={store}><Consumer id="plain" /></ConsoleDataProvider>);
+  const rich = render(<ConsoleDataProvider store={store}><Consumer id="closing" summary /></ConsoleDataProvider>);
+  if (survivingSummary) render(<ConsoleDataProvider store={store}><Consumer id="survivor" summary /></ConsoleDataProvider>);
+  expect(requests.calls).toHaveLength(1);
+  if (close === 'unmount') rich.unmount();
+  else rich.rerender(<ConsoleDataProvider store={store}><Consumer id="closing" summary visible={false} /></ConsoleDataProvider>);
+  expect(requests.calls[0].init.signal?.aborted).toBe(false);
+  await act(async () => requests.calls[0].reply({ goals: [{ id: 'plain' }] }));
+  expect(screen.getByTestId('plain').textContent).toBe('plain');
+  expect(requests.calls).toHaveLength(survivingSummary ? 2 : 1);
+  if (survivingSummary) {
+    expect(requests.calls[1].path).toContain('summary=1');
+    await act(async () => requests.calls[1].reply({ goals: [{ id: 'rich', summary: 'full' }] }));
+    expect(screen.getByTestId('survivor').textContent).toBe('rich');
+  }
+});
+
 it('keys finished heads by source, rev and summary, reuses cached reads, and rejects stale responses', async () => {
   const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
   store.setVisible(true); store.base(base()); store.base(base('B'));
