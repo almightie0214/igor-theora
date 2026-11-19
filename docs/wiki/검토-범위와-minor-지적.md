@@ -12,7 +12,7 @@ reviewer의 `submit_review`는 지적(finding)마다 `severity`를 `blocking` �
 - **minor는 범위 밖 파일에 대한 후속 지적에만 쓴다.** 바꿀 것이 없는 관찰은 지적이 아니라 요약(`summary`)에 적는다.
 - **설계 검토는 그대로다.** 설계 검토에는 범위가 없으므로 minor는 통과를 막지 않는 지적이다.
 
-이유: 예전에는 통과한 검토의 minor를 고칠 Task가 생기지 않아, 그 Task의 allowed 경로 안에서 지적된 결함이 main에 남았다. 엔진은 `changes_requested`일 때만 수정 round를 열기 때문이다. 작은 결함을 어느 쪽에 둘지 검토자 판단에 맡기지 않고 파일 위치라는 데이터로 정하게 했다. 대가로 minor가 있던 Task마다 구현·검토 round가 늘 수 있다(`docs/core/DESIGN.md` §4.2 review 단계). 이 설계는 이미 main에 남은 minor를 되찾아 고치는 일, 이미 PASS한 후보의 재판정, 지적 다툼을 위한 새 장치를 하지 않는다. 다툼은 거절 disposition과 `max_fix_rounds`가 그대로 맡는다.
+이유: 예전에는 통과한 검토의 minor를 고칠 Task가 생기지 않아, 그 Task의 allowed 경로 안에서 지적된 결함이 main에 남았다. 엔진은 `changes_requested`일 때만 수정 round를 열기 때문이다. 작은 결함을 어느 쪽에 둘지 검토자 판단에 맡기지 않고 파일 위치라는 데이터로 정하게 했다. 대가로 minor가 있던 Task마다 구현·검토 round가 늘 수 있다(`docs/core/DESIGN.md` §4.2 review 단계). 이 설계는 이미 main에 남은 minor를 되찾아 고치는 일, 이미 PASS한 후보의 재판정, 지적 다툼을 위한 새 장치를 하지 않는다. 다툼은 거절 disposition과 되풀이 판정(같은 blocking 지적이 두 번 연속 해결되지 않으면 attempt를 끝냄, [[맴돌기-판정]])이 맡는다.
 
 ## 검토 범위는 어떻게 정해지나
 

@@ -16,6 +16,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
 - [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, capture 후보 판정(구현자가 직접 commit·reset해도 후보는 worktree HEAD, 충돌 표식은 base 기준 검사), 수정 round, 병합 직렬화와 재시작 복구, Goal review.
+- [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙(같은 blocking 리뷰 지적·gate 실패 항목·겹치는 충돌 표식), 저장된 run에서 복원하는 리뷰 계보, `failure_items` 문법과 판정이 못 잡는 경우.
 - [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 엔진이 선행을 담지 못한 attempt를 끝내고 다음 attempt를 prepare부터 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
 - [[경로-점유와-동시-실행-배제]] — 구현자가 `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 touches처럼 동시 실행 배제에 쓰는 규칙, 시작 전이의 원자 겹침 검사(`StartTransition`), 충돌한 attempt를 끝내 새 base에서 다시 시작하는 경로.
 - [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델을 run을 열 때마다 현재 설정 사슬에서 실패 모델의 다음 항목으로 고르는 규칙, `ModelTurn`이 저장하는 실패 위치.
@@ -67,6 +68,8 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 ## 찾기 쉬운 질문
 
 - Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
+- 수정 round가 몇 번이면 attempt가 끝나나(`max_fix_rounds`가 왜 없나) / 왜 어떤 Task는 round가 길어도 새 attempt를 안 쓰나 / `attempt_end`의 `loop`·`evidence`는 무엇인가 / 재시작 뒤 리뷰가 앞 지적을 받는 이유? → [[맴돌기-판정]]
+- gate 실패가 같은 실패인지 어떻게 정하나 / 실행 시간이 달라도 같은 실패로 보나 / `failure_items`는 누가 만들고 읽나? → [[맴돌기-판정#gate 실패 항목]], [[Gate와-검사#실패 항목]]
 - 구현자가 직접 `git commit`·`reset`하면 후보와 착륙 내용은 어떻게 정해지나 / `head_without_base`는 무엇인가 / commit된 충돌 표식은 잡히나? → [[Attempt-단계와-병합#capture 후보 판정]]
 - 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
 - 구현자가 allowed 밖 경로를 `ask_reviewer`로 요청하면 무슨 일이 생기나 / 같은 경로를 쓰는 Task가 왜 시작하지 않고 `touch_waits`에 보이나 / 점유 충돌로 attempt가 끝나고 다시 시작되는 이유 / 공용 등록 지점은 누가 소유하나? → [[경로-점유와-동시-실행-배제]]
