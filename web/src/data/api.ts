@@ -5,6 +5,7 @@ import type { RequestIdentity } from './errors';
 export type Fetch = (path: string, init: RequestInit) => Promise<Response>;
 export type RequestOptions = { project?: string; signal?: AbortSignal };
 export type PostOptions = RequestOptions & { form?: boolean };
+type ReadFormat = 'json' | 'text' | 'arrayBuffer';
 
 export function projectPath(path: string, project?: string): string {
   if (!project) return path;
@@ -37,12 +38,15 @@ export class ApiClient {
   }
 
   get<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    return this.read<T>(path, options, false);
+    return this.read<T>(path, options, 'json');
   }
   getText(path: string, options: RequestOptions = {}): Promise<string> {
-    return this.read<string>(path, options, true);
+    return this.read<string>(path, options, 'text');
   }
-  private async read<T>(path: string, options: RequestOptions, text: boolean): Promise<T> {
+  getArrayBuffer(path: string, options: RequestOptions = {}): Promise<ArrayBuffer> {
+    return this.read<ArrayBuffer>(path, options, 'arrayBuffer');
+  }
+  private async read<T>(path: string, options: RequestOptions, format: ReadFormat): Promise<T> {
     path = projectPath(path, options.project);
     const request = this.errors.begin(path), controller = new AbortController();
     const abort = () => controller.abort();
@@ -50,7 +54,7 @@ export class ApiClient {
     if (options.signal?.aborted) abort();
     this.reads.add(controller);
     try {
-      const data = await this.send<T>(path, { cache: 'no-store', signal: controller.signal }, request, text);
+      const data = await this.send<T>(path, { cache: 'no-store', signal: controller.signal }, request, format);
       this.errors.success(request);
       return data;
     } finally {
@@ -66,10 +70,10 @@ export class ApiClient {
       method: 'POST', signal: options.signal, keepalive: path.startsWith('/settings/'),
       headers: { 'Content-Type': options.form ? 'application/x-www-form-urlencoded' : 'application/json' },
       body: options.form ? new URLSearchParams(data as Record<string, string>) : JSON.stringify(data),
-    }, request, false);
+    }, request, 'json');
   }
 
-  private async send<T>(path: string, init: RequestInit, request: RequestIdentity, text: boolean): Promise<T> {
+  private async send<T>(path: string, init: RequestInit, request: RequestIdentity, format: ReadFormat): Promise<T> {
     const signal = init.signal;
     const cancelled = () => new ApiError(t('요청 취소'), 'cancelled', request);
     if (signal?.aborted) throw cancelled();
@@ -79,7 +83,7 @@ export class ApiClient {
       signal?.addEventListener('abort', abort, { once: true });
     });
     try {
-      return await Promise.race([this.response<T>(path, init, request, text), stopped]);
+      return await Promise.race([this.response<T>(path, init, request, format), stopped]);
     } catch (error) {
       if (signal?.aborted) throw cancelled();
       if (error instanceof ApiError) throw error;
@@ -89,11 +93,12 @@ export class ApiClient {
     }
   }
 
-  private async response<T>(path: string, init: RequestInit, request: RequestIdentity, text: boolean): Promise<T> {
+  private async response<T>(path: string, init: RequestInit, request: RequestIdentity, format: ReadFormat): Promise<T> {
     const response = await this.fetcher(path, init);
+    if (response.ok && format === 'arrayBuffer') return await response.arrayBuffer() as T;
     const raw = await response.text();
     let body: unknown = raw;
-    if (!text || !response.ok) {
+    if (format === 'json' || !response.ok) {
       try { body = JSON.parse(raw); }
       catch (error) {
         if (response.ok && init.method !== 'POST') {
