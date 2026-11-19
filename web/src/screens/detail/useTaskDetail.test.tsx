@@ -214,6 +214,25 @@ it('trusts fresh HTTP over pre-request summaries and applies later graph/Goal ro
   expect(view().data).toMatchObject({ tasks: [{ title: 'Graph Task', status: 'paused' }] });
 });
 
+it.each([false, true])('updates Goal Task input metadata without a GET, including rows before first detail=%s', async early => {
+  const { store, requests, reply, show } = fixture('goal');
+  const publish = (pending_inputs: ReturnType<typeof input>[]) => act(() => {
+    store.rows({ source: 'A', tasks: [task({ pending_inputs })] });
+    store.tables({ project: 'A', tables: ['task_inputs'] });
+  });
+  if (early) publish([input(7)]);
+  await reply(0);
+  if (!early) publish([input(7)]);
+  expect(view()).toMatchObject({ stale: false, data: { tasks: [{ project: 'A', pending_inputs: [input(7)] }] } });
+  expect(requests.calls).toHaveLength(1);
+  show({ active: false });
+  publish([]);
+  show();
+  expect(view()).toMatchObject({ stale: false, data: { tasks: [{ pending_inputs: [] }] } });
+  show({ active: false }); show();
+  expect(requests.calls).toHaveLength(1);
+});
+
 it('ignores late success after unmount and cancellation caused by address change is not successful reuse', async () => {
   const { store, requests, reply, show, unmount } = fixture();
   act(() => store.api.setAddress('another route'));

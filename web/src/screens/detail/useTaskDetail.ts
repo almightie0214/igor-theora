@@ -24,7 +24,8 @@ export type DetailResult<T> = {
 };
 const taskTables = ['tasks', 'runs', 'events', 'task_inputs', 'design_chats', 'design_turns'];
 const goalTables = ['goals', 'tasks'];
-const taskDetailFields = ['project', 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'execution_control', 'pending_inputs'];
+const taskSummaryFields = ['project', 'execution_control'];
+const taskDetailFields = [...taskSummaryFields, 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'pending_inputs'];
 type ReadState<T> = {
   data?: T; reading: boolean; success?: string; error?: Error; updatedAt?: number;
 };
@@ -124,10 +125,10 @@ function questions(detail: readonly DetailQuestion[], summary: readonly DetailQu
   });
 }
 
-function mergeTask<T extends TaskRow>(detail: T, row: Row | undefined, baseline: Row | undefined): T {
+function mergeTask<T extends TaskRow>(detail: T, row: Row | undefined, baseline: Row | undefined, ownedFields: readonly string[]): T {
   if (!row || row === baseline) return detail;
   const summary = row as TaskRow;
-  const owned = Object.fromEntries(Object.entries(detail).filter(([key]) => taskDetailFields.includes(key)));
+  const owned = Object.fromEntries(Object.entries(detail).filter(([key]) => ownedFields.includes(key)));
   const ended = summary.status === 'done' || summary.closed === true;
   // Rows are complete summaries: omitted transient flags must disappear, while
   // only the detail endpoint can replace full definitions and input bodies.
@@ -135,14 +136,18 @@ function mergeTask<T extends TaskRow>(detail: T, row: Row | undefined, baseline:
     human_questions: questions(detail.human_questions, summary.human_questions, ended),
   };
   for (const key of Object.keys(detail)) {
-    if (!taskDetailFields.includes(key) && !(key in summary)) delete next[key];
+    if (!ownedFields.includes(key) && !(key in summary)) delete next[key];
   }
   return next;
 }
 
-function taskProjection<T extends TaskRow>(detail: T, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined): T {
-  const next = mergeTask(detail, taskRow(source, detail.goal, detail.id), taskRow(before, detail.goal, detail.id));
+function projectTaskRow<T extends TaskRow>(detail: T, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined, ownedFields: readonly string[]): T {
+  const next = mergeTask(detail, taskRow(source, detail.goal, detail.id), taskRow(before, detail.goal, detail.id), ownedFields);
   return source?.execution !== before?.execution ? { ...next, execution_control: source?.execution as Task['execution_control'] } : next;
+}
+
+function taskDetailProjection(detail: TaskDetail, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined): TaskDetail {
+  return projectTaskRow(detail, before, source, taskDetailFields);
 }
 
 function goalProjection(detail: GoalDetail, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined): GoalDetail {
@@ -152,7 +157,8 @@ function goalProjection(detail: GoalDetail, before: SourceSnapshot | undefined, 
   return { ...(row && row !== baseline ? row as Row & Goal : detail), project: detail.project,
     spec: detail.spec, design: detail.design,
     execution: source?.execution !== before?.execution ? source?.execution : detail.execution,
-    tasks: detail.tasks.map(task => taskProjection({ ...task, project: detail.project }, before, source)),
+    // Goal Task rows are summaries: their input metadata follows SSE directly.
+    tasks: detail.tasks.map(task => projectTaskRow({ ...task, project: detail.project }, before, source, taskSummaryFields)),
   };
 }
 
@@ -164,7 +170,7 @@ function result<T>(state: ReadState<T>, data: T | undefined, stale: boolean): De
 export function useTaskDetail(target: TaskTarget, options: DetailOptions = {}): DetailResult<TaskDetail> {
   const { project, goal, id } = target;
   const path = `/api/task/${encodeURIComponent(goal)}/${encodeURIComponent(id)}`;
-  const { state, stale } = useDetailRead<TaskDetail>(project, path, taskTables, taskProjection, options);
+  const { state, stale } = useDetailRead<TaskDetail>(project, path, taskTables, taskDetailProjection, options);
   return result(state, state.data, stale);
 }
 
