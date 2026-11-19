@@ -15,7 +15,7 @@ export function PanelLayout({ children, detail, onClose, memoryKey, returnFocus 
   returnFocus?: () => HTMLElement | null;
 }) {
   const stage = useRef<HTMLDivElement>(null);
-  const { list, heading, onFocusCapture } = usePanelFocus(detail?.id, returnFocus);
+  const { list, heading, onFocusCapture, returnTarget } = usePanelFocus(detail?.id, returnFocus);
   const width = usePanelWidth(stage);
   const [expanded, setExpanded] = useState(false);
   const overlay = width < 900 || expanded;
@@ -23,7 +23,7 @@ export function PanelLayout({ children, detail, onClose, memoryKey, returnFocus 
   const titleId = useId();
   const close = () => { setExpanded(false); onClose(); };
   return <LayoutFocus mode={`${Boolean(detail)}:${overlay}:${width >= 900}`}
-    resolve={(saved, root) => layoutTarget(root, saved.key) ?? layoutTarget(root, 'panel-title') ?? list.current}>
+    resolve={(saved, root) => layoutTarget(root, saved.key) ?? layoutTarget(root, 'panel-title') ?? returnTarget()}>
     <div className="shell-panels" ref={stage} data-overlay={Boolean(detail) && overlay}
     style={{ '--panel-share': `${share}%` } as CSSProperties}>
     <div className="shell-panel-list" ref={list} tabIndex={-1} inert={Boolean(detail) && overlay}
