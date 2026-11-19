@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { Key, ColumnProps, SortDescriptor } from 'react-aria-components';
+import type { MarkdownIdentitySnapshot } from './markdown-identity';
 export type ColumnSize = NonNullable<ColumnProps['width']>;
 
 export type MarkdownTableState = { sort?: SortDescriptor; widths: Map<Key, ColumnSize> };
@@ -8,6 +9,7 @@ export class MarkdownMemory {
   private tables = new Map<string, MarkdownTableState>();
   private listeners = new Set<() => void>();
   readonly scrolls = new Map<string, number>();
+  readonly documents = new Map<string, MarkdownIdentitySnapshot>();
   constructor(readonly project: string, private widths = new Map<string, Map<Key, ColumnSize>>()) {}
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   get(key: string): MarkdownTableState {
@@ -32,6 +34,7 @@ export function MarkdownMemoryBoundary({ project, children }: { project: string;
   const parent = useContext(MemoryContext);
   return parent ? children : <MarkdownProvider project={project}>{children}</MarkdownProvider>;
 }
+export function useMarkdownDocumentMemory() { return useContext(MemoryContext)!.documents; }
 export function useMarkdownTable(key: string) {
   const memory = useContext(MemoryContext);
   if (!memory) throw new Error('MarkdownProvider is required');

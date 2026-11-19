@@ -9,6 +9,8 @@ import { markdownInline } from './markdown-inline';
 import type { MarkdownContext } from './markdown-place';
 import { useMarkdownTable } from './markdown-memory';
 import { MarkdownContinuity } from './MarkdownContinuity';
+import { useMarkdownIdentities } from './markdown-identity';
+import { markdownIdentityOf, StableMarkdownContent } from './markdown-nodes';
 
 function summary(nodes: ReactNode): { text: string; link: boolean } {
   let text = '', link = false;
@@ -32,25 +34,27 @@ function nextSort(sort: SortDescriptor | undefined, column: Key): SortDescriptor
 function HeaderLabel({ nodes, text, link, sort, direction }: {
   nodes: ReactNode; text: string; link: boolean; sort: () => void; direction?: SortDescriptor['direction'];
 }) {
-  return link ? <><span>{nodes}</span><IconButton className="surface-markdown-linked-sort" label={text} icon="down" onPress={sort} /></>
-    : <Button onPress={sort}>{nodes}{direction && <Icon className="surface-markdown-sort-icon" name="down" />}</Button>;
+  const label = <StableMarkdownContent nodes={nodes} scope="header" />;
+  return link ? <><span>{label}</span><IconButton className="surface-markdown-linked-sort" label={text} icon="down" onPress={sort} /></>
+    : <Button onPress={sort}>{label}{direction && <Icon className="surface-markdown-sort-icon" name="down" />}</Button>;
 }
 /** Markdown-only composition until the shared table package is available. */
-export function MarkdownTable({ head, rows, context, position }: {
-  head: string[]; rows: string[][]; context: MarkdownContext; position: number;
+export function MarkdownTable({ head, rows, context, identityKey }: {
+  head: string[]; rows: string[][]; context: MarkdownContext; identityKey: string;
 }) {
   const key = JSON.stringify(head), { value, set, memory } = useMarkdownTable(key);
   const box = useRef<HTMLDivElement>(null), transaction = useRef<{ widths: Map<Key, ColumnSize>; cancelled: boolean } | null>(null);
-  const scrollKey = JSON.stringify([context.project, context.scope, position]);
+  const scrollKey = JSON.stringify([context.project, context.scope, identityKey]);
   useLayoutEffect(() => { if (box.current) box.current.scrollLeft = memory.scrolls.get(scrollKey) ?? 0; }, [memory, scrollKey]);
-  const columns = head.map((raw, id) => { const nodes = markdownInline(raw, context); return { id, nodes, ...summary(nodes) }; });
-  const body = rows.map((row, id) => {
-    const cells = head.map((_, column) => markdownInline(row[column] ?? '', context));
-    return { id, cells, text: cells.map(cell => summary(cell).text) };
-  });
-  const { sort, widths } = value;
-  if (sort) body.sort((a, b) => compare(a.text[Number(sort.column)], b.text[Number(sort.column)])
-    * (sort.direction === 'ascending' ? 1 : -1) || a.id - b.id);
+  const headers = head.map(raw => { const nodes = markdownInline(raw, context); return { nodes, ...summary(nodes) }; });
+  const columnKeys = useMarkdownIdentities(headers.map(column => markdownIdentityOf(column.nodes)), identityKey);
+  const columns = headers.map((column, index) => ({ ...column, id: 'column-' + columnKeys[index].id }));
+  const content = rows.map(row => head.map((_, column) => markdownInline(row[column] ?? '', context)));
+  const rowKeys = useMarkdownIdentities(content.map(markdownIdentityOf), identityKey);
+  const body = content.map((cells, order) => ({ id: 'row-' + rowKeys[order].id, order, cells, text: cells.map(cell => summary(cell).text) }));
+  const { sort, widths } = value, sortColumn = columns.findIndex(column => column.id === sort?.column);
+  if (sort && sortColumn >= 0) body.sort((a, b) => compare(a.text[sortColumn], b.text[sortColumn])
+    * (sort.direction === 'ascending' ? 1 : -1) || a.order - b.order);
   const resize = (next: Map<Key, ColumnSize>, end = false) => {
     const active = transaction.current;
     if (!active) return;
@@ -68,19 +72,21 @@ export function MarkdownTable({ head, rows, context, position }: {
     onResizeStart={initial => { transaction.current = { widths: new Map(initial), cancelled: false }; }}
     onResize={next => resize(next)} onResizeEnd={next => resize(next, true)}>
     <Table aria-label="Markdown" sortDescriptor={sort} selectionMode="none" keyboardNavigationBehavior="tab">
-      <TableHeader>{columns.map(column => <Column key={column.id} id={column.id} isRowHeader={column.id === 0}
-        width={widths.get(column.id)} defaultWidth={column.id === head.length - 1 ? '1fr' : 180} minWidth={64}
+      <TableHeader>{columns.map(column => <Column key={column.id} id={column.id} isRowHeader={column === columns[0]}
+        width={widths.get(column.id)} defaultWidth={column === columns.at(-1) ? '1fr' : 180} minWidth={64}
         textValue={column.text} render={props => <th {...props as ComponentPropsWithRef<'th'>} aria-sort={sort?.column === column.id ? sort.direction : 'none'} />}>
         {({ startResize }) => <div className="surface-markdown-head">
           <HeaderLabel {...column} direction={sort?.column === column.id ? sort.direction : undefined}
             sort={() => set({ ...value, sort: nextSort(sort, column.id) })} />
-          {column.id < head.length - 1 && <>
+          {column !== columns.at(-1) && <>
             <IconButton size="small" icon="grip" label={t('{0} 열 너비', column.text)} onPress={startResize} />
             <ColumnResizer className="surface-markdown-resizer" aria-label={t('{0} 열 너비', column.text)} />
           </>}
         </div>}
       </Column>)}</TableHeader>
-      <TableBody>{body.map(row => <Row key={'row-' + row.id} id={'row-' + row.id}>{row.cells.map((cell, column) => <Cell key={column}>{cell}</Cell>)}</Row>)}</TableBody>
+      <TableBody>{body.map(row => <Row key={row.id} id={row.id}>{row.cells.map((cell, column) => <Cell key={columns[column].id}>
+        <StableMarkdownContent nodes={cell} scope={row.id + columns[column].id} />
+      </Cell>)}</Row>)}</TableBody>
     </Table>
   </ResizableTableContainer></MarkdownContinuity>;
 }

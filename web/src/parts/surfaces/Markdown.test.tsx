@@ -84,3 +84,22 @@ it('sandboxes visual fences and accepts resize messages only from their own wind
   expect(screen.queryByTitle('그림')).toBeNull();
   expect(container.querySelector('pre')?.textContent?.length).toBe(200001);
 });
+
+it.each([
+  ['[유지](#keep)', '앞 문단\n\n링크 앞 글 [유지](#keep)'],
+  ['**[유지](#keep)**', '**새 글 [유지](#keep)**'],
+  ['# [유지](#keep)', '앞 문단\n\n# [유지](#keep)'],
+  ['- [유지](#keep)\n- 끝', '- 앞 항목\n- [유지](#keep)\n- 끝'],
+  ['- 부모\n  - [유지](#keep)', '- 새 부모\n- 부모\n  - 새 자식\n  - [유지](#keep)'],
+  ['[유지](#keep) 뒤', '[앞 링크](#new)와 글 [유지](#keep) 뒤'],
+])('preserves the surviving link and focus through inserted content: %s', async (before, after) => {
+  const user = userEvent.setup();
+  const { rerender } = render(<Markdown text={before} project="A" scope="draft" />);
+  const link = screen.getByRole('link', { name: '유지' });
+  await user.click(link);
+  expect(document.activeElement).toBe(link);
+  rerender(<Markdown text={after} project="A" scope="draft" />);
+  expect(screen.getByRole('link', { name: '유지' })).toBe(link);
+  expect(link.isConnected).toBe(true);
+  expect(document.activeElement).toBe(link);
+});

@@ -72,7 +72,10 @@ it('keeps sort, widths, focus and horizontal reading position on update and page
   rerender(view(source + '\n| 넷 | 40 |'));
   expect(values()).toEqual(['-3.5', '20', '40', '2e2']);
   expect(document.activeElement).toBe(focus); expect(region.scrollLeft).toBe(42); expect(rangeValue()).toBe(saved);
-  rerender(view(null)); rerender(view(source));
+  const prefixed = '새 설명\n\n' + source;
+  rerender(view(prefixed));
+  expect(region.scrollLeft).toBe(42);
+  rerender(view(null)); rerender(view(prefixed));
   expect(values()).toEqual(['-3.5', '20', '2e2']); expect(rangeValue()).toBe(saved);
   await waitFor(() => expect(screen.getByRole('region').scrollLeft).toBe(42));
   rerender(view(source, 'B'));
@@ -87,4 +90,26 @@ it('does not sort when a Markdown header link is activated', async () => {
   expect(values()).toEqual(['1', '2']);
   await user.click(within(head).getByRole('button', { name: '이름' }));
   expect(values()).toEqual(['2', '1']);
+});
+
+it.each([
+  ['a preceding paragraph', '설명 문단\n\n' + source],
+  ['a preceding row', source.replace('| [둘]', '| 앞 | 1 |\n| [둘]')],
+  ['text before a surviving cell link', source.replace('[둘]', '새 글 [둘]')],
+  ['another table with the same headings and a preceding row',
+    '| 이름 | 값 |\n| --- | --- |\n| 다른 표 | 0 |\n\n' + source.replace('| [둘]', '| 앞 | 1 |\n| [둘]')],
+])('keeps the table link and reading position after inserting %s', async (_change, after) => {
+  const user = userEvent.setup();
+  const { rerender } = render(<Markdown text={source} project="A" scope="draft" />);
+  const link = screen.getByRole('link', { name: '둘' });
+  await user.click(link);
+  const active = document.activeElement, region = screen.getByRole('region');
+  expect(region.contains(active)).toBe(true);
+  region.scrollLeft = 42; fireEvent.scroll(region);
+  rerender(<Markdown text={after} project="A" scope="draft" />);
+  expect(screen.getByRole('link', { name: '둘' })).toBe(link);
+  expect(link.isConnected).toBe(true);
+  expect(document.activeElement).toBe(active);
+  expect(link.closest('.surface-markdown-table')).toBe(region);
+  expect(region.scrollLeft).toBe(42);
 });

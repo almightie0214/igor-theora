@@ -20,12 +20,12 @@ function list(lines: string[], start: number, context: MarkdownContext, depth = 
     const check = /^\[([ xX])\] +(.*)$/.exec(item[3]);
     const body = check ? <><input type="checkbox" disabled checked={check[1] !== ' '} readOnly /> {markdownInline(check[2], context)}</>
       : markdownInline(item[3], context);
-    const key = index++;
+    index++;
     let nested: ReactNode;
     if (depth === 0 && (itemPattern.exec(lines[index] ?? '')?.[1].length ?? 0) > indent) {
       const result = list(lines, index, context, 1); nested = result.node; index = result.end;
     }
-    items.push(<li key={key}>{body}{nested}</li>);
+    items.push(<li>{body}{nested}</li>);
   }
   return { node: createElement(tag, null, items), end: index };
 }
@@ -41,7 +41,7 @@ function table(lines: string[], start: number, context: MarkdownContext) {
   const head = markdownCells(lines[start]), rows: string[][] = [];
   let index = start + 2;
   while (index < lines.length && lines[index].includes('|')) rows.push(markdownCells(lines[index++]));
-  return { node: <MarkdownTable head={head} rows={rows} context={context} position={start} />, end: index };
+  return { node: <MarkdownTable head={head} rows={rows} context={context} identityKey="" />, end: index };
 }
 function quote(lines: string[], start: number, context: MarkdownContext) {
   const source: string[] = [];
@@ -66,10 +66,10 @@ export function markdownBlocks(lines: string[], context: MarkdownContext): React
     if (!line.trim()) { index++; continue; }
     const heading = /^(#{1,4}) +(.*)$/.exec(line);
     if (heading) {
-      parts.push(createElement('h' + heading[1].length, { key: index }, markdownInline(heading[2], context))); index++; continue;
+      parts.push(createElement('h' + heading[1].length, null, markdownInline(heading[2], context))); index++; continue;
     }
     const result = block(lines, index, context);
-    parts.push(<div className="surface-markdown-block" key={index}>{result.node}</div>); index = result.end;
+    parts.push(<div className="surface-markdown-block">{result.node}</div>); index = result.end;
   }
   return parts;
 }

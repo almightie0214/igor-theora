@@ -34,7 +34,7 @@ export function markdownInline(text: string, context: MarkdownContext = {}, link
       const value = bare.replace(/[.,]+$/, '');
       node = <>{links ? placeLink(value, context) ?? value : value}{bare.slice(value.length)}</>;
     } else node = explicitLink(label, url, context, links);
-    result.push(<span key={match.index}>{node}</span>);
+    result.push(<span>{node}</span>);
     start = match.index + match[0].length;
   }
   result.push(text.slice(start));

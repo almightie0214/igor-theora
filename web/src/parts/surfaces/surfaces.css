@@ -87,7 +87,9 @@
 .surface-source-box pre { margin: 0 32px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/18px "JetBrains Mono", Consolas, monospace; }
 .surface-source-box[data-format=code] pre, .surface-source-box[data-format=diff] pre { white-space: pre; overflow-wrap: normal; }
 .surface-source-copy { position: sticky; top: 0; right: 0; float: right; margin-left: var(--sp-2); }
-.surface-markdown { font-size: var(--fs-read); line-height: 23px; overflow-wrap: anywhere; }
+.surface-markdown { font-size: var(--fs-read); line-height: 23px; font-weight: 400; overflow-wrap: anywhere; }
+.surface-markdown :is(h1, h2, h3, h4, strong) { font-weight: 600; }
+.surface-markdown :is(h1, h2, h3, h4) { margin: var(--sp-4) 0 var(--sp-2); font-size: var(--fs-lg); line-height: 22px; }
 .surface-markdown-block { display: contents; }
 .surface-markdown p { white-space: pre-wrap; }
 .surface-markdown a { color: var(--accent-text); }
@@ -98,12 +100,12 @@
 .surface-markdown-table { max-width: 100%; overflow: auto; }
 .surface-markdown-table table { width: 100%; border-collapse: collapse; }
 .surface-markdown-table th, .surface-markdown-table td { padding: var(--sp-2) var(--sp-3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-.surface-markdown-table th { background: var(--bg-sub); }
+.surface-markdown-table th { background: var(--bg-sub); color: var(--text-sub); font-size: var(--fs-sm); line-height: 18px; font-weight: 500; }
 .surface-markdown-table td { white-space: normal; overflow-wrap: anywhere; }
 .surface-markdown-table td code { white-space: pre-wrap; }
 .surface-markdown-table th { position: relative; }
 .surface-markdown-head { display: flex; align-items: center; min-width: 0; }
-.surface-markdown-head > .control-button { min-width: 0; max-width: 100%; justify-content: flex-start; border: 0; padding: 0; }
+.surface-markdown-head > .control-button { min-width: 0; max-width: 100%; justify-content: flex-start; border: 0; padding: 0; font-size: inherit; }
 .surface-markdown-head .control-button-content { min-width: 0; overflow: auto; }
 .surface-markdown-table [aria-sort=ascending] .surface-markdown-sort-icon,
 .surface-markdown-table [aria-sort=ascending] .surface-markdown-linked-sort .control-icon { rotate: 180deg; }
