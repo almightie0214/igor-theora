@@ -1,4 +1,5 @@
 import type { ConsoleState } from '../../data';
+import { reconcile } from '../../data/merge';
 import { boardData, goalLabel, taskEnded, taskKey } from '../board/model';
 import type { BoardGoal, BoardTask, Project, SearchResult } from '../board/model';
 import type { Topology } from './layout';
@@ -49,7 +50,15 @@ function sourceGroups(source: ReturnType<typeof boardData>['graph_sources'][numb
       topology: JSON.stringify(topology(nodes)), allOn, waits }];
   });
 }
-/** The store reconciles this JSON projection: unrelated rows/fields retain Goal and Task references. */
+/** The projection lifetime belongs to a mounted screen, not an individual search response. */
+export function createGraphProjection() {
+  let previous: Record<string, Group> | undefined;
+  return (...args: Parameters<typeof graphData>) => {
+    previous = reconcile(previous, graphData(...args));
+    return previous;
+  };
+}
+
 export function graphData(state: ConsoleState, projects: readonly Project[], project: string, query: string, result: SearchResult | null): Record<string, Group> {
   const board = boardData(state, projects, project, query, result);
   const groups = board.graph_sources.flatMap(source => sourceGroups(source, state, projects, query));

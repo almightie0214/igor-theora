@@ -14,7 +14,7 @@ import { useBoardSearch } from '../board/search';
 import { searchMessage } from '../board/model';
 import type { Project } from '../board/model';
 import { ExecutionProvider } from '../detail/ExecutionControls';
-import { graphData } from './model';
+import { createGraphProjection } from './model';
 import type { GraphTask } from './model';
 import { GraphGoal } from './GraphGoal';
 import type { Pick } from './GraphNode';
@@ -44,7 +44,8 @@ function useGraphData(address: ScreenProps['address']) {
   const projects = useMemo(() => JSON.parse(projectKey) as Project[], [projectKey]);
   const search = useBoardSearch(address.search, address.project, projects);
   const { project, search: query } = address;
-  const select = useMemo(() => (state: ConsoleState) => graphData(state, projects, project, query, search.result), [projects, project, query, search.result]);
+  const projectGraph = useMemo(createGraphProjection, []);
+  const select = useMemo(() => (state: ConsoleState) => projectGraph(state, projects, project, query, search.result), [projectGraph, projects, project, query, search.result]);
   const selected = useDataSelector(select);
   const groups = Object.values(selected);
   const ready = useDataSelector(state => {

@@ -116,6 +116,47 @@ it('retries failed ELK and never recomputes layout for metadata', async () => {
   await act(async () => store.rows({ source: 'A', tasks: [{ id: 'a', goal: 'g', seq: 1, title: 'Latest', status: 'done', links: [] }] }));
   expect(node(key('a')).textContent).toContain('Latest'); expect(runs).toBe(before);
 });
+function assertConnectedGraph() {
+  const section = group();
+  const cards = new Set([...section.querySelectorAll<HTMLElement>('[data-task]')].map(el => el.dataset.task));
+  for (const edge of section.querySelectorAll<SVGElement>('[data-edge-source]')) {
+    expect(cards.has(edge.dataset.edgeSource)).toBe(true);
+    expect(cards.has(edge.dataset.edgeTarget)).toBe(true);
+  }
+  const bodiesAndTips = [...section.querySelectorAll('.graph-scroll > svg > path')].map(path => path.getAttribute('d'));
+  for (const highlight of section.querySelectorAll('.graph-overlay path')) expect(bodiesAndTips).toContain(highlight.getAttribute('d'));
+}
+it.each(['remove node', 'change link'])('publishes consistent nodes and base/highlight edges through %s, delay, failure and retry', async change => {
+  const store = new ConsoleStore();
+  const tasks = ['a', 'b', 'c'].map((id, i) => ({ id, goal: 'g', seq: i + 1, title: id, status: 'pending', links: id === 'b' ? ['a'] : [] }));
+  store.base({ sources: [{ project: 'A', after: 1, snapshot: { project: { id: 'A', name: 'Alpha' },
+    goals: [{ id: 'g', seq: 1, title: 'Goal', status: 'open' }], tasks, graph_tasks: [] } }] });
+  const jobs: { input: Parameters<Calculator>[0]; resolve: (value: Geometry) => void; reject: (error: Error) => void }[] = [];
+  let hold = false;
+  const calculator: Calculator = input => hold ? new Promise((resolve, reject) => jobs.push({ input, resolve, reject })) : calculate(input);
+  mount(store, '/tasks?view=graph', calculator); await laidOut();
+  const user = userEvent.setup();
+  node(key('a')).focus(); await user.keyboard(' ');
+  expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(2);
+  hold = true;
+  const updated = change === 'remove node' ? { ...tasks[1], closed: true, status: 'blocked', blocked_reason: 'closed: user' } : { ...tasks[1], links: ['c'] };
+  await act(async () => store.rows({ source: 'A', tasks: [updated] }));
+  await waitFor(() => expect(jobs).toHaveLength(1));
+  expect(node(key('b'))).toBeTruthy();
+  expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(2);
+  assertConnectedGraph();
+  await act(async () => jobs[0].reject(new Error('layout refresh failed')));
+  expect(screen.getByRole('alert').textContent).toContain('layout refresh failed');
+  expect(node(key('b'))).toBeTruthy(); assertConnectedGraph();
+  await user.click(within(group()).getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(jobs).toHaveLength(2));
+  assertConnectedGraph();
+  await act(async () => jobs[1].resolve(await calculate(jobs[1].input)));
+  await waitFor(() => expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(0));
+  expect(Boolean(node(key('b')))).toBe(change !== 'remove node');
+  expect(group().querySelectorAll('[data-edge-source]')).toHaveLength(change === 'remove node' ? 0 : 1);
+  assertConnectedGraph();
+});
 it('keeps last geometry on refresh error and ignores stale success/failure after a project switch', async () => {
   const store = new ConsoleStore(); seed(store);
   const jobs: { input: Parameters<Calculator>[0]; resolve: (result: Geometry) => void; reject: (error: Error) => void }[] = [];

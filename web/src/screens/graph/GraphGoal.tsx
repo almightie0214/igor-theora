@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Link } from 'react-aria-components';
 import { t } from '../../app/language';
 import { Button, Icon, IconButton } from '../../parts/controls';
@@ -39,9 +39,9 @@ function GraphCanvas({ group, geometry, picked, marker, zoom, onPick, onOpen }: 
 }) {
   const nodes = group.nodes;
   const edge = (route: Geometry['routes'][number], highlight = false) => {
-    const source = nodes[route.source]?.task, target = nodes[route.target]?.task;
+    const source = nodes[route.source].task, target = nodes[route.target].task;
     return <GraphEdge key={route.id} route={route} marker={marker} highlight={highlight}
-      cross={source?.goal !== target?.goal} done={!route.wait && source?.status === 'done' && target?.status === 'done'} />;
+      cross={source.goal !== target.goal} done={!route.wait && source.status === 'done' && target.status === 'done'} />;
   };
   return <svg width={geometry.width * zoom} height={geometry.height * zoom}
     viewBox={`0 0 ${geometry.width} ${geometry.height}`} aria-label={t('{0} Task 의존 그래프', group.label)}>
@@ -63,17 +63,15 @@ export const GraphGoal = memo(function GraphGoal({ group, picked, onPick, onClea
   group: Group; picked?: string; onPick: (pick: Pick) => void; onClear: () => void;
   onOpen: (task: Group['nodes'][string]['task'], pick: Pick) => void; calculator?: Calculator;
 }) {
-  const layout = useLayout(group.topology, calculator), marker = useId().replaceAll(':', '');
+  const layout = useLayout(group, calculator), marker = useId().replaceAll(':', '');
   const [zoom, setZoom] = useState(1);
-  // A failed refresh keeps the last graph, without reinterpreting geometry as fresh data.
-  const geometry = layout.geometry;
-  const shown = useMemo(() => geometry ? { ...group, nodes: Object.fromEntries(Object.entries(group.nodes).filter(([key]) => geometry.positions[key])) } : group, [group, geometry]);
+  const snapshot = layout.snapshot;
   return <section className="graph-goal" data-graph-goal={group.key}>
     <GoalHeading group={group} />
-    {layout.pending && <div role="status" aria-label={t('불러오는 중')}>{geometry ? <Icon name="spinner" /> : t('불러오는 중')}</div>}
+    {layout.pending && <div role="status" aria-label={t('불러오는 중')}>{snapshot ? <Icon name="spinner" /> : t('불러오는 중')}</div>}
     {layout.error && <Callout kind="error"><span>{layout.at && <LastChecked at={layout.at} />} {layout.error}</span>
       <Button size="small" onPress={layout.retry}>{t('다시 시도')}</Button></Callout>}
-    {geometry && <>
+    {snapshot && <>
       <div className="graph-zoom">
         <IconButton icon="collapse" label={t('축소')} isDisabled={zoom <= 1} onPress={() => setZoom(value => Math.max(1, value / 1.25))} />
         <IconButton icon="expand" label={t('확대')} isDisabled={zoom >= 2} onPress={() => setZoom(value => Math.min(2, value * 1.25))} />
@@ -81,7 +79,7 @@ export const GraphGoal = memo(function GraphGoal({ group, picked, onPick, onClea
       <div className="graph-scroll" tabIndex={0} aria-label={t('{0} Task 의존 그래프', group.label)} onClick={event => {
         if (!(event.target as Element).closest('button,a')) onClear();
       }}>
-        <GraphCanvas group={shown} geometry={geometry} picked={picked} marker={marker} zoom={zoom} onPick={onPick} onOpen={onOpen} />
+        <GraphCanvas group={snapshot.group} geometry={snapshot.geometry} picked={picked} marker={marker} zoom={zoom} onPick={onPick} onOpen={onOpen} />
       </div>
     </>}
   </section>;
