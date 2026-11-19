@@ -39,7 +39,7 @@ test('preserves fixture plain-text reads and document navigation', async ({ requ
     expect(await response.text(), path).toContain(expected);
   }
   await page.goto('/usage');
-  await expect(page.getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
 });
 
 test('forwards browser assets, API, streams and writes to the isolated fixture', async ({ page, request, baseURL }) => {
