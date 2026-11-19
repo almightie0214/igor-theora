@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { Button } from '../../parts/controls';
 import { PhotoViewerProvider, usePhotoViewer } from './context';
 import type { PhotoItem, PhotoScope, PhotoViewerApi } from './types';
@@ -15,8 +15,17 @@ let lastDraw: DrawRecord | null = null;
 let stageWidth = 200;
 let stageHeight = 120;
 const resizeCallbacks = new Set<() => void>();
+let restoreEnv: (() => void) | null = null;
 
-function installEnvironmentMocks() {
+function saveDescriptor(target: object, key: PropertyKey) {
+  const descriptor = Object.getOwnPropertyDescriptor(target, key);
+  return () => {
+    if (descriptor) Object.defineProperty(target, key, descriptor);
+    else delete (target as Record<PropertyKey, unknown>)[key];
+  };
+}
+
+function installEnvironmentDoubles() {
   images = [];
   decodeGate = null;
   decodeShouldReject = false;
@@ -25,40 +34,78 @@ function installEnvironmentMocks() {
   stageHeight = 120;
   resizeCallbacks.clear();
 
-  vi.stubGlobal('createImageBitmap', async () => {
-    const image: MockImage = { width: 400, height: 200, closed: false, close() { this.closed = true; } };
-    images.push(image);
-    if (decodeGate) await decodeGate;
-    if (decodeShouldReject) throw new Error('decode failed');
-    return image as unknown as ImageBitmap;
-  });
+  const restorers = [
+    saveDescriptor(globalThis, 'createImageBitmap'),
+    saveDescriptor(globalThis, 'ResizeObserver'),
+    saveDescriptor(HTMLCanvasElement.prototype, 'getContext'),
+    saveDescriptor(HTMLElement.prototype, 'clientWidth'),
+    saveDescriptor(HTMLElement.prototype, 'clientHeight'),
+    saveDescriptor(HTMLElement.prototype, 'getBoundingClientRect'),
+    saveDescriptor(HTMLElement.prototype, 'requestFullscreen'),
+    saveDescriptor(document, 'exitFullscreen'),
+    saveDescriptor(document, 'fullscreenElement'),
+  ];
 
-  vi.stubGlobal('ResizeObserver', class {
-    private cb: () => void;
-    constructor(cb: () => void) { this.cb = cb; }
-    observe() { resizeCallbacks.add(this.cb); }
-    unobserve() { resizeCallbacks.delete(this.cb); }
-    disconnect() { resizeCallbacks.delete(this.cb); }
-  });
+  const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+  const origHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+  const origRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect');
 
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
-    drawImage(image: MockImage, dx: number, dy: number, dw: number, dh: number) {
-      lastDraw = { image, args: [dx, dy, dw, dh] };
+  Object.defineProperty(globalThis, 'createImageBitmap', {
+    configurable: true,
+    writable: true,
+    value: async () => {
+      const image: MockImage = { width: 400, height: 200, closed: false, close() { this.closed = true; } };
+      images.push(image);
+      if (decodeGate) await decodeGate;
+      if (decodeShouldReject) throw new Error('decode failed');
+      return image as unknown as ImageBitmap;
     },
-  }) as unknown as CanvasRenderingContext2D);
+  });
 
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('chat-photo-image') ? stageWidth : 0;
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    writable: true,
+    value: class {
+      private cb: () => void;
+      constructor(cb: () => void) { this.cb = cb; }
+      observe() { resizeCallbacks.add(this.cb); }
+      unobserve() { resizeCallbacks.delete(this.cb); }
+      disconnect() { resizeCallbacks.delete(this.cb); }
+    },
   });
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-    return this.classList.contains('chat-photo-image') ? stageHeight : 0;
+
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    writable: true,
+    value: () => ({
+      drawImage(image: MockImage, dx: number, dy: number, dw: number, dh: number) {
+        lastDraw = { image, args: [dx, dy, dw, dh] };
+      },
+    }) as unknown as CanvasRenderingContext2D,
   });
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this.classList.contains('chat-photo-image')) {
-      return { left: 0, top: 0, right: stageWidth, bottom: stageHeight, width: stageWidth, height: stageHeight, x: 0, y: 0, toJSON: () => ({}) };
-    }
-    return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) };
+
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList.contains('chat-photo-image') ? stageWidth : Number(origWidth?.get?.call(this) ?? 0); },
   });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get() { return (this as HTMLElement).classList.contains('chat-photo-image') ? stageHeight : Number(origHeight?.get?.call(this) ?? 0); },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    writable: true,
+    value(this: HTMLElement) {
+      if (this.classList.contains('chat-photo-image')) {
+        return { left: 0, top: 0, right: stageWidth, bottom: stageHeight, width: stageWidth, height: stageHeight, x: 0, y: 0, toJSON: () => ({}) };
+      }
+      return origRect?.value?.call(this) ?? { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) };
+    },
+  });
+
+  return () => {
+    for (let i = restorers.length - 1; i >= 0; i--) restorers[i]();
+  };
 }
 
 function makeItem(id: string, name: string, read?: PhotoItem['read']): PhotoItem {
@@ -114,20 +161,14 @@ function TriggerControls({
   </>;
 }
 
-beforeEach(() => installEnvironmentMocks());
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  delete (HTMLElement.prototype as { requestFullscreen?: unknown }).requestFullscreen;
-  delete (document as { exitFullscreen?: unknown }).exitFullscreen;
-  Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
-});
+beforeEach(() => { restoreEnv = installEnvironmentDoubles(); });
+afterEach(() => { restoreEnv?.(); restoreEnv = null; });
 
 it('opens with accessible roles, navigates with buttons and keys, and restores focus on close', async () => {
   const user = userEvent.setup();
-  const outerEscape = vi.fn();
+  let outerEscapes = 0;
   const items = [makeItem('1', 'very-long-photo-name-for-checking-expansion.png'), makeItem('2', 'second.png'), makeItem('3', 'third.png')];
-  const { container } = render(<ViewerHarness items={items} onOuterEscape={outerEscape} />);
+  const { container } = render(<ViewerHarness items={items} onOuterEscape={() => { outerEscapes++; }} />);
 
   const opener = within(container).getByRole('button', { name: items[0].name });
   await user.click(opener);
@@ -169,7 +210,7 @@ it('opens with accessible roles, navigates with buttons and keys, and restores f
 
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(outerEscape).not.toHaveBeenCalled();
+  expect(outerEscapes).toBe(0);
   expect(document.activeElement).toBe(opener);
 });
 
@@ -247,46 +288,73 @@ it('supports zoom buttons, keys, wheel, pointer pan/pinch, and stage resize', as
   const wheelEvent = Object.assign(new WheelEvent('wheel', { deltaY: -100, cancelable: true }), { clientX: 60, clientY: 60 });
   stage.dispatchEvent(wheelEvent);
   expect(wheelEvent.defaultPrevented).toBe(true);
-  expect(lastDraw!.args[2]).toBeGreaterThan(fitRect[2]);
+  const afterWheel = [...lastDraw!.args];
+  expect(afterWheel[2]).toBeGreaterThan(fitRect[2]);
+  expect((60 - afterWheel[0]) / afterWheel[2]).toBeCloseTo((60 - fitRect[0]) / fitRect[2]);
 
   await user.click(within(dialog).getByRole('button', { name: '사진 축소' }));
+  const afterZoomOut = [...lastDraw!.args];
+  expect(afterZoomOut[2]).toBeLessThan(afterWheel[2]);
+
   await user.click(within(dialog).getByRole('button', { name: '사진 확대' }));
-  const beforeKey = lastDraw!.args[2];
+  const afterZoomIn = [...lastDraw!.args];
+  expect(afterZoomIn[2]).toBeGreaterThan(afterZoomOut[2]);
+
   await user.keyboard('+');
-  expect(lastDraw!.args[2]).toBeGreaterThan(beforeKey);
   const afterPlus = lastDraw!.args[2];
+  expect(afterPlus).toBeGreaterThan(afterZoomIn[2]);
   await user.keyboard('=');
-  expect(lastDraw!.args[2]).toBeGreaterThan(afterPlus);
+  const afterEquals = lastDraw!.args[2];
+  expect(afterEquals).toBeGreaterThan(afterPlus);
   await user.keyboard('-');
-  expect(lastDraw!.args[2]).toBeLessThan(lastDraw!.args[2] * 1.01);
+  expect(lastDraw!.args[2]).toBeLessThan(afterEquals);
 
   fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 100, clientY: 60 });
   fireEvent.pointerMove(stage, { pointerId: 1, button: 0, clientX: 10000, clientY: 60 });
-  expect(lastDraw!.args[0]).toBeLessThanOrEqual(0);
-  fireEvent.pointerUp(stage, { pointerId: 1, button: 0, clientX: 10000, clientY: 60 });
+  const rightPan = [...lastDraw!.args];
+  expect(rightPan[0]).toBeLessThanOrEqual(0);
+  expect(rightPan[0] + rightPan[2]).toBeGreaterThanOrEqual(stageWidth);
+
+  fireEvent.pointerMove(stage, { pointerId: 1, button: 0, clientX: -10000, clientY: 60 });
+  const leftPan = [...lastDraw!.args];
+  expect(leftPan[0]).toBeLessThanOrEqual(0);
+  expect(leftPan[0] + leftPan[2]).toBeGreaterThanOrEqual(stageWidth);
+  expect(leftPan[0]).toBeLessThan(rightPan[0]);
+  fireEvent.pointerUp(stage, { pointerId: 1, button: 0, clientX: -10000, clientY: 60 });
 
   await user.click(within(dialog).getByRole('button', { name: '화면 맞춤' }));
   expect(lastDraw!.args[2]).toBeCloseTo(fitRect[2]);
+  expect(lastDraw!.args[0]).toBeCloseTo(fitRect[0]);
 
   fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 60, clientY: 60 });
   fireEvent.pointerDown(stage, { pointerId: 2, button: 0, clientX: 140, clientY: 60 });
   fireEvent.pointerMove(stage, { pointerId: 2, button: 0, clientX: 180, clientY: 60 });
-  expect(lastDraw!.args[2]).toBeGreaterThan(fitRect[2]);
+  const afterPinch = [...lastDraw!.args];
+  expect(afterPinch[2]).toBeGreaterThan(fitRect[2]);
+
+  fireEvent.pointerUp(stage, { pointerId: 2, button: 0, clientX: 180, clientY: 60 });
+  fireEvent.pointerMove(stage, { pointerId: 1, button: 0, clientX: 80, clientY: 60 });
+  const afterSinglePan = [...lastDraw!.args];
+  expect(afterSinglePan[0]).not.toBeCloseTo(afterPinch[0]);
+  expect(afterSinglePan[2]).toBeCloseTo(afterPinch[2]);
+
   fireEvent.pointerCancel(stage, { pointerId: 1 });
   const afterCancel = [...lastDraw!.args];
   fireEvent.pointerMove(stage, { pointerId: 1, button: 0, clientX: 20, clientY: 60 });
   expect(lastDraw!.args).toEqual(afterCancel);
 
   fireEvent.pointerDown(stage, { pointerId: 3, button: 0, clientX: 100, clientY: 60 });
-  fireEvent(stage, new Event('lostpointercapture', { bubbles: false }));
-  fireEvent.lostPointerCapture(stage, { pointerId: 3 });
+  fireEvent(stage, Object.assign(new Event('lostpointercapture', { bubbles: true }), { pointerId: 3 }));
   fireEvent.pointerMove(stage, { pointerId: 3, button: 0, clientX: 20, clientY: 60 });
   expect(lastDraw!.args).toEqual(afterCancel);
 
+  const center = (stageWidth / 2 - afterCancel[0]) / afterCancel[2];
+  const relativeWidth = afterCancel[2] / stageWidth;
   stageWidth = 300;
   stageHeight = 180;
   act(() => { resizeCallbacks.forEach(cb => cb()); });
-  expect(lastDraw!.args[2] / 300).toBeCloseTo(afterCancel[2] / 200);
+  expect(lastDraw!.args[2] / stageWidth).toBeCloseTo(relativeWidth);
+  expect((stageWidth / 2 - lastDraw!.args[0]) / lastDraw!.args[2]).toBeCloseTo(center);
 });
 
 it('distinguishes unsupported fullscreen, native fullscreen Escape, browser exit, and late completion', async () => {
@@ -305,22 +373,30 @@ it('distinguishes unsupported fullscreen, native fullscreen Escape, browser exit
 
   let deny = false;
   let resolvePendingFull: (() => void) | null | undefined = undefined;
-  (HTMLElement.prototype as { requestFullscreen?: () => Promise<void> }).requestFullscreen = function () {
-    if (deny) return Promise.reject(new Error('denied'));
-    const enter = () => {
-      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: this });
+  Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+    configurable: true,
+    writable: true,
+    value(this: HTMLElement) {
+      if (deny) return Promise.reject(new Error('denied'));
+      const enter = () => {
+        Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: this });
+        document.dispatchEvent(new Event('fullscreenchange'));
+      };
+      if (resolvePendingFull !== undefined) {
+        return new Promise<void>(resolve => { resolvePendingFull = () => { enter(); resolve(); }; });
+      }
+      enter();
+      return Promise.resolve();
+    },
+  });
+  Object.defineProperty(document, 'exitFullscreen', {
+    configurable: true,
+    writable: true,
+    value: async () => {
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
       document.dispatchEvent(new Event('fullscreenchange'));
-    };
-    if (resolvePendingFull !== undefined) {
-      return new Promise<void>(resolve => { resolvePendingFull = () => { enter(); resolve(); }; });
-    }
-    enter();
-    return Promise.resolve();
-  };
-  (document as { exitFullscreen?: () => Promise<void> }).exitFullscreen = async () => {
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
-    document.dispatchEvent(new Event('fullscreenchange'));
-  };
+    },
+  });
 
   await user.click(fullButton);
   const surface = dialog.querySelector('.chat-photo-surface');
@@ -347,7 +423,7 @@ it('distinguishes unsupported fullscreen, native fullscreen Escape, browser exit
   expect(document.fullscreenElement).toBeNull();
 });
 
-it('closes on scope change or unmount, and keeps viewer open when adopting chat scope', async () => {
+it('closes on scope change or unmount, and preserves viewer and fallback focus when adopting chat scope', async () => {
   const user = userEvent.setup();
   const items = [makeItem('1', 'a.png'), makeItem('2', 'b.png')];
   let viewerApi!: PhotoViewerApi;
@@ -372,13 +448,23 @@ it('closes on scope change or unmount, and keeps viewer open when adopting chat 
 
   // Late adoption from an unrelated source does not affect the active chat viewer.
   act(() => { viewerApi.adoptScope({ source: 'A', chatId: 0 }, { source: 'A', chatId: 99 }); });
-  rerender(<ViewerHarness items={items} scope={{ source: 'B', chatId: 7 }} onApi={api => { viewerApi = api; }} />);
+
+  // When original trigger is removed after adoption, closing restores focus to adopted fallback.
+  rerender(<ViewerHarness items={[makeItem('2', 'b.png')]} scope={{ source: 'A', chatId: 7 }} onApi={api => { viewerApi = api; }} />);
+  await user.click(within(dialog).getByRole('button', { name: '닫기' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(images[0].closed).toBe(true);
+  expect(document.activeElement).toBe(container.querySelector('[data-adopted-fallback]'));
 
   await user.click(within(container).getByRole('button', { name: 'b.png' }));
   await screen.findByRole('dialog', { name: '사진 보기' });
   await waitFor(() => expect(images.length).toBe(2));
-  unmount();
+  rerender(<ViewerHarness items={[makeItem('2', 'b.png')]} scope={{ source: 'B', chatId: 7 }} onApi={api => { viewerApi = api; }} />);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(images[1].closed).toBe(true);
+
+  await user.click(within(container).getByRole('button', { name: 'b.png' }));
+  await screen.findByRole('dialog', { name: '사진 보기' });
+  await waitFor(() => expect(images.length).toBe(3));
+  unmount();
+  expect(images[2].closed).toBe(true);
 });

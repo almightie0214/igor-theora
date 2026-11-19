@@ -30,7 +30,9 @@
   flex: none;
 }
 .chat-photo-name.control-button {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
   min-width: 0;
   flex: 1;
   padding: 0 var(--sp-1);
@@ -114,4 +116,10 @@
 .chat-photo-full-status {
   font-size: var(--fs-sm);
   color: var(--text-sub);
+}
+@media (hover: none), (pointer: coarse) {
+  .chat-photo-name.control-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
