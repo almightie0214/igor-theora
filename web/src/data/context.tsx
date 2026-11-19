@@ -1,0 +1,57 @@
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
+import type { ConsoleEvents } from './events';
+import { homeEngine, panelRevision } from './store';
+import type { ConsoleState, ConsoleStore } from './store';
+import type { TaskRef } from './types';
+
+export const ConsoleDataContext = createContext<ConsoleStore | null>(null);
+
+/** The shell supplies one store/events pair. Tests may supply just a store. */
+export function ConsoleDataProvider({ store, events, children }: {
+  store: ConsoleStore; events?: ConsoleEvents; children: ReactNode;
+}) {
+  useEffect(() => events?.start(), [events]);
+  return <ConsoleDataContext value={store}>{children}</ConsoleDataContext>;
+}
+export function useConsoleData(): ConsoleStore {
+  const store = useContext(ConsoleDataContext);
+  if (!store) throw new Error('ConsoleDataProvider is required');
+  return store;
+}
+export function useApi() { return useConsoleData().api; }
+
+export function useDataSelector<T>(select: (state: ConsoleState) => T): T {
+  const store = useConsoleData();
+  const read = useMemo(() => store.select(select), [store, select]);
+  return useSyncExternalStore(store.subscribe, read, read);
+}
+export function useSource(project: string) { return useDataSelector(state => state.sources[project]); }
+export function useHomeEngine() { return useDataSelector(homeEngine); }
+
+/** Only act on this revision while the panel and document are visible. A base always
+ * changes it, even when equal rows were shared, to recover missed tables notices. */
+export function usePanelRevision(project: string, tables: readonly string[]) {
+  return useDataSelector(state => panelRevision(state, project, tables));
+}
+export function useTaskLog(ref: TaskRef, visible = true) {
+  const store = useConsoleData();
+  const { project, goal, task } = ref;
+  useEffect(() => visible ? store.logs.retain({ project, goal, task }) : undefined, [store, project, goal, task, visible]);
+  const read = () => store.logs.get(ref);
+  return useSyncExternalStore(store.logs.subscribe, read, read);
+}
+export function useFinishedHeads(project: string, summary = false, visible = true) {
+  const store = useConsoleData();
+  const rev = useDataSelector(state => state.sources[project]?.finished?.rev);
+  const documentVisible = useDataSelector(state => state.visible);
+  useEffect(() => {
+    if (visible && documentVisible) void store.finished.load(project, summary);
+  }, [store, project, rev, summary, visible, documentVisible]);
+  const read = () => store.finished.get(project, summary);
+  return useSyncExternalStore(store.finished.subscribe, read, read);
+}
+export function useDataErrors() {
+  const errors = useApi().errors;
+  return useSyncExternalStore(errors.subscribe, errors.getSnapshot, errors.getSnapshot);
+}
