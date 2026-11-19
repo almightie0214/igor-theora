@@ -7,12 +7,14 @@ describe('API client', () => {
   it.each([[409, 'conflict'], [400, 'invalid'], [404, 'not-found'], [500, 'server']] as const)(
     'classifies %s for reads and writes without retries', async (status, kind) => {
       const requests = new Requests(), api = new ApiClient(requests.fetch);
-      for (const send of [() => api.get('/api/task/g/t', { project: 'B' }), () => api.post('/execution', { action: 'start' }, { project: 'B' })]) {
+      for (const send of [() => api.get('/api/task/g/t', { project: 'B' }),
+        () => api.getArrayBuffer('/api/design/attachment/1', { project: 'B' }),
+        () => api.post('/execution', { action: 'start' }, { project: 'B' })]) {
         const promise = send();
         requests.calls.at(-1)!.reply({ error: 'reason', field: 'value' }, status);
         await expect(promise).rejects.toMatchObject({ kind, status, body: { error: 'reason', field: 'value' }, message: 'reason' });
       }
-      expect(requests.calls).toHaveLength(2);
+      expect(requests.calls).toHaveLength(3);
     },
   );
   it('uses explicit request sources, preserves queries, and never refreshes after a write', async () => {
@@ -57,6 +59,49 @@ describe('API client', () => {
     await expect(failed.get('/api/projects')).rejects.toMatchObject({ kind: 'server', message: 'unavailable' });
     const network = new ApiClient(async () => { throw new TypeError('offline'); });
     await expect(network.get('/api/projects')).rejects.toMatchObject({ kind: 'network' });
+  });
+});
+
+describe('binary API reads', () => {
+  it('preserves binary bytes, project path, identity and success error clearing', async () => {
+    const calls: { path: string; init: RequestInit }[] = [];
+    let failing = true;
+    const bytes = new Uint8Array([0, 255, 128, 1]);
+    const api = new ApiClient(async (path, init) => {
+      calls.push({ path, init });
+      return failing ? new Response('missing', { status: 404 }) : new Response(bytes);
+    });
+    const read = () => api.getArrayBuffer('/api/design/attachment/9', { project: 'A & B' });
+    const error = await read().catch(error => error as ApiError);
+    expect(error).toBeInstanceOf(ApiError);
+    if (!(error instanceof ApiError)) throw new Error('expected ApiError');
+    expect(error.request.path).toBe('/api/design/attachment/9?project=A+%26+B');
+    expect(error.kind).toBe('not-found');
+    expect(error.message).toBe('missing');
+    api.errors.report(error);
+    expect(api.errors.getSnapshot().area?.error).toBe(error);
+    failing = false;
+    expect(new Uint8Array(await read())).toEqual(bytes);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].init.cache).toBe('no-store');
+    expect(calls[1].path).toBe(error.request.path);
+    expect(api.errors.getSnapshot().area).toBeNull();
+  });
+  it.each(['signal', 'address'] as const)('cancels binary body reads via %s even if the body ignores abort', async mode => {
+    const body = deferred<ArrayBuffer>(), entered = deferred<void>();
+    let signal: AbortSignal | null | undefined;
+    const api = new ApiClient(async (_, init) => {
+      signal = init.signal;
+      return { ok: true, arrayBuffer: () => { entered.resolve(); return body.promise; } } as Response;
+    });
+    const controller = new AbortController();
+    const read = api.getArrayBuffer('/api/design/attachment/9', { signal: controller.signal });
+    const cancelled = expect(read).rejects.toMatchObject({ kind: 'cancelled', request: { path: '/api/design/attachment/9' } });
+    await entered.promise;
+    if (mode === 'signal') controller.abort(); else api.setAddress('/elsewhere');
+    await cancelled;
+    expect(signal?.aborted).toBe(true);
+    body.resolve(new ArrayBuffer(2));
   });
 });
 
