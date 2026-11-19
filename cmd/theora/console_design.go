@@ -252,6 +252,7 @@ func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProj
 	for _, chat := range chats {
 		row := designChatRow(chat)
 		row["preview"], row["preview_mine"] = designListPreview(chat.Preview), chat.PreviewMine
+		row["has_draft"], row["asks"] = chat.HasDraft, chat.Asks
 		consoleGoalRoomFields(row, chat)
 		rows = append(rows, row)
 	}

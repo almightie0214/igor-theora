@@ -33,8 +33,17 @@ type AssistantAsk struct {
 	Reason  string    `json:"reason"`
 }
 
-const assistantActiveSQL = `SELECT EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id WHERE r.id=? AND r.stage='design' AND r.status='running' AND t.answer IS NULL AND t.error='')`
-const assistantAsksSQL = `SELECT e.run_id,json_extract(e.payload,'$.assistant_ask') FROM events e WHERE e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'`
+const assistantActiveCondition = `r.stage='design' AND r.status='running' AND t.answer IS NULL AND t.error=''`
+const assistantActiveSQL = `SELECT EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id WHERE r.id=? AND ` + assistantActiveCondition + `)`
+const assistantAskCondition = `e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'`
+const assistantAsksSQL = `SELECT e.run_id,json_extract(e.payload,'$.assistant_ask') FROM events e WHERE ` + assistantAskCondition
+
+// Membership, not a turn join, counts each run's requests once even when turns share it.
+const assistantChatAsksSQL = `(SELECT count(*) FROM events e WHERE ` + assistantAskCondition + `
+ AND e.run_id IN (SELECT t.run_id FROM design_turns t JOIN runs r ON r.id=t.run_id WHERE t.chat_id=c.id AND ` + assistantActiveCondition + `)
+ AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload)
+ AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')
+ AND json_extract(d.payload,'$.assistant_decision.decision') IN ('allow','deny','closed')))`
 
 func (s *Store) AssistantRunActive(ctx context.Context, runID int64) (bool, error) {
 	var active bool
