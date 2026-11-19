@@ -1,4 +1,4 @@
-import { Children, isValidElement, useLayoutEffect, useRef } from 'react';
+import { Children, isValidElement, useRef } from 'react';
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { Table, TableHeader, TableBody, Column, Row, Cell, ColumnResizer, ResizableTableContainer } from 'react-aria-components';
 import type { Key, SortDescriptor } from 'react-aria-components';
@@ -9,7 +9,8 @@ import { markdownInline } from './markdown-inline';
 import type { MarkdownContext } from './markdown-place';
 import { useMarkdownTable } from './markdown-memory';
 import { MarkdownContinuity } from './MarkdownContinuity';
-import { useMarkdownIdentities } from './markdown-identity';
+import { markdownColumnIds, useMarkdownIdentities } from './markdown-identity';
+import { useMarkdownScroll } from './markdown-scroll';
 import { markdownIdentityOf, StableMarkdownContent } from './markdown-nodes';
 
 function summary(nodes: ReactNode): { text: string; link: boolean } {
@@ -42,13 +43,14 @@ function HeaderLabel({ nodes, text, link, sort, direction }: {
 export function MarkdownTable({ head, rows, context, identityKey }: {
   head: string[]; rows: string[][]; context: MarkdownContext; identityKey: string;
 }) {
-  const key = JSON.stringify(head), { value, set, memory } = useMarkdownTable(key);
+  const configuration = JSON.stringify(head);
+  const key = JSON.stringify([identityKey, configuration]), { value, set, memory } = useMarkdownTable(key, configuration);
   const box = useRef<HTMLDivElement>(null), transaction = useRef<{ widths: Map<Key, ColumnSize>; cancelled: boolean } | null>(null);
   const scrollKey = JSON.stringify([context.project, context.scope, identityKey]);
-  useLayoutEffect(() => { if (box.current) box.current.scrollLeft = memory.scrolls.get(scrollKey) ?? 0; }, [memory, scrollKey]);
+  const rememberScroll = useMarkdownScroll(box, memory.scrolls, scrollKey);
   const headers = head.map(raw => { const nodes = markdownInline(raw, context); return { nodes, ...summary(nodes) }; });
-  const columnKeys = useMarkdownIdentities(headers.map(column => markdownIdentityOf(column.nodes)), identityKey);
-  const columns = headers.map((column, index) => ({ ...column, id: 'column-' + columnKeys[index].id }));
+  const columnKeys = markdownColumnIds(head);
+  const columns = headers.map((column, index) => ({ ...column, id: columnKeys[index] }));
   const content = rows.map(row => head.map((_, column) => markdownInline(row[column] ?? '', context)));
   const rowKeys = useMarkdownIdentities(content.map(markdownIdentityOf), identityKey);
   const body = content.map((cells, order) => ({ id: 'row-' + rowKeys[order].id, order, cells, text: cells.map(cell => summary(cell).text) }));
@@ -68,7 +70,7 @@ export function MarkdownTable({ head, rows, context, identityKey }: {
   return <MarkdownContinuity key={memory.project}><ResizableTableContainer ref={box} className="surface-markdown-table"
     render={props => <div {...props} role="region" aria-label={t('{0} 표 가로 스크롤', 'Markdown')} tabIndex={0}
       onKeyDownCapture={event => { if (event.key === 'Escape') cancel(); }} onPointerCancelCapture={cancel} />}
-    onScroll={event => { memory.scrolls.set(scrollKey, event.currentTarget.scrollLeft); }}
+    onScroll={rememberScroll}
     onResizeStart={initial => { transaction.current = { widths: new Map(initial), cancelled: false }; }}
     onResize={next => resize(next)} onResizeEnd={next => resize(next, true)}>
     <Table aria-label="Markdown" sortDescriptor={sort} selectionMode="none" keyboardNavigationBehavior="tab">

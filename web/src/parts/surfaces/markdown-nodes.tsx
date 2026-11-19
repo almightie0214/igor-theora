@@ -22,7 +22,8 @@ function prepare(node: ReactNode): Prepared {
 function paint(prepared: Prepared, identity: MarkdownIdentity, scope: string): ReactNode {
   const element = prepared.node;
   if (!isValidElement<Record<string, unknown>>(element)) return element;
-  const props = { key: identity.id, ...('identityKey' in element.props ? { identityKey: scope + ':' + identity.id } : {}) };
+  const key = scope + ':' + identity.id;
+  const props = { key, ...('identityKey' in element.props ? { identityKey: key } : {}) };
   const children = prepared.children.map((child, index) => paint(child, identity.children[index], scope));
   return 'children' in element.props ? cloneElement(element, props, ...children) : cloneElement(element, props);
 }

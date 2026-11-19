@@ -8,6 +8,17 @@ export type MarkdownIdentity = Omit<MarkdownIdentityInput, 'children'> & {
 };
 export type MarkdownIdentitySnapshot = { scope: string; serial: number; nodes: readonly MarkdownIdentity[] };
 
+/** Markdown has no field ids: raw headers (plus equal-name occurrence) define its schema.
+ * These ids are reproducible on every mount and do not depend on render history. */
+export function markdownColumnIds(head: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  return head.map(label => {
+    const occurrence = counts.get(label) ?? 0;
+    counts.set(label, occurrence + 1);
+    return 'column-' + encodeURIComponent(JSON.stringify([label, occurrence]));
+  });
+}
+
 function overlap(left: MarkdownIdentityInput, right: MarkdownIdentityInput) {
   const hints = new Set(left.hints);
   return right.hints.reduce((score, hint) => score + Number(hints.has(hint)), 0);
@@ -56,7 +67,9 @@ export function useMarkdownIdentities(inputs: readonly MarkdownIdentityInput[], 
   const [snapshot, setSnapshot] = useState(() => documents?.get(scope) ?? update({ scope, serial: 0, nodes: [] }, inputs, scope));
   useLayoutEffect(() => { documents?.set(scope, snapshot); }, [documents, scope, snapshot]);
   if (snapshot.scope !== scope || !same(snapshot.nodes, inputs)) {
-    const next = update(snapshot, inputs, scope);
+    const previous = snapshot.scope === scope ? snapshot
+      : documents?.get(scope) ?? { scope, serial: 0, nodes: [] };
+    const next = update(previous, inputs, scope);
     setSnapshot(next);
     return next.nodes;
   }
