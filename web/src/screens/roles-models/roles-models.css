@@ -1,0 +1,46 @@
+:root, [data-theme] { --p-model-check-fill: var(--accent-fill); --p-model-check-text: var(--on-accent); --p-model-check-line: var(--line-strong); }
+.roles-models { min-width: 0; }
+.roles-models .table-scroll { max-height: 60dvh; }
+.role-entry, .model-capability, .model-name, .models-tools { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.models-tools { overflow-x: auto; margin-block: var(--sp-2); }
+.models-tools > * { flex-shrink: 0; }
+.models-tools .control-field { width: 240px; }
+.role-model-select { min-width: 0; flex: 1; }
+.role-model-trigger, .role-read { border: 0; background: none; color: inherit; font: inherit; text-align: left; border-radius: var(--r-sm); min-width: 0; padding: var(--sp-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.role-model-trigger { width: 100%; font-weight: 500; }
+.role-model-trigger:hover, .role-read:hover { background: var(--bg-hover); }
+.role-read[aria-expanded=true] { white-space: normal; overflow-wrap: anywhere; }
+.role-model-trigger[data-focus-visible], .role-read[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.role-provider-head { position: sticky; top: 0; background: var(--bg-sub); padding: var(--sp-1) var(--sp-2); color: var(--text-sub); font-size: var(--fs-sm); font-weight: 600; }
+.role-order { touch-action: none; cursor: grab; }
+.role-order[data-disabled] { cursor: default; }
+.role-entry[data-save-failed] .role-model-trigger { outline: 1px solid var(--p-settings-error-text); }
+.role-entry .settings-error { white-space: normal; }
+.roles-models .table-row:has(.role-entry[data-save-failed]) { height: auto; }
+.roles-models .table-group-actions { min-width: 0; }
+.roles-models .table-group-actions .settings-saving { position: static; }
+.roles-models .table-group-actions .role-read { max-width: 240px; color: var(--muted); font-size: var(--fs-sm); }
+.roles-models .chat-effort { min-width: 120px; max-width: 240px; }
+.roles-models .chat-effort .control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.roles-models .chat-effort-description { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.role-effort { display: flex; align-items: center; gap: var(--sp-1); }
+.role-effort .control-slider { margin-block: 0; }
+.model-name > small { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
+.model-checkbox { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 28px; color: var(--text); }
+.model-checkbox-mark { display: inline-flex; width: 16px; height: 16px; border: 1px solid var(--p-model-check-line); border-radius: var(--r-sm); }
+.model-checkbox-mark svg { visibility: hidden; }
+.model-checkbox[data-selected] .model-checkbox-mark { background: var(--p-model-check-fill); color: var(--p-model-check-text); border-color: var(--p-model-check-fill); }
+.model-checkbox[data-selected] svg { visibility: visible; }
+.model-checkbox[data-disabled] { opacity: .5; }
+.model-checkbox[data-focus-visible] { outline: 2px solid var(--accent-ring); }
+.model-edit-fields { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 240px; }
+.model-efforts { display: flex; flex-wrap: wrap; gap: var(--sp-2); border: 0; padding: 0; margin: 0; }
+.model-edit-fields .models-tools { flex-wrap: wrap; }
+@media (width < 689px) {
+  .model-efforts { flex-wrap: nowrap; overflow-x: auto; }
+  .model-efforts .model-checkbox { flex: none; }
+}
+@media (hover: none), (pointer: coarse) {
+  .role-model-trigger, .role-read, .model-checkbox { min-height: 44px; }
+  .role-order { min-height: 44px; min-width: 44px; }
+}

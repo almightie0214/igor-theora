@@ -1,0 +1,44 @@
+import { expect, it } from 'vitest';
+import { entry, fixture, initial } from './test-helpers';
+import { saveRole } from './saves';
+
+it('links an older same-role acceptance to a newer draft without dropping entries or making extra reads', async () => {
+  const f = await fixture(), c = f.controller, held = f.deferred<Response>();
+  f.state.post = held.promise; saveRole(c, 'implementer', [entry('first')]);
+  const flushing = c.flush(); await f.started.promise;
+  saveRole(c, 'implementer', [entry('second')]); f.state.post = null;
+  f.state.data = { ...f.state.data, revision: 'r1', roles: { ...f.state.data.roles, implementer: [entry('first')] } };
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', roles: f.state.data.roles, snapshot_revision: 'r1' }));
+  await flushing; await c.flush();
+  expect(f.posts().map(call => [call.body.before, call.body.entries])).toEqual([[[entry()], [entry('first')]], [[entry('first')], [entry('second')]]]);
+  expect(c.getSnapshot().saves.size).toBe(0); expect(f.calls.filter(call => call.method === 'GET')).toHaveLength(1);
+});
+it.each(['linked', 'snapshot-mismatch', 'external-before-write'])('preserves inherited child drafts with %s snapshot boundaries', async mode => {
+  const data = initial(); data.roles = { ...data.roles, retro: [entry('retired')] }; data.roles_inherited = { retro: 'reviewer' };
+  const f = await fixture(data), c = f.controller, held = f.deferred<Response>();
+  f.state.post = held.promise; saveRole(c, 'reviewer', [entry('parent-new')]);
+  const flushing = c.flush(); await f.started.promise;
+  saveRole(c, 'retro', [entry('child-own', 'max')]);
+  const child = c.getSnapshot().saves.get('role:retro')!;
+  // Keep dispatch paused after the acceptance so the pending CAS is directly observable.
+  c.setPaused(true);
+  held.resolve(Response.json({ previous_revision: mode === 'external-before-write' ? 'external' : 'r0', revision: 'r1',
+    snapshot_revision: mode === 'snapshot-mismatch' ? 'r2' : 'r1', roles: { ...data.roles, reviewer: [entry('parent-new')], retro: [entry('parent-new')] } }));
+  await flushing;
+  expect(child.payload.entries).toEqual([entry('child-own', 'max')]);
+  expect(child.payload.before).toEqual([entry(mode === 'linked' ? 'parent-new' : 'retired')]);
+  c.clear('role:retro');
+});
+it('does not write unfinished required rows and retains failed input for retry and CAS conflict recovery', async () => {
+  const f = await fixture(), c = f.controller;
+  saveRole(c, 'reviewer', [entry('')]); await c.flush(); expect(f.posts()).toHaveLength(0);
+  f.state.status = 400; saveRole(c, 'reviewer', [entry('new')]); await c.flush();
+  expect(c.getSnapshot().saves.get('role:reviewer')?.phase).toBe('error');
+  expect((c.getSnapshot().data?.roles as typeof f.state.data.roles)?.reviewer[0].model).toBe('new');
+  f.state.status = 200; c.retry('role:reviewer'); await c.flush();
+  expect(c.getSnapshot().saves.has('role:reviewer')).toBe(false);
+  f.state.data.roles = { ...f.state.data.roles, reviewer: [entry('external')] };
+  saveRole(c, 'reviewer', [entry('conflicting')]); await c.flush();
+  expect(c.getSnapshot().conflict).toBe(1);
+  expect((c.getSnapshot().data?.roles as typeof f.state.data.roles)?.reviewer[0].model).toBe('external');
+});

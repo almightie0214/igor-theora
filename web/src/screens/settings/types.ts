@@ -31,6 +31,7 @@ export type SaveSpec = {
   payload: Record<string, unknown>;
   revision?: boolean;
   apply?: (data: SettingsData, payload: Record<string, unknown>) => SettingsData;
+  onAccepted?: (result: Record<string, unknown>) => void;
   onSuccess?: (result: Record<string, unknown>) => void;
   confirm?: () => Promise<boolean>;
 };
