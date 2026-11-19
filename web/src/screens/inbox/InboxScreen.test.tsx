@@ -85,12 +85,16 @@ it.each(['revise', 'write'])('posts draft %s and registration once with source i
 it('retains setup across failed home observations, never dismisses it, and wakes without refresh or installing', async () => {
   const f = fixture([{ key: 'auth', kind: 'auth_paused', title: 'Login' }]);
   await screen.findByRole('link', { name: /계정 Login/ });
+  expect(screen.getByRole('img', { name: '받은편지함 · 1' })).toBeTruthy();
   f.update('A', { engine: { setup_needed: ['implementer', 'reviewer'], projects: [{ name: '<project>', hosting_reason: 'gh_login' }, { name: 'Not missing', hosting_reason: 'no_upstream' }] }, providers: [] });
   const setup = screen.getByRole('region', { name: '처음 설정' });
+  expect(screen.getByRole('img', { name: '받은편지함 · 2' })).toBeTruthy();
   expect(within(setup).getByRole('link', { name: '프로바이더 계정 추가' }).getAttribute('href')).toBe('/settings/accounts');
   expect(within(setup).getByRole('link', { name: '역할별 모델 고르기 (구현자 · 검토자)' }).getAttribute('href')).toBe('/settings/roles');
   expect(setup.textContent).toContain('<project>'); expect(setup.textContent).not.toContain('Not missing'); expect(setup.querySelector('project')).toBeNull();
   await f.user.click(screen.getByRole('button', { name: '모두 읽음' })); expect(setup.isConnected).toBe(true);
+  expect(screen.getByRole('img', { name: '받은편지함 · 1' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '모두 읽음' })).toBeNull();
   expect(screen.queryByText('볼 것이 없습니다')).toBeNull();
   await f.user.click(within(setup).getByRole('button', { name: '다시 확인' }));
   expect(body(f.call('/engine/wake'))).toEqual({});
@@ -100,7 +104,13 @@ it('retains setup across failed home observations, never dismisses it, and wakes
   f.update('B', { engine: { setup_needed: [] } }); expect(screen.getByRole('region', { name: '처음 설정' })).toBeTruthy();
   f.update('A', { engine: { setup_needed: [] }, providers: [{ connected: true }] });
   expect(screen.queryByRole('region', { name: '처음 설정' })).toBeNull();
+  expect(screen.queryByRole('img', { name: /^받은편지함 ·/ })).toBeNull();
   expect(screen.getByText('볼 것이 없습니다')).toBeTruthy();
+  f.update('A', { engine: { setup_needed: ['reviewer'] } });
+  expect(screen.getByRole('img', { name: '받은편지함 · 1' })).toBeTruthy();
+  expect(screen.queryByText('볼 것이 없습니다')).toBeNull();
+  f.update('A', { engine: { setup_needed: [] } });
+  expect(screen.queryByRole('img', { name: /^받은편지함 ·/ })).toBeNull();
 });
 it('uses fresh readable-source setup only until a home observation has been seen', async () => {
   const f = fixture([], [], { engine: { error: 'not yet readable' } });
@@ -113,15 +123,23 @@ it('uses fresh readable-source setup only until a home observation has been seen
   expect(screen.queryByRole('region', { name: '처음 설정' })).toBeNull();
 });
 it('excludes unreadable sources and lets static notices expand with keyboard without changing Task state', async () => {
-  const f = fixture([{ kind: 'engine_stopped', key: 'stopped', title: '🛑 Stopped <engine>', text: 'reason\nexit code\nthird omitted' }], [question]);
+  const text = '이유: exit\n마지막 exit code: 1\nrestarts: 3\n멈춘 시각: 2026-11-19T17:00:00Z\n콘솔에서 다시 시작';
+  const notice: Notice = { kind: 'engine_stopped', key: 'stopped', title: '🛑 Stopped <engine>', text };
+  const f = fixture([notice], [question]);
+  const fullBody = () => screen.queryByText(text, { normalizer: value => value });
   await screen.findByRole('link', { name: /Beta 질문/ });
   const stopped = screen.getByRole('button', { name: /Alpha 엔진 정지 Stopped <engine>/ });
+  expect(fullBody()).toBeNull();
   stopped.focus(); await f.user.keyboard('{Enter}'); expect(stopped.getAttribute('aria-expanded')).toBe('true');
-  f.update('A', { counts: { running: 2 } }); expect(stopped.getAttribute('aria-expanded')).toBe('true'); expect(document.activeElement).toBe(stopped);
+  expect(fullBody()?.textContent).toBe(text);
+  f.rows('A', [{ ...notice, at: '2026-11-19T17:00:00Z' }]);
+  expect(stopped.getAttribute('aria-expanded')).toBe('true'); expect(document.activeElement).toBe(stopped);
+  expect(fullBody()?.textContent).toBe(text);
   Object.assign(f.projects[1], { error: 'database unreadable' });
   act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
   await waitFor(() => expect(screen.queryByRole('link', { name: /Beta 질문/ })).toBeNull());
-  expect(f.container.textContent).not.toContain('third omitted');
+  expect(fullBody()?.textContent).toBe(text);
   await f.user.keyboard(' '); expect(stopped.getAttribute('aria-expanded')).toBe('false');
+  expect(fullBody()).toBeNull();
   expect(f.requests.calls).toHaveLength(0);
 });

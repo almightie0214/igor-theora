@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
 import type { EngineState } from '../../data';
@@ -22,10 +21,14 @@ function useSetup() {
   const providers = sources[current]?.providers as readonly { connected?: boolean }[] | undefined;
   return { engine, missingAccounts: Array.isArray(providers) && !providers.some(provider => provider.connected) };
 }
-export function SetupNotice({ children }: { children?: ReactNode }) {
-  const api = useApi(), { engine, missingAccounts } = useSetup();
+export function useSetupNotice() {
+  const { engine, missingAccounts } = useSetup();
   const roles = roleOrder.filter(role => (engine?.setup_needed as string[] | undefined)?.includes(role));
   const hosting = ((engine?.projects ?? []) as readonly Hosting[]).filter(project => ['gh_missing', 'gh_login'].includes(project.hosting_reason || ''));
+  return { roles, hosting, missingAccounts, needed: missingAccounts || roles.length > 0 || hosting.length > 0 };
+}
+export function SetupNotice({ setup }: { setup: ReturnType<typeof useSetupNotice> }) {
+  const api = useApi(), { roles, hosting, missingAccounts, needed } = setup;
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), pending = useRef(false);
   const wake = async () => {
     if (pending.current) return;
@@ -34,7 +37,7 @@ export function SetupNotice({ children }: { children?: ReactNode }) {
     catch (failure) { setError(String((failure as Error).message)); }
     finally { pending.current = false; setBusy(false); }
   };
-  if (!missingAccounts && !roles.length && !hosting.length) return children;
+  if (!needed) return null;
   return <section className="inbox-setup" aria-label={t('처음 설정')}><h2>{t('처음 설정')}</h2><ol>
     {missingAccounts && <li><a href="/settings/accounts">{t('프로바이더 계정 추가')}</a></li>}
     {roles.length > 0 && <li><a href="/settings/roles">{t('역할별 모델 고르기 ({0})', roles.map(roleName).join(' · '))}</a></li>}

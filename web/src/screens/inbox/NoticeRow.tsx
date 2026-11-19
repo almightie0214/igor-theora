@@ -12,10 +12,10 @@ type Props = {
   onDismiss: (row: InboxRow) => void; onRetro: (row: InboxRow) => void; onAction: (row: InboxRow) => void;
 };
 export const NoticeRow = memo(function NoticeRow({ row, now, busy, buttons, onDismiss, onRetro, onAction }: Props) {
-  const [expanded, setExpanded] = useState(false), path = noticePath(row), body = noticeBody(row);
+  const [expanded, setExpanded] = useState(false), path = noticePath(row), { full, preview } = noticeBody(row);
   const external = path?.startsWith('http');
   const text = <><span className="inbox-project">{row.projectName}</span><span className="inbox-kind">{noticeKind(row)}</span>
-    <strong>{row.label}</strong>{body && <span className="inbox-preview">{body}</span>}</>;
+    <strong>{row.label}</strong>{preview && <span className="inbox-preview">{preview}</span>}</>;
   const action = row.kind === 'design_ready' ? t('등록') : row.ask === 'revise' ? t('수정') : t('작성');
   return <li className="inbox-notice">
     <div className="inbox-line">
@@ -26,6 +26,6 @@ export const NoticeRow = memo(function NoticeRow({ row, now, busy, buttons, onDi
       {['design_ready', 'design_ask'].includes(row.kind) && <SmallLabelButton isDisabled={busy} onPress={() => onAction(row)}>{action}</SmallLabelButton>}
       <IconButton icon="x" size="small" label={dismissLabel(row)} ref={node => { if (node) buttons.current.set(row.identity, node); else buttons.current.delete(row.identity); }} onPress={() => onDismiss(row)} />
     </div>
-    {expanded && <div className="inbox-expanded">{row.label}{body && <p>{body}</p>}</div>}
+    {expanded && <div className="inbox-expanded">{row.label}{full && <p>{full}</p>}</div>}
   </li>;
 });

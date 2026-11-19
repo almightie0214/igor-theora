@@ -38,8 +38,9 @@ export function noticeKind(notice: Notice) {
   return kindNames[notice.kind] ? t(kindNames[notice.kind]) : notice.kind;
 }
 export function noticeBody(notice: Notice) {
-  if (notice.kind === 'human_question') return notice.chat ? '' : [notice.text, notice.instruction, notice.reason].filter(Boolean).join('\n');
-  return (notice.text || '').split('\n').slice(0, 2).join('\n');
+  const full = notice.kind === 'human_question'
+    ? notice.chat ? '' : [notice.text, notice.instruction, notice.reason].filter(Boolean).join('\n') : notice.text || '';
+  return { full, preview: notice.kind === 'human_question' ? full : full.split('\n').slice(0, 2).join('\n') };
 }
 export function noticePath(row: InboxRow): string | undefined {
   const query = new URLSearchParams({ source: row.project });
