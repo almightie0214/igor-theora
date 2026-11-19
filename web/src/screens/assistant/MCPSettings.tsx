@@ -10,7 +10,7 @@ import { Section } from '../settings/fields';
 import { useMCP } from './useMCP';
 import type { MCPServer } from './types';
 
-type MCPForm = { name: string; command: string; url: string; token: string; tools: string; pat: string };
+type MCPForm = { name: string; command: string; url: string; token: string; tools: string };
 function ServerName({ server }: { server: MCPServer }) {
   const [open, setOpen] = useState(false);
   return <AriaButton className="settings-read" aria-expanded={open} onPress={() => setOpen(!open)}>{server.name}<small>{server.kind === 'url' ? server.url : server.command?.join(' ')}</small></AriaButton>;
@@ -25,7 +25,8 @@ function addedServer(body: Record<string, string>): MCPServer {
 }
 export function MCPSettings() {
   const { controller } = useSettings(), mcp = useMCP(), pending = useRef(false);
-  const form = useSettingsForm<MCPForm>('mcp-form', { name: '', command: '', url: '', token: '', tools: '', pat: '' });
+  const form = useSettingsForm<MCPForm>('mcp-form', { name: '', command: '', url: '', token: '', tools: '' });
+  const github = useSettingsForm('mcp-github', '');
   const value = form.value, [writing, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(false);
   const busy = writing || mcp.loading;
   const change = (patch: Partial<MCPForm>) => form.change({ ...value, ...patch });
@@ -35,7 +36,8 @@ export function MCPSettings() {
     try {
       await controller.track(controller.api.post(`/mcp/${op}`, body));
       mcp.update(rows => op === 'delete' ? rows.filter(server => server.name !== body.name) : [...rows, addedServer(body)]);
-      if (op === 'add') controller.clearForm('mcp-form', form.generation);
+      if (op === 'add' && !body.preset) controller.clearForm('mcp-form', form.generation);
+      if (op === 'add' && body.preset === 'github') controller.clearForm('mcp-github', github.generation);
       setNotice(true);
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); throw failure; }
     finally { pending.current = false; setBusy(false); }
@@ -57,8 +59,8 @@ export function MCPSettings() {
       items={mcp.servers.map(server => ({ id: server.name, value: server, textValue: server.name }))} emptyState={mcp.loading ? t('불러오는 중…') : mcp.error ? t('조회 실패') : t('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.')} />
     <div className="assistant-presets"><SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'fetch' })}>{t('웹 페이지 읽기')}</SmallLabelButton>
       <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'search' })}>{t('웹 검색')}</SmallLabelButton>
-      <TextInput label="GitHub PAT" type="password" autoComplete="off" value={value.pat} isDisabled={busy} onChange={pat => change({ pat })} />
-      <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: value.pat })}>GitHub</SmallLabelButton></div>
+      <TextInput label="GitHub PAT" type="password" autoComplete="off" value={github.value} isDisabled={busy} onChange={github.change} />
+      <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: github.value })}>GitHub</SmallLabelButton></div>
     <details><summary>{t('직접 추가')}</summary>
       <TextInput label={t('이름')} maxLength={16} value={value.name} isDisabled={busy} onChange={name => change({ name })} />
       <TextInput label={t('명령 (공백으로 구분)')} value={value.command} isDisabled={busy} onChange={command => change({ command })} />

@@ -9,6 +9,7 @@ import { language } from '../settings/test-helpers';
 import type { SettingsData } from '../settings/types';
 import sections from './settings';
 import { emptyProfile } from './types';
+import type { AssistantProfile } from './types';
 import type { ReactNode } from 'react';
 
 export function mountTurn(children: ReactNode, fetcher: Fetch) {
@@ -17,9 +18,9 @@ export function mountTurn(children: ReactNode, fetcher: Fetch) {
   const view = render(<ConsoleDataProvider store={store}>{children}</ConsoleDataProvider>);
   return { store, ...view, update: (next: ReactNode) => view.rerender(<ConsoleDataProvider store={store}>{next}</ConsoleDataProvider>) };
 }
-export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 'url', tools: ['create__issue'], state: 'connected', tool_count: 1 }]) {
+export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 'url', tools: ['create__issue'], state: 'connected', tool_count: 1 }], assistant: AssistantProfile = emptyProfile) {
   language(); window.history.replaceState({}, '', `/settings/${tab}`);
-  const state = { data: { revision: 'r0', assistant: structuredClone(emptyProfile) } as SettingsData,
+  const state = { data: { revision: 'r0', assistant: structuredClone(assistant) } as SettingsData,
     post: null as Promise<Response> | null, mcpRead: null as Promise<Response> | null, status: 200, mcpStatus: 200 };
   const calls: { path: string; method: string; body: Record<string, unknown> | Blob }[] = [];
   const api = new ApiClient(async (path, init) => {

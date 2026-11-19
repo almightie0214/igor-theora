@@ -4,16 +4,16 @@ import { IconButton, SmallLabelButton, StepSlider, TextInput } from '../../parts
 import { Callout, SelectionList } from '../../parts/surfaces';
 import { useSettings, useSettingsForm } from '../settings/contract';
 import { SaveState, Section } from '../settings/fields';
-import { emptyProfile } from './types';
-import type { AssistantProfile } from './types';
+import { normalizeProfile } from './types';
+import type { AssistantProfile, NormalizedAssistantProfile } from './types';
 import { AvatarSettings } from './AvatarSettings';
 import { RuleSettings } from './RuleSettings';
 import './assistant.css';
 
-type ProfileForm = Pick<AssistantProfile, 'name' | 'mode' | 'folders' | 'detect_threshold'> & { folder: string };
+type ProfileForm = Pick<NormalizedAssistantProfile, 'name' | 'mode' | 'folders' | 'detect_threshold'> & { folder: string };
 export function ProfileSettings() {
   const { controller, snapshot } = useSettings();
-  const profile = snapshot.data?.assistant as AssistantProfile | undefined ?? emptyProfile;
+  const profile = normalizeProfile(snapshot.data?.assistant as AssistantProfile | undefined);
   const form = useSettingsForm<ProfileForm>('assistant-profile', { name: profile.name, mode: profile.mode, folders: profile.folders, detect_threshold: profile.detect_threshold, folder: '' });
   const value = form.value, busy = snapshot.saves.get('assistant-profile')?.phase === 'saving';
   const [warnings, setWarnings] = useState('');
@@ -24,7 +24,7 @@ export function ProfileSettings() {
   const save = () => {
     const payload = { name: value.name, mode: value.mode, folders: value.folders, detect_threshold: value.detect_threshold };
     controller.schedule('assistant-profile', { path: '/settings/assistant', payload, revision: true,
-      apply: (data, sent) => ({ ...data, assistant: { ...data.assistant as AssistantProfile, ...sent, name: String(sent.name).trim() } }),
+      apply: data => ({ ...data, assistant: { ...normalizeProfile(data.assistant as AssistantProfile | undefined), ...payload, name: payload.name.trim() } }),
       onSuccess: result => {
         controller.clearForm('assistant-profile', form.generation);
         setWarnings((result.warnings as { folder: string; operation: string; error: string }[] ?? []).map(w => `${w.folder} (${w.operation}): ${w.error}`).join('\n'));
@@ -56,6 +56,6 @@ export function ProfileSettings() {
         <SmallLabelButton isBusy={busy} onPress={save}>{t('저장')}</SmallLabelButton></div>
       <SaveState id="assistant-profile" />{warnings && <Callout kind="warning">{warnings}</Callout>}
     </Section>
-    <RuleSettings profile={controller.savedData()?.assistant as AssistantProfile ?? emptyProfile} />
+    <RuleSettings profile={normalizeProfile(controller.savedData()?.assistant as AssistantProfile | undefined)} />
   </>;
 }

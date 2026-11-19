@@ -18,7 +18,7 @@ function ReadTarget({ rule }: { rule: AssistantRule }) {
 }
 export function RuleSettings({ profile }: { profile: AssistantProfile }) {
   const { controller, snapshot } = useSettings(), mcp = useMCP();
-  const form = useSettingsForm<RuleForm>('assistant-rule-form', { kind: 'run', command: '', server: '', tool: '', outside: false, action: 'allow' });
+  const form = useSettingsForm<RuleForm>('assistant-rule', { kind: 'run', command: '', server: '', tool: '', outside: false, action: 'allow' });
   const value = form.value, [error, setError] = useState('');
   const busy = snapshot.saves.get('assistant-rule')?.phase === 'saving';
   const change = (patch: Partial<RuleForm>) => { setError(''); form.change({ ...value, ...patch }); };
@@ -31,7 +31,7 @@ export function RuleSettings({ profile }: { profile: AssistantProfile }) {
         const next = op === 'delete' ? rules.filter(row => !same(row)) : rules.some(same) ? rules : [...rules, rule];
         return { ...data, assistant: { ...current, rules: next } };
       },
-      onSuccess: () => { if (op === 'add') controller.clearForm('assistant-rule-form', form.generation); },
+      onSuccess: () => { if (op === 'add') controller.clearForm('assistant-rule', form.generation); },
     }, '', 0);
   };
   const add = () => {

@@ -31,6 +31,25 @@ it('profile form confirms all values once and preserves the draft, focus and cus
   await user.click(profileArea().getByRole('button', { name: '취소' }));
   expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('나래 <&');
 });
+it.each([undefined, null])('normalizes an omitted name and folders=%s before editing or saving', async folders => {
+  const f = mountAssistant('chat', undefined, { avatar: '', mode: 'sandbox', folders, detect_threshold: 0.8, rules: null }), user = userEvent.setup();
+  const name = await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  expect(name.value).toBe('');
+  const slider = screen.getByRole('slider', { name: '외부 글 경계' }); slider.focus(); await user.keyboard('{End}');
+  f.calls.length = 0;
+  const save = profileArea().getByRole('button', { name: '저장' }); await user.click(save);
+  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1));
+  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
+  expect(name.value).toBe('');
+  expect(f.calls.find(call => call.method === 'POST')?.body).toMatchObject({ name: '', folders: [], detect_threshold: 0.95 });
+  fireEvent.change(screen.getByRole('textbox', { name: '폴더 경로 붙여넣기 (예: D:\\문서\\메모)' }), { target: { value: 'C:/notes' } });
+  await user.click(profileArea().getByRole('button', { name: '추가' }));
+  expect((profileArea().getByRole('textbox', { name: '작업 폴더' }) as HTMLInputElement).value).toBe('C:/notes');
+  await user.click(save);
+  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(2));
+  expect(f.calls.filter(call => call.method === 'POST')[1].body).toMatchObject({ name: '', folders: ['C:/notes'], detect_threshold: 0.95 });
+  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false)); expect(name.value).toBe('');
+});
 it.each([400, 500])('profile failure %s preserves input and supports one-request retry', async status => {
   const f = await ready(), user = userEvent.setup(); f.state.status = status;
   fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'keep this' } });
@@ -65,6 +84,30 @@ it('rule add/delete links revisions without replacing other profile edits and as
   expect(f.calls[1].body).toEqual({ op: 'delete', rule, revision: 'r0x' });
   await user.click(profileArea().getByRole('button', { name: '저장' }));
   await waitFor(() => expect(f.calls).toHaveLength(3)); expect(f.calls[2].body).toMatchObject({ name: 'draft', revision: 'r0xx' });
+});
+it.each(['cancel', 'edit', 'retry'])('failed rule addition follows its form lifecycle on %s', async action => {
+  const f = await ready(), user = userEvent.setup(); f.state.status = 500;
+  const command = screen.getByRole('textbox', { name: '명령' }) as HTMLInputElement;
+  fireEvent.change(command, { target: { value: 'old-command' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'profile draft' } });
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
+  await ruleArea().findByText('save refused'); expect(ruleArea().getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  expect(f.calls).toHaveLength(1); f.state.status = 200;
+  if (action === 'retry') await user.click(ruleArea().getByRole('button', { name: '다시 시도' }));
+  else {
+    if (action === 'cancel') {
+      await user.click(ruleArea().getByRole('button', { name: '취소' }));
+      expect(command.value).toBe(''); expect(f.calls).toHaveLength(1);
+      expect(ruleArea().queryByRole('button', { name: '다시 시도' })).toBeNull();
+    }
+    fireEvent.change(command, { target: { value: 'new-command' } });
+    expect(ruleArea().queryByRole('button', { name: '다시 시도' })).toBeNull();
+    await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
+  }
+  const target = action === 'retry' ? 'old-command' : 'new-command';
+  await ruleArea().findByText(`「${target}」로 시작하는 명령`);
+  expect(f.calls).toHaveLength(2); expect(f.calls[1].body).toMatchObject({ op: 'add', rule: { target: [target] } });
+  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('profile draft');
 });
 it('MCP rules support server tools and reject incomplete targets without writing', async () => {
   const f = await ready(), user = userEvent.setup();

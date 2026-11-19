@@ -8,17 +8,25 @@ it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset:
   const f = mountAssistant('mcp', []), user = userEvent.setup();
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
   fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'secret-pat' } });
+  await user.click(screen.getByText('직접 추가'));
+  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'custom-draft' } });
+  fireEvent.change(screen.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'custom server' } });
+  fireEvent.change(screen.getByLabelText('토큰 (선택)'), { target: { value: 'custom-token' } });
   f.calls.length = 0;
   await user.click(screen.getByRole('button', { name: String(name) }));
   await screen.findByText(/다음 설계 턴부터 적용됩니다./);
   expect(f.calls).toEqual([{ path: '/mcp/add', method: 'POST', body }]);
-  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe(name === 'GitHub' ? '' : 'secret-pat');
+  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('custom-draft');
+  expect((screen.getByLabelText('명령 (공백으로 구분)') as HTMLInputElement).value).toBe('custom server');
+  expect((screen.getByLabelText('토큰 (선택)') as HTMLInputElement).value).toBe('custom-token');
 });
 it('MCP custom add preserves inputs on failure, locks all writers and confirms server deletion', async () => {
   const f = mountAssistant('mcp'), user = userEvent.setup();
   await screen.findByText('연결됨'); await user.click(screen.getByText('직접 추가'));
   const values = { '이름': 'notes', '명령 (공백으로 구분)': 'notes server', '또는 HTTPS URL': '', '토큰 (선택)': 'keep-token', '읽기 도구 (공백으로 구분)': 'read list' };
   const custom = within(screen.getByText('직접 추가').closest('details')!);
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'keep-pat' } });
   for (const [label, value] of Object.entries(values)) fireEvent.change(custom.getByLabelText(label), { target: { value } });
   f.calls.length = 0; f.state.status = 400;
   await user.click(screen.getByRole('button', { name: '추가' })); await screen.findByText('save refused');
@@ -31,6 +39,8 @@ it('MCP custom add preserves inputs on failure, locks all writers and confirms s
   await act(async () => held.resolve(Response.json({}))); f.state.post = null;
   await screen.findByText('notes');
   expect(f.calls[1].body).toEqual({ name: 'notes', command: 'notes server', url: '', token: 'keep-token', tools: 'read list' });
+  expect((custom.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('keep-pat');
   const table = within(screen.getByRole('grid', { name: 'MCP' }));
   const row = table.getAllByRole('row').find(row => row.textContent?.includes('notes'))!;
   await user.click(within(row).getByRole('button', { name: '삭제' }));
@@ -40,6 +50,18 @@ it('MCP custom add preserves inputs on failure, locks all writers and confirms s
   await user.click(dialog.getByRole('button', { name: '삭제' }));
   await waitFor(() => expect(screen.queryByText('notes')).toBeNull());
   expect(f.calls[2]).toEqual({ path: '/mcp/delete', method: 'POST', body: { name: 'notes' } });
+});
+it('cancelling a custom MCP registration does not discard a separate GitHub credential draft', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  await user.click(screen.getByText('직접 추가'));
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'pending-pat' } });
+  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'cancel-this' } });
+  f.calls.length = 0;
+  await user.click(screen.getByRole('button', { name: '취소' }));
+  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('pending-pat');
+  expect(f.calls).toHaveLength(0);
 });
 it('a read started before a successful MCP write cannot erase its acknowledged row', async () => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
