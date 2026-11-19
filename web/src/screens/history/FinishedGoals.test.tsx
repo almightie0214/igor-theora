@@ -1,7 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
-import { mount, Server } from './test-helpers';
+import { deferred } from '../../data/test-helpers';
+import { first, mount, Server } from './test-helpers';
 
 afterEach(() => { window.history.replaceState(null, '', '/'); localStorage.clear(); });
 
@@ -40,6 +41,69 @@ it('defers finished heads until expansion, reuses the rev, refreshes only change
   await user.click(within(block).getByRole('link', { name: 'T-1 · Lazy child' }));
   await screen.findByText('Detail closed/child from=done');
 }, 15_000);
+
+it.each([
+  ['ended', 'success'], ['closed', 'success'], ['ended', 'failure'], ['closed', 'failure'],
+])('keeps expanded %s Goal content and focus across a delayed rev refresh and %s', async (id, outcome) => {
+  const user = userEvent.setup(); const { server, store } = mount('/done?project=A');
+  await screen.findByText('Alpha Goal');
+  await user.click(screen.getByRole('button', { name: /끝난 Goal/ }));
+  const title = id === 'ended' ? 'AL-3 | Ended Goal' : 'AL-4 | Closed without done Tasks';
+  const toggle = await screen.findByRole('button', { name: title });
+  await user.click(toggle);
+  const child = await screen.findByRole('link', { name: 'T-1 · Lazy child' });
+  act(() => child.focus());
+  expect(document.activeElement).toBe(child);
+  const heads = deferred<Response>(), tasks = deferred<Response>();
+  server.headsGate = heads;
+  if (id === 'closed') server.tasksGate = tasks;
+  act(() => store.rows({ source: 'A', finished: { rev: 'refresh', goals: 2 } }));
+  await waitFor(() => expect(server.reads('/api/project-board')).toHaveLength(2));
+  const band = screen.getByRole('region', { name: '끝난 Goal' });
+  expect(within(band).getAllByRole('status').length).toBeGreaterThan(0);
+  expect(toggle.isConnected).toBe(true);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(child.isConnected).toBe(true);
+  expect(document.activeElement).toBe(child);
+  const updatedHeads = server.heads.map(head => head.id === id ? { ...head, title: 'Revised head' } : head);
+  const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+  await act(async () => heads.resolve(outcome === 'success' ? json({ goals: updatedHeads }) : json({ error: 'heads down' }, 500)));
+  if (outcome === 'success') await screen.findByRole('button', { name: /Revised head/ });
+  else await screen.findByText(/A: 불러오지 못함/);
+  // A closed Goal's Task read is still pending after the head has settled.
+  expect(toggle.isConnected).toBe(true);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(child.isConnected).toBe(true);
+  expect(document.activeElement).toBe(child);
+  if (id === 'closed') {
+    await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(2));
+    await act(async () => tasks.resolve(outcome === 'success'
+      ? json({ status: 'closed', tasks: [{ ...first, id: 'child', title: 'Revised child', status: 'blocked' }] })
+      : json({ error: 'tasks down' }, 500)));
+    if (outcome === 'success') await screen.findByRole('link', { name: 'T-1 · Revised child' });
+    else await screen.findByText(/tasks down/);
+    expect(child.isConnected).toBe(true);
+    expect(document.activeElement).toBe(child);
+    expect(child.textContent).toContain(outcome === 'success' ? 'Revised child' : 'Lazy child');
+  } else {
+    expect(server.reads('/api/goal-tasks/')).toHaveLength(1);
+  }
+}, 15_000);
+
+it('replaces retained heads with a successful empty response instead of reviving removed Goals', async () => {
+  const user = userEvent.setup(); const { server, store } = mount('/done?project=A');
+  await screen.findByText('Alpha Goal');
+  await user.click(screen.getByRole('button', { name: /끝난 Goal/ }));
+  const toggle = await screen.findByRole('button', { name: 'AL-3 | Ended Goal' });
+  await user.click(toggle); await screen.findByRole('link', { name: 'T-1 · Lazy child' });
+  const heads = deferred<Response>(); server.headsGate = heads;
+  act(() => store.rows({ source: 'A', finished: { rev: 'empty', goals: 2 } }));
+  await waitFor(() => expect(server.reads('/api/project-board')).toHaveLength(2));
+  expect(toggle.isConnected).toBe(true);
+  await act(async () => heads.resolve(new Response(JSON.stringify({ goals: [] }))));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'AL-3 | Ended Goal' })).toBeNull());
+  expect(screen.queryByRole('link', { name: 'T-1 · Lazy child' })).toBeNull();
+});
 
 it('shows source head and child errors, never loops on repaint, and retries explicitly on re-expand', async () => {
   const user = userEvent.setup(); const server = new Server(); server.headFailure = true;

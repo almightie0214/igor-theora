@@ -21,7 +21,8 @@ function useGoalTasks(project: string, goal: Row, open: boolean) {
   const [entry, setEntry] = useState<Entry>();
   const cache = useRef<Entry | undefined>(undefined);
   const [retry, setRetry] = useState(0);
-  const usable = entry && (entry.stamp === stamp || entry.done && goal.status === 'done' || entry.error);
+  const current = entry && (entry.stamp === stamp || entry.done && goal.status === 'done');
+  const loading = open && visible && (!entry || entry.retry !== retry || !current && !entry.error);
   useEffect(() => {
     const previous = cache.current;
     if (!open || !visible) return;
@@ -33,17 +34,17 @@ function useGoalTasks(project: string, goal: Row, open: boolean) {
       { project, signal: controller.signal }).then(data => {
         if (!controller.signal.aborted) publish({ stamp, tasks: data.tasks, done: data.status === 'done', retry });
       }, error => {
-        if (!controller.signal.aborted) publish({ stamp, tasks: [], done: false, error: String(error.message), retry });
+        if (!controller.signal.aborted) publish({ stamp, tasks: previous?.tasks ?? [], done: false, error: String(error.message), retry });
       });
     return () => controller.abort();
   }, [api, project, goal.id, goal.status, open, visible, stamp, retry]);
-  return { entry: usable ? entry : undefined, retry: () => setRetry(value => value + 1) };
+  return { entry, loading, retry: () => setRetry(value => value + 1) };
 }
 function FinishedGoal({ project, goal, address, projects, now, active }: {
   project: string; goal: Row; address: Address; projects: readonly Project[]; now: number; active: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const { entry, retry } = useGoalTasks(project, goal, open && active);
+  const { entry, loading, retry } = useGoalTasks(project, goal, open && active);
   const title = String(goal.title ?? goal.id);
   const label = goalNumber(project, goal.seq, goal.id, projects);
   return <li>
@@ -57,9 +58,9 @@ function FinishedGoal({ project, goal, address, projects, now, active }: {
       <StatusIndicator status={goal.status === 'closed' ? 'closed' : 'done'} />
     </div>
     {open && <ul className="history-finished-tasks">
-      {!entry ? <li role="status">{t('불러오는 중…')}</li> : entry.error
-        ? <li role="alert">{t('불러오지 못함 — 다시 펼치세요')} · {entry.error}</li>
-        : entry.tasks.map(task => <li key={task.id} className="history-finished-row">
+      {loading && <li role="status">{t('불러오는 중…')}</li>}
+      {entry?.error && <li role="alert">{t('불러오지 못함 — 다시 펼치세요')} · {entry.error}</li>}
+      {entry?.tasks.map(task => <li key={task.id} className="history-finished-row">
           <Link className="history-title history-clip" href={taskHref(`${goal.id}/${task.id}`, project, 'done', address.query)}>
             {task.seq ? `T-${task.seq}` : task.id} · {task.title}
           </Link>
@@ -73,10 +74,15 @@ function FinishedSource({ project, open, address, projects, now }: {
   project: string; open: boolean; address: Address; projects: readonly Project[]; now: number;
 }) {
   const heads = useFinishedHeads(project, false, open);
+  // A missing current-rev result means revalidation, not removal. Only a
+  // successful response (including []) replaces the rendered Goal identities.
+  const [previousRows, setPreviousRows] = useState(heads.rows);
+  if (heads.rows && heads.rows !== previousRows) setPreviousRows(heads.rows);
+  const rows = heads.rows ?? previousRows;
   return <>
     {heads.loading && <li role="status">{t('불러오는 중…')}</li>}
     {heads.error && <li role="alert">{project}: {t('불러오지 못함 — 다시 펼치세요')}</li>}
-    {heads.rows?.map(goal => <FinishedGoal key={goal.id} project={project} goal={goal} address={address} projects={projects} now={now} active={open} />)}
+    {rows?.map(goal => <FinishedGoal key={goal.id} project={project} goal={goal} address={address} projects={projects} now={now} active={open} />)}
   </>;
 }
 export function FinishedGoals({ address, projects, now }: { address: Address; projects: readonly Project[]; now: number }) {

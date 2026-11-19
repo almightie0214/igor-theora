@@ -30,6 +30,8 @@ export class Server {
   headFailure = false;
   taskFailure = false;
   gate?: ReturnType<typeof deferred<Response>>;
+  headsGate?: ReturnType<typeof deferred<Response>>;
+  tasksGate?: ReturnType<typeof deferred<Response>>;
   heads = [{ id: 'ended', seq: 3, title: 'Ended Goal', status: 'done', done: 1, total: 1 },
     { id: 'closed', seq: 4, title: 'Closed without done Tasks', status: 'closed', done: 0, total: 1 }];
   fetch = async (path: string): Promise<Response> => {
@@ -42,7 +44,13 @@ export class Server {
       if (this.failure) return json({ error: this.failure }, 500);
       return json({ ...this.data, view: url.searchParams.get('view'), page: Number(url.searchParams.get('page')) });
     }
-    if (url.pathname === '/api/project-board') return this.headFailure ? json({ error: 'heads down' }, 500) : json({ goals: this.heads });
+    if (url.pathname === '/api/project-board') {
+      if (this.headsGate) { const gate = this.headsGate; this.headsGate = undefined; return gate.promise; }
+      return this.headFailure ? json({ error: 'heads down' }, 500) : json({ goals: this.heads });
+    }
+    if (url.pathname.startsWith('/api/goal-tasks/') && this.tasksGate) {
+      const gate = this.tasksGate; this.tasksGate = undefined; return gate.promise;
+    }
     if (url.pathname.startsWith('/api/goal-tasks/')) return this.taskFailure ? json({ error: 'tasks down' }, 500)
       : json({ status: url.pathname.endsWith('/ended') ? 'done' : 'closed', tasks: [{ ...first, id: 'child', title: 'Lazy child', status: url.pathname.endsWith('/ended') ? 'done' : 'blocked' }] });
     return json({});
