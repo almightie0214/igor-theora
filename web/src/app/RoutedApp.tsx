@@ -12,6 +12,7 @@ import { Header } from '../header/Header';
 import { HeaderServices } from '../header/HeaderServices';
 import { PullRefresh } from '../header/PullRefresh';
 import { useWorkspaceSummary } from '../screens/workspace/summary';
+import { GestureServices } from '../screens/gestures/GestureServices';
 
 function heading(address: Address) {
   if (address.path === '/' && !address.query.has('view')) return t('로컬 콘솔');
@@ -41,7 +42,7 @@ function RouteOutlet({ address, routes }: { address: Address; routes: readonly R
 }
 
 export function RoutedApp({ routes }: { routes: readonly Route[] }) {
-  return <ShellServices><HeaderServices><RoutedShell routes={routes} /></HeaderServices></ShellServices>;
+  return <ShellServices><HeaderServices><GestureServices><RoutedShell routes={routes} /></GestureServices></HeaderServices></ShellServices>;
 }
 function RoutedShell({ routes }: { routes: readonly Route[] }) {
   const address = useAddress(), summary = useWorkspaceSummary();
