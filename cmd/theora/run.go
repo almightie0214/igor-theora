@@ -287,14 +287,15 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 		return err
 	}
 	file := project.HarnessContract
-	if sources["harness"] == "project" {
-		file = filepath.Join(project.Path, ".theora", "AGENTS.md")
-	} else if err := openHarnessFile(file); err != nil {
+	if err := openHarnessFile(file); err != nil {
 		return err
 	}
 	attrs := []any{"harness_file", file}
-	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "curator", "retro", "checker", "librarian"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "retro", "checker", "librarian"} {
 		attrs = append(attrs, name, sources[name])
+	}
+	if source := sources["project_rules"]; source != "" {
+		attrs = append(attrs, "project_rules", source)
 	}
 	logger.Info("contracts", attrs...)
 	return nil
@@ -335,7 +336,7 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, ava
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"curator", roles.Curator, &result.Curator}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}, {"librarian", roles.Librarian, &result.Librarian}} {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}, {"librarian", roles.Librarian, &result.Librarian}} {
 		if entry.role.Provider == "" {
 			continue
 		}
@@ -401,7 +402,7 @@ func engineLimits(c config.Config) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
 		SharedPaths:      l.SharedPaths,
-		MaxParallelTasks: l.MaxParallelTasks, MaxFixRounds: l.MaxFixRounds,
+		MaxParallelTasks: l.MaxParallelTasks,
 		NoProgressWindow: l.NoProgressWindow, CompactionPercent: l.CompactionPercent,
 		RunTimeout: 15 * time.Minute, HumanWait: time.Duration(l.HumanWait),
 		ProviderBackoffInitial: time.Duration(l.ProviderBackoffInitial), ProviderBackoffMax: time.Duration(l.ProviderBackoffMax),

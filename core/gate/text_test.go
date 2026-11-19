@@ -1,12 +1,270 @@
 package gate
 
 import (
+	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
 )
+
+func oneFailureItem(t *testing.T, command CommandResult) FailureItem {
+	t.Helper()
+	items := FailureItems(Report{Commands: []CommandResult{command}})
+	if len(items) != 1 || items[0].Key == "" {
+		t.Fatalf("expected one comparable failure item, got %+v", items)
+	}
+	if !reflect.DeepEqual(items[0].Argv, command.Argv) {
+		t.Fatalf("failure argv = %q, want %q", items[0].Argv, command.Argv)
+	}
+	return items[0]
+}
+
+func checkGoFailureItems(t *testing.T) {
+	command := CommandResult{Argv: []string{"go", "test", "./..."}, ExitCode: 1, Stdout: []byte(
+		"--- FAIL: TestParent (0.12s)\n    --- FAIL: TestParent/a (0.12s)\n        --- FAIL: TestParent/a/leaf (0.12s)\n" +
+			"    --- FAIL: TestParent/b (0.00s)\nFAIL\nFAIL\tm/a\t0.13s\n" +
+			"--- FAIL: TestParent (0.00s)\nFAIL\nFAIL\tm/b\t0.04s\n" +
+			"--- FAIL: TestParent (0.00s)\n    --- FAIL: TestParent/a/leaf (0.00s)\nFAIL\nFAIL\tm/c\t0.04s\n" +
+			"--- FAIL: TestParent/a (0.00s)\nFAIL\tm/a\n--- FAIL: TestNoPackage (0.00s)\nFAIL\n")}
+	items := FailureItems(Report{Commands: []CommandResult{command}})
+	want := []string{"m/a TestParent/a/leaf", "m/a TestParent/b", "m/b TestParent", "m/c TestParent/a/leaf"}
+	var got []string
+	seen := map[string]bool{}
+	for _, item := range items {
+		if item.Kind != FailureGoTest || item.Key == "" || seen[item.Key] || !reflect.DeepEqual(item.Argv, command.Argv) {
+			t.Fatalf("invalid or duplicate Go failure: %+v", item)
+		}
+		seen[item.Key] = true
+		got = append(got, item.Package+" "+item.Test)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("failures = %v, want %v", got, want)
+	}
+
+	command.Stdout = []byte("--- FAIL: TestParent (0.22s)\n    --- FAIL: TestParent/a/leaf (0.20s)\n        different diagnostic\nFAIL\nFAIL\tm/a\t0.23s\n")
+	if item := oneFailureItem(t, command); item.Key != items[0].Key {
+		t.Fatalf("time or diagnostic changed the leaf identity: %+v", item)
+	}
+	base := oneFailureItem(t, command)
+	command.Argv = []string{"go", "test", "-race", "./..."}
+	if item := oneFailureItem(t, command); item.Key == base.Key || item.TestKey != base.TestKey {
+		t.Fatalf("different argv must change command identity but preserve test identity: %+v", item)
+	}
+	checkGoTestByteIdentity(t)
+	command.Argv = []string{"./checks", "a b"}
+	joined := oneFailureItem(t, command)
+	command.Argv = []string{"./checks", "a", "b"}
+	if split := oneFailureItem(t, command); split.Key == joined.Key {
+		t.Fatalf("Go leaf identity lost argv boundaries: %+v, %+v", joined, split)
+	}
+}
+
+func checkGoTestByteIdentity(t *testing.T) {
+	t.Helper()
+	var items []FailureItem
+	for _, pair := range [][2]string{{"m/pkg", "TestX/\x80"}, {"m/pkg", "TestX/\x81"}, {"m/pkg\x80", "TestX"}, {"m/pkg\x81", "TestX"}} {
+		command := CommandResult{Argv: []string{"check"}, ExitCode: 1,
+			Stdout: []byte("--- FAIL: " + pair[1] + " (0.00s)\nFAIL\t" + pair[0] + "\n")}
+		items = append(items, oneFailureItem(t, command))
+	}
+	data, err := json.Marshal(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded []FailureItem
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	seen := make(map[string]bool)
+	for _, item := range decoded {
+		if item.TestKey == "" || seen[item.TestKey] {
+			t.Fatalf("raw package/test identity lost in JSON: %s", data)
+		}
+		seen[item.TestKey] = true
+	}
+	if decoded[0].Test != decoded[1].Test || decoded[2].Package != decoded[3].Package {
+		t.Fatal("fixture did not exercise lossy display strings")
+	}
+}
+
+func checkGoFailureGrammar(t *testing.T) {
+	const sample = "\t  --- FAIL: TestX/leaf (diagnostic example\n"
+	for _, tc := range []struct {
+		name, stdout, stderr, pkg string
+	}{
+		{"wrapper diagnostic", "diagnostic:\n" + sample + "FAIL\nFAIL\tm/pkg\r\nFAIL\tm/other\n", "", "m/pkg"},
+		{"stderr only", "", sample + "FAIL\tm/pkg\n", ""},
+		{"package in stderr", sample, "FAIL\tm/pkg\n", ""},
+		{"no package line", sample + "FAIL\nFAIL m/pkg\n", "", ""},
+		{"package before test", "FAIL\tm/pkg\n" + sample, "", ""},
+		{"no name delimiter", "--- FAIL: TestX/leaf\nFAIL\tm/pkg\n", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := CommandResult{Argv: []string{"go", "test", "./a"}, ExitCode: 1, Stdout: []byte(tc.stdout), Stderr: []byte(tc.stderr)}
+			if tc.name == "wrapper diagnostic" {
+				command.Argv = []string{"./checks"}
+			}
+			item := oneFailureItem(t, command)
+			if tc.pkg == "" {
+				if item.Kind != FailureCommand || item.Package != "" || item.Test != "" {
+					t.Fatalf("want a command fingerprint, got %+v", item)
+				}
+			} else if item.Kind != FailureGoTest || item.Package != tc.pkg || item.Test != "TestX/leaf" {
+				t.Fatalf("want %s TestX/leaf, got %+v", tc.pkg, item)
+			}
+		})
+	}
+}
+
+func checkGoJSONFailures(t *testing.T) {
+	const stream = `{"Action":"start","Package":"m/a"}
+{"Action":"output","Package":"m/a","Test":"TestX","Output":"--- FAIL: TestX (0.12s)\n"}
+{"Action":"fail","Package":"m/a","Test":"TestX","Elapsed":0.12}
+{"Action":"fail","Package":"m/a","Elapsed":0.13}
+`
+	command := CommandResult{Argv: []string{"go", "test", "-json", "./a"}, ExitCode: 1, Stdout: []byte(stream)}
+	base := oneFailureItem(t, command)
+	command.Stdout = []byte(strings.Replace(stream, "0.13", "0.14", 1))
+	next := oneFailureItem(t, command)
+	if base.Kind != FailureCommand || next.Kind != FailureCommand || base.Key == next.Key {
+		t.Fatalf("JSON must yield a command fingerprint that changes with the bytes: %+v, %+v", base, next)
+	}
+}
+
+func checkTruncatedFailureItems(t *testing.T) {
+	const goOutput = "--- FAIL: TestX (0.00s)\nFAIL\tm/pkg\t0.01s\n"
+	for _, tc := range []struct {
+		name, stdout, stderr             string
+		stdoutTruncated, stderrTruncated bool
+	}{
+		{"command stdout", "partial diagnostic", "", true, false},
+		{"command stderr", "", "partial diagnostic", false, true},
+		{"complete Go block before clipped stdout", goOutput + "--- FAIL: TestY (0.", "", true, false},
+		{"complete Go stdout with clipped stderr", goOutput, "partial diagnostic", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := CommandResult{Argv: []string{"go", "test", "./..."}, ExitCode: 1, Stdout: []byte(tc.stdout), Stderr: []byte(tc.stderr),
+				StdoutTruncated: tc.stdoutTruncated, StderrTruncated: tc.stderrTruncated}
+			if items := FailureItems(Report{Commands: []CommandResult{command}}); len(items) != 0 {
+				t.Fatalf("truncated command produced items: %+v", items)
+			}
+		})
+	}
+}
+
+func checkBaseFailureItems(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name     string
+		argv     []string
+		wantKind string
+	}{
+		{"base fails", childArgs("fail"), ""},
+		{"base process terminated", childArgs("killed"), ""},
+		{"base fails to start", []string{filepath.Join(dir, "absent")}, FailureCommand},
+		{"base passes", childArgs("args", "base output"), "base_passed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := processContext(t)
+			defer cancel()
+			opts := Options{CommandOptions: []CommandOptions{{ExpectFailure: true}}}
+			report, err := Run(ctx, dir, [][]string{tc.argv}, opts)
+			if ctx.Err() != nil || len(report.Commands) != 1 || (err != nil) != (tc.wantKind != "") {
+				t.Fatalf("unexpected run: report=%+v err=%v ctx=%v", report, err, ctx.Err())
+			}
+			if tc.wantKind == "" {
+				if items := FailureItems(report); len(items) != 0 {
+					t.Fatalf("expected failure counted: %+v", items)
+				}
+				return
+			}
+			item := oneFailureItem(t, report.Commands[0])
+			if item.Kind != tc.wantKind {
+				t.Fatalf("item = %+v; want one %s for %q", item, tc.wantKind, tc.argv)
+			}
+			if tc.wantKind == "base_passed" {
+				checkBasePassIdentity(t, report.Commands[0], item.Key)
+			}
+		})
+	}
+	report := Report{Commands: []CommandResult{
+		{Argv: []string{"check", "{affected}"}, ExpectFailure: true, Skipped: "no affected packages"},
+		{Argv: []string{"check"}, ExitCode: 0},
+	}}
+	if got := FailureItems(report); len(got) != 0 {
+		t.Fatalf("skipped or successful command counted as failure: %+v", got)
+	}
+}
+
+func checkBasePassIdentity(t *testing.T, base CommandResult, key string) {
+	t.Helper()
+	base.Stdout, base.Stderr = []byte("different successful output"), []byte("partial diagnostic")
+	base.StdoutTruncated, base.StderrTruncated = true, true
+	if next := oneFailureItem(t, base); next.Kind != FailureBasePassed || next.Key != key {
+		t.Fatalf("base pass identity depends on output: %+v, want key %s", next, key)
+	}
+	base.Argv = childArgs("args", "other check")
+	if next := oneFailureItem(t, base); next.Key == key {
+		t.Fatalf("different base command has the same identity: %+v", next)
+	}
+}
+
+func checkCommandFailureIdentity(t *testing.T) {
+	argv := []string{"checker", "a b"}
+	for _, tc := range []struct {
+		name string
+		a, b CommandResult
+	}{
+		{"same bytes", CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte("same\n"), Stderr: []byte("same\x80\n")}, CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte("same\n"), Stderr: []byte("same\x80\n")}},
+		{"non-UTF-8 output", CommandResult{Argv: argv, ExitCode: 1, Stderr: []byte("diagnostic: \x80\n")}, CommandResult{Argv: argv, ExitCode: 1, Stderr: []byte("diagnostic: \x81\n")}},
+		{"stream boundary", CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte("a\nb"), Stderr: []byte("c")}, CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte("a"), Stderr: []byte("b\nc")}},
+		{"argv boundary", CommandResult{Argv: argv, ExitCode: 1}, CommandResult{Argv: []string{"checker", "a", "b"}, ExitCode: 1}},
+		{"exit code", CommandResult{Argv: argv, ExitCode: 1}, CommandResult{Argv: argv, ExitCode: 2}},
+		{"before summary tail", CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte("first\n" + strings.Repeat("x", 20<<10))}, CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte("other\n" + strings.Repeat("x", 20<<10))}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := oneFailureItem(t, tc.a), oneFailureItem(t, tc.b)
+			data, err := json.Marshal([]FailureItem{a, b})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded []FailureItem
+			if err := json.Unmarshal(data, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if a.Kind != FailureCommand || b.Kind != FailureCommand || !reflect.DeepEqual(decoded, []FailureItem{a, b}) {
+				t.Fatalf("command failures did not survive JSON: %s", data)
+			}
+			if equal := decoded[0].Key == decoded[1].Key; equal != (tc.name == "same bytes") {
+				t.Fatalf("unexpected identity comparison after JSON: %s", data)
+			}
+		})
+	}
+}
+
+func checkFailureTimeIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, base, next string
+		argv             []string
+	}{
+		{"pytest", "1 failed in 0.12s\n", "1 failed in 0.15s\n", []string{"pytest", "-q"}},
+		{"Go package time", "panic: bad value\nFAIL\tm/a\t0.11s\n", "panic: bad value\nFAIL\tm/a\t0.12s\n", []string{"go", "test", "./a"}},
+		{"uicheck", "uicheck: 2 screens, 3 questions, 7s, 454 tokens\nscreen question noul\nuicheck: FAIL\n", "uicheck: 2 screens, 3 questions, 8s, 454 tokens\nscreen question noul\nuicheck: FAIL\n", []string{"go", "run", "./cmd/theora", "uicheck"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := CommandResult{Argv: tc.argv, ExitCode: 1, Stdout: []byte(tc.base)}
+			base := oneFailureItem(t, command)
+			command.Stdout = []byte(tc.next)
+			if next := oneFailureItem(t, command); base.Kind != FailureCommand || next.Kind != FailureCommand || next.Key == base.Key {
+				t.Fatalf("one elapsed-time byte must change the command fingerprint: %+v, %+v", base, next)
+			}
+		})
+	}
+}
 
 func failedSummary(argv []string, stdout, stderr string) string {
 	return Summary(Report{Commands: []CommandResult{{Argv: argv, ExitCode: 1, Stdout: []byte(stdout), Stderr: []byte(stderr)}}}, 6197, "", nil)

@@ -5,9 +5,8 @@ import (
 )
 
 type attemptEnd struct {
-	MaxFixRounds   int  `json:"max_fix_rounds"`
-	OrdinaryRounds int  `json:"ordinary_rounds"`
-	Consuming      bool `json:"consuming"`
+	Loop     string `json:"loop"`
+	Evidence any    `json:"evidence"`
 }
 
 func attemptEndResult(data []byte, end *attemptEnd) ([]byte, error) {

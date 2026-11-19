@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string, maxFixRounds *int, revision *string) error {
+func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string, revision *string) error {
 	if maxParallel < 1 || maxParallel > 16 {
 		return fmt.Errorf("max_parallel_tasks must be an integer from 1 to 16")
 	}
@@ -36,12 +36,6 @@ func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait
 			"human_wait":         wait,
 		},
 		"tools": {"run_idle_timeout": raw},
-	}
-	if maxFixRounds != nil {
-		if *maxFixRounds < 1 {
-			return fmt.Errorf("limits.max_fix_rounds must be a positive integer")
-		}
-		changes["limits"]["max_fix_rounds"] = json.RawMessage(fmt.Sprint(*maxFixRounds))
 	}
 	return saveKeys(path, changes, revision)
 }

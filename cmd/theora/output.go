@@ -334,12 +334,19 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 	})
 	var lastRun int64
 	requests := make(map[int64][]json.RawMessage)
+	ends := make(map[int64]bool)
 	for _, event := range entries {
 		if event.run.ID != lastRun {
 			if _, err := fmt.Fprintf(out, "run %d %s [%s]\n", event.run.ID, runLabel(event.run), event.run.Status); err != nil {
 				return err
 			}
 			lastRun = event.run.ID
+		}
+		if !raw && !ends[event.run.ID] {
+			if err := writeAttemptEnd(out, event.run); err != nil {
+				return err
+			}
+			ends[event.run.ID] = true
 		}
 		if event.Seq == 0 {
 			continue
@@ -357,6 +364,20 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+func writeAttemptEnd(out io.Writer, run store.Run) error {
+	var value struct {
+		End *struct {
+			Loop     string          `json:"loop"`
+			Evidence json.RawMessage `json:"evidence"`
+		} `json:"attempt_end"`
+	}
+	if json.Unmarshal([]byte(run.Result), &value) != nil || value.End == nil || value.End.Loop == "" {
+		return nil
+	}
+	_, err := fmt.Fprintf(out, "attempt_end loop=%s evidence=%s\n", value.End.Loop, value.End.Evidence)
+	return err
 }
 
 // Track items by run, not by the last printed header: events can interleave.

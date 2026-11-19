@@ -17,7 +17,7 @@ for(const [kind,failed] of [['limits',false],['cache',true],['assistant',false],
  await seedDraft(failed);
  const before=run('settingsServer.revision'),draft=run('state.saveDrafts.get("judge-cap").revision');assert.equal(draft,before);
  if(['limits','cache'].includes(kind)){
-  await move('/settings/execution');edit($(kind==='limits'?'max-fix-rounds':'chat-minutes'),kind==='limits'?'12':'13');await save();
+  await move('/settings/execution');edit($(kind==='limits'?'max-parallel-tasks':'chat-minutes'),kind==='limits'?'12':'13');await save();
  }else{
   await move('/settings/chat');
   if(kind==='assistant'){$('assistant-name').value='saved name';$('assistant-settings').querySelector('[data-action="assistant-save"]').click();}
@@ -76,7 +76,7 @@ assert.notEqual(sent().at(-1).body.revision,'external-after-cap');
 console.log('PASS cap successor: a later snapshot cannot authorize overwriting an external cap edit');
 
 await move('/settings/execution');const queuedRevision=run('state.settings.revision');
-edit($('max-fix-rounds'),String(Number($('max-fix-rounds').value)+1));
+edit($('max-parallel-tasks'),String(Number($('max-parallel-tasks').value)+1));
 run('settingsServer.revision="external-queued-limit";settingsServer.limits.human_wait="35m"');await run('refresh(true)');await flush();await save();
 assert.equal(sent().at(-1).body.revision,queuedRevision);assert.equal(run('settingsReplies.at(-1)'),409);assert.equal(run('settingsServer.limits.human_wait'),'35m');
 console.log('PASS queued limit: a read during the autosave delay cannot authorize an older input snapshot over an external edit');

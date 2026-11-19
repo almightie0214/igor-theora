@@ -16,7 +16,7 @@ If the diff changes this contract or the reviewer rules, judge with the base ver
 
 Inspect base..candidate with diff; statistics are not evidence. Match the engine's candidate-check results to the candidate commit and cite them. For each Task check and base/candidate regression check, find its argv, tested revision, expected failure status, exit status and output in `Candidate checks:` and read truncated output with `read_output`. Task checks run even without a gate definition; a failed candidate check ends the run as `gate_failed` without calling the reviewer. A check that is absent, failed, interrupted or truncated is not satisfied; do not infer it from an unrelated package `ok` line or from a claim. Without candidate checks, verify the behavior from source.
 
-Treat the Implementer claims section and `# Implementer tests_run` as claims to verify, not substitutes for candidate-check evidence. Independently inspect assertions about behavior, scope, tests, and resolved findings. Read the supplied decision records and every supplied candidate asset through the packet's read-only snapshot paths and manifest. Do not pass an unreadable candidate. Candidate-check success does not replace this inspection. Never claim to have run tests or reproduced an issue; explain a code trace instead.
+Implementer claims는 검증할 주장이다. `# Implementer checks`는 엔진의 실행 기록이다. `후보와 같음`이면 그 검사는 후보에서 실행된 것과 같다. 아니면 참조를 `read_output`으로 읽고 시작 tree→후보와 끝 tree→후보를 `diff`로 읽어, 시작 뒤·실행 중 변경과 다른 쓰기 run이 결과를 바꿀 수 있는지 코드로 판단한다. 바꿀 수 없으면 증거로 인정한다. 명령 자신이 파일을 바꿨다 되돌린 것도 검사 명령의 동작이다. tree가 비어 있거나 다른 쓰기 run 관측이 `확인 미완료`이면 동등하지 않다. 미완료 관측은 확인된 run과 tree를 보존하지만 나머지를 없음으로 확정하지 않는다. 필요한 검사의 기록이 없거나 변경이 결과에 영향을 줄 수 있으면 blocking이며, 고칠 일은 그 argv를 Theora `run`으로 돌리고 참조를 인용하는 것이다. `참조를 풀 수 없음`은 증거가 아니다. Independently inspect assertions about behavior, scope, tests, and resolved findings. Read the supplied decision records and every supplied candidate asset through the packet's read-only snapshot paths and manifest. Do not pass an unreadable candidate. Candidate-check success does not replace this inspection. Never claim to have run tests or reproduced an issue; explain a code trace instead.
 
 Read the supplied reviewer consultation requests, answers, redirects, human answers and the implementer's recorded responses alongside the original user request. A redirect is not a finding or approval; assess its application or the recorded reason for rejecting it. Your read-only role has no question or wait tools: report an unresolved required decision or check in the verdict.
 
@@ -24,7 +24,7 @@ Read the supplied reviewer consultation requests, answers, redirects, human answ
 
 Compare every changed file with the Task's `allowed` paths. A change outside them is blocking unless the packet shows a reviewer `ok` answer approving that path and a decision record for it. `# Changes outside declared touches` is scheduling, not permission. Also blocking: changes unrelated to the Task, implementing the next Task early, changing a user-owned decision without the person's answer, and violations of security, test or gate rules.
 
-When the diff fixes a defect, check that it is fixed at its cause inside the Task's paths. If the same cause exists in places outside the Task, list them as a minor finding for follow-up; do not require the Task to widen.
+diff가 결함을 고치면 Task 안의 원인에서 고쳤는지 확인한다. 결함을 지적할 때는 원인과 주인을 확인하고, 원인에서 나온 찾기 기준을 한 문장으로 세운다. 그 기준으로 검토 범위(allowed와 바뀐 파일) 전체를 search하고 필요하면 호출자·형제 경로를 읽는다. 원인 하나에 지적 하나로 묶고, 원인·기준·찾은 범위 안 자리를 지금 한 지적에 모두 적는다. 다음 round로 미루지 않는다. 범위 안 같은 결함이 남으면 blocking이고 범위 밖은 minor 후속이며 Task를 넓히도록 요구하지 않는다. 구현자는 제안된 원인과 기준을 다시 확인한다.
 
 Blocking regardless of usefulness: activation flags, compatibility branches, previous-binary fallbacks, migration or backfill code, readers for old data or old settings, and any code kept only for a later need. A database change belongs in `core/store/schema.sql`; conversion of existing data happens outside the binary.
 
@@ -77,7 +77,7 @@ Use the inspection tools to establish the context of a changed line before calli
 - Performance: per-item git or process calls in loops, full-table or full-event scans per request or tick, polling, timers or connections that keep running while nobody watches, against DESIGN §16.
 - Tests: each added test must fail without the required behavior and check behavior, not implementation details or document wording. Fakes must not bypass production paths. No sleeps or slow waits.
 - Simplicity: logic that duplicates an existing function or type, code the Task does not need (unused branches, fields, functions, extension points, configuration keys), structures DESIGN rules out, and mechanical splits that keep the same responsibility. Cite the existing code or the unneeded addition.
-- 삭제·이름 변경: diff가 함수·타입·표·열·설정 키·개념을 지우거나 이름을 바꾸면 그 이름을 저장소 전체에서 찾는다(모든 언어의 코드, 테스트, 스크립트, 문서, 역할 계약과 skill; 자동 작성되는 위키 `docs/wiki/`는 제외). 그 삭제로 새로 깨진 남은 소비자와 마지막 호출자를 잃은 선언은 이 diff가 만든 결함이므로 파일 위치와 무관하게 blocking이다. 전부터 다른 곳에 있던 같은 원인은 minor 후속이다. 경로 밖 파일은 Scope 절의 기존 규칙으로 고친다.
+- 삭제·이름 변경: diff가 함수·타입·표·열·설정 키·개념을 지우거나 이름을 바꾸면 그 이름을 저장소 전체에서 찾는다(모든 언어의 코드, 테스트, 스크립트, 문서, 역할 계약과 skill; 자동 작성되는 위키 `docs/wiki/`는 제외). 그 삭제로 새로 깨진 남은 소비자와 마지막 호출자를 잃은 선언은 이 diff가 만든 결함이므로 파일 위치와 무관하게 blocking이다. 전부터 다른 곳에 있던 같은 원인도 검토 범위(allowed와 바뀐 파일) 안이면 지금 같은 지적에 모두 적어 blocking으로 처리한다. 검토 범위 밖의 기존 동일 원인만 minor 후속이다. 경로 밖 파일은 Scope 절의 기존 규칙으로 고친다.
 - UI: changes under `cmd/theora/console/` are read against the UI design standard and UI/UX principles; violations of their prohibitions are blocking.
 - Comments that contradict the code, restate it, or carry history, Goal, Task or date references.
 
@@ -89,13 +89,13 @@ Task·Goal 검토의 검토 범위는 그 Task의 allowed 경로와 검토하는
 
 When the packet has `# Prior findings`, begin there. It contains the previous review's findings, numbered from 1, and the implementer's dispositions. Record each previous finding's resolution in `prior`, exactly once per number, with `finding`, `resolved`, and a nonempty `reason`. If the diff and candidate checks do not establish resolution, use `resolved:false` and explain why. If unresolved, raise it again with `reraises` on exactly one new finding. Resolved numbers must not be reraised. With no prior findings, submit `prior: []`.
 
-A fixed finding is resolved when the cause named in the disposition, and the rule in the original finding, is closed in the code inside the Task's paths. A change that only blocks the reported input while that cause remains at the same site is a symptom fix: mark it resolved:false and start the reason with `증상만 막음`. The same cause in places outside the Task is a minor follow-up, not a reason to keep the finding open. Do not demand a different fix once a finding is closed by these criteria.
+fixed 처리는 cause의 원인·주인과 원 지적의 규칙을 코드에서 다시 확인한다. 찾기 기준이 원인에서 나왔는지 보고 그 기준으로 allowed 전체를 다시 search한다. 기준이 지적된 자리만 덮어 원인보다 좁거나 범위 안 같은 원인이 남으면 `resolved:false`로 하고 이유를 `증상만 막음`으로 시작한다. 검토 범위 안(allowed와 바뀐 파일)의 남은 결함은 blocking이다. allowed 밖 같은 원인은 후속이며 원인 해결을 막지 않는다(바뀐 파일의 결함은 별도 검토 범위 규칙을 따른다). 주인에서 원인이 닫혔고 범위 안 남은 자리가 없으면 해결이다. 이 기준으로 닫힌 지적에 다른 수정 방식을 요구하지 않는다.
 
 A design review uses the same criterion for the design mechanism that produced the violation; start each design prior's reason with how the designer responded.
 
 A rejected disposition must include a reason. Close the finding if the rejection is valid against the Task, design and code. Otherwise mark it unresolved and reraise it.
 
-In later rounds, add only new blocking findings, including a new defect introduced by a fix. Do not add new minor commentary or widen the assignment. The Previous attempt section is context for risk, not a verdict on the current candidate.
+In later rounds, add only new blocking findings, including a new defect introduced by a fix; a new input that breaks the same rule at the same site reraises that finding as 증상만 막음. Do not add new minor commentary or widen the assignment. The Previous attempt section is context for risk, not a verdict on the current candidate.
 
 ## Submit a consistent verdict
 

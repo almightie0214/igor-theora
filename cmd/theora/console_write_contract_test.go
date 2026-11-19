@@ -122,13 +122,15 @@ func checkConsoleGoalAdd(t *testing.T, body string, want []graph.Task) {
 }
 
 func caseConsoleRolesSaveAndConflict(t *testing.T) {
-	t.Run("FixRounds", caseConsoleFixRounds)
+	t.Run("RemovedFixRoundsKey", caseConsoleRemovedFixRoundsKey)
+	t.Run("PartialRevision", caseConsolePartialRevision)
+	t.Run("language", caseLimitLanguages)
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
 	settings, err := consoleSettings(dir)
-	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 6 {
+	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 5 {
 		t.Fatal(settings, err)
 	}
 	roles := settings["roles"].(map[string][]config.Role)
@@ -144,7 +146,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Reviewer.Entries(), roles["reviewer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || len(response.Inherited) != 0 {
 		t.Fatalf("saved %+v response %+v: %v", cfg.Roles, response, err)
 	}
-	for _, name := range []string{"curator", "retro", "checker", "librarian"} {
+	for _, name := range []string{"retro", "checker", "librarian"} {
 		if response.Roles[name][0].ServiceTier != "priority" || response.Roles[name][0].Effort != "low" {
 			t.Fatal("optional tier must follow reviewer without claiming whole-role inheritance", name, response)
 		}
@@ -156,38 +158,29 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	t.Run("CheckerSelectAndDisable", caseConsoleCheckerSelectAndDisable)
 }
 
-func caseConsoleFixRounds(t *testing.T) {
-	t.Run("language", caseLimitLanguages)
-	t.Run("PartialRevision", caseConsolePartialRevision)
+func caseConsoleRemovedFixRoundsKey(t *testing.T) {
 	testHome(t)
 	_, _, c, h := writeConsole(t)
-	c.wakeEngine = func(string, string) {}
-	writeTestFile(t, settingsPath(), `{"limits":{"max_fix_rounds":9}}`)
-	for _, value := range []string{"null", "0", "-1", "1.5", `"3"`} {
-		before := readFileString(t, settingsPath())
-		body := `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m","human_wait":"20m","max_fix_rounds":` + value + `}`
-		if r := consolePost(h, "/settings/limits", body); r.Code != 400 || readFileString(t, settingsPath()) != before {
-			t.Fatal("invalid rounds changed file", value, r.Code, r.Body)
-		}
+	wakes := 0
+	c.wakeEngine = func(string, string) { wakes++ }
+	const original = `{"limits":{"max_parallel_tasks":2}}`
+	writeTestFile(t, settingsPath(), original)
+	const limits = `{"max_parallel_tasks":3,"compaction_percent":80,"run_idle_timeout":"45m","human_wait":"25m"`
+	out := consolePost(h, "/settings/limits", limits+`,"max_fix_rounds":5}`)
+	designStatus(t, out, 400, "max_fix_rounds")
+	if readFileString(t, settingsPath()) != original || wakes != 0 {
+		t.Fatal("rejected key changed settings")
 	}
-	for _, value := range []string{"", `,"max_fix_rounds":21`} {
-		body := `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m","human_wait":"20m"` + value + `}`
-		r := consolePost(h, "/settings/limits", body)
-		if r.Code != 200 {
-			t.Fatal(r.Code, r.Body)
-		}
-		want := float64(9)
-		if value != "" {
-			want = 21
-		}
-		var saved consoleRow
-		designOK(t, json.Unmarshal(r.Body.Bytes(), &saved))
-		var settings struct{ Limits map[string]any }
-		designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings))
-		cfg, err := config.ParseWith(settingsPath(), []byte("{}"), []byte(readFileString(t, settingsPath())))
-		if err != nil || saved["max_fix_rounds"] != want || settings.Limits["max_fix_rounds"] != want || cfg.Limits.MaxFixRounds != int(want) {
-			t.Fatal("rounds did not persist/reload", saved, settings, cfg, err)
-		}
+	out = consolePost(h, "/settings/limits", limits+`}`)
+	designStatus(t, out, 200, "")
+	var saved, want consoleRow
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &saved))
+	designOK(t, json.Unmarshal([]byte(limits+`}`), &want))
+	compareEqual(t, saved, want)
+	var settings struct{ Limits consoleRow }
+	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings))
+	if _, exists := settings.Limits["max_fix_rounds"]; exists {
+		t.Fatal("removed key in settings", settings)
 	}
 }
 
@@ -200,7 +193,6 @@ func caseLimitLanguages(t *testing.T) {
 		designOK(t, lang.Save(home, language.Code))
 		for _, row := range []struct{ path, body, message string }{
 			{"/judge/cap", `{"monthly_usd_cap":null}`, "월 상한은 0 이상의 유한한 금액이어야 합니다."},
-			{"/settings/limits", `{"max_parallel_tasks":3,"compaction_percent":50,"run_idle_timeout":"30m","human_wait":"20m","max_fix_rounds":null}`, "수정 round 수는 양의 정수여야 합니다."},
 		} {
 			r := consolePost(h, row.path, row.body)
 			var data struct{ Error string }
@@ -224,10 +216,10 @@ func caseConsoleCheckerSelectAndDisable(t *testing.T) {
 	}
 	var snapshot consoleRolesSnapshot
 	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot))
-	if len(snapshot.Roles) != 6 || len(snapshot.Roles["implementer"]) != 1 || len(snapshot.Roles["reviewer"]) != 1 || len(snapshot.Inherited) != 0 {
+	if len(snapshot.Roles) != 5 || len(snapshot.Roles["implementer"]) != 1 || len(snapshot.Roles["reviewer"]) != 1 || len(snapshot.Inherited) != 0 {
 		t.Fatal("two required roles must load without filling optional roles", snapshot)
 	}
-	for _, name := range []string{"curator", "retro", "checker", "librarian"} {
+	for _, name := range []string{"retro", "checker", "librarian"} {
 		for _, selected := range []bool{true, false} {
 			settings, err := consoleSettings(dir)
 			if err != nil {

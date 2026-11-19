@@ -13,7 +13,7 @@ type PacketInput struct {
 	GoalDesign                                             string
 	BaseCommit, Branch, CandidateCommit                    string
 	DiffStat, ChecksSummary, ImplementerSummary            string
-	TestsRun                                               []string
+	ImplementerChecks                                      string
 	Decisions, AssetManifest                               string
 	DecisionAttempt                                        int
 	Dependencies                                           []PacketDependency
@@ -273,23 +273,16 @@ func writeFindings(b *strings.Builder, findings []Finding) {
 
 func writeReviewContext(b *strings.Builder, in PacketInput) {
 	fmt.Fprintf(b, "\n# Implementer claims\n\n다음 설명은 검증 대상이지 사실이 아니다. diff와 요구 사항, Candidate checks에 대조하라.\n\n%s\n", in.ImplementerSummary)
-	fmt.Fprintf(b, "\n# Implementer tests_run\n\n%s", testsRunText(in.TestsRun))
+	checks := in.ImplementerChecks
+	if checks == "" {
+		checks = "(없음)\n"
+	}
+	fmt.Fprintf(b, "\n# Implementer checks\n\n%s", checks)
 	if in.Round < 2 && len(in.PriorFindings) == 0 {
 		return
 	}
 	writePriorContext(b, in)
 	b.WriteString("\n해결 기준은 reviewer 계약의 Prior findings and dispositions 절을 따른다.\n")
-}
-
-func testsRunText(tests []string) string {
-	if len(tests) == 0 {
-		return "(없음)\n"
-	}
-	var b strings.Builder
-	for _, test := range tests {
-		fmt.Fprintf(&b, "- %s\n", test)
-	}
-	return b.String()
 }
 
 func writePriorContext(b *strings.Builder, in PacketInput) {
@@ -323,7 +316,7 @@ func BuildRoundMessage(round int, gateOutput string, findings []Finding) string 
 	if len(findings) > 0 {
 		b.WriteString("\n# Findings\n\n")
 		writeFindings(&b, findings)
-		b.WriteString("\n# Dispositions\n\n각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라. fixed에는 cause(깨진 가정·규칙과 그 자리, 수정이 그 자리인지, 같은 원인의 다른 자리 처리)를 적는다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다.\n")
+		b.WriteString("\n# Dispositions\n\n각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라. 같은 round 지적은 먼저 공통 원인으로 묶는다. fixed에는 cause(원인과 주인 → 원인에서 나온 찾기 기준 → 그 기준으로 allowed 전체 search → 찾은 자리와 처리: 주인 한 곳에서 먼저 고치고, 아니면 범위 안 모두 함께 고침; 범위 밖은 후속)를 적는다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다.\n")
 	}
 	return b.String()
 }

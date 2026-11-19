@@ -84,7 +84,7 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"affected":["select"],"commands":[["check","{affected}"]]}`})
 	f.moveMain(f.base)
 	g := &affectedGate{f: f, report: affectedReport(mode)}
-	f.e.deps.Limits.MaxFixRounds = 1
+
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.moveMain(f.commit(map[string]string{"external.txt": "head moved\n"}))
 		return writeSubmit("t1.txt", "candidate\n"), nil
@@ -96,7 +96,8 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		a := f.e.newAttempt(f.task("t1"), nil)
-		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+		cause := f.e.roundStages(f.ctx, a)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	}
 	if g.calls != 1 {
@@ -148,8 +149,27 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 			results = append(results, command)
 		}
 	}
-	if !reflect.DeepEqual(results, want.Commands) {
-		t.Fatalf("raw results=%+v want=%+v", results, want.Commands)
+	gotWire, err := json.Marshal(results)
+	designOK(t, err)
+	wantWire, err := json.Marshal(want.Commands)
+	designOK(t, err)
+	if string(gotWire) != string(wantWire) {
+		t.Fatalf("raw results=%s want=%s", gotWire, wantWire)
+	}
+	assertGateFailureItems(t, run, want.Commands...)
+}
+
+func assertGateFailureItems(t *testing.T, run store.Run, commands ...gate.CommandResult) {
+	t.Helper()
+	var result struct {
+		Items []gate.FailureItem `json:"failure_items"`
+	}
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := gate.FailureItems(gate.Report{Commands: commands})
+	if !reflect.DeepEqual(result.Items, want) {
+		t.Fatalf("run %d (%s) failure_items = %+v; want %+v", run.ID, run.Stage, result.Items, want)
 	}
 }
 
@@ -162,6 +182,7 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, parallelFixtureBubble(func(t *testing.T) { checkUnchangedChecks(t, mode) }))
 	}
 	t.Run("packages", checkTaskCheckPackages)
+	t.Run("metric_byte_identity", parallelFixtureBubble(checkGateMetricByteIdentity))
 	for _, mode := range []string{"valid", "absent", "invalid"} {
 		t.Run("timeout_"+mode, parallelFixtureBubble(func(t *testing.T) { checkCandidateTimeout(t, mode) }))
 	}
@@ -171,6 +192,48 @@ func TestGateTaskChecks(t *testing.T) {
 	t.Run("earlier_results", checkEarlierCheckResults)
 	for _, check := range []string{"A", "B"} {
 		t.Run("reused_review_restart_"+check, parallelFixtureBubble(func(t *testing.T) { checkReusedReviewRestart(t, check) }))
+	}
+}
+
+func checkGateMetricByteIdentity(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	var ids []int64
+	for i, suffix := range []string{"\x80", "\x81", "\x80", "\x81"} {
+		goal := fmt.Sprintf("bytes-%d", i)
+		addExecutionGoal(t, f, goal, []graph.Task{{ID: "t1"}}, nil)
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: "t1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		task.Attempt = 1
+		a := f.e.newAttempt(task, nil)
+		command := gate.CommandResult{Argv: []string{"check", fmt.Sprint(i)}, ExitCode: 1,
+			Stdout: []byte("--- FAIL: TestX/" + suffix + " (0.00s)\nFAIL\tm/pkg\n")}
+		f.e.deps.Gate = adviceDiagnosticGate{command}
+		f.setGate(command.Argv)
+		a.base = f.base
+		cause := f.e.roundGate(f.ctx, a)
+		if failure(cause) != graph.GateFailed {
+			t.Fatalf("gate did not fail: %v", cause)
+		}
+		ids = append(ids, a.runID)
+		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	}
+	metrics, err := f.db.RetroMetrics(f.ctx, f.clock.Now(), f.clock.Now().Add(time.Minute), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool)
+	for key, metric := range metrics.Values {
+		if strings.HasPrefix(key, "test_failed_goals@") {
+			if metric.Value != 2 {
+				t.Fatalf("different raw names combined: %s = %+v", key, metric)
+			}
+			got[fmt.Sprint(metric.Runs)] = true
+		}
+	}
+	if len(got) != 2 || !got[fmt.Sprint([]int64{ids[0], ids[2]})] || !got[fmt.Sprint([]int64{ids[1], ids[3]})] {
+		t.Fatalf("test identity must ignore argv and retain raw names: got %v from runs %v", got, ids)
 	}
 }
 
@@ -196,11 +259,12 @@ func checkCandidateTimeout(t *testing.T, mode string) {
 	}
 	g := &candidateTimeoutGate{}
 	f.e.deps.Gate = g
-	f.e.deps.Limits.MaxFixRounds = 1
+
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := f.e.newAttempt(f.task("t1"), nil)
-	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	cause := f.e.roundStages(f.ctx, a)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	want := []time.Duration{0}
 	if mode == "valid" {
@@ -233,7 +297,7 @@ func checkTaskChecks(t *testing.T, mode string) {
 		tasks[0].Checks[0] = gateArgs("fail")
 	}
 	f := newFixture(t, tasks, nil)
-	f.e.deps.Limits.MaxFixRounds = 1
+
 	if mode == "gate_failure" {
 		f.setGate(gateArgs("fail"))
 	}
@@ -255,8 +319,8 @@ func checkTaskChecks(t *testing.T, mode string) {
 			return passReview(), nil
 		}
 		rows := runsAt(f.runs("t1"), "review")
-		// The first review reads the candidate results and the implementer's own tests_run.
-		requireText(t, requestText(req), "Candidate checks:", `["fixture" "pass"]: exit 0`, "# Implementer tests_run\n\n- fixture gate\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[0].ID))
+		// The first review reads candidate results; this implementer cited no executions.
+		requireText(t, requestText(req), "Candidate checks:", `["fixture" "pass"]: exit 0`, "# Implementer checks\n\n(없음)\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[0].ID))
 		if mode == "merged" {
 			f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
 		}
@@ -267,7 +331,8 @@ func checkTaskChecks(t *testing.T, mode string) {
 		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		a := f.e.newAttempt(f.task("t1"), nil)
-		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+		cause := f.e.roundStages(f.ctx, a)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	} else {
 		f.done()
@@ -290,9 +355,18 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 	// Each review row carries the candidate check result the reviewer read.
 	requireText(t, reviews[0].Result, `"checks_key"`, `"commands"`)
 	if mode == "check_failure" {
+		if reviews[0].Status != "failed" || reviews[0].Failure != graph.GateFailed {
+			t.Fatalf("candidate check run did not fail: %+v", reviews[0])
+		}
 		requireText(t, reviews[0].Result, `"argv":["fixture","fail"]`, `"exit_code":1`)
+		command, err := scriptCommand(f.dir, gateArgs("fail"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertGateFailureItems(t, reviews[0], command)
 	} else {
 		requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
+		assertGateFailureItems(t, reviews[0])
 	}
 	rows := runsAt(f.runs("t1"), "gate")
 	want := map[string][][]string{
@@ -320,7 +394,7 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 			t.Fatal("missing checks key", run)
 		}
 		what, err := (scriptGate{}).Run(f.ctx, f.dir, [][]string{want[i]}, gate.Options{})
-		if err != nil {
+		if (err == nil) != what.Passed {
 			t.Fatal(err)
 		}
 		checkGateRecord(t, f, run, what)
@@ -386,7 +460,7 @@ func checkAdjacentPrepareFeedback(t *testing.T) {
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
 	f.moveMain(f.base)
 	f.e.deps.Git = adjacentGit{Git: f.git, mode: "add_error"}
-	f.e.deps.Limits.MaxFixRounds = 2
+
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 1 {
 			requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "# Gate output", "base worktree creation failed")
@@ -396,7 +470,11 @@ func checkAdjacentPrepareFeedback(t *testing.T) {
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := f.e.newAttempt(f.task("t1"), nil)
-	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	cause := f.e.roundStages(f.ctx, a)
+	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+	f.e.continueFixRound(a, failure(cause))
+	cause = f.e.roundStages(f.ctx, a)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	reviews := runsAt(f.runs("t1"), "review")
 	if failure(cause) != graph.GateFailed || len(reviews) != 2 || f.provider.count("t1/implementer") != 2 {
@@ -548,7 +626,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.base = f.commit(nil)
 	}
 	f.moveMain(f.base)
-	f.e.deps.Limits.MaxFixRounds = 1
+
 	g := &adjacentGate{f: f, mode: mode}
 	f.e.deps.Gate = g
 	if mode == "add_error" || mode == "remove_error" {
@@ -591,7 +669,8 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		a := f.e.newAttempt(f.task("t1"), nil)
-		cause := f.e.runAttemptStages(f.ctx, a, true)
+		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+		cause := f.e.roundStages(f.ctx, a)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	} else {
 		f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })

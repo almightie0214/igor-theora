@@ -14,15 +14,16 @@ import (
 )
 
 func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string, error) {
-	var value Submit
-	err := decodeArguments(call.Arguments, &value)
-	if err == nil {
-		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
+	value, rejection := l.submissionArguments(ctx, call.Arguments)
+	if rejection != "" {
+		return false, rejection, nil
 	}
-	if err == nil && !l.spec.Lane {
-		err = validateAdjacentCommands(value.Adjacent)
+	l.checkedSubmit = true
+	if notice, joinErr := l.joinSubmission(ctx); notice != "" || joinErr != nil {
+		return false, notice, joinErr
 	}
-	if err == nil && l.spec.CheckSubmit != nil {
+	var err error
+	if l.spec.CheckSubmit != nil {
 		err = l.spec.CheckSubmit()
 	}
 	var notice string
@@ -33,6 +34,7 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 		}
 	}
 	if err != nil {
+		l.checkedSubmit = false
 		return false, "submit rejected: " + err.Error(), nil
 	}
 	if notice != "" {
@@ -40,6 +42,39 @@ func (l *loop) finishSubmit(ctx context.Context, call codex.Item) (bool, string,
 		return false, notice, nil
 	}
 	return l.submitAfterAnswer(ctx, value)
+}
+
+func (l *loop) joinSubmission(ctx context.Context) (string, error) {
+	if l.spec.Join == nil {
+		return "", nil
+	}
+	notice, err := l.spec.Join(ctx)
+	if err != nil {
+		return notice, &RunError{Failure: "internal_error", Cause: err}
+	}
+	l.pauseCalls = notice != ""
+	return notice, nil
+}
+
+// Only argument and execution-reference validation belongs before lane join.
+func (l *loop) submissionArguments(ctx context.Context, raw string) (Submit, string) {
+	var value Submit
+	err := decodeArguments(raw, &value)
+	if err == nil {
+		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
+	}
+	if err == nil && !l.spec.Lane {
+		err = validateAdjacentCommands(value.Adjacent)
+	}
+	if err != nil {
+		return value, "submit rejected: " + err.Error()
+	}
+	if l.spec.CheckTestsRun != nil {
+		if err := l.spec.CheckTestsRun(ctx, value.TestsRun); err != nil {
+			return value, "tool_error: submit tests_run rejected: " + err.Error()
+		}
+	}
+	return value, ""
 }
 
 func (l *loop) terminal(ctx context.Context, call codex.Item) (bool, string, error) {
@@ -109,7 +144,7 @@ func validateDispositions(dispositions []Disposition, indices []int) error {
 			return errors.New("disposition reason is required")
 		}
 		if d.Action == "fixed" && strings.TrimSpace(d.Cause) == "" {
-			return errors.New("fixed disposition requires cause: the broken rule or assumption, where it lives, and whether the same cause exists elsewhere")
+			return errors.New("fixed disposition requires cause: 원인과 주인 → 원인에서 나온 찾기 기준 → allowed 전체 search → 찾은 자리와 처리(주인 한 곳에서 먼저, 아니면 범위 안 모두 함께; 범위 밖은 후속)")
 		}
 		seen[d.Finding] = true
 	}

@@ -97,7 +97,11 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 	var text strings.Builder
 	var target codex.TargetAccount
 	for _, run := range runs {
-		fmt.Fprintf(&text, "run %d / parent %d / stage %s / round %d / %s / %s\nworktree: %s\nbase: %s\ncandidate: %s\nresult: %s\n\n", run.ID, run.ParentRun, run.Stage, run.Round, run.Status, run.Failure, run.Worktree, run.BaseCommit, run.CandidateCommit, run.Result)
+		result, err := failureAdviceResult(run.Result)
+		if err != nil {
+			return "", fmt.Errorf("failure history run %d: %w", run.ID, err)
+		}
+		fmt.Fprintf(&text, "run %d / parent %d / stage %s / round %d / %s / %s\nworktree: %s\nbase: %s\ncandidate: %s\nresult: %s\n\n", run.ID, run.ParentRun, run.Stage, run.Round, run.Status, run.Failure, run.Worktree, run.BaseCommit, run.CandidateCommit, result)
 		events, err := e.deps.Store.Events(ctx, run.ID, agent.Note, agent.ModelResponse)
 		if err != nil {
 			return "", err
@@ -114,6 +118,21 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 	model, _, _ := e.attemptRole(a, e.settings(), "implementer")
 	fmt.Fprintf(&text, "\nImplementation chain: %+v\nLast sent target: %+v\n", model, target)
 	return text.String(), nil
+}
+
+// Failure items are storage identities, not diagnostic excerpts. The summary's
+// read_output references remain the way to request the full command output.
+func failureAdviceResult(result string) (string, error) {
+	if result == "" {
+		return "", nil
+	}
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(result), &value); err != nil {
+		return "", err
+	}
+	delete(value, "failure_items")
+	data, err := json.Marshal(value)
+	return string(data), err
 }
 
 // The last response with a model identifies the account that owns the next request.

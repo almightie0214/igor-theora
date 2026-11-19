@@ -43,7 +43,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 		return nil
 	}
 	s := e.settings()
-	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || !e.canStart() {
+	if (s.Roles.Retro.Provider == "" && len(s.Roles.Retro.Fallback) == 0) || !e.canStart() {
 		return nil
 	}
 	// Keep the signal across rebuilds and a merged-tree gate's potentially long-held mutex.

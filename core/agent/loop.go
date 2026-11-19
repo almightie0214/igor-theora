@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -24,6 +23,7 @@ type loop struct {
 	repeatCount                int
 	warned                     bool
 	pauseCalls                 bool
+	checkedSubmit              bool
 	lastInput                  int
 	skipInput                  bool
 	lastRequest                codex.Request
@@ -124,9 +124,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "advisor", "curator", "designer", "retro", "checker", "librarian":
+	case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "checker", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, advisor, curator, designer, retro, checker, or librarian")
+		return s, errors.New("role must be implementer, reviewer, cause, advisor, designer, retro, checker, or librarian")
 	}
 	if s.Role == "advisor" {
 		if err := validateAdviceRequest(s.AdviceRequest); err != nil {
@@ -136,27 +136,11 @@ func prepareSpec(s Spec) (Spec, error) {
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
 	}
-	roleSource, err := readRoleContract(&s)
-	if err != nil {
-		return s, err
-	}
-	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
-		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
-	}
-	if err := addTheoraRules(&s, roleSource); err != nil {
-		return s, err
-	}
 	s.Limits = limitsWithDefaults(s.Limits)
 	if err := validateLimits(s.Limits); err != nil {
 		return s, err
 	}
-	if err := addSharedTools(&s); err != nil {
-		return s, err
-	}
-	if guidance := toolGuidance(s.Role); guidance != "" {
-		s.Instructions += "\n\n" + guidance
-	}
-	s, err = addGuidance(s, roleSource)
+	s, err := assembleContracts(s)
 	if err != nil {
 		return s, err
 	}
@@ -177,7 +161,7 @@ func finishSpec(s Spec) Spec {
 func languageSection() string {
 	code := lang.Current()
 	line := "In text written for a person, call roles "
-	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "정리자", "회고자", "착륙 확인"} {
+	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "회고자", "착륙 확인"} {
 		if i > 0 {
 			line += "·"
 		}
@@ -186,8 +170,11 @@ func languageSection() string {
 	return "\n\n# Language\n\nWrite human-facing text in " + lang.Name(code) + ".\n" + line + " and a conversation " + lang.Text(code, "대화") + "; leave identifiers, commands, paths and quoted source text unchanged."
 }
 
-func toolGuidance(role string) string {
-	switch role {
+func toolGuidance(s Spec) string {
+	if s.Role == "retro" && s.Stage == "curate" {
+		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
+	}
+	switch s.Role {
 	case "retro":
 		return retroToolInstructions
 	case "checker":
@@ -196,8 +183,6 @@ func toolGuidance(role string) string {
 		return librarianToolInstructions
 	case "implementer", "reviewer", "cause", "designer":
 		return ""
-	case "curator":
-		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
 		return ""
 	}
@@ -377,8 +362,11 @@ func (l *loop) notice(body string) {
 }
 
 func (l *loop) finishTools() string {
+	if l.spec.Role == "retro" && l.spec.Stage == "curate" {
+		return "`submit_digest`"
+	}
 	names := map[string]string{
-		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`", "curator": "`submit_digest`",
+		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`",
 		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
@@ -388,9 +376,7 @@ func (l *loop) finishTools() string {
 
 func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
 	defer l.ruleMessage()
-	l.pauseCalls = false
-	l.responseCalls = 0
-	count := 0
+	l.pauseCalls, l.responseCalls = false, 0
 	start := len(l.result.Conversation.Items) - len(items)
 	if done, err := l.chatBoundary(ctx); done || err != nil {
 		l.dropCalls(start, start+len(items))
@@ -400,7 +386,6 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		if call.Kind != "function_call" {
 			continue
 		}
-		count++
 		l.empty = 0
 		if err := runCanceled(ctx); err != nil {
 			return false, err
@@ -425,9 +410,13 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			return false, err
 		}
 	}
-	if count > 0 {
+	if l.responseCalls > 0 {
 		return false, nil
 	}
+	return l.withoutCalls(items)
+}
+
+func (l *loop) withoutCalls(items []codex.Item) (bool, error) {
 	if l.textReply(items) {
 		return true, nil
 	}
@@ -435,7 +424,11 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 	if l.empty >= 2 {
 		return false, &RunError{Failure: "no_progress", Cause: errors.New("two responses without a tool call")}
 	}
-	l.notice("이 응답에 tool 호출이 없다. 필요한 tool을 부르거나 " + l.finishTools() + "로 끝내라.")
+	notice := "이 응답에 tool 호출이 없다. 필요한 tool을 부르거나 " + l.finishTools() + "로 끝내라."
+	if l.lastSent.Agent {
+		notice += " Theora tool은 최종 답 전체를 `{\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}` 같은 JSON 값 하나로 써서 부른다."
+	}
+	l.notice(notice)
 	return false, nil
 }
 
@@ -453,6 +446,7 @@ func (l *loop) dropCalls(start, end int) {
 }
 
 func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, error) {
+	l.checkedSubmit = false
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
@@ -489,35 +483,6 @@ func (l *loop) responseToolAllowed(name string) bool {
 
 func unknownTool(name string) string { return "unknown tool: " + name }
 
-func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
-	limit := 64 << 10
-	if call.Name == "diff" {
-		limit = 512 << 10
-	}
-	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(strings.ToValidUTF8(out, "\uFFFD"), limit)}
-	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
-	var payload any = item
-	switch {
-	case l.pauseCalls:
-		// Item omits output names on the provider wire; events need the notice name.
-		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}
-	case stats.items > 0:
-		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "items": stats.items, "failed": stats.failed}
-	case stats.look != nil:
-		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "look": stats.look}
-	}
-	if err := l.emit(ToolResult, payload); err != nil {
-		return err
-	}
-	if stats.look != nil {
-		l.result.Conversation.Items = append(l.result.Conversation.Items, *stats.look)
-	}
-	if err := l.ruleNotes(); err != nil {
-		return err
-	}
-	return nil
-}
-
 func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	if call.Name == "look" {
 		return false, "", nil
@@ -526,6 +491,9 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	case "advisor":
 		return l.advisorCall(ctx, call)
 	case "retro":
+		if l.spec.Stage == "curate" {
+			return l.digestCall(call)
+		}
 		return l.retroCall(call)
 	case "checker":
 		return l.checkCall(call)
@@ -533,8 +501,6 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 		return l.wikiCall(call)
 	case "designer":
 		return l.assistantCall(ctx, call)
-	case "curator":
-		return l.digestCall(call)
 	case "implementer":
 		return l.implementerCall(ctx, call)
 	default:
@@ -561,16 +527,6 @@ func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, stri
 		}
 		return false, out, nil
 	}
-	if call.Name == "submit" && l.spec.Join != nil {
-		notice, err := l.spec.Join(ctx)
-		if err != nil {
-			return false, notice, &RunError{Failure: "internal_error", Cause: err}
-		}
-		if notice != "" {
-			l.pauseCalls = true
-			return false, notice, nil
-		}
-	}
 	return l.terminal(ctx, call)
 }
 
@@ -581,7 +537,7 @@ func isWrite(name string) bool {
 func (l *loop) digestCall(call codex.Item) (bool, string, error) {
 	if call.Name != "submit_digest" {
 		l.denials++
-		return false, "tool_denied: curator only has submit_digest", nil
+		return false, "tool_denied: curate only has submit_digest", nil
 	}
 	var value Digest
 	if err := decodeArguments(call.Arguments, &value); err != nil {

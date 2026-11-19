@@ -671,12 +671,18 @@ func (g *fakeGitBound) BaseTreeFiles(ctx context.Context, commit string) ([]stri
 func (g *fakeGitBound) ChangedFiles(ctx context.Context, base, head string) ([]string, error) {
 	err := g.begin(ctx, "ChangedFiles", base, head)
 	defer g.state.mu.Unlock()
-	return fakeChanges(g.state.commits[base].files, g.state.commits[head].files), err
+	if err != nil {
+		return nil, err
+	}
+	return g.state.changedTrees(base, head)
 }
 func (g *fakeGitBound) DiffStat(ctx context.Context, base, head string) ([]byte, error) {
 	err := g.begin(ctx, "DiffStat", base, head)
 	defer g.state.mu.Unlock()
-	names := fakeChanges(g.state.commits[base].files, g.state.commits[head].files)
+	if err != nil {
+		return nil, err
+	}
+	names, err := g.state.changedTrees(base, head)
 	return []byte(strings.Join(names, "\n")), err
 }
 func (g *fakeGitBound) RenameBranch(ctx context.Context, from, to string) error {

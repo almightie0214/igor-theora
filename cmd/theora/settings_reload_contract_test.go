@@ -57,10 +57,10 @@ func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Run("account files without settings edits", settingsAccountFiles)
 	testHome(t)
 	r, _ := settingsFile(t)
-	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},"limits":{"max_fix_rounds":5}}`)
+	putSettings(t, r, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},"limits":{"max_parallel_tasks":5}}`)
 	ctx := context.Background()
 	first, version, err := r.reload(ctx)
-	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxFixRounds != 5 {
+	if err != nil || version == 0 || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxParallelTasks != 5 {
 		t.Fatal(first, err)
 	}
 	if s, same, err := r.reload(ctx); same != version || !reflect.DeepEqual(s, first) || err != nil {
@@ -135,7 +135,7 @@ func putSettings(t *testing.T, r *settingsReader, data string) {
 // A shared-file-only change counts, and the merged limits are what the next run receives (§11.6).
 func caseSettingsReloadSharedFile(t *testing.T) {
 	testHome(t)
-	project, shared := sharedSettingsProject(t, `{"limits":{"max_fix_rounds":7}}`)
+	project, shared := sharedSettingsProject(t, `{"limits":{"max_parallel_tasks":7}}`)
 	r := sharedSettingsReader(t, project)
 	ctx := context.Background()
 	var last engine.Settings
@@ -146,16 +146,16 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 		// 0 rejects the version; -1 means the pair did not change.
 		want int
 	}{
-		{"own and shared", `{"limits":{"max_fix_rounds":7}}`, 7},
+		{"own and shared", `{"limits":{"max_parallel_tasks":7}}`, 7},
 		// Only the shared file changes.
-		{"shared only", `{"limits":{"max_fix_rounds":9}}`, 9},
-		{"unchanged", `{"limits":{"max_fix_rounds":9}}`, -1},
+		{"shared only", `{"limits":{"max_parallel_tasks":9}}`, 9},
+		{"unchanged", `{"limits":{"max_parallel_tasks":9}}`, -1},
 		{"broken shared file", `{broken`, 0},
 		{"rejected again", `{broken`, -1},
 		// A named empty or null shared file is a refused version, not an absent one.
 		{"empty shared file", "", 0},
 		{"null shared file", "null", 0},
-		{"shared change after a rejection", `{"limits":{"max_fix_rounds":3}}`, 3},
+		{"shared change after a rejection", `{"limits":{"max_parallel_tasks":3}}`, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeTestFile(t, filepath.Join(shared, "theora.json"), tc.sharedFile)
@@ -172,7 +172,7 @@ func caseSettingsReloadSharedFile(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || version == 0 || done.Limits.MaxFixRounds != tc.want {
+			if err != nil || version == 0 || done.Limits.MaxParallelTasks != tc.want {
 				t.Fatal(done, err)
 			}
 			last, lastVersion = done, version

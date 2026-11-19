@@ -64,34 +64,34 @@ func checkReopenRoundScope(t *testing.T) { synctest.Test(t, bubblecheckReopenRou
 func bubblecheckReopenRoundScope(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	returnSource(t, f)
-	for round := 1; round <= maxConflictRounds; round++ {
+	for round := 1; round <= 2; round++ {
 		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: round, Stage: "capture", StartedAt: f.clock.Now()})
 		designOK(t, err)
-		data, err := json.Marshal(map[string]any{"continue": mergedNext{Kind: "conflict", Base: f.base, PreviousBase: f.base, PreviousCandidate: f.base}})
+		data, err := json.Marshal(map[string]any{"continue": mergedNext{Kind: "conflict_unresolved", Base: f.base, PreviousBase: f.base, Markers: []conflictMarker{{File: "t1.txt", Lines: []int{1}}}}})
 		designOK(t, err)
-		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.MergeConflict, string(data), f.clock.Now()))
+		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.ConflictUnresolved, string(data), f.clock.Now()))
 	}
-	old := f.e.newAttempt(f.task("t1"), nil)
-	_, count, err := f.e.attemptRoundCounts(f.ctx, old)
-	designOK(t, err)
-	if count != maxConflictRounds {
-		t.Fatal("old execution did not exhaust conflict rounds", count)
+	old := f.runs("t1")
+	if end := conflictLoop(old[:len(old)-1], old[len(old)-1]); end == nil {
+		t.Fatal("old marker history did not loop")
 	}
 	a := startReopenScope(t, f)
 	a.candidate = f.base
-	ordinary, count, err := f.e.attemptRoundCounts(f.ctx, a)
-	designOK(t, err)
-	if ordinary != 1 || count != 0 {
-		t.Fatal("fresh execution inherited old round counts", ordinary, count)
+	designOK(t, f.e.openStage(f.ctx, a, "capture"))
+	err := f.e.openConflict(f.ctx, a, f.base, []string{"t1.txt"}, []conflictMarker{{File: "t1.txt", Lines: []int{1}}})
+	if failure(err) != graph.ConflictUnresolved {
+		t.Fatal(err)
 	}
-	err = f.e.openConflict(f.ctx, a, f.base, []string{"t1.txt"}, nil)
-	if failure(err) != graph.MergeConflict || a.conflictTree == nil {
-		t.Fatal("old conflict exhaustion denied a fresh conflict round", err, a.conflictTree)
+	end, loopErr := f.e.detectAttemptLoop(f.ctx, a, err)
+	designOK(t, loopErr)
+	if end != nil {
+		t.Fatalf("reopen inherited marker loop: %+v", end)
 	}
-	_, count = roundCounts(f.runs("t1"), a.round)
-	if count != maxConflictRounds {
-		t.Fatal("old conflict continuation history was removed", count)
+	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
+	if len(f.runs("t1")) != len(old)+1 {
+		t.Fatal("old history removed")
 	}
+
 }
 
 func checkReopenSubmitScope(t *testing.T) {

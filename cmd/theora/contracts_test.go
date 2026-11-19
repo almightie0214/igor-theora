@@ -580,7 +580,8 @@ func caseRunHarnessFile(t *testing.T) {
 		// The mode comes from os.Stat: opening a non-regular path first would wait on a FIFO or report the open error.
 		{"directory", directory, "", errRunHarnessUnreadable, directory, "not a regular file", "", ""},
 		{"readable file", readable, "", nil, "", "", "theora", readable},
-		{"project file wins", missing, "# project harness\n", nil, "", "", "project", projectHarness},
+		{"project cannot replace missing common file", missing, "# project rules\n", errRunHarnessUnreadable, missing, "", "", ""},
+		{"project rules added", readable, "# project rules\n", nil, "", "", "theora", readable},
 		{"empty value", "", "", errRunHarnessMissing, "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -601,12 +602,13 @@ func caseRunHarnessFile(t *testing.T) {
 			}
 			designOK(t, err)
 			var record struct {
-				Msg         string `json:"msg"`
-				Harness     string `json:"harness"`
-				HarnessFile string `json:"harness_file"`
+				Msg          string `json:"msg"`
+				Harness      string `json:"harness"`
+				HarnessFile  string `json:"harness_file"`
+				ProjectRules string `json:"project_rules"`
 			}
 			designOK(t, json.Unmarshal(logs.Bytes(), &record))
-			if record.Msg != "contracts" || record.Harness != tc.wantSource || record.HarnessFile != tc.wantFile {
+			if record.Msg != "contracts" || record.Harness != tc.wantSource || record.HarnessFile != tc.wantFile || (record.ProjectRules == "project") != (tc.projectText != "") {
 				t.Fatalf("contracts log = %+v; want %q %q", record, tc.wantSource, tc.wantFile)
 			}
 		})

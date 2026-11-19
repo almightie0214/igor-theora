@@ -23,6 +23,7 @@ func TestCLITurn(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"protocol", checkCLIProtocol},
+		{"runCall", checkCLIRunCall},
 		{"answer", checkCLIAnswer},
 		{"resume", checkCLIResume},
 		{"resumeFailures", checkCLIResumeFailures},
@@ -261,15 +262,27 @@ func cliProtocolPeer(p *cliPeer) error {
 		cliResult("```json\n{\"calls\":[{\"name\":\"record_decision\",\"arguments\":{\"choice\":\"yes\"}},{\"name\":\"submit\",\"arguments\":{\"summary\":\"done\"}}]}\n```", false))
 }
 
+func cliBackgroundGuidance(prompt string) error {
+	for line := range strings.Lines(prompt) {
+		if strings.Contains(line, "background") && strings.Contains(line, "final answer") && strings.Contains(line, "stop") && strings.Contains(line, "results never arrive") && strings.Contains(line, "wait") {
+			return nil
+		}
+	}
+	return errors.New("system prompt did not tell the CLI to wait for needed background results before the final answer")
+}
+
 func checkCLIPrompt(t *testing.T, launch *cliLaunch, req Request) {
 	t.Helper()
-	for _, text := range []string{req.Instructions, "actual-tmp-path", "actual-assets-path", "actual-tools-path", "calls", "submit", "record_decision", "mcp__test__tool", "marker"} {
+	if err := cliBackgroundGuidance(launch.prompt); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{req.Instructions, "actual-tmp-path", "actual-assets-path", "actual-tools-path", "calls", "submit", "record_decision", "mcp__test__tool", "marker", `"Name":"run"`} {
 		if !strings.Contains(launch.prompt, text) {
 			t.Fatalf("system prompt lacks %q: %s", text, launch.prompt)
 		}
 	}
 	// Omitted native schemas must not survive as available Theora functions.
-	for _, name := range []string{"read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate"} {
+	for _, name := range []string{"read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "delegate"} {
 		if strings.Contains(launch.prompt, `"Name":"`+name+`"`) || strings.Contains(launch.prompt, `"name":"`+name+`"`) {
 			t.Fatalf("native tool schema exposed: %s", name)
 		}
@@ -467,34 +480,6 @@ func checkCLICalls(t *testing.T, items []Item) {
 	}
 	if !cliEqualJSONOrText(items[1].Arguments, `{"choice":"yes"}`) || !cliEqualJSONOrText(items[2].Arguments, `{"summary":"done"}`) {
 		t.Fatalf("call arguments %+v", items)
-	}
-}
-
-func checkCLIAnswer(t *testing.T) {
-	for _, answer := range []string{"plain answer", `{"summary":"checkpoint"}`, `{"calls":"bad"}`, `{"calls":[{"name":"reply","arguments":{"text":"ok"}}]}`} {
-		t.Run(answer, func(t *testing.T) {
-			fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}
-			client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
-			req := cliRequest(t)
-			req.OutputSchema = json.RawMessage(`{"type":"object","properties":{"summary":{"type":"string"}}}`)
-			response, err := client.Complete(context.Background(), req)
-			if err != nil || len(response.Items) != 1 || response.Items[0].Kind != "message" || response.Items[0].Text != answer {
-				t.Fatalf("response %+v error %v", response, err)
-			}
-			if !strings.Contains(fixture.launches[0].prompt, string(req.OutputSchema)) {
-				t.Fatalf("output schema not delivered: %s", fixture.launches[0].prompt)
-			}
-			cliAssertStopped(t, fixture)
-		})
-	}
-	for _, answer := range []string{"not JSON", `{"summary":"not calls"}`, `{"calls":"bad"}`} {
-		fixture := &cliFixture{t: t, scripts: []func(*cliPeer) error{cliSuccess(answer)}}
-		client := &CLIClient{Provider: "claudecode", StartAgent: fixture.start}
-		response, err := client.Complete(context.Background(), cliRequest(t))
-		if err != nil || len(response.Items) != 1 || response.Items[0].Text != answer {
-			t.Fatalf("non-call response %+v error %v", response, err)
-		}
-		cliAssertStopped(t, fixture)
 	}
 }
 

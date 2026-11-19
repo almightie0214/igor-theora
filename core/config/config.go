@@ -72,7 +72,6 @@ type Role struct {
 type Roles struct {
 	Implementer Role `json:"implementer"`
 	Reviewer    Role `json:"reviewer"`
-	Curator     Role `json:"curator,omitempty"`
 	Retro       Role `json:"retro,omitempty"`
 	Checker     Role `json:"checker,omitempty"`
 	Librarian   Role `json:"librarian,omitempty"`
@@ -82,7 +81,6 @@ type Limits struct {
 	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	CompactionPercent      int      `json:"compaction_percent"`
-	MaxFixRounds           int      `json:"max_fix_rounds"`
 	HumanWait              Duration `json:"human_wait"`
 	NoProgressWindow       int      `json:"no_progress_window"`
 	ProviderBackoffInitial Duration `json:"provider_backoff_initial"`
@@ -122,7 +120,7 @@ func Default(projectPath, roleContracts string) Config {
 		Cache:     Cache{ChatMinutes: 10},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
-			MaxParallelTasks: 2, CompactionPercent: 50, MaxFixRounds: 2,
+			MaxParallelTasks: 2, CompactionPercent: 50,
 			NoProgressWindow:       4,
 			ProviderBackoffInitial: Duration(time.Minute), ProviderBackoffMax: Duration(30 * time.Minute),
 			HumanWait: Duration(20 * time.Minute),
@@ -321,14 +319,15 @@ func parseKnown(path string, data []byte) (Config, error) {
 	if contractsErr != nil {
 		var supplied struct {
 			Project struct {
-				RoleContracts *string `json:"role_contracts"`
+				RoleContracts   *string `json:"role_contracts"`
+				HarnessContract *string `json:"harness_contract"`
 			} `json:"project"`
 		}
 		if err := json.Unmarshal(data, &supplied); err != nil {
 			return Config{}, err
 		}
-		if supplied.Project.RoleContracts == nil {
-			return Config{}, fmt.Errorf("resolve default role contracts: %w", contractsErr)
+		if supplied.Project.RoleContracts == nil || supplied.Project.HarnessContract == nil {
+			return Config{}, fmt.Errorf("resolve default contracts: %w", contractsErr)
 		}
 	}
 	if err := inheritRoles(&cfg.Roles, fields["roles"]); err != nil {
@@ -382,7 +381,6 @@ func (c Config) validate() error {
 		value int
 	}{
 		{"max_parallel_tasks", c.Limits.MaxParallelTasks},
-		{"max_fix_rounds", c.Limits.MaxFixRounds},
 		{"no_progress_window", c.Limits.NoProgressWindow},
 	} {
 		if entry.value <= 0 {
@@ -467,9 +465,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return err
 		}
-	}
-	if err := optionalRole(&roles.Curator, "curator", fields, roles.Reviewer); err != nil {
-		return err
 	}
 	if err := optionalRole(&roles.Retro, "retro", fields, roles.Reviewer); err != nil {
 		return err

@@ -57,7 +57,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 
 `run`은 홈에서 등록 프로젝트 전체를 맡는 foreground 부모와 엔진 자식을 띄우고 콘솔 `http://127.0.0.1:7470/`을 재사용하거나 시작한다. 예의 `--project`는 콘솔 시작 프로젝트를 지정하며 엔진이 맡는 범위를 한 프로젝트로 좁히지 않는다. **`--start` 없는 냉기동은 실행 선택·자동시작을 비우고 대기한다.** 엔진이 켜졌다는 것과 Task가 선택됐다는 것은 다르다. Ctrl+C는 부모·자식을 종료하며 Task 범위의 stop과 다르다. `run --start`는 초기화 뒤 처음 들인 프로젝트 전체를 시작하므로 처음에는 위처럼 대기로 켜고 필요한 범위를 고르는 편이 명확하다 ([DESIGN §15.1](docs/core/DESIGN.md)).
 
-콘솔 **설정 → 계정**, **설정 → Role·모델**에서 연결 계정과 구현자(`implementer`)·검토자(`reviewer`)의 provider/model/effort를 각각 설정·저장한다. 서로 상속하거나 codex로 자동 설정되지 않는다. 연결되지 않은 provider만 남거나 필수 역할이 미설정이면 엔진은 켜지지만 Task는 대기하며 `setup_needed`/받은편지함의 처음 설정에서 안내한다. 선택 역할 정리자·회고자·착륙 확인·사서는 키 생략 시 꺼짐이다. 일반 대화의 모델 선택과 Task 역할 설정은 별개다.
+콘솔 **설정 → 계정**, **설정 → Role·모델**에서 연결 계정과 구현자(`implementer`)·검토자(`reviewer`)의 provider/model/effort를 각각 설정·저장한다. 서로 상속하거나 codex로 자동 설정되지 않는다. 연결되지 않은 provider만 남거나 필수 역할이 미설정이면 엔진은 켜지지만 Task는 대기하며 `setup_needed`/받은편지함의 처음 설정에서 안내한다. 선택 역할 회고자·착륙 확인·사서는 키 생략 시 꺼짐이다. 일반 대화의 모델 선택과 Task 역할 설정은 별개다.
 
 ### 3. Goal 초안·검토·등록
 
@@ -147,7 +147,7 @@ provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push,
 | `~/.theora/secrets/` | 계정 자격·포털 세션·브라우저 프로필·잠금·계정 순서·크레딧·판정기 키(TypeSafe·Google)·MCP·telegram·push 키와 구독·`keys/`. |
 | `<프로젝트>/.theora/data/core.sqlite3` | 프로젝트 Goal·Task·실행 기록. 계정 상태·사용량 관측은 홈 `~/.theora/data/`에 분리한다. |
 
-프로젝트별 계약은 복사하지 않는다. `.theora/AGENTS.md`는 하네스, `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신한다. 없으면 Theora 기본 계약을 쓰며 대상 저장소 루트의 AGENTS.md는 지시로 읽지 않는다. 잘못된 프로젝트 계약은 기본으로 물러나지 않고 오류다. 기본 출처·길이·검증은 [DESIGN §7.7](docs/core/DESIGN.md), 설정은 [§11](docs/core/DESIGN.md)을 본다.
+모든 역할은 Theora 공통 하네스 계약(`roles/AGENTS.md`, 설정 `project.harness_contract`로 지정 가능)을 먼저 받는다. 프로젝트 `.theora/AGENTS.md`가 있으면 공통 계약 뒤에 프로젝트 규칙으로 더해진다. `.theora/roles/<role>/agent.md`와 `skills/`는 그 역할 디렉터리를 대신하며, 없으면 Theora 역할 계약을 쓴다. 대상 저장소 루트의 AGENTS.md·CLAUDE.md는 직접 읽지 않는다. 공통 계약을 읽지 못하거나 프로젝트 계약이 잘못되면 기본으로 물러나지 않고 오류다. 계약 구조는 [DESIGN §12](docs/core/DESIGN.md#12-역할), 설정은 [§11](docs/core/DESIGN.md#11-설정)을 본다.
 
 알림은 콘솔 받은편지함에서 확인한다. 기기별 PWA push는 **설정 → 알림**에서 각 기기마다 켜고 테스트하며 서비스 수용과 실제 기기 수신을 구별한다 ([DESIGN §19](docs/core/DESIGN.md)).
 

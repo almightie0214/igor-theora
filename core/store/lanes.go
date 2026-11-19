@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 )
 
@@ -14,7 +13,7 @@ const LanesTask = "lanes"
 
 // A reused call ID stays with the lane that produced it.
 func (s *Store) RunToolOutput(ctx context.Context, runID int64, callID string) (string, error) {
-	if callID == "" || regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(callID) {
+	if callID == "" {
 		return "", fmt.Errorf("unknown lane call_id %q", callID)
 	}
 	var output string

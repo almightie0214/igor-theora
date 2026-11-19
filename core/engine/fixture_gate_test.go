@@ -48,19 +48,14 @@ func (scriptGate) Run(ctx context.Context, dir string, commands [][]string, opts
 		}
 		command, err := scriptCommand(cwd, argv)
 		command.Label, command.ExpectFailure = option.Label, option.ExpectFailure
+		err = gate.EvaluateCommand(&command, err == nil, ctx.Err(), err)
 		report.Commands = append(report.Commands, command)
 		if opts.Observe != nil {
 			opts.Observe(gate.Progress{Step: i + 1, Steps: len(commands), Argv: argv, Result: &command})
 		}
 		if err != nil {
-			return report, err
-		}
-		if (command.ExitCode != 0) != option.ExpectFailure {
 			report.Passed = false
-			if option.ExpectFailure {
-				return report, fmt.Errorf("regression check passes without fix")
-			}
-			break
+			return report, err
 		}
 	}
 	return report, nil

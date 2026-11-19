@@ -94,10 +94,10 @@ func (e *Engine) attemptProvider(a *attemptState, role string, s Settings) obser
 
 func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
 	model, contracts, without := e.attemptRole(a, s, role)
-	writer := role == "implementer" || role == "curator"
+	writer := role == "implementer" || a.stage == "curate"
 	a.packet.Role, a.packet.Round = role, a.round
 	l := s.Limits
-	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
+	spec := agent.Spec{Role: role, Stage: a.stage, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
 		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
 		TheoraRules: e.deps.TheoraRules, ArmContracts: contracts, Without: without,
 		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
@@ -107,7 +107,17 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 		Limits: agent.Limits{CompactionPercent: l.CompactionPercent,
 			NoProgressWindow: l.NoProgressWindow, RunTimeout: l.RunTimeout},
 		ReadOutput: func(callID string) (string, error) {
-			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
+			if _, _, err := agent.ParseRunReference(callID); err == nil {
+				return e.checkOutput(ctx, a.task, callID)
+			}
+			id, literal, err := agent.ParseOutputReference(callID)
+			if err != nil {
+				return "", err
+			}
+			if literal {
+				return e.deps.Store.LiteralToolOutput(ctx, ref(a.task), id)
+			}
+			return e.deps.Store.ToolOutput(ctx, ref(a.task), callID)
 		},
 		Sink: func(kind string, payload json.RawMessage) error {
 			if writer && kind == agent.ModelResponse {
@@ -123,6 +133,9 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 			defer cancel()
 			return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
+	if role == "implementer" {
+		spec.RunOutputDir = e.runOutputs(a.task, a.runID)
+	}
 	if (role == "implementer" || role == "reviewer" || role == "cause") && a.task.GoalID != "" && a.task.ID != "" && a.stage != "design_review" {
 		e.bindSkillSelection(&spec, a, a.runID)
 	}

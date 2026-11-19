@@ -48,6 +48,7 @@ func checkRoleContractsLength(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("role contracts: %v %d", err, len(files))
 	}
+	files = append(files, filepath.Join("..", "..", "roles", "retro", "digest.md"))
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -62,7 +63,7 @@ func checkRoleContractsLength(t *testing.T) {
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
 	// Literal role directories let affected select this package for new skill files.
-	for _, role := range []string{"curator", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"retro", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)
@@ -98,12 +99,6 @@ func checkCauseInstructions(t *testing.T) {
 		languageSection()
 	if p.requests[0].Instructions != want {
 		t.Fatalf("cause instructions contain non-cause contracts or omit harness/tools: %s", p.requests[0].Instructions)
-	}
-	_, section, _ := strings.Cut(toolAsset(t, "reviewer/agent.md"), "## Prior findings and dispositions\n\n")
-	_, fixed, _ := strings.Cut(section, "\n\nA fixed finding ")
-	fixed, _, _ = strings.Cut(fixed, "\n\n")
-	if strings.Count(p.requests[0].Instructions, "\n\nA fixed finding "+fixed+"\n\n") != 1 {
-		t.Fatal("cause request must carry the reviewer fixed criterion paragraph unchanged")
 	}
 	for name, want := range map[string]string{"read_file": "cause source marker", "diff": "cause diff marker", "read_output": "cause output marker", "run": "unknown tool: run", "submit_review": "unknown tool: submit_review"} {
 		if out := skillOutput(t, p.requests[1].Items, name); !strings.Contains(out, want) {

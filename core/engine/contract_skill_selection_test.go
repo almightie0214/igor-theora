@@ -359,7 +359,7 @@ func checkSkillNoTask(t *testing.T) { synctest.Test(t, bubblecheckSkillNoTask) }
 func bubblecheckSkillNoTask(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{}
-	for _, role := range []string{"designer", "reviewer", "curator"} {
+	for _, role := range []string{"designer", "reviewer", "retro"} {
 		spec := f.e.roleSpec(f.ctx, a, role, f.e.settings())
 		if spec.SelectSkills != nil {
 			t.Fatalf("%s: taskless selection enabled", role)

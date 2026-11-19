@@ -204,7 +204,7 @@ const listJSON = `[{"provider":"xai","model":"grok-4.7","effort":"high"},{"provi
 
 func checkAmbiguousTopLevelKeys(t *testing.T) {
 	for _, tc := range []struct{ name, text, key string }{
-		{"duplicate limits", `{"limits":{"no_progress_window":7},"limits":{"max_fix_rounds":5}}`, "limits"},
+		{"duplicate limits", `{"limits":{"no_progress_window":7},"limits":{"max_parallel_tasks":5}}`, "limits"},
 		{"nonstandard roles", `{"ROLES":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`, "ROLES"},
 		{"nonstandard folded roles", `{"roleſ":{}}`, "roleſ"},
 	} {
@@ -221,7 +221,7 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
 				}},
-				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil, nil) }},
+				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil) }},
 				{"cache", func(path string, _ Config, _ string) error {
 					return SaveChatMinutes(path, 12, nil)
 				}},
@@ -260,7 +260,7 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 }
 
 func checkSaveRoleKeepsOtherKeys(t *testing.T) {
-	text := `{"project": { "branch" : "main" }, "limits": {"no_progress_window" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "curator": {"provider":"codex","model":"custom","effort":"high"}, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
+	text := `{"project": { "branch" : "main" }, "limits": {"no_progress_window" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
 	path, cfg, _ := rolesFile(t, text)
 	for _, name := range []string{"implementer", "retro"} {
 		before := cfg.Roles.Implementer.Entries()
@@ -287,7 +287,7 @@ func checkSaveRoleKeepsOtherKeys(t *testing.T) {
 		}
 		_ = json.Unmarshal(old["roles"], &old)
 		_ = json.Unmarshal(after["roles"], &after)
-		if !bytes.Equal(old["reviewer"], after["reviewer"]) || !bytes.Equal(old["curator"], after["curator"]) || after["maestro"] != nil || after["designer"] != nil || (name == "retro" && after["retro"] != nil) || bytes.Contains(data, []byte("tick_interval")) || revision != rolesRevision(data) {
+		if !bytes.Equal(old["reviewer"], after["reviewer"]) || after["maestro"] != nil || after["designer"] != nil || (name == "retro" && after["retro"] != nil) || bytes.Contains(data, []byte("tick_interval")) || revision != rolesRevision(data) {
 			t.Fatalf("other role or revision changed: %s", data)
 		}
 		cfg.Roles.Implementer.Effort = "max"

@@ -16,7 +16,7 @@
 
 **실험 조건의 한계.** 현재 질문 변형은 운영 `buildJudgeInput`의 블록별 예산·findings 블록을 재현하지 않고 문자열 전체를 6,000자에서 잘랐다(findings는 표본에서 비었다). lessons의 고친 변형은 조건 둘로 분리한 것이 아니라 평서문 하나·criteria 제거이며, 파일만 read/change 둘로 분리했다. 이 실험은 앞선 계약 export의 baseline 비교나 착륙 후 50 prepare 관측을 대신하지 않는다.
 
-`explicit_constraint_violation`·`representation_misinterpretation`·`non_discriminating_tests`는 Jev 선택률 83~87%, sol 라벨도 91~100%였다. 문제는 넓은 When 문장이며 엔진에 always 규칙을 넣지 않는다. curator의 When 축소는 후속 작업이다. 사용자 결정(2026-10-14): 이름 신호 0개는 Jev 무호출·빈 추천·`no_targets`; 1~20개는 전부; 20개 초과는 정상·fallback 모두 finding 파일 먼저 최대 5개다.
+`explicit_constraint_violation`·`representation_misinterpretation`·`non_discriminating_tests`는 Jev 선택률 83~87%, sol 라벨도 91~100%였다. 문제는 넓은 When 문장이며 엔진에 always 규칙을 넣지 않는다. 회고자의 digest When 축소는 후속 작업이다. 사용자 결정(2026-10-14): 이름 신호 0개는 Jev 무호출·빈 추천·`no_targets`; 1~20개는 전부; 20개 초과는 정상·fallback 모두 finding 파일 먼저 최대 5개다.
 
 **질문별 재측정 절차.** 승인받은 운영 세션이 `.theora/evidence/jev-cleanup/measure.py`를 기준으로 당시 source·Task/후보·라벨·digest·모델·변형 입력을 고정하고 같은 쌍의 원점수에서 질문별 AUROC·문턱별 precision/recall·파일 recall@5/@10을 다시 낸다. 스크립트와 운영 DB는 이 Task 밖의 운영 자료다. 새 질문/조건을 바꾸기 전에 새 표본을 분리하고 위 라벨 대리값·입력 미재현 한계를 보고한다. 실제 외부 실행은 §5의 별도 승인·비용 경계를 따른다.
 

@@ -26,7 +26,7 @@ func judgeUsageAssistantReviewFresh(t *testing.T) {
 	for _, call := range []JudgeCall{
 		// Today and this month in UTC, despite the local zone.
 		{At: now, Purpose: "relevant_files", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(1000)), Output: new(int64(5)), EstimatedUSD: new(.5)},
-		{At: now, Purpose: "curator", GoalID: "g", TaskID: "b", Provider: "local", Model: "jev", Status: "failed"},
+		{At: now, Purpose: "lessons", GoalID: "g", TaskID: "b", Provider: "local", Model: "jev", Status: "failed"},
 		{At: now, Purpose: "assistant_review", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(500)), Output: new(int64(10)), EstimatedUSD: new(.25)},
 		{At: time.Date(2026, 9, 30, 23, 59, 0, 0, time.UTC), Purpose: "relevant_files", GoalID: "h", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(30)), Output: new(int64(1)), EstimatedUSD: new(3.)},
 	} {

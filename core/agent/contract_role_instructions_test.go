@@ -15,14 +15,62 @@ func TestRoleInstructions(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"ProjectRoleContractOverridesTheora", checkProjectRoleContractOverridesTheora},
-		{"ProjectHarnessInstructionsOverrideTheora", checkProjectHarnessInstructionsOverrideTheora},
+		{"CommonAndProjectLayersForEveryRole", checkCommonAndProjectLayersForEveryRole},
+		{"CommonContractUnreadableFails", checkCommonContractUnreadableFails},
 		{"ProjectContractUnreadableFails", checkProjectContractUnreadableFails},
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
 		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
+		{"RetroStageContracts", checkRetroStageContracts},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRetroStageContracts(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"curate", "retro"} {
+		for _, source := range []string{"theora", "project", "arm"} {
+			t.Run(stage+"/"+source, func(t *testing.T) {
+				s, _ := skillRunSpec(t, "retro")
+				s.Stage = stage
+				s.ProjectContracts, s.ArmContracts = t.TempDir(), t.TempDir()
+				for _, entry := range []struct{ root, name string }{
+					{s.RoleContracts, "theora"}, {filepath.Join(s.ProjectContracts, "roles"), "project"}, {filepath.Join(s.ArmContracts, "roles"), "arm"},
+				} {
+					for _, file := range []string{"agent.md", "digest.md"} {
+						putSkillText(t, filepath.Join(entry.root, "retro", file), strings.Repeat(entry.name+"/"+file+" marker. ", 300))
+					}
+					if entry.name == source {
+						break
+					}
+				}
+				frame, err := RequestFrame(&s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				file, other := "agent.md", "digest.md"
+				if stage == "curate" {
+					file, other = other, file
+				}
+				if !strings.HasPrefix(frame.Instructions, repositoryInstructions+"\n\nTest harness marker\n\n"+source+"/"+file+" marker.") || strings.Contains(frame.Instructions, other+" marker.") {
+					t.Fatal("wrong stage contract", frame.Instructions)
+				}
+			})
+		}
+	}
+	for _, stage := range []string{"curate", "retro"} {
+		s, _ := skillRunSpec(t, "retro")
+		s.Stage, s.ProjectContracts = stage, t.TempDir()
+		other := "agent.md"
+		if stage == "retro" {
+			other = "digest.md"
+		}
+		putSkillText(t, filepath.Join(s.ProjectContracts, "roles", "retro", other), s.Instructions)
+		if _, err := RequestFrame(&s); err == nil {
+			t.Fatal("missing stage contract fell back", stage)
+		}
 	}
 }
 
@@ -34,9 +82,9 @@ func checkCheckerContractAndConstantTools(t *testing.T) {
 			contract := toolAsset(t, "checker/agent.md")
 			putSkillText(t, filepath.Join(s.RoleContracts, "checker", "agent.md"), contract)
 			s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
-			putSkillText(t, s.HarnessContract, "Must not attach harness")
+			putSkillText(t, s.HarnessContract, "Checker harness marker")
 			s.ProjectContracts = t.TempDir()
-			putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Must not attach project harness")
+			putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Checker project marker")
 			putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), "Must not attach worktree harness")
 			if source == "project" {
 				contract = strings.Repeat("Project checker contract. ", 200)
@@ -49,9 +97,9 @@ func checkCheckerContractAndConstantTools(t *testing.T) {
 			if _, err := Run(t.Context(), s); err != nil {
 				t.Fatal(err)
 			}
-			want := contract + "\n\n" + checkerToolInstructions + languageSection()
+			want := repositoryInstructions + "\n\nChecker harness marker\n\n# Project rules (.theora/AGENTS.md)\n\nChecker project marker\n\n" + contract + "\n\n" + checkerToolInstructions + languageSection()
 			if len(p.requests) != 1 || p.requests[0].Instructions != want {
-				t.Fatal("checker must receive its own contract and constant tool guidance without any harness or shared tool file")
+				t.Fatal("checker must receive common and project rules before its own contract and constant tools")
 			}
 		})
 	}
@@ -82,7 +130,7 @@ func checkProjectRoleContractOverridesTheora(t *testing.T) {
 					t.Fatal("project skills mixed with Theora skills", tools)
 				}
 			}
-			if !strings.HasPrefix(p.requests[0].Instructions, want) || strings.Contains(p.requests[0].Instructions, absent) {
+			if !strings.HasPrefix(p.requests[0].Instructions, repositoryInstructions+"\n\nTest harness marker\n\n"+want) || strings.Contains(p.requests[0].Instructions, absent) {
 				t.Fatal("wrong contract source", p.requests[0].Instructions)
 			}
 			if got := skillOutput(t, p.requests[1].Items, "skill"); got != body {
@@ -92,26 +140,81 @@ func checkProjectRoleContractOverridesTheora(t *testing.T) {
 	}
 }
 
-func checkProjectHarnessInstructionsOverrideTheora(t *testing.T) {
+func checkCommonAndProjectLayersForEveryRole(t *testing.T) {
 	t.Parallel()
-	for _, present := range []bool{false, true} {
-		s, p := skillRunSpec(t, "implementer", response(call("submit", `{"summary":"done","tests_run":[]}`)))
-		s.ProjectContracts = t.TempDir()
-		s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
-		putSkillText(t, s.HarnessContract, "Theora harness marker")
-		putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), "Target instructions must not enter")
-		want, absent := "Theora harness marker", "Project harness marker"
-		if present {
-			putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Project harness marker")
-			want, absent = absent, want
-		}
-		if _, err := Run(context.Background(), s); err != nil {
-			t.Fatal(err)
-		}
-		text := p.requests[0].Instructions
-		if !strings.HasPrefix(text, repositoryInstructions+"\n\n"+want) || strings.Contains(text, absent) || strings.Contains(text, "Target instructions must not enter") {
-			t.Fatal("wrong harness instructions", text)
-		}
+	for _, entry := range []struct{ role, stage string }{
+		{"implementer", "implement"}, {"reviewer", "review"}, {"cause", "cause"}, {"advisor", "advisor"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}, {"checker", "check"}, {"librarian", "wiki"},
+	} {
+		role := entry.role
+		t.Run(entry.stage, func(t *testing.T) {
+			for _, present := range []bool{false, true} {
+				s, _ := skillRunSpec(t, role)
+				s.Stage = entry.stage
+				if role == "advisor" {
+					s, _ = advisorSpec(t, "decision")
+				}
+				if role == "cause" {
+					putSkillText(t, filepath.Join(s.RoleContracts, role, "tools.md"), "Cause tools")
+				}
+				s.ProjectContracts = t.TempDir()
+				putSkillText(t, s.HarnessContract, "Common marker")
+				putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), "Target instructions must not enter")
+				putSkillText(t, filepath.Join(s.Worktree, "CLAUDE.md"), "Target instructions must not enter")
+				want := repositoryInstructions + "\n\nCommon marker\n\n"
+				if present {
+					putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Project marker")
+					want += "# Project rules (.theora/AGENTS.md)\n\nProject marker\n\n"
+				}
+				want += s.Instructions
+				frame, err := RequestFrame(&s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.HasPrefix(frame.Instructions, want) || strings.Contains(frame.Instructions, "Target instructions must not enter") {
+					t.Fatal("wrong contract layers", frame.Instructions)
+				}
+			}
+		})
+	}
+}
+
+func checkCommonContractUnreadableFails(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"empty-path", "missing", "directory", "binary", "harness-limit", "project-limit", "limits-independent"} {
+		t.Run(mode, func(t *testing.T) {
+			s, p := testSpec(t)
+			s.ProjectContracts = t.TempDir()
+			project := filepath.Join(s.ProjectContracts, "AGENTS.md")
+			putSkillText(t, project, "Project rules cannot replace the common contract")
+			switch mode {
+			case "empty-path":
+				s.HarnessContract = ""
+			case "missing":
+				s.HarnessContract += ".missing"
+			case "directory":
+				s.HarnessContract = t.TempDir()
+			case "binary":
+				putSkillText(t, s.HarnessContract, "binary\x00contract")
+			case "harness-limit":
+				putSkillText(t, s.HarnessContract, strings.Repeat("가", 16001))
+			case "project-limit":
+				putSkillText(t, project, strings.Repeat("가", 16001))
+			case "limits-independent":
+				putSkillText(t, s.HarnessContract, strings.Repeat("가", 16000))
+				putSkillText(t, project, strings.Repeat("나", 16000))
+			}
+			_, err := RequestFrame(&s)
+			if mode == "limits-independent" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "role contract unreadable") {
+				t.Fatalf("invalid contract prepared: %v", err)
+			}
+			if len(p.requests) != 0 {
+				t.Fatal("preparation called provider")
+			}
+		})
 	}
 }
 
@@ -171,7 +274,7 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 			}
 			want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
 				"\n\n# Theora repository rules\n\n" + theoraRuleText +
-				"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change" +
+				"\n\n" + roleToolText(s.Role) + "\n\n# Skills\n\n- check: Check the change" +
 				languageSection() + "\n\n" + s.Lessons
 			if len(p.requests) != 1 || p.requests[0].Instructions != want {
 				t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
@@ -181,13 +284,17 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 }
 
 func checkLessonsExcludedRoles(t *testing.T) {
-	for _, role := range []string{"cause", "designer", "curator"} {
-		t.Run(role, func(t *testing.T) {
+	for _, entry := range []struct{ role, stage string }{{"cause", "cause"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}} {
+		role := entry.role
+		t.Run(entry.stage, func(t *testing.T) {
 			end := roleEnd(role)
 			if role == "cause" {
 				end = call("submit_cause", `{"prior":[]}`)
+			} else if entry.stage == "curate" {
+				end = call("submit_digest", `{"content":"done"}`)
 			}
 			s, p := skillRunSpec(t, role, response(end))
+			s.Stage = entry.stage
 			if role == "cause" {
 				putSkillText(t, filepath.Join(s.RoleContracts, role, "tools.md"), toolAsset(t, role+"/tools.md"))
 			}
@@ -262,13 +369,15 @@ func sharedToolsFailure(t *testing.T, role, source, relative, mode string) {
 }
 
 func sharedToolsOtherRoles(t *testing.T) {
-	for _, role := range []string{"retro", "curator"} {
-		t.Run(role, func(t *testing.T) {
-			end := roleEnd(role)
-			if role == "retro" {
-				end = call("submit_cards", `{"cards":[]}`)
+	for _, stage := range []string{"retro", "curate"} {
+		t.Run(stage, func(t *testing.T) {
+			end := call("submit_cards", `{"cards":[]}`)
+			if stage == "curate" {
+				end = call("submit_digest", `{"content":"done"}`)
 			}
-			s, p := skillRunSpec(t, role, response(end))
+			s, p := skillRunSpec(t, "retro", response(end))
+			s.Stage = stage
+			putSkillText(t, filepath.Join(s.RoleContracts, "retro", "digest.md"), s.Instructions)
 			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
 			if err := os.Remove(filepath.Join(s.RoleContracts, "tools.md")); err != nil {
 				t.Fatal(err)
@@ -276,7 +385,7 @@ func sharedToolsOtherRoles(t *testing.T) {
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}
-			if len(p.requests) != 1 || p.requests[0].Instructions != s.Instructions+"\n\n"+toolGuidance(role)+languageSection() {
+			if len(p.requests) != 1 || p.requests[0].Instructions != repositoryInstructions+"\n\nTest harness marker\n\n"+s.Instructions+"\n\n"+toolGuidance(s)+languageSection() {
 				t.Fatal("tools changed a non-repository role")
 			}
 		})
@@ -321,7 +430,7 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 		want += "\n\n" + bodies["tools.md"]
 	}
 	want += "\n\n" + bodies[filepath.Join(role, "tools.md")]
-	want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
+	want += "\n\n# Skills\n\n- check: Check marker"
 	for _, entry := range planning {
 		want += "\n- " + entry.Name + ": " + entry.Description
 	}

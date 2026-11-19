@@ -10,10 +10,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf8"
 
@@ -26,6 +24,7 @@ const toolOutputLimit = 64 << 10
 type batchStats struct {
 	items, failed int
 	look          *codex.Item
+	run           *RunCheck
 }
 
 type binaryTextError struct{}
@@ -56,11 +55,12 @@ func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *rul
 		}
 		return fileBatch(spec, call.Name, items, rules)
 	}
+	if call.Name == "run" {
+		return observedRunTool(ctx, spec, args.Argv, call.CallID)
+	}
 	var output string
 	var denied bool
 	switch call.Name {
-	case "run":
-		output, denied = runTool(ctx, spec, args.Argv, call.CallID)
 	case "diff":
 		output, err = diffTool(ctx, spec, args)
 	case "search":
@@ -76,9 +76,6 @@ func executeTextTool(ctx context.Context, spec Spec, call codex.Item, rules *rul
 		stats.failed = 1
 	}
 	switch call.Name {
-	case "run":
-		// runCommandTool already budgets the exit line; clipping again could cut it.
-		return output, denied, batchStats{}
 	case "diff":
 		return clipOutput(output, 512<<10), denied, batchStats{}
 	case "search":
@@ -278,15 +275,22 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if args.CallID == "" {
 		return "", fmt.Errorf("call_id must not be empty")
 	}
-	gateID := regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(args.CallID)
-	if spec.OutputDir != "" && !gateID {
-		name, err := outputFilename(args.CallID)
+	if strings.HasPrefix(args.CallID, outputFilePrefix) {
+		output, err := readOutputFileReference(spec.OutputDir, args.CallID)
 		if err != nil {
 			return "", err
 		}
-		output, err := readFullOutput(spec.OutputDir, name)
+		return numberedOutput(outputLabel(args.CallID), output, args.Offset, args.Limit, toolOutputLimit)
+	}
+	callID, literal, err := ParseOutputReference(args.CallID)
+	if err != nil {
+		return "", err
+	}
+	_, _, executionErr := ParseRunReference(args.CallID)
+	if spec.OutputDir != "" && executionErr != nil && (literal || !gateOutputID(args.CallID)) {
+		output, err := ReadToolOutput(spec.OutputDir, callID)
 		if err == nil {
-			return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
+			return numberedOutput(outputLabel(args.CallID), output, args.Offset, args.Limit, toolOutputLimit)
 		}
 		if !os.IsNotExist(err) {
 			return "", err
@@ -299,7 +303,7 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
+	return numberedOutput(outputLabel(args.CallID), output, args.Offset, args.Limit, toolOutputLimit)
 }
 
 // Number long-line chunks separately so every byte remains reachable across output pages.
@@ -473,74 +477,57 @@ func editOutput(source, text string, first, last, budget int) (string, error) {
 }
 
 func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {
-	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
-	// Long output must not displace the command's exit status or error.
-	tail := fmt.Sprintf("\n[exit %d]", result.ExitCode)
-	if err != nil {
-		tail += "\n" + err.Error()
+	var finish func(context.Context) RunCheck
+	var executionID string
+	if spec.Role == "implementer" && spec.ObserveRun != nil {
+		var err error
+		executionID, err = newRunCallID()
+		if err != nil {
+			return "tool_error: " + err.Error(), false
+		}
+		finish = spec.ObserveRun(ctx)
 	}
+	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
+	if finish != nil {
+		check := finish(ctx)
+		check.CallID, check.Argv, check.ExitCode = executionID, spec.runArgv, result.ExitCode
+		if spec.runCheck != nil {
+			*spec.runCheck = check
+		}
+	}
+	// Reserve the status and issued reference once, before budgeting any body or error.
+	status, reference := fmt.Sprintf("\n[exit %d]", result.ExitCode), ""
+	outputID, fileID := "", callID
+	if finish != nil {
+		outputID, fileID = RunReference(spec.RunID, executionID), executionID
+		reference = "\n" + outputID
+	} else {
+		outputID = OutputReference(callID)
+	}
+	tail := status + reference
 	raw := string(result.Stdout) + string(result.Stderr)
+	if err != nil {
+		raw += "\n" + err.Error()
+	}
 	notice := ""
 	if spec.OutputDir != "" {
-		if err := writeFullOutput(spec.OutputDir, callID, raw); err != nil {
+		write := WriteToolOutput
+		if finish != nil {
+			write = WriteRunOutput
+		}
+		if err := write(spec.OutputDir, fileID, raw); err != nil {
 			logger := spec.Logger
 			if logger == nil {
 				logger = slog.Default().With("run", spec.RunID)
 			}
 			logger.Warn("full run output unavailable", "call_id", callID, "error", err)
-		} else {
-			notice = fmt.Sprintf("; full output: read_output %q", callID)
+		} else if finish == nil {
+			notice = fmt.Sprintf("; full output: read_output %q", fullOutputReference(callID))
 		}
 	}
 	output := strings.ToValidUTF8(raw, "\uFFFD")
 	limit := max(0, toolOutputLimit-len(tail))
 	return clipHeadTailNotice(output, limit, result.StdoutTruncated || result.StderrTruncated, notice) + tail, false
-}
-
-// Tool-supplied paths must not choose stored output filenames.
-func outputFilename(callID string) (string, error) {
-	if callID == "" || callID == "." || callID == ".." || len(callID) > 200 ||
-		strings.ContainsAny(callID, "/\\:*?\"<>|\x00\r\n") {
-		return "", fmt.Errorf("call_id cannot name an output file")
-	}
-	return callID + ".txt", nil
-}
-
-func writeFullOutput(dir, callID, output string) error {
-	name, err := outputFilename(callID)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return root.WriteFile(name, []byte(output), 0600)
-}
-
-func readFullOutput(dir, name string) (string, error) {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		// Only a non-directory proves no output file exists; other errors must not trigger fallback.
-		if info, statErr := os.Stat(dir); errors.Is(err, syscall.ENOTDIR) || statErr == nil && !info.IsDir() {
-			return "", os.ErrNotExist
-		}
-		return "", err
-	}
-	defer root.Close()
-	info, err := root.Stat(name)
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("output must name a regular file")
-	}
-	data, err := root.ReadFile(name)
-	return string(data), err
 }
 
 func argvAllowed(argv []string, allowed [][]string) bool {
@@ -556,6 +543,9 @@ func argvAllowed(argv []string, allowed [][]string) bool {
 }
 
 func clipOutput(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
 	if len(text) <= limit {
 		return text
 	}
@@ -563,10 +553,16 @@ func clipOutput(text string, limit int) string {
 }
 
 func truncatedOutput(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
 	kept := min(len(text), limit)
 	for {
 		kept = outputBoundary(text, kept)
 		marker := fmt.Sprintf("\n[truncated %d bytes]", len(text)-kept)
+		if len(marker) > limit {
+			return ""
+		}
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:kept] + marker
@@ -580,6 +576,9 @@ func clipHeadTailOutput(text string, limit int) string {
 }
 
 func clipHeadTailNotice(text string, limit int, atLeast bool, notice string) string {
+	if limit <= 0 {
+		return ""
+	}
 	if len(text) <= limit && !atLeast {
 		return text
 	}
@@ -599,6 +598,13 @@ func clipHeadTailNotice(text string, limit int, atLeast bool, notice string) str
 			count++
 		}
 		marker := fmt.Sprintf("\n[truncated %s%d bytes%s]\n", prefix, count, notice)
+		if len(marker) > limit {
+			if notice == "" {
+				return ""
+			}
+			notice = ""
+			continue
+		}
 		next := max(0, limit-len(marker))
 		if next >= kept {
 			return text[:head] + marker + text[start:]

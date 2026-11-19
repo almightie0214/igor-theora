@@ -9,12 +9,9 @@ import (
 )
 
 func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
-	if role == "curator" {
-		return []codex.ToolSpec{toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})}
-	}
 	tools := []codex.ToolSpec{
 		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); offset and limit apply to each file. 절대 경로는 worktree 밖을 읽기 전용으로 읽되 ~/.theora/secrets/(링크 포함)는 거부한다. ~/.theora/config/ 등 나머지 밖 경로는 읽는다.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
-		toolSchema("read_output", "Read stored tool output by call_id or gate-<run>-<n>; offset is one based, limit defaults to 2000 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_output", "Read stored tool output by call_id, execution reference <run_id>/<engine-issued-call-id>, literal output:<escaped-ID> or owned output-file:<hash> when supplied, or gate-<run>-<n>; offset is one based, limit defaults to 2000 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("list_dir", "List one directory level. 절대 경로는 worktree 밖을 읽기 전용으로 읽되 ~/.theora/secrets/(링크 포함)는 거부한다. ~/.theora/config/ 등 나머지 밖 경로는 읽으며 이름을 거르지 않는다.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200. 절대 경로는 worktree 밖의 Git checkout을 읽기 전용으로 검색한다. ~/.theora/secrets/(링크 포함)는 Git 실행 전 검색 루트를 거부하고 후보에서도 제외하며 제외 개수를 표시한다. ~/.theora/config/ 등 나머지 밖 경로는 읽는다.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 	}
@@ -72,11 +69,15 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	return tools
 }
 
+func digestSchema() codex.ToolSpec {
+	return toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})
+}
+
 func runDescription(role string) string {
 	if role == "checker" {
 		return "Execute an allowed argv prefix with the run timeout and 64 KiB output cap. After prefix checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
 	}
-	return "이 호스트의 run PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 파일 찾기·읽기·목록은 search·read_file·list_dir를 쓴다. run은 빌드·테스트·프로젝트 도구와 스크립트용이다. Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory."
+	return "이 호스트의 run PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 파일 찾기·읽기·목록은 search·read_file·list_dir를 쓴다. run은 빌드·테스트·프로젝트 도구와 스크립트용이다. Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory. 구현자·lane 실행은 시작·끝 tree와 동시 쓰기 run을 기록하고 끝줄에 tests_run에 인용할 <run_id>/<call_id>를 반환한다."
 }
 
 // OmittableTools is the implementer tool domain, excluding its required finish tool.
@@ -135,7 +136,7 @@ func submitSchema() codex.ToolSpec {
 	d := object("finding action reason", map[string]any{"finding": field("integer"), "action": map[string]any{"type": "string", "enum": []string{"fixed", "rejected"}}, "reason": field("string"), "cause": field("string")})
 	a := array(object("file rule reason", map[string]any{"file": field("string"), "rule": map[string]any{"type": "string", "enum": []string{"1", "2a", "2b"}}, "reason": field("string"), "check": array(field("string"))}))
 	a["maxItems"] = 50
-	return toolSchema("submit", "Finish implementation. Summary first line <=72 characters. In fix rounds report every numbered finding exactly once; fixed needs cause.", "summary tests_run", map[string]any{"summary": field("string"), "tests_run": array(field("string")), "dispositions": array(d), "notes": field("string"), "adjacent": a})
+	return toolSchema("submit", "Finish implementation. Summary first line <=72 characters. In fix rounds report every numbered finding exactly once; fixed needs cause.", "summary tests_run", map[string]any{"summary": field("string"), "tests_run": array(map[string]any{"type": "string", "description": "Theora run이 발급한 실행 참조 <run_id>/<call_id>; provider ID가 아닌 엔진 실행 ID이며 같은 attempt의 기록"}), "dispositions": array(d), "notes": field("string"), "adjacent": a})
 }
 
 func reviewSchema() codex.ToolSpec {

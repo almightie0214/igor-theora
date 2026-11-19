@@ -12,7 +12,7 @@ import (
 func (e *Engine) advisorOutput(ctx context.Context, a *attemptState, id int64, request agent.AdviceRequest, callID string) (string, error) {
 	parts := regexp.MustCompile(`^gate-([0-9]+)-[0-9]+$`).FindStringSubmatch(callID)
 	if request.Kind != "failure" || parts == nil {
-		return e.deps.Store.RunToolOutput(ctx, id, callID)
+		return e.ownRunOutput(ctx, id, callID)
 	}
 	runID, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {

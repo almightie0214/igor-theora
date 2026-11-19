@@ -41,16 +41,9 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 		a.result.(*mergeResult).Gate = "absent"
 		return nil
 	}
-	ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
-	if countErr != nil {
-		return countErr
-	}
 	outer := *a
 	var failedID int64
 	defer func() {
-		if err != nil && a.runID == 0 && ctx.Err() == nil && failure(err) == graph.MergedGateFailed && ordinary < e.settings().Limits.MaxFixRounds {
-			setMergedNext(&outer, head, commit, failedID, a.gateOutput)
-		}
 		*a = outer
 	}()
 	a.worktree = tree
@@ -61,28 +54,43 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 	if err == nil {
 		return nil
 	}
-	if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
-		return errors.Join(err, closeErr)
+	if !*rerun && ctx.Err() == nil && failure(err) == graph.MergedGateFailed {
+		packages := e.untouchedGatePackages(ctx, a.gateReport, commit, outer.base, outer.candidate)
+		if len(packages) > 0 {
+			if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+				return errors.Join(err, closeErr)
+			}
+			if noteErr := e.writeNote(ctx, outer.runID, map[string]any{"merged_gate_rerun": map[string]any{"gate_run": failedID, "packages": packages}}); noteErr != nil {
+				return noteErr
+			}
+			*rerun = true
+			err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true, head, commit) })
+			failedID = a.runID
+			if err == nil {
+				return nil
+			}
+		}
 	}
-	if *rerun || ctx.Err() != nil || failure(err) != graph.MergedGateFailed {
+	return e.finishMergedGate(ctx, a, &outer, head, commit, failedID, err)
+}
+
+func (e *Engine) finishMergedGate(ctx context.Context, a, outer *attemptState, head, commit string, failedID int64, err error) error {
+	if ctx.Err() == nil && failure(err) == graph.MergedGateFailed {
+		end, loopErr := e.detectAttemptLoop(ctx, a, err)
+		if loopErr != nil {
+			return errors.Join(err, loopErr, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
+		}
+		if end != nil {
+			a.roundEnd, outer.roundEnd = end, end
+			return errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
+		}
+		if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		setMergedNext(outer, head, commit, failedID, a.gateOutput)
 		return err
 	}
-	packages := e.untouchedGatePackages(ctx, a.gateReport, commit, outer.base, outer.candidate)
-	if len(packages) == 0 {
-		return err
-	}
-	if noteErr := e.writeNote(ctx, outer.runID, map[string]any{
-		"merged_gate_rerun": map[string]any{"gate_run": failedID, "packages": packages},
-	}); noteErr != nil {
-		return noteErr
-	}
-	*rerun = true
-	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true, head, commit) })
-	failedID = a.runID
-	if err != nil {
-		err = errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
-	}
-	return err
+	return errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))
 }
 
 func setMergedNext(a *attemptState, head, commit string, run int64, output string) {

@@ -96,21 +96,21 @@ const engineNoticeText = "# Engine notice\n\n엔진이 보낸 알림이다. 사�
 
 func checkEmptyResponseNotices(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		role      string
-		lane      bool
-		want, not string
+		name        string
+		role, stage string
+		lane        bool
+		want, not   string
 	}{
 		{name: "implementer", role: "implementer", want: "`submit`"},
 		{name: "lane", role: "implementer", lane: true, want: "`submit`"},
 		{name: "designer", role: "designer", want: "`reply`", not: "`submit`"},
 		{name: "reviewer", role: "reviewer", want: "`submit_review`", not: "`submit`"},
-		{name: "curator", role: "curator", want: "`submit_digest`", not: "`submit`"},
+		{name: "curate", role: "retro", stage: "curate", want: "`submit_digest`", not: "`submit`"},
 		{name: "retro", role: "retro", want: "`submit_cards`", not: "`submit`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testSpec(t, response(), response())
-			s.Role, s.Lane = tc.role, tc.lane
+			s.Role, s.Stage, s.Lane = tc.role, tc.stage, tc.lane
 			r, err := Run(context.Background(), s)
 			assertFailure(t, err, "no_progress")
 			notices := engineNotices(r.Conversation.Items)
@@ -119,6 +119,9 @@ func checkEmptyResponseNotices(t *testing.T) {
 			}
 			if !strings.Contains(notices[0].Text, tc.want) || tc.not != "" && strings.Contains(notices[0].Text, tc.not) {
 				t.Fatalf("%s notice: %q", tc.name, notices[0].Text)
+			}
+			if strings.Contains(notices[0].Text, `{"calls":`) {
+				t.Fatalf("HTTP response got a CLI format hint: %q", notices[0].Text)
 			}
 		})
 	}

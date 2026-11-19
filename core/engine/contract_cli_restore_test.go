@@ -218,7 +218,7 @@ func checkCLIRestore(t *testing.T, measured bool) {
 	})
 	spec := agent.Spec{
 		Role: "implementer", Model: "implementer", Provider: provider, Clock: f.clock,
-		RoleContracts: f.deps.RoleContractsDir, Packet: "CLI restoration",
+		RoleContracts: f.deps.RoleContractsDir, HarnessContract: f.deps.HarnessContract, Packet: "CLI restoration",
 		TempDir: t.TempDir(),
 		Sink: func(kind string, payload json.RawMessage) error {
 			events = append(events, store.Event{Seq: int64(len(events) + 1), Kind: kind, Payload: string(payload)})

@@ -18,7 +18,8 @@ import (
 
 func newCurator(t *testing.T) *fixture {
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Roles.Curator = Role{Provider: "codex", Model: "curator", ContextTokens: 166667}
+	f.deps.Roles.Retro = Role{Provider: "codex", Model: "curator", ContextTokens: 166667}
+	f.deps.Retro.Every, f.deps.Retro.At = "off", "09:00"
 	f.e = New(f.deps)
 	f.e.reset = true
 
@@ -28,7 +29,8 @@ func newCurator(t *testing.T) *fixture {
 		n, _, _ := strings.Cut(line, " ")
 		return digestReply(digestText(n, "New digest")), nil
 	})
-	f.write(".theora/roles/curator/agent.md", strings.Repeat("Summarize accepted pairs into the local digest. ", 100))
+	f.write(".theora/roles/retro/digest.md", strings.Repeat("Summarize accepted pairs into the local digest. ", 100))
+	f.write(".theora/roles/retro/agent.md", strings.Repeat("Operational cards contract marker. ", 150))
 	return f
 }
 
@@ -96,6 +98,12 @@ func caseCuratorCorrectsRejectedDigest(t *testing.T) {
 			f.write(".theora/lessons/digest.md", before)
 			seedCurator(f, 25)
 			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if req.Model != f.deps.Roles.Retro.Model || !strings.HasSuffix(req.CacheKey, "/retro") || !strings.Contains(req.Instructions, "Summarize accepted pairs into the local digest.") || strings.Contains(req.Instructions, "Operational cards contract marker.") {
+					t.Error("curate did not use the retro model, role and digest contract")
+				}
+				if len(req.Tools) != 1 || req.Tools[0].Name != "submit_digest" {
+					t.Error("curate exposed tools other than submit_digest", req.Tools)
+				}
 				if n == 0 {
 					return digestReply(badDigest(mode)), nil
 				}

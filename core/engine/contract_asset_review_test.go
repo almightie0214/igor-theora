@@ -185,7 +185,6 @@ func checkAssetMergedPass(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: {Argv: []string{"fixture", "fail"}, ExitCode: 1}}}
 	f.e.deps.Gate = g
-	f.e.deps.Limits.MaxFixRounds = 2
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0, 2:

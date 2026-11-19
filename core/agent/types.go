@@ -78,9 +78,12 @@ type Spec struct {
 	contract                                          *requestContract
 	executor                                          executor
 	refreshPath                                       func() error
+	runCheck                                          *RunCheck
+	runArgv                                           []string
 	assetOps                                          *assetOps
 	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
+	Stage                                             string
 	CLIDir                                            string
 	DiffBases                                         []string
 	DiffRanges                                        []DiffRange
@@ -132,12 +135,15 @@ type Spec struct {
 	Provider                                          Provider
 	Sink                                              Sink
 	OutputDir                                         string
+	RunOutputDir                                      string
 	TempDir                                           string
 	AssetRoot, AssetHome                              string
 	Logger                                            *slog.Logger
 	ReadOutput                                        func(callID string) (string, error)
 	Look                                              func(context.Context, LookRequest) (string, codex.Image, error)
 	CheckSubmit                                       func() error
+	CheckTestsRun                                     func(context.Context, []string) error
+	ObserveRun                                        func(context.Context) func(context.Context) RunCheck
 	SubmitNotice                                      func(context.Context, Submit) (string, error)
 	Delegate                                          func(context.Context, []Lane) (string, error)
 	RecordDecision                                    func(context.Context, string, Decision) (string, error)

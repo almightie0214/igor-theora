@@ -13,7 +13,7 @@ import (
 )
 
 func submitMergedFix() codex.Response {
-	return response(toolCall("submit", map[string]any{"summary": "TestChanged is unrelated to candidate behavior; retry unchanged", "tests_run": []string{"fixture"}, "dispositions": []any{}}))
+	return response(toolCall("submit", map[string]any{"summary": "TestChanged is unrelated to candidate behavior; retry unchanged", "tests_run": []string{}, "dispositions": []any{}}))
 }
 
 func caseMergedGateFailureContinuesAttempt(t *testing.T) {
@@ -47,7 +47,6 @@ func newMergedFix(t *testing.T) (*fixture, *mergedCheck) {
 }
 
 func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *mergedCheck) {
-	f.e.deps.Limits.MaxFixRounds = 2
 	f.deps = f.e.deps
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

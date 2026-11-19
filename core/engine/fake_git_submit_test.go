@@ -23,6 +23,27 @@ func (g *fakeGitBound) SnapshotCommit(ctx context.Context, tree, parent string) 
 	return g.state.commit([]string{parent}, files), nil
 }
 
+func (s *fakeGitState) changedTrees(base, head string) ([]string, error) {
+	files := func(id string) (map[string][]byte, error) {
+		if commit, ok := s.commits[id]; ok {
+			return commit.files, nil
+		}
+		if tree, ok := s.trees[id]; ok {
+			return tree, nil
+		}
+		return nil, fmt.Errorf("unknown tree or commit %s", id)
+	}
+	before, err := files(base)
+	if err != nil {
+		return nil, err
+	}
+	after, err := files(head)
+	if err != nil {
+		return nil, err
+	}
+	return fakeChanges(before, after), nil
+}
+
 // Observes content without creating commits or moving a branch; JSON map order is enough, Git's hash is not.
 func (g *fakeGitBound) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
 	err := g.begin(ctx, "SubmitTree", path, base)

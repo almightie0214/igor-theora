@@ -67,7 +67,6 @@ func TestModelTurn(t *testing.T) {
 				resp.Provider, resp.Model = req.Provider, req.Model
 				return resp, nil
 			})
-			f.e.deps.Limits.MaxFixRounds = 2
 			f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
 			seen := make(chan codex.Request, 2)
 			firstCall := f.provider.count("t1/" + row.want[0])
@@ -151,7 +150,6 @@ func caseTurnSettingsBetweenRuns(t *testing.T) {
 	designOK(t, err)
 	designOK(t, recordFixtureModelTurn(t, f, a, plan))
 	executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2 WHERE goal_id='g1' AND id='t1'`)
-	f.e.deps.Limits.MaxFixRounds = 2
 	later := f.e.settings()
 	later.Roles.Implementer = turnTestRole([]string{"x", "a", "y"})
 	seen := make(chan codex.Request, 3)
@@ -176,7 +174,7 @@ func caseTurnSettingsBetweenRuns(t *testing.T) {
 	a = f.e.newAttempt(f.task("t1"), nil)
 	a.job = &job{}
 	cause := f.e.runAttemptStages(f.ctx, a, true)
-	if failure(cause) != graph.GateFailed || a.round != 2 || a.roundEnd == nil || !a.roundEnd.Consuming {
+	if failure(cause) != graph.GateFailed || a.round != 2 || a.roundEnd == nil || a.roundEnd.Loop != "gate" {
 		t.Fatalf("retry attempt did not exhaust both gate rounds: %v; %+v; %s", cause, a.roundEnd, f.log.String())
 	}
 	assertTurnRequest(t, awaitSignal(t, f.waitCtx, seen), []string{"b", "a"}, initial)
@@ -242,7 +240,6 @@ func turnFailure(t *testing.T, f *fixture, mode, sent, served string) (*attemptS
 		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.InternalError, `{}`, f.clock.Now()))
 		return a, id
 	}
-	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(gateArgs("fail"))
 	f.provider.set("t1/"+f.e.deps.Roles.Implementer.Model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		resp := writeSubmit("t1.txt", "first\n")

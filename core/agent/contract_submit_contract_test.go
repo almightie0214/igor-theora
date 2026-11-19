@@ -30,6 +30,8 @@ func TestSubmitContract(t *testing.T) {
 		{"SubmitAdjacentNoticeDropsTrailingCalls", checkSubmitAdjacentNoticeDropsTrailingCalls},
 		{"CauseSubmission", checkCauseSubmission},
 		{"SubmitNoticeContext", checkSubmitNoticeContext},
+		{"ExecutionReferences", checkSubmitExecutionReferences},
+		{"JoinedExecutionReferences", checkJoinedExecutionReferences},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -63,7 +65,7 @@ func checkCauseAndRule(t *testing.T) {
 	for _, tc := range []struct {
 		name, role, tool, args, rejection string
 	}{
-		{"fixed without cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed"}]}`, "fixed disposition requires cause: the broken rule or assumption, where it lives, and whether the same cause exists elsewhere"},
+		{"fixed without cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed"}]}`, "fixed disposition requires cause:"},
 		{"fixed blank cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed","cause":" \n"}]}`, "fixed disposition requires cause"},
 		{"fixed with cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed","cause":"caller assumed writes were guarded; guard moved to state owner; no other writers"}]}`, ""},
 		{"rejected without cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"rejected","reason":"requirement contradicts claim"}]}`, ""},

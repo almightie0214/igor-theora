@@ -522,11 +522,11 @@ func checkCLIRetroDir(t *testing.T) {
 
 func checkCLICuratorDir(t *testing.T) {
 	f := newCurator(t)
-	f.e.deps.Roles.Curator = cliTestRole(f.e.deps.Roles.Curator, "primary")
+	f.e.deps.Roles.Retro = cliTestRole(f.e.deps.Roles.Retro, "primary")
 	seedCurator(f, 20)
 	requests := make(chan codex.Request, 1)
 	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		want := filepath.Join(f.dir, ".theora", "tmp", "run-"+req.RunID+"-curator")
+		want := filepath.Join(f.dir, ".theora", "tmp", "run-"+req.RunID+"-retro")
 		if req.CLI == nil || req.CLI.Dir != want || req.CLI.Dir == f.dir {
 			return codex.Response{}, fmt.Errorf("curator CLI dir = %+v; want %s", req.CLI, want)
 		}

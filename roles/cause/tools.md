@@ -2,6 +2,6 @@ Your tools are read_file, read_output, list_dir, search, diff, and submit_cause,
 
 read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve this assessment run's stored output.
 
-diff defaults to the authorized base..submit-tree range; an explicit to requires an authorized from/to pair. It truncates at 512 KiB; other outputs at 64 KiB. Omitted text is unread. Use focused code reads when a material change is truncated. Read callers and sibling paths outside the diff to assess the selected cause, not to add new findings.
+diff defaults to the authorized base..submit-tree range; an explicit to requires an authorized from/to pair. It truncates at 512 KiB; other outputs at 64 KiB. Omitted text is unread. Use focused code reads when a material change is truncated. 선택된 cause의 찾기 기준이 원인에서 나왔는지 확인하고, 그 기준으로 allowed 전체를 search해 diff 밖 호출자·형제 경로에도 같은 원인이 남았는지 확인한다. 새 지적을 만들기 위한 읽기가 아니다.
 
 End with submit_cause. Its only argument is prior: one entry per checked fixed finding number, with finding, resolved, and reason. Unresolved reasons start with 증상만 막음. Do not provide a verdict, reraises, or new findings.

@@ -60,11 +60,22 @@ agy는 사용자 메시지 하나에서 앞 192,000바이트만 모델에 넘기
 
 ### system prompt
 
-`cliInstructions`는 `Request.Instructions` 뒤에 고정 안내와 별칭(`{tmp}`·`{assets}`·`{tools}`)의 실제 경로, Theora 도구 schema를 붙인다. 안내는 Theora 계약의 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file`·`run` 대신 바이너리 도구를 쓰라고 하고, 나머지 Theora 도구는 turn을 끝내는 답으로 부르라고 한다: `{"calls":[{"name":…,"arguments":{…}}]}`. `CLIToolAllowed`가 일곱 개 대체 도구와 `delegate`를 도구 목록에서 뺀다. `OutputSchema`가 있는 요청(compaction checkpoint)은 그 schema의 JSON 하나로 답하라는 안내로 바뀐다.
+`cliInstructions`는 `Request.Instructions` 뒤에 고정 안내와 별칭(`{tmp}`·`{assets}`·`{tools}`)의 실제 경로, Theora 도구 schema를 붙인다. 안내는 Theora 계약의 `read_file`·`list_dir`·`search`·`write_file`·`edit_file`·`delete_file` 대신 바이너리 도구를 쓰라고 한다. 일반 명령도 native 도구로 하되 submit에 인용할 검사는 Theora `run`으로 돌리라고 한다(native 명령은 엔진 검사 기록이 아니라 `tests_run`에 인용할 수 없다 → [[검사-증거-실행-기록#구독 CLI 구현자]]). 나머지 Theora 도구는 turn을 끝내는 답으로 부르라고 한다: `{"calls":[{"name":…,"arguments":{…}}]}`. `CLIToolAllowed`가 여섯 개 대체 도구(`run` 제외)와 `delegate`를 도구 목록에서 뺀다. `OutputSchema`가 있는 요청(compaction checkpoint)은 그 schema의 JSON 하나로 답하라는 안내로 바뀐다.
+
+두 경우 모두 `finalAnswer` 문장이 붙는다: 최종 답이 Theora turn을 끝내고, 그때 띄워 둔 백그라운드 명령·하위 작업은 멈추며 결과가 오지 않으니 필요한 결과는 기다린 뒤 답하라는 것이다. turn마다 바이너리 프로세스를 새로 띄우고 끝나면 멈추므로(위 "왜 provider 요청 하나로 넣었나") 모델이 "다음 turn에 결과가 온다"고 믿지 않게 하려는 안내다. 프로세스와 백그라운드 작업을 turn 뒤에도 살려 두는 일은 하지 않기로 했다.
 
 ### 끝 답 → 도구 호출
 
-`cliAnswer`가 답 글의 앞뒤 공백과 한 겹의 코드 울타리를 벗기고 `{"calls":[…]}` 모양이면 호출마다 `function_call` 항목을 만든다(call id는 `cli_<무작위>`로 새로 만든다). 응답 Items는 답 글 message 다음에 호출 항목들이다. 모양이 틀리면(이름 없음, arguments가 객체가 아님) 답 글 message만 준다. 이후는 루프의 기존 규칙이다: 호출은 `executeCall`(기록·검증·종료·안내), 목록에 없는 이름은 `unknown tool`, 호출 없는 답은 "tool 호출이 없다" 안내와 `no_progress`다 → [[에이전트-루프]].
+한 prompt 안에서 답이 여러 번 나올 수 있다. agy는 모델이 앞서 띄운 백그라운드 명령이 끝나면 시스템 메시지를 prompt 중간에 넣고, 모델이 같은 답을 다시 낸 일이 있었다. ACP `agent_message_chunk`에는 메시지 경계가 없어 수집기(`acpState`)는 글을 한 버퍼에 이어 붙이고, claudecode는 `result` 줄을 쓴다. 그래서 경계는 수집이 아니라 답 계약(답 하나 = JSON 값 하나)에서 찾으며, 두 provider가 공유하는 `cliAnswer`(`core/codex/cli_turn.go`) 한 곳에서 고른다. 수집기는 이 때문에 바꾸지 않았다.
+
+- **마지막 답 고르기.** `cliJSONAnswers`가 글을 앞에서부터 답 조각으로 읽는다. 조각 하나는 JSON 값 하나이거나 코드 울타리(```` ``` ````·```` ```json ````) 안의 JSON 값 하나이고 조각 사이에는 공백(`unicode.IsSpace`)만 온다(`cliAnswerPart`). 모든 조각이 읽히면 마지막 조각이 답이며, 호출 해석과 `OutputSchema` 요청의 답 메시지가 그 조각으로 이루어진다. 조각이 하나면 이전과 같은 결과다.
+- **하나라도 안 읽히면 글 전체가 메시지다.** 일반 글 뒤에 JSON이 붙은 경우(예: "기다린다" 뒤 `{"calls":…}`)는 호출을 만들지 않는다. 호출 후보는 표시용으로 가공한 글이 아니라 판독이 성공한 조각에서만 나온다(`cliLastAnswer`의 `parsed`). 판독 실패를 호출 경로와 분리한 것이 이 규칙의 핵심이다.
+- **표시용 울타리 벗기기.** 판독에 실패한 글이 일반 답 하나를 한 겹의 울타리로 감싼 것이면 `cliUnfenceMessage`가 바깥 울타리만 벗겨 메시지로 보인다(기존 표시 유지). 벗기기는 호출 해석에 쓰이지 않는다. 글 중간에 닫는 경계나 별도 답의 여는 울타리가 있으면(`cliEarlierFenceClose`·`cliLineFenceBoundary`·`cliNextFence`) 여러 답이 붙은 글로 보고 원문을 그대로 둔다. 4칸 이상 또는 탭으로 들여쓴 줄, 같은 줄에서 짝이 맞는 인라인 코드, 따옴표 안의 백틱은 본문으로 취급한다. 원문 보존이 우선이며, 모호한 경우도 호출을 만들지 않는 쪽이다. 이 경계는 리뷰에서 여러 번 좁혀졌고 `TestCLITurn`의 `answer` 표에 사례가 쌓여 있다.
+- **호출 변환.** 마지막 조각이 `{"calls":[…]}` 모양이면 호출마다 `function_call` 항목을 만든다(call id는 `cli_<무작위>`로 새로 만든다). 응답 Items는 답 글 message 다음에 호출 항목들이다. 모양이 틀리면(이름 없음, arguments가 객체가 아님) 답 글 message만 준다.
+
+이후는 루프의 기존 규칙이다: 호출은 `executeCall`(기록·검증·종료·안내), 목록에 없는 이름은 `unknown tool`, 호출 없는 답은 "tool 호출이 없다" 안내와 `no_progress`다. 응답이 CLI 대상(`Response.Agent`)이면 `withoutCalls`(`core/agent/loop.go`)의 안내에 한 문장이 더 붙어 Theora tool은 최종 답 전체를 `{"calls":[{"name":…,"arguments":{}}]}` JSON 값 하나로 써서 부른다고 알린다. 해석 실패가 "호출 없음"으로 보이는 CLI에서 모델이 "호출했는데 막혔다"고 오해하지 않게 하려는 것이다. HTTP 대상 알림에는 이 문장이 없고 두 번째 빈 응답의 `no_progress`는 그대로다 → [[에이전트-루프]].
+
+근거 테스트: `TestCLIACP`(`core/codex/contract_cli_acp_test.go`: 같은·다른·울타리 두 답, 앞 조각이 일반 글인 경우), `TestCLITurn`(`core/codex/contract_cli_test.go`, `core/codex/contract_cli_answer_test.go`: 출력 schema 요청과 울타리 표시 사례), `TestCLILoop`·`TestRunLimits`(`core/agent/contract_cli_loop_test.go`, `core/agent/contract_run_limits_test.go`: 안내 문장 유무). 실제 agy로 운영 중 `no_progress`·"호출을 찾지 못했다" 알림 수를 센 관찰은 이 위키가 읽은 범위에서는 확인하지 못했다.
 
 ## 세션 표
 

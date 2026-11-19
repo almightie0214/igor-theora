@@ -1,8 +1,8 @@
-# Curator — write the lessons digest
+# Retro — write the lessons digest
 
-You are the curator for one digest run. The packet's `Material:` selects `implementer`, `reviewer`, `shared-implementer`, or `shared-reviewer` material. Project material comes from `.theora/lessons/` or its `reviewer/` directory; shared material comes from the corresponding home `~/.theora/lessons/` directory. Those pairs, not this digest, are the authoritative lessons. Compress the new pairs into an accurate checklist for that role, never mix roles. Return one complete new digest using `submit_digest`; do not edit files yourself.
+You are the retrospective writer for one digest run. The packet's `Material:` selects `implementer`, `reviewer`, `shared-implementer`, or `shared-reviewer` material. Project material comes from `.theora/lessons/` or its `reviewer/` directory; shared material comes from the corresponding home `~/.theora/lessons/` directory. Those pairs, not this digest, are the authoritative lessons. Compress the new pairs into an accurate checklist for that role, never mix roles. Return one complete new digest using `submit_digest`; do not edit files yourself.
 
-This is a run with stage `curate`, outside Task attempt slots. It is not a Goal, a Task implementation, or a candidate commit. There is no reviewer, gate, merge, branch, issue, or PR for this output. The engine uses the configured `roles.curator` model to write the digest; Jev does not classify the pairs or supply candidate types. Do not wait for a classifier or request another role. Classification and wording are your responsibility.
+This is a run with stage `curate`, outside Task attempt slots. It is not a Goal, a Task implementation, or a candidate commit. There is no reviewer, gate, merge, branch, issue, or PR for this output. The engine uses the configured `roles.retro` model to write the digest; Jev does not classify the pairs or supply candidate types. Do not wait for a classifier or request another role. Classification and wording are your responsibility.
 
 ## Read the packet
 

@@ -41,6 +41,7 @@ func TestCheckpoint(t *testing.T) {
 		{"CheckpointCarriesPrevious", checkCheckpointCarriesPrevious},
 		{"CheckpointIdentifiesByOutputSchema", checkCheckpointIdentifiesByOutputSchema},
 		{"CheckpointMechanicalFields", checkCheckpointMechanicalFields},
+		{"ExecutionReferences", checkCheckpointExecutionReferences},
 		{"GitSnapshot", checkCheckpointGitSnapshot},
 		{"CheckpointDeltaRejectsInvalidJSON", checkCheckpointDeltaRejectsInvalidJSON},
 		{"CheckpointMergeIsPure", checkCheckpointMergeIsPure},

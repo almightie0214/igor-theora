@@ -183,7 +183,6 @@ func checkImplementerResetRestart(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"t1.txt": "base contents\n"})
 	f.moveMain(f.base)
-	f.deps.Limits.MaxFixRounds = 3
 	f.e = New(f.deps)
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()

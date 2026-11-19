@@ -7,4 +7,4 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Curator, Retro, Checker, Librarian Role }
+type Roles struct{ Implementer, Reviewer, Retro, Checker, Librarian Role }

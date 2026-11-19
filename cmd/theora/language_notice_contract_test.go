@@ -144,13 +144,14 @@ func noticeRunEngine(t *testing.T, s *store.Store, project string, provider *not
 	cfg, err := config.Load(projectConfigPath(project))
 	designOK(t, err)
 	roles := filepath.Join(project, ".theora", "roles")
+	writeTestFile(t, filepath.Join(roles, "AGENTS.md"), "Common harness instructions.")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Update cards then reply. ", 200))
 	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Use update_card and reply.")
 	role := engine.Role{Provider: "codex", Model: "test", ContextTokens: 200000}
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
 	var logs bytes.Buffer
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: &chatWriteJudge{}, Clock: chatWriteClock{at: at}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(&logs, nil)), AfterTick: func() {
+	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, HarnessContract: filepath.Join(roles, "AGENTS.md"), Git: chatWriteGit{dir: project}, Provider: provider, Judge: &chatWriteJudge{}, Clock: chatWriteClock{at: at}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(&logs, nil)), AfterTick: func() {
 		if done() {
 			cancel()
 		}

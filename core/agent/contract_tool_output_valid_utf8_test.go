@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -33,13 +31,13 @@ func checkUTF8OutputPages(t *testing.T) {
 	raw := strings.Repeat("\xffA", 30000) + "END"
 	want := strings.Repeat("\uFFFDA", 30000) + "END"
 	s := Spec{Role: "implementer", OutputDir: t.TempDir(), ReadOutput: func(string) (string, error) { return raw, nil }}
-	if err := writeFullOutput(s.OutputDir, "utf8-call", raw); err != nil {
+	if err := WriteToolOutput(s.OutputDir, "utf8-call", raw); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"utf8-call", "gate-1-1"} {
 		readAllOutputPages(t, s, id, want)
 	}
-	stored, err := os.ReadFile(filepath.Join(s.OutputDir, "utf8-call.txt"))
+	stored, err := ReadToolOutput(s.OutputDir, "utf8-call")
 	if err != nil || string(stored) != raw {
 		t.Fatalf("read_output changed file: bytes=%d err=%v", len(stored), err)
 	}
@@ -60,7 +58,7 @@ func checkUTF8RunOutput(t *testing.T) {
 		t.Fatalf("run: bytes=%d valid=%v denied=%v tail=%q", len(out), utf8.ValidString(out), denied, out[max(0, len(out)-100):])
 	}
 	checkUTF8OutputRecord(t, "run", out, out)
-	raw, err := os.ReadFile(filepath.Join(s.OutputDir, "utf8-call.txt"))
+	raw, err := ReadToolOutput(s.OutputDir, "utf8-call")
 	want := strings.Repeat("A", toolOutputLimit-64) + strings.Repeat("\xffA", 32) + "\xed\x95"
 	if err != nil || string(raw) != want {
 		t.Fatalf("raw output file changed: bytes=%d err=%v", len(raw), err)

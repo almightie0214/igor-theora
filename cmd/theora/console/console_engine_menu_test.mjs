@@ -143,7 +143,7 @@ $('project-confirm').querySelector('[data-action="project-remove-cancel"]').clic
 projects[0].counts.running=0;await move('/tasks?project=A&view=status');await refresh();
 console.log('PASS single engine: ready first/reconnect base, running/waiting/restarting transitions and precedence across header/project table/detail, waiting stop, named unavailable/leaving reasons, removal running count, global SSE errors, UI restart');
 
-const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','curator','retro','checker','librarian'].map(k=>[k,[]]))};
+const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','retro','checker','librarian'].map(k=>[k,[]]))};
 const root=document.createElement('div');
 for(const tab of ['accounts','roles','execution','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
@@ -152,9 +152,9 @@ for(const tab of ['accounts','roles','execution','notify']){
 }
 settings.roles_inherited={};
 root.innerHTML=V.settings(settings,'roles');
-assert.equal(root.querySelectorAll('[data-role]').length,6);assert.equal(root.querySelector('[data-role="babysitter"]'),null);
-assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role),['implementer','reviewer','curator','retro','checker','librarian']);
-for(const name of ['curator','retro','checker','librarian']){const card=root.querySelector(`[data-role="${name}"]`);assert.equal(card.dataset.off,'true');assert.ok(card.querySelectorAll('[data-pick]').some(n=>n.dataset.pick===''&&n.textContent==='끄기'));}
+assert.equal(root.querySelectorAll('[data-role]').length,5);assert.equal(root.querySelector('[data-role="babysitter"]'),null);
+assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role),['implementer','reviewer','retro','checker','librarian']);
+for(const name of ['retro','checker','librarian']){const card=root.querySelector(`[data-role="${name}"]`);assert.equal(card.dataset.off,'true');assert.ok(card.querySelectorAll('[data-pick]').some(n=>n.dataset.pick===''&&n.textContent==='끄기'));}
 assert.equal(root.querySelector('[data-role="designer"]'),null);
 settings.roles.implementer=Array.from({length:8},()=>({provider:'codex',model:'sol',effort:'high'}));root.innerHTML=V.settings(settings,'roles');
 assert.deepEqual(root.querySelectorAll('[data-table="roles"] tbody[data-role]').map(n=>n.dataset.role),V.roleTableOrder);assert.equal(root.querySelector('[data-role="implementer"]').querySelectorAll('tr[data-role-row]').length,8);
@@ -165,7 +165,7 @@ render(V.cacheCard({}, {error:attack}));assert.ok(root.querySelector('.error-tex
 render(V.cacheCard({}, {since:null,rows:[{provider:'claude',model:attack,effect:null,counts:{}}]}));
 assert.ok(root.querySelector('[data-cache-row]').textContent.includes(attack));
 assert.equal(root.querySelector('[data-cache-row] [data-col="effect"]').textContent,'—');
-console.log('PASS settings views: six roles, optional off/shorter column, live-settings explanation; cache errors and model escaping');
+console.log('PASS settings views: five roles, optional off/shorter column, live-settings explanation; cache errors and model escaping');
 
 const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;await refresh();
 assert.ok($('engine').title.includes('revision '+attack+' · UI '+attack));assert.equal($('engine').querySelectorAll('img,script,[onerror],[onclick]').length,0);

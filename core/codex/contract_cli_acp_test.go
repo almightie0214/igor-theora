@@ -21,6 +21,7 @@ func TestCLIACP(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"protocol", checkACPProtocol},
+		{"lastAnswer", checkACPLastAnswer},
 		{"noEffort", checkACPNoEffort},
 		{"unsplitLimit", checkACPUnsplitLimit},
 		{"split", checkACPSplit},
@@ -243,6 +244,9 @@ func acpCheckSession(call map[string]any, req Request, resume bool) error {
 	agy, _ := meta["antigravity"].(map[string]any)
 	system, _ := agy["systemPrompt"].(map[string]any)
 	text, _ := system["append"].(string)
+	if err := cliBackgroundGuidance(text); err != nil {
+		return err
+	}
 	for _, want := range []string{req.Instructions, "calls"} {
 		if !strings.Contains(text, want) {
 			return fmt.Errorf("system append missing %s: %s", want, text)
@@ -348,6 +352,57 @@ func acpSimple(method string, effort bool, text string, capture func(map[string]
 			}
 		}
 		return acpFinish(p, prompt, text)
+	}
+}
+
+func checkACPLastAnswer(t *testing.T) {
+	first := `{"calls":[{"name":"record_decision","arguments":{"choice":"yes"}}]}`
+	args := "{\"summary\":\"done with ``` and }{\"}"
+	last := `{"calls":[{"name":"submit","arguments":` + args + `}]}`
+	fencedFirst, fencedLast := "```\n"+first+"\n```", "```json\r\n"+last+"\r\n```"
+	for _, tc := range []struct {
+		name, a, b, message string
+		call                bool
+	}{
+		{"duplicate", last, last, last, true},
+		{"different", first, last, last, true},
+		{"fenced", fencedFirst, fencedLast, last, true},
+		{"mixed", "[null, true]\t", fencedLast, last, true},
+		{"prose prefix", "Waiting for results.\n", last, "Waiting for results.\n" + last, false},
+		{"inline code before fenced calls", "```go test``` 결과를 기다린다.", fencedLast, "```go test``` 결과를 기다린다." + fencedLast, false},
+		{"prose suffix", first, "\nWaiting for results.", first + "\nWaiting for results.", false},
+		{"bad fenced part", "```json\nWaiting for results.\n```\n", fencedLast, "```json\nWaiting for results.\n```\n" + fencedLast, false},
+		{"indented closer between answers", "```\n기다린다\n  ```", fencedLast, "```\n기다린다\n  ```" + fencedLast, false},
+		{"multiple values in one fence", "```\n" + first + last + "\n```\n", fencedLast, "```\n" + first + last + "\n```\n" + fencedLast, false},
+		{"no calls in last", first, `{"summary":"done"}`, `{"summary":"done"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := acpFixture(t, func(p *cliPeer) error {
+				prompt, err := acpStartPrompt(p, "session/new", false)
+				if err != nil {
+					return err
+				}
+				if err := acpChunk(p, tc.a); err != nil {
+					return err
+				}
+				return acpFinish(p, prompt, tc.b)
+			})
+			resp, err := (&CLIClient{Provider: "agy", StartAgent: fixture.start}).Complete(t.Context(), acpRequest(t))
+			cliAssertStopped(t, fixture)
+			if !tc.call {
+				checkACPAnswer(t, resp, err, tc.message)
+				return
+			}
+			if err != nil || len(resp.Items) != 2 {
+				t.Fatalf("response %+v error %v", resp, err)
+			}
+			item := resp.Items[1]
+			if item.Kind != "function_call" || item.Name != "submit" || item.CallID == "" || item.Arguments != args {
+				t.Fatalf("call %+v", item)
+			}
+			resp.Items = resp.Items[:1]
+			checkACPAnswer(t, resp, nil, tc.message)
+		})
 	}
 }
 

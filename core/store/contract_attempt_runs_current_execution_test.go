@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -96,6 +97,42 @@ func TestAttemptRunsCurrentExecution(t *testing.T) {
 		})
 	}
 	t.Run("reopen_new_connection", checkAttemptRunsReopen)
+	t.Run("applied_split_new_connection", checkAttemptRunsSplit)
+}
+
+func checkAttemptRunsSplit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "split.sqlite3")
+	s, ref := newSplitStore(t, path, false)
+	ctx := context.Background()
+	currentExecutionRun(t, s, ref, Run{Stage: "prepare", Attempt: 1})
+	source, decision := storedSplitChoice(t, s, ref, splitChildren)
+	attempt := 1
+	before, err := s.Runs(ctx, ref, &attempt)
+	if err != nil || len(before) == 0 {
+		t.Fatalf("unapplied split retired execution: %+v %v", before, err)
+	}
+	if err := s.ApplyAttemptSplit(ctx, ref, source, decision, designAt()); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	got, err := reader.Runs(ctx, ref, &attempt)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("split source still current before prepare: %+v %v", got, err)
+	}
+	id := currentExecutionRun(t, s, ref, Run{Stage: "prepare", Attempt: 1, Status: "interrupted", Failure: graph.Interrupted})
+	currentExecutionRun(t, s, ref, Run{Stage: "prepare", Attempt: 1})
+	got, err = reader.Runs(ctx, ref, &attempt)
+	if err != nil || len(got) != 2 || got[0].ID != id {
+		t.Fatalf("current split execution: %+v %v", got, err)
+	}
+	all, err := reader.Runs(ctx, ref, nil)
+	if err != nil || len(all) != len(before)+2 {
+		t.Fatalf("complete history lost: %+v %v", all, err)
+	}
 }
 
 func currentExecutionRun(t *testing.T, s *Store, ref graph.TaskRef, run Run) int64 {

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // StartAgent owns process-tree termination and collection through the returned stop.
@@ -184,14 +185,18 @@ func CLIModels(ctx context.Context, provider string, start StartAgent) (map[stri
 func cliInstructions(req Request) string {
 	var text strings.Builder
 	text.WriteString(req.Instructions)
-	text.WriteString("\n\nUse your native tools instead of Theora read_file, list_dir, search, write_file, edit_file, delete_file and run. Continue to follow the role contract.\n")
+	text.WriteString("\n\n탐색·편집·일반 명령에는 native 도구를 쓰되, submit에 인용할 검사는 Theora `run`으로 실행한다. native 명령은 엔진 검사 기록이 아니므로 tests_run에 인용할 수 없다. 역할 계약을 계속 따른다.\n")
 	paths, _ := json.Marshal(req.CLI.Paths)
 	text.WriteString("Path aliases (use the real paths with native tools): " + string(paths) + "\n")
+	const finalAnswer = "Your final answer ends the Theora turn: background commands, subagents and tasks you started stop then and their results never arrive, so wait for any result you need before answering.\n"
 	if len(req.OutputSchema) > 0 {
+		text.WriteString(finalAnswer)
 		text.WriteString("End the turn with one JSON value conforming to this output schema:\n" + string(req.OutputSchema))
 		return text.String()
 	}
-	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message. Available Theora tools:\n")
+	text.WriteString("Call Theora tools only in your final answer, as one JSON object: {\"calls\":[{\"name\":\"tool_name\",\"arguments\":{}}]}. Calls execute in order; results arrive in the next message.\n")
+	text.WriteString(finalAnswer)
+	text.WriteString("Available Theora tools:\n")
 	for _, tool := range req.Tools {
 		if !CLIToolAllowed(tool.Name) {
 			continue
@@ -207,7 +212,7 @@ func cliInstructions(req Request) string {
 // to the role's usual tool permissions.
 func CLIToolAllowed(name string) bool {
 	switch name {
-	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "run", "delegate":
+	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "delegate":
 		return false
 	default:
 		return true
@@ -234,14 +239,9 @@ func cliMessage(items []Item) (string, []Image) {
 }
 
 func cliAnswer(text string, schema json.RawMessage) []Item {
-	text = strings.TrimSpace(text)
-	if strings.HasPrefix(text, "```") && strings.HasSuffix(text, "```") {
-		if _, body, ok := strings.Cut(text, "\n"); ok {
-			text = strings.TrimSpace(strings.TrimSuffix(body, "```"))
-		}
-	}
+	text, parsed := cliLastAnswer(text)
 	items := []Item{{Kind: "message", Role: "assistant", Text: text}}
-	if len(schema) > 0 {
+	if !parsed || len(schema) > 0 {
 		return items
 	}
 	var answer struct {
@@ -264,6 +264,155 @@ func cliAnswer(text string, schema json.RawMessage) []Item {
 		items = append(items, Item{Kind: "function_call", CallID: "cli_" + hex.EncodeToString(id[:]), Name: call.Name, Arguments: string(call.Arguments)})
 	}
 	return items
+}
+
+func cliLastAnswer(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	last, parsed := cliJSONAnswers(text)
+	if parsed {
+		return last, true
+	}
+	if last == "" {
+		return cliUnfenceMessage(text), false
+	}
+	return text, false
+}
+
+func cliJSONAnswers(text string) (last string, parsed bool) {
+	for rest := strings.TrimSpace(text); rest != ""; {
+		part, tail := cliAnswerPart(rest)
+		if part == "" {
+			return last, false
+		}
+		last, rest = part, strings.TrimLeftFunc(tail, unicode.IsSpace)
+	}
+	return last, last != ""
+}
+
+const cliFence = "```"
+
+func cliFenceOpen(text string) (info, body string, ok bool) {
+	header, found := strings.CutPrefix(text, cliFence)
+	if !found {
+		return "", "", false
+	}
+	info, body, ok = strings.Cut(header, "\n")
+	return strings.TrimSpace(info), body, ok && !strings.ContainsRune(info, '`')
+}
+
+func cliAnswerPart(text string) (part, rest string) {
+	fenced := strings.HasPrefix(text, cliFence)
+	if fenced {
+		lang, body, ok := cliFenceOpen(text)
+		if !ok || (lang != "" && lang != "json") {
+			return "", ""
+		}
+		text = strings.TrimLeftFunc(body, unicode.IsSpace)
+	}
+	// Decode one value before looking for the fence: backticks can occur in JSON strings.
+	decoder := json.NewDecoder(strings.NewReader(text))
+	var value json.RawMessage
+	if err := decoder.Decode(&value); err != nil {
+		return "", ""
+	}
+	end := decoder.InputOffset()
+	part, rest = text[:end], text[end:]
+	if fenced {
+		var closed bool
+		rest, closed = strings.CutPrefix(strings.TrimLeftFunc(rest, unicode.IsSpace), cliFence)
+		if !closed {
+			return "", ""
+		}
+	}
+	return part, rest
+}
+
+// Only unwrap one enclosing fence for display, never for call decoding.
+func cliUnfenceMessage(text string) string {
+	_, body, opened := cliFenceOpen(text)
+	content, closed := strings.CutSuffix(body, cliFence)
+	if !opened || !closed || cliEarlierFenceClose(body) {
+		return text
+	}
+	return strings.TrimSpace(content)
+}
+
+func cliEarlierFenceClose(body string) bool {
+	remaining := body
+	for line := range strings.Lines(body) {
+		remaining = remaining[len(line):]
+		content := strings.TrimLeft(line, " \t")
+		indent := line[:len(line)-len(content)]
+		// Any leading tab reaches at least the first four-column tab stop.
+		if len(indent) >= 4 || strings.ContainsRune(indent, '\t') {
+			continue // An indented code example is part of the prose.
+		}
+		if cliLineFenceBoundary(content, remaining != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// Display boundaries depend on fence syntax, not on inline contents being JSON.
+func cliLineFenceBoundary(line string, more bool) bool {
+	for rest := line; rest != ""; {
+		at, found := cliNextFence(rest)
+		if !found {
+			return false
+		}
+		marker := rest[at:]
+		lang, _, opens := cliFenceOpen(marker)
+		if opens && (lang == "" || lang == "json") {
+			return more
+		}
+		tail := marker[len(cliFence):]
+		end, closed := cliNextFence(tail)
+		if !closed {
+			return rest == line && at == 0 && more
+		}
+		closing := tail[end:]
+		lang, _, opens = cliFenceOpen(closing)
+		// An explicit answer opener takes precedence over an inline closing
+		// marker. A bare marker closes this pair and is not counted twice.
+		if opens && lang == "json" {
+			return true
+		}
+		rest = closing[len(cliFence):]
+	}
+	return false
+}
+
+// Only closed quotes hide fence markers. Prose and native command examples
+// need not use valid JSON escapes, so only lexical quoting matters.
+func cliNextFence(text string) (int, bool) {
+	quoted, escaped := false, false
+	pending := -1
+	for at, r := range text {
+		if quoted {
+			if pending < 0 && strings.HasPrefix(text[at:], cliFence) {
+				pending = at
+			}
+			switch {
+			case escaped:
+				escaped = false
+			case r == '\\':
+				escaped = true
+			case r == '"':
+				quoted = false
+				pending = -1
+			}
+			continue
+		}
+		if r == '"' {
+			quoted = true
+			continue
+		}
+		if strings.HasPrefix(text[at:], cliFence) {
+			return at, true
+		}
+	}
+	return pending, pending >= 0
 }
 
 func cliUnavailable(provider, detail string) error {

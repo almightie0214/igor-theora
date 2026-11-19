@@ -31,6 +31,8 @@ func TestLanes(t *testing.T) {
 		{"StartAndNoteFailure", checkLaneStartFailure},
 		{"Reset", checkLaneReset},
 		{"Published", checkLanePublished},
+		{"ExecutionReferences", checkLaneExecutionReferences},
+		{"JoinedExecutionReferences", checkJoinedCheckReferences},
 	} {
 		t.Run(test.name, test.check)
 	}
@@ -210,7 +212,7 @@ func laneRequestIndex(req codex.Request) int {
 }
 
 func laneTerminal(name string) codex.Item {
-	return toolCall(name, map[string]any{"summary": "Parent complete", "tests_run": []string{"package tests"}})
+	return toolCall(name, map[string]any{"summary": "Parent complete", "tests_run": []string{}})
 }
 
 func laneEdits(t *testing.T, ctx context.Context, req codex.Request, index, step int, started chan<- struct{}, release <-chan struct{}, readReady []chan struct{}) codex.Response {
@@ -255,7 +257,7 @@ func laneEdits(t *testing.T, ctx context.Context, req codex.Request, index, step
 		return response(toolCall("submit", map[string]any{"summary": "large\n" + strings.Repeat("x", 1995), "tests_run": []string{}}))
 	default:
 		requireText(t, laneRequestText(req), "submit rejected:")
-		return response(toolCall("submit", map[string]any{"summary": strings.TrimSuffix(path, ".txt") + " summary", "tests_run": []string{"package tests"}}))
+		return response(toolCall("submit", map[string]any{"summary": strings.TrimSuffix(path, ".txt") + " summary", "tests_run": []string{}}))
 	}
 }
 

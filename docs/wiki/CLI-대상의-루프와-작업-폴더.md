@@ -10,10 +10,10 @@ description: CLI provider turn이 에이전트 루프·엔진과 만나는 경�
 
 `core/agent/design_stream.go`의 `loop.cliContext`가 `codex.CLIContext`를 만들어 본 요청·compaction checkpoint 요청(`compaction_run.go`)·Task 입력 요청(`task_input.go`)에 싣는다. HTTP client는 이 값을 쓰지 않는다.
 
-- **작업 폴더 `Dir`.** `Spec.CLIDir`(엔진이 준 판)이 있으면 그것이다. 없으면 도구 목록에 Theora 쓰기 도구 `write_file`이 있는 역할(구현자·checker·librarian·설계자)은 그 도구가 쓰는 곳 `Spec.Worktree`(`Assistant`가 있는 run은 `Assistant.ProjectDir`)이고, 쓰기 도구가 없는 역할은 빈 `Spec.TempDir`이다. `Spec.Worktree`는 역할의 쓰기 영역이 아니라 Theora 도구의 경계이기 때문이다(curator는 사용자 checkout을 `Worktree`로 가지지만 저장소를 읽지 않는다). 그래서 기본은 안전한 쪽이고, 저장소를 읽어야 하는 읽기 전용 역할에는 엔진이 판을 명시한다(아래).
+- **작업 폴더 `Dir`.** `Spec.CLIDir`(엔진이 준 판)이 있으면 그것이다. 없으면 도구 목록에 Theora 쓰기 도구 `write_file`이 있는 역할(구현자·checker·librarian·설계자)은 그 도구가 쓰는 곳 `Spec.Worktree`(`Assistant`가 있는 run은 `Assistant.ProjectDir`)이고, 쓰기 도구가 없는 역할은 빈 `Spec.TempDir`이다. `Spec.Worktree`는 역할의 쓰기 영역이 아니라 Theora 도구의 경계이기 때문이다(`retro`의 `curate` 단계는 사용자 checkout을 `Worktree`로 가지지만 저장소를 읽지 않는다). 그래서 기본은 안전한 쪽이고, 저장소를 읽어야 하는 읽기 전용 역할에는 엔진이 판을 명시한다(아래).
 - **`Paths`·`IdleTimeout`.** `{tmp}`·`{assets}`·`{tools}`의 실제 경로와 `Spec.RunIdleTimeout`(`tools.run_idle_timeout`)이다.
 - **진행 기록 `Tool`.** 바이너리 도구가 시작·끝날 때 콜백 `loop.cliTool`이 `tool_call` event(`{"type":"cli_tool_call", call_id, name, arguments}`)와 `tool_result` event(`{"type":"cli_tool_output", call_id, output}`, 출력은 `clipOutput` 64 KiB)를 남긴다. 그래서 run 로그에 바이너리 도구 호출이 실시간으로 보인다. `Request.Observer`(HTTP stream 미리보기)는 쓰지 않는다. observer 유무가 HTTP decoder의 진행 파싱을 바꾸기 때문이고, 설계자 본 요청에만 붙는 지금 규칙을 그대로 둔다 → [[Goal-설계-대화]]. `tool_result`의 type이 `function_call_output`이 아니라서 요청 재구성(`EventItems`·`AssembleRequests`)은 이 기록을 대화로 읽지 않는다.
-- **끝 답의 호출 검증.** `loop.executeCall`이 `responseToolAllowed`로, 직전 응답이 `Agent`이면 `codex.CLIToolAllowed`가 거절하는 이름(바이너리 대체 일곱 도구, `delegate`)을 `unknown tool`로 돌려준다. 나머지는 기존 `executeCall` 경로(기록·인자 검증·종료·안내)다 → [[에이전트-루프]].
+- **끝 답의 호출 검증.** `loop.executeCall`이 `responseToolAllowed`로, 직전 응답이 `Agent`이면 `codex.CLIToolAllowed`가 거절하는 이름(바이너리 대체 여섯 도구와 `delegate`; `run`은 submit에 인용할 검사용으로 허용 → [[검사-증거-실행-기록#구독 CLI 구현자]])을 `unknown tool`로 돌려준다. 나머지는 기존 `executeCall` 경로(기록·인자 검증·종료·안내)다 → [[에이전트-루프]].
 
 ## 측정이 아닌 응답
 
@@ -39,8 +39,8 @@ description: CLI provider turn이 에이전트 루프·엔진과 만나는 경�
 | 설계 검토 | 사용자 checkout HEAD commit(`Git.Local`로 `rev-parse`) | `core/engine/design_review.go` |
 | cause | 제출 시점 tree의 snapshot commit(parent는 attempt base) | `core/engine/cause_check.go` |
 | advisor | 요청 시점 구현자 worktree 내용(`SubmitTree`)의 snapshot commit | `core/engine/advisor_packet.go` |
-| retro | attempt base commit | `core/engine/retro.go` |
-| curator | 빈 run 임시 폴더(기본값, 저장소를 읽지 않음) | — |
+| retro의 `retro` 단계 | attempt base commit | `core/engine/retro.go` |
+| retro의 `curate` 단계 | 빈 run 임시 폴더(기본값, 저장소를 읽지 않음) | — |
 | 구현자·checker·librarian·설계자 | 기본값(쓰기 도구가 쓰는 곳, 설계자는 프로젝트 checkout) | — |
 
 - snapshot commit은 `gitops.Repo.SnapshotCommit`(`core/gitops/submit_tree.go`)이 ref·index 없이 `commit-tree`로 만든다. cause는 아직 capture하지 않은 제출 시점 tree를, advisor는 구현자가 계속 일하는 동안의 요청 시점 내용을 얼려서 쓴다. advisor는 요청 id를 돌려주기 전에 얼린다.

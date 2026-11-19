@@ -289,19 +289,19 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},
 		{"OptionalRoleWrites", func(t *testing.T) {
-			for _, name := range []string{"curator", "retro", "checker", "librarian"} {
+			for _, name := range []string{"retro", "checker", "librarian"} {
 				t.Run(name, func(t *testing.T) { checkOptionalRoleSave(t, name) })
 			}
 		}},
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
 		{"SaveRoleValidatesPublishedVersion", checkSaveRoleValidatesPublishedVersion},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
-		{"SaveFixRounds", checkSaveFixRounds},
+		{"RemovedFixRoundsKey", checkRemovedFixRoundsKey},
 		{"PartialSaveRevision", checkPartialSaveRevision},
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
 			path, unchanged := assistantFile(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
-				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m", nil, nil); err == nil {
+				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m", nil); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -309,13 +309,13 @@ func TestConfigWrites(t *testing.T) {
 				}
 			}
 			for _, idle := range []string{"", "0", "0s", "-1s", "invalid", "999999999999999999999h"} {
-				if err := SaveLimits(path, 3, 80, idle, "20m", nil, nil); err == nil {
+				if err := SaveLimits(path, 3, 80, idle, "20m", nil); err == nil {
 					t.Fatalf("accepted invalid idle duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
 				}
-				if err := SaveLimits(path, 3, 80, "30m", idle, nil, nil); err == nil {
+				if err := SaveLimits(path, 3, 80, "30m", idle, nil); err == nil {
 					t.Fatalf("accepted invalid human wait duration %q", idle)
 				}
 				if got := assistantData(t, path); string(got) != string(unchanged) {
@@ -602,7 +602,7 @@ func checkConfigHarnessContractValues(t *testing.T) {
 		}
 	}
 	cfg, err := Parse(path, []byte(`{}`))
-	if err != nil || cfg.Project.HarnessContract != filepath.Join(BuildSourceRoot, "AGENTS.md") || cfg.Project.RoleContracts != filepath.Join(BuildSourceRoot, "roles") {
+	if err != nil || cfg.Project.HarnessContract != filepath.Join(BuildSourceRoot, "roles", "AGENTS.md") || cfg.Project.RoleContracts != filepath.Join(BuildSourceRoot, "roles") {
 		t.Fatalf("omitted harness=%+v err=%v", cfg.Project, err)
 	}
 }
@@ -722,7 +722,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
  "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "max_fix_rounds": 7, "no_progress_window": 5, "human_wait": "11m" },
+ "limits": { "max_parallel_tasks":2, "compaction_percent": 50, "no_progress_window": 5, "human_wait": "11m" },
  "tools": { "run_idle_timeout": "19m" },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -733,7 +733,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := os.Link(path, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveLimits(path, 16, 95, "1h30m", "35m", nil, nil); err != nil {
+	if err := SaveLimits(path, 16, 95, "1h30m", "35m", nil); err != nil {
 		t.Fatal(err)
 	}
 	data := assistantData(t, path)
@@ -747,7 +747,7 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(90 * time.Minute), Duration(35 * time.Minute)} {
 		t.Fatal(cfg, err)
 	}
-	if err := SaveLimits(path, 1, 50, "1ns", "1ns", nil, nil); err != nil {
+	if err := SaveLimits(path, 1, 50, "1ns", "1ns", nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Parse(path, assistantData(t, path))
@@ -787,7 +787,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if len(before) != len(after) || len(a) != len(b) || [3]string{string(b["max_parallel_tasks"]), string(b["compaction_percent"]), string(b["human_wait"])} != [3]string{"16", "95", `"35m"`} {
 		t.Fatal(after)
 	}
-	for _, key := range []string{"max_fix_rounds", "no_progress_window"} {
+	for _, key := range []string{"no_progress_window"} {
 		if string(a[key]) != string(b[key]) {
 			t.Fatalf("limits.%s changed", key)
 		}

@@ -71,6 +71,7 @@ func TestTaskAttempt(t *testing.T) {
 		{"GateFailureTriggersFixRound", caseGateFailureTriggersFixRound},
 		{"ReviewRejectionThenPass", caseReviewRejectionThenPass},
 		{"RoundsExhaustedConsumeAttempt", caseRoundsExhaustedConsumeAttempt},
+		{"LoopBoundaries", caseAttemptLoopBoundaries},
 		{"NoSubmitFailsAttempt", caseNoSubmitFailsAttempt},
 		{"RoundCache", caseRoundCache},
 		{"CauseCheck", caseCauseCheck},
@@ -100,6 +101,7 @@ func TestConflictRound(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"MergeConflictKeepsAttempt", caseMergeConflictKeepsAttempt},
+		{"RepeatedHeadMoves", caseRepeatedHeadMoves},
 		{"CaptureRejectsLeftConflictMarkers", caseCaptureRejectsLeftConflictMarkers},
 	})
 }
@@ -121,6 +123,8 @@ func TestRestart(t *testing.T) {
 		{"RestartReplacesTree", caseRestartReplacesTree},
 		{"RestartOwnership", caseRestartOwnership},
 		{"RestartRecaptures", caseRestartRecaptures},
+		{"ReviewLineageBoundary", caseReviewLineageBoundary},
+		{"ReviewLoopRestarts", caseReviewLoopRestarts},
 		{"RestartSyncedCandidate", caseRestartSyncedCandidate},
 		{"RestartAfterSplit", caseRestartAfterSplit},
 		{"TickShutdownErrors", caseRestartTickErrors},

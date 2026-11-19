@@ -42,7 +42,7 @@
   "목록: WARN %s\n": "清單: WARN %s\n",
   "목록: 기록됨": "清單: 已儲存",
   "프로젝트 DB를 열지 못했다: %w": "無法開啟專案資料庫: %w",
-  "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)": "若要自訂專案契約，請新增 .theora/AGENTS.md 或 .theora/roles/<role>/agent.md（否則使用 Theora 契約）",
+  ".theora/AGENTS.md는 Theora 공통 계약 뒤에 더해진다. 역할 계약을 바꾸려면 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 역할 계약을 쓴다)": ".theora/AGENTS.md 會加在 Theora 共通契約之後。若要替換角色契約，請新增 .theora/roles/<role>/agent.md（否則使用 Theora 角色契約）",
   "부모가 실제 디렉터리가 아니다: %s": "父路徑不是實際目錄: %s",
   "브랜치가 아님": "不是分支",
   "gate 없음: 검사를 두려면 theora.gate.json을 commit하라 (형식: https://github.com/almightie0214/igor-theora/blob/main/README.md#설정과-문서)": "無 gate: 請提交 theora.gate.json 以定義檢查 (格式: https://github.com/almightie0214/igor-theora/blob/main/README.md)",

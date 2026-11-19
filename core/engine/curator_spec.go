@@ -19,7 +19,7 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 	if batch.release != nil {
 		defer func() { outErr = errors.Join(outErr, batch.release(ctx)) }()
 	}
-	spec := e.agentSpecWith(ctx, a, "curator", s)
+	spec := e.agentSpecWith(ctx, a, "retro", s)
 	spec.Packet = fmt.Sprintf("# Task\n\nID: %s\nMaterial: %s\nTarget: %s/%s\n\nNew through: %d (last input log line).\n\n# Current digest\n\n%s\n\n# New pairs (log order)\n\n%s",
 		a.task.ID, batch.material, a.task.GoalID, a.task.ID, batch.through, batch.digest, strings.Join(batch.pairs, ""))
 	spec.CheckDigest = func(text string) error { return checkDigest(batch, text) }

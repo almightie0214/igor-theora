@@ -56,19 +56,19 @@ func TestRoleConfiguration(t *testing.T) {
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {
 				t.Fatal(entries)
 			}
-			if !rolesEqual(r.Curator, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
+			if !rolesEqual(r.Retro, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
 				t.Fatal(r)
 			}
 		}},
-		{"single item array does not inherit", `"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"curator":[{"provider":"xai","model":"one","effort":"high"}]`, func(t *testing.T, r Roles) {
-			entries := r.Curator.Entries()
+		{"single item array does not inherit", `"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"retro":[{"provider":"xai","model":"one","effort":"high"}]`, func(t *testing.T, r Roles) {
+			entries := r.Retro.Entries()
 			if len(entries) != 1 || entries[0].ServiceTier != "" {
 				t.Fatal(entries)
 			}
 		}},
-		{"optional without reviewer", `"curator":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
+		{"optional without reviewer", `"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
 			want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
-			if !reflect.DeepEqual(r.Curator, want) {
+			if !reflect.DeepEqual(r.Retro, want) {
 				t.Fatal(r)
 			}
 		}},
@@ -152,7 +152,7 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"implementer", `{"provider":"codex","effort":"high"}`, "model"},
 		{"implementer", `{"provider":"codex","model":"m"}`, "effort"},
 		{"reviewer", `{"effort":"high"}`, "provider"},
-		{"curator", `{"provider":"codex","model":"m"}`, "effort"},
+		{"retro", `{"provider":"codex","model":"m"}`, "effort"},
 		{"retro", `{"provider":"codex","effort":"low"}`, "model"},
 		{"checker", `{"model":"m","effort":"low"}`, "provider"},
 		{"librarian", `{"provider":"codex","model":"m"}`, "effort"},
@@ -171,9 +171,10 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
-		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`,
+		`"implementer":{"provider":"openai"}`, `"retro":null`, `"retro":[]`,
+		`"curator":{}`, `"curator":{"provider":"codex","model":"m","effort":"high"}`, `"curator":[{"provider":"codex","model":"m","effort":"high"}]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
-		`"curator":{"effort":" "}`, `"checker":{"provider":""}`, `"librarian":{"provider":""}`,
+		`"retro":{"effort":" "}`, `"checker":{"provider":""}`, `"librarian":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
@@ -183,7 +184,6 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 
 func checkOptionalRoleConfiguration(t *testing.T) {
 	for name, read := range map[string]func(Roles) Role{
-		"curator":   func(r Roles) Role { return r.Curator },
 		"retro":     func(r Roles) Role { return r.Retro },
 		"checker":   func(r Roles) Role { return r.Checker },
 		"librarian": func(r Roles) Role { return r.Librarian },
@@ -246,7 +246,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			}
 			data := readSettingsFile(t, path)
 			cfg, err := Load(own)
-			role := map[string]Role{"curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
+			role := map[string]Role{"retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
 			if err != nil || !rolesEqual(role, want) || revision != rolesRevision(data) {
 				t.Fatal(role, want, revision, err)
 			}

@@ -92,12 +92,12 @@ func bubblecaseGateEmptyCommandsStillRejected(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"commands":[]}`})
 	f.moveMain(f.base)
-	f.deps.Limits.MaxFixRounds = 1
 	f.e = New(f.deps)
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := f.e.newAttempt(f.task("t1"), nil)
-	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	cause := f.e.roundStages(f.ctx, a)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	// The invalid definition fails the gate that runs after review, and the Task never reaches merge.
 	gates := runsAt(f.runs("t1"), "gate")

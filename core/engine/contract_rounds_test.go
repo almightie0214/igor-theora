@@ -76,7 +76,7 @@ func bubblecaseReviewRejectionThenPass(t *testing.T) {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
 		requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "Check behavior")
-		return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "evidence documented\n"}), toolCall("submit", map[string]any{"summary": "Document behavior evidence", "tests_run": []string{"fixture gate"}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Verified fixture requirement"}}})), nil
+		return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "evidence documented\n"}), toolCall("submit", map[string]any{"summary": "Document behavior evidence", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Verified fixture requirement"}}})), nil
 	})
 	f.done()
 	if f.provider.count("t1/reviewer") != 2 || f.task("t1").Attempt != 1 {
@@ -94,7 +94,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, fixtureBubble(func(t *testing.T) {
 			f := flowFixture(t)
-			f.deps.Limits.MaxFixRounds = 2
+
 			// The gate runs after a passing review, so the gate case passes review and fails in the gate.
 			if stage == "gate" {
 				f.setGate(gateArgs("fail"))
@@ -103,7 +103,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 			designOK(t, f.e.Reset(f.ctx))
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 				resp := writeSubmit("t1.txt", strings.Repeat("change\n", n+1))
-				if n%2 == 1 && stage == "review" {
+				if n > 0 && stage == "review" {
 					resp.Items[1] = toolCall("submit", map[string]any{"summary": "Address review", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "fixed", "reason": "Changed implementation", "cause": "Evidence was missing at implementation; all affected writes updated"}}})
 				}
 				return resp, nil
@@ -116,7 +116,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 				if stage == "gate" {
 					return passReview(), nil
 				}
-				if n%2 == 1 {
+				if n > 0 {
 					return rejectReview(1), nil
 				}
 				return rejectReview(), nil
@@ -128,8 +128,12 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 			if out.err != nil || task.Status != graph.ReadyStatus || task.Attempt != 2 {
 				t.Fatalf("round exhaustion did not reach a confirmed next attempt: %+v, %+v", task, out)
 			}
-			if len(runsAt(f.runs("t1"), "implement")) != 2 {
-				t.Error("did not use two rounds per attempt")
+			want := 2
+			if stage == "review" {
+				want = 3
+			}
+			if len(runsAt(f.runs("t1"), "implement")) != want {
+				t.Error("did not exhaust on repeated failure")
 			}
 		}))
 	}

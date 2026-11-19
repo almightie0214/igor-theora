@@ -444,7 +444,7 @@ func checkExcludedTools(t *testing.T) {
 }
 
 func checkCandidateToolRoles(t *testing.T) {
-	for _, role := range []string{"reviewer", "cause", "curator", "designer", "retro", "checker", "librarian"} {
+	for _, role := range []string{"reviewer", "cause", "designer", "retro", "checker", "librarian"} {
 		for _, tool := range specTools(Spec{Role: role}) {
 			if tool.Name == "save_skill" || tool.Name == "save_tool" {
 				t.Fatalf("%s advertises %s", role, tool.Name)
@@ -484,8 +484,8 @@ func armContractRun(t *testing.T, source string, projectHarness bool) {
 	}
 	harness := "Theora harness"
 	if projectHarness {
-		harness = "Project harness"
-		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), harness)
+		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Project harness")
+		harness += "\n\n# Project rules (.theora/AGENTS.md)\n\nProject harness"
 	}
 	selected := map[string]string{"arm": s.ArmContracts, "project": s.ProjectContracts, "theora": s.RoleContracts}[source]
 	contract := strings.Repeat(source+" role contract. ", 300)
@@ -561,11 +561,16 @@ func invalidArmContractRun(t *testing.T, mode string) {
 
 func checkSubmitDigestEndsRun(t *testing.T) {
 	t.Parallel()
-	s, p := testSpec(t, response(call("submit_digest", `{"content":"<!-- theora-lessons through=20 -->\n# Lessons\nNew digest\n"}`), call("write_file", `{"path":"bad","content":"bad"}`)))
-	s.Role = "curator"
+	s, p := testSpec(t, response(call("submit_cards", `{"cards":[]}`), call("read_file", `{"path":"bad"}`)), response(call("submit_digest", `{"content":"<!-- theora-lessons through=20 -->\n# Lessons\nNew digest\n"}`), call("write_file", `{"path":"bad","content":"bad"}`)))
+	s.Role, s.Stage = "retro", "curate"
 	r, err := Run(context.Background(), s)
-	if err != nil || r.Kind != "submit_digest" || r.Digest == nil || !strings.Contains(r.Digest.Content, "through=20") || r.Submit != nil || len(p.requests) != 1 {
+	if err != nil || r.Kind != "submit_digest" || r.Digest == nil || !strings.Contains(r.Digest.Content, "through=20") || r.Submit != nil || len(p.requests) != 2 {
 		t.Fatalf("digest result: %+v %v", r, err)
+	}
+	for _, name := range []string{"submit_cards", "read_file"} {
+		if got := skillOutput(t, p.requests[1].Items, name); got != "unknown tool: "+name {
+			t.Fatalf("curate accepted %s: %s", name, got)
+		}
 	}
 	if len(p.requests[0].Tools) != 1 || p.requests[0].Tools[0].Name != "submit_digest" || strings.Contains(p.requests[0].Instructions, "End with submit (implementer)") {
 		t.Fatal("wrong digest tools or instructions")
@@ -610,12 +615,15 @@ func checkRetroCardsValidation(t *testing.T) {
 	if err := ValidateCards([]Card{valid, valid, valid, valid, valid, valid}, values); err == nil {
 		t.Fatal("accepted six")
 	}
-	s, p := testSpec(t, response(call("submit_cards", `{"cards":[]}`)))
+	s, p := testSpec(t, response(call("submit_digest", `{"content":"wrong stage"}`)), response(call("submit_cards", `{"cards":[]}`)))
 	s.Role = "retro"
 	s.CheckCards = func(cards []Card) error { return ValidateCards(cards, values) }
 	r, err := Run(t.Context(), s)
-	if err != nil || r.Cards == nil || len(r.Cards.Cards) != 0 || len(p.requests) != 1 {
+	if err != nil || r.Cards == nil || len(r.Cards.Cards) != 0 || len(p.requests) != 2 {
 		t.Fatalf("empty %+v %v", r, err)
+	}
+	if got := skillOutput(t, p.requests[1].Items, "submit_digest"); got != "unknown tool: submit_digest" {
+		t.Fatal("retro accepted digest", got)
 	}
 	for _, name := range []string{"write_file", "edit_file", "delete_file", "run", "read_output", "submit", "reply"} {
 		if toolAvailable("retro", name) {
@@ -638,7 +646,7 @@ func checkReviewerHasNoWriteOrRunTools(t *testing.T) {
 func cardJSON(cards Cards) string { data, _ := json.Marshal(cards); return string(data) }
 
 func checkLookInputBoundary(t *testing.T) {
-	for _, role := range []string{"implementer", "reviewer", "cause", "curator", "designer", "retro", "checker"} {
+	for _, role := range []string{"implementer", "reviewer", "cause", "designer", "retro", "checker"} {
 		for _, enabled := range []bool{false, true} {
 			s := Spec{Role: role}
 			if enabled {
@@ -693,7 +701,7 @@ func checkLookImageLifetime(t *testing.T) {
 		{"implementer", "submit", `{"summary":"done","tests_run":[]}`},
 		{"reviewer", "submit_review", `{"verdict":"pass","summary":"done","findings":[],"prior":[]}`},
 		{"designer", "reply", `{"text":"done"}`},
-		{"curator", "submit_digest", `{"content":"done"}`},
+		{"retro", "submit_cards", `{"cards":[]}`},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			first := call("look", `{"path":"screen.png"}`)
@@ -701,6 +709,7 @@ func checkLookImageLifetime(t *testing.T) {
 			second.CallID = "look-again"
 			s, p := testSpec(t, response(first), response(second), response(call(tc.terminal, tc.args)))
 			s.Role = tc.role
+			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
 			s.Sink = func(string, json.RawMessage) error { return nil }
 			image := codex.Image{Mime: "image/png", Data: []byte("exact stored bytes")}
 			var seen []LookRequest

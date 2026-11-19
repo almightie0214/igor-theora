@@ -185,7 +185,7 @@ func caseJudgeCap(t *testing.T) {
 	project, _, c, h := writeConsole(t)
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
-	original := `{"judge":{"provider":"typesafe","model":"custom","url":"http://localhost:9","usd_per_million_input":0.7,"monthly_usd_cap":3},"limits":{"max_fix_rounds":7}}`
+	original := `{"judge":{"provider":"typesafe","model":"custom","url":"http://localhost:9","usd_per_million_input":0.7,"monthly_usd_cap":3},"limits":{"max_parallel_tasks":7}}`
 	writeTestFile(t, settingsPath(), original)
 	settings, err := consoleSettings(project)
 	designOK(t, err)
@@ -214,7 +214,7 @@ func caseJudgeCap(t *testing.T) {
 		j := settings["judge"].(consoleRow)
 		cfg, err := config.Load(projectConfigPath(project))
 		want.Judge.MonthlyUSDCap = capUSD
-		if err != nil || !reflect.DeepEqual([]any{j["monthly_usd_cap"], cfg.Judge, cfg.Limits.MaxFixRounds}, []any{capUSD, want.Judge, 7}) {
+		if err != nil || !reflect.DeepEqual([]any{j["monthly_usd_cap"], cfg.Judge, cfg.Limits.MaxParallelTasks}, []any{capUSD, want.Judge, 7}) {
 			t.Fatal("cap save changed other settings or did not reload", settings, cfg, err)
 		}
 	}

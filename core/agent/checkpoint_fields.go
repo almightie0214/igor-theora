@@ -33,27 +33,22 @@ func checkpointMechanical(ctx context.Context, spec Spec, items []codex.Item, re
 		return checkpoint{}, err
 	}
 	result := checkpoint{ChangedFiles: changed}
-	outputs := make(map[string]string)
+	paired, err := toolOutputCalls(items)
+	if err != nil {
+		return checkpoint{}, err
+	}
+	outputs := make(map[int]string)
 	for _, index := range removed {
 		item := items[index]
 		if item.Kind == "function_call_output" {
-			outputs[item.CallID] = item.Output
+			outputs[paired[index]] = item.Output
 		}
 	}
 	for _, index := range removed {
 		item := items[index]
 		if item.Kind == "function_call" {
-			output := outputs[item.CallID]
-			// Hard-cap stubs lack the exit line needed to record command outcomes.
-			if strings.HasPrefix(output, "[elided: ") && spec.ReadOutput != nil {
-				var err error
-				output, err = spec.ReadOutput(item.CallID)
-				if err != nil {
-					return checkpoint{}, err
-				}
-			}
-			args := []rune(item.Arguments)
-			result.RetiredOutputs = append(result.RetiredOutputs, checkpointOutput{CallID: item.CallID, Tool: item.Name, Args: string(args[:min(80, len(args))]), Bytes: len(output)})
+			output := outputs[index]
+			outputID := OutputReference(item.CallID)
 			if item.Name == "run" {
 				command, executed, err := checkpointRun(item.CallID, item.Arguments, output)
 				if err != nil {
@@ -61,8 +56,11 @@ func checkpointMechanical(ctx context.Context, spec Spec, items []codex.Item, re
 				}
 				if executed {
 					result.Commands = append(result.Commands, command)
+					outputID = command.CallID
 				}
 			}
+			args := []rune(item.Arguments)
+			result.RetiredOutputs = append(result.RetiredOutputs, checkpointOutput{CallID: outputID, Tool: item.Name, Args: string(args[:min(80, len(args))]), Bytes: len(output)})
 		}
 		if round, ok := checkpointRoundMessage(item); ok {
 			result.Rounds = append(result.Rounds, round)
@@ -118,7 +116,11 @@ func checkpointRun(id, arguments, output string) (checkpointCommand, bool, error
 			if err := json.Unmarshal([]byte(arguments), &args); err != nil {
 				return checkpointCommand{}, false, err
 			}
-			return checkpointCommand{CallID: id, Argv: args.Argv, Exit: exit}, true, nil
+			outputID := OutputReference(id)
+			if reference := issuedRunReference(output); reference != "" {
+				outputID = reference
+			}
+			return checkpointCommand{CallID: outputID, Argv: args.Argv, Exit: exit}, true, nil
 		}
 	}
 	// A process may print these prefixes itself, so check the exit line first.

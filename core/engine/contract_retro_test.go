@@ -74,6 +74,12 @@ func bubblecaseRetroWritesCardFiles(t *testing.T) {
 	f := newRetro(t)
 	card := agent.Card{Title: "대기 줄이기", Problem: "대기가 0분이다", Improvement: "대기를 보인다", Effect: "분을 줄인다", Evidence: []agent.Evidence{{Metric: "tasks_done", Value: 0}}, Proposal: "Task 초안과 테스트"}
 	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if req.Model != f.deps.Roles.Retro.Model || !strings.HasSuffix(req.CacheKey, "/retro") || !strings.Contains(req.Instructions, "Inspect operational records and submit grounded cards.") {
+			t.Error("retro did not use its model, role and cards contract")
+		}
+		if len(req.Tools) != 4 || req.Tools[3].Name != "submit_cards" {
+			t.Error("retro tools changed", req.Tools)
+		}
 		requireText(t, requestText(req), "- g1: Fixture")
 		return response(toolCall("submit_cards", agent.Cards{Cards: []agent.Card{card}})), nil
 	})

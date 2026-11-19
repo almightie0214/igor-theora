@@ -36,7 +36,6 @@ type attemptState struct {
 	priorTarget                               codex.TargetAccount
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
-	reviewDispositions                        []agent.Disposition
 	feedback, gateOutput                      string
 	checks                                    *candidateChecks
 	runID                                     int64
@@ -62,13 +61,6 @@ type attemptState struct {
 	job                                       *job
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
-}
-
-// Non-review rounds submit no dispositions; retain the last finding response.
-func (a *attemptState) keepReviewDispositions() {
-	if len(a.findings) > 0 && a.submit != nil && len(a.submit.Dispositions) > 0 {
-		a.reviewDispositions = append([]agent.Disposition(nil), a.submit.Dispositions...)
-	}
 }
 
 func (e *Engine) newAttempt(task graph.Task, prior *attemptState) *attemptState {
@@ -197,38 +189,39 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return nil
 		}
 		kind := failure(err)
-		if continuedCaptureConflict(kind, a.result) {
-			if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
-				return closeErr
-			}
-			e.continueConflictRound(a)
-			continue
-		}
-		ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
-		if countErr != nil {
-			return countErr
-		}
-		if kind != graph.GateFailed && kind != graph.ReviewRejected {
+		if kind != graph.GateFailed && kind != graph.ReviewRejected && !continuedCaptureConflict(kind, a.result) {
 			return err
 		}
-		a.roundEnd = &attemptEnd{MaxFixRounds: e.settings().Limits.MaxFixRounds, OrdinaryRounds: ordinary}
-		a.roundEnd.Consuming = ordinary >= a.roundEnd.MaxFixRounds
-		if a.roundEnd.Consuming {
+		end, loopErr := e.detectAttemptLoop(ctx, a, err)
+		if loopErr != nil {
+			return loopErr
+		}
+		if end != nil {
+			a.roundEnd = end
+			if kind == graph.ConflictUnresolved {
+				return &agent.RunError{Failure: string(graph.MergeConflict), Cause: err}
+			}
 			return err
 		}
 		if closeErr := e.closeStage(ctx, a, err, ""); closeErr != nil {
 			return closeErr
 		}
-		a.round++
-		a.mergedGateDue = false
-		a.fromReview = kind == graph.ReviewRejected
-		if kind == graph.GateFailed {
-			a.keepReviewDispositions()
-			a.packet.PriorFindings, a.packet.Dispositions = nil, nil
-			a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
-		} else {
-			a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
+		if continuedCaptureConflict(kind, a.result) {
+			e.continueConflictRound(a)
+			continue
 		}
+		e.continueFixRound(a, kind)
+	}
+}
+
+func (e *Engine) continueFixRound(a *attemptState, kind graph.Failure) {
+	a.round++
+	a.mergedGateDue = false
+	a.fromReview = kind == graph.ReviewRejected
+	if kind == graph.GateFailed {
+		a.feedback = agent.BuildRoundMessage(a.round, a.gateOutput, nil)
+	} else {
+		a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
 	}
 }
 

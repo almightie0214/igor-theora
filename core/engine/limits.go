@@ -7,7 +7,7 @@ import (
 
 type Limits struct {
 	SharedPaths                                []string
-	MaxParallelTasks, MaxFixRounds             int
+	MaxParallelTasks                           int
 	NoProgressWindow                           int
 	CompactionPercent                          int
 	RunTimeout, HumanWait                      time.Duration
@@ -23,7 +23,6 @@ func validateLimits(l Limits) error {
 		value int64
 	}{
 		{"MaxParallelTasks", int64(l.MaxParallelTasks)},
-		{"MaxFixRounds", int64(l.MaxFixRounds)},
 		{"NoProgressWindow", int64(l.NoProgressWindow)},
 		{"RunTimeout", int64(l.RunTimeout)},
 		{"HumanWait", int64(l.HumanWait)},

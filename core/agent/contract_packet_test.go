@@ -86,7 +86,7 @@ func checkPacketLayout(t *testing.T) {
 	}
 	in.Role, in.Round = "reviewer", 2
 	in.CandidateCommit, in.DiffStat, in.ChecksSummary = "candidate456", "x.go | 3 ++-", "candidate checks passed\n"
-	in.TestsRun = []string{"go test ./core/agent -run '^TestPacket$'", "go vet ./core/agent"}
+	in.ImplementerChecks = "- 12/check · r1 · [\"go\",\"test\"] · exit 0 · 시작 tree · 끝 tree · 다른 쓰기 run 없음 · 후보와 같음\n"
 	in.ImplementerSummary, in.OutsideTouches = "all complete", []string{"outside.go"}
 	in.PriorFindings = in.Previous.Findings
 	in.Dispositions = []Disposition{{Finding: 1, Action: "rejected", Reason: "evidence here"}}
@@ -116,15 +116,15 @@ func checkPacketReviewEvidence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name, checks, wantChecks, wantTests string
-		tests                               []string
+		tests                               string
 	}{
-		{"with results", "candidate checks passed\n", "Candidate checks:\ncandidate checks passed\n", "# Implementer tests_run\n\n- go test ./core/agent -run '^TestPacket$'\n- go vet ./core/agent\n", []string{"go test ./core/agent -run '^TestPacket$'", "go vet ./core/agent"}},
-		{"empty", "", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n", "# Implementer tests_run\n\n(없음)\n", nil},
-		{"blank", " \n\t", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n", "# Implementer tests_run\n\n(없음)\n", nil},
+		{"with results", "candidate checks passed\n", "Candidate checks:\ncandidate checks passed\n", "# Implementer checks\n\n- 12/check · r1 · [\"go\",\"test\"] · exit 0 · 시작 tree · 끝 tree · 다른 쓰기 run 없음 · 후보와 같음\n- 13/check · r2 · [\"node\",\"test.mjs\"] · exit 1 · 시작 old · 끝 new · 다른 쓰기 run 14 · 후보와 다름\n", "- 12/check · r1 · [\"go\",\"test\"] · exit 0 · 시작 tree · 끝 tree · 다른 쓰기 run 없음 · 후보와 같음\n- 13/check · r2 · [\"node\",\"test.mjs\"] · exit 1 · 시작 old · 끝 new · 다른 쓰기 run 14 · 후보와 다름\n"},
+		{"empty", "", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n", "# Implementer checks\n\n(없음)\n", ""},
+		{"blank", " \n\t", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)\n", "# Implementer checks\n\n(없음)\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			packet := BuildPacket(PacketInput{
-				Role: "reviewer", ChecksSummary: tc.checks, TestsRun: tc.tests,
+				Role: "reviewer", ChecksSummary: tc.checks, ImplementerChecks: tc.tests,
 				ImplementerSummary: "all complete", Previous: &PreviousAttempt{GateOutput: "old gate evidence"},
 			})
 			for _, want := range []string{tc.wantChecks, tc.wantTests} {
@@ -132,7 +132,7 @@ func checkPacketReviewEvidence(t *testing.T) {
 					t.Errorf("review evidence missing %q: %s", want, packet)
 				}
 			}
-			for _, absent := range []string{"Gate results:", "Last gate output:", "old gate evidence", "gate 결과"} {
+			for _, absent := range []string{"# Implementer tests_run", "Gate results:", "Last gate output:", "old gate evidence", "gate 결과"} {
 				if strings.Contains(packet, absent) {
 					t.Errorf("review packet has gate evidence %q: %s", absent, packet)
 				}
@@ -326,11 +326,11 @@ func checkCausePacketBoundary(t *testing.T) {
 		Cause:         []int{1}, OutsideAllowed: []string{"core/agent/other.go"},
 		Adjacent: []Adjacent{{File: "core/agent/other.go", Rule: "2b", Reason: "required declaration"}},
 		Branch:   "excluded-branch", ChecksSummary: "excluded-check-result", ImplementerSummary: "excluded-claims",
-		TestsRun:     []string{"excluded-test-command"},
-		Dependencies: []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
-		GateCommands: [][]string{{"excluded-gate-command"}},
-		Previous:     &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
-		SyncReview:   "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
+		ImplementerChecks: "excluded-test-command",
+		Dependencies:      []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
+		GateCommands:      [][]string{{"excluded-gate-command"}},
+		Previous:          &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
+		SyncReview:        "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
 		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
 	})
 	for _, want := range []string{
@@ -344,7 +344,7 @@ func checkCausePacketBoundary(t *testing.T) {
 			t.Errorf("cause packet missing %q: %s", want, packet)
 		}
 	}
-	for _, absent := range []string{"excluded-", "blocking이다", "reraises", "submit_review", "각 이전 finding", "# Finish", "# Implementer claims", "# Repository", "Candidate checks", "# Implementer tests_run"} {
+	for _, absent := range []string{"excluded-", "blocking이다", "reraises", "submit_review", "각 이전 finding", "# Finish", "# Implementer claims", "# Repository", "Candidate checks", "# Implementer checks"} {
 		if strings.Contains(packet, absent) {
 			t.Errorf("cause packet leaked general review input %q: %s", absent, packet)
 		}

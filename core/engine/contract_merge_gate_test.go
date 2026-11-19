@@ -54,38 +54,61 @@ func goPackageFailure(stdout, stderr string) gate.CommandResult {
 
 func caseMergedGateRerunRecordsTree(t *testing.T) {
 	t.Parallel()
-	t.Run("rerun records tree", caseMergedGateRerunLeaf)
+	t.Run("rerun passes", parallelFixtureBubble(func(t *testing.T) { checkMergedGateRerun(t, false) }))
+	t.Run("rerun fails", parallelFixtureBubble(func(t *testing.T) { checkMergedGateRerun(t, true) }))
 	t.Run("ineligible", caseMergedGateIneligible)
 }
 
-func caseMergedGateRerunLeaf(t *testing.T) { synctest.Test(t, bubbleCaseMergedGateRerunLeaf) }
-
-func bubbleCaseMergedGateRerunLeaf(t *testing.T) {
-	command := goPackageFailure(strings.Repeat("log\n", 20000)+"--- FAIL: TestOther\nFAIL\nFAIL\texample.org/project/other\t0.123s\n", "FAIL\texample.org/project/second\t1.200s\n")
+func checkMergedGateRerun(t *testing.T, retryFails bool) {
+	command := goPackageFailure(strings.Repeat("log\n", 20000)+"--- FAIL: TestOther (0.00s)\nFAIL\nFAIL\texample.org/project/other\t0.123s\n", "FAIL\texample.org/project/second\t1.200s\n")
 	f, g := newMergedCheck(t, command, "changed/file.go")
+	if retryFails {
+		g.failures[2] = goPackageFailure("--- FAIL: TestSecond (0.00s)\nFAIL\nFAIL\texample.org/project/second\t1.234s\n", "")
+	}
 	g.before = func(n int) error {
 		if n == 2 {
 			return assertRetryNotePresent(t, f)
 		}
 		return nil
 	}
-	f.done()
+	if retryFails {
+		runMergedCheckAttempt(t, f)
+	} else {
+		f.done()
+	}
 	merges := runsAt(f.runs("t1"), "merge")
 	gates := runsAt(f.runs("t1"), "gate")
 	if len(merges) != 1 || len(gates) != 3 || len(g.trees) != 2 {
 		t.Fatalf("wrong merge/gate counts: %+v", f.runs("t1"))
 	}
-	if gates[1].Failure != graph.MergedGateFailed || gates[2].Status != "succeeded" || merges[0].Status != "succeeded" {
-		t.Fatalf("wrong gate outcomes: %+v", gates)
-	}
+	checkMergedGateOutcomes(t, f, g, gates[1:], merges[0], retryFails)
 	notes := mergedNotes(t, f, merges[0])
 	if len(notes) != 1 || notes[0].GateRun != gates[1].ID || !reflect.DeepEqual(notes[0].Packages, []string{"other", "second"}) {
 		t.Fatalf("wrong retry note: %+v", notes)
 	}
-	if g.trees[0] != g.trees[1] || g.commits[0] != g.commits[1] || f.task("t1").MergedCommit != g.commits[1] {
-		t.Fatal("retry did not check and integrate the same merged tree")
+	if g.trees[0] != g.trees[1] || g.commits[0] != g.commits[1] {
+		t.Fatal("retry did not check the same merged tree")
 	}
 	assertMergedGateRows(t, gates[1:], merges[0], g.trees[0])
+}
+
+func checkMergedGateOutcomes(t *testing.T, f *fixture, g *mergedCheck, gates []store.Run, merge store.Run, retryFails bool) {
+	t.Helper()
+	if gates[0].Failure != graph.MergedGateFailed {
+		t.Fatalf("initial merge gate outcome: %+v", gates[0])
+	}
+	assertGateFailureItems(t, gates[0], g.failures[1])
+	if retryFails {
+		if gates[1].Failure != graph.MergedGateFailed || merge.Failure != graph.MergedGateFailed || f.branchHead("main") == g.commits[1] {
+			t.Fatalf("failed retry did not stop the merge: gate=%+v merge=%+v", gates[1], merge)
+		}
+		assertGateFailureItems(t, gates[1], g.failures[2])
+	} else {
+		if gates[1].Status != "succeeded" || merge.Status != "succeeded" || f.task("t1").MergedCommit != g.commits[1] {
+			t.Fatalf("successful retry did not land its tree: gate=%+v merge=%+v", gates[1], merge)
+		}
+		assertGateFailureItems(t, gates[1])
+	}
 }
 
 func caseMergedGateIneligible(t *testing.T) {
@@ -98,12 +121,19 @@ func bubbleCaseMergedGateIneligible(t *testing.T) {
 	assertNoMergedRerun(t, f, g)
 }
 
-func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
+func runMergedCheckAttempt(t *testing.T, f *fixture) {
+	t.Helper()
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	a := f.e.newAttempt(f.task("t1"), nil)
-	cause := f.e.runAttemptStages(f.ctx, a, true)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	designOK(t, f.e.roundStages(f.ctx, a))
+	cause := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) })
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
+}
+
+func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
+	runMergedCheckAttempt(t, f)
 	merges := runsAt(f.runs("t1"), "merge")
 	gates := runsAt(f.runs("t1"), "gate")
 	if len(merges) != 1 || len(gates) != 2 || len(g.trees) != 1 || len(mergedNotes(t, f, merges[0])) != 0 {
@@ -153,7 +183,6 @@ func mergedCheckFixture(t *testing.T, f *fixture, command gate.CommandResult, ch
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
 
-	f.e.deps.Limits.MaxFixRounds = 1
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		body := "candidate\n"
 		if changed == "go.mod" {

@@ -65,8 +65,8 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 	if err != nil || r.Kind != "submit" || len(p.requests) != 3 {
 		t.Fatalf("result=%+v err=%v requests=%d", r, err, len(p.requests))
 	}
-	block := "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence.\n\n- alpha: First situation\n- zulu: Last situation"
-	want := contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + languageSection() + "\n\n" + s.Lessons
+	block := "# Skills\n\n- alpha: First situation\n- zulu: Last situation"
+	want := repositoryInstructions + "\n\nTest harness marker\n\n" + contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + languageSection() + "\n\n" + s.Lessons
 	for _, req := range p.requests {
 		if req.Instructions != want {
 			t.Fatalf("instructions differ: %q", req.Instructions)

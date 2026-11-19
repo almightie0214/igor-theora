@@ -91,7 +91,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.MCPServers, spec.MCPInvalid = e.runMCPServers()
 		spec.MCPScope = agent.MCPScope{Worktree: a.worktree, Required: "{worktree}", ReadOnly: true}
 	}
-	writer := role == "implementer" || role == "curator"
+	writer := role == "implementer" || a.stage == "curate"
 	if role == "reviewer" {
 		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
@@ -105,6 +105,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	} else if writer {
 		if role == "implementer" {
 			e.bindTaskInputs(&spec, a.runID)
+			e.bindRunChecks(&spec, a.task, a.worktree, a.base, a.runID, a.runID, false)
 			e.bindAssets(ctx, &spec, a, 0)
 			e.bindDecision(&spec, a, a.runID, false)
 			e.bindLanes(&spec, a, s)
@@ -145,11 +146,8 @@ func reviewScope(allowed, files []string) func(string) (bool, error) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "curator": s.Roles.Curator, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
+	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
 		model = selected
-	}
-	if role == "curator" && model.Provider == "" {
-		model = s.Roles.Implementer
 	}
 	return model
 }
@@ -276,13 +274,14 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		}
 	}
 	a.result = struct {
-		ChecksKey string          `json:"checks_key,omitempty"`
-		Commands  []commandRecord `json:"commands"`
-		Passed    bool            `json:"passed"`
-		Output    string          `json:"output"`
-		Affected  any             `json:"affected,omitempty"`
-		Skipped   *gateSkipRecord `json:"skipped,omitempty"`
-	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
+		ChecksKey    string             `json:"checks_key,omitempty"`
+		Commands     []commandRecord    `json:"commands"`
+		Passed       bool               `json:"passed"`
+		Output       string             `json:"output"`
+		Affected     any                `json:"affected,omitempty"`
+		Skipped      *gateSkipRecord    `json:"skipped,omitempty"`
+		FailureItems []gate.FailureItem `json:"failure_items,omitempty"`
+	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped, gate.FailureItems(report)}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -360,10 +359,9 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	a.packet.AssetManifest = a.assetManifest
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
 	a.packet.ChecksSummary, a.packet.ImplementerSummary = checkSummary(a.checks), a.submit.Summary
-	a.packet.TestsRun = a.submit.TestsRun
-	a.packet.PriorFindings, a.packet.Dispositions = a.findings, a.submit.Dispositions
-	if len(a.findings) > 0 && len(a.packet.Dispositions) == 0 {
-		a.packet.Dispositions = a.reviewDispositions
+	a.packet.ImplementerChecks, a.diffBases, err = e.implementerChecks(ctx, a)
+	if err != nil {
+		return err
 	}
 	a.packet.Allowed, a.packet.Adjacent = a.task.Allowed, a.submit.Adjacent
 	a.packet.OutsideAllowed = nil
@@ -383,6 +381,10 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 	if err := e.reviewPacket(ctx, a); err != nil {
 		return err
 	}
+	if err := e.reviewPriorPacket(ctx, a); err != nil {
+		return err
+	}
+	defer func() { a.packet.PriorFindings, a.packet.Dispositions = nil, nil }()
 	result, err := e.agent(ctx, a, "reviewer")
 	err = e.guardReviewTree(ctx, a, result, err)
 	a.result = result.Review

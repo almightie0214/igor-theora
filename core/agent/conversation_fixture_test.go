@@ -183,7 +183,9 @@ func response(items ...codex.Item) codex.Response {
 func testSpec(t *testing.T, replies ...codex.Response) (Spec, *queuedProvider) {
 	p := &queuedProvider{responses: replies}
 	text := strings.Repeat("contract ", 500)
-	return Spec{executor: &scriptedExecutor{}, Role: "implementer", RoleContracts: newRoleFiles(t, text), Worktree: t.TempDir(), Instructions: text, Packet: "task", Clock: &fixedClock{}, Provider: p}, p
+	harness := filepath.Join(t.TempDir(), "AGENTS.md")
+	putSkillText(t, harness, "Test harness marker")
+	return Spec{executor: &scriptedExecutor{}, Role: "implementer", HarnessContract: harness, RoleContracts: newRoleFiles(t, text), Worktree: t.TempDir(), Instructions: text, Packet: "task", Clock: &fixedClock{}, Provider: p}, p
 }
 
 type fixedClock struct {
@@ -268,9 +270,10 @@ func ruleWriteArgs(tool, path, old, next string) map[string]any {
 
 func newRoleFiles(t *testing.T, text string) string {
 	dir := t.TempDir()
-	for _, role := range []string{"implementer", "reviewer", "designer", "retro", "curator"} {
+	for _, role := range []string{"implementer", "reviewer", "designer", "retro"} {
 		putSkillText(t, filepath.Join(dir, role, "agent.md"), text)
 	}
+	putSkillText(t, filepath.Join(dir, "retro", "digest.md"), text)
 	putToolFiles(t, dir)
 	return dir
 }
@@ -325,6 +328,9 @@ func skillFileText(description, body string) string {
 func skillRunSpec(t *testing.T, role string, replies ...codex.Response) (Spec, *queuedProvider) {
 	s, p := testSpec(t, replies...)
 	s.Role = role
+	if role == "retro" {
+		s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
+	}
 	putSkillText(t, filepath.Join(s.RoleContracts, role, "agent.md"), s.Instructions)
 	return s, p
 }
@@ -333,8 +339,6 @@ func roleToolText(role string) string {
 	switch role {
 	case "implementer", "reviewer", "designer":
 		return sharedToolBlock(role)
-	case "curator":
-		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
 		return ""
 	}
@@ -346,8 +350,8 @@ func roleEnd(role string) codex.Item {
 		return call("reply", `{"text":"done"}`)
 	case "reviewer":
 		return call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)
-	case "curator":
-		return call("submit_digest", `{"content":"output"}`)
+	case "retro":
+		return call("submit_cards", `{"cards":[]}`)
 	default:
 		return call("submit", `{"summary":"done","tests_run":[]}`)
 	}

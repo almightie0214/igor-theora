@@ -451,15 +451,14 @@ func caseRestartAfterSplit(t *testing.T) { t.Parallel(); synctest.Test(t, bubble
 func bubblecaseRestartAfterSplit(t *testing.T) {
 
 	f := flowFixture(t)
-	f.deps.Limits.MaxFixRounds = 1
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	integration := "元の完了条件を保持して統合する"
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n < 2 {
-			return writeSubmit("t1.txt", fmt.Sprintf("change %d\n", n)), nil
+		if n < 6 {
+			return loopSubmit(fmt.Sprintf("change %d\n", n), min(n%3, 1)), nil
 		}
 		requireText(t, requestText(req), integration)
 		return writeSubmit("t1.txt", "integrated\n"), nil
@@ -470,10 +469,14 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 			return response(attemptAdviceReply(id, "split")), nil
 		}
 		rejections++
-		if rejections <= 2 {
+		switch rejections {
+		case 1, 4:
 			return rejectReview(), nil
+		case 2, 3, 5, 6:
+			return rejectReview(1), nil
+		default:
+			return passPacketReview(req), nil
 		}
-		return passPacketReview(req), nil
 	})
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
@@ -493,13 +496,10 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 	next := f.commit(map[string]string{"small.go": "landed split prerequisite\n"})
 	f.moveMain(next)
 	completeSplitPrerequisite(t, f, "small", next)
-	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
-		t.Fatalf("split Task resumed an exhausted attempt instead of preparing again: %+v %v", prior, err)
-	}
 	checkSplitPrepareGap(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Done })
 	implements := runsAt(f.runs("t1"), "implement")
-	if len(implements) != 3 || implements[2].Attempt != 2 || implements[2].Round != 1 {
+	if len(implements) != 7 || implements[6].Attempt != 2 || implements[6].Round != 1 {
 		t.Fatalf("split Task did not implement the appended obligation: %+v %s", implements, f.log.String())
 	}
 	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 3 || resumeBase(prepares[2]) != next {
@@ -510,6 +510,15 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 // The applied split retires its base before the new prepare opens, even across reset.
 func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	t.Helper()
+	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
+		t.Fatalf("split Task resumed an exhausted attempt instead of preparing again: %+v %v", prior, err)
+	}
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	f.e = New(f.deps)
+	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
+		t.Fatalf("split gap resumed dead execution: %+v %v", prior, err)
+	}
 	before, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
 	designOK(t, err)
 	if before == nil {
