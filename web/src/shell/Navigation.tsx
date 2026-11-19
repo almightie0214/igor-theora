@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import { Link, Menu as AriaMenu, MenuItem, MenuTrigger, Text, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { useUsagePanel } from '../screens/usage/UsagePanel';
 import type { Address } from '../app/address';
 import { t } from '../app/language';
 import { useNavigate } from '../app/navigation';
@@ -56,11 +58,15 @@ export function FoldedNavigation({ address, attentionCount = 0 }: { address: Add
 function NavigationMenu({ items, label, triggerLabel, folded = false, navigate }: {
   items: Destination[]; label: string; triggerLabel: string; folded?: boolean; navigate: (to: string) => void;
 }) {
+  const usage = useUsagePanel(), trigger = useRef<HTMLButtonElement>(null);
   return <span data-shell-folded-nav={folded || undefined}><MenuTrigger>
-    <IconButton icon="more" label={triggerLabel} data-layout-focus="navigation-more" />
+    <IconButton ref={trigger} icon="more" label={triggerLabel} data-layout-focus="navigation-more" />
     <SurfacePopover data-shell-folded-nav={folded || undefined}>
       <AriaMenu aria-label={label} aria-labelledby="" className="surface-menu"
-        items={items} onAction={key => navigate(String(key))}>
+        items={[...items, { href: 'usage-panel', label: t('사용현황'), icon: 'chart', active: false } as Destination]} onAction={key => {
+          if (key === 'usage-panel') { if (trigger.current) usage?.(trigger.current, true); }
+          else navigate(String(key));
+        }}>
         {item => <MenuItem id={item.href} textValue={item.label} className="surface-item" data-layout-href={item.href}>
           <Text slot="label">{item.label}{Boolean(item.count) && <> <CountBadge count={item.count ?? 0} /></>}</Text>
         </MenuItem>}
