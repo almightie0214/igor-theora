@@ -7,6 +7,7 @@ import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
 import { Actions, ActionsContext } from './actions';
 import { ReloadBoundary } from './ReloadBoundary';
 import { HeaderToolsProvider } from './HeaderTools';
+import { ThemeServices } from '../screens/theme/ThemeServices';
 import './header.css';
 
 export type Project = { id: string; name: string; error?: string };
@@ -20,7 +21,7 @@ export function HeaderServices({ children, reload }: { children: ReactNode; relo
     return value;
   });
   return <ActionsContext value={actions}><ProjectSources><HeaderToolsProvider>
-    <ReloadBoundary reload={reload}>{children}</ReloadBoundary>
+    <ReloadBoundary reload={reload}><ThemeServices>{children}</ThemeServices></ReloadBoundary>
   </HeaderToolsProvider></ProjectSources></ActionsContext>;
 }
 function ProjectSources({ children }: { children: ReactNode }) {

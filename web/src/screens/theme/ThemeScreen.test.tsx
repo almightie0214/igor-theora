@@ -1,0 +1,184 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ThemeEditor } from './ThemeEditor';
+import { ThemeList } from './ThemeList';
+import { inline, memoryStorage, mountTheme, root } from './test-helpers';
+import type { ThemeRule } from './calc/variables';
+
+const rules: ThemeRule[] = [
+  { selector: ':root,[data-theme]', vars: {
+    '--mix-hover': '5%', '--mix-active': '9%', '--mix-soft': '16%', '--mix-status-text': '30%',
+    '--p-primary-bg': 'var(--accent-fill)', '--p-link-text': 'var(--accent-text)',
+    '--p-badge-blocked-bg': 'var(--blocked-bg)', '--p-badge-blocked-text': 'var(--text)',
+    '--p-chat-message-bg': 'var(--accent-soft)',
+  } },
+  { selector: ':root', vars: { '--pending': '#8b8d98', '--ready': '#3b7cf0', '--running': '#0e9bb0' } },
+  { selector: '[data-scheme=light]', vars: {
+    '--bg': '#ffffff', '--bg-sub': '#f7f7f8', '--line': '#e6e6ea', '--text': '#1c1c1f', '--text-sub': '#62636c',
+    '--muted': '#6f717c', '--accent': '#5b5bd6', '--accent-text': '#4848b8', '--accent-fill': '#5b5bd6',
+    '--on-accent': '#ffffff', '--blocked': '#e5484d', '--mix-status-bg': '12%', '--mix-status-ink': '25%',
+    '--bg-hover': 'color-mix(in srgb, var(--text) var(--mix-hover), transparent)',
+    '--accent-soft': 'color-mix(in srgb, var(--accent) var(--mix-soft), transparent)',
+    '--blocked-bg': 'color-mix(in srgb, var(--blocked) var(--mix-status-bg), transparent)',
+  } },
+  { selector: '[data-scheme=dark]', vars: {
+    '--bg': '#0f1011', '--text': '#ededef', '--accent': '#7c7cf0', '--accent-text': '#9a9aff',
+    '--blocked-bg': 'color-mix(in srgb, var(--blocked) var(--mix-status-bg), transparent)', '--mix-status-bg': '18%',
+  } },
+  { selector: '[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
+];
+const current = { id: 'light', name: '기본 라이트', scheme: 'light' as const };
+afterEach(() => { root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.unstubAllGlobals(); });
+
+async function openPalette(part = '주 버튼', role = '배경') {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: new RegExp(`^${part}$`) }));
+  const roles = await screen.findByRole('dialog', { name: part });
+  await user.click(within(roles).getByRole('button', { name: `${part} · ${role}` }));
+  return screen.findByRole('dialog', { name: '색 팔레트' });
+}
+const editor = (rules_: ThemeRule[] = rules) => mountTheme(<ThemeEditor current={current} rules={rules_} />);
+
+it('stores the chosen theme and previews cards without writing', async () => {
+  const user = userEvent.setup(), storage = memoryStorage({ theme: 'light' });
+  mountTheme(<ThemeList />, storage);
+  await user.hover(screen.getByRole('button', { name: '기본 다크' }));
+  expect(root().dataset.scheme).toBe('dark');
+  expect(storage.writes).toEqual([]);
+  await user.unhover(screen.getByRole('button', { name: '기본 다크' }));
+  expect(root().dataset.scheme).toBe('light');
+  await user.click(screen.getByRole('button', { name: '기본 다크' }));
+  expect(storage.data.get('theme')).toBe('dark');
+  expect(root().dataset).toMatchObject({ theme: 'dark', scheme: 'dark' });
+  expect(storage.data.has('customThemes')).toBe(false);
+});
+
+it('edits a part color directly and returns it to automatic without persisting', async () => {
+  const user = userEvent.setup(), storage = memoryStorage({ theme: 'light' });
+  mountTheme(<ThemeEditor current={current} rules={rules} />, storage);
+  const palette = await openPalette();
+  await user.click(within(palette).getByRole('button', { name: '직접' }));
+  const hex = within(palette).getByRole('textbox', { name: '16진수' });
+  await user.clear(hex); await user.type(hex, '#123456');
+  expect(inline('--p-primary-bg')).toBe('#123456');
+  await user.click(within(palette).getByRole('button', { name: '자동' }));
+  expect(inline('--p-primary-bg')).toBe('');
+  expect([...storage.data.keys()]).toEqual(['theme']);
+});
+
+it('offers only the three badge label modes and hides the color fields', async () => {
+  const user = userEvent.setup();
+  editor();
+  const label = await openPalette('막힘 뱃지', '글자');
+  for (const name of ['자동', '검정', '흰색']) expect(within(label).getByRole('button', { name })).toBeTruthy();
+  expect(within(label).queryByRole('button', { name: '가져오기' })).toBeNull();
+  await user.click(within(label).getByRole('button', { name: '검정' }));
+  expect(inline('--p-badge-blocked-text')).toBe('#000000');
+  expect(within(label).queryByRole('textbox', { name: '16진수' })).toBeNull();
+});
+
+it('writes a ratio and switches the status-color scheme', async () => {
+  const user = userEvent.setup();
+  editor();
+  const ratio = screen.getByRole('slider', { name: '상태 바탕 = 상태색을 바탕에 얹는 양' });
+  await user.click(ratio); await user.keyboard('{ArrowRight}');
+  expect(inline('--mix-status-bg')).toMatch(/%$/);
+  await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
+  await user.click(await screen.findByRole('option', { name: '다크' }));
+  expect(root().dataset.scheme).toBe('dark');
+});
+
+it('rejects a cycle and leaves the applied map unchanged', async () => {
+  const user = userEvent.setup();
+  editor();
+  const palette = await openPalette('주 버튼', '글자');
+  await user.click(within(palette).getByRole('button', { name: '연결' }));
+  const target = await screen.findByRole('dialog', { name: '연결할 색 · 주 버튼' });
+  await user.click(within(target).getByRole('menuitem', { name: '배경' }));
+  expect(inline('--p-primary-text')).toBe('var(--p-primary-bg)');
+  await user.keyboard('{Escape}');
+  const second = await openPalette('주 버튼', '배경');
+  await user.click(within(second).getByRole('button', { name: '연결' }));
+  const sources = await screen.findByRole('dialog', { name: '연결할 색 · 주 버튼' });
+  await user.click(within(sources).getByRole('menuitem', { name: '글자' }));
+  expect(await screen.findByText('순환')).toBeTruthy();
+  expect(inline('--p-primary-bg')).toBe('');
+  expect(inline('--p-primary-text')).toBe('var(--p-primary-bg)');
+});
+
+it('imports another part and explains an unreadable color', async () => {
+  const user = userEvent.setup();
+  editor();
+  const palette = await openPalette('주 버튼', '배경');
+  await user.click(within(palette).getByRole('button', { name: '가져오기' }));
+  const source = await screen.findByRole('dialog', { name: '가져올 색 · 주 버튼' });
+  await user.click(within(source).getByRole('menuitem', { name: '글자' }));
+  expect(await screen.findByText('색을 읽을 수 없습니다')).toBeTruthy();
+  expect(inline('--p-primary-bg')).toBe('');
+});
+
+it('saves once under the same id and deletes the custom theme after one confirmation', async () => {
+  const user = userEvent.setup(), storage = memoryStorage();
+  const first = mountTheme(<ThemeEditor current={current} rules={rules} />, storage);
+  await user.clear(screen.getByRole('textbox', { name: '이름' }));
+  await user.type(screen.getByRole('textbox', { name: '이름' }), '내 테마');
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  const saved = JSON.parse(storage.data.get('customThemes')!);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ name: '내 테마', base: 'light', scheme: 'light' });
+  expect(storage.data.get('theme')).toBe(saved[0].id);
+  first.unmount();
+  mountTheme(<ThemeEditor current={saved[0]} rules={rules} />, storage);
+  await user.type(screen.getByRole('textbox', { name: '이름' }), '!');
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  expect(JSON.parse(storage.data.get('customThemes')!)).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: '삭제' }));
+  expect(screen.getByRole('dialog', { name: '정말 삭제' })).toBeTruthy();
+  expect(JSON.parse(storage.data.get('customThemes')!)).toHaveLength(1);
+  await user.click(within(screen.getByRole('dialog', { name: '정말 삭제' })).getByRole('button', { name: '삭제' }));
+  await waitFor(() => expect(storage.data.get('customThemes')).toBe('[]'));
+  expect(storage.data.get('theme')).toBe('light');
+  expect(root().dataset).toMatchObject({ theme: 'light', scheme: 'light' });
+});
+
+it('reports a failed save without losing the edited values', async () => {
+  const user = userEvent.setup(), storage = memoryStorage();
+  storage.setItem = () => { throw new Error('quota exceeded'); };
+  mountTheme(<ThemeEditor current={current} rules={rules} />, storage);
+  const palette = await openPalette();
+  await user.click(within(palette).getByRole('button', { name: '직접' }));
+  await user.click(within(palette).getByRole('button', { name: /^색 1$/ }));
+  const picked = inline('--p-primary-bg');
+  expect(picked).toMatch(/^#/);
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('quota exceeded');
+  expect(inline('--p-primary-bg')).toBe(picked);
+});
+
+it('copies the current base declarations as a CSS block', async () => {
+  const user = userEvent.setup(), writes: string[] = [];
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (text: string) => { writes.push(text); } } });
+  editor();
+  await user.click(screen.getByRole('button', { name: 'CSS로 복사' }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatch(/^\[data-theme=나의-테마\]\{.*--accent:#5b5bd6;.*color-scheme:light;\}$/);
+  expect(await screen.findByText('복사됨')).toBeTruthy();
+});
+
+it('restores an unfinished edit when a saved-theme preview ends', async () => {
+  const user = userEvent.setup(), storage = memoryStorage();
+  mountTheme(<><ThemeList /><ThemeEditor current={current} rules={rules} /></>, storage);
+  const palette = await openPalette();
+  await user.click(within(palette).getByRole('button', { name: '직접' }));
+  const hex = within(palette).getByRole('textbox', { name: '16진수' });
+  await user.clear(hex); await user.type(hex, '#654321');
+  expect(inline('--p-primary-bg')).toBe('#654321');
+  await user.click(document.body);
+  await act(async () => { await user.hover(screen.getByRole('button', { name: '기본 다크' })); });
+  expect(root().dataset.theme).toBe('dark');
+  await act(async () => { await user.unhover(screen.getByRole('button', { name: '기본 다크' })); });
+  expect(root().dataset.theme).toBe('light');
+  expect(inline('--p-primary-bg')).toBe('#654321');
+});
