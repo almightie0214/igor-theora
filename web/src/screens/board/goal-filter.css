@@ -1,0 +1,20 @@
+.goal-filter-trigger[aria-pressed=true]{color:var(--accent)}
+.goal-filter-popover{box-sizing:border-box;display:flex;flex-direction:column;background:var(--bg);color:var(--text);border-radius:var(--r-lg);box-shadow:var(--shadow-pop);padding:var(--sp-1);max-width:calc(100vw - var(--sp-4));max-height:min(360px,calc(100dvh - var(--sp-4)));overflow:hidden}
+.goal-filter-dialog{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;width:280px;max-width:100%;max-height:min(352px,calc(100dvh - var(--sp-6)));outline:none}
+.goal-filter-search{flex:none;padding:var(--sp-1)}
+.goal-filter-input{box-sizing:border-box;width:100%;min-width:0;height:28px;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg);color:var(--text);padding:0 var(--sp-2);font:inherit;font-size:var(--fs-md)}
+.goal-filter-options{min-height:0;overflow:auto;flex:1;padding:var(--sp-1);font-size:var(--fs-md)}
+.goal-filter-option{display:flex;align-items:center;gap:var(--sp-2);min-height:28px;padding:0 var(--sp-2);border-radius:var(--r-md);cursor:default;outline:none}
+.goal-filter-option[data-hovered],.goal-filter-option[data-focused]{background:var(--bg-hover)}
+.goal-filter-label{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.goal-filter-option small{flex:none;color:var(--muted);font-size:var(--fs-sm)}
+.goal-filter-option[data-empty]{color:var(--muted)}
+.goal-filter-check{box-sizing:border-box;display:flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;border:1px solid var(--line-strong);border-radius:var(--r-sm)}
+.goal-filter-option[aria-selected=true] .goal-filter-check{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--on-accent)}
+.goal-filter-actions{flex:none;border-top:1px solid var(--line);padding:var(--sp-1)}
+.goal-filter-empty{display:block;padding:var(--sp-2);color:var(--muted)}
+.goal-filter-input:focus-visible,.goal-filter-option[data-focus-visible]{outline:2px solid var(--accent-ring);outline-offset:2px}
+@media(max-width:688px),(pointer:coarse){
+  .goal-filter-option,.goal-filter-input,.goal-filter-actions button{min-height:44px}
+  .goal-filter-label{white-space:normal;overflow-wrap:anywhere}
+}
