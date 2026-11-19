@@ -4,7 +4,7 @@ description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달
 
 # Task 입력 표시
 
-`theora task tell`·대화방 답처럼 사람이 Task에 넣은 입력은 접수(저장)와 전달(실행이 읽음)이 따로 일어난다. 콘솔은 이 두 상태를 새로 고침 없이 보인다. 상태의 정본은 `task_inputs`이며(`core/store/schema.sql`, [[저장소-Store]]) 전달은 엔진이 하고, 이 기능은 **화면만** 바꾼다. 엔진이 입력을 전달하는 때와 순서, Task 재개 규칙(사용자 stop은 답으로 풀리지 않는다), 답 대기 기한, DB schema, CLI 출력 형식은 그대로다.
+`theora task tell`·Goal 대화의 답처럼 사람이 Task에 넣은 입력은 접수(저장)와 전달(실행이 읽음)이 따로 일어난다. 콘솔은 이 두 상태를 새로 고침 없이 보인다. 상태의 정본은 `task_inputs`이며(`core/store/schema.sql`, [[저장소-Store]]) 전달은 엔진이 하고, 이 기능은 **화면만** 바꾼다. 엔진이 입력을 전달하는 때와 순서, Task 재개 규칙(사용자 stop은 답으로 풀리지 않는다), 답 대기 기한, DB schema, CLI 출력 형식은 그대로다.
 
 ## 왜 만들었나
 
@@ -32,7 +32,7 @@ description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달
 - **전달 전 로그.** Task 로그 맨 아래 "전달 대기" 묶음(`#log-pending-inputs`, `paintPendingInputs`, `cmd/theora/console/console.js.d/52-log.js`)에 입력마다 한 줄이 있다: 입력 번호·종류(사람 답이면 질문 번호)·접수 시각. 펼치면 본문이 `data-user` `<pre>`로 보인다. 전달 대기가 없으면 묶음이 없고, 새 실행 묶음은 이 묶음 앞에 삽입돼 묶음이 늘 맨 아래에 남는다. 원문 보기(`raw`)에서는 그리지 않는다.
 - **전달 뒤 로그.** `consoleRequestFields`(`cmd/theora/console_log_input.go`)가 `Inputs`가 있는 요청 이벤트를 label "입력", text "입력 59(사람 답) 전달 · 대화 N개"로 만들고 행에 `inputs`를 싣는다. 번호는 모두 적는다. HTTP 로그와 SSE가 모두 `consoleLogEvent`를 거쳐 같은 줄을 만든다. 캐시 갱신 요청(`Refresh`)은 입력 줄이 되지 않는다. 화면의 `appendModelEvent`는 `inputs`가 있는 요청 이벤트만 펼칠 수 있는 줄로 그리고(펼치면 요청 상세), 없으면 지금처럼 줄을 그리지 않는다. 로그 API 형식은 바꾸지 않았다.
 - 번역 키는 `core/lang/<언어>/board.json`·`log.json`에 네 언어로 있다("전달 대기", "입력 %s 전달 · 대화 %d개" 등).
-- **Task 질문 대화의 답 접수 줄.** Task 질문(`task_question`) 턴은 질문별로 "답 미접수" 또는 "Task 답을 입력 N로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다."를 `task_answer_status`로 받는다(`designTurnRow`, `cmd/theora/console_design.go`). 화면은 이 글을 `data-task-answer-status` 요소로 그린다(`thread()`의 `task_question` 분기, `cmd/theora/console/design.js.d/00-templates.js`). 이 줄은 질문 말풍선(`.design-bubble`) 안의 `small`이 아니라, 같은 `.design-answer-column` 안에서 말풍선 바로 다음 형제인 일반 글자 `div`다. 예전에는 말풍선 안에서 "Task 질문" 머리글과 같은 작은 회색 글씨여서, 답을 보낸 사용자가 접수를 알아보지 못하고 답이 안 갔다고 여긴 일이 있었다. 사용자는 상태 줄만 말풍선 밖으로 빼 일반 크기로 올리라고 정했고, 배지·답 원문·전달 여부 표시는 하지 않기로 했다. 문구와 상태 종류는 그대로다. 답이 접수되는 시점(설계자 답글이 결론 날 때)은 [[Goal-설계-대화#Task 질문 대화의 사람 답은 답글이 결론 날 때 접수한다]]에 있다. 열 배치는 기존 규칙을 쓴다: `.design-answer-column`은 `display:contents`이고 자식은 넓은 화면에서 2열, 좁은 화면에서 1열이며(`cmd/theora/console/console.css.d/38-design.css`), 이 줄에는 말풍선과의 간격(`margin-top:var(--sp-2)`)만 둔다. 글자 크기·색은 대화 본문 기본값이고 새 토큰은 없다.
+- **Goal 대화의 답 접수 줄.** Goal 대화([[Goal-대화]])에 올라온 Task 질문(`task_question`) 턴은 질문별로 "답 미접수" 또는 "Task 답을 입력 N로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다."를 `task_answer_status`로 받는다(`designTurnRow`, `cmd/theora/console_design.go`). 화면은 이 글을 `data-task-answer-status` 요소로 그린다(`thread()`의 `task_question` 분기, `cmd/theora/console/design.js.d/00-templates.js`). 이 줄은 질문 말풍선(`.design-bubble`) 안의 `small`이 아니라, 같은 `.design-answer-column` 안에서 말풍선 바로 다음 형제인 일반 글자 `div`다. 예전에는 말풍선 안에서 "Task 질문" 머리글과 같은 작은 회색 글씨여서, 답을 보낸 사용자가 접수를 알아보지 못하고 답이 안 갔다고 여긴 일이 있었다. 사용자는 상태 줄만 말풍선 밖으로 빼 일반 크기로 올리라고 정했고, 배지·답 원문·전달 여부 표시는 하지 않기로 했다. 문구와 상태 종류는 그대로다. 답이 접수되는 시점(설계자 답글이 결론 날 때)은 [[Goal-설계-대화#Goal 대화의 사람 답은 답글이 결론 날 때 접수한다]]에 있다. 열 배치는 기존 규칙을 쓴다: `.design-answer-column`은 `display:contents`이고 자식은 넓은 화면에서 2열, 좁은 화면에서 1열이며(`cmd/theora/console/console.css.d/38-design.css`), 이 줄에는 말풍선과의 간격(`margin-top:var(--sp-2)`)만 둔다. 글자 크기·색은 대화 본문 기본값이고 새 토큰은 없다.
 
 ## 새로 고침 없이 갱신하는 규칙
 
@@ -46,7 +46,7 @@ description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달
 - 요청 본문에서 "# Task input N" 머리줄을 찾는 방법(압축 후 재실림, 실시간 투영에 본문 없음, `cmd/theora`가 `core/agent`를 읽지 못함).
 - 로그 API가 입력 줄을 실행 줄 사이에 시각 순으로 끼우는 방법(실행별 `after` 이어 받기와 안 맞음).
 - 답을 받으면 `answer_wait`을 다른 사유로 바꾸는 방법(화면 문제를 상태 전이로 고치게 되고 재개 규칙을 건드림).
-- CLI `theora status`·`theora log` 출력 변경, 대화방·결정 화면·받은편지함 문구 변경. `theora log`는 요청 원문을 찍으므로 `Inputs`가 함께 찍힐 수는 있다.
+- CLI `theora status`·`theora log` 출력 변경, Goal 대화·결정 화면·받은편지함 문구 변경. `theora log`는 요청 원문을 찍으므로 `Inputs`가 함께 찍힐 수는 있다.
 
 ## 테스트
 

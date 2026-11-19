@@ -1,5 +1,5 @@
 ---
-description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드(덧붙인 글, 초안·등록 카드)·초안·독립 설계 검토·등록 흐름, 비교 Goal과 되돌림 Goal
+description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드(덧붙인 글, 초안·등록 카드)·초안·독립 설계 검토·등록 흐름, Goal 대화의 사람 답 접수, 비교 Goal과 되돌림 Goal
 ---
 
 # Goal 설계 대화와 등록
@@ -8,7 +8,7 @@ Goal은 사용자가 정한 결과이고 로컬 Goal 카드가 정본이다. Git
 
 ## 등록 경로 두 개
 
-1. **설계 대화(기본).** 콘솔에서 프로젝트를 고르고 설계자(`designer`)와 대화한다. 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가). 독립 검토자가 제안된 판본을 설계 리뷰하고, PASS 뒤에 사람이 등록을 요청한 경우에만 등록한다(검토 통과 뒤 엔진이 낸 등록 카드에서 등록을 고르는 것도 요청이다). 설계 검토 PASS만으로는 등록하거나 실행하지 않는다. 같은 id 등록은 기존 Goal 갱신이다.
+1. **설계 대화(기본).** 콘솔에서 프로젝트를 고르고 설계자(`designer`)와 대화한다. 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가). 독립 검토자가 제안된 판본을 설계 리뷰하고, PASS 뒤에 사람이 등록을 요청한 경우에만 등록한다(검토 통과 뒤 엔진이 낸 등록 카드에서 등록을 고르는 것도 요청이다). 설계 검토 PASS만으로는 등록하거나 실행하지 않는다. 같은 id 등록은 기존 Goal 갱신이다. 새 Goal을 처음 등록하면 그 설계 대화가 조건부로 그 Goal의 대화(Goal 대화)가 된다 → [[Goal-대화#Goal 대화는 어떻게 생기나]].
 2. **CLI JSON.** `theora goal add <goal.json>`이 같은 카드 형식을 직접 등록한다. 대화의 독립 설계 검토는 거치지 않지만 구현 뒤 gate·독립 검토는 같다(`README.md`).
 
 Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_goals`, `design`, `tasks`이다. Task 필드는 `id`, `title`, `spec`, `deps`, `touches`(1–50), `allowed`(touches를 포함해야 함), `brief`, `checks`(argv 8개 이하)다. 모르는 키와 중복 키는 거부한다. `design`은 크기 상한이 없다 — `applyDesign`(`core/graph/spec.go`)은 문자열로 읽기만 하고 길이로 거부하지 않는다. 콘솔 `/goal/add`의 요청 본문은 16 MiB까지 받는다(`consoleGoalAddWriteRoutes`, `cmd/theora/console_goal_write.go`). HTTP 경계의 본문 상한은 남겨 무한 본문은 읽지 않는다. 모델 입력 예산은 카드 상한이 아니라 각 packet이 따로 정한다(설계 대화의 `designTextBudget` 등). id·title·spec·touches 같은 다른 필드의 길이 상한은 그대로다. 설계(`design`)는 Goal 카드의 열이며 저장소에 발행하지 않는다 — 그래서 사서 packet이 Goal 설계 전문을 카드에서 읽는다([[위키-파이프라인]]).
@@ -46,18 +46,18 @@ Goal 카드 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_go
 - 결정 카드(질문 1–4개, 추천 포함)는 선택지 답을 원자적으로 저장하고, 대기 중인 카드가 있는 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다(`core/store/design_choices.go`, `core/store/design_chats.go`). 아래 "결정 카드와 덧붙인 글" 절. 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
 - 진행 표시는 `/api/design/stream/<chat>` SSE이다([[콘솔]]).
 
-## Task 질문 대화의 사람 답은 답글이 결론 날 때 접수한다
+## Goal 대화의 사람 답은 답글이 결론 날 때 접수한다
 
-구현자가 `wait_answer`로 사람의 답을 기다리는 Task 질문 대화에서, 사람 답은 설계자가 더 물을 것 없이 답글을 끝낼 때에만 Task 입력이 된다. 이전에는 비종료 도구 `answer_task`가 호출 즉시 입력을 넣어 Task를 깨웠고, 그 뒤 같은 턴이 결정 카드로 끝나도 Task는 이미 그 답으로 진행했다. 사용자는 카드가 열린 대화가 이어진다고 여겼으므로 "대화에서 결론이 난 뒤에 Task를 움직이는 것"이 맞다고 정했다. 지금 구조는 이렇다.
+구현자가 `wait_answer`로 사람의 답을 기다릴 때 그 질문은 Task의 Goal 대화에 올라온다([[Goal-대화]]). 이 대화에서 사람 답은 설계자가 더 물을 것 없이 답글을 끝낼 때에만 Task 입력이 된다. 이전에는 비종료 도구 `answer_task`가 호출 즉시 입력을 넣어 Task를 깨웠고, 그 뒤 같은 턴이 결정 카드로 끝나도 Task는 이미 그 답으로 진행했다. 사용자는 카드가 열린 대화가 이어진다고 여겼으므로 "대화에서 결론이 난 뒤에 Task를 움직이는 것"이 맞다고 정했다. 지금 구조는 이렇다.
 
-- **접수 자리는 `reply`의 `task_answers`다.** 항목은 `{question, text}`(정본 질문 seq와 사람이 확정한 답)이고 도구 `answer_task`는 없다. schema에는 접수가 열린 run에만 `task_answers`가 실린다(`core/agent/designer.go`의 `designerSchemas`). 접수가 열리는 조건은 `bindTaskAnswer`(`core/engine/task_answer.go`)가 정한다: Task 연결 대화, 사람 입력 턴(`kind`가 비었거나 `answer`), 끝나지 않고 닫히지 않은 Task, 외부 입력이 아닌 턴. 열리면 `Spec.CheckTaskAnswers`를 묶는다.
-- **답글 검증은 agent에서, 쓰기는 한 번이다.** `parseDesignReply`·`parseTaskAnswers`(`core/agent/task_answer.go`)는 열리지 않은 run의 `task_answers`, 잘못된 항목·중복 질문, `decision` 또는 `draft_action`과의 동행을 tool_error로 돌려 모델이 다시 `reply`하게 한다. 통과한 항목은 `Store.CheckTaskAnswers`(`core/store/task_chat_answer.go`, 읽기 전용)로 이 Task의 열린 질문인지·다른 입력이 이미 답했는지 확인한다. 이 확인은 모델이 사람에게 접수 못 한 까닭을 말하게 하는 안내용이고, 진짜 쓰기는 `publishDesignTurn`(`core/engine/designer_continue.go`)이 `DesignTurnMeta.TaskAnswers`에 실어 `Store.AnswerDesignTurnThen`(`core/store/design_reviews.go`)에 넘길 때 같은 검사를 트랜잭션 안에서 반복하며(`insertTaskAnswers`) 입력(`human_answer`)과 턴 완료를 함께 커밋한다. 하나라도 실패하면 둘 다 없다. `Wake`는 커밋 뒤에 한다.
+- **접수 자리는 `reply`의 `task_answers`다.** 항목은 `{question, text}`(정본 질문 seq와 사람이 확정한 답)이고 도구 `answer_task`는 없다. schema에는 접수가 열린 run에만 `task_answers`가 실린다(`core/agent/designer.go`의 `designerSchemas`). 접수가 열리는 조건은 `bindTaskAnswer`(`core/engine/task_answer.go`)가 정한다: Goal에 연결된 대화(`DesignChat.GoalID`), 사람 입력 턴(`kind`가 비었거나 `answer`)으로 이번 run이 실행 중인 턴, 외부 입력이 아닌 턴(`untrustedInput`), 그리고 그 Goal에 끝나지 않은 Task(done도 `closed:`도 아님)의 열린 질문이 하나 이상(`Store.GoalHasOpenQuestions`). 열리면 `Spec.CheckTaskAnswers`를 묶는다.
+- **답글 검증은 agent에서, 쓰기는 한 번이다.** `parseDesignReply`·`parseTaskAnswers`(`core/agent/task_answer.go`)는 열리지 않은 run의 `task_answers`, 잘못된 항목·중복 질문, `decision` 또는 `draft_action`과의 동행을 tool_error로 돌려 모델이 다시 `reply`하게 한다. 통과한 항목은 `Store.CheckTaskAnswers`(`core/store/task_chat_answer.go`, 읽기 전용)로 확인한다. 대화의 Goal은 `taskAnswerGoal`이 `design_chats.goal_id`에서 읽고, 답마다 `taskAnswerQuestion`이 질문 seq의 `human_questions` 행이 그 Goal 것인지·다른 입력이 이미 답했는지·끝나지 않은 Task의 현재 열린 질문인지 보며 Task는 그 행에서 얻는다. 그래서 한 대화에서 같은 Goal의 여러 Task 질문에 한 답글로 답할 수 있다. 이 확인은 모델이 사람에게 접수 못 한 까닭을 말하게 하는 안내용이고, 진짜 쓰기는 `publishDesignTurn`(`core/engine/designer_continue.go`)이 `DesignTurnMeta.TaskAnswers`에 실어 `Store.AnswerDesignTurnThen`(`core/store/design_reviews.go`)에 넘길 때 같은 검사를 트랜잭션 안에서 반복하며(`insertTaskAnswers`) 답마다 그 질문의 Task에 입력(`human_answer`)을 넣고 턴 완료와 함께 커밋한다. 하나라도 실패하면 둘 다 없다. `Wake`는 커밋 뒤에 한다.
 - **카드·후속 검토를 싣는 답글은 접수하지 못한다.** `checkDesignReply`가 답 목록이 `meta.Decision`이나 후속 턴(`next`, 검토·등록 제안)과 함께 오면 거절하므로, agent 검증을 지나친 조합도 입력을 만들지 못한다. 카드로 끝난 턴에서는 Task 입력이 생기지 않고 구현자는 계속 답을 기다린다. 사용자가 카드에 답하거나 글을 보낸 다음 턴의 `reply`가 `task_answers`를 보내면 그때 접수되어 Task가 다시 움직인다.
 - **steer·중단·검토 턴은 입력이 없다.** steer로 끝나는 턴은 `publishDesignTurn`이 `meta.TaskAnswers`를 비우고 `AnswerDesignTurnThen`의 steer 갈래(`finishDesignSteered`)로 입력 없이 끝낸다. 검토(`review`) 턴과 엔진이 만드는 턴은 답 목록을 싣지 않으며 `FinishDesignReviewRegistration`은 답 목록이 있으면 거절한다.
-- **글로만 되묻는 답글은 엔진이 가리지 않는다.** 엔진이 막는 것은 카드·`draft_action`과 같은 답글뿐이다. 카드 없이 글로 되묻는 답글에서 접수하지 않는 일은 설계자 규칙(`roles/designer/agent.md`의 Task 사람 답 접수 절, `roles/designer/tools.md`)이 맡는다: 더 물을 것이 남으면 접수 없이 먼저 묻고, 접수한 답글에는 Task가 그 답으로 다시 진행한다고 적는다. 글의 뜻을 모델로 검사하는 장치는 없다.
+- **글로만 되묻는 답글은 엔진이 가리지 않는다.** 엔진이 막는 것은 카드·`draft_action`과 같은 답글뿐이다. 카드 없이 글로 되묻는 답글에서 접수하지 않는 일은 설계자 규칙(`roles/designer/agent.md`의 "Goal 대화에서 사람 답 접수" 절, `roles/designer/tools.md`)이 맡는다: 더 물을 것이 남으면 접수 없이 먼저 묻고, 접수한 답글에는 Task가 그 답으로 다시 진행한다고 적는다. 글의 뜻을 모델로 검사하는 장치는 없다.
 - **바뀌지 않은 것.** 사람이 직접 보내는 `theora task tell`·Task 상세 작성란의 답은 지금처럼 바로 접수된다. 구현자의 답 대기 기한(설정값, 기본 20분)과 `answer_wait` 재개 규칙, 접수 상태 줄은 그대로다 → [[Task-입력-표시]], [[Task-생명주기]]. 규칙 한 줄은 `docs/core/DESIGN.md`의 설계 대화 절(§20)에 있다.
 
-테스트 자리: `core/agent/task_answer_test.go`(`TestTaskAnswerTool`: 도구 목록에 `answer_task` 없음, schema 노출 조건, 거절 조합), `core/store/task_chat_answer_test.go`(한 번의 쓰기·롤백·steer·카드 동행 거절), `core/engine/task_answer_test.go`·`core/engine/answer_wait_test.go`(카드로 끝난 턴은 입력이 없고 구현자가 계속 기다림). 이 위키는 착륙 뒤 실제 대화로 확인한 결과를 읽지 못했다.
+테스트 자리: `core/agent/task_answer_test.go`(`TestTaskAnswerTool`: 도구 목록에 `answer_task` 없음, schema 노출 조건, 거절 조합), `core/store/task_chat_answer_test.go`(한 번의 쓰기·롤백·steer·카드 동행 거절), `core/engine/task_chat_context_test.go`(일반 대화·질문 없는 Goal 대화·전달 대화에서 `task_answers` 노출 범위), `core/engine/task_answer_test.go`·`core/engine/answer_wait_test.go`(카드로 끝난 턴은 입력이 없고 구현자가 계속 기다림). 이 위키는 착륙 뒤 실제 대화로 확인한 결과를 읽지 못했다.
 
 ## 결정 카드와 덧붙인 글
 

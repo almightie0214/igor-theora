@@ -34,7 +34,7 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 | 필드 | 값 |
 |---|---|
 | `url` | `/design/<chat>?source=<project 64 hex>` — 출처 id는 프로젝트 경로(슬래시 정규화)의 sha256이다(`noticeRecordProject`). |
-| `title` | 대화 제목. 공백을 정리하고 100자(rune)를 넘으면 자르고 `…`. 비면 `Theora`. |
+| `title` | 대화 제목. Goal 대화(`design_chats.goal_id`가 있는 대화)는 Goal의 현재 제목이고 목적지·tag는 그 대화 그대로다([[Goal-대화]]). 공백을 정리하고 100자(rune)를 넘으면 자르고 `…`. 비면 `Theora`. |
 | `body` | 알림 글(답 본문·승인 이유·전달 입력). 연속 공백·줄바꿈을 한 칸으로, 100자 초과 시 `…`. 비면 번역 키 "Theora에 새 알림이 있습니다". |
 | `tag` | `theora:chat:<project>:<chat>` |
 
