@@ -68,7 +68,7 @@ function navigationAddress(url: URL, currentProject: string) {
 }
 
 function commitAddress({ address, activeBoardView }: ReturnType<typeof navigationAddress>, replace = false) {
-  if (address.url.href === href()) return;
+  if (address.url.href === href()) { window.dispatchEvent(new Event(change)); return; }
   // Usage and decisions can retain a selection absent from their URL.
   const keepsSelection = address.path === '/usage' || address.list === 'decisions';
   const state = {

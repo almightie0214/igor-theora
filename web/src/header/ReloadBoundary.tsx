@@ -9,7 +9,7 @@ import { performReload, rememberFocus } from './leave';
 export type ReloadWork = { settle: () => Promise<void>; dirty: () => boolean };
 export type ReloadRequest = { language?: string; signal?: AbortSignal };
 type Confirmation = { language: boolean; answer: (yes: boolean) => void };
-type ReloadService = { busy: boolean; leave: (request?: ReloadRequest) => Promise<void>; register: (work: ReloadWork) => () => void };
+type ReloadService = { busy: boolean; leave: (request?: ReloadRequest) => Promise<void>; settle: () => Promise<boolean>; register: (work: ReloadWork) => () => void };
 const ReloadContext = createContext<ReloadService | null>(null);
 export function useReload() {
   const service = useContext(ReloadContext);
@@ -66,7 +66,11 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     }
   };
   const register = useCallback((work: ReloadWork) => { works.add(work); return () => { works.delete(work); }; }, [works]);
-  return <ReloadContext value={{ busy, leave, register }}>
+  const settle = async () => {
+    await Promise.all([...works].map(work => work.settle()));
+    return ![...works].some(work => work.dirty());
+  };
+  return <ReloadContext value={{ busy, leave, settle, register }}>
     <div ref={root} className="header-reload-boundary" inert={busy || undefined}>{children}</div>
     <ModalDialog isOpen={!!confirmation} onOpenChange={open => { if (!open) confirmation?.answer(false); }}
       title={confirmation?.language ? t('언어 변경') : t('새로고침')}
