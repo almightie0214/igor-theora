@@ -1,0 +1,174 @@
+import type { Row, SourceSnapshot } from '../../data';
+import { completionActivity } from './finished';
+import { targetKey } from './types';
+import type { ChatSummary, InboxItem, WorkspaceInput, WorkspaceItem, WorkspaceModel, WorkspaceTarget } from './types';
+
+type Question = { seq?: unknown; chat?: unknown };
+
+function questions(row: Row): readonly Question[] {
+  return Array.isArray(row.human_questions) ? row.human_questions as readonly Question[] : [];
+}
+function goalItem(project: string, goal: Row, fresh: boolean): WorkspaceItem {
+  const progress = typeof goal.done === 'number' && typeof goal.total === 'number'
+    ? { done: goal.done, total: goal.total } : undefined;
+  return { key: targetKey({ project, kind: 'goal', goal: goal.id }), target: { project, kind: 'goal', goal: goal.id },
+    title: String(goal.title ?? goal.id), seq: goal.seq, goal,
+    status: typeof goal.status === 'string' ? goal.status : undefined, progress, fresh, reasons: [], notices: [] };
+}
+/** Only a real Goal connection links a chat; a draft's proposed Goal id is not one. */
+function goalConnections(source: SourceSnapshot | undefined, chats: readonly ChatSummary[]) {
+  const connections = new Map<number, string>();
+  for (const chat of chats) {
+    if (chat.goal) connections.set(chat.id, chat.goal);
+  }
+  addNoticeConnections(connections, source?.inbox as readonly InboxItem[] | undefined);
+  addQuestionConnections(connections, [...source?.tasks ?? [], ...source?.graph_tasks ?? []]);
+  return connections;
+}
+function addNoticeConnections(connections: Map<number, string>, inbox: readonly InboxItem[] | undefined) {
+  for (const notice of inbox ?? []) {
+    if (notice.kind === 'human_question' && notice.goal && notice.chat) connections.set(notice.chat, notice.goal);
+  }
+}
+function addQuestionConnections(connections: Map<number, string>, tasks: readonly Row[]) {
+  for (const task of tasks) {
+    if (!task.goal) continue;
+    for (const question of questions(task)) {
+      if (typeof question.chat === 'number') connections.set(question.chat, task.goal);
+    }
+  }
+}
+function chatTarget(project: string, chat: number, connections: ReadonlyMap<number, string>): WorkspaceTarget {
+  const goal = connections.get(chat);
+  return goal ? { project, kind: 'goal', goal } : { project, kind: 'chat', chat };
+}
+function fromTarget(target: WorkspaceTarget, title: string, fresh: boolean): WorkspaceItem {
+  return { key: targetKey(target), target, title, fresh, reasons: [], notices: [] };
+}
+function mark(item: WorkspaceItem, reason: string) {
+  if (!item.reasons.includes(reason)) item.reasons = [...item.reasons, reason];
+}
+function addChats(items: Map<string, WorkspaceItem>, chats: readonly ChatSummary[], project: string,
+  fresh: boolean, connections: ReadonlyMap<number, string>) {
+  for (const chat of chats) {
+    const target = chatTarget(project, chat.id, connections), key = targetKey(target);
+    const item = items.get(key) ?? fromTarget(target, chat.goal_title || chat.title, fresh);
+    item.chat = chat;
+    if (!item.goal) item.seq = chat.goal_seq;
+    if (!item.title) item.title = chat.goal_title || chat.title;
+    item.fresh = item.fresh && fresh;
+    if ((chat.pending_choice ?? 0) > 0) mark(item, 'choice');
+    if ((chat.asks ?? 0) > 0) mark(item, 'approval');
+    items.set(key, item);
+  }
+}
+function noticeTarget(project: string, notice: InboxItem, connections: ReadonlyMap<number, string>): WorkspaceTarget {
+  if (notice.chat && connections.has(notice.chat)) return chatTarget(project, notice.chat, connections);
+  // design_ready.goal is the draft's proposed id, not a registered Goal connection.
+  if (notice.goal && notice.kind !== 'design_ready') return { project, kind: 'goal', goal: notice.goal };
+  if (notice.chat) return { project, kind: 'chat', chat: notice.chat };
+  return { project, kind: 'notice', notice: notice.key ?? `${notice.kind}:${notice.id ?? ''}` };
+}
+function addNotices(items: Map<string, WorkspaceItem>, project: string, source: SourceSnapshot | undefined,
+  connections: ReadonlyMap<number, string>, fresh: boolean) {
+  for (const notice of (source?.inbox ?? []) as readonly InboxItem[]) {
+    const target = noticeTarget(project, notice, connections), key = targetKey(target);
+    const item = items.get(key) ?? fromTarget(target, String(notice.title ?? ''), fresh);
+    mark(item, notice.kind);
+    item.notices = [...item.notices, notice];
+    item.fresh = item.fresh && fresh;
+    items.set(key, item);
+  }
+  for (const chat of (source?.design_choices ?? []) as readonly number[]) {
+    const target = chatTarget(project, chat, connections), key = targetKey(target);
+    const item = items.get(key) ?? fromTarget(target, '', fresh);
+    mark(item, 'choice');
+    item.fresh = item.fresh && fresh;
+    items.set(key, item);
+  }
+}
+/** A question on a done or closed Task is no longer a reply obligation. */
+function answerable(task: Row) {
+  return task.status !== 'done' && task.closed !== true && !String(task.blocked_reason ?? '').startsWith('closed:');
+}
+function addTaskQuestions(items: Map<string, WorkspaceItem>, project: string, source: SourceSnapshot | undefined, fresh: boolean) {
+  for (const task of [...source?.tasks ?? [], ...source?.graph_tasks ?? []]) {
+    if (!task.goal || !questions(task).length || !answerable(task)) continue;
+    const target: WorkspaceTarget = { project, kind: 'goal', goal: task.goal }, key = targetKey(target);
+    const item = items.get(key) ?? fromTarget(target, String(task.goal_title ?? task.goal), fresh);
+    mark(item, 'human_question');
+    item.fresh = item.fresh && fresh;
+    items.set(key, item);
+  }
+}
+function sourceItems(input: WorkspaceInput, project: string, chats: readonly ChatSummary[], chatFresh: boolean) {
+  const own = chats.filter(chat => chat.project === project);
+  const items = new Map<string, WorkspaceItem>(), source = input.sources[project], reads = input.finished[project];
+  const live = input.visible && !!source && !input.projects.find(entry => entry.id === project)?.error;
+  for (const goal of reads?.heads.data?.goals ?? []) {
+    const item = goalItem(project, goal, live && !!reads?.heads.fresh);
+    Object.assign(item, completionActivity(project, goal, reads));
+    item.fresh = item.fresh && !!reads?.history.fresh;
+    items.set(item.key, item);
+  }
+  // Live headers outrank previously read finished headers during reopen/close transitions.
+  for (const goal of source?.goals ?? []) items.set(targetKey({ project, kind: 'goal', goal: goal.id }), goalItem(project, goal, live));
+  const connections = goalConnections(source, own);
+  addChats(items, own, project, chatFresh, connections);
+  addNotices(items, project, source, connections, live);
+  addTaskQuestions(items, project, source, live);
+  return [...items.values()];
+}
+function chatCoverage(input: WorkspaceInput, project: string) {
+  const source = input.chats.data?.projects?.find(entry => entry.id === project);
+  return !!source && !source.error;
+}
+function chatFresh(input: WorkspaceInput, project: string) {
+  return input.visible && input.chats.fresh && chatCoverage(input, project);
+}
+function buckets(items: readonly WorkspaceItem[]) {
+  const attention: WorkspaceItem[] = [], active: WorkspaceItem[] = [], designing: WorkspaceItem[] = [];
+  const ended: WorkspaceItem[] = [], unresolved: WorkspaceItem[] = [];
+  for (const item of items) {
+    if (item.reasons.length) attention.push(item);
+    else if (item.target.kind === 'chat') designing.push(item);
+    else if (item.status === 'done' || item.status === 'closed') ended.push(item);
+    else if (item.goal && item.status !== undefined) active.push(item);
+    else unresolved.push(item);
+  }
+  return { attention, active, designing, ended, unresolved };
+}
+/** Recent ended Goals are limited; the rest keep their identity for the work history. */
+function recentItems(ended: readonly WorkspaceItem[]) {
+  const known = ended.filter(item => item.activityAt !== undefined);
+  known.sort((a, b) => activity(b) - activity(a) || a.key.localeCompare(b.key));
+  return { recent: known.slice(0, 5), unknownRecent: ended.filter(item => item.activityAt === undefined) };
+}
+function activity(item: WorkspaceItem) { return Date.parse(item.activityAt ?? ''); }
+function coverage(input: WorkspaceInput, projects: readonly { id: string; error?: string }[]) {
+  return projects.map(({ id, error }) => ({ project: id, snapshot: !!input.sources[id] && !error,
+    chats: chatCoverage(input, id), error: error || input.chats.data?.projects?.find(entry => entry.id === id)?.error,
+    finished: input.finished[id] }));
+}
+function historyView(input: WorkspaceInput, projects: readonly { id: string }[]) {
+  return { href: input.project ? `/done?project=${encodeURIComponent(input.project)}` : '/done',
+    ranges: projects.map(({ id }) => {
+      const history = input.finished[id]?.history, page = history?.data;
+      return { project: id, page: page?.page, total: page?.total,
+        hasMore: page ? page.page * 50 < page.total : undefined, fresh: history?.fresh ?? false };
+    }) };
+}
+
+/** One classifier for the list, the shell Goal badge and the conversation tab.
+ * Identity and reply obligations never depend on a finished header or history page arriving. */
+export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
+  const projects = input.projects.filter(project => !input.project || project.id === input.project);
+  const items = projects.flatMap(project => sourceItems(input, project.id, input.chats.data?.chats ?? [], chatFresh(input, project.id)));
+  const { attention, active, designing, ended, unresolved } = buckets(items);
+  const known = recentItems(ended);
+  return { chats: input.chats, attention, active, designing, unresolved, ...known,
+    attentionCount: attention.length,
+    attentionComplete: input.visible && input.chats.fresh && !input.chats.data?.partial
+      && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),
+    coverage: coverage(input, projects), history: historyView(input, projects) };
+}

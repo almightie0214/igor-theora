@@ -1,0 +1,105 @@
+import { expect, it } from 'vitest';
+import type { Row } from '../../data';
+import { workspaceModel } from './model';
+import { modelInput, ready } from './test-harness';
+import type { ChatSummary } from './types';
+
+it.each(['done', 'closed', 'missing', 'beyond-five'])('preserves reply obligations before %s and never invents progress', status => {
+  const input = modelInput();
+  const heads: Row[] = status === 'missing' ? [] : [{ id: 'g', status: status === 'beyond-five' ? 'done' : status, done: 2, total: 3 }];
+  input.finished = { A: { heads: ready({ goals: heads }), history: ready({ groups: [], page: 1, total: 0, projects: [{ id: 'A' }] }) } };
+  if (status === 'beyond-five') {
+    const extras = Array.from({ length: 6 }, (_, i) => ({ id: `recent${i}`, status: 'done', done: 1, total: 1 }));
+    input.finished.A.heads = ready({ goals: [...heads, ...extras] });
+    input.finished.A.history = ready({ groups: extras.map((goal, i) => ({ project: 'A', goal: goal.id, activity_at: `2026-11-${20 + i}T00:00:00Z` })),
+      page: 1, total: 7, projects: [{ id: 'A' }] });
+  }
+  input.chats = ready({ projects: [{ id: 'A' }, { id: 'B' }], chats: [
+    { project: 'A', id: 7, goal: 'g', title: 'Goal', pending_choice: 9 },
+    { project: 'A', id: 8, goal: 'other', title: 'Other', asks: 1 },
+  ] });
+  const result = workspaceModel(input);
+  expect(result.attention.map(item => item.target)).toEqual([{ project: 'A', kind: 'goal', goal: 'g' }, { project: 'A', kind: 'goal', goal: 'other' }]);
+  expect(result.attentionCount).toBe(2); expect(result.attentionComplete).toBe(true);
+  expect(result.attention[1].status).toBeUndefined(); expect(result.attention[1].progress).toBeUndefined();
+  if (status === 'missing') { expect(result.attention[0].status).toBeUndefined(); expect(result.attention[0].progress).toBeUndefined(); }
+  else expect(result.attention[0].progress).toEqual({ done: 2, total: 3 });
+  if (status === 'beyond-five') expect(result.recent).toHaveLength(5);
+});
+
+it.each(['inbox', 'tasks', 'graph_tasks'])('uses SSE %s Goal–chat links before the list arrives or after it fails', origin => {
+  const input = modelInput();
+  const question = { id: 't', goal: 'g', human_questions: [{ seq: 3, chat: 7 }] };
+  input.sources = { A: { goals: [], tasks: origin === 'tasks' ? [question] : [], design_choices: [7],
+    ...(origin === 'inbox' ? { inbox: [{ kind: 'human_question', goal: 'g', chat: 7 }] } : {}),
+    ...(origin === 'graph_tasks' ? { graph_tasks: [question], inbox: [{ kind: 'failure_choice', goal: 'g' }] } : {}) },
+    B: { goals: [], design_choices: [7] } };
+  for (const chats of [{ phase: 'loading' as const, fresh: false }, { phase: 'error' as const, fresh: false, error: 'offline' },
+    ready({ chats: [], projects: [{ id: 'A', error: 'offline' }, { id: 'B' }], partial: true }),
+    ready({ chats: [{ project: 'A', id: 7, title: 'Earlier unlinked summary', asks: 1 }], projects: [{ id: 'A' }, { id: 'B' }] })]) {
+    const result = workspaceModel({ ...input, chats });
+    expect(result.attention.map(item => item.target)).toEqual([{ project: 'A', kind: 'goal', goal: 'g' }, { project: 'B', kind: 'chat', chat: 7 }]);
+    expect(result.attentionCount).toBe(2);
+    expect(result.attention[0].reasons).toContain('choice');
+    expect(result.attention[0].status).toBeUndefined(); expect(result.attention[0].progress).toBeUndefined();
+  }
+});
+
+it('deduplicates by source and actual Goal connection, not a draft proposed Goal id', () => {
+  const input = modelInput();
+  input.sources = { A: { goals: [{ id: 'g', title: 'Goal', status: 'running', done: 0, total: 2 }],
+    tasks: [{ id: 't', goal: 'g', status: 'paused', human_questions: [{ seq: 3 }] }],
+    inbox: [{ kind: 'human_question', goal: 'g', chat: 7 }, { kind: 'failure_choice', goal: 'g' },
+      { kind: 'design_ready', goal: 'g', chat: 8 }, { kind: 'design_ask', chat: 8 }], design_choices: [7] }, B: { goals: [], inbox: [] } };
+  input.chats.data!.chats.push({ project: 'A', id: 7, goal: 'g', title: 'Chat', asks: 3, pending_choice: 2 },
+    { project: 'A', id: 8, title: 'Draft', has_draft: true }, { project: 'B', id: 7, title: 'Foreign', asks: 1 });
+  const result = workspaceModel(input);
+  expect(result.attention.map(item => item.target)).toEqual([{ project: 'A', kind: 'goal', goal: 'g' },
+    { project: 'A', kind: 'chat', chat: 8 }, { project: 'B', kind: 'chat', chat: 7 }]);
+  expect(result.attention[0].notices).toHaveLength(2);
+  expect(result.attention[0].reasons).toEqual(['choice', 'approval', 'human_question', 'failure_choice']);
+  expect(result.attention[1].reasons).toEqual(['design_ready', 'design_ask']);
+  expect(result.attention[0].title).toBe('Goal'); expect(result.attention[0].progress).toEqual({ done: 0, total: 2 });
+  expect(workspaceModel({ ...input, project: 'B' }).attentionCount).toBe(1);
+  expect(workspaceModel({ ...input, chats: { phase: 'loading', fresh: false } }).attention.map(item => item.target)).toEqual([
+    { project: 'A', kind: 'goal', goal: 'g' }, { project: 'A', kind: 'chat', chat: 8 },
+  ]);
+});
+
+it.each([false, true])('keeps every unlinked chat with has_draft=%s in design, and preserves summary fields', has_draft => {
+  const input = modelInput();
+  const chat: ChatSummary = { project: 'A', id: 7, title: 'Plan', has_draft, preview: 'preview', preview_mine: true };
+  input.chats.data!.chats.push(chat);
+  const result = workspaceModel(input);
+  expect(result.designing[0].chat).toEqual(chat); expect(result.designing[0].target).toEqual({ project: 'A', kind: 'chat', chat: 7 });
+  expect(result.attentionCount).toBe(0);
+});
+
+it('distinguishes a known zero from unread, stale, partial and missing snapshot coverage', () => {
+  const input = modelInput();
+  expect(workspaceModel(input)).toMatchObject({ attentionCount: 0, attentionComplete: true });
+  for (const patch of [{ chats: { phase: 'unread' as const, fresh: false } }, { visible: false },
+    { chats: { ...input.chats, fresh: false, phase: 'refreshing' as const } },
+    { chats: ready({ chats: [], projects: [{ id: 'A' }, { id: 'B', error: 'offline' }], partial: true }) }, { sources: {} }]) {
+    expect(workspaceModel({ ...input, ...patch })).toMatchObject({ attentionCount: 0, attentionComplete: false });
+  }
+});
+
+it('does not synthesize open state for a chat-only Goal, and uses SSE decisions before list arrival', () => {
+  const input = modelInput(); input.chats.data!.chats.push({ project: 'A', id: 7, goal: 'g', title: 'G' });
+  expect(workspaceModel(input).unresolved[0]).toMatchObject({ target: { kind: 'goal', goal: 'g' } });
+  input.sources = { A: { goals: [], design_choices: [7] }, B: {} };
+  expect(workspaceModel(input).attention[0].target).toEqual({ project: 'A', kind: 'goal', goal: 'g' });
+  expect(workspaceModel({ ...input, chats: { phase: 'unread', fresh: false } }).attention[0].target).toEqual({ project: 'A', kind: 'chat', chat: 7 });
+});
+
+it('does not treat a question on a done or closed Task as a reply obligation', () => {
+  const input = modelInput();
+  input.sources = { A: { goals: [], tasks: [
+    { id: 'done', goal: 'g', status: 'done', human_questions: [{ seq: 1 }] },
+    { id: 'closed', goal: 'h', status: 'blocked', closed: true, human_questions: [{ seq: 2 }] },
+    { id: 'prefix', goal: 'i', status: 'blocked', blocked_reason: 'closed: fixture', human_questions: [{ seq: 3 }] },
+    { id: 'open', goal: 'j', status: 'blocked', human_questions: [{ seq: 4 }] },
+  ] }, B: {} };
+  expect(workspaceModel(input).attention.map(item => item.target)).toEqual([{ project: 'A', kind: 'goal', goal: 'j' }]);
+});

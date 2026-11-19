@@ -1,0 +1,59 @@
+import type { Row, SourceSnapshot } from '../../data';
+
+/** One bounded read. `fresh` is false until a reply for the current inputs arrived. */
+export type ReadState<T> = {
+  phase: 'unread' | 'loading' | 'ready' | 'refreshing' | 'error' | 'stale';
+  data?: T;
+  error?: string;
+  fresh: boolean;
+};
+export type ReadQuery = { key: string; path: string; project?: string; revision: string };
+/** /api/design list row: the summary the list, badge and conversation tab share. */
+export type ChatSummary = {
+  id: number; project: string; title: string; goal?: string; goal_seq?: number; goal_title?: string;
+  has_draft?: boolean; asks?: number; pending_choice?: number; preview?: string; preview_mine?: boolean;
+  pending?: boolean; running?: boolean; updated_at?: string;
+};
+export type SourceInfo = { id: string; error?: string };
+export type DesignList = { chats: ChatSummary[]; projects: SourceInfo[]; partial?: boolean; registry_error?: string };
+export type FinishedHeads = { goals: readonly Row[] };
+export type HistoryGroup = {
+  project: string; goal: string; activity_at?: string; completed_at?: string;
+};
+export type HistoryPage = {
+  groups: readonly HistoryGroup[]; page: number; total: number;
+  projects: SourceInfo[]; partial?: boolean; registry_error?: string;
+};
+export type InboxItem = {
+  kind: string; key?: string; id?: string; goal?: string; chat?: number; title?: string;
+  [key: string]: unknown;
+};
+export type WorkspaceTarget = { project: string } & (
+  { kind: 'goal'; goal: string } | { kind: 'chat'; chat: number } | { kind: 'notice'; notice: string }
+);
+export type WorkspaceItem = {
+  key: string; target: WorkspaceTarget; title: string; seq?: number; goal?: Row; chat?: ChatSummary;
+  status?: string; progress?: { done: number; total: number }; fresh: boolean;
+  reasons: readonly string[]; notices: readonly InboxItem[];
+  activityAt?: string; completedAt?: string;
+};
+export type SourceReads = {
+  heads: ReadState<FinishedHeads>; history: ReadState<HistoryPage>;
+};
+export type WorkspaceInput = {
+  projects: readonly SourceInfo[]; sources: Readonly<Record<string, SourceSnapshot>>;
+  chats: ReadState<DesignList>; finished: Readonly<Record<string, SourceReads>>;
+  visible: boolean; project?: string;
+};
+export type WorkspaceModel = {
+  chats: ReadState<DesignList>;
+  attention: WorkspaceItem[]; active: WorkspaceItem[]; designing: WorkspaceItem[];
+  recent: WorkspaceItem[]; unknownRecent: WorkspaceItem[]; unresolved: WorkspaceItem[];
+  attentionCount: number; attentionComplete: boolean;
+  coverage: { project: string; snapshot: boolean; chats: boolean; error?: string; finished?: SourceReads }[];
+  history: { href: string; ranges: { project: string; page?: number; total?: number; hasMore?: boolean; fresh: boolean }[] };
+};
+export const unread = <T,>(): ReadState<T> => ({ phase: 'unread', fresh: false });
+export const targetKey = (target: WorkspaceTarget) => JSON.stringify(target.kind === 'goal'
+  ? [target.project, 'goal', target.goal] : target.kind === 'chat'
+    ? [target.project, 'chat', target.chat] : [target.project, 'notice', target.notice]);
