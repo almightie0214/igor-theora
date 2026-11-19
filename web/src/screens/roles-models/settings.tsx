@@ -8,6 +8,7 @@ import type { SettingsSection } from '../settings/contract';
 import { message } from '../settings/SettingsController';
 import { Models } from './Models';
 import { RolesTable } from './RolesTable';
+import { RoleAccounts } from './RoleAccounts';
 import type { Catalog, Provider, RoleSettings } from './model';
 import { savedCatalog } from './model';
 import './roles-models.css';
@@ -36,7 +37,7 @@ function RolesModels() {
   useEffect(() => { if (!requested.current) void load(false); });
   return <CatalogContext value={{ live, providers, busy, newKeys, refresh: () => { void load(true); } }}>
     <div className="roles-models">{error && <Callout kind="error">{t('조회 실패')}: {error}<SmallLabelButton onPress={() => { void load(true); }}>{t('다시 시도')}</SmallLabelButton></Callout>}
-      <Models /><RolesTable />
+      <Models /><RoleAccounts><RolesTable /></RoleAccounts>
     </div>
   </CatalogContext>;
 }

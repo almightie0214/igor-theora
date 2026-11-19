@@ -7,7 +7,7 @@ import { SurfacePopover } from '../../parts/surfaces';
 import { useSettings } from '../settings/contract';
 import { message } from '../settings/SettingsController';
 import { useModels, useRoleSettings } from './settings';
-import { ability, effortOrder, findModel, splitKey } from './model';
+import { ability, effortOrder, findModel, splitKey, validWindow } from './model';
 import type { Item } from './model';
 import { useModelSave } from './Models';
 import { Read } from './reading';
@@ -23,11 +23,18 @@ export function ModelEditor({ modelKey, part, expanded }: { modelKey: string; pa
     </Dialog></SurfacePopover>
   </DialogTrigger>;
 }
-const validWindow = (text: string) => /^\d*$/.test(text) && Number.isSafeInteger(Number(text));
+function useWindowDraft(modelKey: string) {
+  const { controller } = useSettings();
+  return {
+    raw: controller.form<Record<string, string>>('models')?.value[modelKey],
+    setRaw: (text: string) => controller.edit('models', { ...controller.form<Record<string, string>>('models')?.value, [modelKey]: text }),
+  };
+}
 function EditFields({ modelKey }: { modelKey: string }) {
   const settings = useRoleSettings(), { live, providers } = useModels(), { controller } = useSettings(), save = useModelSave();
   const target = splitKey(modelKey), value = ability(live, settings.models ?? {}, modelKey), focus = useFocusManager();
-  const [raw, setRaw] = useState<string | null>(null), [busy, setBusy] = useState(''), [errors, setErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState(''), [errors, setErrors] = useState<string[]>([]);
+  const { raw, setRaw } = useWindowDraft(modelKey);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const update = (patch: Partial<Item>) => save(settings.models_shown ?? [], modelKey, patch);

@@ -14,13 +14,15 @@ import { useSettings } from '../settings/contract';
 import { EffortSlider } from '../chat-models/EffortSlider';
 import { effortDisplay } from '../chat-models/model-calc';
 import { RoleOrder } from './RoleOrder';
+import { useRoleReorder } from './useRoleReorder';
+import { useRoleAccounts } from './RoleAccounts';
 import { useModels, useRoleSettings } from './settings';
 import { ability, entryDisplay, keyOf, optional, roleOptions, roleOrder, splitKey } from './model';
 import type { Entry } from './model';
 import { saveRole } from './saves';
 import { Read } from './reading';
 
-type RoleRow = { name: string; entry: Entry; index: number; count: number; openRequest: number };
+type RoleRow = { name: string; entry: Entry; index: number; count: number; openRequest: number; dragging: boolean; dropTarget: boolean };
 const notes: Record<string, string> = { implementer: 'Task worktree에서 구현', reviewer: '독립 diff 검토', retro: '교훈 갱신 · 운영 회고 · 모델의 끄기를 선택하면 끄기', checker: '착륙 뒤 앱 확인 · 모델의 끄기를 선택하면 끄기', librarian: '프로젝트 위키 갱신 · 모델의 끄기를 선택하면 끄기' };
 function ModelPick({ row, change }: { row: RoleRow; change: (entry: Entry | null) => void }) {
   const { live, providers } = useModels(), settings = useRoleSettings(), { controller } = useSettings();
@@ -49,8 +51,7 @@ function ModelPick({ row, change }: { row: RoleRow; change: (entry: Entry | null
   </Select>;
 }
 function AccountState({ provider, now }: { provider: string; now: number }) {
-  const settings = useRoleSettings();
-  const accounts = (settings.accounts ?? []) as readonly { provider: string; connected?: boolean; state?: string; until?: string }[];
+  const accounts = useRoleAccounts();
   const rows = accounts.filter(account => account.provider === provider && account.connected);
   if (!rows.length) return null;
   if (rows.every(account => account.state === 'rejected')) return <StatusIndicator status="warn" label={t('거부됨')} />;
@@ -72,7 +73,7 @@ function RoleFeedback({ name, index }: { name: string; index?: number }) {
 }
 function EntryCell({ row, ordered, edit, move }: { row: RoleRow; ordered: boolean; edit: (row: RoleRow, entry: Entry | null) => void; move: (row: RoleRow, to: number) => void }) {
   const failed = useRoleErrorIndex(row.name) === row.index;
-  return <div className="role-entry" data-save-failed={failed || undefined} onKeyDownCapture={event => {
+  return <div className="role-entry" data-save-failed={failed || undefined} data-drag-source={row.dragging || undefined} data-drop-target={row.dropTarget || undefined} onKeyDownCapture={event => {
     if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); if (ordered) move(row, row.index + (event.key === 'ArrowUp' ? -1 : 1)); }
   }}><RoleOrder name={row.name} index={row.index} disabled={!ordered} move={to => move(row, to)} />
     <ModelPick row={row} change={entry => edit(row, entry)} /><RoleFeedback name={row.name} index={row.index} />
@@ -97,6 +98,12 @@ export function RolesTable() {
     if (entry) entries[row.index] = entry; else entries.splice(row.index, 1);
     saveRole(controller, row.name, entries);
   };
+  function move(row: Pick<RoleRow, 'name' | 'index'>, to: number) {
+    const entries = [...roles[row.name] ?? []];
+    if (order || to < 0 || to >= entries.length || to === row.index) return;
+    const [entry] = entries.splice(row.index, 1); entries.splice(to, 0, entry); saveRole(controller, row.name, entries);
+    queueMicrotask(() => document.querySelector(`[data-role-order="${row.name}"][data-index="${to}"]`)?.parentElement?.querySelector<HTMLButtonElement>('.role-model-trigger')?.focus({ preventScroll: true }));
+  }
   const columns: TableColumn<RoleRow>[] = [
     { id: 'order', label: t('순서'), minWidth: 64, sortValue: row => row.index, render: row => row.index + 1 },
     { id: 'model', label: t('모델'), minWidth: 230, rowHeader: true, sortValue: row => row.entry.model, render: row => <EntryCell row={row} ordered={!order}
@@ -118,23 +125,19 @@ export function RolesTable() {
   ];
   const config = { columns, widthKey: 'roles', room: 'model', saved: ['model', 'provider', 'window', 'efforts', 'state'] };
   const { order } = useTablePreferences(config);
-  function move(row: RoleRow, to: number) {
-    const entries = [...roles[row.name] ?? []];
-    if (order || to < 0 || to >= entries.length || to === row.index) return;
-    const [entry] = entries.splice(row.index, 1); entries.splice(to, 0, entry); saveRole(controller, row.name, entries);
-    queueMicrotask(() => document.querySelector(`[data-role-order="${row.name}"][data-index="${to}"]`)?.parentElement?.querySelector<HTMLButtonElement>('.role-model-trigger')?.focus({ preventScroll: true }));
-  }
+  const { root: reorderRef, preview, handlers } = useRoleReorder(!order, (name, index, to) => move({ name, index }, to));
   const items = roleOrder.map(name => {
     const entries = roles[name] ?? [], list = entries.length ? entries : [{ provider: '', model: '', effort: 'high', service_tier: '' } as const];
     return { type: 'group', id: name, label: roleName(name), count: entries.length,
       actions: <><Read text={t(notes[name])} />{settings.roles_inherited?.[name] && <Read text={t('{0} 설정을 따름', roleName(settings.roles_inherited[name]))} />}
         {!entries.length && optional.includes(name) && <span>{t('꺼짐')}</span>}<RoleFeedback name={name} />
         <IconButton label={t('모델 추가')} icon="plus" onPress={() => add(name)} /></>,
-      rows: list.map((entry, index) => ({ id: `${name}:${index}`, textValue: entry.model || t('모델 선택'), value: { name, entry, index, count: entries.length, openRequest: adding?.name === name && adding.index === index ? adding.seq : 0 } })),
+      rows: list.map((entry, index) => ({ id: `${name}:${index}`, textValue: entry.model || t('모델 선택'), value: { name, entry, index, count: entries.length, openRequest: adding?.name === name && adding.index === index ? adding.seq : 0,
+        dragging: preview?.name === name && preview.from === index, dropTarget: preview?.name === name && preview.to === index } })),
     } satisfies TableGroup<RoleRow>;
   });
-  return <Section id="roles-card" title={t('역할별 모델')} description={t('역할마다 쓸 모델과 대체 순서를 고릅니다. 변경은 다음 run부터 적용됩니다.')}>
+  return <div ref={reorderRef} className="roles-table-section" {...handlers}><Section id="roles-card" title={t('역할별 모델')} description={t('역할마다 쓸 모델과 대체 순서를 고릅니다. 변경은 다음 run부터 적용됩니다.')}>
     <DataTable {...config} label={t('역할별 모델')} items={items} />
     <SmallLabelButton onPress={() => { void controller.refresh(); }}>{t('새로고침')}</SmallLabelButton>
-  </Section>;
+  </Section></div>;
 }

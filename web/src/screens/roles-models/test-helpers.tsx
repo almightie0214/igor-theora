@@ -9,6 +9,7 @@ import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
 import section from './settings';
 import { applyModels, applyRole } from './model';
 import type { Catalog, Entry, RoleSettings } from './model';
+import type { RoleAccount } from './RoleAccounts';
 
 export const entry = (model = 'sol', effort = 'high', provider: Entry['provider'] = 'codex'): Entry => ({ provider, model, effort, service_tier: '' });
 export function initial(): RoleSettings {
@@ -25,6 +26,7 @@ export function catalog(): Catalog {
 }
 export async function fixture(data = initial()) {
   const state = { data, live: catalog(), status: 200, post: null as Promise<Response> | null, read: null as Promise<Response> | null,
+    settingsRead: null as Promise<Response> | null, quotas: data.accounts as readonly RoleAccount[], quotaRead: null as Promise<Response> | null,
     measure: { context_tokens: 4096, reasoning_efforts: ['low', 'high'] } as Record<string, unknown>, measurePost: null as Promise<Response> | null,
     measureSignal: null as AbortSignal | null };
   const calls: { path: string; method: string; body: Record<string, unknown> }[] = [], started = deferred<void>();
@@ -32,7 +34,8 @@ export async function fixture(data = initial()) {
     const method = init.method ?? 'GET', body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ path, method, body });
     if (path === '/api/settings/models') return state.read ?? Response.json(state.live);
-    if (method === 'GET') return Response.json(state.data);
+    if (path === '/api/quotas') return state.quotaRead ?? Response.json(state.quotas);
+    if (method === 'GET') return state.settingsRead ?? Response.json(state.data);
     if (path === '/settings/models/measure') { state.measureSignal = init.signal as AbortSignal; return state.measurePost ?? Response.json(state.measure); }
     started.resolve();
     if (state.post) return state.post;

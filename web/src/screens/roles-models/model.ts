@@ -13,6 +13,7 @@ export type RoleSettings = SettingsData & { roles?: Roles; roles_inherited?: Rec
 export const roleOrder = ['implementer', 'reviewer', 'retro', 'checker', 'librarian'];
 export const optional = ['retro', 'checker', 'librarian'];
 export const effortOrder = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+export const validWindow = (text: string) => /^\d*$/.test(text) && Number.isSafeInteger(Number(text));
 export const keyOf = (entry: Pick<Entry, 'provider' | 'model'>) => `${entry.provider}:${entry.model}`;
 export const splitKey = (key: string) => { const at = key.indexOf(':'); return { provider: key.slice(0, at) as ModelChoice['provider'], model: key.slice(at + 1) }; };
 export const itemsOf = (catalog: Catalog, provider: string): readonly Item[] => Array.isArray(catalog[provider]) ? catalog[provider] as readonly Item[] : [];

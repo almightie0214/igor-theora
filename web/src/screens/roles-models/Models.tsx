@@ -7,7 +7,7 @@ import type { TableColumn, TableGroup } from '../../parts/table';
 import { Section, SaveState } from '../settings/fields';
 import { useSettings } from '../settings/contract';
 import { useModels, useRoleSettings } from './settings';
-import { ability, applyModels, findModel, itemsOf, modelPayload, splitKey, users } from './model';
+import { ability, applyModels, findModel, itemsOf, modelPayload, splitKey, users, validWindow } from './model';
 import type { Catalog, Item } from './model';
 import { ModelEditor } from './ModelEditor';
 import { Read } from './reading';
@@ -24,7 +24,17 @@ export function useModelSave() {
       saved = { ...saved, [provider]: [...itemsOf(saved, provider).filter(item => item.id !== id), { ...findModel(saved, key), id, ...patch }] } as Catalog;
       if (!selected.includes(key)) selected.push(key);
     }
-    controller.schedule('models', { path: '/settings/models', revision: true, payload: modelPayload(live, saved, selected), apply: applyModels });
+    const form = controller.form<Record<string, string>>('models');
+    const payload = modelPayload(live, saved, selected);
+    controller.schedule('models', { path: '/settings/models', revision: true, payload, apply: applyModels,
+      onSuccess: () => {
+        if (!form || controller.form('models')?.generation !== form.generation) return;
+        const remaining = Object.fromEntries(Object.entries(form.value).filter(([key, text]) =>
+          !validWindow(text) || Number(text) !== payload.capabilities[key]?.context_tokens));
+        if (Object.keys(remaining).length) controller.edit('models', remaining);
+        else controller.clearForm('models', form.generation);
+      },
+    });
   };
 }
 function WindowCell({ row, part, expanded }: { row: ModelRow; part: 'window' | 'efforts'; expanded: boolean }) {

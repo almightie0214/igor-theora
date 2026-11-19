@@ -1,5 +1,6 @@
 :root, [data-theme] { --p-model-check-fill: var(--accent-fill); --p-model-check-text: var(--on-accent); --p-model-check-line: var(--line-strong); }
 .roles-models { min-width: 0; }
+.roles-table-section { border-top: 1px solid var(--line); padding-top: var(--sp-6); }
 .roles-models .table-scroll { max-height: 60dvh; }
 .role-entry, .model-capability, .model-name, .models-tools { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .models-tools { overflow-x: auto; margin-block: var(--sp-2); }
@@ -14,6 +15,8 @@
 .role-provider-head { position: sticky; top: 0; background: var(--bg-sub); padding: var(--sp-1) var(--sp-2); color: var(--text-sub); font-size: var(--fs-sm); font-weight: 600; }
 .role-order { touch-action: none; cursor: grab; }
 .role-order[data-disabled] { cursor: default; }
+.roles-models .table-row:has([data-drag-source]) { opacity: .5; }
+.roles-models .table-row:has([data-drop-target]) { outline: 1px solid var(--accent-ring); outline-offset: -1px; }
 .role-entry[data-save-failed] .role-model-trigger { outline: 1px solid var(--p-settings-error-text); }
 .role-entry .settings-error { white-space: normal; }
 .roles-models .table-row:has(.role-entry[data-save-failed]) { height: auto; }
