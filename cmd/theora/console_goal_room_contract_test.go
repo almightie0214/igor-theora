@@ -80,8 +80,12 @@ func designOpenCard(t *testing.T, s *store.Store, chat int64) int64 {
 
 // A broken scope default only blocks the room it would have to create.
 func checkConsoleGoalRoomScope(t *testing.T) {
-	testHome(t)
+	home := projectHome(t)
+	startup, startupStore := projectStore(t)
 	dir, s := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: dir}})
+	source := consoleProjectSources(startup).Sources[1].ID
+	sendPath := "/design/send?project=" + source
 	ctx := t.Context()
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -89,12 +93,11 @@ func checkConsoleGoalRoomScope(t *testing.T) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
 	writeTestFile(t, settingsPath(), designRoomConfig)
 	chat := consoleQuestionLink(t, s, ref, question)
-	h := designFresh(dir, s)
-	// Store a model so the message can be admitted without the broken default.
-	designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, designSecondPick)), 200, "")
-	writeTestFile(t, settingsPath(), goalRoomInvalidScope)
+	h := designFresh(startup, startupStore)
+	// Only the target's own config is broken; model preparation reads the valid startup/home config.
+	writeTestFile(t, projectConfigPath(dir), `{"project":{"branch":null}}`)
 	// A new message addressed to the existing Goal room is admitted: no chat would be created.
-	accepted, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", fmt.Sprintf(`{"goal":%q,"text":"Existing room","request_id":"existing-reply"}`, ref.GoalID)))
+	accepted, turn := consoleRoomSendResult(t, consolePost(h, sendPath, fmt.Sprintf(`{"goal":%q,"text":"Existing room","request_id":"existing-reply"}`, ref.GoalID)))
 	if accepted != chat {
 		t.Fatal("existing room moved", accepted, chat)
 	}
@@ -105,11 +108,18 @@ func checkConsoleGoalRoomScope(t *testing.T) {
 	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "fresh", Title: "Fresh Goal"}, []graph.Task{{GoalID: "fresh", ID: "t", Status: graph.ReadyStatus}}, nil))
 	var rooms, turns int
 	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&rooms, &turns))
-	designStatus(t, consolePost(h, "/design/send", `{"goal":"fresh","text":"New room","request_id":"fresh-reply"}`), 500, "assistant.mode must be sandbox or unrestricted")
+	const fresh = `{"goal":"fresh","text":"New room","request_id":"fresh-reply"}`
+	designStatus(t, consolePost(h, sendPath, fresh), 500, "config values must not be null")
 	var afterRooms, afterTurns int
 	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&afterRooms, &afterTurns))
 	if afterRooms != rooms || afterTurns != turns {
 		t.Fatalf("refused creation wrote a room or turn: %d/%d -> %d/%d", rooms, turns, afterRooms, afterTurns)
+	}
+	// Repair only the target scope source: the identical first message now creates its room.
+	writeTestFile(t, projectConfigPath(dir), `{}`)
+	created, _ := consoleRoomSendResult(t, consolePost(h, sendPath, fresh))
+	if created == chat {
+		t.Fatal("fresh Goal reused another Goal's room", created)
 	}
 }
 
