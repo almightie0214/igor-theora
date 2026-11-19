@@ -1,0 +1,125 @@
+import { act, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { ApiClient } from './api';
+import { ConsoleDataProvider, useDataSelector, useHomeEngine, usePanelRevision, useTaskLog } from './context';
+import { ConsoleEvents } from './events';
+import { ConsoleStore, homeEngine, panelRevision } from './store';
+import { Requests, Stream, VisibilityState, base } from './test-helpers';
+
+it.each(['tasks', 'goals', 'graph_tasks'] as const)('applies base → keyed %s/deletions → log → tables independently per source', key => {
+  const store = new ConsoleStore();
+  store.base({ sources: base().sources.map(source => ({ ...source, snapshot: { ...source.snapshot, [key]: source.snapshot.tasks } })) });
+  store.base(base('B', 900));
+  const before = store.getSnapshot(), first = before.sources.A[key]![0];
+  store.rows({ source: 'A', [key]: [{ goal: 'g', id: 'new', seq: 3 }], removed: { [key]: [{ goal: 'g2', id: 't' }] }, project: { name: 'Renamed' } });
+  expect(store.getSnapshot().sources.A[key]).toEqual([first, { goal: 'g', id: 'new', seq: 3 }]);
+  expect(store.getSnapshot().sources.A[key]![0]).toBe(first);
+  expect(store.getSnapshot().sources.A.project?.name).toBe('Renamed');
+  expect(store.getSnapshot().sources.B).toBe(before.sources.B);
+  expect(store.getSnapshot().sources.A.engine).toBe(before.sources.A.engine);
+  const moved = store.getSnapshot().sources.A[key]![1];
+  store.rows({ source: 'A', removed: { [key]: [{ goal: 'g', id: 't' }] } });
+  expect(store.getSnapshot().sources.A[key]![0]).toBe(moved);
+  store.log({ project: 'B', goal: 'g', task: 't', runs: [], after: 901 });
+  store.tables({ project: 'B', tables: ['usage', 'tasks'] });
+  expect(panelRevision(store.getSnapshot(), 'A', ['tasks'])).toBe(panelRevision(before, 'A', ['tasks']));
+  expect(panelRevision(store.getSnapshot(), 'B', ['tasks'])).not.toBe(panelRevision(before, 'B', ['tasks']));
+  expect(store.getSnapshot().cursors).toEqual({ A: 50, B: 900 });
+  store.rows({ source: 'B', engine: { state: 'stopped' } });
+  expect(homeEngine(store.getSnapshot())?.state).toBe('running');
+  store.rows({ source: 'unknown', tasks: [] });
+  expect(store.getSnapshot().sources.unknown).toBeUndefined();
+});
+
+it('shares equal base subtrees while every base advances panel resynchronization', () => {
+  const store = new ConsoleStore(); store.base(base());
+  const previous = store.getSnapshot();
+  store.base(base());
+  expect(store.getSnapshot().sources.A).toBe(previous.sources.A);
+  expect(panelRevision(store.getSnapshot(), 'A', ['login'])).not.toBe(panelRevision(previous, 'A', ['login']));
+  store.rows({ source: 'A', tasks: [{ goal: 'g', id: 't', seq: 1, title: 'Changed' }] });
+  expect(store.getSnapshot().sources.A.tasks![1]).toBe(previous.sources.A.tasks![1]);
+});
+
+it('does not render subscribers to unchanged slices and keeps an editing consumer mounted', () => {
+  const store = new ConsoleStore(); store.base(base());
+  const counts = { row: 0, engine: 0, panels: 0 };
+  function RowConsumer() {
+    counts.row++;
+    const row = useDataSelector(state => state.sources.A.tasks![0]);
+    return <><span>{String(row.title)}</span><input aria-label="draft" defaultValue="draft" /></>;
+  }
+  function EngineConsumer() { counts.engine++; const engine = useHomeEngine(); return <span>{engine?.state}</span>; }
+  function PanelConsumer() { counts.panels++; usePanelRevision('A', ['usage']); return null; }
+  render(<ConsoleDataProvider store={store}><RowConsumer /><EngineConsumer /><PanelConsumer /></ConsoleDataProvider>);
+  const input = screen.getByLabelText('draft') as HTMLInputElement;
+  input.value = 'typing'; input.focus(); input.setSelectionRange(2, 3);
+  act(() => store.rows({ source: 'A', tasks: [{ goal: 'g2', id: 't', seq: 2, title: 'Different' }] }));
+  expect(counts).toEqual({ row: 1, engine: 1, panels: 1 });
+  act(() => store.tables({ project: 'A', tables: ['usage'] }));
+  expect(counts).toEqual({ row: 1, engine: 1, panels: 2 });
+  act(() => store.base(base()));
+  expect(counts).toEqual({ row: 1, engine: 1, panels: 3 });
+  act(() => store.rows({ source: 'A', tasks: [{ goal: 'g', id: 't', seq: 1, title: 'Updated' }] }));
+  expect(counts).toEqual({ row: 2, engine: 1, panels: 3 });
+  expect(screen.getByText('Updated')).toBeTruthy();
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('typing'); expect(input.selectionStart).toBe(2);
+});
+
+describe('visible connection lifecycle', () => {
+  it('starts only when visible, closes all sources on hide, and restores identical-base panel signals', () => {
+    const store = new ConsoleStore(), visibility = new VisibilityState(), streams: Stream[] = [];
+    visibility.hidden = true;
+    const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+    events.setSources(['A', 'B']); const stop = events.start();
+    expect(streams).toHaveLength(0);
+    visibility.show(true);
+    expect(streams[0].path).toBe('/events');
+    streams[0].emit('base', base());
+    expect(streams[1].path).toBe('/events?project=B');
+    streams[1].emit('base', base('B'));
+    const signal = panelRevision(store.getSnapshot(), 'B', ['settings']);
+    visibility.show(false);
+    expect(streams.every(stream => stream.closed)).toBe(true);
+    const old = store.getSnapshot();
+    streams[0].emit('rows', { source: 'A', tasks: [] });
+    expect(store.getSnapshot()).toBe(old);
+    visibility.show(true);
+    expect(streams).toHaveLength(4);
+    streams[2].emit('base', base()); streams[3].emit('base', base('B'));
+    expect(panelRevision(store.getSnapshot(), 'B', ['settings'])).not.toBe(signal);
+    events.setSources(['A', 'B', 'C']);
+    expect(streams[3].closed).toBe(true);
+    expect(streams[4].path).toBe('/events?project=B%2CC');
+    stop(); expect(streams[4].closed).toBe(true);
+    visibility.show(true); expect(streams).toHaveLength(5);
+  });
+  it('reports malformed SSE without exposing payload and handles UI restart notifications', () => {
+    const store = new ConsoleStore(), visibility = new VisibilityState(), stream = new Stream('/events');
+    const events = new ConsoleEvents(store, () => stream, visibility), stop = events.start();
+    stream.dispatchEvent(new MessageEvent('rows', { data: '{"private":"secret" INVALID}' }));
+    expect(store.api.errors.getSnapshot().area?.error.kind).toBe('json');
+    expect(store.api.errors.getSnapshot().area?.error.message).not.toContain('secret');
+    stream.emit('ui', null); expect(store.getSnapshot().uiRestart).toBe(1); stop();
+  });
+  it('opens only the visible log consumer and aborts its gap read on hide', async () => {
+    const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
+    const visibility = new VisibilityState(), streams: Stream[] = [];
+    const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+    function Consumer({ visible }: { visible: boolean }) {
+      const log = useTaskLog({ project: 'B', goal: 'g', task: 't' }, visible);
+      return <span>{log.after}</span>;
+    }
+    const view = render(<ConsoleDataProvider store={store} events={events}><Consumer visible={false} /></ConsoleDataProvider>);
+    events.setSources(['B']);
+    act(() => { streams[0].emit('base', base()); streams[1].emit('base', base('B')); });
+    expect(requests.calls).toHaveLength(0);
+    view.rerender(<ConsoleDataProvider store={store} events={events}><Consumer visible /></ConsoleDataProvider>);
+    expect(requests.calls).toHaveLength(1);
+    await act(async () => visibility.show(false));
+    expect(requests.calls[0].init.signal?.aborted).toBe(true);
+    await act(async () => requests.calls[0].reply([]));
+    expect(screen.getByText('0')).toBeTruthy();
+  });
+});
