@@ -350,6 +350,7 @@ func checkDesignDraftCrossChatUpdate(t *testing.T) {
 		t.Fatalf("cross-chat Goal: %+v, tasks: %+v", goal, tasks)
 	}
 	bChat.Title = fmt.Sprintf("G-%d · A", bChat.GoalSeq)
+	bChat.GoalTitle = "A"
 	checkDraftChatUnchanged(t, s, b, bDrafts, bChat, bTurns)
 	aChat, _ := readDesignChat(t, s, a)
 	if aChat.GoalID != "" {
