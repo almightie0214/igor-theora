@@ -191,6 +191,7 @@ export class SettingsController {
         if (result[key]) this.raw = { ...this.raw, [key]: result[key] };
       }
     } else this.refreshDeferred = true;
+    entry.onAccepted?.(result);
     if (this.saves.get(id) === entry) {
       this.saves.delete(id);
       entry.onSuccess?.(result);

@@ -39,6 +39,22 @@ it('serializes writes, preserves newer drafts through older success, and advance
   expect(c.form('explicit')?.base).toBe('r1x');
   expect(c.getSnapshot().data?.revision).toBe('external');
 });
+it('notifies every accepted writer before dispatching its successor, but completes only the latest draft', async () => {
+  const f = fixture(), c = f.controller, events: string[] = [];
+  await c.refresh();
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.schedule('cache', { ...cache(12), onAccepted: () => events.push('old accepted'), onSuccess: () => events.push('old complete') });
+  const flushing = c.flush();
+  c.schedule('cache', { ...cache(14), confirm: async () => { events.push('next dispatch'); return true; },
+    onAccepted: () => events.push('new accepted'), onSuccess: () => events.push('new complete') });
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await flushing; await c.flush();
+  expect(events).toEqual(['old accepted', 'next dispatch', 'new accepted', 'new complete']);
+  f.state.status = 500;
+  c.schedule('cache', { ...cache(15), onAccepted: () => events.push('failed accepted') }); await c.flush();
+  expect(events).not.toContain('failed accepted');
+});
 it('ignores old failures after invalid edits, cancels queued input, and consumes a deferred refresh', async () => {
   const f = fixture(), c = f.controller;
   await c.refresh();
