@@ -4,7 +4,7 @@ import type { RequestIdentity } from './errors';
 
 export type Fetch = (path: string, init: RequestInit) => Promise<Response>;
 export type RequestOptions = { project?: string; signal?: AbortSignal };
-export type PostOptions = RequestOptions & { form?: boolean };
+export type PostOptions = RequestOptions & ({ form?: boolean; raw?: never } | { raw: { body: BodyInit; contentType: string }; form?: never });
 type ReadFormat = 'json' | 'text' | 'arrayBuffer';
 
 export function projectPath(path: string, project?: string): string {
@@ -67,9 +67,9 @@ export class ApiClient {
     path = projectPath(path, options.project);
     const request = this.errors.begin();
     return this.send<T & { status: number }>(path, {
-      method: 'POST', signal: options.signal, keepalive: path.startsWith('/settings/'),
-      headers: { 'Content-Type': options.form ? 'application/x-www-form-urlencoded' : 'application/json' },
-      body: options.form ? new URLSearchParams(data as Record<string, string>) : JSON.stringify(data),
+      method: 'POST', signal: options.signal, keepalive: !options.raw && path.startsWith('/settings/'),
+      headers: { 'Content-Type': options.raw?.contentType ?? (options.form ? 'application/x-www-form-urlencoded' : 'application/json') },
+      body: options.raw ? options.raw.body : options.form ? new URLSearchParams(data as Record<string, string>) : JSON.stringify(data),
     }, request, 'json');
   }
 

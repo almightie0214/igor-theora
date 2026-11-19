@@ -1,0 +1,62 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import { mountAssistant } from './test-helpers';
+import { deferred } from '../../data/test-helpers';
+
+it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset: 'search' }], ['GitHub', { preset: 'github', token: 'secret-pat' }]])('MCP preset %s uses one write and reports its next-turn effect', async (name, body) => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'secret-pat' } });
+  f.calls.length = 0;
+  await user.click(screen.getByRole('button', { name: String(name) }));
+  await screen.findByText(/다음 설계 턴부터 적용됩니다./);
+  expect(f.calls).toEqual([{ path: '/mcp/add', method: 'POST', body }]);
+  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('');
+});
+it('MCP custom add preserves inputs on failure, locks all writers and confirms server deletion', async () => {
+  const f = mountAssistant('mcp'), user = userEvent.setup();
+  await screen.findByText('연결됨'); await user.click(screen.getByText('직접 추가'));
+  const values = { '이름': 'notes', '명령 (공백으로 구분)': 'notes server', '또는 HTTPS URL': '', '토큰 (선택)': 'keep-token', '읽기 도구 (공백으로 구분)': 'read list' };
+  const custom = within(screen.getByText('직접 추가').closest('details')!);
+  for (const [label, value] of Object.entries(values)) fireEvent.change(custom.getByLabelText(label), { target: { value } });
+  f.calls.length = 0; f.state.status = 400;
+  await user.click(screen.getByRole('button', { name: '추가' })); await screen.findByText('save refused');
+  expect((screen.getByLabelText('토큰 (선택)') as HTMLInputElement).value).toBe('keep-token');
+  expect(f.calls).toHaveLength(1);
+  f.state.status = 200; const held = deferred<Response>(); f.state.post = held.promise;
+  await user.click(screen.getByRole('button', { name: '추가' }));
+  expect(screen.getByRole('button', { name: '웹 검색' }).hasAttribute('disabled')).toBe(true);
+  await user.click(screen.getByRole('button', { name: '웹 검색' })); expect(f.calls).toHaveLength(2);
+  await act(async () => held.resolve(Response.json({}))); f.state.post = null;
+  await screen.findByText('notes');
+  expect(f.calls[1].body).toEqual({ name: 'notes', command: 'notes server', url: '', token: 'keep-token', tools: 'read list' });
+  const table = within(screen.getByRole('grid', { name: 'MCP' }));
+  const row = table.getAllByRole('row').find(row => row.textContent?.includes('notes'))!;
+  await user.click(within(row).getByRole('button', { name: '삭제' }));
+  let dialog = within(await screen.findByRole('dialog')); await user.keyboard('{Escape}');
+  expect(f.calls).toHaveLength(2);
+  await user.click(within(row).getByRole('button', { name: '삭제' })); dialog = within(await screen.findByRole('dialog'));
+  await user.click(dialog.getByRole('button', { name: '삭제' }));
+  await waitFor(() => expect(screen.queryByText('notes')).toBeNull());
+  expect(f.calls[2]).toEqual({ path: '/mcp/delete', method: 'POST', body: { name: 'notes' } });
+});
+it('a read started before a successful MCP write cannot erase its acknowledged row', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  const old = deferred<Response>(); f.state.mcpRead = old.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await user.click(screen.getByRole('button', { name: '웹 페이지 읽기' }));
+  await screen.findByRole('button', { name: /fetch.*uvx/ });
+  await act(async () => old.resolve(Response.json({ servers: [] })));
+  expect(screen.getByRole('button', { name: /fetch.*uvx/ })).toBeTruthy();
+});
+it('MCP read failure is explicit and does not erase a custom form during visibility resync', async () => {
+  const f = mountAssistant('mcp'), user = userEvent.setup(); await screen.findByText('연결됨');
+  await user.click(screen.getByText('직접 추가')); fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'unsaved' } });
+  f.state.mcpStatus = 500;
+  act(() => f.store.setVisible(false)); act(() => f.store.setVisible(true));
+  await screen.findByRole('alert');
+  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('unsaved');
+  expect(screen.getByText('연결됨')).toBeTruthy();
+});

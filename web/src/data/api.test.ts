@@ -9,12 +9,13 @@ describe('API client', () => {
       const requests = new Requests(), api = new ApiClient(requests.fetch);
       for (const send of [() => api.get('/api/task/g/t', { project: 'B' }),
         () => api.getArrayBuffer('/api/design/attachment/1', { project: 'B' }),
-        () => api.post('/execution', { action: 'start' }, { project: 'B' })]) {
+        () => api.post('/execution', { action: 'start' }, { project: 'B' }),
+        () => api.post('/settings/assistant/avatar', {}, { raw: { body: new Blob(['PNG']), contentType: 'image/png' } })]) {
         const promise = send();
         requests.calls.at(-1)!.reply({ error: 'reason', field: 'value' }, status);
         await expect(promise).rejects.toMatchObject({ kind, status, body: { error: 'reason', field: 'value' }, message: 'reason' });
       }
-      expect(requests.calls).toHaveLength(3);
+      expect(requests.calls).toHaveLength(4);
     },
   );
   it('uses explicit request sources, preserves queries, and never refreshes after a write', async () => {
@@ -25,11 +26,14 @@ describe('API client', () => {
     await expect(a).resolves.toEqual({ accepted: true, status: 200 });
     expect(requests.calls[0].path).toBe('/task/tell?project=B');
     expect(String(requests.calls[0].init.body)).toBe('text=hello');
+    expect(requests.calls[0].init.headers).toEqual({ 'Content-Type': 'application/x-www-form-urlencoded' });
     const home = api.post('/settings/cache', { ttl: '1h' });
     requests.calls[1].reply({ revision: 'next' });
     await home;
     expect(requests.calls[1].path).toBe('/settings/cache');
     expect(requests.calls[1].init.keepalive).toBe(true);
+    expect(requests.calls[1].init.body).toBe('{"ttl":"1h"}');
+    expect(requests.calls[1].init.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(requests.calls).toHaveLength(2);
   });
   it('cancels locally even when fetch/body ignores abort, but does not cancel writes on navigation', async () => {
@@ -59,6 +63,36 @@ describe('API client', () => {
     await expect(failed.get('/api/projects')).rejects.toMatchObject({ kind: 'server', message: 'unavailable' });
     const network = new ApiClient(async () => { throw new TypeError('offline'); });
     await expect(network.get('/api/projects')).rejects.toMatchObject({ kind: 'network' });
+  });
+});
+
+describe('raw API writes', () => {
+  it('preserves PNG bytes above 64 KiB without keepalive and returns the normal response status', async () => {
+    const requests = new Requests(), api = new ApiClient(requests.fetch);
+    const bytes = new Uint8Array(70_000); bytes.set([137, 80, 78, 71, 0, 255]);
+    const body = new Blob([bytes], { type: 'image/png' });
+    const write = api.post('/settings/assistant/avatar', {}, { raw: { body, contentType: 'image/png' } });
+    const call = requests.calls[0];
+    expect(call.init.body).toBe(body);
+    expect(new Uint8Array(await (call.init.body as Blob).arrayBuffer())).toEqual(bytes);
+    expect(call.init.headers).toEqual({ 'Content-Type': 'image/png' });
+    expect(call.init.keepalive).toBe(false);
+    requests.calls[0].reply({ saved: true });
+    await expect(write).resolves.toEqual({ saved: true, status: 200 });
+    expect(requests.calls).toHaveLength(1);
+  });
+  it('reuses network failure and explicit cancellation handling for raw writes', async () => {
+    const raw = { body: new Blob(['png']), contentType: 'image/png' };
+    const offline = new ApiClient(async () => { throw new TypeError('offline'); });
+    await expect(offline.post('/settings/assistant/avatar', {}, { raw })).rejects.toMatchObject({ kind: 'network', message: 'offline' });
+    const requests = new Requests(), api = new ApiClient(requests.fetch), controller = new AbortController();
+    const write = api.post('/settings/assistant/avatar', {}, { raw, signal: controller.signal });
+    const cancelled = expect(write).rejects.toMatchObject({ kind: 'cancelled' });
+    api.setAddress('/other');
+    expect(requests.calls[0].init.signal?.aborted).toBe(false);
+    controller.abort(); await cancelled;
+    requests.calls[0].reply({ saved: true });
+    expect(requests.calls).toHaveLength(1);
   });
 });
 

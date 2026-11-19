@@ -1,0 +1,11 @@
+.assistant-identity { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.assistant-identity img { width: 28px; height: 28px; object-fit: cover; border-radius: var(--r-full); }
+.assistant-approval { padding-block: var(--sp-3); min-width: 0; }
+.assistant-approval h3 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-md); font-weight: 600; }
+.assistant-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-actions, .assistant-presets { display: flex; align-items: center; gap: var(--sp-1); overflow-x: auto; margin-block: var(--sp-2); }
+.assistant-actions > button, .assistant-presets > button { flex-shrink: 0; }
+.assistant-folder { display: flex; gap: var(--sp-2); align-items: end; }
+.assistant-folder > .control-field { flex: 1; min-width: 0; }
+.assistant-presets > .control-field { flex-shrink: 0; }
+#mcp-section small, #assistant-rules small { display: block; color: var(--text-sub); }
