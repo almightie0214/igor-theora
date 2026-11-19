@@ -51,6 +51,22 @@ it('uses React Aria arrows and Home/End and never tabs into the hidden panel', a
   expect(document.activeElement).toBe(screen.getByRole('tab', { name: '진행' }));
 });
 
+it.each(['진행', '대화'])('allows Tab into the read-only %s panel while skipping the hidden panel', async label => {
+  render(<><ResponsivePanes progress={<p>Progress state</p>} chat={<p>Chat state</p>} /><Button>Outside</Button></>);
+  const user = userEvent.setup();
+  await user.tab();
+  await user.keyboard(label === '대화' ? '{End}' : '{Home}');
+  const panel = screen.getByRole('tabpanel', { name: label });
+  expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+  await user.tab(); expect(document.activeElement).toBe(panel);
+  await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Outside' }));
+  await user.tab({ shift: true }); expect(document.activeElement).toBe(panel);
+  await user.tab({ shift: true }); expect(document.activeElement).toBe(screen.getByRole('tab', { name: label }));
+  const other = label === '진행' ? '대화' : '진행';
+  await user.keyboard(label === '진행' ? '{End}' : '{Home}');
+  await user.tab(); expect(document.activeElement).toBe(screen.getByRole('tabpanel', { name: other }));
+});
+
 it.each([1050, 1150])('preserves a visible composer DOM, text, cursor, focus and scroll in both width directions from %i', async width => {
   window.innerWidth = width;
   render(<ResponsivePanes initialPane="chat" progress={<input aria-label="Progress" />}

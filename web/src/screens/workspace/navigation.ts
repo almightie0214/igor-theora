@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { Address } from '../../app/address';
-import { useAddress, useNavigate } from '../../app/navigation';
+import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { readPreference, useMedia, writePreference } from '../../shell/environment';
 import { targetKey } from './types';
 import type { WorkspaceItem, WorkspaceTarget } from './types';
@@ -18,8 +18,9 @@ export function href(target: Target): string {
 }
 
 /** Resolve only explicit addresses. Root defaults and list intent are not URL targets. */
-export function routedTarget(address: Address, items: readonly WorkspaceItem[]): Target | undefined {
-  const project = address.project;
+export function routedTarget(address: Address, items: readonly WorkspaceItem[], currentProject: string): Target | undefined {
+  // An empty list filter means all projects; an empty explicit source means the startup project.
+  const project = address.project || currentProject;
   const goal = /^\/goal\/([^/]+)$/.exec(address.path ?? '')?.[1];
   if (goal) return { kind: 'goal', project, goal };
   if (address.chatId) {
@@ -32,10 +33,10 @@ export function routedTarget(address: Address, items: readonly WorkspaceItem[]):
 }
 
 const memoryKey = (project: string) => `workspace:last-goal:${project}`;
-function remember(scope: string, target: Target | undefined) {
+function remember(target: Target | undefined) {
   if (target?.kind !== 'goal') return;
-  writePreference(memoryKey(scope), targetKey(target));
-  if (scope) writePreference(memoryKey(''), targetKey(target));
+  writePreference(memoryKey(target.project), targetKey(target));
+  if (target.project) writePreference(memoryKey(''), targetKey(target));
 }
 function defaultGoal(project: string, items: readonly WorkspaceItem[]) {
   const goals = items.filter(item => item.target.kind === 'goal' && (!project || item.target.project === project));
@@ -50,6 +51,7 @@ function rootSelection(url: string, project: string, phone: boolean, items: read
 /** Selection never navigates on resize. A root visit latches its own list/default intent. */
 export function useSelection(items: readonly WorkspaceItem[]) {
   const address = useAddress(), navigate = useNavigate(), phone = useMedia('(width < 760px)');
+  const currentProject = useContext(CurrentProjectContext);
   const project = address.project, url = address.url.href;
   const [root, setRoot] = useState(() => rootSelection(url, project, phone, items));
   let current = root;
@@ -60,12 +62,12 @@ export function useSelection(items: readonly WorkspaceItem[]) {
     const target = defaultGoal(project, items);
     if (target) { current = { ...root, target }; setRoot(current); }
   }
-  const explicit = routedTarget(address, items);
+  const explicit = routedTarget(address, items, currentProject);
   const isRoot = address.path === '/' && !address.list;
   const target = explicit ?? (isRoot ? current.target : undefined);
-  useEffect(() => { remember(project, target); }, [project, target]);
+  useEffect(() => { remember(target); }, [target]);
   function select(next: Target) {
-    remember(project, next);
+    remember(next);
     navigate(href(next));
   }
   function back() {

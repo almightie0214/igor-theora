@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { useNavigate } from '../../app/navigation';
+import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { Button } from '../../parts/controls';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { href, useSelection } from './navigation';
@@ -24,6 +24,7 @@ function Fixture({ rows = items }: { rows?: readonly WorkspaceItem[] }) {
     <Button onPress={() => navigate('/?view=goals')}>Board</Button>
     <output aria-label="selection">{JSON.stringify(selection.target ?? null)}</output>
     <output aria-label="pane">{selection.initialPane}</output>
+    <output aria-label="project filter">{selection.project || 'all'}</output>
     <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
       {rows.map(item => <Button key={item.key} onPress={() => selection.select(item.target)}>{item.title}</Button>)}
       <Button onPress={() => selection.select({ kind: 'new', project: selection.project })}>New</Button>
@@ -113,13 +114,25 @@ it('preserves explicit list intent in browser history even after widening and se
   await waitFor(() => expect(selected()).toEqual(items[0].target));
 });
 
-it('remembers a directly addressed Goal for the unfiltered root and resolves links after data arrives', async () => {
-  history.replaceState({}, '', '/design/8?project=A');
-  const mounted = render(<Fixture rows={[]} />);
-  expect(selected()).toEqual({ kind: 'chat', project: 'A', chat: 8 });
-  mounted.rerender(<Fixture />); expect(selected()).toEqual(items[1].target);
-  mounted.unmount(); history.replaceState({}, '', '/'); render(<Fixture />);
-  expect(selected()).toEqual(items[1].target);
+it.each([
+  ['', 'A', 'all'], ['?project=', 'A', 'all'], ['?project=A', 'A', 'A'], ['?project=B', 'B', 'B'],
+])('resolves a direct chat %s against its effective source when data arrives, without changing the root filter', async (query, project, filter) => {
+  history.replaceState({}, '', `/design/8${query}`);
+  // Same numeric chat id in two projects: never connect to a foreign Goal.
+  const rows: WorkspaceItem[] = items.map(item => item.key === 'third'
+    ? { ...item, chat: { id: 8, project: 'B', title: 'Other', goal: 'third' } } : item);
+  const view = (data: readonly WorkspaceItem[]) => <CurrentProjectContext value="A"><Fixture rows={data} /></CurrentProjectContext>;
+  const mounted = render(view([]));
+  expect(selected()).toEqual({ kind: 'chat', project, chat: 8 });
+  expect(screen.getByLabelText('project filter').textContent).toBe(filter);
+  const url = location.href, expected = project === 'A' ? items[1].target : items[2].target;
+  mounted.rerender(view(rows)); expect(selected()).toEqual(expected);
+  expect(location.href).toBe(url);
+  mounted.unmount(); history.replaceState({}, '', '/'); render(view(rows));
+  expect(selected()).toEqual(expected);
+  expect(screen.getByLabelText('project filter').textContent).toBe('all');
+  await userEvent.setup().click(screen.getByRole('button', { name: `Root ${project}` }));
+  expect(selected()).toEqual(expected);
 });
 
 it('roundtrips encoded Goal and notice targets with explicit project context', async () => {

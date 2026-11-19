@@ -41,12 +41,12 @@ export function ResponsivePanes({ progress, chat, initialPane = 'progress', pane
         render={(props, { isInert }) => <div {...props} hidden={!wide && isInert} inert={!wide && isInert}
           onFocusCapture={() => { if (wide && selected !== 'progress') select('progress'); }}
           role={wide ? 'region' : 'tabpanel'} aria-label={t('진행')} aria-labelledby={wide ? undefined : props['aria-labelledby']}
-          tabIndex={-1} />}>{progress}</TabPanel>
+          tabIndex={wide ? -1 : props.tabIndex ?? -1} />}>{progress}</TabPanel>
       <TabPanel id="chat" ref={chatRef} shouldForceMount className="workspace-pane control-tab-panel"
         render={(props, { isInert }) => <div {...props} hidden={!wide && isInert} inert={!wide && isInert}
           onFocusCapture={() => { if (wide && selected !== 'chat') select('chat'); }}
           role={wide ? 'region' : 'tabpanel'} aria-label={t('대화')} aria-labelledby={wide ? undefined : props['aria-labelledby']}
-          tabIndex={-1} />}>{chat}</TabPanel>
+          tabIndex={wide ? -1 : props.tabIndex ?? -1} />}>{chat}</TabPanel>
     </Tabs>
   </WorkspaceFocusBoundary>;
 }
