@@ -1,0 +1,86 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { Checkbox } from 'react-aria-components';
+import { useApi } from '../../data';
+import { useNavigate } from '../../app/navigation';
+import { t } from '../../app/language';
+import { useReload } from '../../header/ReloadBoundary';
+import { Button, Icon, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Callout, Dialog } from '../../parts/surfaces';
+import { useRead } from '../workspace/useRead';
+import { CandidateSearch } from './Candidates';
+import { RolePicker } from './RolePicker';
+import { comparisonPlan, suggestedId } from './plan';
+import { newArm } from './types';
+import type { ArmDraft, ModelCatalog, ModelChoice } from './types';
+
+export function CreateComparison({ project, ids }: { project: string; ids: readonly string[] }) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
+  const form = useId();
+  return <Dialog title={t('비교 만들기')} description={t('arm과 완료 Task를 고른 뒤 등록합니다.')} wide
+    trigger={<IconButton label={t('비교 만들기')} icon="plus" variant="primary" />}
+    isOpen={open} onOpenChange={value => { if (!busy) setOpen(value); }} isKeyboardDismissDisabled={busy}
+    footer={<><Button isDisabled={busy} onPress={() => setOpen(false)}>{t('취소')}</Button>
+      <Button variant="primary" type="submit" form={form} isBusy={busy}>{t('등록')}</Button></>}>
+    {open && <ComparisonForm {...{ project, ids, form, busy, setBusy }} close={() => setOpen(false)} />}
+  </Dialog>;
+}
+function ArmFields({ arm, models, tools, update, remove, canRemove }: {
+  arm: ArmDraft; models: ModelCatalog; tools: readonly string[]; update: (value: ArmDraft) => void; remove: () => void; canRemove: boolean;
+}) {
+  return <section className="compare-arm" aria-label={`arm ${arm.key}`}>
+    <div className="compare-row"><TextInput label={t('이름')} value={arm.name} onChange={name => update({ ...arm, name })}
+      pattern="[a-z0-9]{1,12}" maxLength={12} isRequired />
+      <IconButton label={t('삭제')} icon="trash" isDisabled={!canRemove} onPress={remove} /></div>
+    <RolePicker label={t('구현자')} models={models} value={arm.implementer} onChange={implementer => update({ ...arm, implementer })} />
+    <RolePicker label={t('리뷰어 (선택)')} models={models} value={arm.reviewer} onChange={reviewer => update({ ...arm, reviewer })} optional />
+    <h4>{t('뺄 도구')}</h4><div>{tools.map(tool => <Checkbox className="compare-check" key={tool} isSelected={arm.without.includes(tool)}
+      onChange={checked => update({ ...arm, without: checked ? [...arm.without, tool] : arm.without.filter(name => name !== tool) })}>
+      <span className="surface-check"><Icon name="check" /></span>{tool}</Checkbox>)}</div>
+    <TextInput label={t('계약 폴더 (선택)')} placeholder={t('프로젝트 루트 기준 상대 경로')} value={arm.contracts}
+      onChange={contracts => update({ ...arm, contracts })} />
+  </section>;
+}
+function ComparisonForm({ project, ids, form, busy, setBusy, close }: {
+  project: string; ids: readonly string[]; form: string; busy: boolean; setBusy: (busy: boolean) => void; close: () => void;
+}) {
+  const api = useApi(), navigate = useNavigate(), reload = useReload();
+  const [initialId] = useState(() => suggestedId(ids, new Date()));
+  const [id, setId] = useState(initialId), [grader, setGrader] = useState<ModelChoice | null>(null);
+  const [arms, setArms] = useState(() => [newArm(1, 'a'), newArm(2, 'b')]), nextKey = useRef(3);
+  const [tools, setTools] = useState<readonly string[]>([]), [selected, setSelected] = useState<readonly string[]>([]);
+  const [error, setError] = useState(''), pending = useRef<Promise<void> | null>(null);
+  const [retry, setRetry] = useState(0);
+  const settings = useRead<{ models: ModelCatalog }>([{ key: 'settings', path: '/api/settings', revision: String(retry) }], true).settings;
+  const dirty = id !== initialId || !!grader || arms.length !== 2 || arms.some((arm, index) =>
+    arm.name !== ['a', 'b'][index] || arm.implementer || arm.reviewer || arm.contracts || arm.without.length) || !!selected.length;
+  useEffect(() => reload.register({ settle: () => pending.current ?? Promise.resolve(), dirty: () => dirty }), [reload, dirty]);
+  const submit = async () => {
+    if (pending.current) return;
+    try {
+      const plan = comparisonPlan(id, grader, arms, selected);
+      setBusy(true); setError('');
+      const request = api.post('/compare/add', plan, { project }).then(() => {
+        close(); navigate(`/compare/report/${plan.id}?project=${encodeURIComponent(project)}`);
+      });
+      pending.current = request;
+      await request;
+    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+    finally { pending.current = null; setBusy(false); }
+  };
+  return <form id={form} onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <fieldset className="compare-fields" disabled={busy}>
+      <TextInput label="id" value={id} onChange={setId} pattern="[a-z0-9-]{1,24}" maxLength={24} isRequired />
+      {settings.error && <Callout kind="error">{settings.error}<SmallLabelButton onPress={() => setRetry(retry + 1)}>{t('다시 시도')}</SmallLabelButton></Callout>}
+      <RolePicker label={t('심판')} models={settings.data?.models ?? {}} value={grader} onChange={setGrader} />
+      {arms.map(arm => <ArmFields key={arm.key} {...{ arm, tools }} models={settings.data?.models ?? {}}
+        canRemove={arms.length > 2} remove={() => setArms(arms.filter(item => item.key !== arm.key))}
+        update={value => setArms(arms.map(item => item.key === value.key ? value : item))} />)}
+      <SmallLabelButton onPress={() => {
+        let n = 1; while (arms.some(arm => arm.name === `arm${n}`)) n++;
+        setArms([...arms, newArm(nextKey.current++, `arm${n}`)]);
+      }}>{t('arm 추가')}</SmallLabelButton>
+      <CandidateSearch project={project} selected={selected} onChange={setSelected} onTools={setTools} />
+    </fieldset>
+    {error && <Callout kind="error">{error}</Callout>}
+  </form>;
+}

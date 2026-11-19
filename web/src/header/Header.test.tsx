@@ -18,11 +18,11 @@ beforeEach(() => {
     { code: 'zh-CN', name: '简体中文' }, { code: 'zh-TW', name: '繁體中文' }],
     t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
 });
-function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode) {
+function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode, registryRead?: () => Response | Promise<Response>) {
   const calls: { path: string; init: RequestInit }[] = []; let reloads = 0;
   const api = new ApiClient(async (path, init) => {
     calls.push({ path, init });
-    if (path === '/api/projects') return new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }));
+    if (path === '/api/projects') return registryRead ? registryRead() : new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }));
     // Each read gets its own Response; the workspace summary reads the design list once per attempt.
     if (path === '/api/design' && init.method !== 'POST') return new Response(JSON.stringify({ chats: [], projects: [{ id: 'A' }, { id: 'B' }] }));
     return fetcher ? fetcher(path, init) : new Response('{}');
@@ -132,7 +132,7 @@ it('confirms engine stop, shows full observations and failures, restores focus, 
 it('filters projects and search through the route, clears pagination and retains the input on SSE', async () => {
   const user = userEvent.setup(); history.replaceState({}, '', '/tasks?page=3'); const f = fixture();
   await user.click(screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ }));
-  await user.click(await screen.findByRole('option', { name: 'B' }));
+  await user.click(await screen.findByRole('option', { name: 'Beta' }));
   expect(new URLSearchParams(location.search).get('project')).toBe('B'); expect(new URLSearchParams(location.search).has('page')).toBe(false);
   const field = screen.getByRole('searchbox', { name: '검색' }) as HTMLInputElement;
   await user.type(field, 'needle'); field.setSelectionRange(1, 4);
@@ -166,7 +166,7 @@ it.each([770, 1000])('preserves the project list on phone to %ipx transition and
   await user.click(screen.getByRole('button', { name: '도구 더 보기' }));
   const trigger = screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ });
   await user.click(trigger); await user.tab(); await user.keyboard('{End}');
-  const option = screen.getByRole('option', { name: 'B' }); expect(document.activeElement).toBe(option);
+  const option = screen.getByRole('option', { name: 'Beta' }); expect(document.activeElement).toBe(option);
   await resize(width); expect(document.activeElement).toBe(option); await user.keyboard('{Escape}');
   await waitFor(() => expect(document.activeElement).toBe(trigger)); expect(screen.queryByRole('dialog', { name: '도구 더 보기' })).toBeNull();
 });
@@ -179,10 +179,33 @@ it('preserves language and project menus on narrowing and returns into the folde
   expect(screen.getByRole('dialog', { name: '도구 더 보기' }).contains(language)).toBe(true);
   await user.keyboard('{Escape}{Escape}'); await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '도구 더 보기' })));
   const project = screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ }); await user.click(project); await user.tab(); await user.keyboard('{End}');
-  const active = screen.getByRole('option', { name: 'B' }); await resize(390); expect(document.activeElement).toBe(active); await resize(1000); expect(document.activeElement).toBe(active); await resize(390);
+  const active = screen.getByRole('option', { name: 'Beta' }); await resize(390); expect(document.activeElement).toBe(active); await resize(1000); expect(document.activeElement).toBe(active); await resize(390);
   await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(project));
   expect(screen.getByRole('dialog', { name: '도구 더 보기' }).contains(project)).toBe(true);
   await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '도구 더 보기' })));
+});
+it('keeps registry names authoritative, fills a missing current source without mutating the registry and retains names on read failure', async () => {
+  const user = userEvent.setup(), first = deferred<Response>(); let reply = first.promise;
+  const f = fixture(undefined, undefined, undefined, () => reply);
+  await user.click(screen.getByRole('button', { name: /전체 프로젝트 프로젝트/ }));
+  expect(screen.getByRole('option', { name: 'A' })).toBeTruthy();
+  await act(async () => first.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }))));
+  await screen.findByRole('option', { name: 'Alpha' });
+  act(() => f.store.rows({ source: 'A', project: { id: 'A', name: 'Old snapshot name' } }));
+  expect(screen.getByRole('option', { name: 'Alpha' })).toBeTruthy();
+  expect(screen.queryByRole('option', { name: 'Old snapshot name' })).toBeNull();
+  reply = Promise.resolve(new Response(JSON.stringify({ projects: [{ id: 'B', name: 'Beta' }] })));
+  act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await screen.findByRole('option', { name: 'Old snapshot name' });
+  act(() => f.store.rows({ source: 'A', project: { id: 'A', name: 'Current fallback' } }));
+  expect(screen.getByRole('option', { name: 'Current fallback' })).toBeTruthy();
+  expect(screen.getAllByRole('option')).toHaveLength(3);
+  reply = Promise.resolve(new Response(JSON.stringify({ error: 'registry offline' }), { status: 500 }));
+  act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('registry offline'));
+  expect(screen.getByRole('option', { name: 'Current fallback' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Beta' })).toBeTruthy();
+  expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(3);
 });
 it('contains keyboard traversal in folded tools and returns focus after Escape', async () => {
   const user = userEvent.setup(); window.innerWidth = 390; fixture(); const more = screen.getByRole('button', { name: '도구 더 보기' });
