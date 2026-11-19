@@ -1,0 +1,71 @@
+import { act, render, screen } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { ApiClient } from '../../data/api';
+import { ApiError, ErrorStore } from '../../data/errors';
+import { AreaError, ErrorToasts, engineToasts } from './Feedback';
+import { ToastProvider } from './Toast';
+import { ToastStore } from './toast-store';
+
+it('presents API errors and clears only the area after the exact read succeeds, preserving toast history', async () => {
+  let fail = true;
+  const api = new ApiClient(async () => new Response(fail ? '원인' : '{}', { status: fail ? 500 : 200 }));
+  const toasts = new ToastStore();
+  render(<ToastProvider store={toasts}><AreaError errors={api.errors} /><ErrorToasts errors={api.errors} /></ToastProvider>);
+  await act(async () => { await api.get('/api/data?project=A').catch(error => api.errors.report(error)); });
+  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  fail = false;
+  await act(async () => { await api.get('/api/data?project=B'); });
+  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  await act(async () => { await api.get('/api/data?project=A'); });
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(api.errors.getSnapshot().area).toBeNull();
+});
+
+it('keeps newer write failures against late reads and suppresses old reports after recovery or navigation', () => {
+  const errors = new ErrorStore();
+  render(<AreaError errors={errors} />);
+  const read = errors.begin('/read'), write = errors.begin();
+  act(() => errors.report(new ApiError('정지 실패', 'server', write)));
+  act(() => errors.report(new ApiError('읽기 실패', 'server', read)));
+  expect(screen.getByRole('alert').textContent).toContain('정지 실패');
+  act(() => errors.success(errors.begin('/read')));
+  expect(screen.getByRole('alert').textContent).toContain('정지 실패');
+  const current = errors.begin('/read');
+  act(() => errors.report(new ApiError('새 읽기 실패', 'server', current)));
+  act(() => errors.success(read));
+  expect(screen.getByRole('alert').textContent).toContain('새 읽기 실패');
+  act(() => errors.success(errors.begin('/read')));
+  act(() => errors.report(new ApiError('늦은 실패', 'server', current)));
+  expect(screen.queryByRole('alert')).toBeNull();
+  act(() => errors.setAddress('/next'));
+  act(() => errors.report(new ApiError('이전 주소', 'server', read)));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('projects engine build, read, restart, exit and replacement changes without duplicate notices', () => {
+  const store = new ToastStore();
+  let previous = engineToasts(store, { state: 'running', pid: 1 });
+  expect(store.getSnapshot()).toHaveLength(0);
+  const building = { state: 'running', pid: 1, rebuild: { stage: 'building', head: 'abc' } };
+  previous = engineToasts(store, building, previous);
+  const notice = store.getSnapshot()[0];
+  previous = engineToasts(store, building, previous);
+  expect(store.getSnapshot()[0]).toBe(notice);
+  previous = engineToasts(store, { ...building, rebuild: { stage: 'failed', head: 'abc', error: '원인' } }, previous);
+  expect(store.getSnapshot()[0].kind).toBe('error');
+  previous = engineToasts(store, { state: 'running', pid: 1 }, previous);
+  expect(store.getSnapshot()[0].kind).toBe('error');
+  previous = engineToasts(store, { ...building, rebuild: { stage: 'ready' }, restarting: true }, previous);
+  expect(store.getSnapshot().map(item => item.key)).toEqual(['engine-restart']);
+  previous = engineToasts(store, { state: 'running', pid: 2 }, previous);
+  expect(store.getSnapshot().map(item => item.title).join()).toContain('엔진 교체 완료');
+  previous = engineToasts(store, { error: '상태 실패' }, previous);
+  previous = engineToasts(store, { error: '상태 실패' }, previous);
+  expect(store.getSnapshot().filter(item => item.key === 'engine-read')).toHaveLength(1);
+  previous = engineToasts(store, { state: 'stopped', last_exit: 9 }, previous);
+  expect(store.getSnapshot().filter(item => item.key === 'engine-read')).toHaveLength(0);
+  expect(store.getSnapshot().find(item => item.key === 'engine-state')?.kind).toBe('error');
+  engineToasts(store, { state: 'running', pid: 3, last_exit: 3 }, previous);
+  expect(store.getSnapshot().find(item => item.key === 'engine-state')?.kind).toBe('info');
+  store.closeKey('engine-state');
+});
