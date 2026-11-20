@@ -1,3 +1,4 @@
+import { Activity } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -458,4 +459,103 @@ it('integrates with ChatPane and DecisionCard, keeping card DOM across redraws a
 
   view.rerender(renderPane(makeDetail('저장 답 갱신', 0, '2026-10-17T00:05:00Z')));
   expect(within(screen.getByRole('region', { name: '결정 질문' })).getByText('닫음')).toBeTruthy();
+});
+
+it.each(['503', 'network'] as const)('settles answer failure (%s) while hidden in Activity and restores retryable state on return', async kind => {
+  const user = userEvent.setup();
+  const inFlight = deferred<Response>();
+  const posts: Record<string, unknown>[] = [];
+  const f = readFixture(async (_path, init) => {
+    posts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    if (posts.length === 1) return inFlight.promise;
+    return Response.json({ chat: 7, turn: 88 });
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const single: DecisionSpec = { questions: [{ title: '진행 방식', options: [{ id: 'a', label: '하나' }] }] };
+  const turn = makeTurn(80, single);
+  const renderWithMode = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <PendingChoiceCard chatId={7} turn={turn} decision={single} project="A" />
+    </Activity>
+  );
+
+  const view = render(renderWithMode('visible'), { wrapper: f.Wrapper });
+  const card = screen.getByRole('region', { name: '결정 질문' });
+  await user.click(within(card).getByRole('radio'));
+  const note = within(card).getByRole('textbox', { name: '덧붙이기 (선택)' }) as HTMLTextAreaElement;
+  fireEvent.change(note, { target: { value: '숨김 전 메모' } });
+  await user.click(within(card).getByRole('button', { name: '선택 보내기 (Ctrl+Enter)' }));
+  expect(posts).toHaveLength(1);
+  expect(within(card).getByRole('status').textContent).toBe('답 확인 중…');
+
+  // Hide the screen via Activity while the answer POST is still in flight, then settle with failure.
+  view.rerender(renderWithMode('hidden'));
+  await act(async () => {
+    if (kind === '503') inFlight.resolve(new Response(JSON.stringify({ error: '숨김 중 503' }), { status: 503 }));
+    else inFlight.reject(new TypeError('offline while hidden'));
+  });
+  expect(f.store.getSnapshot().signals.A?.tables.design_turns ?? 0).toBe(0);
+
+  // Returning to visible unlocks retry with the preserved error, note, and identical request_id.
+  view.rerender(renderWithMode('visible'));
+  const restored = screen.getByRole('region', { name: '결정 질문' });
+  expect(within(restored).getByRole('alert').textContent).toBe(
+    kind === '503' ? '숨김 중 503' : '답 전송 결과 미확인 · 같은 답을 재확인하세요',
+  );
+  expect(within(restored).getByRole('status').textContent).toBe('같은 답 재확인 · 보내기 버튼을 다시 누르세요');
+  expect((within(restored).getByRole('textbox', { name: '덧붙이기 (선택)' }) as HTMLTextAreaElement).value).toBe('숨김 전 메모');
+  if (kind === '503') expect(f.store.getSnapshot().signals.A?.tables.design_turns).toBe(1);
+  else expect(f.store.api.errors.getSnapshot().notices.some(n => n.error.kind === 'network')).toBe(true);
+
+  const retryBtn = within(restored).getByRole('button', { name: '같은 답 재확인' }) as HTMLButtonElement;
+  expect(retryBtn.disabled).toBe(false);
+  expect((within(restored).getByRole('button', { name: '결정 카드 닫기' }) as HTMLButtonElement).disabled).toBe(false);
+  await user.click(retryBtn);
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1]).toEqual(posts[0]);
+});
+
+it.each(['503', 'network'] as const)('settles close failure (%s) while hidden in Activity and re-enables controls on return', async kind => {
+  const user = userEvent.setup();
+  const inFlight = deferred<Response>();
+  const posts: Record<string, unknown>[] = [];
+  const f = readFixture(async (_path, init) => {
+    posts.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    if (posts.length === 1) return inFlight.promise;
+    return Response.json({ chat: 7 });
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const single: DecisionSpec = { questions: [{ title: '닫기 확인', options: [{ id: 'a', label: '하나' }] }] };
+  const turn = makeTurn(81, single);
+  const renderWithMode = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <PendingChoiceCard chatId={7} turn={turn} decision={single} project="A" />
+    </Activity>
+  );
+
+  const view = render(renderWithMode('visible'), { wrapper: f.Wrapper });
+  const card = screen.getByRole('region', { name: '결정 질문' });
+  await user.click(within(card).getByRole('radio'));
+  await user.click(within(card).getByRole('button', { name: '결정 카드 닫기' }));
+  expect(posts).toHaveLength(1);
+  expect(within(card).getByRole('status').textContent).toBe('결정 카드 닫는 중…');
+
+  view.rerender(renderWithMode('hidden'));
+  await act(async () => {
+    if (kind === '503') inFlight.resolve(new Response(JSON.stringify({ error: '닫기 503 실패' }), { status: 503 }));
+    else inFlight.reject(new TypeError('닫기 네트워크 끊김'));
+  });
+
+  view.rerender(renderWithMode('visible'));
+  const restored = screen.getByRole('region', { name: '결정 질문' });
+  expect(within(restored).getByRole('alert').textContent).toBe(kind === '503' ? '닫기 503 실패' : '닫기 네트워크 끊김');
+  expect(within(restored).queryByRole('status')).toBeNull();
+  expect((within(restored).getByRole('radio') as HTMLInputElement).checked).toBe(true);
+  expect((within(restored).getByRole('radio') as HTMLInputElement).disabled).toBe(false);
+  const closeBtn = within(restored).getByRole('button', { name: '결정 카드 닫기' }) as HTMLButtonElement;
+  expect(closeBtn.disabled).toBe(false);
+
+  await user.click(closeBtn);
+  await waitFor(() => expect(posts).toHaveLength(2));
+  await waitFor(() => expect(f.store.getSnapshot().signals.A?.tables.design_chats).toBe(1));
 });

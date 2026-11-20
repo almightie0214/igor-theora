@@ -51,7 +51,10 @@ export type ChoiceControllerInput = {
 class ChoiceCardStore {
   private state: ChoiceCardSnapshot;
   private listeners = new Set<() => void>();
-  private mounted = false;
+  // Effect activity tracks visibility/DOM attachment, not request ownership lifetime.
+  private active = false;
+  private pendingReload = false;
+  private pendingErrorReport: ApiError | null = null;
   private onFocusQuestion: (index: number) => void = () => {};
 
   constructor(
@@ -81,8 +84,17 @@ class ChoiceCardStore {
   };
 
   start = () => {
-    this.mounted = true;
-    return () => { this.mounted = false; };
+    this.active = true;
+    if (this.pendingReload) {
+      this.pendingReload = false;
+      this.store.tables({ project: this.project, tables: ['design_chats', 'design_turns'] });
+    }
+    if (this.pendingErrorReport) {
+      const error = this.pendingErrorReport;
+      this.pendingErrorReport = null;
+      this.api.errors.report(error);
+    }
+    return () => { this.active = false; };
   };
 
   syncFocusHandler(onFocusQuestion: (index: number) => void) {
@@ -102,8 +114,20 @@ class ChoiceCardStore {
     return this.state.busy || this.state.closing || Boolean(this.state.retry);
   }
 
-  private reload() {
-    this.store.tables({ project: this.project, tables: ['design_chats', 'design_turns'] });
+  private requestReload() {
+    if (this.active) {
+      this.store.tables({ project: this.project, tables: ['design_chats', 'design_turns'] });
+      return;
+    }
+    this.pendingReload = true;
+  }
+
+  private reportError(error: ApiError) {
+    if (this.active) {
+      this.api.errors.report(error);
+      return;
+    }
+    this.pendingErrorReport = error;
   }
 
   toggleQuestion = (index: number) => {
@@ -154,11 +178,11 @@ class ChoiceCardStore {
     if (failure instanceof ApiError && failure.status > 0) {
       const retry = failure.status < 500 ? null : this.state.retry;
       this.publish({ error: failure.message, retry });
-      if (this.mounted) this.reload();
+      this.requestReload();
       return;
     }
     this.publish({ error: t('답 전송 결과 미확인 · 같은 답을 재확인하세요') });
-    this.api.errors.report(toReportedError(this.api, failure));
+    this.reportError(toReportedError(this.api, failure));
   }
 
   submitAnswer = async (from = -1) => {
@@ -169,18 +193,18 @@ class ChoiceCardStore {
     this.publish({ retry: payload, open: nextOpen, busy: true, error: '' });
     try {
       await this.api.post('/design/choice/answer', payload, { project: this.project });
-      if (this.mounted) this.reload();
+      this.requestReload();
     } catch (failure) {
-      if (this.mounted) this.handleAnswerError(failure);
+      this.handleAnswerError(failure);
     } finally {
-      if (this.mounted) this.publish({ busy: false });
+      this.publish({ busy: false });
     }
   };
 
   private handleCloseError(failure: unknown) {
     if (failure instanceof ApiError && failure.kind === 'cancelled') return;
     if (failure instanceof ApiError && failure.status === 409) {
-      this.reload();
+      this.requestReload();
       return;
     }
     this.publish({ error: failure instanceof Error ? failure.message : String(failure) });
@@ -192,13 +216,12 @@ class ChoiceCardStore {
     try {
       const body = { chat: this.chatId!, source_turn_id: this.sourceTurnId };
       await this.api.post('/design/choice/close', body, { project: this.project });
-      if (!this.mounted) return;
-      this.reload();
-      focusDefaultComposer(this.cardRef.current);
+      this.requestReload();
+      if (this.active) focusDefaultComposer(this.cardRef.current);
     } catch (failure) {
-      if (this.mounted) this.handleCloseError(failure);
+      this.handleCloseError(failure);
     } finally {
-      if (this.mounted) this.publish({ closing: false });
+      this.publish({ closing: false });
     }
   };
 }
