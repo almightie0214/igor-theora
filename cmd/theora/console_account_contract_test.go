@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"net/http"
@@ -267,6 +272,10 @@ func caseProviderKeys(t *testing.T) {
 }
 
 func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.Handler, p codex.Provider) {
+	if p.ServiceAccount {
+		checkRegisteredServiceAccount(t, project, c, h)
+		return
+	}
 	const key = "test-key-123456789012345"
 	workspace := ""
 	if p.ID == "claude" {
@@ -316,6 +325,98 @@ func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.
 	}
 	assertPrivateFile(t, authPath(p.ID))
 	checkKeyAccountRows(t, h, p.ID, p.ID == "coral")
+}
+
+func consoleServiceJSON(t *testing.T) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.MarshalIndent(map[string]string{"type": "service_account", "project_id": "project-one", "client_email": "one@example.test", "private_key_id": "key-one", "private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func checkRegisteredServiceAccount(t *testing.T, project string, c *consoleControl, h http.Handler) {
+	if err := os.MkdirAll(secretsDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw := consoleServiceJSON(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			if r.ParseForm() != nil || r.Form.Get("assertion") == "" {
+				t.Error("missing service assertion")
+			}
+			fmt.Fprint(w, `{"access_token":"service-token","expires_in":3600}`)
+			return
+		}
+		if r.URL.Path != "/models" || r.Header.Get("Authorization") != "Bearer service-token" {
+			t.Error("wrong service verification request")
+		}
+		fmt.Fprint(w, `{"publisherModels":[]}`)
+	}))
+	defer server.Close()
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.TokenURL, opts.ModelsURL, opts.NoRefresh = server.URL+"/token", server.URL+"/models", true
+		return opts
+	}
+	for _, invalid := range []string{`{`, strings.Replace(raw, `"service_account"`, `"other"`, 1), raw + strings.Repeat(" ", 16<<10)} {
+		before := directorySnapshot(t, secretsDir())
+		out := consolePost(h, "/provider/key", string(mustJSON(t, consoleRow{"provider": "vertex", "key": invalid})))
+		if out.Code != 400 || !strings.Contains(out.Body.String(), "API 키 형식 오류") {
+			t.Fatal("invalid service JSON accepted", out.Code, out.Body)
+		}
+		assertSnapshot(t, secretsDir(), before)
+	}
+	for i, key := range []string{raw, strings.ReplaceAll(raw, "\n", ""), strings.Replace(raw, "one@example.test", "two@example.test", 1), strings.Replace(raw, "key-one", "key-two", 1)} {
+		before := directorySnapshot(t, secretsDir())
+		out := consolePost(h, "/provider/key", string(mustJSON(t, consoleRow{"provider": "vertex", "key": key})))
+		if out.Code != 200 {
+			t.Fatal(out.Code, out.Body)
+		}
+		if i == 1 {
+			assertSnapshot(t, secretsDir(), before)
+		}
+	}
+	if got := accountFiles(secretsDir(), "vertex"); !reflect.DeepEqual(got, []string{"vertex", "vertex-2", "vertex-3"}) {
+		t.Fatal("identity collision or duplicate allocated a number", got)
+	}
+	checkServiceAccountStored(t, project, h)
+}
+
+func checkServiceAccountStored(t *testing.T, project string, h http.Handler) {
+	saved := readFileString(t, authPath("vertex"))
+	var fields map[string]json.RawMessage
+	if json.Unmarshal([]byte(saved), &fields) != nil || fields["service_account"] == nil || fields["api_key"] != nil {
+		t.Fatal("wrong persisted credential kind")
+	}
+	auth, err := codex.LoadAuth(authPath("vertex"))
+	if err != nil || !auth.IsAPIKey() || auth.DisplayName("vertex") != "one@example.test" {
+		t.Fatal("wrong service account identity", err)
+	}
+	checkKeyAccountRows(t, h, "vertex", false)
+	row := consoleAccount(project, "vertex", "vertex", 1, accountState{})
+	if row["name"] != "one@example.test" || row["kind"] != "api_key" {
+		t.Fatal("service account is shown as subscription", row)
+	}
+	if _, err := subscriptionAccountPath(secretsDir(), "vertex", "vertex"); err == nil {
+		t.Fatal("subscription route accepted service account")
+	}
+	if err := replaceLoggedInAccount(context.Background(), secretsDir(), "vertex", "vertex", "unused", auth); err == nil {
+		t.Fatal("relogin accepted service account")
+	}
+	out := consolePost(h, "/provider/connect", `{"provider":"vertex","account":"vertex"}`)
+	if out.Code != 400 {
+		t.Fatal("service account relogin accepted", out.Code)
+	}
 }
 
 func checkKeyAccountRows(t *testing.T, h http.Handler, provider string, tracked bool) {

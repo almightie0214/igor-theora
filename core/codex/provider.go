@@ -1,10 +1,11 @@
 package codex
 
 type Provider struct {
-	ID, Name   string
-	Login, Key bool
-	KeyOnly    bool
-	KeyHeader  string // Empty means Authorization: Bearer.
+	ID, Name       string
+	Login, Key     bool
+	ServiceAccount bool
+	KeyOnly        bool
+	KeyHeader      string // Empty means Authorization: Bearer.
 }
 
 var Providers = []Provider{
@@ -14,6 +15,7 @@ var Providers = []Provider{
 	{ID: "coral", Name: "Coral", Key: true, KeyOnly: true},
 	{ID: "hive", Name: "Hive", Key: true, KeyOnly: true},
 	{ID: "tokenharbor", Name: "Token Harbor", Key: true, KeyOnly: true},
+	{ID: "vertex", Name: "Vertex AI", Key: true, KeyOnly: true, ServiceAccount: true},
 }
 
 func ProviderByID(id string) (Provider, bool) {

@@ -188,7 +188,7 @@ func duplicateAccount(dir, provider, except string, incoming *codex.Auth) (strin
 
 func sameAccountIdentity(incoming, existing *codex.Auth) bool {
 	if incoming.IsAPIKey() && existing.IsAPIKey() {
-		return incoming.APIKey == existing.APIKey && incoming.WorkspaceID == existing.WorkspaceID
+		return incoming.KeyIdentity() == existing.KeyIdentity()
 	}
 	if incoming.AccountID != "" && incoming.AccountID == existing.AccountID {
 		return true

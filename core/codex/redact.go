@@ -25,10 +25,13 @@ func redactOwned(value any) any {
 	return redactValue(value, secrets)
 }
 
+var secretFields = []string{"access_token", "refresh_token", "id_token", "authorization", "code", "code_verifier", "api_key", "x-api-key", "session_key", "private_key"}
+
 func secretKey(key string) bool {
-	switch strings.ToLower(key) {
-	case "access_token", "refresh_token", "id_token", "authorization", "code", "code_verifier", "api_key", "x-api-key", "session_key":
-		return true
+	for _, field := range secretFields {
+		if strings.EqualFold(key, field) {
+			return true
+		}
 	}
 	return false
 }
@@ -73,9 +76,11 @@ func scrub(text string, secrets ...string) string {
 	for _, secret := range secrets {
 		if secret != "" {
 			text = strings.ReplaceAll(text, secret, "[redacted]")
+			encoded, _ := json.Marshal(secret)
+			text = strings.ReplaceAll(text, string(encoded[1:len(encoded)-1]), "[redacted]")
 		}
 	}
-	pattern := regexp.MustCompile(`(?i)("?(?:access_token|refresh_token|id_token|code_verifier|code|authorization|api_key|x-api-key|session_key)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s&,}]+)`)
+	pattern := regexp.MustCompile(`(?i)("?(?:` + strings.Join(secretFields, "|") + `)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s&,}]+)`)
 	text = pattern.ReplaceAllString(text, `${1}"[redacted]"`)
 	bearer := regexp.MustCompile(`(?i)Bearer\s+[^\s",}]+`)
 	text = bearer.ReplaceAllString(text, "Bearer [redacted]")

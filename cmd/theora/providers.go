@@ -12,6 +12,7 @@ var providerPresets = map[string]func(*codex.Auth) codex.Options{
 	"coral":       func(*codex.Auth) codex.Options { return codex.CoralOptions() },
 	"hive":        func(*codex.Auth) codex.Options { return codex.HiveOptions() },
 	"tokenharbor": func(*codex.Auth) codex.Options { return codex.TokenHarborOptions() },
+	"vertex":      func(*codex.Auth) codex.Options { return codex.VertexOptions() },
 }
 
 func providerOptions(name string, auth *codex.Auth) codex.Options {

@@ -141,9 +141,10 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 	if !ok || !p.Key {
 		return nil, 400, errors.New(lang.Text(language, "API 키 요청 형식 오류"))
 	}
-	input.Key = strings.TrimSpace(input.Key)
-	n := utf8.RuneCountInString(input.Key)
-	if n < 20 || n > 512 || strings.IndexFunc(input.Key, unicode.IsSpace) >= 0 {
+	if !p.ServiceAccount {
+		input.Key = strings.TrimSpace(input.Key)
+	}
+	if !validProviderKey(p, input.Key) {
 		return nil, 400, errors.New(lang.Text(language, "API 키 형식 오류"))
 	}
 	workspace := ""
@@ -166,7 +167,11 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 	}
 	c.mu.Lock()
 	err := addAccount(ctx, input.Provider, c.home, func(_ context.Context, temp string) error {
-		fields := map[string]string{"provider": input.Provider, "api_key": input.Key}
+		fields := map[string]any{"provider": input.Provider, "api_key": input.Key}
+		if p.ServiceAccount {
+			delete(fields, "api_key")
+			fields["service_account"] = json.RawMessage(input.Key)
+		}
 		if workspace != "" {
 			fields["workspace_id"] = workspace
 		}
@@ -181,9 +186,20 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte, target co
 	return consoleRow{}, 200, nil
 }
 
+func validProviderKey(provider codex.Provider, key string) bool {
+	if provider.ServiceAccount {
+		return codex.ValidateServiceAccount([]byte(key)) == nil
+	}
+	n := utf8.RuneCountInString(key)
+	return n >= 20 && n <= 512 && strings.IndexFunc(key, unicode.IsSpace) < 0
+}
+
 func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, workspace string) (int, error) {
 	language := lang.Current()
 	auth := &codex.Auth{Provider: provider, APIKey: key, WorkspaceID: workspace}
+	if p, _ := codex.ProviderByID(provider); p.ServiceAccount {
+		auth.APIKey, auth.ServiceAccount = "", json.RawMessage(key)
+	}
 	err := codex.NewClient(auth, c.providerPreset(provider, auth)).CheckAccess(ctx)
 	if err == nil {
 		return 200, nil

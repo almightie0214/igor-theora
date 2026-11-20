@@ -36,6 +36,11 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(r)
 			}
 		}},
+		{"vertex", `"implementer":{"provider":"vertex","model":"gemini-4-argon","effort":"high"}`, func(t *testing.T, r Roles) {
+			if r.Implementer.Provider != "vertex" {
+				t.Fatal(r)
+			}
+		}},
 		{"coral", `"implementer":{"provider":"coral","model":"deepseek","effort":"high"}`, func(t *testing.T, r Roles) {
 			if r.Implementer.Provider != "coral" {
 				t.Fatal(r)

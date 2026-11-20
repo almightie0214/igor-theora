@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 )
 
 const defaultCatalogURL = "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0"
@@ -85,6 +86,9 @@ func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, err
 	if c.opts.ModelsURL == "" {
 		return nil, fmt.Errorf("model list unsupported")
 	}
+	if c.opts.ListModels != nil {
+		return c.listPages(ctx)
+	}
 	data, err := c.query(ctx, c.opts.ModelsURL, 64<<10)
 	if err != nil {
 		return nil, err
@@ -107,6 +111,37 @@ func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, err
 		models[entry.ID] = CatalogModel{window, entry.capabilities()}
 	}
 	return models, nil
+}
+
+func (c *Client) listPages(ctx context.Context) (map[string]CatalogModel, error) {
+	endpoint, err := url.Parse(c.opts.ModelsURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid model list endpoint")
+	}
+	models := map[string]CatalogModel{}
+	for page := 0; page < 20; page++ {
+		data, err := c.query(ctx, endpoint.String(), (1<<20)+1)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > 1<<20 {
+			return nil, fmt.Errorf("model list page exceeds 1 MiB")
+		}
+		found, next, err := c.opts.ListModels(data)
+		if err != nil {
+			return nil, err
+		}
+		for id, model := range found {
+			models[id] = model
+		}
+		if next == "" {
+			return models, nil
+		}
+		query := endpoint.Query()
+		query.Set("pageToken", next)
+		endpoint.RawQuery = query.Encode()
+	}
+	return nil, fmt.Errorf("model list exceeds 20 pages")
 }
 
 func (e catalogEntry) reasoningEfforts() map[string]bool {

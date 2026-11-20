@@ -2,9 +2,11 @@ package codex
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // Account credentials are read on every request so a refresh is visible to the next call.
@@ -125,6 +127,36 @@ func responseErrorCode(body []byte) string {
 		return ""
 	}
 	return payload.Error.Code
+}
+
+func VertexOptions() Options {
+	return Options{
+		URL:        "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google/models/{model}:streamGenerateContent?alt=sse",
+		ModelsURL:  "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?view=PUBLISHER_MODEL_VIEW_BASIC&pageSize=100",
+		Headers:    func(string) map[string]string { return nil },
+		ListModels: vertexModels,
+	}
+}
+
+func vertexModels(data []byte) (map[string]CatalogModel, string, error) {
+	var body struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"publisherModels"`
+		Next string `json:"nextPageToken"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Models == nil {
+		return nil, "", fmt.Errorf("invalid model list JSON")
+	}
+	models := map[string]CatalogModel{}
+	for _, model := range body.Models {
+		parts := strings.Split(model.Name, "/")
+		id := parts[len(parts)-1]
+		if strings.HasPrefix(id, "gemini-") {
+			models[id] = CatalogModel{}
+		}
+	}
+	return models, body.Next, nil
 }
 
 func XAIOptions() Options {

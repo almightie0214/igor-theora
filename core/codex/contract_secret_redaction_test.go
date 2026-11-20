@@ -24,6 +24,7 @@ func TestSecretRedaction(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"NoTokenInErrors", checkNoTokenInErrors},
+		{"PrivateKey", checkPrivateKeyRedaction},
 		{"CoralKeyRedaction", checkCoralKeyRedaction},
 		{"PortalSessionKey", checkPortalSessionKeyRedaction},
 		{"InFlightCredentialsAreRedactedAfterConcurrentRefresh", checkInFlightCredentialsAreRedactedAfterConcurrentRefresh},
@@ -31,6 +32,36 @@ func TestSecretRedaction(t *testing.T) {
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
+}
+
+func checkPrivateKeyRedaction(t *testing.T) {
+	raw, _ := serviceFixture(t)
+	auth := serviceAuth(t, raw)
+	sa, _ := parseServiceAccount(raw)
+	for _, body := range []string{
+		string(mustServiceJSON(t, map[string]string{"private_key": sa.PrivateKey, "message": sa.PrivateKey})),
+		`private_key="private-value" malformed`,
+		sa.PrivateKey,
+		string(mustServiceJSON(t, map[string]string{"message": sa.PrivateKey})),
+	} {
+		text := safeBody([]byte(body), auth.secretValues()...)
+		if strings.Contains(text, "private-value") || strings.Contains(text, "BEGIN PRIVATE KEY") || !strings.Contains(text, "[redacted]") {
+			t.Fatal("private key was exposed")
+		}
+	}
+	redacted, err := json.Marshal(Redact(map[string]string{"private_key": sa.PrivateKey, "copy": sa.PrivateKey}))
+	if err != nil || strings.Contains(string(redacted), "BEGIN PRIVATE KEY") {
+		t.Fatal("private key field was not redacted")
+	}
+}
+
+func mustServiceJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func checkPortalSessionKeyRedaction(t *testing.T) {

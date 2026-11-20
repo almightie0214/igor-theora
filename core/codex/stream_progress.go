@@ -49,7 +49,7 @@ func (c *Client) sendAttempt(ctx context.Context, req Request, body []byte) (*ht
 	if err := observe(req.Observer, StreamEvent{Op: "begin"}); err != nil {
 		return nil, authValues{}, err
 	}
-	resp, sent, err := c.send(ctx, req.cacheID(), body)
+	resp, sent, err := c.send(ctx, req.cacheID(), req.Model, body)
 	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if delivery := observe(req.Observer, StreamEvent{Op: "invalidate"}); delivery != nil {
 			closeResponse(resp)
