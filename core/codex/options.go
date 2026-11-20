@@ -135,6 +135,8 @@ func VertexOptions() Options {
 		ModelsURL:  "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?view=PUBLISHER_MODEL_VIEW_BASIC&pageSize=100",
 		Headers:    func(string) map[string]string { return nil },
 		ListModels: vertexModels,
+		Encode:     geminiBody,
+		Decode:     decodeGemini,
 	}
 }
 

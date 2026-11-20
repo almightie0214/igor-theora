@@ -413,6 +413,10 @@ type fileProvider struct {
 	mu         sync.Mutex
 	files      map[string]*providerFile
 	cli        map[string]*codex.CLIClient
+	agy        *agySlot
+	agyClients map[string]*codex.CLIClient
+	agyQuotaMu sync.Mutex
+	agyStamp   time.Time
 	dir        string
 	project    string
 	order      accountOrderCache
@@ -461,6 +465,10 @@ func newFileProviderState(project, statePath string, logger *slog.Logger, now fu
 	p.cli = make(map[string]*codex.CLIClient)
 	for _, provider := range config.CLIProviders {
 		p.cli[provider] = &codex.CLIClient{Provider: provider, StartAgent: startCLIAgent, IdleTimeout: time.Duration(config.Default("", "").Tools.RunIdleTimeout)}
+	}
+	if codex.CLISlotSupported {
+		p.agy = newAgySlot(p.dir)
+		p.agy.wake = func() { accountChanged(p.dir); connectProjectWake(p.project, p.wake) }
 	}
 	p.resetAccountState()
 	return p

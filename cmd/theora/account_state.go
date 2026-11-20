@@ -103,7 +103,8 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	state := accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
 	for key, account := range saved.Accounts {
 		until, err := time.Parse(time.RFC3339, account.Until)
-		if creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
+		_, _, agy := accountNumberFromKey("agy", key)
+		if (agy && account.State == "rejected") || creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
 			state.Accounts[key] = account
 		}
 	}
@@ -185,11 +186,15 @@ func requestHasReasoning(items []codex.Item, provider string) bool {
 
 func reasoningOwner(raw json.RawMessage) string {
 	var item struct {
-		Type string          `json:"type"`
-		ID   json.RawMessage `json:"id"`
+		Type            string          `json:"type"`
+		ID              json.RawMessage `json:"id"`
+		GeminiSignature string          `json:"gemini_signature"`
 	}
 	if json.Unmarshal(raw, &item) != nil {
 		return ""
+	}
+	if item.GeminiSignature != "" {
+		return "vertex"
 	}
 	switch item.Type {
 	case "thinking", "redacted_thinking":
@@ -250,6 +255,9 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 
 // Reuse loadClient's file-change detection without holding the selection mutex across Reload.
 func (p *fileProvider) accountRevision(provider, key string) string {
+	if provider == "agy" {
+		return agyAccountRevision(p.dir, key)
+	}
 	p.mu.Lock()
 	file := p.files[key]
 	if file == nil {
@@ -280,7 +288,9 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 	stale := make(map[string]accountState)
 	for key, state := range rejected {
 		revision := ""
-		if record {
+		if provider == "agy" {
+			revision = agyAccountRevision(p.dir, key)
+		} else if record {
 			revision = p.accountRevision(provider, key)
 		} else {
 			_, number, _ := accountNumberFromKey(provider, key)
@@ -305,6 +315,14 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 		accountChanged(p.dir)
 	}
 	return stale
+}
+
+func agyAccountRevision(dir, key string) string {
+	account, err := newAgySlot(dir).account(key)
+	if err != nil {
+		return ""
+	}
+	return agyDigest(account.Credential)
 }
 
 func creditExhausted(state accountState) bool {

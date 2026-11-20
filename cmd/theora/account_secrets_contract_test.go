@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -23,6 +26,8 @@ func TestAccountSecrets(t *testing.T) {
 	t.Run("judge and toggle", checkSecretsJudge)
 	t.Run("embedding", checkSecretsEmbedding)
 	t.Run("console keys", checkSecretsConsoleKeys)
+	t.Run("Gemini reasoning ownership", checkGeminiReasoningOwner)
+	t.Run("Gemini run", checkGeminiRun)
 }
 
 func checkSecretsProvider(t *testing.T) {
@@ -254,6 +259,90 @@ func checkSecretsConsoleKeys(t *testing.T) {
 	assertPrivateFile(t, settingsFileIn("judge.json"))
 	assertFileAbsent(t, secretsFileIn("judge.json"))
 	assertSecretsSettings(t)
+}
+
+func checkGeminiReasoningOwner(t *testing.T) {
+	input := []codex.Item{
+		{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"rs_codex","gemini_signature":"signature","call_id":"call"}`)},
+		{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"thought","signature":"claude-signature"}`)},
+		{Kind: "function_call", CallID: "call", Name: "read", Arguments: `{}`},
+	}
+	for _, tc := range []struct {
+		provider string
+		switched bool
+		index    int
+	}{
+		{"vertex", false, 0}, {"claude", false, 1}, {"vertex", true, -1},
+	} {
+		got := providerReasoning(input, tc.provider, tc.switched)
+		want := 1
+		if tc.index >= 0 {
+			want++
+		}
+		if len(got) != want || got[len(got)-1].Kind != "function_call" {
+			t.Fatal(got)
+		}
+		if tc.index >= 0 && string(got[0].Raw) != string(input[tc.index].Raw) {
+			t.Fatal("wrong provider's reasoning", got)
+		}
+	}
+	if len(input) != 3 || reasoningOwner(input[0].Raw) != "vertex" {
+		t.Fatal("reasoning input mutated")
+	}
+}
+
+func checkGeminiRun(t *testing.T) {
+	projectHome(t)
+	project, s := projectStore(t)
+	clock := &usageWireClock{at: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
+	clock.end, _ = contractDeadline(t)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/token" {
+			fmt.Fprint(w, `{"access_token":"run-token","expires_in":3600}`)
+			return
+		}
+		n := int(calls.Add(1))
+		if n > 3 {
+			t.Error("unexpected extra Gemini turn")
+			http.Error(w, "fixture exhausted", 400)
+			return
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		if r.Header.Get("Authorization") != "Bearer run-token" {
+			t.Error("wrong run bearer")
+		}
+		for prior := 1; prior < n; prior++ {
+			if !strings.Contains(string(raw), fmt.Sprintf(`"thoughtSignature":"run-signature-%d"`, prior)) {
+				t.Error("lost thought signature", prior)
+			}
+		}
+		if strings.Count(string(raw), `"functionResponse"`) != n-1 {
+			t.Error("missing tool response", string(raw))
+		}
+		name, args := "list_dir", `{"path":"."}`
+		if n == 3 {
+			name, args = "reply", `{"text":"answer"}`
+		}
+		fmt.Fprintf(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":%q,\"args\":%s},\"thoughtSignature\":\"run-signature-%d\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":100,\"candidatesTokenCount\":5,\"thoughtsTokenCount\":2,\"cachedContentTokenCount\":10}}\n\n", name, args, n)
+	}))
+	defer server.Close()
+	p := newFileProviderAt(t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)), clock.Now)
+	p.wake = "invalid-test-address"
+	path := filepath.Join(p.dir, "vertex-auth.json")
+	writeTestFile(t, path, `{"provider":"vertex","service_account":`+consoleServiceJSON(t)+`}`)
+	auth, err := codex.LoadAuth(path)
+	designOK(t, err)
+	opts := providerOptions("vertex", auth)
+	opts.URL, opts.TokenURL, opts.Now = server.URL+"/model", server.URL+"/token", clock.Now
+	p.files["vertex"] = &providerFile{path: path, checked: clock.Now(), auth: auth, current: codex.NewClient(auth, opts)}
+	usageWireRun(t, contractContext(t), s, project, p, clock, usageWireCase{provider: "vertex"})
+	if calls.Load() != 3 {
+		t.Fatal("Gemini did not finish two tool round trips", calls.Load())
+	}
 }
 
 func assertSecretsSettings(t *testing.T) {

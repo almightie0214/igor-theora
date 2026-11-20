@@ -44,6 +44,18 @@ export const quotas: QuotaRow[] = [
   { provider: 'coral', key: 'coral', tracked: true, credits: '$166.89', credit_state: 'usable', observed_at: '2026-01-01T00:00:00Z' },
 ];
 
+export const agyProvider: ProviderInfo = { id: 'agy', name: 'Antigravity CLI', cli: true, command: 'agy', connected: true, accounts: true, adding: false };
+export const agyAccounts: AccountRow[] = [
+  { provider: 'agy', key: 'agy', rank: 1, name: 'first@example.test', connected: true, tracked: true, active: true },
+  { provider: 'agy', key: 'agy-2', rank: 2, name: 'second@example.test', connected: true, tracked: true, active: false, state: 'active' },
+];
+export const agyQuotas: QuotaRow[] = agyAccounts.map((account, index) => ({
+  provider: 'agy', key: account.key, tracked: true, observed_at: `2026-01-0${index + 1}T00:00:00Z`,
+  windows: ['1주 · Gemini', '5h · Gemini', '1주 · Claude/GPT', '5h · Claude/GPT'].map((label, window) => ({
+    label: `raw-${window}`, label_text: label, used_percent: 10 * (window + 1 + index), resets_at: '2099-02-01T00:00:00Z',
+  })),
+}));
+
 export type FixtureData = AccountsData & { readonly revision: string };
 
 export function initial(): FixtureData {
@@ -88,7 +100,8 @@ export async function fixture(data = initial()) {
   return { controller, state, calls, started, posts: () => calls.filter(call => call.method === 'POST') };
 }
 
-export async function mount(data = initial(), prepare?: (value: Awaited<ReturnType<typeof fixture>>) => void, navigation = false) {
+export async function mount(data = initial(), prepare?: (value: Awaited<ReturnType<typeof fixture>>) => void, navigation = false,
+  providers: readonly ProviderInfo[] = providerRows) {
   applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const f = await fixture(data);
   prepare?.(f);
@@ -97,7 +110,7 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
     f.state.data = { ...initialSettings(), ...data, accounts: data.accounts };
   }
   const store = new ConsoleStore(f.controller.api), seed = base('A');
-  seed.sources[0].snapshot = { ...seed.sources[0].snapshot, providers: providerRows };
+  seed.sources[0].snapshot = { ...seed.sources[0].snapshot, providers };
   store.base(seed); store.setVisible(true);
   function Host() {
     const snapshot = useSyncExternalStore(f.controller.subscribe, f.controller.getSnapshot, f.controller.getSnapshot);
