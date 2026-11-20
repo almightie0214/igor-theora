@@ -1,8 +1,11 @@
-import { act, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Document as DOMDocument } from 'happy-dom';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../../app/language';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../../data';
 import { Requests } from '../../../data/test-helpers';
+import { PanelLayout } from '../../../shell/PanelLayout';
 import { ExecutionProvider, useExecution } from '../../detail/ExecutionControls';
 import type { ExecutionControl, Task } from '../../detail/types';
 import type { Project } from '../model';
@@ -11,8 +14,14 @@ import {
   removePriorityOrder, reorderPriorityOrder, togglePriorityOrder, usePriorities,
 } from './Priorities';
 import type { PriorityGoal, PriorityRef, PriorityState } from './Priorities';
+import { priorityPanelDetail } from './PriorityPanel';
+import { removalFocusDestination } from './menu-handoff';
+import { canStartPriorityDrag, priorityDragType, reorderedPriorityIds } from './priority-input';
 
 const defaultLanguage = { langCode, languages, t };
+const documentConstructor = window.Document;
+beforeAll(() => Object.defineProperty(window, 'Document', { configurable: true, value: DOMDocument }));
+afterAll(() => Object.defineProperty(window, 'Document', { configurable: true, value: documentConstructor }));
 const projects: readonly Project[] = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
 const control = (generation = 10, available = true): ExecutionControl => ({ available, generation, auto_start: false });
 const accepted = (project: string, generation: number, extra: Record<string, unknown> = {}) =>
@@ -456,4 +465,181 @@ it('delegates writes through ExecutionController queue so priority follows an in
   expect(h.state.groupOf('A')).toMatchObject({ busy: true, unconfirmed: true });
   act(() => h.store.rows({ source: 'A', execution: control(12), goals: [goal('b', { priority: 1 }), goal('c', { priority: 2 }), goal('z', { priority: 3 })] }));
   expect(h.state.groupOf('A')).toMatchObject({ busy: false, unconfirmed: false });
+});
+
+const panelProjects: readonly Project[] = [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'BE' }];
+const groupNode = (project: string) => document.querySelector<HTMLElement>(`[data-priority-project="${project}"]`)!;
+const rowNode = (project: string, id: string) => groupNode(project).querySelector<HTMLElement>(`[data-priority-item="${id}"]`)!;
+const rowOrder = (project: string) => [...groupNode(project).querySelectorAll<HTMLElement>('[data-priority-item]')].map(n => n.dataset.priorityItem);
+const waitFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+function panelHarness(options: { scope?: string } = {}) {
+  const requests = new Requests();
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  store.setVisible(true);
+  store.base({
+    sources: [
+      { project: 'A', current: true, after: 1, snapshot: {
+        project: { id: 'A', name: 'Alpha', prefix: 'AL' }, execution: control(10),
+        goals: [goal('b', { seq: 2, priority: 2 }), goal('c', { seq: 3, priority: 3 })],
+      } },
+      { project: 'B', after: 1, snapshot: {
+        project: { id: 'B', name: 'Beta', prefix: 'BE' }, execution: control(20),
+        goals: [goal('b', { project: 'B', seq: 1, priority: 2 }), goal('c', { project: 'B', seq: 2, priority: 1 })],
+      } },
+    ],
+  });
+  const tree = (scope = options.scope ?? '') => (
+    <ConsoleDataProvider store={store}><ExecutionProvider>
+      <PanelLayout memoryKey="board" onClose={() => {}} detail={priorityPanelDetail(panelProjects, scope)}>
+        <div>Board list</div>
+      </PanelLayout>
+    </ExecutionProvider></ConsoleDataProvider>
+  );
+  const view = render(tree());
+  return { requests, store, ...view, swap: (scope: string) => view.rerender(tree(scope)) };
+}
+
+it('enforces drag-start eligibility, pure reorder transitions, per-project drag types and removal focus destinations', () => {
+  expect(priorityDragType('A')).toMatch(/^[a-z0-9/+-]+$/);
+  expect(priorityDragType('A')).not.toBe(priorityDragType('a'));
+  const host = document.createElement('div');
+  host.innerHTML = '<div class="row"><span class="label">AL-2</span><button data-priority-handle><svg><circle /></svg></button><button class="other">x</button><a href="#">g</a><input /></div>';
+  for (const [sel, pointerType, button, disabled, expected] of [
+    ['.label', 'mouse', 0, false, true], ['.label', 'pen', 0, false, true], ['.label', 'mouse', 2, false, false],
+    ['.label', 'touch', 0, false, false], ['[data-priority-handle]', 'mouse', 0, false, true],
+    ['[data-priority-handle] circle', 'pen', 0, false, true], ['[data-priority-handle] circle', 'touch', 0, false, true],
+    ['.other', 'mouse', 0, false, false], ['a', 'mouse', 0, false, false], ['input', 'mouse', 0, false, false],
+    ['.label', 'mouse', 0, true, false], ['[data-priority-handle]', 'touch', 0, true, false],
+  ] as const) expect(canStartPriorityDrag({ target: host.querySelector(sel), pointerType, button, disabled })).toBe(expected);
+  expect(reorderedPriorityIds(['b', 'c', 'd'], new Set(['d']), 'b', 'before')).toEqual(['d', 'b', 'c']);
+  expect(reorderedPriorityIds(['b', 'c', 'd'], new Set(['b']), 'd', 'after')).toEqual(['c', 'd', 'b']);
+  expect(reorderedPriorityIds(['b', 'c'], new Set(['b']), 'c', 'before')).toBeNull();
+  expect(reorderedPriorityIds(['b', 'c'], new Set(['b']), 'b', 'after')).toBeNull();
+  expect(reorderedPriorityIds(['b', 'c'], new Set(['b']), 'c', 'on')).toBeNull();
+  expect(removalFocusDestination('A', [{ id: 'b' }, { id: 'c' }, { id: 'd' }], 'b')).toEqual({ kind: 'row', project: 'A', goalId: 'c' });
+  expect(removalFocusDestination('A', [{ id: 'b' }, { id: 'c' }], 'c')).toEqual({ kind: 'row', project: 'A', goalId: 'b' });
+  expect(removalFocusDestination('A', [{ id: 'b' }], 'b')).toEqual({ kind: 'title' });
+});
+
+it('renders inside PanelLayout, preserves row DOM identity and focus across SSE, and shows empty/unavailable states', () => {
+  const h = panelHarness();
+  expect(screen.getByRole('heading', { name: '우선순위' })).toBeTruthy();
+  expect(rowOrder('A')).toEqual(['b', 'c']); expect(rowOrder('B')).toEqual(['c', 'b']);
+  expect(within(rowNode('A', 'b')).getByText('AL-2 | Goal b')).toBeTruthy();
+  const rowB = rowNode('A', 'b'), removeB = within(rowB).getByRole('button', { name: /AL-2 \| Goal b · 우선순위에서 빼기/ });
+  act(() => rowB.focus());
+  act(() => h.store.rows({ source: 'A', goals: [goal('b', { seq: 2, title: 'Renamed b', priority: 2 })] }));
+  expect(rowNode('A', 'b')).toBe(rowB); expect(document.activeElement).toBe(rowB);
+  expect(within(rowB).getByText('AL-2 | Renamed b')).toBeTruthy();
+  act(() => removeB.focus());
+  act(() => h.store.rows({ source: 'A', goals: [goal('c', { seq: 3, title: 'Renamed c', priority: 3 })] }));
+  expect(document.activeElement).toBe(removeB);
+  act(() => h.store.rows({ source: 'A', execution: control(10, false) }));
+  expect(within(groupNode('A')).getByText('실행 제어 불가')).toBeTruthy();
+  expect(rowNode('A', 'b').getAttribute('draggable')).not.toBe('true'); expect(removeB.hasAttribute('disabled')).toBe(true);
+  fireEvent.keyDown(rowNode('A', 'c'), { key: 'ArrowUp', altKey: true }); expect(h.requests.calls).toHaveLength(0);
+  act(() => {
+    h.store.rows({ source: 'A', goals: [goal('b', { priority: 0 }), goal('c', { priority: 0 })] });
+    h.store.rows({ source: 'B', goals: [goal('b', { project: 'B', priority: 0 }), goal('c', { project: 'B', priority: 0 })] });
+  });
+  expect(screen.getByText(/넣은 Goal이 없습니다/)).toBeTruthy();
+  h.swap('A');
+  expect(within(groupNode('A')).getByText(/넣은 Goal이 없습니다/)).toBeTruthy();
+});
+
+it('gates dragStart by pointer/control, supports React Aria keyboard drag with Escape cancel and project boundary', async () => {
+  const h = panelHarness(), user = userEvent.setup();
+  const rowC = rowNode('A', 'c'), labelC = rowC.querySelector('.priority-label')!, handleC = rowC.querySelector<HTMLElement>('[data-priority-handle]')!;
+  const removeC = within(rowC).getByRole('button', { name: /우선순위에서 빼기/ });
+  const gateCheck = (target: Element, pointerType: string) => {
+    fireEvent.pointerDown(target, { pointerType, button: 0 });
+    const event = Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), {
+      dataTransfer: { clearData() {}, items: { add() {} }, setDragImage() {}, effectAllowed: 'all' },
+    });
+    target.dispatchEvent(event); fireEvent.pointerCancel(target, { pointerType });
+    return event.defaultPrevented;
+  };
+  expect([gateCheck(labelC, 'mouse'), gateCheck(handleC.querySelector('svg')!, 'pen'), gateCheck(handleC, 'touch')]).toEqual([false, false, false]);
+  expect([gateCheck(labelC, 'touch'), gateCheck(removeC, 'mouse')]).toEqual([true, true]);
+  expect(h.requests.calls).toHaveLength(0);
+  // React Aria keyboard drag on slot="drag" handle: Escape cancels without writing.
+  await act(async () => handleC.focus()); await user.keyboard('{Enter}'); await act(waitFrame);
+  expect(groupNode('B').querySelector('[data-drop-target]')).toBeNull();
+  await user.keyboard('{Escape}'); expect(h.requests.calls).toHaveLength(0); expect(rowOrder('A')).toEqual(['b', 'c']);
+  // Dropping at the initial position is a no-op, not a save.
+  await act(async () => handleC.focus()); await user.keyboard('{Enter}'); await act(waitFrame);
+  await user.keyboard('{Enter}'); expect(h.requests.calls).toHaveLength(0);
+  // Keyboard drag up and drop reorders project A once; project B is untouched.
+  await act(async () => handleC.focus()); await user.keyboard('{Enter}'); await act(waitFrame);
+  await user.keyboard('{ArrowUp}{ArrowUp}{Enter}');
+  await waitFor(() => expect(h.requests.calls).toHaveLength(1));
+  expect(h.requests.calls[0].path).toBe('/execution/priority?project=A');
+  expect(body(h.requests, 0)).toEqual({ project: 'A', goals: ['c', 'b'], expected_generation: 10 });
+  expect(rowOrder('A')).toEqual(['c', 'b']); expect(rowOrder('B')).toEqual(['c', 'b']);
+  await act(async () => { h.requests.calls[0].reply(accepted('A', 11)); });
+});
+
+it('handles Alt+Arrow boundaries, busy locks, independent project edits, and conflict rollback alerts', async () => {
+  const h = panelHarness();
+  act(() => rowNode('A', 'b').focus());
+  fireEvent.keyDown(rowNode('A', 'b'), { key: 'ArrowUp', altKey: true });
+  fireEvent.keyDown(rowNode('A', 'c'), { key: 'ArrowDown', altKey: true });
+  expect(h.requests.calls).toHaveLength(0);
+  const handleC = rowNode('A', 'c').querySelector<HTMLElement>('[data-priority-handle]')!;
+  act(() => handleC.focus()); fireEvent.keyDown(handleC, { key: 'ArrowUp', altKey: true });
+  await waitFor(() => expect(h.requests.calls).toHaveLength(1));
+  expect(body(h.requests, 0)).toEqual({ project: 'A', goals: ['c', 'b'], expected_generation: 10 });
+  expect(groupNode('A').getAttribute('aria-busy')).toBe('true'); expect(within(groupNode('A')).getByText('저장 중…')).toBeTruthy();
+  expect(document.activeElement).toBe(rowNode('A', 'c'));
+  fireEvent.keyDown(rowNode('A', 'c'), { key: 'ArrowDown', altKey: true }); expect(h.requests.calls).toHaveLength(1);
+  fireEvent.keyDown(rowNode('B', 'b'), { key: 'ArrowUp', altKey: true });
+  await waitFor(() => expect(h.requests.calls).toHaveLength(2));
+  expect(body(h.requests, 1)).toEqual({ project: 'B', goals: ['b', 'c'], expected_generation: 20 });
+  await act(async () => {
+    h.requests.calls[0].reply({ project: 'A', accepted: false, generation: 10, error: 'conflict saved' }, 409);
+    h.requests.calls[1].reply(accepted('B', 21));
+  });
+  expect(within(groupNode('A')).getByRole('alert').textContent).toContain('conflict saved');
+  expect(rowOrder('A')).toEqual(['b', 'c']);
+});
+
+it('supports row menu move/remove with post-close focus handoff and direct removal to survivor then panel title', async () => {
+  const h = panelHarness(), user = userEvent.setup();
+  const triggerB = within(rowNode('A', 'b')).getByRole('button', { name: /행 동작 더 보기/ });
+  await user.click(triggerB);
+  const menu = screen.getByRole('menu');
+  const down = screen.getByRole('menuitem', { name: '아래로' });
+  act(() => down.focus());
+  act(() => h.store.rows({ source: 'A', goals: [goal('b', { seq: 2, title: 'Updated b', priority: 2 })] }));
+  expect(screen.getByRole('menu')).toBe(menu);
+  expect(document.activeElement).toBe(down);
+  expect(within(rowNode('A', 'b')).getByRole('button', { name: /행 동작 더 보기/ })).toBe(triggerB);
+  expect(screen.getByRole('menuitem', { name: '위로' }).getAttribute('aria-disabled')).toBe('true');
+  await user.tab(); await user.keyboard('{End}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '우선순위에서 빼기' }));
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: '아래로' }));
+  await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  await act(waitFrame); expect(document.activeElement).toBe(triggerB); expect(h.requests.calls).toHaveLength(0);
+  await user.click(triggerB); await user.click(screen.getByRole('menuitem', { name: '아래로' }));
+  await waitFor(() => expect(h.requests.calls).toHaveLength(1));
+  expect(body(h.requests, 0)).toEqual({ project: 'A', goals: ['c', 'b'], expected_generation: 10 });
+  await act(waitFrame); expect(document.activeElement).toBe(rowNode('A', 'b'));
+  await act(async () => { h.requests.calls[0].reply(accepted('A', 11)); });
+  act(() => h.store.rows({ source: 'A', execution: control(11), goals: [goal('c', { seq: 3, priority: 1 }), goal('b', { seq: 2, priority: 2 })] }));
+  await user.click(within(rowNode('A', 'c')).getByRole('button', { name: /행 동작 더 보기/ }));
+  await user.click(screen.getByRole('menuitem', { name: '우선순위에서 빼기' }));
+  await waitFor(() => expect(h.requests.calls).toHaveLength(2));
+  expect(body(h.requests, 1)).toEqual({ project: 'A', goals: ['b'], expected_generation: 11 });
+  await act(waitFrame); expect(document.activeElement).toBe(rowNode('A', 'b'));
+  await act(async () => { h.requests.calls[1].reply(accepted('A', 12)); });
+  act(() => h.store.rows({ source: 'A', execution: control(12), goals: [goal('b', { seq: 2, priority: 1 }), goal('c', { seq: 3, priority: 0 })] }));
+  await user.click(within(rowNode('A', 'b')).getByRole('button', { name: /우선순위에서 빼기/ }));
+  await waitFor(() => expect(h.requests.calls).toHaveLength(3));
+  expect(body(h.requests, 2)).toEqual({ project: 'A', goals: [], expected_generation: 12 });
+  await act(waitFrame); expect(document.activeElement).toBe(screen.getByRole('heading', { name: '우선순위' }));
+  await act(async () => { h.requests.calls[2].reply(accepted('A', 13)); });
+  act(() => h.store.rows({ source: 'A', execution: control(13), goals: [goal('b', { seq: 2, priority: 0 }), goal('c', { seq: 3, priority: 0 })] }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: '우선순위' }));
 });
