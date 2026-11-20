@@ -438,10 +438,11 @@ func (g processGroup) close() error { return errors.Join(g.terminate(), g.releas
 
 // Background owns a process tree until Stop, even if its launcher exits first.
 type Background struct {
-	done    chan struct{}
-	group   processGroup
-	mu      sync.Mutex
-	stopped bool
+	done     chan struct{}
+	group    processGroup
+	mu       sync.Mutex
+	stopped  bool
+	exitCode int
 }
 
 // Start launches a hidden process with the same environment allowlist as gate commands.
@@ -491,10 +492,13 @@ func startBackground(ctx context.Context, cmd *exec.Cmd) (*Background, error) {
 	if err != nil {
 		return nil, fmt.Errorf("execute %q: %w", cmd.Args[0], err)
 	}
-	b := &Background{done: make(chan struct{}), group: group}
+	b := &Background{done: make(chan struct{}), group: group, exitCode: -1}
 	go func() {
-		// Exit status is not a cleanup error; callers use Done and the captured output.
-		_ = cmd.Wait()
+		err := cmd.Wait()
+		var exit *exec.ExitError
+		if err == nil || errors.As(err, &exit) {
+			b.exitCode = cmd.ProcessState.ExitCode()
+		}
 		close(b.done)
 	}()
 	return b, nil
@@ -502,6 +506,9 @@ func startBackground(ctx context.Context, cmd *exec.Cmd) (*Background, error) {
 
 // Done closes after launcher collection and executor-owned output draining; StartPipe stdout is caller-owned.
 func (b *Background) Done() <-chan struct{} { return b.done }
+
+// ExitCode is valid after Done closes; execution failure or signal termination is -1.
+func (b *Background) ExitCode() int { return b.exitCode }
 
 // Stop terminates the tree, joins its launcher, then releases the group handle.
 // Only termination and release errors are returned; later calls do nothing.
