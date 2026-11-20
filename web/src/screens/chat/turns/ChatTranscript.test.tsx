@@ -2,7 +2,6 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
-import { ToastProvider } from '../../../parts/surfaces';
 import { buildDraftFile } from '../../chat-files/files';
 import { mediaDoubles } from '../../chat-files/test-helpers';
 import { readFixture } from '../../workspace/test-harness';
@@ -39,7 +38,7 @@ function renderTranscript(props: Partial<ChatTranscriptProps> & { turns: readonl
     const nextTurns = overrides.turns ?? turns;
     const nextItems = overrides.items ?? (overrides.turns ? timeline(nextTurns, []) : initialItems ?? timeline(nextTurns, []));
     return (
-      <ToastProvider>
+      <>
         <ChatTranscript
           items={nextItems}
           turns={nextTurns}
@@ -49,7 +48,7 @@ function renderTranscript(props: Partial<ChatTranscriptProps> & { turns: readonl
           {...rest}
           {...overrides}
         />
-      </ToastProvider>
+      </>
     );
   };
   const view = render(make(), { wrapper: f.Wrapper });
@@ -448,12 +447,12 @@ it('interleaves Task news with turns in chronological order and keeps §5.18 ans
   const news = [{ key: 'n1', at: '2026-10-17T01:05:00Z', text: 'T-1 · 완료', href: '/task/g/t?source=A' }];
   const items = timeline(turns, news);
   render(
-    <ToastProvider>
+    <>
       <ChatStreamContext value={create}>
         <ChatTranscript items={items} turns={turns} chat={{ id: 7, project: 'A', title: 'Room', pending_choice: 60 }}
           project="A" active live={60} />
       </ChatStreamContext>
-    </ToastProvider>,
+    </>,
     { wrapper: f.Wrapper },
   );
   act(() => sources[0].emit('snapshot', 1, { chat: 7, turn: 60, run: 600, items: [streamEvent(1, 'end', '임시 응답')] }));

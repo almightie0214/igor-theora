@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
-import { ToastProvider } from '../../parts/surfaces';
 import { WorkspaceScreen } from '../workspace/WorkspaceScreen';
 import { screenFixture } from '../workspace/screen-fixture';
 import { readFixture } from '../workspace/test-harness';
@@ -14,7 +13,7 @@ function workspaceFixture() {
   const turn = { id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
   f.details.B.turns = [turn]; f.details.A.turns = [turn];
   const create = (path: string) => { const stream = new ChatTestStream(path); streams.push(stream); return stream; };
-  f.mount(<ToastProvider><ChatStreamContext value={create}><WorkspaceScreen /></ChatStreamContext></ToastProvider>);
+  f.mount(<><ChatStreamContext value={create}><WorkspaceScreen /></ChatStreamContext></>);
   return { ...f, streams };
 }
 it('uses the existing workspace route/detail owner and closes/reconnects on tab, document and same-id source changes', async () => {

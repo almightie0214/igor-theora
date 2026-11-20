@@ -1,6 +1,6 @@
-import { expect, test } from './test';
+import { expect, settingsTest } from './test';
 
-test('chat settings are discoverable, keep edits through navigation and save the profile through the fixture API', async ({ page }) => {
+settingsTest('chat settings are discoverable, keep edits through navigation and save the profile through the fixture API', async ({ page }) => {
   await page.goto('/settings/chat');
   const name = page.getByRole('textbox', { name: '이름', exact: true });
   await expect(name).toBeVisible(); await name.fill('나래');

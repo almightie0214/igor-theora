@@ -1,4 +1,4 @@
-import { expect, test } from './test';
+import { expect, test, settingsTest } from './test';
 
 test.describe('touch settings input', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
@@ -32,7 +32,7 @@ test.describe('touch settings input', () => {
   });
 });
 
-test('settings execution validates and autosaves through the fixture API', async ({ page }) => {
+settingsTest('settings execution validates and autosaves through the fixture API', async ({ page }) => {
   await page.goto('/settings/execution');
   const parallel = page.getByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   await expect(parallel).toBeVisible();
