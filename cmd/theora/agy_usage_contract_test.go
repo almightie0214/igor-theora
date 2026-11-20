@@ -33,6 +33,7 @@ func TestAgyUsage(t *testing.T) {
 	t.Run("api", checkAgyUsageAPI)
 	t.Run("refreshFailure", checkAgyRefreshFailure)
 	t.Run("refreshStateRead", checkAgyRefreshStateRead)
+	t.Run("refreshStateWrite", checkAgyRefreshStateWrite)
 	t.Run("readLanguage", checkAgyReadLanguage)
 	for _, config := range []string{"model", "effort"} {
 		t.Run("unsupported/"+config, func(t *testing.T) { checkAgyUsageUnsupported(t, config) })
@@ -216,6 +217,39 @@ func checkAgyRefreshStateRead(t *testing.T) {
 			designOK(t, json.Unmarshal(response.Body.Bytes(), &body))
 			if response.Code != 200 || body["agy_refresh_error"] != "" {
 				t.Fatal("read recovery did not clear observation error", response.Body)
+			}
+		})
+	}
+}
+
+func checkAgyRefreshStateWrite(t *testing.T) {
+	for _, recovery := range []bool{false, true} {
+		t.Run(fmt.Sprint(recovery), func(t *testing.T) {
+			f := newAgyUsageFixture(t)
+			_, _, _, h := writeConsole(t)
+			seedAgy(t, f.f, "a", "b")
+			f.refresh(t)
+			designOK(t, f.p.saveAccountState())
+			f.f.cred = agyCredential("b", "external-b")
+			f.mode = "exit1"
+			if recovery {
+				f.refresh(t)
+				f.mode = ""
+			}
+			before := designRead(t, h, "/api/settings")["agy_refresh_error"]
+			// Fail only the writer: the console must still read the prior publication.
+			path := f.p.statePath
+			failed := filepath.Join(t.TempDir(), "state-directory")
+			designOK(t, os.Mkdir(failed, 0700))
+			f.p.statePath = failed
+			f.refresh(t)
+			f.p.statePath = path
+			compareEqual(t, designRead(t, h, "/api/settings")["agy_refresh_error"], before)
+			// No restart or unrelated account write may rescue this publication.
+			f.refresh(t)
+			after := designRead(t, h, "/api/settings")["agy_refresh_error"]
+			if after == before || (recovery && after != "") || (!recovery && after != errAgyStatusUnavailable.Error()) {
+				t.Fatal("identical refresh did not retry the failed publication", before, after)
 			}
 		})
 	}

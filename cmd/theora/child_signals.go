@@ -233,10 +233,15 @@ func (p *fileProvider) refreshAgyQuota(ctx context.Context) {
 		message, _ = codex.Redact(err.Error()).(string)
 	}
 	p.mu.Lock()
-	changed := p.state.AgyRefreshError != message
-	p.state.AgyRefreshError = message
+	previous := p.state.AgyRefreshError
+	changed := previous != message
 	if changed {
-		p.saveAccountState()
+		p.state.AgyRefreshError = message
+		if p.saveAccountState() != nil {
+			// Only a published result may suppress the next identical refresh.
+			p.state.AgyRefreshError = previous
+			changed = false
+		}
 	}
 	p.mu.Unlock()
 	if changed {

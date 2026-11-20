@@ -127,7 +127,7 @@ func pruneCLICooldowns(cooldowns map[string]cliCooldown, now time.Time) {
 }
 
 // Caller holds the provider mutex. A failed write cannot change a model result.
-func (p *fileProvider) saveAccountState() {
+func (p *fileProvider) saveAccountState() error {
 	now := p.now()
 	pruneCLICooldowns(p.state.CLICooldowns, now)
 	cutoff := now.Add(-7 * 24 * time.Hour)
@@ -136,9 +136,11 @@ func (p *fileProvider) saveAccountState() {
 			delete(p.state.CacheKeys, key)
 		}
 	}
-	if err := writeAccountState(p.statePath, p.state); err != nil {
+	err := writeAccountState(p.statePath, p.state)
+	if err != nil {
 		p.logger.Warn("write accounts state", "error", err)
 	}
+	return err
 }
 
 func writeAccountState(path string, state accountsState) error {
