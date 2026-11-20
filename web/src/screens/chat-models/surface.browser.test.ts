@@ -7,13 +7,79 @@ import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { chromium } from 'playwright-core';
-import type { Browser, BrowserContext, Page } from 'playwright-core';
+import type { Browser, BrowserContext, BrowserServer, Page } from 'playwright-core';
 import { chromiumExecutable } from '../../../e2e/chromium';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifacts = resolve(root, 'test-results/chat-models');
-let server: ViteDevServer, browser: Browser, context: BrowserContext, page: Page;
+// Playwright's browser.close() waits 30s before force-killing a stalled browser process tree.
+// Escalate to BrowserServer.kill() after a shorter grace period while still awaiting full cleanup
+// and allowing Windows taskkill/profile teardown headroom under heavy parallel test load.
+const browserGraceCloseMs = 5_000;
+const browserCloseTimeoutMs = 45_000;
+let server: ViteDevServer | undefined;
+let browserServer: BrowserServer | undefined;
+let browser: Browser | undefined;
+let context: BrowserContext | undefined;
+let page: Page | undefined;
+let tracing = false;
 let origin = '', consoleMessages: string[] = [];
+
+function requirePage(): Page {
+  if (!page) throw new Error('Browser page is not initialized');
+  return page;
+}
+
+async function runCleanup(steps: Array<() => Promise<void>>) {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try { await step(); } catch (error) { errors.push(error); }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'Browser test cleanup failed');
+}
+
+async function closeBrowserServer(target: BrowserServer) {
+  let escalated = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const closing = target.close();
+  const settled = closing.catch(() => undefined);
+  try {
+    await Promise.race([
+      settled,
+      new Promise<void>(resolve => {
+        timer = setTimeout(() => { escalated = true; resolve(); }, browserGraceCloseMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  await runCleanup([
+    ...(escalated ? [async () => { await target.kill(); }] : []),
+    async () => { await closing; },
+  ]);
+}
+
+async function closeSuite() {
+  const currentContext = context;
+  const currentServer = server;
+  const currentBrowser = browser;
+  const currentBrowserServer = browserServer;
+  const wasTracing = tracing;
+  context = undefined;
+  page = undefined;
+  tracing = false;
+  server = undefined;
+  browser = undefined;
+  browserServer = undefined;
+  const steps: Array<() => Promise<void>> = [];
+  if (currentContext && wasTracing) steps.push(async () => { await currentContext.tracing.stop({}); });
+  if (currentContext) steps.push(async () => { await currentContext.close(); });
+  if (currentServer) steps.push(async () => { await currentServer.close(); });
+  if (currentBrowser) steps.push(async () => { await currentBrowser.close(); });
+  if (currentBrowserServer) steps.push(async () => { await closeBrowserServer(currentBrowserServer); });
+  await runCleanup(steps);
+}
 
 // Real rendered controls and overflowing content. Only media and server data are
 // injected; native layout, top layer, focus, scroll anchoring and Aria are not replaced.
@@ -63,28 +129,47 @@ const style = `body{margin:0;background:var(--bg);color:var(--text);font:13px sy
 textarea{flex:1;min-width:0}.shell-bottom-nav{height:56px;flex:none}`;
 
 beforeAll(async () => {
-  server = await createServer({ root, configFile: false, cacheDir: resolve(root, 'test-results/model-vite'),
-    server: { host: '127.0.0.1', port: 0 }, plugins: [react(), {
-      name: 'model-continuity-fixture',
-      resolveId: id => id === '/model-entry.tsx' ? id : undefined,
-      load: id => id === '/model-entry.tsx' ? entry : undefined,
-      configureServer(vite) {
-        vite.middlewares.use('/favicon.ico', (_req, res) => { res.statusCode = 204; res.end(); });
-        vite.middlewares.use('/model-fixture', async (_req, res) => {
-          res.setHeader('Content-Type', 'text/html');
-          res.end(await vite.transformIndexHtml('/model-fixture', `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style></head>
+  try {
+    server = await createServer({
+      root,
+      configFile: false,
+      cacheDir: resolve(root, 'test-results/model-vite'),
+      server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
+      optimizeDeps: { entries: ['src/screens/chat-models/index.ts'], include: ['react-dom/client'] },
+      plugins: [react(), {
+        name: 'model-continuity-fixture',
+        resolveId: id => id === '/model-entry.tsx' ? id : undefined,
+        load: id => id === '/model-entry.tsx' ? entry : undefined,
+        configureServer(vite) {
+          vite.middlewares.use('/favicon.ico', (_req, res) => { res.statusCode = 204; res.end(); });
+          vite.middlewares.use('/model-fixture', async (_req, res) => {
+            res.setHeader('Content-Type', 'text/html');
+            res.end(await vite.transformIndexHtml('/model-fixture', `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style></head>
             <body><div id="root"></div><script type="module" src="/model-entry.tsx"></script></body></html>`));
-        });
-      },
-    }] });
-  await server.listen();
-  origin = server.resolvedUrls!.local[0];
-  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true });
+          });
+        },
+      }],
+    });
+    await server.listen();
+    origin = server.resolvedUrls!.local[0];
+    browserServer = await chromium.launchServer({ executablePath: chromiumExecutable(), headless: true, host: '127.0.0.1' });
+    browser = await chromium.connect(browserServer.wsEndpoint());
+  } catch (error) {
+    try { await closeSuite(); } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Browser suite setup and cleanup failed');
+    }
+    throw error;
+  }
 }, 30000);
 beforeEach(async () => {
+  if (!browser) throw new Error('Browser was not launched');
   consoleMessages = [];
+  context = undefined;
+  page = undefined;
+  tracing = false;
   context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
   await context.tracing.start({ screenshots: true, snapshots: true });
+  tracing = true;
   page = await context.newPage();
   page.on('console', message => consoleMessages.push(`${message.type()}: ${message.text()}`));
   page.on('pageerror', error => consoleMessages.push(`pageerror: ${error.message}`));
@@ -96,18 +181,28 @@ beforeEach(async () => {
 afterEach(async test => {
   const failed = test.task.result?.state === 'fail';
   const name = test.task.id.replace(/[^a-z0-9-]/gi, '-');
+  const currentContext = context;
+  const currentPage = page;
+  const wasTracing = tracing;
+  context = undefined;
+  page = undefined;
+  tracing = false;
+  const steps: Array<() => Promise<void>> = [];
   if (failed) {
-    await mkdir(artifacts, { recursive: true });
-    await page.screenshot({ path: resolve(artifacts, `${name}.png`) });
-    await writeFile(resolve(artifacts, `${name}.log`), consoleMessages.join('\n'));
+    steps.push(async () => { await mkdir(artifacts, { recursive: true }); });
+    if (currentPage) steps.push(async () => { await currentPage.screenshot({ path: resolve(artifacts, `${name}.png`) }); });
+    steps.push(async () => { await writeFile(resolve(artifacts, `${name}.log`), consoleMessages.join('\n')); });
   }
-  await context?.tracing.stop(failed ? { path: resolve(artifacts, `${name}.zip`) } : {});
-  await context?.close();
+  if (currentContext && wasTracing) {
+    steps.push(async () => { await currentContext.tracing.stop(failed ? { path: resolve(artifacts, `${name}.zip`) } : {}); });
+  }
+  if (currentContext) steps.push(async () => { await currentContext.close(); });
+  await runCleanup(steps);
 });
-afterAll(async () => { await browser?.close(); await server?.close(); });
+afterAll(closeSuite, browserCloseTimeoutMs);
 
 async function docked(value: boolean) {
-  await page.evaluate(touch => {
+  await requirePage().evaluate(touch => {
     (window as unknown as { modelFixture: { mode: (value: boolean) => void } }).modelFixture.mode(touch);
   }, value);
 }
@@ -140,6 +235,7 @@ function readableMode(touch: boolean) {
   return { owner, id: row.getAttribute('aria-label'), offset: row.getBoundingClientRect().top - header.getBoundingClientRect().bottom };
 }
 async function reading(scroll?: number, touch = false) {
+  const page = requirePage();
   const ready = await page.waitForFunction(readableMode, touch, { timeout: 2000 });
   try {
     if (scroll !== undefined) await ready.evaluate((state, top) => {
@@ -159,10 +255,11 @@ async function reading(scroll?: number, touch = false) {
 async function expectNoSideEffects() {
   const errors = consoleMessages.filter(message => message.startsWith('pageerror:') || message.startsWith('error:'));
   expect(errors).toEqual([]);
-  expect(await page.evaluate(() => (window as unknown as { modelFixture: { requests: unknown[] } }).modelFixture.requests.length)).toBe(0);
+  expect(await requirePage().evaluate(() => (window as unknown as { modelFixture: { requests: unknown[] } }).modelFixture.requests.length)).toBe(0);
 }
 
 it.each([1200, 550])('overflow 목록의 정밀 포인터 %s → 터치 → 정밀 포인터 읽기 위치를 양방향 인계한다', async width => {
+  const page = requirePage();
   await page.setViewportSize({ width, height: 900 });
   const before = await reading(600);
   expect(before.id).not.toBe('codex / Beta');
@@ -180,6 +277,7 @@ it.each([1200, 550])('overflow 목록의 정밀 포인터 %s → 터치 → 정�
 });
 
 it.each(['range', 'fast'])('능력 조회 실패가 포커스된 %s를 제거해도 실제 브라우저 포커스를 모델명으로 인계한다', async control => {
+  const page = requirePage();
   const focused = control === 'range' ? page.getByRole('slider') : page.locator('.chat-model-fast');
   await focused.focus();
   await page.evaluate(() => {
