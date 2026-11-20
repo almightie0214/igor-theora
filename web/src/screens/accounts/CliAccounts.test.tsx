@@ -13,13 +13,18 @@ const providers = (adding = false, supported = true) => [
 ];
 const data = () => ({ ...initial(), accounts: agyAccounts });
 
-it.each(['en', 'ja', 'zh-Hans', 'zh-Hant'])('uses the selected %s language for terminal login and rejection guidance', async locale => {
-  const f = await mount({ ...data(), accounts: [{ ...agyAccounts[0], state: 'rejected' }] }, undefined, false, providers());
+function selectLanguage(locale: string) {
   const dir = resolve('..', 'core', 'lang', locale);
   const messages = Object.assign({}, ...readdirSync(dir).filter(file => file.endsWith('.json'))
     .map(file => JSON.parse(readFileSync(resolve(dir, file), 'utf8')))) as Record<string, string>;
   applyLanguage({ langCode: locale, languages: [], t: (id, ...args) => (messages[id] || id)
     .replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
+  return messages;
+}
+
+it.each(['en', 'ja', 'zh-Hans', 'zh-Hant'])('uses the selected %s language for terminal login and rejection guidance', async locale => {
+  const f = await mount({ ...data(), accounts: [{ ...agyAccounts[0], state: 'rejected' }] }, undefined, false, providers());
+  const messages = selectLanguage(locale);
   act(() => f.store.rows({ source: 'A', providers: providers(true) }));
   expect(await screen.findByText(t('터미널에서 {0}를 실행해 로그인한 뒤 로그인 완료를 누르세요.', 'agy'))).toBeTruthy();
   expect(screen.getByRole('button', { name: messages['로그인 완료'] })).toBeTruthy();
@@ -27,6 +32,40 @@ it.each(['en', 'ja', 'zh-Hans', 'zh-Hant'])('uses the selected %s language for t
   expect(screen.getByText(messages['이 로그인이 더는 유효하지 않습니다. 추가로 다시 로그인하세요'])).toBeTruthy();
   // A rejected slot account still identifies the actual slot separately from credential validity.
   expect(screen.getByText(t('사용 중'))).toBeTruthy();
+});
+
+it.each([false, true])('shows a refresh failure without attributing it to account observations (registered=%s) and clears it on success', async registered => {
+  const f = await mount({ ...initial(), accounts: registered ? agyAccounts : [] }, value => {
+    value.state.quotas = registered ? agyQuotas : [];
+  }, true, providers());
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '계정 정보 새로고침' }));
+  const error = 'Cannot query agy usage · Query timed out';
+  f.state.data = { ...f.state.data, agy_refresh_error: error };
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect((await screen.findByRole('alert')).textContent).toContain(error);
+  if (registered) expect(screen.getAllByText('10%').length).toBeGreaterThan(0);
+  else expect(screen.queryByRole('row', { name: /first@example.test/ })).toBeNull();
+  f.state.data = { ...f.state.data, agy_refresh_error: '' };
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});
+
+it('renders server-localized quota errors, account errors and rejection reasons without changing their detail', async () => {
+  const reason = 'This sign-in is no longer valid. Use Add to sign in again.';
+  const quotaError = 'Cannot query agy usage: Query timed out (fixture detail)';
+  const accountError = 'Cannot read or save agy login slot data';
+  const f = await mount({ ...data(), accounts: [{ ...agyAccounts[0], state: 'rejected', reason },
+    { ...agyAccounts[1], error: accountError }] }, value => {
+    value.state.quotas = [{ ...agyQuotas[0], error: quotaError }, agyQuotas[1]];
+  }, false, providers());
+  const user = userEvent.setup();
+  selectLanguage('en');
+  act(() => f.store.rows({ source: 'A', providers: providers(true) }));
+  await user.click(await screen.findByRole('button', { name: t('거부됨') }));
+  expect(screen.getByText(reason, { selector: '[data-user]' })).toBeTruthy();
+  expect(await screen.findByText(quotaError)).toBeTruthy();
+  expect(screen.getByText(accountError)).toBeTruthy();
 });
 
 it('renders two agy accounts with four server-labelled windows, their observation times and only the slot active marker', async () => {

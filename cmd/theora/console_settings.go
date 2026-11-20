@@ -63,6 +63,9 @@ func consoleQuotas(ctx context.Context, project string) ([]consoleRow, error) {
 					q = saved
 				}
 			}
+			if provider == "agy" {
+				q.Error = localizeAgyText(lang.Current(), q.Error)
+			}
 			windows := []consoleQuotaWindow{}
 			for _, window := range q.Windows {
 				windows = append(windows, consoleQuotaWindow{QuotaWindow: window, LabelText: quotaLabelText(window.Label)})
@@ -106,6 +109,10 @@ func consoleSettings(project string) (consoleRow, error) {
 	}
 	digest := sha256.Sum256(shared)
 	accounts := consoleAccounts(project)
+	refreshError, err := consoleAgyRefreshError()
+	if err != nil {
+		return nil, err
+	}
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleSavedModels(cfg.Models)
 	if cfg.Assistant == nil {
@@ -131,7 +138,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "cache": cfg.Cache, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "agy_refresh_error": refreshError, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
 }
 
 type consoleModelItem struct {
@@ -179,7 +186,11 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 			c.mu.Unlock()
 			continue
 		}
-		status[provider] = modelListStatus(c.queryModels(ctx, provider, c.cliModelLookup))
+		err := c.queryModels(ctx, provider, c.cliModelLookup)
+		if provider == "agy" && err != nil {
+			err = localizeAgyError(lang.Current(), err)
+		}
+		status[provider] = modelListStatus(err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

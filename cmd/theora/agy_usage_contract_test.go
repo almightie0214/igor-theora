@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func TestAgyUsage(t *testing.T) {
@@ -29,6 +31,8 @@ func TestAgyUsage(t *testing.T) {
 	}
 	t.Run("inactive", checkAgyUsageInactive)
 	t.Run("api", checkAgyUsageAPI)
+	t.Run("refreshFailure", checkAgyRefreshFailure)
+	t.Run("readLanguage", checkAgyReadLanguage)
 	for _, config := range []string{"model", "effort"} {
 		t.Run("unsupported/"+config, func(t *testing.T) { checkAgyUsageUnsupported(t, config) })
 	}
@@ -126,6 +130,133 @@ func (f *agyUsageFixture) refresh(t *testing.T) {
 		return codex.Quota{}, nil
 	}
 	s.refresh()
+}
+
+func checkAgyRefreshFailure(t *testing.T) {
+	for _, initial := range []bool{true, false} {
+		for _, mode := range []string{"exit1", "timeout", "format", "changed"} {
+			t.Run(fmt.Sprint(initial)+"/"+mode, func(t *testing.T) {
+				f := newAgyUsageFixture(t)
+				_, _, _, h := writeConsole(t)
+				if !initial || mode == "changed" {
+					seedAgy(t, f.f, "a", "b")
+					f.refresh(t)
+				}
+				before := quotaRowsByKey(t, f.p.store)
+				queried := f.p.queried["agy"]
+				slot := agyState(t, f.f)
+				f.mode = mode
+				if mode == "changed" {
+					f.beforeStatus = func() { f.f.cred = agyCredential("b", "external-b") }
+				} else {
+					f.f.cred = agyCredential("b", "external-b")
+				}
+				f.refresh(t)
+				response := consoleGetRequest(h, "/api/settings")
+				var body consoleRow
+				designOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+				if response.Code != 200 || body["agy_refresh_error"] == "" || body["agy_refresh_error"] == nil {
+					t.Fatal("unverified refresh failure was not delivered", response.Body)
+				}
+				if !reflect.DeepEqual(before, quotaRowsByKey(t, f.p.store)) || f.p.queried["agy"] != queried {
+					t.Fatal("refresh failure changed previous account observations")
+				}
+				compareEqual(t, agyState(t, f.f), slot)
+				// A restart and a skipped refresh must not claim recovery.
+				f.p.resetAccountState()
+				state := agyState(t, f.f)
+				state.Holders = []agyHolder{{PID: os.Getpid(), ID: "held", Key: "agy"}}
+				designOK(t, f.f.slot.save(&state))
+				f.refresh(t)
+				if f.p.state.AgyRefreshError == "" {
+					t.Fatal("skipped refresh hid the failure")
+				}
+				designOK(t, f.f.slot.save(&slot))
+				f.mode, f.beforeStatus = "", nil
+				f.refresh(t)
+				response = consoleGetRequest(h, "/api/settings")
+				designOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+				if response.Code != 200 || body["agy_refresh_error"] != "" {
+					t.Fatal("successful observation did not resolve refresh failure", response.Body)
+				}
+			})
+		}
+	}
+}
+
+func checkAgyReadLanguage(t *testing.T) {
+	for _, language := range lang.Languages() {
+		t.Run(language.Code, func(t *testing.T) {
+			f := newAgyUsageFixture(t)
+			_, _, c, h := writeConsole(t)
+			seedAgy(t, f.f, "a")
+			f.refresh(t)
+			home, err := os.UserHomeDir()
+			designOK(t, err)
+			designOK(t, lang.Save(home, language.Code))
+			text := func(id string) string { return agyLanguageText(t, language.Code, id) }
+			f.mode = "timeout"
+			f.refresh(t)
+			want := text("agy 사용량을 조회할 수 없습니다") + " " + text("조회 시간 초과")
+			settings := designRead(t, h, "/api/settings")
+			compareEqual(t, strings.Join(strings.Fields(settings["agy_refresh_error"].(string)), " "), want)
+			for _, row := range consoleRows(t, h, "/api/quotas") {
+				if row["provider"] == "agy" {
+					compareEqual(t, row["error"], want)
+				}
+			}
+			f.p.state.Accounts["agy"] = accountState{State: "rejected", Reason: "agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", AuthRevision: agyAccountRevision(f.p.dir, "agy")}
+			f.p.saveAccountState()
+			for _, path := range []string{"/api/settings", "/api/quotas"} {
+				for _, row := range consoleRows(t, h, path) {
+					if row["provider"] == "agy" {
+						compareEqual(t, row["reason"], text("이 로그인이 더는 유효하지 않습니다. 추가로 다시 로그인하세요"))
+					}
+				}
+			}
+			designOK(t, f.p.store.SaveQuotaError(t.Context(), "agy", "fixture detail: "+codex.ErrQuotaFormat.Error(), f.now))
+			for _, row := range consoleRows(t, h, "/api/quotas") {
+				if row["provider"] == "agy" {
+					compareEqual(t, row["error"], "fixture detail: "+text("agy 사용량 응답 형식 오류"))
+				}
+			}
+			checkAgyModelReadLanguage(t, f, c, h, language.Code)
+			writeTestFile(t, filepath.Join(f.p.dir, "agy-auth.json"), `{`)
+			for _, row := range consoleRows(t, h, "/api/settings") {
+				if row["provider"] == "agy" {
+					compareEqual(t, row["error"], text("agy 로그인 칸 자료를 읽거나 저장할 수 없습니다"))
+				}
+			}
+		})
+	}
+}
+
+func checkAgyModelReadLanguage(t *testing.T, f *agyUsageFixture, c *consoleControl, h http.Handler, code string) {
+	f.f.cred = nil
+	designOK(t, f.f.slot.save(&agySlotState{Adding: true}))
+	c.agy = f.f.slot
+	c.models = func(context.Context, string, string) (consoleModelList, error) { return consoleModelList{}, nil }
+	rows := readCLIConsoleModels(t, h)
+	var statuses map[string]consoleModelStatus
+	designOK(t, json.Unmarshal(rows["status"], &statuses))
+	status := statuses["agy"]
+	for _, id := range []string{"agy 로그인 칸을 사용할 수 없습니다", "agy 로그인 칸 사용 중", "agy 계정 추가 중"} {
+		if !strings.Contains(status.Error, agyLanguageText(t, code, id)) {
+			t.Fatal("model read did not localize slot failure", status)
+		}
+	}
+	f.f.cred = agyCredential("b", "private-b")
+	f.f.slot.identify = func(context.Context) (string, codex.Quota, error) {
+		return "", codex.Quota{}, fmt.Errorf("fixture detail: %w", errAgyStatusUnavailable)
+	}
+	rows = readCLIConsoleModels(t, h)
+	designOK(t, json.Unmarshal(rows["status"], &statuses))
+	status = statuses["agy"]
+	for _, want := range []string{agyLanguageText(t, code, "agy 로그인 칸을 사용할 수 없습니다"), "fixture detail: " + agyLanguageText(t, code, "agy 사용량을 조회할 수 없습니다")} {
+		if !strings.Contains(status.Error, want) {
+			t.Fatal("model read lost localized prefix or external detail", status)
+		}
+	}
 }
 
 func checkAgyUsageWindows(t *testing.T) {

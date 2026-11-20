@@ -117,7 +117,13 @@ func (e *consoleAgyError) Unwrap() error { return e.cause }
 // Translate known diagnostics within wrapped/joined errors without losing their
 // additional details or the original error identities.
 func localizeAgyError(language string, err error) error {
-	text := strings.NewReplacer(
+	return &consoleAgyError{err, localizeAgyText(language, err.Error())}
+}
+
+func localizeAgyText(language, text string) string {
+	return strings.NewReplacer(
+		"agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", lang.Text(language, "이 로그인이 더는 유효하지 않습니다. 추가로 다시 로그인하세요"),
+		errAgyAcquire.Error(), lang.Text(language, "agy 로그인 칸을 사용할 수 없습니다"),
 		errSlotBusy.Error(), lang.Text(language, "agy 로그인 칸 사용 중"),
 		errAccountGone.Error(), lang.Text(language, "agy 계정 없음"),
 		errSlotChanged.Error(), lang.Text(language, "agy 로그인 칸이 바뀌는 중"),
@@ -131,8 +137,7 @@ func localizeAgyError(language string, err error) error {
 		context.DeadlineExceeded.Error(), lang.Text(language, "조회 시간 초과"),
 		context.Canceled.Error(), lang.Text(language, "조회 취소됨"),
 		codex.ErrQuotaFormat.Error(), lang.Text(language, "agy 사용량 응답 형식 오류"),
-	).Replace(err.Error())
-	return &consoleAgyError{err, text}
+	).Replace(text)
 }
 
 func (c *consoleControl) providerConnect(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {

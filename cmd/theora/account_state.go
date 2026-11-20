@@ -15,9 +15,10 @@ import (
 )
 
 type accountsState struct {
-	Accounts     map[string]accountState `json:"accounts"`
-	CacheKeys    map[string]accountCache `json:"cache_keys"`
-	CLICooldowns map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
+	AgyRefreshError string                  `json:"agy_refresh_error,omitempty"`
+	Accounts        map[string]accountState `json:"accounts"`
+	CacheKeys       map[string]accountCache `json:"cache_keys"`
+	CLICooldowns    map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
 }
 
 type cliCooldown struct {
@@ -111,6 +112,7 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	for key, cache := range saved.CacheKeys {
 		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
+	state.AgyRefreshError = saved.AgyRefreshError
 	state.CLICooldowns = saved.CLICooldowns
 	pruneCLICooldowns(state.CLICooldowns, now)
 	return state

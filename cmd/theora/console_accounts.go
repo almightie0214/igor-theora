@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -63,10 +64,11 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 }
 
 func consoleAgyAccount(row consoleRow, key string, state accountState) consoleRow {
+	row["reason"] = localizeAgyText(lang.Current(), state.Reason)
 	slot := newAgySlot(secretsDir())
 	account, err := slot.account(key)
 	if err != nil {
-		row["error"] = errSlotIO.Error()
+		row["error"] = localizeAgyText(lang.Current(), errSlotIO.Error())
 		return row
 	}
 	row["name"], row["connected"], row["tracked"] = account.Email, true, true
@@ -89,6 +91,21 @@ func consoleAccountStates(project string) map[string]accountState {
 		_ = json.Unmarshal(data, &state)
 	}
 	return state.Accounts
+}
+
+func consoleAgyRefreshError() (string, error) {
+	root, err := engineRoot()
+	if err != nil {
+		return "", err
+	}
+	state, err := readAccountState(filepath.Join(root, ".theora", "data", "accounts.state"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", localizeAgyError(lang.Current(), errSlotIO)
+	}
+	return localizeAgyText(lang.Current(), state.AgyRefreshError), nil
 }
 
 func consoleAccounts(project string) []consoleRow {

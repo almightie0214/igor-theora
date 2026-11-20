@@ -84,6 +84,7 @@ function AccountsContent() {
       {quotaError && <Callout kind="error">{t('조회 실패')} · {quotaError}
         <SmallLabelButton onPress={writes.retryQuotas}>{t('다시 시도')}</SmallLabelButton></Callout>}
       {quotaLoading && !quotas.length && <p role="status">{t('불러오는 중…')}</p>}
+      {data.agy_refresh_error && <Callout kind="error">Antigravity CLI · {t('조회 실패')} · {data.agy_refresh_error}</Callout>}
       <CliAccountNotice flow={cli} />
       <DataTable {...config} label={t('Provider 계정')} items={items} emptyState={t('연결된 계정 없음')} />
       <p className="accounts-note" data-ordered={ordered || undefined}>{ordered

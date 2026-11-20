@@ -73,6 +73,7 @@
   "agy 작업이 끝난 뒤 추가할 수 있다": "You can add an account after agy tasks finish",
   "아직 로그인되지 않았다": "Not logged in yet",
   "agy 로그인 칸 사용 중": "The agy login slot is in use",
+  "agy 로그인 칸을 사용할 수 없습니다": "Cannot use the agy login slot",
   "agy 계정 없음": "No agy account",
   "agy 로그인 칸이 바뀌는 중": "The agy login slot is changing",
   "agy 로그인 칸 자료를 읽거나 저장할 수 없습니다": "Cannot read or save agy login slot data",

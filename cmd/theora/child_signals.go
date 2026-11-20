@@ -221,8 +221,26 @@ func storedQuota(q codex.Quota) store.Quota {
 }
 
 func (p *fileProvider) refreshAgyQuota(ctx context.Context) {
-	if p.agy != nil {
-		_, _ = p.queryAgyQuota(ctx, "")
+	if p.agy == nil {
+		return
+	}
+	q, err := p.queryAgyQuota(ctx, "")
+	if err == nil && len(q.Windows) == 0 {
+		return // A skipped refresh cannot resolve an earlier failure.
+	}
+	message := ""
+	if err != nil {
+		message, _ = codex.Redact(err.Error()).(string)
+	}
+	p.mu.Lock()
+	changed := p.state.AgyRefreshError != message
+	p.state.AgyRefreshError = message
+	if changed {
+		p.saveAccountState()
+	}
+	p.mu.Unlock()
+	if changed {
+		accountChanged(p.dir)
 	}
 }
 

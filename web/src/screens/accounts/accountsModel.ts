@@ -34,6 +34,7 @@ export type AccountsData = {
   readonly credits?: Readonly<Record<string, boolean>>;
   readonly login?: LoginState;
   readonly login_error?: LoginErrorBody | null;
+  readonly agy_refresh_error?: string;
   readonly portal_logins?: Readonly<Record<string, PortalLogin>>;
 };
 export type StatusView = {
