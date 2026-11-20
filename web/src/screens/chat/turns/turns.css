@@ -140,6 +140,7 @@
   margin-bottom: var(--sp-6);
 }
 .chat-avatar { grid-area: 1 / 1; }
+.chat-answer:not(:has(.chat-bubble, .chat-stream-bubble)) > .chat-avatar { display: none; }
 .chat-answer-column { display: contents; }
 .chat-answer-column > * { grid-column: 2; min-width: 0; }
 .chat-answer-column > .chat-choice,

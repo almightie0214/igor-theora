@@ -205,7 +205,7 @@ it('renders answered, closed, pending, register, and inactive decision cards whi
       },
     },
   ];
-  const { rerender } = renderTranscript({ turns, chat: { id: 7, project: 'A', title: 'Room', pending_choice: 13 } });
+  renderTranscript({ turns, chat: { id: 7, project: 'A', title: 'Room', pending_choice: 13 } });
 
   // Answered decision card shows checkmarked lines, flat attachment, and hides duplicate user bubble for turn 11.
   const answered = document.querySelector('[data-choice="10"]') as HTMLElement;
@@ -216,12 +216,16 @@ it('renders answered, closed, pending, register, and inactive decision cards whi
   expect(document.querySelector('[data-message="11:user"]')).toBeNull();
   expect(screen.getByText('선택을 반영했습니다.')).toBeTruthy();
 
-  // Closed card shows title and 닫음, no done class.
+  // Closed card shows question title, 닫음 label, closed timestamp, no answered checkmark/delivery, and no inputs/buttons.
   const closed = document.querySelector('[data-choice="12"]') as HTMLElement;
-  expect(closed.classList.contains('chat-choice-closed')).toBe(true);
-  expect(closed.classList.contains('chat-choice-done')).toBe(false);
-  expect(closed.textContent).toContain('닫힌 질문');
-  expect(closed.textContent).toContain('닫음');
+  expect(within(closed).getByRole('heading', { name: '닫힌 질문' })).toBeTruthy();
+  expect(within(closed).getByText('닫음')).toBeTruthy();
+  expect(closed.querySelector('time')?.textContent).toMatch(/^\d{2}:\d{2}$/);
+  expect(closed.textContent).not.toContain('✓');
+  expect(within(closed).queryByRole('img', { name: '반영됨' })).toBeNull();
+  expect(within(closed).queryByRole('button')).toBeNull();
+  expect(within(closed).queryByRole('textbox')).toBeNull();
+  expect(within(closed).queryByRole('list')).toBeNull();
 
   // Pending register card shows recommended option first.
   const register = document.querySelector('[data-choice="13"]') as HTMLElement;
@@ -230,14 +234,64 @@ it('renders answered, closed, pending, register, and inactive decision cards whi
   expect(optionItems[0].textContent).toContain('등록');
   expect(optionItems[0].textContent).toContain('추천');
   expect(optionItems[1].textContent).toContain('아직');
+});
 
-  // Pending card delegates to renderChoice when provided.
-  rerender({
-    turns,
+it('transitions pending decision cards to answered and closed states on update without rendering invalid timestamps', () => {
+  const pendingTurnItem: TranscriptTurn = {
+    id: 13,
+    kind: 'review',
+    text: '설계 리뷰 · g1 r1',
+    created_at: '2026-10-17T01:04:00Z',
+    answer: '설계 리뷰 r1: PASS.',
+    answered_at: '2026-10-17T01:04:10Z',
+    delivery: 'done',
+    decision: {
+      kind: 'register',
+      questions: [{
+        title: 'Goal g1를 등록할까요?',
+        recommended: 'go',
+        options: [{ id: 'later', label: '아직' }, { id: 'go', label: '등록' }],
+      }],
+    },
+  };
+  const { rerender } = renderTranscript({
+    turns: [pendingTurnItem],
     chat: { id: 7, project: 'A', title: 'Room', pending_choice: 13 },
-    renderChoice: ({ turn, decision }) => <div data-custom-choice={turn.id}>custom:{decision.kind}</div>,
   });
-  expect(screen.getByText('custom:register')).toBeTruthy();
+  expect(within(document.querySelector('[data-choice="13"]') as HTMLElement).getAllByRole('listitem')).toHaveLength(2);
+
+  // Transition to closed without a valid timestamp omits <time> and removes options.
+  rerender({
+    turns: [{ ...pendingTurnItem, choice_closed_at: '0001-01-01T00:00:00Z' }],
+    chat: { id: 7, project: 'A', title: 'Room', pending_choice: 0 },
+  });
+  const closedCard = document.querySelector('[data-choice="13"]') as HTMLElement;
+  expect(closedCard.querySelector('time')).toBeNull();
+  expect(within(closedCard).getByText('닫음')).toBeTruthy();
+  expect(within(closedCard).queryByRole('list')).toBeNull();
+
+  // Transition to answered displays checkmarked answer, delivery status, and designer reply.
+  rerender({
+    turns: [
+      pendingTurnItem,
+      {
+        id: 14,
+        kind: 'answer',
+        source_turn_id: 13,
+        text: 'Goal g1를 등록할까요?: 등록',
+        created_at: '2026-10-17T01:05:00Z',
+        answer: 'Goal g1를 등록했습니다.',
+        answered_at: '2026-10-17T01:05:10Z',
+        delivery: 'done',
+      },
+    ],
+    chat: { id: 7, project: 'A', title: 'Room', pending_choice: 0 },
+  });
+  const answeredRegister = document.querySelector('[data-choice="13"]') as HTMLElement;
+  expect(answeredRegister.textContent).toContain('✓ Goal g1를 등록할까요?: 등록');
+  expect(within(answeredRegister).getByRole('img', { name: '반영됨' })).toBeTruthy();
+  expect(within(answeredRegister).queryByRole('list')).toBeNull();
+  expect(screen.getByText('Goal g1를 등록했습니다.')).toBeTruthy();
 });
 
 it('renders task_question status outside the bubble and updates it live', () => {

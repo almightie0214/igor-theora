@@ -4,12 +4,13 @@ import type { AssistantProfile } from '../../assistant';
 import { CopyBodyButton, turnCopyText } from '../../chat-files';
 import type { ChatAttachment, QueueAction } from '../../chat-files';
 import type { PhotoScope } from '../../chat-photo';
-import type { TurnSlots } from '../TurnSeat';
+import { TurnSeat } from '../TurnSeat';
+import { pendingTurn } from '../types';
 import { AnswerBubble } from './AnswerBubble';
 import { DecisionCard } from './DecisionCard';
 import { DateDivider, TimeMark } from './TimeMark';
 import { UserTurn } from './UserTurn';
-import type { ForwardProject, RenderChoice, TranscriptChat, TranscriptTurn } from './types';
+import type { ForwardProject, TranscriptChat, TranscriptTurn } from './types';
 
 function TaskQuestionTurn({ turn, scopeKey, userDayDivider }: {
   turn: TranscriptTurn;
@@ -34,9 +35,9 @@ function TaskQuestionTurn({ turn, scopeKey, userDayDivider }: {
   </article>;
 }
 
-function hasAnswerContent(turn: TranscriptTurn, slots: TurnSlots): boolean {
+function hasAnswerContent(turn: TranscriptTurn): boolean {
   return Boolean(
-    slots.progress || slots.response || turn.answer || turn.error
+    pendingTurn(turn) || turn.run_id || turn.answer || turn.error
     || turn.asks?.length || turn.blocked?.length
     || turn.undo?.length || turn.undo_result || turn.decision?.questions?.length,
   );
@@ -45,9 +46,10 @@ function hasAnswerContent(turn: TranscriptTurn, slots: TurnSlots): boolean {
 export type TurnRowProps = {
   turn: TranscriptTurn;
   turns: readonly TranscriptTurn[];
-  slots: TurnSlots;
   chat?: TranscriptChat;
   project: string;
+  active: boolean;
+  live: boolean;
   scope?: PhotoScope;
   allPhotos?: readonly ChatAttachment[];
   scopeKey: string;
@@ -60,19 +62,17 @@ export type TurnRowProps = {
   isComposing?: boolean;
   canEdit: boolean;
   onQueueAction: (turn: TranscriptTurn, action: QueueAction) => void;
-  renderChoice?: RenderChoice;
   profile?: Pick<AssistantProfile, 'name' | 'avatar'>;
   projects: readonly ForwardProject[];
 };
 
-export function TurnRow({ turn, turns, slots, chat, project, scope, allPhotos, scopeKey,
+export function TurnRow({ turn, turns, chat, project, active, live, scope, allPhotos, scopeKey,
   userDayDivider, answerDayDivider, hasPendingTurn, editing, queueBusy, hasAccepted,
-  isComposing, canEdit, onQueueAction, renderChoice, profile, projects }: TurnRowProps) {
+  isComposing, canEdit, onQueueAction, profile, projects }: TurnRowProps) {
   if (turn.kind === 'task_question') {
     return <TaskQuestionTurn turn={turn} scopeKey={scopeKey} userDayDivider={userDayDivider} />;
   }
-  const hasBubble = Boolean(turn.answer || turn.error || slots.response);
-  const showAnswer = hasAnswerContent(turn, slots);
+  const showAnswer = hasAnswerContent(turn);
   return <article className="chat-turn" data-thread-turn={turn.id}>
     <DateDivider day={userDayDivider} />
     <UserTurn turn={turn} chat={chat} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey}
@@ -80,16 +80,19 @@ export function TurnRow({ turn, turns, slots, chat, project, scope, allPhotos, s
       isComposing={isComposing} canEdit={canEdit} onQueueAction={onQueueAction} />
     <DateDivider day={answerDayDivider} />
     {showAnswer && (
-      <div className="chat-answer" data-message={`${turn.id}:answer`} data-has-bubble={hasBubble || undefined}>
-        {hasBubble && <div className="chat-avatar"><AssistantIdentity profile={profile} photoOnly /></div>}
+      <div className="chat-answer" data-message={`${turn.id}:answer`}>
+        <div className="chat-avatar"><AssistantIdentity profile={profile} photoOnly /></div>
         <div className="chat-answer-column">
-          {slots.progress}
-          <AssistantApprovals turn={turn} project={project} />
-          {slots.response}
+          <TurnSeat turn={turn} project={project} chat={chat?.id} active={active} live={live}
+            renderTurn={(_turn, slots) => <>
+              {slots.progress}
+              <AssistantApprovals turn={turn} project={project} />
+              {slots.response}
+            </>} />
           <AnswerBubble turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />
           <AssistantUndo turn={turn} project={project} />
           <DecisionCard turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
-            project={project} chatId={chat?.id} allPhotos={allPhotos} scope={scope} renderChoice={renderChoice} />
+            project={project} allPhotos={allPhotos} scope={scope} />
         </div>
       </div>
     )}

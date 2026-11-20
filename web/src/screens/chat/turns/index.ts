@@ -16,6 +16,6 @@ export {
 export type { AnnotatedTimelineItem, LocalTimeParts } from './format';
 export type {
   ChoiceOption, ChoiceQuestion, DecisionSpec, TranscriptTurn, TranscriptChat,
-  TranscriptDetail, LocalRequest, LocalRequestState, RenderChoice, ForwardProject,
+  TranscriptDetail, LocalRequest, LocalRequestState, ForwardProject,
   TranscriptOptions,
 } from './types';

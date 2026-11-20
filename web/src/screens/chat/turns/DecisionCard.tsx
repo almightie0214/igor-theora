@@ -4,7 +4,7 @@ import type { ChatAttachment } from '../../chat-files';
 import type { PhotoScope } from '../../chat-photo';
 import { choiceAnswerLines, orderedChoiceOptions } from './format';
 import { TimeMark } from './TimeMark';
-import type { DecisionSpec, RenderChoice, TranscriptTurn } from './types';
+import type { DecisionSpec, TranscriptTurn } from './types';
 
 function AnsweredCard({ turn, decision, answer, project, scope, allPhotos }: {
   turn: TranscriptTurn;
@@ -62,15 +62,13 @@ function PendingCardSeat({ turn, decision }: { turn: TranscriptTurn; decision: D
   </section>;
 }
 
-export function DecisionCard({ turn, turns, pending, project, chatId, allPhotos, scope, renderChoice }: {
+export function DecisionCard({ turn, turns, pending, project, allPhotos, scope }: {
   turn: TranscriptTurn;
   turns: readonly TranscriptTurn[];
   pending: boolean;
   project: string;
-  chatId?: number;
   allPhotos?: readonly ChatAttachment[];
   scope?: PhotoScope;
-  renderChoice?: RenderChoice;
 }) {
   const decision = turn.decision;
   if (!decision?.questions?.length) return null;
@@ -79,11 +77,7 @@ export function DecisionCard({ turn, turns, pending, project, chatId, allPhotos,
     return <AnsweredCard turn={turn} decision={decision} answer={answer} project={project} scope={scope} allPhotos={allPhotos} />;
   }
   if (turn.choice_closed_at) return <ClosedCard turn={turn} decision={decision} />;
-  if (pending) {
-    return renderChoice
-      ? <>{renderChoice({ turn, decision, project, chatId })}</>
-      : <PendingCardSeat turn={turn} decision={decision} />;
-  }
+  if (pending) return <PendingCardSeat turn={turn} decision={decision} />;
   return <section className="chat-choice" data-choice={turn.id}
     data-choice-kind={decision.kind || undefined} aria-label={t('결정 질문')}>
     {decision.questions.map((question, index) => <h3 key={index} data-user="">{question.title}</h3>)}

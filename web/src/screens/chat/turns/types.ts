@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import type { AssistantProfile, AssistantTurn } from '../../assistant/types';
 import type { ChatAttachment, DraftFile, QueueAction, QueueChat } from '../../chat-files/types';
 import type { Chat, ChatDetail, Turn } from '../types';
@@ -60,20 +59,12 @@ export type LocalRequest = {
   readonly files: readonly DraftFile[];
 };
 
-export type RenderChoice = (props: {
-  turn: TranscriptTurn;
-  decision: DecisionSpec;
-  project: string;
-  chatId?: number;
-}) => ReactNode;
-
 export type ForwardProject = {
   readonly id: string;
   readonly name: string;
 };
 
 export type TranscriptOptions = {
-  readonly renderChoice?: RenderChoice;
   readonly localRequests?: readonly LocalRequest[];
   readonly activeLocalKey?: string;
   readonly onLocalAction?: (request: LocalRequest) => void;

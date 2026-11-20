@@ -6,6 +6,8 @@ import { ToastProvider } from '../../../parts/surfaces';
 import { deferred } from '../../chat-files/test-helpers';
 import { readFixture, ready } from '../../workspace/test-harness';
 import { ChatPane } from '../ChatPane';
+import { ChatStreamContext } from '../LiveResponse';
+import { ChatTestStream, streamEvent } from '../test-helpers';
 import type { ChatRead } from '../types';
 import type { TranscriptDetail } from './types';
 
@@ -152,4 +154,65 @@ it('guards read marks against hiding, project mismatch, failures, and late respo
   expect(screen.getByText('B 답변')).toBeTruthy();
   expect(within(screen.getByRole('region', { name: '알림' })).queryByRole('alert')).toBeNull();
   expect(readCalls).toHaveLength(2);
+});
+
+it('preserves user bubble DOM and copy button focus when a turn transitions from no run_id to assigned run_id and done', () => {
+  const f = readFixture();
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const streams: ChatTestStream[] = [];
+  const create = (path: string) => { const s = new ChatTestStream(path); streams.push(s); return s; };
+  const baseChat = { id: 7, project: 'A', title: 'Run assign room' };
+  const renderDetail = (detail: TranscriptDetail) => (
+    <ToastProvider>
+      <ChatStreamContext value={create}>
+        <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
+          detail={ready(detail) as ChatRead} active attention={false} />
+      </ChatStreamContext>
+    </ToastProvider>
+  );
+
+  // Start as queued (no answer section) -> ready (no run_id) -> running (positive run_id assigned) -> done.
+  const view = render(renderDetail({
+    chat: baseChat,
+    drafts: [],
+    turns: [{ id: 50, text: '실행 배정 전 메시지', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' }],
+  }), { wrapper: f.Wrapper });
+
+  const article = document.querySelector('[data-thread-turn="50"]') as HTMLElement;
+  const copyButton = within(article).getByRole('button', { name: '복사' });
+  copyButton.focus();
+  expect(document.activeElement).toBe(copyButton);
+  expect(streams).toHaveLength(0);
+
+  // Engine assigns positive run_id and delivery='running'.
+  view.rerender(renderDetail({
+    chat: baseChat,
+    drafts: [],
+    turns: [{ id: 50, run_id: 700, text: '실행 배정 전 메시지', created_at: '2026-10-17T01:00:00Z', delivery: 'running' }],
+  }));
+  expect(streams).toHaveLength(1);
+  expect(document.querySelector('[data-thread-turn="50"]')).toBe(article);
+  expect(within(article).getByRole('button', { name: '복사' })).toBe(copyButton);
+  expect(document.activeElement).toBe(copyButton);
+
+  act(() => streams[0].emit('snapshot', 1, { chat: 7, turn: 50, run: 700, items: [streamEvent(1, 'end', '임시 답')] }));
+  expect(document.activeElement).toBe(copyButton);
+
+  // Saved answer arrives; user bubble and copy button remain mounted with focus intact.
+  view.rerender(renderDetail({
+    chat: baseChat,
+    drafts: [],
+    turns: [{
+      id: 50,
+      run_id: 700,
+      text: '실행 배정 전 메시지',
+      created_at: '2026-10-17T01:00:00Z',
+      answer: '완료된 답변',
+      answered_at: '2026-10-17T01:01:00Z',
+      delivery: 'done',
+    }],
+  }));
+  expect(within(article).getAllByRole('button', { name: '복사' })[0]).toBe(copyButton);
+  expect(document.activeElement).toBe(copyButton);
+  expect(within(article).getByText('완료된 답변')).toBeTruthy();
 });
