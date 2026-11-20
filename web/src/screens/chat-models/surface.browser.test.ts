@@ -110,27 +110,50 @@ async function docked(value: boolean) {
   await page.evaluate(touch => {
     (window as unknown as { modelFixture: { mode: (value: boolean) => void } }).modelFixture.mode(touch);
   }, value);
-  await page.waitForFunction(touch => Boolean(document.querySelector('.chat-model-surface')?.hasAttribute('data-docked')) === touch, value);
-  await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
-async function reading(scroll?: number) {
-  return page.evaluate(top => {
-    const surface = document.querySelector<HTMLElement>('.chat-model-surface')!;
-    const rows = [...surface.querySelectorAll<HTMLElement>('[role=option]')];
-    let owner = rows[0].parentElement!;
-    while (!['auto', 'scroll'].includes(getComputedStyle(owner).overflowY) || owner.scrollHeight <= owner.clientHeight) owner = owner.parentElement!;
-    if (top !== undefined) owner.scrollTop = top;
-    const viewport = owner.getBoundingClientRect();
-    const row = rows.find(node => {
-      const rect = node.getBoundingClientRect();
-      if (rect.top < viewport.top || rect.bottom > viewport.bottom) return false;
-      const x = rect.x + rect.width / 2;
-      return node.contains(document.elementFromPoint(x, rect.top + 1))
-        && node.contains(document.elementFromPoint(x, rect.bottom - 1));
-    })!;
-    const header = row.closest('[role=group]')!.querySelector<HTMLElement>('.chat-model-provider')!;
-    return { id: row.getAttribute('aria-label'), offset: row.getBoundingClientRect().top - header.getBoundingClientRect().bottom };
-  }, scroll);
+function readableMode(touch: boolean) {
+  const surface = document.querySelector<HTMLElement>('.chat-model-surface');
+  if (!surface) return false;
+  const pc = !touch && !matchMedia('(width < 689px)').matches;
+  if (surface.hasAttribute('data-docked') !== touch || surface.hasAttribute('data-pc') !== pc) return false;
+  const rows = [...surface.querySelectorAll<HTMLElement>('[role=option]')];
+  const scrollOwner = () => {
+    let owner = rows[0]?.parentElement;
+    while (owner) {
+      if (['auto', 'scroll'].includes(getComputedStyle(owner).overflowY) && owner.scrollHeight > owner.clientHeight) return owner;
+      owner = owner.parentElement;
+    }
+    return null;
+  };
+  const owner = scrollOwner();
+  if (!owner) return false;
+  const viewport = owner.getBoundingClientRect();
+  const row = rows.find(node => {
+    const rect = node.getBoundingClientRect();
+    if (rect.top < viewport.top || rect.bottom > viewport.bottom) return false;
+    const x = rect.x + rect.width / 2;
+    return node.contains(document.elementFromPoint(x, rect.top + 1))
+      && node.contains(document.elementFromPoint(x, rect.bottom - 1));
+  });
+  const header = row?.closest('[role=group]')?.querySelector<HTMLElement>('.chat-model-provider');
+  if (!row || !header) return false;
+  return { owner, id: row.getAttribute('aria-label'), offset: row.getBoundingClientRect().top - header.getBoundingClientRect().bottom };
+}
+async function reading(scroll?: number, touch = false) {
+  const ready = await page.waitForFunction(readableMode, touch, { timeout: 2000 });
+  try {
+    if (scroll !== undefined) await ready.evaluate((state, top) => {
+      if (!state || !state.owner.isConnected) throw new Error('Ready model scroll owner was detached');
+      state.owner.scrollTop = top;
+    }, scroll);
+  } finally { await ready.dispose(); }
+  const observed = await page.waitForFunction(readableMode, touch, { timeout: 2000 });
+  try {
+    return await observed.evaluate(state => {
+      if (!state) throw new Error('No readable model row after surface preparation');
+      return { id: state.id, offset: state.offset };
+    });
+  } finally { await observed.dispose(); }
 }
 
 async function expectNoSideEffects() {
@@ -144,10 +167,10 @@ it.each([1200, 550])('overflow 목록의 정밀 포인터 %s → 터치 → 정�
   const before = await reading(600);
   expect(before.id).not.toBe('codex / Beta');
   await docked(true);
-  const touch = await reading();
+  const touch = await reading(undefined, true);
   expect(touch.id).toBe(before.id);
   expect(Math.abs(touch.offset - before.offset)).toBeLessThan(1);
-  const next = await reading(1050);
+  const next = await reading(1050, true);
   await docked(false);
   const after = await reading();
   expect(after.id).toBe(next.id);

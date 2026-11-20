@@ -51,6 +51,7 @@
 .accounts-detail p { margin: 2px 0; font-size: var(--fs-sm); color: var(--text-sub); }
 .accounts-detail p[data-warning] { color: var(--warn-icon); }
 .accounts-touch-actions { display: none; }
+.accounts-credit-option { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .accounts-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); min-width: 0; }
 .accounts-actions .accounts-error { flex-basis: 100%; }
 .accounts-note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -60,7 +61,6 @@
 .accounts-choices { display: grid; gap: var(--sp-2); }
 .accounts-provider { display: flex; align-items: center; gap: var(--sp-2); }
 .accounts-provider > strong { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 600; }
-.accounts-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3); }
 .accounts-key-form { display: grid; gap: var(--sp-2); }
 .accounts-key-row { display: flex; align-items: end; gap: var(--sp-1); }
 .accounts-key-row .control-field { flex: 1; min-width: 0; }
@@ -76,6 +76,5 @@
   .accounts-usage, .accounts-detail { overflow-x: auto; white-space: nowrap; }
   .accounts-quota-line { display: inline-flex; min-width: 300px; margin-inline-end: var(--sp-2); }
   .accounts-name, .accounts-status-toggle { min-width: 44px; min-height: 44px; }
-  .accounts-key-form .control-input { font-size: max(16px, var(--fs-md)); min-height: 44px; }
   .accounts-meta summary, .accounts-observation summary { min-height: 44px; display: flex; align-items: center; }
 }

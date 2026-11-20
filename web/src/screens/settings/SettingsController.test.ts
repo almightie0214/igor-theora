@@ -171,3 +171,53 @@ it('does not erase edits made while a cancel read is in flight', async () => {
   expect(c.form('explicit')?.value).toBe('newer');
   expect(c.getSnapshot().data?.revision).toBe('r0');
 });
+
+function mixedReads() {
+  const plain = deferred<Response>(), profiles = deferred<Response>(), calls: string[] = [];
+  const controller = new SettingsController(new ApiClient(async path => {
+    calls.push(path); return path.includes('profiles=1') ? profiles.promise : plain.promise;
+  }));
+  return { plain, profiles, calls, controller };
+}
+it.each([true, false])('starts a stronger profiles read immediately and retains it with old-first=%s', async oldFirst => {
+  const f = mixedReads(), c = f.controller;
+  const first = c.refresh(), joinedPlain = c.refresh();
+  const stronger = c.refresh(true, true), joinedProfiles = c.refresh(true, true), generic = c.refresh(true);
+  expect(f.calls).toEqual(['/api/settings', '/api/settings?profiles=1']);
+  const old = async () => { f.plain.resolve(Response.json({ revision: 'old' })); await Promise.all([first, joinedPlain]); };
+  const fresh = async () => { f.profiles.resolve(Response.json({ revision: 'profiles' })); await Promise.all([stronger, joinedProfiles, generic]); };
+  if (oldFirst) { await old(); expect(c.getSnapshot().loading).toBe(true); await fresh(); }
+  else { await fresh(); const state = c.getSnapshot(); await old(); expect(c.getSnapshot()).toBe(state); }
+  expect(c.getSnapshot().data?.revision).toBe('profiles'); expect(c.getSnapshot().loading).toBe(false);
+  expect(f.calls).toHaveLength(2);
+});
+it.each([true, false])('never replaces current profiles errors or success with an old failure (fresh failed=%s)', async failed => {
+  const f = mixedReads(), c = f.controller;
+  const old = c.refresh(), current = c.refresh(true, true);
+  f.profiles.resolve(Response.json(failed ? { error: 'current failure' } : { revision: 'current' }, { status: failed ? 500 : 200 }));
+  await current; const snapshot = c.getSnapshot();
+  f.plain.resolve(Response.json({ error: 'old failure' }, { status: 500 })); await old;
+  expect(c.getSnapshot()).toBe(snapshot); expect(f.calls).toHaveLength(2);
+  expect(snapshot.error).toBe(failed ? 'current failure' : ''); expect(snapshot.loading).toBe(false);
+});
+it('does not clear a current error with a late ordinary success', async () => {
+  const f = mixedReads(), c = f.controller, old = c.refresh(), current = c.refresh(true, true);
+  f.profiles.resolve(Response.json({ error: 'profiles unavailable' }, { status: 500 })); await current;
+  const snapshot = c.getSnapshot(); f.plain.resolve(Response.json({ revision: 'old' })); await old;
+  expect(c.getSnapshot()).toBe(snapshot); expect(snapshot.error).toBe('profiles unavailable');
+});
+it.each(['cancel', 'recover'].flatMap(action => [true, false].map(edit => ({ action, edit }))))(
+  '$action follows the newer read without dropping the action or erasing a newer draft (edit=$edit)', async ({ action, edit }) => {
+    const f = mixedReads(), c = f.controller;
+    c.edit('target', 'first'); c.edit('other', 'keep');
+    const reset = action === 'cancel' ? c.cancelForm('target') : c.reloadConflict('target');
+    const current = c.refresh(true, true);
+    if (edit) c.edit('target', 'newer');
+    f.plain.resolve(Response.json({ revision: 'old' }));
+    f.profiles.resolve(Response.json({ revision: 'current' }));
+    await Promise.all([reset, current]);
+    expect(c.form('target')?.value).toBe(edit ? 'newer' : undefined);
+    expect(c.form('other')?.value).toBe('keep'); expect(f.calls).toHaveLength(2);
+    expect(c.getSnapshot().data?.revision).toBe('current');
+  },
+);

@@ -7,6 +7,7 @@ import { useRead } from '../workspace/useRead';
 import { keyPayload } from './accountsModel';
 import type { AccountView, AccountsData, QuotaRow } from './accountsModel';
 import { useAccountLogins } from './useAccountLogins';
+import { useAccountOrder } from './useAccountOrder';
 
 /** Account commands write once; server login/quotas signals own synchronization. */
 export function useAccounts() {
@@ -17,38 +18,18 @@ export function useAccounts() {
   const [retry, setRetry] = useState(0);
   const read = useRead<readonly QuotaRow[]>([{ key: 'accounts-quotas', path: '/api/quotas',
     revision: JSON.stringify([project, revision, retry]) }], visible)['accounts-quotas'];
-  const [orders, setOrders] = useState<Readonly<Record<string, readonly string[]>>>({});
-  const queue = useRef(new Map<string, readonly string[]>()), passing = useRef(false);
+  const { orders, reorder } = useAccountOrder(controller, data.accounts ?? emptyAccounts, toasts);
   const logins = useAccountLogins(controller, data, toasts);
   const refreshing = useRef(false), [refreshBusy, setRefreshBusy] = useState(false);
   const refresh = async () => {
     if (!visible || refreshing.current) return;
     refreshing.current = true; setRefreshBusy(true);
     try {
-      const results = await controller.track(Promise.allSettled([api.post('/quota/refresh', {}), controller.refresh(true, true)]));
+      const results = await Promise.allSettled([api.post('/quota/refresh', {}), controller.refresh(true, true)]);
       const failed = results.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
     } catch (failure) { toasts.show({ title: message(failure), key: 'account-refresh', kind: 'error' }); }
     finally { refreshing.current = false; setRefreshBusy(false); }
-  };
-  const [seen, setSeen] = useState(data);
-  if (seen !== data) {
-    setSeen(data);
-    const entries = Object.entries(orders).filter(([provider, keys]) => savedKeys(data, provider).join() !== keys.join());
-    if (entries.length !== Object.keys(orders).length) setOrders(Object.fromEntries(entries));
-  }
-  const flushOrders = async () => {
-    if (passing.current) return;
-    passing.current = true;
-    try {
-      while (queue.current.size) {
-        const [provider, keys] = queue.current.entries().next().value!;
-        queue.current.delete(provider);
-        await controller.track(api.post('/provider/order', { provider, accounts: keys }));
-      }
-    } catch (failure) {
-      queue.current.clear(); setOrders({}); toasts.show({ title: message(failure), key: 'provider-order', kind: 'error' });
-    } finally { passing.current = false; }
   };
   const credits = async (view: AccountView, allow: boolean) => {
     controller.schedule(`account-credit:${view.key}`, {
@@ -74,13 +55,10 @@ export function useAccounts() {
       disconnect: async (view: AccountView) => {
         await controller.track(api.post('/provider/disconnect', { provider: view.provider, account: view.key }));
       },
-      reorder: (provider: string, keys: readonly string[]) => {
-        setOrders(current => ({ ...current, [provider]: keys })); queue.current.set(provider, keys); void flushOrders();
-      },
+      reorder,
       refresh: () => { void refresh(); }, refreshBusy,
       retryQuotas: () => setRetry(value => value + 1),
     },
   };
 }
-const savedKeys = (data: AccountsData, provider: string) =>
-  (data.accounts ?? []).filter(account => account.provider === provider).map(account => account.key);
+const emptyAccounts: NonNullable<AccountsData['accounts']> = [];

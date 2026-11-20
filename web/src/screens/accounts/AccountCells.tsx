@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
-import { IconButton, SmallLabelButton, StatusIndicator } from '../../parts/controls';
-import { ConfirmDialog, Menu } from '../../parts/surfaces';
+import { IconButton, IconToggle, SmallLabelButton, StatusIndicator } from '../../parts/controls';
+import { ConfirmDialog, Popover } from '../../parts/surfaces';
 import { QuotaBar, TimeTag, formatNodes } from '../usage/charts/UsageReads';
 import { balanceText, loginAction, observation, quotaLines } from './accountsModel';
 import type { AccountView, LoginAction } from './accountsModel';
@@ -93,17 +93,18 @@ export function AccountDetail({ view }: { view: AccountView }) {
   </div>;
 }
 
-function AccountMore({ action, apiKey, busy, loginPending, creditPending, onAction }: {
-  action: LoginAction | null; apiKey: boolean; busy: boolean; loginPending: boolean; creditPending: boolean;
+function AccountMore({ action, apiKey, busy, loginPending, creditPending, creditsEnabled, onAction }: {
+  action: LoginAction | null; apiKey: boolean; busy: boolean; loginPending: boolean; creditPending: boolean; creditsEnabled: boolean;
   onAction: (key: string) => void;
 }) {
   if (!action && apiKey) return null;
-  return <span className="accounts-touch-actions"><Menu label={t('동작')}
-    trigger={<IconButton label={t('동작')} icon="more" isDisabled={busy} />}
-    items={[
-      ...(action ? [{ id: 'login', label: action.label, isDisabled: loginPending }] : []),
-      ...(!apiKey ? [{ id: 'credits', label: t('한도 뒤 크레딧'), isDisabled: creditPending }] : []),
-    ]} onAction={key => onAction(String(key))} /></span>;
+  return <span className="accounts-touch-actions"><Popover title={t('동작')}
+    trigger={<IconButton label={t('동작')} icon="more" isDisabled={busy} />}>
+    {action && <SmallLabelButton isBusy={loginPending} onPress={() => onAction('login')}>{action.label}</SmallLabelButton>}
+    {!apiKey && <div className="accounts-credit-option"><span>{t('한도 뒤 크레딧')}</span>
+      <IconToggle label={t('한도 뒤 크레딧')} icon={creditsEnabled ? 'check' : 'square'} isSelected={creditsEnabled}
+        isDisabled={creditPending} onChange={() => onAction('credits')} /></div>}
+  </Popover></span>;
 }
 
 export function AccountActionsCell({ view, actions }: { view: AccountView; actions: AccountActions }) {
@@ -130,6 +131,7 @@ export function AccountActionsCell({ view, actions }: { view: AccountView; actio
       title={t('연결 해제')} description={t('{0} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.', name)}
       confirmLabel={t('해제')} onConfirm={() => actions.disconnect(view)} />
     <AccountMore action={action} apiKey={view.apiKey} busy={busy} loginPending={loginPending} creditPending={pending || credit.busy}
+      creditsEnabled={view.creditsEnabled}
       onAction={key => {
         if (key === 'credits') void run(() => actions.credits(view, !view.creditsEnabled));
         else if (action) void run(() => action.kind === 'login' ? actions.login(view.provider, view.key) : actions.portal(view));

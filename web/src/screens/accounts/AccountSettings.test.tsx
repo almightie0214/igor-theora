@@ -95,7 +95,7 @@ it('steps into the key form, keeps the reveal caret and posts the workspace only
   expect(f.posts().at(-1)).toEqual({ path: '/provider/key', method: 'POST',
     body: { provider: 'claude', key: 'test-secret-key', workspace_id: 'wrkspc_keep' } });
   // A refusal keeps the typed key and marks the field itself.
-  expect(await within(dialog).findByRole('alert')).toBeTruthy();
+  expect(await within(dialog).findByText('API 키 형식 오류')).toBeTruthy();
   expect((within(dialog).getByLabelText('API 키') as HTMLInputElement).value).toBe('test-secret-key');
   expect(within(dialog).getByLabelText('API 키').getAttribute('aria-invalid')).toBe('true');
   expect(screen.getByRole('dialog')).toBe(dialog);
@@ -111,9 +111,9 @@ it('names the workspace field when the provider refuses the workspace ID', async
   const dialog = await screen.findByRole('dialog', { name: 'Claude API 키' });
   await user.type(within(dialog).getByLabelText('API 키'), 'test-secret-key');
   await user.click(within(dialog).getByRole('button', { name: '저장' }));
-  expect((await within(dialog).findByRole('alert')).textContent).toBe(message);
+  expect(await within(dialog).findByText(message)).toBeTruthy();
   expect(within(dialog).getByLabelText('워크스페이스 ID (선택)').getAttribute('aria-invalid')).toBe('true');
-  expect(within(dialog).getByLabelText('API 키').getAttribute('aria-invalid')).toBeNull();
+  expect(within(dialog).getByLabelText('API 키').getAttribute('aria-invalid')).not.toBe('true');
 });
 
 it('returns to the provider list with focus on the key button and clears the key when going back', async () => {
@@ -126,7 +126,7 @@ it('returns to the provider list with focus on the key button and clears the key
   await user.type(await screen.findByLabelText('API 키'), 'coral-secret-key');
   const dialog = screen.getByRole('dialog', { name: 'Coral API 키' });
   expect(within(dialog).queryByLabelText('워크스페이스 ID (선택)')).toBeNull();
-  await user.click(within(dialog).getByRole('button', { name: '취소' }));
+  await user.click(within(dialog).getByRole('button', { name: '뒤로' }));
   expect(await screen.findByRole('dialog', { name: '계정 추가' })).toBeTruthy();
   await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Coral API 키'));
   await user.click(await screen.findByRole('button', { name: 'Coral API 키' }));
@@ -275,4 +275,30 @@ it('keeps one credit write per press while the first is pending', async () => {
   await user.click(toggle);
   await waitFor(() => expect(f.posts()).toEqual([{ path: '/provider/credits', method: 'POST', body: { account: 'codex-2', allow: true } }]));
   await act(async () => held.resolve(Response.json({ credits: { codex: true, 'codex-2': true } })));
+});
+
+it.each(['post', 'profiles'])('preserves profiles revalidation during an ordinary GET and coalesces through a failed %s', async failure => {
+  const f = await mount(), user = userEvent.setup(), plain = deferred<Response>(), profiles = deferred<Response>(), post = deferred<Response>();
+  f.state.settingsRead = plain.promise; f.state.profilesRead = profiles.promise; f.state.post = post.promise;
+  let ordinary!: Promise<void>;
+  act(() => { ordinary = f.controller.refresh(); });
+  const before = f.calls.length, button = screen.getByRole('button', { name: '계정 정보 새로고침' });
+  await user.click(button); await user.click(button);
+  const expected = [['POST', '/quota/refresh'], ['GET', '/api/settings?profiles=1']];
+  expect(f.calls.slice(before).map(call => [call.method, call.path])).toEqual(expected);
+  await act(async () => {
+    if (failure === 'post') post.resolve(Response.json({ error: 'wake failed' }, { status: 500 }));
+    else profiles.resolve(Response.json({ error: 'profiles failed' }, { status: 500 }));
+  });
+  await user.click(button);
+  expect(f.calls.slice(before)).toHaveLength(2);
+  await act(async () => {
+    if (failure === 'post') profiles.resolve(Response.json({ ...f.state.data, revision: 'fresh' }));
+    else post.resolve(Response.json({}));
+  });
+  await waitFor(() => expect(button.getAttribute('aria-busy')).toBeNull());
+  const settled = f.controller.getSnapshot();
+  await act(async () => { plain.resolve(Response.json({ ...f.state.data, revision: 'old' })); await ordinary; });
+  expect(f.calls.slice(before).map(call => [call.method, call.path])).toEqual(expected);
+  expect(f.controller.getSnapshot()).toBe(settled);
 });

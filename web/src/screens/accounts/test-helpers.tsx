@@ -7,7 +7,7 @@ import { SettingsScreen } from '../settings/SettingsScreen';
 import { initialSettings } from '../settings/test-helpers';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base, deferred } from '../../data/test-helpers';
-import { ToastProvider } from '../../parts/surfaces';
+import { ReloadBoundary } from '../../header/ReloadBoundary';
 import { SettingsController } from '../settings/SettingsController';
 import { SettingsContext } from '../settings/contract';
 import section from './settings';
@@ -57,11 +57,15 @@ export async function fixture(data = initial()) {
   const calls: { path: string; method: string; body: Record<string, unknown> }[] = [];
   const state = {
     data, quotas: quotas as readonly QuotaRow[], quotaStatus: 200,
-    settingsRead: null as Promise<Response> | null, quotaRead: null as Promise<Response> | null,
+    settingsRead: null as Promise<Response> | null, profilesRead: null as Promise<Response> | null, quotaRead: null as Promise<Response> | null,
     post: null as Promise<Response> | null, postStatus: 200, postBody: null as unknown,
     opened: [] as string[],
   };
   const started = deferred<void>();
+  const settingsReply = (path: string) => {
+    const read = path.includes('profiles=1') ? state.profilesRead : null;
+    return read ?? state.settingsRead ?? Response.json(state.data);
+  };
   const api = new ApiClient(async (path, init) => {
     const method = init.method ?? 'GET', body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ path, method, body });
@@ -72,7 +76,7 @@ export async function fixture(data = initial()) {
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (path === '/api/settings/models') return Response.json({});
     if (path === '/api/settings/cache') return Response.json({ rows: [] });
-    if (method === 'GET') return state.settingsRead ?? Response.json(state.data);
+    if (method === 'GET') return settingsReply(path);
     started.resolve();
     if (state.post) return state.post;
     if (state.postStatus !== 200) return Response.json({ error: String(state.postBody ?? 'refused') }, { status: state.postStatus });
@@ -85,7 +89,7 @@ export async function fixture(data = initial()) {
 }
 
 export async function mount(data = initial(), prepare?: (value: Awaited<ReturnType<typeof fixture>>) => void, navigation = false) {
-  applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
+  applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const f = await fixture(data);
   prepare?.(f);
   if (navigation) {
@@ -97,9 +101,9 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
   store.base(seed); store.setVisible(true);
   function Host() {
     const snapshot = useSyncExternalStore(f.controller.subscribe, f.controller.getSnapshot, f.controller.getSnapshot);
-    return <SettingsContext value={{ controller: f.controller, snapshot }}><ToastProvider>
+    return <SettingsContext value={{ controller: f.controller, snapshot }}><ReloadBoundary>
       <section.Component />
-    </ToastProvider></SettingsContext>;
+    </ReloadBoundary></SettingsContext>;
   }
   const view = await act(async () => render(
     <ConsoleDataProvider store={store}>{navigation ? <CurrentProjectContext value="A"><RoutedApp routes={[

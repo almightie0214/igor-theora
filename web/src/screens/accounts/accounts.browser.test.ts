@@ -18,13 +18,13 @@ import React,{useSyncExternalStore} from 'react';import {createRoot} from 'react
 import {ConsoleDataProvider,ConsoleStore,ApiClient} from '/src/data';
 import {SettingsController} from '/src/screens/settings/SettingsController';
 import {SettingsContext} from '/src/screens/settings/contract';
-import {ToastProvider} from '/src/parts/surfaces';
+import {ReloadBoundary} from '/src/header/ReloadBoundary';
 import section from '/src/screens/accounts/settings';import {applyLanguage} from '/src/app/language';
 import '/src/styles/tokens.css';import '/src/styles/base.css';import '/src/screens/settings/settings.css';
 document.documentElement.dataset.scheme='light';
 applyLanguage({langCode:'ko',languages:[],t:(id,...args)=>id.replace(/\\{(\\d+)\\}/g,(_,n)=>String(args[Number(n)]))});
 const account=(key,rank,provider='codex')=>({key,rank,provider,name:key,kind:'oauth',connected:true});
-let data={revision:'r0',accounts:[account('one',1),account('two',2),account('other',1,'claude')]};
+let data={revision:'r0',credits:{one:true},accounts:[account('one',1),account('two',2),account('other',1,'claude')]};
 const requests=[];const api=new ApiClient(async(path,init)=>{
  if(path==='/api/quotas')return Response.json(data.accounts.map(a=>({...a,windows:[{label:'5h',used_percent:50,resets_at:'2099-01-01T00:00:00Z'}]})));
  if(init.method!=='POST')return Response.json(data);
@@ -34,7 +34,7 @@ const requests=[];const api=new ApiClient(async(path,init)=>{
 });const controller=new SettingsController(api);await controller.refresh();
 const store=new ConsoleStore(api);store.base({sources:[{project:'A',current:true,after:0,snapshot:{providers:[{id:'codex',name:'Codex',login:true,key:true},{id:'claude',name:'Claude',login:true,key:true}]}}]});store.setVisible(true);
 window.accountFixture={requests,refresh:()=>controller.refresh(true)};
-function Fixture(){const snapshot=useSyncExternalStore(controller.subscribe,controller.getSnapshot);return <SettingsContext value={{controller,snapshot}}><ToastProvider><section.Component/></ToastProvider></SettingsContext>}
+function Fixture(){const snapshot=useSyncExternalStore(controller.subscribe,controller.getSnapshot);return <SettingsContext value={{controller,snapshot}}><ReloadBoundary><section.Component/></ReloadBoundary></SettingsContext>}
 createRoot(document.getElementById('root')).render(<ConsoleDataProvider store={store}><Fixture/></ConsoleDataProvider>);
 `;
 beforeAll(async () => {
@@ -113,3 +113,18 @@ it('touch body scroll never reorders but a handle drag does, without crossing pr
   await page.waitForFunction('window.accountFixture.requests.length===1');
   expect((await writes())[0].body.accounts).toEqual(['two', 'one']);
 }, 15000);
+
+it.each([{ key: 'one', enabled: true }, { key: 'two', enabled: false }])(
+  'touch actions expose and change the saved credit toggle for $key (enabled=$enabled)', async ({ key, enabled }) => {
+    await open(true);
+    await page.locator(`tr[data-key="codex:${key}"]`).getByRole('button', { name: '동작', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '동작', exact: true });
+    const toggle = dialog.getByRole('button', { name: '한도 뒤 크레딧', exact: true });
+    expect(await toggle.getAttribute('aria-pressed')).toBe(String(enabled));
+    await toggle.click();
+    await page.waitForFunction('window.accountFixture.requests.some(r=>r.path==="/provider/credits")');
+    expect(await toggle.getAttribute('aria-pressed')).toBe(String(!enabled));
+    expect(await page.evaluate('window.accountFixture.requests.filter(r=>r.path==="/provider/credits").map(r=>r.body)'))
+      .toEqual([{ account: key, allow: !enabled }]);
+  }, 15000,
+);

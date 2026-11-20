@@ -49,7 +49,7 @@ it.each([200, 400])('settles a key save while the preserved settings screen is h
   else {
     expect(within(screen.getByRole('dialog', { name: 'Claude API 키' })).getByLabelText('API 키')).toBe(input);
     expect(input.value).toBe('retained-secret'); expect(input.disabled).toBe(false);
-    expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toContain('key refused');
+    expect(within(screen.getByRole('dialog')).getByText('key refused')).toBeTruthy();
     f.state.post = null; await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   }
@@ -85,4 +85,28 @@ it('keeps disconnect failures in the confirmation and retries without a forced s
   await user.click(within(dialog).getByRole('button', { name: '해제' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(f.calls.slice(before).map(call => call.method)).toEqual(['POST', 'POST']);
+});
+
+it('keeps hidden key and workspace drafts in the language reload guard, and cancels without losing either', async () => {
+  const f = await mount(undefined, undefined, true);
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const { input, user } = await keyForm();
+  await user.type(within(screen.getByRole('dialog')).getByLabelText('워크스페이스 ID (선택)'), 'wrkspc_retained');
+  await act(async () => { window.history.pushState({}, '', '/tasks'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await user.click(screen.getByRole('button', { name: '도구 더 보기' }));
+  await user.click(screen.getByRole('button', { name: '언어' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'English' }));
+  const confirm = await screen.findByRole('dialog', { name: '언어 변경' });
+  expect(f.posts().some(post => post.path === '/settings/language')).toBe(false);
+  await user.click(within(confirm).getByRole('button', { name: '취소' }));
+  await act(async () => { window.history.back(); });
+  const dialog = await screen.findByRole('dialog', { name: 'Claude API 키' });
+  expect(within(dialog).getByLabelText('API 키')).toBe(input); expect(input.value).toBe('retained-secret');
+  expect((within(dialog).getByLabelText('워크스페이스 ID (선택)') as HTMLInputElement).value).toBe('wrkspc_retained');
+  expect(f.posts().filter(post => ['/provider/key', '/settings/language'].includes(post.path))).toHaveLength(0);
+  // Cancel dismisses this form, not the independent header tools surface.
+  await user.click(within(dialog).getByRole('button', { name: '취소' }));
+  expect(screen.queryByRole('dialog', { name: 'Claude API 키' })).toBeNull();
+  expect(screen.queryByRole('dialog', { name: '계정 추가' })).toBeNull();
 });

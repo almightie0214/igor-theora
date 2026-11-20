@@ -102,8 +102,14 @@ function subscription(account: AccountRow, quota: QuotaRow | undefined, now: num
     subscriptionExpired: until !== null && until.getTime() <= now };
 }
 
-/** A pending reorder shows at once; the server's next account read replaces it. */
-export function applyOrder(accounts: readonly AccountRow[], orders: Readonly<Record<string, readonly string[]>>) {
+export function sameAccounts(left: readonly string[], right: readonly string[]) {
+  return left.length === right.length && left.every(key => right.includes(key));
+}
+
+/** A preview never reorders a different account set than the one it was created for. */
+export function applyOrder(accounts: readonly AccountRow[], previews: Readonly<Record<string, readonly string[]>>) {
+  const orders = Object.fromEntries(Object.entries(previews).filter(([provider, keys]) =>
+    sameAccounts(keys, accounts.filter(row => row.provider === provider).map(row => row.key))));
   if (!Object.keys(orders).length) return accounts;
   const position = (account: AccountRow) => {
     const index = orders[account.provider]?.indexOf(account.key) ?? -1;

@@ -112,7 +112,7 @@ it('keeps a pending reorder visible inside its provider and falls back to saved 
   expect(ordered.filter(account => account.provider === 'claude').map(account => account.key)).toEqual(['claude-2', 'claude']);
   expect(ordered.filter(account => account.provider === 'codex').map(account => account.key)).toEqual(['codex', 'codex-2']);
   const partial = applyOrder(accounts, { claude: ['claude-2'] });
-  expect(partial.filter(account => account.provider === 'claude').map(account => account.key)).toEqual(['claude-2', 'claude']);
+  expect(partial).toBe(accounts);
   expect(applyOrder(accounts, {})).toBe(accounts);
 });
 

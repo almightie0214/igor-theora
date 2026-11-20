@@ -27,10 +27,17 @@ test('opens account settings from the fixture server and walks the add-account k
   await expect(input).toHaveAttribute('type', 'text');
   await expect(input).toHaveValue('fixture-key');
   // Going back returns to the provider list with focus on the provider's key button.
-  await keyDialog.getByRole('button', { name: '취소', exact: true }).click();
+  await keyDialog.getByRole('button', { name: '뒤로', exact: true }).click();
   const chooser = page.getByRole('dialog', { name: '계정 추가', exact: true });
   await expect(chooser).toBeVisible();
   await expect(chooser.getByRole('button', { name: 'Claude API 키', exact: true })).toBeFocused();
+  await chooser.getByRole('button', { name: 'Claude API 키', exact: true }).click();
+  await expect(keyDialog.getByLabel('API 키', { exact: true })).toHaveValue('');
+  await page.setViewportSize({ width: 390, height: 300 });
+  await keyDialog.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '계정 추가', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: '계정 추가', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(writes).toEqual([]);
