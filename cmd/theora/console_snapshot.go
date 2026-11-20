@@ -51,6 +51,14 @@ func consoleSnapshotRoutes() []consoleRoute {
 }
 
 func consoleProviderRows() []consoleRow {
+	var agy *agySlot
+	if codex.CLISlotSupported {
+		agy = newAgySlot(secretsDir())
+	}
+	return consoleProviderRowsWithSlot(agy)
+}
+
+func consoleProviderRowsWithSlot(agy *agySlot) []consoleRow {
 	rows := make([]consoleRow, 0, len(config.Providers))
 	dir := secretsDir()
 	for _, p := range codex.Providers {
@@ -58,7 +66,17 @@ func consoleProviderRows() []consoleRow {
 	}
 	names := map[string]string{"agy": "Antigravity CLI", "claudecode": "Claude Code CLI"}
 	for _, provider := range config.CLIProviders {
-		rows = append(rows, consoleRow{"id": provider, "name": names[provider], "cli": true, "command": cliBinary(provider), "connected": cliInPath(provider) == nil})
+		row := consoleRow{"id": provider, "name": names[provider], "cli": true, "command": cliBinary(provider), "connected": cliInPath(provider) == nil}
+		if provider == "agy" {
+			row["accounts"], row["adding"] = agy != nil, false
+			if agy != nil {
+				state, err := agy.snapshot()
+				if err == nil {
+					row["adding"] = state.Adding
+				}
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

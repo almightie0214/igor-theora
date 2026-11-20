@@ -24,7 +24,7 @@ func consoleProviderRoutes() []consoleRoute {
 func consoleProviderWriteRoutes() []consoleRoute {
 	action := (*consoleControl).provider
 	var routes []consoleRoute
-	for _, path := range []string{"/provider/connect", "/provider/disconnect", "/provider/key", "/provider/order", "/provider/portal"} {
+	for _, path := range []string{"/provider/connect", "/provider/disconnect", "/provider/key", "/provider/order", "/provider/portal", "/provider/cli/add", "/provider/cli/adopt", "/provider/cli/cancel"} {
 		routes = append(routes, consolePostRoute(path, false, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, action))
 	}
 	return routes
@@ -41,6 +41,9 @@ func authPath(provider string) string {
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	if strings.HasPrefix(path, "/provider/cli/") {
+		return c.providerCLI(ctx, path, data, target)
+	}
 	if path == "/provider/portal" {
 		return c.portalLogin(ctx, data, target)
 	}
@@ -54,6 +57,53 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 		return c.order(data, target)
 	}
 	return c.providerConnect(ctx, data, target)
+}
+
+func (c *consoleControl) providerCLI(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
+	var input struct {
+		Provider string `json:"provider"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Provider != "agy" || c.agy == nil {
+		return nil, 400, errors.New(lang.Text(language, "agy 계정 관리를 지원하지 않습니다"))
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing || c.ctx.Err() != nil {
+		return nil, 409, errors.New(lang.Text(language, "UI가 종료 중입니다"))
+	}
+	if c.login {
+		return nil, 409, errors.New(lang.Text(language, "로그인이 진행 중이다"))
+	}
+	row := consoleRow{}
+	var err error
+	switch path {
+	case "/provider/cli/add":
+		err = c.agy.add(ctx)
+		if errors.Is(err, errSlotBusy) {
+			err = errors.New("agy 작업이 끝난 뒤 추가할 수 있다")
+		}
+		row["command"] = "agy"
+	case "/provider/cli/adopt":
+		var observed *agyObservation
+		observed, err = c.agy.adopt(ctx)
+		if err == nil {
+			row["key"], row["email"] = observed.Key, observed.Email
+		}
+	case "/provider/cli/cancel":
+		err = c.agy.cancel(ctx)
+	default:
+		return nil, 400, errors.New(lang.Text(language, "agy 계정 요청 형식 오류"))
+	}
+	if err != nil {
+		return nil, 409, errors.New(lang.Text(language, err.Error()))
+	}
+	c.signals.change(c.home, []string{"login"})
+	c.wakeEngine(c.home, target.Wake)
+	return row, 200, nil
 }
 
 func (c *consoleControl) providerConnect(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
