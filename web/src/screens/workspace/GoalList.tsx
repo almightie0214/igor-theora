@@ -4,9 +4,28 @@ import { SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import type { Status } from '../../parts/controls';
 import type { WorkspaceItem, WorkspaceModel } from './types';
 
-/** Default selection and rendering consume exactly this order and bounded membership. */
+function listGroups(model: WorkspaceModel) {
+  return [
+    [t('답이 필요함'), model.attention], [t('진행 중'), model.active], [t('설계 중'), model.designing],
+    [t('최근 끝남'), model.recent], [t('미확인'), model.unresolved],
+  ] as const;
+}
+/** Default selection and rendering consume exactly this order and bounded membership.
+ * Unobserved ended identities belong to history, not an unbounded extra group. */
 export function displayedItems(model: WorkspaceModel) {
-  return [...model.attention, ...model.active, ...model.designing, ...model.recent, ...model.unknownRecent, ...model.unresolved];
+  return listGroups(model).flatMap(([, items]) => items);
+}
+function unknownActivity(item: WorkspaceItem, model: WorkspaceModel) {
+  if (item.target.kind !== 'goal') return false;
+  const target = item.target;
+  const history = model.coverage.find(source => source.project === target.project)?.finished?.history.data;
+  const listed = history?.groups.some(group => group.project === target.project && group.goal === target.goal);
+  // Outside a successful bounded page is older coverage, not a missing timestamp.
+  return listed || model.history.ranges.find(range => range.project === target.project)?.hasMore !== true;
+}
+function recentUnconfirmed(model: WorkspaceModel) {
+  return model.coverage.some(({ finished }) => finished && (!finished.heads.fresh || !finished.history.fresh))
+    || model.unknownRecent.some(item => unknownActivity(item, model));
 }
 export function ItemStatus({ item }: { item: WorkspaceItem }) {
   return item.status ? <StatusIndicator status={item.status as Status} /> : <span>{t('미확인')}</span>;
@@ -31,16 +50,14 @@ function Item({ item, current, select }: { item: WorkspaceItem; current: string;
 export function GoalList({ model, current, select, create, importCard }: {
   model: WorkspaceModel; current: string; select: (item: WorkspaceItem) => void; create: () => void; importCard: ReactNode;
 }) {
-  const groups = [
-    [t('답이 필요함'), model.attention], [t('진행 중'), model.active], [t('설계 중'), model.designing],
-    [t('최근 끝남'), model.recent], [t('최근 활동 미확인'), model.unknownRecent], [t('미확인'), model.unresolved],
-  ] as const;
+  const groups = listGroups(model), unconfirmed = recentUnconfirmed(model);
   return <><div className="workspace-list-head"><SmallLabelButton icon="plus" variant="primary" onPress={create}>{t('새 Goal 대화')}</SmallLabelButton>{importCard}</div>
-    {!displayedItems(model).length && <p className="workspace-empty">{t('Goal이 없습니다.')}</p>}
+    {!displayedItems(model).length && !unconfirmed && <p className="workspace-empty">{t('Goal이 없습니다.')}</p>}
     <ul>{groups.flatMap(([label, items]) => items.length ? [
       <li key={`group:${label}`}><h2 className="workspace-group">{label}<span>{items.length}</span></h2></li>,
       ...items.map(item => <Item key={item.key} item={item} current={current} select={select} />),
     ] : [])}</ul>
+    {unconfirmed && <p role="status">{t('최근 활동 미확인')}</p>}
     <a className="workspace-history" href={model.history.href}>{t('작업 이력에서 더 보기')}</a>
   </>;
 }
