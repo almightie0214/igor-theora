@@ -7,12 +7,12 @@ import { WorkspaceFocusBoundary } from './WorkspaceLayout';
 import type { Pane } from './navigation';
 
 export type ResponsivePanesProps = {
-  progress: ReactNode; chat: ReactNode;
+  progress: ReactNode; chat: ReactNode; attention?: boolean;
   initialPane?: Pane; pane?: Pane; onPaneChange?: (pane: Pane) => void;
 };
 
 /** The same two panel nodes survive every width and tab change. */
-export function ResponsivePanes({ progress, chat, initialPane = 'progress', pane, onPaneChange }: ResponsivePanesProps) {
+export function ResponsivePanes({ progress, chat, attention, initialPane = 'progress', pane, onPaneChange }: ResponsivePanesProps) {
   const wide = useMedia('(width >= 1100px)');
   const [localPane, setLocalPane] = useState<Pane>(initialPane);
   const selected = pane ?? localPane;
@@ -34,7 +34,8 @@ export function ResponsivePanes({ progress, chat, initialPane = 'progress', pane
       <div ref={tabListRef} hidden={wide} inert={wide} className="workspace-pane-tabs">
         <TabList aria-label={t('Goal 작업 공간')} className="control-tab-list">
           <Tab id="progress" className="control-tab" data-workspace-tab="progress">{t('진행')}</Tab>
-          <Tab id="chat" className="control-tab" data-workspace-tab="chat">{t('대화')}</Tab>
+          <Tab id="chat" className="control-tab" data-workspace-tab="chat" aria-label={attention ? t('대화 · 답이 필요함') : t('대화')}>
+            {t('대화')}{attention && <span className="workspace-attention-dot" aria-hidden="true" />}</Tab>
         </TabList>
       </div>
       <TabPanel id="progress" ref={progressRef} shouldForceMount className="workspace-pane control-tab-panel"

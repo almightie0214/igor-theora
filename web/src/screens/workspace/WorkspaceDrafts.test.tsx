@@ -1,0 +1,79 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it } from 'vitest';
+import { screenFixture } from './screen-fixture';
+
+beforeEach(() => { localStorage.clear(); history.replaceState({}, '', '/design/8?source=B&project=A'); window.innerWidth = 1440; });
+
+it.each([false, true])('loads one selected draft, preserves the open reader through rows and submits review/registration once: ready=%s', async ready => {
+  const f = screenFixture();
+  f.details.B.chat = { id: 8, project: 'B', title: 'Unlinked B', has_draft: true };
+  f.details.B.drafts = [{ id: 'planned', title: 'Plan B', revision: 4, ready,
+    body: { summary: 'Summary B', design: 'Full design B', tasks: [{ id: 'one', title: 'Only Task', spec: 'Task definition' }] } }];
+  f.setChats([f.details.A.chat, f.details.B.chat]); f.mount(); const user = userEvent.setup();
+  expect(await screen.findByText('Summary B')).toBeTruthy();
+  expect(f.calls.filter(call => call.path.startsWith('/api/design/'))).toHaveLength(1);
+  expect(f.calls.filter(call => call.path.startsWith('/api/goal/'))).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  const reader = screen.getByRole('dialog'); expect(reader.textContent).toContain('Full design B');
+  act(() => f.store.rows({ source: 'A', inbox: [] })); expect(screen.getByRole('dialog')).toBe(reader);
+  await user.keyboard('{Escape}');
+  const send = screen.getByRole('button', { name: ready ? '등록' : '독립 검토 요청' });
+  await user.click(send); await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(send.hasAttribute('disabled')).toBe(true);
+  await user.click(send); expect(f.writes.calls).toHaveLength(1);
+  expect(f.writes.calls[0].path).toBe(ready ? '/design/register?project=B' : '/design/send?project=B');
+  const body = JSON.parse(String(f.writes.calls[0].init.body));
+  if (ready) expect(body).toEqual({ chat: 8, goal: 'planned', revision: 4 });
+  else expect(body).toMatchObject({ chat: 8, text: '초안을 독립 검토해 주세요.', accepts_choices: true });
+  await act(async () => f.writes.calls[0].reply({ error: 'rejected' }, 409));
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'rejected');
+  expect(screen.getByText('Summary B')).toBeTruthy();
+  screen.getByRole('button', { name: ready ? '등록' : '독립 검토 요청' }).focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  await act(async () => f.writes.calls[1].reply({ goal: 'planned' }));
+  expect(screen.getByRole('button', { name: ready ? '등록' : '독립 검토 요청' }).hasAttribute('disabled')).toBe(true);
+});
+
+it.each([['design_ask', 'draft', '초안 작성'], ['design_ask', 'revise', '초안 수정'], ['design_ready', '', '등록 대기']])(
+  'keeps notification kinds distinct in the actual list: %s/%s', async (kind, ask, label) => {
+  history.replaceState({}, '', '/?project=A'); const f = screenFixture();
+  f.seed('A', { goals: [], tasks: [], inbox: [{ key: 'notice', kind, ask, chat: 9, title: 'Draft question' }] });
+  f.mount();
+  const list = screen.getByRole('region', { name: 'Goal 목록' });
+  expect(await within(list).findByText(label)).toBeTruthy();
+  if (kind !== 'design_ready') expect(within(list).queryByText('등록 대기')).toBeNull();
+});
+
+it('keeps untitled unlinked chats and standalone inbox obligations usable without detail prefetch', async () => {
+  history.replaceState({}, '', '/?project=A'); const f = screenFixture();
+  f.setChats([{ ...f.details.A.chat, goal: '', goal_seq: 0, title: '', has_draft: false }]);
+  f.seed('A', { goals: [], tasks: [], inbox: [{ kind: 'engine_stopped', key: 'engine', title: 'Engine stopped', text: 'Start it from the header' }] });
+  f.mount();
+  const list = screen.getByRole('region', { name: 'Goal 목록' });
+  expect(await within(list).findByRole('button', { name: '새 대화' })).toBeTruthy();
+  await userEvent.setup().click(within(list).getByRole('button', { name: 'Engine stopped' }));
+  const notice = screen.getByRole('region', { name: '받은편지함' });
+  expect(within(notice).getByText('Start it from the header')).toBeTruthy();
+  expect(within(notice).getByRole('link', { name: '받은편지함' }).getAttribute('href')).toBe('/inbox');
+  expect(f.calls.filter(call => call.path.startsWith('/api/design/'))).toHaveLength(0);
+});
+
+it('validates manual Goal JSON locally, retains rejected input, and registers with the chosen source only after confirmation', async () => {
+  const f = screenFixture(); f.mount(); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
+  const dialog = screen.getByRole('dialog'), input = within(dialog).getByRole('textbox', { name: 'Goal JSON' }) as HTMLTextAreaElement;
+  await user.type(input, 'invalid'); await user.click(within(dialog).getByRole('button', { name: '추가' }));
+  expect(f.writes.calls).toHaveLength(0); expect(input.value).toBe('invalid');
+  await user.clear(input); await user.paste('{"id":"new","tasks":[]}');
+  await user.click(within(dialog).getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(f.writes.calls[0].path).toBe('/goal/add?project=A');
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toEqual({ id: 'new', tasks: [] });
+  await act(async () => f.writes.calls[0].reply({ error: 'Task required' }, 400));
+  expect(input.value).toBe('{"id":"new","tasks":[]}');
+  expect(within(dialog).getByRole('alert').textContent).toBe('Task required');
+  await user.click(within(dialog).getByRole('button', { name: '취소' }));
+  expect(f.writes.calls).toHaveLength(1);
+});

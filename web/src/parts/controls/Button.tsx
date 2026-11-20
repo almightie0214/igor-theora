@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode, Ref } from 'react';
+import type { PointerEvent, PointerEventHandler, ReactElement, ReactNode, Ref } from 'react';
 import {
   Button as AriaButton, ToggleButton as AriaToggleButton, Tooltip, TooltipTrigger,
 } from 'react-aria-components';
@@ -17,11 +17,18 @@ export type ButtonProps = Omit<AriaButtonProps, 'children' | 'className' | 'rend
   ref?: Ref<HTMLButtonElement>;
 };
 
+// Native disabled buttons still receive pointerdown but not the click usePress
+// needs to finish that press. Do not start its state machine for disabled input.
+function captureDisabledPointer<E extends HTMLElement>(event: PointerEvent<E>, capture?: PointerEventHandler<E>) {
+  if (event.currentTarget instanceof HTMLButtonElement && event.currentTarget.disabled) event.stopPropagation();
+  else capture?.(event);
+}
 // React Aria filters aria-busy; attach it to the actual focus target at the render boundary.
-function PressButton({ isBusy, isDisabled, ...props }: Omit<AriaButtonProps, 'render'> & {
+function PressButton({ isBusy, isDisabled, onPointerDownCapture, ...props }: Omit<AriaButtonProps, 'render'> & {
   isBusy?: boolean; ref?: Ref<HTMLButtonElement>;
 }) {
-  return <AriaButton {...props} isDisabled={isDisabled || isBusy}
+  return <AriaButton {...props} isDisabled={isBusy ? true : isDisabled}
+    onPointerDownCapture={event => captureDisabledPointer(event, onPointerDownCapture)}
     render={domProps => <button {...domProps} aria-busy={isBusy || undefined} />} />;
 }
 
@@ -73,9 +80,10 @@ export function IconButton({ label, icon, shortcut, size = 'normal', variant = '
 }
 
 export type IconToggleProps = Omit<ToggleButtonProps, 'children' | 'className' | 'aria-label'> & IconControlProps;
-export function IconToggle({ label, icon, shortcut, size = 'normal', className = '', ...props }: IconToggleProps) {
+export function IconToggle({ label, icon, shortcut, size = 'normal', className = '', onPointerDownCapture, ...props }: IconToggleProps) {
   return <ControlTooltip label={label} shortcut={shortcut}>
     <AriaToggleButton {...props} aria-label={label} data-size={size}
+      onPointerDownCapture={event => captureDisabledPointer(event, onPointerDownCapture)}
       className={`control-button control-icon-button control-toggle ${className}`}>
       <Icon name={icon} />
     </AriaToggleButton>

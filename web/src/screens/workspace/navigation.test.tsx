@@ -15,8 +15,8 @@ const items: WorkspaceItem[] = [
   { key: 'chat', target: { kind: 'chat', project: 'A', chat: 9 }, title: 'Unlinked', fresh: true, reasons: [], notices: [],
     chat: { id: 9, project: 'A', title: 'Unlinked' } },
 ];
-function Fixture({ rows = items }: { rows?: readonly WorkspaceItem[] }) {
-  const selection = useSelection(rows), navigate = useNavigate();
+function Fixture({ rows = items, defaults = rows }: { rows?: readonly WorkspaceItem[]; defaults?: readonly WorkspaceItem[] }) {
+  const selection = useSelection(rows, defaults), navigate = useNavigate();
   return <>
     <Button onPress={() => navigate('/?project=A')}>Root A</Button>
     <Button onPress={() => navigate('/?project=B')}>Root B</Button>
@@ -116,6 +116,7 @@ it('preserves explicit list intent in browser history even after widening and se
 
 it.each([
   ['', 'A', 'all'], ['?project=', 'A', 'all'], ['?project=A', 'A', 'A'], ['?project=B', 'B', 'B'],
+  ['?source=B', 'B', 'all'], ['?project=A&source=B', 'B', 'A'],
 ])('resolves a direct chat %s against its effective source when data arrives, without changing the root filter', async (query, project, filter) => {
   history.replaceState({}, '', `/design/8${query}`);
   // Same numeric chat id in two projects: never connect to a foreign Goal.
@@ -133,6 +134,25 @@ it.each([
   expect(screen.getByLabelText('project filter').textContent).toBe('all');
   await userEvent.setup().click(screen.getByRole('button', { name: `Root ${project}` }));
   expect(selected()).toEqual(expected);
+});
+
+it('keeps the all-project list filter while selecting a source-specific Goal and returning', async () => {
+  history.replaceState({}, '', '/'); render(<Fixture />); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Third' }));
+  expect(selected()).toEqual(items[2].target);
+  expect(new URL(location.href).searchParams.get('project')).toBe('');
+  expect(new URL(location.href).searchParams.get('source')).toBe('B');
+  await resize(390); await user.click(screen.getByRole('button', { name: '뒤로' }));
+  expect(selected()).toBeNull(); expect(screen.getByLabelText('project filter').textContent).toBe('all');
+});
+
+it('uses displayed defaults but restores remembered identities outside the bounded display list', async () => {
+  const mounted = render(<Fixture defaults={[items[1]]} />);
+  expect(selected()).toEqual(items[1].target);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'First' }));
+  mounted.unmount(); history.replaceState({}, '', '/?project=A');
+  render(<Fixture defaults={[items[1]]} />);
+  expect(selected()).toEqual(items[0].target);
 });
 
 it('roundtrips encoded Goal and notice targets with explicit project context', async () => {

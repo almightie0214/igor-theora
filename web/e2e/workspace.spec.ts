@@ -1,0 +1,67 @@
+import { expect, test } from './test';
+
+const boardTitle = '실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture';
+const firstTask = '보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목';
+const secondTask = 'gate 실패로 막힌 행이 실패 사유와 함께 보이는 세 번째 Task 제목';
+
+test('workspace uses three live panes, a single Task expansion and an accessible Goal menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let releaseGoal!: () => void;
+  const goalReply = new Promise<void>(resolve => { releaseGoal = resolve; });
+  await page.route('**/api/goal/theora-uicheck-board*', async route => { await goalReply; await route.continue(); });
+  await page.goto('/goal/theora-uicheck-board');
+  await expect(page.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
+  const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
+  await expect(progress.getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Goal 대화', exact: true })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: 'Goal 작업 공간' })).toBeHidden();
+  await expect(progress).toHaveAttribute('aria-busy', 'true');
+  const first = progress.getByRole('button', { name: firstTask, exact: true });
+  const box = await first.boundingBox();
+  if (!box) throw new Error('Missing Task hit target');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+  releaseGoal(); await expect(progress).toHaveAttribute('aria-busy', 'false');
+  await page.mouse.up();
+  await expect(progress.getByRole('region', { name: '최근 로그' })).toBeVisible();
+  await expect(progress.getByRole('list', { name: 'Task 단계' })).toBeVisible();
+  await progress.getByRole('button', { name: secondTask, exact: true }).click();
+  await expect(progress.getByRole('button', { name: firstTask, exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(progress.getByRole('button', { name: secondTask, exact: true })).toHaveAttribute('aria-expanded', 'true');
+  const trigger = page.getByRole('button', { name: 'Goal 메뉴', exact: true });
+  await trigger.focus(); await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Goal 카드 보기' }).click();
+  await expect(page.getByRole('dialog', { name: 'Goal 카드 보기' })).toContainText('theora-uicheck-board');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.setViewportSize({ width: 1000, height: 768 });
+  await expect(page.getByRole('tab', { name: '진행', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: '대화', exact: true }).click();
+  await expect(progress).toBeHidden();
+  await page.getByRole('tab', { name: '진행', exact: true }).click();
+  await expect(progress.getByRole('button', { name: secondTask, exact: true })).toHaveAttribute('aria-expanded', 'true');
+});
+
+test('phone root opens the list, enters a Goal by keyboard and returns to its opener through Back and tabs', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const list = page.getByRole('region', { name: 'Goal 목록', exact: true });
+  const opener = list.getByRole('button', { name: new RegExp(boardTitle) });
+  await expect(opener).toBeVisible(); await opener.focus(); await page.keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(page.getByRole('region', { name: '진행', exact: true })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: '탐색', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: firstTask, exact: true }).click();
+  await expect(page.getByRole('region', { name: '최근 로그', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 470 });
+  const panel = page.getByRole('tabpanel', { name: '진행', exact: true });
+  await panel.hover(); await page.mouse.wheel(0, 200);
+  await expect.poll(() => panel.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  const top = await panel.evaluate(node => node.scrollTop);
+  await page.getByRole('tab', { name: '대화', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: '대화', exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: '진행', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(await panel.evaluate(node => node.scrollTop)).toBe(top);
+  await page.getByRole('button', { name: '뒤로', exact: true }).click();
+  await expect(list).toBeVisible(); await expect(opener).toBeFocused();
+});

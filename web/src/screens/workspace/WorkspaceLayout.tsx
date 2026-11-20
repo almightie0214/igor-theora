@@ -1,4 +1,4 @@
-import { Component, createRef, useRef } from 'react';
+import { Component, createRef, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Button } from '../../parts/controls';
@@ -33,6 +33,13 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
   const listRef = useRef<HTMLDivElement>(null), areaRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement | null>(null);
   const hideList = phone && !listVisible, hideArea = phone && listVisible;
+  const entered = useRef(false);
+  useEffect(() => {
+    if (entered.current) return;
+    entered.current = true;
+    // A newly visited explicit phone route has no previous local focus snapshot.
+    if (phone && !listVisible) areaRef.current?.focus({ preventScroll: true });
+  }, [phone, listVisible]);
   function handoff(previous: HTMLElement) {
     if (hideList && listRef.current?.contains(previous)) {
       opener.current = previous;
