@@ -1,17 +1,17 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Key } from 'react-aria-components';
 import { readAddress } from '../../app/address';
 import type { Address } from '../../app/address';
 import { t } from '../../app/language';
 import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { ApiError, useDataSelector } from '../../data';
-import { IconButton, IconToggle, SmallLabelButton, Tabs } from '../../parts/controls';
+import { Button, IconButton, IconToggle, SmallLabelButton, Tabs } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
-import { useMedia } from '../../shell/environment';
+import { readPreference, useMedia, writePreference } from '../../shell/environment';
 import { DetailFacts } from './DetailFacts';
 import { detailTabOrder, detailTargetKey, readDetailEntry, useDetailState } from './detail-state';
 import { GoalTab } from './GoalTab';
-import { stamp } from './labels';
+import { stamp, taskEnded } from './labels';
 import { listReturnHref, rawDetailHref, resolveTaskRef, taskDetailHref } from './navigation';
 import { OverviewTab } from './OverviewTab';
 import type { OverviewTask } from './OverviewTab';
@@ -41,6 +41,7 @@ export type TaskDetailProps = {
 };
 
 const emptyTarget: TaskTarget = { project: '', goal: '', id: '' };
+const composeStorageKey = 'detailCompose';
 
 function useDetailClock(running: boolean, fixedNow?: number) {
   const [tick, setTick] = useState(() => Date.now());
@@ -82,7 +83,7 @@ function tabLabel(id: DetailTab): string {
 function DetailFeedback({ loading, refreshing, error, updatedAt, copyError, onRetry }: {
   loading: boolean; refreshing: boolean; error?: Error; updatedAt?: number; copyError: string; onRetry: () => void;
 }) {
-  return <>
+  return <div className="detail-feedback">
     {loading && <p role="status" className="detail-status">{t('불러오는 중…')}</p>}
     {refreshing && <p role="status" className="detail-status">{t('새로고침 중')}</p>}
     {error && <Callout kind="error">
@@ -91,7 +92,46 @@ function DetailFeedback({ loading, refreshing, error, updatedAt, copyError, onRe
       <SmallLabelButton onPress={onRetry}>{t('다시 시도')}</SmallLabelButton>
     </Callout>}
     {copyError && <Callout kind="error">{copyError}</Callout>}
-  </>;
+  </div>;
+}
+
+function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: OverviewTask }) {
+  const bodyId = useId();
+  const targetKey = detailTargetKey(taskRef);
+  const hasQuestions = Boolean(task?.human_questions.length);
+  const available = Boolean(task && !taskEnded(task) && !task.closed && task.status !== 'closed');
+  const [savedOpen, setSavedOpen] = useState(() => readPreference(composeStorageKey) === 'true');
+  const [override, setOverride] = useState<{ key: string; open: boolean } | null>(null);
+  const [draftKeys, setDraftKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const overrideKey = `${targetKey}:${hasQuestions}`;
+  if (override && override.key !== overrideKey) setOverride(null);
+  const open = override?.key === overrideKey ? override.open : (hasQuestions || savedOpen);
+  const show = available || (Boolean(task) && draftKeys.has(targetKey));
+
+  const toggle = () => {
+    const next = !open;
+    setSavedOpen(next);
+    writePreference(composeStorageKey, String(next));
+    setOverride({ key: overrideKey, open: next });
+  };
+
+  const noteDraft = (value: string) => {
+    const present = value.length > 0;
+    if (draftKeys.has(targetKey) === present) return;
+    const next = new Set(draftKeys);
+    if (present) next.add(targetKey);
+    else next.delete(targetKey);
+    setDraftKeys(next);
+  };
+
+  return <div className="detail-compose-wrap" hidden={!show}>
+    <Button className="detail-compose-toggle" icon="down" aria-expanded={open}
+      aria-controls={bodyId} onPress={toggle}>{t('답변 · 지시')}</Button>
+    <div id={bodyId} className="detail-compose-body" hidden={!open}
+      onChange={event => { if (event.target instanceof HTMLTextAreaElement) noteDraft(event.target.value); }}>
+      <TaskCompose task={task ?? fallbackComposeTask(taskRef)} />
+    </div>
+  </div>;
 }
 
 function renderSlot(
@@ -185,18 +225,20 @@ export function TaskDetail({
 
   return <section className="detail-frame" aria-label={t('Task 상세')}>
     <DetailFacts taskRef={taskRef} task={task} now={now} mobile={mobile} onDismiss={handleDismiss} />
-    <DetailFeedback loading={taskRead.loading} refreshing={taskRead.refreshing} error={taskRead.error}
-      updatedAt={taskRead.updatedAt} copyError={copyError.scope === copyScope ? copyError.message : ''}
-      onRetry={() => setRefreshToken(count => count + 1)} />
-    <TaskCompose task={task ?? fallbackComposeTask(taskRef)} />
-    <div ref={tabsFrame} className="detail-tabs-frame">
-      <Tabs label={t('Task 상세')} selectedKey={selectedTab} items={items}
-        onSelectionChange={key => { if (isDetailTab(key)) selectTab(key); }} />
-      <div className="detail-tab-tools">
-        {selectedTab === 'log' && (
-          <IconToggle size="small" icon="code" label={t('원본 보기')} isSelected={raw} onChange={handleRawChange} />
-        )}
-        <IconButton size="small" icon="copy" label={t('복사')} onPress={() => { void handleCopy(); }} />
+    <div className="detail-body">
+      <DetailFeedback loading={taskRead.loading} refreshing={taskRead.refreshing} error={taskRead.error}
+        updatedAt={taskRead.updatedAt} copyError={copyError.scope === copyScope ? copyError.message : ''}
+        onRetry={() => setRefreshToken(count => count + 1)} />
+      <ComposeDisclosure taskRef={taskRef} task={task} />
+      <div ref={tabsFrame} className="detail-tabs-frame">
+        <Tabs label={t('Task 상세')} selectedKey={selectedTab} items={items}
+          onSelectionChange={key => { if (isDetailTab(key)) selectTab(key); }} />
+        <div className="detail-tab-tools">
+          {selectedTab === 'log' && (
+            <IconToggle size="small" icon="code" label={t('원본 보기')} isSelected={raw} onChange={handleRawChange} />
+          )}
+          <IconButton size="small" icon="copy" label={t('복사')} onPress={() => { void handleCopy(); }} />
+        </div>
       </div>
     </div>
   </section>;

@@ -48,22 +48,18 @@ export function resolveInitialRaw(entry: DetailEntry): boolean {
   return entry.run ? false : entry.urlRaw;
 }
 
-type Override<T> = { signature: string; value: T };
-
 function readStoredTab(key: string): DetailTab | undefined {
   const stored = readPreference(storagePrefix + key);
   return stored && validTabs.has(stored) ? stored as DetailTab : undefined;
 }
 
 /**
- * Per-target detail tab memory and local overrides for one mounted TaskDetail host.
- * URL entry intents (run/decision/tab/raw) apply when their signature changes, while
- * explicit user clicks update per-target memory without being overwritten by rerenders.
+ * Persistent per-target tab memory for one TaskDetail host.
+ * Current-visit selection overrides live separately in VisitState so navigating
+ * through another address or target always re-applies run/decision/tab priority on revisit.
  */
 export class DetailStateStore {
   private remembered = new Map<string, DetailTab>();
-  private tabOverrides = new Map<string, Override<DetailTab>>();
-  private rawOverrides = new Map<string, Override<boolean>>();
   private listeners = new Set<() => void>();
   private revision = 0;
 
@@ -82,46 +78,81 @@ export class DetailStateStore {
     return stored;
   }
 
-  tabFor(entry: DetailEntry): DetailTab {
-    const override = this.tabOverrides.get(entry.key);
-    if (override?.signature === entry.tabSignature) return override.value;
-    return resolveInitialTab(entry, this.rememberedTab(entry.key));
-  }
-
-  rawFor(entry: DetailEntry): boolean {
-    const override = this.rawOverrides.get(entry.key);
-    if (override?.signature === entry.rawSignature) return override.value;
-    return resolveInitialRaw(entry);
-  }
-
-  selectTab(entry: DetailEntry, tab: DetailTab) {
-    this.remembered.set(entry.key, tab);
-    writePreference(storagePrefix + entry.key, tab);
-    this.tabOverrides.set(entry.key, { signature: entry.tabSignature, value: tab });
+  rememberTab(key: string, tab: DetailTab) {
+    this.remembered.set(key, tab);
+    writePreference(storagePrefix + key, tab);
     this.publish();
   }
+}
 
-  setRaw(entry: DetailEntry, raw: boolean, nextEntry?: DetailEntry) {
-    const activeTab = this.tabFor(entry);
-    const target = nextEntry ?? entry;
-    this.rawOverrides.set(entry.key, { signature: target.rawSignature, value: raw });
-    if (nextEntry && nextEntry.tabSignature !== entry.tabSignature) {
-      this.tabOverrides.set(entry.key, { signature: nextEntry.tabSignature, value: activeTab });
-    }
-    this.publish();
+type VisitSnapshot = {
+  tabSignature: string;
+  rawSignature: string;
+  tab: DetailTab;
+  raw: boolean;
+};
+
+type VisitState = {
+  current: VisitSnapshot | null;
+  pending: VisitSnapshot | null;
+};
+
+function nextVisit(state: VisitState, entry: DetailEntry | null, store: DetailStateStore): VisitState {
+  if (!entry) return state.current || state.pending ? { current: null, pending: null } : state;
+  const { current, pending } = state;
+  if (pending && pending.tabSignature === entry.tabSignature && pending.rawSignature === entry.rawSignature) {
+    return { current: pending, pending: null };
   }
+  if (current && current.tabSignature === entry.tabSignature && current.rawSignature === entry.rawSignature) {
+    return state;
+  }
+  const tabChanged = !current || current.tabSignature !== entry.tabSignature;
+  const rawChanged = !current || current.rawSignature !== entry.rawSignature;
+  return {
+    current: {
+      tabSignature: entry.tabSignature,
+      rawSignature: entry.rawSignature,
+      tab: tabChanged ? resolveInitialTab(entry, store.rememberedTab(entry.key)) : current.tab,
+      raw: rawChanged ? resolveInitialRaw(entry) : current.raw,
+    },
+    pending: null,
+  };
 }
 
 export function useDetailState(ref: DetailTaskRef | null, address: Address) {
   const [store] = useState(() => new DetailStateStore());
   useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const entry = ref ? readDetailEntry(ref, address) : null;
-  const tab: DetailTab = entry ? store.tabFor(entry) : 'log';
-  const raw = entry ? store.rawFor(entry) : false;
-  return {
-    tab,
-    raw,
-    selectTab: (next: DetailTab) => { if (entry) store.selectTab(entry, next); },
-    setRaw: (next: boolean, nextEntry?: DetailEntry) => { if (entry) store.setRaw(entry, next, nextEntry); },
+  const [visit, setVisit] = useState<VisitState>(() => nextVisit({ current: null, pending: null }, entry, store));
+  const resolved = nextVisit(visit, entry, store);
+  if (resolved !== visit) setVisit(resolved);
+
+  const tab: DetailTab = resolved.current?.tab ?? 'log';
+  const raw = resolved.current?.raw ?? false;
+
+  const selectTab = (next: DetailTab) => {
+    if (!entry) return;
+    store.rememberTab(entry.key, next);
+    setVisit({
+      current: { tabSignature: entry.tabSignature, rawSignature: entry.rawSignature, tab: next, raw },
+      pending: null,
+    });
   };
+
+  const setRaw = (next: boolean, nextEntry?: DetailEntry) => {
+    if (!entry) return;
+    const sameAddress = !nextEntry
+      || (nextEntry.tabSignature === entry.tabSignature && nextEntry.rawSignature === entry.rawSignature);
+    setVisit({
+      current: { tabSignature: entry.tabSignature, rawSignature: entry.rawSignature, tab, raw: next },
+      pending: sameAddress ? null : {
+        tabSignature: nextEntry.tabSignature,
+        rawSignature: nextEntry.rawSignature,
+        tab,
+        raw: next,
+      },
+    });
+  };
+
+  return { tab, raw, selectTab, setRaw };
 }

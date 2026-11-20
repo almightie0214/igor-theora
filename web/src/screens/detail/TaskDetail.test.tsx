@@ -124,6 +124,45 @@ it.each([
   }
 });
 
+it('re-applies run and decision entry priority after visiting another address or target, while keeping in-visit selection across SSE', async () => {
+  const data = createDetailDataFixture();
+  const { user, navigate } = mountTaskDetail(data, {
+    path: '/task/g/t?project=A&source=A&from=tasks&run=12',
+  });
+  await screen.findByText('A g/t title');
+  expect(screen.getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
+
+  // Changing tabs during the same run=12 visit persists across SSE updates.
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+  act(() => {
+    data.store.rows({ source: 'A', tasks: [{ ...data.tasks['A/g/t'], round: 5 }] });
+  });
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+
+  // Leaving through run=13 and returning to run=12 re-applies run priority (log, raw=false).
+  await navigate('/task/g/t?project=A&source=A&from=tasks&run=13');
+  expect(screen.getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
+  await navigate('/task/g/t?project=A&source=A&from=tasks&run=12');
+  expect(screen.getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByRole('button', { name: '원본 보기' }).getAttribute('aria-pressed')).toBe('false');
+
+  // Visiting decision=5, switching tab, visiting another target, and returning to decision=5 re-opens decision.
+  await navigate('/task/g/t?project=A&source=A&from=tasks&decision=5');
+  expect(screen.getByRole('tab', { name: '결정' }).getAttribute('aria-selected')).toBe('true');
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+  await navigate('/task/g/u?project=A&source=B&from=tasks');
+  await screen.findByText('B g/u title');
+  await navigate('/task/g/t?project=A&source=A&from=tasks&decision=5');
+  expect(screen.getByRole('tab', { name: '결정' }).getAttribute('aria-selected')).toBe('true');
+
+  // Plain revisit without run/decision/tab still restores the remembered per-target tab (개요).
+  await navigate('/task/g/u?project=A&source=B&from=tasks');
+  await navigate('/task/g/t?project=A&source=A&from=tasks');
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+});
+
 it('supports Arrow and Home/End tab keyboard navigation and remembers tabs per (project, goal, task)', async () => {
   const data = createDetailDataFixture();
   const { user, navigate } = mountTaskDetail(data, {
@@ -257,6 +296,50 @@ it('delivers distinct selected, hostActive and documentVisible states plus navig
   expect(new URLSearchParams(window.location.search).get('view')).toBe('goals');
 });
 
+it('collapses compose by default without questions, auto-opens on questions, and preserves mounted draft across collapse/reopen and SSE', async () => {
+  const question = { seq: 11, run: 1, summary: 'Need confirmation', instruction: 'Pick option', reason: 'Scope', at: '' };
+  const data = createDetailDataFixture({
+    tasks: {
+      'A/g/u': makeTaskDetail('A', 'g', 'u', { human_questions: [question] }),
+    },
+  });
+  const { user, navigate } = mountTaskDetail(data, {
+    path: '/task/g/t?project=A&source=A&from=tasks&view=status',
+  });
+  await screen.findByText('A g/t title');
+
+  // Without questions or saved preference, compose starts collapsed.
+  const toggle = screen.getByRole('button', { name: '답변 · 지시' });
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('textbox', { name: '답변 · 지시' })).toBeNull();
+
+  // Expanding reveals TaskCompose; typing, collapsing, and re-expanding preserves draft and mounted editor.
+  await user.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
+  fireEvent.change(editor, { target: { value: 'keep across collapse' } });
+  await user.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('textbox', { name: '답변 · 지시' })).toBeNull();
+  await user.click(toggle);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(editor);
+  expect(editor.value).toBe('keep across collapse');
+
+  // Collapsing again, then navigating to a Task with a human question auto-opens compose and still lets user collapse it.
+  await user.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  await navigate('/task/g/u?project=A&source=A&from=tasks&view=status');
+  await screen.findByText('Need confirmation');
+  expect(screen.getByRole('button', { name: '답변 · 지시' }).getAttribute('aria-expanded')).toBe('true');
+  await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
+  expect(screen.getByRole('button', { name: '답변 · 지시' }).getAttribute('aria-expanded')).toBe('false');
+
+  // Ended Task without a draft hides the compose disclosure.
+  await navigate('/task/g/u?project=A&source=B&from=tasks&view=status');
+  await screen.findByText('B g/u title');
+  expect(screen.queryByRole('button', { name: '답변 · 지시' })).toBeNull();
+});
+
 it('handles target-scoped failure retry, 404, delayed out-of-order responses, SSE draft preservation and post-import language', async () => {
   let releaseSlowA!: (body: unknown, status?: number) => void;
   const data = createDetailDataFixture({
@@ -278,7 +361,8 @@ it('handles target-scoped failure retry, 404, delayed out-of-order responses, SS
   await user.click(screen.getByRole('button', { name: '다시 시도' }));
   await screen.findByText('Recovered A');
 
-  // SSE update preserves compose draft/selection/focus while updating header status.
+  // Open compose and verify SSE update preserves draft/selection/focus while updating header status.
+  await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
   const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
   fireEvent.change(editor, { target: { value: 'keep my draft' } });
   editor.focus();
@@ -332,6 +416,7 @@ it('renders mobile two-row header controls with expandable title, single status 
   expect(screen.getByRole('tab', { name: 'Decisions' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'View original' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Answer · Instruction' })).toBeTruthy();
 
   const titleButton = within(header).getByRole('button', { name: 'A g/t title' });
   expect(titleButton.getAttribute('aria-expanded')).toBe('false');

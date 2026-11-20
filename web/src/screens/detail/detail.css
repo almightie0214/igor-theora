@@ -9,7 +9,15 @@
   background: var(--bg);
   color: var(--text);
 }
-.detail-head, .detail-status { flex: none; }
+.detail-head, .detail-feedback, .detail-status { flex: none; }
+.detail-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
 .detail-status { margin: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--text-sub); }
 .detail-facts {
   display: grid;
@@ -72,14 +80,38 @@
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+.detail-compose-wrap {
+  flex: none;
+  min-width: 0;
+  margin-block: var(--sp-1);
+}
+.detail-compose-wrap[hidden], .detail-compose-body[hidden] { display: none; }
+.detail-compose-toggle.control-button {
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  padding-inline: var(--sp-1);
+  color: var(--text-sub);
+}
+.detail-compose-toggle .control-icon {
+  transform: rotate(-90deg);
+  transition: transform var(--dur-fast);
+}
+.detail-compose-toggle[aria-expanded=true] .control-icon { transform: rotate(0deg); }
+.detail-compose-body {
+  min-width: 0;
+  max-height: clamp(120px, calc(var(--view-height, 100dvh) * 0.4), 280px);
+  overflow-y: auto;
+}
+.detail-compose-body .detail-compose { margin-block: var(--sp-1); }
 .detail-tabs-frame {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto minmax(0, 1fr);
   column-gap: var(--sp-2);
-  flex: 1;
+  flex: 1 0 160px;
   min-width: 0;
-  min-height: 0;
+  min-height: 160px;
 }
 .detail-tabs-frame > .control-tabs { display: contents; }
 .detail-tabs-frame .control-tab-list {
@@ -134,7 +166,7 @@
   }
   .detail-back { grid-row: 1; grid-column: 1; }
   .detail-title-line { grid-row: 1; grid-column: 2; align-items: center; }
-  .detail-title.control-button { min-height: 44px; }
+  .detail-title.control-button, .detail-compose-toggle.control-button { min-height: 44px; }
   .detail-id { max-width: 32%; overflow-x: auto; white-space: nowrap; }
   .detail-toolbar { grid-row: 1; grid-column: 3; max-width: 132px; overflow-x: auto; white-space: nowrap; }
   .detail-meta {
@@ -153,6 +185,9 @@
   .detail-tabs-frame .control-tab-list { min-height: 48px; }
 }
 @media (hover: none), (pointer: coarse) {
-  .detail-title.control-button { min-height: 44px; }
+  .detail-title.control-button, .detail-compose-toggle.control-button { min-height: 44px; }
   .detail-tab-tools { gap: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-compose-toggle .control-icon { transition: none; }
 }
