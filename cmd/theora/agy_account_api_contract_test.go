@@ -3,8 +3,11 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,6 +19,7 @@ func TestAgyAccountAPI(t *testing.T) {
 	t.Run("identityFailure", checkAgyAPIIdentityFailure)
 	t.Run("validation", checkAgyAPIValidation)
 	t.Run("loginInProgress", checkAgyAPILogin)
+	t.Run("providerStateRead", checkAgyAPIProviderStateRead)
 }
 
 type agyAPIFixture struct {
@@ -79,7 +83,9 @@ func (a *agyAPIFixture) post(t *testing.T, path, body string, status int) consol
 
 func agyAPIProvider(t *testing.T, slot *agySlot) consoleRow {
 	t.Helper()
-	for _, row := range consoleProviderRowsWithSlot(slot) {
+	rows, err := consoleProviderRowsWithSlot(slot)
+	designOK(t, err)
+	for _, row := range rows {
 		if row["id"] == "agy" {
 			return row
 		}
@@ -225,6 +231,30 @@ func checkAgyAPIValidation(t *testing.T) {
 				a.post(t, "/provider/disconnect", `{"provider":"agy","account":"`+account+`"}`, 400)
 			}
 			assertSnapshot(t, secretsDir(), before)
+		})
+	}
+}
+
+func checkAgyAPIProviderStateRead(t *testing.T) {
+	for _, state := range []string{"missing", "malformed", "unreadable"} {
+		t.Run(state, func(t *testing.T) {
+			a := newAgyAPI(t)
+			path := filepath.Join(secretsDir(), "agy-slot.json")
+			switch state {
+			case "malformed":
+				writeTestFile(t, path, `{"adding":`)
+			case "unreadable":
+				designOK(t, os.Mkdir(path, 0700))
+			}
+			if state == "missing" {
+				row := agyAPIProvider(t, a.c.agy)
+				compareEqual(t, row["adding"], false)
+				return
+			}
+			rows, err := consoleProviderRowsWithSlot(a.c.agy)
+			if !errors.Is(err, errSlotIO) || rows != nil {
+				t.Fatal("unknown slot state was published as a normal provider list", err)
+			}
 		})
 	}
 }

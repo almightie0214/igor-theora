@@ -50,7 +50,7 @@ func consoleSnapshotRoutes() []consoleRoute {
 	}}}
 }
 
-func consoleProviderRows() []consoleRow {
+func consoleProviderRows() ([]consoleRow, error) {
 	var agy *agySlot
 	if codex.CLISlotSupported {
 		agy = newAgySlot(secretsDir())
@@ -58,7 +58,7 @@ func consoleProviderRows() []consoleRow {
 	return consoleProviderRowsWithSlot(agy)
 }
 
-func consoleProviderRowsWithSlot(agy *agySlot) []consoleRow {
+func consoleProviderRowsWithSlot(agy *agySlot) ([]consoleRow, error) {
 	rows := make([]consoleRow, 0, len(config.Providers))
 	dir := secretsDir()
 	for _, p := range codex.Providers {
@@ -71,20 +71,24 @@ func consoleProviderRowsWithSlot(agy *agySlot) []consoleRow {
 			row["accounts"], row["adding"] = agy != nil, false
 			if agy != nil {
 				state, err := agy.snapshot()
-				if err == nil {
-					row["adding"] = state.Adding
+				if err != nil {
+					return nil, err
 				}
+				row["adding"] = state.Adding
 			}
 		}
 		rows = append(rows, row)
 	}
-	return rows
+	return rows, nil
 }
 
 // The screen source supplies its last repository metadata without blocking the base on Git.
 func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
-	d.Providers = consoleProviderRows()
+	var err error
+	if d.Providers, err = consoleProviderRows(); err != nil {
+		return d, err
+	}
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return d, err
