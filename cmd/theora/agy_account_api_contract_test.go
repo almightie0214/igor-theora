@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 func TestAgyAccountAPI(t *testing.T) {
@@ -20,6 +22,7 @@ func TestAgyAccountAPI(t *testing.T) {
 	t.Run("validation", checkAgyAPIValidation)
 	t.Run("loginInProgress", checkAgyAPILogin)
 	t.Run("providerStateRead", checkAgyAPIProviderStateRead)
+	t.Run("language", checkAgyAPILanguage)
 }
 
 type agyAPIFixture struct {
@@ -254,6 +257,34 @@ func checkAgyAPIProviderStateRead(t *testing.T) {
 			rows, err := consoleProviderRowsWithSlot(a.c.agy)
 			if !errors.Is(err, errSlotIO) || rows != nil {
 				t.Fatal("unknown slot state was published as a normal provider list", err)
+			}
+		})
+	}
+}
+
+func checkAgyAPILanguage(t *testing.T) {
+	for _, language := range lang.Languages() {
+		t.Run(language.Code, func(t *testing.T) {
+			a := newAgyAPI(t)
+			home, err := os.UserHomeDir()
+			designOK(t, err)
+			designOK(t, lang.Save(home, language.Code))
+			release := agyAcquire(t, a.f, "agy")
+			defer func() { designOK(t, release()) }()
+			for _, request := range []struct {
+				path, provider, message string
+				status                  int
+			}{
+				{"/provider/cli/add", "codex", "agy 계정 관리를 지원하지 않습니다", 400},
+				{"/provider/cli/adopt", "agy", "아직 로그인되지 않았다", 409},
+				{"/provider/cli/add", "agy", "agy 작업이 끝난 뒤 추가할 수 있다", 409},
+			} {
+				row := a.post(t, request.path, `{"provider":"`+request.provider+`"}`, request.status)
+				want := request.message
+				if language.Code != "ko" {
+					want = lang.Table(language.Code)[request.message]
+				}
+				compareEqual(t, row["error"], want)
 			}
 		})
 	}
