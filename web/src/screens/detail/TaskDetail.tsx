@@ -95,24 +95,49 @@ function DetailFeedback({ loading, refreshing, error, updatedAt, copyError, onRe
   </div>;
 }
 
+type ComposeVisit = {
+  targetKey: string;
+  open: boolean;
+  hadQuestions: boolean;
+};
+
+function nextComposeVisit(
+  visit: ComposeVisit,
+  targetKey: string,
+  hasQuestions: boolean,
+  savedOpen: boolean,
+): ComposeVisit {
+  if (visit.targetKey !== targetKey) {
+    return { targetKey, open: hasQuestions || savedOpen, hadQuestions: hasQuestions };
+  }
+  if (hasQuestions && !visit.hadQuestions) {
+    return { targetKey, open: true, hadQuestions: true };
+  }
+  if (!hasQuestions && visit.hadQuestions) {
+    return { targetKey, open: visit.open, hadQuestions: false };
+  }
+  return visit;
+}
+
 function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: OverviewTask }) {
   const bodyId = useId();
   const targetKey = detailTargetKey(taskRef);
   const hasQuestions = Boolean(task?.human_questions.length);
   const available = Boolean(task && !taskEnded(task) && !task.closed && task.status !== 'closed');
   const [savedOpen, setSavedOpen] = useState(() => readPreference(composeStorageKey) === 'true');
-  const [override, setOverride] = useState<{ key: string; open: boolean } | null>(null);
+  const [visit, setVisit] = useState<ComposeVisit>(() => ({
+    targetKey, open: hasQuestions || savedOpen, hadQuestions: hasQuestions,
+  }));
   const [draftKeys, setDraftKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const overrideKey = `${targetKey}:${hasQuestions}`;
-  if (override && override.key !== overrideKey) setOverride(null);
-  const open = override?.key === overrideKey ? override.open : (hasQuestions || savedOpen);
+  const current = nextComposeVisit(visit, targetKey, hasQuestions, savedOpen);
+  if (current !== visit) setVisit(current);
   const show = available || (Boolean(task) && draftKeys.has(targetKey));
 
   const toggle = () => {
-    const next = !open;
+    const next = !current.open;
     setSavedOpen(next);
     writePreference(composeStorageKey, String(next));
-    setOverride({ key: overrideKey, open: next });
+    setVisit({ targetKey, open: next, hadQuestions: hasQuestions });
   };
 
   const noteDraft = (value: string) => {
@@ -125,9 +150,9 @@ function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: O
   };
 
   return <div className="detail-compose-wrap" hidden={!show}>
-    <Button className="detail-compose-toggle" icon="down" aria-expanded={open}
+    <Button className="detail-compose-toggle" icon="down" aria-expanded={current.open}
       aria-controls={bodyId} onPress={toggle}>{t('답변 · 지시')}</Button>
-    <div id={bodyId} className="detail-compose-body" hidden={!open}
+    <div id={bodyId} className="detail-compose-body" hidden={!current.open}
       onChange={event => { if (event.target instanceof HTMLTextAreaElement) noteDraft(event.target.value); }}>
       <TaskCompose task={task ?? fallbackComposeTask(taskRef)} />
     </div>

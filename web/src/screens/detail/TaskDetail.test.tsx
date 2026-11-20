@@ -325,14 +325,35 @@ it('collapses compose by default without questions, auto-opens on questions, and
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(editor);
   expect(editor.value).toBe('keep across collapse');
 
-  // Collapsing again, then navigating to a Task with a human question auto-opens compose and still lets user collapse it.
+  // Collapsing again, then navigating to a Task with a human question auto-opens compose.
   await user.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   await navigate('/task/g/u?project=A&source=A&from=tasks&view=status');
   await screen.findByText('Need confirmation');
-  expect(screen.getByRole('button', { name: '답변 · 지시' }).getAttribute('aria-expanded')).toBe('true');
-  await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
-  expect(screen.getByRole('button', { name: '답변 · 지시' }).getAttribute('aria-expanded')).toBe('false');
+  const questionToggle = screen.getByRole('button', { name: '답변 · 지시' });
+  expect(questionToggle.getAttribute('aria-expanded')).toBe('true');
+
+  // Typing in the auto-opened composer and receiving an SSE clearing human_questions keeps compose open, focused and intact.
+  const questionEditor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
+  fireEvent.change(questionEditor, { target: { value: 'answering live' } });
+  questionEditor.focus();
+  questionEditor.setSelectionRange(3, 9);
+  act(() => {
+    data.store.rows({
+      source: 'A',
+      tasks: [{ ...data.tasks['A/g/u'], human_questions: [], status: 'running' }],
+    });
+  });
+  expect(questionToggle.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(questionEditor);
+  expect(questionEditor.value).toBe('answering live');
+  expect(questionEditor.selectionStart).toBe(3);
+  expect(questionEditor.selectionEnd).toBe(9);
+  expect(document.activeElement).toBe(questionEditor);
+
+  // User can still explicitly collapse it afterwards.
+  await user.click(questionToggle);
+  expect(questionToggle.getAttribute('aria-expanded')).toBe('false');
 
   // Ended Task without a draft hides the compose disclosure.
   await navigate('/task/g/u?project=A&source=B&from=tasks&view=status');
