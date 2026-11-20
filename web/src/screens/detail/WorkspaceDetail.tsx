@@ -1,4 +1,4 @@
-import { Component, createRef, useContext, useEffect, useRef, useState } from 'react';
+import { Component, createRef, useContext, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { readAddress } from '../../app/address';
 import type { Address } from '../../app/address';
@@ -180,32 +180,18 @@ class DetailSurfaceBoundary extends Component<BoundaryProps, Record<string, neve
   private markedHosts = new Set<HTMLElement>();
   private guardedArea: HTMLElement | null = null;
   private rescuingNavFocus = false;
-  private commitFocusTarget: HTMLElement | null = null;
   private opener: HTMLElement | null = null;
   private progressScrolls: ScrollPosition[] = [];
   private detailScrolls = new Map<string, ScrollPosition[]>();
 
-  /**
-   * Re-applies a logical open/close focus target once after commit if an enclosing
-   * WorkspaceFocusBoundary (!wide) overwrote it with the parent .workspace-pane.
-   */
-  confirmCommitFocus() {
-    const target = this.commitFocusTarget;
-    this.commitFocusTarget = null;
-    if (!target || !this.props.visible) return;
-    const active = document.activeElement;
-    const pane = this.root.current?.closest<HTMLElement>('.workspace-pane');
-    if (active === target) return;
-    if (active === pane || active === document.body || active === null) {
-      focusVisible(target);
-    }
+  private isHiddenMobileNavTarget(node: Element | null): node is HTMLElement {
+    if (!this.props.detailDisplayed || !this.props.phone || !(node instanceof HTMLElement)) return false;
+    const area = this.root.current?.closest('.workspace-area');
+    return Boolean(area?.contains(node) && node.closest('.workspace-back, .workspace-pane-tabs') && !focusReady(node));
   }
 
   private onHiddenNavFocus = (event: FocusEvent) => {
-    if (this.rescuingNavFocus || !this.props.detailDisplayed || !this.props.phone) return;
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
-    if (!target.closest('.workspace-back, .workspace-pane-tabs') || focusReady(target)) return;
+    if (this.rescuingNavFocus || !this.isHiddenMobileNavTarget(event.target as Element | null)) return;
     event.stopImmediatePropagation();
     this.rescuingNavFocus = true;
     try {
@@ -265,25 +251,20 @@ class DetailSurfaceBoundary extends Component<BoundaryProps, Record<string, neve
     return !focusReady(previous);
   }
 
-  private focusProgressReturn(savedOpener: HTMLElement | null, closedRef: DetailTaskRef | null): HTMLElement | null {
+  private focusProgressReturn(savedOpener: HTMLElement | null, closedRef: DetailTaskRef | null) {
     const progress = this.props.progressRef.current;
-    if (!progress) return null;
-    if (savedOpener && progress.contains(savedOpener) && focusVisible(savedOpener)) return savedOpener;
+    if (!progress) return;
+    if (savedOpener && progress.contains(savedOpener) && focusVisible(savedOpener)) return;
     if (closedRef) {
       const custom = this.props.returnFocus?.(closedRef, progress);
-      if (custom && progress.contains(custom) && focusVisible(custom)) return custom;
-      const fallback = findSameTargetControl(progress, closedRef, this.props.currentProject);
-      if (focusVisible(fallback)) return fallback;
+      if (custom && progress.contains(custom) && focusVisible(custom)) return;
+      if (focusVisible(findSameTargetControl(progress, closedRef, this.props.currentProject))) return;
     }
-    return focusVisible(progress) ? progress : null;
+    focusVisible(progress);
   }
 
   private rescueHiddenMobileNav(previous: Element | null) {
-    if (!this.props.detailDisplayed || !this.props.phone || !(previous instanceof HTMLElement)) return;
-    const area = this.root.current?.closest('.workspace-area');
-    if (!area?.contains(previous)) return;
-    if (!previous.closest('.workspace-back, .workspace-pane-tabs') || focusReady(previous)) return;
-    focusVisible(this.entryNode(this.props.targetKey));
+    if (this.isHiddenMobileNavTarget(previous)) focusVisible(this.entryNode(this.props.targetKey));
   }
 
   componentDidMount() {
@@ -344,18 +325,14 @@ class DetailSurfaceBoundary extends Component<BoundaryProps, Record<string, neve
     }
     if (prevTargetKey !== targetKey) {
       if (targetKey) {
-        const entry = visible ? this.entryNode(targetKey) : null;
-        this.commitFocusTarget = focusVisible(entry) ? entry : null;
+        if (visible) focusVisible(this.entryNode(targetKey));
         return;
       }
       const savedOpener = this.opener;
       this.opener = null;
-      this.commitFocusTarget = visible && this.shouldReturnFocus(active)
-        ? this.focusProgressReturn(savedOpener, prevTaskRef)
-        : null;
+      if (visible && this.shouldReturnFocus(active)) this.focusProgressReturn(savedOpener, prevTaskRef);
       return;
     }
-    this.commitFocusTarget = null;
     this.rescueHiddenMobileNav(active);
   }
 
@@ -389,16 +366,10 @@ export function WorkspaceDetail({
   const [entries, setEntries] = useState<readonly RetainedEntry[]>(() => nextEntries([], targetKey, address));
   const updated = nextEntries(entries, targetKey, address);
   if (updated !== entries) setEntries(updated);
-  const boundaryRef = useRef<DetailSurfaceBoundary>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    boundaryRef.current?.confirmCommitFocus();
-  }, [targetKey]);
-
   return <DetailSurfaceBoundary
-    ref={boundaryRef}
     targetKey={targetKey}
     taskRef={taskRef}
     visible={visible}

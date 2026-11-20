@@ -27,6 +27,19 @@ function detailBody() {
   return screen.getByRole('region', { name: 'Task 상세' }).querySelector<HTMLElement>('.detail-body')!;
 }
 
+function captureFocusIn() {
+  const targets: Element[] = [];
+  const listener = (event: FocusEvent) => {
+    if (event.target instanceof Element) targets.push(event.target);
+  };
+  document.addEventListener('focusin', listener, true);
+  return {
+    targets,
+    clear: () => { targets.length = 0; },
+    stop: () => { document.removeEventListener('focusin', listener, true); },
+  };
+}
+
 beforeEach(() => {
   applyDetailLanguage('ko');
 });
@@ -378,4 +391,48 @@ it('keeps mobile Back and tabs operable across 900 -> 390 resize when Chat is se
   expect(screen.getByRole('tab', { name: '진행' })).toBeTruthy();
   expect(screen.getByRole('tab', { name: '대화' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '뒤로' })).toBeTruthy();
+});
+
+it.each([900, 390])('moves focus once without intermediate pane overwrite on %ipx open and close', async width => {
+  const data = createDetailDataFixture();
+  const { user } = mountWorkspaceDetailSurface(data, { path: '/goal/g?project=A', width });
+  const opener = screen.getByRole('link', { name: 'T-1' });
+  const log = captureFocusIn();
+  try {
+    opener.focus();
+    log.clear();
+    await user.click(opener);
+    await screen.findByText('A g/t title');
+    const entry = detailEntry();
+    expect(document.activeElement).toBe(entry);
+    expect(log.targets).toEqual([entry]);
+
+    const dismiss = within(screen.getByRole('region', { name: 'Task 상세' }))
+      .getByRole('button', { name: width < 689 ? '뒤로' : '닫기' });
+    dismiss.focus();
+    log.clear();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(opener);
+    expect(log.targets).toEqual([opener]);
+  } finally {
+    log.stop();
+  }
+});
+
+it('focuses the detail entry once on initial 390px detail mount without WorkspaceLayout area overwrite', async () => {
+  const data = createDetailDataFixture();
+  const log = captureFocusIn();
+  try {
+    mountWorkspaceDetailSurface(data, { path: '/task/g/t?project=A&source=A', width: 390, listVisible: false });
+    const entry = detailEntry();
+    expect(document.activeElement).toBe(entry);
+    expect(log.targets).toEqual([entry]);
+    await screen.findByText('A g/t title');
+    expect(document.activeElement).toBe(entry);
+    expect(log.targets).toEqual([entry]);
+    expect(screen.queryByRole('tab', { name: '대화' })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('button', { name: '뒤로' })).toBeTruthy();
+  } finally {
+    log.stop();
+  }
 });

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Button } from '../../parts/controls';
 import { useMedia } from '../../shell/environment';
+import { focusReady } from '../../shell/ScreenRegion';
 import './layout.css';
 
 type FocusProps = {
@@ -17,6 +18,9 @@ export class WorkspaceFocusBoundary extends Component<FocusProps> {
   componentDidUpdate(_props: FocusProps, _state: unknown, previous: Element | null) {
     const root = this.root.current;
     if (!root || root.closest('[hidden],[inert]') || !(previous instanceof HTMLElement)) return;
+    const active = document.activeElement;
+    // A nested focus owner may already have handed focus to a visible target.
+    if (active instanceof HTMLElement && active !== document.body && active !== previous && focusReady(active)) return;
     if (root.contains(previous) && previous.closest('[hidden],[inert]')) this.props.onHiddenFocus(previous);
   }
   render() { return <div ref={this.root} className={this.props.className}>{this.props.children}</div>; }
@@ -38,7 +42,10 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
     if (entered.current) return;
     entered.current = true;
     // A newly visited explicit phone route has no previous local focus snapshot.
-    if (phone && !listVisible) areaRef.current?.focus({ preventScroll: true });
+    const active = document.activeElement;
+    if (phone && !listVisible && !(active instanceof HTMLElement && areaRef.current?.contains(active) && focusReady(active))) {
+      areaRef.current?.focus({ preventScroll: true });
+    }
   }, [phone, listVisible]);
   function handoff(previous: HTMLElement) {
     if (hideList && listRef.current?.contains(previous)) {
