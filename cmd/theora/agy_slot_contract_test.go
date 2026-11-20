@@ -502,8 +502,8 @@ func checkAgyStartFailure(t *testing.T) {
 	}
 }
 
-// Settlement can own the lock longer than the old cleanup timeout. Keep the
-// fake lookup pending with signals; the timer exercises that actual boundary.
+// Observe the cleanup context at the file-lock boundary while settlement owns
+// the real lock. Signals, not elapsed time, order collection and settlement.
 func checkAgyReleaseContention(t *testing.T) {
 	_, f := newAgyFixture(t)
 	seedAgy(t, f, "a", "b")
@@ -518,6 +518,12 @@ func checkAgyReleaseContention(t *testing.T) {
 	_, _, stop, err := start(request, "", []string{"agy", "acp"}, nil)
 	designOK(t, err)
 	f.cred = agyCredential("a", "renewed-a")
+	lockCalls := make(chan context.Context, 4)
+	lock := f.slot.lock
+	f.slot.lock = func(ctx context.Context, path string) (func() error, error) {
+		lockCalls <- ctx
+		return lock(ctx, path)
+	}
 	identifying, finishIdentity := make(chan struct{}), make(chan struct{})
 	f.slot.identify = func(context.Context) (string, codex.Quota, error) {
 		close(identifying)
@@ -545,15 +551,19 @@ func checkAgyReleaseContention(t *testing.T) {
 		released <- stop()
 	}()
 	awaitSignal(t, stopped)
-	timer := time.NewTimer(6 * time.Second)
-	defer timer.Stop()
+	awaitSignal(t, lockCalls) // settlement acquired first
+	cleanup := awaitSignal(t, lockCalls)
+	if _, bounded := cleanup.Deadline(); bounded {
+		t.Error("cleanup can abandon a holder before settlement releases its lock")
+	}
+	if cleanup.Done() != nil || cleanup.Err() != nil {
+		t.Error("cleanup lock acquisition can be canceled before settlement ends")
+	}
 	select {
 	case err := <-released:
 		released <- err // cleanup still joins the failed release
 		t.Errorf("release abandoned its holder while settlement held the lock: %v", err)
-	case <-timer.C:
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	default:
 	}
 }
 

@@ -51,6 +51,7 @@ type agyObservation struct {
 // The cross-process file lock owns settlement, identity and every destructive write.
 type agySlot struct {
 	dir       string
+	lock      func(context.Context, string) (func() error, error)
 	read      func() (*codex.CLISlotCredential, error)
 	write     func(*codex.CLISlotCredential) error
 	clear     func() error
@@ -62,7 +63,7 @@ type agySlot struct {
 }
 
 func newAgySlot(dir string) *agySlot {
-	return &agySlot{dir: dir, read: func() (*codex.CLISlotCredential, error) { return codex.ReadCLISlot(agySlotTarget) }, write: codex.WriteCLISlot,
+	return &agySlot{dir: dir, lock: codex.LockFile, read: func() (*codex.CLISlotCredential, error) { return codex.ReadCLISlot(agySlotTarget) }, write: codex.WriteCLISlot,
 		clear: func() error { return codex.DeleteCLISlot(agySlotTarget) }, running: codex.AgyProcessRunning, alive: processAlive,
 		identify: func(ctx context.Context) (string, codex.Quota, error) { return agyStatus(ctx, startAgyStatus) },
 		saveQuota: func(ctx context.Context, key string, q codex.Quota) (err error) {
@@ -101,7 +102,7 @@ func (s *agySlot) locked(ctx context.Context, action func(*agySlotState) error) 
 	if os.MkdirAll(s.dir, 0700) != nil {
 		return errSlotIO
 	}
-	unlock, err := codex.LockFile(ctx, filepath.Join(s.dir, "agy-slot.lock"))
+	unlock, err := s.lock(ctx, filepath.Join(s.dir, "agy-slot.lock"))
 	if err != nil {
 		return errSlotIO
 	}
