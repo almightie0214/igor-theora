@@ -115,36 +115,44 @@ it('rejects a cycle and leaves the applied map unchanged', async () => {
   expect(inline('--p-primary-text')).toBe('var(--p-primary-bg)');
 });
 
-it('picks the source from another sample part by keyboard and reports its followers', async () => {
-  const user = userEvent.setup();
-  // Computed colors need a browser; the probe is the only getComputedStyle caller here.
+it.each([
+  { mode: 'readable', color: 'rgb(0, 0, 0)', expected: '#000000' },
+  { mode: 'unreadable', color: 'lab(50 0 0)', expected: 'var(--p-primary-bg)' },
+])('imports a $mode sample source with keyboard activation and preserves the link on failure', async ({ mode, color, expected }) => {
+  const user = userEvent.setup(), initial = 'var(--p-primary-bg)';
+  // happy-dom cannot resolve the probe's computed color; leave other style reads native.
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle')!;
   const real = getComputedStyle;
-  let unreadable = false;
-  vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) =>
-    (element as HTMLElement).style?.getPropertyValue('color')?.startsWith('var(')
-      ? { color: unreadable ? 'lab(50 0 0)' : 'rgb(0, 0, 0)' } as CSSStyleDeclaration
-      : real(element, pseudo));
-  editor();
-  const palette = await openPalette('링크', '글자');
-  await user.click(within(palette).getByRole('button', { name: '가져오기' }));
-  // The pick starts outside the palette: the sample stays reachable for Tab and pointer.
-  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
-  expect(screen.getByRole('button', { name: '주 버튼' }).hasAttribute('disabled')).toBe(false);
-  await pickSource('주 버튼', '배경');
+  Object.defineProperty(globalThis, 'getComputedStyle', { configurable: true, writable: true, enumerable: descriptor.enumerable,
+    value: (element: Element, pseudo?: string | null) =>
+      (element as HTMLElement).style?.getPropertyValue('color')?.startsWith('var(')
+        ? { color } as CSSStyleDeclaration : real(element, pseudo),
+  });
+  try {
+    mountTheme(<ThemeEditor current={{ ...current, vars: { '--p-link-text': initial } }} rules={rules} />);
+    expect(inline('--p-link-text')).toBe(initial);
+    const palette = await openPalette('링크', '글자');
+    await user.click(within(palette).getByRole('button', { name: '가져오기' }));
+    // Picking closes the palette without disabling the source sample.
+    expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+    expect(screen.getByRole('button', { name: '주 버튼' }).hasAttribute('disabled')).toBe(false);
+    await pickSource('주 버튼', '배경');
+    if (mode === 'unreadable') expect(await screen.findByText('색을 읽을 수 없습니다')).toBeTruthy();
+    expect(inline('--p-link-text')).toBe(expected);
+  } finally { Object.defineProperty(globalThis, 'getComputedStyle', descriptor); }
+});
+
+it('links a direct color to another sample source and reports its followers', async () => {
+  const user = userEvent.setup();
+  mountTheme(<ThemeEditor current={{ ...current, vars: { '--p-link-text': '#000000' } }} rules={rules} />);
   expect(inline('--p-link-text')).toBe('#000000');
-  const back = await openPalette('링크', '글자');
-  await user.click(within(back).getByRole('button', { name: '연결' }));
+  const palette = await openPalette('링크', '글자');
+  await user.click(within(palette).getByRole('button', { name: '연결' }));
   await pickSource('주 버튼', '배경');
   expect(inline('--p-link-text')).toBe('var(--p-primary-bg)');
   const target = await openPalette('주 버튼', '배경');
   expect(within(target).getByText(/^같이 바뀜 · 링크 글자$/)).toBeTruthy();
   await user.keyboard('{Escape}');
-  unreadable = true;
-  const again = await openPalette('링크', '글자');
-  await user.click(within(again).getByRole('button', { name: '가져오기' }));
-  await pickSource('주 버튼', '배경');
-  expect(await screen.findByText('색을 읽을 수 없습니다')).toBeTruthy();
-  expect(inline('--p-link-text')).toBe('var(--p-primary-bg)');
 });
 
 it('keeps the source-pick map intact on Escape and on an outside press', async () => {
