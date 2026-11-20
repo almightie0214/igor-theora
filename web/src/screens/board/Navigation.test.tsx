@@ -1,19 +1,51 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { Button } from '../../parts/controls';
-import { defaultTasks, fixture, language, task } from './test-helpers';
+import { defaultTasks, fixture as renderBoard, language, task } from './test-helpers';
 import { Requests } from '../../data/test-helpers';
 import { result } from './search-test-helpers';
 
-beforeEach(() => language());
+type Geometry = { width: number; views: ReturnType<typeof renderBoard>[] };
+const widths = new WeakMap<Element, number>();
+const rectDescriptor = Object.getOwnPropertyDescriptor(HTMLDivElement.prototype, 'getBoundingClientRect');
+const readRect = HTMLDivElement.prototype.getBoundingClientRect;
+let active: Geometry | undefined, rendering: Geometry | undefined;
+beforeAll(() => Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
+  configurable: true, value: function (this: HTMLDivElement) {
+    if (!this.matches('.shell-panels')) return readRect.call(this);
+    const root = this.closest('body > *');
+    if (!root) return readRect.call(this);
+    const width = widths.get(root) ?? rendering?.width;
+    if (width === undefined) return readRect.call(this);
+    widths.set(root, width);
+    return DOMRect.fromRect({ width, height: 900 });
+  },
+}));
+afterAll(() => {
+  if (rectDescriptor) Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', rectDescriptor);
+  else Reflect.deleteProperty(HTMLDivElement.prototype, 'getBoundingClientRect');
+});
+beforeEach(() => { language(); active = undefined; });
+function fixture(...args: Parameters<typeof renderBoard>) {
+  const owner = active;
+  rendering = owner;
+  try {
+    const view = renderBoard(...args);
+    if (owner) { widths.set(view.container, owner.width); owner.views.push(view); }
+    return view;
+  } finally { rendering = undefined; }
+}
 async function go(path: string) {
   await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
 }
-function wide() {
-  const rect = HTMLDivElement.prototype.getBoundingClientRect;
-  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: 1400, height: 900 });
-  return () => { HTMLDivElement.prototype.getBoundingClientRect = rect; };
+function wide(width = 1400) {
+  const owner: Geometry = { width, views: [] };
+  active = owner;
+  return () => {
+    for (const view of owner.views) { view.unmount(); widths.delete(view.container); }
+    if (active === owner) active = undefined;
+  };
 }
 it.each(['/tasks?project=A&goal=ignored', '/?view=status&project=A&goal=ignored'])('retains list identity, filters, sort, folds and scroll through foreign detail close on %s', async path => {
   const restore = wide();
@@ -85,14 +117,17 @@ it.each(['row', 'title', 'menu', 'address'] as const)('returns by Task identity 
   } finally { restore(); }
 });
 it('keeps narrow detail lists inert and resets only transient filters/sort when changing project', async () => {
-  const user = userEvent.setup(); fixture(); const grid = await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: '일시정지 1' }));
-  await user.click(screen.getByRole('link', { name: 'Task paused' })); expect(grid.closest('[inert]')).not.toBeNull();
-  await user.click(screen.getByRole('button', { name: '뒤로' })); expect(grid.closest('[inert]')).toBeNull();
-  await waitFor(() => expect(screen.getByRole('link', { name: 'Task paused' }).closest('tr')).toBe(document.activeElement));
-  expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('true');
-  await go('/tasks?project=B'); await go('/tasks?project=A');
-  expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('false');
+  const restore = wide(600);
+  try {
+    const user = userEvent.setup(); fixture(); const grid = await screen.findByRole('grid');
+    await user.click(screen.getByRole('button', { name: '일시정지 1' }));
+    await user.click(screen.getByRole('link', { name: 'Task paused' })); expect(grid.closest('[inert]')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: '뒤로' })); expect(grid.closest('[inert]')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Task paused' }).closest('tr')).toBe(document.activeElement));
+    expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('true');
+    await go('/tasks?project=B'); await go('/tasks?project=A');
+    expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('false');
+  } finally { restore(); }
 });
 it('keeps root for the workspace and makes Goal/chat links independent from the row selection', async () => {
   fixture([task('question', { status: 'paused', pause_reason: 'answer_wait', human_questions: [{ seq: 1, chat: 77 }] })]);
