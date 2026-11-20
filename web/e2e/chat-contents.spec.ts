@@ -43,12 +43,15 @@ test('opens chat menu, validates scope against fixture server, restores focus, a
   await expect(resetDialog).toBeHidden();
   await expect(menuButton).toBeFocused();
 
-  // Phone layout moves cumulative usage from the header bar into the chat menu reading block.
+  // Phone layout moves cumulative usage into the chat menu reading block and keeps keyboard focus flow intact.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(conversation).not.toContainText('누적 사용량');
-  await menuButton.click();
+  await menuButton.focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByText(/누적 사용량 · 입력/)).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '설정', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(menuButton).toBeFocused();
 });
 
 test('shows fixture draft seat and retains the conversation across medium tab switches without extra reads', async ({ page }) => {

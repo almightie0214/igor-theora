@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
 import { ToastProvider } from '../../../parts/surfaces';
-import { DraftReader } from './DraftReader';
+import { DraftReader, DraftReaderDialog } from './DraftReader';
 import type { ContentsDraft } from './types';
 
 beforeEach(() => {
@@ -104,4 +104,80 @@ it('filters active drafts, switches drafts and Design/Task/JSON tabs, sorts desi
     expect(alerts.length).toBeGreaterThanOrEqual(1);
     expect(alerts.every(node => node.textContent?.includes('본문을 복사하지 못했습니다 · clipboard blocked'))).toBe(true);
   });
+});
+
+it('preserves selected draft, tab, expanded task specs, and scroll across dialog close/reopen and isolates by project/chat/draft', async () => {
+  const user = userEvent.setup();
+  const draftTwoWithSpec: ContentsDraft = {
+    ...draftTwo,
+    body: {
+      ...draftTwo.body,
+      tasks: [{ id: 'only', title: '단일 작업', deps: [], touches: ['web/only.ts'], spec: '단일 명세 본문' }],
+    },
+  };
+  const ui = (project: string, chatId: number) => (
+    <ToastProvider>
+      <DraftReaderDialog drafts={[draftOne, draftTwoWithSpec]} project={project} chatId={chatId} />
+    </ToastProvider>
+  );
+
+  const view = render(ui('B', 7));
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  let dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+
+  await user.click(within(dialog).getByRole('button', { name: 'two · 둘째 초안' }));
+  await user.click(within(dialog).getByRole('tab', { name: 'Task' }));
+  const summary = within(dialog).getByText('only · 단일 작업');
+  await user.click(summary);
+  expect((summary.closest('details') as HTMLDetailsElement).open).toBe(true);
+  const body = dialog.querySelector('.surface-dialog-body') as HTMLElement;
+  body.scrollTop = 135;
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Reopening restores the exact draft, tab, disclosure state, and scroll offset.
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'two · 둘째 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
+  expect((within(dialog).getByText('only · 단일 작업').closest('details') as HTMLDetailsElement).open).toBe(true);
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(135);
+
+  // JSON tab preserves both modal body scroll and inner SourceBox scroll across close/reopen.
+  await user.click(within(dialog).getByRole('tab', { name: 'JSON' }));
+  const jsonBody = dialog.querySelector('.surface-dialog-body') as HTMLElement;
+  const sourceBox = dialog.querySelector('.surface-source-box') as HTMLElement;
+  jsonBody.scrollTop = 44;
+  sourceBox.scrollTop = 72;
+  sourceBox.scrollLeft = 18;
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(44);
+  expect((dialog.querySelector('.surface-source-box') as HTMLElement).scrollTop).toBe(72);
+  expect((dialog.querySelector('.surface-source-box') as HTMLElement).scrollLeft).toBe(18);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Switching to a different chat or project does not inherit the first chat's reading state.
+  view.rerender(ui('C', 7));
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'one · 첫 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: '설계' }).getAttribute('aria-selected')).toBe('true');
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(0);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Returning to the original project and chat restores its saved reading state.
+  view.rerender(ui('B', 7));
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'two · 둘째 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
+  expect((dialog.querySelector('.surface-source-box') as HTMLElement).scrollTop).toBe(72);
 });

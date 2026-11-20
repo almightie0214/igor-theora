@@ -6,6 +6,11 @@ export type { ChatActionDialogProps } from './ChatActionDialog';
 export { CopyDraftJsonButton, DraftReader, DraftReaderDialog } from './DraftReader';
 export type { DraftReaderProps } from './DraftReader';
 export {
+  DraftReadingMemory, DraftReadingMemoryContext, chatReadingKey, draftReadingKey,
+  useDraftReadingMemory, useDraftSelection,
+} from './readingMemory';
+export type { DraftScrollPlace, DraftViewState } from './readingMemory';
+export {
   activeDrafts, chatDeleteReason, chatDisplayTitle, cumulativeUsageText,
   executeChatChange, formatDraftJson, formatWarnings, parseScopeFolders,
   registeredDraftGoals, resolveSelectedDraft, useOptionalToasts,

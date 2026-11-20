@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Menu as AriaMenu, MenuItem, MenuTrigger, Separator, Text,
+  Menu as AriaMenu, MenuItem, MenuTrigger, RouterProvider, Separator, Text,
 } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
@@ -22,16 +22,15 @@ import type {
   ChatActionKind, ContentsChat, ContentsDraft, PendingChatAction,
 } from './types';
 
-function GoalLinks({ goals, project, listProject, onSelect }: {
+function GoalLinks({ goals, project, listProject }: {
   goals: readonly string[];
   project: string;
   listProject: string;
-  onSelect?: () => void;
 }) {
   if (!goals.length) return null;
   return <span className="chat-heading-goals">
     {goals.map(goal => <a key={goal} className="chat-goal-link"
-      href={href({ kind: 'goal', project, goal }, listProject)} onClick={onSelect}>
+      href={href({ kind: 'goal', project, goal }, listProject)}>
       {t('Goal {0} 확인', goal)}
     </a>)}
   </span>;
@@ -54,25 +53,21 @@ function HeadingUsage({ chat, narrow, open, onToggle }: {
   </div>;
 }
 
-function PhoneMenuReading({ title, chat, goals, project, listProject, onLinkClick }: {
+function PhoneMenuReading({ title, chat, showSeparator }: {
   title: string;
   chat: ContentsChat;
-  goals: readonly string[];
-  project: string;
-  listProject: string;
-  onLinkClick: () => void;
+  showSeparator: boolean;
 }) {
   const usage = cumulativeUsageText(chat);
   return <div className="chat-menu-reading">
     <p className="chat-menu-title" data-user="">{title}</p>
     <small className="chat-heading-usage">{usage.full}</small>
-    <GoalLinks goals={goals} project={project} listProject={listProject} onSelect={onLinkClick} />
-    <div className="chat-menu-sep" role="separator" />
+    {showSeparator && <div className="chat-menu-sep" role="separator" />}
   </div>;
 }
 
 function ChatActionsMenu({ chat, title, goals, project, listProject, phone, menuOpen, onOpenChange,
-  triggerRef, compactBusy, onAction }: {
+  triggerRef, compactBusy, onAction, navigate }: {
   chat: ContentsChat;
   title: string;
   goals: readonly string[];
@@ -84,35 +79,54 @@ function ChatActionsMenu({ chat, title, goals, project, listProject, phone, menu
   triggerRef: React.RefObject<HTMLButtonElement | null>;
   compactBusy: boolean;
   onAction: (action: ChatActionKind) => void;
+  navigate: (to: string) => void;
 }) {
   const deleteReason = chatDeleteReason(chat);
   const disabledKeys: Key[] = [];
   if (compactBusy) disabledKeys.push('compact');
   if (deleteReason) disabledKeys.push('delete');
+  const showPhoneGoals = phone && goals.length > 0;
+
+  function handleMenuAction(key: Key) {
+    const id = String(key);
+    if (id === 'scope' || id === 'compact' || id === 'reset' || id === 'delete') {
+      onAction(id);
+    }
+  }
 
   return <MenuTrigger isOpen={menuOpen} onOpenChange={onOpenChange}>
     <IconButton ref={triggerRef} icon="more" label={t('대화 메뉴')} />
     <SurfacePopover>
-      {phone && <PhoneMenuReading title={title} chat={chat} goals={goals} project={project}
-        listProject={listProject} onLinkClick={() => onOpenChange(false)} />}
-      <AriaMenu aria-label={t('대화 메뉴')} aria-labelledby="" className="surface-menu"
-        disabledKeys={disabledKeys} onAction={key => onAction(key as ChatActionKind)}>
-        <MenuItem id="scope" textValue={t('설정')} className="surface-item">
-          <Text slot="label" className="surface-label">{t('설정')}</Text>
-        </MenuItem>
-        <MenuItem id="compact" textValue={t('압축')} className="surface-item">
-          <Text slot="label" className="surface-label">{t('압축')}</Text>
-        </MenuItem>
-        <MenuItem id="reset" textValue={t('초기화')} className="surface-item">
-          <Text slot="label" className="surface-label">{t('초기화')}</Text>
-        </MenuItem>
-        <Separator className="chat-menu-sep" />
-        <MenuItem id="delete" textValue={t('삭제')} className="surface-item" data-danger={true}
-          aria-description={deleteReason || undefined}>
-          <Text slot="label" className="surface-label">{t('삭제')}</Text>
-          {deleteReason && <Text slot="description" className="surface-description">{deleteReason}</Text>}
-        </MenuItem>
-      </AriaMenu>
+      {phone && <PhoneMenuReading title={title} chat={chat} showSeparator={!showPhoneGoals} />}
+      <RouterProvider navigate={navigate}>
+        <AriaMenu aria-label={t('대화 메뉴')} aria-labelledby="" className="surface-menu"
+          disabledKeys={disabledKeys} onAction={handleMenuAction}>
+          {showPhoneGoals && goals.map(goal => {
+            const label = t('Goal {0} 확인', goal);
+            return <MenuItem key={`goal:${goal}`} id={`goal:${goal}`}
+              href={href({ kind: 'goal', project, goal }, listProject)} textValue={label}
+              className="surface-item chat-menu-goal">
+              <Text slot="label" className="surface-label">{label}</Text>
+            </MenuItem>;
+          })}
+          {showPhoneGoals && <Separator className="chat-menu-sep" />}
+          <MenuItem id="scope" textValue={t('설정')} className="surface-item">
+            <Text slot="label" className="surface-label">{t('설정')}</Text>
+          </MenuItem>
+          <MenuItem id="compact" textValue={t('압축')} className="surface-item">
+            <Text slot="label" className="surface-label">{t('압축')}</Text>
+          </MenuItem>
+          <MenuItem id="reset" textValue={t('초기화')} className="surface-item">
+            <Text slot="label" className="surface-label">{t('초기화')}</Text>
+          </MenuItem>
+          <Separator className="chat-menu-sep" />
+          <MenuItem id="delete" textValue={t('삭제')} className="surface-item" data-danger={true}
+            aria-description={deleteReason || undefined}>
+            <Text slot="label" className="surface-label">{t('삭제')}</Text>
+            {deleteReason && <Text slot="description" className="surface-description">{deleteReason}</Text>}
+          </MenuItem>
+        </AriaMenu>
+      </RouterProvider>
     </SurfacePopover>
   </MenuTrigger>;
 }
@@ -206,7 +220,7 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
   }
 
   return {
-    address, menuOpen, setMenuOpen, pending, compactBusy,
+    address, navigate, menuOpen, setMenuOpen, pending, compactBusy,
     noticeText: notice?.scope === scope ? notice.text : '',
     setWarning: (text: string) => setNotice({ scope, text }),
     usageOpen, toggleUsage, closeDialog, handleAction, handleDeleted, triggerRef,
@@ -245,11 +259,11 @@ export function ChatHeading({ chat, drafts, project, attention, active, showDraf
     <div className="chat-heading-main">
       <h2 data-user=""><ReadExpandButton className="chat-title" label={title} /></h2>
       {attention && <span role="status">{t('답이 필요함')}</span>}
-      {hasDraft && <DraftReaderDialog drafts={draftsActive} project={project} writeText={writeText} />}
+      {hasDraft && <DraftReaderDialog drafts={draftsActive} project={project} chatId={chat?.id} writeText={writeText} />}
       {hasChat && chat && <ChatActionsMenu chat={chat} title={title} goals={goals} project={project}
         listProject={ctrl.address.project} phone={phone} menuOpen={active && ctrl.menuOpen}
         onOpenChange={ctrl.setMenuOpen} triggerRef={ctrl.triggerRef} compactBusy={ctrl.compactBusy}
-        onAction={ctrl.handleAction} />}
+        onAction={ctrl.handleAction} navigate={ctrl.navigate} />}
     </div>
     <HeadingMeta chat={chat} goals={goals} project={project} listProject={ctrl.address.project}
       phone={phone} narrow={narrow} usageOpen={ctrl.usageOpen} onToggleUsage={ctrl.toggleUsage} />

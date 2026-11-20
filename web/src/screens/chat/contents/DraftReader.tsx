@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
 import { IconButton, SmallLabelButton, Tabs } from '../../../parts/controls';
@@ -11,12 +11,40 @@ import { defaultClipboardWriter } from '../../chat-files/copy';
 import {
   activeDrafts, formatDraftJson, resolveSelectedDraft, useOptionalToasts,
 } from './model';
+import {
+  DraftReadingMemoryContext, useDraftReadingMemory, useDraftSelection,
+} from './readingMemory';
+import type { DraftScrollPlace } from './readingMemory';
 import type { ContentsDraft, DraftTabId, DraftTask } from './types';
 
-function DraftTaskTable({ tasks, draftId, project }: {
+function readScrollPlace(root: HTMLElement | null, tab: DraftTabId): DraftScrollPlace {
+  const body = root?.closest<HTMLElement>('.surface-dialog-body') ?? null;
+  const source = tab === 'json' ? root?.querySelector<HTMLElement>('.surface-source-box') ?? null : null;
+  return {
+    bodyTop: body?.scrollTop ?? 0,
+    sourceTop: source?.scrollTop ?? 0,
+    sourceLeft: source?.scrollLeft ?? 0,
+  };
+}
+
+function applyScrollPlace(root: HTMLElement | null, tab: DraftTabId, place: DraftScrollPlace) {
+  const body = root?.closest<HTMLElement>('.surface-dialog-body') ?? null;
+  if (body) body.scrollTop = place.bodyTop;
+  if (tab === 'json') {
+    const source = root?.querySelector<HTMLElement>('.surface-source-box') ?? null;
+    if (source) {
+      source.scrollTop = place.sourceTop;
+      source.scrollLeft = place.sourceLeft;
+    }
+  }
+}
+
+function DraftTaskTable({ tasks, draftId, project, expandedTasks, onToggleTask }: {
   tasks: readonly DraftTask[];
   draftId: string;
   project: string;
+  expandedTasks: readonly string[];
+  onToggleTask: (taskId: string, open: boolean) => void;
 }) {
   const columns = useMemo<readonly TableColumn<DraftTask>[]>(() => [
     { id: 'id', label: 'id', minWidth: 64, width: 96, kind: 'id', rowHeader: true,
@@ -38,7 +66,9 @@ function DraftTaskTable({ tasks, draftId, project }: {
   return <div className="chat-draft-tasks">
     <DataTable widthKey="design-tasks" label={t('설계 초안 Task')} columns={columns} items={items}
       room="title" saved={['id', 'deps', 'touches']} />
-    {specs.map(task => <details key={task.id} className="chat-draft-task-spec">
+    {specs.map(task => <details key={task.id} className="chat-draft-task-spec"
+      open={expandedTasks.includes(task.id)}
+      onToggle={event => onToggleTask(task.id, event.currentTarget.open)}>
       <summary data-user="">{task.id} · {task.title}</summary>
       <div className="chat-draft-task-spec-body" data-user="">
         <Markdown text={task.spec} project={project} scope={`design-draft-task-${draftId}/${task.id}`} />
@@ -73,23 +103,83 @@ export type DraftReaderProps = {
   selectedId?: string;
   onSelectDraft?: (id: string) => void;
   project: string;
+  chatId?: number;
   showHeading?: boolean;
   writeText?: ClipboardWriter;
+  onCaptureReady?: (capture: (() => void) | null) => void;
+  isClosing?: () => boolean;
 };
 
-export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, project,
-  showHeading = true, writeText = defaultClipboardWriter }: DraftReaderProps) {
-  const visible = activeDrafts(drafts);
-  const [localId, setLocalId] = useState('');
-  const [tab, setTab] = useState<DraftTabId>('design');
+function useDraftScrollSync(
+  rootRef: React.RefObject<HTMLDivElement | null>,
+  project: string,
+  chatId: number | undefined,
+  draftId: string,
+  tab: DraftTabId,
+  onCaptureReady?: (capture: (() => void) | null) => void,
+  isClosing?: () => boolean,
+) {
+  const memory = useDraftReadingMemory();
+  const saveCurrent = () => {
+    const root = rootRef.current;
+    if (!draftId || !root?.isConnected) return;
+    memory.setScrollPlace(project, chatId, draftId, tab, readScrollPlace(root, tab));
+  };
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!draftId || !root) return;
+    const save = () => {
+      if (!root.isConnected) return;
+      memory.setScrollPlace(project, chatId, draftId, tab, readScrollPlace(root, tab));
+    };
+    applyScrollPlace(root, tab, memory.scrollPlace(project, chatId, draftId, tab));
+    const body = root.closest<HTMLElement>('.surface-dialog-body');
+    const source = tab === 'json' ? root.querySelector<HTMLElement>('.surface-source-box') : null;
+    body?.addEventListener('scroll', save, { passive: true });
+    source?.addEventListener('scroll', save, { passive: true });
+    onCaptureReady?.(save);
+    return () => {
+      if (!isClosing?.()) save();
+      body?.removeEventListener('scroll', save);
+      source?.removeEventListener('scroll', save);
+      onCaptureReady?.(null);
+    };
+  }, [memory, rootRef, project, chatId, draftId, tab, onCaptureReady, isClosing]);
+  return saveCurrent;
+}
+
+export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, project, chatId,
+  showHeading = true, writeText = defaultClipboardWriter, onCaptureReady, isClosing }: DraftReaderProps) {
+  const memory = useDraftReadingMemory();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visible = useMemo(() => activeDrafts(drafts), [drafts]);
+  const [storedId, setStoredId] = useDraftSelection(project, chatId, visible);
   const [copyError, setCopyError] = useState('');
-  const selectedId = controlledId ?? localId;
+  const selectedId = controlledId ?? storedId;
+  const current = resolveSelectedDraft(visible, selectedId);
+  const currentId = current?.id ?? '';
+  const view = useSyncExternalStore(
+    memory.subscribe,
+    () => memory.view(project, chatId, currentId),
+    () => memory.view(project, chatId, currentId),
+  );
+  const saveCurrentScroll = useDraftScrollSync(
+    rootRef, project, chatId, currentId, view.tab, onCaptureReady, isClosing,
+  );
+
   const selectDraft = (id: string) => {
+    saveCurrentScroll();
     setCopyError('');
     if (onSelectDraft) onSelectDraft(id);
-    else setLocalId(id);
+    else setStoredId(id);
   };
-  const current = resolveSelectedDraft(visible, selectedId);
+  const selectTab = (key: Key) => {
+    saveCurrentScroll();
+    memory.setTab(project, chatId, currentId, String(key) as DraftTabId);
+  };
+  const toggleTask = (taskId: string, open: boolean) => {
+    memory.setTaskExpanded(project, chatId, currentId, taskId, open);
+  };
 
   if (!current) {
     return <p className="chat-draft-empty">{t('설계자가 초안을 저장하면 여기에 보입니다.')}</p>;
@@ -108,7 +198,8 @@ export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, p
       id: 'tasks',
       label: 'Task',
       content: <div className="chat-draft-body">
-        <DraftTaskTable tasks={current.body?.tasks ?? []} draftId={current.id} project={project} />
+        <DraftTaskTable tasks={current.body?.tasks ?? []} draftId={current.id} project={project}
+          expandedTasks={view.expandedTasks} onToggleTask={toggleTask} />
       </div>,
     },
     {
@@ -120,7 +211,7 @@ export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, p
     },
   ];
 
-  return <div className="chat-draft-reader">
+  return <div ref={rootRef} className="chat-draft-reader">
     <div className="chat-draft-toolbar">
       {showHeading && <h3 className="chat-draft-revision">{t('초안 r{0}', current.revision)}</h3>}
       {visible.length > 1 && <nav className="chat-draft-list" aria-label={t('초안 목록')}>
@@ -132,20 +223,39 @@ export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, p
       <CopyDraftJsonButton body={current.body} writeText={writeText} onError={setCopyError} />
     </div>
     {copyError && <Callout kind="error">{copyError}</Callout>}
-    <Tabs label={t('초안 보기')} items={tabItems} selectedKey={tab}
-      onSelectionChange={(key: Key) => setTab(String(key) as DraftTabId)} />
+    <Tabs label={t('초안 보기')} items={tabItems} selectedKey={view.tab} onSelectionChange={selectTab} />
   </div>;
 }
 
-export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, writeText }: {
+export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, chatId, writeText }: {
   drafts: readonly ContentsDraft[];
   selectedId?: string;
   onSelectDraft?: (id: string) => void;
   project: string;
+  chatId?: number;
   writeText?: ClipboardWriter;
 }) {
-  return <Dialog title={t('초안 전체 보기')} wide trigger={<SmallLabelButton>{t('초안 전체 보기')}</SmallLabelButton>}>
-    <DraftReader drafts={drafts} selectedId={selectedId} onSelectDraft={onSelectDraft}
-      project={project} writeText={writeText} />
-  </Dialog>;
+  const memory = useDraftReadingMemory();
+  const captureRef = useRef<(() => void) | null>(null);
+  const closingRef = useRef(false);
+  const registerCapture = useCallback((capture: (() => void) | null) => {
+    captureRef.current = capture;
+  }, []);
+  const isClosing = useCallback(() => closingRef.current, []);
+  const handleOpenChange = (open: boolean) => {
+    if (open) {
+      closingRef.current = false;
+    } else {
+      closingRef.current = true;
+      captureRef.current?.();
+    }
+  };
+  return <DraftReadingMemoryContext value={memory}>
+    <Dialog title={t('초안 전체 보기')} wide onOpenChange={handleOpenChange}
+      trigger={<SmallLabelButton>{t('초안 전체 보기')}</SmallLabelButton>}>
+      <DraftReader drafts={drafts} selectedId={selectedId} onSelectDraft={onSelectDraft}
+        project={project} chatId={chatId} writeText={writeText}
+        onCaptureReady={registerCapture} isClosing={isClosing} />
+    </Dialog>
+  </DraftReadingMemoryContext>;
 }

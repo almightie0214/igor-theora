@@ -68,6 +68,11 @@
   text-decoration: underline;
 }
 
+.chat-menu-goal {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
 .chat-menu-reading {
   display: flex;
   flex-direction: column;

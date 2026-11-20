@@ -4,15 +4,16 @@ import { useApi } from '../../data';
 import { SmallLabelButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import {
-  CopyDraftJsonButton, DraftReaderDialog, activeDrafts, resolveSelectedDraft, useOptionalToasts,
+  CopyDraftJsonButton, DraftReaderDialog, activeDrafts, resolveSelectedDraft,
+  useDraftSelection, useOptionalToasts,
 } from '../chat/contents';
 import type { ContentsDraft } from '../chat/contents';
 import type { Target } from './navigation';
 import type { DesignDetail } from './details';
 import type { ReadState } from './types';
 
-function DraftSummary({ draft, drafts, project, select, disabled, busy, send, onCopyError }: {
-  draft?: ContentsDraft; drafts: readonly ContentsDraft[]; project: string; select: (id: string) => void;
+function DraftSummary({ draft, drafts, project, chatId, select, disabled, busy, send, onCopyError }: {
+  draft?: ContentsDraft; drafts: readonly ContentsDraft[]; project: string; chatId?: number; select: (id: string) => void;
   disabled: boolean; busy: boolean; send: () => void; onCopyError: (message: string) => void;
 }) {
   if (!draft) return null;
@@ -22,7 +23,7 @@ function DraftSummary({ draft, drafts, project, select, disabled, busy, send, on
     <h3 data-user>{draft.title || draft.id} · r{draft.revision}</h3>
     <p data-user>{draft.body?.summary}</p>
     <div className="chat-draft-actions">
-      <DraftReaderDialog drafts={drafts} selectedId={draft.id} onSelectDraft={select} project={project} />
+      <DraftReaderDialog drafts={drafts} selectedId={draft.id} onSelectDraft={select} project={project} chatId={chatId} />
       <CopyDraftJsonButton body={draft.body} onError={onCopyError} />
       <SmallLabelButton isDisabled={disabled} isBusy={busy} onPress={send}>{draft.ready ? t('등록') : t('독립 검토 요청')}</SmallLabelButton>
     </div>
@@ -39,12 +40,17 @@ function DraftNotices({ copyError, error, result }: { copyError: string; error: 
     {result && <p role="status">{result}</p>}
   </>;
 }
+function draftChatId(target: Target | undefined, detail: ReadState<DesignDetail>): number | undefined {
+  return detail.data?.chat.id ?? (target?.kind === 'chat' ? target.chat : undefined);
+}
 export function DraftPane({ target, detail }: { target?: Target; detail: ReadState<DesignDetail> }) {
   const api = useApi(), toasts = useOptionalToasts(), pending = useRef(false);
-  const [selected, setSelected] = useState('');
+  const chatId = draftChatId(target, detail);
   const [copyError, setCopyError] = useState('');
   const [state, setState] = useState({ key: '', busy: false, error: '', result: '' });
-  const drafts = activeDrafts(detail.data?.drafts), draft = resolveSelectedDraft(drafts, selected);
+  const drafts = activeDrafts(detail.data?.drafts);
+  const [selected, setSelected] = useDraftSelection(target?.project ?? '', chatId, drafts);
+  const draft = resolveSelectedDraft(drafts, selected);
   const key = JSON.stringify([target?.project, detail.data?.chat.id, draft?.id, draft?.revision]);
   const current = state.key === key ? state : { busy: false, error: '', result: '' };
   async function send() {
@@ -66,7 +72,7 @@ export function DraftPane({ target, detail }: { target?: Target; detail: ReadSta
     {!target && <p>{t('Goal을 선택하세요')}</p>}
     <ReadFeedback detail={detail} />
     {!draft && target && <p>{t('설계자가 초안을 저장하면 여기에 보입니다.')}</p>}
-    <DraftSummary draft={draft} drafts={drafts} project={target?.project ?? ''} select={setSelected}
+    <DraftSummary draft={draft} drafts={drafts} project={target?.project ?? ''} chatId={chatId} select={setSelected}
       disabled={!detail.fresh || !!current.result} busy={current.busy} send={() => { void send(); }}
       onCopyError={setCopyError} />
     <DraftNotices copyError={copyError} error={current.error} result={current.result} />

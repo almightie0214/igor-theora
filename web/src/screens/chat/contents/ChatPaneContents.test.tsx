@@ -190,3 +190,128 @@ it('wires DraftReader and active draft filtering into DraftPane with single-POST
   expect(screen.getByRole('region', { name: '알림' }).textContent).toContain('Goal two를 등록했습니다.');
   expect(register.disabled).toBe(true);
 });
+
+const sharedMemoryDrafts: ContentsDraft[] = [
+  {
+    id: 'first',
+    title: '첫 초안',
+    revision: 1,
+    ready: false,
+    body: {
+      summary: '첫 요약',
+      design: '첫 설계',
+      tasks: [{ id: 't1', title: '작업 1', deps: [], touches: ['a.ts'], spec: '첫 작업 명세' }],
+    },
+  },
+  {
+    id: 'second',
+    title: '둘째 초안',
+    revision: 2,
+    ready: true,
+    body: {
+      summary: '둘째 요약',
+      design: '둘째 설계',
+      tasks: [{ id: 't2', title: '작업 2', deps: ['t1'], touches: ['b.ts'], spec: '둘째 작업 명세' }],
+    },
+  },
+];
+
+it('preserves draft selection, tab, task spec disclosure, and scroll across modal close/reopen in ChatPane', async () => {
+  const user = userEvent.setup();
+  const f = readFixture();
+  const chatSeven: ContentsChat = { id: 7, project: 'B', title: 'Goal 대화', goal: 'g-1' };
+  const chatNine: ContentsChat = { id: 9, project: 'B', title: '다른 대화', goal: 'g-2' };
+  const renderChatPane = (chat: ContentsChat) => (
+    <ToastProvider>
+      <ChatPane target={{ kind: 'goal', goal: chat.goal ?? 'g-1', project: chat.project }} chat={chat}
+        detail={ready({ chat, drafts: sharedMemoryDrafts, turns: [] }) as unknown as ChatRead} active attention={false} />
+    </ToastProvider>
+  );
+
+  const chatView = render(renderChatPane(chatSeven), { wrapper: f.Wrapper });
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  let dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  await user.click(within(dialog).getByRole('button', { name: 'second · 둘째 초안' }));
+  await user.click(within(dialog).getByRole('tab', { name: 'Task' }));
+  const chatSpecSummary = within(dialog).getByText('t2 · 작업 2');
+  await user.click(chatSpecSummary);
+  expect((chatSpecSummary.closest('details') as HTMLDetailsElement).open).toBe(true);
+  (dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop = 148;
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Reopen in the same chat: selection, tab, disclosure, and scroll remain intact.
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'second · 둘째 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
+  expect((within(dialog).getByText('t2 · 작업 2').closest('details') as HTMLDetailsElement).open).toBe(true);
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(148);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Switching to another chat starts fresh, and returning restores chat 7's reading state.
+  chatView.rerender(renderChatPane(chatNine));
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'first · 첫 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: '설계' }).getAttribute('aria-selected')).toBe('true');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  chatView.rerender(renderChatPane(chatSeven));
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'second · 둘째 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(148);
+});
+
+it('preserves draft selection, tab, task spec disclosure, and scroll across modal close/reopen in DraftPane', async () => {
+  const user = userEvent.setup();
+  const f = readFixture();
+  const makeDraftDetail = (id: number) => ({
+    chat: { id, project: 'B', title: `초안 방 ${id}` },
+    turns: [],
+    drafts: sharedMemoryDrafts,
+  }) as unknown as DesignDetail;
+  const renderDraftPane = (id: number) => (
+    <ToastProvider>
+      <DraftPane target={{ kind: 'chat', chat: id, project: 'B' }} detail={ready(makeDraftDetail(id))} />
+    </ToastProvider>
+  );
+
+  const draftView = render(renderDraftPane(8), { wrapper: f.Wrapper });
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  let dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  await user.click(within(dialog).getByRole('button', { name: 'second · 둘째 초안' }));
+  await user.click(within(dialog).getByRole('tab', { name: 'Task' }));
+  const draftSpecSummary = within(dialog).getByText('t2 · 작업 2');
+  await user.click(draftSpecSummary);
+  expect((draftSpecSummary.closest('details') as HTMLDetailsElement).open).toBe(true);
+  (dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop = 112;
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // DraftPane keeps selection synced and reopening restores tab, spec disclosure, and scroll.
+  expect(screen.getByText('둘째 요약')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('button', { name: 'second · 둘째 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
+  expect((within(dialog).getByText('t2 · 작업 2').closest('details') as HTMLDetailsElement).open).toBe(true);
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(112);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Visiting chat 10 in DraftPane isolates state; returning to chat 8 restores it.
+  draftView.rerender(renderDraftPane(10));
+  expect(screen.getByText('첫 요약')).toBeTruthy();
+  draftView.rerender(renderDraftPane(8));
+  expect(screen.getByText('둘째 요약')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
+  expect((within(dialog).getByText('t2 · 작업 2').closest('details') as HTMLDetailsElement).open).toBe(true);
+  expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(112);
+});

@@ -66,8 +66,84 @@ it('shows inline cumulative usage and registered Goal links on wide screens, fol
   expect(screen.queryByRole('link', { name: 'Goal g-one 확인' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '대화 메뉴' }));
   expect(screen.getByText('누적 사용량 · 입력 1.5k (캐시 500) · 출력 250')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Goal g-one 확인' })).toBeTruthy();
-  expect(screen.getAllByRole('menuitem').map(node => node.textContent)).toEqual(['설정', '압축', '초기화', '삭제']);
+  const phoneGoalItem = screen.getByRole('menuitem', { name: 'Goal g-one 확인' });
+  expect(phoneGoalItem.tagName).toBe('A');
+  expect(phoneGoalItem.getAttribute('href')).toBe('/goal/g-one?project=A&source=B');
+  expect(screen.getAllByRole('menuitem').map(node => node.textContent)).toEqual([
+    'Goal g-one 확인', '설정', '압축', '초기화', '삭제',
+  ]);
+});
+
+it('focuses registered Goal link first in phone menu, supports keyboard traversal, activation, Escape restore, and falls back to scope without Goals', async () => {
+  const user = userEvent.setup();
+  const f = readFixture();
+  window.innerWidth = 390;
+  const chat: ContentsChat = {
+    id: 7, project: 'B', title: '등록 대화', uncached: 400, cached: 100, output: 50,
+  };
+  const withGoals: ContentsDraft[] = [
+    { id: 'one', title: '첫 등록', revision: 1, ready: false, goal_id: 'g-one' },
+    { id: 'two', title: '둘째 등록', revision: 1, ready: false, goal_id: 'g-two' },
+  ];
+  const ui = (drafts: readonly ContentsDraft[]) => (
+    <ToastProvider>
+      <ChatHeading chat={chat} drafts={drafts} project="B" attention={false} active />
+    </ToastProvider>
+  );
+
+  const view = render(ui(withGoals), { wrapper: f.Wrapper });
+  const trigger = screen.getByRole('button', { name: '대화 메뉴' });
+
+  // Enter opens with first focus strategy on the first registered Goal link (not scope).
+  // happy-dom leaves initial overlay focus on the popover container; Tab enters the menu's roving tabIndex=0 item.
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  const firstGoal = screen.getByRole('menuitem', { name: 'Goal g-one 확인' });
+  const secondGoal = screen.getByRole('menuitem', { name: 'Goal g-two 확인' });
+  const scopeItem = screen.getByRole('menuitem', { name: '설정' });
+  expect(firstGoal.tabIndex).toBe(0);
+  expect(scopeItem.tabIndex).toBe(-1);
+  await user.tab();
+  expect(document.activeElement).toBe(firstGoal);
+
+  // Arrow keys move across Goal links into actions, skipping reading block and separator.
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(secondGoal);
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(scopeItem);
+  await user.keyboard('{ArrowUp}');
+  expect(document.activeElement).toBe(secondGoal);
+  await user.keyboard('{ArrowUp}');
+  expect(document.activeElement).toBe(firstGoal);
+
+  // Escape closes the phone menu and returns focus to the trigger.
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('menu', { name: '대화 메뉴' })).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+
+  // ArrowDown opens on the first Goal link and Enter activates navigation to that Goal.
+  await user.keyboard('{ArrowDown}');
+  const reopenedGoal = screen.getByRole('menuitem', { name: 'Goal g-one 확인' });
+  expect(reopenedGoal.tabIndex).toBe(0);
+  await user.tab();
+  expect(document.activeElement).toBe(reopenedGoal);
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.queryByRole('menu', { name: '대화 메뉴' })).toBeNull());
+  expect(location.pathname).toBe('/goal/g-one');
+  expect(new URLSearchParams(location.search).get('project')).toBe('A');
+  expect(new URLSearchParams(location.search).get('source')).toBe('B');
+
+  // Without registered Goals, first focus in the phone menu lands on scope.
+  view.rerender(ui([]));
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  const fallbackScope = screen.getByRole('menuitem', { name: '설정' });
+  expect(fallbackScope.tabIndex).toBe(0);
+  await user.tab();
+  expect(document.activeElement).toBe(fallbackScope);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('menu', { name: '대화 메뉴' })).toBeNull());
+  expect(document.activeElement).toBe(trigger);
 });
 
 it('handles scope errors across SSE rerenders, prevents duplicate submission while busy, and restores focus to the trigger', async () => {
