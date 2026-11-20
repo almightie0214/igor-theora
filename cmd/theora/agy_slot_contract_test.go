@@ -32,6 +32,8 @@ func TestAgySlot(t *testing.T) {
 	t.Run("selectionAndQuota", checkAgySelection)
 	t.Run("selectedThenGone", checkAgySelectedGone)
 	t.Run("failureCleanup", checkAgyStartFailure)
+	t.Run("releaseContention", checkAgyReleaseContention)
+	t.Run("releaseRetry", checkAgyReleaseRetry)
 	t.Run("opaqueCredential", checkAgyOpaque)
 }
 
@@ -497,6 +499,96 @@ func checkAgyStartFailure(t *testing.T) {
 	_, _, stop, err := start(t.Context(), "", []string{"agy", "acp"}, nil)
 	if err == nil || stop != nil || len(agyState(t, f).Holders) != 0 || f.wakes != 1 {
 		t.Fatal("failed start retained holder", err)
+	}
+}
+
+// Settlement can own the lock longer than the old cleanup timeout. Keep the
+// fake lookup pending with signals; the timer exercises that actual boundary.
+func checkAgyReleaseContention(t *testing.T) {
+	_, f := newAgyFixture(t)
+	seedAgy(t, f, "a", "b")
+	stopped := make(chan struct{})
+	wakes := make(chan struct{}, 4)
+	f.slot.wake = func() { wakes <- struct{}{} }
+	start := f.slot.start("agy", func(context.Context, string, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		return nil, nil, func() error { close(stopped); return nil }, nil
+	})
+	request, cancelRequest := context.WithCancel(contractContext(t))
+	defer cancelRequest()
+	_, _, stop, err := start(request, "", []string{"agy", "acp"}, nil)
+	designOK(t, err)
+	f.cred = agyCredential("a", "renewed-a")
+	identifying, finishIdentity := make(chan struct{}), make(chan struct{})
+	f.slot.identify = func(context.Context) (string, codex.Quota, error) {
+		close(identifying)
+		<-finishIdentity
+		return "a", codex.Quota{}, nil
+	}
+	settled, released := make(chan error, 1), make(chan error, 1)
+	// Always unblock and join both owners before the fixture closes its store.
+	defer func() {
+		close(finishIdentity)
+		designOK(t, awaitSignal(t, settled))
+		designOK(t, awaitSignal(t, released))
+		compareEqual(t, len(agyState(t, f).Holders), 0)
+		compareEqual(t, len(wakes), 2) // adoption and the last execution release
+		designOK(t, agyAcquire(t, f, "agy-2")())
+	}()
+	ctx := contractContext(t)
+	go func() { _, err := f.slot.adopt(ctx); settled <- err }()
+	go func() {
+		select {
+		case <-identifying:
+		case <-finishIdentity: // also collect the child when the test fails early
+		}
+		cancelRequest()
+		released <- stop()
+	}()
+	awaitSignal(t, stopped)
+	timer := time.NewTimer(6 * time.Second)
+	defer timer.Stop()
+	select {
+	case err := <-released:
+		released <- err // cleanup still joins the failed release
+		t.Errorf("release abandoned its holder while settlement held the lock: %v", err)
+	case <-timer.C:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func checkAgyReleaseRetry(t *testing.T) {
+	for _, stage := range []string{"read", "save"} {
+		t.Run(stage, func(t *testing.T) {
+			_, f := newAgyFixture(t)
+			seedAgy(t, f, "a", "b")
+			release := agyAcquire(t, f, "agy")
+			path := filepath.Join(f.slot.dir, "agy-slot.json")
+			breakState := func() {
+				designOK(t, os.Rename(path, path+".saved"))
+				designOK(t, os.Mkdir(path, 0700))
+			}
+			alive := f.slot.alive
+			if stage == "read" {
+				breakState()
+			} else {
+				// snapshot has read the state before checking its holder PID.
+				f.slot.alive = func(pid int) bool { breakState(); return alive(pid) }
+			}
+			if err := release(); !errors.Is(err, errSlotIO) {
+				t.Errorf("expected failed cleanup, got %v", err)
+			}
+			f.slot.alive = alive
+			designOK(t, os.Remove(path))
+			designOK(t, os.Rename(path+".saved", path))
+			compareEqual(t, len(agyState(t, f).Holders), 1)
+			compareEqual(t, f.wakes, 0)
+			designOK(t, release())
+			designOK(t, release()) // successful cleanup is idempotent
+			compareEqual(t, len(agyState(t, f).Holders), 0)
+			compareEqual(t, f.wakes, 1)
+			designOK(t, agyAcquire(t, f, "agy-2")())
+		})
 	}
 }
 

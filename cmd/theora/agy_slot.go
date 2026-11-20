@@ -259,11 +259,17 @@ func (s *agySlot) acquire(ctx context.Context, key string) (func() error, *agyOb
 	if err != nil {
 		return nil, observed, err
 	}
-	var once sync.Once
-	var releaseErr error
+	var mu sync.Mutex
+	released := false
 	return func() error {
-		once.Do(func() { releaseErr = s.release(id) })
-		return releaseErr
+		mu.Lock()
+		defer mu.Unlock()
+		if released {
+			return nil
+		}
+		err := s.release(id)
+		released = err == nil
+		return err
 	}, observed, nil
 }
 
@@ -312,10 +318,10 @@ func (s *agySlot) conflict(state agySlotState, key string) bool {
 }
 
 func (s *agySlot) release(id string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	// Settlement owns this lock across identity I/O. Collection must wait for
+	// that owner, independently of the ended request, before dropping its holder.
 	last := false
-	err := s.locked(ctx, func(state *agySlotState) error {
+	err := s.locked(context.Background(), func(state *agySlotState) error {
 		state.Holders = slices.DeleteFunc(state.Holders, func(h agyHolder) bool { return h.ID == id })
 		last = len(state.Holders) == 0
 		return s.save(state)
