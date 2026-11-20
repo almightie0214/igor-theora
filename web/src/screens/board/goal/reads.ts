@@ -1,21 +1,33 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useConsoleData, useDataSelector } from '../../../data';
+import type { ConsoleStore } from '../../../data';
 import type { FinishedHeads } from '../../../data/finished';
 import type { BoardGoal, BoardTask } from '../model';
 import { goalKey } from '../model';
 
 type HeadDemand = { project: string; rev: string; open: boolean; read: boolean };
+/** A cached immutable projection over the independently published finished-head entries. */
+class HeadSnapshot {
+  private snapshot: Readonly<Record<string, FinishedHeads>> = {};
+  constructor(private store: ConsoleStore, private projects: readonly string[]) {}
+  read = () => {
+    const next = Object.fromEntries(this.projects.map(project => [project, this.store.finished.get(project)]));
+    if (Object.keys(next).some(project => next[project] !== this.snapshot[project])) this.snapshot = next;
+    return this.snapshot;
+  };
+}
 export function useHeads(demands: readonly HeadDemand[]) {
   const store = useConsoleData(), visible = useDataSelector(state => state.visible);
-  const observed = useMemo(() => new Map<string, HeadDemand>(), [store]);
+  const observed = useRef<{ store: ConsoleStore; demands: ReadonlyMap<string, HeadDemand> } | undefined>(undefined);
   const serialized = JSON.stringify(demands);
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
     const wanted = JSON.parse(serialized) as typeof demands;
-    const before = new Map(observed); observed.clear();
+    const before = observed.current?.store === store ? observed.current.demands : new Map<string, HeadDemand>();
+    observed.current = { store, demands: new Map(wanted.map(item => [item.project, item])) };
     wanted.forEach(item => {
-      const previous = before.get(item.project); observed.set(item.project, item);
+      const previous = before.get(item.project);
       if (!item.read) return;
       // An already-open sibling is not a new demand or an explicit retry.
       const changed = !previous || previous.rev !== item.rev || !previous.read || item.open && !previous.open;
@@ -23,17 +35,9 @@ export function useHeads(demands: readonly HeadDemand[]) {
       void store.finished.load(item.project, false, controller.signal);
     });
     return () => controller.abort();
-  }, [store, serialized, visible, observed]);
-  const read = useMemo(() => {
-    const wanted = JSON.parse(serialized) as typeof demands;
-    let previous: Readonly<Record<string, FinishedHeads>> = {};
-    return () => {
-      const next = Object.fromEntries(wanted.map(({ project }) => [project, store.finished.get(project)]));
-      if (Object.keys(next).some(project => next[project] !== previous[project])) previous = next;
-      return previous;
-    };
-  }, [store, serialized]);
-  return useSyncExternalStore(store.finished.subscribe, read, read);
+  }, [store, serialized, visible]);
+  const snapshot = useMemo(() => new HeadSnapshot(store, (JSON.parse(serialized) as HeadDemand[]).map(item => item.project)), [store, serialized]);
+  return useSyncExternalStore(store.finished.subscribe, snapshot.read, snapshot.read);
 }
 export type TaskRead = { revision: string; rows?: readonly BoardTask[]; error?: string; loading: boolean; at?: string };
 export type TaskDemand = { goal: BoardGoal; revision: string };
@@ -43,7 +47,7 @@ export function useEndedTasks(demands: readonly TaskDemand[]) {
   const cache = useRef<Record<string, TaskRead>>({});
   const active = useRef(new Map<string, { revision: string; controller: AbortController }>());
   const required = useRef(new Map<string, string>());
-  const [entries, setEntries] = useState(cache.current);
+  const [entries, setEntries] = useState<Record<string, TaskRead>>({});
   const serialized = JSON.stringify(demands);
   useEffect(() => {
     const requests = active.current;
