@@ -78,6 +78,26 @@ it.each([[800, 50, 100], [900, 50, 420 / 900 * 100], [1200, 75, 60], [2000, 10, 
   },
 );
 
+it.each(['valid', 'missing', 'hidden', 'inert', 'disconnected', 'absent'] as const)('prioritizes only a usable explicit return policy over later list focus (%s)', async policy => {
+  const rect = HTMLDivElement.prototype.getBoundingClientRect;
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: 1200, height: 800 });
+  function PolicyFixture() {
+    const [open, setOpen] = useState(false);
+    const target = () => policy === 'missing' ? null : policy === 'disconnected' ? document.createElement('button') : document.getElementById('explicit-row');
+    return <PanelLayout memoryKey="policy" returnFocus={policy === 'absent' ? undefined : target}
+      onClose={() => setOpen(false)} detail={open ? { id: 'one', title: 'Details', children: 'Body' } : undefined}>
+      <button id="explicit-row" hidden={policy === 'hidden'} inert={policy === 'inert'}>Original target</button>
+      <button onClick={() => setOpen(true)}>Open</button><button>Later list focus</button>
+    </PanelLayout>;
+  }
+  try {
+    render(<PolicyFixture />); const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    const later = screen.getByRole('button', { name: 'Later list focus' }); later.focus();
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    expect(document.activeElement).toBe(policy === 'valid' ? screen.getByRole('button', { name: 'Original target' }) : later);
+  } finally { HTMLDivElement.prototype.getBoundingClientRect = rect; }
+});
 it('returns to a surviving row when a live update replaced the opener', async () => {
   function Replacement() {
     const [open, setOpen] = useState(false);

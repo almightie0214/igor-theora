@@ -1,0 +1,57 @@
+import { memo } from 'react';
+import { Link } from 'react-aria-components';
+import { t } from '../../app/language';
+import { useNavigate } from '../../app/navigation';
+import { IconButton, SmallLabelButton, StatusIndicator } from '../../parts/controls';
+import { Menu } from '../../parts/surfaces';
+import { TaskExecutionControls } from '../detail/ExecutionControls';
+import type { Task } from '../detail/types';
+import { statusName } from '../../shell/names';
+import { goalLabel, taskAnswerWaiting, taskLabel, taskStatus } from './model';
+import type { BoardTask, Project } from './model';
+
+export type BoardRow = BoardTask & Task & { hint: string; goalLabel: string };
+export const GoalCell = memo(function GoalCell({ task }: { task: BoardRow }) {
+  return <span className="board-goal"><Link href={`/goal/${encodeURIComponent(task.goal)}?project=${encodeURIComponent(task.project)}`}
+    aria-label={`${task.project_name} · ${task.goalLabel} · ${task.goal_title || task.goal}`}>
+    {task.goalLabel}</Link><span title={task.goal_title}>{task.goal_title || task.goal}</span></span>;
+});
+export const TaskCell = memo(function TaskCell({ task, href }: { task: BoardRow; href: string }) {
+  return <span className="board-task" data-board-key={JSON.stringify([task.project, task.goal, task.id])} data-running={taskStatus(task) === 'running'}>
+    <span>{taskLabel(task)}</span><Link href={href}>{task.title}</Link><span className="board-sr">{statusName(taskStatus(task))}</span>
+  </span>;
+});
+export const ProgressCell = memo(function ProgressCell({ task }: { task: BoardRow }) {
+  const chat = taskAnswerWaiting(task) && task.human_questions?.at(-1)?.chat;
+  return <span className="board-progress"><span title={task.hint}>{task.hint}</span>{chat &&
+    <Link className="board-chat" href={`/design/${chat}?project=${encodeURIComponent(task.project)}`}>{t('Goal 대화')}</Link>}</span>;
+});
+export const RowActions = memo(function RowActions({ task, onOpen }: {
+  task: BoardRow; onOpen: (task: BoardTask) => void;
+}) {
+  const navigate = useNavigate();
+  return <span className="board-row-actions" onPointerDown={event => event.stopPropagation()}
+    onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}><TaskExecutionControls task={task} compact />
+    <Menu label={`${taskLabel(task)} · ${t('동작')}`} trigger={<IconButton size="small" icon="more" label={`${taskLabel(task)} · ${t('더 보기')}`} />}
+      items={[{ id: 'open', label: t('상세') }, { id: 'goal', label: `${task.goalLabel} | ${task.goal_title || task.goal}` }]}
+      onAction={key => { if (key === 'open') onOpen(task); else navigate(`/goal/${encodeURIComponent(task.goal)}?project=${encodeURIComponent(task.project)}`); }} />
+  </span>;
+});
+export function TaskSummary({ task }: { task: BoardRow }) {
+  return <><StatusIndicator status={taskStatus(task)} label={statusName(taskStatus(task))} />
+    <p>{task.title}</p><p>{task.hint}</p>{task.blocked_reason && <pre>{task.blocked_reason}</pre>}</>;
+}
+export function RunningChips({ tasks, value, onChange }: {
+  tasks: readonly BoardTask[]; value: string; onChange: (value: string) => void;
+}) {
+  const paused = tasks.filter(task => taskStatus(task) === 'paused').length;
+  if (!paused && !value) return null;
+  return <>{['running', 'paused'].map(status => <SmallLabelButton key={status} aria-pressed={status === value}
+    onPress={() => onChange(status === value ? '' : status)}>
+    {statusName(status)} {status === 'paused' ? paused : tasks.length - paused}
+  </SmallLabelButton>)}</>;
+}
+export function boardRows(tasks: readonly BoardTask[], projects: readonly Project[]): BoardRow[] {
+  return tasks.map(task => ({ ...task, title: task.title || task.id, hint: '',
+    goalLabel: goalLabel({ project: task.project, id: task.goal, seq: task.goal_seq }, projects) })) as BoardRow[];
+}

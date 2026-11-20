@@ -211,10 +211,14 @@ it('revalidates a queued batch, releases removed members and shares generations 
   requests.calls[2].reply(accepted('A', 9)); await next;
 });
 
-it('keeps the Task control through acknowledgment, stale SSE and another source; stop completion comes only from SSE', async () => {
-  const { store, requests } = fixture(), user = userEvent.setup(); seed(store, [task()]);
-  render(provide(store, <TaskExecutionControls task={task()} compact />));
+it.each([undefined, 'Registry name'])('keeps the Task control and caller name %s through acknowledgment and live SSE; stop completes only from SSE', async projectName => {
+  const { store, requests } = fixture(), user = userEvent.setup(); seed(store, [{ ...task(), project_name: 'Raw name' }]);
+  const { rerender } = render(provide(store, <TaskExecutionControls task={{ ...task(), project_name: projectName }} compact />));
   const trigger = screen.getByRole('button', { name: /시작$/ });
+  expect(trigger.getAttribute('aria-label')).toContain(projectName ?? 'Raw name');
+  const renamed = projectName === undefined ? undefined : 'Renamed registry';
+  rerender(provide(store, <TaskExecutionControls task={{ ...task(), project_name: renamed }} compact />));
+  expect(trigger.getAttribute('aria-label')).toContain(renamed ?? 'Raw name');
   await user.click(trigger); await calls(requests, 1);
   expect(trigger.getAttribute('aria-busy')).toBe('true');
   expect(trigger.getAttribute('aria-label')).toMatch(/시작 요청 중…$/);
@@ -226,6 +230,7 @@ it('keeps the Task control through acknowledgment, stale SSE and another source;
   expect(trigger.getAttribute('aria-busy')).toBe('true');
   act(() => store.rows({ source: 'A', execution: control(3), tasks: [{ ...task('A', 't', 3), execution: { generation: 3, selected: true } }] }));
   expect(screen.getByRole('button', { name: /일시정지$/ })).toBe(trigger);
+  expect(trigger.getAttribute('aria-label')).toContain(renamed ?? 'A');
   expect(trigger.hasAttribute('disabled')).toBe(false);
   expect(trigger.getAttribute('aria-busy')).toBeNull();
   await user.click(trigger); await calls(requests, 2);

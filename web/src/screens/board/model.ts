@@ -102,7 +102,7 @@ export function boardData(state: ConsoleState, projects: readonly Project[], pro
     // This is a projection over the store's already-merged snapshots, not SSE merging.
     const rich = mergeRows(view?.tasks ?? [], view?.graph_tasks ?? []);
     const all = mergeRows(matches, rich).map(row => ({ ...row, project: item.id,
-      project_name: row.project_name || item.name, execution_control: view?.execution }) as BoardTask);
+      project_name: item.name, execution_control: view?.execution }) as BoardTask);
     const rows = all.filter(task => !query || keys.has(taskKey(task)));
     const tasks = rows.filter(task => task.status !== 'done' && !task.closed);
     const heads = new Map((view?.goals ?? []).map(goal => [goal.id, goal]));

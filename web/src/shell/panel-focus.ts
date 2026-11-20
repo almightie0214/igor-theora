@@ -10,9 +10,9 @@ export function usePanelFocus(id: string | undefined, returnFocus?: () => HTMLEl
     if (id && !heading.current?.contains(document.activeElement)) focusVisible(heading.current);
   }, [id]);
   const returnTarget = () => {
-    if (focusReady(opener.current)) return opener.current;
     const replacement = returnFocus?.();
     if (focusReady(replacement)) return replacement;
+    if (focusReady(opener.current)) return opener.current;
     return list.current?.querySelector<HTMLElement>('[role=grid],.table-scroll') ?? list.current;
   };
   const onFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
