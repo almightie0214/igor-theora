@@ -98,6 +98,9 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 	if err != nil {
 		return uicheckFixture{}, err
 	}
+	if err := uicheckChoiceChats(ctx, s, project, now); err != nil {
+		return uicheckFixture{}, err
+	}
 	return uicheckFixture{
 		taskPath:   "/task/" + uicheckGoal + "/board-states?run=" + strconv.FormatInt(run, 10),
 		designPath: "/design/" + strconv.FormatInt(chat, 10),
@@ -162,4 +165,38 @@ func uicheckChat(ctx context.Context, s *store.Store, project string, now time.T
 	}
 	_, _, err = s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "설정 화면의 이모지 아이콘 자리도 같은 기준으로 봐 달라.", Mode: "queue", RequestID: "uicheck-chat-2"}, now.Add(-90*time.Minute))
 	return chat, err
+}
+
+const (
+	uicheckChoiceModel          = `{"provider":"codex","model":"gpt-6.1-sol","context_tokens":200000}`
+	uicheckChoiceAnswerDecision = `{"questions":[{"title":"어떻게 진행할까요?","description":"첫 질문 설명","recommended":"a","options":[{"id":"b","label":"둘째","description":"둘째 설명"},{"id":"a","label":"첫째","description":"첫째 설명"}]},{"title":"두 번째 질문","recommended":"x","options":[{"id":"y","label":"나중"},{"id":"x","label":"지금"}]}]}`
+	uicheckChoiceCloseDecision  = `{"questions":[{"title":"닫을 결정","options":[{"id":"a","label":"하나"}]}]}`
+)
+
+func uicheckChoiceChats(ctx context.Context, s *store.Store, project string, now time.Time) error {
+	for i, item := range []struct {
+		prompt, answer, decision string
+		at                       time.Duration
+	}{
+		{"설계 방향을 정해 주세요.", "아래 선택지에서 골라 주세요.", uicheckChoiceAnswerDecision, -80 * time.Minute},
+		{"닫을 질문입니다.", "선택해 주세요.", uicheckChoiceCloseDecision, -70 * time.Minute},
+	} {
+		chat, err := s.AddDesignChat(ctx, "sandbox", []string{project}, now.Add(item.at))
+		if err != nil {
+			return err
+		}
+		_, turn, err := s.AddDesignTurn(ctx, chat, store.DesignTurnInput{
+			Text:           item.prompt,
+			Model:          uicheckChoiceModel,
+			RequestID:      "uicheck-choice-" + strconv.Itoa(i+1),
+			AcceptsChoices: true,
+		}, now.Add(item.at+time.Minute))
+		if err != nil {
+			return err
+		}
+		if err := s.AnswerDesignTurn(ctx, turn, 0, item.answer, store.DesignTurnMeta{Decision: json.RawMessage(item.decision)}, now.Add(item.at+2*time.Minute)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

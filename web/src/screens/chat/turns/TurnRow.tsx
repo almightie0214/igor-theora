@@ -92,7 +92,7 @@ export function TurnRow({ turn, turns, chat, project, active, live, scope, allPh
             </>} />
           <AnswerBubble turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />
           <AssistantUndo turn={turn} project={project} />
-          <DecisionCard turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
+          <DecisionCard chatId={chat?.id} turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
             project={project} allPhotos={allPhotos} scope={scope} />
         </div>
       </div>

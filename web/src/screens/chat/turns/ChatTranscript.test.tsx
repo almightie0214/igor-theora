@@ -227,13 +227,15 @@ it('renders answered, closed, pending, register, and inactive decision cards whi
   expect(within(closed).queryByRole('textbox')).toBeNull();
   expect(within(closed).queryByRole('list')).toBeNull();
 
-  // Pending register card shows recommended option first.
+  // Pending register card shows recommended option first as interactive radios.
   const register = document.querySelector('[data-choice="13"]') as HTMLElement;
   expect(register.getAttribute('data-choice-kind')).toBe('register');
-  const optionItems = within(register).getAllByRole('listitem');
-  expect(optionItems[0].textContent).toContain('등록');
-  expect(optionItems[0].textContent).toContain('추천');
-  expect(optionItems[1].textContent).toContain('아직');
+  const radios = within(register).getAllByRole('radio') as HTMLInputElement[];
+  expect(radios.map(radio => radio.value)).toEqual(['go', 'later']);
+  const optionBoxes = register.querySelectorAll('[data-choice-option-box]');
+  expect(optionBoxes[0].textContent).toContain('등록');
+  expect(optionBoxes[0].textContent).toContain('추천');
+  expect(optionBoxes[1].textContent).toContain('아직');
 });
 
 it('transitions pending decision cards to answered and closed states on update without rendering invalid timestamps', () => {
@@ -258,7 +260,7 @@ it('transitions pending decision cards to answered and closed states on update w
     turns: [pendingTurnItem],
     chat: { id: 7, project: 'A', title: 'Room', pending_choice: 13 },
   });
-  expect(within(document.querySelector('[data-choice="13"]') as HTMLElement).getAllByRole('listitem')).toHaveLength(2);
+  expect(within(document.querySelector('[data-choice="13"]') as HTMLElement).getAllByRole('radio')).toHaveLength(2);
 
   // Transition to closed without a valid timestamp omits <time> and removes options.
   rerender({
@@ -268,7 +270,7 @@ it('transitions pending decision cards to answered and closed states on update w
   const closedCard = document.querySelector('[data-choice="13"]') as HTMLElement;
   expect(closedCard.querySelector('time')).toBeNull();
   expect(within(closedCard).getByText('닫음')).toBeTruthy();
-  expect(within(closedCard).queryByRole('list')).toBeNull();
+  expect(within(closedCard).queryByRole('radiogroup')).toBeNull();
 
   // Transition to answered displays checkmarked answer, delivery status, and designer reply.
   rerender({
@@ -290,7 +292,7 @@ it('transitions pending decision cards to answered and closed states on update w
   const answeredRegister = document.querySelector('[data-choice="13"]') as HTMLElement;
   expect(answeredRegister.textContent).toContain('✓ Goal g1를 등록할까요?: 등록');
   expect(within(answeredRegister).getByRole('img', { name: '반영됨' })).toBeTruthy();
-  expect(within(answeredRegister).queryByRole('list')).toBeNull();
+  expect(within(answeredRegister).queryByRole('radiogroup')).toBeNull();
   expect(screen.getByText('Goal g1를 등록했습니다.')).toBeTruthy();
 });
 
