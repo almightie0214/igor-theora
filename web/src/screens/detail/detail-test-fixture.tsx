@@ -1,16 +1,26 @@
+import { readFileSync } from 'node:fs';
 import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import type { MouseEvent } from 'react';
+import { readAddress } from '../../app/address';
+import type { Address } from '../../app/address';
 import { applyLanguage } from '../../app/language';
-import { useAddress } from '../../app/navigation';
+import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import type { Fetch, SourceSnapshot } from '../../data';
 import { deferred } from '../../data/test-helpers';
+import { useMedia } from '../../shell/environment';
 import { ShellServices } from '../../shell/ShellServices';
+import { ResponsivePanes } from '../workspace/ResponsivePanes';
+import type { Pane } from '../workspace/navigation';
+import { WorkspaceLayout } from '../workspace/WorkspaceLayout';
 import type { OverviewTask } from './OverviewTab';
 import type { DetailTabRegistration, DetailTabSlotProps, DetailTabSlots } from './tabs';
 import { TaskDetail } from './TaskDetail';
 import type { GoalDetail } from './useTaskDetail';
+import { WorkspaceDetail } from './WorkspaceDetail';
+import type { WorkspaceDetailLifecycle } from './WorkspaceDetail';
 
 export type TargetReply =
   | { kind: 'ok'; body: unknown }
@@ -223,7 +233,7 @@ export function mountTaskDetail(data: DetailDataFixture, options: MountDetailOpt
   function Host() {
     const address = useAddress();
     const [active, setActive] = useState(options.active ?? true);
-    updateActive = setActive;
+    useLayoutEffect(() => { updateActive = setActive; }, []);
     return <TaskDetail address={address} active={active} copy={copy}
       tabSlots={options.tabSlots} registrations={options.registrations} now={options.now ?? fixedClock} />;
   }
@@ -273,5 +283,245 @@ export function createSlotProbe(name: string, sentinel: string, received: Detail
       <button type="button" onClick={() => onOpenTask({ project: 'B', goal: 'g', id: 'u' })}>{`${name}-open-b-u`}</button>
       <button type="button" onClick={() => onNavigate('/tasks?project=A&view=goals')}>{`${name}-go-list`}</button>
     </div>;
+  };
+}
+
+const surfaceStyles = `${readFileSync('src/screens/workspace/layout.css', 'utf8')}\n${readFileSync('src/screens/detail/detail.css', 'utf8')}`;
+
+export type MountWorkspaceSurfaceOptions = {
+  path: string;
+  width?: number;
+  initialPane?: Pane;
+  listVisible?: boolean;
+  screenVisible?: boolean;
+  preservedGoalPath?: string;
+  tabSlots?: DetailTabSlots;
+  preservedTabSlots?: DetailTabSlots;
+  registrations?: readonly DetailTabRegistration[];
+  now?: number;
+};
+
+type ProgressFixtureProps = {
+  lifecycle: WorkspaceDetailLifecycle;
+  expanded: boolean;
+  hidePrimaryLink: boolean;
+  onToggleExpand: () => void;
+  onOpenHref: (href: string) => void;
+};
+
+function SurfaceProgress({ lifecycle, expanded, hidePrimaryLink, onToggleExpand, onOpenHref }: ProgressFixtureProps) {
+  const follow = (href: string) => (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    onOpenHref(href);
+  };
+  return <section className="surface-progress" aria-label="Goal 진행">
+    <output data-testid="progress-lifecycle">{JSON.stringify(lifecycle)}</output>
+    <ul>
+      <li>
+        {!hidePrimaryLink && (
+          <a href="/task/g/t?project=A&source=A" onClick={follow('/task/g/t?project=A&source=A')}>T-1</a>
+        )}
+        <button type="button" aria-expanded={expanded} onClick={onToggleExpand}>A g/t 펼침</button>
+        <div hidden={!expanded} inert={!expanded}>
+          <a href="/task/g/t?project=A&source=A" onClick={follow('/task/g/t?project=A&source=A')}>로그 전체</a>
+          <textarea aria-label="진행 초안" defaultValue="" />
+        </div>
+      </li>
+      <li>
+        <a href="/task/g/u?project=A&source=A" onClick={follow('/task/g/u?project=A&source=A')}>T-2</a>
+      </li>
+    </ul>
+  </section>;
+}
+
+type SurfaceControllers = {
+  setPane: (next: Pane) => void;
+  setListVisible: (next: boolean) => void;
+  setScreenVisible: (next: boolean) => void;
+  setActiveGoal: (next: 'primary' | 'preserved') => void;
+  setExpanded: (next: boolean) => void;
+  setHidePrimaryLink: (next: boolean) => void;
+};
+
+type PreservedSlotProps = {
+  address: Address;
+  active: boolean;
+  pane: Pane;
+  visible: boolean;
+  onPaneChange: (next: Pane) => void;
+  onClose: () => void;
+  tabSlots?: DetailTabSlots;
+  registrations?: readonly DetailTabRegistration[];
+  now: number;
+};
+
+function PreservedGoalSlot({
+  address, active, pane, visible, onPaneChange, onClose, tabSlots, registrations, now,
+}: PreservedSlotProps) {
+  return <div className="surface-goal-slot" hidden={!active} inert={!active}>
+    <ResponsivePanes
+      pane={pane}
+      onPaneChange={onPaneChange}
+      progress={
+        <WorkspaceDetail
+          address={address}
+          visible={visible}
+          onClose={onClose}
+          tabSlots={tabSlots}
+          registrations={registrations}
+          now={now}
+        >
+          {lifecycle => <section aria-label="보존 Goal 진행">
+            <output data-testid="preserved-lifecycle">{JSON.stringify(lifecycle)}</output>
+          </section>}
+        </WorkspaceDetail>
+      }
+      chat={<div className="surface-chat"><textarea aria-label="보존 대화 작성" defaultValue="" /></div>}
+    />
+  </div>;
+}
+
+type SurfaceHostProps = {
+  options: MountWorkspaceSurfaceOptions;
+  preservedInitial: Address | null;
+  onBackPress: () => void;
+  onReady: (next: SurfaceControllers) => void;
+};
+
+function WorkspaceSurfaceHost({ options, preservedInitial, onBackPress, onReady }: SurfaceHostProps) {
+  const address = useAddress();
+  const navigate = useNavigate();
+  const wide = useMedia('(width >= 1100px)');
+  const phone = useMedia('(width < 760px)');
+  const [pane, setPane] = useState<Pane>(options.initialPane ?? 'progress');
+  const [listVisible, setListVisible] = useState(options.listVisible ?? false);
+  const [screenVisible, setScreenVisible] = useState(options.screenVisible ?? true);
+  const [activeGoal, setActiveGoal] = useState<'primary' | 'preserved'>('primary');
+  const [expanded, setExpanded] = useState(false);
+  const [hidePrimaryLink, setHidePrimaryLink] = useState(false);
+
+  useLayoutEffect(() => {
+    onReady({ setPane, setListVisible, setScreenVisible, setActiveGoal, setExpanded, setHidePrimaryLink });
+  }, [onReady]);
+
+  const displayBase = screenVisible && !(phone && listVisible) && (wide || pane === 'progress');
+  const primaryVisible = displayBase && activeGoal === 'primary';
+  const preservedVisible = displayBase && activeGoal === 'preserved';
+  const closeHref = `/goal/${encodeURIComponent(address.goal || 'g')}?project=${encodeURIComponent(address.project || 'A')}`;
+  const now = options.now ?? fixedClock;
+
+  return <>
+    <style>{surfaceStyles}</style>
+    <div className="surface-header-probe" role="search">
+      <input aria-label="헤더 검색" defaultValue="" />
+    </div>
+    <div className="surface-screen-wrap" hidden={!screenVisible} inert={!screenVisible}>
+      <WorkspaceLayout
+        listVisible={listVisible}
+        onBack={() => { onBackPress(); setListVisible(true); }}
+        list={<button type="button" onClick={() => setListVisible(false)}>Goal g 열기</button>}
+      >
+        <div className="surface-goal-slot" hidden={activeGoal !== 'primary'} inert={activeGoal !== 'primary'}>
+          <ResponsivePanes
+            pane={pane}
+            onPaneChange={setPane}
+            progress={
+              <WorkspaceDetail
+                address={address}
+                visible={primaryVisible}
+                onClose={() => navigate(closeHref)}
+                tabSlots={options.tabSlots}
+                registrations={options.registrations}
+                now={now}
+              >
+                {lifecycle => <SurfaceProgress
+                  lifecycle={lifecycle}
+                  expanded={expanded}
+                  hidePrimaryLink={hidePrimaryLink}
+                  onToggleExpand={() => setExpanded(open => !open)}
+                  onOpenHref={href => navigate(href)}
+                />}
+              </WorkspaceDetail>
+            }
+            chat={<div className="surface-chat"><textarea aria-label="대화 작성" defaultValue="" /></div>}
+          />
+        </div>
+        {preservedInitial && (
+          <PreservedGoalSlot
+            address={preservedInitial}
+            active={activeGoal === 'preserved'}
+            pane={pane}
+            visible={preservedVisible}
+            onPaneChange={setPane}
+            onClose={() => navigate('/goal/g?project=A')}
+            tabSlots={options.preservedTabSlots}
+            registrations={options.registrations}
+            now={now}
+          />
+        )}
+      </WorkspaceLayout>
+    </div>
+  </>;
+}
+
+/**
+ * Single-mount fixture combining WorkspaceLayout, ResponsivePanes, WorkspaceDetail,
+ * an external header input, and an optional hidden preserved Goal using real CSS rules.
+ */
+export function mountWorkspaceDetailSurface(data: DetailDataFixture, options: MountWorkspaceSurfaceOptions) {
+  localStorage.clear();
+  window.innerWidth = options.width ?? 1200;
+  window.history.replaceState({}, '', options.path);
+  let backPresses = 0;
+  let controls!: SurfaceControllers;
+  const preservedInitial: Address | null = options.preservedGoalPath
+    ? readAddress(new URL(options.preservedGoalPath, window.location.origin), { currentProject: 'A' })
+    : null;
+  const bindControls = (next: SurfaceControllers) => { controls = next; };
+
+  const rendered = render(
+    <ConsoleDataProvider store={data.store}>
+      <CurrentProjectContext value="A">
+        <ShellServices>
+          <WorkspaceSurfaceHost
+            options={options}
+            preservedInitial={preservedInitial}
+            onBackPress={() => { backPresses++; }}
+            onReady={bindControls}
+          />
+        </ShellServices>
+      </CurrentProjectContext>
+    </ConsoleDataProvider>,
+  );
+  // Initialize happy-dom's native media listener state.
+  act(() => { window.dispatchEvent(new Event('resize')); });
+
+  const resize = async (width: number) => {
+    await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });
+  };
+  const navigate = async (href: string) => {
+    await act(async () => {
+      window.history.pushState({}, '', href);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  };
+  const setDocumentVisible = async (visible: boolean) => {
+    await act(async () => { data.store.setVisible(visible); });
+  };
+
+  return {
+    ...rendered,
+    user: userEvent.setup(),
+    data,
+    resize,
+    navigate,
+    setDocumentVisible,
+    setPane: async (next: Pane) => { await act(async () => { controls.setPane(next); }); },
+    setListVisible: async (next: boolean) => { await act(async () => { controls.setListVisible(next); }); },
+    setScreenVisible: async (next: boolean) => { await act(async () => { controls.setScreenVisible(next); }); },
+    setActiveGoal: async (next: 'primary' | 'preserved') => { await act(async () => { controls.setActiveGoal(next); }); },
+    setExpanded: async (next: boolean) => { await act(async () => { controls.setExpanded(next); }); },
+    setHidePrimaryLink: async (next: boolean) => { await act(async () => { controls.setHidePrimaryLink(next); }); },
+    getBackPresses: () => backPresses,
   };
 }
