@@ -1,0 +1,271 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Menu as AriaMenu, MenuItem, MenuTrigger, Separator, Text,
+} from 'react-aria-components';
+import type { Key } from 'react-aria-components';
+import { t } from '../../../app/language';
+import { useAddress, useNavigate } from '../../../app/navigation';
+import { useApi } from '../../../data';
+import { Icon, IconButton, SmallLabelButton } from '../../../parts/controls';
+import { Callout, SurfacePopover } from '../../../parts/surfaces';
+import { useMedia } from '../../../shell/environment';
+import type { ClipboardWriter } from '../../chat-files';
+import { ReadExpandButton } from '../../usage/charts/UsageReads';
+import { href } from '../../workspace/navigation';
+import { ChatActionDialog } from './ChatActionDialog';
+import { DraftReaderDialog } from './DraftReader';
+import {
+  activeDrafts, chatDeleteReason, chatDisplayTitle, cumulativeUsageText,
+  executeChatChange, registeredDraftGoals, useOptionalToasts,
+} from './model';
+import type {
+  ChatActionKind, ContentsChat, ContentsDraft, PendingChatAction,
+} from './types';
+
+function GoalLinks({ goals, project, listProject, onSelect }: {
+  goals: readonly string[];
+  project: string;
+  listProject: string;
+  onSelect?: () => void;
+}) {
+  if (!goals.length) return null;
+  return <span className="chat-heading-goals">
+    {goals.map(goal => <a key={goal} className="chat-goal-link"
+      href={href({ kind: 'goal', project, goal }, listProject)} onClick={onSelect}>
+      {t('Goal {0} 확인', goal)}
+    </a>)}
+  </span>;
+}
+
+function HeadingUsage({ chat, narrow, open, onToggle }: {
+  chat: ContentsChat;
+  narrow: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const usage = cumulativeUsageText(chat);
+  if (!narrow) return <small className="chat-heading-usage">{usage.full}</small>;
+  return <div className="chat-heading-usage-fold">
+    <SmallLabelButton aria-expanded={open} onPress={onToggle}>
+      <Icon name="down" className={open ? 'chat-fold-arrow' : 'chat-fold-arrow folded'} />
+      <span>{usage.foldLabel}</span>
+    </SmallLabelButton>
+    {open && <small className="chat-heading-usage">{usage.full}</small>}
+  </div>;
+}
+
+function PhoneMenuReading({ title, chat, goals, project, listProject, onLinkClick }: {
+  title: string;
+  chat: ContentsChat;
+  goals: readonly string[];
+  project: string;
+  listProject: string;
+  onLinkClick: () => void;
+}) {
+  const usage = cumulativeUsageText(chat);
+  return <div className="chat-menu-reading">
+    <p className="chat-menu-title" data-user="">{title}</p>
+    <small className="chat-heading-usage">{usage.full}</small>
+    <GoalLinks goals={goals} project={project} listProject={listProject} onSelect={onLinkClick} />
+    <div className="chat-menu-sep" role="separator" />
+  </div>;
+}
+
+function ChatActionsMenu({ chat, title, goals, project, listProject, phone, menuOpen, onOpenChange,
+  triggerRef, compactBusy, onAction }: {
+  chat: ContentsChat;
+  title: string;
+  goals: readonly string[];
+  project: string;
+  listProject: string;
+  phone: boolean;
+  menuOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  compactBusy: boolean;
+  onAction: (action: ChatActionKind) => void;
+}) {
+  const deleteReason = chatDeleteReason(chat);
+  const disabledKeys: Key[] = [];
+  if (compactBusy) disabledKeys.push('compact');
+  if (deleteReason) disabledKeys.push('delete');
+
+  return <MenuTrigger isOpen={menuOpen} onOpenChange={onOpenChange}>
+    <IconButton ref={triggerRef} icon="more" label={t('대화 메뉴')} />
+    <SurfacePopover>
+      {phone && <PhoneMenuReading title={title} chat={chat} goals={goals} project={project}
+        listProject={listProject} onLinkClick={() => onOpenChange(false)} />}
+      <AriaMenu aria-label={t('대화 메뉴')} aria-labelledby="" className="surface-menu"
+        disabledKeys={disabledKeys} onAction={key => onAction(key as ChatActionKind)}>
+        <MenuItem id="scope" textValue={t('설정')} className="surface-item">
+          <Text slot="label" className="surface-label">{t('설정')}</Text>
+        </MenuItem>
+        <MenuItem id="compact" textValue={t('압축')} className="surface-item">
+          <Text slot="label" className="surface-label">{t('압축')}</Text>
+        </MenuItem>
+        <MenuItem id="reset" textValue={t('초기화')} className="surface-item">
+          <Text slot="label" className="surface-label">{t('초기화')}</Text>
+        </MenuItem>
+        <Separator className="chat-menu-sep" />
+        <MenuItem id="delete" textValue={t('삭제')} className="surface-item" data-danger={true}
+          aria-description={deleteReason || undefined}>
+          <Text slot="label" className="surface-label">{t('삭제')}</Text>
+          {deleteReason && <Text slot="description" className="surface-description">{deleteReason}</Text>}
+        </MenuItem>
+      </AriaMenu>
+    </SurfacePopover>
+  </MenuTrigger>;
+}
+
+export type ChatHeadingProps = {
+  chat?: ContentsChat;
+  drafts?: readonly ContentsDraft[];
+  project: string;
+  attention: boolean;
+  active: boolean;
+  showDraftTrigger?: boolean;
+  writeText?: ClipboardWriter;
+};
+
+function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingProps, 'chat' | 'project' | 'active'>) {
+  const api = useApi(), toasts = useOptionalToasts();
+  const address = useAddress(), navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [prevActive, setPrevActive] = useState(active);
+  const [pending, setPending] = useState<PendingChatAction | null>(null);
+  const [compactBusy, setCompactBusy] = useState(false);
+  const [notice, setNotice] = useState<{ scope: string; text: string } | null>(null);
+  const [usageFold, setUsageFold] = useState<{ scope: string; open: boolean }>({ scope: '', open: false });
+
+  const scope = `${project}:${chat?.id ?? 0}`;
+  if (prevActive !== active) {
+    setPrevActive(active);
+    if (!active && menuOpen) setMenuOpen(false);
+  }
+
+  const actionSeq = useRef(0), compactPending = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const latestRef = useRef({ chat, project, listProject: address.project });
+  useEffect(() => {
+    latestRef.current = { chat, project, listProject: address.project };
+  }, [chat, project, address.project]);
+
+  const usageOpen = usageFold.scope === scope && usageFold.open;
+  const toggleUsage = () => setUsageFold({ scope, open: !usageOpen });
+  const closeDialog = () => {
+    setPending(null);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  async function runCompact(targetChat: ContentsChat, targetProject: string) {
+    if (compactPending.current) return;
+    compactPending.current = true;
+    setCompactBusy(true);
+    setNotice(null);
+    try {
+      const { warnings } = await executeChatChange(api, {
+        chatId: targetChat.id, source: targetProject, action: 'compact',
+      });
+      if (warnings) {
+        toasts?.show({ kind: 'error', title: warnings });
+        setNotice({ scope: `${targetProject}:${targetChat.id}`, text: warnings });
+      }
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : String(failure);
+      toasts?.show({ kind: 'error', title: message });
+      setNotice({ scope: `${targetProject}:${targetChat.id}`, text: message });
+    } finally {
+      compactPending.current = false;
+      setCompactBusy(false);
+    }
+  }
+
+  function handleAction(action: ChatActionKind) {
+    const latest = latestRef.current;
+    if (!latest.chat || latest.chat.id <= 0) return;
+    if (action === 'delete') {
+      const reason = chatDeleteReason(latest.chat);
+      if (reason) {
+        toasts?.show({ kind: 'info', title: reason });
+        return;
+      }
+    }
+    if (action === 'compact') {
+      void runCompact(latest.chat, latest.project);
+      return;
+    }
+    setNotice(null);
+    setPending({ id: ++actionSeq.current, kind: action, chat: latest.chat, source: latest.project });
+  }
+
+  function handleDeleted(chatId: number, source: string) {
+    const latest = latestRef.current;
+    if (latest.chat?.id === chatId && latest.project === source) {
+      navigate(href({ kind: 'new', project: source }, latest.listProject));
+    }
+  }
+
+  return {
+    address, menuOpen, setMenuOpen, pending, compactBusy,
+    noticeText: notice?.scope === scope ? notice.text : '',
+    setWarning: (text: string) => setNotice({ scope, text }),
+    usageOpen, toggleUsage, closeDialog, handleAction, handleDeleted, triggerRef,
+  };
+}
+
+function HeadingMeta({ chat, goals, draftsActive, project, listProject, phone, narrow,
+  showDraftTrigger, usageOpen, onToggleUsage, writeText }: {
+  chat?: ContentsChat;
+  goals: readonly string[];
+  draftsActive: readonly ContentsDraft[];
+  project: string;
+  listProject: string;
+  phone: boolean;
+  narrow: boolean;
+  showDraftTrigger?: boolean;
+  usageOpen: boolean;
+  onToggleUsage: () => void;
+  writeText?: ClipboardWriter;
+}) {
+  const hasDraft = Boolean(showDraftTrigger && draftsActive.length > 0);
+  if (phone) {
+    if (!hasDraft) return null;
+    return <div className="chat-heading-meta">
+      <DraftReaderDialog drafts={draftsActive} project={project} writeText={writeText} />
+    </div>;
+  }
+  const hasChat = Boolean(chat && chat.id > 0);
+  if (!hasChat && !goals.length && !hasDraft) return null;
+  return <div className="chat-heading-meta">
+    {hasChat && chat && <HeadingUsage chat={chat} narrow={narrow} open={usageOpen} onToggle={onToggleUsage} />}
+    <GoalLinks goals={goals} project={project} listProject={listProject} />
+    {hasDraft && <DraftReaderDialog drafts={draftsActive} project={project} writeText={writeText} />}
+  </div>;
+}
+
+export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText }: ChatHeadingProps) {
+  const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
+  const ctrl = useChatHeadingController({ chat, project, active });
+  const title = chatDisplayTitle(chat);
+  const hasChat = Boolean(chat && chat.id > 0);
+  const goals = registeredDraftGoals(drafts);
+  const draftsActive = activeDrafts(drafts);
+
+  return <header className="workspace-pane-head chat-heading-wrap">
+    <div className="chat-heading-main">
+      <h2 data-user=""><ReadExpandButton className="chat-title" label={title} /></h2>
+      {attention && <span role="status">{t('답이 필요함')}</span>}
+      {hasChat && chat && <ChatActionsMenu chat={chat} title={title} goals={goals} project={project}
+        listProject={ctrl.address.project} phone={phone} menuOpen={active && ctrl.menuOpen}
+        onOpenChange={ctrl.setMenuOpen} triggerRef={ctrl.triggerRef} compactBusy={ctrl.compactBusy}
+        onAction={ctrl.handleAction} />}
+    </div>
+    <HeadingMeta chat={chat} goals={goals} draftsActive={draftsActive} project={project}
+      listProject={ctrl.address.project} phone={phone} narrow={narrow}
+      showDraftTrigger={showDraftTrigger} usageOpen={ctrl.usageOpen}
+      onToggleUsage={ctrl.toggleUsage} writeText={writeText} />
+    {ctrl.noticeText && <Callout kind="error">{ctrl.noticeText}</Callout>}
+    <ChatActionDialog pending={ctrl.pending} onClose={ctrl.closeDialog}
+      onDeleted={ctrl.handleDeleted} onWarning={ctrl.setWarning} />
+  </header>;
+}

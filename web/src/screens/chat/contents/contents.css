@@ -1,0 +1,160 @@
+.chat-heading-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-1);
+}
+
+.chat-heading-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.chat-heading-main > h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-heading-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.chat-heading-usage {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-heading-usage-fold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.chat-fold-arrow {
+  flex: none;
+}
+
+.chat-fold-arrow.folded {
+  transform: rotate(-90deg);
+}
+
+.chat-heading-goals {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.chat-goal-link {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.chat-goal-link:hover {
+  text-decoration: underline;
+}
+
+.chat-menu-reading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  max-width: 280px;
+}
+
+.chat-menu-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-menu-sep {
+  height: 1px;
+  margin: var(--sp-1) 0;
+  background: var(--line);
+}
+
+.chat-scope-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.chat-draft-reader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.chat-draft-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.chat-draft-revision {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.chat-draft-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.chat-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+
+.chat-draft-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-draft-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.chat-draft-task-spec {
+  border-top: 1px solid var(--line);
+  padding-top: var(--sp-2);
+}
+
+.chat-draft-task-spec summary {
+  cursor: pointer;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.chat-draft-task-spec-body {
+  padding-top: var(--sp-2);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .chat-draft-task-spec summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+}

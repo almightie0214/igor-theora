@@ -1,0 +1,192 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { applyLanguage } from '../../../app/language';
+import { ToastProvider } from '../../../parts/surfaces';
+import { DraftPane } from '../../workspace/DraftPane';
+import type { DesignDetail } from '../../workspace/details';
+import { readFixture, ready } from '../../workspace/test-harness';
+import { ChatPane } from '../ChatPane';
+import type { ChatRead } from '../types';
+import type { ContentsChat, ContentsDraft } from './types';
+
+beforeEach(() => {
+  history.replaceState({}, '', '/design/7?project=A&source=B');
+  window.innerWidth = 1200;
+  applyLanguage({
+    langCode: 'ko',
+    languages: [],
+    t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])),
+  });
+});
+
+afterEach(() => {
+  applyLanguage({ langCode: 'ko', languages: [], t: id => id });
+});
+
+it('wires ChatHeading into ChatPane while preserving compose draft, open scope dialog, and Goal draft reader across SSE updates', async () => {
+  const user = userEvent.setup();
+  const calls: { path: string; body: unknown }[] = [];
+  let failScope = true;
+  const f = readFixture(async (path, init) => {
+    calls.push({ path: String(path), body: init.body ? JSON.parse(String(init.body)) : null });
+    if (failScope) {
+      failScope = false;
+      return Response.json({ error: 'invalid folder' }, { status: 400 });
+    }
+    return Response.json({ chat: 7 });
+  });
+
+  const activeDraft: ContentsDraft = {
+    id: 'goal-draft',
+    title: '후속 초안',
+    revision: 2,
+    ready: true,
+    body: {
+      summary: '후속 요약',
+      design: '후속 설계 본문',
+      tasks: [{ id: 't1', title: '첫 작업', deps: [], touches: ['web/'], spec: '작업 명세' }],
+    },
+  };
+  const registeredDraft: ContentsDraft = {
+    id: 'done-draft',
+    title: '등록 초안',
+    revision: 1,
+    ready: false,
+    goal_id: 'g-1',
+  };
+  const chat: ContentsChat = {
+    id: 7, project: 'B', title: '연결 대화', goal: 'g-1', mode: 'sandbox', folders: ['/repo'],
+    uncached: 600, cached: 400, output: 100,
+  };
+  const makeDetail = (nextChat: ContentsChat) => ({
+    chat: nextChat,
+    drafts: [registeredDraft, activeDraft],
+    turns: [{ id: 10, text: '질문 원문', answer: '답변 원문', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:01:00Z' }],
+  });
+
+  const renderPane = (nextChat: ContentsChat) => (
+    <ToastProvider>
+      <ChatPane target={{ kind: 'goal', goal: 'g-1', project: 'B' }} chat={nextChat}
+        detail={ready(makeDetail(nextChat)) as unknown as ChatRead} active attention={false}
+        compose={<textarea aria-label="Compose" defaultValue="작성 중" />} />
+    </ToastProvider>
+  );
+
+  const view = render(renderPane(chat), { wrapper: f.Wrapper });
+  expect(screen.getByText('누적 사용량 · 입력 1.0k (캐시 400) · 출력 100')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Goal g-1 확인' }).getAttribute('href')).toBe('/goal/g-1?project=A&source=B');
+
+  // Goal-linked chat with an active draft opens the shared DraftReader modal.
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  const draftDialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(draftDialog.textContent).toContain('후속 설계 본문');
+  await user.click(within(draftDialog).getByRole('tab', { name: 'Task' }));
+  expect(within(draftDialog).getByRole('grid', { name: '설계 초안 Task' }).textContent).toContain('첫 작업');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Compose input and scope dialog survive an SSE update; failed scope retries with a single POST each time.
+  const compose = screen.getByRole('textbox', { name: 'Compose' }) as HTMLTextAreaElement;
+  compose.setSelectionRange(1, 3);
+  const trigger = screen.getByRole('button', { name: '대화 메뉴' });
+  await user.click(trigger);
+  await user.click(screen.getByRole('menuitem', { name: '설정' }));
+  const scopeDialog = screen.getByRole('dialog', { name: '대화 설정' });
+  const folders = within(scopeDialog).getByRole('textbox', { name: '작업 폴더 (한 줄에 하나)' }) as HTMLTextAreaElement;
+  await user.clear(folders);
+  await user.type(folders, '/next');
+  await user.click(within(scopeDialog).getByRole('button', { name: '저장' }));
+  expect(await within(scopeDialog).findByRole('alert')).toHaveProperty('textContent', 'invalid folder');
+
+  // SSE update arrives while dialog is open.
+  act(() => f.store.rows({ source: 'B', inbox: [] }));
+  view.rerender(renderPane({ ...chat, title: 'SSE 갱신 제목' }));
+  expect(screen.getByRole('dialog', { name: '대화 설정' })).toBe(scopeDialog);
+  expect(folders.value).toBe('/next');
+  expect([compose.value, compose.selectionStart, compose.selectionEnd]).toEqual(['작성 중', 1, 3]);
+
+  await user.click(within(scopeDialog).getByRole('button', { name: '저장' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '대화 설정' })).toBeNull());
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toEqual({ path: '/design/scope?project=B', body: { chat: 7, mode: 'sandbox', folders: ['/next'] } });
+  expect(document.activeElement).toBe(trigger);
+});
+
+it('wires DraftReader and active draft filtering into DraftPane with single-POST register, toast, and SSE continuity', async () => {
+  const user = userEvent.setup();
+  const calls: { path: string; body: unknown }[] = [];
+  let failRegister = true;
+  const f = readFixture(async (path, init) => {
+    calls.push({ path: String(path), body: init.body ? JSON.parse(String(init.body)) : null });
+    if (failRegister) {
+      failRegister = false;
+      return Response.json({ error: '등록 준비가 된 판본이 아닙니다.' }, { status: 409 });
+    }
+    return Response.json({ goal: 'two' });
+  });
+
+  const detail = {
+    chat: { id: 8, project: 'B', title: '초안 방' },
+    turns: [],
+    drafts: [
+      { id: 'done', title: '끝난 초안', revision: 1, ready: false, goal_id: 'g-done', body: { summary: '숨겨야 함', design: '숨김' } },
+      {
+        id: 'two',
+        title: '등록 대상',
+        revision: 3,
+        ready: true,
+        body: {
+          summary: '등록 요약',
+          design: '등록 설계 원문',
+          tasks: [
+            { id: 't2', title: '둘째', deps: ['t1'], touches: ['b.ts'], spec: '둘째 스펙' },
+            { id: 't1', title: '첫째', deps: [], touches: ['a.ts'], spec: '첫째 스펙' },
+          ],
+        },
+      },
+    ],
+  } as unknown as DesignDetail;
+
+  const renderDraft = (next: DesignDetail) => (
+    <ToastProvider>
+      <DraftPane target={{ kind: 'chat', chat: 8, project: 'B' }} detail={ready(next)} />
+    </ToastProvider>
+  );
+
+  const view = render(renderDraft(detail), { wrapper: f.Wrapper });
+  expect(screen.getByText('등록 요약')).toBeTruthy();
+  expect(screen.queryByText('숨겨야 함')).toBeNull();
+
+  // Open full draft dialog, switch to Task tab, survive SSE rerender without losing tab or dialog.
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  const dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  await user.click(within(dialog).getByRole('tab', { name: 'Task' }));
+  const grid = within(dialog).getByRole('grid', { name: '설계 초안 Task' });
+  await user.click(within(grid).getByRole('button', { name: 'id' }));
+  expect(within(grid).getAllByRole('row')[1].textContent).toContain('t1');
+
+  view.rerender(renderDraft({ ...detail, chat: { ...detail.chat, title: 'SSE 갱신 방' } }));
+  expect(screen.getByRole('dialog', { name: '초안 전체 보기' })).toBe(dialog);
+  expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+  // Copy JSON button works from DraftPane summary.
+  await user.click(screen.getByRole('button', { name: '초안 JSON 복사' }));
+  expect(JSON.parse(await navigator.clipboard.readText())).toMatchObject({ summary: '등록 요약' });
+  expect(screen.getByRole('region', { name: '알림' }).textContent).toContain('복사됨');
+
+  // Register sends 1 POST on 409 error and 1 POST on retry, then shows toast + status without extra GETs.
+  const register = screen.getByRole('button', { name: '등록' }) as HTMLButtonElement;
+  await user.click(register);
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', '등록 준비가 된 판본이 아닙니다.');
+  expect(register.disabled).toBe(false);
+
+  await user.click(register);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]).toEqual({ path: '/design/register?project=B', body: { chat: 8, goal: 'two', revision: 3 } });
+  expect(screen.getByRole('region', { name: '알림' }).textContent).toContain('Goal two를 등록했습니다.');
+  expect(register.disabled).toBe(true);
+});

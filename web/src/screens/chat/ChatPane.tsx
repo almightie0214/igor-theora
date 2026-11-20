@@ -3,10 +3,10 @@ import { t } from '../../app/language';
 import { useDataSelector, useSource } from '../../data';
 import type { Row, SourceSnapshot } from '../../data';
 import { Callout } from '../../parts/surfaces';
-import { ReadExpandButton } from '../usage/charts/UsageReads';
 import type { Target } from '../workspace/navigation';
 import type { ChatSummary, InboxItem } from '../workspace/types';
 import { ChatReading } from './ChatReading';
+import { ChatHeading } from './contents';
 import { ChatSessionContext, useSession } from './session';
 import { failureNews, taskNews, timeline } from './timeline';
 import type { RenderTurn } from './TurnSeat';
@@ -60,8 +60,8 @@ export function ChatPane(props: ChatPaneProps) {
   const owner = JSON.stringify(target);
   return <ChatSessionContext value={session}>
     <section className="workspace-pane chat-pane" aria-label={t('Goal 대화')} aria-busy={detail.phase === 'loading' || detail.phase === 'refreshing'}>
-      <header className="workspace-pane-head"><h2 data-user><ReadExpandButton className="chat-title" label={current?.title || t('Goal 대화')} /></h2>
-        {attention && <span role="status">{t('답이 필요함')}</span>}</header>
+      <ChatHeading chat={current} drafts={detail.data?.drafts} project={target?.project ?? ''}
+        attention={attention} active={shown} showDraftTrigger={target?.kind === 'goal'} />
       <ReadNotice detail={detail} /><GoalReadNotice goalTasks={goalTasks} />
       <ChatReading owner={owner} active={shown}>
         <EmptyChat target={target} chat={current} />
