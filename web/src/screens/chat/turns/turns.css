@@ -48,6 +48,12 @@
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
 }
+.chat-queue-status {
+  margin-top: var(--sp-1);
+  color: var(--text-sub);
+  font-size: var(--fs-xs);
+  line-height: 16px;
+}
 
 .chat-bubble {
   width: fit-content;

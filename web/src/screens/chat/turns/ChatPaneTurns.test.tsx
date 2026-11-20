@@ -280,3 +280,191 @@ it.each([
     restoreTouch();
   }
 });
+
+it('handles two waiting turns independently with per-turn busy locks, status display, and failure recovery', async () => {
+  const user = userEvent.setup();
+  const pending = new Map<string, ReturnType<typeof deferred<Response>>>();
+  const requests: { path: string; body: unknown }[] = [];
+  const f = readFixture(async (path, init) => {
+    const url = String(path);
+    if (!url.startsWith('/design/queue/')) return Response.json([]);
+    const body = init?.body ? JSON.parse(String(init.body)) as { turn: number } : { turn: 0 };
+    requests.push({ path: url, body });
+    const d = deferred<Response>();
+    pending.set(`${url}#${body.turn}`, d);
+    return d.promise;
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const detail: TranscriptDetail = {
+    chat: { id: 7, project: 'A', title: 'Queue room' },
+    drafts: [],
+    turns: [
+      { id: 40, run_id: 400, text: '실행 중 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'running' },
+      { id: 41, text: '첫 대기 질문', created_at: '2026-10-17T01:01:00Z', delivery: 'queued', edit_version: 2 },
+      { id: 42, text: '둘째 대기 질문', created_at: '2026-10-17T01:02:00Z', delivery: 'queued', edit_version: 5 },
+    ],
+  };
+  render(
+    <ToastProvider>
+      <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
+        detail={ready(detail) as ChatRead} active attention={false} />
+    </ToastProvider>,
+    { wrapper: f.Wrapper },
+  );
+
+  const turn41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
+  const turn42 = document.querySelector('[data-thread-turn="42"]') as HTMLElement;
+  const steer41 = within(turn41).getByRole('button', { name: '끼어들기' }) as HTMLButtonElement;
+  const cancel41 = within(turn41).getByRole('button', { name: '취소' }) as HTMLButtonElement;
+  const steer42 = within(turn42).getByRole('button', { name: '끼어들기' }) as HTMLButtonElement;
+  const cancel42 = within(turn42).getByRole('button', { name: '취소' }) as HTMLButtonElement;
+
+  // Start promote on turn 41: turn 41 locks and shows status; turn 42 remains active.
+  await user.click(steer41);
+  expect(requests).toEqual([{ path: '/design/queue/now?project=A', body: { chat: 7, turn: 41, edit_version: 2 } }]);
+  expect([steer41.disabled, cancel41.disabled]).toEqual([true, true]);
+  expect(turn41.querySelector('[data-message="41:user"]')?.getAttribute('aria-busy')).toBe('true');
+  expect(within(turn41).getByRole('status').textContent).toBe('요청 중…');
+  expect([steer42.disabled, cancel42.disabled]).toEqual([false, false]);
+  expect(within(turn42).queryByRole('status')).toBeNull();
+
+  // Clicking cancel on turn 42 while turn 41 is in flight sends immediately and locks turn 42.
+  await user.click(cancel42);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual({ path: '/design/queue/cancel?project=A', body: { chat: 7, turn: 42, edit_version: 5 } });
+  expect([steer42.disabled, cancel42.disabled]).toEqual([true, true]);
+  expect(within(turn42).getByRole('status').textContent).toBe('요청 중…');
+
+  // Failing turn 41 unlocks turn 41 and reports the error while keeping turn 42 locked.
+  await act(async () => {
+    pending.get('/design/queue/now?project=A#41')?.resolve(
+      new Response(JSON.stringify({ error: 'queue failed' }), { status: 500 }),
+    );
+  });
+  await waitFor(() => expect(screen.getByText('queue failed')).toBeTruthy());
+  expect([steer41.disabled, cancel41.disabled]).toEqual([false, false]);
+  expect(within(turn41).queryByRole('status')).toBeNull();
+  expect([steer42.disabled, cancel42.disabled]).toEqual([true, true]);
+  expect(within(turn42).getByRole('status').textContent).toBe('요청 중…');
+
+  // Resolving turn 42 unlocks turn 42 and invalidates design_turns for project A.
+  await act(async () => {
+    pending.get('/design/queue/cancel?project=A#42')?.resolve(Response.json({ input: { id: 42, delivery: 'cancelled' } }));
+  });
+  await waitFor(() => expect(cancel42.disabled).toBe(false));
+  expect(within(turn42).queryByRole('status')).toBeNull();
+  expect(f.store.getSnapshot().signals.A?.tables.design_turns).toBe(1);
+});
+
+it('isolates in-flight queue locks, completions, and errors across conversation switches', async () => {
+  const user = userEvent.setup();
+  const pending = new Map<string, ReturnType<typeof deferred<Response>>>();
+  const requests: { path: string; body: unknown }[] = [];
+  const f = readFixture(async (path, init) => {
+    const url = String(path);
+    if (!url.startsWith('/design/queue/')) return Response.json([]);
+    const body = init?.body ? JSON.parse(String(init.body)) as { chat: number; turn: number } : { chat: 0, turn: 0 };
+    requests.push({ path: url, body });
+    const d = deferred<Response>();
+    pending.set(`${url}#${body.chat}:${body.turn}`, d);
+    return d.promise;
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  f.seed('B', { project: { id: 'B', name: 'Beta' } });
+
+  const detailA: TranscriptDetail = {
+    chat: { id: 7, project: 'A', title: 'Room A' },
+    drafts: [],
+    turns: [
+      { id: 40, run_id: 400, text: 'A 실행 중', created_at: '2026-10-17T01:00:00Z', delivery: 'running' },
+      { id: 41, text: 'A 대기 1', created_at: '2026-10-17T01:01:00Z', delivery: 'queued', edit_version: 1 },
+      { id: 42, text: 'A 대기 2', created_at: '2026-10-17T01:02:00Z', delivery: 'queued', edit_version: 1 },
+    ],
+  };
+  const detailB: TranscriptDetail = {
+    chat: { id: 8, project: 'B', title: 'Room B' },
+    drafts: [],
+    turns: [
+      { id: 40, run_id: 500, text: 'B 실행 중', created_at: '2026-10-17T02:00:00Z', delivery: 'running' },
+      { id: 41, text: 'B 대기 1', created_at: '2026-10-17T02:01:00Z', delivery: 'queued', edit_version: 3 },
+    ],
+  };
+  const renderRoom = (project: string, detail: TranscriptDetail) => (
+    <ToastProvider>
+      <ChatPane target={{ kind: 'chat', chat: detail.chat.id, project }} chat={detail.chat}
+        detail={ready(detail) as ChatRead} active attention={false} />
+    </ToastProvider>
+  );
+
+  const view = render(renderRoom('A', detailA), { wrapper: f.Wrapper });
+  const a41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
+  const a42 = document.querySelector('[data-thread-turn="42"]') as HTMLElement;
+  await user.click(within(a41).getByRole('button', { name: '끼어들기' }));
+  await user.click(within(a42).getByRole('button', { name: '취소' }));
+  expect(requests).toHaveLength(2);
+
+  // Switch to Room B (same turn id 41): B must not be locked and can act immediately.
+  view.rerender(renderRoom('B', detailB));
+  const b41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
+  const bCancel = within(b41).getByRole('button', { name: '취소' }) as HTMLButtonElement;
+  expect(bCancel.disabled).toBe(false);
+  expect(within(b41).queryByRole('status')).toBeNull();
+
+  await user.click(bCancel);
+  expect(requests[2]).toEqual({ path: '/design/queue/cancel?project=B', body: { chat: 8, turn: 41, edit_version: 3 } });
+  expect(bCancel.disabled).toBe(true);
+  expect(within(b41).getByRole('status').textContent).toBe('요청 중…');
+
+  // Stale success (A:41) and stale failure (A:42) must not unlock B, reload tables, or leak errors into B.
+  await act(async () => {
+    pending.get('/design/queue/now?project=A#7:41')?.resolve(Response.json({ input: { id: 41, delivery: 'steer' } }));
+    pending.get('/design/queue/cancel?project=A#7:42')?.resolve(
+      new Response(JSON.stringify({ error: 'stale room A error' }), { status: 500 }),
+    );
+  });
+  expect(bCancel.disabled).toBe(true);
+  expect(within(b41).getByRole('status').textContent).toBe('요청 중…');
+  expect(screen.queryByText('stale room A error')).toBeNull();
+  expect(f.store.getSnapshot().signals.A?.tables.design_turns ?? 0).toBe(0);
+  expect(f.store.getSnapshot().signals.B?.tables.design_turns ?? 0).toBe(0);
+
+  // Returning to Room A while B:41 is still in flight keeps A unlocked (A requests already settled).
+  view.rerender(renderRoom('A', detailA));
+  const a41Again = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
+  expect((within(a41Again).getByRole('button', { name: '끼어들기' }) as HTMLButtonElement).disabled).toBe(false);
+
+  // Returning to Room B while B:41 is still in flight preserves B:41's lock until it settles.
+  view.rerender(renderRoom('B', detailB));
+  const b41Again = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
+  expect((within(b41Again).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => {
+    pending.get('/design/queue/cancel?project=B#8:41')?.resolve(Response.json({ input: { id: 41, delivery: 'cancelled' } }));
+  });
+  await waitFor(() => expect((within(b41Again).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(false));
+  expect(f.store.getSnapshot().signals.B?.tables.design_turns).toBe(1);
+});
+
+it('disables default queue buttons when no valid chat id is available', () => {
+  const f = readFixture();
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const detail: TranscriptDetail = {
+    chat: { id: 0, project: 'A', title: 'Unsaved' },
+    drafts: [],
+    turns: [
+      { id: 40, run_id: 400, text: '실행 중', created_at: '2026-10-17T01:00:00Z', delivery: 'running' },
+      { id: 41, text: '대기', created_at: '2026-10-17T01:01:00Z', delivery: 'queued' },
+    ],
+  };
+  render(
+    <ToastProvider>
+      <ChatPane target={{ kind: 'goal', goal: 'g1', project: 'A' }} chat={detail.chat}
+        detail={ready(detail) as ChatRead} active attention={false} />
+    </ToastProvider>,
+    { wrapper: f.Wrapper },
+  );
+  const turn41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
+  expect((within(turn41).getByRole('button', { name: '끼어들기' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(turn41).getByRole('button', { name: '수정' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(turn41).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(within(turn41).queryByRole('status')).toBeNull();
+});

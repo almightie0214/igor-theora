@@ -49,7 +49,7 @@ function BubbleContent({ turn, project, scope, allPhotos, scopeKey }: {
 }
 
 export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasPendingTurn,
-  editing, queueBusy, hasAccepted, isComposing, canEdit, onQueueAction }: {
+  editing, queueBusy, queuePending, hasAccepted, isComposing, canEdit, onQueueAction }: {
   turn: TranscriptTurn;
   chat?: TranscriptChat;
   project: string;
@@ -59,6 +59,7 @@ export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasP
   hasPendingTurn: boolean;
   editing?: boolean;
   queueBusy?: boolean;
+  queuePending?: boolean;
   hasAccepted?: boolean;
   isComposing?: boolean;
   canEdit: boolean;
@@ -72,11 +73,16 @@ export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasP
     disabled: { ...baseState.disabled, edit: true },
   };
   const bubble = <BubbleContent turn={turn} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey} />;
-  return <div className="chat-user" data-message={`${turn.id}:user`} data-editing={editing ? '' : undefined}>
+  const showQueuePending = Boolean(queuePending && queueState.waiting);
+  return <div className="chat-user" data-message={`${turn.id}:user`} data-editing={editing ? '' : undefined}
+    aria-busy={showQueuePending || undefined}>
     <QueueMessage turnId={turn.id} state={queueState} isComposing={isComposing}
       onAction={action => onQueueAction(turn, action)}>
       {bubble}
     </QueueMessage>
+    {showQueuePending && (
+      <small className="chat-queue-status" role="status">{t('요청 중…')}</small>
+    )}
   </div>;
 }
 

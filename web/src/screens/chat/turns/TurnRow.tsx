@@ -58,6 +58,7 @@ export type TurnRowProps = {
   hasPendingTurn: boolean;
   editing?: boolean;
   queueBusy?: boolean;
+  queuePending?: boolean;
   hasAccepted?: boolean;
   isComposing?: boolean;
   canEdit: boolean;
@@ -67,7 +68,7 @@ export type TurnRowProps = {
 };
 
 export function TurnRow({ turn, turns, chat, project, active, live, scope, allPhotos, scopeKey,
-  userDayDivider, answerDayDivider, hasPendingTurn, editing, queueBusy, hasAccepted,
+  userDayDivider, answerDayDivider, hasPendingTurn, editing, queueBusy, queuePending, hasAccepted,
   isComposing, canEdit, onQueueAction, profile, projects }: TurnRowProps) {
   if (turn.kind === 'task_question') {
     return <TaskQuestionTurn turn={turn} scopeKey={scopeKey} userDayDivider={userDayDivider} />;
@@ -76,8 +77,8 @@ export function TurnRow({ turn, turns, chat, project, active, live, scope, allPh
   return <article className="chat-turn" data-thread-turn={turn.id}>
     <DateDivider day={userDayDivider} />
     <UserTurn turn={turn} chat={chat} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey}
-      hasPendingTurn={hasPendingTurn} editing={editing} queueBusy={queueBusy} hasAccepted={hasAccepted}
-      isComposing={isComposing} canEdit={canEdit} onQueueAction={onQueueAction} />
+      hasPendingTurn={hasPendingTurn} editing={editing} queueBusy={queueBusy} queuePending={queuePending}
+      hasAccepted={hasAccepted} isComposing={isComposing} canEdit={canEdit} onQueueAction={onQueueAction} />
     <DateDivider day={answerDayDivider} />
     {showAnswer && (
       <div className="chat-answer" data-message={`${turn.id}:answer`}>
