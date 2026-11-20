@@ -85,7 +85,9 @@
   min-width: 0;
   margin-block: var(--sp-1);
 }
-.detail-compose-wrap[hidden], .detail-compose-body[hidden] { display: none; }
+.detail-compose-wrap[hidden],
+.detail-compose-body[hidden],
+.detail-compose-wrap:has(> .detail-compose-body > .detail-compose[hidden]) { display: none; }
 .detail-compose-toggle.control-button {
   justify-content: flex-start;
   width: 100%;

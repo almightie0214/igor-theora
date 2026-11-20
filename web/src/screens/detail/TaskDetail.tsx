@@ -1,4 +1,5 @@
-import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import type { Key } from 'react-aria-components';
 import { readAddress } from '../../app/address';
 import type { Address } from '../../app/address';
@@ -11,7 +12,7 @@ import { readPreference, useMedia, writePreference } from '../../shell/environme
 import { DetailFacts } from './DetailFacts';
 import { detailTabOrder, detailTargetKey, readDetailEntry, useDetailState } from './detail-state';
 import { GoalTab } from './GoalTab';
-import { stamp, taskEnded } from './labels';
+import { stamp } from './labels';
 import { listReturnHref, rawDetailHref, resolveTaskRef, taskDetailHref } from './navigation';
 import { OverviewTab } from './OverviewTab';
 import type { OverviewTask } from './OverviewTab';
@@ -119,19 +120,36 @@ function nextComposeVisit(
   return visit;
 }
 
+function useComposeVisible(bodyRef: RefObject<HTMLDivElement | null>) {
+  const [visible, setVisible] = useState(false);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const sync = () => {
+      const section = body.querySelector<HTMLElement>('.detail-compose');
+      setVisible(Boolean(section && !section.hidden));
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    sync();
+    return () => observer.disconnect();
+  }, [bodyRef]);
+  return visible;
+}
+
 function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: OverviewTask }) {
   const bodyId = useId();
+  const bodyRef = useRef<HTMLDivElement>(null);
   const targetKey = detailTargetKey(taskRef);
   const hasQuestions = Boolean(task?.human_questions.length);
-  const available = Boolean(task && !taskEnded(task) && !task.closed && task.status !== 'closed');
+  const composeVisible = useComposeVisible(bodyRef);
   const [savedOpen, setSavedOpen] = useState(() => readPreference(composeStorageKey) === 'true');
   const [visit, setVisit] = useState<ComposeVisit>(() => ({
     targetKey, open: hasQuestions || savedOpen, hadQuestions: hasQuestions,
   }));
-  const [draftKeys, setDraftKeys] = useState<ReadonlySet<string>>(() => new Set());
   const current = nextComposeVisit(visit, targetKey, hasQuestions, savedOpen);
   if (current !== visit) setVisit(current);
-  const show = available || (Boolean(task) && draftKeys.has(targetKey));
+  const show = Boolean(task) && composeVisible;
 
   const toggle = () => {
     const next = !current.open;
@@ -140,20 +158,10 @@ function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: O
     setVisit({ targetKey, open: next, hadQuestions: hasQuestions });
   };
 
-  const noteDraft = (value: string) => {
-    const present = value.length > 0;
-    if (draftKeys.has(targetKey) === present) return;
-    const next = new Set(draftKeys);
-    if (present) next.add(targetKey);
-    else next.delete(targetKey);
-    setDraftKeys(next);
-  };
-
   return <div className="detail-compose-wrap" hidden={!show}>
     <Button className="detail-compose-toggle" icon="down" aria-expanded={current.open}
       aria-controls={bodyId} onPress={toggle}>{t('답변 · 지시')}</Button>
-    <div id={bodyId} className="detail-compose-body" hidden={!current.open}
-      onChange={event => { if (event.target instanceof HTMLTextAreaElement) noteDraft(event.target.value); }}>
+    <div id={bodyId} ref={bodyRef} className="detail-compose-body" hidden={!current.open}>
       <TaskCompose task={task ?? fallbackComposeTask(taskRef)} />
     </div>
   </div>;

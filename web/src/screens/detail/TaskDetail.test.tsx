@@ -361,6 +361,45 @@ it('collapses compose by default without questions, auto-opens on questions, and
   expect(screen.queryByRole('button', { name: '답변 · 지시' })).toBeNull();
 });
 
+it.each([
+  ['done', { status: 'done' }],
+  ['closed', { status: 'blocked', closed: true, blocked_reason: 'closed: stop' }],
+] as const)('hides compose disclosure after send clears draft and Task becomes %s via SSE, while keeping unsubmitted drafts visible', async (_label, endedFields) => {
+  const data = createDetailDataFixture({
+    responses: {
+      '/task/tell?project=A': { kind: 'ok', body: { message: 'ok' } },
+    },
+  });
+  const { user, navigate } = mountTaskDetail(data, {
+    path: '/task/g/t?project=A&source=A&from=tasks&view=status',
+  });
+  await screen.findByText('A g/t title');
+
+  // Type and send a tell instruction so TaskCompose clears the draft programmatically.
+  await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
+  const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
+  fireEvent.change(editor, { target: { value: 'ship this' } });
+  await user.click(screen.getByRole('button', { name: '지시' }));
+  await waitFor(() => expect(editor.value).toBe(''));
+
+  // Once the Task ends via SSE with an empty draft, the outer disclosure disappears completely.
+  act(() => {
+    data.store.rows({ source: 'A', tasks: [{ ...data.tasks['A/g/t'], ...endedFields }] });
+  });
+  await waitFor(() => expect(screen.queryByRole('button', { name: '답변 · 지시' })).toBeNull());
+
+  // Contrast: on another Task where the user keeps an unsubmitted draft, ending via SSE keeps it readable.
+  await navigate('/task/g/u?project=A&source=A&from=tasks&view=status');
+  await screen.findByText('A g/u title');
+  const secondEditor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
+  fireEvent.change(secondEditor, { target: { value: 'unsent note' } });
+  act(() => {
+    data.store.rows({ source: 'A', tasks: [{ ...data.tasks['A/g/u'], ...endedFields }] });
+  });
+  expect(screen.getByRole('button', { name: '답변 · 지시' })).toBeTruthy();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' }).value).toBe('unsent note');
+});
+
 it('handles target-scoped failure retry, 404, delayed out-of-order responses, SSE draft preservation and post-import language', async () => {
   let releaseSlowA!: (body: unknown, status?: number) => void;
   const data = createDetailDataFixture({
