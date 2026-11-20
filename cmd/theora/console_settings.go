@@ -109,10 +109,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	}
 	digest := sha256.Sum256(shared)
 	accounts := consoleAccounts(project)
-	refreshError, err := consoleAgyRefreshError()
-	if err != nil {
-		return nil, err
-	}
+	refreshError := consoleAgyRefreshError()
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleSavedModels(cfg.Models)
 	if cfg.Assistant == nil {

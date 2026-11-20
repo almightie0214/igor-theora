@@ -93,19 +93,20 @@ func consoleAccountStates(project string) map[string]accountState {
 	return state.Accounts
 }
 
-func consoleAgyRefreshError() (string, error) {
+// A failed refresh observation must not hide independently readable settings.
+func consoleAgyRefreshError() string {
 	root, err := engineRoot()
 	if err != nil {
-		return "", err
+		return localizeAgyText(lang.Current(), errSlotIO.Error())
 	}
 	state, err := readAccountState(filepath.Join(root, ".theora", "data", "accounts.state"))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return ""
 	}
 	if err != nil {
-		return "", localizeAgyError(lang.Current(), errSlotIO)
+		return localizeAgyText(lang.Current(), errSlotIO.Error())
 	}
-	return localizeAgyText(lang.Current(), state.AgyRefreshError), nil
+	return localizeAgyText(lang.Current(), state.AgyRefreshError)
 }
 
 func consoleAccounts(project string) []consoleRow {

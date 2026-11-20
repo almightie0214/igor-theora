@@ -32,6 +32,7 @@ func TestAgyUsage(t *testing.T) {
 	t.Run("inactive", checkAgyUsageInactive)
 	t.Run("api", checkAgyUsageAPI)
 	t.Run("refreshFailure", checkAgyRefreshFailure)
+	t.Run("refreshStateRead", checkAgyRefreshStateRead)
 	t.Run("readLanguage", checkAgyReadLanguage)
 	for _, config := range []string{"model", "effort"} {
 		t.Run("unsupported/"+config, func(t *testing.T) { checkAgyUsageUnsupported(t, config) })
@@ -181,6 +182,42 @@ func checkAgyRefreshFailure(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func checkAgyRefreshStateRead(t *testing.T) {
+	for _, mode := range []string{"missing", "directory", "malformed"} {
+		t.Run(mode, func(t *testing.T) {
+			testHome(t)
+			_, _, _, h := writeConsole(t)
+			root, err := engineRoot()
+			designOK(t, err)
+			path := filepath.Join(root, ".theora", "data", "accounts.state")
+			switch mode {
+			case "directory":
+				designOK(t, os.MkdirAll(path, 0700))
+			case "malformed":
+				writeTestFile(t, path, "not-json")
+			}
+			response := consoleGetRequest(h, "/api/settings")
+			var body consoleRow
+			designOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+			if response.Code != 200 || body["roles"] == nil || body["judge"] == nil {
+				t.Fatal("refresh observation failure hid independent settings", response.Body)
+			}
+			want := ""
+			if mode != "missing" {
+				want = errSlotIO.Error()
+				designOK(t, os.Remove(path))
+			}
+			compareEqual(t, body["agy_refresh_error"], want)
+			designOK(t, writeAccountState(path, accountsState{}))
+			response = consoleGetRequest(h, "/api/settings")
+			designOK(t, json.Unmarshal(response.Body.Bytes(), &body))
+			if response.Code != 200 || body["agy_refresh_error"] != "" {
+				t.Fatal("read recovery did not clear observation error", response.Body)
+			}
+		})
 	}
 }
 
