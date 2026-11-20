@@ -292,14 +292,14 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 		p.saveQuota(ctx, key, *result.Quota)
 	}
 	p.noteModelUnsupported(provider, key, model, err)
-	if provider == "agy" && p.agy != nil && errors.Is(err, codex.ErrProviderUnavailable) {
+	state := accountOutcome(result, err, p.now())
+	if state.State == "" && provider == "agy" && p.agy != nil && errors.Is(err, codex.ErrProviderUnavailable) {
 		return p.agyFailureResult(ctx, key, model)
 	}
-	return p.applyAccountOutcome(ctx, provider, key, model, result, err)
+	return p.applyAccountOutcome(ctx, provider, key, model, result, err, state)
 }
 
-func (p *fileProvider) applyAccountOutcome(ctx context.Context, provider, key, model string, result codex.Response, err error) (accountState, string) {
-	state := accountOutcome(result, err, p.now())
+func (p *fileProvider) applyAccountOutcome(ctx context.Context, provider, key, model string, result codex.Response, err error, state accountState) (accountState, string) {
 	switch state.State {
 	case "":
 		if err == nil && result.Status != "failed" {

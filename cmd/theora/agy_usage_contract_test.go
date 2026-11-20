@@ -29,17 +29,27 @@ func TestAgyUsage(t *testing.T) {
 	}
 	t.Run("inactive", checkAgyUsageInactive)
 	t.Run("api", checkAgyUsageAPI)
+	for _, config := range []string{"model", "effort"} {
+		t.Run("unsupported/"+config, func(t *testing.T) { checkAgyUsageUnsupported(t, config) })
+	}
+	for _, mode := range []string{"", "rejected", "identity"} {
+		t.Run("externalLogin/"+mode, func(t *testing.T) { checkAgyUsageExternalLogin(t, mode) })
+	}
 }
 
 type agyUsageFixture struct {
-	p         *fileProvider
-	f         *fakeAgySlot
-	calls     int
-	remaining int
-	mode      string
-	now       time.Time
-	failTurn  bool
-	turns     []string
+	p            *fileProvider
+	f            *fakeAgySlot
+	calls        int
+	remaining    int
+	mode         string
+	now          time.Time
+	failTurn     bool
+	turns        []string
+	configPeer   bool
+	rejectConfig string
+	beforeStatus func()
+	statusEmail  string
 }
 
 func newAgyUsageFixture(t *testing.T) *agyUsageFixture {
@@ -58,6 +68,9 @@ func newAgyUsageFixture(t *testing.T) *agyUsageFixture {
 	p.cli["agy"].StartAgent = func(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
 		user := slot.cred.User
 		f.turns = append(f.turns, user)
+		if f.configPeer {
+			return agyUsageConfigPeer(t, f.rejectConfig)(ctx, dir, argv, env)
+		}
 		if f.failTurn && user == "a" {
 			return nil, nil, nil, errors.New("fake turn failure")
 		}
@@ -76,7 +89,14 @@ func (f *agyUsageFixture) start(t *testing.T) agyStatusStart {
 		if !ok || time.Until(deadline) > 30*time.Second {
 			t.Fatal("usage query is not bounded")
 		}
-		log := "OAuth: authenticated successfully as " + f.f.cred.User + "\n"
+		if f.beforeStatus != nil {
+			f.beforeStatus()
+		}
+		email := f.f.cred.User
+		if f.statusEmail != "" {
+			email = f.statusEmail
+		}
+		log := "OAuth: authenticated successfully as " + email + "\n"
 		code := 0
 		if f.mode == "rejected" {
 			log, code = "Print mode: silent auth failed\ninvalid_grant\n", 1
@@ -320,6 +340,151 @@ func checkAgyUsageAPIRows(t *testing.T, path string, rows []consoleRow) {
 		windows, ok := agy[0]["windows"].([]any)
 		if !ok || len(windows) != 4 || reflect.DeepEqual(agy[0]["observed_at"], "0001-01-01T00:00:00Z") {
 			t.Fatal("stored quota missing")
+		}
+	}
+}
+
+func checkAgyUsageExternalLogin(t *testing.T, mode string) {
+	f := newAgyUsageFixture(t)
+	seedAgy(t, f.f, "a", "b")
+	f.refresh(t)
+	before := quotaRowsByKey(t, f.p.store)
+	quota := f.p.quotas["agy"]
+	state := f.p.state.Accounts["agy"]
+	f.now = f.now.Add(time.Minute)
+	f.remaining = 0
+	if mode == "identity" {
+		f.statusEmail = "b"
+	} else {
+		f.mode = mode
+		f.beforeStatus = func() { f.f.cred = agyCredential("b", "external-private-b") }
+	}
+	// Both entry points must reject an observation whose source changed after acquire.
+	if mode == "rejected" {
+		f.failTurn = true
+		_, err := f.p.Complete(t.Context(), codex.Request{Provider: "agy", Model: "gemini"})
+		if !errors.Is(err, codex.ErrProviderUnavailable) {
+			t.Fatal("wrong original turn failure", err)
+		}
+	} else {
+		f.refresh(t)
+	}
+	if !reflect.DeepEqual(before, quotaRowsByKey(t, f.p.store)) || !sameQuota(quota, f.p.quotas["agy"]) || f.p.state.Accounts["agy"] != state {
+		t.Fatal("unverified external login contaminated a's quota or state")
+	}
+	compareEqual(t, f.calls, 2)
+	compareEqual(t, len(agyState(t, f.f).Holders), 0)
+	if mode == "identity" {
+		return
+	}
+	// Leave the slot alone; the next refresh settles b and reuses that observation.
+	f.beforeStatus, f.mode = nil, ""
+	f.refresh(t)
+	rows := quotaRowsByKey(t, f.p.store)
+	if f.calls != 3 || agyState(t, f.f).Active != "agy-2" || len(rows["agy-2"].Windows) != 4 || !reflect.DeepEqual(rows["agy"], before["agy"]) {
+		t.Fatal("next settlement did not publish only b's usage")
+	}
+}
+
+func checkAgyUsageUnsupported(t *testing.T, config string) {
+	f := newAgyUsageFixture(t)
+	seedAgy(t, f.f, "a")
+	f.refresh(t) // Healthy quota must not conceal the model/effort denial.
+	f.configPeer, f.rejectConfig = true, config
+	alternate := codex.Target{Provider: "agy", Model: "good", Effort: "high"}
+	if config == "effort" {
+		alternate.Model, alternate.Effort = "bad", "low"
+	}
+	req := codex.Request{Provider: "agy", Model: "bad", Effort: "high", Fallback: []codex.Target{alternate}}
+	for _, starts := range []int{2, 3} {
+		result, err := f.p.Complete(t.Context(), req)
+		designOK(t, err)
+		compareEqual(t, result.Model, alternate.Model)
+		compareEqual(t, result.Effort, alternate.Effort)
+		compareEqual(t, result.Account, "agy")
+		compareEqual(t, len(f.turns), starts)
+		compareEqual(t, f.calls, 1)
+	}
+	f.p.resetAccountState()
+	req.Fallback = nil
+	until := f.now.Add(time.Hour)
+	f.now = until.Add(-time.Nanosecond)
+	_, err := f.p.Complete(t.Context(), req)
+	var exhausted *codex.ErrAccountExhausted
+	if !errors.As(err, &exhausted) || !exhausted.Until.Equal(until) || len(f.turns) != 3 {
+		t.Fatal("target cooldown did not survive restart or ended early", err)
+	}
+	for _, text := range []string{"agy/bad", `effort "high"`, "fixture config rejected", "correct model/effort"} {
+		if !strings.Contains(err.Error(), text) {
+			t.Fatalf("missing final diagnostic %q: %v", text, err)
+		}
+	}
+	f.now, f.rejectConfig = until, ""
+	result, err := f.p.Complete(t.Context(), req)
+	designOK(t, err)
+	compareEqual(t, result.Model, "bad")
+	compareEqual(t, result.Effort, "high")
+	compareEqual(t, len(f.turns), 4)
+	compareEqual(t, f.calls, 1)
+}
+
+func agyUsageConfigPeer(t *testing.T, deny string) codex.StartAgent {
+	return func(_ context.Context, _ string, argv, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		if !slices.Equal(argv, []string{"agy", "acp", "--disable-telemetry"}) {
+			t.Fatal("unexpected turn argv", argv)
+		}
+		in, stdin := io.Pipe()
+		stdout, out := io.Pipe()
+		done := make(chan error, 1)
+		go func() {
+			defer out.Close()
+			done <- agyUsageConfigReply(json.NewDecoder(in), json.NewEncoder(out), deny)
+		}()
+		return stdin, stdout, func() error {
+			in.Close()
+			out.Close()
+			err := <-done
+			if err != nil {
+				t.Errorf("fake agy config: %v", err)
+			}
+			return nil
+		}, nil
+	}
+}
+
+func agyUsageConfigReply(in *json.Decoder, out *json.Encoder, deny string) error {
+	denial := map[string][2]string{"model": {"model", "bad"}, "effort": {"thought_level", "high"}}[deny]
+	model := ""
+	for {
+		var call struct {
+			ID     json.RawMessage                  `json:"id"`
+			Method string                           `json:"method"`
+			Params struct{ ConfigID, Value string } `json:"params"`
+		}
+		if err := in.Decode(&call); err != nil {
+			return err
+		}
+		result := consoleRow{}
+		switch call.Method {
+		case "initialize":
+			result["protocolVersion"] = 1
+		case "session/new", "session/load":
+			result["sessionId"] = "usage-config"
+		case "session/set_config_option":
+			if call.Params.ConfigID == "model" {
+				model = call.Params.Value
+			}
+			if model == "bad" && call.Params.ConfigID == denial[0] && call.Params.Value == denial[1] {
+				return out.Encode(consoleRow{"jsonrpc": "2.0", "id": call.ID, "error": consoleRow{"code": -32602, "message": "fixture config rejected"}})
+			}
+			result["configOptions"] = []consoleRow{{"id": "model", "currentValue": model}, {"id": "thought_level", "currentValue": "high"}}
+		case "session/prompt":
+			return out.Encode(consoleRow{"jsonrpc": "2.0", "id": call.ID, "result": consoleRow{"stopReason": "end_turn"}})
+		default:
+			return fmt.Errorf("unexpected method %s", call.Method)
+		}
+		if err := out.Encode(consoleRow{"jsonrpc": "2.0", "id": call.ID, "result": result}); err != nil {
+			return err
 		}
 	}
 }

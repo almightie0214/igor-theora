@@ -255,11 +255,14 @@ func (p *fileProvider) queryAgyQuota(ctx context.Context, expected string) (q co
 		if observed != nil {
 			q = observed.Quota
 		} else {
-			_, q, err = p.agy.identify(ctx)
+			q, err = p.agy.queryStatus(ctx, snapshot)
 			if errors.Is(err, errAgyRejected) {
 				p.recordAccountOutcome("agy", key, accountState{State: "rejected", Reason: "agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", AuthRevision: snapshot.Digest, At: started.UTC()})
 			}
 		}
+	}
+	if errors.Is(err, errSlotChanged) {
+		return codex.Quota{}, err // The next settlement owns this unverified login.
 	}
 	if err == nil {
 		p.keepQueried(key, q, started)
