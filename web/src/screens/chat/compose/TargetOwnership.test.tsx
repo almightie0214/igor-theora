@@ -19,7 +19,11 @@ const input = () => screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) 
 const uploadInput = () => input().closest('.chat-composer')!.querySelector<HTMLInputElement>('input[type=file]')!;
 function RoutedComposer({ address }: ScreenProps) {
   const target = routedTarget(address, [], 'B');
-  return <><ChatPane target={target} active attention={false} detail={{ phase: 'unread', fresh: false }} />
+  const detail = target?.kind === 'chat' ? { phase: 'ready' as const, fresh: true,
+    data: { chat: { id: target.chat, project: target.project, title: `Room ${target.chat}` }, drafts: [],
+      turns: target.chat === 8 ? [{ id: 81, text: 'queued second room', delivery: 'queued', edit_version: 2 }] : [] } }
+    : { phase: 'unread' as const, fresh: false };
+  return <><ChatPane target={target} active attention={false} detail={detail} />
     <input aria-label="Other editor" /></>;
 }
 const match = createRouter([{ name: 'composer', paths: [/^\/design(?:\/|$)/], Screen: RoutedComposer }]);
@@ -27,6 +31,8 @@ function ComposerScreens() {
   const address = useAddress(), navigate = useNavigate();
   return <><SmallLabelButton onPress={() => navigate('/settings')}>Leave composer</SmallLabelButton>
     <SmallLabelButton onPress={() => navigate('/design?project=B')}>Return composer</SmallLabelButton>
+    <SmallLabelButton onPress={() => navigate('/design/7?project=B')}>First chat</SmallLabelButton>
+    <SmallLabelButton onPress={() => navigate('/design/8?project=B')}>Second chat</SmallLabelButton>
     <RegisteredScreens route={match(address)} address={address} fallback={<p>Other screen</p>} /></>;
 }
 async function roundTrip(user: ReturnType<typeof userEvent.setup>) {
@@ -35,8 +41,8 @@ async function roundTrip(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Return composer' }));
   await waitFor(() => expect(input().disabled).toBe(false));
 }
-function fixture(storage = new MemoryStorage()) {
-  history.replaceState({}, '', '/design?project=B');
+function fixture(storage = new MemoryStorage(), address = '/design?project=B') {
+  history.replaceState({}, '', address);
   const reply = deferred<Response>(), arrived = deferred<void>(); let sends = 0;
   const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
   const f = composeFixture(async (path, init) => {
@@ -52,6 +58,35 @@ function fixture(storage = new MemoryStorage()) {
   </ComposeStorageContext></ConsoleDataProvider>);
   return { ...f, ...mounted, reply, arrived };
 }
+it.each(['edit', 'restore'] as const)('focuses the current composer on %s with an earlier chat preserved by RegisteredScreens', async mode => {
+  const f = fixture(new MemoryStorage(), '/design/7?project=B'), user = userEvent.setup();
+  await waitFor(() => expect(input().disabled).toBe(false));
+  const first = input(); await user.type(first, 'first room draft');
+  first.setSelectionRange(2, 6); fireEvent.select(first);
+  await user.click(screen.getByRole('button', { name: 'Second chat' }));
+  await waitFor(() => expect(input().disabled).toBe(false));
+  const second = input(); expect(second).not.toBe(first); expect(first.isConnected).toBe(true);
+  if (mode === 'edit') {
+    await user.click(screen.getByRole('button', { name: '수정' }));
+    await waitFor(() => expect(second.value).toBe('queued second room'));
+    expect(f.writes()).toHaveLength(0);
+  } else {
+    await user.type(second, 'rejected second room');
+    await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' })); await f.arrived.promise;
+    await user.type(second, 'newer');
+    await act(async () => f.reply.resolve(Response.json({ error: 'rejected' }, { status: 400 })));
+    const restore = await screen.findByRole('button', { name: '보내지 못함 · 눌러서 입력칸으로 되돌리기' });
+    await user.clear(second); await user.click(restore);
+    await waitFor(() => expect(second.value).toBe('rejected second room'));
+    expect(f.writes()).toHaveLength(1);
+  }
+  expect(document.activeElement).toBe(second);
+  expect(first.value).toBe('first room draft'); expect([first.selectionStart, first.selectionEnd]).toEqual([2, 6]);
+  await user.click(screen.getByRole('button', { name: 'First chat' }));
+  expect(input()).toBe(first); expect(first.value).toBe('first room draft');
+  expect([first.selectionStart, first.selectionEnd]).toEqual([2, 6]);
+});
+
 async function choose(project: 'Alpha' | 'Beta', user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /프로젝트 선택 ·/ }));
   await user.click(await screen.findByRole('menuitemradio', { name: project }));

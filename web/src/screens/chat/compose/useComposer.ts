@@ -46,9 +46,14 @@ export function useComposer() {
   const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat);
   const identity = visitKey(target), visits = useMemo(() => new ComposerVisits(), []);
   const visit = useSyncExternalStore(visits.subscribe, visits.get, visits.get);
-  const isCurrent = visit.isCurrent;
+  const isCurrent = visit.isCurrent, inputRef = useRef<HTMLTextAreaElement>(null);
+  const focus = () => { if (isCurrent()) inputRef.current?.focus({ preventScroll: true }); };
   const actions = useMemo(() => new ComposeActions(owner, api, isCurrent), [owner, api, isCurrent]);
   const read = () => owner.get(key), entry = useSyncExternalStore(owner.subscribe, read, read);
+  useLayoutEffect(() => {
+    const node = inputRef.current;
+    if (node) { node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }
+  }, [entry.draft.text]);
   const selection = useComposeModel(session, !!entry.draft.edit, owner, key);
   const environment = sendEnvironment(session, selection);
   environment.accepted = !!entry.accepted;
@@ -86,7 +91,7 @@ export function useComposer() {
       commit: next => { owner.change(slot, { files: next }); }, onError: error => owner.patch(slot, { error: error.message }) });
   };
   return { session, api, target, chat, key, owner, entry, actions, environment, current, ...selection, accepted, addFiles, refresh,
-    isCurrent,
+    isCurrent, inputRef, focus,
     send: (transferred?: () => void, restored?: () => void) => actions.send(owner.slot(key), current, wait, accepted, transferred, restored) };
 }
 export type Composer = ReturnType<typeof useComposer>;

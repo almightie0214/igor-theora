@@ -35,11 +35,10 @@ async function startEdit(c: Composer, turn: Turn) {
     const revision = initial.revision;
     const result = await executeQueueEdit(c.api, { turn, source: c.target.project, canStart,
       isCurrent: () => c.isCurrent() && c.owner.get(slot).revision === revision, waitIdle: () => c.owner.files.whenIdle() });
-    if (result && c.owner.change(slot, { text: result.text, files: result.files, edit: result.target })) focusComposer();
+    if (result && c.owner.change(slot, { text: result.text, files: result.files, edit: result.target })) c.focus();
   } catch (error) { c.owner.patch(slot, { error: error instanceof Error ? error.message : String(error) }); }
   finally { c.owner.patch(slot, { busy: false }); }
 }
-function focusComposer() { document.querySelector<HTMLTextAreaElement>('.chat-compose-seat textarea:not(:disabled)')?.focus({ preventScroll: true }); }
 export function ComposerTranscript(props: ChatTranscriptProps) {
   const c = useOptionalComposer();
   if (!c) return <ChatTranscript {...props} />;
@@ -48,7 +47,7 @@ export function ComposerTranscript(props: ChatTranscriptProps) {
     const slot = c.owner.slot(c.key), stored = c.owner.get(slot).draft.requests.find(r => r.payload.request_id === request.payload.request_id);
     if (!stored || c.owner.get(slot).busy) return;
     void (stored.state === 'uncertain' ? c.actions.retry(slot, stored, c.accepted)
-      : c.owner.restore(slot, stored, c.isCurrent).then(restored => { if (restored && c.isCurrent()) focusComposer(); }))
+      : c.owner.restore(slot, stored, c.isCurrent).then(restored => { if (restored && c.isCurrent()) c.focus(); }))
       .catch(error => c.owner.patch(slot, { error: String(error) }));
   };
   const options: TranscriptOptions = { localRequests, activeLocalKey: c.key, onLocalAction: localAction,

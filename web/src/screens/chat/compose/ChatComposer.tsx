@@ -16,19 +16,15 @@ export function ChatComposer() {
   return c ? <ComposerBody composer={c} /> : null;
 }
 function ComposerBody({ composer: c }: { composer: Composer }) {
-  const input = useRef<HTMLTextAreaElement>(null), box = useRef<HTMLDivElement>(null), conversation = useRef<HTMLDivElement>(null);
+  const input = c.inputRef, box = useRef<HTMLDivElement>(null), conversation = useRef<HTMLDivElement>(null);
   const touch = useMedia('(hover: none), (pointer: coarse)'), narrow = useMedia('(width < 689px)'), pc = !touch && !narrow;
   const { entry, owner, key } = c, { draft } = entry;
   useLayoutEffect(() => {
-    const node = input.current;
-    if (node) { node.style.height = 'auto'; node.style.height = `${node.scrollHeight}px`; }
-  }, [draft.text]);
-  useLayoutEffect(() => {
     const state = owner.get(key);
     if (state.ready) input.current?.setSelectionRange(state.draft.start, state.draft.end);
-  }, [owner, key, entry.ready]);
+  }, [owner, key, entry.ready, input]);
   useLayoutEffect(() => { conversation.current = box.current?.closest<HTMLDivElement>('.chat-pane') ?? null; }, []);
-  const focus = () => input.current?.focus({ preventScroll: true });
+  const focus = c.focus;
   const keepFocus = (event: PointerEvent) => { if (touch && document.activeElement === input.current) event.preventDefault(); };
   const send = () => c.send(() => {
     const state = owner.get(key);
