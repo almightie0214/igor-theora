@@ -1,0 +1,88 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it } from 'vitest';
+import { deferred } from '../../data/test-helpers';
+import { mount } from './test-helpers';
+
+afterEach(() => window.history.replaceState({}, '', '/'));
+const grid = () => screen.getByRole('grid', { name: 'Provider 계정' });
+async function keyForm() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '계정 추가' }));
+  await user.click(screen.getByRole('button', { name: 'Claude API 키' }));
+  const input = within(screen.getByRole('dialog', { name: 'Claude API 키' })).getByLabelText('API 키') as HTMLInputElement;
+  await user.type(input, 'retained-secret');
+  return { user, input };
+}
+
+it('keeps account sorting on settings tab and screen round trips, disabling order gestures', async () => {
+  const f = await mount(undefined, undefined, true), user = userEvent.setup();
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  await user.click(within(grid()).getByRole('button', { name: '사용량' }));
+  const order = () => within(grid()).getByRole('columnheader', { name: /사용량/ }).getAttribute('aria-sort');
+  const sorted = order(); expect(sorted).not.toBe('none');
+  await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  expect(order()).toBe(sorted);
+  await user.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await act(async () => { window.history.back(); });
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  expect(order()).toBe(sorted);
+  const name = within(grid()).getByRole('button', { name: /Codex user/ });
+  name.focus(); await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+  expect(f.posts().filter(post => post.path === '/provider/order')).toHaveLength(0);
+});
+
+it.each([200, 400])('settles a key save while the preserved settings screen is hidden (%s)', async status => {
+  const held = deferred<Response>(), f = await mount(undefined, undefined, true);
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const { input, user } = await keyForm();
+  f.state.post = held.promise;
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(f.posts().filter(post => post.path === '/provider/key')).toHaveLength(1));
+  await act(async () => { window.history.pushState({}, '', '/tasks'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await act(async () => held.resolve(Response.json(status === 200 ? {} : { error: 'key refused' }, { status })));
+  await act(async () => { window.history.back(); });
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  if (status === 200) expect(screen.queryByRole('dialog')).toBeNull();
+  else {
+    expect(within(screen.getByRole('dialog', { name: 'Claude API 키' })).getByLabelText('API 키')).toBe(input);
+    expect(input.value).toBe('retained-secret'); expect(input.disabled).toBe(false);
+    expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toContain('key refused');
+    f.state.post = null; await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  }
+});
+
+it('ignores composing and repeated Enter, blocks duplicate submit and never closes a newer dialog', async () => {
+  const held = deferred<Response>(), f = await mount();
+  const { input, user } = await keyForm();
+  f.state.post = held.promise;
+  fireEvent.compositionStart(input); fireEvent.keyDown(input, { key: 'Enter' });
+  fireEvent.submit(input.closest('form')!);
+  fireEvent.compositionEnd(input);
+  fireEvent.keyDown(input, { key: 'Enter', repeat: true });
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+  expect(f.posts()).toHaveLength(0);
+  fireEvent.keyDown(input, { key: 'Enter' }); fireEvent.submit(input.closest('form')!);
+  expect(f.posts()).toHaveLength(1);
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: '계정 추가' }));
+  const next = screen.getByRole('dialog', { name: '계정 추가' });
+  await act(async () => held.resolve(Response.json({})));
+  expect(next.isConnected).toBe(true); expect(screen.getByRole('dialog')).toBe(next);
+});
+
+it('keeps disconnect failures in the confirmation and retries without a forced settings GET', async () => {
+  const f = await mount(), user = userEvent.setup(); f.state.postStatus = 500; f.state.postBody = 'disconnect refused';
+  const before = f.calls.length;
+  await user.click(within(screen.getByRole('row', { name: /Coral key/ })).getByRole('button', { name: '연결 해제' }));
+  await user.click(screen.getByRole('button', { name: '해제' }));
+  const dialog = screen.getByRole('dialog', { name: '연결 해제' });
+  expect(within(dialog).getByText(/disconnect refused/)).toBeTruthy();
+  f.state.postStatus = 200;
+  await user.click(within(dialog).getByRole('button', { name: '해제' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(f.calls.slice(before).map(call => call.method)).toEqual(['POST', 'POST']);
+});
