@@ -5,6 +5,7 @@ import { dateAt, quotaCredits, stamp } from '../usage/charts/time';
 export type ProviderInfo = {
   readonly id: string; readonly name?: string; readonly login?: boolean; readonly key?: boolean;
   readonly cli?: boolean; readonly command?: string; readonly connected?: boolean;
+  readonly accounts?: boolean; readonly adding?: boolean;
 };
 export type PortalLogin = { readonly pending?: boolean; readonly error?: string };
 export type LoginState = { readonly seq: number; readonly active: boolean };
@@ -20,7 +21,7 @@ export type AccountRow = {
   readonly provider: string; readonly key: string; readonly rank: number; readonly name?: string; readonly kind?: string;
   readonly connected?: boolean; readonly account_id?: string; readonly expires_at?: string | null; readonly plan?: string;
   readonly subscription_until?: string; readonly state?: string; readonly until?: string; readonly reason?: string;
-  readonly error?: string; readonly tracked?: boolean; readonly portal?: boolean;
+  readonly error?: string; readonly tracked?: boolean; readonly portal?: boolean; readonly active?: boolean;
 };
 /** /api/quotas row: the last observation kept for one account key. */
 export type QuotaRow = {
@@ -51,13 +52,13 @@ export function accountStatus(account: AccountRow): StatusView {
       detail: account.until ? { until: account.until } : undefined,
     };
   }
-  return account.state === 'active'
+  return (account.provider === 'agy' ? account.active === true : account.state === 'active')
     ? { status: 'done', label: t('사용 중') }
     : { status: 'pending', label: t('대기') };
 }
 
 export function tokenText(account: AccountRow, now: number) {
-  if (account.kind === 'api_key') return '';
+  if (account.kind === 'api_key' || account.provider === 'agy') return '';
   const at = String(account.expires_at ?? '');
   const past = Boolean(at) && !at.startsWith('0001') && Date.parse(at) < now;
   return past ? t('토큰 만료됨 · 다음 사용 때 갱신 ({0})', stamp(at)) : t('토큰 만료 {0}', stamp(at));
@@ -152,6 +153,7 @@ export type LoginAction = { readonly kind: 'login' | 'portal'; readonly label: s
 
 /** An API key account signs in again only through its provider portal session. */
 export function loginAction(view: AccountView): LoginAction | null {
+  if (view.provider === 'agy') return null;
   if (!view.apiKey) return { kind: 'login', label: t('다시 로그인'), busy: false };
   if (!view.portal) return null;
   if (view.portalLogin?.pending) return { kind: 'portal', label: t('브라우저에서 로그인 중…'), busy: true };
@@ -192,8 +194,10 @@ export function accountGroups(providers: readonly ProviderInfo[], views: readonl
   const groups: AccountGroup[] = [];
   for (const provider of providers) {
     const label = provider.name || provider.id;
-    if (provider.cli) { groups.push({ provider, label, rows: [], cli: cliStatus(provider) }); continue; }
     const rows = views.filter(view => view.provider === provider.id);
+    if (provider.cli) {
+      groups.push({ provider, label, rows, count: rows.length || undefined, cli: rows.length ? undefined : cliStatus(provider) }); continue;
+    }
     const error = errors.find(item => item.providerId === provider.id);
     if (rows.length || error) groups.push({ provider, label, rows, count: rows.length || undefined, error });
   }

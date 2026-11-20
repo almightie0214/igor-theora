@@ -1,4 +1,7 @@
 {
+  "로그인 완료": "Finish sign-in",
+  "터미널에서 {0}를 실행해 로그인한 뒤 로그인 완료를 누르세요.": "Run {0} in your terminal to sign in, then press Finish sign-in.",
+  "이 로그인이 더는 유효하지 않습니다. 추가로 다시 로그인하세요": "This sign-in is no longer valid. Use Add to sign in again.",
   "검색 방식": "Retrieval method",
   "판정기": "Judge",
   "Embedding 공급자": "Embedding provider",
