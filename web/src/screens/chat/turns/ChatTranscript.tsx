@@ -38,11 +38,12 @@ function queueTurnKey(scopeKey: string, turnId: number): string {
   return `${scopeKey}:${turnId}`;
 }
 
-function useDefaultQueueAction({ chatId, project, externalBusy, onQueueAction }: {
+function useDefaultQueueAction({ chatId, project, externalBusy, onQueueAction, onQueueEdit }: {
   chatId?: number;
   project: string;
   externalBusy: boolean;
   onQueueAction?: (turn: TranscriptTurn, action: QueueAction) => void;
+  onQueueEdit?: (turn: TranscriptTurn) => void;
 }) {
   const api = useApi(), store = useConsoleData();
   const [busyKeys, setBusyKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -71,7 +72,8 @@ function useDefaultQueueAction({ chatId, project, externalBusy, onQueueAction }:
       return;
     }
     const turnKey = queueTurnKey(scopeKey, turn.id);
-    if (action === 'edit' || !canHandleDefault || externalBusy || busyRef.current.has(turnKey)) return;
+    if (!canHandleDefault || externalBusy || busyRef.current.has(turnKey)) return;
+    if (action === 'edit') { onQueueEdit?.(turn); return; }
     const captured = scopeKey;
     const isCurrent = () => mountedRef.current && currentKey.current === captured;
     busyRef.current.add(turnKey);
@@ -105,7 +107,7 @@ export type ChatTranscriptProps = TranscriptOptions & {
 export function ChatTranscript(props: ChatTranscriptProps) {
   const { items, turns, chat, project, active, live, renderTurn, localRequests,
     activeLocalKey, onLocalAction, editingTurnId, queueBusy, hasAccepted, isComposing,
-    onQueueAction, profile, projects: projectOverride, allPhotos: photosOverride } = props;
+    onQueueAction, onQueueEdit, profile, projects: projectOverride, allPhotos: photosOverride } = props;
   useMarkRead({ chatId: chat?.id, chatProject: chat?.project, project, turns, active });
   const projects = useStoreProjects(projectOverride);
   const allPhotos = useMemo(() => photosOverride ?? collectSentPhotos(turns), [photosOverride, turns]);
@@ -117,7 +119,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   const photoScope = useMemo<PhotoScope>(() => ({ source: project, chatId: chat?.id ?? 0 }), [project, chat?.id]);
   const scopeKey = `${project}:${chat?.id ?? 0}`;
   const queue = useDefaultQueueAction({
-    chatId: chat?.id, project, externalBusy: Boolean(queueBusy), onQueueAction,
+    chatId: chat?.id, project, externalBusy: Boolean(queueBusy), onQueueAction, onQueueEdit,
   });
 
   return <PhotoBoundary scope={photoScope}>
@@ -139,7 +141,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
               hasPendingTurn={hasPendingTurn} editing={editingTurnId === entry.turn.id}
               queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
               hasAccepted={hasAccepted} isComposing={isComposing}
-              canEdit={Boolean(onQueueAction)} onQueueAction={queue.handle}
+              canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
               profile={profile} projects={projects} />}
       </div>
     ))}

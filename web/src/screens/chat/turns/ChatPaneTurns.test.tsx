@@ -2,7 +2,6 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
-import { ToastProvider } from '../../../parts/surfaces';
 import { deferred, touchMedia } from '../../chat-files/test-helpers';
 import { readFixture, ready } from '../../workspace/test-harness';
 import { ChatPane } from '../ChatPane';
@@ -44,10 +43,10 @@ it('wires ChatPane default rendering without renderTurn and preserves explicit r
     }],
   };
   const view = render(
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
         detail={ready(detail) as ChatRead} active attention={false} />
-    </ToastProvider>,
+    </>,
     { wrapper: f.Wrapper },
   );
 
@@ -59,11 +58,11 @@ it('wires ChatPane default rendering without renderTurn and preserves explicit r
 
   // Explicit renderTurn injection continues to override the default turn renderer.
   view.rerender(
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
         detail={ready(detail) as ChatRead} active attention={false}
         renderTurn={turn => <p data-injected={turn.id}>injected:{turn.text}</p>} />
-    </ToastProvider>,
+    </>,
   );
   expect(screen.getByText('injected:기본 연결 질문')).toBeTruthy();
   expect(screen.queryByText('기본 연결 답변')).toBeNull();
@@ -111,10 +110,10 @@ it('guards read marks against hiding, project mismatch, failures, and late respo
   };
 
   const renderPane = (target: { kind: 'chat'; chat: number; project: string }, detail: TranscriptDetail, active: boolean) => (
-    <ToastProvider>
+    <>
       <ChatPane target={target} chat={detail.chat} detail={ready(detail) as ChatRead} active={active} attention={false}
         compose={<textarea aria-label="Compose" defaultValue="keep draft" />} />
-    </ToastProvider>
+    </>
   );
 
   // Hidden pane must not trigger /design/read.
@@ -163,12 +162,12 @@ it('preserves user bubble DOM and copy button focus when a turn transitions from
   const create = (path: string) => { const s = new ChatTestStream(path); streams.push(s); return s; };
   const baseChat = { id: 7, project: 'A', title: 'Run assign room' };
   const renderDetail = (detail: TranscriptDetail) => (
-    <ToastProvider>
+    <>
       <ChatStreamContext value={create}>
         <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
           detail={ready(detail) as ChatRead} active attention={false} />
       </ChatStreamContext>
-    </ToastProvider>
+    </>
   );
 
   // Start as ready (no run_id) -> running (positive run_id assigned) -> done.
@@ -232,12 +231,12 @@ it.each([
     const create = (path: string) => { const s = new ChatTestStream(path); streams.push(s); return s; };
     const baseChat = { id: 7, project: 'A', title: 'Queue claim room' };
     const renderDetail = (detail: TranscriptDetail) => (
-      <ToastProvider>
+      <>
         <ChatStreamContext value={create}>
           <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
             detail={ready(detail) as ChatRead} active attention={false} />
         </ChatStreamContext>
-      </ToastProvider>
+      </>
     );
 
     const view = render(renderDetail({
@@ -305,10 +304,10 @@ it('handles two waiting turns independently with per-turn busy locks, status dis
     ],
   };
   render(
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
         detail={ready(detail) as ChatRead} active attention={false} />
-    </ToastProvider>,
+    </>,
     { wrapper: f.Wrapper },
   );
 
@@ -390,10 +389,10 @@ it('isolates in-flight queue locks, completions, and errors across conversation 
     ],
   };
   const renderRoom = (project: string, detail: TranscriptDetail) => (
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'chat', chat: detail.chat.id, project }} chat={detail.chat}
         detail={ready(detail) as ChatRead} active attention={false} />
-    </ToastProvider>
+    </>
   );
 
   const view = render(renderRoom('A', detailA), { wrapper: f.Wrapper });
@@ -456,10 +455,10 @@ it('disables default queue buttons when no valid chat id is available', () => {
     ],
   };
   render(
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'goal', goal: 'g1', project: 'A' }} chat={detail.chat}
         detail={ready(detail) as ChatRead} active attention={false} />
-    </ToastProvider>,
+    </>,
     { wrapper: f.Wrapper },
   );
   const turn41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;

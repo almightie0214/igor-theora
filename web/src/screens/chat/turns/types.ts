@@ -73,6 +73,7 @@ export type TranscriptOptions = {
   readonly hasAccepted?: boolean;
   readonly isComposing?: boolean;
   readonly onQueueAction?: (turn: TranscriptTurn, action: QueueAction) => void;
+  readonly onQueueEdit?: (turn: TranscriptTurn) => void;
   readonly profile?: Pick<AssistantProfile, 'name' | 'avatar'>;
   readonly projects?: readonly ForwardProject[];
   readonly allPhotos?: readonly ChatAttachment[];

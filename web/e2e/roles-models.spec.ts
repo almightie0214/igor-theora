@@ -1,4 +1,4 @@
-import { expect, test } from './test';
+import { expect, test, settingsTest } from './test';
 
 test('Role·모델 opens model tools without a write and keeps search through folding', async ({ page }) => {
   const writes: string[] = [];
@@ -16,7 +16,7 @@ test('Role·모델 opens model tools without a write and keeps search through fo
   expect(writes.filter(path => path.startsWith('/settings/'))).toEqual([]);
 });
 
-test('an optional role can be turned off with one autosave and remains off after reload', async ({ page }) => {
+settingsTest('an optional role can be turned off with one autosave and remains off after reload', async ({ page }) => {
   await page.goto('/settings/roles');
   const grid = page.getByRole('grid', { name: '역할별 모델' });
   await grid.locator('tr[data-key="retro:0"]').getByRole('button', { name: /모델/ }).click();

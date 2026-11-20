@@ -1,7 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { ToastProvider } from '../../parts/surfaces';
 import { readFixture, ready } from '../workspace/test-harness';
 import { ChatPane } from './ChatPane';
 import { ChatStreamContext } from './LiveResponse';
@@ -14,11 +13,11 @@ it('keeps reply candidate identity/copy/focus across detail and SSE updates, sep
   const create = (path: string) => { const source = new ChatTestStream(path); sources.push(source); return source; };
   const detail = { chat: { id: 7, project: 'B', title: 'Room' }, drafts: [],
     turns: [{ id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z' }] };
-  const view = (read: ChatRead = ready(detail), active = true) => <ToastProvider><ChatStreamContext value={create}>
+  const view = (read: ChatRead = ready(detail), active = true) => <><ChatStreamContext value={create}>
     <ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={read} active={active} attention={false}
       compose={<textarea aria-label="Compose" defaultValue="unsent" />}
       renderTurn={(turn, slots) => <>{slots.progress}<p>Approval history</p>{slots.response}{turn.answer && <p>{turn.answer}</p>}</>} />
-  </ChatStreamContext></ToastProvider>;
+  </ChatStreamContext></>;
   const mounted = render(view(), { wrapper: f.Wrapper });
   const id = { chat: 7, turn: 70, run: 700 };
   expect(sources).toHaveLength(1);

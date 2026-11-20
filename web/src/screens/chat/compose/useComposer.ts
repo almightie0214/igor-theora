@@ -1,0 +1,76 @@
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useAddress, useNavigate } from '../../../app/navigation';
+import { t } from '../../../app/language';
+import { useApi, useConsoleData } from '../../../data';
+import { href } from '../../workspace/navigation';
+import { useChatSession } from '../session';
+import type { SendResult } from '../session';
+import { useComposeModel, sendEnvironment } from './model';
+import { ComposeActions, composeKey } from './actions';
+import { ComposeOwnerContext } from './owner';
+import type { LocalRequest } from './storage';
+
+function useComposeOwner() {
+  const owner = useContext(ComposeOwnerContext);
+  if (!owner) throw new Error('ComposeProvider is required');
+  return owner;
+}
+export function useComposer() {
+  const session = useChatSession(), api = useApi(), store = useConsoleData(), owner = useComposeOwner();
+  const navigate = useNavigate(), address = useAddress();
+  const actions = useMemo(() => new ComposeActions(owner, api), [owner, api]);
+  const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
+  const goal = session.detail?.chat.goal ?? (target.kind === 'goal' ? target.goal : undefined);
+  const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat), activeKey = useRef(key);
+  const read = () => owner.get(key), entry = useSyncExternalStore(owner.subscribe, read, read);
+  const selection = useComposeModel(session, !!entry.draft.edit, owner);
+  const environment = sendEnvironment(session, selection);
+  environment.accepted = !!entry.accepted;
+  useAcceptedObservation(owner, key, entry, session.detail?.turns ?? []);
+  if (entry.accepted && !environment.turns.some(turn => turn.id === entry.accepted?.id)) environment.turns = [...environment.turns, entry.accepted];
+  environment.stopping ||= environment.turns.some(turn => turn.id === entry.stopTarget && !turn.answer && !turn.error && turn.delivery !== 'done');
+  const latest = useRef(environment);
+  useLayoutEffect(() => { activeKey.current = key; return () => { activeKey.current = ''; }; }, [key]);
+  useLayoutEffect(() => { latest.current = environment; });
+  useEffect(() => {
+    void owner.load(key).then(async () => {
+      if (goal && chat) await owner.adopt(composeKey({ kind: 'chat', project: target.project, chat }, chat), key);
+    }).catch(error => owner.patch(key, { error: String(error) }));
+  }, [owner, key, goal, chat, target.project]);
+  const requestIDs = JSON.stringify((session.detail?.turns ?? []).map(turn => (turn as { request_id?: string }).request_id));
+  useEffect(() => {
+    if (!entry.ready) return;
+    const ids = new Set(JSON.parse(requestIDs) as (string | undefined)[]);
+    for (const request of owner.get(key).draft.requests) if (ids.has(request.payload.request_id)) owner.updateRequest(key, request);
+  }, [owner, key, requestIDs, entry.ready]);
+  const refresh = () => { store.tables({ project: target.project, tables: ['design_chats', 'design_turns'] }); };
+  const accepted = async (reply: SendResult, request: LocalRequest) => {
+    refresh();
+    if (activeKey.current === key) navigate(href({ kind: 'chat', project: request.target.project, chat: reply.chat }, address.project));
+  };
+  const current = () => activeKey.current === key ? latest.current : environment;
+  const wait = async () => {
+    await selection.model.waitForWrites();
+    if (activeKey.current !== key) throw new Error(t('요청 취소'));
+  };
+  const addFiles = (files: File[]) => {
+    const slot = owner.slot(key);
+    if (!owner.get(slot).ready) return Promise.resolve();
+    return owner.files.enqueue(files, { isValid: () => owner.get(slot).ready, getFiles: () => owner.get(slot).draft.files,
+      commit: next => { owner.change(slot, { files: next }); }, onError: error => owner.patch(slot, { error: error.message }) });
+  };
+  return { session, api, target, chat, key, owner, entry, actions, environment, current, ...selection, accepted, addFiles, refresh,
+    isCurrent: () => activeKey.current === key,
+    send: (transferred?: () => void, restored?: () => void) => actions.send(owner.slot(key), current, wait, accepted, transferred, restored) };
+}
+export type Composer = ReturnType<typeof useComposer>;
+
+function useAcceptedObservation(owner: import('./owner').ComposeOwner, key: string, entry: import('./owner').ComposeEntry, turns: readonly import('../types').Turn[]) {
+  const accepted = entry.accepted;
+  const observed = accepted && turns.some(turn => turn.id === accepted.id && (turn.edit_version ?? 0) >= (accepted.edit_version ?? 0));
+  const stopped = entry.stopTarget !== undefined && turns.some(turn => turn.id === entry.stopTarget && (turn.answer || turn.error || turn.delivery === 'done'));
+  useEffect(() => {
+    if (observed) owner.patch(key, { accepted: undefined });
+    if (stopped) owner.patch(key, { stopTarget: undefined });
+  }, [owner, key, observed, stopped]);
+}

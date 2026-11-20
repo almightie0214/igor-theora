@@ -2,7 +2,6 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
-import { ToastProvider } from '../../../parts/surfaces';
 import { DraftPane } from '../../workspace/DraftPane';
 import type { DesignDetail } from '../../workspace/details';
 import { readFixture, ready } from '../../workspace/test-harness';
@@ -66,11 +65,11 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
   });
 
   const renderPane = (nextChat: ContentsChat) => (
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'goal', goal: 'g-1', project: 'B' }} chat={nextChat}
         detail={ready(makeDetail(nextChat)) as unknown as ChatRead} active attention={false}
         compose={<textarea aria-label="Compose" defaultValue="작성 중" />} />
-    </ToastProvider>
+    </>
   );
 
   const view = render(renderPane(chat), { wrapper: f.Wrapper });
@@ -149,9 +148,9 @@ it('wires DraftReader and active draft filtering into DraftPane with single-POST
   } as unknown as DesignDetail;
 
   const renderDraft = (next: DesignDetail) => (
-    <ToastProvider>
+    <>
       <DraftPane target={{ kind: 'chat', chat: 8, project: 'B' }} detail={ready(next)} />
-    </ToastProvider>
+    </>
   );
 
   const view = render(renderDraft(detail), { wrapper: f.Wrapper });
@@ -222,10 +221,10 @@ it('preserves draft selection, tab, task spec disclosure, and scroll across moda
   const chatSeven: ContentsChat = { id: 7, project: 'B', title: 'Goal 대화', goal: 'g-1' };
   const chatNine: ContentsChat = { id: 9, project: 'B', title: '다른 대화', goal: 'g-2' };
   const renderChatPane = (chat: ContentsChat) => (
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'goal', goal: chat.goal ?? 'g-1', project: chat.project }} chat={chat}
         detail={ready({ chat, drafts: sharedMemoryDrafts, turns: [] }) as unknown as ChatRead} active attention={false} />
-    </ToastProvider>
+    </>
   );
 
   const chatView = render(renderChatPane(chatSeven), { wrapper: f.Wrapper });
@@ -276,9 +275,9 @@ it('preserves draft selection, tab, task spec disclosure, and scroll across moda
     drafts: sharedMemoryDrafts,
   }) as unknown as DesignDetail;
   const renderDraftPane = (id: number) => (
-    <ToastProvider>
+    <>
       <DraftPane target={{ kind: 'chat', chat: id, project: 'B' }} detail={ready(makeDraftDetail(id))} />
-    </ToastProvider>
+    </>
   );
 
   const draftView = render(renderDraftPane(8), { wrapper: f.Wrapper });

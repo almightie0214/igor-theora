@@ -10,7 +10,8 @@ import { ChatHeading } from './contents';
 import { ChatSessionContext, useSession } from './session';
 import { failureNews, taskNews, timeline } from './timeline';
 import type { RenderTurn } from './TurnSeat';
-import { ChatTranscript } from './turns';
+import { ComposerSession, ComposerTranscript } from './compose/ComposerSession';
+import { ChatComposer } from './compose/ChatComposer';
 import { runningTurn } from './types';
 import type { ChatRead } from './types';
 import type { GoalTasks } from './useGoalTasks';
@@ -19,7 +20,7 @@ import './chat.css';
 
 export type ChatPaneProps = {
   target?: Target; chat?: ChatSummary; attention: boolean; detail: ChatRead; active: boolean; goalTasks?: GoalTasks;
-  /** web-chat-compose consumes useChatSession; it owns draft, request_id and retries. */
+  /** Undefined uses the default composer; null explicitly hides it. */
   compose?: ReactNode;
   /** web-chat-turns supplies transcript rendering, consuming the two per-turn seats. */
   renderTurn?: RenderTurn;
@@ -58,17 +59,17 @@ export function ChatPane(props: ChatPaneProps) {
   const { target, attention, detail, goalTasks, compose, renderTurn } = props;
   const { shown, current, session, items, live } = usePaneModel(props);
   const owner = JSON.stringify(target);
-  return <ChatSessionContext value={session}>
+  return <ChatSessionContext value={session}><ComposerSession enabled={compose === undefined}>
     <section className="workspace-pane chat-pane" aria-label={t('Goal 대화')} aria-busy={detail.phase === 'loading' || detail.phase === 'refreshing'}>
       <ChatHeading chat={current} drafts={detail.data?.drafts} project={target?.project ?? ''}
         attention={attention} active={shown} showDraftTrigger={target?.kind === 'goal'} />
       <ReadNotice detail={detail} /><GoalReadNotice goalTasks={goalTasks} />
       <ChatReading owner={owner} active={shown}>
         <EmptyChat target={target} chat={current} />
-        <ChatTranscript items={items} turns={detail.data?.turns ?? []} chat={detail.data?.chat ?? current}
+        <ComposerTranscript items={items} turns={detail.data?.turns ?? []} chat={detail.data?.chat ?? current}
           project={target?.project ?? ''} active={shown} live={live?.id} renderTurn={renderTurn} />
       </ChatReading>
-      <div className="chat-compose-seat">{compose}</div>
+      <div className="chat-compose-seat">{compose === undefined ? <ChatComposer /> : compose}</div>
     </section>
-  </ChatSessionContext>;
+  </ComposerSession></ChatSessionContext>;
 }
