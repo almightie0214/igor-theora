@@ -219,3 +219,53 @@ it('renders safely without ToastProvider when no persisted chat exists', () => {
   expect(screen.getByRole('status').textContent).toBe('답이 필요함');
   expect(screen.queryByRole('button', { name: '대화 메뉴' })).toBeNull();
 });
+
+it.each([
+  { start: 1000, next: 390 },
+  { start: 390, next: 1000 },
+])('preserves open draft reader dialog, draft/tab selection, focus, and scroll across width transitions ($start -> $next -> $start)', async ({ start, next }) => {
+  const user = userEvent.setup();
+  const f = readFixture();
+  window.innerWidth = start;
+  const chat: ContentsChat = { id: 7, project: 'B', title: 'Goal 대화', goal: 'g-1' };
+  const drafts: ContentsDraft[] = [
+    { id: 'one', title: '첫 초안', revision: 1, ready: false, body: { design: '첫 설계', tasks: [{ id: 'a', title: '작업 A' }] } },
+    { id: 'two', title: '둘째 초안', revision: 2, ready: true, body: { design: '둘째 설계', tasks: [{ id: 'b', title: '작업 B' }] } },
+  ];
+
+  render(
+    <ToastProvider>
+      <ChatHeading chat={chat} drafts={drafts} project="B" attention={false} active showDraftTrigger />
+    </ToastProvider>,
+    { wrapper: f.Wrapper },
+  );
+
+  // On phone (< 689px), the header stays on a single row with no separate meta row.
+  if (start < 689) expect(document.querySelector('.chat-heading-meta')).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  const dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  await user.click(within(dialog).getByRole('button', { name: 'two · 둘째 초안' }));
+  const jsonTab = within(dialog).getByRole('tab', { name: 'JSON' });
+  await user.click(jsonTab);
+  jsonTab.focus();
+  const body = dialog.querySelector('.surface-dialog-body') as HTMLElement;
+  body.scrollTop = 120;
+
+  // Crossing the 689px phone breakpoint keeps the exact dialog, selection, tab, focus, and scroll.
+  setWidth(next);
+  expect(screen.getByRole('dialog', { name: '초안 전체 보기' })).toBe(dialog);
+  expect(within(dialog).getByText('초안 r2')).toBeTruthy();
+  expect(within(dialog).getByRole('button', { name: 'two · 둘째 초안' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(dialog).getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(jsonTab);
+  expect(body.scrollTop).toBe(120);
+  if (next < 689) expect(document.querySelector('.chat-heading-meta')).toBeNull();
+
+  // Returning to the original width also preserves every reading state.
+  setWidth(start);
+  expect(screen.getByRole('dialog', { name: '초안 전체 보기' })).toBe(dialog);
+  expect(within(dialog).getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(jsonTab);
+  expect(body.scrollTop).toBe(120);
+});

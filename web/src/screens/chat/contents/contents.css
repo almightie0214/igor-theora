@@ -7,6 +7,7 @@
 
 .chat-heading-main {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--sp-2);
   min-width: 0;
@@ -15,6 +16,10 @@
 .chat-heading-main > h2 {
   flex: 1;
   min-width: 0;
+}
+
+.chat-heading-main > :not(h2) {
+  flex: none;
 }
 
 .chat-heading-meta {
@@ -102,18 +107,30 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
 }
 
 .chat-draft-revision {
+  flex: none;
   margin: 0;
   font-size: var(--fs-md);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .chat-draft-list {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.chat-draft-list > * {
+  flex: none;
 }
 
 .chat-draft-actions {
@@ -122,6 +139,7 @@
   align-items: center;
   gap: var(--sp-2);
   margin-top: var(--sp-2);
+  min-width: 0;
 }
 
 .chat-draft-body {
@@ -138,23 +156,55 @@
 .chat-draft-task-spec {
   border-top: 1px solid var(--line);
   padding-top: var(--sp-2);
+  min-width: 0;
 }
 
-.chat-draft-task-spec summary {
+.chat-draft-task-spec > summary {
   cursor: pointer;
   font-size: var(--fs-md);
   font-weight: 500;
+  list-style-position: inside;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-block: var(--sp-1);
+}
+
+.chat-draft-task-spec[open] > summary {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   overflow-wrap: anywhere;
 }
 
 .chat-draft-task-spec-body {
   padding-top: var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+@media (width < 689px) {
+  .chat-heading-main {
+    white-space: nowrap;
+  }
+
+  .chat-draft-toolbar,
+  .chat-draft-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  .chat-draft-toolbar > *,
+  .chat-draft-actions > * {
+    flex: none;
+  }
 }
 
 @media (hover: none), (pointer: coarse) {
-  .chat-draft-task-spec summary {
+  .chat-draft-task-spec > summary {
+    box-sizing: border-box;
     min-height: 44px;
-    display: flex;
-    align-items: center;
+    padding-block: var(--sp-3);
   }
 }

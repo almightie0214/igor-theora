@@ -213,33 +213,22 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
   };
 }
 
-function HeadingMeta({ chat, goals, draftsActive, project, listProject, phone, narrow,
-  showDraftTrigger, usageOpen, onToggleUsage, writeText }: {
+function HeadingMeta({ chat, goals, project, listProject, phone, narrow, usageOpen, onToggleUsage }: {
   chat?: ContentsChat;
   goals: readonly string[];
-  draftsActive: readonly ContentsDraft[];
   project: string;
   listProject: string;
   phone: boolean;
   narrow: boolean;
-  showDraftTrigger?: boolean;
   usageOpen: boolean;
   onToggleUsage: () => void;
-  writeText?: ClipboardWriter;
 }) {
-  const hasDraft = Boolean(showDraftTrigger && draftsActive.length > 0);
-  if (phone) {
-    if (!hasDraft) return null;
-    return <div className="chat-heading-meta">
-      <DraftReaderDialog drafts={draftsActive} project={project} writeText={writeText} />
-    </div>;
-  }
+  if (phone) return null;
   const hasChat = Boolean(chat && chat.id > 0);
-  if (!hasChat && !goals.length && !hasDraft) return null;
+  if (!hasChat && !goals.length) return null;
   return <div className="chat-heading-meta">
     {hasChat && chat && <HeadingUsage chat={chat} narrow={narrow} open={usageOpen} onToggle={onToggleUsage} />}
     <GoalLinks goals={goals} project={project} listProject={listProject} />
-    {hasDraft && <DraftReaderDialog drafts={draftsActive} project={project} writeText={writeText} />}
   </div>;
 }
 
@@ -250,20 +239,20 @@ export function ChatHeading({ chat, drafts, project, attention, active, showDraf
   const hasChat = Boolean(chat && chat.id > 0);
   const goals = registeredDraftGoals(drafts);
   const draftsActive = activeDrafts(drafts);
+  const hasDraft = Boolean(showDraftTrigger && draftsActive.length > 0);
 
   return <header className="workspace-pane-head chat-heading-wrap">
     <div className="chat-heading-main">
       <h2 data-user=""><ReadExpandButton className="chat-title" label={title} /></h2>
       {attention && <span role="status">{t('답이 필요함')}</span>}
+      {hasDraft && <DraftReaderDialog drafts={draftsActive} project={project} writeText={writeText} />}
       {hasChat && chat && <ChatActionsMenu chat={chat} title={title} goals={goals} project={project}
         listProject={ctrl.address.project} phone={phone} menuOpen={active && ctrl.menuOpen}
         onOpenChange={ctrl.setMenuOpen} triggerRef={ctrl.triggerRef} compactBusy={ctrl.compactBusy}
         onAction={ctrl.handleAction} />}
     </div>
-    <HeadingMeta chat={chat} goals={goals} draftsActive={draftsActive} project={project}
-      listProject={ctrl.address.project} phone={phone} narrow={narrow}
-      showDraftTrigger={showDraftTrigger} usageOpen={ctrl.usageOpen}
-      onToggleUsage={ctrl.toggleUsage} writeText={writeText} />
+    <HeadingMeta chat={chat} goals={goals} project={project} listProject={ctrl.address.project}
+      phone={phone} narrow={narrow} usageOpen={ctrl.usageOpen} onToggleUsage={ctrl.toggleUsage} />
     {ctrl.noticeText && <Callout kind="error">{ctrl.noticeText}</Callout>}
     <ChatActionDialog pending={ctrl.pending} onClose={ctrl.closeDialog}
       onDeleted={ctrl.handleDeleted} onWarning={ctrl.setWarning} />

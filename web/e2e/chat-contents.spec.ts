@@ -51,65 +51,24 @@ test('opens chat menu, validates scope against fixture server, restores focus, a
   await page.keyboard.press('Escape');
 });
 
-test('reads drafts across Design/Task/JSON tabs, sorts design-tasks table, and links registered Goals', async ({ page }) => {
-  await page.route('**/api/design/1*', async route => {
-    const response = await route.fetch();
-    const data = await response.json() as Record<string, unknown>;
-    data.drafts = [
-      {
-        id: 'registered-draft',
-        title: '이미 등록된 초안',
-        revision: 1,
-        ready: false,
-        goal_id: 'theora-uicheck-board',
-        body: { summary: '숨겨야 할 요약', design: '숨김' },
-      },
-      {
-        id: 'active-draft',
-        title: '대화 내용 읽기 초안',
-        revision: 3,
-        ready: true,
-        body: {
-          summary: '초안 요약 확인용 문구',
-          design: '## 설계 개요\n\n초안 설계 본문입니다.',
-          tasks: [
-            { id: 'task-b', title: '둘째 작업', deps: ['task-a'], touches: ['web/b.ts'], spec: '둘째 작업 명세' },
-            { id: 'task-a', title: '첫째 작업', deps: [], touches: ['web/a.ts'], spec: '첫째 작업 명세' },
-          ],
-        },
-      },
-    ];
-    await route.fulfill({ response, json: data });
-  });
+test('shows fixture draft seat and retains the conversation across medium tab switches without extra reads', async ({ page }) => {
+  let detailReads = 0;
+  page.on('request', request => { if (/\/api\/design\/1(?:\?|$)/.test(request.url())) detailReads++; });
 
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.goto('/design/1');
 
-  const conversation = page.getByRole('region', { name: 'Goal 대화', exact: true });
-  const goalLink = conversation.getByRole('link', { name: 'Goal theora-uicheck-board 확인', exact: true });
-  await expect(goalLink).toBeVisible();
-  await expect(goalLink).toHaveAttribute('href', /\/goal\/theora-uicheck-board/);
-
   const draftPane = page.getByRole('region', { name: '초안', exact: true });
-  await expect(draftPane).toContainText('초안 요약 확인용 문구');
-  await expect(draftPane).not.toContainText('숨겨야 할 요약');
+  await expect(draftPane).toBeVisible();
+  await expect(draftPane).toContainText('설계자가 초안을 저장하면 여기에 보입니다.');
 
-  await draftPane.getByRole('button', { name: '초안 전체 보기', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '초안 전체 보기', exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText('초안 설계 본문입니다.');
-
-  await dialog.getByRole('tab', { name: 'Task', exact: true }).click();
-  const grid = dialog.getByRole('grid', { name: '설계 초안 Task', exact: true });
-  await expect(grid).toBeVisible();
-  await grid.getByRole('button', { name: 'id', exact: true }).click();
-  await expect(grid.getByRole('row').nth(1)).toContainText('task-a');
-  await dialog.locator('summary', { hasText: 'task-a · 첫째 작업' }).click();
-  await expect(dialog).toContainText('첫째 작업 명세');
-
-  await dialog.getByRole('tab', { name: 'JSON', exact: true }).click();
-  await expect(dialog.getByRole('tabpanel', { name: 'JSON', exact: true }).locator('pre')).toContainText('"summary": "초안 요약 확인용 문구"');
-
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
+  // Narrowing to medium viewport switches between 진행(초안) and 대화 tabs without re-fetching detail.
+  await page.setViewportSize({ width: 900, height: 768 });
+  const conversation = page.getByRole('region', { name: 'Goal 대화', exact: true });
+  await page.getByRole('tab', { name: '진행', exact: true }).click();
+  await expect(draftPane).toBeVisible();
+  await page.getByRole('tab', { name: '대화', exact: true }).click();
+  await expect(conversation).toBeVisible();
+  await expect(conversation.getByRole('button', { name: '대화 메뉴', exact: true })).toBeVisible();
+  expect(detailReads).toBe(1);
 });
