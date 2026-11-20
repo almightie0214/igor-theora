@@ -44,6 +44,62 @@ it.each(['status', 'goals'])('separates keyboard and pointer selection from deta
   expect(location.pathname).toBe('/task/g/a');
 });
 
+it.each(['status', 'goals'])('combines bulk selection and priority ordering through the shared command queue and SSE in %s view', async view => {
+  const original = HTMLDivElement.prototype.getBoundingClientRect;
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: 1400, height: 900 });
+  try {
+    const requests = new Requests(), user = userEvent.setup();
+    const a = task('a', { seq: 1, execution: {} }), b = task('b', { goal: 'h', seq: 2, execution: {} });
+    const f = fixture([a, b], { path: `/tasks?project=A&view=${view}`, fetch: requests.fetch });
+    const goals = [{ id: 'g', title: 'First Goal', status: 'open', seq: 1, priority: 1 },
+      { id: 'h', title: 'Second Goal', status: 'open', seq: 2, priority: 2 }];
+    act(() => f.store.rows({ source: 'A', goals }));
+    await screen.findByRole('link', { name: 'Task a' });
+    await user.click(screen.getByRole('button', { name: 'Task 선택' }));
+    await user.click(within(bar()).getByRole('button', { name: '전체' }));
+    const taskRows = rows(); expect(within(bar()).getByText('선택 2개')).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: '우선순위' });
+    await user.click(toggle);
+    const grid = screen.getByRole('grid', { name: 'Alpha 우선순위' });
+    const [first, second] = within(grid).getAllByRole('row');
+    await act(async () => second.focus()); await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    await waitFor(() => expect(requests.calls).toHaveLength(1));
+    expect(requests.calls[0].path).toBe('/execution/priority?project=A');
+    expect(executionBody(requests, 0)).toEqual({ project: 'A', goals: ['h', 'g'], expected_generation: 10 });
+    expect(within(grid).getAllByRole('row')).toEqual([second, first]);
+    expect(document.activeElement).toBe(second);
+    expect(within(bar()).getByText('선택 2개')).toBeTruthy();
+    await user.click(within(bar()).getByRole('button', { name: '시작' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/a', 'A · h/b']);
+    await user.click(within(dialog).getByRole('button', { name: '시작' }));
+    expect(requests.calls).toHaveLength(1);
+    await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
+    await waitFor(() => expect(requests.calls).toHaveLength(2));
+    expect(requests.calls[1].path).toBe('/execution?project=A');
+    expect(executionBody(requests, 1)).toEqual({ project: 'A', scope: 'tasks', action: 'start', targets: ['g/a', 'h/b'], expected_generation: 11 });
+    await act(async () => requests.calls[1].reply({ project: 'A', accepted: true, generation: 12, control: { available: true, generation: 12 } }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const handle = within(second).getByRole('button', { name: '순서 이동' });
+    expect(handle.hasAttribute('disabled')).toBe(true);
+    await act(async () => second.focus());
+    act(() => f.store.rows({ source: 'A', goals: [{ ...goals[1], title: 'Renamed second' }], tasks: [{ ...a, title: 'Renamed Task' }] }));
+    expect(rows()).toEqual(taskRows); expect(taskRows.every(row => row.getAttribute('aria-selected') === 'true')).toBe(true);
+    expect(within(grid).getAllByRole('row')).toEqual([second, first]); expect(document.activeElement).toBe(second);
+    expect(handle.hasAttribute('disabled')).toBe(true);
+    act(() => f.store.rows({ source: 'A', execution: { available: true, generation: 12 },
+      goals: [{ ...goals[0], priority: 2 }, { ...goals[1], title: 'Renamed second', priority: 1 }],
+      tasks: [a, b].map(item => ({ ...item, execution: { selected: true, generation: 12 } })) }));
+    await waitFor(() => expect(handle.hasAttribute('disabled')).toBe(false));
+    expect(within(bar()).getByRole('button', { name: '일시정지' }).hasAttribute('disabled')).toBe(false);
+    expect(requests.calls).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
+    expect(rows()).toEqual(taskRows); expect(within(bar()).getByText('선택 2개')).toBeTruthy();
+    expect(f.calls.filter(call => call.path.includes('project-board'))).toHaveLength(0);
+  } finally { HTMLDivElement.prototype.getBoundingClientRect = original; }
+});
+
 it.each([
   { action: 'start' as const, execution: {}, next: { selected: true, generation: 11 }, prompt: /시작할 Task 2개/, opposite: '일시정지' },
   { action: 'stop' as const, execution: { selected: true }, next: { selected: false, generation: 11 }, prompt: /선택을 풀 Task 2개/, opposite: '시작' },
