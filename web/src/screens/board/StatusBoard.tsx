@@ -13,6 +13,7 @@ import { GoalCell, ProgressCell, RowActions, RunningChips, TaskCell } from './Ta
 import type { BoardRow } from './TaskCells';
 import { GoalFilter } from './GoalFilter';
 import { BoardFocus } from './BoardFocus';
+import { useBoardSelection } from './drag/Selection';
 import { boardHref, boardTaskHref } from './addresses';
 
 export type StatusBoardProps = {
@@ -42,6 +43,7 @@ export function StatusBoard(props: StatusBoardProps) {
       leading: <span className="board-prefix">{project.prefix || 'G'}</span> };
     return [band, ...collapsed.has(key) ? [] : statusGroups(rows, chip, undefined, project.id)];
   }) : statusGroups(filtered, chip, onChip);
+  const selection = useBoardSelection(items, collapsed);
   const changeFolds = (next: Set<Key>) => {
     setCollapsed(next);
     const folds = [...next].flatMap(key => {
@@ -62,12 +64,14 @@ export function StatusBoard(props: StatusBoardProps) {
       if (target instanceof Element && target.closest('tr')?.querySelector('[data-board-key]')
         && !target.closest('a,button,input,select,textarea,[role=slider]')) event.stopPropagation();
     }}>
+    {selection.bar}
     {grouping && <div className="board-chips"><RunningChips tasks={filtered.filter(task => ['running', 'paused'].includes(taskStatus(task)))} value={chip} onChange={onChip} /></div>}
     <DataTable widthKey="board" room="task" saved={['goal', 'stage']} label={t('Task 보드')} columns={columns} items={items}
       collapsedKeys={collapsed} onCollapsedChange={changeFolds}
-      selectionMode="single" selectionBehavior="replace" selectedKeys={new Set(selected ? [encodeURIComponent(selected)] : [])}
-      onSelectionChange={keys => { if (mouse.current && keys !== 'all') toggle([...keys][0] ?? encodeURIComponent(selected)); }}
-      onRowAction={toggle}
+      selectionMode={selection.active ? 'multiple' : 'single'} selectionBehavior={selection.active ? 'toggle' : 'replace'}
+      selectedKeys={selection.active ? selection.selectedKeys : new Set(selected ? [encodeURIComponent(selected)] : [])}
+      onSelectionChange={keys => { if (selection.active) selection.onSelectionChange(keys); else if (mouse.current && keys !== 'all') toggle([...keys][0] ?? encodeURIComponent(selected)); }}
+      onRowAction={selection.active ? undefined : toggle}
       defaultSortDescriptor={{ column: 'goal', direction: 'ascending' }} />
   </div></BoardFocus>;
 }
