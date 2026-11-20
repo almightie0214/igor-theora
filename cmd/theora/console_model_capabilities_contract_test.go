@@ -41,7 +41,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 		checkSavedModelEfforts(t)
 	})
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}, "tokenharbor": {}}) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}, "tokenharbor": {}, "vertex": {}}) {
 		t.Fatal("cached metadata differs", settings, err)
 	}
 	checkCapabilityFailure(t, c, h)
@@ -86,13 +86,20 @@ func capabilityModels(t *testing.T, bodies map[string]string) func(context.Conte
 		if r.Header.Get("Authorization") != "Bearer test-access" {
 			t.Error("missing model authentication")
 		}
-		w.Write([]byte(bodies[r.URL.Path]))
+		body := bodies[r.URL.Path]
+		if r.URL.Path == "/vertex" && body == "" {
+			body = `{"publisherModels":[]}`
+		}
+		w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
 	return func(ctx context.Context, _ string, provider string) (consoleModelList, error) {
 		auth := &codex.Auth{Provider: provider, AccessToken: "test-access", ExpiresAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}
 		opts := providerOptions(provider, auth)
 		opts.ModelsURL, opts.CatalogURL = server.URL+"/"+provider, server.URL+"/"+provider
+		if provider == "vertex" {
+			opts.CatalogURL = ""
+		}
 		return consoleModelNames(ctx, provider, auth, opts)
 	}
 }
@@ -377,7 +384,7 @@ func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 		t.Fatal("saved model disappeared", got.Codex)
 	}
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}, "tokenharbor": {}}) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {{ID: "kept", ContextTokens: 4321, Listed: true}}, "coral": {}, "hive": {}, "tokenharbor": {}, "vertex": {}}) {
 		t.Fatal("cached failure differs", settings, err)
 	}
 	if c.catalogByProvider["codex"]["z"] != 900 || c.catalogByProvider["xai"]["grok-new"] != 700000 {
@@ -389,6 +396,7 @@ func checkConsoleCapabilities(t *testing.T, got modelResponse) {
 	want := map[string][]consoleModelItem{
 		"hive":        {},
 		"tokenharbor": {},
+		"vertex":      {},
 		"codex": {
 			{ID: "a", ProviderTokens: 800, ContextTokens: 800, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{}, ServiceTiers: []codex.ServiceTier{}}},
 			{ID: "gpt-6.1-sol", ContextTokens: 1050000},

@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,9 +31,6 @@ const (
 // Uses the preset encoder and decoder, so there is no second protocol path.
 // Never retries: cancellation, a network failure, an unreadable stream, or a failed stream is a failure, not a window or a strength.
 func (c *Client) Probe(ctx context.Context, model, prompt string, maxOutput int, effort string) (Response, probeOutcome, error) {
-	if c.auth == nil {
-		return Response{}, probeFailed, ErrNotLoggedIn
-	}
 	if _, err := c.prepareAuth(ctx); err != nil {
 		return Response{}, probeFailed, err
 	}
@@ -41,10 +39,14 @@ func (c *Client) Probe(ctx context.Context, model, prompt string, maxOutput int,
 	if err != nil {
 		return Response{}, probeFailed, fmt.Errorf("encode measured request: %w", err)
 	}
-	resp, sent, err := c.send(ctx, "", body)
+	resp, sent, err := c.send(ctx, "", model, body)
 	if err != nil {
 		if ctx.Err() != nil {
 			return Response{}, probeFailed, ctx.Err()
+		}
+		var rejected *ErrProviderRejected
+		if errors.As(err, &rejected) {
+			return Response{}, probeFailed, err
 		}
 		return Response{}, probeFailed, fmt.Errorf("measured request: %w", ErrProviderUnavailable)
 	}

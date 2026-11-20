@@ -30,6 +30,8 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 				t.Error("missing Claude headers", r.Header)
 			}
 			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5","max_input_tokens":200000},{"id":"claude-sonnet-5-5","max_input_tokens":1000000},{"id":"claude-fable-5-1","max_input_tokens":1000000},{"id":"claude-no-window"}]}`))
+		case "/vertex":
+			w.Write([]byte(`{"publisherModels":[]}`))
 		case "/hive", "/tokenharbor":
 			w.Write([]byte(`{"data":[]}`))
 		case "/coral":
@@ -51,6 +53,9 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 		opts := providerOptions(provider, auth)
 		opts.ModelsURL = server.URL + "/" + provider
 		opts.CatalogURL = server.URL + "/" + provider
+		if provider == "vertex" {
+			opts.CatalogURL = ""
+		}
 		opts.TokenURL = server.URL + "/unexpected-refresh"
 		return consoleModelNames(ctx, provider, auth, opts)
 	}
@@ -71,10 +76,11 @@ type modelResponse struct {
 	Coral       []consoleModelItem            `json:"coral"`
 	XAI         []consoleModelItem            `json:"xai"`
 	Hive        []consoleModelItem            `json:"hive"`
+	Vertex      []consoleModelItem            `json:"vertex"`
 	TokenHarbor []consoleModelItem            `json:"tokenharbor"`
 	Status      map[string]consoleModelStatus `json:"status"`
 }
 
 func (r modelResponse) lists() map[string][]consoleModelItem {
-	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI, "coral": r.Coral, "hive": r.Hive, "tokenharbor": r.TokenHarbor}
+	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI, "coral": r.Coral, "hive": r.Hive, "tokenharbor": r.TokenHarbor, "vertex": r.Vertex}
 }

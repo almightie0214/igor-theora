@@ -6,6 +6,7 @@ export default defineConfig({
   cacheDir: './test-results/vitest',
   test: {
     cache: false,
+    maxWorkers: 2,
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'happy-dom',
     setupFiles: ['./src/test-setup.ts'],

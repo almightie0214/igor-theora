@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"os"
+	"errors"
 	"path/filepath"
 	"time"
 
@@ -19,27 +19,18 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if !ok {
 		return row
 	}
-	data, err := fileio.ReadFile(filepath.Join(secretsDir(), accountFileName(provider, n, ".json")))
-	if os.IsNotExist(err) {
+	auth, err := codex.LoadAuth(filepath.Join(secretsDir(), accountFileName(provider, n, ".json")))
+	if errors.Is(err, codex.ErrNotLoggedIn) {
 		return row
 	}
 	if err != nil {
 		row["error"] = lang.Text(language, "자격 파일을 읽을 수 없음")
+		if errors.Is(err, codex.ErrAuthFileInvalid) {
+			row["error"] = lang.Text(language, "자격 파일 형식 오류")
+		}
 		return row
 	}
 	row["connected"] = true
-	var fields struct {
-		Account string    `json:"account_id"`
-		Email   string    `json:"email"`
-		IDToken string    `json:"id_token"`
-		Expires time.Time `json:"expires_at"`
-		APIKey  string    `json:"api_key"`
-	}
-	if json.Unmarshal(data, &fields) != nil {
-		row["error"] = lang.Text(language, "자격 파일 형식 오류")
-		return row
-	}
-	auth := &codex.Auth{Provider: provider, APIKey: fields.APIKey, Email: fields.Email, AccountID: fields.Account}
 	portal := portalSessionExists(secretsDir(), provider, key)
 	row["tracked"] = providerOptions(provider, auth).QuotaURL != "" || portal
 	if auth.IsAPIKey() {
@@ -49,21 +40,18 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		row["kind"], row["name"] = "api_key", auth.DisplayName(key)
 		return row
 	}
-	if fields.Email == "" && (provider == "codex" || provider == "xai") {
-		fields.Email, _ = codex.EmailFromJWT(fields.IDToken)
-	}
 	profile := readProfiles(project)[key]
-	if fields.Email == "" {
-		fields.Email = profile.Email
+	if auth.Email == "" {
+		auth.Email = profile.Email
 	}
-	name := fields.Email
+	name := auth.Email
 	if name == "" {
-		name = fields.Account
+		name = auth.AccountID
 	}
 	if name == "" {
 		name = key
 	}
-	row["name"], row["account_id"], row["expires_at"] = name, fields.Account, fields.Expires
+	row["name"], row["account_id"], row["expires_at"] = name, auth.AccountID, auth.ExpiresAt
 	row["plan"], row["subscription_status"] = profile.Plan, profile.Status
 	if !profile.Until.IsZero() {
 		row["subscription_until"] = profile.Until.Format(time.RFC3339)

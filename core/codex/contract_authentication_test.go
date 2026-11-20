@@ -46,6 +46,7 @@ func TestAuthentication(t *testing.T) {
 		{"AuthKindCannotChange", checkAuthKindCannotChange},
 		{"CheckAccess", checkAccess},
 		{"KeyFiles", checkKeyFiles},
+		{"ServiceAccountFiles", checkServiceAccountFiles},
 		{"HiveRequest", checkHiveRequest},
 		{"CodexCredentialRequests", checkCodexCredentialRequests},
 		{"RefreshRewritesFileAtomically", checkRefreshRewritesFileAtomically},

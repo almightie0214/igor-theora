@@ -31,6 +31,7 @@ type Options struct {
 	CatalogURL         string
 	QuotaURL           string
 	ModelsURL          string
+	ListModels         func([]byte) (map[string]CatalogModel, string, error)
 	OrganizationHeader string
 	QuotaFromHeaders   func(http.Header, string) (Quota, bool)
 	NoRefresh          bool
@@ -104,7 +105,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			return Response{}, ctx.Err()
 		}
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
-			if sent.apiKey != "" {
+			if sent.key() {
 				closeResponse(resp)
 				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected", AuthRevision: sent.revision()}
 			}
@@ -119,6 +120,11 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 				}
 				continue
 			}
+		}
+		var rejected *ErrProviderRejected
+		if errors.As(err, &rejected) {
+			closeResponse(resp)
+			return Response{}, authRejection(err, sent)
 		}
 		q := c.headerQuota(resp, err, req.Model)
 		if q != nil {
@@ -148,7 +154,11 @@ func finishAttemptMetadata(result Response, err error, sent authValues, seen *Qu
 }
 
 func (v authValues) revision() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.apiKey+"\x00"+v.access+"\x00"+v.refresh)))
+	value := v.apiKey + "\x00" + v.access + "\x00" + v.refresh
+	if len(v.serviceAccount) > 0 {
+		value += "\x00" + string(v.serviceAccount)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(value)))
 }
 
 func authRejection(err error, sent authValues) error {
@@ -266,20 +276,19 @@ func (c *Client) retryBroken(ctx context.Context, req Request, retries int, last
 	return true, Response{}, nil
 }
 
-func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Response, authValues, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.opts.URL, bytes.NewReader(body))
+func (c *Client) send(ctx context.Context, run, model string, body []byte) (*http.Response, authValues, error) {
+	sent := c.auth.credentials()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sent.endpoint(c.opts.URL, model), bytes.NewReader(body))
 	if err != nil {
 		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	sent := c.auth.credentials()
 	for key, value := range c.opts.Headers(run) {
 		req.Header.Set(key, value)
 	}
 	// These transport headers are required regardless of the protocol hook.
-	sent.setHeaders(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	response, err := c.http.Do(req)
+	response, err := c.authorized(ctx, req, &sent)
 	return response, sent, err
 }
 

@@ -22,7 +22,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 		return false, ErrNotLoggedIn
 	}
 	sent := c.auth.credentials()
-	if sent.apiKey != "" || c.opts.Now().Add(60*time.Second).Before(sent.expires) {
+	if sent.key() || c.opts.Now().Add(60*time.Second).Before(sent.expires) {
 		return false, nil
 	}
 	if c.opts.NoRefresh {
@@ -60,23 +60,27 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 			}
 			continue
 		}
-		return c.readQuery(ctx, resp, known, limit)
+		data, err := c.readQuery(ctx, resp, known, limit)
+		return data, authRejection(err, sent)
 	}
 }
 
 func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, authValues, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	sent := c.auth.credentials()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sent.endpoint(endpoint, ""), nil)
 	if err != nil {
 		return nil, authValues{}, errors.New("invalid provider query endpoint")
 	}
-	sent := c.auth.credentials()
 	for key, value := range c.opts.Headers("") {
 		req.Header.Set(key, value)
 	}
-	sent.setHeaders(req.Header)
 	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
+	resp, err := c.authorized(ctx, req, &sent)
 	if err != nil {
+		var rejected *ErrProviderRejected
+		if errors.As(err, &rejected) {
+			return nil, sent, authRejection(err, sent)
+		}
 		if ctx.Err() != nil {
 			return nil, sent, ctx.Err()
 		}
@@ -173,7 +177,7 @@ func (c *Client) checkAccess(ctx context.Context) (http.Header, error) {
 	}
 	data, err := c.readQuery(ctx, resp, sent.secrets, 64<<10)
 	if err != nil {
-		return nil, err
+		return nil, authRejection(err, sent)
 	}
 	return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, limitSecrets(sent.secrets, c.auth)...)}
 }

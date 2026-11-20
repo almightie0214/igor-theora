@@ -117,7 +117,7 @@ func LatestCLIVersion(ctx context.Context, provider string, baseURLs ...string) 
 func (a *Auth) SetUserAgent(ctx context.Context, value string) (err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.APIKey != "" {
+	if a.values().key() {
 		return nil
 	}
 	if !validCLIVersion(userAgentVersion(a.Provider, value)) {

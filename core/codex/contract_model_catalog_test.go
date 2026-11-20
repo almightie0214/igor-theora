@@ -20,6 +20,7 @@ func TestModelCatalog(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"CatalogCapabilities", checkCatalogCapabilities},
+		{"VertexPages", checkVertexModelPages},
 		{"CodexCredentialCatalog", checkCodexCredentialCatalog},
 		{"ListedModelCapabilities", checkListedModelCapabilities},
 		{"CoralModelCapabilities", checkCoralModelCapabilities},
