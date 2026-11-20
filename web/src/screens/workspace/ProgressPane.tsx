@@ -1,11 +1,10 @@
 import { t } from '../../app/language';
 import { useSource } from '../../data';
 import type { Row } from '../../data';
-import { mergeRows } from '../../data/merge';
 import { Callout } from '../../parts/surfaces';
 import { Icon } from '../../parts/controls';
-import { useGoalDetail } from '../detail/useTaskDetail';
 import type { GoalDetail, TaskRow } from '../detail/useTaskDetail';
+import type { GoalTasks } from '../chat/useGoalTasks';
 import { ItemStatus } from './GoalList';
 import { GoalActions } from './GoalActions';
 import { Questions } from './Questions';
@@ -15,10 +14,6 @@ import type { WorkspaceItem, WorkspaceTarget } from './types';
 import { targetKey } from './types';
 
 type GoalTarget = Extract<WorkspaceTarget, { kind: 'goal' }>;
-function taskRows(rows: readonly Row[], target: GoalTarget): TaskRow[] {
-  return rows.map(row => ({ ...row, project: target.project, goal: target.goal,
-    human_questions: row.human_questions ?? [], pending_inputs: row.pending_inputs ?? [] })) as TaskRow[];
-}
 function goalProgress(head?: Row, item?: WorkspaceItem) {
   return typeof head?.done === 'number' && typeof head.total === 'number'
     ? { done: head.done, total: head.total } : item?.progress;
@@ -40,13 +35,10 @@ function GoalHead({ view, target, tasks, goal, loading }: { view: WorkspaceItem;
     <span>{t('{0}/{1} Task', view.progress.done, view.progress.total)}</span>
   </> : <span>{t('미확인')}</span>}</div></>;
 }
-export function ProgressPane({ target, item, detail, onChat, active }: {
-  target: GoalTarget; item?: WorkspaceItem; detail?: DesignDetail; onChat: () => void; active: boolean;
+export function ProgressPane({ target, item, detail, goalTasks, onChat, active }: {
+  target: GoalTarget; item?: WorkspaceItem; detail?: DesignDetail; goalTasks: GoalTasks; onChat: () => void; active: boolean;
 }) {
-  const source = useSource(target.project);
-  const read = useGoalDetail({ project: target.project, id: target.goal }, { active: active && !!target.project });
-  const rows = mergeRows(source?.tasks ?? [], source?.graph_tasks ?? []).filter(task => task.goal === target.goal);
-  const tasks = taskRows(read.data?.tasks ?? rows, target);
+  const source = useSource(target.project), { read, tasks } = goalTasks;
   const head = source?.goals?.find(goal => goal.id === target.goal) ?? read.data ?? item?.goal;
   const view = goalView(target, head, item);
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>

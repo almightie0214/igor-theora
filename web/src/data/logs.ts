@@ -1,12 +1,12 @@
 import type { ApiClient } from './api';
 import { ApiError } from './errors';
 import { logCursor, mergeLogRuns } from './merge';
-import { taskKey } from './types';
-import type { LogMessage, LogRun, TaskRef } from './types';
+import { logKey, taskKey } from './types';
+import type { LogMessage, LogRun, LogRef } from './types';
 
 export type TaskLog = { runs: readonly LogRun[]; after: number; loading: boolean; error: ApiError | null };
 type Entry = {
-  ref: TaskRef; users: number; value: TaskLog; gap: boolean;
+  ref: LogRef; users: number; value: TaskLog; gap: boolean;
   request?: AbortController; buffered: readonly LogRun[];
 };
 export const emptyLog: TaskLog = { runs: [], after: 0, loading: false, error: null };
@@ -21,9 +21,9 @@ export class LogStore {
   private listeners = new Set<() => void>();
   constructor(private api: ApiClient) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  get = (ref: TaskRef): TaskLog => this.entries.get(taskKey(ref))?.value ?? emptyLog;
-  retain(ref: TaskRef): () => void {
-    const key = taskKey(ref);
+  get = (ref: LogRef): TaskLog => this.entries.get(logKey(ref))?.value ?? emptyLog;
+  retain(ref: LogRef): () => void {
+    const key = logKey(ref);
     let entry = this.entries.get(key);
     if (!entry) {
       entry = { ref, users: 0, value: emptyLog, gap: true, buffered: [] };
@@ -60,13 +60,20 @@ export class LogStore {
     });
   }
   push(message: LogMessage) {
-    const entry = this.entries.get(taskKey(message));
-    if (!entry?.users || !this.ready.has(message.project)) return;
-    if (entry.gap) { entry.buffered = mergeLogRuns(entry.buffered, message.runs); return; }
-    this.publish(entry, { ...entry.value, runs: mergeLogRuns(entry.value.runs, message.runs),
-      after: Math.max(entry.value.after, logCursor(message.runs)) });
+    if (!this.ready.has(message.project)) return;
+    this.entries.forEach(entry => {
+      if (!entry.users || taskKey(entry.ref) !== taskKey(message)) return;
+      const runs = this.selectRuns(entry, message.runs);
+      if (!runs.length) return;
+      if (entry.gap) { entry.buffered = mergeLogRuns(entry.buffered, runs); return; }
+      this.publish(entry, { ...entry.value, runs: mergeLogRuns(entry.value.runs, runs),
+        after: Math.max(entry.value.after, logCursor(runs)) });
+    });
   }
-  retry(ref: TaskRef) { const entry = this.entries.get(taskKey(ref)); if (entry) this.sync(entry); }
+  retry(ref: LogRef) { const entry = this.entries.get(logKey(ref)); if (entry) this.sync(entry); }
+  private selectRuns(entry: Entry, runs: readonly LogRun[]) {
+    return entry.ref.run === undefined ? runs : runs.filter(run => run.run === entry.ref.run);
+  }
   private cancel(entry: Entry) {
     const request = entry.request;
     entry.request = undefined;
@@ -80,11 +87,12 @@ export class LogStore {
     // Anything buffered before this read is covered by its unchanged starting cursor.
     entry.buffered = [];
     this.publish(entry, { ...entry.value, loading: true, error: null });
-    const { project, goal, task } = entry.ref;
-    const path = `/api/log/${encodeURIComponent(goal)}/${encodeURIComponent(task)}?after=${entry.value.after}`;
+    const { project, goal, task, run } = entry.ref;
+    const selected = run === undefined ? '' : `&run=${run}`;
+    const path = `/api/log/${encodeURIComponent(goal)}/${encodeURIComponent(task)}?after=${entry.value.after}${selected}`;
     void this.api.get<readonly LogRun[]>(path, { project, signal: request.signal }).then(runs => {
       if (entry.request !== request) return;
-      const merged = mergeLogRuns(mergeLogRuns(entry.value.runs, runs), entry.buffered);
+      const merged = mergeLogRuns(mergeLogRuns(entry.value.runs, this.selectRuns(entry, runs)), entry.buffered);
       entry.buffered = [];
       entry.gap = false;
       entry.request = undefined;

@@ -6,6 +6,7 @@ import { useDataSelector } from '../../data';
 import { Callout } from '../../parts/surfaces';
 import { ExecutionProvider } from '../detail/ExecutionControls';
 import { ChatPane } from './ChatPane';
+import { useGoalTasks } from '../chat/useGoalTasks';
 import { DraftPane } from './DraftPane';
 import { GoalList, displayedItems } from './GoalList';
 import { GoalImport } from './GoalImport';
@@ -45,14 +46,21 @@ function Notices({ item }: { item?: WorkspaceItem }) {
     <a href="/inbox">{t('받은편지함')}</a>
   </section>;
 }
+function areaActive(visible: boolean, phone: boolean, listVisible: boolean) {
+  return visible && !(phone && listVisible);
+}
+function chatActive(active: boolean, wide: boolean, pane: Pane) {
+  return active && (wide || pane === 'chat');
+}
 function WorkspaceContent() {
   const { address, currentProject, model, selection, target, key, item, chat, visible, detail } = useWorkspace();
   const [tab, setTab] = useState<{ url: string; pane: Pane }>({ url: address.url.href, pane: selection.initialPane });
   const pane = tab.url === address.url.href ? tab.pane : selection.initialPane;
   const selectPane = (pane: Pane) => setTab({ url: address.url.href, pane });
-  const wide = useMedia('(width >= 1100px)');
+  const wide = useMedia('(width >= 1100px)'), phone = useMedia('(width < 760px)');
+  const areaVisible = areaActive(visible, phone, selection.listVisible), goalTasks = useGoalTasks(target, areaVisible);
   const progress = target?.kind === 'goal'
-    ? <ProgressPane target={target} item={item} detail={detail.data} active={visible && (wide || pane === 'progress')}
+    ? <ProgressPane target={target} item={item} detail={detail.data} goalTasks={goalTasks!} active={areaVisible && (wide || pane === 'progress')}
       onChat={() => selectPane('chat')} />
     : target?.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;
   return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
@@ -62,6 +70,7 @@ function WorkspaceContent() {
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
   </>}>
     <ResponsivePanes pane={pane} attention={!!item?.reasons.length} onPaneChange={selectPane} progress={progress}
-      chat={<ChatPane target={target} chat={detail.data?.chat ?? chat} attention={!!item?.reasons.length} />} />
+      chat={<ChatPane target={target} chat={detail.data?.chat ?? chat} attention={!!item?.reasons.length}
+        detail={detail} goalTasks={goalTasks} active={chatActive(areaVisible, wide, pane)} />} />
   </WorkspaceLayout>;
 }

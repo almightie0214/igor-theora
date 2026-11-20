@@ -25,3 +25,5 @@ export type LogRun = {
 };
 export type LogMessage = TaskRef & { runs: readonly LogRun[]; after: number };
 export const taskKey = (ref: TaskRef) => JSON.stringify([ref.project, ref.goal, ref.task]);
+export type LogRef = TaskRef & { run?: number };
+export const logKey = (ref: LogRef) => JSON.stringify([ref.project, ref.goal, ref.task, ref.run ?? null]);

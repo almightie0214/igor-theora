@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { ConsoleEvents } from './events';
 import { homeEngine, panelRevision } from './store';
 import type { ConsoleState, ConsoleStore } from './store';
-import type { TaskRef } from './types';
+import type { LogRef } from './types';
 
 export const ConsoleDataContext = createContext<ConsoleStore | null>(null);
 
@@ -34,10 +34,10 @@ export function useHomeEngine() { return useDataSelector(homeEngine); }
 export function usePanelRevision(project: string, tables: readonly string[]) {
   return useDataSelector(state => panelRevision(state, project, tables));
 }
-export function useTaskLog(ref: TaskRef, visible = true) {
+export function useTaskLog(ref: LogRef, visible = true) {
   const store = useConsoleData();
-  const { project, goal, task } = ref;
-  useEffect(() => visible ? store.logs.retain({ project, goal, task }) : undefined, [store, project, goal, task, visible]);
+  const { project, goal, task, run } = ref;
+  useEffect(() => visible ? store.logs.retain({ project, goal, task, run }) : undefined, [store, project, goal, task, run, visible]);
   const read = () => store.logs.get(ref);
   return useSyncExternalStore(store.logs.subscribe, read, read);
 }
