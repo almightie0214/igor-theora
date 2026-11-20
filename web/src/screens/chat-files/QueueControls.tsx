@@ -22,25 +22,28 @@ export type QueueMessageProps = {
   turnId: number; state: QueueActionsState; children: ReactNode;
   onAction: (action: QueueAction) => void; isComposing?: boolean;
 };
-function WaitingBubble({ children, expanded, actionsId, onToggle }: {
-  children: ReactNode; expanded: boolean; actionsId: string; onToggle: () => void;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const { buttonProps } = useButton({ elementType: 'div', onPress: onToggle,
-    'aria-label': t('대기 메시지 동작'), 'aria-expanded': expanded, 'aria-controls': actionsId }, ref);
-  const { focusProps, isFocusVisible } = useFocusRing();
-  return <div ref={ref} {...mergeProps(buttonProps, focusProps)} data-queue-bubble=""
-    className="chat-queue-bubble" data-focus-visible={isFocusVisible || undefined}>
-    {children}
-  </div>;
-}
 function QueueMessageBody({ turnId, state, children, onAction, isComposing }: QueueMessageProps) {
   const touch = useMedia('(hover: none), (pointer: coarse)');
   const [open, setOpen] = useState(false);
   const [wasWaiting, setWasWaiting] = useState(state.waiting);
   if (wasWaiting !== state.waiting) { setWasWaiting(state.waiting); setOpen(false); }
   const rowRef = useRef<HTMLDivElement>(null);
+  const bubbleRef = useRef<HTMLDivElement>(null);
   const focusManager = useFocusManager();
+  const actionsId = `chat-queue-actions-${turnId}`;
+  const interactive = touch && state.waiting;
+  const { buttonProps } = useButton({
+    elementType: 'div',
+    isDisabled: !interactive,
+    onPress: () => { if (interactive) setOpen(value => !value); },
+    'aria-label': t('대기 메시지 동작'),
+    'aria-expanded': state.always || open,
+    'aria-controls': actionsId,
+  }, bubbleRef);
+  const { focusProps, isFocusVisible } = useFocusRing();
+  const bubbleProps = interactive
+    ? { ...mergeProps(buttonProps, focusProps), 'data-queue-bubble': '', 'data-focus-visible': isFocusVisible || undefined }
+    : {};
   const dismissable = touch && state.waiting && open && !state.always;
   const { overlayProps } = useOverlay({
     isOpen: dismissable,
@@ -52,13 +55,8 @@ function QueueMessageBody({ turnId, state, children, onAction, isComposing }: Qu
       if (hadFocus) focusManager?.focusFirst({ accept: node => node.hasAttribute('data-queue-bubble') });
     },
   }, rowRef);
-  const actionsId = `chat-queue-actions-${turnId}`;
   return <div ref={rowRef} {...(dismissable ? overlayProps : undefined)} className="chat-queue-row">
-    {touch && state.waiting
-      ? <WaitingBubble expanded={state.always || open} actionsId={actionsId} onToggle={() => setOpen(value => !value)}>
-          {children}
-        </WaitingBubble>
-      : <div className="chat-queue-bubble">{children}</div>}
+    <div ref={bubbleRef} {...bubbleProps} className="chat-queue-bubble">{children}</div>
     {state.waiting && <div id={actionsId} className="chat-queue-actions" role="group" aria-label={t('대기 메시지 동작')}
       data-always={state.always || undefined} hidden={touch && !state.always && !open}>
       <SmallLabelButton isDisabled={state.disabled.toggle} onPress={() => onAction('toggle')}>{state.label}</SmallLabelButton>

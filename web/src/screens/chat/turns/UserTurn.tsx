@@ -73,12 +73,10 @@ export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasP
   };
   const bubble = <BubbleContent turn={turn} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey} />;
   return <div className="chat-user" data-message={`${turn.id}:user`} data-editing={editing ? '' : undefined}>
-    {queueState.waiting
-      ? <QueueMessage turnId={turn.id} state={queueState} isComposing={isComposing}
-        onAction={action => onQueueAction(turn, action)}>
-        {bubble}
-      </QueueMessage>
-      : bubble}
+    <QueueMessage turnId={turn.id} state={queueState} isComposing={isComposing}
+      onAction={action => onQueueAction(turn, action)}>
+      {bubble}
+    </QueueMessage>
   </div>;
 }
 

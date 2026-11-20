@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
 import { ToastProvider } from '../../../parts/surfaces';
-import { deferred } from '../../chat-files/test-helpers';
+import { deferred, touchMedia } from '../../chat-files/test-helpers';
 import { readFixture, ready } from '../../workspace/test-harness';
 import { ChatPane } from '../ChatPane';
 import { ChatStreamContext } from '../LiveResponse';
@@ -171,7 +171,7 @@ it('preserves user bubble DOM and copy button focus when a turn transitions from
     </ToastProvider>
   );
 
-  // Start as queued (no answer section) -> ready (no run_id) -> running (positive run_id assigned) -> done.
+  // Start as ready (no run_id) -> running (positive run_id assigned) -> done.
   const view = render(renderDetail({
     chat: baseChat,
     drafts: [],
@@ -215,4 +215,68 @@ it('preserves user bubble DOM and copy button focus when a turn transitions from
   expect(within(article).getAllByRole('button', { name: '복사' })[0]).toBe(copyButton);
   expect(document.activeElement).toBe(copyButton);
   expect(within(article).getByText('완료된 답변')).toBeTruthy();
+});
+
+it.each([
+  { delivery: 'queued' as const, touch: false },
+  { delivery: 'steer' as const, touch: false },
+  { delivery: 'queued' as const, touch: true },
+  { delivery: 'steer' as const, touch: true },
+])('keeps user bubble DOM, copy button focus, and latest copy across $delivery -> running (touch=$touch)', async ({ delivery, touch }) => {
+  const restoreTouch = touchMedia(touch);
+  try {
+    const user = userEvent.setup();
+    const f = readFixture();
+    f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+    const streams: ChatTestStream[] = [];
+    const create = (path: string) => { const s = new ChatTestStream(path); streams.push(s); return s; };
+    const baseChat = { id: 7, project: 'A', title: 'Queue claim room' };
+    const renderDetail = (detail: TranscriptDetail) => (
+      <ToastProvider>
+        <ChatStreamContext value={create}>
+          <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
+            detail={ready(detail) as ChatRead} active attention={false} />
+        </ChatStreamContext>
+      </ToastProvider>
+    );
+
+    const view = render(renderDetail({
+      chat: baseChat,
+      drafts: [],
+      turns: [
+        { id: 49, run_id: 699, text: '앞 턴', created_at: '2026-10-17T01:00:00Z', delivery: 'running' },
+        { id: 50, text: '대기 중 메시지', created_at: '2026-10-17T01:00:10Z', delivery },
+      ],
+    }), { wrapper: f.Wrapper });
+
+    const article = document.querySelector('[data-thread-turn="50"]') as HTMLElement;
+    const bubble = article.querySelector('.chat-bubble.mine') as HTMLElement;
+    const copyButton = within(article).getByRole('button', { name: '복사' });
+    if (touch) expect(within(article).getByRole('button', { name: '대기 메시지 동작' })).toBeTruthy();
+    else expect(within(article).getByRole('group', { name: '대기 메시지 동작' })).toBeTruthy();
+    copyButton.focus();
+    expect(document.activeElement).toBe(copyButton);
+
+    // Engine finishes turn 49 and claims queued/steer turn 50 as running with a positive run_id and latest text.
+    view.rerender(renderDetail({
+      chat: baseChat,
+      drafts: [],
+      turns: [
+        { id: 49, run_id: 699, text: '앞 턴', created_at: '2026-10-17T01:00:00Z', answer: '완료', answered_at: '2026-10-17T01:00:20Z', delivery: 'done' },
+        { id: 50, run_id: 700, text: '실행 시작된 최신 메시지', created_at: '2026-10-17T01:00:10Z', delivery: 'running' },
+      ],
+    }));
+
+    expect(document.querySelector('[data-thread-turn="50"]')).toBe(article);
+    expect(article.querySelector('.chat-bubble.mine')).toBe(bubble);
+    expect(within(article).getByRole('button', { name: '복사' })).toBe(copyButton);
+    expect(document.activeElement).toBe(copyButton);
+    expect(within(article).queryByRole('group', { name: '대기 메시지 동작' })).toBeNull();
+    expect(within(article).queryByRole('button', { name: '대기 메시지 동작' })).toBeNull();
+    expect(within(article).getByRole('img', { name: '반영 중' })).toBeTruthy();
+    await user.click(copyButton);
+    expect(await navigator.clipboard.readText()).toBe('실행 시작된 최신 메시지');
+  } finally {
+    restoreTouch();
+  }
 });

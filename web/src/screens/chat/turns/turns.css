@@ -31,6 +31,19 @@
   align-items: flex-end;
   margin-bottom: var(--sp-6);
 }
+.chat-user > .chat-queue-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  width: 100%;
+  min-width: 0;
+}
+.chat-user .chat-queue-bubble {
+  width: fit-content;
+  min-width: 0;
+  max-width: 85%;
+}
+.chat-user .chat-queue-bubble > .chat-bubble.mine { max-width: 100%; }
 .chat-user[data-editing] .chat-bubble.mine {
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
