@@ -2,7 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { ConsoleDataProvider } from '../../../data';
-import { useAddress } from '../../../app/navigation';
+import { useAddress, useNavigate } from '../../../app/navigation';
+import { createRouter } from '../../../app/route';
+import type { ScreenProps } from '../../../app/route';
+import { RegisteredScreens } from '../../../shell/ScreenRegion';
+import { SmallLabelButton } from '../../../parts/controls';
 import { HeaderServices } from '../../../header/HeaderServices';
 import { ChatPane } from '../ChatPane';
 import { routedTarget } from '../../workspace/navigation';
@@ -12,10 +16,24 @@ import { ComposeOwner } from './owner';
 import { composeFixture, deferred, MemoryStorage } from './test-helpers';
 
 const input = () => screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
-function RoutedComposer() {
-  const target = routedTarget(useAddress(), [], 'B');
+const uploadInput = () => input().closest('.chat-composer')!.querySelector<HTMLInputElement>('input[type=file]')!;
+function RoutedComposer({ address }: ScreenProps) {
+  const target = routedTarget(address, [], 'B');
   return <><ChatPane target={target} active attention={false} detail={{ phase: 'unread', fresh: false }} />
     <input aria-label="Other editor" /></>;
+}
+const match = createRouter([{ name: 'composer', paths: [/^\/design(?:\/|$)/], Screen: RoutedComposer }]);
+function ComposerScreens() {
+  const address = useAddress(), navigate = useNavigate();
+  return <><SmallLabelButton onPress={() => navigate('/settings')}>Leave composer</SmallLabelButton>
+    <SmallLabelButton onPress={() => navigate('/design?project=B')}>Return composer</SmallLabelButton>
+    <RegisteredScreens route={match(address)} address={address} fallback={<p>Other screen</p>} /></>;
+}
+async function roundTrip(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Leave composer' }));
+  expect(screen.queryByRole('textbox', { name: '메시지 (32 KiB)' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Return composer' }));
+  await waitFor(() => expect(input().disabled).toBe(false));
 }
 function fixture(storage = new MemoryStorage()) {
   history.replaceState({}, '', '/design?project=B');
@@ -30,7 +48,7 @@ function fixture(storage = new MemoryStorage()) {
     return Response.json({ roles: {}, models: {} });
   }, storage);
   const mounted = render(<ConsoleDataProvider store={f.store}><ComposeStorageContext value={f.storage}>
-    <HeaderServices><RoutedComposer /></HeaderServices>
+    <HeaderServices><ComposerScreens /></HeaderServices>
   </ComposeStorageContext></ConsoleDataProvider>);
   return { ...f, ...mounted, reply, arrived };
 }
@@ -38,6 +56,47 @@ async function choose(project: 'Alpha' | 'Beta', user: ReturnType<typeof userEve
   await user.click(screen.getByRole('button', { name: /프로젝트 선택 ·/ }));
   await user.click(await screen.findByRole('menuitemradio', { name: project }));
 }
+
+it.each([200, 400, 503])('keeps the new Activity visit after a late %s response without reviving the previous lease', async status => {
+  const f = fixture(), user = userEvent.setup();
+  await waitFor(() => expect(input().disabled).toBe(false)); await user.type(input(), 'old visit');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' })); await f.arrived.promise;
+  const node = input(); await roundTrip(user); expect(input()).toBe(node);
+  if (status !== 400) {
+    await user.type(node, 'new visit');
+    await user.upload(uploadInput(), new File(['next'], 'next.txt', { type: 'text/plain' }));
+    await screen.findByRole('button', { name: 'next.txt 제거' });
+  }
+  node.setSelectionRange(1, status === 400 ? 0 : 4); fireEvent.select(node);
+  const selection = [node.selectionStart, node.selectionEnd], url = location.href;
+  const outside = screen.getByRole('textbox', { name: 'Other editor' }); await user.click(outside);
+  await act(async () => f.reply.resolve(Response.json(status === 200 ? { chat: 70, turn: 1 } : { error: 'old failure' }, { status })));
+  expect(location.href).toBe(url); expect(input()).toBe(node); expect(node.value).toBe(status === 400 ? '' : 'new visit');
+  expect([node.selectionStart, node.selectionEnd]).toEqual(selection); expect(document.activeElement).toBe(outside);
+  expect(node.hasAttribute('aria-invalid')).toBe(false); expect(f.writes()).toHaveLength(1);
+  if (status === 200) {
+    expect(screen.getByRole('button', { name: 'next.txt 제거' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+    await waitFor(() => expect(location.pathname).toBe('/design/80')); expect(f.writes()).toHaveLength(2);
+    expect(f.writes()[1].body).toMatchObject({ text: 'new visit' });
+  } else expect(screen.getByRole('button', { name: status === 400 ? '보내지 못함 · 눌러서 입력칸으로 되돌리기' : '전송 결과 미확인 · 눌러서 다시 확인' })).toBeTruthy();
+});
+
+it('cancels an old Activity visit waiting for attachment preparation while preserving the resumed draft', async () => {
+  const f = fixture(), user = userEvent.setup(), bytes = deferred<ArrayBuffer>(), reading = deferred<void>();
+  class ReadingFile extends File { arrayBuffer() { reading.resolve(); return bytes.promise; } }
+  await waitFor(() => expect(input().disabled).toBe(false)); await user.type(input(), 'draft');
+  await user.upload(uploadInput(), new ReadingFile(['x'], 'pending.txt', { type: 'text/plain' })); await reading.promise;
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  const node = input(); await roundTrip(user); expect(input()).toBe(node); await user.type(node, ' new visit');
+  const url = location.href; await act(async () => bytes.resolve(new Uint8Array([120]).buffer));
+  await screen.findByRole('button', { name: 'pending.txt 제거' });
+  await waitFor(() => expect((screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }) as HTMLButtonElement).disabled).toBe(false));
+  expect(f.writes()).toHaveLength(0); expect(location.href).toBe(url); expect(node.value).toBe('draft new visit');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' })); await f.arrived.promise;
+  expect(f.writes()[0]).toMatchObject({ path: '/design/send?project=B', body: { text: 'draft new visit' } });
+  await act(async () => f.reply.resolve(Response.json({ chat: 80, turn: 1 }))); expect(location.pathname).toBe('/design/80');
+});
 
 it.each([200, 400, 503].flatMap(status => [false, true].map(roundtrip => ({ status, roundtrip }))))(
   'keeps the current new-chat address and draft after a late $status response across project navigation (roundtrip=$roundtrip)', async ({ status, roundtrip }) => {
@@ -47,7 +106,7 @@ it.each([200, 400, 503].flatMap(status => [false, true].map(roundtrip => ({ stat
     expect(f.writes()[0]).toMatchObject({ path: '/design/send?project=B', body: { text: 'B request' } });
     await choose('Alpha', user);
     await user.type(input(), 'new flow');
-    await user.upload(f.container.querySelector<HTMLInputElement>('input[type=file]')!, new File(['next'], 'next.txt', { type: 'text/plain' }));
+    await user.upload(uploadInput(), new File(['next'], 'next.txt', { type: 'text/plain' }));
     await screen.findByRole('button', { name: 'next.txt 제거' });
     if (roundtrip) await choose('Beta', user);
     input().setSelectionRange(1, 4); fireEvent.select(input()); const node = input(), url = location.href;
@@ -78,7 +137,7 @@ it.each([false, true])('cancels preparation rather than sending a changed projec
   const f = fixture(), user = userEvent.setup(), bytes = deferred<ArrayBuffer>(), reading = deferred<void>();
   class ReadingFile extends File { arrayBuffer() { reading.resolve(); return bytes.promise; } }
   await waitFor(() => expect(input().disabled).toBe(false)); await user.type(input(), 'shared draft');
-  await user.upload(f.container.querySelector<HTMLInputElement>('input[type=file]')!, new ReadingFile(['x'], 'pending.txt', { type: 'text/plain' }));
+  await user.upload(uploadInput(), new ReadingFile(['x'], 'pending.txt', { type: 'text/plain' }));
   await reading.promise; await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
   await choose('Alpha', user); if (roundtrip) await choose('Beta', user);
   const url = location.href; await user.type(input(), ' new visit');
@@ -113,7 +172,7 @@ it.each(['reply', 'load', 'save', 'occupied'] as const)('preserves the new visit
   if (boundary === 'save') await user.type(input(), 'carried in B');
   if (boundary === 'load' || boundary === 'save') { await act(async () => f.reply.resolve(Response.json({ chat: 70, turn: 1 }))); await entered.promise; }
   await choose('Alpha', user); await user.type(input(), 'A draft');
-  await user.upload(f.container.querySelector<HTMLInputElement>('input[type=file]')!, new ReadingFile(['late'], 'late.txt', { type: 'text/plain' }));
+  await user.upload(uploadInput(), new ReadingFile(['late'], 'late.txt', { type: 'text/plain' }));
   await reading.promise; const url = location.href;
   const outside = screen.getByRole('textbox', { name: 'Other editor' }); await user.click(outside);
   await act(async () => { if (boundary === 'reply' || boundary === 'occupied') f.reply.resolve(Response.json({ chat: 70, turn: 1 })); else release.resolve(); });
@@ -127,7 +186,8 @@ it.each(['reply', 'load', 'save', 'occupied'] as const)('preserves the new visit
   expect(reopened.get(destination).draft.files).toHaveLength(0); expect(f.writes()).toHaveLength(1);
 });
 
-it.each(['automatic', 'explicit'] as const)('does not restore into a different visit after waiting for file reading (%s)', async mode => {
+it.each(['automatic', 'explicit'].flatMap(mode => ['project', 'activity'].map(via => ({ mode, via }))))(
+  'does not restore into a different visit after waiting for file reading ($mode/$via)', async ({ mode, via }) => {
   const f = fixture(), user = userEvent.setup(), bytes = deferred<ArrayBuffer>(), reading = deferred<void>();
   class BrokenFile extends File { arrayBuffer() { reading.resolve(); return bytes.promise.then(() => { throw new Error('read failed'); }); } }
   await waitFor(() => expect(input().disabled).toBe(false)); await user.type(input(), 'B request');
@@ -136,11 +196,15 @@ it.each(['automatic', 'explicit'] as const)('does not restore into a different v
     await user.type(input(), 'keep rejection');
     await act(async () => f.reply.resolve(Response.json({ error: 'B failed' }, { status: 400 })));
     await screen.findByRole('button', { name: '보내지 못함 · 눌러서 입력칸으로 되돌리기' }); await user.clear(input());
-  } else await choose('Alpha', user);
-  await user.upload(f.container.querySelector<HTMLInputElement>('input[type=file]')!, new BrokenFile(['x'], 'broken.txt', { type: 'text/plain' })); await reading.promise;
+  } else if (via === 'project') await choose('Alpha', user);
+  await user.upload(uploadInput(), new BrokenFile(['x'], 'broken.txt', { type: 'text/plain' })); await reading.promise;
   if (mode === 'explicit') {
-    await user.click(screen.getByRole('button', { name: '보내지 못함 · 눌러서 입력칸으로 되돌리기' })); await choose('Alpha', user);
-  } else await act(async () => f.reply.resolve(Response.json({ error: 'B failed' }, { status: 400 })));
+    await user.click(screen.getByRole('button', { name: '보내지 못함 · 눌러서 입력칸으로 되돌리기' }));
+    if (via === 'project') await choose('Alpha', user); else await roundTrip(user);
+  } else {
+    await act(async () => f.reply.resolve(Response.json({ error: 'B failed' }, { status: 400 })));
+    if (via === 'activity') await roundTrip(user);
+  }
   const url = location.href, outside = screen.getByRole('textbox', { name: 'Other editor' }); await user.click(outside);
   await act(async () => bytes.resolve(new Uint8Array([120]).buffer));
   expect(location.href).toBe(url); expect(input().value).toBe(''); expect(document.activeElement).toBe(outside);

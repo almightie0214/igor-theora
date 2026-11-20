@@ -13,10 +13,24 @@ import type { LocalRequest } from './storage';
 
 const visitKey = (target: LocalRequest['target']) => target.kind === 'new' ? JSON.stringify([target.project, 'new']) : targetKey(target);
 class ComposerVisit {
-  private active = false;
+  private closed = false;
   constructor(readonly identity: string) {}
-  isCurrent = (request?: LocalRequest) => this.active && (!request || visitKey(request.target) === this.identity);
-  enter() { this.active = true; return () => { this.active = false; }; }
+  isCurrent = (request?: LocalRequest) => !this.closed && (!request || visitKey(request.target) === this.identity);
+  close = () => { this.closed = true; };
+}
+class ComposerVisits {
+  private current = new ComposerVisit('');
+  private listeners = new Set<() => void>();
+  constructor() { this.current.close(); }
+  get = () => this.current;
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  enter(identity: string) {
+    this.current.close();
+    const visit = new ComposerVisit(identity);
+    this.current = visit;
+    this.listeners.forEach(listener => listener());
+    return visit.close;
+  }
 }
 
 function useComposeOwner() {
@@ -30,7 +44,8 @@ export function useComposer() {
   const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
   const goal = session.detail?.chat.goal ?? (target.kind === 'goal' ? target.goal : undefined);
   const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat);
-  const identity = visitKey(target), visit = useMemo(() => new ComposerVisit(identity), [identity]);
+  const identity = visitKey(target), visits = useMemo(() => new ComposerVisits(), []);
+  const visit = useSyncExternalStore(visits.subscribe, visits.get, visits.get);
   const isCurrent = visit.isCurrent;
   const actions = useMemo(() => new ComposeActions(owner, api, isCurrent), [owner, api, isCurrent]);
   const read = () => owner.get(key), entry = useSyncExternalStore(owner.subscribe, read, read);
@@ -41,7 +56,7 @@ export function useComposer() {
   if (entry.accepted && !environment.turns.some(turn => turn.id === entry.accepted?.id)) environment.turns = [...environment.turns, entry.accepted];
   environment.stopping ||= environment.turns.some(turn => turn.id === entry.stopTarget && !turn.answer && !turn.error && turn.delivery !== 'done');
   const latest = useRef(environment);
-  useLayoutEffect(() => visit.enter(), [visit]);
+  useLayoutEffect(() => visits.enter(identity), [visits, identity]);
   useLayoutEffect(() => { latest.current = environment; });
   useEffect(() => {
     void owner.load(key).then(async () => {
