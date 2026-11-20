@@ -25,6 +25,7 @@ func TestAgyUsage(t *testing.T) {
 	t.Run("refresh", checkAgyUsageRefresh)
 	t.Run("holderRace", checkAgyUsageHolderRace)
 	t.Run("quotaSwitch", checkAgyUsageSwitch)
+	t.Run("quotaFallback", checkAgyQuotaFallback)
 	t.Run("rejected", checkAgyUsageRejected)
 	for _, mode := range []string{"exit1", "timeout", "format"} {
 		t.Run(mode, func(t *testing.T) { checkAgyUsageOutage(t, mode) })

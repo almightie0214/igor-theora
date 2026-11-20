@@ -313,7 +313,8 @@ func (p *fileProvider) applyAccountOutcome(ctx context.Context, provider, key, m
 		if errors.As(err, &reached) && (len(reached.Quota.Windows) > 0 || reached.Quota.CreditState != "") {
 			p.saveQuota(ctx, key, reached.Quota)
 		}
-		if p.quotaRecheck(ctx, provider, key, model) {
+		// Without a verified window, agy limits only this account and model in this request so other model families stay eligible.
+		if p.quotaRecheck(ctx, provider, key, model) && provider != "agy" {
 			return state, key
 		}
 		return state, key + "\x00" + model

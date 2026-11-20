@@ -99,9 +99,7 @@ func (s *acpState) prompt(id string) (cliTurnResult, error) {
 	s.active = true
 	for i, blocks := range prompts {
 		s.lastPrompt = i == len(prompts)-1
-		if s.lastPrompt {
-			s.text.Reset()
-		}
+		s.text.Reset()
 		end, err := s.call("session/prompt", map[string]any{"sessionId": id, "prompt": blocks})
 		usage, usageErr := acpUsage(end.Usage)
 		if i == 0 {
@@ -109,14 +107,17 @@ func (s *acpState) prompt(id string) (cliTurnResult, error) {
 		} else {
 			s.response.Usage.add(usage)
 		}
-		if s.lastPrompt {
-			s.response.Items = cliAnswer(s.text.String(), s.req.OutputSchema)
-		}
 		if err == nil && end.Stop == "" {
 			err = errors.New("ACP prompt response omitted stopReason")
 		}
 		if err := errors.Join(err, usageErr); err != nil {
 			return cliTurnResult{response: s.response}, err
+		}
+		if err := acpQuotaError(s.text.String()); err != nil {
+			return cliTurnResult{response: s.response}, err
+		}
+		if s.lastPrompt {
+			s.response.Items = cliAnswer(s.text.String(), s.req.OutputSchema)
 		}
 	}
 	return cliTurnResult{response: s.response, session: id}, nil
