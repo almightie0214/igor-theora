@@ -184,10 +184,13 @@ func readAccountOrder(dir, provider string, logger *slog.Logger) []string {
 
 func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, logger *slog.Logger) []string {
 	if slices.Contains(config.CLIProviders, provider) {
-		if gate.LookPath(cliBinary(provider)) == nil {
-			return []string{provider}
+		if gate.LookPath(cliBinary(provider)) != nil {
+			return nil
 		}
-		return nil
+		if provider == "agy" && codex.CLISlotSupported {
+			return agyAccountOrder(dir, logger)
+		}
+		return []string{provider}
 	}
 	path := filepath.Join(dir, "accounts.json")
 	info, err := os.Stat(path)
@@ -222,11 +225,38 @@ func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, l
 // Caller holds the selection mutex; CLI absence is recoverable without new credentials.
 func (p *fileProvider) accountOrder(provider string) ([]string, blockedTargets) {
 	keys := readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger)
+	if provider == "agy" && p.agy != nil && gate.LookPath("agy") == nil {
+		keys = agyAccountOrder(p.dir, p.logger)
+	}
 	var blocked blockedTargets
+	if provider == "agy" && p.agy != nil && len(keys) == 0 && gate.LookPath("agy") == nil {
+		blocked.slot = errAccountGone.Error()
+		return keys, blocked
+	}
 	if len(keys) == 0 && slices.Contains(config.CLIProviders, provider) {
 		blocked.missing = provider
 	}
 	return keys, blocked
+}
+
+func agyAccountOrder(dir string, logger *slog.Logger) []string {
+	keys := readAccountOrder(dir, "agy", logger)
+	if len(keys) == 0 && len(usedAccountNumbers(dir, "agy")) == 0 {
+		return []string{"agy"}
+	}
+	return keys
+}
+
+func (p *fileProvider) agyClient(key string, base *codex.CLIClient) *codex.CLIClient {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.agyClients == nil {
+		p.agyClients = make(map[string]*codex.CLIClient)
+	}
+	if p.agyClients[key] == nil {
+		p.agyClients[key] = &codex.CLIClient{Provider: "agy", IdleTimeout: base.IdleTimeout, StartAgent: p.agy.start(key, base.StartAgent)}
+	}
+	return p.agyClients[key]
 }
 
 func cliBinary(provider string) string {
@@ -238,6 +268,10 @@ func cliBinary(provider string) string {
 
 func (p *fileProvider) accountClient(ctx context.Context, provider string, file *providerFile) (func(context.Context, codex.Request) (codex.Response, error), error) {
 	if client := p.cli[provider]; client != nil {
+		if provider == "agy" && p.agy != nil {
+			key, _, _ := accountNumberFromFile("agy", filepath.Base(file.path), ".json")
+			client = p.agyClient(key, client)
+		}
 		return client.Complete, nil
 	}
 	client, err := p.loadClient(provider, file)

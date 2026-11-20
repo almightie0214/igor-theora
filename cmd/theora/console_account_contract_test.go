@@ -218,6 +218,7 @@ func caseProviderSnapshots(t *testing.T) {
 	shared := settingsDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
 	writeTestFile(t, secretsFileIn("codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
+	designOK(t, writeConfigJSON(secretsDir(), "agy-slot.json", agySlotState{Adding: true}))
 	writeTestFile(t, projectConfigPath(project), sharedOwnSettings(t, shared))
 	assertFileAbsent(t, filepath.Join(project, ".theora", "config", "codex-auth.json"))
 	out := httptest.NewRecorder()
@@ -239,7 +240,7 @@ func caseProviderSnapshots(t *testing.T) {
 		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": p.ID == "codex"})
 	}
 	want = append(want,
-		map[string]any{"id": "agy", "name": "Antigravity CLI", "cli": true, "command": "agy", "connected": false},
+		map[string]any{"id": "agy", "name": "Antigravity CLI", "cli": true, "command": "agy", "connected": false, "accounts": codex.CLISlotSupported, "adding": codex.CLISlotSupported},
 		map[string]any{"id": "claudecode", "name": "Claude Code CLI", "cli": true, "command": "claude", "connected": false},
 	)
 	for name, got := range map[string]any{"api": api["providers"], "events": stream["providers"]} {

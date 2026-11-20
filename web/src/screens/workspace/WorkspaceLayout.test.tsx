@@ -29,6 +29,13 @@ function Fixture({ initialList = true }: { initialList?: boolean }) {
   </>}><input aria-label="Draft" defaultValue="draft" /></WorkspaceLayout><Button>Outside</Button></>;
 }
 
+it('focuses the explicit phone Goal region on entry without stealing subsequent input focus', async () => {
+  render(<Fixture initialList={false} />);
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: '진행' }));
+  const input = screen.getByRole('textbox'); await userEvent.setup().click(input);
+  await resize(390); expect(document.activeElement).toBe(input);
+});
+
 it('hands phone list focus into the opened area and Back to the exact opener without losing drafts or scroll', async () => {
   render(<Fixture />); const user = userEvent.setup();
   const opener = screen.getByRole('button', { name: 'Second' });

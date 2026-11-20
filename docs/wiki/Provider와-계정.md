@@ -1,12 +1,12 @@
 ---
-description: provider 6종의 직접 프로토콜과 로그인, 계정 자격 파일과 순서, 요청 재시도·오류 분류·계정 상태, 한도 초과 사용량 멈춤과 대상 없음 오류, 크레딧 소진 유지와 풀림, backoff와 인증 대기(구독 CLI provider는 별도 페이지)
+description: 직접 요청 provider의 자격과 계정, Vertex AI 서비스 계정과 Gemini 프로토콜, 재시도와 오류 분류
 ---
 
 # Provider와 계정
 
-Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하고 로그인·refresh도 직접 한다. 이 provider는 `codex`, `claude`, `xai`, `coral`, `hive`, `tokenharbor`이다(`core/codex/provider.go`의 `Providers`). 로그인이 되는 것은 codex·claude·xai이고, 나머지는 키 전용이다.
+Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하고 필요한 로그인·refresh도 직접 한다. 이 provider는 `codex`, `claude`, `xai`, `coral`, `hive`, `tokenharbor`, `vertex`이다(`core/codex/provider.go`의 `Providers`). 로그인이 되는 것은 codex·claude·xai이고, 나머지는 키 전용이다. Vertex AI는 일반 API 키 대신 서비스 계정 JSON을 쓴다.
 
-여기에 더해 사용자가 터미널에서 로그인한 공식 바이너리를 turn마다 띄우는 CLI provider `agy`·`claudecode`가 역할 provider 목록(`core/config/context.go`의 `Providers`, `CLIProviders`)에 있다. 자격 파일·로그인·refresh가 없으므로 이 페이지의 자격·로그인·인증 대기 규칙은 CLI에 적용되지 않으며, 계정 상태·사슬 전환·전역 backoff만 같은 코드를 쓴다 → [[구독-CLI-provider]].
+여기에 더해 사용자가 터미널에서 로그인한 공식 바이너리를 turn마다 띄우는 CLI provider `agy`·`claudecode`가 역할 provider 목록(`core/config/context.go`의 `Providers`, `CLIProviders`)에 있다. CLI의 로그인·refresh는 공식 바이너리가 맡는다. Windows agy는 별도로 자격 증명 칸을 계정별로 보관·교대하고 명시적 거절과 quota를 계정에 반영한다 → [[agy-계정과-사용량]], [[구독-CLI-provider]].
 
 ## 코드 위치
 
@@ -22,10 +22,30 @@ Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하
 
 - 자격은 홈 `~/.theora/secrets/<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터)에만 0600으로 둔다(`accountFileName`, `cmd/theora/account_login.go`). 계정 순서 `accounts.json`, 크레딧 `credits.json`, 포털 세션 `*.portal.json`과 브라우저 프로필 `*.browser/`도 같은 디렉터리이며 호출 지점은 `secretsDir()`(`cmd/theora/home_paths.go`)를 쓴다 → [[홈-비밀-디렉터리]]. 토큰은 로그·DB·오류·콘솔에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다.
 - 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. `fileProvider.Complete`(`cmd/theora/account_switch.go`)가 다음 (계정, 모델) 후보를 골라 보내고 막힌 대상은 건너뛴다. 창이 부족한 모델(`ErrWindowTooSmall`)이 먼저 오면 뒤의 작은 창으로 대체하지 않는다.
-- refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 하지 않는다. 계정 상태는 홈 `accounts.state`에 두고 한도·잔액 관측은 홈 DB(`quotas`, `quota_observations`)에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다.
+- OAuth 자격의 refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 하지 않는다. Vertex 서비스 계정의 메모리 토큰 발급은 별도다(아래 참조). 계정 상태는 홈 `accounts.state`에 두고 한도·잔액 관측은 홈 DB(`quotas`, `quota_observations`)에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다.
 - 로그인은 임시 파일에 먼저 쓰고 `acceptLoggedInAccount`가 provider 일치·중복 계정(`account_already_registered`)을 확인한 뒤 새 번호를 `renameExclusive`로 선점한다. 번호는 한 번 쓰이면 재사용하지 않는다.
 - **다시 로그인(relogin).** 구독 계정은 같은 key의 자격 파일을 refresh·UA 갱신과 같은 파일 잠금 안에서 원자 교체한다(`replaceLoggedInAccount`). 순서·번호·크레딧 설정은 바뀌지 않는다. API 키 계정에는 쓰지 않으며 같은 신원이 다른 key에 있으면 거부한다. 토큰 교환 거부에는 짧은 OAuth `error` 식별자만 남긴다.
 - 구독 프로필(플랜·만료)은 `account-profiles.json` 캐시를 쓰며 자격 파일 변경, 24시간 경과, 저장된 만료 시각 경과일 때만 다시 묻는다(`cmd/theora/console_profile.go`).
+
+## Vertex AI와 Gemini
+
+`vertex`는 서비스 계정의 GCP 프로젝트를 사용하며 Gemini 고유 `streamGenerateContent` API로 요청한다. 프로젝트는 JSON의 `project_id`, 위치는 `global`이다. 파트너 모델, 별도 프로젝트·지역 선택, gcloud ADC와 OpenAI 호환 엔드포인트는 이 경로의 범위가 아니다. 결제·크레딧 자격은 GCP 쪽 조건에 따르며 Theora가 잔액을 표시하거나 사용 가능성을 보장하지 않는다.
+
+### 자격과 토큰
+
+- 콘솔 키 추가(`cmd/theora/console_provider.go`의 `providerKey`)는 서비스 계정 JSON을 공통 파서로 검증하고 접근 확인 뒤 `service_account`로 저장한다. `core/codex/service_account.go`의 `parseServiceAccount`는 16 KiB 이하, `service_account` 타입, 프로젝트·이메일·PKCS#8 RSA 개인 키를 요구한다. `core/codex/auth.go`의 `IsAPIKey`는 이름과 달리 이 정적 자격도 포함한다. `KeyIdentity`는 이메일과 키 ID로 중복을 정하고 `cmd/theora/console_accounts.go`는 키 계정 행에 이메일을 표시한다.
+- `Auth.bearer`는 서비스 계정으로 RS256 JWT를 서명해 Google 토큰 엔드포인트와 교환한다. JSON의 `token_uri`는 목적지로 쓰지 않는다. 토큰은 파일에 쓰지 않고 Auth 메모리에 자격 revision별로 캐시하며 만료 60초 전부터 새로 발급한다. 파일 refresh를 막는 `NoRefresh`에서도 발급할 수 있다. 토큰은 자격 판본이 아니므로 토큰 변경만으로 거부 상태가 풀리지 않는다.
+- 요청의 프로젝트 URL·토큰·가림·거부 revision은 같은 자격 스냅샷에서 나온다. 중간에 자격을 다시 읽어도 그 요청은 기존 스냅샷을 쓰고 다음 요청이 새 자격을 쓴다. `authorized`는 401에서 보낸 토큰을 제외하고 한 번 재발급해 재시도한다. 같은 Auth의 동시 401은 새 토큰을 공유할 수 있다. 재차 401이나 403은 공용 자격 거부다.
+- `core/codex/auth.go`의 `postToken`은 교환 사실을 분리하고, OAuth `exchangeTokens`는 기존처럼 실패를 거부로 해석한다. 서비스 계정은 확정 거부 응답과 유효하지 않은 성공 본문만 자격 거부로 보고, 연결·읽기 실패와 429·5xx는 일시 장애로 다룬다. `core/codex/redact.go`는 `private_key`를 공통 비밀 필드에 포함하고 원본 및 이스케이프된 값도 가린다.
+
+### 모델과 대화 변환
+
+- `core/codex/options.go`의 `VertexOptions`는 Model Garden 목록에서 이름 마지막 부분이 `gemini-`로 시작하는 모델만 고른다. `core/codex/catalog.go`의 `ListedModels`는 페이지 토큰을 따라 최대 20쪽, 쪽당 1 MiB를 읽는다. 목록에는 창 크기를 추정해 넣지 않는다. 공용 창 측정이 출력 상한 거부 등으로 실패하면 사람이 공식 문서의 창 값을 직접 입력할 수 있다. 강도 측정도 공용 규칙을 쓴다.
+- `core/codex/gemini.go`의 `geminiBody`는 지시·메시지·이미지·도구를 Gemini `contents`와 `parts`로 변환한다. 앞선 model 호출에 대한 도구 출력은 호출 순서대로 user content 앞에 놓고, 사이에 끼어든 안내와 이미지는 그 뒤에 둔다. 응답 이름은 대응 호출에서 찾는다. 내부 `CallID`는 호출과 출력을 연결할 뿐 v1 wire의 필드로 보내지 않는다. 강도가 있으면 대문자 `thinkingLevel`로 전달한다.
+- `core/codex/gemini_stream.go`의 `decodeGemini`는 텍스트를 합치고 thought 텍스트는 진행 표시에만 쓴다. 함수 호출의 thought signature는 그 호출의 `CallID`를 가리키는 작은 `reasoning` Item으로 기록한다. `geminiBody`는 같은 호출에만 서명을 붙인다. 삭제된 호출의 서명이 다른 호출에 붙지 않으며, model content의 첫 호출에 서명이 없으면 `skip_thought_signature_validator`를 쓴다. `cmd/theora/account_state.go`의 `reasoningOwner`·`providerReasoning`은 이 서명을 vertex 소유로 분류해 다른 provider나 전환된 계정으로의 전달을 제한한다. Gemini 고유 API를 쓰는 이유도 서명을 호출 part에 보존하기 위해서다.
+- 스트림은 `STOP`을 완료, `MAX_TOKENS`를 미완료로 읽고 다른 종료 이유와 차단은 실패로 기록한다. usage는 입력·암묵 캐시 입력·출력과 thought 토큰을 관측한다. 명시적 `cachedContents` 생성은 하지 않는다.
+
+실제 서비스 계정으로 계정 추가, 모델 목록, 측정, run과 과금 차감을 운영 관찰하는 것은 설계의 별도 확인 항목이다. 이 위키 갱신에서는 그 실행이나 성공을 확인하지 않았다.
 
 ## 요청 재시도와 오류 뜻
 
@@ -42,10 +62,10 @@ Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하
 
 - 사용량 멈춤은 재시도 없이 그 응답에서 끝난다. 사용률이 한도를 넘으면 provider가 100%를 넘는 값(Anthropic 헤더의 `5h-Utilization: 1.06` 등)을 보내는데, 이 값은 유효한 관측이라 창에 그대로 남는다(깎지 않는다). 사용률 해석 다섯 곳(`core/claude/quota.go`의 `quotaFromHeaders`·`claudeQuota`, `core/codex/quota_headers.go`의 `headerPercent`, `core/codex/quota.go`의 `codexQuota`·`xaiQuota`)은 상한을 두지 않고 변환한 최종 값이 유한한 0 이상일 때만 창을 만든다. 예전에는 상한을 넘는 값을 버려 한도를 넘긴 응답에서 그 창이 사라졌고, 남은 창이 가득하지 않아 일반 재시도로 빠져 같은 429를 여러 번 보내다 `model request retry limit`으로 끝났으며 다음 계정으로도 넘어가지 못했다. `xaiQuotaHeaders`는 `remaining`/`limit`에서 계산해 100을 넘지 않고 `coralQuota`는 창을 만들지 않는다.
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며(전환 reason `request`) 다른 run·다음 요청에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다.
-- `rejected`는 거부를 낸 자격 판(API 키·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
+- `rejected`는 거부를 낸 자격 판(API 키·서비스 계정 원본·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - provider 장애와 소진은 Task의 결함이 아니다. 전역 backoff이며 attempt를 쓰지 않는다([[Task-생명주기]]).
 - 오류로 끝난 마지막 대상의 실패 응답 usage도 버리지 않는다. `fileProvider.Complete`의 `triedError`가 실패 응답을 `Tried`에 넣고 `sendAccount`가 실패 응답에도 Provider·Model·Account를 채워 `usage` 표 `tried` 행이 한 번 생긴다(HTTP·CLI 공통).
-- CLI provider의 모델 미지원은 계정이 하나라서 위 계정 단위 1시간 쉼 대신 (provider·모델·강도) 단위 쉼(`accounts.state`의 `cli_cooldowns`)으로 기록된다 → [[구독-CLI-provider#사슬·계정·설정에 잇기]].
+- CLI provider의 모델 미지원은 위 계정 단위 1시간 쉼 대신 (provider·모델·강도) 단위 쉼(`accounts.state`의 `cli_cooldowns`)으로 기록된다 → [[구독-CLI-provider#사슬·계정·설정에 잇기]].
 
 ## 모든 대상이 막혔을 때의 오류
 

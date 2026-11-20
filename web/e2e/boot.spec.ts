@@ -20,7 +20,9 @@ test('opens the built console with fixture language and no CSP, network or conso
   expect(response?.status()).toBe(200);
   expect(await response?.headerValue('content-security-policy')).toBe("default-src 'self'");
   expect((await language).ok()).toBe(true);
-  await expect(page.getByRole('main')).toBeVisible();
+  const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
+  await expect(workspace).toBeVisible();
+  await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
   await expect(page).toHaveTitle('Theora · 로컬 콘솔');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
   expect(await page.evaluate(() => Reflect.get(window, 'cspViolations'))).toEqual([]);
@@ -75,6 +77,10 @@ test('language loading failure offers a keyboard recovery link', async ({ page }
   await page.keyboard.press('Tab');
   await expect(recovery).toBeFocused();
   await page.unroute('**/static/lang.js');
+  const language = page.waitForResponse(response => new URL(response.url()).pathname === '/static/lang.js');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: '로컬 콘솔' })).toBeVisible();
+  expect((await language).ok()).toBe(true);
+  const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
+  await expect(workspace).toBeVisible();
+  await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
 });

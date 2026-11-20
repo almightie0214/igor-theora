@@ -135,7 +135,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 ## 8. Provider·계정
 
 - 직접 연결 provider의 자격은 홈 `secrets/<p>-auth[-n].json`(0600, temp+rename)에만 둔다. refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 refresh하지 않는다.
-- CLI provider는 이름과 같은 계정 key 하나를 가지며 요청마다 PATH의 바이너리 유무로 연결을 판단한다. 바이너리가 없으면 그 대상을 건너뛴다. 연결 안 된 CLI 대상도 설정 사슬에 남겨 설치 뒤 다음 재시도에서 쓸 수 있게 한다. Theora 로그인·자격 파일 목록에는 넣지 않으며 바이너리의 로그인 파일도 읽지 않는다.
+- CLI provider는 요청마다 PATH의 바이너리 유무로 연결을 판단한다. 바이너리가 없으면 그 대상을 건너뛰며, 연결 안 된 대상도 설치 뒤 다시 쓸 수 있게 설정 사슬에 남긴다. claudecode와 Windows 외의 agy는 이름과 같은 계정 key 하나를 쓰고 바이너리의 로그인 파일을 읽지 않는다. Windows의 agy는 계정별 자격을 홈 secrets에 보관하고 로그인 칸을 교대한다. 칸 내용으로 신원을 정산하며, 실행 중인 Theora 작업·외부 agy·계정 추가 점유가 있으면 다른 계정으로 바꾸지 않고 일시 대기한다. 로그인은 사용자가 터미널의 공식 바이너리에서 한다.
 - HTTP 모델 요청의 재시도: 연결 실패·408·429·5xx는 짧은 지수 재시도(최대 5회). 429는 먼저 provider `Limit` 훅, 그 밖의 non-2xx(408·5xx 제외)는 provider `Reject` 훅 → 400 "model is not supported" → 401·403 → 나머지 순으로 판정한다. TokenHarbor의 비인증 거절·Retry-After 없는 429, Hive 405, Claude 크레딧 400은 크레딧 소진이고 Claude "prompt is too long"은 context 초과다. 모델 미지원은 provider·자격별 `Reject` 훅에 둔다.
 - HTTP 429 훅과 stream `failed`는 `core/codex`의 코드 표 하나로 뜻을 정한다. stream은 그 표 → `rate_limit_exceeded` → 나머지 순서다.
 

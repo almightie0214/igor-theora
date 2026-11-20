@@ -13,6 +13,7 @@ import type { SettingsSection } from '../settings/contract';
 import { Section } from '../settings/fields';
 import { AccountActionsCell, AccountDetail, AccountIdentity, AccountUsage } from './AccountCells';
 import { AddAccountButton, CliProvider } from './AccountDialog';
+import { CliAccountNotice, useCliAccounts } from './CliAccounts';
 import { accountGroups, accountViews, applyOrder, detailSort, loginErrors, nameSort, providerChoices, usageSort } from './accountsModel';
 import type { AccountView, ProviderInfo } from './accountsModel';
 import { useAccountReorder, reorderKeys } from './useAccountReorder';
@@ -39,6 +40,7 @@ export function AccountsSection() {
 function AccountsContent() {
   const providers = useDataSelector(state => (state.sources[state.currentProject]?.providers ?? []) as readonly ProviderInfo[]);
   const visible = useDataSelector(state => state.visible);
+  const cli = useCliAccounts(providers.find(provider => provider.id === 'agy' && provider.accounts));
   const now = useHistoryClock(visible);
   const { data, quotas, quotaError, quotaLoading, orders, portalLogins, credits, writes } = useAccounts();
   const views = accountViews(applyOrder(data.accounts ?? [], orders), quotas, credits, portalLogins, now);
@@ -67,7 +69,9 @@ function AccountsContent() {
   const items: TableItem<Row>[] = groups.map(group => ({
     type: 'group', id: `provider:${group.provider.id}`, label: group.label, count: group.count,
     leading: group.cli ? undefined : <span className="accounts-dot" data-provider={group.provider.id} aria-hidden="true" />,
-    actions: <ProviderState group={group} />,
+    actions: <><ProviderState group={group} />
+      {group.provider.accounts && <SmallLabelButton icon="plus" isDisabled={cli.busy || cli.adding}
+        isBusy={cli.busy && !cli.adding} onPress={() => { void cli.run('add'); }}>{t('추가')}</SmallLabelButton>}</>,
     rows: group.rows.map(view => ({
       id: `${view.provider}:${view.key}`, textValue: view.name, type: 'row',
       value: { view, ordered, dragSource: drag?.key === view.key, dropTarget: drag?.target === view.key },
@@ -80,6 +84,8 @@ function AccountsContent() {
       {quotaError && <Callout kind="error">{t('조회 실패')} · {quotaError}
         <SmallLabelButton onPress={writes.retryQuotas}>{t('다시 시도')}</SmallLabelButton></Callout>}
       {quotaLoading && !quotas.length && <p role="status">{t('불러오는 중…')}</p>}
+      {data.agy_refresh_error && <Callout kind="error">Antigravity CLI · {t('조회 실패')} · {data.agy_refresh_error}</Callout>}
+      <CliAccountNotice flow={cli} />
       <DataTable {...config} label={t('Provider 계정')} items={items} emptyState={t('연결된 계정 없음')} />
       <p className="accounts-note" data-ordered={ordered || undefined}>{ordered
         ? t('드래그로 순서 변경 · Alt+위/아래') : t('기본 순서에서만 순서를 바꿀 수 있습니다')}</p>

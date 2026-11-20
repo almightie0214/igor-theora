@@ -25,6 +25,7 @@ type childSignals struct {
 	cancel        context.CancelFunc
 	store         *store.Store
 	query         func(context.Context, string) (codex.Quota, error)
+	refreshCLI    func(context.Context)
 	done          chan struct{}
 	stopSeen      bool
 	interrupted   bool
@@ -175,6 +176,9 @@ func (s *childSignals) refresh() {
 			s.queryAccount(dir, name, key)
 		}
 	}
+	if s.ctx.Err() == nil && s.refreshCLI != nil {
+		s.refreshCLI(s.ctx)
+	}
 }
 
 func (s *childSignals) queryAccount(dir, name, key string) {
@@ -216,8 +220,86 @@ func storedQuota(q codex.Quota) store.Quota {
 	return value
 }
 
+func (p *fileProvider) refreshAgyQuota(ctx context.Context) {
+	if p.agy == nil {
+		return
+	}
+	q, err := p.queryAgyQuota(ctx, "")
+	if err == nil && len(q.Windows) == 0 {
+		return // A skipped refresh cannot resolve an earlier failure.
+	}
+	message := ""
+	if err != nil {
+		message, _ = codex.Redact(err.Error()).(string)
+	}
+	p.mu.Lock()
+	previous := p.state.AgyRefreshError
+	changed := previous != message
+	if changed {
+		p.state.AgyRefreshError = message
+		if p.saveAccountState() != nil {
+			// Only a published result may suppress the next identical refresh.
+			p.state.AgyRefreshError = previous
+			changed = false
+		}
+	}
+	p.mu.Unlock()
+	if changed {
+		accountChanged(p.dir)
+	}
+}
+
+// The idle acquisition never switches accounts. Settlement may already have
+// queried the slot, in which case its observation is the whole refresh.
+func (p *fileProvider) queryAgyQuota(ctx context.Context, expected string) (q codex.Quota, err error) {
+	snapshot, err := p.agy.snapshot()
+	if err != nil || len(snapshot.Holders) != 0 {
+		return q, err
+	}
+	release, observed, snapshot, err := p.agy.acquireQuota(ctx, expected)
+	key := snapshot.Active
+	if release != nil {
+		defer func() { err = errors.Join(err, release()) }()
+	}
+	if errors.Is(err, errSlotBusy) || (errors.Is(err, errAccountGone) && observed == nil) {
+		return q, nil
+	}
+	if errors.Is(err, errAccountGone) {
+		err = nil // Settlement found another account; keep only its observation.
+	}
+	if err != nil || key == "" {
+		return q, err // Failed acquisition does not establish a query identity.
+	}
+	started := p.now()
+	if observed == nil {
+		observed, err = p.agy.queryStatus(ctx, snapshot)
+	}
+	if observed == nil {
+		return q, err // The next settlement owns this unverified login.
+	}
+	key, q = observed.Key, observed.Quota
+	p.mu.Lock()
+	p.queried[key] = started
+	p.mu.Unlock()
+	if errors.Is(err, errAgyRejected) {
+		p.recordAccountOutcome("agy", key, accountState{State: "rejected", Reason: "agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", AuthRevision: snapshot.Digest, At: started.UTC()})
+	}
+	if err == nil {
+		p.keepQueried(key, q, started)
+	}
+	if p.store != nil {
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		saveQueried(saveCtx, p.store, key, q, err, p.now())
+		cancel()
+	}
+	return q, err
+}
+
 // Success and failure both count as the account's last query (§8.5).
 func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, error) {
+	if _, _, agy := accountNumberFromKey("agy", key); agy && p.agy != nil {
+		return p.queryAgyQuota(ctx, key)
+	}
 	name, _, _ := strings.Cut(key, "-")
 	_, number, ok := accountNumberFromKey(name, key)
 	if !ok || !loginProviderName(name) {

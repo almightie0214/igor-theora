@@ -88,8 +88,8 @@ function addNotices(items: Map<string, WorkspaceItem>, project: string, source: 
   }
 }
 /** A question on a done or closed Task is no longer a reply obligation. */
-function answerable(task: Row) {
-  return task.status !== 'done' && task.closed !== true && !String(task.blocked_reason ?? '').startsWith('closed:');
+export function answerable(task: Row) {
+  return task.status !== 'done' && task.status !== 'closed' && task.closed !== true && !String(task.blocked_reason ?? '').startsWith('closed:');
 }
 function addTaskQuestions(items: Map<string, WorkspaceItem>, project: string, source: SourceSnapshot | undefined, fresh: boolean) {
   for (const task of [...source?.tasks ?? [], ...source?.graph_tasks ?? []]) {
@@ -166,7 +166,7 @@ export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
   const items = projects.flatMap(project => sourceItems(input, project.id, input.chats.data?.chats ?? [], chatFresh(input, project.id)));
   const { attention, active, designing, ended, unresolved } = buckets(items);
   const known = recentItems(ended);
-  return { chats: input.chats, attention, active, designing, unresolved, ...known,
+  return { chats: input.chats, items, attention, active, designing, unresolved, ...known,
     attentionCount: attention.length,
     attentionComplete: input.visible && input.chats.fresh && !input.chats.data?.partial
       && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),

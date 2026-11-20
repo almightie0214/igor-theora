@@ -24,7 +24,7 @@ func consoleProviderRoutes() []consoleRoute {
 func consoleProviderWriteRoutes() []consoleRoute {
 	action := (*consoleControl).provider
 	var routes []consoleRoute
-	for _, path := range []string{"/provider/connect", "/provider/disconnect", "/provider/key", "/provider/order", "/provider/portal"} {
+	for _, path := range []string{"/provider/connect", "/provider/disconnect", "/provider/key", "/provider/order", "/provider/portal", "/provider/cli/add", "/provider/cli/adopt", "/provider/cli/cancel"} {
 		routes = append(routes, consolePostRoute(path, false, false, consoleRouteBody{media: "application/json", limit: 64 * 1024}, action))
 	}
 	return routes
@@ -41,6 +41,9 @@ func authPath(provider string) string {
 }
 
 func (c *consoleControl) provider(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	if strings.HasPrefix(path, "/provider/cli/") {
+		return c.providerCLI(ctx, path, data, target)
+	}
 	if path == "/provider/portal" {
 		return c.portalLogin(ctx, data, target)
 	}
@@ -54,6 +57,87 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte,
 		return c.order(data, target)
 	}
 	return c.providerConnect(ctx, data, target)
+}
+
+func (c *consoleControl) providerCLI(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
+	language := lang.Current()
+	var input struct {
+		Provider string `json:"provider"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Provider != "agy" || c.agy == nil {
+		return nil, 400, errors.New(lang.Text(language, "agy 계정 관리를 지원하지 않습니다"))
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing || c.ctx.Err() != nil {
+		return nil, 409, errors.New(lang.Text(language, "UI가 종료 중입니다"))
+	}
+	if c.login {
+		return nil, 409, errors.New(lang.Text(language, "로그인이 진행 중이다"))
+	}
+	row := consoleRow{}
+	var err error
+	switch path {
+	case "/provider/cli/add":
+		err = c.agy.add(ctx)
+		if errors.Is(err, errSlotBusy) {
+			err = &consoleAgyError{err, strings.ReplaceAll(err.Error(), errSlotBusy.Error(), "agy 작업이 끝난 뒤 추가할 수 있다")}
+		}
+		row["command"] = "agy"
+	case "/provider/cli/adopt":
+		var observed *agyObservation
+		observed, err = c.agy.adopt(ctx)
+		if err == nil {
+			row["key"], row["email"] = observed.Key, observed.Email
+		}
+	case "/provider/cli/cancel":
+		err = c.agy.cancel(ctx)
+	default:
+		return nil, 400, errors.New(lang.Text(language, "agy 계정 요청 형식 오류"))
+	}
+	if err != nil {
+		return nil, 409, localizeAgyError(language, err)
+	}
+	c.signals.change(c.home, []string{"login"})
+	c.wakeEngine(c.home, target.Wake)
+	return row, 200, nil
+}
+
+type consoleAgyError struct {
+	cause error
+	text  string
+}
+
+func (e *consoleAgyError) Error() string { return e.text }
+func (e *consoleAgyError) Unwrap() error { return e.cause }
+
+// Translate known diagnostics within wrapped/joined errors without losing their
+// additional details or the original error identities.
+func localizeAgyError(language string, err error) error {
+	return &consoleAgyError{err, localizeAgyText(language, err.Error())}
+}
+
+func localizeAgyText(language, text string) string {
+	return strings.NewReplacer(
+		"agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", lang.Text(language, "이 로그인이 더는 유효하지 않습니다. 추가로 다시 로그인하세요"),
+		errAgyAcquire.Error(), lang.Text(language, "agy 로그인 칸을 사용할 수 없습니다"),
+		errSlotBusy.Error(), lang.Text(language, "agy 로그인 칸 사용 중"),
+		errAccountGone.Error(), lang.Text(language, "agy 계정 없음"),
+		errSlotChanged.Error(), lang.Text(language, "agy 로그인 칸이 바뀌는 중"),
+		errSlotIO.Error(), lang.Text(language, "agy 로그인 칸 자료를 읽거나 저장할 수 없습니다"),
+		errAgyRejected.Error(), lang.Text(language, "agy 저장 자격이 거절되었습니다"),
+		errAgyStatusUnavailable.Error(), lang.Text(language, "agy 사용량을 조회할 수 없습니다"),
+		"agy 실행 중", lang.Text(language, "agy 실행 중"),
+		"agy 계정 추가 중", lang.Text(language, "agy 계정 추가 중"),
+		"agy 작업이 끝난 뒤 추가할 수 있다", lang.Text(language, "agy 작업이 끝난 뒤 추가할 수 있다"),
+		"아직 로그인되지 않았다", lang.Text(language, "아직 로그인되지 않았다"),
+		context.DeadlineExceeded.Error(), lang.Text(language, "조회 시간 초과"),
+		context.Canceled.Error(), lang.Text(language, "조회 취소됨"),
+		codex.ErrQuotaFormat.Error(), lang.Text(language, "agy 사용량 응답 형식 오류"),
+	).Replace(text)
 }
 
 func (c *consoleControl) providerConnect(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {

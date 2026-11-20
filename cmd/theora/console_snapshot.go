@@ -50,7 +50,15 @@ func consoleSnapshotRoutes() []consoleRoute {
 	}}}
 }
 
-func consoleProviderRows() []consoleRow {
+func consoleProviderRows() ([]consoleRow, error) {
+	var agy *agySlot
+	if codex.CLISlotSupported {
+		agy = newAgySlot(secretsDir())
+	}
+	return consoleProviderRowsWithSlot(agy)
+}
+
+func consoleProviderRowsWithSlot(agy *agySlot) ([]consoleRow, error) {
 	rows := make([]consoleRow, 0, len(config.Providers))
 	dir := secretsDir()
 	for _, p := range codex.Providers {
@@ -58,15 +66,29 @@ func consoleProviderRows() []consoleRow {
 	}
 	names := map[string]string{"agy": "Antigravity CLI", "claudecode": "Claude Code CLI"}
 	for _, provider := range config.CLIProviders {
-		rows = append(rows, consoleRow{"id": provider, "name": names[provider], "cli": true, "command": cliBinary(provider), "connected": cliInPath(provider) == nil})
+		row := consoleRow{"id": provider, "name": names[provider], "cli": true, "command": cliBinary(provider), "connected": cliInPath(provider) == nil}
+		if provider == "agy" {
+			row["accounts"], row["adding"] = agy != nil, false
+			if agy != nil {
+				state, err := agy.snapshot()
+				if err != nil {
+					return nil, localizeAgyError(lang.Current(), err)
+				}
+				row["adding"] = state.Adding
+			}
+		}
+		rows = append(rows, row)
 	}
-	return rows
+	return rows, nil
 }
 
 // The screen source supplies its last repository metadata without blocking the base on Git.
 func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
-	d.Providers = consoleProviderRows()
+	var err error
+	if d.Providers, err = consoleProviderRows(); err != nil {
+		return d, err
+	}
 	cfg, err := config.Load(projectConfigPath(project))
 	if err != nil {
 		return d, err

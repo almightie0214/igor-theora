@@ -37,5 +37,12 @@
   "아직 Goal 대화가 없습니다.": "No Goal conversation yet.",
   "Goal 목록 미확인": "Goal list unknown",
   "대화 · 답 대기": "Conversation · needs an answer",
-  "{0}/{1} Task": "{0}/{1} Tasks"
+  "{0}/{1} Task": "{0}/{1} Tasks",
+  "초안을 독립 검토해 주세요.": "Please request an independent review of the draft.",
+  "미완료 Task를 닫습니다. 착륙한 변경은 남습니다.": "Close unfinished Tasks. Landed changes remain.",
+  "Goal JSON을 확인하세요.": "Check the Goal JSON.",
+  "Goal 진행률": "Goal completion",
+  "Task 답을 입력 {0}로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.": "The Task answer was received as input {0}. This does not mean it has been implemented or the Task succeeded.",
+  "대화 · 답이 필요함": "Conversation · needs an answer",
+  "일부 자료 미확인": "Some data is unconfirmed"
 }

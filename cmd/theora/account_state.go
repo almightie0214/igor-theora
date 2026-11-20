@@ -15,9 +15,10 @@ import (
 )
 
 type accountsState struct {
-	Accounts     map[string]accountState `json:"accounts"`
-	CacheKeys    map[string]accountCache `json:"cache_keys"`
-	CLICooldowns map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
+	AgyRefreshError string                  `json:"agy_refresh_error,omitempty"`
+	Accounts        map[string]accountState `json:"accounts"`
+	CacheKeys       map[string]accountCache `json:"cache_keys"`
+	CLICooldowns    map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
 }
 
 type cliCooldown struct {
@@ -103,13 +104,15 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	state := accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
 	for key, account := range saved.Accounts {
 		until, err := time.Parse(time.RFC3339, account.Until)
-		if creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
+		_, _, agy := accountNumberFromKey("agy", key)
+		if (agy && account.State == "rejected") || creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
 			state.Accounts[key] = account
 		}
 	}
 	for key, cache := range saved.CacheKeys {
 		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
+	state.AgyRefreshError = saved.AgyRefreshError
 	state.CLICooldowns = saved.CLICooldowns
 	pruneCLICooldowns(state.CLICooldowns, now)
 	return state
@@ -124,7 +127,7 @@ func pruneCLICooldowns(cooldowns map[string]cliCooldown, now time.Time) {
 }
 
 // Caller holds the provider mutex. A failed write cannot change a model result.
-func (p *fileProvider) saveAccountState() {
+func (p *fileProvider) saveAccountState() error {
 	now := p.now()
 	pruneCLICooldowns(p.state.CLICooldowns, now)
 	cutoff := now.Add(-7 * 24 * time.Hour)
@@ -133,9 +136,11 @@ func (p *fileProvider) saveAccountState() {
 			delete(p.state.CacheKeys, key)
 		}
 	}
-	if err := writeAccountState(p.statePath, p.state); err != nil {
+	err := writeAccountState(p.statePath, p.state)
+	if err != nil {
 		p.logger.Warn("write accounts state", "error", err)
 	}
+	return err
 }
 
 func writeAccountState(path string, state accountsState) error {
@@ -185,11 +190,15 @@ func requestHasReasoning(items []codex.Item, provider string) bool {
 
 func reasoningOwner(raw json.RawMessage) string {
 	var item struct {
-		Type string          `json:"type"`
-		ID   json.RawMessage `json:"id"`
+		Type            string          `json:"type"`
+		ID              json.RawMessage `json:"id"`
+		GeminiSignature string          `json:"gemini_signature"`
 	}
 	if json.Unmarshal(raw, &item) != nil {
 		return ""
+	}
+	if item.GeminiSignature != "" {
+		return "vertex"
 	}
 	switch item.Type {
 	case "thinking", "redacted_thinking":
@@ -250,6 +259,9 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 
 // Reuse loadClient's file-change detection without holding the selection mutex across Reload.
 func (p *fileProvider) accountRevision(provider, key string) string {
+	if provider == "agy" {
+		return agyAccountRevision(p.dir, key)
+	}
 	p.mu.Lock()
 	file := p.files[key]
 	if file == nil {
@@ -280,7 +292,9 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 	stale := make(map[string]accountState)
 	for key, state := range rejected {
 		revision := ""
-		if record {
+		if provider == "agy" {
+			revision = agyAccountRevision(p.dir, key)
+		} else if record {
 			revision = p.accountRevision(provider, key)
 		} else {
 			_, number, _ := accountNumberFromKey(provider, key)
@@ -305,6 +319,14 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 		accountChanged(p.dir)
 	}
 	return stale
+}
+
+func agyAccountRevision(dir, key string) string {
+	account, err := newAgySlot(dir).account(key)
+	if err != nil {
+		return ""
+	}
+	return agyDigest(account.Credential)
 }
 
 func creditExhausted(state accountState) bool {

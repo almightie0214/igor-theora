@@ -47,6 +47,7 @@ export type WorkspaceInput = {
 };
 export type WorkspaceModel = {
   chats: ReadState<DesignList>;
+  items: WorkspaceItem[];
   attention: WorkspaceItem[]; active: WorkspaceItem[]; designing: WorkspaceItem[];
   recent: WorkspaceItem[]; unknownRecent: WorkspaceItem[]; unresolved: WorkspaceItem[];
   attentionCount: number; attentionComplete: boolean;
