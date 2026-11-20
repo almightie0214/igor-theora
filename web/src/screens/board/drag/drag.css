@@ -2,6 +2,7 @@
   --p-drag-bg: var(--bg-sub);
   --p-group-row-bg: var(--bg-group);
 }
+.goal-head-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .priority-panel {
   padding: var(--sp-3);
   min-width: 0;

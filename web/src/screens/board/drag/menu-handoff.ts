@@ -38,6 +38,7 @@ export function removalFocusDestination(
 
 function panelTitleOf(root: HTMLElement | null): HTMLElement | null {
   const title = root?.closest('.shell-panel-detail')?.querySelector<HTMLElement>('[data-layout-focus="panel-title"]')
+    ?? root?.closest('.shell-panels')?.querySelector<HTMLElement>('[data-layout-focus="panel-title"]')
     ?? root?.querySelector<HTMLElement>('[data-layout-focus="panel-title"]')
     ?? null;
   return focusReady(title) ? title : null;
@@ -134,4 +135,93 @@ export function usePriorityFocusHandoff(
 
   return useMemo(() => ({ schedule, afterMenuClose, menuOpened, menuClosed }),
     [schedule, afterMenuClose, menuOpened, menuClosed]);
+}
+
+function ownerVisible(node: HTMLElement | null): boolean {
+  if (!node?.isConnected || node.closest('[hidden],[inert]')) return false;
+  for (let current: HTMLElement | null = node; current; current = current.parentElement) {
+    const style = getComputedStyle(current);
+    if (style.display !== 'contents' && !current.checkVisibility({ visibilityProperty: true })) return false;
+    if (style.contentVisibility === 'hidden') return false;
+  }
+  return true;
+}
+
+function visiblePriorityTrigger(scope: string, menuOnly = false): HTMLElement | null {
+  const selectors = menuOnly ? ['[data-priority-menu-trigger]'] : ['[data-priority-panel]', '[data-priority-menu-trigger]'];
+  for (const selector of selectors) {
+    const node = [...document.querySelectorAll<HTMLElement>(selector)]
+      .find(item => item.dataset.priorityScope === scope && ownerVisible(item));
+    if (focusReady(node)) return node;
+  }
+  return null;
+}
+
+/** Wait for React Aria's menu focus restoration, cancelling if its owner hides or focus moves elsewhere. */
+function afterToolMenu(resolve: () => HTMLElement | null, trigger: HTMLElement | null, owner: () => HTMLElement | null) {
+  let stopped = false;
+  const stop = () => {
+    stopped = true; observer.disconnect(); cancelAnimationFrame(frame);
+    document.removeEventListener('focusin', onFocus, true);
+  };
+  const flush = () => {
+    if (stopped) return;
+    if (!ownerVisible(owner())) { stop(); return; }
+    if ([...document.querySelectorAll<HTMLElement>('.surface-popover [role="menu"]')].some(ownerVisible)) return;
+    if (focusVisible(resolve())) stop();
+  };
+  const onFocus = (event: FocusEvent) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (!target || target === document.body || target.closest('.surface-popover')) return;
+    if (target === trigger) flush();
+    else if (focusReady(target)) stop();
+  };
+  const observer = new MutationObserver(flush);
+  observer.observe(document.body, { subtree: true, childList: true, attributes: true,
+    attributeFilter: ['hidden', 'inert', 'open', 'style', 'class', 'data-exiting'] });
+  document.addEventListener('focusin', onFocus, true);
+  const frame = requestAnimationFrame(flush);
+  queueMicrotask(flush);
+  return stop;
+}
+
+export function focusGoalToggleFallback(button: HTMLElement) {
+  focusVisible(button.closest('tr')?.querySelector<HTMLElement>('.table-group-toggle'));
+}
+
+type PanelFocusArgs = {
+  scope: string; selected: string; priorityShown: boolean;
+  contentRef: RefObject<HTMLDivElement | null>;
+  returnTaskFocus: () => HTMLElement | null;
+};
+
+export function usePriorityPanelFocus({ scope, selected, priorityShown, contentRef, returnTaskFocus }: PanelFocusArgs) {
+  const previous = useRef({ selected, priorityShown });
+  const lastPanel = useRef<'task' | 'priority' | null>(null);
+  const request = useRef<{ fromMenu: boolean; trigger: HTMLElement | null } | null>(null);
+  const cancel = useRef<(() => void) | null>(null);
+  const requestPriorityTitle = (fromMenu = false) => {
+    request.current = { fromMenu, trigger: fromMenu ? visiblePriorityTrigger(scope, true) : null };
+  };
+  useLayoutEffect(() => () => { cancel.current?.(); cancel.current = null; }, []);
+  useLayoutEffect(() => {
+    const prev = previous.current;
+    previous.current = { selected, priorityShown };
+    if (selected) lastPanel.current = 'task';
+    else if (priorityShown) lastPanel.current = 'priority';
+    if (!priorityShown || selected) { cancel.current?.(); cancel.current = null; return; }
+    const title = () => panelTitleOf(contentRef.current);
+    if (request.current) {
+      const wanted = request.current; request.current = null;
+      cancel.current?.();
+      cancel.current = wanted.fromMenu ? afterToolMenu(title, wanted.trigger,
+        () => contentRef.current?.closest('.shell-panels')?.querySelector<HTMLElement>('.shell-panel-detail') ?? null) : null;
+      if (!wanted.fromMenu) focusVisible(title());
+    } else if (prev.selected) {
+      if (contentRef.current?.closest('[inert]') || !focusVisible(returnTaskFocus())) focusVisible(title());
+    }
+  }, [selected, priorityShown, contentRef, returnTaskFocus]);
+  const returnFocus = () => lastPanel.current === 'priority'
+    ? visiblePriorityTrigger(scope) ?? returnTaskFocus() : returnTaskFocus();
+  return { returnFocus, requestPriorityTitle };
 }

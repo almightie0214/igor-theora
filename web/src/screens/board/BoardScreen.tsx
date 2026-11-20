@@ -22,6 +22,9 @@ import type { BoardSearchState } from './search';
 import { StatusBoard } from './StatusBoard';
 import { BoardTools } from './BoardTools';
 import { GoalBoard } from './goal/GoalBoard';
+import { usePriorities } from './drag/Priorities';
+import { priorityPanelDetail } from './drag/PriorityPanel';
+import { usePriorityPanelFocus } from './drag/menu-handoff';
 import { boardHref, boardTaskHref } from './addresses';
 import './board.css';
 
@@ -109,11 +112,22 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
   const { selected, close, open, toggle } = useBoardNavigation(address, data.projects);
   const [returnKey, setReturnKey] = useState(selected);
   if (selected && returnKey !== selected) setReturnKey(selected);
-  const returnFocus = () => {
+  const returnTaskFocus = useCallback(() => {
     const cell = [...content.current?.querySelectorAll<HTMLElement>('[data-board-key]') ?? []]
       .find(node => node.dataset.boardKey === returnKey && focusReady(node.closest<HTMLElement>('tr')));
     const row = cell?.closest<HTMLElement>('tr');
     return focusReady(row) ? row : [...content.current?.querySelectorAll<HTMLElement>('.table-scroll') ?? []].find(focusReady) ?? null;
+  }, [returnKey]);
+  const priorities = usePriorities(data.projects, address.project), priorityShown = priorities.panelOpen && !selected;
+  const panelFocus = usePriorityPanelFocus({ scope: address.project, selected, priorityShown, contentRef: content, returnTaskFocus });
+  const closePanel = () => { if (selected) close(); else priorities.setPanelOpen(false); };
+  const togglePriority = (fromMenu = false) => {
+    const next = !priorityShown;
+    priorities.setPanelOpen(next);
+    if (next) {
+      panelFocus.requestPriorityTitle(fromMenu);
+      if (selected) close();
+    }
   };
   const [readTask, setReadTask] = useState<BoardRow>();
   const openReadTask = (task: BoardTask) => {
@@ -124,9 +138,12 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
     onToggle: (task: BoardTask) => { if (taskKey(task) === selected) close(); else openReadTask(task); } };
   const clear = () => { onFilter(new Set()); onChip(''); navigate(boardHref(address, address.boardView ?? 'status', true)); };
   const view = address.boardView ?? 'status', blocked = searchBlocked(search, address.search);
+  const detail = resolveDetail(context, selected, slots, close, readTask)
+    ?? (priorityShown ? priorityPanelDetail(data.projects, address.project) : undefined);
   return <TablePreferencesProvider preferences={preferences}>
-    <BoardTools context={context} slots={slots} grouped={grouped} setGrouped={setGrouped} />
-    <PanelLayout detail={resolveDetail(context, selected, slots, close, readTask)} onClose={close} memoryKey="board" returnFocus={returnFocus}>
+    <BoardTools context={context} slots={slots} grouped={grouped} setGrouped={setGrouped}
+      priorityShown={priorityShown} onTogglePriority={togglePriority} />
+    <PanelLayout detail={detail} onClose={closePanel} memoryKey="board" returnFocus={panelFocus.returnFocus}>
       <div className="board-content" ref={content}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
         <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />

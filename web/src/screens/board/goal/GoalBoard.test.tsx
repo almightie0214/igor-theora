@@ -55,7 +55,7 @@ describe('Goal board integration', () => {
     expect(await screen.findByRole('grid', { name: 'Goal별' })).toBeTruthy();
     expect(goalNames()).toEqual(['Later Goal', 'Early Goal']);
     expect(taskNames()).toEqual(['Zebra', 'Apple', 'Task early']);
-    expect(screen.getByText('우선 2')).toBeTruthy(); expect(screen.getByText('선행 AL-3')).toBeTruthy();
+    expect(screen.getByText('우선 1')).toBeTruthy(); expect(screen.getByText('선행 AL-3')).toBeTruthy();
     const title = screen.getByRole('link', { name: 'Later Goal' });
     expect(title.getAttribute('href')).toBe('/goal/later?project=A');
     const row = title.closest('tr')!;

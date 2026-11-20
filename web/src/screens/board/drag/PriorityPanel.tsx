@@ -5,21 +5,41 @@ import {
 } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
-import { IconButton } from '../../../parts/controls';
-import { Callout, SurfacePopover } from '../../../parts/surfaces';
+import { IconButton, IconToggle } from '../../../parts/controls';
+import { Callout, SurfacePopover, useToasts } from '../../../parts/surfaces';
 import type { PanelDetail } from '../../../shell/PanelLayout';
 import { goalLabel } from '../model';
-import type { Project } from '../model';
+import type { BoardGoal, Project } from '../model';
 import { usePriorities } from './Priorities';
 import type { PriorityGoal, PriorityGroup, PriorityState } from './Priorities';
 import {
-  moveFocusDestination, removalFocusDestination, usePriorityFocusHandoff,
+  focusGoalToggleFallback, moveFocusDestination, removalFocusDestination, usePriorityFocusHandoff,
 } from './menu-handoff';
 import type { PriorityFocusHandoff } from './menu-handoff';
 import {
   priorityDragType, priorityMoveDelta, reorderedPriorityIds, usePriorityDragGate,
 } from './priority-input';
 import './drag.css';
+
+function usePriorityToasts() {
+  try { return useToasts(); } catch { return null; }
+}
+
+export function GoalPriority({ goal, name }: { goal: BoardGoal; name: string }) {
+  const priorities = usePriorities([]), state = priorities.groupOf(goal.project), toasts = usePriorityToasts();
+  const included = priorities.rankOf(goal.project, goal.id) > 0;
+  if (!state.available) return null;
+  return <IconToggle size="small" icon="rank" data-priority-toggle={goal.id} data-source={goal.project}
+    isSelected={included} isDisabled={state.busy}
+    label={`${name} · ${included ? t('우선순위에서 빼기') : t('우선순위에 넣기')}`}
+    onChange={() => {
+      const active = document.activeElement;
+      void priorities.toggle(goal.project, goal.id).then(result => {
+        if (result.error) toasts?.show({ title: result.error.message, key: `priority:${goal.project}`, kind: 'error' });
+      });
+      if (active instanceof HTMLElement && active.dataset.priorityToggle === goal.id) focusGoalToggleFallback(active);
+    }} />;
+}
 
 export type PriorityPanelProps = {
   readonly projects: readonly Project[];
