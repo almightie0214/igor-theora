@@ -14,7 +14,7 @@ function useSettingsSnapshot(identity: string, data: ModelSettings | undefined, 
   if (valid && (saved?.identity !== identity || saved.data !== valid)) setSaved({ identity, data: valid });
   return valid ?? (saved?.identity === identity ? saved.data : null);
 }
-export function useComposeModel(session: ChatSession, editing: boolean, owner: ComposeOwner) {
+export function useComposeModel(session: ChatSession, editing: boolean, owner: ComposeOwner, key: string) {
   const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
   const source = useSource(target.project), identity = JSON.stringify([chat ?? 0, target.project]);
   const [readScope, setReadScope] = useState(identity);
@@ -30,9 +30,9 @@ export function useComposeModel(session: ChatSession, editing: boolean, owner: C
   }, [identity, waitForWrites]);
   const providers = (source?.providers ?? []) as readonly ModelProvider[];
   const trackedModel = { ...model,
-    selectModel: (choice: Pick<ModelChoice, 'provider' | 'model'>) => { model.selectModel(choice); owner.track(model.waitForWrites()); },
-    selectEffort: (index: number) => { model.selectEffort(index); owner.track(model.waitForWrites()); },
-    toggleFast: () => { model.toggleFast(); owner.track(model.waitForWrites()); } };
+    selectModel: (choice: Pick<ModelChoice, 'provider' | 'model'>) => { model.selectModel(choice); owner.trackModel(key, model.waitForWrites()); },
+    selectEffort: (index: number) => { model.selectEffort(index); owner.trackModel(key, model.waitForWrites()); },
+    toggleFast: () => { model.toggleFast(); owner.trackModel(key, model.waitForWrites()); } };
   return { model: trackedModel, settings, settingsRead, room, providers };
 }
 export function sendEnvironment(session: ChatSession, selection: Pick<ReturnType<typeof useComposeModel>, 'model' | 'room'>): SendEnvironment {

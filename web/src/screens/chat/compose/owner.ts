@@ -9,11 +9,11 @@ import { emptyDraft } from './storage';
 export const ComposeOwnerContext = createContext<ComposeOwner | null>(null);
 export type ComposeSlot = { key: string };
 export type ComposeTarget = string | ComposeSlot;
-export type ComposeEntry = { draft: Draft; revision: number; ready: boolean; busy: boolean; composing: boolean; error: string; stopTarget?: number; accepted?: Turn };
+export type ComposeEntry = { draft: Draft; revision: number; ready: boolean; busy: boolean; composing: boolean; error: string; modelUnsaved?: boolean; stopTarget?: number; accepted?: Turn };
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const freshEntry = (ready = false): ComposeEntry => ({ draft: emptyDraft(), revision: 0, ready, busy: false, composing: false, error: '' });
 const hasDraftState = (entry: ComposeEntry) => !!entry.draft.text || entry.draft.files.length > 0
-  || entry.draft.requests.length > 0 || !!entry.draft.edit || !!entry.draft.editRequest;
+  || entry.draft.requests.length > 0 || !!entry.draft.edit || !!entry.draft.editRequest || !!entry.modelUnsaved;
 
 export class ComposeOwner {
   readonly files = new DraftFileQueue();
@@ -22,10 +22,19 @@ export class ComposeOwner {
   private listeners = new Set<() => void>();
   private writes: Promise<void> = Promise.resolve();
   private loads = new Map<string, Promise<void>>();
-  private jobs = new Set<Promise<unknown>>();
-  track(job: Promise<unknown>) {
-    this.jobs.add(job);
-    void job.finally(() => this.jobs.delete(job)).catch(() => {});
+  private jobs = new Set<Promise<void>>();
+  private modelWrites = new Map<ComposeSlot, Promise<boolean>>();
+  trackModel(key: string, job: Promise<boolean>) {
+    const slot = this.slot(key);
+    this.modelWrites.set(slot, job);
+    this.patch(slot, { modelUnsaved: true });
+    const completed = job.then(saved => {
+      if (this.modelWrites.get(slot) !== job) return;
+      this.modelWrites.delete(slot);
+      if (saved) this.patch(slot, { modelUnsaved: false });
+    }).finally(() => this.jobs.delete(completed));
+    this.jobs.add(completed);
+    void completed.catch(() => {});
   }
   constructor(private storage: ComposeStorage) {}
   private keyOf(target: ComposeTarget): string { return typeof target === 'string' ? target : target.key; }

@@ -23,7 +23,7 @@ export function useComposer() {
   const goal = session.detail?.chat.goal ?? (target.kind === 'goal' ? target.goal : undefined);
   const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat), activeKey = useRef(key);
   const read = () => owner.get(key), entry = useSyncExternalStore(owner.subscribe, read, read);
-  const selection = useComposeModel(session, !!entry.draft.edit, owner);
+  const selection = useComposeModel(session, !!entry.draft.edit, owner, key);
   const environment = sendEnvironment(session, selection);
   environment.accepted = !!entry.accepted;
   useAcceptedObservation(owner, key, entry, session.detail?.turns ?? []);

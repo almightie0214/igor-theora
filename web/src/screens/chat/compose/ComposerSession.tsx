@@ -6,6 +6,7 @@ import type { ChatTranscriptProps } from '../turns/ChatTranscript';
 import type { LocalRequest as TranscriptRequest, TranscriptOptions } from '../turns/types';
 import { canStartQueueEdit, executeQueueEdit } from '../../chat-files';
 import type { Turn } from '../types';
+import { PhotoViewerProvider, useOptionalPhotoViewer } from '../../chat-photo';
 import { useComposer } from './useComposer';
 import type { Composer } from './useComposer';
 
@@ -17,8 +18,9 @@ export function ComposerSession({ enabled, children }: { enabled: boolean; child
     ? <ConnectedSession>{children}</ConnectedSession> : children;
 }
 function ConnectedSession({ children }: { children: ReactNode }) {
-  const composer = useComposer();
-  return <ComposerContext value={composer}>{children}</ComposerContext>;
+  const composer = useComposer(), existingViewer = useOptionalPhotoViewer();
+  const content = <ComposerContext value={composer}>{children}</ComposerContext>;
+  return existingViewer ? content : <PhotoViewerProvider scope={{ source: composer.target.project, chatId: composer.chat ?? 0 }}>{content}</PhotoViewerProvider>;
 }
 async function startEdit(c: Composer, turn: Turn) {
   const slot = c.owner.slot(c.key), initial = c.owner.get(slot);

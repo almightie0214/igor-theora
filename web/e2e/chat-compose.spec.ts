@@ -7,6 +7,16 @@ test('default composer persists unsent text and attachment in IndexedDB and rest
   await expect(input).toBeEnabled(); await input.fill('작성부 브라우저 확인');
   await page.locator('.chat-compose-seat input[type=file]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('fixture attachment') });
   await expect(page.getByRole('button', { name: 'note.txt 제거', exact: true })).toBeVisible();
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
+    canvas.getContext('2d')!.fillRect(0, 0, 2, 2); return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('.chat-compose-seat input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const photo = page.getByRole('button', { name: '사진 보기 · photo.png', exact: true });
+  await photo.click();
+  const viewer = page.getByRole('dialog', { name: '사진 보기', exact: true });
+  await expect(viewer.getByRole('img', { name: 'photo.png', exact: true })).toBeVisible();
+  await viewer.getByRole('button', { name: '닫기', exact: true }).click(); await expect(photo).toBeFocused();
   await page.getByRole('button', { name: '파일 첨부', exact: true }).focus();
   // Complete storage transactions without repairing memory into storage before navigation.
   await page.evaluate(() => new Promise<void>((resolve, reject) => {
@@ -16,6 +26,8 @@ test('default composer persists unsent text and attachment in IndexedDB and rest
   }));
   await page.reload(); await expect(input).toHaveValue('작성부 브라우저 확인');
   await expect(page.getByRole('button', { name: 'note.txt 제거', exact: true })).toBeVisible();
+  await photo.click(); await expect(viewer.getByRole('img', { name: 'photo.png', exact: true })).toBeVisible();
+  await viewer.getByRole('button', { name: '닫기', exact: true }).click(); await expect(photo).toBeFocused();
   const writes: unknown[] = [];
   page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/design/send') writes.push(request.postDataJSON()); });
   await page.evaluate(() => {
@@ -38,7 +50,7 @@ test('default composer persists unsent text and attachment in IndexedDB and rest
   expect((await response).status()).toBe(400);
   await expect(input).toHaveValue('작성부 브라우저 확인'); await expect(input).toHaveAttribute('aria-invalid', 'true');
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({ chat: 1, text: '작성부 브라우저 확인', accepts_choices: true, request_id: expect.any(String), attachments: [{ name: 'note.txt', mime: 'text/plain', data: Buffer.from('fixture attachment').toString('base64') }] });
+  expect(writes[0]).toMatchObject({ chat: 1, text: '작성부 브라우저 확인', accepts_choices: true, request_id: expect.any(String), attachments: [{ name: 'note.txt', mime: 'text/plain', data: Buffer.from('fixture attachment').toString('base64') }, { name: 'photo.png', mime: 'image/png', data: png }] });
   await expect(page.getByRole('button', { name: 'note.txt 제거', exact: true })).toBeVisible();
 });
 
