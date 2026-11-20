@@ -61,14 +61,12 @@ function ProjectSources({ children }: { children: ReactNode }) {
   const key = JSON.stringify([current, visible, revision]);
   const [registry, setRegistry] = useState<RegistryRead>({ projects: [], error: '', pending: true, complete: false });
   // Invalidate readiness in the same render as a new signal, before the effect starts its GET.
-  const pending = registry.pending || registry.key !== key || registry.api !== api;
+  const changed = registry.key !== key || registry.api !== api;
+  const pending = registry.pending || changed;
+  if (changed) setRegistry({ ...registry, key, api, pending: true, complete: false });
   useEffect(() => {
-    if (!visible || !current) {
-      setRegistry(previous => ({ ...previous, key, api, pending: true, complete: false }));
-      return;
-    }
+    if (!visible || !current) return;
     const controller = new AbortController();
-    setRegistry(previous => ({ ...previous, key, api, pending: true, complete: false }));
     void api.get<{ projects: Project[]; partial?: boolean; registry_error?: string }>('/api/projects', { signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       setRegistry({ projects: result.projects, error: result.registry_error ?? '', pending: false,

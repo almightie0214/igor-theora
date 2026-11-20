@@ -175,21 +175,40 @@ it.each(['failed', 'partial'] as const)('keeps readable rows and selected zero-c
   expect((input as HTMLInputElement).value).toBe('Alpha'); expect(document.activeElement).toBe(input);
   expect(option().querySelector('small')?.textContent).toBe('0'); expect(screen.queryByText(/registry offline/)).toBeNull();
 });
-it.each([{ rows: [] }, { rows: null }])('can confirm an explicit single-project empty base $rows despite a pending or failed unrelated registry', async ({ rows }) => {
+it.each(['A', 'B'].flatMap(project => [[], null, [task('observed', { project, goal_title: 'Observed Goal' })]]
+  .map(rows => ({ project, rows }))))('shows explicit source $project base $rows independently of a pending or failed registry', async ({ project, rows }) => {
   const registry = deferred<Response>(), unreadable = deferred<Response>(); let reply = registry.promise;
-  const f = fixture(rows, { path: '/tasks?project=A&view=status', sources: ['A'], registryRead: () => reply });
-  const table = await screen.findByRole('grid'); await screen.findByText('Task가 없습니다.');
-  expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  const user = userEvent.setup();
+  const f = fixture(project === 'A' ? rows : [], { path: `/tasks?project=${project}&view=status`,
+    sources: ['A', 'B'], beta: project === 'B' ? rows : [], registryRead: () => reply });
+  const table = await screen.findByRole('grid');
+  const observed = () => {
+    expect(ids()).toEqual(rows?.length ? ['observed'] : []);
+    expect(Boolean(screen.queryByText('Task가 없습니다.'))).toBe(!rows?.length);
+    expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  };
+  observed();
+  await user.click(screen.getByRole('button', { name: 'Goal 필터' })); const input = screen.getByRole('combobox');
+  await user.type(input, 'Observed');
+  const row = rows?.length ? screen.getByRole('link', { name: 'Task observed' }).closest('tr') : null;
   expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
   await act(async () => { registry.resolve(new Response(JSON.stringify({ error: 'registry offline' }), { status: 500 })); });
-  await screen.findByRole('alert');
-  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByText('Task가 없습니다.')).toBeTruthy();
-  expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  await screen.findByRole('alert'); observed();
+  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input); expect(document.activeElement).toBe(input);
+  expect((input as HTMLInputElement).value).toBe('Observed');
+  if (row) expect(screen.getByRole('link', { name: 'Task observed' }).closest('tr')).toBe(row);
   reply = unreadable.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(2));
-  await act(async () => { unreadable.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha', error: 'A unreadable' }], partial: true }))); });
-  await within(table.closest('.board-content') as HTMLElement).findByText(/A unreadable/);
+  observed();
+  await act(async () => { unreadable.resolve(new Response(JSON.stringify({ projects: [{ id: project, name: 'Registered name', error: 'source unreadable' }], partial: true }))); });
+  await within(table.closest('.board-content') as HTMLElement).findByText(/Registered name: source unreadable/);
   expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input);
+  expect(document.activeElement).toBe(input);
+  if (row) {
+    expect(screen.getByRole('link', { name: 'Task observed' }).closest('tr')).toBe(row);
+    expect(within(row).getByRole('link', { name: /Registered name/ })).toBeTruthy();
+  }
 });
 it.each(['same', 'next', 'empty', 'outside'] as const)('hands focus from a disappearing chip to %s without overriding another owner', async destination => {
   const f = fixture(), user = userEvent.setup(); await screen.findByRole('grid');

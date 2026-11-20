@@ -35,14 +35,22 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
 }
 function RegistryProbe() { return <output aria-label="등록 조회">{JSON.stringify(useHeaderProjects())}</output>; }
 const registryState = () => JSON.parse(screen.getByLabelText('등록 조회').textContent || '{}');
-it.each(['http', 'partial'] as const)('publishes registry pending/completeness with preserved names and %s errors, then clears them on full recovery', async mode => {
+it.each([
+  ['http', 'signal'], ['partial', 'signal'], ['http', 'hidden'], ['partial', 'hidden'],
+] as const)('publishes registry pending/completeness with preserved names and %s errors after %s, then clears them on full recovery', async (mode, refresh) => {
   const initial = deferred<Response>(), broken = deferred<Response>(), recovered = deferred<Response>(); let reply = initial.promise;
   const f = fixture(undefined, <RegistryProbe />, undefined, () => reply);
   expect(registryState()).toMatchObject({ pending: true, complete: false, error: '' });
   const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
   await act(async () => { initial.resolve(new Response(JSON.stringify({ projects }))); });
   expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
-  reply = broken.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  reply = broken.promise;
+  if (refresh === 'hidden') {
+    act(() => f.store.setVisible(false));
+    expect(registryState()).toMatchObject({ projects, pending: true, complete: false });
+    expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
+    act(() => f.store.setVisible(true));
+  } else act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
   expect(registryState()).toMatchObject({ projects, pending: true, complete: false });
   await act(async () => { broken.resolve(new Response(JSON.stringify(mode === 'http' ? { error: 'registry offline' }
     : { projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta', error: 'B unreadable' }], partial: true, registry_error: 'registry offline' }),

@@ -39,9 +39,12 @@ export function BoardScreen({ address, slots = {} }: ScreenProps & { slots?: Boa
 function useBoardData(address: ScreenProps['address']) {
   const header = useHeaderProjects(), registry = useBoardValue(header.projects);
   const projects = useDataSelector(useCallback(state => {
-    const entries: readonly Project[] = registry.length ? registry : Object.keys(state.sources).map(id => ({ id, name: String(state.sources[id].project?.name ?? id) }));
+    const entries: Project[] = registry.length ? [...registry] : Object.keys(state.sources).map(id => ({ id, name: String(state.sources[id].project?.name ?? id) }));
+    // An explicit list source is subscribed even before (or without) a registry result.
+    const id = address.project;
+    if (id && !entries.some(project => project.id === id)) entries.push({ id, name: String(state.sources[id]?.project?.name ?? id) });
     return entries.map(project => ({ ...project, prefix: String(state.sources[project.id]?.project?.prefix ?? 'G') }));
-  }, [registry]));
+  }, [registry, address.project]));
   const search = useBoardSearch(address.search, address.project, projects);
   const observation = useDataSelector(useCallback(state => {
     const scoped = address.project ? projects.filter(project => project.id === address.project) : projects;
@@ -117,8 +120,7 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
     <PanelLayout detail={resolveDetail(context, selected, slots, close)} onClose={close} memoryKey="board" returnFocus={returnFocus}>
       <div className="board-content" ref={content}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
-        {!address.project && !address.search && data.registryError && <Callout kind="error">{t('일부 프로젝트 조회 불가: {0}', data.registryError)}</Callout>}
-        {view === 'status' && !address.search && data.observation.pending && <div className="board-loading" role="status" aria-label={t('불러오는 중')}><span /><span /><span /></div>}
+        <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />
         <Activity mode={view === 'status' && !blocked ? 'visible' : 'hidden'}>
           <StatusBoard {...context} onToggle={toggle} selected={selected} filter={filter} onFilter={onFilter} chip={chip} onChip={onChip} grouped={grouped} />
           <EmptyBoard tasks={data.tasks} filter={filter} chip={chip} query={address.search} clear={clear}
@@ -136,6 +138,13 @@ function resolveDetail(context: BoardContext, selected: string, slots: BoardSlot
     id: selected, title: task?.title || context.address.taskId, context: task?.goal_title,
     children: task ? <TaskSummary task={task} /> : <p>{t('대상을 찾을 수 없습니다.')}</p>,
   };
+}
+function BoardObservation({ address, pending, registryError }: { address: ScreenProps['address']; pending: boolean; registryError: string }) {
+  if (address.search) return null;
+  return <>
+    {!address.project && registryError && <Callout kind="error">{t('일부 프로젝트 조회 불가: {0}', registryError)}</Callout>}
+    {(address.boardView ?? 'status') === 'status' && pending && <div className="board-loading" role="status" aria-label={t('불러오는 중')}><span /><span /><span /></div>}
+  </>;
 }
 function ProjectErrors({ projects }: { projects: readonly Project[] }) {
   const failed = projects.filter(project => project.error);

@@ -12,7 +12,7 @@
 
 ## 공통 연결과 수정 원인
 
-요청 365 / 입력 902 / D444의 11개 공용 파일과 요청 368 / 입력 905 / D446의 실행 컨트롤 두 파일만 범위를 확장했다.
+공용 표·셸·헤더·실행 표시의 변경 범위는 현재 Task의 명시된 allowed 경로다. 그 밖의 공용 기능은 변경하지 않는다.
 
 | 원인·소유점·찾기 기준 | 찾은 자리와 처리 |
 | --- | --- |
@@ -22,7 +22,8 @@
 | 숨은 화면의 현재 project 비교로는 중간 선택 변경을 알 수 없음. 기준: 비활성 중 실제 범위 변경을 놓치거나 일반 탐색을 변경으로 오인하는가 | HeaderServices의 보존 경계가 선택 가능한 주소의 변경 순번만 기록한다. 보드는 재진입 때 마지막 소비 순번과 비교하여 기존 resetOrders 및 필터/칩 초기화를 실행한다. A→B→A·전체 왕복도 감지하되 비선택 화면·사용량 보고서 필터·같은 범위·검색·source·SSE·폭 변화는 세지 않는다. 접힘·너비·상세 초안·명령 상태는 초기화하지 않는다. |
 | 목록 필터를 상세 존재로 잘못 사용함. 기준: 목록 포함 여부로 상세 대상 존재를 판정하는가 | BoardScreen의 목록 `tasks`와 상세 `allTasks` 투영을 분리. 기본 상세 본문으로 A/B 같은 id, 검색 대기·검색 제외·foreign 주소와 닫기 후 목록 맥락을 검사한다. |
 | 등록 이름 정본을 snapshot/행으로 역전함. 기준: registry 이름을 snapshot/행 이름으로 덮는가 | BoardScreen은 HeaderServices 이름을 그대로 쓰고 prefix만 snapshot에서 보충한다. model은 item.name을 행 이름으로 쓴다. 실행의 targetFromState도 caller project_name만 보존하고 최신 상태·generation·missing·확인 직전 재검증은 유지한다. 이름 미제공 때 행/id fallback도 유지한다. |
-| 최초 base 대기·조회 불가를 전체 빈 배열과 동일시함. 기준: 미관측/일부 실패를 확정 0개로 바꾸는가 | BoardScreen의 출처별 관측 연결과 EmptyBoard 입구를 고침. 최초 읽기에는 스켈레톤/읽는 중, 조회 불가에는 해당 출처 오류를 보이고 확정 빈 관측에만 빈 목록을 표시한다. 표와 필터 수명은 끊지 않는다. Board.test.tsx에서 첫 base 전/후와 정상 출처가 0행인 부분 실패도 구별한다. |
+| 최초 base 대기·조회 불가를 전체 빈 배열과 동일시함. 기준: 미관측/일부 실패를 확정 0개로 바꾸는가 | HeaderServices의 ProjectSources가 등록 목록·pending·complete·error를 한 상태로 소유한다. 최초/갱신 대기는 complete=false, 완전 성공만 true이고 실패·partial은 false다. 기존 목록·오류를 보존하고 완전 성공에 오류를 지운다. readiness 무효화는 입력 key 변경 렌더에서 처리하고 effect는 GET·취소만 맡는다. BoardScreen은 출처별 base/tasks 관측과 이를 결합한다. tasks:null은 관측된 빈 값, 미제공은 미관측이다. 표와 필터 수명은 끊지 않는다. |
+| 명시 출처를 등록 목록에 포함된 것으로 가정함. 기준: 명시 출처의 관측·행 투영이 registry 포함 여부에 종속되는가 | BoardScreen의 projects 투영에서 명시 address.project가 없을 때만 보충해 observation·matches·검색이 같은 출처 목록을 쓴다. 등록 이름·오류가 있으면 정본으로 유지하며 시작 출처 A와 다른 명시 B의 []/null/실제 행을 지연·실패 등록 조회 중에도 구별한다. 상세 allTasks의 독립 출처 보충은 유지한다. |
 | 선택 통지를 activation으로 오인함. 기준: 화살표 선택·마우스 선택·Enter/touch action을 중복 탐색하는가 | StatusBoard 입력 경계에서 마우스 선택만 toggle에 연결하고 Aria row action은 키보드/터치/virtual activation을 맡긴다. 행 본문 double-click의 추가 action만 막고 내부 제어·링크·열 손잡이는 유지한다. |
 | 자손 collection의 commit이 부모 lifecycle 뒤에 끝남. 기준: 사라진 조작의 focus가 body/grid에 남는가 | BoardFocus가 실제 제거를 관찰해 같은/다음 그룹 또는 표 스크롤 영역으로 인계한다. 외부 입력·숨은/inert 화면에는 개입하지 않는다. GoalFilter는 전체 0행에서도 살아 있는 머리 트리거로 복귀한다. |
 
@@ -52,7 +53,15 @@
 - 주소 경계 보완 전 중간 판본의 보드·셸 fixture 실행은 새 통합 base에서 재빌드한 앱이다. 원시 200행 측정은 **352.39999997615814ms**, 1 running·1 paused·198 ready 중 Task 199 제목 하나 변경, Chromium 157.0.4341.60 / Windows 10.0.26300 / Ryzen 7 9700X / 1440×900이다. 경계는 native rows dispatch→실제 DOM 갱신 후 다음 animation frame이다. 같은 실행에서 열린 메뉴·포커스·선택·스크롤·모든 행 신원과 후속 칩 제거 복귀, fixture smoke와 셸 두 탐색 왕복을 확인했다. 이 구현자 run에서는 빌드/브라우저 검사를 직렬로 실행했다. 호스트의 다른 Task/프로세스 부하는 통제하지 않았다.
 - 중간 판본은 입력 908의 운영자 보존 답 뒤 `I:\project\igor-theora\.theora\evidence\react-console\board-run3651-rows-measurement.json` 원문을 읽어 확인했다. 실행 참조 `3651/run_95521cccd8fa716a504503e571e4b4c6`·build `3651/run_6b6a687e33330ccb2b685cdd7f13b511`·digest `21d43ea09667acebd680c83d82fe5d68babbe655450f100c239dda082e1b8487`이며 최종 후보 결과로 재사용하지 않는다. 운영자가 같은 시각 vertex-gemini Goal의 호스트 부하를 별도 기록했다. 이 관측만으로 코드 회귀가 없다고 결론 내리지는 않는다.
 - 입력 909로 보존한 `I:\project\igor-theora\.theora\evidence\react-console\board-run3651-final-rows-measurement.json`도 원문을 읽어 **242ms**, build `3651/run_ea0922e358c892d849e3731ed437c52a`·실행 `3651/run_86f118409fbd13df771eb383ca7c955d`·digest `7e8c94a4916d2c747c7c7de7fd594198f0b157aadb3730ae0e6f693007ddb1fc`를 확인했다. 파일의 FINAL 표시는 당시 전달 기준이며, 그 뒤 발견한 최초 관측 경계 결함(D448) 수정 전 판본이다. 현재 후보의 최종 증거로 재사용하지 않는다. 두 파일의 원문은 덮어쓰지 않는다.
-- D448 수정 뒤의 최종 측정은 별도 고유 파일 `board-run3651-observation-final-rows-measurement.json`으로 운영자 보존을 요청하고, 실제 경로·원문 확인 결과와 새 실행 참조는 제출 summary에서 연결한다.
+- 위 과거 기록은 이번 Round 3 후보의 증거가 아니다. 과거 실행 대화·질문·측정을 조회하거나 복원하지 않고 현재 소스로 검사했다. 이번 실행과 보존 상태는 아래에 따로 기록한다.
 - Playwright 원본 attachment: `web/test-results/board-measures-one-native--9ce3b--focus-selection-and-scroll/board-rows-measurement.json`. 예약 evidence 경로는 직접 쓰거나 우회하지 않으며 별도 운영자 보존 답과 절대 경로 원문 확인 뒤에만 보존 완료로 인용한다.
 - 이전 149/205/225.9/182.8/173.4/191.2/164.5ms와 run 3354의 동시 실행 302.5ms는 이번 후보 결과가 아니다. 기존 파일은 덮어쓰지 않는다. 옛 콘솔과 같은 PC·같은 조건의 2배 기준 최종 판정은 web-parity가 맡는다.
-- 입력 818·902대로 `npm run check`와 이를 감싸는 Go webcheck 종합 검사는 엔진의 착륙 전 gate 몫이다. 고정 후보의 실제 webcheck 대상·종료·캐시 여부, 전체 gate exit 0 및 독립 리뷰 PASS는 아직 미확인이다. run 3354는 마지막 uicheck까지 통과한 실행이 아니다. 실제 기기·Safari·IME·보조기기 사용감·시각 검수도 자동 동작 검사로 대신하지 않는다.
+- `npm run check`와 이를 감싸는 Go webcheck 종합 검사는 엔진의 착륙 전 gate 몫이다. 고정 후보의 실제 webcheck 대상·종료·캐시 여부, 전체 gate exit 0 및 독립 리뷰 PASS는 아직 미확인이다. 실제 기기·Safari·IME·보조기기 사용감·시각 검수도 자동 동작 검사로 대신하지 않는다.
+
+### Round 3 현재 소스 검사
+
+- `Board.test.tsx`의 단일 출처 표를 시작 A/명시 A·B × tasks []/null/실제 행으로 넓혔다. 등록 대기·실패·갱신 중에도 관측 값과 표·열린 combobox·입력·포커스·행 신원이 남는지, 등록 이름과 해당 출처 오류가 뒤에 오면 정본으로 반영하는지 확인한다. 수정 전에는 B의 세 행이 모두 실패했다(`3828/run_f3630508a1236a58a3a6c5481a9eea10`).
+- 최종 동작 소스에서 보드·헤더·표·셸·실행의 변경 경로 한정 Vitest 12파일 167개가 성공했다(`3828/run_f5e392af28519ea479d418097eab3e4c`). Header 등록 조회 회귀는 숨김/재진입 갱신도 포함한다. typecheck(`3828/run_d21167513474ce77d8219e2a5965bafc`)와 변경 경로 eslint(`3828/run_dc480cbbab1209adfa36c54f9a6e31f9`)도 성공했다. Vitest 출력에는 빈 href 및 기존 act 경고가 남아 있으며 경고가 없었다고 주장하지 않는다.
+- build `3828/run_38482fc66bed36a9f96740c74a34d337` 뒤 직렬 실행한 `board.spec.ts shell.spec.ts --workers=1`은 6개 성공했다(`3828/run_834bfb5d83d4dd87559da2b0ebcf37f8`). 두 실행의 엔진 시작/끝 tree가 검사 입력 판본의 기준이다. 이후 변경은 이 README의 보고뿐이며 앱·검사 소스는 바꾸지 않았다.
+- 이번 200행 측정은 **200.9000000357628ms**다. 입력은 1 running·1 paused·198 ready, Task 199 제목 1행 변경, 1440×900, Chromium 157.0.4341.60 / Windows 10.0.26300 / Ryzen 7 9700X이며 경계는 native rows dispatch→DOM 갱신 뒤 다음 animation frame이다. 같은 검사에서 메뉴·포커스·선택·스크롤·행 노드 유지와 후속 칩 제거 포커스 복귀를 확인했다. 호스트의 다른 프로세스 부하는 통제하지 않았다. 옛 콘솔 동일 조건 2배 기준은 web-parity의 몫이다.
+- 입력 957에서 운영자가 원문을 덮어쓰기 없이 보존했다고 답했다. `I:\project\igor-theora\.theora\evidence\react-console\board-run3828-round3-rows-measurement.json`과 같은 폴더의 `board-run3828-round3-rows-measurement.provenance.json`을 직접 읽어 attachment의 조건·측정값 및 위 두 실행 참조와 대조했다. provenance의 build/e2e 시작·끝 tree는 모두 `772a6ef046a3598c7d2b5cf091ed077c08f97df3`이며, 원문 SHA-256은 운영자 기록상 `8bc0a9cc5a9a4399adfcad57b0327ec3ba7bccacb0f9ad3084c0c91132d56dc9`다. 예약 경로는 구현자가 직접 쓰거나 우회하지 않았다.
