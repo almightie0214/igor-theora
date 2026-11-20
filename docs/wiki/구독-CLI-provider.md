@@ -21,7 +21,8 @@ provider 연결에 CLI 방식 둘이 있다. `agy`(Google Antigravity CLI의 `ag
 | --- | --- |
 | `core/codex/cli_turn.go` | `CLIClient.Complete`(turn 하나), 세션 표(`takeSession`·`saveSession`), system prompt 조립(`cliInstructions`), 끝 답 변환(`cliAnswer`), 프로세스 수명(`process`), 무출력 감시(`cliWait`), 환경 걸러내기(`cliEnvironment`), 실패 문구(`cliUnavailable`), 모델 목록 입구(`CLIModels`) |
 | `core/codex/cli_stream.go` | claudecode: argv, stream-json 판독(`claudeCLIState`), 사용량·한도·오류 분류 |
-| `core/codex/cli_acp.go` | agy: ACP 호출 순서, 긴 메시지 나누기(`acpPrompt`·`acpSplitText`·`acpMessageLimit`), 권한 응답, 도구 진행 관측, 사용량, `acpCLIModels` |
+| `core/codex/cli_acp.go` | agy: ACP 호출 순서, 긴 메시지 나누기(`acpPrompt`·`acpSplitText`·`acpMessageLimit`), 권한 응답, 도구 진행 관측, 사용량, prompt별 한도 분류, `acpCLIModels` |
+| `core/codex/cli_acp_quota.go` | agy의 관측된 한도 안내 전체 형식 판별과 `ErrQuotaReached` 변환 |
 | `core/codex/usage_observation.go` | `Usage.add`(두 관측의 합, `Known`은 양쪽이 알 때만 참)와 `observe` |
 | `core/codex/types.go` | `Request.CLI`(`CLIContext`: `Dir`·`Paths`·`IdleTimeout`·`Tool`), `Response.Agent` |
 | `cmd/theora/account_files.go` | `startCLIAgent`(`gate.StartPipe`로 프로세스를 띄우는 `codex.StartAgent` 구현), `cliBinary`, CLI 계정 목록 |
@@ -53,7 +54,7 @@ agy는 사용자 메시지 하나에서 앞 192,000바이트만 모델에 넘기
 - **머리 문구.** 앞 조각은 `Part k/n of one message. Do not act yet; reply only with ok.`, 마지막 조각은 `Part n/n. End of message. Respond to all parts now.`(`acpPartHeader`). 머리를 뗀 조각을 이으면 원래 텍스트와 바이트 단위로 같다.
 - **보내기.** `acpState.prompt`가 조각마다 같은 세션에 `session/prompt`를 보낸다. 조각마다 `stopReason`이 있어야 한다. 한 조각이 실패하면 turn 전체가 실패하므로 세션을 저장하지 않고(`saveSession`은 성공에서만), 다음 요청은 새 세션으로 Items 전체를 보낸다.
 - **권한.** 아직 메시지를 다 받지 않은 모델이 행동하지 않게, 앞 조각 동안 `session/request_permission`에는 `reject_once` 선택지로 답한다(`acpState.lastPrompt`가 거짓일 때). 그 선택지가 없으면 오류다. 마지막 조각 동안은 지금까지처럼 `allow_once`다.
-- **답과 사용량.** 마지막 조각을 보내기 전에 `acpState.text`를 비우고 `Response.Items`는 마지막 조각의 답만으로 만든다(앞 조각의 "ok"는 섞이지 않는다). 앞 조각 중의 `tool_call` 관찰은 평소처럼 Tool 관찰자로 간다. 사용량은 조각별 `acpUsage`를 `Usage.add`로 더한다. 실패한 조각 전까지의 사용량은 실패 응답에 남는다.
+- **답과 사용량.** 각 조각 시작에 `acpState.text`를 비우고 정상 완료된 각 prompt에서 한도 안내를 먼저 판별한다. 앞 조각에서 한도면 뒤 조각은 보내지 않는다. `Response.Items`는 마지막 조각의 정상 답만으로 만든다(앞 조각의 "ok"는 섞이지 않는다). 앞 조각 중의 `tool_call` 관찰은 평소처럼 Tool 관찰자로 간다. 사용량은 조각별 `acpUsage`를 `Usage.add`로 더하며 실패 응답에도 관측된 사용량을 남긴다.
 - **범위 밖.** claudecode는 같은 잘림이 관측되지 않아 나누지 않는다. agy system prompt 덧붙임의 한도는 재지 않았다.
 
 근거: `core/codex/cli_acp.go`, `core/codex/usage_observation.go`, 계약 테스트 `core/codex/contract_cli_acp_test.go`(`TestCLIACP`). 이 테스트는 조각 번호뿐 아니라 위치별 머리 지시(`checkACPPartHeader`: 앞 조각은 대기, 마지막은 메시지 끝)를 가짜 상대 wire에서 확인한다. 번호만 확인하면 두 지시가 뒤바뀌어도 통과했기 때문이다(교훈). 실제 agy로 `transcript_full.jsonl`에 `<truncated` 표시가 없는지 보는 운영 관찰은 이 위키가 읽은 범위에서는 확인하지 못했다.
@@ -104,9 +105,11 @@ CLI 신호를 지금 provider 오류 타입으로 바꾼다(`cliProcessError`, `
 | 신호 | 오류 | 결과 |
 | --- | --- | --- |
 | agy `set_config_option` -32602, claude 오류 `model_not_found` | `ErrModelUnsupported` | 그 대상(provider·모델·강도) 1시간 쉼, 사슬 다음 대상. 문구에 "correct model/effort" |
+| agy의 정상 완료 prompt 답 전체가 관측된 `⚠ Individual quota reached. … Resets in 4h45m22s.` 형식과 일치 | `ErrQuotaReached`, 안내문은 Body에 보존 | 현재 요청에서 계정·모델을 제외하고 다음 후보 선택, 검증된 창은 별도 재조회 → [[agy-계정과-사용량#선택과 사용량]] |
 | claude `rate_limit_event`의 `status == "rejected"` | `ErrQuotaReached`, 창은 `unifiedWindows`의 `five_hour`("5h")·`seven_day`("1주") 사용률·`resetsAt` | 그 창이 끝날 때까지 건너뜀 |
 | 그 밖: 바이너리를 띄우지 못함, turn 끝 전 종료, 읽을 수 없는 줄, 무출력 한도, agy의 그 밖 JSON-RPC 오류, claude의 그 밖 오류 종류(인증·계정·결제 포함, 창 없는 rate limit 포함) | `ErrProviderUnavailable`(`cliUnavailable`) | 전역 backoff, attempt를 쓰지 않음. 문구에 stderr 끝(64 KiB)과 설치·PATH·터미널 로그인(`agy`·`claude`) 안내 |
 
+- agy는 `acpQuotaNotice`가 양끝 공백을 제외한 전체 문구와 순서대로 나오는 `d`·`h`·`m`·`s` 정수 기간을 확인한다. chunk 경계는 무관하고 경고 기호 뒤 variation selector도 허용한다. 인용·코드 울타리·유사 문구·도구 출력만으로는 판정하지 않는다. 텍스트만으로 동일 문장을 모델이 작성한 경우와 CLI 안내를 구별할 수는 없다. `acpState.prompt`는 RPC·전송·observer 오류, 누락된 `stopReason`, usage 파싱 오류를 먼저 반환하며 이 경우 텍스트를 quota 오류로 합치지 않는다. 부모 취소도 기존 취소 경로가 우선한다. 근거와 사례는 `core/codex/cli_acp_quota.go`, `core/codex/contract_cli_acp_quota_test.go`에 있다.
 - 사용량 멈춤은 확정된 결과다. rejected 창이 한 번 정해지면 뒤따르는 `assistant` 오류 줄이나 창 없는 `rate_limit_event`가 분류를 덮어쓰지 못하고 설명으로만 붙는다(`claudeCLIState.turnFailure`; 교훈).
 - 일반 CLI 로그인 문제는 일시 장애로 다룬다. Windows agy는 별도 상태 조회에서 저장 자격의 명시적 거절이 확인된 경우에만 해당 계정을 `rejected`로 기록한다. 일반 agy 실행 장애 뒤 사용량도 재확인한다 → [[agy-계정과-사용량#선택과 사용량]].
 
@@ -128,7 +131,7 @@ CLI 신호를 지금 provider 오류 타입으로 바꾼다(`cliProcessError`, `
 - **계정.** 바이너리가 PATH에 없으면 선택 목록이 비고, 단일 계정 CLI는 key가 provider 이름이다. Windows agy는 계정 파일·순서와 비재사용 표식을 사용하며 계정별 client가 칸을 획득한다(`accountClient`, `agyClient`, `cmd/theora/account_files.go`) → [[agy-계정과-사용량]].
 - **쓸 수 있음은 요청마다 본다.** 설정을 읽을 때 연결 안 된 대상을 사슬에서 미리 지우는 규칙(`roleProviders`·`availableRoles`, `cmd/theora/model_roles.go`)은 CLI를 항상 연결된 것으로 둔다. 미리 지우면 "설치하면 쓸 수 있는 대상"이라는 사실이 요청·`noTarget`·인증 대기 해제까지 전달되지 않고, 인증 대기는 자격 파일이 바뀔 때만 풀리는데 바이너리 설치는 그것을 바꾸지 않는다. `liveRoleWindows`도 CLI에 live 목록을 묻지 않는다.
 - **바이너리가 없으면.** 선택 단계의 `blockedTargets.missing`이 "바이너리 없음으로 빠진 CLI 대상"을 센다. 대상이 하나도 남지 않으면 `noTarget`이 사용량 창·쉼이 있으면 그 오류를 먼저 내고, 그다음 바이너리 없음이면 `ErrProviderUnavailable`(전역 backoff 재시도, 문구에 설치·PATH·터미널 로그인 안내)이며, 그 밖은 기존 규칙(자격 거절이면 인증 대기)이다. 설치로 풀릴 대상이 사슬에 있으면 다른 대상의 자격 거절이 있어도 인증 대기에 들어가지 않는다. HTTP만 있는 사슬의 규칙은 바뀌지 않는다.
-- **모델 미지원 쉼은 대상 단위다.** HTTP는 계정 하나가 모델을 거절하면 그 계정·모델이 1시간 쉰다. CLI는 모델·강도 조합별로 따로 처리한다. 그래서 `accountResult`가 CLI의 `exhausted`를 `accounts.state`의 `cli_cooldowns`(키 `cliTargetKey` = provider·모델·강도)에 `recordCLICooldown`으로 적고 `targetBlocked`가 그 조합만 건너뛴다. 같은 모델의 다른 강도와 같은 provider의 다른 모델은 호출된다. 1시간이 지나면 다시 골라진다. 쉼 사유(대상·바이너리가 준 원인·고치라는 안내)는 `blockedTargets.cooldown.Body`로 `noTarget`의 `ErrAccountExhausted`에 실려 최종 실패 문구에 남는다. 사용량 멈춤은 강도를 가리지 않는 provider 계정 단위다.
+- **모델 미지원 쉼은 대상 단위다.** HTTP는 계정 하나가 모델을 거절하면 그 계정·모델이 1시간 쉰다. CLI는 모델·강도 조합별로 따로 처리한다. 그래서 `accountResult`가 CLI의 `exhausted`를 `accounts.state`의 `cli_cooldowns`(키 `cliTargetKey` = provider·모델·강도)에 `recordCLICooldown`으로 적고 `targetBlocked`가 그 조합만 건너뛴다. 같은 모델의 다른 강도와 같은 provider의 다른 모델은 호출된다. 1시간이 지나면 다시 골라진다. 쉼 사유(대상·바이너리가 준 원인·고치라는 안내)는 `blockedTargets.cooldown.Body`로 `noTarget`의 `ErrAccountExhausted`에 실려 최종 실패 문구에 남는다. 사용량 멈춤은 강도를 가리지 않는다. agy에서 검증된 창이 없을 때의 요청 내 제외 범위는 계정 전체가 아니라 계정·모델이다.
 - **판정기는 CLI를 받지 않는다.** `validateJudge`(`core/config/judge.go`)가 거절한다. 판정은 run 하나에 여러 번 짧은 시간에 오는 요청이라 요청마다 바이너리를 띄우는 길에 맞지 않고, 판정기는 역할이 아니다 → [[교훈-판정기-회고]].
 - **창.** 예외가 없다. 목록·표에 없는 CLI 모델은 사용 모델 표에 창을 직접 적는다(`ResolveContextTokens`). 창 측정·강도 측정은 자격 파일과 HTTP client를 쓰므로 CLI에는 없다(서버는 `accountProviders` 밖 provider 측정을 400으로 거절한다). 창은 설계 대화 packet 예산과 사슬이 작은 창의 HTTP 대상으로 넘어갈 때의 compaction에 쓰인다.
 - **로그인 목록과 분리.** 로그인 provider 목록(`codex.Providers`, `accountProviders`, `theora login`)에는 CLI를 넣지 않는다. 역할 provider = 로그인 provider + CLI provider다.
