@@ -13,6 +13,7 @@ import { useHeaderWidth } from './fit';
 import { EngineMenu } from './EngineMenu';
 import { useHeaderAttention, useHeaderProjects } from './HeaderServices';
 import { LanguageMenu } from './LanguageMenu';
+import { ThemeMenu } from '../screens/theme/ThemeList';
 import { HeaderCounts } from './HeaderCounts';
 import { HeaderToolSlot } from './HeaderTools';
 import { HeaderSearch, ProjectFilter } from './HeaderFilters';
@@ -28,9 +29,9 @@ export function Header() {
   const address = useAddress(), navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null), searchRef = useRef<HTMLInputElement>(null);
   const [moreOpen, setMoreOpen] = useState(false), [moreMounted, setMoreMounted] = useState(false);
-  const [projectOpen, setProjectOpen] = useState(false), [langOpen, setLangOpen] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(false), [langOpen, setLangOpen] = useState(false), [themeOpen, setThemeOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [slots] = useState(() => ({ project: document.createElement('div'), search: document.createElement('div'), lang: document.createElement('div') }));
+  const [slots] = useState(() => ({ project: document.createElement('div'), search: document.createElement('div'), lang: document.createElement('div'), theme: document.createElement('div') }));
   const prevWidth = useRef(window.innerWidth);
   const width = useHeaderWidth(root, next => {
     const was = prevWidth.current; prevWidth.current = next;
@@ -43,11 +44,11 @@ export function Header() {
   const [previousPhone, setPreviousPhone] = useState(phone);
   if (previousPhone !== phone) {
     setPreviousPhone(phone);
-    if (!phone && !langOpen) { setMoreMounted(false); setMoreOpen(false); }
+    if (!phone && ![langOpen, themeOpen].some(Boolean)) { setMoreMounted(false); setMoreOpen(false); }
   }
   const { error } = useHeaderProjects(), counts = useHeaderAttention();
   const filter = projectSelectionVisible(address);
-  const mode = `${narrow}:${foldedSearch}:${phone}`, childOpen = langOpen || phone && projectOpen;
+  const mode = `${narrow}:${foldedSearch}:${phone}`, childOpen = [langOpen, themeOpen, phone && projectOpen].some(Boolean);
   const changeQuery = (name: string, value: string) => {
     const url = new URL(address.url); url.searchParams.set(name, value); url.searchParams.delete('page');
     navigate(url.pathname + url.search);
@@ -55,7 +56,7 @@ export function Header() {
   const remountChildSlot = useRef<HTMLElement | null>(null);
   const toggleMore = (open: boolean) => { remountChildSlot.current = null; setMoreOpen(open); setMoreMounted(open); };
   const changeChild = (slot: HTMLElement, setOpen: (open: boolean) => void, open: boolean) => {
-    const folded = slot === slots.lang ? narrow : phone;
+    const folded = ([slots.lang, slots.theme] as HTMLElement[]).includes(slot) ? narrow : phone;
     if (!open && folded) {
       if (!moreMounted) remountChildSlot.current = slot;
       setMoreOpen(true);
@@ -78,12 +79,13 @@ export function Header() {
     {address.list && <PortalSlot slot={slots.search}><div className="header-search" data-reload-clean data-layout-focus="header-search-field"><TextInput type="search" label={t('검색')}
       placeholder={address.list === 'decisions' ? t('결정·응답 검색') : t('id · 제목 · spec 검색')} value={address.search} inputRef={searchRef} onChange={value => changeQuery('q', value)} /></div></PortalSlot>}
     <PortalSlot slot={slots.lang}><LanguageMenu isOpen={langOpen} onOpenChange={open => changeChild(slots.lang, setLangOpen, open)} /></PortalSlot>
+    <PortalSlot slot={slots.theme}><ThemeMenu isOpen={themeOpen} onOpenChange={open => changeChild(slots.theme, setThemeOpen, open)} /></PortalSlot>
     <div className="console-header" ref={root} data-reload-clean>
       <HeaderBrand counts={counts} />
       <span className="header-title" role="heading" aria-level={1}>{title(address)}</span><HeaderToolSlot name="create" />
       {!phone && filter && <SlotHost node={slots.project} className="header-project-host" />}<HeaderToolSlot name="tools" />
       {address.list && <HeaderSearch slot={slots.search} inputRef={searchRef} folded={foldedSearch} isOpen={searchOpen} onOpenChange={setSearchOpen} />}
-      <div className="header-right"><ToolsGroup narrow={narrow} moreVisible={moreOpen && moreMounted} onMoreOpenChange={toggleMore} childOpen={childOpen} langSlot={slots.lang}
+      <div className="header-right"><ToolsGroup narrow={narrow} moreVisible={moreOpen && moreMounted} onMoreOpenChange={toggleMore} childOpen={childOpen} langSlot={slots.lang} themeSlot={slots.theme}
         projectHost={<PhoneProject visible={phone && filter} slot={slots.project} />} /><EngineMenu />
         <span className="header-bell"><IconButton icon="bell" label={t('받은편지함')} onPress={() => navigate('/inbox')} /><CountBadge count={counts.inbox} /></span>
       </div>{error && <span role="alert" className="header-error">{error}</span>}
@@ -97,19 +99,19 @@ function HeaderBrand({ counts }: { counts: { unread: number; choices: number } }
 function PhoneProject({ visible, slot }: { visible: boolean | undefined; slot: HTMLElement }) {
   return visible ? <SlotHost node={slot} className="header-project-host" /> : null;
 }
-function ToolsGroup({ narrow, moreVisible, onMoreOpenChange, childOpen, langSlot, projectHost }: {
+function ToolsGroup({ narrow, moreVisible, onMoreOpenChange, childOpen, langSlot, themeSlot, projectHost }: {
   narrow: boolean; moreVisible: boolean; onMoreOpenChange: (open: boolean) => void;
-  childOpen: boolean; langSlot: HTMLElement; projectHost: ReactNode;
+  childOpen: boolean; langSlot: HTMLElement; themeSlot: HTMLElement; projectHost: ReactNode;
 }) {
   const navigate = useNavigate();
   if (!narrow) return <><HeaderCounts />
     <IconButton icon="board" label={t('Task 보드')} onPress={() => navigate('/tasks')} />
     <IconButton icon="chart" label={t('사용량')} onPress={() => navigate('/usage')} />
-    <IconButton icon="settings" label={t('설정')} onPress={() => navigate('/settings')} /><SlotHost node={langSlot} /></>;
+    <IconButton icon="settings" label={t('설정')} onPress={() => navigate('/settings')} /><SlotHost node={langSlot} /><SlotHost node={themeSlot} /></>;
   return <DialogTrigger isOpen={moreVisible} onOpenChange={open => { if (!open && !childOpen) onMoreOpenChange(false); else if (open) onMoreOpenChange(true); }}>
     <IconButton icon="more" label={t('도구 더 보기')} data-layout-focus="header-more" />
     <SurfacePopover isNonModal={childOpen} shouldCloseOnInteractOutside={target => !childOpen && !(target instanceof Element && target.closest('.surface-popover'))}>
-      <Dialog className="surface-popover-dialog" aria-label={t('도구 더 보기')}><div className="header-more"><HeaderCounts /><SlotHost node={langSlot} />{projectHost}</div></Dialog>
+      <Dialog className="surface-popover-dialog" aria-label={t('도구 더 보기')}><div className="header-more"><HeaderCounts /><SlotHost node={langSlot} /><SlotHost node={themeSlot} />{projectHost}</div></Dialog>
     </SurfacePopover>
   </DialogTrigger>;
 }

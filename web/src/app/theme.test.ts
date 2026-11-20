@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { applyTheme, builtInThemes, customThemes, startTheme } from './theme';
+import { applyTheme, applyThemeValue, builtInThemes, customThemes, startTheme, themeVariables } from './theme';
 
 const root = document.documentElement;
 afterEach(() => { localStorage.clear(); applyTheme('light'); });
@@ -23,6 +23,24 @@ it('restores custom theme identity and switches back to a built-in theme', () =>
   expect(customThemes().map(theme => theme.id)).toEqual(['custom-example']);
   applyTheme('light');
   expect(root.dataset).toMatchObject({ theme: 'light', scheme: 'light' });
+});
+it.each([
+  [{ '--accent': '#123456' }, { '--accent': '#123456' }],
+  [{ '--accent': 'color-mix(in srgb, var(--text) 20%, transparent)' }, { '--accent': 'color-mix(in srgb, var(--text) 20%, transparent)' }],
+  [{ '--accent': 'url(x)' }, {}],
+  [{ '--accent': 'var(--text);background:url(x)' }, {}],
+  [{ color: 'red' }, {}],
+] as [Record<string, string>, Record<string, string>][])('accepts the same transient variables a saved theme accepts %j', (vars, expected) => {
+  expect(themeVariables(vars)).toEqual(expected);
+});
+it('applies transient values and clears them on the next built-in theme', () => {
+  applyThemeValue({ base: 'dark', scheme: 'dark', vars: { '--accent': '#123456', '--p-card-bg': 'url(x)' } });
+  expect(root.dataset).toMatchObject({ theme: 'dark', scheme: 'dark' });
+  expect(root.style.getPropertyValue('--accent')).toBe('#123456');
+  expect(root.style.getPropertyValue('--p-card-bg')).toBe('');
+  applyTheme('light');
+  expect(root.dataset).toMatchObject({ theme: 'light', scheme: 'light' });
+  expect(root.style.getPropertyValue('--accent')).toBe('');
 });
 it('falls back when stored custom themes are malformed', () => {
   localStorage.setItem('customThemes', '{');

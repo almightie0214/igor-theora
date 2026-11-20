@@ -55,13 +55,16 @@ function isThemeVariable(key: string, value: string) {
       .every(fn => colorFunctions.has(fn));
 }
 
+export function themeVariables(variables: Readonly<Record<string, string>>) {
+  return Object.fromEntries(Object.entries(variables).filter(([key, value]) => isThemeVariable(key, value)));
+}
+
 const appliedVariables = new Set<string>();
 
 function applyVariables(root: HTMLElement, variables: Record<string, string>) {
   for (const key of appliedVariables) root.style.removeProperty(key);
   appliedVariables.clear();
-  for (const [key, value] of Object.entries(variables)) {
-    if (!isThemeVariable(key, value)) continue;
+  for (const [key, value] of Object.entries(themeVariables(variables))) {
     // Individual CSSOM properties work under the strict style CSP.
     root.style.setProperty(key, value);
     appliedVariables.add(key);
@@ -69,13 +72,17 @@ function applyVariables(root: HTMLElement, variables: Record<string, string>) {
 }
 
 export function applyTheme(id: string | null) {
-  const root = document.documentElement;
   const builtIn = builtInThemes.find(theme => theme.id === id);
   const custom = builtIn ? undefined : customThemes().find(theme => theme.id === id);
   const theme = builtIn ?? custom ?? builtInThemes[0];
-  root.dataset.theme = custom?.base ?? theme.id;
+  applyThemeValue({ base: custom?.base ?? theme.id, scheme: theme.scheme, vars: custom?.vars });
+}
+
+export function applyThemeValue(theme: { base: string; scheme: Scheme; vars?: Readonly<Record<string, string>> }) {
+  const root = document.documentElement;
+  root.dataset.theme = theme.base;
   root.dataset.scheme = theme.scheme;
-  applyVariables(root, custom?.vars ?? {});
+  applyVariables(root, theme.vars ?? {});
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', window.getComputedStyle(document.body).backgroundColor);
 }
 

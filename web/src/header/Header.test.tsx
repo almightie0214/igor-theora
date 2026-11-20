@@ -184,6 +184,29 @@ it('preserves language and project menus on narrowing and returns into the folde
   expect(screen.getByRole('dialog', { name: '도구 더 보기' }).contains(project)).toBe(true);
   await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '도구 더 보기' })));
 });
+it('preserves the theme surface through folding and SSE and returns to the visible trigger', async () => {
+  const user = userEvent.setup(), f = fixture(), trigger = screen.getByRole('button', { name: /^테마$/ });
+  await user.click(trigger);
+  const card = within(screen.getByRole('dialog', { name: /^테마$/ })).getByRole('button', { name: '기본 다크' });
+  card.focus();
+  act(() => f.store.rows({ source: 'A', counts: { running: 4 } }));
+  await resize(1000); expect(document.activeElement).toBe(card);
+  await resize(1440); expect(document.activeElement).toBe(card);
+  await resize(390); expect(document.activeElement).toBe(card);
+  await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.getByRole('dialog', { name: '도구 더 보기' }).contains(trigger)).toBe(true);
+  await user.keyboard('{Escape}{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '도구 더 보기' })));
+});
+it('keeps a theme chosen from the header menu after the menu closes', async () => {
+  const user = userEvent.setup(); fixture();
+  await user.click(screen.getByRole('button', { name: /^테마$/ }));
+  await user.click(within(screen.getByRole('dialog', { name: /^테마$/ })).getByRole('button', { name: '기본 다크' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /^테마$/ })).toBeNull());
+  expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', scheme: 'dark' });
+  expect(localStorage.getItem('theme')).toBe('dark');
+  localStorage.removeItem('theme');
+});
 it('keeps registry names authoritative, fills a missing current source without mutating the registry and retains names on read failure', async () => {
   const user = userEvent.setup(), first = deferred<Response>(); let reply = first.promise;
   const f = fixture(undefined, undefined, undefined, () => reply);
@@ -211,6 +234,6 @@ it('contains keyboard traversal in folded tools and returns focus after Escape',
   const user = userEvent.setup(); window.innerWidth = 390; fixture(); const more = screen.getByRole('button', { name: '도구 더 보기' });
   await user.click(more); const dialog = screen.getByRole('dialog', { name: '도구 더 보기' });
   const done = within(dialog).getByRole('link', { name: /완료/ });
-  await user.tab(); expect(document.activeElement).toBe(done); await user.tab(); await user.tab(); await user.tab();
+  await user.tab(); expect(document.activeElement).toBe(done); await user.tab(); await user.tab(); await user.tab(); await user.tab();
   expect(document.activeElement).toBe(done); await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(more));
 });
