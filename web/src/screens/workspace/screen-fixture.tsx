@@ -8,6 +8,7 @@ import type { TaskRow } from '../detail/useTaskDetail';
 import type { Row } from '../../data';
 import { Requests } from '../../data/test-helpers';
 import { applyLanguage } from '../../app/language';
+import { ToastProvider } from '../../parts/surfaces';
 
 const styles = readFileSync('src/screens/workspace/layout.css', 'utf8');
 export const task = (id = 't', goal = 'g', project = 'A'): TaskRow => ({ id, goal, project, title: `${project} ${goal} ${id}`,
@@ -37,7 +38,7 @@ export function screenFixture() {
   });
   f.seed('A', { goals: [goals['A/g'], goals['A/h']], tasks: [...tasks['A/g'], ...tasks['A/h']], execution: { available: true, generation: 1 } });
   f.seed('B', { goals: [goals['B/g']], tasks: tasks['B/g'], execution: { available: true, generation: 1 } });
-  function mount(children: ReactNode = <WorkspaceScreen />) {
+  function mount(children: ReactNode = <ToastProvider><WorkspaceScreen /></ToastProvider>) {
     const mounted = render(<f.SummaryWrapper><style>{styles}</style>{children}</f.SummaryWrapper>);
     act(() => window.dispatchEvent(new Event('resize')));
     return mounted;
