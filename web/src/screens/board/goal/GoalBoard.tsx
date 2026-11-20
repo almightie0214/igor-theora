@@ -58,7 +58,6 @@ export function GoalBoard(context: BoardContext) {
     const task = items.flatMap(item => item.type === 'group' ? item.rows : [item]).find(row => row.id === id)?.value;
     if (task) (context.onToggle ?? context.onOpen)(task);
   };
-  const complete = context.address.search ? context.search?.result && !context.search.result.partial : context.observation?.complete;
   return <BoardFocus><div className="goal-board" onDoubleClickCapture={event => {
     const target = event.target;
     if (target instanceof Element && target.closest('tr')?.querySelector('[data-board-key]')
@@ -69,12 +68,19 @@ export function GoalBoard(context: BoardContext) {
     <DataTable {...config} label={t('Goal별')} items={items} collapsedKeys={collapsed} onCollapsedChange={changeFolds}
       selectionMode="single" selectionBehavior="replace" selectedKeys={new Set(context.selected ? [encodeURIComponent(context.selected)] : [])}
       onRowAction={activate} onSelectionChange={keys => { if (mouse.current && keys !== 'all') activate([...keys][0] ?? ''); }}
-      emptyState={complete ? <EmptyGoals filtered={Boolean(context.address.search || selected.size)}
-        clear={() => { setSelected(new Set()); navigate(boardHref(context.address, 'goals', true)); }} />
-        : <LoadingGoals />} />
+      emptyState={<EmptyGoals context={context} filtered={Boolean(context.address.search || selected.size)}
+        clear={() => { setSelected(new Set()); navigate(boardHref(context.address, 'goals', true)); }} />} />
   </div></BoardFocus>;
 }
-function EmptyGoals({ filtered, clear }: { filtered: boolean; clear: () => void }) {
+function EmptyGoals({ context, filtered, clear }: { context: BoardContext; filtered: boolean; clear: () => void }) {
+  const { address, search, observation } = context;
+  const complete = address.search ? search?.result && !search.result.partial : observation?.complete;
+  if (!complete) {
+    const pending = address.search ? search?.loading : observation?.pending;
+    if (pending) return <LoadingGoals />;
+    const readable = context.projects.some(project => (!address.project || project.id === address.project) && !project.error);
+    return <p role="status">{address.search || readable ? t('일부 자료 미확인') : t('Goal 목록 미확인')}</p>;
+  }
   return <p role="status">{filtered ? t('일치하는 Task가 없습니다.') : t('열린 Goal이 없습니다.')}
     {filtered && <Button onPress={clear}>{t('필터 지우기')}</Button>}</p>;
 }

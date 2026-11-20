@@ -35,6 +35,21 @@ describe('Goal board integration', () => {
     expect((await screen.findByText('열린 Goal이 없습니다.')).closest('table')).toBe(grid());
     expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
   });
+  it.each(['selected-failed', 'all-failed', 'partial-empty'] as const)('stops loading after project lookup finishes with %s', async kind => {
+    const projects = [{ id: 'A', name: 'Alpha', error: 'unavailable' },
+      { id: 'B', name: 'Beta', error: kind === 'partial-empty' ? '' : 'unavailable' }];
+    const path = kind === 'selected-failed' ? '/tasks?project=A&view=goals' : '/tasks?view=goals';
+    const view = fixture([], { path, projects, seed: false });
+    act(() => view.store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: {} },
+      ...kind === 'partial-empty' ? [{ project: 'B', after: 1, snapshot: { tasks: [], goals: [], finished: { rev: 'empty', goals: 0 } } }] : []] }));
+    await screen.findByText(/Alpha: unavailable/);
+    const body = within(grid());
+    await waitFor(() => expect(body.queryByRole('status', { name: '불러오는 중' })).toBeNull());
+    expect(body.getByText(kind === 'partial-empty' ? '일부 자료 미확인' : 'Goal 목록 미확인')).toBeTruthy();
+    expect(body.queryByText('열린 Goal이 없습니다.')).toBeNull();
+    expect(body.queryByText('일치하는 Task가 없습니다.')).toBeNull();
+    expect(view.calls.some(call => call.path.includes('project-board') || call.path.includes('goal-tasks'))).toBe(false);
+  });
   it('mounts the default slot with aligned heads, all open-Goal Tasks, source links, waits and priority', async () => {
     const view = setup();
     expect(await screen.findByRole('grid', { name: 'Goal별' })).toBeTruthy();

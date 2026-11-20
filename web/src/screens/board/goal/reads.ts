@@ -32,30 +32,49 @@ export type TaskDemand = { goal: BoardGoal; revision: string };
 export function useEndedTasks(demands: readonly TaskDemand[]) {
   const store = useConsoleData(), visible = useDataSelector(state => state.visible);
   const cache = useRef<Record<string, TaskRead>>({});
+  const active = useRef(new Map<string, { revision: string; controller: AbortController }>());
+  const required = useRef(new Map<string, string>());
   const [entries, setEntries] = useState(cache.current);
   const serialized = JSON.stringify(demands);
   useEffect(() => {
-    if (!visible) return;
-    const controllers: AbortController[] = [];
+    const requests = active.current;
+    return () => {
+      requests.forEach(request => request.controller.abort()); requests.clear(); required.current.clear();
+    };
+  }, [store]);
+  // Membership changes reconcile individual keys; only leaving the view cancels every request.
+  useEffect(() => {
+    const demands = visible ? JSON.parse(serialized) as TaskDemand[] : [];
+    const next = new Map(demands.map(({ goal, revision }) => [goalKey(goal), revision]));
+    active.current.forEach((request, key) => {
+      if (next.get(key) === request.revision) return;
+      request.controller.abort(); active.current.delete(key);
+    });
+    const previousDemand = required.current; required.current = next;
     const publish = (key: string, value: TaskRead) => {
       cache.current = { ...cache.current, [key]: value }; setEntries(cache.current);
     };
-    (JSON.parse(serialized) as TaskDemand[]).forEach(({ goal, revision }) => {
+    demands.forEach(({ goal, revision }) => {
       const key = goalKey(goal), previous = cache.current[key];
-      if (previous?.rows && !previous.error && previous.revision === revision && !previous.loading) return;
-      const controller = new AbortController(); controllers.push(controller);
+      if (active.current.has(key)) return;
+      if (previous?.revision === revision && !previous.loading) {
+        if (previous.rows && !previous.error || previous.error && previousDemand.get(key) === revision) return;
+      }
+      const controller = new AbortController(); active.current.set(key, { revision, controller });
       publish(key, { ...previous, revision, loading: true, error: undefined });
       void store.api.get<{ tasks: readonly BoardTask[] }>(`/api/goal-tasks/${encodeURIComponent(goal.id)}`,
         { project: goal.project, signal: controller.signal }).then(data => {
           if (controller.signal.aborted) return;
           const rows = data.tasks.map(task => ({ ...task, project: goal.project, goal: goal.id,
             goal_seq: goal.seq, goal_title: goal.title, project_name: goal.project_name }));
+          active.current.delete(key);
           publish(key, { revision, rows, loading: false, at: new Date().toISOString() });
         }, error => {
-          if (!controller.signal.aborted) publish(key, { ...previous, revision, loading: false, error: String(error.message) });
+          if (controller.signal.aborted) return;
+          active.current.delete(key);
+          publish(key, { ...previous, revision, loading: false, error: String(error.message) });
         });
     });
-    return () => controllers.forEach(controller => controller.abort());
   }, [store, serialized, visible]);
   return entries;
 }
