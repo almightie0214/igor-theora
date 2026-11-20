@@ -88,7 +88,15 @@ func (p *fileProvider) readCreditsIfChanged() map[string]bool {
 
 func windowApplies(label, model string) bool {
 	_, name, scoped := strings.Cut(label, " · ")
-	return !scoped || strings.Contains(strings.ToLower(model), strings.ToLower(name))
+	if !scoped {
+		return true
+	}
+	for _, part := range strings.Split(strings.ToLower(name), "/") {
+		if strings.Contains(strings.ToLower(model), part) {
+			return true
+		}
+	}
+	return false
 }
 
 // Caller holds the provider mutex.
@@ -147,10 +155,14 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 		return false
 	}
 	if last.IsZero() || !p.now().Before(last.Add(time.Minute)) {
-		queryCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		timeout := 15 * time.Second
+		if provider == "agy" {
+			timeout = 30 * time.Second
+		}
+		queryCtx, cancel := context.WithTimeout(ctx, timeout)
 		q, err := p.quota(queryCtx, key)
 		cancel()
-		if p.store != nil && ctx.Err() == nil {
+		if provider != "agy" && p.store != nil && ctx.Err() == nil {
 			saveQueried(ctx, p.store, key, q, err, p.now())
 		}
 		connectProjectWake(p.project, p.wake)
@@ -159,6 +171,22 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 	defer p.mu.Unlock()
 	_, skip = p.quotaSkip(provider, key, model, p.now())
 	return !skip
+}
+
+func (p *fileProvider) agyFailureResult(ctx context.Context, key, model string) (accountState, string) {
+	available := p.quotaRecheck(ctx, "agy", key, model)
+	p.mu.Lock()
+	state := p.state.Accounts[key]
+	p.mu.Unlock()
+	if state.State == "rejected" {
+		return state, key
+	}
+	if !available {
+		return accountState{State: "quota"}, key + "\x00" + model
+	}
+	// A status outage is not an account outcome or a reason to retry a turn
+	// on another account. Keep the original provider-unavailable failure.
+	return accountState{}, ""
 }
 
 func saveQueried(ctx context.Context, s *store.Store, key string, q codex.Quota, err error, at time.Time) {

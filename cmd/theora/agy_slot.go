@@ -236,29 +236,52 @@ func agyHolderConflict(state agySlotState, key string) bool {
 }
 
 func (s *agySlot) acquire(ctx context.Context, key string) (func() error, *agyObservation, error) {
+	release, observed, _, err := s.acquireSlot(ctx, key, false)
+	return release, observed, err
+}
+
+func (s *agySlot) acquireQuota(ctx context.Context, key string) (func() error, *agyObservation, agySlotState, error) {
+	return s.acquireSlot(ctx, key, true)
+}
+
+func (s *agySlot) acquireSlot(ctx context.Context, key string, idle bool) (func() error, *agyObservation, agySlotState, error) {
 	var observed *agyObservation
+	var acquired agySlotState
 	id, err := loginTempPath(s.dir)
 	if err != nil {
-		return nil, nil, errSlotIO
+		return nil, nil, acquired, errSlotIO
 	}
 	err = s.locked(ctx, func(state *agySlotState) error {
+		acquired = *state
+		if idle && len(state.Holders) != 0 {
+			return errSlotBusy
+		}
 		var err error
 		observed, err = s.settle(ctx, state)
+		acquired = *state
 		if err != nil {
 			return err
 		}
 		if state.Adding {
 			return fmt.Errorf("%w: agy 계정 추가 중", errSlotBusy)
 		}
-		selected, err := s.activate(state, key)
+		selectedKey := key
+		if idle {
+			if state.Active == "" || (key != "" && state.Active != key) {
+				return errAccountGone
+			}
+			selectedKey = ""
+		}
+		selected, err := s.activate(state, selectedKey)
 		if err != nil {
 			return err
 		}
 		state.Holders = append(state.Holders, agyHolder{os.Getpid(), id, selected})
+		acquired = *state
 		return s.save(state)
 	})
 	if err != nil {
-		return nil, observed, err
+		return nil, observed, acquired, err
 	}
 	var mu sync.Mutex
 	released := false
@@ -271,7 +294,7 @@ func (s *agySlot) acquire(ctx context.Context, key string) (func() error, *agyOb
 		err := s.release(id)
 		released = err == nil
 		return err
-	}, observed, nil
+	}, observed, acquired, nil
 }
 
 func (s *agySlot) activate(state *agySlotState, key string) (string, error) {
