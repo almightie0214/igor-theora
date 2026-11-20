@@ -31,7 +31,7 @@ function createPayload(draft: Draft, env: SendEnvironment): Payload {
 }
 export type AcceptedCallback = (reply: SendResult, request: LocalRequest) => Promise<void>;
 export class ComposeActions {
-  constructor(readonly owner: ComposeOwner, private api: ApiClient) {}
+  constructor(readonly owner: ComposeOwner, private api: ApiClient, private isCurrent: (request?: LocalRequest) => boolean) {}
   async send(target: ComposeTarget, current: () => SendEnvironment, wait: () => Promise<unknown>, accepted: AcceptedCallback, transferred: () => void = () => {}, restored: () => void = () => {}) {
     const entry = this.owner.get(target);
     if (!entry.ready || entry.busy || entry.composing || this.blocked(target, current())) return;
@@ -51,7 +51,7 @@ export class ComposeActions {
       const request: LocalRequest = { payload, target: env.target, chat: env.chat, files: draft.files, state: 'sending', reason: '', at: new Date().toISOString() };
       await this.stage(target, request); transferred();
       await this.transmit(target, request, accepted, restored);
-    } catch (error) { this.owner.patch(target, { error: reason(error) }); }
+    } catch (error) { if (this.isCurrent()) this.owner.patch(target, { error: reason(error) }); }
     finally { this.owner.patch(target, { busy: false }); }
   }
   private async stage(target: ComposeTarget, request: LocalRequest) {
@@ -60,7 +60,7 @@ export class ComposeActions {
     try { await this.owner.persist(target); }
     catch (error) {
       this.owner.updateRequest(target, request, { state: 'rejected', reason: reason(error) });
-      await this.owner.restore(target, request).catch(() => {}); throw error;
+      await this.owner.restore(target, request, () => this.isCurrent(request)).catch(() => {}); throw error;
     }
   }
   private blocked(target: ComposeTarget, env: SendEnvironment) {
@@ -70,9 +70,9 @@ export class ComposeActions {
   async retry(target: ComposeTarget, request: LocalRequest, accepted: AcceptedCallback) {
     const entry = this.owner.get(target);
     if (!entry.ready || entry.busy || request.state === 'rejected' || !entry.draft.requests.some(r => r.payload.request_id === request.payload.request_id)) return;
-    this.owner.patch(target, { busy: true, error: '' });
+    this.owner.patch(target, { busy: true, error: this.isCurrent(request) ? '' : entry.error });
     try { await this.transmit(target, request, accepted); }
-    catch (error) { this.owner.patch(target, { error: reason(error) }); }
+    catch (error) { if (this.isCurrent(request)) this.owner.patch(target, { error: reason(error) }); }
     finally { this.owner.patch(target, { busy: false }); }
   }
   private async transmit(target: ComposeTarget, request: LocalRequest, accepted: AcceptedCallback, restored: () => void = () => {}) {
@@ -84,21 +84,22 @@ export class ComposeActions {
       if (!this.owner.get(target).draft.requests.some(item => item.payload.request_id === request.payload.request_id)) return;
       const state = uncertain(error) ? 'uncertain' : 'rejected';
       this.owner.updateRequest(target, request, { state, reason: reason(error) });
-      this.owner.patch(target, { error: state === 'uncertain' ? t('전송 결과 미확인 · 같은 요청을 재전송하세요') : reason(error) });
+      if (this.isCurrent(request)) this.owner.patch(target, { error: state === 'uncertain' ? t('전송 결과 미확인 · 같은 요청을 재전송하세요') : reason(error) });
       await this.owner.persist(target);
-      if (state === 'rejected' && await this.owner.restore(target, request)) restored();
+      if (state === 'rejected' && await this.owner.restore(target, request, () => this.isCurrent(request))) restored();
       return;
     }
     const input = (reply as SendResult & { input?: Turn }).input;
     this.owner.patch(target, { accepted: input ?? { id: reply.turn, text: request.payload.text, delivery: request.payload.mode === 'queue' ? 'queued' : 'ready' } });
+    const roomKey = composeKey(request.target, reply.chat), destination = request.chat ? target : roomKey;
     try {
       this.owner.updateRequest(target, request);
       try { await this.owner.persist(target); }
-      finally { if (!request.chat) await this.owner.adopt(target, composeKey(request.target, reply.chat)); }
-    } catch (error) { this.acceptedError(target, error); }
+      finally { if (!request.chat) await this.owner.adopt(target, roomKey, () => this.isCurrent(request)); }
+    } catch (error) { this.acceptedError(destination, error); }
     // Server acceptance remains true even when local cleanup fails.
     try { await accepted(reply, request); }
-    catch (error) { this.acceptedError(target, error); }
+    catch (error) { this.acceptedError(destination, error); }
   }
   private acceptedError(target: ComposeTarget, error: unknown) {
     this.owner.patch(target, { error: `${t('메시지는 수용됨 · 저장 상태를 다시 불러오세요')} · ${reason(error)}` });

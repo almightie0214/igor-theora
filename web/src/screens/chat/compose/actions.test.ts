@@ -15,7 +15,7 @@ async function fixture(transport: (body: Record<string, unknown>) => Promise<Res
   const calls: Record<string, unknown>[] = [], paths: string[] = [];
   const api = new ApiClient(async (path, init) => { const body = JSON.parse(String(init.body)); calls.push(body); paths.push(path); return transport(body); });
   const key = composeKey(env.target, env.chat); await owner.load(key);
-  const actions = new ComposeActions(owner, api), accepted: number[] = [];
+  const actions = new ComposeActions(owner, api, () => true), accepted: number[] = [];
   const done = async (result: { chat: number }) => { accepted.push(result.chat); };
   const send = () => actions.send(key, () => env, async () => {}, done);
   return { storage, owner, env, calls, paths, key, actions, accepted, done, send };
@@ -46,7 +46,7 @@ it('freezes request, model, mode and target across duplicate send, uncertainty a
   const restored = new ComposeOwner(f.storage); await restored.load(f.key);
   const request = restored.get(f.key).draft.requests[0]; expect(request.state).toBe('uncertain');
   const retryApi = new ApiClient(async (path, init) => { f.paths.push(path); f.calls.push(JSON.parse(String(init.body))); return Response.json({ chat: 7, turn: 30 }); });
-  await new ComposeActions(restored, retryApi).retry(f.key, request, f.done);
+  await new ComposeActions(restored, retryApi, () => true).retry(f.key, request, f.done);
   expect(f.calls[1]).toEqual(f.calls[0]); expect(f.paths).toEqual(['/design/send?project=B', '/design/send?project=B']);
   expect(f.calls[1]).toMatchObject({ chat: 7, text: '  original\n', mode: 'send', model: { provider: 'codex', model: 'chosen' }, attachments: [{ name: 'note.md', data: file.data }] });
   expect(restored.get(f.key).draft.text).toBe('new draft'); expect(restored.get(f.key).draft.requests).toHaveLength(0);
@@ -95,7 +95,7 @@ it('keeps new-key writes durable while an accepted-room handover is saving, with
     }
   }
   const storage = new HeldStorage(), owner = new ComposeOwner(storage);
-  const actions = new ComposeActions(owner, new ApiClient(async () => Response.json({ chat: 10, turn: 1 })));
+  const actions = new ComposeActions(owner, new ApiClient(async () => Response.json({ chat: 10, turn: 1 })), () => true);
   const env: SendEnvironment = { target: { kind: 'new', project: 'B' }, turns: [], stopping: false, model: null, dirtyModel: false };
   await owner.load('new'); const slot = owner.slot('new'); owner.change(slot, { text: 'first' });
   const sending = actions.send(slot, () => env, async () => {}, async () => {}, () => { owner.change(slot, { text: 'carried' }); });

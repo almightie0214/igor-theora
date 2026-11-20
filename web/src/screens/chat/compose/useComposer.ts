@@ -3,12 +3,21 @@ import { useAddress, useNavigate } from '../../../app/navigation';
 import { t } from '../../../app/language';
 import { useApi, useConsoleData } from '../../../data';
 import { href } from '../../workspace/navigation';
+import { targetKey } from '../../workspace/types';
 import { useChatSession } from '../session';
 import type { SendResult } from '../session';
 import { useComposeModel, sendEnvironment } from './model';
 import { ComposeActions, composeKey } from './actions';
 import { ComposeOwnerContext } from './owner';
 import type { LocalRequest } from './storage';
+
+const visitKey = (target: LocalRequest['target']) => target.kind === 'new' ? JSON.stringify([target.project, 'new']) : targetKey(target);
+class ComposerVisit {
+  private active = false;
+  constructor(readonly identity: string) {}
+  isCurrent = (request?: LocalRequest) => this.active && (!request || visitKey(request.target) === this.identity);
+  enter() { this.active = true; return () => { this.active = false; }; }
+}
 
 function useComposeOwner() {
   const owner = useContext(ComposeOwnerContext);
@@ -18,10 +27,12 @@ function useComposeOwner() {
 export function useComposer() {
   const session = useChatSession(), api = useApi(), store = useConsoleData(), owner = useComposeOwner();
   const navigate = useNavigate(), address = useAddress();
-  const actions = useMemo(() => new ComposeActions(owner, api), [owner, api]);
   const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
   const goal = session.detail?.chat.goal ?? (target.kind === 'goal' ? target.goal : undefined);
-  const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat), activeKey = useRef(key);
+  const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat);
+  const identity = visitKey(target), visit = useMemo(() => new ComposerVisit(identity), [identity]);
+  const isCurrent = visit.isCurrent;
+  const actions = useMemo(() => new ComposeActions(owner, api, isCurrent), [owner, api, isCurrent]);
   const read = () => owner.get(key), entry = useSyncExternalStore(owner.subscribe, read, read);
   const selection = useComposeModel(session, !!entry.draft.edit, owner, key);
   const environment = sendEnvironment(session, selection);
@@ -30,13 +41,13 @@ export function useComposer() {
   if (entry.accepted && !environment.turns.some(turn => turn.id === entry.accepted?.id)) environment.turns = [...environment.turns, entry.accepted];
   environment.stopping ||= environment.turns.some(turn => turn.id === entry.stopTarget && !turn.answer && !turn.error && turn.delivery !== 'done');
   const latest = useRef(environment);
-  useLayoutEffect(() => { activeKey.current = key; return () => { activeKey.current = ''; }; }, [key]);
+  useLayoutEffect(() => visit.enter(), [visit]);
   useLayoutEffect(() => { latest.current = environment; });
   useEffect(() => {
     void owner.load(key).then(async () => {
-      if (goal && chat) await owner.adopt(composeKey({ kind: 'chat', project: target.project, chat }, chat), key);
+      if (goal && chat) await owner.adopt(composeKey({ kind: 'chat', project: target.project, chat }, chat), key, isCurrent);
     }).catch(error => owner.patch(key, { error: String(error) }));
-  }, [owner, key, goal, chat, target.project]);
+  }, [owner, key, goal, chat, target.project, isCurrent]);
   const requestIDs = JSON.stringify((session.detail?.turns ?? []).map(turn => (turn as { request_id?: string }).request_id));
   useEffect(() => {
     if (!entry.ready) return;
@@ -46,12 +57,12 @@ export function useComposer() {
   const refresh = () => { store.tables({ project: target.project, tables: ['design_chats', 'design_turns'] }); };
   const accepted = async (reply: SendResult, request: LocalRequest) => {
     refresh();
-    if (activeKey.current === key) navigate(href({ kind: 'chat', project: request.target.project, chat: reply.chat }, address.project));
+    if (isCurrent(request)) navigate(href({ kind: 'chat', project: request.target.project, chat: reply.chat }, address.project));
   };
-  const current = () => activeKey.current === key ? latest.current : environment;
+  const current = () => isCurrent() ? latest.current : environment;
   const wait = async () => {
     await selection.model.waitForWrites();
-    if (activeKey.current !== key) throw new Error(t('요청 취소'));
+    if (!isCurrent()) throw new Error(t('요청 취소'));
   };
   const addFiles = (files: File[]) => {
     const slot = owner.slot(key);
@@ -60,7 +71,7 @@ export function useComposer() {
       commit: next => { owner.change(slot, { files: next }); }, onError: error => owner.patch(slot, { error: error.message }) });
   };
   return { session, api, target, chat, key, owner, entry, actions, environment, current, ...selection, accepted, addFiles, refresh,
-    isCurrent: () => activeKey.current === key,
+    isCurrent,
     send: (transferred?: () => void, restored?: () => void) => actions.send(owner.slot(key), current, wait, accepted, transferred, restored) };
 }
 export type Composer = ReturnType<typeof useComposer>;

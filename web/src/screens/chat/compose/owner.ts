@@ -92,24 +92,32 @@ export class ComposeOwner {
     const same = (item: LocalRequest) => item.payload.request_id === request.payload.request_id;
     this.change(target, { requests: patch ? requests.map(item => same(item) ? { ...item, ...patch } : item) : requests.filter(item => !same(item)) });
   }
-  async restore(target: ComposeTarget, request: LocalRequest) {
+  async restore(target: ComposeTarget, request: LocalRequest, isCurrent = () => true) {
     await this.files.whenIdle();
     const entry = this.get(target), draft = entry.draft;
-    if (!entry.ready) return false;
+    if (!entry.ready || !isCurrent()) return false;
     if (entry.composing || draft.edit || draft.text || draft.files.length) {
       this.patch(target, { error: t('작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 되돌리세요') }); return false;
     }
     this.change(target, { text: request.payload.text, files: request.files, requests: draft.requests.filter(r => r.payload.request_id !== request.payload.request_id) });
     await this.persist(target); return true;
   }
-  async adopt(fromTarget: ComposeTarget, next: string) {
+  async adopt(fromTarget: ComposeTarget, next: string, canCarry = () => true) {
     const slot = typeof fromTarget === 'string' ? this.slots.get(fromTarget) : fromTarget;
     const key = this.keyOf(fromTarget);
     if (key === next) return;
     await this.load(key); await this.load(next);
     const from = slot ? slot.key : key;
-    if (from === next || !this.get(from).ready || !this.get(next).ready || hasDraftState(this.get(next))) return;
-    const original = this.get(from);
+    if (from === next || !this.get(from).ready) return;
+    const original = this.get(from), destination = this.get(next);
+    if (!canCarry() || !destination.ready || hasDraftState(destination)) {
+      // A completed request does not own a later visit's shared draft, files or model jobs.
+      // Leave its slot in place so pending attachment/model callbacks still reach that draft.
+      this.patch(next, { accepted: destination.accepted ?? original.accepted });
+      this.patch(from, { accepted: undefined });
+      if (!destination.ready) throw new Error(destination.error || t('불러오는 중…'));
+      return;
+    }
     if (slot && this.slots.get(from) === slot) { slot.key = next; this.slots.delete(from); this.slots.set(next, slot); }
     this.loads.delete(from); this.entries.set(from, freshEntry(true));
     this.patch(next, { ...original, ready: true });

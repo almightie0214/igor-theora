@@ -48,7 +48,7 @@ export function ComposerTranscript(props: ChatTranscriptProps) {
     const slot = c.owner.slot(c.key), stored = c.owner.get(slot).draft.requests.find(r => r.payload.request_id === request.payload.request_id);
     if (!stored || c.owner.get(slot).busy) return;
     void (stored.state === 'uncertain' ? c.actions.retry(slot, stored, c.accepted)
-      : c.owner.restore(slot, stored).then(restored => { if (restored && c.isCurrent()) focusComposer(); }))
+      : c.owner.restore(slot, stored, c.isCurrent).then(restored => { if (restored && c.isCurrent()) focusComposer(); }))
       .catch(error => c.owner.patch(slot, { error: String(error) }));
   };
   const options: TranscriptOptions = { localRequests, activeLocalKey: c.key, onLocalAction: localAction,
