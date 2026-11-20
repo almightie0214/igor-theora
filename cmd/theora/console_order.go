@@ -83,7 +83,7 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if !loginProviderName(input.Provider) || input.Account == "" {
+	if !c.accountProvider(input.Provider) || input.Account == "" {
 		return nil, 400, errors.New("provider and account are required")
 	}
 	if _, _, ok := accountNumberFromKey(input.Provider, input.Account); !ok {
@@ -94,7 +94,15 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	if c.login {
 		return nil, 409, errors.New(lang.Text(language, "로그인이 진행 중이다"))
 	}
-	err := logoutAccount(c.home, input.Provider, input.Account)
+	var err error
+	if input.Provider == "agy" {
+		if err = c.agy.disconnect(c.ctx, input.Account); err != nil {
+			return nil, 409, localizeAgyError(language, err)
+		}
+		err = removeAccountOrder(secretsDir(), input.Provider, input.Account)
+	} else {
+		err = logoutAccount(c.home, input.Provider, input.Account)
+	}
 	if errors.Is(err, errPortalBusy) {
 		return nil, 409, err
 	}
@@ -109,6 +117,10 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	return consoleRow{}, 200, nil
 }
 
+func (c *consoleControl) accountProvider(provider string) bool {
+	return loginProviderName(provider) || provider == "agy" && c.agy != nil
+}
+
 func (c *consoleControl) order(data []byte, target consoleTarget) (consoleRow, int, error) {
 	return c.orderWith(data, target, writeOrderDoc)
 }
@@ -121,11 +133,14 @@ func (c *consoleControl) orderWith(data []byte, target consoleTarget, write func
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if !loginProviderName(input.Provider) || input.Accounts == nil {
+	if !c.accountProvider(input.Provider) || input.Accounts == nil {
 		return nil, 400, errors.New("provider and accounts are required")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.login {
+		return nil, 409, errors.New(lang.Text(lang.Current(), "로그인이 진행 중이다"))
+	}
 	dir := secretsDir()
 	keys := accountFiles(dir, input.Provider)
 	if !accountPermutation(keys, input.Accounts) {
