@@ -71,6 +71,44 @@ it('shows head failure without a retry loop and retries on re-expansion, preserv
   expect(screen.queryByRole('link', { name: 'Closed goal' })).toBeNull();
   expect(screen.queryByRole('button', { name: /^끝난 Goal/ })).toBeNull();
 });
+it.each(['pending', 'failed', 'succeeded'] as const)('keeps %s project heads independent of a sibling finished band', async state => {
+  const requests = new Requests(), view = fixture([], { path: '/tasks?view=goals', fetch: requests.fetch });
+  act(() => {
+    view.store.rows({ source: 'A', finished: { rev: 'A-one', goals: 1, total: 2, done: 2 } });
+    view.store.rows({ source: 'B', finished: { rev: 'B-one', goals: 1, total: 2, done: 1 } });
+  });
+  await userEvent.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  const bands = within(table()).getAllByRole('button', { name: /^끝난 Goal/ });
+  await userEvent.click(bands[0]); await waitFor(() => expect(requests.calls).toHaveLength(1));
+  expect(requests.calls[0].path).toBe('/api/project-board?finished=1&project=A');
+  if (state === 'failed') await reply(requests, 0, { error: 'Alpha heads failed' }, 500);
+  if (state === 'succeeded') await reply(requests, 0, { goals: [finished[0]] });
+  await userEvent.click(bands[1]); await waitFor(() => expect(requests.calls).toHaveLength(2));
+  expect(requests.calls[1].path).toBe('/api/project-board?finished=1&project=B');
+  await userEvent.click(bands[1]); expect(requests.calls).toHaveLength(2);
+  expect(requests.calls[0].init.signal?.aborted).toBe(false); expect(requests.calls[1].init.signal?.aborted).toBe(false);
+  await userEvent.click(bands[1]); expect(requests.calls).toHaveLength(2);
+  if (state === 'pending') await reply(requests, 0, { goals: [finished[0]] });
+  await reply(requests, 1, { error: 'Beta heads failed' }, 500);
+  await userEvent.click(bands[1]); expect(requests.calls).toHaveLength(2);
+  await userEvent.click(bands[1]); await waitFor(() => expect(requests.calls).toHaveLength(3));
+  expect(requests.calls[2].path).toBe('/api/project-board?finished=1&project=B');
+  await reply(requests, 2, { error: 'Beta still failed' }, 500);
+  if (state === 'failed') {
+    expect(screen.getByText(/Alpha heads failed/)).toBeTruthy();
+    await userEvent.click(bands[0]); expect(requests.calls).toHaveLength(3);
+    await userEvent.click(bands[0]); await waitFor(() => expect(requests.calls).toHaveLength(4));
+    expect(requests.calls[3].path).toBe('/api/project-board?finished=1&project=A');
+    await reply(requests, 3, { error: 'Alpha still failed' }, 500);
+  }
+  const count = requests.calls.length;
+  act(() => view.store.rows({ source: 'A', finished: { rev: 'A-two', goals: 1, total: 2, done: 2 } }));
+  await waitFor(() => expect(requests.calls).toHaveLength(count + 1));
+  expect(requests.calls[count].path).toBe('/api/project-board?finished=1&project=A');
+  await reply(requests, count, { goals: [finished[0]] });
+  await userEvent.click(bands[0]); await userEvent.click(bands[0]); expect(requests.calls).toHaveLength(count + 1);
+  expect(screen.getByText(/Beta still failed/)).toBeTruthy();
+});
 it('retries missing Goal tasks after refolding and rejects late results after the Goal is collapsed', async () => {
   const { requests } = setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
   await toggleGoal('AL-2'); await waitFor(() => expect(requests.calls).toHaveLength(2));

@@ -4,17 +4,26 @@ import type { FinishedHeads } from '../../../data/finished';
 import type { BoardGoal, BoardTask } from '../model';
 import { goalKey } from '../model';
 
-export function useHeads(demands: readonly { project: string; rev: string; open: boolean; read: boolean }[]) {
+type HeadDemand = { project: string; rev: string; open: boolean; read: boolean };
+export function useHeads(demands: readonly HeadDemand[]) {
   const store = useConsoleData(), visible = useDataSelector(state => state.visible);
+  const observed = useMemo(() => new Map<string, HeadDemand>(), [store]);
   const serialized = JSON.stringify(demands);
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
     const wanted = JSON.parse(serialized) as typeof demands;
-    wanted.filter(item => item.read && (!store.finished.get(item.project).error || item.open))
-      .forEach(({ project }) => { void store.finished.load(project, false, controller.signal); });
+    const before = new Map(observed); observed.clear();
+    wanted.forEach(item => {
+      const previous = before.get(item.project); observed.set(item.project, item);
+      if (!item.read) return;
+      // An already-open sibling is not a new demand or an explicit retry.
+      const changed = !previous || previous.rev !== item.rev || !previous.read || item.open && !previous.open;
+      if (!changed && store.finished.get(item.project).error) return;
+      void store.finished.load(item.project, false, controller.signal);
+    });
     return () => controller.abort();
-  }, [store, serialized, visible]);
+  }, [store, serialized, visible, observed]);
   const read = useMemo(() => {
     const wanted = JSON.parse(serialized) as typeof demands;
     let previous: Readonly<Record<string, FinishedHeads>> = {};
