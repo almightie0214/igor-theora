@@ -185,11 +185,15 @@ func requestHasReasoning(items []codex.Item, provider string) bool {
 
 func reasoningOwner(raw json.RawMessage) string {
 	var item struct {
-		Type string          `json:"type"`
-		ID   json.RawMessage `json:"id"`
+		Type            string          `json:"type"`
+		ID              json.RawMessage `json:"id"`
+		GeminiSignature string          `json:"gemini_signature"`
 	}
 	if json.Unmarshal(raw, &item) != nil {
 		return ""
+	}
+	if item.GeminiSignature != "" {
+		return "vertex"
 	}
 	switch item.Type {
 	case "thinking", "redacted_thinking":

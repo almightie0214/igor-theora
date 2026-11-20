@@ -212,6 +212,14 @@ func checkKeyCreditError(t *testing.T, err error, status int, outcome, key strin
 	}
 }
 
+func serviceOK(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "GET" {
+		fmt.Fprint(w, `{"publisherModels":[]}`)
+		return
+	}
+	fmt.Fprint(w, "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n")
+}
+
 type quotaTransport func(*http.Request) (*http.Response, error)
 
 func (f quotaTransport) RoundTrip(req *http.Request) (*http.Response, error) {

@@ -174,14 +174,6 @@ func serviceOperation(t *testing.T, c *Client, query bool) error {
 	return err
 }
 
-func serviceOK(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "GET" {
-		fmt.Fprint(w, `{"publisherModels":[]}`)
-		return
-	}
-	fmt.Fprint(w, "event: response.completed\ndata: {\"response\":{}}\n\n")
-}
-
 func checkServiceCache(t *testing.T, raw json.RawMessage, key *rsa.PrivateKey) {
 	a := serviceAuth(t, raw)
 	original, _ := os.ReadFile(a.path)
