@@ -6,7 +6,7 @@ description: 직접 요청 provider의 자격과 계정, Vertex AI 서비스 계
 
 Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하고 필요한 로그인·refresh도 직접 한다. 이 provider는 `codex`, `claude`, `xai`, `coral`, `hive`, `tokenharbor`, `vertex`이다(`core/codex/provider.go`의 `Providers`). 로그인이 되는 것은 codex·claude·xai이고, 나머지는 키 전용이다. Vertex AI는 일반 API 키 대신 서비스 계정 JSON을 쓴다.
 
-여기에 더해 사용자가 터미널에서 로그인한 공식 바이너리를 turn마다 띄우는 CLI provider `agy`·`claudecode`가 역할 provider 목록(`core/config/context.go`의 `Providers`, `CLIProviders`)에 있다. 자격 파일·로그인·refresh가 없으므로 이 페이지의 자격·로그인·인증 대기 규칙은 CLI에 적용되지 않으며, 계정 상태·사슬 전환·전역 backoff만 같은 코드를 쓴다 → [[구독-CLI-provider]].
+여기에 더해 사용자가 터미널에서 로그인한 공식 바이너리를 turn마다 띄우는 CLI provider `agy`·`claudecode`가 역할 provider 목록(`core/config/context.go`의 `Providers`, `CLIProviders`)에 있다. CLI의 로그인·refresh는 공식 바이너리가 맡는다. Windows agy는 별도로 자격 증명 칸을 계정별로 보관·교대하고 명시적 거절과 quota를 계정에 반영한다 → [[agy-계정과-사용량]], [[구독-CLI-provider]].
 
 ## 코드 위치
 
@@ -65,7 +65,7 @@ Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하
 - `rejected`는 거부를 낸 자격 판(API 키·서비스 계정 원본·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - provider 장애와 소진은 Task의 결함이 아니다. 전역 backoff이며 attempt를 쓰지 않는다([[Task-생명주기]]).
 - 오류로 끝난 마지막 대상의 실패 응답 usage도 버리지 않는다. `fileProvider.Complete`의 `triedError`가 실패 응답을 `Tried`에 넣고 `sendAccount`가 실패 응답에도 Provider·Model·Account를 채워 `usage` 표 `tried` 행이 한 번 생긴다(HTTP·CLI 공통).
-- CLI provider의 모델 미지원은 계정이 하나라서 위 계정 단위 1시간 쉼 대신 (provider·모델·강도) 단위 쉼(`accounts.state`의 `cli_cooldowns`)으로 기록된다 → [[구독-CLI-provider#사슬·계정·설정에 잇기]].
+- CLI provider의 모델 미지원은 위 계정 단위 1시간 쉼 대신 (provider·모델·강도) 단위 쉼(`accounts.state`의 `cli_cooldowns`)으로 기록된다 → [[구독-CLI-provider#사슬·계정·설정에 잇기]].
 
 ## 모든 대상이 막혔을 때의 오류
 

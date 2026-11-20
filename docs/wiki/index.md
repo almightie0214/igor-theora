@@ -38,7 +38,8 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[브라우저-도구]] — 구현자·검토자·advisor·cause의 `browser`: run마다 격리된 headless 브라우저(CDP 직접), IP 검사 프록시와 serve 포트 허용, 명령·정적 serve, 스크린샷 `look` 증거, 검토자 serve 뒤 worktree 검사·복원.
 - [[역할-계약]] — 역할과 종료 tool(retro 한 역할의 `curate`·`retro` 두 단계 포함), 공통 하네스 계약·프로젝트 규칙·역할 계약·Theora 전용 규칙의 조립 순서와 출처, 모델 선택.
 - [[Provider와-계정]] — 직접 요청 provider 7종, Vertex AI 서비스 계정과 Gemini 프로토콜, 계정 순서, 재시도·오류 분류와 인증 대기.
-- [[구독-CLI-provider]] — `agy`·`claudecode`: 공식 바이너리를 turn마다 띄우는 `codex.CLIClient`, 세션 표, 끝 답 JSON → Theora 도구 호출, 실패 분류, 환경 걸러내기, 사슬·계정·콘솔 연결.
+- [[구독-CLI-provider]] — `agy`·`claudecode`의 turn, 세션과 도구 호출, 실패 분류 및 사슬 연결.
+- [[agy-계정과-사용량]] — Windows 로그인 칸 정산·계정 교대의 한계, 사용량 신원 검증과 콘솔 추가 흐름.
 - [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더 기본값과 읽기 전용 역할의 `run-<id>-cli` worktree, 측정이 아닌 응답(`Agent`), 진행 기록, 설계자 노출 상태, CLI 사슬의 lane 제외.
 - [[설정]] — 홈·프로젝트 설정 파일, 구조와 기본값, 저장·적용 시점.
 - [[홈-비밀-디렉터리]] — 홈 `secrets/`와 `config/`의 파일 구분, `config.SecretsDir()` 한 곳의 경로 계산, 옛 경로 호환 분기가 없는 이유, 기존 파일 이전의 몫.
