@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
-import { ToastProvider } from '../../../parts/surfaces';
 import { deferred } from '../../chat-files/test-helpers';
 import { readFixture, ready } from '../../workspace/test-harness';
 import { ChatPane } from '../ChatPane';
@@ -426,11 +425,11 @@ it('integrates with ChatPane and DecisionCard, keeping card DOM across redraws a
     }],
   });
   const renderPane = (detail: TranscriptDetail) => (
-    <ToastProvider>
+    <>
       <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
         detail={ready(detail) as ChatRead} active attention={false}
         compose={<textarea aria-label="대화 입력" defaultValue="작성 중" />} />
-    </ToastProvider>
+    </>
   );
 
   const view = render(renderPane(makeDetail('저장 답', 70)), { wrapper: f.Wrapper });

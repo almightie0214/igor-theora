@@ -56,10 +56,10 @@ func processChild(args []string) error {
 		fmt.Print("selector failed\n")
 		fmt.Fprint(os.Stderr, "selector stderr\n")
 		os.Exit(7)
-	case "tree", "open-tree", "hold-tree", "pipe-tree", "hold-pipe":
-		return treeChild(args[0], args[1])
-	case "connected", "pipe-connected":
-		return connectedChild(args[0], args[1])
+	case "tree", "open-tree", "hold-tree", "pipe-tree", "hold-pipe", "spawning-tree":
+		return treeChild(args[0], args[1], args[2:]...)
+	case "connected", "pipe-connected", "spawning-connected":
+		return connectedChild(args[0], args[1], args[2:]...)
 	case "delay":
 		return delayChild(args[1])
 	case "idle", "environment":
@@ -116,12 +116,15 @@ func killChild() error {
 	return process.Kill()
 }
 
-func treeChild(mode, address string) error {
+func treeChild(mode, address string, resources ...string) error {
 	child := "connected"
 	if mode == "pipe-tree" || mode == "hold-pipe" {
 		child = "pipe-connected"
 	}
-	argv := childArgs(child, address)
+	if mode == "spawning-tree" {
+		child = "spawning-connected"
+	}
+	argv := childArgs(child, append([]string{address}, resources...)...)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if mode == "tree" {
@@ -160,12 +163,23 @@ func pipeChild() error {
 	}
 }
 
-func connectedChild(mode, address string) error {
+func connectedChild(mode, address string, resources ...string) error {
+	if len(resources) != 0 {
+		held, err := os.OpenFile(resources[0], os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return err
+		}
+		defer held.Close()
+	}
+	// Connecting acknowledges that the descendant already owns its resource.
 	conn, err := net.Dial("tcp", address)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
+	if mode == "spawning-connected" {
+		return spawningChild(address, resources[0])
+	}
 	if mode == "pipe-connected" {
 		var value string
 		if _, err := fmt.Fscan(os.Stdin, &value); err != nil {
@@ -177,6 +191,17 @@ func connectedChild(mode, address string) error {
 	}
 	_, err = io.Copy(io.Discard, conn)
 	return err
+}
+
+func spawningChild(address, resource string) error {
+	for index := 0; ; index++ {
+		argv := childArgs("connected", address, resource+"."+strconv.Itoa(index))
+		cmd := exec.Command(argv[0], argv[1:]...)
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go cmd.Wait()
+	}
 }
 
 func markChild(args []string) error {
@@ -416,10 +441,12 @@ func TestGateProcess(t *testing.T) {
 	t.Run("desktop", checkDesktopStop)
 	t.Run("background output", checkBackgroundOutput)
 	t.Run("pipe output", checkPipeOutput)
-	for _, mode := range []string{"stop", "cancel", "early"} {
+	for _, mode := range []string{"stop", "cancel", "early", "overlap"} {
 		t.Run("background "+mode, func(t *testing.T) { checkBackgroundTree(t, mode) })
 		t.Run("pipe "+mode, func(t *testing.T) { checkPipeTree(t, mode) })
 	}
+	t.Run("background spawning", func(t *testing.T) { checkBackgroundTree(t, "spawning") })
+	t.Run("start cancel", checkStartCancel)
 	t.Run("pipe invalid", checkPipeInvalid)
 	t.Run("background invalid", func(t *testing.T) {
 		for _, argv := range [][]string{nil, {""}, {filepath.Join(t.TempDir(), "absent")}} {
@@ -442,133 +469,46 @@ func TestGateProcess(t *testing.T) {
 	})
 }
 
-func checkPipeOutput(t *testing.T) {
-	t.Setenv("PIPE_VALUE", "parent")
-	t.Setenv("SECRET", "host-secret")
-	t.Setenv("PARENT_ONLY", "not-supplied")
-	for _, tc := range []struct {
-		name   string
-		env    []string
-		value  string
-		secret string
-	}{
-		{"supplied", []string{"PIPE_VALUE=configured", "SECRET=selected"}, "configured", "selected"},
-		{"empty", nil, "", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "input"), []byte("cwd"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			ctx, cancel := processContext(t)
-			defer cancel()
-			var stderr bytes.Buffer
-			b, stdin, stdout, err := StartPipe(ctx, dir, childArgs("pipe"), tc.env, &stderr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer b.Stop()
-			defer stdin.Close()
-			defer stdout.Close()
-			for _, message := range []string{"first", "second"} {
-				checkPipeRoundTrip(t, stdin, stdout, message, "cwd|"+tc.value+"|"+tc.secret+"||"+message)
-			}
-			if err := stdin.Close(); err != nil {
-				t.Fatal(err)
-			}
-			select {
-			case <-b.Done():
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-			if stderr.String() != "stderr" {
-				t.Fatalf("stderr = %q", stderr.String())
-			}
-			if err := b.Stop(); err != nil {
-				t.Fatal(err)
-			}
-		})
+func stopBackground(b *Background, cancel context.CancelFunc, overlap bool) error {
+	if !overlap {
+		return b.Stop()
 	}
-}
-
-func checkPipeRoundTrip(t *testing.T, stdin io.Writer, stdout io.Reader, message, want string) {
-	t.Helper()
-	if _, err := fmt.Fprintln(stdin, message); err != nil {
-		t.Fatal(err)
-	}
-	var got string
-	if _, err := fmt.Fscan(stdout, &got); err != nil || got != want {
-		t.Fatalf("pipe response = %q, err = %v, want %q", got, err, want)
-	}
-}
-
-func checkPipeInvalid(t *testing.T) {
-	for _, argv := range [][]string{nil, {""}, {filepath.Join(t.TempDir(), "absent")}} {
-		b, stdin, stdout, err := StartPipe(context.Background(), t.TempDir(), argv, nil, nil)
-		if err == nil || b != nil || stdin != nil || stdout != nil {
-			t.Fatalf("StartPipe(%q) = %v, %v, %v, %v", argv, b, stdin, stdout, err)
-		}
-	}
-	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- b.Stop() }()
 	cancel()
-	b, stdin, stdout, err := StartPipe(ctx, t.TempDir(), childArgs("pipe"), nil, nil)
-	if !errors.Is(err, context.Canceled) || b != nil || stdin != nil || stdout != nil {
-		t.Fatalf("canceled StartPipe = %v, %v, %v, %v", b, stdin, stdout, err)
-	}
+	return <-done
 }
 
-func checkPipeTree(t *testing.T, mode string) {
+func checkStartCancel(t *testing.T) {
 	ctx, cancel := processContext(t)
 	defer cancel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	type reply struct {
+		process *Background
+		err     error
 	}
-	defer listener.Close()
-	end := context.AfterFunc(ctx, func() { listener.Close() })
-	defer end()
-	child := "hold-pipe"
-	if mode == "early" {
-		child = "pipe-tree"
+	done := make(chan reply, 1)
+	dir := t.TempDir()
+	go func() {
+		process, err := Start(ctx, dir, childArgs("delay", "1m"), nil, nil)
+		done <- reply{process, err}
+	}()
+	cancel()
+	result := <-done
+	if result.err != nil && !errors.Is(result.err, context.Canceled) {
+		t.Fatal(result.err)
 	}
-	b, stdin, stdout, err := StartPipe(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), os.Environ(), nil)
-	if err != nil {
-		t.Fatal(err)
+	if result.err == nil && result.process == nil {
+		t.Fatal("Start accepted cancellation without returning its process owner")
 	}
-	defer b.Stop()
-	defer stdin.Close()
-	defer stdout.Close()
-	conn, err := listener.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if deadline, ok := contractDeadline(t); ok {
-		if err := conn.SetReadDeadline(deadline); err != nil {
+	if result.process != nil {
+		if err := result.process.Stop(); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if mode == "early" {
 		select {
-		case <-b.Done():
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
+		case <-result.process.Done():
+		default:
+			t.Fatal("Stop returned before canceled launcher was collected")
 		}
-	}
-	checkPipeRoundTrip(t, stdin, stdout, "grandchild", "grandchild")
-	if mode == "cancel" {
-		cancel()
-		<-b.Done()
-	}
-	if err := b.Stop(); err != nil {
-		t.Fatalf("Stop = %v", err)
-	}
-	checkDisconnected(t, conn)
-	if data, err := io.ReadAll(stdout); err != nil || strings.TrimSpace(string(data)) != "" {
-		t.Fatalf("stdout after Stop = %q, %v", data, err)
-	}
-	if err := b.Stop(); err != nil {
-		t.Fatalf("second Stop = %v", err)
 	}
 }
 
@@ -613,7 +553,11 @@ func checkBackgroundTree(t *testing.T, mode string) {
 	if mode == "early" {
 		child = "open-tree"
 	}
-	b, err := Start(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), nil, nil)
+	if mode == "spawning" {
+		child = "spawning-tree"
+	}
+	resource := filepath.Join(t.TempDir(), "descendant-held")
+	b, err := Start(ctx, t.TempDir(), childArgs(child, listener.Addr().String(), resource), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,20 +572,21 @@ func checkBackgroundTree(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 	}
+	if mode == "spawning" {
+		// Each connection acknowledges another live descendant holding its own file.
+		for range 12 {
+			born, err := listener.Accept()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer born.Close()
+		}
+	}
 	if mode == "cancel" {
 		cancel()
 	}
-	if mode != "stop" {
-		select {
-		case <-b.Done():
-		case <-ctx.Done():
-			if mode != "cancel" {
-				t.Fatal(ctx.Err())
-			}
-			<-b.Done()
-		}
-	}
-	if err := b.Stop(); err != nil {
+	waitBackgroundLauncher(t, ctx, b, mode)
+	if err := stopBackground(b, cancel, mode == "overlap"); err != nil {
 		t.Fatalf("Stop = %v", err)
 	}
 	select {
@@ -649,10 +594,27 @@ func checkBackgroundTree(t *testing.T, mode string) {
 	default:
 		t.Fatal("Stop returned before launcher exit")
 	}
+	checkResourceReleased(t, resource)
 	checkDisconnected(t, conn)
 	cancel()
 	if err := b.Stop(); err != nil {
 		t.Fatalf("second Stop = %v", err)
+	}
+}
+
+// Early/canceled launchers are collected before Stop; the other modes race it with live work.
+func waitBackgroundLauncher(t *testing.T, ctx context.Context, b *Background, mode string) {
+	t.Helper()
+	if mode == "stop" || mode == "overlap" {
+		return
+	}
+	select {
+	case <-b.Done():
+	case <-ctx.Done():
+		if mode != "cancel" {
+			t.Fatal(ctx.Err())
+		}
+		<-b.Done()
 	}
 }
 
@@ -675,7 +637,8 @@ func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
 	defer cancel()
 	end := context.AfterFunc(ctx, func() { listener.Close() })
 	defer end()
-	argv := childArgs(mode, listener.Addr().String())
+	resource := filepath.Join(t.TempDir(), "descendant-held")
+	argv := childArgs(mode, listener.Addr().String(), resource)
 	stop, err := StartDesktop(ctx, argv[0], argv[1:])
 	if err != nil {
 		t.Fatal(err)
@@ -698,6 +661,7 @@ func checkDesktopGrandchild(t *testing.T, mode string, wantExit error) {
 	if ctx.Err() != nil {
 		t.Fatalf("test deadline reached waiting for desktop stop: %v", ctx.Err())
 	}
+	checkResourceReleased(t, resource)
 	checkDisconnected(t, conn)
 	// The handle is released, so Cancel must not reach it.
 	cancel()
@@ -728,10 +692,11 @@ func checkProcessTree(t *testing.T, mode string) {
 	if mode == "open-output" {
 		child = "open-tree"
 	}
+	resource := filepath.Join(t.TempDir(), "descendant-held")
 	done := make(chan error, 1)
 	go func() {
 		defer close(done)
-		_, err := RunCommand(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), opts)
+		_, err := RunCommand(ctx, t.TempDir(), childArgs(child, listener.Addr().String(), resource), opts)
 		done <- err
 		listener.Close()
 	}()
@@ -770,7 +735,18 @@ func checkProcessTree(t *testing.T, mode string) {
 	if !errors.Is(err, want) {
 		t.Fatalf("mode=%s err=%v want=%v", mode, err, want)
 	}
+	checkResourceReleased(t, resource)
 	checkDisconnected(t, conn)
+}
+
+func checkResourceReleased(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("descendant resource still held after termination: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+		t.Fatalf("spawned descendant resource still held after termination: %v", err)
+	}
 }
 
 func checkDisconnected(t *testing.T, conn net.Conn) {

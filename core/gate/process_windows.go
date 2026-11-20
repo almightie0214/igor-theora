@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -42,18 +44,21 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop, owned bool) 
 			return processGroup{}, errors.Join(err, syscall.CloseHandle(syscall.Handle(job)))
 		}
 	}
+	// Cancel can run as soon as cmd.Start returns, before job assignment completes.
+	started := make(chan struct{})
+	var once sync.Once
+	var stopped error
 	group := processGroup{
 		terminate: func() error {
-			ok, _, err := dll.NewProc("TerminateJobObject").Call(job, 1)
-			if ok == 0 {
-				return fmt.Errorf("terminate process job: %w", err)
-			}
-			return nil
+			<-started
+			once.Do(func() { stopped = terminateJob(ctx, windows.Handle(job)) })
+			return stopped
 		},
 		release: func() error { return syscall.CloseHandle(syscall.Handle(job)) },
 	}
 	cmd.Cancel = group.terminate
 	if err := cmd.Start(); err != nil {
+		close(started)
 		return processGroup{}, errors.Join(err, group.close())
 	}
 	err := assignJob(dll, job, cmd.Process.Pid)
@@ -63,6 +68,8 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop, owned bool) 
 	if err == nil {
 		err = wakeProcessThread(dll, uint32(cmd.Process.Pid))
 	}
+	// Unblock cancellation before Wait, which itself joins cmd.Cancel.
+	close(started)
 	if err != nil {
 		// If assignment failed, the job cannot kill the child, so kill it directly.
 		killErr := cmd.Process.Kill()
@@ -70,6 +77,113 @@ func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop, owned bool) 
 		return processGroup{}, errors.Join(err, killErr, waitErr, group.release())
 	}
 	return group, nil
+}
+
+func terminateJob(parent context.Context, job windows.Handle) (err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
+	defer cancel()
+	fenceErr := fenceJobCreation(job)
+	handles, captureErr := jobProcessHandles(ctx, job)
+	defer func() {
+		for _, handle := range handles {
+			err = errors.Join(err, windows.CloseHandle(handle))
+		}
+	}()
+	// Even incomplete observation must not abandon termination of the owned job.
+	killErr := windows.TerminateJobObject(job, 1)
+	if killErr != nil {
+		killErr = fmt.Errorf("terminate process job: %w", killErr)
+	}
+	return errors.Join(fenceErr, captureErr, killErr, waitJobProcesses(ctx, handles))
+}
+
+func fenceJobCreation(job windows.Handle) error {
+	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	size := uint32(unsafe.Sizeof(limits))
+	if err := windows.QueryInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), size, nil); err != nil {
+		return fmt.Errorf("read process job limits: %w", err)
+	}
+	// Every creator is itself active: a successful new child would require at least two slots.
+	// Setting this before enumeration closes admission without suspending existing processes.
+	limits.BasicLimitInformation.LimitFlags |= windows.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+	limits.BasicLimitInformation.ActiveProcessLimit = 1
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), size); err != nil {
+		return fmt.Errorf("close process job admission: %w", err)
+	}
+	return nil
+}
+
+func jobProcessHandles(ctx context.Context, job windows.Handle) ([]windows.Handle, error) {
+	ids, err := jobProcessIDs(ctx, job)
+	if err != nil {
+		return nil, err
+	}
+	var handles []windows.Handle
+	inJob := syscall.NewLazyDLL("kernel32.dll").NewProc("IsProcessInJob")
+	for _, pid := range ids {
+		handle, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			// A nonzero PID no longer exists: its process object has already been released.
+			continue
+		}
+		if err != nil {
+			return handles, fmt.Errorf("capture job process %d: %w", pid, err)
+		}
+		handles = append(handles, handle)
+		var member int32
+		ok, _, callErr := inJob.Call(uintptr(handle), uintptr(job), uintptr(unsafe.Pointer(&member)))
+		if ok == 0 {
+			return handles, fmt.Errorf("check job process %d: %w", pid, callErr)
+		}
+		if member == 0 {
+			return handles[:len(handles)-1], errors.Join(fmt.Errorf("job process %d changed membership before capture", pid), windows.CloseHandle(handle))
+		}
+	}
+	return handles, nil
+}
+
+func jobProcessIDs(ctx context.Context, job windows.Handle) ([]uintptr, error) {
+	capacity := 8
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("enumerate process job: %w", err)
+		}
+		// JOBOBJECT_BASIC_PROCESS_ID_LIST has two DWORDs followed by pointer-sized PIDs.
+		data := make([]uintptr, capacity+2)
+		header := (*[2]uint32)(unsafe.Pointer(&data[0]))
+		err := windows.QueryInformationJobObject(job, windows.JobObjectBasicProcessIdList,
+			uintptr(unsafe.Pointer(&data[0])), uint32(len(data))*uint32(unsafe.Sizeof(data[0])), nil)
+		if errors.Is(err, windows.ERROR_MORE_DATA) {
+			capacity = max(capacity*2, int(header[0]))
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("enumerate process job: %w", err)
+		}
+		ids := unsafe.Slice((*uintptr)(unsafe.Add(unsafe.Pointer(&data[0]), 8)), int(header[1]))
+		return append([]uintptr(nil), ids...), nil
+	}
+}
+
+func waitJobProcesses(ctx context.Context, handles []windows.Handle) error {
+	deadline, _ := ctx.Deadline()
+	for _, handle := range handles {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("wait for process job termination: %w", context.DeadlineExceeded)
+		}
+		state, err := windows.WaitForSingleObject(handle, uint32(remaining/time.Millisecond)+1)
+		if err != nil {
+			return fmt.Errorf("wait for job process: %w", err)
+		}
+		if state == uint32(windows.WAIT_TIMEOUT) {
+			return fmt.Errorf("wait for process job termination: %w", context.DeadlineExceeded)
+		}
+		if state != windows.WAIT_OBJECT_0 {
+			return fmt.Errorf("unexpected job process wait state: %d", state)
+		}
+	}
+	return nil
 }
 
 // Owner exit must also end descendants whose launcher already exited.

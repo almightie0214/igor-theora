@@ -2,9 +2,9 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
-import { ToastProvider } from '../../../parts/surfaces';
 import { deferred } from '../../chat-files/test-helpers';
 import { readFixture } from '../../workspace/test-harness';
+import { ConsoleDataProvider } from '../../../data';
 import { ChatHeading } from './ChatHeading';
 import type { ContentsChat, ContentsDraft } from './types';
 
@@ -39,9 +39,9 @@ it('shows inline cumulative usage and registered Goal links on wide screens, fol
   ];
 
   render(
-    <ToastProvider>
+    <>
       <ChatHeading chat={chat} drafts={drafts} project="B" attention={false} active />
-    </ToastProvider>,
+    </>,
     { wrapper: f.Wrapper },
   );
 
@@ -86,9 +86,9 @@ it('focuses registered Goal link first in phone menu, supports keyboard traversa
     { id: 'two', title: '둘째 등록', revision: 1, ready: false, goal_id: 'g-two' },
   ];
   const ui = (drafts: readonly ContentsDraft[]) => (
-    <ToastProvider>
+    <>
       <ChatHeading chat={chat} drafts={drafts} project="B" attention={false} active />
-    </ToastProvider>
+    </>
   );
 
   const view = render(ui(withGoals), { wrapper: f.Wrapper });
@@ -162,9 +162,9 @@ it('handles scope errors across SSE rerenders, prevents duplicate submission whi
     id: 7, project: 'B', title: '한 대화', mode: 'sandbox', folders: ['/old'],
   };
   const ui = (chat: ContentsChat) => (
-    <ToastProvider>
+    <>
       <ChatHeading chat={chat} drafts={[]} project="B" attention={false} active />
-    </ToastProvider>
+    </>
   );
 
   const view = render(ui(baseChat), { wrapper: f.Wrapper });
@@ -230,9 +230,9 @@ it('runs compact directly, confirms reset and delete with navigation, and blocks
 
   const baseChat: ContentsChat = { id: 7, project: 'B', title: '작업 대화', running: false };
   const ui = (chat: ContentsChat, active = true) => (
-    <ToastProvider>
+    <>
       <ChatHeading chat={chat} drafts={[]} project="B" attention={false} active={active} />
-    </ToastProvider>
+    </>
   );
 
   const view = render(ui(baseChat), { wrapper: f.Wrapper });
@@ -290,7 +290,7 @@ it('runs compact directly, confirms reset and delete with navigation, and blocks
 
 it('renders safely without ToastProvider when no persisted chat exists', () => {
   const f = readFixture();
-  render(<ChatHeading chat={undefined} drafts={[]} project="A" attention active />, { wrapper: f.Wrapper });
+  render(<ConsoleDataProvider store={f.store}><ChatHeading chat={undefined} drafts={[]} project="A" attention active /></ConsoleDataProvider>);
   expect(screen.getByRole('heading', { name: 'Goal 대화' })).toBeTruthy();
   expect(screen.getByRole('status').textContent).toBe('답이 필요함');
   expect(screen.queryByRole('button', { name: '대화 메뉴' })).toBeNull();
@@ -310,9 +310,9 @@ it.each([
   ];
 
   render(
-    <ToastProvider>
+    <>
       <ChatHeading chat={chat} drafts={drafts} project="B" attention={false} active showDraftTrigger />
-    </ToastProvider>,
+    </>,
     { wrapper: f.Wrapper },
   );
 

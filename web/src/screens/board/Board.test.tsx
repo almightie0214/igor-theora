@@ -72,19 +72,30 @@ it('toggles running chips only within running groups and retains them across vie
   await user.click(screen.getByRole('radio', { name: '상태별' })); expect(ids()).toEqual(['blocked', 'ready', 'pending']);
 });
 it('retains a menu, all DOM rows, selection and scroll across a 200-row merge', async () => {
+  const started = performance.now();
+  const mark = (stage: string, phase: 'start' | 'done') => console.info('BOARD_MERGE_STAGE', { stage, phase, elapsedMs: performance.now() - started });
+  mark('fixture', 'start');
   const tasks = Array.from({ length: 200 }, (_, seq) => task('t' + seq, { seq: seq + 1, execution: {}, goal_seq: 7 }));
   const f = fixture(tasks, { screenOnly: true }), user = userEvent.setup();
+  mark('fixture', 'done'); mark('grid', 'start');
   const table = await screen.findByRole('grid');
+  mark('grid', 'done'); mark('rows', 'start');
   const currentRows = () => [...table.querySelectorAll('[data-board-key]')].map(cell => cell.closest('tr')!);
   const rows = currentRows(); expect(rows).toHaveLength(200);
   const row = rows[30], trigger = within(row).getByRole('button', { name: /더 보기/ });
   const scroller = table.closest('.table-scroll')!; scroller.scrollLeft = 111;
+  mark('rows', 'done'); mark('menu', 'start');
   await user.click(trigger); const option = screen.getByRole('menuitem', { name: '상세' });
+  mark('menu', 'done'); mark('focus', 'start');
   await act(async () => option.focus()); expect(document.activeElement).toBe(option);
+  mark('focus', 'done'); mark('merge', 'start');
   await act(async () => f.store.rows({ source: 'A', tasks: [{ ...tasks[199], title: 'Changed last Task' }] }));
+  mark('merge', 'done'); mark('assertions', 'start');
   expect(within(rows[199]).getByRole('link', { name: 'Changed last Task' })).toBeTruthy();
   expect(currentRows()).toEqual(rows); expect(document.activeElement).toBe(option); expect(scroller.scrollLeft).toBe(111);
+  mark('assertions', 'done'); mark('escape', 'start');
   await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(trigger));
+  mark('escape', 'done');
 });
 it.each([false, true])('keeps readable source rows and names unreadable projects instead of claiming complete zero (empty: %s)', async empty => {
   fixture(empty ? [] : undefined, { path: '/tasks', projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta', error: 'not found' }] });

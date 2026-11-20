@@ -156,6 +156,7 @@ it('opens over a parent dialog, shows initial loading state, resolves ancestor c
     await waitFor(() => expectSelected(reopened, '/isolated'));
     expect(h.folderReads.slice(readStart)).toEqual(['/isolated/missing', '/isolated', '/', '']);
 
+    await waitFor(() => expect(document.activeElement).toBe(within(reopened).getByRole('button', { name: '취소' })));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '폴더 찾기' })).toBeNull());
     expect(screen.getByRole('dialog', { name: '프로젝트 추가' })).toBeTruthy();

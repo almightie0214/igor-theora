@@ -5,6 +5,10 @@ import { CurrentProjectContext } from '../../app/navigation';
 import { Requests } from '../../data/test-helpers';
 import { WorkspaceSummaryProvider } from './summary';
 import type { ReadState, WorkspaceInput } from './types';
+import { ReloadBoundary } from '../../header/ReloadBoundary';
+import { ComposeProvider } from '../chat/compose/ComposeProvider';
+import { ComposeStorageContext } from '../chat/compose/storage';
+import type { ComposeStorage, Draft } from '../chat/compose/storage';
 
 export const ready = <T,>(data: T): ReadState<T> => ({ phase: 'ready', fresh: true, data });
 export function modelInput(): WorkspaceInput {
@@ -18,8 +22,12 @@ export function readFixture(fetcher?: Fetch) {
   const seed = (project: string, snapshot: SourceSnapshot = {}) => store.base({ sources: [{ project, current: project === 'A', after: 1,
     snapshot: { goals: [], tasks: [], inbox: [], finished: { rev: 'empty', goals: 0 }, ...snapshot } }] });
   seed('A'); seed('B'); store.setVisible(true);
+  const drafts = new Map<string, Draft>();
+  const storage: ComposeStorage = { async load(key) { return drafts.get(key); }, async save(key, value) { drafts.set(key, value); } };
   function Wrapper({ children }: { children: ReactNode }) {
-    return <ConsoleDataProvider store={store}><CurrentProjectContext value="A">{children}</CurrentProjectContext></ConsoleDataProvider>;
+    return <ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary>
+      <ComposeStorageContext value={storage}><ComposeProvider>{children}</ComposeProvider></ComposeStorageContext>
+    </ReloadBoundary></CurrentProjectContext></ConsoleDataProvider>;
   }
   function SummaryWrapper({ children }: { children: ReactNode }) {
     return <Wrapper><WorkspaceSummaryProvider projects={[{ id: 'A' }, { id: 'B' }]}>{children}</WorkspaceSummaryProvider></Wrapper>;

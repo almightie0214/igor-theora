@@ -1,0 +1,32 @@
+.chat-pane:has(.chat-composer) { container-type:size; }
+.chat-composer { display:flex; flex-direction:column; min-height:0; max-height:max(115px, 60cqh); gap:var(--sp-1); padding:var(--sp-2); overflow-y:auto; overscroll-behavior:contain; }
+.chat-composer:has([data-chat-model-docked]) { max-height:calc(100cqh - 52px); }
+.chat-composer[data-pc] > :is(.chat-draft-files, .compose-row, .compose-feedback) { width:100%; max-width:880px; margin-inline:auto; }
+.compose-row { flex:none; display:flex; flex-direction:column; width:100%; gap:var(--sp-1); min-width:0; }
+.compose-project-line { flex:none; display:flex; align-items:center; min-width:0; }
+.compose-controls { display:flex; align-items:flex-end; gap:var(--sp-1); min-width:0; }
+.compose-attach, .compose-action, .compose-edit-cancel, .compose-model { flex:none; display:flex; align-items:center; min-width:0; }
+.compose-box { flex:1; min-width:0; display:flex; align-items:flex-end; gap:var(--sp-1); padding:var(--sp-1); border:1px solid var(--line-strong); border-radius:var(--r-md); background:var(--bg); }
+.compose-box > .control-field { flex:1; min-width:0; min-height:0; }
+.compose-box .control-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.compose-box .control-textarea { resize:none; width:100%; min-height:28px; max-height:40cqh; overflow:auto; border:0; padding:var(--sp-1); background:var(--bg); color:var(--text); }
+.compose-project.control-button { border:0; height:28px; padding-inline:var(--sp-2); font-size:var(--fs-sm); background:var(--bg-hover); }
+.compose-project.control-button:is(:hover, [aria-expanded=true]) { background:var(--bg-active); }
+.compose-project .control-button-content { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compose-row:not([data-pc]) .compose-project .control-icon { display:none; }
+.compose-row:not([data-pc]) :is(.compose-attach, .compose-action) .control-icon-button { border-radius:var(--r-full); }
+.chat-composer > .chat-draft-files { max-height:18cqh; min-height:28px; overflow:auto; }
+.chat-composer > .chat-draft-files:empty { display:none; }
+.compose-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.compose-stop-armed { outline:1px solid var(--accent-ring); }
+.compose-send.control-button, .compose-send.control-button:hover { color:var(--p-chat-action-icon,var(--accent-text)); background:transparent; }
+.compose-row[data-pc] { flex-direction:row; align-items:center; padding:var(--sp-2); border:1px solid var(--line-strong); border-radius:var(--r-lg); background:var(--bg); }
+.compose-row[data-pc][data-filled] { flex-wrap:wrap; }
+.compose-row[data-pc] .compose-controls, .compose-row[data-pc] .compose-box { display:contents; }
+.compose-row[data-pc][data-filled] .compose-box > .control-field { order:-1; flex:0 0 100%; width:100%; }
+.compose-row[data-pc][data-filled] .compose-model { margin-inline-start:auto; }
+.compose-row[data-pc] .compose-action { position:relative; display:grid; place-items:center; width:36px; height:36px; }
+.compose-row[data-pc] .compose-action > .chat-context-gauge { position:absolute; inset:0; justify-content:center; pointer-events:none; }
+.compose-row[data-pc] .compose-action > button { position:relative; }
+.compose-row[data-pc] :is(.control-textarea, button, .chat-context-reading):focus-visible, .compose-row[data-pc] .control-textarea:focus { outline:none; box-shadow:none; }
+@media (hover:none), (pointer:coarse) { .compose-box .control-textarea { font-size:16px; } .compose-project.control-button { min-height:44px; } }

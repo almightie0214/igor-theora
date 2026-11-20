@@ -10,6 +10,7 @@ beforeEach(() => { localStorage.clear(); history.replaceState({}, '', '/goal/g?p
 function goalFixture() {
   const requests = new Requests();
   const f = readFixture(async (path, init) => {
+    if (init.method !== 'POST' && path === '/api/settings') return Response.json({ roles: {}, models: {} });
     const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') || 'A';
     if (url.pathname === '/api/design') return Response.json({ chats: ['A', 'B'].map(project => ({ id: 8, project, title: `${project} room`, goal: 'g' })), projects: [{ id: 'A' }, { id: 'B' }] });
     if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: { id: 8, project, goal: 'g', title: `${project} room` }, turns: [], drafts: [] });

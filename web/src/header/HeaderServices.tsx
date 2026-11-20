@@ -10,6 +10,7 @@ import { Actions, ActionsContext } from './actions';
 import { ReloadBoundary } from './ReloadBoundary';
 import { HeaderToolsProvider } from './HeaderTools';
 import { ThemeServices } from '../screens/theme/ThemeServices';
+import { ComposeProvider } from '../screens/chat/compose/ComposeProvider';
 import './header.css';
 
 export type Project = { id: string; name: string; error?: string };
@@ -49,7 +50,7 @@ export function HeaderServices({ children, reload }: { children: ReactNode; relo
     return value;
   });
   return <ActionsContext value={actions}><ProjectSelection><ProjectSources><HeaderToolsProvider>
-    <ReloadBoundary reload={reload}><ThemeServices>{children}</ThemeServices></ReloadBoundary>
+    <ReloadBoundary reload={reload}><ComposeProvider><ThemeServices>{children}</ThemeServices></ComposeProvider></ReloadBoundary>
   </HeaderToolsProvider></ProjectSources></ProjectSelection></ActionsContext>;
 }
 function ProjectSources({ children }: { children: ReactNode }) {
