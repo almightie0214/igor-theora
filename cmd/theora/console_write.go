@@ -55,6 +55,7 @@ type consoleControl struct {
 	projectPath       func(context.Context, string, string, string, string, io.Writer, projectInspect, projectCloneBoundary) (int, error)
 	models            func(context.Context, string, string) (consoleModelList, error)
 	modelAgent        codex.StartAgent
+	agy               *agySlot
 	modelMu           sync.Mutex
 	measureMu         sync.Mutex
 	measureGate       chan struct{}
@@ -76,7 +77,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 }
 
 func newConsoleControlAt(ctx context.Context, home, wake string, signals *consoleSignals, binary, current string, binaryError error) *consoleControl {
-	return &consoleControl{noticeMu: &sync.Mutex{}, tray: desktopTray, openApp: func() error {
+	c := &consoleControl{noticeMu: &sync.Mutex{}, tray: desktopTray, openApp: func() error {
 		entry, err := binaryEntry()
 		if err != nil {
 			return err
@@ -89,6 +90,10 @@ func newConsoleControlAt(ctx context.Context, home, wake string, signals *consol
 	}, loginRun: func(ctx context.Context, provider, account, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, account, project, out)
 	}}
+	if codex.CLISlotSupported {
+		c.agy = newAgySlot(secretsDir())
+	}
+	return c
 }
 
 func consoleBody(r *http.Request) ([]byte, error) {

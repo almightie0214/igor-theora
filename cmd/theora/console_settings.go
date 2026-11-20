@@ -335,7 +335,11 @@ func (c *consoleControl) httpModelLookup(ctx context.Context, provider string) (
 }
 
 func (c *consoleControl) cliModelLookup(ctx context.Context, provider string) (consoleModelList, error) {
-	caps, err := codex.CLIModels(ctx, provider, c.modelAgent)
+	start := c.modelAgent
+	if provider == "agy" && c.agy != nil {
+		start = c.agy.start("", start)
+	}
+	caps, err := codex.CLIModels(ctx, provider, start)
 	return consoleModelList{IDs: slices.Sorted(maps.Keys(caps)), Capabilities: caps}, err
 }
 

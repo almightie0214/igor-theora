@@ -36,6 +36,7 @@ func newCLIConsoleFixture(t *testing.T) *cliConsoleFixture {
 	testHome(t)
 	project, s, c, h := writeConsole(t)
 	f := &cliConsoleFixture{project: project, binDir: cliRoutePATH(t, false), store: s, http: h}
+	c.agy = fakeAgyBoundary(t, secretsDir()).slot
 	writeTestFile(t, settingsPath(), `{
 		"roles":{"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}},
 		"models":{"shown":["agy:gemini-4-carbon","claudecode:sonnet","claudecode:manual-model"],"capabilities":{

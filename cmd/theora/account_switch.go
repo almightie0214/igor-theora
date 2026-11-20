@@ -28,6 +28,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		req.Provider = "codex"
 	}
 	attempted := make(map[string]bool)
+	slotFailure := p.prepareAgyAttempts(ctx, req, attempted)
 	var quota *codex.ErrQuotaReached
 	var result codex.Response
 	var err error
@@ -39,6 +40,9 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		}
 		sent, file, key, blocked := p.nextModel(req, attempted)
 		if file == nil {
+			if slotFailure != "" {
+				blocked.slot = slotFailure
+			}
 			return noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
 		}
 		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
@@ -49,6 +53,12 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		result, err = p.sendAccount(ctx, sent, file, key, from, state)
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
+		}
+		if errors.Is(err, errAgyAcquire) {
+			slotFailure = err.Error()
+			attempted[key] = true
+			result = codex.Response{} // No process ran; do not attribute a failed usage row.
+			continue
 		}
 		var scope string
 		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
@@ -80,6 +90,9 @@ func noTarget(req codex.Request, attempted bool, blocked blockedTargets, quota *
 	}
 	if blocked.usage {
 		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until, Body: blocked.cooldown.Body})
+	}
+	if blocked.slot != "" {
+		return triedError(tried, result, fmt.Errorf("%w: %s", codex.ErrProviderUnavailable, blocked.slot))
 	}
 	if blocked.missing != "" {
 		binary := cliBinary(blocked.missing)
@@ -210,6 +223,9 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (
 			blocked.addWindow(held.account, held.window)
 		}
 		blocked.changed = blocked.changed || seen.changed
+		if seen.slot != "" {
+			blocked.slot = seen.slot
+		}
 		if seen.missing != "" {
 			blocked.missing = seen.missing
 		}
@@ -351,6 +367,7 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 
 func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
 	provider, model := target.Provider, target.Model
+	slotBlocks := p.agyBlocks(provider)
 	var stale map[string]accountState
 	if model != "" {
 		stale = p.replacedRejections(provider, record)
@@ -360,6 +377,10 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	keys, blocked := p.accountOrder(provider)
 	now := p.now()
 	for _, key := range keys {
+		if slotBlocks(key) {
+			blocked.slot = errSlotBusy.Error()
+			continue
+		}
 		if model != "" {
 			state := p.state.Accounts[key]
 			if until, held := accountExhaustion(state, now); held {
