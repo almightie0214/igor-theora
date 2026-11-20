@@ -1,0 +1,232 @@
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import type { RefObject } from 'react';
+import { t } from '../../../app/language';
+import { ApiError, useApi, useConsoleData } from '../../../data';
+import type { ApiClient, ConsoleStore } from '../../../data';
+import type { DecisionSpec } from '../turns/types';
+import { buildChoiceRequest, choiceDone, nextOpenQuestion } from './logic';
+import type { ChoiceAnswerDraft, ChoiceAnswerRequest } from './types';
+
+function makeRequestId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function focusDefaultComposer(cardNode: HTMLElement | null) {
+  const pane = cardNode?.closest('.chat-pane');
+  const textarea = pane?.querySelector<HTMLTextAreaElement>('.chat-compose-seat textarea:not([disabled])');
+  textarea?.focus({ preventScroll: true });
+}
+
+function toReportedError(api: ApiClient, failure: unknown): ApiError {
+  if (failure instanceof ApiError) return failure;
+  const message = failure instanceof Error ? failure.message : String(failure);
+  return new ApiError(message, 'network', api.errors.begin());
+}
+
+function openIndexForSubmit(currentOpen: number, from: number, questionCount: number): number {
+  if (currentOpen >= 0) return currentOpen;
+  return from >= 0 && from < questionCount ? from : questionCount - 1;
+}
+
+export type ChoiceCardSnapshot = {
+  readonly answers: readonly (ChoiceAnswerDraft | null)[];
+  readonly open: number;
+  readonly retry: ChoiceAnswerRequest | null;
+  readonly busy: boolean;
+  readonly closing: boolean;
+  readonly error: string;
+};
+
+export type ChoiceControllerInput = {
+  readonly chatId?: number;
+  readonly sourceTurnId: number;
+  readonly project: string;
+  readonly decision: DecisionSpec;
+  readonly cardRef: RefObject<HTMLElement | null>;
+  readonly onFocusQuestion: (index: number) => void;
+};
+
+class ChoiceCardStore {
+  private state: ChoiceCardSnapshot;
+  private listeners = new Set<() => void>();
+  private mounted = false;
+  private onFocusQuestion: (index: number) => void = () => {};
+
+  constructor(
+    private readonly api: ApiClient,
+    private readonly store: ConsoleStore,
+    private readonly chatId: number | undefined,
+    private readonly sourceTurnId: number,
+    private readonly project: string,
+    private readonly questionCount: number,
+    private readonly cardRef: RefObject<HTMLElement | null>,
+  ) {
+    this.state = {
+      answers: Array.from({ length: questionCount }, () => null),
+      open: 0,
+      retry: null,
+      busy: false,
+      closing: false,
+      error: '',
+    };
+  }
+
+  getSnapshot = () => this.state;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  start = () => {
+    this.mounted = true;
+    return () => { this.mounted = false; };
+  };
+
+  syncFocusHandler(onFocusQuestion: (index: number) => void) {
+    this.onFocusQuestion = onFocusQuestion;
+  }
+
+  private publish(patch: Partial<ChoiceCardSnapshot>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach(listener => listener());
+  }
+
+  private get canAct(): boolean {
+    return Boolean(this.chatId && this.chatId > 0);
+  }
+
+  private get isLocked(): boolean {
+    return this.state.busy || this.state.closing || Boolean(this.state.retry);
+  }
+
+  private reload() {
+    this.store.tables({ project: this.project, tables: ['design_chats', 'design_turns'] });
+  }
+
+  toggleQuestion = (index: number) => {
+    if (this.isLocked) return;
+    this.publish({ open: this.state.open === index ? -1 : index });
+  };
+
+  selectOption = (index: number, optionId: string) => {
+    if (this.isLocked) return;
+    const next = this.state.answers.slice();
+    next[index] = { ...next[index], option_id: optionId };
+    this.publish({ answers: next });
+  };
+
+  updateNote = (index: number, text: string) => {
+    if (this.isLocked) return;
+    const existing = this.state.answers[index];
+    if (!existing?.option_id) return;
+    const next = this.state.answers.slice();
+    next[index] = { ...existing, text };
+    this.publish({ answers: next });
+  };
+
+  advance = (from: number) => {
+    if (choiceDone(this.state.answers, this.questionCount)) {
+      void this.submitAnswer(from);
+      return;
+    }
+    if (this.isLocked) return;
+    const next = nextOpenQuestion(this.state.answers, this.state.open + 1);
+    if (next < 0) return;
+    this.publish({ open: next });
+    this.onFocusQuestion(next);
+  };
+
+  private resolvePayload(): ChoiceAnswerRequest {
+    if (this.state.retry) return this.state.retry;
+    return buildChoiceRequest({
+      chatId: this.chatId!,
+      sourceTurnId: this.sourceTurnId,
+      answers: this.state.answers,
+      requestId: makeRequestId(),
+    });
+  }
+
+  private handleAnswerError(failure: unknown) {
+    if (failure instanceof ApiError && failure.kind === 'cancelled') return;
+    if (failure instanceof ApiError && failure.status > 0) {
+      const retry = failure.status < 500 ? null : this.state.retry;
+      this.publish({ error: failure.message, retry });
+      if (this.mounted) this.reload();
+      return;
+    }
+    this.publish({ error: t('답 전송 결과 미확인 · 같은 답을 재확인하세요') });
+    this.api.errors.report(toReportedError(this.api, failure));
+  }
+
+  submitAnswer = async (from = -1) => {
+    if (!this.canAct || this.state.busy || this.state.closing) return;
+    if (!choiceDone(this.state.answers, this.questionCount)) return;
+    const payload = this.resolvePayload();
+    const nextOpen = openIndexForSubmit(this.state.open, from, this.questionCount);
+    this.publish({ retry: payload, open: nextOpen, busy: true, error: '' });
+    try {
+      await this.api.post('/design/choice/answer', payload, { project: this.project });
+      if (this.mounted) this.reload();
+    } catch (failure) {
+      if (this.mounted) this.handleAnswerError(failure);
+    } finally {
+      if (this.mounted) this.publish({ busy: false });
+    }
+  };
+
+  private handleCloseError(failure: unknown) {
+    if (failure instanceof ApiError && failure.kind === 'cancelled') return;
+    if (failure instanceof ApiError && failure.status === 409) {
+      this.reload();
+      return;
+    }
+    this.publish({ error: failure instanceof Error ? failure.message : String(failure) });
+  }
+
+  closeCard = async () => {
+    if (!this.canAct || this.state.busy || this.state.closing) return;
+    this.publish({ closing: true, error: '' });
+    try {
+      const body = { chat: this.chatId!, source_turn_id: this.sourceTurnId };
+      await this.api.post('/design/choice/close', body, { project: this.project });
+      if (!this.mounted) return;
+      this.reload();
+      focusDefaultComposer(this.cardRef.current);
+    } catch (failure) {
+      if (this.mounted) this.handleCloseError(failure);
+    } finally {
+      if (this.mounted) this.publish({ closing: false });
+    }
+  };
+}
+
+export function useChoiceController({
+  chatId, sourceTurnId, project, decision, cardRef, onFocusQuestion,
+}: ChoiceControllerInput) {
+  const api = useApi();
+  const store = useConsoleData();
+  const questionCount = decision.questions.length;
+  const owner = useMemo(
+    () => new ChoiceCardStore(api, store, chatId, sourceTurnId, project, questionCount, cardRef),
+    [api, store, chatId, sourceTurnId, project, questionCount, cardRef],
+  );
+
+  useEffect(() => owner.start(), [owner]);
+  useLayoutEffect(() => { owner.syncFocusHandler(onFocusQuestion); }, [owner, onFocusQuestion]);
+
+  const state = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
+  return {
+    ...state,
+    canAct: Boolean(chatId && chatId > 0),
+    locked: state.busy || state.closing || Boolean(state.retry),
+    done: choiceDone(state.answers, questionCount),
+    toggleQuestion: owner.toggleQuestion,
+    selectOption: owner.selectOption,
+    updateNote: owner.updateNote,
+    advance: owner.advance,
+    closeCard: owner.closeCard,
+  };
+}

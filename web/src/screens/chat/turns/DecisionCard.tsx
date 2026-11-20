@@ -2,7 +2,8 @@ import { t } from '../../../app/language';
 import { DeliveryStatusIcon, SentAttachmentList, resolveDeliveryStatus } from '../../chat-files';
 import type { ChatAttachment } from '../../chat-files';
 import type { PhotoScope } from '../../chat-photo';
-import { choiceAnswerLines, orderedChoiceOptions } from './format';
+import { PendingChoiceCard } from '../choice';
+import { choiceAnswerLines } from './format';
 import { TimeMark } from './TimeMark';
 import type { DecisionSpec, TranscriptTurn } from './types';
 
@@ -39,30 +40,8 @@ function ClosedCard({ turn, decision }: { turn: TranscriptTurn; decision: Decisi
   </section>;
 }
 
-function PendingCardSeat({ turn, decision }: { turn: TranscriptTurn; decision: DecisionSpec }) {
-  return <section className="chat-choice chat-choice-pending" data-choice={turn.id}
-    data-choice-kind={decision.kind || undefined} aria-label={t('결정 질문')}>
-    <div className="chat-choice-questions">
-      {decision.questions.map((question, index) => (
-        <section key={index} className="chat-choice-question" data-choice-question={index}>
-          <h3 data-user="">{question.title}</h3>
-          {question.description && <p data-user="">{question.description}</p>}
-          <ul className="chat-choice-options">
-            {orderedChoiceOptions(question).map(option => (
-              <li key={option.id} className="chat-choice-option">
-                <strong data-user="">{option.label}</strong>
-                {option.id === question.recommended && <small className="chat-recommended">{t('추천')}</small>}
-                {option.description && <span data-user="">{option.description}</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  </section>;
-}
-
-export function DecisionCard({ turn, turns, pending, project, allPhotos, scope }: {
+export function DecisionCard({ chatId, turn, turns, pending, project, allPhotos, scope }: {
+  chatId?: number;
   turn: TranscriptTurn;
   turns: readonly TranscriptTurn[];
   pending: boolean;
@@ -77,7 +56,7 @@ export function DecisionCard({ turn, turns, pending, project, allPhotos, scope }
     return <AnsweredCard turn={turn} decision={decision} answer={answer} project={project} scope={scope} allPhotos={allPhotos} />;
   }
   if (turn.choice_closed_at) return <ClosedCard turn={turn} decision={decision} />;
-  if (pending) return <PendingCardSeat turn={turn} decision={decision} />;
+  if (pending) return <PendingChoiceCard chatId={chatId} turn={turn} decision={decision} project={project} />;
   return <section className="chat-choice" data-choice={turn.id}
     data-choice-kind={decision.kind || undefined} aria-label={t('결정 질문')}>
     {decision.questions.map((question, index) => <h3 key={index} data-user="">{question.title}</h3>)}
