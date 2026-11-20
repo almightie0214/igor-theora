@@ -1,6 +1,9 @@
 import type { ApiClient } from '../../data';
 import type { FormDraft, SaveEntry, SaveSpec, SettingsData, SettingsSnapshot } from './types';
 
+type ReadAction = { current: () => boolean; commit: () => void };
+type SettingsRead = { promise: Promise<SettingsData>; writes: number; users: number; profiles: boolean; serial: number };
+
 /** Owns the settings write queue. Only successful writers link revision baselines. */
 export class SettingsController {
   private raw: SettingsData | null = null;
@@ -18,7 +21,9 @@ export class SettingsController {
   private timer?: ReturnType<typeof setTimeout>;
   private active?: Promise<void>;
   private visible = true;
-  private reading?: { promise: Promise<SettingsData>; writes: number; users: number };
+  private reading?: SettingsRead;
+  private latestRead?: SettingsRead;
+  private readSerial = 0;
   setVisible(visible: boolean) { this.visible = visible; }
   private writeSerial = 0;
   private refreshDeferred = false;
@@ -45,11 +50,14 @@ export class SettingsController {
     }
     return this.readSettings(profiles).then(() => {});
   }
-  private async readSettings(profiles = false, action?: { current: () => boolean; commit: () => void }): Promise<boolean> {
+  private async readSettings(profiles = false, action?: ReadAction): Promise<boolean> {
     if (!this.visible) { this.refreshDeferred = true; return false; }
-    const read = this.acquireRead(profiles);
+    return this.consumeRead(this.acquireRead(profiles), action);
+  }
+  private async consumeRead(read: SettingsRead, action?: ReadAction): Promise<boolean> {
     try {
       const data = await read.promise;
+      if (read.serial !== this.readSerial) return this.followRead(action);
       if (read.writes !== this.writeSerial) { this.refreshDeferred = true; return false; }
       if (action && !action.current()) return false;
       this.raw = data;
@@ -57,22 +65,28 @@ export class SettingsController {
       this.emit({ error: '', checkedAt: new Date().toISOString() });
       return true;
     } catch (error) {
+      if (read.serial !== this.readSerial) return this.followRead(action);
       this.emit({ error: message(error) });
       return false;
     } finally {
       // Keep the read occupied until every joined consumer has committed its fields.
-      if (--read.users === 0) {
+      if (--read.users === 0 && this.reading === read) {
         this.reading = undefined;
         this.emit({ loading: false });
         this.consumeRefresh();
       }
     }
   }
+  private followRead(action?: ReadAction): Promise<boolean> | false {
+    if (!action || !action.current() || !this.latestRead) return false;
+    this.latestRead.users++;
+    return this.consumeRead(this.latestRead, action);
+  }
   private acquireRead(profiles: boolean) {
-    if (this.reading) { this.reading.users++; return this.reading; }
+    if (this.reading && (!profiles || this.reading.profiles)) { this.reading.users++; return this.reading; }
     const path = profiles ? '/api/settings?profiles=1' : '/api/settings';
-    const read = { promise: this.api.get<SettingsData>(path), writes: this.writeSerial, users: 1 };
-    this.reading = read;
+    const read = { promise: this.api.get<SettingsData>(path), writes: this.writeSerial, users: 1, profiles, serial: ++this.readSerial };
+    this.reading = read; this.latestRead = read;
     this.refreshDeferred = false;
     this.emit({ loading: true });
     return read;
