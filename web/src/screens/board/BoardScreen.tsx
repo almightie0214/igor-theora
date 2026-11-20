@@ -21,12 +21,15 @@ import { useBoardSearch } from './search';
 import type { BoardSearchState } from './search';
 import { StatusBoard } from './StatusBoard';
 import { BoardTools } from './BoardTools';
+import { GoalBoard } from './goal/GoalBoard';
 import { boardHref, boardTaskHref } from './addresses';
 import './board.css';
 
 export type BoardContext = {
   address: ScreenProps['address']; tasks: readonly BoardRow[]; allTasks: readonly BoardRow[];
   projects: readonly Project[]; onOpen: (task: BoardTask) => void;
+  grouped?: boolean; search?: BoardSearchState; observation?: { pending: boolean; complete: boolean };
+  selected?: string; onToggle?: (task: BoardTask) => void;
 };
 export type BoardSlots = {
   view?: (context: BoardContext) => ReactNode;
@@ -108,16 +111,22 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
   if (selected && returnKey !== selected) setReturnKey(selected);
   const returnFocus = () => {
     const cell = [...content.current?.querySelectorAll<HTMLElement>('[data-board-key]') ?? []]
-      .find(node => node.dataset.boardKey === returnKey);
+      .find(node => node.dataset.boardKey === returnKey && focusReady(node.closest<HTMLElement>('tr')));
     const row = cell?.closest<HTMLElement>('tr');
-    return focusReady(row) ? row : content.current?.querySelector<HTMLElement>('.table-scroll') ?? null;
+    return focusReady(row) ? row : [...content.current?.querySelectorAll<HTMLElement>('.table-scroll') ?? []].find(focusReady) ?? null;
   };
-  const context = { address, ...data, onOpen: open };
+  const [readTask, setReadTask] = useState<BoardRow>();
+  const openReadTask = (task: BoardTask) => {
+    if (taskEnded(task) || task.closed) setReadTask({ ...boardRows([task], data.projects)[0], hint: taskHint(task) });
+    open(task);
+  };
+  const context = { address, ...data, search, grouped, selected, onOpen: openReadTask,
+    onToggle: (task: BoardTask) => { if (taskKey(task) === selected) close(); else openReadTask(task); } };
   const clear = () => { onFilter(new Set()); onChip(''); navigate(boardHref(address, address.boardView ?? 'status', true)); };
   const view = address.boardView ?? 'status', blocked = searchBlocked(search, address.search);
   return <TablePreferencesProvider preferences={preferences}>
     <BoardTools context={context} slots={slots} grouped={grouped} setGrouped={setGrouped} />
-    <PanelLayout detail={resolveDetail(context, selected, slots, close)} onClose={close} memoryKey="board" returnFocus={returnFocus}>
+    <PanelLayout detail={resolveDetail(context, selected, slots, close, readTask)} onClose={close} memoryKey="board" returnFocus={returnFocus}>
       <div className="board-content" ref={content}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
         <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />
@@ -126,14 +135,16 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
           <EmptyBoard tasks={data.tasks} filter={filter} chip={chip} query={address.search} clear={clear}
             complete={address.search ? Boolean(search.result && !search.result.partial) : data.observation.complete} />
         </Activity>
-        {view !== 'status' && slots.view?.(context)}
+        <Activity mode={(slots.view ? view !== 'status' : view === 'goals') && !blocked ? 'visible' : 'hidden'}>
+          {slots.view ? slots.view(context) : <GoalBoard {...context} />}
+        </Activity>
       </div>
     </PanelLayout>
   </TablePreferencesProvider>;
 }
-function resolveDetail(context: BoardContext, selected: string, slots: BoardSlots, close: () => void) {
+function resolveDetail(context: BoardContext, selected: string, slots: BoardSlots, close: () => void, readTask?: BoardRow) {
   if (!selected) return;
-  const task = context.allTasks.find(task => taskKey(task) === selected);
+  const task = context.allTasks.find(task => taskKey(task) === selected) ?? (readTask && taskKey(readTask) === selected ? readTask : undefined);
   return slots.detail?.(context, task, close) ?? {
     id: selected, title: task?.title || context.address.taskId, context: task?.goal_title,
     children: task ? <TaskSummary task={task} /> : <p>{t('대상을 찾을 수 없습니다.')}</p>,

@@ -14,6 +14,8 @@ export type TableRow<T> = { id: Key; value: T; textValue: string; type?: 'row' }
 export type TableGroup<T> = {
   type: 'group'; id: Key; label: string; rows: readonly TableRow<T>[];
   count?: number; leading?: ReactNode; actions?: ReactNode;
+  /** A full-width notice with no children or folding control. */
+  collapsible?: false;
   /** Omit for a full-width group. Supply other cells for an aligned Goal header. */
   cells?: Readonly<Record<string, ReactNode>>;
 };

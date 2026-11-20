@@ -5,6 +5,7 @@ import { isGroup } from './types';
 import type { TableColumn, TableItem, TableGroup } from './types';
 
 function groupTitle<T>(item: TableGroup<T>, collapsed: ReadonlySet<string | number>, toggle: (id: string | number) => void) {
+  if (item.collapsible === false) return <div className="table-group-content">{item.leading}{item.label}{item.actions}</div>;
   return <div className="table-group-content">
     <Button className="table-group-toggle" aria-expanded={!collapsed.has(item.id)}
       onPress={() => toggle(item.id)}>
