@@ -244,25 +244,22 @@ func (p *fileProvider) queryAgyQuota(ctx context.Context, expected string) (q co
 	if errors.Is(err, errAccountGone) {
 		err = nil // Settlement found another account; keep only its observation.
 	}
-	if key == "" {
-		return q, err
+	if err != nil || key == "" {
+		return q, err // Failed acquisition does not establish a query identity.
 	}
 	started := p.now()
+	if observed == nil {
+		observed, err = p.agy.queryStatus(ctx, snapshot)
+	}
+	if observed == nil {
+		return q, err // The next settlement owns this unverified login.
+	}
+	key, q = observed.Key, observed.Quota
 	p.mu.Lock()
 	p.queried[key] = started
 	p.mu.Unlock()
-	if err == nil {
-		if observed != nil {
-			q = observed.Quota
-		} else {
-			q, err = p.agy.queryStatus(ctx, snapshot)
-			if errors.Is(err, errAgyRejected) {
-				p.recordAccountOutcome("agy", key, accountState{State: "rejected", Reason: "agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", AuthRevision: snapshot.Digest, At: started.UTC()})
-			}
-		}
-	}
-	if errors.Is(err, errSlotChanged) {
-		return codex.Quota{}, err // The next settlement owns this unverified login.
+	if errors.Is(err, errAgyRejected) {
+		p.recordAccountOutcome("agy", key, accountState{State: "rejected", Reason: "agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", AuthRevision: snapshot.Digest, At: started.UTC()})
 	}
 	if err == nil {
 		p.keepQueried(key, q, started)

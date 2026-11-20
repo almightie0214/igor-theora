@@ -35,6 +35,9 @@ func TestAgyUsage(t *testing.T) {
 	for _, mode := range []string{"", "rejected", "identity"} {
 		t.Run("externalLogin/"+mode, func(t *testing.T) { checkAgyUsageExternalLogin(t, mode) })
 	}
+	for _, mode := range []string{"rejected", "exit1", "timeout"} {
+		t.Run("unverifiedSettlement/"+mode, func(t *testing.T) { checkAgyUsageSettlementFailure(t, mode) })
+	}
 }
 
 type agyUsageFixture struct {
@@ -350,6 +353,7 @@ func checkAgyUsageExternalLogin(t *testing.T, mode string) {
 	f.refresh(t)
 	before := quotaRowsByKey(t, f.p.store)
 	quota := f.p.quotas["agy"]
+	queried := f.p.queried["agy"]
 	state := f.p.state.Accounts["agy"]
 	f.now = f.now.Add(time.Minute)
 	f.remaining = 0
@@ -372,6 +376,7 @@ func checkAgyUsageExternalLogin(t *testing.T, mode string) {
 	if !reflect.DeepEqual(before, quotaRowsByKey(t, f.p.store)) || !sameQuota(quota, f.p.quotas["agy"]) || f.p.state.Accounts["agy"] != state {
 		t.Fatal("unverified external login contaminated a's quota or state")
 	}
+	compareEqual(t, f.p.queried["agy"], queried)
 	compareEqual(t, f.calls, 2)
 	compareEqual(t, len(agyState(t, f.f).Holders), 0)
 	if mode == "identity" {
@@ -384,6 +389,38 @@ func checkAgyUsageExternalLogin(t *testing.T, mode string) {
 	if f.calls != 3 || agyState(t, f.f).Active != "agy-2" || len(rows["agy-2"].Windows) != 4 || !reflect.DeepEqual(rows["agy"], before["agy"]) {
 		t.Fatal("next settlement did not publish only b's usage")
 	}
+}
+
+func checkAgyUsageSettlementFailure(t *testing.T, mode string) {
+	f := newAgyUsageFixture(t)
+	seedAgy(t, f.f, "a", "b")
+	f.refresh(t)
+	designOK(t, f.p.store.SaveQuotaError(t.Context(), "agy", "previous a error", f.now))
+	before := quotaRowsByKey(t, f.p.store)
+	queried := f.p.queried["agy"]
+	quota := f.p.quotas["agy"]
+	state := f.p.state.Accounts["agy"]
+	slot := agyState(t, f.f)
+	f.now = f.now.Add(time.Minute)
+	f.f.cred = agyCredential("b", "unverified-private-b")
+	f.mode = mode
+	f.refresh(t)
+	if !reflect.DeepEqual(before, quotaRowsByKey(t, f.p.store)) || !sameQuota(quota, f.p.quotas["agy"]) || f.p.state.Accounts["agy"] != state {
+		t.Fatal("failed settlement published an unverified account result")
+	}
+	compareEqual(t, f.p.queried["agy"], queried)
+	compareEqual(t, agyState(t, f.f), slot)
+	compareEqual(t, f.calls, 2)
+	// Since a was not queried, its next actual failure can recheck immediately.
+	f.f.cred = agyCredential("a", "private-a")
+	f.mode, f.failTurn = "", true
+	_, err := f.p.Complete(t.Context(), codex.Request{Provider: "agy", Model: "gemini"})
+	if !errors.Is(err, codex.ErrProviderUnavailable) {
+		t.Fatal("wrong original turn failure", err)
+	}
+	compareEqual(t, f.calls, 3)
+	compareEqual(t, quotaRowsByKey(t, f.p.store)["agy"].Error, "")
+	compareEqual(t, len(agyState(t, f.f).Holders), 0)
 }
 
 func checkAgyUsageUnsupported(t *testing.T, config string) {

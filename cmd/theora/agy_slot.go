@@ -207,27 +207,27 @@ func (s *agySlot) settle(ctx context.Context, state *agySlotState) (*agyObservat
 
 // A holder excludes Theora switches, not terminal logins. Bind both successful
 // observations and explicit rejections to the credential actually queried.
-func (s *agySlot) queryStatus(ctx context.Context, state agySlotState) (codex.Quota, error) {
+func (s *agySlot) queryStatus(ctx context.Context, state agySlotState) (*agyObservation, error) {
 	before, err := s.read()
 	if err != nil {
-		return codex.Quota{}, errSlotIO
+		return nil, errSlotIO
 	}
 	if before == nil || agyDigest(before) != state.Digest {
-		return codex.Quota{}, errSlotChanged
+		return nil, errSlotChanged
 	}
 	account, err := s.account(state.Active)
 	if err != nil {
-		return codex.Quota{}, err
+		return nil, err
 	}
 	email, q, queryErr := s.identify(ctx)
 	after, err := s.read()
 	if err != nil {
-		return codex.Quota{}, errSlotIO
+		return nil, errSlotIO
 	}
 	if !reflect.DeepEqual(before, after) || (queryErr == nil && email != account.Email) {
-		return codex.Quota{}, errSlotChanged
+		return nil, errSlotChanged
 	}
-	return q, queryErr
+	return &agyObservation{Key: state.Active, Email: account.Email, Quota: q}, queryErr
 }
 
 func (s *agySlot) writable(state *agySlotState) error {
