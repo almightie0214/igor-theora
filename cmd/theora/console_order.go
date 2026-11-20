@@ -97,7 +97,7 @@ func (c *consoleControl) disconnect(data []byte, target consoleTarget) (consoleR
 	var err error
 	if input.Provider == "agy" {
 		if err = c.agy.disconnect(c.ctx, input.Account); err != nil {
-			return nil, 409, errors.New(lang.Text(language, err.Error()))
+			return nil, 409, localizeAgyError(language, err)
 		}
 		err = removeAccountOrder(secretsDir(), input.Provider, input.Account)
 	} else {

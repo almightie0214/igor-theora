@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -185,7 +187,11 @@ func checkAgyAPIBusy(t *testing.T) {
 			before := directorySnapshot(t, secretsDir())
 			cred := a.f.cred
 			row := a.post(t, "/provider/cli/add", `{"provider":"agy"}`, 409)
-			compareEqual(t, row["error"], "agy 작업이 끝난 뒤 추가할 수 있다")
+			want := "agy 작업이 끝난 뒤 추가할 수 있다"
+			if mode == "externalProcess" {
+				want += ": agy 실행 중"
+			}
+			compareEqual(t, row["error"], want)
 			a.post(t, "/provider/disconnect", `{"provider":"agy","account":"agy-2"}`, 409)
 			assertSnapshot(t, secretsDir(), before)
 			compareEqual(t, a.f.cred, cred)
@@ -272,21 +278,86 @@ func checkAgyAPILanguage(t *testing.T) {
 			release := agyAcquire(t, a.f, "agy")
 			defer func() { designOK(t, release()) }()
 			for _, request := range []struct {
-				path, provider, message string
-				status                  int
+				path, body, message string
+				status              int
 			}{
-				{"/provider/cli/add", "codex", "agy 계정 관리를 지원하지 않습니다", 400},
-				{"/provider/cli/adopt", "agy", "아직 로그인되지 않았다", 409},
-				{"/provider/cli/add", "agy", "agy 작업이 끝난 뒤 추가할 수 있다", 409},
+				{"/provider/cli/add", `{"provider":"codex"}`, "agy 계정 관리를 지원하지 않습니다", 400},
+				{"/provider/cli/adopt", `{"provider":"agy"}`, "아직 로그인되지 않았다", 409},
+				{"/provider/cli/add", `{"provider":"agy"}`, "agy 작업이 끝난 뒤 추가할 수 있다", 409},
+				{"/provider/disconnect", `{"provider":"agy","account":"agy"}`, "agy 로그인 칸 사용 중", 409},
 			} {
-				row := a.post(t, request.path, `{"provider":"`+request.provider+`"}`, request.status)
-				want := request.message
-				if language.Code != "ko" {
-					want = lang.Table(language.Code)[request.message]
-				}
-				compareEqual(t, row["error"], want)
+				row := a.post(t, request.path, request.body, request.status)
+				compareEqual(t, row["error"], agyLanguageText(t, language.Code, request.message))
 			}
+			designOK(t, release())
+			checkAgyAPIFailureLanguage(t, a, language.Code)
 		})
+	}
+}
+
+func agyLanguageText(t *testing.T, code, id string) string {
+	t.Helper()
+	if code == "ko" {
+		return id
+	}
+	text, ok := lang.Table(code)[id]
+	if !ok {
+		t.Fatalf("%s missing API message %q", code, id)
+	}
+	return text
+}
+
+func checkAgyAPIFailureLanguage(t *testing.T, a *agyAPIFixture, code string) {
+	text := func(id string) string { return agyLanguageText(t, code, id) }
+	for _, test := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"unavailable", errAgyStatusUnavailable, text("agy 사용량을 조회할 수 없습니다")},
+		{"rejected", errAgyRejected, text("agy 저장 자격이 거절되었습니다")},
+		{"timeout", errors.Join(errAgyStatusUnavailable, context.DeadlineExceeded), text("agy 사용량을 조회할 수 없습니다") + " " + text("조회 시간 초과")},
+		{"canceled", errors.Join(errAgyStatusUnavailable, context.Canceled), text("agy 사용량을 조회할 수 없습니다") + " " + text("조회 취소됨")},
+		{"format", codex.ErrQuotaFormat, text("agy 사용량 응답 형식 오류")},
+		{"wrapped", fmt.Errorf("fixture detail: %w", errAgyStatusUnavailable), "fixture detail: " + text("agy 사용량을 조회할 수 없습니다")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			a.f.cred = agyCredential("a", "private-a")
+			a.f.queryErr = test.err
+			row := a.post(t, "/provider/cli/adopt", `{"provider":"agy"}`, 409)
+			compareEqual(t, row["error"], test.want)
+		})
+	}
+	a.f.queryErr = nil
+	a.f.onIdentify = func(n int) { a.f.cred = agyCredential("a", fmt.Sprint(n)) }
+	row := a.post(t, "/provider/cli/adopt", `{"provider":"agy"}`, 409)
+	compareEqual(t, row["error"], text("agy 로그인 칸이 바뀌는 중"))
+	a.f.onIdentify, a.f.cred = nil, nil
+	row = a.post(t, "/provider/disconnect", `{"provider":"agy","account":"agy"}`, 409)
+	compareEqual(t, row["error"], text("agy 계정 없음"))
+	a.f.cred = agyCredential("a", "private-a")
+	a.post(t, "/provider/cli/adopt", `{"provider":"agy"}`, 200)
+	a.f.processes = true
+	row = a.post(t, "/provider/disconnect", `{"provider":"agy","account":"agy"}`, 409)
+	compareEqual(t, row["error"], text("agy 로그인 칸 사용 중")+": "+text("agy 실행 중"))
+	row = a.post(t, "/provider/cli/add", `{"provider":"agy"}`, 409)
+	compareEqual(t, row["error"], text("agy 작업이 끝난 뒤 추가할 수 있다")+": "+text("agy 실행 중"))
+	checkAgyAPIReadFailureLanguage(t, a, code)
+}
+
+func checkAgyAPIReadFailureLanguage(t *testing.T, a *agyAPIFixture, code string) {
+	read := a.f.slot.read
+	a.f.slot.read = func() (*codex.CLISlotCredential, error) { return nil, errors.New("private-a") }
+	row := a.post(t, "/provider/cli/adopt", `{"provider":"agy"}`, 409)
+	want := agyLanguageText(t, code, "agy 로그인 칸 자료를 읽거나 저장할 수 없습니다")
+	compareEqual(t, row["error"], want)
+	a.f.slot.read = read
+	writeTestFile(t, filepath.Join(secretsDir(), "agy-slot.json"), `{"adding":`)
+	row = a.post(t, "/provider/cli/adopt", `{"provider":"agy"}`, 409)
+	compareEqual(t, row["error"], want)
+	rows, err := consoleProviderRowsWithSlot(a.c.agy)
+	if rows != nil || !errors.Is(err, errSlotIO) || err.Error() != want {
+		t.Fatal("provider read did not preserve and translate the slot failure", err)
 	}
 }
 

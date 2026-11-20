@@ -84,7 +84,7 @@ func (c *consoleControl) providerCLI(ctx context.Context, path string, data []by
 	case "/provider/cli/add":
 		err = c.agy.add(ctx)
 		if errors.Is(err, errSlotBusy) {
-			err = errors.New("agy 작업이 끝난 뒤 추가할 수 있다")
+			err = &consoleAgyError{err, strings.ReplaceAll(err.Error(), errSlotBusy.Error(), "agy 작업이 끝난 뒤 추가할 수 있다")}
 		}
 		row["command"] = "agy"
 	case "/provider/cli/adopt":
@@ -99,11 +99,40 @@ func (c *consoleControl) providerCLI(ctx context.Context, path string, data []by
 		return nil, 400, errors.New(lang.Text(language, "agy 계정 요청 형식 오류"))
 	}
 	if err != nil {
-		return nil, 409, errors.New(lang.Text(language, err.Error()))
+		return nil, 409, localizeAgyError(language, err)
 	}
 	c.signals.change(c.home, []string{"login"})
 	c.wakeEngine(c.home, target.Wake)
 	return row, 200, nil
+}
+
+type consoleAgyError struct {
+	cause error
+	text  string
+}
+
+func (e *consoleAgyError) Error() string { return e.text }
+func (e *consoleAgyError) Unwrap() error { return e.cause }
+
+// Translate known diagnostics within wrapped/joined errors without losing their
+// additional details or the original error identities.
+func localizeAgyError(language string, err error) error {
+	text := strings.NewReplacer(
+		errSlotBusy.Error(), lang.Text(language, "agy 로그인 칸 사용 중"),
+		errAccountGone.Error(), lang.Text(language, "agy 계정 없음"),
+		errSlotChanged.Error(), lang.Text(language, "agy 로그인 칸이 바뀌는 중"),
+		errSlotIO.Error(), lang.Text(language, "agy 로그인 칸 자료를 읽거나 저장할 수 없습니다"),
+		errAgyRejected.Error(), lang.Text(language, "agy 저장 자격이 거절되었습니다"),
+		errAgyStatusUnavailable.Error(), lang.Text(language, "agy 사용량을 조회할 수 없습니다"),
+		"agy 실행 중", lang.Text(language, "agy 실행 중"),
+		"agy 계정 추가 중", lang.Text(language, "agy 계정 추가 중"),
+		"agy 작업이 끝난 뒤 추가할 수 있다", lang.Text(language, "agy 작업이 끝난 뒤 추가할 수 있다"),
+		"아직 로그인되지 않았다", lang.Text(language, "아직 로그인되지 않았다"),
+		context.DeadlineExceeded.Error(), lang.Text(language, "조회 시간 초과"),
+		context.Canceled.Error(), lang.Text(language, "조회 취소됨"),
+		codex.ErrQuotaFormat.Error(), lang.Text(language, "agy 사용량 응답 형식 오류"),
+	).Replace(err.Error())
+	return &consoleAgyError{err, text}
 }
 
 func (c *consoleControl) providerConnect(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {

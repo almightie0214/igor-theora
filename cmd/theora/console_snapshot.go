@@ -72,7 +72,7 @@ func consoleProviderRowsWithSlot(agy *agySlot) ([]consoleRow, error) {
 			if agy != nil {
 				state, err := agy.snapshot()
 				if err != nil {
-					return nil, err
+					return nil, localizeAgyError(lang.Current(), err)
 				}
 				row["adding"] = state.Adding
 			}
