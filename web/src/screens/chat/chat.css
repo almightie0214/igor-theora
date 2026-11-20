@@ -25,6 +25,7 @@
 @media (prefers-reduced-motion: reduce) { .chat-working { animation: none; } }
 .chat-work-log h3 { position: sticky; top: 0; background: var(--bg-sub); padding: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .chat-work-log pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.chat-work-commentary { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-md); color: var(--text-sub); }
 .chat-work-log summary { padding-block: var(--sp-2); overflow-wrap: anywhere; }
 .chat-stream { min-width: 0; margin-block: var(--sp-2); }
 .chat-stream small { display: block; color: var(--muted); font-size: var(--fs-xs); }

@@ -60,7 +60,7 @@ it('exposes shared read failures without erasing Task news and cancels/refills o
   await act(async () => f.requests.calls[1].reply({ error: 'goal unavailable' }, 500));
   expect(within(chatPane()).getByRole('alert').textContent).toContain('goal unavailable');
   expect(within(chatPane()).getAllByRole('link', { name: /완료/ })).toHaveLength(2);
-  act(() => f.store.tables({ project: 'A', tables: ['tasks'] })); expect(f.requests.calls).toHaveLength(3);
+  await user.click(within(chatPane()).getByRole('button', { name: '다시 시도' })); expect(f.requests.calls).toHaveLength(3);
   act(() => f.store.setVisible(false)); expect(f.requests.calls[2].init.signal?.aborted).toBe(true);
   await act(async () => f.requests.calls[2].reply(goalReply('B')));
   act(() => f.store.setVisible(true)); await waitFor(() => expect(f.requests.calls).toHaveLength(4));
@@ -70,4 +70,27 @@ it('exposes shared read failures without erasing Task news and cancels/refills o
   act(() => f.store.tables({ project: 'A', tables: ['tasks'] })); expect(f.requests.calls).toHaveLength(count);
   await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A g/ }));
   await waitFor(() => expect(f.requests.calls).toHaveLength(count + 1));
+});
+it.each([{ refresh: false, pane: '진행' }, { refresh: true, pane: '대화' }])('retries a shared Goal error from $pane after refresh=$refresh without SSE and never rereads healthy tab switches', async ({ refresh, pane }) => {
+  const f = goalFixture(), user = userEvent.setup(); f.mount();
+  if (refresh) {
+    await act(async () => f.requests.calls[0].reply(goalReply('A')));
+    act(() => f.store.tables({ project: 'A', tables: ['tasks'] }));
+  }
+  const failed = f.requests.calls.length - 1;
+  await act(async () => f.requests.calls[failed].reply({ error: 'temporary failure' }, 500));
+  await user.click(screen.getByRole('tab', { name: '대화' }));
+  await user.click(screen.getByRole('tab', { name: '진행' }));
+  if (pane === '대화') await user.click(screen.getByRole('tab', { name: '대화' }));
+  expect(f.requests.calls).toHaveLength(failed + 1);
+  const region = pane === '대화' ? chatPane() : screen.getByRole('region', { name: 'Goal 진행' });
+  expect(within(region).getByRole('alert').textContent).toContain('temporary failure');
+  await user.click(within(region).getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(f.requests.calls).toHaveLength(failed + 2));
+  expect(f.requests.calls[failed + 1].path).toBe('/api/goal/g?project=A');
+  await act(async () => f.requests.calls[failed + 1].reply(goalReply('A')));
+  expect(within(region).queryByRole('alert')).toBeNull();
+  await user.click(screen.getByRole('tab', { name: '대화' }));
+  await user.click(screen.getByRole('tab', { name: '진행' }));
+  expect(f.requests.calls).toHaveLength(failed + 2);
 });

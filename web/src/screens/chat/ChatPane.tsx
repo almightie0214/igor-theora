@@ -15,6 +15,7 @@ import { runningTurn } from './types';
 import type { ChatRead } from './types';
 import type { TimelineItem } from './timeline';
 import type { GoalTasks } from './useGoalTasks';
+import { GoalReadError } from './GoalReadError';
 import './chat.css';
 
 export type ChatPaneProps = {
@@ -45,7 +46,7 @@ function GoalReadNotice({ goalTasks }: Pick<ChatPaneProps, 'goalTasks'>) {
   const { read } = goalTasks;
   return <div aria-busy={read.loading || read.refreshing}>
     {(read.loading || read.refreshing) && <p role="status">{t('Goal 불러오는 중…')}</p>}
-    {read.error && <Callout kind="error">{t('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.')} · {read.error.message}</Callout>}
+    <GoalReadError goalTasks={goalTasks} />
     {read.stale && read.data && <small>{t('일부 자료 미확인')}</small>}
   </div>;
 }

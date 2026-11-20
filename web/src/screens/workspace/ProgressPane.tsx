@@ -1,10 +1,10 @@
 import { t } from '../../app/language';
 import { useSource } from '../../data';
 import type { Row } from '../../data';
-import { Callout } from '../../parts/surfaces';
 import { Icon } from '../../parts/controls';
 import type { GoalDetail, TaskRow } from '../detail/useTaskDetail';
 import type { GoalTasks } from '../chat/useGoalTasks';
+import { GoalReadError } from '../chat/GoalReadError';
 import { ItemStatus } from './GoalList';
 import { GoalActions } from './GoalActions';
 import { Questions } from './Questions';
@@ -43,7 +43,7 @@ export function ProgressPane({ target, item, detail, goalTasks, onChat, active }
   const view = goalView(target, head, item);
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>
     <GoalHead view={view} target={target} goal={read.data} tasks={tasks} loading={read.loading} />
-    {read.error && <Callout kind="error">{t('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.')} · {read.error.message}</Callout>}
+    <GoalReadError goalTasks={goalTasks} />
     <Questions owner={targetKey(target)} tasks={tasks} detail={detail} onChat={onChat} />
     <TaskList owner={targetKey(target)} tasks={tasks} project={target.project} goal={target.goal} active={active} />
   </section>;
