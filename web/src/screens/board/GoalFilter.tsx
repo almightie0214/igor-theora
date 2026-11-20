@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria';
 import { Autocomplete, Dialog, DialogTrigger, Input, ListBox, ListBoxItem, Popover, TextField } from 'react-aria-components';
 import { Check } from 'lucide-react';
@@ -6,6 +6,7 @@ import { t } from '../../app/language';
 import { IconButton, SmallLabelButton } from '../../parts/controls';
 import { goalKey, goalLabel } from './model';
 import type { BoardTask, Project } from './model';
+import { focusVisible } from '../../shell/ScreenRegion';
 import './goal-filter.css';
 
 type GoalOption = { id: string; label: string; count: number };
@@ -43,10 +44,17 @@ export function GoalFilter({ tasks, selected, onChange, projects = noProjects }:
   }
   options = options.filter(option => option.count > 0 || selected.has(option.id));
   const label = t('{0} 필터', 'Goal');
-  return <DialogTrigger>
-    <IconButton icon="filter" label={label + (selected.size ? t(' · {0}개 선택', selected.size) : '')}
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null), wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    // Empty collections may consume Aria's restore target; the live header survives.
+    if (wasOpen.current && !open) focusVisible(trigger.current);
+    wasOpen.current = open;
+  }, [open]);
+  return <DialogTrigger isOpen={open} onOpenChange={setOpen}>
+    <IconButton ref={trigger} icon="filter" label={label + (selected.size ? t(' · {0}개 선택', selected.size) : '')}
       aria-pressed={selected.size > 0} className="goal-filter-trigger" />
-    <Popover className="goal-filter-popover" placement="bottom start" offset={4} containerPadding={8}>
+    <Popover isNonModal className="goal-filter-popover" placement="bottom start" offset={4} containerPadding={8}>
       <Dialog aria-label={label} className="goal-filter-dialog">
         <GoalFilterList options={options} selected={selected} onChange={onChange} />
       </Dialog>

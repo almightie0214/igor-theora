@@ -47,7 +47,9 @@ function targetFromState<T extends ExecutionTarget>(state: ConsoleState, target:
   const isTask = !target.execution_scope || target.execution_scope === 'task';
   const row = isTask ? sourceTask(source, target) : undefined;
   const missing = !!(isTask && source && (source.tasks || source.graph_tasks) && !row);
+  const name = (target as ExecutionTarget & { project_name?: string }).project_name;
   return { ...target, ...row, project: target.project, missing,
+    ...(name === undefined ? {} : { project_name: name }),
     execution_control: source?.execution as ExecutionControl | undefined ?? target.execution_control };
 }
 function useTarget<T extends ExecutionTarget>(target: T) {

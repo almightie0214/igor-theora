@@ -1,0 +1,31 @@
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it } from 'vitest';
+import { Requests } from '../../data/test-helpers';
+import { fixture, language, task } from './test-helpers';
+import { result } from './search-test-helpers';
+
+beforeEach(() => language());
+it('distinguishes first read, failure, partial zero, confirmed zero and stale rows, and provides explicit retry', async () => {
+  const requests = new Requests(), user = userEvent.setup();
+  const f = fixture([task()], { path: '/tasks?project=A&q=needle', projects: [{ id: 'A', name: 'Alpha' }], fetch: requests.fetch });
+  await waitFor(() => expect(requests.calls).toHaveLength(1)); expect(screen.getByText('불러오는 중')).toBeTruthy();
+  expect(screen.queryAllByRole('status').some(node => node.textContent?.includes('일치하는 Task가 없습니다.'))).toBe(false);
+  await act(async () => requests.calls[0].reply({ error: 'first failure' }, 500));
+  expect(screen.getByText(/관측 없음.*first failure/)).toBeTruthy(); expect(screen.queryByRole('grid')).toBeNull();
+  await user.click(screen.getByRole('button', { name: '새로고침' }));
+  await waitFor(() => expect(requests.calls).toHaveLength(2));
+  await act(async () => requests.calls[1].reply({ ...result('needle', []), partial: true, registry_error: 'registry offline' }));
+  expect(screen.getByText(/registry offline/)).toBeTruthy();
+  expect(screen.queryAllByRole('status').some(node => node.textContent?.includes('일치하는 Task가 없습니다.'))).toBe(false);
+  act(() => f.store.tables({ project: 'A', tables: ['tasks'] })); await waitFor(() => expect(requests.calls).toHaveLength(3));
+  await act(async () => requests.calls[2].reply(result('needle', [])));
+  await screen.findByText('일치하는 Task가 없습니다.');
+  act(() => f.store.tables({ project: 'A', tables: ['tasks'] })); await waitFor(() => expect(requests.calls).toHaveLength(4));
+  await act(async () => requests.calls[3].reply(result('needle', [task()]))); await screen.findByText('Task t');
+  const table = screen.getByRole('grid');
+  act(() => f.store.tables({ project: 'A', tables: ['task_edges'] })); await waitFor(() => expect(requests.calls).toHaveLength(5));
+  expect(screen.getByText('새로고침 중')).toBeTruthy(); expect(screen.getByRole('grid')).toBe(table);
+  await act(async () => requests.calls[4].reply({ error: 'refresh failure' }, 500));
+  expect(screen.getByText(/refresh failure/).textContent).toContain('마지막 확인'); expect(screen.getByText('Task t')).toBeTruthy();
+});

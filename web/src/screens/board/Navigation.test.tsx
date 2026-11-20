@@ -1,0 +1,172 @@
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, expect, it } from 'vitest';
+import { Button } from '../../parts/controls';
+import { defaultTasks, fixture, language, task } from './test-helpers';
+import { Requests } from '../../data/test-helpers';
+import { result } from './search-test-helpers';
+
+beforeEach(() => language());
+async function go(path: string) {
+  await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
+}
+function wide() {
+  const rect = HTMLDivElement.prototype.getBoundingClientRect;
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: 1400, height: 900 });
+  return () => { HTMLDivElement.prototype.getBoundingClientRect = rect; };
+}
+it.each(['/tasks?project=A&goal=ignored', '/?view=status&project=A&goal=ignored'])('retains list identity, filters, sort, folds and scroll through foreign detail close on %s', async path => {
+  const restore = wide();
+  try {
+    const user = userEvent.setup(); const f = fixture(undefined, { path, slots: {
+      detail: (context, selected) => ({ id: JSON.stringify([context.address.source, context.address.goal, context.address.taskId]),
+        title: selected?.title || context.address.taskId, children: <><textarea aria-label="지시" />
+          <Button onPress={() => context.onOpen(task('foreign', { project: 'B' }))}>Foreign Task</Button></> }),
+    } });
+    const grid = await screen.findByRole('grid');
+    const blocked = screen.getByRole('button', { name: '막힘 1' }); await user.click(blocked);
+    await user.click(within(grid).getByRole('button', { name: 'Task' }));
+    await user.click(screen.getByRole('button', { name: 'Goal 필터' }));
+    await user.keyboard('{ArrowDown}{Enter}{Escape}');
+    const filter = screen.getByRole('button', { name: /Goal 필터.*1개 선택/ });
+    await go('/settings'); await go(path);
+    expect(screen.getByRole('grid')).toBe(grid); expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(blocked.getAttribute('aria-expanded')).toBe('false');
+    const row = within(grid).getAllByRole('row').find(row => row.textContent?.includes('Task active'))!;
+    const box = grid.closest('.board-content')!; box.scrollTop = 81;
+    await user.click(row); expect(location.pathname).toBe('/task/g/active'); expect(new URLSearchParams(location.search).has('goal')).toBe(false);
+    const draftA = screen.getByRole('textbox', { name: '지시' }); await user.type(draftA, 'A draft');
+    act(() => f.store.rows({ source: 'A', tasks: [{ ...defaultTasks()[0], stage: 'review' }] }));
+    expect(row.getAttribute('aria-selected')).toBe('true'); expect(document.activeElement).toBe(draftA); expect(row.isConnected).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Foreign Task' })); expect(new URLSearchParams(location.search).get('source')).toBe('B');
+    expect((screen.getByRole('textbox', { name: '지시' }) as HTMLTextAreaElement).value).toBe('');
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.getByRole('grid')).toBe(grid); expect(box.scrollTop).toBe(81);
+    expect(filter.getAttribute('aria-pressed')).toBe('true'); expect(blocked.getAttribute('aria-expanded')).toBe('false');
+    expect(within(grid).getByRole('columnheader', { name: /Task/ }).getAttribute('aria-sort')).toBe('ascending');
+    await go('/task/g/active?project=A&source=A&from=tasks&view=status');
+    expect(screen.getByRole('textbox', { name: '지시' })).toBe(draftA); expect((draftA as HTMLTextAreaElement).value).toBe('A draft');
+    await go('/tasks?project=A&view=status'); await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+    await user.click(row); expect(location.pathname).toBe('/task/g/active'); await user.click(row); expect(location.pathname).toBe('/tasks');
+    row.focus(); await user.keyboard('{Enter}'); expect(location.pathname).toBe('/task/g/active');
+    row.focus(); await user.keyboard('{Enter}'); expect(location.pathname).toBe('/tasks');
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+  } finally { restore(); }
+});
+it.each([false, true])('returns to the table scroll owner when SSE removes the detail opener (all rows: %s)', async all => {
+  const restore = wide();
+  try {
+    const user = userEvent.setup(), f = fixture(); const table = await screen.findByRole('grid');
+    const row = within(table).getAllByRole('row').find(row => row.textContent?.includes('Task active'))!;
+    await user.click(row);
+    act(() => f.store.rows({ source: 'A', removed: { tasks: (all ? defaultTasks() : [defaultTasks()[0]]).map(row => ({ goal: row.goal, id: row.id })) } }));
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    await waitFor(() => expect(document.activeElement).toBe(table.closest('.table-scroll')));
+  } finally { restore(); }
+});
+it.each(['row', 'title', 'menu', 'address'] as const)('returns by Task identity after the opener DOM is replaced (opened by %s)', async method => {
+  const restore = wide();
+  try {
+    const user = userEvent.setup(); fixture(); const table = await screen.findByRole('grid');
+    const original = screen.getByRole('link', { name: 'Task active' }).closest('tr')!;
+    const box = table.closest('.board-content')!; box.scrollTop = 93;
+    if (method === 'row') await user.click(original);
+    else if (method === 'title') await user.click(screen.getByRole('link', { name: 'Task active' }));
+    else if (method === 'address') await go('/task/g/active?project=A&source=A&from=tasks&view=status');
+    else {
+      await user.click(within(original).getByRole('button', { name: /더 보기/ }));
+      await user.click(screen.getByRole('menuitem', { name: '상세' }));
+    }
+    const fold = screen.getByRole('button', { name: '실행 중 2' }); await user.click(fold); await user.click(fold);
+    const replacement = screen.getByRole('link', { name: 'Task active' }).closest('tr')!;
+    expect(replacement).not.toBe(original); expect(original.isConnected).toBe(false);
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    await waitFor(() => expect(document.activeElement).toBe(replacement)); expect(box.scrollTop).toBe(93);
+  } finally { restore(); }
+});
+it('keeps narrow detail lists inert and resets only transient filters/sort when changing project', async () => {
+  const user = userEvent.setup(); fixture(); const grid = await screen.findByRole('grid');
+  await user.click(screen.getByRole('button', { name: '일시정지 1' }));
+  await user.click(screen.getByRole('link', { name: 'Task paused' })); expect(grid.closest('[inert]')).not.toBeNull();
+  await user.click(screen.getByRole('button', { name: '뒤로' })); expect(grid.closest('[inert]')).toBeNull();
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Task paused' }).closest('tr')).toBe(document.activeElement));
+  expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('true');
+  await go('/tasks?project=B'); await go('/tasks?project=A');
+  expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('false');
+});
+it('keeps root for the workspace and makes Goal/chat links independent from the row selection', async () => {
+  fixture([task('question', { status: 'paused', pause_reason: 'answer_wait', human_questions: [{ seq: 1, chat: 77 }] })]);
+  const grid = await screen.findByRole('grid');
+  expect(within(grid).getByRole('link', { name: 'Goal 대화' }).getAttribute('href')).toBe('/design/77?project=A');
+  expect(within(grid).getByRole('link', { name: /Alpha.*g/ }).getAttribute('href')).toBe('/goal/g?project=A');
+  await go('/'); expect(screen.queryByRole('grid')).toBeNull();
+});
+it.each(['initial', 'refresh'] as const)('resumes %s search through RegisteredScreens leave and same-address revisit without a new SSE signal', async phase => {
+  const requests = new Requests(), path = '/tasks?project=A&q=needle';
+  const f = fixture([task()], { path, fetch: requests.fetch, projects: [{ id: 'A', name: 'Alpha' }] });
+  await waitFor(() => expect(requests.calls).toHaveLength(1));
+  if (phase === 'refresh') {
+    await act(async () => requests.calls[0].reply(result('needle', [task()])));
+    await screen.findByText('Task t'); act(() => f.store.tables({ project: 'A', tables: ['tasks'] }));
+    await waitFor(() => expect(requests.calls).toHaveLength(2));
+  }
+  const old = requests.calls.length - 1;
+  await go('/projects'); expect(requests.calls[old].init.signal?.aborted).toBe(true);
+  await go(path); await waitFor(() => expect(requests.calls).toHaveLength(old + 2));
+  expect(screen.getByText(phase === 'initial' ? '불러오는 중' : '새로고침 중')).toBeTruthy();
+  await act(async () => requests.calls[old].reply({ error: 'obsolete failure' }, 500));
+  await act(async () => requests.calls[old + 1].reply(result('needle', [task('fresh')])));
+  await screen.findByText('Task fresh'); expect(screen.queryByText('obsolete failure')).toBeNull();
+  expect(requests.calls).toHaveLength(old + 2);
+});
+it.each(['A', 'B'])('keeps default detail content for source %s independent of pending/excluding search and list scope', async source => {
+  const requests = new Requests(), restore = wide(), user = userEvent.setup();
+  try {
+    const title = source === 'A' ? 'Local existing Task' : 'Foreign existing Task';
+    fixture([task('same', { title: 'Local existing Task' })], { beta: [task('same', { project: 'B', title: 'Foreign existing Task' })], fetch: requests.fetch });
+    await screen.findByRole('grid');
+    await go(`/task/g/same?project=A&source=${source}&from=tasks&view=status`);
+    const heading = screen.getByRole('heading', { name: title });
+    expect(screen.queryByText('대상을 찾을 수 없습니다.')).toBeNull();
+    await user.type(screen.getByRole('searchbox'), 'x');
+    await waitFor(() => expect(requests.calls).toHaveLength(1)); expect(heading.isConnected).toBe(true);
+    expect(screen.getByText(title, { selector: 'p' })).toBeTruthy();
+    await act(async () => requests.calls[0].reply(result('x', [])));
+    expect(screen.queryByText('대상을 찾을 수 없습니다.')).toBeNull();
+    expect(screen.getByRole('heading', { name: title })).toBe(heading);
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    expect(location.pathname).toBe('/tasks'); expect(new URLSearchParams(location.search).get('project')).toBe('A');
+    expect(new URLSearchParams(location.search).get('q')).toBe('x');
+  } finally { restore(); }
+});
+it.each(['Beta', '전체 프로젝트'])('resets filters and sort after hidden A to %s to A header selections, but not a plain round trip', async scope => {
+  const user = userEvent.setup(); fixture(); const table = await screen.findByRole('grid');
+  await user.click(screen.getByRole('button', { name: '일시정지 1' }));
+  await user.click(within(table).getByRole('button', { name: 'Task' }));
+  await user.click(screen.getByRole('button', { name: 'Goal 필터' })); await user.keyboard('{ArrowDown}{Enter}{Escape}');
+  await go('/settings'); await go('/tasks?project=A');
+  expect(screen.getByRole('button', { name: /Goal 필터.*1개 선택/ }).getAttribute('aria-pressed')).toBe('true');
+  await go('/?project=A');
+  for (const name of [scope, 'Alpha']) {
+    await user.click(screen.getByRole('button', { name: / 프로젝트$/ })); await user.click(await screen.findByRole('option', { name }));
+  }
+  await act(async () => history.back()); await waitFor(() => expect(new URLSearchParams(location.search).get('project')).toBe(scope === 'Beta' ? 'B' : ''));
+  await act(async () => history.back()); await waitFor(() => expect(new URLSearchParams(location.search).get('project')).toBe('A'));
+  await act(async () => history.back()); await screen.findByRole('grid');
+  expect(screen.getByRole('grid')).toBe(table);
+  expect(screen.getByRole('button', { name: 'Goal 필터' }).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('false');
+  expect(within(table).getByRole('columnheader', { name: /Task/ }).getAttribute('aria-sort')).toBe('none');
+});
+it('moves row focus without navigation, activates once by Enter, and keeps nested links and double-click independent', async () => {
+  const restore = wide();
+  try {
+    const user = userEvent.setup(); fixture(); await screen.findByRole('grid');
+    const row = screen.getByRole('link', { name: 'Task active' }).closest('tr')!; row.focus();
+    await user.keyboard('{ArrowDown}'); expect(location.pathname).toBe('/tasks');
+    await user.keyboard('{Enter}'); expect(location.pathname).toBe('/task/g/paused');
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    await user.dblClick(row); expect(location.pathname).toBe('/tasks');
+    await user.click(screen.getByRole('link', { name: 'Task active' })); expect(location.pathname).toBe('/task/g/active');
+  } finally { restore(); }
+});

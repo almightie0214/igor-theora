@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useAddress } from '../app/navigation';
+import { CurrentProjectContext, useAddress } from '../app/navigation';
+import { readAddress } from '../app/address';
+import type { Address } from '../app/address';
 import { useApi, useDataSelector } from '../data';
 import { ShellEventsContext } from '../shell/ShellServices';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
@@ -13,6 +15,30 @@ import './header.css';
 export type Project = { id: string; name: string; error?: string };
 const ProjectsContext = createContext<{ projects: Project[]; error: string }>({ projects: [], error: '' });
 export const useHeaderProjects = () => useContext(ProjectsContext);
+const ProjectSelectionContext = createContext(0);
+export const useProjectSelectionRevision = () => useContext(ProjectSelectionContext);
+
+function selectionScope(address: Address, currentProject: string): string | undefined {
+  // Report filters and non-selection screens do not change console selection.
+  if (address.path === '/usage') return;
+  if (address.list === 'decisions' && !address.query.has('project')) {
+    if (address.taskId) return;
+    const saved: unknown = window.history.state?.theoraSelectedProject;
+    if (typeof saved !== 'string' && !currentProject) return;
+    return readAddress(new URL('/decisions', address.url), {
+      selectedProject: typeof saved === 'string' ? saved : '', currentProject,
+    }).project;
+  }
+  if (address.list || address.path === '/' || address.path?.startsWith('/goal/')) return address.project;
+}
+function ProjectSelection({ children }: { children: ReactNode }) {
+  const scope = selectionScope(useAddress(), useContext(CurrentProjectContext));
+  const [observed, setObserved] = useState(() => ({ scope, revision: 0 }));
+  if (scope !== undefined && scope !== observed.scope) {
+    setObserved({ scope, revision: observed.revision + (observed.scope === undefined ? 0 : 1) });
+  }
+  return <ProjectSelectionContext value={observed.revision}>{children}</ProjectSelectionContext>;
+}
 export function HeaderServices({ children, reload }: { children: ReactNode; reload?: () => void }) {
   const api = useApi();
   const [actions] = useState(() => {
@@ -20,9 +46,9 @@ export function HeaderServices({ children, reload }: { children: ReactNode; relo
     ['engine-start', 'engine-stop', 'ui-stop', 'ui-restart'].forEach(name => value.posted(name));
     return value;
   });
-  return <ActionsContext value={actions}><ProjectSources><HeaderToolsProvider>
+  return <ActionsContext value={actions}><ProjectSelection><ProjectSources><HeaderToolsProvider>
     <ReloadBoundary reload={reload}><ThemeServices>{children}</ThemeServices></ReloadBoundary>
-  </HeaderToolsProvider></ProjectSources></ActionsContext>;
+  </HeaderToolsProvider></ProjectSources></ProjectSelection></ActionsContext>;
 }
 function ProjectSources({ children }: { children: ReactNode }) {
   const api = useApi(), events = useContext(ShellEventsContext), address = useAddress();

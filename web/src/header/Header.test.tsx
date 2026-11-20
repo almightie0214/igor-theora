@@ -10,7 +10,7 @@ import type { Fetch } from '../data';
 import { base, deferred } from '../data/test-helpers';
 import { Shell } from '../shell/Shell';
 import { Header } from './Header';
-import { HeaderServices } from './HeaderServices';
+import { HeaderServices, useProjectSelectionRevision } from './HeaderServices';
 
 beforeEach(() => {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); history.replaceState({}, '', '/tasks');
@@ -33,6 +33,31 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
   </HeaderServices>}</CurrentProjectContext></ConsoleDataProvider>);
   return { store, calls, reloads: () => reloads, ...view };
 }
+function SelectionProbe() { return <output aria-label="선택 판본">{useProjectSelectionRevision()}</output>; }
+it('counts real header scope changes across screens but not report filters, same selection, SSE, source, search or plain navigation', async () => {
+  history.replaceState({}, '', '/tasks?project=A');
+  const f = fixture(undefined, <SelectionProbe />), user = userEvent.setup();
+  const epoch = () => Number(screen.getByLabelText('선택 판본').textContent);
+  const go = async (path: string, state = {}) => { await act(async () => {
+    history.pushState(state, '', path); window.dispatchEvent(new PopStateEvent('popstate'));
+  }); };
+  const select = async (name: string) => {
+    await user.click(screen.getByRole('button', { name: / 프로젝트$/ })); await user.click(await screen.findByRole('option', { name }));
+  };
+  expect(epoch()).toBe(0); await select('Alpha'); expect(epoch()).toBe(0);
+  act(() => f.store.rows({ source: 'A', counts: { running: 2 } })); expect(epoch()).toBe(0);
+  for (const path of ['/tasks?project=A&q=x', '/task/g/t?project=A&source=B&from=tasks', '/settings', '/projects', '/usage?project=B', '/tasks?project=A']) {
+    await go(path, { theoraSelectedProject: 'A' }); expect(epoch()).toBe(0);
+  }
+  await go('/?project=A'); await select('Beta'); expect(epoch()).toBe(1);
+  await select('Alpha'); expect(epoch()).toBe(2); await select('전체 프로젝트'); expect(epoch()).toBe(3);
+  await select('Alpha'); expect(epoch()).toBe(4);
+  await act(async () => history.back()); await waitFor(() => expect(epoch()).toBe(5));
+  await act(async () => history.forward()); await waitFor(() => expect(epoch()).toBe(6));
+  await go('/decisions', { theoraSelectedProject: 'B' }); expect(epoch()).toBe(7);
+  await go('/task/g/t?from=decisions&source=A', { theoraSelectedProject: 'B' }); expect(epoch()).toBe(7);
+  await go('/decisions', { theoraSelectedProject: 'A' }); expect(epoch()).toBe(8);
+});
 const posts = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method === 'POST');
 async function resize(width: number) { await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); }); }
 

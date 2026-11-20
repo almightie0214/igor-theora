@@ -46,6 +46,8 @@ export function ScreenRegion({ children }: { children: ReactNode }) {
 
 type Entry = { key: string; route: Route; address: Address };
 function screenKey(route: Route, address: Address) {
+  // The board list owns route/project; PanelLayout owns source/Goal/Task details.
+  if (route.name === 'board' && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
   const target = address.taskId || address.chatId || address.reportId || address.path?.startsWith('/goal/');
   return JSON.stringify([route.name, address.project, address.source, target ? address.path : '']);
 }

@@ -17,11 +17,12 @@ export function DataTable<T>(props: DataTableProps<T>) {
   return <ConfiguredTable key={configurationKey(props)} {...props} />;
 }
 function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, label,
-  selectionMode = 'none', selectedKeys, defaultSelectedKeys, onSelectionChange, onRowAction,
-  defaultSortDescriptor, emptyState }: DataTableProps<T>) {
+  selectionMode = 'none', selectionBehavior, selectedKeys, defaultSelectedKeys, onSelectionChange, onRowAction,
+  defaultSortDescriptor, emptyState, collapsedKeys, onCollapsedChange }: DataTableProps<T>) {
   const config = useMemo(() => ({ columns, widthKey, room, saved, memory }), [columns, widthKey, room, saved, memory]);
   const { preferences, widths, order } = useTablePreferences(config);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string | number>>(() => new Set());
+  const [localCollapsed, setCollapsed] = useState<ReadonlySet<Key>>(() => new Set());
+  const collapsed = collapsedKeys ?? localCollapsed;
   const rows = useMemo(() => visibleRows(items, columns, order, collapsed), [items, columns, order, collapsed]);
   const { ref, layout } = useSizing(config, rows.length);
   const fitted = useMemo(() => fitWidths(config, layout.area, widths, layout.content, layout.heads), [config, layout, widths]);
@@ -33,11 +34,12 @@ function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, lab
     const column = columns.find(column => column.id === key);
     if (column?.sortValue) preferences.setOrder(config, nextOrder(order, column));
   };
-  const toggle = (id: string | number) => setCollapsed(previous => {
-    const next = new Set(previous);
+  const toggle = (id: string | number) => {
+    const next = new Set(collapsed);
     if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
+    if (collapsedKeys === undefined) setCollapsed(next);
+    onCollapsedChange?.(next);
+  };
   return <div ref={ref} className="table-scroll" tabIndex={0} role="region"
     aria-label={t('{0} 표 가로 스크롤', label)}
     onPointerDownCapture={resize.clearClick}
@@ -48,7 +50,7 @@ function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, lab
     }}>
     <ResizableTableContainer className="table-container" onResize={resize.change} onResizeEnd={resize.commit}>
       <Table aria-label={label} className="data-table" style={{ width: sumWidths(resize.values) }}
-        selectionMode={selectionMode} selectedKeys={selectedKeys} defaultSelectedKeys={defaultSelectedKeys}
+        selectionMode={selectionMode} selectionBehavior={selectionBehavior} selectedKeys={selectedKeys} defaultSelectedKeys={defaultSelectedKeys}
         onSelectionChange={onSelectionChange} onRowAction={action}
         sortDescriptor={order ?? defaultSortDescriptor} onSortChange={descriptor => sort(String(descriptor.column))}>
         {renderHeader(columns, config, resize.values, layout, resize, order ?? defaultSortDescriptor, sort)}

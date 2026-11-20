@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { Selection } from 'react-aria-components';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -145,6 +147,40 @@ it('exposes a section heading, description and its keyboard action', async () =>
   expect(added).toBe(1);
 });
 
+function ControlledSelection({ actions }: { actions: (string | number)[] }) {
+  const [selectedKeys, setSelectedKeys] = useState<Selection>(new Set());
+  return <DataTable {...base} items={rows} selectionMode="single" selectionBehavior="replace"
+    selectedKeys={selectedKeys} onSelectionChange={setSelectedKeys} onRowAction={key => actions.push(key)} />;
+}
+it('keeps repeated Enter actions active before and after controlled single selection while Space only selects', async () => {
+  const user = userEvent.setup(), actions: (string | number)[] = [];
+  render(<ControlledSelection actions={actions} />);
+  const row = screen.getByRole('row', { name: /Alpha/ }); row.focus();
+  await user.keyboard('{Enter}'); expect(actions).toEqual(['a']);
+  await user.keyboard(' '); expect(row.getAttribute('aria-selected')).toBe('true'); expect(actions).toEqual(['a']);
+  await user.keyboard('{Enter}{Enter}'); expect(actions).toEqual(['a', 'a', 'a']);
+  await user.keyboard('{ArrowDown}'); expect(screen.getByRole('row', { name: /Beta/ }).contains(document.activeElement)).toBe(true);
+});
+it('renders controlled folds only from the parent, notifies once with an immutable next Set, and accepts external changes', async () => {
+  const user = userEvent.setup(), initial = new Set<string | number>(['g1']), notices: Set<string | number>[] = [];
+  const items: TableItem<Value>[] = [
+    { type: 'group', id: 'g1', label: 'One', rows: rows.slice(0, 2) },
+    { type: 'group', id: 'g2', label: 'Two', rows: rows.slice(2) },
+  ];
+  const props = { items, collapsedKeys: initial, onCollapsedChange: (keys: Set<string | number>) => { notices.push(keys); } };
+  const { update } = draw(props);
+  expect(titles()).toEqual(['One', 'Two', 'Gamma']);
+  const toggle = screen.getByRole('button', { name: 'One' }); await user.click(toggle);
+  expect(notices).toHaveLength(1); expect([...notices[0]]).toEqual([]); expect([...initial]).toEqual(['g1']);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false'); expect(titles()).toEqual(['One', 'Two', 'Gamma']);
+  update({ ...props, collapsedKeys: notices[0] });
+  expect(toggle.getAttribute('aria-expanded')).toBe('true'); expect(titles()).toEqual(['One', 'Alpha', 'Beta', 'Two', 'Gamma']);
+  await user.click(screen.getByRole('button', { name: '사용량' }));
+  expect(titles()).toEqual(['One', 'Beta', 'Alpha', 'Two', 'Gamma']);
+  update({ ...props, collapsedKeys: new Set(['g2']) });
+  expect(titles()).toEqual(['One', 'Beta', 'Alpha', 'Two']); expect(notices).toHaveLength(1);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '사용량' }));
+});
 it('announces a supplied empty state', () => {
   draw({ items: [], emptyState: '비어 있음' });
   expect(screen.getByText('비어 있음')).not.toBeNull();

@@ -21,6 +21,9 @@ export type TableItem<T> = TableRow<T> | TableGroup<T>;
 export type DataTableProps<T> = Omit<WidthConfig, 'columns'> & {
   label: string; columns: readonly TableColumn<T>[]; items: readonly TableItem<T>[];
   selectionMode?: 'none' | 'single' | 'multiple';
+  selectionBehavior?: 'toggle' | 'replace';
+  collapsedKeys?: ReadonlySet<Key>;
+  onCollapsedChange?: (keys: Set<Key>) => void;
   selectedKeys?: Selection; defaultSelectedKeys?: Iterable<Key>;
   onSelectionChange?: (keys: Selection) => void;
   onRowAction?: (key: Key) => void;
