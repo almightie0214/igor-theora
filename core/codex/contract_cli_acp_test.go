@@ -30,7 +30,7 @@ func TestCLIACP(t *testing.T) {
 		{"splitResume", checkACPSplitResume},
 		{"resume", checkACPResume},
 		{"resumeFailures", checkACPResumeFailures},
-		{"failures", checkACPFailures},
+		{"failures", checkACPFailures}, {"quota", checkACPQuota},
 		{"models", checkACPModels},
 	} {
 		t.Run(test.name, test.check)

@@ -35,6 +35,7 @@ func TestCLIRoute(t *testing.T) {
 	t.Run("targetCooldown", checkCLITargetCooldown)
 	t.Run("partialFailedUsage", checkCLIRoutePartialUsage)
 	t.Run("HTTPFailedUsage", checkCLIRouteHTTPUsage)
+	t.Run("agyQuotaFallback", checkCLIRouteAgyQuota)
 }
 
 func cliRoutePATH(t *testing.T, connected bool) string {
@@ -546,5 +547,213 @@ func checkCLIRouteStderr(t *testing.T) {
 	}
 	if len(tail.data) != 64<<10 || strings.Contains(string(tail.data), "obsolete") || !strings.HasSuffix(string(tail.data), "tail-marker") {
 		t.Fatal("stderr tail not bounded")
+	}
+}
+
+type acpRoutePeer struct {
+	t      *testing.T
+	mode   string
+	starts int
+}
+
+func (p *acpRoutePeer) start(_ context.Context, _ string, argv, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+	p.starts++
+	if !slices.Equal(argv, []string{"agy", "acp", "--disable-telemetry"}) {
+		p.t.Errorf("wrong agy argv %v", argv)
+	}
+	in, input := io.Pipe()
+	output, out := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		defer out.Close()
+		done <- p.serve(json.NewDecoder(in), json.NewEncoder(out))
+	}()
+	var once sync.Once
+	stop := func() error {
+		once.Do(func() {
+			input.Close()
+			output.Close()
+			in.Close()
+			out.Close()
+			if err := <-done; err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, io.EOF) {
+				p.t.Errorf("fake agy route peer: %v", err)
+			}
+		})
+		return nil
+	}
+	return input, output, stop, nil
+}
+
+func (p *acpRoutePeer) serve(in *json.Decoder, out *json.Encoder) error {
+	for {
+		var call struct {
+			ID     json.RawMessage                  `json:"id"`
+			Method string                           `json:"method"`
+			Params struct{ ConfigID, Value string } `json:"params"`
+		}
+		if err := in.Decode(&call); err != nil {
+			return err
+		}
+		switch call.Method {
+		case "initialize":
+			if err := out.Encode(consoleRow{"jsonrpc": "2.0", "id": call.ID, "result": consoleRow{"protocolVersion": 1}}); err != nil {
+				return err
+			}
+		case "session/new", "session/load":
+			if err := out.Encode(consoleRow{"jsonrpc": "2.0", "id": call.ID, "result": consoleRow{"sessionId": "agy-route-session"}}); err != nil {
+				return err
+			}
+		case "session/set_config_option":
+			opts := []consoleRow{{"id": "model", "currentValue": call.Params.Value}, {"id": "thought_level", "currentValue": "high"}}
+			if err := out.Encode(consoleRow{"jsonrpc": "2.0", "id": call.ID, "result": consoleRow{"configOptions": opts}}); err != nil {
+				return err
+			}
+		case "session/prompt":
+			return p.replyPrompt(out, call.ID)
+		default:
+			return fmt.Errorf("unexpected ACP method %s", call.Method)
+		}
+	}
+}
+
+func (p *acpRoutePeer) replyPrompt(out *json.Encoder, id json.RawMessage) error {
+	for _, chunk := range []string{"⚠ Individual quota reached. ", "Please upgrade your subscription to increase your limits. Resets in 4h45m22s."} {
+		if err := out.Encode(consoleRow{
+			"jsonrpc": "2.0",
+			"method":  "session/update",
+			"params": consoleRow{
+				"sessionId": "agy-route-session",
+				"update":    consoleRow{"sessionUpdate": "agent_message_chunk", "content": consoleRow{"type": "text", "text": chunk}},
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	if p.mode == "rpcError" {
+		return out.Encode(consoleRow{"jsonrpc": "2.0", "id": id, "error": consoleRow{"code": -32000, "message": "transport failed"}})
+	}
+	usage := consoleRow{"inputTokens": 5020, "outputTokens": 30, "cachedReadTokens": 4050, "cachedWriteTokens": 7}
+	return out.Encode(consoleRow{"jsonrpc": "2.0", "id": id, "result": consoleRow{"stopReason": "end_turn", "usage": usage}})
+}
+
+func checkCLIRouteAgyQuota(t *testing.T) {
+	t.Run("httpFallback", checkCLIRouteAgyHTTPFallback)
+	t.Run("allLimited", checkCLIRouteAgyAllLimited)
+	t.Run("generalFailureNoFallback", checkCLIRouteAgyGeneralNoFallback)
+	for _, mode := range []string{"quota", "rejected", "healthy"} {
+		t.Run("generalRecheck/"+mode, func(t *testing.T) { checkCLIRouteAgyGeneralRecheck(t, mode) })
+	}
+}
+
+func agyRouteRequest(withFallback bool) codex.Request {
+	req := codex.Request{
+		Provider: "agy", Model: "claude-opus-5-5", Effort: "high", CacheKey: "agy-route-cache", RunID: "agy-route-run",
+		Items: []codex.Item{{Kind: "message", Role: "user", Text: "route question"}},
+	}
+	if withFallback {
+		req.Fallback = []codex.Target{{Provider: "codex", Model: "http-model", Effort: "high"}}
+	}
+	return req
+}
+
+func checkCLIRouteAgyHTTPFallback(t *testing.T) {
+	p, _, calls := cliRouteProvider(t, 200)
+	// Clear the OS credential slot so the route test never touches host credentials and covers unsupported-OS fallback.
+	p.agy = nil
+	cliRoutePATH(t, true)
+	peer := &acpRoutePeer{t: t, mode: "quota"}
+	p.cli["agy"].StartAgent = peer.start
+	resp, err := p.Complete(t.Context(), agyRouteRequest(true))
+	if err != nil || resp.Status != "completed" || resp.Provider != "codex" || resp.Account != "codex" || resp.Model != "http-model" || *calls != 1 || peer.starts != 1 {
+		t.Fatalf("agy quota did not switch to HTTP: resp %+v err %v calls %d starts %d", resp, err, *calls, peer.starts)
+	}
+	for _, item := range resp.Items {
+		if strings.Contains(item.Text, "Individual quota") {
+			t.Fatalf("quota notice leaked into items: %+v", resp.Items)
+		}
+	}
+	if resp.Usage != (codex.Usage{}) {
+		t.Fatalf("failed agy usage merged into final response usage: %+v", resp.Usage)
+	}
+	assertAgyRouteTriedOnce(t, resp.Tried, p.now())
+}
+
+func checkCLIRouteAgyAllLimited(t *testing.T) {
+	p, _, calls := cliRouteProvider(t, 200)
+	p.agy = nil
+	cliRoutePATH(t, true)
+	peer := &acpRoutePeer{t: t, mode: "quota"}
+	p.cli["agy"].StartAgent = peer.start
+	resp, err := p.Complete(t.Context(), agyRouteRequest(false))
+	var quota *codex.ErrQuotaReached
+	if !errors.As(err, &quota) || !errors.Is(err, codex.ErrProviderUnavailable) || len(quota.Quota.Windows) != 0 || !strings.Contains(quota.Body, "Individual quota reached") || len(resp.Items) != 0 || *calls != 0 {
+		t.Fatalf("all-limited agy returned wrong error: resp %+v err %v calls %d", resp, err, *calls)
+	}
+	assertAgyRouteTriedOnce(t, resp.Tried, p.now())
+}
+
+func checkCLIRouteAgyGeneralNoFallback(t *testing.T) {
+	p, _, calls := cliRouteProvider(t, 200)
+	p.agy = nil
+	cliRoutePATH(t, true)
+	peer := &acpRoutePeer{t: t, mode: "rpcError"}
+	p.cli["agy"].StartAgent = peer.start
+	resp, err := p.Complete(t.Context(), agyRouteRequest(true))
+	var quota *codex.ErrQuotaReached
+	if !errors.Is(err, codex.ErrProviderUnavailable) || errors.As(err, &quota) || *calls != 0 || len(resp.Tried) != 1 {
+		t.Fatalf("general ACP failure fell back or became quota: resp %+v err %v calls %d", resp, err, *calls)
+	}
+}
+
+func checkCLIRouteAgyGeneralRecheck(t *testing.T, mode string) {
+	p, _, calls := cliRouteProvider(t, 200)
+	cliRoutePATH(t, true)
+	slot := fakeAgyBoundary(t, p.dir)
+	p.agy = slot.slot
+	p.useStore(t.Context(), homeQuotaStore(t))
+	seedAgy(t, slot, "a")
+	slot.slot.identify = func(context.Context) (string, codex.Quota, error) {
+		switch mode {
+		case "rejected":
+			return "", codex.Quota{}, errAgyRejected
+		case "quota":
+			return "a", codex.Quota{Windows: []codex.QuotaWindow{{Label: "1주 · Claude/GPT", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)}}}, nil
+		default:
+			return "a", codex.Quota{Windows: []codex.QuotaWindow{{Label: "1주 · Claude/GPT", UsedPercent: 20, ResetsAt: p.now().Add(time.Hour)}}}, nil
+		}
+	}
+	peer := &acpRoutePeer{t: t, mode: "rpcError"}
+	p.cli["agy"].StartAgent = peer.start
+	resp, err := p.Complete(t.Context(), agyRouteRequest(true))
+	if mode == "healthy" {
+		var quota *codex.ErrQuotaReached
+		if !errors.Is(err, codex.ErrProviderUnavailable) || errors.As(err, &quota) || *calls != 0 {
+			t.Fatalf("healthy recheck unexpectedly fell back: resp %+v err %v calls %d", resp, err, *calls)
+		}
+		return
+	}
+	if err != nil || resp.Account != "codex" || *calls != 1 || len(resp.Tried) != 1 {
+		t.Fatalf("confirmed %s did not switch to HTTP: resp %+v err %v calls %d", mode, resp, err, *calls)
+	}
+}
+
+func assertAgyRouteTriedOnce(t *testing.T, tried []codex.Tried, at time.Time) {
+	t.Helper()
+	if len(tried) != 1 {
+		t.Fatalf("want 1 tried record, got %+v", tried)
+	}
+	got := tried[0]
+	wantUsage := codex.Usage{Input: 9077, CachedInput: 4050, Output: 30, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
+	if got.Provider != "agy" || got.Account != "agy" || got.Model != "claude-opus-5-5" || got.Usage != wantUsage {
+		t.Fatalf("wrong tried entry: %+v", got)
+	}
+	s := homeQuotaStore(t)
+	run, err := s.StartRun(t.Context(), store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Attempt: 1, Round: 1, StartedAt: at})
+	designOK(t, err)
+	designOK(t, s.AppendEvent(t.Context(), run, "note", string(mustJSON(t, map[string]any{"provider_tried": tried})), at))
+	var rows []store.UsageSample
+	designOK(t, s.UsageSamples(t.Context(), nil, nil, func(row store.UsageSample) error { rows = append(rows, row); return nil }))
+	if len(rows) != 1 || rows[0].RequestKind != "tried" || *rows[0].Provider != "agy" || *rows[0].Model != "claude-opus-5-5" || *rows[0].Usage.Input != 9077 || *rows[0].Usage.CachedInput != 4050 || *rows[0].Usage.Output != 30 {
+		t.Fatalf("wrong stored agy tried usage: %+v", rows)
 	}
 }
