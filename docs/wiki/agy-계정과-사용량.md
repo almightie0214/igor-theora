@@ -22,7 +22,15 @@ description: Windows agy 로그인 칸의 계정 교대와 신원 검증, 사용
 
 `cmd/theora/agy_status.go`의 `agyStatus`는 셸 없이 `agy -p /usage --log-file`을 소유 프로세스로 시작하고 30초 안에 출력과 종료를 기다린다. 로그에서 이메일을, 탭 구분 표에서 남은 비율과 재설정 시각을 읽는다. `agyUsage`는 사용률을 100에서 남은 비율을 뺀 값으로 저장하며 주간·5시간 창과 Gemini·Claude/GPT 묶음을 표시한다. `cmd/theora/quota_skip.go`의 `windowApplies`는 ` · ` 뒤 이름을 `/`로 나눈 조각 중 하나가 모델 ID에 들어 있으면 창을 적용한다. 해당 창이 100% 이상이고 재설정 전이면 그 계정을 건너뛴다.
 
-명시적 인증 실패는 로그에 `Print mode: silent auth failed`와 `invalid_grant` 또는 `no stored credentials found`가 함께 있을 때만 `errAgyRejected`다. 그 밖의 실행 실패·타임아웃·신원 누락은 조회 장애이고 잘못된 표는 형식 오류다. 일반 실행 장애 뒤 재확인은 계정당 1분 간격을 쓰지만, 모델·강도 미지원처럼 구체적인 결과는 먼저 기존 대상별 cooldown을 적용한다(`accountResult`, `quotaRecheck`). 저장 자격의 명시적 거절은 해당 자격 digest에 묶인 `rejected`로 기록하고 새 자격 판에서 풀린다.
+명시적 인증 실패는 로그에 `Print mode: silent auth failed`와 `invalid_grant` 또는 `no stored credentials found`가 함께 있을 때만 `errAgyRejected`다. 그 밖의 실행 실패·타임아웃·신원 누락은 조회 장애이고 잘못된 표는 형식 오류다. 일반 실행 장애는 `agyFailureResult`가 재조회에서 실제 quota 또는 명시적 자격 거절을 확인할 때만 전환한다. 모델·강도 미지원은 기존 대상별 cooldown을 적용한다. 저장 자격의 명시적 거절은 해당 자격 digest에 묶인 `rejected`로 기록하고 새 자격 판에서 풀린다.
+
+### 한도 안내와 요청 안 전환
+
+[[구독-CLI-provider#실패 분류]]에서 정상 prompt의 한도 안내를 `ErrQuotaReached`로 분류하면 `cmd/theora/account_switch.go`의 `fileProvider.Complete` → `accountResult` → `applyAccountOutcome`이 기존 `nextModel` 순서로 다음 후보를 고른다. 실패한 응답은 `Tried`에 한 번 기록하고 성공 응답의 사용량과 분리한다. 후보가 모두 막히면 `noTarget`은 quota 오류를 돌려준다.
+
+`quotaRecheck`는 해당 계정·모델에 이미 적용되는 창을 먼저 확인하고 필요하면 상태 조회를 시도한다. 검증된 관측 시각이 있는 순차 요청은 마지막 관측 후 1분 이내에 재조회하지 않지만, 신원 미확정이나 동시 요청까지 포함한 전역 횟수 상한은 아니다. 정산에서 얻은 관측은 재사용하고 신원 검증과 holder 규칙은 그대로다. 확인된 100% 창은 저장된 모델군과 reset 시각에 따라 선택에서 제외된다.
+
+조회 실패·간격 제한·holder 충돌이나 미지원 OS로 창을 확인하지 못해도 이 요청에서 받은 한도 사실은 유지한다. `applyAccountOutcome`은 이번 요청에 한해 실패한 계정·모델을 제외하므로 같은 모델의 다른 effort는 건너뛰지만 다른 모델은 시도할 수 있다. 다음 요청으로 이 임시 제외를 옮기지 않는다. 안내의 기간이나 `Individual`만으로 창의 종류·모델군·reset 시각을 추정해 저장하지 않으며, 검증된 차단 창이 없으면 최종 오류에도 reset 시각을 만들어 넣지 않는다. 일반 장애를 모두 fallback시키는 정책은 아니다. 근거: `cmd/theora/account_switch.go`, `cmd/theora/quota_skip.go`, 가짜 칸과 ACP 상대를 사용하는 `cmd/theora/agy_quota_fallback_contract_test.go`. 실제 착륙 후 운영 응답에서 전환이 일어났는지는 이 위키 갱신에서 확인하지 못했다.
 
 `cmd/theora/child_signals.go`의 새로고침은 현재 칸만 읽는다. 정산이 이미 식별했다면 그 관측을 재사용하고, 아니면 `queryStatus`가 조회 전후 자격과 성공 이메일을 검증한다. 신원이 검증되지 않은 결과는 이전 계정의 quota·오류·조회 시각이나 거절로 귀속하지 않는다. 대신 새로고침 작업 자체의 오류는 `AgyRefreshError`로 별도 게시해 기존 관측과 구별한다. 저장 실패 시 게시된 값으로 확정하지 않아 다음 새로고침에서 같은 결과도 다시 게시할 수 있다. 칸 밖 계정은 마지막 관측과 시각을 보여 줄 뿐 추정하지 않는다.
 
