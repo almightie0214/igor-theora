@@ -9,11 +9,10 @@ import type { ChatSummary, InboxItem } from '../workspace/types';
 import { ChatReading } from './ChatReading';
 import { ChatSessionContext, useSession } from './session';
 import { failureNews, taskNews, timeline } from './timeline';
-import { TurnSeat } from './TurnSeat';
 import type { RenderTurn } from './TurnSeat';
+import { ChatTranscript } from './turns';
 import { runningTurn } from './types';
 import type { ChatRead } from './types';
-import type { TimelineItem } from './timeline';
 import type { GoalTasks } from './useGoalTasks';
 import { GoalReadError } from './GoalReadError';
 import './chat.css';
@@ -55,14 +54,6 @@ function EmptyChat({ target, chat }: Pick<ChatPaneProps, 'target' | 'chat'>) {
   if (target.kind === 'goal' && !chat) return <p>{t('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.')}</p>;
   return null;
 }
-function Timeline({ items, project, chat, active, live, renderTurn }: {
-  items: readonly TimelineItem[]; project: string; chat?: number; active: boolean; live?: number; renderTurn?: RenderTurn;
-}) {
-  return items.map(item => <div key={item.key} data-reading-key={item.key}>
-    {item.kind === 'news' ? <p className="chat-task-news"><time dateTime={item.at} data-user>{item.at}</time> · <a href={item.news.href} data-user>{item.news.text}</a></p>
-      : <TurnSeat turn={item.turn} project={project} chat={chat} active={active} live={live === item.turn.id} renderTurn={renderTurn} />}
-  </div>);
-}
 export function ChatPane(props: ChatPaneProps) {
   const { target, attention, detail, goalTasks, compose, renderTurn } = props;
   const { shown, current, session, items, live } = usePaneModel(props);
@@ -74,7 +65,8 @@ export function ChatPane(props: ChatPaneProps) {
       <ReadNotice detail={detail} /><GoalReadNotice goalTasks={goalTasks} />
       <ChatReading owner={owner} active={shown}>
         <EmptyChat target={target} chat={current} />
-        <Timeline items={items} project={target?.project ?? ''} chat={current?.id} active={shown} live={live?.id} renderTurn={renderTurn} />
+        <ChatTranscript items={items} turns={detail.data?.turns ?? []} chat={detail.data?.chat ?? current}
+          project={target?.project ?? ''} active={shown} live={live?.id} renderTurn={renderTurn} />
       </ChatReading>
       <div className="chat-compose-seat">{compose}</div>
     </section>

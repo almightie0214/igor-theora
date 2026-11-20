@@ -1,0 +1,126 @@
+import { useId } from 'react';
+import { t } from '../../../app/language';
+import { Icon, IconButton } from '../../../parts/controls';
+import { SourceBox } from '../../../parts/surfaces';
+import {
+  CopyBodyButton, DeliveryStatusIcon, LocalAttachmentList, QueueMessage,
+  SentAttachmentList, localCopyText, resolveDeliveryStatus,
+  resolveQueueActionsState, turnCopyText,
+} from '../../chat-files';
+import type { ChatAttachment, QueueAction, QueueActionsState } from '../../chat-files';
+import type { PhotoScope } from '../../chat-photo';
+import { retroCardText, reviewText, reviseRevision } from './format';
+import { TimeMark } from './TimeMark';
+import type { LocalRequest, TranscriptChat, TranscriptTurn } from './types';
+
+function SystemTurn({ turn }: { turn: TranscriptTurn }) {
+  const text = turn.text ?? '';
+  const label = turn.kind === 'review' ? reviewText(text) : t('검토 지적 반영 · {0}', reviseRevision(text));
+  return <div className="chat-system" data-message={`${turn.id}:system`}>
+    <p>{label} <TimeMark at={turn.created_at} /></p>
+    {turn.kind === 'revise' && (
+      <details className="chat-findings">
+        <summary>{t('검토 지적 보기')}</summary>
+        <SourceBox text={text} format="text" />
+      </details>
+    )}
+  </div>;
+}
+
+function BubbleContent({ turn, project, scope, allPhotos, scopeKey }: {
+  turn: TranscriptTurn;
+  project: string;
+  scope?: PhotoScope;
+  allPhotos?: readonly ChatAttachment[];
+  scopeKey: string;
+}) {
+  return <div className="chat-bubble mine">
+    <div className="chat-user-row">
+      {!!turn.attachments?.length && <SentAttachmentList items={turn.attachments} source={project}
+        scope={scope} allPhotos={allPhotos} layout="bubble" />}
+      {!!turn.text && <p data-user="" className="chat-message">{retroCardText(turn.text)}</p>}
+    </div>
+    <div className="chat-bubble-meta chat-user-meta">
+      <CopyBodyButton kind="user" copyId={turn.id} scopeKey={scopeKey} getText={() => turnCopyText(turn, 'user')} />
+      <TimeMark at={turn.created_at} />
+      <DeliveryStatusIcon status={resolveDeliveryStatus(turn, turn.applied)} />
+    </div>
+  </div>;
+}
+
+export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasPendingTurn,
+  editing, queueBusy, hasAccepted, isComposing, canEdit, onQueueAction }: {
+  turn: TranscriptTurn;
+  chat?: TranscriptChat;
+  project: string;
+  scope?: PhotoScope;
+  allPhotos?: readonly ChatAttachment[];
+  scopeKey: string;
+  hasPendingTurn: boolean;
+  editing?: boolean;
+  queueBusy?: boolean;
+  hasAccepted?: boolean;
+  isComposing?: boolean;
+  canEdit: boolean;
+  onQueueAction: (turn: TranscriptTurn, action: QueueAction) => void;
+}) {
+  if (turn.kind === 'answer') return null;
+  if (turn.kind === 'review' || turn.kind === 'revise') return <SystemTurn turn={turn} />;
+  const baseState = resolveQueueActionsState(turn, chat ?? {}, { hasPendingTurn, busy: queueBusy, hasAccepted });
+  const queueState: QueueActionsState = canEdit ? baseState : {
+    ...baseState,
+    disabled: { ...baseState.disabled, edit: true },
+  };
+  const bubble = <BubbleContent turn={turn} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey} />;
+  return <div className="chat-user" data-message={`${turn.id}:user`} data-editing={editing ? '' : undefined}>
+    {queueState.waiting
+      ? <QueueMessage turnId={turn.id} state={queueState} isComposing={isComposing}
+        onAction={action => onQueueAction(turn, action)}>
+        {bubble}
+      </QueueMessage>
+      : bubble}
+  </div>;
+}
+
+function LocalStatus({ request, onAction }: {
+  request: LocalRequest;
+  onAction?: (request: LocalRequest) => void;
+}) {
+  const reasonId = useId();
+  if (request.state === 'sending') {
+    const label = t('보내는 중');
+    return <span className="chat-delivery-icon" role="img" tabIndex={0} aria-label={label} title={label}>
+      <Icon name="spinner" className="control-spin" />
+    </span>;
+  }
+  const label = request.state === 'uncertain'
+    ? t('전송 결과 미확인 · 눌러서 다시 확인')
+    : t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
+  return <>
+    <IconButton size="small" icon={request.state === 'rejected' ? 'alert' : 'triangle'}
+      className="chat-local-action" label={label} aria-describedby={request.reason ? reasonId : undefined}
+      onPress={() => onAction?.(request)} />
+    {request.reason && <span id={reasonId} className="chat-sr">{request.reason}</span>}
+  </>;
+}
+
+export function LocalBubble({ request, activeKey, scope, scopeKey, onAction }: {
+  request: LocalRequest;
+  activeKey: string;
+  scope?: PhotoScope;
+  scopeKey: string;
+  onAction?: (request: LocalRequest) => void;
+}) {
+  return <div className="chat-user" data-local={request.payload.request_id} data-state={request.state}>
+    <div className="chat-bubble mine">
+      {!!request.files.length && <LocalAttachmentList files={request.files} scope={scope} />}
+      {!!request.payload.text && <p data-user="" className="chat-message">{request.payload.text}</p>}
+      <div className="chat-bubble-meta chat-user-meta">
+        <CopyBodyButton kind="local" copyId={request.payload.request_id} scopeKey={scopeKey}
+          getText={() => localCopyText(request, activeKey)} />
+        <TimeMark at={request.at} />
+        <LocalStatus request={request} onAction={onAction} />
+      </div>
+    </div>
+  </div>;
+}
