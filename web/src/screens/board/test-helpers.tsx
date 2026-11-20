@@ -25,19 +25,19 @@ export function language(code = 'ko') {
   applyLanguage({ langCode: code, languages: [], t: (id, ...args) => (code === 'en' ? english[id] || id : id)
     .replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
 }
-export function fixture(tasks = defaultTasks(), options: { path?: string; fetch?: Fetch; slots?: BoardSlots; projects?: Project[]; beta?: BoardTask[]; screenOnly?: boolean; seed?: boolean } = {}) {
+export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; slots?: BoardSlots; projects?: Project[]; beta?: BoardTask[]; screenOnly?: boolean; seed?: boolean; sources?: string[]; registryRead?: () => Response | Promise<Response> } = {}) {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); localStorage.clear();
   history.replaceState({}, '', options.path ?? '/tasks?project=A&view=status');
   const calls: { path: string; init: RequestInit }[] = [];
   let projects = options.projects ?? [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
   const api = new ApiClient(async (path, init) => {
     calls.push({ path, init });
-    if (path === '/api/projects') return new Response(JSON.stringify({ projects }));
+    if (path === '/api/projects') return options.registryRead ? options.registryRead() : new Response(JSON.stringify({ projects }));
     if (path === '/api/design' && init.method !== 'POST') return new Response(JSON.stringify({ chats: [], projects }));
     return options.fetch ? options.fetch(path, init) : new Response('{}');
   });
   const store = new ConsoleStore(api); store.setVisible(true);
-  const seed = () => store.base({ sources: ['A', 'B'].map(id => ({ project: id, current: id === 'A', after: 1, snapshot: {
+  const seed = (ids = options.sources ?? ['A', 'B']) => store.base({ sources: ids.map(id => ({ project: id, current: id === 'A', after: 1, snapshot: {
     project: { id, name: id === 'A' ? 'Alpha' : 'Beta', prefix: id === 'A' ? 'AL' : 'BE' }, tasks: id === 'A' ? tasks : options.beta ?? [],
     execution: { generation: 10, available: true },
   } })) });

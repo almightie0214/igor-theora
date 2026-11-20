@@ -10,7 +10,7 @@ import type { Fetch } from '../data';
 import { base, deferred } from '../data/test-helpers';
 import { Shell } from '../shell/Shell';
 import { Header } from './Header';
-import { HeaderServices, useProjectSelectionRevision } from './HeaderServices';
+import { HeaderServices, useHeaderProjects, useProjectSelectionRevision } from './HeaderServices';
 
 beforeEach(() => {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); history.replaceState({}, '', '/tasks');
@@ -33,6 +33,50 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
   </HeaderServices>}</CurrentProjectContext></ConsoleDataProvider>);
   return { store, calls, reloads: () => reloads, ...view };
 }
+function RegistryProbe() { return <output aria-label="등록 조회">{JSON.stringify(useHeaderProjects())}</output>; }
+const registryState = () => JSON.parse(screen.getByLabelText('등록 조회').textContent || '{}');
+it.each(['http', 'partial'] as const)('publishes registry pending/completeness with preserved names and %s errors, then clears them on full recovery', async mode => {
+  const initial = deferred<Response>(), broken = deferred<Response>(), recovered = deferred<Response>(); let reply = initial.promise;
+  const f = fixture(undefined, <RegistryProbe />, undefined, () => reply);
+  expect(registryState()).toMatchObject({ pending: true, complete: false, error: '' });
+  const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  await act(async () => { initial.resolve(new Response(JSON.stringify({ projects }))); });
+  expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
+  reply = broken.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  expect(registryState()).toMatchObject({ projects, pending: true, complete: false });
+  await act(async () => { broken.resolve(new Response(JSON.stringify(mode === 'http' ? { error: 'registry offline' }
+    : { projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta', error: 'B unreadable' }], partial: true, registry_error: 'registry offline' }),
+    { status: mode === 'http' ? 500 : 200 })); });
+  expect(registryState()).toMatchObject({ pending: false, complete: false });
+  expect(registryState().error).toContain('registry offline');
+  expect(registryState().projects.map((project: { name: string }) => project.name)).toEqual(['Alpha', 'Beta']);
+  if (mode === 'partial') expect(registryState().projects[1].error).toBe('B unreadable');
+  reply = recovered.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  expect(registryState()).toMatchObject({ pending: true, complete: false });
+  await act(async () => { recovered.resolve(new Response(JSON.stringify({ projects }))); });
+  expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
+  expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(3);
+});
+it.each([
+  ['success', 'signal'], ['failure', 'signal'], ['success', 'hidden'], ['failure', 'hidden'],
+] as const)('rejects an obsolete cancelled registry %s after %s without changing readiness, errors or names', async (completion, reason) => {
+  const old = deferred<Response>(), current = deferred<Response>(); let reply = old.promise;
+  const f = fixture(undefined, <RegistryProbe />, undefined, () => reply);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
+  reply = current.promise;
+  if (reason === 'hidden') {
+    act(() => f.store.setVisible(false));
+    expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
+    act(() => f.store.setVisible(true));
+  } else act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  const reads = f.calls.filter(call => call.path === '/api/projects'); expect(reads).toHaveLength(2); expect(reads[0].init.signal?.aborted).toBe(true);
+  expect(registryState()).toMatchObject({ pending: true, complete: false });
+  await act(async () => { old.resolve(new Response(JSON.stringify(completion === 'success'
+    ? { projects: [{ id: 'A', name: 'Obsolete' }] } : { error: 'obsolete failure' }), { status: completion === 'success' ? 200 : 500 })); });
+  expect(registryState()).toMatchObject({ pending: true, complete: false, error: '' });
+  await act(async () => { current.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Current' }] }))); });
+  expect(registryState()).toMatchObject({ projects: [{ id: 'A', name: 'Current' }], pending: false, complete: true, error: '' });
+});
 function SelectionProbe() { return <output aria-label="선택 판본">{useProjectSelectionRevision()}</output>; }
 it('counts real header scope changes across screens but not report filters, same selection, SSE, source, search or plain navigation', async () => {
   history.replaceState({}, '', '/tasks?project=A');

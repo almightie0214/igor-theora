@@ -13,7 +13,9 @@ import { ThemeServices } from '../screens/theme/ThemeServices';
 import './header.css';
 
 export type Project = { id: string; name: string; error?: string };
-const ProjectsContext = createContext<{ projects: Project[]; error: string }>({ projects: [], error: '' });
+type ProjectRegistry = { projects: Project[]; error: string; pending: boolean; complete: boolean };
+type RegistryRead = ProjectRegistry & { key?: string; api?: ReturnType<typeof useApi> };
+const ProjectsContext = createContext<ProjectRegistry>({ projects: [], error: '', pending: true, complete: false });
 export const useHeaderProjects = () => useContext(ProjectsContext);
 const ProjectSelectionContext = createContext(0);
 export const useProjectSelectionRevision = () => useContext(ProjectSelectionContext);
@@ -56,21 +58,32 @@ function ProjectSources({ children }: { children: ReactNode }) {
   const revision = useDataSelector(state => JSON.stringify([state.signals[state.currentProject]?.base,
     ...Object.values(state.signals).map(signal => signal.tables.projects ?? 0)]));
   const sources = useDataSelector(state => state.sources);
-  const [registry, setRegistry] = useState<Project[]>([]), [error, setError] = useState('');
+  const key = JSON.stringify([current, visible, revision]);
+  const [registry, setRegistry] = useState<RegistryRead>({ projects: [], error: '', pending: true, complete: false });
+  // Invalidate readiness in the same render as a new signal, before the effect starts its GET.
+  const pending = registry.pending || registry.key !== key || registry.api !== api;
   useEffect(() => {
-    if (!visible || !current) return;
+    if (!visible || !current) {
+      setRegistry(previous => ({ ...previous, key, api, pending: true, complete: false }));
+      return;
+    }
     const controller = new AbortController();
+    setRegistry(previous => ({ ...previous, key, api, pending: true, complete: false }));
     void api.get<{ projects: Project[]; partial?: boolean; registry_error?: string }>('/api/projects', { signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
-      setRegistry(result.projects); setError(result.partial ? result.registry_error ?? '' : '');
-    }, failure => { if (!controller.signal.aborted) setError(String(failure.message)); });
+      setRegistry({ projects: result.projects, error: result.registry_error ?? '', pending: false,
+        complete: !result.partial && !result.registry_error, key, api });
+    }, failure => {
+      if (!controller.signal.aborted) setRegistry(previous => ({ ...previous, key, api,
+        error: String(failure.message), pending: false, complete: false }));
+    });
     return () => controller.abort();
-  }, [api, current, visible, revision]);
-  const projects = [...registry];
+  }, [api, current, visible, revision, key]);
+  const projects = [...registry.projects];
   if (current && !projects.some(project => project.id === current)) projects.unshift({ id: current, name: String(sources[current]?.project?.name ?? current) });
   const ids = JSON.stringify([...new Set([...projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
   useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
-  return <ProjectsContext value={{ projects, error }}><WorkspaceSummaryProvider projects={projects}>
+  return <ProjectsContext value={{ projects, error: registry.error, pending, complete: !pending && registry.complete }}><WorkspaceSummaryProvider projects={projects}>
     {children}</WorkspaceSummaryProvider></ProjectsContext>;
 }
 export function useHeaderAttention() {

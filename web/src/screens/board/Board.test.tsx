@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { defaultTasks, fixture, language, task } from './test-helpers';
+import { deferred } from '../../data/test-helpers';
 
 beforeEach(() => language());
 const grid = () => screen.getByRole('grid', { name: 'Task 보드' });
@@ -94,8 +95,101 @@ it('waits for the first base without claiming zero, then shows a confirmed empty
   const f = fixture([], { seed: false });
   const table = await screen.findByRole('grid'); expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
   expect(screen.queryByText('Task가 없습니다.')).toBeNull();
+  await act(async () => f.store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: { project: { id: 'A', name: 'Alpha' } } }] }));
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
   await act(async () => f.seed()); await screen.findByText('Task가 없습니다.');
   expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull(); expect(screen.getByRole('grid')).toBe(table);
+});
+it('waits for the whole source registry and then each source base while preserving its table and open filter', async () => {
+  const registry = deferred<Response>(), user = userEvent.setup(); let initial = true;
+  const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  const b = task('foreign', { project: 'B', goal_title: 'Beta Goal' });
+  const f = fixture([], { path: '/tasks?view=status', seed: false, sources: ['A'], beta: [b], registryRead: () => {
+    if (initial) { initial = false; return registry.promise; }
+    return new Response(JSON.stringify({ projects }));
+  } });
+  const table = await screen.findByRole('grid');
+  await user.click(screen.getByRole('button', { name: 'Goal 필터' })); const input = screen.getByRole('combobox');
+  await user.type(input, 'Beta');
+  await act(async () => f.seed(['A']));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
+  await act(async () => { registry.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }))); });
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
+  await act(async () => f.seed(['B'])); await screen.findByRole('link', { name: 'Task foreign' });
+  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input);
+  expect((input as HTMLInputElement).value).toBe('Beta'); expect(document.activeElement).toBe(input);
+  expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull(); expect(ids()).toEqual(['foreign']);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it.each(['failed', 'partial'] as const)('does not confirm whole-board zero on a %s registry read and recovers without replacing its open filter', async mode => {
+  const first = deferred<Response>(), recovery = deferred<Response>(); let reply = first.promise;
+  const user = userEvent.setup(), b = task('foreign', { project: 'B', goal_title: 'Beta Goal' });
+  const f = fixture([], { path: '/tasks?view=status', sources: ['A'], beta: [b], registryRead: () => reply });
+  const table = await screen.findByRole('grid'); await user.click(screen.getByRole('button', { name: 'Goal 필터' }));
+  const input = screen.getByRole('combobox'); await user.type(input, 'Beta');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull();
+  await act(async () => { first.resolve(new Response(JSON.stringify(mode === 'failed' ? { error: 'registry offline' }
+    : { projects: [{ id: 'A', name: 'Alpha' }], partial: true, registry_error: 'registry offline' }), { status: mode === 'failed' ? 500 : 200 })); });
+  await within(table.closest('.board-content') as HTMLElement).findByText(/registry offline/);
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  reply = recovery.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(2));
+  expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
+  const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  await act(async () => { recovery.resolve(new Response(JSON.stringify({ projects }))); });
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull();
+  reply = Promise.resolve(new Response(JSON.stringify({ projects })));
+  await act(async () => f.seed(['B'])); await screen.findByRole('link', { name: 'Task foreign' });
+  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input); expect(document.activeElement).toBe(input);
+  expect(screen.queryByText(/registry offline/)).toBeNull();
+  act(() => f.store.rows({ source: 'B', removed: { tasks: [{ goal: 'g', id: 'foreign' }] } }));
+  await screen.findByText('Task가 없습니다.'); expect(screen.getByRole('combobox')).toBe(input);
+});
+it.each(['failed', 'partial'] as const)('keeps readable rows and selected zero-count values during a %s registry refresh and complete recovery', async mode => {
+  const broken = deferred<Response>(), restored = deferred<Response>();
+  const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  let reply = Promise.resolve(new Response(JSON.stringify({ projects })));
+  const a = task('kept', { goal_title: 'Alpha Goal' }), user = userEvent.setup();
+  const f = fixture([a], { path: '/tasks?view=status', registryRead: () => reply });
+  const table = await screen.findByRole('grid'); await user.click(screen.getByRole('button', { name: 'Goal 필터' }));
+  const input = screen.getByRole('combobox'); await user.type(input, 'Alpha'); await user.keyboard('{ArrowDown}{Enter}');
+  const row = screen.getByRole('link', { name: 'Task kept' }).closest('tr');
+  reply = broken.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(2));
+  expect(screen.getByRole('link', { name: 'Task kept' }).closest('tr')).toBe(row);
+  await act(async () => { broken.resolve(new Response(JSON.stringify(mode === 'failed' ? { error: 'registry offline' }
+    : { projects, partial: true, registry_error: 'registry offline' }), { status: mode === 'failed' ? 500 : 200 })); });
+  await within(table.closest('.board-content') as HTMLElement).findByText(/registry offline/);
+  expect(screen.getByRole('link', { name: 'Task kept' }).closest('tr')).toBe(row);
+  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'g', id: 'kept' }] } }));
+  const option = () => screen.getByRole('option', { name: 'g | Alpha Goal', selected: true });
+  expect(option().querySelector('small')?.textContent).toBe('0'); expect(screen.queryByText('일치하는 Task가 없습니다.')).toBeNull();
+  reply = restored.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(3));
+  expect(option().querySelector('small')?.textContent).toBe('0');
+  await act(async () => { restored.resolve(new Response(JSON.stringify({ projects }))); });
+  await screen.findByText('일치하는 Task가 없습니다.');
+  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input);
+  expect((input as HTMLInputElement).value).toBe('Alpha'); expect(document.activeElement).toBe(input);
+  expect(option().querySelector('small')?.textContent).toBe('0'); expect(screen.queryByText(/registry offline/)).toBeNull();
+});
+it.each([{ rows: [] }, { rows: null }])('can confirm an explicit single-project empty base $rows despite a pending or failed unrelated registry', async ({ rows }) => {
+  const registry = deferred<Response>(), unreadable = deferred<Response>(); let reply = registry.promise;
+  const f = fixture(rows, { path: '/tasks?project=A&view=status', sources: ['A'], registryRead: () => reply });
+  const table = await screen.findByRole('grid'); await screen.findByText('Task가 없습니다.');
+  expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
+  await act(async () => { registry.resolve(new Response(JSON.stringify({ error: 'registry offline' }), { status: 500 })); });
+  await screen.findByRole('alert');
+  expect(screen.getByRole('grid')).toBe(table); expect(screen.getByText('Task가 없습니다.')).toBeTruthy();
+  expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
+  reply = unreadable.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(2));
+  await act(async () => { unreadable.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha', error: 'A unreadable' }], partial: true }))); });
+  await within(table.closest('.board-content') as HTMLElement).findByText(/A unreadable/);
+  expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.queryByRole('status', { name: '불러오는 중' })).toBeNull();
 });
 it.each(['same', 'next', 'empty', 'outside'] as const)('hands focus from a disappearing chip to %s without overriding another owner', async destination => {
   const f = fixture(), user = userEvent.setup(); await screen.findByRole('grid');

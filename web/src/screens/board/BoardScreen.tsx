@@ -37,7 +37,7 @@ export function BoardScreen({ address, slots = {} }: ScreenProps & { slots?: Boa
   return <ProjectScope key={address.project} address={address} slots={slots} />;
 }
 function useBoardData(address: ScreenProps['address']) {
-  const registry = useBoardValue(useHeaderProjects().projects);
+  const header = useHeaderProjects(), registry = useBoardValue(header.projects);
   const projects = useDataSelector(useCallback(state => {
     const entries: readonly Project[] = registry.length ? registry : Object.keys(state.sources).map(id => ({ id, name: String(state.sources[id].project?.name ?? id) }));
     return entries.map(project => ({ ...project, prefix: String(state.sources[project.id]?.project?.prefix ?? 'G') }));
@@ -46,9 +46,12 @@ function useBoardData(address: ScreenProps['address']) {
   const observation = useDataSelector(useCallback(state => {
     const scoped = address.project ? projects.filter(project => project.id === address.project) : projects;
     const readable = scoped.filter(project => !project.error);
-    const pending = !scoped.length || readable.some(project => !Array.isArray(state.sources[project.id]?.tasks));
-    return { pending, complete: !pending && readable.length === scoped.length };
-  }, [address.project, projects]));
+    const waiting = !scoped.length || readable.some(project => !state.signals[project.id]?.base
+      || state.sources[project.id]?.tasks === undefined);
+    const registryComplete = Boolean(address.project) || header.complete;
+    const pending = address.project ? waiting : header.pending || registryComplete && waiting;
+    return { pending, complete: registryComplete && !pending && readable.length === scoped.length };
+  }, [address.project, projects, header.pending, header.complete]));
   const allTasks = useBoardValue(useDataSelector(useCallback(state => {
     // Detail presence is independent of list scope and server search membership.
     const sources = [...projects, ...Object.keys(state.sources).filter(id => !projects.some(project => project.id === id))
@@ -65,7 +68,7 @@ function useBoardData(address: ScreenProps['address']) {
     return rows.map(task => ({ ...task, hint: taskHint(task, allTasks, projects) })).filter(task => !taskEnded(task) && !task.closed)
       .sort((a, b) => a.goalLabel.localeCompare(b.goalLabel, 'en', { numeric: true }) || (a.seq ?? 0) - (b.seq ?? 0));
   }, [matches, projects, allTasks]));
-  return { projects, search, allTasks, tasks, observation };
+  return { projects, search, allTasks, tasks, observation, registryError: header.error };
 }
 function useBoardValue<T>(value: T): T {
   const [previous, remember] = useState(value);
@@ -114,6 +117,7 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
     <PanelLayout detail={resolveDetail(context, selected, slots, close)} onClose={close} memoryKey="board" returnFocus={returnFocus}>
       <div className="board-content" ref={content}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
+        {!address.project && !address.search && data.registryError && <Callout kind="error">{t('일부 프로젝트 조회 불가: {0}', data.registryError)}</Callout>}
         {view === 'status' && !address.search && data.observation.pending && <div className="board-loading" role="status" aria-label={t('불러오는 중')}><span /><span /><span /></div>}
         <Activity mode={view === 'status' && !blocked ? 'visible' : 'hidden'}>
           <StatusBoard {...context} onToggle={toggle} selected={selected} filter={filter} onFilter={onFilter} chip={chip} onChip={onChip} grouped={grouped} />
