@@ -1,0 +1,277 @@
+import { act, render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { applyLanguage } from '../../app/language';
+import { useAddress } from '../../app/navigation';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import type { Fetch, SourceSnapshot } from '../../data';
+import { deferred } from '../../data/test-helpers';
+import { ShellServices } from '../../shell/ShellServices';
+import type { OverviewTask } from './OverviewTab';
+import type { DetailTabRegistration, DetailTabSlotProps, DetailTabSlots } from './tabs';
+import { TaskDetail } from './TaskDetail';
+import type { GoalDetail } from './useTaskDetail';
+
+export type TargetReply =
+  | { kind: 'ok'; body: unknown }
+  | { kind: 'error'; status: number; body?: unknown }
+  | { kind: 'deferred'; onRequest: (resolve: (body: unknown, status?: number) => void, signal?: AbortSignal | null) => void };
+
+export type DetailCall = {
+  method: string;
+  path: string;
+  target: string;
+  signal?: AbortSignal | null;
+};
+
+export type DetailDataConfig = {
+  tasks?: Record<string, OverviewTask>;
+  goals?: Record<string, GoalDetail>;
+  responses?: Record<string, TargetReply | readonly TargetReply[]>;
+  sources?: Record<string, SourceSnapshot>;
+  currentProject?: string;
+};
+
+export const fixedClock = Date.parse('2026-11-18T12:00:00Z');
+
+export function makeTaskDetail(project: string, goal: string, id: string, extra: Partial<OverviewTask> = {}): OverviewTask {
+  return {
+    project, goal, id, seq: id === 't' ? 1 : 2, title: `${project} ${goal}/${id} title`,
+    project_name: project === 'A' ? 'Alpha' : project === 'B' ? 'Beta' : project,
+    goal_seq: goal === 'g' ? 1 : 2, goal_title: `${project} Goal ${goal}`,
+    status: 'ready', attempt: 1, round: 2,
+    spec: `SPEC_${project}_${goal}_${id}`,
+    brief: { why: `WHY_${project}_${goal}_${id}`, what: `WHAT_${project}_${goal}_${id}`, how: `HOW_${project}_${goal}_${id}` },
+    touches: [`${project}/${id}.ts`], merged_commit: '',
+    before: [], after: [], related: [], runs: [],
+    human_questions: [], pending_inputs: [],
+    execution_control: { available: true, generation: 1 },
+    execution: { generation: 1, selected: false, active: false },
+    ...extra,
+  };
+}
+
+export function makeGoalDetail(project: string, id: string, extra: Partial<GoalDetail> = {}): GoalDetail {
+  return {
+    project, id, seq: id === 'g' ? 1 : 2, title: `${project} Goal ${id}`,
+    summary: `SUMMARY_${project}_${id}`, spec: `GOAL_SPEC_${project}_${id}`, design: `GOAL_DESIGN_${project}_${id}`,
+    status: 'open', execution: { available: true, generation: 1 },
+    tasks: [makeTaskDetail(project, id, 't'), makeTaskDetail(project, id, 'u')],
+    ...extra,
+  };
+}
+
+function responseKey(url: URL): string {
+  const project = url.searchParams.get('project') || '';
+  if (url.pathname.startsWith('/api/task/')) {
+    const rest = decodeURIComponent(url.pathname.slice('/api/task/'.length));
+    return `task:${project}/${rest}`;
+  }
+  if (url.pathname.startsWith('/api/goal/')) {
+    const goal = decodeURIComponent(url.pathname.slice('/api/goal/'.length));
+    return `goal:${project}/${goal}`;
+  }
+  return `${url.pathname}${url.search}`;
+}
+
+function toResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status });
+}
+
+/** Pure data & transport fixture separated from React mounting. */
+export function createDetailDataFixture(config: DetailDataConfig = {}) {
+  const tasks: Record<string, OverviewTask> = {
+    'A/g/t': makeTaskDetail('A', 'g', 't', {
+      after: ['u'],
+      related: [makeTaskDetail('A', 'g', 'u')],
+    }),
+    'A/g/u': makeTaskDetail('A', 'g', 'u'),
+    'B/g/t': makeTaskDetail('B', 'g', 't'),
+    'B/g/u': makeTaskDetail('B', 'g', 'u', {
+      status: 'done', merged_commit: '1234567890abcdef', updated_at: '2026-11-18T11:55:00Z',
+    }),
+    ...config.tasks,
+  };
+  const goals: Record<string, GoalDetail> = {
+    'A/g': makeGoalDetail('A', 'g', { tasks: [tasks['A/g/t'], tasks['A/g/u']] }),
+    'B/g': makeGoalDetail('B', 'g', { tasks: [tasks['B/g/t'], tasks['B/g/u']] }),
+    ...config.goals,
+  };
+  const calls: DetailCall[] = [];
+  const counts = new Map<string, number>();
+  const custom = config.responses ?? {};
+
+  const pickReply = (key: string): TargetReply | undefined => {
+    const entry = custom[key];
+    if (!entry) return;
+    if (!Array.isArray(entry)) return entry as TargetReply;
+    const list = entry as readonly TargetReply[];
+    const index = counts.get(key) ?? 0;
+    counts.set(key, index + 1);
+    return list[Math.min(index, list.length - 1)];
+  };
+
+  const fetch: Fetch = async (path, init) => {
+    const url = new URL(path, 'http://console.local');
+    const target = responseKey(url);
+    calls.push({ method: init.method ?? 'GET', path, target, signal: init.signal });
+    const configured = pickReply(target);
+    if (configured?.kind === 'ok') return toResponse(configured.body, 200);
+    if (configured?.kind === 'error') return toResponse(configured.body ?? { error: `HTTP ${configured.status}` }, configured.status);
+    if (configured?.kind === 'deferred') {
+      const wait = deferred<Response>();
+      configured.onRequest((body, status = 200) => wait.resolve(toResponse(body, status)), init.signal);
+      return wait.promise;
+    }
+    if (target.startsWith('task:')) {
+      const item = tasks[target.slice('task:'.length)];
+      return item ? toResponse(item, 200) : toResponse({ error: `not found: ${target}` }, 404);
+    }
+    if (target.startsWith('goal:')) {
+      const item = goals[target.slice('goal:'.length)];
+      return item ? toResponse(item, 200) : toResponse({ error: `not found: ${target}` }, 404);
+    }
+    return toResponse({ error: `unexpected request: ${path}` }, 404);
+  };
+
+  const store = new ConsoleStore(new ApiClient(fetch));
+  store.setVisible(true);
+  const currentProject = config.currentProject ?? 'A';
+  const defaultSources: Record<string, SourceSnapshot> = {
+    A: {
+      project: { id: 'A', name: 'Alpha', prefix: 'AL' },
+      execution: { available: true, generation: 1 },
+      tasks: [tasks['A/g/t'], tasks['A/g/u']],
+      goals: [{ id: 'g', seq: 1, title: 'Alpha Goal g', status: 'open' }],
+      graph_tasks: [],
+    },
+    B: {
+      project: { id: 'B', name: 'Beta', prefix: 'BE' },
+      execution: { available: true, generation: 1 },
+      tasks: [tasks['B/g/t'], tasks['B/g/u']],
+      goals: [{ id: 'g', seq: 1, title: 'Beta Goal g', status: 'open' }],
+      graph_tasks: [],
+    },
+    ...config.sources,
+  };
+  store.base({
+    sources: Object.entries(defaultSources).map(([project, snapshot]) => ({
+      project, current: project === currentProject, after: 1, snapshot,
+    })),
+  });
+  return { store, calls, tasks, goals };
+}
+
+export type DetailDataFixture = ReturnType<typeof createDetailDataFixture>;
+
+export function applyDetailLanguage(code = 'ko') {
+  const english: Record<string, string> = {
+    'Task 상세': 'Task details', '로그': 'Log', '개요': 'Overview', '결정': 'Decisions',
+    '원본 보기': 'View original', '복사': 'Copy', '뒤로': 'Back', '닫기': 'Close',
+    '불러오는 중…': 'Loading…', '새로고침 중': 'Refreshing', '조회 실패': 'Query failed',
+    '다시 시도': 'Try again', '대상을 찾을 수 없습니다.': 'Target not found.',
+    '답변 · 지시': 'Answer · Instruction', '지시': 'Instruction', '완료': 'Done',
+    '시도 {0} · 검토 {1}회차': 'Attempt {0} · Review round {1}',
+  };
+  applyLanguage({
+    langCode: code,
+    languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }],
+    t: (id, ...args) => (code === 'en' ? english[id] ?? id : id)
+      .replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])),
+  });
+}
+
+export function setMediaMatch(matches: (query: string) => boolean) {
+  const descriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: matches(query),
+      media: query,
+      onchange: null,
+      addEventListener() { /* static in test */ },
+      removeEventListener() { /* static in test */ },
+      addListener() { /* static in test */ },
+      removeListener() { /* static in test */ },
+      dispatchEvent: () => false,
+    }),
+  });
+  return () => {
+    if (descriptor) Object.defineProperty(window, 'matchMedia', descriptor);
+  };
+}
+
+export type MountDetailOptions = {
+  path: string;
+  active?: boolean;
+  keepStorage?: boolean;
+  tabSlots?: DetailTabSlots;
+  registrations?: readonly DetailTabRegistration[];
+  copy?: (text: string) => Promise<void>;
+  now?: number;
+};
+
+/** Mounts a single real TaskDetail host under ConsoleDataProvider + real ShellServices. */
+export function mountTaskDetail(data: DetailDataFixture, options: MountDetailOptions) {
+  if (!options.keepStorage) localStorage.clear();
+  window.history.replaceState({}, '', options.path);
+  const copied: string[] = [];
+  const copy = options.copy ?? (async (text: string) => { copied.push(text); });
+  let updateActive!: (value: boolean) => void;
+
+  function Host() {
+    const address = useAddress();
+    const [active, setActive] = useState(options.active ?? true);
+    updateActive = setActive;
+    return <TaskDetail address={address} active={active} copy={copy}
+      tabSlots={options.tabSlots} registrations={options.registrations} now={options.now ?? fixedClock} />;
+  }
+
+  const rendered = render(
+    <ConsoleDataProvider store={data.store}>
+      <ShellServices><Host /></ShellServices>
+    </ConsoleDataProvider>,
+  );
+
+  const navigate = async (href: string) => {
+    await act(async () => {
+      window.history.pushState({}, '', href);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  };
+  const setHostActive = async (value: boolean) => {
+    await act(async () => { updateActive(value); });
+  };
+  const setDocumentVisible = async (visible: boolean) => {
+    await act(async () => { data.store.setVisible(visible); });
+  };
+
+  return {
+    ...rendered,
+    user: userEvent.setup(),
+    data,
+    copied,
+    navigate,
+    setHostActive,
+    setDocumentVisible,
+  };
+}
+
+/** Minimal probe slot consumer that exposes received contract fields and triggers callbacks. */
+export function createSlotProbe(name: string, sentinel: string, received: DetailTabSlotProps[]) {
+  return function SlotProbe(props: DetailTabSlotProps) {
+    received.push(props);
+    const { taskRef, task, selected, hostActive, documentVisible, raw, address, onRawChange, onNavigate, onOpenTask } = props;
+    return <div data-testid={`slot-${name}`}>
+      <p>{sentinel}</p>
+      <output data-testid={`slot-${name}-state`}>{JSON.stringify({
+        taskRef, loadedTitle: task?.title ?? null, selected, hostActive, documentVisible, raw,
+        run: address.run, decision: address.query.get('decision') ?? '',
+      })}</output>
+      <button type="button" onClick={() => onRawChange(!raw)}>{`${name}-toggle-raw`}</button>
+      <button type="button" onClick={() => onOpenTask({ project: 'B', goal: 'g', id: 'u' })}>{`${name}-open-b-u`}</button>
+      <button type="button" onClick={() => onNavigate('/tasks?project=A&view=goals')}>{`${name}-go-list`}</button>
+    </div>;
+  };
+}
