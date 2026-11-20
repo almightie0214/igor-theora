@@ -13,6 +13,7 @@ import { readPreference, writePreference } from '../../../shell/environment';
 import { statusName } from '../../../shell/names';
 import type { BoardContext } from '../BoardScreen';
 import { BoardFocus } from '../BoardFocus';
+import { useBoardSelection } from '../drag/Selection';
 import { boardHref, boardTaskHref } from '../addresses';
 import { goalKey, goalLabel, taskHint, taskKey, taskLabel, taskStatus } from '../model';
 import type { BoardGoal } from '../model';
@@ -41,6 +42,7 @@ export function GoalBoard(context: BoardContext) {
   const config = { widthKey: 'board', room: 'task', saved: ['id', 'status'], columns };
   const { order } = useTablePreferences(config);
   const { items, collapsed } = goalItems(context, data, folds, order, selected);
+  const selection = useBoardSelection(items, collapsed);
   const changeFolds = (next: Set<Key>) => {
     const updated = new Map(folds);
     const changed = items.filter(item => item.type === 'group' && item.collapsible !== false && next.has(item.id) !== collapsed.has(item.id));
@@ -65,9 +67,12 @@ export function GoalBoard(context: BoardContext) {
   }} onPointerDownCapture={event => { mouse.current = event.pointerType === 'mouse'; }}
     onPointerUpCapture={() => { mouse.current = false; }} onPointerCancelCapture={() => { mouse.current = false; }}
     onKeyDownCapture={() => { mouse.current = false; }}>
+    {selection.bar}
     <DataTable {...config} label={t('Goal별')} items={items} collapsedKeys={collapsed} onCollapsedChange={changeFolds}
-      selectionMode="single" selectionBehavior="replace" selectedKeys={new Set(context.selected ? [encodeURIComponent(context.selected)] : [])}
-      onRowAction={activate} onSelectionChange={keys => { if (mouse.current && keys !== 'all') activate([...keys][0] ?? ''); }}
+      selectionMode={selection.active ? 'multiple' : 'single'} selectionBehavior={selection.active ? 'toggle' : 'replace'}
+      selectedKeys={selection.active ? selection.selectedKeys : new Set(context.selected ? [encodeURIComponent(context.selected)] : [])}
+      onRowAction={selection.active ? undefined : activate}
+      onSelectionChange={keys => { if (selection.active) selection.onSelectionChange(keys); else if (mouse.current && keys !== 'all') activate([...keys][0] ?? ''); }}
       emptyState={<EmptyGoals context={context} filtered={Boolean(context.address.search || selected.size)}
         clear={() => { setSelected(new Set()); navigate(boardHref(context.address, 'goals', true)); }} />} />
   </div></BoardFocus>;
