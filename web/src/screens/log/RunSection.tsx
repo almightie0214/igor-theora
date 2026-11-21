@@ -79,13 +79,10 @@ const LogItem = memo(function LogItem({ item, open, focused }: { item: Item; ope
   </div>;
 });
 export const RunSection = memo(function RunSection({ run, nested = false, ancestorFocused = false }: { run: RunView; nested?: boolean; ancestorFocused?: boolean }) {
-  const { focusRun, active } = useLogContext();
+  const { focusRun } = useLogContext();
   const { section, heading } = useLogHeading(!nested);
   const focused = run.run === focusRun || ancestorFocused;
   const meta = runMeta(run.header);
-  useEffect(() => {
-    if (run.run === focusRun && active) section.current?.scrollIntoView?.({ block: 'center' });
-  }, [run.run, focusRun, active, section]);
   return <section ref={section} className={nested ? 'task-log-run task-log-nested' : 'task-log-run'} data-run={run.run}>
     <div ref={heading} className="task-log-heading">
       <span>{meta.role}</span>{run.model && <span data-user> · {run.model}{run.effort && ` · ${run.effort}`}</span>}

@@ -90,6 +90,37 @@ it('focuses a nested run address, round-trips raw text and copies the selected p
     await user.click(button(/기록.*gate row/)); await screen.findByText('body 1');
   } finally { HTMLElement.prototype.scrollIntoView = old; }
 });
+it('consumes run entry once, then follows the user bottom and preserves reading position through visibility changes', async () => {
+  const f = fixture([run(10, [event(1, 'tool_call', { label: 'run', text: 'entry command', more: true })])]);
+  const original = HTMLElement.prototype.scrollIntoView;
+  let box: HTMLElement | undefined, entryScrolls = 0, height = 1000;
+  HTMLElement.prototype.scrollIntoView = function () { entryScrolls++; if (box) box.scrollTop = 200; };
+  try {
+    const { user } = f.mount('/task/g/t?source=A&run=10');
+    box = region();
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+    await screen.findByText('body 1');
+    expect(entryScrolls).toBe(1); expect(box.scrollTop).toBe(200);
+    fireEvent.scroll(box);
+    height = 1100; f.push([run(10, [event(2, 'note', { text: 'new while reading' })])]);
+    expect(box.scrollTop).toBe(200);
+    await user.click(button('새 로그 1개')); expect(box.scrollTop).toBe(height);
+    height = 1200; f.push([run(10, [event(3, 'note', { text: 'follow after entry' })])]);
+    expect(box.scrollTop).toBe(height);
+    box.scrollTop = 123; fireEvent.scroll(box);
+    await act(async () => { f.store.setVisible(false); });
+    const beforeResume = f.reads.length;
+    await act(async () => { f.store.setVisible(true); f.reconnect(); });
+    expect(f.reads.slice(beforeResume)).toContain('/api/log/g/t?after=3&project=A');
+    expect(entryScrolls).toBe(1); expect(box.scrollTop).toBe(123);
+    height = 1300; f.push([run(10, [event(4, 'note', { text: 'still reading after resume' })])]);
+    expect(box.scrollTop).toBe(123);
+    box.scrollTop = height - 200; fireEvent.scroll(box);
+    height = 1400; f.push([run(10, [event(5, 'note', { text: 'follow manual bottom' })])]);
+    expect(box.scrollTop).toBe(height); expect(entryScrolls).toBe(1);
+  } finally { HTMLElement.prototype.scrollIntoView = original; }
+});
 it('keeps pending input bodies and reading position across tables, rows, delivered inputs and tab return', async () => {
   const f = fixture([run(10, [event(1, 'tool_call', { label: 'read_file', text: 'keep.ts', more: true })])]);
   const { user } = f.mount(); await screen.findByText('keep.ts');
@@ -163,7 +194,7 @@ it('shows error versus empty and retries failed log reads', async () => {
 });
 it('loads continuation ancestors oldest first once, retries a missing ancestor and keeps live buffered results', async () => {
   const f = fixture([
-    run(1, [event(100, 'tool_call', { label: 'read_file', text: 'first.ts' })], { open: false }),
+    run(1, [event(99, 'note', { label: 'continued_from', text: '2' }), event(100, 'tool_call', { label: 'read_file', text: 'first.ts' })], { open: false }),
     run(2, [event(200, 'note', { label: 'continued_from', text: '1' }), event(201, 'tool_call', { label: 'search', text: 'middle.ts' })], { open: false }),
     run(10, [event(1, 'note', { label: 'continued_from', text: '2' }), event(2, 'tool_call', { label: 'run', call: 'c', text: 'current.ts', more: true })]),
   ]);

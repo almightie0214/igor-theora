@@ -2,12 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { t } from '../../app/language';
 import { useApi } from '../../data';
 import type { TaskRef } from '../../data';
-import { continuedFrom } from '../chat/RunWork';
+import { ContinuationIndex } from './continuation';
 import { LogResources } from './resources';
 import type { Run } from './types';
 
 export const logPath = (ref: TaskRef) => `/api/log/${encodeURIComponent(ref.goal)}/${encodeURIComponent(ref.task)}`;
-function collect(runs: readonly Run[], ref: TaskRef, cache: LogResources<readonly Run[]>) {
+function collect(runs: readonly Run[], ref: TaskRef, cache: LogResources<readonly Run[]>, links: ContinuationIndex) {
   const base = new Map(runs.map(run => [run.run, run]));
   const emitted = new Set<number>(), visiting = new Set<number>();
   const ordered: Run[] = [], missing = new Set<number>();
@@ -15,8 +15,8 @@ function collect(runs: readonly Run[], ref: TaskRef, cache: LogResources<readonl
   const visit = (run: Run) => {
     if (visiting.has(run.run) || emitted.has(run.run)) return;
     visiting.add(run.run);
-    const from = continuedFrom(run, [...visiting]);
-    if (from) {
+    const from = links.from(run);
+    if (from && !visiting.has(from)) {
       const path = `${logPath(ref)}?run=${from}`, state = cache.get(JSON.stringify([ref.project, path]));
       const ancestor = base.get(from) ?? state.data?.find(item => item.run === from);
       if (ancestor) visit(ancestor);
@@ -29,9 +29,9 @@ function collect(runs: readonly Run[], ref: TaskRef, cache: LogResources<readonl
 }
 export function useContinuedRuns(ref: TaskRef, runs: readonly Run[], active: boolean, address: string) {
   const api = useApi(), [cache] = useState(() => new LogResources<readonly Run[]>());
-  const [retry, setRetry] = useState(0);
+  const [retry, setRetry] = useState(0), [links] = useState(() => new ContinuationIndex());
   useSyncExternalStore(cache.subscribe, cache.getVersion, cache.getVersion);
-  const chain = collect(runs, ref, cache), missing = chain.missing.join(',');
+  const chain = collect(runs, ref, cache, links), missing = chain.missing.join(',');
   const { project, goal, task } = ref;
   useEffect(() => {
     if (!active || !missing) return;
