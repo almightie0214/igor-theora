@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -96,7 +97,7 @@ func attemptChoiceDecision(ctx context.Context, tx *sql.Tx, source Run, seq int6
 	return d, nil
 }
 
-func attemptSplitPatch(task graph.Task, choice Decision) ([]byte, error) {
+func attemptSplitPatch(task graph.Task, choice Decision, previous string) ([]byte, error) {
 	var value struct {
 		Split struct {
 			Tasks       []json.RawMessage `json:"tasks"`
@@ -122,9 +123,13 @@ func attemptSplitPatch(task graph.Task, choice Decision) ([]byte, error) {
 	if len(ids) == 0 || strings.TrimSpace(value.Split.Integration) == "" {
 		return nil, &graph.SpecError{Rule: "split_content", Path: "$.split", Detail: "split requires prerequisites and integration obligation"}
 	}
-	// Append rather than replace: the original outcome and completion conditions still bind.
+	// Keep the original spec intact; replace only the single trailing integration layer owned by the last split.
+	spec := task.Spec
+	if previous != "" {
+		spec = strings.TrimSuffix(spec, "\n\n"+previous)
+	}
 	data, err := json.Marshal(map[string]any{"id": task.GoalID, "add": value.Split.Tasks,
-		"update": []any{map[string]any{"id": task.ID, "spec": task.Spec + "\n\n" + value.Split.Integration, "add_deps": ids}}})
+		"update": []any{map[string]any{"id": task.ID, "spec": spec + "\n\n" + value.Split.Integration, "add_deps": ids}}})
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +139,59 @@ func attemptSplitPatch(task graph.Task, choice Decision) ([]byte, error) {
 	return data, nil
 }
 
+// previousSplitIntegration returns the trailing integration layer when this Task's last
+// actual spec update came from an applied engine split and matches the current spec verbatim.
+func previousSplitIntegration(ctx context.Context, tx *sql.Tx, task graph.Task) (string, error) {
+	var payload, verdict, choice string
+	err := tx.QueryRowContext(ctx, `SELECT e.payload,COALESCE(a.applied_verdict,''),COALESCE(d.choice,'')
+ FROM events e JOIN runs r ON r.id=e.run_id
+ LEFT JOIN attempt_advice a ON a.run_id=e.run_id
+ LEFT JOIN decisions d ON d.id=a.applied_decision
+ WHERE r.goal_id=? AND r.task_id=? AND e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN
+  json_extract(e.payload,'$.operator_action.action')='update_goal'
+  AND json_type(e.payload,'$.operator_action.before.task.spec')='text'
+ END
+ ORDER BY e.seq DESC LIMIT 1`, task.GoalID, task.ID).Scan(&payload, &verdict, &choice)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var note struct {
+		Action struct {
+			By      string `json:"by"`
+			Changed struct {
+				Task struct {
+					Spec *string `json:"spec"`
+				} `json:"task"`
+			} `json:"changed"`
+		} `json:"operator_action"`
+	}
+	if err := json.Unmarshal([]byte(payload), &note); err != nil {
+		return "", nil
+	}
+	if note.Action.By != "engine" || verdict != string(graph.ChoiceSplit) || note.Action.Changed.Task.Spec == nil || *note.Action.Changed.Task.Spec != task.Spec {
+		return "", nil
+	}
+	var prev struct {
+		Split struct {
+			Integration string `json:"integration_spec"`
+		} `json:"split"`
+	}
+	if err := json.Unmarshal([]byte(choice), &prev); err != nil || strings.TrimSpace(prev.Split.Integration) == "" {
+		return "", nil
+	}
+	return prev.Split.Integration, nil
+}
+
 func writeAttemptSplit(ctx context.Context, tx *sql.Tx, task graph.Task, sourceID int64, choice Decision, generation int64, at time.Time) error {
-	data, err := attemptSplitPatch(task, choice)
+	previous, err := previousSplitIntegration(ctx, tx, task)
+	if err != nil {
+		return err
+	}
+	data, err := attemptSplitPatch(task, choice, previous)
 	if err != nil {
 		return err
 	}

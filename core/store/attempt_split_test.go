@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -22,6 +23,7 @@ func TestAttemptSplit(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) { checkAttemptSplitStored(t, existing) })
 	}
+	t.Run("spec integration layer", checkAttemptSplitSpecLayers)
 	t.Run("refusals roll back", checkAttemptSplitRefusals)
 	t.Run("source only transition", checkAttemptSplitTransition)
 }
@@ -65,9 +67,17 @@ func newSplitStore(t *testing.T, path string, existing bool) (*Store, graph.Task
 }
 
 func storedSplitChoice(t *testing.T, s *Store, ref graph.TaskRef, children string) (int64, int64) {
+	return storedSplitChoiceSpec(t, s, ref, children, "Integrate all children and run the original completion tests.")
+}
+
+func storedSplitChoiceSpec(t *testing.T, s *Store, ref graph.TaskRef, children, integration string) (int64, int64) {
 	ctx := context.Background()
+	task, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
-	id := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.EmptyCandidate, "{}")
+	id := newAttemptSource(t, s, ref, Run{Stage: "capture", Attempt: task.Attempt}, "failed", graph.EmptyCandidate, "{}")
 	event, err := s.RecordAttemptAdvice(ctx, ref, id, at)
 	if err != nil {
 		t.Fatal(err)
@@ -76,8 +86,12 @@ func storedSplitChoice(t *testing.T, s *Store, ref graph.TaskRef, children strin
 	if err != nil {
 		t.Fatal(err)
 	}
+	rawIntegration, err := json.Marshal(integration)
+	if err != nil {
+		t.Fatal(err)
+	}
 	value := advisorValue{RequestID: event.SourceRun, Verdict: "split", CallID: "actual-split", Reason: "smaller prerequisites", Instruction: "retain outcome"}
-	value.Split = json.RawMessage(`{"tasks":` + children + `,"integration_spec":"Integrate all children and run the original completion tests."}`)
+	value.Split = json.RawMessage(`{"tasks":` + children + `,"integration_spec":` + string(rawIntegration) + `}`)
 	data, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
@@ -86,10 +100,10 @@ func storedSplitChoice(t *testing.T, s *Store, ref graph.TaskRef, children strin
 		t.Fatal(err)
 	}
 	items, err := s.Decisions(ctx, ref)
-	if err != nil || len(items) != 1 {
+	if err != nil || len(items) == 0 {
 		t.Fatal(items, err)
 	}
-	return id, items[0].Seq
+	return id, items[len(items)-1].Seq
 }
 
 func checkAttemptSplitStored(t *testing.T, existing bool) {
@@ -271,4 +285,236 @@ func checkAttemptSplitTransition(t *testing.T) {
 	if before != executionCommandSnapshot(t, s) {
 		t.Fatal("unowned split changed state")
 	}
+}
+
+type splitSpecStep struct {
+	integration string
+	updatePatch string
+	updateBy    string
+	mutateSQL   string
+	wantSpec    string
+	noSpecEvent bool
+}
+
+type splitSpecCase struct {
+	name        string
+	initialSpec string
+	steps       []splitSpecStep
+}
+
+func checkAttemptSplitSpecLayers(t *testing.T) {
+	const base = "original outcome and completion tests"
+	const i1, i2, i3 = "integrate layer one", "integrate layer two", "integrate layer three"
+	rows := append(splitSpecOwnershipCases(base, i1, i2, i3), splitSpecFallbackCases(base, i1, i2)...)
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			runSplitSpecScenario(t, row.initialSpec, row.steps)
+		})
+	}
+}
+
+func splitSpecOwnershipCases(base, i1, i2, i3 string) []splitSpecCase {
+	return []splitSpecCase{
+		{name: "second split replaces first layer", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{integration: i2, wantSpec: base + "\n\n" + i2},
+		}},
+		{name: "repeated replacement keeps one layer", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{integration: i2, wantSpec: base + "\n\n" + i2},
+			{integration: i3, wantSpec: base + "\n\n" + i3},
+		}},
+		{name: "same integration repeated then replaced", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{integration: i1, wantSpec: base + "\n\n" + i1, noSpecEvent: true},
+			{integration: i3, wantSpec: base + "\n\n" + i3},
+		}},
+		{name: "same integration after replacement then replaced", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{integration: i2, wantSpec: base + "\n\n" + i2},
+			{integration: i2, wantSpec: base + "\n\n" + i2, noSpecEvent: true},
+			{integration: i3, wantSpec: base + "\n\n" + i3},
+		}},
+		{name: "human spec edit becomes new base", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"human edited spec"}]}`},
+			{integration: i2, wantSpec: "human edited spec\n\n" + i2},
+		}},
+		{name: "human spec ending with prior integration is preserved", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"human base\n\n` + i1 + `"}]}`},
+			{integration: i2, wantSpec: "human base\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "original ending with I1 strips only trailing layer", initialSpec: base + "\n\n" + i1, steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1 + "\n\n" + i1},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "original ending with I1 reverted by human appends", initialSpec: base + "\n\n" + i1, steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1 + "\n\n" + i1},
+			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"` + base + `\n\n` + i1 + `"}]}`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "human revert to same spec value takes ownership", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"temporary spec"}]}`},
+			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"` + base + `\n\n` + i1 + `"}]}`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "designer spec edit becomes new base", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"designer spec"}]}`, updateBy: "designer"},
+			{integration: i2, wantSpec: "designer spec\n\n" + i2},
+		}},
+		{name: "non-spec updates keep engine ownership", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{updatePatch: `{"id":"g","update":[{"id":"a","title":"Renamed","brief":{"why":"w2","what":"x2","how":"h2"},"allowed":["core/","extra/"]}]}`},
+			{integration: i2, wantSpec: base + "\n\n" + i2},
+		}},
+	}
+}
+
+func splitSpecFallbackCases(base, i1, i2 string) []splitSpecCase {
+	return []splitSpecCase{
+		{name: "non-JSON prior decision appends", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{mutateSQL: `UPDATE decisions SET choice='not-json' WHERE id=(SELECT MAX(id) FROM decisions)`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "prior decision missing integration_spec appends", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{mutateSQL: `UPDATE decisions SET choice='{"split":{}}' WHERE id=(SELECT MAX(id) FROM decisions)`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "missing spec event appends", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{mutateSQL: `DELETE FROM events`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "mismatched tail appends", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{mutateSQL: `UPDATE decisions SET choice='{"split":{"integration_spec":"other tail"}}' WHERE id=(SELECT MAX(id) FROM decisions)`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "changed spec mismatch appends", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{mutateSQL: "UPDATE tasks SET spec='unrecorded spec\n\n" + i1 + "' WHERE goal_id='g' AND id='a'"},
+			{integration: i2, wantSpec: "unrecorded spec\n\n" + i1 + "\n\n" + i2},
+		}},
+		{name: "non-split engine event appends", steps: []splitSpecStep{
+			{integration: i1, wantSpec: base + "\n\n" + i1},
+			{mutateSQL: `UPDATE attempt_advice SET applied_decision=NULL,applied_verdict='continue'`},
+			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
+		}},
+	}
+}
+
+func runSplitSpecScenario(t *testing.T, initialSpec string, steps []splitSpecStep) {
+	s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "layers.sqlite3"), false)
+	if initialSpec != "" {
+		if _, err := s.db.Exec(`UPDATE tasks SET spec=? WHERE goal_id=? AND id=?`, initialSpec, ref.GoalID, ref.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	var prevChild string
+	splitIndex := 0
+	for _, step := range steps {
+		if step.updatePatch != "" {
+			by := step.updateBy
+			if by == "" {
+				by = "human"
+			}
+			if _, err := s.UpdateGoal(ctx, []byte(step.updatePatch), by); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if step.mutateSQL != "" {
+			if _, err := s.db.Exec(step.mutateSQL); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		splitIndex++
+		prevChild = applySplitLayerStep(t, s, ref, prevChild, splitIndex, step)
+	}
+}
+
+func applySplitLayerStep(t *testing.T, s *Store, ref graph.TaskRef, prevChild string, index int, step splitSpecStep) string {
+	ctx := context.Background()
+	if prevChild != "" {
+		doneChild := graph.TaskRef{GoalID: ref.GoalID, ID: prevChild}
+		moveTask(t, s, doneChild, graph.Event{Kind: graph.AttemptStarted})
+		moveTask(t, s, doneChild, graph.Event{Kind: graph.AttemptMerged, Commit: fmt.Sprintf("commit-%d", index)})
+		moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	}
+	childID := fmt.Sprintf("part-%d", index)
+	touch := fmt.Sprintf("core/%s.go", childID)
+	children := fmt.Sprintf(`[{"id":%q,"title":"Part","spec":"step work","touches":[%q]}]`, childID, touch)
+	source, decision := storedSplitChoiceSpec(t, s, ref, children, step.integration)
+	eventsBefore := specChangeEventCount(t, s, ref)
+	if err := s.ApplyAttemptSplit(ctx, ref, source, decision, designAt()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != graph.Pending || got.Spec != step.wantSpec {
+		t.Fatalf("step %d: status=%s spec=%q; want pending %q", index, got.Status, got.Spec, step.wantSpec)
+	}
+	eventsAfter := specChangeEventCount(t, s, ref)
+	if step.noSpecEvent && eventsAfter != eventsBefore {
+		t.Fatalf("step %d: spec change events=%d; want unchanged %d", index, eventsAfter, eventsBefore)
+	}
+	if !step.noSpecEvent && eventsAfter != eventsBefore+1 {
+		t.Fatalf("step %d: spec change events=%d; want %d", index, eventsAfter, eventsBefore+1)
+	}
+	checkSplitStepGraph(t, s, childID, touch)
+	return childID
+}
+
+func checkSplitStepGraph(t *testing.T, s *Store, childID, touch string) {
+	ctx := context.Background()
+	child, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: childID})
+	if err != nil || child.Status != graph.ReadyStatus || child.Attempt != 0 {
+		t.Fatal(child, err)
+	}
+	inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='g' AND id='`+childID+`' AND execution_selected=1`, 1)
+	edges, err := s.Edges(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []graph.Edge{
+		{GoalID: "g", FromGoal: "g", From: childID, To: "a"},
+		{GoalID: "g", FromGoal: "g", From: childID, To: "goal-review"},
+		{GoalID: "g", FromGoal: "g", From: "a", To: "goal-review"},
+	} {
+		found := false
+		for _, got := range edges {
+			found = found || got == want
+		}
+		if !found {
+			t.Fatalf("missing edge %+v in %+v", want, edges)
+		}
+	}
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	if err != nil || review.Status != graph.Pending || !graph.CoversPath(review.Touches, touch) {
+		t.Fatal(review, err)
+	}
+}
+
+func specChangeEventCount(t *testing.T, s *Store, ref graph.TaskRef) int {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM events e JOIN runs r ON r.id=e.run_id
+ WHERE r.goal_id=? AND r.task_id=? AND e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN
+  json_extract(e.payload,'$.operator_action.action')='update_goal'
+  AND json_type(e.payload,'$.operator_action.before.task.spec')='text'
+ END`, ref.GoalID, ref.ID).Scan(&n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
