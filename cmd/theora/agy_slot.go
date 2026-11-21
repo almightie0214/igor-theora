@@ -72,7 +72,7 @@ func newAgySlot(dir string) *agySlot {
 				return errSlotIO
 			}
 			defer func() { err = errors.Join(err, s.Close()) }()
-			_, err = s.MergeQuota(ctx, key, storedQuota(q), time.Now())
+			err = s.SaveQuota(ctx, key, storedQuota(q), time.Now())
 			return err
 		}, wake: func() { accountChanged(dir); connectProjectWake("", "") }}
 }
@@ -475,8 +475,15 @@ func (s *agySlot) disconnect(ctx context.Context, key string) error {
 }
 
 func (s *agySlot) start(key string, start codex.StartAgent) codex.StartAgent {
-	return func(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+	return agyStart(start, func(ctx context.Context) (func() error, error) {
 		release, _, err := s.acquire(ctx, key)
+		return release, err
+	})
+}
+
+func agyStart(start codex.StartAgent, acquire func(context.Context) (func() error, error)) codex.StartAgent {
+	return func(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		release, err := acquire(ctx)
 		if err != nil {
 			return nil, nil, nil, errors.Join(errAgyAcquire, err)
 		}
@@ -532,10 +539,16 @@ func (p *fileProvider) prepareAgy(ctx context.Context, req codex.Request) error 
 		return err
 	}
 	if state.Adding {
-		err = p.agy.locked(ctx, func(state *agySlotState) error { _, err := p.agy.settle(ctx, state); return err })
+		var observed *agyObservation
+		err = p.agy.locked(ctx, func(state *agySlotState) error {
+			var err error
+			observed, err = p.agy.settle(ctx, state)
+			return err
+		})
 		if err != nil {
 			return err
 		}
+		p.keepAgyObservation(observed)
 	}
 	info, err := os.Stat(filepath.Join(p.agy.dir, "agy-slot.json"))
 	if errors.Is(err, os.ErrNotExist) {

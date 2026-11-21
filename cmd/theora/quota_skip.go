@@ -21,18 +21,34 @@ type creditsCache struct {
 }
 
 type blockedTargets struct {
-	slot     string
-	missing  string
-	until    time.Time
-	usage    bool
-	changed  bool
-	windows  []blockedWindow
-	cooldown cliCooldown
+	slotSkipped map[string]string
+	slot        string
+	missing     string
+	until       time.Time
+	usage       bool
+	changed     bool
+	windows     []blockedWindow
+	cooldown    cliCooldown
 }
 
 type blockedWindow struct {
 	account string
 	window  codex.QuotaWindow
+}
+
+func (b *blockedTargets) addSlot(account, reason string) {
+	if b.slotSkipped == nil {
+		b.slotSkipped = make(map[string]string)
+	}
+	b.slotSkipped[account] = reason
+	b.slot = reason
+}
+
+func (b blockedTargets) switchState(from codex.TargetAccount, state accountState) accountState {
+	if reason := b.slotSkipped[from.Account]; from.Provider == "agy" && state.State == "order" && reason != "" {
+		return accountState{State: "slot", Reason: accountDetail(reason)}
+	}
+	return state
 }
 
 func (b *blockedTargets) addWindow(account string, window codex.QuotaWindow) {

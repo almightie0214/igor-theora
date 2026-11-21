@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 func checkAgyQuotaFallback(t *testing.T) {
@@ -75,6 +77,12 @@ func (q *agyQuotaTestFixture) startStatus(t *testing.T) agyStatusStart {
 			fmt.Sprintf("Gemini Models\tFive Hour Limit Remaining\t90%%\t%s\n", reset) +
 			fmt.Sprintf("Claude and GPT models\tWeekly Limit Remaining\t%d%%\t%s\n", q.claudeRemaining, reset) +
 			fmt.Sprintf("Claude and GPT models\tFive Hour Limit Remaining\t%d%%\t%s\n", q.claudeRemaining, reset)
+		if q.mode == "disabled" {
+			text = strings.Replace(text, fmt.Sprintf("Five Hour Limit Remaining\t%d%%\t%s", q.claudeRemaining, reset), "Five Hour Limit Remaining\tdisabled\t", 1)
+		}
+		if q.mode == "allDisabled" {
+			text = "Gemini Models\tWeekly Limit Remaining\tdisabled\nClaude and GPT models\tFive Hour Limit Remaining\tdisabled\t\n"
+		}
 		if q.mode == "format" {
 			text = "not a quota table"
 		}
@@ -167,6 +175,153 @@ func (q *agyQuotaTestFixture) replyPrompt(out *json.Encoder, id json.RawMessage,
 	}
 	usage := consoleRow{"inputTokens": 5020, "outputTokens": 30, "cachedReadTokens": 4050, "cachedWriteTokens": 7}
 	return out.Encode(consoleRow{"jsonrpc": "2.0", "id": id, "result": consoleRow{"stopReason": "end_turn", "usage": usage}})
+}
+
+func newAgyDisabledFixture(t *testing.T) *agyQuotaTestFixture {
+	t.Helper()
+	q := newAgyQuotaTestFixture(t)
+	seedAgy(t, q.f, "a")
+	q.refresh(t)
+	compareEqual(t, len(quotaRowsByKey(t, q.p.store)["agy"].Windows), 4)
+	designOK(t, q.p.store.SaveQuotaError(t.Context(), "agy", "previous quota error", q.now))
+	q.p.state.AgyRefreshError = "previous refresh error"
+	designOK(t, q.p.saveAccountState())
+	q.now = q.now.Add(time.Minute)
+	q.f.cred = agyCredential("a", "renewed-a")
+	q.mode, q.claudeRemaining = "disabled", 0
+	return q
+}
+
+func checkAgyDisabledStored(t *testing.T, q *agyQuotaTestFixture, windows int) {
+	t.Helper()
+	row := quotaRowsByKey(t, q.p.store)["agy"]
+	compareEqual(t, len(row.Windows), windows)
+	compareEqual(t, row.Error, "")
+	compareEqual(t, len(q.p.quotas["agy"].Windows), windows)
+	compareEqual(t, q.p.state.AgyRefreshError, "")
+	state, err := readAccountState(q.p.statePath)
+	designOK(t, err)
+	compareEqual(t, state.AgyRefreshError, "")
+	if windows == 3 {
+		labels := []string{"1주 · Gemini", "5h · Gemini", "1주 · Claude/GPT"}
+		for i, w := range row.Windows {
+			compareEqual(t, w.Label, labels[i])
+		}
+		compareEqual(t, row.Windows[2].UsedPercent, 100.0)
+	}
+}
+
+func checkAgyDisabledComplete(t *testing.T) {
+	for _, adding := range []bool{false, true} {
+		t.Run(fmt.Sprint(adding), func(t *testing.T) {
+			q := newAgyDisabledFixture(t)
+			state := agyState(t, q.f)
+			state.Adding = adding
+			designOK(t, q.f.slot.save(&state))
+			if adding {
+				keepAgySlotTimestamp(t, q)
+			}
+			req := codex.Request{Provider: "agy", Model: "gemini-4-neon", Effort: "high", RunID: "disabled",
+				Fallback: []codex.Target{{Provider: "agy", Model: "claude-opus-5-5"}, {Provider: "codex", Model: "gpt-6.1-sol"}}}
+			resp, err := q.p.Complete(t.Context(), req)
+			designOK(t, err)
+			compareEqual(t, resp.Model, "gemini-4-neon")
+			compareEqual(t, resp.Account, "agy")
+			checkAgyDisabledStored(t, q, 3)
+			compareEqual(t, q.calls, 2)
+			// Start settlement must not advance the separate recheck interval.
+			compareEqual(t, q.p.queried["agy"], q.now.Add(-time.Minute))
+			q.called = nil
+			req.Model = "claude-opus-5-5"
+			req.Fallback = []codex.Target{{Provider: "agy", Model: "gemini-4-neon", Effort: "high"}}
+			resp, err = q.p.Complete(t.Context(), req)
+			designOK(t, err)
+			compareEqual(t, resp.Model, "gemini-4-neon")
+			compareEqual(t, q.called, []string{"a/gemini-4-neon/high"})
+			compareEqual(t, len(resp.Tried), 0)
+			compareEqual(t, q.calls, 2)
+		})
+	}
+}
+
+func checkAgySettlementStateWrite(t *testing.T) {
+	for _, adding := range []bool{false, true} {
+		t.Run(fmt.Sprint(adding), func(t *testing.T) {
+			q := newAgyDisabledFixture(t)
+			state := agyState(t, q.f)
+			state.Adding = adding
+			designOK(t, q.f.slot.save(&state))
+			path := q.p.statePath
+			q.p.statePath = t.TempDir() // Fail writes without hiding the previous publication.
+			req := codex.Request{Provider: "agy", Model: "gemini-4-neon", Effort: "high", RunID: "state-write"}
+			resp, err := q.p.Complete(t.Context(), req)
+			designOK(t, err)
+			compareEqual(t, resp.Account, "agy")
+			compareEqual(t, q.p.state.AgyRefreshError, "previous refresh error")
+			saved, err := readAccountState(path)
+			designOK(t, err)
+			compareEqual(t, saved.AgyRefreshError, "previous refresh error")
+			q.p.statePath = path
+			q.f.cred = agyCredential("a", "renewed-again")
+			_, err = q.p.Complete(t.Context(), req)
+			designOK(t, err)
+			checkAgyDisabledStored(t, q, 3)
+		})
+	}
+}
+
+func keepAgySlotTimestamp(t *testing.T, q *agyQuotaTestFixture) {
+	t.Helper()
+	path := filepath.Join(q.p.dir, "agy-slot.json")
+	info, err := os.Stat(path)
+	designOK(t, err)
+	q.p.agyStamp = info.ModTime()
+	lock := q.f.slot.lock
+	q.f.slot.lock = func(ctx context.Context, name string) (func() error, error) {
+		unlock, err := lock(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		return func() error {
+			return errors.Join(os.Chtimes(path, info.ModTime(), info.ModTime()), unlock())
+		}, nil
+	}
+}
+
+func checkAgyDisabledRefresh(t *testing.T) {
+	for _, mode := range []string{"disabled", "allDisabled"} {
+		t.Run(mode, func(t *testing.T) {
+			q := newAgyDisabledFixture(t)
+			q.mode = mode
+			q.refresh(t)
+			windows := 3
+			if mode == "allDisabled" {
+				windows = 0
+			}
+			checkAgyDisabledStored(t, q, windows)
+			compareEqual(t, q.calls, 2)
+			// Also cover queryStatus, without a digest change or settlement.
+			q.p.state.AgyRefreshError = "previous refresh error"
+			designOK(t, q.p.saveAccountState())
+			q.refresh(t)
+			checkAgyDisabledStored(t, q, windows)
+			compareEqual(t, q.calls, 3)
+		})
+	}
+}
+
+func checkAgyDisabledUI(t *testing.T) {
+	q := newAgyDisabledFixture(t)
+	before, err := fileio.ReadFile(q.p.statePath)
+	designOK(t, err)
+	_, err = q.f.slot.adopt(t.Context())
+	designOK(t, err)
+	after, err := fileio.ReadFile(q.p.statePath)
+	designOK(t, err)
+	compareEqual(t, string(after), string(before))
+	row := quotaRowsByKey(t, q.p.store)["agy"]
+	compareEqual(t, len(row.Windows), 3)
+	compareEqual(t, row.Error, "")
 }
 
 func checkAgyQuotaVerifiedSwitch(t *testing.T) {

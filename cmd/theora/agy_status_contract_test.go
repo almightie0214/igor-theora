@@ -51,11 +51,22 @@ func TestAgyStatus(t *testing.T) {
 		{name: "auth marker alone", log: "Print mode: silent auth failed\n", code: 1, want: errAgyStatusUnavailable},
 		{name: "grant alone", log: "invalid_grant\n", code: 1, want: errAgyStatusUnavailable},
 	}
+	for _, disabled := range []string{"disabled", "disabled\t", "disabled\t2026-11-27T09:00:00+09:00", "DISABLED\t"} {
+		output := strings.Replace(agyStatusRows, "100%\t2026-11-27T09:00:00+09:00", disabled, 1)
+		cases = append(cases, agyStatusCase{name: "disabled " + disabled, output: output, log: agyStatusLog,
+			labels: []string{"1주 · Gemini", "5h · Gemini", "1주 · Claude/GPT"}, used: []float64{20, 75, 100}})
+	}
+	cases = append(cases, agyStatusCase{name: "all disabled", output: "Gemini Models\tWeekly Limit Remaining\tdisabled\r\nClaude and GPT models\tFive Hour Limit Remaining\tDISABLED\t\r\n", log: agyStatusLog})
 	for _, output := range []string{
-		"", "not a table", "Gemini Models\tWeekly Limit Remaining\t20%", agyStatusRows + "bad row\n",
+		"", " \r\n\t\n", "not a table", "Gemini Models\tWeekly Limit Remaining\t20%", agyStatusRows + "bad row\n",
 		"\tWeekly Limit Remaining\t20%\t2026-11-27T00:00:00Z",
 		"Gemini Models\t\t20%\t2026-11-27T00:00:00Z",
 		"Gemini Models\tWeekly Limit Remaining\t20%\tnot a date",
+		"\tWeekly Limit Remaining\tdisabled",
+		"Gemini Models\t\tdisabled\t",
+		"Gemini Models\tWeekly Limit Remaining\tdisabled\t\textra",
+		"Gemini Models\tWeekly Limit Remaining\tdisabled\tnot-a-date",
+		"Gemini Models\tWeekly Limit Remaining\tdisabled\nClaude and GPT models\tWeekly Limit Remaining\toops%\t2026-11-27T00:00:00Z",
 	} {
 		cases = append(cases, agyStatusCase{name: "invalid table " + output, output: output, log: agyStatusLog, want: codex.ErrQuotaFormat})
 	}

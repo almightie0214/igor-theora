@@ -254,9 +254,26 @@ func (p *fileProvider) agyClient(key string, base *codex.CLIClient) *codex.CLICl
 		p.agyClients = make(map[string]*codex.CLIClient)
 	}
 	if p.agyClients[key] == nil {
-		p.agyClients[key] = &codex.CLIClient{Provider: "agy", IdleTimeout: base.IdleTimeout, StartAgent: p.agy.start(key, base.StartAgent)}
+		p.agyClients[key] = &codex.CLIClient{Provider: "agy", IdleTimeout: base.IdleTimeout, StartAgent: p.startAgy(key, base.StartAgent)}
 	}
 	return p.agyClients[key]
+}
+
+func (p *fileProvider) startAgy(key string, start codex.StartAgent) codex.StartAgent {
+	return agyStart(start, func(ctx context.Context) (func() error, error) {
+		release, observed, err := p.agy.acquire(ctx, key)
+		if err == nil {
+			p.keepAgyObservation(observed)
+		}
+		return release, err
+	})
+}
+
+func (p *fileProvider) keepAgyObservation(observed *agyObservation) {
+	if observed != nil {
+		p.keepQueried(observed.Key, observed.Quota, p.now())
+		p.publishAgyRefreshError("")
+	}
 }
 
 func cliBinary(provider string) string {

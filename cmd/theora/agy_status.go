@@ -94,29 +94,55 @@ func agyStatusIdentity(text string) (string, error) {
 
 func agyUsage(text string) (codex.Quota, error) {
 	q := codex.Quota{}
+	rows := 0
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		fields := strings.Split(line, "\t")
-		if len(fields) != 4 || fields[0] == "" || fields[1] == "" || !strings.HasSuffix(fields[2], "%") {
-			return codex.Quota{}, codex.ErrQuotaFormat
-		}
-		remaining, err := strconv.ParseFloat(strings.TrimSuffix(fields[2], "%"), 64)
-		if err != nil || math.IsNaN(remaining) || math.IsInf(remaining, 0) || remaining < 0 || remaining > 100 {
-			return codex.Quota{}, codex.ErrQuotaFormat
-		}
-		reset, err := time.Parse(time.RFC3339, fields[3])
+		window, err := agyUsageRow(strings.Split(line, "\t"))
 		if err != nil {
-			return codex.Quota{}, codex.ErrQuotaFormat
+			return codex.Quota{}, err
 		}
-		q.Windows = append(q.Windows, codex.QuotaWindow{Label: agyUsageLabel(fields[1], fields[0]), UsedPercent: 100 - remaining, ResetsAt: reset})
+		rows++
+		if window != nil {
+			q.Windows = append(q.Windows, *window)
+		}
 	}
-	if len(q.Windows) == 0 {
+	if rows == 0 {
 		return codex.Quota{}, codex.ErrQuotaFormat
 	}
 	return q, nil
+}
+
+func agyUsageRow(fields []string) (*codex.QuotaWindow, error) {
+	if len(fields) < 3 || len(fields) > 4 || fields[0] == "" || fields[1] == "" {
+		return nil, codex.ErrQuotaFormat
+	}
+	if strings.EqualFold(fields[2], "disabled") {
+		if len(fields) == 4 && fields[3] != "" {
+			if _, err := time.Parse(time.RFC3339, fields[3]); err != nil {
+				return nil, codex.ErrQuotaFormat
+			}
+		}
+		return nil, nil
+	}
+	return agyUsageWindow(fields)
+}
+
+func agyUsageWindow(fields []string) (*codex.QuotaWindow, error) {
+	if len(fields) != 4 || !strings.HasSuffix(fields[2], "%") {
+		return nil, codex.ErrQuotaFormat
+	}
+	remaining, err := strconv.ParseFloat(strings.TrimSuffix(fields[2], "%"), 64)
+	if err != nil || math.IsNaN(remaining) || math.IsInf(remaining, 0) || remaining < 0 || remaining > 100 {
+		return nil, codex.ErrQuotaFormat
+	}
+	reset, err := time.Parse(time.RFC3339, fields[3])
+	if err != nil {
+		return nil, codex.ErrQuotaFormat
+	}
+	return &codex.QuotaWindow{Label: agyUsageLabel(fields[1], fields[0]), UsedPercent: 100 - remaining, ResetsAt: reset}, nil
 }
 
 func agyUsageLabel(window, group string) string {

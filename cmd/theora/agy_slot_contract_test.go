@@ -1,16 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +38,10 @@ func TestAgySlot(t *testing.T) {
 	t.Run("releaseContention", checkAgyReleaseContention)
 	t.Run("releaseRetry", checkAgyReleaseRetry)
 	t.Run("opaqueCredential", checkAgyOpaque)
+	t.Run("disabledSettlement", checkAgyDisabledComplete)
+	t.Run("settlementStateWrite", checkAgySettlementStateWrite)
+	t.Run("disabledUI", checkAgyDisabledUI)
+	t.Run("slotSwitchLog", checkAgySlotSwitchLog)
 }
 
 type fakeAgySlot struct {
@@ -133,6 +140,156 @@ func expectAgyBusy(t *testing.T, f *fakeAgySlot, key string) {
 	if release != nil || !errors.Is(err, errSlotBusy) {
 		t.Fatalf("expected busy for %s: %v", key, err)
 	}
+}
+
+type agySwitchCase struct {
+	name, failure, previous, destination, reason string
+	providerFirst                                bool
+	fromAccount                                  string
+	wantLogs                                     int
+}
+
+func checkAgySlotSwitchLog(t *testing.T) {
+	for _, tc := range []agySwitchCase{
+		{name: "acquireReturn", failure: "acquire", previous: "claudecode", destination: "claudecode", reason: "slot", wantLogs: 2},
+		{name: "acquireFromAgy", failure: "acquire", previous: "agy", destination: "claudecode", reason: "slot", wantLogs: 1},
+		{name: "acquireNextAccount", failure: "gone", previous: "agy", destination: "agy-2", reason: "slot", wantLogs: 1},
+		{name: "prepare", failure: "prepare", previous: "agy", destination: "claudecode", reason: "slot", wantLogs: 1},
+		{name: "holderAccount", failure: "holder", previous: "agy", destination: "agy-2", reason: "slot", wantLogs: 1},
+		{name: "holderModel", failure: "allHeld", previous: "agy", destination: "claudecode", reason: "slot", wantLogs: 1},
+		{name: "orderProviderHeld", failure: "allHeld", previous: "agy", destination: "claudecode", reason: "order", providerFirst: true, wantLogs: 1},
+		{name: "orderProviderPrepare", failure: "prepare", previous: "agy", destination: "claudecode", reason: "order", providerFirst: true, wantLogs: 1},
+		{name: "orderAccount", failure: "firstHeld", previous: "agy", fromAccount: "agy-2", destination: "agy", reason: "order", wantLogs: 1},
+		{name: "sameFallback", failure: "allHeld", previous: "claudecode", destination: "claudecode", wantLogs: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkAgySlotSwitchCase(t, tc) })
+	}
+}
+
+func checkAgySlotSwitchCase(t *testing.T, tc agySwitchCase) {
+	p, f := newAgyFixture(t)
+	users := []string{"a", "b"}
+	if tc.failure == "acquire" {
+		users = []string{"a"}
+	}
+	seedAgy(t, f, users...)
+	p.cli["claudecode"].StartAgent = (&routePeer{t: t}).start
+	user := "a"
+	if tc.destination == "agy-2" {
+		user = "b"
+	}
+	p.cli["agy"].StartAgent = agyTurnPeer(t, f, user, nil)
+	configureAgySwitchFailure(t, f, tc.failure)
+	account, model := tc.previous, "gemini"
+	if tc.previous == "claudecode" {
+		model = "sonnet"
+	}
+	if tc.fromAccount != "" {
+		account = tc.fromAccount
+	}
+	p.state.CacheKeys["slot-log"] = accountCache{Account: account, Model: model, At: p.now()}
+	designOK(t, p.saveAccountState())
+	port, err := openWakePort("127.0.0.1:0")
+	designOK(t, err)
+	p.wake = port.listener.Addr().String()
+	var wakes atomic.Int32
+	go port.serve(func() { wakes.Add(1) })
+	defer port.close()
+	var logs bytes.Buffer
+	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	req := codex.Request{Provider: "agy", Model: "gemini", Effort: "high", CacheKey: "slot-log", RunID: "slot-log",
+		Fallback: []codex.Target{{Provider: "claudecode", Model: "sonnet", Effort: "high"}}}
+	if tc.providerFirst {
+		req.Provider, req.Model = "claudecode", "sonnet"
+		req.Fallback = []codex.Target{{Provider: "agy", Model: "gemini", Effort: "high"}}
+	}
+	resp, err := p.Complete(t.Context(), req)
+	designOK(t, err)
+	compareEqual(t, resp.Account, tc.destination)
+	compareEqual(t, len(resp.Tried), 0)
+	compareEqual(t, p.state.CacheKeys["slot-log"].Account, tc.destination)
+	compareEqual(t, readStateFile(t, p.statePath).CacheKeys["slot-log"].Account, tc.destination)
+	checkAgySwitchRecords(t, logs.String(), tc)
+	assertRouteWakes(t, p.wake, &wakes, int32(tc.wantLogs+1))
+}
+
+func configureAgySwitchFailure(t *testing.T, f *fakeAgySlot, failure string) {
+	t.Helper()
+	state := agyState(t, f)
+	switch failure {
+	case "prepare", "acquire":
+		state.Adding = failure == "prepare"
+		f.cred = agyCredential("a", "new-a")
+		f.queryErr = errors.New("slot diagnosis\n api_key=slot-secret " + strings.Repeat("detail ", 50))
+	case "gone":
+		f.onRead = func(n int) {
+			if n == 1 {
+				designOK(t, os.Remove(filepath.Join(f.slot.dir, "agy-auth.json")))
+			}
+		}
+	case "holder":
+		f.cred = agyCredential("b", "private-b")
+		state.Active, state.Digest = "agy-2", agyDigest(f.cred)
+		state.Holders = []agyHolder{{PID: os.Getpid(), ID: "held", Key: "agy-2"}}
+	case "allHeld":
+		state.Holders = []agyHolder{{PID: os.Getpid(), ID: "held", Key: "agy-2"}}
+	case "firstHeld":
+		state.Holders = []agyHolder{{PID: os.Getpid(), ID: "held", Key: "agy"}}
+	}
+	designOK(t, f.slot.save(&state))
+}
+
+func checkAgySwitchRecords(t *testing.T, text string, tc agySwitchCase) {
+	t.Helper()
+	var records []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if line == "" {
+			continue
+		}
+		var row map[string]any
+		designOK(t, json.Unmarshal([]byte(line), &row))
+		if row["msg"] == "provider model switch" || row["msg"] == "provider account switch" {
+			records = append(records, row)
+		}
+	}
+	compareEqual(t, len(records), tc.wantLogs)
+	if tc.wantLogs == 0 {
+		return
+	}
+	last := records[len(records)-1]
+	compareEqual(t, last["reason"], tc.reason)
+	checkAgySwitchDestination(t, last, tc.destination)
+	from := "agy/gemini@agy"
+	if last["msg"] == "provider account switch" {
+		from = "agy"
+		if tc.fromAccount != "" {
+			from = tc.fromAccount
+		}
+	}
+	compareEqual(t, last["from"], from)
+	if tc.reason == "slot" {
+		detail := last["detail"].(string)
+		if detail == "" || strings.Contains(detail, "\n") || strings.Contains(text, "slot-secret") || len([]rune(detail)) > 200 {
+			t.Fatal("invalid slot diagnostic", text)
+		}
+	}
+	if tc.wantLogs == 2 {
+		compareEqual(t, records[0]["reason"], "order")
+		compareEqual(t, records[0]["to"], "agy/gemini@agy")
+		compareEqual(t, records[0]["from"], "claudecode/sonnet@claudecode")
+	}
+}
+
+func checkAgySwitchDestination(t *testing.T, row map[string]any, account string) {
+	t.Helper()
+	want := account
+	if row["msg"] == "provider model switch" {
+		want = "agy/gemini@" + account
+		if account == "claudecode" {
+			want = "claudecode/sonnet@claudecode"
+		}
+	}
+	compareEqual(t, row["to"], want)
 }
 
 func checkAgySwitch(t *testing.T) {

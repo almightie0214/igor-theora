@@ -22,6 +22,8 @@ import (
 
 func TestAgyUsage(t *testing.T) {
 	t.Run("windows", checkAgyUsageWindows)
+	t.Run("disabledRefresh", checkAgyDisabledRefresh)
+	t.Run("skippedRefreshError", checkAgySkippedRefreshError)
 	t.Run("refresh", checkAgyUsageRefresh)
 	t.Run("holderRace", checkAgyUsageHolderRace)
 	t.Run("quotaSwitch", checkAgyUsageSwitch)
@@ -133,6 +135,49 @@ func (f *agyUsageFixture) refresh(t *testing.T) {
 		return codex.Quota{}, nil
 	}
 	s.refresh()
+}
+
+func checkAgySkippedRefreshError(t *testing.T) {
+	for _, mode := range []string{"holder", "busy", "gone", "failed", "snapshot"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newAgyUsageFixture(t)
+			seedAgy(t, f.f, "a")
+			f.refresh(t)
+			f.p.state.AgyRefreshError = "previous refresh error"
+			designOK(t, f.p.saveAccountState())
+			before := quotaRowsByKey(t, f.p.store)
+			queried := f.p.queried["agy"]
+			state := agyState(t, f.f)
+			want := "previous refresh error"
+			switch mode {
+			case "holder":
+				state.Holders = []agyHolder{{PID: os.Getpid(), ID: "held", Key: "agy"}}
+			case "busy":
+				state.Adding = true
+			case "gone":
+				f.f.cred = nil
+			case "failed":
+				f.f.cred = agyCredential("a", "changed-a")
+				f.f.slot.identify = func(context.Context) (string, codex.Quota, error) {
+					return "", codex.Quota{}, errors.New("query failure api_key=refresh-secret")
+				}
+				want = `query failure api_key="[redacted]"`
+			case "snapshot":
+				want = errSlotIO.Error()
+			}
+			designOK(t, f.f.slot.save(&state))
+			if mode == "snapshot" {
+				writeTestFile(t, filepath.Join(f.p.dir, "agy-slot.json"), "not-json")
+			}
+			f.refresh(t)
+			compareEqual(t, f.p.state.AgyRefreshError, want)
+			saved, err := readAccountState(f.p.statePath)
+			designOK(t, err)
+			compareEqual(t, saved.AgyRefreshError, want)
+			compareEqual(t, f.p.queried["agy"], queried)
+			compareEqual(t, quotaRowsByKey(t, f.p.store), before)
+		})
+	}
 }
 
 func checkAgyRefreshFailure(t *testing.T) {

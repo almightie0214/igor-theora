@@ -38,11 +38,8 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
-		sent, file, key, blocked := p.nextModel(req, attempted)
+		sent, file, key, blocked := p.nextModel(req, attempted, slotFailure)
 		if file == nil {
-			if slotFailure != "" {
-				blocked.slot = slotFailure
-			}
 			return noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
 		}
 		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
@@ -50,12 +47,13 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 			return triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
 		}
 		tried = appendFailed(tried, result)
-		result, err = p.sendAccount(ctx, sent, file, key, from, state)
+		result, err = p.sendAccount(ctx, sent, file, key, from, blocked.switchState(from, state))
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
 		if errors.Is(err, errAgyAcquire) {
 			slotFailure = err.Error()
+			from, state = agyAcquireFailure(sent, key, slotFailure)
 			attempted[key] = true
 			result = codex.Response{} // No process ran; do not attribute a failed usage row.
 			continue
@@ -75,6 +73,10 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		attempted[scope] = true
 		from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
 	}
+}
+
+func agyAcquireFailure(sent codex.Request, key, failure string) (codex.TargetAccount, accountState) {
+	return codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}, accountState{State: "slot", Reason: accountDetail(failure)}
 }
 
 // Only the last selection's blocks are current; a received usage stop remains a request fact (§8).
@@ -204,7 +206,7 @@ func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Re
 	return codex.Response{Tried: appendFailed(tried, result)}, err
 }
 
-func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (codex.Request, *providerFile, string, blockedTargets) {
+func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, slotFailure string) (codex.Request, *providerFile, string, blockedTargets) {
 	var blocked blockedTargets
 	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier, ContextTokens: req.ContextTokens}}, req.Fallback...)
 	defer func() {
@@ -214,7 +216,10 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (
 		}
 	}()
 	for _, target := range targets {
-		file, key, seen := p.selectTargetAccount(target, attempted, true)
+		file, key, seen := p.selectTargetAccount(target, attempted, true, slotFailure)
+		for account, reason := range seen.slotSkipped {
+			blocked.addSlot(account, reason)
+		}
 		blocked.addCooldown(seen.cooldown)
 		if seen.usage {
 			blocked.add(seen.until)
@@ -234,6 +239,9 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool) (
 			req.Fallback = nil
 			return req, file, key, blocked
 		}
+	}
+	if slotFailure != "" {
+		blocked.slot = slotFailure
 	}
 	return req, nil, "", blocked
 }
@@ -370,10 +378,10 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 }
 
 func (p *fileProvider) selectAccount(provider, model string, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
-	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, tried, record)
+	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, tried, record, "")
 }
 
-func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
+func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]bool, record bool, slotFailure string) (*providerFile, string, blockedTargets) {
 	provider, model := target.Provider, target.Model
 	slotBlocks := p.agyBlocks(provider)
 	var stale map[string]accountState
@@ -386,26 +394,15 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	now := p.now()
 	for _, key := range keys {
 		if slotBlocks(key) {
-			blocked.slot = errSlotBusy.Error()
+			blocked.addSlot(key, errSlotBusy.Error())
 			continue
 		}
-		if model != "" {
-			state := p.state.Accounts[key]
-			if until, held := accountExhaustion(state, now); held {
-				blocked.add(until)
-				continue
-			}
-			if state.State == "rejected" && stale[key] != state || tried[key] {
-				continue
-			}
-			w, skip := p.quotaSkip(provider, key, model, now)
-			if record {
-				blocked.changed = p.noteSkip(provider, key, model, w, skip) || blocked.changed
-			}
-			if skip {
-				blocked.addWindow(key, w)
-				continue
-			}
+		if provider == "agy" && slotFailure != "" && tried[key] {
+			blocked.addSlot(key, slotFailure)
+			continue
+		}
+		if p.accountBlocked(target, key, tried, stale, record, &blocked, now) {
+			continue
 		}
 		if p.targetBlocked(target, key, tried, &blocked, now) {
 			continue
@@ -421,6 +418,29 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 		return file, key, blocked
 	}
 	return nil, "", blocked
+}
+
+// Caller holds the provider mutex.
+func (p *fileProvider) accountBlocked(target codex.Target, key string, tried map[string]bool, stale map[string]accountState, record bool, blocked *blockedTargets, now time.Time) bool {
+	if target.Model == "" {
+		return false
+	}
+	state := p.state.Accounts[key]
+	if until, held := accountExhaustion(state, now); held {
+		blocked.add(until)
+		return true
+	}
+	if state.State == "rejected" && stale[key] != state || tried[key] {
+		return true
+	}
+	w, skip := p.quotaSkip(target.Provider, key, target.Model, now)
+	if record {
+		blocked.changed = p.noteSkip(target.Provider, key, target.Model, w, skip) || blocked.changed
+	}
+	if skip {
+		blocked.addWindow(key, w)
+	}
+	return skip
 }
 
 // Caller holds the provider mutex. A quota applies across efforts; a CLI rejection does not.
