@@ -36,7 +36,7 @@ packet의 원래 사용자 요청, Goal 제목·spec·설계, Task id·spec, 적
 
 종류가 `failure`이면 엔진이 고정한 실패 source와 요청 id를 기준으로 원래 사용자 요청·Task 사양·실행 이력·검사 원문과 findings·결정을 읽고 작은 선행 Task로 나누는 사양만 쓴다. capture도 실제 실패 source가 될 수 있으며 성공한 구현이나 다른 Task·attempt·보조 run으로 바꾸지 않는다. source 자격은 엔진의 공통 분류가 소유하며 stage 목록이나 실패 문자열만으로 새 요청을 만들지 않는다. 판정(continue 같은 다음 접근 선택)이나 사람 질문으로 넘기지 않는다.
 
-제출은 verdict `split` 하나이며 reason·instruction과 split 객체(tasks 배열, integration_spec)가 필요하다. tasks는 id·title·spec·touches와 실제 deps를 적고 필요하면 allowed·brief·checks를 포함한다. integration_spec은 원 Task가 마지막에 통합할 의무와 원래 결과·완료 검사를 보존하는 공백 아닌 사양이다. 다른 Goal 추가, 원 Task 닫기, 기존 선행 제거, 검사·독립 검토 면제를 제안하지 않는다. 직접 Task를 만들거나 상태를 바꾸지 않는다. source·작성 run·실제 호출 id와 결정 파일 완결도 엔진 소유이며 call_id·display를 제출 인자로 위조하지 않는다.
+제출은 verdict `split` 하나이며 reason·instruction과 split 객체(tasks 배열, integration_spec)가 필요하다. tasks는 id·title·spec·touches와 실제 deps를 적고 필요하면 allowed·brief·checks를 포함한다. integration_spec은 원 Task가 마지막에 통합할 의무와 원래 결과·완료 조건을 보존하는 공백 아닌 사양이다. 리뷰 전 필수 검사 범위는 하네스 계약 "검사와 착륙"을 따르며, 나눈 Task의 리뷰 전 필수 argv는 그 Task의 `checks`에 두고 `spec`·`integration_spec`에는 검사 실행·기록 제출 의무를 쓰지 않는다(전체 검사는 gate가 PASS 뒤 한다). 다른 Goal 추가, 원 Task 닫기, 기존 선행 제거, 검사·독립 검토 면제를 제안하지 않는다. 직접 Task를 만들거나 상태를 바꾸지 않는다. source·작성 run·실제 호출 id와 결정 파일 완결도 엔진 소유이며 call_id·display를 제출 인자로 위조하지 않는다.
 
 ## 제한과 제출
 
