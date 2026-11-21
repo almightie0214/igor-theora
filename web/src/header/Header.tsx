@@ -51,6 +51,7 @@ export function Header() {
   const mode = `${narrow}:${foldedSearch}:${phone}`, childOpen = [langOpen, themeOpen, phone && projectOpen].some(Boolean);
   const changeQuery = (name: string, value: string) => {
     const url = new URL(address.url); url.searchParams.set(name, value); url.searchParams.delete('page');
+    if (name === 'project' && address.list === 'decisions') url.searchParams.delete('q');
     navigate(url.pathname + url.search);
   };
   const remountChildSlot = useRef<HTMLElement | null>(null);

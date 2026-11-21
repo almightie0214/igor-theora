@@ -1,0 +1,160 @@
+.decisions-screen {
+  padding: var(--sp-3) var(--sp-4) 28px;
+  min-width: 0;
+}
+.decisions-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  margin: 0;
+}
+.decision-tab {
+  min-width: 0;
+}
+.decision-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  white-space: nowrap;
+  overflow-x: auto;
+  margin-bottom: var(--sp-2);
+}
+.decision-tools > * {
+  flex: none;
+}
+.decision-tools .surface-select {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.decision-status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.decision-entry {
+  border-bottom: 1px solid var(--line);
+}
+.decision-head.control-button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: var(--sp-1) 0;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  font-size: var(--fs-md);
+}
+.decision-head.control-button .control-button-content {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.decision-head.control-button[data-focus-visible] {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -2px;
+}
+.decision-clip {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.decision-mono {
+  flex: none;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: var(--fs-sm);
+  color: var(--text-sub);
+}
+.decision-body {
+  padding-bottom: var(--sp-2);
+}
+.decision-fields {
+  margin: var(--sp-3) 0;
+  max-width: 760px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-read);
+  line-height: 23px;
+}
+.decision-fields dt {
+  color: var(--text-sub);
+}
+.decision-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.decision-fields a {
+  color: var(--accent-text);
+}
+.decision-history {
+  margin-top: var(--sp-2);
+  min-width: 0;
+}
+.decision-history p {
+  margin: var(--sp-1) 0;
+}
+.decision-empty {
+  margin: var(--sp-3) 0;
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+.decision-table-empty {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  color: var(--muted);
+}
+.decision-list-note {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  margin: var(--sp-2) 0;
+}
+.decision-pager {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-sub);
+}
+.decision-error-details {
+  margin-top: var(--sp-1);
+}
+.decision-error-details summary {
+  cursor: pointer;
+}
+.decision-error-details summary:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+.decision-table .table-row {
+  cursor: pointer;
+}
+@media (width < 900px) {
+  .decisions-screen {
+    padding: var(--sp-3);
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .decision-head.control-button {
+    min-height: 44px;
+  }
+  .decision-error-details summary {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
