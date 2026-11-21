@@ -500,7 +500,9 @@ func checkAgyQuotaIdentityChange(t *testing.T) {
 			q.now = q.now.Add(time.Minute)
 			q.claudeRemaining = 0
 			q.quotaFor = func(user, model, _ string) bool { return user == "a" && model == "claude-opus-5-5" }
+			wantCalls := 2
 			if stage == "duringStatus" {
+				wantCalls = 3
 				q.beforeStatus = func() {
 					q.beforeStatus = nil
 					q.f.cred = agyCredential("b", "external-b")
@@ -523,15 +525,16 @@ func checkAgyQuotaIdentityChange(t *testing.T) {
 			if !reflect.DeepEqual(rows["agy"], before) || !q.p.queried["agy"].Equal(queried) {
 				t.Fatalf("identity change contaminated a's quota: got %+v want %+v", rows["agy"], before)
 			}
-			if stage == "beforeAcquire" {
-				compareEqual(t, resp.Account, "agy")
-				compareEqual(t, resp.Model, "gemini-4-carbon")
-				compareEqual(t, len(rows["agy-2"].Windows), 4)
-			} else {
-				compareEqual(t, resp.Account, "agy-2")
-				compareEqual(t, resp.Model, "claude-opus-5-5")
-				compareEqual(t, len(rows["agy-2"].Windows), 4)
-			}
+			compareEqual(t, resp.Account, "agy")
+			compareEqual(t, resp.Model, "gemini-4-carbon")
+			compareEqual(t, len(rows["agy-2"].Windows), 4)
+			compareEqual(t, rows["agy-2"].Windows[2].UsedPercent, 100.0)
+			compareEqual(t, q.called, []string{"a/claude-opus-5-5/high", "a/gemini-4-carbon/high"})
+			compareEqual(t, q.starts, 2)
+			compareEqual(t, q.calls, wantCalls)
+			compareEqual(t, len(resp.Tried), 1)
+			compareEqual(t, resp.Tried[0].Account, "agy")
+			compareEqual(t, resp.Tried[0].Model, "claude-opus-5-5")
 			compareEqual(t, len(agyState(t, q.f).Holders), 0)
 		})
 	}
