@@ -31,6 +31,9 @@ Each skill below is guidance for one situation. When your current step matches a
 ## 검사와 착륙
 
 - 검사 결과는 직접 실행한 원문만 보고한다. 실행하지 않은 검사를 통과로 적지 않는다.
+- 리뷰 전에 실행 기록이 필요한 자동 검사(argv)는 Task `checks`와 엔진의 base/candidate 회귀 검사뿐이며 엔진이 후보에서 돌린다. 프로젝트 gate는 리뷰 PASS 뒤 돈다.
+  Task 사양·통합 의무 문장은 이 범위를 넓히지 않으며, 착륙 전에 꼭 돌아야 할 자동 검사는 `checks`에 둔다.
+  등록 전에 사람과 담당·시점·증거를 정한 도구 밖 확인(실제 IME, 사람 브라우저 입력 등)은 이 규칙 밖이며 그 의무는 그대로다.
 - 병합 조건은 설정된 gate의 exit 0(또는 gate 정의 파일 없음)과 독립 리뷰 PASS다.
   검증된 Task의 병합·착륙은 엔진이 하며 done은 통합 head에 들어간 상태다.
   agent는 통합 브랜치에 직접 commit·push·병합하지 않는다.
