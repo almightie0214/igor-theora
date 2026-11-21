@@ -40,7 +40,6 @@ export class ScreenReturn {
   start(root: HTMLElement, scope: string) {
     this.cancel(); this.root = root;
     if (this.saved && this.saved.scope !== scope) { this.saved = null; this.positions = []; }
-    this.positions.forEach(({ node, top, left }) => { node.scrollTop = top; node.scrollLeft = left; });
     // A child layout owner may already have handed focus to a valid destination.
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== document.body && active !== this.saved?.node && focusReady(active)) return;
@@ -92,10 +91,20 @@ export class ScreenReturn {
       .find(node => node.dataset.key === saved.row && focusReady(node));
     this.finish(focusReady(saved.node) && table.contains(saved.node) ? saved.node : row ?? table);
   }
+  private positionsPublished() {
+    // The vertical scroll owner can contain the table rather than be the table.
+    // Inert/visibility-hidden covering panels still keep their list's collection;
+    // display-hidden Activity branches do not participate in this publication.
+    return this.positions.every(({ node }) => [node, ...node.querySelectorAll<HTMLElement>('.table-scroll')]
+      .filter(table => table.matches('.table-scroll') && table.isConnected && table.checkVisibility())
+      .every(table => this.tables.get(table)));
+  }
   private finish(node: HTMLElement | null) {
-    if (!focusReady(node)) return;
+    if (!focusReady(node) || !this.positionsPublished()) return;
+    // Positions and focus share one completion boundary, after current rows exist.
     // Remove observers and listeners before our own focus event. Success has no hold.
     this.cancel();
+    this.positions.forEach(({ node, top, left }) => { node.scrollTop = top; node.scrollLeft = left; });
     if (document.activeElement !== node) focusVisible(node);
   }
 }

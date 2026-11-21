@@ -36,21 +36,28 @@ async function deferredRegion() {
 }
 
 it.each(['header', 'local', 'pointer', 'keyboard'] as const)('cancels the pending return on %s movement, even before publication', async kind => {
-  const f = await deferredRegion(); await f.go(false); await f.go(true);
+  const f = await deferredRegion(), scroll = screen.getByRole('region'); scroll.scrollTop = 81;
+  await f.go(false); scroll.scrollTop = 0; await f.go(true);
+  expect(scroll.scrollTop).toBe(0);
   const next = screen.getByRole('button', { name: kind === 'header' ? 'Header control' : 'Local control' });
   if (kind === 'pointer') fireEvent.pointerDown(next);
   else if (kind === 'keyboard') fireEvent.keyDown(next, { key: 'Tab' });
   else next.focus();
   const active = document.activeElement; await f.release();
   expect(document.activeElement).toBe(active); expect(document.activeElement).not.toBe(f.target);
+  expect(scroll.scrollTop).toBe(0);
   await act(async () => f.unmount());
 });
-it('ends exact success, rehidden and unmounted attempts without a later focus reclaim', async () => {
-  const f = await deferredRegion(); await f.go(false); await f.go(true); await f.release();
-  expect(document.activeElement).toBe(f.target);
-  const header = screen.getByRole('button', { name: 'Header control' }); header.focus();
+it.each(['row', 'control'])('ends %s success, rehidden and unmounted attempts without a later focus or scroll reclaim', async target => {
+  const f = await deferredRegion(), scroll = screen.getByRole('region'); scroll.scrollTop = 81;
+  const destination = target === 'row' ? f.target : screen.getByRole('button', { name: 'Local control' }); destination.focus();
+  await f.go(false); scroll.scrollTop = 0; await f.go(true);
+  expect(scroll.scrollTop).toBe(0); expect(document.activeElement).not.toBe(destination);
+  await f.release();
+  expect(scroll.scrollTop).toBe(81); expect(document.activeElement).toBe(destination);
+  const header = screen.getByRole('button', { name: 'Header control' }); header.focus(); scroll.scrollTop = 19;
   await f.release(); await act(async () => { f.target.textContent = 'Updated Goal'; });
-  expect(document.activeElement).toBe(header);
+  expect(document.activeElement).toBe(header); expect(scroll.scrollTop).toBe(19);
   f.target.focus(); await f.go(false); await f.go(true); await f.go(false); header.focus(); await f.release();
   expect(document.activeElement).toBe(header);
   await f.go(true); await act(async () => f.unmount()); await f.release(); expect(document.activeElement).toBe(document.body);

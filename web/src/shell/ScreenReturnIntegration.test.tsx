@@ -29,37 +29,67 @@ async function go(path: string) {
   await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
 }
 
+/** happy-dom has no native scroll range. Model only the browser scroll-property
+ * boundary on the real PanelLayout owner; every row still comes from Aria.
+ * Record the connected Task contents at each write to distinguish early restore. */
+function observeListScroll(list: HTMLElement) {
+  const descriptor = Object.getOwnPropertyDescriptor(list, 'scrollTop');
+  let top = list.scrollTop;
+  const writes: { top: number; tasks: string[] }[] = [];
+  Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => {
+    const tasks = [...list.querySelectorAll<HTMLAnchorElement>('a[href]')]
+      .filter(link => link.getAttribute('href')?.startsWith('/task/')).map(link => link.textContent ?? '');
+    writes.push({ top: value, tasks });
+    top = tasks.length ? value : 0;
+  } });
+  return { writes, detached: () => { top = 0; writes.length = 0; }, restore: () => {
+    if (descriptor) Object.defineProperty(list, 'scrollTop', descriptor); else Reflect.deleteProperty(list, 'scrollTop');
+  } };
+}
+
 it.each(['exact', 'removed', 'empty'] as const)('returns once through real board → Goal workspace → board after %s rows', async change => {
   localStorage.clear(); language(); window.innerWidth = 1440;
   history.replaceState({}, '', '/tasks?project=A');
-  const f = screenFixture(); f.mount(<Outlet />);
+  const f = screenFixture();
+  f.tasks['A/g'].push(...Array.from({ length: 38 }, (_, index) => ({ ...f.tasks['A/g'][1],
+    id: `extra-${index}`, title: `Extra ${index}`, seq: index + 3 })));
+  f.seed('A', { goals: [f.goals['A/g'], f.goals['A/h']], tasks: [...f.tasks['A/g'], ...f.tasks['A/h']] });
+  f.mount(<Outlet />);
   const grid = await screen.findByRole('grid', { name: 'Task 보드' });
   const opener = within(grid).getAllByRole('link').find(link => link.getAttribute('href') === '/goal/g?project=A')!;
   const scroll = grid.closest<HTMLElement>('.table-scroll')!;
-  scroll.scrollLeft = 83; scroll.scrollTop = 61;
-  await userEvent.setup().click(opener);
-  await screen.findByRole('heading', { name: 'A g' });
-  // The second screen owns focus while the first Activity is disconnected.
-  const workspaceOpener = within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A g/ });
-  workspaceOpener.focus();
-  if (change !== 'exact') await act(async () => f.store.rows({ source: 'A', removed: {
-    tasks: (change === 'empty' ? [...f.tasks['A/g'], ...f.tasks['A/h']] : [f.tasks['A/g'][0]])
-      .map(row => ({ goal: row.goal, id: row.id })),
-  } }));
-  await go('/tasks?project=A');
-  expect(screen.getByRole('grid')).toBe(grid);
-  expect(document.activeElement).toBe(change === 'exact'
-    ? (opener.isConnected ? opener : within(grid).getByRole('link', { name: 'A g t' }).closest('tr')) : scroll);
-  expect([scroll.scrollLeft, scroll.scrollTop]).toEqual([83, 61]);
-  const header = screen.getByRole('button', { name: 'Header control' }); header.focus();
-  await act(async () => f.store.rows({ source: 'A', tasks: [{ ...f.tasks['A/g'][1], title: 'Late SSE' }] }));
-  expect(document.activeElement).toBe(header);
-  if (change === 'exact') {
-    // The workspace has its own return memory, independent of the board row.
-    // Leave focus in the outgoing screen, not in another valid shell owner.
-    scroll.focus(); await go('/goal/g?project=A');
-    expect(document.activeElement).toBe(workspaceOpener);
-  }
+  const list = grid.closest<HTMLElement>('.shell-panel-list')!, observed = observeListScroll(list);
+  scroll.scrollLeft = 83; list.scrollTop = 61;
+  try {
+    await userEvent.setup().click(opener);
+    await screen.findByRole('heading', { name: 'A g' });
+    // The second screen owns focus while the first Activity is disconnected.
+    const workspaceOpener = within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A g/ });
+    workspaceOpener.focus();
+    if (change !== 'exact') await act(async () => f.store.rows({ source: 'A', removed: {
+      tasks: (change === 'empty' ? [...f.tasks['A/g'], ...f.tasks['A/h']] : [f.tasks['A/g'][0]])
+        .map(row => ({ goal: row.goal, id: row.id })),
+    } }));
+    observed.detached();
+    await go('/tasks?project=A');
+    expect(screen.getByRole('grid')).toBe(grid);
+    expect(document.activeElement).toBe(change === 'exact'
+      ? (opener.isConnected ? opener : within(grid).getByRole('link', { name: 'A g t' }).closest('tr')) : scroll);
+    const remaining = change === 'empty' ? [] : [...f.tasks['A/g'], ...f.tasks['A/h']]
+      .filter(task => change !== 'removed' || task.id !== 't').map(task => task.title);
+    expect(observed.writes).toEqual([{ top: 61, tasks: remaining }]);
+    expect([scroll.scrollLeft, list.scrollTop]).toEqual([83, change === 'empty' ? 0 : 61]);
+    const header = screen.getByRole('button', { name: 'Header control' }); header.focus();
+    await act(async () => f.store.rows({ source: 'A', tasks: [{ ...f.tasks['A/g'][1], title: 'Late SSE' }] }));
+    expect(document.activeElement).toBe(header);
+    expect(observed.writes).toHaveLength(1);
+    if (change === 'exact') {
+      // The workspace has its own return memory, independent of the board row.
+      // Leave focus in the outgoing screen, not in another valid shell owner.
+      scroll.focus(); await go('/goal/g?project=A');
+      expect(document.activeElement).toBe(workspaceOpener);
+    }
+  } finally { observed.restore(); }
 });
 
 type Value = { title: string };
