@@ -12,7 +12,8 @@ test('fixture board opens and closes detail, restores its row, and filters Goals
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await expect(table).toBeVisible(); await expect.poll(() => row.evaluate(node => node.contains(document.activeElement))).toBe(true);
   await row.focus(); await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  await row.focus(); await page.keyboard.press('Enter'); await expect(page.locator('.shell-panel-detail')).toBeHidden();
+  await page.getByRole('region', { name: 'Task 상세', exact: true }).getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'Goal 필터', exact: true }).click();
   const input = page.getByRole('combobox', { name: 'Goal 필터 값 찾기' });
   await expect(input).toBeFocused(); await input.press('ArrowDown'); await input.press('Enter');
@@ -20,7 +21,8 @@ test('fixture board opens and closes detail, restores its row, and filters Goals
   const selectedFilter = page.getByRole('button', { name: /Goal 필터.*1개 선택/ });
   await expect(selectedFilter).toBeFocused(); await expect(selectedFilter).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({ width: 390, height: 844 });
-  await table.locator('.board-task a').first().click(); await expect(page.locator('.shell-panel-list')).toHaveAttribute('inert', '');
+  await table.locator('.board-task a').first().click(); await expect(table).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '뒤로', exact: true }).click(); await expect(table).toBeVisible();
 });
 
@@ -35,10 +37,11 @@ test.describe('touch board', () => {
     await page.goto('/tasks?view=status');
     const table = page.getByRole('grid', { name: 'Task 보드' });
     const row = table.getByRole('row').filter({ has: page.locator('[data-board-key]') }).first(), body = row.locator('[data-column=stage]');
-    await body.tap(); await expect(page.locator('.shell-panel-detail')).toBeVisible();
+    await body.tap(); await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
     const path = new URL(page.url()).pathname;
     await expect(page.locator('html')).toHaveAttribute('data-board-navigation', JSON.stringify([path]));
-    await body.tap(); await expect(page.locator('.shell-panel-detail')).toBeHidden();
+    await page.getByRole('region', { name: 'Task 상세', exact: true }).getByRole('button', { name: '닫기', exact: true }).tap();
+    await expect(table).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-board-navigation', JSON.stringify([path, '/tasks']));
     for (const width of [375, 390, 428]) {
       await page.setViewportSize({ width, height: 844 });
@@ -77,7 +80,7 @@ test.describe('touch board', () => {
   });
 });
 
-test('measures one native rows merge on a 200-Task board while retaining the menu, focus, selection and scroll', async ({ page, browser }, info) => {
+test('measures one native rows merge on a 200-Task board without detail while retaining the menu, focus and scroll', async ({ page, browser }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const tasks = Array.from({ length: 200 }, (_, index) => ({ id: 'task-' + index, goal: 'measure', seq: index + 1,
     goal_seq: 1, goal_title: 'Measurement Goal', title: 'Task ' + index,
@@ -110,7 +113,7 @@ test('measures one native rows merge on a 200-Task board while retaining the men
   });
   await page.goto('/tasks?view=status'); await expect(page.locator('[data-board-key]')).toHaveCount(200);
   const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Task 0', exact: true }) });
-  await row.click(); await page.getByRole('button', { name: '확대', exact: true }).waitFor();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toHaveCount(0);
   const trigger = page.getByRole('button', { name: 'T-1 · 더 보기', exact: true });
   await trigger.click(); await page.getByRole('menuitem', { name: '상세', exact: true }).focus();
   await page.evaluate(() => {
@@ -127,10 +130,10 @@ test('measures one native rows merge on a 200-Task board while retaining the men
   });
   releaseRows(); await expect(page.locator('html')).toHaveAttribute('data-board-nodes-kept', 'true');
   await expect(page.getByRole('menuitem', { name: '상세', exact: true })).toBeFocused();
-  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(row).toHaveAttribute('aria-selected', 'false');
   expect(await page.locator('.board-content').evaluate(node => node.scrollTop)).toBe(140);
   const duration = await page.evaluate(() => performance.getEntriesByName('board-rows-frame')[0].duration);
-  const evidence = { tasks: 200, changed: 1, durationMs: duration, viewport: '1440x900', browser: browser.version(),
+  const evidence = { tasks: 200, changed: 1, detailOpen: false, legacyComparison: false, durationMs: duration, viewport: '1440x900', browser: browser.version(),
     platform: platform(), release: release(), cpu: cpus()[0].model, boundary: 'native rows event dispatch to next animation frame after DOM update' };
   console.log('BOARD_ROWS_MEASUREMENT ' + JSON.stringify(evidence));
   const attachment = info.outputPath('board-rows-measurement.json');
@@ -138,7 +141,6 @@ test('measures one native rows merge on a 200-Task board while retaining the men
   await info.attach('board-rows-measurement', { path: attachment, contentType: 'application/json' });
   console.log('BOARD_ROWS_ATTACHMENT ' + attachment);
   expect(duration).toBeGreaterThan(0); await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
-  await page.getByRole('button', { name: '닫기', exact: true }).click();
   const chip = page.locator('.table-group-actions').getByRole('button', { name: '실행 중 1', exact: true });
   await chip.click(); await chip.click(); await expect(chip).toBeFocused(); releaseFocusRows();
   await expect(chip).toHaveCount(0);

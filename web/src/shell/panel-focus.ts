@@ -6,8 +6,11 @@ export function usePanelFocus(id: string | undefined, returnFocus?: () => HTMLEl
   const list = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const entered = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (id && !heading.current?.contains(document.activeElement)) focusVisible(heading.current);
+    const changed = entered.current !== id;
+    entered.current = id;
+    if (changed && id && !heading.current?.contains(document.activeElement)) focusVisible(heading.current);
   }, [id]);
   const returnTarget = () => {
     const replacement = returnFocus?.();

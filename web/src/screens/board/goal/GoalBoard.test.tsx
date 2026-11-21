@@ -81,7 +81,8 @@ describe('Goal board integration', () => {
     const row = screen.getByRole('link', { name: 'Apple' }).closest('tr');
     await userEvent.click(screen.getByRole('link', { name: 'Apple' }));
     await userEvent.click(screen.getByRole('button', { name: /^(닫기|뒤로)$/ }));
-    await waitFor(() => expect(row?.contains(document.activeElement)).toBe(true));
+    expect(row?.isConnected).toBe(false);
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Apple' }).closest('tr')!.contains(document.activeElement)).toBe(true));
     await status('대기'); expect(taskNames()).toEqual(['Apple']);
     await userEvent.click(screen.getByRole('radio', { name: '상태별' }));
     await userEvent.click(screen.getByRole('radio', { name: 'Goal별' }));

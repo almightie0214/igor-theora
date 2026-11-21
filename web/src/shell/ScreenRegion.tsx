@@ -58,13 +58,13 @@ function RetainedRegion({ children }: { children: ReactNode }) {
 
 function returnScope(route: Route, address: Address) {
   if (route.name === 'board') return JSON.stringify([address.project, address.boardView, address.search]);
-  if (route.name === 'workspace') return JSON.stringify([address.project, address.source, address.path]);
+  if (route.name === 'workspace') return JSON.stringify([address.project]);
 }
 
 type Entry = { key: string; route: Route; address: Address };
 function screenKey(route: Route, address: Address) {
   // The board list owns route/project; PanelLayout owns source/Goal/Task details.
-  if (route.name === 'board' && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
+  if (route.name === 'workspace' || route.name === 'board' && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
   const target = address.taskId || address.chatId || address.reportId || address.path?.startsWith('/goal/');
   return JSON.stringify([route.name, address.project, address.source, target ? address.path : '']);
 }

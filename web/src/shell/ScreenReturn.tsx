@@ -22,10 +22,14 @@ export class ScreenReturn {
   private tables = new Map<HTMLElement, boolean>();
   private root: HTMLElement | null = null;
   private pending = false;
+  private reconnecting = false;
   private visibility: MutationObserver | null = null;
 
   remember(node: HTMLElement, scope: string) {
-    if (this.pending) return;
+    // Portals bubble through React owners, but are not openers inside this screen.
+    const root = this.root ?? node.closest<HTMLElement>('.shell-screen');
+    if (this.pending || !root?.contains(node) || this.isGridParking(node)) return;
+    this.root = root;
     const table = node.closest<HTMLElement>('.table-scroll') ?? undefined;
     this.saved = { node, scope, table, label: table?.getAttribute('aria-label') ?? undefined,
       row: node.closest<HTMLElement>('tr[data-key]')?.dataset.key,
@@ -33,16 +37,19 @@ export class ScreenReturn {
   }
   leave(root: HTMLElement) {
     this.cancel();
+    this.reconnecting = true;
     this.positions = [root, ...root.querySelectorAll<HTMLElement>('*')]
       .filter(node => node.scrollTop !== 0 || node.scrollLeft !== 0)
       .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
   }
   start(root: HTMLElement, scope: string) {
-    this.cancel(); this.root = root;
+    const reconnecting = this.reconnecting;
+    this.cancel(); this.root = root; this.reconnecting = reconnecting;
     if (this.saved && this.saved.scope !== scope) { this.saved = null; this.positions = []; }
     // A child layout owner may already have handed focus to a valid destination.
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active !== document.body && active !== this.saved?.node && focusReady(active)) return;
+    if (active instanceof HTMLElement && active !== document.body && active !== this.saved?.node
+      && focusReady(active) && !this.isGridParking(active)) { this.reconnecting = false; return; }
     this.pending = true;
     document.addEventListener('pointerdown', this.cancel, true);
     document.addEventListener('keydown', this.cancel, true);
@@ -59,13 +66,15 @@ export class ScreenReturn {
   };
   cancel = () => {
     this.pending = false;
+    this.reconnecting = false;
     this.visibility?.disconnect(); this.visibility = null;
     document.removeEventListener('pointerdown', this.cancel, true);
     document.removeEventListener('keydown', this.cancel, true);
     document.removeEventListener('focusin', this.moved, true);
   };
   private moved = (event: FocusEvent) => {
-    if (event.target instanceof HTMLElement && event.target !== document.body && focusReady(event.target)) this.cancel();
+    if (event.target instanceof HTMLElement && event.target !== document.body
+      && focusReady(event.target) && !this.isGridParking(event.target)) this.cancel();
   };
   private restore() {
     const root = this.root;
@@ -83,9 +92,17 @@ export class ScreenReturn {
     if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
     this.finish(focusReady(saved?.node) ? saved.node : sameLink || heading || root);
   }
-  private restoreTable(root: HTMLElement, saved: Memory) {
-    const table = [...root.querySelectorAll<HTMLElement>('.table-scroll')]
+  private returnTable(root: HTMLElement, saved: Memory) {
+    return [...root.querySelectorAll<HTMLElement>('.table-scroll')]
       .find(node => node === saved.table || node.getAttribute('aria-label') === saved.label);
+  }
+  private isGridParking(node: HTMLElement) {
+    if (!(this.pending || this.reconnecting) || !this.root || !this.saved?.table) return false;
+    const table = this.returnTable(this.root, this.saved);
+    return Boolean(table && table.querySelector('[role=grid]') === node);
+  }
+  private restoreTable(root: HTMLElement, saved: Memory) {
+    const table = this.returnTable(root, saved);
     if (!table || !this.tables.get(table)) return;
     const row = [...table.querySelectorAll<HTMLElement>('tr[data-key]')]
       .find(node => node.dataset.key === saved.row && focusReady(node));

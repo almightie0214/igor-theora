@@ -6,13 +6,14 @@ import { createRouter } from '../../app/route';
 import { readAddress } from '../../app/address';
 import graphRoute from '../graph/route';
 import route from './route';
+import workspaceRoute from '../workspace/route';
 
 beforeEach(() => language());
 it.each([
   ['/tasks?view=graph', 'graph'], ['/?view=graph', 'graph'], ['/tasks?view=status', 'board'],
-  ['/tasks?view=goals', 'board'], ['/task/g/t?view=graph&from=tasks&source=A', 'board'],
+  ['/tasks?view=goals', 'board'], ['/task/g/t?view=graph&from=tasks&source=A', 'workspace'],
 ])('registers %s without competing with the integrated graph screen', (path, name) => {
-  expect(createRouter([route, graphRoute])(readAddress(new URL(path, 'http://localhost')))?.name).toBe(name);
+  expect(createRouter([route, graphRoute, workspaceRoute])(readAddress(new URL(path, 'http://localhost')))?.name).toBe(name);
 });
 async function resize(width: number) {
   await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });

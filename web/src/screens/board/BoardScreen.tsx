@@ -1,5 +1,5 @@
 import { Activity, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import type { ScreenProps } from '../../app/route';
@@ -85,14 +85,21 @@ function useBoardValue<T>(value: T): T {
   if (next !== previous) remember(next);
   return next;
 }
-function useBoardNavigation(address: ScreenProps['address'], projects: readonly Project[]) {
+function rememberTaskOpener(root: HTMLElement | null, key: string) {
+  const row = [...root?.querySelectorAll<HTMLElement>('[data-board-key]') ?? []]
+    .find(cell => cell.dataset.boardKey === key && focusReady(cell.closest<HTMLElement>('tr')))?.closest<HTMLElement>('tr');
+  const active = document.activeElement;
+  if (row && !(active instanceof HTMLElement && row.contains(active) && focusReady(active))) row.focus({ preventScroll: true });
+}
+function useBoardNavigation(address: ScreenProps['address'], projects: readonly Project[], content: RefObject<HTMLDivElement | null>) {
   const navigate = useNavigate();
   const selected = address.taskId ? taskKey({ project: address.source || address.project || projects[0]?.id || '', goal: address.goal, id: address.taskId }) : '';
   const listHref = boardHref(address, address.boardView ?? 'status'), hasDetail = Boolean(address.taskId);
   const close = () => navigate(listHref, { replace: true });
   const open = useCallback((task: BoardTask) => {
+    rememberTaskOpener(content.current, taskKey(task));
     navigate(boardTaskHref(task, listHref), { replace: hasDetail });
-  }, [listHref, hasDetail, navigate]);
+  }, [listHref, hasDetail, navigate, content]);
   const toggle = (task: BoardTask) => { if (taskKey(task) === selected) close(); else open(task); };
   return { selected, close, open, toggle };
 }
@@ -109,7 +116,7 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
   }, [revision, preferences]);
   const [grouped, setGrouped] = useState(() => readPreference('boardProjectGroups') === 'on');
   const { search, ...data } = useBoardData(address);
-  const { selected, close, open, toggle } = useBoardNavigation(address, data.projects);
+  const { selected, close, open, toggle } = useBoardNavigation(address, data.projects, content);
   const [returnKey, setReturnKey] = useState(selected);
   if (selected && returnKey !== selected) setReturnKey(selected);
   const returnTaskFocus = useCallback(() => {
@@ -144,7 +151,13 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
     <BoardTools context={context} slots={slots} grouped={grouped} setGrouped={setGrouped}
       priorityShown={priorityShown} onTogglePriority={togglePriority} />
     <PanelLayout detail={detail} onClose={closePanel} memoryKey="board" returnFocus={panelFocus.returnFocus}>
-      <div className="board-content" ref={content}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
+      <div className="board-content" ref={content} onClickCapture={event => {
+        // TaskCell's native Link bypasses onOpen; remember it before the router leaves.
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (!(event.target instanceof Element) || !event.target.closest('.board-task a[href]')) return;
+        const key = event.target.closest<HTMLElement>('[data-board-key]')?.dataset.boardKey;
+        if (key) rememberTaskOpener(content.current, key);
+      }}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
         <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />
         <Activity mode={view === 'status' && !blocked ? 'visible' : 'hidden'}>

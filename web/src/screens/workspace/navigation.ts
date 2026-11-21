@@ -3,7 +3,8 @@ import type { Address } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { readPreference, useMedia, writePreference } from '../../shell/environment';
 import { targetKey } from './types';
-import type { WorkspaceItem, WorkspaceTarget } from './types';
+import { resolveTaskRef } from '../detail/navigation';
+import type { ChatSummary, WorkspaceItem, WorkspaceTarget } from './types';
 
 export type Target = WorkspaceTarget | { kind: 'new'; project: string };
 export type Pane = 'progress' | 'chat';
@@ -18,16 +19,21 @@ export function href(target: Target, listProject = target.project): string {
   return `/?${query}`;
 }
 
+function linkedChatTarget(id: string, project: string, items: readonly WorkspaceItem[], chats: readonly ChatSummary[]): Target {
+  const linked = items.find(item => item.target.project === project && String(item.chat?.id) === id);
+  if (linked) return linked.target;
+  const chat = chats.find(chat => chat.project === project && String(chat.id) === id);
+  return chat?.goal ? { kind: 'goal', project, goal: chat.goal } : { kind: 'chat', project, chat: Number(id) };
+}
 /** Resolve only explicit addresses. Root defaults and list intent are not URL targets. */
-export function routedTarget(address: Address, items: readonly WorkspaceItem[], currentProject: string): Target | undefined {
+export function routedTarget(address: Address, items: readonly WorkspaceItem[], currentProject: string, chats: readonly ChatSummary[] = []): Target | undefined {
   // An empty list filter means all projects; an empty explicit source means the startup project.
   const project = address.query.has('source') ? address.source || currentProject : address.project || currentProject;
+  const task = resolveTaskRef(address, currentProject);
+  if (task) return { kind: 'goal', project: task.project, goal: task.goal };
   const goal = /^\/goal\/([^/]+)$/.exec(address.path ?? '')?.[1];
   if (goal) return { kind: 'goal', project, goal };
-  if (address.chatId) {
-    const linked = items.find(item => item.target.project === project && String(item.chat?.id) === address.chatId);
-    return linked?.target ?? { kind: 'chat', project, chat: Number(address.chatId) };
-  }
+  if (address.chatId) return linkedChatTarget(address.chatId, project, items, chats);
   if (address.path === '/design') return { kind: 'new', project };
   const notice = address.query.get('notice');
   if (address.path === '/' && notice) return { kind: 'notice', project, notice };
@@ -50,8 +56,8 @@ function rootSelection(url: string, project: string, phone: boolean, items: read
 }
 
 /** Selection never navigates on resize. A root visit latches its own list/default intent. */
-export function useSelection(items: readonly WorkspaceItem[], defaults: readonly WorkspaceItem[] = items) {
-  const address = useAddress(), navigate = useNavigate(), phone = useMedia('(width < 760px)');
+export function useSelection(items: readonly WorkspaceItem[], defaults: readonly WorkspaceItem[] = items, supplied?: Address, chats: readonly ChatSummary[] = []) {
+  const browser = useAddress(), address = supplied ?? browser, navigate = useNavigate(), phone = useMedia('(width < 760px)');
   const currentProject = useContext(CurrentProjectContext);
   const project = address.project, url = address.url.href;
   const [root, setRoot] = useState(() => rootSelection(url, project, phone, items, defaults));
@@ -63,7 +69,7 @@ export function useSelection(items: readonly WorkspaceItem[], defaults: readonly
     const target = defaultGoal(project, items, defaults);
     if (target) { current = { ...root, target }; setRoot(current); }
   }
-  const explicit = routedTarget(address, items, currentProject);
+  const explicit = routedTarget(address, items, currentProject, chats);
   const isRoot = address.path === '/' && !address.list;
   const target = explicit ?? (isRoot ? current.target : undefined);
   useEffect(() => { remember(target); }, [target]);

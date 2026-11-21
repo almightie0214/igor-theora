@@ -1,10 +1,12 @@
-import { useContext, useState } from 'react';
-import { CurrentProjectContext, useAddress } from '../../app/navigation';
+import { Activity, useContext, useState } from 'react';
+import type { Address } from '../../app/address';
+import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
 import { Callout } from '../../parts/surfaces';
-import { ExecutionProvider } from '../detail/ExecutionControls';
+import { WorkspaceDetail } from '../detail/WorkspaceDetail';
+import { listReturnHref } from '../detail/navigation';
 import { ChatPane } from './ChatPane';
 import { useGoalTasks } from '../chat/useGoalTasks';
 import { DraftPane } from './DraftPane';
@@ -14,29 +16,30 @@ import { ProgressPane } from './ProgressPane';
 import { ResponsivePanes } from './ResponsivePanes';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { useChatDetail } from './details';
-import { useSelection } from './navigation';
-import type { Pane } from './navigation';
+import { href, useSelection } from './navigation';
+import type { Pane, Target } from './navigation';
 import { useWorkspaceList, useWorkspaceSummary } from './summary';
 import { targetKey } from './types';
-import type { WorkspaceItem } from './types';
+import type { ChatSummary, WorkspaceItem } from './types';
 import './workspace.css';
 
-export function WorkspaceScreen() {
-  return <ExecutionProvider><main className="workspace-screen" aria-label={t('Goal 작업 공간')}><WorkspaceContent /></main></ExecutionProvider>;
+export function WorkspaceScreen({ address: supplied }: { address?: Address }) {
+  const browser = useAddress(), address = supplied ?? browser;
+  return <main className="workspace-screen" aria-label={t('Goal 작업 공간')}><WorkspaceContent address={address} /></main>;
 }
-function useWorkspace() {
-  const address = useAddress(), currentProject = useContext(CurrentProjectContext);
+function useWorkspace(address: Address) {
+  const currentProject = useContext(CurrentProjectContext);
   const model = useWorkspaceList(address.project), summary = useWorkspaceSummary();
-  // The list filter is not the source of an explicit conversation. Include global
-  // identities without activating finished-head or detail reads for other Goals.
+  // The list filter never limits the identity of an explicitly addressed target.
   const identities = [...model.items, ...summary.items.filter(item => !model.items.some(own => own.key === item.key))];
-  const selection = useSelection(identities, displayedItems(model));
-  const target = selection.target, key = target && target.kind !== 'new' ? targetKey(target) : '';
-  const item = identities.find(item => item.key === key), chat = item?.chat;
-  const chatId = chat?.id ?? (target?.kind === 'chat' ? target.chat : undefined);
-  const visible = useDataSelector(state => state.visible);
-  const detail = useChatDetail(target?.project ?? '', chatId, visible && !!target?.project);
-  return { address, currentProject, model, selection, target, key, item, chat, visible, detail };
+  const selection = useSelection(identities, displayedItems(model), address, summary.chats.data?.chats);
+  // A chat's owning Goal is established by the initial shared identity read.
+  // Do not start a speculative chat area that would immediately become a second Goal owner.
+  const [identityReady, setIdentityReady] = useState(false);
+  const settled = !!summary.chats.data || summary.chats.phase === 'error';
+  if (!identityReady && settled) setIdentityReady(true);
+  const resolvingChat = selection.target?.kind === 'chat' && !identityReady && !settled;
+  return { currentProject, model, selection, identities, resolvingChat, chats: summary.chats.data?.chats };
 }
 function Notices({ item }: { item?: WorkspaceItem }) {
   return <section className="workspace-pane-body" aria-label={t('받은편지함')}>
@@ -46,31 +49,69 @@ function Notices({ item }: { item?: WorkspaceItem }) {
     <a href="/inbox">{t('받은편지함')}</a>
   </section>;
 }
-function areaActive(visible: boolean, phone: boolean, listVisible: boolean) {
-  return visible && !(phone && listVisible);
-}
-function chatActive(active: boolean, wide: boolean, pane: Pane) {
-  return active && (wide || pane === 'chat');
-}
-function WorkspaceContent() {
-  const { address, currentProject, model, selection, target, key, item, chat, visible, detail } = useWorkspace();
-  const [tab, setTab] = useState<{ url: string; pane: Pane }>({ url: address.url.href, pane: selection.initialPane });
-  const pane = tab.url === address.url.href ? tab.pane : selection.initialPane;
-  const selectPane = (pane: Pane) => setTab({ url: address.url.href, pane });
-  const wide = useMedia('(width >= 1100px)'), phone = useMedia('(width < 760px)');
-  const areaVisible = areaActive(visible, phone, selection.listVisible), goalTasks = useGoalTasks(target, areaVisible);
-  const progress = target?.kind === 'goal'
-    ? <ProgressPane target={target} item={item} detail={detail.data} goalTasks={goalTasks!} active={areaVisible && (wide || pane === 'progress')}
-      onChat={() => selectPane('chat')} />
-    : target?.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;
+type AreaEntry = { key: string; target: Target; address: Address };
+function WorkspaceContent({ address }: { address: Address }) {
+  const { currentProject, model, selection, identities, resolvingChat, chats } = useWorkspace(address);
+  const target = resolvingChat ? undefined : selection.target, key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
+  const [entries, setEntries] = useState<AreaEntry[]>([]);
+  const current = entries.find(entry => entry.key === key);
+  if (target && current?.address.url.href !== address.url.href) {
+    setEntries([...entries.filter(entry => entry.key !== key), { key, target, address }]);
+  }
   return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
     {!model.attentionComplete && <Callout kind="warning">{t('일부 자료 미확인')} {model.chats.error}</Callout>}
     <GoalList model={model} current={key} select={item => selection.select(item.target)}
       importCard={<GoalImport project={selection.project || currentProject} />}
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
   </>}>
-    <ResponsivePanes pane={pane} attention={!!item?.reasons.length} onPaneChange={selectPane} progress={progress}
-      chat={<ChatPane target={target} chat={detail.data?.chat ?? chat} attention={!!item?.reasons.length}
-        detail={detail} goalTasks={goalTasks} active={chatActive(areaVisible, wide, pane)} />} />
+    {resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
+    {entries.map(entry => <Activity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
+      <WorkspaceArea target={entry.target} address={entry.key === key ? address : entry.address}
+        current={entry.key === key} listVisible={selection.listVisible}
+        item={identities.find(item => item.key === entry.key)} chats={chats} />
+    </Activity>)}
   </WorkspaceLayout>;
+}
+/** Target state outlives addresses: root, Goal, linked chat and Task share this area. */
+type AreaProps = { target: Target; address: Address; current: boolean; listVisible: boolean; item?: WorkspaceItem; chats?: readonly ChatSummary[] };
+function useAreaActivity({ address, current, listVisible }: AreaProps) {
+  const documentVisible = useDataSelector(state => state.visible);
+  const initialPane = address.path?.startsWith('/design') ? 'chat' : 'progress';
+  const [tab, setTab] = useState<{ url: string; pane: Pane }>({ url: address.url.href, pane: initialPane });
+  const pane = tab.url === address.url.href ? tab.pane : initialPane;
+  const selectPane = (pane: Pane) => setTab({ url: address.url.href, pane });
+  const wide = useMedia('(width >= 1100px)'), phone = useMedia('(width < 760px)');
+  const displayed = current && !(phone && listVisible), demand = displayed && documentVisible;
+  const progressDisplayed = displayed && (wide || pane === 'progress');
+  return { pane, selectPane, demand, progressDisplayed, chatDemand: demand && (wide || pane === 'chat') };
+}
+function areaChat(target: Target, chats: readonly ChatSummary[] = []) {
+  return chats.find(chat => chat.project === target.project && (target.kind === 'chat' ? chat.id === target.chat
+    : target.kind === 'goal' && chat.goal === target.goal));
+}
+function useAreaModel(props: AreaProps) {
+  const { target, item } = props, activity = useAreaActivity(props);
+  const goalTasks = useGoalTasks(target, activity.demand);
+  const summary = item?.chat ?? areaChat(target, props.chats);
+  const chatId = target.kind === 'chat' ? target.chat : summary?.id;
+  const detail = useChatDetail(target.project, chatId, activity.demand && !!target.project);
+  return { ...activity, goalTasks, detail, attention: !!item?.reasons.length, chat: detail.data?.chat ?? summary };
+}
+function WorkspaceArea(props: AreaProps) {
+  const { target, address, item } = props, navigate = useNavigate();
+  const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, attention, chat } = useAreaModel(props);
+  const close = () => {
+    const from = address.query.get('from');
+    navigate(from === 'tasks' || from === 'done' || from === 'decisions'
+      ? listReturnHref(address) : href(target, address.project));
+  };
+  const progress = target.kind === 'goal'
+    ? <WorkspaceDetail address={address} visible={progressDisplayed} onClose={close}>
+      {lifecycle => <ProgressPane target={target} item={item} detail={detail.data} goalTasks={goalTasks!}
+        active={lifecycle.progressDemand} onChat={() => selectPane('chat')} />}
+    </WorkspaceDetail>
+    : target.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;
+  return <ResponsivePanes pane={pane} attention={attention} onPaneChange={selectPane} progress={progress}
+    chat={<ChatPane target={target} chat={chat} attention={attention}
+      detail={detail} goalTasks={goalTasks} active={chatDemand} />} />;
 }

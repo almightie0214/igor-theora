@@ -1,4 +1,4 @@
-import { normalizeListQuery, taskHref } from '../../app/address';
+import { normalizeListQuery } from '../../app/address';
 import type { Address } from '../../app/address';
 import type { DetailTab, TaskTarget } from './types';
 import type { DetailTaskRef } from './tabs';
@@ -43,12 +43,12 @@ export function resolveTaskRef(address: Address, currentProject = ''): DetailTas
 export function taskDetailHref(target: TaskTarget, current: Address): string {
   const cleaned = new URLSearchParams(current.query);
   for (const key of taskLocalParams) cleaned.delete(key);
-  return taskHref(
-    `${encodeURIComponent(target.goal)}/${encodeURIComponent(target.id)}`,
-    target.project,
-    current.list ?? 'tasks',
-    cleaned,
-  );
+  cleaned.set('source', target.project);
+  // A direct Task entry stays direct; only list/workspace producers establish a return context.
+  if (!current.taskId) cleaned.set('from', current.list ?? 'workspace');
+  const from = cleaned.get('from');
+  if (from === 'tasks' || from === 'done' || from === 'decisions') normalizeListQuery(cleaned, from);
+  return `/task/${encodeURIComponent(target.goal)}/${encodeURIComponent(target.id)}?${cleaned}`;
 }
 
 /** Build the return href to the originating list screen, preserving list query params and stripping detail-only params. */

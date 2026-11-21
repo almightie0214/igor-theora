@@ -44,12 +44,17 @@ it('lazily reads heads once per revision, folds ended Goals by default, and cach
   await toggleGoal('AL-9'); await toggleGoal('AL-9'); expect(requests.calls).toHaveLength(2);
   act(() => store.tables({ project: 'A', tables: ['tasks'] })); expect(requests.calls).toHaveLength(2);
   await userEvent.click(screen.getByRole('link', { name: 'Completed task' }));
-  expect(screen.getByRole('heading', { name: 'Completed task' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Completed task' })).toBeTruthy();
+  expect(requests.calls.map(call => call.path)).toEqual(['/api/project-board?finished=1&project=A', '/api/goal-tasks/done?project=A',
+    '/api/project-board?finished=1&project=A', '/api/project-done?view=goals&sort=completed&dir=desc&page=1&project=A']);
+  await reply(requests, 2, { goals: finished });
+  await reply(requests, 3, { groups: [], total: 0, page: 1, projects: [{ id: 'A' }] });
   expect(screen.queryByText('대상을 찾을 수 없습니다.')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: /^(닫기|뒤로)$/ }));
   act(() => store.rows({ source: 'A', finished: { rev: 'two', goals: 2, total: 4, done: 3 } }));
-  await waitFor(() => expect(requests.calls).toHaveLength(3));
-  await reply(requests, 2, { goals: finished.map(goal => goal.id === 'done' ? { ...goal, title: 'Updated finish' } : goal) });
+  await waitFor(() => expect(requests.calls).toHaveLength(5));
+  expect(requests.calls.slice(4).map(call => [call.init.method ?? 'GET', call.path])).toEqual([['GET', '/api/project-board?finished=1&project=A']]);
+  await reply(requests, 4, { goals: finished.map(goal => goal.id === 'done' ? { ...goal, title: 'Updated finish' } : goal) });
   expect(screen.getByRole('link', { name: 'Updated finish' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Completed task' })).toBeTruthy();
 });

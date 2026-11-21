@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { afterAll, beforeAll } from 'vitest';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import type { Fetch, SourceSnapshot } from '../../data';
 import { CurrentProjectContext } from '../../app/navigation';
@@ -6,9 +7,22 @@ import { Requests } from '../../data/test-helpers';
 import { WorkspaceSummaryProvider } from './summary';
 import type { ReadState, WorkspaceInput } from './types';
 import { ReloadBoundary } from '../../header/ReloadBoundary';
+import { ExecutionProvider } from '../detail/ExecutionControls';
 import { ComposeProvider } from '../chat/compose/ComposeProvider';
 import { ComposeStorageContext } from '../chat/compose/storage';
 import type { ComposeStorage, Draft } from '../chat/compose/storage';
+
+// happy-dom initializes each native MediaQueryList listener to false instead of
+// its current match. Initialize that browser boundary when a retained area subscribes.
+const matchMedia = window.matchMedia;
+beforeAll(() => { window.matchMedia = query => {
+  const media = matchMedia.call(window, query), listen = media.addEventListener.bind(media);
+  media.addEventListener = ((...args: Parameters<typeof listen>) => {
+    listen(...args); window.dispatchEvent(new Event('resize'));
+  }) as typeof media.addEventListener;
+  return media;
+}; });
+afterAll(() => { window.matchMedia = matchMedia; });
 
 export const ready = <T,>(data: T): ReadState<T> => ({ phase: 'ready', fresh: true, data });
 export function modelInput(): WorkspaceInput {
@@ -26,7 +40,7 @@ export function readFixture(fetcher?: Fetch) {
   const storage: ComposeStorage = { async load(key) { return drafts.get(key); }, async save(key, value) { drafts.set(key, value); } };
   function Wrapper({ children }: { children: ReactNode }) {
     return <ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary>
-      <ComposeStorageContext value={storage}><ComposeProvider>{children}</ComposeProvider></ComposeStorageContext>
+      <ComposeStorageContext value={storage}><ComposeProvider><ExecutionProvider>{children}</ExecutionProvider></ComposeProvider></ComposeStorageContext>
     </ReloadBoundary></CurrentProjectContext></ConsoleDataProvider>;
   }
   function SummaryWrapper({ children }: { children: ReactNode }) {

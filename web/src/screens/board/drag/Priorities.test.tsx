@@ -334,26 +334,36 @@ it.each([1400, 800, 390])('board priority/detail focus round trips and current-s
       } else await user.click(wideToggle());
     };
     await toggle(); await waitFor(() => expect(document.activeElement).toBe(visibleHeading()));
-    const link = screen.getByRole('link', { name: 'Board task', hidden: width < 900 });
-    const row = link.closest('tr')!;
+    const heading = visibleHeading();
+    const rowKey = screen.getByRole('link', { name: 'Board task', hidden: width < 900 }).closest('tr')!.dataset.key;
     const detailPath = '/task/b/ready?project=A&source=A&from=tasks&view=goals';
     for (const browserBack of [false, true]) {
-      if (width >= 900) await user.click(link); else await visit(detailPath);
-      if (width >= 760) expect(wideToggle().getAttribute('aria-pressed')).toBe('false');
+      if (width >= 900) await user.click(screen.getByRole('link', { name: 'Board task' })); else await visit(detailPath);
+      expect(screen.queryByRole('heading', { name: '우선순위' })).toBeNull();
       if (browserBack) await act(async () => history.back());
-      else await user.click(screen.getByRole('button', { name: width < 900 ? '뒤로' : '닫기' }));
-      await waitFor(() => expect(width < 900 ? document.activeElement === visibleHeading() : row.contains(document.activeElement)).toBe(true));
+      else await user.click(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('button', { name: width < 689 ? '뒤로' : '닫기' }));
+      await waitFor(() => {
+        if (width < 900) expect(document.activeElement).toBe(heading);
+        else {
+          const currentRow = screen.getByRole('link', { name: 'Board task' }).closest('tr')!;
+          expect(currentRow.dataset.key).toBe(rowKey); expect(currentRow.contains(document.activeElement)).toBe(true);
+        }
+      });
     }
-    await visit(detailPath); await toggle();
-    await waitFor(() => expect(document.activeElement).toBe(visibleHeading()));
     if (width >= 900) {
       await user.click(screen.getByRole('button', { name: '확대' }));
       await visit(detailPath); await act(async () => history.back());
-      await waitFor(() => expect(document.activeElement).toBe(visibleHeading()));
-      expect(row.closest('[inert]')).not.toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(screen.getByRole('link', { name: 'Board task', hidden: true }).closest('[inert]')).not.toBeNull();
     }
     await user.click(screen.getByRole('button', { name: /^(뒤로|닫기)$/ }));
     await waitFor(() => expect(document.activeElement).toBe(width < 760 ? menuTrigger() : wideToggle()));
     expect(localStorage.getItem('priorityPanel')).toBe('off');
+    await toggle(); await waitFor(() => expect(document.activeElement).toBe(visibleHeading()));
+    await user.click(screen.getByRole('link', { name: 'Goal' }));
+    await screen.findByRole('main', { name: 'Goal 작업 공간' });
+    const navigation = screen.getByRole('link', { name: 'Goal' }); act(() => navigation.focus());
+    await act(async () => history.back()); await screen.findByRole('heading', { name: '우선순위' });
+    expect(document.activeElement).toBe(navigation);
   } finally { h.restore(); }
 });

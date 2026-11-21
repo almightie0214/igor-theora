@@ -6,6 +6,8 @@ import { RoutedApp } from '../../app/RoutedApp';
 import { useAddress } from '../../app/navigation';
 import { HeaderToolsProvider } from '../../header/HeaderTools';
 import { ExecutionProvider } from '../detail/ExecutionControls';
+import workspaceRoute from '../workspace/route';
+import type { Row, SourceSnapshot } from '../../data';
 import { ApiClient, ConsoleStore, ConsoleDataProvider } from '../../data';
 import type { Fetch } from '../../data';
 import type { BoardTask, Project } from './model';
@@ -17,7 +19,7 @@ const documentConstructor = window.Document;
 beforeAll(() => Object.defineProperty(window, 'Document', { configurable: true, value: DOMDocument }));
 afterAll(() => Object.defineProperty(window, 'Document', { configurable: true, value: documentConstructor }));
 export const task = (id = 't', extra: Partial<BoardTask> = {}): BoardTask => ({
-  id, goal: 'g', project: 'A', title: `Task ${id}`, seq: 1, status: 'ready', attempt: 2, round: 3, ...extra,
+  id, goal: 'g', project: 'A', title: `Task ${id}`, seq: 1, status: 'ready', attempt: 2, round: 3, human_questions: [], pending_inputs: [], ...extra,
 });
 export function language(code = 'ko') {
   const english: Record<string, string> = { 'Task 보드': 'Task board', '시작': 'Start', '대기': 'Waiting', '진행': 'Progress', '동작': 'Actions',
@@ -25,16 +27,45 @@ export function language(code = 'ko') {
   applyLanguage({ langCode: code, languages: [], t: (id, ...args) => (code === 'en' ? english[id] || id : id)
     .replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
 }
-export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; slots?: BoardSlots; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; registryRead?: () => Response | Promise<Response> } = {}) {
+function detailResponse(url: URL, project: string, source: SourceSnapshot | undefined, server: Map<string, BoardTask>) {
+  const rows = [...new Map([...server.values(), ...(source?.tasks ?? [])]
+    .filter(row => (row.project ?? project) === project).map(row => [JSON.stringify([project, row.goal, row.id]), row])).values()];
+  const [, , kind, goal, id] = url.pathname.split('/').map(decodeURIComponent);
+  const tasks = rows.filter(row => row.goal === goal).map(row => ({ human_questions: [], pending_inputs: [], ...row, project }));
+  if (kind === 'task') {
+    const row = tasks.find(row => row.id === id);
+    return row ? Response.json({ spec: '', ...row }) : Response.json({ error: 'not found' }, { status: 404 });
+  }
+  const head = source?.goals?.find(row => row.id === goal);
+  return Response.json({ id: goal, title: goal, status: 'open', spec: '', design: '', ...head, project, tasks });
+}
+async function cacheGoalTasks(url: URL, response: Response, project: string, server: Map<string, BoardTask>) {
+  if (!response.ok || !url.pathname.startsWith('/api/goal-tasks/')) return response;
+  const body = await response.clone().json() as { tasks?: Row[] };
+  for (const row of body.tasks ?? []) {
+    const task = { ...row, project, goal: decodeURIComponent(url.pathname.slice('/api/goal-tasks/'.length)) } as BoardTask;
+    server.set(JSON.stringify([project, task.goal, task.id]), task);
+  }
+  return response;
+}
+export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; slots?: BoardSlots; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); localStorage.clear();
   history.replaceState({}, '', options.path ?? '/tasks?project=A&view=status');
   const calls: { path: string; init: RequestInit }[] = [];
   let projects = options.projects ?? [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
-  const api = new ApiClient(async (path, init) => {
+  const server = new Map<string, BoardTask>((options.serverTasks ?? []).map(row => [JSON.stringify([row.project, row.goal, row.id]), row]));
+  const api: ApiClient = new ApiClient(async (path, init): Promise<Response> => {
     calls.push({ path, init });
     if (path === '/api/projects') return options.registryRead ? options.registryRead() : new Response(JSON.stringify({ projects }));
     if (path === '/api/design' && init.method !== 'POST') return new Response(JSON.stringify({ chats: [], projects }));
-    return options.fetch ? options.fetch(path, init) : new Response('{}');
+    if (path === '/api/settings' && (init.method ?? 'GET') === 'GET') return Response.json({ roles: {}, models: {} });
+    const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') ?? 'A';
+    if (/^\/api\/(task|goal)\//.test(url.pathname)) {
+      if (options.detailFetch) return options.detailFetch(path, init);
+      return detailResponse(url, project, store.getSnapshot().sources[project], server);
+    }
+    const response = options.fetch ? await options.fetch(path, init) : new Response('{}');
+    return cacheGoalTasks(url, response, project, server);
   });
   const store = new ConsoleStore(api); store.setVisible(true);
   const seed = (ids = options.sources ?? ['A', 'B']) => store.base({ sources: ids.map(id => ({ project: id, current: id === 'A', after: 1, snapshot: {
@@ -42,7 +73,7 @@ export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), opt
     execution: { generation: 10, available: true },
   } })) });
   if (options.seed !== false) seed();
-  const routes = [{ ...route, Screen: (props: Parameters<typeof BoardScreen>[0]) => <BoardScreen {...props} slots={options.slots} /> }];
+  const routes = [workspaceRoute, { ...route, Screen: (props: Parameters<typeof BoardScreen>[0]) => <BoardScreen {...props} slots={options.slots} /> }];
   const view = render(<ConsoleDataProvider store={store}>{options.screenOnly
     ? <ExecutionProvider><HeaderToolsProvider><ScreenOnly /></HeaderToolsProvider></ExecutionProvider> : <RoutedApp routes={routes} />}</ConsoleDataProvider>);
   return { store, calls, seed, setProjects: (next: Project[]) => { projects = next; store.tables({ project: 'A', tables: ['projects'] }); }, ...view };
