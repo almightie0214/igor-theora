@@ -23,8 +23,16 @@ func (s *Store) ModelTurn(ctx context.Context, ref graph.TaskRef, attempt int) (
 	var data string
 	err := s.db.QueryRowContext(ctx, `SELECT json_extract(e.payload,'$.model_turn')
  FROM events e JOIN runs r ON r.id=e.run_id
- WHERE r.goal_id=? AND r.task_id=? AND e.kind='note'
- AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.model_turn.attempt') END=?
+ WHERE r.goal_id=?1 AND r.task_id=?2 AND e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.model_turn.attempt') END=?3
+ AND NOT EXISTS(
+  SELECT 1 FROM runs s JOIN attempt_advice a ON a.run_id=s.id
+  WHERE s.goal_id=?1 AND s.task_id=?2 AND s.attempt=?3 AND s.parent_run IS NULL
+  AND a.applied_verdict='split'
+  AND s.id>COALESCE((SELECT MAX(ro.id) FROM runs ro JOIN events re ON re.run_id=ro.id AND re.kind='note'
+   WHERE ro.goal_id=?1 AND ro.task_id=?2
+   AND CASE WHEN json_valid(re.payload) THEN json_extract(re.payload,'$.operator_action.action') END = 'reopen'),0)
+ )
  ORDER BY e.seq DESC LIMIT 1`, ref.GoalID, ref.ID, attempt).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

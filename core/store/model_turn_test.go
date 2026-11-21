@@ -15,6 +15,7 @@ func TestModelTurn(t *testing.T) {
 	t.Run("record and duplicate", checkModelTurnHistory)
 	t.Run("rollback", checkModelTurnRollback)
 	t.Run("reopen_and_attempt_reset", checkModelTurnReopen)
+	t.Run("split_and_reopen", checkModelTurnSplit)
 	for _, tc := range []struct {
 		name string
 		sql  string
@@ -206,4 +207,94 @@ func checkModelTurnReopen(t *testing.T) {
 	if got, err := s.ModelTurn(ctx, ref, 2); err != nil || got.SourceRun != plan.SourceRun {
 		t.Fatalf("new source was not recorded: %+v %v", got, err)
 	}
+}
+
+func checkModelTurnSplit(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "split-turn.sqlite3"), false)
+	plan1 := continueModelTurn(t, s, ref, at)
+	assertModelTurn(t, s, ref, 2, &plan1, "before split")
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	source2 := newAttemptSource(t, s, ref, Run{Attempt: 2, Stage: "capture"}, "failed", graph.EmptyCandidate, "{}")
+	decision := recordSplitDecision(t, s, ref, source2, at)
+	assertModelTurn(t, s, ref, 2, &plan1, "unapplied split")
+	if err := s.ApplyAttemptSplit(ctx, ref, source2, decision, at); err != nil {
+		t.Fatal(err)
+	}
+	assertModelTurn(t, s, ref, 2, nil, "applied split")
+	moveTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "reconsider"})
+	if err := s.Reopen(ctx, ref, "human"); err != nil {
+		t.Fatal(err)
+	}
+	assertModelTurn(t, s, ref, 2, &plan1, "split before reopen")
+	small := graph.TaskRef{GoalID: ref.GoalID, ID: "small"}
+	moveTask(t, s, small, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, small, graph.Event{Kind: graph.AttemptMerged, Commit: "c1"})
+	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	exec, err := s.TaskExecution(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
+		t.Fatal(err)
+	}
+	plan2 := ModelTurn{SourceRun: actionRun(t, s, ref, "capture", graph.EmptyCandidate), Attempt: 2, Generation: exec.Generation, BasisProvider: "p", BasisModel: "m2"}
+	if err := s.seedModelTurn(ctx, ref, plan2, at); err != nil {
+		t.Fatal(err)
+	}
+	assertModelTurn(t, s, ref, 2, &plan2, "plan after reopen")
+}
+
+func assertModelTurn(t *testing.T, s *Store, ref graph.TaskRef, attempt int, want *ModelTurn, label string) {
+	t.Helper()
+	got, err := s.ModelTurn(context.Background(), ref, attempt)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s: got %+v (%v); want %+v", label, got, err, want)
+	}
+}
+
+func continueModelTurn(t *testing.T, s *Store, ref graph.TaskRef, at time.Time) ModelTurn {
+	t.Helper()
+	ctx := context.Background()
+	source := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
+	if _, err := s.RecordAttemptAdvice(ctx, ref, source, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartAttemptAdvice(ctx, ref, source, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	plan := ModelTurn{SourceRun: source, Attempt: 2, Generation: 1, BasisProvider: "p", BasisModel: "m1"}
+	if err := s.ApplyAttemptContinue(ctx, ref, source, plan, at, false); err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func recordSplitDecision(t *testing.T, s *Store, ref graph.TaskRef, source int64, at time.Time) int64 {
+	t.Helper()
+	ctx := context.Background()
+	event, err := s.RecordAttemptAdvice(ctx, ref, source, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := s.StartAdvisor(ctx, source, event.SourceRun, "failure", adviceJSON(event), at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := advisorValue{RequestID: event.SourceRun, Verdict: "split", CallID: "split-turn", Reason: "smaller", Instruction: "keep"}
+	value.Split = json.RawMessage(`{"tasks":[{"id":"small","title":"Small","spec":"extract","touches":["core/a.go"],"allowed":["core/"]}],"integration_spec":"Integrate children."}`)
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishAdvisor(ctx, child.ID, "succeeded", "", string(data), at); err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := s.Decisions(ctx, ref)
+	if err != nil || len(decisions) != 1 {
+		t.Fatalf("split decisions: %+v %v", decisions, err)
+	}
+	return decisions[0].Seq
 }

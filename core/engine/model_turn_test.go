@@ -97,6 +97,7 @@ func TestModelTurn(t *testing.T) {
 	}
 	t.Run("settings between runs", fixtureBubble(caseTurnSettingsBetweenRuns))
 	t.Run("refresh and checkpoint are not the basis", caseTurnNonMain)
+	t.Run("last run basis", caseTurnLastRunBasis)
 	t.Run("compare stays fixed", caseTurnCompare)
 	t.Run("interrupted attempt reentry", caseTurnReentry)
 	t.Run("missing chain waits for setup", fixtureBubble(func(t *testing.T) {
@@ -291,7 +292,8 @@ func bubblecaseTurnNonMain(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b", "c"})
 	a, source := turnFailure(t, f, "response", "b", "a")
-	run := runsAt(f.runs("t1"), "implement")[0].ID
+	impls := runsAt(f.runs("t1"), "implement")
+	run := impls[len(impls)-1].ID
 	for _, request := range []codex.Request{{Refresh: true}, {Instructions: agent.CheckpointInstructions, OutputSchema: json.RawMessage(`{}`)}} {
 		appendRestartEvent(t, f, run, agent.ModelRequest, request, f.clock.Now())
 		resp := codex.Response{Provider: "codex", Model: "c", Refresh: request.Refresh}
@@ -305,6 +307,65 @@ func bubblecaseTurnNonMain(t *testing.T) {
 	designOK(t, err)
 	if plan.BasisProvider != "codex" || plan.BasisModel != "b" {
 		t.Fatal(plan)
+	}
+}
+
+func caseTurnLastRunBasis(t *testing.T) {
+	t.Parallel()
+	chain := []string{"y", "next-y", "x", "z", "next-z"}
+	for _, row := range []struct {
+		name, fallback, wantBasis string
+		wantChain                 []string
+	}{
+		{"no main response uses model_start", "", "y", []string{"next-y", "x", "z", "next-z", "y"}},
+		{"fallback response wins over model_start", "z", "z", []string{"next-z", "y", "next-y", "x", "z"}},
+	} {
+		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			f.deps.Roles.Implementer = turnTestRole(chain)
+			f.e = New(f.deps)
+			designOK(t, f.e.Reset(f.ctx))
+			f.setGate(gateArgs("fail"))
+			f.provider.set("t1/y", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					resp := writeSubmit("t1.txt", "round 1\n")
+					resp.Provider, resp.Model = "codex", "x"
+					return resp, nil
+				}
+				if row.fallback == "" {
+					return codex.Response{}, codex.ErrContextOverflow
+				}
+				resp := writeSubmit("t1.txt", "round 2\n")
+				resp.Provider, resp.Model = "codex", row.fallback
+				return resp, nil
+			})
+			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
+				t.Fatalf("first attempt = %+v; %s", out, f.log.String())
+			}
+			if impls := runsAt(f.runs("t1"), "implement"); len(impls) != 2 {
+				t.Fatalf("expected two implement runs in attempt 1: %+v", impls)
+			}
+			got, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
+			designOK(t, err)
+			if got == nil || got.BasisProvider != "codex" || got.BasisModel != row.wantBasis {
+				t.Fatalf("stored basis = %+v; want codex/%s", got, row.wantBasis)
+			}
+			f.setGate(gateArgs("pass"))
+			seen := make(chan codex.Request, 1)
+			f.provider.set("t1/"+row.wantChain[0], func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				seen <- req
+				resp := writeSubmit("t1.txt", "done\n")
+				resp.Provider, resp.Model = req.Provider, req.Model
+				return resp, nil
+			})
+			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil || out.event.Kind != graph.AttemptMerged {
+				t.Fatalf("next attempt = %+v; %s", out, f.log.String())
+			}
+			assertTurnRequest(t, awaitSignal(t, f.waitCtx, seen), row.wantChain, f.e.deps.Roles.Implementer)
+		}))
 	}
 }
 

@@ -76,36 +76,28 @@ func (e *Engine) modelTurnBasis(ctx context.Context, a *attemptState, source int
 	if err != nil {
 		return codex.Target{}, err
 	}
-	var planned, sent codex.Target
-	responded := false
+	var last store.Run
 	for _, run := range runs {
-		if run.ID > source || run.ParentRun != 0 {
-			continue
+		if run.ID <= source && run.ParentRun == 0 && (run.Stage == "implement" || run.Stage == "prepare") {
+			last = run
 		}
-		if run.Stage != "implement" && run.Stage != "prepare" {
-			continue
-		}
-		events, err := e.deps.Store.Events(ctx, run.ID)
-		if err != nil {
-			return codex.Target{}, err
-		}
-		found, err := readTurnBasis(events, &planned, &sent)
-		if err != nil {
-			return codex.Target{}, err
-		}
-		responded = responded || found
 	}
-	if responded {
-		return sent, nil
+	if last.ID == 0 {
+		return codex.Target{}, nil
 	}
-	return planned, nil
+	events, err := e.deps.Store.Events(ctx, last.ID)
+	if err != nil {
+		return codex.Target{}, err
+	}
+	return readTurnBasis(events)
 }
 
-func readTurnBasis(events []store.Event, planned, sent *codex.Target) (bool, error) {
+func readTurnBasis(events []store.Event) (codex.Target, error) {
 	requests, err := RunRequests(events)
 	if err != nil {
-		return false, err
+		return codex.Target{}, err
 	}
+	var planned, sent codex.Target
 	found := false
 	var request codex.Request
 	index := 0
@@ -116,10 +108,10 @@ func readTurnBasis(events []store.Event, planned, sent *codex.Target) (bool, err
 				ModelStart *codex.Target `json:"model_start"`
 			}
 			if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-				return false, err
+				return codex.Target{}, err
 			}
 			if note.ModelStart != nil {
-				*planned = *note.ModelStart
+				planned = *note.ModelStart
 			}
 		case agent.ModelRequest:
 			request = requests[index]
@@ -127,15 +119,18 @@ func readTurnBasis(events []store.Event, planned, sent *codex.Target) (bool, err
 		case agent.ModelResponse:
 			var response codex.Response
 			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
-				return false, err
+				return codex.Target{}, err
 			}
 			if !request.Refresh && !response.Refresh && !agent.CheckpointRequest(request) {
-				*sent = codex.Target{Provider: response.Provider, Model: response.Model}
+				sent = codex.Target{Provider: response.Provider, Model: response.Model}
 				found = true
 			}
 		}
 	}
-	return found, nil
+	if found {
+		return sent, nil
+	}
+	return planned, nil
 }
 
 func (e *Engine) modelTurnSettings(ctx context.Context, a *attemptState, stage string) (*Settings, error) {

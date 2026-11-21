@@ -449,23 +449,35 @@ func checkReplacedTree(t *testing.T, f *fixture, before int) {
 func caseRestartAfterSplit(t *testing.T) { t.Parallel(); synctest.Test(t, bubblecaseRestartAfterSplit) }
 
 func bubblecaseRestartAfterSplit(t *testing.T) {
-
 	f := flowFixture(t)
+	f.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
 	f.e = New(f.deps)
-	if err := f.e.Reset(f.ctx); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.Reset(f.ctx))
 	integration := "元の完了条件を保持して統合する"
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n < 6 {
-			return loopSubmit(fmt.Sprintf("change %d\n", n), min(n%3, 1)), nil
+	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n < 3 {
+			resp := loopSubmit(fmt.Sprintf("a%d\n", n), min(n, 1))
+			resp.Provider, resp.Model = req.Provider, req.Model
+			return resp, nil
 		}
 		requireText(t, requestText(req), integration)
-		return writeSubmit("t1.txt", "integrated\n"), nil
+		return codex.Response{}, codex.ErrContextOverflow
 	})
-	rejections := 0
+	f.provider.set("t1/b", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n < 3 {
+			resp := loopSubmit(fmt.Sprintf("b%d\n", n), min(n, 1))
+			resp.Provider, resp.Model = req.Provider, req.Model
+			return resp, nil
+		}
+		requireText(t, requestText(req), integration)
+		resp := writeSubmit("t1.txt", "integrated\n")
+		resp.Provider, resp.Model = req.Provider, req.Model
+		return resp, nil
+	})
+	rejections, splits := 0, 0
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
+			splits++
 			return response(attemptAdviceReply(id, "split")), nil
 		}
 		rejections++
@@ -487,9 +499,7 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
 		t.Fatalf("exhausted retry: %+v %s", out, f.log.String())
 	}
-	if err := f.e.collect(f.ctx); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.collect(f.ctx))
 	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
 		t.Fatalf("exhausted retry did not split: %+v %s", task, f.log.String())
 	}
@@ -499,15 +509,36 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 	checkSplitPrepareGap(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Done })
 	implements := runsAt(f.runs("t1"), "implement")
-	if len(implements) != 7 || implements[6].Attempt != 2 || implements[6].Round != 1 {
-		t.Fatalf("split Task did not implement the appended obligation: %+v %s", implements, f.log.String())
+	if len(implements) != 8 || implements[6].Attempt != 2 || implements[6].Round != 1 || implements[7].Attempt != 3 {
+		t.Fatalf("split Task did not reset and retry from first model: %+v %s", implements, f.log.String())
 	}
-	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 3 || resumeBase(prepares[2]) != next {
+	if start := runModelStart(t, f, implements[6].ID); start != "a" {
+		t.Fatalf("post-split implement model_start = %q; want first chain model a", start)
+	}
+	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 4 || resumeBase(prepares[2]) != next {
 		t.Fatalf("split Task reused the failed attempt's worktree or base: %+v", prepares)
+	}
+	if splits != 1 || f.task("t1").Attempt != 3 || f.fileAt(f.head(), "t1.txt") != "integrated\n" {
+		t.Fatalf("post-split exhaustion did not retry and integrate: splits=%d task=%+v", splits, f.task("t1"))
 	}
 }
 
-// The applied split retires its base before the new prepare opens, even across reset.
+func runModelStart(t *testing.T, f *fixture, runID int64) string {
+	t.Helper()
+	events, err := f.db.Events(f.ctx, runID)
+	designOK(t, err)
+	for _, event := range events {
+		var note struct {
+			ModelStart *codex.Target `json:"model_start"`
+		}
+		if event.Kind == agent.Note && json.Unmarshal([]byte(event.Payload), &note) == nil && note.ModelStart != nil {
+			return note.ModelStart.Model
+		}
+	}
+	return ""
+}
+
+// The applied split retires its base and model turn before the new prepare opens, even across reset.
 func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	t.Helper()
 	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
@@ -521,8 +552,8 @@ func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	}
 	before, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
 	designOK(t, err)
-	if before == nil {
-		t.Fatal("split fixture lost retry model turn")
+	if before != nil {
+		t.Fatalf("split fixture kept retry model turn: %+v", before)
 	}
 	f.e = New(f.deps)
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -534,8 +565,8 @@ func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	f.tick()
 	after, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
 	designOK(t, err)
-	if j == nil || j.restartStop || j.state.round != 1 || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "prepare")) != 2 || !reflect.DeepEqual(before, after) {
-		t.Fatal("split gap canceled the fresh execution or lost its model", f.task("t1"))
+	if j == nil || j.restartStop || j.state.round != 1 || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "prepare")) != 2 || after != nil {
+		t.Fatal("split gap canceled the fresh execution or kept its old model turn", f.task("t1"), after)
 	}
 	f.e.beforeAttempt = nil
 }
