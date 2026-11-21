@@ -1,8 +1,31 @@
 import { Cell, Row } from 'react-aria-components';
-import type { KeyboardEvent } from 'react';
+import type { TableRenderProps } from 'react-aria-components';
+import { mergeRefs } from 'react-aria';
+import { useContext, useLayoutEffect, useRef } from 'react';
+import type { ComponentPropsWithRef, KeyboardEvent } from 'react';
 import { Button, Icon } from '../controls';
-import { isGroup } from './types';
+import { isGroup, TablePublicationContext } from './types';
 import type { TableColumn, TableItem, TableGroup } from './types';
+
+/** This is Aria's rendered table, not the parent that supplies its collection.
+ * Descendant refs are attached before this effect, including on Activity reveal. */
+export function PublishedTable<T>({ collection, rows, columnCount, ...dom }: ComponentPropsWithRef<'table'> & {
+  collection: TableRenderProps['state']['collection']; rows: readonly TableItem<T>[]; columnCount: number;
+}) {
+  const ref = useRef<HTMLTableElement>(null), publish = useContext(TablePublicationContext);
+  useLayoutEffect(() => {
+    const table = ref.current, scroll = table?.closest<HTMLElement>('.table-scroll');
+    if (!table || !scroll || !publish) return;
+    const current = collection.rows;
+    const ready = collection.columns.length === columnCount
+      && [...collection].some(node => node.type === 'tablebody')
+      && current.length === rows.length && current.every((node, index) => node.value === rows[index])
+      && table.querySelectorAll('tbody tr[data-key]').length === rows.length;
+    publish(scroll, ready);
+    return () => publish(scroll, null);
+  }, [collection, rows, columnCount, publish]);
+  return <table {...dom} ref={mergeRefs(dom.ref, ref)} />;
+}
 
 function groupTitle<T>(item: TableGroup<T>, collapsed: ReadonlySet<string | number>, toggle: (id: string | number) => void) {
   if (item.collapsible === false) return <div className="table-group-content">{item.leading}{item.label}{item.actions}</div>;

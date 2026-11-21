@@ -2,21 +2,33 @@ import { Activity, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from '../app/address';
 import type { Route } from '../app/route';
+import { TablePublicationContext } from '../parts/table/types';
+import { ScreenReturn, focusVisible } from './ScreenReturn';
+export { focusReady, focusVisible } from './ScreenReturn';
 
 type Position = { node: HTMLElement; top: number; left: number };
-export function focusReady(node: HTMLElement | null | undefined): node is HTMLElement {
-  return Boolean(node?.isConnected && !node.closest('[hidden],[inert]') && !node.matches(':disabled')
-    && node.checkVisibility({ visibilityProperty: true }));
-}
-export function focusVisible(node: HTMLElement | null | undefined) {
-  if (!focusReady(node)) return false;
-  node.focus({ preventScroll: true });
-  return document.activeElement === node;
-}
 
 /** Activity keeps drafts/selection/DOM, while disconnecting hidden screens' effects.
  * Preserve real focus and scroll nodes instead of inferring replacement identities. */
-export function ScreenRegion({ children }: { children: ReactNode }) {
+export function ScreenRegion({ children, returnScope }: { children: ReactNode; returnScope?: string }) {
+  return returnScope === undefined ? <RetainedRegion>{children}</RetainedRegion>
+    : <ReturningRegion scope={returnScope}>{children}</ReturningRegion>;
+}
+function ReturningRegion({ children, scope }: { children: ReactNode; scope: string }) {
+  const ref = useRef<HTMLDivElement>(null), [returning] = useState(() => new ScreenReturn());
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    returning.start(root, scope);
+    return () => returning.leave(root);
+  }, [returning, scope]);
+  return <TablePublicationContext value={returning.publish}>
+    <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
+      if (event.target instanceof HTMLElement) returning.remember(event.target, scope);
+    }}>{children}</div>
+  </TablePublicationContext>;
+}
+function RetainedRegion({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const memory = useRef<{ focus: HTMLElement | null; positions: Position[] }>({ focus: null, positions: [] });
   useLayoutEffect(() => {
@@ -44,6 +56,11 @@ export function ScreenRegion({ children }: { children: ReactNode }) {
   }}>{children}</div>;
 }
 
+function returnScope(route: Route, address: Address) {
+  if (route.name === 'board') return JSON.stringify([address.project, address.boardView, address.search]);
+  if (route.name === 'workspace') return JSON.stringify([address.project, address.source, address.path]);
+}
+
 type Entry = { key: string; route: Route; address: Address };
 function screenKey(route: Route, address: Address) {
   // The board list owns route/project; PanelLayout owns source/Goal/Task details.
@@ -66,7 +83,9 @@ export function RegisteredScreens({ route, address, fallback }: {
   }
   return <>
     {visited.map(entry => <Activity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
-      <ScreenRegion><entry.route.Screen address={entry.key === key ? address : entry.address} /></ScreenRegion>
+      <ScreenRegion returnScope={returnScope(entry.route, entry.key === key ? address : entry.address)}>
+        <entry.route.Screen address={entry.key === key ? address : entry.address} />
+      </ScreenRegion>
     </Activity>)}
     {!route && <ScreenRegion key={address.url.href}>{fallback}</ScreenRegion>}
   </>;

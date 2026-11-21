@@ -7,6 +7,7 @@ import { Button, IconButton, TextInput } from '../controls';
 import { DataTable } from './DataTable';
 import { SectionHeader } from './SectionHeader';
 import { TablePreferences, TablePreferencesProvider } from './preferences';
+import { TablePublicationContext } from './types';
 import type { DataTableProps, TableColumn, TableItem, TableRow } from './types';
 
 type Value = { title: string; amount: number };
@@ -181,6 +182,32 @@ it('renders controlled folds only from the parent, notifies once with an immutab
   expect(titles()).toEqual(['One', 'Beta', 'Alpha', 'Two']); expect(notices).toHaveLength(1);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '사용량' }));
 });
+it('publishes only current Aria rows after their DOM is connected, including empty and folded collections', () => {
+  const publications: string[][] = [];
+  const publish = (scroll: HTMLElement, ready: boolean | null) => {
+    if (ready) publications.push([...scroll.querySelectorAll('tr[data-key] [role=rowheader]')].map(node => node.textContent ?? ''));
+  };
+  const element = (items: readonly TableItem<Value>[], collapsedKeys = new Set<string | number>()) =>
+    <TablePublicationContext value={publish}><DataTable {...base} items={items} collapsedKeys={collapsedKeys} /></TablePublicationContext>;
+  const view = render(element(rows));
+  expect(publications.at(-1)).toEqual(['Alpha', 'Beta', 'Gamma']);
+  const grid = screen.getByRole('grid');
+  publications.length = 0;
+  view.rerender(element([rows[1]]));
+  expect(screen.getByRole('grid')).toBe(grid);
+  expect(publications.length).toBeGreaterThan(0);
+  expect(publications.every(values => values.join() === 'Beta')).toBe(true);
+  publications.length = 0;
+  view.rerender(element([{ ...rows[1], value: { title: 'Changed Beta', amount: 11 } }]));
+  expect(publications.length).toBeGreaterThan(0);
+  expect(publications.every(values => values.join() === 'Changed Beta')).toBe(true);
+  publications.length = 0;
+  view.rerender(element([])); expect(publications.at(-1)).toEqual([]);
+  publications.length = 0;
+  view.rerender(element([{ type: 'group', id: 'g', label: 'Fold', rows }], new Set(['g'])));
+  expect(publications.at(-1)).toEqual(['Fold']);
+});
+
 it('announces a supplied empty state', () => {
   draw({ items: [], emptyState: '비어 있음' });
   expect(screen.getByText('비어 있음')).not.toBeNull();

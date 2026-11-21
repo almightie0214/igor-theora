@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 import { ResizableTableContainer, Table, TableBody } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import { t } from '../../app/language';
@@ -8,7 +9,7 @@ import { useSizing } from './useSizing';
 import { useTableResize } from './resize';
 import { nextOrder, visibleRows } from './order';
 import { renderHeader } from './TableHeader';
-import { renderRow } from './TableBody';
+import { PublishedTable, renderRow } from './TableBody';
 import type { DataTableProps } from './types';
 import './table.css';
 
@@ -50,6 +51,7 @@ function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, lab
     }}>
     <ResizableTableContainer className="table-container" onResize={resize.change} onResizeEnd={resize.commit}>
       <Table aria-label={label} className="data-table" style={{ width: sumWidths(resize.values) }}
+        render={(dom, { state }) => <PublishedTable {...dom as ComponentPropsWithRef<'table'>} collection={state.collection} rows={rows} columnCount={columns.length} />}
         selectionMode={selectionMode} selectionBehavior={selectionBehavior} selectedKeys={selectedKeys} defaultSelectedKeys={defaultSelectedKeys}
         onSelectionChange={onSelectionChange} onRowAction={action}
         sortDescriptor={order ?? defaultSortDescriptor} onSortChange={descriptor => sort(String(descriptor.column))}>

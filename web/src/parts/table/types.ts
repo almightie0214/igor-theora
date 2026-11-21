@@ -1,3 +1,4 @@
+import { createContext } from 'react';
 import type { ReactNode } from 'react';
 import type { Key, Selection, SortDescriptor } from 'react-aria-components';
 import type { WidthColumn, WidthConfig } from './widths';
@@ -20,6 +21,10 @@ export type TableGroup<T> = {
   cells?: Readonly<Record<string, ReactNode>>;
 };
 export type TableItem<T> = TableRow<T> | TableGroup<T>;
+/** The mounted table reports whether its current input rows have reached Aria's
+ * collection and DOM. null releases the table when its effects disconnect. */
+export const TablePublicationContext = createContext<((scroll: HTMLElement, ready: boolean | null) => void) | null>(null);
+
 export type DataTableProps<T> = Omit<WidthConfig, 'columns'> & {
   label: string; columns: readonly TableColumn<T>[]; items: readonly TableItem<T>[];
   selectionMode?: 'none' | 'single' | 'multiple';

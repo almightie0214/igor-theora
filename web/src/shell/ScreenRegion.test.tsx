@@ -1,9 +1,74 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { readAddress } from '../app/address';
 import type { Route } from '../app/route';
-import { RegisteredScreens } from './ScreenRegion';
+import { Activity, useContext, useLayoutEffect, useRef } from 'react';
+import { TablePublicationContext } from '../parts/table/types';
+import { RegisteredScreens, ScreenRegion } from './ScreenRegion';
+
+// Unit boundary: hold publication explicitly. Actual Aria publication is covered
+// by ScreenReturnIntegration, rather than pretending this region is a grid.
+async function deferredRegion() {
+  let release = () => {};
+  function Content() {
+    const publish = useContext(TablePublicationContext), ref = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+      const node = ref.current!;
+      publish?.(node, false); release = () => publish?.(node, true);
+      return () => publish?.(node, null);
+    }, [publish]);
+    return <><button>Local control</button><div ref={ref} className="table-scroll" role="region" aria-label="Tasks" tabIndex={0}>
+      <a href="/goal/g?project=A">Goal</a>
+    </div></>;
+  }
+  const element = (visible: boolean, scope: string) => <><button>Header control</button>
+    <Activity mode={visible ? 'visible' : 'hidden'}><ScreenRegion returnScope={scope}><Content /></ScreenRegion></Activity></>;
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(element(true, 'A')); });
+  const go = async (visible: boolean, scope = 'A') => {
+    await act(async () => view.rerender(element(visible, scope)));
+    // happy-dom does not blur a node when Activity sets display:none.
+    if (!visible && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  };
+  const target = screen.getByRole('link'); target.focus();
+  return { ...view, target, go, release: async () => { await act(async () => release()); } };
+}
+
+it.each(['header', 'local', 'pointer', 'keyboard'] as const)('cancels the pending return on %s movement, even before publication', async kind => {
+  const f = await deferredRegion(); await f.go(false); await f.go(true);
+  const next = screen.getByRole('button', { name: kind === 'header' ? 'Header control' : 'Local control' });
+  if (kind === 'pointer') fireEvent.pointerDown(next);
+  else if (kind === 'keyboard') fireEvent.keyDown(next, { key: 'Tab' });
+  else next.focus();
+  const active = document.activeElement; await f.release();
+  expect(document.activeElement).toBe(active); expect(document.activeElement).not.toBe(f.target);
+  await act(async () => f.unmount());
+});
+it('ends exact success, rehidden and unmounted attempts without a later focus reclaim', async () => {
+  const f = await deferredRegion(); await f.go(false); await f.go(true); await f.release();
+  expect(document.activeElement).toBe(f.target);
+  const header = screen.getByRole('button', { name: 'Header control' }); header.focus();
+  await f.release(); await act(async () => { f.target.textContent = 'Updated Goal'; });
+  expect(document.activeElement).toBe(header);
+  f.target.focus(); await f.go(false); await f.go(true); await f.go(false); header.focus(); await f.release();
+  expect(document.activeElement).toBe(header);
+  await f.go(true); await act(async () => f.unmount()); await f.release(); expect(document.activeElement).toBe(document.body);
+});
+it('permanently cancels a pending attempt when its screen is hidden and shown again', async () => {
+  const f = await deferredRegion(); await f.go(false); await f.go(true);
+  const root = f.target.closest<HTMLElement>('.shell-screen')!;
+  await act(async () => { root.hidden = true; });
+  await act(async () => { root.hidden = false; });
+  await f.release(); expect(document.activeElement).not.toBe(f.target);
+  await act(async () => f.unmount());
+});
+it('does not apply the old list identity or scroll to a different list', async () => {
+  const f = await deferredRegion(), scroll = screen.getByRole('region'); scroll.scrollTop = 81;
+  await f.go(false); scroll.scrollTop = 0; await f.go(true, 'B'); await f.release();
+  expect(document.activeElement).not.toBe(f.target); expect(scroll.scrollTop).toBe(0);
+  await act(async () => f.unmount());
+});
 
 function Draft() { return <textarea aria-label="draft" />; }
 function address(path: string) { return readAddress(new URL(path, 'http://localhost')); }

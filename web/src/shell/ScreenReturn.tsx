@@ -1,0 +1,101 @@
+export function focusReady(node: HTMLElement | null | undefined): node is HTMLElement {
+  return Boolean(node?.isConnected && !node.closest('[hidden],[inert]') && !node.matches(':disabled')
+    && node.checkVisibility({ visibilityProperty: true }));
+}
+export function focusVisible(node: HTMLElement | null | undefined) {
+  if (!focusReady(node)) return false;
+  node.focus({ preventScroll: true });
+  return document.activeElement === node;
+}
+
+type Position = { node: HTMLElement; top: number; left: number };
+type Memory = {
+  node: HTMLElement; scope: string; table?: HTMLElement; label?: string;
+  row?: string; href?: string;
+};
+
+/** One screen owns one return attempt. Tables only supply their actual publication
+ * state; no DOM mutation or elapsed-time heuristic can complete a collection. */
+export class ScreenReturn {
+  private saved: Memory | null = null;
+  private positions: Position[] = [];
+  private tables = new Map<HTMLElement, boolean>();
+  private root: HTMLElement | null = null;
+  private pending = false;
+  private visibility: MutationObserver | null = null;
+
+  remember(node: HTMLElement, scope: string) {
+    if (this.pending) return;
+    const table = node.closest<HTMLElement>('.table-scroll') ?? undefined;
+    this.saved = { node, scope, table, label: table?.getAttribute('aria-label') ?? undefined,
+      row: node.closest<HTMLElement>('tr[data-key]')?.dataset.key,
+      href: node.closest('a[href]')?.getAttribute('href') ?? undefined };
+  }
+  leave(root: HTMLElement) {
+    this.cancel();
+    this.positions = [root, ...root.querySelectorAll<HTMLElement>('*')]
+      .filter(node => node.scrollTop !== 0 || node.scrollLeft !== 0)
+      .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
+  }
+  start(root: HTMLElement, scope: string) {
+    this.cancel(); this.root = root;
+    if (this.saved && this.saved.scope !== scope) { this.saved = null; this.positions = []; }
+    this.positions.forEach(({ node, top, left }) => { node.scrollTop = top; node.scrollLeft = left; });
+    // A child layout owner may already have handed focus to a valid destination.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && active !== this.saved?.node && focusReady(active)) return;
+    this.pending = true;
+    document.addEventListener('pointerdown', this.cancel, true);
+    document.addEventListener('keydown', this.cancel, true);
+    document.addEventListener('focusin', this.moved, true);
+    this.visibility = new MutationObserver(() => { if (!focusReady(root)) this.cancel(); });
+    for (let node: HTMLElement | null = root; node; node = node.parentElement) {
+      this.visibility.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'style', 'class'] });
+    }
+    this.restore();
+  }
+  publish = (scroll: HTMLElement, ready: boolean | null) => {
+    if (ready === null) this.tables.delete(scroll); else this.tables.set(scroll, ready);
+    if (ready !== null) this.restore();
+  };
+  cancel = () => {
+    this.pending = false;
+    this.visibility?.disconnect(); this.visibility = null;
+    document.removeEventListener('pointerdown', this.cancel, true);
+    document.removeEventListener('keydown', this.cancel, true);
+    document.removeEventListener('focusin', this.moved, true);
+  };
+  private moved = (event: FocusEvent) => {
+    if (event.target instanceof HTMLElement && event.target !== document.body && focusReady(event.target)) this.cancel();
+  };
+  private restore() {
+    const root = this.root;
+    if (!this.pending || !root) return;
+    if (!focusReady(root)) { this.cancel(); return; }
+    const coveredTitle = [...root.querySelectorAll('.shell-panel-list[inert]')]
+      .map(list => list.parentElement?.querySelector<HTMLElement>(':scope > .shell-panel-detail > .shell-panel-head > [data-layout-focus="panel-title"]'))
+      .find(focusReady);
+    if (coveredTitle) { this.finish(coveredTitle); return; }
+    const saved = this.saved;
+    if (saved?.table) { this.restoreTable(root, saved); return; }
+    const sameLink = saved?.href && [...root.querySelectorAll<HTMLAnchorElement>('a[href]')]
+      .find(node => node.getAttribute('href') === saved.href && focusReady(node));
+    const heading = root.querySelector<HTMLElement>('h1,h2');
+    if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    this.finish(focusReady(saved?.node) ? saved.node : sameLink || heading || root);
+  }
+  private restoreTable(root: HTMLElement, saved: Memory) {
+    const table = [...root.querySelectorAll<HTMLElement>('.table-scroll')]
+      .find(node => node === saved.table || node.getAttribute('aria-label') === saved.label);
+    if (!table || !this.tables.get(table)) return;
+    const row = [...table.querySelectorAll<HTMLElement>('tr[data-key]')]
+      .find(node => node.dataset.key === saved.row && focusReady(node));
+    this.finish(focusReady(saved.node) && table.contains(saved.node) ? saved.node : row ?? table);
+  }
+  private finish(node: HTMLElement | null) {
+    if (!focusReady(node)) return;
+    // Remove observers and listeners before our own focus event. Success has no hold.
+    this.cancel();
+    if (document.activeElement !== node) focusVisible(node);
+  }
+}
