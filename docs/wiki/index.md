@@ -19,10 +19,10 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙(같은 blocking 리뷰 지적·gate 실패 항목·겹치는 충돌 표식), 저장된 run에서 복원하는 리뷰 계보, `failure_items` 문법과 판정이 못 잡는 경우.
 - [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 엔진이 선행을 담지 못한 attempt를 끝내고 다음 attempt를 prepare부터 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
 - [[경로-점유와-동시-실행-배제]] — 구현자가 `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 touches처럼 동시 실행 배제에 쓰는 규칙, 시작 전이의 원자 겹침 검사(`StartTransition`), 충돌한 attempt를 끝내 새 base에서 다시 시작하는 경로.
-- [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델을 run을 열 때마다 현재 설정 사슬에서 실패 모델의 다음 항목으로 고르는 규칙, `ModelTurn`이 저장하는 실패 위치.
+- [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델을 run을 열 때마다 현재 설정 사슬에서 실패한 run의 모델 다음 항목으로 고르는 규칙, 실패 위치(`ModelTurn`), 분할 뒤 첫 모델 재시작.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
-- [[검사-증거-실행-기록]] — 구현자의 `run`이 남기는 엔진 실행 기록(참조·시작/끝 tree·다른 쓰기 run), `tests_run` 참조 검증, 리뷰 packet의 `Implementer checks` 조립·재시작, CLI 구현자.
+- [[검사-증거-실행-기록]] — 구현자의 `run`이 남기는 엔진 실행 기록(참조·시작/끝 tree·다른 쓰기 run), `tests_run` 참조 검증, 리뷰 packet의 `Implementer checks` 조립·재시작, 리뷰 전 필수 검사 범위, CLI 구현자.
 - [[결함-원인-찾기]] — 결함을 고칠 때 원인→찾기 기준→allowed 안 같은 원인 자리→주인에서 고침, cause 검사와 검토자가 같은 기준으로 다시 찾는 방식.
 - [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, `{affected}` 선택, 구조 검사기.
 - [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 검사 도구용 작업트리 파일 목록(`WorktreeFiles`).
@@ -75,7 +75,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - 구현자가 직접 `git commit`·`reset`하면 후보와 착륙 내용은 어떻게 정해지나 / `head_without_base`는 무엇인가 / commit된 충돌 표식은 잡히나? → [[Attempt-단계와-병합#capture 후보 판정]]
 - 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
 - 구현자가 allowed 밖 경로를 `ask_reviewer`로 요청하면 무슨 일이 생기나 / 같은 경로를 쓰는 Task가 왜 `touch_waits`에 보이나? → [[경로-점유와-동시-실행-배제]]
-- 재시도된 attempt가 왜 다른 모델로 시작하나 / 계획의 모델이 거절될 때 설정을 고치면 반영되나? → [[다음-attempt-모델-선택]]
+- 재시도된 attempt가 왜 다른 모델로 시작하나 / 계획의 모델이 거절될 때 설정을 고치면 반영되나 / 분할 뒤 재개는 왜 첫 모델로 시작하나? → [[다음-attempt-모델-선택]]
 - 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
 - 구조 검사가 `node_modules`·`.venv` 같은 의존성 폴더를 왜 읽지 않나 / 추적 중인 소스를 `.gitignore`로 뺄 수 있나? → [[Git-경계#작업트리 파일 목록]], [[Gate와-검사#구조 검사기]]
 - Goal 등록이 "gate 명령 실행 파일을 찾을 수 없다"로 거부되면? → [[Gate와-검사#등록 때 실행 파일 확인]], [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]
