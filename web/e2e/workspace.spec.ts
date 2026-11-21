@@ -54,14 +54,24 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   await expect(page.getByRole('region', { name: '최근 로그', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 470 });
   const panel = page.getByRole('tabpanel', { name: '진행', exact: true });
-  await panel.hover(); await page.mouse.wheel(0, 200);
-  await expect.poll(() => panel.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  const top = await panel.evaluate(node => node.scrollTop);
+  const scroll = panel.locator('.workspace-detail-progress');
+  await expect(scroll).toBeVisible();
+  expect(await scroll.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  const before = await scroll.evaluate(node => node.scrollTop);
+  await scroll.hover({ position: { x: 4, y: 4 } });
+  const [top] = await Promise.all([
+    scroll.evaluate(node => new Promise<number>(resolve => {
+      node.addEventListener('scrollend', () => resolve(node.scrollTop), { once: true });
+    })),
+    page.mouse.wheel(0, 200),
+  ]);
+  expect(top).toBeGreaterThan(before);
   await page.getByRole('tab', { name: '대화', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: '대화', exact: true })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('tab', { name: '진행', exact: true })).toHaveAttribute('aria-selected', 'true');
-  expect(await panel.evaluate(node => node.scrollTop)).toBe(top);
+  await expect(panel).toBeVisible(); await expect(scroll).toBeVisible();
+  expect(await scroll.evaluate(node => node.scrollTop)).toBe(top);
   await page.getByRole('button', { name: '뒤로', exact: true }).click();
   await expect(list).toBeVisible(); await expect(opener).toBeFocused();
 });
