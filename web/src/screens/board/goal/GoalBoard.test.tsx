@@ -76,17 +76,19 @@ describe('Goal board integration', () => {
   it('keeps fold, filter, sort and row identities through SSE, detail and view round trips', async () => {
     const view = setup(); await sort('ID');
     await userEvent.click(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }));
-    const fold = within(grid()).getByRole('button', { name: 'Alpha · AL-3' });
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
     const row = screen.getByRole('link', { name: 'Apple' }).closest('tr');
     await userEvent.click(screen.getByRole('link', { name: 'Apple' }));
     await userEvent.click(screen.getByRole('button', { name: /^(닫기|뒤로)$/ }));
     expect(row?.isConnected).toBe(false);
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Apple' }).closest('tr')!.contains(document.activeElement)).toBe(true));
+    await waitFor(() => expect(within(grid()).getByRole('link', { name: 'Apple' }).closest('tr')!.contains(document.activeElement)).toBe(true));
+    expect(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
+    expect(taskNames()).toEqual(['Zebra', 'Apple']);
     await status('대기'); expect(taskNames()).toEqual(['Apple']);
     await userEvent.click(screen.getByRole('radio', { name: '상태별' }));
     await userEvent.click(screen.getByRole('radio', { name: 'Goal별' }));
-    expect(taskNames()).toEqual(['Apple']); expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(taskNames()).toEqual(['Apple']);
+    expect(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
     const currentRow = screen.getByRole('link', { name: 'Apple' }).closest('tr')!;
     await userEvent.click(within(currentRow).getByRole('button', { name: 'T-2 · 더 보기' }));
     const menuItem = screen.getByRole('menuitem', { name: '상세' }); menuItem.focus();
