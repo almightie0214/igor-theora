@@ -88,6 +88,12 @@ function toResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
+function defaultLogRead(path: string, method = 'GET') {
+  if (method !== 'GET') return;
+  if (path.startsWith('/api/log/')) return toResponse([], 200);
+  if (path.startsWith('/log/')) return new Response('', { status: 200 });
+}
+
 /** Pure data & transport fixture separated from React mounting. */
 export function createDetailDataFixture(config: DetailDataConfig = {}) {
   const tasks: Record<string, OverviewTask> = {
@@ -133,6 +139,8 @@ export function createDetailDataFixture(config: DetailDataConfig = {}) {
       configured.onRequest((body, status = 200) => wait.resolve(toResponse(body, status)), init.signal);
       return wait.promise;
     }
+    const logRead = defaultLogRead(url.pathname, init.method);
+    if (logRead) return logRead;
     if (target.startsWith('task:')) {
       const item = tasks[target.slice('task:'.length)];
       return item ? toResponse(item, 200) : toResponse({ error: `not found: ${target}` }, 404);

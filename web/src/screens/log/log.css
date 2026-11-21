@@ -1,0 +1,51 @@
+.detail-panel-content:has(> .task-log-pane) { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.task-log-pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.task-log-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--p-log-bg, var(--bg)); }
+.task-log-scroll > p { margin: 0; padding: var(--sp-3); color: var(--muted); }
+.task-log-scroll:focus-visible, button.task-log-line:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.task-log-raw, .task-log-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-sm); line-height: 18px; }
+.task-log-raw { padding: var(--sp-2) var(--sp-3); }
+.task-log-new.control-button { position: absolute; left: 50%; bottom: var(--sp-2); transform: translateX(-50%); z-index: 3; background: var(--p-log-new-bg, var(--bg)); box-shadow: var(--shadow-pop); border: 0; }
+.task-log-heading { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); min-height: 32px; padding: var(--sp-1) var(--sp-2); background: var(--p-run-head-bg, var(--bg-sub)); font-size: var(--fs-sm); line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.task-log-nested { margin-left: var(--sp-3); border-left: 1px solid var(--line); }
+.task-log-nested > .task-log-heading { position: static; }
+.task-log-extra, .task-log-round { color: var(--muted); }
+.task-log-round { margin-left: auto; font-variant-numeric: tabular-nums; }
+.task-log-event { border-bottom: 1px solid var(--line); font-size: var(--fs-md); line-height: 20px; }
+.task-log-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); width: 100%; min-height: 32px; padding: var(--sp-1) var(--sp-2); border: 0; color: inherit; font: inherit; text-align: left; background: transparent; }
+button.task-log-line { cursor: pointer; }
+button.task-log-line:hover { background: var(--bg-hover); }
+.task-log-event[data-expanded="true"] > .task-log-line { position: sticky; top: var(--run-head, 32px); z-index: 1; align-items: start; background: var(--p-log-open-bg, var(--bg)); border-bottom: 1px solid var(--line); }
+.task-log-sentence { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+button.task-log-line .task-log-sentence { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-log-event[data-expanded="true"] > .task-log-line .task-log-sentence { white-space: normal; overflow: visible; }
+.task-log-mono, .task-log-line time, .task-log-end { font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-sm); }
+.task-log-line time { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.task-log-arrow { display: inline-flex; transform: rotate(-90deg); }
+.task-log-arrow[data-expanded="true"] { transform: none; }
+.task-log-chip { flex: none; display: inline-flex; align-items: center; height: 20px; max-width: 100%; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--fs-xs); line-height: 16px; font-weight: 500; white-space: nowrap; background: var(--p-log-other-bg, var(--pending-bg)); color: var(--p-log-other-text, var(--text-sub)); }
+.task-log-chip-start { background: var(--p-log-start-bg, var(--ready-bg)); color: var(--p-log-start-text, var(--text-sub)); }
+.task-log-chip-model { background: var(--p-log-model-bg, var(--accent-soft)); color: var(--p-log-model-text, var(--text-sub)); }
+.task-log-chip-note { background: var(--p-log-note-bg, var(--done-bg)); color: var(--p-log-note-text, var(--text-sub)); }
+.task-log-chip-error { background: var(--p-log-flag-bg, var(--log-flag)); color: var(--p-log-flag-text, var(--text-sub)); }
+.task-log-chip-read { background: var(--p-log-read-bg, var(--log-read)); color: var(--p-log-read-text, var(--text-sub)); }
+.task-log-chip-edit { background: var(--p-log-edit-bg, var(--log-edit)); color: var(--p-log-edit-text, var(--text-sub)); }
+.task-log-chip-run { background: var(--p-log-run-bg, var(--log-cmd)); color: var(--p-log-run-text, var(--text-sub)); }
+.task-log-chip-submit { background: var(--p-log-submit-bg, var(--log-submit)); color: var(--p-log-submit-text, var(--text-sub)); }
+.task-log-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; min-width: 0; max-width: 100%; margin-left: auto; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.task-log-end > * { min-width: 0; max-width: 100%; }
+.task-log-end [data-tone="ok"] { color: var(--p-log-ok-text, var(--add-text)); }
+.task-log-end [data-tone="error"] { color: var(--p-log-error-text, var(--danger-text)); }
+.task-log-body { margin: var(--sp-1) 0; padding: 0 var(--sp-2); overflow-wrap: anywhere; }
+.task-log-body p { margin: var(--sp-2) 0; }
+.task-log-usage-detail { color: var(--muted); font-size: var(--fs-sm); line-height: 18px; }
+.task-log-del, .task-log-del-line { color: var(--p-diff-del-text, var(--del-text)); }
+.task-log-add, .task-log-add-line { color: var(--p-diff-add-text, var(--add-text)); }
+.task-log-del-line, .task-log-add-line { display: block; background: var(--p-diff-line-bg, var(--bg-sub)); }
+.task-log-body mark { color: inherit; background: transparent; font-weight: 600; text-decoration: underline; }
+.task-log-commentary { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-sub); font-size: var(--fs-md); line-height: 20px; }
+.task-log-waiting { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.task-log-spin { animation: task-log-spin 1s linear infinite; }
+@keyframes task-log-spin { to { transform: rotate(360deg); } }
+@media (hover: none), (pointer: coarse) { button.task-log-line { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .task-log-spin { animation: none; } }

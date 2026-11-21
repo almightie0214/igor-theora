@@ -1,0 +1,213 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { applyLanguage, langCode, languages, t } from '../../app/language';
+import { applyDetailLanguage, createDetailDataFixture } from '../detail/detail-test-fixture';
+import { fixture, event, run } from './test-fixture';
+
+const originalLanguage = { langCode, languages, t };
+beforeEach(() => applyDetailLanguage());
+afterEach(() => applyLanguage(originalLanguage));
+const button = (name: RegExp | string) => screen.getByRole('button', { name });
+const region = () => screen.getByRole('region', { name: '로그' });
+
+it('pairs SSE results, chooses one body, caches reopens and renders diffs, Markdown and usage safely', async () => {
+  const f = fixture([run(10, [
+    event(1, 'model_request', { at: '2026-01-01T00:00:00Z', effort: 'high' }),
+    event(2, 'model_response', { model: 'm', calls: 1, usage: '10 tokens', usage_title: 'exact usage' }),
+    event(3, 'tool_call', { label: 'edit_file', call: 'edit', path: '<script>bad</script>', added: 1, removed: 1, more: true }),
+    event(5, 'tool_call', { label: 'read_file', call: 'read', text: 'file.ts', more: true }),
+    event(6, 'tool_result', { call: 'read', tone: 'ok', result: 'read ok' }),
+    event(7, 'model_response', { calls: 0, model: 'm', message: 'answer', usage: '20 tokens', usage_title: 'answer usage' }),
+    event(8, 'note', { label: 'operator_action', text: 'changed Goal', more: true }),
+  ], { model: 'provider/m', gates: [run(11, [], { model: 'server/only' })] })]);
+  f.bodies.set(3, { diff: { path: '<path>', old: 'old<script>\n', new: 'new\n' } });
+  f.bodies.set(4, { text: 'error output' });
+  f.bodies.set(6, { text: '한😀字… 20자 더 (원문 보기)' });
+  f.bodies.set(7, { text: '**answer body**', format: 'markdown' });
+  const diffLines = '## Goal spec\n\n- hello old world\n+ hello new world\n';
+  f.bodies.set(8, { text: diffLines, diff_lines: true });
+  const { user } = f.mount();
+  await screen.findByText(/provider\/m/);
+  expect(region().textContent).toContain('high'); expect(region().textContent).toContain('server/only');
+  const edit = button(/수정.*<script>bad/);
+  edit.focus(); await user.keyboard('{Enter}');
+  await screen.findByText(/- old<script>/);
+  expect(screen.getByText('exact usage')).toBeTruthy(); expect(region().querySelector('script')).toBeNull();
+  expect(f.reads.some(path => path.includes('event=2'))).toBe(false);
+  f.push([run(10, [event(4, 'tool_result', { call: 'edit', tone: 'error', result: 'exit 1' })])]);
+  await screen.findByText('error output'); expect(screen.queryByText(/- old<script>/)).toBeNull();
+  expect(screen.getAllByText('exact usage')).toHaveLength(1);
+  edit.focus(); await user.keyboard(' '); expect(edit.getAttribute('aria-expanded')).toBe('false');
+  const reads = f.reads.length;
+  await user.click(within(edit).getByText('10 tokens · 2초'));
+  expect(f.reads).toHaveLength(reads); expect(screen.getByText('error output')).toBeTruthy();
+  await user.click(button(/읽기.*file.ts/)); await screen.findByText('한😀字');
+  expect(screen.getByText('원문이 3자에서 잘렸습니다')).toBeTruthy();
+  const answer = button(/모델.*answer/); await user.click(answer);
+  const text = await screen.findByText('answer body', { selector: 'strong' });
+  expect(screen.getByText('answer usage').closest('[data-user]')).toBeNull();
+  await user.click(text); expect(answer.getAttribute('aria-expanded')).toBe('true');
+  await user.click(button(/동작.*changed Goal/));
+  const oldWord = await screen.findByText('old', { selector: 'mark' });
+  expect(screen.getByText('new', { selector: 'mark' })).toBeTruthy();
+  expect(oldWord.closest('pre')?.textContent).toBe(diffLines);
+});
+it('keeps successful write bodies, switches read output to results, and retries failed or cancelled bodies', async () => {
+  const f = fixture([run(10, [
+    event(1, 'tool_call', { label: 'write_file', call: 'w', text: 'write.ts', more: true }),
+    event(2, 'tool_call', { label: 'read_output', call: 'r', text: 'gate-1-2', more: true }),
+    event(3, 'model_response', { calls: 0, message: 'said' }),
+  ])]);
+  f.bodies.set(3, { format: 'markdown', text: '**current**' });
+  const { user, navigate } = f.mount();
+  await screen.findByText('write.ts');
+  await user.click(button(/쓰기.*write.ts/)); await screen.findByText('body 1');
+  f.bodyFailure(2); await user.click(button(/출력.*gate-1-2/)); await screen.findByText(/body unavailable/);
+  f.bodyFailure(0); await user.click(button('다시 시도')); await screen.findByText('body 2');
+  f.push([run(10, [event(4, 'tool_result', { call: 'w', result: 'written', tone: 'ok' }), event(5, 'tool_result', { call: 'r', result: 'output', tone: 'ok' })])]);
+  await screen.findByText('body 5'); expect(screen.getByText('body 1')).toBeTruthy();
+  expect(f.reads.some(path => path.includes('event=4'))).toBe(false);
+  const held = f.hold(3); await user.click(button(/모델.*said/));
+  await screen.findByText('불러오는 중…');
+  await navigate('/task/g/t?source=A&q=next');
+  await screen.findByText('current', { selector: 'strong' });
+  await act(async () => held.resolve(Response.json({ text: 'stale' })));
+  expect(screen.queryByText('stale')).toBeNull();
+});
+it('focuses a nested run address, round-trips raw text and copies the selected panel', async () => {
+  const f = fixture([run(10, [], { open: false, gates: [run(11, [event(1, 'note', { label: 'note', text: 'gate row', more: true })], { open: false })] })]);
+  const old = HTMLElement.prototype.scrollIntoView, calls: ScrollIntoViewOptions[] = [];
+  HTMLElement.prototype.scrollIntoView = function (options) { if (typeof options === 'object') calls.push(options); };
+  try {
+    const { user } = f.mount('/task/g/t?source=A&tab=task&run=11&raw=1');
+    await screen.findByText('body 1'); expect(calls).toContainEqual({ block: 'center' });
+    expect(screen.getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
+    expect(button('원본 보기').getAttribute('aria-pressed')).toBe('false');
+    await user.click(button('원본 보기')); await screen.findByText(/raw line 1/);
+    await user.click(button('복사')); expect(f.copied.at(-1)).toContain('raw line 2');
+    expect(region().textContent).not.toContain('gate row');
+    await user.click(button('원본 보기')); await screen.findByText('gate row');
+    await user.click(button(/기록.*gate row/)); await screen.findByText('body 1');
+  } finally { HTMLElement.prototype.scrollIntoView = old; }
+});
+it('keeps pending input bodies and reading position across tables, rows, delivered inputs and tab return', async () => {
+  const f = fixture([run(10, [event(1, 'tool_call', { label: 'read_file', text: 'keep.ts', more: true })])]);
+  const { user } = f.mount(); await screen.findByText('keep.ts');
+  const kept = button(/읽기.*keep.ts/); await user.click(kept); await screen.findByText('body 1'); kept.focus();
+  const box = region(); Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 2000 });
+  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+  box.scrollTop = 123; fireEvent.scroll(box);
+  const pending = { id: 59, kind: 'human_answer', question: 23, at: '2026-01-01T00:10:00Z', body: 'answer <script>safe</script>\nsecond line' };
+  f.task({ pending_inputs: [pending] }); const before = f.reads.filter(path => path.startsWith('/api/log/')).length; f.tables();
+  const input = await screen.findByRole('button', { name: /입력 59 · 사람 답 · 질문 #23/ });
+  expect(document.activeElement).toBe(kept); expect(box.scrollTop).toBe(123); expect(button('새 로그 1개')).toBeTruthy();
+  expect(f.reads.filter(path => path.startsWith('/api/log/'))).toHaveLength(before);
+  await user.click(input); expect(screen.getByText(/answer <script>safe/)).toBeTruthy();
+  act(() => f.store.rows({ source: 'A', tasks: [{ id: 't', goal: 'g', human_questions: [], pending_inputs: [{ ...pending, body: undefined }] }] }));
+  expect(screen.getByText(/answer <script>safe/)).toBeTruthy();
+  f.push([run(20, [event(2, 'model_request', { label: '입력', text: '입력 59 전달', inputs: [{ id: 59, kind: 'human_answer' }] })])]);
+  expect(box.lastElementChild?.getAttribute('aria-label')).toBe('전달 대기');
+  input.focus(); f.task({ pending_inputs: [] }); f.tables();
+  await waitFor(() => expect(screen.queryByRole('region', { name: '전달 대기' })).toBeNull());
+  expect(document.activeElement).toBe(box);
+  await user.click(button(/입력 59 전달/)); await screen.findByText('body 2');
+  await user.click(button('새 로그 2개')); expect(box.scrollTop).toBe(2000);
+  for (const [index, tab] of ['Goal', '결정'].entries()) {
+    await user.click(screen.getByRole('tab', { name: tab }));
+    f.task({ pending_inputs: [{ ...pending, id: 91 + index, body: `on ${tab}` }] }); f.tables();
+    await user.click(screen.getByRole('tab', { name: '로그' }));
+    const next = await screen.findByRole('button', { name: new RegExp(`입력 ${91 + index}`) }); await user.click(next);
+    expect(screen.getByText(`on ${tab}`)).toBeTruthy();
+    f.task({ pending_inputs: [] }); f.tables();
+    await waitFor(() => expect(screen.queryByRole('region', { name: '전달 대기' })).toBeNull());
+  }
+});
+it('follows same-count commentary and paired results only at the bottom, isolates hidden and foreign SSE, and refills the gap cursor', async () => {
+  const f = fixture([run(10, [event(1, 'tool_call', { label: 'run', call: 'c', text: 'go test', more: true })])]);
+  const { user, active } = f.mount(); await screen.findByText('go test');
+  const box = region(); let height = 500;
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
+  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+  box.scrollTop = 300; fireEvent.scroll(box);
+  height = 600; f.push([run(10, [event(2, 'note', { design_stream: 'commentary', op: 'begin', text: 'first' })])]);
+  expect(box.scrollTop).toBe(600);
+  height = 700; f.push([run(10, [event(3, 'note', { design_stream: 'commentary', op: 'append', text: '\nsecond' })])]);
+  expect(box.scrollTop).toBe(700);
+  height = 800; f.push([run(10, [event(4, 'tool_result', { call: 'c', result: 'exit 0' })])]);
+  expect(box.scrollTop).toBe(800);
+  box.scrollTop = 100; fireEvent.scroll(box);
+  height = 900; f.push([run(10, [event(5, 'note', { design_stream: 'commentary', op: 'append', text: '\nthird' })])]);
+  expect(box.scrollTop).toBe(100); expect(screen.queryByRole('button', { name: /새 로그/ })).toBeNull();
+  height = 1000; f.push([run(10, [event(6, 'note', { text: 'fresh' })])]);
+  expect(box.scrollTop).toBe(100); await user.click(button('새 로그 1개')); expect(box.scrollTop).toBe(1000);
+  f.push([run(99, [event(90, 'note', { text: 'foreign' })])], 'B');
+  f.push([run(99, [event(90, 'note', { text: 'other task' })])], 'A', 'other');
+  expect(region().textContent).not.toContain('foreign'); expect(region().textContent).not.toContain('other task');
+  active(false); const before = f.reads.length;
+  f.push([run(10, [event(7, 'note', { text: 'hidden' })])]); expect(region().textContent).not.toContain('hidden');
+  expect(f.reads).toHaveLength(before); active(true);
+  await waitFor(() => expect(f.reads.some(path => path.includes('after=6'))).toBe(true));
+  const held = f.hold(4); f.bodies.set(4, { text: 'visible body' });
+  await user.click(button(/명령.*go test/)); await screen.findByText('불러오는 중…');
+  act(() => f.store.setVisible(false)); const hiddenReads = f.reads.length;
+  f.push([run(10, [event(8, 'note', { text: 'document hidden' })])]);
+  await act(async () => held.resolve(Response.json({ text: 'cancelled body' })));
+  expect(f.reads).toHaveLength(hiddenReads); expect(region().textContent).not.toContain('cancelled body');
+  expect(region().textContent).not.toContain('document hidden');
+  act(() => f.store.setVisible(true)); f.reconnect(); await screen.findByText('visible body');
+});
+it('shows error versus empty and retries failed log reads', async () => {
+  const f = fixture(); f.fail(true); const { user } = f.mount();
+  await screen.findByText(/log unavailable/); expect(screen.queryByText('아직 로그가 없습니다.')).toBeNull();
+  f.fail(false); await user.click(button('다시 시도')); await screen.findByText('아직 로그가 없습니다.');
+});
+it('loads continuation ancestors oldest first once, retries a missing ancestor and keeps live buffered results', async () => {
+  const f = fixture([
+    run(1, [event(100, 'tool_call', { label: 'read_file', text: 'first.ts' })], { open: false }),
+    run(2, [event(200, 'note', { label: 'continued_from', text: '1' }), event(201, 'tool_call', { label: 'search', text: 'middle.ts' })], { open: false }),
+    run(10, [event(1, 'note', { label: 'continued_from', text: '2' }), event(2, 'tool_call', { label: 'run', call: 'c', text: 'current.ts', more: true })]),
+  ]);
+  f.missing(1); const { user } = f.mount(); await screen.findByText(/log unavailable/);
+  expect(screen.queryByText('current.ts')).toBeNull();
+  f.push([run(10, [event(3, 'tool_result', { call: 'c', result: 'completed' }), event(4, 'note', { text: 'pushed' })])]);
+  f.missing(0); await user.click(button('다시 시도')); await screen.findByText('first.ts');
+  expect(region().textContent).toMatch(/first.ts.*middle.ts.*current.ts.*completed.*pushed/s);
+  const reads = f.reads.length; f.push([run(10, [event(4, 'note', { text: 'pushed' })])]);
+  expect(f.reads).toHaveLength(reads); expect(screen.getAllByText('pushed')).toHaveLength(1);
+  f.reconnect(); await waitFor(() => expect(f.reads.length).toBeGreaterThan(reads));
+  expect(f.reads.slice(reads).filter(path => path.startsWith('/api/log/'))).toEqual(['/api/log/g/t?after=4&project=A']);
+  expect(f.reads.filter(path => path.includes('?run=2&'))).toHaveLength(1);
+});
+it('only paints affected rows, not ended top-level or nested runs, after live append and row expansion', async () => {
+  const counts = new Map<string, number>();
+  applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => {
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+    return id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
+  } });
+  const f = fixture([
+    run(10, [event(1, 'tool_call', { label: 'delete_file', text: 'ended.ts' })], { open: false }),
+    run(20, [event(2, 'tool_call', { label: 'read_file', text: 'unchanged.ts', more: true })], {
+      gates: [run(21, [event(3, 'tool_call', { label: 'list_dir', text: 'ended-gate' })], { open: false }), run(22)],
+    }),
+  ]);
+  const { user } = f.mount(); await screen.findByText('ended-gate');
+  expect(counts.get('삭제')).toBeGreaterThan(0); expect(counts.get('읽기')).toBeGreaterThan(0); expect(counts.get('목록')).toBeGreaterThan(0);
+  const kept = button(/읽기.*unchanged.ts/); kept.focus(); counts.clear();
+  f.push([run(20, [], { gates: [run(22, [event(4, 'tool_call', { label: 'search', text: 'fresh.ts', more: true })])] })]);
+  const fresh = button(/검색.*fresh.ts/);
+  expect(document.activeElement).toBe(kept); expect(counts.get('검색')).toBeGreaterThan(0);
+  for (const id of ['삭제', '읽기', '목록']) expect(counts.get(id) ?? 0).toBe(0);
+  counts.clear(); await user.click(fresh); await screen.findByText('body 4');
+  for (const id of ['삭제', '읽기', '목록']) expect(counts.get(id) ?? 0).toBe(0);
+});
+it('records default log fixture reads and preserves explicitly injected log errors', async () => {
+  const data = createDetailDataFixture({ responses: {
+    '/api/log/g/t?event=3&project=A': { kind: 'error', status: 400, body: { error: 'invalid event' } },
+  } });
+  expect(await data.store.api.get('/api/log/g/t', { project: 'A' })).toEqual([]);
+  expect(await data.store.api.getText('/log/g/t', { project: 'A' })).toBe('');
+  await expect(data.store.api.get('/api/log/g/t?event=3', { project: 'A' })).rejects.toThrow('invalid event');
+  expect(data.calls.map(call => call.path)).toEqual([
+    '/api/log/g/t?project=A', '/log/g/t?project=A', '/api/log/g/t?event=3&project=A',
+  ]);
+});

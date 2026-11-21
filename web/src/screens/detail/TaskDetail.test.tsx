@@ -258,7 +258,7 @@ it('separates source from list project, strips run/decision/tab/raw when opening
   });
 
   await screen.findByText('B g/t title');
-  expect(data.calls[0].target).toBe('task:B/g/t');
+  expect(data.calls.find(call => call.target.startsWith('task:'))?.target).toBe('task:B/g/t');
   expect(screen.getByText(/Beta/).textContent).toContain('BE-1');
 
   // Switch to Goal tab and open B/g/u through GoalTab's onOpenTask.
@@ -291,7 +291,7 @@ it('separates source from list project, strips run/decision/tab/raw when opening
   // Omitted source falls back to starting project A while preserving empty list project filter.
   await navigate('/task/g/t?project=&from=tasks&view=goals&q=alpha');
   await screen.findByText('A g/t title');
-  expect(data.calls.at(-1)?.target).toBe('task:A/g/t');
+  expect(data.calls.filter(call => call.target.startsWith('task:')).at(-1)?.target).toBe('task:A/g/t');
   await user.click(screen.getByRole('button', { name: '닫기' }));
   expect(window.location.pathname).toBe('/tasks');
   expect(new URLSearchParams(window.location.search).get('view')).toBe('goals');

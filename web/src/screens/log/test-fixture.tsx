@@ -1,0 +1,73 @@
+import { act, render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useAddress } from '../../app/navigation';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import { deferred } from '../../data/test-helpers';
+import { ShellServices } from '../../shell/ShellServices';
+import { makeGoalDetail, makeTaskDetail } from '../detail/detail-test-fixture';
+import { TaskDetail } from '../detail/TaskDetail';
+import type { OverviewTask } from '../detail/OverviewTab';
+import type { Event, EventBody, Run } from './types';
+
+export const event = (seq: number, kind: string, extra: Partial<Event> = {}): Event => ({
+  seq, kind, at: '2026-01-01T00:00:02Z', text: `event ${seq}`, ...extra,
+});
+export const run = (id: number, events: Event[] = [], extra: Partial<Run> = {}): Run => ({
+  run: id, events, header: `run ${id} g/t/a1/implement-r1 [running]`, open: true, ...extra,
+});
+function filtered(entry: Run, after: number): Run {
+  return { ...entry, events: entry.events.filter(item => item.seq > after), gates: entry.gates?.map(gate => filtered(gate, after)) };
+}
+export function fixture(runs: Run[] = []) {
+  let task: OverviewTask = makeTaskDetail('A', 'g', 't');
+  const reads: string[] = [], copied: string[] = [];
+  const bodies = new Map<number, EventBody>();
+  let failure = false, missing = 0, bodyFailure = 0;
+  const held = new Map<number, ReturnType<typeof deferred<Response>>>();
+  const fetch = async (path: string) => {
+    reads.push(path);
+    const url = new URL(path, 'http://console.local');
+    if (url.pathname === '/api/task/g/t') return Response.json(task);
+    if (url.pathname === '/api/goal/g') return Response.json(makeGoalDetail('A', 'g'));
+    if (url.pathname === '/log/g/t') return new Response('raw line 1\nraw line 2');
+    if (url.pathname !== '/api/log/g/t') return Response.json({ error: `unexpected ${path}` }, { status: 404 });
+    if (url.searchParams.has('event')) {
+      const seq = Number(url.searchParams.get('event'));
+      const wait = held.get(seq); held.delete(seq);
+      if (wait) return wait.promise;
+      return seq === bodyFailure ? Response.json({ error: 'body unavailable' }, { status: 500 })
+        : Response.json(bodies.get(seq) ?? { text: `body ${seq}` });
+    }
+    const id = Number(url.searchParams.get('run'));
+    if (failure || id && id === missing) return Response.json({ error: 'log unavailable' }, { status: 500 });
+    const selected = id ? runs.filter(entry => entry.run === id) : runs.filter(entry => entry.run >= 10);
+    return Response.json(selected.map(entry => filtered(entry, Number(url.searchParams.get('after') ?? 0))));
+  };
+  const api = new ApiClient(fetch), store = new ConsoleStore(api);
+  store.setVisible(true);
+  const seed = () => store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: {
+    project: { id: 'A' }, tasks: [task], goals: [{ id: 'g' }], execution: { available: true, generation: 1 },
+  } }] });
+  seed();
+  function Host({ active }: { active: boolean }) { return <TaskDetail address={useAddress()} active={active} copy={async text => { copied.push(text); }} />; }
+  const wrap = (active: boolean) => <ConsoleDataProvider store={store}><ShellServices><Host active={active} /></ShellServices></ConsoleDataProvider>;
+  return {
+    reads, copied, bodies, store, api,
+    fail(value: boolean) { failure = value; }, missing(id: number) { missing = id; }, bodyFailure(id: number) { bodyFailure = id; },
+    task(next: Partial<OverviewTask>) { task = { ...task, ...next }; },
+    hold(seq: number) { const wait = deferred<Response>(); held.set(seq, wait); return wait; },
+    push(entries: Run[], project = 'A', taskId = 't') { act(() => store.log({ project, goal: 'g', task: taskId, after: 99, runs: entries })); },
+    tables() { act(() => store.tables({ project: 'A', tables: ['task_inputs'] })); },
+    reconnect() { act(seed); },
+    mount(path = '/task/g/t?source=A') {
+      localStorage.clear(); window.history.replaceState({}, '', path); api.setAddress(path);
+      const mounted = render(wrap(true));
+      return { ...mounted, user: userEvent.setup(),
+        async navigate(href: string) { await act(async () => {
+          api.setAddress(href); window.history.pushState({}, '', href); window.dispatchEvent(new PopStateEvent('popstate'));
+        }); },
+        active(value: boolean) { mounted.rerender(wrap(value)); },
+      };
+    },
+  };
+}

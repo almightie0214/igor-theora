@@ -48,6 +48,11 @@ async function cacheGoalTasks(url: URL, response: Response, project: string, ser
   }
   return response;
 }
+function defaultLogRead(path: string, method = 'GET') {
+  if (method !== 'GET') return;
+  if (path.startsWith('/api/log/')) return Response.json([]);
+  if (path.startsWith('/log/')) return new Response('');
+}
 export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; slots?: BoardSlots; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); localStorage.clear();
   history.replaceState({}, '', options.path ?? '/tasks?project=A&view=status');
@@ -64,6 +69,10 @@ export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), opt
       if (options.detailFetch) return options.detailFetch(path, init);
       return detailResponse(url, project, store.getSnapshot().sources[project], server);
     }
+    // Like Task detail, log reads are a built-in fixture dependency, not a
+    // deferred board/action request. Keep them in calls above.
+    const logRead = defaultLogRead(url.pathname, init.method);
+    if (logRead) return logRead;
     const response = options.fetch ? await options.fetch(path, init) : new Response('{}');
     return cacheGoalTasks(url, response, project, server);
   });
