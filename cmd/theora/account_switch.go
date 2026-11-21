@@ -48,6 +48,12 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		}
 		tried = appendFailed(tried, result)
 		result, err = p.sendAccount(ctx, sent, file, key, from, blocked.switchState(from, state))
+		if errors.Is(err, errAgyQuotaSkip) {
+			from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
+			state = accountState{State: "quota"}
+			result, err = codex.Response{}, nil // The replacement observation, not a failed turn, owns this skip.
+			continue
+		}
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}

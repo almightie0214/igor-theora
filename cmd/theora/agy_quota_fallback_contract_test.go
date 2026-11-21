@@ -31,6 +31,7 @@ type agyQuotaTestFixture struct {
 	claudeRemaining int
 	resetAt         time.Time
 	called          []string
+	starts          int
 	quotaFor        func(user, model, effort string) bool
 	onPrompt        func(user, model, effort string)
 }
@@ -92,6 +93,7 @@ func (q *agyQuotaTestFixture) startStatus(t *testing.T) agyStatusStart {
 
 func (q *agyQuotaTestFixture) startTurn(t *testing.T) codex.StartAgent {
 	return func(_ context.Context, _ string, argv, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		q.starts++
 		if !slices.Equal(argv, []string{"agy", "acp", "--disable-telemetry"}) {
 			t.Errorf("unexpected argv %v", argv)
 		}
@@ -212,36 +214,59 @@ func checkAgyDisabledStored(t *testing.T, q *agyQuotaTestFixture, windows int) {
 }
 
 func checkAgyDisabledComplete(t *testing.T) {
-	for _, adding := range []bool{false, true} {
-		t.Run(fmt.Sprint(adding), func(t *testing.T) {
+	for _, tc := range []struct{ adding, claudeFirst bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
+		t.Run(fmt.Sprintf("adding=%t/claudeFirst=%t", tc.adding, tc.claudeFirst), func(t *testing.T) {
 			q := newAgyDisabledFixture(t)
 			state := agyState(t, q.f)
-			state.Adding = adding
+			state.Adding = tc.adding
 			designOK(t, q.f.slot.save(&state))
-			if adding {
+			if tc.adding {
 				keepAgySlotTimestamp(t, q)
 			}
 			req := codex.Request{Provider: "agy", Model: "gemini-4-neon", Effort: "high", RunID: "disabled",
 				Fallback: []codex.Target{{Provider: "agy", Model: "claude-opus-5-5"}, {Provider: "codex", Model: "gpt-6.1-sol"}}}
+			if tc.claudeFirst {
+				req.Model = "claude-opus-5-5"
+				req.Fallback = []codex.Target{{Provider: "agy", Model: "gemini-4-neon", Effort: "high"}}
+			}
 			resp, err := q.p.Complete(t.Context(), req)
 			designOK(t, err)
 			compareEqual(t, resp.Model, "gemini-4-neon")
 			compareEqual(t, resp.Account, "agy")
+			compareEqual(t, q.starts, 1)
+			compareEqual(t, q.p.state.CacheKeys[req.RunID].Model, "gemini-4-neon")
+			compareEqual(t, q.called, []string{"a/gemini-4-neon/high"})
+			compareEqual(t, len(resp.Tried), 0)
 			checkAgyDisabledStored(t, q, 3)
 			compareEqual(t, q.calls, 2)
 			// Start settlement must not advance the separate recheck interval.
 			compareEqual(t, q.p.queried["agy"], q.now.Add(-time.Minute))
 			q.called = nil
-			req.Model = "claude-opus-5-5"
-			req.Fallback = []codex.Target{{Provider: "agy", Model: "gemini-4-neon", Effort: "high"}}
-			resp, err = q.p.Complete(t.Context(), req)
+			_, err = q.p.Complete(t.Context(), req)
 			designOK(t, err)
-			compareEqual(t, resp.Model, "gemini-4-neon")
+			compareEqual(t, q.starts, 2)
 			compareEqual(t, q.called, []string{"a/gemini-4-neon/high"})
-			compareEqual(t, len(resp.Tried), 0)
 			compareEqual(t, q.calls, 2)
 		})
 	}
+}
+
+func checkAgyDisabledBlocked(t *testing.T) {
+	q := newAgyDisabledFixture(t)
+	req := codex.Request{Provider: "agy", Model: "claude-opus-5-5", Effort: "high", RunID: "disabled-blocked"}
+	resp, err := q.p.Complete(t.Context(), req)
+	var reached *codex.ErrQuotaReached
+	if !errors.As(err, &reached) || errors.Is(err, errAgyAcquire) {
+		t.Fatal("newly observed quota did not block the only candidate", err)
+	}
+	compareEqual(t, len(reached.Quota.Windows), 1)
+	compareEqual(t, reached.Quota.Windows[0].Label, "1주 · Claude/GPT")
+	compareEqual(t, len(resp.Tried), 0)
+	compareEqual(t, len(q.called), 0)
+	compareEqual(t, q.starts, 0)
+	compareEqual(t, len(agyState(t, q.f).Holders), 0)
+	compareEqual(t, q.calls, 2)
+	checkAgyDisabledStored(t, q, 3)
 }
 
 func checkAgySettlementStateWrite(t *testing.T) {

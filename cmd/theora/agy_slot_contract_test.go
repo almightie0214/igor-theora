@@ -39,6 +39,7 @@ func TestAgySlot(t *testing.T) {
 	t.Run("releaseRetry", checkAgyReleaseRetry)
 	t.Run("opaqueCredential", checkAgyOpaque)
 	t.Run("disabledSettlement", checkAgyDisabledComplete)
+	t.Run("disabledBlocked", checkAgyDisabledBlocked)
 	t.Run("settlementStateWrite", checkAgySettlementStateWrite)
 	t.Run("disabledUI", checkAgyDisabledUI)
 	t.Run("slotSwitchLog", checkAgySlotSwitchLog)

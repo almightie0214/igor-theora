@@ -485,7 +485,10 @@ func agyStart(start codex.StartAgent, acquire func(context.Context) (func() erro
 	return func(ctx context.Context, dir string, argv, env []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
 		release, err := acquire(ctx)
 		if err != nil {
-			return nil, nil, nil, errors.Join(errAgyAcquire, err)
+			if !errors.Is(err, errAgyQuotaSkip) {
+				err = errors.Join(errAgyAcquire, err)
+			}
+			return nil, nil, nil, err
 		}
 		input, output, stop, err := start(ctx, dir, argv, env)
 		if err != nil {

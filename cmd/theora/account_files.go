@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -259,14 +260,35 @@ func (p *fileProvider) agyClient(key string, base *codex.CLIClient) *codex.CLICl
 	return p.agyClients[key]
 }
 
+type agyModelKey struct{}
+
+var errAgyQuotaSkip = errors.New("agy 선택 대상의 사용량 창이 소진되었습니다")
+
 func (p *fileProvider) startAgy(key string, start codex.StartAgent) codex.StartAgent {
 	return agyStart(start, func(ctx context.Context) (func() error, error) {
 		release, observed, err := p.agy.acquire(ctx, key)
 		if err == nil {
 			p.keepAgyObservation(observed)
+			if skipped := p.agyLaunchQuota(ctx, key); skipped != nil {
+				if err := release(); err != nil {
+					return nil, err
+				}
+				return nil, skipped
+			}
 		}
 		return release, err
 	})
+}
+
+func (p *fileProvider) agyLaunchQuota(ctx context.Context, key string) error {
+	model, _ := ctx.Value(agyModelKey{}).(string)
+	p.mu.Lock()
+	window, skip := p.quotaSkip("agy", key, model, p.now())
+	p.mu.Unlock()
+	if !skip {
+		return nil
+	}
+	return errors.Join(errAgyQuotaSkip, &codex.ErrQuotaReached{Quota: codex.Quota{Windows: []codex.QuotaWindow{window}}})
 }
 
 func (p *fileProvider) keepAgyObservation(observed *agyObservation) {
@@ -288,6 +310,9 @@ func (p *fileProvider) accountClient(ctx context.Context, provider string, file 
 		if provider == "agy" && p.agy != nil {
 			key, _, _ := accountNumberFromFile("agy", filepath.Base(file.path), ".json")
 			client = p.agyClient(key, client)
+			return func(ctx context.Context, req codex.Request) (codex.Response, error) {
+				return client.Complete(context.WithValue(ctx, agyModelKey{}, req.Model), req)
+			}, nil
 		}
 		return client.Complete, nil
 	}
