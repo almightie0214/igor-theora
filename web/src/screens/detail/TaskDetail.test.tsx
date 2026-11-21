@@ -72,12 +72,16 @@ it('reports clipboard write failures without throwing', async () => {
   expect(screen.getByRole('alert').textContent).toContain('clipboard denied');
 });
 
-it('toggles raw mode on/off with URL query synchronization and slot propagation', async () => {
+it('toggles raw with URL and slot synchronization and keeps it through same-Task tab round-trips', async () => {
   const logCalls: DetailTabSlotProps[] = [];
+  const decisionCalls: DetailTabSlotProps[] = [];
   const data = createDetailDataFixture();
-  const { user } = mountTaskDetail(data, {
+  const { user, navigate } = mountTaskDetail(data, {
     path: '/task/g/t?project=A&source=A&from=tasks&view=status',
-    tabSlots: { log: createSlotProbe('log', 'LOG_BODY', logCalls) },
+    tabSlots: {
+      log: createSlotProbe('log', 'LOG_BODY', logCalls),
+      decision: createSlotProbe('decision', 'DECISION_BODY', decisionCalls),
+    },
   });
 
   await screen.findByText('A g/t title');
@@ -90,15 +94,34 @@ it('toggles raw mode on/off with URL query synchronization and slot propagation'
   expect(new URLSearchParams(window.location.search).get('raw')).toBe('1');
   expect(JSON.parse(screen.getByTestId('slot-log-state').textContent ?? '{}').raw).toBe(true);
 
-  await user.click(rawButton);
-  expect(rawButton.getAttribute('aria-pressed')).toBe('false');
+  for (const [label, tab] of [['개요', 'task'], ['결정', 'decision'], ['Goal', 'goal']] as const) {
+    await user.click(screen.getByRole('tab', { name: label }));
+    expect(screen.queryByRole('button', { name: '원본 보기' })).toBeNull();
+    expect(new URLSearchParams(location.search).get('tab')).toBe(tab);
+    expect(new URLSearchParams(location.search).get('raw')).toBe('1');
+    expect(logCalls.at(-1)?.raw).toBe(true);
+    expect(decisionCalls.at(-1)?.raw).toBe(true);
+  }
+  await user.click(screen.getByRole('tab', { name: '로그' }));
+  expect(screen.getByRole('button', { name: '원본 보기' }).getAttribute('aria-pressed')).toBe('true');
+  await user.click(screen.getByRole('button', { name: '원본 보기' }));
+  expect(screen.getByRole('button', { name: '원본 보기' }).getAttribute('aria-pressed')).toBe('false');
   expect(new URLSearchParams(window.location.search).has('raw')).toBe(false);
   expect(JSON.parse(screen.getByTestId('slot-log-state').textContent ?? '{}').raw).toBe(false);
 
   // Slot callback also toggles raw and updates URL.
   await user.click(screen.getByRole('button', { name: 'log-toggle-raw' }));
-  expect(rawButton.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: '원본 보기' }).getAttribute('aria-pressed')).toBe('true');
   expect(new URLSearchParams(window.location.search).get('raw')).toBe('1');
+
+  // A run entry suppresses raw=1; leaving that entry must not resurrect the suppressed value.
+  await navigate('/task/g/t?project=A&source=A&from=tasks&run=12&raw=1');
+  expect(screen.getByRole('button', { name: '원본 보기' }).getAttribute('aria-pressed')).toBe('false');
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(new URLSearchParams(location.search).has('run')).toBe(false);
+  expect(new URLSearchParams(location.search).has('raw')).toBe(false);
+  await user.click(screen.getByRole('tab', { name: '로그' }));
+  expect(screen.getByRole('button', { name: '원본 보기' }).getAttribute('aria-pressed')).toBe('false');
 });
 
 it.each([
@@ -161,6 +184,36 @@ it('re-applies run and decision entry priority after visiting another address or
   await navigate('/task/g/u?project=A&source=B&from=tasks');
   await navigate('/task/g/t?project=A&source=A&from=tasks');
   expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+});
+
+it('writes click and keyboard tab choices to the address and clears the entry override when leaving its tab', async () => {
+  const data = createDetailDataFixture();
+  const { user, navigate } = mountTaskDetail(data, {
+    path: '/task/g/t?project=A&source=A&from=tasks&view=status&q=needle&tab=log',
+  });
+  await screen.findByText('A g/t title');
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(new URLSearchParams(location.search).get('tab')).toBe('task');
+  screen.getByRole('tab', { name: '개요' }).focus();
+  await user.keyboard('{ArrowRight}');
+  const chosen = new URLSearchParams(location.search);
+  expect(chosen.get('tab')).toBe('decision');
+  expect(chosen.get('source')).toBe('A');
+  expect(chosen.get('from')).toBe('tasks');
+  expect(chosen.get('q')).toBe('needle');
+  for (const entry of ['run=12', 'decision=5']) {
+    await navigate(`/task/g/t?source=A&${entry}`);
+    expect(screen.getByRole('tab', { name: entry.startsWith('run') ? '로그' : '결정' }).getAttribute('aria-selected')).toBe('true');
+    await user.click(screen.getByRole('tab', { name: '개요' }));
+    const url = location.href;
+    expect(new URL(url).searchParams.has(entry.split('=')[0])).toBe(false);
+    expect(new URL(url).searchParams.get('tab')).toBe('task');
+    await navigate('/task/g/u?source=A');
+    await screen.findByText('A g/u title');
+    await navigate(url);
+    await screen.findByText('A g/t title');
+    expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+  }
 });
 
 it('supports Arrow and Home/End tab keyboard navigation and remembers tabs per (project, goal, task)', async () => {

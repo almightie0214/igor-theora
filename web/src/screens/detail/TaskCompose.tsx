@@ -40,13 +40,13 @@ function TaskQuestions({ task }: { task: TaskRow }) {
     </section>)}
   </div>;
 }
-function ComposeEditor({ task, owner, draft, positions, state, send }: {
+function ComposeEditor({ task, owner, draft, positions, state, send, visible }: {
   task: TaskRow; owner: string; draft: Draft; positions: Map<string, Selection>; state: SendState; send: () => void;
+  visible: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null), composing = useRef(false);
   useEditorSelection(input, positions, owner);
   const available = !taskEnded(task) && !task.closed && task.status !== 'closed';
-  const visible = available || !!draft.value;
   return <section className="detail-compose" hidden={!visible} aria-label={t('답변 · 지시')}
     onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
     onKeyDown={event => {
@@ -63,13 +63,15 @@ function ComposeEditor({ task, owner, draft, positions, state, send }: {
   </section>;
 }
 
-/** Keep mounted at the detail host, even when its current tab is not selected. */
-export function TaskCompose({ task }: { task: TaskRow }) {
+/** Keep mounted across tab changes; report the composer's own visibility to its enclosing disclosure. */
+export function TaskCompose({ task, onVisible }: { task: TaskRow; onVisible?: (visible: boolean) => void }) {
   const api = useApi(), owner = JSON.stringify([task.project, task.goal, task.id]);
   const draft = useOwnedDraft(owner);
   const [positions] = useState(() => new Map<string, Selection>());
   const pending = useRef(new Set<string>());
   const [states, setStates] = useState<Record<string, SendState>>({});
+  const visible = !taskEnded(task) && !task.closed && task.status !== 'closed' || !!draft.value;
+  useLayoutEffect(() => { onVisible?.(visible); }, [onVisible, visible]);
   const update = (state: SendState) => setStates(before => ({ ...before, [owner]: state }));
   const send = async () => {
     if (pending.current.has(owner) || taskEnded(task) || task.closed || task.status === 'closed' || !draft.value.trim()) return;
@@ -81,6 +83,6 @@ export function TaskCompose({ task }: { task: TaskRow }) {
     } catch (failure) { update({ error: failure instanceof Error ? failure.message : String(failure) }); }
     finally { pending.current.delete(owner); }
   };
-  return <ComposeEditor key={owner} owner={owner} task={task} draft={draft} positions={positions}
+  return <ComposeEditor key={owner} owner={owner} task={task} draft={draft} positions={positions} visible={visible}
     state={states[owner] ?? {}} send={() => { void send(); }} />;
 }

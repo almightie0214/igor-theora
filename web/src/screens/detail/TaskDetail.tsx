@@ -1,5 +1,4 @@
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Key } from 'react-aria-components';
 import { readAddress } from '../../app/address';
 import type { Address } from '../../app/address';
@@ -13,7 +12,7 @@ import { DetailFacts } from './DetailFacts';
 import { detailTabOrder, detailTargetKey, readDetailEntry, useDetailState } from './detail-state';
 import { GoalTab } from './GoalTab';
 import { stamp } from './labels';
-import { listReturnHref, rawDetailHref, resolveTaskRef, taskDetailHref } from './navigation';
+import { listReturnHref, rawDetailHref, resolveTaskRef, tabDetailHref, taskDetailHref } from './navigation';
 import { OverviewTab } from './OverviewTab';
 import type { OverviewTask } from './OverviewTab';
 import { resolveDetailTabs } from './tabs';
@@ -120,29 +119,11 @@ function nextComposeVisit(
   return visit;
 }
 
-function useComposeVisible(bodyRef: RefObject<HTMLDivElement | null>) {
-  const [visible, setVisible] = useState(false);
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body) return;
-    const sync = () => {
-      const section = body.querySelector<HTMLElement>('.detail-compose');
-      setVisible(Boolean(section && !section.hidden));
-    };
-    const observer = new MutationObserver(sync);
-    observer.observe(body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
-    sync();
-    return () => observer.disconnect();
-  }, [bodyRef]);
-  return visible;
-}
-
 function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: OverviewTask }) {
   const bodyId = useId();
-  const bodyRef = useRef<HTMLDivElement>(null);
   const targetKey = detailTargetKey(taskRef);
   const hasQuestions = Boolean(task?.human_questions.length);
-  const composeVisible = useComposeVisible(bodyRef);
+  const [composeVisible, setComposeVisible] = useState(false);
   const [savedOpen, setSavedOpen] = useState(() => readPreference(composeStorageKey) === 'true');
   const [visit, setVisit] = useState<ComposeVisit>(() => ({
     targetKey, open: hasQuestions || savedOpen, hadQuestions: hasQuestions,
@@ -161,8 +142,8 @@ function ComposeDisclosure({ taskRef, task }: { taskRef: DetailTaskRef; task?: O
   return <div className="detail-compose-wrap" hidden={!show}>
     <Button className="detail-compose-toggle" icon="down" aria-expanded={current.open}
       aria-controls={bodyId} onPress={toggle}>{t('답변 · 지시')}</Button>
-    <div id={bodyId} ref={bodyRef} className="detail-compose-body" hidden={!current.open}>
-      <TaskCompose task={task ?? fallbackComposeTask(taskRef)} />
+    <div id={bodyId} className="detail-compose-body" hidden={!current.open}>
+      <TaskCompose task={task ?? fallbackComposeTask(taskRef)} onVisible={setComposeVisible} />
     </div>
   </div>;
 }
@@ -209,6 +190,10 @@ export function TaskDetail({
   };
   const handleOpenTask = (next: TaskTarget) => {
     navigateTo(taskDetailHref(next, address));
+  };
+  const handleSelectTab = (next: DetailTab) => {
+    selectTab(next);
+    navigateTo(tabDetailHref(address, next, raw), { replace: true });
   };
   const handleRawChange = (next: boolean) => {
     const nextHref = rawDetailHref(address, next);
@@ -265,7 +250,7 @@ export function TaskDetail({
       <ComposeDisclosure taskRef={taskRef} task={task} />
       <div ref={tabsFrame} className="detail-tabs-frame">
         <Tabs label={t('Task 상세')} selectedKey={selectedTab} items={items}
-          onSelectionChange={key => { if (isDetailTab(key)) selectTab(key); }} />
+          onSelectionChange={key => { if (isDetailTab(key)) handleSelectTab(key); }} />
         <div className="detail-tab-tools">
           {selectedTab === 'log' && (
             <IconToggle size="small" icon="code" label={t('원본 보기')} isSelected={raw} onChange={handleRawChange} />

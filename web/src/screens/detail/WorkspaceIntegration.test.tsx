@@ -205,6 +205,10 @@ it.each(['run=12&decision=5&tab=goal&raw=1', 'decision=5&tab=goal'])('honors ent
   await screen.findByRole('heading', { name: 'A Task t' });
   expect(within(detail()).getByRole('tab', { name: query.startsWith('run') ? '로그' : '결정' }).getAttribute('aria-selected')).toBe('true');
   await user.click(within(detail()).getByRole('tab', { name: '개요' }));
+  const selected = new URLSearchParams(location.search);
+  expect(selected.get('tab')).toBe('task');
+  expect(selected.has('run')).toBe(false); expect(selected.has('decision')).toBe(false);
+  expect(selected.has('raw')).toBe(false);
   await user.click(within(detail()).getByRole('button', { name: /T-2.*A Task u/ }));
   await screen.findByRole('heading', { name: 'A Task u' });
   const params = new URLSearchParams(location.search);

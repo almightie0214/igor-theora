@@ -64,14 +64,26 @@ export function listReturnHref(current: Address): string {
   return search ? `${path}?${search}` : path;
 }
 
-/** Update the current Task detail URL for raw log viewing; enabling raw clears run/decision/tab entry overrides. */
+/** Keep same-Task raw viewing and list context while clearing entry overrides for a tab being left. */
+export function tabDetailHref(current: Address, tab: DetailTab, raw: boolean): string {
+  const params = new URLSearchParams(current.query);
+  params.set('tab', tab);
+  if (tab !== 'log') params.delete('run');
+  if (tab !== 'decision') params.delete('decision');
+  if (raw) params.set('raw', '1');
+  else params.delete('raw');
+  const search = params.toString();
+  return search ? `${current.url.pathname}?${search}` : current.url.pathname;
+}
+
+/** Update the current Task detail URL for raw log viewing; enabling raw clears run/decision entry overrides. */
 export function rawDetailHref(current: Address, raw: boolean): string {
   const params = new URLSearchParams(current.query);
   if (raw) {
     params.set('raw', '1');
     params.delete('run');
     params.delete('decision');
-    params.delete('tab');
+    params.set('tab', 'log');
   } else {
     params.delete('raw');
   }
