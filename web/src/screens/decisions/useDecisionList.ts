@@ -142,6 +142,14 @@ export class DecisionListReader {
     } while (this.attached && this.dirty && this.active && Boolean(this.query.project));
   }
 
+  private superseded(serial: number, key: string): boolean {
+    return serial !== this.serial || key !== this.key;
+  }
+
+  private detached(controller: AbortController, failure?: unknown): boolean {
+    return !this.attached || controller.signal.aborted || (failure !== undefined && isCancelled(failure));
+  }
+
   private async readOnce() {
     const serial = this.serial;
     const key = this.key;
@@ -154,7 +162,8 @@ export class DecisionListReader {
         `/api/decisions?${key}`,
         { signal: controller.signal },
       );
-      if (!this.attached || serial !== this.serial || key !== this.key) return;
+      if (this.superseded(serial, key)) return;
+      if (this.detached(controller)) { this.dirty = true; return; }
       if (response.project !== project) throw new Error(t('결정 출처가 일치하지 않습니다.'));
       this.publish({
         rows: response.rows,
@@ -166,14 +175,13 @@ export class DecisionListReader {
         settledRevision: revision,
       });
     } catch (failure) {
-      if (!this.attached || serial !== this.serial || key !== this.key) return;
-      if (!isCancelled(failure)) {
-        this.publish({
-          error: failure instanceof Error ? failure.message : String(failure),
-          settledKey: key,
-          settledRevision: revision,
-        });
-      }
+      if (this.superseded(serial, key)) return;
+      if (this.detached(controller, failure)) { this.dirty = true; return; }
+      this.publish({
+        error: failure instanceof Error ? failure.message : String(failure),
+        settledKey: key,
+        settledRevision: revision,
+      });
     } finally {
       if (this.controller === controller) this.controller = null;
     }

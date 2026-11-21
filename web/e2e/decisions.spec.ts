@@ -29,9 +29,12 @@ test('opens the decisions list from navigation, filters with real server reads, 
 
   const clearedRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'
     && !new URL(response.url()).searchParams.has('verdict'));
-  await main.getByRole('button', { name: '필터 지우기', exact: true }).first().click();
+  const clearButton = main.getByRole('button', { name: '필터 지우기', exact: true });
+  await expect(clearButton).toHaveCount(1);
+  await clearButton.click();
   expect((await clearedRead).status()).toBe(200);
   await expect(main.getByText('결정 기록이 없습니다.')).toBeVisible();
+  await expect(clearButton).toHaveCount(0);
 
   const reloadRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions');
   await main.getByRole('button', { name: '결정 다시 읽기', exact: true }).click();

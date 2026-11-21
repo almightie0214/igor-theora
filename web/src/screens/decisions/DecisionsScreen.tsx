@@ -128,10 +128,11 @@ function DecisionsContent({ address, project }: ScreenProps & { project: string 
   };
 
   const filtered = Boolean(address.search || goal || verdict);
+  const filteredEmpty = filtered && state.rows !== null && state.rows.length === 0;
   const empty = state.rows !== null ? (
     <div className="decision-table-empty">
       <span>{filtered ? t('일치하는 결정이 없습니다.') : t('결정 기록이 없습니다.')}</span>
-      {filtered && <SmallLabelButton onPress={clearFilters}>{t('필터 지우기')}</SmallLabelButton>}
+      {filteredEmpty && <SmallLabelButton onPress={clearFilters}>{t('필터 지우기')}</SmallLabelButton>}
     </div>
   ) : state.error ? null : (
     <div className="decision-table-empty">{t('결정 불러오는 중…')}</div>
@@ -140,7 +141,7 @@ function DecisionsContent({ address, project }: ScreenProps & { project: string 
   return <main className="decisions-screen">
     <h1 className="decisions-sr-only">{t('결정')}</h1>
     <DecisionFilters
-      goals={state.goals} goal={goal} verdict={verdict} filtered={filtered}
+      goals={state.goals} goal={goal} verdict={verdict} filtered={filtered && !filteredEmpty}
       busy={state.busy} at={state.at}
       onGoalChange={value => { setGoal(value); resetPage(); }}
       onVerdictChange={value => { setVerdict(value); resetPage(); }}

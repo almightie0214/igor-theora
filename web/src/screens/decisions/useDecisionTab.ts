@@ -32,7 +32,8 @@ export class DecisionTabReader {
   private state: DecisionTabState;
   private listeners = new Set<() => void>();
   private dirty = true;
-  private full = true;
+  private fullWanted = 1;
+  private fullSettled = 0;
   private serial = 0;
   private active = false;
   private attached = false;
@@ -85,7 +86,7 @@ export class DecisionTabReader {
     } else if (this.lastRevision !== revision) {
       this.lastRevision = revision;
       this.dirty = true;
-      this.full = true;
+      this.fullWanted++;
     }
     if (targetSeq !== this.targetSeq) {
       this.applyTargetSeq(targetSeq);
@@ -126,7 +127,7 @@ export class DecisionTabReader {
   private bump(full: boolean) {
     this.serial++;
     this.dirty = true;
-    if (full) this.full = true;
+    if (full) this.fullWanted++;
     this.controller?.abort();
     if (this.attached && this.active) this.start();
   }
@@ -177,8 +178,8 @@ export class DecisionTabReader {
 
   private async readRound() {
     const serial = this.serial;
-    const full = this.full;
-    this.full = false;
+    const targetFull = this.fullWanted;
+    const full = targetFull > this.fullSettled;
     const { items, seqs } = this.collectItems(full);
     if (!full && this.state.rows && seqs.length === 0) return;
 
@@ -187,20 +188,20 @@ export class DecisionTabReader {
     const { project, goal, task } = this.ref;
     try {
       const [page, ...loaded] = await this.fetchRound(full, seqs, controller.signal);
-      if (!this.attached) return;
-      if (serial !== this.serial) { this.full = this.full || full; return; }
+      if (serial !== this.serial) return;
+      if (!this.attached || controller.signal.aborted) { this.dirty = true; return; }
       if (page.project !== project) throw new Error(t('다른 Task의 결정입니다.'));
       seqs.forEach((seq, index) => {
         const item = loaded[index];
         items.set(seq, item.project === project && item.goal === goal && item.task === task ? item : null);
       });
+      this.fullSettled = Math.max(this.fullSettled, targetFull);
       this.publish({ rows: page.rows, total: page.total, items, error: '', at: new Date().toISOString() });
     } catch (failure) {
-      if (!this.attached) return;
-      if (serial !== this.serial) { this.full = this.full || full; return; }
-      if (!isCancelled(failure)) {
-        this.publish({ error: failure instanceof Error ? failure.message : String(failure) });
-      }
+      if (serial !== this.serial) return;
+      if (!this.attached || controller.signal.aborted || isCancelled(failure)) { this.dirty = true; return; }
+      this.fullSettled = Math.max(this.fullSettled, targetFull);
+      this.publish({ error: failure instanceof Error ? failure.message : String(failure) });
     } finally {
       if (this.controller === controller) this.controller = null;
     }

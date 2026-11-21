@@ -51,6 +51,7 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
   ]);
   const calls: { method: string; path: string }[] = [];
   let listOverride: ((url: URL) => Promise<Response>) | null = null;
+  let taskDecisionOverride: ((url: URL) => Promise<Response>) | null = null;
 
   const tasks = Object.fromEntries(['A', 'B'].flatMap(project => ['t', 'other'].map(id => [
     `${project}/g/${id}`, makeTaskDetail(project, 'g', id, { title: `${project} Task ${id}` }),
@@ -84,6 +85,16 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
     });
   };
 
+  const replyDecisions = (url: URL, project: string): Promise<Response> | Response => {
+    if (url.pathname === '/api/decisions') {
+      const override = url.searchParams.has('task') ? taskDecisionOverride : listOverride;
+      return override ? override(url) : defaultList(url);
+    }
+    if (taskDecisionOverride) return taskDecisionOverride(url);
+    const seq = url.pathname.slice('/api/decision/'.length);
+    return Response.json(details.get(`${project}/${seq}`) ?? makeDecision(seq, { project }));
+  };
+
   const f = readFixture(async (reqPath, init) => {
     calls.push({ method: init.method ?? 'GET', path: reqPath });
     const url = new URL(reqPath, 'http://fixture');
@@ -94,15 +105,7 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
     if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project, title: 'Goal Room', goal: 'g' }, turns: [], drafts: [] });
     if (url.pathname.startsWith('/api/goal/')) return Response.json(goals[`${project}/${url.pathname.slice('/api/goal/'.length)}`]);
     if (url.pathname.startsWith('/api/task/')) return Response.json(tasks[`${project}/${url.pathname.slice('/api/task/'.length)}`]);
-    if (url.pathname === '/api/decisions') {
-      if (listOverride && !url.searchParams.has('task')) return listOverride(url);
-      return defaultList(url);
-    }
-    if (url.pathname.startsWith('/api/decision/')) {
-      const seq = url.pathname.slice('/api/decision/'.length);
-      const found = details.get(`${project}/${seq}`) ?? makeDecision(seq, { project });
-      return Response.json(found);
-    }
+    if (url.pathname === '/api/decisions' || url.pathname.startsWith('/api/decision/')) return replyDecisions(url, project);
     return Response.json({ error: `unexpected ${reqPath}` }, { status: 404 });
   });
 
@@ -124,6 +127,8 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
     calls,
     user: userEvent.setup(),
     setListOverride: (fn: ((url: URL) => Promise<Response>) | null) => { listOverride = fn; },
+    setTaskDecisionOverride: (fn: ((url: URL) => Promise<Response>) | null) => { taskDecisionOverride = fn; },
+    setDetail: (project: string, item: FixtureDecision) => { details.set(`${project}/${item.seq}`, item); },
     updateA: (fn: (rows: FixtureDecision[]) => FixtureDecision[]) => { allA = fn(allA); },
     listReads: () => calls.filter(call => call.path.startsWith('/api/decisions?') && !new URL(call.path, 'http://fixture').searchParams.has('task')),
   };
@@ -187,12 +192,15 @@ it('combines Goal filter, verdict filter and response-text search, handles empty
   expect(lastQuery.get('verdict')).toBe('ok');
   expect(lastQuery.get('q')).toBe('응답에만 있는 말');
   expect(lastQuery.get('page')).toBe('1');
+  expect(screen.getAllByRole('button', { name: '필터 지우기' })).toHaveLength(1);
 
   await user.click(screen.getByRole('button', { name: /결정 판정 필터$/ }));
   await user.click(screen.getByRole('option', { name: '변경 요청' }));
   await screen.findByText('일치하는 결정이 없습니다.');
-  await user.click(screen.getAllByRole('button', { name: '필터 지우기' })[0]);
+  expect(screen.getAllByRole('button', { name: '필터 지우기' })).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: '필터 지우기' }));
   await waitFor(() => expect(decisionRowIds()).toHaveLength(8));
+  expect(screen.queryByRole('button', { name: '필터 지우기' })).toBeNull();
   expect(search.value).toBe('');
 });
 
@@ -392,5 +400,49 @@ it('restarts cancelled first reads on return, defers while hidden, coalesces in-
   f.updateA(() => []);
   await act(async () => { history.pushState({}, '', '/decisions?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await screen.findByText('결정 기록이 없습니다.');
+  expect(f.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+});
+
+it('re-runs a full decision-tab refresh cancelled by Activity detach on return without a new tables signal', async () => {
+  const f = createDecisionsFixture('/task/g/t?source=A&project=A&from=decisions&decision=51', 5);
+  const detailRegion = screen.getByRole('region', { name: 'Task 상세' });
+  const panel = within(detailRegion).getByRole('tabpanel', { name: '결정' });
+  await within(panel).findByText(/D 전문 51/);
+  expect(within(panel).getByRole('button', { name: /D51/ }).textContent).toContain('선택 51');
+
+  // Start a full refresh (list + open D51) while both are already cached, then leave via Activity hide before it finishes.
+  const heldList = deferred<Response>();
+  const heldDetail = deferred<Response>();
+  let heldCount = 0;
+  f.setTaskDecisionOverride(url => {
+    heldCount++;
+    return url.pathname.startsWith('/api/decision/') ? heldDetail.promise : heldList.promise;
+  });
+  act(() => { f.store.tables({ project: 'A', tables: ['events'] }); });
+  await waitFor(() => expect(heldCount).toBe(2));
+
+  // Navigate to another route so RegisteredScreens hides the workspace Activity and detaches DecisionTabReader.
+  await act(async () => { history.pushState({}, '', '/settings/gestures'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await screen.findByRole('heading', { name: 'Gestures' });
+
+  // Update server data and remove override; return via browser Back with NO new tables signal.
+  const fresh51 = makeDecision(51, { choice: '복귀 후 목록 갱신', reason: '복귀 후 본문 갱신', source_decision: '52', task_chat: '7' });
+  f.updateA(rows => [fresh51, ...rows.filter(row => row.seq !== '51')]);
+  f.setDetail('A', fresh51);
+  f.setTaskDecisionOverride(null);
+
+  await act(async () => { history.back(); });
+  const returnedPanel = within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('tabpanel', { name: '결정' });
+  await waitFor(() => {
+    expect(within(returnedPanel).getByRole('button', { name: /D51/ }).textContent).toContain('복귀 후 목록 갱신');
+  });
+  await within(returnedPanel).findByText(/복귀 후 본문 갱신/);
+  await act(async () => {
+    heldList.resolve(Response.json({ project: 'A', rows: [makeDecision(51, { choice: '취소된 옛 목록' })], total: 1, page: 1, goal_options: ['g'] }));
+    heldDetail.resolve(Response.json(makeDecision(51, { reason: '취소된 옛 본문' })));
+  });
+  expect(within(returnedPanel).getByRole('button', { name: /D51/ }).textContent).toContain('복귀 후 목록 갱신');
+  expect(returnedPanel.textContent).toContain('복귀 후 본문 갱신');
+  expect(returnedPanel.textContent).not.toContain('취소된 옛');
   expect(f.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
 });
