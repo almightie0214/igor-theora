@@ -1,5 +1,5 @@
 // Wire fields consumed from /api/settings and the console provider list.
-export type ProviderID = 'codex' | 'claude' | 'xai' | 'coral' | 'hive' | 'tokenharbor' | 'agy' | 'claudecode';
+export type ProviderID = 'codex' | 'claude' | 'xai' | 'coral' | 'hive' | 'tokenharbor' | 'vertex' | 'agy' | 'claudecode';
 export type ModelChoice = {
   readonly provider: ProviderID;
   readonly model: string;

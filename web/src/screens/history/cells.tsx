@@ -1,9 +1,8 @@
 import { Link, Tooltip, TooltipTrigger } from 'react-aria-components';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
-import { Button, Icon, StatusIndicator } from '../../parts/controls';
+import { Button, Icon, StatusIndicator, TimeTag } from '../../parts/controls';
 import type { WidthColumn } from '../../parts/table/widths';
-import { TimeTag } from '../detail/TimeTag';
 import { goalHref, goalNumber } from './types';
 import type { DonePage, Group, SortField, Task } from './types';
 

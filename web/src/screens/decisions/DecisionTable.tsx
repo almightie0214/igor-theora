@@ -11,7 +11,7 @@ import { useSizing } from '../../parts/table/useSizing';
 import { configurationKey, fitWidths, sumWidths } from '../../parts/table/widths';
 import type { WidthColumn, WidthConfig } from '../../parts/table/widths';
 import '../../parts/table/table.css';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { decisionVerdictLabel, decisionVerdictTone, sortDecisionRows } from './model';
 import type { DecisionRow, DecisionSortField, DecisionSortOrder } from './types';
 

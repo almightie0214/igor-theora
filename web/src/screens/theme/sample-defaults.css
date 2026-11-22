@@ -21,10 +21,9 @@
 --p-log-run-bg:var(--log-cmd);--p-log-run-text:var(--text-sub);--p-log-submit-bg:var(--log-submit);--p-log-submit-text:var(--text-sub);
 --p-diff-del-text:var(--del-text);--p-diff-add-text:var(--add-text);--p-diff-line-bg:var(--bg-sub);
 --p-log-ok-text:var(--add-text);--p-log-error-text:var(--danger-text);--p-run-head-bg:var(--bg-sub);
---p-fast-on-icon:var(--accent);--p-fast-compare-on-icon:var(--accent-text);--p-check-line:var(--line-strong);
---p-check-off-bg:var(--bg);--p-check-bg:var(--accent-fill);--p-check-icon:var(--on-accent);--p-menu-on-icon:var(--accent-text);
+--p-fast-on-icon:var(--accent);--p-fast-compare-on-icon:var(--accent-text);--p-menu-on-icon:var(--accent-text);
 --p-provider-codex-icon:var(--accent);--p-provider-claude-icon:var(--warn);--p-provider-coral-icon:var(--accent);
---p-provider-hive-icon:var(--done);--p-provider-tokenharbor-icon:var(--accent);--p-provider-xai-icon:var(--text);
+--p-provider-hive-icon:var(--done);--p-provider-tokenharbor-icon:var(--accent);--p-provider-vertex-icon:var(--accent);--p-provider-xai-icon:var(--text);
 --p-drag-bg:var(--bg-sub);--p-icon-accent-icon:var(--accent);--p-photo-bg:var(--bg-sub);--p-mode-on-bg:var(--accent-soft);--p-mode-on-line:var(--accent);
 --p-radio-fill:var(--accent);--p-credit-text:var(--accent);--p-judge-link-text:var(--accent);
 --p-graph-goal-bg:var(--bg-sub);--p-graph-goal-line:var(--line);--p-graph-node-text:var(--text);--p-graph-match-bg:var(--accent-soft);

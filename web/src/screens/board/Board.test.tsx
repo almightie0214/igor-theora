@@ -266,3 +266,21 @@ it('keeps registry names authoritative across unrelated SSE rows for project ban
   expect(within(updated).getByRole('link', { name: /New name/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Stale row/ })).toBeNull();
 });
+it('announces the latest Task title when selecting a row updated in place by SSE', async () => {
+  const first = task('first', { seq: 1, title: 'Original title', execution: {} });
+  const second = task('second', { seq: 2, title: 'Second title', execution: {} });
+  const f = fixture([first, second], { path: '/tasks' }), user = userEvent.setup();
+  await screen.findByRole('grid');
+  const before = taskRows();
+  expect(before).toHaveLength(2);
+  act(() => f.store.rows({ source: 'A', tasks: [{ ...first, title: 'Renamed SSE title' }] }));
+  expect(within(before[0]).getByRole('link', { name: 'Renamed SSE title' })).toBeTruthy();
+  expect(taskRows()).toEqual(before);
+
+  await user.click(screen.getByRole('button', { name: 'Task 선택' }));
+  await act(async () => { before[0].focus(); });
+  await user.keyboard(' ');
+  const announcements = () => [...document.querySelectorAll('[aria-live]')].map(node => node.textContent || '').join('\n');
+  await waitFor(() => expect(announcements()).toContain('Renamed SSE title'));
+  expect(announcements()).not.toContain('Original title');
+});

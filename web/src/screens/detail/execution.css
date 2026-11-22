@@ -2,5 +2,3 @@
 .detail-execution .control-button[hidden] { display: none; }
 .detail-execution small { color: var(--text-sub); overflow-wrap: anywhere; }
 .detail-execution .detail-execution-error { color: var(--danger-text); }
-.detail-time.control-button { border: 0; color: var(--muted); background: none; font-size: inherit; }
-.detail-time time { white-space: nowrap; }

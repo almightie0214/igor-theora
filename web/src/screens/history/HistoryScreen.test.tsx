@@ -143,7 +143,7 @@ it('keeps multi-Goal filtering, missing selected values, menu focus and empty-re
   server.data = { ...server.data, goal_options: [{ value: 'A/g', label: 'AL-2 | Alpha Goal', count: 1 }] };
   await user.clear(input); act(() => store.tables({ project: 'B', tables: ['tasks'] }));
   const beta = await screen.findByRole('option', { name: /BE-10/ });
-  await waitFor(() => expect(beta.getAttribute('data-zero')).toBe('true'));
+  await waitFor(() => expect(within(beta).getByText('0')).toBeTruthy());
   expect(beta.getAttribute('aria-selected')).toBe('true'); expect(document.activeElement).toBe(input);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Goal 필터 · 2개 선택' })));
@@ -197,12 +197,12 @@ it('navigates a long Goal filter with Home/End and keeps virtual focus and selec
   const trigger = screen.getByRole('button', { name: 'Goal 필터' }); await user.click(trigger);
   const input = screen.getByRole('combobox', { name: 'Goal 필터 값 찾기' });
   await user.keyboard('{ArrowDown}{End}');
-  const last = screen.getByRole('option', { name: 'Goal 29 30' });
+  const last = screen.getByRole('option', { name: 'Goal 29' });
   await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(last.id));
   await user.keyboard('{Enter}');
   await waitFor(() => expect(server.query().getAll('goal')).toEqual(['A/goal-29']));
   await user.keyboard('{Home}');
-  const first = screen.getByRole('option', { name: 'Goal 0 1' });
+  const first = screen.getByRole('option', { name: 'Goal 0' });
   await waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(first.id));
   await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(trigger));
 });

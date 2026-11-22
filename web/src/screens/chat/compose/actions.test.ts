@@ -15,10 +15,11 @@ async function fixture(transport: (body: Record<string, unknown>) => Promise<Res
   const calls: Record<string, unknown>[] = [], paths: string[] = [];
   const api = new ApiClient(async (path, init) => { const body = JSON.parse(String(init.body)); calls.push(body); paths.push(path); return transport(body); });
   const key = composeKey(env.target, env.chat); await owner.load(key);
-  const actions = new ComposeActions(owner, api, () => true), accepted: number[] = [];
+  const invalidations: string[] = [];
+  const actions = new ComposeActions(owner, api, () => true, project => invalidations.push(project)), accepted: number[] = [];
   const done = async (result: { chat: number }) => { accepted.push(result.chat); };
   const send = () => actions.send(key, () => env, async () => {}, done);
-  return { storage, owner, env, calls, paths, key, actions, accepted, done, send };
+  return { storage, owner, env, calls, paths, key, actions, accepted, done, send, invalidations };
 }
 it.each([
   { turns: [], queuePaused: false, expected: 'send' },
@@ -46,10 +47,11 @@ it('freezes request, model, mode and target across duplicate send, uncertainty a
   const restored = new ComposeOwner(f.storage); await restored.load(f.key);
   const request = restored.get(f.key).draft.requests[0]; expect(request.state).toBe('uncertain');
   const retryApi = new ApiClient(async (path, init) => { f.paths.push(path); f.calls.push(JSON.parse(String(init.body))); return Response.json({ chat: 7, turn: 30 }); });
-  await new ComposeActions(restored, retryApi, () => true).retry(f.key, request, f.done);
+  await new ComposeActions(restored, retryApi, () => true, project => f.invalidations.push(project)).retry(f.key, request, f.done);
   expect(f.calls[1]).toEqual(f.calls[0]); expect(f.paths).toEqual(['/design/send?project=B', '/design/send?project=B']);
   expect(f.calls[1]).toMatchObject({ chat: 7, text: '  original\n', mode: 'send', model: { provider: 'codex', model: 'chosen' }, attachments: [{ name: 'note.md', data: file.data }] });
   expect(restored.get(f.key).draft.text).toBe('new draft'); expect(restored.get(f.key).draft.requests).toHaveLength(0);
+  expect(f.invalidations).toEqual(['B']);
 });
 it.each([400, 409, 404])('restores definite %s rejection without losing input', async status => {
   const f = await fixture(async () => Response.json({ error: 'rejected' }, { status }));
@@ -95,7 +97,7 @@ it('keeps new-key writes durable while an accepted-room handover is saving, with
     }
   }
   const storage = new HeldStorage(), owner = new ComposeOwner(storage);
-  const actions = new ComposeActions(owner, new ApiClient(async () => Response.json({ chat: 10, turn: 1 })), () => true);
+  const actions = new ComposeActions(owner, new ApiClient(async () => Response.json({ chat: 10, turn: 1 })), () => true, () => {});
   const env: SendEnvironment = { target: { kind: 'new', project: 'B' }, turns: [], stopping: false, model: null, dirtyModel: false };
   await owner.load('new'); const slot = owner.slot('new'); owner.change(slot, { text: 'first' });
   const sending = actions.send(slot, () => env, async () => {}, async () => {}, () => { owner.change(slot, { text: 'carried' }); });
@@ -111,7 +113,9 @@ it.each(['newer', 'edit body'])('retries frozen edit version/payload while prese
   const file = await buildDraftFile('a.txt', 'text/plain', new Uint8Array([65]));
   f.owner.change(f.key, { text: 'edit body', files: [file], edit: { id: 8, edit_version: 3 } }); await f.send(); expect(f.owner.get(f.key).draft.editRequest).toBeTruthy();
   f.owner.change(f.key, { text: 'temporary' }); f.owner.change(f.key, { text }); f.env.pendingChoice = 9; await f.send(); expect(f.calls).toHaveLength(1);
+  expect(f.invalidations).toEqual([]);
   f.env.pendingChoice = undefined; await f.send(); expect(f.calls[1]).toEqual(f.calls[0]);
+  expect(f.invalidations).toEqual(['B']);
   expect(f.calls[1]).toMatchObject({ turn: 8, edit_version: 3, text: 'edit body' }); expect(f.calls[1]).not.toHaveProperty('mode');
   expect(f.paths[1]).toBe('/design/queue/edit?project=B'); expect(f.owner.get(f.key).draft.text).toBe(text);
   expect(f.owner.get(f.key).draft.files).toHaveLength(0); expect(f.owner.get(f.key).draft.edit).toBeUndefined();

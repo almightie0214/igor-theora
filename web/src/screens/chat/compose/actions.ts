@@ -31,7 +31,8 @@ function createPayload(draft: Draft, env: SendEnvironment): Payload {
 }
 export type AcceptedCallback = (reply: SendResult, request: LocalRequest) => Promise<void>;
 export class ComposeActions {
-  constructor(readonly owner: ComposeOwner, private api: ApiClient, private isCurrent: (request?: LocalRequest) => boolean) {}
+  constructor(readonly owner: ComposeOwner, private api: ApiClient, private isCurrent: (request?: LocalRequest) => boolean,
+    private invalidate: (project: string) => void) {}
   async send(target: ComposeTarget, current: () => SendEnvironment, wait: () => Promise<unknown>, accepted: AcceptedCallback, transferred: () => void = () => {}, restored: () => void = () => {}) {
     const entry = this.owner.get(target);
     if (!entry.ready || entry.busy || entry.composing || this.blocked(target, current())) return;
@@ -89,6 +90,7 @@ export class ComposeActions {
       if (state === 'rejected' && await this.owner.restore(target, request, () => this.isCurrent(request))) restored();
       return;
     }
+    this.invalidate(request.target.project);
     const input = (reply as SendResult & { input?: Turn }).input;
     this.owner.patch(target, { accepted: input ?? { id: reply.turn, text: request.payload.text, delivery: request.payload.mode === 'queue' ? 'queued' : 'ready' } });
     const roomKey = composeKey(request.target, reply.chat), destination = request.chat ? target : roomKey;
@@ -108,6 +110,7 @@ export class ComposeActions {
     try {
       const { mode: _mode, ...payload } = request.payload; void _mode;
       const reply = await this.api.post<{ input?: Turn; turn: number }>('/design/queue/edit', { ...payload, chat: env.chat, turn: request.target.id, edit_version: request.target.edit_version }, { project: env.target.project });
+      this.invalidate(env.target.project);
       const entry = this.owner.get(target), same = entry.draft.generation === request.generation && !entry.composing;
       const sent = new Set(request.files.map(file => file.id));
       this.owner.change(target, { edit: undefined, editRequest: undefined, files: entry.draft.files.filter(file => !sent.has(file.id)), ...(same ? { text: '' } : {}) });

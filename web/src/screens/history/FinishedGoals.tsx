@@ -6,7 +6,7 @@ import { t } from '../../app/language';
 import { useApi, useDataSelector, useFinishedHeads, usePanelRevision } from '../../data';
 import type { Row } from '../../data/types';
 import { Button, Icon, StatusIndicator } from '../../parts/controls';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { taskStatus } from '../../parts/controls/Status';
 import { goalHref, goalNumber } from './types';
 import type { Project, Task } from './types';

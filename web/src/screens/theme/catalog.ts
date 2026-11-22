@@ -58,7 +58,7 @@ export function catalog() {
     ['link', t('링크'), 'text'], ['until', t('기간 버튼 글자'), 'text'], ['until-on', t('켜진 기간 버튼'), 'bg line'],
     ['check', t('체크박스'), 'bg icon line'], ['check-off', t('빈 체크박스'), 'bg'],
     ['input', t('입력칸'), 'bg line'], ['input-focus', t('포커스된 입력칸'), 'line'], ['input-error', t('입력 오류 테두리'), 'line'],
-    ...['codex', 'claude', 'coral', 'hive', 'xai', 'tokenharbor'].map(p => ['provider-' + p, t('{0} 제공자 아이콘', p), 'icon']),
+    ...['codex', 'claude', 'coral', 'hive', 'xai', 'tokenharbor', 'vertex'].map(p => ['provider-' + p, t('{0} 제공자 아이콘', p), 'icon']),
     ['diff-add', t('추가 변경량'), 'text'], ['diff-del', t('삭제 변경량'), 'text'], ['diff-line', t('변경량 행 바탕'), 'bg'],
     ['popover', t('팝오버 메뉴'), 'bg text line'], ['menu-hover', t('메뉴 항목 hover'), 'bg'], ['menu-head', t('메뉴 묶음 머리'), 'bg'],
     ['menu-on', t('고른 메뉴 항목'), 'text icon'], ['chat-model-on', t('모델') + ' · ' + t('선택됨'), 'bg'],

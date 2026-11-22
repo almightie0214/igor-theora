@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Checkbox } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Icon, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Checkbox, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { useRead } from '../workspace/useRead';
 import { candidateLabel, taskKey } from './types';
@@ -31,7 +30,7 @@ function CandidateResults({ project, search, selected, onChange, onTools }: {
   return <div className="compare-candidates">
     {rows.map(row => { const key = taskKey(row); return <Checkbox className="compare-check" key={key} isSelected={selected.includes(key)}
       onChange={checked => onChange(checked ? [...selected, key] : selected.filter(id => id !== key))}>
-      <span className="surface-check"><Icon name="check" /></span><span>{candidateLabel(row)} · touches {row.touches}</span>
+      <span>{candidateLabel(row)} · touches {row.touches}</span>
     </Checkbox>; })}
     {!rows.length && !first.error && <p role="status">{first.phase === 'ready' ? t('비교 가능한 완료 Task가 없습니다') : t('불러오는 중…')}</p>}
     {Object.entries(reads).filter(([, read]) => read.error).map(([page, read]) => <Callout key={page} kind="error">

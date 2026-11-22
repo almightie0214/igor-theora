@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Checkbox, Dialog, DialogTrigger } from 'react-aria-components';
+import { Dialog, DialogTrigger } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Icon, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Checkbox, SmallLabelButton, TextInput } from '../../parts/controls';
 import { SelectionList, SurfacePopover } from '../../parts/surfaces';
 import type { UsageAnalysisData, UsageProviderInfo } from './charts';
 import { usageChoice, usageDimensions } from './charts/format';
@@ -57,7 +57,7 @@ function Facet({ field, query, data, providers, fresh, move }: {
       {[...choices].map(([value, count]) => <Checkbox key={value} className="usage-checkbox" isSelected={selected.includes(value)} onChange={checked => {
         const values = new Set(selected); if (checked) values.add(value); else values.delete(value);
         move(setValues(query, field, [...values]));
-      }}><span className="usage-checkbox-mark" aria-hidden="true"><Icon name="check" /></span>{data ? usageChoice(data, field, value === 'null' ? null : value, providers) : value} ({count})</Checkbox>)}
+      }}>{data ? usageChoice(data, field, value === 'null' ? null : value, providers) : value} ({count})</Checkbox>)}
       <SmallLabelButton onPress={() => move(setValues(query, field, []))}>{t('지우기')}</SmallLabelButton>
     </Dialog></SurfacePopover></DialogTrigger>;
 }

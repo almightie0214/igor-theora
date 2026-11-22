@@ -8,12 +8,7 @@
 .usage-controls-row summary { cursor: pointer; min-height: 28px; }
 .usage-controls-row .control-field { min-width: 25ch; }
 .usage-facet { display: flex; flex-direction: column; gap: var(--sp-1); }
-.usage-checkbox { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); min-height: 28px; cursor: pointer; }
-.usage-checkbox[data-focus-visible] { outline: 2px solid var(--accent-ring); }
-.usage-checkbox-mark { width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); flex: none; }
-.usage-checkbox-mark svg { visibility: hidden; color: var(--on-accent); }
-.usage-checkbox[data-selected] .usage-checkbox-mark { background: var(--accent-fill); border-color: var(--accent-fill); }
-.usage-checkbox[data-selected] .usage-checkbox-mark svg { visibility: visible; }
+.usage-checkbox { display: flex; padding: var(--sp-1) var(--sp-2); }
 .usage-panel-trigger { width: 100%; justify-content: start; }
 .usage-panel-trigger .control-button-content { min-width: 0; }
 .usage-panel-trigger span span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

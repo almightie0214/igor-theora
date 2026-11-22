@@ -4,7 +4,7 @@ import { useDataSelector } from '../../data';
 import { Button, IconButton, StatusIndicator } from '../../parts/controls';
 import { TaskExecutionControls } from './ExecutionControls';
 import { goalLabel, processText, taskLabel, taskStatus } from './labels';
-import { TimeTag } from './TimeTag';
+import { TimeTag } from '../../parts/controls';
 import type { OverviewTask } from './OverviewTab';
 import type { DetailTaskRef } from './tabs';
 

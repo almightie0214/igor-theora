@@ -1,18 +1,32 @@
 import { Cell, Row } from 'react-aria-components';
-import type { TableRenderProps } from 'react-aria-components';
+import type { Key, TableRenderProps } from 'react-aria-components';
 import { mergeRefs } from 'react-aria';
 import { useContext, useLayoutEffect, useRef } from 'react';
 import type { ComponentPropsWithRef, KeyboardEvent } from 'react';
 import { Button, Icon } from '../controls';
 import { isGroup, TablePublicationContext } from './types';
-import type { TableColumn, TableItem, TableGroup } from './types';
+import type { RowTextSource, TableColumn, TableItem, TableGroup } from './types';
 
 /** This is Aria's rendered table, not the parent that supplies its collection.
  * Descendant refs are attached before this effect, including on Activity reveal. */
-export function PublishedTable<T>({ collection, rows, columnCount, ...dom }: ComponentPropsWithRef<'table'> & {
-  collection: TableRenderProps['state']['collection']; rows: readonly TableItem<T>[]; columnCount: number;
+export function PublishedTable<T>({ collection, rows, columnCount, rowText, ...dom }: ComponentPropsWithRef<'table'> & {
+  collection: TableRenderProps['state']['collection']; rows: readonly TableItem<T>[]; columnCount: number; rowText?: RowTextSource;
 }) {
   const ref = useRef<HTMLTableElement>(null), publish = useContext(TablePublicationContext);
+  useLayoutEffect(() => {
+    if (!rowText) return;
+    // Cell subscriptions do not rebuild the collection. Keep Aria's writable Node text projection
+    // in the same publication so typeahead and selection announcements read the displayed row.
+    const apply = (key: Key, textValue: string) => {
+      const item = collection.getItem(key);
+      if (item) item.textValue = textValue;
+    };
+    for (const row of collection.rows) {
+      const text = rowText.read(row.key);
+      if (text !== undefined) apply(row.key, text);
+    }
+    return rowText.subscribe(apply);
+  }, [collection, rowText]);
   useLayoutEffect(() => {
     const table = ref.current, scroll = table?.closest<HTMLElement>('.table-scroll');
     if (!table || !scroll || !publish) return;

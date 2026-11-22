@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Checkbox } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Icon, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Checkbox, Icon, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { DataTable } from '../../parts/table';
 import type { TableColumn, TableGroup } from '../../parts/table';
 import { Section, SaveState } from '../settings/fields';
@@ -53,7 +52,7 @@ export function Models() {
   const shown = settings.models_shown ?? [], roles = settings.roles ?? {};
   const columns: TableColumn<ModelRow>[] = [
     { id: 'shown', label: t('사용'), minWidth: 60, render: row => <Checkbox aria-label={row.key} className="model-checkbox" isSelected={row.checked} isDisabled={!!row.used}
-      onChange={on => save(on ? [...shown, row.key] : shown.filter(key => key !== row.key))}><span className="model-checkbox-mark"><Icon name="check" /></span></Checkbox> },
+      onChange={on => save(on ? [...shown, row.key] : shown.filter(key => key !== row.key))} /> },
     { id: 'model', label: t('모델'), minWidth: 180, rowHeader: true, sortValue: row => row.item.id, render: row => <div className="model-name"><Read text={row.item.id} />
       {newKeys.has(row.key) && <small>{t('새 모델')}</small>}{row.used && <small>{t('사용 중')}</small>}</div> },
     { id: 'window', label: t('창'), minWidth: 140, sortValue: row => ability(live, settings.models ?? {}, row.key).context_tokens, render: row => <WindowCell row={row} part="window" expanded={open} /> },

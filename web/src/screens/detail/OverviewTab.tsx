@@ -7,7 +7,7 @@ import type { MarkdownContext } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { dateAt, processText, roleName, stageName, statusName, taskLabel, taskStatus } from './labels';
-import { TimeTag } from './TimeTag';
+import { TimeTag } from '../../parts/controls';
 import type { Task, TaskTarget } from './types';
 import type { TaskDetail } from './useTaskDetail';
 import './content.css';

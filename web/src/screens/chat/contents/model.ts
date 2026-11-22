@@ -3,6 +3,7 @@ import type { ApiClient } from '../../../data';
 import { useToasts } from '../../../parts/surfaces';
 import type { ToastStore } from '../../../parts/surfaces';
 import { formatTurnTokens } from '../turns/format';
+import { goalLabel } from '../../detail/labels';
 import type {
   ChatActionKind, ChatChangeResult, ChatWarning, ContentsChat, ContentsDraft, DraftBody,
 } from './types';
@@ -45,9 +46,13 @@ export function formatDraftJson(body?: DraftBody): string {
   return body ? JSON.stringify(body, null, 2) : '';
 }
 
-export function chatDisplayTitle(chat?: Pick<ContentsChat, 'title' | 'goal_seq' | 'goal_title'>): string {
+export function chatDisplayTitle(chat: Pick<ContentsChat, 'title' | 'project' | 'goal' | 'goal_seq' | 'goal_title'> | undefined, prefix = 'G'): string {
+  if (chat?.goal && chat.goal_seq) {
+    const number = goalLabel({ project: chat.project, id: chat.goal, seq: chat.goal_seq, title: chat.goal_title ?? '' }, false, prefix);
+    return [number, chat.goal_title].filter(Boolean).join(' · ');
+  }
   if (chat?.title) return chat.title;
-  if (chat?.goal_seq && chat.goal_title) return `G-${chat.goal_seq} · ${chat.goal_title}`;
+  if (chat?.goal_seq && chat.goal_title) return `${prefix}-${chat.goal_seq} · ${chat.goal_title}`;
   return t('Goal 대화');
 }
 

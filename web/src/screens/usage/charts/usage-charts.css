@@ -22,8 +22,7 @@
 .usage-read summary { cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .usage-read > div { font-size: var(--fs-sm); font-weight: 400; white-space: normal; overflow-wrap: anywhere; margin-block: var(--sp-2); color: var(--text-sub); }
 .usage-read small { font-weight: 400; color: var(--text-sub); }
-.usage-time.control-button { border: 0; padding: 0; height: auto; min-height: 24px; color: inherit; font-size: inherit; }
-.usage-time[aria-expanded=true] .control-button-content { white-space: normal; }
+.usage-analysis .control-time.control-button { color: inherit; }
 .usage-read-expand.control-button { border: 0; padding: 0; min-height: 24px; height: auto; max-width: 100%; justify-content: flex-start; text-align: start; color: inherit; }
 .usage-read-expand .control-button-content { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-read-expand[aria-expanded=true] .control-button-content { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
@@ -75,5 +74,5 @@
 }
 @media (hover: none), (pointer: coarse) {
   .usage-read summary, .usage-chart-reads summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; gap: var(--sp-1); }
-  .usage-read-expand.control-button, .usage-time.control-button, .usage-chart-pick.control-button, .usage-chart-tools button { min-width: 44px; min-height: 44px; }
+  .usage-read-expand.control-button, .usage-chart-pick.control-button, .usage-chart-tools button { min-width: 44px; min-height: 44px; }
 }

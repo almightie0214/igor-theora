@@ -12,13 +12,17 @@ import './selection.css';
 export const selectable = (task: BoardRow) => !taskEnded(task) && !task.closed && !task.goal.startsWith('theora-');
 export const selectionKey = (task: BoardRow) => encodeURIComponent(taskKey(task));
 
-export function useBoardSelection(items: readonly TableItem<BoardRow>[], collapsed?: ReadonlySet<Key>) {
+export function useBoardSelection<T = BoardRow>(
+  items: readonly TableItem<T>[],
+  collapsed?: ReadonlySet<Key>,
+  resolve: (value: T) => BoardRow | undefined = value => value as unknown as BoardRow,
+) {
   const [active, setActive] = useState(false), [keys, setKeys] = useState<Set<Key>>(() => new Set());
   const revision = useProjectSelectionRevision(), [consumed, setConsumed] = useState(revision);
   if (consumed !== revision) { setConsumed(revision); setKeys(new Set()); setActive(false); }
   const rows = items
     .flatMap(item => item.type === 'group' ? (collapsed?.has(item.id) ? [] : item.rows) : [item])
-    .map(row => row.value)
+    .flatMap(row => { const resolved = resolve(row.value); return resolved ? [resolved] : []; })
     .filter(selectable);
   const chosen = rows.filter(task => keys.has(selectionKey(task)));
   const nextKeys = new Set(chosen.map(selectionKey));

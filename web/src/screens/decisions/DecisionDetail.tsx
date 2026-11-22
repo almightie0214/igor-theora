@@ -3,7 +3,7 @@ import { t } from '../../app/language';
 import { StatusIndicator } from '../../parts/controls';
 import { SourceBox } from '../../parts/surfaces';
 import { processText } from '../../shell/names';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import {
   decisionChatHref, decisionLinkHref, decisionRunHref, decisionVerdictLabel,
   decisionVerdictTone, isChatLinkedInHistory, isPositiveSeq,

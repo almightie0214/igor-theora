@@ -40,6 +40,37 @@
 .surface-select > label { font-size: var(--fs-sm); color: var(--text-sub); }
 .surface-select > button { justify-content: space-between; border-color: var(--line-strong); }
 .surface-popover-dialog { padding: var(--sp-2); outline: none; }
+.surface-filter { display: inline-flex; align-items: center; flex: none; }
+.surface-filter-trigger[aria-pressed=true] { color: var(--accent); }
+.surface-filter-popover {
+  box-sizing: border-box; display: flex; flex-direction: column; padding: var(--sp-1);
+  border-radius: var(--r-lg); background: var(--p-popover-bg); color: var(--p-popover-text); box-shadow: var(--shadow-pop);
+  max-width: calc(var(--view-width, 100vw) - var(--safe-left, 0px) - var(--safe-right, 0px) - var(--sp-4));
+  max-height: min(360px, var(--available-height, 360px), calc(var(--view-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - var(--sp-4)));
+  overflow: hidden;
+}
+.surface-filter-dialog { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; width: 280px; max-width: 100%; max-height: min(352px, calc(100dvh - var(--sp-6))); outline: none; }
+.surface-filter-search { flex: none; padding: var(--sp-1); }
+.surface-filter-input {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 28px; padding: 0 var(--sp-2);
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-md);
+}
+.surface-filter-options { min-height: 0; overflow: auto; flex: 1; padding: var(--sp-1); font-size: var(--fs-md); }
+.surface-filter-option { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-2); border-radius: var(--r-md); cursor: default; outline: none; }
+.surface-filter-option[data-hovered], .surface-filter-option[data-focused] { background: var(--p-menu-hover-bg); }
+.surface-filter-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.surface-filter-option small { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.surface-filter-option[data-empty] { color: var(--muted); }
+.surface-filter-option:is([data-hovered], [data-focused]) small,
+.surface-filter-option[data-empty]:is([data-hovered], [data-focused]) { color: var(--text-sub); }
+.surface-filter-check {
+  box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: none;
+  width: 16px; height: 16px; border: 1px solid var(--p-check-line); border-radius: var(--r-sm); background: var(--p-check-off-bg);
+}
+.surface-filter-option[aria-selected=true] .surface-filter-check { background: var(--p-check-bg); border-color: var(--p-check-bg); color: var(--p-check-icon); }
+.surface-filter-actions { flex: none; border-top: 1px solid var(--line); padding: var(--sp-1); }
+.surface-filter-empty { display: block; padding: var(--sp-2); color: var(--muted); }
+.surface-filter-input:focus-visible, .surface-filter-option[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .surface-modal-overlay {
   position: fixed; z-index: 100; box-sizing: border-box;
   top: var(--view-top, 0px); left: var(--view-left, 0px);
@@ -114,7 +145,7 @@
 .surface-markdown-resizer[data-focused]::after, .surface-markdown-resizer[data-hovered]::after, .surface-markdown-resizer[data-resizing]::after { background: var(--accent); }
 .surface-markdown-table :is(th,td)[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
 @media (width < 689px) {
-  .surface-label { white-space: normal; overflow-wrap: anywhere; }
+  .surface-label, .surface-filter-label { white-space: normal; overflow-wrap: anywhere; }
   .surface-dialog > h2 { white-space: nowrap; overflow-x: auto; }
   .surface-toast-title.control-button { min-height: 44px; }
   .surface-toast:not([data-expanded=true]) .surface-toast-title .control-button-content { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -123,7 +154,8 @@
   .surface-toast > .control-icon-button { min-width: 44px; width: 44px; min-height: 44px; }
 }
 @media (hover: none), (pointer: coarse) {
-  .surface-item { min-height: 44px; }
+  .surface-item, .surface-filter-option, .surface-filter-input, .surface-filter-actions button { min-height: 44px; }
+  .surface-filter-input { font-size: max(16px, var(--fs-md)); }
   .surface-source-box pre { margin-right: 48px; }
   .surface-toasts { position: static; translate: none; width: auto; max-width: none; max-height: calc(var(--view-height, 100dvh) / 4); padding: 0 var(--sp-2); }
   .surface-toast-root, .surface-toast-destination { flex: none; }

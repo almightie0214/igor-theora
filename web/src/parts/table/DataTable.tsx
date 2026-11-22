@@ -19,7 +19,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
 }
 function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, label,
   selectionMode = 'none', selectionBehavior, selectedKeys, defaultSelectedKeys, onSelectionChange, onRowAction,
-  defaultSortDescriptor, emptyState, collapsedKeys, onCollapsedChange }: DataTableProps<T>) {
+  defaultSortDescriptor, emptyState, collapsedKeys, onCollapsedChange, rowText }: DataTableProps<T>) {
   const config = useMemo(() => ({ columns, widthKey, room, saved, memory }), [columns, widthKey, room, saved, memory]);
   const { preferences, widths, order } = useTablePreferences(config);
   const [localCollapsed, setCollapsed] = useState<ReadonlySet<Key>>(() => new Set());
@@ -51,7 +51,7 @@ function ConfiguredTable<T>({ columns, widthKey, room, saved, memory, items, lab
     }}>
     <ResizableTableContainer className="table-container" onResize={resize.change} onResizeEnd={resize.commit}>
       <Table aria-label={label} className="data-table" style={{ width: sumWidths(resize.values) }}
-        render={(dom, { state }) => <PublishedTable {...dom as ComponentPropsWithRef<'table'>} collection={state.collection} rows={rows} columnCount={columns.length} />}
+        render={(dom, { state }) => <PublishedTable {...dom as ComponentPropsWithRef<'table'>} collection={state.collection} rows={rows} columnCount={columns.length} rowText={rowText} />}
         selectionMode={selectionMode} selectionBehavior={selectionBehavior} selectedKeys={selectedKeys} defaultSelectedKeys={defaultSelectedKeys}
         onSelectionChange={onSelectionChange} onRowAction={action}
         sortDescriptor={order ?? defaultSortDescriptor} onSortChange={descriptor => sort(String(descriptor.column))}>

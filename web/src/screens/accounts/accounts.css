@@ -5,6 +5,7 @@
   --p-accounts-dot-coral: var(--running);
   --p-accounts-dot-hive: var(--blocked);
   --p-accounts-dot-tokenharbor: var(--pending);
+  --p-accounts-dot-vertex: var(--accent);
 }
 .accounts-section { min-width: 0; }
 .accounts-identity { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
@@ -35,6 +36,7 @@
 .accounts-dot[data-provider=coral] { background: var(--p-accounts-dot-coral); }
 .accounts-dot[data-provider=hive] { background: var(--p-accounts-dot-hive); }
 .accounts-dot[data-provider=tokenharbor] { background: var(--p-accounts-dot-tokenharbor); }
+.accounts-dot[data-provider=vertex] { background: var(--p-accounts-dot-vertex); }
 .accounts-cli { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text-sub); font-size: var(--fs-sm); white-space: nowrap; }
 .accounts-cli-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .accounts-cli-login { margin-block: var(--sp-2); }

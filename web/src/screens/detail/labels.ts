@@ -1,6 +1,8 @@
 import { t } from '../../app/language';
+import { dateAt, relativeTime } from '../../parts/controls';
 import type { ExecutionAction, ExecutionDecoration, ExecutionTarget, Goal, GroupResult, GroupStatus, Task, TaskAction } from './types';
 export { taskStatus } from '../../parts/controls/Status';
+export { dateAt, stamp } from '../../parts/controls';
 export { executionName, processText, roleName, stageName, statusName } from '../../shell/names';
 
 export const taskEnded = (task: Pick<Task, 'status' | 'blocked_reason'>) =>
@@ -53,35 +55,9 @@ export function groupOutcomeText(action: 'start' | 'stop', outcome: GroupResult,
   return { text: parts.join(' · ') + (fail ? ` · ${projectName(fail.project)} ${fail.target}: ${fail.reason}` : ''), bad: !!fail };
 }
 
-export function dateAt(at?: string) {
-  if (!at || at.startsWith('0001')) return null;
-  const date = new Date(at);
-  return Number.isFinite(date.getTime()) ? date : null;
-}
 const pad = (value: number) => String(value).padStart(2, '0');
 export function clock(at?: string) {
   const date = dateAt(at);
   return date ? `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` : '—';
 }
-export function stamp(at?: string) {
-  const date = dateAt(at);
-  if (!date) return '—';
-  const kst = new Date(date.getTime() + 9 * 3600000);
-  return `${String(kst.getUTCFullYear()).padStart(4, '0')}-${pad(kst.getUTCMonth() + 1)}-${pad(kst.getUTCDate())} ${pad(kst.getUTCHours())}:${pad(kst.getUTCMinutes())} KST`;
-}
-export function relative(at: string, now: number) {
-  const date = dateAt(at);
-  if (!date) return t('관측 없음');
-  const seconds = Math.floor((now - date.getTime()) / 1000), ahead = seconds < 0, abs = Math.abs(seconds);
-  if (abs < 60) return ahead ? t('1분 이내 후') : t('방금');
-  if (abs < 3600) return ahead ? t('{0}분 후', Math.floor(abs / 60)) : t('{0}분 전', Math.floor(abs / 60));
-  if (abs < 86400) return relativeHours(abs, ahead);
-  const days = Math.floor(abs / 86400), hours = Math.floor(abs % 86400 / 3600);
-  if (hours) return ahead ? t('{0}일 {1}시간 후', days, hours) : t('{0}일 {1}시간 전', days, hours);
-  return ahead ? t('{0}일 후', days) : t('{0}일 전', days);
-}
-function relativeHours(seconds: number, ahead: boolean) {
-  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60);
-  if (minutes) return ahead ? t('{0}시간 {1}분 후', hours, minutes) : t('{0}시간 {1}분 전', hours, minutes);
-  return ahead ? t('{0}시간 후', hours) : t('{0}시간 전', hours);
-}
+export const relative = (at: string, now: number) => relativeTime(at, now);

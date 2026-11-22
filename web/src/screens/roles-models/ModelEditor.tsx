@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFocusManager } from 'react-aria';
-import { Checkbox, Dialog, DialogTrigger, Input, Label, TextField } from 'react-aria-components';
+import { Dialog, DialogTrigger, Input, Label, TextField } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Icon, IconButton, SmallLabelButton } from '../../parts/controls';
+import { Checkbox, IconButton, SmallLabelButton } from '../../parts/controls';
 import { SurfacePopover } from '../../parts/surfaces';
 import { useSettings } from '../settings/contract';
 import { message } from '../settings/SettingsController';
@@ -67,7 +67,7 @@ function EditFields({ modelKey }: { modelKey: string }) {
     </TextField>}
     {value.effortPart && <fieldset className="model-efforts"><legend>{t('지원 강도')}</legend>{effortOrder.map(level => <Checkbox key={level} className="model-checkbox" isDisabled={!!busy}
       isSelected={!!value.reasoning_efforts?.includes(level)} onChange={on => update({ reasoning_efforts: effortOrder.filter(item => item === level ? on : value.reasoning_efforts?.includes(item)) })}>
-      <span className="model-checkbox-mark"><Icon name="check" /></span>{level}</Checkbox>)}</fieldset>}
+      {level}</Checkbox>)}</fieldset>}
     {errors.map(error => <p key={error} role="alert" className="settings-error">{t('측정 실패 ({0})', error)}</p>)}
     <div className="models-tools">{!providers.find(provider => provider.id === target.provider)?.cli && <>
       {value.windowPart && <SmallLabelButton isBusy={busy === 'window'} isDisabled={!!busy} onPress={() => { void measure('window'); }}>{busy === 'window' ? t('측정 중…') : t('창 측정')}</SmallLabelButton>}

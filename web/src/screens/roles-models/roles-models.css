@@ -1,4 +1,3 @@
-:root, [data-theme] { --p-model-check-fill: var(--accent-fill); --p-model-check-text: var(--on-accent); --p-model-check-line: var(--line-strong); }
 .roles-models { min-width: 0; }
 .roles-table-section { border-top: 1px solid var(--line); padding-top: var(--sp-6); }
 .roles-models .table-scroll { max-height: 60dvh; }
@@ -30,13 +29,7 @@
 .role-effort .control-slider { margin-block: 0; }
 .model-name > small { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
 .model-capability .model-configured { white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
-.model-checkbox { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 28px; color: var(--text); }
-.model-checkbox-mark { display: inline-flex; width: 16px; height: 16px; border: 1px solid var(--p-model-check-line); border-radius: var(--r-sm); }
-.model-checkbox-mark svg { visibility: hidden; }
-.model-checkbox[data-selected] .model-checkbox-mark { background: var(--p-model-check-fill); color: var(--p-model-check-text); border-color: var(--p-model-check-fill); }
-.model-checkbox[data-selected] svg { visibility: visible; }
-.model-checkbox[data-disabled] { opacity: .5; }
-.model-checkbox[data-focus-visible] { outline: 2px solid var(--accent-ring); }
+.model-checkbox { gap: var(--sp-1); }
 .model-edit-fields { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 240px; }
 .model-efforts { display: flex; flex-wrap: wrap; gap: var(--sp-2); border: 0; padding: 0; margin: 0; }
 .model-edit-fields .models-tools { flex-wrap: wrap; }

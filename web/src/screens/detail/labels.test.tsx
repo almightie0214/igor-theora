@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
-import { TimeTag } from './TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { actionLabel, bulkSentence, clock, dateAt, goalLabel, groupOutcomeText, groupSentence, relative, stamp, taskEnded, taskLabel } from './labels';
 
 const language = { langCode, languages, t };

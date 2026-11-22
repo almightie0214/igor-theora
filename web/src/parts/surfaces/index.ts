@@ -1,5 +1,7 @@
 export { Menu, Popover, SurfacePopover, SelectionList } from './Menu';
 export type { MenuOption } from './Menu';
+export { FilterPopover } from './FilterPopover';
+export type { FilterOption, FilterPopoverProps } from './FilterPopover';
 export { Dialog, ModalDialog, ConfirmDialog } from './Dialog';
 export type { ModalDialogProps } from './Dialog';
 export { ToastProvider, ToastDestination, useToasts } from './Toast';

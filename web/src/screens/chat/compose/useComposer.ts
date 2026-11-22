@@ -48,7 +48,8 @@ export function useComposer() {
   const visit = useSyncExternalStore(visits.subscribe, visits.get, visits.get);
   const isCurrent = visit.isCurrent, inputRef = useRef<HTMLTextAreaElement>(null);
   const focus = () => { if (isCurrent()) inputRef.current?.focus({ preventScroll: true }); };
-  const actions = useMemo(() => new ComposeActions(owner, api, isCurrent), [owner, api, isCurrent]);
+  const actions = useMemo(() => new ComposeActions(owner, api, isCurrent,
+    project => store.tables({ project, tables: ['design_chats', 'design_turns'] })), [owner, api, isCurrent, store]);
   const read = () => owner.get(key), entry = useSyncExternalStore(owner.subscribe, read, read);
   useLayoutEffect(() => {
     const node = inputRef.current;
@@ -76,7 +77,6 @@ export function useComposer() {
   }, [owner, key, requestIDs, entry.ready]);
   const refresh = () => { store.tables({ project: target.project, tables: ['design_chats', 'design_turns'] }); };
   const accepted = async (reply: SendResult, request: LocalRequest) => {
-    refresh();
     if (isCurrent(request)) navigate(href({ kind: 'chat', project: request.target.project, chat: reply.chat }, address.project));
   };
   const current = () => isCurrent() ? latest.current : environment;

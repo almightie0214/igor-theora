@@ -1,6 +1,6 @@
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { relative } from '../detail/labels';
 import { useHistoryClock } from '../history/query';
 

@@ -5,7 +5,7 @@ import {
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
 import { useAddress, useNavigate } from '../../../app/navigation';
-import { useApi } from '../../../data';
+import { useApi, useSource } from '../../../data';
 import { Icon, IconButton, SmallLabelButton } from '../../../parts/controls';
 import { Callout, SurfacePopover } from '../../../parts/surfaces';
 import { useMedia } from '../../../shell/environment';
@@ -249,7 +249,8 @@ function HeadingMeta({ chat, goals, project, listProject, phone, narrow, usageOp
 export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText }: ChatHeadingProps) {
   const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
   const ctrl = useChatHeadingController({ chat, project, active });
-  const title = chatDisplayTitle(chat);
+  const prefix = useSource(project)?.project?.prefix;
+  const title = chatDisplayTitle(chat, typeof prefix === 'string' && prefix ? prefix : 'G');
   const hasChat = Boolean(chat && chat.id > 0);
   const goals = registeredDraftGoals(drafts);
   const draftsActive = activeDrafts(drafts);

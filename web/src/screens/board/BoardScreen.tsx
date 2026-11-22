@@ -73,8 +73,9 @@ function useBoardData(address: ScreenProps['address']) {
   const matches = useBoardValue(useDataSelector(useCallback(state =>
     boardData(state, projects, address.project, address.search, search.result).rows, [projects, address.project, address.search, search.result])));
   const tasks = useBoardValue(useMemo(() => {
-    const rows = boardRows(matches, projects);
-    return rows.map(task => ({ ...task, hint: taskHint(task, allTasks, projects) })).filter(task => !taskEnded(task) && !task.closed)
+    const byKey = new Map(allTasks.map(task => [taskKey(task), task]));
+    return matches.map(task => byKey.get(taskKey(task)) ?? { ...boardRows([task], projects)[0], hint: taskHint(task, allTasks, projects) })
+      .filter(task => !taskEnded(task) && !task.closed)
       .sort((a, b) => a.goalLabel.localeCompare(b.goalLabel, 'en', { numeric: true }) || (a.seq ?? 0) - (b.seq ?? 0));
   }, [matches, projects, allTasks]));
   return { projects, search, allTasks, tasks, observation, registryError: header.error };
@@ -95,12 +96,12 @@ function useBoardNavigation(address: ScreenProps['address'], projects: readonly 
   const navigate = useNavigate();
   const selected = address.taskId ? taskKey({ project: address.source || address.project || projects[0]?.id || '', goal: address.goal, id: address.taskId }) : '';
   const listHref = boardHref(address, address.boardView ?? 'status'), hasDetail = Boolean(address.taskId);
-  const close = () => navigate(listHref, { replace: true });
+  const close = useCallback(() => navigate(listHref, { replace: true }), [navigate, listHref]);
   const open = useCallback((task: BoardTask) => {
     rememberTaskOpener(content.current, taskKey(task));
     navigate(boardTaskHref(task, listHref), { replace: hasDetail });
   }, [listHref, hasDetail, navigate, content]);
-  const toggle = (task: BoardTask) => { if (taskKey(task) === selected) close(); else open(task); };
+  const toggle = useCallback((task: BoardTask) => { if (taskKey(task) === selected) close(); else open(task); }, [selected, close, open]);
   return { selected, close, open, toggle };
 }
 function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
@@ -137,12 +138,14 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
     }
   };
   const [readTask, setReadTask] = useState<BoardRow>();
-  const openReadTask = (task: BoardTask) => {
+  const openReadTask = useCallback((task: BoardTask) => {
     if (taskEnded(task) || task.closed) setReadTask({ ...boardRows([task], data.projects)[0], hint: taskHint(task) });
     open(task);
-  };
-  const context = { address, ...data, search, grouped, selected, onOpen: openReadTask,
-    onToggle: (task: BoardTask) => { if (taskKey(task) === selected) close(); else openReadTask(task); } };
+  }, [open, data.projects]);
+  const toggleTask = useCallback((task: BoardTask) => {
+    if (taskKey(task) === selected) close(); else openReadTask(task);
+  }, [selected, close, openReadTask]);
+  const context = { address, ...data, search, grouped, selected, onOpen: openReadTask, onToggle: toggleTask };
   const clear = () => { onFilter(new Set()); onChip(''); navigate(boardHref(address, address.boardView ?? 'status', true)); };
   const view = address.boardView ?? 'status', blocked = searchBlocked(search, address.search);
   const detail = resolveDetail(context, selected, slots, close, readTask)

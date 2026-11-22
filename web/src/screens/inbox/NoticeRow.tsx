@@ -2,8 +2,7 @@ import { memo, useState } from 'react';
 import type { RefObject } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
-import { IconButton, SmallLabelButton } from '../../parts/controls';
-import { TimeTag } from '../detail/TimeTag';
+import { IconButton, SmallLabelButton, TimeTag } from '../../parts/controls';
 import { dismissLabel, noticeBody, noticeKind, noticePath } from './model';
 import type { InboxRow } from './model';
 

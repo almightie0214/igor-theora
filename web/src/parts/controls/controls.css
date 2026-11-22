@@ -22,6 +22,10 @@
   --p-segment-on-text: var(--text);
   --p-tooltip-bg: var(--text);
   --p-tooltip-text: var(--bg);
+  --p-check-line: var(--line-strong);
+  --p-check-off-bg: var(--bg);
+  --p-check-bg: var(--accent-fill);
+  --p-check-icon: var(--on-accent);
 }
 .control-icon { display: block; flex: none; }
 .control-label { font-size: var(--fs-sm); color: var(--text-sub); }
@@ -88,9 +92,25 @@
 .control-segment[data-selected] { background: var(--p-segment-on-bg); color: var(--p-segment-on-text); outline: 1px solid var(--p-segment-on-line); outline-offset: -1px; }
 .control-segment[data-selected][data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .control-spin { animation: control-spin 1s linear infinite; }
+.control-checkbox { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; color: var(--text); cursor: pointer; }
+.control-checkbox-box {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 16px; height: 16px; border: 1px solid var(--p-check-line); border-radius: var(--r-sm); background: var(--p-check-off-bg);
+}
+.control-checkbox-box .control-icon { visibility: hidden; color: var(--p-check-icon); }
+.control-checkbox[data-selected] .control-checkbox-box { background: var(--p-check-bg); border-color: var(--p-check-bg); }
+.control-checkbox[data-selected] .control-checkbox-box .control-icon { visibility: visible; }
+.control-checkbox[data-disabled] { opacity: .4; cursor: not-allowed; }
+.control-checkbox[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.control-time.control-button { border: 0; color: var(--muted); background: none; font-size: inherit; padding: 0; height: auto; }
+.control-time[aria-expanded=true] .control-button-content { white-space: normal; }
+.control-time time { white-space: nowrap; }
 @keyframes control-spin { to { transform: rotate(360deg); } }
+@media (hover: hover) and (pointer: fine) {
+  .control-time.control-button { min-height: 24px; }
+}
 @media (hover: none), (pointer: coarse) {
-  .control-button, .control-button[data-size=small], .control-tab, .control-segment { min-width: 44px; min-height: 44px; }
+  .control-button, .control-button[data-size=small], .control-time.control-button, .control-tab, .control-segment, .control-checkbox { min-width: 44px; min-height: 44px; }
   .control-icon-button, .control-icon-button[data-size=small] { width: 44px; }
   .control-tab-list, .control-segments { gap: 0; }
 }

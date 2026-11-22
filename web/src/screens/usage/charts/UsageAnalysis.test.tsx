@@ -115,7 +115,7 @@ it('opens full quota timestamps by hover and focus, preserving exact readings an
   expect(labelButton.getAttribute('aria-expanded')).toBe('true');
   await user.keyboard('{Enter}');
   expect(labelButton.getAttribute('aria-expanded')).toBe('false');
-  const times = Array.from(quota.querySelectorAll<HTMLButtonElement>('.usage-time'));
+  const times = Array.from(quota.querySelectorAll<HTMLButtonElement>('.control-time'));
   await user.pointer({ target: document.body });
   await user.hover(times[0]);
   expect((await screen.findByRole('tooltip')).textContent).toBe('2026-01-08 09:00 KST');

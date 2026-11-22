@@ -7,7 +7,7 @@ import type { TableColumn } from '../../parts/table';
 import { Callout } from '../../parts/surfaces';
 import { SmallLabelButton } from '../../parts/controls';
 import { useMedia } from '../../shell/environment';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { message } from './SettingsController';
 import { TranslatedSlot } from './fields';
 

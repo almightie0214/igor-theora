@@ -108,6 +108,7 @@ describe('Goal board integration', () => {
     expect(screen.getByRole('option', { name: '닫힘' }).getAttribute('aria-selected')).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: '지우기' })); await userEvent.keyboard('{Escape}');
     expect(taskNames()).toEqual(['Zebra', 'Apple', 'Task early']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '상태 필터' }));
   });
   it('isolates identical Goal and Task ids by project and sorts within project bands', async () => {
     const beta: BoardTask[] = [task('first', { project: 'B', goal: 'later', title: 'Beta task' })];

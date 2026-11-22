@@ -288,6 +288,27 @@ it('runs compact directly, confirms reset and delete with navigation, and blocks
   expect(new URLSearchParams(location.search).get('source')).toBe('B');
 });
 
+it('uses the Goal room source prefix in its heading and open phone menu through live project updates', async () => {
+  const f = readFixture(), user = userEvent.setup();
+  window.innerWidth = 390;
+  f.seed('A', { project: { id: 'A', prefix: 'AL' } });
+  f.seed('B', { project: { id: 'B', prefix: 'BE' } });
+  const chat: ContentsChat = { id: 7, project: 'B', goal: 'g', goal_seq: 3, goal_title: '연결 목표', title: 'G-3 · 저장된 제목' };
+  render(<ChatHeading chat={chat} project="B" attention={false} active />, { wrapper: f.Wrapper });
+  expect(screen.getByRole('heading', { name: 'BE-3 · 연결 목표' })).toBeTruthy();
+  const trigger = screen.getByRole('button', { name: '대화 메뉴' });
+  await user.click(trigger);
+  const menu = screen.getByRole('menu', { name: '대화 메뉴' });
+  expect(screen.getAllByText('BE-3 · 연결 목표')).toHaveLength(2);
+  act(() => f.store.rows({ source: 'A', project: { id: 'A', prefix: 'WRONG' } }));
+  expect(screen.getByRole('heading', { name: 'BE-3 · 연결 목표' })).toBeTruthy();
+  act(() => f.store.rows({ source: 'B', project: { id: 'B', prefix: 'BX' } }));
+  expect(screen.getByRole('menu', { name: '대화 메뉴' })).toBe(menu);
+  expect(screen.getByRole('heading', { name: 'BX-3 · 연결 목표' })).toBeTruthy();
+  expect(screen.getAllByText('BX-3 · 연결 목표')).toHaveLength(2);
+  expect(f.requests.calls).toHaveLength(0);
+});
+
 it('renders safely without ToastProvider when no persisted chat exists', () => {
   const f = readFixture();
   render(<ConsoleDataProvider store={f.store}><ChatHeading chat={undefined} drafts={[]} project="A" attention active /></ConsoleDataProvider>);

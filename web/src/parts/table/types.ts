@@ -25,6 +25,11 @@ export type TableItem<T> = TableRow<T> | TableGroup<T>;
  * collection and DOM. null releases the table when its effects disconnect. */
 export const TablePublicationContext = createContext<((scroll: HTMLElement, ready: boolean | null) => void) | null>(null);
 
+export type RowTextSource = {
+  read: (key: Key) => string | undefined;
+  subscribe: (listener: (key: Key, textValue: string) => void) => () => void;
+};
+
 export type DataTableProps<T> = Omit<WidthConfig, 'columns'> & {
   label: string; columns: readonly TableColumn<T>[]; items: readonly TableItem<T>[];
   selectionMode?: 'none' | 'single' | 'multiple';
@@ -36,5 +41,6 @@ export type DataTableProps<T> = Omit<WidthConfig, 'columns'> & {
   onRowAction?: (key: Key) => void;
   defaultSortDescriptor?: SortDescriptor;
   emptyState?: ReactNode;
+  rowText?: RowTextSource;
 };
 export const isGroup = <T,>(item: TableItem<T>): item is TableGroup<T> => item.type === 'group';

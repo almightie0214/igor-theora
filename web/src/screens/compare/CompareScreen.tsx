@@ -10,7 +10,7 @@ import { Callout, ConfirmDialog } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { progress } from '../../shell/names';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { useRead } from '../workspace/useRead';
 import type { ReadState } from '../workspace/types';
 import { CreateComparison } from './CreateComparison';

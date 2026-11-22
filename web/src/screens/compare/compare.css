@@ -8,12 +8,7 @@
 .compare-arm h4 { margin: 0; font-weight: 600; }
 .compare-role { display: flex; gap: var(--sp-2); align-items: end; flex-wrap: wrap; }
 .compare-role .surface-select { min-width: 0; max-width: 100%; }
-.compare-check { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; cursor: pointer; }
-.compare-check .surface-check { border: 1px solid var(--line-strong); border-radius: var(--r-sm); width: 16px; height: 16px; flex: none; }
-.compare-check .control-icon { visibility: hidden; }
-.compare-check[data-selected] .surface-check { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
-.compare-check[data-selected] .control-icon { visibility: visible; }
-.compare-check[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.compare-check { display: flex; min-height: 36px; }
 .compare-candidates { margin-top: var(--sp-2); }
 .compare-candidates .compare-check > span:last-child { white-space: nowrap; overflow-x: auto; }
 @media (hover: none), (pointer: coarse) {

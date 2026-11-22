@@ -2,10 +2,12 @@ import { Fragment, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Tooltip, TooltipTrigger } from 'react-aria-components';
 import { t } from '../../../app/language';
-import { Button } from '../../../parts/controls';
+import { Button, TimeTag } from '../../../parts/controls';
 import { usageRateData } from './format';
-import { dateAt, quotaWindowView, relativeTime, stamp } from './time';
+import { dateAt, quotaWindowView } from './time';
 import type { UsageAggregate, UsageQuotaWindow, UsageRateMetric } from './types';
+
+export { TimeTag };
 
 export function formatNodes(template: string, ...nodes: ReactNode[]) {
   return template.split(/(\{\d+\})/).map((part, index) => {
@@ -15,17 +17,6 @@ export function formatNodes(template: string, ...nodes: ReactNode[]) {
 }
 export function ExactTime({ at }: { readonly at?: string | null }) {
   return dateAt(at) ? <time dateTime={at!}>{at}</time> : '—';
-}
-export function TimeTag({ at, now }: { readonly at: string; readonly now: number }) {
-  const [expanded, setExpanded] = useState(false);
-  const date = dateAt(at);
-  if (!date) return '—';
-  return <TooltipTrigger delay={300} closeDelay={0}>
-    <Button className="usage-time" aria-expanded={expanded} onPress={() => setExpanded(value => !value)}>
-      <time dateTime={date.toISOString()}>{expanded ? stamp(at) : relativeTime(at, now)}</time>
-    </Button>
-    <Tooltip className="control-tooltip" placement="top" offset={6}>{stamp(at)}</Tooltip>
-  </TooltipTrigger>;
 }
 export function UsageRead({ value, text }: { readonly value: ReactNode; readonly text: ReactNode }) {
   return <details className="usage-read"><summary title={t('정확한 읽기')}>{value}</summary><div>{text}</div></details>;

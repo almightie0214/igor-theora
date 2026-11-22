@@ -9,7 +9,7 @@ import { Callout } from '../../parts/surfaces';
 import { taskHint } from '../board/model';
 import { TaskExecutionControls } from '../detail/ExecutionControls';
 import { TaskCompose } from '../detail/TaskCompose';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { stageName, taskLabel, taskStatus } from '../detail/labels';
 import type { ExecutionControl } from '../detail/types';
 import type { TaskRow } from '../detail/useTaskDetail';

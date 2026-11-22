@@ -1,10 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Checkbox } from 'react-aria-components';
 import { useApi } from '../../data';
 import { useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
 import { useReload } from '../../header/ReloadBoundary';
-import { Button, Icon, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Button, Checkbox, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout, Dialog } from '../../parts/surfaces';
 import { useRead } from '../workspace/useRead';
 import { CandidateSearch } from './Candidates';
@@ -35,7 +34,7 @@ function ArmFields({ arm, models, tools, update, remove, canRemove }: {
     <RolePicker label={t('리뷰어 (선택)')} models={models} value={arm.reviewer} onChange={reviewer => update({ ...arm, reviewer })} optional />
     <h4>{t('뺄 도구')}</h4><div>{tools.map(tool => <Checkbox className="compare-check" key={tool} isSelected={arm.without.includes(tool)}
       onChange={checked => update({ ...arm, without: checked ? [...arm.without, tool] : arm.without.filter(name => name !== tool) })}>
-      <span className="surface-check"><Icon name="check" /></span>{tool}</Checkbox>)}</div>
+      {tool}</Checkbox>)}</div>
     <TextInput label={t('계약 폴더 (선택)')} placeholder={t('프로젝트 루트 기준 상대 경로')} value={arm.contracts}
       onChange={contracts => update({ ...arm, contracts })} />
   </section>;

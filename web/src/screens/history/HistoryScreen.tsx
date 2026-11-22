@@ -6,7 +6,7 @@ import { t } from '../../app/language';
 import { HeaderTools } from '../../header/HeaderTools';
 import { Button, Icon, Segments } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
-import { TimeTag } from '../detail/TimeTag';
+import { TimeTag } from '../../parts/controls';
 import { relative } from '../detail/labels';
 import { HistoryTable } from './HistoryTable';
 import { FinishedGoals } from './FinishedGoals';

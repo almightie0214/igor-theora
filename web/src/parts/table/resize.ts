@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resizeWidths } from './widths';
 import type { WidthConfig, Widths } from './widths';
 import type { Layout } from './useSizing';
@@ -10,6 +10,8 @@ export function useTableResize(config: WidthConfig, values: Widths, layout: Layo
   const suppressed = useRef(false);
   const pointer = useRef<number | undefined>(undefined);
   const canceledPointer = useRef(false);
+  const current = useRef({ config, values, layout, save });
+  useEffect(() => { current.current = { config, values, layout, save }; });
   const cancel = useCallback(() => {
     if (!active.current) return;
     canceledPointer.current = pointer.current !== undefined;
@@ -38,28 +40,33 @@ export function useTableResize(config: WidthConfig, values: Widths, layout: Layo
       window.removeEventListener('pointercancel', endPointer, true);
     };
   }, [cancel]);
-  function update(key: string, width: number) {
-    if (canceledPointer.current) return new Map(Object.entries(values));
-    active.current ??= { before: values, current: values, canceled: false };
+  const update = useCallback((key: string, width: number) => {
+    const { config: cfg, values: vals, layout: lay } = current.current;
+    if (canceledPointer.current) return new Map(Object.entries(vals));
+    active.current ??= { before: vals, current: vals, canceled: false };
     const gesture = active.current;
-    if (!gesture.canceled) gesture.current = resizeWidths(config, gesture.current, key, width, layout.area, layout.heads);
+    if (!gesture.canceled) gesture.current = resizeWidths(cfg, gesture.current, key, width, lay.area, lay.heads);
     return new Map(Object.entries(gesture.current));
-  }
-  function change(widths: Map<string | number, string | number>) {
+  }, []);
+  const change = useCallback((widths: Map<string | number, string | number>) => {
     const gesture = active.current;
     if (gesture) setWorking(gesture.canceled ? gesture.before : Object.fromEntries(widths) as Widths);
-  }
-  function commit() {
+  }, []);
+  const commit = useCallback(() => {
     const gesture = active.current;
     if (!gesture) return;
     const changed = Object.keys(gesture.current).some(key => gesture.current[key] !== gesture.before[key]);
-    if (!gesture.canceled && changed) save(gesture.current);
+    if (!gesture.canceled && changed) current.current.save(gesture.current);
     active.current = undefined;
     setWorking(undefined);
-  }
-  const beginPointer = (id: number) => { pointer.current = id; canceledPointer.current = false; };
-  const clearClick = () => { suppressed.current = false; };
-  const consumeClick = () => { const result = suppressed.current; suppressed.current = false; return result; };
-  return { values: working ?? values, update, change, commit, cancel, beginPointer, clearClick, consumeClick };
+  }, []);
+  const beginPointer = useCallback((id: number) => { pointer.current = id; canceledPointer.current = false; }, []);
+  const clearClick = useCallback(() => { suppressed.current = false; }, []);
+  const consumeClick = useCallback(() => { const result = suppressed.current; suppressed.current = false; return result; }, []);
+  const resolved = working ?? values;
+  return useMemo(
+    () => ({ values: resolved, update, change, commit, cancel, beginPointer, clearClick, consumeClick }),
+    [resolved, update, change, commit, cancel, beginPointer, clearClick, consumeClick],
+  );
 }
 export type TableResize = ReturnType<typeof useTableResize>;

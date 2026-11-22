@@ -17,6 +17,7 @@ it('labels execution, roles and stages without confusing ready with active or cl
 it.each([
   ['run 42 g/t/a3/review-r2 [succeeded] · model', 'run 42 g/t · 검토 · 시도 3 · 검토 2회차 [완료] · model', { role: '검토자', round: '2회차', extra: ' · model' }],
   ['병합 tree gate · run 8 [running]', '병합 tree gate · run 8 [실행 중]', { role: 'Gate', round: '', extra: '' }],
+  ['run 9 g/t/a1/curate [running]', 'run 9 g/t · 정리 · 시도 1 · 검토 0회차 [실행 중]', { role: '회고자', round: '', extra: '' }],
   ['raw header', 'raw header', { role: 'raw header', round: '', extra: '' }],
 ])('keeps run identity and original metadata in %s', (input, heading, meta) => {
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n)])) });
