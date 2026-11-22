@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { t } from '../../../app/language';
 import { ApiError, useApi, useConsoleData } from '../../../data';
 import type { ApiClient, ConsoleStore } from '../../../data';
+import { useReloadDraft } from '../../../header/ReloadBoundary';
 import type { DecisionSpec } from '../turns/types';
 import { buildChoiceRequest, choiceDone, nextOpenQuestion } from './logic';
 import type { ChoiceAnswerDraft, ChoiceAnswerRequest } from './types';
@@ -53,6 +54,8 @@ class ChoiceCardStore {
   private listeners = new Set<() => void>();
   // Effect activity tracks visibility/DOM attachment, not request ownership lifetime.
   private active = false;
+  private submitted = false;
+  private inflight: Promise<void> | null = null;
   private pendingReload = false;
   private pendingErrorReport: ApiError | null = null;
   private onFocusQuestion: (index: number) => void = () => {};
@@ -77,6 +80,14 @@ class ChoiceCardStore {
   }
 
   getSnapshot = () => this.state;
+
+  hasDirty = (): boolean => {
+    if (this.submitted) return false;
+    if (this.cardRef.current && !this.cardRef.current.isConnected) return false;
+    return this.state.retry !== null || this.state.answers.some(answer => Boolean(answer?.option_id || answer?.text));
+  };
+
+  settle = (): Promise<void> => this.inflight ?? Promise.resolve();
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -191,12 +202,17 @@ class ChoiceCardStore {
     const payload = this.resolvePayload();
     const nextOpen = openIndexForSubmit(this.state.open, from, this.questionCount);
     this.publish({ retry: payload, open: nextOpen, busy: true, error: '' });
-    try {
-      await this.api.post('/design/choice/answer', payload, { project: this.project });
+    const request = this.api.post('/design/choice/answer', payload, { project: this.project }).then(() => {
+      this.submitted = true;
       this.requestReload();
+    });
+    this.inflight = request.catch(() => {});
+    try {
+      await request;
     } catch (failure) {
       this.handleAnswerError(failure);
     } finally {
+      this.inflight = null;
       this.publish({ busy: false });
     }
   };
@@ -216,6 +232,7 @@ class ChoiceCardStore {
     try {
       const body = { chat: this.chatId!, source_turn_id: this.sourceTurnId };
       await this.api.post('/design/choice/close', body, { project: this.project });
+      this.submitted = true;
       this.requestReload();
       if (this.active) focusDefaultComposer(this.cardRef.current);
     } catch (failure) {
@@ -239,6 +256,7 @@ export function useChoiceController({
 
   useEffect(() => owner.start(), [owner]);
   useLayoutEffect(() => { owner.syncFocusHandler(onFocusQuestion); }, [owner, onFocusQuestion]);
+  useReloadDraft(owner.hasDirty, owner.settle);
 
   const state = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
   return {

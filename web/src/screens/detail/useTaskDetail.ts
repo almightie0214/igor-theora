@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ApiError, panelRevision, useConsoleData, useDataSelector, usePanelRevision } from '../../data';
 import type { ConsoleStore, Row, SourceSnapshot } from '../../data';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import type { Goal, Task, TaskTarget } from './types';
 
 export type DetailQuestion = {
@@ -187,6 +188,12 @@ class OwnedDrafts {
   private listeners = new Set<() => void>();
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   get = (owner: string) => this.entries.get(owner) ?? emptyDraft;
+  hasDirty = () => {
+    for (const entry of this.entries.values()) {
+      if (entry.value !== '') return true;
+    }
+    return false;
+  };
   set(owner: string, value: string) {
     this.entries.set(owner, { owner, revision: this.get(owner).revision + 1, value });
     this.listeners.forEach(listener => listener());
@@ -202,6 +209,7 @@ class OwnedDrafts {
 export function useOwnedDraft(owner: string) {
   const [drafts] = useState(() => new OwnedDrafts());
   const snapshot = useSyncExternalStore(drafts.subscribe, () => drafts.get(owner), () => drafts.get(owner));
+  useReloadDraft(drafts.hasDirty);
   return { value: snapshot.value, setValue: (value: string) => drafts.set(owner, value),
     capture: (): DraftSnapshot => ({ ...drafts.get(owner), owner }),
     commit: (sent: DraftSnapshot) => drafts.commit(sent),

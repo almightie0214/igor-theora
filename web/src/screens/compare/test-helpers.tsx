@@ -1,11 +1,10 @@
-import { Activity } from 'react';
 import { render } from '@testing-library/react';
 import { applyLanguage } from '../../app/language';
 import { CurrentProjectContext, useAddress } from '../../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base } from '../../data/test-helpers';
 import { HeaderToolsProvider, HeaderToolSlot } from '../../header/HeaderTools';
-import { ReloadBoundary } from '../../header/ReloadBoundary';
+import { ReloadActivity, ReloadBoundary } from '../../header/ReloadBoundary';
 import { CompareScreen } from './CompareScreen';
 import type { CandidatePage, Comparison, Report } from './types';
 
@@ -44,7 +43,7 @@ export function mountCompare(path = '/compare?project=B', initialReport = report
   const store = new ConsoleStore(api); store.base(base('A')); store.base(base('B')); store.setVisible(true);
   function Screen() { return <CompareScreen address={useAddress()} />; }
   const content = (visible: boolean) => <ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary><HeaderToolsProvider>
-    <HeaderToolSlot name="create" /><Activity mode={visible ? 'visible' : 'hidden'}><Screen /></Activity>
+    <HeaderToolSlot name="create" /><ReloadActivity mode={visible ? 'visible' : 'hidden'}><Screen /></ReloadActivity>
   </HeaderToolsProvider></ReloadBoundary></CurrentProjectContext></ConsoleDataProvider>;
   const view = render(content(true));
   return { state, calls, store, ...view, show: (visible: boolean) => view.rerender(content(visible)) };

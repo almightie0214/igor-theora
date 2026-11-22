@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, SmallLabelButton } from '../../parts/controls';
 import { ModalDialog } from '../../parts/surfaces';
 import type { Binding, Stroke } from './recognition';
@@ -11,9 +12,11 @@ import { ActionSelect } from './ActionSelect';
 
 export function GestureEditor({ binding, close }: { binding?: Binding; close: () => void }) {
   const { preferences, record, cancel } = useGestures();
-  const [sequence, setSequence] = useState(binding?.sequence ?? ''), [action, setAction] = useState(binding?.action ?? '');
+  const initialSequence = binding?.sequence ?? '', initialAction = binding?.action ?? '';
+  const [sequence, setSequence] = useState(initialSequence), [action, setAction] = useState(initialAction);
   const [progress, setProgress] = useState<Stroke | null>(null), [error, setError] = useState('');
   const target = useRef<HTMLDivElement>(null), actionButton = useRef<HTMLButtonElement>(null);
+  useReloadDraft(() => sequence !== initialSequence || action !== initialAction || progress !== null);
   useEffect(() => {
     if (!target.current) return;
     const area = target.current;

@@ -1,7 +1,8 @@
-import { Activity, useContext, useState } from 'react';
+import { useContext, useState } from 'react';
 import type { Address } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
+import { ReloadActivity } from '../../header/ReloadBoundary';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
 import { Callout } from '../../parts/surfaces';
@@ -65,11 +66,11 @@ function WorkspaceContent({ address }: { address: Address }) {
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
   </>}>
     {resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
-    {entries.map(entry => <Activity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
+    {entries.map(entry => <ReloadActivity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
       <WorkspaceArea target={entry.target} address={entry.key === key ? address : entry.address}
         current={entry.key === key} listVisible={selection.listVisible}
         item={identities.find(item => item.key === entry.key)} chats={chats} />
-    </Activity>)}
+    </ReloadActivity>)}
   </WorkspaceLayout>;
 }
 /** Target state outlives addresses: root, Goal, linked chat and Task share this area. */

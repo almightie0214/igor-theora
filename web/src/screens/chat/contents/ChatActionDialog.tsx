@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
 import { useApi } from '../../../data';
+import { useReloadDraft } from '../../../header/ReloadBoundary';
 import { Button, MultilineInput } from '../../../parts/controls';
 import { Callout, ModalDialog, SelectionList } from '../../../parts/surfaces';
 import { executeChatChange, parseScopeFolders, useOptionalToasts } from './model';
@@ -58,35 +59,43 @@ function ActionDialogContent({ pending, onClose, onDeleted, onWarning }: {
   onWarning?: (message: string) => void;
 }) {
   const api = useApi(), toasts = useOptionalToasts();
-  const [mode, setMode] = useState(() => (pending.chat.mode === 'unrestricted' ? 'unrestricted' : 'sandbox'));
-  const [folders, setFolders] = useState(() => (pending.chat.folders ?? []).join('\n'));
+  const initialMode = pending.chat.mode === 'unrestricted' ? 'unrestricted' : 'sandbox';
+  const initialFolders = (pending.chat.folders ?? []).join('\n');
+  const [mode, setMode] = useState(initialMode);
+  const [folders, setFolders] = useState(initialFolders);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const inFlight = useRef(false);
+  const inFlight = useRef<Promise<void> | null>(null);
   const copy = dialogCopy(pending.kind);
+  useReloadDraft(
+    () => pending.kind === 'scope' && (mode !== initialMode || folders !== initialFolders),
+    () => inFlight.current ?? Promise.resolve(),
+  );
 
   async function confirm() {
     if (inFlight.current) return;
-    inFlight.current = true;
     setBusy(true);
     setError('');
-    try {
-      const fields = pending.kind === 'scope'
-        ? { mode, folders: parseScopeFolders(folders) }
-        : undefined;
-      const { warnings } = await executeChatChange(api, {
-        chatId: pending.chat.id, source: pending.source, action: pending.kind, fields,
-      });
+    const fields = pending.kind === 'scope'
+      ? { mode, folders: parseScopeFolders(folders) }
+      : undefined;
+    const request = executeChatChange(api, {
+      chatId: pending.chat.id, source: pending.source, action: pending.kind, fields,
+    }).then(({ warnings }) => {
       if (warnings) {
         toasts?.show({ kind: 'error', title: warnings });
         onWarning?.(warnings);
       }
       onClose();
       if (pending.kind === 'delete') onDeleted?.(pending.chat.id, pending.source);
+    });
+    inFlight.current = request.catch(() => {});
+    try {
+      await request;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
-      inFlight.current = false;
+      inFlight.current = null;
       setBusy(false);
     }
   }

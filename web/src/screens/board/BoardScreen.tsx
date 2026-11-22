@@ -1,4 +1,4 @@
-import { Activity, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
@@ -6,6 +6,7 @@ import type { ScreenProps } from '../../app/route';
 import { useDataSelector } from '../../data';
 import { reconcile } from '../../data/merge';
 import { useHeaderProjects, useProjectSelectionRevision } from '../../header/HeaderServices';
+import { ReloadActivity } from '../../header/ReloadBoundary';
 import { Button, IconButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
@@ -163,14 +164,14 @@ function ProjectScope({ address, slots }: ScreenProps & { slots: BoardSlots }) {
       }}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
         <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />
-        <Activity mode={view === 'status' && !blocked ? 'visible' : 'hidden'}>
+        <ReloadActivity mode={view === 'status' && !blocked ? 'visible' : 'hidden'}>
           <StatusBoard {...context} onToggle={toggle} selected={selected} filter={filter} onFilter={onFilter} chip={chip} onChip={onChip} grouped={grouped} />
           <EmptyBoard tasks={data.tasks} filter={filter} chip={chip} query={address.search} clear={clear}
             complete={address.search ? Boolean(search.result && !search.result.partial) : data.observation.complete} />
-        </Activity>
-        <Activity mode={(slots.view ? view !== 'status' : view === 'goals') && !blocked ? 'visible' : 'hidden'}>
+        </ReloadActivity>
+        <ReloadActivity mode={(slots.view ? view !== 'status' : view === 'goals') && !blocked ? 'visible' : 'hidden'}>
           {slots.view ? slots.view(context) : <GoalBoard {...context} />}
-        </Activity>
+        </ReloadActivity>
       </div>
     </PanelLayout>
   </TablePreferencesProvider>;

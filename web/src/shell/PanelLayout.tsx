@@ -1,5 +1,6 @@
-import { Activity, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
+import { ReloadActivity } from '../header/ReloadBoundary';
 import { Button, IconButton } from '../parts/controls';
 import { t } from '../app/language';
 import { usePanelFocus } from './panel-focus';
@@ -64,7 +65,7 @@ function RetainedDetail({ detail }: { detail?: PanelDetail }) {
   if (detail && panels.find(panel => panel.id === detail.id) !== detail) {
     setPanels([...panels.filter(panel => panel.id !== detail.id), detail]);
   }
-  return panels.map(panel => <Activity key={panel.id} mode={panel.id === detail?.id ? 'visible' : 'hidden'}>
+  return panels.map(panel => <ReloadActivity key={panel.id} mode={panel.id === detail?.id ? 'visible' : 'hidden'}>
     <div className="shell-panel-body">{panel.children}</div>
-  </Activity>);
+  </ReloadActivity>);
 }

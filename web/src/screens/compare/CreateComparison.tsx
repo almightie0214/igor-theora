@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useApi } from '../../data';
 import { useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
-import { useReload } from '../../header/ReloadBoundary';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, Checkbox, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout, Dialog } from '../../parts/surfaces';
 import { useRead } from '../workspace/useRead';
@@ -42,7 +42,7 @@ function ArmFields({ arm, models, tools, update, remove, canRemove }: {
 function ComparisonForm({ project, ids, form, busy, setBusy, close }: {
   project: string; ids: readonly string[]; form: string; busy: boolean; setBusy: (busy: boolean) => void; close: () => void;
 }) {
-  const api = useApi(), navigate = useNavigate(), reload = useReload();
+  const api = useApi(), navigate = useNavigate();
   const [initialId] = useState(() => suggestedId(ids, new Date()));
   const [id, setId] = useState(initialId), [grader, setGrader] = useState<ModelChoice | null>(null);
   const [arms, setArms] = useState(() => [newArm(1, 'a'), newArm(2, 'b')]), nextKey = useRef(3);
@@ -52,7 +52,7 @@ function ComparisonForm({ project, ids, form, busy, setBusy, close }: {
   const settings = useRead<{ models: ModelCatalog }>([{ key: 'settings', path: '/api/settings', revision: String(retry) }], true).settings;
   const dirty = id !== initialId || !!grader || arms.length !== 2 || arms.some((arm, index) =>
     arm.name !== ['a', 'b'][index] || arm.implementer || arm.reviewer || arm.contracts || arm.without.length) || !!selected.length;
-  useEffect(() => reload.register({ settle: () => pending.current ?? Promise.resolve(), dirty: () => dirty }), [reload, dirty]);
+  useReloadDraft(() => dirty, () => pending.current ?? Promise.resolve());
   const submit = async () => {
     if (pending.current) return;
     try {

@@ -1,7 +1,8 @@
-import { Activity, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from '../app/address';
 import type { Route } from '../app/route';
+import { ReloadActivity } from '../header/ReloadBoundary';
 import { TablePublicationContext } from '../parts/table/types';
 import { ScreenReturn, focusVisible } from './ScreenReturn';
 export { focusReady, focusVisible } from './ScreenReturn';
@@ -83,11 +84,11 @@ export function RegisteredScreens({ route, address, fallback }: {
     setVisited([...visited.filter(item => item.key !== key), entry]);
   }
   return <>
-    {visited.map(entry => <Activity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
+    {visited.map(entry => <ReloadActivity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
       <ScreenRegion returnScope={returnScope(entry.route, entry.key === key ? address : entry.address)}>
         <entry.route.Screen address={entry.key === key ? address : entry.address} />
       </ScreenRegion>
-    </Activity>)}
+    </ReloadActivity>)}
     {!route && <ScreenRegion key={address.url.href}>{fallback}</ScreenRegion>}
   </>;
 }

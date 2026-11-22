@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Activity, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../app/language';
 import { ConsoleDataContext, homeEngine, useApi } from '../data';
@@ -13,11 +13,85 @@ export type ReloadWork = { settle: () => Promise<void>; dirty: () => boolean };
 export type ReloadRequest = { language?: string; signal?: AbortSignal };
 type Confirmation = { language: boolean; answer: (yes: boolean) => void };
 type ReloadService = { busy: boolean; leave: (request?: ReloadRequest) => Promise<void>; settle: () => Promise<boolean>; register: (work: ReloadWork) => () => void };
+type ActivityBoundary = { isHidden: () => boolean; onUnmount: (cleanup: () => void) => () => void };
 const ReloadContext = createContext<ReloadService | null>(null);
+const ReloadActivityContext = createContext<ActivityBoundary | null>(null);
+const noopSettle = () => Promise.resolve();
 export function useReload() {
   const service = useContext(ReloadContext);
   if (!service) throw new Error('ReloadBoundary is required');
   return service;
+}
+/** Composes nested Activity boundaries so hidden retained drafts keep reload protection
+ * while true unmounts still release their registration. */
+export function ReloadActivity({ mode, children }: { mode: 'visible' | 'hidden'; children: ReactNode }) {
+  const parent = useContext(ReloadActivityContext);
+  const hidden = mode === 'hidden';
+  const hiddenRef = useRef(hidden);
+  const [cleanups] = useState(() => new Set<() => void>());
+  const parentDeferred = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { hiddenRef.current = hidden; }, [hidden]);
+  useEffect(() => {
+    parentDeferred.current?.();
+    parentDeferred.current = null;
+    return () => {
+      const release = () => {
+        for (const fn of [...cleanups]) fn();
+        cleanups.clear();
+      };
+      if (parent?.isHidden()) {
+        parentDeferred.current = parent.onUnmount(release);
+        return;
+      }
+      release();
+    };
+  }, [parent, cleanups]);
+  const isHidden = useCallback(() => Boolean(parent?.isHidden() || hiddenRef.current), [parent]);
+  const onUnmount = useCallback((cleanup: () => void) => {
+    cleanups.add(cleanup);
+    return () => { cleanups.delete(cleanup); };
+  }, [cleanups]);
+  const boundary = useMemo<ActivityBoundary>(() => ({ isHidden, onUnmount }), [isHidden, onUnmount]);
+  return <ReloadActivityContext value={boundary}><Activity mode={mode}>{children}</Activity></ReloadActivityContext>;
+}
+/** Registers React-owned draft/form state with ReloadBoundary when present (safe in isolated tests). */
+export function useReloadDraft(dirty: () => boolean, settle: () => Promise<void> = noopSettle) {
+  const service = useContext(ReloadContext);
+  const boundary = useContext(ReloadActivityContext);
+  const latest = useRef({ dirty, settle });
+  const registered = useRef<{ service: ReloadService; remove: () => void } | null>(null);
+  const deferred = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { latest.current = { dirty, settle }; });
+  useEffect(() => {
+    deferred.current?.();
+    deferred.current = null;
+    if (registered.current && registered.current.service !== service) {
+      registered.current.remove();
+      registered.current = null;
+    }
+    if (!service) return;
+    if (!registered.current) {
+      registered.current = {
+        service,
+        remove: service.register({
+          dirty: () => latest.current.dirty(),
+          settle: () => latest.current.settle(),
+        }),
+      };
+    }
+    return () => {
+      const release = () => {
+        registered.current?.remove();
+        registered.current = null;
+        deferred.current = null;
+      };
+      if (boundary?.isHidden()) {
+        deferred.current = boundary.onUnmount(release);
+        return;
+      }
+      release();
+    };
+  }, [service, boundary]);
 }
 function hasEdits(root: HTMLElement) {
   return [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input,textarea,select,[contenteditable]')].some(field => {
@@ -87,7 +161,9 @@ export function ReloadBoundary(props: { children: ReactNode; reload?: () => void
 function ReloadGuard({ children, reload = () => window.location.reload() }: { children: ReactNode; reload?: () => void }) {
   const api = useApi(), toasts = useToasts(), store = useContext(ConsoleDataContext);
   const root = useRef<HTMLDivElement>(null), active = useRef<AbortController | null>(null);
+  const pendingRestore = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false), [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [restoreTick, setRestoreTick] = useState(0);
   const [works] = useState(() => new Set<ReloadWork>());
   useEffect(() => {
     const cancel = () => active.current?.abort();
@@ -97,12 +173,19 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     document.addEventListener('visibilitychange', visibility);
     return () => { cancel(); events.forEach(name => window.removeEventListener(name, cancel)); document.removeEventListener('visibilitychange', visibility); };
   }, []);
+  useLayoutEffect(() => {
+    if (busy || confirmation || !pendingRestore.current) return;
+    const restore = pendingRestore.current;
+    pendingRestore.current = null;
+    restore();
+  }, [busy, confirmation, restoreTick]);
   const requestLeave = async ({ language, signal }: ReloadRequest = {}): Promise<ReloadOutcome> => {
     if (signal?.aborted) return 'aborted';
     if (active.current) return 'busy';
     const controller = new AbortController(); active.current = controller;
     const abort = () => controller.abort(); signal?.addEventListener('abort', abort, { once: true });
     const restore = rememberFocus();
+    pendingRestore.current = null;
     setBusy(true); toasts.closeKey('reload');
     try {
       return await performReload({ works, signal: controller.signal, language, api, reload,
@@ -116,9 +199,9 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     } finally {
       signal?.removeEventListener('abort', abort);
       if (active.current === controller) active.current = null;
+      if (!controller.signal.aborted) { pendingRestore.current = restore; setRestoreTick(n => n + 1); }
       setBusy(false); setConfirmation(null);
       if (root.current) root.current.inert = false;
-      if (!controller.signal.aborted) restore();
     }
   };
   const leave = async (request?: ReloadRequest) => { await requestLeave(request); };

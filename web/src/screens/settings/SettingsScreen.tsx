@@ -1,8 +1,9 @@
-import { Activity, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ScreenProps } from '../../app/route';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import { Button } from 'react-aria-components';
+import { ReloadActivity } from '../../header/ReloadBoundary';
 import { Icon, SmallLabelButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { externalSections, useSettings } from './contract';
@@ -67,9 +68,9 @@ function SettingsBody({ tab, sections }: { tab: SettingsTab; sections: readonly 
       {snapshot.checkedAt && <span>{t('마지막 확인 {0}', '')} <SettingsTime at={snapshot.checkedAt} /></span>}
       <SmallLabelButton onPress={() => { void controller.refresh(); }}>{t('다시 시도')}</SmallLabelButton></Callout>}
     {snapshot.conflict > 0 && !snapshot.loading && !snapshot.error && <Callout kind="info">{t('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다')}</Callout>}
-    {visited.map(id => <Activity key={id} mode={id === tab ? 'visible' : 'hidden'}>
+    {visited.map(id => <ReloadActivity key={id} mode={id === tab ? 'visible' : 'hidden'}>
       <Panel tab={id} sections={sections.filter(section => section.tab === id)} />
-    </Activity>)}
+    </ReloadActivity>)}
   </div>;
 }
 export function SettingsScreen({ address, sections: injected }: ScreenProps & { sections?: readonly SettingsSection[] }) {

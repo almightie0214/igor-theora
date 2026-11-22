@@ -6,6 +6,7 @@ import {
 import type { Key, Selection } from 'react-aria-components';
 import type { TreeState } from 'react-stately';
 import { t } from '../../app/language';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, Icon, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout, ModalDialog } from '../../parts/surfaces';
 import { expandedKeys, firstChildKey, folderParentKey, isExpandable } from './tree';
@@ -236,6 +237,8 @@ function OpenFolderPicker({ onOpenChange, initialPath, onPick }: Omit<FolderPick
   } = useFolderTree(initialPath);
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState('');
+  const creating = useRef<Promise<void> | null>(null);
+  useReloadDraft(() => newOpen && newName !== '', () => creating.current ?? Promise.resolve());
 
   const treeWrapRef = useRef<HTMLDivElement>(null);
   const newButtonRef = useRef<HTMLButtonElement>(null);
@@ -246,7 +249,7 @@ function OpenFolderPicker({ onOpenChange, initialPath, onPick }: Omit<FolderPick
   useEffect(() => { cancelButtonRef.current?.focus(); }, []);
 
   const submitNew = () => {
-    void createFolder(newName, () => {
+    const request = createFolder(newName, () => {
       const hadFocus = newRowRef.current?.contains(document.activeElement);
       setNewOpen(false);
       setNewName('');
@@ -255,7 +258,9 @@ function OpenFolderPicker({ onOpenChange, initialPath, onPick }: Omit<FolderPick
       if (created && treeRef.current.selected) {
         findRow(treeWrapRef.current, treeRef.current.selected)?.scrollIntoView?.({ block: 'nearest' });
       }
-    });
+    }).finally(() => { creating.current = null; });
+    creating.current = request.catch(() => {});
+    void request;
   };
 
   return <ModalDialog title={t('폴더 찾기')} isOpen onOpenChange={onOpenChange}

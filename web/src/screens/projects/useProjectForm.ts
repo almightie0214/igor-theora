@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import { canClone, existingRepo, inspectBranches, pathName } from './model';
 import type { Edit, Inspect } from './model';
+
+function projectFormSnapshot(edit: Edit, values: Omit<Values, 'inspect'>) {
+  if (edit.kind === 'remove') return '';
+  if (edit.kind === 'prefix') return values.prefix;
+  if (edit.kind === 'rename') return values.name;
+  if (edit.kind === 'move') return JSON.stringify([values.path, values.start, values.clone]);
+  return JSON.stringify([values.name, values.path, values.start, values.clone, values.choice, values.branch]);
+}
 
 export function useProjectForm(edit: Edit) {
   const api = useApi(), visible = useDataSelector(state => state.visible);
@@ -12,10 +21,16 @@ export function useProjectForm(edit: Edit) {
   const [inspect, setInspect] = useState<{ path: string; data: Inspect } | null>(null);
   const [start, setStart] = useState('init'), [clone, setClone] = useState('');
   const [choice, setChoice] = useState(''), [branch, setBranch] = useState('main');
+  const [initial] = useState(() => projectFormSnapshot(edit, { name, path, prefix, start, clone, choice, branch }));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false), request = useRef<AbortController | null>(null);
+  const inflight = useRef<Promise<void> | null>(null);
   const inspectSerial = useRef(0);
   const hasPath = edit.kind === 'add' || edit.kind === 'move';
+  useReloadDraft(
+    () => projectFormSnapshot(edit, { name, path, prefix, start, clone, choice, branch }) !== initial,
+    () => inflight.current ?? Promise.resolve(),
+  );
   useEffect(() => {
     if (!hasPath || !path.trim() || !visible || inspect?.path === path) return;
     const controller = new AbortController(), serial = ++inspectSerial.current;
@@ -44,11 +59,13 @@ export function useProjectForm(edit: Edit) {
       if (!body) return;
       const controller = new AbortController(); request.current = controller; setBusy(true); setError('');
       const endpoint = { add: 'add', move: 'path', prefix: 'prefix', rename: 'rename', remove: 'remove' }[edit.kind];
-      const result = await api.post<{ output?: string; warn?: boolean }>('/project/' + endpoint, body, { signal: controller.signal });
-      if (!controller.signal.aborted) onSuccess(result);
+      const run = api.post<{ output?: string; warn?: boolean }>('/project/' + endpoint, body, { signal: controller.signal })
+        .then(result => { if (!controller.signal.aborted) onSuccess(result); });
+      inflight.current = run.catch(() => {});
+      await run;
     } catch (failure) {
       if (!request.current?.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
-    } finally { request.current = null; setBusy(false); }
+    } finally { request.current = null; inflight.current = null; setBusy(false); }
   };
   return { name, changeName: (value: string) => { edited.current = true; setName(value); }, path, changePath,
     prefix, setPrefix, data: inspect?.path === path ? inspect.data : undefined, start, setStart, clone, setClone,
