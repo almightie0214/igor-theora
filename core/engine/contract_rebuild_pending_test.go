@@ -173,6 +173,9 @@ func enableBuild(f *fixture) {
 	f.deps.BinaryPath = filepath.Join(f.t.TempDir(), "theora")
 	f.deps.Revision = func() string { return f.base }
 	f.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		if argv[0] == "npm" {
+			return gate.CommandResult{}, nil
+		}
 		if argv[0] == "go" {
 			head, _, _ := strings.Cut(strings.TrimPrefix(argv[6], "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision="), " ")
 			return gate.CommandResult{}, os.WriteFile(argv[4], []byte(head), 0700)

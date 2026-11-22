@@ -4,20 +4,15 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
 	"regexp"
-
-	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -217,26 +212,28 @@ func caseConsoleQuotasReadStoreOnly(t *testing.T) {
 	}
 }
 
+func consoleIndexAssets(t *testing.T, html string) (jsPath, cssPath string) {
+	t.Helper()
+	js := regexp.MustCompile(`<script\b[^>]*\bsrc="(/assets/[^"]+\.js)"`).FindStringSubmatch(html)
+	css := regexp.MustCompile(`<link\b[^>]*\bhref="(/assets/[^"]+\.css)"`).FindStringSubmatch(html)
+	if len(js) != 2 || len(css) != 2 {
+		t.Fatalf("missing built assets in index.html: js=%v css=%v", js, css)
+	}
+	return js[1], css[1]
+}
+
 func caseConsoleRoutesAndHeaders(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/theme.js", "/static/lang.js", "/static/pipette.svg", "/static/console.css", "/static/console.js", "/static/views.js", "/api/snapshot", "/api/done", "/api/task/g/t", "/api/goal-tasks/g", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
+	jsPath, cssPath := consoleIndexAssets(t, consoleIndex(t, dir))
+	for _, path := range []string{"/", "/tasks", "/goal/g", "/inbox", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/lang.js", jsPath, cssPath, "/api/snapshot", "/api/done", "/api/task/g/t", "/api/goal-tasks/g", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()
 			handler.ServeHTTP(out, req)
 			checkConsoleReadHeaders(t, path, out)
-			if path == "/static/pipette.svg" {
-				want, err := console.Files.ReadFile("pipette.svg")
-				if err != nil {
-					t.Fatal(err)
-				}
-				if out.Header().Get("Content-Type") != "image/svg+xml" || out.Body.String() != string(want) {
-					t.Fatalf("%q body %q want %q", out.Header().Get("Content-Type"), out.Body.String(), want)
-				}
-			}
 			req.Method = "POST"
 			allow := "GET"
 			if path == "/settings/roles" {
@@ -257,7 +254,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/index.html", "/static/../ui.go", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
+	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/console.js", "/static/console.css", "/static/index.html", "/static/../ui.go", "/assets/nope.js", "/assets/../ui.go", "/goal/", "/goal/g/extra", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
 		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)
@@ -280,19 +277,15 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 func checkConsoleReadHeaders(t *testing.T, path string, out *httptest.ResponseRecorder) {
 	t.Helper()
 	cache := "no-store"
-	if strings.HasPrefix(path, "/static/") && path != "/static/lang.js" {
-		cache = "no-cache"
+	if strings.HasPrefix(path, "/assets/") {
+		cache = "public, max-age=31536000, immutable"
 		if out.Header().Get("ETag") == "" {
-			t.Fatal("missing static ETag", path)
+			t.Fatal("missing asset ETag", path)
 		}
 	} else if out.Header().Get("ETag") != "" {
 		t.Fatal("unexpected dynamic ETag", path)
 	}
-	csp := "default-src 'self'"
-	if strings.HasPrefix(out.Header().Get("Content-Type"), "text/html") {
-		csp = console.IndexCSP()
-	}
-	if out.Code != 200 || out.Header().Get("Content-Security-Policy") != csp || out.Header().Get("Cache-Control") != cache {
+	if out.Code != 200 || out.Header().Get("Content-Security-Policy") != "default-src 'self'" || out.Header().Get("Cache-Control") != cache {
 		t.Fatalf("%d %s %v", out.Code, out.Body, out.Header())
 	}
 }
@@ -302,7 +295,8 @@ func caseConsoleCompression(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/api/snapshot", "/static/console.js", "/", "/static/lang.js", "/icon-32.png", "/static/pipette.svg"} {
+	jsPath, cssPath := consoleIndexAssets(t, consoleIndex(t, dir))
+	for _, path := range []string{"/api/snapshot", jsPath, cssPath, "/", "/static/lang.js", "/icon-32.png"} {
 		plain := consoleGetRequest(handler, path)
 		if plain.Code != 200 || plain.Header().Get("Content-Encoding") != "" || !strings.Contains(plain.Header().Get("Vary"), "Accept-Encoding") {
 			t.Fatal(path, plain.Code, plain.Header())
@@ -337,15 +331,14 @@ func caseConsoleStaticRevalidation(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	js := consoleGetRequest(handler, "/static/console.js")
-	css := consoleGetRequest(handler, "/static/console.css")
+	jsPath, cssPath := consoleIndexAssets(t, consoleIndex(t, dir))
+	js := consoleGetRequest(handler, jsPath)
+	css := consoleGetRequest(handler, cssPath)
 	etag := js.Header().Get("ETag")
 	if etag == "" || etag == css.Header().Get("ETag") {
 		t.Fatal("content ETags", js.Header(), css.Header())
 	}
-	for _, path := range []string{"/static/console.js", "/static/console.js?v=other"} {
-		checkConsoleRevalidation(t, handler, path, etag)
-	}
+	checkConsoleRevalidation(t, handler, jsPath, etag)
 }
 
 func checkConsoleRevalidation(t *testing.T, handler http.Handler, path, etag string) {
@@ -361,7 +354,7 @@ func checkConsoleRevalidation(t *testing.T, handler http.Handler, path, etag str
 				compareEqual(t, out.Code, http.StatusOK)
 				continue
 			}
-			if out.Code != http.StatusNotModified || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" || out.Header().Get("ETag") != etag || out.Header().Get("Cache-Control") != "no-cache" {
+			if out.Code != http.StatusNotModified || out.Body.Len() != 0 || out.Header().Get("Content-Encoding") != "" || out.Header().Get("ETag") != etag || out.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
 				t.Fatalf("%s %s: %d %v body=%d", encoding, tag, out.Code, out.Header(), out.Body.Len())
 			}
 		}
@@ -374,45 +367,39 @@ func caseConsoleVersionedAssets(t *testing.T) {
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	page := consoleGetRequest(handler, "/")
 	compareEqual(t, page.Code, http.StatusOK)
-	maps := regexp.MustCompile(`<script\b[^>]*\btype="importmap"[^>]*>([\s\S]*?)</script>`).FindAllStringSubmatch(page.Body.String(), -1)
-	if len(maps) != 1 {
-		t.Fatalf("expected one import map, got %d", len(maps))
+	compareEqual(t, page.Header().Get("Content-Security-Policy"), "default-src 'self'")
+	compareEqual(t, page.Header().Get("Cache-Control"), "no-store")
+	if strings.Contains(page.Body.String(), "importmap") {
+		t.Fatal("legacy import map still present in index.html")
 	}
-	var importMap struct{ Imports map[string]string }
-	designOK(t, json.Unmarshal([]byte(maps[0][1]), &importMap))
-	digest := sha256.Sum256([]byte(maps[0][1]))
-	wantCSP := "default-src 'self'; script-src 'self' 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'"
-	compareEqual(t, page.Header().Get("Content-Security-Policy"), wantCSP)
 	base, err := url.Parse("http://localhost:1234/")
 	designOK(t, err)
-	imports := map[string]string{}
-	for key, value := range importMap.Imports {
-		imports[consoleResolvedURL(t, base, key).String()] = consoleResolvedURL(t, base, value).String()
-	}
 	roots := regexp.MustCompile(`<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1)
-	queue := []*url.URL{}
+	seen := map[string]bool{}
 	for _, root := range roots {
 		asset := consoleResolvedURL(t, base, root[1])
-		if strings.HasPrefix(asset.Path, "/static/") {
-			queue = append(queue, asset)
+		if asset.Host != "localhost:1234" {
+			t.Fatalf("external asset in index.html: %s", asset)
 		}
-	}
-	seen := checkConsoleModuleTree(t, handler, queue, imports)
-	for _, path := range []string{"/static/console.js", "/static/console.css", "/static/graph.js", "/static/lang.js"} {
-		if !seen[path] {
-			t.Fatalf("asset traversal did not reach %s", path)
+		if !strings.HasPrefix(asset.Path, "/assets/") {
+			continue
 		}
-	}
-	for _, tc := range []struct{ path, cache string }{
-		{"/static/console.js?v=other", "no-cache"},
-		{"/static/console.css?v=" + consolePageHash, "no-cache"},
-		{"/static/lang.js?v=" + consolePageHash, "no-store"},
-	} {
-		out := consoleGetRequest(handler, tc.path)
+		seen[asset.Path] = true
+		out := consoleGetRequest(handler, asset.RequestURI())
 		compareEqual(t, out.Code, http.StatusOK)
-		compareEqual(t, out.Header().Get("Cache-Control"), tc.cache)
 		compareEqual(t, out.Header().Get("Content-Security-Policy"), "default-src 'self'")
+		compareEqual(t, out.Header().Get("Cache-Control"), "public, max-age=31536000, immutable")
 	}
+	jsPath, cssPath := consoleIndexAssets(t, page.Body.String())
+	for _, path := range []string{jsPath, cssPath} {
+		if !seen[path] {
+			t.Fatalf("index.html asset traversal did not reach %s", path)
+		}
+	}
+	langOut := consoleGetRequest(handler, "/static/lang.js")
+	compareEqual(t, langOut.Code, http.StatusOK)
+	compareEqual(t, langOut.Header().Get("Cache-Control"), "no-store")
+	compareEqual(t, langOut.Header().Get("Content-Security-Policy"), "default-src 'self'")
 }
 
 func consoleResolvedURL(t *testing.T, base *url.URL, reference string) *url.URL {
@@ -420,46 +407,6 @@ func consoleResolvedURL(t *testing.T, base *url.URL, reference string) *url.URL 
 	parsed, err := url.Parse(reference)
 	designOK(t, err)
 	return base.ResolveReference(parsed)
-}
-
-func checkConsoleModuleTree(t *testing.T, handler http.Handler, queue []*url.URL, imports map[string]string) map[string]bool {
-	t.Helper()
-	seen, paths := map[string]bool{}, map[string]bool{}
-	pattern := regexp.MustCompile(`(?m)^\s*(?:import|export)\s+(?:[^;\n]*?\s+from\s+)?['"]([^'"]+)['"]`)
-	for len(queue) > 0 {
-		asset := queue[0]
-		queue = queue[1:]
-		if seen[asset.String()] {
-			continue
-		}
-		seen[asset.String()], paths[asset.Path] = true, true
-		if asset.Host != "localhost:1234" || !strings.HasPrefix(asset.Path, "/static/") || asset.Path == "/static/elk.bundled.js" {
-			t.Fatalf("unexpected first-page asset %s", asset)
-		}
-		out := consoleGetRequest(handler, asset.RequestURI())
-		compareEqual(t, out.Code, http.StatusOK)
-		compareEqual(t, out.Header().Get("Content-Security-Policy"), "default-src 'self'")
-		if asset.Path == "/static/lang.js" {
-			compareEqual(t, asset.RawQuery, "")
-			compareEqual(t, out.Header().Get("Cache-Control"), "no-store")
-			continue
-		}
-		version := consolePageHash
-		if asset.Path == "/static/console.css" {
-			version = consoleStyleHash
-		}
-		if asset.Query().Get("v") != version || out.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
-			t.Fatalf("unversioned first-page asset %s: %v", asset, out.Header())
-		}
-		for _, match := range pattern.FindAllStringSubmatch(out.Body.String(), -1) {
-			next := consoleResolvedURL(t, asset, match[1])
-			if mapped, ok := imports[next.String()]; ok {
-				next = consoleResolvedURL(t, asset, mapped)
-			}
-			queue = append(queue, next)
-		}
-	}
-	return paths
 }
 
 func caseConsoleCompressionBodyRules(t *testing.T) {
@@ -495,16 +442,7 @@ func caseConsoleCompressionBodyRules(t *testing.T) {
 }
 
 func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
-	for _, name := range []string{"console.js", "console.css"} {
-		req := httptest.NewRequest("GET", "http://localhost:1234/static/"+name, nil)
-		out := httptest.NewRecorder()
-		handler.ServeHTTP(out, req)
-		want := joinedBundle(t, console.Files, name+".d")
-		if out.Code != 200 || out.Header().Get("Content-Type") != console.AssetType(name) || out.Body.String() != string(want) {
-			t.Fatalf("%s: %d %q body %d want %d", name, out.Code, out.Header().Get("Content-Type"), out.Body.Len(), len(want))
-		}
-	}
-	for _, path := range []string{"/static/nope.js", "/static/console.js.d/00-console.js", "/static/x.exe"} {
+	for _, path := range []string{"/assets/nope.js", "/assets/x.exe", "/assets/.keep", "/static/console.js", "/static/console.css"} {
 		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)
@@ -512,65 +450,48 @@ func caseConsoleBundleRoutes(t *testing.T, handler http.Handler) {
 			t.Fatalf("%s: %d", path, out.Code)
 		}
 	}
-	caseConsoleBundleFragment(t)
+	caseConsoleAssetFS(t)
 }
 
-func caseConsoleBundleFragment(t *testing.T) {
-	const added = "ADDED"
+func caseConsoleAssetFS(t *testing.T) {
 	fake := fstest.MapFS{
-		"console.js.d/00-early.js": {Data: []byte("EARLY")},
-		"console.js.d/20-late.js":  {Data: []byte("LATE")},
-		"console.js.d/10-added.js": {Data: []byte(added)},
+		"dist/index.html":       {Data: []byte("<!doctype html>")},
+		"dist/assets/app-1.js":  {Data: []byte("FIRST")},
+		"dist/assets/app-1.css": {Data: []byte("body{}")},
+		"dist/.keep":            {Data: []byte{}},
 	}
-	req := httptest.NewRequest("GET", "http://localhost:1234/static/console.js", nil)
-	out := httptest.NewRecorder()
-	http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !console.StaticKnown(fake, r.URL.Path) {
+	serve := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !console.AssetKnown(fake, r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
-		console.ServeStatic(w, r, fake)
-	}).ServeHTTP(out, req)
-	if out.Code != 200 || out.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || out.Body.String() != "EARLY"+added+"LATE" {
-		t.Fatalf("%d %q %s", out.Code, out.Body.String(), out.Header().Get("Content-Type"))
+		console.ServeAsset(w, r, fake)
+	})
+	req := httptest.NewRequest("GET", "http://localhost:1234/assets/app-1.js", nil)
+	out := httptest.NewRecorder()
+	serve.ServeHTTP(out, req)
+	if out.Code != 200 || out.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || out.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || out.Body.String() != "FIRST" {
+		t.Fatalf("%d %q %v", out.Code, out.Body.String(), out.Header())
 	}
 	previous := out.Header().Get("ETag")
-	fake["console.js.d/10-added.js"].Data = []byte("CHANGED")
+	fake["dist/assets/app-1.js"].Data = []byte("SECOND")
 	req.Header.Set("If-None-Match", previous)
 	out = httptest.NewRecorder()
-	console.ServeStatic(out, req, fake)
-	if out.Code != 200 || out.Body.String() != "EARLYCHANGEDLATE" || out.Header().Get("ETag") == previous {
-		t.Fatal("changed bundle was not revalidated by content", out.Code, out.Header(), out.Body)
+	serve.ServeHTTP(out, req)
+	if out.Code != 200 || out.Body.String() != "SECOND" || out.Header().Get("ETag") == previous {
+		t.Fatal("changed asset was not revalidated by content", out.Code, out.Header(), out.Body)
 	}
 	req.Header.Set("If-None-Match", out.Header().Get("ETag"))
 	out = httptest.NewRecorder()
-	console.ServeStatic(out, req, fake)
+	serve.ServeHTTP(out, req)
 	if out.Code != http.StatusNotModified || out.Body.Len() != 0 {
-		t.Fatal("unchanged bundle was not revalidated", out.Code, out.Body)
+		t.Fatal("unchanged asset was not revalidated", out.Code, out.Body)
 	}
-}
-
-func joinedBundle(t *testing.T, fsys fs.FS, dir string) []byte {
-	entries, err := fs.ReadDir(fsys, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			names = append(names, entry.Name())
+	for _, hidden := range []string{"/assets/.keep", "/assets/../index.html", "/static/index.html"} {
+		if console.AssetKnown(fake, hidden) {
+			t.Fatalf("unexpected known asset %s", hidden)
 		}
 	}
-	sort.Strings(names)
-	var buf []byte
-	for _, name := range names {
-		data, err := fs.ReadFile(fsys, dir+"/"+name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		buf = append(buf, data...)
-	}
-	return buf
 }
 
 func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {
@@ -655,11 +576,8 @@ func consoleGet(t *testing.T, s *store.Store, dir, path string) string {
 	return out.Body.String()
 }
 
-func consoleIndex(t *testing.T, project string) string {
-	data, err := console.Files.ReadFile("index.html")
-	if err == nil {
-		data, err = console.LanguagePage(data, "ko")
-	}
+func consoleIndex(t *testing.T, _ string) string {
+	data, err := console.IndexBytes(consoleFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

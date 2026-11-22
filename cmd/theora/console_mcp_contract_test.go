@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,48 +47,16 @@ func caseConsoleMCPAddPreset(t *testing.T) {
 func caseConsoleMCPDirect(t *testing.T) {
 	testHome(t)
 	_, _, _, h := writeConsole(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
-	defer server.Close()
-	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
-	writeTestFile(t, filepath.Join(dir, "mcp_direct_test.mjs"), `
-import assert from 'node:assert/strict';
-import {document,run,flush,move} from './console_dom_fixture.mjs';
-const $=id=>document.getElementById(id), calls=[], waiting=[];
-const next=path=>new Promise(resolve=>waiting.push({path,resolve}));
-run('globalThis').mcpNetwork=async(path,options={})=>{
- const reply=await fetch(new URL(path,process.argv[2]),{...options,headers:{...options.headers,Origin:'http://localhost:1234'}});
- const text=await reply.text();
- calls.push({path,method:options.method||'GET',...(options.body?{body:JSON.parse(options.body)}:{})});
- const index=waiting.findIndex(w=>w.path===path);if(index>=0)waiting.splice(index,1)[0].resolve();
- return {ok:reply.ok,status:reply.status,text:async()=>text,json:async()=>JSON.parse(text)};
-};
-run("const baseFetch=fetch;fetch=(path,options={})=>{const url=new URL(path,location);if(url.pathname==='/api/mcp'||url.pathname.startsWith('/mcp/'))return mcpNetwork(url.pathname,options);if(url.pathname==='/api/settings')return Promise.resolve({ok:true,status:200,json:async()=>({accounts:[],roles:{},models:{},judge:{}})});return baseFetch(path,options);};");
-const initial=next('/api/mcp');await move('/settings/mcp');await initial;await flush();
-const section=$('mcp-section'),field=$('mcp-tools');
-assert.ok(field,'missing read-only tools input');
-assert.equal(field.parentElement.textContent,'읽기 도구 (공백으로 구분)');
-assert.match(section.textContent,/대화/);assert.match(section.textContent,/구현·리뷰/);assert.match(section.textContent,/\{worktree\}.*command 서버의 읽기 도구만/);
-assert.equal(run('settingsFormDirty("mcp")'),false,'a newly loaded form must be clean');
-const pat=$('mcp-pat');pat.value='draft-pat';assert.equal(run('settingsFormDirty("mcp")'),true);run('paintSettings(state.settings)');
-assert.equal($('mcp-pat'),pat);assert.equal(pat.value,'draft-pat');pat.value='';
-const tools='definition \t references  diagnostics hover';field.value=tools;field.focus();
-assert.equal(run('settingsFormDirty("mcp")'),true,'tool edit must make the form dirty');
-run('paintSettings(state.settings)');await flush();
-assert.equal($('mcp-tools'),field);assert.equal(field.value,tools);assert.equal(document.activeElement,field);
-field.value='';assert.equal(run('settingsFormDirty("mcp")'),false,'clearing the edit must restore the baseline');field.value=tools;
-$('mcp-name').value='language';$('mcp-command').value='runner --workspace {worktree}';$('mcp-token').value='direct-token-private';
-const loaded=next('/api/mcp');section.querySelectorAll('[data-action="mcp-add"]').at(-1).click();await loaded;await flush();
-assert.deepEqual(calls.filter(c=>c.path==='/mcp/add').at(-1).body,{name:'language',command:'runner --workspace {worktree}',url:'',token:'direct-token-private',tools});
-assert.match($('mcp-section').textContent,/definition, references, diagnostics, hover/);
-assert.equal(run('settingsFormDirty("mcp")'),false,'the saved form must start clean');
-`)
-	runConsoleBrowser(t, dir, "mcp_direct_test.mjs", server.URL)
+	out := consolePost(h, "/mcp/add", `{"name":"language","command":"runner --workspace {worktree}","url":"","token":"direct-token-private","tools":"definition \t references  diagnostics hover"}`)
+	if out.Code != 200 || strings.Contains(out.Body.String(), "direct-token-private") {
+		t.Fatalf("direct command add = %d %s", out.Code, out.Body)
+	}
 	servers, invalid, err := config.LoadMCP(secretsFileIn("mcp.json"))
 	want := config.MCPServer{Command: []string{"runner", "--workspace", "{worktree}"}, Token: "direct-token-private", Tools: []string{"definition", "references", "diagnostics", "hover"}}
 	if err != nil || len(invalid) != 0 || !reflect.DeepEqual(servers["language"], want) {
 		t.Fatalf("direct add = %+v, invalid=%v, err=%v", servers, invalid, err)
 	}
-	out := consolePost(h, "/mcp/add", `{"name":"remote","url":"https://example.invalid/mcp","tools":"list  inspect"}`)
+	out = consolePost(h, "/mcp/add", `{"name":"remote","url":"https://example.invalid/mcp","tools":"list  inspect"}`)
 	servers, invalid, err = config.LoadMCP(secretsFileIn("mcp.json"))
 	if out.Code != 200 || err != nil || len(invalid) != 0 || !reflect.DeepEqual(servers["remote"], config.MCPServer{URL: "https://example.invalid/mcp", Tools: []string{"list", "inspect"}}) {
 		t.Fatalf("direct URL add = %+v, status=%d, invalid=%v, err=%v", servers, out.Code, invalid, err)
@@ -105,15 +72,6 @@ func caseConsoleMCPCredentialSnapshot(t *testing.T) {
 	if clean("saved-pat-unique saved-env-unique") != "[redacted] [redacted]" {
 		t.Fatal("credential snapshot was not masked")
 	}
-}
-
-func caseConsoleMCPDOM(t *testing.T) {
-	testHome(t)
-	dir, _, _, h := writeConsole(t)
-	seedConsoleMCP(t, dir)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
-	defer server.Close()
-	runConsoleBrowser(t, consoleReadRoot, "console_mcp_test.mjs", server.URL)
 }
 
 func caseConsoleMCPDamaged(t *testing.T) {
@@ -198,12 +156,4 @@ func mcpRows(t *testing.T, h http.Handler) []consoleRow {
 		t.Fatal(err)
 	}
 	return data.Servers
-}
-
-func seedConsoleMCP(t *testing.T, dir string) {
-	mcpFile(t, dir, `{"servers":{"online":{"command":["runner","saved-env-unique"],"tools":["look"],"env":{"KEY":"saved-env-unique"}},"broken":{"url":"https://example.com/mcp","token":"saved-pat-unique"},"waiting":{"command":["runner"]}}}`)
-	raw := `{"at":"2026-10-18T00:00:00Z","servers":{"online":{"state":"connected","tools":7},"broken":{"state":"error","tools":0,"error":"connection failed saved-pat-unique saved-env-unique <img src=x>"}}}`
-	if err := os.WriteFile(filepath.Join(dir, ".theora", "data", "mcp-status.json"), []byte(raw), 0600); err != nil {
-		t.Fatal(err)
-	}
 }

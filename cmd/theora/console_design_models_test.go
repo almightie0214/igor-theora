@@ -136,12 +136,13 @@ func checkDesignReviewerStart(t *testing.T) {
 			writeTestFile(t, settingsPath(), cfg)
 			initial := designRead(t, h, "/api/settings")["design_model"].(map[string]any)
 			checkDesignReviewerLimits(t, h, initial)
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				r.Host = "localhost:1234"
-				h.ServeHTTP(w, r)
-			}))
-			defer server.Close()
-			runConsoleBrowser(t, consoleReadRoot, "console_design_start_test.mjs", server.URL, saved)
+			if saved == "invalid" {
+				designStatus(t, consolePost(h, "/design/model", `{"chat":0,"model":`+designSecondPick+`}`), 200, "")
+				checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "second")
+			}
+			startBody, err := json.Marshal(map[string]any{"chat": 0, "text": "reviewer start snapshot", "model": initial})
+			designOK(t, err)
+			designStatus(t, consolePost(h, "/design/send", string(startBody)), 200, "")
 			chats, err := s.DesignChats(contractContext(t))
 			designOK(t, err)
 			if len(chats) != 1 {

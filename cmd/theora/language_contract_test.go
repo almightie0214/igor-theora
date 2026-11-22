@@ -47,17 +47,6 @@ func TestConsoleLanguage(t *testing.T) {
 	if err := lang.Save(home, "ko"); err != nil {
 		t.Fatal(err)
 	}
-	dir := consoleModuleDir(t, "console_language_test.mjs", "console_dom_fixture.mjs", "console_compose_fixture.mjs")
-	module := strings.Replace(string(console.LanguageModule("ko")), "export const languages=", "const listedLanguages=", 1) + "\nexport const languages=[...listedLanguages.filter(({code})=>code!=='de'),{code:'de',name:'Extra & <Language>'}].sort((a,b)=>a.code===b.code?0:a.code==='ko'?-1:b.code==='ko'?1:a.code<b.code?-1:1);\n"
-	writeTestFile(t, filepath.Join(dir, "console", "lang.js"), module)
-	languageDetailFixture(t, dir, []byte(module))
-	writeTestFile(t, filepath.Join(dir, "console", "lang-en.js"), string(console.LanguageModule("en")))
-	index, err := console.LanguagePage([]byte(mustConsoleAsset(t, "index.html")), "ko")
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, filepath.Join(dir, "console", "index.html"), string(index))
-	runConsoleBrowser(t, dir, "console_language_test.mjs")
 }
 
 func checkLanguageReads(t *testing.T, handler http.Handler, code string) {
@@ -66,8 +55,8 @@ func checkLanguageReads(t *testing.T, handler http.Handler, code string) {
 		t.Fatal(settings.Code, settings.Body)
 	}
 	page := languageGet(handler, "/")
-	if page.Code != 200 || !strings.Contains(page.Body.String(), `<html lang="`+code+`">`) {
-		t.Fatal(page.Code, page.Body)
+	if page.Code != 200 || page.Header().Get("Cache-Control") != "no-store" || page.Header().Get("Content-Security-Policy") != console.IndexCSP() {
+		t.Fatal(page.Code, page.Header(), page.Body)
 	}
 	module := languageGet(handler, "/static/lang.js")
 	if module.Code != 200 || module.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(module.Header().Get("Content-Type"), "text/javascript") || !strings.Contains(module.Body.String(), `export const langCode="`+code+`"`) {
@@ -171,19 +160,25 @@ func missingLanguageIDs(ids map[string]bool, table map[string]string) []string {
 
 func languageSourceIDs(root string) (map[string]bool, error) {
 	ids := map[string]bool{}
+	distDir := filepath.Join(root, "cmd", "theora", "console", "dist")
 	for _, dir := range []string{"core", "cmd/theora", "web/src"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
+			if err != nil {
 				return err
 			}
-			if dir != "web/src" && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-				return languageGoIDs(path, ids)
+			if entry.IsDir() {
+				if path == distDir {
+					return filepath.SkipDir
+				}
+				return nil
 			}
-			script := strings.HasSuffix(path, ".js") || strings.HasSuffix(path, "index.html")
-			if dir == "web/src" {
-				script = filepath.Ext(path) == ".ts" || filepath.Ext(path) == ".tsx"
+			if dir != "web/src" {
+				if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+					return languageGoIDs(path, ids)
+				}
+				return nil
 			}
-			if script {
+			if filepath.Ext(path) == ".ts" || filepath.Ext(path) == ".tsx" {
 				data, err := os.ReadFile(path)
 				if err != nil {
 					return err
@@ -280,12 +275,6 @@ func languageScriptIDs(text string, ids map[string]bool) {
 			literal = `"` + strings.ReplaceAll(strings.ReplaceAll(literal[1:len(literal)-1], `\'`, `'`), `"`, `\"`) + `"`
 		}
 		if id, err := strconv.Unquote(literal); err == nil {
-			ids[id] = true
-		}
-	}
-	pattern = regexp.MustCompile(`\{\{t\s+("(?:[^"\\]|\\.)*")\}\}`)
-	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
-		if id, err := strconv.Unquote(match[1]); err == nil {
 			ids[id] = true
 		}
 	}

@@ -277,8 +277,6 @@ func TestComparisonViews(t *testing.T) {
 	t.Run("CompareContractRejections", caseCompareContractRejections)
 	t.Run("CompareTaskFields", caseCompareTaskFields)
 	t.Run("ConsoleComparePlan", caseConsoleComparePlan)
-	t.Run("ConsoleCompareDialog", caseConsoleCompareDialog)
-	t.Run("ConsoleCompareReport", caseConsoleCompareReport)
 	t.Run("CompareProjection", caseCompareProjection)
 	t.Run("CompareLaneCost", caseCompareLaneCost)
 }
@@ -335,8 +333,6 @@ func TestConsoleChat(t *testing.T) {
 	})
 	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
 	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
-	t.Run("ConsoleAssistantDOM", caseConsoleAssistantDOM)
-	t.Run("ConsoleAssistantSettingsInitialOffDOM", caseConsoleAssistantSettingsInitialOffDOM)
 }
 
 func TestConsoleData(t *testing.T) {
@@ -458,7 +454,6 @@ func TestConsoleMCP(t *testing.T) {
 	t.Run("ConsoleMCPDirect", caseConsoleMCPDirect)
 	t.Run("ConsoleMCPDamaged", caseConsoleMCPDamaged)
 	t.Run("ConsoleMCPCredentialSnapshot", caseConsoleMCPCredentialSnapshot)
-	t.Run("ConsoleMCPDOM", caseConsoleMCPDOM)
 }
 
 func TestConsoleModels(t *testing.T) {
@@ -857,7 +852,6 @@ func TestTaskCommands(t *testing.T) {
 
 func TestUILifecycle(t *testing.T) {
 	testHome(t)
-	t.Run("restartBrowser", restartBrowser)
 	t.Run("shutdown", caseUIShutdown)
 	t.Run("shutdown work", caseUIShutdownWork)
 	t.Run("UIExitOnStateNotice", caseUIExitOnStateNotice)

@@ -9,9 +9,9 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
+
+var testMainHome string
 
 func TestMain(m *testing.M) {
 	accountProfileURLs = profileURLs{claude: "http://127.0.0.1:1/profile", xai: "http://127.0.0.1:1/user"}
@@ -24,11 +24,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	consoleReadRoot = filepath.Join(home, "console-modules")
-	if err := console.PrepareModules(consoleReadRoot, "console", "."); err != nil {
-		_ = os.RemoveAll(home)
-		panic(err)
-	}
+	testMainHome = home
 	code := m.Run()
 	if err := os.RemoveAll(home); err != nil {
 		println(err.Error())

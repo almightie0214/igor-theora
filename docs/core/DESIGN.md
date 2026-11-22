@@ -37,7 +37,7 @@
 | `core/fileio` | 파일 교체·한 번 게시·이름 바꾸기·대상 읽기, Windows 일시 거부의 유한 재시도를 맡는 leaf |
 
 - import는 표준 라이브러리, 직접 의존 4개(modernc sqlite, x/sys, MCP go-sdk는 agent에서만, go-webview2 loader는 cmd/theora에서만), 허용 방향의 core만 쓴다. 역방향은 테스트에도 금지다. 의존을 늘리려면 이 표부터 바꾼다.
-- 콘솔의 목표 구조는 `web/`의 React·TypeScript 앱이다. 모양은 UI 디자인 표준을 따르고 React Aria는 조작·접근성만 맡는다. 의존성은 판본을 고정하고 앱은 외부 자산을 요청하지 않는다. 모든 화면이 준비될 때까지 기존 콘솔을 내며, 준비가 끝나면 서빙을 한 번에 전환한다.
+- 콘솔은 `web/`의 React·TypeScript 앱이며 `npm run build`로 `cmd/theora/console/dist/`에 빌드해 바이너리에 내장한다. 모양은 UI 디자인 표준을 따르고 React Aria는 조작·접근성만 맡는다. 의존성은 판본을 고정하고 앱은 외부 자산을 요청하지 않는다.
 
 ## 3. 코드와 테스트 규칙
 
@@ -47,7 +47,7 @@
 - 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
 - interface는 소비자가 정의한다. 환경변수로 동작을 바꾸지 않는다. 로그는 slog JSON stderr 하나다. 주석은 코드로 알 수 없는 이유만 쓴다.
-- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, 콘솔 browser, `cmd/theora/webcheck`의 실제 Chromium fixture 스모크). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
+- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, `cmd/theora/webcheck`의 실제 Chromium fixture 스모크). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
 - `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, `os/exec` 파일 허용 목록, `core/gitops` 밖 `git` 실행 금지.
 
 ## 4. 실행 모델
@@ -111,7 +111,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 프로젝트 루트의 `theora.gate.json`(`commands` argv 배열, 선택 `affected`·`timeout`)이 merge 조건이다. 모르는 키는 오류, 셸 해석 없음, 첫 실패에서 멈춤, timeout·취소 때 process tree 전체 종료.
 - 자기 약화를 막기 위해 candidate gate는 attempt base의 정의를, 병합 tree gate는 병합 직전 head의 정의를 쓴다. 정의가 없어도 Task `checks`는 review 단계에서 실행하고 프로젝트 gate만 생략한다(통과가 아님).
 - `{affected}`는 selector(`cmd/affected`)가 변경 경로에서 고른 패키지로 펼친다. 결과가 비면 그 명령은 skipped. selector 실패는 gate 실패다.
-- 이 저장소의 gate: build → vet → structurecheck → `go test {affected}` → uicheck.
+- 이 저장소의 gate: web `npm ci` → web `npm run build` → `go build` → `go vet` → structurecheck → `go test {affected}` → uicheck.
 - 출력은 명령별 1MiB까지 캡처하고 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go` 한 곳이 만든다.
 - 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다.
 
@@ -234,7 +234,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - CLI 바이너리 안의 읽기·쓰기·명령은 바이너리에 맡기고 권한 요청에는 모두 허용으로 답한다. Theora 파일·명령 도구의 경계, checker 명령 제한, 비서 행동 판정·승인·되돌리기는 Theora 도구에만 적용한다. 바이너리 자체 workspace 규칙과 사용자의 거부 설정은 유지하며 하네스 계약은 instructions로 전달한다. 작업 위치의 분리는 보안 경계가 아니며 바이너리의 절대 경로 쓰기를 막지 않는다.
 - Theora 자신의 인증 처리에서 토큰·키는 홈 `secrets/`의 0600 파일과 메모리에만 두고 로그·DB·오류·UI에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다. 이 규칙은 파일 도구로 읽은 자격 글을 가린다는 뜻이 아니다.
 - 모든 Task 역할의 파일 읽기 도구는 `~/.theora/secrets/`(링크 포함)를 거부한다. 그 밖에는 사용자 계정으로 읽히는 PC 파일을 절대 경로로 읽는다. 다른 저장소의 `.git`, 프로젝트들의 `.theora`(저장 도구 출력·evidence·다른 Task worktree), Theora 홈의 `config/` 설정과 `~/.ssh`·`~/.codex`·`~/.claude` 같은 다른 도구의 자격 파일도 포함한다. OS 권한 오류와 기존 이진 파일 거절은 남는다. 읽은 내용은 가림 없이 모델 대화와 이벤트 기록에 들어가며 요청 기록도 그 결과를 담는다. 쓰기는 worktree 안에 묶지만 OS sandbox가 없으므로 `run`이 있는 역할은 비밀 파일과 네트워크를 직접 쓸 수 있고, 링크 해석과 열기 사이의 링크 변경 경합도 남는다. 밖 자료의 판본 고정은 Goal 작성자·사용자의 몫이며 엔진은 밖 디렉터리를 감시하지 않는다.
-- 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 정적 파일 캐시(§18) 외에는 no-store, CSP `default-src 'self'`이며 index HTML만 import map hash 하나를 더 허용한다.
+- 콘솔은 127.0.0.1에만 bind하고 Host(로컬·`.ts.net`)·Origin·Sec-Fetch-Site로 막는다. Funnel 요청은 403. 응답은 해시 정적 자산 캐시(§18) 외에는 no-store이며, `/visual` sandbox 외 모든 응답의 CSP는 `default-src 'self'`다.
 - MCP 서버 결과와 도구 결과는 비신뢰 자료이며 지시나 권한으로 받아들이지 않는다. MCP 결과의 비밀 가림·주입 의심 결과 이스케이프는 파일 도구가 읽은 자격 글의 가림을 보장하지 않는다.
 - 브라우저의 프록시·임시 프로필 경계는 사고 예방이다. 구현자 `run`과 명령 serve는 OS sandbox가 없으며 사용자 OS 권한으로 돈다. 브라우저로 읽은 페이지 글도 모델 대화·이벤트 기록에 남는다.
 - `read_url`의 URL 검사는 형식·길이·비밀 패턴(퍼센트 디코딩 형태 포함)까지이며 비밀 파일을 읽거나 알려진 비밀값을 모아 비교하지 않는다. 패턴에 맞지 않는 비밀값이 다른 도구 출력 등으로 모델에 들어오면 URL로 나갈 수 있고, 공개 URL의 path·query로 짧은 자료가 나갈 수도 있다. 받은 웹 글은 모델 대화·이벤트 기록에 남는다.
@@ -249,7 +249,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 부모(`theora run`, 홈 `parent.lock`)는 자식 `run --child`를 띄우고 기다린다. 자식은 홈 `engine.lock`을 쥐고 모든 프로젝트를 맡는다. 잠금은 OS 파일 잠금이다.
 - 자식 종료: 0 종료 · 2 설정 오류 종료 · 3 `<bin>.new`를 설치하고 재시작 · 그 밖은 잠시 뒤 재시작. 새 바이너리가 시작에 실패하면 사람이 백업 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀·수정 Goal 자동 등록은 없다.
-- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·go.mod·go.sum·contracts.go·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점에 있을 때 교체한다.
+- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·web·go.mod·go.sum·contracts.go·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 `web/` `npm ci`·`npm run build` 뒤 Go 바이너리를 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점에 있을 때 교체한다.
 - 프로젝트 참가 실패는 그 프로젝트만 unavailable로 두고 나머지는 계속 돈다. 종료는 취소 → worker 합류 → 마지막 기록 → Store 닫기 순서다.
 - wake: 버퍼 1 채널(관리·채팅)과 답 대기 방송. job 완료·Store commit·시각 예약(backoff 등)이 깨운다. 주기 tick·안전망 polling은 없다.
 - 관찰 파일 `parent.state`·`run.state`는 단일 writer가 내용이 바뀔 때만 쓴다.
@@ -286,7 +286,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 화면: Task 보드(상태별·Goal별·그래프), Task 상세(로그·개요·결정·Goal), 실행 제어, 작업 이력, 프로젝트, 사용량, 비교, 설정, 사용현황 패널, 받은편지함, 설계 대화(§20). Task 보드는 접수된 전달 대기 입력을 진행 문구 앞에 보인다. Task 로그는 전달 대기 입력을 맨 아래 묶음에, 전달 트랜잭션이 요청 이벤트에 남긴 입력을 펼칠 수 있는 “입력” 줄로 보인다.
 - Task 상세의 질문과 보드의 답 대기 줄, 결정 보기의 Goal 대화 링크는 해당 Goal의 대화를 연다.
 - 검색·사용량 응답은 자기 행의 Goal 머리·이름을 싣는다. 검색은 일치한 Task의 Goal 머리만 `summary` 없이 보내고, 사용량은 필터·facet·집계 행과 Task 키에 나온 Goal의 번호·제목만 보낸다. 화면은 base에 없는 검색 Goal 머리를 결과에서 보충하고, 사용량 Goal 이름은 사용량 응답에서 찾는다.
-- UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), 정적 파일은 판본이 맞는 주소(`?v=<ui_page>`, `console.css`는 `?v=<ui_style>`)면 immutable, 그 밖은 `no-cache`와 내용 hash `ETag`로 재검증한다(`lang.js`·HTML·API는 `no-store`). 모듈 판본 주소는 HTML의 import map이 정하고 HTML 응답 CSP는 그 import map 내용의 hash 하나만 더 허용한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다.
+- UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), Vite가 해시한 `/assets/*` 자산은 immutable과 내용 hash `ETag`로 서빙하며 `index.html`·`/static/lang.js`·API는 `no-store`다. 웹 빌드(`dist/index.html`)가 없으면 `theora ui`는 "웹 빌드 없음" 오류로 시작을 거부한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다.
 - 콘솔 viewport는 홈 화면 앱(standalone)의 헤더를 상태 표시줄 아래에 두기 위해 cover를 쓰지 않으며, 안전 영역 여백은 `--safe-*`(`env`)가 맡는다.
 - 숨은 탭·외부 조회는 §16을 따른다.
 

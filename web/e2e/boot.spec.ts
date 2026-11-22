@@ -1,12 +1,18 @@
 import { expect, test } from './test';
 
 test('opens the built console with fixture language and no CSP, network or console errors', async ({ context, page, baseURL }) => {
-  if (!baseURL) throw new Error('Missing preview origin');
+  if (!baseURL) throw new Error('Missing fixture origin');
   const origin = new URL(baseURL).origin;
   const external: string[] = [];
   const errors: string[] = [];
+  const assetCaches: string[] = [];
   context.on('request', request => {
     if (new URL(request.url()).origin !== origin) external.push(request.url());
+  });
+  page.on('response', response => {
+    if (new URL(response.url()).pathname.startsWith('/assets/')) {
+      assetCaches.push(response.headers()['cache-control'] ?? '');
+    }
   });
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('pageerror', error => errors.push(error.message));
@@ -19,12 +25,15 @@ test('opens the built console with fixture language and no CSP, network or conso
   const response = await page.goto('/');
   expect(response?.status()).toBe(200);
   expect(await response?.headerValue('content-security-policy')).toBe("default-src 'self'");
+  expect(await response?.headerValue('cache-control')).toBe('no-store');
   expect((await language).ok()).toBe(true);
   const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
   await expect(workspace).toBeVisible();
   await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
   await expect(page).toHaveTitle('Theora · 로컬 콘솔');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  expect(assetCaches.length).toBeGreaterThan(0);
+  expect(assetCaches.every(value => value === 'public, max-age=31536000, immutable')).toBe(true);
   expect(await page.evaluate(() => Reflect.get(window, 'cspViolations'))).toEqual([]);
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
@@ -61,7 +70,7 @@ test('forwards browser assets, API, streams and writes to the isolated fixture',
     stream.onerror = () => { stream.close(); reject(new Error('Could not read fixture stream')); };
   }));
   expect(base).toContain('theora-uicheck-board');
-  if (!baseURL) throw new Error('Missing preview origin');
+  if (!baseURL) throw new Error('Missing fixture origin');
   // Invalid input reaches the real write handler without changing any setting.
   const accepted = await request.post('/settings/language', { data: {}, headers: { origin: baseURL } });
   expect(accepted.status()).toBe(400);

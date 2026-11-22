@@ -2,3 +2,5 @@
 .memory/
 /.theora/
 /start-theora.bat
+/cmd/theora/console/dist/*
+!/cmd/theora/console/dist/.keep

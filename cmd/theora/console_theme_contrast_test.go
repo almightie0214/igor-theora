@@ -1,40 +1,60 @@
 package main
 
 import (
+	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
 type themeColor struct {
 	r, g, b, a float64
 }
 
-func TestThemeContrast(t *testing.T) {
-	testHome(t)
-	data, err := console.AssetBytes(console.Files, "console.css")
+func readWebThemeCSS(t *testing.T) string {
+	t.Helper()
+	var buf strings.Builder
+	err := filepath.WalkDir(filepath.Join("..", "..", "web", "src"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".css" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		buf.Write(data)
+		buf.WriteByte('\n')
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	blocks := regexp.MustCompile(`(:root,\[data-theme\]|(?::root,)?\[data-(?:theme|scheme)=[\w-]+\])\{([^{}]*)\}`).FindAllStringSubmatch(string(data), -1)
+	return buf.String()
+}
+
+func TestThemeContrast(t *testing.T) {
+	testHome(t)
+	data := readWebThemeCSS(t)
+	blocks := regexp.MustCompile(`(:root\s*,\s*\[data-theme\]|(?::root\s*,\s*)?\[data-(?:theme|scheme)=[\w-]+\])\s*\{([^{}]*)\}`).FindAllStringSubmatch(data, -1)
 	shared := map[string]string{}
 	schemes := map[string]map[string]string{}
 	themes := map[string]map[string]string{}
 	for _, block := range blocks {
+		selector := strings.ReplaceAll(block[1], " ", "")
 		values := themeDeclarations(block[2])
 		switch {
-		case block[1] == ":root,[data-theme]":
+		case selector == ":root,[data-theme]":
 			for name, value := range values {
 				shared[name] = value
 			}
-		case strings.HasPrefix(block[1], "[data-scheme="):
-			schemes[strings.TrimSuffix(strings.TrimPrefix(block[1], "[data-scheme="), "]")] = values
+		case strings.HasPrefix(selector, "[data-scheme="):
+			schemes[strings.TrimSuffix(strings.TrimPrefix(selector, "[data-scheme="), "]")] = values
 		default:
-			id := strings.TrimSuffix(strings.Split(block[1], "[data-theme=")[1], "]")
+			id := strings.TrimSuffix(strings.Split(selector, "[data-theme=")[1], "]")
 			themes[id] = values
 		}
 	}

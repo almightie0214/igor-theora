@@ -21,7 +21,7 @@ export async function fixturePost(request: APIRequestContext, origin: string, pa
 
 // Only used with settingsTest's mutex and its private uicheck --serve HOME.
 export async function prepareChatModel(request: APIRequestContext, origin: string) {
-  if (!process.env.THEORA_E2E_FIXTURE_PORT || !process.env.THEORA_E2E_PREVIEW_PORT) throw new Error('Missing private fixture ports');
+  if (!process.env.THEORA_E2E_FIXTURE_PORT) throw new Error('Missing private fixture port');
   const saved = await (await request.get('/api/settings')).json() as Settings;
   const capabilities = Object.fromEntries(Object.entries(saved.models).flatMap(([provider, models]) => models.map(model => [
     `${provider}:${model.id}`, { context_tokens: model.context_tokens ?? 0, reasoning_efforts: model.reasoning_efforts, service_tiers: model.service_tiers },

@@ -52,9 +52,9 @@ export async function withSettingsLock<T>(key: string, action: () => Promise<T>,
 }
 export const settingsTest = test.extend<{ settingsWriter: void }>({
   settingsWriter: [async ({}, use) => {
-    const fixture = process.env.THEORA_E2E_FIXTURE_PORT, preview = process.env.THEORA_E2E_PREVIEW_PORT;
-    if (!fixture || !preview) throw new Error('Missing fixture execution identity');
-    await withSettingsLock(`${fixture}:${preview}`, use);
+    const fixture = process.env.THEORA_E2E_FIXTURE_PORT;
+    if (!fixture) throw new Error('Missing fixture execution identity');
+    await withSettingsLock(fixture, use);
   }, { auto: true }],
 });
 

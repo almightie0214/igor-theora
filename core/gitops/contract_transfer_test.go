@@ -49,6 +49,10 @@ func checkBuildHistory(t *testing.T) {
 			gitTest(t, dir, "add", ".")
 			gitTest(t, dir, "commit", "-qm", "docs only")
 			docs := gitTest(t, dir, "rev-parse", "HEAD")
+			put(t, dir, "web/src/app.ts", "export const cutover = true;\n")
+			gitTest(t, dir, "add", ".")
+			gitTest(t, dir, "commit", "-qm", "web change")
+			webChange := gitTest(t, dir, "rev-parse", "HEAD")
 			put(t, dir, "core/change.go", "next\n")
 			gitTest(t, dir, "commit", "-qam", "next build")
 			build := gitTest(t, dir, "rev-parse", "HEAD")
@@ -64,6 +68,7 @@ func checkBuildHistory(t *testing.T) {
 			}{
 				{"same", failed, failed, false},
 				{"descendant-docs", failed, docs, false},
+				{"descendant-web", docs, webChange, true},
 				{"older-diff", failed, base, true},
 				{"diverged-docs", failed, divergedDocs, false},
 				{"diverged-build", failed, divergedBuild, true},

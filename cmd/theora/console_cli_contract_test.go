@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,7 +17,6 @@ import (
 
 func TestCLIConsole(t *testing.T) {
 	t.Run("Server", checkCLIConsoleServer)
-	t.Run("DOM", checkCLIConsoleDOM)
 }
 
 const cliNoEffortModel = "gpt-oss-120b-medium"
@@ -265,108 +262,3 @@ func cliConsoleCatalogPeer(in *json.Decoder, out *json.Encoder, fail bool) error
 	}
 	return nil
 }
-
-func cliConsoleDOMFixture(t *testing.T) consoleRow {
-	t.Helper()
-	// PATH is isolated only for fixture API reads, not for the Node launcher.
-	for _, name := range []string{"PATH", "PATHEXT"} {
-		value, set := os.LookupEnv(name)
-		defer func() {
-			if set {
-				designOK(t, os.Setenv(name, value))
-			} else {
-				designOK(t, os.Unsetenv(name))
-			}
-		}()
-	}
-	f := newCLIConsoleFixture(t)
-	cliRouteInstall(t, f.binDir)
-	return consoleRow{
-		"providers": designRead(t, f.http, "/api/snapshot")["providers"],
-		"settings":  designRead(t, f.http, "/api/settings"),
-		"models":    readCLIConsoleModels(t, f.http),
-	}
-}
-
-func checkCLIConsoleDOM(t *testing.T) {
-	fixture := cliConsoleDOMFixture(t)
-	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
-	designOK(t, os.WriteFile(filepath.Join(dir, "cli-fixture.json"), mustJSON(t, fixture), 0600))
-	writeTestFile(t, filepath.Join(dir, "cli-console.mjs"), cliConsoleDOM)
-	runConsoleBrowser(t, dir, "cli-console.mjs")
-}
-
-const cliConsoleDOM = `
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {boot,run,flush,move,dispatch,V,document,$,Element,apiOverrides,baseFor} from './console_dom_fixture.mjs';
-const {providers,settings,models}=JSON.parse(await readFile('cli-fixture.json','utf8'));
-const cli=providers.filter(p=>p.cli);
-const codex=providers.find(p=>p.id==='codex');codex.connected=true;
-const codexModel={id:'gpt-6.1-sol',listed:true,context_tokens:1050000};
-models.codex=[codexModel];
-settings.accounts=[{provider:'codex',key:'codex',name:'test HTTP account',rank:1,connected:true}];
-settings.judge={...settings.judge,mode:'chat',provider:'codex',model:codexModel.id};
-apiOverrides.set('/api/settings',settings);apiOverrides.set('/api/settings/models',models);apiOverrides.set('/api/quotas',[]);
-apiOverrides.set('/api/design',{chats:[]});
-Object.defineProperties(Element.prototype,{
- outerHTML:{set(html){const box=document.createElement('div');box.innerHTML=html;for(const child of [...box.children])this.before(child);this.remove();}},
- previousElementSibling:{get(){const items=this.parentElement?.children||[];return items[items.indexOf(this)-1];}}
-});
-globalThis.document=document;globalThis.designViews=V;
-globalThis.window={matchMedia:()=>({matches:false}),addEventListener(){},innerWidth:1440};
-globalThis.ResizeObserver=class{observe(){}disconnect(){}};
-globalThis.MutationObserver=class{observe(){}disconnect(){}};
-const source=(await readFile('./console/design.js','utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.designViews;');
-const D=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
-boot('http://fixture.invalid/settings/accounts',undefined,false,D,null,false);
-run('globalThis.CSS={escape:value=>value};window.innerWidth=1440;window.innerHeight=900;');
-const base=baseFor('A');
-base.snapshot.providers=providers.map(p=>p.id==='claudecode'?{...p,connected:false}:p);
-await run('events.handlers.base({data:'+JSON.stringify(JSON.stringify({sources:[base]}))+'})');await flush();
-for(const provider of cli){
- const group=document.querySelector('table.provider-table').querySelector('tbody[data-provider="'+provider.id+'"]');
- assert.ok(group,provider.name+' account row missing');
- assert.ok(group.textContent.includes(provider.name));
- assert.ok(group.textContent.includes(provider.command));
- assert.match(group.textContent,/터미널.*로그인/);
- assert.ok(group.textContent.includes(provider.id==='agy'?'연결됨':'연결 안 됨'));
- assert.equal(group.querySelectorAll('button').length,0);
-}
-document.querySelector('[data-action="account-add"]').click();
-const add=$('account-choices');assert.ok(add.textContent.includes(codex.name));
-for(const provider of cli)assert.ok(!add.textContent.includes(provider.name));
-$('account-dialog').querySelector('[data-action="account-cancel"]').click();
-await run('screenRows('+JSON.stringify({source:'A',providers})+')');await flush();
-const mode=$('judge-mode');mode.value='chat';dispatch('change',{target:mode});await flush();
-const judge=$('judge-chat-model');
-const values=select=>select.options.map(option=>option.getAttribute('value'));
-assert.deepEqual(values(judge),['','codex:gpt-6.1-sol']);
-// Even when another surface reports a connected account, the provider kind excludes it from this picker.
-const judgeFixture=document.createElement('select');
-judgeFixture.innerHTML=V.judgeModels(models,[...settings.accounts,...cli.map(p=>({provider:p.id,connected:true}))],'');
-assert.deepEqual(values(judgeFixture),['','codex:gpt-6.1-sol']);
-await move('/settings/roles');
-const keys=['agy:gemini-4-carbon','claudecode:sonnet'];
-for(const role of ['implementer','reviewer']){
- const row=document.querySelector('tbody[data-role="'+role+'"]').querySelector('[data-role-row]');
- row.querySelector('.model-name').click();
- const menu=row.querySelector('.role-menu');assert.equal(menu.hidden,false);
- for(const key of keys)assert.ok(menu.querySelector('[data-pick="'+key+'"]'),role+' missing '+key);
- row.querySelector('.model-name').click();
-}
-$('models-card').querySelector('[data-action="models-fold"]').click();
-const key='claudecode:manual-model', row=$('models-card').querySelector('[data-key="'+key+'"]');
-assert.equal(row.hidden,false);
-row.querySelector('[data-edit-part="window"]').click();
-const panel=document.querySelector('.model-panel');
-assert.ok(panel.matches(':popover-open'));
-assert.ok(panel.querySelector('input[data-window="'+key+'"]'));
-assert.ok(panel.querySelector('input[data-effort="'+key+'"]'),'exercise unavailable effort measurement as well');
-assert.equal(panel.querySelectorAll('[data-action="models-measure"]').length,0);
-await move('/design');
-$('design-model').click();$('design-model-name').click();
-const list=$('design-model-list');
-for(const key of keys)assert.ok(list.querySelector('[data-value="'+key+'"]'),'design missing '+key);
-console.log('PASS CLI accounts, role/design menus, judge exclusion and manual-only model editing');
-`

@@ -14,7 +14,7 @@ Goal 초안·독립 설계 검토·사람의 등록 요청 (또는 CLI goal.json
 
 ## 전제
 
-- 개발 빌드는 Go 1.26 이상, 실행은 Git 2.36 이상이 필요하다.
+- 개발 빌드는 Go 1.26 이상과 Node.js 24 이상(npm), 실행은 Git 2.36 이상이 필요하다.
 - 사용할 provider의 계정과 필수 역할 **구현자·검토자**의 provider/model/effort 설정이 필요하다. 역할의 기본 모델은 없다.
 - GitHub·`gh`는 선택적인 Goal issue 사본 연동이지 병합 조건이 아니다. **등록된 로컬 Goal 카드가 정본**이다.
 - 착륙은 `project.branch`의 upstream에 non-force push하는 한 경로다. 원격 설정이 없으면 프로젝트 추가·엔진 참가가 `<프로젝트>/.theora/origin.git`의 로컬 bare origin과 `theora-local` 원격을 준비한다. 불완전한 사용자 upstream은 자동으로 덮어쓰지 않는다 ([DESIGN §9](docs/core/DESIGN.md)).
@@ -29,10 +29,14 @@ Windows에서 네이티브로 실행한다. Linux/macOS에서는 아래 바이�
 ### 1. 빌드와 프로젝트 추가
 
 ```powershell
+npm --prefix web ci
+npm --prefix web run build
 go build -o .theora/bin/theora.exe ./cmd/theora
 .theora/bin/theora.exe project add "<프로젝트 절대 경로>" --name "<이름>"
 .theora/bin/theora.exe project list
 ```
+
+웹 빌드(`npm --prefix web run build`) 없이 `go build`한 바이너리는 컴파일되지만 `theora ui`가 `웹 빌드 없음` 오류로 시작을 거부한다.
 
 대상은 기존 저장소나 빈 디렉터리여도 된다. 이름을 생략하면 디렉터리 마지막 이름을 쓴다. 통합 브랜치는 설정의 `project.branch`, 없으면 현재 HEAD 브랜치, 새 저장소면 `main`이다. `main`·`master`로 제한하지 않는다. 다른 브랜치를 고르려면 `--branch <이름>`, 현재 HEAD에서 새로 만들려면 여기에 `--new-branch`를 더한다. 선택 시 사용자 checkout도 전환하므로 먼저 작업 상태를 확인한다.
 

@@ -1,5 +1,4 @@
-// Package console holds the browser assets of the console screen together with the
-// assembly that serving them and the screen scenarios share.
+// Package console embeds the built web console assets served by theora ui.
 package console
 
 import (
@@ -10,14 +9,15 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
-	"sort"
 	"strings"
 )
 
-// Files is the embedded screen tree, rooted at this package directory. Every asset the
-// server answers sits directly here; a *.d directory is a bundle whose fragments are joined in name order.
+// ErrNoWebBuild reports that cmd/theora/console/dist has no built index.html.
+var ErrNoWebBuild = errors.New("웹 빌드 없음")
+
+// Files is the embedded dist directory produced by npm run build in web/.
 //
-//go:embed *.html *.js *.css.d *.js.d *.svg *.txt
+//go:embed all:dist
 var Files embed.FS
 
 var pageHash, styleHash, hashError = Hashes(Files)
@@ -27,42 +27,35 @@ func PageHashes() (string, string, error) {
 	return pageHash, styleHash, hashError
 }
 
-// AssetBytes is one asset's bytes: a bundle directory if it exists, else the single file.
-func AssetBytes(fsys fs.FS, name string) ([]byte, error) {
-	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
+// CheckBuild verifies that a built web console index.html is present in fsys.
+func CheckBuild(fsys fs.FS) error {
+	if _, err := fs.Stat(fsys, "dist/index.html"); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return ErrNoWebBuild
+		}
+		return err
+	}
+	return nil
+}
+
+// IndexBytes reads the built index.html from fsys.
+func IndexBytes(fsys fs.FS) ([]byte, error) {
+	data, err := fs.ReadFile(fsys, "dist/index.html")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoWebBuild
+	}
+	return data, err
+}
+
+// DistFile reads a clean relative file inside dist/.
+func DistFile(fsys fs.FS, name string) ([]byte, error) {
+	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") || path.Clean(name) != name || strings.HasPrefix(name, "..") || name == ".keep" {
 		return nil, fs.ErrNotExist
 	}
-	dir := name + ".d"
-	entries, err := fs.ReadDir(fsys, dir)
-	if err == nil {
-		return JoinFiles(fsys, dir, entries)
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	return fs.ReadFile(fsys, name)
+	return fs.ReadFile(fsys, "dist/"+name)
 }
 
-func JoinFiles(fsys fs.FS, dir string, entries []fs.DirEntry) ([]byte, error) {
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Strings(names)
-	var out []byte
-	for _, name := range names {
-		data, err := fs.ReadFile(fsys, dir+"/"+name)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, data...)
-	}
-	return out, nil
-}
-
-// AssetType is the media type of a servable asset name, or empty when it is not servable.
+// AssetType is the media type of a servable /assets/<name> file, or empty when it is not servable.
 func AssetType(name string) string {
 	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") {
 		return ""
@@ -70,58 +63,62 @@ func AssetType(name string) string {
 	switch path.Ext(name) {
 	case ".css":
 		return "text/css; charset=utf-8"
+	case ".js", ".mjs":
+		return "text/javascript; charset=utf-8"
 	case ".txt":
 		return "text/plain; charset=utf-8"
-	case ".js":
-		return "text/javascript; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
 	case ".svg":
 		return "image/svg+xml"
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
 	default:
 		return ""
 	}
 }
 
-// StaticKnown reports whether a request path is an asset the server answers.
-func StaticKnown(fsys fs.FS, requestPath string) bool {
+func assetRel(requestPath string) (string, bool) {
+	name, ok := strings.CutPrefix(requestPath, "/assets/")
+	if !ok || name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return "", false
+	}
+	return "assets/" + name, true
+}
+
+// AssetKnown reports whether a request path is a known static or built console asset.
+func AssetKnown(fsys fs.FS, requestPath string) bool {
 	if requestPath == "/static/lang.js" {
 		return true
 	}
-	name, ok := strings.CutPrefix(requestPath, "/static/")
-	if !ok || AssetType(name) == "" {
+	rel, ok := assetRel(requestPath)
+	if !ok || AssetType(path.Base(rel)) == "" {
 		return false
 	}
-	return assetPresent(fsys, name)
+	info, err := fs.Stat(fsys, "dist/"+rel)
+	return err == nil && !info.IsDir()
 }
 
-func assetPresent(fsys fs.FS, name string) bool {
-	if _, err := fs.Stat(fsys, name+".d"); err == nil {
-		return true
-	}
-	_, err := fs.Stat(fsys, name)
-	return err == nil
-}
-
-// ServeStatic writes /static/<name> from fsys and reports whether the path belonged to it.
-func ServeStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
-	name, ok := strings.CutPrefix(r.URL.Path, "/static/")
+// ServeAsset writes /assets/<name> from fsys and reports whether the path belonged to it.
+func ServeAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS) bool {
+	rel, ok := assetRel(r.URL.Path)
 	if !ok {
 		return false
 	}
-	data, err := AssetBytes(fsys, name)
-	media := AssetType(name)
+	media := AssetType(path.Base(rel))
+	data, err := DistFile(fsys, rel)
 	if media == "" || err != nil {
 		http.NotFound(w, r)
 		return true
 	}
 	etag := fmt.Sprintf(`"%x"`, sha256.Sum256(data))
-	w.Header().Set("Cache-Control", "no-cache")
-	version := pageHash
-	if name == "console.css" {
-		version = styleHash
-	}
-	if hashError == nil && version != "" && r.URL.Query().Get("v") == version {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	}
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Content-Type", media)
 	if staticETagMatches(r.Header.Values("If-None-Match"), etag) {
@@ -145,27 +142,26 @@ func staticETagMatches(values []string, etag string) bool {
 }
 
 // Hashes identifies the served page and style so an open screen reloads on a changed asset.
-// Style fragments are in the console.css bundle, so they change only ui_style; other files are hashed by path and content into ui_page.
+// Missing dist/index.html returns empty revisions without error so non-UI commands still start.
 func Hashes(fsys fs.FS) (string, string, error) {
-	styleBytes, err := AssetBytes(fsys, "console.css")
-	if err != nil {
+	if err := CheckBuild(fsys); errors.Is(err, ErrNoWebBuild) {
+		return "", "", nil
+	} else if err != nil {
 		return "", "", err
 	}
 	var page, style []byte
-	err = fs.WalkDir(fsys, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+	err := fs.WalkDir(fsys, "dist", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || name == "dist/.keep" {
 			return err
-		}
-		// ui_page and ui_style only say whether the served tree changed, so the hash input is
-		// each asset's path under the console root, independent of where that tree lives.
-		asset := "console/" + name
-		if strings.HasPrefix(name, "console.css.d/") {
-			style = append(style, asset...)
-			return nil
 		}
 		data, err := fs.ReadFile(fsys, name)
 		if err != nil {
 			return err
+		}
+		asset := "console/" + name
+		if path.Ext(name) == ".css" {
+			style = append(append(style, asset...), data...)
+			return nil
 		}
 		page = append(append(page, asset...), data...)
 		return nil
@@ -173,6 +169,5 @@ func Hashes(fsys fs.FS) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	style = append(style, styleBytes...)
 	return fmt.Sprintf("%x", sha256.Sum256(page)), fmt.Sprintf("%x", sha256.Sum256(style)), nil
 }

@@ -6,6 +6,9 @@
   --p-accounts-dot-hive: var(--blocked);
   --p-accounts-dot-tokenharbor: var(--pending);
   --p-accounts-dot-vertex: var(--accent);
+  --p-quota-fill: var(--accent-soft);
+  --p-quota-warn-fill: var(--warn-bg);
+  --p-quota-crit-fill: var(--blocked-bg);
 }
 .accounts-section { min-width: 0; }
 .accounts-identity { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
@@ -42,8 +45,7 @@
 .accounts-cli-login { margin-block: var(--sp-2); }
 .accounts-cli-login p { margin: 0; }
 .accounts-cli-buttons { display: flex; gap: var(--sp-1); margin-top: var(--sp-2); }
-/* The shared quota bar reads these from its screen's token boundary (§5.3). */
-.accounts-usage { --p-quota-fill: var(--accent-soft); --p-quota-warn-fill: var(--warn-bg); --p-quota-crit-fill: var(--blocked-bg); min-width: 0; }
+.accounts-usage { min-width: 0; }
 .accounts-usage > small { color: var(--text-sub); }
 .accounts-quota-line { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); min-width: 0; }
 .accounts-quota-line .usage-quota-bar { flex: 1; min-width: 0; }

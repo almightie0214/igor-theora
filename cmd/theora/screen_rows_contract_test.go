@@ -548,7 +548,6 @@ func TestScreenSourceRepoReuse(t *testing.T) {
 	signals.change(dir, []string{"projects"})
 	renamed := screenFind(t, screenBatch(t, again), "rows")
 	compareEqual(t, renamed.data["project"].(map[string]any)["name"], "Renamed source")
-	checkScreenWireBrowser(t, base, first, second, renamed)
 }
 
 func checkScreenRepoURL(t *testing.T, base screenWire, want string) {

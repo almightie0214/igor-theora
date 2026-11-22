@@ -615,6 +615,9 @@ func newHostBuildFixture(t *testing.T) (*engineHost, *hostBuildCalls) {
 		deps.AfterTick = func() { calls.ticks <- name }
 		deps.AfterWake = func() { calls.mu.Lock(); calls.wakes[name]++; calls.mu.Unlock() }
 		deps.BuildCommand = func(ctx context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+			if argv[0] == "npm" {
+				return gate.CommandResult{}, nil
+			}
 			if argv[0] != "go" {
 				return gate.CommandResult{Stdout: []byte(strings.Repeat("b", 40))}, nil
 			}

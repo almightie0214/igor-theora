@@ -47,5 +47,5 @@ export function fixtureProxy(port: number): Plugin {
       else next();
     });
   };
-  return { name: 'theora-fixture', configureServer: install, configurePreviewServer: install };
+  return { name: 'theora-fixture', configureServer: install };
 }

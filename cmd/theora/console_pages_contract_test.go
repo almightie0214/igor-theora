@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
@@ -13,7 +18,7 @@ func caseConsoleTaskAddress(t *testing.T) {
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	index := consoleIndex(t, dir)
-	for _, path := range []string{"/task/g/t", "/decisions"} {
+	for _, path := range []string{"/task/g/t", "/decisions", "/inbox", "/goal/g"} {
 		page := consoleStatus(t, h, "GET", path, "")
 		if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != console.IndexCSP() || page.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s page: %d %v", path, page.Code, page.Header())
@@ -32,11 +37,42 @@ func caseConsoleTaskAddress(t *testing.T) {
 			t.Fatalf("rejected %q: %d", name, missing.Code)
 		}
 	}
-	for _, path := range []string{"/task/g", "/task/g/t/x"} {
+	for _, path := range []string{"/task/g", "/task/g/t/x", "/goal/", "/goal/g/extra"} {
 		missing := consoleStatus(t, h, "GET", path, "")
 		if missing.Code != http.StatusNotFound {
 			t.Fatalf("%s: %d", path, missing.Code)
 		}
+	}
+}
+
+func TestConsoleStartupWithoutWebBuild(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	previous := consoleFiles
+	consoleFiles = fstest.MapFS{"dist/.keep": {}}
+	t.Cleanup(func() { consoleFiles = previous })
+
+	// Occupy a port to prove build validation fails before listening or reporting port contention.
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	designOK(t, err)
+	defer busy.Close()
+	address := busy.Addr().String()
+
+	if err := uiAtAddress(contractContext(t), dir, address, ""); !errors.Is(err, console.ErrNoWebBuild) || err.Error() != "웹 빌드 없음" {
+		t.Fatalf("uiAtAddress error = %v, want %v", err, console.ErrNoWebBuild)
+	}
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	control := newConsoleControl(ctx, dir, "", newConsoleSignals(ctx))
+	if _, err := serveConsoleControl(ctx, cancel, s, dir, address, "", control, uiUpdateAfter); !errors.Is(err, console.ErrNoWebBuild) {
+		t.Fatalf("serveConsoleControl error = %v, want %v", err, console.ErrNoWebBuild)
+	}
+	if _, _, err := (uicheck{}).serve(contractContext(t), s, dir, ""); !errors.Is(err, console.ErrNoWebBuild) {
+		t.Fatalf("uicheck.serve error = %v, want %v", err, console.ErrNoWebBuild)
+	}
+	page := consoleStatus(t, uiHandler(s, dir, "127.0.0.1:1234", ""), "GET", "/", "")
+	if page.Code != http.StatusServiceUnavailable || !strings.Contains(page.Body.String(), "웹 빌드 없음") {
+		t.Fatalf("GET / without build = %d %q", page.Code, page.Body.String())
 	}
 }
 

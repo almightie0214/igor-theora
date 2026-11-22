@@ -34,7 +34,6 @@ func TestLanguageCli(t *testing.T) {
 	t.Run("projects", languageCliProjects)
 	t.Run("callback", languageCliCallback)
 	t.Run("port", languageCliPort)
-	t.Run("warning-toast", languageCliWarningToast)
 	t.Run("task-goal-commands", languageCliTaskGoals)
 }
 
@@ -273,13 +272,6 @@ func languageCliPort(t *testing.T) {
 	}
 }
 
-func languageCliWarningToast(t *testing.T) {
-	testHome(t)
-	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
-	writeTestFile(t, filepath.Join(dir, "language-cli.mjs"), cliWarningScenario)
-	runConsoleBrowser(t, dir, "language-cli.mjs")
-}
-
 func languageCliTaskGoals(t *testing.T) {
 	for _, language := range lang.Languages() {
 		t.Run(language.Code, func(t *testing.T) {
@@ -368,27 +360,3 @@ func languageCliGoalCompletion(t *testing.T) {
 		t.Fatal("localized commands changed stored values", task, err)
 	}
 }
-
-const cliWarningScenario = `import assert from 'node:assert/strict';
-import {run,move,flush,$,document} from './console_dom_fixture.mjs';
-await move('/projects');
-run("langCode='en'");
-run("const originalProjectFetch=fetch;let cliWarn=true;fetch=async(path,options)=>{const route=new URL(path,location).pathname;if(route==='/api/project/inspect')return {ok:true,status:200,json:async()=>({state:'empty',branch:'main',head:'',branches:[],actions:{init:true,files:[]}})};return route==='/project/add'?{ok:true,status:200,text:async()=>JSON.stringify({output:'Registry: WARN locked',warn:cliWarn})}:originalProjectFetch(path,options);}");
-for(const warning of [true,false]) {
- run('cliWarn='+warning);
- const opener=$('page-create').querySelector('button');assert.equal(opener.checkVisibility(),true);opener.click();await flush();
- $('project-path').value='/isolated/new';$('project-name').value='Example';
- await run('readProjectInspect($("project-dialog"))');await flush();
- $('project-dialog').querySelector('[data-action="project-submit"]').click();await flush();
- assert.equal($('project-dialog'),null);
- const notice=$('toasts').querySelector('[data-toast-key="project-add"]');
- assert.ok(notice.textContent.includes('Registry: WARN locked'));
- if(warning) {
-  assert.equal(notice.dataset.toastStay,'true');assert.equal(notice.toastTimer,undefined);
-  notice.dispatchEvent({type:'pointerleave'});notice.dispatchEvent({type:'focusout',relatedTarget:document.body});
-  assert.equal(notice.toastTimer,undefined);assert.equal(notice.isConnected,true);
- }else assert.equal(notice.dataset.toastStay,undefined);
- notice.querySelector('button').click();assert.equal(notice.isConnected,false);
-}
-console.log('PASS English project response warn controls persistent toast and explicit dismissal');
-`

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -16,40 +15,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/lang"
 )
-
-func checkScreenWireBrowser(t *testing.T, base, first, second, renamed screenWire) {
-	t.Helper()
-	dir := consoleModuleDir(t, "console_dom_fixture.mjs")
-	writeTestFile(t, filepath.Join(dir, "screen_wire_test.mjs"), `
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {boot,run,flush,document,projects,rows,goals,snapshot} from './console_dom_fixture.mjs';
-const frames=JSON.parse(await readFile(new URL('./frames.json',import.meta.url),'utf8'));
-const source=JSON.parse(frames[0]).sources[0],view=source.snapshot;
-projects.splice(0,projects.length,{...view.project,current:true});
-rows.splice(0,rows.length,...view.tasks,...view.graph_tasks);
-goals.splice(0,goals.length,...view.goals);
-Object.assign(snapshot,view);
-const send=async(type,data)=>{await run('events.handlers.'+type+'({data:'+JSON.stringify(data)+'})');await flush();};
-boot('http://fixture.invalid/projects',undefined,false,null,null,false);
-await send('base',frames[0]);
-document.querySelector('.project-table [data-project="'+source.project+'"]').click();await flush();
-document.querySelector('[data-project-tab="goals"]').click();await flush();
-const issue=url=>document.querySelectorAll('a').find(a=>a.getAttribute('href')===url)||null;
-const link=()=>issue('https://github.com/team/repo/issues/9');
-assert.equal(link(),null);
-await send('rows',frames[1]);assert.ok(link(),'first repo delta must enable issue link');
-await send('rows',frames[2]);assert.equal(link(),null);
-assert.ok(issue('https://github.com/team/changed/issues/9'));
-await send('rows',frames[3]);
-assert.match(document.querySelector('#project-filter').textContent,/Renamed source/);
-console.log('PASS serialized projectStream base/rows update issue links and source name');
-`)
-	data, err := json.Marshal([]string{base.raw, first.raw, second.raw, renamed.raw})
-	designOK(t, err)
-	writeTestFile(t, filepath.Join(dir, "frames.json"), string(data))
-	runConsoleBrowser(t, dir, "screen_wire_test.mjs")
-}
 
 type screenGitBoundaryWriter struct {
 	http.ResponseWriter
@@ -124,12 +89,6 @@ func checkScreenBaseGit(t *testing.T) {
 	t.Fatal("missing repo delta", scanner.Err())
 }
 
-func TestConsolePush(t *testing.T) {
-	testHome(t)
-	dir := consoleModuleDir(t, "console_push_test.mjs", "console_dom_fixture.mjs")
-	runConsoleBrowser(t, dir, "console_push_test.mjs")
-}
-
 func TestConsolePushWorker(t *testing.T) {
 	testHome(t)
 	home, err := os.UserHomeDir()
@@ -140,7 +99,6 @@ func TestConsolePushWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := uiHandler(nil, "", "127.0.0.1:7470", "")
-	var worker string
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		r := httptest.NewRequest(method, "http://localhost:7470/push-worker.js", nil)
 		w := httptest.NewRecorder()
@@ -149,30 +107,19 @@ func TestConsolePushWorker(t *testing.T) {
 			if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "javascript") {
 				t.Fatalf("worker response: %d %s", w.Code, w.Header().Get("Content-Type"))
 			}
-			worker = w.Body.String()
+			want := lang.Text("en", "Theora에 새 알림이 있습니다")
+			if !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "Theora에 새 알림이 있습니다") {
+				t.Fatalf("worker fallback not localized: %s", w.Body.String())
+			}
 		}
 		if method == http.MethodPost && w.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("worker POST: %d", w.Code)
 		}
 	}
-	dir := consoleModuleDir(t, "console_push_worker_test.mjs", "console_dom_fixture.mjs")
-	writeTestFile(t, filepath.Join(dir, "console", "push-worker.js"), worker)
-	runConsoleBrowser(t, dir, "console_push_worker_test.mjs")
 }
 
 func TestConsoleTaskQuestion(t *testing.T) {
 	testHome(t)
 	consoleQuestionDelete(t)
 	consoleQuestionAnswerStatus(t)
-}
-
-func runConsoleBrowser(t *testing.T, dir, script string, args ...string) {
-	t.Helper()
-	cmd := exec.CommandContext(contractContext(t), "node", append([]string{script}, args...)...)
-	cmd.Dir = dir
-	output, err := cmd.CombinedOutput()
-	t.Log(string(output))
-	if err != nil {
-		t.Fatalf("%s: %v", script, err)
-	}
 }

@@ -1,4 +1,4 @@
-.usage-analysis, .usage-charts {
+:root, [data-theme] {
   --p-usage-line: var(--line-strong);
   --p-usage-mark: var(--text);
   --p-usage-selected-line: var(--accent-ring);
@@ -6,6 +6,8 @@
   --p-quota-fill: var(--accent-soft);
   --p-quota-warn-fill: var(--warn-bg);
   --p-quota-crit-fill: var(--blocked-bg);
+}
+.usage-analysis, .usage-charts {
   min-width: 0;
 }
 .usage-analysis h3, .usage-charts h3 { font-size: var(--fs-lg); line-height: 22px; font-weight: 600; margin: 0 0 var(--sp-2); }

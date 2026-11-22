@@ -40,7 +40,7 @@ func (g *fakeGitBound) BuildChanged(ctx context.Context, base, head string) (boo
 	err := g.begin(ctx, "BuildChanged", base, head)
 	defer g.state.mu.Unlock()
 	for _, name := range fakeChanges(g.state.commits[base].files, g.state.commits[head].files) {
-		if strings.HasSuffix(name, ".go") || name == "go.mod" || name == "go.sum" {
+		if strings.HasSuffix(name, ".go") || strings.HasPrefix(name, "web/") || name == "go.mod" || name == "go.sum" {
 			return true, err
 		}
 	}

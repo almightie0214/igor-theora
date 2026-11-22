@@ -6,7 +6,7 @@ function chatURL(url) {
 
 function showNotice(event) {
   let payload;
-  try { payload = event.data?.json(); } catch (_) {}
+  try { payload = event.data?.json(); } catch {}
   const chat = chatURL(payload?.url);
   if (chat && payload.tag === `theora:chat:${chat[2]}:${chat[1]}` &&
       typeof payload.title === 'string' && typeof payload.body === 'string') {
@@ -34,12 +34,12 @@ self.addEventListener('notificationclick', event => {
   const url = chatURL(target) ? target : '/design';
   event.waitUntil((async () => {
     const windows = (await self.clients.matchAll({type: 'window', includeUncontrolled: true})).filter(client => {
-      try { return new URL(client.url).origin === self.location.origin; } catch (_) { return false; }
+      try { return new URL(client.url).origin === self.location.origin; } catch { return false; }
     });
     const window = windows.find(client => client.focused) || windows.find(client => client.visibilityState === 'visible') || windows[0];
     let focused;
     if (window) {
-      try { focused = await window.focus(); } catch (_) {}
+      try { focused = await window.focus(); } catch {}
     }
     if (focused) {
       focused.postMessage({type: 'theora-open', url});

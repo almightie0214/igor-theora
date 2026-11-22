@@ -1,6 +1,8 @@
 {
   "affected": ["go", "run", "./cmd/affected"],
   "commands": [
+    ["npm", "--prefix", "web", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
+    ["npm", "--prefix", "web", "run", "build"],
     ["go", "build", "./..."],
     ["go", "vet", "./..."],
     ["go", "run", "./cmd/structurecheck", "-root", "."],

@@ -278,7 +278,7 @@ func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
 		out = httptest.NewRecorder()
 		h.ServeHTTP(out, req)
 		if path == "/settings/roles" {
-			if out.Code != 200 || !strings.Contains(out.Header().Get("Content-Type"), "text/html") || !strings.Contains(out.Body.String(), "/static/console.js") {
+			if out.Code != 200 || !strings.Contains(out.Header().Get("Content-Type"), "text/html") || out.Body.String() != consoleIndex(t, "") {
 				t.Fatalf("roles page: %d %s", out.Code, out.Body)
 			}
 		} else if out.Code != 405 || out.Header().Get("Allow") != "POST" {

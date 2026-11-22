@@ -59,7 +59,7 @@ func consoleAppIconSize(path string) int {
 
 func consoleAppAsset(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path == "/push-worker.js" {
-		data, err := console.AssetBytes(console.Files, "push-worker.js")
+		data, err := console.DistFile(consoleFiles, "push-worker.js")
 		if err != nil {
 			http.NotFound(w, r)
 			return true

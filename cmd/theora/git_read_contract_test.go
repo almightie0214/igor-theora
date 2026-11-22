@@ -239,7 +239,7 @@ func upstreamBaselineDir(ctx context.Context) (string, error) {
 
 func makeUpstreamBaseline(ctx context.Context) (string, error) {
 	// TestMain's home is removed with the rest of the run's fixtures.
-	dir := filepath.Join(filepath.Dir(consoleReadRoot), "upstream-baseline")
+	dir := filepath.Join(testMainHome, "upstream-baseline")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}

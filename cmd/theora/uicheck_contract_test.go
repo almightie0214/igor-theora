@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -167,16 +168,27 @@ func (h *uicheckHarness) capture(ctx context.Context, _, url, png string, _, _ i
 	if page.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s: HTTP %d", url, page.StatusCode)
 	}
+	html, err := io.ReadAll(page.Body)
+	if err != nil {
+		return err
+	}
+	match := regexp.MustCompile(`<link\b[^>]*\bhref="(/assets/[^"]+\.css)"`).FindSubmatch(html)
+	if len(match) != 2 {
+		return fmt.Errorf("%s: missing built stylesheet link", url)
+	}
 	base, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	base.URL.Path, base.URL.RawQuery = "/static/console.css", ""
+	base.URL.Path, base.URL.RawQuery = string(match[1]), ""
 	style, err := http.DefaultClient.Do(base)
 	if err != nil {
 		return err
 	}
 	defer style.Body.Close()
+	if style.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: HTTP %d", base.URL.Path, style.StatusCode)
+	}
 	css, err := io.ReadAll(style.Body)
 	if err != nil {
 		return err

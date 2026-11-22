@@ -103,20 +103,6 @@ func caseConsoleAssistantAPI(t *testing.T) {
 	}
 }
 
-func caseConsoleAssistantDOM(t *testing.T) {
-	testHome(t)
-	dir, s, _, h := assistantConsole(t)
-	writeTestFile(t, settingsFileIn("theora.json"), `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"first","effort":"high"}},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low","high"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
-	_, turn, run := assistantConsoleAsk(t, s, time.Now())
-	assistantFinished(t, s, turn, run)
-	assistantFiles(t, dir, turn)
-	_, _, activeRun := assistantConsoleAsk(t, s, time.Now())
-	assistantDisplayAsks(t, s, activeRun)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
-	defer server.Close()
-	runConsoleBrowser(t, consoleReadRoot, "console_assistant_test.mjs", server.URL)
-}
-
 func caseConsoleAssistantDecide(t *testing.T) {
 	testHome(t)
 	for _, decision := range []string{"allow", "deny", "always", "telegram", "timeout", "closed", "run ended"} {
@@ -231,22 +217,6 @@ func assistantConsoleAsk(t *testing.T, s *store.Store, at time.Time) (int64, int
 	assistantNote(t, s, run, map[string]any{"assistant_ask": ask}, at)
 	assistantNote(t, s, run, map[string]any{"assistant_blocked": map[string]any{"source": "<img src=x>", "text": "<script>blocked()</script>\n  original"}}, at)
 	return chat, turn.ID, run
-}
-
-func assistantDisplayAsks(t *testing.T, s *store.Store, run int64) {
-	at := time.Now()
-	asks := []store.AssistantAsk{
-		{Seq: 2, At: at, Kind: "send", Tool: "mail.send", Input: `{"body":"<img src=x>","token":"[redacted]"}`, Reason: "메일 보내기"},
-		{Seq: 3, At: at, Kind: "write", Tool: "edit_file", Exists: true, Path: "C:\\notes\\<draft>.txt", Bytes: 42, Old: "<script>old</script>\n  old", New: "<img src=x>\n  new", Reason: "폴더 밖 파일"},
-		{Seq: 4, At: at.Add(-11 * time.Minute), Kind: "run", Argv: []string{"old-open"}},
-		{Seq: 5, At: at, Kind: "write", Tool: "write_file", Path: "C:\\new.txt", Bytes: 14, Preview: "<b>preview</b>"},
-		{Seq: 6, At: at, Kind: "write", Tool: "delete_file", Exists: true, Path: "C:\\delete.txt", Bytes: 20},
-		{Seq: 7, At: at, Kind: "write", Tool: "write_file", Exists: true, Path: "C:\\existing.txt", Bytes: 14, Preview: "<b>replace</b>"},
-		{Seq: 8, At: at, Kind: "write", Tool: "edit_file", Exists: true, Path: "C:\\delete-lines.txt", Bytes: 0, Old: "<b>delete</b>\n  line\n", New: ""},
-	}
-	for _, ask := range asks {
-		assistantNote(t, s, run, map[string]any{"assistant_ask": ask}, at)
-	}
 }
 
 func assistantFiles(t *testing.T, dir string, turn int64) []string {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -380,6 +381,9 @@ func (u uicheck) skip(lines []string, reason string) (int, error) {
 }
 
 func (u uicheck) serve(ctx context.Context, s *store.Store, project, css string) (string, func(), error) {
+	if err := console.CheckBuild(consoleFiles); err != nil {
+		return "", nil, err
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(u.port)))
 	if err != nil {
 		return "", nil, err
@@ -405,12 +409,18 @@ func uicheckStyle(base http.Handler, css string) http.Handler {
 		return base
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/static/console.css" {
+		if !strings.HasPrefix(r.URL.Path, "/assets/") || !strings.HasSuffix(r.URL.Path, ".css") || !console.AssetKnown(consoleFiles, r.URL.Path) {
 			base.ServeHTTP(w, r)
 			return
 		}
+		data, err := console.DistFile(consoleFiles, strings.TrimPrefix(r.URL.Path, "/"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
-		consoleAsset(w, r, "", "console.css", "text/css; charset=utf-8")
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write(data)
 		_, _ = fmt.Fprint(w, css)
 	})
 }

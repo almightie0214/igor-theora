@@ -83,7 +83,7 @@ func bubblecaseRebuildWorkerAllowsCompletedAttempts(t *testing.T) {
 
 func caseRebuildPublication(t *testing.T) {
 	t.Parallel()
-	for _, outcome := range []string{"success", "build-exit", "build-error", "version-exit", "version-mismatch"} {
+	for _, outcome := range []string{"success", "npm-ci-exit", "npm-ci-error", "npm-build-exit", "npm-build-error", "build-exit", "build-error", "version-exit", "version-mismatch"} {
 		t.Run(outcome, parallelFixtureBubble(func(t *testing.T) {
 
 			f := newFixture(t, oneTask(), nil)
@@ -148,10 +148,16 @@ func bubblecheckRebuildSourceRoot(t *testing.T) {
 	head := f.commit(map[string]string{"go.mod": "module github.com/almightie0214/igor-theora\n"})
 	enableBuild(f)
 	var commands [][]string
+	wantDir := filepath.Join(f.dir, ".theora", "worktrees", "build")
 	f.e.deps.BuildCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 		commands = append(commands, argv)
+		if argv[0] == "npm" {
+			if dir != filepath.Join(wantDir, "web") {
+				t.Errorf("npm directory=%q want=%q", dir, filepath.Join(wantDir, "web"))
+			}
+			return gate.CommandResult{}, nil
+		}
 		if argv[0] == "go" {
-			wantDir := filepath.Join(f.dir, ".theora", "worktrees", "build")
 			if dir != wantDir {
 				t.Errorf("build directory=%q want=%q", dir, wantDir)
 			}
@@ -168,8 +174,8 @@ func bubblecheckRebuildSourceRoot(t *testing.T) {
 	if err := f.e.buildBinary(f.ctx, head); err != nil {
 		t.Fatal(err)
 	}
-	if len(commands) != 2 || !slices.Equal(commands[1], []string{f.deps.BinaryPath + ".build", "version"}) {
-		t.Fatal("binary version check changed", commands)
+	if len(commands) != 4 || !slices.Equal(commands[0], []string{"npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"}) || !slices.Equal(commands[1], []string{"npm", "run", "build"}) || !slices.Equal(commands[3], []string{f.deps.BinaryPath + ".build", "version"}) {
+		t.Fatal("build command sequence changed", commands)
 	}
 	body, err := os.ReadFile(f.deps.BinaryPath + ".new")
 	if err != nil || string(body) != head {
@@ -208,29 +214,18 @@ func checkRebuildPublication(f *fixture, head, outcome string) {
 
 func setRebuildCommand(f *fixture, head, outcome string) {
 	t, binary := f.t, f.deps.BinaryPath
+	webDir := filepath.Join(f.dir, ".theora", "worktrees", "build", "web")
+	npmStep := 0
 	f.e.deps.BuildCommand = func(ctx context.Context, path string, argv []string, _ gate.Options) (gate.CommandResult, error) {
+		if argv[0] == "npm" {
+			npmStep++
+			return runRebuildNpmCommand(t, webDir, path, argv, npmStep, outcome)
+		}
+		if strings.HasPrefix(outcome, "npm-") {
+			t.Errorf("go step %q ran after %s", argv, outcome)
+		}
 		if argv[0] == "go" {
-			root, err := filepath.EvalSymlinks(path)
-			if err != nil {
-				return gate.CommandResult{}, err
-			}
-			want := []string{"go", "build", "-trimpath", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head + ` -X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + root + `"`, "./cmd/theora"}
-			if !slices.Equal(argv, want) {
-				t.Errorf("build command %q; want %q", argv, want)
-			}
-			if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
-				t.Errorf("build worktree head=%s error=%v", actual, err)
-			}
-			if err := os.WriteFile(binary+".build", []byte(head), 0700); err != nil {
-				return gate.CommandResult{}, err
-			}
-			if outcome == "build-error" {
-				return gate.CommandResult{}, errors.New("compiler unavailable")
-			}
-			if outcome == "build-exit" {
-				return gate.CommandResult{ExitCode: 1}, nil
-			}
-			return gate.CommandResult{}, nil
+			return runRebuildGoCommand(ctx, f, path, argv, binary, head, outcome)
 		}
 		if !slices.Equal(argv, []string{binary + ".build", "version"}) {
 			t.Errorf("version command %q", argv)
@@ -243,6 +238,53 @@ func setRebuildCommand(f *fixture, head, outcome string) {
 		}
 		return gate.CommandResult{Stdout: []byte("theora " + head + "\n")}, nil
 	}
+}
+
+func runRebuildNpmCommand(t *testing.T, webDir, path string, argv []string, step int, outcome string) (gate.CommandResult, error) {
+	if path != webDir {
+		t.Errorf("npm workdir %q; want %q", path, webDir)
+	}
+	want := []string{"npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"}
+	errKey, exitKey := "npm-ci-error", "npm-ci-exit"
+	if step > 1 {
+		want = []string{"npm", "run", "build"}
+		errKey, exitKey = "npm-build-error", "npm-build-exit"
+	}
+	if !slices.Equal(argv, want) {
+		t.Errorf("npm step %d command %q; want %q", step, argv, want)
+	}
+	if outcome == errKey {
+		return gate.CommandResult{}, errors.New(errKey)
+	}
+	if outcome == exitKey {
+		return gate.CommandResult{ExitCode: 1}, nil
+	}
+	return gate.CommandResult{}, nil
+}
+
+func runRebuildGoCommand(ctx context.Context, f *fixture, path string, argv []string, binary, head, outcome string) (gate.CommandResult, error) {
+	t := f.t
+	root, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return gate.CommandResult{}, err
+	}
+	want := []string{"go", "build", "-trimpath", "-o", binary + ".build", "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head + ` -X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + root + `"`, "./cmd/theora"}
+	if !slices.Equal(argv, want) {
+		t.Errorf("build command %q; want %q", argv, want)
+	}
+	if actual, err := f.git.WorktreeHead(ctx, path); err != nil || actual != head {
+		t.Errorf("build worktree head=%s error=%v", actual, err)
+	}
+	if err := os.WriteFile(binary+".build", []byte(head), 0700); err != nil {
+		return gate.CommandResult{}, err
+	}
+	if outcome == "build-error" {
+		return gate.CommandResult{}, errors.New("compiler unavailable")
+	}
+	if outcome == "build-exit" {
+		return gate.CommandResult{ExitCode: 1}, nil
+	}
+	return gate.CommandResult{}, nil
 }
 
 type buildCheckoutErrorGit struct{ Git }

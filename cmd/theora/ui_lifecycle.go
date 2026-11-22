@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -42,6 +43,9 @@ type uiUpdateTimer func(time.Duration) (<-chan time.Time, func())
 
 func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl, after uiUpdateTimer) (next string, err error) {
 	defer func() { cancel(); control.joinWork() }()
+	if err := console.CheckBuild(consoleFiles); err != nil {
+		return "", err
+	}
 	listener, err := listenConsole(ctx, address)
 	if err != nil {
 		return "", err

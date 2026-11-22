@@ -2,7 +2,7 @@
   min-width: 0;
   padding: var(--sp-3) var(--sp-1) 28px var(--sp-4);
 }
-.graph-screen {
+:root, [data-theme] {
   --p-graph-node-bg: var(--bg);
   --p-graph-node-line: var(--line);
   --p-graph-edge-line: var(--line-strong);

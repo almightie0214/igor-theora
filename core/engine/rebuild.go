@@ -485,16 +485,26 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) error {
 	if err != nil {
 		return err
 	}
+	webDir := filepath.Join(path, "web")
 	argv := []string{"go", "build", "-trimpath", "-o", binary, "-ldflags", "-X github.com/almightie0214/igor-theora/core/engine.BuildRevision=" + head + ` -X "github.com/almightie0214/igor-theora/core/config.BuildSourceRoot=` + root + `"`, "./cmd/theora"}
-	for _, command := range [][]string{argv, {binary, "version"}} {
-		result, err := e.deps.BuildCommand(buildCtx, path, command, opts)
+	steps := []struct {
+		dir  string
+		argv []string
+	}{
+		{webDir, []string{"npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"}},
+		{webDir, []string{"npm", "run", "build"}},
+		{path, argv},
+		{path, []string{binary, "version"}},
+	}
+	for _, step := range steps {
+		result, err := e.deps.BuildCommand(buildCtx, step.dir, step.argv, opts)
 		if err != nil {
 			return err
 		}
 		if result.ExitCode != 0 {
-			return fmt.Errorf("%s exited %d", command[0], result.ExitCode)
+			return fmt.Errorf("%s exited %d", step.argv[0], result.ExitCode)
 		}
-		if command[0] == binary && !strings.Contains(string(result.Stdout), head) {
+		if step.argv[0] == binary && !strings.Contains(string(result.Stdout), head) {
 			return errors.New("built binary version does not contain build head")
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/cmd/theora/console"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -30,6 +31,9 @@ func ui(ctx context.Context, project, wakeAt string) error {
 }
 
 func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err error) {
+	if err := console.CheckBuild(consoleFiles); err != nil {
+		return err
+	}
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return err
