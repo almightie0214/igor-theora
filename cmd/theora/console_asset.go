@@ -22,15 +22,7 @@ func consoleAssetRoutes() []consoleRoute {
 
 func consoleGoalPageAddress(path string) bool {
 	id, ok := strings.CutPrefix(path, "/goal/")
-	if !ok || id == "" || strings.Contains(id, "/") {
-		return false
-	}
-	switch id {
-	case "add", "close", "revert", "stop":
-		return false
-	default:
-		return true
-	}
+	return ok && id != "" && !strings.Contains(id, "/")
 }
 
 func consoleAssetRead(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {

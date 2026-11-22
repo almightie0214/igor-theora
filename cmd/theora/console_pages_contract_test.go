@@ -13,33 +13,45 @@ import (
 	"github.com/almightie0214/igor-theora/cmd/theora/console"
 )
 
+func assertConsoleIndexPage(t *testing.T, page *httptest.ResponseRecorder, path, index string) {
+	t.Helper()
+	if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != console.IndexCSP() || page.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%s page: %d %v", path, page.Code, page.Header())
+	}
+}
+
 func caseConsoleTaskAddress(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	index := consoleIndex(t, dir)
-	for _, path := range []string{"/task/g/t", "/decisions", "/inbox", "/goal/g"} {
-		page := consoleStatus(t, h, "GET", path, "")
-		if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != console.IndexCSP() || page.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("%s page: %d %v", path, page.Code, page.Header())
-		}
+	for _, path := range []string{"/task/g/t", "/decisions", "/inbox", "/goal/g", "/goal/stop"} {
+		assertConsoleIndexPage(t, consoleStatus(t, h, "GET", path, ""), path, index)
 		post := consoleStatus(t, h, "POST", path, "")
 		if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET" {
 			t.Fatalf("post %s: %d %v", path, post.Code, post.Header())
+		}
+	}
+	// Goal slugs matching POST command names still open their GET workspace while preserving POST writes.
+	for _, path := range []string{"/goal/add", "/goal/close", "/goal/revert"} {
+		assertConsoleIndexPage(t, consoleStatus(t, h, "GET", path, ""), path, index)
+		if post := consoleStatus(t, h, "POST", path, ""); post.Code != http.StatusBadRequest {
+			t.Fatalf("post %s: %d %q", path, post.Code, post.Body.String())
+		}
+		if put := consoleStatus(t, h, "PUT", path, ""); put.Code != http.StatusMethodNotAllowed || put.Header().Get("Allow") != "GET, POST" {
+			t.Fatalf("put %s: %d %v", path, put.Code, put.Header())
 		}
 	}
 	for _, name := range []string{"", "g/", "/t", "a/b/c"} {
 		if _, err := taskReference(name); err == nil {
 			t.Fatalf("name %q should be rejected", name)
 		}
-		missing := consoleStatus(t, h, "GET", "/task/"+name, "")
-		if missing.Code != http.StatusNotFound {
+		if missing := consoleStatus(t, h, "GET", "/task/"+name, ""); missing.Code != http.StatusNotFound {
 			t.Fatalf("rejected %q: %d", name, missing.Code)
 		}
 	}
 	for _, path := range []string{"/task/g", "/task/g/t/x", "/goal/", "/goal/g/extra"} {
-		missing := consoleStatus(t, h, "GET", path, "")
-		if missing.Code != http.StatusNotFound {
+		if missing := consoleStatus(t, h, "GET", path, ""); missing.Code != http.StatusNotFound {
 			t.Fatalf("%s: %d", path, missing.Code)
 		}
 	}

@@ -2,6 +2,7 @@ export type Row = { readonly id: string; readonly goal?: string; readonly seq?: 
 export type EngineState = {
   readonly state?: string; readonly pid?: number; readonly restarting?: boolean; readonly error?: string;
   readonly last_exit?: number; readonly rebuild?: Readonly<Record<string, unknown>>;
+  readonly ui_revision?: string; readonly ui_page?: string; readonly ui_style?: string;
   readonly [key: string]: unknown;
 };
 export type SourceSnapshot = {

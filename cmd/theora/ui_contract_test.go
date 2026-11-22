@@ -138,7 +138,7 @@ func caseUIWriteNeedsPost(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
-	for _, path := range []string{"/task/tell", "/goal/close", "/goal/revert"} {
+	for _, path := range []string{"/task/tell"} {
 		req := httptest.NewRequest("GET", "http://127.0.0.1:7470"+path, nil)
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)

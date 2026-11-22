@@ -70,6 +70,11 @@ func TestUICheck(t *testing.T) {
 			if !listed || !slices.Equal(q.Screens, screens) || q.Instructions == "" || q.True == "" || q.False == "" || q.Variant == "" {
 				t.Fatalf("production question %+v; want screens %v and a defect stylesheet", q, screens)
 			}
+			for _, removed := range []string{"#title", "#sidebar", ".task-table", ".status-tag", "tr[data-task]", "#filters", "tr.selected"} {
+				if strings.Contains(q.Variant, removed) {
+					t.Fatalf("production question %s references removed DOM selector %q: %s", q.ID, removed, q.Variant)
+				}
+			}
 		}
 	})
 }
@@ -219,8 +224,8 @@ func (h *uicheckHarness) captured() int {
 
 func uicheckTestQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
-		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5, Variant: "#title{max-width:8px!important}"},
-		{ID: "selected_row_unclear", Instructions: "Is the selected row unclear?", True: "yes", False: "no", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: "tr.selected{outline:0!important}"},
+		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5, Variant: ".header-title{max-width:8px!important}"},
+		{ID: "selected_row_unclear", Instructions: "Is the selected row unclear?", True: "yes", False: "no", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: ".data-table tr.table-row[data-selected]{outline:0!important}"},
 	}
 }
 
@@ -500,9 +505,9 @@ func caseUICheckCalibratePlans(t *testing.T) {
 	fixture := uicheckFixture{taskPath: "/task/g/t", designPath: "/design/1"}
 	h := newUICheckHarness(t, "")
 	h.check.questions = []uicheckQuestion{
-		{ID: "clipped", Enabled: true, Threshold: 0.5, Variant: "#title{max-width:8px!important}"},
+		{ID: "clipped", Enabled: true, Threshold: 0.5, Variant: ".header-title{max-width:8px!important}"},
 		{ID: "no_variant", Enabled: true, Threshold: 0.5},
-		{ID: "selected_row_unclear", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: "tr.selected{outline:0!important}"},
+		{ID: "selected_row_unclear", Screens: []string{"task"}, Enabled: true, Threshold: 0.5, Variant: ".data-table tr.table-row[data-selected]{outline:0!important}"},
 	}
 	plans := h.check.calibratePlans(fixture, t.TempDir())
 	positives := map[string][]uicheckPlan{}

@@ -1,10 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../app/language';
-import { useApi } from '../data';
+import { ConsoleDataContext, homeEngine, useApi } from '../data';
+import type { ConsoleStore } from '../data';
 import { Button } from '../parts/controls';
 import { ModalDialog, ToastProvider, useToasts } from '../parts/surfaces';
 import { performReload, rememberFocus } from './leave';
+import type { ReloadOutcome } from './leave';
+import { UiAssetTracker } from './ui-assets';
 
 export type ReloadWork = { settle: () => Promise<void>; dirty: () => boolean };
 export type ReloadRequest = { language?: string; signal?: AbortSignal };
@@ -28,11 +31,61 @@ function hasEdits(root: HTMLElement) {
     return field.value !== field.defaultValue;
   });
 }
+function UiLifecycleObserver({ store, busy, requestLeave }: {
+  store: ConsoleStore; busy: boolean; requestLeave: () => Promise<ReloadOutcome>;
+}) {
+  const toasts = useToasts();
+  const select = useMemo(() => store.select(state => {
+    const engine = homeEngine(state);
+    return {
+      uiRestart: state.uiRestart,
+      base: state.signals[state.currentProject]?.base ?? 0,
+      page: typeof engine?.ui_page === 'string' && engine.ui_page ? engine.ui_page : undefined,
+      style: typeof engine?.ui_style === 'string' && engine.ui_style ? engine.ui_style : undefined,
+    };
+  }), [store]);
+  const observed = useSyncExternalStore(store.subscribe, select, select);
+  const [wake, setWake] = useState(0);
+  const [doneTick, setDoneTick] = useState(0);
+  const seen = useRef({ restart: observed.uiRestart, base: observed.base });
+  const [tracker] = useState(() => new UiAssetTracker({ page: observed.page, style: observed.style }));
+  const leaveRef = useRef(requestLeave);
+  useEffect(() => { leaveRef.current = requestLeave; });
+  useEffect(() => {
+    const resume = () => { tracker.allowRetry(); setWake(n => n + 1); };
+    const visibility = () => { if (!document.hidden) resume(); };
+    const events = ['theora:navigate', 'popstate', 'hashchange'];
+    const onNavigate = () => queueMicrotask(resume);
+    events.forEach(name => window.addEventListener(name, onNavigate));
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      events.forEach(name => window.removeEventListener(name, onNavigate));
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [tracker]);
+  useEffect(() => {
+    if (observed.uiRestart > seen.current.restart) {
+      seen.current.restart = observed.uiRestart;
+      toasts.show({ title: t('UI 재시작 중'), key: 'ui', kind: 'info', stay: true });
+    }
+    if (observed.base > seen.current.base) {
+      seen.current.base = observed.base;
+      toasts.closeKey('ui');
+      tracker.allowRetry();
+    }
+  }, [observed.uiRestart, observed.base, toasts, tracker]);
+  useEffect(() => {
+    if (busy) return;
+    tracker.observe({ page: observed.page, style: observed.style }, document.hidden, () => leaveRef.current(), undefined, () => setDoneTick(n => n + 1));
+  }, [observed.page, observed.style, observed.base, busy, wake, doneTick, tracker]);
+  return null;
+}
+
 export function ReloadBoundary(props: { children: ReactNode; reload?: () => void }) {
   return <ToastProvider><ReloadGuard {...props} /></ToastProvider>;
 }
 function ReloadGuard({ children, reload = () => window.location.reload() }: { children: ReactNode; reload?: () => void }) {
-  const api = useApi(), toasts = useToasts();
+  const api = useApi(), toasts = useToasts(), store = useContext(ConsoleDataContext);
   const root = useRef<HTMLDivElement>(null), active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false), [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [works] = useState(() => new Set<ReloadWork>());
@@ -44,19 +97,22 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     document.addEventListener('visibilitychange', visibility);
     return () => { cancel(); events.forEach(name => window.removeEventListener(name, cancel)); document.removeEventListener('visibilitychange', visibility); };
   }, []);
-  const leave = async ({ language, signal }: ReloadRequest = {}) => {
-    if (active.current || signal?.aborted) return;
+  const requestLeave = async ({ language, signal }: ReloadRequest = {}): Promise<ReloadOutcome> => {
+    if (signal?.aborted) return 'aborted';
+    if (active.current) return 'busy';
     const controller = new AbortController(); active.current = controller;
     const abort = () => controller.abort(); signal?.addEventListener('abort', abort, { once: true });
     const restore = rememberFocus();
     setBusy(true); toasts.closeKey('reload');
     try {
-      await performReload({ works, signal: controller.signal, language, api, reload,
+      return await performReload({ works, signal: controller.signal, language, api, reload,
         dirty: () => root.current ? hasEdits(root.current) : false,
         confirm: () => new Promise<boolean>(answer => setConfirmation({ language: !!language, answer })),
       });
     } catch (failure) {
-      if (!controller.signal.aborted) toasts.show({ title: failure instanceof Error ? failure.message : String(failure), key: 'reload', kind: 'error' });
+      if (controller.signal.aborted) return 'aborted';
+      toasts.show({ title: failure instanceof Error ? failure.message : String(failure), key: 'reload', kind: 'error' });
+      return 'failed';
     } finally {
       signal?.removeEventListener('abort', abort);
       if (active.current === controller) active.current = null;
@@ -65,12 +121,14 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
       if (!controller.signal.aborted) restore();
     }
   };
+  const leave = async (request?: ReloadRequest) => { await requestLeave(request); };
   const register = useCallback((work: ReloadWork) => { works.add(work); return () => { works.delete(work); }; }, [works]);
   const settle = async () => {
     await Promise.all([...works].map(work => work.settle()));
     return ![...works].some(work => work.dirty());
   };
   return <ReloadContext value={{ busy, leave, settle, register }}>
+    {store && <UiLifecycleObserver store={store} busy={busy} requestLeave={requestLeave} />}
     <div ref={root} className="header-reload-boundary" inert={busy || undefined}>{children}</div>
     <ModalDialog isOpen={!!confirmation} onOpenChange={open => { if (!open) confirmation?.answer(false); }}
       title={confirmation?.language ? t('언어 변경') : t('새로고침')}
