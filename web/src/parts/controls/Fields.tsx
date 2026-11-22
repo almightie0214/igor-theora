@@ -38,11 +38,13 @@ export function MultilineInput({ label, description, error, size = 'normal', pla
     <FieldMessages description={description} error={error} />
   </AriaTextField>;
 }
-export type NumericInputProps = Omit<NumberFieldProps, 'children' | 'className'> & FieldLabels;
-export function NumericInput({ label, description, error, size = 'normal', isInvalid, ...props }: NumericInputProps) {
+export type NumericInputProps = Omit<NumberFieldProps, 'children' | 'className'> & FieldLabels & {
+  inputRef?: Ref<HTMLInputElement>;
+};
+export function NumericInput({ label, description, error, size = 'normal', inputRef, isInvalid, ...props }: NumericInputProps) {
   return <AriaNumberField {...props} className="control-field" data-size={size} isInvalid={isInvalid || !!error}>
     <Label className="control-label">{label}</Label>
-    <Input className="control-input" />
+    <Input className="control-input" ref={inputRef} />
     <FieldMessages description={description} error={error} />
   </AriaNumberField>;
 }

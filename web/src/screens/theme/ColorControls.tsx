@@ -36,33 +36,34 @@ function ColorArea({ hsv, onChange }: { hsv: HSV; onChange: (next: HSV) => void 
 export function ColorControls({ value, colors, choose }: { value: string; colors: string[]; choose: (value: string) => boolean }) {
   const initial = value.match(/^#[\da-f]{6}$/i)?.[0] ?? '#000000';
   const [state, setState] = useState({ value, hsv: hsvOf(initial), hex: initial });
-  const root = useRef<HTMLDivElement>(null);
+  const numericInputs = useRef<Partial<Record<'h' | 's' | 'v', HTMLInputElement | null>>>({});
   if (state.value !== value) setState({ value, hsv: hsvOf(initial), hex: initial });
+  const channelAmount = (key: 'h' | 's' | 'v') => Math.round(key === 'h' ? state.hsv.h : state.hsv[key] * 100);
   useReloadDraft(() => {
     if (state.hex.toLowerCase() !== initial.toLowerCase()) return true;
-    const inputs = root.current?.querySelectorAll<HTMLInputElement>('.theme-color-row input');
-    if (!inputs?.length) return false;
-    const committed = [Math.round(state.hsv.h), Math.round(state.hsv.s * 100), Math.round(state.hsv.v * 100)];
-    return [...inputs].some((node, index) => {
+    return (['h', 's', 'v'] as const).some(key => {
+      const node = numericInputs.current[key];
+      if (!node) return false;
       const trimmed = node.value.trim();
-      return trimmed === '' || Number(trimmed.replace(/,/g, '')) !== committed[index];
+      return trimmed === '' || Number(trimmed.replace(/,/g, '')) !== channelAmount(key);
     });
   });
   const change = (hsv: HSV) => {
     const hex = hexOf(hsv);
     if (choose(hex)) setState({ value: hex, hsv, hex });
   };
-  return <div ref={root} className="theme-color-controls">
+  return <div className="theme-color-controls">
     <div className="theme-palette-colors">{colors.map((color, i) => <ColorChoice key={color} color={color} label={t('색 {0}', i + 1)} onPress={() => {
       if (choose(color)) setState({ value: color, hsv: hsvOf(color), hex: color });
     }} />)}</div>
     <ColorArea hsv={state.hsv} onChange={change} />
     {([['h', t('색상'), 360], ['s', t('채도'), 100], ['v', t('명도'), 100]] as const).map(([key, name, max]) => {
-      const amount = key === 'h' ? state.hsv.h : state.hsv[key] * 100;
+      const amount = channelAmount(key);
       const update = (value: number) => { if (Number.isFinite(value)) change({ ...state.hsv, [key]: key === 'h' ? value : value / 100 }); };
       return <div className="theme-color-row" key={key}>
-        <ColorRange label={name} max={max} value={Math.round(amount)} onChange={update} />
-        <NumericInput label={t('{0} 값', name)} minValue={0} maxValue={max} value={Math.round(amount)} onChange={update} />
+        <ColorRange label={name} max={max} value={amount} onChange={update} />
+        <NumericInput label={t('{0} 값', name)} minValue={0} maxValue={max} value={amount} onChange={update}
+          inputRef={node => { numericInputs.current[key] = node; }} />
       </div>;
     })}
     <TextInput label={t('16진수')} value={state.hex} maxLength={7} autoComplete="off" spellCheck="false" onChange={hex => {

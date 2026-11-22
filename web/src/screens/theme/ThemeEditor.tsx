@@ -67,7 +67,7 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
     try { await navigator.clipboard.writeText(themeCSS(name, edit, rules)); setNotice(t('복사됨')); }
     catch (failure) { setError(String(failure)); }
   };
-  return <div ref={root} className="theme-editor">
+  return <div ref={root} className="theme-editor" data-reload-clean>
     <div className="theme-edit-heading"><TextInput label={t('이름')} value={name} onChange={setName} />
       <div className="theme-edit-actions"><Button onPress={() => { setEdit(saved.current.edit); setName(saved.current.name); setError(''); }}>{t('취소')}</Button>
         <Button variant="primary" onPress={save}>{t('저장')}</Button>

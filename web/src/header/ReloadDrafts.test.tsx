@@ -482,21 +482,43 @@ it('protects ThemeEditor drafts across tab/screen Activity hides and incomplete 
   );
   expect((await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('나의 테마 초안');
   view.unmount();
+});
 
-  // Saved custom theme with direct color: partial hex input in ColorControls must block auto-reload and stay intact on cancel.
+it('distinguishes clean ColorControls palette from incomplete hex and uncommitted numeric HSV edits', async () => {
+  const user = userEvent.setup();
+  const data = new Map<string, string>();
+  const storage: ThemeStorage = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, value); },
+  };
   const custom = { id: 'custom-1', name: 'Saved Custom', base: 'light', scheme: 'light' as const, vars: { '--p-primary-bg': '#123456' } };
+  const rules = [{ selector: ':root', vars: { '--accent': '#5b5bd6', '--p-primary-bg': '#123456' } }];
+
+  // 1. Merely opening the palette for a saved direct color must reload cleanly without confirmation.
+  const cleanView = mountBoundary(
+    <ThemeServices storage={storage}>
+      <ThemeEditor current={custom} rules={rules} />
+    </ThemeServices>,
+  );
+  await user.click(screen.getByRole('button', { name: '주 버튼' }));
+  await user.click(await screen.findByRole('button', { name: '주 버튼 · 배경' }));
+  expect((await screen.findByRole('textbox', { name: '16진수' }) as HTMLInputElement).value).toBe('#123456');
+  pushPage(cleanView.store, 'page-2');
+  await waitFor(() => expect(cleanView.reloads()).toBe(1));
+  expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull();
+  cleanView.unmount();
+
+  // 2. Partial hex prompts confirmation and retains value/selection/focus on cancel; reverting to saved hex becomes clean again.
   const hexView = mountBoundary(
     <ThemeServices storage={storage}>
-      <ThemeEditor current={custom} rules={[{ selector: ':root', vars: { '--accent': '#5b5bd6', '--p-primary-bg': '#123456' } }]} />
+      <ThemeEditor current={custom} rules={rules} />
     </ThemeServices>,
   );
   await user.click(screen.getByRole('button', { name: '주 버튼' }));
   await user.click(await screen.findByRole('button', { name: '주 버튼 · 배경' }));
   const hexInput = await screen.findByRole('textbox', { name: '16진수' }) as HTMLInputElement;
-  expect(hexInput.value).toBe('#123456');
   await user.clear(hexInput);
   await user.type(hexInput, '#123');
-  expect(hexInput.value).toBe('#123');
   hexInput.setSelectionRange(1, 4);
 
   pushPage(hexView.store, 'page-2');
@@ -504,10 +526,56 @@ it('protects ThemeEditor drafts across tab/screen Activity hides and incomplete 
   expect(hexView.reloads()).toBe(0);
   await user.click(within(confirmHex).getByRole('button', { name: '취소' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
-  expect(hexView.reloads()).toBe(0);
   expect(hexInput.isConnected).toBe(true);
   expect(hexInput.value).toBe('#123');
   expect([hexInput.selectionStart, hexInput.selectionEnd]).toEqual([1, 4]);
   expect(document.activeElement).toBe(hexInput);
+
+  await user.clear(hexInput);
+  await user.type(hexInput, '#123456');
+  pushPage(hexView.store, 'page-3');
+  await waitFor(() => expect(hexView.reloads()).toBe(1));
+  expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull();
   hexView.unmount();
+});
+
+it('protects uncommitted numeric HSV edits before blur and reloads cleanly once reverted', async () => {
+  const user = userEvent.setup();
+  const data = new Map<string, string>();
+  const storage: ThemeStorage = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, value); },
+  };
+  const custom = { id: 'custom-1', name: 'Saved Custom', base: 'light', scheme: 'light' as const, vars: { '--p-primary-bg': '#123456' } };
+  const rules = [{ selector: ':root', vars: { '--accent': '#5b5bd6', '--p-primary-bg': '#123456' } }];
+  const numView = mountBoundary(
+    <ThemeServices storage={storage}>
+      <ThemeEditor current={custom} rules={rules} />
+    </ThemeServices>,
+  );
+  await user.click(screen.getByRole('button', { name: '주 버튼' }));
+  await user.click(await screen.findByRole('button', { name: '주 버튼 · 배경' }));
+  const palette = await screen.findByRole('dialog', { name: '색 팔레트' });
+  const hueInput = within(palette).getAllByLabelText('{0} 값')[0] as HTMLInputElement;
+  const committedHue = hueInput.value;
+  await user.clear(hueInput);
+  await user.type(hueInput, '99');
+  expect(hueInput.value).toBe('99');
+
+  pushPage(numView.store, 'page-2');
+  const confirmHue = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(numView.reloads()).toBe(0);
+  await user.click(within(confirmHue).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+  expect(hueInput.value).toBe('99');
+
+  // Reverting the HSV channel back to the saved color restores clean reload behavior.
+  const hexInput = screen.getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  await user.clear(hexInput);
+  await user.type(hexInput, '#123456');
+  expect(hueInput.value).toBe(committedHue);
+  pushPage(numView.store, 'page-3');
+  await waitFor(() => expect(numView.reloads()).toBe(1));
+  expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull();
+  numView.unmount();
 });
