@@ -33,6 +33,8 @@ func caseRepositoryGateDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := [][]string{
+		{"npm", "--prefix", "web", "ci", "--prefer-offline", "--no-audit", "--no-fund"},
+		{"npm", "--prefix", "web", "run", "build"},
 		{"go", "build", "./..."},
 		{"go", "vet", "./..."},
 		{"go", "run", "./cmd/structurecheck", "-root", "."},
@@ -47,7 +49,7 @@ func caseRepositoryGateDefinition(t *testing.T) {
 	}
 	t.Run("wrapped_test", func(t *testing.T) {
 		commands := append([][]string(nil), definition.Commands...)
-		commands[3] = []string{"go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"}
+		commands[5] = []string{"go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"}
 		if gateSkipDefinition(commands) {
 			t.Fatal("wrapped test accepted for passed-package reuse", commands)
 		}
@@ -176,14 +178,14 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		t.Fatalf("skip audit=%+v want=%+v", result.Skipped, wantSkip)
 	}
 	requireText(t, rows[1].Result, fmt.Sprintf("skipped 1 packages passed in gate run %d: ./quiet", rows[0].ID))
-	raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-5", rows[1].ID))
+	raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-7", rows[1].ID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantArgv := append([]string{"go", "test"}, want[1]...)
 	wantArgv = append(wantArgv, "-timeout=45m")
-	if !reflect.DeepEqual(result.Commands[4].Argv, wantArgv) {
-		t.Fatal("executed Go command", result.Commands[4].Argv)
+	if !reflect.DeepEqual(result.Commands[6].Argv, wantArgv) {
+		t.Fatal("executed Go command", result.Commands[6].Argv)
 	}
 	requireText(t, raw, "example.org/project/changed", "example.org/project/reverse", "example.org/project/failed", "example.org/project/missing")
 	if strings.Contains(raw, "example.org/project/quiet") {
