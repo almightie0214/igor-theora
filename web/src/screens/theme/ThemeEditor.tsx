@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { t } from '../../app/language';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { ConfirmDialog, SelectionList } from '../../parts/surfaces';
 import { catalog, ratios } from './catalog';
@@ -23,11 +24,11 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
   const rules = useMemo(() => supplied ?? themeRules(), [supplied]);
   const declared = declarations(rules, edit.base, edit.scheme);
   const saved = useRef({ edit, name });
-  const paint = useEffectEvent(() => {
-    service.edit(edit); service.dirty(JSON.stringify(saved.current) !== JSON.stringify({ edit, name }));
-  });
-  const restore = useEffectEvent(() => { service.edit(); service.dirty(false); });
-  useEffect(() => { paint(); return () => restore(); }, [edit, name]);
+  // Preview tracks visible display lifetime; draft protection follows React state across Activity hides.
+  const paint = useEffectEvent(() => { service.edit(edit); });
+  const restore = useEffectEvent(() => { service.edit(); });
+  useEffect(() => { paint(); return () => restore(); }, [edit]);
+  useReloadDraft(() => JSON.stringify(saved.current) !== JSON.stringify({ edit, name }));
   const update = (key: string, value: string) => {
     const vars = { ...edit.vars };
     if (value) vars[key] = value; else delete vars[key];
@@ -59,7 +60,7 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
   const save = () => {
     try {
       service.save({ id: current.base ? current.id : 'custom-' + crypto.randomUUID(), name: name.trim() || t('나의 테마'), ...edit, vars: { ...edit.vars } });
-      saved.current = { edit, name }; service.dirty(false); setError('');
+      saved.current = { edit, name }; setError('');
     } catch (failure) { setError(t('저장하지 못했습니다. 다시 시도하세요.') + ' ' + String(failure)); }
   };
   const copy = async () => {

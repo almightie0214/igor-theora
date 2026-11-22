@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { Label, Slider, SliderTrack, SliderThumb, SliderOutput, Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
+import { useReloadDraft } from '../../header/ReloadBoundary';
 import { NumericInput, TextInput } from '../../parts/controls';
 import { hexOf, hsvOf } from './calc/colors';
 import type { HSV } from './calc/colors';
@@ -35,12 +36,23 @@ function ColorArea({ hsv, onChange }: { hsv: HSV; onChange: (next: HSV) => void 
 export function ColorControls({ value, colors, choose }: { value: string; colors: string[]; choose: (value: string) => boolean }) {
   const initial = value.match(/^#[\da-f]{6}$/i)?.[0] ?? '#000000';
   const [state, setState] = useState({ value, hsv: hsvOf(initial), hex: initial });
+  const root = useRef<HTMLDivElement>(null);
   if (state.value !== value) setState({ value, hsv: hsvOf(initial), hex: initial });
+  useReloadDraft(() => {
+    if (state.hex.toLowerCase() !== initial.toLowerCase()) return true;
+    const inputs = root.current?.querySelectorAll<HTMLInputElement>('.theme-color-row input');
+    if (!inputs?.length) return false;
+    const committed = [Math.round(state.hsv.h), Math.round(state.hsv.s * 100), Math.round(state.hsv.v * 100)];
+    return [...inputs].some((node, index) => {
+      const trimmed = node.value.trim();
+      return trimmed === '' || Number(trimmed.replace(/,/g, '')) !== committed[index];
+    });
+  });
   const change = (hsv: HSV) => {
     const hex = hexOf(hsv);
     if (choose(hex)) setState({ value: hex, hsv, hex });
   };
-  return <div className="theme-color-controls">
+  return <div ref={root} className="theme-color-controls">
     <div className="theme-palette-colors">{colors.map((color, i) => <ColorChoice key={color} color={color} label={t('색 {0}', i + 1)} onPress={() => {
       if (choose(color)) setState({ value: color, hsv: hsvOf(color), hex: color });
     }} />)}</div>

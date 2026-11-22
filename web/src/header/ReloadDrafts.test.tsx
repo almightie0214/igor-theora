@@ -23,6 +23,10 @@ import { GesturePreferences } from '../screens/gestures/preferences';
 import { RetroStart } from '../screens/inbox/RetroStart';
 import { ProjectDialog } from '../screens/projects/ProjectDialog';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
+import { ThemeEditor } from '../screens/theme/ThemeEditor';
+import { ThemeServices } from '../screens/theme/ThemeServices';
+import type { ThemeStorage } from '../screens/theme/ThemeServices';
+import themeSection from '../screens/theme/settings';
 import { GoalActions } from '../screens/workspace/GoalActions';
 import { GoalImport } from '../screens/workspace/GoalImport';
 import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
@@ -407,4 +411,103 @@ it('keeps SettingsProvider uncommitted forms and CreateComparison drafts protect
   expect(compareView.reloads()).toBe(0);
   await user.click(within(confirmCompare).getByRole('button', { name: '취소' }));
   compareView.unmount();
+});
+
+it('protects ThemeEditor drafts across tab/screen Activity hides and incomplete ColorControls hex input', async () => {
+  const user = userEvent.setup();
+  const data = new Map<string, string>();
+  const storage: ThemeStorage = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => { data.set(key, value); },
+  };
+  const settingsStore = makeStore(async input => {
+    const url = new URL(String(input), 'http://local');
+    if (url.pathname.startsWith('/api/settings')) return Response.json({ revision: 'r1', models: {} });
+    return Response.json({});
+  });
+  function ThemeSettingsHost({ tab, hidden }: { tab: 'theme' | 'execution'; hidden: boolean }) {
+    const address = readAddress(new URL(`/settings/${tab}`, 'http://local'), { currentProject: 'p1' });
+    return <ThemeServices storage={storage}>
+      <ReloadActivity mode={hidden ? 'hidden' : 'visible'}>
+        <SettingsScreen address={address} sections={[themeSection]} />
+      </ReloadActivity>
+    </ThemeServices>;
+  }
+  let reloads = 0;
+  const view = render(
+    <ConsoleDataProvider store={settingsStore}>
+      <ReloadBoundary reload={() => { reloads++; }}>
+        <ThemeSettingsHost tab="theme" hidden={false} />
+      </ReloadBoundary>
+    </ConsoleDataProvider>,
+  );
+  pushPage(settingsStore, 'page-1');
+  const nameInput = await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  await user.type(nameInput, ' 초안');
+
+  // Switch settings tab (inner SettingsScreen Activity hide).
+  view.rerender(
+    <ConsoleDataProvider store={settingsStore}>
+      <ReloadBoundary reload={() => { reloads++; }}>
+        <ThemeSettingsHost tab="execution" hidden={false} />
+      </ReloadBoundary>
+    </ConsoleDataProvider>,
+  );
+  pushPage(settingsStore, 'page-2');
+  const confirmTab = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(reloads).toBe(0);
+  await user.click(within(confirmTab).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+
+  // Also hide the entire SettingsScreen (outer ScreenRegion Activity hide).
+  view.rerender(
+    <ConsoleDataProvider store={settingsStore}>
+      <ReloadBoundary reload={() => { reloads++; }}>
+        <ThemeSettingsHost tab="execution" hidden={true} />
+      </ReloadBoundary>
+    </ConsoleDataProvider>,
+  );
+  pushPage(settingsStore, 'page-3');
+  const confirmScreen = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(reloads).toBe(0);
+  await user.click(within(confirmScreen).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+
+  view.rerender(
+    <ConsoleDataProvider store={settingsStore}>
+      <ReloadBoundary reload={() => { reloads++; }}>
+        <ThemeSettingsHost tab="theme" hidden={false} />
+      </ReloadBoundary>
+    </ConsoleDataProvider>,
+  );
+  expect((await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('나의 테마 초안');
+  view.unmount();
+
+  // Saved custom theme with direct color: partial hex input in ColorControls must block auto-reload and stay intact on cancel.
+  const custom = { id: 'custom-1', name: 'Saved Custom', base: 'light', scheme: 'light' as const, vars: { '--p-primary-bg': '#123456' } };
+  const hexView = mountBoundary(
+    <ThemeServices storage={storage}>
+      <ThemeEditor current={custom} rules={[{ selector: ':root', vars: { '--accent': '#5b5bd6', '--p-primary-bg': '#123456' } }]} />
+    </ThemeServices>,
+  );
+  await user.click(screen.getByRole('button', { name: '주 버튼' }));
+  await user.click(await screen.findByRole('button', { name: '주 버튼 · 배경' }));
+  const hexInput = await screen.findByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  expect(hexInput.value).toBe('#123456');
+  await user.clear(hexInput);
+  await user.type(hexInput, '#123');
+  expect(hexInput.value).toBe('#123');
+  hexInput.setSelectionRange(1, 4);
+
+  pushPage(hexView.store, 'page-2');
+  const confirmHex = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(hexView.reloads()).toBe(0);
+  await user.click(within(confirmHex).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+  expect(hexView.reloads()).toBe(0);
+  expect(hexInput.isConnected).toBe(true);
+  expect(hexInput.value).toBe('#123');
+  expect([hexInput.selectionStart, hexInput.selectionEnd]).toEqual([1, 4]);
+  expect(document.activeElement).toBe(hexInput);
+  hexView.unmount();
 });
