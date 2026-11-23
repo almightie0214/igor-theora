@@ -331,7 +331,7 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 			status = "interrupted"
 		}
 	}
-	if kind == graph.InternalError {
+	if stageRecordsError(kind) {
 		data, err = withErrorField(data, cause)
 		if err != nil {
 			return err

@@ -47,7 +47,7 @@ func planCompaction(items []codex.Item, window int, ratio float64) (compactionPl
 			protected += group.chars
 		}
 	}
-	if !compactionFits(protected, window, ratio) {
+	if !CompactionFits(protected, window, ratio) {
 		return compactionPlan{}, errors.New("protected compaction input exceeds low-water")
 	}
 	removed := make([]bool, len(items))
@@ -61,20 +61,23 @@ func planCompaction(items []codex.Item, window int, ratio float64) (compactionPl
 			count++
 		}
 		remaining -= group.chars
-		if compactionFits(remaining, window, ratio) {
+		if CompactionFits(remaining, window, ratio) {
 			break
 		}
 	}
 	if count == 0 {
 		return compactionPlan{}, errors.New("no complete group available for compaction")
 	}
-	if !compactionFits(remaining, window, ratio) {
+	if !CompactionFits(remaining, window, ratio) {
 		return compactionPlan{}, errors.New("compaction input cannot reach low-water")
 	}
 	return assembleCompactionPlan(items, removed, previous), nil
 }
 
-func compactionFits(chars, window int, ratio float64) bool {
+func CompactionFits(chars, window int, ratio float64) bool {
+	if window <= 0 || ratio <= 0 {
+		return false
+	}
 	return float64(chars)/ratio+float64(window)*checkpointWater <= float64(window)*compactionLowWater
 }
 

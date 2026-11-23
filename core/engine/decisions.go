@@ -153,6 +153,10 @@ func renderDecisions(items []store.Decision) string {
 	return b.String()
 }
 
+func (e *Engine) decisionFilePath(ref graph.TaskRef) string {
+	return filepath.Join(e.deps.ProjectPath, ".theora", "decisions", ref.GoalID, ref.ID+".md")
+}
+
 func (e *Engine) publishDecisions(ctx context.Context, ref graph.TaskRef) (string, error) {
 	items, err := e.deps.Store.Decisions(ctx, ref)
 	if err != nil || len(items) == 0 {
@@ -174,7 +178,7 @@ func (e *Engine) publishDecisions(ctx context.Context, ref graph.TaskRef) (strin
 	if _, err := e.decisionDirectory(ref); err != nil {
 		return "", err
 	}
-	target := filepath.Join(dir, ref.ID+".md")
+	target := e.decisionFilePath(ref)
 	if err := decisionRegular(target); err != nil {
 		return "", err
 	}

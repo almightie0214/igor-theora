@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -295,7 +294,7 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		packet += assets
 	}
 	if err == nil {
-		err = checkGoalReviewPacketSize(packet, e.reviewerContextTokens(ctx, a))
+		err = checkGoalReviewPacketSize(packet, e.roleMinContextTokens(ctx, a, "reviewer"))
 	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
@@ -361,7 +360,7 @@ func (e *Engine) encodeGoalReviewOutcome(ctx context.Context, task graph.Task, i
 		e.deps.Logger.Warn("Goal review failed", "task", task.GoalID+"/"+task.ID, "run", id, "stage", "goal_review", "error", err)
 		kind := failure(err)
 		var data []byte
-		if kind == graph.InternalError || kind == graph.ContextOverflow {
+		if stageRecordsError(kind) {
 			var encodeErr error
 			data, encodeErr = withErrorField([]byte("null"), err)
 			if encodeErr != nil {
@@ -453,30 +452,6 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// Each range is that Task's successful merge, never a continuous Goal diff.
-func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string, allowed []string) (string, []goalReviewMerge, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n", goal.ID, goal.Title, goal.Spec, goal.Design)
-	if len(allowed) > 0 {
-		data, _ := json.Marshal(allowed)
-		fmt.Fprintf(&b, "\nAllowed paths: %s\n", data)
-	}
-	fmt.Fprintf(&b, "\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", e.deps.Branch, head)
-	ranges, err := e.goalReviewMerges(ctx, goal.ID)
-	if err != nil {
-		return "", nil, err
-	}
-	var files []string
-	for _, merge := range ranges {
-		task, span, changed := merge.Task, merge.DiffRange, merge.Files
-		fmt.Fprintf(&b, "\n%s %s..%s\nTitle: %s\n%s\nFiles:\n%s\n", task.ID, span.From, span.To, task.Title, task.Spec, strings.Join(changed, "\n"))
-		files = append(files, changed...)
-	}
-	changed := sortedPaths(files)
-	fmt.Fprintf(&b, "\n# Files now\n\n%s\n\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n", strings.Join(changed, "\n"))
-	return b.String(), ranges, nil
 }
 
 func (e *Engine) goalReviewMerges(ctx context.Context, goal string) ([]goalReviewMerge, error) {
@@ -578,32 +553,23 @@ func (e *Engine) taskGoalReview(ctx context.Context, task graph.Task) (*goalRevi
 	return &value, nil
 }
 
-func sortedPaths(files []string) []string {
-	set := map[string]bool{}
-	for _, file := range files {
-		if file != "" {
-			set[file] = true
-		}
-	}
-	out := make([]string, 0, len(set))
-	for file := range set {
-		out = append(out, file)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func (e *Engine) goalFixInput(ctx context.Context, a *attemptState) error {
 	value, err := e.taskGoalReview(ctx, a.task)
 	if err != nil || value == nil {
 		return err
 	}
+	if value.Needs != "fix" {
+		return nil
+	}
 	// Restart loads Goal findings before Task runs; a saved Task verdict supersedes them, including a verdict with no findings.
-	if a.round == 1 && !a.fromReview && value.Needs == "fix" && len(value.Findings) > 0 {
+	if a.round == 1 && !a.fromReview && len(value.Findings) > 0 {
 		if !strings.Contains(a.feedback, "\n# Findings\n") {
 			a.feedback += "\n" + agent.BuildRoundMessage(1, "", value.Findings)
 		}
 		a.findings = value.Findings
+	}
+	if a.conversation == nil && a.goalAssetText == "" {
+		return e.goalFixImplementEvidence(ctx, a)
 	}
 	return nil
 }

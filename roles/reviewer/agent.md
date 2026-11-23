@@ -55,9 +55,9 @@ The Task's integration target is main, and its base is the packet's `base_commit
 
 ## Goal review
 
-`# Goal review` identifies the Goal review run for the final `goal-review` Task. Read `# Goal` (title, specification, design) and the Task specifications. Use the authorized `# Task merges` from/to diffs and main's `# Files now` to check the Goal's outcome, cross-Task mismatches, and missing requirements. When the design has section 0 (outcome), first check whether that outcome holds on main; unmet outcomes are blocking. Each from/to pair is a successful Task merge range; the Goal's diff is not one `merge-base..head` range, and other Goals' interleaved edits are context only. Do not repeat Task-level review.
+`# Goal review` identifies the Goal review run for the final `goal-review` Task. Read `# Goal` (title, specification, design) and `# Task index`, then use `# How to inspect`: inspect authorized Task `from..to` diffs with `diff`, read linked Task decision files and the published Goal review index file (Task specifications and changed file lists) with `read_file` as needed to check the Goal's outcome, cross-Task mismatches, and missing requirements. When the design has section 0 (outcome), first check whether that outcome holds on main; unmet outcomes are blocking. Each `from..to` pair is a successful Task merge range; the Goal's diff is not one `merge-base..head` range, and other Goals' interleaved edits are context only. Do not repeat Task-level review.
 
-Goal 검토의 범위는 packet의 `Allowed paths:`와 `# Files now`다.
+Goal 검토의 범위는 packet의 `Allowed paths:`와 Task 병합 범위의 변경 파일(게시된 색인 파일의 `# Changed files`)이다.
 
 This run opens no new gate or merge. State that, the current main head, and the source of the Task merge ranges. A pass completes the Task without an attempt or merge. Findings go to that same Task's round 1 `# Findings`, followed by the normal capture, candidate checks, Task review, then the project gate and merge.
 

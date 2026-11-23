@@ -509,13 +509,20 @@ func bubblecaseGoalReviewFixNarrowsTouches(t *testing.T) {
 	f := reviewTouchesFixture(t)
 	reviewEntered, reviewRelease := make(chan struct{}, 1), make(chan struct{})
 	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if !strings.Contains(req.Items[0].Text, "# Goal review") {
+		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
 		reviewEntered <- struct{}{}
 		select {
 		case <-reviewRelease:
-			requireText(t, requestText(req), "# Files now\n\na/x.go\na/y.go\n")
+			indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+			requireText(t, requestText(req), "# Task index", indexPath)
+			data, err := os.ReadFile(indexPath)
+			if err != nil {
+				t.Errorf("read Goal review index: %v", err)
+			} else {
+				requireText(t, string(data), "# Changed files\n\na/x.go\na/y.go\n")
+			}
 			return goalFileFindings("a/x.go"), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
@@ -621,10 +628,17 @@ func bubblecaseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 	})
 	reviewEntered, reviewRelease := make(chan struct{}, 1), make(chan struct{})
 	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if !strings.Contains(req.Items[0].Text, "# Goal review") {
+		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
-		requireText(t, requestText(req), "# Files now\n\na/x.go\nb/x.go\n")
+		indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+		requireText(t, requestText(req), "# Task index", indexPath)
+		data, err := os.ReadFile(indexPath)
+		if err != nil {
+			t.Errorf("read Goal review index: %v", err)
+		} else {
+			requireText(t, string(data), "# Changed files\n\na/x.go\nb/x.go\n")
+		}
 		reviewEntered <- struct{}{}
 		select {
 		case <-reviewRelease:
@@ -660,7 +674,7 @@ func bubblecaseGoalReviewTouchesWriteFailure(t *testing.T) {
 	f := reviewTouchesFixture(t)
 	entered, release := make(chan struct{}, 2), make(chan struct{})
 	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if !strings.Contains(req.Items[0].Text, "# Goal review") {
+		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
 		entered <- struct{}{}

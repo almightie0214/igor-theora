@@ -370,7 +370,7 @@ func checkGoalReviewMinorScope(t *testing.T, allowed bool) {
 	}
 	f := newFixture(t, tasks, nil)
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if !strings.Contains(req.Items[0].Text, "# Goal review") {
+		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
 		packet := req.Items[0].Text
@@ -378,8 +378,17 @@ func checkGoalReviewMinorScope(t *testing.T, allowed bool) {
 			want, _ := json.Marshal(f.task("goal-review").Allowed)
 			requireText(t, packet, "Allowed paths: "+string(want))
 		} else {
-			_, files, _ := strings.Cut(packet, "# Files now\n")
-			requireText(t, files, file)
+			if strings.Contains(packet, "# Files now") {
+				t.Error("Goal review packet must not embed # Files now file list")
+			}
+			indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+			requireText(t, packet, indexPath)
+			data, err := os.ReadFile(indexPath)
+			if err != nil {
+				t.Errorf("read Goal review index file: %v", err)
+			} else {
+				requireText(t, string(data), "# Changed files\n", file)
+			}
 			if strings.Contains(packet, "Allowed paths:") {
 				t.Error("empty Goal allowed must not produce an Allowed paths line")
 			}
@@ -428,7 +437,7 @@ func setGoalFindings(f *fixture) {
 		if id := flowRequestID(req); id != 0 {
 			return response(attemptAdviceReply(id, "continue")), nil
 		}
-		if strings.Contains(req.Items[0].Text, "# Goal review") {
+		if strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return rejectReview(), nil
 		}
 		if !first {
@@ -476,7 +485,7 @@ func checkGoalReviewUnchangedFix(t *testing.T) {
 	f := newFixture(t, twoReviewTasks(), nil)
 	var base, candidate string
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(req.Items[0].Text, "# Goal review") {
+		if strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "이 fix Task는 변경 없이 제출됐다.", "Diff: "+base+".."+candidate)

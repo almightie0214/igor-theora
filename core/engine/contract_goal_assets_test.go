@@ -37,15 +37,23 @@ func goalAssetFixture(t *testing.T) (*fixture, string) {
 		return writeSubmit("t1.txt", "original task\n"), nil
 	})
 	f.until(func() bool { return f.task("t1").Status == graph.Done && f.task("t2").Status == graph.Done })
+	t1DecisionFile := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
 	var original string
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			text := requestText(req)
-			requireText(t, text, "original decision", "original choice")
+			requireText(t, text, "# Task index", t1DecisionFile)
+			if strings.Contains(text, "original decision") || strings.Contains(text, "original choice") {
+				t.Errorf("initial Goal review packet inlined completed task decision body: %s", text)
+			}
 			original = goalAssetPath(t, text, "# Asset manifest: t1\n\n")
-			return response(toolCall("read_file", map[string]any{"path": original})), nil
+			readDecision := toolCall("read_file", map[string]any{"path": t1DecisionFile})
+			readDecision.CallID = "read-decision"
+			return response(toolCall("read_file", map[string]any{"path": original}), readDecision), nil
 		}
 		requireAssetOutput(t, req, "original fixed source")
+		requireAssetOutput(t, req, "original decision")
+		requireAssetOutput(t, req, "original choice")
 		return rejectReview(), nil
 	})
 	selectExecution(t, f, "task", "start", "g1/goal-review")
@@ -84,7 +92,7 @@ func checkGoalAssetFix(t *testing.T, own bool) {
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		step++
 		if step == 1 {
-			return goalAssetReads(t, req, original, own), nil
+			return goalAssetReads(t, f, req, original, own), nil
 		}
 		requireGoalAssetOutputs(t, req, own)
 		cancel()
@@ -111,7 +119,7 @@ func checkGoalAssetRestart(t *testing.T, f *fixture, original string, own bool) 
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		step++
 		if step == 1 {
-			return goalAssetReads(t, req, original, own), nil
+			return goalAssetReads(t, f, req, original, own), nil
 		}
 		requireGoalAssetOutputs(t, req, own)
 		return passReview(1), nil
@@ -183,22 +191,31 @@ func goalAssetPath(t *testing.T, text, heading string) string {
 	return assets[0].Files[0].Path
 }
 
-func goalAssetReads(t *testing.T, req codex.Request, original string, own bool) codex.Response {
+func goalAssetReads(t *testing.T, f *fixture, req codex.Request, original string, own bool) codex.Response {
 	text := requestText(req)
-	requireText(t, text, "# Goal review evidence", "original decision", "original choice", "fix decision")
+	t1DecisionFile := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
+	requireText(t, text, "# Goal review evidence", "# Task index", t1DecisionFile, "fix decision")
+	if strings.Contains(text, "original decision") || strings.Contains(text, "original choice") {
+		t.Errorf("goal fix review packet inlined completed task decision body: %s", text)
+	}
 	if path := goalAssetPath(t, text, "# Asset manifest: t1\n\n"); path != original {
 		t.Fatalf("original snapshot alias changed: %s, want %s", path, original)
 	}
-	items := []codex.Item{toolCall("read_file", map[string]any{"path": original})}
+	readDecision := toolCall("read_file", map[string]any{"path": t1DecisionFile})
+	readDecision.CallID = "read-decision"
+	items := []codex.Item{toolCall("read_file", map[string]any{"path": original}), readDecision}
 	if own {
-		items = append(items, toolCall("read_file", map[string]any{"path": goalAssetPath(t, text, "# Asset manifest\n\n")}))
-		items[1].CallID = "read-own"
+		readOwn := toolCall("read_file", map[string]any{"path": goalAssetPath(t, text, "# Asset manifest\n\n")})
+		readOwn.CallID = "read-own"
+		items = append(items, readOwn)
 	}
 	return response(items...)
 }
 
 func requireGoalAssetOutputs(t *testing.T, req codex.Request, own bool) {
 	requireAssetOutput(t, req, "original fixed source")
+	requireAssetOutput(t, req, "original decision")
+	requireAssetOutput(t, req, "original choice")
 	if own {
 		requireAssetOutput(t, req, "new fix source")
 	}
@@ -273,8 +290,8 @@ func checkGoalReviewPacketBounds(t *testing.T) {
 	if _, err := os.Stat(t2DecisionFile); !os.IsNotExist(err) {
 		t.Fatalf("goal review re-published completed task decisions: %v", err)
 	}
-	assertBoundedGoalDecisions(t, goalPacket, goalDecisionsBudget(20000), filepath.Join(f.dir, ".theora", "decisions", "g1"))
-	assertBoundedGoalDecisions(t, fixPacket, goalDecisionsBudget(20000), filepath.Join(f.dir, ".theora", "decisions", "g1"))
+	assertIndexedGoalPacket(t, goalPacket, 20000, f.dir)
+	assertIndexedGoalPacket(t, fixPacket, 20000, f.dir)
 	requireText(t, fixPacket, "goal fix sit", "goal fix ch")
 }
 
@@ -314,12 +331,12 @@ func installBoundedTaskScripts(t *testing.T, f *fixture, taskID string, onReview
 	})
 }
 
-func assertBoundedGoalDecisions(t *testing.T, packet string, budget int, decisionDir string) {
+func assertIndexedGoalPacket(t *testing.T, packet string, window int, dir string) {
 	t.Helper()
 	if packet == "" {
 		t.Fatal("missing packet")
 	}
-	for _, forbidden := range []string{"ADVISOR_SECRET_HISTORY_MARKER", "TASK_INPUT_SECRET_MARKER", "DECISION_REASON_SECRET_MARKER"} {
+	for _, forbidden := range []string{"ADVISOR_SECRET_HISTORY_MARKER", "TASK_INPUT_SECRET_MARKER", "DECISION_REASON_SECRET_MARKER", "t1-sit-0", "t1-choice-0", "t2-sit-0", "# Decisions: t1", "# Decisions: t2", "# Files now"} {
 		if strings.Contains(packet, forbidden) {
 			t.Fatalf("goal packet leaked %q", forbidden)
 		}
@@ -327,18 +344,12 @@ func assertBoundedGoalDecisions(t *testing.T, packet string, budget int, decisio
 	if strings.Contains(packet, "# Goal review\n") && strings.Contains(packet, "# Advisor history") {
 		t.Fatal("initial goal review packet contains # Advisor history")
 	}
-	_, section, ok := strings.Cut(packet, "\n# Decisions: ")
-	if !ok {
-		t.Fatalf("missing compact decisions section in packet")
+	if !agent.CompactionFits(utf8.RuneCountInString(packet), window, agent.AgentDefaultCharsPerToken) {
+		t.Fatalf("goal packet (%d runes) exceeds compactionFits for window %d", utf8.RuneCountInString(packet), window)
 	}
-	section = "\n# Decisions: " + section
-	if cut, _, found := strings.Cut(section, "\n# Asset manifest:"); found {
-		section = cut
-	}
-	if got := utf8.RuneCountInString(section); got > budget {
-		t.Fatalf("goal decisions section = %d runes, want <= %d", got, budget)
-	}
-	requireText(t, section, "건 생략", "read_file", decisionDir)
+	decisionDir := filepath.Join(dir, ".theora", "decisions", "g1")
+	indexPath := filepath.Join(dir, ".theora", "goal-review", "g1", "index.md")
+	requireText(t, packet, "# Task index", "# How to inspect", "diff", "read_file", filepath.Join(decisionDir, "t1.md"), filepath.Join(decisionDir, "t2.md"), indexPath)
 }
 
 func checkGoalReviewPacketOverflow(t *testing.T) {

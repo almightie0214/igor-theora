@@ -48,6 +48,9 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		if edge.GoalID != a.task.GoalID || edge.To != a.task.ID {
 			continue
 		}
+		if a.task.ID == "goal-review" && edge.SourceGoal() == a.task.GoalID {
+			continue
+		}
 		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
 		if err != nil {
 			return err
@@ -112,6 +115,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
 			spec.SubmitNotice = func(ctx context.Context, submit agent.Submit) (string, error) { return e.submitNotice(ctx, a, submit) }
+			implementAssetSpec(a, &spec)
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 	}
@@ -154,6 +158,9 @@ func agentModel(s Settings, role string) Role {
 
 func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
 	spec := e.agentSpec(ctx, a, role)
+	if err := e.checkGoalSpecSize(ctx, a, role, spec); err != nil {
+		return agent.Result{}, err
+	}
 	if role == "implementer" {
 		basis, err := e.priorCache(ctx, a)
 		if err != nil {
