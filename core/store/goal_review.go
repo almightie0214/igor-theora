@@ -178,3 +178,55 @@ func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, now time.Time) 
 func (s *Store) RunningGoalReviewRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, "stage='goal_review' AND status='running'")
 }
+
+// RecentGoalReviewRuns returns up to limit most recent goal_review runs, newest first.
+func (s *Store) RecentGoalReviewRuns(ctx context.Context, ref graph.TaskRef, limit int) ([]Run, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' ORDER BY id DESC LIMIT ?", ref.GoalID, ref.ID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query recent goal review runs: %w", err)
+	}
+	defer rows.Close()
+	var runs []Run
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
+}
+
+// RecordGoalReviewStopNotice records one inbox failure_choice notice on a failed goal_review run, idempotently.
+func (s *Store) RecordGoalReviewStopNotice(ctx context.Context, runID int64, at time.Time) (err error) {
+	if runID <= 0 || at.IsZero() {
+		return fmt.Errorf("goal review stop notice requires run and time")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin goal review stop notice: %w", err)
+	}
+	defer rollback(tx, &err)
+	var stage, status, failure string
+	if err = tx.QueryRowContext(ctx, `SELECT stage,status,COALESCE(failure,'') FROM runs WHERE id=?`, runID).Scan(&stage, &status, &failure); err != nil {
+		return fmt.Errorf("read goal review stop run: %w", err)
+	}
+	if stage != "goal_review" || status != "failed" || failure == "" {
+		return fmt.Errorf("run %d is not a failed goal_review run", runID)
+	}
+	var exists bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE run_id=? AND kind='note'
+ AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.failure_choice')='object' ELSE 0 END)`, runID).Scan(&exists); err != nil {
+		return fmt.Errorf("check goal review stop notice: %w", err)
+	}
+	if exists {
+		return nil
+	}
+	if err = writeFailureChoice(ctx, tx, runID, "goal_review_stopped", 0, false, at); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -62,21 +62,98 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 	return out, nil
 }
 
+type goalReviewMeta struct {
+	DesignHash string `json:"design_hash"`
+	Head       string `json:"head,omitempty"`
+	Generation int64  `json:"generation"`
+}
+
+func parseGoalReviewMeta(raw string) goalReviewMeta {
+	var meta goalReviewMeta
+	_ = json.Unmarshal([]byte(raw), &meta)
+	return meta
+}
+
+func withGoalReviewMeta(data []byte, meta goalReviewMeta) ([]byte, error) {
+	var value map[string]json.RawMessage
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &value); err != nil {
+			return nil, err
+		}
+	}
+	if value == nil {
+		value = make(map[string]json.RawMessage)
+	}
+	value["design_hash"], _ = json.Marshal(meta.DesignHash)
+	if meta.Head != "" {
+		value["head"], _ = json.Marshal(meta.Head)
+	}
+	value["generation"], _ = json.Marshal(meta.Generation)
+	return json.Marshal(value)
+}
+
+func goalReviewTransientFailure(kind graph.Failure) bool {
+	return kind == graph.ProviderUnavailable || kind == graph.ProviderRejected || kind == graph.Interrupted
+}
+
 func (e *Engine) checkGoalReview(ctx context.Context, r graph.TaskRef) (bool, error) {
-	run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
-	if err != nil && !errors.Is(err, store.ErrRunNotFound) {
+	runs, err := e.deps.Store.RecentGoalReviewRuns(ctx, r, 2)
+	if err != nil {
 		return false, err
 	}
-	if e.goalReview != nil && e.goalReview.runID == run.ID {
-		return false, nil // Do not dispatch a fix or restart before this worker joins.
-	}
-	if err == nil && run.Status == "succeeded" && run.Result != "" {
-		return e.applyGoalReview(ctx, r, run)
-	}
-	if err == nil && run.Status == "running" {
-		return false, nil
+	if len(runs) > 0 {
+		run := runs[0]
+		if e.goalReview != nil && e.goalReview.runID == run.ID {
+			return false, nil // Do not dispatch a fix or restart before this worker joins.
+		}
+		if run.Status == "succeeded" && run.Result != "" {
+			return e.applyGoalReview(ctx, r, run)
+		}
+		if run.Status == "running" {
+			return false, nil
+		}
+		if len(runs) >= 2 {
+			stopped, err := e.goalReviewRepeatStopped(ctx, r, runs[0], runs[1])
+			if err != nil || stopped {
+				return false, err
+			}
+		}
 	}
 	return false, e.startGoalReview(ctx, r)
+}
+
+func sameGoalReviewFailure(cur, prev store.Run) (goalReviewMeta, bool) {
+	if cur.Status != "failed" || prev.Status != "failed" || cur.Failure == "" || cur.Failure != prev.Failure {
+		return goalReviewMeta{}, false
+	}
+	if goalReviewTransientFailure(cur.Failure) {
+		return goalReviewMeta{}, false
+	}
+	curMeta, prevMeta := parseGoalReviewMeta(cur.Result), parseGoalReviewMeta(prev.Result)
+	if curMeta.Head == "" || curMeta.DesignHash != prevMeta.DesignHash || curMeta.Head != prevMeta.Head {
+		return goalReviewMeta{}, false
+	}
+	return curMeta, true
+}
+
+func (e *Engine) goalReviewRepeatStopped(ctx context.Context, r graph.TaskRef, cur, prev store.Run) (bool, error) {
+	meta, same := sameGoalReviewFailure(cur, prev)
+	if !same {
+		return false, nil
+	}
+	goal, err := e.deps.Store.Goal(ctx, r.GoalID)
+	if err != nil || store.DesignHash(goal.Design) != meta.DesignHash {
+		return false, err
+	}
+	head, err := e.goalHead(ctx, r.GoalID)
+	if err != nil || head != meta.Head {
+		return false, err
+	}
+	state, err := e.deps.Store.TaskExecution(ctx, r)
+	if err != nil || state.Generation != meta.Generation {
+		return false, err
+	}
+	return true, e.deps.Store.RecordGoalReviewStopNotice(ctx, cur.ID, e.deps.Clock.Now())
 }
 
 func (e *Engine) applyGoalReview(ctx context.Context, r graph.TaskRef, run store.Run) (bool, error) {
@@ -131,13 +208,19 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 	if err != nil {
 		return err
 	}
-	id, design, err := e.deps.Store.StartGoalReviewRun(ctx, r.GoalID, r.ID, store.DesignHash(goal.Design), e.deps.Clock.Now())
+	state, err := e.deps.Store.TaskExecution(ctx, r)
+	if err != nil || !state.Selected {
+		return err
+	}
+	designHash := store.DesignHash(goal.Design)
+	id, design, err := e.deps.Store.StartGoalReviewRun(ctx, r.GoalID, r.ID, designHash, e.deps.Clock.Now())
 	if err != nil || id == 0 {
 		return err
 	}
 	goal.Design = design
+	meta := goalReviewMeta{DesignHash: designHash, Generation: state.Generation}
 	e.startBackground(ctx, &e.goalReview, &backgroundJob{runID: id}, func(workCtx context.Context) error {
-		return e.runGoalReview(workCtx, task, goal, id)
+		return e.runGoalReview(workCtx, task, goal, id, meta)
 	})
 	j := e.goalReview
 	j.poll = func() error { return e.pollGoalReview(ctx, r, j) }
@@ -180,13 +263,13 @@ func (e *Engine) pollGoalReview(parent context.Context, r graph.TaskRef, j *back
 	return err
 }
 
-func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.Goal, id int64) error {
+func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.Goal, id int64, meta goalReviewMeta) error {
 	j := e.goalReview // Published before launch; retained until this worker joins.
 	// The reserved release snapshot holds main for the final Goal review.
 	a := &attemptState{task: task, stage: "goal_review", runID: id, worktree: filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")}
 	var result agent.Result
 	head, err := e.goalHead(ctx, task.GoalID)
-	a.base, a.candidate = head, head
+	a.base, a.candidate, meta.Head = head, head, head
 	var packet string
 	var ranges []agent.DiffRange
 	if err == nil {
@@ -200,6 +283,9 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		var assets string
 		assets, a.assetRoot, err = e.goalReviewAssets(ctx, a)
 		packet += assets
+	}
+	if err == nil {
+		err = checkGoalReviewPacketSize(packet, e.reviewerContextTokens(ctx, a))
 	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
@@ -224,10 +310,14 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 			err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 		}
 	}
-	return e.finishGoalReview(ctx, a, result, err)
+	return e.finishGoalReviewWithMeta(ctx, a, meta, result, err)
 }
 
 func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result agent.Result, err error) error {
+	return e.finishGoalReviewWithMeta(ctx, a, goalReviewMeta{}, result, err)
+}
+
+func (e *Engine) finishGoalReviewWithMeta(ctx context.Context, a *attemptState, meta goalReviewMeta, result agent.Result, err error) error {
 	task, id := a.task, a.runID
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
@@ -240,46 +330,11 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 		e.pauseAuth(task.GoalID+"/"+task.ID, id, "goal_review", err)
 		e.providerMu.Unlock()
 	}
-	status, kind, data := "succeeded", graph.Failure(""), ""
-	if err != nil {
+	if err != nil && failure(err) == graph.Interrupted {
 		e.deps.Logger.Warn("Goal review failed", "task", task.GoalID+"/"+task.ID, "run", id, "stage", "goal_review", "error", err)
-		status, kind = "failed", failure(err)
-		if kind == graph.InternalError {
-			encoded, encodeErr := withErrorField([]byte("null"), err)
-			if encodeErr != nil {
-				return encodeErr
-			}
-			data = string(encoded)
-		}
-		if kind == graph.Interrupted {
-			status = "interrupted"
-		}
-	} else {
-		review := result.Review
-		value := goalReviewResult{Verdict: review.Verdict, Findings: review.Findings, Summary: review.Summary, Missed: missed}
-		if review.Verdict == "changes_requested" {
-			value.Needs, value.AddedTask = "fix", task.ID
-		}
-		encoded, encodeErr := json.Marshal(value)
-		if encodeErr != nil {
-			return encodeErr
-		}
-		data = string(encoded)
-		// Persist scope before the result so a partial failure cannot admit a fix with the old locks.
-		if value.Needs == "fix" {
-			files := make([]string, 0, len(review.Findings))
-			for _, finding := range review.Findings {
-				files = append(files, finding.File)
-			}
-			if err := e.deps.Store.SetGoalReviewTouches(writeCtx, task.GoalID, task.ID, files); err != nil {
-				return err
-			}
-		}
-	}
-	if kind == graph.Interrupted {
 		return e.interruptGoalReview(writeCtx, a)
 	}
-	encoded, encodeErr := reviewTreeResult([]byte(data), err)
+	status, kind, encoded, encodeErr := e.encodeGoalReviewOutcome(writeCtx, task, id, meta, result, missed, err)
 	if encodeErr != nil {
 		return encodeErr
 	}
@@ -289,6 +344,46 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result a
 		e.recordReviewLessons(ctx, a, result.Review, missed)
 	}
 	return errors.Join(finishErr, cleanupErr)
+}
+
+func (e *Engine) encodeGoalReviewOutcome(ctx context.Context, task graph.Task, id int64, meta goalReviewMeta, result agent.Result, missed []goalReviewMiss, err error) (string, graph.Failure, []byte, error) {
+	if err != nil {
+		e.deps.Logger.Warn("Goal review failed", "task", task.GoalID+"/"+task.ID, "run", id, "stage", "goal_review", "error", err)
+		kind := failure(err)
+		var data []byte
+		if kind == graph.InternalError || kind == graph.ContextOverflow {
+			var encodeErr error
+			data, encodeErr = withErrorField([]byte("null"), err)
+			if encodeErr != nil {
+				return "", "", nil, encodeErr
+			}
+		}
+		encoded, encodeErr := reviewTreeResult(data, err)
+		if encodeErr == nil {
+			encoded, encodeErr = withGoalReviewMeta(encoded, meta)
+		}
+		return "failed", kind, encoded, encodeErr
+	}
+	review := result.Review
+	value := goalReviewResult{Verdict: review.Verdict, Findings: review.Findings, Summary: review.Summary, Missed: missed}
+	if review.Verdict == "changes_requested" {
+		value.Needs, value.AddedTask = "fix", task.ID
+	}
+	encoded, encodeErr := json.Marshal(value)
+	if encodeErr != nil {
+		return "", "", nil, encodeErr
+	}
+	// Persist scope before the result so a partial failure cannot admit a fix with the old locks.
+	if value.Needs == "fix" {
+		files := make([]string, 0, len(review.Findings))
+		for _, finding := range review.Findings {
+			files = append(files, finding.File)
+		}
+		if err := e.deps.Store.SetGoalReviewTouches(ctx, task.GoalID, task.ID, files); err != nil {
+			return "", "", nil, err
+		}
+	}
+	return "succeeded", "", encoded, nil
 }
 
 func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -175,6 +176,7 @@ type statusTasks struct {
 	tasks      map[string]store.ConsoleTask
 	edges      map[string][]graph.Edge
 	runs       map[string][]store.Run
+	stopped    map[string]string
 	control    store.ExecutionControl
 	engineLive bool
 }
@@ -197,6 +199,10 @@ func readStatusTasks(ctx context.Context, s *store.Store) (statusTasks, error) {
 	if err != nil {
 		return data, err
 	}
+	data.stopped, err = stoppedGoalReviews(ctx, s, tasks)
+	if err != nil {
+		return data, err
+	}
 	parent, _ := readParentState()
 	pid, _ := consoleEngineProcess(parent)
 	data.engineLive = pid > 0
@@ -215,6 +221,42 @@ func readStatusTasks(ctx context.Context, s *store.Store) (statusTasks, error) {
 	return data, nil
 }
 
+func stoppedGoalReviews(ctx context.Context, s *store.Store, tasks []store.ConsoleTask) (map[string]string, error) {
+	notices, err := s.FailureChoiceNotices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byTask := make(map[string]map[int64]store.FailureChoiceNotice)
+	for _, n := range notices {
+		if n.Choice != "goal_review_stopped" || n.TaskID != "goal-review" {
+			continue
+		}
+		key := n.GoalID + "/" + n.TaskID
+		if byTask[key] == nil {
+			byTask[key] = make(map[int64]store.FailureChoiceNotice)
+		}
+		byTask[key][n.SourceRun] = n
+	}
+	reasons := make(map[string]string)
+	for _, task := range tasks {
+		key := task.GoalID + "/" + task.ID
+		if task.ID != "goal-review" || task.Status == graph.Done || len(byTask[key]) == 0 {
+			continue
+		}
+		last, err := s.LastRun(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, "goal_review")
+		if errors.Is(err, store.ErrRunNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if n, ok := byTask[key][last.ID]; ok && last.Status != "running" {
+			reasons[key] = fmt.Sprintf("goal_review stopped: %s run %d", n.Failure, n.SourceRun)
+		}
+	}
+	return reasons, nil
+}
+
 func taskRow(data statusTasks, task graph.Task, out io.Writer) error {
 	key := task.GoalID + "/" + task.ID
 	runs := data.runs[key]
@@ -225,6 +267,8 @@ func taskRow(data statusTasks, task graph.Task, out io.Writer) error {
 	reason := task.BlockedReason
 	if task.Status == graph.Pending {
 		reason = taskWaits(data, task)
+	} else if reason == "" {
+		reason = data.stopped[key]
 	}
 	label := taskExecutionLabel(data.control, task, data.tasks[key].Execution, runs, data.engineLive)
 	_, err := fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, label, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))

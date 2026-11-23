@@ -20,8 +20,36 @@ import (
 func TestCycleNotice(t *testing.T) {
 	testHome(t)
 	t.Run("history and languages", checkChoiceNoticeHistory)
+	t.Run("goal review stopped", checkGoalReviewStoppedNotice)
 	t.Run("project isolation and dismiss", checkChoiceNoticeSources)
 	t.Run("key record and delivery", checkChoiceNoticeWatch)
+}
+
+func checkGoalReviewStoppedNotice(t *testing.T) {
+	home := projectHome(t)
+	stopped := store.FailureChoiceNotice{TaskTitle: "Goal 최종 검토", Choice: "goal_review_stopped", Failure: string(graph.CompactionFailed), SourceRun: 42}
+	ko := choiceNoticeText("ko", stopped)
+	wantKo := "Goal 최종 검토: compaction_failed 반복 — Goal 리뷰를 멈췄다(run 42), start로 다시 시작"
+	if ko != wantKo {
+		t.Fatalf("ko text = %q, want %q", ko, wantKo)
+	}
+	for _, language := range lang.Languages() {
+		designOK(t, lang.Save(home, language.Code))
+		got := choiceNoticeText(language.Code, stopped)
+		if language.Code != "ko" && got == ko {
+			t.Fatalf("missing goal_review_stopped translation for %s", language.Code)
+		}
+	}
+	// Existing continue (default), split, and fallback notices keep their wording.
+	if got := choiceNoticeText("ko", store.FailureChoiceNotice{TaskTitle: "T", Choice: "continue", Failure: "gate_failed"}); got != "T: gate_failed — 다음 모델로 다시 시도한다" {
+		t.Fatalf("default notice changed: %q", got)
+	}
+	if got := choiceNoticeText("ko", store.FailureChoiceNotice{TaskTitle: "T", Choice: "split", Tasks: 3}); got != "T: 재시도도 실패 — 3개 Task로 나눴다" {
+		t.Fatalf("split notice changed: %q", got)
+	}
+	if got := choiceNoticeText("ko", store.FailureChoiceNotice{TaskTitle: "T", Choice: "continue", Fallback: true}); got != "T: 나누기 실패 — 다음 모델로 다시 시도한다" {
+		t.Fatalf("fallback notice changed: %q", got)
+	}
 }
 
 // writeChoiceFixture records one exhausted capture failure and its failure-choice note.

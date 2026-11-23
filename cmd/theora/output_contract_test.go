@@ -515,3 +515,61 @@ func caseStatusObservations(t *testing.T) {
 		writeTestFile(t, path, original)
 	}
 }
+
+func TestStatusGoalReviewStopped(t *testing.T) {
+	testHome(t)
+	ctx := t.Context()
+	dir, s := projectStore(t)
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "s"}, []graph.Task{
+		{GoalID: "g", ID: "t1", Title: "T1", Spec: "s", Status: graph.ReadyStatus},
+		{GoalID: "g", ID: "goal-review", Title: "Goal 최종 검토", Spec: "s", Status: graph.Pending},
+	}, []graph.Edge{{GoalID: "g", From: "t1", To: "goal-review"}}))
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: "g", ID: "t1"})
+	consoleTransition(t, s, graph.TaskRef{GoalID: "g", ID: "goal-review"}, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	ctrl, err := s.ExecutionControl(ctx)
+	designOK(t, err)
+	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/goal-review", ExpectedGeneration: ctrl.Generation})
+	designOK(t, err)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	run1, _, err := s.StartGoalReviewRun(ctx, "g", "goal-review", store.DesignHash(""), at)
+	designOK(t, err)
+	designOK(t, s.FinishRun(ctx, run1, "failed", graph.CompactionFailed, `{}`, at.Add(time.Second)))
+	designOK(t, s.RecordGoalReviewStopNotice(ctx, run1, at.Add(2*time.Second)))
+
+	var out bytes.Buffer
+	designOK(t, statusOutput(ctx, s, nil, &out, dir))
+	want1 := fmt.Sprintf("goal_review stopped: compaction_failed run %d", run1)
+	if !strings.Contains(out.String(), want1) {
+		t.Fatalf("status missing stopped reason %q:\n%s", want1, out.String())
+	}
+
+	// Starting a new goal_review run clears the stale stopped reason while running and after completion without a new notice.
+	run2, _, err := s.StartGoalReviewRun(ctx, "g", "goal-review", store.DesignHash(""), at.Add(3*time.Second))
+	designOK(t, err)
+	out.Reset()
+	designOK(t, statusOutput(ctx, s, nil, &out, dir))
+	if strings.Contains(out.String(), "goal_review stopped:") {
+		t.Fatalf("running goal_review still shows stale stopped reason:\n%s", out.String())
+	}
+	designOK(t, s.FinishRun(ctx, run2, "failed", graph.NoSubmit, `{}`, at.Add(4*time.Second)))
+	out.Reset()
+	designOK(t, statusOutput(ctx, s, nil, &out, dir))
+	if strings.Contains(out.String(), "goal_review stopped:") {
+		t.Fatalf("unnoticed newer run still shows stale stopped reason:\n%s", out.String())
+	}
+
+	// Recording a stop notice on the latest run surfaces it, and completing the Task hides it.
+	designOK(t, s.RecordGoalReviewStopNotice(ctx, run2, at.Add(5*time.Second)))
+	out.Reset()
+	designOK(t, statusOutput(ctx, s, nil, &out, dir))
+	want2 := fmt.Sprintf("goal_review stopped: no_submit run %d", run2)
+	if !strings.Contains(out.String(), want2) {
+		t.Fatalf("status missing latest stopped reason %q:\n%s", want2, out.String())
+	}
+	designOK(t, s.CompleteReviewedTask(ctx, "g", "goal-review", "abc123456789", at.Add(6*time.Second)))
+	out.Reset()
+	designOK(t, statusOutputAll(ctx, s, nil, true, &out, dir))
+	if strings.Contains(out.String(), "goal_review stopped:") {
+		t.Fatalf("done goal_review still shows stopped reason:\n%s", out.String())
+	}
+}
