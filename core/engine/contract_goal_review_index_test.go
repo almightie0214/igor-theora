@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -536,11 +537,55 @@ func runImplementerCompactionCheck(t *testing.T, f *fixture, a *attemptState, sp
 	}
 }
 
+func seedCapturedTaskAsset(t *testing.T, f *fixture, taskID string) {
+	t.Helper()
+	base := filepath.Join(f.dir, ".theora", "agent-assets", "g1", taskID, "a1")
+	rel := "skills/implementer/fixture-only/SKILL.md"
+	body := []byte("---\nname: fixture-only\ndescription: fixture\n---\nbody\n")
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(base, filepath.FromSlash(rel))), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, filepath.FromSlash(rel)), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileSum := fmt.Sprintf("%x", sha256.Sum256(body))
+	manifest, err := json.Marshal([]reviewAsset{{
+		Owner: "1", Kind: "skill", Role: "implementer", Name: "fixture-only", Digest: fileSum,
+		Files: []reviewAssetFile{{Path: "{assets}/" + rel, Digest: fileSum}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(manifest))
+	result, err := json.Marshal(map[string]string{
+		"asset_manifest": string(manifest),
+		"asset_root":     base,
+		"asset_digest":   digest,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: taskID, Attempt: 1, Round: 1, Stage: "capture", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, runID, "succeeded", "", string(result), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func checkGoalFixRestartImplementerGuide(t *testing.T) {
-	f, _ := goalAssetFixture(t)
+	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
+	seedCapturedTaskAsset(t, f, "t01")
+	f.provider.set("goal-review/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return goalFileFindings("pkg01/a.go"), nil
+	})
+	selectExecution(t, f, "task", "start", "g1/goal-review")
+	f.until(func() bool { return f.e.goalReview != nil })
+	f.waitJobs()
 	f.provider.set("goal-review/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(
-			toolCall("write_file", map[string]any{"path": "t1.txt", "content": "round 1 fix\n"}),
+			toolCall("write_file", map[string]any{"path": "pkg01/a.go", "content": "package pkg01 // round 1 fix\n"}),
 			toolCall("submit", map[string]any{"summary": "Round 1 fix", "tests_run": []string{}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "initial check"}}}),
 		), nil
 	})
@@ -563,7 +608,7 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewCalls++
 		if reviewCalls == 1 {
-			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구", "# Asset manifest: t1")
+			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구", "# Asset manifest: t01")
 			return rejectReview(1), nil
 		}
 		return passPacketReview(req), nil
@@ -571,13 +616,13 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		round2Packet = req.Items[0].Text
 		return response(
-			toolCall("write_file", map[string]any{"path": "t1.txt", "content": "round 2 fix\n"}),
+			toolCall("write_file", map[string]any{"path": "pkg01/a.go", "content": "package pkg01 // round 2 fix\n"}),
 			toolCall("submit", map[string]any{"summary": "Round 2 fix", "tests_run": []string{}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "rechecked"}}}),
 		), nil
 	})
 	designOK(t, f.e.rounds(f.ctx, resumed))
 	requireText(t, round2Packet, "# Goal review evidence", "`run` 도구", `["git","diff","<from>..<to>"]`)
-	for _, forbidden := range []string{"`diff` 도구", "# Asset manifest: t1"} {
+	for _, forbidden := range []string{"`diff` 도구", "# Asset manifest: t01"} {
 		if strings.Contains(round2Packet, forbidden) {
 			t.Fatalf("round 2 implementer after capture restart inherited reviewer evidence %q", forbidden)
 		}

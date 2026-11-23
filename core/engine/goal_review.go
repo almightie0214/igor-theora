@@ -293,17 +293,17 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		assets, a.assetRoot, err = e.goalReviewAssets(ctx, a)
 		packet += assets
 	}
-	var spec agent.Spec
-	if err == nil {
-		spec = e.agentSpec(ctx, a, "reviewer")
-		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
-		err = e.checkGoalSpecSize(a, spec)
-	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
 	}
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", head)
+	}
+	var spec agent.Spec
+	if err == nil {
+		spec = e.agentSpec(ctx, a, "reviewer")
+		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
+		err = e.checkGoalSpecSize(a, spec)
 	}
 	if err == nil {
 		result, err = e.runCLIReadOnly(ctx, spec, a.runID, head, "")
