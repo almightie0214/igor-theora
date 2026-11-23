@@ -1,42 +1,65 @@
 ---
-description: Goal review 패킷을 reviewer 컨텍스트의 절반 안에 두는 규칙(검토자 이력 제외·결정 예산·크기 검사)과 같은 원인으로 연속 실패한 goal_review를 다시 열지 않고 사람에게 알리는 규칙
+description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색인만 싣는 규칙, 모델 호출 전 압축 가능 크기 검사(context_overflow), 같은 원인으로 연속 실패한 goal_review를 다시 열지 않고 알리는 규칙
 ---
 
 # Goal review 입력과 재시작
 
-`goal-review` Task(Task가 2개 이상인 Goal의 마지막 Task, [[Attempt-단계와-병합#Goal review]])는 두 가지를 지킨다. 첫째, 첫 요청이 Goal의 Task 수나 Task별 대화량에 비례해 커지지 않는다. 둘째, 같은 원인으로 연달아 실패하면 엔진이 즉시 다시 열지 않고 사람에게 넘긴다. 둘 다 운영에서 나온 문제를 고친 규칙이다. 한 Goal(react-console, Task 60여 개)의 goal_review가 첫 요청 약 124만 자·94만 토큰을 보내고 `compaction_failed`로 끝났으며, 엔진이 그 실패를 10초 간격으로 5백 번 넘게 되풀이해 운영자가 stop으로 멈췄다. 아래 수치는 설계 자료의 측정이며 이 위키를 쓰며 다시 재지 않았다.
+`goal-review` Task(Task가 2개 이상인 Goal의 마지막 Task, [[Attempt-단계와-병합#Goal review]])는 두 가지를 지킨다. 첫째, 첫 요청이 Goal의 Task 수나 Task별 사양·결정량에 비례해 커지지 않고 압축이 성립하는 크기 안에 있다. 둘째, 같은 원인으로 연달아 실패하면 엔진이 즉시 다시 열지 않고 사람에게 넘긴다. 둘 다 운영에서 나온 문제를 고친 규칙이다.
 
-## 패킷에 넣는 것과 넣지 않는 것
+- 한 Goal(react-console, Task 60여 개)의 goal_review가 첫 요청 약 124만 자·94만 토큰을 보내고 `compaction_failed`로 끝났으며, 엔진이 그 실패를 10초 간격으로 5백 번 넘게 되풀이했다.
+- 검토자 이력과 결정 전문을 줄인 뒤에도 Task 60여 개 Goal의 패킷은 30만 자대였다. 압축은 첫 패킷을 보호 구간으로 두므로 보호 구간이 창의 약 20%를 넘으면 구조적으로 실패한다. 그래서 agy gemini-4-carbon(약 52만 토큰 창)에서 Goal 수정 리뷰가 도구를 85회 쓴 뒤 `compaction_failed`로 끝났다.
 
-Goal review의 대상은 병합된 결과와 Task 사이의 정합이다. 각 Task의 독립 리뷰가 Task 안의 검토자 대화를 이미 판단했으므로 Goal review 패킷에는 그 이력을 쌓지 않는다.
+수치는 설계 자료의 측정이며 이 위키를 쓰며 다시 재지 않았다. 사용자가 정한 방향은 Goal 크기를 제한하지 않고 크기와 무관하게 창 안에서 돌게 하는 것이다. 그래서 크기를 줄이는 대신 원문을 패킷에 넣지 않고 도구로 읽게 했다.
 
-- **검토자 대화 이력은 없다.** Task 단위 리뷰는 `reviewDecisions`(`core/engine/decisions.go`)가 결정 기록 뒤에 `advisorHistory`(`core/engine/advisor_history.go`)의 `# Advisor history`와 Task 입력 이력을 붙인다. Goal review는 이 함수를 부르지 않는다. `goalReviewAssetFiles`(`core/engine/goal_assets.go`)가 병합된 Task마다 `Store.Decisions`로 결정만 읽는다. Task 단위 리뷰(`stages.go`·`advisor.go`의 `reviewDecisions` 호출)의 내용은 그대로이고, `core/engine/contract_goal_assets_test.go`가 Task 리뷰 패킷에는 이력·Task 입력·결정 이유 전문이 남음을 본다.
-- **결정은 요약 한 줄이다.** `# Decisions: <task>` 절에 `- D<seq> | 상황: … | 선택: …`만 싣고 이유는 싣지 않는다(`formatGoalTaskDecisions`). 모든 Task의 합계에는 예산이 있다(아래).
-- **결정 파일을 다시 게시하지 않는다.** Goal review는 `publishDecisions`의 파일 게시 부수 효과를 완료된 Task마다 다시 일으키지 않는다. 테스트가 t2의 결정 파일을 지운 채 Goal review를 돌려 다시 생기지 않음을 확인한다. 생략된 결정은 이미 게시된 `.theora/decisions/<goal>/<task>.md`를 `read_file`로 읽는다.
-- **나머지 구성.** Goal 설계·Task 병합 목록·`# Files now`·자산 manifest는 그대로다(`goalReviewPacket`, `goalReviewAssets`). 자산 manifest는 결정 절 뒤에 붙는다.
+## 첫 패킷은 색인이다
 
-## 크기 상한은 reviewer 컨텍스트에 비례한다
+`goalReviewPacket`(`core/engine/goal_review.go`)은 Goal 제목·spec·design, `goal-review` Task의 `Allowed paths:` 줄, `# Repository`(main branch와 head), `# Task index`, `# How to inspect`, `# Finish`만 싣는다(구현은 `core/engine/goal_review_index.go`). 병합된 Task마다 한 줄이다.
 
-상수는 `core/engine/goal_assets.go`에 있고 근거는 주석에 있다. 설정 값이 아니라 코드 상수다.
+```
+- <task id> <from>..<to> | <제목> | files: <바뀐 파일 수> | decisions: <결정 파일 경로>
+```
 
-| 상한 | 값 | 이유 |
+`decisions:`는 DB에 그 Task의 결정이 있을 때만 붙는다(`goalDecisionTaskSet`이 `Store.DecisionTasks` 한 번으로 Goal의 해당 Task를 모은다). 범위는 Task 하나의 성공한 병합이며 Goal 전체가 하나의 `merge-base..head`가 아니다(`goalReviewMerges`가 `MergeRange`와 `Git.ChangedFiles`로 계산한다).
+
+넣지 않는 것: Task 사양 원문, Task별·Goal 전체 바뀐 파일 목록, 결정 전문·요약, 검토자 대화 이력(`# Advisor history`)이다. Task 단위 리뷰는 여전히 `reviewDecisions`가 결정과 이력을 붙이며 Goal review만 이 함수를 부르지 않는다. 대신 읽는 길이 `# How to inspect`에 있다.
+
+- **diff.** 검토자는 `diff` 도구에 색인의 `from`·`to`(필요하면 `path`)를 넘긴다. 허가 범위는 `reviewAssetSpec`이 `goalMergeRanges`로 `spec.DiffRanges`에 채우며 범위 밖 호출은 기존대로 거부된다(`core/agent/search.go`의 diff 도구).
+- **결정.** `.theora/decisions/<goal>/<task>.md`를 `read_file`로 읽는다. Goal review는 이 파일을 다시 게시하지 않는다. 게시는 Task 리뷰의 `publishDecisions`가 했다.
+- **사양·바뀐 파일.** `buildGoalReviewIndex`가 `.theora/goal-review/<goal>/index.md` 한 파일로 게시하고 그 경로를 패킷에 준다(`renderGoalReviewIndexFile`: `# Changed files`, Task별 `Range`·`Decisions`·`Spec`·`Files`). 새 DB 표나 schema는 없다. 이 파일은 실행마다 덮어 쓴다. 검토 범위는 `Allowed paths:`와 이 `# Changed files`다([[검토-범위와-minor-지적]]). 역할 지시는 `roles/reviewer/agent.md`의 Goal review 절이다.
+
+게시는 `publishGoalArtifact`(`core/engine/decisions.go`)가 맡는다. `.theora/<kind>/<goal>` 디렉터리의 심볼릭 링크·일반 파일 검증, 임시 파일 작성, `fileio.Rename` 게시를 결정 파일과 한 곳에서 공유한다(`goalArtifactDirectory`). 같은 검증을 두 곳에 두면 갈라지기 때문이다.
+
+패킷 뒤에는 `goalReviewAssets`(`core/engine/asset_review.go`)의 자산 manifest가 붙는다. 이 몫은 Task 수에 비례하지 않는다고 보장하지는 않으며, 아래 크기 검사가 manifest까지 합친 패킷을 잰다.
+
+### 수정 Task에서는 역할별로 다르다
+
+지적이 나오면 같은 `goal-review` Task가 일반 attempt로 고친다(round 1 `# Findings`, `goalFixInput`). 이때 두 역할이 같은 색인을 `# Goal review evidence` 절로 받지만 `# How to inspect`의 diff 안내가 다르다. 구현자에게는 `diff` 도구가 없어서다.
+
+| 역할 | 만드는 곳 | diff 안내 |
 |---|---|---|
-| 패킷 전체(`goalReviewPacketLimit`) | reviewer `ContextTokens`의 1/2를 rune 수로 | 한국어와 코드가 섞인 글은 토큰당 약 1.3 rune이라 지침·도구 정의와 도구 읽기 여유를 남긴다 |
-| 결정 합계(`goalDecisionsBudget`) | `ContextTokens`의 1/10 rune(패킷 예산의 20%) | 결정이 Task 병합 목록·파일 목록을 밀어내지 않게 한다 |
+| 수정 리뷰(reviewer) | `goalFixReview` → `goalFixAssets` | `diff` 도구에 `from`·`to`. 색인 뒤에 완료된 Task의 자산 manifest가 붙고 "현재 수정 Task의 게시 대상이 아니다"라고 표시된다 |
+| 수정 구현(implementer) | `goalFixInput` → `goalFixImplementEvidence` | `run` 도구에 `["git","diff","<from>..<to>"]` |
 
-`ContextTokens`는 `reviewerContextTokens`가 `attemptRole`로 고른 reviewer 모델 값이며 0 이하(미설정)면 두 상한이 모두 꺼진다.
+`buildGoalReviewIndex(…, role)`가 `goalInspectDiffGuide(role)`로 갈린다. 구현자 증거는 `a.conversation == nil`인 모든 시작에서 새로 만든다. `capture` 단계 재시작 뒤 `review`가 `goalAssetText`를 검토자용으로 덮어 두었더라도 다음 round의 구현자 첫 패킷에 검토자용 안내가 남지 않게 하기 위해서다.
 
-결정이 예산을 넘으면 `renderGoalDecisions`가 줄인다. Task별 몫은 `allocateGoalDecisionShares`가 작은 Task부터 공평하게 나눠 주고(작은 Task는 전부 싣고 남는 몫을 큰 Task가 나눠 쓴다), 몫을 넘는 Task는 `trimGoalTaskDecisions`가 앞에서부터 줄을 채운 뒤 `... N건 생략 (D3..D9; 전체 결정은 read_file로 <파일> 조회)` 안내를 남긴다. 몫이 안내 한 줄도 담지 못하면 그 Task는 절을 빼고, 맨 끝 `# Decisions (생략)` 한 줄이 생략한 Task·결정 수와 결정 디렉터리(`.theora/decisions/<goal>/`)를 알린다.
+증거는 첫 패킷(`Spec.Packet`)에만 붙는다. `implementAssetSpec`과 `reviewAssetSpec`은 `Prior == nil`(또는 `conversation == nil`)일 때만 `goalAssetText`를 붙이고, round 메시지(`RoundMessage`)에는 다시 붙이지 않는다. 그래서 round가 늘어도 증거가 대화에 쌓이지 않는다. 테스트는 `reviewAssetSpec`이 `Prior`가 있는 spec의 `RoundMessage`에 증거를 복제하지 않음을 본다.
 
-패킷과 자산 글을 모두 만든 뒤 reviewer worktree를 만들거나 모델을 부르기 전에 `checkGoalReviewPacketSize`가 rune 수를 센다. 한도를 넘으면 모델을 한 번도 부르지 않고 기존 실패 종류 `context_overflow`로 run을 끝낸다. 새 실패 종류나 schema는 없다. 그 run의 결과 JSON에는 오류 문장이 들어간다(`encodeGoalReviewOutcome`). 설계 본문이 너무 길어 Goal 자체가 한도를 넘는 경우가 이 길이다. 테스트는 reviewer 컨텍스트 4000에서 모델 호출 0회와 실패 종류를 보고, 창을 늘려 다시 start하면 판정까지 가는 것도 본다.
+## 모델을 부르기 전에 압축이 성립하는지 본다
 
-## 수정 Task의 `# Goal review evidence`
+압축은 첫 패킷을 보호하고 `CompactionFits`(low-water 25%, checkpoint 5%, `core/agent/compaction.go`)로 판정한다. 실제 압축(`compactToWindow`, `core/agent/compaction_run.go`)은 고정 프롬프트(instructions·tools)를 창에서 뺀 `itemWindow`로 판정하므로, 첫 패킷만 재면 낙관적이다. 그래서 검사도 같은 계산을 쓴다.
 
-지적이 나오면 같은 `goal-review` Task가 일반 attempt로 고친다. 그 attempt의 리뷰는 `goalFixReview`가 `goalFixAssets`로 같은 자료를 다시 모아 `# Goal review evidence` 절로 붙인다. `goalFixAssets`도 `goalReviewAssetFiles`를 쓰므로 검토자 이력이 없고 같은 결정 예산을 받는다. 수정 Task 자신의 manifest는 따로 들어가고 완료된 Task의 자료는 "현재 수정 Task의 게시 대상이 아니다"라고 표시된다. 이 경로에는 위 `checkGoalReviewPacketSize`가 없다. 크기 확인은 최초 Goal review run(`runGoalReview`)에만 있다.
+- `agent.InitialRequestFits`(`core/agent/compaction.go`)가 spec의 부작용 없는 사본(`Prior`·`SelectSkills`·`SkillVersions`·`Sink` 제거)으로 `requestFrame`을 만들고 `itemWindow`·`inputChars`·`CompactionFits`를 한 곳에서 계산한다. 같은 계산을 엔진에 복제하지 않는다.
+- `checkGoalSpecSize`(`core/engine/goal_review_index.go`)가 호출한다. 창은 그 run이 쓸 사슬(주 대상과 `Fallback`)에서 0보다 큰 가장 작은 `ContextTokens`(`specMinContextTokens`), 비율은 `agent.AgentDefaultCharsPerToken`(1.3)이다. 새 상수나 설정 키는 없다. 창이 미설정(0 이하)이면 검사하지 않는다.
+- 구현자는 `ask_reviewer`·`wait_answer` 도구 스키마가 실제 요청의 `req.Tools`에 들어간다. `runAdvised`가 이 도구를 바인딩하므로 검사도 사본에 같은 바인딩(`bindAdvisors`·`bindProducers`·`bindAnswerWait`)을 해야 고정 프롬프트 차감이 같다. 빠뜨리면 구현자 쪽 창이 과대 계산된다.
+- 호출 자리는 둘이다: 최초 Goal review run(`runGoalReview`: 패킷·manifest·reviewer worktree를 만든 뒤 모델 호출 전)과 수정 Task의 `agent()`(`core/engine/stages.go`: 구현·리뷰 모두, `a.task.ID == "goal-review"`이고 `spec.Prior == nil`인 첫 요청일 때만). 일반 Task 패킷으로는 넓히지 않았다.
+
+받아들이지 않으면 모델을 한 번도 부르지 않고 기존 실패 종류 `context_overflow`로 끝낸다. 새 실패 종류나 schema는 없다. 25분 일한 뒤 압축 단계에서 `compaction_failed`로 끝나는 대신 즉시 원인과 보호 글자 수·항목 창 크기를 남긴다. 그 run의 결과 JSON에는 오류 문장이 들어간다(`encodeGoalReviewOutcome`, `stageRecordsError`). Goal 설계 본문이 너무 길어 색인만으로도 넘는 경우가 이 길이며, 이 변경은 Goal design 길이를 제한하지 않는다.
+
+테스트(`core/engine/contract_goal_review_index_test.go`의 `TestGoalReviewIndex`, `contract_goal_assets_test.go`, `contract_goal_review_test.go`)가 본다: Task 80개·큰 결정 기록에서 첫 패킷에 사양 원문·결정 전문·파일 목록이 없고 색인 줄·결정 경로·diff 범위가 있음, 사슬 최소 창 52만에서 상한 초과는 모델 호출 0회 `context_overflow`·상한 안은 실제 압축 생존, 구현자와 검토자의 고정 프롬프트 차감, 색인 범위로 `diff`가 허가되고 범위 밖은 거부됨. 성능 면에서는 패킷 생성에서 Task별 결정 게시와 사양 직렬화가 빠졌고 추가 git 호출이 없다(병합 범위는 이미 계산됨).
 
 ## 같은 실패는 다시 열지 않는다
 
-예전에는 `checkGoalReview`(`core/engine/goal_review.go`)가 마지막 run이 succeeded·running이 아니면 곧바로 `startGoalReview`를 불렀다. 같은 입력이면 같은 실패이므로 시간만 늘리는 backoff는 해결이 아니다. 지금 판정은 이렇다.
+`checkGoalReview`(`core/engine/goal_review.go`)가 마지막 run이 succeeded·running이 아니면 곧바로 `startGoalReview`를 부르던 때가 있었다. 같은 입력이면 같은 실패이므로 시간만 늘리는 backoff는 해결이 아니다. 지금 판정은 이렇다.
 
 1. `RecentGoalReviewRuns`(`core/store/goal_review.go`)로 최근 두 run을 읽는다. 마지막 run이 succeeded(결과 있음)면 적용하고, running이면 기다린다.
 2. 두 run이 모두 `failed`이고 실패 종류가 같으며 일시 실패가 아니면 `goalReviewRepeatStopped`가 "같은 실패"인지 본다. 일시 실패(`goalReviewTransientFailure`: `provider_unavailable`·`provider_rejected`·`interrupted`)는 기존 대기·재시작 규칙(인증 대기·backoff)을 그대로 쓴다.
@@ -47,7 +70,7 @@ Goal review의 대상은 병합된 결과와 Task 사이의 정합이다. 각 Ta
 
 ### 메타 기록은 값이 비어도 남는다
 
-`goalHead` 조회가 실패하면 `meta.Head`가 빈 문자열인 채로 run이 끝나고, 빈 설계의 `DesignHash`도 `''`이다. 그래서 메타가 있는지는 값이 아니라 `generation` 필드의 유무(`*int64`)로 판별하고(`parseGoalReviewMeta`), 기록할 때는 빈 `head`도 항상 쓴다. 이렇게 하지 않으면 head 조회 실패로 끝난 run이 "메타 없음"이 되어 무한히 다시 열렸다. 정지 판정 중 `goalHead`가 실패해도(ctx 취소가 아니면) 경고만 남기고 `Tick`을 실패시키지 않으며, 이미 세대가 같으면 정지를 유지한다. head 조회가 회복되어 다른 head가 나오면 저절로 재개된다. 같은 변경으로 `contract_goal_review_restart_test.go`에 `goal-head-failure-stops-and-recovers`·`stopped-review-survives-later-head-error`가 들어갔다. PASS 완료(`completeGoalReview`)의 `goalHead`는 커밋 기록용이라 오류를 그대로 올린다.
+`goalHead` 조회가 실패하면 `meta.Head`가 빈 문자열인 채로 run이 끝나고, 빈 설계의 `DesignHash`도 `''`이다. 그래서 메타가 있는지는 값이 아니라 `generation` 필드의 유무(`*int64`)로 판별하고(`parseGoalReviewMeta`), 기록할 때는 빈 `head`도 항상 쓴다. 이렇게 하지 않으면 head 조회 실패로 끝난 run이 "메타 없음"이 되어 무한히 다시 열렸다. 정지 판정 중 `goalHead`가 실패해도(ctx 취소가 아니면) 경고만 남기고 `Tick`을 실패시키지 않으며, 이미 세대가 같으면 정지를 유지한다. head 조회가 회복되어 다른 head가 나오면 저절로 재개된다. `contract_goal_review_restart_test.go`가 `goal-head-failure-stops-and-recovers`·`stopped-review-survives-later-head-error`를 본다. PASS 완료(`completeGoalReview`)의 `goalHead`는 커밋 기록용이라 오류를 그대로 올린다.
 
 ## 사람이 아는 길
 
@@ -58,6 +81,8 @@ Goal review의 대상은 병합된 결과와 Task 사이의 정합이다. 각 Ta
 
 ## 하지 않는 것
 
-reviewer 모델 선택·컨텍스트 한도 설정·compaction 알고리즘은 바꾸지 않았다. 일반 Task attempt의 실패 선택·분할 규칙도 그대로다 → [[Task-생명주기]]. 운영 DB의 기존 run 정리도 이 변경의 범위가 아니다. 착륙 뒤 운영 관찰(정지해 둔 Goal을 새 바이너리에서 start해 한 번의 run으로 판정까지 가는지, 첫 요청 입력 토큰)의 결과는 이 위키를 쓴 시점에 읽지 못했다.
+- Goal review를 Task 묶음으로 나눠 여러 run으로 돌리는 분할 리뷰는 없다. 색인은 Task 하나당 한 줄이라 Task가 많아도 상한 안이고, 통합 리뷰 대화는 압축이 성립한다. 색인만으로 상한을 넘는 Goal이 생기면 그때 분할을 더하는 것이 설계 판단이다.
+- 압축 알고리즘·low-water 값, reviewer·implementer 모델 순서 설정, Goal design 길이는 바꾸지 않았다. 일반 Task attempt의 실패 선택·분할 규칙도 그대로다 → [[Task-생명주기]].
+- 착륙 뒤 운영 관찰(정지한 Goal을 start해 agy carbon reviewer에서 압축 실패 없이 병합까지 가는지, 각 run의 첫 요청 크기와 압축 여부)의 결과는 이 위키를 쓴 시점에 읽지 못했다.
 
 관련: [[검토-범위와-minor-지적]](Goal 검토 packet의 범위), [[엔진-스케줄러]](보조 슬롯 `goalReview`), [[에이전트-루프]](packet·compaction).
