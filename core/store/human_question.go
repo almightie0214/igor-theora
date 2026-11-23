@@ -28,13 +28,18 @@ const humanGoalTasksSQL = `SELECT goal_id,id AS task_id FROM tasks task WHERE go
 // questions. Descendants stay tied to their root even if they finish later.
 // A question stays open until its own Task has a human answer for it.
 func humanExecutionSQL(task string) string {
-	return scopedRunsSQL("r.id,r.parent_run,r.attempt,r.stage,r.status", task) + `, execution_runs AS (
+	return scopedRunsSQL("r.id,r.parent_run,r.attempt,r.stage,r.status", task) + `, reopen_bounds AS MATERIALIZED (
+ SELECT t.goal_id,t.task_id,MAX(r.id) AS max_id
+ FROM target_task t CROSS JOIN runs r ON r.goal_id=t.goal_id AND r.task_id=t.task_id
+ CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
+ WHERE CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END = 'reopen'
+ GROUP BY t.goal_id,t.task_id
+), execution_runs AS (
  SELECT a.* FROM attributed_runs a JOIN tasks t
  ON t.goal_id=a.goal_id AND t.id=a.task_id AND t.attempt=a.attempt
+ LEFT JOIN reopen_bounds rb ON rb.goal_id=a.goal_id AND rb.task_id=a.task_id
  WHERE a.parent_run IS NULL
- AND a.id>COALESCE((SELECT MAX(r.id) FROM runs r CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE r.goal_id=a.goal_id AND r.task_id=a.task_id
- AND CASE WHEN json_valid(e.payload) THEN e.payload->>'$.operator_action.action' END = 'reopen'),0)
+ AND a.id>COALESCE(rb.max_id,0)
  AND NOT EXISTS(SELECT 1 FROM runs p WHERE p.goal_id=a.goal_id AND p.task_id=a.task_id
  AND p.attempt=a.attempt AND p.stage='prepare' AND p.id>a.id
  AND EXISTS(SELECT 1 FROM runs prior WHERE prior.goal_id=p.goal_id AND prior.task_id=p.task_id
@@ -42,7 +47,8 @@ func humanExecutionSQL(task string) string {
  AND NOT EXISTS(SELECT 1 FROM runs between_run WHERE between_run.goal_id=p.goal_id AND between_run.task_id=p.task_id
  AND between_run.attempt=p.attempt AND between_run.stage='prepare' AND between_run.id>prior.id AND between_run.id<p.id)))
  UNION ALL
- SELECT child.* FROM attributed_runs child JOIN execution_runs parent ON child.parent_run=parent.id
+ SELECT parent.goal_id,parent.task_id,child.id,child.parent_run,child.attempt,child.stage,child.status
+ FROM execution_runs parent CROSS JOIN runs child ON child.parent_run=parent.id
  ) `
 }
 
@@ -123,11 +129,13 @@ func (s *Store) GoalOpenQuestions(ctx context.Context, goal string) ([]GoalQuest
 	return out, rows.Err()
 }
 
+var humanQuestionsByTaskSQL = humanQuestionsSQL(`SELECT goal_id,id AS task_id FROM tasks`) + `SELECT h.goal_id,h.task_id,` + humanQuestionColumns + `
+ FROM task_questions q JOIN human_questions h ON h.id=q.id ORDER BY q.id`
+
 // HumanQuestionsByTask reads every Task's open questions once, so a board snapshot
 // does not repeat the execution scope query for each Task.
 func (s *Store) HumanQuestionsByTask(ctx context.Context) (map[string][]HumanQuestion, error) {
-	rows, err := s.db.QueryContext(ctx, humanQuestionsSQL(`SELECT goal_id,id AS task_id FROM tasks`)+`SELECT h.goal_id,h.task_id,`+humanQuestionColumns+`
- FROM task_questions q JOIN human_questions h ON h.id=q.id ORDER BY q.id`)
+	rows, err := s.db.QueryContext(ctx, humanQuestionsByTaskSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query human questions: %w", err)
 	}

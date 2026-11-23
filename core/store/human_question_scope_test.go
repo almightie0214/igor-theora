@@ -107,6 +107,7 @@ func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, que
 		args        []any
 	}{
 		{"list", humanQuestionsListSQL, []any{ref.GoalID, ref.ID}},
+		{"board", humanQuestionsByTaskSQL, nil},
 		{"has", humanQuestionQuery(), []any{run}},
 		{"current writer", answerWaitCurrentSQL, []any{run}},
 		{"wait", taskAnswerWaitSQL, []any{ref.GoalID, ref.ID}},
@@ -114,17 +115,23 @@ func checkHumanQuestionPlans(t *testing.T, s *Store, ref graph.TaskRef, run, que
 		{"display writer", humanQuestionsSQL(humanTaskSQL) + taskQuestionSourceSQL, []any{ref.GoalID, ref.ID, question}},
 		{"reset writer", humanQuestionsSQL(humanGoalTasksSQL) + taskQuestionResetSQL, []any{ref.GoalID, chat}},
 	} {
-		t.Run(row.name, func(t *testing.T) { checkHumanQuestionPlan(t, s.db, row.query, row.args...) })
+		t.Run(row.name, func(t *testing.T) { checkHumanQuestionExecutionPlan(t, s.db, row.query, row.args...) })
 	}
 }
 
-func humanQuestionPlan(t *testing.T, db *sql.DB, query string, args ...any) string {
+type queryPlanNode struct {
+	id, parent int
+	detail     string
+}
+
+func readQueryPlan(t *testing.T, db *sql.DB, query string, args ...any) ([]queryPlanNode, string) {
 	rows, err := db.Query("EXPLAIN QUERY PLAN "+query, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	var plan string
+	var nodes []queryPlanNode
+	var plan strings.Builder
 	ownerSeed, bounded := -1, false
 	for rows.Next() {
 		var id, parent, unused int
@@ -132,7 +139,9 @@ func humanQuestionPlan(t *testing.T, db *sql.DB, query string, args ...any) stri
 		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
 			t.Fatal(err)
 		}
-		plan += detail + "\n"
+		nodes = append(nodes, queryPlanNode{id: id, parent: parent, detail: detail})
+		plan.WriteString(detail)
+		plan.WriteByte('\n')
 		if detail == "MATERIALIZE run_owners" || detail == "CO-ROUTINE run_owners" {
 			ownerSeed, bounded = id, false
 		}
@@ -146,11 +155,26 @@ func humanQuestionPlan(t *testing.T, db *sql.DB, query string, args ...any) stri
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+	return nodes, plan.String()
+}
+
+func humanQuestionPlan(t *testing.T, db *sql.DB, query string, args ...any) string {
+	_, plan := readQueryPlan(t, db, query, args...)
 	return plan
 }
 
 func checkHumanQuestionPlan(t *testing.T, db *sql.DB, query string, args ...any) {
-	plan := humanQuestionPlan(t, db, query, args...)
+	checkHumanQuestionPlanText(t, humanQuestionPlan(t, db, query, args...))
+}
+
+func checkHumanQuestionExecutionPlan(t *testing.T, db *sql.DB, query string, args ...any) {
+	nodes, plan := readQueryPlan(t, db, query, args...)
+	checkHumanQuestionPlanText(t, plan)
+	checkExecutionRunsRecursiveStep(t, nodes)
+	checkReopenEventsMaterialized(t, nodes)
+}
+
+func checkHumanQuestionPlanText(t *testing.T, plan string) {
 	t.Log(plan)
 	if strings.Contains(plan, "SEARCH r USING AUTOMATIC") {
 		t.Error("automatic parent index reads unrelated runs")
@@ -166,4 +190,72 @@ func checkHumanQuestionPlan(t *testing.T, db *sql.DB, query string, args ...any)
 			t.Errorf("unscoped event lookup: %s", detail)
 		}
 	}
+}
+
+func checkExecutionRunsRecursiveStep(t *testing.T, nodes []queryPlanNode) {
+	execNodes := map[int]bool{}
+	children := map[int][]queryPlanNode{}
+	for _, n := range nodes {
+		if n.detail == "MATERIALIZE execution_runs" || n.detail == "CO-ROUTINE execution_runs" {
+			execNodes[n.id] = true
+		}
+		children[n.parent] = append(children[n.parent], n)
+	}
+	steps := 0
+	for _, n := range nodes {
+		if n.detail != "RECURSIVE STEP" || !execNodes[n.parent] {
+			continue
+		}
+		steps++
+		checkRecursiveStepChildren(t, children[n.id])
+	}
+	if steps == 0 {
+		t.Error("execution_runs recursive step missing from query plan")
+	}
+}
+
+func checkRecursiveStepChildren(t *testing.T, kids []queryPlanNode) {
+	scans, parentSearches := 0, 0
+	for _, kid := range kids {
+		switch {
+		case strings.HasPrefix(kid.detail, "SCAN "):
+			scans++
+		case strings.HasPrefix(kid.detail, "SEARCH ") && strings.Contains(kid.detail, "runs_parent (parent_run=?)"):
+			parentSearches++
+		default:
+			t.Errorf("unexpected execution_runs recursive step child: %s", kid.detail)
+		}
+	}
+	if scans != 1 || parentSearches != 1 || len(kids) != 2 {
+		t.Errorf("execution_runs recursive step must have one queue scan and one runs_parent search, got %v", kids)
+	}
+}
+
+func checkReopenEventsMaterialized(t *testing.T, nodes []queryPlanNode) {
+	byID := make(map[int]queryPlanNode, len(nodes))
+	for _, n := range nodes {
+		byID[n.id] = n
+	}
+	reads := 0
+	for _, n := range nodes {
+		if !isEventsPlanLine(n.detail) {
+			continue
+		}
+		reads++
+		parent := byID[n.parent]
+		if parent.detail != "MATERIALIZE reopen_bounds" {
+			t.Errorf("events lookup %q has direct parent %q, want MATERIALIZE reopen_bounds", n.detail, parent.detail)
+		}
+	}
+	if reads == 0 {
+		t.Error("reopen boundary events lookup missing from query plan")
+	}
+}
+
+func isEventsPlanLine(detail string) bool {
+	return strings.Contains(detail, "events_") ||
+		strings.HasPrefix(detail, "SEARCH events ") ||
+		strings.HasPrefix(detail, "SEARCH e ") ||
+		detail == "SCAN events" || strings.HasPrefix(detail, "SCAN events ") ||
+		detail == "SCAN e" || strings.HasPrefix(detail, "SCAN e ")
 }
