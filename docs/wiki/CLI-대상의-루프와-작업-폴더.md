@@ -19,7 +19,9 @@ description: CLI provider turn이 에이전트 루프·엔진과 만나는 경�
 
 원인은 응답 usage가 늘 "보낸 요청 하나의 크기"이고 그래서 대화 크기 비율(`CharsPerToken`)을 실측 응답에서만 얻는다는 가정이다. 바이너리 turn의 usage는 바이너리 안 여러 요청의 합이라 Theora 대화 크기의 측정이 아니다. 응답이 `Response.Agent`로 이를 알리고, usage를 측정으로 쓰는 곳이 같은 규칙을 쓴다.
 
-- **창 측정.** `Conversation.MeasureInput(req, resp)`(`core/agent/types.go`)는 `resp.Agent`이면 usage로 비율을 갱신하지 않는다. 대화에 비율이 아직 없으면 보수 비율 1(문자 하나 = 토큰 하나, 실제보다 크게 잡는 쪽)을 둔다. 첫 실측 응답이 오면 실측 비율로 바뀐다. 그래서 바이너리 turn만 거친 대화도 요청마다 `NeedsWindow`가 있어, 사슬이 작은 창의 HTTP 대상이나 창보다 커진 CLI 대상으로 가면 기존 `ErrWindowTooSmall` → compaction 경로로 먼저 줄인다. HTTP만 쓰는 대화의 첫 요청은 바뀌지 않는다(비율이 없으면 재지 않는다).
+- **창 측정.** `Conversation.MeasureInput(req, resp)`(`core/agent/types.go`)는 `resp.Agent`이면 usage로 비율을 갱신하지 않는다. 대화에 비율이 아직 없으면(`CharsPerToken <= 0`) `AgentDefaultCharsPerToken`(1.3)을 둔다. 이 값은 운영 측정 최저 중앙값(claude-opus-5-5 1.36, 552건, 2026-11-19 이후)보다 낮게 잡은 보수 비율이고, 상수 옆 주석에 그 근거가 있다. 모델 이름별 표나 설정 키는 없다. 대화에 이미 `Prior`나 이전 non-agent 응답에서 온 비율이 있으면 agent 응답은 그 값을 바꾸지 않고, 첫 실측 응답이 오면 실측 비율로 바뀐다.
+
+  비율을 1(문자 하나 = 토큰 하나)로 두던 때는 실제보다 1.4~2.5배 크게 재서, 약 35만 자 Goal review 패킷이 `requestWindow`(`core/agent/compaction_run.go`, `입력 글자/(비율×compaction_percent)+고정 프롬프트`)에서 약 52만 토큰 창(agy gemini-4-carbon)을 넘었다. 그 결과 `ErrWindowTooSmall` → compaction → `compaction_failed`로 끝났다. 근거 없는 1 대신 실측에 가까운 값을 쓰는 것이 이 상수의 이유이며, agent 응답의 누적 `Usage.Input`은 여전히 비율·창 계산에 쓰지 않는다. 기본 비율 덕에 바이너리 turn만 거친 대화도 요청마다 `NeedsWindow`가 있어, 사슬이 작은 창의 HTTP 대상이나 창보다 커진 CLI 대상으로 가면 기존 `ErrWindowTooSmall` → compaction 경로로 먼저 줄인다. HTTP만 쓰는 대화의 첫 요청은 바뀌지 않는다(비율이 없으면 재지 않는다).
 - **같은 함수를 live 루프와 복원이 쓴다.** 루프(`loop.complete`)와 run 복원(`core/engine/conversation_events.go`의 `conversationFromEvents`)이 모두 이 함수로 응답을 받는다. `Agent`가 `model_response` payload에 저장되므로 복원도 같은 값을 본다. 비율은 `Conversation`에 있어 다음 round·설계 대화 턴(`Prior`)과 복원이 같은 값을 받는다.
 - **다음 요청 입력 측정.** `loop.lastInput`·`Result.Last.Input`은 `Agent` 응답이면 0이다.
 - **cache 관측.** `cacheNext`는 `Agent` 응답 뒤 비교 기준을 두지 않고 `judge`는 `Agent` 응답을 판정하지 않는다(`core/agent/cache_observation.go`) → [[캐시-유지-갱신]].
@@ -65,4 +67,4 @@ lane(`delegate`)은 같은 worktree를 나눠 쓰며 경로 소유를 Theora 쓰
 
 ## 테스트
 
-`core/agent/contract_cli_loop_test.go`(맥락·측정·진행 기록), `core/engine/contract_cli_workdir_test.go`(역할별 작업 폴더·lane·정리), `core/engine/contract_cli_restore_test.go`(복원·설계자 이어 쓰기·노출 판정). 모두 가짜 provider와 가짜 Git을 쓰고 실제 바이너리는 쓰지 않는다.
+`core/agent/contract_cli_loop_test.go`(맥락·측정·진행 기록, 첫 agent 응답의 기본 비율과 이어진 실측 덮어쓰기), `core/agent/contract_agent_ratio_test.go`(35만 자 패킷 + agent 응답 + 도구 결과 8개가 창 52만·`compaction_percent` 75에서 압축 없이 이어지는 것과, 비율 1이면 창 거절·`compaction_failed`로 가는 것), `core/engine/contract_cli_workdir_test.go`(역할별 작업 폴더·lane·정리), `core/engine/contract_cli_restore_test.go`(복원·설계자 이어 쓰기·노출 판정). 모두 가짜 provider와 가짜 Git을 쓰고 실제 바이너리는 쓰지 않는다.
