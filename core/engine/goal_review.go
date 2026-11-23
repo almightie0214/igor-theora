@@ -293,8 +293,11 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		assets, a.assetRoot, err = e.goalReviewAssets(ctx, a)
 		packet += assets
 	}
+	var spec agent.Spec
 	if err == nil {
-		err = checkGoalReviewPacketSize(packet, e.roleMinContextTokens(ctx, a, "reviewer"))
+		spec = e.agentSpec(ctx, a, "reviewer")
+		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
+		err = e.checkGoalSpecSize(a, spec)
 	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
@@ -303,8 +306,6 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", head)
 	}
 	if err == nil {
-		spec := e.agentSpec(ctx, a, "reviewer")
-		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
 		result, err = e.runCLIReadOnly(ctx, spec, a.runID, head, "")
 		err = e.guardReviewTree(ctx, a, result, err)
 		if err == nil && result.Review == nil {
@@ -568,7 +569,7 @@ func (e *Engine) goalFixInput(ctx context.Context, a *attemptState) error {
 		}
 		a.findings = value.Findings
 	}
-	if a.conversation == nil && a.goalAssetText == "" {
+	if a.conversation == nil {
 		return e.goalFixImplementEvidence(ctx, a)
 	}
 	return nil

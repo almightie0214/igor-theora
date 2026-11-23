@@ -19,6 +19,7 @@ import (
 func TestGoalReviewIndex(t *testing.T) {
 	t.Parallel()
 	t.Run("80-tasks-index-and-no-round-reattach", parallelFixtureBubble(checkGoalReviewIndex80Tasks))
+	t.Run("capture-restart-refreshes-implementer-guide", parallelFixtureBubble(checkGoalFixRestartImplementerGuide))
 	t.Run("chain-min-window-520k", checkGoalReviewChainMinWindow)
 	t.Run("diff-tool-authorized-ranges", parallelFixtureBubble(checkGoalReviewDiffAuthorization))
 	t.Run("performance-no-extra-db-or-git", parallelFixtureBubble(checkGoalReviewIndexPerformance))
@@ -139,9 +140,9 @@ func checkGoalReviewIndex80Tasks(t *testing.T) {
 	})
 	selectExecution(t, f, "task", "start", "g1/goal-review")
 	f.done()
-	assert80TaskIndexPacket(t, f, goalPacket, ranges, false)
-	assert80TaskIndexPacket(t, f, fixReviewPacket, ranges, true)
-	assert80TaskIndexPacket(t, f, implRound1.Items[0].Text, ranges, true)
+	assert80TaskIndexPacket(t, f, goalPacket, ranges, "reviewer", false)
+	assert80TaskIndexPacket(t, f, fixReviewPacket, ranges, "reviewer", true)
+	assert80TaskIndexPacket(t, f, implRound1.Items[0].Text, ranges, "implementer", true)
 	assertNoRoundEvidenceDuplication(t, implRound1, implRound2)
 	// Confirm reviewAssetSpec itself never duplicates evidence onto RoundMessage even with Prior set.
 	probe := agent.Spec{Packet: "base", RoundMessage: "# Round 2\n", Prior: &agent.Conversation{}}
@@ -151,7 +152,7 @@ func checkGoalReviewIndex80Tasks(t *testing.T) {
 	}
 }
 
-func assert80TaskIndexPacket(t *testing.T, f *fixture, packet string, ranges map[string]agent.DiffRange, evidence bool) {
+func assert80TaskIndexPacket(t *testing.T, f *fixture, packet string, ranges map[string]agent.DiffRange, role string, evidence bool) {
 	t.Helper()
 	if packet == "" {
 		t.Fatal("missing packet")
@@ -167,12 +168,23 @@ func assert80TaskIndexPacket(t *testing.T, f *fixture, packet string, ranges map
 	if evidence {
 		requireText(t, packet, "# Goal review evidence")
 	}
+	if role == "implementer" {
+		requireText(t, packet, "`run` 도구", `["git","diff","<from>..<to>"]`)
+		if strings.Contains(packet, "`diff` 도구") {
+			t.Fatalf("implementer packet instructed unavailable diff tool")
+		}
+	} else {
+		requireText(t, packet, "`diff` 도구")
+		if strings.Contains(packet, `["git","diff","<from>..<to>"]`) {
+			t.Fatalf("reviewer packet instructed implementer git diff command")
+		}
+	}
 	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
 	t01Dec := filepath.Join(f.dir, ".theora", "decisions", "g1", "t01.md")
 	t80Dec := filepath.Join(f.dir, ".theora", "decisions", "g1", "t80.md")
 	r1, r80 := ranges["t01"], ranges["t80"]
 	requireText(t, packet,
-		"# Task index", "# How to inspect", "diff", "read_file", indexPath,
+		"# Task index", "# How to inspect", "read_file", indexPath,
 		fmt.Sprintf("- t01 %s..%s | Task 01 title | files: 3 | decisions: %s", r1.From, r1.To, t01Dec),
 		fmt.Sprintf("- t80 %s..%s | Task 80 title | files: 3\n", r80.From, r80.To),
 	)
@@ -209,8 +221,10 @@ func assertNoRoundEvidenceDuplication(t *testing.T, round1, round2 codex.Request
 func checkGoalReviewChainMinWindow(t *testing.T) {
 	t.Parallel()
 	t.Run("goal-review-overflow", parallelFixtureBubble(checkGoalReviewChainOverflow))
-	t.Run("goal-review-in-limit", parallelFixtureBubble(checkGoalReviewChainInLimit))
+	t.Run("goal-review-fixed-prompt-deduction", parallelFixtureBubble(checkGoalReviewFixedPromptDeduction))
+	t.Run("goal-review-in-limit-compacts", parallelFixtureBubble(checkGoalReviewInLimitCompacts))
 	t.Run("goal-fix-implement-overflow", parallelFixtureBubble(checkGoalFixImplementOverflow))
+	t.Run("goal-fix-implement-fixed-prompt-deduction", parallelFixtureBubble(checkGoalFixImplementFixedPromptDeduction))
 	t.Run("goal-fix-review-overflow", parallelFixtureBubble(checkGoalFixReviewOverflow))
 }
 
@@ -235,15 +249,127 @@ func checkGoalReviewChainOverflow(t *testing.T) {
 	requireText(t, runs[0].Result, `"error"`, "520000")
 }
 
-func checkGoalReviewChainInLimit(t *testing.T) {
+func writeLargeReviewerContract(f *fixture) {
+	// ~39,000 ASCII runes (~30,000 tokens at 1.3 ratio), within the 64 KiB contract cap.
+	f.write(filepath.Join(".theora", "roles", "reviewer", "agent.md"), strings.Repeat("Follow the reviewer contract. ", 1300))
+}
+
+func checkGoalReviewFixedPromptDeduction(t *testing.T) {
 	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
 	setChain520k(f)
-	updateGoalDesign(t, f, strings.Repeat("설", 100000))
+	writeLargeReviewerContract(f)
+	// 128,000 runes fits raw CompactionFits(128000, 520000, 1.3) (<= 135,200),
+	// but exceeds itemWindow low-water once fixed instructions and tools are deducted.
+	design := strings.Repeat("설", 128000)
+	if !agent.CompactionFits(utf8.RuneCountInString(design)+1000, 520000, agent.AgentDefaultCharsPerToken) {
+		t.Fatal("fixture assumption broken: design must fit raw 520k window before fixed-prompt deduction")
+	}
+	updateGoalDesign(t, f, design)
+	selectExecution(t, f, "task", "start", "g1/goal-review")
+	f.until(func() bool {
+		runs := runsAt(f.runs("goal-review"), "goal_review")
+		return len(runs) == 2 && runs[1].Status == "failed"
+	})
+	f.waitJobs()
+	runs := runsAt(f.runs("goal-review"), "goal_review")
+	if len(runs) != 2 || runs[0].Failure != graph.ContextOverflow || runs[1].Failure != graph.ContextOverflow {
+		t.Fatalf("fixed-prompt deduction overflow runs = %+v", runs)
+	}
+	if calls := f.provider.count("goal-review/reviewer"); calls != 0 {
+		t.Fatalf("overflow after fixed-prompt deduction called reviewer %d times, want 0", calls)
+	}
+	requireText(t, runs[0].Result, `"error"`, "item window", "520000")
+}
+
+func checkGoalReviewInLimitCompacts(t *testing.T) {
+	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
+	setChain520k(f)
+	writeLargeReviewerContract(f)
+	// Inside 520k itemWindow low-water (~124k runes after ~45k fixed prompt runes).
+	updateGoalDesign(t, f, strings.Repeat("설", 118000))
+	a, spec := buildGoalReviewSpecForTest(t, f)
+	if err := f.e.checkGoalSpecSize(a, spec); err != nil {
+		t.Fatalf("in-limit spec rejected before compaction: %v", err)
+	}
+	compactions, sawCheckpoint := runGoalReviewCompactionCheck(t, f, spec)
+	if compactions != 1 || !sawCheckpoint {
+		t.Fatalf("in-limit spec did not survive compaction: compactions=%d checkpoint=%t", compactions, sawCheckpoint)
+	}
+	f.provider.set("goal-review/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return passReview(), nil
+	})
 	selectExecution(t, f, "task", "start", "g1/goal-review")
 	f.done()
-	if calls := f.provider.count("goal-review/reviewer"); calls != 1 || f.task("goal-review").Status != graph.Done {
-		t.Fatalf("in-limit review failed: calls=%d task=%+v", calls, f.task("goal-review"))
+	runs := runsAt(f.runs("goal-review"), "goal_review")
+	if len(runs) != 1 || runs[0].Status != "succeeded" || f.task("goal-review").Status != graph.Done {
+		t.Fatalf("in-limit engine goal_review failed: runs=%+v task=%+v", runs, f.task("goal-review"))
 	}
+}
+
+func buildGoalReviewSpecForTest(t *testing.T, f *fixture) (*attemptState, agent.Spec) {
+	t.Helper()
+	goal, err := f.db.Goal(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, f.head(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &attemptState{task: f.task("goal-review"), stage: "goal_review", goalMerges: merges}
+	assets, assetRoot, err := f.e.goalReviewAssets(f.ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.assetRoot = assetRoot
+	spec := f.e.agentSpec(f.ctx, a, "reviewer")
+	spec.Packet, spec.DiffRanges, spec.OutputDir, spec.Worktree, spec.Sink = packet+assets, goalMergeRanges(merges), "", "", nil
+	return a, spec
+}
+
+func runGoalReviewCompactionCheck(t *testing.T, f *fixture, spec agent.Spec) (int, bool) {
+	t.Helper()
+	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+	turns, compactions, sawCheckpoint := 0, 0, false
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if !agent.CheckpointRequest(req) {
+			t.Errorf("unexpected non-checkpoint request without task ID: %+v", req.Items)
+		}
+		compactions++
+		return response(codex.Item{Kind: "message", Role: "assistant", Text: `{"decisions":[],"open_findings":[],"blockers":[],"remaining_work":[],"notes":["compacted"]}`}), nil
+	})
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		turns++
+		switch turns {
+		case 1:
+			resp := response(
+				codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("검토분석", 400)},
+				toolCall("read_file", map[string]any{"path": indexPath}),
+			)
+			resp.Agent = true
+			return resp, nil
+		case 2:
+			call := toolCall("read_file", map[string]any{"path": indexPath, "offset": 1, "limit": 5})
+			call.CallID = "read-2"
+			resp := response(call)
+			resp.Agent = true
+			return resp, nil
+		case 3:
+			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "codex", Model: "reviewer-small", ContextTokens: 520000}
+		default:
+			for _, item := range req.Items {
+				if strings.HasPrefix(item.Text, "# Checkpoint\n") {
+					sawCheckpoint = true
+				}
+			}
+			return passReview(), nil
+		}
+	})
+	res, err := agent.Run(f.ctx, spec)
+	if err != nil || res.Review == nil || res.Review.Verdict != "pass" {
+		t.Fatalf("in-limit compaction run failed: err=%v review=%+v", err, res.Review)
+	}
+	return compactions, sawCheckpoint
 }
 
 func runInitialGoalReviewForFix(t *testing.T, f *fixture) {
@@ -307,6 +433,155 @@ func checkGoalFixReviewOverflow(t *testing.T) {
 		t.Fatalf("fix review overflow run = %+v", runs)
 	}
 	requireText(t, runs[0].Result, `"error"`, "520000")
+}
+
+func checkGoalFixImplementFixedPromptDeduction(t *testing.T) {
+	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
+	setChain520k(f)
+	f.write(filepath.Join(".theora", "roles", "implementer", "agent.md"), strings.Repeat("Follow the implementer contract. ", 1200))
+	runInitialGoalReviewForFix(t, f)
+	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("goal-review"), nil)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	designOK(t, f.e.goalFixInput(f.ctx, a))
+	unbound := f.e.agentSpec(f.ctx, a, "implementer")
+	bound := unbound
+	q := f.e.bindAdvisors(&bound, a)
+	q.bindProducers(&bound)
+	f.e.bindAnswerWait(&bound, a, q)
+	_, _, itemUnbound, err := agent.InitialRequestFits(unbound, 520000, agent.AgentDefaultCharsPerToken)
+	designOK(t, err)
+	_, protBound, itemBound, err := agent.InitialRequestFits(bound, 520000, agent.AgentDefaultCharsPerToken)
+	designOK(t, err)
+	if itemBound >= itemUnbound {
+		t.Fatalf("binding ask_reviewer and wait_answer did not reduce itemWindow: bound=%d unbound=%d", itemBound, itemUnbound)
+	}
+	// Land strictly between the bound (with ask_reviewer+wait_answer) and unbound itemWindow limits.
+	maxBound := int(float64(itemBound) * 0.20 * agent.AgentDefaultCharsPerToken)
+	maxUnbound := int(float64(itemUnbound) * 0.20 * agent.AgentDefaultCharsPerToken)
+	target := (maxBound + maxUnbound) / 2
+	if agent.CompactionFits(target, itemBound, agent.AgentDefaultCharsPerToken) || !agent.CompactionFits(target, itemUnbound, agent.AgentDefaultCharsPerToken) {
+		t.Fatalf("gap assumption broken: target=%d bound=%d unbound=%d", target, itemBound, itemUnbound)
+	}
+	scopeSQL(t, f, "UPDATE goals SET design=? WHERE id='g1'", strings.Repeat("구", target-protBound+1))
+	a.packet.GoalDesign = strings.Repeat("구", target-protBound+1)
+	err = f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) })
+	if failure(err) != graph.ContextOverflow {
+		t.Fatalf("implementer fixed-prompt gap overflow = %v, want context_overflow", err)
+	}
+	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
+	if calls := f.provider.count("goal-review/implementer"); calls != 0 {
+		t.Fatalf("overflow called implementer %d times, want 0", calls)
+	}
+	runs := runsAt(f.runs("goal-review"), "implement")
+	if len(runs) != 1 || runs[0].Failure != graph.ContextOverflow {
+		t.Fatalf("implementer fixed-prompt overflow run = %+v", runs)
+	}
+	requireText(t, runs[0].Result, `"error"`, "item window", "520000")
+	// Inside the bound itemWindow limit, implementer survives ErrWindowTooSmall(520000) compaction.
+	a.conversation = nil
+	a.packet.GoalDesign = strings.Repeat("구", maxBound-protBound-3000)
+	inLimitSpec := f.e.agentSpec(f.ctx, a, "implementer")
+	if err := f.e.checkGoalSpecSize(a, inLimitSpec); err != nil {
+		t.Fatalf("in-limit implementer spec rejected: %v", err)
+	}
+	runImplementerCompactionCheck(t, f, a, inLimitSpec)
+}
+
+func runImplementerCompactionCheck(t *testing.T, f *fixture, a *attemptState, spec agent.Spec) {
+	t.Helper()
+	q := f.e.bindAdvisors(&spec, a)
+	q.bindProducers(&spec)
+	f.e.bindAnswerWait(&spec, a, q)
+	spec.Worktree, spec.Sink = "", nil
+	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+	turns, compactions, sawCheckpoint := 0, 0, false
+	f.provider.set("/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if !agent.CheckpointRequest(req) {
+			t.Errorf("unexpected non-checkpoint request: %+v", req.Items)
+		}
+		compactions++
+		return response(codex.Item{Kind: "message", Role: "assistant", Text: `{"decisions":[],"open_findings":[],"blockers":[],"remaining_work":[],"notes":["impl compacted"]}`}), nil
+	})
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		turns++
+		switch turns {
+		case 1:
+			resp := response(
+				codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("구현분석", 400)},
+				toolCall("read_file", map[string]any{"path": indexPath}),
+			)
+			resp.Agent = true
+			return resp, nil
+		case 2:
+			call := toolCall("read_file", map[string]any{"path": indexPath, "offset": 1, "limit": 5})
+			call.CallID = "read-2"
+			resp := response(call)
+			resp.Agent = true
+			return resp, nil
+		case 3:
+			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "codex", Model: "implementer-small", ContextTokens: 520000}
+		default:
+			for _, item := range req.Items {
+				if strings.HasPrefix(item.Text, "# Checkpoint\n") {
+					sawCheckpoint = true
+				}
+			}
+			return response(toolCall("submit", map[string]any{"summary": "Compacted fix", "tests_run": []string{}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "verified"}}})), nil
+		}
+	})
+	res, err := agent.Run(f.ctx, spec)
+	if err != nil || res.Submit == nil || compactions != 1 || !sawCheckpoint {
+		t.Fatalf("in-limit implementer did not survive compaction: err=%v submit=%+v compactions=%d checkpoint=%t", err, res.Submit, compactions, sawCheckpoint)
+	}
+}
+
+func checkGoalFixRestartImplementerGuide(t *testing.T) {
+	f, _ := goalAssetFixture(t)
+	f.provider.set("goal-review/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return response(
+			toolCall("write_file", map[string]any{"path": "t1.txt", "content": "round 1 fix\n"}),
+			toolCall("submit", map[string]any{"summary": "Round 1 fix", "tests_run": []string{}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "initial check"}}}),
+		), nil
+	})
+	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("goal-review"), nil)
+	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
+	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
+	designOK(t, f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureCandidate(f.ctx, a) }))
+	// Simulate process restart after capture so resume enters at capture with a.conversation == nil.
+	f.e = New(f.e.deps)
+	resumed, err := f.e.resume(f.ctx, f.task("goal-review"))
+	if err != nil || resumed == nil || resumed.entry != "capture" || resumed.conversation != nil {
+		t.Fatalf("unexpected capture resume state: %+v %v", resumed, err)
+	}
+	if _, err := f.e.resumeTree(f.ctx, resumed); err != nil {
+		t.Fatal(err)
+	}
+	var round2Packet string
+	reviewCalls := 0
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		reviewCalls++
+		if reviewCalls == 1 {
+			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구", "# Asset manifest: t1")
+			return rejectReview(1), nil
+		}
+		return passPacketReview(req), nil
+	})
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		round2Packet = req.Items[0].Text
+		return response(
+			toolCall("write_file", map[string]any{"path": "t1.txt", "content": "round 2 fix\n"}),
+			toolCall("submit", map[string]any{"summary": "Round 2 fix", "tests_run": []string{}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "rechecked"}}}),
+		), nil
+	})
+	designOK(t, f.e.rounds(f.ctx, resumed))
+	requireText(t, round2Packet, "# Goal review evidence", "`run` 도구", `["git","diff","<from>..<to>"]`)
+	for _, forbidden := range []string{"`diff` 도구", "# Asset manifest: t1"} {
+		if strings.Contains(round2Packet, forbidden) {
+			t.Fatalf("round 2 implementer after capture restart inherited reviewer evidence %q", forbidden)
+		}
+	}
 }
 
 func updateGoalDesign(t *testing.T, f *fixture, design string) {

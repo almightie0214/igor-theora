@@ -158,7 +158,7 @@ func agentModel(s Settings, role string) Role {
 
 func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
 	spec := e.agentSpec(ctx, a, role)
-	if err := e.checkGoalSpecSize(ctx, a, role, spec); err != nil {
+	if err := e.checkGoalSpecSize(a, spec); err != nil {
 		return agent.Result{}, err
 	}
 	if role == "implementer" {

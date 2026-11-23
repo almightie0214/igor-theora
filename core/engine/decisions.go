@@ -87,14 +87,16 @@ func (e *Engine) withDecisionLock(ctx context.Context, ref graph.TaskRef, fn fun
 	return fn()
 }
 
-func (e *Engine) decisionDirectory(ref graph.TaskRef) (string, error) {
-	for _, id := range []string{ref.GoalID, ref.ID} {
-		if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\\`) {
-			return "", fmt.Errorf("invalid decision task identity %q", id)
-		}
+func validArtifactPart(id string) bool {
+	return id != "" && id != "." && id != ".." && !strings.ContainsAny(id, `/\`)
+}
+
+func (e *Engine) goalArtifactDirectory(kind, goalID string) (string, error) {
+	if !validArtifactPart(kind) || !validArtifactPart(goalID) {
+		return "", fmt.Errorf("invalid %s directory identity %q", kind, goalID)
 	}
 	dir := e.deps.ProjectPath
-	for _, part := range []string{".theora", "decisions", ref.GoalID} {
+	for _, part := range []string{".theora", kind, goalID} {
 		dir = filepath.Join(dir, part)
 		info, err := os.Lstat(dir)
 		if errors.Is(err, os.ErrNotExist) {
@@ -107,10 +109,51 @@ func (e *Engine) decisionDirectory(ref graph.TaskRef) (string, error) {
 			return "", err
 		}
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("invalid decision directory %s", dir)
+			return "", fmt.Errorf("invalid %s directory %s", kind, dir)
 		}
 	}
 	return dir, nil
+}
+
+func (e *Engine) publishGoalArtifact(kind, goalID, filename, tempPattern, content string) (string, error) {
+	if !validArtifactPart(filename) {
+		return "", fmt.Errorf("invalid %s artifact filename %q", kind, filename)
+	}
+	dir, err := e.goalArtifactDirectory(kind, goalID)
+	if err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(dir, tempPattern)
+	if err != nil {
+		return "", err
+	}
+	name := file.Name()
+	defer os.Remove(name)
+	_, err = file.WriteString(content)
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return "", err
+	}
+	if _, err := e.goalArtifactDirectory(kind, goalID); err != nil {
+		return "", err
+	}
+	target := filepath.Join(dir, filename)
+	if err := decisionRegular(target); err != nil {
+		return "", err
+	}
+	if err := fileio.Rename(name, target); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func (e *Engine) decisionDirectory(ref graph.TaskRef) (string, error) {
+	for _, id := range []string{ref.GoalID, ref.ID} {
+		if !validArtifactPart(id) {
+			return "", fmt.Errorf("invalid decision task identity %q", id)
+		}
+	}
+	return e.goalArtifactDirectory("decisions", ref.GoalID)
 }
 
 func decisionRegular(path string) error {
@@ -162,27 +205,11 @@ func (e *Engine) publishDecisions(ctx context.Context, ref graph.TaskRef) (strin
 	if err != nil || len(items) == 0 {
 		return "", err
 	}
+	if !validArtifactPart(ref.ID) {
+		return "", fmt.Errorf("invalid decision task identity %q", ref.ID)
+	}
 	text := renderDecisions(items)
-	dir := filepath.Join(e.deps.ProjectPath, ".theora", "decisions", ref.GoalID)
-	file, err := os.CreateTemp(dir, ".decision-*")
-	if err != nil {
-		return "", err
-	}
-	name := file.Name()
-	defer os.Remove(name)
-	_, err = file.WriteString(text)
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return "", err
-	}
-	if _, err := e.decisionDirectory(ref); err != nil {
-		return "", err
-	}
-	target := e.decisionFilePath(ref)
-	if err := decisionRegular(target); err != nil {
-		return "", err
-	}
-	if err := fileio.Rename(name, target); err != nil {
+	if _, err := e.publishGoalArtifact("decisions", ref.GoalID, ref.ID+".md", ".decision-*", text); err != nil {
 		return "", err
 	}
 	return text, nil

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -79,6 +80,31 @@ func CompactionFits(chars, window int, ratio float64) bool {
 		return false
 	}
 	return float64(chars)/ratio+float64(window)*checkpointWater <= float64(window)*compactionLowWater
+}
+
+// InitialRequestFits reports whether a spec's initial protected items fit inside
+// compaction low-water after deducting fixed prompt overhead (instructions and tools).
+func InitialRequestFits(spec Spec, window int, ratio float64) (fits bool, protectedChars int, itemWin int, err error) {
+	if window <= 0 || ratio <= 0 {
+		return false, 0, 0, nil
+	}
+	probe := spec
+	probe.Without = append([]string(nil), spec.Without...)
+	probe.Prior = nil
+	probe.SelectSkills = nil
+	probe.SkillVersions = nil
+	probe.Sink = nil
+	probe.Logger = slog.New(slog.DiscardHandler)
+	_, req, err := requestFrame(probe)
+	if err != nil {
+		return false, 0, 0, err
+	}
+	base := itemWindow(req, window, ratio)
+	protected := inputChars(req.Items)
+	if base <= 0 {
+		return false, protected, base, nil
+	}
+	return CompactionFits(protected, base, ratio), protected, base, nil
 }
 
 func compactionGroups(items []codex.Item) ([]causalGroup, *checkpoint, error) {

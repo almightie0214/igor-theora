@@ -88,7 +88,7 @@ func (e *Engine) goalFixImplementEvidence(ctx context.Context, a *attemptState) 
 	if err != nil {
 		return err
 	}
-	index, err := e.buildGoalReviewIndex(ctx, a.task.GoalID, merges)
+	index, err := e.buildGoalReviewIndex(ctx, a.task.GoalID, merges, "implementer")
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (e *Engine) goalFixAssets(ctx context.Context, a *attemptState) error {
 	if err != nil {
 		return err
 	}
-	index, err := e.buildGoalReviewIndex(ctx, a.task.GoalID, merges)
+	index, err := e.buildGoalReviewIndex(ctx, a.task.GoalID, merges, "reviewer")
 	if err != nil {
 		return err
 	}
