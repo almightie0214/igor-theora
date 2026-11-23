@@ -66,17 +66,17 @@ cosine에는 문턱을 두지 않았다. 모델마다 점수 분포가 달라 �
 - 설정 응답은 `consoleSettings`(`cmd/theora/console_settings.go`)가 한 번 읽은 설정에서 `judge`와 `retrieval`을 같이 만든다. `consoleJudge(settings, retrieval)`은 mode `google`, `google_key`(있음/없음), `google_console_url`을 싣고, 판정을 쓰지 않는 기능 목록 `unused`에 `embedding`이면 `lessons`·`relevant_files`·`memory`를 넣는다(skill은 `lessons` 목적이다).
 - 키 서비스는 표 하나다(`judgeService`, `cmd/theora/console_judge.go`). `/judge/key`와 `/judge/delete`가 본문 `service`(`typesafe` 기본, `google`)로 확인 주소·헤더·저장 파일·문구를 고른다. Google 키는 `GET v1beta/models`에 `x-goog-api-key`를 붙여 200이면 저장한다. 키는 응답·오류에 나오지 않는다. 판정 방식 저장 `/judge/settings`는 mode `google`을 받는다(모델 `gemini-decision-1` 고정).
 - 검색 저장은 `/retrieval/save`(`cmd/theora/console_retrieval.go`의 `retrievalSave`)다. revision이 다르면 409이고 응답은 판정 저장과 같은 `judgeSaved` 모양(`judge`·`retrieval` 포함)이다.
-- 화면은 `judgeKeyCard`와 `retrievalCard`(`cmd/theora/console/views.js.d/34-accounts.js`)다. `Google API 키` 칸은 판정 방식과 무관하게 늘 보이고(Jev를 판정기로 두고 Gemini embedding용 키만 저장할 수 있다), 무료 등급에서 보낸 내용을 Google이 제품 개선에 쓸 수 있다는 안내와 AI Studio 링크가 있다. 검색 카드는 방식·provider·모델·로컬 주소를 받고 Gemini에서는 키 있음/없음을 보인다.
+- 화면은 `JudgeKey`(`web/src/screens/settings/JudgeKey.tsx`)와 검색 방식 섹션(`web/src/screens/settings/RankingSections.tsx`)이다. `Google API 키` 칸은 판정 방식과 무관하게 늘 보이고(Jev를 판정기로 두고 Gemini embedding용 키만 저장할 수 있다), 무료 등급에서 보낸 내용을 Google이 제품 개선에 쓸 수 있다는 안내와 AI Studio 링크가 있다. 검색 카드는 방식·provider·모델·로컬 주소를 받고 Gemini에서는 키 있음/없음을 보인다.
 
 ### 설정 화면에서 지킨 규칙(리뷰 교훈)
 
 세 번의 리뷰 지적이 같은 계열이다. 한 폼의 초안이 다른 폼의 실제 상태 표시를 막거나 지난 상태를 남기면 안 된다.
 
-- **초안이 있어도 관측 상태는 갱신한다.** `paintSettings`(`console.js.d/34-settings.js`)는 편집 중인 폼이 있으면 폼 교체를 미루지만, 그 분기에서도 `paintJudgeStatus`로 키 있음/없음·삭제 버튼·준비 상태·미사용 기능 목록은 바꾼다. 입력 요소와 포커스는 건드리지 않는다. 처음 렌더링과 부분 갱신이 `judgeKeyStatus`(`views.js.d/34-accounts.js`)를 공유한다.
-- **필드 오류는 필드 옆에.** 키 저장 실패는 토스트만이 아니라 입력 아래(`judge-key-error`, `google-key-error`)에 `aria-invalid`와 함께 남고, 취소·성공·재시도 시작에서 지워진다(`judgeKeyError`, `console.js.d/40-accounts.js`).
-- **취소는 표시도 지운다.** `saveMarks`에 항목이 없다는 것은 "그리지 않음"이 아니라 "빈 상태"다. `paintSaveMarks`(`console.js.d/56-settings-save.js`)가 부재를 빈 phase/error로 그려 취소한 검색·판정 방식 폼의 오류·재시도·실패 표시를 지운다(`cancelRankingSettings`).
+- **초안이 있어도 관측 상태는 갱신한다.** `JudgeKey`(`web/src/screens/settings/JudgeKey.tsx`)의 입력값은 설정 폼 상태(`useSettingsForm`)에 있다. 저장·삭제 뒤 설정을 다시 읽어도(`controller.refresh()`) 입력 요소는 그대로 두고, `키 있음`/`키 없음`과 삭제 버튼 활성은 읽은 설정(`judge.key`·`judge.google_key`)에서 바로 정해진다. `RankingSections.test.tsx`가 다시 읽은 뒤에도 입력이 유지되는 것을 본다.
+- **필드 오류는 필드 옆에.** 키 저장 실패는 입력 필드의 `error`로 남고(`TextInput`), 값을 고치거나 취소를 누르거나 새로 저장을 시작하면 지워진다(`JudgeKey.tsx`의 `setError('')`).
+- **취소는 표시도 지운다.** 검색·판정 방식 폼의 취소는 폼을 서버 값으로 되돌리고(`controller.cancelForm('retrieval'|'judge-settings')`) 포커스를 첫 버튼으로 옮긴다(`RankingSections.tsx`).
 
-콘솔 테스트의 공용 서버 모사 `console_account_setup.mjs`가 Google mode·키·검색 저장·revision을 안다. 테스트 파일마다 서버를 따로 덧대지 않는다. 회귀 검사는 `cmd/theora/console/console_account_settings_test.mjs`다.
+콘솔 테스트의 공용 서버 모사는 `web/src/screens/settings/test-helpers.tsx`이고 회귀 검사는 `web/src/screens/settings/RankingSections.test.tsx`다(Google mode·키·검색 저장·revision을 다룬다).
 
 ## 확인하지 않은 것
 

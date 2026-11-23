@@ -8,11 +8,11 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 
 ## 한눈에 보는 흐름
 
-1. 폰의 설정 화면이 구독을 만들고 `endpoint`·`p256dh`·`auth`를 서버에 보낸다(`cmd/theora/console/console.js.d/66-push.js`, `cmd/theora/console_push.go`).
+1. 폰의 설정 화면이 구독을 만들고 `endpoint`·`p256dh`·`auth`를 서버에 보낸다(`web/src/screens/push/PushController.ts`의 `/settings/push/subscribe` 호출, `cmd/theora/console_push.go`).
 2. 알림 감시(`cmd/theora/notice_watch.go`)가 프로젝트 DB의 새 알림 키를 기록하며 보낼 메시지를 메모리 outbox에 넣는다(`cmd/theora/push_notices.go`).
 3. 감시 round마다 `sendPending`이 outbox를 기기별 대기열로 옮기고 기기당 송신 goroutine 하나가 암호화해 보낸다(`cmd/theora/push_send.go`, `cmd/theora/push_crypt.go`, `cmd/theora/push_wire.go`).
-4. 서비스 워커가 받아 알림을 띄우고, 누르면 열린 창에 메시지를 보내거나 새 창을 연다(`cmd/theora/console/push-worker.js`).
-5. 콘솔이 메시지를 받아 기존 `navigate`로 대화 화면에 간다(`cmd/theora/console/console.js.d/08-route-apply.js`).
+4. 서비스 워커가 받아 알림을 띄우고, 누르면 열린 창에 메시지를 보내거나 새 창을 연다(`web/public/push-worker.js`, 서버는 `/push-worker.js`로 `dist`의 같은 파일을 내준다: `cmd/theora/console_manifest.go`).
+5. 콘솔이 메시지를 받아 앱 안 `navigate`로 대화 화면에 간다(`web/src/screens/push/PushServices.tsx`).
 
 ## 기기 기록과 구독
 
@@ -52,9 +52,9 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 
 ## 서비스 워커와 콘솔
 
-- **push 받기**(`push-worker.js`의 `showNotice`). `event.data.json()`의 `url`이 `^/design/[1-9]\d*\?source=[0-9a-f]{64}$`와 맞고, `tag`가 `theora:chat:<같은 source>:<같은 chat>`이며 `title`·`body`가 문자열일 때만 `showNotification(title, {body, tag, renotify:true, data:{url}})`을 띄운다. 그 밖(본문 없음, 깨진 JSON)은 `theora:general` tag의 일반 알림이고 `data.url`은 `/design`이다. 같은 tag는 알림 하나를 바꿔 끼우므로 서로 다른 대화의 알림은 따로 남는다. 기존 직렬화 큐는 유지한다. 워커는 fetch를 하지 않는다.
+- **push 받기**(`web/public/push-worker.js`의 `showNotice`). `event.data.json()`의 `url`이 `^/design/[1-9]\d*\?source=[0-9a-f]{64}$`와 맞고, `tag`가 `theora:chat:<같은 source>:<같은 chat>`이며 `title`·`body`가 문자열일 때만 `showNotification(title, {body, tag, renotify:true, data:{url}})`을 띄운다. 그 밖(본문 없음, 깨진 JSON)은 `theora:general` tag의 일반 알림이고 `data.url`은 `/design`이다. 같은 tag는 알림 하나를 바꿔 끼우므로 서로 다른 대화의 알림은 따로 남는다. 기존 직렬화 큐는 유지한다. 워커는 fetch를 하지 않는다.
 - **클릭.** 검증된 `data.url`(실패 시 `/design`)을 목적지로 삼아 같은 origin 창을 focused → visible → 첫 창 순으로 고르고 `focus()`를 먼저 부른다. 성공한 창에만 `postMessage({type:'theora-open', url})`를 보내고, focus가 실패했거나 창이 없을 때만 `openWindow(url)`을 부른다. 이렇게 순서를 정한 이유는 같은 알림으로 두 창이 이동하는 일을 막는 것이다. 예전처럼 `WindowClient.navigate()`로 페이지를 다시 부르지 않는다. 그 방식은 HTML·JS·SSE `base`와 스켈레톤을 모두 다시 거쳤다.
-- **콘솔 쪽**(`08-route-apply.js`). `navigator.serviceWorker`의 `message`에서 `type`이 `theora-open`이고 URL이 같은 origin이며 `consolePath(pathname)`가 참일 때만 받는다. 이미 같은 대화(경로와 `source`가 같음)가 열려 있으면 아무것도 하지 않고, 아니면 기존 `navigate(url)`을 부른다. 설정 화면을 떠날 때의 저장과 history 한 칸은 `navigate`가 맡는다.
+- **콘솔 쪽**(`PushServices`의 `destination`·`sameChat`). `navigator.serviceWorker`의 `message`에서 `type`이 `theora-open`이고 URL이 같은 origin이며 콘솔이 아는 화면 주소(`readAddress`)일 때만 받는다. 이미 같은 대화(경로와 `source`가 같음)가 열려 있으면 아무것도 하지 않는다. 아니면 문서 재로드 보류가 풀리기를 기다린 뒤(`useReload().settle()`) 앱 안 `navigate(url)`로 이동한다. 기다리는 동안 다른 주소 이동이 있으면 순번이 바뀌어 이 이동은 버려지고, 이동이 실패하면 `다시 시도` 링크가 든 토스트를 띄운다. 입력 중이던 초안은 앱 안 이동이 보존하고 문서 재로드만 막는다.
 - **재접속.** 숨었던 앱이 다시 보이면 기존 규칙대로 SSE를 다시 열고 `base`로 따라잡는다([[콘솔#브라우저 자산]]). 알림으로 이동한 대화는 `base`를 기다리지 않고 바로 그리므로 대화 읽기가 한 번 더 일어날 수 있다. 첫 표시를 빠르게 하는 쪽을 골랐고 정합성은 `base`가 맡는다.
 
 ## 하지 않기로 한 것
@@ -67,5 +67,5 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 ## 테스트
 
 - 서버: `cmd/theora/push_wire_test.go`·`push_crypt_test.go`(암호화·요청 형태), `push_devices_test.go`(`TestPushDevices`), `console_push_test.go`(`TestConsolePushAPI` 등), `push_notices_test.go`(`TestPushNotices`), `push_send_test.go`(대기열·교체·해제, `checkPushCancelledFlight`가 구독 해제 중 대화·일반 알림과 취소된 `test` 요청 세 경우에서 transport가 첫 송신을 잡고 있는 동안 새 알림이 정확히 한 번 도착하는지 본다), `notice_watch_test.go`(`TestPushWatch`).
-- 화면·워커: `cmd/theora/console_push_test.mjs`(구독·켜기·끄기), `cmd/theora/console_push_worker_test.mjs`가 서버가 내주는 `push-worker.js`로 워커와 콘솔 DOM 장면을 돈다. Go 쪽 진입은 `TestConsolePushWorker`(`cmd/theora/console_browser_test.go`)이다. 이 위키를 쓰면서 테스트를 실행하지는 않았다.
+- 화면·워커: `web/src/screens/push/settings.test.tsx`(구독·켜기·끄기), `web/src/screens/push/worker.test.ts`(`web/public/push-worker.js`를 읽어 워커 동작을 돈다), `web/src/screens/push/navigation.test.tsx`(메시지를 받아 이동). 서버가 `/push-worker.js`를 내주는 경로는 `cmd/theora/console_browser_test.go`가 본다. 이 위키를 쓰면서 테스트를 실행하지는 않았다.
 - 실제 폰의 표시·소리·잠금 화면, Tailscale HTTPS 주소에서의 동작은 자동 검사로 확인되지 않는다.

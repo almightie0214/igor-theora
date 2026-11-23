@@ -89,7 +89,7 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 
 `cmd/theora/app_window_test.go`의 `TestAppWindow` 하위 테스트 `frame changes`(`checkWindowFrameChanges`)가 기록하는 `setPos`로 `windowFrameChange`를 부른다. 상태가 바뀌면 플래그 `0x37`로 정확히 한 번 부르고 호출 중 상태가 이미 새 값인지, 같으면 부르지 않는지, `setPos` 실패 시 상태가 되돌아가는지 확인한다. 실제 창을 띄우는 자동 테스트는 두지 않는다. 그 창이 사용자 창의 포커스를 흔들기 때문이다.
 
-실제 창에서 재로드 때 앞으로 나오지 않는지는 이 위키를 쓴 시점에 확인한 기록이 없다. 수정 코드는 UI가 아니라 `theora window` 프로세스에 있어 UI 교체(`ui`만 다시 뜸)로는 창 프로세스가 바뀌지 않는다. 그래서 설계는 사용자가 기존 창을 닫고 다시 연 뒤, 다음 UI 교체로 재로드가 실제로 일어날 때 관찰하도록 정했다. 재로드가 없었으면 판정하지 않는다. 콘솔 쪽 재로드는 `cmd/theora/console/console.js.d/70-screen.js`가 스냅샷의 `engine.ui_page`가 처음 값과 달라지면 `location.reload()`를 부르는 것이며, `ui_page`는 `cmd/theora/console/assets.go`가 화면 파일의 경로와 내용으로 해시한 값이다. 콘솔 전체는 [[콘솔]]을 본다.
+실제 창에서 재로드 때 앞으로 나오지 않는지는 이 위키를 쓴 시점에 확인한 기록이 없다. 수정 코드는 UI가 아니라 `theora window` 프로세스에 있어 UI 교체(`ui`만 다시 뜸)로는 창 프로세스가 바뀌지 않는다. 그래서 설계는 사용자가 기존 창을 닫고 다시 연 뒤, 다음 UI 교체로 재로드가 실제로 일어날 때 관찰하도록 정했다. 재로드가 없었으면 판정하지 않는다. 콘솔 쪽 재로드는 엔진 보기의 `ui_page`가 처음 값과 달라지면 문서를 다시 읽는 것이며(`web/src/header/ReloadBoundary.tsx`, 입력 중인 초안이 있으면 확인을 거친다), `ui_page`는 `cmd/theora/console/assets.go`가 `dist`의 비-CSS 파일 경로와 내용으로 해시한 값이다. 콘솔 전체는 [[콘솔]]을 본다.
 
 ## 테스트
 

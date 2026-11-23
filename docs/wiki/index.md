@@ -16,6 +16,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
 - [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, capture 후보 판정(구현자가 직접 commit·reset해도 후보는 worktree HEAD, 충돌 표식은 base 기준 검사), 수정 round, 병합 직렬화와 재시작 복구, Goal review.
+- [[Goal-review-입력과-재시작]] — Goal review packet 크기 상한(검토자 이력 제외·결정 예산·`context_overflow`)과 같은 원인으로 연속 실패한 goal_review의 재시작 중지·알림.
 - [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙(같은 blocking 리뷰 지적·gate 실패 항목·겹치는 충돌 표식), 저장된 run에서 복원하는 리뷰 계보, `failure_items` 문법과 판정이 못 잡는 경우.
 - [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 엔진이 선행을 담지 못한 attempt를 끝내고 다음 attempt를 prepare부터 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
 - [[경로-점유와-동시-실행-배제]] — 구현자가 `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 touches처럼 동시 실행 배제에 쓰는 규칙, 시작 전이의 원자 겹침 검사(`StartTransition`), 충돌한 attempt를 끝내 새 base에서 다시 시작하는 경로.
@@ -50,12 +51,12 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 ## Goal과 화면
 
-- [[Goal-설계-대화]] — Goal 카드 입력, 설계 대화와 독립 설계 검토, 결정 카드(선택지와 덧붙인 글, 초안 작성·수정 카드와 검토 통과 뒤 등록 카드, 입력칸 메시지가 카드를 닫음, 목록의 선택 대기 표시), Goal 대화의 사람 답이 `reply`의 `task_answers`로 답글 완료와 한 쓰기에 접수되는 규칙, 초안의 한 번 첨부·바뀐 부분 저장·Task 명세 위치, 등록·갱신·닫기·되돌림, 비교 Goal.
+- [[Goal-설계-대화]] — Goal 카드 입력, 설계 대화와 독립 설계 검토, 결정 카드(덧붙인 글·초안 작성/수정·등록 카드), Goal 대화 사람 답의 접수, 초안 저장 규칙, 등록·갱신·닫기·되돌림, 비교 Goal.
 - [[Goal-대화]] — Goal마다 하나인 설계 대화: `design_chats.goal_id`와 schema v3, 생성 경로 셋(등록 연결·구현자 질문 게시·콘솔 첫 전송), 설계자 packet의 Goal 구획, 삭제 규칙, 알림·받은편지함·결정 보기 링크.
 - [[엔진-호스트와-CLI]] — `cmd/theora`: CLI 명령(`theora help`·`usage chat <id>` 포함), 감독 부모·엔진 자식, 여러 프로젝트를 맡는 호스트.
-- [[콘솔]] — 로컬 웹 콘솔: 라우트 선언, SSE 갱신, UI 종료 때 처리 중 요청 보존, 영역 오류 규칙, 자산 묶음, 테스트, UI 규칙 문서, `uicheck`.
+- [[콘솔]] — 로컬 웹 콘솔: 서버 라우트 선언·SSE 갱신·UI 종료 때 처리 중 요청 보존, `web/`의 React·TypeScript 브라우저 앱 구조와 영역 오류 규칙, 빌드·내장 자산, 테스트, UI 규칙 문서, `uicheck`.
 - [[Task-입력-표시]] — 접수된 답·지시가 보드 문구("답 접수 · 전달 대기")와 로그 "전달 대기" 묶음·"입력" 줄로 보이는 경로, 전달 트랜잭션이 요청 이벤트에 남기는 `Inputs`, 로그 탭 갱신 규칙, Goal 대화의 Task 질문 답 접수 줄(말풍선 밖 일반 글자).
-- [[콘솔-첫-화면-읽기]] — 첫 `base`가 싣는 행(열린 Goal 머리와 끝난 Goal `finished`), 끝난 머리·retro 원문·검색·사용량 이름의 읽기 위치, git을 base 뒤로 옮긴 이유, 프로젝트·Goal 읽기 API 범위, gzip·판본 주소 정적 파일·ELK 지연 로드.
+- [[콘솔-첫-화면-읽기]] — 첫 `base`가 싣는 행(열린 Goal 머리와 끝난 Goal `finished`), 끝난 머리·retro 원문·검색·사용량 이름의 읽기 위치, git을 base 뒤로 옮긴 이유, 프로젝트·Goal 읽기 API 범위, gzip·빌드 자산 주소·ELK 지연 로드.
 - [[콘솔-사용량-알림과-PC-월간-값]] — 어느 프로젝트의 사용량 커밋이든 PC 전체 Jev 이번 달 값이 모든 출처 snapshot에서 갱신되는 경로: `usage.pc` 알림, `judgeSpend` 비교 재사용, 사용량 화면 다시 그리기.
 - [[Web-Push-알림]] — 대화 알림 push의 기기 키 구독·RFC 8291 암호화·payload 계약, 알림 감시 outbox와 기기별 송신 대기열, 서비스 워커 클릭이 열린 창 안에서 그 대화로 이동하는 경로.
 
@@ -73,6 +74,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
 - 수정 round가 몇 번이면 attempt가 끝나나(`max_fix_rounds`가 왜 없나) / `attempt_end`의 `loop`·`evidence`는 무엇인가? → [[맴돌기-판정]]
 - gate 실패가 같은 실패인지 어떻게 정하나 / 실행 시간이 달라도 같은 실패로 보나 / `failure_items`는 누가 만들고 읽나? → [[맴돌기-판정#gate 실패 항목]], [[Gate와-검사#실패 항목]]
+- Goal review가 반복 실패로 멈췄다 / 왜 10초마다 다시 돌지 않나 / 어떻게 다시 시작하나? → [[Goal-review-입력과-재시작]]
 - 구현자가 직접 `git commit`·`reset`하면 후보와 착륙 내용은 어떻게 정해지나 / `head_without_base`는 무엇인가 / commit된 충돌 표식은 잡히나? → [[Attempt-단계와-병합#capture 후보 판정]]
 - 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
 - 구현자가 allowed 밖 경로를 `ask_reviewer`로 요청하면 무슨 일이 생기나 / 같은 경로를 쓰는 Task가 왜 `touch_waits`에 보이나? → [[경로-점유와-동시-실행-배제]]

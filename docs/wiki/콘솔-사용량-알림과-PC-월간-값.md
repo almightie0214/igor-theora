@@ -37,7 +37,7 @@ description: 어느 등록 프로젝트의 사용량 커밋이든 콘솔의 PC �
 
 ## 화면
 
-`paintPush`(`cmd/theora/console/console.js.d/70-screen.js`)는 `screen==='usage'`이면 `usagePaint()`(`33-usage.js`)를 부른다. 현재 출처의 `rows`가 `judge.pc_month_cost`를 바꾸면 `/api/usage` 요청 없이 Jev 칸이 바뀐다. `usagePaint`는 같은 HTML이면 DOM을 바꾸지 않는다. 이전에는 다른 출처의 `tables`로 시작한 사용량 다시 읽기가 `rows`보다 먼저 끝나면 Jev 칸이 다음 그리기까지 낡을 수 있었다.
+사용량 화면(`web/src/screens/usage/UsageScreen.tsx`)과 사용량 패널(`UsagePanel.tsx`)은 Jev 줄의 `judge`를 `/api/usage` 응답이 아니라 `useUsageHome()`이 읽는 현재 출처 snapshot에서 가져온다. 그래서 현재 출처의 `rows`가 `judge.pc_month_cost`를 바꾸면 `/api/usage` 요청 없이 Jev 칸이 바뀐다(`UsageScreen.test.tsx`가 `rows` 한 번으로 Jev 칸이 바뀜을 본다). 이전 화면에서는 다른 출처의 `tables`로 시작한 사용량 다시 읽기가 `rows`보다 먼저 끝나면 Jev 칸이 다음 그리기까지 낡을 수 있어 이 읽기 길을 따로 고쳤다.
 
 ## 하지 않은 것
 
@@ -48,6 +48,6 @@ description: 어느 등록 프로젝트의 사용량 커밋이든 콘솔의 PC �
 
 ## 근거 테스트
 
-`cmd/theora/screen_rows_contract_test.go`의 `caseScreenBoardReuse`(`PC usage unchanged`·`PC judge changed` 포함), `cmd/theora/console_judge_contract_test.go`·`cmd/theora/run_contract_test.go`(`usage.pc` 알림과 `rows`), `cmd/theora/jev_spend_test.go`(`judgeSpend`), 화면은 `cmd/theora/console/console_usage_controls_test.mjs`. 실제 운영에서 다른 프로젝트 판정 기록 뒤 값이 바뀌는지는 이 위키 작성 시점에 확인하지 못했다.
+`cmd/theora/screen_rows_contract_test.go`의 `caseScreenBoardReuse`(`PC usage unchanged`·`PC judge changed` 포함), `cmd/theora/console_judge_contract_test.go`·`cmd/theora/run_contract_test.go`(`usage.pc` 알림과 `rows`), `cmd/theora/jev_spend_test.go`(`judgeSpend`), 화면은 `web/src/screens/usage/UsageScreen.test.tsx`. 실제 운영에서 다른 프로젝트 판정 기록 뒤 값이 바뀌는지는 이 위키 작성 시점에 확인하지 못했다.
 
 docs/core/DESIGN.md §18에 같은 규칙이 한 문장으로 적혀 있다.

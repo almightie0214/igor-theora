@@ -22,7 +22,7 @@ description: gate 정의·실행 방식, 후보 검사와 프로젝트 gate와 �
 
 `core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(argv 배열의 배열, 필수), 선택 `affected`(argv 하나)와 `timeout`(기본 30분). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 첫 실패에서 멈추고 timeout·취소 때 process tree 전체를 종료한다.
 
-이 저장소의 gate(`theora.gate.json`)는 `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `go test {affected} -timeout=45m` → `go run ./cmd/theora uicheck`이고 timeout은 60분이다.
+이 저장소의 gate(`theora.gate.json`)는 `npm --prefix web ci` → `npm --prefix web run build`(콘솔 `dist` 생성) → `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `go test {affected} -timeout=45m` → `go run ./cmd/theora uicheck`이고 timeout은 60분이다.
 
 ## 등록 때 실행 파일 확인
 

@@ -63,6 +63,8 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 
 Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task가 붙는다. `checkGoalReviews`(`core/engine/goal_review.go`)는 이 Task를 일반 attempt 슬롯이 아닌 슬롯 밖 `goalReview` run으로 먼저 돌려 Task별 병합 범위(`goalReviewMerge`)와 현재 main을 검토한다. PASS면 곧바로 done(`ReviewPassed` 이벤트), 지적이면 그 Task가 일반 attempt(round 1 `# Findings`)로 고친다. packet은 `goal-review` Task의 allowed가 있으면 `Allowed paths:` 줄로 싣고, 검토 범위는 그 줄과 `# Files now`다(`goalReviewPacket`, [[검토-범위와-minor-지적]]). goal-review 검토자도 `browser serve`로 명령 serve를 쓸 수 있고, 쓴 run 뒤에는 release worktree가 검토한 head와 같은지 `TreeChanges`로만 확인한다(release tree는 끝나면 지워지므로 되돌리지 않는다). 다르면 `tool_denied` 실패 run의 결과에 `tree_changed`가 남는다 → [[브라우저-도구#검토 run 뒤 worktree 검사]].
 
+packet은 Task 수에 비례해 자라지 않게 한다: Task별 검토자 대화 이력(`# Advisor history`)은 싣지 않고, 결정은 합계 예산 안에서 줄여 싣고, 만든 packet이 reviewer 컨텍스트의 절반을 넘으면 모델을 부르지 않고 `context_overflow`로 끝낸다. goal_review run이 같은 원인(실패 종류·설계 hash·head·실행 선택 세대)으로 연속 실패하면 `checkGoalReview`가 다시 열지 않고 받은편지함에 알린다. 사용자 start가 풀어 준다 → [[Goal-review-입력과-재시작]].
+
 ## 병합 뒤 후속
 
 Task가 done이 되어 Goal의 마지막 Task면 `requestCheck`(`core/engine/check.go`)가 `RequestWiki`를 기록한다 → [[위키-파이프라인]]. 같은 곳에서 착륙 확인(checker) 요청도 정한다 → [[교훈-판정기-회고]]. 병합이 성공하면 교훈 쌍을 기록하고 `curate` 단계(`retro` 역할)를 깨운다(`recordLessons`, `lessonsDue`).
