@@ -27,6 +27,7 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 | 설계 대화 | `design_chats`(`goal_id`가 Goal 대화 연결이고 Goal당 많아야 하나 → [[Goal-대화]]), `design_turns`, `design_drafts`, `design_attachments`, `chat_marks` |
 
 - 입력의 접수와 전달은 `task_inputs`가 소유한다(`delivered_run`이 비면 전달 대기). 전달은 `AppendTaskRequest`가 모델 요청 이벤트를 쓰는 같은 트랜잭션에서 `delivered_run`을 채우며, 그 이벤트 payload에 전달한 입력 목록 `Inputs`를 남긴다. 화면이 읽는 방법은 [[Task-입력-표시]].
+- 현재 실행의 run 범위와 열린 질문은 `human_questions`·`task_inputs`·`runs`를 `humanExecutionSQL`로 엮어 읽는다. 이 조립의 비용 규칙은 [[질문-실행-범위-질의]]다.
 - `events`는 run의 실행 로그(`model_request`, `model_response`, `tool_call`, `tool_result`, `note`)만 담는다. 질문·답·결정 같은 도메인 상태를 events JSON에서 읽지 않는다. 그래서 각각 자기 표를 둔다.
 - `runs.stage`는 `prepare`, `implement`, `capture`, `gate`, `review`, `merge`, `curate`, `goal_review`, `design`, `retro`, `design_review`, `check`, `wiki`, `grade`, `advisor` 중 하나다.
 - 예약 Goal: Task가 아닌 보조 run은 이름이 `theora-`로 시작하는 예약 Goal·Task에 매단다. `theora-wiki`/`wiki`(`core/store/wiki.go`), `theora-retro`/`retro`, `theora-check`/`check`, `theora-designer`/`designer`, `theora-lanes`/`lanes`. 이 Goal에는 `goal-review`가 붙지 않는다(`WithGoalReview`가 `theora-` 접두를 건너뜀).
