@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -111,6 +113,8 @@ func TestGoalReviewRepeatFailure(t *testing.T) {
 	t.Run("different-failure-restarts-once", parallelFixtureBubble(checkGoalReviewDifferentFailureRestarts))
 	t.Run("head-advance-restarts", parallelFixtureBubble(checkGoalReviewHeadAdvanceRestarts))
 	t.Run("provider-unavailable-keeps-backoff", parallelFixtureBubble(checkGoalReviewProviderBackoff))
+	t.Run("goal-head-failure-stops-and-recovers", parallelFixtureBubble(checkGoalReviewHeadFailureStops))
+	t.Run("stopped-review-survives-later-head-error", parallelFixtureBubble(checkGoalReviewStoppedLaterHeadError))
 }
 
 func seedDoneReviewFixture(t *testing.T) *fixture {
@@ -274,5 +278,98 @@ func checkGoalReviewProviderBackoff(t *testing.T) {
 	runs := runsAt(f.runs("goal-review"), "goal_review")
 	if len(runs) != 3 || runs[0].Failure != graph.ProviderUnavailable || runs[1].Failure != graph.ProviderUnavailable || runs[2].Status != "succeeded" {
 		t.Fatalf("provider outage did not follow backoff restart: %+v", runs)
+	}
+}
+
+type headFailGit struct {
+	Git
+	mu   sync.Mutex
+	fail bool
+}
+
+func (g *headFailGit) setFail(fail bool) {
+	g.mu.Lock()
+	g.fail = fail
+	g.mu.Unlock()
+}
+
+func (g *headFailGit) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
+	g.mu.Lock()
+	fail := g.fail
+	g.mu.Unlock()
+	if fail {
+		return "", errors.New("remote tracking ref unavailable")
+	}
+	return g.Git.RemoteHead(ctx, remote, branch)
+}
+
+func checkGoalReviewHeadFailureStops(t *testing.T) {
+	f := seedDoneReviewFixture(t)
+	git := &headFailGit{Git: f.git, fail: true}
+	f.deps.Git = git
+	f.e.deps.Git = git
+	selectExecution(t, f, "task", "start", "g1/goal-review")
+	f.until(func() bool {
+		runs := runsAt(f.runs("goal-review"), "goal_review")
+		return len(runs) == 2 && runs[1].Status == "failed"
+	})
+	f.waitJobs()
+	// Repeated ticks and a fresh Engine must halt without failing Tick or spawning run 3.
+	f.tick()
+	f.tick()
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.tick()
+	runs := runsAt(f.runs("goal-review"), "goal_review")
+	if len(runs) != 2 || runs[0].Failure != graph.InternalError || runs[1].Failure != graph.InternalError || f.e.goalReview != nil || f.provider.count("goal-review/reviewer") != 0 {
+		t.Fatalf("repeated goalHead failure did not halt: %+v active=%v calls=%d", runs, f.e.goalReview, f.provider.count("goal-review/reviewer"))
+	}
+	requireGoalReviewStopNotice(t, f, "g1", graph.InternalError, runs[1].ID)
+	// Once goalHead recovers, head differs from empty recorded head and review resumes automatically.
+	git.setFail(false)
+	f.done()
+	runs = runsAt(f.runs("goal-review"), "goal_review")
+	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("goal-review").Status != graph.Done {
+		t.Fatalf("goal review did not resume after goalHead recovery: %+v task=%+v", runs, f.task("goal-review"))
+	}
+}
+
+func checkGoalReviewStoppedLaterHeadError(t *testing.T) {
+	f := seedDoneReviewFixture(t)
+	git := &headFailGit{Git: f.git}
+	f.deps.Git = git
+	f.e.deps.Git = git
+	which := runOrdinal()
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if which(req.RunID) < 2 {
+			return noSubmitResponse(), nil
+		}
+		return passReview(), nil
+	})
+	selectExecution(t, f, "task", "start", "g1/goal-review")
+	f.until(func() bool {
+		runs := runsAt(f.runs("goal-review"), "goal_review")
+		return len(runs) == 2 && runs[1].Status == "failed"
+	})
+	f.waitJobs()
+	f.tick()
+	runs := runsAt(f.runs("goal-review"), "goal_review")
+	requireGoalReviewStopNotice(t, f, "g1", graph.NoProgress, runs[1].ID)
+	// A later goalHead failure on an already-stopped review must not fail Tick or trigger a restart.
+	git.setFail(true)
+	f.tick()
+	f.tick()
+	if got := runsAt(f.runs("goal-review"), "goal_review"); len(got) != 2 || f.e.goalReview != nil {
+		t.Fatalf("later goalHead failure restarted stopped review: %+v active=%v", got, f.e.goalReview)
+	}
+	requireGoalReviewStopNotice(t, f, "g1", graph.NoProgress, runs[1].ID)
+	// Recovering goalHead and issuing user start resumes and finishes cleanly.
+	git.setFail(false)
+	selectExecution(t, f, "task", "start", "g1/goal-review")
+	f.done()
+	if got := runsAt(f.runs("goal-review"), "goal_review"); len(got) != 3 || got[2].Status != "succeeded" {
+		t.Fatalf("start after transient head error did not finish: %+v", got)
 	}
 }

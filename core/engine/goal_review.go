@@ -64,14 +64,20 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 
 type goalReviewMeta struct {
 	DesignHash string `json:"design_hash"`
-	Head       string `json:"head,omitempty"`
+	Head       string `json:"head"`
 	Generation int64  `json:"generation"`
 }
 
-func parseGoalReviewMeta(raw string) goalReviewMeta {
-	var meta goalReviewMeta
-	_ = json.Unmarshal([]byte(raw), &meta)
-	return meta
+func parseGoalReviewMeta(raw string) (goalReviewMeta, bool) {
+	var wire struct {
+		DesignHash string `json:"design_hash"`
+		Head       string `json:"head"`
+		Generation *int64 `json:"generation"`
+	}
+	if raw == "" || json.Unmarshal([]byte(raw), &wire) != nil || wire.Generation == nil {
+		return goalReviewMeta{}, false
+	}
+	return goalReviewMeta{DesignHash: wire.DesignHash, Head: wire.Head, Generation: *wire.Generation}, true
 }
 
 func withGoalReviewMeta(data []byte, meta goalReviewMeta) ([]byte, error) {
@@ -85,9 +91,7 @@ func withGoalReviewMeta(data []byte, meta goalReviewMeta) ([]byte, error) {
 		value = make(map[string]json.RawMessage)
 	}
 	value["design_hash"], _ = json.Marshal(meta.DesignHash)
-	if meta.Head != "" {
-		value["head"], _ = json.Marshal(meta.Head)
-	}
+	value["head"], _ = json.Marshal(meta.Head)
 	value["generation"], _ = json.Marshal(meta.Generation)
 	return json.Marshal(value)
 }
@@ -129,8 +133,9 @@ func sameGoalReviewFailure(cur, prev store.Run) (goalReviewMeta, bool) {
 	if goalReviewTransientFailure(cur.Failure) {
 		return goalReviewMeta{}, false
 	}
-	curMeta, prevMeta := parseGoalReviewMeta(cur.Result), parseGoalReviewMeta(prev.Result)
-	if curMeta.Head == "" || curMeta.DesignHash != prevMeta.DesignHash || curMeta.Head != prevMeta.Head {
+	curMeta, curOK := parseGoalReviewMeta(cur.Result)
+	prevMeta, prevOK := parseGoalReviewMeta(prev.Result)
+	if !curOK || !prevOK || curMeta.DesignHash != prevMeta.DesignHash || curMeta.Head != prevMeta.Head {
 		return goalReviewMeta{}, false
 	}
 	return curMeta, true
@@ -145,9 +150,14 @@ func (e *Engine) goalReviewRepeatStopped(ctx context.Context, r graph.TaskRef, c
 	if err != nil || store.DesignHash(goal.Design) != meta.DesignHash {
 		return false, err
 	}
-	head, err := e.goalHead(ctx, r.GoalID)
-	if err != nil || head != meta.Head {
-		return false, err
+	head, headErr := e.goalHead(ctx, r.GoalID)
+	if headErr != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		e.deps.Logger.Warn("goal review head check failed", "task", r.GoalID+"/"+r.ID, "error", headErr)
+	} else if head != meta.Head {
+		return false, nil
 	}
 	state, err := e.deps.Store.TaskExecution(ctx, r)
 	if err != nil || state.Generation != meta.Generation {
