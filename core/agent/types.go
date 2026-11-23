@@ -183,10 +183,15 @@ type Conversation struct {
 	CharsPerToken float64
 }
 
+// AgentDefaultCharsPerToken is the conservative fallback ratio for cumulative CLI responses
+// without per-request token counts, set below the lowest observed median
+// (claude-opus-5-5 1.36 across 552 runs since 2026-11-19).
+const AgentDefaultCharsPerToken = 1.3
+
 func (c *Conversation) MeasureInput(req codex.Request, resp codex.Response) {
 	if resp.Agent {
 		if c.CharsPerToken <= 0 {
-			c.CharsPerToken = 1
+			c.CharsPerToken = AgentDefaultCharsPerToken
 		}
 		return
 	}

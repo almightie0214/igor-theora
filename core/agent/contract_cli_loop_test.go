@@ -262,26 +262,37 @@ func skillOutputForCLI(items []codex.Item, id string) string {
 }
 
 func checkCLIMeasurement(t *testing.T) {
-	for _, agents := range [][]bool{{false, true, false, false}, {true, true}} {
-		t.Run(fmt.Sprint(agents), func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		prior  float64
+		agents []bool
+	}{
+		{name: "prior-mixed", prior: 4, agents: []bool{false, true, false, false}},
+		{name: "prior-agent-only", prior: 4, agents: []bool{true, true}},
+		{name: "fresh-agent-only", agents: []bool{true, true}},
+		{name: "fresh-agent-then-measured-then-agent", agents: []bool{true, false, true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testSpec(t)
-			s.Prior = &Conversation{Items: compactionPacket(), CharsPerToken: 4}
+			if tc.prior > 0 {
+				s.Prior = &Conversation{Items: compactionPacket(), CharsPerToken: tc.prior}
+			}
 			events := cliEvents(&s)
 			var requests []codex.Request
 			s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 				i := len(requests)
 				requests = append(requests, req)
-				if i >= len(agents) {
+				if i >= len(tc.agents) {
 					return codex.Response{}, errors.New("unexpected turn")
 				}
 				// Invalid submit leaves no growing output; requests before/after Agent are identical.
 				item := call("submit", `{}`)
-				if i == len(agents)-1 {
+				if i == len(tc.agents)-1 {
 					item = roleEnd("implementer")
 				}
 				r := response(item)
 				r.Provider, r.Model, r.Account, r.CacheTTL = "claude", "model", "account", "1h"
-				r.Agent = agents[i]
+				r.Agent = tc.agents[i]
 				r.Usage = codex.Usage{Input: 5000, CachedInput: 4500, Output: 7, Known: codex.UsageKnown{Input: true}}
 				if r.Agent {
 					r.Usage.Input = 900000
@@ -289,37 +300,30 @@ func checkCLIMeasurement(t *testing.T) {
 				return r, nil
 			})
 			r, err := Run(t.Context(), s)
-			if err != nil || len(requests) != len(agents) {
+			if err != nil || len(requests) != len(tc.agents) {
 				t.Fatalf("requests=%d err=%v", len(requests), err)
 			}
-			assertCLIMeasurements(t, *events, requests, agents, r)
+			assertCLIMeasurements(t, *events, requests, tc.prior, tc.agents, r)
 		})
 	}
 }
 
-func assertCLIMeasurements(t *testing.T, events []EventRecord, requests []codex.Request, agents []bool, r Result) {
-	var wantInput int
-	var ratio float64 = 4
-	var responses []map[string]json.RawMessage
-	for _, e := range events {
-		if e.Kind == ModelResponse {
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(e.Payload), &fields); err != nil {
-				t.Fatal(err)
-			}
-			responses = append(responses, fields)
-		}
-	}
+func assertCLIMeasurements(t *testing.T, events []EventRecord, requests []codex.Request, prior float64, agents []bool, r Result) {
+	t.Helper()
+	responses := cliModelResponses(t, events)
 	if len(responses) != len(agents) {
 		t.Fatal("responses not recorded")
 	}
+	if prior <= 0 && requests[0].NeedsWindow != 0 {
+		t.Errorf("initial unmeasured turn requested window %d", requests[0].NeedsWindow)
+	}
+	wantInput, ratio := 0, prior
 	for i, agent := range agents {
 		input := 5000
 		if agent {
 			input = 900000
-		} else {
-			ratio = float64(requestChars(requests[i])) / float64(input)
 		}
+		ratio = nextCLIRatio(t, ratio, requests[i], agent, input)
 		wantInput += input
 		assertCLICacheRecord(t, responses[i], agents, i)
 		if i+1 < len(requests) {
@@ -340,6 +344,37 @@ func assertCLIMeasurements(t *testing.T, events []EventRecord, requests []codex.
 	loopEqual(t, r.Last.Input, wantLast)
 }
 
+func cliModelResponses(t *testing.T, events []EventRecord) []map[string]json.RawMessage {
+	t.Helper()
+	var responses []map[string]json.RawMessage
+	for _, e := range events {
+		if e.Kind != ModelResponse {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(e.Payload), &fields); err != nil {
+			t.Fatal(err)
+		}
+		responses = append(responses, fields)
+	}
+	return responses
+}
+
+func nextCLIRatio(t *testing.T, ratio float64, req codex.Request, agent bool, input int) float64 {
+	t.Helper()
+	if agent {
+		if ratio <= 0 {
+			return AgentDefaultCharsPerToken
+		}
+		return ratio
+	}
+	measured := float64(requestChars(req)) / float64(input)
+	if measured == AgentDefaultCharsPerToken {
+		t.Fatalf("measured ratio equals default %v", measured)
+	}
+	return measured
+}
+
 func assertCLICacheRecord(t *testing.T, fields map[string]json.RawMessage, agents []bool, i int) {
 	var cache map[string]json.RawMessage
 	if err := json.Unmarshal(fields["Cache"], &cache); err != nil {
@@ -357,7 +392,7 @@ func checkCLIWindow(t *testing.T) {
 		t.Run(fmt.Sprintf("agent=%t", agent), func(t *testing.T) {
 			s, _ := testSpec(t)
 			s.TempDir, s.CLIDir = filepath.Join(t.TempDir(), "run"), t.TempDir()
-			large := strings.Repeat("x", 30000)
+			large := strings.Repeat("x", 40000)
 			s.executor = cliWindowExecutor(large)
 			if agent {
 				s.Role, s.BaseCommit, s.CandidateCommit = "reviewer", "base", "candidate"
@@ -435,7 +470,7 @@ func checkCLIWindowCheckpoint(t *testing.T, events []EventRecord) {
 		if note == nil {
 			continue
 		}
-		if note["chars_per_token"] != float64(1) || note["input_before"] != float64(0) {
+		if note["chars_per_token"] != AgentDefaultCharsPerToken || note["input_before"] != float64(0) {
 			t.Fatalf("Agent measurement leaked: %v", note)
 		}
 		raw, err := json.Marshal(note["checkpoint"])

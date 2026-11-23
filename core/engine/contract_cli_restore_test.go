@@ -238,14 +238,14 @@ func checkCLIRestoreEvents(t *testing.T, events []store.Event, live agent.Conver
 	if err != nil || !found {
 		t.Fatalf("restore found=%t err=%v", found, err)
 	}
-	wantRatio := 1.0
+	wantRatio := agent.AgentDefaultCharsPerToken
 	if measured {
 		for i, event := range events {
 			if event.Kind != agent.ModelResponse {
 				continue
 			}
 			baseline, ok, err := conversationFromEvents(events[:i+1])
-			if err != nil || !ok || baseline.CharsPerToken <= 1 {
+			if err != nil || !ok || baseline.CharsPerToken <= agent.AgentDefaultCharsPerToken {
 				t.Fatalf("HTTP baseline=%+v found=%t err=%v", baseline, ok, err)
 			}
 			wantRatio = baseline.CharsPerToken
