@@ -264,3 +264,39 @@ it('keeps the failure warning without flashing loading while failed /api/design 
   mounted.unmount();
   stop();
 });
+
+it('clears loading and shows empty for an unregistered ?project= filter once first base arrives after /api/projects and /api/design', async () => {
+  history.replaceState({}, '', '/?project=B');
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+  const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
+
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({ projects: [{ id: 'A', name: 'Alpha' }] });
+  });
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(1));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/design')!.reply({ projects: [{ id: 'A' }], chats: [] });
+  });
+
+  // Before first base establishes currentProject, loading remains active and empty is not claimed yet.
+  expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+
+  // First base arrives for A: project=B is now known to have no matching source and settles to empty.
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1,
+    snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().getByText('Goal이 없습니다.')).toBeTruthy();
+
+  mounted.unmount();
+  stop();
+});

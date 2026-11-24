@@ -4,10 +4,12 @@ import { expect, it } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
 import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { applyLanguage } from '../../app/language';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import { Requests } from '../../data/test-helpers';
 import { ExecutionProvider } from '../detail/ExecutionControls';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import { useChatDetail } from './details';
-import { useWorkspaceList, useWorkspaceSummary } from './summary';
+import { WorkspaceSummaryProvider, useWorkspaceList, useWorkspaceSummary } from './summary';
 import { readFixture } from './test-harness';
 
 it('exposes loading, first failure, empty success, refresh, refresh failure and partial registry errors through both public hooks', async () => {
@@ -246,4 +248,23 @@ it('keeps WorkspaceScreen, ProgressPane, TaskList and GoalActions at zero commit
   });
   expect(await screen.findByRole('heading', { name: 'Startup Notice' })).toBeTruthy();
   history.replaceState({}, '', '/');
+});
+
+it('invalidates filtered selectInput/selectModel cache when first base sets currentProject for an absent project filter', async () => {
+  const requests = new Requests();
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  store.setVisible(true);
+  const hook = renderHook(() => ({ summary: useWorkspaceSummary('B'), list: useWorkspaceList('B') }), {
+    wrapper: ({ children }) => <ConsoleDataProvider store={store}>
+      <WorkspaceSummaryProvider projects={[{ id: 'A' }]}>{children}</WorkspaceSummaryProvider>
+    </ConsoleDataProvider>,
+  });
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(1));
+  await act(async () => requests.calls[0].reply({ projects: [{ id: 'A' }], chats: [] }));
+  expect(hook.result.current.summary).toMatchObject({ loading: true, failed: false, attentionComplete: false });
+  expect(hook.result.current.list).toMatchObject({ loading: true, failed: false, attentionComplete: false });
+
+  act(() => store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: { goals: [], tasks: [] } }] }));
+  expect(hook.result.current.summary).toMatchObject({ loading: false, failed: false, attentionComplete: true });
+  expect(hook.result.current.list).toMatchObject({ loading: false, failed: false, attentionComplete: true });
 });

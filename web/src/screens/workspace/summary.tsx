@@ -30,6 +30,8 @@ function projectChatsView(chats: ReadState<DesignList>, project: string) {
   return {
     confirmed: readConfirmed(chats),
     settled: Boolean(chats.data) || chats.phase === 'error' || Boolean(chats.error),
+    phaseError: chats.phase === 'error',
+    unconfirmedAfterData: chats.data !== undefined && chats.confirmed === false,
     error: chats.error,
     partial: chats.data?.partial,
     registry_error: chats.data?.registry_error,
@@ -115,7 +117,7 @@ class WorkspaceSummaryStore {
       const regPending = scopeRegistry && Boolean(input.registryPending);
       const regError = scopeRegistry ? (input.registryError ?? '') : '';
       const regPartial = scopeRegistry && Boolean(input.registryPartial);
-      const meta = JSON.stringify([input.visible, input.currentProject === project, streamError, primaryError, regPending, regError, regPartial]);
+      const meta = JSON.stringify([input.visible, input.currentProject, streamError, primaryError, regPending, regError, regPartial]);
       if (!cached || lastMeta !== meta || lastChatsView !== chatsView
         || !sameProjects(lastProjects, filtered) || sourceSliceChanged(lastSource, source)) {
         lastProjects = filtered;
