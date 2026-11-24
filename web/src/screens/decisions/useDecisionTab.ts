@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { t } from '../../app/language';
-import { ApiError, useConsoleData, usePanelRevision } from '../../data';
-import type { ConsoleStore } from '../../data';
+import { RoundReader, useApi, usePanelRevision } from '../../data';
+import type { ApiClient, RoundState } from '../../data';
 import type { DetailTaskRef } from '../detail/tabs';
 import { isPositiveSeq } from './model';
 import { DECISION_TABLES } from './types';
@@ -18,223 +18,151 @@ export type DecisionTabState = {
   readonly at: string;
 };
 
-type TabLifecycle = {
-  active: boolean;
-  revision: string;
-  targetSeq: string;
+type TabData = {
+  readonly page: number;
+  readonly rows: readonly DecisionRow[];
+  readonly total: number;
+  readonly items: ReadonlyMap<string, DecisionView | null>;
+  readonly at: string;
+  readonly settledDemand: string;
 };
 
-function isCancelled(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === 'cancelled';
+type TabView = {
+  readonly refKey: string;
+  readonly page: number;
+  readonly open: ReadonlySet<string>;
+  readonly targetSeq: string;
+  readonly seqEpoch: number;
+};
+
+const emptyItems: ReadonlyMap<string, DecisionView | null> = new Map();
+
+function initialView(refKey: string, targetSeq: string): TabView {
+  const open = new Set<string>();
+  if (isPositiveSeq(targetSeq)) open.add(targetSeq);
+  return { refKey, page: 1, open, targetSeq, seqEpoch: 0 };
 }
 
-export class DecisionTabReader {
-  private state: DecisionTabState;
-  private listeners = new Set<() => void>();
-  private dirty = true;
-  private fullWanted = 1;
-  private fullSettled = 0;
-  private serial = 0;
-  private active = false;
-  private attached = false;
-  private targetSeq: string;
-  private lastRevision?: string;
-  private controller: AbortController | null = null;
-  private running: Promise<void> | null = null;
+function syncTabView(view: TabView, refKey: string, targetSeq: string): TabView {
+  if (view.refKey !== refKey) return initialView(refKey, targetSeq);
+  if (view.targetSeq === targetSeq) return view;
+  const open = isPositiveSeq(targetSeq) ? new Set([targetSeq]) : view.open;
+  const seqEpoch = isPositiveSeq(targetSeq) ? view.seqEpoch + 1 : view.seqEpoch;
+  return { ...view, open, targetSeq, seqEpoch };
+}
 
-  constructor(
-    private store: ConsoleStore,
-    private ref: DetailTaskRef,
-    initialSeq: string,
-  ) {
-    this.targetSeq = initialSeq;
-    const open = new Set<string>();
-    if (isPositiveSeq(initialSeq)) open.add(initialSeq);
-    this.state = { page: 1, rows: null, total: 0, open, items: new Map(), busy: false, error: '', at: '' };
-  }
-
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+function toTabState(current: TabView, read: RoundState<TabData>, baseline?: TabData): DecisionTabState {
+  const data = read.data ?? baseline;
+  return {
+    page: current.page,
+    rows: data && data.page === current.page ? data.rows : null,
+    total: data?.total ?? 0,
+    open: current.open,
+    items: data?.items ?? emptyItems,
+    busy: read.running,
+    error: read.error?.message ?? '',
+    at: data?.at ?? '',
   };
+}
 
-  getSnapshot = () => this.state;
-
-  private publish(next: Partial<DecisionTabState>) {
-    this.state = { ...this.state, ...next };
-    this.listeners.forEach(listener => listener());
-  }
-
-  attach() {
-    this.attached = true;
-    if (this.active && this.dirty) this.start();
-  }
-
-  detach() {
-    this.attached = false;
-    if (this.controller) {
-      this.dirty = true;
-      this.controller.abort();
-      this.controller = null;
+async function readTabRound(
+  api: ApiClient,
+  ref: DetailTaskRef,
+  page: number,
+  open: ReadonlySet<string>,
+  demand: string,
+  base: TabData | undefined,
+  signal: AbortSignal,
+): Promise<TabData> {
+  const full = demand !== base?.settledDemand;
+  const hasPage = !full && base?.page === page;
+  const items = new Map(base?.items);
+  if (full) {
+    for (const seq of items.keys()) {
+      if (!open.has(seq)) items.delete(seq);
     }
   }
+  const seqs = [...open].filter(seq => full || !items.has(seq));
+  if (hasPage && seqs.length === 0) return { ...base, items };
 
-  sync({ active, revision, targetSeq }: TabLifecycle) {
-    this.active = active;
-    if (this.lastRevision === undefined) {
-      this.lastRevision = revision;
-    } else if (this.lastRevision !== revision) {
-      this.lastRevision = revision;
-      this.dirty = true;
-      this.fullWanted++;
-    }
-    if (targetSeq !== this.targetSeq) {
-      this.applyTargetSeq(targetSeq);
-    }
-    if (this.attached && this.active && this.dirty) this.start();
-  }
-
-  private applyTargetSeq(seq: string) {
-    const previous = this.targetSeq;
-    this.targetSeq = seq;
-    if (!isPositiveSeq(seq)) return;
-    const open = seq === previous ? new Set(this.state.open) : new Set<string>();
-    open.add(seq);
-    this.publish({ open });
-    this.bump(true);
-  }
-
-  toggle(seq: string) {
-    if (!this.attached) return;
-    const open = new Set(this.state.open);
-    if (open.has(seq)) open.delete(seq);
-    else open.add(seq);
-    this.publish({ open });
-    this.bump(false);
-  }
-
-  setPage(page: number) {
-    if (!this.attached || page < 1 || page === this.state.page) return;
-    this.publish({ page, rows: null, error: '' });
-    this.bump(false);
-  }
-
-  refresh() {
-    if (!this.attached) return;
-    this.bump(true);
-  }
-
-  private bump(full: boolean) {
-    this.serial++;
-    this.dirty = true;
-    if (full) this.fullWanted++;
-    this.controller?.abort();
-    if (this.attached && this.active) this.start();
-  }
-
-  private start() {
-    if (this.running || !this.attached || !this.active || !this.dirty) return;
-    this.publish({ busy: true });
-    this.running = this.rounds().finally(() => {
-      this.running = null;
-      if (!this.attached) {
-        if (this.state.busy) this.publish({ busy: false });
-        return;
-      }
-      this.publish({ busy: false });
-      if (this.active && this.dirty) this.start();
-    });
-  }
-
-  private async rounds() {
-    do {
-      this.dirty = false;
-      await this.readRound();
-    } while (this.attached && this.dirty && this.active);
-  }
-
-  private collectItems(full: boolean) {
-    const items = new Map(this.state.items);
-    if (full) {
-      for (const seq of items.keys()) {
-        if (!this.state.open.has(seq)) items.delete(seq);
-      }
-    }
-    const seqs = [...this.state.open].filter(seq => full || !items.has(seq));
-    return { items, seqs };
-  }
-
-  private fetchRound(full: boolean, seqs: readonly string[], signal: AbortSignal) {
-    const { project, goal, task } = this.ref;
-    const query = new URLSearchParams({ project, goal, task, page: String(this.state.page) });
-    const pageRead: Promise<DecisionListResponse> = full || !this.state.rows
-      ? this.store.api.get<DecisionListResponse>(`/api/decisions?${query}`, { signal })
-      : Promise.resolve({ project, rows: this.state.rows, total: this.state.total, page: this.state.page });
-    return Promise.all([
-      pageRead,
-      ...seqs.map(seq => this.store.api.get<DecisionView>(`/api/decision/${encodeURIComponent(seq)}`, { project, signal })),
-    ]);
-  }
-
-  private async readRound() {
-    const serial = this.serial;
-    const targetFull = this.fullWanted;
-    const full = targetFull > this.fullSettled;
-    const { items, seqs } = this.collectItems(full);
-    if (!full && this.state.rows && seqs.length === 0) return;
-
-    const controller = new AbortController();
-    this.controller = controller;
-    const { project, goal, task } = this.ref;
-    try {
-      const [page, ...loaded] = await this.fetchRound(full, seqs, controller.signal);
-      if (serial !== this.serial) return;
-      if (!this.attached || controller.signal.aborted) { this.dirty = true; return; }
-      if (page.project !== project) throw new Error(t('다른 Task의 결정입니다.'));
-      seqs.forEach((seq, index) => {
-        const item = loaded[index];
-        items.set(seq, item.project === project && item.goal === goal && item.task === task ? item : null);
-      });
-      this.fullSettled = Math.max(this.fullSettled, targetFull);
-      this.publish({ rows: page.rows, total: page.total, items, error: '', at: new Date().toISOString() });
-    } catch (failure) {
-      if (serial !== this.serial) return;
-      if (!this.attached || controller.signal.aborted || isCancelled(failure)) { this.dirty = true; return; }
-      this.fullSettled = Math.max(this.fullSettled, targetFull);
-      this.publish({ error: failure instanceof Error ? failure.message : String(failure) });
-    } finally {
-      if (this.controller === controller) this.controller = null;
-    }
-  }
+  const { project, goal, task } = ref;
+  const query = new URLSearchParams({ project, goal, task, page: String(page) });
+  const pageRead: Promise<DecisionListResponse> = hasPage
+    ? Promise.resolve({ project, rows: base.rows, total: base.total, page })
+    : api.get<DecisionListResponse>(`/api/decisions?${query}`, { signal });
+  const [list, ...loaded] = await Promise.all([
+    pageRead,
+    ...seqs.map(seq => api.get<DecisionView>(`/api/decision/${encodeURIComponent(seq)}`, { project, signal })),
+  ]);
+  if (list.project !== project) throw new Error(t('다른 Task의 결정입니다.'));
+  seqs.forEach((seq, index) => {
+    const item = loaded[index];
+    items.set(seq, item.project === project && item.goal === goal && item.task === task ? item : null);
+  });
+  return {
+    page,
+    rows: list.rows,
+    total: list.total,
+    items,
+    at: new Date().toISOString(),
+    settledDemand: demand,
+  };
 }
 
 export function useDecisionTab(
   ref: DetailTaskRef,
   options: { active: boolean; targetSeq: string },
 ) {
-  const store = useConsoleData();
-  const revision = usePanelRevision(ref.project, DECISION_TABLES);
+  const api = useApi();
   const { project, goal, task } = ref;
-  const reader = useMemo(
-    () => new DecisionTabReader(store, { project, goal, task }, options.targetSeq),
-    // Initial targetSeq seeds the reader on new target; updates flow through sync().
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, project, goal, task],
-  );
-  const state = useSyncExternalStore(reader.subscribe, reader.getSnapshot, reader.getSnapshot);
+  const revision = usePanelRevision(project, DECISION_TABLES);
+  const refKey = JSON.stringify([project, goal, task]);
+  const [view, setView] = useState(() => initialView(refKey, options.targetSeq));
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [preserved, setPreserved] = useState<{ refKey: string; data?: TabData }>({ refKey });
+  const [reader] = useState(() => new RoundReader<TabData>());
+
+  const current = syncTabView(view, refKey, options.targetSeq);
+  if (current !== view) {
+    setView(current);
+    if (view.refKey !== refKey) setRefreshToken(0);
+  }
+
+  const openList = [...current.open].sort();
+  const target = JSON.stringify([project, goal, task, current.page, openList, current.seqEpoch]);
+  const demand = JSON.stringify([revision, refreshToken, current.seqEpoch]);
+
+  useSyncExternalStore(reader.subscribe, reader.getSnapshot, reader.getSnapshot);
+  const read = reader.project(target, revision, refreshToken);
+
+  const baseline = read.data ?? (preserved.refKey === refKey ? preserved.data : undefined);
+  if (preserved.refKey !== refKey || preserved.data !== baseline) {
+    setPreserved({ refKey, data: baseline });
+  }
 
   useEffect(() => {
-    reader.attach();
-    return () => reader.detach();
-  }, [reader]);
-  useEffect(() => {
-    reader.sync({ active: options.active, revision, targetSeq: options.targetSeq });
-  }, [reader, options.active, revision, options.targetSeq]);
+    reader.sync({
+      target,
+      signal: revision,
+      visible: options.active,
+      refresh: refreshToken,
+      run: (signal, previous) => readTabRound(
+        api, { project, goal, task }, current.page, current.open, demand, previous ?? baseline, signal,
+      ),
+    });
+  }, [reader, api, project, goal, task, target, revision, options.active, refreshToken, current.page, current.open, demand, baseline]);
+
+  useEffect(() => () => reader.pause(), [reader]);
 
   return {
-    state,
-    toggle: (seq: string) => reader.toggle(seq),
-    setPage: (page: number) => reader.setPage(page),
-    refresh: () => reader.refresh(),
+    state: toTabState(current, read, baseline),
+    toggle: (seq: string) => setView(prev => {
+      const open = new Set(prev.open);
+      if (open.has(seq)) open.delete(seq);
+      else open.add(seq);
+      return { ...prev, open };
+    }),
+    setPage: (page: number) => setView(prev => (page < 1 || page === prev.page ? prev : { ...prev, page })),
+    refresh: () => setRefreshToken(count => count + 1),
   };
 }

@@ -425,14 +425,16 @@ it('supports off-page D across paging, cancels held same-Task D and cross-source
   expect(within(panel).queryByRole('alert')).toBeNull();
 });
 
-it.each([false, true])('paints hidden in-flight refresh (failed=%s) on return without extra GET and keeps scroll/error fold/focus', async failed => {
+it.each([false, true])('aborts hidden in-flight refresh, reruns once on return (failed=%s), and keeps scroll/error fold/focus', async failed => {
   const d = makeDecision();
   let releaseInFlight!: (body: unknown, status?: number) => void;
-  let releaseLateErr!: (body: unknown, status?: number) => void;
+  let inFlightSignal: AbortSignal | null | undefined;
+  const lateErrs: ((body: unknown, status?: number) => void)[] = [];
   const b = makeDecision('12', 'B', 't');
   const data = createDetailDataFixture({
     responses: {
       [listKey('A', 1, 't')]: [
+        { kind: 'ok', body: pageBody([d]) },
         { kind: 'ok', body: pageBody([d]) },
         { kind: 'ok', body: pageBody([d]) },
         { kind: 'ok', body: pageBody([d]) },
@@ -442,8 +444,11 @@ it.each([false, true])('paints hidden in-flight refresh (failed=%s) on return wi
       [detailKey(d.seq, 'A')]: [
         { kind: 'ok', body: d },
         { kind: 'ok', body: makeDecision(d.seq, 'A', 't', { reason: '포커스 유지 근거' }) },
-        { kind: 'deferred', onRequest: resolve => { releaseInFlight = resolve; } },
-        { kind: 'deferred', onRequest: resolve => { releaseLateErr = resolve; } },
+        { kind: 'deferred', onRequest: (resolve, signal) => { releaseInFlight = resolve; inFlightSignal = signal; } },
+        failed
+          ? { kind: 'error', status: 500, body: { error: '복귀 재조회 실패' } }
+          : { kind: 'ok', body: makeDecision(d.seq, 'A', 't', { reason: '복귀 후 받은 새 근거' }) },
+        { kind: 'deferred', onRequest: resolve => { lateErrs.push(resolve); } },
       ],
       [listKey('B', 1, 't')]: { kind: 'ok', body: pageBody([b], 'B') },
       [detailKey('12', 'B')]: { kind: 'ok', body: b },
@@ -462,28 +467,32 @@ it.each([false, true])('paints hidden in-flight refresh (failed=%s) on return wi
   expect(document.activeElement).toBe(chatLink);
   expect(panel.scrollTop).toBe(217);
 
-  // In-flight refresh settles while switched to Log tab; returning does not re-fetch.
+  // Switching to Log tab aborts the in-flight refresh, discards its late settlement, and re-runs once on return.
   await user.click(within(panel).getByRole('button', { name: '결정 다시 읽기' }));
   await waitFor(() => expect(releaseInFlight).toBeTypeOf('function'));
   await user.click(screen.getByRole('tab', { name: '로그' }));
+  expect(inFlightSignal?.aborted).toBe(true);
   await act(async () => {
-    if (failed) releaseInFlight({ error: '숨김 중 조회 실패' }, 500);
-    else releaseInFlight(makeDecision(d.seq, 'A', 't', { reason: '숨김 중 받은 새 근거' }));
+    if (failed) releaseInFlight({ error: '취소된 숨김 실패' }, 500);
+    else releaseInFlight(makeDecision(d.seq, 'A', 't', { reason: '취소된 숨김 근거' }));
   });
-  const afterSettled = decisionReads(data.calls).length;
+  const beforeReturn = decisionReads(data.calls).length;
   await user.click(screen.getByRole('tab', { name: '결정' }));
-  expect(decisionReads(data.calls)).toHaveLength(afterSettled);
-  expect(panel.scrollTop).toBe(217);
   if (failed) {
-    expect(panel.textContent).toContain('숨김 중 조회 실패');
+    await within(panel).findByText(/복귀 재조회 실패/);
+    expect(panel.textContent).toContain('포커스 유지 근거');
     expect(panel.textContent).toContain('마지막 확인');
+    expect(panel.textContent).not.toContain('취소된 숨김 실패');
   } else {
-    expect(panel.textContent).toContain('숨김 중 받은 새 근거');
+    await within(panel).findByText(/복귀 후 받은 새 근거/);
+    expect(panel.textContent).not.toContain('취소된 숨김 근거');
   }
+  expect(decisionReads(data.calls)).toHaveLength(beforeReturn + 2);
+  expect(panel.scrollTop).toBe(217);
 
   // Repeated failed refresh keeps error <details> open and <summary> focused.
   await user.click(within(panel).getByRole('button', { name: '결정 다시 읽기' }));
-  await within(panel).findByRole('alert');
+  await within(panel).findByText(/반복 실패 1/);
   const details = panel.querySelector<HTMLDetailsElement>('details')!;
   const summary = details.querySelector<HTMLElement>('summary')!;
   details.open = true;
@@ -496,6 +505,79 @@ it.each([false, true])('paints hidden in-flight refresh (failed=%s) on return wi
   // Late cross-source error is discarded without leaking into B.
   await navigate('/task/g/t?source=B&tab=decision');
   await within(panel).findByRole('button', { name: /D12/ });
-  if (releaseLateErr) await act(async () => { releaseLateErr({ error: '늦은 A 실패' }, 500); });
+  for (const resolve of lateErrs) await act(async () => { resolve({ error: '늦은 A 실패' }, 500); });
   expect(within(panel).queryByRole('alert')).toBeNull();
+});
+
+it('keeps an in-flight round running on signals, but aborts and restarts when open decisions change', async () => {
+  const d1 = makeDecision('1', 'A', 't', { reason: '초기 D1' });
+  const d2 = makeDecision('2', 'A', 't', { reason: '초기 D2' });
+  const r1List = deferred<void>(), r1Detail = deferred<void>();
+  const r3List = deferred<void>(), r3Detail = deferred<void>();
+  let releaseR1List!: (body: unknown, status?: number) => void;
+  let releaseR1Detail!: (body: unknown, status?: number) => void;
+  let sigR1List: AbortSignal | null | undefined;
+  let sigR1Detail: AbortSignal | null | undefined;
+  let releaseR3List!: (body: unknown, status?: number) => void;
+  let releaseR3Detail!: (body: unknown, status?: number) => void;
+  let sigR3List: AbortSignal | null | undefined;
+  let sigR3Detail: AbortSignal | null | undefined;
+
+  const data = createDetailDataFixture({
+    responses: {
+      [listKey('A', 1, 't')]: [
+        { kind: 'ok', body: pageBody([d1, d2]) },
+        { kind: 'deferred', onRequest: (resolve, signal) => { releaseR1List = resolve; sigR1List = signal; r1List.resolve(); } },
+        { kind: 'ok', body: pageBody([d1, d2]) },
+        { kind: 'deferred', onRequest: (resolve, signal) => { releaseR3List = resolve; sigR3List = signal; r3List.resolve(); } },
+        { kind: 'ok', body: pageBody([d1, d2]) },
+      ],
+      [detailKey('1', 'A')]: [
+        { kind: 'ok', body: d1 },
+        { kind: 'deferred', onRequest: (resolve, signal) => { releaseR1Detail = resolve; sigR1Detail = signal; r1Detail.resolve(); } },
+        { kind: 'ok', body: makeDecision('1', 'A', 't', { reason: '신호 후속 D1' }) },
+        { kind: 'deferred', onRequest: (resolve, signal) => { releaseR3Detail = resolve; sigR3Detail = signal; r3Detail.resolve(); } },
+        { kind: 'ok', body: makeDecision('1', 'A', 't', { reason: '재시작 D1' }) },
+      ],
+      [detailKey('2', 'A')]: { kind: 'ok', body: makeDecision('2', 'A', 't', { reason: '새 열림 D2' }) },
+    },
+  });
+
+  const { user } = mountTaskDetail(data, { path: '/task/g/t?source=A&tab=decision' });
+  const panel = screen.getByRole('tabpanel', { name: '결정' });
+  await within(panel).findByRole('button', { name: /D1/ });
+  await user.click(within(panel).getByRole('button', { name: /D1/ }));
+  await within(panel).findByText(/초기 D1/);
+
+  // 1. Signals during an in-flight round do not abort it and coalesce into one follow-up.
+  act(() => { data.store.tables({ project: 'A', tables: ['decisions'] }); });
+  await Promise.all([r1List.promise, r1Detail.promise]);
+  const inFlightCount = decisionReads(data.calls).length;
+  act(() => {
+    data.store.tables({ project: 'A', tables: ['runs'] });
+    data.store.tables({ project: 'A', tables: ['decisions', 'design_chats'] });
+  });
+  expect(sigR1List?.aborted).toBe(false);
+  expect(sigR1Detail?.aborted).toBe(false);
+  expect(decisionReads(data.calls)).toHaveLength(inFlightCount);
+  await act(async () => {
+    releaseR1List(pageBody([d1, d2]));
+    releaseR1Detail(makeDecision('1', 'A', 't', { reason: '중간 D1' }));
+  });
+  await within(panel).findByText(/신호 후속 D1/);
+  expect(decisionReads(data.calls)).toHaveLength(inFlightCount + 2);
+
+  // 2. Changing open decisions during an in-flight round aborts it and restarts for the new open set.
+  act(() => { data.store.tables({ project: 'A', tables: ['decisions'] }); });
+  await Promise.all([r3List.promise, r3Detail.promise]);
+  await user.click(within(panel).getByRole('button', { name: /D2/ }));
+  expect(sigR3List?.aborted).toBe(true);
+  expect(sigR3Detail?.aborted).toBe(true);
+  await within(panel).findByText(/재시작 D1/);
+  await within(panel).findByText(/새 열림 D2/);
+  await act(async () => {
+    releaseR3List(pageBody([makeDecision('1', 'A', 't', { choice: '끊긴 옛 목록' })]));
+    releaseR3Detail(makeDecision('1', 'A', 't', { reason: '끊긴 옛 D1' }));
+  });
+  expect(panel.textContent).not.toContain('끊긴 옛');
 });

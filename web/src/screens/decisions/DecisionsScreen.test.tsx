@@ -49,7 +49,7 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
     ['A/55', makeDecision(55, { task: 'other' })],
     ['A/100', makeDecision(100)],
   ]);
-  const calls: { method: string; path: string }[] = [];
+  const calls: { method: string; path: string; signal?: AbortSignal | null }[] = [];
   let listOverride: ((url: URL) => Promise<Response>) | null = null;
   let taskDecisionOverride: ((url: URL) => Promise<Response>) | null = null;
 
@@ -96,7 +96,7 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
   };
 
   const f = readFixture(async (reqPath, init) => {
-    calls.push({ method: init.method ?? 'GET', path: reqPath });
+    calls.push({ method: init.method ?? 'GET', path: reqPath, signal: init.signal });
     const url = new URL(reqPath, 'http://fixture');
     const project = url.searchParams.get('project') ?? 'A';
     if (url.pathname === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
@@ -449,4 +449,29 @@ it('re-runs a full decision-tab refresh cancelled by Activity detach on return w
   expect(returnedPanel.textContent).toContain('복귀 후 본문 갱신');
   expect(returnedPanel.textContent).not.toContain('취소된 옛');
   expect(f.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+});
+
+it('coalesces in-flight decision list refresh clicks into one follow-up without aborting', async () => {
+  const f = createDecisionsFixture('/decisions?project=B', 5);
+  const { user } = f;
+  await waitFor(() => expect(decisionRowIds()).toEqual(['8']));
+
+  const held = deferred<Response>();
+  f.setListOverride(() => held.promise);
+  await user.click(screen.getByRole('button', { name: '결정 다시 읽기' }));
+  await waitFor(() => expect(f.listReads()).toHaveLength(2));
+  const inFlight = f.listReads().at(-1)!;
+  expect(inFlight.signal?.aborted).toBe(false);
+
+  f.setListOverride(null);
+  await user.click(screen.getByRole('button', { name: '결정 다시 읽기' }));
+  await user.click(screen.getByRole('button', { name: '결정 다시 읽기' }));
+  expect(inFlight.signal?.aborted).toBe(false);
+  expect(f.listReads()).toHaveLength(2);
+
+  await act(async () => {
+    held.resolve(Response.json({ project: 'B', rows: [makeDecision(9, { project: 'B', choice: '중간 선택' })], total: 1, page: 1, goal_options: [] }));
+  });
+  await waitFor(() => expect(f.listReads()).toHaveLength(3));
+  await waitFor(() => expect(decisionRowIds()).toEqual(['8']));
 });
