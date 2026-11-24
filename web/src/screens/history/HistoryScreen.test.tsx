@@ -255,6 +255,25 @@ it('distinguishes initial/refresh errors, partial sources and healthy empty resu
   await screen.findByText('완료한 Task가 없습니다.'); expect(server.reads()).toHaveLength(count + 1);
 }, 15_000);
 
+it('keeps the refresh-error notice and its rows through the follow-up round instead of flickering', async () => {
+  const server = new Server(), followUp = deferred<Response>();
+  const { store } = mount('/done?project=A', server);
+  await screen.findByText('Alpha Goal');
+  server.failure = 'history offline';
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  await screen.findByText('history offline');
+  // A second signal starts the retry round; the failure must stay visible while it runs.
+  server.failure = '';
+  server.gate = followUp;
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  await waitFor(() => expect(server.reads()).toHaveLength(3));
+  expect(screen.getByText('history offline')).toBeTruthy();
+  expect(screen.getByText('Alpha Goal')).toBeTruthy();
+  await act(async () => followUp.resolve(Response.json(server.data)));
+  await waitFor(() => expect(screen.queryByText('history offline')).toBeNull());
+  expect(screen.getByText('Alpha Goal')).toBeTruthy();
+});
+
 it('does not abort an in-flight history read on SSE bursts and runs one follow-up round', async () => {
   const server = new Server(), firstRead = deferred<Response>(), secondRead = deferred<Response>();
   server.gate = firstRead;

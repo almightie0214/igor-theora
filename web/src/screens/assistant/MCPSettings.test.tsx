@@ -83,6 +83,28 @@ it('MCP read failure is explicit and does not erase a custom form during visibil
   expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('unsaved');
   expect(screen.getByText('연결됨')).toBeTruthy();
 });
+it('keeps the read-failure notice and never claims an unconfirmed empty list while the retry round runs', async () => {
+  const f = mountAssistant('mcp', []);
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  // The list read fails first, so the screen has no data to stand on.
+  f.state.mcpStatus = 500;
+  f.state.mcpRead = null;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await screen.findByRole('alert');
+  expect(screen.getByText('조회 실패')).toBeTruthy();
+  // A second signal starts the retry round; the failure must stay visible for its whole duration.
+  const retry = deferred<Response>();
+  f.state.mcpStatus = 200;
+  f.state.mcpRead = retry.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect(f.mcpSignals).toHaveLength(3);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(screen.getByText('조회 실패')).toBeTruthy();
+  expect(screen.queryByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.')).toBeNull();
+  await act(async () => retry.resolve(Response.json({ servers: [{ name: 'recovered', kind: 'url', url: 'https://ok.invalid', state: 'connected', tool_count: 1 }] })));
+  await screen.findByText('recovered');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
 it('does not abort an in-flight MCP read on login signals and runs one follow-up round', async () => {
   const f = mountAssistant('mcp', []);
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');

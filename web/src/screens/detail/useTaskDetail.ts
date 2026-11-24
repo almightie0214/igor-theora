@@ -165,7 +165,7 @@ function goalProjection(detail: GoalDetail, before: SourceSnapshot | undefined, 
 
 function result<T>(state: RoundState<T>): DetailResult<T> {
   return { data: state.data, loading: state.running && !state.data, refreshing: state.running && !!state.data,
-    stale: !state.fresh, confirmed: state.confirmed, error: state.error, updatedAt: state.updatedAt };
+    stale: !state.fresh, confirmed: state.confirmed, error: state.running ? undefined : state.error, updatedAt: state.updatedAt };
 }
 
 export function useTaskDetail(target: TaskTarget, options: DetailOptions = {}): DetailResult<TaskDetail> {

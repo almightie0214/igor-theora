@@ -16,5 +16,5 @@ export function useRawLog(ref: TaskRef, active: boolean, address: string) {
     refresh: retry,
     run: signal => api.getText(`/log/${encodeURIComponent(goal)}/${encodeURIComponent(task)}`, { project, signal }),
   });
-  return { text: state.data, loading: state.running, error: state.error?.message, retry: () => setRetry(value => value + 1) };
+  return { text: state.data, loading: state.running, error: state.running ? undefined : state.error?.message, retry: () => setRetry(value => value + 1) };
 }

@@ -25,24 +25,23 @@ type ActiveRound = {
   controller: AbortController;
 };
 
-const demandKey = (signal: string, refresh: number, manual: number) => JSON.stringify([signal, refresh, manual]);
+const demandKey = (signal: string, refresh: number) => JSON.stringify([signal, refresh]);
 
-export function emptyRound<T>(target = ''): RoundState<T> {
+function emptyRound<T>(target = ''): RoundState<T> {
   return { target, running: false, fresh: false, confirmed: false };
 }
 
 /** Shared non-aborting round reader: one in-flight round per target, at most one
  * follow-up round after bursts of signals or explicit reloads, aborting only on
- * target change, hide, or consumer unmount. */
+ * target change, hide, or consumer unmount. A failure keeps both its last data and
+ * its error until the next success; each caller decides whether to show the error
+ * while a retry runs. */
 export class RoundReader<T> {
   private state: RoundState<T> = emptyRound<T>();
   private listeners = new Set<() => void>();
   private active?: ActiveRound;
   private runFn?: (signal: AbortSignal, previous: T | undefined) => Promise<T>;
   private visible = false;
-  private signal = '';
-  private refresh = 0;
-  private manual = 0;
   private wantedDemand = '';
   private confirmedDemand?: string;
   private failedDemand?: string;
@@ -56,7 +55,7 @@ export class RoundReader<T> {
 
   project(target: string, signal: string, refresh = 0): RoundState<T> {
     if (this.state.target !== target) return emptyRound<T>(target);
-    const demand = demandKey(signal, refresh, this.manual);
+    const demand = demandKey(signal, refresh);
     const fresh = !this.active && !this.state.error && this.confirmedDemand === demand && !this.again;
     return this.state.fresh === fresh ? this.state : { ...this.state, fresh };
   }
@@ -66,32 +65,13 @@ export class RoundReader<T> {
     if (data !== this.state.data) this.publish({ ...this.state, data });
   }
 
-  reload = () => {
-    this.manual++;
-    this.wantedDemand = demandKey(this.signal, this.refresh, this.manual);
-    this.confirmedDemand = undefined;
-    this.failedDemand = undefined;
-    if (!this.visible || !this.state.target || !this.runFn) {
-      if (this.state.fresh) this.publish({ ...this.state, fresh: false });
-      return;
-    }
-    if (this.active) {
-      this.again = true;
-      if (this.state.fresh) this.publish({ ...this.state, fresh: false });
-      return;
-    }
-    this.start();
-  };
-
   sync(input: RoundInput<T>) {
     const refresh = input.refresh ?? 0;
     this.runFn = input.run;
     const targetChanged = input.target !== this.state.target;
     if (targetChanged) this.resetTarget(input.target);
-    this.signal = input.signal;
-    this.refresh = refresh;
     this.visible = input.visible;
-    const demand = demandKey(input.signal, refresh, this.manual);
+    const demand = demandKey(input.signal, refresh);
     this.wantedDemand = demand;
     if (this.confirmedDemand !== demand) this.confirmedDemand = undefined;
     if (this.failedDemand !== demand) this.failedDemand = undefined;
@@ -123,7 +103,6 @@ export class RoundReader<T> {
 
   private resetTarget(target: string) {
     this.abortActive();
-    this.manual = 0;
     this.confirmedDemand = undefined;
     this.failedDemand = undefined;
     this.again = false;
@@ -159,7 +138,7 @@ export class RoundReader<T> {
     this.confirmedDemand = undefined;
     this.failedDemand = undefined;
     this.again = false;
-    this.publish({ ...this.state, running: true, fresh: false, error: undefined });
+    this.publish({ ...this.state, running: true, fresh: false });
     let promise: Promise<T>;
     try { promise = run(controller.signal, this.state.data); }
     catch (error) { promise = Promise.reject(error); }
@@ -213,7 +192,7 @@ export class RoundReader<T> {
   }
 }
 
-export function useRoundRead<T>(input: RoundInput<T>): RoundState<T> & { reload: () => void } {
+export function useRoundRead<T>(input: RoundInput<T>): RoundState<T> {
   const [reader] = useState(() => new RoundReader<T>());
   const { target, signal, visible, refresh = 0, run } = input;
   useEffect(() => {
@@ -221,5 +200,5 @@ export function useRoundRead<T>(input: RoundInput<T>): RoundState<T> & { reload:
   }, [reader, target, signal, visible, refresh, run]);
   useEffect(() => () => reader.pause(), [reader]);
   useSyncExternalStore(reader.subscribe, reader.getSnapshot, reader.getSnapshot);
-  return { ...reader.project(target, signal, refresh), reload: reader.reload };
+  return reader.project(target, signal, refresh);
 }

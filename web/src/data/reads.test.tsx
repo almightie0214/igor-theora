@@ -31,13 +31,13 @@ it.each([
     reader.sync({ target: 'A', signal: 's2', visible: true, run });
     reader.sync({ target: 'A', signal: 's3', visible: true, run });
   }],
-  ['signal+reload', (reader: RoundReader<string>, run: ReturnType<typeof recorder<string>>['run']) => {
-    reader.sync({ target: 'A', signal: 's2', visible: true, run });
-    reader.reload();
-  }],
   ['signal+refresh', (reader: RoundReader<string>, run: ReturnType<typeof recorder<string>>['run']) => {
     reader.sync({ target: 'A', signal: 's2', visible: true, refresh: 1, run });
     reader.sync({ target: 'A', signal: 's3', visible: true, refresh: 2, run });
+  }],
+  ['refresh+signal', (reader: RoundReader<string>, run: ReturnType<typeof recorder<string>>['run']) => {
+    reader.sync({ target: 'A', signal: 's2', visible: true, refresh: 1, run });
+    reader.sync({ target: 'A', signal: 's2', visible: true, refresh: 2, run });
   }],
 ] as const)('coalesces %s during an in-flight round into exactly one follow-up without aborting the first', async (_mode, burst) => {
   const reader = new RoundReader<string>(), { calls, run } = recorder<string>();
@@ -117,7 +117,7 @@ it.each([
   }
 });
 
-it('retains last data on failure, retries on next signal or reload, and clears error on success', async () => {
+it('retains last data and its error through the retry round, then clears the error on success', async () => {
   const reader = new RoundReader<string>(), { calls, run } = recorder<string>();
   reader.sync({ target: 'A', signal: 's1', visible: true, run });
   calls[0].resolve('v1');
@@ -130,11 +130,11 @@ it('retains last data on failure, retries on next signal or reload, and clears e
   // Unrelated sync with the same signal does not spin a retry loop.
   reader.sync({ target: 'A', signal: 's2', visible: true, run });
   expect(calls).toHaveLength(2);
-  // Next signal starts a round; confirmed stays false until it succeeds.
+  // The retry round keeps the failure so an error notice cannot flicker while it runs.
   reader.sync({ target: 'A', signal: 's3', visible: true, run });
   expect(calls).toHaveLength(3);
   expect(reader.getSnapshot()).toMatchObject({ data: 'v1', running: true, fresh: false, confirmed: false });
-  expect(reader.getSnapshot().error).toBeUndefined();
+  expect(reader.getSnapshot().error?.message).toBe('offline');
   calls[2].resolve('v3');
   await flush();
   expect(reader.getSnapshot()).toMatchObject({ data: 'v3', running: false, fresh: true, confirmed: true });
@@ -203,7 +203,7 @@ it('handles non-monotonic s1 -> s2 -> s1 signals across failure recovery, hidden
   failed.sync({ target: 'A', signal: 's1', visible: true, run: rec1.run });
   expect(rec1.calls).toHaveLength(3);
   expect(failed.project('A', 's1')).toMatchObject({ data: 'v1', running: true, fresh: false, confirmed: false });
-  expect(failed.project('A', 's1').error).toBeUndefined();
+  expect(failed.project('A', 's1').error?.message).toBe('boom');
   rec1.calls[2].resolve('v1-retry');
   await flush();
   expect(failed.project('A', 's1')).toMatchObject({ data: 'v1-retry', running: false, fresh: true, confirmed: true });
