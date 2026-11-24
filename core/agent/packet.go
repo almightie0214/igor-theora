@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"path"
+	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 type PacketInput struct {
@@ -42,9 +45,19 @@ type LanePacket struct {
 
 type PacketDependency struct{ Title, MergedCommit string }
 
+type PatchFile struct {
+	Path    string
+	Added   int
+	Deleted int
+	Binary  bool
+}
+
 type PreviousAttempt struct {
-	Failure, Summary, SalvagePatch, GateOutput string
-	Findings                                   []Finding
+	Failure, Summary string
+	SalvagePath      string
+	SalvageFiles     []PatchFile
+	GateOutput       string
+	Findings         []Finding
 }
 
 func BuildPacket(in PacketInput) string {
@@ -70,15 +83,7 @@ func BuildPacket(in PacketInput) string {
 	if in.Role == "implementer" && in.Round <= 1 && in.RelevantFiles != "" {
 		fmt.Fprintf(&b, "\n# Relevant files\n\n%s\n", in.RelevantFiles)
 	}
-	if p := in.Previous; p != nil {
-		fmt.Fprintf(&b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n", p.Failure, p.Summary)
-		fmt.Fprintf(&b, "\nSalvage patch (input only; do not apply automatically):\n%s\n", packetPatch(p.SalvagePatch))
-		if in.Role != "reviewer" {
-			fmt.Fprintf(&b, "\nLast gate output:\n%s\n", p.GateOutput)
-		}
-		b.WriteString("\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n")
-		writeFindings(&b, p.Findings)
-	}
+	writePreviousAttempt(&b, in)
 	if in.Role == "reviewer" {
 		writeAllowedChanges(&b, in)
 		writeReviewContext(&b, in)
@@ -245,16 +250,200 @@ func writeGoalContext(b *strings.Builder, in PacketInput) {
 	}
 }
 
-func packetPatch(patch string) string {
-	const limit = 200 * 1024
-	if len(patch) <= limit {
-		return patch
+func writePreviousAttempt(b *strings.Builder, in PacketInput) {
+	p := in.Previous
+	if p == nil {
+		return
 	}
-	end := limit
-	for end > 0 && !utf8.RuneStart(patch[end]) {
-		end--
+	fmt.Fprintf(b, "\n# Previous attempt\n\nFailure: %s\nSummary: %s\n", p.Failure, p.Summary)
+	writePreviousSalvage(b, p)
+	if in.Role != "reviewer" {
+		fmt.Fprintf(b, "\nLast gate output:\n%s\n", p.GateOutput)
 	}
-	return fmt.Sprintf("%s\n[truncated %d bytes]", patch[:end], len(patch)-end)
+	b.WriteString("\nLast findings (reference only; not findings of this round. If this round's RoundMessage has no \"# Findings\" section, submit.dispositions is []):\n")
+	writeFindings(b, p.Findings)
+}
+
+func writePreviousSalvage(b *strings.Builder, p *PreviousAttempt) {
+	if p.SalvagePath == "" {
+		b.WriteString("\nSalvage patch: (none)\n")
+		return
+	}
+	fmt.Fprintf(b, "\nSalvage patch (input only; do not apply automatically; use `read_file` on the path below to inspect diff hunks if needed):\nPath: %s\n", p.SalvagePath)
+	if len(p.SalvageFiles) == 0 {
+		b.WriteString("Changed files (0): (none)\n")
+		return
+	}
+	fmt.Fprintf(b, "Changed files (%d):\n", len(p.SalvageFiles))
+	for _, file := range p.SalvageFiles {
+		if file.Binary {
+			fmt.Fprintf(b, "- %s (binary)\n", file.Path)
+			continue
+		}
+		fmt.Fprintf(b, "- %s (+%d -%d)\n", file.Path, file.Added, file.Deleted)
+	}
+}
+
+// SummarizePatch scans a git unified diff file in a single pass and returns the changed files with line counts.
+func SummarizePatch(path string) ([]PatchFile, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open previous patch: %w", err)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat previous patch: %w", err)
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("read previous patch: %s is a directory", path)
+	}
+	files, err := parsePatchStats(file)
+	if err != nil {
+		return nil, fmt.Errorf("read previous patch: %w", err)
+	}
+	return files, nil
+}
+
+func parsePatchStats(r io.Reader) ([]PatchFile, error) {
+	br := bufio.NewReader(r)
+	var files []PatchFile
+	var inHunk, inBinary bool
+	for {
+		line, ok, err := readPatchLine(br)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return files, nil
+		}
+		if strings.HasPrefix(line, "diff --git ") {
+			files = append(files, PatchFile{Path: parseDiffGitPath(line[len("diff --git "):])})
+			inHunk, inBinary = false, false
+			continue
+		}
+		if len(files) == 0 || inBinary {
+			continue
+		}
+		cur := &files[len(files)-1]
+		if inHunk {
+			countHunkLine(cur, line)
+			continue
+		}
+		applyPatchHeader(cur, line, &inHunk, &inBinary)
+	}
+}
+
+// Keep only the leading bytes of each line so overlong content lines (e.g. minified bundles) never fail or buffer megabytes.
+func readPatchLine(r *bufio.Reader) (string, bool, error) {
+	const maxKeep = 8192
+	var buf []byte
+	for {
+		frag, err := r.ReadSlice('\n')
+		if len(buf) < maxKeep {
+			keep := frag
+			if rem := maxKeep - len(buf); len(keep) > rem {
+				keep = keep[:rem]
+			}
+			buf = append(buf, keep...)
+		}
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err == io.EOF {
+			if len(buf) == 0 {
+				return "", false, nil
+			}
+			return trimLineEnd(buf), true, nil
+		}
+		if err != nil {
+			return "", false, err
+		}
+		return trimLineEnd(buf), true, nil
+	}
+}
+
+func trimLineEnd(line []byte) string {
+	if len(line) > 0 && line[len(line)-1] == '\n' {
+		line = line[:len(line)-1]
+	}
+	if len(line) > 0 && line[len(line)-1] == '\r' {
+		line = line[:len(line)-1]
+	}
+	return string(line)
+}
+
+func countHunkLine(cur *PatchFile, line string) {
+	if strings.HasPrefix(line, "@@ ") {
+		return
+	}
+	if strings.HasPrefix(line, "+") {
+		cur.Added++
+	} else if strings.HasPrefix(line, "-") {
+		cur.Deleted++
+	}
+}
+
+func applyPatchHeader(cur *PatchFile, line string, inHunk, inBinary *bool) {
+	switch {
+	case strings.HasPrefix(line, "@@ "):
+		*inHunk = true
+	case line == "GIT binary patch" || strings.HasPrefix(line, "Binary files "):
+		cur.Binary, *inBinary = true, true
+	case strings.HasPrefix(line, "rename to "):
+		cur.Path = unquoteGitPath(line[len("rename to "):])
+	case strings.HasPrefix(line, "+++ "):
+		if p := strings.TrimSuffix(line[len("+++ "):], "\t"); p != "/dev/null" {
+			cur.Path = strings.TrimPrefix(unquoteGitPath(p), "b/")
+		}
+	case cur.Path == "" && strings.HasPrefix(line, "--- "):
+		if p := strings.TrimSuffix(line[len("--- "):], "\t"); p != "/dev/null" {
+			cur.Path = strings.TrimPrefix(unquoteGitPath(p), "a/")
+		}
+	}
+}
+
+func parseDiffGitPath(rest string) string {
+	if strings.HasPrefix(rest, `"`) {
+		if end := quotedEnd(rest); end > 0 && end+1 < len(rest) && rest[end+1] == ' ' {
+			return strings.TrimPrefix(unquoteGitPath(rest[end+2:]), "b/")
+		}
+	}
+	if _, b, ok := strings.Cut(rest, ` "b/`); ok {
+		return strings.TrimPrefix(unquoteGitPath(`"b/`+b), "b/")
+	}
+	if strings.HasPrefix(rest, "a/") && len(rest) >= 5 && (len(rest)-5)%2 == 0 {
+		mid := 2 + (len(rest)-5)/2
+		if rest[mid:mid+3] == " b/" && rest[2:mid] == rest[mid+3:] {
+			return rest[2:mid]
+		}
+	}
+	if _, b, ok := strings.Cut(rest, " b/"); ok {
+		return b
+	}
+	return rest
+}
+
+func quotedEnd(s string) int {
+	for i := 1; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == '"' {
+			return i
+		}
+	}
+	return -1
+}
+
+func unquoteGitPath(raw string) string {
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		if unquoted, err := strconv.Unquote(raw); err == nil {
+			return unquoted
+		}
+	}
+	return raw
 }
 
 func writeCommands(b *strings.Builder, commands [][]string) {

@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -159,32 +157,40 @@ func (e *Engine) history(ctx context.Context, a *attemptState) error {
 	return e.historyBefore(ctx, a, 0)
 }
 
+type historySalvage struct {
+	runID int64
+	stage string
+	path  string
+}
+
 func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int64) error {
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
 	if err != nil {
 		return err
 	}
 	var previous agent.PreviousAttempt
+	var patch historySalvage
 	for _, run := range runs {
 		if run.ID == a.runID || before != 0 && run.ID >= before {
 			continue
 		}
-		if err := e.readHistoryRun(ctx, a, run, &previous); err != nil {
+		if err := readHistoryRun(run, &previous, &patch); err != nil {
 			return err
 		}
 	}
 	if previous.Failure != "" {
+		e.loadHistorySalvage(a, patch, &previous)
 		a.packet.Previous = &previous
 	}
 	return nil
 }
 
-func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.Run, previous *agent.PreviousAttempt) error {
+func readHistoryRun(run store.Run, previous *agent.PreviousAttempt, patch *historySalvage) error {
 	switch run.Failure {
 	case graph.Interrupted:
 		return nil
 	case graph.ProviderUnavailable, graph.ProviderRejected:
-		return e.readProviderHistory(a, run, previous)
+		return readProviderHistory(run, previous, patch)
 	}
 	var value struct {
 		Summary      string           `json:"summary"`
@@ -213,17 +219,12 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 		previous.Failure = string(run.Failure)
 	}
 	if value.SalvagePatch != "" {
-		patch, err := readPatch(value.SalvagePatch)
-		if err != nil {
-			e.deps.Logger.Warn("previous salvage patch unavailable", "task", a.task.GoalID+"/"+a.task.ID,
-				"run", run.ID, "stage", run.Stage, "path", value.SalvagePatch, "error", err)
-		}
-		previous.SalvagePatch = patch
+		*patch = historySalvage{runID: run.ID, stage: run.Stage, path: value.SalvagePatch}
 	}
 	return nil
 }
 
-func (e *Engine) readProviderHistory(a *attemptState, run store.Run, previous *agent.PreviousAttempt) error {
+func readProviderHistory(run store.Run, previous *agent.PreviousAttempt, patch *historySalvage) error {
 	var value struct {
 		SalvagePatch string `json:"salvage_patch"`
 	}
@@ -235,30 +236,35 @@ func (e *Engine) readProviderHistory(a *attemptState, run store.Run, previous *a
 	if previous.Failure == "" {
 		previous.Failure = string(run.Failure)
 	}
-	if value.SalvagePatch == "" {
-		return nil
+	if value.SalvagePatch != "" {
+		*patch = historySalvage{runID: run.ID, stage: run.Stage, path: value.SalvagePatch}
 	}
-	patch, err := readPatch(value.SalvagePatch)
-	if err != nil {
-		e.deps.Logger.Warn("previous salvage patch unavailable", "task", a.task.GoalID+"/"+a.task.ID,
-			"run", run.ID, "stage", run.Stage, "path", value.SalvagePatch, "error", err)
-	}
-	previous.SalvagePatch = patch
 	return nil
 }
 
-func readPatch(path string) (string, error) {
-	file, err := os.Open(path)
+func (e *Engine) loadHistorySalvage(a *attemptState, patch historySalvage, previous *agent.PreviousAttempt) {
+	if patch.path == "" {
+		return
+	}
+	path := patch.path
+	if !filepath.IsAbs(path) {
+		if e.deps.ProjectPath != "" {
+			path = filepath.Join(e.deps.ProjectPath, path)
+		}
+		var err error
+		path, err = filepath.Abs(path)
+		if err != nil {
+			e.deps.Logger.Warn("previous salvage patch unavailable", "task", a.task.GoalID+"/"+a.task.ID,
+				"run", patch.runID, "stage", patch.stage, "path", patch.path, "error", err)
+			return
+		}
+	}
+	files, err := agent.SummarizePatch(path)
 	if err != nil {
-		return "", fmt.Errorf("open previous patch: %w", err)
+		e.deps.Logger.Warn("previous salvage patch unavailable", "task", a.task.GoalID+"/"+a.task.ID,
+			"run", patch.runID, "stage", patch.stage, "path", patch.path, "error", err)
+		return
 	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, 200*1024+1))
-	if err != nil {
-		return "", fmt.Errorf("read previous patch: %w", err)
-	}
-	if len(data) > 200*1024 {
-		return strings.ToValidUTF8(string(data[:200*1024]), "") + "\n[truncated]", nil
-	}
-	return string(data), nil
+	previous.SalvagePath = path
+	previous.SalvageFiles = files
 }

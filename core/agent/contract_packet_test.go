@@ -67,8 +67,10 @@ func checkPacketLayout(t *testing.T) {
 		TaskID: "task-6", TaskTitle: "task title", TaskSpec: "task spec",
 		Dependencies: []PacketDependency{{Title: "dependency", MergedCommit: "abc123"}},
 		BaseCommit:   "base123", Branch: "core/p1", GateCommands: [][]string{{"go", "test", "./..."}},
-		Previous: &PreviousAttempt{Failure: "gate_failed", Summary: "prior summary", SalvagePatch: "patch content",
-			GateOutput: "gate error", Findings: []Finding{{Severity: "blocking", File: "x.go", Line: 7, Summary: "old finding", Reason: "old reason"}}},
+		Previous: &PreviousAttempt{Failure: "gate_failed", Summary: "prior summary",
+			SalvagePath:  "/salvage/g1--task-6--a1.patch",
+			SalvageFiles: []PatchFile{{Path: "x.go", Added: 3, Deleted: 1}},
+			GateOutput:   "gate error", Findings: []Finding{{Severity: "blocking", File: "x.go", Line: 7, Summary: "old finding", Reason: "old reason"}}},
 	}
 	packet := BuildPacket(in)
 	last := -1
@@ -79,7 +81,7 @@ func checkPacketLayout(t *testing.T) {
 		}
 		last = at
 	}
-	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "patch content", "gate error", "1. {", "old finding", "old reason", "submit", "ask_reviewer", "wait_answer"} {
+	for _, want := range []string{"goal title", "goal spec", "task-6", "task title", "task spec", "dependency", "abc123", "base123", "core/p1", `["go","test","./..."]`, "gate_failed", "prior summary", "Path: /salvage/g1--task-6--a1.patch", "Changed files (1):\n- x.go (+3 -1)\n", "`read_file`", "gate error", "1. {", "old finding", "old reason", "submit", "ask_reviewer", "wait_answer"} {
 		if !strings.Contains(packet, want) {
 			t.Errorf("packet missing %q", want)
 		}
@@ -329,7 +331,7 @@ func checkCausePacketBoundary(t *testing.T) {
 		ImplementerChecks: "excluded-test-command",
 		Dependencies:      []PacketDependency{{Title: "excluded-dependency", MergedCommit: "excluded-merge"}},
 		GateCommands:      [][]string{{"excluded-gate-command"}},
-		Previous:          &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePatch: "excluded-patch", GateOutput: "excluded-old-gate"},
+		Previous:          &PreviousAttempt{Failure: "excluded-failure", Summary: "excluded-summary", SalvagePath: "excluded-patch", SalvageFiles: []PatchFile{{Path: "excluded-file.go", Added: 1}}, GateOutput: "excluded-old-gate"},
 		SyncReview:        "excluded-sync", RelevantFiles: "excluded-files", OutsideTouches: []string{"excluded-touches"},
 		Round: 2, UnchangedFix: true, Lane: &LanePacket{Brief: "excluded-lane"},
 	})
