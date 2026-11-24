@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
@@ -379,6 +380,10 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 	var lastRun int64
 	requests := make(map[int64][]json.RawMessage)
 	ends := make(map[int64]bool)
+	var modelLines map[int64]string
+	if !raw {
+		modelLines = runModelLines(entries)
+	}
 	for _, event := range entries {
 		if event.run.ID != lastRun {
 			if _, err := fmt.Fprintf(out, "run %d %s [%s]\n", event.run.ID, runLabel(event.run), event.run.Status); err != nil {
@@ -387,7 +392,7 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 			lastRun = event.run.ID
 		}
 		if !raw && !ends[event.run.ID] {
-			if err := writeAttemptEnd(out, event.run); err != nil {
+			if err := writeRunMeta(out, event.run, modelLines[event.run.ID]); err != nil {
 				return err
 			}
 			ends[event.run.ID] = true
@@ -410,6 +415,17 @@ func writeLog(entries []logEntry, raw bool, out io.Writer) error {
 	return nil
 }
 
+func writeRunMeta(out io.Writer, run store.Run, modelLine string) error {
+	if err := writeAttemptEnd(out, run); err != nil {
+		return err
+	}
+	if modelLine == "" {
+		return nil
+	}
+	_, err := fmt.Fprintln(out, modelLine)
+	return err
+}
+
 func writeAttemptEnd(out io.Writer, run store.Run) error {
 	var value struct {
 		End *struct {
@@ -422,6 +438,140 @@ func writeAttemptEnd(out io.Writer, run store.Run) error {
 	}
 	_, err := fmt.Fprintf(out, "attempt_end loop=%s evidence=%s\n", value.End.Loop, value.End.Evidence)
 	return err
+}
+
+type runModelSummary struct {
+	planned   string
+	skipped   []codex.Skipped
+	responded []string
+}
+
+func runModelLines(entries []logEntry) map[int64]string {
+	byRun := make(map[int64]*runModelSummary)
+	for _, entry := range entries {
+		if entry.Seq == 0 {
+			continue
+		}
+		summary := byRun[entry.run.ID]
+		if summary == nil {
+			summary = &runModelSummary{}
+			byRun[entry.run.ID] = summary
+		}
+		summary.observe(entry.Event)
+	}
+	lines := make(map[int64]string, len(byRun))
+	for id, summary := range byRun {
+		if line := summary.line(); line != "" {
+			lines[id] = line
+		}
+	}
+	return lines
+}
+
+func (s *runModelSummary) observe(event store.Event) {
+	switch event.Kind {
+	case "note":
+		s.observeNote(event.Payload)
+	case "model_response":
+		s.observeResponse(event.Payload)
+	}
+}
+
+func (s *runModelSummary) observeNote(payload string) {
+	var note struct {
+		ModelStart *codex.Target   `json:"model_start"`
+		Skipped    []codex.Skipped `json:"provider_skipped"`
+	}
+	if json.Unmarshal([]byte(payload), &note) != nil {
+		return
+	}
+	if note.ModelStart != nil && note.ModelStart.Model != "" && s.planned == "" {
+		s.planned = formatModelTarget(note.ModelStart.Provider, note.ModelStart.Model, "")
+	}
+	for _, skip := range note.Skipped {
+		s.addSkipped(skip)
+	}
+}
+
+func (s *runModelSummary) addSkipped(skip codex.Skipped) {
+	for _, seen := range s.skipped {
+		if sameSkipped(seen, skip) {
+			return
+		}
+	}
+	s.skipped = append(s.skipped, skip)
+}
+
+func (s *runModelSummary) observeResponse(payload string) {
+	var resp struct {
+		Provider, Model, Account string
+		Refresh                  bool
+	}
+	if json.Unmarshal([]byte(payload), &resp) != nil || resp.Refresh || resp.Provider == "" || resp.Model == "" {
+		return
+	}
+	target := formatModelTarget(resp.Provider, resp.Model, resp.Account)
+	for _, seen := range s.responded {
+		if seen == target {
+			return
+		}
+	}
+	s.responded = append(s.responded, target)
+}
+
+func (s *runModelSummary) line() string {
+	if len(s.skipped) == 0 {
+		return ""
+	}
+	planned := s.planned
+	if planned == "" {
+		planned = formatModelTarget(s.skipped[0].Provider, s.skipped[0].Model, "")
+	}
+	actual := "-"
+	if len(s.responded) > 0 {
+		actual = strings.Join(s.responded, ", ")
+	}
+	return fmt.Sprintf("model %s → %s → %s", planned, formatSkippedList(s.skipped), actual)
+}
+
+func formatModelTarget(provider, model, account string) string {
+	name := model
+	if provider != "" {
+		name = provider + "/" + model
+	}
+	if account != "" {
+		name += "@" + account
+	}
+	return name
+}
+
+func formatSkippedList(skipped []codex.Skipped) string {
+	parts := make([]string, 0, len(skipped))
+	for _, skip := range skipped {
+		parts = append(parts, formatSkippedEntry(skip))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func formatSkippedEntry(skip codex.Skipped) string {
+	detail := []string{skip.Reason}
+	if skip.Window != "" {
+		detail = append(detail, quotaLabelText(skip.Window))
+	}
+	if !skip.ResetsAt.IsZero() {
+		detail = append(detail, skip.ResetsAt.UTC().Format(time.RFC3339))
+	}
+	return fmt.Sprintf("%s(%s)", formatModelTarget(skip.Provider, skip.Model, skip.Account), strings.Join(detail, " "))
+}
+
+func formatSkippedNote(payload string) string {
+	var note struct {
+		Skipped []codex.Skipped `json:"provider_skipped"`
+	}
+	if json.Unmarshal([]byte(payload), &note) != nil || len(note.Skipped) == 0 {
+		return ""
+	}
+	return formatSkippedList(note.Skipped)
 }
 
 // Track items by run, not by the last printed header: events can interleave.

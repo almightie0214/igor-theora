@@ -28,6 +28,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		req.Provider = "codex"
 	}
 	attempted := make(map[string]bool)
+	sentTargets := make(map[codex.TargetAccount]bool)
 	slotFailure := p.prepareAgyAttempts(ctx, req, attempted)
 	var quota *codex.ErrQuotaReached
 	var result codex.Response
@@ -40,11 +41,15 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		}
 		sent, file, key, blocked := p.nextModel(req, attempted, slotFailure)
 		if file == nil {
-			return noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
+			resp, err := noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
+			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
+			return resp, err
 		}
 		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
 			// The chain order stays the priority; a smaller later target is no substitute (§8.4).
-			return triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
+			resp, err := triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
+			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
+			return resp, err
 		}
 		tried = appendFailed(tried, result)
 		result, err = p.sendAccount(ctx, sent, file, key, from, blocked.switchState(from, state))
@@ -64,13 +69,17 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 			result = codex.Response{} // No process ran; do not attribute a failed usage row.
 			continue
 		}
+		sentTargets[codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}] = true
 		var scope string
 		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
 		if scope == "" {
 			if err != nil {
-				return triedError(tried, result, err)
+				resp, err := triedError(tried, result, err)
+				resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
+				return resp, err
 			}
 			result.Tried = tried
+			result.Skipped = filterSkipped(blocked.skipped, sentTargets)
 			return result, err
 		}
 		if state.State == "quota" {
@@ -232,6 +241,9 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, s
 		}
 		for _, held := range seen.windows {
 			blocked.addWindow(held.account, held.window)
+		}
+		for _, skip := range seen.skipped {
+			blocked.addSkip(skip)
 		}
 		blocked.changed = blocked.changed || seen.changed
 		if seen.slot != "" {
@@ -397,14 +409,23 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	keys, blocked := p.accountOrder(provider)
+	if len(keys) == 0 {
+		reason := "missing"
+		if blocked.slot != "" {
+			reason = "slot"
+		}
+		addTargetSkip(&blocked, target, "", reason)
+	}
 	now := p.now()
 	for _, key := range keys {
 		if slotBlocks(key) {
 			blocked.addSlot(key, errSlotBusy.Error())
+			addTargetSkip(&blocked, target, key, "slot")
 			continue
 		}
 		if provider == "agy" && slotFailure != "" && tried[key] {
 			blocked.addSlot(key, slotFailure)
+			addTargetSkip(&blocked, target, key, "slot")
 			continue
 		}
 		if p.accountBlocked(target, key, tried, stale, record, &blocked, now) {
@@ -426,6 +447,23 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	return nil, "", blocked
 }
 
+func addTargetSkip(blocked *blockedTargets, target codex.Target, account, reason string) {
+	if target.Model != "" {
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: account, Reason: reason})
+	}
+}
+
+func filterSkipped(skipped []codex.Skipped, sent map[codex.TargetAccount]bool) []codex.Skipped {
+	var kept []codex.Skipped
+	for _, entry := range skipped {
+		if sent[codex.TargetAccount{Provider: entry.Provider, Model: entry.Model, Account: entry.Account}] {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
 // Caller holds the provider mutex.
 func (p *fileProvider) accountBlocked(target codex.Target, key string, tried map[string]bool, stale map[string]accountState, record bool, blocked *blockedTargets, now time.Time) bool {
 	if target.Model == "" {
@@ -434,9 +472,18 @@ func (p *fileProvider) accountBlocked(target codex.Target, key string, tried map
 	state := p.state.Accounts[key]
 	if until, held := accountExhaustion(state, now); held {
 		blocked.add(until)
+		reason := "cooldown"
+		if creditExhausted(state) {
+			reason = "credit"
+		}
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: reason, ResetsAt: until})
 		return true
 	}
-	if state.State == "rejected" && stale[key] != state || tried[key] {
+	if state.State == "rejected" && stale[key] != state {
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: "rejected"})
+		return true
+	}
+	if tried[key] {
 		return true
 	}
 	w, skip := p.quotaSkip(target.Provider, key, target.Model, now)
@@ -445,6 +492,7 @@ func (p *fileProvider) accountBlocked(target codex.Target, key string, tried map
 	}
 	if skip {
 		blocked.addWindow(key, w)
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: "quota", Window: w.Label, ResetsAt: w.ResetsAt})
 	}
 	return skip
 }
@@ -455,6 +503,7 @@ func (p *fileProvider) targetBlocked(target codex.Target, account string, tried 
 		key := cliTargetKey(target.Provider, target.Model, target.Effort)
 		if cooldown := p.state.CLICooldowns[key]; cooldown.Until.After(now) {
 			blocked.addCooldown(cooldown)
+			blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: account, Reason: "cooldown", ResetsAt: cooldown.Until})
 			return true
 		}
 		if tried[key] {

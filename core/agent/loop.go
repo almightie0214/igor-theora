@@ -32,6 +32,7 @@ type loop struct {
 	cache                      cacheState
 	requests                   requestLog
 	rules                      ruleState
+	skipped                    map[skipTarget]skipState
 	designRequests             int
 	responseCalls              int
 	stream                     *designStream
@@ -251,6 +252,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, l.lastInput
 	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
 	l.cache = cacheNext(req, l.lastRequestAt, resp)
+	resp.Skipped = nil
 	return resp, l.recordMainResponse(req, resp, record, judged)
 }
 
