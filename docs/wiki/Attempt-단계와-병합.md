@@ -53,7 +53,7 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 - 재시작하면 열린 run은 `interrupted`로 닫고(`core/engine/reset.go`의 `resetRunningTasks` 계열), 진행 중이던 attempt는 capture부터 다시 한다. 단계 중간 재개는 없다. 단 implement run이 열려 있던 경우는 기존 run·event·worktree로 이어 쓴다.
 - `resume`(`core/engine/restart.go`)은 저장된 run에서 앞 리뷰 지적과 구현자 처리(리뷰 계보)를 복원해 재시작 뒤 리뷰도 앞 지적을 받는다. 마지막 root run이 되풀이로 끝난 기록(`attempt_end`)이면 판정을 다시 하지 않고 재시도·분할 선택으로 간다 → [[맴돌기-판정]].
 - 분할로 pending이 된 Task는 선행이 끝난 뒤 죽은 worktree를 이어 쓰지 않고 prepare부터 다시 한다. 이 새 실행 구간은 앞 구간의 재시도 모델과 "이미 재시도함" 판정을 물려받지 않고 그때 설정 사슬의 첫 모델로 시작한다 → [[다음-attempt-모델-선택]]. 이때 원 Task 사양 끝에는 분할 통합 의무가 한 층만 있다 → [[분할-통합-의무]].
-- worktree 대조가 실패하면 salvage patch(`gitops.Salvage`)를 남기고 새 worktree로 시작한다.
+- worktree 대조가 실패하면 salvage patch(`gitops.Salvage`)를 남기고 새 worktree로 시작한다. 다음 attempt는 이 patch의 원문이 아니라 경로와 파일 목록만 packet으로 받는다 → [[이전-attempt-인계]].
 
 ## 실패와 그 뒤
 

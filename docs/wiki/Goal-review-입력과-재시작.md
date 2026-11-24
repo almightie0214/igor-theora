@@ -42,6 +42,8 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 
 `buildGoalReviewIndex(…, role)`가 `goalInspectDiffGuide(role)`로 갈린다. 구현자 증거는 `a.conversation == nil`인 모든 시작에서 새로 만든다. `capture` 단계 재시작 뒤 `review`가 `goalAssetText`를 검토자용으로 덮어 두었더라도 다음 round의 구현자 첫 패킷에 검토자용 안내가 남지 않게 하기 위해서다.
 
+수정 구현의 재시작 attempt에서는 `# Previous attempt` 절도 첫 패킷에 든다. 이 절은 이전 diff 원문이 아니라 파일 목록과 patch 경로만 싣기 때문에 이전 attempt가 많이 바꿨어도 첫 요청이 커지지 않는다 → [[이전-attempt-인계]].
+
 증거는 첫 패킷(`Spec.Packet`)에만 붙는다. `implementAssetSpec`과 `reviewAssetSpec`은 `Prior == nil`(또는 `conversation == nil`)일 때만 `goalAssetText`를 붙이고, round 메시지(`RoundMessage`)에는 다시 붙이지 않는다. 그래서 round가 늘어도 증거가 대화에 쌓이지 않는다. 테스트는 `reviewAssetSpec`이 `Prior`가 있는 spec의 `RoundMessage`에 증거를 복제하지 않음을 본다.
 
 ## 모델을 부르기 전에 압축이 성립하는지 본다
