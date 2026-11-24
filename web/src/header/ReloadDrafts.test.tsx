@@ -524,12 +524,22 @@ it('distinguishes clean ColorControls palette from incomplete hex and uncommitte
   pushPage(hexView.store, 'page-2');
   const confirmHex = await screen.findByRole('dialog', { name: '새로고침' });
   expect(hexView.reloads()).toBe(0);
-  await user.click(within(confirmHex).getByRole('button', { name: '취소' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
-  expect(hexInput.isConnected).toBe(true);
-  expect(hexInput.value).toBe('#123');
-  expect([hexInput.selectionStart, hexInput.selectionEnd]).toEqual([1, 4]);
-  expect(document.activeElement).toBe(hexInput);
+  // Hold rAF so FocusScope's fallback cannot mask restoring focus before ModalDialog clears inert.
+  const origRaf = window.requestAnimationFrame;
+  const origCancelRaf = window.cancelAnimationFrame;
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  try {
+    await user.click(within(confirmHex).getByRole('button', { name: '취소' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+    expect(hexInput.isConnected).toBe(true);
+    expect(hexInput.value).toBe('#123');
+    expect([hexInput.selectionStart, hexInput.selectionEnd]).toEqual([1, 4]);
+    expect(document.activeElement).toBe(hexInput);
+  } finally {
+    window.requestAnimationFrame = origRaf;
+    window.cancelAnimationFrame = origCancelRaf;
+  }
 
   await user.clear(hexInput);
   await user.type(hexInput, '#123456');

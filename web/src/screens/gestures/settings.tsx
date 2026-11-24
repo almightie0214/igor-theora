@@ -15,17 +15,19 @@ export function GestureSettings() {
   const snapshot = useSyncExternalStore(preferences.subscribe, preferences.getSnapshot);
   const value = preferences.read();
   const [editor, setEditor] = useState<{ binding?: Binding; remove?: boolean } | null>(null);
-  const add = useRef<HTMLButtonElement>(null), opener = useRef<Element | null>(null);
+  const add = useRef<HTMLButtonElement>(null), opener = useRef<Element | null>(null), restore = useRef(false);
   useEffect(() => {
-    const close = () => setEditor(null);
-    window.addEventListener('theora:navigate', close); window.addEventListener('popstate', close);
-    return () => { window.removeEventListener('theora:navigate', close); window.removeEventListener('popstate', close); };
+    const dismiss = () => { restore.current = false; setEditor(null); };
+    window.addEventListener('theora:navigate', dismiss); window.addEventListener('popstate', dismiss);
+    return () => { window.removeEventListener('theora:navigate', dismiss); window.removeEventListener('popstate', dismiss); };
   }, []);
+  useEffect(() => {
+    if (editor || !restore.current) return;
+    restore.current = false;
+    if (!opener.current?.isConnected) add.current?.focus();
+  }, [editor]);
   const open = (binding?: Binding, remove = false) => { opener.current = document.activeElement; setEditor({ binding, remove }); };
-  const close = () => {
-    setEditor(null);
-    queueMicrotask(() => { if (!opener.current?.isConnected) add.current?.focus(); });
-  };
+  const close = () => { restore.current = true; setEditor(null); };
   return <section className="settings-section gesture-settings">
     <div className="settings-section-head"><h2>{t('마우스 제스처')}</h2>
       <IconToggle label={t('마우스 제스처')} icon="power" isSelected={value.enabled}

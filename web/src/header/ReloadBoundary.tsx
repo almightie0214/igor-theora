@@ -173,7 +173,9 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     document.addEventListener('visibilitychange', visibility);
     return () => { cancel(); events.forEach(name => window.removeEventListener(name, cancel)); document.removeEventListener('visibilitychange', visibility); };
   }, []);
-  useLayoutEffect(() => {
+  // ModalDialog clears inert on sibling portals in child useEffect cleanup;
+  // run restore in the passive effect pass so portal inputs accept focus immediately.
+  useEffect(() => {
     if (busy || confirmation || !pendingRestore.current) return;
     const restore = pendingRestore.current;
     pendingRestore.current = null;

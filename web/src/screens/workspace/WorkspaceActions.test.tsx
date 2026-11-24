@@ -95,7 +95,14 @@ it('keeps the close reason, open dialog and focus through rows, and sends nothin
   act(() => f.store.rows({ source: 'B', goals: [{ ...head('g', 'B'), title: 'Updated Goal' }] }));
   expect(screen.getByRole('dialog')).toBe(dialog); expect(document.activeElement).toBe(input);
   expect(input.value).toBe('Closing reason'); expect([input.selectionStart, input.selectionEnd]).toEqual([2, 7]);
-  await user.click(within(dialog).getByRole('button', { name: '취소' })); expect(f.writes.calls).toHaveLength(0);
+  const origRaf = window.requestAnimationFrame, origCancelRaf = window.cancelAnimationFrame;
+  window.requestAnimationFrame = () => 1; window.cancelAnimationFrame = () => {};
+  try {
+    await user.click(within(dialog).getByRole('button', { name: '취소' })); expect(f.writes.calls).toHaveLength(0);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Goal 메뉴' }));
+  } finally {
+    window.requestAnimationFrame = origRaf; window.cancelAnimationFrame = origCancelRaf;
+  }
   await menu('Goal 닫기'); expect(screen.getByRole('textbox', { name: 'Goal 닫기 사유' })).toHaveProperty('value', 'Closing reason');
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Goal 닫기' }));
   await waitFor(() => expect(f.writes.calls).toHaveLength(1));

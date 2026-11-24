@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi, useSource } from '../../data';
 import { Button, IconButton, MultilineInput } from '../../parts/controls';
@@ -44,6 +44,7 @@ function useGoalActions({ target, status, tasks }: GoalActionProps) {
   const view = execution.decorate(ref);
   const owner = JSON.stringify([target.project, target.goal]);
   const reason = useOwnedDraft(owner), trigger = useRef<HTMLButtonElement>(null), pending = useRef(false);
+  const restore = useRef(false);
   const [plan, setPlan] = useState<{ owner: string; action: Action }>();
   const [result, setResult] = useState<{ owner: string; text?: string; error?: string }>({ owner });
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,12 @@ function useGoalActions({ target, status, tasks }: GoalActionProps) {
   const allowed = current && available(target.goal, status, tasks, action) && !view.execution_busy && !busy
     && (!needsExecution(action) || !!control?.available);
   const next: Action = tasks.some(task => task.execution?.selected || task.execution?.active) ? 'stop' : 'start';
-  const close = () => { setPlan(undefined); trigger.current?.focus({ preventScroll: true }); };
+  useEffect(() => {
+    if (plan || !restore.current) return;
+    restore.current = false;
+    trigger.current?.focus({ preventScroll: true });
+  }, [plan]);
+  const close = () => { restore.current = true; setPlan(undefined); };
   async function send() {
     if (!allowed || pending.current) return;
     pending.current = true; setBusy(true); setResult({ owner });

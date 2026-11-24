@@ -44,8 +44,15 @@ it('opens without server settings and applies only confirmed add/edit/delete map
   await waitFor(() => expect(saved().bindings.at(-1)).toEqual({ sequence: 'UL', action: 'forward' }));
   expect(document.activeElement).toBe(button('매핑 추가'));
   await user.click(button('삭제 ↑←')); await user.click(button('취소')); expect(button('매핑 편집 ↑←')).toBeTruthy();
-  await user.click(button('삭제 ↑←')); await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }));
-  await waitFor(() => expect(saved().bindings).toHaveLength(4)); expect(document.activeElement).toBe(button('매핑 추가'));
+  await user.click(button('삭제 ↑←'));
+  const origRaf = window.requestAnimationFrame, origCancelRaf = window.cancelAnimationFrame;
+  window.requestAnimationFrame = () => 1; window.cancelAnimationFrame = () => {};
+  try {
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(saved().bindings).toHaveLength(4)); expect(document.activeElement).toBe(button('매핑 추가'));
+  } finally {
+    window.requestAnimationFrame = origRaf; window.cancelAnimationFrame = origCancelRaf;
+  }
   for (const arrow of ['←', '→', '↑', '↓']) {
     await user.click(button('매핑 편집 ' + arrow)); await choose('사용량'); await user.click(button('확정'));
     expect(screen.queryByRole('dialog')).toBe(null);
