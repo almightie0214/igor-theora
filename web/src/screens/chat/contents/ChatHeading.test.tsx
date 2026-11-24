@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { applyLanguage } from '../../../app/language';
 import { deferred } from '../../chat-files/test-helpers';
 import { readFixture } from '../../workspace/test-harness';
@@ -365,4 +365,68 @@ it.each([
   expect(within(dialog).getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
   expect(document.activeElement).toBe(jsonTab);
   expect(body.scrollTop).toBe(120);
+});
+
+it('restores focus to the chat menu trigger after modal inert cleanup with requestAnimationFrame held, and skips restore on delete navigation or inactive pane', async () => {
+  const user = userEvent.setup();
+  const f = readFixture(async () => Response.json({ chat: 7 }));
+  const chat: ContentsChat = { id: 7, project: 'B', title: '포커스 대화', mode: 'sandbox', folders: [] };
+  const ui = (active = true) => <ChatHeading chat={chat} drafts={[]} project="B" attention={false} active={active} />;
+  const view = render(ui(true), { wrapper: f.Wrapper });
+  const trigger = screen.getByRole('button', { name: '대화 메뉴' });
+  const origRaf = window.requestAnimationFrame, origCancelRaf = window.cancelAnimationFrame;
+  window.requestAnimationFrame = () => 1;
+  window.cancelAnimationFrame = () => {};
+  try {
+    // Scope: Escape, cancel, and confirm each restore focus immediately after modal inert cleanup.
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: '설정' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: '설정' }));
+    await user.click(within(screen.getByRole('dialog', { name: '대화 설정' })).getByRole('button', { name: '취소' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: '설정' }));
+    await user.click(within(screen.getByRole('dialog', { name: '대화 설정' })).getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+
+    // Reset: cancel and confirm restore focus immediately.
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: '초기화' }));
+    await user.click(within(screen.getByRole('dialog', { name: '대화 초기화' })).getByRole('button', { name: '초기화' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+
+    // Inactive pane: closing skips focus restore and does not replay it when becoming active later.
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: '초기화' }));
+    const focusSpy = vi.spyOn(trigger, 'focus');
+    view.rerender(ui(false));
+    await user.click(within(screen.getByRole('dialog', { name: '대화 초기화' })).getByRole('button', { name: '취소' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(trigger);
+    view.rerender(ui(true));
+    expect(focusSpy).not.toHaveBeenCalled();
+
+    // Delete confirm navigates away and skips restoring focus to the deleted chat's menu trigger.
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+    focusSpy.mockClear();
+    await user.click(within(screen.getByRole('dialog', { name: '대화 삭제' })).getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.pathname).toBe('/design');
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(trigger);
+  } finally {
+    window.requestAnimationFrame = origRaf;
+    window.cancelAnimationFrame = origCancelRaf;
+  }
 });

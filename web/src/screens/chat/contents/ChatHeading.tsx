@@ -159,16 +159,22 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
 
   const actionSeq = useRef(0), compactPending = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusRef = useRef(false);
   const latestRef = useRef({ chat, project, listProject: address.project });
   useEffect(() => {
     latestRef.current = { chat, project, listProject: address.project };
   }, [chat, project, address.project]);
+  useEffect(() => {
+    if (pending || !restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    if (active) triggerRef.current?.focus({ preventScroll: true });
+  }, [pending, active]);
 
   const usageOpen = usageFold.scope === scope && usageFold.open;
   const toggleUsage = () => setUsageFold({ scope, open: !usageOpen });
   const closeDialog = () => {
+    restoreFocusRef.current = true;
     setPending(null);
-    triggerRef.current?.focus({ preventScroll: true });
   };
 
   async function runCompact(targetChat: ContentsChat, targetProject: string) {
@@ -208,6 +214,7 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
       void runCompact(latest.chat, latest.project);
       return;
     }
+    restoreFocusRef.current = false;
     setNotice(null);
     setPending({ id: ++actionSeq.current, kind: action, chat: latest.chat, source: latest.project });
   }
@@ -215,6 +222,7 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
   function handleDeleted(chatId: number, source: string) {
     const latest = latestRef.current;
     if (latest.chat?.id === chatId && latest.project === source) {
+      restoreFocusRef.current = false;
       navigate(href({ kind: 'new', project: source }, latest.listProject));
     }
   }
