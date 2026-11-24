@@ -38,6 +38,12 @@ it('defers finished heads until expansion, reuses the rev, refreshes only change
   const block = closed.closest('li')!;
   await within(block).findByText('T-1 · Lazy child');
   expect(within(block).getByText('막힘')).toBeTruthy();
+  const beforeTables = server.reads('/api/goal-tasks/').length;
+  act(() => store.tables({ project: 'A', tables: ['events', 'quotas'] }));
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(beforeTables);
+  act(() => store.tables({ project: 'A', tables: ['task_edges'] }));
+  await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(beforeTables + 1));
+  expect(server.reads('/api/goal-tasks/').at(-1)).toBe('/api/goal-tasks/closed?project=A');
   await user.click(within(block).getByRole('link', { name: 'T-1 · Lazy child' }));
   await screen.findByText('Detail closed/child from=done');
 }, 15_000);

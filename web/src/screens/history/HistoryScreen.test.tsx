@@ -292,4 +292,6 @@ it('does not abort an in-flight history read on SSE bursts and runs one follow-u
   await act(async () => secondRead.resolve(Response.json({ ...server.data, groups: [group({ ...first, goal_title: 'Follow-up History' })], total: 1 })));
   expect(await screen.findByText('Follow-up History')).toBeTruthy();
   expect(server.reads()).toHaveLength(2);
+  act(() => { store.tables({ project: 'A', tables: ['runs', 'events', 'usage'] }); });
+  expect(server.reads()).toHaveLength(2);
 });

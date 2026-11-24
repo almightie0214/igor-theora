@@ -1,8 +1,11 @@
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import { Profiler } from 'react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
-import { useNavigate } from '../../app/navigation';
+import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { applyLanguage } from '../../app/language';
+import { ExecutionProvider } from '../detail/ExecutionControls';
+import { WorkspaceScreen } from './WorkspaceScreen';
 import { useChatDetail } from './details';
 import { useWorkspaceList, useWorkspaceSummary } from './summary';
 import { readFixture } from './test-harness';
@@ -178,4 +181,53 @@ it('re-reads /api/design and /api/design/<id> on approval note events, ignores u
   });
   expect(hook.result.current.first.attentionCount).toBe(1);
   expect(hook.result.current.detail.data?.chat.asks).toBe(1);
+});
+
+it('keeps WorkspaceScreen, ProgressPane, TaskList and GoalActions at zero commits on unrelated rows and resolves empty source= to currentProject', async () => {
+  history.replaceState({}, '', '/goal/g1?project=A');
+  const f = readFixture(async path => {
+    if (path === '/api/design') return Response.json({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
+    if (path.startsWith('/api/goal/g1')) {
+      return Response.json({ id: 'g1', title: 'Goal 1', status: 'running', spec: '', design: '', tasks: [{ id: 't1', goal: 'g1', title: 'Task 1', status: 'ready', human_questions: [], pending_inputs: [] }] });
+    }
+    return Response.json({});
+  });
+  f.seed('A', {
+    goals: [{ id: 'g1', title: 'Goal 1', status: 'running', done: 0, total: 1 }],
+    tasks: [{ id: 't1', goal: 'g1', title: 'Task 1', status: 'ready', human_questions: [], pending_inputs: [] }],
+    execution: { available: true, generation: 1 },
+  });
+  f.seed('B', {
+    goals: [{ id: 'gb', title: 'Goal B', status: 'running', done: 0, total: 1 }],
+    inbox: [{ kind: 'failure_choice', key: 'n1', title: 'Startup Notice', text: 'From B' }],
+  });
+  let commits = 0;
+  const flush = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
+  render(<f.SummaryWrapper><CurrentProjectContext value="B"><ExecutionProvider>
+    <Profiler id="workspace-screen" onRender={() => { commits++; }}><WorkspaceScreen /></Profiler>
+  </ExecutionProvider></CurrentProjectContext></f.SummaryWrapper>);
+  await screen.findByRole('heading', { name: 'Goal 1' });
+  await flush();
+  commits = 0;
+
+  // Project B rows (goals/tasks/inbox/design_choices) and unrelated A snapshot slices must not re-render WorkspaceScreen or its panes.
+  act(() => {
+    f.store.rows({ source: 'B', goals: [{ id: 'gb', title: 'Goal B updated', status: 'running', done: 1, total: 1 }],
+      tasks: [{ id: 'tb', goal: 'gb', title: 'Task B', status: 'running' }],
+      inbox: [{ kind: 'failure_choice', key: 'n1', title: 'Startup Notice', text: 'From B' },
+        { kind: 'failure_choice', key: 'n2', title: 'Other B', text: 'From B' }],
+      design_choices: [9] });
+    f.store.rows({ source: 'A', counts: { running: 5, blocked: 0, pending: 0, done: 0 }, design_unread: { '1': 3 },
+      engine: { state: 'running', revision: 'r2' }, judge: { status: 'ok' } });
+  });
+  await flush();
+  expect(commits).toBe(0);
+
+  // Explicit empty source= resolves to currentProject ('B') even while filtered to project=A.
+  act(() => {
+    history.pushState({}, '', '/?notice=n1&project=A&source=');
+    window.dispatchEvent(new Event('theora:navigate'));
+  });
+  expect(await screen.findByRole('heading', { name: 'Startup Notice' })).toBeTruthy();
+  history.replaceState({}, '', '/');
 });

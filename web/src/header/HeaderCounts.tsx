@@ -7,9 +7,10 @@ import { useHeaderProjects } from './HeaderServices';
 export function HeaderCounts() {
   const address = useAddress(), { projects } = useHeaderProjects();
   const counts = useDataSelector(state => {
+    if (address.list !== 'tasks' || address.search) return undefined;
     const selected = projects.filter(project => !project.error && (!address.project || project.id === address.project));
     const values = selected.map(project => state.sources[project.id]?.counts as Record<string, number> | undefined);
-    if (!values.length || values.some(value => !value) || address.search) return undefined;
+    if (!values.length || values.some(value => !value)) return undefined;
     return values.reduce<{ running: number; blocked: number; pending: number; done: number }>((total, value) => ({
       running: total.running + (value?.running ?? 0), blocked: total.blocked + (value?.blocked ?? 0),
       pending: total.pending + (value?.pending ?? 0) + (value?.ready ?? 0), done: total.done + (value?.done ?? 0),

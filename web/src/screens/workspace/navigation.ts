@@ -25,10 +25,13 @@ function linkedChatTarget(id: string, project: string, items: readonly Workspace
   const chat = chats.find(chat => chat.project === project && String(chat.id) === id);
   return chat?.goal ? { kind: 'goal', project, goal: chat.goal } : { kind: 'chat', project, chat: Number(id) };
 }
+/** An empty list filter means all projects; an empty explicit source means the startup project. */
+export function targetProject(address: Address, currentProject: string): string {
+  return address.query.has('source') ? address.source || currentProject : address.project || currentProject;
+}
 /** Resolve only explicit addresses. Root defaults and list intent are not URL targets. */
 export function routedTarget(address: Address, items: readonly WorkspaceItem[], currentProject: string, chats: readonly ChatSummary[] = []): Target | undefined {
-  // An empty list filter means all projects; an empty explicit source means the startup project.
-  const project = address.query.has('source') ? address.source || currentProject : address.project || currentProject;
+  const project = targetProject(address, currentProject);
   const task = resolveTaskRef(address, currentProject);
   if (task) return { kind: 'goal', project: task.project, goal: task.goal };
   const goal = /^\/goal\/([^/]+)$/.exec(address.path ?? '')?.[1];

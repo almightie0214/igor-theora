@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useApi, useConsoleData, useDataSelector } from '../../../data';
 import { Callout } from '../../../parts/surfaces';
@@ -22,14 +22,13 @@ function PhotoBoundary({ scope, children }: { scope: PhotoScope; children: React
 }
 
 function useStoreProjects(override?: readonly ForwardProject[]): readonly ForwardProject[] {
-  const sources = useDataSelector(state => state.sources);
-  return useMemo(() => {
+  return useDataSelector(useCallback(state => {
     if (override) return override;
-    return Object.entries(sources).map(([id, snapshot]) => ({
+    return Object.entries(state.sources).map(([id, snapshot]) => ({
       id,
       name: typeof snapshot.project?.name === 'string' && snapshot.project.name ? snapshot.project.name : id,
     }));
-  }, [override, sources]);
+  }, [override]));
 }
 
 function queueTurnKey(scopeKey: string, turnId: number): string {

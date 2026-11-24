@@ -4,21 +4,28 @@ import { useRead } from './useRead';
 import { unread } from './types';
 import type { FinishedHeads, HistoryPage, SourceInfo, SourceReads } from './types';
 
-const historyTables = ['tasks', 'goals'];
+const historyTables = ['tasks', 'goals', 'projects'];
 
 /** Bounded finished reads for the visible list only: one head read and one history
  * page per source. Completion activity is never supplemented by detail reads. */
 export function useWorkspaceFinished(projects: readonly SourceInfo[]): Readonly<Record<string, SourceReads>> {
-  const snapshot = useDataSelector(state => ({
-    visible: state.visible,
-    entries: projects.map(({ id, error }) => {
-      const finished = state.sources[id]?.finished;
-      return {
-        id, error, goals: finished?.goals, rev: finished?.rev ?? '',
-        historyRevision: !error && (finished?.goals ?? 0) > 0 ? panelRevision(state, id, historyTables) : '',
-      };
-    }),
-  }));
+  const snapshot = useDataSelector(state => {
+    const projectsRevision = Object.entries(state.signals)
+      .filter(([, signal]) => (signal.tables.projects ?? 0) > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([id, signal]) => [id, signal.tables.projects]);
+    return {
+      visible: state.visible,
+      entries: projects.map(({ id, error }) => {
+        const finished = state.sources[id]?.finished;
+        return {
+          id, error, goals: finished?.goals, rev: finished?.rev ?? '',
+          historyRevision: !error && (finished?.goals ?? 0) > 0
+            ? JSON.stringify([panelRevision(state, id, historyTables), projectsRevision]) : '',
+        };
+      }),
+    };
+  });
   const wanted = snapshot.entries.filter(entry => !entry.error && (entry.goals ?? 0) > 0);
   const heads = useRead<FinishedHeads>(wanted.map(({ id, rev }) => ({
     key: id, project: id, path: '/api/project-board?finished=1', revision: rev,

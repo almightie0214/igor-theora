@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Menu as AriaMenu, MenuItem, MenuTrigger, RouterProvider, Separator, Text,
 } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
 import { useAddress, useNavigate } from '../../../app/navigation';
-import { useApi, useSource } from '../../../data';
+import { useApi, useDataSelector } from '../../../data';
 import { Icon, IconButton, SmallLabelButton } from '../../../parts/controls';
 import { Callout, SurfacePopover } from '../../../parts/surfaces';
 import { useMedia } from '../../../shell/environment';
@@ -257,7 +257,7 @@ function HeadingMeta({ chat, goals, project, listProject, phone, narrow, usageOp
 export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText }: ChatHeadingProps) {
   const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
   const ctrl = useChatHeadingController({ chat, project, active });
-  const prefix = useSource(project)?.project?.prefix;
+  const prefix = useDataSelector(useCallback(state => state.sources[project]?.project?.prefix, [project]));
   const title = chatDisplayTitle(chat, typeof prefix === 'string' && prefix ? prefix : 'G');
   const hasChat = Boolean(chat && chat.id > 0);
   const goals = registeredDraftGoals(drafts);

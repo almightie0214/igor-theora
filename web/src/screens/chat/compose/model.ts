@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { useSource } from '../../../data';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDataSelector } from '../../../data';
 import { useChatModelState } from '../../chat-models';
 import type { ChatContext, ModelChoice, ModelProvider, ModelSettings } from '../../chat-models';
 import type { QueueChat } from '../../chat-files';
@@ -7,6 +7,8 @@ import { useRead } from '../../workspace/useRead';
 import type { ChatSession } from '../session';
 import type { SendEnvironment } from './actions';
 import type { ComposeOwner } from './owner';
+
+const emptyProviders: readonly ModelProvider[] = [];
 
 function useSettingsSnapshot(identity: string, data: ModelSettings | undefined, fresh: boolean) {
   const valid = fresh && data?.roles && data?.models ? data : null;
@@ -16,7 +18,11 @@ function useSettingsSnapshot(identity: string, data: ModelSettings | undefined, 
 }
 export function useComposeModel(session: ChatSession, editing: boolean, owner: ComposeOwner, key: string) {
   const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
-  const source = useSource(target.project), identity = JSON.stringify([chat ?? 0, target.project]);
+  const identity = JSON.stringify([chat ?? 0, target.project]);
+  const providers = useDataSelector(useCallback(
+    state => (state.sources[target.project]?.providers ?? emptyProviders) as readonly ModelProvider[],
+    [target.project],
+  ));
   const [readScope, setReadScope] = useState(identity);
   const [visit, setVisit] = useState(0);
   const settingsKey = `settings:${identity}`, active = session.active && readScope === identity;
@@ -40,7 +46,6 @@ export function useComposeModel(session: ChatSession, editing: boolean, owner: C
     void waitForWrites().then(() => { if (current) setReadScope(identity); });
     return () => { current = false; };
   }, [identity, waitForWrites]);
-  const providers = (source?.providers ?? []) as readonly ModelProvider[];
   const trackedModel = { ...model,
     selectModel: (choice: Pick<ModelChoice, 'provider' | 'model'>) => { model.selectModel(choice); owner.trackModel(key, model.waitForWrites()); },
     selectEffort: (index: number) => { model.selectEffort(index); owner.trackModel(key, model.waitForWrites()); },

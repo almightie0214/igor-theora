@@ -11,6 +11,7 @@ import { ended, groupKey, headKey, matchesGoal, statusCounts } from './model';
 import { useEndedTasks, useHeads } from './reads';
 
 const emptyRevisions: Readonly<Record<string, string>> = {};
+const closedGoalTables = ['tasks', 'goals', 'task_edges', 'runs', 'run_control', 'human_questions', 'task_inputs'] as const;
 type GoalSource = Project & { readonly finished: SourceSnapshot['finished'] };
 
 function createGoalSourcesReader() {
@@ -43,7 +44,7 @@ function createClosedRevisionsReader() {
     const next: Record<string, string> = {};
     let same = prevKey === key;
     for (const id of ids) {
-      const rev = panelRevision(state, id, ['tasks', 'goals']);
+      const rev = panelRevision(state, id, closedGoalTables);
       next[id] = rev;
       if (same && prevValue[id] !== rev) same = false;
     }

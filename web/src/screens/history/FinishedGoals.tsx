@@ -11,7 +11,7 @@ import { taskStatus } from '../../parts/controls/Status';
 import { goalHref, goalNumber } from './types';
 import type { Project, Task } from './types';
 
-const taskTables = ['tasks', 'goals'];
+const taskTables = ['tasks', 'goals', 'task_edges', 'runs', 'run_control', 'human_questions', 'task_inputs'];
 function useGoalTasks(project: string, goal: Row, open: boolean) {
   const api = useApi(), visible = useDataSelector(state => state.visible);
   const revision = usePanelRevision(project, taskTables);

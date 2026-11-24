@@ -116,13 +116,20 @@ it('coalesces rows/base and relevant tables, queues one follow-up, and uses serv
   expect(text('rows')).toBe('A/Live nonmatching text');
   await act(async () => requests.calls[1].reply(result('needle', [task({ project: 'B' })])));
   expect(text('rows')).toBe('B/First');
-  act(() => { signal(store, 'events'); signal(store, 'runs'); signal(store, 'usage'); });
+  act(() => { signal(store, 'events'); signal(store, 'usage'); signal(store, 'quotas'); });
   await settle(); expect(requests.calls).toHaveLength(2);
   act(() => { signal(store); signal(store, 'goals'); signal(store, 'task_edges'); });
   await settle(); expect(requests.calls).toHaveLength(3);
   await act(async () => requests.calls[2].reply(result()));
   await settle(); expect(requests.calls).toHaveLength(3);
-  act(() => store.base(base())); await settle(); expect(requests.calls).toHaveLength(4);
+  for (const table of ['runs', 'run_control', 'human_questions', 'task_inputs']) {
+    const before = requests.calls.length;
+    act(() => signal(store, table)); await settle();
+    expect(requests.calls).toHaveLength(before + 1);
+    await act(async () => requests.calls[before].reply(result()));
+  }
+  const beforeBase = requests.calls.length;
+  act(() => store.base(base())); await settle(); expect(requests.calls).toHaveLength(beforeBase + 1);
 });
 
 it('isolates the selected source but observes project registry changes from any source', async () => {

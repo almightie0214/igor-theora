@@ -24,7 +24,7 @@ export type DetailResult<T> = {
   data?: T; loading: boolean; refreshing: boolean; stale: boolean; confirmed?: boolean; error?: Error; updatedAt?: number;
 };
 const taskTables = ['tasks', 'goals', 'runs', 'usage', 'task_edges', 'human_questions', 'task_inputs', 'design_chats', 'design_turns', 'run_control'];
-const goalTables = ['goals', 'tasks', 'task_edges'];
+const goalTables = ['goals', 'tasks', 'task_edges', 'runs', 'run_control', 'human_questions', 'task_inputs'];
 const taskSummaryFields = ['project', 'execution_control'];
 const taskDetailFields = [...taskSummaryFields, 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'pending_inputs'];
 type Projection<T> = (detail: T, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined) => T;
@@ -154,12 +154,22 @@ function taskDetailProjection(detail: TaskDetail, before: SourceSnapshot | undef
 function goalProjection(detail: GoalDetail, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined): GoalDetail {
   const row = source?.goals?.find(row => row.id === detail.id);
   const baseline = before?.goals?.find(row => row.id === detail.id);
+  const headChanged = Boolean(row && row !== baseline);
+  const execChanged = source?.execution !== before?.execution;
+  let tasksChanged = false;
+  const tasks = detail.tasks.map(task => {
+    const next = projectTaskRow(task, before, source, taskSummaryFields);
+    if (next === task) return task;
+    tasksChanged = true;
+    return next.project === detail.project ? next : { ...next, project: detail.project };
+  });
+  if (!headChanged && !execChanged && !tasksChanged) return detail;
   // Goal lists own live headers, never the full definition or Task membership.
-  return { ...(row && row !== baseline ? row as Row & Goal : detail), project: detail.project,
+  return { ...(headChanged ? row as Row & Goal : detail), project: detail.project,
     spec: detail.spec, design: detail.design,
-    execution: source?.execution !== before?.execution ? source?.execution : detail.execution,
+    execution: execChanged ? source?.execution : detail.execution,
     // Goal Task rows are summaries: their input metadata follows SSE directly.
-    tasks: detail.tasks.map(task => projectTaskRow({ ...task, project: detail.project }, before, source, taskSummaryFields)),
+    tasks: tasks.map(task => (task.project === detail.project ? task : { ...task, project: detail.project })),
   };
 }
 

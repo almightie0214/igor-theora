@@ -8,7 +8,7 @@ export type BoardSearchState = {
   readonly error: ApiError | null; readonly at: string;
 };
 const emptySearch: BoardSearchState = { result: null, loading: false, error: null, at: '' };
-const tables = ['tasks', 'goals', 'task_edges'] as const;
+const tables = ['tasks', 'goals', 'task_edges', 'runs', 'run_control', 'human_questions', 'task_inputs'] as const;
 
 /** A stopped consumer retains unfinished demand, but never retains publication rights. */
 export class BoardSearch {

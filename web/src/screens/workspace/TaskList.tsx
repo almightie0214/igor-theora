@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { t } from '../../app/language';
 import { useAddress } from '../../app/navigation';
 import { taskDetailHref } from '../detail/navigation';
-import { useDataSelector, useSource, useTaskLog } from '../../data';
+import { useDataSelector, useTaskLog } from '../../data';
 import type { LogEvent } from '../../data';
 import { SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
@@ -64,9 +64,13 @@ function ExpandedTask({ task, now, active, expanded }: { task: TaskRow; now: num
 }
 export function TaskList({ owner, tasks, project, goal, active }: { owner: string; tasks: readonly TaskRow[]; project: string; goal: string; active: boolean }) {
   const [expanded, setExpanded] = useState<{ owner: string; id: string }>({ owner, id: '' });
-  const source = useSource(project), now = useVisibleNow(active), address = useAddress();
+  const executionControl = useDataSelector(useCallback(
+    state => state.sources[project]?.execution as ExecutionControl | undefined,
+    [project],
+  ));
+  const now = useVisibleNow(active), address = useAddress();
   const current = expanded.owner === owner ? expanded.id : '';
-  const ordered: TaskRow[] = dependencyOrder(tasks).map(task => ({ ...task, project, goal, execution_control: source?.execution as ExecutionControl | undefined }));
+  const ordered: TaskRow[] = dependencyOrder(tasks).map(task => ({ ...task, project, goal, execution_control: executionControl }));
   return <ul className="workspace-tasks" aria-label="Task">
     {!tasks.length && <li>{t('Task가 없습니다.')}</li>}
     {ordered.map(task => <li key={task.id}>

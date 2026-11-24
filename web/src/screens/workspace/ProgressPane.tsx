@@ -1,5 +1,6 @@
+import { useCallback } from 'react';
 import { t } from '../../app/language';
-import { useSource } from '../../data';
+import { useDataSelector } from '../../data';
 import type { Row } from '../../data';
 import { Icon } from '../../parts/controls';
 import type { GoalDetail, TaskRow } from '../detail/useTaskDetail';
@@ -38,8 +39,12 @@ function GoalHead({ view, target, tasks, goal, loading }: { view: WorkspaceItem;
 export function ProgressPane({ target, item, detail, goalTasks, onChat, active }: {
   target: GoalTarget; item?: WorkspaceItem; detail?: DesignDetail; goalTasks: GoalTasks; onChat: () => void; active: boolean;
 }) {
-  const source = useSource(target.project), { read, tasks } = goalTasks;
-  const head = source?.goals?.find(goal => goal.id === target.goal) ?? read.data ?? item?.goal;
+  const { read, tasks } = goalTasks;
+  const liveHead = useDataSelector(useCallback(
+    state => state.sources[target.project]?.goals?.find(goal => goal.id === target.goal),
+    [target.project, target.goal],
+  ));
+  const head = liveHead ?? read.data ?? item?.goal;
   const view = goalView(target, head, item);
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>
     <GoalHead view={view} target={target} goal={read.data} tasks={tasks} loading={read.loading} />

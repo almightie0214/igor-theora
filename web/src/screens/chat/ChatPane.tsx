@@ -1,6 +1,7 @@
+import { useCallback } from 'react';
 import { t } from '../../app/language';
-import { useDataSelector, useSource } from '../../data';
-import type { Row, SourceSnapshot } from '../../data';
+import { useDataSelector } from '../../data';
+import type { Row } from '../../data';
 import { Callout } from '../../parts/surfaces';
 import type { Target } from '../workspace/navigation';
 import type { ChatSummary, InboxItem } from '../workspace/types';
@@ -19,16 +20,20 @@ import './chat.css';
 export type ChatPaneProps = {
   target?: Target; chat?: ChatSummary; attention: boolean; detail: ChatRead; active: boolean; goalTasks?: GoalTasks;
 };
-function newsFor(source: SourceSnapshot | undefined, project: string, goal: string | undefined, tasks: readonly Row[]) {
-  return [...taskNews(tasks, project, goal), ...failureNews(source?.inbox as readonly InboxItem[] ?? [], project, goal)];
+function newsFor(inbox: readonly InboxItem[] | undefined, project: string, goal: string | undefined, tasks: readonly Row[]) {
+  return [...taskNews(tasks, project, goal), ...failureNews(inbox ?? [], project, goal)];
 }
 function usePaneModel({ target, chat, detail, active, goalTasks }: ChatPaneProps) {
   const project = target?.project ?? '';
-  const visible = useDataSelector(state => state.visible), source = useSource(project);
+  const visible = useDataSelector(state => state.visible);
+  const inbox = useDataSelector(useCallback(
+    state => state.sources[project]?.inbox as readonly InboxItem[] | undefined,
+    [project],
+  ));
   const shown = active && visible, current = detail.data?.chat ?? chat;
   const session = useSession(target, detail, shown, current?.id);
   const goal = target?.kind === 'goal' ? target.goal : current?.goal;
-  const news = newsFor(source, project, goal, goalTasks?.tasks ?? []);
+  const news = newsFor(inbox, project, goal, goalTasks?.tasks ?? []);
   return { shown, current, session, items: timeline(detail.data?.turns ?? [], news), live: runningTurn(detail.data) };
 }
 function ReadNotice({ detail }: { detail: ChatRead }) {

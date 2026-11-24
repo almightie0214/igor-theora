@@ -147,10 +147,16 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read indep
   await reply(requests, 4, { tasks: [task('b', { title: 'B fresh child', status: 'blocked', blocked_reason: 'closed: user' })] });
   if (state === 'pending') await reply(requests, 1, { tasks: [task('a', { title: 'A delayed child', status: 'done' })] });
   expect(requests.calls).toHaveLength(5);
+  act(() => store.tables({ project: 'A', tables: ['events', 'quotas'] }));
+  expect(requests.calls).toHaveLength(5);
+  act(() => store.tables({ project: 'A', tables: ['task_inputs'] }));
+  await waitFor(() => expect(requests.calls).toHaveLength(6));
+  expect(requests.calls[5].path).toBe('/api/goal-tasks/closed?project=A');
+  await reply(requests, 5, { tasks: [task('b', { title: 'B fresh child', status: 'blocked', blocked_reason: 'closed: user' })] });
   if (state === 'failed') {
     expect(screen.getByText(/A read failed/)).toBeTruthy();
-    await toggleGoal('AL-9'); await toggleGoal('AL-9'); await waitFor(() => expect(requests.calls).toHaveLength(6));
-    expect(requests.calls[5].path).toBe('/api/goal-tasks/done?project=A');
+    await toggleGoal('AL-9'); await toggleGoal('AL-9'); await waitFor(() => expect(requests.calls).toHaveLength(7));
+    expect(requests.calls[6].path).toBe('/api/goal-tasks/done?project=A');
   } else expect(screen.getByRole('link', { name: state === 'pending' ? 'A delayed child' : 'A cached child' })).toBeTruthy();
 });
 it('counts finished statuses from summaries, loads only eligible heads for a filter, and keeps ended band boundaries during sort', async () => {

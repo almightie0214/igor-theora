@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
-import { useApi, useSource } from '../../data';
+import { useApi, useDataSelector } from '../../data';
 import { Button, IconButton, MultilineInput } from '../../parts/controls';
 import { Callout, Menu, ModalDialog, SourceBox } from '../../parts/surfaces';
 import { useExecution } from '../detail/ExecutionControls';
@@ -38,8 +38,11 @@ function menuItems(goal: string, next: Action, status: string | undefined, tasks
 }
 type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; status?: string; tasks: readonly TaskRow[] };
 function useGoalActions({ target, status, tasks }: GoalActionProps) {
-  const api = useApi(), execution = useExecution(), source = useSource(target.project);
-  const control = source?.execution as ExecutionControl | undefined;
+  const api = useApi(), execution = useExecution();
+  const control = useDataSelector(useCallback(
+    state => state.sources[target.project]?.execution as ExecutionControl | undefined,
+    [target.project],
+  ));
   const ref: ExecutionTarget = { project: target.project, goal: target.goal, execution_scope: 'goal', execution_control: control };
   const view = execution.decorate(ref);
   const owner = JSON.stringify([target.project, target.goal]);

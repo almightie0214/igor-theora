@@ -6,7 +6,7 @@ import { reconcile } from '../../data/merge';
 import { useWorkspaceFinished } from './finished';
 import { workspaceModel } from './model';
 import { useRead } from './useRead';
-import { unread } from './types';
+import { readConfirmed, unread } from './types';
 import type { DesignList, ReadState, SourceInfo, WorkspaceInput, WorkspaceModel } from './types';
 
 const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'events', 'goals', 'tasks', 'projects'];
@@ -25,6 +25,17 @@ function sourceSliceChanged(prev: SourceSnapshot | undefined, next: SourceSnapsh
   if (!prev || !next) return true;
   return prev.goals !== next.goals || prev.tasks !== next.tasks || prev.graph_tasks !== next.graph_tasks
     || prev.inbox !== next.inbox || prev.design_choices !== next.design_choices;
+}
+function projectChatsView(chats: ReadState<DesignList>, project: string) {
+  return {
+    confirmed: readConfirmed(chats),
+    settled: Boolean(chats.data) || chats.phase === 'error',
+    error: chats.error,
+    partial: chats.data?.partial,
+    registry_error: chats.data?.registry_error,
+    source: chats.data?.projects?.find(entry => entry.id === project),
+    chats: chats.data?.chats?.filter(chat => chat.project === project) ?? [],
+  };
 }
 
 class WorkspaceSummaryStore {
@@ -81,14 +92,17 @@ class WorkspaceSummaryStore {
     let cached: WorkspaceInput | undefined;
     let lastProjects: readonly SourceInfo[] = [];
     let lastSource: SourceSnapshot | undefined;
+    let lastChatsView: ReturnType<typeof projectChatsView> | undefined;
     return () => {
       const input = this.getInput();
       const filtered = input.projects.filter(item => item.id === project);
       const source = input.sources[project];
-      if (!cached || cached.visible !== input.visible || cached.chats !== input.chats
+      const chatsView = reconcile(lastChatsView, projectChatsView(input.chats, project));
+      if (!cached || cached.visible !== input.visible || lastChatsView !== chatsView
         || !sameProjects(lastProjects, filtered) || sourceSliceChanged(lastSource, source)) {
         lastProjects = filtered;
         lastSource = source;
+        lastChatsView = chatsView;
         cached = { projects: filtered, sources: source ? { [project]: source } : {}, visible: input.visible, chats: input.chats, finished: {} };
       }
       return cached;

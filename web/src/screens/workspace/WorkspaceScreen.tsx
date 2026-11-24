@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useCallback, useContext, useMemo, useState } from 'react';
 import type { Address } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
@@ -17,7 +17,7 @@ import { ProgressPane } from './ProgressPane';
 import { ResponsivePanes } from './ResponsivePanes';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { useChatDetail } from './details';
-import { href, useSelection } from './navigation';
+import { href, targetProject, useSelection } from './navigation';
 import type { Pane, Target } from './navigation';
 import { useWorkspaceList, useWorkspaceSummarySelector } from './summary';
 import { targetKey } from './types';
@@ -25,26 +25,31 @@ import type { ChatSummary, WorkspaceItem } from './types';
 import './workspace.css';
 
 const emptyItems: readonly WorkspaceItem[] = [];
+const emptyProjects: readonly string[] = [];
 
 export function WorkspaceScreen({ address: supplied }: { address?: Address }) {
   const browser = useAddress(), address = supplied ?? browser;
   return <main className="workspace-screen" aria-label={t('Goal 작업 공간')}><WorkspaceContent address={address} /></main>;
 }
-function foreignProjectScope(address: Address): string | undefined {
-  if (!address.project) return undefined;
-  if (address.source && address.source !== address.project) return address.source;
-  if (address.chatId || address.goal || address.path?.startsWith('/goal/')) return '';
-  return undefined;
+function foreignTargetProjects(address: Address, currentProject: string, entries: readonly AreaEntry[]): readonly string[] {
+  if (!address.project) return emptyProjects;
+  const ids = new Set<string>();
+  const target = targetProject(address, currentProject);
+  if (target && target !== address.project) ids.add(target);
+  for (const entry of entries) {
+    if (entry.target.project && entry.target.project !== address.project) ids.add(entry.target.project);
+  }
+  return ids.size ? [...ids].sort() : emptyProjects;
 }
-function useWorkspace(address: Address) {
+function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
   const currentProject = useContext(CurrentProjectContext);
   const model = useWorkspaceList(address.project);
-  const foreignProject = foreignProjectScope(address);
-  const extraItems = useWorkspaceSummarySelector(summary => {
-    if (foreignProject === undefined) return emptyItems;
-    return summary.items.filter(item => item.target.project !== address.project
-      && (!foreignProject || item.target.project === foreignProject));
-  });
+  const foreignProjects = useMemo(() => foreignTargetProjects(address, currentProject, entries), [address, currentProject, entries]);
+  const selectExtra = useCallback((summary: { items: readonly WorkspaceItem[] }) => {
+    if (!foreignProjects.length) return emptyItems;
+    return summary.items.filter(item => foreignProjects.includes(item.target.project));
+  }, [foreignProjects]);
+  const extraItems = useWorkspaceSummarySelector(selectExtra);
   // The list filter never limits the identity of an explicitly addressed target.
   const identities = extraItems.length
     ? [...model.items, ...extraItems.filter(item => !model.items.some(own => own.key === item.key))]
@@ -68,9 +73,9 @@ function Notices({ item }: { item?: WorkspaceItem }) {
 }
 type AreaEntry = { key: string; target: Target; address: Address };
 function WorkspaceContent({ address }: { address: Address }) {
-  const { currentProject, model, selection, identities, resolvingChat, chats } = useWorkspace(address);
-  const target = resolvingChat ? undefined : selection.target, key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
   const [entries, setEntries] = useState<AreaEntry[]>([]);
+  const { currentProject, model, selection, identities, resolvingChat, chats } = useWorkspace(address, entries);
+  const target = resolvingChat ? undefined : selection.target, key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
   const current = entries.find(entry => entry.key === key);
   if (target && current?.address.url.href !== address.url.href) {
     setEntries([...entries.filter(entry => entry.key !== key), { key, target, address }]);

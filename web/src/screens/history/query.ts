@@ -6,7 +6,7 @@ import type { ConsoleState } from '../../data/store';
 import { defaultOrder } from './types';
 import type { DonePage, Order } from './types';
 
-const tables = ['tasks', 'goals', 'runs'];
+const tables = ['tasks', 'goals'];
 function revision(state: ConsoleState, project: string) {
   return JSON.stringify(Object.entries(state.signals).sort(([a], [b]) => a.localeCompare(b)).map(([id, signal]) =>
     [id, signal.tables.projects, ...(!project || project === id ? [signal.base, ...tables.map(table => signal.tables[table])] : [])]));

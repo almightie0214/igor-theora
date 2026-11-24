@@ -49,9 +49,16 @@ it('reads bounded heads/history independently, preserves successful heads on par
   expect(hook.result.current.A.history).toMatchObject({ phase: 'error', fresh: false, error: 'read failed',
     data: { groups: [{ project: 'A', goal: 'closed', activity_at: '2026-11-17T00:00:00Z' }] } });
   expect(hook.result.current.A.heads.fresh).toBe(true);
+  act(() => f.store.tables({ project: 'A', tables: ['runs', 'events'] }));
+  expect(f.requests.calls).toHaveLength(3);
+  act(() => f.store.tables({ project: 'B', tables: ['projects'] }));
+  expect(f.requests.calls).toHaveLength(4);
+  expect(f.requests.calls[3].path).toContain('/api/project-done?');
+  await act(async () => f.requests.calls[3].reply({ groups: [{ project: 'A', goal: 'closed', activity_at: '2026-11-17T00:00:00Z' }], page: 1, total: 1, projects: [{ id: 'A' }] }));
+  expect(hook.result.current.A.history).toMatchObject({ phase: 'ready', fresh: true });
   act(() => f.store.rows({ source: 'A', finished: { rev: 'two', goals: 3 } }));
-  expect(f.requests.calls).toHaveLength(5);
-  hook.unmount(); expect(f.requests.calls[3].init.signal?.aborted).toBe(true); expect(f.requests.calls[4].init.signal?.aborted).toBe(true);
+  expect(f.requests.calls).toHaveLength(6);
+  hook.unmount(); expect(f.requests.calls[4].init.signal?.aborted).toBe(true); expect(f.requests.calls[5].init.signal?.aborted).toBe(true);
 });
 
 it('cancels project switch and hiding, rejects late replies, and distinguishes initial, empty, refresh and failure', async () => {

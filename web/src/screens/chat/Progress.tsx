@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { t } from '../../app/language';
-import { useDataSelector, useSource, useTaskLog } from '../../data';
+import { useDataSelector, useTaskLog } from '../../data';
 import type { LogEvent } from '../../data';
 import { Icon, SmallLabelButton } from '../../parts/controls';
 import { pendingTurn } from './types';
@@ -45,8 +45,12 @@ function progressText(turn: Turn, now: number, stopped: boolean) {
 }
 function useProgress(turn: Turn, project: string, active: boolean, open: boolean) {
   const clock = useContext(ProgressClockContext), [now, setNow] = useState(clock.now);
-  const visible = useDataSelector(state => state.visible), source = useSource(project);
-  const pending = pendingTurn(turn), stopped = !turn.run_id && source?.engine?.state === 'stopped';
+  const visible = useDataSelector(state => state.visible);
+  const pending = pendingTurn(turn);
+  const stopped = useDataSelector(useCallback(
+    state => !turn.run_id && state.sources[project]?.engine?.state === 'stopped',
+    [project, turn.run_id],
+  ));
   const run = validRun(turn.run_id) ? turn.run_id : undefined;
   const log = useTaskLog({ project, goal: 'theora-designer', task: 'designer', run }, active && visible && run !== undefined && (open || pending));
   useEffect(() => {
