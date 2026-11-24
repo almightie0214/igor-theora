@@ -180,3 +180,25 @@ it('retains the last success and observation time on failure, distinguishes part
   expect(text('result')).toBe(''); expect(text('error')).toBe('');
   expect(store.api.errors.getSnapshot().area).toBeNull();
 });
+
+it('coalesces in-flight refresh clicks into one follow-up without aborting the running search', async () => {
+  const { requests, store } = fixture();
+  render(<ConsoleDataProvider store={store}><Probe /></ConsoleDataProvider>); await settle();
+  expect(requests.calls).toHaveLength(1);
+  expect(requests.calls[0].init.signal?.aborted).toBe(false);
+  act(() => {
+    screen.getByRole('button', { name: 'refresh' }).click();
+    screen.getByRole('button', { name: 'refresh' }).click();
+  });
+  await settle();
+  expect(requests.calls).toHaveLength(1);
+  expect(requests.calls[0].init.signal?.aborted).toBe(false);
+  await act(async () => requests.calls[0].reply(result('needle', [task({ id: 'first' })])));
+  expect(requests.calls).toHaveLength(2);
+  expect(text('result')).toBe('A/first');
+  expect(text('loading')).toBe('true');
+  await act(async () => requests.calls[1].reply(result('needle', [task({ id: 'second' })])));
+  expect(requests.calls).toHaveLength(2);
+  expect(text('result')).toBe('A/second');
+  expect(text('loading')).toBe('false');
+});
