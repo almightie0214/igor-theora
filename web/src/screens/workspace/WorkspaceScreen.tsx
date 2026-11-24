@@ -19,28 +19,44 @@ import { WorkspaceLayout } from './WorkspaceLayout';
 import { useChatDetail } from './details';
 import { href, useSelection } from './navigation';
 import type { Pane, Target } from './navigation';
-import { useWorkspaceList, useWorkspaceSummary } from './summary';
+import { useWorkspaceList, useWorkspaceSummarySelector } from './summary';
 import { targetKey } from './types';
 import type { ChatSummary, WorkspaceItem } from './types';
 import './workspace.css';
+
+const emptyItems: readonly WorkspaceItem[] = [];
 
 export function WorkspaceScreen({ address: supplied }: { address?: Address }) {
   const browser = useAddress(), address = supplied ?? browser;
   return <main className="workspace-screen" aria-label={t('Goal 작업 공간')}><WorkspaceContent address={address} /></main>;
 }
+function foreignProjectScope(address: Address): string | undefined {
+  if (!address.project) return undefined;
+  if (address.source && address.source !== address.project) return address.source;
+  if (address.chatId || address.goal || address.path?.startsWith('/goal/')) return '';
+  return undefined;
+}
 function useWorkspace(address: Address) {
   const currentProject = useContext(CurrentProjectContext);
-  const model = useWorkspaceList(address.project), summary = useWorkspaceSummary();
+  const model = useWorkspaceList(address.project);
+  const foreignProject = foreignProjectScope(address);
+  const extraItems = useWorkspaceSummarySelector(summary => {
+    if (foreignProject === undefined) return emptyItems;
+    return summary.items.filter(item => item.target.project !== address.project
+      && (!foreignProject || item.target.project === foreignProject));
+  });
   // The list filter never limits the identity of an explicitly addressed target.
-  const identities = [...model.items, ...summary.items.filter(item => !model.items.some(own => own.key === item.key))];
-  const selection = useSelection(identities, displayedItems(model), address, summary.chats.data?.chats);
+  const identities = extraItems.length
+    ? [...model.items, ...extraItems.filter(item => !model.items.some(own => own.key === item.key))]
+    : model.items;
+  const selection = useSelection(identities, displayedItems(model), address, model.chats.data?.chats);
   // A chat's owning Goal is established by the initial shared identity read.
   // Do not start a speculative chat area that would immediately become a second Goal owner.
   const [identityReady, setIdentityReady] = useState(false);
-  const settled = !!summary.chats.data || summary.chats.phase === 'error';
+  const settled = !!model.chats.data || model.chats.phase === 'error';
   if (!identityReady && settled) setIdentityReady(true);
   const resolvingChat = selection.target?.kind === 'chat' && !identityReady && !settled;
-  return { currentProject, model, selection, identities, resolvingChat, chats: summary.chats.data?.chats };
+  return { currentProject, model, selection, identities, resolvingChat, chats: model.chats.data?.chats };
 }
 function Notices({ item }: { item?: WorkspaceItem }) {
   return <section className="workspace-pane-body" aria-label={t('받은편지함')}>

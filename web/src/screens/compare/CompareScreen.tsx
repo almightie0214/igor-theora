@@ -93,7 +93,7 @@ function CompareContent({ read, report, project, now, retry }: {
 export function CompareScreen({ address }: ScreenProps) {
   const current = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
   const project = address.project || current, report = address.reportId;
-  const revision = usePanelRevision(project, ['tasks', 'goals', 'runs', 'usage', 'task_edges', 'events']);
+  const revision = usePanelRevision(project, ['tasks', 'goals', 'runs', 'usage', 'task_edges']);
   const [retry, setRetry] = useState(0), [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!visible) return;

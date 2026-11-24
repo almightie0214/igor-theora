@@ -89,6 +89,7 @@ describe('comparison report', () => {
     const scroll = container.querySelector('.table-scroll')!; scroll.scrollLeft = 80;
     const count = calls.length;
     act(() => store.tables({ project: 'A', tables: ['tasks'] })); expect(calls).toHaveLength(count);
+    act(() => store.tables({ project: 'B', tables: ['events'] })); expect(calls).toHaveLength(count);
     state.read = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
     act(() => store.tables({ project: 'B', tables: ['usage'] }));
     expect((await screen.findByRole('alert')).textContent).toContain('read failed');

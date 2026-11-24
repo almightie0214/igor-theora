@@ -14,8 +14,8 @@ import { UsagePanelProvider, UsagePanelTrigger } from '../screens/usage/UsagePan
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
 
-export function Shell({ children, header, attentionCount = 0, windowHost = installedWindowHost() }: {
-  children: ReactNode; header?: ReactNode; attentionCount?: number; windowHost?: WindowHost;
+export function Shell({ children, header, windowHost = installedWindowHost() }: {
+  children: ReactNode; header?: ReactNode; windowHost?: WindowHost;
 }) {
   const address = useAddress();
   const navigate = useNavigate();
@@ -40,15 +40,15 @@ export function Shell({ children, header, attentionCount = 0, windowHost = insta
         {!phone && <aside className="shell-sidebar">
           <div className="shell-sidebar-head"><a className="shell-brand" href="/" aria-label="Theora" data-layout-focus="brand">
             <img src="/icon-32.png" alt="" width={28} height={28} />{!compact && 'Theora'}</a></div>
-          <Navigation address={address} compact={compact} attentionCount={attentionCount} />
+          <Navigation address={address} compact={compact} />
           <div className="shell-sidebar-bottom"><UsagePanelTrigger compact={compact} />{!windowMode && sidebarToggle}</div>
         </aside>}
         <div className="shell-workspace">
           <ShellHeader header={header} toggle={windowMode && sidebarToggle} host={windowHost} mode={windowMode}>
-            {phone && editing && <FoldedNavigation address={address} attentionCount={attentionCount} />}
+            {phone && editing && <FoldedNavigation address={address} />}
           </ShellHeader>
           <div className="shell-stage">{children}</div>
-          {phone && !editing && <Navigation address={address} phone attentionCount={attentionCount} />}
+          {phone && !editing && <Navigation address={address} phone />}
         </div>
       </div>
     </RouterProvider>

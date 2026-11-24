@@ -11,7 +11,7 @@ import { LayoutFocus, layoutTarget } from '../shell/LayoutFocus';
 import type { LayoutFocusSnapshot } from '../shell/LayoutFocus';
 import { useHeaderWidth } from './fit';
 import { EngineMenu } from './EngineMenu';
-import { useHeaderAttention, useHeaderProjects } from './HeaderServices';
+import { useHeaderInboxCount, useHeaderProjects, useHeaderUnread } from './HeaderServices';
 import { LanguageMenu } from './LanguageMenu';
 import { ThemeMenu } from '../screens/theme/ThemeList';
 import { HeaderCounts } from './HeaderCounts';
@@ -46,7 +46,7 @@ export function Header() {
     setPreviousPhone(phone);
     if (!phone && ![langOpen, themeOpen].some(Boolean)) { setMoreMounted(false); setMoreOpen(false); }
   }
-  const { error } = useHeaderProjects(), counts = useHeaderAttention();
+  const { error } = useHeaderProjects();
   const filter = projectSelectionVisible(address);
   const mode = `${narrow}:${foldedSearch}:${phone}`, childOpen = [langOpen, themeOpen, phone && projectOpen].some(Boolean);
   const changeQuery = (name: string, value: string) => {
@@ -82,20 +82,25 @@ export function Header() {
     <PortalSlot slot={slots.lang}><LanguageMenu isOpen={langOpen} onOpenChange={open => changeChild(slots.lang, setLangOpen, open)} /></PortalSlot>
     <PortalSlot slot={slots.theme}><ThemeMenu isOpen={themeOpen} onOpenChange={open => changeChild(slots.theme, setThemeOpen, open)} /></PortalSlot>
     <div className="console-header" ref={root} data-reload-clean>
-      <HeaderBrand counts={counts} />
+      <HeaderBrand />
       <span className="header-title" role="heading" aria-level={1}>{title(address)}</span><HeaderToolSlot name="create" />
       {!phone && filter && <SlotHost node={slots.project} className="header-project-host" />}<HeaderToolSlot name="tools" />
       {address.list && <HeaderSearch slot={slots.search} inputRef={searchRef} folded={foldedSearch} isOpen={searchOpen} onOpenChange={setSearchOpen} />}
       <div className="header-right"><ToolsGroup narrow={narrow} moreVisible={moreOpen && moreMounted} onMoreOpenChange={toggleMore} childOpen={childOpen} langSlot={slots.lang} themeSlot={slots.theme}
         projectHost={<PhoneProject visible={phone && filter} slot={slots.project} />} /><EngineMenu />
-        <span className="header-bell"><IconButton icon="bell" label={t('받은편지함')} onPress={() => navigate('/inbox')} /><CountBadge count={counts.inbox} /></span>
+        <HeaderInboxBell onOpen={() => navigate('/inbox')} />
       </div>{error && <span role="alert" className="header-error">{error}</span>}
     </div>
   </PreservedFocus></LayoutFocus>;
 }
 function projectSelectionVisible(address: Address) { return address.path === '/' || address.path?.startsWith('/goal/') || !!address.list; }
-function HeaderBrand({ counts }: { counts: { unread: number; choices: number } }) {
+function HeaderBrand() {
+  const counts = useHeaderUnread();
   return <a className="header-brand" href="/" aria-label={unreadName(counts)}>Theora <CountBadge count={counts.unread} />{counts.choices > 0 && <span className="header-choice" aria-hidden="true" />}</a>;
+}
+function HeaderInboxBell({ onOpen }: { onOpen: () => void }) {
+  const inbox = useHeaderInboxCount();
+  return <span className="header-bell"><IconButton icon="bell" label={t('받은편지함')} onPress={onOpen} /><CountBadge count={inbox} /></span>;
 }
 function PhoneProject({ visible, slot }: { visible: boolean | undefined; slot: HTMLElement }) {
   return visible ? <SlotHost node={slot} className="header-project-host" /> : null;

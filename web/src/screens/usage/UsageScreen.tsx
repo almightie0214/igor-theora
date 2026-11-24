@@ -16,7 +16,7 @@ import { useUsageHome, useUsageRead, useUsageRevision } from './useUsageRead';
 import type { UsageRead } from './useUsageRead';
 import './usage.css';
 
-const tables = ['usage', 'quotas', 'quota_observations', 'login', 'projects'];
+const tables = ['usage', 'runs', 'goals', 'tasks', 'quotas', 'quota_observations', 'login', 'projects'];
 export function withNames(data: UsageAnalysisData): UsageAnalysisData {
   const names = new Map<string, string>();
   for (const [key, goal] of Object.entries(data.goals ?? {})) {

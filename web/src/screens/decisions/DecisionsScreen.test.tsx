@@ -277,7 +277,7 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
   await user.keyboard(' ');
   await waitFor(() => expect(location.pathname).toBe('/task/g/t'));
   f.updateA(rows => rows.filter(row => row.seq !== '51'));
-  act(() => { f.store.tables({ project: 'A', tables: ['events'] }); });
+  act(() => { f.store.tables({ project: 'A', tables: ['decisions'] }); });
   await act(async () => { history.back(); });
   await waitFor(() => expect(decisionRowIds()).toEqual(['52']));
   expect(document.activeElement).toBe(tableScroll);
@@ -289,8 +289,12 @@ it('retains rows and last-confirmed time on refresh error, updates on SSE tables
   const { user } = f;
   await waitFor(() => expect(decisionRowIds()).toHaveLength(8));
 
-  f.updateA(rows => rows.map(row => row.seq === '100' ? { ...row, choice: '바뀐 선택' } : row));
+  const beforeEvents = f.listReads().length;
   act(() => { f.store.tables({ project: 'A', tables: ['events'] }); });
+  expect(f.listReads()).toHaveLength(beforeEvents);
+
+  f.updateA(rows => rows.map(row => row.seq === '100' ? { ...row, choice: '바뀐 선택' } : row));
+  act(() => { f.store.tables({ project: 'A', tables: ['decisions'] }); });
   await screen.findByText('바뀐 선택');
 
   f.setListOverride(async () => Response.json({ error: '목록 fixture 실패' }, { status: 500 }));
@@ -316,7 +320,7 @@ it('retains rows and last-confirmed time on refresh error, updates on SSE tables
     await user.click(screen.getByRole('button', { name: '결정 다시 읽기' }));
     f.setListOverride(null);
 
-    if (rejected) act(() => { f.store.tables({ project: 'B', tables: ['events'] }); });
+    if (rejected) act(() => { f.store.tables({ project: 'B', tables: ['decisions'] }); });
     const beforeSwitch = f.listReads().length;
     await user.click(screen.getByRole('button', { name: /프로젝트$/ }));
     await user.click(screen.getByRole('option', { name: 'Beta' }));
@@ -366,7 +370,7 @@ it('restarts cancelled first reads on return, defers while hidden, coalesces in-
   // Hidden document defers reads; second tables during in-flight read triggers follow-up round.
   const beforeHidden = f.listReads().length;
   act(() => { f.store.setVisible(false); });
-  act(() => { f.store.tables({ project: 'B', tables: ['events'] }); });
+  act(() => { f.store.tables({ project: 'B', tables: ['decisions'] }); });
   expect(f.listReads()).toHaveLength(beforeHidden);
 
   const twice = deferred<Response>();
@@ -418,7 +422,7 @@ it('re-runs a full decision-tab refresh cancelled by Activity detach on return w
     heldCount++;
     return url.pathname.startsWith('/api/decision/') ? heldDetail.promise : heldList.promise;
   });
-  act(() => { f.store.tables({ project: 'A', tables: ['events'] }); });
+  act(() => { f.store.tables({ project: 'A', tables: ['decisions'] }); });
   await waitFor(() => expect(heldCount).toBe(2));
 
   // Navigate to another route so RegisteredScreens hides the workspace Activity and detaches DecisionTabReader.

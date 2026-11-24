@@ -332,10 +332,13 @@ it('handles first-read errors vs empty, retains data on refresh errors, defers h
   expect(panel.textContent).toContain('마지막 확인');
   expect(panel.textContent).toContain('끝까지 읽기');
 
-  // 3. Hidden tab defers tables read until re-selected.
+  // 3. Hidden tab defers tables read until re-selected; unsubscribed events do not trigger reads.
+  const beforeEvents = decisionReads(data.calls).length;
+  act(() => { data.store.tables({ project: 'A', tables: ['events'] }); });
+  expect(decisionReads(data.calls)).toHaveLength(beforeEvents);
   await user.click(screen.getByRole('tab', { name: '로그' }));
   const hiddenCount = decisionReads(data.calls).length;
-  act(() => { data.store.tables({ project: 'A', tables: ['events'] }); });
+  act(() => { data.store.tables({ project: 'A', tables: ['decisions'] }); });
   expect(decisionReads(data.calls)).toHaveLength(hiddenCount);
   await user.click(screen.getByRole('tab', { name: '결정' }));
   await within(panel).findByText(/새 근거/);
@@ -344,7 +347,7 @@ it('handles first-read errors vs empty, retains data on refresh errors, defers h
   // 4. Second tables event during an in-flight read is not lost.
   act(() => { data.store.tables({ project: 'A', tables: ['runs'] }); });
   await heldTables.promise;
-  act(() => { data.store.tables({ project: 'A', tables: ['events', 'design_chats'] }); });
+  act(() => { data.store.tables({ project: 'A', tables: ['decisions', 'design_chats'] }); });
   await act(async () => { releaseTables(pageBody([updated])); });
   await within(panel).findAllByText(/읽기 중 변경 반영/);
 });
@@ -408,7 +411,7 @@ it('supports off-page D across paging, cancels held same-Task D and cross-source
 
   const bBefore = decisionReads(data.calls).length;
   await setDocumentVisible(false);
-  act(() => { data.store.tables({ project: 'B', tables: ['events'] }); });
+  act(() => { data.store.tables({ project: 'B', tables: ['decisions'] }); });
   expect(decisionReads(data.calls)).toHaveLength(bBefore);
   await setDocumentVisible(true);
   await within(panel).findAllByText(/B 복귀 갱신/);
@@ -454,7 +457,7 @@ it.each([false, true])('paints hidden in-flight refresh (failed=%s) on return wi
   const chatLink = within(panel).getByRole('link', { name: 'Goal 대화' });
   panel.scrollTop = 217;
   chatLink.focus();
-  act(() => { data.store.tables({ project: 'A', tables: ['events'] }); });
+  act(() => { data.store.tables({ project: 'A', tables: ['decisions'] }); });
   await within(panel).findByText(/포커스 유지 근거/);
   expect(document.activeElement).toBe(chatLink);
   expect(panel.scrollTop).toBe(217);
@@ -485,7 +488,7 @@ it.each([false, true])('paints hidden in-flight refresh (failed=%s) on return wi
   const summary = details.querySelector<HTMLElement>('summary')!;
   details.open = true;
   summary.focus();
-  act(() => { data.store.tables({ project: 'A', tables: ['events'] }); });
+  act(() => { data.store.tables({ project: 'A', tables: ['decisions'] }); });
   await within(panel).findByText(/반복 실패 2/);
   expect(details.open).toBe(true);
   expect(document.activeElement).toBe(summary);

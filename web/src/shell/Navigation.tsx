@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Link, Menu as AriaMenu, MenuItem, MenuTrigger, Text, Tooltip, TooltipTrigger } from 'react-aria-components';
 import { useUsagePanel } from '../screens/usage/UsagePanel';
+import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
 import type { Address } from '../app/address';
 import { t } from '../app/language';
 import { useNavigate } from '../app/navigation';
@@ -11,11 +12,11 @@ import { layoutTarget } from './LayoutFocus';
 import type { LayoutFocusSnapshot } from './LayoutFocus';
 import { focusReady } from './ScreenRegion';
 
-type Destination = { href: string; label: string; icon: IconName; active: boolean; count?: number };
-export function destinations(address: Address, attentionCount: number): Destination[] {
+type Destination = { href: string; label: string; icon: IconName; active: boolean; attention?: boolean };
+export function destinations(address: Address): Destination[] {
   const workspace = address.path === '/' && !address.query.has('view') || address.path?.startsWith('/goal/') || address.legacyScreen === 'design';
   return [
-    { href: '/', label: 'Goal', icon: 'layers', active: Boolean(workspace), count: attentionCount },
+    { href: '/', label: 'Goal', icon: 'layers', active: Boolean(workspace), attention: true },
     { href: '/tasks', label: t('Task 보드'), icon: 'board', active: !workspace && address.list === 'tasks' },
     { href: '/usage', label: t('사용량'), icon: 'chart', active: address.legacyScreen === 'usage' },
     { href: '/projects', label: t('프로젝트'), icon: 'folder', active: address.legacyScreen === 'projects' },
@@ -27,20 +28,35 @@ export function destinations(address: Address, attentionCount: number): Destinat
   ];
 }
 
-function NavigationLink({ item, compact }: { item: Destination; compact: boolean }) {
+function NavigationLinkView({ item, compact, count }: { item: Destination; compact: boolean; count: number }) {
   return <TooltipTrigger delay={300} closeDelay={0}>
-    <Link href={item.href} className="shell-nav-link" aria-label={`${item.label}${item.count ? ` ${item.count}` : ''}`} aria-current={item.active ? 'page' : undefined} data-layout-focus="navigation">
-      <span className="shell-nav-icon"><Icon name={item.icon} /><CountBadge count={item.count ?? 0} /></span>
+    <Link href={item.href} className="shell-nav-link" aria-label={`${item.label}${count ? ` ${count}` : ''}`} aria-current={item.active ? 'page' : undefined} data-layout-focus="navigation">
+      <span className="shell-nav-icon"><Icon name={item.icon} /><CountBadge count={count} /></span>
       {!compact && <span>{item.label}</span>}
     </Link>
     <Tooltip className="control-tooltip" placement="right" offset={6}>{item.label}</Tooltip>
   </TooltipTrigger>;
 }
 
-export function Navigation({ address, compact = false, phone = false, attentionCount = 0 }: {
-  address: Address; compact?: boolean; phone?: boolean; attentionCount?: number;
+function AttentionNavigationLink({ item, compact }: { item: Destination; compact: boolean }) {
+  const count = useWorkspaceAttentionCount();
+  return <NavigationLinkView item={item} compact={compact} count={count} />;
+}
+
+function NavigationLink({ item, compact }: { item: Destination; compact: boolean }) {
+  return item.attention ? <AttentionNavigationLink item={item} compact={compact} />
+    : <NavigationLinkView item={item} compact={compact} count={0} />;
+}
+
+function AttentionMenuBadge() {
+  const count = useWorkspaceAttentionCount();
+  return count ? <> <CountBadge count={count} /></> : null;
+}
+
+export function Navigation({ address, compact = false, phone = false }: {
+  address: Address; compact?: boolean; phone?: boolean;
 }) {
-  const items = destinations(address, attentionCount);
+  const items = destinations(address);
   const navigate = useNavigate();
   return <nav aria-label={t('탐색')} className={phone ? 'shell-bottom-nav' : 'shell-nav'}>
     {(phone ? items.slice(0, 3) : items).map(item => <NavigationLink key={item.href} item={item} compact={compact} />)}
@@ -50,9 +66,9 @@ export function Navigation({ address, compact = false, phone = false, attentionC
 }
 
 /** Editing moves the same destinations to a header menu, not out of reach. */
-export function FoldedNavigation({ address, attentionCount = 0 }: { address: Address; attentionCount?: number }) {
+export function FoldedNavigation({ address }: { address: Address }) {
   const navigate = useNavigate();
-  return <NavigationMenu items={destinations(address, attentionCount)} label={t('탐색')}
+  return <NavigationMenu items={destinations(address)} label={t('탐색')}
     triggerLabel={t('탐색 더 보기')} folded navigate={navigate} />;
 }
 function NavigationMenu({ items, label, triggerLabel, folded = false, navigate }: {
@@ -68,7 +84,7 @@ function NavigationMenu({ items, label, triggerLabel, folded = false, navigate }
           else navigate(String(key));
         }}>
         {item => <MenuItem id={item.href} textValue={item.label} className="surface-item" data-layout-href={item.href}>
-          <Text slot="label">{item.label}{Boolean(item.count) && <> <CountBadge count={item.count ?? 0} /></>}</Text>
+          <Text slot="label">{item.label}{item.attention && <AttentionMenuBadge />}</Text>
         </MenuItem>}
       </AriaMenu>
     </SurfacePopover>

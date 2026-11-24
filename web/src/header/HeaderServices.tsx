@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CurrentProjectContext, useAddress } from '../app/navigation';
 import { readAddress } from '../app/address';
 import type { Address } from '../app/address';
 import { useApi, useDataSelector, useRoundRead } from '../data';
-import type { RoundState, SourceSnapshot } from '../data';
+import type { RoundState } from '../data';
 import { TablePreferences, TablePreferencesProvider } from '../parts/table';
 import { ShellEventsContext } from '../shell/ShellServices';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
@@ -67,44 +67,53 @@ export function HeaderServices({ children, reload }: { children: ReactNode; relo
     <ReloadBoundary reload={reload}><ComposeProvider><ThemeServices>{children}</ThemeServices></ComposeProvider></ReloadBoundary>
   </HeaderToolsProvider></ProjectSources></ProjectSelection></ActionsContext>;
 }
-function withCurrentProject(list: readonly Project[], current: string, sources: Readonly<Record<string, SourceSnapshot>>) {
+function withCurrentProject(list: readonly Project[], current: string, currentName: unknown) {
   if (!current || list.some(project => project.id === current)) return [...list];
-  const fallback = sources[current]?.project?.name ?? current;
+  const fallback = currentName ?? current;
   return [{ id: current, name: String(fallback) }, ...list];
 }
-function projectRegistry(read: RoundState<ProjectsResponse>, current: string, sources: Readonly<Record<string, SourceSnapshot>>): ProjectRegistry {
+function projectRegistry(read: RoundState<ProjectsResponse>, current: string, currentName: unknown): ProjectRegistry {
   const data = read.data;
   const pending = !current || read.running || (!read.fresh && !read.error);
   const error = read.error ? read.error.message : (data?.registry_error ?? '');
   const complete = !pending && read.fresh && !data?.partial && !data?.registry_error;
-  return { projects: withCurrentProject(data?.projects ?? [], current, sources), error, pending, complete };
+  return { projects: withCurrentProject(data?.projects ?? [], current, currentName), error, pending, complete };
+}
+function SourceSubscriptions({ projects }: { projects: readonly Project[] }) {
+  const events = useContext(ShellEventsContext), address = useAddress();
+  const ids = JSON.stringify([...new Set([...projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
+  useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
+  return null;
 }
 function ProjectSources({ children }: { children: ReactNode }) {
-  const api = useApi(), events = useContext(ShellEventsContext), address = useAddress();
+  const api = useApi();
   const current = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
+  const currentName = useDataSelector(state => state.sources[state.currentProject]?.project?.name);
   const revision = useDataSelector(state => JSON.stringify([state.signals[state.currentProject]?.base,
-    ...Object.values(state.signals).map(signal => signal.tables.projects ?? 0)]));
-  const sources = useDataSelector(state => state.sources);
+    ...Object.entries(state.signals).filter(([, signal]) => (signal.tables.projects ?? 0) > 0)
+      .sort(([a], [b]) => a.localeCompare(b)).map(([id, signal]) => [id, signal.tables.projects])]));
   const read = useRoundRead<ProjectsResponse>({
     target: current, signal: revision, visible: visible && !!current,
     run: signal => api.get<ProjectsResponse>('/api/projects', { signal }),
   });
-  const value = projectRegistry(read, current, sources);
-  const ids = JSON.stringify([...new Set([...value.projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
-  useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
-  return <ProjectsContext value={value}><WorkspaceSummaryProvider projects={value.projects}>
-    {children}</WorkspaceSummaryProvider></ProjectsContext>;
+  const value = useMemo(() => projectRegistry(read, current, currentName), [read, current, currentName]);
+  return <ProjectsContext value={value}><SourceSubscriptions projects={value.projects} />
+    <WorkspaceSummaryProvider projects={value.projects}>{children}</WorkspaceSummaryProvider></ProjectsContext>;
 }
-export function useHeaderAttention() {
+export function useHeaderUnread() {
   const { projects } = useHeaderProjects();
   return useDataSelector(state => {
-    let unread = 0, choices = 0, inbox = 0;
+    let unread = 0, choices = 0;
     for (const project of projects.filter(project => !project.error)) {
       const source = state.sources[project.id];
       unread += Object.values(source?.design_unread as Record<string, number> ?? {}).reduce((sum, n) => sum + n, 0);
       choices += (source?.design_choices as unknown[] | undefined)?.length ?? 0;
-      inbox += (source?.inbox as unknown[] | undefined)?.length ?? 0;
     }
-    return { unread, choices, inbox };
+    return { unread, choices };
   });
+}
+export function useHeaderInboxCount() {
+  const { projects } = useHeaderProjects();
+  return useDataSelector(state => projects.filter(project => !project.error)
+    .reduce((sum, project) => sum + ((state.sources[project.id]?.inbox as unknown[] | undefined)?.length ?? 0), 0));
 }

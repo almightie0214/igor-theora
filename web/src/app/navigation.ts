@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import { boardView, normalizeListQuery, readAddress } from './address';
 import type { Address, BoardView } from './address';
 import type { Route } from './route';
@@ -27,16 +27,28 @@ function storedBoardView(): BoardView {
   catch { return 'status'; }
 }
 
-function browserAddress(url: URL, currentProject: string): Address {
+function selectedProject(): string {
   const saved: unknown = window.history.state?.theoraSelectedProject;
+  return typeof saved === 'string' ? saved : '';
+}
+
+function addressKey(): string {
+  return JSON.stringify([href(), selectedProject(), storedBoardView()]);
+}
+
+function browserAddress(url: URL, currentProject: string): Address {
   return readAddress(url, {
-    selectedProject: typeof saved === 'string' ? saved : '', currentProject, boardView: storedBoardView(),
+    selectedProject: selectedProject(), currentProject, boardView: storedBoardView(),
   });
 }
 
 export function useAddress() {
   const currentProject = useContext(CurrentProjectContext);
-  return browserAddress(new URL(useSyncExternalStore(subscribe, href)), currentProject);
+  const key = useSyncExternalStore(subscribe, addressKey, addressKey);
+  return useMemo(() => {
+    const [url, selected, view] = JSON.parse(key) as [string, string, BoardView];
+    return readAddress(new URL(url), { selectedProject: selected, currentProject, boardView: view });
+  }, [key, currentProject]);
 }
 
 function carryDecisionList(query: URLSearchParams, current: Address) {

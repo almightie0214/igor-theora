@@ -181,7 +181,7 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     pendingRestore.current = null;
     restore();
   }, [busy, confirmation, restoreTick]);
-  const requestLeave = async ({ language, signal }: ReloadRequest = {}): Promise<ReloadOutcome> => {
+  const requestLeave = useCallback(async ({ language, signal }: ReloadRequest = {}): Promise<ReloadOutcome> => {
     if (signal?.aborted) return 'aborted';
     if (active.current) return 'busy';
     const controller = new AbortController(); active.current = controller;
@@ -205,14 +205,15 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
       setBusy(false); setConfirmation(null);
       if (root.current) root.current.inert = false;
     }
-  };
-  const leave = async (request?: ReloadRequest) => { await requestLeave(request); };
+  }, [api, reload, toasts, works]);
+  const leave = useCallback(async (request?: ReloadRequest) => { await requestLeave(request); }, [requestLeave]);
   const register = useCallback((work: ReloadWork) => { works.add(work); return () => { works.delete(work); }; }, [works]);
-  const settle = async () => {
+  const settle = useCallback(async () => {
     await Promise.all([...works].map(work => work.settle()));
     return ![...works].some(work => work.dirty());
-  };
-  return <ReloadContext value={{ busy, leave, settle, register }}>
+  }, [works]);
+  const service = useMemo(() => ({ busy, leave, settle, register }), [busy, leave, settle, register]);
+  return <ReloadContext value={service}>
     {store && <UiLifecycleObserver store={store} busy={busy} requestLeave={requestLeave} />}
     <div ref={root} className="header-reload-boundary" inert={busy || undefined}>{children}</div>
     <ModalDialog isOpen={!!confirmation} onOpenChange={open => { if (!open) confirmation?.answer(false); }}

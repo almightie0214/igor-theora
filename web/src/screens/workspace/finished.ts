@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { panelRevision, useDataSelector } from '../../data';
 import { useRead } from './useRead';
 import { unread } from './types';
@@ -8,24 +9,35 @@ const historyTables = ['tasks', 'goals'];
 /** Bounded finished reads for the visible list only: one head read and one history
  * page per source. Completion activity is never supplemented by detail reads. */
 export function useWorkspaceFinished(projects: readonly SourceInfo[]): Readonly<Record<string, SourceReads>> {
-  const state = useDataSelector(value => value);
-  const wanted = projects.filter(project => !project.error && (state.sources[project.id]?.finished?.goals ?? 0) > 0);
-  const heads = useRead<FinishedHeads>(wanted.map(({ id }) => ({ key: id, project: id, path: '/api/project-board?finished=1',
-    revision: state.sources[id].finished!.rev })), state.visible);
-  const history = useRead<HistoryPage>(wanted.map(({ id }) => ({ key: id, project: id,
-    path: '/api/project-done?view=goals&sort=completed&dir=desc&page=1',
-    revision: JSON.stringify([state.sources[id].finished!.rev, panelRevision(state, id, historyTables)]) })), state.visible, mergeHistory);
-  return Object.fromEntries(projects.map(({ id, error }) => {
-    const empty = !error && state.sources[id]?.finished?.goals === 0;
+  const snapshot = useDataSelector(state => ({
+    visible: state.visible,
+    entries: projects.map(({ id, error }) => {
+      const finished = state.sources[id]?.finished;
+      return {
+        id, error, goals: finished?.goals, rev: finished?.rev ?? '',
+        historyRevision: !error && (finished?.goals ?? 0) > 0 ? panelRevision(state, id, historyTables) : '',
+      };
+    }),
+  }));
+  const wanted = snapshot.entries.filter(entry => !entry.error && (entry.goals ?? 0) > 0);
+  const heads = useRead<FinishedHeads>(wanted.map(({ id, rev }) => ({
+    key: id, project: id, path: '/api/project-board?finished=1', revision: rev,
+  })), snapshot.visible);
+  const history = useRead<HistoryPage>(wanted.map(({ id, rev, historyRevision }) => ({
+    key: id, project: id, path: '/api/project-done?view=goals&sort=completed&dir=desc&page=1',
+    revision: JSON.stringify([rev, historyRevision]),
+  })), snapshot.visible, mergeHistory);
+  return useMemo(() => Object.fromEntries(snapshot.entries.map(({ id, error, goals }) => {
+    const empty = !error && goals === 0;
     const sourceError = history[id]?.data?.projects?.find(project => project.id === id)?.error;
     const value: SourceReads = {
-      heads: empty ? { phase: 'ready', fresh: state.visible, data: { goals: [] } } : heads[id] ?? unread(),
-      history: empty ? { phase: 'ready', fresh: state.visible, data: { groups: [], total: 0, page: 1, projects: [] } }
+      heads: empty ? { phase: 'ready', fresh: snapshot.visible, data: { goals: [] } } : heads[id] ?? unread(),
+      history: empty ? { phase: 'ready', fresh: snapshot.visible, data: { groups: [], total: 0, page: 1, projects: [] } }
         : history[id] ?? unread(),
     };
     if (sourceError) value.history = { ...value.history, phase: 'error', fresh: false, error: sourceError };
     return [id, value];
-  }));
+  })), [snapshot, heads, history]);
 }
 /** A failed source keeps its earlier groups; other sources' newer pages stand. */
 function mergeHistory(next: HistoryPage, previous?: HistoryPage): HistoryPage {

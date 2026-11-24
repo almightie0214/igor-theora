@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -20,7 +20,8 @@ export function HeaderToolsProvider({ children }: { children: ReactNode }) {
     setCounts(current => ({ ...current, [slot]: current[slot] + 1 }));
     return () => setCounts(current => ({ ...current, [slot]: Math.max(0, current[slot] - 1) }));
   }, []);
-  return <ToolsContext value={{ hosts, counts, setHost, claim }}>{children}</ToolsContext>;
+  const value = useMemo(() => ({ hosts, counts, setHost, claim }), [hosts, counts, setHost, claim]);
+  return <ToolsContext value={value}>{children}</ToolsContext>;
 }
 function useTools() {
   const tools = useContext(ToolsContext);

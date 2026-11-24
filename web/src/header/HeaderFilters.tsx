@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import { Dialog, DialogTrigger, Label, ListBox, ListBoxItem, Select, SelectValue, Text } from 'react-aria-components';
 import { t } from '../app/language';
 import type { Address } from '../app/address';
-import { useSource } from '../data';
+import { useDataSelector } from '../data';
 import { Button, Icon, IconButton } from '../parts/controls';
 import { SurfacePopover } from '../parts/surfaces';
 import { useHeaderProjects } from './HeaderServices';
@@ -42,9 +42,10 @@ export function HeaderSearch({ slot, inputRef, folded, isOpen, onOpenChange }: {
 export function ProjectFilter({ address, onChange, isOpen, onOpenChange }: {
   address: Address; onChange: (project: string) => void; isOpen: boolean; onOpenChange: (open: boolean) => void;
 }) {
-  const { projects } = useHeaderProjects(), source = useSource(address.project);
+  const { projects } = useHeaderProjects();
+  const projectName = useDataSelector(state => state.sources[address.project]?.project?.name);
   const missing = address.project && !projects.some(project => project.id === address.project)
-    ? [{ id: address.project, name: String(source?.project?.name ?? address.project) }] : [];
+    ? [{ id: address.project, name: String(projectName ?? address.project) }] : [];
   const items: Project[] = [...(address.list === 'decisions' ? [] : [{ id: '', name: t('전체 프로젝트') }]), ...missing, ...projects];
   return <div className="header-project" data-layout-focus="header-project"><Select className="surface-select" selectedKey={address.project}
     isOpen={isOpen} onOpenChange={onOpenChange} onSelectionChange={key => onChange(String(key ?? ''))}>

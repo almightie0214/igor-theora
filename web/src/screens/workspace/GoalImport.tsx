@@ -7,7 +7,8 @@ import { Callout, Dialog, SelectionList } from '../../parts/surfaces';
 
 /** The manual card registration path remains available beside new conversations. */
 export function GoalImport({ project }: { project: string }) {
-  const api = useApi(), sources = useDataSelector(state => state.sources);
+  const api = useApi();
+  const items = useDataSelector(state => Object.entries(state.sources).map(([id, snapshot]) => ({ id, label: String(snapshot.project?.name || id) })));
   const [source, setSource] = useState(project), [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -34,7 +35,7 @@ export function GoalImport({ project }: { project: string }) {
       <Button variant="primary" isBusy={busy} onPress={() => { void send(close); }}>{t('추가')}</Button>
     </>}>
     <SelectionList label={t('프로젝트')} selectedKey={source || null} onSelectionChange={id => setSource(String(id ?? ''))}
-      isDisabled={busy} items={Object.entries(sources).map(([id, snapshot]) => ({ id, label: snapshot.project?.name || id }))} />
+      isDisabled={busy} items={items} />
     <MultilineInput label="Goal JSON" value={text} onChange={setText} isDisabled={busy} />
     {error && <Callout kind="error">{error}</Callout>}
   </Dialog>;

@@ -11,7 +11,6 @@ import { RegisteredScreens } from '../shell/ScreenRegion';
 import { Header } from '../header/Header';
 import { HeaderServices } from '../header/HeaderServices';
 import { PullRefresh } from '../header/PullRefresh';
-import { useWorkspaceSummary } from '../screens/workspace/summary';
 import { GestureServices } from '../screens/gestures/GestureServices';
 import { PushServices } from '../screens/push/PushServices';
 
@@ -46,9 +45,9 @@ export function RoutedApp({ routes }: { routes: readonly Route[] }) {
   return <ShellServices><HeaderServices><PushServices><GestureServices><RoutedShell routes={routes} /></GestureServices></PushServices></HeaderServices></ShellServices>;
 }
 function RoutedShell({ routes }: { routes: readonly Route[] }) {
-  const address = useAddress(), summary = useWorkspaceSummary();
+  const address = useAddress();
   return (
-    <Shell header={<Header />} attentionCount={summary.attentionCount}><PullRefresh><ErrorBoundary resetKey={address.url.href}>
+    <Shell header={<Header />}><PullRefresh><ErrorBoundary resetKey={address.url.href}>
       <Suspense fallback={<main role="status" className="app-message">{t('불러오는 중')}</main>}>
         <RouteOutlet address={address} routes={routes} />
       </Suspense>

@@ -91,6 +91,6 @@ export type DecisionSortOrder = {
 };
 
 export const DECISION_PAGE_SIZE = 50;
-export const DECISION_TABLES = ['events', 'runs', 'task_inputs', 'design_chats', 'design_turns'] as const;
+export const DECISION_TABLES = ['decisions', 'runs', 'advisor_requests', 'advisor_questions', 'human_questions', 'task_inputs', 'design_chats', 'design_turns', 'goals', 'tasks', 'attempt_advice'] as const;
 export const DECISION_LIST_TABLES = [...DECISION_TABLES, 'projects'] as const;
 export const VERDICT_FILTER_OPTIONS = ['waiting', 'running', 'ok', 'redirect', 'error', 'unrecorded'] as const;

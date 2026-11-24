@@ -1,11 +1,17 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
-import { useEffect } from 'react';
+import { Profiler, useEffect } from 'react';
 import { RoutedApp } from '../app/RoutedApp';
+import { useAddress } from '../app/navigation';
 import type { Route, ScreenProps } from '../app/route';
 import { Shell } from './Shell';
-import { ConsoleDataProvider, ConsoleStore } from '../data';
+import { ShellServices } from './ShellServices';
+import { RegisteredScreens } from './ScreenRegion';
+import { Header } from '../header/Header';
+import { HeaderServices, useHeaderProjects } from '../header/HeaderServices';
+import { WorkspaceSummaryProvider, useWorkspaceSummary } from '../screens/workspace/summary';
+import { ApiClient, ConsoleDataProvider, ConsoleStore, useSource } from '../data';
 
 const tasks: Route = { name: 'tasks', paths: ['/tasks'], Screen: TaskScreen };
 const usage: Route = { name: 'usage', paths: ['/usage'], Screen: UsageScreen };
@@ -93,7 +99,13 @@ it('keeps phone destinations reachable from the header while editing and after w
   const original = window.innerWidth;
   await act(async () => { window.innerWidth = 390; window.dispatchEvent(new Event('resize')); });
   const user = userEvent.setup();
-  const mounted = render(<Shell attentionCount={3}><label>Message<input /></label></Shell>);
+  const api = new ApiClient(async () => Response.json({ projects: [{ id: 'A' }], chats: [] }));
+  const store = new ConsoleStore(api);
+  store.setVisible(true);
+  store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: { design_choices: [1, 2, 3] } }] });
+  const mounted = render(<ConsoleDataProvider store={store}><WorkspaceSummaryProvider projects={[{ id: 'A' }]}>
+    <Shell><label>Message<input /></label></Shell>
+  </WorkspaceSummaryProvider></ConsoleDataProvider>);
   expect(within(screen.getByRole('navigation')).getByText('3')).toBeTruthy();
   await user.click(screen.getByRole('textbox'));
   expect(screen.queryByRole('navigation')).toBeNull();
@@ -102,10 +114,89 @@ it('keeps phone destinations reachable from the header while editing and after w
   expect(screen.queryByRole('navigation')).toBeNull();
   await user.click(screen.getByRole('button', { name: '탐색 더 보기' }));
   expect(await screen.findByRole('menuitem', { name: 'Goal 3' })).toBeTruthy();
-  mounted.rerender(<Shell attentionCount={4}><label>Message<input /></label></Shell>);
+  act(() => store.rows({ source: 'A', design_choices: [1, 2, 3, 4] }));
   expect(screen.getByRole('menuitem', { name: 'Goal 4' })).toBeTruthy();
   await user.keyboard('{Escape}');
   expect(screen.getByRole('button', { name: '탐색 더 보기' })).toBe(document.activeElement);
   mounted.unmount();
   await act(async () => { window.innerWidth = original; window.dispatchEvent(new Event('resize')); });
+});
+
+it('skips shell and hidden-screen commits on unrelated notices and updates only the Goal badge when attention changes', async () => {
+  window.history.replaceState(null, '', '/tasks?project=A');
+  const api = new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
+    if (path === '/api/design') return Response.json({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
+    return Response.json({});
+  });
+  const store = new ConsoleStore(api);
+  store.setVisible(true);
+  store.base({ sources: [
+    { project: 'A', current: true, after: 1, snapshot: { project: { name: 'Alpha' }, goals: [], tasks: [], counts: { running: 1, blocked: 0, pending: 0, done: 0 } } },
+    { project: 'B', after: 1, snapshot: { project: { name: 'Beta' }, goals: [], tasks: [], counts: { running: 0, blocked: 0, pending: 0, done: 0 } } },
+  ] });
+  const commits = { shell: 0, header: 0, stage: 0, hidden: 0 };
+  const reset = () => { commits.shell = 0; commits.header = 0; commits.stage = 0; commits.hidden = 0; };
+  const flush = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
+
+  function ScopedTasks({ address }: ScreenProps) {
+    const source = useSource(address.project);
+    const { projects } = useHeaderProjects();
+    const summary = useWorkspaceSummary(address.project);
+    return <main><h1>Tasks {source?.project?.name ?? address.project} ({projects.length}/{summary.attentionCount})</h1></main>;
+  }
+  function ProfiledTasks(props: ScreenProps) {
+    return <Profiler id="hidden-tasks" onRender={() => { commits.hidden++; }}><ScopedTasks {...props} /></Profiler>;
+  }
+  const routeA: Route = { name: 'tasks', paths: ['/tasks'], Screen: ProfiledTasks };
+  const routeB: Route = { name: 'usage', paths: ['/usage'], Screen: UsageScreen };
+  function ProfiledShell() {
+    const address = useAddress();
+    const active = address.path === '/usage' ? routeB : routeA;
+    return <Profiler id="shell" onRender={() => { commits.shell++; }}>
+      <Shell header={<Profiler id="header" onRender={() => { commits.header++; }}><Header /></Profiler>}>
+        <Profiler id="stage" onRender={() => { commits.stage++; }}>
+          <RegisteredScreens route={active} address={address} fallback={<main />} />
+        </Profiler>
+      </Shell>
+    </Profiler>;
+  }
+
+  render(<ConsoleDataProvider store={store}><ShellServices><HeaderServices><ProfiledShell /></HeaderServices></ShellServices></ConsoleDataProvider>);
+  await flush();
+  await userEvent.setup().click(screen.getByRole('link', { name: '사용량' }));
+  await screen.findByRole('heading', { name: 'Usage fixture' });
+  await flush();
+  reset();
+
+  act(() => {
+    store.rows({ source: 'B', tasks: [{ id: 'tb', goal: 'gb', title: 'Other', status: 'running' }], counts: { running: 4, blocked: 0, pending: 0, done: 0 } });
+    store.tables({ project: 'B', tables: ['usage', 'quotas', 'decisions', 'task_edges'] });
+    store.tables({ project: 'A', tables: ['usage', 'quotas', 'decisions', 'task_edges', 'chat_marks'] });
+  });
+  await flush();
+  expect(commits).toEqual({ shell: 0, header: 0, stage: 0, hidden: 0 });
+
+  act(() => {
+    store.rows({ source: 'B', tasks: [{ id: 't1', goal: 'g1', status: 'blocked', human_questions: [{ seq: 1 }] }] });
+  });
+  await flush();
+  expect(screen.getByRole('link', { name: 'Goal 1' })).toBeTruthy();
+  expect(commits.header).toBe(0);
+  expect(commits.stage).toBe(0);
+  expect(commits.hidden).toBe(0);
+  expect(commits.shell).toBeGreaterThan(0);
+
+  reset();
+  act(() => {
+    store.rows({ source: 'B', tasks: [
+      { id: 't1', goal: 'g1', status: 'blocked', human_questions: [{ seq: 1 }] },
+      { id: 't2', goal: 'g2', status: 'blocked', human_questions: [{ seq: 2 }] },
+    ] });
+  });
+  await flush();
+  expect(screen.getByRole('link', { name: 'Goal 2' })).toBeTruthy();
+  expect(commits.header).toBe(0);
+  expect(commits.stage).toBe(0);
+  expect(commits.hidden).toBe(0);
 });

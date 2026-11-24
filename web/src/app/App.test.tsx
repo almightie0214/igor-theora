@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RoutedApp as ConnectedApp } from './RoutedApp';
 import { ConsoleDataProvider, ConsoleStore } from '../data';
-import { CurrentProjectContext, useNavigate } from './navigation';
+import { CurrentProjectContext, useAddress, useNavigate } from './navigation';
 import { createRouter } from './route';
 import { readAddress } from './address';
 import type { Route, ScreenProps } from './route';
@@ -203,6 +203,30 @@ describe('screen registry', () => {
     expect(screen.getByRole('link', { name: '새로고침' }).getAttribute('href')).toBe(location.href);
     act(() => navigate('/tasks', { replace: true }));
     expect(screen.getByRole('heading', { name: 'Tasks status' })).toBeTruthy();
+  });
+
+  it('keeps the same Address object identity until the address or current project changes', () => {
+    window.history.replaceState(null, '', '/tasks?project=Alpha');
+    let current = 'Alpha';
+    const Wrapper = ({ children }: PropsWithChildren) => <CurrentProjectContext.Provider value={current}>{children}</CurrentProjectContext.Provider>;
+    const hook = renderHook(() => ({ address: useAddress(), navigate: useNavigate() }), { wrapper: Wrapper });
+    const initial = hook.result.current.address;
+    hook.rerender();
+    expect(hook.result.current.address).toBe(initial);
+
+    act(() => hook.result.current.navigate('/tasks?project=Beta'));
+    const moved = hook.result.current.address;
+    expect(moved).not.toBe(initial);
+    expect(moved.project).toBe('Beta');
+    hook.rerender();
+    expect(hook.result.current.address).toBe(moved);
+
+    current = 'Gamma';
+    hook.rerender();
+    expect(hook.result.current.address).not.toBe(moved);
+    const switched = hook.result.current.address;
+    hook.rerender();
+    expect(hook.result.current.address).toBe(switched);
   });
 });
 

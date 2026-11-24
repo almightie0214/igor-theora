@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
 import { useNavigate } from '../../app/navigation';
 import { applyLanguage } from '../../app/language';
+import { useChatDetail } from './details';
 import { useWorkspaceList, useWorkspaceSummary } from './summary';
 import { readFixture } from './test-harness';
 
@@ -143,4 +144,38 @@ it('keeps the Goal badge on auxiliary direct entry and round trips, while header
   expect(calls.every(path => path === '/api/design' || path === '/api/projects')).toBe(true);
   expect(calls.filter(path => path === '/api/design')).toHaveLength(3);
   hook.unmount();
+});
+
+it('re-reads /api/design and /api/design/<id> on approval note events, ignores unsubscribed tables, and shares one summary model', async () => {
+  const f = readFixture();
+  const hook = renderHook(() => ({
+    first: useWorkspaceSummary(),
+    second: useWorkspaceSummary(),
+    detail: useChatDetail('A', 7, true),
+  }), { wrapper: f.SummaryWrapper });
+  expect(hook.result.current.first).toBe(hook.result.current.second);
+  expect(f.requests.calls.map(call => call.path)).toEqual(['/api/design', '/api/design/7?project=A']);
+  await act(async () => {
+    f.requests.calls[0].reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [{ project: 'A', id: 7, title: 'Chat' }] });
+    f.requests.calls[1].reply({ chat: { project: 'A', id: 7, title: 'Chat' }, turns: [], drafts: [] });
+  });
+  const settled = hook.result.current.first;
+  expect(hook.result.current.second).toBe(settled);
+
+  act(() => {
+    f.store.rows({ source: 'A', counts: { running: 3 } });
+    f.store.tables({ project: 'A', tables: ['chat_marks', 'quotas', 'quota_observations', 'decisions', 'task_edges'] });
+    f.store.tables({ project: 'B', tables: ['chat_marks', 'quotas', 'decisions', 'task_edges'] });
+  });
+  expect(hook.result.current.first).toBe(settled);
+  expect(f.requests.calls).toHaveLength(2);
+
+  act(() => f.store.tables({ project: 'A', tables: ['events'] }));
+  expect(f.requests.calls.slice(2).map(call => call.path)).toEqual(['/api/design', '/api/design/7?project=A']);
+  await act(async () => {
+    f.requests.calls[2].reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [{ project: 'A', id: 7, title: 'Chat', asks: 1 }] });
+    f.requests.calls[3].reply({ chat: { project: 'A', id: 7, title: 'Chat', asks: 1 }, turns: [], drafts: [] });
+  });
+  expect(hook.result.current.first.attentionCount).toBe(1);
+  expect(hook.result.current.detail.data?.chat.asks).toBe(1);
 });

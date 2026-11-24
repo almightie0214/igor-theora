@@ -58,7 +58,7 @@ it.each(['task', 'goal'] as const)('%s separates initial loading, refresh errors
   await reply(1, { error: 'cannot read' }, 500);
   expect(view()).toMatchObject({ data: { spec: kind === 'task' ? 'Task definition' : 'Goal definition' }, error: 'cannot read', stale: true, confirmed: false, refreshing: false, updatedAt: confirmed });
   // Failure is not a cache hit, but unrelated rerenders do not spin a retry loop.
-  act(() => store.tables({ project: 'A', tables: ['usage'] }));
+  act(() => store.tables({ project: 'A', tables: ['quotas'] }));
   show({ refreshToken: 1 });
   expect(requests.calls).toHaveLength(2);
   show({ active: false, refreshToken: 1 }); show({ refreshToken: 1 });
@@ -131,7 +131,7 @@ it.each(['task', 'goal'] as const)('%s defers and coalesces relevant revisions/m
   await reply(0);
   act(() => {
     store.tables({ project: 'B', tables: ['tasks', 'goals'] });
-    store.tables({ project: 'A', tables: ['quotas'] });
+    store.tables({ project: 'A', tables: ['quotas', 'events'] });
     store.rows({ source: 'A', engine: { state: 'running' } });
   });
   expect(requests.calls).toHaveLength(1);

@@ -23,8 +23,8 @@ export type DetailOptions = {
 export type DetailResult<T> = {
   data?: T; loading: boolean; refreshing: boolean; stale: boolean; confirmed?: boolean; error?: Error; updatedAt?: number;
 };
-const taskTables = ['tasks', 'runs', 'events', 'task_inputs', 'design_chats', 'design_turns'];
-const goalTables = ['goals', 'tasks'];
+const taskTables = ['tasks', 'goals', 'runs', 'usage', 'task_edges', 'human_questions', 'task_inputs', 'design_chats', 'design_turns', 'run_control'];
+const goalTables = ['goals', 'tasks', 'task_edges'];
 const taskSummaryFields = ['project', 'execution_control'];
 const taskDetailFields = [...taskSummaryFields, 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'pending_inputs'];
 type Projection<T> = (detail: T, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined) => T;
