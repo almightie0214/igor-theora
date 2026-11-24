@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { Key } from 'react-aria-components';
 import { panelRevision } from '../../../data';
-import type { ConsoleState, Row, SourceSnapshot } from '../../../data';
+import type { ConsoleState, SourceSnapshot } from '../../../data';
 import { reconcile } from '../../../data/merge';
 import { useActiveSelector } from '../../detail/ExecutionControls';
 import type { BoardContext } from '../BoardScreen';
@@ -75,20 +75,9 @@ export function useGoalData(context: BoardContext, folds: ReadonlyMap<Key, boole
     read: !address.search && eligible && !source.error && !(grouping && folds.get(groupKey('project', source.id)))
       && (folds.get(band(source.id)) === false || selected.has('done') || selected.has('blocked')),
   })));
-  // Retain last successful identities while a new revision is pending or fails.
-  const [previous, setPrevious] = useState<Readonly<Record<string, { rows: readonly Row[]; at: string }>>>({});
-  const next = { ...previous };
-  const changed = sources.some(source => heads[source.id]?.rows && heads[source.id].rows !== previous[source.id]?.rows);
-  if (changed) {
-    sources.forEach(source => {
-      const rows = heads[source.id]?.rows;
-      if (rows && rows !== previous[source.id]?.rows) next[source.id] = { rows, at: new Date().toISOString() };
-    });
-    setPrevious(next);
-  }
   const currentKeys = new Set(board.goals.map(goalKey));
   const goals = address.search ? board.goals : [...board.goals, ...sources.flatMap(source =>
-    (source.finished?.goals ? heads[source.id]?.rows ?? next[source.id]?.rows ?? [] : [])
+    (source.finished?.goals ? heads[source.id]?.rows ?? [] : [])
       .map(goal => ({ ...goal, project: source.id, project_name: source.name }) as BoardGoal)
       .filter(goal => !currentKeys.has(goalKey(goal))))];
   const unique = [...new Map(goals.map(goal => [goalKey(goal), goal])).values()];
@@ -108,5 +97,5 @@ export function useGoalData(context: BoardContext, folds: ReadonlyMap<Key, boole
     counts.set('done', (counts.get('done') ?? 0) + (source.finished?.done ?? 0));
     counts.set('blocked', (counts.get('blocked') ?? 0) + (source.finished?.total ?? 0) - (source.finished?.done ?? 0));
   });
-  return { ...board, sources, goals: matching, heads, headTimes: next, reads, counts, grouping, band };
+  return { ...board, sources, goals: matching, heads, reads, counts, grouping, band };
 }

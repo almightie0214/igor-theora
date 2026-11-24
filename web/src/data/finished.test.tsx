@@ -31,7 +31,7 @@ it.each([
   }
 });
 
-it('keys finished heads by source, rev and summary, reuses cached reads, and rejects stale responses', async () => {
+it('keys finished heads by source, rev and summary, reuses cached reads, and finishes in-flight reads before following up on rev changes', async () => {
   const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
   store.setVisible(true); store.base(base()); store.base(base('B'));
   const a = store.finished.load('A'), same = store.finished.load('A'), b = store.finished.load('B');
@@ -45,12 +45,41 @@ it('keys finished heads by source, rev and summary, reuses cached reads, and rej
   const rich = store.finished.load('A', true);
   expect(requests.calls[2].path).toBe('/api/project-board?finished=1&summary=1&project=A');
   store.rows({ source: 'A', finished: { rev: 'two', goals: 1 } });
+  const mid = store.finished.load('A');
+  store.rows({ source: 'A', finished: { rev: 'three', goals: 1 } });
   const newer = store.finished.load('A');
-  requests.calls[3].reply({ goals: [{ id: 'new' }] }); await newer;
+  expect(requests.calls).toHaveLength(3);
+  expect(requests.calls[2].init.signal?.aborted).toBe(false);
   requests.calls[2].reply({ goals: [{ id: 'old', summary: 'stale' }] }); await rich;
+  expect(requests.calls).toHaveLength(4);
+  expect(requests.calls[3].path).toBe('/api/project-board?finished=1&project=A');
+  // While the follow-up reads, get retains the last response of each form.
+  expect(store.finished.get('A')).toMatchObject({ rows: [{ id: 'old', summary: 'stale' }], loading: true });
+  expect(store.finished.get('A', true)).toMatchObject({ rows: [{ id: 'old', summary: 'stale' }], loading: true });
+  requests.calls[3].reply({ goals: [{ id: 'new' }] }); await Promise.all([mid, newer]);
+  expect(requests.calls).toHaveLength(4);
   expect(store.finished.get('A').rows).toEqual([{ id: 'new' }]);
   expect(store.finished.get('A', true).rows).toBeUndefined();
   expect(store.finished.get('B').rows![0].title).toBe('B');
+});
+
+it('serves both summary and plain consumers with one GET when summary leads for a rev', async () => {
+  const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
+  store.setVisible(true); store.base(base());
+  const demand = new AbortController();
+  const rich = store.finished.load('A', true, demand.signal);
+  const plain = store.finished.load('A', false);
+  expect(requests.calls).toHaveLength(1);
+  expect(requests.calls[0].path).toBe('/api/project-board?finished=1&summary=1&project=A');
+  requests.calls[0].reply({ goals: [{ id: 'done', summary: 'full' }] });
+  await Promise.all([rich, plain]);
+  expect(requests.calls).toHaveLength(1);
+  expect(store.finished.get('A').rows).toEqual([{ id: 'done', summary: 'full' }]);
+  expect(store.finished.get('A', true).rows).toEqual([{ id: 'done', summary: 'full' }]);
+  // Even after the summary consumer leaves, a plain consumer reuses the same rev without a second GET.
+  demand.abort();
+  await store.finished.load('A', false);
+  expect(requests.calls).toHaveLength(1);
 });
 
 it('does not read while hidden, keeps retryable failures, and upgrades an in-flight summary request once', async () => {

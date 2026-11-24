@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-aria-components';
 import type { Address } from '../../app/address';
 import { taskHref } from '../../app/address';
 import { t } from '../../app/language';
-import { useApi, useDataSelector, useFinishedHeads, usePanelRevision } from '../../data';
+import { RoundReader, useApi, useDataSelector, useFinishedHeads, usePanelRevision } from '../../data';
 import type { Row } from '../../data/types';
 import { Button, Icon, StatusIndicator } from '../../parts/controls';
 import { TimeTag } from '../../parts/controls';
@@ -12,33 +12,34 @@ import { goalHref, goalNumber } from './types';
 import type { Project, Task } from './types';
 
 const taskTables = ['tasks', 'goals'];
+type GoalTasks = { stamp: string; tasks: readonly Task[]; done: boolean };
 function useGoalTasks(project: string, goal: Row, open: boolean) {
   const api = useApi(), visible = useDataSelector(state => state.visible);
   const revision = usePanelRevision(project, taskTables);
   const rev = useDataSelector(state => state.sources[project]?.finished?.rev);
   const stamp = JSON.stringify([revision, rev]);
-  type Entry = { stamp: string; tasks: readonly Task[]; done: boolean; retry: number; error?: string };
-  const [entry, setEntry] = useState<Entry>();
-  const cache = useRef<Entry | undefined>(undefined);
+  const target = JSON.stringify([project, goal.id]);
+  const [reader] = useState(() => new RoundReader<GoalTasks>());
   const [retry, setRetry] = useState(0);
-  const current = entry && (entry.stamp === stamp || entry.done && goal.status === 'done');
-  const loading = open && visible && (!entry || entry.retry !== retry || !current && !entry.error);
+  const snapshot = useSyncExternalStore(reader.subscribe, reader.getSnapshot, reader.getSnapshot);
+  // Received done tasks for a done Goal never revalidate on later signals.
+  const locked = snapshot.target === target && !snapshot.error && Boolean(snapshot.data?.done && goal.status === 'done');
+  const signal = locked ? snapshot.data!.stamp : stamp;
   useEffect(() => {
-    const previous = cache.current;
-    if (!open || !visible) return;
-    if (previous?.error && previous.retry === retry) return;
-    if (previous && !previous.error && (previous.stamp === stamp || previous.done && goal.status === 'done')) return;
-    const publish = (entry: Entry) => { cache.current = entry; setEntry(entry); };
-    const controller = new AbortController();
-    void api.get<{ status: string; tasks: readonly Task[] }>(`/api/goal-tasks/${encodeURIComponent(goal.id)}`,
-      { project, signal: controller.signal }).then(data => {
-        if (!controller.signal.aborted) publish({ stamp, tasks: data.tasks, done: data.status === 'done', retry });
-      }, error => {
-        if (!controller.signal.aborted) publish({ stamp, tasks: previous?.tasks ?? [], done: false, error: String(error.message), retry });
-      });
-    return () => controller.abort();
-  }, [api, project, goal.id, goal.status, open, visible, stamp, retry]);
-  return { entry, loading, retry: () => setRetry(value => value + 1) };
+    reader.sync({
+      target, signal, visible: open && visible, refresh: retry,
+      run: async (abort, previous) => {
+        if (previous?.done && goal.status === 'done') return { ...previous, stamp: signal };
+        const data = await api.get<{ status: string; tasks: readonly Task[] }>(
+          `/api/goal-tasks/${encodeURIComponent(goal.id)}`, { project, signal: abort });
+        return { stamp: signal, tasks: data.tasks, done: data.status === 'done' };
+      },
+    });
+  }, [reader, api, project, goal.id, goal.status, target, signal, open, visible, retry]);
+  useEffect(() => () => reader.pause(), [reader]);
+  const state = reader.project(target, signal, retry);
+  const entry = state.data || state.error ? { tasks: state.data?.tasks ?? [], error: state.error?.message } : undefined;
+  return { entry, loading: state.running, retry: () => setRetry(value => value + 1) };
 }
 function FinishedGoal({ project, goal, address, projects, now, active }: {
   project: string; goal: Row; address: Address; projects: readonly Project[]; now: number; active: boolean;
@@ -74,15 +75,10 @@ function FinishedSource({ project, open, address, projects, now }: {
   project: string; open: boolean; address: Address; projects: readonly Project[]; now: number;
 }) {
   const heads = useFinishedHeads(project, false, open);
-  // A missing current-rev result means revalidation, not removal. Only a
-  // successful response (including []) replaces the rendered Goal identities.
-  const [previousRows, setPreviousRows] = useState(heads.rows);
-  if (heads.rows && heads.rows !== previousRows) setPreviousRows(heads.rows);
-  const rows = heads.rows ?? previousRows;
   return <>
     {heads.loading && <li role="status">{t('불러오는 중…')}</li>}
     {heads.error && <li role="alert">{project}: {t('불러오지 못함 — 다시 펼치세요')}</li>}
-    {rows?.map(goal => <FinishedGoal key={goal.id} project={project} goal={goal} address={address} projects={projects} now={now} active={open} />)}
+    {heads.rows?.map(goal => <FinishedGoal key={goal.id} project={project} goal={goal} address={address} projects={projects} now={now} active={open} />)}
   </>;
 }
 export function FinishedGoals({ address, projects, now }: { address: Address; projects: readonly Project[]; now: number }) {

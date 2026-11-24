@@ -136,7 +136,7 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
       const open = add({ type: 'group', id: data.band(project), label: `${t('끝난 Goal')} · ${waiting ? '—' : t('{0}개', count)}`, rows: [] }, true);
       if (open) {
         if (!context.address.search) sources.filter(source => source.finished?.goals).forEach(source => {
-          const feedback = headFeedback(source.id, source.name, data.heads[source.id], data.headTimes[source.id]?.at);
+          const feedback = headFeedback(source.id, source.name, data.heads[source.id]);
           if (feedback) items.push(feedback);
         });
         sortGoals(finished, context.projects, order).forEach(appendGoal);

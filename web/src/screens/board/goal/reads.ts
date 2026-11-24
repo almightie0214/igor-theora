@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useConsoleData, useDataSelector } from '../../../data';
-import type { ConsoleStore } from '../../../data';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { RoundReader, useConsoleData, useDataSelector } from '../../../data';
+import type { ApiClient, ConsoleStore } from '../../../data';
 import type { FinishedHeads } from '../../../data/finished';
 import type { BoardGoal, BoardTask } from '../model';
 import { goalKey } from '../model';
@@ -22,7 +22,6 @@ export function useHeads(demands: readonly HeadDemand[]) {
   const serialized = JSON.stringify(demands);
   useEffect(() => {
     if (!visible) return;
-    const controller = new AbortController();
     const wanted = JSON.parse(serialized) as typeof demands;
     const before = observed.current?.store === store ? observed.current.demands : new Map<string, HeadDemand>();
     observed.current = { store, demands: new Map(wanted.map(item => [item.project, item])) };
@@ -32,62 +31,78 @@ export function useHeads(demands: readonly HeadDemand[]) {
       // An already-open sibling is not a new demand or an explicit retry.
       const changed = !previous || previous.rev !== item.rev || !previous.read || item.open && !previous.open;
       if (!changed && store.finished.get(item.project).error) return;
-      void store.finished.load(item.project, false, controller.signal);
+      void store.finished.load(item.project);
     });
-    return () => controller.abort();
   }, [store, serialized, visible]);
   const snapshot = useMemo(() => new HeadSnapshot(store, (JSON.parse(serialized) as HeadDemand[]).map(item => item.project)), [store, serialized]);
   return useSyncExternalStore(store.finished.subscribe, snapshot.read, snapshot.read);
 }
+
 export type TaskRead = { revision: string; rows?: readonly BoardTask[]; error?: string; loading: boolean; at?: string };
 export type TaskDemand = { goal: BoardGoal; revision: string };
+type Slot = { reader: RoundReader<readonly BoardTask[]>; revision: string; goal: BoardGoal };
+
+/** Per-Goal RoundReader pool: folding pauses only that Goal while preserving confirmed rows;
+ * signal changes finish the running read and run one follow-up. */
+class EndedTaskPool {
+  private slots = new Map<string, Slot>();
+  private listeners = new Set<() => void>();
+  private snapshot: Readonly<Record<string, TaskRead>> = {};
+  constructor(private api: ApiClient) {}
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  getSnapshot = () => this.snapshot;
+  sync(demands: readonly TaskDemand[], visible: boolean) {
+    const wanted = new Map(demands.map(demand => [goalKey(demand.goal), demand]));
+    this.slots.forEach((slot, key) => {
+      if (wanted.has(key)) return;
+      slot.reader.sync({ target: key, signal: slot.revision, visible: false, run: signal => this.read(slot.goal, signal) });
+    });
+    demands.forEach(({ goal, revision }) => {
+      const key = goalKey(goal);
+      let slot = this.slots.get(key);
+      if (!slot) {
+        const reader = new RoundReader<readonly BoardTask[]>();
+        slot = { reader, revision, goal };
+        this.slots.set(key, slot);
+        reader.subscribe(this.publish);
+      } else {
+        slot.revision = revision;
+        slot.goal = goal;
+      }
+      slot.reader.sync({ target: key, signal: revision, visible, run: signal => this.read(slot.goal, signal) });
+    });
+  }
+  pause() { this.slots.forEach(slot => slot.reader.pause()); }
+  private async read(goal: BoardGoal, signal: AbortSignal): Promise<readonly BoardTask[]> {
+    const data = await this.api.get<{ tasks: readonly BoardTask[] }>(
+      `/api/goal-tasks/${encodeURIComponent(goal.id)}`, { project: goal.project, signal });
+    return data.tasks.map(task => ({
+      ...task, project: goal.project, goal: goal.id,
+      goal_seq: goal.seq, goal_title: goal.title, project_name: goal.project_name,
+    }));
+  }
+  private publish = () => {
+    const next: Record<string, TaskRead> = {};
+    this.slots.forEach(({ reader, revision }, key) => {
+      const state = reader.getSnapshot();
+      next[key] = {
+        revision, rows: state.data, error: state.error?.message, loading: state.running,
+        at: state.updatedAt ? new Date(state.updatedAt).toISOString() : undefined,
+      };
+    });
+    this.snapshot = next;
+    this.listeners.forEach(listener => listener());
+  };
+}
+
 /** The board retains completed Task rows across folds, but closed Goals revalidate on source changes. */
 export function useEndedTasks(demands: readonly TaskDemand[]) {
   const store = useConsoleData(), visible = useDataSelector(state => state.visible);
-  const cache = useRef<Record<string, TaskRead>>({});
-  const active = useRef(new Map<string, { revision: string; controller: AbortController }>());
-  const required = useRef(new Map<string, string>());
-  const [entries, setEntries] = useState<Record<string, TaskRead>>({});
+  const pool = useMemo(() => new EndedTaskPool(store.api), [store]);
   const serialized = JSON.stringify(demands);
   useEffect(() => {
-    const requests = active.current;
-    return () => {
-      requests.forEach(request => request.controller.abort()); requests.clear(); required.current.clear();
-    };
-  }, [store]);
-  // Membership changes reconcile individual keys; only leaving the view cancels every request.
-  useEffect(() => {
-    const demands = visible ? JSON.parse(serialized) as TaskDemand[] : [];
-    const next = new Map(demands.map(({ goal, revision }) => [goalKey(goal), revision]));
-    active.current.forEach((request, key) => {
-      if (next.get(key) === request.revision) return;
-      request.controller.abort(); active.current.delete(key);
-    });
-    const previousDemand = required.current; required.current = next;
-    const publish = (key: string, value: TaskRead) => {
-      cache.current = { ...cache.current, [key]: value }; setEntries(cache.current);
-    };
-    demands.forEach(({ goal, revision }) => {
-      const key = goalKey(goal), previous = cache.current[key];
-      if (active.current.has(key)) return;
-      if (previous?.revision === revision && !previous.loading) {
-        if (previous.rows && !previous.error || previous.error && previousDemand.get(key) === revision) return;
-      }
-      const controller = new AbortController(); active.current.set(key, { revision, controller });
-      publish(key, { ...previous, revision, loading: true, error: undefined });
-      void store.api.get<{ tasks: readonly BoardTask[] }>(`/api/goal-tasks/${encodeURIComponent(goal.id)}`,
-        { project: goal.project, signal: controller.signal }).then(data => {
-          if (controller.signal.aborted) return;
-          const rows = data.tasks.map(task => ({ ...task, project: goal.project, goal: goal.id,
-            goal_seq: goal.seq, goal_title: goal.title, project_name: goal.project_name }));
-          active.current.delete(key);
-          publish(key, { revision, rows, loading: false, at: new Date().toISOString() });
-        }, error => {
-          if (controller.signal.aborted) return;
-          active.current.delete(key);
-          publish(key, { ...previous, revision, loading: false, error: String(error.message) });
-        });
-    });
-  }, [store, serialized, visible]);
-  return entries;
+    pool.sync(visible ? JSON.parse(serialized) as TaskDemand[] : [], visible);
+  }, [pool, serialized, visible]);
+  useEffect(() => () => pool.pause(), [pool]);
+  return useSyncExternalStore(pool.subscribe, pool.getSnapshot, pool.getSnapshot);
 }
