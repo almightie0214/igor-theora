@@ -98,6 +98,7 @@ func TestModelTurn(t *testing.T) {
 	t.Run("settings between runs", fixtureBubble(caseTurnSettingsBetweenRuns))
 	t.Run("refresh and checkpoint are not the basis", caseTurnNonMain)
 	t.Run("last run basis", caseTurnLastRunBasis)
+	t.Run("failure cause", caseTurnCause)
 	t.Run("compare stays fixed", caseTurnCompare)
 	t.Run("interrupted attempt reentry", caseTurnReentry)
 	t.Run("missing chain waits for setup", fixtureBubble(func(t *testing.T) {

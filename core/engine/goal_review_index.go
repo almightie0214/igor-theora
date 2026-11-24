@@ -24,6 +24,30 @@ func specMinContextTokens(spec agent.Spec) int {
 	return minTokens
 }
 
+const (
+	goalSpecSizeErrorPrefix = "Goal review request ("
+	goalSpecSizeErrorSuffix = ") exceeds compaction low-water"
+)
+
+func goalSpecSizeError(protected, itemWin, window int) error {
+	return fmt.Errorf("%s%d protected chars, item window %d of %d context tokens%s",
+		goalSpecSizeErrorPrefix, protected, itemWin, window, goalSpecSizeErrorSuffix)
+}
+
+func isGoalSpecSizeResult(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	var result struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal([]byte(raw), &result) != nil {
+		return false
+	}
+	msg := strings.TrimPrefix(result.Error, string(graph.ContextOverflow)+": ")
+	return strings.HasPrefix(msg, goalSpecSizeErrorPrefix) && strings.HasSuffix(msg, goalSpecSizeErrorSuffix)
+}
+
 func (e *Engine) checkGoalSpecSize(a *attemptState, spec agent.Spec) error {
 	if a.task.ID != "goal-review" || spec.Prior != nil {
 		return nil
@@ -45,7 +69,7 @@ func (e *Engine) checkGoalSpecSize(a *attemptState, spec agent.Spec) error {
 	if !fits {
 		return &agent.RunError{
 			Failure: string(graph.ContextOverflow),
-			Cause:   fmt.Errorf("Goal review request (%d protected chars, item window %d of %d context tokens) exceeds compaction low-water", protected, itemWin, window),
+			Cause:   goalSpecSizeError(protected, itemWin, window),
 		}
 	}
 	return nil
