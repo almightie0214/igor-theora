@@ -6,6 +6,9 @@
 .task-log-raw, .task-log-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-sm); line-height: 18px; }
 .task-log-raw { padding: var(--sp-2) var(--sp-3); }
 .task-log-new.control-button { position: absolute; left: 50%; bottom: var(--sp-2); transform: translateX(-50%); z-index: 3; background: var(--p-log-new-bg, var(--bg)); box-shadow: var(--shadow-pop); border: 0; }
+.task-log-attempt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg-group); color: var(--text-sub); font-size: var(--fs-sm); line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.task-log-missing { padding: var(--sp-2); border-bottom: 1px solid var(--line); }
+.task-log-missing > p { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .task-log-heading { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); min-height: 32px; padding: var(--sp-1) var(--sp-2); background: var(--p-run-head-bg, var(--bg-sub)); font-size: var(--fs-sm); line-height: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .task-log-nested { margin-left: var(--sp-3); border-left: 1px solid var(--line); }
 .task-log-nested > .task-log-heading { position: static; }

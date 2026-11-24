@@ -22,8 +22,10 @@ export function fixture(runs: Run[] = []) {
   let task: OverviewTask = makeTaskDetail('A', 'g', 't');
   const reads: string[] = [], copied: string[] = [];
   const bodies = new Map<number, EventBody>();
-  let failure = false, missing = 0, bodyFailure = 0;
+  let failure = false, bodyFailure = 0;
+  const missingRuns = new Set<number>();
   const held = new Map<number, ReturnType<typeof deferred<Response>>>();
+  const heldRuns = new Map<number, ReturnType<typeof deferred<Response>>>();
   const fetch = async (path: string) => {
     reads.push(path);
     const url = new URL(path, 'http://console.local');
@@ -39,7 +41,11 @@ export function fixture(runs: Run[] = []) {
         : Response.json(bodies.get(seq) ?? { text: `body ${seq}` });
     }
     const id = Number(url.searchParams.get('run'));
-    if (failure || id && id === missing) return Response.json({ error: 'log unavailable' }, { status: 500 });
+    if (id) {
+      const wait = heldRuns.get(id); heldRuns.delete(id);
+      if (wait) return wait.promise;
+    }
+    if (failure || id && missingRuns.has(id)) return Response.json({ error: 'log unavailable' }, { status: 500 });
     const selected = id ? runs.filter(entry => entry.run === id) : runs.filter(entry => entry.run >= 10);
     return Response.json(selected.map(entry => filtered(entry, Number(url.searchParams.get('after') ?? 0))));
   };
@@ -53,9 +59,12 @@ export function fixture(runs: Run[] = []) {
   const wrap = (active: boolean) => <ConsoleDataProvider store={store}><ShellServices><Host active={active} /></ShellServices></ConsoleDataProvider>;
   return {
     reads, copied, bodies, store, api,
-    fail(value: boolean) { failure = value; }, missing(id: number) { missing = id; }, bodyFailure(id: number) { bodyFailure = id; },
+    fail(value: boolean) { failure = value; },
+    missing(...ids: number[]) { missingRuns.clear(); ids.filter(Boolean).forEach(id => missingRuns.add(id)); },
+    bodyFailure(id: number) { bodyFailure = id; },
     task(next: Partial<OverviewTask>) { task = { ...task, ...next }; },
     hold(seq: number) { const wait = deferred<Response>(); held.set(seq, wait); return wait; },
+    holdRun(id: number) { const wait = deferred<Response>(); heldRuns.set(id, wait); return wait; },
     push(entries: Run[], project = 'A', taskId = 't') { act(() => store.log({ project, goal: 'g', task: taskId, after: 99, runs: entries })); },
     tables() { act(() => store.tables({ project: 'A', tables: ['task_inputs'] })); },
     reconnect() { act(seed); },

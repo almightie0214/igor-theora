@@ -23,7 +23,7 @@ export const taskStatuses = ['running', 'paused', 'blocked', 'pending', 'done', 
 export const progress = (total: number, done: number) => t('전체 {0} / 완료 {1}', total, done);
 export const processText = (attempt?: number | string | null, round?: number | string | null) => t('시도 {0} · 검토 {1}회차', attempt ?? '—', round ?? 0);
 
-const runPattern = /^run \d+ .+\/a\d+\/(\w+)(?:-r(\d+))? \[\w+\](.*)$/;
+const runPattern = /^run \d+ .+\/a(\d+)\/(\w+)(?:-r(\d+))? \[\w+\](.*)$/;
 export function runHeading(header: string) {
   return header.replace(/^(run \d+ )(.+)\/a(\d+)\/(\w+)(?:-r(\d+))? \[(\w+)\]/,
     (_: string, prefix: string, path: string, attempt: string, stage: string, round: string | undefined, status: string) =>
@@ -42,9 +42,9 @@ export function runRole(stage: string) {
 }
 export function runMeta(header: string) {
   const main = header.match(runPattern);
-  if (main) return { role: runRole(main[1]), round: main[2] ? t('{0}회차', main[2]) : '',
-    extra: main[3].replace(' · 병합 tree gate 중', t(' · 병합 tree gate 중')) };
+  if (main) return { role: runRole(main[2]), attempt: Number(main[1]), round: main[3] ? t('{0}회차', main[3]) : '',
+    extra: main[4].replace(' · 병합 tree gate 중', t(' · 병합 tree gate 중')) };
   const gate = header.match(/^병합 tree gate · run \d+ \[\w+\](.*)$/);
-  if (gate) return { role: 'Gate', round: '', extra: gate[1] };
-  return { role: runHeading(header), round: '', extra: '' };
+  if (gate) return { role: 'Gate', attempt: 0, round: '', extra: gate[1] };
+  return { role: runHeading(header), attempt: 0, round: '', extra: '' };
 }

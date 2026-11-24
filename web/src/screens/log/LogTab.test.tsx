@@ -192,22 +192,94 @@ it('shows error versus empty and retries failed log reads', async () => {
   await screen.findByText(/log unavailable/); expect(screen.queryByText('아직 로그가 없습니다.')).toBeNull();
   f.fail(false); await user.click(button('다시 시도')); await screen.findByText('아직 로그가 없습니다.');
 });
-it('loads continuation ancestors oldest first once, retries a missing ancestor and keeps live buffered results', async () => {
+it('loads continuation ancestors oldest first once, keeps loaded runs visible while an ancestor loads or fails, and retries in place', async () => {
   const f = fixture([
     run(1, [event(99, 'note', { label: 'continued_from', text: '2' }), event(100, 'tool_call', { label: 'read_file', text: 'first.ts' })], { open: false }),
     run(2, [event(200, 'note', { label: 'continued_from', text: '1' }), event(201, 'tool_call', { label: 'search', text: 'middle.ts' })], { open: false }),
     run(10, [event(1, 'note', { label: 'continued_from', text: '2' }), event(2, 'tool_call', { label: 'run', call: 'c', text: 'current.ts', more: true })]),
   ]);
-  f.missing(1); const { user } = f.mount(); await screen.findByText(/log unavailable/);
-  expect(screen.queryByText('current.ts')).toBeNull();
+  const pendingFirst = f.holdRun(1);
+  const { user } = f.mount();
+  await screen.findByText('middle.ts');
+  expect(screen.getByText('current.ts')).toBeTruthy();
+  expect(within(region()).getByRole('status').textContent).toBe('불러오는 중…');
+  expect(region().textContent).toMatch(/불러오는 중….*middle\.ts.*current\.ts/s);
+  await act(async () => pendingFirst.resolve(Response.json({ error: 'log unavailable' }, { status: 500 })));
+  await within(region()).findByText(/log unavailable/);
+  expect(screen.getByText('middle.ts')).toBeTruthy();
+  expect(screen.getByText('current.ts')).toBeTruthy();
+  expect(region().textContent).toMatch(/log unavailable.*다시 시도.*middle\.ts.*current\.ts/s);
   f.push([run(10, [event(3, 'tool_result', { call: 'c', result: 'completed' }), event(4, 'note', { text: 'pushed' })])]);
-  f.missing(0); await user.click(button('다시 시도')); await screen.findByText('first.ts');
-  expect(region().textContent).toMatch(/first.ts.*middle.ts.*current.ts.*completed.*pushed/s);
+  expect(screen.getByText('pushed')).toBeTruthy();
+  f.missing(0);
+  await user.click(within(region()).getByRole('button', { name: '다시 시도' }));
+  await screen.findByText('first.ts');
+  expect(within(region()).queryByText(/log unavailable/)).toBeNull();
+  expect(region().textContent).toMatch(/first\.ts.*middle\.ts.*current\.ts.*completed.*pushed/s);
   const reads = f.reads.length; f.push([run(10, [event(4, 'note', { text: 'pushed' })])]);
   expect(f.reads).toHaveLength(reads); expect(screen.getAllByText('pushed')).toHaveLength(1);
   f.reconnect(); await waitFor(() => expect(f.reads.length).toBeGreaterThan(reads));
   expect(f.reads.slice(reads).filter(path => path.startsWith('/api/log/'))).toEqual(['/api/log/g/t?after=4&project=A']);
   expect(f.reads.filter(path => path.includes('?run=2&'))).toHaveLength(1);
+});
+it('retries each failed continued ancestor independently without hiding other runs', async () => {
+  const f = fixture([
+    run(1, [event(1, 'tool_call', { label: 'read_file', text: 'a1-prev.ts' })], { header: 'run 1 g/t/a1/implement-r1 [failed]', open: false }),
+    run(2, [event(2, 'tool_call', { label: 'read_file', text: 'a2-prev.ts' })], { header: 'run 2 g/t/a2/implement-r1 [failed]', open: false }),
+    run(10, [event(10, 'note', { label: 'continued_from', text: '1' }), event(11, 'tool_call', { label: 'search', text: 'a1-cur.ts' })], {
+      header: 'run 10 g/t/a1/implement-r1 [succeeded]', open: false,
+    }),
+    run(20, [event(20, 'note', { label: 'continued_from', text: '2' }), event(21, 'tool_call', { label: 'search', text: 'a2-cur.ts' })], {
+      header: 'run 20 g/t/a2/implement-r1 [running]',
+    }),
+  ]);
+  f.missing(1, 2);
+  const { user } = f.mount();
+  await screen.findByText('a2-cur.ts');
+  const retries = await within(region()).findAllByRole('button', { name: '다시 시도' });
+  expect(retries).toHaveLength(2);
+  expect(screen.getByText('a1-cur.ts')).toBeTruthy();
+  expect(region().textContent).toMatch(/log unavailable.*a1-cur\.ts.*log unavailable.*a2-cur\.ts/s);
+  const before = f.reads.length;
+  f.missing(2);
+  await user.click(retries[0]);
+  await screen.findByText('a1-prev.ts');
+  expect(f.reads.slice(before).filter(path => path.includes('?run='))).toEqual(['/api/log/g/t?run=1&project=A']);
+  expect(within(region()).getAllByRole('button', { name: '다시 시도' })).toHaveLength(1);
+  expect(region().textContent).toMatch(/a1-prev\.ts.*a1-cur\.ts.*log unavailable.*a2-cur\.ts/s);
+});
+it('inserts attempt boundaries only where the attempt changes without altering run headings', async () => {
+  const f = fixture([
+    run(10, [event(1, 'tool_call', { label: 'read_file', text: 'a1-impl.ts' })], {
+      header: 'run 10 g/t/a1/implement-r1 [succeeded]', model: 'codex/m1', open: false,
+    }),
+    run(11, [event(2, 'tool_call', { label: 'search', text: 'a1-rev.ts' })], {
+      header: 'run 11 g/t/a1/review-r1 [failed]', model: 'codex/m1', open: false,
+    }),
+    run(20, [event(3, 'model_request', { effort: 'high' }), event(4, 'tool_call', { label: 'edit_file', text: 'a2-impl.ts' })], {
+      header: 'run 20 g/t/a2/implement-r1 [succeeded]', model: 'claude/m2', open: false,
+    }),
+    run(21, [event(5, 'tool_call', { label: 'run', text: 'a2-rev.ts' })], {
+      header: 'run 21 g/t/a2/review-r2 [running]', model: 'claude/m2',
+    }),
+    run(30, [event(6, 'note', { text: 'a3-gate' })], {
+      header: '병합 tree gate · run 30 [running]',
+    }),
+  ]);
+  f.task({ runs: [
+    { id: 30, attempt: 3, round: 1, stage: 'gate', status: 'running', failure: '', uncached: 0, output: 0 },
+  ] });
+  f.mount();
+  await screen.findByText('a3-gate');
+  const boundaries = within(region()).getAllByRole('separator');
+  expect(boundaries.map(node => node.textContent)).toEqual(['시도 2', '시도 3']);
+  expect(within(region()).queryByRole('separator', { name: '시도 1' })).toBeNull();
+  expect(region().textContent).toMatch(/a1-impl\.ts.*a1-rev\.ts.*시도 2.*a2-impl\.ts.*a2-rev\.ts.*시도 3.*a3-gate/s);
+  const a2Run = region().querySelector('section[data-run="20"]');
+  expect(a2Run?.firstElementChild?.textContent).toBe('구현자 · claude/m2 · high1회차');
+  expect(a2Run?.firstElementChild?.textContent).not.toContain('시도');
+  const a2Review = region().querySelector('section[data-run="21"]');
+  expect(a2Review?.firstElementChild?.textContent).toBe('검토자 · claude/m22회차');
 });
 it('only paints affected rows, not ended top-level or nested runs, after live append and row expansion', async () => {
   const counts = new Map<string, number>();
