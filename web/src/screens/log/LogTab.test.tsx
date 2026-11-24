@@ -314,3 +314,45 @@ it('records default log fixture reads and preserves explicitly injected log erro
     '/api/log/g/t?project=A', '/log/g/t?project=A', '/api/log/g/t?event=3&project=A',
   ]);
 });
+it('does not abort an in-flight raw log read on SSE bursts and runs one follow-up round', async () => {
+  const f = fixture([run(10, [event(1, 'note', { text: 'initial' })])]);
+  const first = f.holdRaw(), second = f.holdRaw();
+  const { user } = f.mount();
+  await screen.findByText('initial');
+  await user.click(button('원본 보기'));
+  await waitFor(() => expect(f.rawSignals).toHaveLength(1));
+  act(() => {
+    f.store.tables({ project: 'A', tables: ['events'] });
+    f.store.tables({ project: 'A', tables: ['runs'] });
+  });
+  expect(f.rawSignals).toHaveLength(1);
+  expect(f.rawSignals[0]?.aborted).toBe(false);
+  await act(async () => first.resolve(new Response('raw first')));
+  expect(await screen.findByText('raw first')).toBeTruthy();
+  expect(f.rawSignals).toHaveLength(2);
+  await act(async () => second.resolve(new Response('raw second')));
+  expect(await screen.findByText('raw second')).toBeTruthy();
+  expect(f.rawSignals).toHaveLength(2);
+});
+it('does not re-read a settled raw log on same-Task tab round-trips without SSE signals', async () => {
+  const f = fixture([run(10, [event(1, 'note', { text: 'initial' })])]);
+  const first = f.holdRaw(), afterSignal = f.holdRaw();
+  const { user } = f.mount('/task/g/t?source=A');
+  await screen.findByText('initial');
+  await user.click(button('원본 보기'));
+  await waitFor(() => expect(f.rawSignals).toHaveLength(1));
+  await act(async () => first.resolve(new Response('raw settled')));
+  expect(await screen.findByText('raw settled')).toBeTruthy();
+
+  // Tab switch within the same Task hides raw log; returning without SSE must not re-read.
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  await user.click(screen.getByRole('tab', { name: '로그' }));
+  expect(await screen.findByText('raw settled')).toBeTruthy();
+  expect(f.rawSignals).toHaveLength(1);
+
+  // Real events/runs SSE signals still trigger a follow-up read.
+  act(() => { f.store.tables({ project: 'A', tables: ['events'] }); });
+  await waitFor(() => expect(f.rawSignals).toHaveLength(2));
+  await act(async () => afterSignal.resolve(new Response('raw updated')));
+  expect(await screen.findByText('raw updated')).toBeTruthy();
+});

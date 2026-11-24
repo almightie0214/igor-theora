@@ -47,6 +47,10 @@ it.each([
   reply = broken.promise;
   if (refresh === 'hidden') {
     act(() => f.store.setVisible(false));
+    act(() => f.store.setVisible(true));
+    // Clean visibility return without any intervening signal does not reread.
+    expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
+    act(() => { f.store.setVisible(false); f.store.tables({ project: 'A', tables: ['projects'] }); });
     expect(registryState()).toMatchObject({ projects, pending: true, complete: false });
     expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
     act(() => f.store.setVisible(true));
@@ -67,7 +71,7 @@ it.each([
 });
 it.each([
   ['success', 'signal'], ['failure', 'signal'], ['success', 'hidden'], ['failure', 'hidden'],
-] as const)('rejects an obsolete cancelled registry %s after %s without changing readiness, errors or names', async (completion, reason) => {
+] as const)('keeps signal refreshes non-aborting and aborts hidden registry %s after %s', async (completion, reason) => {
   const old = deferred<Response>(), current = deferred<Response>(); let reply = old.promise;
   const f = fixture(undefined, <RegistryProbe />, undefined, () => reply);
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
@@ -76,12 +80,19 @@ it.each([
     act(() => f.store.setVisible(false));
     expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
     act(() => f.store.setVisible(true));
-  } else act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
-  const reads = f.calls.filter(call => call.path === '/api/projects'); expect(reads).toHaveLength(2); expect(reads[0].init.signal?.aborted).toBe(true);
-  expect(registryState()).toMatchObject({ pending: true, complete: false });
-  await act(async () => { old.resolve(new Response(JSON.stringify(completion === 'success'
-    ? { projects: [{ id: 'A', name: 'Obsolete' }] } : { error: 'obsolete failure' }), { status: completion === 'success' ? 200 : 500 })); });
-  expect(registryState()).toMatchObject({ pending: true, complete: false, error: '' });
+    const reads = f.calls.filter(call => call.path === '/api/projects'); expect(reads).toHaveLength(2); expect(reads[0].init.signal?.aborted).toBe(true);
+    expect(registryState()).toMatchObject({ pending: true, complete: false });
+    await act(async () => { old.resolve(new Response(JSON.stringify(completion === 'success'
+      ? { projects: [{ id: 'A', name: 'Obsolete' }] } : { error: 'obsolete failure' }), { status: completion === 'success' ? 200 : 500 })); });
+    expect(registryState()).toMatchObject({ pending: true, complete: false, error: '' });
+  } else {
+    act(() => { f.store.tables({ project: 'A', tables: ['projects'] }); f.store.tables({ project: 'A', tables: ['projects'] }); });
+    const reads = f.calls.filter(call => call.path === '/api/projects'); expect(reads).toHaveLength(1); expect(reads[0].init.signal?.aborted).toBe(false);
+    await act(async () => { old.resolve(new Response(JSON.stringify(completion === 'success'
+      ? { projects: [{ id: 'A', name: 'First' }] } : { error: 'first failure' }), { status: completion === 'success' ? 200 : 500 })); });
+    expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(2);
+    expect(registryState()).toMatchObject({ pending: true, complete: false });
+  }
   await act(async () => { current.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Current' }] }))); });
   expect(registryState()).toMatchObject({ projects: [{ id: 'A', name: 'Current' }], pending: false, complete: true, error: '' });
 });

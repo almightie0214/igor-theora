@@ -77,3 +77,25 @@ it('validates manual Goal JSON locally, retains rejected input, and registers wi
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   expect(f.writes.calls).toHaveLength(1);
 });
+
+it('keeps the draft register button disabled until a follow-up detail read finishes after an in-flight signal', async () => {
+  const f = screenFixture();
+  f.details.B.chat = { id: 8, project: 'B', title: 'Unlinked B', has_draft: true };
+  f.details.B.drafts = [{ id: 'planned', title: 'Plan B', revision: 4, ready: true,
+    body: { summary: 'Summary B', design: 'Full design B', tasks: [] } }];
+  f.setChats([f.details.A.chat, f.details.B.chat]);
+  const first = f.holdDetail(), second = f.holdDetail();
+  f.mount();
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/design/8?project=B')).toHaveLength(1));
+  act(() => f.store.tables({ project: 'B', tables: ['design_drafts'] }));
+  const detailCalls = () => f.calls.filter(call => call.path === '/api/design/8?project=B');
+  expect(detailCalls()).toHaveLength(1);
+  expect(detailCalls()[0].init.signal?.aborted).toBe(false);
+  await act(async () => first.resolve(Response.json(f.details.B)));
+  expect(await screen.findByText('Summary B')).toBeTruthy();
+  expect(detailCalls()).toHaveLength(2);
+  const register = screen.getByRole('button', { name: '등록' });
+  expect(register.hasAttribute('disabled')).toBe(true);
+  await act(async () => second.resolve(Response.json(f.details.B)));
+  await waitFor(() => expect(screen.getByRole('button', { name: '등록' }).hasAttribute('disabled')).toBe(false));
+});

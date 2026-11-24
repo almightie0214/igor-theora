@@ -16,8 +16,9 @@ export function useAccounts() {
   const project = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
   const revision = usePanelRevision(project, ['quotas', 'login']);
   const [retry, setRetry] = useState(0);
-  const read = useRead<readonly QuotaRow[]>([{ key: 'accounts-quotas', path: '/api/quotas',
-    revision: JSON.stringify([project, revision, retry]) }], visible)['accounts-quotas'];
+  const key = `accounts-quotas:${project}`;
+  const read = useRead<readonly QuotaRow[]>([{ key, path: '/api/quotas',
+    revision: JSON.stringify([revision, retry]) }], visible)[key];
   const { orders, reorder } = useAccountOrder(controller, data.accounts ?? emptyAccounts, toasts);
   const logins = useAccountLogins(controller, data, toasts);
   const refreshing = useRef(false), [refreshBusy, setRefreshBusy] = useState(false);

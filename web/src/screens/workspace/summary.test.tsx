@@ -86,7 +86,8 @@ it('shares identity/count with the visible list, refreshes summaries on SSE, and
   expect(hook.result.current.list.attention.map(item => item.key)).toEqual(hook.result.current.summary.attention.map(item => item.key));
   expect(hook.result.current.summary.attention[0].progress).toBeUndefined();
   act(() => f.store.tables({ project: 'B', tables: ['events'] }));
-  expect(hook.result.current.summary.attentionComplete).toBe(false);
+  expect(hook.result.current.summary.chats.fresh).toBe(false);
+  expect(hook.result.current.summary.attentionComplete).toBe(true);
   await act(async () => f.requests.calls[1].reply({ projects: [{ id: 'A' }, { id: 'B', error: 'offline' }], partial: true,
     chats: [{ project: 'A', id: 7, goal: 'g', title: 'Goal', asks: 1 }] }));
   expect(hook.result.current.summary.attentionCount).toBe(2);

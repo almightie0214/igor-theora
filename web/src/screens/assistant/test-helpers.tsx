@@ -23,12 +23,13 @@ export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 
   const state = { data: { revision: 'r0', assistant: structuredClone(assistant) } as SettingsData,
     post: null as Promise<Response> | null, mcpRead: null as Promise<Response> | null, status: 200, mcpStatus: 200 };
   const calls: { path: string; method: string; body: Record<string, unknown> | Blob }[] = [];
+  const mcpSignals: (AbortSignal | null | undefined)[] = [];
   const api = new ApiClient(async (path, init) => {
     const method = init.method ?? 'GET';
     const body = init.body instanceof Blob ? init.body : init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ path, method, body });
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
-    if (path === '/api/mcp') return state.mcpRead ?? Response.json({ servers }, { status: state.mcpStatus });
+    if (path === '/api/mcp') { mcpSignals.push(init.signal); return state.mcpRead ?? Response.json({ servers }, { status: state.mcpStatus }); }
     if (path.startsWith('/api/settings')) return Response.json(state.data);
     if (method !== 'POST') return Response.json({});
     if (state.post) return state.post;
@@ -41,5 +42,5 @@ export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 
   const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><RoutedApp routes={[
     { name: 'settings', paths: [/^\/settings/], Screen: props => <SettingsScreen {...props} sections={sections} /> },
   ]} /></CurrentProjectContext></ConsoleDataProvider>);
-  return { ...view, store, state, calls };
+  return { ...view, store, state, calls, mcpSignals };
 }

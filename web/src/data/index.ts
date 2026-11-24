@@ -8,6 +8,8 @@ export { ConsoleStore, homeEngine, panelRevision } from './store';
 export type { ConsoleState, SourceSignal } from './store';
 export { ConsoleDataProvider, ConsoleDataContext, useConsoleData, useApi, useDataSelector,
   useSource, useHomeEngine, usePanelRevision, useTaskLog, useFinishedHeads, useDataErrors } from './context';
+export { RoundReader, emptyRound, useRoundRead } from './reads';
+export type { RoundInput, RoundState } from './reads';
 export type { TaskLog } from './logs';
 export type { FinishedHeads } from './finished';
 export type { Row, SourceSnapshot, EngineState, TaskRef, LogEvent, LogRun, BaseMessage,

@@ -42,29 +42,30 @@ function fixture(kind: Kind = 'task', initial: Props = {}, strict = false) {
   return { store, requests, show, reply, unmount: rendered.unmount };
 }
 const view = () => JSON.parse(screen.getByTestId('detail').textContent ?? '{}') as {
-  data?: Record<string, unknown>; loading: boolean; refreshing: boolean; stale: boolean; error?: string; updatedAt?: number;
+  data?: Record<string, unknown>; loading: boolean; refreshing: boolean; stale: boolean; confirmed?: boolean; error?: string; updatedAt?: number;
 };
 
 it.each(['task', 'goal'] as const)('%s separates initial loading, refresh errors and successful manual-token consumption', async kind => {
   const { store, requests, show, reply } = fixture(kind);
   expect(requests.calls[0].path).toBe(`/api/${kind}/${kind === 'task' ? 'g/t' : 'g'}?project=A`);
-  expect(view()).toMatchObject({ loading: true, refreshing: false, stale: true });
+  expect(view()).toMatchObject({ loading: true, refreshing: false, stale: true, confirmed: false });
   await reply(0);
   const confirmed = view().updatedAt;
   expect(confirmed).toEqual(expect.any(Number));
-  expect(view()).toMatchObject({ loading: false, refreshing: false, stale: false });
+  expect(view()).toMatchObject({ loading: false, refreshing: false, stale: false, confirmed: true });
   show({ refreshToken: 1 });
-  expect(view()).toMatchObject({ loading: false, refreshing: true, stale: true, updatedAt: confirmed });
+  expect(view()).toMatchObject({ loading: false, refreshing: true, stale: true, confirmed: true, updatedAt: confirmed });
   await reply(1, { error: 'cannot read' }, 500);
-  expect(view()).toMatchObject({ data: { spec: kind === 'task' ? 'Task definition' : 'Goal definition' }, error: 'cannot read', stale: true, refreshing: false, updatedAt: confirmed });
+  expect(view()).toMatchObject({ data: { spec: kind === 'task' ? 'Task definition' : 'Goal definition' }, error: 'cannot read', stale: true, confirmed: false, refreshing: false, updatedAt: confirmed });
   // Failure is not a cache hit, but unrelated rerenders do not spin a retry loop.
   act(() => store.tables({ project: 'A', tables: ['usage'] }));
   show({ refreshToken: 1 });
   expect(requests.calls).toHaveLength(2);
   show({ active: false, refreshToken: 1 }); show({ refreshToken: 1 });
   expect(requests.calls).toHaveLength(3);
+  expect(view()).toMatchObject({ refreshing: true, stale: true, confirmed: false });
   await reply(2);
-  expect(view().error).toBeUndefined(); expect(view().stale).toBe(false);
+  expect(view().error).toBeUndefined(); expect(view()).toMatchObject({ stale: false, confirmed: true });
   show({ active: false, refreshToken: 1 }); show({ refreshToken: 1 }); show({ refreshToken: 1 });
   expect(requests.calls).toHaveLength(3);
 });
@@ -152,15 +153,26 @@ it.each(['task', 'goal'] as const)('%s defers and coalesces relevant revisions/m
   expect(requests.calls).toHaveLength(3); expect(view().stale).toBe(false);
 });
 
-it.each(['task', 'goal'] as const)('%s does not consume an obsolete revision or token when SSE overtakes a read', async kind => {
+it.each(['task', 'goal'] as const)('%s keeps the first read running when SSE overtakes it, replays snapshot observations, and runs one follow-up', async kind => {
   const { store, requests, reply, show } = fixture(kind);
-  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
-  expect(requests.calls[0].init.signal?.aborted).toBe(true);
+  act(() => {
+    store.rows({ source: 'A', tasks: [task({ title: 'Live Task', status: 'running' })], goals: [{ id: 'g', title: 'Live Goal', status: 'running' }] });
+    store.tables({ project: 'A', tables: ['tasks'] });
+    store.tables({ project: 'A', tables: ['tasks'] });
+  });
+  expect(requests.calls).toHaveLength(1);
+  expect(requests.calls[0].init.signal?.aborted).toBe(false);
   await reply(0);
-  expect(view().data).toBeUndefined();
+  expect(view()).toMatchObject({
+    data: { title: kind === 'task' ? 'Live Task' : 'Live Goal', status: 'running' },
+    stale: true, confirmed: true, refreshing: true,
+  });
+  expect(requests.calls).toHaveLength(2);
   show({ refreshToken: 1 });
-  expect(requests.calls[1].init.signal?.aborted).toBe(true);
-  await reply(1); expect(view().data).toBeUndefined();
+  expect(requests.calls[1].init.signal?.aborted).toBe(false);
+  await reply(1);
+  expect(view().stale).toBe(true);
+  expect(requests.calls).toHaveLength(3);
   await reply(2); expect(view().stale).toBe(false);
   show({ active: false, refreshToken: 1 }); show({ refreshToken: 1 });
   expect(requests.calls).toHaveLength(3);

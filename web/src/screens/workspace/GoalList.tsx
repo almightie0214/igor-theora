@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import type { Status } from '../../parts/controls';
+import { readConfirmed } from './types';
 import type { WorkspaceItem, WorkspaceModel } from './types';
 
 function listGroups(model: WorkspaceModel) {
@@ -24,7 +25,7 @@ function unknownActivity(item: WorkspaceItem, model: WorkspaceModel) {
   return listed || model.history.ranges.find(range => range.project === target.project)?.hasMore !== true;
 }
 function recentUnconfirmed(model: WorkspaceModel) {
-  return model.coverage.some(({ finished }) => finished && (!finished.heads.fresh || !finished.history.fresh))
+  return model.coverage.some(({ finished }) => finished && (!readConfirmed(finished.heads) || !readConfirmed(finished.history)))
     || model.unknownRecent.some(item => unknownActivity(item, model));
 }
 export function ItemStatus({ item }: { item: WorkspaceItem }) {

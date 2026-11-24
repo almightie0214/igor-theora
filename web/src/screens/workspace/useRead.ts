@@ -1,80 +1,85 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { useApi } from '../../data';
-import type { ApiClient } from '../../data';
+import { RoundReader, useApi } from '../../data';
+import type { ApiClient, RoundState } from '../../data';
 import type { ReadQuery, ReadState } from './types';
 import { unread } from './types';
 
-type Entry<T> = { query: ReadQuery; state: ReadState<T>; request?: AbortController };
-const identity = (query: ReadQuery) => JSON.stringify(query);
+type Slot<T> = { reader: RoundReader<T>; stop: () => void };
+const queryTarget = (query: ReadQuery) => JSON.stringify([query.key, query.path, query.project ?? '']);
 
-/** Each transport belongs to one query generation. Hiding also invalidates its result. */
-class ReadPool<T> {
-  private entries = new Map<string, Entry<T>>();
-  private listeners = new Set<() => void>();
-  private snapshot: Readonly<Record<string, Entry<T>>> = {};
-  constructor(private api: ApiClient, private merge?: (next: T, previous?: T) => T) {}
-  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
-  getSnapshot = () => this.snapshot;
-  sync(queries: readonly ReadQuery[], visible: boolean) {
-    const wanted = new Set(queries.map(query => query.key));
-    this.entries.forEach((entry, key) => {
-      if (!wanted.has(key)) { entry.request?.abort(); this.entries.delete(key); }
-    });
-    queries.forEach(query => this.syncQuery(query, visible));
-    if (!visible) this.entries.forEach(entry => this.suspend(entry));
-    this.publish();
+function toReadState<T>(state: RoundState<T>, visible: boolean): ReadState<T> {
+  if (state.running) {
+    return { data: state.data, phase: state.data === undefined ? 'loading' : 'refreshing', fresh: false, confirmed: state.confirmed };
   }
-  pause() {
-    this.entries.forEach(entry => this.suspend(entry));
-    this.publish();
+  if (state.error) {
+    return { data: state.data, phase: 'error', error: state.error.message, fresh: false, confirmed: false };
   }
-  private suspend(entry: Entry<T>) {
-    entry.request?.abort(); entry.request = undefined;
-    entry.state = { ...entry.state, phase: 'stale', fresh: false };
+  if (state.fresh) {
+    return visible
+      ? { data: state.data, phase: 'ready', fresh: true, confirmed: state.confirmed }
+      : { data: state.data, phase: 'stale', fresh: false, confirmed: state.confirmed };
   }
-  private syncQuery(query: ReadQuery, visible: boolean) {
-    const old = this.entries.get(query.key);
-    if (!visible) return;
-    if (old && identity(old.query) === identity(query) && old.state.phase !== 'stale') return;
-    old?.request?.abort();
-    const sameTarget = old?.query.path === query.path && old?.query.project === query.project;
-    const data = sameTarget ? old?.state.data : undefined;
-    const request = new AbortController();
-    const entry: Entry<T> = { query, request, state: { data, phase: data === undefined ? 'loading' : 'refreshing', fresh: false } };
-    this.entries.set(query.key, entry);
-    void this.api.get<T>(query.path, { project: query.project, signal: request.signal }).then(data => {
-      if (this.owns(entry, request)) entry.state = { data: this.merge ? this.merge(data, entry.state.data) : data, phase: 'ready', fresh: true };
-    }, error => {
-      if (this.owns(entry, request)) entry.state = { data, phase: 'error', fresh: false, error: String(error.message) };
-    }).finally(() => {
-      if (!this.owns(entry, request)) return;
-      entry.request = undefined; this.publish();
-    });
+  if (state.data !== undefined) {
+    return { data: state.data, phase: 'stale', fresh: false, confirmed: state.confirmed };
   }
-  private owns(entry: Entry<T>, request: AbortController) {
-    return !request.signal.aborted && this.entries.get(entry.query.key) === entry && entry.request === request;
-  }
-  private publish() { this.snapshot = Object.fromEntries(this.entries); this.listeners.forEach(listener => listener()); }
+  return { phase: 'unread', fresh: false, confirmed: false };
 }
 
-/** Bounded list reads only; callers supply every input affecting freshness in revision. */
+/** Multi-target pool built on RoundReader: target changes abort, signal changes coalesce. */
+class ReadPool<T> {
+  private slots = new Map<string, Slot<T>>();
+  private listeners = new Set<() => void>();
+  private version = 0;
+  constructor(private api: ApiClient, private merge?: (next: T, previous?: T) => T) {}
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  getVersion = () => this.version;
+  reader(key: string) { return this.slots.get(key)?.reader; }
+  sync(queries: readonly ReadQuery[], visible: boolean) {
+    const wanted = new Set(queries.map(query => query.key));
+    let removed = false;
+    this.slots.forEach((slot, key) => {
+      if (wanted.has(key)) return;
+      slot.stop(); slot.reader.pause();
+      this.slots.delete(key);
+      removed = true;
+    });
+    for (const query of queries) {
+      let slot = this.slots.get(query.key);
+      if (!slot) {
+        const reader = new RoundReader<T>();
+        slot = { reader, stop: reader.subscribe(this.notify) };
+        this.slots.set(query.key, slot);
+      }
+      slot.reader.sync({
+        target: queryTarget(query),
+        signal: query.revision,
+        visible,
+        run: async (signal, previous) => {
+          const data = await this.api.get<T>(query.path, { project: query.project, signal });
+          return this.merge ? this.merge(data, previous) : data;
+        },
+      });
+    }
+    if (removed) this.notify();
+  }
+  pause() { this.slots.forEach(slot => slot.reader.pause()); }
+  private notify = () => { this.version++; this.listeners.forEach(listener => listener()); };
+}
+
+/** Bounded list reads only; target inputs belong in key/path/project and change signals in revision. */
 export function useRead<T>(queries: readonly ReadQuery[], visible: boolean, merge?: (next: T, previous?: T) => T): Readonly<Record<string, ReadState<T>>> {
   const api = useApi();
   const pool = useMemo(() => new ReadPool<T>(api, merge), [api, merge]);
-  // Stabilize query values, not caller array identity.
   const serialized = JSON.stringify(queries);
   const [empty] = useState(() => unread<T>());
   useEffect(() => {
     pool.sync(JSON.parse(serialized) as ReadQuery[], visible);
   }, [pool, serialized, visible]);
   useEffect(() => () => pool.pause(), [pool]);
-  const entries = useSyncExternalStore(pool.subscribe, pool.getSnapshot, pool.getSnapshot);
+  useSyncExternalStore(pool.subscribe, pool.getVersion, pool.getVersion);
   return Object.fromEntries(queries.map(query => {
-    const entry = entries[query.key];
-    if (!entry || entry.query.path !== query.path || entry.query.project !== query.project) return [query.key, empty];
-    if (!visible || identity(entry.query) !== identity(query)) {
-      return [query.key, { ...entry.state, phase: 'stale', fresh: false }];
-    }
-    return [query.key, entry.state];
+    const reader = pool.reader(query.key);
+    if (!reader) return [query.key, empty];
+    return [query.key, toReadState(reader.project(queryTarget(query), query.revision), visible)];
   }));
 }

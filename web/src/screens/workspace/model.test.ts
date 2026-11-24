@@ -75,11 +75,14 @@ it.each([false, true])('keeps every unlinked chat with has_draft=%s in design, a
   expect(result.attentionCount).toBe(0);
 });
 
-it('distinguishes a known zero from unread, stale, partial and missing snapshot coverage', () => {
+it('distinguishes a known zero from unread, error, partial and missing snapshot coverage while keeping refreshing confirmed', () => {
   const input = modelInput();
   expect(workspaceModel(input)).toMatchObject({ attentionCount: 0, attentionComplete: true });
+  expect(workspaceModel({ ...input, chats: { ...input.chats, fresh: false, phase: 'refreshing', confirmed: true } }))
+    .toMatchObject({ attentionCount: 0, attentionComplete: true });
   for (const patch of [{ chats: { phase: 'unread' as const, fresh: false } }, { visible: false },
-    { chats: { ...input.chats, fresh: false, phase: 'refreshing' as const } },
+    { chats: { ...input.chats, fresh: false, phase: 'error' as const, error: 'offline', confirmed: false } },
+    { chats: { ...input.chats, fresh: false, phase: 'refreshing' as const, confirmed: false } },
     { chats: ready({ chats: [], projects: [{ id: 'A' }, { id: 'B', error: 'offline' }], partial: true }) }, { sources: {} }]) {
     expect(workspaceModel({ ...input, ...patch })).toMatchObject({ attentionCount: 0, attentionComplete: false });
   }

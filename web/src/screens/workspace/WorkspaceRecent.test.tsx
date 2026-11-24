@@ -58,3 +58,33 @@ it.each(['missing time', 'history failure'] as const)(
   expect(f.list().queryAllByRole('button', { name: /Ended / })).toHaveLength(mode === 'history failure' ? 0 : 5);
   expect(f.list().getByRole('link', { name: '작업 이력에서 더 보기' })).toBeTruthy();
 });
+
+it('hides unconfirmed notices while refreshing confirmed lists, keeps prior items visible, and shows them before first reply or on failure', async () => {
+  const f = recentFixture(); f.mount();
+  expect(f.list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(f.list().getByText('최근 활동 미확인')).toBeTruthy();
+  await f.replyLists(); await f.replyHistory();
+  expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
+  expect(f.list().getByRole('button', { name: /Ended 99/ })).toBeTruthy();
+  act(() => {
+    f.store.tables({ project: 'A', tables: ['design_chats', 'tasks'] });
+    f.store.rows({ source: 'A', finished: { rev: 'hundred-2', goals: f.goals.length } });
+  });
+  const refreshDesign = f.requests.calls.filter(call => call.path === '/api/design').at(-1)!;
+  const refreshHistory = f.requests.calls.filter(call => call.path.startsWith('/api/project-done')).at(-1)!;
+  expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
+  expect(f.list().getByRole('button', { name: /Ended 99/ })).toBeTruthy();
+  act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+  expect(refreshDesign.init.signal?.aborted).toBe(false);
+  await act(async () => {
+    refreshDesign.reply({ error: 'chats down' }, 500);
+    refreshHistory.reply({ error: 'history down' }, 500);
+  });
+  const followUpDesign = f.requests.calls.filter(call => call.path === '/api/design').at(-1)!;
+  expect(followUpDesign).not.toBe(refreshDesign);
+  await act(async () => followUpDesign.reply({ error: 'chats down' }, 500));
+  expect(f.list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(f.list().getByText('최근 활동 미확인')).toBeTruthy();
+});

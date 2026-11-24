@@ -95,3 +95,33 @@ it.each([{ refresh: false, pane: '진행' }, { refresh: true, pane: '대화' }])
   await user.click(screen.getByRole('tab', { name: '진행' }));
   expect(f.requests.calls).toHaveLength(failed + 2);
 });
+it('hides the Goal unconfirmed notice during normal and return refreshes and shows it only after a refresh failure until recovery', async () => {
+  const f = goalFixture(), user = userEvent.setup(); f.mount();
+  await act(async () => f.requests.calls[0].reply(goalReply('A')));
+  await user.click(screen.getByRole('tab', { name: '대화' }));
+  expect(within(chatPane()).queryByText('일부 자료 미확인')).toBeNull();
+  act(() => f.store.tables({ project: 'A', tables: ['tasks'] }));
+  expect(f.requests.calls).toHaveLength(2);
+  expect(within(chatPane()).getByText('Goal 불러오는 중…')).toBeTruthy();
+  expect(within(chatPane()).queryByText('일부 자료 미확인')).toBeNull();
+  await act(async () => f.requests.calls[1].reply(goalReply('A')));
+  expect(within(chatPane()).queryByText('일부 자료 미확인')).toBeNull();
+  act(() => {
+    f.store.setVisible(false);
+    f.store.tables({ project: 'A', tables: ['goals'] });
+  });
+  expect(within(chatPane()).queryByText('일부 자료 미확인')).toBeNull();
+  act(() => f.store.setVisible(true));
+  expect(f.requests.calls).toHaveLength(3);
+  expect(within(chatPane()).getByText('Goal 불러오는 중…')).toBeTruthy();
+  expect(within(chatPane()).queryByText('일부 자료 미확인')).toBeNull();
+  await act(async () => f.requests.calls[2].reply({ error: 'refresh failed' }, 500));
+  expect(within(chatPane()).getByRole('alert').textContent).toContain('refresh failed');
+  expect(within(chatPane()).getByText('일부 자료 미확인')).toBeTruthy();
+  await user.click(within(chatPane()).getByRole('button', { name: '다시 시도' }));
+  expect(f.requests.calls).toHaveLength(4);
+  expect(within(chatPane()).getByText('일부 자료 미확인')).toBeTruthy();
+  await act(async () => f.requests.calls[3].reply(goalReply('A')));
+  expect(within(chatPane()).queryByRole('alert')).toBeNull();
+  expect(within(chatPane()).queryByText('일부 자료 미확인')).toBeNull();
+});

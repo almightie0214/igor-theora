@@ -144,21 +144,13 @@ it.each([2, 3])('retries only the failed candidate page %s and preserves success
   expect((first as HTMLInputElement).checked).toBe(true);
   expect((screen.getAllByRole('checkbox', { name: 'delegate' })[0] as HTMLInputElement).checked).toBe(true);
   expect(screen.queryByRole('alert')).toBeNull();
+  const beforeReturn = calls.length;
   show(false);
-  const pageReply = (page: number) => Response.json({ rows: [{ goal: 'source', id: String(page), title: `Page ${page}`, touches: 1 }],
-    page, total: failedPage * 50, without_tools: ['delegate', 'run'] });
-  state.candidateReply = async url => Number(url.searchParams.get('page')) === 1
-    ? Response.json({ error: 'earlier page unavailable' }, { status: 500 }) : pageReply(Number(url.searchParams.get('page')));
   show(true);
-  expect((await screen.findByRole('alert')).textContent).toContain('earlier page unavailable');
+  // Already-succeeded candidate pages are not reloaded on a clean Activity return.
+  expect(calls).toHaveLength(beforeReturn);
   expect(screen.getByRole('button', { name: /심판/, expanded: false })).toBeTruthy();
   expect(screen.getByRole('textbox', { name: 'id' })).toBeTruthy();
-  await waitFor(() => expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull());
-  state.candidateReply = async url => pageReply(Number(url.searchParams.get('page')));
-  const beforeEarlierRetry = calls.length;
-  await user.click(screen.getByRole('button', { name: '다시 시도' }));
-  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  expect(calls.slice(beforeEarlierRetry)).toEqual([{ path: '/api/compare/candidates?q=&page=1&project=B', method: 'GET', body: undefined }]);
   expect((screen.getByRole('checkbox', { name: /Page 1/ }) as HTMLInputElement).checked).toBe(true);
 });
 

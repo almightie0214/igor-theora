@@ -63,12 +63,16 @@ it('cancels project switch and hiding, rejects late replies, and distinguishes i
   expect(hook.result.current.A).toBeUndefined(); expect(hook.result.current.B.heads).toMatchObject({ phase: 'ready', fresh: true, data: { goals: [] } });
   act(() => f.store.rows({ source: 'B', finished: { rev: 'two', goals: 1 } }));
   expect(hook.result.current.B.heads).toMatchObject({ phase: 'refreshing', fresh: false, data: { goals: [] } });
+  // In-flight history read for B is not aborted by a signal change; hiding aborts both.
+  expect(f.requests.calls[3].init.signal?.aborted).toBe(false);
+  expect(f.requests.calls).toHaveLength(5);
   act(() => f.store.setVisible(false));
   expect(f.requests.calls.slice(3).every(call => call.init.signal?.aborted)).toBe(true);
   await act(async () => f.requests.calls[4].reply({ goals: [{ id: 'late' }] }));
   expect(hook.result.current.B.heads).toMatchObject({ phase: 'stale', fresh: false, data: { goals: [] } });
   act(() => f.store.setVisible(true));
-  await act(async () => f.requests.calls[6].reply({ error: 'disk' }, 500));
+  const resumedHeads = f.requests.calls.filter(call => call.path.startsWith('/api/project-board')).at(-1)!;
+  await act(async () => resumedHeads.reply({ error: 'disk' }, 500));
   await waitFor(() => expect(hook.result.current.B.heads.phase).toBe('error'));
   expect(hook.result.current.B.heads).toMatchObject({ fresh: false, data: { goals: [] }, error: 'disk' });
 });

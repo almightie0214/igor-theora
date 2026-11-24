@@ -21,6 +21,7 @@ export function group(task: Task, overrides: Partial<Group> = {}): Group {
 }
 export class Server {
   paths: string[] = [];
+  signals: (AbortSignal | null | undefined)[] = [];
   data: DonePage = { projects, view: 'goals', rows: [first, second], groups: [group(first), group(second, {
     goal_status: 'done', goal_done: 1, goal_total: 1, completed_at: second.updated_at,
   })], total: 2, page: 1, goal_options: [
@@ -34,12 +35,13 @@ export class Server {
   tasksGate?: ReturnType<typeof deferred<Response>>;
   heads = [{ id: 'ended', seq: 3, title: 'Ended Goal', status: 'done', done: 1, total: 1 },
     { id: 'closed', seq: 4, title: 'Closed without done Tasks', status: 'closed', done: 0, total: 1 }];
-  fetch = async (path: string): Promise<Response> => {
+  fetch = async (path: string, init?: RequestInit): Promise<Response> => {
     this.paths.push(path);
     const url = new URL(path, 'http://fixture.test');
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
     if (url.pathname === '/api/projects') return json({ projects });
     if (url.pathname === '/api/project-done') {
+      this.signals.push(init?.signal);
       if (this.gate) { const gate = this.gate; this.gate = undefined; return gate.promise; }
       if (this.failure) return json({ error: this.failure }, 500);
       return json({ ...this.data, view: url.searchParams.get('view'), page: Number(url.searchParams.get('page')) });

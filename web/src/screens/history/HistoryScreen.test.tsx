@@ -254,3 +254,23 @@ it('distinguishes initial/refresh errors, partial sources and healthy empty resu
   act(() => store.setVisible(true));
   await screen.findByText('완료한 Task가 없습니다.'); expect(server.reads()).toHaveLength(count + 1);
 }, 15_000);
+
+it('does not abort an in-flight history read on SSE bursts and runs one follow-up round', async () => {
+  const server = new Server(), firstRead = deferred<Response>(), secondRead = deferred<Response>();
+  server.gate = firstRead;
+  const { store } = mount('/done?project=A', server);
+  await waitFor(() => expect(server.reads()).toHaveLength(1));
+  act(() => {
+    store.tables({ project: 'A', tables: ['tasks'] });
+    store.tables({ project: 'A', tables: ['goals'] });
+  });
+  expect(server.reads()).toHaveLength(1);
+  expect(server.signals[0]?.aborted).toBe(false);
+  server.gate = secondRead;
+  await act(async () => firstRead.resolve(Response.json({ ...server.data, groups: [group({ ...first, goal_title: 'First History' })], total: 1 })));
+  expect(await screen.findByText('First History')).toBeTruthy();
+  expect(server.reads()).toHaveLength(2);
+  await act(async () => secondRead.resolve(Response.json({ ...server.data, groups: [group({ ...first, goal_title: 'Follow-up History' })], total: 1 })));
+  expect(await screen.findByText('Follow-up History')).toBeTruthy();
+  expect(server.reads()).toHaveLength(2);
+});

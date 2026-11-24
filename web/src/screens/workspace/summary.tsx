@@ -14,12 +14,14 @@ const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'ev
  * The shell only reads the chat list; heads/history belong to the visible list. */
 export function WorkspaceSummaryProvider({ projects, children }: { projects: readonly SourceInfo[]; children: ReactNode }) {
   const ids = projects.filter(project => !project.error).map(project => project.id);
+  const currentProject = useDataSelector(state => state.currentProject);
   const sources = useDataSelector(state => state.sources), visible = useDataSelector(state => state.visible);
-  const revision = useDataSelector(state => JSON.stringify([state.currentProject, ...ids.map(id => [id,
-    panelRevision(state, id, chatTables), state.sources[id]?.design_choices, state.sources[id]?.inbox])]));
+  const revision = useDataSelector(state => JSON.stringify(ids.map(id => [id,
+    panelRevision(state, id, chatTables), state.sources[id]?.design_choices, state.sources[id]?.inbox])));
+  const key = `chats:${currentProject}`;
   // /api/design is a global list; it rejects project/filter parameters.
-  const reads = useRead<DesignList>(ids.length ? [{ key: 'chats', path: '/api/design', revision }] : [], visible, mergeDesignList);
-  return <SummaryContext value={{ projects, sources, visible, chats: reads.chats ?? unread(), finished: {} }}>
+  const reads = useRead<DesignList>(ids.length ? [{ key, path: '/api/design', revision }] : [], visible, mergeDesignList);
+  return <SummaryContext value={{ projects, sources, visible, chats: reads[key] ?? unread(), finished: {} }}>
     {children}</SummaryContext>;
 }
 

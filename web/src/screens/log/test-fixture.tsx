@@ -21,25 +21,31 @@ function filtered(entry: Run, after: number): Run {
 export function fixture(runs: Run[] = []) {
   let task: OverviewTask = makeTaskDetail('A', 'g', 't');
   const reads: string[] = [], copied: string[] = [];
+  const rawSignals: (AbortSignal | null | undefined)[] = [];
+  const rawGates: ReturnType<typeof deferred<Response>>[] = [];
   const bodies = new Map<number, EventBody>();
   let failure = false, bodyFailure = 0;
   const missingRuns = new Set<number>();
   const held = new Map<number, ReturnType<typeof deferred<Response>>>();
   const heldRuns = new Map<number, ReturnType<typeof deferred<Response>>>();
-  const fetch = async (path: string) => {
+  const rawReply = (signal?: AbortSignal | null) => {
+    rawSignals.push(signal);
+    return rawGates.shift()?.promise ?? new Response('raw line 1\nraw line 2');
+  };
+  const eventReply = (seq: number) => {
+    const wait = held.get(seq); held.delete(seq);
+    if (wait) return wait.promise;
+    return seq === bodyFailure ? Response.json({ error: 'body unavailable' }, { status: 500 })
+      : Response.json(bodies.get(seq) ?? { text: `body ${seq}` });
+  };
+  const fetch = async (path: string, init?: RequestInit) => {
     reads.push(path);
     const url = new URL(path, 'http://console.local');
     if (url.pathname === '/api/task/g/t') return Response.json(task);
     if (url.pathname === '/api/goal/g') return Response.json(makeGoalDetail('A', 'g'));
-    if (url.pathname === '/log/g/t') return new Response('raw line 1\nraw line 2');
+    if (url.pathname === '/log/g/t') return rawReply(init?.signal);
     if (url.pathname !== '/api/log/g/t') return Response.json({ error: `unexpected ${path}` }, { status: 404 });
-    if (url.searchParams.has('event')) {
-      const seq = Number(url.searchParams.get('event'));
-      const wait = held.get(seq); held.delete(seq);
-      if (wait) return wait.promise;
-      return seq === bodyFailure ? Response.json({ error: 'body unavailable' }, { status: 500 })
-        : Response.json(bodies.get(seq) ?? { text: `body ${seq}` });
-    }
+    if (url.searchParams.has('event')) return eventReply(Number(url.searchParams.get('event')));
     const id = Number(url.searchParams.get('run'));
     if (id) {
       const wait = heldRuns.get(id); heldRuns.delete(id);
@@ -58,7 +64,8 @@ export function fixture(runs: Run[] = []) {
   function Host({ active }: { active: boolean }) { return <TaskDetail address={useAddress()} active={active} copy={async text => { copied.push(text); }} />; }
   const wrap = (active: boolean) => <ConsoleDataProvider store={store}><ShellServices><Host active={active} /></ShellServices></ConsoleDataProvider>;
   return {
-    reads, copied, bodies, store, api,
+    reads, copied, bodies, store, api, rawSignals,
+    holdRaw() { const wait = deferred<Response>(); rawGates.push(wait); return wait; },
     fail(value: boolean) { failure = value; },
     missing(...ids: number[]) { missingRuns.clear(); ids.filter(Boolean).forEach(id => missingRuns.add(id)); },
     bodyFailure(id: number) { bodyFailure = id; },

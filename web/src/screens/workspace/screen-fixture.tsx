@@ -6,7 +6,7 @@ import { WorkspaceScreen } from './WorkspaceScreen';
 import type { DesignDetail } from './details';
 import type { TaskRow } from '../detail/useTaskDetail';
 import type { Row } from '../../data';
-import { Requests } from '../../data/test-helpers';
+import { deferred, Requests } from '../../data/test-helpers';
 import { applyLanguage } from '../../app/language';
 
 const styles = readFileSync('src/screens/workspace/layout.css', 'utf8');
@@ -17,6 +17,7 @@ export const head = (id = 'g', project = 'A'): Row => ({ id, seq: id === 'g' ? 1
 export function screenFixture() {
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const writes = new Requests(), logs = new Requests(), calls: { path: string; init: RequestInit }[] = [];
+  const detailGates: ReturnType<typeof deferred<Response>>[] = [];
   const details: Record<string, DesignDetail> = {
     A: { chat: { id: 8, project: 'A', title: 'A conversation', goal: 'g' }, drafts: [], turns: [] },
     B: { chat: { id: 8, project: 'B', title: 'B conversation', goal: 'g' }, drafts: [], turns: [] },
@@ -31,7 +32,7 @@ export function screenFixture() {
     const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') || 'A';
     if (url.pathname.startsWith('/api/log/')) return logs.fetch(path, init);
     if (path === '/api/design') return Response.json({ chats, projects: [{ id: 'A' }, { id: 'B' }] });
-    if (url.pathname.startsWith('/api/design/')) return Response.json(details[project]);
+    if (url.pathname.startsWith('/api/design/')) return detailGates.shift()?.promise ?? Response.json(details[project]);
     const goal = url.pathname.replace('/api/goal/', ''), key = `${project}/${goal}`;
     if (url.pathname.startsWith('/api/goal/')) return Response.json({ ...goals[key], project, tasks: tasks[key], design: 'Goal design', spec: '' });
     throw new Error(`unexpected read: ${path}`);
@@ -43,5 +44,6 @@ export function screenFixture() {
     act(() => window.dispatchEvent(new Event('resize')));
     return mounted;
   }
-  return { ...f, mount, calls, writes, logs, details, goals, tasks, setChats: (next: typeof chats) => { chats = next; } };
+  const holdDetail = () => { const gate = deferred<Response>(); detailGates.push(gate); return gate; };
+  return { ...f, mount, calls, writes, logs, details, goals, tasks, holdDetail, setChats: (next: typeof chats) => { chats = next; } };
 }

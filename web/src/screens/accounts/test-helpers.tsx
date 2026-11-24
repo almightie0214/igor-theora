@@ -68,6 +68,7 @@ export function initial(): FixtureData {
 
 export async function fixture(data = initial()) {
   const calls: { path: string; method: string; body: Record<string, unknown> }[] = [];
+  const quotaSignals: (AbortSignal | null | undefined)[] = [];
   const state = {
     data, quotas: quotas as readonly QuotaRow[], quotaStatus: 200,
     settingsRead: null as Promise<Response> | null, profilesRead: null as Promise<Response> | null, quotaRead: null as Promise<Response> | null,
@@ -83,6 +84,7 @@ export async function fixture(data = initial()) {
     const method = init.method ?? 'GET', body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ path, method, body });
     if (path === '/api/quotas') {
+      quotaSignals.push(init.signal);
       if (state.quotaRead) return state.quotaRead;
       return state.quotaStatus === 200 ? Response.json(state.quotas) : Response.json({ error: 'quota read failed' }, { status: state.quotaStatus });
     }
@@ -98,7 +100,7 @@ export async function fixture(data = initial()) {
   });
   const controller = new SettingsController(api);
   await controller.refresh();
-  return { controller, state, calls, started, posts: () => calls.filter(call => call.method === 'POST') };
+  return { controller, state, calls, quotaSignals, started, posts: () => calls.filter(call => call.method === 'POST') };
 }
 
 export async function mount(data = initial(), prepare?: (value: Awaited<ReturnType<typeof fixture>>) => void, navigation = false,

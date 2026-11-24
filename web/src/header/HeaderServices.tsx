@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { CurrentProjectContext, useAddress } from '../app/navigation';
 import { readAddress } from '../app/address';
 import type { Address } from '../app/address';
-import { useApi, useDataSelector } from '../data';
+import { useApi, useDataSelector, useRoundRead } from '../data';
+import type { RoundState, SourceSnapshot } from '../data';
 import { TablePreferences, TablePreferencesProvider } from '../parts/table';
 import { ShellEventsContext } from '../shell/ShellServices';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
@@ -16,7 +17,7 @@ import './header.css';
 
 export type Project = { id: string; name: string; error?: string };
 type ProjectRegistry = { projects: Project[]; error: string; pending: boolean; complete: boolean };
-type RegistryRead = ProjectRegistry & { key?: string; api?: ReturnType<typeof useApi> };
+type ProjectsResponse = { projects: Project[]; partial?: boolean; registry_error?: string };
 const ProjectsContext = createContext<ProjectRegistry>({ projects: [], error: '', pending: true, complete: false });
 export const useHeaderProjects = () => useContext(ProjectsContext);
 const ProjectSelectionContext = createContext(0);
@@ -66,36 +67,32 @@ export function HeaderServices({ children, reload }: { children: ReactNode; relo
     <ReloadBoundary reload={reload}><ComposeProvider><ThemeServices>{children}</ThemeServices></ComposeProvider></ReloadBoundary>
   </HeaderToolsProvider></ProjectSources></ProjectSelection></ActionsContext>;
 }
+function withCurrentProject(list: readonly Project[], current: string, sources: Readonly<Record<string, SourceSnapshot>>) {
+  if (!current || list.some(project => project.id === current)) return [...list];
+  const fallback = sources[current]?.project?.name ?? current;
+  return [{ id: current, name: String(fallback) }, ...list];
+}
+function projectRegistry(read: RoundState<ProjectsResponse>, current: string, sources: Readonly<Record<string, SourceSnapshot>>): ProjectRegistry {
+  const data = read.data;
+  const pending = !current || read.running || (!read.fresh && !read.error);
+  const error = read.error ? read.error.message : (data?.registry_error ?? '');
+  const complete = !pending && read.fresh && !data?.partial && !data?.registry_error;
+  return { projects: withCurrentProject(data?.projects ?? [], current, sources), error, pending, complete };
+}
 function ProjectSources({ children }: { children: ReactNode }) {
   const api = useApi(), events = useContext(ShellEventsContext), address = useAddress();
   const current = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
   const revision = useDataSelector(state => JSON.stringify([state.signals[state.currentProject]?.base,
     ...Object.values(state.signals).map(signal => signal.tables.projects ?? 0)]));
   const sources = useDataSelector(state => state.sources);
-  const key = JSON.stringify([current, visible, revision]);
-  const [registry, setRegistry] = useState<RegistryRead>({ projects: [], error: '', pending: true, complete: false });
-  // Invalidate readiness in the same render as a new signal, before the effect starts its GET.
-  const changed = registry.key !== key || registry.api !== api;
-  const pending = registry.pending || changed;
-  if (changed) setRegistry({ ...registry, key, api, pending: true, complete: false });
-  useEffect(() => {
-    if (!visible || !current) return;
-    const controller = new AbortController();
-    void api.get<{ projects: Project[]; partial?: boolean; registry_error?: string }>('/api/projects', { signal: controller.signal }).then(result => {
-      if (controller.signal.aborted) return;
-      setRegistry({ projects: result.projects, error: result.registry_error ?? '', pending: false,
-        complete: !result.partial && !result.registry_error, key, api });
-    }, failure => {
-      if (!controller.signal.aborted) setRegistry(previous => ({ ...previous, key, api,
-        error: String(failure.message), pending: false, complete: false }));
-    });
-    return () => controller.abort();
-  }, [api, current, visible, revision, key]);
-  const projects = [...registry.projects];
-  if (current && !projects.some(project => project.id === current)) projects.unshift({ id: current, name: String(sources[current]?.project?.name ?? current) });
-  const ids = JSON.stringify([...new Set([...projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
+  const read = useRoundRead<ProjectsResponse>({
+    target: current, signal: revision, visible: visible && !!current,
+    run: signal => api.get<ProjectsResponse>('/api/projects', { signal }),
+  });
+  const value = projectRegistry(read, current, sources);
+  const ids = JSON.stringify([...new Set([...value.projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
   useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
-  return <ProjectsContext value={{ projects, error: registry.error, pending, complete: !pending && registry.complete }}><WorkspaceSummaryProvider projects={projects}>
+  return <ProjectsContext value={value}><WorkspaceSummaryProvider projects={value.projects}>
     {children}</WorkspaceSummaryProvider></ProjectsContext>;
 }
 export function useHeaderAttention() {

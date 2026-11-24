@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Address } from '../../app/address';
 import { t } from '../../app/language';
-import { useApi, useDataSelector } from '../../data';
+import { useApi, useDataSelector, useRoundRead } from '../../data';
 import type { ConsoleState } from '../../data/store';
 import { defaultOrder } from './types';
 import type { DonePage, Order } from './types';
@@ -15,38 +15,30 @@ export function useHistoryPage(address: Address, order: Order | undefined, selec
   const api = useApi();
   const visible = useDataSelector(state => state.visible);
   const stamp = useDataSelector(state => revision(state, address.project));
-  const [data, setData] = useState<DonePage>();
-  const [confirmedAt, setConfirmedAt] = useState<string>();
-  const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const [pending, setPending] = useState(true);
+  const [last, setLast] = useState<{ data: DonePage; confirmedAt?: string }>();
   const effective = order ?? defaultOrder;
   const query = new URLSearchParams({ project: address.project, q: address.search, view: address.doneView,
     sort: effective.sort, dir: effective.dir, page: String(address.page) });
   selected.forEach((_, key) => query.append('goal', key));
   const path = '/api/project-done?' + query;
-  const loaded = useRef<{ api: typeof api; key: string } | null>(null);
-  const key = JSON.stringify([path, stamp, retry]);
-  useEffect(() => {
-    if (!visible) return;
-    if (loaded.current?.api === api && loaded.current.key === key) return;
-    loaded.current = null;
-    const controller = new AbortController();
-    // Defer progress publication with the request; Activity cleanup can cancel it first.
-    void Promise.resolve().then(() => {
-      if (controller.signal.aborted) return;
-      setPending(true);
-      return api.get<DonePage>(path, { signal: controller.signal }).then(response => {
-        if (!controller.signal.aborted) {
-          loaded.current = { api, key };
-          setData(response); setConfirmedAt(new Date().toISOString()); setError('');
-        }
-      }, error => { if (!controller.signal.aborted) setError(String(error.message)); })
-        .finally(() => { if (!controller.signal.aborted) setPending(false); });
-    });
-    return () => controller.abort();
-  }, [api, path, key, visible]);
-  return { data, error, pending, visible, confirmedAt, retry: () => setRetry(count => count + 1) };
+  const state = useRoundRead<DonePage>({
+    target: path,
+    signal: stamp,
+    visible,
+    refresh: retry,
+    run: signal => api.get<DonePage>(path, { signal }),
+  });
+  const confirmedAt = state.updatedAt ? new Date(state.updatedAt).toISOString() : undefined;
+  if (state.data && state.data !== last?.data) setLast({ data: state.data, confirmedAt });
+  return {
+    data: state.data ?? last?.data,
+    error: state.error?.message ?? '',
+    pending: state.running,
+    visible,
+    confirmedAt: confirmedAt ?? last?.confirmedAt,
+    retry: () => setRetry(count => count + 1),
+  };
 }
 export function partialMessage(data?: DonePage) {
   if (!data) return '';

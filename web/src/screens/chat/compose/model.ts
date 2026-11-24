@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSource } from '../../../data';
 import { useChatModelState } from '../../chat-models';
 import type { ChatContext, ModelChoice, ModelProvider, ModelSettings } from '../../chat-models';
@@ -18,7 +18,19 @@ export function useComposeModel(session: ChatSession, editing: boolean, owner: C
   const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
   const source = useSource(target.project), identity = JSON.stringify([chat ?? 0, target.project]);
   const [readScope, setReadScope] = useState(identity);
-  const settingsRead = useRead<ModelSettings>([{ key: 'settings', path: '/api/settings', revision: identity }], session.active && readScope === identity).settings;
+  const [visit, setVisit] = useState(0);
+  const settingsKey = `settings:${identity}`, active = session.active && readScope === identity;
+  // /api/settings has no SSE table signal, so each visible composer entry revalidates a settled read.
+  const settingsRead = useRead<ModelSettings>(
+    [{ key: settingsKey, path: '/api/settings', revision: String(visit) }],
+    active,
+  )[settingsKey];
+  const settledRef = useRef(false);
+  useEffect(() => { settledRef.current = settingsRead.fresh; }, [settingsRead.fresh]);
+  useEffect(() => {
+    if (!active) return;
+    return () => { if (settledRef.current) setVisit(count => count + 1); };
+  }, [active]);
   const settings = useSettingsSnapshot(identity, settingsRead.data, settingsRead.fresh);
   const room = session.detail?.chat as ({ model?: ModelChoice } & QueueChat & ChatContext) | undefined;
   const model = useChatModelState({ chat: chat ?? 0, source: target.project, settings, room, editing });

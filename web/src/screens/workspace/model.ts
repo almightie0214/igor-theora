@@ -1,6 +1,6 @@
 import type { Row, SourceSnapshot } from '../../data';
 import { completionActivity } from './finished';
-import { targetKey } from './types';
+import { readConfirmed, targetKey } from './types';
 import type { ChatSummary, InboxItem, WorkspaceInput, WorkspaceItem, WorkspaceModel, WorkspaceTarget } from './types';
 
 type Question = { seq?: unknown; chat?: unknown };
@@ -106,9 +106,9 @@ function sourceItems(input: WorkspaceInput, project: string, chats: readonly Cha
   const items = new Map<string, WorkspaceItem>(), source = input.sources[project], reads = input.finished[project];
   const live = input.visible && !!source && !input.projects.find(entry => entry.id === project)?.error;
   for (const goal of reads?.heads.data?.goals ?? []) {
-    const item = goalItem(project, goal, live && !!reads?.heads.fresh);
+    const item = goalItem(project, goal, live && readConfirmed(reads?.heads));
     Object.assign(item, completionActivity(project, goal, reads));
-    item.fresh = item.fresh && !!reads?.history.fresh;
+    item.fresh = item.fresh && readConfirmed(reads?.history);
     items.set(item.key, item);
   }
   // Live headers outrank previously read finished headers during reopen/close transitions.
@@ -124,7 +124,7 @@ function chatCoverage(input: WorkspaceInput, project: string) {
   return !!source && !source.error;
 }
 function chatFresh(input: WorkspaceInput, project: string) {
-  return input.visible && input.chats.fresh && chatCoverage(input, project);
+  return input.visible && readConfirmed(input.chats) && chatCoverage(input, project);
 }
 function buckets(items: readonly WorkspaceItem[]) {
   const attention: WorkspaceItem[] = [], active: WorkspaceItem[] = [], designing: WorkspaceItem[] = [];
@@ -155,7 +155,7 @@ function historyView(input: WorkspaceInput, projects: readonly { id: string }[])
     ranges: projects.map(({ id }) => {
       const history = input.finished[id]?.history, page = history?.data;
       return { project: id, page: page?.page, total: page?.total,
-        hasMore: page ? page.page * 50 < page.total : undefined, fresh: history?.fresh ?? false };
+        hasMore: page ? page.page * 50 < page.total : undefined, fresh: readConfirmed(history) };
     }) };
 }
 
@@ -168,7 +168,7 @@ export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
   const known = recentItems(ended);
   return { chats: input.chats, items, attention, active, designing, unresolved, ...known,
     attentionCount: attention.length,
-    attentionComplete: input.visible && input.chats.fresh && !input.chats.data?.partial
+    attentionComplete: input.visible && readConfirmed(input.chats) && !input.chats.data?.partial
       && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),
     coverage: coverage(input, projects), history: historyView(input, projects) };
 }

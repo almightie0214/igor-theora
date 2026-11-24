@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { mountAssistant } from './test-helpers';
-import { deferred } from '../../data/test-helpers';
+import { base, deferred } from '../../data/test-helpers';
 
 it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset: 'search' }], ['GitHub', { preset: 'github', token: 'secret-pat' }]])('MCP preset %s uses one write and reports its next-turn effect', async (name, body) => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
@@ -77,8 +77,103 @@ it('MCP read failure is explicit and does not erase a custom form during visibil
   const f = mountAssistant('mcp'), user = userEvent.setup(); await screen.findByText('연결됨');
   await user.click(screen.getByText('직접 추가')); fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'unsaved' } });
   f.state.mcpStatus = 500;
-  act(() => f.store.setVisible(false)); act(() => f.store.setVisible(true));
+  act(() => { f.store.setVisible(false); f.store.tables({ project: 'A', tables: ['login'] }); });
+  act(() => f.store.setVisible(true));
   await screen.findByRole('alert');
   expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('unsaved');
   expect(screen.getByText('연결됨')).toBeTruthy();
+});
+it('does not abort an in-flight MCP read on login signals and runs one follow-up round', async () => {
+  const f = mountAssistant('mcp', []);
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  const first = deferred<Response>(), second = deferred<Response>();
+  f.state.mcpRead = first.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect(f.mcpSignals).toHaveLength(2);
+  act(() => {
+    f.store.tables({ project: 'A', tables: ['login'] });
+    f.store.tables({ project: 'A', tables: ['login'] });
+  });
+  expect(f.mcpSignals).toHaveLength(2);
+  expect(f.mcpSignals[1]?.aborted).toBe(false);
+  f.state.mcpRead = second.promise;
+  await act(async () => first.resolve(Response.json({ servers: [{ name: 'first-srv', kind: 'url', url: 'https://first.invalid', state: 'connected', tool_count: 1 }] })));
+  expect(await screen.findByText('first-srv')).toBeTruthy();
+  expect(f.mcpSignals).toHaveLength(3);
+  await act(async () => second.resolve(Response.json({ servers: [{ name: 'second-srv', kind: 'url', url: 'https://second.invalid', state: 'connected', tool_count: 2 }] })));
+  expect(await screen.findByText('second-srv')).toBeTruthy();
+  expect(f.mcpSignals).toHaveLength(3);
+});
+it('applies async MCP updates on top of live server-reloaded state and isolates in-flight writes across project switches', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+
+  // 1) Optimistic add creates write=1 with fetch(pending).
+  await user.click(screen.getByRole('button', { name: '웹 페이지 읽기' }));
+  await screen.findByRole('button', { name: /fetch.*uvx/ });
+
+  // 2) Start a second POST (search) and hold it; while it is in flight, a login SSE re-read settles connected fetch + notes.
+  const searchPost = deferred<Response>();
+  f.state.post = searchPost.promise;
+  await user.click(screen.getByRole('button', { name: '웹 검색' }));
+
+  const refreshed = deferred<Response>();
+  f.state.mcpRead = refreshed.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await act(async () => refreshed.resolve(Response.json({ servers: [
+    { name: 'fetch', kind: 'command', command: ['uvx', 'mcp-server-fetch'], tools: ['fetch'], state: 'connected', tool_count: 1 },
+    { name: 'notes', kind: 'url', url: 'https://notes.invalid', tools: ['read'], state: 'connected', tool_count: 2 },
+  ] })));
+  f.state.mcpRead = null;
+  await screen.findByText('notes');
+
+  // 3) Resolving the pre-refresh POST closure must apply on top of the live server-reloaded list, keeping notes and connected fetch.
+  await act(async () => searchPost.resolve(Response.json({})));
+  f.state.post = null;
+  await screen.findByRole('button', { name: /search.*duckduckgo/ });
+  const table = within(screen.getByRole('grid', { name: 'MCP' }));
+  const fetchRow = table.getAllByRole('row').find(row => row.textContent?.includes('fetch'))!;
+  expect(within(fetchRow).getByText('연결됨')).toBeTruthy();
+  expect(within(fetchRow).queryByText('대기')).toBeNull();
+  expect(table.getByText('notes')).toBeTruthy();
+
+  // 4) Start a POST on project A, switch currentProject to B while B's initial read is in flight, then finish A's POST before B's read resolves.
+  const stalePost = deferred<Response>();
+  f.state.post = stalePost.promise;
+  await user.click(screen.getByRole('button', { name: 'GitHub' }));
+
+  const betaRead = deferred<Response>();
+  f.state.mcpRead = betaRead.promise;
+  const betaBase = base('B');
+  betaBase.sources[0].current = true;
+  betaBase.sources[0].snapshot = { engine: { state: 'stopped' } };
+  act(() => f.store.base(betaBase));
+  await screen.findByText('불러오는 중…');
+  expect(screen.queryByText('notes')).toBeNull();
+  expect(screen.queryByRole('button', { name: /search.*duckduckgo/ })).toBeNull();
+  expect(screen.getByRole('button', { name: '웹 페이지 읽기' }).hasAttribute('disabled')).toBe(true);
+
+  // Project A's stale POST completing must not increment B's write counter or discard B's incoming initial /api/mcp response.
+  await act(async () => stalePost.resolve(Response.json({})));
+  f.state.post = null;
+  expect(screen.getByText('불러오는 중…')).toBeTruthy();
+  expect(screen.queryByText('github')).toBeNull();
+
+  await act(async () => betaRead.resolve(Response.json({ servers: [
+    { name: 'beta-srv', kind: 'url', url: 'https://beta.invalid', state: 'connected', tool_count: 1 },
+  ] })));
+  await screen.findByText('beta-srv');
+
+  // 5) Returning to project A starts a fresh read without reviving previous visit rows.
+  const alphaAgain = deferred<Response>();
+  f.state.mcpRead = alphaAgain.promise;
+  const alphaBase = base('A');
+  alphaBase.sources[0].snapshot = { engine: { state: 'stopped' } };
+  act(() => f.store.base(alphaBase));
+  await screen.findByText('불러오는 중…');
+  expect(screen.queryByRole('button', { name: /search.*duckduckgo/ })).toBeNull();
+  await act(async () => alphaAgain.resolve(Response.json({ servers: [
+    { name: 'alpha-fresh', kind: 'url', url: 'https://alpha.invalid', state: 'connected', tool_count: 1 },
+  ] })));
+  await screen.findByText('alpha-fresh');
 });

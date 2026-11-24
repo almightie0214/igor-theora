@@ -38,10 +38,11 @@ function ReadNotice({ detail }: { detail: ChatRead }) {
 function GoalReadNotice({ goalTasks }: Pick<ChatPaneProps, 'goalTasks'>) {
   if (!goalTasks) return null;
   const { read } = goalTasks;
+  const unconfirmed = Boolean(read.error) || read.confirmed === false;
   return <div aria-busy={read.loading || read.refreshing}>
     {(read.loading || read.refreshing) && <p role="status">{t('Goal 불러오는 중…')}</p>}
     <GoalReadError goalTasks={goalTasks} />
-    {read.stale && read.data && <small>{t('일부 자료 미확인')}</small>}
+    {unconfirmed && read.data && <small>{t('일부 자료 미확인')}</small>}
   </div>;
 }
 function EmptyChat({ target, chat }: Pick<ChatPaneProps, 'target' | 'chat'>) {

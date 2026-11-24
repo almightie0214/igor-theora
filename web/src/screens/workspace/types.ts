@@ -6,7 +6,12 @@ export type ReadState<T> = {
   data?: T;
   error?: string;
   fresh: boolean;
+  confirmed?: boolean;
 };
+export function readConfirmed<T>(read?: ReadState<T>): boolean {
+  if (!read || read.phase === 'error' || read.error) return false;
+  return read.confirmed ?? read.data !== undefined;
+}
 export type ReadQuery = { key: string; path: string; project?: string; revision: string };
 /** /api/design list row: the summary the list, badge and conversation tab share. */
 export type ChatSummary = {

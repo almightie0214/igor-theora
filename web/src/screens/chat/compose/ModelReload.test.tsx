@@ -75,3 +75,27 @@ it('does not confuse a new room default send-model projection with an unsaved mo
   await userEvent.setup().click(screen.getByRole('button', { name: 'Reload' }));
   await waitFor(() => expect(f.reloaded()).toBe(1)); expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull(); expect(f.writes()).toHaveLength(0);
 });
+it('revalidates /api/settings when a preserved composer becomes visible again and does not retry a failed revalidation until re-entry', async () => {
+  let current = settings, fail = false;
+  const f = composeFixture(async () => fail ? Response.json({ error: 'settings down' }, { status: 500 }) : Response.json(current)), user = userEvent.setup();
+  const mounted = f.mount({ target: { kind: 'new', project: 'B' }, detail: { phase: 'unread', fresh: false } });
+  await screen.findByRole('button', { name: /^모델 codex\/Beta/ });
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1);
+  mounted.hide(true);
+  fail = true;
+  mounted.hide(false);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2));
+  await act(async () => { await Promise.resolve(); });
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2);
+  mounted.hide(true);
+  fail = false;
+  current = {
+    ...settings,
+    models: { codex: [...settings.models.codex, { id: 'Gamma', reasoning_efforts: ['low'], service_tiers: [] }] },
+  };
+  mounted.hide(false);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(3));
+  await user.click(trigger());
+  await user.click(screen.getByRole('button', { name: 'Beta' }));
+  await screen.findByRole('option', { name: 'codex / Gamma' });
+});

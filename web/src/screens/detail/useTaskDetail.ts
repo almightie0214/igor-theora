@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ApiError, panelRevision, useConsoleData, useDataSelector, usePanelRevision } from '../../data';
-import type { ConsoleStore, Row, SourceSnapshot } from '../../data';
+import { RoundReader, useConsoleData, useDataSelector, usePanelRevision } from '../../data';
+import type { ConsoleStore, RoundState, Row, SourceSnapshot } from '../../data';
 import { useReloadDraft } from '../../header/ReloadBoundary';
 import type { Goal, Task, TaskTarget } from './types';
 
@@ -21,79 +21,78 @@ export type DetailOptions = {
   refreshToken?: number;
 };
 export type DetailResult<T> = {
-  data?: T; loading: boolean; refreshing: boolean; stale: boolean; error?: Error; updatedAt?: number;
+  data?: T; loading: boolean; refreshing: boolean; stale: boolean; confirmed?: boolean; error?: Error; updatedAt?: number;
 };
 const taskTables = ['tasks', 'runs', 'events', 'task_inputs', 'design_chats', 'design_turns'];
 const goalTables = ['goals', 'tasks'];
 const taskSummaryFields = ['project', 'execution_control'];
 const taskDetailFields = [...taskSummaryFields, 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'pending_inputs'];
-type ReadState<T> = {
-  data?: T; reading: boolean; success?: string; error?: Error; updatedAt?: number;
-};
 type Projection<T> = (detail: T, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined) => T;
 
-/** One target in one mounted consumer, not a global cache. Demand and successful
- * revision are separate so cleanup never turns an unfinished read into a hit. */
+/** One target in one mounted consumer, built on RoundReader with live SSE observation replay. */
 class DetailRead<T extends { project: string }> {
-  private state: ReadState<T> = { reading: false };
-  private request?: { controller: AbortController; sources: (SourceSnapshot | undefined)[] };
+  readonly reader = new RoundReader<T>();
   private source?: SourceSnapshot;
+  private activeSources?: (SourceSnapshot | undefined)[];
   private listeners = new Set<() => void>();
+  private unsubscribeReader?: () => void;
+  private unsubscribeStore?: () => void;
   constructor(private store: ConsoleStore, private project: string, private path: string, private projectData: Projection<T>) {
     this.source = store.getSnapshot().sources[project];
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
-    const unsubscribe = this.store.subscribe(this.observe);
-    this.observe();
-    return () => { this.listeners.delete(listener); unsubscribe(); };
+    if (this.listeners.size === 1) {
+      this.unsubscribeReader = this.reader.subscribe(this.notify);
+      this.unsubscribeStore = this.store.subscribe(this.observe);
+      this.observe();
+    }
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) {
+        this.unsubscribeReader?.(); this.unsubscribeReader = undefined;
+        this.unsubscribeStore?.(); this.unsubscribeStore = undefined;
+      }
+    };
   };
-  getSnapshot = () => this.state;
-  private publish(state: ReadState<T>) { this.state = state; this.listeners.forEach(listener => listener()); }
+  getSnapshot = () => this.reader.getSnapshot();
+  private notify = () => { this.listeners.forEach(listener => listener()); };
   private observe = () => {
     const source = this.store.getSnapshot().sources[this.project];
     if (source === this.source) return;
-    this.request?.sources.push(source);
-    const data = this.state.data && this.projectData(this.state.data, this.source, source);
+    this.activeSources?.push(source);
+    const before = this.source;
     this.source = source;
-    if (data !== this.state.data) this.publish({ ...this.state, data });
+    this.reader.update(data => data && this.projectData(data, before, source));
   };
-  load(tables: readonly string[], revision: string, stamp: string) {
-    const store = this.store;
-    if (this.state.success === stamp) return;
-    const source = store.getSnapshot().sources[this.project];
-    const request = { controller: new AbortController(), sources: [source] as (SourceSnapshot | undefined)[] };
-    this.request = request;
-    const owns = () => this.request === request && !request.controller.signal.aborted;
-    const current = () => owns() && store.getSnapshot().visible && panelRevision(store.getSnapshot(), this.project, tables) === revision;
-    this.publish({ ...this.state, reading: true, error: undefined });
-    void store.api.get<T>(this.path, { project: this.project, signal: request.controller.signal }).then(data => {
-      if (!current()) return;
-      this.observe();
-      // Replay observations since request start, including links omitted by a
-      // later summary. This also works before the first full detail has arrived.
-      let projected = { ...data, project: this.project };
-      request.sources.forEach((next, index) => {
-        if (index) projected = this.projectData(projected, request.sources[index - 1], next);
-      });
-      this.publish({ data: projected, reading: false, success: stamp, updatedAt: Date.now() });
-    }, error => {
-      if (!current()) return;
-      const cancelled = error instanceof ApiError && error.kind === 'cancelled';
-      this.publish({ ...this.state, reading: false, error: cancelled ? undefined : error as Error });
-    }).finally(() => {
-      request.sources.length = 0;
-      if (!owns()) return;
-      this.request = undefined;
-      if (this.state.reading) this.publish({ ...this.state, reading: false });
+  sync(revision: string, refreshToken: number, visible: boolean) {
+    this.reader.sync({
+      target: JSON.stringify([this.project, this.path]),
+      signal: revision,
+      refresh: refreshToken,
+      visible,
+      run: async signal => {
+        this.observe();
+        const sources: (SourceSnapshot | undefined)[] = [this.source];
+        this.activeSources = sources;
+        try {
+          const data = await this.store.api.get<T>(this.path, { project: this.project, signal });
+          if (signal.aborted) return data;
+          this.observe();
+          // Replay observations since request start, including links omitted by a
+          // later summary. This also works before the first full detail has arrived.
+          let projected = { ...data, project: this.project };
+          for (let index = 1; index < sources.length; index++) {
+            projected = this.projectData(projected, sources[index - 1], sources[index]);
+          }
+          return projected;
+        } finally {
+          if (this.activeSources === sources) this.activeSources = undefined;
+        }
+      },
     });
-    return () => {
-      if (this.request !== request) return;
-      this.request = undefined;
-      request.controller.abort();
-      this.publish({ ...this.state, reading: false });
-    };
   }
+  pause() { this.reader.pause(); }
 }
 
 function useDetailRead<T extends { project: string }>(project: string, path: string, tables: readonly string[], projectData: Projection<T>, options: DetailOptions) {
@@ -101,13 +100,14 @@ function useDetailRead<T extends { project: string }>(project: string, path: str
   const visible = useDataSelector(state => state.visible);
   const revision = usePanelRevision(project, tables);
   const { active = true, refreshToken = 0 } = options;
-  const stamp = JSON.stringify([revision, refreshToken]);
+  const target = JSON.stringify([project, path]);
   const owner = useMemo(() => new DetailRead<T>(store, project, path, projectData), [store, project, path, projectData]);
-  const state = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
+  useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
   useEffect(() => {
-    if (active && visible) return owner.load(tables, revision, stamp);
-  }, [owner, store, tables, revision, stamp, active, visible]);
-  return { state, stale: state.success !== stamp };
+    owner.sync(revision, refreshToken, active && visible);
+  }, [owner, revision, refreshToken, active, visible]);
+  useEffect(() => () => owner.pause(), [owner]);
+  return owner.reader.project(target, revision, refreshToken);
 }
 
 function taskRow(source: SourceSnapshot | undefined, goal: string, id: string) {
@@ -163,22 +163,20 @@ function goalProjection(detail: GoalDetail, before: SourceSnapshot | undefined, 
   };
 }
 
-function result<T>(state: ReadState<T>, data: T | undefined, stale: boolean): DetailResult<T> {
-  return { data, loading: state.reading && !data, refreshing: state.reading && !!data,
-    stale, error: state.error, updatedAt: state.updatedAt };
+function result<T>(state: RoundState<T>): DetailResult<T> {
+  return { data: state.data, loading: state.running && !state.data, refreshing: state.running && !!state.data,
+    stale: !state.fresh, confirmed: state.confirmed, error: state.error, updatedAt: state.updatedAt };
 }
 
 export function useTaskDetail(target: TaskTarget, options: DetailOptions = {}): DetailResult<TaskDetail> {
   const { project, goal, id } = target;
   const path = `/api/task/${encodeURIComponent(goal)}/${encodeURIComponent(id)}`;
-  const { state, stale } = useDetailRead<TaskDetail>(project, path, taskTables, taskDetailProjection, options);
-  return result(state, state.data, stale);
+  return result(useDetailRead<TaskDetail>(project, path, taskTables, taskDetailProjection, options));
 }
 
 export function useGoalDetail(target: Pick<Goal, 'project' | 'id'>, options: DetailOptions = {}): DetailResult<GoalDetail> {
   const { project, id } = target;
-  const { state, stale } = useDetailRead<GoalDetail>(project, `/api/goal/${encodeURIComponent(id)}`, goalTables, goalProjection, options);
-  return result(state, state.data, stale);
+  return result(useDetailRead<GoalDetail>(project, `/api/goal/${encodeURIComponent(id)}`, goalTables, goalProjection, options));
 }
 
 export type DraftSnapshot = Readonly<{ owner: string; revision: number; value: string }>;

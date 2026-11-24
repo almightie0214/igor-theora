@@ -14,7 +14,8 @@ export function RoleAccounts({ children }: { children: ReactNode }) {
   const settings = useRoleSettings(), project = useDataSelector(state => state.currentProject);
   const visible = useDataSelector(state => state.visible), revision = usePanelRevision(project, ['quotas', 'login']);
   const [retry, setRetry] = useState(0);
-  const read = useRead<readonly RoleAccount[]>([{ key: 'role-accounts', path: '/api/quotas', revision: JSON.stringify([project, revision, retry]) }], visible)['role-accounts'];
+  const key = `role-accounts:${project}`;
+  const read = useRead<readonly RoleAccount[]>([{ key, path: '/api/quotas', revision: JSON.stringify([revision, retry]) }], visible)[key];
   const accounts = read.data ?? settings.accounts ?? [];
   return <AccountsContext value={accounts}>
     {read.phase === 'refreshing' && <span role="status" aria-label={t('불러오는 중…')}><Icon name="spinner" className="control-spin" /></span>}
