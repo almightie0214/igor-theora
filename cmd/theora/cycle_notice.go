@@ -23,7 +23,7 @@ func choiceNoticeText(code string, n store.FailureChoiceNotice) string {
 }
 
 func consoleCycleInbox(ctx context.Context, s *store.Store, d *consoleData) error {
-	notices, err := s.FailureChoiceNotices(ctx)
+	notices, err := s.OpenFailureChoiceNotices(ctx)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func consoleCycleInbox(ctx context.Context, s *store.Store, d *consoleData) erro
 }
 
 func pushCycleNotices(ctx context.Context, s *store.Store, source consoleProjectSource) ([]pushNotice, error) {
-	rows, err := s.FailureChoiceNotices(ctx)
+	rows, err := s.OpenFailureChoiceNotices(ctx)
 	if err != nil {
 		return nil, err
 	}

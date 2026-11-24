@@ -125,22 +125,75 @@ func checkChoiceNoticeLanguages(t *testing.T, home, dir string, s *store.Store, 
 	return p
 }
 
+func choiceNoticeKeys(rows []consoleRow) []string {
+	keys := []string{}
+	for _, row := range rows {
+		if row["kind"] == "failure_choice" {
+			keys = append(keys, row["key"].(string))
+		}
+	}
+	return keys
+}
+
+func pushChoiceKeys(notices []pushNotice) []string {
+	keys := []string{}
+	for _, n := range notices {
+		if strings.HasPrefix(n.Key, "failure-choice:") {
+			keys = append(keys, n.Key)
+		}
+	}
+	return keys
+}
+
+func assertChoiceState(t *testing.T, dir string, s, read *store.Store, source consoleProjectSource, wantKeys []string, wantInbox int) {
+	t.Helper()
+	rows := consoleInboxOf(t, s, dir)
+	if wantInbox >= 0 && len(rows) != wantInbox {
+		t.Fatalf("inbox rows = %v, want %d", rows, wantInbox)
+	}
+	if got := choiceNoticeKeys(rows); !reflect.DeepEqual(got, wantKeys) {
+		t.Fatalf("inbox choice keys = %v, want %v", got, wantKeys)
+	}
+	notices, err := pushProjectNotices(t.Context(), read, source)
+	designOK(t, err)
+	if got := pushChoiceKeys(notices); !reflect.DeepEqual(got, wantKeys) {
+		t.Fatalf("push choice keys = %v, want %v", got, wantKeys)
+	}
+}
+
 func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pushStore, key string) {
 	writeChoiceFixture(t, dir, s, 2, "split")
-	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET title='renamed',status='done' WHERE goal_id='g' AND id='t'`)
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET title='renamed' WHERE goal_id='g' AND id='t'`)
 	rows := consoleInboxOf(t, s, dir)
 	split, err := s.FailureChoiceNotices(t.Context())
 	designOK(t, err)
-	if len(rows) != 2 || rows[0]["key"] != key || rows[0]["task_title"] != "renamed" || rows[1]["text"] != choiceNoticeText(lang.Current(), split[1]) {
-		t.Fatal("later step or completion changed an earlier event", rows)
+	if len(split) != 2 || len(rows) != 2 || rows[0]["key"] != key || rows[0]["task_title"] != "renamed" || rows[1]["text"] != choiceNoticeText(lang.Current(), split[1]) {
+		t.Fatal("later step or rename changed an earlier event", rows)
 	}
 	read, err := store.OpenReadOnly(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer read.Close()
-	notices, err := pushProjectNotices(t.Context(), read, consoleProjectSources(dir).Sources[0])
+	source := consoleProjectSources(dir).Sources[0]
+	notices, err := pushProjectNotices(t.Context(), read, source)
 	designOK(t, err)
 	recordPushNotices(t, p, notices, true)
 	recordPushNotices(t, p, notices, false)
+
+	wantKeys := []string{key, split[1].Key}
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='manual hold' WHERE goal_id='g' AND id='t'`)
+	assertChoiceState(t, dir, s, read, source, wantKeys, -1)
+
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='closed: user closed' WHERE goal_id='g' AND id='t'`)
+	assertChoiceState(t, dir, s, read, source, []string{}, 0)
+
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='done',blocked_reason='' WHERE goal_id='g' AND id='t'`)
+	assertChoiceState(t, dir, s, read, source, []string{}, 0)
+
+	history, err := s.FailureChoiceNotices(t.Context())
+	designOK(t, err)
+	if len(history) != 2 || history[0].Key != key || history[0].Choice != "continue" || history[1].Choice != "split" {
+		t.Fatal("history query dropped finished task choices", history)
+	}
 }
 
 func checkChoiceNoticeSources(t *testing.T) {

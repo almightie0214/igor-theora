@@ -24,16 +24,24 @@ type FailureChoiceNotice struct {
 	At        time.Time
 }
 
-const failureChoiceNoticesSQL = `SELECT e.seq,r.goal_id,r.task_id,t.seq,t.title,e.run_id,
+const failureChoiceNoticesSQL = `SELECT e.seq,r.goal_id,r.task_id,task.seq,task.title,e.run_id,
  json_extract(e.payload,'$.failure_choice.choice'),json_extract(e.payload,'$.failure_choice.failure'),
  COALESCE(json_extract(e.payload,'$.failure_choice.tasks'),0),COALESCE(json_extract(e.payload,'$.failure_choice.fallback'),0),e.at
- FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.failure_choice')='object' ELSE 0 END
- ORDER BY e.seq`
+ FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks task ON task.goal_id=r.goal_id AND task.id=r.task_id
+ WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.failure_choice')='object' ELSE 0 END`
 
 // The event sequence, not mutable Task metadata, identifies one choice.
 func (s *Store) FailureChoiceNotices(ctx context.Context) ([]FailureChoiceNotice, error) {
-	rows, err := s.db.QueryContext(ctx, failureChoiceNoticesSQL)
+	return s.failureChoiceNotices(ctx, failureChoiceNoticesSQL+` ORDER BY e.seq`)
+}
+
+// Inbox and push drop failure-choice notices once their Task is done or closed.
+func (s *Store) OpenFailureChoiceNotices(ctx context.Context) ([]FailureChoiceNotice, error) {
+	return s.failureChoiceNotices(ctx, failureChoiceNoticesSQL+` AND `+taskUnfinishedSQL+` ORDER BY e.seq`)
+}
+
+func (s *Store) failureChoiceNotices(ctx context.Context, query string) ([]FailureChoiceNotice, error) {
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("query failure choice notices: %w", err)
 	}
