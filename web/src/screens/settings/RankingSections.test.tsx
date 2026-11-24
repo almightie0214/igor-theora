@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
-import { deferred } from '../../data/test-helpers';
+import { base, deferred } from '../../data/test-helpers';
+import rolesSection from '../roles-models/settings';
 import { language, mountSettings } from './test-helpers';
 
 beforeEach(language);
@@ -202,4 +203,115 @@ it('keeps explicit retrieval edits across tabs and saves only the selected provi
   expect((box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement).value).toBe(' embedding-model ');
   await user.click(box('retrieval').getByRole('button', { name: '저장' }));
   await waitFor(() => expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toEqual({ method: 'embedding', provider: 'local', url: 'http://localhost:11434', model: 'embedding-model', revision: 'r0' }));
+});
+
+it('shares one models read across RolesModels and ChatModel, ignores unchanged login/base, and updates both on refresh or provider change', async () => {
+  const user = userEvent.setup();
+  const providers = [
+    { id: 'codex', name: 'Codex', connected: true },
+    { id: 'claude', name: 'Claude', connected: false },
+    { id: 'agy', name: 'Antigravity CLI', connected: true, cli: true },
+  ];
+  const f = mountSettings('/settings/accounts', { sections: [rolesSection], providers });
+  const modelCalls = () => f.calls.filter(call => call.path === '/api/settings/models').length;
+  const settingsCalls = () => f.calls.filter(call => call.path === '/api/settings').length;
+  await screen.findByText('판정을 쓰지 않는 기능');
+  expect(modelCalls()).toBe(0);
+
+  await choose('판정 방식', '채팅 모델');
+  await screen.findByText('연결된 계정의 모델만 고를 수 있습니다.');
+  expect(modelCalls()).toBe(1);
+
+  await user.click(screen.getByRole('link', { name: 'Role·모델', hidden: true }));
+  await screen.findByRole('heading', { name: '역할별 모델' });
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(screen.getByRole('button', { name: '쓰는 모델만' }));
+  expect(screen.getByRole('checkbox', { name: 'codex:sol' })).toBeTruthy();
+  expect(modelCalls()).toBe(1);
+
+  // Leaving settings and returning to both tabs keeps the single read.
+  await user.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await screen.findByRole('heading', { name: '역할별 모델' });
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  await screen.findByText('연결된 계정의 모델만 고를 수 있습니다.');
+  expect(modelCalls()).toBe(1);
+
+  // Unchanged connected provider set on login and base must not refetch models.
+  const beforeUnchanged = settingsCalls();
+  f.state.data = { ...f.state.data, revision: 'r1', accounts: [...f.state.data.accounts!, { provider: 'codex', connected: true }] };
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(settingsCalls()).toBe(beforeUnchanged + 1));
+  expect(modelCalls()).toBe(1);
+
+  const seed = base('A');
+  seed.sources[0].snapshot = { ...seed.sources[0].snapshot, providers };
+  act(() => f.store.base(seed));
+  await waitFor(() => expect(settingsCalls()).toBe(beforeUnchanged + 2));
+  expect(modelCalls()).toBe(1);
+
+  // Manual "새 모델 갱신" fetches once and updates both RolesModels and ChatModel.
+  f.state.models = { ...f.state.models, codex: [{ id: 'sol' }, { id: 'sol-2' }], status: { codex: { ok: true } } };
+  await user.click(screen.getByRole('link', { name: 'Role·모델', hidden: true }));
+  await user.click(screen.getByRole('button', { name: '새 모델 갱신' }));
+  await screen.findByRole('checkbox', { name: 'codex:sol-2' });
+  expect(modelCalls()).toBe(2);
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  await user.click(screen.getByRole('button', { name: /^모델 선택 채팅 모델$/ }));
+  expect(await screen.findByRole('option', { name: 'sol-2' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(modelCalls()).toBe(2);
+
+  // Connecting a new provider triggers one reload and updates both surfaces.
+  const nextProviders = providers.map(provider => provider.id === 'claude' ? { ...provider, connected: true } : provider);
+  f.state.data = { ...f.state.data, revision: 'r2', accounts: [...f.state.data.accounts!, { provider: 'claude', connected: true }] };
+  f.state.models = { ...f.state.models, claude: [{ id: 'opus-next' }], status: { codex: { ok: true }, claude: { ok: true } } };
+  act(() => {
+    f.store.rows({ source: 'A', providers: nextProviders });
+    f.store.tables({ project: 'A', tables: ['login'] });
+  });
+  await waitFor(() => expect(modelCalls()).toBe(3));
+  await user.click(screen.getByRole('button', { name: /^모델 선택 채팅 모델$/ }));
+  expect(await screen.findByRole('option', { name: 'opus-next' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('link', { name: 'Role·모델', hidden: true }));
+  await screen.findByRole('checkbox', { name: 'claude:opus-next' });
+  expect(modelCalls()).toBe(3);
+});
+
+it('shares a models failure across ChatModel and RolesModels without auto-retrying and recovers both on retry', async () => {
+  const user = userEvent.setup();
+  const providers = [{ id: 'codex', name: 'Codex', connected: true }];
+  const f = mountSettings('/settings/accounts', { sections: [rolesSection], providers });
+  const modelCalls = () => f.calls.filter(call => call.path === '/api/settings/models').length;
+  f.state.modelsRead = Promise.resolve(Response.json({ error: 'catalog unavailable' }, { status: 500 }));
+  await screen.findByText('판정을 쓰지 않는 기능');
+  await choose('판정 방식', '채팅 모델');
+  await box('judge').findByText(/catalog unavailable/);
+  expect(modelCalls()).toBe(1);
+
+  await user.click(screen.getByRole('link', { name: 'Role·모델', hidden: true }));
+  await screen.findByRole('heading', { name: '역할별 모델' });
+  const rolesArea = within(document.querySelector<HTMLElement>('.roles-models')!);
+  expect(rolesArea.getByText(/catalog unavailable/)).toBeTruthy();
+  expect(modelCalls()).toBe(1);
+
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  expect(modelCalls()).toBe(1);
+
+  f.state.modelsRead = null;
+  await user.click(box('judge').getByRole('button', { name: '다시 시도' }));
+  await screen.findByText('연결된 계정의 모델만 고를 수 있습니다.');
+  expect(modelCalls()).toBe(2);
+  await user.click(screen.getByRole('button', { name: /^모델 선택 채팅 모델$/ }));
+  expect(await screen.findByRole('option', { name: 'sol' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  await user.click(screen.getByRole('link', { name: 'Role·모델', hidden: true }));
+  expect(rolesArea.queryByText(/catalog unavailable/)).toBeNull();
+  await user.click(rolesArea.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(rolesArea.getByRole('button', { name: '쓰는 모델만' }));
+  expect(rolesArea.getByRole('checkbox', { name: 'codex:sol' })).toBeTruthy();
+  expect(modelCalls()).toBe(2);
 });

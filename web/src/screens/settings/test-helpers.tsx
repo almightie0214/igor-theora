@@ -6,7 +6,7 @@ import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base } from '../../data/test-helpers';
 import { SettingsScreen } from './SettingsScreen';
 import type { SettingsSection } from './contract';
-import type { SettingsData } from './types';
+import type { ModelCatalog, SettingsData } from './types';
 
 export const initialSettings = (): SettingsData => ({
   revision: 'r0', limits: { max_parallel_tasks: 2, compaction_percent: 50, human_wait: '20m' },
@@ -20,9 +20,15 @@ export function language() {
   applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }],
     t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
 }
-export function mountSettings(path = '/settings/execution', options: { running?: boolean; sections?: readonly SettingsSection[] } = {}) {
+export function mountSettings(path = '/settings/execution', options: {
+  running?: boolean;
+  sections?: readonly SettingsSection[];
+  providers?: readonly { id: string; name: string; connected: boolean; cli?: boolean }[];
+} = {}) {
   window.history.replaceState({}, '', path);
   const state = { data: initialSettings(), status: 200,
+    models: { codex: [{ id: 'sol' }, { id: 'hidden', listed: false }], agy: [{ id: 'cli' }] } as ModelCatalog,
+    modelsRead: null as Promise<Response> | null,
     read: null as Promise<Response> | null, post: null as Promise<Response> | null };
   const calls: { path: string; method: string; body: Record<string, unknown> }[] = [];
   const api = new ApiClient(async (url, init) => {
@@ -30,7 +36,8 @@ export function mountSettings(path = '/settings/execution', options: { running?:
     const path = new URL(url, 'http://local').pathname;
     calls.push({ path, method, body });
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
-    if (path === '/api/settings/models') return Response.json({ codex: [{ id: 'sol' }, { id: 'hidden', listed: false }], agy: [{ id: 'cli' }] });
+    if (path === '/api/settings/models') return state.modelsRead ?? Response.json(state.models);
+    if (path === '/api/quotas') return Response.json([]);
     if (path === '/api/settings/cache') return Response.json({ since: '2026-01-01T00:00:00Z', rows: [
       { provider: 'claude', model: 'opus', effect: null, counts: { compaction: 2, prefix: 1, reinput: 6000 } },
     ] });
@@ -40,7 +47,8 @@ export function mountSettings(path = '/settings/execution', options: { running?:
     return saveResponse(path, body, state);
   });
   const store = new ConsoleStore(api), initial = base('A');
-  initial.sources[0].snapshot = { ...initial.sources[0].snapshot, engine: { state: options.running ? 'running' : 'stopped' } };
+  initial.sources[0].snapshot = { ...initial.sources[0].snapshot, engine: { state: options.running ? 'running' : 'stopped' },
+    ...(options.providers ? { providers: options.providers } : {}) };
   store.base(initial); store.setVisible(true);
   const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><RoutedApp routes={[
     { name: 'settings', paths: ['/settings', /^\/settings\//], Screen: props => <SettingsScreen {...props} sections={options.sections ?? []} /> },

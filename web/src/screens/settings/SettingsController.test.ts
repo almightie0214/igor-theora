@@ -221,3 +221,74 @@ it.each(['cancel', 'recover'].flatMap(action => [true, false].map(edit => ({ act
     expect(c.getSnapshot().data?.revision).toBe('current');
   },
 );
+
+it('shares one models read, reloads only on connected provider changes, defers when hidden, and coalesces in-flight changes', async () => {
+  let accounts: { provider: string; connected: boolean }[] = [{ provider: 'codex', connected: true }];
+  let modelsRead: Promise<Response> | null = null;
+  const modelsBody: Record<string, unknown> = { codex: [{ id: 'm1' }] };
+  let modelCalls = 0;
+  const controller = new SettingsController(new ApiClient(async path => {
+    if (path === '/api/settings/models') {
+      modelCalls++;
+      return modelsRead ?? Response.json(modelsBody);
+    }
+    return Response.json({ revision: 'r0', accounts });
+  }));
+  await controller.refresh();
+  expect(modelCalls).toBe(0);
+
+  // Concurrent ensureModels callers share one GET.
+  const first = deferred<Response>(); modelsRead = first.promise;
+  const a = controller.ensureModels(), b = controller.ensureModels();
+  expect(modelCalls).toBe(1);
+  first.resolve(Response.json(modelsBody));
+  await Promise.all([a, b]);
+  expect(controller.getSnapshot().models.data?.codex?.[0].id).toBe('m1');
+
+  // Additional account of an already-connected provider or a disconnected provider does not reload models.
+  modelsRead = null;
+  accounts = [{ provider: 'codex', connected: true }, { provider: 'codex', connected: true }, { provider: 'claude', connected: false }];
+  await controller.refresh();
+  expect(modelCalls).toBe(1);
+
+  // Connecting a new provider while a models read is in flight coalesces multiple changes into one trailing GET.
+  const inflight = deferred<Response>(), trailing = deferred<Response>();
+  modelsRead = inflight.promise;
+  const manual = controller.refreshModels(true);
+  expect(modelCalls).toBe(2);
+  accounts = [{ provider: 'codex', connected: true }, { provider: 'claude', connected: true }];
+  await controller.refresh();
+  accounts = [{ provider: 'codex', connected: true }, { provider: 'claude', connected: true }, { provider: 'xai', connected: true }];
+  await controller.refresh();
+  expect(modelCalls).toBe(2);
+  modelsRead = trailing.promise;
+  inflight.resolve(Response.json({ codex: [{ id: 'm1' }, { id: 'm2' }] }));
+  await manual;
+  expect(modelCalls).toBe(3);
+  expect(controller.getSnapshot().models.newKeys.has('codex:m2')).toBe(true);
+  trailing.resolve(Response.json({ codex: [{ id: 'm1' }, { id: 'm2' }], claude: [{ id: 'c1' }], xai: [{ id: 'x1' }] }));
+  await controller.ensureModels();
+  expect(controller.getSnapshot().models.data?.xai?.[0].id).toBe('x1');
+
+  // Disconnecting a provider whose /api/settings read settles while hidden defers the reload until visible.
+  modelsRead = null;
+  let settingsRead: Promise<Response> | null = null;
+  const hiddenController = new SettingsController(new ApiClient(async path => {
+    if (path === '/api/settings/models') { modelCalls++; return Response.json({ codex: [{ id: 'after-disconnect' }] }); }
+    return settingsRead ?? Response.json({ revision: 'r0', accounts: [{ provider: 'codex', connected: true }, { provider: 'claude', connected: true }] });
+  }));
+  await hiddenController.refresh();
+  await hiddenController.ensureModels();
+  const beforeHidden = modelCalls;
+  const disconnectRead = deferred<Response>();
+  settingsRead = disconnectRead.promise;
+  const pendingSettings = hiddenController.refresh();
+  hiddenController.setVisible(false);
+  disconnectRead.resolve(Response.json({ revision: 'r1', accounts: [{ provider: 'codex', connected: true }] }));
+  await pendingSettings;
+  expect(modelCalls).toBe(beforeHidden);
+  hiddenController.setVisible(true);
+  await hiddenController.ensureModels();
+  expect(modelCalls).toBe(beforeHidden + 1);
+  expect(hiddenController.getSnapshot().models.data?.codex?.[0].id).toBe('after-disconnect');
+});

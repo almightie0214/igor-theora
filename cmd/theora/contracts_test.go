@@ -462,6 +462,8 @@ func TestConsoleModels(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleModelCapabilities", caseConsoleModelCapabilities)
 	t.Run("RolesSaveRejectsUnknownWindow", caseRolesSaveRejectsUnknownWindow)
+	t.Run("ConcurrentProviderLookups", caseConsoleModelsConcurrent)
+	t.Run("ExpiredTokenRetry", caseConsoleModelsExpiredRetry)
 }
 
 func TestConsoleNavigation(t *testing.T) {

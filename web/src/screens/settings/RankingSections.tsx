@@ -1,37 +1,32 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { t } from '../../app/language';
 import { SmallLabelButton, IconToggle, TextInput } from '../../parts/controls';
-import { SelectionList } from '../../parts/surfaces';
+import { Callout, SelectionList } from '../../parts/surfaces';
 import type { MenuOption } from '../../parts/surfaces';
 import { useSettings, useSettingsForm } from './contract';
 import { SaveState, Section, useFieldFeedback } from './fields';
 import { JudgeCap } from './JudgeCap';
 import { JudgeKey } from './JudgeKey';
-import { message } from './SettingsController';
-import type { Values } from './types';
+import type { ModelItem, Values } from './types';
 
 function Choose({ label, value, choices, change }: { label: string; value: string; choices: readonly MenuOption[]; change: (value: string) => void }) {
   return <SelectionList label={label} selectedKey={value} items={choices} onSelectionChange={key => { if (key !== null) change(String(key)); }} />;
 }
 function ChatModel({ value, change }: { value: string; change: (value: string) => void }) {
-  const { controller, snapshot } = useSettings();
-  const [models, setModels] = useState<Record<string, { id: string; listed?: boolean }[]>>({});
-  const [loading, setLoading] = useState(true), [error, setError] = useState('');
-  useEffect(() => {
-    const abort = new AbortController();
-    void controller.api.get<typeof models>('/api/settings/models', { signal: abort.signal }).then(data => {
-      if (!abort.signal.aborted) { setModels(data); setLoading(false); }
-    }, failure => { if (!abort.signal.aborted) { setError(message(failure)); setLoading(false); } });
-    return () => abort.abort();
-  }, [controller]);
+  const { controller, snapshot } = useSettings(), models = snapshot.models;
+  useEffect(() => { void controller.ensureModels(); }, [controller]);
+  const catalog = models.data ?? {};
   const connected = [...new Set((snapshot.data?.accounts ?? []).filter(account => account.connected && !['agy', 'claudecode'].includes(account.provider)).map(account => account.provider))];
   const choices: MenuOption[] = [{ id: '', label: t('모델 선택') }];
-  for (const provider of connected) for (const model of models[provider] ?? []) {
-    if (model.listed !== false) choices.push({ id: `${provider}:${model.id}`, label: model.id, description: provider });
+  for (const provider of connected) {
+    const items = Array.isArray(catalog[provider]) ? catalog[provider] as readonly ModelItem[] : [];
+    for (const model of items) if (model.listed !== false) choices.push({ id: `${provider}:${model.id}`, label: model.id, description: provider });
   }
   if (value && !choices.some(item => item.id === value)) choices.push({ id: value, label: value, isDisabled: true });
+  const loading = models.loading || (!models.data && !models.error);
   return <><Choose label={t('채팅 모델')} value={value} choices={choices} change={change} />
-    <p role="status">{loading ? t('목록 받는 중…') : error || t('연결된 계정의 모델만 고를 수 있습니다.')}</p></>;
+    {models.error ? <Callout kind="error">{t('조회 실패')}: {models.error}<SmallLabelButton onPress={() => { void controller.refreshModels(); }}>{t('다시 시도')}</SmallLabelButton></Callout>
+      : <p role="status">{loading ? t('목록 받는 중…') : t('연결된 계정의 모델만 고를 수 있습니다.')}</p>}</>;
 }
 function JudgeMethod() {
   const { controller, snapshot } = useSettings(), judge = snapshot.data?.judge;

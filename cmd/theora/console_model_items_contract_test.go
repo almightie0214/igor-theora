@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -83,4 +86,93 @@ type modelResponse struct {
 
 func (r modelResponse) lists() map[string][]consoleModelItem {
 	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI, "coral": r.Coral, "hive": r.Hive, "tokenharbor": r.TokenHarbor, "vertex": r.Vertex}
+}
+
+func caseConsoleModelsConcurrent(t *testing.T) {
+	testHome(t)
+	_, _, c, h := writeConsole(t)
+	cliRouteInstall(t, cliRoutePATH(t, false))
+	c.agy = fakeAgyBoundary(t, secretsDir()).slot
+	httpStarted, cliStarted := make(chan struct{}), make(chan struct{})
+	var httpOnce, cliOnce sync.Once
+	c.models = func(ctx context.Context, _, provider string) (consoleModelList, error) {
+		if provider != "codex" {
+			return consoleModelList{}, nil
+		}
+		httpOnce.Do(func() { close(httpStarted) })
+		select {
+		case <-cliStarted:
+		case <-ctx.Done():
+			return consoleModelList{}, ctx.Err()
+		}
+		return consoleModelList{IDs: []string{"concurrent-http"}, Catalog: map[string]int{"concurrent-http": 128000}}, nil
+	}
+	c.modelAgent = func(ctx context.Context, _ string, _, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		cliOnce.Do(func() { close(cliStarted) })
+		select {
+		case <-httpStarted:
+		case <-ctx.Done():
+			return nil, nil, nil, ctx.Err()
+		}
+		return cliConsoleACP(t, false)
+	}
+	var raw map[string]json.RawMessage
+	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings/models")), &raw))
+	var status map[string]consoleModelStatus
+	designOK(t, json.Unmarshal(raw["status"], &status))
+	if !status["codex"].OK || !status["agy"].OK {
+		t.Fatalf("concurrent provider lookups failed: %+v", status)
+	}
+	var codexItems, agyItems []consoleModelItem
+	designOK(t, json.Unmarshal(raw["codex"], &codexItems))
+	designOK(t, json.Unmarshal(raw["agy"], &agyItems))
+	foundHTTP, foundCLI := false, false
+	for _, item := range codexItems {
+		if item.ID == "concurrent-http" && item.Listed && item.ProviderTokens == 128000 {
+			foundHTTP = true
+		}
+	}
+	for _, item := range agyItems {
+		if item.ID == "gemini-4-carbon" && item.Listed {
+			foundCLI = true
+		}
+	}
+	if !foundHTTP || !foundCLI {
+		t.Fatalf("missing concurrent lookup results: codex=%+v agy=%+v", codexItems, agyItems)
+	}
+}
+
+func caseConsoleModelsExpiredRetry(t *testing.T) {
+	testHome(t)
+	cliRoutePATH(t, false)
+	_, _, c, h := writeConsole(t)
+	path := authPath("codex")
+	writeTestFile(t, path, `{"provider":"codex","access_token":"expired-access","refresh_token":"r","account_id":"acct","expires_at":"2020-01-01T00:00:00Z"}`)
+	c.wakeEngine = func(string, string) {
+		t.Error("unexpected engine wake when fresh token already existed")
+	}
+	var attempts atomic.Int32
+	c.models = func(_ context.Context, _, provider string) (consoleModelList, error) {
+		if provider != "codex" {
+			return consoleModelList{}, nil
+		}
+		if attempts.Add(1) == 1 {
+			writeTestFile(t, path, `{"provider":"codex","access_token":"fresh-access","refresh_token":"r","account_id":"acct","expires_at":"2099-01-01T00:00:00Z"}`)
+			return consoleModelList{}, codex.ErrTokenExpired
+		}
+		return consoleModelList{IDs: []string{"after-refresh"}, Catalog: map[string]int{"after-refresh": 256000}}, nil
+	}
+	got := readModelResponse(t, h)
+	if attempts.Load() != 2 || !got.Status["codex"].OK {
+		t.Fatalf("expired token did not retry immediately: attempts=%d status=%+v", attempts.Load(), got.Status["codex"])
+	}
+	found := false
+	for _, item := range got.Codex {
+		if item.ID == "after-refresh" && item.Listed && item.ProviderTokens == 256000 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing retried codex model: %+v", got.Codex)
+	}
 }

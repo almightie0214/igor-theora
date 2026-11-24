@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -167,28 +168,30 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	status := map[string]consoleModelStatus{}
+	var statusMu sync.Mutex
+	var wg sync.WaitGroup
 	for _, provider := range accountProviders {
-		before := c.savedToken(provider)
-		err := c.queryModels(ctx, provider, c.httpModelLookup)
-		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
-			err = c.queryModels(ctx, provider, c.httpModelLookup)
-		}
-		status[provider] = modelListStatus(err)
+		wg.Add(1)
+		go func(provider string) {
+			defer wg.Done()
+			item := c.lookupHTTPModels(ctx, provider)
+			statusMu.Lock()
+			status[provider] = item
+			statusMu.Unlock()
+		}(provider)
 	}
 	for _, provider := range config.CLIProviders {
-		if cliInPath(provider) != nil {
-			c.mu.Lock()
-			delete(c.listed, provider)
-			delete(c.catalogByProvider, provider)
-			c.mu.Unlock()
-			continue
-		}
-		err := c.queryModels(ctx, provider, c.cliModelLookup)
-		if provider == "agy" && err != nil {
-			err = localizeAgyError(lang.Current(), err)
-		}
-		status[provider] = modelListStatus(err)
+		wg.Add(1)
+		go func(provider string) {
+			defer wg.Done()
+			if item, ok := c.lookupCLIModels(ctx, provider); ok {
+				statusMu.Lock()
+				status[provider] = item
+				statusMu.Unlock()
+			}
+		}(provider)
 	}
+	wg.Wait()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	value := consoleRow{}
@@ -202,6 +205,30 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	}
 	value["status"] = status
 	return value, nil
+}
+
+func (c *consoleControl) lookupHTTPModels(ctx context.Context, provider string) consoleModelStatus {
+	before := c.savedToken(provider)
+	err := c.queryModels(ctx, provider, c.httpModelLookup)
+	if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
+		err = c.queryModels(ctx, provider, c.httpModelLookup)
+	}
+	return modelListStatus(err)
+}
+
+func (c *consoleControl) lookupCLIModels(ctx context.Context, provider string) (consoleModelStatus, bool) {
+	if cliInPath(provider) != nil {
+		c.mu.Lock()
+		delete(c.listed, provider)
+		delete(c.catalogByProvider, provider)
+		c.mu.Unlock()
+		return consoleModelStatus{}, false
+	}
+	err := c.queryModels(ctx, provider, c.cliModelLookup)
+	if provider == "agy" && err != nil {
+		err = localizeAgyError(lang.Current(), err)
+	}
+	return modelListStatus(err), true
 }
 
 func modelListStatus(err error) consoleModelStatus {
@@ -236,9 +263,13 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 	c.mu.Lock()
 	state, err := consoleEngine(ctx, c.home)
 	running := err == nil && state["state"] == "running"
-	c.mu.Unlock()
 	root, rootErr := engineRoot()
-	if !running || rootErr != nil || writeRuntimeSignal(root, "quota") != nil {
+	var signalErr error
+	if running && rootErr == nil {
+		signalErr = writeRuntimeSignal(root, "quota")
+	}
+	c.mu.Unlock()
+	if !running || rootErr != nil || signalErr != nil {
 		return false
 	}
 	c.wakeEngine(c.home, "")

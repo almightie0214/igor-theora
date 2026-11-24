@@ -1,8 +1,17 @@
 import type { ApiClient } from '../../data';
-import type { FormDraft, SaveEntry, SaveSpec, SettingsData, SettingsSnapshot } from './types';
+import type { FormDraft, ModelCatalog, ModelsSnapshot, SaveEntry, SaveSpec, SettingsData, SettingsSnapshot } from './types';
 
 type ReadAction = { current: () => boolean; commit: () => void };
 type SettingsRead = { promise: Promise<SettingsData>; writes: number; users: number; profiles: boolean; serial: number };
+
+const catalogKeys = (catalog: ModelCatalog | null | undefined) => Object.entries(catalog ?? {})
+  .flatMap(([provider, items]) => Array.isArray(items) ? items.map(item => `${provider}:${item.id}`) : []);
+function connectedProvidersKey(data: SettingsData | null): string | null {
+  if (!data || !Array.isArray(data.accounts)) return null;
+  const connected = new Set<string>();
+  for (const account of data.accounts) if (account.connected) connected.add(account.provider);
+  return [...connected].sort().join('\0');
+}
 
 /** Owns the settings write queue. Only successful writers link revision baselines. */
 export class SettingsController {
@@ -24,12 +33,24 @@ export class SettingsController {
   private reading?: SettingsRead;
   private latestRead?: SettingsRead;
   private readSerial = 0;
-  setVisible(visible: boolean) { this.visible = visible; }
+  private connectedProviders: string | null = null;
+  private modelsData: ModelCatalog | null = null;
+  private modelsRequested = false;
+  private modelsDeferred = false;
+  private modelsDeferredMarkNew = false;
+  private modelsReading?: Promise<void>;
+  setVisible(visible: boolean) {
+    this.visible = visible;
+    if (visible) this.consumeModels();
+  }
   private writeSerial = 0;
   private refreshDeferred = false;
   invalidate() { this.refreshDeferred = true; this.consumeRefresh(); }
   private paused = false;
-  private state: SettingsSnapshot = { data: null, loading: false, error: '', conflict: 0, saves: this.saves, forms: this.forms };
+  private state: SettingsSnapshot = {
+    data: null, loading: false, error: '', conflict: 0, saves: this.saves, forms: this.forms,
+    models: { data: null, loading: false, error: '', newKeys: new Set() },
+  };
 
   constructor(readonly api: ApiClient) {}
   getSnapshot = () => this.state;
@@ -60,9 +81,13 @@ export class SettingsController {
       if (read.serial !== this.readSerial) return this.followRead(action);
       if (read.writes !== this.writeSerial) { this.refreshDeferred = true; return false; }
       if (action && !action.current()) return false;
+      const previousConnected = this.connectedProviders;
+      const nextConnected = connectedProvidersKey(data);
       this.raw = data;
+      if (nextConnected !== null) this.connectedProviders = nextConnected;
       action?.commit();
       this.emit({ error: '', checkedAt: new Date().toISOString() });
+      if (previousConnected !== null && nextConnected !== null && previousConnected !== nextConnected) this.invalidateModels();
       return true;
     } catch (error) {
       if (read.serial !== this.readSerial) return this.followRead(action);
@@ -95,6 +120,59 @@ export class SettingsController {
     if (!this.refreshDeferred || !this.visible || this.active || this.external.size || this.queue.size || this.paused || this.reading) return;
     this.refreshDeferred = false;
     void this.refresh();
+  }
+  ensureModels(): Promise<void> {
+    if (this.modelsRequested) return this.modelsReading ?? Promise.resolve();
+    this.modelsRequested = true;
+    return this.startModelsRead(false);
+  }
+  refreshModels(markNew = false): Promise<void> {
+    this.modelsRequested = true;
+    if (this.modelsReading) return this.modelsReading;
+    return this.startModelsRead(markNew);
+  }
+  private invalidateModels() {
+    if (!this.modelsRequested) return;
+    if (!this.visible || this.modelsReading) {
+      this.modelsDeferred = true;
+      return;
+    }
+    void this.startModelsRead(false);
+  }
+  private consumeModels() {
+    if (!this.modelsDeferred || !this.visible || this.modelsReading) return;
+    const markNew = this.modelsDeferredMarkNew;
+    this.modelsDeferred = false;
+    this.modelsDeferredMarkNew = false;
+    void this.startModelsRead(markNew);
+  }
+  private startModelsRead(markNew: boolean): Promise<void> {
+    if (!this.visible) {
+      this.modelsDeferred = true;
+      this.modelsDeferredMarkNew ||= markNew;
+      return Promise.resolve();
+    }
+    this.modelsDeferred = false;
+    this.modelsDeferredMarkNew = false;
+    const previous = markNew ? new Set(catalogKeys(this.modelsData ?? this.raw?.models)) : null;
+    this.emitModels({ loading: true, error: '' });
+    const work = this.api.get<ModelCatalog>('/api/settings/models').then(result => {
+      const newKeys = new Set(previous ? catalogKeys(result).filter(key => !previous.has(key)) : []);
+      this.modelsData = result;
+      this.emitModels({ data: result, loading: false, error: '', newKeys });
+    }, error => {
+      this.emitModels({ loading: false, error: message(error) });
+    }).finally(() => {
+      if (this.modelsReading === work) {
+        this.modelsReading = undefined;
+        this.consumeModels();
+      }
+    });
+    this.modelsReading = work;
+    return work;
+  }
+  private emitModels(patch: Partial<ModelsSnapshot>) {
+    this.emit({ models: { ...this.state.models, ...patch } });
   }
   form<T>(id: string): (FormDraft & { value: T }) | undefined {
     return this.forms.get(id) as (FormDraft & { value: T }) | undefined;

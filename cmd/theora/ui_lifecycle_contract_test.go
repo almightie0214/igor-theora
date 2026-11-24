@@ -543,8 +543,8 @@ func checkUIWorkClose(t *testing.T, kind string) {
 		} else if kind == "screen" {
 			_, releaseSource = uiHoldScreen(t, f.c, hold)
 		} else if kind == "read" {
-			f.c.models = func(ctx context.Context, _, _ string) (consoleModelList, error) {
-				if ctx.Err() == nil {
+			f.c.models = func(ctx context.Context, _, provider string) (consoleModelList, error) {
+				if provider == "codex" && ctx.Err() == nil {
 					hold(ctx)
 				}
 				return consoleModelList{}, ctx.Err()

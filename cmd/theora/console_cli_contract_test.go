@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ func TestCLIConsole(t *testing.T) {
 const cliNoEffortModel = "gpt-oss-120b-medium"
 
 type cliConsoleFixture struct {
+	mu                  sync.Mutex
 	project, binDir     string
 	store               *store.Store
 	http                http.Handler
@@ -42,17 +44,22 @@ func newCLIConsoleFixture(t *testing.T) *cliConsoleFixture {
 		}}
 	}`)
 	c.modelAgent = func(_ context.Context, _ string, args, _ []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		f.mu.Lock()
 		f.starts++
+		starts := f.starts
+		f.mu.Unlock()
 		if !reflect.DeepEqual(args, []string{"agy", "acp", "--disable-telemetry"}) {
 			t.Errorf("unexpected catalog process: %v", args)
 		}
-		return cliConsoleACP(t, f.starts == 2)
+		return cliConsoleACP(t, starts == 2)
 	}
 	c.models = func(_ context.Context, _, provider string) (consoleModelList, error) {
 		if !containsAccount(accountProviders, provider) {
 			t.Errorf("HTTP model lookup received %q", provider)
 		}
+		f.mu.Lock()
 		f.httpLookups++
+		f.mu.Unlock()
 		return consoleModelList{}, nil
 	}
 	return f

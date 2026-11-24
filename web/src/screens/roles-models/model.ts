@@ -1,12 +1,12 @@
-import type { ModelCapability, ModelCatalog, ModelChoice, ModelItem, ModelProvider } from '../chat-models/types';
-import type { SettingsData } from '../settings/types';
+import type { ModelCapability, ModelCatalog, ModelChoice, ModelProvider } from '../chat-models/types';
+import type { ModelCatalog as SettingsModelCatalog, ModelItem as SettingsModelItem, SettingsData } from '../settings/types';
 import { roleName } from '../../shell/names';
 import { effortDisplay } from '../chat-models/model-calc';
 
 export type Entry = Omit<ModelChoice, 'provider'> & { provider: ModelChoice['provider'] | '' };
 export const entryDisplay = (catalog: ModelCatalog, entry: Entry) => effortDisplay(catalog, entry.provider ? { ...entry, provider: entry.provider } : null);
-export type Item = ModelItem & { provider_tokens?: number; listed?: boolean };
-export type Catalog = Readonly<Partial<Record<ModelChoice['provider'], readonly Item[]>>> & { readonly status?: ModelCatalog['status']; [provider: string]: readonly Item[] | ModelCatalog['status'] };
+export type Item = SettingsModelItem;
+export type Catalog = SettingsModelCatalog;
 export type Provider = ModelProvider & { cli?: boolean };
 export type Roles = Record<string, readonly Entry[]>;
 export type RoleSettings = SettingsData & { roles?: Roles; roles_inherited?: Record<string, string>; models?: Catalog; models_shown?: readonly string[] };

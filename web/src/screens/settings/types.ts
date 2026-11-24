@@ -1,4 +1,17 @@
 import { t } from '../../app/language';
+import type { ModelCatalog as BaseModelCatalog, ModelItem as BaseModelItem, ProviderID } from '../chat-models/types';
+
+export type ModelItem = BaseModelItem & { provider_tokens?: number; listed?: boolean };
+export type ModelCatalog = Readonly<Partial<Record<ProviderID, readonly ModelItem[]>>> & {
+  readonly status?: BaseModelCatalog['status'];
+  [provider: string]: readonly ModelItem[] | BaseModelCatalog['status'];
+};
+export type ModelsSnapshot = {
+  data: ModelCatalog | null;
+  loading: boolean;
+  error: string;
+  newKeys: ReadonlySet<string>;
+};
 
 export const settingsMenus = [
   ['accounts', () => t('Provider 계정')], ['roles', () => t('Role·모델')],
@@ -24,6 +37,7 @@ export type SettingsData = {
     last?: { id: number; finished_at: string; status: string; trigger: string; cards: number; failure?: string } | null;
   };
   accounts?: readonly { provider: string; connected?: boolean }[];
+  models?: ModelCatalog;
   [key: string]: unknown;
 };
 export type SaveSpec = {
@@ -49,4 +63,5 @@ export type SettingsSnapshot = {
   conflict: number;
   saves: ReadonlyMap<string, SaveEntry>;
   forms: ReadonlyMap<string, FormDraft>;
+  models: ModelsSnapshot;
 };
