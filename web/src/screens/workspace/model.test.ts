@@ -106,3 +106,18 @@ it('does not treat a question on a done or closed Task as a reply obligation', (
   ] }, B: {} };
   expect(workspaceModel(input).attention.map(item => item.target)).toEqual([{ project: 'A', kind: 'goal', goal: 'j' }]);
 });
+
+it('separates per-source pending loading from source failures across registry, snapshots and chats', () => {
+  const baseInput = modelInput();
+  expect(workspaceModel(baseInput)).toMatchObject({ loading: false, failed: false });
+  expect(workspaceModel({ ...baseInput, registryPending: true })).toMatchObject({ loading: true, failed: false });
+  expect(workspaceModel({ ...baseInput, sources: { A: { goals: [], tasks: [] } } })).toMatchObject({ loading: true, failed: false });
+  expect(workspaceModel({ ...baseInput, sources: { A: { goals: [], tasks: [] } }, streamErrors: { B: true } }))
+    .toMatchObject({ loading: false, failed: true });
+  expect(workspaceModel({ ...baseInput, project: 'A', sources: { A: { goals: [], tasks: [] } }, streamErrors: { B: true } }))
+    .toMatchObject({ loading: false, failed: false });
+  expect(workspaceModel({ ...baseInput, projects: [], sources: {}, chats: { phase: 'unread', fresh: false }, currentProject: '', primaryStreamError: true }))
+    .toMatchObject({ loading: false, failed: true });
+  expect(workspaceModel({ ...baseInput, projects: [{ id: 'A' }, { id: 'B', error: 'broken' }] }))
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'broken' });
+});

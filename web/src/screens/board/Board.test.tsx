@@ -127,12 +127,13 @@ it('waits for the whole source registry and then each source base while preservi
     return new Response(JSON.stringify({ projects }));
   } });
   const table = await screen.findByRole('grid');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
   await user.click(screen.getByRole('button', { name: 'Goal 필터' })); const input = screen.getByRole('combobox');
   await user.type(input, 'Beta');
   await act(async () => f.seed(['A']));
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
+  expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(1);
   expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
-  await act(async () => { registry.resolve(new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }))); });
+  await act(async () => { registry.resolve(new Response(JSON.stringify({ projects }))); });
   expect(screen.queryByText('Task가 없습니다.')).toBeNull(); expect(screen.getByRole('status', { name: '불러오는 중' })).toBeTruthy();
   await act(async () => f.seed(['B'])); await screen.findByRole('link', { name: 'Task foreign' });
   expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input);

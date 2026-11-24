@@ -1,5 +1,9 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { CurrentProjectContext } from '../../app/navigation';
+import { ApiClient, ConsoleDataProvider, ConsoleEvents, ConsoleStore } from '../../data';
+import { Requests, Stream, VisibilityState } from '../../data/test-helpers';
+import { HeaderServices } from '../../header/HeaderServices';
+import { ExecutionProvider } from '../detail/ExecutionControls';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
@@ -125,4 +129,72 @@ it('uses the real phone list, tabs and Back with keyboard focus; widening keeps 
   expect(screen.getByRole('region', { name: 'Goal 목록' })).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Goal 진행' })).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Goal 대화' })).toBeTruthy();
+});
+
+it('shows arrived rows with loading while other sources are pending, warns on SSE error until recovery, and shows empty only when all sources reply empty', async () => {
+  history.replaceState({}, '', '/');
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+  const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
+
+  // Before any reply: loading status only, no warning and no empty message.
+  expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  // Primary /events error before first base counts as current source failure.
+  act(() => streams[0].dispatchEvent(new Event('error')));
+  expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  // First base arrives for A with a Goal row while /api/projects and /api/design are still pending.
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1,
+    snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [head('g', 'A')], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  // Registry and chats reply for A and B, while foreign source B has not sent base yet.
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
+  });
+  await waitFor(() => expect(streams.map(stream => stream.path)).toEqual(['/events', '/events?project=B']));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
+  });
+  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+
+  // Foreign SSE error turns into warning; once B responds, warning and loading clear.
+  act(() => streams[1].dispatchEvent(new Event('error')));
+  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  act(() => streams[1].emit('base', { sources: [{ project: 'B', after: 1,
+    snapshot: { project: { id: 'B', name: 'Beta' }, goals: [], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
+  });
+  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  // When all sources are empty and settled, only the empty message is shown.
+  act(() => streams[0].emit('rows', { source: 'A', removed: { goals: [{ id: 'g' }] } }));
+  expect(list().getByText('Goal이 없습니다.')).toBeTruthy();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  mounted.unmount();
+  stop();
 });

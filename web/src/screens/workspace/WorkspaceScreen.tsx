@@ -81,7 +81,7 @@ function WorkspaceContent({ address }: { address: Address }) {
     setEntries([...entries.filter(entry => entry.key !== key), { key, target, address }]);
   }
   return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
-    {!model.attentionComplete && <Callout kind="warning">{t('일부 자료 미확인')} {model.chats.error}</Callout>}
+    {model.failed && <Callout kind="warning">{t('일부 자료 미확인')}{model.failureDetail ? ` ${model.failureDetail}` : ''}</Callout>}
     <GoalList model={model} current={key} select={item => selection.select(item.target)}
       importCard={<GoalImport project={selection.project || currentProject} />}
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />

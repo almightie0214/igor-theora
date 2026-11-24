@@ -103,10 +103,31 @@ describe('visible connection lifecycle', () => {
     expect(store.api.errors.getSnapshot().area?.error.message).not.toContain('secret');
     stream.emit('ui', null); expect(store.getSnapshot().uiRestart).toBe(1); stop();
   });
+  it('tracks primary and per-source SSE error observations and clears them when each source responds', () => {
+    const store = new ConsoleStore(), visibility = new VisibilityState(), streams: Stream[] = [];
+    const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+    const stop = events.start();
+    streams[0].dispatchEvent(new Event('error'));
+    expect(store.getSnapshot().primaryStreamError).toBe(true);
+    events.setSources(['A', 'B']);
+    streams[0].emit('base', base('A'));
+    expect(store.getSnapshot().primaryStreamError).toBe(false);
+    expect(store.getSnapshot().currentBase).toBe(1);
+    expect(streams[1].path).toBe('/events?project=B');
+    streams[1].dispatchEvent(new Event('error'));
+    expect(store.getSnapshot().streamErrors).toEqual({ B: true });
+    streams[1].emit('base', base('B'));
+    expect(store.getSnapshot().streamErrors).toEqual({});
+    visibility.show(false);
+    streams[1].dispatchEvent(new Event('error'));
+    expect(store.getSnapshot().streamErrors).toEqual({});
+    stop();
+  });
   it('opens only the visible log consumer and aborts its gap read on hide', async () => {
     const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
     const visibility = new VisibilityState(), streams: Stream[] = [];
     const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+    const stop = events.start();
     function Consumer({ visible }: { visible: boolean }) {
       const log = useTaskLog({ project: 'B', goal: 'g', task: 't' }, visible);
       return <span>{log.after}</span>;
@@ -121,5 +142,6 @@ describe('visible connection lifecycle', () => {
     expect(requests.calls[0].init.signal?.aborted).toBe(true);
     await act(async () => requests.calls[0].reply([]));
     expect(screen.getByText('0')).toBeTruthy();
+    stop();
   });
 });

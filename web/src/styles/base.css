@@ -7,6 +7,12 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .app-message a { color: var(--accent-text); display: inline-flex; align-items: center; }
 :focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .app-message h1 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+.boot-loading { min-height: 100dvh; display: grid; place-items: center; padding: var(--sp-4); }
+.boot-loading > span { width: 24px; height: 24px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: var(--r-full); animation: boot-spin 1s linear infinite; }
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .boot-loading > span { animation: none; }
+}
 @media (hover: none), (pointer: coarse) {
   .app-message a { min-width: 44px; min-height: 44px; }
 }

@@ -59,12 +59,15 @@ it.each(['missing time', 'history failure'] as const)(
   expect(f.list().getByRole('link', { name: '작업 이력에서 더 보기' })).toBeTruthy();
 });
 
-it('hides unconfirmed notices while refreshing confirmed lists, keeps prior items visible, and shows them before first reply or on failure', async () => {
+it('shows loading before first reply, hides unconfirmed notices while refreshing confirmed lists, and shows warning on failure', async () => {
   const f = recentFixture(); f.mount();
-  expect(f.list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(f.list().queryByText('Goal이 없습니다.')).toBeNull();
+  expect(f.list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
   expect(f.list().getByText('최근 활동 미확인')).toBeTruthy();
   await f.replyLists(); await f.replyHistory();
   expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(f.list().queryByText('불러오는 중')).toBeNull();
   expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
   expect(f.list().getByRole('button', { name: /Ended 99/ })).toBeTruthy();
   act(() => {
@@ -74,6 +77,7 @@ it('hides unconfirmed notices while refreshing confirmed lists, keeps prior item
   const refreshDesign = f.requests.calls.filter(call => call.path === '/api/design').at(-1)!;
   const refreshHistory = f.requests.calls.filter(call => call.path.startsWith('/api/project-done')).at(-1)!;
   expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(f.list().queryByText('불러오는 중')).toBeNull();
   expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
   expect(f.list().getByRole('button', { name: /Ended 99/ })).toBeTruthy();
   act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));

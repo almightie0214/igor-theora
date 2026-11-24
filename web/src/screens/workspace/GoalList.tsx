@@ -51,13 +51,15 @@ function Item({ item, current, select }: { item: WorkspaceItem; current: string;
 export function GoalList({ model, current, select, create, importCard }: {
   model: WorkspaceModel; current: string; select: (item: WorkspaceItem) => void; create: () => void; importCard: ReactNode;
 }) {
-  const groups = listGroups(model), unconfirmed = recentUnconfirmed(model);
+  const groups = listGroups(model), items = displayedItems(model), unconfirmed = recentUnconfirmed(model);
+  const empty = !items.length && !model.loading && !model.failed && !unconfirmed;
   return <><div className="workspace-list-head"><SmallLabelButton icon="plus" variant="primary" onPress={create}>{t('새 Goal 대화')}</SmallLabelButton>{importCard}</div>
-    {!displayedItems(model).length && !unconfirmed && <p className="workspace-empty">{t('Goal이 없습니다.')}</p>}
-    <ul>{groups.flatMap(([label, items]) => items.length ? [
-      <li key={`group:${label}`}><h2 className="workspace-group">{label}<span>{items.length}</span></h2></li>,
-      ...items.map(item => <Item key={item.key} item={item} current={current} select={select} />),
+    {empty && <p className="workspace-empty">{t('Goal이 없습니다.')}</p>}
+    <ul>{groups.flatMap(([label, group]) => group.length ? [
+      <li key={`group:${label}`}><h2 className="workspace-group">{label}<span>{group.length}</span></h2></li>,
+      ...group.map(item => <Item key={item.key} item={item} current={current} select={select} />),
     ] : [])}</ul>
+    {model.loading && <p className="workspace-loading" role="status">{t('불러오는 중')}</p>}
     {unconfirmed && <p role="status">{t('최근 활동 미확인')}</p>}
     <a className="workspace-history" href={model.history.href}>{t('작업 이력에서 더 보기')}</a>
   </>;

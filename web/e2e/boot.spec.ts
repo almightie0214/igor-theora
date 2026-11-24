@@ -21,6 +21,19 @@ test('opens the built console with fixture language and no CSP, network or conso
     Reflect.set(window, 'cspViolations', violations);
     document.addEventListener('securitypolicyviolation', event => violations.push(`${event.violatedDirective}: ${event.blockedURI}`));
   });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.enable');
+  const assetRequests = new Map<string, string>();
+  let langStartedAt: number | undefined;
+  let bundleFinishedAt: number | undefined;
+  cdp.on('Network.requestWillBeSent', event => {
+    const pathname = new URL(event.request.url).pathname;
+    if (pathname === '/static/lang.js' && langStartedAt === undefined) langStartedAt = event.timestamp;
+    if (pathname.startsWith('/assets/') && pathname.endsWith('.js')) assetRequests.set(event.requestId, pathname);
+  });
+  cdp.on('Network.loadingFinished', event => {
+    if (assetRequests.has(event.requestId) && bundleFinishedAt === undefined) bundleFinishedAt = event.timestamp;
+  });
   const language = page.waitForResponse(response => response.url() === `${origin}/static/lang.js`);
   const response = await page.goto('/');
   expect(response?.status()).toBe(200);
@@ -30,8 +43,12 @@ test('opens the built console with fixture language and no CSP, network or conso
   const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
   await expect(workspace).toBeVisible();
   await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
+  await expect(page.locator('#root > [role="status"]')).toHaveCount(0);
   await expect(page).toHaveTitle('Theora · 로컬 콘솔');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  expect(langStartedAt).toBeDefined();
+  expect(bundleFinishedAt).toBeDefined();
+  expect(langStartedAt!).toBeLessThan(bundleFinishedAt!);
   expect(assetCaches.length).toBeGreaterThan(0);
   expect(assetCaches.every(value => value === 'public, max-age=31536000, immutable')).toBe(true);
   expect(await page.evaluate(() => Reflect.get(window, 'cspViolations'))).toEqual([]);

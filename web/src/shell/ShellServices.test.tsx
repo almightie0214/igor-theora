@@ -31,6 +31,7 @@ it('uses one injected store/events pair through navigation, preserves input on r
     { name: 'usage', paths: ['/usage'], Screen: Usage },
   ];
   window.history.replaceState(null, '', '/decisions');
+  const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><RoutedApp routes={routes} /></ConsoleDataProvider>);
   expect(streams.length).toBe(1);
   await act(async () => streams[0].dispatchEvent(new MessageEvent('base', { data: JSON.stringify({
@@ -49,7 +50,7 @@ it('uses one injected store/events pair through navigation, preserves input on r
   await user.click(screen.getByRole('link', { name: 'report' }));
   expect(screen.getByRole('heading', { name: 'Usage fixture' })).toBeTruthy();
   expect(streams.length).toBe(1); expect(closed).toBe(0); expect([...seen]).toEqual([store]); expect(owners.size).toBe(1);
-  mounted.unmount(); expect(closed).toBe(1); expect(store.getSnapshot().visible).toBe(false);
+  mounted.unmount(); stop(); expect(closed).toBe(1); expect(store.getSnapshot().visible).toBe(false);
   window.history.replaceState(null, '', '/');
 });
 function observedStore() {

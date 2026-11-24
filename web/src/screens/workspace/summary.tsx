@@ -38,22 +38,32 @@ function projectChatsView(chats: ReadState<DesignList>, project: string) {
   };
 }
 
+type RegistryStatus = { pending: boolean; error: string; partial: boolean };
+
 class WorkspaceSummaryStore {
   private projects: readonly SourceInfo[];
+  private registry: RegistryStatus;
   private chats: ReadState<DesignList> = emptyRead;
   private visible: boolean;
+  private currentProject: string;
   private sources: Readonly<Record<string, SourceSnapshot>>;
+  private streamErrors: Readonly<Record<string, boolean>>;
+  private primaryStreamError: boolean;
   private input: WorkspaceInput;
   private model: WorkspaceModel;
   private listeners = new Set<() => void>();
   private unsubscribe?: () => void;
 
-  constructor(private store: ConsoleStore, projects: readonly SourceInfo[]) {
+  constructor(private store: ConsoleStore, projects: readonly SourceInfo[], registry: RegistryStatus) {
     this.projects = projects;
+    this.registry = registry;
     const state = store.getSnapshot();
     this.visible = state.visible;
+    this.currentProject = state.currentProject;
     this.sources = state.sources;
-    this.input = { projects: this.projects, sources: this.sources, visible: this.visible, chats: this.chats, finished: {} };
+    this.streamErrors = state.streamErrors;
+    this.primaryStreamError = state.primaryStreamError;
+    this.input = this.buildInput();
     this.model = workspaceModel(this.input);
   }
   subscribe = (listener: () => void) => {
@@ -93,17 +103,31 @@ class WorkspaceSummaryStore {
     let lastProjects: readonly SourceInfo[] = [];
     let lastSource: SourceSnapshot | undefined;
     let lastChatsView: ReturnType<typeof projectChatsView> | undefined;
+    let lastMeta = '';
     return () => {
       const input = this.getInput();
       const filtered = input.projects.filter(item => item.id === project);
       const source = input.sources[project];
       const chatsView = reconcile(lastChatsView, projectChatsView(input.chats, project));
-      if (!cached || cached.visible !== input.visible || lastChatsView !== chatsView
+      const scopeRegistry = !filtered.some(item => item.id === project);
+      const streamError = Boolean(input.streamErrors?.[project]);
+      const primaryError = Boolean(input.primaryStreamError && (!input.currentProject || input.currentProject === project));
+      const regPending = scopeRegistry && Boolean(input.registryPending);
+      const regError = scopeRegistry ? (input.registryError ?? '') : '';
+      const regPartial = scopeRegistry && Boolean(input.registryPartial);
+      const meta = JSON.stringify([input.visible, input.currentProject === project, streamError, primaryError, regPending, regError, regPartial]);
+      if (!cached || lastMeta !== meta || lastChatsView !== chatsView
         || !sameProjects(lastProjects, filtered) || sourceSliceChanged(lastSource, source)) {
         lastProjects = filtered;
         lastSource = source;
         lastChatsView = chatsView;
-        cached = { projects: filtered, sources: source ? { [project]: source } : {}, visible: input.visible, chats: input.chats, finished: {} };
+        lastMeta = meta;
+        cached = {
+          projects: filtered, sources: source ? { [project]: source } : {}, visible: input.visible,
+          chats: input.chats, finished: {}, currentProject: input.currentProject,
+          registryPending: regPending, registryError: regError, registryPartial: regPartial,
+          streamErrors: streamError ? { [project]: true } : {}, primaryStreamError: primaryError,
+        };
       }
       return cached;
     };
@@ -118,34 +142,48 @@ class WorkspaceSummaryStore {
       return cached;
     };
   }
-  setRead(projects: readonly SourceInfo[], chats: ReadState<DesignList>) {
+  setRead(projects: readonly SourceInfo[], chats: ReadState<DesignList>, registry: RegistryStatus) {
     const nextProjects = sameProjects(this.projects, projects) ? this.projects : projects;
     const nextChats = sameRead(this.chats, chats) ? this.chats : chats;
-    if (nextProjects === this.projects && nextChats === this.chats) return;
+    const sameReg = this.registry.pending === registry.pending && this.registry.error === registry.error && this.registry.partial === registry.partial;
+    if (nextProjects === this.projects && nextChats === this.chats && sameReg) return;
     this.projects = nextProjects;
     this.chats = nextChats;
-    const state = this.store.getSnapshot();
-    this.visible = state.visible;
-    this.sources = state.sources;
+    this.registry = sameReg ? this.registry : registry;
+    this.captureStore(this.store.getSnapshot());
     this.recompute();
     this.notify();
   }
   private storeChanged(state: ConsoleState) {
-    if (state.visible !== this.visible) return true;
+    if (state.visible !== this.visible || state.currentProject !== this.currentProject
+      || state.primaryStreamError !== this.primaryStreamError || state.streamErrors !== this.streamErrors) return true;
     if (state.sources === this.sources) return false;
     return this.projects.some(project => sourceSliceChanged(this.sources[project.id], state.sources[project.id]));
+  }
+  private captureStore(state: ConsoleState) {
+    this.visible = state.visible;
+    this.currentProject = state.currentProject;
+    this.sources = state.sources;
+    this.streamErrors = state.streamErrors;
+    this.primaryStreamError = state.primaryStreamError;
   }
   private refreshFromStore() {
     const state = this.store.getSnapshot();
     if (!this.storeChanged(state)) return false;
-    this.visible = state.visible;
-    this.sources = state.sources;
+    this.captureStore(state);
     this.recompute();
     return true;
   }
   private observe = () => { if (this.refreshFromStore()) this.notify(); };
+  private buildInput(): WorkspaceInput {
+    return {
+      projects: this.projects, sources: this.sources, visible: this.visible, chats: this.chats, finished: {},
+      currentProject: this.currentProject, registryPending: this.registry.pending, registryError: this.registry.error,
+      registryPartial: this.registry.partial, streamErrors: this.streamErrors, primaryStreamError: this.primaryStreamError,
+    };
+  }
   private recompute() {
-    this.input = { projects: this.projects, sources: this.sources, visible: this.visible, chats: this.chats, finished: {} };
+    this.input = this.buildInput();
     this.model = workspaceModel(this.input);
   }
   private notify() { this.listeners.forEach(listener => listener()); }
@@ -153,27 +191,46 @@ class WorkspaceSummaryStore {
 
 const SummaryContext = createContext<WorkspaceSummaryStore | null>(null);
 
-function SummarySync({ summary, projects }: { summary: WorkspaceSummaryStore; projects: readonly SourceInfo[] }) {
+function SummarySync({ summary, projects, registryPending, registryError, registryPartial }: {
+  summary: WorkspaceSummaryStore; projects: readonly SourceInfo[];
+  registryPending: boolean; registryError: string; registryPartial: boolean;
+}) {
   const ids = useMemo(() => projects.filter(project => !project.error).map(project => project.id), [projects]);
   const currentProject = useDataSelector(state => state.currentProject);
   const visible = useDataSelector(state => state.visible);
   const revision = useDataSelector(state => JSON.stringify(ids.map(id => [id,
     panelRevision(state, id, chatTables), state.sources[id]?.design_choices, state.sources[id]?.inbox])));
-  const key = `chats:${currentProject}`;
+  const [sourceOwner, setSourceOwner] = useState(() => ({ current: currentProject, generation: 0 }));
+  if (currentProject && currentProject !== sourceOwner.current) {
+    setSourceOwner({
+      current: currentProject,
+      generation: sourceOwner.current ? sourceOwner.generation + 1 : sourceOwner.generation,
+    });
+  }
+  const key = `chats:${sourceOwner.generation}`;
   // /api/design is a global list; it rejects project/filter parameters.
   const reads = useRead<DesignList>(ids.length ? [{ key, path: '/api/design', revision }] : [], visible, mergeDesignList);
   const chats = reads[key] ?? emptyRead;
-  useLayoutEffect(() => { summary.setRead(projects, chats); }, [summary, projects, chats]);
+  useLayoutEffect(() => {
+    summary.setRead(projects, chats, { pending: registryPending, error: registryError, partial: registryPartial });
+  }, [summary, projects, chats, registryPending, registryError, registryPartial]);
   return null;
 }
 
 /** Shell lifetime, not workspace-screen lifetime: auxiliary routes see the same obligations.
  * The shell only reads the chat list; heads/history belong to the visible list. */
-export function WorkspaceSummaryProvider({ projects, children }: { projects: readonly SourceInfo[]; children: ReactNode }) {
+export function WorkspaceSummaryProvider({
+  projects, registryPending = false, registryError = '', registryPartial = false, children,
+}: {
+  projects: readonly SourceInfo[]; registryPending?: boolean; registryError?: string; registryPartial?: boolean; children: ReactNode;
+}) {
   const store = useConsoleData();
-  const [summary] = useState(() => new WorkspaceSummaryStore(store, projects));
+  const [summary] = useState(() => new WorkspaceSummaryStore(store, projects, {
+    pending: registryPending, error: registryError, partial: registryPartial,
+  }));
   return <SummaryContext value={summary}>
-    <SummarySync summary={summary} projects={projects} />
+    <SummarySync summary={summary} projects={projects} registryPending={registryPending}
+      registryError={registryError} registryPartial={registryPartial} />
     {children}
   </SummaryContext>;
 }

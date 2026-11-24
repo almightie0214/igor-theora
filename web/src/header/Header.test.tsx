@@ -35,6 +35,43 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
 }
 function RegistryProbe() { return <output aria-label="등록 조회">{JSON.stringify(useHeaderProjects())}</output>; }
 const registryState = () => JSON.parse(screen.getByLabelText('등록 조회').textContent || '{}');
+it('starts /api/projects before first base, keeps readiness across first base, and rereads on second base or projects notice', async () => {
+  const first = deferred<Response>(), second = deferred<Response>(), third = deferred<Response>();
+  const replies = [first.promise, second.promise, third.promise];
+  const calls: string[] = [];
+  const api = new ApiClient(async path => {
+    calls.push(path);
+    if (path === '/api/projects') return replies.shift() ?? new Response(JSON.stringify({ projects: [] }));
+    if (path === '/api/design') return new Response(JSON.stringify({ chats: [], projects: [{ id: 'A' }, { id: 'B' }] }));
+    return new Response('{}');
+  });
+  const store = new ConsoleStore(api); store.setVisible(true);
+  render(<ConsoleDataProvider store={store}><HeaderServices><RegistryProbe /></HeaderServices></ConsoleDataProvider>);
+  expect(calls.filter(path => path === '/api/projects')).toHaveLength(1);
+  expect(registryState()).toMatchObject({ pending: true, complete: false, error: '' });
+
+  const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  await act(async () => first.resolve(new Response(JSON.stringify({ projects }))));
+  expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
+
+  // First base counts as the startup read: no second request and no readiness regression.
+  act(() => store.base(base('A')));
+  expect(calls.filter(path => path === '/api/projects')).toHaveLength(1);
+  expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
+
+  // Second base triggers a fresh read.
+  act(() => store.base(base('A')));
+  expect(calls.filter(path => path === '/api/projects')).toHaveLength(2);
+  expect(registryState()).toMatchObject({ pending: true, complete: false });
+  await act(async () => second.resolve(new Response(JSON.stringify({ projects }))));
+  expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
+
+  // A projects table signal triggers a fresh read.
+  act(() => store.tables({ project: 'A', tables: ['projects'] }));
+  expect(calls.filter(path => path === '/api/projects')).toHaveLength(3);
+  await act(async () => third.resolve(new Response(JSON.stringify({ projects }))));
+  expect(registryState()).toMatchObject({ projects, pending: false, complete: true, error: '' });
+});
 it.each([
   ['http', 'signal'], ['partial', 'signal'], ['http', 'hidden'], ['partial', 'hidden'],
 ] as const)('publishes registry pending/completeness with preserved names and %s errors after %s, then clears them on full recovery', async (mode, refresh) => {

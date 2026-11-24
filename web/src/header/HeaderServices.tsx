@@ -3,10 +3,9 @@ import type { ReactNode } from 'react';
 import { CurrentProjectContext, useAddress } from '../app/navigation';
 import { readAddress } from '../app/address';
 import type { Address } from '../app/address';
-import { useApi, useDataSelector, useRoundRead } from '../data';
+import { useApi, useConsoleEvents, useDataSelector, useRoundRead } from '../data';
 import type { RoundState } from '../data';
 import { TablePreferences, TablePreferencesProvider } from '../parts/table';
-import { ShellEventsContext } from '../shell/ShellServices';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
 import { Actions, ActionsContext } from './actions';
 import { ReloadBoundary } from './ReloadBoundary';
@@ -74,13 +73,13 @@ function withCurrentProject(list: readonly Project[], current: string, currentNa
 }
 function projectRegistry(read: RoundState<ProjectsResponse>, current: string, currentName: unknown): ProjectRegistry {
   const data = read.data;
-  const pending = !current || read.running || (!read.fresh && !read.error);
+  const pending = read.running || (!read.fresh && !read.error);
   const error = read.error ? read.error.message : (data?.registry_error ?? '');
   const complete = !pending && read.fresh && !data?.partial && !data?.registry_error;
   return { projects: withCurrentProject(data?.projects ?? [], current, currentName), error, pending, complete };
 }
 function SourceSubscriptions({ projects }: { projects: readonly Project[] }) {
-  const events = useContext(ShellEventsContext), address = useAddress();
+  const events = useConsoleEvents(), address = useAddress();
   const ids = JSON.stringify([...new Set([...projects.filter(project => !project.error).map(project => project.id), address.source, address.project].filter(Boolean))]);
   useEffect(() => { events?.setSources(JSON.parse(ids) as string[]); }, [events, ids]);
   return null;
@@ -89,16 +88,20 @@ function ProjectSources({ children }: { children: ReactNode }) {
   const api = useApi();
   const current = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
   const currentName = useDataSelector(state => state.sources[state.currentProject]?.project?.name);
-  const revision = useDataSelector(state => JSON.stringify([state.signals[state.currentProject]?.base,
+  // The startup read counts as the first base's read; later bases and projects notices reread.
+  const revision = useDataSelector(state => JSON.stringify([Math.max(0, state.currentBase - 1),
     ...Object.entries(state.signals).filter(([, signal]) => (signal.tables.projects ?? 0) > 0)
       .sort(([a], [b]) => a.localeCompare(b)).map(([id, signal]) => [id, signal.tables.projects])]));
   const read = useRoundRead<ProjectsResponse>({
-    target: current, signal: revision, visible: visible && !!current,
+    target: 'projects', signal: revision, visible,
     run: signal => api.get<ProjectsResponse>('/api/projects', { signal }),
   });
   const value = useMemo(() => projectRegistry(read, current, currentName), [read, current, currentName]);
+  const registryPending = !read.confirmed && !read.error;
+  const registryPartial = Boolean(read.data?.partial);
   return <ProjectsContext value={value}><SourceSubscriptions projects={value.projects} />
-    <WorkspaceSummaryProvider projects={value.projects}>{children}</WorkspaceSummaryProvider></ProjectsContext>;
+    <WorkspaceSummaryProvider projects={value.projects} registryPending={registryPending}
+      registryError={value.error} registryPartial={registryPartial}>{children}</WorkspaceSummaryProvider></ProjectsContext>;
 }
 export function useHeaderUnread() {
   const { projects } = useHeaderProjects();

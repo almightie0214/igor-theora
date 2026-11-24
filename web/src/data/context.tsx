@@ -6,13 +6,18 @@ import type { ConsoleState, ConsoleStore } from './store';
 import type { LogRef } from './types';
 
 export const ConsoleDataContext = createContext<ConsoleStore | null>(null);
+export const ConsoleEventsContext = createContext<ConsoleEvents | null>(null);
 
-/** The shell supplies one store/events pair. Tests may supply just a store. */
+/** The boot entry or shell supplies one store/events pair without starting it here. */
 export function ConsoleDataProvider({ store, events, children }: {
   store: ConsoleStore; events?: ConsoleEvents; children: ReactNode;
 }) {
-  useEffect(() => events?.start(), [events]);
-  return <ConsoleDataContext value={store}>{children}</ConsoleDataContext>;
+  return <ConsoleDataContext value={store}>
+    <ConsoleEventsContext value={events ?? null}>{children}</ConsoleEventsContext>
+  </ConsoleDataContext>;
+}
+export function useConsoleEvents(): ConsoleEvents | null {
+  return useContext(ConsoleEventsContext);
 }
 export function useConsoleData(): ConsoleStore {
   const store = useContext(ConsoleDataContext);

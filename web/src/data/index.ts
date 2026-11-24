@@ -6,7 +6,7 @@ export { ConsoleEvents } from './events';
 export type { EventFactory, EventStream, Visibility } from './events';
 export { ConsoleStore, homeEngine, panelRevision } from './store';
 export type { ConsoleState, SourceSignal } from './store';
-export { ConsoleDataProvider, ConsoleDataContext, useConsoleData, useApi, useDataSelector,
+export { ConsoleDataProvider, ConsoleDataContext, ConsoleEventsContext, useConsoleData, useConsoleEvents, useApi, useDataSelector,
   useSource, useHomeEngine, usePanelRevision, useTaskLog, useFinishedHeads, useDataErrors } from './context';
 export { RoundReader, useRoundRead } from './reads';
 export type { RoundState } from './reads';

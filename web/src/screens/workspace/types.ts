@@ -49,6 +49,12 @@ export type WorkspaceInput = {
   projects: readonly SourceInfo[]; sources: Readonly<Record<string, SourceSnapshot>>;
   chats: ReadState<DesignList>; finished: Readonly<Record<string, SourceReads>>;
   visible: boolean; project?: string;
+  currentProject?: string;
+  registryPending?: boolean;
+  registryError?: string;
+  registryPartial?: boolean;
+  streamErrors?: Readonly<Record<string, boolean>>;
+  primaryStreamError?: boolean;
 };
 export type WorkspaceModel = {
   chats: ReadState<DesignList>;
@@ -56,6 +62,7 @@ export type WorkspaceModel = {
   attention: WorkspaceItem[]; active: WorkspaceItem[]; designing: WorkspaceItem[];
   recent: WorkspaceItem[]; unknownRecent: WorkspaceItem[]; unresolved: WorkspaceItem[];
   attentionCount: number; attentionComplete: boolean;
+  loading: boolean; failed: boolean; failureDetail: string;
   coverage: { project: string; snapshot: boolean; chats: boolean; error?: string; finished?: SourceReads }[];
   history: { href: string; ranges: { project: string; page?: number; total?: number; hasMore?: boolean; fresh: boolean }[] };
 };

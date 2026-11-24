@@ -5,7 +5,7 @@ import type { BaseMessage, LogMessage, RowsMessage, TablesMessage } from './type
 export type EventStream = Pick<EventTarget, 'addEventListener'> & { close(): void };
 export type EventFactory = (path: string) => EventStream;
 export type Visibility = Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'>;
-type Connection = { stream: EventStream; active: boolean; projects: string[] };
+type Connection = { stream: EventStream; active: boolean; projects: string[]; primary?: boolean };
 
 /** EventSource owns network retries. No polling or application timers are needed.
  * The current server accepts only project=; every reconnection supplies a fresh base.
@@ -44,7 +44,7 @@ export class ConsoleEvents {
       this.close(this.foreign); this.foreign = undefined;
       return;
     }
-    this.primary ??= this.open('/events');
+    this.primary ??= this.open('/events', [], true);
     this.syncForeign();
   };
   private syncForeign() {
@@ -61,8 +61,8 @@ export class ConsoleEvents {
     connection.stream.close();
     this.store.logs.disconnect(connection.projects);
   }
-  private open(path: string, projects: string[] = []): Connection {
-    const connection: Connection = { stream: this.create(path), active: true, projects };
+  private open(path: string, projects: string[] = [], primary = false): Connection {
+    const connection: Connection = { stream: this.create(path), active: true, projects, primary };
     const apply = (name: string, receive: (data: string) => void) => {
       connection.stream.addEventListener(name, event => {
         if (!connection.active || this.visibility.hidden || !(event instanceof MessageEvent)) return;
@@ -84,7 +84,9 @@ export class ConsoleEvents {
     apply('tables', data => this.store.tables(JSON.parse(data) as TablesMessage));
     apply('ui', () => this.store.uiRestart());
     connection.stream.addEventListener('error', () => {
-      if (connection.active) this.store.logs.disconnect(connection.projects);
+      if (!connection.active || this.visibility.hidden) return;
+      this.store.logs.disconnect(connection.projects);
+      this.store.streamError(connection.projects, connection.primary);
     });
     return connection;
   }

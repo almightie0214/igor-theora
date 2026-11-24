@@ -1,7 +1,7 @@
 import type { Row, SourceSnapshot } from '../../data';
 import { completionActivity } from './finished';
 import { readConfirmed, targetKey } from './types';
-import type { ChatSummary, InboxItem, WorkspaceInput, WorkspaceItem, WorkspaceModel, WorkspaceTarget } from './types';
+import type { ChatSummary, InboxItem, SourceInfo, WorkspaceInput, WorkspaceItem, WorkspaceModel, WorkspaceTarget } from './types';
 
 type Question = { seq?: unknown; chat?: unknown };
 
@@ -159,6 +159,56 @@ function historyView(input: WorkspaceInput, projects: readonly { id: string }[])
     }) };
 }
 
+function snapshotFailed(input: WorkspaceInput, project: string) {
+  if (input.sources[project]) return false;
+  if (input.streamErrors?.[project]) return true;
+  return Boolean(input.primaryStreamError && (!input.currentProject || project === input.currentProject));
+}
+function registryStatus(input: WorkspaceInput, projects: readonly SourceInfo[]) {
+  const inScope = !input.project || !projects.some(project => project.id === input.project);
+  const projectError = projects.find(project => project.error)?.error ?? '';
+  const failed = Boolean(projectError) || (inScope && Boolean(input.registryError || input.registryPartial));
+  const pending = inScope && Boolean(input.registryPending) && !input.registryError && !input.registryPartial;
+  const detail = (inScope ? input.registryError : '') || projectError;
+  return { pending, failed, detail };
+}
+function snapshotStatus(input: WorkspaceInput, readable: readonly SourceInfo[], missingPrimary: boolean, registryFailed: boolean) {
+  const failed = (missingPrimary && Boolean(input.primaryStreamError))
+    || readable.some(project => snapshotFailed(input, project.id));
+  const pending = (missingPrimary && !input.primaryStreamError && !registryFailed)
+    || readable.some(project => !input.sources[project.id] && !snapshotFailed(input, project.id));
+  return { pending, failed };
+}
+function chatFailureDetail(input: WorkspaceInput, readable: readonly SourceInfo[]) {
+  if (input.chats.error) return input.chats.error;
+  const list = input.chats.data;
+  for (const project of readable) {
+    const error = list?.projects?.find(entry => entry.id === project.id)?.error;
+    if (error) return error;
+  }
+  return input.project ? '' : (list?.registry_error ?? '');
+}
+function chatsStatus(input: WorkspaceInput, readable: readonly SourceInfo[], missingPrimary: boolean, registryFailed: boolean) {
+  const detail = chatFailureDetail(input, readable);
+  const partial = !input.project && Boolean(input.chats.data?.partial);
+  const failed = input.chats.phase === 'error' || Boolean(detail) || partial;
+  const needed = readable.length > 0 || (missingPrimary && !input.primaryStreamError && !registryFailed);
+  const covered = readConfirmed(input.chats) && readable.every(project => chatCoverage(input, project.id));
+  return { pending: needed && !failed && !covered, failed, detail };
+}
+function sourceStatus(input: WorkspaceInput, projects: readonly SourceInfo[]) {
+  const readable = projects.filter(project => !project.error);
+  const missingPrimary = !projects.length && !input.currentProject;
+  const registry = registryStatus(input, projects);
+  const snapshots = snapshotStatus(input, readable, missingPrimary, registry.failed);
+  const chats = chatsStatus(input, readable, missingPrimary, registry.failed);
+  return {
+    loading: registry.pending || snapshots.pending || chats.pending,
+    failed: registry.failed || snapshots.failed || chats.failed,
+    failureDetail: chats.detail || registry.detail,
+  };
+}
+
 /** One classifier for the list, the shell Goal badge and the conversation tab.
  * Identity and reply obligations never depend on a finished header or history page arriving. */
 export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
@@ -166,9 +216,11 @@ export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
   const items = projects.flatMap(project => sourceItems(input, project.id, input.chats.data?.chats ?? [], chatFresh(input, project.id)));
   const { attention, active, designing, ended, unresolved } = buckets(items);
   const known = recentItems(ended);
+  const status = sourceStatus(input, projects);
   return { chats: input.chats, items, attention, active, designing, unresolved, ...known,
     attentionCount: attention.length,
-    attentionComplete: input.visible && readConfirmed(input.chats) && !input.chats.data?.partial
+    attentionComplete: input.visible && !status.loading && !status.failed && readConfirmed(input.chats) && !input.chats.data?.partial
       && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),
+    ...status,
     coverage: coverage(input, projects), history: historyView(input, projects) };
 }

@@ -7,17 +7,23 @@ import type { BaseMessage, EngineState, LogMessage, RowsMessage, SourceSnapshot,
 export type SourceSignal = { base: number; tables: Readonly<Record<string, number>> };
 export type ConsoleState = {
   readonly currentProject: string;
+  readonly currentBase: number;
   readonly sources: Readonly<Record<string, SourceSnapshot>>;
   /** Server snapshot cursors, not consumed log cursors. */
   readonly cursors: Readonly<Record<string, number>>;
   readonly signals: Readonly<Record<string, SourceSignal>>;
+  readonly streamErrors: Readonly<Record<string, boolean>>;
+  readonly primaryStreamError: boolean;
   readonly visible: boolean;
   readonly uiRestart: number;
 };
 export const emptySignal: SourceSignal = { base: 0, tables: {} };
 
 export class ConsoleStore {
-  private state: ConsoleState = { currentProject: '', sources: {}, cursors: {}, signals: {}, visible: false, uiRestart: 0 };
+  private state: ConsoleState = {
+    currentProject: '', currentBase: 0, sources: {}, cursors: {}, signals: {},
+    streamErrors: {}, primaryStreamError: false, visible: false, uiRestart: 0,
+  };
   private listeners = new Set<() => void>();
   readonly logs: LogStore;
   readonly finished: FinishedHeadsCache;
@@ -43,23 +49,53 @@ export class ConsoleStore {
   }
   base(message: BaseMessage) {
     const sources = { ...this.state.sources }, cursors = { ...this.state.cursors }, signals = { ...this.state.signals };
-    let currentProject = this.state.currentProject;
+    let streamErrors: Record<string, boolean> | undefined;
+    let currentProject = this.state.currentProject, currentHit = false;
     for (const item of message.sources) {
       sources[item.project] = reconcile(sources[item.project], item.snapshot);
       cursors[item.project] = item.after;
       const signal = signals[item.project] ?? emptySignal;
       signals[item.project] = { ...signal, base: signal.base + 1 };
-      if (item.current) currentProject = item.project;
+      if (this.state.streamErrors[item.project]) {
+        streamErrors ??= { ...this.state.streamErrors };
+        delete streamErrors[item.project];
+      }
+      if (item.current) { currentProject = item.project; currentHit = true; }
+      else if (currentProject && item.project === currentProject) currentHit = true;
     }
-    this.publish({ ...this.state, sources, cursors, signals, currentProject });
+    const currentBase = currentHit ? this.state.currentBase + 1 : this.state.currentBase;
+    const primaryStreamError = currentHit ? false : this.state.primaryStreamError;
+    this.publish({
+      ...this.state, sources, cursors, signals, currentProject, currentBase, primaryStreamError,
+      streamErrors: streamErrors ?? this.state.streamErrors,
+    });
     if (this.state.visible) message.sources.forEach(item => this.logs.base(item.project));
   }
   rows(message: RowsMessage) {
     const old = this.state.sources[message.source];
     if (!old) return;
     const next = mergeSnapshot(old, message);
-    if (old === next) return;
-    this.publish({ ...this.state, sources: { ...this.state.sources, [message.source]: next } });
+    const hadError = Boolean(this.state.streamErrors[message.source]);
+    if (old === next && !hadError) return;
+    const streamErrors = hadError ? { ...this.state.streamErrors } : this.state.streamErrors;
+    if (hadError) delete (streamErrors as Record<string, boolean>)[message.source];
+    const sources = old === next ? this.state.sources : { ...this.state.sources, [message.source]: next };
+    this.publish({ ...this.state, sources, streamErrors });
+  }
+  streamError(projects: readonly string[], primary = false) {
+    if (projects.length) {
+      let next: Record<string, boolean> | undefined;
+      for (const project of projects) {
+        if (!project || this.state.streamErrors[project]) continue;
+        next ??= { ...this.state.streamErrors };
+        next[project] = true;
+      }
+      if (next) this.publish({ ...this.state, streamErrors: next });
+      return;
+    }
+    if (primary && !this.state.currentProject && !this.state.primaryStreamError) {
+      this.publish({ ...this.state, primaryStreamError: true });
+    }
   }
   log(message: LogMessage) { this.logs.push(message); }
   tables(message: TablesMessage) {
