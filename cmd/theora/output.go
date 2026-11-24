@@ -441,9 +441,10 @@ func writeAttemptEnd(out io.Writer, run store.Run) error {
 }
 
 type runModelSummary struct {
-	planned   string
-	skipped   []codex.Skipped
-	responded []string
+	planned     string
+	skipPlanned string
+	skipped     []codex.Skipped
+	responded   []string
 }
 
 func runModelLines(entries []logEntry) map[int64]string {
@@ -479,14 +480,21 @@ func (s *runModelSummary) observe(event store.Event) {
 
 func (s *runModelSummary) observeNote(payload string) {
 	var note struct {
-		ModelStart *codex.Target   `json:"model_start"`
-		Skipped    []codex.Skipped `json:"provider_skipped"`
+		ModelStart *codex.Target `json:"model_start"`
+		Planned    *struct {
+			Provider string `json:"provider"`
+			Model    string `json:"model"`
+		} `json:"planned"`
+		Skipped []codex.Skipped `json:"provider_skipped"`
 	}
 	if json.Unmarshal([]byte(payload), &note) != nil {
 		return
 	}
 	if note.ModelStart != nil && note.ModelStart.Model != "" && s.planned == "" {
 		s.planned = formatModelTarget(note.ModelStart.Provider, note.ModelStart.Model, "")
+	}
+	if len(note.Skipped) > 0 && note.Planned != nil && note.Planned.Model != "" && s.skipPlanned == "" {
+		s.skipPlanned = formatModelTarget(note.Planned.Provider, note.Planned.Model, "")
 	}
 	for _, skip := range note.Skipped {
 		s.addSkipped(skip)
@@ -524,6 +532,9 @@ func (s *runModelSummary) line() string {
 		return ""
 	}
 	planned := s.planned
+	if planned == "" {
+		planned = s.skipPlanned
+	}
 	if planned == "" {
 		planned = formatModelTarget(s.skipped[0].Provider, s.skipped[0].Model, "")
 	}

@@ -25,6 +25,7 @@ func caseSkippedTargetsRecord(t *testing.T) {
 	t.Run("all blocked preserves noTarget", checkSkipAllBlockedNoTarget)
 	t.Run("credit rejected missing and cli cooldown", checkSkipOtherReasons)
 	t.Run("tried and skipped stay separate", checkSkipTriedSeparation)
+	t.Run("same-provider multi-model in-request skip", checkSkipSameProviderInRequest)
 	t.Run("agy pre-process slot and quota skips", checkSkipAgyPreProcess)
 }
 
@@ -237,6 +238,185 @@ func checkSkipTriedSeparation(t *testing.T) {
 	assertAccountCalls(t, calls, []string{"claude", "xai", "xai"})
 }
 
+func checkSkipSameProviderInRequest(t *testing.T) {
+	t.Run("windowless quota fallback and noTarget", checkSkipInRequestWindowlessQuota)
+	t.Run("unpersisted rejection skips subsequent same-provider model", checkSkipInRequestUnpersistedRejection)
+	t.Run("mid-request expired cooldown still records skip", checkSkipInRequestExpiredCooldown)
+	t.Run("mid-request expired cli cooldown still records skip", checkSkipInRequestExpiredCLICooldown)
+}
+
+func checkSkipInRequestWindowlessQuota(t *testing.T) {
+	testHome(t)
+	var calls []string
+	const body = `{"error":{"type":"usage_limit_reached"}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
+		calls = append(calls, key)
+		if key == "codex" {
+			w.WriteHeader(429)
+			fmt.Fprint(w, body)
+			return
+		}
+		sendCompleted(w)
+	}))
+	defer srv.Close()
+
+	p := newSkipProviders(t, srv.URL, "codex", "xai")
+	req := skipChainRequest(
+		codex.Target{Provider: "codex", Model: "gpt-6.1-sol"},
+		codex.Target{Provider: "codex", Model: "gpt-5.4"},
+		codex.Target{Provider: "xai", Model: "grok-4"},
+	)
+	resp, err := p.Complete(contractContext(t), req)
+	if err != nil || resp.Provider != "xai" || resp.Model != "grok-4" {
+		t.Fatalf("fallback resp=%+v err=%v", resp, err)
+	}
+	assertAccountCalls(t, calls, []string{"codex", "xai"})
+	want := []codex.Skipped{{Provider: "codex", Model: "gpt-5.4", Account: "codex", Reason: "quota"}}
+	if !reflect.DeepEqual(resp.Skipped, want) {
+		t.Fatalf("fallback skipped=%+v, want %+v", resp.Skipped, want)
+	}
+
+	calls = nil
+	allBlocked := skipChainRequest(
+		codex.Target{Provider: "codex", Model: "gpt-6.1-sol"},
+		codex.Target{Provider: "codex", Model: "gpt-5.4"},
+	)
+	resp, err = p.Complete(contractContext(t), allBlocked)
+	assertQuotaStop(t, err, body, nil)
+	assertAccountCalls(t, calls, []string{"codex"})
+	if !reflect.DeepEqual(resp.Skipped, want) {
+		t.Fatalf("noTarget skipped=%+v, want %+v", resp.Skipped, want)
+	}
+}
+
+func checkSkipInRequestUnpersistedRejection(t *testing.T) {
+	testHome(t)
+	var p *fileProvider
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		calls = append(calls, key)
+		if key == "codex-old" {
+			// Replace credentials in-flight so recordAccountOutcome does not persist rejected state.
+			writeTestFile(t, p.files["codex"].path, `{"provider":"codex","api_key":"codex-new"}`)
+			w.WriteHeader(401)
+			fmt.Fprint(w, `{"error":{"message":"unauthorized"}}`)
+			return
+		}
+		sendCompleted(w)
+	}))
+	defer srv.Close()
+
+	p = newSkipProviders(t, srv.URL, "codex", "xai")
+	file := &providerFile{path: p.files["codex"].path}
+	p.files["codex"] = file
+	writeTestFile(t, file.path, `{"provider":"codex","api_key":"codex-old"}`)
+	_, err := p.loadClient("codex", file)
+	designOK(t, err)
+	switchClient(p, "codex", srv.URL, nil)
+
+	req := skipChainRequest(
+		codex.Target{Provider: "codex", Model: "gpt-6.1-sol"},
+		codex.Target{Provider: "codex", Model: "gpt-5.4"},
+		codex.Target{Provider: "xai", Model: "grok-4"},
+	)
+	resp, err := p.Complete(contractContext(t), req)
+	if err != nil || resp.Provider != "xai" {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+	if p.state.Accounts["codex"].State != "" {
+		t.Fatalf("expected unpersisted rejected state, got %+v", p.state.Accounts["codex"])
+	}
+	assertAccountCalls(t, calls, []string{"codex-old", "xai-access"})
+	want := []codex.Skipped{{Provider: "codex", Model: "gpt-5.4", Account: "codex", Reason: "rejected"}}
+	if !reflect.DeepEqual(resp.Skipped, want) {
+		t.Fatalf("skipped=%+v, want %+v", resp.Skipped, want)
+	}
+}
+
+func checkSkipInRequestExpiredCooldown(t *testing.T) {
+	testHome(t)
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := strings.TrimSuffix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "-access")
+		calls = append(calls, key)
+		if key == "codex" {
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"message":"model is not supported"}}`)
+			return
+		}
+		sendCompleted(w)
+	}))
+	defer srv.Close()
+
+	p := newSkipProviders(t, srv.URL, "codex", "xai")
+	base := p.now().UTC().Truncate(time.Second)
+	wantUntil := base.Add(modelUnsupportedCooldown)
+	p.now = func() time.Time {
+		if data, err := os.ReadFile(p.statePath); err == nil && strings.Contains(string(data), "model_unsupported") {
+			return base.Add(2 * time.Hour)
+		}
+		return base
+	}
+	req := skipChainRequest(
+		codex.Target{Provider: "codex", Model: "gpt-6.1-sol"},
+		codex.Target{Provider: "codex", Model: "gpt-5.4"},
+		codex.Target{Provider: "xai", Model: "grok-4"},
+	)
+	resp, err := p.Complete(contractContext(t), req)
+	if err != nil || resp.Provider != "xai" {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+	assertAccountCalls(t, calls, []string{"codex", "xai"})
+	want := []codex.Skipped{{Provider: "codex", Model: "gpt-5.4", Account: "codex", Reason: "cooldown", ResetsAt: wantUntil}}
+	if !reflect.DeepEqual(resp.Skipped, want) {
+		t.Fatalf("skipped=%+v, want %+v", resp.Skipped, want)
+	}
+}
+
+func checkSkipInRequestExpiredCLICooldown(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sendCompleted(w) }))
+	defer srv.Close()
+
+	p, f := newAgyFixture(t)
+	seedAgy(t, f, "one@example.com")
+	seedAgy(t, f, "two@example.com")
+	path := filepath.Join(p.dir, accountFileName("xai", 1, ".json"))
+	writeProviderLogin(t, path, "xai", "xai", p.now().Add(24*time.Hour), p.now())
+	p.files["xai"] = &providerFile{path: path}
+	_, err := p.loadClient("xai", p.files["xai"])
+	designOK(t, err)
+	switchClient(p, "xai", srv.URL, nil)
+
+	base := p.now().UTC().Truncate(time.Second)
+	wantUntil := base.Add(modelUnsupportedCooldown)
+	p.now = func() time.Time {
+		if data, err := os.ReadFile(p.statePath); err == nil && strings.Contains(string(data), "cli_cooldowns") {
+			return base.Add(2 * time.Hour)
+		}
+		return base
+	}
+	launches := 0
+	p.cli["agy"] = &codex.CLIClient{Provider: "agy", StartAgent: func(context.Context, string, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
+		launches++
+		return nil, nil, nil, &codex.ErrModelUnsupported{Status: 400, Body: "invalid model"}
+	}}
+
+	req := skipChainRequest(
+		codex.Target{Provider: "agy", Model: "claude-opus", Effort: "high"},
+		codex.Target{Provider: "xai", Model: "grok-4", Effort: "low"},
+	)
+	resp, err := p.Complete(contractContext(t), req)
+	if err != nil || resp.Provider != "xai" || launches != 1 {
+		t.Fatalf("resp=%+v err=%v launches=%d", resp, err, launches)
+	}
+	want := []codex.Skipped{{Provider: "agy", Model: "claude-opus", Account: "agy-2", Reason: "cooldown", ResetsAt: wantUntil}}
+	if !reflect.DeepEqual(resp.Skipped, want) {
+		t.Fatalf("skipped=%+v, want %+v", resp.Skipped, want)
+	}
+}
+
 func checkSkipAgyPreProcess(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sendCompleted(w) }))
 	defer srv.Close()
@@ -318,10 +498,23 @@ func caseLogModelSkipSummary(t *testing.T) {
 	assertLogContains(t, dir, []string{"log", "g/t"}, wantLine+"\n", true)
 	assertLogContains(t, dir, []string{"log", "g/t", "--raw"}, "model codex/gpt-6.1-sol →", false)
 
-	// Run without model_start and without model_response still formats plan → skip → -.
+	// Run without model_start uses planned from provider_skipped even when the first target failed after send.
 	run2 := seedRun(t, s, "review", 1)
-	designOK(t, s.AppendEvent(ctx, run2, "note", `{"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(10*time.Second)))
-	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run2)}, "model agy/claude-opus → agy/claude-opus@agy(slot) → -\n", true)
+	designOK(t, s.AppendEvent(ctx, run2, "note", `{"planned":{"provider":"codex","model":"gpt-6.1-sol"},"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"quota","window":"1주","resets_at":"2026-11-25T00:00:00Z"}]}`, at.Add(10*time.Second)))
+	designOK(t, s.AppendEvent(ctx, run2, "model_response", `{"Provider":"hive","Model":"deepseek","Account":"hive","Status":"completed","Tried":[{"Provider":"codex","Model":"gpt-6.1-sol","Account":"codex","ErrorCode":"usage_limit_reached"}]}`, at.Add(11*time.Second)))
+	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run2)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(quota 1주 2026-11-25T00:00:00Z) → hive/deepseek@hive\n", true)
+
+	// Later-turn skip after an earlier successful turn on the planned target preserves the planned target.
+	run3 := seedRun(t, s, "review", 2)
+	designOK(t, s.AppendEvent(ctx, run3, "model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"codex","Status":"completed"}`, at.Add(20*time.Second)))
+	designOK(t, s.AppendEvent(ctx, run3, "note", `{"planned":{"provider":"codex","model":"gpt-6.1-sol"},"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(21*time.Second)))
+	designOK(t, s.AppendEvent(ctx, run3, "model_response", `{"Provider":"hive","Model":"deepseek","Account":"hive","Status":"completed"}`, at.Add(22*time.Second)))
+	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run3)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(slot) → codex/gpt-6.1-sol@codex, hive/deepseek@hive\n", true)
+
+	// Legacy note without model_start or planned still formats first skipped → -.
+	run4 := seedRun(t, s, "review", 3)
+	designOK(t, s.AppendEvent(ctx, run4, "note", `{"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(30*time.Second)))
+	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run4)}, "model agy/claude-opus → agy/claude-opus@agy(slot) → -\n", true)
 }
 
 func assertSkipUsageRows(t *testing.T, dir string, runID int64, want int) {

@@ -38,6 +38,11 @@ func (l *loop) countTried(resp codex.Response, err error) error {
 	return nil
 }
 
+type skippedPlan struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 func (l *loop) recordSkipped(skipped []codex.Skipped) error {
 	if len(skipped) == 0 {
 		return nil
@@ -58,5 +63,13 @@ func (l *loop) recordSkipped(skipped []codex.Skipped) error {
 	if len(fresh) == 0 {
 		return nil
 	}
-	return l.emit(Note, map[string]any{"provider_skipped": fresh})
+	note := map[string]any{"provider_skipped": fresh}
+	if l.frame.Model != "" {
+		provider := l.frame.Provider
+		if provider == "" {
+			provider = "codex"
+		}
+		note["planned"] = skippedPlan{Provider: provider, Model: l.frame.Model}
+	}
+	return l.emit(Note, note)
 }

@@ -14,6 +14,7 @@ import (
 
 func TestSkipRecord(t *testing.T) {
 	t.Run("deduplicates repeated skips and records changes", checkSkipRecordDedup)
+	t.Run("records planned target with default provider", checkSkipRecordPlanned)
 	t.Run("records skips on all-blocked error", checkSkipRecordOnError)
 	t.Run("propagates sink error", checkSkipRecordSinkError)
 }
@@ -77,6 +78,64 @@ func checkSkipRecordDedup(t *testing.T) {
 		if ev.Kind == ModelResponse && strings.Contains(ev.Payload, `"Skipped"`) {
 			t.Fatalf("model_response should not repeat Skipped: %s", ev.Payload)
 		}
+	}
+}
+
+func checkSkipRecordPlanned(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		provider     string
+		model        string
+		wantProvider string
+		wantModel    string
+	}{
+		{"explicit provider", "claude", "claude-opus", "claude", "claude-opus"},
+		{"default provider codex", "", "gpt-6.1-sol", "codex", "gpt-6.1-sol"},
+		{"empty model omits planned", "", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			turn1 := response(call("list_dir", `{"path":"."}`))
+			turn1.Provider, turn1.Model, turn1.Account = tc.wantProvider, tc.wantModel, "acct"
+			turn2 := response(roleEnd("implementer"))
+			turn2.Provider, turn2.Model, turn2.Account = "hive", "deepseek", "hive"
+			turn2.Tried = []codex.Tried{{Provider: tc.wantProvider, Model: tc.wantModel, Account: "acct", ErrorCode: "usage_limit_reached"}}
+			turn2.Skipped = []codex.Skipped{{Provider: "agy", Model: "claude-opus", Account: "agy", Reason: "slot"}}
+
+			s, _ := testSpec(t, turn1, turn2)
+			s.ProviderName, s.Model = tc.provider, tc.model
+			events := cliEvents(&s)
+			_, err := Run(t.Context(), s)
+			loopEqual(t, err, nil)
+
+			var got []struct {
+				Planned *skippedPlan    `json:"planned"`
+				Skipped []codex.Skipped `json:"provider_skipped"`
+			}
+			for _, ev := range *events {
+				if ev.Kind != Note || !strings.Contains(ev.Payload, `"provider_skipped"`) {
+					continue
+				}
+				var note struct {
+					Planned *skippedPlan    `json:"planned"`
+					Skipped []codex.Skipped `json:"provider_skipped"`
+				}
+				loopEqual(t, json.Unmarshal([]byte(ev.Payload), &note), nil)
+				got = append(got, note)
+			}
+			if len(got) != 1 {
+				t.Fatalf("skip notes = %+v, want 1", got)
+			}
+			if tc.wantModel == "" {
+				if got[0].Planned != nil {
+					t.Fatalf("planned = %+v, want nil", got[0].Planned)
+				}
+				return
+			}
+			want := &skippedPlan{Provider: tc.wantProvider, Model: tc.wantModel}
+			if !reflect.DeepEqual(got[0].Planned, want) {
+				t.Fatalf("planned = %+v, want %+v", got[0].Planned, want)
+			}
+		})
 	}
 }
 
