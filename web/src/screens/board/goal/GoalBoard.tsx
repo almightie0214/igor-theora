@@ -106,6 +106,8 @@ function goalColumns(context: BoardContext, filter: ReactNode): TableColumn<Boar
 }
 function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, folds: ReadonlyMap<Key, boolean>, order: SortDescriptor | undefined, selected: ReadonlySet<string>) {
   const items: TableItem<BoardRow>[] = [], collapsed = new Set<Key>();
+  const selectedGoals = new Set(context.allTasks.filter(task => task.execution?.selected)
+    .map(task => goalKey({ project: task.project, id: task.goal })));
   const add = (group: TableGroup<BoardRow>, fallback = false) => {
     items.push(group);
     const folded = folds.get(group.id) ?? fallback;
@@ -117,10 +119,10 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
     const tasks = context.address.search ? data.rows : ended(goal) ? data.reads[goalKey(goal)]?.rows ?? [] : data.rows;
     const rows = boardRows(tasks.filter(task => task.project === goal.project && task.goal === goal.id)
       .filter(task => !selected.size || selected.has(taskStatus(task))).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)), context.projects)
-      .map(task => ({ ...task, hint: taskHint(task, context.allTasks, context.projects) }));
+      .map(task => ({ ...task, hint: taskHint(task, context.taskIndex, context.projects) }));
     const open = add({ type: 'group', id: headKey(goal), label, leading: <span className="board-sr">{goal.project_name} · </span>,
       cells: { task: <GoalTitle goal={goal} goals={data.goals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
-        actions: <GoalActions goal={goal} name={name} selected={context.allTasks.some(task => task.project === goal.project && task.goal === goal.id && task.execution?.selected)} /> },
+        actions: <GoalActions goal={goal} name={name} selected={selectedGoals.has(goalKey(goal))} /> },
       rows: rows.map(task => ({ id: encodeURIComponent(taskKey(task)), value: task, textValue: `${task.project_name} · ${taskLabel(task)} · ${task.title} · ${statusName(taskStatus(task))}` })),
     }, ended(goal));
     const feedback = ended(goal) && !context.address.search && taskFeedback(goalKey(goal), label, data.reads[goalKey(goal)]);

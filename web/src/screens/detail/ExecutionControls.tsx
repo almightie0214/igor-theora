@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { t } from '../../app/language';
-import { useConsoleData, useDataSelector } from '../../data/context';
+import { useConsoleData } from '../../data/context';
 import type { ConsoleState, ConsoleStore } from '../../data/store';
-import type { SourceSnapshot } from '../../data/types';
-import { mergeRows } from '../../data/merge';
+import type { Row, SourceSnapshot } from '../../data/types';
+import { reconcile } from '../../data/merge';
 import { Button, IconButton, SmallLabelButton } from '../../parts/controls';
 import { Callout, Dialog } from '../../parts/surfaces';
 import { actionLabel, bulkSentence, groupOutcomeText, groupSentence, statusName, taskAction, taskDescription, taskEnded, taskExecutable, taskExecutionName, taskLabel, taskStatus } from './labels';
@@ -13,6 +13,31 @@ import type { ExecutionAction, ExecutionControl, ExecutionTarget, GroupStatus, T
 import './execution.css';
 
 const ExecutionContext = createContext<ExecutionController | null>(null);
+const ViewActiveContext = createContext(true);
+const noopSubscribe = () => () => {};
+export function ViewVisibility({ active, children }: { active: boolean; children: ReactNode }) {
+  return <ViewActiveContext value={active}>{children}</ViewActiveContext>;
+}
+export function useViewActive() { return useContext(ViewActiveContext); }
+
+function createActiveCache<T>() {
+  let prevStore: ConsoleStore | undefined;
+  let prevValue: T | undefined;
+  let has = false;
+  return (store: ConsoleStore, select: (state: ConsoleState) => T, visible: boolean): T => {
+    if (!visible && has && prevStore === store) return prevValue as T;
+    prevStore = store; prevValue = select(store.getSnapshot()); has = true;
+    return prevValue;
+  };
+}
+export function useActiveSelector<T>(select: (state: ConsoleState) => T, enabled = true): T {
+  const store = useConsoleData(), visible = useViewActive(), active = visible && enabled;
+  const [read] = useState(createActiveCache<T>);
+  const subscribe = useCallback((listener: () => void) => (active ? store.subscribe(listener) : noopSubscribe()), [store, active]);
+  const snapshot = useCallback(() => read(store, select, visible), [read, store, select, visible]);
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
 /** Mount once around all execution surfaces, alongside ConsoleDataProvider. */
 export function ExecutionProvider({ children }: { children: ReactNode }) {
   const store = useConsoleData();
@@ -32,8 +57,26 @@ export function useExecution() {
   useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
   return owner;
 }
+const sourceTaskIndexCache = new WeakMap<SourceSnapshot, ReadonlyMap<string, Row>>();
+const rowRefKey = (goal: string | undefined, id: string | undefined) => JSON.stringify([goal ?? '', id ?? '']);
+const hasRows = (source: SourceSnapshot | undefined) => Boolean(source && (source.tasks || source.graph_tasks));
+
+function sourceTaskIndex(source: SourceSnapshot): ReadonlyMap<string, Row> {
+  let index = sourceTaskIndexCache.get(source);
+  if (!index) {
+    const map = new Map<string, Row>();
+    for (const row of source.tasks ?? []) map.set(rowRefKey(row.goal, row.id), row);
+    for (const row of source.graph_tasks ?? []) {
+      const key = rowRefKey(row.goal, row.id);
+      map.set(key, reconcile(map.get(key), row));
+    }
+    index = map;
+    sourceTaskIndexCache.set(source, index);
+  }
+  return index;
+}
 function sourceTask(source: SourceSnapshot | undefined, ref: ExecutionTarget) {
-  return mergeRows(source?.tasks ?? [], source?.graph_tasks ?? []).find(row => row.goal === ref.goal && row.id === ref.id);
+  return source ? sourceTaskIndex(source).get(rowRefKey(ref.goal, ref.id)) : undefined;
 }
 function latestTask(store: ConsoleStore, ref: TaskTarget): Task | undefined {
   const source = store.getSnapshot().sources[ref.project];
@@ -42,19 +85,46 @@ function latestTask(store: ConsoleStore, ref: TaskTarget): Task | undefined {
   const task = { ...row, project: ref.project, execution_control: source?.execution } as Task;
   return task.closed || taskEnded(task) || task.goal.startsWith('theora-') ? undefined : task;
 }
-function targetFromState<T extends ExecutionTarget>(state: ConsoleState, target: T) {
+function targetFromState<T extends ExecutionTarget>(state: ConsoleState, target: T, precomputed?: Row) {
   const source = state.sources[target.project];
   const isTask = !target.execution_scope || target.execution_scope === 'task';
-  const row = isTask ? sourceTask(source, target) : undefined;
-  const missing = !!(isTask && source && (source.tasks || source.graph_tasks) && !row);
+  const row = isTask ? (precomputed !== undefined ? precomputed : sourceTask(source, target)) : undefined;
+  const missing = Boolean(isTask && hasRows(source) && !row);
   const name = (target as ExecutionTarget & { project_name?: string }).project_name;
   return { ...target, ...row, project: target.project, missing,
     ...(name === undefined ? {} : { project_name: name }),
     execution_control: source?.execution as ExecutionControl | undefined ?? target.execution_control };
 }
-function useTarget<T extends ExecutionTarget>(target: T) {
-  const select = useMemo(() => (state: ConsoleState) => targetFromState(state, target), [target]);
-  return useDataSelector(select);
+type TargetSnapshot<T extends ExecutionTarget> = ReturnType<typeof targetFromState<T>>;
+function createTargetReader<T extends ExecutionTarget>() {
+  let prevTarget: T | null = null;
+  let prevSource: SourceSnapshot | undefined;
+  let prevRow: Row | undefined;
+  let prevExecution: SourceSnapshot['execution'];
+  let prevResult: TargetSnapshot<T> | null = null;
+  return (state: ConsoleState, target: T | null): TargetSnapshot<T> | null => {
+    if (!target) return null;
+    const sameInput = prevTarget === target && prevResult !== null;
+    const source = state.sources[target.project];
+    if (sameInput && prevSource === source) return prevResult;
+    const isTask = !target.execution_scope || target.execution_scope === 'task';
+    const row = isTask ? sourceTask(source, target) : undefined;
+    const execution = source?.execution;
+    if (sameInput && prevRow === row && prevExecution === execution && hasRows(source) === hasRows(prevSource)) {
+      prevSource = source;
+      return prevResult;
+    }
+    prevTarget = target; prevSource = source; prevRow = row; prevExecution = execution;
+    prevResult = targetFromState(state, target, row);
+    return prevResult;
+  };
+}
+function useTarget<T extends ExecutionTarget>(target: T): TargetSnapshot<T>;
+function useTarget<T extends ExecutionTarget>(target: T | null): TargetSnapshot<T> | null;
+function useTarget<T extends ExecutionTarget>(target: T | null): TargetSnapshot<T> | null {
+  const [read] = useState(createTargetReader<T>);
+  const select = useCallback((state: ConsoleState) => read(state, target), [read, target]);
+  return useActiveSelector(select, Boolean(target));
 }
 function ExecutionButton({ label, name, description, action, disabled, busy, compact, hidden }: {
   label: string; name: string; description?: string; action: ExecutionAction; disabled: boolean; busy: boolean;
@@ -82,8 +152,8 @@ function ConfirmedCommand({ trigger, target, action, title, description, require
 }) {
   const owner = useExecution(), store = useConsoleData();
   const [plan, setPlan] = useState<ConfirmationPlan | null>(null);
-  const fresh = useTarget(plan?.target ?? target);
-  const reason = plan ? confirmationReason(owner, fresh, plan.action) : '';
+  const fresh = useTarget(plan?.target ?? null);
+  const reason = plan && fresh ? confirmationReason(owner, fresh, plan.action) : '';
   const confirmed = useRef(false);
   const confirm = (close: () => void) => {
     if (!plan || confirmed.current) return;

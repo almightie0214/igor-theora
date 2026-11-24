@@ -1,8 +1,19 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { Profiler } from 'react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readAddress } from '../../../app/address';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../../data';
+import { ReloadActivity } from '../../../header/ReloadBoundary';
+import { ExecutionProvider } from '../../detail/ExecutionControls';
+import { BoardView } from '../BoardScreen';
+import type { BoardContext } from '../BoardScreen';
+import { StatusBoard } from '../StatusBoard';
+import { boardRows } from '../TaskCells';
 import { fixture, language, task } from '../test-helpers';
-import type { BoardGoal, BoardTask } from '../model';
+import { boardData, taskIndex } from '../model';
+import type { BoardGoal, BoardTask, Project } from '../model';
+import { GoalBoard } from './GoalBoard';
 
 beforeEach(() => language());
 afterEach(cleanup);
@@ -123,3 +134,113 @@ describe('Goal board integration', () => {
     expect(screen.getByRole('link', { name: 'Beta goal' }).getAttribute('href')).toBe('/goal/later?project=B');
   });
 });
+
+it('does not mount hidden Goal view while on Status view, and keeps fold state with latest rows across view switches', async () => {
+    const view = fixture(rows, { path: '/tasks?project=A&view=status' });
+    act(() => view.store.base({ sources: [{ project: 'A', after: 2, snapshot: { ...view.store.getSnapshot().sources.A, goals: heads } }] }));
+    await screen.findByRole('grid', { name: 'Task 보드' });
+    expect(document.querySelector('table[aria-label="Goal별"]')).toBeNull();
+
+    await act(async () => {
+      view.store.rows({ source: 'A',
+        tasks: [{ ...rows[0], title: 'Apple before first Goal visit' }],
+        goals: [{ ...heads[0], title: 'Later before first Goal visit' }] });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector('table[aria-label="Goal별"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Goal별' }));
+    const goalTable = await screen.findByRole('grid', { name: 'Goal별' });
+    expect(screen.getByRole('link', { name: 'Apple before first Goal visit' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Later before first Goal visit' })).toBeTruthy();
+    await userEvent.click(within(goalTable).getByRole('button', { name: 'Alpha · AL-3' }));
+
+    await userEvent.click(screen.getByRole('radio', { name: '상태별' }));
+    await screen.findByRole('grid', { name: 'Task 보드' });
+    await act(async () => {
+      view.store.rows({ source: 'A',
+        tasks: [{ ...rows[0], title: 'Apple updated while hidden' }],
+        goals: [{ ...heads[0], title: 'Later updated while hidden' }] });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(screen.getByRole('link', { name: 'Apple updated while hidden' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Goal별' }));
+    await screen.findByRole('link', { name: 'Apple updated while hidden' });
+    expect(grid()).toBe(goalTable);
+    expect(screen.getByRole('link', { name: 'Later updated while hidden' })).toBeTruthy();
+    expect(within(goalTable).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
+  });
+  it('records zero Profiler commits in hidden GoalBoard and hidden StatusBoard subtrees across rows updates until visible again', async () => {
+    const projects: readonly Project[] = [{ id: 'A', name: 'Alpha', prefix: 'AL' }];
+    const store = new ConsoleStore(new ApiClient(async () => Response.json({})));
+    store.setVisible(true);
+    store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: {
+      project: { id: 'A', name: 'Alpha', prefix: 'AL' }, tasks: rows, goals: heads,
+      finished: { rev: 'r1', goals: 0, total: 0, done: 0 }, execution: { generation: 1, available: true },
+    } }] });
+    let goalCommits = 0, statusCommits = 0;
+    const makeContext = (view: 'status' | 'goals'): BoardContext => {
+      const board = boardData(store.getSnapshot(), projects, 'A');
+      return {
+        address: readAddress(new URL(`http://localhost/tasks?project=A&view=${view}`)),
+        projects, board, taskIndex: taskIndex(board.all), allTasks: board.all,
+        tasks: boardRows(board.tasks, projects), onOpen: () => {},
+        observation: { pending: false, complete: true },
+      };
+    };
+    const tree = (view: 'status' | 'goals') => {
+      const ctx = makeContext(view);
+      return <ConsoleDataProvider store={store}><ExecutionProvider>
+        <ReloadActivity mode={view === 'status' ? 'visible' : 'hidden'}>
+          <BoardView active={view === 'status'}>
+            <Profiler id="status-view" onRender={() => { statusCommits++; }}>
+              <StatusBoard {...ctx} filter={new Set()} onFilter={() => {}} chip="" onChip={() => {}} grouped={false} />
+            </Profiler>
+          </BoardView>
+        </ReloadActivity>
+        <ReloadActivity mode={view === 'goals' ? 'visible' : 'hidden'}>
+          <BoardView active={view === 'goals'}>
+            <Profiler id="goal-view" onRender={() => { goalCommits++; }}>
+              <GoalBoard {...ctx} />
+            </Profiler>
+          </BoardView>
+        </ReloadActivity>
+      </ExecutionProvider></ConsoleDataProvider>;
+    };
+    const { rerender } = render(tree('goals'));
+    await screen.findByRole('grid', { name: 'Goal별' });
+    rerender(tree('status'));
+    await screen.findByRole('grid', { name: 'Task 보드' });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    goalCommits = 0;
+
+    await act(async () => {
+      store.rows({ source: 'A',
+        tasks: [{ ...rows[0], title: 'Apple fresh' }],
+        goals: [{ ...heads[0], title: 'Later fresh' }],
+        finished: { rev: 'r2', goals: 0, total: 0, done: 0 },
+        execution: { generation: 2, available: true } });
+      store.tables({ project: 'A', tables: ['tasks', 'goals'] });
+      rerender(tree('status'));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(goalCommits).toBe(0);
+
+    await act(async () => { rerender(tree('goals')); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(goalCommits).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Apple fresh' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Later fresh' })).toBeTruthy();
+
+    statusCommits = 0;
+    await act(async () => {
+      store.rows({ source: 'A', tasks: [{ ...rows[0], title: 'Apple status fresh' }] });
+      rerender(tree('goals'));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(statusCommits).toBe(0);
+
+    await act(async () => { rerender(tree('status')); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(statusCommits).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Apple status fresh' })).toBeTruthy();
+  });

@@ -26,7 +26,7 @@ function usePriorityToasts() {
 }
 
 export function GoalPriority({ goal, name }: { goal: BoardGoal; name: string }) {
-  const priorities = usePriorities([]), state = priorities.groupOf(goal.project), toasts = usePriorityToasts();
+  const priorities = usePriorities([], goal.project), state = priorities.groupOf(goal.project), toasts = usePriorityToasts();
   const included = priorities.rankOf(goal.project, goal.id) > 0;
   if (!state.available) return null;
   return <IconToggle size="small" icon="rank" data-priority-toggle={goal.id} data-source={goal.project}

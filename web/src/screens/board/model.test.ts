@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
-import { boardData, goalKey, goalLabel, searchMessage, taskAnswerWaiting, taskEnded, taskHint, taskKey, taskLabel, taskStatus } from './model';
+import { boardData, createBoardProjection, goalKey, goalLabel, searchMessage, taskAnswerWaiting, taskEnded, taskHint, taskIndex, taskKey, taskLabel, taskStatus } from './model';
 import type { BoardTask } from './model';
 import { fixture, projects, result, task } from './search-test-helpers';
 
@@ -38,12 +38,47 @@ it.each([
 });
 
 it.each(['pending', 'ready', 'execution'] as const)('resolves %s dependency labels only in their source and preserves missing references', mode => {
-  const rows = [task({ project: 'B', id: 'local', seq: 99 }), task({ id: 'local', seq: 7 }),
-    task({ goal: 'other', id: 'remote', seq: 8, goal_seq: 12 })];
-  const refs = ['local', 'other/remote', 'missing'];
-  const row = task(mode === 'pending' ? { status: 'pending', deps: refs }
-    : { waits: refs, ...(mode === 'execution' ? { execution: {} } : {}) });
-  expect(taskHint(row, rows, projects)).toBe((mode === 'pending' ? '선행 대기: ' : '파일 대기: ') + 'T-7, AL-12 T-8, missing');
+  const rows = [
+    task({ project: 'B', id: 'local', seq: 99 }),
+    task({ project: 'B', goal: 'foreign', id: 'only', seq: 55, goal_seq: 4 }),
+    task({ id: 'local', seq: 7 }),
+    task({ goal: 'other', id: 'remote', seq: 8, goal_seq: 12 }),
+  ];
+  const indexed = taskIndex(rows);
+  const cases: readonly [string, readonly string[], string][] = [
+    ['same Goal', ['local'], 'T-7'],
+    ['other Goal', ['other/remote'], 'AL-12 T-8'],
+    ['other project only', ['foreign/only'], 'foreign/only'],
+    ['missing dependency', ['missing'], 'missing'],
+    ['combined', ['local', 'other/remote', 'foreign/only', 'missing'], 'T-7, AL-12 T-8, foreign/only, missing'],
+  ];
+  const prefix = mode === 'pending' ? '선행 대기: ' : '파일 대기: ';
+  for (const [, refs, expected] of cases) {
+    const row = task(mode === 'pending' ? { status: 'pending', deps: refs }
+      : { waits: refs, ...(mode === 'execution' ? { execution: {} } : {}) });
+    expect(taskHint(row, rows, projects)).toBe(prefix + expected);
+    expect(taskHint(row, indexed, projects)).toBe(prefix + expected);
+  }
+});
+
+it('caches boardData across tables notices, other sources and unrelated snapshot fields, recomputing on watched changes', () => {
+  const { store } = fixture();
+  const project = createBoardProjection();
+  const initial = project(store.getSnapshot(), projects, 'A');
+  expect(initial.all).toHaveLength(1);
+  store.tables({ project: 'A', tables: ['tasks', 'goals'] });
+  expect(project(store.getSnapshot(), projects, 'A')).toBe(initial);
+  store.rows({ source: 'B', tasks: [task({ project: 'B', title: 'Beta changed' })] });
+  expect(project(store.getSnapshot(), projects, 'A')).toBe(initial);
+  store.rows({ source: 'A', inbox: [{ key: 'notice' }] });
+  expect(project(store.getSnapshot(), projects, 'A')).toBe(initial);
+  store.rows({ source: 'A', tasks: [task({ title: 'Alpha changed' })] });
+  const updated = project(store.getSnapshot(), projects, 'A');
+  expect(updated).not.toBe(initial);
+  expect(updated.rows[0].title).toBe('Alpha changed');
+  const searched = project(store.getSnapshot(), projects, 'A', 'needle', result('needle', [task({ title: 'Stale' })]));
+  expect(searched).not.toBe(updated);
+  expect(project(store.getSnapshot(), projects, 'A', 'needle', result('needle', [task({ title: 'Stale' })]))).not.toBe(searched);
 });
 
 it('keeps source-aware identities, labels and terminal status distinct', () => {

@@ -1,8 +1,10 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import type { ScreenProps } from '../../app/route';
 import { useDataSelector } from '../../data';
+import type { ConsoleState, SourceSnapshot } from '../../data';
 import { reconcile } from '../../data/merge';
 import { useHeaderProjects, useProjectSelectionRevision } from '../../header/HeaderServices';
 import { ReloadActivity } from '../../header/ReloadBoundary';
@@ -11,8 +13,9 @@ import { Callout } from '../../parts/surfaces';
 import { focusReady } from '../../shell/ScreenRegion';
 import { PanelLayout } from '../../shell/PanelLayout';
 import { readPreference } from '../../shell/environment';
-import { boardData, goalKey, searchMessage, taskEnded, taskHint, taskKey, taskStatus } from './model';
-import type { BoardTask, Project } from './model';
+import { ViewVisibility } from '../detail/ExecutionControls';
+import { createBoardProjection, goalKey, searchMessage, taskEnded, taskHint, taskIndex, taskKey, taskStatus } from './model';
+import type { BoardDataResult, BoardTask, Project, TaskIndex } from './model';
 import { boardRows } from './TaskCells';
 import type { BoardRow } from './TaskCells';
 import { useBoardSearch } from './search';
@@ -20,7 +23,7 @@ import type { BoardSearchState } from './search';
 import { StatusBoard } from './StatusBoard';
 import { BoardTools } from './BoardTools';
 import { GoalBoard } from './goal/GoalBoard';
-import { usePriorities } from './drag/Priorities';
+import { usePriorityPanel } from './drag/Priorities';
 import { priorityPanelDetail } from './drag/PriorityPanel';
 import { usePriorityPanelFocus } from './drag/menu-handoff';
 import { boardHref, boardTaskHref } from './addresses';
@@ -28,50 +31,94 @@ import './board.css';
 
 /** The list body's projection. Task details belong to the workspace route, not this screen. */
 export type BoardContext = {
-  address: ScreenProps['address']; tasks: readonly BoardRow[]; allTasks: readonly BoardRow[];
+  address: ScreenProps['address']; tasks: readonly BoardRow[]; allTasks: readonly BoardTask[];
+  board: BoardDataResult; taskIndex: TaskIndex;
   projects: readonly Project[]; onOpen: (task: BoardTask) => void;
   grouped?: boolean; search?: BoardSearchState; observation?: { pending: boolean; complete: boolean };
 };
+/** Freeze hidden view subtrees so React Activity offscreen work skips inactive projections. */
+export const BoardView = memo(
+  function BoardView({ active, children }: { active: boolean; children: ReactNode }) {
+    return <ViewVisibility active={active}>{children}</ViewVisibility>;
+  },
+  (prev, next) => !prev.active && !next.active,
+);
 export function BoardScreen({ address }: ScreenProps) {
   return <ProjectScope key={address.project} address={address} />;
 }
+function createProjectsSelector() {
+  let prevRegistry: readonly Project[] | undefined;
+  let prevScope = '';
+  let prevIds: readonly string[] = [];
+  let prevMeta: readonly (SourceSnapshot['project'] | undefined)[] = [];
+  let prevValue: readonly Project[] | undefined;
+  return (state: ConsoleState, registry: readonly Project[], scope: string): readonly Project[] => {
+    const ids = scope ? [scope] : registry.length ? registry.map(project => project.id) : Object.keys(state.sources);
+    if (prevValue && prevRegistry === registry && prevScope === scope && prevIds.length === ids.length
+      && prevIds.every((id, index) => id === ids[index] && prevMeta[index] === state.sources[id]?.project)) {
+      return prevValue;
+    }
+    const entries: Project[] = scope
+      ? [registry.find(project => project.id === scope) ?? { id: scope, name: String(state.sources[scope]?.project?.name ?? scope) }]
+      : registry.length ? [...registry] : ids.map(id => ({ id, name: String(state.sources[id]?.project?.name ?? id) }));
+    const next = reconcile(prevValue, entries.map(project => ({
+      ...project, prefix: String(state.sources[project.id]?.project?.prefix ?? 'G'),
+    })));
+    prevRegistry = registry; prevScope = scope; prevIds = ids;
+    prevMeta = ids.map(id => state.sources[id]?.project); prevValue = next;
+    return next;
+  };
+}
+function reconcileRows(prev: readonly BoardRow[], next: readonly BoardRow[]): readonly BoardRow[] {
+  const byKey = new Map(prev.map(row => [taskKey(row), row]));
+  const result = next.map(row => reconcile(byKey.get(taskKey(row)), row));
+  return prev.length === result.length && result.every((row, index) => row === prev[index]) ? prev : result;
+}
+function createStatusTasksProjection() {
+  let prev: readonly BoardRow[] = [];
+  return (active: boolean, rows: readonly BoardTask[], projects: readonly Project[], index: TaskIndex): readonly BoardRow[] => {
+    if (!active) return prev;
+    const next = boardRows(rows.filter(task => !taskEnded(task) && !task.closed), projects)
+      .map(task => ({ ...task, hint: taskHint(task, index, projects) }))
+      .sort((a, b) => a.goalLabel.localeCompare(b.goalLabel, 'en', { numeric: true }) || (a.seq ?? 0) - (b.seq ?? 0));
+    prev = reconcileRows(prev, next);
+    return prev;
+  };
+}
 function useBoardData(address: ScreenProps['address']) {
   const header = useHeaderProjects(), registry = useBoardValue(header.projects);
-  const projects = useDataSelector(useCallback(state => {
-    const entries: Project[] = registry.length ? [...registry] : Object.keys(state.sources).map(id => ({ id, name: String(state.sources[id].project?.name ?? id) }));
-    // An explicit list source is subscribed even before (or without) a registry result.
-    const id = address.project;
-    if (id && !entries.some(project => project.id === id)) entries.push({ id, name: String(state.sources[id]?.project?.name ?? id) });
-    return entries.map(project => ({ ...project, prefix: String(state.sources[project.id]?.project?.prefix ?? 'G') }));
-  }, [registry, address.project]));
+  const [selectProjects] = useState(createProjectsSelector);
+  const projects = useDataSelector(useCallback(
+    state => selectProjects(state, registry, address.project),
+    [selectProjects, registry, address.project],
+  ));
   const search = useBoardSearch(address.search, address.project, projects);
+  const headerPending = address.project ? false : header.pending;
+  const headerComplete = address.project ? true : header.complete;
   const observation = useDataSelector(useCallback(state => {
-    const scoped = address.project ? projects.filter(project => project.id === address.project) : projects;
-    const readable = scoped.filter(project => !project.error);
-    const waiting = !scoped.length || readable.some(project => !state.signals[project.id]?.base
+    const readable = projects.filter(project => !project.error);
+    const waiting = !projects.length || readable.some(project => !state.signals[project.id]?.base
       || state.sources[project.id]?.tasks === undefined);
-    const registryComplete = Boolean(address.project) || header.complete;
-    const pending = address.project ? waiting : header.pending || registryComplete && waiting;
-    return { pending, complete: registryComplete && !pending && readable.length === scoped.length };
-  }, [address.project, projects, header.pending, header.complete]));
-  const allTasks = useBoardValue(useDataSelector(useCallback(state => {
-    // Cross-Goal rows read every loaded source regardless of list scope and server search membership.
-    const sources = [...projects, ...Object.keys(state.sources).filter(id => !projects.some(project => project.id === id))
-      .map(id => ({ id, name: String(state.sources[id].project?.name ?? id) }))];
-    const stored = boardData(state, sources).rows;
-    const found = address.search ? boardData(state, sources, '', address.search, search.result).rows : [];
-    const rows = boardRows([...new Map([...found, ...stored].map(task => [taskKey(task), task])).values()], projects);
-    return rows.map(task => ({ ...task, hint: taskHint(task, rows, projects) }));
-  }, [projects, address.search, search.result])));
-  const matches = useBoardValue(useDataSelector(useCallback(state =>
-    boardData(state, projects, address.project, address.search, search.result).rows, [projects, address.project, address.search, search.result])));
-  const tasks = useBoardValue(useMemo(() => {
-    const byKey = new Map(allTasks.map(task => [taskKey(task), task]));
-    return matches.map(task => byKey.get(taskKey(task)) ?? { ...boardRows([task], projects)[0], hint: taskHint(task, allTasks, projects) })
-      .filter(task => !taskEnded(task) && !task.closed)
-      .sort((a, b) => a.goalLabel.localeCompare(b.goalLabel, 'en', { numeric: true }) || (a.seq ?? 0) - (b.seq ?? 0));
-  }, [matches, projects, allTasks]));
-  return { projects, search, allTasks, tasks, observation, registryError: header.error };
+    const pending = address.project ? waiting : headerPending || headerComplete && waiting;
+    return { pending, complete: headerComplete && !pending && readable.length === projects.length };
+  }, [address.project, projects, headerPending, headerComplete]));
+  const view = address.boardView ?? 'status', blocked = searchBlocked(search, address.search);
+  const statusVisible = view === 'status' && !blocked, goalsVisible = view === 'goals' && !blocked;
+  const [projectBoard] = useState(createBoardProjection);
+  const board = useDataSelector(useCallback(
+    state => projectBoard(state, projects, address.project, address.search, search.result),
+    [projectBoard, projects, address.project, address.search, search.result],
+  ));
+  const index = useMemo(() => taskIndex(board.all), [board.all]);
+  const [projectTasks] = useState(createStatusTasksProjection);
+  const tasks = useMemo(
+    () => projectTasks(statusVisible, board.rows, projects, index),
+    [projectTasks, statusVisible, board.rows, projects, index],
+  );
+  return {
+    projects, search, board, taskIndex: index, allTasks: board.all, tasks,
+    observation, registryError: header.error, statusVisible, goalsVisible,
+  };
 }
 function useBoardValue<T>(value: T): T {
   const [previous, remember] = useState(value);
@@ -96,7 +143,11 @@ function ProjectScope({ address }: ScreenProps) {
     onFilter(new Set()); onChip('');
   }, [revision]);
   const [grouped, setGrouped] = useState(() => readPreference('boardProjectGroups') === 'on');
-  const { search, ...data } = useBoardData(address);
+  const { search, statusVisible, goalsVisible, ...data } = useBoardData(address);
+  const [mountedViews, setMountedViews] = useState(() => ({ status: statusVisible, goals: goalsVisible }));
+  if (statusVisible && !mountedViews.status || goalsVisible && !mountedViews.goals) {
+    setMountedViews({ status: mountedViews.status || statusVisible, goals: mountedViews.goals || goalsVisible });
+  }
   const listHref = boardHref(address, address.boardView ?? 'status');
   const open = useCallback((task: BoardTask) => {
     rememberTaskOpener(content.current, taskKey(task));
@@ -104,7 +155,7 @@ function ProjectScope({ address }: ScreenProps) {
   }, [listHref, navigate]);
   const fallbackFocus = useCallback(() =>
     [...content.current?.querySelectorAll<HTMLElement>('.table-scroll') ?? []].find(focusReady) ?? null, []);
-  const priorities = usePriorities(data.projects, address.project), priorityShown = priorities.panelOpen;
+  const priorities = usePriorityPanel(), priorityShown = priorities.panelOpen;
   const panelFocus = usePriorityPanelFocus({ scope: address.project, priorityShown, contentRef: content, fallbackFocus });
   const togglePriority = (fromMenu = false) => {
     const next = !priorityShown;
@@ -113,7 +164,6 @@ function ProjectScope({ address }: ScreenProps) {
   };
   const context: BoardContext = { address, ...data, search, grouped, onOpen: open };
   const clear = () => { onFilter(new Set()); onChip(''); navigate(boardHref(address, address.boardView ?? 'status', true)); };
-  const view = address.boardView ?? 'status', blocked = searchBlocked(search, address.search);
   const detail = priorityShown ? priorityPanelDetail(data.projects, address.project) : undefined;
   return <>
     <BoardTools address={address} grouped={grouped} setGrouped={setGrouped}
@@ -128,13 +178,17 @@ function ProjectScope({ address }: ScreenProps) {
       }}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
         <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />
-        <ReloadActivity mode={view === 'status' && !blocked ? 'visible' : 'hidden'}>
-          <StatusBoard {...context} filter={filter} onFilter={onFilter} chip={chip} onChip={onChip} grouped={grouped} />
-          <EmptyBoard tasks={data.tasks} filter={filter} chip={chip} query={address.search} clear={clear}
-            complete={address.search ? Boolean(search.result && !search.result.partial) : data.observation.complete} />
+        <ReloadActivity mode={statusVisible ? 'visible' : 'hidden'}>
+          {mountedViews.status && <BoardView active={statusVisible}>
+            <StatusBoard {...context} filter={filter} onFilter={onFilter} chip={chip} onChip={onChip} grouped={grouped} />
+            <EmptyBoard tasks={data.tasks} filter={filter} chip={chip} query={address.search} clear={clear}
+              complete={address.search ? Boolean(search.result && !search.result.partial) : data.observation.complete} />
+          </BoardView>}
         </ReloadActivity>
-        <ReloadActivity mode={view === 'goals' && !blocked ? 'visible' : 'hidden'}>
-          <GoalBoard {...context} />
+        <ReloadActivity mode={goalsVisible ? 'visible' : 'hidden'}>
+          {mountedViews.goals && <BoardView active={goalsVisible}>
+            <GoalBoard {...context} />
+          </BoardView>}
         </ReloadActivity>
       </div>
     </PanelLayout>

@@ -1,6 +1,12 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { Profiler } from 'react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
+import { useAddress } from '../../app/navigation';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import { HeaderToolsProvider } from '../../header/HeaderTools';
+import { ExecutionProvider } from '../detail/ExecutionControls';
+import { BoardScreen } from './BoardScreen';
 import { defaultTasks, fixture, language, task } from './test-helpers';
 import { deferred } from '../../data/test-helpers';
 
@@ -284,4 +290,59 @@ it('announces the latest Task title when selecting a row updated in place by SSE
   const announcements = () => [...document.querySelectorAll('[aria-live]')].map(node => node.textContent || '').join('\n');
   await waitFor(() => expect(announcements()).toContain('Renamed SSE title'));
   expect(announcements()).not.toContain('Original title');
+});
+it.each(['status', 'goals'] as const)('skips BoardScreen commits on tables notices and other-source rows in %s view while preserving sibling DOM rows on own updates', async view => {
+  window.innerWidth = 1440; localStorage.clear();
+  history.replaceState({}, '', `/tasks?project=A&view=${view}`);
+  const first = task('first', { seq: 1, title: 'First A', goal_seq: 7, goal_title: 'Alpha Goal', execution: {} });
+  const second = task('second', { seq: 2, title: 'Second A', goal_seq: 7, goal_title: 'Alpha Goal', execution: {} });
+  const other = task('other', { project: 'B', seq: 1, title: 'Other B', goal_seq: 9, goal_title: 'Beta Goal', execution: {} });
+  const store = new ConsoleStore(new ApiClient(async () => Response.json({})));
+  store.setVisible(true);
+  store.base({ sources: [
+    { project: 'A', current: true, after: 1, snapshot: {
+      project: { id: 'A', name: 'Alpha', prefix: 'AL' }, tasks: [first, second],
+      goals: [{ id: 'g', seq: 7, title: 'Alpha Goal', status: 'open', total: 2, done: 0 }],
+      execution: { generation: 10, available: true },
+    } },
+    { project: 'B', after: 1, snapshot: {
+      project: { id: 'B', name: 'Beta', prefix: 'BE' }, tasks: [other],
+      goals: [{ id: 'g', seq: 9, title: 'Beta Goal', status: 'open', total: 1, done: 0 }],
+      execution: { generation: 20, available: true },
+    } },
+  ] });
+  let commits = 0;
+  function ProfiledBoard() {
+    return <Profiler id="board" onRender={() => { commits++; }}><BoardScreen address={useAddress()} /></Profiler>;
+  }
+  render(<ConsoleDataProvider store={store}><ExecutionProvider><HeaderToolsProvider><ProfiledBoard /></HeaderToolsProvider></ExecutionProvider></ConsoleDataProvider>);
+  const table = await screen.findByRole('grid', { name: view === 'status' ? 'Task 보드' : 'Goal별' });
+  const rowsOf = () => [...table.querySelectorAll('[data-board-key]')].map(cell => cell.closest('tr')!);
+  const beforeRows = rowsOf();
+  expect(beforeRows).toHaveLength(2);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  commits = 0;
+
+  await act(async () => {
+    store.tables({ project: 'A', tables: ['tasks', 'goals', 'events'] });
+    store.tables({ project: 'B', tables: ['tasks', 'goals'] });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(commits).toBe(0);
+
+  await act(async () => {
+    store.rows({ source: 'B', tasks: [{ ...other, title: 'Updated B' }],
+      goals: [{ id: 'g', seq: 9, title: 'Updated Beta Goal', status: 'open', total: 1, done: 0 }],
+      execution: { generation: 21, available: true } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(commits).toBe(0);
+
+  await act(async () => {
+    store.rows({ source: 'A', tasks: [{ ...first, title: 'Updated First A' }] });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(commits).toBeGreaterThan(0);
+  expect(within(beforeRows[0]).getByRole('link', { name: 'Updated First A' })).toBeTruthy();
+  expect(rowsOf()).toEqual(beforeRows);
 });

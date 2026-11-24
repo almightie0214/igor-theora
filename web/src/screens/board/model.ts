@@ -41,10 +41,24 @@ export const taskEnded = (task: BoardTask) => task.status === 'done'
 export const taskAnswerWaiting = (task: BoardTask) => task.status === 'paused'
   && task.pause_reason === 'answer_wait' && !!task.human_questions?.length;
 
-function references(ids: readonly string[], task: BoardTask, tasks: readonly BoardTask[], projects: readonly Project[]) {
+export type TaskIndex = ReadonlyMap<string, BoardTask>;
+const refIndexKey = (project: string, ref: string) => JSON.stringify([project, ref]);
+
+export function taskIndex(tasks: readonly BoardTask[]): TaskIndex {
+  const index = new Map<string, BoardTask>();
+  for (const row of tasks) {
+    const key = refIndexKey(row.project, row.goal + '/' + row.id);
+    if (!index.has(key)) index.set(key, row);
+  }
+  return index;
+}
+
+function references(ids: readonly string[], task: BoardTask, tasks: readonly BoardTask[] | TaskIndex, projects: readonly Project[]) {
+  if (!ids.length) return '';
+  const index: TaskIndex = Array.isArray(tasks) ? taskIndex(tasks) : tasks as TaskIndex;
   return ids.map(id => {
     const ref = id.includes('/') ? id : task.goal + '/' + id;
-    const dep = tasks.find(row => row.project === task.project && row.goal + '/' + row.id === ref);
+    const dep = index.get(refIndexKey(task.project, ref));
     if (!dep) return id;
     return dep.goal === task.goal ? taskLabel(dep)
       : goalLabel({ project: dep.project, id: dep.goal, seq: dep.goal_seq }, projects) + ' ' + taskLabel(dep);
@@ -63,7 +77,7 @@ function executionProgress(task: BoardTask, refs: (ids: readonly string[]) => st
   if (task.status === 'paused') return statusName('paused') + ' · ' + waiting;
   return waiting + (task.status === 'pending' ? ' · ' + t('선행 대기: {0}', refs(task.deps ?? [])) : '');
 }
-export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] = [], projects: readonly Project[] = []) {
+export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly Project[] = []) {
   if (taskAnswerWaiting(task)) return t('답 대기');
   if (task.switch_wait) return t('엔진 교체 대기');
   const refs = (ids: readonly string[]) => references(ids, task, tasks, projects);
@@ -74,7 +88,7 @@ export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] = [], 
   if (task.status === 'ready' && task.waits?.length) return t('파일 대기: {0}', refs(task.waits));
   return '';
 }
-export function taskHint(task: BoardTask, tasks: readonly BoardTask[] = [], projects: readonly Project[] = []) {
+export function taskHint(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly Project[] = []) {
   if (task.status === 'done') return '';
   const latest = task.pending_inputs?.reduce<(typeof task.pending_inputs)[number] | undefined>(
     (last, input) => !last || input.id > last.id ? input : last, undefined);
@@ -114,8 +128,60 @@ export function boardData(state: ConsoleState, projects: readonly Project[], pro
     const active = new Set(tasks.map(taskKey));
     const graph_tasks = all.filter(task => !active.has(taskKey(task))
       && (open.has(task.goal) && task.status === 'done' || refs.has(task.goal + '/' + task.id)));
-    return { project: item.id, rows, tasks, goals, graph_tasks };
+    return { project: item.id, all, rows, tasks, goals, graph_tasks };
   });
-  return { rows: sources.flatMap(source => source.rows), tasks: sources.flatMap(source => source.tasks),
-    goals: sources.flatMap(source => source.goals), graph_sources: sources };
+  return {
+    all: sources.flatMap(source => source.all),
+    rows: sources.flatMap(source => source.rows),
+    tasks: sources.flatMap(source => source.tasks),
+    goals: sources.flatMap(source => source.goals),
+    graph_sources: sources,
+  };
+}
+
+export type BoardDataResult = ReturnType<typeof boardData>;
+
+type SourceWatch = {
+  readonly id: string;
+  readonly tasks: SourceSnapshot['tasks'];
+  readonly graph_tasks: SourceSnapshot['graph_tasks'];
+  readonly goals: SourceSnapshot['goals'];
+  readonly execution: SourceSnapshot['execution'];
+};
+
+function sameWatch(prev: readonly SourceWatch[], scoped: readonly Project[], state: ConsoleState): boolean {
+  if (prev.length !== scoped.length) return false;
+  return prev.every((entry, index) => {
+    const view = state.sources[scoped[index].id];
+    return entry.id === scoped[index].id
+      && entry.tasks === view?.tasks
+      && entry.graph_tasks === view?.graph_tasks
+      && entry.goals === view?.goals
+      && entry.execution === view?.execution;
+  });
+}
+
+/** Cache boardData across store updates that do not change any watched source snapshot or search result. */
+export function createBoardProjection() {
+  let prevProjects: readonly Project[] | undefined;
+  let prevProject = '';
+  let prevQuery = '';
+  let prevResult: SearchResult | null = null;
+  let prevSources: SourceWatch[] = [];
+  let prevData: BoardDataResult | undefined;
+  return (state: ConsoleState, projects: readonly Project[], project = '', query = '', result: SearchResult | null = null): BoardDataResult => {
+    const effective = query && result?.q === query ? result : null;
+    const scoped = projects.filter(item => !project || item.id === project);
+    if (prevData && prevProjects === projects && prevProject === project && prevQuery === query
+      && prevResult === effective && sameWatch(prevSources, scoped, state)) {
+      return prevData;
+    }
+    prevProjects = projects; prevProject = project; prevQuery = query; prevResult = effective;
+    prevSources = scoped.map(item => {
+      const view = state.sources[item.id];
+      return { id: item.id, tasks: view?.tasks, graph_tasks: view?.graph_tasks, goals: view?.goals, execution: view?.execution };
+    });
+    prevData = boardData(state, projects, project, query, effective);
+    return prevData;
+  };
 }

@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { t } from '../../../app/language';
-import { useConsoleData, useDataSelector } from '../../../data';
+import { useConsoleData } from '../../../data';
 import type { ConsoleState, ConsoleStore, Row, SourceSnapshot } from '../../../data';
 import { readPreference, writePreference } from '../../../shell/environment';
 import type { ExecutionController } from '../../detail/execution';
-import { useExecution } from '../../detail/ExecutionControls';
+import { useActiveSelector, useExecution, useViewActive } from '../../detail/ExecutionControls';
 import type { CommandResult, ExecutionControl } from '../../detail/types';
 import type { BoardGoal, Project } from '../model';
 
@@ -272,29 +272,65 @@ function ownerFor(store: ConsoleStore, execution: ExecutionController): Priority
   return owner;
 }
 
-const selectPrioritySources = (state: ConsoleState): Readonly<Record<string, SourceSlice>> => Object.fromEntries(
-  Object.entries(state.sources).map(([id, source]) => [id, {
-    goals: source.goals, execution: source.execution, name: source.project?.name,
-  }]),
-);
+const noopSubscribe = () => () => {};
+
+function sliceOf(source: SourceSnapshot | undefined): SourceSlice {
+  return { goals: source?.goals, execution: source?.execution, name: source?.project?.name };
+}
+
+function sameSlice(prev: SourceSlice | undefined, source: SourceSnapshot | undefined): boolean {
+  return Boolean(prev) && prev!.goals === source?.goals && prev!.execution === source?.execution && prev!.name === source?.project?.name;
+}
+
+function createPrioritySourcesReader() {
+  let prevIds: readonly string[] = [];
+  let prevValue: Readonly<Record<string, SourceSlice>> | undefined;
+  return (state: ConsoleState, ids: readonly string[] | null): Readonly<Record<string, SourceSlice>> => {
+    const keys = ids ?? Object.keys(state.sources);
+    if (prevValue && prevIds.length === keys.length
+      && prevIds.every((id, index) => id === keys[index] && sameSlice(prevValue![id], state.sources[id]))) {
+      return prevValue;
+    }
+    const next: Record<string, SourceSlice> = {};
+    for (const id of keys) {
+      const source = state.sources[id];
+      next[id] = sameSlice(prevValue?.[id], source) ? prevValue![id] : sliceOf(source);
+    }
+    prevIds = keys; prevValue = next;
+    return next;
+  };
+}
+
+export function usePriorityPanel() {
+  const owner = ownerFor(useConsoleData(), useExecution());
+  const panelOpen = useSyncExternalStore(owner.subscribe, owner.isPanelOpen, owner.isPanelOpen);
+  return { panelOpen, setPanelOpen: owner.setPanelOpen };
+}
 
 export function usePriorities(projects: readonly Project[], scopeProject = ''): PriorityState {
   const store = useConsoleData();
   const execution = useExecution();
+  const active = useViewActive();
   const owner = ownerFor(store, execution);
-  const revision = useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
-  const sources = useDataSelector(selectPrioritySources);
+  const subscribeOwner = useCallback((listener: () => void) => (active ? owner.subscribe(listener) : noopSubscribe()), [owner, active]);
+  const revision = useSyncExternalStore(subscribeOwner, owner.getSnapshot, owner.getSnapshot);
+  const watchIds = useMemo(() => (scopeProject ? [scopeProject] : projects.length ? projects.map(project => project.id) : null),
+    [scopeProject, projects]);
+  const [readSources] = useState(createPrioritySourcesReader);
+  const sources = useActiveSelector(useCallback(state => readSources(state, watchIds), [readSources, watchIds]));
 
   const groupOf = useCallback((project: string): PriorityGroup => {
     void revision;
-    const snapshot = sources[project];
+    const snapshot = Object.prototype.hasOwnProperty.call(sources, project)
+      ? sources[project]
+      : sliceOf(store.getSnapshot().sources[project]);
     const info = projects.find(item => item.id === project) ?? { id: project, name: String(snapshot?.name ?? project) };
     const goals = normalizeGoals(snapshot, project, info.name);
     const pendingIds = owner.pendingIds(project, snapshot);
     const items = eligiblePriorityItems(goals, project, pendingIds);
     const busy = pendingIds !== null;
     return { project: info, items, busy, unconfirmed: busy, error: owner.errorOf(project), available: sourceAvailable(snapshot) };
-  }, [projects, sources, owner, revision]);
+  }, [projects, sources, store, owner, revision]);
 
   const groups = useMemo(() => {
     if (scopeProject) return [groupOf(scopeProject)];

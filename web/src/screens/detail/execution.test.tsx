@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -388,4 +389,37 @@ it('keeps confirmed group members fixed across rerenders and reports partial acc
   const result = screen.getByRole('status').textContent;
   expect(result).toContain('거부 1'); expect(result).toContain('미전송 1'); expect(result).toContain('실제 상태는 SSE로 확인합니다');
   expect(requests.calls).toHaveLength(2);
+});
+
+it('updates only the affected TaskExecutionControls row from the per-source index without committing sibling rows or unrelated notices', async () => {
+  const { store } = fixture();
+  const a1 = task('A', '1'), a2 = task('A', '2'), b1 = task('B', '1');
+  seed(store, [a1, a2, b1]);
+  const commits = { a1: 0, a2: 0, b1: 0 };
+  render(provide(store, <>
+    <Profiler id="a1" onRender={() => { commits.a1++; }}><TaskExecutionControls task={a1} compact /></Profiler>
+    <Profiler id="a2" onRender={() => { commits.a2++; }}><TaskExecutionControls task={a2} compact /></Profiler>
+    <Profiler id="b1" onRender={() => { commits.b1++; }}><TaskExecutionControls task={b1} compact /></Profiler>
+  </>));
+  commits.a1 = commits.a2 = commits.b1 = 0;
+
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  expect(commits).toEqual({ a1: 0, a2: 0, b1: 0 });
+
+  act(() => store.rows({ source: 'B', tasks: [{ ...b1, execution: { selected: true, generation: 2 } }] }));
+  expect(commits.a1).toBe(0);
+  expect(commits.a2).toBe(0);
+  expect(commits.b1).toBeGreaterThan(0);
+  commits.b1 = 0;
+
+  act(() => store.rows({ source: 'A', tasks: [{ ...a1, execution: { selected: true, generation: 2 } }] }));
+  expect(commits.a1).toBeGreaterThan(0);
+  expect(commits.a2).toBe(0);
+  expect(commits.b1).toBe(0);
+  commits.a1 = 0;
+
+  act(() => store.rows({ source: 'A', graph_tasks: [{ ...a2, execution: { selected: true, generation: 3 } }] }));
+  expect(commits.a1).toBe(0);
+  expect(commits.a2).toBeGreaterThan(0);
+  expect(screen.getAllByRole('button', { name: /일시정지$/ })).toHaveLength(3);
 });
