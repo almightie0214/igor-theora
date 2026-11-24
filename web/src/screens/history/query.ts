@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Address } from '../../app/address';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
@@ -25,20 +25,27 @@ export function useHistoryPage(address: Address, order: Order | undefined, selec
     sort: effective.sort, dir: effective.dir, page: String(address.page) });
   selected.forEach((_, key) => query.append('goal', key));
   const path = '/api/project-done?' + query;
+  const loaded = useRef<{ api: typeof api; key: string } | null>(null);
+  const key = JSON.stringify([path, stamp, retry]);
   useEffect(() => {
     if (!visible) return;
+    if (loaded.current?.api === api && loaded.current.key === key) return;
+    loaded.current = null;
     const controller = new AbortController();
     // Defer progress publication with the request; Activity cleanup can cancel it first.
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
       setPending(true);
       return api.get<DonePage>(path, { signal: controller.signal }).then(response => {
-        if (!controller.signal.aborted) { setData(response); setConfirmedAt(new Date().toISOString()); setError(''); }
+        if (!controller.signal.aborted) {
+          loaded.current = { api, key };
+          setData(response); setConfirmedAt(new Date().toISOString()); setError('');
+        }
       }, error => { if (!controller.signal.aborted) setError(String(error.message)); })
         .finally(() => { if (!controller.signal.aborted) setPending(false); });
     });
     return () => controller.abort();
-  }, [api, path, stamp, visible, retry]);
+  }, [api, path, key, visible]);
   return { data, error, pending, visible, confirmedAt, retry: () => setRetry(count => count + 1) };
 }
 export function partialMessage(data?: DonePage) {

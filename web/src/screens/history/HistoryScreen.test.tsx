@@ -158,6 +158,23 @@ it('keeps multi-Goal filtering, missing selected values, menu focus and empty-re
   expect(new URLSearchParams(location.search).has('goal')).toBe(false);
 }, 15_000);
 
+it('keeps sort and Goal filter across non-selection screens without re-fetching, and resets on a real selection change', async () => {
+  const user = userEvent.setup(); const { server } = mount('/done?project=A'); await screen.findByText('1–2 / 2 Goal');
+  await user.click(screen.getByRole('button', { name: '시도' }));
+  await user.click(screen.getByRole('button', { name: 'ID 필터' }));
+  await user.keyboard('{ArrowDown}{Enter}{Escape}');
+  await screen.findByRole('button', { name: 'ID 필터 · 1개 선택' });
+  const readsBefore = server.reads().length;
+  for (const path of ['/settings', '/projects', '/compare', '/inbox', '/usage', '/task/g/t?source=A&from=tasks']) {
+    await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await act(async () => { history.pushState({}, '', '/done?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await screen.findByText('1–2 / 2 Goal');
+    expect(sortMark('시도')).toBe('descending');
+    expect(screen.getByRole('button', { name: 'ID 필터 · 1개 선택' })).toBeTruthy();
+  }
+  expect(server.reads()).toHaveLength(readsBefore);
+});
+
 it('resets sort/filter on A → B → A and all → A → all but preserves them across detail and view changes', async () => {
   const user = userEvent.setup(); mount('/done?project=A'); await screen.findByText('1–2 / 2 Goal');
   await user.click(screen.getByRole('button', { name: '시도' }));

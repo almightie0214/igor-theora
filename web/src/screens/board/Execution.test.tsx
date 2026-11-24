@@ -2,6 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { Requests } from '../../data/test-helpers';
+import graphRoute from '../graph/route';
+import projectsRoute from '../projects/route';
 import { defaultTasks, fixture, language, task } from './test-helpers';
 
 beforeEach(() => language());
@@ -167,6 +169,37 @@ it('confirms destructive restart, preserves the row on refusal, and exposes the 
   expect(JSON.parse(String(requests.calls[0].init.body)).action).toBe('restart');
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: false, generation: 10, error: 'stale generation' }, 409));
   await screen.findByText('stale generation'); expect(location.pathname).toBe('/tasks'); expect(restart.hasAttribute('disabled')).toBe(false);
+});
+it('shares one execution owner across /projects, the board and its graph view instead of a per-screen one', async () => {
+  const requests = new Requests(), user = userEvent.setup();
+  const ready = task('ready', { seq: 1, execution: {} }), peer = task('peer', { seq: 2, execution: {} });
+  const f = fixture([ready, peer], {
+    path: '/projects', fetch: requests.fetch, routes: [graphRoute, projectsRoute],
+  });
+  const go = async (path: string) => act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
+  const alphaRow = async () => (await screen.findByRole('link', { name: 'Alpha' })).closest('[role=row]') as HTMLElement;
+  await user.click(within(await alphaRow()).getByRole('button', { name: /Alpha · 전체 시작/ }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
+  await waitFor(() => expect(requests.calls).toHaveLength(1));
+  expect(JSON.parse(String(requests.calls[0].init.body))).toMatchObject({ project: 'A', scope: 'project', action: 'start', expected_generation: 10 });
+  // Switching to /tasks?view=graph&project=A and all-project graph keeps the same owner while in-flight and after HTTP 200.
+  await go('/tasks?project=A&view=graph'); await screen.findByRole('radio', { name: '그래프' });
+  await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
+  await go('/tasks?view=graph'); await screen.findByRole('radio', { name: '그래프' });
+  await go('/tasks?project=A&view=status');
+  await screen.findByRole('grid', { name: 'Task 보드' });
+  // Subsequent command from the board uses the generation acknowledged on /projects instead of stale 10.
+  await user.click(startFor('peer'));
+  await waitFor(() => expect(requests.calls).toHaveLength(2));
+  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ project: 'A', target: 'g/peer', expected_generation: 11 });
+  await act(async () => requests.calls[1].reply({ project: 'A', accepted: true, generation: 12, control: { available: true, generation: 12 } }));
+  await go('/projects');
+  expect(within(await alphaRow()).getByRole('button', { name: /Alpha · 전체 시작 요청 중…/ }).hasAttribute('disabled')).toBe(true);
+  act(() => f.store.rows({ source: 'A', execution: { available: true, generation: 12 }, tasks: [
+    { ...ready, execution: { selected: true, generation: 12 } }, { ...peer, execution: { selected: true, generation: 12 } },
+  ] }));
+  expect(within(await alphaRow()).getByRole('button', { name: /Alpha · 전체 일시정지/ }).hasAttribute('disabled')).toBe(false);
+  expect(requests.calls).toHaveLength(2);
 });
 it('routes a foreign row command to its own project and excludes reserved, ended and unavailable controls', async () => {
   const requests = new Requests(), user = userEvent.setup();

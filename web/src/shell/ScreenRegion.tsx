@@ -4,7 +4,7 @@ import type { Address } from '../app/address';
 import type { Route } from '../app/route';
 import { ReloadActivity } from '../header/ReloadBoundary';
 import { TablePublicationContext } from '../parts/table/types';
-import { ScreenReturn, focusVisible } from './ScreenReturn';
+import { ScreenReturn, focusVisible, visibleHeading } from './ScreenReturn';
 export { focusReady, focusVisible } from './ScreenReturn';
 
 type Position = { node: HTMLElement; top: number; left: number };
@@ -38,9 +38,7 @@ function RetainedRegion({ children }: { children: ReactNode }) {
     const saved = memory.current;
     const restore = () => {
       if (!box.checkVisibility() || box.closest('[hidden],[inert]')) return;
-      const heading = box.querySelector<HTMLElement>('h1,h2');
-      if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-      if (!focusVisible(saved.focus)) focusVisible(heading ?? box);
+      if (!focusVisible(saved.focus)) focusVisible(visibleHeading(box) ?? box);
       saved.positions.forEach(({ node, top, left }) => { node.scrollTop = top; node.scrollLeft = left; });
     };
     restore();
@@ -58,7 +56,7 @@ function RetainedRegion({ children }: { children: ReactNode }) {
 }
 
 function returnScope(route: Route, address: Address) {
-  if (route.name === 'board') return JSON.stringify([address.project, address.boardView, address.search]);
+  if (route.name === 'board' || route.name === 'graph') return JSON.stringify([address.project, address.boardView, address.search]);
   if (route.name === 'workspace') return JSON.stringify([address.project]);
   if (route.name === 'decisions') return JSON.stringify([address.project, address.search, address.page]);
 }
@@ -66,7 +64,7 @@ function returnScope(route: Route, address: Address) {
 type Entry = { key: string; route: Route; address: Address };
 function screenKey(route: Route, address: Address) {
   // The board list owns route/project; PanelLayout owns source/Goal/Task details.
-  if (route.name === 'workspace' || route.name === 'board' && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
+  if (route.name === 'workspace' || (route.name === 'board' || route.name === 'graph') && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
   const target = address.taskId || address.chatId || address.reportId || address.path?.startsWith('/goal/');
   return JSON.stringify([route.name, address.project, address.source, target ? address.path : '']);
 }

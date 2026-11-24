@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
@@ -22,7 +22,7 @@ afterEach(() => {
   applyLanguage({ langCode: 'ko', languages: [], t: id => id });
 });
 
-it('wires ChatPane default rendering without renderTurn and preserves explicit renderTurn injection', async () => {
+it('wires ChatPane directly to TurnRow rendering', async () => {
   const user = userEvent.setup();
   const f = readFixture(async () => Response.json({ chat: 7, read: 1 }));
   f.seed('A', { project: { id: 'A', name: 'Alpha' } });
@@ -42,11 +42,9 @@ it('wires ChatPane default rendering without renderTurn and preserves explicit r
       delivery: 'done',
     }],
   };
-  const view = render(
-    <>
-      <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
-        detail={ready(detail) as ChatRead} active attention={false} />
-    </>,
+  render(
+    <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
+      detail={ready(detail) as ChatRead} active attention={false} />,
     { wrapper: f.Wrapper },
   );
 
@@ -55,17 +53,6 @@ it('wires ChatPane default rendering without renderTurn and preserves explicit r
   const metaButton = screen.getByRole('button', { name: /모델·토큰/ });
   await user.click(metaButton);
   expect(screen.getByText(/codex\/gpt-5/)).toBeTruthy();
-
-  // Explicit renderTurn injection continues to override the default turn renderer.
-  view.rerender(
-    <>
-      <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
-        detail={ready(detail) as ChatRead} active attention={false}
-        renderTurn={turn => <p data-injected={turn.id}>injected:{turn.text}</p>} />
-    </>,
-  );
-  expect(screen.getByText('injected:기본 연결 질문')).toBeTruthy();
-  expect(screen.queryByText('기본 연결 답변')).toBeNull();
 });
 
 it('guards read marks against hiding, project mismatch, failures, and late responses across chat switches while keeping state', async () => {
@@ -74,6 +61,7 @@ it('guards read marks against hiding, project mismatch, failures, and late respo
   const readCalls: { path: string; body: unknown }[] = [];
   const f = readFixture(async (path, init) => {
     const url = String(path);
+    if (!url.startsWith('/design/read')) return Response.json({});
     readCalls.push({ path: url, body: init?.body ? JSON.parse(String(init.body)) : null });
     if (readCalls.length === 1) return firstRead.promise;
     return Response.json({ error: 'temporary' }, { status: 500 });
@@ -110,10 +98,7 @@ it('guards read marks against hiding, project mismatch, failures, and late respo
   };
 
   const renderPane = (target: { kind: 'chat'; chat: number; project: string }, detail: TranscriptDetail, active: boolean) => (
-    <>
-      <ChatPane target={target} chat={detail.chat} detail={ready(detail) as ChatRead} active={active} attention={false}
-        compose={<textarea aria-label="Compose" defaultValue="keep draft" />} />
-    </>
+    <ChatPane target={target} chat={detail.chat} detail={ready(detail) as ChatRead} active={active} attention={false} />
   );
 
   // Hidden pane must not trigger /design/read.
@@ -132,9 +117,12 @@ it('guards read marks against hiding, project mismatch, failures, and late respo
   const metaBtn = screen.getByRole('button', { name: /모델·토큰/ });
   await user.click(metaBtn);
   expect(metaBtn.getAttribute('aria-expanded')).toBe('true');
-  const compose = screen.getByRole('textbox', { name: 'Compose' }) as HTMLTextAreaElement;
+  const compose = screen.getByRole('textbox') as HTMLTextAreaElement;
+  await waitFor(() => expect(compose.disabled).toBe(false));
+  await user.type(compose, 'keep draft');
   compose.focus();
   compose.setSelectionRange(1, 4);
+  fireEvent.select(compose);
 
   // Rerender with updated detail title keeps folded meta, compose text, selection, and sends no duplicate read mark.
   view.rerender(renderPane({ kind: 'chat', chat: 7, project: 'A' }, { ...detailA, chat: { ...detailA.chat, title: 'Room A2' } }, true));

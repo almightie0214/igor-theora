@@ -10,9 +10,9 @@ import workspaceRoute from '../workspace/route';
 import type { Row, SourceSnapshot } from '../../data';
 import { ApiClient, ConsoleStore, ConsoleDataProvider } from '../../data';
 import type { Fetch } from '../../data';
+import type { Route } from '../../app/route';
 import type { BoardTask, Project } from './model';
 import { BoardScreen } from './BoardScreen';
-import type { BoardSlots } from './BoardScreen';
 import route from './route';
 
 const documentConstructor = window.Document;
@@ -53,7 +53,7 @@ function defaultLogRead(path: string, method = 'GET') {
   if (path.startsWith('/api/log/')) return Response.json([]);
   if (path.startsWith('/log/')) return new Response('');
 }
-export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; slots?: BoardSlots; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
+export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; routes?: readonly Route[]; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); localStorage.clear();
   history.replaceState({}, '', options.path ?? '/tasks?project=A&view=status');
   const calls: { path: string; init: RequestInit }[] = [];
@@ -82,7 +82,7 @@ export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), opt
     execution: { generation: 10, available: true },
   } })) });
   if (options.seed !== false) seed();
-  const routes = [workspaceRoute, { ...route, Screen: (props: Parameters<typeof BoardScreen>[0]) => <BoardScreen {...props} slots={options.slots} /> }];
+  const routes = [workspaceRoute, ...options.routes ?? [], route];
   const view = render(<ConsoleDataProvider store={store}>{options.screenOnly
     ? <ExecutionProvider><HeaderToolsProvider><ScreenOnly /></HeaderToolsProvider></ExecutionProvider> : <RoutedApp routes={routes} />}</ConsoleDataProvider>);
   return { store, calls, seed, setProjects: (next: Project[]) => { projects = next; store.tables({ project: 'A', tables: ['projects'] }); }, ...view };

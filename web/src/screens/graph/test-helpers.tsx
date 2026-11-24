@@ -3,6 +3,7 @@ import { ConsoleDataProvider, ConsoleStore } from '../../data';
 import { readAddress } from '../../app/address';
 import { GraphScreen } from './GraphScreen';
 import { HeaderToolsProvider } from '../../header/HeaderTools';
+import { ExecutionProvider } from '../detail/ExecutionControls';
 import type { Calculator } from './layout';
 
 export const address = (path = '/tasks?view=graph') => readAddress(new URL(`http://localhost:3000${path}`));
@@ -17,7 +18,7 @@ export function seed(store: ConsoleStore, projects = ['A', 'B']) {
   } })) });
 }
 export function mount(store: ConsoleStore, path?: string, calculator?: Calculator) {
-  const view = (url: string) => <ConsoleDataProvider store={store}><HeaderToolsProvider><GraphScreen address={address(url)} calculator={calculator} /></HeaderToolsProvider></ConsoleDataProvider>;
+  const view = (url: string) => <ConsoleDataProvider store={store}><ExecutionProvider><HeaderToolsProvider><GraphScreen address={address(url)} calculator={calculator} /></HeaderToolsProvider></ExecutionProvider></ConsoleDataProvider>;
   const mounted = render(view(path ?? '/tasks?view=graph'));
   return { ...mounted, change: (url: string) => mounted.rerender(view(url)) };
 }

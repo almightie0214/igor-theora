@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CurrentProjectContext, useAddress } from '../app/navigation';
 import { readAddress } from '../app/address';
 import type { Address } from '../app/address';
 import { useApi, useDataSelector } from '../data';
+import { TablePreferences, TablePreferencesProvider } from '../parts/table';
 import { ShellEventsContext } from '../shell/ShellServices';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
 import { Actions, ActionsContext } from './actions';
@@ -22,10 +23,11 @@ const ProjectSelectionContext = createContext(0);
 export const useProjectSelectionRevision = () => useContext(ProjectSelectionContext);
 
 function selectionScope(address: Address, currentProject: string): string | undefined {
-  // Report filters and non-selection screens do not change console selection.
+  // Report filters, non-selection screens, and details opened without an explicit project
+  // do not change the console selection; only their own address is replaced.
   if (address.path === '/usage') return;
+  if (address.taskId && !address.query.has('project')) return;
   if (address.list === 'decisions' && !address.query.has('project')) {
-    if (address.taskId) return;
     const saved: unknown = window.history.state?.theoraSelectedProject;
     if (typeof saved !== 'string' && !currentProject) return;
     return readAddress(new URL('/decisions', address.url), {
@@ -40,7 +42,18 @@ function ProjectSelection({ children }: { children: ReactNode }) {
   if (scope !== undefined && scope !== observed.scope) {
     setObserved({ scope, revision: observed.revision + (observed.scope === undefined ? 0 : 1) });
   }
-  return <ProjectSelectionContext value={observed.revision}>{children}</ProjectSelectionContext>;
+  // One page-lifetime table memory for every screen: the project selection revision
+  // resets transient sort orders while column widths and ordinary round trips stay.
+  const [tablePreferences] = useState(() => new TablePreferences());
+  const resetRevision = useRef(0);
+  useLayoutEffect(() => {
+    if (resetRevision.current === observed.revision) return;
+    resetRevision.current = observed.revision;
+    tablePreferences.resetOrders();
+  }, [observed.revision, tablePreferences]);
+  return <ProjectSelectionContext value={observed.revision}>
+    <TablePreferencesProvider preferences={tablePreferences}>{children}</TablePreferencesProvider>
+  </ProjectSelectionContext>;
 }
 export function HeaderServices({ children, reload }: { children: ReactNode; reload?: () => void }) {
   const api = useApi();

@@ -19,6 +19,7 @@ import {ConsoleDataProvider,ConsoleStore,ApiClient} from '/src/data';
 import {SettingsController} from '/src/screens/settings/SettingsController';
 import {SettingsContext} from '/src/screens/settings/contract';
 import {ReloadBoundary} from '/src/header/ReloadBoundary';
+import {TablePreferences,TablePreferencesProvider} from '/src/parts/table';
 import section from '/src/screens/accounts/settings';import {applyLanguage} from '/src/app/language';
 import '/src/styles/tokens.css';import '/src/styles/base.css';import '/src/screens/settings/settings.css';
 document.documentElement.dataset.scheme='light';
@@ -35,7 +36,7 @@ const requests=[];const api=new ApiClient(async(path,init)=>{
 const store=new ConsoleStore(api);store.base({sources:[{project:'A',current:true,after:0,snapshot:{providers:[{id:'codex',name:'Codex',login:true,key:true},{id:'claude',name:'Claude',login:true,key:true}]}}]});store.setVisible(true);
 window.accountFixture={requests,refresh:()=>controller.refresh(true)};
 function Fixture(){const snapshot=useSyncExternalStore(controller.subscribe,controller.getSnapshot);return <SettingsContext value={{controller,snapshot}}><ReloadBoundary><section.Component/></ReloadBoundary></SettingsContext>}
-createRoot(document.getElementById('root')).render(<ConsoleDataProvider store={store}><Fixture/></ConsoleDataProvider>);
+createRoot(document.getElementById('root')).render(<ConsoleDataProvider store={store}><TablePreferencesProvider preferences={new TablePreferences()}><Fixture/></TablePreferencesProvider></ConsoleDataProvider>);
 `;
 beforeAll(async () => {
   server = await createServer({ root, configFile: false, cacheDir: resolve(artifacts, 'vite'),
@@ -93,6 +94,8 @@ it('reorders with a precise pointer and keyboard, refuses sorting and cancels Es
   await page.waitForFunction('window.accountFixture.requests.length===2');
   expect((await writes())[1].body.accounts).toEqual(['one', 'two']);
   await page.getByRole('grid').getByRole('button', { name: '사용량', exact: true }).click();
+  // Act only after the table itself reports the sort: a sorted table refuses order gestures.
+  await page.waitForFunction(() => document.querySelector('th[data-column="usage"]')?.getAttribute('aria-sort') !== 'none');
   await page.getByRole('button', { name: '1. one', exact: true }).focus(); await page.keyboard.press('Alt+ArrowDown');
   expect(await writes()).toHaveLength(2);
 }, 15000);

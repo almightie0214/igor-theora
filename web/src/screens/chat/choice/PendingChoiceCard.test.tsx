@@ -402,6 +402,7 @@ it('integrates with ChatPane and DecisionCard, keeping card DOM across redraws a
   const user = userEvent.setup();
   const posts: { path: string; body: Record<string, unknown> }[] = [];
   const f = readFixture(async (path, init) => {
+    if (init?.method !== 'POST') return Response.json({});
     posts.push({ path: String(path), body: JSON.parse(String(init?.body)) as Record<string, unknown> });
     return Response.json({ chat: 7 });
   });
@@ -425,14 +426,13 @@ it('integrates with ChatPane and DecisionCard, keeping card DOM across redraws a
     }],
   });
   const renderPane = (detail: TranscriptDetail) => (
-    <>
-      <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
-        detail={ready(detail) as ChatRead} active attention={false}
-        compose={<textarea aria-label="대화 입력" defaultValue="작성 중" />} />
-    </>
+    <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat}
+      detail={ready(detail) as ChatRead} active attention={false} />
   );
 
   const view = render(renderPane(makeDetail('저장 답', 70)), { wrapper: f.Wrapper });
+  const composer = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
   const card = screen.getByRole('region', { name: '결정 질문' });
   const radio = within(card).getByRole('radio') as HTMLInputElement;
   await user.click(radio);
@@ -454,7 +454,7 @@ it('integrates with ChatPane and DecisionCard, keeping card DOM across redraws a
   await user.click(within(card).getByRole('button', { name: '결정 카드 닫기' }));
   await waitFor(() => expect(posts).toEqual([{ path: '/design/choice/close?project=A', body: { chat: 7, source_turn_id: 70 } }]));
   expect(f.store.getSnapshot().signals.A?.tables.design_chats).toBe(1);
-  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '대화 입력' }));
+  expect(document.activeElement).toBe(composer);
 
   view.rerender(renderPane(makeDetail('저장 답 갱신', 0, '2026-10-17T00:05:00Z')));
   expect(within(screen.getByRole('region', { name: '결정 질문' })).getByText('닫음')).toBeTruthy();

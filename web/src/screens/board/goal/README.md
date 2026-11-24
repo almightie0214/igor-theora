@@ -1,13 +1,13 @@
 # Goal별 보드
 
-- `BoardScreen`의 기본 Goal 본문이다. 주입한 `BoardSlots.view`는 그대로 우선하며, 보기·검색 대기의 Activity 경계가 접힘·상태 필터를 보존하고 숨은 조회 effect를 멈춘다.
+- `BoardScreen`의 기본 Goal 본문이다. 보기·검색 대기의 Activity 경계가 접힘·상태 필터를 보존하고 숨은 조회 effect를 멈춘다.
 - `projection.ts`는 기존 `boardData`로 열린 머리·전체 Task·서버 검색 matches를 투영한다. 상태별 본문의 미완료 `tasks`만으로 Goal 자식을 만들지 않는다. 신원은 항상 프로젝트/Goal/Task다.
 - 끝난 띠의 수·상태 개수는 snapshot `finished` 요약을 쓴다. 펼침 또는 완료/막힘 필터가 머리를 요구할 때만 기존 `FinishedHeadsCache`의 `/api/project-board?finished=1` 읽기를 사용한다. 프로젝트별 이전 revision·조회 수요·띠 열림 전이를 대조하며 형제 프로젝트 조작은 변하지 않은 실패를 재시도하지 않는다. `rev`만 머리를 무효화하며, 실패는 해당 띠를 다시 접고 펼쳐 재시도한다. 재조회 중 마지막 성공 행을 남기되 재열린 Goal과 끝난 수 0은 현재 snapshot이 우선한다.
 - 끝난 Goal 자식은 펼칠 때 `/api/goal-tasks/<id>`로 읽는다. Goal key·revision마다 진행 중 요청을 소유하고 demand 집합과 대조해 빠지거나 무효화된 요청만 취소한다. 형제 Goal의 조작은 기존 읽기·성공·실패를 다시 시작하지 않는다. 완료 Goal의 성공은 접힘 왕복에도 재사용하고 닫힌 Goal은 출처 revision으로 재검증한다. 숨김·접힘은 해당 Task 읽기의 publication 권한을 취소한다. 오류 원문과 마지막 성공 시각을 해당 표 구간에 남긴다.
 - `DataTable`과 같은 config의 `useTablePreferences`가 정렬의 정본이다. ID는 열린/끝난 구간과 프로젝트 경계 안에서 Goal 묶음만 이동한다. 자식은 번호 오름차순이며, 제목·상태만 공용 표가 자식 정렬한다. 필터는 고정 상태 여섯 값·다중 선택·0개 선택·지우기를 제공한다.
 - 빈 표는 전체 관측 성공·실제 읽는 중·종료된 미확인/부분 관측을 구분한다. 조회가 끝났어도 전체 자료를 확인하지 못했으면 확정 0개나 로딩으로 표시하지 않는다.
 - 공용 `TableGroup.collapsible: false`는 자식 없는 전폭 안내에만 쓴다. 안내 키는 실제 머리 키와 다르고 접힘 저장·행 선택·실행 대상이 아니다. 전체 0행은 공용 `emptyState`를 쓴다. 상태 선택 목록은 화면 안에서 React Aria로 조립하고 선행 Goal 필터 CSS를 재사용했다.
-- 제목과 Goal 링크는 작업 공간을 열어 전체 이름을 읽는 길이다. Task는 기존 행 동작·실행 확인 부품을 사용한다. 끝난 Task의 임시 상세 본문은 읽어 둔 행을 `BoardScreen` 탐색 콜백에 전달하여 연다.
+- 제목과 Goal 링크는 작업 공간을 열어 전체 이름을 읽는 길이다. Task는 기존 행 동작·실행 확인 부품을 사용하고 행/제목/행 동작에서 `taskDetailHref`의 상세 주소로 이동한다. 상세 본문은 `WorkspaceScreen`이 소유한다.
 
 ## 옛 기능 대응
 

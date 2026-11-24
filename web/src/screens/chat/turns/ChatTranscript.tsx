@@ -7,8 +7,6 @@ import type { QueueAction } from '../../chat-files';
 import { PhotoViewerProvider, useOptionalPhotoViewer } from '../../chat-photo';
 import type { PhotoScope } from '../../chat-photo';
 import type { TimelineItem } from '../timeline';
-import { TurnSeat } from '../TurnSeat';
-import type { RenderTurn } from '../TurnSeat';
 import { pendingTurn } from '../types';
 import { annotateTimelineDays, collectSentPhotos } from './format';
 import { useMarkRead } from './readMark';
@@ -101,11 +99,10 @@ export type ChatTranscriptProps = TranscriptOptions & {
   project: string;
   active: boolean;
   live?: number;
-  renderTurn?: RenderTurn;
 };
 
 export function ChatTranscript(props: ChatTranscriptProps) {
-  const { items, turns, chat, project, active, live, renderTurn, localRequests,
+  const { items, turns, chat, project, active, live, localRequests,
     activeLocalKey, onLocalAction, editingTurnId, queueBusy, hasAccepted, isComposing,
     onQueueAction, onQueueEdit, profile, projects: projectOverride, allPhotos: photosOverride } = props;
   useMarkRead({ chatId: chat?.id, chatProject: chat?.project, project, turns, active });
@@ -133,16 +130,14 @@ export function ChatTranscript(props: ChatTranscriptProps) {
               <TimeMark at={entry.item.at} /> · <a href={entry.item.news.href} data-user="">{entry.item.news.text}</a>
             </p>
           </>
-          : renderTurn
-            ? <TurnSeat turn={entry.turn} project={project} chat={chat?.id} active={active} live={live === entry.turn.id} renderTurn={renderTurn} />
-            : <TurnRow turn={entry.turn} turns={turns} chat={chat} project={project} active={active} live={live === entry.turn.id}
-              scope={photoScope} allPhotos={allPhotos} scopeKey={scopeKey}
-              userDayDivider={entry.userDayDivider} answerDayDivider={entry.answerDayDivider}
-              hasPendingTurn={hasPendingTurn} editing={editingTurnId === entry.turn.id}
-              queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
-              hasAccepted={hasAccepted} isComposing={isComposing}
-              canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
-              profile={profile} projects={projects} />}
+          : <TurnRow turn={entry.turn} turns={turns} chat={chat} project={project} active={active} live={live === entry.turn.id}
+            scope={photoScope} allPhotos={allPhotos} scopeKey={scopeKey}
+            userDayDivider={entry.userDayDivider} answerDayDivider={entry.answerDayDivider}
+            hasPendingTurn={hasPendingTurn} editing={editingTurnId === entry.turn.id}
+            queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
+            hasAccepted={hasAccepted} isComposing={isComposing}
+            canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
+            profile={profile} projects={projects} />}
       </div>
     ))}
     {!!localRequests?.length && (

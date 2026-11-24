@@ -7,6 +7,12 @@ export function focusVisible(node: HTMLElement | null | undefined) {
   node.focus({ preventScroll: true });
   return document.activeElement === node;
 }
+export function visibleHeading(root: HTMLElement): HTMLElement | null {
+  // Hidden Activity branches keep their headings in the DOM; return focus only to one the user can see.
+  const heading = [...root.querySelectorAll<HTMLElement>('h1,h2')].find(focusReady) ?? null;
+  if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+  return heading;
+}
 
 type Position = { node: HTMLElement; top: number; left: number };
 type Memory = {
@@ -88,9 +94,7 @@ export class ScreenReturn {
     if (saved?.table) { this.restoreTable(root, saved); return; }
     const sameLink = saved?.href && [...root.querySelectorAll<HTMLAnchorElement>('a[href]')]
       .find(node => node.getAttribute('href') === saved.href && focusReady(node));
-    const heading = root.querySelector<HTMLElement>('h1,h2');
-    if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-    this.finish(focusReady(saved?.node) ? saved.node : sameLink || heading || root);
+    this.finish(focusReady(saved?.node) ? saved.node : sameLink || visibleHeading(root) || root);
   }
   private returnTable(root: HTMLElement, saved: Memory) {
     return [...root.querySelectorAll<HTMLElement>('.table-scroll')]

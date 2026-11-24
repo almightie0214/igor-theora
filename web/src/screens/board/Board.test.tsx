@@ -65,11 +65,12 @@ it('retains an open unselected filter when its last source row completes', async
   expect(ids()).toEqual(['b']); expect(screen.getByRole('combobox')).toBe(input);
 });
 it('toggles running chips only within running groups and retains them across views', async () => {
-  const user = userEvent.setup(); fixture(undefined, { slots: { view: () => <p>Goal view</p> } }); await screen.findByRole('grid');
+  const user = userEvent.setup(); fixture(); await screen.findByRole('grid');
   await user.click(screen.getByRole('button', { name: '일시정지 1' })); expect(ids()).toEqual(['paused', 'blocked', 'ready', 'pending']);
   await user.click(screen.getByRole('button', { name: '실행 중 2' })); expect(ids()).toEqual(['blocked', 'ready', 'pending']);
-  await user.click(screen.getByRole('radio', { name: 'Goal별' })); expect(screen.getByText('Goal view')).toBeTruthy();
-  await user.click(screen.getByRole('radio', { name: '상태별' })); expect(ids()).toEqual(['blocked', 'ready', 'pending']);
+  await user.click(screen.getByRole('radio', { name: 'Goal별' })); await screen.findByRole('grid', { name: 'Goal별' });
+  await user.click(screen.getByRole('radio', { name: '상태별' })); await screen.findByRole('grid', { name: 'Task 보드' });
+  expect(ids()).toEqual(['blocked', 'ready', 'pending']);
 });
 it('retains a menu, all DOM rows, selection and scroll across a 200-row merge', async () => {
   const started = performance.now();

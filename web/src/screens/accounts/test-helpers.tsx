@@ -8,6 +8,7 @@ import { initialSettings } from '../settings/test-helpers';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base, deferred } from '../../data/test-helpers';
 import { ReloadBoundary } from '../../header/ReloadBoundary';
+import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
 import { SettingsController } from '../settings/SettingsController';
 import { SettingsContext } from '../settings/contract';
 import section from './settings';
@@ -122,6 +123,6 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
     <ConsoleDataProvider store={store}>{navigation ? <CurrentProjectContext value="A"><RoutedApp routes={[
       { name: 'settings', paths: ['/settings', /^\/settings\//], Screen: props => <SettingsScreen {...props} sections={[section]} /> },
       { name: 'tasks', paths: ['/tasks'], Screen: () => <h1>Tasks</h1> },
-    ]} /></CurrentProjectContext> : <Host />}</ConsoleDataProvider>));
+    ]} /></CurrentProjectContext> : <TablePreferencesProvider preferences={new TablePreferences()}><Host /></TablePreferencesProvider>}</ConsoleDataProvider>));
   return { ...f, store, ...view };
 }

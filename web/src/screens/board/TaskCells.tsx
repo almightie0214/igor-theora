@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Link } from 'react-aria-components';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
-import { IconButton, SmallLabelButton, StatusIndicator } from '../../parts/controls';
+import { IconButton, SmallLabelButton } from '../../parts/controls';
 import { Menu } from '../../parts/surfaces';
 import { TaskExecutionControls } from '../detail/ExecutionControls';
 import type { Task } from '../detail/types';
@@ -37,10 +37,6 @@ export const RowActions = memo(function RowActions({ task, onOpen }: {
       onAction={key => { if (key === 'open') onOpen(task); else navigate(`/goal/${encodeURIComponent(task.goal)}?project=${encodeURIComponent(task.project)}`); }} />
   </span>;
 });
-export function TaskSummary({ task }: { task: BoardRow }) {
-  return <><StatusIndicator status={taskStatus(task)} label={statusName(taskStatus(task))} />
-    <p>{task.title}</p><p>{task.hint}</p>{task.blocked_reason && <pre>{task.blocked_reason}</pre>}</>;
-}
 export function RunningChips({ tasks, value, onChange }: {
   tasks: readonly BoardTask[]; value: string; onChange: (value: string) => void;
 }) {

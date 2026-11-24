@@ -34,9 +34,11 @@ test('sidebar navigation opens auxiliary screens and browser Back restores the p
   await page.goBack();
   await expect(page).toHaveURL(/\/tasks\?view=goals$/);
   await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
-  await navigation.getByRole('link', { name: 'Goal', exact: true }).click();
+  // The Goal destination carries the unread-answer count in its accessible name when it is non-zero.
+  const goalLink = () => navigation.getByRole('link', { name: /^Goal(?: \d+)?$/ });
+  await goalLink().click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(navigation.getByRole('link', { name: 'Goal', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(goalLink()).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/tasks\?view=goals$/);
   expect(streams).toHaveLength(1);

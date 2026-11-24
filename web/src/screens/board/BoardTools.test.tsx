@@ -19,7 +19,7 @@ async function resize(width: number) {
   await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });
 }
 it('shares compact view and grouping actions with the wide tools, preserving an open menu and handing focus back after widening', async () => {
-  const user = userEvent.setup(); fixture(undefined, { path: '/tasks', slots: { view: () => <p>Goal view</p> } });
+  const user = userEvent.setup(); fixture(undefined, { path: '/tasks' });
   const table = await screen.findByRole('grid');
   await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' })); await resize(390);
   const trigger = screen.getByRole('button', { name: '보드 보기 · 상태별' }); await user.click(trigger);
@@ -32,8 +32,8 @@ it('shares compact view and grouping actions with the wide tools, preserving an 
   expect(screen.getByRole('grid')).toBe(table);
   await resize(390); await user.click(trigger); await user.click(screen.getByRole('menuitemradio', { name: 'Goal별' }));
   expect(new URLSearchParams(location.search).get('view')).toBe('goals'); expect(localStorage.getItem('boardView')).toBe('goals');
-  expect(screen.getByText('Goal view')).toBeTruthy();
+  await screen.findByRole('grid', { name: 'Goal별' });
   await user.click(screen.getByRole('button', { name: '보드 보기 · Goal별' }));
   await user.click(screen.getByRole('menuitemradio', { name: '상태별' }));
-  expect(screen.getByRole('grid')).toBe(table);
+  expect(await screen.findByRole('grid', { name: 'Task 보드' })).toBe(table);
 });

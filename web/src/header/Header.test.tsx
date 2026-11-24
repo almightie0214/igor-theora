@@ -98,8 +98,12 @@ it('counts real header scope changes across screens but not report filters, same
   };
   expect(epoch()).toBe(0); await select('Alpha'); expect(epoch()).toBe(0);
   act(() => f.store.rows({ source: 'A', counts: { running: 2 } })); expect(epoch()).toBe(0);
-  for (const path of ['/tasks?project=A&q=x', '/task/g/t?project=A&source=B&from=tasks', '/settings', '/projects', '/usage?project=B', '/tasks?project=A']) {
+  for (const path of ['/tasks?project=A&q=x', '/task/g/t?project=A&source=B&from=tasks',
+    '/settings', '/projects', '/usage?project=B', '/tasks?project=A']) {
     await go(path, { theoraSelectedProject: 'A' }); expect(epoch()).toBe(0);
+  }
+  for (const path of ['/inbox', '/task/g/t?source=A&from=tasks', '/task/g/t?source=B&from=done', '/tasks?project=A']) {
+    await go(path); expect(epoch()).toBe(0);
   }
   await go('/?project=A'); await select('Beta'); expect(epoch()).toBe(1);
   await select('Alpha'); expect(epoch()).toBe(2); await select('전체 프로젝트'); expect(epoch()).toBe(3);

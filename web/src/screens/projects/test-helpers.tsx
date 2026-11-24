@@ -3,6 +3,7 @@ import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import type { Fetch, SourceSnapshot } from '../../data';
 import { HeaderServices } from '../../header/HeaderServices';
 import { HeaderToolSlot } from '../../header/HeaderTools';
+import { ExecutionProvider } from '../detail/ExecutionControls';
 import { ProjectsScreen } from './ProjectsScreen';
 import type { Inspect, Project } from './model';
 
@@ -34,9 +35,9 @@ export function harness(override?: (path: string, init: RequestInit) => Promise<
   const store = new ConsoleStore(new ApiClient(fetcher));
   store.setVisible(true);
   store.base({ sources: entries.map((project, i) => ({ project: project.id, current: i === 0, after: 0, snapshot: snapshot(project) })) });
-  const view = () => <ConsoleDataProvider store={store}><HeaderServices>
+  const view = () => <ConsoleDataProvider store={store}><ExecutionProvider><HeaderServices>
     <HeaderToolSlot name="create" /><ProjectsScreen />
-  </HeaderServices></ConsoleDataProvider>;
+  </HeaderServices></ExecutionProvider></ConsoleDataProvider>;
   const show = async () => {
     window.history.replaceState(null, '', '/projects');
     render(view());

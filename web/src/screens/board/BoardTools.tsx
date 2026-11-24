@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Menu, MenuItem, MenuSection, MenuTrigger, Text } from 'react-aria-components';
 import { t } from '../../app/language';
-import type { BoardView } from '../../app/address';
+import type { Address, BoardView } from '../../app/address';
 import { useNavigate } from '../../app/navigation';
 import { HeaderTools } from '../../header/HeaderTools';
 import { Icon, IconButton, IconToggle, Segments, SmallLabelButton } from '../../parts/controls';
@@ -10,21 +10,22 @@ import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
 import { focusVisible } from '../../shell/ScreenRegion';
 import { useMedia, writePreference } from '../../shell/environment';
 import { boardHref } from './addresses';
-import type { BoardContext, BoardSlots } from './BoardScreen';
 
-export function BoardTools({ context, slots, grouped, setGrouped, priorityShown, onTogglePriority }: {
-  context: BoardContext; slots: BoardSlots; grouped: boolean; setGrouped: (value: boolean) => void;
+/** Board-family view tools. The status, Goal and graph views of /tasks share one owner
+ * so an open phone menu, the priority toggle and its panel follow the same rules. */
+export function BoardTools({ address, grouped = false, setGrouped, priorityShown, onTogglePriority }: {
+  address: Address; grouped?: boolean; setGrouped?: (value: boolean) => void;
   priorityShown: boolean; onTogglePriority: (fromMenu?: boolean) => void;
 }) {
-  const navigate = useNavigate(), { address } = context;
+  const navigate = useNavigate();
   const phone = useMedia('(width < 760px)'), [open, setOpen] = useState(false);
-  const view = address.boardView ?? 'status', canGroup = !address.project && view !== 'graph';
+  const view = address.boardView ?? 'status', canGroup = Boolean(setGrouped) && !address.project && view !== 'graph';
   const views = [{ id: 'status', label: t('상태별'), icon: 'list' }, { id: 'goals', label: t('Goal별'), icon: 'layers' },
     { id: 'graph', label: t('그래프'), icon: 'graph' }] as const;
   const changeView = (next: string) => {
     writePreference('boardView', next); navigate(boardHref(address, next as BoardView));
   };
-  const changeGroup = (value: boolean) => { setGrouped(value); writePreference('boardProjectGroups', value ? 'on' : 'off'); };
+  const changeGroup = (value: boolean) => { setGrouped?.(value); writePreference('boardProjectGroups', value ? 'on' : 'off'); };
   const onMenuAction = (key: string) => {
     if (key === 'group') changeGroup(!grouped);
     else if (key === 'priority') { setOpen(false); onTogglePriority(true); }
@@ -36,12 +37,11 @@ export function BoardTools({ context, slots, grouped, setGrouped, priorityShown,
   // Keep an open menu's trigger across width changes; hand off only after closing.
   return <HeaderTools><LayoutFocus mode={`${phone}:${open}`} resolve={(_saved, root) =>
     layoutTarget(root, 'board-tools')?.querySelector<HTMLElement>('input:checked') ?? layoutTarget(root, 'board-tools')}>
-    <div hidden={phone || open} className="board-wide-tools" data-layout-focus="board-tools">
+    <div hidden={phone || open} className="header-wide-tools" data-layout-focus="board-tools">
       <Segments label={t('보드 보기')} value={view} onChange={changeView} items={views} />
       <SmallLabelButton icon="rank" aria-pressed={priorityShown}
         data-priority-panel="" data-priority-scope={address.project} onPress={() => onTogglePriority()}>{t('우선순위')}</SmallLabelButton>
       {canGroup && <IconToggle icon="folder" label={t('프로젝트로 묶기')} isSelected={grouped} onChange={changeGroup} />}
-      {slots.tools?.(context)}
     </div>
     <MenuTrigger isOpen={open} onOpenChange={setOpen}>
       <IconButton icon={views.find(item => item.id === view)!.icon} hidden={!phone && !open}

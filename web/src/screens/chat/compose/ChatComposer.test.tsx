@@ -8,13 +8,6 @@ import { emptyDraft } from './storage';
 const input = () => screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
 const send = () => screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' });
 const settings = () => Response.json({ roles: {}, models: {} });
-it('uses the default only for undefined seats, respecting null and injected content', async () => {
-  const f = composeFixture(), mounted = f.mount({ compose: null });
-  expect(screen.queryByRole('textbox')).toBeNull(); expect(f.calls).toHaveLength(0);
-  mounted.update({ compose: <p>Injected</p> }); expect(screen.getByText('Injected')).toBeTruthy();
-  mounted.update({ compose: undefined }); await waitFor(() => expect(input().disabled).toBe(false));
-  expect(f.writes()).toHaveLength(0);
-});
 it.each([200, 503])('guards IME and Ctrl+Enter, keeps Enter as newline and retains newer text/selection through SSE then HTTP %s', async status => {
   const held = deferred<Response>();
   const f = composeFixture(async (_path, init) => init.method === 'POST' ? held.promise : settings());

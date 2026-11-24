@@ -1,5 +1,24 @@
 import { expect, test } from './test';
 
+test('usage folds its grouping controls into one menu on a phone without losing the screen title', async ({ page }) => {
+  for (const width of [375, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/usage-view');
+    const heading = page.getByRole('banner').getByRole('heading', { name: '사용량', exact: true });
+    await expect(heading).toBeVisible();
+    expect((await heading.boundingBox())!.width).toBeGreaterThan(0);
+    // Both grouping lists live behind one trigger here instead of sharing the phone header row.
+    await expect(page.getByRole('button', { name: '집계 기준', exact: true })).toBeHidden();
+    const trigger = page.getByRole('button', { name: /^집계 기준 · / });
+    await trigger.click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByText('집계 기준', { exact: true })).toBeVisible();
+    await expect(menu.getByText('집계 단위', { exact: true })).toBeVisible();
+    await menu.getByRole('menuitemradio', { name: '모델' }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('by')).toBe('model');
+  }
+});
+
 test('usage opens fixture analysis and explicitly moves to a chart bucket then restores the period', async ({ page }) => {
   await page.goto('/usage-view');
   const chart = page.locator('[data-usage-chart="tokens"]');

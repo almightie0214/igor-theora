@@ -12,9 +12,9 @@ import type { Composer } from './useComposer';
 
 const ComposerContext = createContext<Composer | null>(null);
 export const useOptionalComposer = () => useContext(ComposerContext);
-export function ComposerSession({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+export function ComposerSession({ children }: { children: ReactNode }) {
   const session = useChatSession();
-  return enabled && session.target?.project && session.target.kind !== 'notice'
+  return session.target?.project && session.target.kind !== 'notice'
     ? <ConnectedSession>{children}</ConnectedSession> : children;
 }
 function ConnectedSession({ children }: { children: ReactNode }) {

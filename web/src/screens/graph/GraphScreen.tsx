@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { Link } from 'react-aria-components';
 import type { ScreenProps } from '../../app/route';
 import { taskHref } from '../../app/address';
@@ -7,13 +8,17 @@ import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import type { ConsoleState } from '../../data';
 import { useHeaderProjects } from '../../header/HeaderServices';
-import { HeaderTools } from '../../header/HeaderTools';
-import { Button, Segments } from '../../parts/controls';
+import { Button } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
+import { PanelLayout } from '../../shell/PanelLayout';
+import { focusReady } from '../../shell/ScreenRegion';
+import { BoardTools } from '../board/BoardTools';
+import { usePriorities } from '../board/drag/Priorities';
+import { priorityPanelDetail } from '../board/drag/PriorityPanel';
+import { usePriorityPanelFocus } from '../board/drag/menu-handoff';
 import { useBoardSearch } from '../board/search';
 import { searchMessage } from '../board/model';
 import type { Project } from '../board/model';
-import { ExecutionProvider } from '../detail/ExecutionControls';
 import { createGraphProjection } from './model';
 import type { GraphTask } from './model';
 import { GraphGoal } from './GraphGoal';
@@ -22,17 +27,6 @@ import type { Calculator } from './layout';
 import { LastChecked } from './LastChecked';
 import './graph.css';
 
-function ViewTools({ address }: ScreenProps) {
-  const navigate = useNavigate();
-  return <HeaderTools><Segments label={t('보드 보기')} value="graph" items={[
-    { id: 'status', label: t('상태별'), icon: 'list' }, { id: 'goals', label: t('Goal별'), icon: 'layers' },
-    { id: 'graph', label: t('그래프'), icon: 'graph' },
-  ]} onChange={value => {
-    try { localStorage.setItem('boardView', value); } catch { /* storage may be unavailable */ }
-    const url = new URL(address.url); url.searchParams.set('view', value); url.searchParams.delete('page');
-    navigate(url.pathname + url.search);
-  }} /></HeaderTools>;
-}
 function useGraphData(address: ScreenProps['address']) {
   const registry = useHeaderProjects();
   const metadata = useDataSelector(state => Object.entries(state.sources).map(([id, source]) => ({
@@ -77,9 +71,11 @@ function GraphFeedback({ data, address }: { data: ReturnType<typeof useGraphData
     </div>}
   </>;
 }
-function GraphContent({ address, calculator }: ScreenProps & { calculator?: Calculator }) {
+function GraphContent({ address, data, calculator, contentRef }: ScreenProps & {
+  data: ReturnType<typeof useGraphData>; calculator?: Calculator; contentRef: RefObject<HTMLElement | null>;
+}) {
   const navigate = useNavigate();
-  const data = useGraphData(address), { groups } = data;
+  const { groups } = data;
   const [pick, setPick] = useState<Pick | null>(null);
   if (pick && !groups.some(group => group.key === pick.goal && !!group.nodes[pick.task])) setPick(null);
   const onPick = useCallback((next: Pick) => setPick(previous => previous?.goal === next.goal && previous.task === next.task ? null : next), []);
@@ -89,7 +85,7 @@ function GraphContent({ address, calculator }: ScreenProps & { calculator?: Calc
     setPick(next);
     navigate(taskHref(`${task.goal}/${task.id}`, task.project, 'tasks', new URLSearchParams(query)));
   }, [navigate, query]);
-  return <main className="graph-screen" onKeyDown={event => {
+  return <main className="graph-screen" ref={contentRef} onKeyDown={event => {
     if (event.key === 'Escape' && !event.defaultPrevented) setPick(null);
   }}>
     <h1 className="graph-sr-only">{t('Task 보드')}</h1>
@@ -98,6 +94,24 @@ function GraphContent({ address, calculator }: ScreenProps & { calculator?: Calc
       onPick={onPick} onClear={onClear} onOpen={onOpen} calculator={calculator} />)}
   </main>;
 }
+/** The graph is the third view of /tasks, so it shares the board's view menu,
+ * priority toggle and right-side priority panel instead of a second tool set. */
 export function GraphScreen({ address, calculator }: ScreenProps & { calculator?: Calculator }) {
-  return <ExecutionProvider><ViewTools address={address} /><GraphContent address={address} calculator={calculator} /></ExecutionProvider>;
+  const data = useGraphData(address), content = useRef<HTMLElement>(null);
+  const priorities = usePriorities(data.projects, address.project), priorityShown = priorities.panelOpen;
+  const fallbackFocus = useCallback(() =>
+    [...content.current?.querySelectorAll<HTMLElement>('.graph-scroll') ?? []].find(focusReady) ?? null, []);
+  const panelFocus = usePriorityPanelFocus({ scope: address.project, priorityShown, contentRef: content, fallbackFocus });
+  const togglePriority = (fromMenu = false) => {
+    const next = !priorityShown;
+    priorities.setPanelOpen(next);
+    if (next) panelFocus.requestPriorityTitle(fromMenu);
+  };
+  const detail = priorityShown ? priorityPanelDetail(data.projects, address.project) : undefined;
+  return <>
+    <BoardTools address={address} priorityShown={priorityShown} onTogglePriority={togglePriority} />
+    <PanelLayout detail={detail} onClose={() => priorities.setPanelOpen(false)} memoryKey="board" returnFocus={panelFocus.returnFocus}>
+      <GraphContent address={address} data={data} calculator={calculator} contentRef={content} />
+    </PanelLayout>
+  </>;
 }

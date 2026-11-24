@@ -23,6 +23,7 @@
   overflow: auto;
 }
 .surface-menu { outline: none; min-width: 120px; }
+.surface-section-head { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); font-weight: 500; color: var(--text-sub); }
 .surface-item {
   display: flex; align-items: center; gap: var(--sp-2); min-height: 28px;
   box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md);

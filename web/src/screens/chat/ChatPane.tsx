@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { useDataSelector, useSource } from '../../data';
 import type { Row, SourceSnapshot } from '../../data';
@@ -9,7 +8,6 @@ import { ChatReading } from './ChatReading';
 import { ChatHeading } from './contents';
 import { ChatSessionContext, useSession } from './session';
 import { failureNews, taskNews, timeline } from './timeline';
-import type { RenderTurn } from './TurnSeat';
 import { ComposerSession, ComposerTranscript } from './compose/ComposerSession';
 import { ChatComposer } from './compose/ChatComposer';
 import { runningTurn } from './types';
@@ -20,10 +18,6 @@ import './chat.css';
 
 export type ChatPaneProps = {
   target?: Target; chat?: ChatSummary; attention: boolean; detail: ChatRead; active: boolean; goalTasks?: GoalTasks;
-  /** Undefined uses the default composer; null explicitly hides it. */
-  compose?: ReactNode;
-  /** web-chat-turns supplies transcript rendering, consuming the two per-turn seats. */
-  renderTurn?: RenderTurn;
 };
 function newsFor(source: SourceSnapshot | undefined, project: string, goal: string | undefined, tasks: readonly Row[]) {
   return [...taskNews(tasks, project, goal), ...failureNews(source?.inbox as readonly InboxItem[] ?? [], project, goal)];
@@ -56,10 +50,10 @@ function EmptyChat({ target, chat }: Pick<ChatPaneProps, 'target' | 'chat'>) {
   return null;
 }
 export function ChatPane(props: ChatPaneProps) {
-  const { target, attention, detail, goalTasks, compose, renderTurn } = props;
+  const { target, attention, detail, goalTasks } = props;
   const { shown, current, session, items, live } = usePaneModel(props);
   const owner = JSON.stringify(target);
-  return <ChatSessionContext value={session}><ComposerSession enabled={compose === undefined}>
+  return <ChatSessionContext value={session}><ComposerSession>
     <section className="workspace-pane chat-pane" aria-label={t('Goal 대화')} aria-busy={detail.phase === 'loading' || detail.phase === 'refreshing'}>
       <ChatHeading chat={current} drafts={detail.data?.drafts} project={target?.project ?? ''}
         attention={attention} active={shown} showDraftTrigger={target?.kind === 'goal'} />
@@ -67,9 +61,9 @@ export function ChatPane(props: ChatPaneProps) {
       <ChatReading owner={owner} active={shown}>
         <EmptyChat target={target} chat={current} />
         <ComposerTranscript items={items} turns={detail.data?.turns ?? []} chat={detail.data?.chat ?? current}
-          project={target?.project ?? ''} active={shown} live={live?.id} renderTurn={renderTurn} />
+          project={target?.project ?? ''} active={shown} live={live?.id} />
       </ChatReading>
-      <div className="chat-compose-seat">{compose === undefined ? <ChatComposer /> : compose}</div>
+      <div className="chat-compose-seat"><ChatComposer /></div>
     </section>
   </ComposerSession></ChatSessionContext>;
 }

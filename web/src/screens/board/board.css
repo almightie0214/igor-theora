@@ -9,12 +9,9 @@
 .board-task > a:hover,.board-goal > a:hover { text-decoration:underline; }
 .board-content .table-row:has([data-running=true]):not(:hover,[data-hovered],[data-selected]) { background:var(--running-bg); }
 .board-content .table-row:has([data-running=true]) :is([data-kind="id"],[data-kind="meta"],small) { color:var(--text-sub); }
-.board-wide-tools { display:flex; align-items:center; gap:var(--sp-1); }
-.board-wide-tools[hidden] { display:none; }
 .board-chips { overflow:auto; }
 .board-chips:empty { display:none; }
 .board-sr { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
-.board-content pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; }
 @media (width < 900px) { .board-content { padding:var(--sp-3); } }
 @media (hover:none),(pointer:coarse) { .board-content { padding:var(--sp-3) var(--sp-4) 28px; } }
 @media (width < 900px) and (hover:none),(width < 900px) and (pointer:coarse) { .board-content { padding:var(--sp-3); } }

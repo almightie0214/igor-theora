@@ -10,7 +10,7 @@ import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { PanelLayout } from '../../shell/PanelLayout';
 import { progress } from '../../shell/names';
-import { BulkExecutionControls, ExecutionProvider, useExecution } from '../detail/ExecutionControls';
+import { BulkExecutionControls, useExecution } from '../detail/ExecutionControls';
 import type { ExecutionControl, Task } from '../detail/types';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectPanel, ReadText } from './ProjectPanel';
@@ -66,9 +66,6 @@ function columns(open: (project: ProjectView) => void, edit: (edit: Edit) => voi
 const counts = (project: ProjectView) => project.error ? undefined : project.snapshot?.counts as Record<string, number> | undefined;
 const pending = (project: ProjectView) => { const n = counts(project); return n ? n.pending + n.ready : undefined; };
 export function ProjectsScreen() {
-  return <ExecutionProvider><ProjectsBody /></ExecutionProvider>;
-}
-function ProjectsBody() {
   const registry = useHeaderProjects(), registryKey = JSON.stringify(registry.projects);
   const select = useMemo(() => {
     const entries = JSON.parse(registryKey) as Project[];

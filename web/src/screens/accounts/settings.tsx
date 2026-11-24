@@ -1,12 +1,10 @@
-import { useState } from 'react';
 import { t } from '../../app/language';
-import { useAddress } from '../../app/navigation';
 import { useDataSelector } from '../../data';
 import { SmallLabelButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn, TableGroup, TableItem, TableRow } from '../../parts/table';
-import { TablePreferences, TablePreferencesProvider, useTablePreferences } from '../../parts/table/preferences';
+import { useTablePreferences } from '../../parts/table/preferences';
 import '../usage/charts/usage-charts.css';
 import { useHistoryClock } from '../history/query';
 import type { SettingsSection } from '../settings/contract';
@@ -31,13 +29,6 @@ const providerKeys = (views: readonly AccountView[], provider: string) =>
   views.filter(view => view.provider === provider).map(view => view.key);
 
 export function AccountsSection() {
-  const project = useAddress().project;
-  const [scope, setScope] = useState(() => ({ project, preferences: new TablePreferences() }));
-  if (scope.project !== project) setScope({ project, preferences: new TablePreferences() });
-  return <TablePreferencesProvider preferences={scope.preferences}><AccountsContent /></TablePreferencesProvider>;
-}
-
-function AccountsContent() {
   const providers = useDataSelector(state => (state.sources[state.currentProject]?.providers ?? []) as readonly ProviderInfo[]);
   const visible = useDataSelector(state => state.visible);
   const cli = useCliAccounts(providers.find(provider => provider.id === 'agy' && provider.accounts));

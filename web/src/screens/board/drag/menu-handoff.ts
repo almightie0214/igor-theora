@@ -190,14 +190,12 @@ export function focusGoalToggleFallback(button: HTMLElement) {
 }
 
 type PanelFocusArgs = {
-  scope: string; selected: string; priorityShown: boolean;
-  contentRef: RefObject<HTMLDivElement | null>;
-  returnTaskFocus: () => HTMLElement | null;
+  scope: string; priorityShown: boolean;
+  contentRef: RefObject<HTMLElement | null>;
+  fallbackFocus?: () => HTMLElement | null;
 };
 
-export function usePriorityPanelFocus({ scope, selected, priorityShown, contentRef, returnTaskFocus }: PanelFocusArgs) {
-  const previous = useRef({ selected, priorityShown });
-  const lastPanel = useRef<'task' | 'priority' | null>(null);
+export function usePriorityPanelFocus({ scope, priorityShown, contentRef, fallbackFocus }: PanelFocusArgs) {
   const request = useRef<{ fromMenu: boolean; trigger: HTMLElement | null } | null>(null);
   const cancel = useRef<(() => void) | null>(null);
   const requestPriorityTitle = (fromMenu = false) => {
@@ -205,23 +203,15 @@ export function usePriorityPanelFocus({ scope, selected, priorityShown, contentR
   };
   useLayoutEffect(() => () => { cancel.current?.(); cancel.current = null; }, []);
   useLayoutEffect(() => {
-    const prev = previous.current;
-    previous.current = { selected, priorityShown };
-    if (selected) lastPanel.current = 'task';
-    else if (priorityShown) lastPanel.current = 'priority';
-    if (!priorityShown || selected) { cancel.current?.(); cancel.current = null; return; }
+    if (!priorityShown) { cancel.current?.(); cancel.current = null; return; }
+    if (!request.current) return;
+    const wanted = request.current; request.current = null;
+    cancel.current?.();
     const title = () => panelTitleOf(contentRef.current);
-    if (request.current) {
-      const wanted = request.current; request.current = null;
-      cancel.current?.();
-      cancel.current = wanted.fromMenu ? afterToolMenu(title, wanted.trigger,
-        () => contentRef.current?.closest('.shell-panels')?.querySelector<HTMLElement>('.shell-panel-detail') ?? null) : null;
-      if (!wanted.fromMenu) focusVisible(title());
-    } else if (prev.selected) {
-      if (contentRef.current?.closest('[inert]') || !focusVisible(returnTaskFocus())) focusVisible(title());
-    }
-  }, [selected, priorityShown, contentRef, returnTaskFocus]);
-  const returnFocus = () => lastPanel.current === 'priority'
-    ? visiblePriorityTrigger(scope) ?? returnTaskFocus() : returnTaskFocus();
+    cancel.current = wanted.fromMenu ? afterToolMenu(title, wanted.trigger,
+      () => contentRef.current?.closest('.shell-panels')?.querySelector<HTMLElement>('.shell-panel-detail') ?? null) : null;
+    if (!wanted.fromMenu) focusVisible(title());
+  }, [priorityShown, contentRef]);
+  const returnFocus = () => visiblePriorityTrigger(scope) ?? fallbackFocus?.() ?? null;
   return { returnFocus, requestPriorityTitle };
 }

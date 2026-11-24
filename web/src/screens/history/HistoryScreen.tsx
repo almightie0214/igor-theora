@@ -1,20 +1,48 @@
 import { useState } from 'react';
+import { Menu, MenuItem, MenuTrigger, Text } from 'react-aria-components';
 import type { ScreenProps } from '../../app/route';
 import { useNavigate } from '../../app/navigation';
 import { taskHref } from '../../app/address';
 import { t } from '../../app/language';
+import { useProjectSelectionRevision } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
-import { Button, Icon, Segments } from '../../parts/controls';
-import { Callout } from '../../parts/surfaces';
-import { TimeTag } from '../../parts/controls';
+import { Button, Icon, IconButton, Segments, TimeTag } from '../../parts/controls';
+import { Callout, SurfacePopover } from '../../parts/surfaces';
+import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
+import { focusVisible } from '../../shell/ScreenRegion';
+import { useMedia } from '../../shell/environment';
 import { relative } from '../detail/labels';
 import { HistoryTable } from './HistoryTable';
 import { FinishedGoals } from './FinishedGoals';
 import { partialMessage, useHistoryClock, useHistoryPage } from './query';
-import { useScopeEpoch } from './scope';
 import { defaultOrder, nextOrder } from './types';
 import type { DonePage, Order } from './types';
 import './history.css';
+
+function HistoryViewTools({ view, onChange }: { view: string; onChange: (view: string) => void }) {
+  const phone = useMedia('(width < 760px)'), [open, setOpen] = useState(false);
+  const views = [{ id: 'goals', label: t('Goal별'), icon: 'layers' }, { id: 'tasks', label: t('Task별'), icon: 'list' }] as const;
+  const active = views.find(item => item.id === view) ?? views[0];
+  return <HeaderTools><LayoutFocus mode={`${phone}:${open}`} resolve={(_saved, root) =>
+    layoutTarget(root, 'history-view')?.querySelector<HTMLElement>('input:checked') ?? layoutTarget(root, 'history-view')}>
+    <div hidden={phone || open} className="header-wide-tools" data-layout-focus="history-view">
+      <Segments label={t('작업 이력 보기')} value={view} onChange={onChange} items={views} />
+    </div>
+    <MenuTrigger isOpen={open} onOpenChange={setOpen}>
+      <IconButton icon={active.icon} hidden={!phone && !open}
+        onFocus={event => {
+          if (!phone && !open) focusVisible(event.currentTarget.parentElement?.querySelector<HTMLInputElement>('input:checked'));
+        }}
+        label={`${t('작업 이력 보기')} · ${active.label}`} data-layout-focus="history-view" />
+      <SurfacePopover><Menu aria-label={t('작업 이력 보기')} aria-labelledby="" className="surface-menu"
+        selectionMode="single" selectedKeys={[view]} onAction={key => onChange(String(key))}>
+        {views.map(item => <MenuItem key={item.id} id={item.id} textValue={item.label} className="surface-item">
+          {({ isSelected }) => <><span className="surface-check">{isSelected && <Icon name="check" />}</span><Text slot="label">{item.label}</Text></>}
+        </MenuItem>)}
+      </Menu></SurfacePopover>
+    </MenuTrigger>
+  </LayoutFocus></HeaderTools>;
+}
 
 function Pager({ data, onPage }: { data: DonePage; onPage: (page: number) => void }) {
   const count = data.view === 'goals' ? data.groups.length : data.rows.length;
@@ -35,7 +63,7 @@ function Feedback({ page, partial, now }: { page: ReturnType<typeof useHistoryPa
   </>;
 }
 export function HistoryScreen({ address }: ScreenProps) {
-  const navigate = useNavigate(), scope = useScopeEpoch();
+  const navigate = useNavigate(), scope = useProjectSelectionRevision();
   const [epoch, setEpoch] = useState(scope);
   const [order, setOrder] = useState<Order>();
   const [selected, setSelected] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -63,9 +91,8 @@ export function HistoryScreen({ address }: ScreenProps) {
   </div>;
   return <main className="history-screen">
     <h1 className="history-sr-only">{t('작업 이력')}</h1>
-    <HeaderTools><Segments label={t('작업 이력 보기')} value={address.doneView}
-      onChange={view => changeQuery(params => { params.set('view', view); params.delete('page'); })}
-      items={[{ id: 'goals', label: t('Goal별'), icon: 'layers' }, { id: 'tasks', label: t('Task별'), icon: 'list' }]} /></HeaderTools>
+    <HistoryViewTools view={address.doneView}
+      onChange={view => changeQuery(params => { params.set('view', view); params.delete('page'); })} />
     <Feedback page={page} partial={partial} now={now} />
     {data && <>
       <HistoryTable data={data} grouped={data.view === 'goals'} sort={{ column: effective.sort, direction: effective.dir === 'asc' ? 'ascending' : 'descending' }}

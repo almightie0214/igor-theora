@@ -1,5 +1,22 @@
 import { expect, test } from './test';
 
+test('history folds its view segments into one menu on a phone without losing the screen title', async ({ page }) => {
+  for (const width of [375, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/done');
+    const heading = page.getByRole('banner').getByRole('heading', { name: '작업 이력', exact: true });
+    await expect(heading).toBeVisible();
+    expect((await heading.boundingBox())!.width).toBeGreaterThan(0);
+    // One trigger replaces the segment row that would otherwise overflow the phone header.
+    await expect(page.getByRole('radiogroup', { name: '작업 이력 보기' })).toBeHidden();
+    const trigger = page.getByRole('button', { name: '작업 이력 보기 · Goal별', exact: true });
+    await trigger.click();
+    await page.getByRole('menuitemradio', { name: 'Task별', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('view')).toBe('tasks');
+    await expect(page.getByRole('button', { name: '작업 이력 보기 · Task별', exact: true })).toBeFocused();
+  }
+});
+
 test('opens completed history, expands a Goal and reads completion and merge metadata in both views', async ({ page }) => {
   await page.goto('/done');
   await expect(page.getByRole('main').getByRole('heading', { name: '작업 이력', exact: true })).toBeVisible();

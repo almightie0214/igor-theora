@@ -1,8 +1,12 @@
 import { useState } from 'react';
-import { Dialog, DialogTrigger } from 'react-aria-components';
+import { Dialog, DialogTrigger, Header, Menu, MenuItem, MenuSection, MenuTrigger, Text } from 'react-aria-components';
+import type { Key } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Checkbox, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Checkbox, Icon, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { SelectionList, SurfacePopover } from '../../parts/surfaces';
+import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
+import { focusVisible } from '../../shell/ScreenRegion';
+import { useMedia } from '../../shell/environment';
 import type { UsageAnalysisData, UsageProviderInfo } from './charts';
 import { usageChoice, usageDimensions } from './charts/format';
 import { presetRange, setValues, validRange } from './query';
@@ -36,14 +40,50 @@ export function PeriodForm({ query, move }: { query: URLSearchParams; move: Move
     {error && <p role="alert">{error}</p>}
   </form>;
 }
+function GroupingSection({ title, prefix, selected, items }: {
+  title: string; prefix: string; selected: string; items: readonly { id: string; label: string }[];
+}) {
+  return <MenuSection selectionMode="single" selectedKeys={[`${prefix}:${selected}`]}>
+    <Header className="surface-section-head">{title}</Header>
+    {items.map(item => <MenuItem key={item.id} id={`${prefix}:${item.id}`} textValue={item.label} className="surface-item">
+      {({ isSelected }) => <><span className="surface-check">{isSelected && <Icon name="check" />}</span><Text slot="label">{item.label}</Text></>}
+    </MenuItem>)}
+  </MenuSection>;
+}
+/** One owner for both widths: the same choice moves the query, an open menu keeps its
+ * focus across the phone/wide boundary, and the phone folds both lists into one trigger. */
 export function GroupingControls({ query, move }: { query: URLSearchParams; move: MoveQuery }) {
+  const phone = useMedia('(width < 760px)'), [open, setOpen] = useState(false);
   const fields = usageDimensions();
-  return <><SelectionList label={t('집계 기준')} selectedKey={query.get('by')}
-    items={['provider', 'account', 'model', 'stage', 'goal', 'task'].map(id => ({ id, label: fields[id] }))}
-    onSelectionChange={key => { if (key) move(setValues(query, 'by', [String(key)])); }} />
-    <SelectionList label={t('집계 단위')} selectedKey={query.get('bucket')}
-      items={[['hour', t('시간별')], ['day', t('일별')], ['week', t('주별')]].map(([id, label]) => ({ id, label }))}
-      onSelectionChange={key => { if (key) move(setValues(query, 'bucket', [String(key)])); }} /></>;
+  const byItems = ['provider', 'account', 'model', 'stage', 'goal', 'task'].map(id => ({ id, label: fields[id] }));
+  const bucketItems = [['hour', t('시간별')], ['day', t('일별')], ['week', t('주별')]].map(([id, label]) => ({ id, label }));
+  const by = query.get('by') ?? 'provider', bucket = query.get('bucket') ?? 'day';
+  const byLabel = fields[by] ?? by, bucketLabel = bucketItems.find(item => item.id === bucket)?.label ?? bucket;
+  const onAction = (key: Key) => {
+    const raw = String(key);
+    if (raw.startsWith('by:')) move(setValues(query, 'by', [raw.slice(3)]));
+    else if (raw.startsWith('bucket:')) move(setValues(query, 'bucket', [raw.slice(7)]));
+  };
+  return <LayoutFocus mode={`${phone}:${open}`} resolve={(_saved, root) =>
+    layoutTarget(root, 'usage-grouping')?.querySelector<HTMLElement>('button') ?? layoutTarget(root, 'usage-grouping')}>
+    <div hidden={phone || open} className="header-wide-tools" data-layout-focus="usage-grouping">
+      <SelectionList label={t('집계 기준')} selectedKey={by} items={byItems}
+        onSelectionChange={key => { if (key) move(setValues(query, 'by', [String(key)])); }} />
+      <SelectionList label={t('집계 단위')} selectedKey={bucket} items={bucketItems}
+        onSelectionChange={key => { if (key) move(setValues(query, 'bucket', [String(key)])); }} />
+    </div>
+    <MenuTrigger isOpen={open} onOpenChange={setOpen}>
+      <IconButton icon="layers" hidden={!phone && !open}
+        onFocus={event => {
+          if (!phone && !open) focusVisible(event.currentTarget.parentElement?.querySelector<HTMLElement>('.header-wide-tools button'));
+        }}
+        label={`${t('집계 기준')} · ${byLabel} · ${bucketLabel}`} data-layout-focus="usage-grouping" />
+      <SurfacePopover><Menu aria-label={`${t('집계 기준')} · ${t('집계 단위')}`} aria-labelledby="" className="surface-menu" onAction={onAction}>
+        <GroupingSection title={t('집계 기준')} prefix="by" selected={by} items={byItems} />
+        <GroupingSection title={t('집계 단위')} prefix="bucket" selected={bucket} items={bucketItems} />
+      </Menu></SurfacePopover>
+    </MenuTrigger>
+  </LayoutFocus>;
 }
 function Facet({ field, query, data, providers, fresh, move }: {
   field: string; query: URLSearchParams; data?: UsageAnalysisData; providers: readonly UsageProviderInfo[]; fresh: boolean; move: MoveQuery;

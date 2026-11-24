@@ -4,11 +4,11 @@
 
 - `route.tsx`는 `/tasks`, `view`가 있는 `/`를 연결한다. `/task/<goal>/<task>`는 `from`과 무관하게 workspace route 하나가 소유하며 `from`은 닫을 때의 복귀 맥락이다. query 없는 `/`는 작업 공간이다. 이미 통합된 graph route의 목록 주소는 빼서 중복 등록하지 않는다. 오래된 `goal` query는 목록을 제한하지 않고 생성하는 주소에서 지운다.
 - 선행 `boardData`·`useBoardSearch`가 자료 투영·서버 match·읽기 취소/재개를 소유한다. 빈 검색은 본문 GET을 하지 않는다. 검색 중 상태는 최초 읽기·최초 실패·부분 결과·확정 0개·갱신 실패의 마지막 성공을 구분한다.
-- `BoardScreen`은 route/project 목록 맥락, 임시 Goal 필터·running 칩·표 선호·상세 탐색을 소유한다. `StatusBoard`의 **한 DataTable**이 묶음/비묶음/전체 0행에도 남아 전역 표 머리와 Goal 필터 수명이 프로젝트 행 존재에 종속되지 않는다. 프로젝트 띠와 상태 그룹을 평탄하게 조합하고 공용 표가 정렬·접힘·키 탐색을 맡는다. 프로젝트 접힘만 `boardProjectFolds`에 저장하며 상태 접힘은 화면 메모리에 남긴다. 보기/상세/화면 왕복은 필터·정렬을 보존한다.
+- `BoardScreen`은 route/project 목록 맥락, 임시 Goal 필터·running 칩을 소유한다. 열 폭·정렬 기억은 `HeaderServices`의 페이지 수명 표 기억 하나가 맡고, 프로젝트 선택 변경에 그 정렬만 초기화한다. `StatusBoard`의 **한 DataTable**이 묶음/비묶음/전체 0행에도 남아 전역 표 머리와 Goal 필터 수명이 프로젝트 행 존재에 종속되지 않는다. 프로젝트 띠와 상태 그룹을 평탄하게 조합하고 공용 표가 정렬·접힘·키 탐색을 맡는다. 프로젝트 접힘만 `boardProjectFolds`에 저장하며 상태 접힘은 화면 메모리에 남긴다. 보기/화면 왕복은 필터·정렬을 보존한다(Goal별 정렬은 `HeaderServices`의 페이지 수명 표 기억이 맡는다).
 - 보드 목록 신원은 route/project이며 실제 Task 상세는 workspace 내부의 출처/Goal/Task 신원으로 보존한다. 목록의 프로젝트·검색 포함 여부로 상세 존재를 판정하지 않는다. `allTasks`는 모든 SSE 출처에 현재 검색의 보충 행을 출처 포함 키로 합친 자료이고 `tasks`는 목록 범위의 검색 후 미완료 행이다. 다른 출처에 같은 Goal/Task id가 있어도 섞지 않는다.
-- `BoardSlots.view(context)`는 후행 **web-board-goal**의 Goal별 본문 자리다. context는 `address`, 목록 `tasks`, 범위 독립 `allTasks`, `projects`, 명시 열기 `onOpen(task)`를 준다. 완전한 Goal 머리·finished·우선순위는 후행이 data context에서 읽는다. `tools(context)`는 넓은 보기의 후행 도구 자리이며 좁은 보기의 추가 도구 반입은 그 후행이 같은 메뉴 소유점에서 완성해야 한다. 이미 착륙한 그래프의 별도 route/자료/배치는 복제하지 않는다.
-- **web-board-drag**는 `StatusBoardProps`의 tasks, filter/onFilter, chip/onChip, selected, onOpen/onToggle를 소비하고 기존 `TableGroup.actions`에 그룹 동작을 연결할 수 있다. 실행 요청은 기존 `detail/ExecutionControls`의 `GroupExecutionControls`·`ExecutionController`를 재사용한다. 묶음 선택·끌기·그룹 일괄 실행·우선순위 저장은 이번 구현에 없다.
-- 실제 상세는 `WorkspaceScreen`의 진행 자리에 선행 `WorkspaceDetail`을 연결한다. Task 번호·로그 전체와 상세 안의 관련 Task/Goal 이동은 `taskDetailHref`의 최종 query 경계를 공유한다. 보드의 미사용 `BoardSlots.detail`/기본 요약 슬롯 정리는 이 Task 범위가 아니므로 남긴다. 상세 중에는 보드가 보존된 비활성 화면이며 닫기/뒤로 또는 history로 돌아온다.
+- `BoardContext`는 `address`, 목록 `tasks`, 범위 독립 `allTasks`, `projects`, 명시 열기 `onOpen(task)`만 준다. Goal별 본문·우선순위 패널·보드 보기 도구는 같은 `BoardTools` 소유점을 공유하며 `/tasks?view=graph`도 그 도구를 그대로 쓴다. 이미 착륙한 그래프의 별도 route/자료/배치는 복제하지 않는다.
+- **web-board-drag**는 `StatusBoardProps`의 tasks, filter/onFilter, chip/onChip, onOpen을 소비하고 기존 `TableGroup.actions`에 그룹 동작을 연결할 수 있다. 실행 요청은 기존 `detail/ExecutionControls`의 `GroupExecutionControls`·`ExecutionController`를 재사용한다.
+- Task 상세는 `WorkspaceScreen`의 진행 자리가 소유한다. Task 번호·로그 전체와 상세 안의 관련 Task/Goal 이동은 `taskDetailHref`의 최종 query 경계를 공유한다. 보드는 행·행 동작·Task 제목에서 그 상세 주소로 이동하기만 하고 상세 본문을 스스로 만들지 않는다: `BoardSlots`와 보드 내부 기본 상세 요약(`selected`·`resolveDetail`)은 `GoalBoard`·`WorkspaceDetail` 통합 뒤 제거했다.
 
 ## 공통 연결과 수정 원인
 
@@ -24,10 +24,10 @@
 | 등록 이름 정본을 snapshot/행으로 역전함. 기준: registry 이름을 snapshot/행 이름으로 덮는가 | BoardScreen은 HeaderServices 이름을 그대로 쓰고 prefix만 snapshot에서 보충한다. model은 item.name을 행 이름으로 쓴다. 실행의 targetFromState도 caller project_name만 보존하고 최신 상태·generation·missing·확인 직전 재검증은 유지한다. 이름 미제공 때 행/id fallback도 유지한다. |
 | 최초 base 대기·조회 불가를 전체 빈 배열과 동일시함. 기준: 미관측/일부 실패를 확정 0개로 바꾸는가 | HeaderServices의 ProjectSources가 등록 목록·pending·complete·error를 한 상태로 소유한다. 최초/갱신 대기는 complete=false, 완전 성공만 true이고 실패·partial은 false다. 기존 목록·오류를 보존하고 완전 성공에 오류를 지운다. readiness 무효화는 입력 key 변경 렌더에서 처리하고 effect는 GET·취소만 맡는다. BoardScreen은 출처별 base/tasks 관측과 이를 결합한다. tasks:null은 관측된 빈 값, 미제공은 미관측이다. 표와 필터 수명은 끊지 않는다. |
 | 명시 출처를 등록 목록에 포함된 것으로 가정함. 기준: 명시 출처의 관측·행 투영이 registry 포함 여부에 종속되는가 | BoardScreen의 projects 투영에서 명시 address.project가 없을 때만 보충해 observation·matches·검색이 같은 출처 목록을 쓴다. 등록 이름·오류가 있으면 정본으로 유지하며 시작 출처 A와 다른 명시 B의 []/null/실제 행을 지연·실패 등록 조회 중에도 구별한다. 상세 allTasks의 독립 출처 보충은 유지한다. |
-| 선택 통지를 activation으로 오인함. 기준: 화살표 선택·마우스 선택·Enter/touch action을 중복 탐색하는가 | StatusBoard 입력 경계에서 마우스 선택만 toggle에 연결하고 Aria row action은 키보드/터치/virtual activation을 맡긴다. 행 본문 double-click의 추가 action만 막고 내부 제어·링크·열 손잡이는 유지한다. |
+| 선택 통지를 activation으로 오인함. 기준: 화살표 선택·마우스 선택·Enter/touch action을 중복 탐색하는가 | StatusBoard 입력 경계에서 마우스 선택만 `onOpen`에 연결하고 Aria row action은 키보드/터치/virtual activation을 맡긴다. 행 본문 double-click의 추가 action만 막고 내부 제어·링크·열 손잡이는 유지한다. |
 | 자손 collection의 commit이 부모 lifecycle 뒤에 끝남. 기준: 사라진 조작의 focus가 body/grid에 남는가 | BoardFocus가 실제 제거를 관찰해 같은/다음 그룹 또는 표 스크롤 영역으로 인계한다. 외부 입력·숨은/inert 화면에는 개입하지 않는다. GoalFilter는 전체 0행에서도 살아 있는 머리 트리거로 복귀한다. |
 
-위 기준으로 보드 전체·board.spec.ts와 승인한 공용 연결을 검색했다. 범위 밖 후속은 history/scope.ts의 별도 선택 순번과 graph/GraphScreen.tsx·projects/ProjectsScreen.tsx의 내부 ExecutionProvider다. 이번 변경만으로 모든 화면이 단일 실행 소유자를 소비한다고 주장하지 않는다. 서버 API·SSE·번역·옛 콘솔 서빙·운영 자료는 변경하지 않았다.
+위 기준으로 보드 전체·board.spec.ts와 승인한 공용 연결을 검색했다. 보드가 스스로 상세를 만들지 않으므로 보드 안의 상세 슬롯과 그 죽은 분기를 모두 지웠다. 실행 소유자는 `ShellServices`의 `ExecutionProvider` 하나이며 보드·그래프·프로젝트·작업 공간이 그 소유자를 소비한다(`web/src/screens/board/Execution.test.tsx`의 ‘shares one execution owner …’ 검사). 서버 API·SSE·번역·옛 콘솔 서빙·운영 자료는 변경하지 않았다.
 
 ## 옛 시나리오 대응
 
@@ -37,7 +37,7 @@
 | Goal 필터의 찾기·다중 선택·체크·개수·0개 보존·키보드·지우기·Escape/바깥 누름 | 선행 GoalFilter.test.tsx, Board.test.tsx, board.spec.ts의 실제 입력 ArrowDown/Enter |
 | 묶음/비묶음의 다른 프로젝트 Goal만 선택·마지막 행 SSE 완료/제거·전체 0행 입력/포커스 유지 | Board.test.tsx |
 | running 칩, 프로젝트 묶기·영속 접힘·상태 접힘 기억 | Board.test.tsx, DataTable.test.tsx의 controlled folds |
-| console_route_board/list: legacy 주소·행/Enter 상세 열기·다른 출처 상세·목록 맥락·필터/정렬·초안·포커스/스크롤·가린 목록 비활성 | Navigation.test.tsx, WorkspaceIntegration.test.tsx, ScreenRegion/PanelLayout.test.tsx, board.spec.ts. 가린 보드 행을 다시 눌러 닫는 옛 슬롯 조작은 표시된 닫기/뒤로로 대체한다. |
+| console_route_board/list: legacy 주소·행/Enter 상세 열기·다른 출처 상세·목록 맥락·필터/정렬·초안·포커스/스크롤·가린 목록 비활성 | Navigation.test.tsx, WorkspaceIntegration.test.tsx, ScreenRegion/PanelLayout.test.tsx, board.spec.ts |
 | console_rows: 본문 GET 없는 base/rows 갱신·출처 격리·키 신원·검색 match/오류/재개 | Board/Navigation/SearchView.test.tsx 및 선행 Search.test.tsx; 원본 병합·JSON·cursor는 data 검사 재사용 |
 | 행 실행·출처/generation·중복/비활성·접수/SSE·거부/미확인·재시작 확인·A/전체 공유 큐·이탈 중 SSE/늦은 응답 | Execution.test.tsx, 기존 detail/execution.test.tsx 및 ShellServices.test.tsx |
 | language_board_contract의 플랫폼 표시 언어 | Board.test.tsx의 선택 언어와 선행 model 검사; 서버 번역 계약은 기존 Go 검사 유지 |
@@ -57,7 +57,7 @@
 | 주소별 진행 재생성이 초안·읽기 위치를 잃게 함. 기준: 루트·Goal·연결 대화·Task 주소 변경이 같은 실제 영역을 교체하는가 | WorkspaceScreen 내부만 source/종류/ID별 Activity로 보존한다. 최초 대화 연결 해석은 기존 공유 index가 정산될 때까지 한 번만 기다려 임시 chat 영역과 Goal 영역이 같은 상세 GET을 중복 생성하지 않는다. index 실패 후에는 직접 대화를 읽고 후속 registry 갱신으로 다시 숨기지 않는다. 명시 대화의 원시 연결은 registry 투영 밖이어도 소비한다. |
 | 화면 표시와 문서 visible을 한 수명으로 오인함. 기준: 가린 진행이 입력·로그·타이머 수요를 계속 갖거나 문서 숨김이 상세 닫기가 되는가 | WorkspaceArea가 현재 영역/휴대폰 목록/wide·선택 progress 표시를 계산한다. WorkspaceDetail의 실제 표시와 document visibility를 합친 읽기 demand를 분리하고 선행 progressDemand를 소비한다. Workspace의 내부 실행 provider를 제거하여 ShellServices 공용 소유자를 가리지 않는다. |
 | 상세의 지역 query를 다음 Task에 누수함. 기준: Task 이동 최종 URL에 이전 run/decision/tab/raw가 남는가 | `taskDetailHref` 한 경계에서 지운다. TaskList 번호/로그 전체와 선행 Goal·개요·후행 슬롯의 이동이 이 경계를 소비한다. 목록 query와 명시 from의 tasks/done/decisions, 직접·workspace의 대상 Goal 복귀를 보존한다. |
-| 행 action이 focus capture보다 먼저 라우트를 떠남. 기준: 현재 source/Goal/Task의 실제 opener를 공용 복귀 소유자에 전달하는가 | 검토자 승인 BoardScreen 경계에서 StatusBoard onToggle/onRowAction, GoalBoard onOpen, RowActions onOpen을 함께 처리한다. 공통 open을 우회하는 TaskCell Link는 click capture로 같은 경계를 소비한다. 실제 사용 가능한 내부 링크/컨트롤 focus는 보존하며 수정키/새 탭 누름은 건드리지 않는다. 별도 복귀 소유자는 만들지 않는다. |
+| 행 action이 focus capture보다 먼저 라우트를 떠남. 기준: 현재 source/Goal/Task의 실제 opener를 공용 복귀 소유자에 전달하는가 | 검토자 승인 BoardScreen 경계에서 StatusBoard onOpen·onRowAction, GoalBoard onOpen, RowActions onOpen을 함께 처리한다. 공통 open을 우회하는 TaskCell Link는 click capture로 같은 경계를 소비한다. 실제 사용 가능한 내부 링크/컨트롤 focus는 보존하며 수정키/새 탭 누름은 건드리지 않는다. 별도 복귀 소유자는 만들지 않는다. |
 | portal focus와 재연결 grid parking이 저장 opener를 덮거나 복귀를 취소함. 기준: 현재 화면 DOM 소유가 없는 focus나 같은 표의 임시 grid focus를 사용자 이동으로 처리하는가 | 검토자 승인 ScreenReturn의 remember/start/moved/restoreTable 한 소유점에서 구별한다. 실제 TablePublicationContext 게시를 기다리고 헤더·다른 표·source·사용자 이동과 유효한 하위 인계는 계속 존중한다. RetainedRegion/BoardFocus는 별도 기존 수명으로 유지하고 복제하지 않는다. |
 | 보존 화면 effect 재연결을 새 패널 선택으로 오인함. 기준: 같은 id 재연결이 제목으로 강제 진입하는가 | 검토자 승인 panel-focus에서 마지막 처리 id를 보존한다. 최초 열기·실제 id 변경·닫힘 이후 재열기는 제목 진입을 유지한다. PanelLayout의 BoardScreen/ProjectsScreen 소비, LayoutFocus 배치 인계, ScreenReturn.coveredTitle 복귀는 변경하지 않는다. |
 | 통합 fixture가 상세 자료/생산 route를 갖지 않거나 happy-dom media listener 초기값을 오해함. 기준: 완료 상세가 live 목록에서만 파생되거나 신규 영역의 첫 resize가 무시되는가 | 보드 fixture는 server 완료 자료와 live 행을 전체 신원으로 합치고 기존 fetch 실패·지연 주입을 유지한다. workspace test-harness는 happy-dom 네이티브 MediaQueryList의 listener를 구독 시 현재 값으로 초기화한다. 손으로 만든 DOM 대역은 없다. |

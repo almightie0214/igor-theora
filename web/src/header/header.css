@@ -2,10 +2,14 @@
 .header-pull-root { position: relative; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .console-header { display: flex; flex: 1; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
 .header-brand { display: inline-flex; position: relative; align-items: center; gap: var(--sp-1); color: var(--text); text-decoration: none; font-weight: 600; flex: none; }
-.header-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-lg); font-weight: 600; }
+.header-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-lg); font-weight: 600; }
 .header-create, .header-tools, .header-right { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .header-create { flex: none; }
-.header-tools { overflow-x: auto; }
+.header-create[data-empty], .header-create:empty, .header-tools[data-empty], .header-tools:empty { display: none; }
+.header-tools { flex: 0 1 auto; overflow-x: auto; }
+.header-wide-tools { display: flex; align-items: center; gap: var(--sp-1); }
+.header-wide-tools[hidden] { display: none; }
+.header-tools .surface-select { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .header-counts { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-sub); white-space: nowrap; overflow-x: auto; }
 .header-counts > span { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .header-counts strong { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
@@ -39,9 +43,11 @@
 @media (width < 760px) {
   .console-header { gap: var(--sp-1); }
   .header-brand { font-size: var(--fs-sm); }
-  .header-title { flex: 1; }
+  .header-title { flex: 1 1 auto; min-width: min(3em, 100%); }
+  .header-tools { flex: 0 1 auto; }
+  .header-right { gap: 0; }
   .header-engine-work { display: none; }
-  .header-engine .control-status { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+  .header-engine .control-status { max-width: 64px; overflow: hidden; text-overflow: ellipsis; }
 }
 @media (hover: hover) and (pointer: fine) {
   .header-engine.control-button { min-width: 0; }

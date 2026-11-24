@@ -15,22 +15,32 @@ async function keyForm() {
   return { user, input };
 }
 
-it('keeps account sorting on settings tab and screen round trips, disabling order gestures', async () => {
+it('keeps account sorting on settings tab and same-project round trips, and resets it only on real project selection changes', async () => {
   const f = await mount(undefined, undefined, true), user = userEvent.setup();
-  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const go = async (path: string) => act(async () => { window.history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await go('/tasks?project=A'); await screen.findByRole('heading', { name: 'Tasks' });
+  await go('/settings/accounts'); await screen.findByRole('grid', { name: 'Provider 계정' });
   await user.click(within(grid()).getByRole('button', { name: '사용량' }));
   const order = () => within(grid()).getByRole('columnheader', { name: /사용량/ }).getAttribute('aria-sort');
   const sorted = order(); expect(sorted).not.toBe('none');
   await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
   await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
   expect(order()).toBe(sorted);
-  await user.click(screen.getByRole('link', { name: 'Task 보드' }));
-  await act(async () => { window.history.back(); });
-  await screen.findByRole('grid', { name: 'Provider 계정' });
+  // Leaving to the same selected project (?project=A) and returning must not reset the sort.
+  await go('/tasks?project=A'); await screen.findByRole('heading', { name: 'Tasks' });
+  await go('/settings/accounts'); await screen.findByRole('grid', { name: 'Provider 계정' });
   expect(order()).toBe(sorted);
   const name = within(grid()).getByRole('button', { name: /Codex user/ });
   name.focus(); await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
   expect(f.posts().filter(post => post.path === '/provider/order')).toHaveLength(0);
+  // A real project selection change while hidden resets the shared page-lifetime TablePreferences.
+  await go('/tasks?project=B'); await screen.findByRole('heading', { name: 'Tasks' });
+  await go('/tasks?project=A'); await screen.findByRole('heading', { name: 'Tasks' });
+  await go('/settings/accounts'); await screen.findByRole('grid', { name: 'Provider 계정' });
+  expect(order()).toBe('none');
+  within(grid()).getByRole('button', { name: /Codex user/ }).focus();
+  await user.keyboard('{Alt>}{ArrowDown}{/Alt}');
+  await waitFor(() => expect(f.posts().filter(post => post.path === '/provider/order')).toHaveLength(1));
 });
 
 it.each([200, 400])('settles a key save while the preserved settings screen is hidden (%s)', async status => {

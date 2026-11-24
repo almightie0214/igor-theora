@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
@@ -28,6 +28,7 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
   const calls: { path: string; body: unknown }[] = [];
   let failScope = true;
   const f = readFixture(async (path, init) => {
+    if (init.method !== 'POST') return Response.json({});
     calls.push({ path: String(path), body: init.body ? JSON.parse(String(init.body)) : null });
     if (failScope) {
       failScope = false;
@@ -65,11 +66,8 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
   });
 
   const renderPane = (nextChat: ContentsChat) => (
-    <>
-      <ChatPane target={{ kind: 'goal', goal: 'g-1', project: 'B' }} chat={nextChat}
-        detail={ready(makeDetail(nextChat)) as unknown as ChatRead} active attention={false}
-        compose={<textarea aria-label="Compose" defaultValue="작성 중" />} />
-    </>
+    <ChatPane target={{ kind: 'goal', goal: 'g-1', project: 'B' }} chat={nextChat}
+      detail={ready(makeDetail(nextChat)) as unknown as ChatRead} active attention={false} />
   );
 
   const view = render(renderPane(chat), { wrapper: f.Wrapper });
@@ -86,8 +84,11 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
 
   // Compose input and scope dialog survive an SSE update; failed scope retries with a single POST each time.
-  const compose = screen.getByRole('textbox', { name: 'Compose' }) as HTMLTextAreaElement;
+  const compose = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(compose.disabled).toBe(false));
+  await user.type(compose, '작성 중');
   compose.setSelectionRange(1, 3);
+  fireEvent.select(compose);
   const trigger = screen.getByRole('button', { name: '대화 메뉴' });
   await user.click(trigger);
   await user.click(screen.getByRole('menuitem', { name: '설정' }));

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-aria-components';
 import type { Key, SortDescriptor } from 'react-aria-components';
@@ -55,10 +55,10 @@ export function GoalBoard(context: BoardContext) {
       writePreference('boardProjectFolds', JSON.stringify([...saved]));
     }
   };
-  const mouse = useRef(false);
+  const mouse = useRef(false), emptyKeys = useMemo(() => new Set<Key>(), []);
   const activate = (id: Key) => {
     const task = items.flatMap(item => item.type === 'group' ? item.rows : [item]).find(row => row.id === id)?.value;
-    if (task) (context.onToggle ?? context.onOpen)(task);
+    if (task) context.onOpen(task);
   };
   return <BoardFocus><div className="goal-board" onDoubleClickCapture={event => {
     const target = event.target;
@@ -70,9 +70,12 @@ export function GoalBoard(context: BoardContext) {
     {selection.bar}
     <DataTable {...config} label={t('Goal별')} items={items} collapsedKeys={collapsed} onCollapsedChange={changeFolds}
       selectionMode={selection.active ? 'multiple' : 'single'} selectionBehavior={selection.active ? 'toggle' : 'replace'}
-      selectedKeys={selection.active ? selection.selectedKeys : new Set(context.selected ? [encodeURIComponent(context.selected)] : [])}
+      selectedKeys={selection.active ? selection.selectedKeys : emptyKeys}
       onRowAction={selection.active ? undefined : activate}
-      onSelectionChange={keys => { if (selection.active) selection.onSelectionChange(keys); else if (mouse.current && keys !== 'all') activate([...keys][0] ?? ''); }}
+      onSelectionChange={keys => {
+        if (selection.active) selection.onSelectionChange(keys);
+        else if (mouse.current && keys !== 'all') { const picked = [...keys][0]; if (picked !== undefined) activate(picked); }
+      }}
       emptyState={<EmptyGoals context={context} filtered={Boolean(context.address.search || selected.size)}
         clear={() => { setSelected(new Set()); navigate(boardHref(context.address, 'goals', true)); }} />} />
   </div></BoardFocus>;

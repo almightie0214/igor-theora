@@ -1,5 +1,8 @@
 .graph-screen {
+  box-sizing: border-box;
+  height: 100%;
   min-width: 0;
+  overflow: auto;
   padding: var(--sp-3) var(--sp-1) 28px var(--sp-4);
 }
 :root, [data-theme] {

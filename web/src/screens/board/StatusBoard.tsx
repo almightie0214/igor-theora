@@ -22,7 +22,7 @@ import type { RowSlot, StructuralGroup, StructuralItem } from './rowStore';
 
 export type StatusBoardProps = {
   address: Address; tasks: readonly BoardRow[]; projects: readonly Project[];
-  selected: string; onOpen: (task: BoardTask) => void; onToggle: (task: BoardTask) => void;
+  onOpen: (task: BoardTask) => void;
   filter: ReadonlySet<string>; onFilter: (filter: Set<string>) => void;
   chip: string; onChip: (chip: string) => void; grouped: boolean;
 };
@@ -102,7 +102,7 @@ function useStableItems(next: StructuralItem[]) {
 }
 
 export function StatusBoard(props: StatusBoardProps) {
-  const { tasks, projects, filter, onFilter, grouped, address, chip, onChip, selected, onToggle } = props;
+  const { tasks, projects, filter, onFilter, grouped, address, chip, onChip, onOpen } = props;
   const scopeRevision = useProjectSelectionRevision();
   const [collapsed, setCollapsed] = useState(initialFolds);
   const [rowStore] = useState(() => new BoardRowStore());
@@ -118,14 +118,14 @@ export function StatusBoard(props: StatusBoardProps) {
   );
   const items = useStableItems(candidateItems);
   const selection = useBoardSelection(items, collapsed, slot => taskByKey.get(slot.key) ?? slot.initial);
-  const singleSelected = useMemo(() => new Set(selected ? [encodeURIComponent(selected)] : []), [selected]);
+  const singleSelected = useMemo(() => new Set<Key>(), []);
   const goalFilterValue = useMemo<GoalFilterProps>(() => ({ tasks, projects, selected: filter, onChange: onFilter }), [tasks, projects, filter, onFilter]);
-  const latest = useRef({ projects, tasks, selected, onToggle, selection });
+  const latest = useRef({ projects, tasks, onOpen, selection });
   const mouse = useRef(false);
   useLayoutEffect(() => {
-    latest.current = { projects, tasks, selected, onToggle, selection };
+    latest.current = { projects, tasks, onOpen, selection };
     rowStore.publish(tasks, rowKey, rowTextValue);
-  }, [projects, tasks, selected, onToggle, selection, rowStore]);
+  }, [projects, tasks, onOpen, selection, rowStore]);
   useLayoutEffect(() => () => { mouse.current = false; }, []);
   const changeFolds = useCallback((next: Set<Key>) => {
     setCollapsed(next);
@@ -135,15 +135,18 @@ export function StatusBoard(props: StatusBoardProps) {
     });
     writePreference('boardProjectFolds', JSON.stringify(folds));
   }, []);
-  const toggleRow = useCallback((key: Key) => {
+  const openRow = useCallback((key: Key) => {
     const task = latest.current.tasks.find(task => rowKey(task) === key);
-    if (task) latest.current.onToggle(task);
+    if (task) latest.current.onOpen(task);
   }, []);
   const handleSelection = useCallback((keys: Selection) => {
     const cur = latest.current;
     if (cur.selection.active) cur.selection.onSelectionChange(keys);
-    else if (mouse.current && keys !== 'all') toggleRow([...keys][0] ?? encodeURIComponent(cur.selected));
-  }, [toggleRow]);
+    else if (mouse.current && keys !== 'all') {
+      const picked = [...keys][0];
+      if (picked !== undefined) openRow(picked);
+    }
+  }, [openRow]);
   return <BoardRowStoreContext value={rowStore}><GoalFilterContext value={goalFilterValue}><BoardFocus><div
     onPointerDownCapture={event => { mouse.current = event.pointerType === 'mouse'; }}
     onPointerUpCapture={() => { mouse.current = false; }} onPointerCancelCapture={() => { mouse.current = false; }}
@@ -158,7 +161,7 @@ export function StatusBoard(props: StatusBoardProps) {
       collapsedKeys={collapsed} onCollapsedChange={changeFolds} rowText={rowStore.rowText}
       selectionMode={selection.active ? 'multiple' : 'single'} selectionBehavior={selection.active ? 'toggle' : 'replace'}
       selectedKeys={selection.active ? selection.selectedKeys : singleSelected}
-      onSelectionChange={handleSelection} onRowAction={selection.active ? undefined : toggleRow}
+      onSelectionChange={handleSelection} onRowAction={selection.active ? undefined : openRow}
       defaultSortDescriptor={defaultSort} />
   </div></BoardFocus></GoalFilterContext></BoardRowStoreContext>;
 }
