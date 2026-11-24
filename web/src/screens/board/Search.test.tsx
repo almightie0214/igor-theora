@@ -1,4 +1,4 @@
-import { Activity, StrictMode } from 'react';
+import { Activity, Profiler, StrictMode } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
@@ -201,4 +201,28 @@ it('coalesces in-flight refresh clicks into one follow-up without aborting the r
   expect(requests.calls).toHaveLength(2);
   expect(text('result')).toBe('A/second');
   expect(text('loading')).toBe('false');
+});
+
+it('skips host commits on tables, rows, base and visibility changes while the query is empty', async () => {
+  const { requests, store } = fixture();
+  let commits = 0;
+  function IdleSearch() {
+    useBoardSearch('', 'A', projects);
+    return null;
+  }
+  render(<ConsoleDataProvider store={store}><Profiler id="idle-search" onRender={() => { commits++; }}><IdleSearch /></Profiler></ConsoleDataProvider>);
+  await settle();
+  commits = 0;
+  act(() => {
+    signal(store, 'tasks', 'A');
+    signal(store, 'goals', 'A');
+    signal(store, 'projects', 'B');
+    store.rows({ source: 'A', tasks: [task({ title: 'Changed' })] });
+    store.base(base('A'));
+    store.setVisible(false);
+    store.setVisible(true);
+  });
+  await settle();
+  expect(commits).toBe(0);
+  expect(requests.calls).toHaveLength(0);
 });

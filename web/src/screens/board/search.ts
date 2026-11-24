@@ -34,11 +34,11 @@ function createSearchSignal() {
 
 export function useBoardSearch(query: string, project: string, projects: readonly Project[]) {
   const store = useConsoleData();
-  const visible = useDataSelector(state => state.visible);
+  const visible = useDataSelector(useCallback(state => (query ? state.visible : false), [query]));
   const sources = JSON.stringify(projects.filter(item => !item.error).map(item => item.id).sort());
   const ids = useMemo(() => (project ? [project] : JSON.parse(sources) as string[]), [project, sources]);
   const [selectSignal] = useState(createSearchSignal);
-  const signal = useDataSelector(useCallback(state => selectSignal(state, ids), [selectSignal, ids]));
+  const signal = useDataSelector(useCallback(state => (query ? selectSignal(state, ids) : ''), [query, selectSignal, ids]));
   const [refreshToken, setRefreshToken] = useState(0);
   const target = query ? JSON.stringify([query, project, sources]) : '';
   const path = '/api/project-search?' + new URLSearchParams({ project, q: query });
