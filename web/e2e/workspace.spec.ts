@@ -59,12 +59,14 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   expect(await scroll.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
   const before = await scroll.evaluate(node => node.scrollTop);
   await scroll.hover({ position: { x: 4, y: 4 } });
-  const [top] = await Promise.all([
-    scroll.evaluate(node => new Promise<number>(resolve => {
+  const settled = await scroll.evaluateHandle(node => ({
+    top: new Promise<number>(resolve => {
       node.addEventListener('scrollend', () => resolve(node.scrollTop), { once: true });
-    })),
-    page.mouse.wheel(0, 200),
-  ]);
+    }),
+  }));
+  await page.mouse.wheel(0, 200);
+  const top = await settled.evaluate(state => state.top);
+  await settled.dispose();
   expect(top).toBeGreaterThan(before);
   await page.getByRole('tab', { name: '대화', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: '대화', exact: true })).toBeVisible();
