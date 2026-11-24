@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { ConsoleEvents } from './events';
 import { homeEngine, panelRevision } from './store';
@@ -44,13 +44,22 @@ export function useTaskLog(ref: LogRef, visible = true) {
 export function useFinishedHeads(project: string, summary = false, visible = true) {
   const store = useConsoleData();
   const rev = useDataSelector(state => state.sources[project]?.finished?.rev);
+  const goals = useDataSelector(state => state.sources[project]?.finished?.goals ?? 0);
   const documentVisible = useDataSelector(state => state.visible);
+  const demandRef = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!visible || !documentVisible) return;
     const demand = new AbortController();
-    void store.finished.load(project, summary, demand.signal);
-    return () => demand.abort();
-  }, [store, project, rev, summary, visible, documentVisible]);
+    demandRef.current = demand;
+    return () => {
+      demand.abort();
+      if (demandRef.current === demand) demandRef.current = null;
+    };
+  }, [store, project, summary, visible, documentVisible]);
+  useEffect(() => {
+    if (!visible || !documentVisible || !goals) return;
+    void store.finished.load(project, summary, demandRef.current?.signal);
+  }, [store, project, rev, goals, summary, visible, documentVisible]);
   const read = () => store.finished.get(project, summary);
   return useSyncExternalStore(store.finished.subscribe, read, read);
 }

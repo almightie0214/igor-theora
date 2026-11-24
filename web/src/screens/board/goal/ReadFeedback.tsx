@@ -14,8 +14,8 @@ function notice(key: string, label: string, error?: string, at?: string): TableG
       : t('불러오는 중…')}</span>,
   };
 }
-export function headFeedback(project: string, name: string, heads?: FinishedHeads, at?: string) {
-  return heads?.rows && !heads.loading && !heads.error ? null : notice(`heads:${project}`, name, heads?.error?.message, at);
+export function headFeedback(project: string, name: string, heads?: FinishedHeads) {
+  return heads?.rows && !heads.loading && !heads.error ? null : notice(`heads:${project}`, name, heads?.error?.message, heads?.at);
 }
 export function taskFeedback(key: string, label: string, read?: TaskRead) {
   if (read?.rows && !read.loading && !read.error) return null;

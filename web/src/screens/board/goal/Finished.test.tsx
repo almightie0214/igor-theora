@@ -140,9 +140,15 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read indep
   await toggleGoal('AL-2'); expect(b.init.signal?.aborted).toBe(true); expect(a.init.signal?.aborted).toBe(false);
   expect(requests.calls).toHaveLength(3);
   await toggleGoal('AL-2'); await waitFor(() => expect(requests.calls).toHaveLength(4));
-  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  act(() => {
+    store.tables({ project: 'A', tables: ['tasks'] });
+    store.tables({ project: 'A', tables: ['goals'] });
+  });
+  expect(requests.calls).toHaveLength(4);
+  expect(requests.calls[3].init.signal?.aborted).toBe(false); expect(a.init.signal?.aborted).toBe(false);
+  await reply(requests, 3, { tasks: [task('b-old', { title: 'B first child', status: 'blocked', blocked_reason: 'closed: user' })] });
   await waitFor(() => expect(requests.calls).toHaveLength(5));
-  expect(requests.calls[3].init.signal?.aborted).toBe(true); expect(a.init.signal?.aborted).toBe(false);
+  expect(a.init.signal?.aborted).toBe(false);
   expect(requests.calls[4].path).toBe('/api/goal-tasks/closed?project=A');
   await reply(requests, 4, { tasks: [task('b', { title: 'B fresh child', status: 'blocked', blocked_reason: 'closed: user' })] });
   if (state === 'pending') await reply(requests, 1, { tasks: [task('a', { title: 'A delayed child', status: 'done' })] });
@@ -201,4 +207,35 @@ it('does not read hidden views or documents and resumes unfinished Task reads wi
   expect(screen.queryByRole('link', { name: 'Hidden result' })).toBeNull();
   for (const call of requests.calls.slice(2)) await act(async () => call.reply(call.path.includes('project-board') ? { goals: finished } : { tasks: [task('visible', { title: 'Visible result' })] }));
   await screen.findByRole('link', { name: 'Visible result' });
+});
+it('keeps in-flight head reads running across rev bursts, retries failed closed Goal tasks on the next signal, and skips done Goal task signals', async () => {
+  const { requests, store } = setup();
+  await userEvent.click(band()); await waitFor(() => expect(requests.calls).toHaveLength(1));
+  act(() => {
+    store.rows({ source: 'A', finished: { rev: 'two', goals: 2, total: 4, done: 3 } });
+    store.rows({ source: 'A', finished: { rev: 'three', goals: 2, total: 4, done: 3 } });
+  });
+  expect(requests.calls).toHaveLength(1);
+  expect(requests.calls[0].init.signal?.aborted).toBe(false);
+  await reply(requests, 0, { goals: finished });
+  expect(screen.getByRole('link', { name: 'Finished goal' })).toBeTruthy();
+  await waitFor(() => expect(requests.calls).toHaveLength(2));
+  expect(requests.calls[1].path).toBe('/api/project-board?finished=1&project=A');
+  // Previous heads remain rendered while the coalesced follow-up head read runs.
+  expect(screen.getByRole('link', { name: 'Finished goal' }).isConnected).toBe(true);
+  await reply(requests, 1, { goals: finished });
+
+  await toggleGoal('AL-9'); await waitFor(() => expect(requests.calls).toHaveLength(3));
+  await reply(requests, 2, { status: 'done', tasks: [task('d', { title: 'Done child', status: 'done' })] });
+  await toggleGoal('AL-2'); await waitFor(() => expect(requests.calls).toHaveLength(4));
+  await reply(requests, 3, { error: 'closed read down' }, 500);
+  await screen.findByText(/closed read down/);
+  act(() => store.tables({ project: 'A', tables: ['usage'] }));
+  expect(requests.calls).toHaveLength(4);
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  await waitFor(() => expect(requests.calls).toHaveLength(5));
+  expect(requests.calls[4].path).toBe('/api/goal-tasks/closed?project=A');
+  await reply(requests, 4, { status: 'closed', tasks: [task('c', { title: 'Recovered closed child', status: 'blocked', blocked_reason: 'closed: user' })] });
+  expect(await screen.findByRole('link', { name: 'Recovered closed child' })).toBeTruthy();
+  expect(requests.calls.filter(call => call.path.includes('/goal-tasks/done'))).toHaveLength(1);
 });

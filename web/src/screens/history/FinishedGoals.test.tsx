@@ -111,7 +111,7 @@ it('replaces retained heads with a successful empty response instead of reviving
   expect(screen.queryByRole('link', { name: 'T-1 · Lazy child' })).toBeNull();
 });
 
-it('shows source head and child errors, never loops on repaint, and retries explicitly on re-expand', async () => {
+it('shows source head and child errors, ignores unrelated tables, and retries on relevant signals or re-expand', async () => {
   const user = userEvent.setup(); const server = new Server(); server.headFailure = true;
   const { store } = mount('/done?project=A', server); await screen.findByText('Alpha Goal');
   const band = screen.getByRole('button', { name: /끝난 Goal/ }); await user.click(band);
@@ -123,8 +123,45 @@ it('shows source head and child errors, never loops on repaint, and retries expl
   server.taskFailure = true;
   const goal = screen.getByRole('button', { name: 'AL-3 | Ended Goal' }); await user.click(goal);
   await screen.findByText(/tasks down/);
+  act(() => store.tables({ project: 'A', tables: ['usage'] }));
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(1);
+  // A relevant signal retries a failed Goal task read, and explicit re-expand also retries.
   act(() => store.tables({ project: 'A', tables: ['tasks'] }));
-  await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(1));
+  await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(2));
   server.taskFailure = false; await user.click(goal); await user.click(goal);
-  await screen.findByText('T-1 · Lazy child'); expect(server.reads('/api/goal-tasks/')).toHaveLength(2);
+  await screen.findByText('T-1 · Lazy child'); expect(server.reads('/api/goal-tasks/')).toHaveLength(3);
+  // Once a done Goal's tasks have been received as done, later signals do not re-read them.
+  act(() => {
+    store.tables({ project: 'A', tables: ['tasks', 'goals'] });
+    store.rows({ source: 'A', finished: { rev: 'after-done', goals: 2 } });
+  });
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(3);
+}, 15_000);
+
+it('does not abort an in-flight history Goal task read on signal bursts and runs one follow-up', async () => {
+  const user = userEvent.setup(); const server = new Server();
+  const { store } = mount('/done?project=A', server); await screen.findByText('Alpha Goal');
+  await user.click(screen.getByRole('button', { name: /끝난 Goal/ }));
+  const closed = await screen.findByRole('button', { name: 'AL-4 | Closed without done Tasks' });
+  const firstRead = deferred<Response>(), secondRead = deferred<Response>();
+  server.tasksGate = firstRead;
+  await user.click(closed);
+  await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(1));
+  act(() => {
+    store.tables({ project: 'A', tables: ['tasks'] });
+    store.tables({ project: 'A', tables: ['goals'] });
+  });
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(1);
+  expect(server.taskSignals[0]?.aborted).toBe(false);
+  server.tasksGate = secondRead;
+  await act(async () => firstRead.resolve(Response.json({
+    status: 'closed', tasks: [{ ...first, id: 'child', title: 'First closed child', status: 'blocked' }],
+  })));
+  expect(await screen.findByRole('link', { name: 'T-1 · First closed child' })).toBeTruthy();
+  await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(2));
+  await act(async () => secondRead.resolve(Response.json({
+    status: 'closed', tasks: [{ ...first, id: 'child', title: 'Follow-up closed child', status: 'blocked' }],
+  })));
+  expect(await screen.findByRole('link', { name: 'T-1 · Follow-up closed child' })).toBeTruthy();
+  expect(server.reads('/api/goal-tasks/')).toHaveLength(2);
 }, 15_000);

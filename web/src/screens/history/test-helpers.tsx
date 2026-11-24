@@ -22,6 +22,7 @@ export function group(task: Task, overrides: Partial<Group> = {}): Group {
 export class Server {
   paths: string[] = [];
   signals: (AbortSignal | null | undefined)[] = [];
+  taskSignals: (AbortSignal | null | undefined)[] = [];
   data: DonePage = { projects, view: 'goals', rows: [first, second], groups: [group(first), group(second, {
     goal_status: 'done', goal_done: 1, goal_total: 1, completed_at: second.updated_at,
   })], total: 2, page: 1, goal_options: [
@@ -50,11 +51,12 @@ export class Server {
       if (this.headsGate) { const gate = this.headsGate; this.headsGate = undefined; return gate.promise; }
       return this.headFailure ? json({ error: 'heads down' }, 500) : json({ goals: this.heads });
     }
-    if (url.pathname.startsWith('/api/goal-tasks/') && this.tasksGate) {
-      const gate = this.tasksGate; this.tasksGate = undefined; return gate.promise;
+    if (url.pathname.startsWith('/api/goal-tasks/')) {
+      this.taskSignals.push(init?.signal);
+      if (this.tasksGate) { const gate = this.tasksGate; this.tasksGate = undefined; return gate.promise; }
+      return this.taskFailure ? json({ error: 'tasks down' }, 500)
+        : json({ status: url.pathname.endsWith('/ended') ? 'done' : 'closed', tasks: [{ ...first, id: 'child', title: 'Lazy child', status: url.pathname.endsWith('/ended') ? 'done' : 'blocked' }] });
     }
-    if (url.pathname.startsWith('/api/goal-tasks/')) return this.taskFailure ? json({ error: 'tasks down' }, 500)
-      : json({ status: url.pathname.endsWith('/ended') ? 'done' : 'closed', tasks: [{ ...first, id: 'child', title: 'Lazy child', status: url.pathname.endsWith('/ended') ? 'done' : 'blocked' }] });
     return json({});
   };
   reads(prefix = '/api/project-done') { return this.paths.filter(path => path.startsWith(prefix)); }

@@ -100,3 +100,43 @@ it('keeps unreadable projects visible and blocks only destructive busy project m
   expect(screen.getByRole('menuitem', { name: /디렉터리 바꾸기/ }).getAttribute('aria-disabled')).toBe('true');
   expect(screen.getByRole('menuitem', { name: /제거/ }).getAttribute('aria-disabled')).toBe('true');
 });
+
+it('keeps previous finished Goal summary visible during rev bursts without aborting the in-flight summary read', async () => {
+  const user = userEvent.setup();
+  const gates = [deferred<Response>(), deferred<Response>()];
+  let reads = 0;
+  const h = harness(async path => {
+    if (!path.includes('finished=1')) return undefined;
+    reads++;
+    if (reads === 1) {
+      return json({ goals: [{ id: 'ended', title: 'Finished goal', summary: 'Finished summary text', seq: 2, status: 'done', done: 2, total: 2 }] });
+    }
+    return gates[reads - 2].promise;
+  });
+  await h.show();
+  await user.click(within(alphaRow()).getByRole('button', { name: 'Goal · 개요' }));
+  const summary = await screen.findByRole('button', { name: 'Finished summary text' });
+  const headCalls = () => h.requests.filter(request => request.path.includes('finished=1'));
+  expect(headCalls()).toHaveLength(1);
+
+  h.rows('A', { finished: { rev: '2', goals: 1, done: 2, total: 2 } });
+  await waitFor(() => expect(headCalls()).toHaveLength(2));
+  // Previous summary stays rendered while rev 2 is in flight, and rev 3 does not abort rev 2.
+  expect(screen.getByRole('button', { name: 'Finished summary text' })).toBe(summary);
+  h.rows('A', { finished: { rev: '3', goals: 1, done: 2, total: 2 } });
+  expect(headCalls()).toHaveLength(2);
+  expect(headCalls()[1].init.signal?.aborted).toBe(false);
+  expect(screen.getByRole('button', { name: 'Finished summary text' })).toBe(summary);
+
+  await act(async () => gates[0].resolve(json({
+    goals: [{ id: 'ended', title: 'Finished goal', summary: 'Revised summary 2', seq: 2, status: 'done', done: 2, total: 2 }],
+  })));
+  expect(await screen.findByRole('button', { name: 'Revised summary 2' })).toBeTruthy();
+  await waitFor(() => expect(headCalls()).toHaveLength(3));
+  expect(headCalls()[2].path).toBe('/api/project-board?finished=1&summary=1&project=A');
+  await act(async () => gates[1].resolve(json({
+    goals: [{ id: 'ended', title: 'Finished goal', summary: 'Revised summary 3', seq: 2, status: 'done', done: 2, total: 2 }],
+  })));
+  expect(await screen.findByRole('button', { name: 'Revised summary 3' })).toBeTruthy();
+  expect(headCalls()).toHaveLength(3);
+});
