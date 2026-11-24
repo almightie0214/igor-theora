@@ -167,8 +167,19 @@ async function installPendingReturnRoutes(page: Page) {
   let projectsRefetchedWithoutPeer = false;
   let holdSearch = false;
   let searchHeld = false;
+  let inFlightSearches = 0;
   let releaseSearch!: () => void;
   const searchGate = new Promise<void>(resolve => { releaseSearch = resolve; });
+  const isSearchRequest = (url: string) => new URL(url).pathname === '/api/project-search';
+
+  page.on('request', req => { if (isSearchRequest(req.url())) inFlightSearches++; });
+  page.on('requestfinished', req => { if (isSearchRequest(req.url())) inFlightSearches = Math.max(0, inFlightSearches - 1); });
+  page.on('requestfailed', req => { if (isSearchRequest(req.url())) inFlightSearches = Math.max(0, inFlightSearches - 1); });
+
+  const peerEventsFinished = page.waitForEvent('requestfinished', req => {
+    const url = new URL(req.url());
+    return url.pathname === '/events' && url.searchParams.get('project') === 'peer-source';
+  });
 
   await page.route('**/api/projects', async route => {
     const response = await route.fetch();
@@ -223,6 +234,8 @@ async function installPendingReturnRoutes(page: Page) {
     isRefetched: () => projectsRefetchedWithoutPeer,
     armSearchGate: () => { holdSearch = true; },
     isSearchHeld: () => searchHeld,
+    inFlightSearches: () => inFlightSearches,
+    peerEventsFinished,
     releaseSearch,
   };
 }
@@ -256,6 +269,15 @@ export async function preparePendingBoardReturn(page: Page, query = 'Task') {
   await page.goto(`/tasks?view=status&q=${encodeURIComponent(query)}`);
   const table = page.getByRole('grid', { name: 'Task 보드' });
   const firstRow = table.getByRole('row').filter({ has: page.locator('[data-board-key]') }).first();
+  const status = page.locator('.board-content > [role="status"]');
+  await routes.peerEventsFinished;
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect.poll(routes.inFlightSearches).toBe(0);
+  await expect(firstRow).toBeVisible();
+  await expect(status).toHaveText('');
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await expect.poll(routes.inFlightSearches).toBe(0);
+  await expect(status).toHaveText('');
   await expect(firstRow).toBeVisible();
   const boardKey = await firstRow.locator('[data-board-key]').getAttribute('data-board-key');
   if (!boardKey) throw new Error('Expected board task row to carry data-board-key');
