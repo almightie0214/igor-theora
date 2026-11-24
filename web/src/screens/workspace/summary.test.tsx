@@ -21,7 +21,10 @@ it('exposes loading, first failure, empty success, refresh, refresh failure and 
     expect(model.chats.data).toBeUndefined(); expect(model.attentionComplete).toBe(false);
   }
   act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
-  for (const model of models()) expect(model.chats.phase).toBe('loading');
+  for (const model of models()) {
+    expect(model.chats).toMatchObject({ phase: 'loading', error: 'first failure', confirmed: false });
+    expect(model).toMatchObject({ loading: false, failed: true, failureDetail: 'first failure', attentionComplete: false });
+  }
   await act(async () => f.requests.calls[1].reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [], partial: false }));
   for (const model of models()) {
     expect(model.chats).toMatchObject({ phase: 'ready', fresh: true, data: { chats: [], partial: false } });
@@ -38,6 +41,10 @@ it('exposes loading, first failure, empty success, refresh, refresh failure and 
     expect(model.attentionCount).toBe(1); expect(model.attentionComplete).toBe(false);
   }
   act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+  for (const model of models()) {
+    expect(model.chats).toMatchObject({ phase: 'refreshing', error: 'refresh failure', confirmed: false, data: { chats: [{ id: 7 }] } });
+    expect(model).toMatchObject({ loading: false, failed: true, failureDetail: 'refresh failure', attentionComplete: false });
+  }
   await act(async () => f.requests.calls[4].reply({ projects: [{ id: 'A', error: 'source failure' }, { id: 'B' }],
     chats: [], partial: true, registry_error: 'registry failure' }));
   for (const model of models()) {
@@ -181,6 +188,15 @@ it('re-reads /api/design and /api/design/<id> on approval note events, ignores u
   });
   expect(hook.result.current.first.attentionCount).toBe(1);
   expect(hook.result.current.detail.data?.chat.asks).toBe(1);
+
+  const lastDetail = () => f.requests.calls.filter(call => call.path === '/api/design/7?project=A').at(-1)!;
+  act(() => f.store.tables({ project: 'A', tables: ['design_attachments'] }));
+  await act(async () => lastDetail().reply({ error: 'detail offline' }, 500));
+  expect(hook.result.current.detail).toMatchObject({ phase: 'error', error: 'detail offline', confirmed: false });
+  act(() => f.store.tables({ project: 'A', tables: ['design_attachments'] }));
+  expect(hook.result.current.detail).toMatchObject({ phase: 'refreshing', error: 'detail offline', confirmed: false });
+  await act(async () => lastDetail().reply({ chat: { project: 'A', id: 7, title: 'Chat', asks: 1 }, turns: [], drafts: [] }));
+  expect(hook.result.current.detail.error).toBeUndefined();
 });
 
 it('keeps WorkspaceScreen, ProgressPane, TaskList and GoalActions at zero commits on unrelated rows and resolves empty source= to currentProject', async () => {

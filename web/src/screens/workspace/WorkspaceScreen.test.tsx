@@ -198,3 +198,69 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   mounted.unmount();
   stop();
 });
+
+it('keeps the failure warning without flashing loading while failed /api/design reads retry on SSE signals', async () => {
+  history.replaceState({}, '', '/');
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+  const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
+
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1,
+    snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [head('g', 'A')], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({ projects: [{ id: 'A', name: 'Alpha' }] });
+  });
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(1));
+
+  // Initial /api/design failure shows warning; a subsequent SSE retry keeps warning without loading until reply.
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ error: 'design offline' }, 500);
+  });
+  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().getByText(/design offline/)).toBeTruthy();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  act(() => store.tables({ project: 'A', tables: ['events'] }));
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(2));
+  expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().getByText(/design offline/)).toBeTruthy();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }], chats: [] });
+  });
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  // Refresh failure also keeps warning and avoids loading during subsequent SSE retry until recovery.
+  act(() => store.tables({ project: 'A', tables: ['design_chats'] }));
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(3));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ error: 'refresh down' }, 500);
+  });
+  expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().getByText(/refresh down/)).toBeTruthy();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  act(() => store.tables({ project: 'A', tables: ['runs'] }));
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(4));
+  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().getByText(/refresh down/)).toBeTruthy();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }], chats: [] });
+  });
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('불러오는 중')).toBeNull();
+
+  mounted.unmount();
+  stop();
+});

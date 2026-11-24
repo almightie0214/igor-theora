@@ -88,7 +88,11 @@ it('shows loading before first reply, hides unconfirmed notices while refreshing
   });
   const followUpDesign = f.requests.calls.filter(call => call.path === '/api/design').at(-1)!;
   expect(followUpDesign).not.toBe(refreshDesign);
+  expect(f.list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(f.list().getByText(/chats down/)).toBeTruthy();
+  expect(f.list().queryByText('불러오는 중')).toBeNull();
   await act(async () => followUpDesign.reply({ error: 'chats down' }, 500));
   expect(f.list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(f.list().queryByText('불러오는 중')).toBeNull();
   expect(f.list().getByText('최근 활동 미확인')).toBeTruthy();
 });

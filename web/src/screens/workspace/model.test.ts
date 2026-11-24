@@ -120,4 +120,10 @@ it('separates per-source pending loading from source failures across registry, s
     .toMatchObject({ loading: false, failed: true });
   expect(workspaceModel({ ...baseInput, projects: [{ id: 'A' }, { id: 'B', error: 'broken' }] }))
     .toMatchObject({ loading: false, failed: true, failureDetail: 'broken' });
+  expect(workspaceModel({ ...baseInput, chats: { phase: 'loading', fresh: false, confirmed: false, error: 'chats offline' } }))
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'chats offline' });
+  expect(workspaceModel({ ...baseInput, chats: { ...baseInput.chats, phase: 'refreshing', fresh: false, confirmed: false, error: 'refresh offline' } }))
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'refresh offline' });
+  expect(workspaceModel({ ...baseInput, chats: { ...baseInput.chats, phase: 'refreshing', fresh: false, confirmed: false } }))
+    .toMatchObject({ loading: false, failed: true });
 });

@@ -58,7 +58,7 @@ function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
   // A chat's owning Goal is established by the initial shared identity read.
   // Do not start a speculative chat area that would immediately become a second Goal owner.
   const [identityReady, setIdentityReady] = useState(false);
-  const settled = !!model.chats.data || model.chats.phase === 'error';
+  const settled = !!model.chats.data || model.chats.phase === 'error' || Boolean(model.chats.error);
   if (!identityReady && settled) setIdentityReady(true);
   const resolvingChat = selection.target?.kind === 'chat' && !identityReady && !settled;
   return { currentProject, model, selection, identities, resolvingChat, chats: model.chats.data?.chats };

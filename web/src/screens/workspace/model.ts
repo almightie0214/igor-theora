@@ -191,7 +191,8 @@ function chatFailureDetail(input: WorkspaceInput, readable: readonly SourceInfo[
 function chatsStatus(input: WorkspaceInput, readable: readonly SourceInfo[], missingPrimary: boolean, registryFailed: boolean) {
   const detail = chatFailureDetail(input, readable);
   const partial = !input.project && Boolean(input.chats.data?.partial);
-  const failed = input.chats.phase === 'error' || Boolean(detail) || partial;
+  const unconfirmedAfterData = input.chats.data !== undefined && input.chats.confirmed === false;
+  const failed = input.chats.phase === 'error' || Boolean(detail) || partial || unconfirmedAfterData;
   const needed = readable.length > 0 || (missingPrimary && !input.primaryStreamError && !registryFailed);
   const covered = readConfirmed(input.chats) && readable.every(project => chatCoverage(input, project.id));
   return { pending: needed && !failed && !covered, failed, detail };

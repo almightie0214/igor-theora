@@ -29,7 +29,7 @@ function sourceSliceChanged(prev: SourceSnapshot | undefined, next: SourceSnapsh
 function projectChatsView(chats: ReadState<DesignList>, project: string) {
   return {
     confirmed: readConfirmed(chats),
-    settled: Boolean(chats.data) || chats.phase === 'error',
+    settled: Boolean(chats.data) || chats.phase === 'error' || Boolean(chats.error),
     error: chats.error,
     partial: chats.data?.partial,
     registry_error: chats.data?.registry_error,

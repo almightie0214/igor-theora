@@ -9,7 +9,13 @@ const queryTarget = (query: ReadQuery) => JSON.stringify([query.key, query.path,
 
 function toReadState<T>(state: RoundState<T>, visible: boolean): ReadState<T> {
   if (state.running) {
-    return { data: state.data, phase: state.data === undefined ? 'loading' : 'refreshing', fresh: false, confirmed: state.confirmed };
+    return {
+      data: state.data,
+      phase: state.data === undefined ? 'loading' : 'refreshing',
+      ...(state.error ? { error: state.error.message } : {}),
+      fresh: false,
+      confirmed: state.confirmed,
+    };
   }
   if (state.error) {
     return { data: state.data, phase: 'error', error: state.error.message, fresh: false, confirmed: false };
