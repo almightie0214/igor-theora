@@ -595,6 +595,10 @@ func consoleLogEvent(event store.Event) consoleRow {
 		if row["refresh"] == true {
 			label = "캐시 갱신"
 		}
+	case "note":
+		if summary := formatSkippedNote(event.Payload); summary != "" {
+			label, text = "provider_skipped", summary
+		}
 	}
 	if event.Kind == "tool_call" || event.Kind == "tool_result" {
 		var call consoleCall

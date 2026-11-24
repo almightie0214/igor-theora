@@ -29,6 +29,7 @@ type blockedTargets struct {
 	changed     bool
 	windows     []blockedWindow
 	cooldown    cliCooldown
+	skipped     []codex.Skipped
 }
 
 type blockedWindow struct {
@@ -73,6 +74,23 @@ func (b *blockedTargets) add(until time.Time) {
 	if !until.IsZero() && (b.until.IsZero() || until.Before(b.until)) {
 		b.until = until
 	}
+}
+
+func (b *blockedTargets) addSkip(skip codex.Skipped) {
+	if !skip.ResetsAt.IsZero() {
+		skip.ResetsAt = skip.ResetsAt.UTC()
+	}
+	for _, seen := range b.skipped {
+		if sameSkipped(seen, skip) {
+			return
+		}
+	}
+	b.skipped = append(b.skipped, skip)
+}
+
+func sameSkipped(a, b codex.Skipped) bool {
+	return a.Provider == b.Provider && a.Model == b.Model && a.Account == b.Account &&
+		a.Reason == b.Reason && a.Window == b.Window && a.ResetsAt.Equal(b.ResetsAt)
 }
 
 // Caller holds the provider mutex.

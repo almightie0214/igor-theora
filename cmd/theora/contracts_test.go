@@ -61,6 +61,7 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("QuotaNoTargetWithoutWindows", caseQuotaNoTargetWithoutWindows)
 	t.Run("QuotaLastSelection", caseQuotaLastSelection)
 	t.Run("QuotaAndExhaustedTargets", caseQuotaAndExhaustedTargets)
+	t.Run("SkippedTargetsRecord", caseSkippedTargetsRecord)
 	t.Run("WindowTooSmallStopsTheChain", func(t *testing.T) {
 		for _, tc := range []struct {
 			name          string
@@ -405,6 +406,7 @@ func TestConsoleLog(t *testing.T) {
 	t.Run("ConsoleLogEventDetail", caseConsoleLogEventDetail)
 	t.Run("ConsoleLogFoldsMergedGate", caseConsoleLogFoldsMergedGate)
 	t.Run("RefreshProjection", caseConsoleRefreshProjection)
+	t.Run("SkippedNoteSummary", caseConsoleSkippedNoteSummary)
 }
 
 func caseConsoleRefreshProjection(t *testing.T) {
@@ -685,6 +687,7 @@ func TestLogOutput(t *testing.T) {
 	t.Run("LogAssemblesRequestRefs", caseLogAssemblesRequestRefs)
 	t.Run("LogRejectsInvalidRequestRefs", caseLogRejectsInvalidRequestRefs)
 	t.Run("LogInterleavesMergeAndGateEvents", caseLogInterleavesMergeAndGateEvents)
+	t.Run("LogModelSkipSummary", caseLogModelSkipSummary)
 }
 
 func TestLoginAccounts(t *testing.T) {

@@ -37,14 +37,15 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 - [[에이전트-루프]] — `core/agent`: run 루프, 역할별 도구, packet, 경계, compaction·MCP·skill.
 - [[캐시-유지-갱신]] — 5분 캐시 `Refresh`가 도는 구간(응답 생성·모든 역할의 도구 대기·대화 답 뒤·설계 검토 턴), 기록을 본 응답 뒤로 미루는 이유, 비용 상한, `Sent` 시각, 식은 캐시의 대화를 이어 받지 않는 판정(`RespondedAt`).
-- [[파일-도구-경로-경계]] — Task 역할의 `read_file`·`list_dir`·`search`가 절대 경로로 worktree 밖을 읽는 규칙, 비밀 디렉터리(`~/.theora/secrets/`) 읽기 거부와 검색 루트·후보 판정, 절대 검색의 Git 목록, 쓰기·상대 경로 경계, 노출 범위.
-- [[웹-읽기-도구]] — 구현자·검토자·advisor·cause의 `read_url`: URL 검사와 실제 연결 IP 검사, 2 MiB·20초 상한, HTML 텍스트 변환, Task 공유 사본과 동시 받기, done·close·시작 때 사본 정리, 역할 연결과 남는 노출.
-- [[브라우저-도구]] — 구현자·검토자·advisor·cause의 `browser`: run마다 격리된 headless 브라우저(CDP 직접), IP 검사 프록시와 serve 포트 허용, 명령·정적 serve, 스크린샷 `look` 증거, 검토자 serve 뒤 worktree 검사·복원.
+- [[파일-도구-경로-경계]] — `read_file`·`list_dir`·`search`가 절대 경로로 worktree 밖을 읽는 규칙, 비밀 디렉터리(`~/.theora/secrets/`) 읽기 거부, 쓰기·상대 경로 경계, 노출 범위.
+- [[웹-읽기-도구]] — `read_url`: URL·연결 IP 검사, 2 MiB·20초 상한, HTML 텍스트 변환, Task 공유 사본과 정리, 역할 연결과 남는 노출.
+- [[브라우저-도구]] — `browser`: run마다 격리된 headless 브라우저, IP 검사 프록시와 serve 포트, 스크린샷 `look` 증거, 검토자 serve 뒤 worktree 검사·복원.
 - [[역할-계약]] — 역할과 종료 tool(retro 한 역할의 `curate`·`retro` 두 단계 포함), 공통 하네스 계약·프로젝트 규칙·역할 계약·Theora 전용 규칙의 조립 순서와 출처, 모델 선택.
 - [[Provider와-계정]] — 직접 요청 provider 7종, Vertex AI 서비스 계정과 Gemini 프로토콜, 계정 순서, 재시도·오류 분류와 인증 대기.
+- [[건너뛴-모델-기록]] — 건너뛴 사슬 대상의 이유·창이 `Skipped`·`provider_skipped`·`theora log` 모델 줄로 남는 경로.
 - [[구독-CLI-provider]] — `agy`·`claudecode`의 turn, 세션과 도구 호출, 실패 분류 및 사슬 연결.
 - [[agy-계정과-사용량]] — Windows 로그인 칸 정산·계정 교대의 한계, 사용량 신원 검증과 `disabled` 창 수용, 시작 정산 뒤 재확인, 칸 우회 전환 로그(`reason="slot"`), 콘솔 추가 흐름.
-- [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더 기본값과 읽기 전용 역할의 `run-<id>-cli` worktree, 측정이 아닌 응답(`Agent`), 진행 기록, 설계자 노출 상태, CLI 사슬의 lane 제외.
+- [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더와 `run-<id>-cli` worktree, 측정이 아닌 응답(`Agent`), 진행 기록, CLI 사슬의 lane 제외.
 - [[설정]] — 홈·프로젝트 설정 파일, 구조와 기본값, 저장·적용 시점.
 - [[홈-비밀-디렉터리]] — 홈 `secrets/`와 `config/`의 파일 구분, `config.SecretsDir()` 한 곳의 경로 계산, 옛 경로 호환 분기가 없는 이유, 기존 파일 이전의 몫.
 - [[교훈-판정기-회고]] — 교훈 쌍·digest(`retro` 역할의 `curate` 단계), 판정기(Jev·Google Decisions 등) 선택, 회고, 착륙 확인, 비교 채점.
@@ -95,6 +96,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - CLI 검토자·cause·advisor의 바이너리가 어디서 도나(`run-<id>-cli`) / CLI 구현자에 `delegate`가 없는 이유? → [[CLI-대상의-루프와-작업-폴더]]
 - 자격·MCP·판정기 키·push 키는 어느 디렉터리에 있나 / `config/`에만 있는 옛 비밀 파일이 읽히지 않는 이유 / Jev 켜기·끄기(`judge.json`)만 왜 `config/`에 남았나? → [[홈-비밀-디렉터리]]
 - agy `/usage`에 `disabled` 줄이 섞여도 왜 형식 오류가 아니나 / Claude 주간 창이 100%여도 Gemini는 왜 실행되나 / 칸 우회 전환이 왜 `slot`으로 남나? → [[agy-계정과-사용량#비활성 창]], [[agy-계정과-사용량#시작 정산 뒤 재확인과 칸 우회 전환 기록]]
+- 계획과 다른 모델이 응답한 이유 / `theora log`의 `model A → B(quota …) → C` 줄? → [[건너뛴-모델-기록]]
 - 크레딧 없는 계정은 언제 다시 고르나 / 전환 로그 reason `order`와 `quota`의 차이? → [[Provider와-계정#크레딧 소진 유지와 풀림]]
 - 한도를 넘기면(100% 초과) 왜 바로 멈추나 / 대화에 `사용량 부족` 줄이 나오는 조건과 리셋 시각이 없는 경우? → [[Provider와-계정#모든 대상이 막혔을 때의 오류]]
 - 답 생성이 5분을 넘기면 캐시가 왜 만료되나 / 설계 검토 중 대화 캐시는? → [[캐시-유지-갱신]]

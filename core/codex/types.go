@@ -33,6 +33,15 @@ type Tried struct {
 	Usage                               Usage
 }
 
+type Skipped struct {
+	Provider string    `json:"provider"`
+	Model    string    `json:"model"`
+	Account  string    `json:"account,omitempty"`
+	Reason   string    `json:"reason"`
+	Window   string    `json:"window,omitempty"`
+	ResetsAt time.Time `json:"resets_at,omitzero"`
+}
+
 // Runs synchronously for one request, never on a shared Client.
 type StreamObserver func(StreamEvent) error
 
@@ -120,6 +129,7 @@ type Response struct {
 	AuthRevision             string `json:"-"`
 	Provider, Model, Account string
 	Tried                    []Tried
+	Skipped                  []Skipped `json:"Skipped,omitempty"`
 	Quota                    *Quota
 	Items                    []Item
 	Usage                    Usage

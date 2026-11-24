@@ -27,8 +27,9 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
-	attempted := make(map[string]bool)
-	slotFailure := p.prepareAgyAttempts(ctx, req, attempted)
+	attempted := make(map[string]attemptSkip)
+	sentTargets := make(map[codex.TargetAccount]bool)
+	slotFailure := p.prepareAgySkips(ctx, req, attempted)
 	var quota *codex.ErrQuotaReached
 	var result codex.Response
 	var err error
@@ -40,11 +41,15 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		}
 		sent, file, key, blocked := p.nextModel(req, attempted, slotFailure)
 		if file == nil {
-			return noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
+			resp, err := noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
+			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
+			return resp, err
 		}
 		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
 			// The chain order stays the priority; a smaller later target is no substitute (§8.4).
-			return triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
+			resp, err := triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
+			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
+			return resp, err
 		}
 		tried = appendFailed(tried, result)
 		result, err = p.sendAccount(ctx, sent, file, key, from, blocked.switchState(from, state))
@@ -60,25 +65,55 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if errors.Is(err, errAgyAcquire) {
 			slotFailure = err.Error()
 			from, state = agyAcquireFailure(sent, key, slotFailure)
-			attempted[key] = true
+			attempted[key] = attemptSkip{reason: "slot"}
 			result = codex.Response{} // No process ran; do not attribute a failed usage row.
 			continue
 		}
+		sentTargets[codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}] = true
 		var scope string
 		state, scope = p.accountResult(ctx, sent.Provider, key, sent.Model, result, err)
 		if scope == "" {
 			if err != nil {
-				return triedError(tried, result, err)
+				resp, err := triedError(tried, result, err)
+				resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
+				return resp, err
 			}
 			result.Tried = tried
+			result.Skipped = filterSkipped(blocked.skipped, sentTargets)
 			return result, err
 		}
 		if state.State == "quota" {
 			quota = &codex.ErrQuotaReached{Body: state.Reason}
 		}
-		attempted[scope] = true
+		attempted[scope] = attemptSkipFromState(state)
 		from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
 	}
+}
+
+type attemptSkip struct {
+	reason   string
+	resetsAt time.Time
+}
+
+func attemptSkipFromState(state accountState) attemptSkip {
+	switch {
+	case creditExhausted(state):
+		return attemptSkip{reason: "credit"}
+	case state.State == "exhausted":
+		until, _ := time.Parse(time.RFC3339, state.Until)
+		return attemptSkip{reason: "cooldown", resetsAt: until}
+	default:
+		return attemptSkip{reason: state.State}
+	}
+}
+
+func (p *fileProvider) prepareAgySkips(ctx context.Context, req codex.Request, attempted map[string]attemptSkip) string {
+	agyTried := make(map[string]bool)
+	failure := p.prepareAgyAttempts(ctx, req, agyTried)
+	for key := range agyTried {
+		attempted[key] = attemptSkip{reason: "slot"}
+	}
+	return failure
 }
 
 func agyAcquireFailure(sent codex.Request, key, failure string) (codex.TargetAccount, accountState) {
@@ -212,7 +247,7 @@ func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Re
 	return codex.Response{Tried: appendFailed(tried, result)}, err
 }
 
-func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, slotFailure string) (codex.Request, *providerFile, string, blockedTargets) {
+func (p *fileProvider) nextModel(req codex.Request, attempted map[string]attemptSkip, slotFailure string) (codex.Request, *providerFile, string, blockedTargets) {
 	var blocked blockedTargets
 	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier, ContextTokens: req.ContextTokens}}, req.Fallback...)
 	defer func() {
@@ -232,6 +267,9 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, s
 		}
 		for _, held := range seen.windows {
 			blocked.addWindow(held.account, held.window)
+		}
+		for _, skip := range seen.skipped {
+			blocked.addSkip(skip)
 		}
 		blocked.changed = blocked.changed || seen.changed
 		if seen.slot != "" {
@@ -384,10 +422,19 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 }
 
 func (p *fileProvider) selectAccount(provider, model string, tried map[string]bool, record bool) (*providerFile, string, blockedTargets) {
-	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, tried, record, "")
+	var skipped map[string]attemptSkip
+	if len(tried) > 0 {
+		skipped = make(map[string]attemptSkip, len(tried))
+		for key, ok := range tried {
+			if ok {
+				skipped[key] = attemptSkip{}
+			}
+		}
+	}
+	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, skipped, record, "")
 }
 
-func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]bool, record bool, slotFailure string) (*providerFile, string, blockedTargets) {
+func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]attemptSkip, record bool, slotFailure string) (*providerFile, string, blockedTargets) {
 	provider, model := target.Provider, target.Model
 	slotBlocks := p.agyBlocks(provider)
 	var stale map[string]accountState
@@ -397,14 +444,23 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	keys, blocked := p.accountOrder(provider)
+	if len(keys) == 0 {
+		reason := "missing"
+		if blocked.slot != "" {
+			reason = "slot"
+		}
+		addTargetSkip(&blocked, target, "", reason)
+	}
 	now := p.now()
 	for _, key := range keys {
 		if slotBlocks(key) {
 			blocked.addSlot(key, errSlotBusy.Error())
+			addTargetSkip(&blocked, target, key, "slot")
 			continue
 		}
-		if provider == "agy" && slotFailure != "" && tried[key] {
+		if skip, ok := tried[key]; ok && provider == "agy" && skip.reason == "slot" {
 			blocked.addSlot(key, slotFailure)
+			addTargetSkip(&blocked, target, key, "slot")
 			continue
 		}
 		if p.accountBlocked(target, key, tried, stale, record, &blocked, now) {
@@ -426,42 +482,85 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	return nil, "", blocked
 }
 
+func addTargetSkip(blocked *blockedTargets, target codex.Target, account, reason string) {
+	if target.Model != "" {
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: account, Reason: reason})
+	}
+}
+
+func filterSkipped(skipped []codex.Skipped, sent map[codex.TargetAccount]bool) []codex.Skipped {
+	var kept []codex.Skipped
+	for _, entry := range skipped {
+		if sent[codex.TargetAccount{Provider: entry.Provider, Model: entry.Model, Account: entry.Account}] {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept
+}
+
 // Caller holds the provider mutex.
-func (p *fileProvider) accountBlocked(target codex.Target, key string, tried map[string]bool, stale map[string]accountState, record bool, blocked *blockedTargets, now time.Time) bool {
+func (p *fileProvider) accountBlocked(target codex.Target, key string, tried map[string]attemptSkip, stale map[string]accountState, record bool, blocked *blockedTargets, now time.Time) bool {
 	if target.Model == "" {
 		return false
 	}
 	state := p.state.Accounts[key]
 	if until, held := accountExhaustion(state, now); held {
 		blocked.add(until)
+		reason := "cooldown"
+		if creditExhausted(state) {
+			reason = "credit"
+		}
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: reason, ResetsAt: until})
 		return true
 	}
-	if state.State == "rejected" && stale[key] != state || tried[key] {
+	if state.State == "rejected" && stale[key] != state {
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: "rejected"})
 		return true
 	}
+	if skip, ok := tried[key]; ok {
+		if skip.reason == "quota" && p.recordQuotaSkip(target, key, record, blocked, now) {
+			return true
+		}
+		if skip.reason != "" {
+			blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: skip.reason, ResetsAt: skip.resetsAt})
+		}
+		return true
+	}
+	return p.recordQuotaSkip(target, key, record, blocked, now)
+}
+
+// Caller holds the provider mutex.
+func (p *fileProvider) recordQuotaSkip(target codex.Target, key string, record bool, blocked *blockedTargets, now time.Time) bool {
 	w, skip := p.quotaSkip(target.Provider, key, target.Model, now)
 	if record {
 		blocked.changed = p.noteSkip(target.Provider, key, target.Model, w, skip) || blocked.changed
 	}
 	if skip {
 		blocked.addWindow(key, w)
+		blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: key, Reason: "quota", Window: w.Label, ResetsAt: w.ResetsAt})
 	}
 	return skip
 }
 
 // Caller holds the provider mutex. A quota applies across efforts; a CLI rejection does not.
-func (p *fileProvider) targetBlocked(target codex.Target, account string, tried map[string]bool, blocked *blockedTargets, now time.Time) bool {
+func (p *fileProvider) targetBlocked(target codex.Target, account string, tried map[string]attemptSkip, blocked *blockedTargets, now time.Time) bool {
 	if target.Model != "" && slices.Contains(config.CLIProviders, target.Provider) {
 		key := cliTargetKey(target.Provider, target.Model, target.Effort)
 		if cooldown := p.state.CLICooldowns[key]; cooldown.Until.After(now) {
 			blocked.addCooldown(cooldown)
+			blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: account, Reason: "cooldown", ResetsAt: cooldown.Until})
 			return true
 		}
-		if tried[key] {
+		if skip, ok := tried[key]; ok {
+			if skip.reason != "" {
+				blocked.addSkip(codex.Skipped{Provider: target.Provider, Model: target.Model, Account: account, Reason: skip.reason, ResetsAt: skip.resetsAt})
+			}
 			return true
 		}
 	}
-	return tried[account+"\x00"+target.Model]
+	_, ok := tried[account+"\x00"+target.Model]
+	return ok
 }
 
 func accountExhaustion(state accountState, now time.Time) (time.Time, bool) {
