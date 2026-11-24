@@ -17,9 +17,10 @@ export function useWorkspaceFinished(projects: readonly SourceInfo[]): Readonly<
     return {
       visible: state.visible,
       entries: projects.map(({ id, error }) => {
-        const finished = state.sources[id]?.finished;
+        const source = state.sources[id];
+        const finished = source?.finished;
         return {
-          id, error, goals: finished?.goals, rev: finished?.rev ?? '',
+          id, error, hasSource: Boolean(source), goals: finished?.goals, rev: finished?.rev ?? '',
           historyRevision: !error && (finished?.goals ?? 0) > 0
             ? JSON.stringify([panelRevision(state, id, historyTables), projectsRevision]) : '',
         };
@@ -34,8 +35,9 @@ export function useWorkspaceFinished(projects: readonly SourceInfo[]): Readonly<
     key: id, project: id, path: '/api/project-done?view=goals&sort=completed&dir=desc&page=1',
     revision: JSON.stringify([rev, historyRevision]),
   })), snapshot.visible, mergeHistory);
-  return useMemo(() => Object.fromEntries(snapshot.entries.map(({ id, error, goals }) => {
-    const empty = !error && goals === 0;
+  return useMemo(() => Object.fromEntries(snapshot.entries.flatMap(({ id, error, hasSource, goals }) => {
+    if (error || !hasSource) return [];
+    const empty = (goals ?? 0) === 0;
     const sourceError = history[id]?.data?.projects?.find(project => project.id === id)?.error;
     const value: SourceReads = {
       heads: empty ? { phase: 'ready', fresh: snapshot.visible, data: { goals: [] } } : heads[id] ?? unread(),
@@ -43,7 +45,7 @@ export function useWorkspaceFinished(projects: readonly SourceInfo[]): Readonly<
         : history[id] ?? unread(),
     };
     if (sourceError) value.history = { ...value.history, phase: 'error', fresh: false, error: sourceError };
-    return [id, value];
+    return [[id, value]];
   })), [snapshot, heads, history]);
 }
 /** A failed source keeps its earlier groups; other sources' newer pages stand. */

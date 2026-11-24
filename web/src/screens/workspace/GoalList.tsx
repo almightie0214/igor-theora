@@ -25,7 +25,7 @@ function unknownActivity(item: WorkspaceItem, model: WorkspaceModel) {
   return listed || model.history.ranges.find(range => range.project === target.project)?.hasMore !== true;
 }
 function recentUnconfirmed(model: WorkspaceModel) {
-  return model.coverage.some(({ finished }) => finished && (!readConfirmed(finished.heads) || !readConfirmed(finished.history)))
+  return model.coverage.some(({ snapshot, finished }) => snapshot && finished && (!readConfirmed(finished.heads) || !readConfirmed(finished.history)))
     || model.unknownRecent.some(item => unknownActivity(item, model));
 }
 export function ItemStatus({ item }: { item: WorkspaceItem }) {

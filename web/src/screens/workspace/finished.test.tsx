@@ -83,3 +83,15 @@ it('cancels project switch and hiding, rejects late replies, and distinguishes i
   await waitFor(() => expect(hook.result.current.B.heads.phase).toBe('error'));
   expect(hook.result.current.B.heads).toMatchObject({ fresh: false, data: { goals: [] }, error: 'disk' });
 });
+
+it('omits finished reads for sources without a snapshot or with a registry error until base arrives', () => {
+  const f = readFixture();
+  const hook = renderHook(() => useWorkspaceFinished([{ id: 'A' }, { id: 'C' }, { id: 'D', error: 'unreadable' }]), { wrapper: f.Wrapper });
+  expect(f.requests.calls).toHaveLength(0);
+  expect(hook.result.current.A).toMatchObject({ heads: { phase: 'ready', fresh: true }, history: { phase: 'ready', fresh: true } });
+  expect(hook.result.current.C).toBeUndefined();
+  expect(hook.result.current.D).toBeUndefined();
+  act(() => f.seed('C', { finished: { rev: 'empty', goals: 0 } }));
+  expect(hook.result.current.C).toMatchObject({ heads: { phase: 'ready', fresh: true, data: { goals: [] } }, history: { phase: 'ready', fresh: true, data: { total: 0 } } });
+  expect(hook.result.current.D).toBeUndefined();
+});

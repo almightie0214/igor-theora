@@ -144,12 +144,14 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
 
   // Before any reply: loading status only, no warning and no empty message.
   expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(list().queryByText('Goal이 없습니다.')).toBeNull();
 
   // Primary /events error before first base counts as current source failure.
   act(() => streams[0].dispatchEvent(new Event('error')));
   expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText('Goal이 없습니다.')).toBeNull();
 
   // First base arrives for A with a Goal row while /api/projects and /api/design are still pending.
@@ -157,6 +159,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
     snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [head('g', 'A')], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
   expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
   expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(list().queryByText('Goal이 없습니다.')).toBeNull();
 
@@ -170,6 +173,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   });
   expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
   expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
 
   // Foreign SSE error turns into warning; once B responds, warning and loading clear.
@@ -177,6 +181,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
   expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
   expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText('Goal이 없습니다.')).toBeNull();
 
   act(() => streams[1].emit('base', { sources: [{ project: 'B', after: 1,
@@ -187,6 +192,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText('Goal이 없습니다.')).toBeNull();
 
   // When all sources are empty and settled, only the empty message is shown.
@@ -194,6 +200,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   expect(list().getByText('Goal이 없습니다.')).toBeTruthy();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
 
   mounted.unmount();
   stop();
@@ -296,6 +303,62 @@ it('clears loading and shows empty for an unregistered ?project= filter once fir
   expect(list().queryByText('불러오는 중')).toBeNull();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(list().getByText('Goal이 없습니다.')).toBeTruthy();
+
+  mounted.unmount();
+  stop();
+});
+
+it.each(['/', '/?project=A'])('shows only loading before first base when /api/projects replies first on %s and hides recent-unconfirmed on registry source error', async path => {
+  history.replaceState({}, '', path);
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, url => { const stream = new Stream(url); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+  const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
+
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/projects')).toHaveLength(1));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({ projects: [{ id: 'A', name: 'Alpha' }] });
+  });
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(1));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/design')!.reply({ projects: [{ id: 'A' }], chats: [] });
+  });
+
+  // /api/projects and /api/design replied before first base('A'): show only loading, never recent-unconfirmed.
+  expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  // First base arrives for A with 0 finished goals: settles to empty without recent-unconfirmed.
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1,
+    snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }], chats: [] });
+  });
+  expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().queryByText('최근 활동 미확인')).toBeNull();
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().getByText('Goal이 없습니다.')).toBeTruthy();
+
+  if (path === '/') {
+    // A registry source error warns with '일부 자료 미확인' without duplicating '최근 활동 미확인'.
+    act(() => store.tables({ project: 'A', tables: ['projects'] }));
+    await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/projects')).toHaveLength(2));
+    await act(async () => {
+      requests.calls.filter(call => call.path === '/api/projects').at(-1)!.reply({
+        projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta', error: 'source unreadable' }],
+      });
+    });
+    expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
+    expect(list().getByText(/source unreadable/)).toBeTruthy();
+    expect(list().queryByText('최근 활동 미확인')).toBeNull();
+    expect(list().queryByText('불러오는 중')).toBeNull();
+  }
 
   mounted.unmount();
   stop();
