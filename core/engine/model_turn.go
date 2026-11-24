@@ -7,6 +7,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -19,6 +20,9 @@ func modelChain(role Role) []codex.Target {
 }
 
 func turnRole(role Role, plan store.ModelTurn) Role {
+	if plan.BasisProvider == "" && plan.BasisModel == "" {
+		return role
+	}
 	chain := modelChain(role)
 	for i, target := range chain {
 		if target.Provider != plan.BasisProvider || target.Model != plan.BasisModel {
@@ -76,29 +80,64 @@ func (e *Engine) modelTurnBasis(ctx context.Context, a *attemptState, source int
 	if err != nil {
 		return codex.Target{}, err
 	}
-	var last store.Run
+	var sourceRun, last store.Run
 	for _, run := range runs {
+		if run.ID == source {
+			sourceRun = run
+		}
 		if run.ID <= source && run.ParentRun == 0 && (run.Stage == "implement" || run.Stage == "prepare") {
 			last = run
 		}
 	}
 	if last.ID == 0 {
+		if modelIndependentFailure(sourceRun, last, false) {
+			return keepTurnBasis(a), nil
+		}
 		return codex.Target{}, nil
 	}
 	events, err := e.deps.Store.Events(ctx, last.ID)
 	if err != nil {
 		return codex.Target{}, err
 	}
-	return readTurnBasis(events)
-}
-
-func readTurnBasis(events []store.Event) (codex.Target, error) {
-	requests, err := RunRequests(events)
+	basis, sentRequest, err := readTurnBasis(events)
 	if err != nil {
 		return codex.Target{}, err
 	}
+	if modelIndependentFailure(sourceRun, last, sentRequest) {
+		return keepTurnBasis(a), nil
+	}
+	return basis, nil
+}
+
+func keepTurnBasis(a *attemptState) codex.Target {
+	if a.modelTurn == nil {
+		return codex.Target{}
+	}
+	return codex.Target{Provider: a.modelTurn.BasisProvider, Model: a.modelTurn.BasisModel}
+}
+
+// modelIndependentFailure reports failures whose outcome does not depend on
+// which model in the chain starts first.
+func modelIndependentFailure(source, last store.Run, sentRequest bool) bool {
+	if source.ID == 0 {
+		return false
+	}
+	if !graph.ConsumesAttempt(source.Failure) {
+		return true
+	}
+	if source.Failure != graph.ContextOverflow {
+		return false
+	}
+	return isGoalSpecSizeResult(source.Result) || (source.ID == last.ID && !sentRequest)
+}
+
+func readTurnBasis(events []store.Event) (codex.Target, bool, error) {
+	requests, err := RunRequests(events)
+	if err != nil {
+		return codex.Target{}, false, err
+	}
 	var planned, sent codex.Target
-	found := false
+	found, sentRequest := false, false
 	var request codex.Request
 	index := 0
 	for _, event := range events {
@@ -108,7 +147,7 @@ func readTurnBasis(events []store.Event) (codex.Target, error) {
 				ModelStart *codex.Target `json:"model_start"`
 			}
 			if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-				return codex.Target{}, err
+				return codex.Target{}, false, err
 			}
 			if note.ModelStart != nil {
 				planned = *note.ModelStart
@@ -116,10 +155,13 @@ func readTurnBasis(events []store.Event) (codex.Target, error) {
 		case agent.ModelRequest:
 			request = requests[index]
 			index++
+			if !request.Refresh && !agent.CheckpointRequest(request) {
+				sentRequest = true
+			}
 		case agent.ModelResponse:
 			var response codex.Response
 			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
-				return codex.Target{}, err
+				return codex.Target{}, false, err
 			}
 			if !request.Refresh && !response.Refresh && !agent.CheckpointRequest(request) {
 				sent = codex.Target{Provider: response.Provider, Model: response.Model}
@@ -128,9 +170,9 @@ func readTurnBasis(events []store.Event) (codex.Target, error) {
 		}
 	}
 	if found {
-		return sent, nil
+		return sent, sentRequest, nil
 	}
-	return planned, nil
+	return planned, sentRequest, nil
 }
 
 func (e *Engine) modelTurnSettings(ctx context.Context, a *attemptState, stage string) (*Settings, error) {
