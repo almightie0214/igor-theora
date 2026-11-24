@@ -64,6 +64,7 @@ Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하
 - 요청 거부는 그 요청 안에서만 같은 (계정, 모델)을 빼고 다음 대상으로 넘기며(전환 reason `request`) 다른 run·다음 요청에는 남지 않는다. 모든 대상이 거부하면 오류 원문을 run 결과에 남긴다.
 - `rejected`는 거부를 낸 자격 판(API 키·서비스 계정 원본·access token·refresh token) 동안 유지하고, 자격 파일이 다른 판으로 바뀌면 풀린다. 이전 판의 늦은 거부는 새 판을 막지 않는다. 남은 대상이 없으면 엔진 admission과 해당 설계 대화는 자격 파일이 바뀔 때까지 인증 대기한다. 요청 거부는 인증 대기를 만들지 않는다.
 - provider 장애와 소진은 Task의 결함이 아니다. 전역 backoff이며 attempt를 쓰지 않는다([[Task-생명주기]]).
+- 요청 전에 건너뛴 대상(이유·창·초기화 시각)은 `Tried`와 별도로 `Response.Skipped`에 담겨 run 이벤트와 `theora log`에 남는다 → [[건너뛴-모델-기록]].
 - 오류로 끝난 마지막 대상의 실패 응답 usage도 버리지 않는다. `fileProvider.Complete`의 `triedError`가 실패 응답을 `Tried`에 넣고 `sendAccount`가 실패 응답에도 Provider·Model·Account를 채워 `usage` 표 `tried` 행이 한 번 생긴다(HTTP·CLI 공통).
 - CLI provider의 모델 미지원은 위 계정 단위 1시간 쉼 대신 (provider·모델·강도) 단위 쉼(`accounts.state`의 `cli_cooldowns`)으로 기록된다 → [[구독-CLI-provider#사슬·계정·설정에 잇기]].
 
