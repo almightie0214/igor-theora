@@ -42,7 +42,7 @@ description: 대화 알림 push가 기기 키로 암호화되어 대화 주소�
 
 ## 서버: 알림 하나가 push 하나가 되는 길
 
-- **알림 자료.** `pushNotice`의 `Chat`·`Title`·`Text`는 `json:"-"`라 저장되지 않는다. `pushProjectNotices`가 `Store.DesignNotices`(`core/store/design_notices.go`)의 `ChatID`·`Title`·`Text`로 채운다. 새 DB 쿼리는 없다. 실패 선택·엔진·Jev 알림은 `Chat`이 0이다.
+- **알림 자료.** `pushNotice`의 `Chat`·`Title`·`Text`는 `json:"-"`라 저장되지 않는다. `pushProjectNotices`가 `Store.DesignNotices`(`core/store/design_notices.go`)의 `ChatID`·`Title`·`Text`로 채운다. 새 DB 쿼리는 없다. 실패 선택·엔진·Jev 알림은 `Chat`이 0이다. 실패 선택 알림은 끝나지 않은 Task의 것만 후보가 된다 → [[실패-선택-알림의-수명]].
 - **프로젝트 표식.** `noticeRecordProject`(`notice_watch.go`)는 프로젝트를 살필 때마다 `{Key:"project", Baseline:true}`를 함께 기록한다. `recordNotices`는 이 표식이 **이전에** 기록돼 있던 프로젝트의 대화 알림만 대화별 push로 만든다. 표식이 없던 프로젝트(새로 등록했거나 기록 파일이 없음)에서 처음 들어온 새 키는 대화별 push 대신 일반 push 하나가 된다. 새 프로젝트의 지난 대화마다 폰이 울리는 일을 막으려는 것이다.
 - **outbox.** `recordNotices`(`push_notices.go`)는 오류만 돌려준다. `Baseline`이 아닌 새 키를 모두 메모리 `pushStore.outbox`에 넣되, 키 집합을 디스크에 저장한 **뒤에만** 공개한다. 같은 tag는 나중 것이 앞 것의 자리에서 덮는다(`pushEnqueue`). tag가 없는 일반 항목은 따로 쌓인다. outbox는 디스크에 쓰지 않으므로 보내기 전에 프로세스가 죽으면 그 push는 나가지 않는다(받은편지함과 안 읽은 표시는 그대로 남는다). 예전의 "보낼 것 있음" bool과 `noticeWatch.fresh` 누적은 없다.
 - **보내기.** `sendPending(ctx, wg)`은 outbox가 비면 설정 파일도 읽지 않고 돌아간다. 아니면 기기마다 `queueDevice`로 대기열에 넣는다. 대기 중인 같은 tag는 내용만 바뀐다. 일반 항목은 그 기기에 일반 push가 보내는 중이거나 대기 중이면 버린다. 이 호출은 `noticeWatch.dispatch`가 round마다 한다.

@@ -78,7 +78,7 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 
 새 표·schema·폴링은 없다. 기존 실패 선택 알림 경로(`failure_choice` 이벤트와 `FailureChoiceNotices`)에 선택값 `goal_review_stopped`로 얹는다(`writeFailureChoice`, `core/store/attempt_choice.go`).
 
-- **받은편지함.** `choiceNoticeText`(`cmd/theora/cycle_notice.go`)가 `<Task 제목>: <실패 종류> 반복 — Goal 리뷰를 멈췄다(run <id>), start로 다시 시작` 줄을 만든다. 번역은 `core/lang/<언어>/notice.json`이며 `cmd/theora/cycle_notice_test.go`가 언어마다 있는지 본다. 이 알림은 다른 실패 선택 알림처럼 push 알림 후보에도 오른다(`pushCycleNotices`).
+- **받은편지함.** `choiceNoticeText`(`cmd/theora/cycle_notice.go`)가 `<Task 제목>: <실패 종류> 반복 — Goal 리뷰를 멈췄다(run <id>), start로 다시 시작` 줄을 만든다. 번역은 `core/lang/<언어>/notice.json`이며 `cmd/theora/cycle_notice_test.go`가 언어마다 있는지 본다. 이 알림은 다른 실패 선택 알림처럼 push 알림 후보에도 오른다(`pushCycleNotices`). 받은편지함·push에는 그 Task가 끝나지 않은 동안만 오른다 → [[실패-선택-알림의-수명]].
 - **`theora status`.** `stoppedGoalReviews`(`cmd/theora/output.go`)가 Goal review가 아직 done이 아니고 마지막 run이 알림을 가진 실패 run일 때 사유 칸에 `goal_review stopped: <실패 종류> run <id>`를 보인다. 마지막 run이 바뀌면(재시작) 사라진다.
 
 ## 하지 않는 것
