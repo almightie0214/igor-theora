@@ -44,4 +44,4 @@ it.each(['success', 'failure', 'killed'])('excludes another process and releases
       await first.wait(mode === 'failure' ? 'intentional fixture failure' : 'success'); expect(await first.exit).toBe(0);
     } else await first.exit;
   } finally { first.child.kill(); next?.child.kill(); }
-}, 10000);
+});

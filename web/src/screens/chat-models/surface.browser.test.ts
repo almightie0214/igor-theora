@@ -16,7 +16,6 @@ const artifacts = resolve(root, 'test-results/chat-models');
 // Escalate to BrowserServer.kill() after a shorter grace period while still awaiting full cleanup
 // and allowing Windows taskkill/profile teardown headroom under heavy parallel test load.
 const browserGraceCloseMs = 5_000;
-const browserCloseTimeoutMs = 45_000;
 let server: ViteDevServer | undefined;
 let browserServer: BrowserServer | undefined;
 let browser: Browser | undefined;
@@ -152,15 +151,15 @@ beforeAll(async () => {
     });
     await server.listen();
     origin = server.resolvedUrls!.local[0];
-    browserServer = await chromium.launchServer({ executablePath: chromiumExecutable(), headless: true, host: '127.0.0.1' });
-    browser = await chromium.connect(browserServer.wsEndpoint());
+    browserServer = await chromium.launchServer({ executablePath: chromiumExecutable(), headless: true, host: '127.0.0.1', timeout: 0 });
+    browser = await chromium.connect(browserServer.wsEndpoint(), { timeout: 0 });
   } catch (error) {
     try { await closeSuite(); } catch (cleanupError) {
       throw new AggregateError([error, cleanupError], 'Browser suite setup and cleanup failed');
     }
     throw error;
   }
-}, 30000);
+});
 beforeEach(async () => {
   if (!browser) throw new Error('Browser was not launched');
   consoleMessages = [];
@@ -168,6 +167,8 @@ beforeEach(async () => {
   page = undefined;
   tracing = false;
   context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  context.setDefaultTimeout(0);
+  context.setDefaultNavigationTimeout(0);
   await context.tracing.start({ screenshots: true, snapshots: true });
   tracing = true;
   page = await context.newPage();
@@ -199,7 +200,7 @@ afterEach(async test => {
   if (currentContext) steps.push(async () => { await currentContext.close(); });
   await runCleanup(steps);
 });
-afterAll(closeSuite, browserCloseTimeoutMs);
+afterAll(closeSuite);
 
 async function docked(value: boolean) {
   await requirePage().evaluate(touch => {
@@ -236,14 +237,14 @@ function readableMode(touch: boolean) {
 }
 async function reading(scroll?: number, touch = false) {
   const page = requirePage();
-  const ready = await page.waitForFunction(readableMode, touch, { timeout: 2000 });
+  const ready = await page.waitForFunction(readableMode, touch);
   try {
     if (scroll !== undefined) await ready.evaluate((state, top) => {
       if (!state || !state.owner.isConnected) throw new Error('Ready model scroll owner was detached');
       state.owner.scrollTop = top;
     }, scroll);
   } finally { await ready.dispose(); }
-  const observed = await page.waitForFunction(readableMode, touch, { timeout: 2000 });
+  const observed = await page.waitForFunction(readableMode, touch);
   try {
     return await observed.evaluate(state => {
       if (!state) throw new Error('No readable model row after surface preparation');

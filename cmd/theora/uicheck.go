@@ -556,8 +556,6 @@ func uicheckSplit(sample *uicheckSamples) string {
 
 // The console keeps an EventSource open, so --virtual-time-budget never runs out; --timeout bounds the wait.
 func uicheckCapture(ctx context.Context, browser, url, png string, width, height int) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
 	profile, err := os.MkdirTemp("", "theora-uicheck-browser-")
 	if err != nil {
 		return err

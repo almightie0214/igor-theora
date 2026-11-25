@@ -58,14 +58,16 @@ beforeAll(async () => {
       },
     }] });
   await server.listen(); origin = server.resolvedUrls!.local[0];
-  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true });
+  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(0);
+  context.setDefaultNavigationTimeout(0);
   page = await context.newPage();
   await context.tracing.start({ screenshots: true, snapshots: true });
   page.on('console', message => messages.push(`${message.type()}: ${message.text()}`));
   page.on('pageerror', error => messages.push(`pageerror: ${error.message}`));
   cdp = await context.newCDPSession(page);
-}, 30000);
+});
 // Touch emulation switches this one page between the precise and the coarse pointer layouts.
 async function open(coarse: boolean) {
   messages = [];

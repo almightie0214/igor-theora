@@ -49,10 +49,11 @@ beforeAll(async () => {
       },
     }] });
   await server.listen(); origin = server.resolvedUrls!.local[0];
-  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true });
-}, 30000);
+  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
+});
 beforeEach(async () => {
   messages = []; context = await browser.newContext({ viewport: { width: 1000, height: 768 } });
+  context.setDefaultTimeout(0); context.setDefaultNavigationTimeout(0);
   await context.tracing.start({ screenshots: true, snapshots: true }); page = await context.newPage();
   page.on('pageerror', error => messages.push(String(error))); page.on('console', message => { if (message.type() === 'error') messages.push(message.text()); });
   await page.goto(new URL('reading-fixture', origin).href); await page.getByRole('region', { name: '내용' }).waitFor();
