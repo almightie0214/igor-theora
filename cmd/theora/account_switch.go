@@ -45,7 +45,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
 			return resp, err
 		}
-		if sent.ContextTokens > 0 && req.NeedsWindow > sent.ContextTokens {
+		if windowTooSmall(sent, req.NeedsWindow) {
 			// The chain order stays the priority; a smaller later target is no substitute (§8.4).
 			resp, err := triedError(tried, result, &codex.ErrWindowTooSmall{Provider: sent.Provider, Model: sent.Model, ContextTokens: sent.ContextTokens})
 			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
@@ -88,6 +88,11 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		attempted[scope] = attemptSkipFromState(state)
 		from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
 	}
+}
+
+// agy는 스스로 창을 관리한다(실측 2026-11-25).
+func windowTooSmall(sent codex.Request, needs int) bool {
+	return sent.Provider != "agy" && sent.ContextTokens > 0 && needs > sent.ContextTokens
 }
 
 type attemptSkip struct {

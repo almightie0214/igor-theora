@@ -51,7 +51,7 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 압축은 첫 패킷을 보호하고 `CompactionFits`(low-water 25%, checkpoint 5%, `core/agent/compaction.go`)로 판정한다. 실제 압축(`compactToWindow`, `core/agent/compaction_run.go`)은 고정 프롬프트(instructions·tools)를 창에서 뺀 `itemWindow`로 판정하므로, 첫 패킷만 재면 낙관적이다. 그래서 검사도 같은 계산을 쓴다.
 
 - `agent.InitialRequestFits`(`core/agent/compaction.go`)가 spec의 부작용 없는 사본(`Prior`·`SelectSkills`·`SkillVersions`·`Sink` 제거)으로 `requestFrame`을 만들고 `itemWindow`·`inputChars`·`CompactionFits`를 한 곳에서 계산한다. 같은 계산을 엔진에 복제하지 않는다.
-- `checkGoalSpecSize`(`core/engine/goal_review_index.go`)가 호출한다. 창은 그 run이 쓸 사슬(주 대상과 `Fallback`)에서 0보다 큰 가장 작은 `ContextTokens`(`specMinContextTokens`), 비율은 `agent.AgentDefaultCharsPerToken`(1.3)이다. 새 상수나 설정 키는 없다. 창이 미설정(0 이하)이면 검사하지 않는다.
+- `checkGoalSpecSize`(`core/engine/goal_review_index.go`)가 호출한다. 창은 그 run이 쓸 사슬(주 대상과 `Fallback`)에서 `agy` 대상을 뺀 뒤 0보다 큰 가장 작은 `ContextTokens`(`specMinContextTokens`), 비율은 `agent.AgentDefaultCharsPerToken`(1.3)이다. 새 상수나 설정 키는 없다. agy 대상에는 Theora 창 판정·compaction을 하지 않으므로 사슬이 모두 `agy`이거나 남은 대상의 창이 미설정(0 이하)이면 검사하지 않는다.
 - 구현자는 `ask_reviewer`·`wait_answer` 도구 스키마가 실제 요청의 `req.Tools`에 들어간다. `runAdvised`가 이 도구를 바인딩하므로 검사도 사본에 같은 바인딩(`bindAdvisors`·`bindProducers`·`bindAnswerWait`)을 해야 고정 프롬프트 차감이 같다. 빠뜨리면 구현자 쪽 창이 과대 계산된다.
 - 호출 자리는 둘이다: 최초 Goal review run(`runGoalReview`: 패킷·manifest·reviewer worktree를 만든 뒤 모델 호출 전)과 수정 Task의 `agent()`(`core/engine/stages.go`: 구현·리뷰 모두, `a.task.ID == "goal-review"`이고 `spec.Prior == nil`인 첫 요청일 때만). 일반 Task 패킷으로는 넓히지 않았다.
 

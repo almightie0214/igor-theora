@@ -24,6 +24,7 @@ func TestGoalReviewIndex(t *testing.T) {
 	t.Run("chain-min-window-520k", checkGoalReviewChainMinWindow)
 	t.Run("diff-tool-authorized-ranges", parallelFixtureBubble(checkGoalReviewDiffAuthorization))
 	t.Run("performance-no-extra-db-or-git", parallelFixtureBubble(checkGoalReviewIndexPerformance))
+	t.Run("spec-min-context-tokens", checkSpecMinContextTokens)
 }
 
 func seedIndexedGoalTasks(t *testing.T, count int, withDecisions func(int) bool, readTables ...string) (*fixture, map[string]agent.DiffRange) {
@@ -726,5 +727,57 @@ func checkGoalReviewIndexPerformance(t *testing.T) {
 	}
 	if !strings.Contains(packet, "# Task index") {
 		t.Fatal("missing # Task index")
+	}
+}
+
+func checkSpecMinContextTokens(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		spec agent.Spec
+		want int
+	}{
+		{
+			name: "agy-only",
+			spec: agent.Spec{
+				ProviderName: "agy", ContextTokens: 512000,
+				Fallback: []codex.Target{{Provider: "agy", ContextTokens: 512000}},
+			},
+			want: 0,
+		},
+		{
+			name: "agy-primary-with-codex-and-claude",
+			spec: agent.Spec{
+				ProviderName: "agy", ContextTokens: 512000,
+				Fallback: []codex.Target{
+					{Provider: "codex", ContextTokens: 872000},
+					{Provider: "claude", ContextTokens: 1000000},
+				},
+			},
+			want: 872000,
+		},
+		{
+			name: "codex-primary-with-agy-fallback",
+			spec: agent.Spec{
+				ProviderName: "codex", ContextTokens: 872000,
+				Fallback: []codex.Target{{Provider: "agy", ContextTokens: 512000}},
+			},
+			want: 872000,
+		},
+		{
+			name: "claudecode-primary-keeps-window",
+			spec: agent.Spec{
+				ProviderName: "claudecode", ContextTokens: 200000,
+				Fallback: []codex.Target{{Provider: "agy", ContextTokens: 512000}},
+			},
+			want: 200000,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := specMinContextTokens(tc.spec); got != tc.want {
+				t.Fatalf("specMinContextTokens(%+v) = %d, want %d", tc.spec, got, tc.want)
+			}
+		})
 	}
 }

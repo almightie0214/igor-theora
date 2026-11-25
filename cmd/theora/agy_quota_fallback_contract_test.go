@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -24,6 +26,7 @@ func checkAgyQuotaFallback(t *testing.T) {
 	t.Run("throttledRecheck", checkAgyQuotaThrottledRecheck)
 	t.Run("identityChange", checkAgyQuotaIdentityChange)
 	t.Run("holderConflict", checkAgyQuotaHolderConflict)
+	t.Run("windowOutsourced", checkAgyWindowOutsourced)
 }
 
 type agyQuotaTestFixture struct {
@@ -559,4 +562,55 @@ func checkAgyQuotaHolderConflict(t *testing.T) {
 	if len(quotaRowsByKey(t, q.p.store)["agy"].Windows) != 0 || len(agyState(t, q.f).Holders) != 1 {
 		t.Fatalf("holder conflict wrote quota or dropped holder: %+v", agyState(t, q.f))
 	}
+}
+
+func checkAgyWindowOutsourced(t *testing.T) {
+	t.Run("agySendsBeyondContextTokens", func(t *testing.T) {
+		q := newAgyQuotaTestFixture(t)
+		seedAgy(t, q.f, "a")
+		req := codex.Request{
+			Provider: "agy", Model: "gemini-4-carbon", Effort: "high",
+			ContextTokens: 512000, NeedsWindow: 600000, RunID: "agy-window-bypass",
+		}
+		resp, err := q.p.Complete(t.Context(), req)
+		designOK(t, err)
+		compareEqual(t, resp.Status, "completed")
+		compareEqual(t, resp.Provider, "agy")
+		compareEqual(t, resp.Model, "gemini-4-carbon")
+		compareEqual(t, resp.Account, "agy")
+		compareEqual(t, q.starts, 1)
+		compareEqual(t, q.called, []string{"a/gemini-4-carbon/high"})
+	})
+	t.Run("agyQuotaFallbackToCodexChecksWindow", func(t *testing.T) {
+		q := newAgyQuotaTestFixture(t)
+		seedAgy(t, q.f, "a")
+		q.remaining = 0
+		q.refresh(t)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Error("refused codex fallback target received the request")
+			sendCompleted(w)
+		}))
+		defer srv.Close()
+		path := filepath.Join(q.p.dir, accountFileName("codex", 1, ".json"))
+		writeProviderLogin(t, path, "codex", "codex", q.now.Add(24*time.Hour), q.now)
+		q.p.files["codex"] = &providerFile{path: path}
+		_, err := q.p.loadClient("codex", q.p.files["codex"])
+		designOK(t, err)
+		switchClient(q.p, "codex", srv.URL, nil)
+		req := codex.Request{
+			Provider: "agy", Model: "gemini-4-carbon", Effort: "high",
+			ContextTokens: 512000, NeedsWindow: 900000, RunID: "agy-quota-to-codex",
+			Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", ContextTokens: 872000}},
+		}
+		resp, err := q.p.Complete(t.Context(), req)
+		var tooSmall *codex.ErrWindowTooSmall
+		if !errors.As(err, &tooSmall) {
+			t.Fatalf("expected ErrWindowTooSmall for codex fallback, got resp=%+v err=%v", resp, err)
+		}
+		compareEqual(t, *tooSmall, codex.ErrWindowTooSmall{Provider: "codex", Model: "gpt-6.1-sol", ContextTokens: 872000})
+		compareEqual(t, q.starts, 0)
+		if len(resp.Skipped) != 1 || resp.Skipped[0].Provider != "agy" || resp.Skipped[0].Reason != "quota" {
+			t.Fatalf("expected agy quota skip before codex window check, got %+v", resp.Skipped)
+		}
+	})
 }

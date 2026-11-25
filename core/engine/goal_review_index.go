@@ -12,9 +12,12 @@ import (
 )
 
 func specMinContextTokens(spec agent.Spec) int {
-	minTokens := spec.ContextTokens
+	minTokens := 0
+	if spec.ProviderName != "agy" && spec.ContextTokens > 0 {
+		minTokens = spec.ContextTokens
+	}
 	for _, target := range spec.Fallback {
-		if target.ContextTokens <= 0 {
+		if target.Provider == "agy" || target.ContextTokens <= 0 {
 			continue
 		}
 		if minTokens <= 0 || target.ContextTokens < minTokens {
