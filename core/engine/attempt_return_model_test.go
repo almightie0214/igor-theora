@@ -49,21 +49,26 @@ func bubblecheckAttemptReturnLater(t *testing.T) {
 	}
 	returnReader(t, f)
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil || f.task("t1").Attempt != 3 {
+		t.Fatal("second failure did not retry", out, f.task("t1"))
+	}
+	returnReader(t, f)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	out := f.e.attempt(f.ctx, f.task("t1"), nil)
 	if out.err != nil {
 		t.Fatal(out.err)
 	}
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
-		t.Fatal("exhausted retry did not split", task, f.log.String())
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
+		t.Fatal("exhausted retries did not split", task, f.log.String())
 	}
-	notices, err := f.db.FailureChoiceNotices(f.ctx)
-	designOK(t, err)
-	if len(notices) != 2 || notices[0].Choice != "continue" || notices[0].Fallback || notices[1].Choice != "split" || notices[1].Tasks != 1 {
-		t.Fatal("each step recorded one notice", notices)
-	}
+	assertChoiceNotices(t, f, []choiceNoticeWant{
+		{choice: "continue", keep: true},
+		{choice: "continue"},
+		{choice: "split", tasks: 1},
+	})
 	if f.provider.count("t1/reviewer") != 1 {
-		t.Fatal("the first failure asked for a judgment", f.log.String())
+		t.Fatal("earlier failures asked for a judgment", f.log.String())
 	}
 	for _, run := range runsAt(f.runs("t1"), "capture") {
 		if run.Failure != graph.EmptyCandidate || countAttemptAdvice(t, f, run.ID, true) != 1 {
@@ -84,14 +89,14 @@ func bubblecheckAttemptReturnConversation(t *testing.T) {
 	a := laneAttempt(t, f)
 	f.provider.set("t1/a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		resp := writeSubmit("t1.txt", "first\n")
-		resp.Provider, resp.Model = req.Provider, req.Model
+		resp.Provider, resp.Model = "codex", "b"
 		return resp, nil
 	})
 	designOK(t, f.e.implement(f.ctx, a))
 	designOK(t, f.e.closeStage(f.ctx, a, nil, ""))
 	// The preceding real implementation has a restorable conversation and a dirty tree.
 	implement := runsAt(f.runs("t1"), "implement")[0]
-	appendRestartEvent(t, f, implement.ID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "a", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old dialogue only"}}}, f.clock.Now())
+	appendRestartEvent(t, f, implement.ID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "b", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "old dialogue only"}}}, f.clock.Now())
 	designOK(t, f.e.openStage(f.ctx, a, "merge"))
 	source := a.runID
 	designOK(t, f.db.FinishRun(f.ctx, source, "failed", graph.MergeRaced, `{}`, f.clock.Now()))
@@ -145,6 +150,14 @@ func bubblecheckAttemptReturnProvider(t *testing.T) {
 	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), second, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
+	a2 := f.e.newAttempt(f.task("t1"), nil)
+	a2.choiceSource = second
+	designOK(t, f.e.returnAttempt(f.ctx, a2).err)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	third := openCaptureFailure(t, f)
+	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), third, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
 	})
@@ -153,18 +166,39 @@ func bubblecheckAttemptReturnProvider(t *testing.T) {
 	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
 	designOK(t, f.e.collect(f.ctx))
 	task := f.task("t1")
-	if task.Status != graph.ReadyStatus || task.Attempt != 3 || f.provider.count("t1/reviewer") != 1 {
+	if task.Status != graph.ReadyStatus || task.Attempt != 4 || f.provider.count("t1/reviewer") != 1 {
 		t.Fatal("outage stopped the Task or reasked its judgment", task, f.log.String())
 	}
 	if f.e.canStart() {
 		t.Fatal("provider outage lost its backoff")
 	}
-	notices, err := f.db.FailureChoiceNotices(f.ctx)
-	designOK(t, err)
-	if len(notices) != 2 || notices[0].Choice != "continue" || notices[1].Choice != "continue" || !notices[1].Fallback {
-		t.Fatal("outage did not fall back to a retry", notices)
-	}
+	assertChoiceNotices(t, f, []choiceNoticeWant{
+		{choice: "continue", keep: true},
+		{choice: "continue"},
+		{choice: "continue", fallback: true},
+	})
 	if f.provider.count("t1/implementer") != 0 {
 		t.Fatal("outage bypassed the choice")
+	}
+}
+
+type choiceNoticeWant struct {
+	choice         string
+	tasks          int
+	fallback, keep bool
+}
+
+func assertChoiceNotices(t *testing.T, f *fixture, want []choiceNoticeWant) {
+	t.Helper()
+	notices, err := f.db.FailureChoiceNotices(f.ctx)
+	designOK(t, err)
+	if len(notices) != len(want) {
+		t.Fatalf("notices = %+v; want %d", notices, len(want))
+	}
+	for i, w := range want {
+		n := notices[i]
+		if n.Choice != w.choice || n.Fallback != w.fallback || n.Keep != w.keep || (w.tasks > 0 && n.Tasks != w.tasks) {
+			t.Fatalf("notice[%d] = %+v; want %+v", i, n, w)
+		}
 	}
 }

@@ -250,15 +250,15 @@ const (
 	ChoiceSplit FailureChoice = "split"
 )
 
-// ChooseFailure is the only rule after an exhausted failure: retry first, split after a failed retry.
-func ChooseFailure(failure Failure, retried, compare bool) FailureChoice {
+// ChooseFailure is the only rule after an exhausted failure: retry on step 0 and 1, then split.
+func ChooseFailure(failure Failure, step int, compare bool) FailureChoice {
 	if !ConsumesAttempt(failure) {
 		return ChoiceNone
 	}
 	if compare {
 		return ChoiceRetry
 	}
-	if retried {
+	if step >= 2 {
 		return ChoiceSplit
 	}
 	return ChoiceRetry

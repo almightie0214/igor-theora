@@ -83,7 +83,7 @@ func bubblecheckAttemptReturnSplit(t *testing.T) {
 	}
 	awaitAttempt(f, job)
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatal("exhausted retry did not split", task, f.log.String())
 	}
 	if countAttemptAdvice(t, f, second, true) != 1 {
@@ -91,7 +91,7 @@ func bubblecheckAttemptReturnSplit(t *testing.T) {
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	if len(notices) != 2 || notices[0].Choice != "continue" || notices[1].Choice != "split" || notices[1].Tasks == 0 || notices[1].Fallback {
+	if len(notices) != 3 || notices[0].Choice != "continue" || !notices[0].Keep || notices[1].Choice != "continue" || notices[1].Keep || notices[2].Choice != "split" || notices[2].Tasks == 0 || notices[2].Fallback {
 		t.Fatal("each step leaves one notice", notices)
 	}
 }
@@ -266,7 +266,7 @@ func bubblecheckAttemptReturnProduction(t *testing.T) {
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	if len(notices) != 1 || notices[0].Choice != "continue" || notices[0].Fallback {
+	if len(notices) != 1 || notices[0].Choice != "continue" || notices[0].Fallback || !notices[0].Keep {
 		t.Fatal("retry left one notice", notices)
 	}
 }

@@ -226,7 +226,7 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 			}
 		})
 	}
-	if ConsumesAttempt(StoppedCheck) || ChooseFailure(StoppedCheck, false, false) != ChoiceNone {
+	if ConsumesAttempt(StoppedCheck) || ChooseFailure(StoppedCheck, 0, false) != ChoiceNone {
 		t.Fatal("stopped_check must not consume attempt")
 	}
 }

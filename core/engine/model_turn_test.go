@@ -14,87 +14,35 @@ import (
 	"testing/synctest"
 )
 
+type modelTurnCase struct {
+	name, mode, sent, served string
+	step                     int
+	chain, current, later    []string
+	want                     []string
+}
+
 func TestModelTurn(t *testing.T) {
 	t.Parallel()
-	for _, row := range []struct {
-		name, mode, sent, served string
-		chain, current, later    []string
-		want                     []string
-	}{
-		{"two", "response", "a", "", []string{"a", "b"}, nil, nil, []string{"b", "a"}},
-		{"fallback not served", "response", "b", "a", []string{"a", "b", "c"}, nil, nil, []string{"c", "a", "b"}},
-		{"last", "response", "c", "", []string{"a", "b", "c"}, nil, nil, []string{"a", "b", "c"}},
-		{"single", "response", "a", "", []string{"a"}, nil, nil, []string{"a"}},
-		{"before send", "planned", "", "", []string{"a", "b"}, nil, nil, []string{"b", "a"}},
-		{"basis deleted", "response", "b", "", []string{"a", "b"}, []string{"c", "a"}, nil, []string{"c", "a"}},
-		{"old unrecorded", "missing", "", "", []string{"a", "b"}, nil, nil, []string{"a", "b"}},
-		{"new settings", "response", "a", "", []string{"a", "b"}, []string{"c", "a", "b"}, nil, []string{"b", "c", "a"}},
-		{"later chain", "response", "a", "", []string{"a", "b"}, nil, []string{"x", "a", "y"}, []string{"y", "x", "a"}},
-		{"later basis deleted", "response", "a", "", []string{"a", "b"}, nil, []string{"x"}, []string{"x"}},
-		{"later single expanded", "response", "a", "", []string{"a"}, nil, []string{"x", "a"}, []string{"x", "a"}},
+	for _, row := range []modelTurnCase{
+		{"step 1 keeps first", "response", "a", "", 1, []string{"a", "b"}, nil, nil, []string{"a", "b"}},
+		{"step 1 keeps fallback", "response", "b", "a", 1, []string{"a", "b", "c"}, nil, nil, []string{"b", "c", "a"}},
+		{"step 1 keeps last", "response", "c", "", 1, []string{"a", "b", "c"}, nil, nil, []string{"c", "a", "b"}},
+		{"step 1 single", "response", "a", "", 1, []string{"a"}, nil, nil, []string{"a"}},
+		{"two", "response", "a", "", 2, []string{"a", "b"}, nil, nil, []string{"b", "a"}},
+		{"fallback not served", "response", "b", "a", 2, []string{"a", "b", "c"}, nil, nil, []string{"c", "a", "b"}},
+		{"last", "response", "c", "", 2, []string{"a", "b", "c"}, nil, nil, []string{"a", "b", "c"}},
+		{"single", "response", "a", "", 2, []string{"a"}, nil, nil, []string{"a"}},
+		{"before send", "planned", "", "", 2, []string{"a", "b"}, nil, nil, []string{"b", "a"}},
+		{"basis deleted", "response", "b", "", 2, []string{"a", "b"}, []string{"c", "a"}, nil, []string{"c", "a"}},
+		{"old unrecorded", "missing", "", "", 2, []string{"a", "b"}, nil, nil, []string{"a", "b"}},
+		{"new settings", "response", "a", "", 2, []string{"a", "b"}, []string{"c", "a", "b"}, nil, []string{"b", "c", "a"}},
+		{"later chain", "response", "a", "", 2, []string{"a", "b"}, nil, []string{"x", "a", "y"}, []string{"y", "x", "a"}},
+		{"later basis deleted", "response", "a", "", 2, []string{"a", "b"}, nil, []string{"x"}, []string{"x"}},
+		{"later single expanded", "response", "a", "", 2, []string{"a"}, nil, []string{"x", "a"}, []string{"x", "a"}},
 	} {
-		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) {
-
-			f := newFixture(t, oneTask(), nil)
-			f.e.deps.Roles.Implementer = turnTestRole(row.chain)
-			a, source := turnFailure(t, f, row.mode, row.sent, row.served)
-			if row.current != nil {
-				f.e.deps.Roles.Implementer = turnTestRole(row.current)
-			}
-			state, err := f.db.TaskExecution(f.ctx, ref(a.task))
-			designOK(t, err)
-			plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)
-			designOK(t, err)
-			designOK(t, recordFixtureModelTurn(t, f, a, plan))
-			// The saved plan belongs to an already-admitted historical next attempt.
-			executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
-			turnOpenAgain(t, f)
-			basis := store.ModelTurn{SourceRun: source, Attempt: 2, Generation: state.Generation}
-			if row.mode != "missing" {
-				basis.BasisProvider, basis.BasisModel = "codex", row.sent
-				if row.mode == "planned" {
-					basis.BasisModel = row.chain[0]
-				}
-			}
-			assertStoredTurn(t, f, basis)
-			if row.later != nil {
-				f.e.deps.Roles.Implementer = turnTestRole(row.later)
-			}
-			current := f.e.deps.Roles.Implementer
-			f.e.deps.Roles.Reviewer.Model = "new-reviewer"
-			f.provider.set("t1/new-reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				resp := passPacketReview(req)
-				resp.Provider, resp.Model = req.Provider, req.Model
-				return resp, nil
-			})
-			f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
-			seen := make(chan codex.Request, 2)
-			firstCall := f.provider.count("t1/" + row.want[0])
-			f.provider.set("t1/"+row.want[0], func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-				seen <- req
-				body := "bad\n"
-				if n > firstCall {
-					body = "fixed\n"
-				}
-				resp := writeSubmit("t1.txt", body)
-				resp.Provider, resp.Model = req.Provider, req.Model
-				return resp, nil
-			})
-			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-			out := f.e.attempt(f.ctx, f.task("t1"), nil)
-			if out.err != nil || out.event.Kind != graph.AttemptMerged {
-				t.Fatalf("next attempt = %+v; %s", out, f.log.String())
-			}
-			for i := 0; i < 2; i++ {
-				req := awaitSignal(t, f.waitCtx, seen)
-				assertTurnRequest(t, req, row.want, current)
-			}
-			// Each round's review uses the later reviewer setting, so the failing gate round and the passing one both ask it.
-			if f.provider.count("t1/new-reviewer") != 2 {
-				t.Fatal("implementation plan froze reviewer settings")
-			}
-		}))
+		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) { checkModelTurnCase(t, row) }))
 	}
+	t.Run("legacy note without step", caseTurnLegacyNote)
 	t.Run("settings between runs", fixtureBubble(caseTurnSettingsBetweenRuns))
 	t.Run("refresh and checkpoint are not the basis", caseTurnNonMain)
 	t.Run("last run basis", caseTurnLastRunBasis)
@@ -111,6 +59,106 @@ func TestModelTurn(t *testing.T) {
 	}))
 }
 
+func checkModelTurnCase(t *testing.T, row modelTurnCase) {
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Roles.Implementer = turnTestRole(row.chain)
+	a, source := turnFailure(t, f, row.mode, row.sent, row.served)
+	if row.step > 1 {
+		a.modelTurn = &store.ModelTurn{Step: row.step - 1, Keep: row.step == 2}
+	}
+	if row.current != nil {
+		f.e.deps.Roles.Implementer = turnTestRole(row.current)
+	}
+	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
+	designOK(t, err)
+	plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)
+	designOK(t, err)
+	designOK(t, recordFixtureModelTurn(t, f, a, plan))
+	// The saved plan belongs to an already-admitted historical next attempt.
+	executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
+	turnOpenAgain(t, f)
+	basis := store.ModelTurn{SourceRun: source, Attempt: 2, Generation: state.Generation, Step: row.step, Keep: row.step == 1}
+	if row.mode != "missing" {
+		basis.BasisProvider, basis.BasisModel = "codex", row.sent
+		if row.mode == "planned" {
+			basis.BasisModel = row.chain[0]
+		}
+	}
+	assertStoredTurn(t, f, basis)
+	if row.later != nil {
+		f.e.deps.Roles.Implementer = turnTestRole(row.later)
+	}
+	current := f.e.deps.Roles.Implementer
+	f.e.deps.Roles.Reviewer.Model = "new-reviewer"
+	f.provider.set("t1/new-reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		resp := passPacketReview(req)
+		resp.Provider, resp.Model = req.Provider, req.Model
+		return resp, nil
+	})
+	f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
+	seen := make(chan codex.Request, 2)
+	firstCall := f.provider.count("t1/" + row.want[0])
+	f.provider.set("t1/"+row.want[0], func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		seen <- req
+		body := "bad\n"
+		if n > firstCall {
+			body = "fixed\n"
+		}
+		resp := writeSubmit("t1.txt", body)
+		resp.Provider, resp.Model = req.Provider, req.Model
+		return resp, nil
+	})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	out := f.e.attempt(f.ctx, f.task("t1"), nil)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged {
+		t.Fatalf("next attempt = %+v; %s", out, f.log.String())
+	}
+	for i := 0; i < 2; i++ {
+		req := awaitSignal(t, f.waitCtx, seen)
+		assertTurnRequest(t, req, row.want, current)
+	}
+	// Each round's review uses the later reviewer setting, so the failing gate round and the passing one both ask it.
+	if f.provider.count("t1/new-reviewer") != 2 {
+		t.Fatal("implementation plan froze reviewer settings")
+	}
+}
+
+func caseTurnLegacyNote(t *testing.T) { synctest.Test(t, bubblecaseTurnLegacyNote) }
+
+func bubblecaseTurnLegacyNote(t *testing.T) {
+	f := flowFixture(t)
+	f.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
+	f.e = New(f.deps)
+	designOK(t, f.e.Reset(f.ctx))
+	a, source := turnFailure(t, f, "response", "a", "")
+	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
+	designOK(t, err)
+	// Record a pre-upgrade model_turn note without step or keep fields.
+	legacy := store.ModelTurn{SourceRun: source, Attempt: 2, Generation: state.Generation, BasisProvider: "codex", BasisModel: "a"}
+	designOK(t, recordFixtureModelTurn(t, f, a, legacy))
+	executionSQL(t, f, `UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g1' AND id='t1'`)
+	turnOpenAgain(t, f)
+	f.provider.set("t1/b", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		resp := response(laneTerminal("submit"))
+		resp.Provider, resp.Model = req.Provider, req.Model
+		return resp, nil
+	})
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
+	})
+	beforeReview := f.provider.count("t1/reviewer")
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
+		t.Fatalf("legacy retry attempt = %+v; %s", out, f.log.String())
+	}
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+		t.Fatalf("legacy note without step did not split on exhaustion: %+v", task)
+	}
+	if f.provider.count("t1/b") != 1 || f.provider.count("t1/reviewer")-beforeReview != 1 {
+		t.Fatalf("legacy note did not rotate to b and split: b=%d reviewer=%d", f.provider.count("t1/b"), f.provider.count("t1/reviewer")-beforeReview)
+	}
+}
+
 func assertStoredTurn(t *testing.T, f *fixture, want store.ModelTurn) {
 	t.Helper()
 	got, err := f.db.ModelTurn(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, want.Attempt)
@@ -122,6 +170,12 @@ func assertStoredTurn(t *testing.T, f *fixture, want store.ModelTurn) {
 	designOK(t, err)
 	expected := map[string]any{"source_run": float64(want.SourceRun), "attempt": float64(want.Attempt),
 		"generation": float64(want.Generation), "basis_provider": want.BasisProvider, "basis_model": want.BasisModel}
+	if want.Step != 0 {
+		expected["step"] = float64(want.Step)
+	}
+	if want.Keep {
+		expected["keep"] = true
+	}
 	found := 0
 	for _, event := range events {
 		if event.Kind != agent.Note {
@@ -146,6 +200,7 @@ func caseTurnSettingsBetweenRuns(t *testing.T) {
 	initial := turnTestRole([]string{"a", "b"})
 	f.e.deps.Roles.Implementer = initial
 	a, source := turnFailure(t, f, "response", "a", "")
+	a.modelTurn = &store.ModelTurn{Step: 1, Keep: true}
 	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
 	designOK(t, err)
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)
@@ -318,8 +373,8 @@ func caseTurnLastRunBasis(t *testing.T) {
 		name, fallback, wantBasis string
 		wantChain                 []string
 	}{
-		{"no main response uses model_start", "", "y", []string{"next-y", "x", "z", "next-z", "y"}},
-		{"fallback response wins over model_start", "z", "z", []string{"next-z", "y", "next-y", "x", "z"}},
+		{"no main response uses model_start", "", "y", []string{"y", "next-y", "x", "z", "next-z"}},
+		{"fallback response wins over model_start", "z", "z", []string{"z", "next-z", "y", "next-y", "x"}},
 	} {
 		t.Run(row.name, parallelFixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
@@ -350,8 +405,8 @@ func caseTurnLastRunBasis(t *testing.T) {
 			}
 			got, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
 			designOK(t, err)
-			if got == nil || got.BasisProvider != "codex" || got.BasisModel != row.wantBasis {
-				t.Fatalf("stored basis = %+v; want codex/%s", got, row.wantBasis)
+			if got == nil || got.BasisProvider != "codex" || got.BasisModel != row.wantBasis || got.Step != 1 || !got.Keep {
+				t.Fatalf("stored basis = %+v; want codex/%s step 1 keep=true", got, row.wantBasis)
 			}
 			f.setGate(gateArgs("pass"))
 			seen := make(chan codex.Request, 1)

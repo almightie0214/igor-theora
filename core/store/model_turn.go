@@ -17,6 +17,8 @@ type ModelTurn struct {
 	Generation    int64  `json:"generation"`
 	BasisProvider string `json:"basis_provider"`
 	BasisModel    string `json:"basis_model"`
+	Step          int    `json:"step,omitempty"`
+	Keep          bool   `json:"keep,omitempty"`
 }
 
 func (s *Store) ModelTurn(ctx context.Context, ref graph.TaskRef, attempt int) (*ModelTurn, error) {

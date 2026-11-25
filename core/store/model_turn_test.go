@@ -72,12 +72,12 @@ func modelTurnFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time
 		t.Fatal(err)
 	}
 	run := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
-	plan := ModelTurn{SourceRun: run, Attempt: 2, Generation: 1, BasisProvider: "p", BasisModel: "m"}
+	plan := ModelTurn{SourceRun: run, Attempt: 2, Generation: 1, BasisProvider: "p", BasisModel: "m", Step: 1, Keep: true}
 	return s, ref, plan, time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 }
 
 func checkModelTurnHistory(t *testing.T) {
-	for _, name := range []string{"ordinary", "comparison", "unknown basis"} {
+	for _, name := range []string{"ordinary", "comparison", "unknown basis", "step two"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s, ref, plan, at := modelTurnFixture(t)
@@ -89,6 +89,9 @@ func checkModelTurnHistory(t *testing.T) {
 			if name == "unknown basis" {
 				plan.BasisProvider, plan.BasisModel = "", ""
 			}
+			if name == "step two" {
+				plan.Step, plan.Keep = 2, false
+			}
 			if got, err := s.ModelTurn(ctx, ref, 2); err != nil || got != nil {
 				t.Fatalf("absent plan: %+v %v", got, err)
 			}
@@ -99,22 +102,28 @@ func checkModelTurnHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkModelTurnApplicationHistory(t, s, ref, plan)
-			for _, field := range []string{"provider", "model"} {
-				changed := plan
-				if field == "provider" {
-					changed.BasisProvider = "other"
-				} else {
-					changed.BasisModel = "other"
-				}
-				before := goalUpdateSnapshot(t, s)
-				if err := s.seedModelTurn(ctx, ref, changed, at); err == nil {
-					t.Fatal("changed position replaced the source")
-				}
-				if after := goalUpdateSnapshot(t, s); after != before {
-					t.Fatal("rejected position changed stored state")
-				}
-			}
+			checkModelTurnMutationRefused(t, s, ref, plan, at)
 		})
+	}
+}
+
+func checkModelTurnMutationRefused(t *testing.T, s *Store, ref graph.TaskRef, plan ModelTurn, at time.Time) {
+	ctx := context.Background()
+	for _, mutate := range []func(*ModelTurn){
+		func(p *ModelTurn) { p.BasisProvider = "other" },
+		func(p *ModelTurn) { p.BasisModel = "other" },
+		func(p *ModelTurn) { p.Step = plan.Step + 1 },
+		func(p *ModelTurn) { p.Keep = !plan.Keep },
+	} {
+		changed := plan
+		mutate(&changed)
+		before := goalUpdateSnapshot(t, s)
+		if err := s.seedModelTurn(ctx, ref, changed, at); err == nil {
+			t.Fatal("changed position replaced the source")
+		}
+		if after := goalUpdateSnapshot(t, s); after != before {
+			t.Fatal("rejected position changed stored state")
+		}
 	}
 }
 
@@ -132,10 +141,17 @@ func checkModelTurnApplicationHistory(t *testing.T, s *Store, ref graph.TaskRef,
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]map[string]any{"model_turn": {
+	inner := map[string]any{
 		"source_run": float64(plan.SourceRun), "attempt": float64(plan.Attempt),
 		"generation": float64(plan.Generation), "basis_provider": plan.BasisProvider, "basis_model": plan.BasisModel,
-	}}
+	}
+	if plan.Step != 0 {
+		inner["step"] = float64(plan.Step)
+	}
+	if plan.Keep {
+		inner["keep"] = true
+	}
+	want := map[string]map[string]any{"model_turn": inner}
 	if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || !reflect.DeepEqual(payload, want) {
 		t.Fatalf("source payload: %s %v", events[0].Payload, err)
 	}

@@ -28,10 +28,12 @@ func turnRole(role Role, plan store.ModelTurn) Role {
 		if target.Provider != plan.BasisProvider || target.Model != plan.BasisModel {
 			continue
 		}
-		if i == len(chain)-1 {
-			return role
+		if !plan.Keep {
+			if i == len(chain)-1 {
+				return role
+			}
+			i++
 		}
-		i++
 		first := chain[i]
 		return Role{Provider: first.Provider, Model: first.Model, Effort: first.Effort,
 			ServiceTier: first.ServiceTier, ContextTokens: first.ContextTokens,
@@ -56,6 +58,9 @@ func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
 	if runByID(runs, plan.SourceRun) == nil {
 		return nil
 	}
+	if plan.Step == 0 {
+		plan.Step, plan.Keep = 2, false
+	}
 	a.modelTurn = plan
 	return nil
 }
@@ -63,22 +68,29 @@ func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
 // Only the apply writer may persist this plan.
 func (e *Engine) nextModelTurn(ctx context.Context, a *attemptState, source, generation int64) (store.ModelTurn, error) {
 	role, _, _ := e.attemptRole(a, e.settings(), "implementer")
-	plan := store.ModelTurn{SourceRun: source, Attempt: a.task.Attempt + 1, Generation: generation}
+	step := 1
+	if a.modelTurn != nil {
+		step = a.modelTurn.Step + 1
+	}
+	plan := store.ModelTurn{SourceRun: source, Attempt: a.task.Attempt + 1, Generation: generation, Step: step, Keep: step == 1}
 	if len(modelChain(role)) == 0 {
 		return plan, fmt.Errorf("model turn requires implementer setup")
 	}
-	basis, err := e.modelTurnBasis(ctx, a, source)
+	basis, independent, err := e.modelTurnBasis(ctx, a, source)
 	if err != nil {
 		return plan, err
 	}
 	plan.BasisProvider, plan.BasisModel = basis.Provider, basis.Model
+	if independent && a.modelTurn != nil {
+		plan.Keep = a.modelTurn.Keep
+	}
 	return plan, nil
 }
 
-func (e *Engine) modelTurnBasis(ctx context.Context, a *attemptState, source int64) (codex.Target, error) {
+func (e *Engine) modelTurnBasis(ctx context.Context, a *attemptState, source int64) (codex.Target, bool, error) {
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
 	if err != nil {
-		return codex.Target{}, err
+		return codex.Target{}, false, err
 	}
 	var sourceRun, last store.Run
 	for _, run := range runs {
@@ -91,22 +103,22 @@ func (e *Engine) modelTurnBasis(ctx context.Context, a *attemptState, source int
 	}
 	if last.ID == 0 {
 		if modelIndependentFailure(sourceRun, last, false) {
-			return keepTurnBasis(a), nil
+			return keepTurnBasis(a), true, nil
 		}
-		return codex.Target{}, nil
+		return codex.Target{}, false, nil
 	}
 	events, err := e.deps.Store.Events(ctx, last.ID)
 	if err != nil {
-		return codex.Target{}, err
+		return codex.Target{}, false, err
 	}
 	basis, sentRequest, err := readTurnBasis(events)
 	if err != nil {
-		return codex.Target{}, err
+		return codex.Target{}, false, err
 	}
 	if modelIndependentFailure(sourceRun, last, sentRequest) {
-		return keepTurnBasis(a), nil
+		return keepTurnBasis(a), true, nil
 	}
-	return basis, nil
+	return basis, false, nil
 }
 
 func keepTurnBasis(a *attemptState) codex.Target {

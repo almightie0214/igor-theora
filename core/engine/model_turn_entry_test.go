@@ -6,6 +6,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseTurnReentry(t *testing.T) {
@@ -26,6 +27,7 @@ func checkTurnReentry(t *testing.T, chain, want []string) {
 	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
 	a, source := turnFailure(t, f, "response", "a", "")
+	a.modelTurn = &store.ModelTurn{Step: 1, Keep: true}
 	state, err := f.db.TaskExecution(f.ctx, ref(a.task))
 	designOK(t, err)
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)

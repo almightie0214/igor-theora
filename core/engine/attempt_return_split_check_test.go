@@ -22,7 +22,7 @@ func checkAttemptReturnSplitCheck(t *testing.T) {
 	t.Run("stop", checkStoppedSplit)
 }
 
-// splitRetryFixture records one retry, then fails the next attempt's capture.
+// splitRetryFixture records two retries (step 1 and step 2), then fails attempt 3's capture.
 func splitRetryFixture(t *testing.T, mode string) (*fixture, *attemptState, int64) {
 	f := newFixture(t, oneTask(), nil)
 	if mode == "review started" {
@@ -41,12 +41,20 @@ func splitRetryFixture(t *testing.T, mode string) (*fixture, *attemptState, int6
 	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), second, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
+	a2 := f.e.newAttempt(f.task("t1"), nil)
+	a2.choiceSource = second
+	designOK(t, f.e.returnAttempt(f.ctx, a2).err)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	third := openCaptureFailure(t, f)
+	if _, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), third, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if mode == "review started" {
 		scopeSQL(t, f, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES(?,'goal-review',0,0,'goal_review','running',?)`, f.goalID, f.clock.Now().Format(time.RFC3339))
 	}
 	returnReader(t, f)
 	a = f.e.newAttempt(f.task("t1"), nil)
-	return f, a, second
+	return f, a, third
 }
 
 func splitCheckReply(id int64, mode string) codex.Item {
@@ -131,12 +139,12 @@ func checkAcceptedSplit(t *testing.T, f *fixture, source int64) {
 	if countAttemptAdvice(t, f, source, true) != 1 {
 		t.Fatal("correction not applied once")
 	}
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatal("split did not return the original Task to pending", task)
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	if len(notices) != 2 || notices[1].Choice != "split" || notices[1].Fallback || notices[1].Tasks == 0 {
+	if len(notices) != 3 || notices[2].Choice != "split" || notices[2].Fallback || notices[2].Tasks == 0 {
 		t.Fatal("split notice missing", notices)
 	}
 }
@@ -164,20 +172,29 @@ func checkSplitFallback(t *testing.T, mode string, retried bool) {
 		}
 		notices, err := f.db.FailureChoiceNotices(f.ctx)
 		designOK(t, err)
-		if len(notices) != 1 || countAttemptAdvice(t, f, source, true) != 0 {
+		if len(notices) != 2 || countAttemptAdvice(t, f, source, true) != 0 {
 			t.Fatal("rejected split recorded a notice or applied", notices)
 		}
 		return
 	}
 	designOK(t, out.err)
 	designOK(t, f.e.collect(f.ctx))
+	checkSplitFallbackRetried(t, f, source)
+}
+
+func checkSplitFallbackRetried(t *testing.T, f *fixture, source int64) {
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	if len(notices) != 2 || notices[1].Choice != "continue" || !notices[1].Fallback {
+	if len(notices) != 3 || notices[2].Choice != "continue" || !notices[2].Fallback || notices[2].Keep {
 		t.Fatal("failed split did not fall back to a retry", notices)
 	}
-	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 3 {
+	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 4 {
 		t.Fatal("fallback did not start the next attempt", task)
+	}
+	turn, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 4)
+	designOK(t, err)
+	if turn == nil || turn.Step != 3 || turn.Keep {
+		t.Fatal("split fallback turn did not target the next model", turn)
 	}
 	if countAttemptAdvice(t, f, source, true) != 1 || f.provider.count("t1/implementer") != 0 {
 		t.Fatal("fallback applied twice or bypassed judgment", f.log.String())

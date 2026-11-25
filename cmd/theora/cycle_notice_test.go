@@ -21,8 +21,53 @@ func TestCycleNotice(t *testing.T) {
 	testHome(t)
 	t.Run("history and languages", checkChoiceNoticeHistory)
 	t.Run("goal review stopped", checkGoalReviewStoppedNotice)
+	t.Run("keep and next wording", checkChoiceNoticeKeep)
 	t.Run("project isolation and dismiss", checkChoiceNoticeSources)
 	t.Run("key record and delivery", checkChoiceNoticeWatch)
+}
+
+func checkChoiceNoticeKeep(t *testing.T) {
+	home := projectHome(t)
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	keepRun, _ := writeChoiceFixture(t, dir, s, 1, "continue")
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Format(time.RFC3339)
+	compareSQL(t, compareDB(t, dir), `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, keepRun, at, `{"model_start":{"provider":"p","model":"a"}}`)
+	compareSQL(t, compareDB(t, dir), `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, keepRun, at, `{"model_turn":{"source_run":1,"attempt":2,"generation":1,"basis_provider":"p","basis_model":"a","step":1,"keep":true}}`)
+	nextRun, _ := writeChoiceFixture(t, dir, s, 2, "continue")
+	compareSQL(t, compareDB(t, dir), `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, nextRun, at, `{"model_turn":{"source_run":2,"attempt":3,"generation":1,"basis_provider":"p","basis_model":"a","step":2}}`)
+	writeChoiceFixture(t, dir, s, 3, "split")
+	legacyRun, _ := writeChoiceFixture(t, dir, s, 4, "continue")
+	compareSQL(t, compareDB(t, dir), `INSERT INTO events(run_id,at,kind,payload) VALUES(?,?,'note',?)`, legacyRun, at, `{"model_turn":{"source_run":4,"attempt":5,"generation":1,"basis_provider":"p","basis_model":"a"}}`)
+
+	notices, err := s.FailureChoiceNotices(t.Context())
+	designOK(t, err)
+	if len(notices) != 4 || !notices[0].Keep || notices[1].Keep || notices[2].Keep || notices[3].Keep {
+		t.Fatalf("keep flags = %+v", notices)
+	}
+	wantKo := []string{
+		"task: empty_candidate — 같은 모델로 새로 시도한다",
+		"task: empty_candidate — 다음 모델로 다시 시도한다",
+		"task: 재시도도 실패 — 2개 Task로 나눴다",
+		"task: empty_candidate — 다음 모델로 다시 시도한다",
+	}
+	for i, n := range notices {
+		if got := choiceNoticeText("ko", n); got != wantKo[i] {
+			t.Fatalf("notice[%d] = %q; want %q", i, got, wantKo[i])
+		}
+	}
+	for _, sample := range []store.FailureChoiceNotice{
+		{TaskTitle: "T", Choice: "continue", Failure: "gate_failed", Keep: true},
+		{TaskTitle: "T", Choice: "continue", Fallback: true, Keep: true},
+	} {
+		ko := choiceNoticeText("ko", sample)
+		for _, language := range lang.Languages() {
+			designOK(t, lang.Save(home, language.Code))
+			if got := choiceNoticeText(language.Code, sample); language.Code != "ko" && got == ko {
+				t.Fatalf("missing translation for %q in %s", ko, language.Code)
+			}
+		}
+	}
 }
 
 func checkGoalReviewStoppedNotice(t *testing.T) {

@@ -51,19 +51,23 @@ func checkChooseFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		failure Failure
-		retried bool
+		step    int
 		compare bool
 		want    FailureChoice
 	}{
-		{"nonconsuming failure", Interrupted, false, false, ChoiceNone},
-		{"first exhausted failure", GateFailed, false, false, ChoiceRetry},
-		{"comparison retries even after its retry", EmptyCandidate, true, true, ChoiceRetry},
-		{"exhausted retry", GateFailed, true, false, ChoiceSplit},
-		{"comparison first exhausted failure", ReviewRejected, false, true, ChoiceRetry},
+		{"nonconsuming failure step 0", Interrupted, 0, false, ChoiceNone},
+		{"nonconsuming failure step 2", Interrupted, 2, false, ChoiceNone},
+		{"first exhausted failure step 0", GateFailed, 0, false, ChoiceRetry},
+		{"second exhausted failure step 1", GateFailed, 1, false, ChoiceRetry},
+		{"third exhausted failure step 2", GateFailed, 2, false, ChoiceSplit},
+		{"further exhausted failure step 3", GateFailed, 3, false, ChoiceSplit},
+		{"comparison first exhausted failure", ReviewRejected, 0, true, ChoiceRetry},
+		{"comparison retries at step 1", EmptyCandidate, 1, true, ChoiceRetry},
+		{"comparison retries at step 2", EmptyCandidate, 2, true, ChoiceRetry},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ChooseFailure(tc.failure, tc.retried, tc.compare); got != tc.want {
-				t.Fatalf("ChooseFailure(%q, %v, %v) = %q; want %q", tc.failure, tc.retried, tc.compare, got, tc.want)
+			if got := ChooseFailure(tc.failure, tc.step, tc.compare); got != tc.want {
+				t.Fatalf("ChooseFailure(%q, %d, %v) = %q; want %q", tc.failure, tc.step, tc.compare, got, tc.want)
 			}
 		})
 	}

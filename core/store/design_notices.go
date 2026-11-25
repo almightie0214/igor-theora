@@ -21,12 +21,14 @@ type FailureChoiceNotice struct {
 	Failure   string
 	Tasks     int
 	Fallback  bool
+	Keep      bool
 	At        time.Time
 }
 
 const failureChoiceNoticesSQL = `SELECT e.seq,r.goal_id,r.task_id,task.seq,task.title,e.run_id,
  json_extract(e.payload,'$.failure_choice.choice'),json_extract(e.payload,'$.failure_choice.failure'),
- COALESCE(json_extract(e.payload,'$.failure_choice.tasks'),0),COALESCE(json_extract(e.payload,'$.failure_choice.fallback'),0),e.at
+ COALESCE(json_extract(e.payload,'$.failure_choice.tasks'),0),COALESCE(json_extract(e.payload,'$.failure_choice.fallback'),0),
+ COALESCE((SELECT json_extract(m.payload,'$.model_turn.keep') FROM events m WHERE m.run_id=e.run_id AND m.kind='note' AND CASE WHEN json_valid(m.payload) THEN json_type(m.payload,'$.model_turn')='object' ELSE 0 END ORDER BY m.seq LIMIT 1), 0),e.at
  FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks task ON task.goal_id=r.goal_id AND task.id=r.task_id
  WHERE e.kind='note' AND CASE WHEN json_valid(e.payload) THEN json_type(e.payload,'$.failure_choice')='object' ELSE 0 END`
 
@@ -51,7 +53,7 @@ func (s *Store) failureChoiceNotices(ctx context.Context, query string) ([]Failu
 		var n FailureChoiceNotice
 		var seq int64
 		var at string
-		if err := rows.Scan(&seq, &n.GoalID, &n.TaskID, &n.TaskSeq, &n.TaskTitle, &n.SourceRun, &n.Choice, &n.Failure, &n.Tasks, &n.Fallback, &at); err != nil {
+		if err := rows.Scan(&seq, &n.GoalID, &n.TaskID, &n.TaskSeq, &n.TaskTitle, &n.SourceRun, &n.Choice, &n.Failure, &n.Tasks, &n.Fallback, &n.Keep, &at); err != nil {
 			return nil, fmt.Errorf("read failure choice notice: %w", err)
 		}
 		if n.At, err = time.Parse(time.RFC3339, at); err != nil {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestDesignNotices(t *testing.T) {
@@ -61,6 +63,48 @@ func TestDesignNotices(t *testing.T) {
 	checkDesignNoticeDelivery(t)
 	checkDesignNoticeSources(t)
 	checkDesignNoticeOldInput(t)
+	checkFailureChoiceNoticeKeep(t)
+}
+
+func checkFailureChoiceNoticeKeep(t *testing.T) {
+	ctx, at := context.Background(), designAt()
+	s := newStore(t)
+	ref := addTasks(t, s)
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	keepRun := actionRun(t, s, ref, "implement", graph.GateFailed)
+	nextRun := actionRun(t, s, ref, "implement", graph.GateFailed)
+	splitRun := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
+	legacyRun := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
+	for _, ev := range []struct {
+		run     int64
+		payload string
+	}{
+		{keepRun, `{"model_start":{"provider":"p","model":"a"},"run_turn":{"entry":"fresh","streak":0}}`},
+		{keepRun, `{"model_turn":{"source_run":1,"attempt":2,"generation":1,"basis_provider":"p","basis_model":"a","step":1,"keep":true}}`},
+		{keepRun, `{"failure_choice":{"choice":"continue","failure":"gate_failed","tasks":0,"fallback":false}}`},
+		{nextRun, `{"model_start":{"provider":"p","model":"a"}}`},
+		{nextRun, `{"model_turn":{"source_run":2,"attempt":3,"generation":1,"basis_provider":"p","basis_model":"a","step":2}}`},
+		{nextRun, `{"failure_choice":{"choice":"continue","failure":"gate_failed","tasks":0,"fallback":false}}`},
+		{splitRun, `{"failure_choice":{"choice":"split","failure":"empty_candidate","tasks":2,"fallback":false}}`},
+		{legacyRun, `{"model_turn":{"source_run":4,"attempt":2,"generation":1,"basis_provider":"p","basis_model":"a"}}`},
+		{legacyRun, `{"failure_choice":{"choice":"continue","failure":"empty_candidate","tasks":0,"fallback":false}}`},
+	} {
+		designError(t, s.AppendEvent(ctx, ev.run, "note", ev.payload, at), nil)
+	}
+	notices, err := s.FailureChoiceNotices(ctx)
+	designError(t, err, nil)
+	want := []struct {
+		run  int64
+		keep bool
+	}{{keepRun, true}, {nextRun, false}, {splitRun, false}, {legacyRun, false}}
+	if len(notices) != len(want) {
+		t.Fatalf("notices = %+v", notices)
+	}
+	for i, w := range want {
+		if notices[i].SourceRun != w.run || notices[i].Keep != w.keep {
+			t.Fatalf("notice[%d] = %+v; want run=%d keep=%v", i, notices[i], w.run, w.keep)
+		}
+	}
 }
 
 func checkDesignNoticeOldInput(t *testing.T) {

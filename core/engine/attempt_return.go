@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// returnAttempt applies the only rule after an exhausted failure: retry, or split after a failed retry.
+// returnAttempt applies the only rule after an exhausted failure: retry on step 0 and 1, then split.
 func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	if err := e.answerExecution(ctx, a); err != nil {
 		return e.attemptChoiceOutcome(ctx, a, err)
@@ -34,7 +34,11 @@ func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	if err := e.loadModelTurn(ctx, a); err != nil {
 		return e.attemptChoiceOutcome(ctx, a, err)
 	}
-	if graph.ChooseFailure(run.Failure, a.modelTurn != nil, a.compare != nil) != graph.ChoiceSplit {
+	step := 0
+	if a.modelTurn != nil {
+		step = a.modelTurn.Step
+	}
+	if graph.ChooseFailure(run.Failure, step, a.compare != nil) != graph.ChoiceSplit {
 		return e.retryAttempt(ctx, a, false)
 	}
 	seq, err := e.splitDecision(ctx, a)

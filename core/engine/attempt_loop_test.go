@@ -420,21 +420,21 @@ func checkLongLoopSplit(t *testing.T, leaf bool) {
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	for range 2 {
+	for range 3 {
 		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 		out := f.e.attempt(f.ctx, f.task("t1"), nil)
 		if out.err != nil {
 			t.Fatal(out.err)
 		}
 	}
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatalf("long repeated failures did not split: %+v", task)
 	}
 	gates := runsAt(f.runs("t1"), "gate")
-	if len(gates) != 4 {
+	if len(gates) != 6 {
 		t.Fatalf("gate count=%d", len(gates))
 	}
-	for _, r := range []store.Run{gates[1], gates[3]} {
+	for _, r := range []store.Run{gates[1], gates[3], gates[5]} {
 		if !loopEnd(r) {
 			t.Fatalf("missing durable gate loop: %+v", r)
 		}

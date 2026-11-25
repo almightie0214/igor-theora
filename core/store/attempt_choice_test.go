@@ -28,7 +28,7 @@ func storedContinueChoice(t *testing.T, s *Store, ref graph.TaskRef, failure gra
 		t.Fatal(err)
 	}
 	plan := ModelTurn{SourceRun: id, Attempt: 2, Generation: execution.Generation,
-		BasisProvider: "p", BasisModel: "m"}
+		BasisProvider: "p", BasisModel: "m", Step: 1, Keep: true}
 	return id, plan
 }
 
@@ -98,16 +98,16 @@ func checkAttemptContinueStored(t *testing.T, s *Store, ref graph.TaskRef, sourc
 		t.Fatal("duplicate changed graph")
 	}
 	inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice WHERE applied_verdict IS NOT NULL`, 1)
-	checkRetryNotice(t, s, source, failure)
+	checkRetryNotice(t, s, source, failure, plan.Keep)
 }
 
-func checkRetryNotice(t *testing.T, s *Store, source int64, failure graph.Failure) {
+func checkRetryNotice(t *testing.T, s *Store, source int64, failure graph.Failure, wantKeep bool) {
 	notices, err := s.FailureChoiceNotices(context.Background())
 	if err != nil || len(notices) != 1 {
 		t.Fatalf("retry notice: %+v %v", notices, err)
 	}
 	n := notices[0]
-	if n.SourceRun != source || n.Choice != "continue" || n.Failure != string(failure) || n.Tasks != 0 || n.Fallback {
+	if n.SourceRun != source || n.Choice != "continue" || n.Failure != string(failure) || n.Tasks != 0 || n.Fallback || n.Keep != wantKeep {
 		t.Fatal("retry notice content", n)
 	}
 	if !strings.HasPrefix(n.Key, "failure-choice:") || n.At.IsZero() {

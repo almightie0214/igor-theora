@@ -432,7 +432,7 @@ func checkClaimRaceCollection(t *testing.T, f *fixture, mode string, out outcome
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	if len(notices) != 1 {
+	if len(notices) != 2 {
 		t.Fatal("claim stop wrote another failure notice", notices)
 	}
 }

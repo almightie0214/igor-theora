@@ -455,8 +455,8 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 	designOK(t, f.e.Reset(f.ctx))
 	integration := "元の完了条件を保持して統合する"
 	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n < 3 {
-			resp := loopSubmit(fmt.Sprintf("a%d\n", n), min(n, 1))
+		if n < 6 {
+			resp := loopSubmit(fmt.Sprintf("a%d\n", n), min(n%3, 1))
 			resp.Provider, resp.Model = req.Provider, req.Model
 			return resp, nil
 		}
@@ -482,43 +482,46 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 		}
 		rejections++
 		switch rejections {
-		case 1, 4:
+		case 1, 4, 7:
 			return rejectReview(), nil
-		case 2, 3, 5, 6:
+		case 2, 3, 5, 6, 8, 9:
 			return rejectReview(1), nil
 		default:
 			return passPacketReview(req), nil
 		}
 	})
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
-		t.Fatalf("first exhausted failure: %+v %s", out, f.log.String())
-	}
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
-		t.Fatalf("exhausted retry: %+v %s", out, f.log.String())
+	for i := range 3 {
+		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
+			t.Fatalf("exhausted attempt %d: %+v %s", i+1, out, f.log.String())
+		}
 	}
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
-		t.Fatalf("exhausted retry did not split: %+v %s", task, f.log.String())
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
+		t.Fatalf("exhausted retries did not split: %+v %s", task, f.log.String())
 	}
 	next := f.commit(map[string]string{"small.go": "landed split prerequisite\n"})
 	f.moveMain(next)
 	completeSplitPrerequisite(t, f, "small", next)
 	checkSplitPrepareGap(t, f)
 	f.until(func() bool { return f.task("t1").Status == graph.Done })
+	assertRestartAfterSplit(t, f, next, splits)
+}
+
+func assertRestartAfterSplit(t *testing.T, f *fixture, next string, splits int) {
+	t.Helper()
 	implements := runsAt(f.runs("t1"), "implement")
-	if len(implements) != 8 || implements[6].Attempt != 2 || implements[6].Round != 1 || implements[7].Attempt != 3 {
+	if len(implements) != 12 || implements[9].Attempt != 3 || implements[9].Round != 1 || implements[10].Attempt != 4 || implements[11].Attempt != 5 {
 		t.Fatalf("split Task did not reset and retry from first model: %+v %s", implements, f.log.String())
 	}
-	if start := runModelStart(t, f, implements[6].ID); start != "a" {
+	if start := runModelStart(t, f, implements[9].ID); start != "a" {
 		t.Fatalf("post-split implement model_start = %q; want first chain model a", start)
 	}
-	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 4 || resumeBase(prepares[2]) != next {
+	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 6 || resumeBase(prepares[3]) != next {
 		t.Fatalf("split Task reused the failed attempt's worktree or base: %+v", prepares)
 	}
-	if splits != 1 || f.task("t1").Attempt != 3 || f.fileAt(f.head(), "t1.txt") != "integrated\n" {
+	if splits != 1 || f.task("t1").Attempt != 5 || f.fileAt(f.head(), "t1.txt") != "integrated\n" {
 		t.Fatalf("post-split exhaustion did not retry and integrate: splits=%d task=%+v", splits, f.task("t1"))
 	}
 }
@@ -550,7 +553,7 @@ func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
 		t.Fatalf("split gap resumed dead execution: %+v %v", prior, err)
 	}
-	before, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
+	before, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 3)
 	designOK(t, err)
 	if before != nil {
 		t.Fatalf("split fixture kept retry model turn: %+v", before)
@@ -563,9 +566,9 @@ func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	awaitSignal(t, f.waitCtx, entered)
 	j := f.e.active[taskKey{"g1", "t1"}]
 	f.tick()
-	after, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 2)
+	after, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 3)
 	designOK(t, err)
-	if j == nil || j.restartStop || j.state.round != 1 || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "prepare")) != 2 || after != nil {
+	if j == nil || j.restartStop || j.state.round != 1 || f.task("t1").Attempt != 3 || len(runsAt(f.runs("t1"), "prepare")) != 3 || after != nil {
 		t.Fatal("split gap canceled the fresh execution or kept its old model turn", f.task("t1"), after)
 	}
 	f.e.beforeAttempt = nil

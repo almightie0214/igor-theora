@@ -352,6 +352,7 @@ func prerequisiteChoiceWins(t *testing.T) {
 			var source int64
 			wantAttempt := 2
 			if verdict == "split" {
+				wantAttempt = 3
 				f, _, source = splitRetryFixture(t, "id corrected")
 				_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","add":[{"id":"wait","title":"Wait","spec":"prerequisite","touches":["wait.txt"]}]}`), "human")
 				designOK(t, err)
@@ -382,7 +383,7 @@ func prerequisiteChoiceWins(t *testing.T) {
 			designOK(t, err)
 			wantNotices := 1
 			if verdict == "split" {
-				wantNotices = 2
+				wantNotices = 3
 			}
 			if len(notices) != wantNotices || notices[len(notices)-1].Choice != map[string]string{"retry": "continue", "split": "split"}[verdict] {
 				t.Fatal("saved choice was overwritten", notices)
@@ -442,6 +443,11 @@ func prerequisiteBeforeAdvice(t *testing.T) {
 	designOK(t, f.e.returnAttempt(f.ctx, a).err)
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	second := openCaptureFailure(t, f)
+	a2 := f.e.newAttempt(f.task("t1"), nil)
+	a2.choiceSource = second
+	designOK(t, f.e.returnAttempt(f.ctx, a2).err)
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	third := openCaptureFailure(t, f)
 	landPrerequisite(t, f, f.base)
 	addPrerequisite(t, f)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Write a smaller prerequisite. ", 180))
@@ -456,12 +462,12 @@ func prerequisiteBeforeAdvice(t *testing.T) {
 	j := f.e.active[taskKey{"g1", "t1"}]
 	awaitAttempt(f, j)
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 2 {
+	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatal("current-definition split was canceled", task)
 	}
 	captures := runsAt(f.runs("t1"), "capture")
 	last := captures[len(captures)-1]
-	if countAttemptAdvice(t, f, last.ID, true) != 1 || countAttemptAdvice(t, f, second, false) != 0 {
+	if countAttemptAdvice(t, f, last.ID, true) != 1 || countAttemptAdvice(t, f, third, false) != 0 {
 		t.Fatal("new definition judgment not applied to the resumed exhausted source", captures)
 	}
 }
@@ -732,13 +738,13 @@ func prerequisiteFailureChoice(t *testing.T) {
 				awaitAttempt(f, j)
 				f.tick()
 			}
-			assertPrerequisiteRestart(t, f, 3, graph.Pending)
+			assertPrerequisiteRestart(t, f, 4, graph.Pending)
 			if countAttemptAdvice(t, f, source, true) != 0 {
 				t.Fatal("stale choice applied")
 			}
 			notices, err := f.db.FailureChoiceNotices(f.ctx)
 			designOK(t, err)
-			if len(notices) != 1 {
+			if len(notices) != 2 {
 				t.Fatal("prerequisite cancellation notified another failure", notices)
 			}
 			settings := f.e.settings()
@@ -881,7 +887,7 @@ func prerequisiteMovedChoice(t *testing.T) {
 	awaitSignal(t, f.waitCtx, entered)
 	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","add":[{"id":"wait","title":"wait","spec":"new prerequisite","touches":["wait.txt"]}],"update":[{"id":"t1","add_deps":["wait"]}]}`), "human")
 	designOK(t, err)
-	designOK(t, f.db.RestartAttempt(f.ctx, ref(f.task("t1")), 2, f.clock.Now()))
+	designOK(t, f.db.RestartAttempt(f.ctx, ref(f.task("t1")), 3, f.clock.Now()))
 	close(release)
 	awaitAttempt(f, j)
 	out := <-j.done
@@ -890,13 +896,13 @@ func prerequisiteMovedChoice(t *testing.T) {
 		t.Fatal("moved split writer was not a stop", out)
 	}
 	designOK(t, f.e.collect(f.ctx))
-	assertPrerequisiteRestart(t, f, 3, graph.ReadyStatus)
+	assertPrerequisiteRestart(t, f, 4, graph.ReadyStatus)
 	if countAttemptAdvice(t, f, source, true) != 0 {
 		t.Fatal("retired split applied")
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	if len(notices) != 1 {
+	if len(notices) != 2 {
 		t.Fatal("no-op collection emitted a failure notice", notices)
 	}
 }
