@@ -82,11 +82,12 @@ func (m Metrics) gateMetrics(h retroHistory, candidates map[int64]bool) {
 		}
 		// Candidate checks store their failures on the review run.
 		for _, item := range h.results[r.ID].FailureItems {
-			if item.Kind != "go_test" || item.TestKey == "" {
+			label, ok := retroFailureLabel(item.Kind, item.Package, item.File, item.Test)
+			if !ok || item.TestKey == "" {
 				continue
 			}
 			key := item.TestKey
-			names[key] = item.Package + " " + item.Test
+			names[key] = label
 			if tests[key] == nil {
 				tests[key] = make(map[string]bool)
 			}
@@ -98,6 +99,20 @@ func (m Metrics) gateMetrics(h retroHistory, candidates map[int64]bool) {
 		if len(goals) >= 2 {
 			m.put("test_failed_goals@"+names[key]+" ["+key+"]", float64(len(goals)), testIDs[key]...)
 		}
+	}
+}
+
+func retroFailureLabel(kind, pkg, file, test string) (string, bool) {
+	switch kind {
+	case "go_test":
+		return pkg + " " + test, true
+	case "junit":
+		if file == "" {
+			return test, true
+		}
+		return file + " " + test, true
+	default:
+		return "", false
 	}
 }
 

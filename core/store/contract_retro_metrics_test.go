@@ -250,12 +250,17 @@ func checkRetroGateFailureItems(t *testing.T) {
 		retroTaskRow(t, s, goal, "work", "ready", i+1, `[]`)
 	}
 	const leaf = `{"failure_items":[{"kind":"go_test","test_key":"leaf","package":"example.org/one","test":"TestParent/child"}]}`
+	const junitA = `{"failure_items":[{"kind":"junit","test_key":"ju1","file":"web/src/board.test.tsx","test":"renders board"},{"kind":"junit","test_key":"ju-outside","test":"Error: fixture"},{"kind":"junit","file":"web/src/nokey.test.tsx","test":"no key"}]}`
+	const junitSingle = `{"failure_items":[{"kind":"junit","test_key":"ju-only-c","file":"web/src/only.test.tsx","test":"single goal"},{"kind":"go_package","test_key":"gopkg","package":"example.org/one","test":"[build failed]"}]}`
 	const other = `{"failure_items":[{"kind":"go_test","test_key":"other","package":"example.org/two","test":"TestParent/child"},
-		{"kind":"command","package":"example.org/one","test":"TestParent/child"}]}`
+		{"kind":"command","package":"example.org/one","test":"TestParent/child"},{"kind":"go_package","test_key":"gopkg","package":"example.org/one","test":"[build failed]"}]}`
 	const old = `{"output":"--- FAIL: TestParent (0.00s)\n--- FAIL: TestParent/child (0.00s)\n--- FAIL: TestSummaryOnly (0.00s)"}`
 	check := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "review", Status: "failed", Failure: graph.GateFailed, Result: leaf})
 	gate := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: leaf})
 	merged := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.MergedGateFailed, Result: leaf})
+	juRunA := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitA})
+	juRunB := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitA})
+	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitSingle})
 	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: other})
 	for _, goal := range []string{"a", "old"} {
 		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: old})
@@ -264,12 +269,22 @@ func checkRetroGateFailureItems(t *testing.T) {
 		result := fmt.Sprintf(`{"failure_items":[{"kind":"go_test","test_key":"raw-%d","package":"m/pkg","test":"TestX/�"}]}`, i)
 		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
 	}
+	for i, goal := range []string{"a", "b"} {
+		result := fmt.Sprintf(`{"failure_items":[{"kind":"junit","test_key":"ju-raw-%d","file":"web/src/a.test.tsx","test":"same display"}]}`, i)
+		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
+	}
 	m := retroRead(t, s)
-	const metric = "test_failed_goals@example.org/one TestParent/child [leaf]"
-	retroValue(t, m, metric, 2)
-	retroIDs(t, m, metric, check, gate, merged)
+	wantMetrics := map[string][]int64{
+		"test_failed_goals@example.org/one TestParent/child [leaf]":    {check, gate, merged},
+		"test_failed_goals@web/src/board.test.tsx renders board [ju1]": {juRunA, juRunB},
+		"test_failed_goals@Error: fixture [ju-outside]":                {juRunA, juRunB},
+	}
+	for metric, ids := range wantMetrics {
+		retroValue(t, m, metric, 2)
+		retroIDs(t, m, metric, ids...)
+	}
 	for key := range m.Values {
-		if strings.HasPrefix(key, "test_failed_goals@") && key != metric {
+		if strings.HasPrefix(key, "test_failed_goals@") && wantMetrics[key] == nil {
 			t.Errorf("unexpected test failure metric: %s", key)
 		}
 	}

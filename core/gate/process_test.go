@@ -60,7 +60,7 @@ func processChild(args []string) error {
 		return connectedChild(args[0], args[1], args[2:]...)
 	case "delay":
 		return delayChild(args[1])
-	case "idle", "environment", "args", "read-file":
+	case "idle", "environment", "args", "read-file", "write-file":
 		return taskChild(args)
 	case "output":
 		fmt.Print(strings.Repeat("o", 2<<20))
@@ -765,6 +765,22 @@ func taskChild(args []string) error {
 			return err
 		}
 		fmt.Printf("%s\n---\n%s", args[1], data)
+		return nil
+	case "write-file":
+		if err := os.MkdirAll(filepath.Dir(args[1]), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(args[1], []byte(args[2]), 0600); err != nil {
+			return err
+		}
+		if len(args) > 4 {
+			fmt.Print(strings.Repeat("x", 128))
+		}
+		code, err := strconv.Atoi(args[3])
+		if err != nil {
+			return err
+		}
+		os.Exit(code)
 		return nil
 	default:
 		return environmentChild()

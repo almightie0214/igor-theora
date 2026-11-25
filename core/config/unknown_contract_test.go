@@ -80,6 +80,14 @@ func checkParseGateDefinition(t *testing.T) {
 				{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"}, Paths: []string{"web/**", "!web/**/*.md", "docs/"}},
 			},
 		}},
+		{"junit commands", `{"commands":[{"argv":["npm","--prefix","web","run","gate","--","test","{changed-file}"],"junit":{"path":"web/test-results/junit/vitest.xml","root":"web"}},{"argv":["npm","--prefix","web","run","gate","--","browser","{changed-file}"],"paths":["web/**"],"junit":{"path":"web/test-results/junit/browser.xml","root":"web"}},{"argv":["check"],"junit":{"path":"junit.xml"}},{"argv":["check"],"junit":{"path":"out/junit.xml","root":"."}}]}`, Gate{
+			Commands: []GateCommand{
+				{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "test", "{changed-file}"}, JUnit: &GateJUnit{Path: "web/test-results/junit/vitest.xml", Root: "web"}},
+				{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "browser", "{changed-file}"}, Paths: []string{"web/**"}, JUnit: &GateJUnit{Path: "web/test-results/junit/browser.xml", Root: "web"}},
+				{Argv: []string{"check"}, JUnit: &GateJUnit{Path: "junit.xml"}},
+				{Argv: []string{"check"}, JUnit: &GateJUnit{Path: "out/junit.xml", Root: "."}},
+			},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := ParseGate([]byte(tc.data))
@@ -96,7 +104,17 @@ func checkParseGateDefinition(t *testing.T) {
 			}
 		})
 	}
-	for _, tc := range []struct{ name, data string }{
+	for _, tc := range invalidGateDefinitions() {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ParseGate([]byte(tc.data)); err == nil {
+				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
+			}
+		})
+	}
+}
+
+func invalidGateDefinitions() []struct{ name, data string } {
+	return []struct{ name, data string }{
 		{"missing commands", `{}`},
 		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`},
 		{"object placeholder without selector", `{"commands":[{"argv":["go","test","{affected}"]}]}`},
@@ -122,6 +140,22 @@ func checkParseGateDefinition(t *testing.T) {
 		{"object backslash path", `{"commands":[{"argv":["go"],"paths":["web\\**"]}]}`},
 		{"object parent segment", `{"commands":[{"argv":["go"],"paths":["web/../other"]}]}`},
 		{"object bad glob", `{"commands":[{"argv":["go"],"paths":["web/[a-"]}]}`},
+		{"junit empty", `{"commands":[{"argv":["go"],"junit":{}}]}`},
+		{"junit null", `{"commands":[{"argv":["go"],"junit":null}]}`},
+		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`},
+		{"junit missing path", `{"commands":[{"argv":["go"],"junit":{"root":"web"}}]}`},
+		{"junit blank path", `{"commands":[{"argv":["go"],"junit":{"path":" "}}]}`},
+		{"junit abs path", `{"commands":[{"argv":["go"],"junit":{"path":"/a.xml"}}]}`},
+		{"junit backslash path", `{"commands":[{"argv":["go"],"junit":{"path":"a\\b.xml"}}]}`},
+		{"junit parent path", `{"commands":[{"argv":["go"],"junit":{"path":"../a.xml"}}]}`},
+		{"junit trailing slash path", `{"commands":[{"argv":["go"],"junit":{"path":"dir/"}}]}`},
+		{"junit drive path", `{"commands":[{"argv":["go"],"junit":{"path":"C:/a.xml"}}]}`},
+		{"junit blank root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":" "}}]}`},
+		{"junit abs root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"/web"}}]}`},
+		{"junit parent root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web/.."}}]}`},
+		{"junit backslash root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web\\e2e"}}]}`},
+		{"junit trailing slash root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web/"}}]}`},
+		{"junit null root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":null}}]}`},
 		{"string command", `{"commands":["go"]}`},
 		{"NUL argument", `{"commands":[["go","\u0000"]]}`},
 		{"null commands", `{"commands":null}`},
@@ -132,11 +166,5 @@ func checkParseGateDefinition(t *testing.T) {
 		{"array", `[]`},
 		{"malformed JSON", `{"commands":`},
 		{"trailing JSON", `{"commands":[["go"]]} {}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got, err := ParseGate([]byte(tc.data)); err == nil {
-				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
-			}
-		})
 	}
 }

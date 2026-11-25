@@ -37,6 +37,7 @@ type retroResult struct {
 	FailureItems []struct {
 		Kind    string `json:"kind"`
 		Package string `json:"package"`
+		File    string `json:"file"`
 		Test    string `json:"test"`
 		TestKey string `json:"test_key"`
 	} `json:"failure_items"`

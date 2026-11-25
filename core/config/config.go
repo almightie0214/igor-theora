@@ -50,9 +50,22 @@ type Gate struct {
 	Commands []GateCommand `json:"commands"`
 }
 
+type GateJUnit struct {
+	Path string `json:"path"`
+	Root string `json:"root,omitempty"`
+}
+
+func (j *GateJUnit) Equal(other *GateJUnit) bool {
+	if j == nil || other == nil {
+		return j == other
+	}
+	return *j == *other
+}
+
 type GateCommand struct {
-	Argv  []string `json:"argv"`
-	Paths []string `json:"paths,omitempty"`
+	Argv  []string   `json:"argv"`
+	Paths []string   `json:"paths,omitempty"`
+	JUnit *GateJUnit `json:"junit,omitempty"`
 }
 
 func (c GateCommand) UsesAffected() bool {
@@ -68,7 +81,7 @@ func (c GateCommand) UsesInput() bool {
 }
 
 func (c GateCommand) Equal(other GateCommand) bool {
-	return slices.Equal(c.Argv, other.Argv) && slices.Equal(c.Paths, other.Paths)
+	return slices.Equal(c.Argv, other.Argv) && slices.Equal(c.Paths, other.Paths) && c.JUnit.Equal(other.JUnit)
 }
 
 func (g Gate) UsesAffected() bool {

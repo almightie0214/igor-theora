@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,7 @@ type CommandOptions struct {
 	LiteralArgs   bool          // Auxiliary checks use argv literally, not gate placeholders.
 	Paths         []string      // Optional path filter patterns (prefix dir/, ** glob, ! negation).
 	Input         *CommandInput // Optional per-command input; nil falls back to Options-level input.
+	JUnit         *JUnitOptions // Optional JUnit XML report location and root directory.
 }
 
 // Result is set exactly once, right after the command is appended.
@@ -184,6 +186,8 @@ type Report struct {
 
 type CommandResult struct {
 	Argv                             []string
+	DefinitionArgv                   []string     `json:"-"` // Unexpanded definition argv when executed via Run.
+	JUnit                            *JUnitResult `json:"-"` // Raw JUnit XML collected from the command's report file.
 	ExitCode                         int
 	Stdout, Stderr                   []byte
 	StdoutTruncated, StderrTruncated bool
@@ -251,7 +255,7 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 		command := commandOption(opts, i)
 		p := newCommandProgress(opts, argv, len(report.Commands)+1, sel.steps, sel.packages[i], command.LiteralArgs)
 		if reason := skipCommandReason(sel, i); reason != "" {
-			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure})
+			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), DefinitionArgv: append([]string(nil), argv...), Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure})
 			p.emit(&report.Commands[len(report.Commands)-1])
 			continue
 		}
@@ -267,7 +271,16 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 		if command.Dir != "" {
 			commandDir = command.Dir
 		}
+		if err := PrepareJUnit(commandDir, command.JUnit); err != nil {
+			return report, err
+		}
 		result, err := runCommand(ctx, commandDir, expanded, opts, p, command)
+		if !slices.Equal(expanded, argv) {
+			result.DefinitionArgv = append([]string(nil), argv...)
+		}
+		if rmErr := CollectJUnit(commandDir, command.JUnit, &result); rmErr != nil {
+			err = errors.Join(err, rmErr)
+		}
 		report.Commands = append(report.Commands, result)
 		p.emit(&report.Commands[len(report.Commands)-1])
 		if err != nil {
