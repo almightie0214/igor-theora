@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync,
+  appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,9 +114,13 @@ function resolveGlobPattern(ownerFile, rawPattern) {
   return negate ? `!${clean}` : clean;
 }
 
+export const isRegularFile = absPath => statSync(absPath, { throwIfNoEntry: false })?.isFile() === true;
+const isDirectory = absPath => statSync(absPath, { throwIfNoEntry: false })?.isDirectory() === true;
+export const repoFileExists = filePath => isRegularFile(resolve(repoRoot, filePath));
+
 function walkRepoDir(rootDir, relDir, outFiles) {
   const absDir = resolve(rootDir, relDir);
-  if (!existsSync(absDir)) return;
+  if (!isDirectory(absDir)) return;
   for (const entry of readdirSync(absDir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(entry.name)) continue;
     const relPath = posix.join(relDir, entry.name);
@@ -132,7 +136,7 @@ function resolveModuleSpecifier(fromFile, rawSpec, rootDir, allFiles) {
     ? posix.normalize(`web${cleanSpec}`)
     : posix.normalize(posix.join(posix.dirname(fromFile), cleanSpec));
   const candidates = [base, ...SOURCE_EXTS.map(e => `${base}${e}`), ...SOURCE_EXTS.map(e => `${base}/index${e}`)];
-  return candidates.find(c => allFiles.has(c) || existsSync(resolve(rootDir, c))) ?? null;
+  return candidates.find(c => allFiles.has(c) || isRegularFile(resolve(rootDir, c))) ?? null;
 }
 
 function isStringToken(node) {
@@ -217,7 +221,7 @@ function collectWebFiles(rootDir) {
   const allFiles = new Set();
   walkRepoDir(rootDir, 'web/src', allFiles);
   walkRepoDir(rootDir, 'web/e2e', allFiles);
-  if (existsSync(resolve(rootDir, 'web/fixture-proxy.ts'))) allFiles.add('web/fixture-proxy.ts');
+  if (isRegularFile(resolve(rootDir, 'web/fixture-proxy.ts'))) allFiles.add('web/fixture-proxy.ts');
   return allFiles;
 }
 
@@ -292,7 +296,12 @@ function addGoPackageFiles(pkg, rootDir, out) {
   out.pkgDirs.add(relDir);
   for (const file of [...(pkg.GoFiles ?? []), ...(pkg.EmbedFiles ?? [])]) out.files.add(joinRel(file));
   for (const pattern of pkg.EmbedPatterns ?? []) {
-    const full = joinRel(pattern.replace(/^\.\//, ''));
+    const clean = toPosix(pattern).replace(/^all:/, '').replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!clean || clean === '.') {
+      out.embedPatterns.push(relDir === '.' ? '**' : `${relDir}/**`);
+      continue;
+    }
+    const full = joinRel(clean);
     out.embedPatterns.push(full, `${full}/**`);
   }
 }
@@ -306,7 +315,7 @@ export function loadGoDeps(rootDir = repoRoot) {
   return out;
 }
 
-const defaultFileExists = filePath => existsSync(resolve(repoRoot, filePath));
+const defaultFileExists = repoFileExists;
 
 function nonMarkdownChanges(input) {
   const modified = input.modified.filter(p => !isMarkdown(p));
@@ -460,7 +469,7 @@ export function appendOutsideErrorsToJUnit(junitFile, errors) {
   }).join('\n');
   const suite = `<testsuite name="(outside tests)" tests="${errors.length}" failures="0" errors="${errors.length}" skipped="0" time="0">\n${cases}\n</testsuite>`;
   mkdirSync(dirname(junitFile), { recursive: true });
-  let xml = existsSync(junitFile) ? readFileSync(junitFile, 'utf8') : '';
+  let xml = isRegularFile(junitFile) ? readFileSync(junitFile, 'utf8') : '';
   const closeIdx = xml.lastIndexOf('</testsuites>');
   if (closeIdx >= 0) xml = `${xml.slice(0, closeIdx)}${suite}\n${xml.slice(closeIdx)}`;
   else if (/<testsuites([^>]*)\/>/.test(xml)) xml = xml.replace(/<testsuites([^>]*)\/>/, `<testsuites$1>\n${suite}\n</testsuites>`);

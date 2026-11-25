@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import test from 'node:test';
@@ -16,6 +16,7 @@ import {
   planLint,
   planTest,
   planUICheck,
+  repoFileExists,
   repoRoot,
   VITEST_JUNIT_REL,
   webDir,
@@ -23,7 +24,7 @@ import {
 
 const graph = buildWebGraph(repoRoot);
 const goDeps = loadGoDeps(repoRoot);
-const realExists = filePath => existsSync(resolve(repoRoot, filePath));
+const realExists = repoFileExists;
 
 function withTempDir(fn) {
   const dir = mkdtempSync(resolve(tmpdir(), 'theora-web-gate-'));
@@ -203,6 +204,51 @@ const SELECTION_CASES = [
     uicheck: 'all',
   },
   {
+    name: 'barrel index web/src/data/index.ts triggers lint, browser, e2e, and uicheck',
+    raw: 'M\tweb/src/data/index.ts\n',
+    lint: 'files',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'barrel index web/src/parts/table/index.ts triggers lint, browser, e2e, and uicheck',
+    raw: 'M\tweb/src/parts/table/index.ts\n',
+    lint: 'files',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'barrel child web/src/parts/controls/Button.tsx triggers lint, browser, e2e, and uicheck',
+    raw: 'M\tweb/src/parts/controls/Button.tsx\n',
+    lint: 'files',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'barrel child web/src/parts/table/DataTable.tsx triggers lint, browser, e2e, and uicheck',
+    raw: 'M\tweb/src/parts/table/DataTable.tsx\n',
+    lint: 'files',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'deleted file under all:dist embed pattern triggers e2e and uicheck',
+    raw: 'D\tcmd/theora/console/dist/deleted.js\n',
+    lint: 'skip',
+    test: 'related',
+    browser: 'skip',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
     name: 'unit test file only skips browser, e2e, and uicheck',
     raw: 'M\tweb/src/screens/board/Navigation.test.tsx\n',
     lint: 'files',
@@ -251,6 +297,33 @@ test('selection table covers U units, related changes, deleted globs, Go deps, b
     assert.equal(e2ePlan.mode, tc.e2e, `${tc.name}: e2e`);
     assert.equal(uiPlan.mode, tc.uicheck, `${tc.name}: uicheck`);
   }
+});
+
+test('module graph follows barrel directory imports and rejects directories as regular files', () => {
+  assert.equal(repoFileExists('web/src/data'), false);
+  assert.equal(repoFileExists('web/src/data/index.ts'), true);
+  assert.equal(planLint(parseChangedFile('M\tweb/src/data\n'), { fileExists: realExists }).mode, 'skip');
+
+  for (const prodFile of [
+    'web/src/data/index.ts',
+    'web/src/parts/table/index.ts',
+    'web/src/parts/controls/index.ts',
+    'web/src/parts/surfaces/index.ts',
+    'web/src/parts/controls/Button.tsx',
+    'web/src/parts/table/DataTable.tsx',
+  ]) {
+    assert.ok(graph.appReachable.has(prodFile), `expected appReachable to include ${prodFile}`);
+    assert.ok(graph.nonTestSrcFiles.has(prodFile), `expected nonTestSrcFiles to include ${prodFile}`);
+    assert.ok(!graph.testOnlySrcFiles.has(prodFile), `expected testOnlySrcFiles to exclude ${prodFile}`);
+  }
+});
+
+test('all: embed pattern deletion triggers e2e and uicheck for tracked console dist file', () => {
+  const input = parseChangedFile('D\tcmd/theora/console/dist/.keep\n');
+  const deletedExists = p => p !== 'cmd/theora/console/dist/.keep' && realExists(p);
+  assert.ok(goDeps.embedPatterns.includes('cmd/theora/console/dist/**'), `embedPatterns: ${goDeps.embedPatterns}`);
+  assert.equal(planE2E(input, { graph, goDeps, fileExists: deletedExists }).mode, 'all');
+  assert.equal(planUICheck(input, { graph, goDeps, fileExists: deletedExists }).mode, 'all');
 });
 
 test('vitest related selection matches Navigation, Progress, api.json, deleted route, and skips Go files', async () => {
