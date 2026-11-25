@@ -3,12 +3,16 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 type reusePlanCase struct {
@@ -295,5 +299,122 @@ func bubblecheckTaskCheckPackages(t *testing.T) {
 	}
 	if g.calls != 2 {
 		t.Fatal("gate calls", g.calls)
+	}
+}
+
+type junitFileGate struct {
+	t     *testing.T
+	calls []gate.Options
+	xml   []string
+}
+
+func (g *junitFileGate) Run(_ context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	idx := len(g.calls)
+	g.calls = append(g.calls, opts)
+	opt := opts.CommandOptions[0]
+	if opt.JUnit == nil {
+		g.t.Fatal("gate_run did not forward JUnit options")
+	}
+	if err := gate.PrepareJUnit(dir, opt.JUnit); err != nil {
+		return gate.Report{}, err
+	}
+	target := filepath.Join(dir, filepath.FromSlash(opt.JUnit.Path))
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		g.t.Fatalf("PrepareJUnit left stale file behind: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return gate.Report{}, err
+	}
+	if err := os.WriteFile(target, []byte(g.xml[idx]), 0600); err != nil {
+		return gate.Report{}, err
+	}
+	cmd := gate.CommandResult{
+		Argv:           append([]string(nil), commands[0]...),
+		DefinitionArgv: append([]string(nil), commands[0]...),
+		ExitCode:       1,
+	}
+	if err := gate.CollectJUnit(dir, opt.JUnit, &cmd); err != nil {
+		return gate.Report{}, err
+	}
+	return gate.Report{Passed: false, Commands: []gate.CommandResult{cmd}}, nil
+}
+
+func caseGateJUnitRun(t *testing.T) {
+	synctest.Test(t, bubbleCaseGateJUnitRun)
+}
+
+func bubbleCaseGateJUnitRun(t *testing.T) {
+	const definition = `{
+		"commands": [{
+			"argv": ["web-test", "{changed-file}"],
+			"paths": ["web/**"],
+			"junit": {"path": "web/test-results/junit/vitest.xml", "root": "web"}
+		}]
+	}`
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(map[string]string{
+		"theora.gate.json":                          definition,
+		"web/src/screens/board/Navigation.test.tsx": "test\n",
+	})
+	f.moveMain(f.base)
+	g := &junitFileGate{
+		t: t,
+		xml: []string{
+			`<testsuites><testsuite><testcase classname="src/screens/board/Navigation.test.tsx" file="src/screens/board/Navigation.test.tsx" name="renders board"><failure message="bad"/></testcase></testsuite></testsuites>`,
+			`<testsuites><testsuite><testcase classname="src/screens/board/Navigation.test.tsx" file="src/screens/board/Navigation.test.tsx" name="renders board"><failure/></testcase><testcase classname="(outside tests)" name="Error: fixture"><error/></testcase></testsuite></testsuites>`,
+		},
+	}
+	f.e.deps.Gate = g
+	a := f.e.newAttempt(f.task("t1"), nil)
+	a.task.Attempt, a.round = 1, 1
+	a.worktree, a.base = f.dir, f.base
+	a.candidate = f.commit(map[string]string{"web/src/app.ts": "first\n"})
+
+	junitAbs := filepath.Join(f.dir, "web", "test-results", "junit", "vitest.xml")
+	if err := os.MkdirAll(filepath.Dir(junitAbs), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(junitAbs, []byte("<stale/>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordedRepositoryGate(f, a, false); failure(err) != graph.GateFailed {
+		t.Fatalf("expected gate failure, got %v", err)
+	}
+	if _, err := os.Stat(junitAbs); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("junit file remained in worktree after gate: %v", err)
+	}
+	assertStoredJUnitItem(t, f, "web/src/screens/board/Navigation.test.tsx", "renders board")
+	// Round 2 reuses the failing JUnit file as a unit; round 2 also emits an (outside tests) item so round 3 falls back to base..candidate.
+	a.round = 2
+	a.candidate = f.commit(map[string]string{"core/unrelated.go": "package core\n"})
+	if err := recordedRepositoryGate(f, a, false); failure(err) != graph.GateFailed {
+		t.Fatalf("expected round 2 gate failure, got %v", err)
+	}
+	wantUnits := []string{"web/src/screens/board/Navigation.test.tsx"}
+	if gotInput := g.calls[1].CommandOptions[0].Input; gotInput == nil || !reflect.DeepEqual(gotInput.Units, wantUnits) {
+		t.Fatalf("round 2 junit units = %+v; want %v", gotInput, wantUnits)
+	}
+	cmd := config.GateCommand{Argv: []string{"web-test", "{changed-file}"}, Paths: []string{"web/**"}}
+	if plan := planCommandReuse(cmd, *a.priorGate, 0, candidateLookup{fileExists: func(string) bool { return true }}); plan.incremental {
+		t.Fatalf("mixed (outside tests) junit failure must not be covered: %+v", plan)
+	}
+}
+
+func assertStoredJUnitItem(t *testing.T, f *fixture, wantFile, wantTest string) {
+	t.Helper()
+	gates := runsAt(f.runs("t1"), "gate")
+	if len(gates) != 1 {
+		t.Fatalf("gate runs = %d; want 1", len(gates))
+	}
+	var stored attemptRunResult
+	if err := json.Unmarshal([]byte(gates[0].Result), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.FailureItems) != 1 {
+		t.Fatalf("stored failure_items = %+v; want 1", stored.FailureItems)
+	}
+	got := stored.FailureItems[0]
+	if got.Kind != gate.FailureJUnit || got.File != wantFile || got.Test != wantTest || got.Key == "" || got.TestKey == "" {
+		t.Fatalf("unexpected stored junit item: %+v", got)
 	}
 }

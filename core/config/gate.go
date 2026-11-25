@@ -26,8 +26,9 @@ func (c *GateCommand) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("gate command must be an argv array or object")
 	}
 	var raw struct {
-		Argv  []string `json:"argv"`
-		Paths []string `json:"paths"`
+		Argv  []string   `json:"argv"`
+		Paths []string   `json:"paths"`
+		JUnit *GateJUnit `json:"junit"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
 	decoder.DisallowUnknownFields()
@@ -41,12 +42,12 @@ func (c *GateCommand) UnmarshalJSON(data []byte) error {
 	if raw.Paths != nil && len(raw.Paths) == 0 {
 		return fmt.Errorf("gate.commands paths must not be empty")
 	}
-	*c = GateCommand{Argv: raw.Argv, Paths: raw.Paths}
+	*c = GateCommand{Argv: raw.Argv, Paths: raw.Paths, JUnit: raw.JUnit}
 	return nil
 }
 
 func (c GateCommand) MarshalJSON() ([]byte, error) {
-	if len(c.Paths) == 0 {
+	if len(c.Paths) == 0 && c.JUnit == nil {
 		return json.Marshal(c.Argv)
 	}
 	type commandObject GateCommand
@@ -82,11 +83,47 @@ func ParseGate(data []byte) (Gate, error) {
 		if err := validateGatePaths(i, cmd.Paths); err != nil {
 			return Gate{}, err
 		}
+		if err := validateGateJUnit(i, cmd.JUnit); err != nil {
+			return Gate{}, err
+		}
 		if cmd.UsesAffected() && len(gate.Affected) == 0 {
 			return Gate{}, fmt.Errorf("gate.json: {affected} without affected")
 		}
 	}
 	return gate, nil
+}
+
+func validateGateJUnit(index int, junit *GateJUnit) error {
+	if junit == nil {
+		return nil
+	}
+	if err := validateGateRelPath(junit.Path, false); err != nil {
+		return fmt.Errorf("gate.commands[%d].junit.path: %w", index, err)
+	}
+	if junit.Root != "" {
+		if err := validateGateRelPath(junit.Root, true); err != nil {
+			return fmt.Errorf("gate.commands[%d].junit.root: %w", index, err)
+		}
+	}
+	return nil
+}
+
+func validateGateRelPath(value string, allowDot bool) error {
+	if strings.TrimSpace(value) == "" || strings.TrimSpace(value) != value {
+		return fmt.Errorf("path %q must not be empty or padded", value)
+	}
+	if strings.HasPrefix(value, "/") || strings.HasSuffix(value, "/") || strings.ContainsAny(value, "\\:\x00") {
+		return fmt.Errorf("path %q must be repository-relative with slash separators", value)
+	}
+	if allowDot && value == "." {
+		return nil
+	}
+	for _, seg := range strings.Split(value, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid path segment in %q", value)
+		}
+	}
+	return nil
 }
 
 func validateGatePaths(index int, patterns []string) error {

@@ -29,7 +29,7 @@ func caseAttemptLoopBoundaries(t *testing.T) {
 	for _, mode := range []string{"new_findings", "resolved_once", "minor", "gate_gap", "candidate_gap"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkReviewLoopBoundary(t, mode) }))
 	}
-	for _, mode := range []string{"leaf", "other_leaf", "other_package", "raw", "elapsed_changes", "bytes", "truncated", "checks", "base_passed"} {
+	for _, mode := range []string{"leaf", "leaf_other_argv", "other_leaf", "other_package", "go_pkg_same", "go_pkg_progress", "junit_same", "junit_progress", "raw", "elapsed_changes", "progress_changes", "bytes", "truncated", "checks", "base_passed"} {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkGateLoopBoundary(t, mode) }))
 	}
 	for _, leaf := range []bool{false, true} {
@@ -143,6 +143,43 @@ func checkReviewLoopBoundary(t *testing.T, mode string) {
 	}
 }
 
+func gateLoopCommand(mode string, argv []string, n int) gate.CommandResult {
+	cmd := gate.CommandResult{Argv: argv, ExitCode: 1, Stderr: []byte("same error")}
+	switch mode {
+	case "leaf", "leaf_other_argv", "other_leaf", "other_package":
+		name, pkg := "TestA/sub1", "m/pkg"
+		if mode == "other_leaf" {
+			name = fmt.Sprintf("TestA/sub%d", n)
+		}
+		if mode == "other_package" {
+			pkg = fmt.Sprintf("m/pkg%d", n)
+		}
+		if mode == "leaf_other_argv" {
+			cmd.Argv = append(append([]string(nil), argv...), fmt.Sprintf("./p%d", n))
+		}
+		cmd.Stdout = []byte(fmt.Sprintf("--- FAIL: TestA (0.01s)\n  --- FAIL: %s (0.0%ds)\nFAIL\t%s\n", name, n, pkg))
+	case "go_pkg_same":
+		cmd.Stderr = []byte("FAIL\tm/pkg [build failed]\n")
+	case "go_pkg_progress":
+		cmd.Stderr = []byte(fmt.Sprintf("FAIL\tm/pkg%d [build failed]\n", n))
+	case "junit_same":
+		xml := fmt.Sprintf(`<testsuite><testcase classname="vitest unhandled errors" file="src/a.test.tsx" name="Unhandled Rejection: port %d"><error/></testcase></testsuite>`, 5000+n)
+		cmd.JUnit = &gate.JUnitResult{Root: "web", Data: []byte(xml)}
+	case "junit_progress":
+		xml := fmt.Sprintf(`<testsuite><testcase classname="src/a.test.tsx" file="src/a.test.tsx" name="case %d"><failure/></testcase></testsuite>`, n)
+		cmd.JUnit = &gate.JUnitResult{Root: "web", Data: []byte(xml)}
+	case "elapsed_changes":
+		cmd.Stderr = []byte(fmt.Sprintf("failed in 0.%ds", n))
+	case "progress_changes":
+		cmd.Stderr = []byte(fmt.Sprintf("vet: file%d.go:1: error", n))
+	case "bytes":
+		cmd.Stderr = []byte{'b', 'a', 'd', byte(0x7f + n)}
+	case "truncated":
+		cmd.StderrTruncated = true
+	}
+	return cmd
+}
+
 func checkGateLoopBoundary(t *testing.T, mode string) {
 	tasks := oneTask()
 	if mode == "checks" {
@@ -161,25 +198,7 @@ func checkGateLoopBoundary(t *testing.T, mode string) {
 		if n > 2 {
 			return gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: cmds[0]}}}, nil
 		}
-		cmd := gate.CommandResult{Argv: cmds[0], ExitCode: 1, Stderr: []byte("same error")}
-		switch mode {
-		case "leaf", "other_leaf", "other_package":
-			name, pkg := "TestA/sub1", "m/pkg"
-			if mode == "other_leaf" {
-				name = fmt.Sprintf("TestA/sub%d", n)
-			}
-			if mode == "other_package" {
-				pkg = fmt.Sprintf("m/pkg%d", n)
-			}
-			cmd.Stdout = []byte(fmt.Sprintf("--- FAIL: TestA (0.01s)\n  --- FAIL: %s (0.0%ds)\nFAIL\t%s\n", name, n, pkg))
-		case "elapsed_changes":
-			cmd.Stderr = []byte(fmt.Sprintf("failed in 0.%ds", n))
-		case "bytes":
-			cmd.Stderr = []byte{'b', 'a', 'd', byte(0x7f + n)}
-		case "truncated":
-			cmd.StderrTruncated = true
-		}
-		return gate.Report{Commands: []gate.CommandResult{cmd}}, nil
+		return gate.Report{Commands: []gate.CommandResult{gateLoopCommand(mode, cmds[0], n)}}, nil
 	}}
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if mode == "base_passed" && n < 2 {
@@ -188,28 +207,37 @@ func checkGateLoopBoundary(t *testing.T, mode string) {
 		return writeSubmit("t1.txt", fmt.Sprintf("version %d", n)), nil
 	})
 	f.done()
+	loops := map[string]bool{
+		"leaf": true, "leaf_other_argv": true, "go_pkg_same": true, "junit_same": true,
+		"raw": true, "elapsed_changes": true, "checks": true, "base_passed": true,
+	}
 	want := 1
-	if mode == "leaf" || mode == "raw" || mode == "checks" || mode == "base_passed" {
+	if loops[mode] {
 		want = 2
 	}
 	if task := f.task("t1"); task.Attempt != want {
 		t.Fatalf("%s: attempt=%d want=%d", mode, task.Attempt, want)
 	}
 	if want == 2 {
-		stage := "gate"
-		if mode == "checks" || mode == "base_passed" {
-			stage = "review"
-		}
-		assertLoopRun(t, f, stage, "gate")
-		if mode == "base_passed" {
-			reviews := runsAt(f.runs("t1"), "review")
-			for _, r := range reviews[:2] {
-				var value attemptRunResult
-				designOK(t, json.Unmarshal([]byte(r.Result), &value))
-				if len(value.FailureItems) != 1 || value.FailureItems[0].Kind != gate.FailureBasePassed {
-					t.Fatalf("base pass lost in stored run: %+v", value)
-				}
-			}
+		assertGateLoopStored(t, f, mode)
+	}
+}
+
+func assertGateLoopStored(t *testing.T, f *fixture, mode string) {
+	t.Helper()
+	stage := "gate"
+	if mode == "checks" || mode == "base_passed" {
+		stage = "review"
+	}
+	assertLoopRun(t, f, stage, "gate")
+	if mode != "base_passed" {
+		return
+	}
+	for _, r := range runsAt(f.runs("t1"), "review")[:2] {
+		var value attemptRunResult
+		designOK(t, json.Unmarshal([]byte(r.Result), &value))
+		if len(value.FailureItems) != 1 || value.FailureItems[0].Kind != gate.FailureBasePassed {
+			t.Fatalf("base pass lost in stored run: %+v", value)
 		}
 	}
 }

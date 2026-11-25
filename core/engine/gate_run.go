@@ -158,7 +158,11 @@ func (e *Engine) candidateGateModule(ctx context.Context, candidate string, defi
 func commandPathOptions(commands []config.GateCommand) []gate.CommandOptions {
 	options := make([]gate.CommandOptions, len(commands))
 	for i, cmd := range commands {
-		options[i] = gate.CommandOptions{Paths: cmd.Paths}
+		var junit *gate.JUnitOptions
+		if cmd.JUnit != nil {
+			junit = &gate.JUnitOptions{Path: cmd.JUnit.Path, Root: cmd.JUnit.Root}
+		}
+		options[i] = gate.CommandOptions{Paths: cmd.Paths, JUnit: junit}
 	}
 	return options
 }

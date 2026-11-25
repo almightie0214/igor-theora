@@ -124,6 +124,13 @@ type gateRepeatEvidence struct {
 	Summary string `json:"summary"`
 }
 
+func failureLoopKey(item gate.FailureItem) string {
+	if item.TestKey != "" {
+		return item.TestKey
+	}
+	return item.Key
+}
+
 func gateLoop(previous, current store.Run) (*attemptEnd, error) {
 	var old, now attemptRunResult
 	if err := json.Unmarshal(normalizeResult(previous.Result), &old); err != nil {
@@ -133,11 +140,21 @@ func gateLoop(previous, current store.Run) (*attemptEnd, error) {
 		return nil, err
 	}
 	for _, item := range now.FailureItems {
-		if item.Key != "" && slices.ContainsFunc(old.FailureItems, func(prior gate.FailureItem) bool { return prior.Key == item.Key }) {
+		if item.Key == "" {
+			continue
+		}
+		id := failureLoopKey(item)
+		if slices.ContainsFunc(old.FailureItems, func(prior gate.FailureItem) bool {
+			return prior.Key != "" && failureLoopKey(prior) == id
+		}) {
 			// Keep the exact stored identity, but never copy an unbounded test
 			// name or argv into the failure-choice model's initial request.
-			summary := fmt.Sprintf("%q exit=%d %s %s", item.Argv, item.ExitCode, item.Package, item.Test)
-			evidence := []gateRepeatEvidence{{item.Kind, item.Key, cutRunes(summary, 1200)}}
+			target := item.Package
+			if target == "" {
+				target = item.File
+			}
+			summary := fmt.Sprintf("%q exit=%d %s %s", item.Argv, item.ExitCode, target, item.Test)
+			evidence := []gateRepeatEvidence{{item.Kind, id, cutRunes(summary, 1200)}}
 			return &attemptEnd{Loop: "gate", Evidence: evidence}, nil
 		}
 	}

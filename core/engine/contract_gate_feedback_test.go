@@ -20,6 +20,7 @@ func TestGateFeedback(t *testing.T) {
 		{"ReadOutputGateResult", caseReadOutputGateResult},
 		{"GateSkipPlan", caseGateSkipPlan},
 		{"GateSelectRounds", caseGateSelectRounds},
+		{"GateJUnitRun", caseGateJUnitRun},
 		{"RepositoryGateRounds", caseRepositoryGateRounds},
 		{"RepositoryGateBoundaries", caseRepositoryGateBoundaries},
 		{"AffectedAndProgress", caseAffectedAndProgress},

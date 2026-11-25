@@ -34,7 +34,7 @@ func StoppedPosition(report Report) *StoppedCheck {
 		if !command.stopped && command.Tail == nil && command.Units == nil {
 			continue
 		}
-		argv := command.defArgv
+		argv := command.DefinitionArgv
 		if len(argv) == 0 {
 			argv = command.Argv
 		}

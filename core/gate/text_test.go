@@ -1,8 +1,11 @@
 package gate
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -120,30 +123,226 @@ func checkGoTestByteIdentity(t *testing.T) {
 func checkGoFailureGrammar(t *testing.T) {
 	const sample = "\t  --- FAIL: TestX/leaf (diagnostic example\n"
 	for _, tc := range []struct {
-		name, stdout, stderr, pkg string
+		name, stdout, stderr string
+		wantKind, wantPkg    string
+		wantCount            int
 	}{
-		{"wrapper diagnostic", "diagnostic:\n" + sample + "FAIL\nFAIL\tm/pkg\r\nFAIL\tm/other\n", "", "m/pkg"},
-		{"stderr only", "", sample + "FAIL\tm/pkg\n", ""},
-		{"package in stderr", sample, "FAIL\tm/pkg\n", ""},
-		{"no package line", sample + "FAIL\nFAIL m/pkg\n", "", ""},
-		{"package before test", "FAIL\tm/pkg\n" + sample, "", ""},
-		{"no name delimiter", "--- FAIL: TestX/leaf\nFAIL\tm/pkg\n", "", ""},
+		{"wrapper diagnostic", "diagnostic:\n" + sample + "FAIL\nFAIL\tm/pkg\r\nFAIL\tm/other\n", "", FailureGoTest, "m/pkg", 2},
+		{"stderr only", "", sample + "FAIL\tm/pkg\n", FailureGoPackage, "m/pkg", 1},
+		{"package in stderr", sample, "FAIL\tm/pkg\n", FailureGoPackage, "m/pkg", 1},
+		{"no package line", sample + "FAIL\nFAIL m/pkg\n", "", FailureCommand, "", 1},
+		{"package before test", "FAIL\tm/pkg\n" + sample, "", FailureGoPackage, "m/pkg", 1},
+		{"no name delimiter", "--- FAIL: TestX/leaf\nFAIL\tm/pkg\n", "", FailureGoPackage, "m/pkg", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			command := CommandResult{Argv: []string{"go", "test", "./a"}, ExitCode: 1, Stdout: []byte(tc.stdout), Stderr: []byte(tc.stderr)}
 			if tc.name == "wrapper diagnostic" {
 				command.Argv = []string{"./checks"}
 			}
-			item := oneFailureItem(t, command)
-			if tc.pkg == "" {
-				if item.Kind != FailureCommand || item.Package != "" || item.Test != "" {
-					t.Fatalf("want a command fingerprint, got %+v", item)
+			items := FailureItems(Report{Commands: []CommandResult{command}})
+			if len(items) != tc.wantCount {
+				t.Fatalf("items = %+v; want count %d", items, tc.wantCount)
+			}
+			first := items[0]
+			if tc.name == "wrapper diagnostic" {
+				if items[0].Kind != FailureGoPackage || items[0].Package != "m/other" || items[1].Kind != FailureGoTest || items[1].Package != "m/pkg" || items[1].Test != "TestX/leaf" {
+					t.Fatalf("wrapper diagnostic items = %+v", items)
 				}
-			} else if item.Kind != FailureGoTest || item.Package != tc.pkg || item.Test != "TestX/leaf" {
-				t.Fatalf("want %s TestX/leaf, got %+v", tc.pkg, item)
+				return
+			}
+			if first.Kind != tc.wantKind || first.Package != tc.wantPkg || first.Key == "" {
+				t.Fatalf("want kind=%s pkg=%q, got %+v", tc.wantKind, tc.wantPkg, first)
 			}
 		})
 	}
+}
+
+func checkGoPackageFailureItems(t *testing.T) {
+	command := CommandResult{
+		Argv:           []string{"go", "test", "./a", "./b", "./c", "./d"},
+		DefinitionArgv: []string{"go", "test", "{affected}"},
+		ExitCode:       1,
+		Stdout:         []byte("--- FAIL: TestA (0.01s)\nFAIL\tm/a\t0.02s\npanic: boom\nFAIL\tm/b\t0.03s\nFAIL\tm/c [setup failed]\r\n"),
+		Stderr:         []byte("# m/d\na.go:1:1: syntax error\nFAIL\tm/d [build failed]\n"),
+	}
+	items := FailureItems(Report{Commands: []CommandResult{command}})
+	want := []struct{ kind, pkg, test string }{
+		{FailureGoTest, "m/a", "TestA"},
+		{FailureGoPackage, "m/b", ""},
+		{FailureGoPackage, "m/c", "[setup failed]"},
+		{FailureGoPackage, "m/d", "[build failed]"},
+	}
+	if len(items) != len(want) {
+		t.Fatalf("items = %+v; want %d", items, len(want))
+	}
+	seenKey := map[string]bool{}
+	for i, w := range want {
+		got := items[i]
+		if got.Kind != w.kind || got.Package != w.pkg || got.Test != w.test {
+			t.Fatalf("item[%d] = %+v; want %+v", i, got, w)
+		}
+		if got.Key == "" || got.TestKey == "" || seenKey[got.Key] || !reflect.DeepEqual(got.Argv, command.DefinitionArgv) {
+			t.Fatalf("item[%d] identity/argv = %+v", i, got)
+		}
+		seenKey[got.Key] = true
+	}
+	checkGoPackageKeyVariations(t)
+}
+
+func checkGoPackageKeyVariations(t *testing.T) {
+	t.Helper()
+	base := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./b"}, ExitCode: 1, Stdout: []byte("panic: x\nFAIL\tm/b\t0.11s\n")})
+	sameTime := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./b"}, ExitCode: 1, Stdout: []byte("panic: x\nFAIL\tm/b\t0.99s\n")})
+	buildFail := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "./b"}, ExitCode: 1, Stderr: []byte("FAIL\tm/b [build failed]\n")})
+	otherArgv := oneFailureItem(t, CommandResult{Argv: []string{"go", "test", "-race", "./b"}, ExitCode: 1, Stdout: []byte("FAIL\tm/b\t0.11s\n")})
+	if base.Kind != FailureGoPackage || base.Key != sameTime.Key || base.TestKey != sameTime.TestKey {
+		t.Fatalf("elapsed time changed go_package identity: %+v vs %+v", base, sameTime)
+	}
+	if buildFail.Key == base.Key || buildFail.TestKey == base.TestKey {
+		t.Fatalf("marker change kept go_package identity: %+v vs %+v", base, buildFail)
+	}
+	if otherArgv.Key == base.Key || otherArgv.TestKey != base.TestKey {
+		t.Fatalf("argv change must alter Key and keep TestKey: %+v vs %+v", base, otherArgv)
+	}
+}
+
+func checkJUnitFailureItems(t *testing.T) {
+	defArgv := []string{"npm", "--prefix", "web", "run", "gate", "--", "test", "{changed-file}"}
+	xmlData := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="suite1">
+    <testcase classname="src/screens/board/Navigation.test.tsx" file="src\screens\board\Navigation.test.tsx" name="passes"/>
+    <testcase classname="src/screens/board/Navigation.test.tsx" file="src\screens\board\Navigation.test.tsx" name="skips"><skipped/></testcase>
+    <testcase classname="src/screens/board/Navigation.test.tsx" file="src\screens\board\Navigation.test.tsx" name="fails with failure"><failure message="boom">trace</failure></testcase>
+    <testcase classname="src/screens/board/Search.test.tsx" file="src/screens/board/Search.test.tsx" name="fails with error"><error message="err">trace</error></testcase>
+    <testcase classname="e2e/detail-return.spec.ts" name="restores scroll"><failure message="28 != 48"/></testcase>
+  </testsuite>
+</testsuites>`)
+	cmd := CommandResult{
+		Argv:            []string{"npm", "--prefix", "web", "run", "gate", "--", "test", "/tmp/run-1/changed-1.txt"},
+		DefinitionArgv:  defArgv,
+		ExitCode:        1,
+		StdoutTruncated: true, // JUnit is parsed before truncation checks.
+		JUnit:           &JUnitResult{Root: "web", Data: xmlData},
+	}
+	items := FailureItems(Report{Commands: []CommandResult{cmd}})
+	if len(items) != 3 {
+		t.Fatalf("junit items = %+v; want 3", items)
+	}
+	wantFiles := []string{"web/src/screens/board/Navigation.test.tsx", "web/src/screens/board/Search.test.tsx", "web/e2e/detail-return.spec.ts"}
+	wantNames := []string{"fails with failure", "fails with error", "restores scroll"}
+	keys := map[string]bool{}
+	for i, item := range items {
+		if item.Kind != FailureJUnit || item.Key == "" || item.TestKey == "" || keys[item.Key] {
+			t.Fatalf("invalid or duplicate junit item[%d]: %+v", i, item)
+		}
+		if item.File != wantFiles[i] || item.Test != wantNames[i] || !reflect.DeepEqual(item.Argv, defArgv) {
+			t.Fatalf("junit item[%d] = %+v; want file=%q test=%q argv=%q", i, item, wantFiles[i], wantNames[i], defArgv)
+		}
+		keys[item.Key] = true
+	}
+	checkJUnitSpecialCases(t, defArgv)
+}
+
+func checkJUnitSpecialCases(t *testing.T, defArgv []string) {
+	t.Helper()
+	// Vitest unhandled error keeps TestKey across changing error messages, and leaves File empty when file attr is absent.
+	unhandled := func(fileAttr, msg string) FailureItem {
+		xml := fmt.Sprintf(`<testsuite><testcase classname="vitest unhandled errors"%s name="Unhandled Rejection: %s"><error/></testcase></testsuite>`, fileAttr, msg)
+		items := FailureItems(Report{Commands: []CommandResult{{DefinitionArgv: defArgv, ExitCode: 1, JUnit: &JUnitResult{Root: "web", Data: []byte(xml)}}}})
+		if len(items) != 1 {
+			t.Fatalf("unhandled items = %+v", items)
+		}
+		return items[0]
+	}
+	u1 := unhandled(` file="src/app.test.tsx"`, "port 51234 refused")
+	u2 := unhandled(` file="src/app.test.tsx"`, "port 59999 refused")
+	uNoFile := unhandled("", "port 51234 refused")
+	if u1.File != "web/src/app.test.tsx" || u1.TestKey != u2.TestKey || u1.Key == "" || uNoFile.File != "" {
+		t.Fatalf("unhandled identity: u1=%+v u2=%+v noFile=%+v", u1, u2, uNoFile)
+	}
+	// (outside tests) without file attribute produces empty File so reuse treats the command as uncovered.
+	outsideXML := `<testsuites><testsuite><testcase classname="(outside tests)" name="Error: fixture boom"><error/></testcase></testsuite></testsuites>`
+	outside := FailureItems(Report{Commands: []CommandResult{{DefinitionArgv: defArgv, ExitCode: 1, JUnit: &JUnitResult{Root: "web/e2e", Data: []byte(outsideXML)}}}})
+	if len(outside) != 1 || outside[0].Kind != FailureJUnit || outside[0].File != "" || outside[0].Key == "" {
+		t.Fatalf("outside tests item = %+v", outside)
+	}
+	// Missing file, malformed XML, or zero failed testcases fall back to a command item (or nil when truncated).
+	for _, tc := range []struct {
+		name      string
+		res       *JUnitResult
+		truncated bool
+		wantCount int
+	}{
+		{"missing file", &JUnitResult{Root: "web", Err: os.ErrNotExist}, false, 1},
+		{"malformed xml", &JUnitResult{Root: "web", Data: []byte("<testsuites><broken")}, false, 1},
+		{"wrong root", &JUnitResult{Root: "web", Data: []byte("<html/>")}, false, 1},
+		{"zero failures", &JUnitResult{Root: "web", Data: []byte(`<testsuite><testcase classname="a.test.ts" name="ok"/></testsuite>`)}, false, 1},
+		{"fallback truncated", &JUnitResult{Root: "web", Err: os.ErrNotExist}, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := CommandResult{Argv: defArgv, ExitCode: 1, Stderr: []byte("runner crashed"), StdoutTruncated: tc.truncated, JUnit: tc.res}
+			items := FailureItems(Report{Commands: []CommandResult{cmd}})
+			if len(items) != tc.wantCount {
+				t.Fatalf("items = %+v; want %d", items, tc.wantCount)
+			}
+			if tc.wantCount == 1 && (items[0].Kind != FailureCommand || items[0].Key == "") {
+				t.Fatalf("expected command fallback, got %+v", items[0])
+			}
+		})
+	}
+}
+
+func assertFileAbsent(t *testing.T, target string) {
+	t.Helper()
+	if _, err := os.Stat(target); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file %q still present: %v", target, err)
+	}
+}
+
+func checkJUnitRunLifecycle(t *testing.T) {
+	const relPath = "web/test-results/junit/vitest.xml"
+	const freshXML = `<testsuite><testcase classname="src/a.test.tsx" file="src/a.test.tsx" name="case1"><failure/></testcase></testsuite>`
+	junitOpt := &JUnitOptions{Path: relPath, Root: "web"}
+	t.Run("stale removed before run", func(t *testing.T) {
+		dir := t.TempDir()
+		absPath := filepath.Join(dir, filepath.FromSlash(relPath))
+		if err := os.MkdirAll(filepath.Dir(absPath), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(absPath, []byte(freshXML), 0600); err != nil {
+			t.Fatal(err)
+		}
+		report, err := Run(context.Background(), dir, [][]string{childArgs("fail")}, Options{CommandOptions: []CommandOptions{{JUnit: junitOpt}}})
+		if err == nil || report.Passed {
+			t.Fatalf("expected failure: report=%+v err=%v", report, err)
+		}
+		assertFileAbsent(t, absPath)
+		if items := FailureItems(report); len(items) != 1 || items[0].Kind != FailureCommand {
+			t.Fatalf("stale junit file leaked into failure items: %+v", items)
+		}
+	})
+	t.Run("truncated fail reads and cleans", func(t *testing.T) {
+		dir := t.TempDir()
+		cmdDef := childArgs("write-file", relPath, freshXML, "1", "truncate")
+		report, err := Run(context.Background(), dir, [][]string{cmdDef}, Options{OutputLimit: 16, CommandOptions: []CommandOptions{{JUnit: junitOpt}}})
+		if err == nil || report.Passed || !report.Commands[0].StdoutTruncated {
+			t.Fatalf("expected truncated failing run: report=%+v err=%v", report, err)
+		}
+		assertFileAbsent(t, filepath.Join(dir, filepath.FromSlash(relPath)))
+		items := FailureItems(report)
+		if len(items) != 1 || items[0].Kind != FailureJUnit || items[0].File != "web/src/a.test.tsx" || items[0].Test != "case1" {
+			t.Fatalf("junit items = %+v", items)
+		}
+	})
+	t.Run("pass cleans", func(t *testing.T) {
+		dir := t.TempDir()
+		report, err := Run(context.Background(), dir, [][]string{childArgs("write-file", relPath, freshXML, "0")}, Options{CommandOptions: []CommandOptions{{JUnit: junitOpt}}})
+		if err != nil || !report.Passed {
+			t.Fatalf("expected passing run: report=%+v err=%v", report, err)
+		}
+		assertFileAbsent(t, filepath.Join(dir, filepath.FromSlash(relPath)))
+	})
 }
 
 func checkGoJSONFailures(t *testing.T) {
@@ -272,23 +471,76 @@ func checkCommandFailureIdentity(t *testing.T) {
 	}
 }
 
-func checkFailureTimeIdentity(t *testing.T) {
+func checkFailureTextNormalization(t *testing.T) {
 	for _, tc := range []struct {
 		name, base, next string
 		argv             []string
+		same             bool
 	}{
-		{"pytest", "1 failed in 0.12s\n", "1 failed in 0.15s\n", []string{"pytest", "-q"}},
-		{"Go package time", "panic: bad value\nFAIL\tm/a\t0.11s\n", "panic: bad value\nFAIL\tm/a\t0.12s\n", []string{"go", "test", "./a"}},
-		{"uicheck", "uicheck: 2 screens, 3 questions, 7s, 454 tokens\nscreen question noul\nuicheck: FAIL\n", "uicheck: 2 screens, 3 questions, 8s, 454 tokens\nscreen question noul\nuicheck: FAIL\n", []string{"go", "run", "./cmd/theora", "uicheck"}},
+		{"vitest start and duration",
+			" Start at  15:02:03\n Duration  1.23s (transform 120ms, setup 0ms, collect 45ms, tests 890ms)\nFAIL src/a.test.tsx\n",
+			" Start at  16:44:59\n Duration  4.56s (transform 99ms, setup 2ms, collect 12ms, tests 3.12s)\nFAIL src/a.test.tsx\n",
+			[]string{"npm", "--prefix", "web", "run", "test"}, true},
+		{"playwright duration",
+			"  1 failed\n    detail-return.spec.ts:171 (28.5s)\n",
+			"  1 failed\n    detail-return.spec.ts:171 (31.2s)\n",
+			[]string{"npx", "playwright", "test"}, true},
+		{"go ok elapsed",
+			"ok  \tm/a\t1.23s\nvet: a.go:1: error\n",
+			"ok  \tm/a\t0.45s\nvet: a.go:1: error\n",
+			[]string{"go", "vet", "./..."}, true},
+		{"micro and nano and minutes",
+			"step 500ns 12µs 13μs 1m2.3s 2.5m failed\n",
+			"step 999ns 44µs 88μs 3m9.1s 4.0m failed\n",
+			[]string{"checker"}, true},
+		{"rfc3339 timestamp",
+			`{"time":"2026-11-25T15:02:03Z","msg":"boom"}` + "\n",
+			`{"time":"2026-11-25T16:10:00.123456+09:00","msg":"boom"}` + "\n",
+			[]string{"checker"}, true},
+		{"engine temp paths windows and unix",
+			`open I:\project\igor-theora\.theora\tmp\run-5289-gate\changed-1.txt: denied` + "\n",
+			`open /home/dev/repo/.theora/tmp/run-5290-gate/changed-2.txt: denied` + "\n",
+			[]string{"checker"}, true},
+		{"engine temp path relative",
+			`open .theora/tmp/run-1-checks/input.txt: denied` + "\n",
+			`open .theora\tmp\run-2-gate\other.txt: denied` + "\n",
+			[]string{"checker"}, true},
+		{"loopback ports",
+			"connect http://127.0.0.1:51234/api http://localhost:4173/ http://[::1]:8080/health refused\n",
+			"connect http://127.0.0.1:59999/api http://localhost:4174/ http://[::1]:9090/health refused\n",
+			[]string{"npx", "playwright", "test"}, true},
+		{"uicheck evidence and elapsed",
+			"uicheck: 2 screens, 3 questions, 7s, 454 tokens\nuicheck: captures I:\\project\\igor-theora\\.theora\\evidence\\uicheck\\cc08b5cac-1732512000\nuicheck: FAIL\n",
+			"uicheck: 2 screens, 3 questions, 14s, 454 tokens\nuicheck: captures /work/.theora/evidence/uicheck/deadbeef-9999999999\nuicheck: FAIL\n",
+			[]string{"go", "run", "./cmd/theora", "uicheck"}, true},
+		{"progress changes key",
+			"vet: a.go:10: unreachable code\n",
+			"vet: b.go:20: unreachable code\n",
+			[]string{"go", "vet", "./..."}, false},
+		{"unit boundary preserves words",
+			"allocated 100mb in v1s\n",
+			"allocated 200mb in v2s\n",
+			[]string{"checker"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			command := CommandResult{Argv: tc.argv, ExitCode: 1, Stdout: []byte(tc.base)}
 			base := oneFailureItem(t, command)
 			command.Stdout = []byte(tc.next)
-			if next := oneFailureItem(t, command); base.Kind != FailureCommand || next.Kind != FailureCommand || next.Key == base.Key {
-				t.Fatalf("one elapsed-time byte must change the command fingerprint: %+v, %+v", base, next)
+			next := oneFailureItem(t, command)
+			if base.Kind != FailureCommand || next.Kind != FailureCommand {
+				t.Fatalf("expected command items, got %+v, %+v", base, next)
+			}
+			if (base.Key == next.Key) != tc.same {
+				t.Fatalf("same=%v, got key match=%v\nbase=%q\nnext=%q", tc.same, base.Key == next.Key, normalizeFailureText(tc.base), normalizeFailureText(tc.next))
 			}
 		})
+	}
+	// Unexpanded definition argv keeps command identity stable across expanded temp paths.
+	def := []string{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"}
+	r1 := FailureItems(Report{Commands: []CommandResult{{Argv: append(def[:7:7], "/tmp/run-1/changed-1.txt"), DefinitionArgv: def, ExitCode: 1, Stderr: []byte("lint error\n")}}})
+	r2 := FailureItems(Report{Commands: []CommandResult{{Argv: append(def[:7:7], "/tmp/run-2/changed-1.txt"), DefinitionArgv: def, ExitCode: 1, Stderr: []byte("lint error\n")}}})
+	if len(r1) != 1 || len(r2) != 1 || r1[0].Key != r2[0].Key || !reflect.DeepEqual(r1[0].Argv, def) {
+		t.Fatalf("expanded argv changed command key: %+v vs %+v", r1, r2)
 	}
 }
 
