@@ -151,3 +151,109 @@ func checkChangedReadsRejectedTools(t *testing.T) {
 		})
 	}
 }
+
+func checkResumeTail(t *testing.T) {
+	roundMsg := BuildRoundMessage(2, "", []Finding{{Summary: "fix bug"}})
+	priorItems := []codex.Item{
+		{Kind: "message", Role: "user", Text: "packet"},
+		{Kind: "message", Role: "user", Text: roundMsg},
+		{Kind: "message", Role: "assistant", Text: "working"},
+	}
+	roundImg := []codex.Image{{Mime: "image/png", Data: []byte("round")}}
+	for _, tc := range []struct {
+		name         string
+		prior        bool
+		roundInPrior bool
+		round        string
+		resume       string
+		want         []codex.Item
+	}{
+		{
+			name: "fresh empty tail",
+			want: []codex.Item{{Kind: "message", Role: "user", Text: "packet"}},
+		},
+		{
+			name:   "fresh resume note only",
+			resume: "# Files differing from HEAD\na.go",
+			want: []codex.Item{
+				{Kind: "message", Role: "user", Text: "packet"},
+				{Kind: "message", Role: "user", Text: "# Files differing from HEAD\na.go"},
+			},
+		},
+		{
+			name:         "fresh keeps round even when RoundInPrior is set",
+			roundInPrior: true,
+			round:        roundMsg,
+			resume:       "# Files differing from HEAD\na.go",
+			want: []codex.Item{
+				{Kind: "message", Role: "user", Text: "packet"},
+				{Kind: "message", Role: "user", Text: roundMsg, Images: roundImg},
+				{Kind: "message", Role: "user", Text: "# Files differing from HEAD\na.go"},
+			},
+		},
+		{
+			name:         "same round continuation omits RoundMessage and appends ResumeNote",
+			prior:        true,
+			roundInPrior: true,
+			round:        roundMsg,
+			resume:       "resume tail",
+			want:         append(append([]codex.Item(nil), priorItems...), codex.Item{Kind: "message", Role: "user", Text: "resume tail"}),
+		},
+		{
+			name:         "same round continuation with empty ResumeNote appends nothing",
+			prior:        true,
+			roundInPrior: true,
+			round:        roundMsg,
+			want:         priorItems,
+		},
+		{
+			name:   "prior round continuation appends RoundMessage then ResumeNote",
+			prior:  true,
+			round:  roundMsg,
+			resume: "resume tail",
+			want: append(append([]codex.Item(nil), priorItems...),
+				codex.Item{Kind: "message", Role: "user", Text: roundMsg, Images: roundImg},
+				codex.Item{Kind: "message", Role: "user", Text: "resume tail"},
+			),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := testSpec(t)
+			s.Packet = "packet"
+			s.RoundMessage = tc.round
+			if tc.round != "" {
+				s.RoundImages = roundImg
+			}
+			s.ResumeNote = tc.resume
+			s.RoundInPrior = tc.roundInPrior
+			if tc.prior {
+				s.Prior = &Conversation{Items: append([]codex.Item(nil), priorItems...), CharsPerToken: 4}
+			}
+			frame, err := RequestFrame(&s)
+			loopEqual(t, err, nil)
+			loopEqual(t, frame.Items, tc.want)
+		})
+	}
+	t.Run("same round continuation validates dispositions", func(t *testing.T) {
+		checkResumeTailDispositions(t, priorItems, roundMsg)
+	})
+}
+
+func checkResumeTailDispositions(t *testing.T, priorItems []codex.Item, roundMsg string) {
+	badSubmit := call("submit", `{"summary":"done","tests_run":[],"dispositions":[]}`)
+	goodSubmit := call("submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"fixed it","cause":"root cause"}]}`)
+	s, p := testSpec(t, response(badSubmit), response(goodSubmit))
+	s.Prior = &Conversation{Items: append([]codex.Item(nil), priorItems...), CharsPerToken: 4}
+	s.RoundMessage = roundMsg
+	s.RoundInPrior = true
+	s.ResumeNote = "continue working"
+	r, err := Run(t.Context(), s)
+	loopEqual(t, err, nil)
+	loopEqual(t, r.Kind, "submit")
+	loopEqual(t, len(p.requests), 2)
+	wantFirst := append(append([]codex.Item(nil), priorItems...), codex.Item{Kind: "message", Role: "user", Text: "continue working"})
+	loopEqual(t, p.requests[0].Items, wantFirst)
+	if !strings.Contains(skillOutput(t, p.requests[1].Items, "submit"), "dispositions must cover every finding") {
+		t.Fatalf("missing disposition validation error: %q", skillOutput(t, p.requests[1].Items, "submit"))
+	}
+}

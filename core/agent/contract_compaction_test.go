@@ -29,6 +29,7 @@ func TestCompaction(t *testing.T) {
 		{"CompactionPercent", checkCompactionPercent},
 		{"CompactionSplitsDeltas", checkCompactionSplitsDeltas},
 		{"look delivery across compaction", checkLookCompaction},
+		{"initial request fits with RoundInPrior", checkInitialRequestFitsRoundInPrior},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -835,5 +836,43 @@ func checkLookCompaction(t *testing.T) {
 	r, err := Run(t.Context(), s)
 	if err != nil || r.Kind != "submit" || normal != 6 || deltas != 2 {
 		t.Fatalf("kind=%s normal=%d deltas=%d err=%v", r.Kind, normal, deltas, err)
+	}
+}
+
+func checkInitialRequestFitsRoundInPrior(t *testing.T) {
+	s, _ := testSpec(t)
+	s.Packet = "packet"
+	s.Prior = &Conversation{Items: []codex.Item{{Kind: "message", Role: "user", Text: "prior"}}, CharsPerToken: 2.4}
+	s.RoundMessage = BuildRoundMessage(2, strings.Repeat("f", 20000), nil)
+	s.ResumeNote = "resume tail"
+	fitsFalse, protFalse, winFalse, err := InitialRequestFits(s, 300000, 2.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.RoundInPrior = true
+	fitsTrue, protTrue, winTrue, err := InitialRequestFits(s, 300000, 2.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fitsTrue != fitsFalse || protTrue != protFalse || winTrue != winFalse {
+		t.Fatalf("RoundInPrior changed InitialRequestFits: true=(%v,%d,%d) false=(%v,%d,%d)", fitsTrue, protTrue, winTrue, fitsFalse, protFalse, winFalse)
+	}
+	noRound := s
+	noRound.RoundMessage = ""
+	_, protNoRound, _, err := InitialRequestFits(noRound, 300000, 2.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if protTrue <= protNoRound+19000 {
+		t.Fatalf("InitialRequestFits omitted RoundMessage when RoundInPrior=true: with=%d without=%d", protTrue, protNoRound)
+	}
+	tight := (300000 - winTrue) + int(float64(protNoRound)/(2.4*0.20)) + 1000
+	fitsNoRound, _, _, err := InitialRequestFits(noRound, tight, 2.4)
+	if err != nil || !fitsNoRound {
+		t.Fatalf("tight window without RoundMessage: fits=%v err=%v", fitsNoRound, err)
+	}
+	fitsTight, _, _, err := InitialRequestFits(s, tight, 2.4)
+	if err != nil || fitsTight {
+		t.Fatalf("tight window with RoundInPrior=true should reject: fits=%v err=%v", fitsTight, err)
 	}
 }
