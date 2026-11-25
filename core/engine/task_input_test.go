@@ -179,13 +179,12 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatal(err)
 	}
 	f.e.deps.Store = f.db
-	// The restart discards the dead conversation, so its delivery marks return to the queue.
+	// openStage continues a saved conversation (keeping delivered inputs in Prior) or starts fresh.
 	next, err := f.e.resume(f.waitCtx, f.task("t1"))
 	if err != nil || next == nil || next.entry != "implement" {
 		t.Fatalf("interrupted implement restart: %+v %v", next, err)
 	}
-	next.runID, err = f.db.StartRun(f.waitCtx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
-	if err != nil {
+	if err := f.e.openStage(f.waitCtx, next, "implement"); err != nil {
 		t.Fatal(err)
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

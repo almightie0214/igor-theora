@@ -85,7 +85,28 @@ func (e *Engine) selectionPacket(ctx context.Context, a *attemptState, base stri
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
-	return e.agentSpecWith(ctx, a, role, e.attemptSettings(ctx, a))
+	spec := e.agentSpecWith(ctx, a, role, e.attemptSettings(ctx, a))
+	if role == "implementer" {
+		applyRunTurnSpec(a, &spec)
+	}
+	return spec
+}
+
+func applyRunTurnSpec(a *attemptState, spec *agent.Spec) {
+	if a.runTurn == nil || !a.runTurn.firstInJob {
+		return
+	}
+	var parts []string
+	if a.runTurn.entry == "continue" && a.conversation != nil {
+		if a.runTurn.sourceRound == a.round {
+			spec.RoundInPrior = true
+		}
+		parts = append(parts, fmt.Sprintf("직전 요청이 끊겼다(%s). worktree는 그대로다. 앞 run의 lane과 백그라운드 검사는 끝났으니 필요하면 다시 시작하라. 이어서 진행하라.", a.runTurn.reason))
+	}
+	if len(a.runTurn.headFiles) > 0 {
+		parts = append(parts, "# Files differing from HEAD\n이 worktree에서 HEAD와 다른 파일이다. 앞 run이 남긴 변경이나 진행 중인 merge가 여기에 보인다.\n"+strings.Join(a.runTurn.headFiles, "\n"))
+	}
+	spec.ResumeNote = strings.Join(parts, "\n\n")
 }
 
 func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
@@ -190,8 +211,34 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if a.capturedHead != "" {
 		return nil
 	}
+	e.recordRunTree(ctx, a)
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
 	return e.finishImplement(ctx, a, result, err)
+}
+
+func (e *Engine) recordRunTree(ctx context.Context, a *attemptState) {
+	if a.runTurn != nil {
+		a.runTurn.headFiles = nil
+	}
+	head, err := e.treeHead(ctx, a.worktree)
+	if err != nil {
+		e.deps.Logger.Warn("run tree head unavailable", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "error", err)
+		return
+	}
+	tree, files, err := e.deps.Git.SubmitTree(ctx, a.worktree, head)
+	if err != nil {
+		e.deps.Logger.Warn("run tree unavailable", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "error", err)
+		return
+	}
+	if tree == "" {
+		return
+	}
+	if a.runTurn != nil && a.runTurn.firstInJob {
+		a.runTurn.headFiles = files
+	}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"run_tree": map[string]string{"start_tree": tree}}); err != nil {
+		e.deps.Logger.Warn("run tree note failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "error", err)
+	}
 }
 
 func (e *Engine) finishImplement(ctx context.Context, a *attemptState, result agent.Result, err error) error {

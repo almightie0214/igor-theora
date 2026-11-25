@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -14,12 +15,13 @@ import (
 
 type scopeSnapshotGit struct {
 	Git
+	armed *atomic.Bool
 	files chan []string
 }
 
 func (g scopeSnapshotGit) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
 	tree, files, err := g.Git.SubmitTree(ctx, path, base)
-	if err == nil {
+	if err == nil && g.armed.Load() {
 		g.files <- slices.Clone(files)
 	}
 	return tree, files, err
@@ -40,12 +42,14 @@ func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
 		f.moveMain(f.base)
 	}
 	snapshots := make(chan []string, 4)
-	f.e.deps.Git = scopeSnapshotGit{Git: f.git, files: snapshots}
+	armed := new(atomic.Bool)
+	f.e.deps.Git = scopeSnapshotGit{Git: f.git, armed: armed, files: snapshots}
 	var adjacent []agent.Adjacent
 	if tc.rule != "" {
 		adjacent = []agent.Adjacent{{File: tc.file, Rule: tc.rule, Reason: "file-specific grounds", Check: tc.check}}
 	}
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		armed.Store(true)
 		if n != 0 {
 			t.Errorf("submit was not accepted on the first response: %d", n)
 		}

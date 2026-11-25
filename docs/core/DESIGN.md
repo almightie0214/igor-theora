@@ -70,7 +70,7 @@
 5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사·gate 실패·리뷰 반려·충돌은 되풀이가 없는 한 같은 대화의 다음 fix round로 간다. 같은 blocking 지적이 두 번 연속 미해결이거나, 앞 수정 round의 gate 실패 항목이 반복되거나, 연속 미해결 충돌의 남은 표식 파일이 겹치면 소진 실패다. 횟수로 attempt를 끝내지 않는다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
 6. **merge**: 프로젝트별 merge 잠금(대기는 취소로 풀림) 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 
-- 재시작하면 열린 run은 interrupted로 닫는다. 중단되거나 provider 장애로 끊긴 implement는 round와 무관하게 implement로 다시 시작하고(저장된 submit이 있으면 capture), 진행 중인 다른 단계는 capture부터 다시 한다(capture → review → gate). 현재 base에 맞는 진행 중 충돌 병합은 유지한다.
+- 재시작하면 열린 run은 interrupted로 닫는다. 중단되거나 provider 장애로 끊긴 implement는 round와 무관하게 implement로 다시 시작하고(저장된 submit이 있으면 capture), 진행 중인 다른 단계는 capture부터 다시 한다(capture → review → gate). 현재 base에 맞는 진행 중 충돌 병합은 유지한다. job의 첫 implement는 같은 준비 구간 안에서 직전 implement의 종료 방식과 worktree 진전을 판정한다: provider 장애로 끊겼고 진전이 있으면 같은 모델로 대화를 이어가고, 진전이 없으면 첫 번째는 같은 모델의 새 대화, 두 번째는 설정 사슬의 다음 모델 새 대화로 연다(비교 arm은 모델 고정). 사용자 stop·답 대기·재빌드·엔진 재시작·자격 거절·성공 뒤 재시작은 진전과 무관하게 같은 모델로 대화를 이어가고, 직전 모델이 설정 사슬에서 사라졌거나 맞지 않는 병합을 중단한 뒤에는 새 대화로 연다. 새 대화로 전환하면 앞 대화에 전달된 Task 입력을 대기열로 되돌리고, job의 첫 implement에는 HEAD와 다른 파일 목록을 함께 전달한다.
 - 분할로 pending이 된 Task는 선행이 끝난 뒤에도 그 attempt의 죽은 worktree를 이어 쓰지 않고 prepare부터 다시 한다(round 1). 분할의 통합 의무는 앞 분할의 것을 대체한다(원 사양은 그대로). 통합 의무는 그때 implement가 한다.
 - worktree 대조가 실패하면 salvage patch를 남기고 새 worktree로 시작한다.
 

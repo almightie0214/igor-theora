@@ -210,14 +210,14 @@ func bubblecaseStoppedCheckMergedGate(t *testing.T) {
 	if lock := readState(t, f).MergeLock; lock != nil {
 		t.Fatalf("merge lock not cleared after stop: %+v", lock)
 	}
-	next := assertStoppedMergedResume(t, f, movedHead, tail)
+	assertStoppedMergedResume(t, f, movedHead, tail)
 
 	selectExecution(t, f, "task", "start", "g1/t1")
 	f.done()
 	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
 		t.Fatalf("merged stop did not finish in attempt 1: %+v", task)
 	}
-	requireText(t, round2Req, "# Round 2", "# 사람이 멈춘 검사", "m1, m2", "base_commit: "+next.Base)
+	requireText(t, round2Req, "# Round 2", "# 사람이 멈춘 검사", "m1, m2")
 	if strings.Contains(round2Req, "# Merged tree") {
 		t.Fatalf("merged stop sent mergedRoundMessage instead of stopped message")
 	}

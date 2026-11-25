@@ -114,6 +114,22 @@ func writeConflictTree(t *testing.T, path, name, body string) {
 func requireMarkerCapture(t *testing.T, f *fixture, req codex.Request, name string) {
 	t.Helper()
 	requireText(t, req.Items[len(req.Items)-1].Text, "# Conflict markers left", name)
+	requireMarkerCaptureRuns(t, f)
+}
+
+func requireResumedMarkerCapture(t *testing.T, f *fixture, req codex.Request, name string) {
+	t.Helper()
+	requireText(t, requestText(req), "# Conflict markers left", name)
+	tail := req.Items[len(req.Items)-1].Text
+	requireText(t, tail, "직전 요청이 끊겼다")
+	if strings.Contains(tail, "# Conflict markers left") {
+		t.Errorf("resumed marker round duplicated round message in tail: %s", tail)
+	}
+	requireMarkerCaptureRuns(t, f)
+}
+
+func requireMarkerCaptureRuns(t *testing.T, f *fixture) {
+	t.Helper()
 	captures := runsAt(f.runs("t1"), "capture")
 	if len(captures) == 0 || captures[len(captures)-1].Failure != graph.ConflictUnresolved {
 		t.Errorf("missing marker rejection: %+v", captures)
@@ -208,7 +224,7 @@ func checkCommittedMarkerFirst(t *testing.T) {
 			stop()
 			return codex.Response{}, context.Canceled
 		case 2:
-			requireMarkerCapture(t, f, req, "t1.txt")
+			requireResumedMarkerCapture(t, f, req, "t1.txt")
 			if run := conflictImplementRun(f); run.CandidateCommit != "" {
 				t.Errorf("resumed marker round invented prior candidate: %+v", run)
 			}
@@ -331,7 +347,7 @@ func checkConflictPriorRestart(t *testing.T) {
 			stop()
 			return codex.Response{}, context.Canceled
 		default:
-			requireMarkerCapture(t, f, req, "t1.txt")
+			requireResumedMarkerCapture(t, f, req, "t1.txt")
 			if run := conflictImplementRun(f); run.CandidateCommit != candidate {
 				t.Errorf("resumed conflict implement lost prior: got %s want %s", run.CandidateCommit, candidate)
 			}

@@ -209,5 +209,256 @@ func (e *Engine) recordModelStart(ctx context.Context, a *attemptState, settings
 	if len(chain) == 0 {
 		return nil
 	}
-	return e.writeNote(ctx, a.runID, map[string]any{"model_start": chain[0]})
+	note := map[string]any{"model_start": chain[0]}
+	if a.stage == "implement" && a.runTurn != nil {
+		note["run_turn"] = store.RunTurnNote{Entry: a.runTurn.entry, Streak: a.runTurn.streak}
+	}
+	return e.writeNote(ctx, a.runID, note)
+}
+
+type runTurnState struct {
+	entry       string
+	streak      int
+	hasModel    bool
+	turn        store.ModelTurn
+	sourceRound int
+	reason      string
+	firstInJob  bool
+	headFiles   []string
+}
+
+func (e *Engine) prepareRunTurn(ctx context.Context, a *attemptState, settings *Settings) ([]int64, error) {
+	if a.turnJudged {
+		entry := "fresh"
+		if a.conversation != nil {
+			entry = "continue"
+		}
+		if a.runTurn == nil {
+			a.runTurn = &runTurnState{}
+		}
+		a.runTurn.entry, a.runTurn.streak = entry, 0
+		a.runTurn.firstInJob, a.runTurn.sourceRound, a.runTurn.reason, a.runTurn.headFiles = false, 0, "", nil
+		return nil, nil
+	}
+	a.turnJudged = true
+	all, err := e.deps.Store.ImplementRunTurns(ctx, ref(a.task), a.task.Attempt)
+	if err != nil {
+		return nil, err
+	}
+	section := sectionRunTurns(all)
+	if len(section) == 0 {
+		a.runTurn = &runTurnState{entry: "fresh", firstInJob: true}
+		return runTurnReleaseIDs(all), nil
+	}
+	s := e.settings()
+	if settings != nil {
+		s = *settings
+	}
+	state, conv, err := e.judgeRunTurn(ctx, a, section, e.implementChain(a, s))
+	if err != nil {
+		return nil, err
+	}
+	a.runTurn = state
+	if state.entry == "continue" {
+		a.conversation = conv
+		return nil, nil
+	}
+	a.conversation = nil
+	return runTurnReleaseIDs(all), nil
+}
+
+func sectionRunTurns(all []store.ImplementRunTurn) []store.ImplementRunTurn {
+	if len(all) == 0 {
+		return nil
+	}
+	prepareID := all[0].PrepareID
+	var section []store.ImplementRunTurn
+	for _, r := range all {
+		if r.ID > prepareID {
+			section = append(section, r)
+		}
+	}
+	for len(section) > 0 && unrecordedRunTurn(section[len(section)-1]) {
+		section = section[:len(section)-1]
+	}
+	return section
+}
+
+func unrecordedRunTurn(r store.ImplementRunTurn) bool {
+	return r.Status == "interrupted" && r.Turn == nil && r.ModelProvider == "" && r.ModelName == "" && !r.HasRequest && !r.MergeAborted && r.StartTree == ""
+}
+
+func (e *Engine) implementChain(a *attemptState, s Settings) []codex.Target {
+	if a.compare != nil {
+		return modelChain(a.compare.Role)
+	}
+	return modelChain(agentModel(s, "implementer"))
+}
+
+func inModelChain(chain []codex.Target, target codex.Target) bool {
+	for _, item := range chain {
+		if item.Provider == target.Provider && item.Model == target.Model {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) judgeRunTurn(ctx context.Context, a *attemptState, section []store.ImplementRunTurn, chain []codex.Target) (*runTurnState, *agent.Conversation, error) {
+	last := section[len(section)-1]
+	prevModel, lastEvents, err := e.lastRunModel(ctx, last)
+	if err != nil {
+		return nil, nil, err
+	}
+	if (prevModel.Provider != "" || prevModel.Model != "") && !inModelChain(chain, prevModel) {
+		return &runTurnState{entry: "fresh", hasModel: true, firstInJob: true}, nil, nil
+	}
+	prevStreak := 0
+	if last.Turn != nil {
+		prevStreak = last.Turn.Streak
+	}
+	if last.MergeAborted {
+		return &runTurnState{
+			entry:      "fresh",
+			streak:     prevStreak,
+			hasModel:   prevModel.Provider != "" || prevModel.Model != "",
+			turn:       store.ModelTurn{BasisProvider: prevModel.Provider, BasisModel: prevModel.Model, Keep: true},
+			firstInJob: true,
+		}, nil, nil
+	}
+	state := e.decideRunTurn(ctx, a, section, last, prevModel, prevStreak)
+	if state.entry != "continue" {
+		return state, nil, nil
+	}
+	return e.restoreRunConversation(ctx, section, chain, state, last.ID, lastEvents)
+}
+
+func (e *Engine) lastRunModel(ctx context.Context, last store.ImplementRunTurn) (codex.Target, []store.Event, error) {
+	if !last.HasRequest {
+		return codex.Target{Provider: last.ModelProvider, Model: last.ModelName}, nil, nil
+	}
+	events, err := e.deps.Store.Events(ctx, last.ID)
+	if err != nil {
+		return codex.Target{}, nil, err
+	}
+	basis, _, err := readTurnBasis(events)
+	if err != nil {
+		return codex.Target{}, nil, err
+	}
+	return basis, events, nil
+}
+
+func (e *Engine) decideRunTurn(ctx context.Context, a *attemptState, section []store.ImplementRunTurn, last store.ImplementRunTurn, prevModel codex.Target, prevStreak int) *runTurnState {
+	hasModel := prevModel.Provider != "" || prevModel.Model != ""
+	keepTurn := store.ModelTurn{BasisProvider: prevModel.Provider, BasisModel: prevModel.Model, Keep: true}
+	state := &runTurnState{
+		entry:      "continue",
+		streak:     prevStreak,
+		hasModel:   hasModel,
+		turn:       keepTurn,
+		reason:     runTurnReason(last),
+		firstInJob: true,
+	}
+	if last.Status == "succeeded" {
+		state.streak = 0
+		return state
+	}
+	if last.Status != "failed" || last.Failure != graph.ProviderUnavailable {
+		return state
+	}
+	nowTree := e.runTree(ctx, a.worktree, a.base)
+	if nowTree == "" {
+		return state
+	}
+	if workChanged(section, nowTree) {
+		state.streak = 0
+		return state
+	}
+	if prevStreak+1 >= 2 {
+		state.streak = 0
+		if a.compare != nil {
+			state.entry = "fresh"
+			return state
+		}
+		state.entry = "next"
+		state.turn = store.ModelTurn{BasisProvider: prevModel.Provider, BasisModel: prevModel.Model, Keep: false}
+		return state
+	}
+	state.entry = "fresh"
+	state.streak = prevStreak + 1
+	return state
+}
+
+func runTurnReason(run store.ImplementRunTurn) string {
+	if run.Failure != "" {
+		return string(run.Failure)
+	}
+	return run.Status
+}
+
+func workChanged(section []store.ImplementRunTurn, nowTree string) bool {
+	for i := len(section) - 1; i >= 0; i-- {
+		if section[i].StartTree != "" {
+			return nowTree != section[i].StartTree
+		}
+	}
+	return false
+}
+
+func (e *Engine) restoreRunConversation(ctx context.Context, section []store.ImplementRunTurn, chain []codex.Target, state *runTurnState, lastID int64, lastEvents []store.Event) (*runTurnState, *agent.Conversation, error) {
+	for i := len(section) - 1; i >= 0; i-- {
+		r := section[i]
+		if !r.HasRequest {
+			if r.Turn != nil && (r.Turn.Entry == "fresh" || r.Turn.Entry == "next") {
+				return stoppedFreshTurn(r, chain), nil, nil
+			}
+			continue
+		}
+		events := lastEvents
+		if r.ID != lastID {
+			var err error
+			events, err = e.deps.Store.Events(ctx, r.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		conv, found, err := conversationFromEvents(events)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !found {
+			state.entry = "fresh"
+			return state, nil, nil
+		}
+		state.sourceRound = r.Round
+		return state, conv, nil
+	}
+	state.entry = "fresh"
+	return state, nil, nil
+}
+
+func stoppedFreshTurn(r store.ImplementRunTurn, chain []codex.Target) *runTurnState {
+	target := codex.Target{Provider: r.ModelProvider, Model: r.ModelName}
+	if (target.Provider != "" || target.Model != "") && !inModelChain(chain, target) {
+		return &runTurnState{entry: "fresh", hasModel: true, firstInJob: true}
+	}
+	return &runTurnState{
+		entry:      "fresh",
+		streak:     r.Turn.Streak,
+		hasModel:   target.Provider != "" || target.Model != "",
+		turn:       store.ModelTurn{BasisProvider: target.Provider, BasisModel: target.Model, Keep: true},
+		firstInJob: true,
+	}
+}
+
+func runTurnReleaseIDs(runs []store.ImplementRunTurn) []int64 {
+	var ids []int64
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		ids = append(ids, r.ID)
+		if r.HasRequest && r.Turn != nil && (r.Turn.Entry == "fresh" || r.Turn.Entry == "next") {
+			break
+		}
+	}
+	return ids
 }

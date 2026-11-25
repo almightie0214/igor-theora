@@ -154,14 +154,16 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 	f.deps.Clock = cacheHistoryClock{cacheClock{f.clock, waits}}
 	toolEntered, toolRelease := make(chan struct{}), make(chan struct{})
 	reviewEntered, reviewRelease := make(chan struct{}), make(chan struct{})
+	var submitGit *cacheSubmitGit
 	if mode == "tool kept" {
-		f.deps.Git = &cacheSubmitGit{Git: f.git, hold: func(ctx context.Context) {
+		submitGit = &cacheSubmitGit{Git: f.git, hold: func(ctx context.Context) {
 			close(toolEntered)
 			select {
 			case <-toolRelease:
 			case <-ctx.Done():
 			}
 		}}
+		f.deps.Git = submitGit
 	}
 	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -176,6 +178,9 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 		return passPacketReview(req), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if submitGit != nil && !req.Refresh {
+			submitGit.armed.Store(true)
+		}
 		r := goalFixedSubmit("fixed\n", strings.Contains(requestText(req), "# Round 2"))
 		r.Provider, r.Model, r.Account, r.CacheTTL = "codex", "implementer", "account-a", "5m"
 		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000, Output: 3, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
@@ -227,12 +232,13 @@ func advanceCacheRead(t *testing.T, f *fixture, waits <-chan context.Context) {
 
 type cacheSubmitGit struct {
 	Git
+	armed atomic.Bool
 	first atomic.Bool
 	hold  func(context.Context)
 }
 
 func (g *cacheSubmitGit) SubmitTree(ctx context.Context, path, base string) (string, []string, error) {
-	if !g.first.Swap(true) {
+	if g.armed.Load() && !g.first.Swap(true) {
 		g.hold(ctx)
 	}
 	return g.Git.SubmitTree(ctx, path, base)

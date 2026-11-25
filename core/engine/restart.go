@@ -187,14 +187,7 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 		return nil, err
 	}
 	entry := resumeEntry(task, runs, pending)
-	last, found := resumeLast(runs)
-	// A restart discards the dead implement conversation, so its input deliveries return to the queue. The
-	// failure-choice entry keeps them: that job runs a child and never reopens an implementation.
-	if found && entry != "attempt_choice" && last.Stage == "implement" && last.Status != "succeeded" {
-		if err := e.deps.Store.ReleaseTaskInputs(ctx, []int64{last.ID}); err != nil {
-			return nil, err
-		}
-	}
+	last, _ := resumeLast(runs)
 	if entry == "" {
 		return nil, nil
 	}

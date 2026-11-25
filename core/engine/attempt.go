@@ -23,6 +23,8 @@ type attemptState struct {
 	goalMerges                                []goalReviewMerge
 	reviewFiles                               []string
 	modelTurn                                 *store.ModelTurn
+	runTurn                                   *runTurnState
+	turnJudged                                bool
 	designModel                               *Role
 	designWait                                *chatWait
 	designPrior                               *designContinuation
@@ -227,13 +229,28 @@ func (e *Engine) continueFixRound(a *attemptState, kind graph.Failure) {
 	}
 }
 
-func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
+func (e *Engine) prepareOpenStage(ctx context.Context, a *attemptState, stage string) (*Settings, []int64, error) {
 	if stage == "implement" {
 		if err := e.prepareOpeningSync(ctx, a); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	settings, err := e.modelTurnSettings(ctx, a, stage)
+	if err != nil {
+		return nil, nil, err
+	}
+	var releaseIDs []int64
+	if stage == "implement" {
+		releaseIDs, err = e.prepareRunTurn(ctx, a, settings)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return settings, releaseIDs, nil
+}
+
+func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
+	settings, releaseIDs, err := e.prepareOpenStage(ctx, a, stage)
 	if err != nil {
 		return err
 	}
@@ -264,7 +281,10 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		}
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", stage)
-	return e.recordModelStart(ctx, a, settings)
+	if err := e.recordModelStart(ctx, a, settings); err != nil {
+		return err
+	}
+	return e.deps.Store.ReleaseTaskInputs(ctx, releaseIDs)
 }
 
 func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execute func() error) error {
