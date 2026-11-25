@@ -375,11 +375,20 @@ function scanAllWebFiles(rootDir, allFiles) {
   return { directImports, imports, globs, browserEntryTargets, browserTestFiles, sideEffectFiles, opaqueImportFiles };
 }
 
+function collectLazyGlobReachable(lazyGlobs, allFiles, imports) {
+  const starts = new Set();
+  for (const glob of lazyGlobs) {
+    for (const candidate of allFiles) {
+      if (matchGlobList(glob.patterns, candidate)) starts.add(candidate);
+    }
+  }
+  return walkClosure(starts, imports);
+}
+
 export function buildWebGraph(rootDir = repoRoot) {
   const allFiles = collectWebFiles(rootDir);
   const scanned = scanAllWebFiles(rootDir, allFiles);
   for (const glob of scanned.globs) {
-    if (!glob.eager) continue;
     const deps = scanned.imports.get(glob.owner) ?? new Set();
     for (const candidate of allFiles) {
       if (matchGlobList(glob.patterns, candidate)) deps.add(candidate);
@@ -394,8 +403,9 @@ export function buildWebGraph(rootDir = repoRoot) {
   const routeDirectImports = collectRouteDirectImports(allFiles, scanned.directImports);
   const globalRegistryTargets = collectGlobalRegistryTargets(scanned.globs, appReachable, allFiles);
   const lazyGlobs = scanned.globs.filter(g => !g.eager && appReachable.has(g.owner));
+  const lazyGlobReachable = collectLazyGlobReachable(lazyGlobs, allFiles, scanned.imports);
   return {
-    allFiles, imports: scanned.imports, globs: scanned.globs, lazyGlobs,
+    allFiles, imports: scanned.imports, globs: scanned.globs, lazyGlobs, lazyGlobReachable,
     appReachable, appReverseImports, browserEntryReachable, browserStaticReachable,
     nonTestSrcFiles, testOnlySrcFiles,
     sideEffectFiles: scanned.sideEffectFiles, opaqueImportFiles: scanned.opaqueImportFiles,

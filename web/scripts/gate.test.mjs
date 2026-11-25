@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createVitest } from 'vitest/node';
 import {
   buildWebGraph,
+  findUncoveredTestOnlyFiles,
   hasTopLevelSideEffects,
   listE2ESpecs,
   loadE2EOwners,
@@ -457,28 +458,48 @@ test('passes before teardown fails', async ({ brokenWorker }) => {
   });
 });
 
-test('owners.json maps real screens to existing e2e specs and leaves global specs unmapped', () => {
+test('owners.json maps single-route screens to existing e2e specs and leaves multi-route specs unmapped', () => {
   const allSpecs = new Set(listE2ESpecs(graph));
   for (const [screen, specs] of Object.entries(owners)) {
+    assert.ok(realExists(`web/src/screens/${screen}/route.tsx`), `owner key ${screen} must be a route screen`);
     assert.ok(specs.length > 0, `empty spec list for ${screen}`);
     for (const spec of specs) assert.ok(allSpecs.has(spec), `unknown spec ${spec} for ${screen}`);
   }
   const owned = new Set(Object.values(owners).flat());
-  for (const globalSpec of ['boot', 'detail-return', 'gestures', 'header', 'parity', 'shell', 'theme', 'uicheck-variants']) {
-    const specPath = `web/e2e/${globalSpec}.spec.ts`;
+  const multiRoute = [
+    'board', 'board-drag', 'board-goal', 'boot', 'decisions', 'detail', 'detail-return',
+    'gestures', 'graph', 'header', 'inbox', 'parity', 'push', 'shell', 'theme', 'uicheck-variants',
+  ];
+  for (const name of multiRoute) {
+    const specPath = `web/e2e/${name}.spec.ts`;
     assert.ok(allSpecs.has(specPath) && !owned.has(specPath), `expected ${specPath} to be unmapped`);
   }
 });
 
 test('planE2E narrows eligible screen changes and falls back to full with reason otherwise', () => {
   const opts = { graph, goDeps, owners, fileExists: realExists };
-  const narrowed = planE2E(parseChangedFile('M\tweb/src/screens/usage/UsageControls.tsx\n'), opts);
-  assert.equal(narrowed.mode, 'specs');
-  assert.ok(narrowed.specs.includes('web/e2e/usage.spec.ts'));
-  assert.ok(narrowed.specs.includes('web/e2e/boot.spec.ts'));
-  assert.ok(narrowed.specs.includes('web/e2e/detail-return.spec.ts'));
-  assert.ok(!narrowed.specs.includes('web/e2e/accounts.spec.ts'));
-  assert.ok(!narrowed.specs.includes('web/e2e/compare.spec.ts'));
+  const usagePlan = planE2E(parseChangedFile('M\tweb/src/screens/usage/UsageControls.tsx\n'), opts);
+  assert.equal(usagePlan.mode, 'specs');
+  for (const want of ['usage', 'graph', 'boot', 'detail-return']) {
+    assert.ok(usagePlan.specs.includes(`web/e2e/${want}.spec.ts`), `usage missing ${want}`);
+  }
+  for (const skip of ['accounts', 'compare', 'workspace']) {
+    assert.ok(!usagePlan.specs.includes(`web/e2e/${skip}.spec.ts`), `usage should skip ${skip}`);
+  }
+
+  const settingsPlan = planE2E(parseChangedFile('M\tweb/src/screens/settings/RankingSections.tsx\n'), opts);
+  assert.equal(settingsPlan.mode, 'specs');
+  for (const want of ['settings', 'accounts', 'assistant', 'roles-models', 'push', 'inbox']) {
+    assert.ok(settingsPlan.specs.includes(`web/e2e/${want}.spec.ts`), `settings missing ${want}`);
+  }
+  assert.ok(!settingsPlan.specs.includes('web/e2e/usage.spec.ts'));
+
+  const workspacePlan = planE2E(parseChangedFile('M\tweb/src/screens/workspace/WorkspaceLayout.tsx\n'), opts);
+  assert.equal(workspacePlan.mode, 'specs');
+  for (const want of ['workspace', 'chat', 'log', 'board', 'detail', 'decisions', 'graph', 'push']) {
+    assert.ok(workspacePlan.specs.includes(`web/e2e/${want}.spec.ts`), `workspace missing ${want}`);
+  }
+  assert.ok(!workspacePlan.specs.includes('web/e2e/usage.spec.ts'));
 
   const unitSpec = planE2E(parseChangedFile('U\tweb/e2e/detail-return.spec.ts\n'), opts);
   assert.deepEqual(unitSpec, { mode: 'specs', specs: ['web/e2e/detail-return.spec.ts'] });
@@ -490,6 +511,7 @@ test('planE2E narrows eligible screen changes and falls back to full with reason
     'web/src/screens/usage/UsageScreen.tsx',
     'web/src/screens/usage/usage.css',
     'web/src/screens/usage/charts/UsageReads.tsx',
+    'web/src/screens/board/BoardFocus.tsx',
     'web/src/app/App.tsx',
     'cmd/theora/usage_api.go',
     'core/store/schema.sql',
@@ -497,8 +519,7 @@ test('planE2E narrows eligible screen changes and falls back to full with reason
     'web/src/screens/log/detailTab.tsx',
   ];
   for (const filePath of fullCases) {
-    const plan = planE2E(parseChangedFile(`M\t${filePath}\n`), opts);
-    assert.deepEqual(plan, { mode: 'all', reason: filePath }, filePath);
+    assert.deepEqual(planE2E(parseChangedFile(`M\t${filePath}\n`), opts), { mode: 'all', reason: filePath }, filePath);
   }
 
   for (const skipFile of [
@@ -533,20 +554,36 @@ test('hasTopLevelSideEffects and synthetic graph enforce side-effect, dynamic im
     write('web/src/screens/alpha/SideArr.tsx', "export const SideArr = [register()];\n");
     write('web/src/screens/alpha/Dyn.tsx', "export function Dyn(p: string) { return import(p); }\n");
     write('web/src/screens/alpha/Lazy.tsx', "export const Lazy = () => import.meta.glob('./lazy-*.tsx');\n");
-    write('web/src/screens/alpha/lazy-item.tsx', "export function Item() { return 1; }\n");
+    write('web/src/screens/alpha/lazy-item.tsx', "import { Child } from './lazy-child';\nimport { Shared } from '../beta/Shared';\nexport function Item() { return [Child, Shared]; }\n");
+    write('web/src/screens/alpha/lazy-child.tsx', 'export function Child() { return 1; }\n');
+    write('web/src/screens/beta/route.tsx', "import { Beta } from './Beta';\nexport default Beta;\n");
+    write('web/src/screens/beta/Beta.tsx', "import { Shared } from './Shared';\nexport function Beta() { return Shared(); }\n");
+    write('web/src/screens/beta/Shared.tsx', 'export function Shared() { return 2; }\n');
     write('web/src/screens/unowned/route.tsx', "import { Screen } from './Screen';\nexport default Screen;\n");
     write('web/src/screens/unowned/Screen.tsx', "import { Leaf } from './Leaf';\nexport function Screen() { return Leaf(); }\n");
     write('web/src/screens/unowned/Leaf.tsx', 'export function Leaf() { return 1; }\n');
     write('web/e2e/alpha.spec.ts', 'export {};\n');
-    write('web/e2e/other.spec.ts', 'export {};\n');
+    write('web/e2e/beta.spec.ts', 'export {};\n');
     write('web/e2e/global.spec.ts', 'export {};\n');
-    write('web/e2e/owners.json', JSON.stringify({ alpha: ['alpha.spec.ts'], other: ['other.spec.ts'] }));
+    write('web/e2e/owners.json', JSON.stringify({ alpha: ['alpha.spec.ts'], beta: ['beta.spec.ts'] }));
 
     const synGraph = buildWebGraph(dir);
     const synOwners = loadE2EOwners(dir);
-    const synExists = rel => readFileSync(resolve(dir, rel), 'utf8').length >= 0;
-    const safeExists = rel => { try { return synExists(rel); } catch { return false; } };
+    const safeExists = rel => { try { return readFileSync(resolve(dir, rel), 'utf8').length >= 0; } catch { return false; } };
     const opts = { graph: synGraph, goDeps: { files: new Set(), pkgDirs: new Set(), embedPatterns: [] }, owners: synOwners, fileExists: safeExists };
+
+    assert.deepEqual(findUncoveredTestOnlyFiles(synGraph), []);
+    for (const reachable of [
+      'web/src/screens/alpha/lazy-item.tsx',
+      'web/src/screens/alpha/lazy-child.tsx',
+      'web/src/screens/beta/Shared.tsx',
+    ]) {
+      assert.ok(synGraph.appReachable.has(reachable), `appReachable ${reachable}`);
+      assert.ok(!synGraph.testOnlySrcFiles.has(reachable), `not testOnly ${reachable}`);
+      const inp = parseChangedFile(`M\t${reachable}\n`);
+      assert.equal(planBrowser(inp, opts).mode, 'all', `browser ${reachable}`);
+      assert.equal(planUICheck(inp, opts).mode, 'all', `uicheck ${reachable}`);
+    }
 
     assert.deepEqual(planE2E(parseChangedFile('M\tweb/src/screens/alpha/Pure.tsx\n'), opts), {
       mode: 'specs',
@@ -557,6 +594,8 @@ test('hasTopLevelSideEffects and synthetic graph enforce side-effect, dynamic im
       'web/src/screens/alpha/Dyn.tsx',
       'web/src/screens/alpha/Lazy.tsx',
       'web/src/screens/alpha/lazy-item.tsx',
+      'web/src/screens/alpha/lazy-child.tsx',
+      'web/src/screens/beta/Shared.tsx',
       'web/src/screens/unowned/Leaf.tsx',
     ]) {
       assert.deepEqual(planE2E(parseChangedFile(`M\t${full}\n`), opts), { mode: 'all', reason: full }, full);

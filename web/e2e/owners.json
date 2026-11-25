@@ -1,25 +1,13 @@
 {
-  "accounts": ["accounts.spec.ts"],
-  "assistant": ["assistant.spec.ts"],
-  "board": ["board.spec.ts", "board-drag.spec.ts", "board-goal.spec.ts"],
-  "chat": [
-    "chat.spec.ts",
-    "chat-choice.spec.ts",
-    "chat-compose.spec.ts",
-    "chat-contents.spec.ts",
-    "chat-turns.spec.ts"
-  ],
   "compare": ["compare.spec.ts"],
-  "decisions": ["decisions.spec.ts"],
-  "detail": ["detail.spec.ts"],
-  "graph": ["graph.spec.ts"],
   "history": ["history.spec.ts"],
-  "inbox": ["inbox.spec.ts"],
-  "log": ["log.spec.ts"],
   "projects": ["projects.spec.ts"],
-  "push": ["push.spec.ts"],
-  "roles-models": ["roles-models.spec.ts"],
-  "settings": ["settings.spec.ts"],
+  "settings": [
+    "settings.spec.ts",
+    "accounts.spec.ts",
+    "assistant.spec.ts",
+    "roles-models.spec.ts"
+  ],
   "usage": ["usage.spec.ts"],
   "workspace": [
     "workspace.spec.ts",
@@ -28,8 +16,6 @@
     "chat-compose.spec.ts",
     "chat-contents.spec.ts",
     "chat-turns.spec.ts",
-    "decisions.spec.ts",
-    "detail.spec.ts",
     "log.spec.ts"
   ]
 }

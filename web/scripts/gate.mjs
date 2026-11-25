@@ -251,6 +251,7 @@ function isGraphNarrowable(filePath, graph) {
   if (!graph.appReachable.has(filePath)) return false;
   if (graph.sideEffectFiles.has(filePath) || graph.opaqueImportFiles.has(filePath)) return false;
   if (graph.routeDirectImports.has(filePath) || graph.globalRegistryTargets.has(filePath)) return false;
+  if (graph.lazyGlobReachable?.has(filePath)) return false;
   return !graph.lazyGlobs?.some(g => matchGlobList(g.patterns, filePath));
 }
 

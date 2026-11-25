@@ -58,7 +58,7 @@ test('buildWebGraph and findUncoveredTestOnlyFiles catch uncovered test-only fil
     };
     write('web/src/main.tsx', "import './app/App';\n");
     write('web/src/app/App.tsx', "export const r = import.meta.glob('../screens/*/route.tsx', { eager: true });\n");
-    write('web/src/screens/settings/route.tsx', "import './contract';\nexport default {};\n");
+    write('web/src/screens/settings/route.tsx', "import './contract';\nimport './lazyHost';\nexport default {};\n");
     write('web/src/screens/settings/contract.ts', "export const s = import.meta.glob('../*/settings.tsx', { eager: true });\n");
     write('web/src/screens/accounts/settings.tsx', 'export default {};\n');
     write('web/src/screens/detail/route.tsx', "import './tabs';\nexport default {};\n");
@@ -67,6 +67,9 @@ test('buildWebGraph and findUncoveredTestOnlyFiles catch uncovered test-only fil
     write('web/src/screens/accounts/accounts.browser.test.ts', "export const html = `import '/src/screens/accounts/browserEntry.ts';`;\nexport const direct = '/src/screens/accounts/browserDirect.ts';\n");
     write('web/src/screens/accounts/browserEntry.ts', 'export const ok = true;\n');
     write('web/src/screens/accounts/browserDirect.ts', 'export const ok = true;\n');
+    write('web/src/screens/settings/lazyHost.ts', "export const load = () => import.meta.glob('./lazy-*.ts');\n");
+    write('web/src/screens/settings/lazy-target.ts', "import { child } from './lazy-child';\nexport const target = child;\n");
+    write('web/src/screens/settings/lazy-child.ts', 'export const child = 1;\n');
     write('web/src/screens/usage/test-helpers.tsx', 'export const helper = true;\n');
     write('web/src/screens/usage/fake-helper.ts', 'export const uncovered = true;\n');
     write('web/src/screens/board/stubData.ts', 'export const stub = [];\n');
@@ -76,6 +79,8 @@ test('buildWebGraph and findUncoveredTestOnlyFiles catch uncovered test-only fil
     assert.ok(!synGraph.testOnlySrcFiles.has('web/src/screens/log/detailTab.tsx'));
     assert.ok(!synGraph.testOnlySrcFiles.has('web/src/screens/accounts/browserEntry.ts'));
     assert.ok(!synGraph.testOnlySrcFiles.has('web/src/screens/accounts/browserDirect.ts'));
+    assert.ok(!synGraph.testOnlySrcFiles.has('web/src/screens/settings/lazy-target.ts'));
+    assert.ok(!synGraph.testOnlySrcFiles.has('web/src/screens/settings/lazy-child.ts'));
     assert.ok(synGraph.testOnlySrcFiles.has('web/src/screens/usage/test-helpers.tsx'));
     assert.deepEqual(findUncoveredTestOnlyFiles(synGraph, testOnlyFiles), [
       'web/src/screens/board/stubData.ts',
