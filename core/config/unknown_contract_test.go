@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +60,88 @@ func checkConfigUnknownKeysRejected(t *testing.T) {
 			}
 			if cfg, err := ParseWith(project, []byte(tc.data), nil); err == nil || !strings.Contains(err.Error(), tc.field) {
 				t.Fatalf("%s: parse=%+v err=%v", tc.data, cfg, err)
+			}
+		})
+	}
+}
+
+func checkParseGateDefinition(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		want       Gate
+	}{
+		{"explicit timeout", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]],"timeout":"7m"}`, Gate{Commands: []GateCommand{{Argv: []string{"go", "build", "./..."}}, {Argv: []string{"go", "test", "./...", "-count=1"}}}, Timeout: Duration(7 * time.Minute)}},
+		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: []GateCommand{{Argv: []string{"go", "test", "{affected}"}}}, Timeout: Duration(30 * time.Minute)}},
+		{"default timeout", `{"commands":[["go","test","./..."]]}`, Gate{Commands: []GateCommand{{Argv: []string{"go", "test", "./..."}}}, Timeout: Duration(30 * time.Minute)}},
+		{"object commands and paths", `{"affected":["go","run","./cmd/affected"],"commands":[["go","build","./..."],{"argv":["go","test","{affected}"]},{"argv":["npm","--prefix","web","run","gate","--","lint","{changed-file}"],"paths":["web/**","!web/**/*.md","docs/"]}]}`, Gate{
+			Affected: []string{"go", "run", "./cmd/affected"},
+			Commands: []GateCommand{
+				{Argv: []string{"go", "build", "./..."}},
+				{Argv: []string{"go", "test", "{affected}"}},
+				{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"}, Paths: []string{"web/**", "!web/**/*.md", "docs/"}},
+			},
+			Timeout: Duration(30 * time.Minute),
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ParseGate = %#v, %v; want %#v", got, err, tc.want)
+			}
+			encoded, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			roundTrip, err := ParseGate(encoded)
+			if err != nil || !reflect.DeepEqual(roundTrip, tc.want) {
+				t.Fatalf("round-trip ParseGate(%s) = %#v, %v; want %#v", encoded, roundTrip, err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, data string }{
+		{"missing commands", `{}`},
+		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`},
+		{"object placeholder without selector", `{"commands":[{"argv":["go","test","{affected}"]}]}`},
+		{"empty selector", `{"affected":[],"commands":[["go"]]}`},
+		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`},
+		{"null selector", `{"affected":null,"commands":[["go"]]}`},
+		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`},
+		{"empty commands", `{"commands":[]}`},
+		{"empty argv", `{"commands":[[]]}`},
+		{"empty second argv", `{"commands":[["go"],[]]}`},
+		{"empty executable", `{"commands":[[""]]}`},
+		{"blank executable", `{"commands":[[" "]]}`},
+		{"unknown key", `{"commands":[["go"]],"unknown":1}`},
+		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`},
+		{"object missing argv", `{"commands":[{"paths":["web/**"]}]}`},
+		{"object empty argv", `{"commands":[{"argv":[]}]}`},
+		{"object empty paths", `{"commands":[{"argv":["go"],"paths":[]}]}`},
+		{"object null paths", `{"commands":[{"argv":["go"],"paths":null}]}`},
+		{"object blank path", `{"commands":[{"argv":["go"],"paths":[" "]}]}`},
+		{"object bare negation", `{"commands":[{"argv":["go"],"paths":["!"]}]}`},
+		{"object double negation", `{"commands":[{"argv":["go"],"paths":["!!web/**"]}]}`},
+		{"object absolute path", `{"commands":[{"argv":["go"],"paths":["/web/**"]}]}`},
+		{"object backslash path", `{"commands":[{"argv":["go"],"paths":["web\\**"]}]}`},
+		{"object parent segment", `{"commands":[{"argv":["go"],"paths":["web/../other"]}]}`},
+		{"object bad glob", `{"commands":[{"argv":["go"],"paths":["web/[a-"]}]}`},
+		{"string command", `{"commands":["go"]}`},
+		{"NUL argument", `{"commands":[["go","\u0000"]]}`},
+		{"null commands", `{"commands":null}`},
+		{"null argv", `{"commands":[null]}`},
+		{"null argument", `{"commands":[["go",null]]}`},
+		{"null timeout", `{"commands":[["go"]],"timeout":null}`},
+		{"invalid timeout", `{"commands":[["go"]],"timeout":"never"}`},
+		{"numeric timeout", `{"commands":[["go"]],"timeout":30}`},
+		{"zero timeout", `{"commands":[["go"]],"timeout":"0s"}`},
+		{"negative timeout", `{"commands":[["go"]],"timeout":"-1s"}`},
+		{"null object", `null`},
+		{"array", `[]`},
+		{"malformed JSON", `{"commands":`},
+		{"trailing JSON", `{"commands":[["go"]]} {}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ParseGate([]byte(tc.data)); err == nil {
+				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
 			}
 		})
 	}

@@ -32,7 +32,7 @@ func CheckGateRunnable(project string) error {
 	}
 	seen := make(map[string]bool)
 	var missing []string
-	for _, argv := range append(definition.Commands, definition.Affected) {
+	for _, argv := range append(definition.CommandArgvs(), definition.Affected) {
 		if len(argv) == 0 || seen[argv[0]] {
 			continue
 		}

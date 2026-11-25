@@ -41,19 +41,12 @@ func caseRepositoryGateDefinition(t *testing.T) {
 		{"go", "test", "{affected}", "-timeout=45m"},
 		{"go", "run", "./cmd/theora", "uicheck"},
 	}
-	if !reflect.DeepEqual(definition.Commands, want) || definition.Timeout != config.Duration(time.Hour) {
+	if !reflect.DeepEqual(definition.CommandArgvs(), want) || definition.Timeout != config.Duration(time.Hour) {
 		t.Fatalf("gate definition: %+v; want commands %v, timeout 60m", definition, want)
 	}
-	if !gateSkipDefinition(definition.Commands) {
-		t.Fatal("repository gate cannot reuse passed Go packages", definition.Commands)
+	if !definition.UsesAffected() || !definition.UsesChanges() {
+		t.Fatal("repository gate must declare affected selection", definition.Commands)
 	}
-	t.Run("wrapped_test", func(t *testing.T) {
-		commands := append([][]string(nil), definition.Commands...)
-		commands[5] = []string{"go", "run", "./cmd/gatetest", "-timeout=45m", "{affected}"}
-		if gateSkipDefinition(commands) {
-			t.Fatal("wrapped test accepted for passed-package reuse", commands)
-		}
-	})
 }
 
 // Selection is scripted at the Gate interface; cmd/affected owns import graph expansion.
@@ -66,41 +59,72 @@ type repositoryPackagesGate struct {
 
 func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls++
-	packages := map[string]bool{"./changed": true, "./reverse": true}
-	if !reflect.DeepEqual(opts.ChangedFiles, []string{"changed/a.go"}) {
-		for _, pkg := range []string{"./failed", "./missing", "./quiet"} {
-			packages[pkg] = true
-		}
+	affected := g.selectAffected(commands, opts)
+	g.selected = append(g.selected, affected)
+	report := gate.Report{
+		Passed:   true,
+		Affected: affected,
+		Commands: []gate.CommandResult{{Argv: opts.Affected, Selector: true}},
 	}
-	for _, pkg := range opts.Packages {
-		packages[pkg] = true
-	}
-	report := gate.Report{Passed: true, Affected: []string{}}
-	for pkg := range packages {
-		report.Affected = append(report.Affected, pkg)
-	}
-	sort.Strings(report.Affected)
-	g.selected = append(g.selected, report.Affected)
-	report.Commands = append(report.Commands, gate.CommandResult{Argv: opts.Affected})
 	for _, argv := range commands {
-		command := gate.CommandResult{}
-		for _, arg := range argv {
-			if arg == "{affected}" {
-				command.Argv = append(command.Argv, report.Affected...)
-			} else {
-				command.Argv = append(command.Argv, arg)
-			}
-		}
-		if len(argv) >= 2 && argv[0] == "go" && argv[1] == "test" {
-			g.testPackages(&command, report.Affected)
-			report.Passed = command.ExitCode == 0
-		}
+		command := g.runCommand(argv, affected)
 		report.Commands = append(report.Commands, command)
-		if !report.Passed {
+		if command.ExitCode != 0 {
+			report.Passed = false
 			break
 		}
 	}
 	return report, nil
+}
+
+func (g *repositoryPackagesGate) selectAffected(commands [][]string, opts gate.Options) []string {
+	testIdx := 0
+	for i, argv := range commands {
+		if len(argv) >= 2 && argv[0] == "go" && argv[1] == "test" {
+			testIdx = i
+			break
+		}
+	}
+	input := opts.CommandInput(testIdx)
+	packages := map[string]bool{"./changed": true, "./reverse": true}
+	if !narrowGoInput(input.Changes) {
+		for _, pkg := range []string{"./failed", "./missing", "./quiet"} {
+			packages[pkg] = true
+		}
+	}
+	for _, pkg := range input.Packages {
+		packages[pkg] = true
+	}
+	affected := make([]string, 0, len(packages))
+	for pkg := range packages {
+		affected = append(affected, pkg)
+	}
+	sort.Strings(affected)
+	return affected
+}
+
+// The scripted selector narrows only for the fixture's Go edit, with or without an unrelated non-Go file.
+func narrowGoInput(changes []gate.FileChange) bool {
+	paths := make([]string, len(changes))
+	for i, change := range changes {
+		paths[i] = change.Path
+	}
+	return reflect.DeepEqual(paths, []string{"changed/a.go"}) || reflect.DeepEqual(paths, []string{"changed/a.go", "input.json"})
+}
+
+func (g *repositoryPackagesGate) runCommand(argv, affected []string) gate.CommandResult {
+	command := gate.CommandResult{}
+	for _, arg := range argv {
+		if arg == "{affected}" {
+			command.Argv = append(command.Argv, affected...)
+		} else {
+			command.Argv = append(command.Argv, arg)
+		}
+	}
+	if len(argv) >= 2 && argv[0] == "go" && argv[1] == "test" {
+		g.testPackages(&command, affected)
+	}
+	return command
 }
 
 func (g *repositoryPackagesGate) testPackages(command *gate.CommandResult, packages []string) {
@@ -123,7 +147,11 @@ func (g *repositoryPackagesGate) testPackages(command *gate.CommandResult, packa
 
 func repositoryGateFixture(t *testing.T, g *repositoryPackagesGate, definition string) *fixture {
 	f := newFixture(t, oneTask(), nil)
-	f.base = f.commit(map[string]string{"go.mod": "module example.org/project\n", "theora.gate.json": definition})
+	f.base = f.commit(map[string]string{
+		"go.mod":           "module example.org/project\n",
+		"theora.gate.json": definition,
+		"failed/a.go":      "package failed\n",
+	})
 	f.moveMain(f.base)
 	f.deps.Gate, f.e.deps.Gate = g, g
 	return f
@@ -152,13 +180,13 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		return writeSubmit("changed/a.go", "fixed\n"), nil
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(requestText(req), "skipped 1 packages") {
+		if strings.Contains(requestText(req), "reused gate run") {
 			t.Error("a gate skip audit reached the reviewer packet")
 		}
 		return passReview(), nil
 	})
 	f.done()
-	want := [][]string{{"./changed", "./failed", "./missing", "./quiet", "./reverse"}, {"./changed", "./failed", "./missing", "./reverse"}}
+	want := [][]string{{"./changed", "./failed", "./missing", "./quiet", "./reverse"}, {"./changed", "./failed", "./reverse"}}
 	if !reflect.DeepEqual(g.selected, want) {
 		t.Fatalf("executed packages=%v want=%v", g.selected, want)
 	}
@@ -173,11 +201,17 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 	if err := json.Unmarshal([]byte(rows[1].Result), &result); err != nil {
 		t.Fatal(err)
 	}
-	wantSkip := &gateSkipRecord{GateRun: rows[0].ID, Packages: []string{"./quiet"}, Diff: rows[0].CandidateCommit + ".." + rows[1].CandidateCommit}
+	wantSkip := &gateSkipRecord{
+		GateRun: rows[0].ID,
+		Diff:    rows[0].CandidateCommit + ".." + rows[1].CandidateCommit,
+		Commands: []gateSkipCommand{
+			{Argv: []string{"go", "test", "{affected}", "-timeout=45m"}, Range: "prior..candidate", Units: 1},
+		},
+	}
 	if !reflect.DeepEqual(result.Skipped, wantSkip) {
 		t.Fatalf("skip audit=%+v want=%+v", result.Skipped, wantSkip)
 	}
-	requireText(t, rows[1].Result, fmt.Sprintf("skipped 1 packages passed in gate run %d: ./quiet", rows[0].ID))
+	requireText(t, rows[1].Result, fmt.Sprintf("reused gate run %d (%s..%s)", rows[0].ID, rows[0].CandidateCommit, rows[1].CandidateCommit))
 	raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-7", rows[1].ID))
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +221,7 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 	if !reflect.DeepEqual(result.Commands[6].Argv, wantArgv) {
 		t.Fatal("executed Go command", result.Commands[6].Argv)
 	}
-	requireText(t, raw, "example.org/project/changed", "example.org/project/reverse", "example.org/project/failed", "example.org/project/missing")
+	requireText(t, raw, "example.org/project/changed", "example.org/project/reverse", "example.org/project/failed")
 	if strings.Contains(raw, "example.org/project/quiet") {
 		t.Fatal("omitted package reached Go command", raw)
 	}
@@ -218,7 +252,7 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"./changed", "./failed", "./missing", "./reverse"}
+	want := []string{"./changed", "./failed", "./reverse"}
 	if mode != "same" {
 		want = []string{"./changed", "./failed", "./missing", "./quiet", "./reverse"}
 	}
@@ -270,9 +304,9 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := []string{"./changed", "./failed", "./missing", "./quiet", "./reverse"}
-			// The gate reuses only packages its own candidate run passed; a changed Task check never widens it.
-			if mode == "new_check" {
-				want = []string{"./changed", "./failed", "./missing", "./reverse"}
+			// Non-Go edits and changed Task checks still reuse prior candidate gate results.
+			if mode == "new_check" || mode == "non_go" {
+				want = []string{"./changed", "./failed", "./reverse"}
 			}
 			if !reflect.DeepEqual(g.selected[1], want) {
 				t.Fatalf("unsafe reuse at %s: %v %s", mode, g.selected, a.gateOutput)

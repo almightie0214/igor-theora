@@ -633,6 +633,7 @@ func TestGateCommand(t *testing.T) {
 	t.Run("output", gateOutputCases)
 	t.Run("gateGitCases", gateGitCases)
 	t.Run("GateCommandWithoutFile", caseGateCommandWithoutFile)
+	t.Run("GateChangedAndAll", caseGateChangedAndAll)
 }
 
 func TestGoalCommands(t *testing.T) {

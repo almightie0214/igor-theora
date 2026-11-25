@@ -139,6 +139,7 @@ func TestTreeReads(t *testing.T) {
 	}{
 		{"FileAt", checkFileAt},
 		{"BaseTreeFiles", checkBaseTreeFiles},
+		{"ChangedFileStatus", checkChangedFileStatus},
 		{"BaseCheckCommit", checkBaseCheckCommit},
 		{"WorktreeFiles", checkWorktreeFiles},
 		{"IsAncestorDistinguishesReachabilityAndErrors", checkIsAncestorDistinguishesReachabilityAndErrors},

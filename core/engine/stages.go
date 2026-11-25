@@ -32,7 +32,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	// Invalid definitions fail in the gate stage, not prepare; absence has no gate.
 	definition, gateErr := e.loadGate(ctx, a.base)
 	a.packet.GateAbsent = errors.Is(gateErr, gitops.ErrFileNotFound)
-	a.packet.GateCommands = definition.Commands
+	a.packet.GateCommands = definition.CommandArgvs()
 	base := a.packetBase
 	if base == "" {
 		base = a.base
@@ -268,7 +268,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	}
 	skippedText := ""
 	if skipped != nil {
-		skippedText = fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", "))
+		skippedText = fmt.Sprintf("reused gate run %d (%s)\n", skipped.GateRun, skipped.Diff)
 	}
 	a.gateOutput = gate.Summary(report, a.runID, skippedText, runErr)
 	a.gateReport = report

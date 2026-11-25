@@ -50,8 +50,6 @@ func processChild(args []string) error {
 		return selectChild(args[1], args[2])
 	case "regression":
 		return regressionChild()
-	case "args":
-		fmt.Print(strings.Join(args[1:], "\n"))
 	case "fail":
 		fmt.Print("selector failed\n")
 		fmt.Fprint(os.Stderr, "selector stderr\n")
@@ -62,7 +60,7 @@ func processChild(args []string) error {
 		return connectedChild(args[0], args[1], args[2:]...)
 	case "delay":
 		return delayChild(args[1])
-	case "idle", "environment":
+	case "idle", "environment", "args", "read-file":
 		return taskChild(args)
 	case "output":
 		fmt.Print(strings.Repeat("o", 2<<20))
@@ -226,6 +224,8 @@ func TestGateCommands(t *testing.T) {
 	t.Run("expected exit", checkCommandExpectations)
 	t.Run("command directories", checkCommandDirectories)
 	t.Run("literal checks", checkLiteralChecks)
+	t.Run("match paths", checkGateMatchPaths)
+	t.Run("changed-file", checkGateChangedFile)
 	for _, exit := range []int{0, 7} {
 		t.Run(strconv.Itoa(exit), func(t *testing.T) {
 			dir := t.TempDir()
@@ -283,7 +283,7 @@ func checkCommandDirectories(t *testing.T) {
 	}
 	commands := [][]string{childArgs("regression"), childArgs("regression"), childArgs("args", "{affected}"), childArgs("mark", "trace", "check", "0")}
 	opts := Options{
-		Affected: childArgs("select", "selected", "./chosen\n"), ChangedFiles: []string{"changed.go"},
+		Affected: childArgs("select", "selected", "./chosen\n"), Changes: []FileChange{{Status: "M", Path: "changed.go"}},
 		CommandOptions: []CommandOptions{{Dir: base, Label: "[base]", ExpectFailure: true}, {Label: "[candidate]"}},
 	}
 	report, err := Run(context.Background(), candidate, commands, opts)
@@ -354,6 +354,7 @@ func checkCommandExpectations(t *testing.T) {
 
 func TestGateAffected(t *testing.T) {
 	t.Run("planned commands", checkAffectedPlan)
+	t.Run("per-command inputs", checkPerCommandAffected)
 	for _, tc := range []struct {
 		name, selected       string
 		fail, truncated, all bool
@@ -370,7 +371,7 @@ func TestGateAffected(t *testing.T) {
 				selector = childArgs("fail")
 			}
 			command := childArgs("args", "before", "{affected}", "after")
-			opts := Options{Affected: selector, ChangedFiles: []string{"old.go", "new.go"}, All: tc.all, CommandOptions: []CommandOptions{{Label: "[candidate]"}}}
+			opts := Options{Affected: selector, Changes: []FileChange{{Status: "M", Path: "old.go"}, {Status: "M", Path: "new.go"}}, All: tc.all, CommandOptions: []CommandOptions{{Label: "[candidate]"}}}
 			if tc.truncated {
 				opts.OutputLimit = 8
 			}
@@ -765,10 +766,22 @@ func checkDisconnected(t *testing.T, conn net.Conn) {
 }
 
 func taskChild(args []string) error {
-	if args[0] == "idle" {
+	switch args[0] {
+	case "idle":
 		return idleChild(args[1])
+	case "args":
+		fmt.Print(strings.Join(args[1:], "\n"))
+		return nil
+	case "read-file":
+		data, err := os.ReadFile(args[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s\n---\n%s", args[1], data)
+		return nil
+	default:
+		return environmentChild()
 	}
-	return environmentChild()
 }
 
 func environmentChild() error {

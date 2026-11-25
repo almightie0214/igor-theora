@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -106,6 +107,11 @@ func diffRange(base, head string) (string, error) {
 	return base + ".." + head, nil
 }
 
+type FileChange struct {
+	Status string
+	Path   string
+}
+
 func (r *Repo) ChangedFiles(ctx context.Context, base, head string) ([]string, error) {
 	revisions, err := diffRange(base, head)
 	if err != nil {
@@ -119,6 +125,34 @@ func (r *Repo) ChangedFiles(ctx context.Context, base, head string) ([]string, e
 		return nil, nil
 	}
 	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"), nil
+}
+
+func (r *Repo) ChangedFileStatus(ctx context.Context, base, head string) ([]FileChange, error) {
+	revisions, err := diffRange(base, head)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "diff", "--name-status", "--no-renames", "-z", revisions, "--")
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(fields)%2 != 0 {
+		return nil, fmt.Errorf("unexpected git diff --name-status output")
+	}
+	changes := make([]FileChange, 0, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		status := "M"
+		if fields[i] == "D" {
+			status = "D"
+		}
+		changes = append(changes, FileChange{Status: status, Path: fields[i+1]})
+	}
+	slices.SortFunc(changes, func(a, b FileChange) int { return strings.Compare(a.Path, b.Path) })
+	return changes, nil
 }
 
 func (r *Repo) Diff(ctx context.Context, base, head string, limit int) ([]byte, bool, error) {

@@ -20,7 +20,7 @@ description: gate 정의·실행 방식, 후보 검사와 프로젝트 gate와 �
 
 ## 정의: `theora.gate.json`
 
-`core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(argv 배열의 배열, 필수), 선택 `affected`(argv 하나)와 `timeout`(기본 30분). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 첫 실패에서 멈추고 timeout·취소 때 process tree 전체를 종료한다.
+`core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(필수, 각 항목은 argv 배열 또는 `{"argv":[…],"paths":[…]}` 객체), 선택 `affected`(argv 하나)와 `timeout`(기본 30분). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다. 첫 실패에서 멈추고 timeout·취소 때 process tree 전체를 종료한다.
 
 이 저장소의 gate(`theora.gate.json`)는 `npm --prefix web ci` → `npm --prefix web run build`(콘솔 `dist` 생성) → `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `go test {affected} -timeout=45m` → `go run ./cmd/theora uicheck`이고 timeout은 60분이다.
 
@@ -38,18 +38,18 @@ description: gate 정의·실행 방식, 후보 검사와 프로젝트 gate와 �
 
 ## 실행: `core/gate`
 
-- `gate.Run(ctx, dir, commands, Options)`가 명령을 차례로 실행해 `Report`를 만든다. `Options`에는 timeout, idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`ChangedFiles`/`Packages`/`All`, `Observe` 진행 콜백이 있다.
+- `gate.Run(ctx, dir, commands, Options)`가 명령을 차례로 실행해 `Report`를 만든다. `Options`에는 timeout, idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`Changes`/`Packages`/`All`/`TempDir`, 명령별 `Paths`·`Input`을 담는 `CommandOptions`, `Observe` 진행 콜백이 있다. `paths`(접두사 `dir/`, `**` glob, 부정 `!`)에 맞는 변경과 앞 실패 단위(`U`)가 모두 없으면 그 명령은 `no matching changes`로 skipped다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 임시 파일의 절대 경로로 펼친다.
 - 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다. Task 명령은 `gh` 설정과 Git 자격 도우미를 비운 환경(`task_env.go`)에서 돈다.
 - 플랫폼 분기는 `process_unix.go`/`process_windows.go`/`process_other.go`와 `lowil_*.go`(Windows Low 토큰)에만 있다.
 - 출력 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go`의 `Summary` 한 곳이 만든다.
 
 ## `{affected}` 선택
 
-`cmd/affected`(`main.go`, `packages.go`)는 stdin의 변경 경로에서 영향받는 Go 패키지를 골라 출력한다. 변경 파일이 속한 패키지와 그 패키지를 import하는 패키지(역의존)를 포함하고, 전체가 바뀌면 `./...`를 출력한다. 결과가 비면 그 명령은 skipped다. selector 실패는 gate 실패다. 엔진은 같은 attempt에서 앞서 통과한 패키지가 후속 후보에서 영향이 없으면 건너뛰는 증분 계획을 갖는다(`core/engine/gate_skip.go`의 `gateSkipPlan`, 프로세스 메모리에만 두며 저장하지 않는다).
+`cmd/affected`(`main.go`, `packages.go`)는 stdin의 변경 경로에서 영향받는 Go 패키지를 골라 출력한다. 변경 파일이 속한 패키지와 그 패키지를 import하는 패키지(역의존)를 포함하고, 전체가 바뀌면 `./...`를 출력한다. 결과가 비면 그 명령은 skipped다. selector 실패는 gate 실패다. 엔진은 같은 attempt에서 base·정의·root·환경(run별 임시 경로 제외)이 같으면 앞 candidate gate 결과를 명령마다 재사용한다(`core/engine/gate_skip.go`의 `planCommandReuse`, 프로세스 메모리에만 두며 저장하지 않는다): 통과(skipped 포함) 명령은 `prior..candidate`, 단위로 덮인 실패 명령은 `prior..candidate`에 그 단위(`Options.Packages` 또는 `U\t<경로>`)를 더한 입력, 덮이지 않은 실패·미실행 명령은 `base..candidate`를 쓴다.
 
 ## 수동 실행
 
-`theora gate [--all] --project <경로>`(`cmd/theora/gate.go`)는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit·stdout·stderr를 출력한다. 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. 파일 없음의 exit 0은 검사 통과 증거가 아니다.
+`theora gate [--all] --project <경로>`(`cmd/theora/gate.go`)는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit·stdout·stderr를 출력한다. `--all`은 `{affected}`를 `./...`로, `{changed-file}`을 추적 파일 전체(`M`)로 채우고 `paths`를 무시한다. `--all`이 아닐 때는 merge-base·index·작업 트리·미추적 경로 중 작업 트리에 없는 경로를 `D`로 적는다. 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. 파일 없음의 exit 0은 검사 통과 증거가 아니다.
 
 ## 구조 검사기
 

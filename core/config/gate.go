@@ -5,8 +5,54 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path"
+	"strings"
 	"time"
 )
+
+func (c *GateCommand) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return fmt.Errorf("gate command must not be empty")
+	}
+	if trimmed[0] == '[' {
+		var argv []string
+		if err := json.Unmarshal(trimmed, &argv); err != nil {
+			return err
+		}
+		*c = GateCommand{Argv: argv}
+		return nil
+	}
+	if trimmed[0] != '{' {
+		return fmt.Errorf("gate command must be an argv array or object")
+	}
+	var raw struct {
+		Argv  []string `json:"argv"`
+		Paths []string `json:"paths"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&raw); err != nil {
+		return err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return fmt.Errorf("gate command must contain one JSON value")
+	}
+	if raw.Paths != nil && len(raw.Paths) == 0 {
+		return fmt.Errorf("gate.commands paths must not be empty")
+	}
+	*c = GateCommand{Argv: raw.Argv, Paths: raw.Paths}
+	return nil
+}
+
+func (c GateCommand) MarshalJSON() ([]byte, error) {
+	if len(c.Paths) == 0 {
+		return json.Marshal(c.Argv)
+	}
+	type commandObject GateCommand
+	return json.Marshal(commandObject(c))
+}
 
 func ParseGate(data []byte) (Gate, error) {
 	if err := rejectNull(data); err != nil {
@@ -25,7 +71,7 @@ func ParseGate(data []byte) (Gate, error) {
 	if len(gate.Commands) == 0 {
 		return Gate{}, fmt.Errorf("gate.commands must contain at least one command")
 	}
-	if err := validateCommands("gate.commands", gate.Commands); err != nil {
+	if err := validateCommands("gate.commands", gate.CommandArgvs()); err != nil {
 		return Gate{}, err
 	}
 	if gate.Affected != nil {
@@ -33,15 +79,48 @@ func ParseGate(data []byte) (Gate, error) {
 			return Gate{}, err
 		}
 	}
-	for _, argv := range gate.Commands {
-		for _, arg := range argv {
-			if arg == "{affected}" && len(gate.Affected) == 0 {
-				return Gate{}, fmt.Errorf("gate.json: {affected} without affected")
-			}
+	for i, cmd := range gate.Commands {
+		if err := validateGatePaths(i, cmd.Paths); err != nil {
+			return Gate{}, err
+		}
+		if cmd.UsesAffected() && len(gate.Affected) == 0 {
+			return Gate{}, fmt.Errorf("gate.json: {affected} without affected")
 		}
 	}
 	if gate.Timeout <= 0 {
 		return Gate{}, fmt.Errorf("gate.timeout must be positive")
 	}
 	return gate, nil
+}
+
+func validateGatePaths(index int, patterns []string) error {
+	for j, pattern := range patterns {
+		if err := validateGatePathPattern(pattern); err != nil {
+			return fmt.Errorf("gate.commands[%d].paths[%d]: %w", index, j, err)
+		}
+	}
+	return nil
+}
+
+func validateGatePathPattern(pattern string) error {
+	body := strings.TrimPrefix(pattern, "!")
+	if strings.TrimSpace(body) == "" || strings.HasPrefix(body, "!") {
+		return fmt.Errorf("empty or invalid negation pattern %q", pattern)
+	}
+	if strings.HasPrefix(body, "/") || strings.ContainsAny(body, "\\\x00") {
+		return fmt.Errorf("pattern %q must be repository-relative with slash separators", pattern)
+	}
+	trimmed := strings.TrimSuffix(body, "/")
+	if trimmed == "" {
+		return fmt.Errorf("empty path pattern %q", pattern)
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid path segment in %q", pattern)
+		}
+		if _, err := path.Match(seg, ""); err != nil {
+			return fmt.Errorf("invalid glob %q: %w", pattern, err)
+		}
+	}
+	return nil
 }

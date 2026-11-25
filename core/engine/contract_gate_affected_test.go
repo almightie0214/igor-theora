@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ type affectedGate struct {
 func (g *affectedGate) Run(ctx context.Context, dir string, args [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls++
 	t, f := g.f.t, g.f
-	if !reflect.DeepEqual(opts.Affected, []string{"select"}) || !reflect.DeepEqual(opts.ChangedFiles, []string{"t1.txt"}) || !reflect.DeepEqual(args, [][]string{{"check", "{affected}"}}) {
+	if !reflect.DeepEqual(opts.Affected, []string{"select"}) || !reflect.DeepEqual(opts.CommandInput(0).Changes, []gate.FileChange{{Status: "M", Path: "t1.txt"}}) || !reflect.DeepEqual(args, [][]string{{"check", "{affected}"}}) {
 		err := fmt.Errorf("gate input args=%v options=%+v", args, opts)
 		t.Error(err)
 		return gate.Report{}, err
@@ -64,7 +65,7 @@ func caseAffectedAndProgress(t *testing.T) {
 }
 
 func affectedReport(mode string) gate.Report {
-	report := gate.Report{Passed: mode != "selection failed", Affected: []string{"./task"}, Commands: []gate.CommandResult{{Argv: []string{"select"}, Stdout: []byte("./task\n")}, {Argv: []string{"check", "./task"}}}}
+	report := gate.Report{Passed: mode != "selection failed", Affected: []string{"./task"}, Commands: []gate.CommandResult{{Argv: []string{"select"}, Selector: true, Stdout: []byte("./task\n")}, {Argv: []string{"check", "./task"}}}}
 	if mode == "empty" {
 		report.Affected = []string{}
 		report.Commands[0].Stdout = nil
@@ -550,7 +551,7 @@ type adjacentGate struct {
 }
 
 func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
-	if len(opts.CommandOptions) == 0 {
+	if !slices.ContainsFunc(opts.CommandOptions, func(option gate.CommandOptions) bool { return option.LiteralArgs }) {
 		return (scriptGate{}).Run(ctx, dir, commands, opts)
 	}
 	t := g.f.t

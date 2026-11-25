@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,20 +46,50 @@ type Project struct {
 }
 
 type Gate struct {
-	Affected []string   `json:"affected,omitempty"`
-	Commands [][]string `json:"commands"`
-	Timeout  Duration   `json:"timeout"`
+	Affected []string      `json:"affected,omitempty"`
+	Commands []GateCommand `json:"commands"`
+	Timeout  Duration      `json:"timeout"`
+}
+
+type GateCommand struct {
+	Argv  []string `json:"argv"`
+	Paths []string `json:"paths,omitempty"`
+}
+
+func (c GateCommand) UsesAffected() bool {
+	return slices.Contains(c.Argv, "{affected}")
+}
+
+func (c GateCommand) UsesChangedFile() bool {
+	return slices.Contains(c.Argv, "{changed-file}")
+}
+
+func (c GateCommand) UsesInput() bool {
+	return c.UsesAffected() || c.UsesChangedFile() || len(c.Paths) > 0
+}
+
+func (c GateCommand) Equal(other GateCommand) bool {
+	return slices.Equal(c.Argv, other.Argv) && slices.Equal(c.Paths, other.Paths)
 }
 
 func (g Gate) UsesAffected() bool {
-	for _, argv := range g.Commands {
-		for _, arg := range argv {
-			if arg == "{affected}" {
-				return true
-			}
-		}
+	return slices.ContainsFunc(g.Commands, GateCommand.UsesAffected)
+}
+
+func (g Gate) UsesChangedFile() bool {
+	return slices.ContainsFunc(g.Commands, GateCommand.UsesChangedFile)
+}
+
+func (g Gate) UsesChanges() bool {
+	return slices.ContainsFunc(g.Commands, GateCommand.UsesInput)
+}
+
+func (g Gate) CommandArgvs() [][]string {
+	argvs := make([][]string, len(g.Commands))
+	for i, cmd := range g.Commands {
+		argvs[i] = cmd.Argv
 	}
-	return false
+	return argvs
 }
 
 type Role struct {
