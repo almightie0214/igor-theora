@@ -15,7 +15,7 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 3. **capture.** 후보는 capture 뒤의 worktree HEAD 하나다. 판정 규칙은 [[Attempt-단계와-병합#capture 후보 판정]]에 따로 적었다. 요지: 엔진이 `add -A`와 고정 신원 commit으로 남은 변경을 HEAD 위에 commit하고(`gitops.Capture`), 남은 변경이 없으면 구현자가 직접 옮겨 둔 HEAD가 후보다. 충돌 표식이 남으면 충돌 round로 간다. "내용이 같다"는 commit 번호가 아니라 `sameContent`(`core/engine/task_git.go`)로 판정한다. 두 commit이 같거나 `Git.ChangedFiles(base, commit)`가 비면 같고, 조회가 실패하면 오류를 그대로 돌려준다. implement를 이어 가려고 통합 head를 병합한 commit은 번호만 base와 달라 후보로 받아들여지면 빈 diff가 검토까지 가므로 이 판정으로 걸러진다. 같은 `sameContent`가 `goalFixReview`(`core/engine/goal_review.go`)에서 지적을 모두 거절한 수정 제출에 reviewer packet의 `UnchangedFix` 안내를 싣는 기준이다. 구현자가 만든 개발 보조물(`save_skill`·`save_tool`)은 `core/engine/asset_*.go`가 얼려 두었다가 리뷰 통과 뒤 한 번만 게시한다.
 4. **review.** `reviewRound`가 먼저 Task `checks`와 base/candidate 회귀 검사(`runCandidateChecks`, 구현자가 `submit`의 `adjacent`에 `2a` 규칙으로 선언한 검사를 base와 candidate에서 한 쌍으로 돌린다)를 후보에서 실행한다. gate 정의가 없어도 돈다. 실패하면 reviewer 없이 `gate_failed`다. 통과하면 새 대화의 `reviewer`가 base..candidate를 읽기 전용으로 판정한다(`submit_review`). 검토자가 `browser serve`로 명령 serve를 썼다면 run 직후 `guardReviewTree`(`core/engine/review_tree.go`)가 worktree를 candidate와 비교해 되돌리고, 바뀐 경로가 있으면 그 검토 run을 기존 `tool_denied` 실패로 끝낸다 → [[브라우저-도구#검토 run 뒤 worktree 검사]]. `changes_requested`면 `review_rejected`로 같은 implementer 대화에 findings를 붙인 수정 round를 돈다. 같은 blocking 지적이 두 번 연속 해결되지 않았을 때만 attempt가 소진 실패로 끝나고, 횟수 상한은 없다 → [[맴돌기-판정]]. 검토 범위(allowed 경로와 바뀐 파일) 안 파일의 지적은 minor일 수 없고 `submit_review`가 범위 안 minor를 거부하므로, 작은 결함도 이 수정 round에서 고친다 → [[검토-범위와-minor-지적]].
 5. **gate.** review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다(`roundGate`). 정의 파일이 없으면 건너뛴다(통과가 아니다). 실패는 같은 대화의 수정 round로 가고, 앞 round의 gate 실패에도 있던 실패 항목이 다시 실패해야 소진 실패다(횟수 상한 없음) → [[맴돌기-판정]]. 검사 구조는 [[Gate와-검사]].
-6. **merge.** `mergeLocked`가 엔진 전역 `mergeMu` 아래에서 최대 4번 `publishDirect`를 시도한다. 각 시도는 fetch → 병합 대상 head 계산 → 필요하면 `integrationCandidate`(base와 head가 다르면 병합하고 병합 tree gate `mergedGate`를 다시 돌림, 리뷰는 다시 하지 않음) → `publishMerge`다. `merge_validated{head, commit}` 노트를 **push 전에** 남기고 non-force push하며, 결과를 저장한 뒤에만 done이다. push가 경쟁에서 지면 다시 시도하고 4번 다 지면 `merge_raced`다.
+6. **merge.** `mergeLocked`가 프로젝트마다 하나인 merge 잠금(`mergeMu`, 용량 1 채널이라 context로 풀린다 → [[엔진-스케줄러#멈춘 명령이 남을 붙잡지 않는다]]) 아래에서 최대 4번 `publishDirect`를 시도한다. 각 시도는 fetch → 병합 대상 head 계산 → 필요하면 `integrationCandidate`(base와 head가 다르면 병합하고 병합 tree gate `mergedGate`를 다시 돌림, 리뷰는 다시 하지 않음) → `publishMerge`다. `merge_validated{head, commit}` 노트를 **push 전에** 남기고 non-force push하며, 결과를 저장한 뒤에만 done이다. push가 경쟁에서 지면 다시 시도하고 4번 다 지면 `merge_raced`다.
 
 ## capture 후보 판정
 
@@ -43,7 +43,7 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 ## 왜 이렇게 나뉘나
 
 - 리뷰 PASS와 gate 성공(또는 정의 부재)이 모두 있어야 병합한다. gate 실패나 blocking finding을 남긴 채 통합하지 않는다.
-- 병합만 전역 직렬이고 나머지는 병렬이다. `lockAttemptMerge`는 `mergeMu`를 잡고 있다가 바이너리 교체가 대기 중이면 놓는다(`holdAttempt`).
+- 병합만 프로젝트 단위로 직렬이고 나머지는 병렬이다. `lockAttemptMerge`는 `mergeMu`를 잡고 있다가 바이너리 교체가 대기 중이면 놓는다(`holdAttempt`).
 - push 의도를 push 전에 노트로 남기므로 재시작 뒤 `finishPublished`가 `merge_validated` commit이 이미 head의 조상인지로 게시 여부를 확정한다(`merge_confirm` 진입, `resumeStages`/`confirmPublication`). 게시 확인에 실패하면 done 대신 `interrupted`로 둔다(`PublicationUnknown`).
 - 충돌과 병합 tree gate 실패는 `mergeResult.Continue`로 같은 Task의 round(충돌 해소 round, 병합 gate 수정 round)로 돌아간다. `merged_gate_failed`도 횟수가 아니라 앞 round의 실패 항목과 겹칠 때만 소진 실패로 넘긴다(`finishMergedGate`, `core/engine/merge_gate.go`). 충돌 전용 역할이나 자동 rebase는 두지 않는다.
 - 사용자 checkout의 전진은 부가 기능이다. `advanceLocal`은 fetch 없이 추적 head로 ff-only 전진을 시도하며 실패해도 게시 판단에 쓰지 않는다.
@@ -57,7 +57,7 @@ attempt는 Task를 한 번 시작해서 끝까지 미는 단위다. 엔진이 �
 
 ## 실패와 그 뒤
 
-단계가 오류로 끝나면 `fail()`이 `graph.Failure`로 분류하고(`core/engine/attempt.go`), 소모하는 실패는 `returnAttempt`가 재시도 또는 분할을 정한다([[Task-생명주기]]). provider 장애·사용자 stop 같은 소모하지 않는 실패는 attempt를 쓰지 않고 `ready`/`paused`로 돌아간다([[Provider와-계정]]).
+단계가 오류로 끝나면 `fail()`이 `graph.Failure`로 분류하고(`core/engine/attempt.go`), 소모하는 실패는 `returnAttempt`가 재시도 또는 분할을 정한다([[Task-생명주기]]). provider 장애·사용자 stop 같은 소모하지 않는 실패는 attempt를 쓰지 않고 `ready`/`paused`로 돌아간다([[Provider와-계정]]). gate·checks 진행 중 사람이 stop하면 그 단계 run이 `stopped_check`로 닫히고 다시 start하면 멈춘 자리가 구현자 입력에 들어 수정 round로 간다 → [[Gate와-검사#사람이 멈춘 검사]].
 
 ## Goal review
 
