@@ -436,8 +436,8 @@ func bubblecaseRebuildHoldsFinishedImplement(t *testing.T) {
 
 	finish := make(chan struct{})
 	f, gateFinish := newWaitingBuild(t, finish)
-	f.provider.set("t2/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, requestText(req), "# Goal")
+	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		t.Error("submitted implement ran again instead of resuming at capture")
 		return response(toolCall("submit", map[string]any{"summary": "continue", "tests_run": []string{}})), nil
 	})
 	close(finish)
@@ -459,8 +459,8 @@ func bubblecaseRebuildHoldsFinishedImplement(t *testing.T) {
 	f.done()
 	impl := runsAt(f.runs("t2"), "implement")
 	captures := runsAt(f.runs("t2"), "capture")
-	if len(impl) != 2 || impl[1].Attempt != first.Attempt || impl[1].Round != first.Round || len(captures) != 1 || captures[0].ID <= impl[1].ID {
-		t.Fatal("submitted implement did not restart before capture", impl, captures)
+	if len(impl) != 1 || len(captures) != 1 || captures[0].Attempt != first.Attempt || captures[0].Round != first.Round || captures[0].ID <= first.ID {
+		t.Fatal("submitted implement did not resume at capture", impl, captures)
 	}
 }
 

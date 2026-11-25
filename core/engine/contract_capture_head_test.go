@@ -205,8 +205,11 @@ func checkImplementerResetRestart(t *testing.T) {
 			return rejectedFindingSubmit(), nil
 		}
 		requireText(t, requestText(req), "# Round 3")
-		cancel()
-		return codex.Response{}, ctx.Err()
+		if n == 2 {
+			cancel()
+			return codex.Response{}, ctx.Err()
+		}
+		return rejectedFindingSubmit(), nil
 	})
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})

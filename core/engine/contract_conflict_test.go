@@ -7,6 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
@@ -173,8 +174,8 @@ func restartMarkerAttempt(t *testing.T, f *fixture, stop *context.CancelFunc) *a
 	designOK(t, f.e.closeStage(f.ctx, a, ctx.Err(), ""))
 	f.e = New(f.deps)
 	prior, err := f.e.resume(f.ctx, f.task("t1"))
-	if err != nil || prior == nil || prior.entry != "capture" {
-		t.Fatalf("capture restart missing: %+v %v", prior, err)
+	if err != nil || prior == nil || prior.entry != "implement" {
+		t.Fatalf("implement restart missing: %+v %v", prior, err)
 	}
 	return prior
 }
@@ -206,6 +207,12 @@ func checkCommittedMarkerFirst(t *testing.T) {
 			}
 			stop()
 			return codex.Response{}, context.Canceled
+		case 2:
+			requireMarkerCapture(t, f, req, "t1.txt")
+			if run := conflictImplementRun(f); run.CandidateCommit != "" {
+				t.Errorf("resumed marker round invented prior candidate: %+v", run)
+			}
+			return submitMergedFix(), nil
 		default:
 			return writeSubmit("t1.txt", "resolved\n"), nil
 		}
@@ -314,7 +321,7 @@ func checkConflictPriorRestart(t *testing.T) {
 			writeConflictTree(t, run.Worktree, "t1.txt", committedMarkerBody)
 			f.captureTree(run.Worktree)
 			return rejectedFindingSubmit(), nil
-		default:
+		case 2:
 			requireMarkerCapture(t, f, req, "t1.txt")
 			run := conflictImplementRun(f)
 			if run.CandidateCommit != candidate {
@@ -323,6 +330,12 @@ func checkConflictPriorRestart(t *testing.T) {
 			f.resetTree(run.Worktree, f.base)
 			stop()
 			return codex.Response{}, context.Canceled
+		default:
+			requireMarkerCapture(t, f, req, "t1.txt")
+			if run := conflictImplementRun(f); run.CandidateCommit != candidate {
+				t.Errorf("resumed conflict implement lost prior: got %s want %s", run.CandidateCommit, candidate)
+			}
+			return submitMergedFix(), nil
 		}
 	})
 	prior := restartMarkerAttempt(t, f, &stop)
@@ -471,6 +484,20 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 		designOK(t, f.e.closeStage(f.ctx, a, &agent.RunError{Failure: string(graph.ContextOverflow)}, patch))
 		assertConflictAbort(t, f, a, first)
 	}))
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"resume_keep_implement_merge", checkResumeKeepImplementMerge},
+		{"resume_keep_capture_held_submit", checkResumeKeepCaptureHeld},
+		{"resume_keep_capture_before_commit", checkResumeKeepCaptureBeforeCommit},
+		{"resume_abort_capture_sync", checkResumeAbortCaptureSync},
+		{"resume_sync_then_gate_or_merge", checkResumeSyncThenGateOrMerge},
+		{"resume_keep_non_conflict_and_mismatch", checkResumeKeepNonConflictAndMismatch},
+		{"resume_abort_implement_wrong_merge", checkResumeAbortImplementWrongMerge},
+	} {
+		t.Run(tc.name, parallelFixtureBubble(tc.run))
+	}
 }
 
 func seedConflictExhausted(t *testing.T) *fixture {
@@ -626,5 +653,251 @@ func seedConflictStop(t *testing.T, f *fixture, a *attemptState, point string) {
 	}
 	if err := f.e.openStage(f.ctx, a, "capture"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func hasMergeAbortedNote(t *testing.T, f *fixture, runID int64) bool {
+	t.Helper()
+	events, err := f.db.Events(f.ctx, runID)
+	designOK(t, err)
+	for _, ev := range events {
+		var note struct {
+			Aborted bool `json:"merge_aborted"`
+		}
+		if ev.Kind == "note" && json.Unmarshal([]byte(ev.Payload), &note) == nil && note.Aborted {
+			return true
+		}
+	}
+	return false
+}
+
+type mergeOpGit struct {
+	Git
+	head string
+}
+
+func (g mergeOpGit) TaskState(ctx context.Context, path, branch string) (gitops.TaskState, error) {
+	state, err := g.Git.TaskState(ctx, path, branch)
+	state.Operations = []string{"MERGE_HEAD=" + g.head}
+	return state, err
+}
+
+func checkResumeKeepImplementMerge(t *testing.T) {
+	f, _ := newConflictFixture(t)
+	a := seedConflictBoundary(t, f)
+	seedConflictStop(t, f, a, "after_request")
+	designOK(t, f.e.interruptOpenRuns(f.ctx, a.task))
+	f.e = New(f.e.deps)
+	prior := mustRestartConflict(t, f, f.task("t1"))
+	if prior.entry != "implement" || prior.round != 2 || prior.conflictTree == nil || prior.base != prior.conflictTree.Next.Base {
+		t.Fatalf("conflict implement restart = %+v", prior)
+	}
+	aborts := len(f.calls("AbortMerge"))
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		if !f.git.PendingMerge(f.ctx, conflictImplementRun(f).Worktree) {
+			t.Error("matching pending merge was aborted")
+		}
+		return writeSubmit("base.txt", "resolved\n"), nil
+	})
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || f.fileAt(out.event.Commit, "base.txt") != "resolved\n" {
+		t.Fatalf("implement merge resume = %+v aborts=%d/%d", out, len(f.calls("AbortMerge")), aborts)
+	}
+	for _, run := range f.runs("t1") {
+		if hasMergeAbortedNote(t, f, run.ID) {
+			t.Fatalf("unexpected merge_aborted note on run %d", run.ID)
+		}
+	}
+}
+
+func checkResumeKeepCaptureHeld(t *testing.T) {
+	f, _ := newConflictFixture(t)
+	a := seedConflictBoundary(t, f)
+	seedConflictStop(t, f, a, "after_request")
+	writeConflictTree(t, a.worktree, "base.txt", "resolved\n")
+	a.submit = &agent.Submit{Summary: "Resolved held conflict", TestsRun: []string{}}
+	a.result = a.submit
+	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
+	f.e = New(f.e.deps)
+	prior := mustRestartConflict(t, f, f.task("t1"))
+	if prior.entry != "capture" || prior.round != 2 || prior.conflictTree != nil {
+		t.Fatalf("held conflict submit restart = %+v", prior)
+	}
+	aborts := len(f.calls("AbortMerge"))
+	replace, err := f.e.resumeTree(f.ctx, prior)
+	if replace || err != nil || !f.git.PendingMerge(f.ctx, prior.worktree) || prior.conflictTree == nil || prior.conflictTree.Next.Base != prior.base {
+		t.Fatalf("resumeTree held capture: replace=%v err=%v tree=%+v", replace, err, prior.conflictTree)
+	}
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || len(runsAt(f.runs("t1"), "implement")) != 2 || len(runsAt(f.runs("t1"), "capture")) != 2 {
+		t.Fatalf("held conflict capture = %+v runs=%+v", out, f.runs("t1"))
+	}
+}
+
+func checkResumeKeepCaptureBeforeCommit(t *testing.T) {
+	f, _ := newConflictFixture(t)
+	a := seedConflictBoundary(t, f)
+	seedConflictStop(t, f, a, "before_capture")
+	designOK(t, f.e.interruptOpenRuns(f.ctx, a.task))
+	f.e = New(f.e.deps)
+	prior := mustRestartConflict(t, f, f.task("t1"))
+	if prior.entry != "capture" || prior.round != 2 {
+		t.Fatalf("before_capture restart = %+v", prior)
+	}
+	aborts := len(f.calls("AbortMerge"))
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || len(runsAt(f.runs("t1"), "implement")) != 2 {
+		t.Fatalf("before_capture merge = %+v runs=%+v", out, f.runs("t1"))
+	}
+	for _, run := range runsAt(f.runs("t1"), "capture") {
+		if run.Failure == graph.EmptyCandidate {
+			t.Fatalf("unexpected empty_candidate: %+v", run)
+		}
+	}
+	f2, _ := newConflictFixture(t)
+	a2 := seedConflictBoundary(t, f2)
+	seedConflictStop(t, f2, a2, "before_capture")
+	designOK(t, f2.e.interruptOpenRuns(f2.ctx, a2.task))
+	f2.e = New(f2.e.deps)
+	prior2 := mustRestartConflict(t, f2, f2.task("t1"))
+	replace, err := f2.e.resumeTree(f2.ctx, prior2)
+	if replace || err != nil || prior2.conflictTree == nil {
+		t.Fatalf("resumeTree before_capture conflictTree: replace=%v err=%v tree=%+v", replace, err, prior2.conflictTree)
+	}
+	designOK(t, f2.e.abortConflict(f2.ctx, prior2))
+}
+
+func checkResumeAbortCaptureSync(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	a := seedSubmittedAttempt(t, f)
+	to := f.commit(map[string]string{"t1.txt": "upstream\n"})
+	f.moveMain(to)
+	err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) })
+	if failure(err) != graph.MergeConflict {
+		t.Fatalf("capture sync conflict = %v", err)
+	}
+	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
+	f.e = New(f.deps)
+	prior := mustRestartConflict(t, f, f.task("t1"))
+	if prior.entry != "capture" || prior.base != f.base {
+		t.Fatalf("sync conflict restart = %+v", prior)
+	}
+	replace, treeErr := f.e.resumeTree(f.ctx, prior)
+	if replace || treeErr != nil || f.git.PendingMerge(f.ctx, prior.worktree) || prior.entry != "capture" {
+		t.Fatalf("sync abort resumeTree: replace=%v err=%v pending=%v entry=%s", replace, treeErr, f.git.PendingMerge(f.ctx, prior.worktree), prior.entry)
+	}
+	for _, run := range f.runs("t1") {
+		if hasMergeAbortedNote(t, f, run.ID) {
+			t.Fatalf("capture sync abort wrote merge_aborted on run %d (%s)", run.ID, run.Stage)
+		}
+	}
+}
+
+func checkResumeSyncThenGateOrMerge(t *testing.T) {
+	for _, stage := range []string{"gate", "merge"} {
+		f, _ := newConflictFixture(t)
+		a := seedConflictBoundary(t, f)
+		seedConflictStop(t, f, a, "before_capture")
+		syncedBase := f.commit(map[string]string{"extra.txt": "sync\n"})
+		f.moveMain(syncedBase)
+		designOK(t, f.e.captureForRound(f.ctx, a))
+		designOK(t, f.e.closeStage(f.ctx, a, nil, ""))
+		if a.base != syncedBase {
+			t.Fatalf("%s: capture did not sync base: %s != %s", stage, a.base, syncedBase)
+		}
+		designOK(t, f.e.openStage(f.ctx, a, stage))
+		designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
+		f.e = New(f.deps)
+		prior := mustRestartConflict(t, f, f.task("t1"))
+		if stage == "merge" {
+			if prior.entry != "merge_confirm" {
+				t.Fatalf("merge restart entry = %s", prior.entry)
+			}
+			prior.entry = "capture"
+		} else if prior.entry != "capture" {
+			t.Fatalf("gate restart entry = %s", prior.entry)
+		}
+		replace, err := f.e.resumeTree(f.ctx, prior)
+		if replace || err != nil || prior.base != syncedBase || prior.conflictTree != nil {
+			t.Fatalf("%s: synced restart clobbered base/conflictTree: replace=%v err=%v base=%s want=%s tree=%+v", stage, replace, err, prior.base, syncedBase, prior.conflictTree)
+		}
+	}
+}
+
+func checkResumeKeepNonConflictAndMismatch(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	a := seedSubmittedAttempt(t, f)
+	designOK(t, f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) }))
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return rejectReview(), nil })
+	revErr := f.e.stage(f.ctx, a, "review", func() error { return f.e.reviewRound(f.ctx, a) })
+	designOK(t, f.e.closeStage(f.ctx, a, revErr, ""))
+	f.e.continueFixRound(a, graph.ReviewRejected)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return rejectedFindingSubmit(), nil
+	})
+	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
+	designOK(t, f.e.openStage(f.ctx, a, "capture"))
+	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
+	f.deps.Git = mergeOpGit{Git: f.git, head: a.base}
+	f.e = New(f.deps)
+	prior := mustRestartConflict(t, f, f.task("t1"))
+	replace, err := f.e.resumeTree(f.ctx, prior)
+	if replace || err != nil || prior.conflictTree != nil || prior.base != a.base {
+		t.Fatalf("non-conflict keep filled conflictTree: replace=%v err=%v base=%s tree=%+v", replace, err, prior.base, prior.conflictTree)
+	}
+
+	f2, _ := newConflictFixture(t)
+	a2 := seedConflictBoundary(t, f2)
+	seedConflictStop(t, f2, a2, "before_capture")
+	designOK(t, f2.e.interruptOpenRuns(f2.ctx, a2.task))
+	other := f2.commit(map[string]string{"extra.txt": "other\n"})
+	f2.deps.Git = mergeOpGit{Git: f2.git, head: other}
+	f2.e = New(f2.deps)
+	prior2 := mustRestartConflict(t, f2, f2.task("t1"))
+	prior2.base = other
+	replace, err = f2.e.resumeTree(f2.ctx, prior2)
+	if replace || err != nil || prior2.conflictTree != nil || prior2.base != other {
+		t.Fatalf("mismatched conflict base filled conflictTree: replace=%v err=%v base=%s tree=%+v", replace, err, prior2.base, prior2.conflictTree)
+	}
+}
+
+func checkResumeAbortImplementWrongMerge(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	_, a := seedRestartAttempt(t, f)
+	writeConflictTree(t, a.worktree, "base.txt", "local\n")
+	f.captureTree(a.worktree)
+	other := f.commit(map[string]string{"base.txt": "other\n"})
+	makeSyncConflict(t, f, a.worktree, filepath.Join(a.worktree, "base.txt"), other)
+	implID := a.runID
+	designOK(t, f.e.interruptOpenRuns(f.ctx, a.task))
+	f.e = New(f.deps)
+	prior := mustRestartConflict(t, f, f.task("t1"))
+	if prior.entry != "implement" || prior.submit != nil {
+		t.Fatalf("round 1 wrong merge restart = %+v", prior)
+	}
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("t1.txt", "clean\n"), nil
+	})
+	out := f.e.runAttempt(f.ctx, prior, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || !hasMergeAbortedNote(t, f, implID) {
+		t.Fatalf("round 1 wrong merge abort = %+v noted=%v", out, hasMergeAbortedNote(t, f, implID))
+	}
+
+	f2, _ := newConflictFixture(t)
+	a2 := seedConflictBoundary(t, f2)
+	seedConflictStop(t, f2, a2, "after_request")
+	designOK(t, f2.git.AbortMerge(f2.ctx, a2.worktree))
+	other2 := f2.commit(map[string]string{"base.txt": "wrong upstream\n"})
+	makeSyncConflict(t, f2, a2.worktree, filepath.Join(a2.worktree, "base.txt"), other2)
+	implID2 := a2.runID
+	designOK(t, f2.e.interruptOpenRuns(f2.ctx, a2.task))
+	f2.e = New(f2.e.deps)
+	prior2 := mustRestartConflict(t, f2, f2.task("t1"))
+	f2.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("base.txt", "resolved\n"), nil
+	})
+	out2 := f2.e.runAttempt(f2.ctx, prior2, false)
+	if out2.err != nil || out2.event.Kind != graph.AttemptMerged || !hasMergeAbortedNote(t, f2, implID2) || f2.fileAt(out2.event.Commit, "base.txt") != "resolved\n" {
+		t.Fatalf("round 2 wrong merge abort = %+v noted=%v", out2, hasMergeAbortedNote(t, f2, implID2))
 	}
 }
