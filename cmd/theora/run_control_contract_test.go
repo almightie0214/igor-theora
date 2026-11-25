@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -63,6 +64,53 @@ func caseExecutionCommandScopes(t *testing.T) {
 	after, err := sa.ExecutionControl(context.Background())
 	if err != nil || before != after {
 		t.Fatal(before, after, err)
+	}
+	t.Run("done-goal-landing-check", caseExecutionDoneGoalLandingCheckStop)
+}
+
+func caseExecutionDoneGoalLandingCheckStop(t *testing.T) {
+	testHome(t)
+	a, sa, _, _, _, _, _ := consoleExecutionFixture(t)
+	wake := readyConsoleExecution(t, a)
+	seedDoneCheckGoals(t, sa)
+	assertCLIExecutionEnded(t, a, "stop", "done-plain")
+	assertCLIExecutionEnded(t, a, "start", "done-check")
+	code, out, stderr := invoke(t, a, "stop", "done-check")
+	if code != 0 || stderr != "" || !strings.Contains(out, "명령 세대") {
+		t.Fatalf("CLI stop done-check: exit=%d stdout=%q stderr=%q", code, out, stderr)
+	}
+	awaitSignal(t, wake)
+	if pending, err := sa.PendingChecks(context.Background()); err != nil || len(pending) != 0 {
+		t.Fatalf("pending checks after stop: %+v %v", pending, err)
+	}
+	assertCLIExecutionEnded(t, a, "stop", "done-check")
+}
+
+func seedDoneCheckGoals(t *testing.T, s *store.Store) {
+	t.Helper()
+	ctx := context.Background()
+	for _, id := range []string{"done-check", "done-plain"} {
+		if err := s.AddGoal(ctx, graph.Goal{ID: id}, []graph.Task{{GoalID: id, ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		consoleTransition(t, s, graph.TaskRef{GoalID: id, ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
+		consoleTransition(t, s, graph.TaskRef{GoalID: id, ID: "a"}, graph.Event{Kind: graph.AttemptMerged, Commit: "head"})
+	}
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	mergeRun, err := s.StartRun(ctx, store.Run{GoalID: "done-check", TaskID: "a", Attempt: 1, Round: 1, Stage: "merge", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequestCheck(ctx, mergeRun, "done-check", at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertCLIExecutionEnded(t *testing.T, project string, args ...string) {
+	t.Helper()
+	code, out, stderr := invoke(t, project, args...)
+	if code == 0 || out != "" || !strings.Contains(stderr, store.ErrExecutionTargetEnded.Error()) {
+		t.Fatalf("CLI %q: exit=%d stdout=%q stderr=%q", args, code, out, stderr)
 	}
 }
 

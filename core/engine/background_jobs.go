@@ -28,6 +28,7 @@ type backgroundJob struct {
 	since          time.Time
 	chatID, turnID int64     // populated only by the designer job
 	chatWait       *chatWait // handed to the owner by done
+	checkRequest   int64     // populated only by the landing check job
 	poll           func() error
 	userStop       bool // protected by mu; distinct from parent cancellation
 }

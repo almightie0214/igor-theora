@@ -196,10 +196,10 @@ func caseRebuildHostSafety(t *testing.T) { t.Parallel(); synctest.Test(t, bubble
 func bubblecaseRebuildHostSafety(t *testing.T) {
 
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
-	g := waitingGate{make(chan struct{}), make(chan struct{})}
 	s := &testSwitch{}
-	f.deps.Gate, f.deps.Switch = g, s
+	f.deps.Switch = s
 	f.e = New(f.deps)
+	reviewEntered, reviewFinish := holdReviewer(f, "t1")
 	entered := make(chan context.Context)
 	f.provider.set("t2/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
@@ -212,7 +212,7 @@ func bubblecaseRebuildHostSafety(t *testing.T) {
 	})
 	f.tick()
 	requestCtx := awaitSignal(t, f.waitCtx, entered)
-	awaitSignal(t, f.waitCtx, g.entered)
+	awaitSignal(t, f.waitCtx, reviewEntered)
 	s.pending = true
 	f.e.LockSwitch()
 	safe, err := f.e.CanSwitch(f.ctx)
@@ -220,7 +220,7 @@ func bubblecaseRebuildHostSafety(t *testing.T) {
 	if err != nil || safe || requestCtx.Err() != nil {
 		t.Fatalf("unsafe switch cancelled work: safe=%t error=%v request=%v", safe, err, requestCtx.Err())
 	}
-	close(g.finish)
+	close(reviewFinish)
 	f.until(func() bool {
 		j := f.e.active[taskKey{"g1", "t1"}]
 		if j == nil {

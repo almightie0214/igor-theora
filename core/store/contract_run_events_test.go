@@ -31,6 +31,7 @@ func TestRunEvents(t *testing.T) {
 		{"CheckNotes", checkCheckNotes},
 		{"CheckOrder", checkCheckOrder},
 		{"CheckCandidateReads", checkCheckCandidateReads},
+		{"CheckCancelSelection", checkCheckCancelSelection},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -293,6 +294,77 @@ func checkCheckCandidateReads(t *testing.T) {
 	}
 	if got, err := s.PendingChecks(ctx); err != nil || !reflect.DeepEqual(got, []CheckRequest{request}) {
 		t.Fatalf("schema without optional indexes changed result: %+v %v", got, err)
+	}
+}
+
+func checkCheckCancelSelection(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	reqSeq := seedDoneCheckGoal(t, s)
+	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "plain"}); !errors.Is(err, ErrExecutionTargetEnded) {
+		t.Fatalf("done goal without check: %v", err)
+	}
+	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "start", Target: "g"}); !errors.Is(err, ErrExecutionTargetEnded) {
+		t.Fatalf("start done goal with check: %v", err)
+	}
+	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "g"}); err != nil {
+		t.Fatalf("check stop done goal with check: %v", err)
+	}
+	assertCheckCancelled(t, s, reqSeq, false)
+	checkCancelRollback(t, s, reqSeq)
+	gen, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "g"})
+	if err != nil || gen != 1 {
+		t.Fatalf("select cancel = %d, %v", gen, err)
+	}
+	assertCheckCancelled(t, s, reqSeq, true)
+	if pending, err := s.PendingChecks(ctx); err != nil || len(pending) != 0 {
+		t.Fatalf("cancelled check remained pending: %+v %v", pending, err)
+	}
+	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "g", ExpectedGeneration: gen}); !errors.Is(err, ErrExecutionTargetEnded) {
+		t.Fatalf("repeat cancel = %v, want ErrExecutionTargetEnded", err)
+	}
+}
+
+func seedDoneCheckGoal(t *testing.T, s *Store) int64 {
+	t.Helper()
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	if err := s.AddGoal(ctx, graph.Goal{ID: "plain", Title: "plain", Spec: "no check"}, []graph.Task{{GoalID: "plain", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET status='done',merged_commit='m' WHERE goal_id IN ('g','plain')`); err != nil {
+		t.Fatal(err)
+	}
+	id := actionRun(t, s, ref, "merge", "")
+	if err := s.RequestCheck(ctx, id, "g", at); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := s.PendingChecks(ctx)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("pending = %+v, %v", pending, err)
+	}
+	return pending[0].Seq
+}
+
+func checkCancelRollback(t *testing.T, s *Store, reqSeq int64) {
+	t.Helper()
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_cancel_gen BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'cancel rollback'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SelectExecution(context.Background(), ExecutionRequest{Scope: "goal", Action: "stop", Target: "g"}); err == nil {
+		t.Fatal("trigger did not roll back check cancel")
+	}
+	assertCheckCancelled(t, s, reqSeq, false)
+	if _, err := s.db.Exec(`DROP TRIGGER reject_cancel_gen`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertCheckCancelled(t *testing.T, s *Store, reqSeq int64, want bool) {
+	t.Helper()
+	if cancelled, err := s.CheckCancelled(context.Background(), reqSeq); err != nil || cancelled != want {
+		t.Fatalf("CheckCancelled(%d) = %t, %v; want %t", reqSeq, cancelled, err, want)
 	}
 }
 

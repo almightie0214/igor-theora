@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -76,16 +77,41 @@ func executionSelectionTx(ctx context.Context, tx *sql.Tx, request ExecutionRequ
 	if err != nil {
 		return generation, err
 	}
+	var checkCancels []CheckRequest
 	if request.Scope != "project" && len(refs) == 0 {
-		return generation, ErrExecutionTargetEnded
+		if request.Scope == "goal" && request.Action == "stop" {
+			checkCancels, err = pendingChecksForGoalTx(ctx, tx, request.Target)
+			if err != nil {
+				return generation, err
+			}
+		}
+		if len(checkCancels) == 0 {
+			return generation, ErrExecutionTargetEnded
+		}
 	}
 	if !apply {
 		return generation, nil
+	}
+	if err = writeCheckCancels(ctx, tx, checkCancels); err != nil {
+		return generation, err
 	}
 	if err = writeExecutionSelection(ctx, tx, request, refs, generation+1); err != nil {
 		return generation, err
 	}
 	return generation, nil
+}
+
+func writeCheckCancels(ctx context.Context, tx *sql.Tx, checkCancels []CheckRequest) error {
+	if len(checkCancels) == 0 {
+		return nil
+	}
+	at := timestamp(time.Now())
+	for _, check := range checkCancels {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO landing_check_cancels(request_seq,goal_id,at) VALUES(?,?,?)`, check.Seq, check.GoalID, at); err != nil {
+			return fmt.Errorf("write landing check cancel: %w", err)
+		}
+	}
+	return nil
 }
 
 func (request ExecutionRequest) targets() ([]string, error) {

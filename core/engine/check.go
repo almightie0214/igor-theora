@@ -71,6 +71,33 @@ type checkProcess interface {
 	Stop() error
 }
 
+type checkServeStopped struct {
+	Argv    []string `json:"argv"`
+	Elapsed string   `json:"elapsed"`
+	LogTail string   `json:"log_tail,omitempty"`
+}
+
+func (e *Engine) stopCheck(ctx context.Context) error {
+	if e.check == nil {
+		return nil
+	}
+	e.check.mu.Lock()
+	seq, stopped := e.check.checkRequest, e.check.userStop
+	e.check.mu.Unlock()
+	if seq == 0 || stopped {
+		return nil
+	}
+	cancelled, err := e.deps.Store.CheckCancelled(ctx, seq)
+	if err != nil || !cancelled {
+		return err
+	}
+	e.check.mu.Lock()
+	e.check.userStop = true
+	e.check.mu.Unlock()
+	e.check.cancel()
+	return nil
+}
+
 func (e *Engine) startCheck(ctx context.Context) error {
 	s := e.settings()
 	if e.check != nil || s.Roles.Checker.Provider == "" || !e.canStart() {
@@ -95,7 +122,7 @@ func (e *Engine) startCheck(ctx context.Context) error {
 		return errors.Join(err, e.closeStage(finalCtx, a, err, ""))
 	}
 	spec := e.agentSpecWith(ctx, a, "checker", s)
-	e.startBackground(ctx, &e.check, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
+	e.startBackground(ctx, &e.check, &backgroundJob{runID: a.runID, checkRequest: requests[0].Seq}, func(workCtx context.Context) error {
 		return e.runCheck(workCtx, a, spec, requests[0].GoalID)
 	})
 	return nil
@@ -111,8 +138,9 @@ func (e *Engine) runCheck(ctx context.Context, a *attemptState, spec agent.Spec,
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
 	}
+	var stopped *checkServeStopped
 	if err == nil {
-		a.result, err = e.executeCheck(ctx, a, spec, goal, dir)
+		a.result, stopped, err = e.executeCheck(ctx, a, spec, goal, dir)
 	}
 	cleanCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	err = errors.Join(err, e.removeTaskTree(cleanCtx, a.worktree, ""))
@@ -128,8 +156,9 @@ func (e *Engine) runCheck(ctx context.Context, a *attemptState, spec agent.Spec,
 	if err != nil {
 		a.result = struct {
 			checkResult
-			Error string `json:"error"`
-		}{a.result.(checkResult), cutRunes(err.Error(), 2000)}
+			Stopped *checkServeStopped `json:"stopped,omitempty"`
+			Error   string             `json:"error"`
+		}{a.result.(checkResult), stopped, cutRunes(err.Error(), 2000)}
 	}
 	id := a.runID
 	finalCtx, finalCancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -147,41 +176,36 @@ func appStartFailure(goal string, err error) checkResult {
 	return checkResult{Goal: goal, Items: []agent.CheckItem{{Item: "앱 시작", Result: "fail", Reason: cutRunes(err.Error(), 600), Evidence: []string{}}}}
 }
 
-func (e *Engine) executeCheck(ctx context.Context, a *attemptState, spec agent.Spec, goal, dir string) (result checkResult, err error) {
+func (e *Engine) executeCheck(ctx context.Context, a *attemptState, spec agent.Spec, goal, dir string) (result checkResult, stopped *checkServeStopped, err error) {
 	result = checkResult{Goal: goal, Items: []agent.CheckItem{}}
 	log, err := os.OpenFile(filepath.Join(dir, "serve.log"), os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0600)
 	if err != nil {
-		return result, err
+		return result, nil, err
 	}
 	defer func() { err = errors.Join(err, log.Close()) }()
 	def, appErr := readCheckDefinition(a.worktree)
 	if appErr != nil {
-		return appStartFailure(goal, appErr), nil
+		return appStartFailure(goal, appErr), nil, nil
 	}
 	if def.Serve != nil {
-		process, startErr := e.startCheckServe(ctx, a.worktree, &def, log)
+		process, failed, serveStopped, serveErr := e.prepareCheckServe(ctx, a.worktree, goal, &def, log)
 		if process != nil {
 			defer func() { err = errors.Join(err, process.Stop()) }()
 		}
-		if startErr == nil {
-			startErr = e.waitCheckServe(ctx, process, def)
+		if failed != nil {
+			return *failed, nil, serveErr
 		}
-		if startErr != nil {
-			if process != nil {
-				if stopErr := process.Stop(); stopErr != nil {
-					return result, errors.Join(startErr, stopErr)
-				}
-			}
-			return checkStartLog(goal, startErr, log)
+		if serveErr != nil {
+			return result, serveStopped, serveErr
 		}
 	}
 	spec.Packet, err = e.checkPacket(ctx, goal, def)
 	if err != nil {
-		return result, err
+		return result, nil, err
 	}
 	origin, err := e.checkMCP(&spec, def)
 	if err != nil {
-		return result, err
+		return result, nil, err
 	}
 	spec.Packet = "# Landing check\nID: check\n\n" + spec.Packet
 	spec.RunAllow = def.RunAllow
@@ -193,7 +217,36 @@ func (e *Engine) executeCheck(ctx context.Context, a *attemptState, spec agent.S
 	if err == nil {
 		result.Items = answer.Check.Items
 	}
-	return result, err
+	return result, nil, err
+}
+
+func (e *Engine) prepareCheckServe(ctx context.Context, tree, goal string, def *checkDefinition, log *os.File) (checkProcess, *checkResult, *checkServeStopped, error) {
+	started := e.deps.Clock.Now()
+	process, startErr := e.startCheckServe(ctx, tree, def, log)
+	if startErr == nil {
+		startErr = e.waitCheckServe(ctx, process, *def)
+	}
+	if startErr == nil {
+		return process, nil, nil, nil
+	}
+	var stopErr error
+	if process != nil {
+		stopErr = process.Stop()
+	}
+	if ctx.Err() != nil {
+		tail, tailErr := checkLogTail(log)
+		stopped := &checkServeStopped{
+			Argv:    append([]string(nil), def.Serve.Argv...),
+			Elapsed: e.deps.Clock.Now().Sub(started).String(),
+			LogTail: tail,
+		}
+		return nil, nil, stopped, errors.Join(ctx.Err(), stopErr, tailErr)
+	}
+	if stopErr != nil {
+		return nil, nil, nil, errors.Join(startErr, stopErr)
+	}
+	failed, logErr := checkStartLog(goal, startErr, log)
+	return nil, &failed, nil, logErr
 }
 
 func (e *Engine) checkMCP(spec *agent.Spec, def checkDefinition) (string, error) {
@@ -215,17 +268,28 @@ func (e *Engine) checkMCP(spec *agent.Spec, def checkDefinition) (string, error)
 	return origin, nil
 }
 
-func checkStartLog(goal string, cause error, log *os.File) (checkResult, error) {
+func checkLogTail(log *os.File) (string, error) {
 	info, err := log.Stat()
 	if err != nil {
-		return checkResult{}, err
+		return "", err
+	}
+	if info.Size() == 0 {
+		return "", nil
 	}
 	data := make([]byte, min(info.Size(), 1600))
 	if _, err := log.ReadAt(data, info.Size()-int64(len(data))); err != nil {
-		return checkResult{}, err
+		return "", err
 	}
 	tail := []rune(strings.ToValidUTF8(string(data), ""))
-	return appStartFailure(goal, fmt.Errorf("%s: %s", cutRunes(cause.Error(), 100), string(tail[max(0, len(tail)-490):]))), nil
+	return string(tail[max(0, len(tail)-490):]), nil
+}
+
+func checkStartLog(goal string, cause error, log *os.File) (checkResult, error) {
+	tail, err := checkLogTail(log)
+	if err != nil {
+		return checkResult{}, err
+	}
+	return appStartFailure(goal, fmt.Errorf("%s: %s", cutRunes(cause.Error(), 100), tail)), nil
 }
 
 func (e *Engine) startCheckServe(ctx context.Context, tree string, def *checkDefinition, out io.Writer) (checkProcess, error) {

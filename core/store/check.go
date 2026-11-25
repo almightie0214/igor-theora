@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -92,7 +93,8 @@ const pendingChecksSQL = `WITH requests AS MATERIALIZED (
  json_extract(e.payload,'$.request') IS NOT NULL AND json_extract(e.payload,'$.landing_check') IS NOT NULL ELSE 0 END
  GROUP BY request,goal
  ) SELECT q.seq,q.run_id,q.goal FROM requests q LEFT JOIN checks c ON c.request=q.seq AND c.goal=q.goal
- WHERE COALESCE(c.succeeded,0)=0 AND COALESCE(c.failed,0)<2 ORDER BY q.seq`
+ WHERE COALESCE(c.succeeded,0)=0 AND COALESCE(c.failed,0)<2
+ AND NOT EXISTS(SELECT 1 FROM landing_check_cancels x WHERE x.request_seq=q.seq) ORDER BY q.seq`
 
 func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
 	rows, err := s.db.QueryContext(ctx, pendingChecksSQL)
@@ -107,6 +109,33 @@ func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
 			return nil, fmt.Errorf("read pending landing check: %w", err)
 		}
 		requests = append(requests, request)
+	}
+	return requests, rows.Err()
+}
+
+func (s *Store) CheckCancelled(ctx context.Context, requestSeq int64) (bool, error) {
+	var cancelled bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM landing_check_cancels WHERE request_seq=?)`, requestSeq).Scan(&cancelled); err != nil {
+		return false, fmt.Errorf("query landing check cancel: %w", err)
+	}
+	return cancelled, nil
+}
+
+func pendingChecksForGoalTx(ctx context.Context, tx *sql.Tx, goal string) ([]CheckRequest, error) {
+	rows, err := tx.QueryContext(ctx, pendingChecksSQL)
+	if err != nil {
+		return nil, fmt.Errorf("query pending landing checks: %w", err)
+	}
+	defer rows.Close()
+	var requests []CheckRequest
+	for rows.Next() {
+		var request CheckRequest
+		if err := rows.Scan(&request.Seq, &request.RunID, &request.GoalID); err != nil {
+			return nil, fmt.Errorf("read pending landing check: %w", err)
+		}
+		if request.GoalID == goal {
+			requests = append(requests, request)
+		}
 	}
 	return requests, rows.Err()
 }

@@ -168,6 +168,10 @@ CREATE TABLE IF NOT EXISTS run_control (
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 INSERT OR IGNORE INTO run_control(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS landing_check_cancels (
+  request_seq INTEGER PRIMARY KEY REFERENCES events(seq),
+  goal_id TEXT NOT NULL REFERENCES goals(id),
+  at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   model TEXT NOT NULL DEFAULT '',

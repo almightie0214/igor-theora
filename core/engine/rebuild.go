@@ -114,7 +114,7 @@ func (e *Engine) switchWaits(ctx context.Context) ([]workState, error) {
 		waits = append(waits, workState{Stage: "build"})
 	}
 	for _, work := range e.background() {
-		if work.Stage != "curate" {
+		if work.Stage != "curate" && work.Stage != "check" {
 			waits = append(waits, work)
 		}
 	}
@@ -144,6 +144,9 @@ func (e *Engine) switchWaits(ctx context.Context) ([]workState, error) {
 func (e *Engine) CancelSwitch() {
 	e.stopping = true
 	e.closeChats()
+	if e.check != nil {
+		e.check.cancel()
+	}
 	for _, j := range e.active {
 		j.mu.Lock()
 		j.switching = true
@@ -218,7 +221,7 @@ func (e *Engine) waitingRuns() []int64 {
 	return ids
 }
 
-// Only a held implement, a durable wait, or an open implement run can be replaced without losing recorded stage work.
+// A held stage, durable wait, or interruptible implement/checks/gate run can be replaced without losing recorded stage work.
 func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -226,7 +229,10 @@ func (e *Engine) canSwitchAttempt(ctx context.Context, j *job) (bool, error) {
 		return true, nil
 	}
 	run := j.last
-	return run.open && run.stage == "implement", nil
+	if !run.open {
+		return false, nil
+	}
+	return run.stage == "implement" || run.stage == "gate" || (run.stage == "review" && j.state != nil && j.state.checking), nil
 }
 
 // Workers read pending without taking the scheduler mutex.

@@ -22,11 +22,10 @@ func bubblecaseRebuildWaitStartsAttempt(t *testing.T) {
 
 	f := newFixture(t, twoReviewTasks(), nil)
 	selectExecution(t, f, "task", "stop", "g1/t2")
-	g := waitingGate{make(chan struct{}), make(chan struct{})}
-	f.deps.Gate = g
 	enableBuild(f)
+	reviewEntered, reviewFinish := holdReviewer(f, "t1")
 	f.tick()
-	awaitSignal(t, f.waitCtx, g.entered)
+	awaitSignal(t, f.waitCtx, reviewEntered)
 	commitBuildFile(f, "core/change.go", "new binary\n")
 	f.tick()
 	awaitBuild(f, f.e.building)
@@ -41,7 +40,7 @@ func bubblecaseRebuildWaitStartsAttempt(t *testing.T) {
 	if len(prepare) != 1 || prepare[0].Status != "succeeded" || len(implement) != 1 || implement[0].Status != "running" || prepare[0].ID >= implement[0].ID || len(runsAt(f.runs("t2"), "capture")) != 0 {
 		t.Fatal("empty slot did not prepare, implement and hold before capture", f.runs("t2"))
 	}
-	close(g.finish)
+	close(reviewFinish)
 	awaitHeld(f, "t1", "merge")
 	switchBuild(t, f)
 	if run := runsAt(f.runs("t2"), "implement")[0]; run.Status != "interrupted" {
@@ -200,11 +199,10 @@ func caseRebuildWaitDesigner(t *testing.T) { synctest.Test(t, bubblecaseRebuildW
 
 func bubblecaseRebuildWaitDesigner(t *testing.T) {
 	f := newDesignFixture(t, oneTask())
-	g := waitingGate{make(chan struct{}), make(chan struct{})}
-	f.deps.Gate = g
 	enableBuild(f)
+	reviewEntered, reviewFinish := holdReviewer(f, "t1")
 	f.tick()
-	awaitSignal(t, f.waitCtx, g.entered)
+	awaitSignal(t, f.waitCtx, reviewEntered)
 	commitBuildFile(f, "core/change.go", "new binary\n")
 	f.tick()
 	awaitBuild(f, f.e.building)
@@ -226,7 +224,7 @@ func bubblecaseRebuildWaitDesigner(t *testing.T) {
 	f.tick()
 	prior := awaitSignal(t, f.waitCtx, requests)
 	interrupted := readDesignTurn(t, f, second).RunID
-	close(g.finish)
+	close(reviewFinish)
 	awaitHeld(f, "t1", "merge")
 	head := f.e.switching.head
 	switchBuild(t, f)
@@ -261,9 +259,8 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	g := waitingGate{make(chan struct{}), make(chan struct{})}
-	f.deps.Gate = g
 	enableBuild(f)
+	reviewEntered, reviewFinish := holdReviewer(f, "t1")
 	build := f.e.deps.BuildCommand
 	entered := make(chan string, 2)
 	finish := []chan struct{}{make(chan struct{}), make(chan struct{})}
@@ -290,7 +287,7 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 		return build(ctx, path, argv, opts)
 	}
 	f.tick()
-	awaitSignal(t, f.waitCtx, g.entered)
+	awaitSignal(t, f.waitCtx, reviewEntered)
 	awaitSignal(t, f.waitCtx, secondStarted)
 	commitBuildFile(f, "core/change.go", "H1\n")
 	h1 := f.remoteHead()
@@ -314,7 +311,7 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 	if body, err := os.ReadFile(f.deps.BinaryPath + ".new"); err != nil || string(body) != h1 {
 		t.Fatalf("H2 build changed the H1 candidate: %q %v", body, err)
 	}
-	close(g.finish)
+	close(reviewFinish)
 	awaitHeld(f, "t1", "merge")
 	f.tick()
 	f.e.LockSwitch()

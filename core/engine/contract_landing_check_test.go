@@ -679,3 +679,118 @@ func bubbleCaseCheckReset(t *testing.T) {
 		t.Fatalf("reset retained tree: %v", err)
 	}
 }
+
+func caseCheckStop(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"serve-wait", "checker", "pending"} {
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
+			checkLandingStopCase(t, mode)
+		}))
+	}
+}
+
+func checkLandingStopCase(t *testing.T, mode string) {
+	f := newCheckFixture(t, `{"run_allow":[]}`)
+	if mode == "pending" {
+		stopDoneGoal(t, f, "g1")
+		f.tick()
+		if f.e.check != nil || len(checkRuns(t, f)) != 0 {
+			t.Fatalf("stopped pending check started: %+v", checkRuns(t, f))
+		}
+		checkLandingPending(t, f, 0)
+		return
+	}
+	entered := make(chan struct{})
+	p := &checkServer{done: make(chan struct{})}
+	t.Cleanup(func() { _ = p.Stop() })
+	if mode == "serve-wait" {
+		srv := f.network.server(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			closeOnce(entered)
+			<-r.Context().Done()
+		}))
+		f.base = f.commit(map[string]string{"theora.check.json": `{"run_allow":[],"serve":{"argv":["fixture","--port","{port}"],"url":"` + srv.URL + `"}}`})
+		f.moveMain(f.base)
+		f.e.deps.startCheckProcess = func(_ context.Context, _ string, _ []string, _ map[string]string, out io.Writer) (checkProcess, error) {
+			_, err := io.WriteString(out, strings.Repeat("earlier ", 300)+"\nwaiting for port")
+			return p, err
+		}
+	} else {
+		f.provider.set("check/checker", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			closeOnce(entered)
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		})
+	}
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	if mode == "serve-wait" {
+		f.clock.advance(7 * time.Second)
+	}
+	stopDoneGoal(t, f, "g1")
+	f.tick()
+	run := finishCheck(t, f)
+	assertStoppedCheckRun(t, f, run, mode, p)
+}
+
+func stopDoneGoal(t *testing.T, f *fixture, goal string) {
+	t.Helper()
+	control, err := f.db.ExecutionControl(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "stop", Target: goal, ExpectedGeneration: control.Generation}); err != nil {
+		t.Fatalf("stop done goal with landing check: %v", err)
+	}
+}
+
+func assertStoppedCheckRun(t *testing.T, f *fixture, run store.Run, mode string, p *checkServer) {
+	t.Helper()
+	if run.Status != "interrupted" || run.Failure != graph.Interrupted {
+		t.Fatalf("stopped check run = %+v, want interrupted", run)
+	}
+	assertStoppedCheckDetails(t, run, mode, p)
+	if _, err := os.Stat(filepath.Join(f.e.checkEvidence("g1", run.ID), "report.md")); !os.IsNotExist(err) {
+		t.Fatalf("stopped check wrote report: %v", err)
+	}
+	checkLandingPending(t, f, 0)
+	f.tick()
+	if f.e.check != nil || len(checkRuns(t, f)) != 1 {
+		t.Fatalf("cancelled landing check restarted: %+v", checkRuns(t, f))
+	}
+	control, err := f.db.ExecutionControl(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "stop", Target: "g1", ExpectedGeneration: control.Generation}); !errors.Is(err, store.ErrExecutionTargetEnded) {
+		t.Fatalf("second stop after cancel = %v, want ErrExecutionTargetEnded", err)
+	}
+}
+
+func assertStoppedCheckDetails(t *testing.T, run store.Run, mode string, p *checkServer) {
+	t.Helper()
+	var result struct {
+		checkResult
+		Stopped *checkServeStopped `json:"stopped"`
+	}
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatalf("decode stopped check result %q: %v", run.Result, err)
+	}
+	if mode != "serve-wait" {
+		if result.Stopped != nil {
+			t.Fatalf("checker stop recorded serve details: %+v", result.Stopped)
+		}
+		return
+	}
+	select {
+	case <-p.done:
+	default:
+		t.Fatal("stopped serve process was not stopped")
+	}
+	s := result.Stopped
+	if s == nil || len(s.Argv) != 3 || s.Argv[0] != "fixture" || s.Elapsed != "7s" {
+		t.Fatalf("serve stop details = %+v", s)
+	}
+	if !strings.Contains(s.LogTail, "waiting for port") || len([]rune(s.LogTail)) > 490 {
+		t.Fatalf("serve stop log tail = %q", s.LogTail)
+	}
+}

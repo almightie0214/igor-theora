@@ -93,8 +93,18 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 		checks.failureItems = gate.FailureItems(report)
 		if ctx.Err() != nil {
 			err = ctx.Err()
+		} else if errors.Is(err, context.Canceled) {
+			err = context.Canceled
 		} else if err != nil || !report.Passed {
 			err = &agent.RunError{Failure: string(graph.GateFailed), Cause: err}
+		}
+	}()
+	if err = e.setChecking(a, true); err != nil {
+		return checks, err
+	}
+	defer func() {
+		if switchErr := e.setChecking(a, false); switchErr != nil && err == nil {
+			err = switchErr
 		}
 	}()
 	checks.ChecksKey, err = candidateChecksKey(a)
@@ -150,6 +160,27 @@ func (e *Engine) checkOptions(ctx context.Context, a *attemptState) (gate.Option
 		opts.Env[name] = dir
 	}
 	return opts, func() { e.removeRunTemp(dir) }, nil
+}
+
+func (e *Engine) setChecking(a *attemptState, active bool) error {
+	if a.job == nil {
+		return nil
+	}
+	e.stageMu.Lock()
+	a.job.mu.Lock()
+	switching := a.job.switching
+	if !switching || !active {
+		a.checking = active && !switching
+	}
+	a.job.mu.Unlock()
+	e.stageMu.Unlock()
+	if switching {
+		return context.Canceled
+	}
+	if active {
+		e.Wake()
+	}
+	return nil
 }
 
 func checksStageResult(data []byte, a *attemptState) ([]byte, error) {

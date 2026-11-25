@@ -214,6 +214,7 @@ func TestLandingCheck(t *testing.T) {
 		{"Reset", caseCheckReset},
 		{"LookAccess", caseCheckLookAccess},
 		{"ServeTimeout", caseCheckServeTimeout},
+		{"Stop", caseCheckStop},
 	})
 }
 

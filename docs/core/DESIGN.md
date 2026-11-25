@@ -82,7 +82,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - `max_parallel_tasks`는 모든 프로젝트 합산 한도다. 카드 touches와 Task의 경로 점유가 겹치는 Task는 동시에 돌지 않는다(`shared_paths` 제외, 비교 Task 격리). 빈 touches는 점유가 있어도 전역 잠금이다. 점유는 Task done·닫힘까지 유지하며 카드 선언이나 변경 허가를 대신하지 않는다. 시작 전이와 겹침 검사는 같은 쓰기 트랜잭션에서 처리한다. 같은 Task는 동시에 하나, merge만 전역 직렬이다.
 - 우선순위는 경로 배제를 통과한 후보 사이의 순서다: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq. job 없는 running Task도 경로를 점유하지만 실제 job이 없으면 슬롯을 소비하지 않는다.
-- 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다.
+- 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다. 완료된 Goal에 대기·진행 중 착륙 확인이 있으면 `theora stop <goal>`이 그 요청을 취소하고 진행 중 run을 `interrupted`로 닫는다(취소는 최종이며 다시 돌리지 않는다).
 - 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
 - 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 `checkStoppedPublication`의 merge 잠금·fetch는 예외다.
 
@@ -96,7 +96,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | 도메인 | 표 (목표) |
 | --- | --- |
 | 카드 | `goals`, `tasks`, `task_edges`. 위키 요청·실패 횟수와 issue 사본 상태는 `goals` 열, 병합 리뷰 댓글 전송 상태는 `tasks` 열 |
-| 실행 | `runs`, `events`(로그 전용), `run_control`, `task_claims`(Task 경로 점유) |
+| 실행 | `runs`, `events`(로그 전용), `run_control`, `task_claims`(Task 경로 점유), `landing_check_cancels` |
 | Task 입력·결정 | `task_inputs`(tell·답·redirect의 유일한 정본), 질문, advisor 요청, 결정, 답 대기 |
 | 사용량 | `usage` |
 | 계정·한도(홈) | `quotas`, `quota_observations` |
@@ -249,7 +249,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 부모(`theora run`, 홈 `parent.lock`)는 자식 `run --child`를 띄우고 기다린다. 자식은 홈 `engine.lock`을 쥐고 모든 프로젝트를 맡는다. 잠금은 OS 파일 잠금이다.
 - 자식 종료: 0 종료 · 2 설정 오류 종료 · 3 `<bin>.new`를 설치하고 재시작 · 그 밖은 잠시 뒤 재시작. 새 바이너리가 시작에 실패하면 사람이 백업 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀·수정 Goal 자동 등록은 없다.
-- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·web·go.mod·go.sum·contracts.go·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 `web/` `npm ci`·`npm run build` 뒤 Go 바이너리를 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점에 있을 때 교체한다.
+- 재빌드는 소스 프로젝트에서 Goal이 done이 되고 실행 코드(core·cmd/theora·web·go.mod·go.sum·contracts.go·roles)가 바뀌었을 때만 한다. `.theora/worktrees/build`에서 `web/` `npm ci`·`npm run build` 뒤 Go 바이너리를 빌드해 `.new`로 게시하고, 열린 attempt가 안전 지점(implement·답 대기·보류 병합·후보 검사·후보 및 병합 tree gate)에 있을 때 진행 중 착륙 확인을 함께 중단하고 교체한다.
 - 프로젝트 참가 실패는 그 프로젝트만 unavailable로 두고 나머지는 계속 돈다. 종료는 취소 → worker 합류 → 마지막 기록 → Store 닫기 순서다.
 - wake: 버퍼 1 채널(관리·채팅)과 답 대기 방송. job 완료·Store commit·시각 예약(backoff 등)이 깨운다. 주기 tick·안전망 polling은 없다.
 - 관찰 파일 `parent.state`·`run.state`는 단일 writer가 내용이 바뀔 때만 쓴다.

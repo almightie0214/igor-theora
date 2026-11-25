@@ -118,7 +118,7 @@ func bubbleCheckMCPRun(t *testing.T, mode string) {
 	}
 	f.provider.set("check/checker", checkMCPProvider(t, mode, pixels.Bytes()))
 	dir := t.TempDir()
-	result, err := f.e.executeCheck(f.ctx, a, spec, "g1", dir)
+	result, _, err := f.e.executeCheck(f.ctx, a, spec, "g1", dir)
 	designOK(t, err)
 	if mode == "no serve" {
 		if p.starts != 0 {

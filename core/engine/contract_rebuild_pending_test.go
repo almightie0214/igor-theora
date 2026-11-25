@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -118,11 +119,24 @@ func bubblecaseRebuildPendingWait(t *testing.T) {
 	}
 }
 
+func holdReviewer(f *fixture, task string) (chan struct{}, chan struct{}) {
+	entered, finish := make(chan struct{}), make(chan struct{})
+	f.provider.set(task+"/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		closeOnce(entered)
+		select {
+		case <-finish:
+			return passReview(), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	return entered, finish
+}
+
 func newWaitingBuild(t *testing.T, finishImplement <-chan struct{}, paths ...string) (*fixture, chan struct{}) {
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
-	g := waitingGate{make(chan struct{}), make(chan struct{})}
-	f.deps.Gate = g
 	enableBuild(f)
+	reviewEntered, reviewFinish := holdReviewer(f, "t1")
 	entered := make(chan struct{})
 	path := "t2.txt"
 	if len(paths) > 0 {
@@ -139,7 +153,7 @@ func newWaitingBuild(t *testing.T, finishImplement <-chan struct{}, paths ...str
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	awaitSignal(t, f.waitCtx, g.entered)
+	awaitSignal(t, f.waitCtx, reviewEntered)
 	commitBuildFile(f, "core/change.go", "change\n")
 	f.tick()
 	awaitBuild(f, f.e.building)
@@ -147,7 +161,7 @@ func newWaitingBuild(t *testing.T, finishImplement <-chan struct{}, paths ...str
 	if f.e.switching == nil || !strings.Contains(f.log.String(), "rebuild ready; waiting") {
 		t.Fatal("did not enter wait", f.log.String())
 	}
-	return f, g.finish
+	return f, reviewFinish
 }
 
 func switchBuild(t *testing.T, f *fixture) *ErrRestartInto {
@@ -188,103 +202,165 @@ func enableBuild(f *fixture) {
 
 func rebuildStageInputs() []contractInput {
 	return []contractInput{
-		{"RebuildWaitKeepsStages", caseRebuildWaitKeepsStages},
+		{"RebuildSwitchPoints", caseRebuildSwitchPoints},
 		{"RebuildWaitWithWorkers", caseRebuildWaitWithWorkers},
 		{"RebuildHoldsFinishedImplement", caseRebuildHoldsFinishedImplement},
 		{"RebuildMergeAfterLock", caseRebuildMergeAfterLock},
 	}
 }
 
-type stageHoldGate struct {
-	mu                                 sync.Mutex
-	candidateEntered, candidateRelease chan struct{}
-	mergedEntered, mergedRelease       chan struct{}
-	candidateStarted, mergedStarted    bool
+type switchGate struct {
+	mu      sync.Mutex
+	target  string
+	entered chan struct{}
+	started bool
 }
 
-func (g *stageHoldGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
+func (g *switchGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	g.mu.Lock()
-	var entered, release chan struct{}
-	switch filepath.Base(path) {
-	case "g1--t1--a1":
-		if !g.candidateStarted {
-			g.candidateStarted = true
-			entered, release = g.candidateEntered, g.candidateRelease
-		}
-	case "integration":
-		if !g.mergedStarted {
-			g.mergedStarted = true
-			entered, release = g.mergedEntered, g.mergedRelease
-		}
+	hold := !g.started && filepath.Base(path) == g.target
+	if hold {
+		g.started = true
 	}
 	g.mu.Unlock()
-	if entered != nil {
-		close(entered)
-		select {
-		case <-release:
-		case <-ctx.Done():
-		}
+	if hold {
+		closeOnce(g.entered)
+		<-ctx.Done()
+		return gate.Report{}, ctx.Err()
 	}
 	return scriptGate{}.Run(ctx, path, commands, opts)
 }
 
-func caseRebuildWaitKeepsStages(t *testing.T) {
+func caseRebuildSwitchPoints(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, bubblecaseRebuildWaitKeepsStages)
+	for _, stage := range []string{"checks", "gate", "merged-gate", "landing-check"} {
+		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
+			if stage == "landing-check" {
+				checkRebuildSwitchLandingCheck(t)
+				return
+			}
+			checkRebuildSwitchAttemptStage(t, stage)
+		}))
+	}
 }
 
-func bubblecaseRebuildWaitKeepsStages(t *testing.T) {
-
-	tasks := []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}, {ID: "t3", Touches: []string{"t3.txt"}}}
+func checkRebuildSwitchAttemptStage(t *testing.T, stage string) {
+	tasks := oneTask()
+	target := "g1--t1--a1"
+	if stage == "checks" {
+		tasks[0].Checks = [][]string{{"fixture", "pass"}}
+	}
+	if stage == "merged-gate" {
+		target = "integration"
+	}
 	f := newFixture(t, tasks, nil)
-	g := &stageHoldGate{candidateEntered: make(chan struct{}), candidateRelease: make(chan struct{}), mergedEntered: make(chan struct{}), mergedRelease: make(chan struct{})}
-	f.deps.Gate, f.deps.Limits.MaxParallelTasks = g, 3
+	g := &switchGate{target: target, entered: make(chan struct{})}
+	f.deps.Gate = g
 	enableBuild(f)
-	implement := make(chan struct{})
-	f.provider.set("t3/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		close(implement)
-		<-ctx.Done()
-		return codex.Response{}, ctx.Err()
-	})
-	f.provider.set("t2/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		commitBuildFile(f, "other.txt", "new main\n")
-		return passReview(), nil
-	})
+	if stage == "merged-gate" {
+		f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+			if n == 0 {
+				commitBuildFile(f, "other.txt", "new main\n")
+			}
+			return passReview(), nil
+		})
+	}
 	f.tick()
-	awaitSignal(t, f.waitCtx, g.candidateEntered)
-	awaitSignal(t, f.waitCtx, g.mergedEntered)
-	awaitSignal(t, f.waitCtx, implement)
+	awaitSignal(t, f.waitCtx, g.entered)
 	commitBuildFile(f, "core/change.go", "new binary\n")
 	f.tick()
 	awaitBuild(f, f.e.building)
-	f.tick()
-	f.clock.advance(4 * time.Minute)
-	f.tick()
-	assertRunningStages(t, f)
-	close(g.candidateRelease)
-	awaitHeld(f, "t1", "merge")
-	f.tick()
-	assertRunningStages(t, f)
-	close(g.mergedRelease)
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t2"}])
-	if run := runsAt(f.runs("t2"), "merge")[0]; run.Status != "succeeded" {
-		t.Fatal("active merge was interrupted", run)
-	}
 	switchBuild(t, f)
-	merge := runsAt(f.runs("t1"), "merge")[0]
-	if merge.Status != "interrupted" || !strings.Contains(merge.Result, `"held":true`) {
-		t.Fatal("waiting merge was not recorded", merge)
+	assertSwitchInterruptedStage(t, f, stage)
+	head := f.e.switching.head
+	f.deps.Revision, f.deps.Gate = func() string { return head }, scriptGate{}
+	f.e = New(f.deps)
+	f.done()
+	assertSwitchResumedFromCapture(t, f, stage)
+}
+
+func assertSwitchInterruptedStage(t *testing.T, f *fixture, stage string) {
+	t.Helper()
+	if f.task("t1").Status != graph.Running {
+		t.Fatalf("%s switch did not keep task running: %+v", stage, f.task("t1"))
+	}
+	switch stage {
+	case "checks":
+		assertInterruptedLastRun(t, f, "review", 1)
+		if f.provider.count("t1/reviewer") != 0 {
+			t.Fatalf("checks switch ran reviewer: %d", f.provider.count("t1/reviewer"))
+		}
+	case "gate":
+		assertInterruptedLastRun(t, f, "gate", 1)
+	case "merged-gate":
+		assertInterruptedLastRun(t, f, "merge", 1)
+		assertInterruptedLastRun(t, f, "gate", 2)
 	}
 }
 
-func assertRunningStages(t *testing.T, f *fixture) {
-	if run := runsAt(f.runs("t1"), "gate")[0]; run.Status != "running" && run.Status != "succeeded" {
-		t.Fatal("candidate gate was interrupted", run)
+func assertInterruptedLastRun(t *testing.T, f *fixture, stage string, wantCount int) {
+	t.Helper()
+	runs := runsAt(f.runs("t1"), stage)
+	if len(runs) != wantCount || runs[wantCount-1].Status != "interrupted" || runs[wantCount-1].Failure != graph.Interrupted {
+		t.Fatalf("%s runs = %+v, want %d ending interrupted", stage, runs, wantCount)
 	}
-	merges, gates := runsAt(f.runs("t2"), "merge"), runsAt(f.runs("t2"), "gate")
-	if len(merges) != 1 || merges[0].Status != "running" || len(gates) != 2 || gates[1].Status != "running" {
-		t.Fatal("active merge or its gate was interrupted", merges, gates)
+}
+
+func assertSwitchResumedFromCapture(t *testing.T, f *fixture, stage string) {
+	t.Helper()
+	runs := f.runs("t1")
+	if f.task("t1").Status != graph.Done || len(runsAt(runs, "prepare")) != 1 || len(runsAt(runs, "implement")) != 1 || len(runsAt(runs, "capture")) != 2 {
+		t.Fatalf("%s restart did not resume from capture: %+v", stage, runs)
 	}
+	if stage == "checks" && len(runsAt(runs, "review")) != 2 {
+		t.Fatalf("checks restart review count: %+v", runsAt(runs, "review"))
+	}
+	if stage == "gate" && len(runsAt(runs, "gate")) != 2 {
+		t.Fatalf("gate restart gate count: %+v", runsAt(runs, "gate"))
+	}
+	if stage == "merged-gate" && len(runsAt(runs, "merge")) != 2 {
+		t.Fatalf("merged-gate restart merge count: %+v", runsAt(runs, "merge"))
+	}
+}
+
+func checkRebuildSwitchLandingCheck(t *testing.T) {
+	f := newCheckFixture(t, `{"run_allow":[]}`)
+	enableBuild(f)
+	entered := make(chan struct{})
+	f.provider.set("check/checker", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			closeOnce(entered)
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		}
+		return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "확인", Result: "pass", Reason: "ok", Evidence: []string{}}}})), nil
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	commitBuildFile(f, "core/change.go", "new binary\n")
+	f.tick()
+	awaitBuild(f, f.e.building)
+	f.e.LockSwitch()
+	safe, err := f.e.CanSwitch(f.ctx)
+	f.e.UnlockSwitch()
+	if err != nil || !safe {
+		t.Fatalf("landing check blocked switch: safe=%t err=%v", safe, err)
+	}
+	switchBuild(t, f)
+	runs := checkRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "interrupted" || runs[0].Failure != graph.Interrupted {
+		t.Fatalf("switch did not interrupt landing check: %+v", runs)
+	}
+	checkLandingPending(t, f, 1)
+	head := f.e.switching.head
+	f.deps.Revision = func() string { return head }
+	f.e = New(f.deps)
+	f.tick()
+	run := finishCheck(t, f)
+	if run.Status != "succeeded" {
+		t.Fatalf("landing check did not run again after switch: %+v", run)
+	}
+	checkLandingPending(t, f, 0)
 }
 
 func caseRebuildWaitWithWorkers(t *testing.T) {
@@ -316,14 +392,14 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 		}
 		reading.done <- nil
 	}()
-	f.e.building, f.e.check = building, reading
+	f.e.building, f.e.retro = building, reading
 	f.clock.advance(4 * time.Minute)
 	f.tick()
 	state := readState(t, f)
-	if want := []workState{{Stage: "build"}, {Stage: "check"}}; !reflect.DeepEqual(state.SwitchWaits, want) {
+	if want := []workState{{Stage: "build"}, {Stage: "retro"}}; !reflect.DeepEqual(state.SwitchWaits, want) {
 		t.Fatalf("worker waits = %+v, want %+v", state.SwitchWaits, want)
 	}
-	if want := []workState{{Stage: "check"}}; !reflect.DeepEqual(state.Background, want) {
+	if want := []workState{{Stage: "retro"}}; !reflect.DeepEqual(state.Background, want) {
 		t.Fatalf("background = %+v, want %+v", state.Background, want)
 	}
 	f.e.LockSwitch()
@@ -341,7 +417,7 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 		t.Fatalf("reader must still block after build completes: %t %v", safe, err)
 	}
 	f.tick()
-	if got, want := readState(t, f).SwitchWaits, []workState{{Stage: "check"}}; !reflect.DeepEqual(got, want) {
+	if got, want := readState(t, f).SwitchWaits, []workState{{Stage: "retro"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("completed build left waits = %+v, want %+v", got, want)
 	}
 	close(finishRead)

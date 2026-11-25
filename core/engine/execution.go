@@ -11,6 +11,9 @@ import (
 
 // Comparison selection is only comparison rows, and a comparison stop pauses running arms like any Task.
 func (e *Engine) readExecution(ctx context.Context) error {
+	if err := e.stopCheck(ctx); err != nil {
+		return err
+	}
 	_, err := e.deps.Store.ExecutionControl(ctx)
 	if err != nil {
 		return err

@@ -59,6 +59,7 @@ type attemptState struct {
 	lessons                                   string
 	lanes                                     []*laneState
 	job                                       *job
+	checking                                  bool // guarded by job.mu and Engine.stageMu
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
 }
@@ -243,6 +244,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		if a.job.switching || a.job.userStop || a.job.restartStop {
 			return context.Canceled
 		}
+		a.checking = false
 		a.job.runSettings = settings
 	}
 	a.stage, a.result, a.roundEnd = stage, nil, nil
@@ -255,8 +257,8 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 	a.runID = id
 	if a.job != nil {
 		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round}
-		// The switch decision depends on the newly opened implement run.
-		if stage == "implement" {
+		// The switch decision depends on the newly opened implement or gate run.
+		if stage == "implement" || stage == "gate" {
 			e.Wake()
 		}
 	}
@@ -282,7 +284,21 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return e.closeStage(writeCtx, a, nil, "")
+	if err := e.closeStage(writeCtx, a, nil, ""); err != nil {
+		return err
+	}
+	if a.job != nil && a.merged == "" && e.attemptSwitching(a.job) {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (e *Engine) attemptSwitching(j *job) bool {
+	e.stageMu.Lock()
+	defer e.stageMu.Unlock()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.switching
 }
 
 func (e *Engine) holdFinishedImplement(a *attemptState) bool {
@@ -309,6 +325,7 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
+		a.checking = false
 		if a.job.switching && cause == nil && a.merged == "" {
 			cause = context.Canceled
 		}
