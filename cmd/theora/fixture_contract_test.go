@@ -33,6 +33,10 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+func repoRoot() string {
+	return filepath.Join("..", "..")
+}
+
 // Home settings are shared by every project, so tests using process environment run serially.
 func testHome(t *testing.T) {
 	owner := os.Getenv("THEORA_TEST_HOME_OWNER")

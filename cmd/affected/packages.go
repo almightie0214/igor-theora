@@ -12,18 +12,26 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 )
 
 type listedPackage struct {
-	Dir        string
-	ImportPath string
-	Imports    []string
-	Module     *struct{ Main bool }
+	Dir                string
+	ImportPath         string
+	Imports            []string
+	EmbedPatterns      []string
+	TestEmbedPatterns  []string
+	XTestEmbedPatterns []string
+	Module             *struct{ Main bool }
 }
 
-func loadPackages(root string, list func(string) ([]byte, error)) (map[string][]map[string]bool, map[string][]string, error) {
+type packageInfo struct {
+	reads         []string
+	embedPatterns []string
+}
+
+func loadPackages(root string, list func(string) ([]byte, error)) (map[string]*packageInfo, map[string][]string, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, nil, err
@@ -35,7 +43,7 @@ func loadPackages(root string, list func(string) ([]byte, error)) (map[string][]
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	var records []listedPackage
 	byImport := make(map[string]string)
-	packages := make(map[string][]map[string]bool)
+	packages := make(map[string]*packageInfo)
 	for {
 		var pkg listedPackage
 		if err := decoder.Decode(&pkg); err == io.EOF {
@@ -49,14 +57,16 @@ func loadPackages(root string, list func(string) ([]byte, error)) (map[string][]
 		}
 		byImport[pkg.ImportPath] = dir
 		records = append(records, pkg)
-		if _, exists := packages[dir]; exists {
-			continue
+		info, exists := packages[dir]
+		if !exists {
+			reads, err := testReads(pkg.Dir)
+			if err != nil {
+				return nil, nil, err
+			}
+			info = &packageInfo{reads: reads}
+			packages[dir] = info
 		}
-		mentions, err := testMentions(pkg.Dir)
-		if err != nil {
-			return nil, nil, err
-		}
-		packages[dir] = mentions
+		addEmbedPatterns(info, pkg)
 	}
 	reverse := make(map[string][]string)
 	for _, pkg := range records {
@@ -67,6 +77,16 @@ func loadPackages(root string, list func(string) ([]byte, error)) (map[string][]
 		}
 	}
 	return packages, reverse, nil
+}
+
+func addEmbedPatterns(info *packageInfo, pkg listedPackage) {
+	for _, list := range [][]string{pkg.EmbedPatterns, pkg.TestEmbedPatterns, pkg.XTestEmbedPatterns} {
+		for _, pattern := range list {
+			if !slices.Contains(info.embedPatterns, pattern) {
+				info.embedPatterns = append(info.embedPatterns, pattern)
+			}
+		}
+	}
 }
 
 func listGoPackages(root string) ([]byte, error) {
@@ -92,75 +112,135 @@ func localDirectory(root string, pkg listedPackage) (string, bool) {
 	return filepath.ToSlash(dir), true
 }
 
-func testMentions(dir string) ([]map[string]bool, error) {
+func testReads(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	var mentions []map[string]bool
+	var reads []string
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), "_test.go") || entry.IsDir() {
 			continue
 		}
 		name := filepath.Join(dir, entry.Name())
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ParseComments)
 		if err != nil {
-			return nil, fmt.Errorf("parse test mentions: %w", err)
+			return nil, fmt.Errorf("parse test reads: %w", err)
 		}
-		literals := make(map[string]bool)
-		ast.Inspect(file, func(node ast.Node) bool {
-			if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
-				// ParseFile has already validated the string syntax.
-				value, _ := strconv.Unquote(literal.Value)
-				literals[value] = true
-			}
-			return true
-		})
-		mentions = append(mentions, literals)
+		patterns, err := fileReadDirectives(name, file)
+		if err != nil {
+			return nil, err
+		}
+		reads = append(reads, patterns...)
 	}
-	return mentions, nil
+	return reads, nil
 }
 
-func mentionsPath(changed string, mentions []map[string]bool) bool {
-	filename := path.Base(changed)
-	directory := path.Dir(changed)
-	for _, literals := range mentions {
-		if literals[changed] || literals[filename] || mentionsDirectory(directory, literals) {
-			return true
-		}
-		if !mentionsSegments(directory, literals) {
-			continue
-		}
-		for literal := range literals {
-			if !strings.Contains(literal, "*") {
+func fileReadDirectives(name string, file *ast.File) ([]string, error) {
+	var patterns []string
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			rest, ok := strings.CutPrefix(comment.Text, "//theora:reads")
+			if !ok || (len(rest) > 0 && rest[0] != ' ' && rest[0] != '\t') {
 				continue
 			}
-			if matched, _ := path.Match(literal, filename); matched {
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				return nil, fmt.Errorf("%s: empty //theora:reads directive", name)
+			}
+			for _, pattern := range fields {
+				if err := validateReadPattern(pattern); err != nil {
+					return nil, fmt.Errorf("%s: invalid //theora:reads pattern %q: %w", name, pattern, err)
+				}
+				patterns = append(patterns, pattern)
+			}
+		}
+	}
+	return patterns, nil
+}
+
+func validateReadPattern(pattern string) error {
+	if pattern == "" || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") || strings.HasSuffix(pattern, "/") {
+		return fmt.Errorf("must be a repository-relative slash pattern without trailing slash")
+	}
+	for _, seg := range strings.Split(pattern, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("invalid segment %q", seg)
+		}
+		if seg == "**" {
+			continue
+		}
+		if strings.Contains(seg, "**") {
+			return fmt.Errorf("invalid segment %q: ** must occupy a whole path segment", seg)
+		}
+		if _, err := path.Match(seg, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func matchesEmbedPatterns(changed string, patterns []string) bool {
+	for _, raw := range patterns {
+		pattern := path.Clean(strings.TrimPrefix(raw, "all:"))
+		if pattern == "" || pattern == "." {
+			continue
+		}
+		for prefix := changed; ; prefix = path.Dir(prefix) {
+			if matched, err := path.Match(pattern, prefix); err == nil && matched {
 				return true
+			}
+			if !strings.Contains(prefix, "/") {
+				break
 			}
 		}
 	}
 	return false
 }
 
-func mentionsDirectory(directory string, literals map[string]bool) bool {
-	for directory != "." {
-		if literals[directory] {
+func matchesReadPatterns(changed string, patterns []string) bool {
+	for _, pattern := range patterns {
+		if matchReadPattern(pattern, changed) {
 			return true
 		}
-		directory = path.Dir(directory)
 	}
 	return false
 }
 
-func mentionsSegments(directory string, literals map[string]bool) bool {
-	if directory == "." {
-		return true
+func matchReadPattern(pattern, file string) bool {
+	pat := strings.Split(pattern, "/")
+	segs := strings.Split(file, "/")
+	dp := make([]bool, len(segs)+1)
+	dp[0] = true
+	for i, p := range pat {
+		dp = stepGlob(dp, p, segs, i > 0 && i == len(pat)-1)
 	}
-	for _, segment := range strings.Split(directory, "/") {
-		if !literals[segment] {
-			return false
+	return dp[len(segs)]
+}
+
+func stepGlob(dp []bool, token string, segs []string, requireOne bool) []bool {
+	next := make([]bool, len(dp))
+	if token == "**" {
+		seen := false
+		for j := range dp {
+			if requireOne {
+				if j > 0 {
+					next[j] = seen
+				}
+				seen = seen || dp[j]
+			} else {
+				seen = seen || dp[j]
+				next[j] = seen
+			}
+		}
+		return next
+	}
+	for j, seg := range segs {
+		if dp[j] {
+			if matched, err := path.Match(token, seg); err == nil && matched {
+				next[j+1] = true
+			}
 		}
 	}
-	return true
+	return next
 }

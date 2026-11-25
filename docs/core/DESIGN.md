@@ -48,7 +48,7 @@
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
 - interface는 소비자가 정의한다. 환경변수로 동작을 바꾸지 않는다. 로그는 slog JSON stderr 하나다. 주석은 코드로 알 수 없는 이유만 쓴다.
 - **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, `web/`의 실제 Chromium fixture 스모크). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 테스트와 테스트 실행기에 시간 상한을 두지 않는다. 무진전을 판정할 수 있으면 그 판정으로만 끝낸다. 테스트 코드에서 기간이 끝나면 실패하거나 대기를 끝내는 타이머·기한은 `t.Deadline()`에서 기간을 받는다(기한이 없으면 기다린다). lint·policy는 아는 형태만 막고, 그 밖의 형태는 리뷰가 이 원칙으로 본다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
-- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, 테스트의 비허용 타이머·기한 호출 금지, `os/exec` 파일 허용 목록, `core/gitops` 밖 `git` 실행 금지.
+- `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, 테스트의 비허용 타이머·기한 호출 금지, 테스트의 패키지 밖 경로 읽기·`//theora:reads` 선언, `os/exec` 파일 허용 목록, `core/gitops` 밖 `git` 실행 금지.
 
 ## 4. 실행 모델
 
@@ -112,7 +112,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 자기 약화를 막기 위해 candidate gate는 attempt base의 정의를, 병합 tree gate는 병합 직전 head의 정의를 쓴다. 정의가 없어도 Task `checks`는 review 단계에서 실행하고 프로젝트 gate만 생략한다(통과가 아님).
 - `paths`(접두사 `dir/`, `**` glob, 부정 `!`)가 있는 명령은 입력 중 하나라도 맞아야 돌며, 맞는 것이 없으면 `no matching changes`로 skipped다. 앞 실패 단위(`U`)는 `paths`와 무관하게 항상 맞음으로 본다.
 - `junit`이 지정된 명령은 실행 전과 읽은 뒤에 보고서 파일을 지우며, 출력 잘림보다 먼저 JUnit의 `<failure>`·`<error>` testcase를 실패 항목으로 읽는다. 실패 항목은 JUnit testcase·Go 말단/패키지·정규화한 명령 발췌로 식별하고, 되풀이 판정은 `TestKey`가 있으면 `TestKey`로, 없으면 `Key`로 비교한다.
-- `{affected}`는 selector(`cmd/affected`)가 변경 경로에서 고른 패키지로 펼친다. 결과가 비면 그 명령은 skipped. selector 실패는 gate 실패다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 엔진 임시 파일의 절대 경로로 펼친다(`paths`가 있으면 맞는 `M`·`D`와 모든 `U`). `theora gate --all`은 `{affected}`를 `./...`로, `{changed-file}`을 추적 파일 전체(`M`)로 채우고 `paths`를 무시한다.
+- `{affected}`는 selector(`cmd/affected`)가 변경 경로에서 고른 패키지로 펼친다(가장 가까운 Go 패키지 소유, 루트는 직속 `.go`와 embed 패턴, 그 밖의 독자는 `_test.go`의 `//theora:reads` 선언). 결과가 비면 그 명령은 skipped. selector 실패는 gate 실패다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 엔진 임시 파일의 절대 경로로 펼친다(`paths`가 있으면 맞는 `M`·`D`와 모든 `U`). `theora gate --all`은 `{affected}`를 `./...`로, `{changed-file}`을 추적 파일 전체(`M`)로 채우고 `paths`를 무시한다.
 - 같은 attempt의 다음 round candidate gate는 같은 base·정의·root·환경(run별 임시 경로 제외)에서 명령마다 입력을 정한다: 앞에서 통과(skipped 포함)한 명령은 `prior..candidate`, 실패가 모두 단위로 덮인 명령은 `prior..candidate`와 그 단위, 덮이지 않은 실패·미실행 명령은 `base..candidate`다. 입력 자리도 `paths`도 없는 명령은 늘 돈다.
 - 이 저장소의 gate: web `npm ci` → web `npm run build` → `go build` → `go vet` → structurecheck → web `typecheck` → `go test {affected}` → `web/scripts/*.test.mjs` → `web` gate(`lint`·`test`·`browser`·`e2e`·`uicheck`). `lint`는 모듈 그래프에서 구한 테스트 전용 `web/src` 파일이 ESLint 시간 상한 금지 glob에 모두 포함되는지 함께 검사하고, `e2e`는 `web/e2e/owners.json`과 모듈 그래프·최상위 부작용 판정으로 한 화면 안에 닫히고 전역 등록부(`route.tsx`·`settings.tsx`·`detailTab.tsx` 등)에 닿지 않는 변경만 좁히며 확인되지 않으면 전체를 돈다.
 - gate·Task `checks`·landing check 명령에는 시간 상한이 없다. 끝은 부모 취소(stop·엔진 종료·재빌드 교체)가 내고, 무진전을 판정할 수 있는 곳에만 그 판정으로 상한을 둔다.

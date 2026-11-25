@@ -1,3 +1,5 @@
+//theora:reads roles/*/** roles/tools.md
+
 package agent
 
 import (
@@ -295,7 +297,7 @@ func sharedToolBlock(role string) string {
 }
 
 func toolAsset(t *testing.T, relative string) string {
-	data, err := os.ReadFile(filepath.Join("..", "..", "roles", relative))
+	data, err := os.ReadFile(filepath.Join(repoRoot(), "roles", relative))
 	if err != nil {
 		t.Fatal(err)
 	}

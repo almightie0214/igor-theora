@@ -1,3 +1,5 @@
+//theora:reads core/**/*.go cmd/theora/**/*.go
+
 package main
 
 import (
@@ -119,7 +121,7 @@ var languageConstantIDs = []string{
 
 func TestLanguageTables(t *testing.T) {
 	testHome(t)
-	ids, err := languageSourceIDs(filepath.Join("..", ".."))
+	ids, err := languageSourceIDs(repoRoot())
 	if err != nil {
 		t.Fatal(err)
 	}

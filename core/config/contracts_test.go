@@ -400,7 +400,9 @@ func assistantInvalidValues() []Assistant {
 		func(a *Assistant) { a.Folders = []string{"relative"} },
 		func(a *Assistant) { a.Folders = []string{folder, folder} },
 		func(a *Assistant) { a.Folders = []string{folder, strings.ToUpper(folder)} },
-		func(a *Assistant) { a.Folders = []string{folder, filepath.Join(folder, "child", "..")} },
+		func(a *Assistant) {
+			a.Folders = []string{folder, filepath.Join(folder, "child") + string(filepath.Separator) + ".."}
+		},
 		func(a *Assistant) { a.DetectThreshold = 0 },
 		func(a *Assistant) { a.DetectThreshold = -0.1 },
 		func(a *Assistant) { a.DetectThreshold = 1.1 },

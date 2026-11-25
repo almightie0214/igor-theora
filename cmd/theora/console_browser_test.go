@@ -1,3 +1,5 @@
+//theora:reads web/public/push-worker.js web/vite.config.ts web/package-lock.json
+
 package main
 
 import (

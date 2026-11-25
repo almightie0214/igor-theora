@@ -1,3 +1,5 @@
+//theora:reads roles/advisor/**
+
 package agent
 
 import (
@@ -199,7 +201,7 @@ func checkAdvisorInstructions(t *testing.T) {
 
 func checkAdvisorContractSource(t *testing.T, source string) {
 	s, p := advisorSpec(t, "decision", response(call("submit_advice", `{"request_id":7,"verdict":"ok"}`)))
-	s.RoleContracts = filepath.Join("..", "..", "roles")
+	s.RoleContracts = filepath.Join(repoRoot(), "roles")
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
 	putSkillText(t, s.HarnessContract, "Advisor harness marker")
 	s.ProjectContracts, s.ArmContracts = t.TempDir(), t.TempDir()
