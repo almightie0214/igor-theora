@@ -225,6 +225,13 @@ func TestResumeEntry(t *testing.T) {
 	implement := store.Run{ID: 2, Stage: "implement", Status: "interrupted", Round: 1, BaseCommit: "b0"}
 	capture := store.Run{ID: 3, Stage: "capture", Status: "interrupted", Round: 1, BaseCommit: "b0"}
 	round2 := store.Run{ID: 4, Stage: "implement", Status: "interrupted", Round: 2, BaseCommit: "b0"}
+	heldRound1 := store.Run{ID: 10, Stage: "implement", Status: "interrupted", Round: 1, BaseCommit: "b0", Result: `{"summary":"done","tests_run":[]}`}
+	doneRound1 := store.Run{ID: 11, Stage: "implement", Status: "succeeded", Round: 1, BaseCommit: "b0", Result: `{"summary":"done","tests_run":[]}`}
+	heldRound2 := store.Run{ID: 12, Stage: "implement", Status: "interrupted", Round: 2, BaseCommit: "b0", Result: `{"summary":"done","tests_run":[]}`}
+	failedSubmit := store.Run{ID: 13, Stage: "implement", Status: "failed", Failure: graph.ProviderUnavailable, Round: 2, BaseCommit: "b0", Result: `{"summary":"ignored","tests_run":[]}`}
+	failedRound1Submit := store.Run{ID: 14, Stage: "implement", Status: "failed", Failure: graph.InternalError, Round: 1, BaseCommit: "b0", Result: `{"summary":"ignored","tests_run":[]}`}
+	badSubmit := store.Run{ID: 15, Stage: "implement", Status: "interrupted", Round: 2, BaseCommit: "b0", Result: `{bad`}
+	providerRejected := store.Run{ID: 16, Stage: "implement", Status: "failed", Failure: graph.ProviderRejected, Round: 2, BaseCommit: "b0"}
 	merge := store.Run{ID: 5, Stage: "merge", Status: "interrupted", Round: 2, BaseCommit: "b0"}
 	interruptedPrepare := store.Run{ID: 6, Stage: "prepare", Status: "interrupted", Round: 1, BaseCommit: "b0"}
 	chosen := store.Run{ID: 7, Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate, Round: 1, BaseCommit: "b0"}
@@ -243,8 +250,15 @@ func TestResumeEntry(t *testing.T) {
 		{name: "merge root confirms publication", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, round2, merge}, want: "merge_confirm"},
 		{name: "answered wait implements", task: graph.Task{Status: graph.Paused, PauseReason: graph.AnswerWait, Attempt: 1}, runs: []store.Run{prepare, implement, capture}, want: "implement"},
 		{name: "round one without capture implements", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement}, want: "implement"},
+		{name: "round one interrupted implement with stored submit captures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, heldRound1}, want: "capture"},
+		{name: "round one succeeded implement with stored submit captures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, doneRound1}, want: "capture"},
+		{name: "later round interrupted implement with stored submit captures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, heldRound2}, want: "capture"},
 		{name: "captured round recaptures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture}, want: "capture"},
-		{name: "later round recaptures", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, round2}, want: "capture"},
+		{name: "later round implement resumes", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, round2}, want: "implement"},
+		{name: "later round provider rejected implement resumes", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, providerRejected}, want: "implement"},
+		{name: "failed implement submit is ignored on later round", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, failedSubmit}, want: "implement"},
+		{name: "failed implement submit is ignored on round one", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, failedRound1Submit}, want: "implement"},
+		{name: "malformed implement submit resumes implement", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, capture, badSubmit}, want: "implement"},
 		{name: "auxiliary roots are not the attempt", task: graph.Task{Status: graph.Running, Attempt: 1}, runs: []store.Run{prepare, implement, {ID: 8, Stage: "gate", Status: "failed", Round: 1, Worktree: "/p/.theora/worktrees/integration"}}, want: "implement"},
 		{name: "split pending prepares again", task: graph.Task{Status: graph.Pending, Attempt: 2}, runs: []store.Run{prepare, implement, splitSource}, want: ""},
 		{name: "split prerequisite done prepares again", task: graph.Task{Status: graph.ReadyStatus, Attempt: 2}, runs: []store.Run{prepare, implement, splitSource}, want: ""},

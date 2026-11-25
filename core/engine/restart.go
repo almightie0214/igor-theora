@@ -52,6 +52,10 @@ func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string 
 	if (task.Status == graph.Pending || task.Status == graph.ReadyStatus) && exhaustedRoot(last) {
 		return ""
 	}
+	return resumeStageEntry(task, runs, last)
+}
+
+func resumeStageEntry(task graph.Task, runs []store.Run, last store.Run) string {
 	if loopEnd(last) {
 		return "loop"
 	}
@@ -66,10 +70,28 @@ func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string 
 	if task.Status == graph.Paused && task.PauseReason == graph.AnswerWait {
 		return "implement"
 	}
+	if entry := resumeImplementEntry(last); entry != "" {
+		return entry
+	}
 	if last.Round == 1 && !resumeCaptured(runs) {
 		return "implement"
 	}
 	return "capture"
+}
+
+func resumeImplementEntry(run store.Run) string {
+	if run.Stage != "implement" {
+		return ""
+	}
+	if run.Status == "succeeded" || run.Status == "interrupted" {
+		if submit, err := storedImplementSubmit(run); err == nil && submit != nil {
+			return "capture"
+		}
+	}
+	if sameAsInterrupted(run) {
+		return "implement"
+	}
+	return ""
 }
 
 // A repeated prepare describes the current worktree; the last successful one owns the attempt base.
@@ -241,19 +263,65 @@ func (e *Engine) resumeTree(ctx context.Context, a *attemptState) (bool, error) 
 	if len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "MERGE_HEAD=") {
 		return e.replaceResumedTree(ctx, a, fmt.Errorf("worktree has %v", state.Operations))
 	}
-	// Work left in a merge is kept as a patch, then the recorded capture repeats its synchronization.
+	if a.base != "" && state.Operations[0] == "MERGE_HEAD="+a.base {
+		if a.entry == "capture" {
+			return false, e.restoreCaptureConflict(ctx, a)
+		}
+		return false, nil
+	}
+	return false, e.abortResumedMerge(ctx, a)
+}
+
+func (e *Engine) restoreCaptureConflict(ctx context.Context, a *attemptState) error {
+	if a.round <= 1 {
+		return nil
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return err
+	}
+	r, ok := previousRoundRun(runs, a.round)
+	if !ok {
+		return nil
+	}
+	next := conflictContinue(r)
+	if next == nil || next.Base != a.base {
+		return nil
+	}
+	return applyConflictNext(a, r)
+}
+
+func (e *Engine) abortResumedMerge(ctx context.Context, a *attemptState) error {
+	// Work left in an unrelated merge is kept as a patch before aborting.
 	if err := e.salvageResumed(ctx, a); err != nil {
-		return false, err
+		return err
+	}
+	if err := e.noteAbortedImplementMerge(ctx, a); err != nil {
+		return err
 	}
 	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if err := repo.AbortMerge(ctx, a.worktree); err != nil {
-		return false, err
+		return err
 	}
-	a.entry = "capture"
-	return false, nil
+	if a.entry != "implement" {
+		a.entry = "capture"
+	}
+	return nil
+}
+
+func (e *Engine) noteAbortedImplementMerge(ctx context.Context, a *attemptState) error {
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	if err != nil {
+		return err
+	}
+	last, ok := resumeLast(runs)
+	if !ok || last.Stage != "implement" {
+		return nil
+	}
+	return e.writeNote(ctx, last.ID, map[string]any{"merge_aborted": true})
 }
 
 // resumedTreeMismatch reports why the recorded worktree is not this attempt's own, or nil when it still is.

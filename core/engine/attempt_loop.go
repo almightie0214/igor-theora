@@ -216,18 +216,29 @@ func loopEnd(run store.Run) bool {
 	return run.Status == "failed" && json.Unmarshal(normalizeResult(run.Result), &value) == nil && value.AttemptEnd != nil && value.AttemptEnd.Loop != ""
 }
 
-func (e *Engine) restoreRoundFeedback(a *attemptState, runs []store.Run) error {
-	if a.entry != "implement" || a.round <= 1 {
-		return nil
+func previousRoundRun(runs []store.Run, round int) (store.Run, bool) {
+	if round <= 1 {
+		return store.Run{}, false
 	}
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
-		if r.Round >= a.round || !store.AttemptExecutionRoot(r) || sameAsInterrupted(r) || r.Status == "running" {
+		if r.Round >= round || !store.AttemptExecutionRoot(r) || sameAsInterrupted(r) || r.Status == "running" {
 			continue
 		}
-		return e.restoreFailureFeedback(a, r, runs)
+		return r, true
 	}
-	return nil
+	return store.Run{}, false
+}
+
+func (e *Engine) restoreRoundFeedback(a *attemptState, runs []store.Run) error {
+	if a.entry != "implement" {
+		return nil
+	}
+	r, ok := previousRoundRun(runs, a.round)
+	if !ok {
+		return nil
+	}
+	return e.restoreFailureFeedback(a, r, runs)
 }
 
 func (e *Engine) restoreFailureFeedback(a *attemptState, r store.Run, runs []store.Run) error {
