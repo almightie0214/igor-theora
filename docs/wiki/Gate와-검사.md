@@ -1,5 +1,5 @@
 ---
-description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 없음), 사람이 멈춘 검사의 기록, 후보 검사·프로젝트 gate·병합 tree gate의 구분, affected 선택, 구조 검사기의 현재 구조
+description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 없음), 바뀐 곳만 고르는 Go·웹 선택기(affected 주인·reads 선언, gate.mjs, e2e 소유표), 사람이 멈춘 검사의 기록, 후보 검사·프로젝트 gate·병합 tree gate의 구분, 구조 검사기
 ---
 
 # Gate와 검사
@@ -22,7 +22,12 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 �
 
 `core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(필수, 각 항목은 argv 배열 또는 `{"argv":[…],"paths":[…],"junit":{"path":…,"root":…}}` 객체. `junit`은 검증된 저장소 상대 경로다)와 선택 `affected`(argv 하나). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다. 첫 실패에서 멈추고 취소 때 process tree 전체를 종료한다. gate·Task `checks`·landing check 명령에는 시간 상한이 없다(끝은 부모 취소가 낸다).
 
-이 저장소의 gate(`theora.gate.json`)는 `npm --prefix web ci` → `npm --prefix web run build`(콘솔 `dist` 생성) → `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `go test {affected} -timeout=0` → `go run ./cmd/theora uicheck`이다. `go test`의 `-timeout=0`은 Go 기본 10분 상한을 끄는 값이다.
+이 저장소의 gate(`theora.gate.json`)는 앞 여섯 명령을 늘 돌고, 뒤 일곱 명령은 바뀐 곳과 그 독자만 돈다.
+
+1. 늘 도는 것: `npm --prefix web ci` → `npm --prefix web run build`(콘솔 `dist` 생성) → `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `npm --prefix web run typecheck`. typecheck는 결정적이고 type-only 파일이 vitest 그래프에 없어서 전체로 둔다.
+2. 바뀐 곳만: `go test {affected} -timeout=0`(Go 패키지), `node --test web/scripts/*.test.mjs`(선택기 자신의 표 시험, `paths`는 `web/scripts/**`·`web/e2e/owners.json`·`web/vitest.config.ts`·`web/playwright.config.ts`·`web/package.json`·`web/package-lock.json`), 그리고 `npm --prefix web run gate -- <lint|test|browser|e2e|uicheck> {changed-file}` 다섯(아래 "웹 검사 선택"). `test`·`browser`·`e2e`는 `junit`을 선언해 실패가 testcase 단위 항목이 된다.
+
+`go test`의 `-timeout=0`은 Go 기본 10분 상한을 끄는 값이다. 웹 전체를 Go 테스트 하나(webcheck 패키지의 `TestWebCheck`)로 돌리던 구조는 없어졌다. 그래서 웹 파일 하나만 바꾼 후보는 그 파일의 독자만 돌고, Go 파일 하나만 바꾼 후보는 vitest·eslint를 돌지 않는다. `web/package.json`의 `check` 스크립트는 사람이 한 번에 돌리는 수동 진입점으로만 남아 있고 gate는 부르지 않는다.
 
 ## 등록 때 실행 파일 확인
 
@@ -34,7 +39,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 �
 - 호출 위치와 거부 방식은 [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]에 있다.
 - **한계(제한적인 사전 검사):** 엔진은 `project.branch` commit에서 정의를 읽지만 이 검사는 checkout 파일을 읽는다. checkout이 다른 브랜치이거나 gate 파일에 commit 안 된 변경이 있으면 결과가 다를 수 있다. 호출한 프로세스(사용자 셸, 콘솔, 엔진)의 PATH로 찾으므로 엔진 프로세스의 PATH가 다르면 놓칠 수 있다. gate를 실제로 돌리지 않으므로 엔진 실행 보증이 아니다(`docs/core/DESIGN.md` §10).
 
-설계자 쪽 규칙: `theora.gate.json`이 있으면 등록을 제안하기 전에 현재 main에서 `theora gate`를 실행해 시작 여부를 확인하고, 이미 이 PC에 있는 도구로 돌릴 수 있으면 사용자에게 묻지 않고 명령을 정해 실행으로 확인한다. 그 변경은 등록 전에 main에 들어가야 한다(`roles/designer/skills/draft.md`, `roles/designer/skills/sketch-review.md`, `docs/core/OPERATOR-BRIEF.md` §2 "검사").
+설계자 쪽 규칙: `theora.gate.json`이 있으면 등록을 제안하기 전에 현재 main에서 `theora gate`(운영 브리프는 `theora gate --all`)를 실행해 시작 여부를 확인하고, 이미 이 PC에 있는 도구로 돌릴 수 있으면 사용자에게 묻지 않고 명령을 정해 실행으로 확인한다. 그 변경은 등록 전에 main에 들어가야 한다(`roles/designer/skills/draft.md`, `roles/designer/skills/sketch-review.md`, `docs/core/OPERATOR-BRIEF.md` §2 "검사").
 
 ## 실행: `core/gate`
 
@@ -50,7 +55,31 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 �
 
 ## `{affected}` 선택
 
-`cmd/affected`(`main.go`, `packages.go`)는 stdin의 변경 경로에서 영향받는 Go 패키지를 골라 출력한다. 변경 파일이 속한 패키지와 그 패키지를 import하는 패키지(역의존)를 포함하고, 전체가 바뀌면 `./...`를 출력한다. 결과가 비면 그 명령은 skipped다. selector 실패는 gate 실패다. 엔진은 같은 attempt에서 base·정의·root·환경(run별 임시 경로 제외)이 같으면 앞 candidate gate 결과를 명령마다 재사용한다(`core/engine/gate_skip.go`의 `planCommandReuse`, 프로세스 메모리에만 두며 저장하지 않는다): 통과(skipped 포함) 명령은 `prior..candidate`, 단위로 덮인 실패 명령은 `prior..candidate`에 그 단위(`Options.Packages` 또는 `U\t<경로>`)를 더한 입력, 덮이지 않은 실패·미실행 명령은 `base..candidate`를 쓴다.
+`cmd/affected`(`main.go`, `packages.go`)는 stdin의 변경 경로(지운 경로 포함)에서 영향받는 Go 패키지를 골라 출력한다. 결과가 비면 그 명령은 skipped다. selector 실패는 gate 실패다. 선택은 "주인"과 "선언" 두 규칙뿐이고, 테스트 파일 안의 문자열 literal이 어떤 디렉터리와 맞는다는 식의 추측은 없다. 그런 추측은 한 조각 `"web"` 같은 literal이 무관한 패키지를 끌어오고 반대로 루트 직속 `AGENTS.md`의 독자 `core/policy`는 놓쳤기 때문에 없앴다.
+
+- **주인(`ownerPackage`).** 파일의 주인은 가장 가까운 조상 중 Go 패키지 디렉터리다. testdata와 지운 파일도 경로로 정한다. 루트 `.` 패키지는 루트 직속 `.go`와 루트 패키지의 `EmbedPatterns`(`go list`의 `EmbedPatterns`·`TestEmbedPatterns`·`XTestEmbedPatterns`, `all:` 접두사 제거) 아래 파일만 가진다. 그래서 `README.md`·`web/`(별도 모듈)·`docs/` 같은 파일은 주인이 없고 아무 패키지도 고르지 않는다. 주인 패키지를 고르면 `addImporters`가 그 패키지를 import하는 패키지(역의존)까지 넓힌다.
+- **선언.** 패키지 밖 파일을 읽는 테스트는 `_test.go` 첫머리 주석 `//theora:reads <패턴>…`으로 독자임을 적는다(`testReads`, `fileReadDirectives`). 패턴은 저장소 상대 슬래시 경로이고 `path.Match` 세그먼트 glob과 세그먼트 전체를 차지하는 `**`만 쓴다. 끝 `/`·`..`·`\`·`web/src/**.css` 같은 부분 세그먼트 `**`는 `validateReadPattern`이 거부한다. 맞는 파일이 바뀌면 선언한 패키지를 고르지만 그 패키지의 역의존까지 넓히지는 않는다(선택 뒤에 따로 더한다). 예: `cmd/theora/console_shell_contract_test.go`는 embed `dist`를 응답으로 단언하므로 그 웹 원본(`web/index.html`·`web/vite.config.ts`·`web/package-lock.json`·`web/public/**`·`web/src/**/*.css`·entry `web/src/main.tsx`)을 선언하고, `core/policy/contracts_test.go`는 저장소 전체 Go 소스를 AST로 보므로 `**/*.go AGENTS.md roles/AGENTS.md`를 선언한다. 하드코드한 "`.go`가 바뀌면 `core/policy`" 분기는 없고 이 선언이 대신한다.
+- **전체.** `go.mod`·`go.sum`·`theora.gate.json`·`cmd/affected/` 아래가 바뀌면 `./...`다(`changedPaths`). 선택기 자신의 변경은 늘 전체로 시험한다.
+- **선언을 잃지 않게 하는 검사.** `core/policy`의 `checkTestOutsideReads`(`core/policy/tests_test.go`)가 `_test.go`에서 `filepath.Join`·`path.Join`의 `".."` 인자, `os.*`·`filepath.*` 호출의 `"../`로 시작하는 literal 인자, `runtime.Caller`를 `repoRoot`라는 함수 밖에서 쓰면 거부하고, `repoRoot()`를 부르는 파일에 `//theora:reads`가 없어도 거부한다. 각 패키지의 `repoRoot`는 `fixture_test.go`(`cmd/theora`는 `fixture_contract_test.go`)에 한 곳씩 있다. 이 검사는 아는 형태만 막는다. 한 덩어리 literal 입력값(`"../x"`를 값으로만 쓰는 경로 거부 시험), git 범위 문자열 `base+".."+head`, 저장소를 읽지 않는 `os.Getwd`는 걸리지 않으므로 그 밖의 경로는 리뷰가 본다.
+- **웹 소스를 읽던 Go 검사는 웹으로 옮겼다.** 웹 `t()` literal id가 모든 언어 표에 있는지는 `web/src/lang-ids.test.ts`, 테마 색 대비는 `web/src/theme-contrast.test.ts`가 vitest에서 `import.meta.glob(…, { query: '?raw', eager: true, import: 'default' })`로 읽는다. Go 쪽에는 Go 소스 `lang.Text` id 검사만 남았다. embed `dist`의 응답을 단언하는 Go 테스트(offline 자산 `caseConsoleAssetsOffline` 포함)는 옮기지 않고 웹 원본을 위 `//theora:reads`로 선언한다. 그 안에서만 `console.Hashes`의 시험과 URL 판정 표가 돌기 때문이다.
+- **한계.** 선택기는 후보 tree의 코드로 돈다. 그래서 선택 코드를 약화하는 변경 자체는 선택기가 막지 못하고 리뷰가 선택기 diff를 본다(정의는 base 것이라 정의 약화는 막힌다).
+
+재사용 규칙: 엔진은 같은 attempt에서 base·정의·root·환경(run별 임시 경로 제외)이 같으면 앞 candidate gate 결과를 명령마다 재사용한다(`core/engine/gate_skip.go`의 `planCommandReuse`, 프로세스 메모리에만 두며 저장하지 않는다): 통과(skipped 포함) 명령은 `prior..candidate`, 단위로 덮인 실패 명령은 `prior..candidate`에 그 단위(`Options.Packages` 또는 `U\t<경로>`)를 더한 입력, 덮이지 않은 실패·미실행 명령은 `base..candidate`를 쓴다.
+
+## 웹 검사 선택: `web/scripts/gate.mjs`
+
+웹 명령 다섯은 모두 `npm --prefix web run gate -- <하위 명령> <목록 파일>`이다. `gate.mjs`(`runCli`)가 `{changed-file}` 목록(`parseChangedFile`: `M`·`D`·`U` 줄)을 읽어 하위 명령마다 `plan*` 함수로 무엇을 돌릴지 정하고, 돌릴 것이 없으면 `skipped`를 출력하고 exit 0이다. 모듈 그래프(`buildWebGraph`)와 판정 함수는 `web/scripts/gate-graph.mjs`에 있다. 규칙은 셋이다: 그래프로 독자를 고르고, 그래프 밖 독자는 선언하고(Go는 `//theora:reads`), 좁힐 근거가 그래프로 확인되지 않으면 전체를 돈다.
+
+- **전체로 도는 조건(모든 하위 명령 공통, `isFullTrigger`).** `web/scripts/` 아래 전부, `web/e2e/owners.json`, `web/package.json`·`web/package-lock.json`, 각 도구 설정(`vitest.config.ts`·`eslint.config.js`·`playwright.config.ts`·`tsconfig.json`·`vite.config.ts`). 선택기 자신과 도구 설정이 바뀌면 선택을 믿을 수 없기 때문이다. `*.md`는 모든 웹 하위 명령에서 무관하다.
+- **`lint`(`planLint`, `runLint`).** 전체 조건이면 `.`, 아니면 바뀐 `web/` 파일 중 지금 있는 것만 ESLint Node API로 본다(cache 없음, 경고도 실패). lint가 돌 때(또는 `web/src` 파일이 지워졌을 때)는 `findUncoveredTestOnlyFiles`도 돈다. 앱 entry·browser 테스트 entry에서 닿지 않는 `web/src` 파일(테스트 전용)이 `web/eslint.config.js`의 `testOnlyFiles` glob에 모두 맞는지 확인해, 새 테스트 전용 파일이 시간 상한 금지 lint를 피해 가지 못하게 한다.
+- **`test`(`planTest`, `runVitestSuite`).** vitest `related`로 바뀐 파일(`M`)·앞 실패 단위(`U`)의 독자만 고른다. browser 테스트는 뺀다(`BROWSER_TEST_GLOB`). 웹 밖 파일도 `related` 입력이다. 그래서 테스트가 fs로 읽던 `core/lang`·`web/public/push-worker.js`·CSS는 테스트가 `?raw`·`import.meta.glob`으로 import하게 바꾸었고(`vitest.config.ts`의 `css.include: [/\.css\?raw$/]`가 CSS `?raw`를 빈 문자열로 주지 않게 한다), eslint `no-restricted-imports`가 `web/src`에서 `node:fs`·`fs`(`*.browser.test.ts` 제외)를 막는다. 지운 파일(`D`)도 related에 넣고, 지운 파일이 `import.meta.glob` 대상이면 그 glob을 가진 모듈(예: `web/src/app/App.tsx`)을 더한다. vitest는 glob 대상의 삭제에서는 아무것도 고르지 않기 때문이다. Go 파일·문서를 지운 후보는 웹에서 무관하다. 보고서는 무시되는 빌드 산출물 폴더 `test-results` 아래 JUnit XML(`addFileAttribute: true`)이다.
+- **`browser`(`planBrowser`).** browser 테스트(`*.browser.test.ts`) 5개는 화면 코드를 `'/src/...'` 문자열 import로 vite dev server에 올리므로 정적 그래프로 독자를 알 수 없다. 그래서 `U` 줄이 있거나, 전체 조건이거나, browser 테스트 자신·그 정적 import 닫힘·테스트 전용이 아닌 `web/src` 파일이 바뀌면 5개 전체를 돌고, 아니면 skipped다. 좁히지 않는다.
+- **`e2e`(`planE2E`)와 `uicheck`(`planUICheck`).** 둘 다 후보 안 변경이 있어야 돈다. 후보는 앱 entry(`web/src/main.tsx`)의 import 닫힘, `web/index.html`, `web/public/**`, browser 테스트가 아닌 `web/e2e/**`, `web/fixture-proxy.ts`, 도구 설정이고, Go는 `go list -deps -json ./cmd/theora`가 낸 이 모듈 패키지의 `GoFiles`·`EmbedFiles`(`loadGoDeps`: `//go:embed`의 `all:` 접두사를 뗀 패턴, 지운 embed 파일 포함)·`go.mod`·`go.sum`이다. 테스트 전용 파일과 `*.md`는 후보 밖이다. `uicheck`는 좁히지 않는다. `e2e`는 아래 소유표로 좁힐 수 있을 때만 spec 일부를 돌고, 아니면 `e2e: full (<이유 파일>)`을 출력하고 전체를 돈다. `U` 줄이 spec 파일이면 그 spec은 반드시 돌고(지운 spec은 버린다), spec으로 풀리지 않는 `U`는 전체다.
+- **e2e 소유표(`web/e2e/owners.json`, 설명은 `web/e2e/README.md`).** 화면 디렉터리(`web/src/screens/<s>`) → 그 한 화면 안에서만 이동·마운트하는 spec 목록이다. 여러 라우트 화면을 지나거나 전역 동작을 보는 spec(`board*`·`boot`·`decisions`·`detail*`·`gestures`·`graph`·`header`·`inbox`·`parity`·`push`·`shell`·`theme`·`uicheck-variants`)은 표에 두지 않고 후보 안 변경이면 늘 돈다. 옛 표가 이런 spec을 일부 화면 키 아래에만 적어서 다른 화면 변경에서 빠지던 결함이 있었다.
+  - **좁힐 수 있는 파일(`narrowScreenForFile`, `isGraphNarrowable`, `isScreenContained`).** `screens/<s>/` 아래 `.ts`·`.tsx`이면서 ① 최상위 부작용이 없고(`hasTopLevelSideEffects`: 선언·함수·literal·`as const` 초기값만, 배열·객체 literal은 원소까지 재귀) ② `route.tsx`·그 직접 import·전역 `import.meta.glob` 등록부 대상(`*/settings.tsx`·`*/detailTab.tsx`)이 아니고 ③ 리터럴이 아닌 `import()`·비 eager glob에 닿지 않으며 ④ importer를 거슬러 올라가도 `screens/<s>/` 밖으로 나가는 간선이 `web/src/app/App.tsx`의 route glob뿐이어야 한다. 그러면 `<s>`의 spec과 표에 없는 spec만 돈다. 하나라도 어긋나거나 `<s>`가 표에 없으면 전체다. CSS는 route glob이 모든 화면 CSS를 부팅 때 전역으로 넣으므로 좁히지 않는다. route의 default export가 모든 화면과 함께 검사되는 전역 표라서 `route.tsx`와 그 직접 import는 같은 이유로 제외된다.
+- **JUnit·멈춘 단위.** vitest는 `runVitestSuite`가 junit reporter(`test`는 vitest용, `browser`는 browser용 보고서)를 붙이고, Playwright는 `web/playwright.config.ts`의 reporter에 기본 junit(e2e 보고서)와 `./scripts/gate.mjs`(기본 export `GatePlaywrightReporter`)를 함께 둔다. Playwright JUnit reporter에는 `onError`가 없어 worker teardown·test 밖 오류가 testcase가 되지 않으므로, 이 reporter가 `onError`를 모아 `file` 없는 testcase(`classname="(outside tests)"`)로 JUnit에 더한다. 엔진은 이것을 `File` 없는 항목으로 읽으므로 "덮이지 않음"(전체 재실행)이다. 같은 reporter와 vitest reporter(`createVitestUnitReporter`)가 환경 변수 `THEORA_UNIT_FILE`에 `START <id>`·`END <id>` 줄을 덧붙여 stop 때의 멈춘 단위를 만든다(위 "사람이 멈춘 검사"). 실패 key에 섞이는 시간·시각·포트·임시 경로는 `normalizeFailureText`(`gate.mjs` 안의 같은 규칙)가 지운다.
+- **표 시험.** `web/scripts/gate.test.mjs`(선택 규칙·전체 조건·`U`·glob·부작용 판정), `web/scripts/test-only.test.mjs`(테스트 전용 glob 검사), `web/scripts/limits.test.mjs`(시간 상한 해제 설정 단언)가 `node --test "web/scripts/*.test.mjs"`로 돈다. Node 24는 디렉터리 인자를 받지 않아 glob을 쓴다.
+- **남은 빈틈.** entry가 아닌 TSX가 동적 import로 새 CSS chunk를 만드는 경우 같은 변경은 Go 쪽 dist 선언에 걸리지 않는다(지금 그런 동적 import는 없다). 소유표·부작용 판정은 이유 파일을 출력해 표를 넓힐 근거를 남긴다.
 
 ## 수동 실행
 
@@ -58,7 +87,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 �
 
 ## 구조 검사기
 
-gate의 세 번째 명령이 `cmd/structurecheck`(구현은 `internal/structurecheck`)다. Go source의 logical line, cyclomatic complexity, nesting을 AST로 재고 production 600줄·테스트 900줄·함수 100줄·복잡도 15·중첩 4의 하드 상한과 `go/format` 일치를 판정한다. 규칙과 판정 우선순위는 [[개발-규칙과-문서]]에 있다.
+gate의 늘 도는 명령 하나가 `cmd/structurecheck`(구현은 `internal/structurecheck`)다. Go source의 logical line, cyclomatic complexity, nesting을 AST로 재고 production 600줄·테스트 900줄·함수 100줄·복잡도 15·중첩 4의 하드 상한과 `go/format` 일치를 판정한다. 규칙과 판정 우선순위는 [[개발-규칙과-문서]]에 있다.
 
 검사 대상 파일은 검사기가 디렉터리를 훑어 고르지 않고 git 규칙으로 받는다. `cmd/structurecheck/main.go`의 `checkWorktree`가 `gitops.WorktreeFiles`로 목록을 받아 `structurecheck.Check(root, paths)`에 넘기고, `Discover`(`internal/structurecheck/discovery.go`)는 그 목록의 `.go`만 읽는다. 목록은 `git ls-files -z --cached --others --exclude-standard` 결과 중 작업트리에 있는 것이라 `.gitignore`가 가리는 `node_modules`·`.venv`·`target`·`dist` 같은 의존성·빌드 산출물은 언어와 무관하게 빠진다. 이 이름 목록은 검사기에 없다. Git이 추적하는 파일은 무시 규칙에 걸려도 대상이어서 추적 중인 소스를 `.gitignore`로 검사에서 숨길 수 없고, 무시된 미추적 파일은 capture가 후보 commit에 넣지 않으므로 대상이 아니다. root가 Git 작업트리가 아니면 목록 실패이므로 파일 0개로 통과하지 않고 discovery 실패(exit 2)다. `vendor`·`testdata` 자동 예외, symlink 처리(디렉터리 symlink는 따라가지 않음, root 밖을 가리키는 파일 alias는 discovery 실패)는 그대로다. 정책 본문은 `docs/code-structure-policy.md`의 "Source discovery"이고 목록 함수는 [[Git-경계#작업트리 파일 목록]]에 있다.
 
@@ -68,7 +97,7 @@ gate의 세 번째 명령이 `cmd/structurecheck`(구현은 `internal/structurec
 
 - **판별.** `humanStop`(`core/engine/stages.go`)이 `job.userStop && !job.restartStop`으로 본다. 재빌드 교체·재시작·엔진 종료로 끊긴 것은 그대로 `interrupted`다. 사람 stop이면 단계 run이 새 실패 값 `stopped_check`(`core/graph/model.go`)로 닫힌다. attempt 사건은 지금처럼 `Interrupted`→`UserStopped`라 Task는 `paused/user_stop`이고 attempt를 쓰지 않으며 salvage도 만들지 않는다. 사건까지 바꾸면 멈춘 Task가 `ready`로 돌아가 다시 돌기 때문이다.
 - **값.** `core/gate/stopped.go`의 `StoppedPosition(report)`가 `StoppedCheck{Commands}`를 만든다: 정의 argv, 경과 초, 출력 뒤쪽 4 KiB(`tailBuffer`, 명령마다 stdout·stderr를 섞어 보관. 출력 한도는 앞쪽만 남기므로 따로 둔 것), 끝나지 않은 단위, 결과 줄이 없는 Go 패키지(참고용 `pending_packages`). 결과는 run 결과의 `stopped`에 저장된다.
-- **단위 파일.** `core/gate`가 명령마다 run 임시 디렉터리에 `unit-<n>.txt`를 만들고 그 경로를 환경 변수 `THEORA_UNIT_FILE`로 준다(`Options.Env`가 아니라 명령 env 끝에 덧붙인다. `gate.Environment` 허용 목록에 넣으면 명령별 값이 없는 `RunCommand`가 바깥 값을 물려받는다). 테스트 실행기가 `START <id>`·`END <id>` 줄을 덧붙이고, 엔진은 `unfinishedUnits`로 시작했으나 끝나지 않은 id를 정렬해 단위로 쓴다. 명령 출력에 섞지 않는 이유는 전체 실행의 출력 한도와 events 저장을 키우지 않으려는 것이다. 이 파일을 쓰는 reporter는 아직 이 저장소에 없고 gate-changed Goal에서 올 예정이므로 지금 이 저장소의 명령은 단위가 비어 있고, 환경 지문 계산은 `THEORA_UNIT_FILE`을 뺀다(`core/engine/gate_skip.go`).
+- **단위 파일.** `core/gate`가 명령마다 run 임시 디렉터리에 `unit-<n>.txt`를 만들고 그 경로를 환경 변수 `THEORA_UNIT_FILE`로 준다(`Options.Env`가 아니라 명령 env 끝에 덧붙인다. `gate.Environment` 허용 목록에 넣으면 명령별 값이 없는 `RunCommand`가 바깥 값을 물려받는다). 테스트 실행기가 `START <id>`·`END <id>` 줄을 덧붙이고, 엔진은 `unfinishedUnits`로 시작했으나 끝나지 않은 id를 정렬해 단위로 쓴다. 명령 출력에 섞지 않는 이유는 전체 실행의 출력 한도와 events 저장을 키우지 않으려는 것이다. 이 파일을 쓰는 쪽은 `web/scripts/gate.mjs`의 vitest·Playwright reporter다(위 "웹 검사 선택"). Go 명령은 이 파일을 쓰지 않으므로 단위가 비고 참고용 `pending_packages`만 남는다. 환경 지문 계산은 `THEORA_UNIT_FILE`을 뺀다(`core/engine/gate_skip.go`).
 - **다시 시작.** `fixRoundEnd`가 `stopped_check` gate·review row도 재개 술어로 받으므로 `resumeEntry`가 `implement`로 가고 round가 올라간다. 되살린 구현자 입력의 첫 글은 `# 사람이 멈춘 검사`(`stoppedRoundMessage`, `core/engine/merge_continue.go`)다. 병합 tree gate에서 멈췄으면 `finishMergedGate`가 merge row를 `stopped_check`로 닫고 `Continue`를 남겨 `continueMergedRound`가 같은 base·candidate로 이어 간다. 그대로 submit하면 같은 gate가 다시 멈추므로 `mergedRoundMessage` 대신 이 글을 쓴다.
 - **되풀이·집계에서 뺀다.** 사람 stop은 `previousGateFailure`의 비교 상대가 아니고(`core/engine/attempt_loop.go`), `ConsumesAttempt`는 이 값을 소비로 세지 않으며, 회고 gate 실패 집계·`usage`의 실패 수·attempt 장부(`interrupted`처럼 `open`)에서도 실패로 세지 않는다(`core/store/retro_runs.go`, `core/store/usage.go`, `core/store/attempt_ledger.go`).
 - **보이는 곳.** `gateProgressLabel`은 gate뿐 아니라 review 단계의 checks에도 경과를 보이고(checks가 끝나면 진행 기록을 비워 reviewer가 도는 동안 낡은 경과가 오르지 않게 한다), `stoppedCheckLabel`(`cmd/theora/console_log.go`)이 멈춘 run의 머리에 명령·경과·단위를 적는다. landing check는 단계가 아니라 별도 규칙이다 → [[엔진-스케줄러#멈춘 명령이 남을 붙잡지 않는다]].

@@ -27,7 +27,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
 - [[검사-증거-실행-기록]] — 구현자의 `run`이 남기는 엔진 실행 기록(참조·시작/끝 tree·다른 쓰기 run), `tests_run` 참조 검증, 리뷰 packet의 `Implementer checks` 조립·재시작, 리뷰 전 필수 검사 범위, CLI 구현자.
 - [[결함-원인-찾기]] — 결함을 고칠 때 원인→찾기 기준→allowed 안 같은 원인 자리→주인에서 고침, cause 검사와 검토자가 같은 기준으로 다시 찾는 방식.
-- [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, `{affected}` 선택, 구조 검사기.
+- [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, 바뀐 곳만 고르는 선택(Go `{affected}`의 주인·`//theora:reads`, 웹 `gate.mjs`·e2e 소유표), 구조 검사기.
 - [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 검사 도구용 작업트리 파일 목록(`WorktreeFiles`).
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
 - [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수, 문장 수가 개수에 비례하지 않는 경로, 콘솔 검색의 spec 채우기.
@@ -78,6 +78,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 - Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
 - 수정 round가 몇 번이면 attempt가 끝나나(`max_fix_rounds`가 왜 없나) / `attempt_end`의 `loop`·`evidence`는 무엇인가? → [[맴돌기-판정]]
+- 웹 파일 하나만 고쳐도 gate가 왜 전체 테스트를 돌지 않나 / Go 테스트가 패키지 밖 파일을 읽으면 무엇을 적어야 하나 / e2e가 언제 일부 spec만 도나? → [[Gate와-검사]], [[개발-규칙과-문서#테스트 규칙]]
 - gate 실패가 같은 실패인지 어떻게 정하나 / 실행 시간이 달라도 같은 실패로 보나 / `failure_items`는 누가 만들고 읽나? → [[맴돌기-판정#gate 실패 항목]], [[Gate와-검사#실패 항목]]
 - Goal review가 반복 실패로 멈췄다 / 어떻게 다시 시작하나 / Task가 많아도 첫 패킷이 왜 안 커지나 / `context_overflow`가 모델 호출 전에 나는 이유? → [[Goal-review-입력과-재시작]]
 - 재시도 attempt의 첫 요청이 이전 diff가 커도 왜 안 커지나 / 이전 patch는 어떻게 보나? → [[이전-attempt-인계]]
