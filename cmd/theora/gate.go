@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -38,14 +39,8 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 		return 1, err
 	}
 	isAll := len(all) > 0 && all[0]
-	opts := gate.Options{
-		Affected:       definition.Affected,
-		All:            isAll,
-		CommandOptions: make([]gate.CommandOptions, len(definition.Commands)),
-	}
-	for i, cmd := range definition.Commands {
-		opts.CommandOptions[i] = gate.CommandOptions{Paths: cmd.Paths}
-	}
+	opts := engine.GateOptions(definition)
+	opts.All = isAll
 	if isAll {
 		if definition.UsesChangedFile() {
 			opts.Changes, err = gateTrackedFiles(ctx, project)

@@ -52,10 +52,7 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 }
 
 func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, compared []string, candidateGate bool, envHash string) (gate.Options, *gateSkipRecord, error) {
-	opts := gate.Options{
-		Affected:       definition.Affected,
-		CommandOptions: commandPathOptions(definition.Commands),
-	}
+	opts := GateOptions(definition)
 	if !definition.UsesChanges() {
 		return opts, nil, nil
 	}
@@ -155,16 +152,20 @@ func (e *Engine) candidateGateModule(ctx context.Context, candidate string, defi
 	return gateModule(data), nil
 }
 
-func commandPathOptions(commands []config.GateCommand) []gate.CommandOptions {
-	options := make([]gate.CommandOptions, len(commands))
-	for i, cmd := range commands {
+// GateOptions builds base gate execution options from a parsed gate definition.
+func GateOptions(definition config.Gate) gate.Options {
+	options := make([]gate.CommandOptions, len(definition.Commands))
+	for i, cmd := range definition.Commands {
 		var junit *gate.JUnitOptions
 		if cmd.JUnit != nil {
 			junit = &gate.JUnitOptions{Path: cmd.JUnit.Path, Root: cmd.JUnit.Root}
 		}
 		options[i] = gate.CommandOptions{Paths: cmd.Paths, JUnit: junit}
 	}
-	return options
+	return gate.Options{
+		Affected:       definition.Affected,
+		CommandOptions: options,
+	}
 }
 
 func gateChanges(changes []gitops.FileChange) []gate.FileChange {
