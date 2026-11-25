@@ -169,6 +169,7 @@ func TestTaskStop(t *testing.T) {
 		{"TaskStopBeforePrepare", caseTaskStopBeforePrepare},
 		{"TaskStopLatestStart", caseTaskStopLatestStart},
 		{"TaskStopPublishedMerge", caseTaskStopPublishedMerge},
+		{"TaskStopMergeWait", caseTaskStopMergeWait},
 		{"HumanWaitStop", caseHumanWaitStop},
 	})
 }
