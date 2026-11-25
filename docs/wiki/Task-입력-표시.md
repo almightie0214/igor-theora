@@ -14,7 +14,7 @@ description: 사람이 넣은 답·지시가 접수됐는지와 실행에 전달
 
 - **전달 대기 입력.** `delivered_run`이 비어 있는 `task_inputs`다. `Store.PendingTaskInputsByTask`(`core/store/task_input_delivery.go`)가 모든 Task 몫을 한 쿼리로 읽되 본문은 싣지 않고(`TaskInputState`의 `Body` 비어 있음), `consoleTaskRows`(`cmd/theora/console_snapshot.go`)가 한 번 불러 모든 행에 `pending_inputs`(번호·종류·질문 번호·접수 시각, 번호 순)를 싣는다. 보드·목록·SSE 행이 이 행을 같이 쓴다. 대기가 없으면 빈 배열이다.
 - **상세만 본문을 더한다.** `consoleTask`(`cmd/theora/console_task.go`)가 `Store.TaskPendingInputs`로 그 Task의 전달 대기 입력을 본문과 함께 읽어 `pending_inputs`를 교체한다. Task 하나가 아니면 오류다. 본문 전문은 행마다 싣지 않아 snapshot 크기가 입력 본문에 비례하지 않는다.
-- `ReleaseTaskInputs`가 재시작으로 버려진 대화의 전달 표시를 지우면 그 입력은 다시 전달 대기로 보인다.
+- `ReleaseTaskInputs(runIDs)`(`core/store/task_input_delivery.go`)는 run id 목록을 받아 그 run들이 전달했던 입력의 `delivered_run`을 비운다. 엔진은 job의 첫 implement가 새 대화(`fresh`·`next`)로 정해졌을 때 `openStage`가 `recordModelStart`로 결정 note를 적은 뒤 앞 대화 run들의 id(`runTurnReleaseIDs`: 요청이 있는 `fresh|next` run까지 역순으로 걷는다)를 넘긴다. 그 입력은 다시 전달 대기로 보인다. 이어가기(`continue`)면 전달된 입력이 되살린 대화 안에 이미 있으므로 반환하지 않는다. 반환은 멱등이라 note를 적은 뒤 죽어도 다음 판정이 같은 반환을 다시 한다 → [[다음-attempt-모델-선택#같은 attempt 안 중단 재개 (run-turn)]].
 
 ## 전달을 이벤트에 남긴다
 

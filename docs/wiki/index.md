@@ -21,7 +21,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙(같은 blocking 지적·gate 실패 항목·충돌 표식), 리뷰 계보 복원, `failure_items` 문법.
 - [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 선행을 담지 못한 attempt를 끝내고 prepare부터 다시 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
 - [[경로-점유와-동시-실행-배제]] — `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 동시 실행 배제에 쓰는 규칙, `StartTransition`의 원자 겹침 검사.
-- [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델을 현재 설정 사슬에서 실패한 모델 다음 항목으로 고르는 규칙(`ModelTurn`), 모델과 무관한 실패(사슬 최소 창 사전 검사·운영자 정지)는 순서를 넘기지 않는 규칙, 분할 뒤 첫 모델 재시작.
+- [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델 규칙(첫 소진 같은 모델 → 두 번째 다음 모델 → 세 번째 분할, `ModelTurn`), 모델과 무관한 실패는 순서를 넘기지 않는 규칙, 분할 뒤 첫 모델 재시작, 같은 attempt 안 중단 뒤 진전이면 대화를 잇고 아니면 같은 모델 → 다음 모델 새 대화로 여는 판정(run-turn).
 - [[분할-통합-의무]] — 분할 통합 의무(`integration_spec`)를 마지막 한 층으로 대체하는 규칙과 소유권 판정.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
@@ -84,7 +84,8 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - 구현자가 직접 `git commit`·`reset`하면 후보와 착륙 내용은 어떻게 정해지나 / `head_without_base`는 무엇인가 / commit된 충돌 표식은 잡히나? → [[Attempt-단계와-병합#capture 후보 판정]]
 - 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
 - 구현자가 allowed 밖 경로를 `ask_reviewer`로 요청하면 무슨 일이 생기나 / 같은 경로를 쓰는 Task가 왜 `touch_waits`에 보이나? → [[경로-점유와-동시-실행-배제]]
-- 재시도된 attempt가 왜 다른 모델로 시작하나 / 계획의 모델이 거절될 때 설정을 고치면 반영되나 / 분할 뒤 재개는 왜 첫 모델로 시작하나? → [[다음-attempt-모델-선택]]
+- 첫 소진 재시도는 왜 같은 모델이고 두 번째에야 다음 모델인가 / 계획의 모델이 거절될 때 설정을 고치면 반영되나 / 분할 뒤 재개는 왜 첫 모델로 시작하나? → [[다음-attempt-모델-선택]]
+- provider 장애로 끊긴 구현 run이 왜 대화를 이어 가거나 같은 모델 새 대화로 다시 열리나 / 새 대화가 되면 Task 입력은 어떻게 되나 / 충돌 해소 중 끊긴 병합은 어떻게 되나? → [[다음-attempt-모델-선택#같은 attempt 안 중단 재개 (run-turn)]], [[Attempt-단계와-병합#재시작과 복구]], [[Task-입력-표시]]
 - 분할을 거듭해도 원 Task 사양이 왜 길어지지 않나? → [[분할-통합-의무]]
 - 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
 - 구조 검사가 `node_modules`·`.venv` 같은 의존성 폴더를 왜 읽지 않나 / 추적 중인 소스를 `.gitignore`로 뺄 수 있나? → [[Git-경계#작업트리 파일 목록]], [[Gate와-검사#구조 검사기]]
