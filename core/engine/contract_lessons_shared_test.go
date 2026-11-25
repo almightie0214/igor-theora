@@ -360,10 +360,10 @@ func checkSharedPairsCancelled(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal("shared cancellation changed the saved outcome", err)
 	}
-	if !f.e.mergeMu.TryLock() {
+	if !f.e.tryLockMerge() {
 		t.Fatal("shared cancellation retained the merge lock")
 	}
-	f.e.mergeMu.Unlock()
+	f.e.unlockMerge()
 	if got := lessonFile(t, f, filepath.Join(material, "log")); got != local {
 		t.Fatalf("cancellation changed local pairs: %q, want %q", got, local)
 	}
@@ -583,10 +583,12 @@ func bubbleCaseSharedCurateHandoffLeaf(t *testing.T) {
 	if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 {
 		t.Fatal("contending engine opened a run or requeued its notification")
 	}
-	b.e.mergeMu.Lock()
+	if !b.e.tryLockMerge() {
+		t.Fatal("merge lock already held")
+	}
 	b.tick()
 	due := len(b.e.curateDue)
-	b.e.mergeMu.Unlock()
+	b.e.unlockMerge()
 	if due != 0 {
 		t.Fatal("idle contender retried the merge mutex check")
 	}
