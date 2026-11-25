@@ -460,6 +460,9 @@ func currentRoundHasFindings(req codex.Request) bool {
 	for i := len(req.Items) - 1; i >= 0; i-- {
 		item := req.Items[i]
 		if item.Kind == "message" && item.Role == "user" {
+			if strings.HasPrefix(item.Text, "직전 요청이 끊겼다(") || strings.HasPrefix(item.Text, "# Files differing from HEAD\n") {
+				continue
+			}
 			return strings.Contains("\n"+item.Text, "\n# Findings\n")
 		}
 	}

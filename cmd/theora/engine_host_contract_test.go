@@ -150,6 +150,9 @@ func (g hostGit) TaskState(ctx context.Context, path, _ string) (gitops.TaskStat
 	return gitops.TaskState{Head: string(data)}, nil
 }
 func (g hostGit) BaseTreeFiles(context.Context, string) ([]string, error) { return nil, nil }
+func (g hostGit) SubmitTree(context.Context, string, string) (string, []string, error) {
+	return "base", nil, nil
+}
 func (g hostGit) IntegrationHead(context.Context) (string, error) {
 	return "integration", g.headErr
 }
