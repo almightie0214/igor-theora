@@ -23,6 +23,6 @@ function keepEmbeddedDir(): Plugin {
 export default defineConfig({
   plugins: [react(), fixtureProxy(port), keepEmbeddedDir()],
   cacheDir: './test-results/vite',
-  build: { outDir, emptyOutDir: true },
+  build: { outDir, emptyOutDir: true, cssCodeSplit: false },
   server: { host: loopback, strictPort: true, cors: false },
 });
