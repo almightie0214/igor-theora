@@ -37,8 +37,11 @@ func requestFrame(spec Spec) (Spec, codex.Request, error) {
 	if spec.Prior != nil {
 		req.Items = lookConversation(spec.Prior.Items)
 	}
-	if spec.RoundMessage != "" {
+	if spec.RoundMessage != "" && !(spec.Prior != nil && spec.RoundInPrior) {
 		req.Items = append(req.Items, codex.Item{Kind: "message", Role: "user", Text: spec.RoundMessage, Images: spec.RoundImages})
+	}
+	if spec.ResumeNote != "" {
+		req.Items = append(req.Items, codex.Item{Kind: "message", Role: "user", Text: spec.ResumeNote})
 	}
 	return spec, req, nil
 }

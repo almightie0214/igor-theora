@@ -101,6 +101,8 @@ type Spec struct {
 	Detect                                            func(context.Context, string) (float64, error)
 	DetectThreshold                                   float64
 	Instructions, RoleContracts, Packet, RoundMessage string
+	ResumeNote                                        string
+	RoundInPrior                                      bool
 	HarnessContract                                   string
 	ProjectContracts                                  string
 	ArmContracts                                      string

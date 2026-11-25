@@ -28,6 +28,7 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"decision identity in directives and linked human answers", checkInputDecisionSources},
 		{"pending display states and request delivery identities", checkInputDisplayStates},
 		{"pending display read errors", checkInputDisplayErrors},
+		{"release task inputs by run list", checkReleaseTaskInputsList},
 	} {
 		t.Run(row.name, row.check)
 	}
@@ -429,7 +430,7 @@ func checkInputDisplayStates(t *testing.T) {
 	if err != nil || detail == nil || len(detail) != 0 {
 		t.Fatalf("delivered detail=%+v err=%v", detail, err)
 	}
-	designError(t, s.ReleaseTaskInputs(ctx, run), nil)
+	designError(t, s.ReleaseTaskInputs(ctx, []int64{run}), nil)
 	want["g/a"] = []TaskInputState{{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}}
 	got, err = s.PendingTaskInputsByTask(ctx)
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -497,5 +498,37 @@ func checkInputSourcePlan(t *testing.T, s *Store) {
 		if !strings.Contains(plans.String(), "SEARCH "+alias+" USING INTEGER PRIMARY KEY") {
 			t.Errorf("%s source is not a primary key lookup: %s", alias, plans.String())
 		}
+	}
+}
+
+func checkReleaseTaskInputsList(t *testing.T) {
+	s := newStore(t)
+	ref := activeInputStore(t, s)
+	ctx, at := t.Context(), designAt()
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	var runs []int64
+	for _, body := range []string{"one", "two", "three"} {
+		run := startInputRun(t, s, ref)
+		designError(t, s.Tell(ctx, ref, body, "human"), nil)
+		ids := inputIDs(t, s, run, []string{body})
+		designError(t, s.AppendTaskRequest(ctx, run, `{}`, ids, at), nil)
+		designError(t, s.FinishRun(ctx, run, "interrupted", graph.Interrupted, `{}`, at), nil)
+		runs = append(runs, run)
+	}
+	probe := startInputRun(t, s, ref)
+	inputIDs(t, s, probe, []string{})
+	designError(t, s.ReleaseTaskInputs(ctx, nil), nil)
+	designError(t, s.ReleaseTaskInputs(ctx, []int64{}), nil)
+	inputIDs(t, s, probe, []string{})
+	designError(t, s.ReleaseTaskInputs(ctx, runs[:2]), nil)
+	inputIDs(t, s, probe, []string{"one", "two"})
+	designError(t, s.ReleaseTaskInputs(ctx, runs[:2]), nil)
+	inputIDs(t, s, probe, []string{"one", "two"})
+	designError(t, s.ReleaseTaskInputs(ctx, []int64{runs[2], runs[2], 999999}), nil)
+	inputIDs(t, s, probe, []string{"one", "two", "three"})
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.ReleaseTaskInputs(canceled, runs[:1]); err == nil {
+		t.Fatal("canceled release succeeded")
 	}
 }
