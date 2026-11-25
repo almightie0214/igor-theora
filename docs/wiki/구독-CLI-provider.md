@@ -133,7 +133,7 @@ CLI 신호를 지금 provider 오류 타입으로 바꾼다(`cliProcessError`, `
 - **바이너리가 없으면.** 선택 단계의 `blockedTargets.missing`이 "바이너리 없음으로 빠진 CLI 대상"을 센다. 대상이 하나도 남지 않으면 `noTarget`이 사용량 창·쉼이 있으면 그 오류를 먼저 내고, 그다음 바이너리 없음이면 `ErrProviderUnavailable`(전역 backoff 재시도, 문구에 설치·PATH·터미널 로그인 안내)이며, 그 밖은 기존 규칙(자격 거절이면 인증 대기)이다. 설치로 풀릴 대상이 사슬에 있으면 다른 대상의 자격 거절이 있어도 인증 대기에 들어가지 않는다. HTTP만 있는 사슬의 규칙은 바뀌지 않는다.
 - **모델 미지원 쉼은 대상 단위다.** HTTP는 계정 하나가 모델을 거절하면 그 계정·모델이 1시간 쉰다. CLI는 모델·강도 조합별로 따로 처리한다. 그래서 `accountResult`가 CLI의 `exhausted`를 `accounts.state`의 `cli_cooldowns`(키 `cliTargetKey` = provider·모델·강도)에 `recordCLICooldown`으로 적고 `targetBlocked`가 그 조합만 건너뛴다. 같은 모델의 다른 강도와 같은 provider의 다른 모델은 호출된다. 1시간이 지나면 다시 골라진다. 쉼 사유(대상·바이너리가 준 원인·고치라는 안내)는 `blockedTargets.cooldown.Body`로 `noTarget`의 `ErrAccountExhausted`에 실려 최종 실패 문구에 남는다. 사용량 멈춤은 강도를 가리지 않는다. agy에서 검증된 창이 없을 때의 요청 내 제외 범위는 계정 전체가 아니라 계정·모델이다.
 - **판정기는 CLI를 받지 않는다.** `validateJudge`(`core/config/judge.go`)가 거절한다. 판정은 run 하나에 여러 번 짧은 시간에 오는 요청이라 요청마다 바이너리를 띄우는 길에 맞지 않고, 판정기는 역할이 아니다 → [[교훈-판정기-회고]].
-- **창.** 예외가 없다. 목록·표에 없는 CLI 모델은 사용 모델 표에 창을 직접 적는다(`ResolveContextTokens`). 창 측정·강도 측정은 자격 파일과 HTTP client를 쓰므로 CLI에는 없다(서버는 `accountProviders` 밖 provider 측정을 400으로 거절한다). 창은 설계 대화 packet 예산과 사슬이 작은 창의 HTTP 대상으로 넘어갈 때의 compaction에 쓰인다.
+- **창.** 예외가 없다. 목록·표에 없는 CLI 모델은 사용 모델 표에 창을 직접 적는다(`ResolveContextTokens`). 창 측정·강도 측정은 자격 파일과 HTTP client를 쓰므로 CLI에는 없다(서버는 `accountProviders` 밖 provider 측정을 400으로 거절한다). 창은 설계 대화 packet 예산, 설계 대화 이어가기 판정, 사슬이 작은 창의 HTTP 대상(또는 `claudecode`)으로 넘어갈 때의 compaction에 쓰인다. agy 대상 자신의 요청에는 Theora 창 판정이 없다 → [[CLI-대상의-루프와-작업-폴더#agy에는 창을 맡긴다]].
 - **로그인 목록과 분리.** 로그인 provider 목록(`codex.Providers`, `accountProviders`, `theora login`)에는 CLI를 넣지 않는다. 역할 provider = 로그인 provider + CLI provider다.
 
 ## 콘솔

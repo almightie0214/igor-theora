@@ -45,7 +45,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[건너뛴-모델-기록]] — 건너뛴 사슬 대상의 이유·창이 `Skipped`·`provider_skipped`·`theora log` 모델 줄로 남는 경로.
 - [[구독-CLI-provider]] — `agy`·`claudecode`의 turn, 세션과 도구 호출, 실패 분류 및 사슬 연결.
 - [[agy-계정과-사용량]] — Windows 로그인 칸 정산·계정 교대의 한계, 사용량 신원 검증과 `disabled` 창 수용, 시작 정산 뒤 재확인, 칸 우회 전환 로그(`reason="slot"`), 콘솔 추가 흐름.
-- [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더와 `run-<id>-cli` worktree, 측정이 아닌 응답(`Agent`), 진행 기록, CLI 사슬의 lane 제외.
+- [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더와 `run-<id>-cli` worktree, 측정이 아닌 응답(`Agent`), agy 대상에는 Theora 창 판정·compaction을 하지 않는 규칙, 진행 기록, CLI 사슬의 lane 제외.
 - [[설정]] — 홈·프로젝트 설정 파일, 구조와 기본값, 저장·적용 시점.
 - [[홈-비밀-디렉터리]] — 홈 `secrets/`와 `config/`의 파일 구분, `config.SecretsDir()` 한 곳의 경로 계산, 옛 경로 호환 분기가 없는 이유, 기존 파일 이전의 몫.
 - [[교훈-판정기-회고]] — 교훈 쌍·digest(`retro` 역할의 `curate` 단계), 판정기(Jev·Google Decisions 등) 선택, 회고, 착륙 확인, 비교 채점.
@@ -95,6 +95,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - 계정이 거부되면 어떻게 되나? → [[Provider와-계정]], [[엔진-스케줄러]]
 - 역할 모델을 구독 CLI(`agy`·`claudecode`)로 바꾸면 무슨 일이 생기나 / 바이너리가 없거나 로그인 안 됐을 때 run은 어떻게 끝나나? → [[구독-CLI-provider]]
 - CLI 검토자·cause·advisor의 바이너리가 어디서 도나(`run-<id>-cli`) / CLI 구현자에 `delegate`가 없는 이유? → [[CLI-대상의-루프와-작업-폴더]]
+- agy로 도는 Goal review가 `compaction_failed`로 멈추지 않는 이유 / 요청이 설정 창보다 커도 agy에는 왜 `ErrWindowTooSmall`이 안 나나 / 사슬에 API 대상이 있으면 agy 첫 대상도 사전 검사를 받는 이유? → [[CLI-대상의-루프와-작업-폴더#agy에는 창을 맡긴다]], [[Goal-review-입력과-재시작#모델을 부르기 전에 압축이 성립하는지 본다]]
 - 자격·MCP·판정기 키·push 키는 어느 디렉터리에 있나 / `config/`에만 있는 옛 비밀 파일이 읽히지 않는 이유 / Jev 켜기·끄기(`judge.json`)만 왜 `config/`에 남았나? → [[홈-비밀-디렉터리]]
 - agy `disabled` 줄이 왜 형식 오류가 아니나 / 칸 우회 전환이 왜 `slot`으로 남나? → [[agy-계정과-사용량#비활성 창]], [[agy-계정과-사용량#시작 정산 뒤 재확인과 칸 우회 전환 기록]]
 - 계획과 다른 모델이 응답한 이유 / `theora log`의 `model A → B(quota …) → C` 줄? → [[건너뛴-모델-기록]]

@@ -21,7 +21,7 @@ Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하
 ## 자격과 계정
 
 - 자격은 홈 `~/.theora/secrets/<provider>-auth.json`(첫 계정), `<provider>-auth-<n>.json`(두 번째부터)에만 0600으로 둔다(`accountFileName`, `cmd/theora/account_login.go`). 계정 순서 `accounts.json`, 크레딧 `credits.json`, 포털 세션 `*.portal.json`과 브라우저 프로필 `*.browser/`도 같은 디렉터리이며 호출 지점은 `secretsDir()`(`cmd/theora/home_paths.go`)를 쓴다 → [[홈-비밀-디렉터리]]. 토큰은 로그·DB·오류·콘솔에 넣지 않는다. provider 오류는 알려진 자격 값으로 가린다.
-- 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. `fileProvider.Complete`(`cmd/theora/account_switch.go`)가 다음 (계정, 모델) 후보를 골라 보내고 막힌 대상은 건너뛴다. 창이 부족한 모델(`ErrWindowTooSmall`)이 먼저 오면 뒤의 작은 창으로 대체하지 않는다. agy 대상에는 Theora 창 판정·compaction을 하지 않는다.
+- 계정 순서는 `accounts.json`, 모델 사슬은 역할 목록 순서다. `fileProvider.Complete`(`cmd/theora/account_switch.go`)가 다음 (계정, 모델) 후보를 골라 보내고 막힌 대상은 건너뛴다. 창이 부족한 모델(`ErrWindowTooSmall`)이 먼저 오면 뒤의 작은 창으로 대체하지 않는다. agy 대상에는 Theora 창 판정·compaction을 하지 않는다(`windowTooSmall`이 `sent.Provider != "agy"`일 때만 창을 비교한다) → [[CLI-대상의-루프와-작업-폴더#agy에는 창을 맡긴다]].
 - OAuth 자격의 refresh는 엔진이 OS 파일 잠금 아래 하고 UI는 하지 않는다. Vertex 서비스 계정의 메모리 토큰 발급은 별도다(아래 참조). 계정 상태는 홈 `accounts.state`에 두고 한도·잔액 관측은 홈 DB(`quotas`, `quota_observations`)에 쓴다. 포털 조회는 사용량 화면을 볼 때만 한다.
 - 로그인은 임시 파일에 먼저 쓰고 `acceptLoggedInAccount`가 provider 일치·중복 계정(`account_already_registered`)을 확인한 뒤 새 번호를 `renameExclusive`로 선점한다. 번호는 한 번 쓰이면 재사용하지 않는다.
 - **다시 로그인(relogin).** 구독 계정은 같은 key의 자격 파일을 refresh·UA 갱신과 같은 파일 잠금 안에서 원자 교체한다(`replaceLoggedInAccount`). 순서·번호·크레딧 설정은 바뀌지 않는다. API 키 계정에는 쓰지 않으며 같은 신원이 다른 key에 있으면 거부한다. 토큰 교환 거부에는 짧은 OAuth `error` 식별자만 남긴다.

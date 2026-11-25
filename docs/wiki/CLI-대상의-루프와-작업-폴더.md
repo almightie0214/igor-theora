@@ -1,5 +1,5 @@
 ---
-description: CLI provider turn이 에이전트 루프·엔진과 만나는 경계 — 작업 폴더 기본값과 읽기 전용 역할의 run 임시 worktree, 측정이 아닌 응답(Agent), 진행 기록, 설계자 노출 상태, lane 제외
+description: CLI provider turn이 에이전트 루프·엔진과 만나는 경계 — 작업 폴더 기본값과 읽기 전용 역할의 run 임시 worktree, 측정이 아닌 응답(Agent), agy 대상의 창 판정 제외, 진행 기록, 설계자 노출 상태, lane 제외
 ---
 
 # CLI 대상의 루프와 작업 폴더
@@ -21,11 +21,23 @@ description: CLI provider turn이 에이전트 루프·엔진과 만나는 경�
 
 - **창 측정.** `Conversation.MeasureInput(req, resp)`(`core/agent/types.go`)는 `resp.Agent`이면 usage로 비율을 갱신하지 않는다. 대화에 비율이 아직 없으면(`CharsPerToken <= 0`) `AgentDefaultCharsPerToken`(1.3)을 둔다. 이 값은 운영 측정 최저 중앙값(claude-opus-5-5 1.36, 552건, 2026-11-19 이후)보다 낮게 잡은 보수 비율이고, 상수 옆 주석에 그 근거가 있다. 모델 이름별 표나 설정 키는 없다. 대화에 이미 `Prior`나 이전 non-agent 응답에서 온 비율이 있으면 agent 응답은 그 값을 바꾸지 않고, 첫 실측 응답이 오면 실측 비율로 바뀐다.
 
-  비율을 1(문자 하나 = 토큰 하나)로 두던 때는 실제보다 1.4~2.5배 크게 재서, 약 35만 자 Goal review 패킷이 `requestWindow`(`core/agent/compaction_run.go`, `입력 글자/(비율×compaction_percent)+고정 프롬프트`)에서 약 52만 토큰 창을 넘겼다. 근거 없는 1 대신 실측에 가까운 값을 쓰는 것이 이 상수의 이유이며, agent 응답의 누적 `Usage.Input`은 여전히 비율·창 계산에 쓰지 않는다. 기본 비율 덕에 바이너리 turn만 거친 대화도 요청마다 `NeedsWindow`가 있어, 사슬이 작은 창의 HTTP 대상이나 `claudecode` 대상으로 가면 기존 `ErrWindowTooSmall` → compaction 경로로 먼저 줄인다. 반면 `agy` 대상은 스스로 창을 관리하므로 Theora 창 판정·compaction을 하지 않고 요청을 그대로 보내며(`cmd/theora/account_switch.go`), 설계 대화의 이어가기 판정(`ContinuationFits`)만 예외로 1.3 비율과 설정 창을 쓴다. HTTP만 쓰는 대화의 첫 요청은 바뀌지 않는다(비율이 없으면 재지 않는다).
+  비율을 1(문자 하나 = 토큰 하나)로 두던 때는 실제보다 1.4~2.5배 크게 재서, 약 35만 자 Goal review 패킷이 `requestWindow`(`core/agent/compaction_run.go`, `입력 글자/(비율×compaction_percent)+고정 프롬프트`)에서 약 52만 토큰 창을 넘겼다. 근거 없는 1 대신 실측에 가까운 값을 쓰는 것이 이 상수의 이유이며, agent 응답의 누적 `Usage.Input`은 여전히 비율·창 계산에 쓰지 않는다. 기본 비율 덕에 바이너리 turn만 거친 대화도 요청마다 `NeedsWindow`가 있어, 사슬이 작은 창의 HTTP 대상이나 `claudecode` 대상으로 가면 기존 `ErrWindowTooSmall` → compaction 경로로 먼저 줄인다. 반면 `agy` 대상은 스스로 창을 관리하므로 Theora 창 판정·compaction을 하지 않고 요청을 그대로 보내며(`cmd/theora/account_switch.go`), 설계 대화의 이어가기 판정(`ContinuationFits`)만 예외로 1.3 비율과 설정 창을 쓴다 → [[CLI-대상의-루프와-작업-폴더#agy에는 창을 맡긴다]]. HTTP만 쓰는 대화의 첫 요청은 바뀌지 않는다(비율이 없으면 재지 않는다).
 - **같은 함수를 live 루프와 복원이 쓴다.** 루프(`loop.complete`)와 run 복원(`core/engine/conversation_events.go`의 `conversationFromEvents`)이 모두 이 함수로 응답을 받는다. `Agent`가 `model_response` payload에 저장되므로 복원도 같은 값을 본다. 비율은 `Conversation`에 있어 다음 round·설계 대화 턴(`Prior`)과 복원이 같은 값을 받는다.
 - **다음 요청 입력 측정.** `loop.lastInput`·`Result.Last.Input`은 `Agent` 응답이면 0이다.
 - **cache 관측.** `cacheNext`는 `Agent` 응답 뒤 비교 기준을 두지 않고 `judge`는 `Agent` 응답을 판정하지 않는다(`core/agent/cache_observation.go`) → [[캐시-유지-갱신]].
 - Usage 합계·`model_response` 기록·`usage` 행은 그대로 남는다.
+
+## agy에는 창을 맡긴다
+
+원인은 "CLI 응답의 대화 크기를 Theora가 1.3자/토큰으로 추정해도 agy 안의 실제 창과 맞는다"는 가정이었다. 운영에서 Goal review가 agy로 돌 때 이 추정이 실제보다 두 배 이상 커서(설계 자료의 2026-11-25 실측: 실제 약 2.83자/토큰, 실제 약 23만 토큰인 대화를 Theora는 약 49만으로 봄) 설정 창 512K의 compaction 시작선을 넘었고, 아직 읽지 않은 diff인 보호분이 목표선을 넘어 `compaction_failed`가 났다. 같은 실측에서 agy 자신은 약 52만 토큰을 넘기자 스스로 checkpoint(자체 compaction)를 돌려 거부 없이 이어서 응답했다. 이 수치는 설계 자료의 측정이며 이 위키를 쓰며 다시 재지 않았다. 그래서 agy 안의 context 관리는 agy에 맡기고 Theora는 원본(events)과 결과(submit·판정)만 쥔다.
+
+- **판정 한 곳.** `cmd/theora/account_switch.go`의 `windowTooSmall(sent, needs)`가 `fileProvider.Complete`의 고른 대상마다 부른다. `sent.Provider != "agy"`일 때만 `ContextTokens`와 `NeedsWindow`를 비교하므로 agy 대상은 요청 크기와 무관하게 보낸다. `ErrWindowTooSmall`을 만들고 루프가 `compactToWindow`로 받는(`core/agent/loop.go`) 경로는 이 판정 하나다. agy가 quota 등으로 건너뛰어져 사슬의 codex 같은 API 대상으로 넘어가면 그 대상의 창으로 판정한다(`cmd/theora/agy_quota_fallback_contract_test.go`의 `checkAgyWindowOutsourced`: agy는 창을 넘는 요청을 그대로 보내고, quota 건너뛰기 뒤 codex 872000은 `ErrWindowTooSmall`).
+- **claudecode는 그대로다.** claudecode는 세션을 놓치면 전체를 user 메시지 하나로 다시 보내 스스로 줄일 수 없고 agy처럼 측정하지도 않았다. 같은 방식으로 측정한 뒤에 옮길 후속이다.
+- **한 메시지 분할은 그대로다.** 메시지 하나가 약 20만 자를 넘으면 agy가 뒤를 자르므로 Theora가 보내는 쪽에서 나누는 규칙(`acpPrompt`)은 창 판정과 별개다 → [[구독-CLI-provider#agy의 긴 메시지 나누기]].
+- **설계 대화의 이어가기 판정은 예외다.** `core/agent/continuation.go`의 `ContinuationFits`는 agy에도 1.3 비율과 설정 창으로 추정한다. 넘으면 실패가 아니라 새 대화(checkpoint)로 전환하는 설계 대화 크기의 상한이기 때문이다. 설계 packet 예산(`designTextBudget`·`designContext`)도 agy의 `context_tokens`를 그대로 쓴다. 이것은 첫 패킷의 내용 선택이지 실패 판정이 아니다.
+- **받아들이는 비용.** agy가 줄인 내용은 Theora events에 남지 않는다. 원본은 events에 다 있고 agy는 `diff`와 자기 읽기 도구로 원문을 다시 읽을 수 있다(CLI에서 Theora `read_file`은 막혀 있다). 실측에서 agy 요약은 손실이 컸고(약 53.9만 → 1.9만 토큰) 자체 compaction에 약 286초가 걸렸다. 무출력 상한(`run_idle_timeout`, 기본 30분 → [[구독-CLI-provider]])이 그보다 크므로 통과하며, 이 상한을 5분 아래로 낮추면 안 된다.
+- **사슬 중간 전환.** agy run 도중 API 대상으로 넘어가면 Theora가 줄이지 않은 대화를 그 대상 창으로 다시 판정하므로 Theora compaction이 돌고 `compaction_failed`가 날 수도 있다. API 대상은 스스로 줄이지 않으므로 의도한 동작이다.
+- **Goal review 사전 검사.** 사슬에 API 대상이 하나라도 있으면 첫 대상이 agy여도 `checkGoalSpecSize`가 그 최소 창으로 미리 검사한다 → [[Goal-review-입력과-재시작#모델을 부르기 전에 압축이 성립하는지 본다]].
 
 ## 읽기 전용 역할의 작업 폴더
 
