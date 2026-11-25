@@ -132,16 +132,16 @@ it('confirms cap increases and unlimited costs but not decreases, and rejects in
   expect(screen.getByText('월 상한은 0 이상의 유한한 금액이어야 합니다.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
   change(cap, '10');
-  let dialog = await screen.findByRole('dialog', { name: '월 상한 변경' }, { timeout: 2500 });
+  let dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(0);
   change(cap, '0');
-  dialog = await screen.findByRole('dialog', { name: '월 상한 변경' }, { timeout: 2500 });
+  dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
   expect(dialog.textContent).toContain('무제한');
   await user.click(within(dialog).getByRole('button', { name: '월 상한 변경' }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1));
   change(cap, '4');
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2));
   expect(screen.queryByRole('dialog', { name: '월 상한 변경' })).toBeNull();
 });
 
@@ -150,12 +150,12 @@ it.each([2, 0])('confirms queued cap %s against the preceding completed decrease
   const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' });
   const held = deferred<Response>(); f.state.post = held.promise;
   change(cap, '1');
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1));
   change(cap, String(next));
   f.state.post = null;
   f.state.data = { ...f.state.data, revision: 'r1', judge: { ...f.state.data.judge, monthly_usd_cap: 1 } };
   await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', judge: f.state.data.judge })));
-  const dialog = await screen.findByRole('dialog', { name: '월 상한 변경' }, { timeout: 2500 });
+  const dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
   expect(dialog.textContent).toContain('$1');
   expect(dialog.textContent).toContain(next === 0 ? '무제한' : '$2');
   expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1);
@@ -174,7 +174,7 @@ it('recovers only the conflicted field and retains keys and unrelated forms even
   await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
   const time = await screen.findByLabelText('시각') as HTMLInputElement;
   f.state.status = 409; change(time, '04:15');
-  await box('retro').findByText('save refused', {}, { timeout: 2500 });
+  await box('retro').findByText('save refused');
   f.state.status = 200; f.state.read = Promise.resolve(Response.json({ error: 'recovery failed' }, { status: 500 }));
   await user.click(box('retro').getByRole('button', { name: '새로고침' }));
   await screen.findByText(/recovery failed/);

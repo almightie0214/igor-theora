@@ -58,7 +58,7 @@ it('shows collapsed independent Goal groups, whole-Goal completion and each Task
   act(() => store.tables({ project: 'A', tables: ['goals'] }));
   await waitFor(() => expect(within(goalRow('Alpha Goal')).queryByText('1/2')).toBeNull());
   expect(goalRow('Alpha Goal').querySelector('time')).toBeNull();
-}, 15_000);
+});
 
 it('switches Goal/Task views, retains separate column widths and exposes full times without opening the row', async () => {
   const user = userEvent.setup(); mount();
@@ -75,7 +75,7 @@ it('switches Goal/Task views, retains separate column widths and exposes full ti
   expect(within(row).getByRole('link', { name: 'AL-2 · Alpha' }).getAttribute('href')).toBe('/goal/g?project=A');
   const time = row.querySelector('time')!.closest('button')!;
   await user.hover(time);
-  expect((await screen.findByRole('tooltip', {}, { timeout: 2000 })).textContent).toBe('2026-01-01 10:00 KST');
+  expect((await screen.findByRole('tooltip')).textContent).toBe('2026-01-01 10:00 KST');
   await user.unhover(time);
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
   await user.keyboard('{Tab}');
@@ -89,7 +89,7 @@ it('switches Goal/Task views, retains separate column widths and exposes full ti
   expect(location.pathname).toBe('/done');
   await user.click(within(row).getByRole('link', { name: 'AL-2 · Alpha' }));
   await screen.findByText('Workspace /goal/g');
-}, 15_000);
+});
 
 it('sends three-state sorts, pages and search to the server, rejects stale responses, and keeps order out of URL/storage', async () => {
   const user = userEvent.setup(); const server = new Server();
@@ -126,7 +126,7 @@ it('sends three-state sorts, pages and search to the server, rejects stale respo
   await waitFor(() => expect(server.query().get('q')).toBe('needle'));
   expect(new URLSearchParams(location.search).has('sort')).toBe(false);
   expect(Object.keys(localStorage).every(key => !/(sort|filter)/i.test(key))).toBe(true);
-}, 15_000);
+});
 
 it('keeps multi-Goal filtering, missing selected values, menu focus and empty-result clearing through SSE', async () => {
   const user = userEvent.setup(); const fixture = new Server(); fixture.data.total = 52;
@@ -156,7 +156,7 @@ it('keeps multi-Goal filtering, missing selected values, menu focus and empty-re
   await user.click(screen.getByRole('button', { name: '필터 지우기' }));
   await screen.findByText('완료한 Task가 없습니다.');
   expect(new URLSearchParams(location.search).has('goal')).toBe(false);
-}, 15_000);
+});
 
 it('keeps sort and Goal filter across non-selection screens without re-fetching, and resets on a real selection change', async () => {
   const user = userEvent.setup(); const { server } = mount('/done?project=A'); await screen.findByText('1–2 / 2 Goal');
@@ -203,7 +203,7 @@ it('resets sort/filter on A → B → A and all → A → all but preserves them
     await user.click(await screen.findByRole('option', { name: to }));
   }
   expect(sortMark('완료')).toBe('descending');
-}, 20_000);
+});
 
 it('navigates a long Goal filter with Home/End and keeps virtual focus and selection on the final option', async () => {
   const user = userEvent.setup(); const server = new Server();
@@ -253,7 +253,7 @@ it('distinguishes initial/refresh errors, partial sources and healthy empty resu
   server.data = { ...server.data, partial: false, registry_error: '', projects: [] };
   act(() => store.setVisible(true));
   await screen.findByText('완료한 Task가 없습니다.'); expect(server.reads()).toHaveLength(count + 1);
-}, 15_000);
+});
 
 it('keeps the refresh-error notice and its rows through the follow-up round instead of flickering', async () => {
   const server = new Server(), followUp = deferred<Response>();

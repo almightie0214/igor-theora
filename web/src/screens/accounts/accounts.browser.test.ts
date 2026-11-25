@@ -52,13 +52,14 @@ beforeAll(async () => {
       },
     }] });
   await server.listen(); origin = server.resolvedUrls!.local[0];
-  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true });
+  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(0); context.setDefaultNavigationTimeout(0);
   page = await context.newPage(); cdp = await context.newCDPSession(page);
   await context.tracing.start({ screenshots: true, snapshots: true });
   page.on('console', message => messages.push(`${message.type()}: ${message.text()}`));
   page.on('pageerror', error => messages.push(`pageerror: ${error.message}`));
-}, 30000);
+});
 afterEach(async test => {
   if (test.task.result?.state !== 'fail') return;
   await mkdir(artifacts, { recursive: true });
@@ -98,7 +99,7 @@ it('reorders with a precise pointer and keyboard, refuses sorting and cancels Es
   await page.waitForFunction(() => document.querySelector('th[data-column="usage"]')?.getAttribute('aria-sort') !== 'none');
   await page.getByRole('button', { name: '1. one', exact: true }).focus(); await page.keyboard.press('Alt+ArrowDown');
   expect(await writes()).toHaveLength(2);
-}, 15000);
+});
 it('touch body scroll never reorders but a handle drag does, without crossing providers', async () => {
   await open(true);
   const body = await point('one'), target = await point('two');
@@ -115,7 +116,7 @@ it('touch body scroll never reorders but a handle drag does, without crossing pr
   await gesture(from, to);
   await page.waitForFunction('window.accountFixture.requests.length===1');
   expect((await writes())[0].body.accounts).toEqual(['two', 'one']);
-}, 15000);
+});
 
 it.each([{ key: 'one', enabled: true }, { key: 'two', enabled: false }])(
   'touch actions expose and change the saved credit toggle for $key (enabled=$enabled)', async ({ key, enabled }) => {
@@ -129,5 +130,5 @@ it.each([{ key: 'one', enabled: true }, { key: 'two', enabled: false }])(
     expect(await toggle.getAttribute('aria-pressed')).toBe(String(!enabled));
     expect(await page.evaluate('window.accountFixture.requests.filter(r=>r.path==="/provider/credits").map(r=>r.body)'))
       .toEqual([{ account: key, allow: !enabled }]);
-  }, 15000,
+  },
 );

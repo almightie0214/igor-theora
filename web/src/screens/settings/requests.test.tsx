@@ -34,14 +34,14 @@ async function perform(path: Endpoint) {
 it.each(endpoints)('%s sends exactly one POST and one follow-up GET on success', async path => {
   const f = await ready(path);
   await perform(path);
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
   expect(f.calls).toHaveLength(2);
 });
 it.each(endpoints.flatMap(path => [400, 409, 500].map(status => ({ path, status }))))('$path does not read settings after failed POST $status', async ({ path, status }) => {
   const f = await ready(path); f.state.status = status;
   await perform(path);
-  await screen.findByText('save refused', {}, { timeout: 2500 });
+  await screen.findByText('save refused');
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
   expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(0);
   expect(f.calls).toHaveLength(1);
@@ -63,7 +63,7 @@ it.each(endpoints)('%s coalesces a pre-response signal with its one direct statu
   const f = await ready(path), post = deferred<Response>(), read = deferred<Response>();
   f.state.post = post.promise; f.state.read = read.promise;
   await perform(path);
-  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1));
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(0);
   f.state.post = null;
@@ -75,7 +75,7 @@ it.each(endpoints)('%s coalesces a pre-response signal with its one direct statu
 it.each(endpoints)('%s retains a late signal after its direct status read has completed', async path => {
   const f = await ready(path), read = deferred<Response>(); f.state.read = read.promise;
   await perform(path);
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
   await act(async () => read.resolve(Response.json(f.state.data)));
   f.state.read = null;
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
@@ -86,7 +86,7 @@ it.each(endpoints)('%s retains a late signal after its direct status read has co
 it.each(endpoints)('%s does not lose an independent signal deferred during a failed write', async path => {
   const f = await ready(path), post = deferred<Response>(); f.state.post = post.promise;
   await perform(path);
-  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1));
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(0);
   f.state.post = null;
@@ -135,7 +135,7 @@ it.each(['/judge/settings', '/judge/cap'])('%s adds no direct follow-up read and
   f.calls.length = 0;
   if (path === '/judge/cap') fireEvent.change(screen.getByRole('spinbutton', { name: '월 상한 (USD)' }), { target: { value: '4' } });
   else await user.click(within(document.getElementById('judge')!).getAllByRole('button', { name: '저장' })[0]);
-  await waitFor(() => expect(f.calls).toHaveLength(1), { timeout: 2500 });
+  await waitFor(() => expect(f.calls).toHaveLength(1));
   expect(f.calls[0].path).toBe(path);
   await act(async () => {});
   expect(f.calls).toHaveLength(1);
@@ -163,7 +163,7 @@ it.each(['cancel-judge', 'cancel-retrieval', 'recover-retro'].flatMap(entry => [
       await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
       f.state.status = 409;
       fireEvent.change(screen.getByLabelText('시각'), { target: { value: '04:15' } });
-      await within(document.getElementById('retro')!).findByText('save refused', {}, { timeout: 2500 });
+      await within(document.getElementById('retro')!).findByText('save refused');
       f.state.status = 200;
     }
     const old = structuredClone(f.state.data), first = deferred<Response>(), trailing = deferred<Response>();

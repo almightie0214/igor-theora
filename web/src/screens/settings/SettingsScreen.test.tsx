@@ -53,7 +53,7 @@ it('validates raw numbers, debounces valid values, preserves errors and retries 
   f.state.status = 400;
   change(parallel, '4'); change(parallel, '6');
   expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(0);
-  await screen.findByText('save refused', {}, { timeout: 2500 });
+  await screen.findByText('save refused');
   expect(parallel.value).toBe('6');
   expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(1);
   f.state.status = 200;
@@ -145,7 +145,7 @@ it('saves retro frequency and time, reports run failure, and shows actual run st
   const time = screen.getByLabelText('시각');
   change(time, ''); expect(screen.getByText('빈도와 시각을 확인하세요.')).toBeTruthy();
   change(time, '04:15');
-  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/retro')).toBe(true), { timeout: 2500 });
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/retro')).toBe(true));
   f.state.status = 500;
   await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
   await screen.findByText('save refused');

@@ -39,7 +39,7 @@ it('opens both usage addresses with defaults, independent OR facets, AND dimensi
   await choose('계정', /^미기록 /); expect(f.latest().getAll('account')).toEqual(['all']);
   await choose('계정', /^all /); expect(f.latest().has('account')).toBe(false);
   expect(f.calls.filter(call => call.init.method === 'POST').map(call => call.url.pathname)).toEqual(['/quota/refresh']);
-}, 15000);
+});
 it('keeps disappearing selections checked at zero, clears only filters and retains range/grouping', async () => {
   const f = mountUsage(); await settle(); await choose('프로바이더', /^Codex /);
   f.state.empty = true; await act(async () => f.store.tables({ project: 'B', tables: ['usage'] }));
