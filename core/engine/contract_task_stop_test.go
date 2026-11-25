@@ -409,3 +409,281 @@ func checkReturnedFailurePrepare(t *testing.T, f *fixture) {
 		t.Fatal("first execution after prerequisite did not use fresh prepare", impl)
 	}
 }
+
+type mergeHoldGate struct {
+	mu      sync.Mutex
+	entered chan struct{}
+	release chan struct{}
+	started bool
+}
+
+func (g *mergeHoldGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	if filepath.Base(path) == "integration" {
+		g.mu.Lock()
+		first := !g.started
+		if first {
+			g.started = true
+		}
+		g.mu.Unlock()
+		if first {
+			close(g.entered)
+			select {
+			case <-g.release:
+			case <-ctx.Done():
+				return gate.Report{}, ctx.Err()
+			}
+		}
+	}
+	return scriptGate{}.Run(ctx, path, commands, opts)
+}
+
+func caseTaskStopMergeWait(t *testing.T) {
+	t.Parallel()
+	t.Run("waiting_merge_lock", parallelFixtureBubble(checkStopWaitingMergeLock))
+	for _, published := range []bool{true, false} {
+		name := "stop_publication_deferred_absent"
+		if published {
+			name = "stop_publication_deferred_published"
+		}
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) { checkStopPublicationDeferred(t, published) }))
+	}
+	t.Run("merge_retry_validated_stop", parallelFixtureBubble(checkStopValidatedMergeLock))
+	for _, restart := range []bool{false, true} {
+		name := "idle_user_stop_deferred"
+		if restart {
+			name = "idle_restart_stop_deferred"
+		}
+		t.Run(name, parallelFixtureBubble(func(t *testing.T) { checkIdleStopPublicationDeferred(t, restart) }))
+	}
+}
+
+func checkStopWaitingMergeLock(t *testing.T) {
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	mg := &mergeHoldGate{entered: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { closeOnce(mg.release) })
+	f.e.deps.Gate = mg
+	f.e.deps.Limits.MaxParallelTasks = 2
+	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		f.moveMain(f.commit(map[string]string{"other.txt": "moved main\n"}))
+		return passReview(), nil
+	})
+	clearSelection(t, f)
+	selectExecution(t, f, "task", "start", "g1/t1")
+	f.tick()
+	awaitSignal(t, f.waitCtx, mg.entered)
+
+	selectExecution(t, f, "task", "start", "g1/t2")
+	f.tick()
+	awaitHeld(f, "t2", "merge")
+	j2 := f.e.active[taskKey{"g1", "t2"}]
+	selectExecution(t, f, "task", "stop", "g1/t2")
+	f.tick()
+	awaitAttempt(f, j2)
+	f.tick()
+	if task := f.task("t2"); task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
+		t.Fatalf("waiting merge did not finish stopping while merge lock was held: %+v", task)
+	}
+	if f.task("t1").Status != graph.Running || f.e.active[taskKey{"g1", "t2"}] != nil {
+		t.Fatal("stopping waiter disturbed holder or left waiter active")
+	}
+	closeOnce(mg.release)
+	f.until(func() bool { return f.task("t1").Status == graph.Done })
+	selectExecution(t, f, "task", "start", "g1/t2")
+	f.until(func() bool { return f.task("t2").Status == graph.Done })
+}
+
+func checkStopPublicationDeferred(t *testing.T, published bool) {
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	mg := &mergeHoldGate{entered: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { closeOnce(mg.release) })
+	f.e.deps.Gate = mg
+	f.e.deps.Limits.MaxParallelTasks = 2
+	entered := make(chan struct{})
+	var mu sync.Mutex
+	pushCalls := 0
+	failFetches := 0
+	f.e.deps.Git = publicationGit{
+		Git: f.git,
+		push: func(ctx context.Context, remote, commit, branch string) error {
+			mu.Lock()
+			pushCalls++
+			first := pushCalls == 1
+			mu.Unlock()
+			if !first {
+				return f.git.PushCommit(ctx, remote, commit, branch)
+			}
+			if published {
+				if err := f.git.PushCommit(ctx, remote, commit, branch); err != nil {
+					return err
+				}
+			}
+			close(entered)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		fetch: func(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+			mu.Lock()
+			fail := failFetches > 0
+			if fail {
+				failFetches--
+			}
+			mu.Unlock()
+			if fail {
+				return gitops.CommandResult{}, errors.New("publication lookup unavailable")
+			}
+			return f.git.Fetch(ctx, remote, branch)
+		},
+	}
+	f.provider.set("t2/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		f.moveMain(f.commit(map[string]string{"other.txt": "moved main\n"}))
+		return passReview(), nil
+	})
+	clearSelection(t, f)
+	selectExecution(t, f, "task", "start", "g1/t1")
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	j1 := f.e.active[taskKey{"g1", "t1"}]
+
+	selectExecution(t, f, "task", "start", "g1/t2")
+	f.tick()
+	awaitHeld(f, "t2", "merge")
+
+	mu.Lock()
+	failFetches = 2
+	mu.Unlock()
+	selectExecution(t, f, "task", "stop", "g1/t1")
+	f.tick()
+	awaitAttempt(f, j1)
+	awaitSignal(t, f.waitCtx, mg.entered)
+
+	if err := f.e.Tick(f.ctx); err != nil {
+		t.Fatalf("Tick failed or blocked while merge lock was held: %v", err)
+	}
+	if f.task("t1").Status != graph.Running || f.e.active[taskKey{"g1", "t1"}] != j1 {
+		t.Fatalf("deferred stop lost running/stopping occupancy: %+v active=%v", f.task("t1"), f.e.active[taskKey{"g1", "t1"}] != nil)
+	}
+
+	closeOnce(mg.release)
+	want := graph.Paused
+	if published {
+		want = graph.Done
+	}
+	f.until(func() bool { return f.task("t1").Status == want && f.task("t2").Status == graph.Done })
+	if published && f.task("t1").MergedCommit == "" {
+		t.Fatal("confirmed published stop missing merged commit")
+	}
+	if !published && f.task("t1").PauseReason != graph.UserStop {
+		t.Fatalf("absent publication stop pause reason = %q", f.task("t1").PauseReason)
+	}
+	mu.Lock()
+	calls := pushCalls
+	mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("expected 2 pushes (t1 once, t2 once), got %d", calls)
+	}
+}
+
+func checkStopValidatedMergeLock(t *testing.T) {
+	f := newFixture(t, []graph.Task{
+		{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt", "base.txt"}},
+		{ID: "t2", Touches: []string{"t2.txt"}},
+	}, nil)
+	mg := &mergeHoldGate{entered: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(func() { closeOnce(mg.release) })
+	f.e.deps.Gate = mg
+	f.e.deps.Limits.MaxParallelTasks = 2
+	round2 := make(chan struct{})
+	round2Release := make(chan struct{})
+	t.Cleanup(func() { closeOnce(round2Release) })
+	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return writeSubmit("base.txt", "t1 round 1\n"), nil
+		}
+		closeOnce(round2)
+		select {
+		case <-round2Release:
+			return writeSubmit("base.txt", "t1 round 2\n"), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.provider.set("t2/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		f.moveMain(f.commit(map[string]string{"other.txt": "moved for t2\n"}))
+		return passReview(), nil
+	})
+	firstPush := true
+	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
+		if firstPush {
+			firstPush = false
+			f.moveMain(f.commit(map[string]string{"base.txt": "upstream conflict\n"}))
+			return errors.New("non-fast-forward")
+		}
+		return f.git.PushCommit(ctx, remote, commit, branch)
+	}}
+	clearSelection(t, f)
+	selectExecution(t, f, "task", "start", "g1/t1")
+	f.tick()
+	awaitSignal(t, f.waitCtx, round2)
+
+	selectExecution(t, f, "task", "start", "g1/t2")
+	f.tick()
+	awaitSignal(t, f.waitCtx, mg.entered)
+
+	closeOnce(round2Release)
+	awaitHeld(f, "t1", "merge")
+	j1 := f.e.active[taskKey{"g1", "t1"}]
+	selectExecution(t, f, "task", "stop", "g1/t1")
+	f.tick()
+	awaitAttempt(f, j1)
+	merges := runsAt(f.runs("t1"), "merge")
+	if len(merges) != 2 || merges[1].Status != "interrupted" || !strings.Contains(merges[1].Result, `"publication_unknown":true`) {
+		t.Fatalf("stopped validated retry did not record publication_unknown without blocking: %+v", merges)
+	}
+	if err := f.e.Tick(f.ctx); err != nil {
+		t.Fatalf("Tick failed while merge lock was held: %v", err)
+	}
+	if f.task("t1").Status != graph.Running || f.e.active[taskKey{"g1", "t1"}] != j1 {
+		t.Fatalf("deferred validated stop did not stay stopping: %+v", f.task("t1"))
+	}
+	closeOnce(mg.release)
+	f.until(func() bool { return f.task("t1").Status == graph.Paused && f.task("t2").Status == graph.Done })
+	if f.task("t1").PauseReason != graph.UserStop {
+		t.Fatalf("pause reason = %q", f.task("t1").PauseReason)
+	}
+}
+
+func checkIdleStopPublicationDeferred(t *testing.T, restart bool) {
+	f := prerequisiteFixture(t)
+	g := &taskStopGit{Git: f.git, entered: make(chan struct{}), publish: false, unknown: true}
+	f.e.deps.Git = g
+	f.tick()
+	awaitSignal(t, f.waitCtx, g.entered)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	f.cancel()
+	awaitAttempt(f, j)
+	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
+	t.Cleanup(f.cancel)
+	f.deps.Git = f.git
+	f.e = New(f.deps)
+	if restart {
+		addPrerequisite(t, f)
+	} else {
+		selectExecution(t, f, "task", "stop", "g1/t1")
+	}
+	if !f.e.tryLockMerge() {
+		t.Fatal("merge lock already held")
+	}
+	if err := f.e.Tick(f.ctx); err != nil {
+		t.Fatalf("idle stop Tick blocked or failed: %v", err)
+	}
+	if f.task("t1").Status != graph.Running || f.e.active[taskKey{"g1", "t1"}] != nil {
+		t.Fatalf("idle deferred stop changed state or launched job: %+v active=%v", f.task("t1"), f.e.active[taskKey{"g1", "t1"}] != nil)
+	}
+	f.e.unlockMerge()
+	f.tick()
+	if restart {
+		assertPrerequisiteRestart(t, f, 2, graph.Pending)
+	} else if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.UserStop {
+		t.Fatalf("idle stop did not settle after unlock: %+v", task)
+	}
+}

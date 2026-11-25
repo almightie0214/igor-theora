@@ -68,8 +68,33 @@ func (e *Engine) retryLater(key string) {
 	e.wakeInRun(e.retryAt[key].Sub(e.deps.Clock.Now()))
 }
 
+func (e *Engine) lockMerge(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case e.mergeMu <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (e *Engine) tryLockMerge() bool {
+	select {
+	case e.mergeMu <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 func (e *Engine) unlockMerge() {
-	e.mergeMu.Unlock()
+	select {
+	case <-e.mergeMu:
+	default:
+		panic("engine: unlock of unlocked merge lock")
+	}
 	e.Wake()
 }
 

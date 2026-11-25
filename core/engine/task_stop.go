@@ -13,8 +13,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+var errMergeLockBusy = errors.New("merge lock busy")
+
 // Selection is already durable before this tick signals a worker; do not use switching, because process replacement leaves running Tasks for startup.
 func (e *Engine) stopTasks(ctx context.Context) error {
+	e.stopDeferred = nil
 	tasks, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
@@ -65,6 +68,13 @@ func (e *Engine) stopIdleTasks(ctx context.Context, tasks []graph.Task) error {
 		}
 		out := outcome{event: graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted}}
 		if err := e.stoppedResult(ctx, &job{task: task, userStop: !state.Selected, restartStop: restart}, &out); err != nil {
+			if errors.Is(err, errMergeLockBusy) {
+				if e.stopDeferred == nil {
+					e.stopDeferred = map[taskKey]bool{}
+				}
+				e.stopDeferred[taskKey{task.GoalID, task.ID}] = true
+				continue
+			}
 			return err
 		}
 		if err := e.applyCompleted(ctx, task, out); err != nil {
@@ -74,13 +84,21 @@ func (e *Engine) stopIdleTasks(ctx context.Context, tasks []graph.Task) error {
 	return nil
 }
 
+func (e *Engine) collectStopped(ctx context.Context, j *job, result *outcome) (bool, error) {
+	err := e.stoppedResult(ctx, j, result)
+	if errors.Is(err, errMergeLockBusy) {
+		return true, nil
+	}
+	return err != nil, err
+}
+
 // Collection's ordinary failure write can discover a claim committed after the
 // stop snapshot. Keep ownership until the same stop finalizer settles it.
 func (e *Engine) collectJob(ctx context.Context, j *job, result *outcome) (bool, error) {
 	if result.restartStop {
 		j.restartStop = true // The joined worker no longer reads the stop reason.
 	}
-	if err := e.stoppedResult(ctx, j, result); err != nil {
+	if retain, err := e.collectStopped(ctx, j, result); retain {
 		return true, err
 	}
 	if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
@@ -95,7 +113,7 @@ func (e *Engine) collectJob(ctx context.Context, j *job, result *outcome) (bool,
 	err := e.applyCompleted(ctx, j.task, *result)
 	if err == store.ErrClaimRestart {
 		j.restartStop = true
-		if err := e.stoppedResult(ctx, j, result); err != nil {
+		if retain, err := e.collectStopped(ctx, j, result); retain {
 			return true, err
 		}
 		err = e.applyCompleted(ctx, j.task, *result)
@@ -121,8 +139,11 @@ func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) err
 	if err != nil {
 		return err
 	}
-	commit, err := e.stoppedPublication(ctx, j.task, runs)
+	commit, err := e.stoppedPublicationWith(ctx, j.task, runs, false)
 	if err != nil {
+		if errors.Is(err, errMergeLockBusy) {
+			return errMergeLockBusy
+		}
 		return fmt.Errorf("task stop publication check: %w", err)
 	}
 	if commit != "" {
@@ -169,6 +190,10 @@ func (e *Engine) cleanStoppedRuns(ctx context.Context, task graph.Task, runs []s
 // Durable success is final even before the Task transition.
 // Otherwise check every recorded intent: process death can leave an empty result, and a later failed confirmation must not hide the original evidence.
 func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs []store.Run) (string, error) {
+	return e.stoppedPublicationWith(ctx, task, runs, true)
+}
+
+func (e *Engine) stoppedPublicationWith(ctx context.Context, task graph.Task, runs []store.Run, wait bool) (string, error) {
 	var validated []mergeValidated
 	var last store.Run
 	unknown := false
@@ -208,7 +233,7 @@ func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs [
 		}
 		return "", nil
 	}
-	return e.checkStoppedPublication(ctx, task, last, validated)
+	return e.checkStoppedPublication(ctx, task, last, validated, wait)
 }
 
 func (e *Engine) closeStoppedMerge(ctx context.Context, run store.Run) error {
@@ -219,8 +244,14 @@ func (e *Engine) closeStoppedMerge(ctx context.Context, run store.Run) error {
 	return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, string(data), e.deps.Clock.Now())
 }
 
-func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run, validated []mergeValidated) (string, error) {
-	e.mergeMu.Lock()
+func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run, validated []mergeValidated, wait bool) (string, error) {
+	if wait {
+		if err := e.lockMerge(ctx); err != nil {
+			return "", err
+		}
+	} else if !e.tryLockMerge() {
+		return "", errMergeLockBusy
+	}
 	defer e.unlockMerge()
 	remote, err := e.mainRemote(ctx)
 	if err == nil {

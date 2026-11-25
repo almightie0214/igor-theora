@@ -31,7 +31,7 @@ func TestReviewerPairs(t *testing.T) {
 			checkReviewerResult(t, mode)
 		}))
 	}
-	for _, mode := range []string{"no-design", "design", "updated", "goal-review", "write-error"} {
+	for _, mode := range []string{"no-design", "design", "updated", "goal-review", "write-error", "merge-lock"} {
 		t.Run("defect/"+mode, parallelFixtureBubble(func(t *testing.T) {
 
 			checkReviewerDefect(t, mode)
@@ -109,8 +109,10 @@ func checkReviewerResult(t *testing.T, mode string) {
 		cleaned := make(chan struct{}, 1)
 		f.e.deps.Git = &reviewerCleanupGit{Git: f.git, f: f, cleaned: cleaned}
 		func() {
-			f.e.mergeMu.Lock()
-			defer f.e.mergeMu.Unlock()
+			if !f.e.tryLockMerge() {
+				t.Fatal("merge lock already held")
+			}
+			defer f.e.unlockMerge()
 			f.until(func() bool { return f.e.goalReview != nil })
 			awaitSignal(t, f.waitCtx, cleaned)
 		}()
@@ -215,6 +217,10 @@ func checkReviewerDefect(t *testing.T, mode string) {
 	}
 	addReviewerDefect(f, goal)
 	addReviewerDefect(f, graph.Goal{ID: "theora-hidden", Title: "Reserved", Spec: "Reserved", DefectOf: "g1/t1"})
+	if mode == "merge-lock" {
+		checkDefectMergeUnlock(t, f)
+		return
+	}
 	f.tick()
 	if mode == "updated" {
 		if _, err := os.Stat(filepath.Join(f.e.lessonsDir(), "reviewer", "log")); !os.IsNotExist(err) {
@@ -231,6 +237,36 @@ func checkReviewerDefect(t *testing.T, mode string) {
 		return
 	}
 	checkReviewerDefectPair(t, f, mode, passed, want)
+}
+
+func checkDefectMergeUnlock(t *testing.T, f *fixture) {
+	wakes := 0
+	prev := f.e.deps.AfterWake
+	f.e.deps.AfterWake = func() {
+		wakes++
+		prev()
+	}
+	if !f.e.tryLockMerge() {
+		t.Fatal("merge lock already held")
+	}
+	f.tick()
+	if _, err := os.Stat(filepath.Join(f.e.lessonsDir(), "reviewer", "log")); !os.IsNotExist(err) {
+		t.Fatalf("recorded defect while merge lock was held: %v", err)
+	}
+	f.e.unlockMerge()
+	wakes = 0
+	f.tick()
+	if wakes == 0 {
+		t.Fatal("recordDefectLessons did not release through unlockMerge")
+	}
+	if got := lessonFile(t, f, "reviewer/log"); got == "" {
+		t.Fatal("defect lesson was not recorded after unlock")
+	}
+	wakes = 0
+	f.tick()
+	if wakes != 0 {
+		t.Fatalf("settled defect lesson kept waking ticks: wakes=%d", wakes)
+	}
 }
 
 func addReviewerDefect(f *fixture, goal graph.Goal) {

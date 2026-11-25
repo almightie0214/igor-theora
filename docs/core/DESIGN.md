@@ -68,7 +68,7 @@
 3. **capture**: 후보는 구현자의 직접 commit·reset 여부와 관계없이 capture 뒤 worktree HEAD이며, 남은 변경은 엔진이 그 위에 고정 신원으로 commit한다. 후보는 attempt base를 포함해야 하고 무변경은 앞 후보(없으면 base)와 내용을 비교하며, 앞 후보 없이 내용이 base와 같으면 기존 예외 외에는 `empty_candidate`이고 충돌 표식은 attempt base 기준으로 검사해 충돌 round로 돌려보낸다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
 4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만. 검토자 명령 serve 뒤 후보와 worktree가 다르면 엔진이 후보로 되돌리고 기존 검토 run 실패(`tool_denied`)로 처리하며 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 되돌리기만 하고 기존 중단 규칙을 따른다.
 5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사·gate 실패·리뷰 반려·충돌은 되풀이가 없는 한 같은 대화의 다음 fix round로 간다. 같은 blocking 지적이 두 번 연속 미해결이거나, 앞 수정 round의 gate 실패 항목이 반복되거나, 연속 미해결 충돌의 남은 표식 파일이 겹치면 소진 실패다. 횟수로 attempt를 끝내지 않는다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
-6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
+6. **merge**: 프로젝트별 merge 잠금(대기는 취소로 풀림) 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 
 - 재시작하면 열린 run은 interrupted로 닫고, 진행 중이던 attempt는 capture부터 다시 한다(capture → review → gate). 단계 중간 재개는 없다.
 - 분할로 pending이 된 Task는 선행이 끝난 뒤에도 그 attempt의 죽은 worktree를 이어 쓰지 않고 prepare부터 다시 한다(round 1). 분할의 통합 의무는 앞 분할의 것을 대체한다(원 사양은 그대로). 통합 의무는 그때 implement가 한다.
@@ -84,7 +84,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 우선순위는 경로 배제를 통과한 후보 사이의 순서다: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq. job 없는 running Task도 경로를 점유하지만 실제 job이 없으면 슬롯을 소비하지 않는다.
 - 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다.
 - 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
-- 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 `checkStoppedPublication`의 merge 잠금·fetch는 예외다.
+- 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 경로는 merge 잠금을 기다리지 않고 잠겨 있으면 게시 미확정(`stopping`)으로 남겨 잠금 해제 뒤 다음 tick에서 다시 확인하며, 잠금을 얻은 경우의 fetch만 예외다.
 
 ## 5. 저장
 

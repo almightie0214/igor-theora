@@ -38,7 +38,10 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 		if len(a.validated) == 0 {
 			return err
 		}
-		e.mergeMu.Lock() // Confirm an earlier publication before returning.
+		if !e.tryLockMerge() {
+			result.PublicationUnknown, result.Continue = true, nil
+			return &agent.RunError{Failure: string(graph.Interrupted), Cause: err}
+		}
 	}
 	defer e.unlockMerge()
 	defer func() { err = e.finishDirectMerge(ctx, a, result, err) }()
@@ -137,7 +140,9 @@ func (e *Engine) holdAttempt(a *attemptState, held bool) {
 
 func (e *Engine) lockAttemptMerge(ctx context.Context, a *attemptState) error {
 	e.holdAttempt(a, true)
-	e.mergeMu.Lock()
+	if err := e.lockMerge(ctx); err != nil {
+		return err
+	}
 	if a.job == nil {
 		return nil
 	}

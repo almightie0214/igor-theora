@@ -412,12 +412,14 @@ func bubblecaseRebuildMergeAfterLock(t *testing.T) {
 			}
 		}
 	}
-	f.e.mergeMu.Lock()
+	if !f.e.tryLockMerge() {
+		t.Fatal("merge lock already held")
+	}
 	close(finishGate)
 	awaitSignal(t, f.waitCtx, notice)
 	candidate := runsAt(f.runs("t1"), "merge")[0].CandidateCommit
-	f.e.mergeMu.Unlock()
-	awaitSignal(t, f.waitCtx, notice)
+	f.e.unlockMerge()
+	synctest.Wait()
 	switchBuild(t, f)
 	first := runsAt(f.runs("t1"), "merge")[0]
 	if first.Status != "interrupted" || !strings.Contains(first.Result, `"held":true`) || f.publishedHead() == candidate {

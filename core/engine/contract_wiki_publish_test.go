@@ -170,12 +170,14 @@ func bubblewikiPublishConflictLocked(t *testing.T) {
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human})
 	f.moveMain(moved)
 	// The publication job waits outside Tick for the merge lock.
-	f.e.mergeMu.Lock()
+	if !f.e.tryLockMerge() {
+		t.Fatal("merge lock already held")
+	}
 	f.tick()
 	if f.e.wiki == nil || f.publishedHead() != moved {
 		t.Fatalf("잠금 중 게시 job이 없거나 게시됨: wiki=%t main=%s", f.e.wiki != nil, f.publishedHead())
 	}
-	f.e.mergeMu.Unlock()
+	f.e.unlockMerge()
 	wikiFinish(t, f)
 	if string(wikiNotes(t, f, first.ID)["wiki_dropped"]) != "true" || f.publishedHead() != moved {
 		t.Fatal("충돌 commit을 버리지 않거나 사람 변경을 덮음")
@@ -251,13 +253,23 @@ func wikiPublishLock(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPu
 
 func bubblewikiPublishLock(t *testing.T) {
 
-	f, _ := newWikiPublish(t)
-	f.e.mergeMu.Lock()
+	f, run := newWikiPublish(t)
+	if !f.e.tryLockMerge() {
+		t.Fatal("merge lock already held")
+	}
+	cancelCtx, cancel := context.WithCancel(f.ctx)
+	canceled := make(chan error, 1)
+	go func() { canceled <- f.e.publishWiki(cancelCtx, run.ID) }()
+	synctest.Wait()
+	cancel()
+	if err := awaitSignal(t, f.waitCtx, canceled); !errors.Is(err, context.Canceled) {
+		t.Fatalf("wiki lock wait did not unblock on cancel: %v", err)
+	}
 	f.tick()
 	if f.e.wiki == nil || f.publishedHead() != f.base {
 		t.Fatal("Task merge 잠금 중 위키 게시")
 	}
-	f.e.mergeMu.Unlock()
+	f.e.unlockMerge()
 	wikiFinish(t, f)
 	wikiPublishMain(t, f)
 }
