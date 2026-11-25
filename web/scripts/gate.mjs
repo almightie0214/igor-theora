@@ -1,13 +1,47 @@
 import { execFileSync, spawn } from 'node:child_process';
-import {
-  appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync,
-} from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import {
+  buildWebGraph,
+  findUncoveredTestOnlyFiles,
+  hasTopLevelSideEffects,
+  isBrowserTest,
+  isMarkdown,
+  isRegularFile,
+  isSpecFile,
+  isTestOnlyPathName,
+  matchGlobList,
+  matchGlobPattern,
+  matchesTestOnlyGlobs,
+  normalizeRepoPath,
+  repoFileExists,
+  repoRoot,
+  screenOf,
+  toPosix,
+  webDir,
+} from './gate-graph.mjs';
 
-export const webDir = resolve(fileURLToPath(new URL('..', import.meta.url)));
-export const repoRoot = resolve(webDir, '..');
+export {
+  buildWebGraph,
+  findUncoveredTestOnlyFiles,
+  hasTopLevelSideEffects,
+  isBrowserTest,
+  isMarkdown,
+  isRegularFile,
+  isSpecFile,
+  isTestOnlyPathName,
+  matchGlobList,
+  matchGlobPattern,
+  matchesTestOnlyGlobs,
+  normalizeRepoPath,
+  repoFileExists,
+  repoRoot,
+  screenOf,
+  toPosix,
+  webDir,
+};
+
 export const BROWSER_TEST_GLOB = 'src/**/*.browser.test.{ts,tsx}';
 export const VITEST_JUNIT_REL = 'test-results/junit/vitest.xml';
 export const BROWSER_JUNIT_REL = 'test-results/junit/browser.xml';
@@ -18,12 +52,6 @@ const FULL_TRIGGER_FILES = new Set([
   'web/vitest.config.ts', 'web/eslint.config.js', 'web/playwright.config.ts',
   'web/tsconfig.json', 'web/vite.config.ts',
 ]);
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'test-results', 'playwright-report']);
-const SOURCE_EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs'];
-const TEST_ONLY_NAME_PATTERNS = [
-  /\.test\.[^/]+$/, /-fixture\.[^/]+$/, /test-helpers/,
-  /(?:^|\/)test-harness/, /(?:^|\/)testData/, /^web\/src\/test-setup\.ts$/,
-];
 
 // Same volatile-token rules as core/gate/go_output.go normalizeFailureText.
 const RE_ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
@@ -35,12 +63,7 @@ const RE_LOOPBACK_PORT = /((?:\b(?:127\.0\.0\.1|localhost)|\[::1\])):\d+\b/g;
 const RE_ELAPSED = /\b(?:\d+m\d+(?:\.\d+)?(?:ns|µs|μs|ms|s)|\d+(?:\.\d+)?(?:ns|µs|μs|ms|s|m))\b/g;
 const RE_XML_INVALID_CTRL = /[\x00-\x08\x0B\x0C\x0E-\x1F]/g;
 
-export const toPosix = filePath => filePath.replace(/\\/g, '/');
-export const normalizeRepoPath = raw => toPosix(raw.trim()).replace(/^\.\//, '');
-export const isMarkdown = filePath => filePath.toLowerCase().endsWith('.md');
-export const isBrowserTest = filePath => /^web\/src\/.*\.browser\.test\.tsx?$/.test(filePath);
 export const isFullTrigger = filePath => filePath.startsWith('web/scripts/') || FULL_TRIGGER_FILES.has(filePath);
-export const isTestOnlyPathName = filePath => TEST_ONLY_NAME_PATTERNS.some(p => p.test(filePath));
 
 export function parseChangedFile(text) {
   const modified = [], deleted = [], units = [];
@@ -64,207 +87,6 @@ export function normalizeFailureText(text) {
     .replace(RE_CLOCK_TIME, '<time>')
     .replace(RE_LOOPBACK_PORT, '$1:<port>')
     .replace(RE_ELAPSED, '<dur>');
-}
-
-function expandBraces(pattern) {
-  const match = /\{([^{}]+)\}/.exec(pattern);
-  if (!match) return [pattern];
-  const pre = pattern.slice(0, match.index);
-  const suf = pattern.slice(match.index + match[0].length);
-  return match[1].split(',').flatMap(opt => expandBraces(`${pre}${opt}${suf}`));
-}
-
-function singleGlobToRegExp(pattern) {
-  let regex = '^';
-  for (let i = 0; i < pattern.length; i++) {
-    const ch = pattern[i];
-    if (ch === '*' && pattern[i + 1] === '*') {
-      const hasSlash = pattern[i + 2] === '/';
-      regex += hasSlash ? '(?:.*/)?' : '.*';
-      i += hasSlash ? 2 : 1;
-    } else if (ch === '*') regex += '[^/]*';
-    else if (ch === '?') regex += '[^/]';
-    else if ('.+^$()|[]\\{}'.includes(ch)) regex += `\\${ch}`;
-    else regex += ch;
-  }
-  return new RegExp(`${regex}$`);
-}
-
-export function matchGlobPattern(pattern, target) {
-  const normalized = normalizeRepoPath(target);
-  return expandBraces(pattern).some(exp => singleGlobToRegExp(exp).test(normalized));
-}
-
-export function matchGlobList(patterns, target) {
-  let matched = false;
-  for (const pattern of patterns) {
-    const negate = pattern.startsWith('!');
-    if (matchGlobPattern(negate ? pattern.slice(1) : pattern, target)) matched = !negate;
-  }
-  return matched;
-}
-
-function resolveGlobPattern(ownerFile, rawPattern) {
-  const negate = rawPattern.startsWith('!');
-  const body = negate ? rawPattern.slice(1) : rawPattern;
-  const resolved = body.startsWith('/')
-    ? posix.normalize(`web${body}`)
-    : posix.normalize(posix.join(posix.dirname(ownerFile), body));
-  const clean = resolved.replace(/^\.\//, '');
-  return negate ? `!${clean}` : clean;
-}
-
-export const isRegularFile = absPath => statSync(absPath, { throwIfNoEntry: false })?.isFile() === true;
-const isDirectory = absPath => statSync(absPath, { throwIfNoEntry: false })?.isDirectory() === true;
-export const repoFileExists = filePath => isRegularFile(resolve(repoRoot, filePath));
-
-function walkRepoDir(rootDir, relDir, outFiles) {
-  const absDir = resolve(rootDir, relDir);
-  if (!isDirectory(absDir)) return;
-  for (const entry of readdirSync(absDir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(entry.name)) continue;
-    const relPath = posix.join(relDir, entry.name);
-    if (entry.isDirectory()) walkRepoDir(rootDir, relPath, outFiles);
-    else if (entry.isFile()) outFiles.add(relPath);
-  }
-}
-
-function resolveModuleSpecifier(fromFile, rawSpec, rootDir, allFiles) {
-  const cleanSpec = rawSpec.split(/[?#]/, 1)[0];
-  if (!cleanSpec || (!cleanSpec.startsWith('.') && !cleanSpec.startsWith('/'))) return null;
-  const base = cleanSpec.startsWith('/')
-    ? posix.normalize(`web${cleanSpec}`)
-    : posix.normalize(posix.join(posix.dirname(fromFile), cleanSpec));
-  const candidates = [base, ...SOURCE_EXTS.map(e => `${base}${e}`), ...SOURCE_EXTS.map(e => `${base}/index${e}`)];
-  return candidates.find(c => allFiles.has(c) || isRegularFile(resolve(rootDir, c))) ?? null;
-}
-
-function isStringToken(node) {
-  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
-}
-
-function isTemplateTextNode(node) {
-  return isStringToken(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node);
-}
-
-function extractStringLiterals(node) {
-  if (isStringToken(node)) return [node.text];
-  if (ts.isArrayLiteralExpression(node)) return node.elements.filter(isStringToken).map(e => e.text);
-  return [];
-}
-
-function extractDirectImportSpec(node) {
-  if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
-    && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-    return node.moduleSpecifier.text;
-  }
-  if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword
-    && node.arguments.length > 0 && ts.isStringLiteral(node.arguments[0])) {
-    return node.arguments[0].text;
-  }
-  return null;
-}
-
-function isImportMetaGlobCall(node) {
-  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
-  if (node.expression.name.text !== 'glob') return false;
-  const target = node.expression.expression;
-  return ts.isMetaProperty(target) && target.keywordToken === ts.SyntaxKind.ImportKeyword;
-}
-
-function collectBrowserStringTargets(text, fromFile, rootDir, allFiles, out) {
-  for (const match of text.matchAll(/['"`](\/src\/[^'"`\s]+)['"`]/g)) {
-    const resolved = resolveModuleSpecifier(fromFile, match[1], rootDir, allFiles);
-    if (resolved) out.add(resolved);
-  }
-}
-
-function scanSourceFile(filePath, rootDir, allFiles) {
-  const content = readFileSync(resolve(rootDir, filePath), 'utf8');
-  const kind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false, kind);
-  const directImports = new Set(), globs = [], browserEntries = new Set();
-  const browserTest = isBrowserTest(filePath);
-
-  const visit = node => {
-    const spec = extractDirectImportSpec(node);
-    if (spec) {
-      const resolved = resolveModuleSpecifier(filePath, spec, rootDir, allFiles);
-      if (resolved) directImports.add(resolved);
-    } else if (isImportMetaGlobCall(node) && node.arguments.length > 0) {
-      const patterns = extractStringLiterals(node.arguments[0]).map(p => resolveGlobPattern(filePath, p));
-      if (patterns.length > 0) globs.push({ owner: filePath, patterns });
-    } else if (browserTest && isTemplateTextNode(node)) {
-      collectBrowserStringTargets(node.text, filePath, rootDir, allFiles, browserEntries);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return { directImports, globs, browserEntries };
-}
-
-function walkClosure(starts, importsMap) {
-  const visited = new Set(starts);
-  const queue = [...visited];
-  while (queue.length > 0) {
-    for (const dep of importsMap.get(queue.shift()) ?? []) {
-      if (!visited.has(dep)) {
-        visited.add(dep);
-        queue.push(dep);
-      }
-    }
-  }
-  return visited;
-}
-
-function collectWebFiles(rootDir) {
-  const allFiles = new Set();
-  walkRepoDir(rootDir, 'web/src', allFiles);
-  walkRepoDir(rootDir, 'web/e2e', allFiles);
-  if (isRegularFile(resolve(rootDir, 'web/fixture-proxy.ts'))) allFiles.add('web/fixture-proxy.ts');
-  return allFiles;
-}
-
-function classifyWebSrcFiles(allFiles, appReachable, browserEntryReachable) {
-  const nonTestSrcFiles = new Set();
-  for (const filePath of [...appReachable, ...browserEntryReachable]) {
-    if (filePath.startsWith('web/src/')) nonTestSrcFiles.add(filePath);
-  }
-  const testOnlySrcFiles = new Set();
-  for (const filePath of allFiles) {
-    if (filePath.startsWith('web/src/') && !isMarkdown(filePath) && !nonTestSrcFiles.has(filePath)) {
-      testOnlySrcFiles.add(filePath);
-    }
-  }
-  return { nonTestSrcFiles, testOnlySrcFiles };
-}
-
-export function buildWebGraph(rootDir = repoRoot) {
-  const allFiles = collectWebFiles(rootDir);
-  const imports = new Map(), globs = [], browserEntryTargets = new Set(), browserTestFiles = [];
-  for (const filePath of allFiles) {
-    if (!filePath.endsWith('.ts') && !filePath.endsWith('.tsx')) continue;
-    const scanned = scanSourceFile(filePath, rootDir, allFiles);
-    imports.set(filePath, scanned.directImports);
-    globs.push(...scanned.globs);
-    for (const target of scanned.browserEntries) browserEntryTargets.add(target);
-    if (isBrowserTest(filePath)) browserTestFiles.push(filePath);
-  }
-  for (const glob of globs) {
-    const deps = imports.get(glob.owner) ?? new Set();
-    for (const candidate of allFiles) {
-      if (matchGlobList(glob.patterns, candidate)) deps.add(candidate);
-    }
-    imports.set(glob.owner, deps);
-  }
-  const appReachable = walkClosure(['web/src/main.tsx'], imports);
-  const browserEntryReachable = walkClosure(browserEntryTargets, imports);
-  const browserStaticReachable = walkClosure(browserTestFiles, imports);
-  const { nonTestSrcFiles, testOnlySrcFiles } = classifyWebSrcFiles(allFiles, appReachable, browserEntryReachable);
-  return {
-    allFiles, imports, globs, appReachable, browserEntryReachable,
-    browserStaticReachable, nonTestSrcFiles, testOnlySrcFiles,
-  };
 }
 
 export function parseConcatenatedJSON(text) {
@@ -313,6 +135,26 @@ export function loadGoDeps(rootDir = repoRoot) {
   const out = { files: new Set(), pkgDirs: new Set(), embedPatterns: [] };
   for (const pkg of parseConcatenatedJSON(stdout)) addGoPackageFiles(pkg, rootDir, out);
   return out;
+}
+
+function normalizeOwnerSpec(spec) {
+  const clean = normalizeRepoPath(spec);
+  return clean.startsWith('web/e2e/') ? clean : posix.join('web/e2e', clean);
+}
+
+export function loadE2EOwners(rootDir = repoRoot) {
+  const ownersPath = resolve(rootDir, 'web/e2e/owners.json');
+  if (!isRegularFile(ownersPath)) return {};
+  const raw = JSON.parse(readFileSync(ownersPath, 'utf8'));
+  const normalized = {};
+  for (const [screen, specs] of Object.entries(raw)) {
+    if (Array.isArray(specs)) normalized[screen] = specs.map(normalizeOwnerSpec);
+  }
+  return normalized;
+}
+
+export function listE2ESpecs(graph) {
+  return [...graph.allFiles].filter(isSpecFile).sort();
 }
 
 const defaultFileExists = repoFileExists;
@@ -375,6 +217,7 @@ function isWebE2ECandidate(filePath, graph) {
   if (isFullTrigger(filePath)) return true;
   if (filePath === 'web/index.html' || filePath === 'web/fixture-proxy.ts' || filePath.startsWith('web/public/')) return true;
   if (filePath.startsWith('web/e2e/') && !isBrowserTest(filePath)) return true;
+  if (graph.lazyGlobs?.some(g => matchGlobList(g.patterns, filePath))) return true;
   if (!filePath.startsWith('web/src/')) return false;
   if (graph.appReachable.has(filePath)) return true;
   return !graph.testOnlySrcFiles.has(filePath) && !isTestOnlyPathName(filePath);
@@ -387,7 +230,102 @@ function isGoE2ECandidate(filePath, goDeps, fileExists) {
   return goDeps.embedPatterns.some(p => matchGlobPattern(p, filePath));
 }
 
-function findE2ECandidateReason(paths, { graph, getGoDeps, fileExists }) {
+function isScreenContained(filePath, screen, reverseImports) {
+  const routeFile = `web/src/screens/${screen}/route.tsx`;
+  const visited = new Set([filePath]);
+  const queue = [filePath];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    for (const imp of reverseImports.get(cur) ?? []) {
+      if (screenOf(imp) === screen) {
+        if (!visited.has(imp)) { visited.add(imp); queue.push(imp); }
+      } else if (!(imp === 'web/src/app/App.tsx' && cur === routeFile)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function isGraphNarrowable(filePath, graph) {
+  if (!graph.appReachable.has(filePath)) return false;
+  if (graph.sideEffectFiles.has(filePath) || graph.opaqueImportFiles.has(filePath)) return false;
+  if (graph.routeDirectImports.has(filePath) || graph.globalRegistryTargets.has(filePath)) return false;
+  return !graph.lazyGlobs?.some(g => matchGlobList(g.patterns, filePath));
+}
+
+function narrowScreenForFile(filePath, graph, owners, fileExists) {
+  const isTsSource = (filePath.endsWith('.ts') || filePath.endsWith('.tsx')) && !filePath.endsWith('.d.ts');
+  if (!fileExists(filePath) || !isTsSource) return null;
+  const screen = screenOf(filePath);
+  if (!screen || !owners[screen]?.length || !isGraphNarrowable(filePath, graph)) return null;
+  return isScreenContained(filePath, screen, graph.appReverseImports) ? screen : null;
+}
+
+function collectE2EUnitSpecs(units, fileExists) {
+  const specs = new Set();
+  for (const unit of units) {
+    if (isMarkdown(unit)) continue;
+    if (!isSpecFile(unit)) return { fullReason: unit, specs };
+    if (fileExists(unit)) specs.add(unit);
+  }
+  return { fullReason: null, specs };
+}
+
+function unmappedE2ESpecs(allSpecs, owners) {
+  const owned = new Set(Object.values(owners).flat());
+  return allSpecs.filter(spec => !owned.has(spec));
+}
+
+function addScreenSpecs(selected, specs, fileExists) {
+  for (const spec of specs) {
+    if (fileExists(spec)) selected.add(spec);
+  }
+}
+
+function applyWebE2EChanges(paths, ctx, selected) {
+  const nonWeb = [];
+  for (const filePath of paths) {
+    if (isFullTrigger(filePath)) return { fullReason: filePath, nonWeb };
+    if (isSpecFile(filePath)) {
+      if (ctx.fileExists(filePath)) selected.add(filePath);
+      continue;
+    }
+    if (isWebE2ECandidate(filePath, ctx.graph)) {
+      const screen = narrowScreenForFile(filePath, ctx.graph, ctx.owners, ctx.fileExists);
+      if (!screen) return { fullReason: filePath, nonWeb };
+      addScreenSpecs(selected, [...ctx.owners[screen], ...ctx.unmapped], ctx.fileExists);
+      continue;
+    }
+    if (!filePath.startsWith('web/')) nonWeb.push(filePath);
+  }
+  return { fullReason: null, nonWeb };
+}
+
+export function planE2E(input, options = {}) {
+  const fileExists = options.fileExists ?? defaultFileExists;
+  const graph = options.graph;
+  const getGoDeps = options.getGoDeps ?? (() => options.goDeps ?? loadGoDeps(repoRoot));
+  const owners = options.owners ?? loadE2EOwners(repoRoot);
+  const allSpecs = options.allSpecs ?? listE2ESpecs(graph);
+
+  const unitRes = collectE2EUnitSpecs(input.units, fileExists);
+  if (unitRes.fullReason) return { mode: 'all', reason: unitRes.fullReason };
+
+  const selected = new Set(unitRes.specs);
+  const ctx = { graph, owners, fileExists, unmapped: unmappedE2ESpecs(allSpecs, owners) };
+  const webRes = applyWebE2EChanges(nonMarkdownChanges(input).all, ctx, selected);
+  if (webRes.fullReason) return { mode: 'all', reason: webRes.fullReason };
+
+  if (webRes.nonWeb.length > 0) {
+    const goDeps = getGoDeps();
+    const goReason = webRes.nonWeb.find(filePath => isGoE2ECandidate(filePath, goDeps, fileExists));
+    if (goReason) return { mode: 'all', reason: goReason };
+  }
+  return selected.size === 0 ? { mode: 'skip' } : { mode: 'specs', specs: [...selected].sort() };
+}
+
+function findUICheckReason(paths, { graph, getGoDeps, fileExists }) {
   const nonWeb = [];
   for (const filePath of paths) {
     if (isWebE2ECandidate(filePath, graph)) return filePath;
@@ -398,23 +336,10 @@ function findE2ECandidateReason(paths, { graph, getGoDeps, fileExists }) {
   return nonWeb.find(filePath => isGoE2ECandidate(filePath, goDeps, fileExists)) ?? null;
 }
 
-export function planE2E(input, options = {}) {
-  const fileExists = options.fileExists ?? defaultFileExists;
-  const getGoDeps = options.getGoDeps ?? (() => options.goDeps ?? loadGoDeps(repoRoot));
-  for (const unit of input.units) {
-    if (isMarkdown(unit)) continue;
-    const isSpec = unit.startsWith('web/e2e/') && /\.spec\.tsx?$/.test(unit);
-    if (isSpec && !fileExists(unit)) continue;
-    return { mode: 'all', reason: unit };
-  }
-  const reason = findE2ECandidateReason(nonMarkdownChanges(input).all, { graph: options.graph, getGoDeps, fileExists });
-  return reason ? { mode: 'all', reason } : { mode: 'skip' };
-}
-
 export function planUICheck(input, options = {}) {
   const fileExists = options.fileExists ?? defaultFileExists;
   const getGoDeps = options.getGoDeps ?? (() => options.goDeps ?? loadGoDeps(repoRoot));
-  const reason = findE2ECandidateReason(nonMarkdownChanges(input).all, { graph: options.graph, getGoDeps, fileExists });
+  const reason = findUICheckReason(nonMarkdownChanges(input).all, { graph: options.graph, getGoDeps, fileExists });
   return reason ? { mode: 'all', reason } : { mode: 'skip' };
 }
 
@@ -504,13 +429,24 @@ export default class GatePlaywrightReporter {
 
 async function runLint(input) {
   const plan = planLint(input);
-  if (plan.mode === 'skip') { console.log('skipped'); return 0; }
-  const { ESLint } = await import('eslint');
-  const eslint = new ESLint({ cwd: webDir, cache: false, warnIgnored: false });
-  const results = await eslint.lintFiles(plan.files);
-  const output = await (await eslint.loadFormatter('stylish')).format(results);
-  if (output.trim()) console.log(output);
-  return results.some(r => r.errorCount > 0 || r.fatalErrorCount > 0 || r.warningCount > 0) ? 1 : 0;
+  const { deleted } = nonMarkdownChanges(input);
+  const checkTestOnly = plan.mode !== 'skip' || deleted.some(p => p.startsWith('web/src/'));
+  if (!checkTestOnly) { console.log('skipped'); return 0; }
+  let failed = false;
+  if (plan.mode !== 'skip') {
+    const { ESLint } = await import('eslint');
+    const eslint = new ESLint({ cwd: webDir, cache: false, warnIgnored: false });
+    const results = await eslint.lintFiles(plan.files);
+    const output = await (await eslint.loadFormatter('stylish')).format(results);
+    if (output.trim()) console.log(output);
+    failed = results.some(r => r.errorCount > 0 || r.fatalErrorCount > 0 || r.warningCount > 0);
+  }
+  const uncovered = findUncoveredTestOnlyFiles(buildWebGraph(repoRoot));
+  if (uncovered.length > 0) {
+    console.error(`test-only web/src files not matched by eslint testOnlyFiles globs:\n${uncovered.join('\n')}`);
+    failed = true;
+  }
+  return failed ? 1 : 0;
 }
 
 async function runVitestSuite(options) {
@@ -576,8 +512,14 @@ function cachedGoDeps() {
 async function runE2E(input) {
   const plan = planE2E(input, { graph: buildWebGraph(repoRoot), getGoDeps: cachedGoDeps() });
   if (plan.mode === 'skip') { console.log('skipped'); return 0; }
-  console.log(`e2e: full (${plan.reason})`);
-  return spawnInherited(process.execPath, [resolve(webDir, 'node_modules/@playwright/test/cli.js'), 'test'], webDir);
+  const args = [resolve(webDir, 'node_modules/@playwright/test/cli.js'), 'test'];
+  if (plan.mode === 'specs') {
+    console.log(`e2e: specs (${plan.specs.length})`);
+    args.push(...plan.specs.map(spec => spec.slice(4)));
+  } else {
+    console.log(`e2e: full (${plan.reason})`);
+  }
+  return spawnInherited(process.execPath, args, webDir);
 }
 
 async function runUICheck(input) {

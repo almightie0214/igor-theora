@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createVitest } from 'vitest/node';
 import {
   buildWebGraph,
+  hasTopLevelSideEffects,
+  listE2ESpecs,
+  loadE2EOwners,
   loadGoDeps,
   normalizeFailureText,
   parseChangedFile,
@@ -24,6 +27,7 @@ import {
 
 const graph = buildWebGraph(repoRoot);
 const goDeps = loadGoDeps(repoRoot);
+const owners = loadE2EOwners(repoRoot);
 const realExists = repoFileExists;
 
 function withTempDir(fn) {
@@ -88,6 +92,7 @@ test('normalizeFailureText strips volatile paths, timestamps, ports, durations, 
 test('full-run triggers force all subcommands to full mode', () => {
   const triggers = [
     'web/scripts/gate.mjs',
+    'web/scripts/gate-graph.mjs',
     'web/scripts/limits.test.mjs',
     'web/e2e/owners.json',
     'web/package.json',
@@ -449,5 +454,112 @@ test('passes before teardown fails', async ({ brokenWorker }) => {
     assert.ok(xml.includes('worker fixture teardown boom at 127.0.0.1:&lt;port&gt; after &lt;dur&gt;'), `xml:\n${xml}`);
     assert.ok(!/<testcase[^>]*classname="\(outside tests\)"[^>]*\bfile=/.test(xml), 'outside tests testcase must omit file attribute');
     assert.ok(xml.includes('<error '), `xml:\n${xml}`);
+  });
+});
+
+test('owners.json maps real screens to existing e2e specs and leaves global specs unmapped', () => {
+  const allSpecs = new Set(listE2ESpecs(graph));
+  for (const [screen, specs] of Object.entries(owners)) {
+    assert.ok(specs.length > 0, `empty spec list for ${screen}`);
+    for (const spec of specs) assert.ok(allSpecs.has(spec), `unknown spec ${spec} for ${screen}`);
+  }
+  const owned = new Set(Object.values(owners).flat());
+  for (const globalSpec of ['boot', 'detail-return', 'gestures', 'header', 'parity', 'shell', 'theme', 'uicheck-variants']) {
+    const specPath = `web/e2e/${globalSpec}.spec.ts`;
+    assert.ok(allSpecs.has(specPath) && !owned.has(specPath), `expected ${specPath} to be unmapped`);
+  }
+});
+
+test('planE2E narrows eligible screen changes and falls back to full with reason otherwise', () => {
+  const opts = { graph, goDeps, owners, fileExists: realExists };
+  const narrowed = planE2E(parseChangedFile('M\tweb/src/screens/usage/UsageControls.tsx\n'), opts);
+  assert.equal(narrowed.mode, 'specs');
+  assert.ok(narrowed.specs.includes('web/e2e/usage.spec.ts'));
+  assert.ok(narrowed.specs.includes('web/e2e/boot.spec.ts'));
+  assert.ok(narrowed.specs.includes('web/e2e/detail-return.spec.ts'));
+  assert.ok(!narrowed.specs.includes('web/e2e/accounts.spec.ts'));
+  assert.ok(!narrowed.specs.includes('web/e2e/compare.spec.ts'));
+
+  const unitSpec = planE2E(parseChangedFile('U\tweb/e2e/detail-return.spec.ts\n'), opts);
+  assert.deepEqual(unitSpec, { mode: 'specs', specs: ['web/e2e/detail-return.spec.ts'] });
+  assert.equal(planE2E(parseChangedFile('U\t(outside tests)\n'), opts).mode, 'all');
+  assert.deepEqual(planE2E(parseChangedFile('M\tweb/e2e/usage.spec.ts\n'), opts), { mode: 'specs', specs: ['web/e2e/usage.spec.ts'] });
+
+  const fullCases = [
+    'web/src/screens/usage/route.tsx',
+    'web/src/screens/usage/UsageScreen.tsx',
+    'web/src/screens/usage/usage.css',
+    'web/src/screens/usage/charts/UsageReads.tsx',
+    'web/src/app/App.tsx',
+    'cmd/theora/usage_api.go',
+    'core/store/schema.sql',
+    'web/src/screens/accounts/settings.tsx',
+    'web/src/screens/log/detailTab.tsx',
+  ];
+  for (const filePath of fullCases) {
+    const plan = planE2E(parseChangedFile(`M\t${filePath}\n`), opts);
+    assert.deepEqual(plan, { mode: 'all', reason: filePath }, filePath);
+  }
+
+  for (const skipFile of [
+    'web/src/screens/usage/usage.test.tsx',
+    'web/src/screens/usage/test-helpers.tsx',
+    'web/src/screens/usage/README.md',
+    'docs/core/DESIGN.md',
+  ]) {
+    const input = parseChangedFile(`M\t${skipFile}\n`);
+    assert.equal(planE2E(input, opts).mode, 'skip', `e2e skip ${skipFile}`);
+    assert.equal(planUICheck(input, opts).mode, 'skip', `uicheck skip ${skipFile}`);
+  }
+});
+
+test('hasTopLevelSideEffects and synthetic graph enforce side-effect, dynamic import, and lazy glob rules', () => {
+  assert.equal(hasTopLevelSideEffects('export const cfg = { a: 1, b: ["x"] } as const;\nexport function f() { return register(); }\n'), false);
+  assert.equal(hasTopLevelSideEffects('export const x = [register()];\n'), true);
+  assert.equal(hasTopLevelSideEffects('export const x = { k: f() };\n'), true);
+  assert.equal(hasTopLevelSideEffects('register();\n'), true);
+
+  withTempDir(dir => {
+    const write = (rel, body) => {
+      const abs = resolve(dir, rel);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, body, 'utf8');
+    };
+    write('web/src/main.tsx', "import './app/App';\n");
+    write('web/src/app/App.tsx', "export const routes = import.meta.glob('../screens/*/route.tsx', { eager: true });\n");
+    write('web/src/screens/alpha/route.tsx', "import { Screen } from './Screen';\nexport default Screen;\n");
+    write('web/src/screens/alpha/Screen.tsx', "import { Pure } from './Pure';\nimport { SideArr } from './SideArr';\nimport { Dyn } from './Dyn';\nimport { Lazy } from './Lazy';\nexport function Screen() { return [Pure, SideArr, Dyn, Lazy]; }\n");
+    write('web/src/screens/alpha/Pure.tsx', "export const data = { list: [1, 'a'] } as const;\nexport function Pure() { return data; }\n");
+    write('web/src/screens/alpha/SideArr.tsx', "export const SideArr = [register()];\n");
+    write('web/src/screens/alpha/Dyn.tsx', "export function Dyn(p: string) { return import(p); }\n");
+    write('web/src/screens/alpha/Lazy.tsx', "export const Lazy = () => import.meta.glob('./lazy-*.tsx');\n");
+    write('web/src/screens/alpha/lazy-item.tsx', "export function Item() { return 1; }\n");
+    write('web/src/screens/unowned/route.tsx', "import { Screen } from './Screen';\nexport default Screen;\n");
+    write('web/src/screens/unowned/Screen.tsx', "import { Leaf } from './Leaf';\nexport function Screen() { return Leaf(); }\n");
+    write('web/src/screens/unowned/Leaf.tsx', 'export function Leaf() { return 1; }\n');
+    write('web/e2e/alpha.spec.ts', 'export {};\n');
+    write('web/e2e/other.spec.ts', 'export {};\n');
+    write('web/e2e/global.spec.ts', 'export {};\n');
+    write('web/e2e/owners.json', JSON.stringify({ alpha: ['alpha.spec.ts'], other: ['other.spec.ts'] }));
+
+    const synGraph = buildWebGraph(dir);
+    const synOwners = loadE2EOwners(dir);
+    const synExists = rel => readFileSync(resolve(dir, rel), 'utf8').length >= 0;
+    const safeExists = rel => { try { return synExists(rel); } catch { return false; } };
+    const opts = { graph: synGraph, goDeps: { files: new Set(), pkgDirs: new Set(), embedPatterns: [] }, owners: synOwners, fileExists: safeExists };
+
+    assert.deepEqual(planE2E(parseChangedFile('M\tweb/src/screens/alpha/Pure.tsx\n'), opts), {
+      mode: 'specs',
+      specs: ['web/e2e/alpha.spec.ts', 'web/e2e/global.spec.ts'],
+    });
+    for (const full of [
+      'web/src/screens/alpha/SideArr.tsx',
+      'web/src/screens/alpha/Dyn.tsx',
+      'web/src/screens/alpha/Lazy.tsx',
+      'web/src/screens/alpha/lazy-item.tsx',
+      'web/src/screens/unowned/Leaf.tsx',
+    ]) {
+      assert.deepEqual(planE2E(parseChangedFile(`M\t${full}\n`), opts), { mode: 'all', reason: full }, full);
+    }
   });
 });

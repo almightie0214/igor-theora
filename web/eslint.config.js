@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 const timeLimitMessage = 'Do not set time limits in tests or test configs; use progress checks or parent cancellation.';
 
-const testOnlyFiles = [
+export const testOnlyFiles = [
   '**/*.test.*',
   '**/*-fixture.*',
   '**/*test-helpers*',
