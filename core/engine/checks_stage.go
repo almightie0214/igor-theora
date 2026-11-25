@@ -93,8 +93,6 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 		checks.failureItems = gate.FailureItems(report)
 		if ctx.Err() != nil {
 			err = ctx.Err()
-		} else if errors.Is(err, context.Canceled) {
-			err = context.Canceled
 		} else if err != nil || !report.Passed {
 			err = &agent.RunError{Failure: string(graph.GateFailed), Cause: err}
 		}
