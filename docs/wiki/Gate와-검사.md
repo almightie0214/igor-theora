@@ -38,7 +38,7 @@ description: gate 정의·실행 방식, 후보 검사와 프로젝트 gate와 �
 
 ## 실행: `core/gate`
 
-- `gate.Run(ctx, dir, commands, Options)`가 명령을 차례로 실행해 `Report`를 만든다. `Options`에는 timeout, idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`Changes`/`Packages`/`All`/`TempDir`, 명령별 `Paths`·`Input`을 담는 `CommandOptions`, `Observe` 진행 콜백이 있다. `paths`(접두사 `dir/`, `**` glob, 부정 `!`)에 맞는 변경과 앞 실패 단위(`U`)가 모두 없으면 그 명령은 `no matching changes`로 skipped다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 임시 파일의 절대 경로로 펼친다.
+- `gate.Run(ctx, dir, commands, Options)`가 명령을 차례로 실행해 `Report`를 만든다. `Options`에는 timeout, idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`Changes`/`All`/`TempDir`, 명령별 `Paths`·`Input`(`Changes`·`Packages`·`Units`)을 담는 `CommandOptions`, `Observe` 진행 콜백이 있다. `paths`(접두사 `dir/`, `**` glob, 부정 `!`)에 맞는 변경과 앞 실패 단위(`U`)가 모두 없으면 그 명령은 `no matching changes`로 skipped다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 임시 파일의 절대 경로로 펼친다.
 - 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다. Task 명령은 `gh` 설정과 Git 자격 도우미를 비운 환경(`task_env.go`)에서 돈다.
 - 플랫폼 분기는 `process_unix.go`/`process_windows.go`/`process_other.go`와 `lowil_*.go`(Windows Low 토큰)에만 있다.
 - 출력 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go`의 `Summary` 한 곳이 만든다.

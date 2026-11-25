@@ -34,7 +34,6 @@ type Options struct {
 	Env            map[string]string
 	Affected       []string
 	Changes        []FileChange // Default M/D entries when CommandOptions[i].Input is nil.
-	Packages       []string     // Always added after affected selection; ignored by All.
 	All            bool
 	TempDir        string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
 	LowIntegrity   bool   // Windows Low token; other platforms reject execution.

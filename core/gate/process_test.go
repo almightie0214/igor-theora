@@ -405,8 +405,7 @@ func checkAffectedPlan(t *testing.T) {
 			var last Progress
 			opts := Options{
 				Affected:       childArgs("select", "selected", selected),
-				Packages:       []string{"./b", "./c", "./b"},
-				CommandOptions: []CommandOptions{{Label: "[candidate]"}, {LiteralArgs: true}},
+				CommandOptions: []CommandOptions{{Label: "[candidate]", Input: &CommandInput{Packages: []string{"./b", "./c", "./b"}}}, {LiteralArgs: true}},
 				Observe: func(p Progress) {
 					last = p
 					if p.Result != nil {

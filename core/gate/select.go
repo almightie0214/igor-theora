@@ -20,16 +20,16 @@ type FileChange struct {
 // CommandInput is one command's changes, always added packages, and prior failure units.
 type CommandInput struct {
 	Changes  []FileChange
-	Packages []string
+	Packages []string // Always added after affected selection; ignored by All.
 	Units    []string
 }
 
-// CommandInput resolves the effective input for command i, falling back to Run-level defaults when Input is nil.
+// CommandInput resolves the effective input for command i, falling back to Run-level changes when Input is nil.
 func (o Options) CommandInput(i int) CommandInput {
 	if i >= 0 && i < len(o.CommandOptions) && o.CommandOptions[i].Input != nil {
 		return *o.CommandOptions[i].Input
 	}
-	return CommandInput{Changes: o.Changes, Packages: o.Packages}
+	return CommandInput{Changes: o.Changes}
 }
 
 func changePaths(changes []FileChange) []string {
