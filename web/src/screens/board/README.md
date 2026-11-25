@@ -76,7 +76,7 @@
 - 위 과거 기록은 이번 Round 3 후보의 증거가 아니다. 과거 실행 대화·질문·측정을 조회하거나 복원하지 않고 현재 소스로 검사했다. 이번 실행과 보존 상태는 아래에 따로 기록한다.
 - Playwright 원본 attachment: `web/test-results/board-measures-one-native--9ce3b--focus-selection-and-scroll/board-rows-measurement.json`. 예약 evidence 경로는 직접 쓰거나 우회하지 않으며 별도 운영자 보존 답과 절대 경로 원문 확인 뒤에만 보존 완료로 인용한다.
 - 이전 149/205/225.9/182.8/173.4/191.2/164.5ms와 run 3354의 동시 실행 302.5ms는 이번 후보 결과가 아니다. 기존 파일은 덮어쓰지 않는다. 옛 콘솔과 같은 PC·같은 조건의 2배 기준 최종 판정은 web-parity가 맡는다.
-- `npm run check`와 이를 감싸는 Go webcheck 종합 검사는 엔진의 착륙 전 gate 몫이다. 고정 후보의 실제 webcheck 대상·종료·캐시 여부, 전체 gate exit 0 및 독립 리뷰 PASS는 아직 미확인이다. 실제 기기·Safari·IME·보조기기 사용감·시각 검수도 자동 동작 검사로 대신하지 않는다.
+- 웹 종합 검사는 엔진의 착륙 전 gate(`theora.gate.json`의 웹 gate 명령) 몫이다. 고정 후보의 전체 gate exit 0 및 독립 리뷰 PASS는 아직 미확인이다. 실제 기기·Safari·IME·보조기기 사용감·시각 검수도 자동 동작 검사로 대신하지 않는다.
 
 ### Round 3 현재 소스 검사
 

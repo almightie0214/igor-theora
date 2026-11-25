@@ -8,10 +8,9 @@ import (
 
 func execAllowedFiles() map[string]bool {
 	return map[string]bool{
-		"core/agent/boundary_test.go":     true,
-		"core/gate/process_test.go":       true,
-		"core/gitops/smoke_test.go":       true,
-		"cmd/theora/webcheck/web_test.go": true,
+		"core/agent/boundary_test.go": true,
+		"core/gate/process_test.go":   true,
+		"core/gitops/smoke_test.go":   true,
 	}
 }
 

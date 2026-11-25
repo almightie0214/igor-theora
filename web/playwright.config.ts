@@ -27,7 +27,11 @@ const baseURL = `http://${loopback}:${fixture}`;
 
 export default defineConfig({
   testDir: './e2e',
-  reporter: 'list',
+  reporter: [
+    ['list'],
+    ['junit', { outputFile: 'test-results/junit/e2e.xml' }],
+    ['./scripts/gate.mjs', { junitFile: 'test-results/junit/e2e.xml' }],
+  ],
   timeout: 0,
   expect: { timeout: 0 },
   globalSetup: './e2e/global-setup.ts',

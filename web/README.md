@@ -24,7 +24,7 @@ go -C .. run ./cmd/theora uicheck --serve 4174
 
 `npm run check`는 `node --test scripts/limits.test.mjs`(실행기 시간 상한 해제 단언) → strict TypeScript → ESLint(React hooks·구조 상한·테스트 시간 상한 금지 포함) → Vitest/Testing Library/happy-dom → Vite build → Playwright 순서입니다. Playwright의 `globalSetup`(`e2e/global-setup.ts`)이 `test-results/uicheck/theora(.exe)`를 빌드해 자체 임시 포트의 `uicheck --serve <port>` 운영 서빙 서버를 띄우고 준비 줄(`uicheck: serving http://.../`)을 기다리며, 설치된 Chromium 계열 브라우저가 없으면 실패합니다. `e2e/test.ts`에서 `test`·`expect`를 가져오면 실패 trace·스크린샷·브라우저 콘솔 첨부가 `test-results/`에 남습니다. 테스트와 테스트 실행기에는 시간 상한을 두지 않으며(Vitest `testTimeout`·`hookTimeout: 0`, Playwright `timeout`·`expect.timeout: 0`, Testing Library `asyncUtilTimeout: 2147483647`, browser 테스트 `setDefaultTimeout(0)`·`setDefaultNavigationTimeout(0)`·`timeout: 0`), ESLint가 테스트 전용 파일과 설정의 아는 시간 상한 형태를 막습니다.
 
-Go 웹 검사는 root 일반 파일·`src`·`e2e`·설치 의존성 전체를 직접 읽어 Go 성공 캐시의 입력으로 기록합니다. 새 파일의 디렉터리 멤버십도 읽습니다. 설정은 Node 24의 native TypeScript 로더로 읽고 도구 캐시는 `test-results/`에 두며 Vitest의 실행 순서 캐시는 끕니다. 검사 출력이 `node_modules` 입력을 바꾸어 성공 캐시를 매번 무효화하지 않기 위해서입니다.
+프로젝트 gate(`theora.gate.json`)는 `npm ci`·`npm run build`·`npm run typecheck`·`node --test web/scripts/*.test.mjs`와 `npm --prefix web run gate -- <lint|test|browser|e2e|uicheck> {changed-file}`을 직접 실행합니다. `scripts/gate.mjs`는 바뀐 파일과 앞 실패 단위 목록(`{changed-file}`)을 읽어 ESLint·Vitest·browser 테스트·Playwright·`uicheck`를 선택 실행하고, Vitest·Playwright JUnit 보고서(`test-results/junit/*.xml`)와 멈춘 단위 기록(`THEORA_UNIT_FILE`)을 남깁니다. 설정은 Node 24의 native TypeScript 로더로 읽고 도구 캐시는 `test-results/`에 두며 Vitest의 실행 순서 캐시는 끕니다.
 
 `@playwright/test`는 `playwright-core`에 없는 테스트 실행기·fixture를 맡고, `@testing-library/dom`은 Testing Library의 peer입니다. `@types/*`는 strict 타입 검사에 필요한 선언입니다. 직접 의존성은 모두 판본을 고정했습니다.
 

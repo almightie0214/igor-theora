@@ -37,14 +37,30 @@ func caseRepositoryGateDefinition(t *testing.T) {
 		{"go", "build", "./..."},
 		{"go", "vet", "./..."},
 		{"go", "run", "./cmd/structurecheck", "-root", "."},
+		{"npm", "--prefix", "web", "run", "typecheck"},
 		{"go", "test", "{affected}", "-timeout=0"},
-		{"go", "run", "./cmd/theora", "uicheck"},
+		{"node", "--test", "web/scripts/*.test.mjs"},
+		{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"},
+		{"npm", "--prefix", "web", "run", "gate", "--", "test", "{changed-file}"},
+		{"npm", "--prefix", "web", "run", "gate", "--", "browser", "{changed-file}"},
+		{"npm", "--prefix", "web", "run", "gate", "--", "e2e", "{changed-file}"},
+		{"npm", "--prefix", "web", "run", "gate", "--", "uicheck", "{changed-file}"},
 	}
 	if !reflect.DeepEqual(definition.CommandArgvs(), want) {
 		t.Fatalf("gate definition: %+v; want commands %v", definition, want)
 	}
-	if !definition.UsesAffected() || !definition.UsesChanges() {
-		t.Fatal("repository gate must declare affected selection", definition.Commands)
+	if !definition.UsesAffected() || !definition.UsesChangedFile() || !definition.UsesChanges() {
+		t.Fatal("repository gate must declare affected and changed-file selection", definition.Commands)
+	}
+	wantJUnit := map[int]config.GateJUnit{
+		9:  {Path: "web/test-results/junit/vitest.xml", Root: "web"},
+		10: {Path: "web/test-results/junit/browser.xml", Root: "web"},
+		11: {Path: "web/test-results/junit/e2e.xml", Root: "web/e2e"},
+	}
+	for idx, expected := range wantJUnit {
+		if definition.Commands[idx].JUnit == nil || *definition.Commands[idx].JUnit != expected {
+			t.Fatalf("command[%d] junit=%+v want=%+v", idx, definition.Commands[idx].JUnit, expected)
+		}
 	}
 }
 
@@ -205,20 +221,26 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		Diff:    rows[0].CandidateCommit + ".." + rows[1].CandidateCommit,
 		Commands: []gateSkipCommand{
 			{Argv: []string{"go", "test", "{affected}", "-timeout=0"}, Range: "prior..candidate", Units: 1},
+			{Argv: []string{"node", "--test", "web/scripts/*.test.mjs"}, Range: "base..candidate"},
+			{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"}, Range: "base..candidate"},
+			{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "test", "{changed-file}"}, Range: "base..candidate"},
+			{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "browser", "{changed-file}"}, Range: "base..candidate"},
+			{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "e2e", "{changed-file}"}, Range: "base..candidate"},
+			{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "uicheck", "{changed-file}"}, Range: "base..candidate"},
 		},
 	}
 	if !reflect.DeepEqual(result.Skipped, wantSkip) {
 		t.Fatalf("skip audit=%+v want=%+v", result.Skipped, wantSkip)
 	}
 	requireText(t, rows[1].Result, fmt.Sprintf("reused gate run %d (%s..%s)", rows[0].ID, rows[0].CandidateCommit, rows[1].CandidateCommit))
-	raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-7", rows[1].ID))
+	raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-8", rows[1].ID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantArgv := append([]string{"go", "test"}, want[1]...)
 	wantArgv = append(wantArgv, "-timeout=0")
-	if !reflect.DeepEqual(result.Commands[6].Argv, wantArgv) {
-		t.Fatal("executed Go command", result.Commands[6].Argv)
+	if !reflect.DeepEqual(result.Commands[7].Argv, wantArgv) {
+		t.Fatal("executed Go command", result.Commands[7].Argv)
 	}
 	requireText(t, raw, "example.org/project/changed", "example.org/project/reverse", "example.org/project/failed")
 	if strings.Contains(raw, "example.org/project/quiet") {

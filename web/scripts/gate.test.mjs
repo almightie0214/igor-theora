@@ -1,0 +1,380 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { createVitest } from 'vitest/node';
+import {
+  buildWebGraph,
+  loadGoDeps,
+  normalizeFailureText,
+  parseChangedFile,
+  planBrowser,
+  planE2E,
+  planLint,
+  planTest,
+  planUICheck,
+  repoRoot,
+  VITEST_JUNIT_REL,
+  webDir,
+} from './gate.mjs';
+
+const graph = buildWebGraph(repoRoot);
+const goDeps = loadGoDeps(repoRoot);
+const realExists = filePath => existsSync(resolve(repoRoot, filePath));
+
+function withTempDir(fn) {
+  const dir = mkdtempSync(resolve(tmpdir(), 'theora-web-gate-'));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function relevantVitestModules(relatedPaths) {
+  const vitest = await createVitest('test', {
+    root: webDir,
+    related: relatedPaths.map(p => resolve(repoRoot, p)),
+    run: true,
+    passWithNoTests: true,
+    exclude: ['**/node_modules/**', 'src/**/*.browser.test.{ts,tsx}'],
+  }, { configLoader: 'native' });
+  try {
+    const specs = await vitest.getRelevantTestSpecifications();
+    return specs.map(s => s.moduleId.replace(/\\/g, '/'));
+  } finally {
+    await vitest.close();
+  }
+}
+
+test('parseChangedFile parses M, D, and U lines and normalizes separators', () => {
+  const parsed = parseChangedFile([
+    'M\tweb\\src\\screens\\chat\\Progress.tsx',
+    'D\t./web/src/screens/x/route.tsx',
+    'U\tweb/src/screens/board/Navigation.test.tsx',
+    '',
+  ].join('\r\n'));
+  assert.deepEqual(parsed, {
+    modified: ['web/src/screens/chat/Progress.tsx'],
+    deleted: ['web/src/screens/x/route.tsx'],
+    units: ['web/src/screens/board/Navigation.test.tsx'],
+  });
+});
+
+test('normalizeFailureText strips volatile paths, timestamps, ports, durations, and ANSI', () => {
+  const cases = [
+    [
+      '\x1b[31mError at http://127.0.0.1:49152/api (28.5s) at 01:49:16\x1b[0m',
+      'Error at http://127.0.0.1:<port>/api (<dur>) at <time>',
+    ],
+    [
+      'Failed reading I:\\project\\igor-theora\\.theora\\tmp\\run-5289-gate\\changed-1.txt at 2026-11-25T16:49:17.683Z',
+      'Failed reading <tmp> at <time>',
+    ],
+    [
+      'Evidence .theora/evidence/uicheck/abc123-4/shot.png took 1m2.5s on localhost:7470',
+      'Evidence <uicheck> took <dur> on localhost:<port>',
+    ],
+  ];
+  for (const [input, want] of cases) {
+    assert.equal(normalizeFailureText(input), want);
+  }
+});
+
+test('full-run triggers force all subcommands to full mode', () => {
+  const triggers = [
+    'web/scripts/gate.mjs',
+    'web/scripts/limits.test.mjs',
+    'web/e2e/owners.json',
+    'web/package.json',
+    'web/package-lock.json',
+    'web/vitest.config.ts',
+    'web/eslint.config.js',
+    'web/playwright.config.ts',
+    'web/tsconfig.json',
+    'web/vite.config.ts',
+  ];
+  for (const filePath of triggers) {
+    const input = parseChangedFile(`M\t${filePath}\n`);
+    assert.equal(planLint(input, { fileExists: realExists }).mode, 'all', `lint ${filePath}`);
+    assert.equal(planTest(input, { graph, fileExists: realExists }).mode, 'all', `test ${filePath}`);
+    assert.equal(planBrowser(input, { graph, fileExists: realExists }).mode, 'all', `browser ${filePath}`);
+    assert.equal(planE2E(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `e2e ${filePath}`);
+    assert.equal(planUICheck(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `uicheck ${filePath}`);
+  }
+});
+
+const SELECTION_CASES = [
+  {
+    name: 'U unit test only',
+    raw: 'U\tweb/src/screens/board/Navigation.test.tsx\n',
+    lint: 'skip',
+    test: 'related',
+    testIncludes: ['web/src/screens/board/Navigation.test.tsx'],
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'skip',
+  },
+  {
+    name: 'U browser test only',
+    raw: 'U\tweb/src/screens/accounts/accounts.browser.test.ts\n',
+    lint: 'skip',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'skip',
+  },
+  {
+    name: 'deleted U unit is dropped',
+    raw: 'U\tweb/src/screens/board/does-not-exist.test.tsx\n',
+    lint: 'skip',
+    test: 'skip',
+    browser: 'skip',
+    e2e: 'all',
+    uicheck: 'skip',
+  },
+  {
+    name: 'deleted e2e spec U is dropped',
+    raw: 'U\tweb/e2e/deleted.spec.ts\n',
+    lint: 'skip',
+    test: 'skip',
+    browser: 'skip',
+    e2e: 'skip',
+    uicheck: 'skip',
+  },
+  {
+    name: 'web/src/screens/chat/Progress.tsx only',
+    raw: 'M\tweb/src/screens/chat/Progress.tsx\n',
+    lint: 'files',
+    test: 'related',
+    testIncludes: ['web/src/screens/chat/Progress.tsx'],
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'core/lang/en/api.json only',
+    raw: 'M\tcore/lang/en/api.json\n',
+    lint: 'skip',
+    test: 'related',
+    testIncludes: ['core/lang/en/api.json'],
+    browser: 'skip',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'deleted glob target screens/x/route.tsx adds App.tsx owner',
+    raw: 'D\tweb/src/screens/x/route.tsx\n',
+    lint: 'skip',
+    test: 'related',
+    testIncludes: ['web/src/app/App.tsx'],
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'deleted Go file and markdown skip lint and browser',
+    raw: 'D\tcmd/theora/removed_test.go\nD\tdocs/core/DESIGN.md\n',
+    lint: 'skip',
+    test: 'related',
+    browser: 'skip',
+    e2e: 'skip',
+    uicheck: 'skip',
+  },
+  {
+    name: 'cmd/theora/ui.go only skips lint and browser, runs e2e and uicheck',
+    raw: 'M\tcmd/theora/ui.go\n',
+    lint: 'skip',
+    test: 'related',
+    browser: 'skip',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'web/src/data/x.ts triggers browser all',
+    raw: 'M\tweb/src/data/x.ts\n',
+    lint: 'skip',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'unit test file only skips browser, e2e, and uicheck',
+    raw: 'M\tweb/src/screens/board/Navigation.test.tsx\n',
+    lint: 'files',
+    test: 'related',
+    browser: 'skip',
+    e2e: 'skip',
+    uicheck: 'skip',
+  },
+  {
+    name: 'web/e2e/chromium.ts triggers browser via static import closure',
+    raw: 'M\tweb/e2e/chromium.ts\n',
+    lint: 'files',
+    test: 'related',
+    browser: 'all',
+    e2e: 'all',
+    uicheck: 'all',
+  },
+  {
+    name: 'markdown files are ignored by all web subcommands',
+    raw: 'M\tweb/README.md\nM\tweb/e2e/README.md\nD\tdocs/core/DESIGN.md\n',
+    lint: 'skip',
+    test: 'skip',
+    browser: 'skip',
+    e2e: 'skip',
+    uicheck: 'skip',
+  },
+];
+
+test('selection table covers U units, related changes, deleted globs, Go deps, browser, and markdown', () => {
+  for (const tc of SELECTION_CASES) {
+    const input = parseChangedFile(tc.raw);
+    const lintPlan = planLint(input, { fileExists: realExists });
+    const testPlan = planTest(input, { graph, fileExists: realExists });
+    const browserPlan = planBrowser(input, { graph, fileExists: realExists });
+    const e2ePlan = planE2E(input, { graph, goDeps, fileExists: realExists });
+    const uiPlan = planUICheck(input, { graph, goDeps, fileExists: realExists });
+
+    assert.equal(lintPlan.mode, tc.lint, `${tc.name}: lint`);
+    assert.equal(testPlan.mode, tc.test, `${tc.name}: test`);
+    if (tc.testIncludes) {
+      for (const expected of tc.testIncludes) {
+        assert.ok(testPlan.related.includes(expected), `${tc.name}: expected ${expected} in ${testPlan.related}`);
+      }
+    }
+    assert.equal(browserPlan.mode, tc.browser, `${tc.name}: browser`);
+    assert.equal(e2ePlan.mode, tc.e2e, `${tc.name}: e2e`);
+    assert.equal(uiPlan.mode, tc.uicheck, `${tc.name}: uicheck`);
+  }
+});
+
+test('vitest related selection matches Navigation, Progress, api.json, deleted route, and skips Go files', async () => {
+  const navPlan = planTest(parseChangedFile('U\tweb/src/screens/board/Navigation.test.tsx\n'), { graph, fileExists: realExists });
+  const navSpecs = await relevantVitestModules(navPlan.related);
+  assert.ok(navSpecs.some(p => p.endsWith('/web/src/screens/board/Navigation.test.tsx')));
+
+  const progressPlan = planTest(parseChangedFile('M\tweb/src/screens/chat/Progress.tsx\n'), { graph, fileExists: realExists });
+  const progressSpecs = await relevantVitestModules(progressPlan.related);
+  assert.ok(progressSpecs.some(p => p.endsWith('/web/src/screens/chat/Progress.test.tsx')));
+  assert.ok(progressSpecs.length < 150, `expected narrowed related set, got ${progressSpecs.length}`);
+
+  const langPlan = planTest(parseChangedFile('M\tcore/lang/en/api.json\n'), { graph, fileExists: realExists });
+  const langSpecs = await relevantVitestModules(langPlan.related);
+  assert.ok(langSpecs.some(p => p.endsWith('/web/src/screens/accounts/CliAccounts.test.tsx')));
+
+  const deletedRoutePlan = planTest(parseChangedFile('D\tweb/src/screens/x/route.tsx\n'), { graph, fileExists: realExists });
+  assert.ok(deletedRoutePlan.related.includes('web/src/app/App.tsx'));
+  const deletedRouteSpecs = await relevantVitestModules(deletedRoutePlan.related);
+  const appSpecs = await relevantVitestModules(['web/src/app/App.tsx']);
+  assert.deepEqual(deletedRouteSpecs, appSpecs);
+
+  const deletedLangPlan = planTest(parseChangedFile('D\tcore/lang/en/x.json\n'), { graph, fileExists: realExists });
+  const deletedLangSpecs = await relevantVitestModules(deletedLangPlan.related);
+  assert.ok(deletedLangSpecs.some(p => p.endsWith('/web/src/screens/accounts/CliAccounts.test.tsx')));
+
+  const goSpecs = await relevantVitestModules(['cmd/theora/ui.go']);
+  assert.equal(goSpecs.length, 0);
+
+  const deletedGoPlan = planTest(parseChangedFile('D\tcmd/theora/gone.go\nD\tdocs/core/DESIGN.md\n'), { graph, fileExists: realExists });
+  const deletedGoSpecs = await relevantVitestModules(deletedGoPlan.related);
+  assert.equal(deletedGoSpecs.length, 0);
+});
+
+test('gate.mjs test writes START/END to THEORA_UNIT_FILE, omits changed-file path, and skips vitest (outside tests)', () => {
+  withTempDir(dir => {
+    const listFile = resolve(dir, 'changed-secret-name.txt');
+    const unitFile = resolve(dir, 'units.txt');
+    writeFileSync(listFile, 'M\tweb/src/test-limits.test.ts\n', 'utf8');
+
+    const res = spawnSync(process.execPath, [resolve(webDir, 'scripts/gate.mjs'), 'test', listFile], {
+      cwd: webDir,
+      encoding: 'utf8',
+      env: { ...process.env, THEORA_UNIT_FILE: unitFile },
+    });
+    assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+    const combined = `${res.stdout}\n${res.stderr}`;
+    assert.ok(!combined.includes('changed-secret-name.txt'), 'must not print changed-file path');
+    assert.ok(!combined.includes('START web/'), 'must not print START unit lines to stdout/stderr');
+    assert.ok(!combined.includes('END web/'), 'must not print END unit lines to stdout/stderr');
+
+    const unitLines = readFileSync(unitFile, 'utf8').trim().split(/\r?\n/);
+    assert.ok(unitLines.some(l => l.startsWith('START web/src/test-limits.test.ts > ')), `unit lines: ${unitLines}`);
+    assert.ok(unitLines.some(l => l.startsWith('END web/src/test-limits.test.ts > ')), `unit lines: ${unitLines}`);
+
+    const junitXml = readFileSync(resolve(webDir, VITEST_JUNIT_REL), 'utf8');
+    assert.ok(junitXml.includes('file="src/test-limits.test.ts"'), 'vitest junit must include file attribute');
+    assert.ok(!junitXml.includes('(outside tests)'), 'vitest junit must not add (outside tests)');
+  });
+});
+
+test('gate.mjs test prints skipped for Go-only input', () => {
+  withTempDir(dir => {
+    const listFile = resolve(dir, 'go-only.txt');
+    writeFileSync(listFile, 'M\tcmd/theora/ui.go\n', 'utf8');
+    const out = execFileSync(process.execPath, [resolve(webDir, 'scripts/gate.mjs'), 'test', listFile], {
+      cwd: webDir,
+      encoding: 'utf8',
+    });
+    assert.match(out, /\bskipped\b/);
+    assert.ok(!out.includes('go-only.txt'));
+  });
+});
+
+test('Playwright reporter records START/END to THEORA_UNIT_FILE and appends (outside tests) on worker teardown error', () => {
+  withTempDir(dir => {
+    const junitFile = resolve(dir, 'e2e.xml');
+    const unitFile = resolve(dir, 'pw-units.txt');
+    const gatePath = resolve(webDir, 'scripts/gate.mjs');
+    const pwTestUrl = pathToFileURL(resolve(webDir, 'node_modules/@playwright/test/index.mjs')).href;
+    const configFile = resolve(dir, 'playwright.config.mjs');
+    const specFile = resolve(dir, 'teardown.spec.mjs');
+
+    writeFileSync(configFile, `export default {
+  testDir: ${JSON.stringify(dir)},
+  testMatch: 'teardown.spec.mjs',
+  workers: 1,
+  reporter: [
+    ['junit', { outputFile: ${JSON.stringify(junitFile)} }],
+    [${JSON.stringify(gatePath)}, { junitFile: ${JSON.stringify(junitFile)}, rootDir: ${JSON.stringify(dir)} }],
+  ],
+};\n`, 'utf8');
+
+    writeFileSync(specFile, `import { test as base, expect } from ${JSON.stringify(pwTestUrl)};
+const test = base.extend({
+  brokenWorker: [async ({}, use) => {
+    await use('ready');
+    throw new Error('worker fixture teardown boom at 127.0.0.1:43210 after 1.25s');
+  }, { scope: 'worker' }],
+});
+test('passes before teardown fails', async ({ brokenWorker }) => {
+  expect(brokenWorker).toBe('ready');
+});
+`, 'utf8');
+
+    const pwCli = resolve(webDir, 'node_modules/@playwright/test/cli.js');
+    const res = spawnSync(process.execPath, [pwCli, 'test', '--config', configFile], {
+      cwd: webDir,
+      encoding: 'utf8',
+      env: { ...process.env, THEORA_UNIT_FILE: unitFile },
+    });
+    assert.notEqual(res.status, 0, 'worker teardown error must fail playwright run');
+    const combined = `${res.stdout}\n${res.stderr}`;
+    assert.ok(!combined.includes('START teardown.spec.mjs > '), 'must not print unit lines to output');
+    assert.ok(!combined.includes('END teardown.spec.mjs > '), 'must not print unit lines to output');
+
+    const unitLines = readFileSync(unitFile, 'utf8').trim().split(/\r?\n/);
+    assert.ok(unitLines.includes('START teardown.spec.mjs > passes before teardown fails'), `units: ${unitLines}`);
+    assert.ok(unitLines.includes('END teardown.spec.mjs > passes before teardown fails'), `units: ${unitLines}`);
+
+    const xml = readFileSync(junitFile, 'utf8');
+    assert.ok(xml.includes('classname="(outside tests)"'), `xml:\n${xml}`);
+    assert.ok(xml.includes('worker fixture teardown boom at 127.0.0.1:&lt;port&gt; after &lt;dur&gt;'), `xml:\n${xml}`);
+    assert.ok(!/<testcase[^>]*classname="\(outside tests\)"[^>]*\bfile=/.test(xml), 'outside tests testcase must omit file attribute');
+    assert.ok(xml.includes('<error '), `xml:\n${xml}`);
+  });
+});

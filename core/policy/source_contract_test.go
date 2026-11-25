@@ -415,7 +415,6 @@ var (
 	testDeadlineHelpers = []testWaitScope{
 		{pkg: "cmd/theora", name: "contractContext"},
 		{pkg: "cmd/theora", name: "awaitSignal"},
-		{pkg: "cmd/theora/webcheck", name: "runNPM"},
 		{pkg: "core/agent", name: "awaitSignal"},
 		{pkg: "core/agent", name: "loopContext"},
 		{pkg: "core/claude", name: "checkClaudeStreamObserver"},

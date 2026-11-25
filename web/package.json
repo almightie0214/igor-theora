@@ -10,6 +10,7 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run --configLoader native",
     "test:e2e": "playwright test",
+    "gate": "node scripts/gate.mjs",
     "check": "node --test scripts/limits.test.mjs && npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e"
   },
   "dependencies": {
