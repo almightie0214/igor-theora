@@ -103,9 +103,16 @@ func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput
  AND i.delivered_run IS NULL ORDER BY i.id`, runID)
 }
 
-// ReleaseTaskInputs drops the delivery marks of the run whose conversation a restart discards.
-func (s *Store) ReleaseTaskInputs(ctx context.Context, runID int64) error {
-	if _, err := s.db.ExecContext(ctx, `UPDATE task_inputs SET delivered_run=NULL WHERE delivered_run=?`, runID); err != nil {
+// ReleaseTaskInputs drops the delivery marks of the runs whose conversation a restart discards.
+func (s *Store) ReleaseTaskInputs(ctx context.Context, runIDs []int64) error {
+	if len(runIDs) == 0 {
+		return nil
+	}
+	args := make([]any, len(runIDs))
+	for i, id := range runIDs {
+		args[i] = id
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE task_inputs SET delivered_run=NULL WHERE delivered_run IN (`+placeholders(len(runIDs))+`)`, args...); err != nil {
 		return fmt.Errorf("release task inputs: %w", err)
 	}
 	return nil

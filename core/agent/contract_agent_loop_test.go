@@ -36,6 +36,7 @@ func TestAgentLoop(t *testing.T) {
 		{"tool refresh", checkToolRefresh},
 		{"stream refresh", checkStreamRefresh},
 		{"continuation frame", checkContinuationFrame},
+		{"resume tail", checkResumeTail},
 		{"changed reads", checkChangedReads},
 	} {
 		t.Run(scenario.name, scenario.check)
