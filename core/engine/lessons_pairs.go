@@ -205,7 +205,9 @@ func (e *Engine) appendReviewLessons(ctx, shareCtx context.Context, a *attemptSt
 		texts = append(texts, text)
 	}
 	// A merge gate can hold this lock beyond the run's closing deadline; finish all store reads before waiting for it.
-	e.mergeMu.Lock()
+	if err := e.lockMerge(shareCtx); err != nil {
+		return err
+	}
 	defer e.unlockMerge()
 	defer e.shareLessons(shareCtx)
 	pairs, err := lessonPairs(filepath.Join(e.lessonsDir(), "reviewer"))
@@ -240,23 +242,46 @@ func (e *Engine) reviewLessonText(ctx context.Context, a *attemptState, finding 
 		lessonLine(finding.Summary, 300), lessonLine(finding.Rule, 300), miss.ReviewRun, lessonLine(review.Summary, 600)), nil
 }
 
+func (e *Engine) hasPendingDefectLessons(goals []graph.Goal) bool {
+	if !e.retryReady("defect_lessons") {
+		return false
+	}
+	for _, goal := range goals {
+		if goal.DefectOf != "" && !strings.HasPrefix(goal.ID, "theora-") && !e.defectRecorded[goal.Seq] {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
-	if !e.mergeMu.TryLock() {
+	if !e.hasPendingDefectLessons(goals) || !e.tryLockMerge() {
 		return
 	}
-	defer e.mergeMu.Unlock()
+	defer e.unlockMerge()
 	pairs, err := lessonPairs(filepath.Join(e.lessonsDir(), "reviewer"))
 	if err != nil {
 		e.deps.Logger.Warn("reviewer lesson recording failed", "stage", "design", "reason", err.Error())
+		e.retryLater("defect_lessons")
 		return
 	}
+	if e.defectRecorded == nil {
+		e.defectRecorded = map[int]bool{}
+	}
 	for _, goal := range goals {
-		if goal.DefectOf == "" || strings.HasPrefix(goal.ID, "theora-") || pairs[fmt.Sprintf("D%d", goal.Seq)].order > 0 {
+		if goal.DefectOf == "" || strings.HasPrefix(goal.ID, "theora-") {
+			continue
+		}
+		if pairs[fmt.Sprintf("D%d", goal.Seq)].order > 0 {
+			e.defectRecorded[goal.Seq] = true
 			continue
 		}
 		if err := e.appendDefectLesson(ctx, goal, pairs); err != nil {
 			e.deps.Logger.Warn("reviewer lesson recording failed", "goal", goal.ID, "stage", "design", "reason", err.Error())
+			e.retryLater("defect_lessons")
+			continue
 		}
+		e.defectRecorded[goal.Seq] = true
 		e.shareLessons(ctx)
 	}
 }

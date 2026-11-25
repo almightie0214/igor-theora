@@ -59,7 +59,7 @@ it('opens without server settings and applies only confirmed add/edit/delete map
     await user.click(button('삭제 ' + arrow)); await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }));
   }
   await waitFor(() => expect(saved().bindings).toEqual([])); expect(screen.getByText('등록된 조합이 없습니다.')).toBeTruthy();
-}, 10000);
+});
 it('records while OFF, keeps the completed draft on cancelled strokes and preserves editor through SSE/resize', async () => {
   const f = mountSettings('/settings/accounts', { sections: [section] }), user = userEvent.setup(), delayed = deferred<Response>();
   f.state.read = delayed.promise;

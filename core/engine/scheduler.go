@@ -225,7 +225,7 @@ func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection b
 	key := taskKey{r.GoalID, r.ID}
 	// A running Task without a job resumes from its runs; the job owns the start decision.
 	allowed := task.Status == graph.ReadyStatus || task.Status == graph.Paused || task.Status == graph.Running
-	return task, allowed && e.active[key] == nil, nil
+	return task, allowed && e.active[key] == nil && !e.stopDeferred[key], nil
 }
 
 func (e *Engine) startTask(ctx context.Context, task graph.Task) error {

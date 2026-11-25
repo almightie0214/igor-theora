@@ -47,7 +47,7 @@
 - 동시성은 Mutex·context·채널만 쓰고 전역 가변 상태를 두지 않는다. `core/engine`·`core/agent`는 Clock을 주입받고 `time.Now`·`time.Sleep`을 직접 부르지 않는다.
 - 플랫폼 분기는 `core/gate/process_*`와 OS 경계 파일에만 둔다. OS 전용 테스트 파일은 없고 모든 테스트는 Linux·Windows에서 통과한다.
 - interface는 소비자가 정의한다. 환경변수로 동작을 바꾸지 않는다. 로그는 slog JSON stderr 하나다. 주석은 코드로 알 수 없는 이유만 쓴다.
-- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, `cmd/theora/webcheck`의 실제 Chromium fixture 스모크). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고, 테스트에서 기간 만료로 실패하거나 대기를 끝내는 시간 상한을 두지 않는다(기한이 없으면 기다린다). 외부 network·mock 프레임워크를 쓰지 않는다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
+- **테스트.** 테스트는 요구한 동작이 없으면 실패해야 한다. 같은 동작을 여러 층에서 중복 검사하지 않는다: 순수 표 테스트 / 가짜 Git·scripted provider로 tick을 직접 부르는 엔진 테스트 / 실제 실행 스모크(`core/gitops` smoke, `core/gate` process, `core/agent` boundary, `cmd/theora/webcheck`의 실제 Chromium fixture 스모크). 같은 약속의 새 입력은 기존 표에 더한다. sleep·polling 대신 신호 채널과 `t.Deadline()`을 쓰고 외부 network·mock 프레임워크를 쓰지 않는다. 테스트와 테스트 실행기에 시간 상한을 두지 않는다. 무진전을 판정할 수 있으면 그 판정으로만 끝낸다. 테스트 코드에서 기간이 끝나면 실패하거나 대기를 끝내는 타이머·기한은 `t.Deadline()`에서 기간을 받는다(기한이 없으면 기다린다). lint·policy는 아는 형태만 막고, 그 밖의 형태는 리뷰가 이 원칙으로 본다. 구현을 다시 적은 단언, 문서·소스 글자 단언(금지·보안 확인 제외), 테스트에서만 쓰는 production 코드는 두지 않는다. 지운 동작의 테스트는 동작과 함께 지운다.
 - `core/policy`가 기계 검사하는 것: import 방향과 직접 의존, OS 전용 테스트 부재, engine·agent의 time 직접 호출, 테스트의 비허용 타이머·기한 호출 금지, `os/exec` 파일 허용 목록, `core/gitops` 밖 `git` 실행 금지.
 
 ## 4. 실행 모델
@@ -68,7 +68,7 @@
 3. **capture**: 후보는 구현자의 직접 commit·reset 여부와 관계없이 capture 뒤 worktree HEAD이며, 남은 변경은 엔진이 그 위에 고정 신원으로 commit한다. 후보는 attempt base를 포함해야 하고 무변경은 앞 후보(없으면 base)와 내용을 비교하며, 앞 후보 없이 내용이 base와 같으면 기존 예외 외에는 `empty_candidate`이고 충돌 표식은 attempt base 기준으로 검사해 충돌 round로 돌려보낸다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
 4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만. 검토자 명령 serve 뒤 후보와 worktree가 다르면 엔진이 후보로 되돌리고 기존 검토 run 실패(`tool_denied`)로 처리하며 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 되돌리기만 하고 기존 중단 규칙을 따른다.
 5. **gate**: review PASS 뒤 attempt base의 `theora.gate.json` 명령만 candidate에서 실행한다. 후보 검사·gate 실패·리뷰 반려·충돌은 되풀이가 없는 한 같은 대화의 다음 fix round로 간다. 같은 blocking 지적이 두 번 연속 미해결이거나, 앞 수정 round의 gate 실패 항목이 반복되거나, 연속 미해결 충돌의 남은 표식 파일이 겹치면 소진 실패다. 횟수로 attempt를 끝내지 않는다. 병합에는 review PASS와 gate 성공(또는 정의 부재)이 모두 필요하다.
-6. **merge**: 엔진 전역 merge mutex 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
+6. **merge**: 프로젝트별 merge 잠금(대기는 취소로 풀림) 아래 fetch한 head H에 병합하고, H가 base와 다르면 병합 tree gate를 다시 돌린다(리뷰는 다시 하지 않음). `merge_validated{H,N}`을 남긴 뒤 non-force push하고, 결과를 저장한 뒤에만 done이다. 충돌·병합 tree 실패는 같은 Task의 round로 돌아간다. 사용자 checkout 전진은 ff-only best-effort다.
 
 - 재시작하면 열린 run은 interrupted로 닫고, 진행 중이던 attempt는 capture부터 다시 한다(capture → review → gate). 단계 중간 재개는 없다.
 - 분할로 pending이 된 Task는 선행이 끝난 뒤에도 그 attempt의 죽은 worktree를 이어 쓰지 않고 prepare부터 다시 한다(round 1). 분할의 통합 의무는 앞 분할의 것을 대체한다(원 사양은 그대로). 통합 의무는 그때 implement가 한다.
@@ -84,7 +84,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 우선순위는 경로 배제를 통과한 후보 사이의 순서다: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq. job 없는 running Task도 경로를 점유하지만 실제 job이 없으면 슬롯을 소비하지 않는다.
 - 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다.
 - 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
-- 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 `checkStoppedPublication`의 merge 잠금·fetch는 예외다.
+- 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 경로는 merge 잠금을 기다리지 않고 잠겨 있으면 게시 미확정(`stopping`)으로 남겨 잠금 해제 뒤 다음 tick에서 다시 확인하며, 잠금을 얻은 경우의 fetch만 예외다.
 
 ## 5. 저장
 
@@ -272,7 +272,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - **숨은 탭.** 콘솔은 탭이 숨으면 SSE 연결과 타이머를 끊고, 다시 보이면 마지막 cursor부터 증분 재동기화한다. 경과 시간 표시 타이머도 보일 때만 돈다.
 - **외부 조회.** 포털 잔액·구독 프로필 조회는 사용자가 사용량·설정 화면을 볼 때만 한다. 계정 수에 비례하는 상시 주기 조회를 두지 않는다.
 - **캐시 유지 Refresh.** 모델 응답이 생성되는 동안과 실행이 도구를 기다리는 동안(모든 역할), Task가 사람 답을 기다리는 동안, 대화가 답한 뒤 설정한 시간 동안(그 사이의 자동 설계 검토 턴 포함) 보내고, 대기 하나당 횟수와 비용 상한을 둔다. Task가 capture·gate·review·merge 단계에 있는 동안 그 Task의 구현자 대화 캐시는 유지하지 않는다. 그 단계에서 도는 검토자 등의 실행은 자기 캐시를 앞의 규칙대로 유지한다.
-- **대기.** 고정 간격 polling(예: 25ms 루프) 대신 신호·채널을 기다린다. 잠금 대기처럼 polling이 불가피하면 간격과 상한을 적는다.
+- **대기.** 고정 간격 polling(예: 25ms 루프) 대신 신호·채널을 기다린다. 잠금 대기처럼 polling이 불가피하면 간격과 상한을 적는다. 예외: e2e 설정 잠금 대기(간격 50ms, 상한 없음, 무진전 판정 불가).
 - **알림.** Web Push는 대화 알림만 주소·제목·본문 앞 100자를 암호화해 싣고 나머지는 본문 없는 push로 보내며, 같은 대화는 tag·Topic 하나로 바꿔 끼우고 기기마다 하나씩 보낸다. 워커는 push·클릭 때 네트워크를 쓰지 않고, 알림 발송마다 모든 프로젝트 DB를 열지 않는다.
 
 ## 18. 콘솔

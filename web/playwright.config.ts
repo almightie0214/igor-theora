@@ -1,7 +1,7 @@
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { defineConfig } from '@playwright/test';
-import { chromiumExecutable } from './e2e/chromium';
+import { chromiumExecutable } from './e2e/chromium.ts';
 import { loopback } from './fixture-proxy.ts';
 
 function reservePort(): Promise<number> {
@@ -28,17 +28,14 @@ const baseURL = `http://${loopback}:${fixture}`;
 export default defineConfig({
   testDir: './e2e',
   reporter: 'list',
+  timeout: 0,
+  expect: { timeout: 0 },
+  globalSetup: './e2e/global-setup.ts',
   use: {
     baseURL,
     browserName: 'chromium',
-    launchOptions: { executablePath },
+    launchOptions: { executablePath, timeout: 0 },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
-  },
-  webServer: {
-    command: `go -C .. run ./cmd/theora uicheck --serve ${fixture}`,
-    url: `${baseURL}/static/lang.js`,
-    timeout: 180_000,
-    reuseExistingServer: false,
   },
 });

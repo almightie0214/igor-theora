@@ -32,11 +32,13 @@ beforeAll(async () => {
       },
     }] });
   await server.listen(); origin = server.resolvedUrls!.local[0];
-  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true });
-}, 30000);
+  browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
+});
 beforeEach(async () => {
   consoleMessages = [];
   context = await browser.newContext();
+  context.setDefaultTimeout(0);
+  context.setDefaultNavigationTimeout(0);
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
   page.on('console', message => consoleMessages.push(`${message.type()}: ${message.text()}`));

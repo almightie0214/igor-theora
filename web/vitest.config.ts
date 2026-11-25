@@ -7,6 +7,8 @@ export default defineConfig({
   test: {
     cache: false,
     maxWorkers: 2,
+    testTimeout: 0,
+    hookTimeout: 0,
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'happy-dom',
     setupFiles: ['./src/test-setup.ts'],
