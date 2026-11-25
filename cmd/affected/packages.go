@@ -160,19 +160,18 @@ func fileReadDirectives(name string, file *ast.File) ([]string, error) {
 }
 
 func validateReadPattern(pattern string) error {
-	if strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") {
-		return fmt.Errorf("must be a repository-relative slash pattern")
+	if pattern == "" || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") || strings.HasSuffix(pattern, "/") {
+		return fmt.Errorf("must be a repository-relative slash pattern without trailing slash")
 	}
-	trimmed := strings.TrimSuffix(pattern, "/")
-	if trimmed == "" {
-		return fmt.Errorf("empty pattern")
-	}
-	for _, seg := range strings.Split(trimmed, "/") {
+	for _, seg := range strings.Split(pattern, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return fmt.Errorf("invalid segment %q", seg)
 		}
 		if seg == "**" {
 			continue
+		}
+		if strings.Contains(seg, "**") {
+			return fmt.Errorf("invalid segment %q: ** must occupy a whole path segment", seg)
 		}
 		if _, err := path.Match(seg, ""); err != nil {
 			return err
@@ -209,9 +208,6 @@ func matchesReadPatterns(changed string, patterns []string) bool {
 }
 
 func matchReadPattern(pattern, file string) bool {
-	if strings.HasSuffix(pattern, "/") {
-		return strings.HasPrefix(file, pattern)
-	}
 	pat := strings.Split(pattern, "/")
 	segs := strings.Split(file, "/")
 	dp := make([]bool, len(segs)+1)

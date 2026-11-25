@@ -252,6 +252,12 @@ func checkAffectedFailures(t *testing.T) {
 		"//theora:reads /abs.md",
 		`//theora:reads docs\a.md`,
 		"//theora:reads docs/[*.md",
+		"//theora:reads roles/",
+		"//theora:reads roles/*/",
+		"//theora:reads roles/**/",
+		"//theora:reads web/src/**.css",
+		"//theora:reads a**b",
+		"//theora:reads docs//a.md",
 	} {
 		bad := newModule(t, map[string]string{"one/a_test.go": directive + "\npackage one\n"}, nil)
 		if err := run(bad, strings.NewReader("one/data.json\n"), &output, fixedPackages); err == nil {

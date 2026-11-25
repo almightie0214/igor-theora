@@ -88,6 +88,18 @@ func checkPolicyTestOutsideReads(t *testing.T) {
 		{"invalid_directive_parent", map[string]string{
 			"core/p/a_test.go": "//theora:reads ../secret\npackage p\n",
 		}, "invalid //theora:reads"},
+		{"invalid_directive_trailing_slash", map[string]string{
+			"core/p/a_test.go": "//theora:reads roles/\npackage p\n",
+		}, "invalid //theora:reads"},
+		{"invalid_directive_trailing_glob_slash", map[string]string{
+			"core/p/a_test.go": "//theora:reads roles/*/\npackage p\n",
+		}, "invalid //theora:reads"},
+		{"invalid_directive_trailing_doublestar_slash", map[string]string{
+			"core/p/a_test.go": "//theora:reads roles/**/\npackage p\n",
+		}, "invalid //theora:reads"},
+		{"invalid_directive_partial_doublestar", map[string]string{
+			"core/p/a_test.go": "//theora:reads web/src/**.css\npackage p\n",
+		}, "invalid //theora:reads"},
 		{"repoRoot_with_directive", map[string]string{
 			"core/p/fixture_test.go": "package p\nimport (\"path/filepath\"; \"runtime\")\nfunc repoRoot() string { _, _, _, _ = runtime.Caller(0); return filepath.Join(\"..\", \"..\") }",
 			"core/p/a_test.go":       "//theora:reads roles/**\npackage p\nfunc f() { _ = repoRoot() }",
@@ -237,19 +249,18 @@ func checkReadsDirectives(name string, file *ast.File) (bool, error) {
 }
 
 func validateReadDirectivePattern(pattern string) error {
-	if strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") {
-		return fmt.Errorf("must be repository-relative slash path")
+	if pattern == "" || strings.Contains(pattern, "\\") || strings.HasPrefix(pattern, "/") || strings.HasSuffix(pattern, "/") {
+		return fmt.Errorf("must be repository-relative slash path without trailing slash")
 	}
-	trimmed := strings.TrimSuffix(pattern, "/")
-	if trimmed == "" {
-		return fmt.Errorf("empty pattern")
-	}
-	for _, seg := range strings.Split(trimmed, "/") {
+	for _, seg := range strings.Split(pattern, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return fmt.Errorf("invalid segment %q", seg)
 		}
 		if seg == "**" {
 			continue
+		}
+		if strings.Contains(seg, "**") {
+			return fmt.Errorf("invalid segment %q: ** must occupy a whole path segment", seg)
 		}
 		if _, err := path.Match(seg, ""); err != nil {
 			return err
