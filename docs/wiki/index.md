@@ -16,12 +16,12 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
 - [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, capture 후보 판정(구현자가 직접 commit·reset해도 후보는 worktree HEAD, 충돌 표식은 base 기준 검사), 수정 round, 병합 직렬화와 재시작 복구, Goal review.
-- [[Goal-review-입력과-재시작]] — Goal review 첫 패킷이 Task 색인만 싣는 규칙(원문은 `diff`·`read_file`로 읽기), 모델 호출 전 압축 가능 크기 검사(`context_overflow`)와 같은 원인으로 연속 실패한 goal_review의 재시작 중지·알림.
+- [[Goal-review-입력과-재시작]] — Goal review 첫 패킷이 Task 색인만 싣는 규칙, 모델 호출 전 압축 가능 크기 검사(`context_overflow`), 연속 실패 재시작 중지·알림.
 - [[이전-attempt-인계]] — 다음 attempt packet이 이전 diff 원문 대신 파일 목록과 patch 경로만 싣는 규칙.
 - [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙(같은 blocking 지적·gate 실패 항목·충돌 표식), 리뷰 계보 복원, `failure_items` 문법.
-- [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 선행을 담지 못한 attempt를 끝내고 prepare부터 다시 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
+- [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 attempt를 끝내고 prepare부터 다시 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
 - [[경로-점유와-동시-실행-배제]] — `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 동시 실행 배제에 쓰는 규칙, `StartTransition`의 원자 겹침 검사.
-- [[다음-attempt-모델-선택]] — 소진 실패 뒤 다음 attempt의 구현자 모델 규칙(첫 소진 같은 모델 → 두 번째 다음 모델 → 세 번째 분할, `ModelTurn`), 모델과 무관한 실패는 순서를 넘기지 않는 규칙, 분할 뒤 첫 모델 재시작, 같은 attempt 안 중단 뒤 진전이면 대화를 잇고 아니면 같은 모델 → 다음 모델 새 대화로 여는 판정(run-turn).
+- [[다음-attempt-모델-선택]] — 소진 실패 뒤 구현자 모델 규칙(첫 소진 같은 모델 → 두 번째 다음 모델 → 세 번째 분할, `ModelTurn`), 모델과 무관한 실패, 분할 뒤 첫 모델 재시작, 같은 attempt 안 중단 재개 판정(run-turn).
 - [[분할-통합-의무]] — 분할 통합 의무(`integration_spec`)를 마지막 한 층으로 대체하는 규칙과 소유권 판정.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
@@ -55,15 +55,17 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 ## Goal과 화면
 
 - [[Goal-설계-대화]] — Goal 카드 입력, 설계 대화와 독립 설계 검토, 결정 카드(덧붙인 글·초안 작성/수정·등록 카드), Goal 대화 사람 답의 접수, 초안 저장 규칙, 등록·갱신·닫기·되돌림, 비교 Goal.
-- [[Goal-대화]] — Goal마다 하나인 설계 대화: `design_chats.goal_id`와 schema v3, 생성 경로 셋(등록 연결·구현자 질문 게시·콘솔 첫 전송), 설계자 packet의 Goal 구획, 삭제 규칙, 알림·받은편지함·결정 보기 링크.
+- [[Goal-대화]] — Goal마다 하나인 설계 대화: `design_chats.goal_id`와 schema v3, 생성 경로 셋(등록 연결·구현자 질문 게시·콘솔 첫 전송), 삭제 규칙, 알림 링크.
 - [[엔진-호스트와-CLI]] — `cmd/theora`: CLI 명령(`theora help`·`usage chat <id>` 포함), 감독 부모·엔진 자식, 여러 프로젝트를 맡는 호스트.
 - [[콘솔]] — 로컬 웹 콘솔: 서버 라우트 선언·SSE 갱신·UI 종료 때 처리 중 요청 보존, `web/`의 React·TypeScript 브라우저 앱 구조와 영역 오류 규칙, 빌드·내장 자산, 테스트, UI 규칙 문서, `uicheck`.
 - [[Task-입력-표시]] — 접수된 답·지시가 보드 문구와 로그 "전달 대기"·"입력" 줄로 보이는 경로, 요청 이벤트의 `Inputs`, Goal 대화의 답 접수 줄.
 - [[콘솔-첫-화면-읽기]] — 첫 `base`가 싣는 행(열린 Goal 머리와 끝난 Goal `finished`), 읽기 위치, 프로젝트·Goal 읽기 API 범위, gzip·빌드 자산 주소·ELK 지연 로드.
+- [[콘솔-부팅과-화면-코드]] — 첫 접속의 동시 요청 순서, 작업 공간 목록의 출처별 불러오는 중·경고·빈 상태, 화면 chunk와 유휴 미리 받기.
+- [[콘솔-모델-목록-읽기]] — 모델 목록의 provider 동시 조회와 설정 화면의 한 번 읽기.
 - [[콘솔-읽기-갱신]] — 변경 신호 재읽기 규칙(`RoundReader`: 끊지 않고 한 번 더), 미확인 표시, 구독 표 대조, 알림 범위, 보드 행 계산.
 - [[콘솔-사용량-알림과-PC-월간-값]] — 어느 프로젝트의 사용량 커밋이든 PC 전체 Jev 이번 달 값이 갱신되는 경로(`usage.pc` 알림).
 - [[실패-선택-알림의-수명]] — 끝난 Task의 실패 알림이 받은편지함·push·"답이 필요함"에서 빠지는 규칙.
-- [[Web-Push-알림]] — 대화 알림 push의 기기 키 구독·RFC 8291 암호화·payload 계약, 알림 감시 outbox와 기기별 송신 대기열, 서비스 워커 클릭이 열린 창 안에서 그 대화로 이동하는 경로.
+- [[Web-Push-알림]] — 대화 알림 push의 기기 키 구독·RFC 8291 암호화·payload 계약, 알림 감시 outbox와 기기별 송신 대기열, 알림 클릭 이동 경로.
 
 ## 문서와 위키 자체
 
@@ -121,6 +123,8 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - 보드 위 영역 오류가 같은 읽기가 성공하면 사라지는 규칙과 늦게 온 옛 실패가 되살아나지 않는 이유? → [[콘솔#영역 오류는 읽기 경로별 순번으로 기록된다]]
 - 설계 대화 턴의 승인 줄 자리와 보내기·중지 자리? → [[콘솔#설계 대화 턴의 승인 기록 자리와 보내기·중지 자리]]
 - 콘솔 첫 화면이 느리거나 base에 무엇이 들어 있는지 알고 싶다면? → [[콘솔-첫-화면-읽기]]
+- 첫 접속 요청 순서 / 첫 응답 전 표시 / 화면 코드를 받는 때? → [[콘솔-부팅과-화면-코드]]
+- 모델 목록이 한 번만 받아지고 다시 받는 때? → [[콘솔-모델-목록-읽기]]
 - Task 실행 중 콘솔 읽기가 끊기거나 "미확인"이 깜박이는 이유 / 알림이 다른 화면을 다시 그리지 않는 이유? → [[콘솔-읽기-갱신]]
 - 다른 프로젝트가 판정을 기록했는데 Jev 이번 달 값이 안 바뀐다면? → [[콘솔-사용량-알림과-PC-월간-값]]
 - 폰 알림을 누르면 어디가 열리나 / push에 무엇이 실리나 / 알림 설정 후 기기를 다시 켜야 하는 이유? → [[Web-Push-알림]]

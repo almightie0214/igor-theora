@@ -139,8 +139,8 @@ CLI 신호를 지금 provider 오류 타입으로 바꾼다(`cliProcessError`, `
 ## 콘솔
 
 - provider 행(`consoleProviderRows`, `cmd/theora/console_snapshot.go`)에 CLI 행 둘이 있다: `{id, name, cli: true, command, connected}`, 이름은 `Antigravity CLI`·`Claude Code CLI`, `connected`는 바이너리가 PATH에 있는지다.
-- 모델 목록(`settingsModels`, `cmd/theora/console_settings.go`)은 연결된 CLI만 자격 확인 없이 `codex.CLIModels`로 조회한다(`cliModelLookup`). 바이너리가 없으면 live 목록·상태를 지우되 저장된 모델·창은 남긴다. 설치된 agy의 조회 실패는 그 provider의 상태 줄에 남는다. HTTP 조회와 CLI 조회를 분리해 CLI 때문에 기존 HTTP 카탈로그 경로가 깨지지 않게 했다.
-- 연결된 CLI 행이 `providerIDs`에 들어가므로 모든 역할 메뉴·사용 모델 표·설계 대화 모델·회고 시작에 CLI 모델이 나온다(역할·모델 편집은 `web/src/screens/roles-models/`, 계정 표는 CLI provider를 별도 행으로 그리는 `web/src/screens/accounts/accountsModel.ts`·`CliAccounts.tsx`). 판정기 채팅 모델 메뉴가 CLI를 빼는 규칙의 새 앱 쪽 위치는 이 위키가 확인하지 못했다.
+- 모델 목록(`settingsModels`, `cmd/theora/console_settings.go`)은 연결된 CLI만 자격 확인 없이 `codex.CLIModels`로 조회한다(`cliModelLookup`). 바이너리가 없으면 live 목록·상태를 지우되 저장된 모델·창은 남긴다. 설치된 agy의 조회 실패는 그 provider의 상태 줄에 남는다. HTTP 조회와 CLI 조회를 분리해 CLI 때문에 기존 HTTP 카탈로그 경로가 깨지지 않게 했다. 계정 provider와 CLI provider의 조회는 동시에 돈다 → [[콘솔-모델-목록-읽기]].
+- 연결된 CLI 행이 `providerIDs`에 들어가므로 모든 역할 메뉴·사용 모델 표·설계 대화 모델·회고 시작에 CLI 모델이 나온다(역할·모델 편집은 `web/src/screens/roles-models/`, 계정 표는 CLI provider를 별도 행으로 그리는 `web/src/screens/accounts/accountsModel.ts`·`CliAccounts.tsx`). 판정기 채팅 모델 메뉴가 CLI를 빼는 규칙은 `web/src/screens/settings/RankingSections.tsx`의 `ChatModel`이 연결된 계정에서 `agy`·`claudecode`를 걸러서 정한다.
 - 새 계정 화면은 Windows agy에 계정 행과 추가·완료·취소 흐름을 제공한다. 다른 CLI는 연결 상태와 터미널 로그인 안내를 보인다 → [[agy-계정과-사용량#콘솔 경로]]. CLI 모델의 창·강도 측정은 지원하지 않는다.
 - 설계 대화 모델로 강도 선택지가 없는 agy 모델을 고르면 강도는 `none`으로 정규화된다. 빈 목록은 "강도 미지원 확정"이지 잘못된 값이 아니기 때문이다(`checkDesignModel`, `cmd/theora/console_design_delivery.go`). 목록이 있는 모델에 잘못된 강도를 주면 여전히 400이다.
 
