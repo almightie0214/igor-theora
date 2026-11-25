@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build"
+	"go/constant"
 	"go/importer"
 	"go/parser"
 	"go/token"
@@ -11,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,6 +65,10 @@ func checkPolicyNoDirectClock(t *testing.T) {
 			t.Fatalf("policy toolchain: import %s: %v", name, err)
 		}
 	}
+	runCases(t, func(root string) error { return checkClock(root, imports) }, clockPolicyCases())
+}
+
+func clockPolicyCases() []policyCase {
 	cases := []policyCase{
 		{"other_package", map[string]string{"core/codex/a.go": "package codex\nimport \"time\"\nvar At = time.Now()"}, ""},
 		{"injected", map[string]string{"core/engine/a.go": "package engine\nfunc f(clock interface { Now() int }) int { return clock.Now() }"}, ""},
@@ -71,25 +77,38 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		{"sleep", map[string]string{"core/agent/a.go": "package agent\nimport \"time\"\nfunc f() { time.Sleep(1) }"}, "direct time call"},
 		{"alias", map[string]string{"core/engine/a.go": "package engine\nimport clock \"time\"\nvar At = (clock.Now)()"}, "direct time call"},
 		{"dot", map[string]string{"core/agent/a.go": "package agent\nimport . \"time\"\nfunc f() { Sleep(1) }"}, "direct time call"},
-		{"timeout", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithTimeout(context.Background(), 2*time.Second) }"}, "constant test wallclock call"},
-		{"named_constant", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { const count = 2; const delay = count*time.Second; time.Sleep(delay) }"}, "constant test wallclock call"},
-		{"duration_conversion", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.After(time.Duration(2)*time.Second) }"}, "constant test wallclock call"},
-		{"constant_builtin", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(max(time.Second, 2*time.Second)) }"}, "constant test wallclock call"},
-		{"constant_conversions", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(time.Duration(real(complex(float64(time.Second), 0)))) }"}, "constant test wallclock call"},
-		{"implicit_constant", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { const (first = time.Second; second); time.Sleep(second) }"}, "constant test wallclock call"},
-		{"constant_other_file", map[string]string{
-			"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(delay) }",
-			"core/codex/b_test.go": "package codex\nimport clock \"time\"\nconst (first, second = iota, clock.Second; count, delay)",
-		}, "constant test wallclock call"},
-		{"nonconstant_call", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc choose(d time.Duration) time.Duration { return d }\nfunc f() { time.Sleep(choose(time.Second)) }"}, ""},
-		{"builtin_shadow", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f(max func(...time.Duration) time.Duration) { time.Sleep(max(time.Second, 2*time.Second)) }"}, ""},
-		{"builtin_variable", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f(d time.Duration) { time.Sleep(max(d, time.Second)) }"}, ""},
-		{"context_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport (ctx \"context\"; clock \"time\")\nfunc f() { (ctx.WithTimeout)(ctx.Background(), clock.Minute / 2) }"}, "constant test wallclock call"},
-		{"context_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport (. \"context\"; . \"time\")\nfunc f() { WithTimeout(Background(), Second) }"}, "constant test wallclock call"},
-		{"variable", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { duration := 2*time.Second; time.Sleep(duration) }"}, ""},
-		{"forwarder", map[string]string{"core/gate/a_test.go": "package gate\nimport \"time\"\nfunc f(duration time.Duration) { time.NewTimer(duration + time.Second) }"}, ""},
-		{"deadline", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"testing\"; \"time\")\nfunc f(t *testing.T) { at, _ := t.Deadline(); context.WithTimeout(context.Background(), time.Until(at)) }"}, ""},
-		{"unitless", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(0) }"}, ""},
+		{"timeout", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithTimeout(context.Background(), 2*time.Second) }"}, "test wallclock call"},
+		{"timeout_cause", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithTimeoutCause(context.Background(), time.Second, nil) }"}, "test wallclock call"},
+		{"deadline_nonzero", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithDeadline(context.Background(), time.Unix(1, 0)) }"}, "test wallclock call"},
+		{"deadline_cause_nonzero", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithDeadlineCause(context.Background(), time.Now(), nil) }"}, "test wallclock call"},
+		{"after_fatal", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"testing\"; \"time\")\nfunc f(t *testing.T, d time.Duration) { select { case <-time.After(time.Second + d): t.Fatal(\"timeout\") } }"}, "test wallclock call"},
+		{"variable", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { duration := 2*time.Second; time.Sleep(duration) }"}, "test wallclock call"},
+		{"forwarder", map[string]string{"core/gate/a_test.go": "package gate\nimport \"time\"\nfunc f(duration time.Duration) { time.NewTimer(duration + time.Second) }"}, "test wallclock call"},
+		{"nonconstant_call", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc choose(d time.Duration) time.Duration { return d }\nfunc f() { time.Sleep(choose(time.Second)) }"}, "test wallclock call"},
+		{"unlisted_deadline", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"testing\"; \"time\")\nfunc f(t *testing.T) { at, _ := t.Deadline(); context.WithTimeout(context.Background(), time.Until(at)) }"}, "test wallclock call"},
+		{"unlisted_fixture_method", map[string]string{"cmd/theora/a_test.go": "package main\nimport (\"testing\"; \"time\")\ntype fixture struct{}\nfunc (*fixture) wait(t *testing.T, d time.Duration) { select { case <-time.After(d): t.Fatal(\"timeout\") } }"}, "test wallclock call"},
+		{"wrong_package_helper", map[string]string{"core/graph/a_test.go": "package graph\nimport \"time\"\nfunc awaitSignal(d time.Duration) { time.NewTimer(d) }"}, "test wallclock call"},
+		{"wrong_receiver_helper", map[string]string{"cmd/theora/a_test.go": "package main\nimport (\"context\"; \"time\")\ntype other struct{}\nfunc (*other) WithTimeout(ctx context.Context, d time.Duration) { context.WithTimeout(ctx, d) }"}, "test wallclock call"},
+		{"package_var_wait", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nvar ch = time.After(time.Second)"}, "test wallclock call"},
+		{"sleep_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(0) }"}, "test wallclock call"},
+		{"nonnumeric_timeout", map[string]string{"core/codex/a_test.go": "package codex\nimport \"context\"\nfunc f() { context.WithTimeout(context.Background(), \"0\") }"}, "test wallclock call"},
+		{"internal_test_wait", map[string]string{"internal/structurecheck/a_test.go": "package structurecheck\nimport \"time\"\nfunc f(d time.Duration) { time.After(d) }"}, "test wallclock call"},
+		{"context_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport (ctx \"context\"; clock \"time\")\nfunc f() { (ctx.WithTimeout)(ctx.Background(), clock.Minute / 2) }"}, "test wallclock call"},
+		{"context_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport (. \"context\"; . \"time\")\nfunc f() { WithTimeout(Background(), Second) }"}, "test wallclock call"},
+		{"expired_timeout_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport \"context\"\nfunc f() { context.WithTimeout(context.Background(), 0) }"}, ""},
+		{"expired_timeout_const_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport \"context\"\nconst zero = 0\nfunc f() { context.WithTimeout(context.Background(), zero) }"}, ""},
+		{"expired_timeout_cause_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport \"context\"\nfunc f() { context.WithTimeoutCause(context.Background(), 0, nil) }"}, ""},
+		{"expired_deadline_unix_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithDeadline(context.Background(), time.Unix(0, 0)) }"}, ""},
+		{"expired_deadline_alias_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport (ctx \"context\"; clock \"time\")\nfunc f() { ctx.WithDeadline(ctx.Background(), clock.Unix(0, 0)) }"}, ""},
+		{"expired_deadline_cause_zero", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f() { context.WithDeadlineCause(context.Background(), time.Unix(0, 0), nil) }"}, ""},
+		{"virtual_clock_func", map[string]string{"cmd/theora/a_test.go": "package main\nimport \"time\"\nfunc streamAdvanceBy(d time.Duration) { time.NewTimer(d) }"}, ""},
+		{"virtual_clock_method", map[string]string{"cmd/theora/a_test.go": "package main\nimport \"time\"\ntype streamTestWriter struct{}\nfunc (*streamTestWriter) wait(d time.Duration) { time.NewTimer(d) }"}, ""},
+		{"fake_clock_value", map[string]string{"cmd/theora/a_test.go": "package main\nimport (\"context\"; \"time\")\ntype chatWriteClock struct{}\nfunc (chatWriteClock) WithTimeout(ctx context.Context, d time.Duration) { context.WithTimeout(ctx, d) }"}, ""},
+		{"fake_clock_ptr", map[string]string{"core/agent/a_test.go": "package agent\nimport (\"context\"; \"time\")\ntype browserBoundaryClock struct{}\nfunc (*browserBoundaryClock) WithTimeout(ctx context.Context, d time.Duration) { context.WithTimeout(ctx, d) }"}, ""},
+		{"child_process_helper", map[string]string{"core/gate/a_test.go": "package gate\nimport \"time\"\nfunc delayChild(d time.Duration) { time.NewTimer(d) }"}, ""},
+		{"deadline_helper_generic", map[string]string{"cmd/theora/a_test.go": "package main\nimport \"time\"\nfunc awaitSignal[T any](d time.Duration) { time.NewTimer(d) }"}, ""},
+		{"deadline_helper_ctx", map[string]string{"core/store/a_test.go": "package store\nimport (\"context\"; \"time\")\nfunc contractContext(ctx context.Context, at time.Time) { context.WithDeadline(ctx, at) }"}, ""},
+		{"context_after_func", map[string]string{"core/codex/a_test.go": "package codex\nimport \"context\"\nfunc f() { context.AfterFunc(context.Background(), func() {}) }"}, ""},
 		{"test_text", map[string]string{"cmd/other/a_test.go": "package other\nconst Text = `time.After(time.Second); context.WithTimeout(ctx, time.Hour)`"}, ""},
 		{"production_wait", map[string]string{"core/codex/a.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(time.Second) }"}, ""},
 		{"shadow", map[string]string{"core/codex/a_test.go": "package codex\nimport (\"context\"; \"time\")\nfunc f(context interface { WithTimeout(int, time.Duration) }) { context.WithTimeout(0, time.Second) }"}, ""},
@@ -103,13 +122,12 @@ func checkPolicyNoDirectClock(t *testing.T) {
 		if call.name == "AfterFunc" {
 			arguments += ", func() {}"
 		}
-		cases = append(cases, policyCase{call.name, map[string]string{"cmd/other/a_test.go": "package other\nimport \"time\"\nfunc f() { time." + call.name + "(" + arguments + ") }"}, "constant test wallclock call"})
+		cases = append(cases, policyCase{call.name, map[string]string{"cmd/other/a_test.go": "package other\nimport \"time\"\nfunc f() { time." + call.name + "(" + arguments + ") }"}, "test wallclock call"})
 	}
-	cases = append(cases,
-		policyCase{"time_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport clock \"time\"\nfunc f() { (clock.After)(+clock.Hour) }"}, "constant test wallclock call"},
-		policyCase{"time_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport . \"time\"\nfunc f() { Sleep(Nanosecond + Microsecond) }"}, "constant test wallclock call"},
+	return append(cases,
+		policyCase{"time_alias", map[string]string{"core/codex/a_test.go": "package codex\nimport clock \"time\"\nfunc f() { (clock.After)(+clock.Hour) }"}, "test wallclock call"},
+		policyCase{"time_dot", map[string]string{"core/codex/a_test.go": "package codex\nimport . \"time\"\nfunc f() { Sleep(Nanosecond + Microsecond) }"}, "test wallclock call"},
 	)
-	runCases(t, func(root string) error { return checkClock(root, imports) }, cases)
 }
 
 func checkPolicyModuleDependencies(t *testing.T) {
@@ -364,18 +382,79 @@ func checkPlatformTests(root string) error {
 	return nil
 }
 
+type testWaitScope struct {
+	pkg, recv, name string
+}
+
+type testWaitKind int
+
+const (
+	testWaitNone testWaitKind = iota
+	testWaitTimer
+	testWaitContextTimeout
+	testWaitContextDeadline
+)
+
+var (
+	// Virtual-time helpers called only inside testing/synctest bubbles.
+	testVirtualClockHelpers = []testWaitScope{
+		{pkg: "cmd/theora", name: "streamAdvanceBy"},
+		{pkg: "cmd/theora", recv: "streamTestWriter", name: "wait"},
+	}
+	// Test-double Clock methods implementing timeout/deadline delegation.
+	testFakeClockMethods = []testWaitScope{
+		{pkg: "cmd/theora", recv: "chatWriteClock", name: "WithTimeout"},
+		{pkg: "cmd/theora", recv: "usageWireClock", name: "WithTimeout"},
+		{pkg: "core/agent", recv: "browserBoundaryClock", name: "WithTimeout"},
+	}
+	// Child-process helpers re-executed as test subjects.
+	testChildProcessHelpers = []testWaitScope{
+		{pkg: "core/gate", name: "delayChild"},
+	}
+	// Helpers deriving wait bounds strictly from t.Deadline().
+	testDeadlineHelpers = []testWaitScope{
+		{pkg: "cmd/theora", name: "contractContext"},
+		{pkg: "cmd/theora", name: "awaitSignal"},
+		{pkg: "cmd/theora/webcheck", name: "runNPM"},
+		{pkg: "core/agent", name: "awaitSignal"},
+		{pkg: "core/agent", name: "loopContext"},
+		{pkg: "core/claude", name: "checkClaudeStreamObserver"},
+		{pkg: "core/codex", name: "authTestContext"},
+		{pkg: "core/codex", name: "awaitSignal"},
+		{pkg: "core/config", name: "checkBundledConcurrent"},
+		{pkg: "core/gate", name: "processContext"},
+		{pkg: "core/gitops", name: "TestGitConcurrency"},
+		{pkg: "core/store", name: "contractContext"},
+	}
+)
+
 func checkClock(root string, imports types.Importer) error {
 	fset := token.NewFileSet()
-	files, err := parseSourceFiles(root, fset, "core", "cmd")
+	files, err := parseSourceFiles(root, fset, "core", "cmd", "internal")
 	if err != nil {
 		return err
 	}
-	values, origins := clockValues(fset, files, imports)
+	values := clockValues(fset, files, imports)
 	for path, file := range files {
-		dir := filepath.ToSlash(filepath.Dir(path))
-		direct := dir == "core/engine" || dir == "core/agent"
-		clock, ctx := importName(file, "time"), importName(file, "context")
-		ast.Inspect(file, func(node ast.Node) bool {
+		if err := checkFileClock(path, file, values); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkFileClock(path string, file *ast.File, values *types.Info) error {
+	dir := filepath.ToSlash(filepath.Dir(path))
+	direct := dir == "core/engine" || dir == "core/agent"
+	isTest := strings.HasSuffix(path, "_test.go")
+	clock, ctx := importName(file, "time"), importName(file, "context")
+	for _, decl := range file.Decls {
+		exempt := false
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			exempt = isTestWaitExempt(testWaitScope{pkg: dir, recv: receiverTypeName(fn.Recv), name: fn.Name.Name})
+		}
+		var err error
+		ast.Inspect(decl, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
@@ -383,17 +462,55 @@ func checkClock(root string, imports types.Importer) error {
 			member := packageMember(call.Fun, clock)
 			if direct && (member == "Now" || member == "Sleep") {
 				err = fmt.Errorf("%s: direct time call", path)
+				return false
 			}
-			if strings.HasSuffix(path, "_test.go") {
-				arg := waitArgument(call, clock, ctx)
-				if arg != nil && values.Types[arg].Value != nil && usesClockUnit(arg, values, origins, make(map[types.Object]bool)) {
-					err = fmt.Errorf("%s: constant test wallclock call", path)
+			if isTest && !exempt {
+				if kind, arg := testWaitCall(call, clock, ctx); kind != testWaitNone && !isExpiredContextCall(kind, arg, clock, values) {
+					err = fmt.Errorf("%s: test wallclock call", path)
+					return false
 				}
 			}
 			return true
 		})
+		if err != nil {
+			return err
+		}
 	}
-	return err
+	return nil
+}
+
+func isTestWaitExempt(scope testWaitScope) bool {
+	for _, table := range [][]testWaitScope{
+		testVirtualClockHelpers,
+		testFakeClockMethods,
+		testChildProcessHelpers,
+		testDeadlineHelpers,
+	} {
+		if slices.Contains(table, scope) {
+			return true
+		}
+	}
+	return false
+}
+
+func receiverTypeName(recv *ast.FieldList) string {
+	if recv == nil || len(recv.List) == 0 {
+		return ""
+	}
+	expr := ast.Unparen(recv.List[0].Type)
+	if star, ok := expr.(*ast.StarExpr); ok {
+		expr = ast.Unparen(star.X)
+	}
+	switch t := expr.(type) {
+	case *ast.IndexExpr:
+		expr = t.X
+	case *ast.IndexListExpr:
+		expr = t.X
+	}
+	if id, ok := expr.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
 }
 
 func importName(file *ast.File, path string) string {
@@ -428,88 +545,61 @@ func packageMember(expression ast.Expr, name string) string {
 	return ""
 }
 
-func waitArgument(call *ast.CallExpr, clock, ctx string) ast.Expr {
-	index := 0
+func testWaitCall(call *ast.CallExpr, clock, ctx string) (testWaitKind, ast.Expr) {
 	switch packageMember(call.Fun, clock) {
 	case "Sleep", "After", "AfterFunc", "NewTimer", "NewTicker", "Tick":
-	default:
-		if packageMember(call.Fun, ctx) != "WithTimeout" {
-			return nil
+		if len(call.Args) > 0 {
+			return testWaitTimer, call.Args[0]
 		}
-		index = 1
+		return testWaitNone, nil
 	}
-	if len(call.Args) <= index {
-		return nil
+	if len(call.Args) <= 1 {
+		return testWaitNone, nil
 	}
-	return call.Args[index]
+	switch packageMember(call.Fun, ctx) {
+	case "WithTimeout", "WithTimeoutCause":
+		return testWaitContextTimeout, call.Args[1]
+	case "WithDeadline", "WithDeadlineCause":
+		return testWaitContextDeadline, call.Args[1]
+	}
+	return testWaitNone, nil
 }
 
-func clockValues(fset *token.FileSet, files map[string]*ast.File, imports types.Importer) (*types.Info, map[types.Object]ast.Expr) {
+func isExpiredContextCall(kind testWaitKind, arg ast.Expr, clock string, values *types.Info) bool {
+	switch kind {
+	case testWaitContextTimeout:
+		return isZeroConstant(arg, values)
+	case testWaitContextDeadline:
+		call, ok := ast.Unparen(arg).(*ast.CallExpr)
+		if !ok || packageMember(call.Fun, clock) != "Unix" || len(call.Args) != 2 {
+			return false
+		}
+		return isZeroConstant(call.Args[0], values) && isZeroConstant(call.Args[1], values)
+	default:
+		return false
+	}
+}
+
+func isZeroConstant(expr ast.Expr, values *types.Info) bool {
+	tv, ok := values.Types[ast.Unparen(expr)]
+	if !ok || tv.Value == nil {
+		return false
+	}
+	v := constant.ToInt(tv.Value)
+	return v.Kind() == constant.Int && constant.Sign(v) == 0
+}
+
+func clockValues(fset *token.FileSet, files map[string]*ast.File, imports types.Importer) *types.Info {
 	groups := make(map[string][]*ast.File)
 	for path, file := range files {
 		key := filepath.Dir(path) + "/" + file.Name.Name
 		groups[key] = append(groups[key], file)
 	}
-	values := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object)}
+	values := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue)}
 	// Build errors belong to gate; source fixtures and excluded files can be incomplete.
 	config := types.Config{Importer: imports, Error: func(error) {}}
 	for name, group := range groups {
 		_, _ = config.Check(name, fset, group, values)
 	}
-	return values, clockOrigins(files, values)
-}
-
-func clockOrigins(files map[string]*ast.File, values *types.Info) map[types.Object]ast.Expr {
-	origins := make(map[types.Object]ast.Expr)
-	for _, file := range files {
-		ast.Inspect(file, func(node ast.Node) bool {
-			decl, ok := node.(*ast.GenDecl)
-			if !ok || decl.Tok != token.CONST {
-				return true
-			}
-			var expressions []ast.Expr
-			for _, raw := range decl.Specs {
-				spec := raw.(*ast.ValueSpec)
-				if len(spec.Values) != 0 {
-					expressions = spec.Values
-				}
-				for index, name := range spec.Names {
-					if index < len(expressions) {
-						origins[values.Defs[name]] = expressions[index]
-					}
-				}
-			}
-			return false
-		})
-	}
-	return origins
-}
-
-func usesClockUnit(expression ast.Expr, values *types.Info, origins map[types.Object]ast.Expr, seen map[types.Object]bool) bool {
-	found := false
-	ast.Inspect(expression, func(node ast.Node) bool {
-		if found {
-			return false
-		}
-		id, ok := node.(*ast.Ident)
-		if !ok {
-			return true
-		}
-		object, ok := values.Uses[id].(*types.Const)
-		if !ok || seen[object] {
-			return true
-		}
-		seen[object] = true
-		if pkg := object.Pkg(); pkg != nil && pkg.Path() == "time" {
-			switch object.Name() {
-			case "Nanosecond", "Microsecond", "Millisecond", "Second", "Minute", "Hour":
-				found = true
-			}
-		}
-		if origin := origins[object]; origin != nil {
-			found = found || usesClockUnit(origin, values, origins, seen)
-		}
-		return !found
-	})
-	return found
+	return values
 }

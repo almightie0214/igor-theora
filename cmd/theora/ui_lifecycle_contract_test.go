@@ -297,21 +297,6 @@ func caseUIShutdownWork(t *testing.T) {
 	}
 }
 
-func awaitUIShutdown[T any](t *testing.T, c *consoleControl, signal <-chan T) T {
-	t.Helper()
-	// Allow for scheduling and Shutdown's connection polling around the configured wait.
-	timer := time.NewTimer(10 * c.shutdownWait)
-	defer timer.Stop()
-	select {
-	case value := <-signal:
-		return value
-	case <-timer.C:
-		t.Fatal("UI shutdown did not advance within the test budget")
-		var zero T
-		return zero
-	}
-}
-
 func checkUIReadJoin(t *testing.T) {
 	testHome(t)
 	t.Setenv("PATH", t.TempDir()) // The read uses only the injected model catalog.
@@ -354,7 +339,7 @@ func checkUIReadJoin(t *testing.T) {
 	awaitSignal(t, entered)
 	f.stop()
 	close(release)
-	awaitUIShutdown(t, f.c, done)
+	awaitSignal(t, done)
 	f.finish(t, nil, false)
 	f.noWarning(t)
 }
@@ -448,14 +433,14 @@ func checkUIExitLocked(t *testing.T) {
 		}
 		client <- observation{at, err}
 	}()
-	awaitUIShutdown(t, f.c, locked)
+	awaitSignal(t, locked)
 	f.c.signals.change(f.c.home, []string{"run.state"})
-	awaitUIShutdown(t, f.c, alarm.stopped) // The notified check was dispatched while the request held control.mu.
+	awaitSignal(t, alarm.stopped) // The notified check was dispatched while the request held control.mu.
 	started := time.Now()
 	f.stop()
 	observe := func(event string, signal <-chan observation) error {
 		t.Helper()
-		result := awaitUIShutdown(t, f.c, signal)
+		result := awaitSignal(t, signal)
 		elapsed, wait := result.at.Sub(started), f.c.shutdownWait
 		// Give the server, client, and timers scheduling slack, not another drain window.
 		if latest := wait + 150*time.Millisecond; elapsed < wait || elapsed > latest {
@@ -470,7 +455,7 @@ func checkUIExitLocked(t *testing.T) {
 		t.Fatal("locked HTTP request was not disconnected by the server", err)
 	}
 	f.forceWarning(t)
-	awaitUIShutdown(t, f.c, checking)
+	awaitSignal(t, checking)
 	releaseCheck()
 	f.finish(t, nil, false)
 	select {
@@ -585,9 +570,9 @@ func checkUIWorkClose(t *testing.T, kind string) {
 	conn := f.partial(t)
 	f.post(t, "/ui/restart", "{}")
 	f.forced(t, conn)
-	awaitUIShutdown(t, f.c, canceled)
+	awaitSignal(t, canceled)
 	// Check disconnect while the handler is still held, then let the join finish.
-	awaitUIShutdown(t, f.c, requestDone)
+	awaitSignal(t, requestDone)
 	checkUIClosedAdmission(t, f.c)
 	unblock()
 	f.finish(t, nil, true)
@@ -841,7 +826,7 @@ func (f *uiShutdownTest) noWarning(t *testing.T) {
 
 func (f *uiShutdownTest) forceWarning(t *testing.T) {
 	t.Helper()
-	line := awaitUIShutdown(t, f.c, f.logs)
+	line := awaitSignal(t, f.logs)
 	if !strings.Contains(line, `"level":"WARN"`) || !strings.Contains(line, `"msg":"ui shutdown forced"`) || !strings.Contains(line, `"error":"context deadline exceeded"`) {
 		t.Fatal(line)
 	}
