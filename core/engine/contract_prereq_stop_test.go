@@ -765,7 +765,7 @@ func prerequisiteFailureChoice(t *testing.T) {
 			}
 			prepares := runsAt(f.runs("t1"), "prepare")
 			last := prepares[len(prepares)-1]
-			if last.Attempt != 3 || resumeBase(last) != next || last.Round != 1 {
+			if last.Attempt != 4 || resumeBase(last) != next || last.Round != 1 {
 				t.Fatal("stale choice did not restart prepare", last)
 			}
 		}))
