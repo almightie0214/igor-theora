@@ -34,6 +34,77 @@ func caseConsoleLogFoldsMergedGate(t *testing.T) {
 	finishLogRun(t, s, second, "succeeded")
 	checkClosedFoldedGate(t, s, dir, after, ids)
 	t.Run("restart", checkFoldedGateRestart)
+	t.Run("checks progress and stopped check", checkConsoleLogChecksAndStopped)
+}
+
+func checkConsoleLogChecksAndStopped(t *testing.T) {
+	testHome(t)
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	review := startLogRun(t, s, 1, 1, "review", "")
+	progress := fmt.Sprintf(`{"step":1,"steps":2,"command":"go test ./pkg","at":%q}`, at.Format(time.RFC3339))
+	if err := s.SetRunProgress(context.Background(), review, progress); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.LastRun(context.Background(), graph.TaskRef{GoalID: "g", ID: "t"}, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gateProgressLabel(run, at.Add(65*time.Second)); got != " · 1/2 go test ./pkg · 1분 5초" {
+		t.Fatalf("review checks progress = %q", got)
+	}
+	if err := s.SetRunProgress(context.Background(), review, ""); err != nil {
+		t.Fatal(err)
+	}
+	run, err = s.LastRun(context.Background(), graph.TaskRef{GoalID: "g", ID: "t"}, "review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gateProgressLabel(run, at.Add(90*time.Second)); got != "" {
+		t.Fatalf("cleared review progress still shown: %q", got)
+	}
+	stoppedJSON := `{"stopped":{"commands":[{"argv":["go","test","./pkg"],"seconds":12.4,"tail":"last line","units":["b","c"]}]}}`
+	if err := s.FinishRun(context.Background(), review, "failed", graph.StoppedCheck, stoppedJSON, at.Add(12*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	merge := startLogRun(t, s, 1, 1, "merge", "")
+	mergedGate := startLogRun(t, s, 1, 1, "gate", filepath.Join(dir, ".theora", "worktrees", "integration"))
+	if err := s.FinishRun(context.Background(), mergedGate, "failed", graph.StoppedCheck, stoppedJSON, at.Add(20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(context.Background(), merge, "failed", graph.StoppedCheck, stoppedJSON, at.Add(20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	rows := foldedLog(t, s, dir, "")
+	if len(rows) != 2 || !strings.Contains(rows[0].Header, " · 멈춤: go test ./pkg · 12초 · b, c") {
+		t.Fatalf("stopped checks header missing position: %+v", rows)
+	}
+	if len(rows[1].Gates) != 1 || !strings.Contains(rows[1].Gates[0].Header, " · 멈춤: go test ./pkg · 12초 · b, c") {
+		t.Fatalf("stopped merged gate header missing position: %+v", rows[1])
+	}
+	assertSSEStoppedHeaders(t, s)
+}
+
+func assertSSEStoppedHeaders(t *testing.T, s *store.Store) {
+	t.Helper()
+	runs, err := s.ScreenRuns(context.Background(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := screenLogs("p", screenView{}, screenView{runs: runs})
+	if len(msgs) != 1 || msgs[0].event != "log" {
+		t.Fatalf("SSE log messages = %+v", msgs)
+	}
+	sseRows := msgs[0].data.(consoleRow)["runs"].([]consoleRow)
+	want := " · 멈춤: go test ./pkg · 12초 · b, c"
+	if len(sseRows) != 2 || !strings.Contains(sseRows[0]["header"].(string), want) {
+		t.Fatalf("SSE stopped checks header missing position: %+v", sseRows)
+	}
+	gates := sseRows[1]["gates"].([]consoleRow)
+	if len(gates) != 1 || !strings.Contains(gates[0]["header"].(string), want) {
+		t.Fatalf("SSE stopped merged gate header missing position: %+v", gates)
+	}
 }
 
 func appendLogNote(t *testing.T, s *store.Store, id int64, kind string) {

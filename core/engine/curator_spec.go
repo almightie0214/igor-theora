@@ -123,7 +123,7 @@ func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text strin
 	if err := checkDigest(batch, text); err != nil {
 		return err
 	}
-	if err := e.lockMerge(ctx); err != nil {
+	if err := e.lockMerge(ctx, mergeLockOwner{Holder: "curator"}); err != nil {
 		return err
 	}
 	defer e.unlockMerge()

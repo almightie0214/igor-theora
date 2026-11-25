@@ -60,6 +60,7 @@ type attemptState struct {
 	lanes                                     []*laneState
 	job                                       *job
 	checking                                  bool // guarded by job.mu and Engine.stageMu
+	stopped                                   *gate.StoppedCheck
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
 }
@@ -140,7 +141,7 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 	if err == nil {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && failure(err) != graph.StoppedCheck {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 	}
 	return e.fail(ctx, a, err)
@@ -247,7 +248,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		a.checking = false
 		a.job.runSettings = settings
 	}
-	a.stage, a.result, a.roundEnd = stage, nil, nil
+	a.stage, a.result, a.roundEnd, a.stopped = stage, nil, nil, nil
 	id, err := e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID,
 		Attempt: a.task.Attempt, Round: a.round, Stage: stage, StartedAt: e.deps.Clock.Now(),
 		Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate})
@@ -371,6 +372,10 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode stage result: %w", err)
 	}
+	data, err = stoppedStageResult(data, a)
+	if err != nil {
+		return nil, err
+	}
 	data, err = heldStageResult(data, a, cause)
 	if err != nil {
 		return nil, err
@@ -393,6 +398,22 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 		return nil, err
 	}
 	return reviewTreeResult(data, cause)
+}
+
+// Where a human stopped the stage belongs to that run's result so a later round can read it back.
+func stoppedStageResult(data []byte, a *attemptState) ([]byte, error) {
+	if a.stopped == nil {
+		return data, nil
+	}
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = map[string]json.RawMessage{}
+	}
+	value["stopped"], _ = json.Marshal(a.stopped)
+	return json.Marshal(value)
 }
 
 func attemptAbortResult(data []byte, next *mergedNext) ([]byte, error) {
@@ -482,21 +503,26 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	defer cancel()
 	kind := failure(cause)
 	failedRun := a.runID
-	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind}
-	if !graph.ConsumesAttempt(kind) {
+	// A stopped stage keeps its own run kind, but the attempt event is the interruption it always was.
+	eventKind := kind
+	if kind == graph.StoppedCheck {
+		eventKind = graph.Interrupted
+	}
+	event := graph.Event{Kind: graph.AttemptFailed, Failure: eventKind}
+	if !graph.ConsumesAttempt(eventKind) {
 		if _, err := graph.Next(a.task, event); err != nil {
 			return outcome{err: err}
 		}
 	}
 	patch := ""
 	var err error
-	if kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
+	if kind != graph.Interrupted && kind != graph.StoppedCheck && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}
 	}
 	// Interrupted work continues without salvage; provider failures are still salvaged (§4.4).
-	if kind != graph.Interrupted {
+	if kind != graph.Interrupted && kind != graph.StoppedCheck {
 		patch, err = e.salvage(ctx, a)
 	}
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))

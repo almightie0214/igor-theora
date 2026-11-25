@@ -360,7 +360,7 @@ func checkSharedPairsCancelled(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal("shared cancellation changed the saved outcome", err)
 	}
-	if !f.e.tryLockMerge() {
+	if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("shared cancellation retained the merge lock")
 	}
 	f.e.unlockMerge()
@@ -583,7 +583,7 @@ func bubbleCaseSharedCurateHandoffLeaf(t *testing.T) {
 	if len(curateRuns(t, b)) != 0 || len(b.e.curateDue) != 0 {
 		t.Fatal("contending engine opened a run or requeued its notification")
 	}
-	if !b.e.tryLockMerge() {
+	if !b.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("merge lock already held")
 	}
 	b.tick()

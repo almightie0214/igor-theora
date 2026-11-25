@@ -245,11 +245,12 @@ func (e *Engine) closeStoppedMerge(ctx context.Context, run store.Run) error {
 }
 
 func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run, validated []mergeValidated, wait bool) (string, error) {
+	owner := taskMergeOwner(task, run.ID)
 	if wait {
-		if err := e.lockMerge(ctx); err != nil {
+		if err := e.lockMerge(ctx, owner); err != nil {
 			return "", err
 		}
-	} else if !e.tryLockMerge() {
+	} else if !e.tryLockMerge(owner) {
 		return "", errMergeLockBusy
 	}
 	defer e.unlockMerge()

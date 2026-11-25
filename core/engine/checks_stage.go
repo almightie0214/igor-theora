@@ -89,7 +89,7 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 		checks.Commands, checks.Output = commandRecords(report.Commands), gate.Summary(report, a.runID, "", err)
 		checks.failureItems = gate.FailureItems(report)
 		if ctx.Err() != nil {
-			err = ctx.Err()
+			err = e.stageStop(a, report, ctx.Err())
 		} else if err != nil || !report.Passed {
 			err = &agent.RunError{Failure: string(graph.GateFailed), Cause: err}
 		}
@@ -101,6 +101,8 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 		if switchErr := e.setChecking(a, false); switchErr != nil && err == nil {
 			err = switchErr
 		}
+		// The review stage is over, so the elapsed label must not follow the reviewer's own work.
+		_ = e.deps.Store.SetRunProgress(context.WithoutCancel(ctx), a.runID, "")
 	}()
 	checks.ChecksKey, err = candidateChecksKey(a)
 	if err != nil {
@@ -141,6 +143,7 @@ func (e *Engine) checkOptions(a *attemptState) (gate.Options, func(), error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return opts, nil, fmt.Errorf("create check run temp: %w", err)
 	}
+	opts.TempDir = dir
 	opts.Env = make(map[string]string)
 	for _, name := range []string{"TMP", "TEMP", "TMPDIR"} {
 		opts.Env[name] = dir

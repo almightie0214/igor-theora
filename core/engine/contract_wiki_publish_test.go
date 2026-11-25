@@ -170,7 +170,7 @@ func bubblewikiPublishConflictLocked(t *testing.T) {
 	moved := f.commit(map[string]string{"docs/wiki/topic.md": human})
 	f.moveMain(moved)
 	// The publication job waits outside Tick for the merge lock.
-	if !f.e.tryLockMerge() {
+	if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("merge lock already held")
 	}
 	f.tick()
@@ -254,7 +254,7 @@ func wikiPublishLock(t *testing.T) { t.Parallel(); synctest.Test(t, bubblewikiPu
 func bubblewikiPublishLock(t *testing.T) {
 
 	f, run := newWikiPublish(t)
-	if !f.e.tryLockMerge() {
+	if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("merge lock already held")
 	}
 	cancelCtx, cancel := context.WithCancel(f.ctx)

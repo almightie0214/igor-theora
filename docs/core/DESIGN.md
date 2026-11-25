@@ -115,8 +115,9 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 같은 attempt의 다음 round candidate gate는 같은 base·정의·root·환경(run별 임시 경로 제외)에서 명령마다 입력을 정한다: 앞에서 통과(skipped 포함)한 명령은 `prior..candidate`, 실패가 모두 단위로 덮인 명령은 `prior..candidate`와 그 단위, 덮이지 않은 실패·미실행 명령은 `base..candidate`다. 입력 자리도 `paths`도 없는 명령은 늘 돈다.
 - 이 저장소의 gate: web `npm ci` → web `npm run build` → `go build` → `go vet` → structurecheck → `go test {affected}` → uicheck.
 - gate·Task `checks`·landing check 명령에는 시간 상한이 없다. 끝은 부모 취소(stop·엔진 종료·재빌드 교체)가 내고, 무진전을 판정할 수 있는 곳에만 그 판정으로 상한을 둔다.
+- 진행 중인 후보 checks와 gate는 경과를 남기고(후보 checks는 끝나면 지워 검토자 실행에 남지 않게 한다), 프로젝트 `run.state`는 현재 병합 잠금 보유자(Task·run 또는 종류 이름과 얻은 시각)를 기록해 `theora status`에 보인다. 사람이 후보 checks·후보 gate·병합 tree gate 실행 중에 stop하면 해당 단계 run만 `stopped_check`로 닫고 명령·경과·출력 뒤쪽 4 KiB·명령별 단위 파일(`THEORA_UNIT_FILE`)에서 끝나지 않은 단위 집합을 남긴다(attempt는 소비하지 않고 `paused/user_stop`, salvage 없음, 되풀이 판정 제외). 다시 start하면 그 멈춘 자리를 담아 다음 구현 round로 이어지며, 병합 tree gate에서 멈춘 경우에도 그 병합 tree에서 이어 간다. 재빌드 교체·재시작·엔진 종료로 끊긴 검사는 기존 `interrupted`다.
 - 출력은 명령별 1MiB까지 캡처하고 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go` 한 곳이 만든다.
-- 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다.
+- 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. 명령별 단위 파일 경로는 허용 목록에 넣지 않고 gate 명령 실행 환경에만 직접 덧붙인다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다.
 
 ## 7. 에이전트
 

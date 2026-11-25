@@ -47,7 +47,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 		return nil
 	}
 	// Keep the signal across rebuilds and a merged-tree gate's potentially long-held mutex.
-	if e.building != nil || e.switching != nil || (e.deps.Switch != nil && e.deps.Switch.Pending()) || !e.tryLockMerge() {
+	if e.building != nil || e.switching != nil || (e.deps.Switch != nil && e.deps.Switch.Pending()) || !e.tryLockMerge(mergeLockOwner{Holder: "curator"}) {
 		select {
 		case e.curateDue <- struct{}{}:
 		default:

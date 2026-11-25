@@ -55,11 +55,12 @@ func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string 
 	if loopEnd(last) {
 		return "loop"
 	}
-	if last.Stage == "merge" {
-		return "merge_confirm"
-	}
+	// A fix round, including a stopped merged-tree gate whose Continue names the tree it was checking, implements.
 	if fixRoundEnd(last) {
 		return "implement"
+	}
+	if last.Stage == "merge" {
+		return "merge_confirm"
 	}
 	// The caller confirmed a stored answer for this wait.
 	if task.Status == graph.Paused && task.PauseReason == graph.AnswerWait {
@@ -207,7 +208,7 @@ func (e *Engine) restoreResumedContext(ctx context.Context, a *attemptState, run
 		return err
 	}
 	a.fromReview, a.findings = lineage.runID != 0, lineage.findings
-	if err := restoreRoundFeedback(a, runs); err != nil {
+	if err := e.restoreRoundFeedback(a, runs); err != nil {
 		return err
 	}
 	return e.taskPacket(ctx, a)

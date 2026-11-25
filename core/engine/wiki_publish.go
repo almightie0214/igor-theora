@@ -10,7 +10,7 @@ import (
 
 // The wiki slot owns publication; only its Git work shares the merge boundary.
 func (e *Engine) publishWiki(ctx context.Context, run int64) error {
-	if err := e.lockMerge(ctx); err != nil {
+	if err := e.lockMerge(ctx, mergeLockOwner{Holder: "wiki", Run: run}); err != nil {
 		return e.wikiPublicationResult(ctx, run, err)
 	}
 	defer e.unlockMerge()

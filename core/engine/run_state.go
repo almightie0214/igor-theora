@@ -41,6 +41,13 @@ type workState struct {
 	Since time.Time `json:"since,omitzero"`
 }
 
+// mergeLockState names who owns this project's merge lock; tasks use goal/task and other owners their kind.
+type mergeLockState struct {
+	Holder string    `json:"holder"`
+	Run    int64     `json:"run,omitempty"`
+	Since  time.Time `json:"since"`
+}
+
 // HostState is the process observation; the host combines project observations.
 type HostState struct {
 	WriterPID         int           `json:"writer_pid"`
@@ -60,6 +67,7 @@ type projectState struct {
 	SwitchHeld []string            `json:"switch_held,omitempty"`
 	PushFailed *pushState          `json:"push_failed"`
 	TouchWaits map[string][]string `json:"touch_waits"`
+	MergeLock  *mergeLockState     `json:"merge_lock"`
 }
 
 type runState struct {
@@ -67,6 +75,7 @@ type runState struct {
 	SwitchHeld []string            `json:"switch_held,omitempty"`
 	PushFailed *pushState          `json:"push_failed"`
 	TouchWaits map[string][]string `json:"touch_waits"`
+	MergeLock  *mergeLockState     `json:"merge_lock"`
 }
 
 // Serializes snapshots from admission, merge workers and rebuilds; no engine decision reads run.state.
@@ -78,7 +87,7 @@ func (e *Engine) writeStateLocked() {
 		if err := e.deps.HostState(s.HostState); err != nil {
 			e.deps.Logger.Warn("host run.state write failed", "error", err)
 		}
-		local = projectState{WriterPID: s.WriterPID, PushFailed: s.PushFailed, TouchWaits: s.TouchWaits, SwitchHeld: s.SwitchHeld}
+		local = projectState{WriterPID: s.WriterPID, PushFailed: s.PushFailed, TouchWaits: s.TouchWaits, SwitchHeld: s.SwitchHeld, MergeLock: s.MergeLock}
 	}
 	if err := e.writeRunState(local); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)

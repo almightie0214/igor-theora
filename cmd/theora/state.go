@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -87,7 +88,7 @@ func stateLines(ctx context.Context, project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, key := range []string{"push_failed", "touch_waits", "switch_held"} {
+	for _, key := range []string{"push_failed", "touch_waits", "switch_held", "merge_lock"} {
 		if value, ok := local[key]; ok {
 			state[key] = value
 		}
@@ -101,16 +102,50 @@ func stateLines(ctx context.Context, project string) (string, error) {
 	sort.Strings(keys)
 	var b strings.Builder
 	for _, key := range keys {
-		var compact bytes.Buffer
-		if err := json.Compact(&compact, state[key]); err != nil {
+		if err := appendStateLine(&b, key, state[key], time.Now()); err != nil {
 			return "", err
-		}
-		value := compact.String()
-		if value != "null" && value != "{}" && value != "[]" {
-			fmt.Fprintf(&b, "%s: %s\n", key, value)
 		}
 	}
 	return b.String(), nil
+}
+
+func appendStateLine(b *strings.Builder, key string, raw json.RawMessage, now time.Time) error {
+	if key == "merge_lock" {
+		if line := mergeLockLine(raw, now); line != "" {
+			b.WriteString(line + "\n")
+		}
+		return nil
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return err
+	}
+	value := compact.String()
+	if value != "null" && value != "{}" && value != "[]" {
+		fmt.Fprintf(b, "%s: %s\n", key, value)
+	}
+	return nil
+}
+
+// mergeLockLine names the merge lock holder and how long it has held it; elapsed is read here, not stored.
+func mergeLockLine(raw json.RawMessage, now time.Time) string {
+	var lock struct {
+		Holder string
+		Run    int64
+		Since  time.Time
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &lock) != nil || lock.Holder == "" {
+		return ""
+	}
+	code := lang.Current()
+	label := fmt.Sprintf(lang.Text(code, "병합 잠금: %s"), lock.Holder)
+	if lock.Run != 0 {
+		label += fmt.Sprintf(" run %d", lock.Run)
+	}
+	if !lock.Since.IsZero() {
+		label += " " + elapsedText(code, max(0, int(now.Sub(lock.Since)/time.Second)))
+	}
+	return label
 }
 
 func engineLine(ctx context.Context, project string) string {

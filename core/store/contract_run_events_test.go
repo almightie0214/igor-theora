@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -32,6 +33,7 @@ func TestRunEvents(t *testing.T) {
 		{"CheckOrder", checkCheckOrder},
 		{"CheckCandidateReads", checkCheckCandidateReads},
 		{"CheckCancelSelection", checkCheckCancelSelection},
+		{"StoppedCheckLogProjection", checkStoppedCheckLogProjection},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -492,7 +494,7 @@ func checkRunFinishRoundTrip(t *testing.T) {
 		failure graph.Failure
 		stage   string
 	}{
-		{"succeeded", "", "gate"}, {"interrupted", graph.Interrupted, "gate"}, {"failed", graph.ProviderUnavailable, "gate"}, {"failed", graph.CompactionFailed, "gate"}, {"failed", graph.ConflictUnresolved, "gate"},
+		{"succeeded", "", "gate"}, {"interrupted", graph.Interrupted, "gate"}, {"failed", graph.ProviderUnavailable, "gate"}, {"failed", graph.CompactionFailed, "gate"}, {"failed", graph.ConflictUnresolved, "gate"}, {"failed", graph.StoppedCheck, "gate"}, {"failed", graph.StoppedCheck, "review"}, {"failed", graph.StoppedCheck, "merge"},
 	} {
 		want := Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: ending.stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 		id, err := s.StartRun(ctx, want)
@@ -519,6 +521,76 @@ func checkRunFinishRoundTrip(t *testing.T) {
 	if err := s.FinishRun(ctx, 999, "succeeded", "", "{}", at); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("missing run finish: %v", err)
 	}
+}
+
+func checkStoppedCheckLogProjection(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	gateResult := `{"affected":["./core/gate"],"stopped":{"commands":[{"argv":["go","test"],"seconds":12}]},"output":"SECRET"}`
+	otherResult := `{"stopped":{"commands":[{"argv":["go","test"],"seconds":9}]},"output":"SECRET"}`
+	gateFail := `{"affected":["./core/gate"],"output":"SECRET"}`
+	cases := []struct {
+		stage   string
+		failure graph.Failure
+		result  string
+		wantAff bool
+		wantStp bool
+	}{
+		{"gate", graph.StoppedCheck, gateResult, true, true},
+		{"review", graph.StoppedCheck, otherResult, false, true},
+		{"merge", graph.StoppedCheck, otherResult, false, true},
+		{"gate", graph.GateFailed, gateFail, true, false},
+	}
+	for _, tc := range cases {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: tc.stage, StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, id, "failed", tc.failure, tc.result, at.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertProjected := func(label string, runs []Run) {
+		if len(runs) != len(cases) {
+			t.Fatalf("%s: len=%d want %d", label, len(runs), len(cases))
+		}
+		for i, run := range runs {
+			tc := cases[i]
+			if run.Failure != tc.failure || strings.Contains(run.Result, "SECRET") {
+				t.Fatalf("%s[%d]: failure=%q result=%s", label, i, run.Failure, run.Result)
+			}
+			var decoded struct {
+				Affected []string `json:"affected"`
+				Stopped  *struct {
+					Commands []struct {
+						Argv []string `json:"argv"`
+					} `json:"commands"`
+				} `json:"stopped"`
+			}
+			if err := json.Unmarshal([]byte(run.Result), &decoded); err != nil {
+				t.Fatalf("%s[%d]: decode %s: %v", label, i, run.Result, err)
+			}
+			if (len(decoded.Affected) > 0) != tc.wantAff || (decoded.Stopped != nil && len(decoded.Stopped.Commands) == 1) != tc.wantStp {
+				t.Fatalf("%s[%d]: decoded=%+v raw=%s", label, i, decoded, run.Result)
+			}
+		}
+	}
+	logRows, err := s.TaskLog(ctx, ref, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logRuns := make([]Run, len(logRows))
+	for i, row := range logRows {
+		logRuns[i] = row.Run
+	}
+	assertProjected("TaskLog", logRuns)
+	screenRuns, err := s.ScreenRuns(ctx, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertProjected("ScreenRuns", screenRuns)
 }
 
 func checkRunAndEventRejections(t *testing.T) {

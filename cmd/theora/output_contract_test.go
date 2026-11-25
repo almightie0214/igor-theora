@@ -572,4 +572,30 @@ func TestStatusGoalReviewStopped(t *testing.T) {
 	if strings.Contains(out.String(), "goal_review stopped:") {
 		t.Fatalf("done goal_review still shows stopped reason:\n%s", out.String())
 	}
+	t.Run("MergeLock", func(t *testing.T) { checkStatusMergeLock(t, s, dir) })
+}
+
+func checkStatusMergeLock(t *testing.T, s *store.Store, dir string) {
+	ctx := t.Context()
+	since := time.Now().Add(-75 * time.Second).UTC().Format(time.RFC3339)
+	for _, tc := range []struct {
+		name, state, want string
+	}{
+		{"task holder", fmt.Sprintf(`{"merge_lock":{"holder":"g/t1","run":42,"since":%q}}`, since), "병합 잠금: g/t1 run 42 1분"},
+		{"wiki holder", fmt.Sprintf(`{"merge_lock":{"holder":"wiki","run":7,"since":%q}}`, since), "병합 잠금: wiki run 7 1분"},
+		{"lessons holder", fmt.Sprintf(`{"merge_lock":{"holder":"lessons","since":%q}}`, since), "병합 잠금: lessons 1분"},
+	} {
+		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), tc.state)
+		var out bytes.Buffer
+		designOK(t, statusOutput(ctx, s, nil, &out, dir))
+		if !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%s: status missing %q:\n%s", tc.name, tc.want, out.String())
+		}
+	}
+	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), `{"merge_lock":null}`)
+	var cleared bytes.Buffer
+	designOK(t, statusOutput(ctx, s, nil, &cleared, dir))
+	if strings.Contains(cleared.String(), "병합 잠금:") {
+		t.Fatalf("cleared merge lock still shown:\n%s", cleared.String())
+	}
 }

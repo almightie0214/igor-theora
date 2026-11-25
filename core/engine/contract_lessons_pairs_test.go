@@ -109,7 +109,7 @@ func checkReviewerResult(t *testing.T, mode string) {
 		cleaned := make(chan struct{}, 1)
 		f.e.deps.Git = &reviewerCleanupGit{Git: f.git, f: f, cleaned: cleaned}
 		func() {
-			if !f.e.tryLockMerge() {
+			if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 				t.Fatal("merge lock already held")
 			}
 			defer f.e.unlockMerge()
@@ -246,7 +246,7 @@ func checkDefectMergeUnlock(t *testing.T, f *fixture) {
 		wakes++
 		prev()
 	}
-	if !f.e.tryLockMerge() {
+	if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("merge lock already held")
 	}
 	f.tick()

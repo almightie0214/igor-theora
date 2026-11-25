@@ -60,6 +60,8 @@ func processChild(args []string) error {
 		return connectedChild(args[0], args[1], args[2:]...)
 	case "delay":
 		return delayChild(args[1])
+	case "flood", "units", "hang", "unit-env":
+		return stoppedChild(args)
 	case "idle", "environment", "args", "read-file":
 		return taskChild(args)
 	case "output":
@@ -438,6 +440,8 @@ func TestGateProcess(t *testing.T) {
 	for _, mode := range []string{"cancel", "deadline", "idle", "open-output"} {
 		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
 	}
+	t.Run("stopped position", checkStoppedPosition)
+	t.Run("stopped units", checkStoppedUnits)
 	t.Run("desktop", checkDesktopStop)
 	t.Run("background output", checkBackgroundOutput)
 	t.Run("pipe output", checkPipeOutput)

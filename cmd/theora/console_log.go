@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -178,7 +180,7 @@ func consoleLogRows(runs []store.TaskLogRun, now time.Time) []consoleRow {
 		case run.Stage == "merge":
 			latestMerge[key] = row
 		case ok && mergedTreeGate(run):
-			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now)
+			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now) + stoppedCheckLabel(run)
 			parent["gates"] = append(parent["gates"].([]consoleRow), row)
 			if run.Status == "running" && !strings.HasSuffix(parent["header"].(string), mergedGateRunning) {
 				parent["header"] = parent["header"].(string) + mergedGateRunning
@@ -198,7 +200,7 @@ func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 		events = append(events, consoleEvent(event))
 	}
 	run := entry.Run
-	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now)
+	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now) + stoppedCheckLabel(run)
 	var result struct {
 		Continue json.RawMessage `json:"continue"`
 	}
@@ -216,8 +218,10 @@ func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 }
 
 // Display-only; elapsed uses this request's time so mixed clocks do not appear.
+// A review run shows its candidate checks while they run; the progress record is cleared when they end, so
+// the reviewer's own work carries no elapsed label.
 func gateProgressLabel(run store.Run, now time.Time) string {
-	if run.Stage != "gate" || run.Status != "running" {
+	if (run.Stage != "gate" && run.Stage != "review") || run.Status != "running" {
 		return ""
 	}
 	var progress struct {
@@ -230,11 +234,7 @@ func gateProgressLabel(run store.Run, now time.Time) string {
 	}
 	seconds := max(0, int(now.Sub(progress.At)/time.Second))
 	code := lang.Current()
-	elapsed := fmt.Sprintf(lang.Text(code, "%d초"), seconds)
-	if seconds >= 60 {
-		elapsed = fmt.Sprintf(lang.Text(code, "%d분 %d초"), seconds/60, seconds%60)
-	}
-	label := fmt.Sprintf(" · %d/%d %s · %s", progress.Step, progress.Steps, progress.Command, elapsed)
+	label := fmt.Sprintf(" · %d/%d %s · %s", progress.Step, progress.Steps, progress.Command, elapsedText(code, seconds))
 	if progress.Packages > 0 || progress.Done > 0 || strings.Contains(progress.Command, "{affected}") {
 		if progress.Packages > 0 {
 			label += fmt.Sprintf(lang.Text(code, " · 패키지 %d/%d 완료"), progress.Done, progress.Packages)
@@ -247,6 +247,36 @@ func gateProgressLabel(run store.Run, now time.Time) string {
 		if progress.Next != "" {
 			label += " · " + progress.Next + lang.Text(code, " 결과 대기")
 		}
+	}
+	return label
+}
+
+// elapsedText is the console's one elapsed form: seconds, or minutes and seconds past a minute.
+func elapsedText(code string, seconds int) string {
+	if seconds >= 60 {
+		return fmt.Sprintf(lang.Text(code, "%d분 %d초"), seconds/60, seconds%60)
+	}
+	return fmt.Sprintf(lang.Text(code, "%d초"), seconds)
+}
+
+// stoppedCheckLabel names the command, elapsed time and unfinished units recorded when a person stopped a check.
+func stoppedCheckLabel(run store.Run) string {
+	if run.Failure != graph.StoppedCheck {
+		return ""
+	}
+	code := lang.Current()
+	var result struct {
+		Stopped *gate.StoppedCheck `json:"stopped"`
+	}
+	if json.Unmarshal([]byte(run.Result), &result) != nil || result.Stopped == nil || len(result.Stopped.Commands) == 0 {
+		return lang.Text(code, " · 멈춤")
+	}
+	cmd := result.Stopped.Commands[len(result.Stopped.Commands)-1]
+	label := fmt.Sprintf(lang.Text(code, " · 멈춤: %s · %s"), consoleCut(strings.Join(cmd.Argv, " "), 80), elapsedText(code, max(0, int(cmd.Seconds))))
+	if len(cmd.Units) > 0 {
+		label += " · " + consoleCut(strings.Join(cmd.Units, ", "), 80)
+	} else if len(cmd.PendingPackages) > 0 {
+		label += " · " + consoleCut(strings.Join(cmd.PendingPackages, ", "), 80)
 	}
 	return label
 }

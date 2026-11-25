@@ -205,7 +205,7 @@ func (e *Engine) appendReviewLessons(ctx, shareCtx context.Context, a *attemptSt
 		texts = append(texts, text)
 	}
 	// A merge gate can hold this lock beyond the run's closing deadline; finish all store reads before waiting for it.
-	if err := e.lockMerge(shareCtx); err != nil {
+	if err := e.lockMerge(shareCtx, mergeLockOwner{Holder: "lessons"}); err != nil {
 		return err
 	}
 	defer e.unlockMerge()
@@ -255,7 +255,7 @@ func (e *Engine) hasPendingDefectLessons(goals []graph.Goal) bool {
 }
 
 func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
-	if !e.hasPendingDefectLessons(goals) || !e.tryLockMerge() {
+	if !e.hasPendingDefectLessons(goals) || !e.tryLockMerge(mergeLockOwner{Holder: "lessons"}) {
 		return
 	}
 	defer e.unlockMerge()

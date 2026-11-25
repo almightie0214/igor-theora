@@ -114,8 +114,9 @@ func usageTokensSQL(keys string) string {
 }
 
 // Run roots own a Goal's run and failure counts, so a lane or advisor child is not one.
+// A stage a human stopped is not a failure; it only leaves the failed sum.
 func usageRunsSQL(keys string) string {
-	return `(SELECT ` + keys + `,COUNT(*) AS runs,COALESCE(SUM(status='failed'),0) AS failed
+	return `(SELECT ` + keys + `,COUNT(*) AS runs,COALESCE(SUM(status='failed' AND COALESCE(failure,'')<>'stopped_check'),0) AS failed
  FROM runs WHERE parent_run IS NULL GROUP BY ` + keys + `)`
 }
 

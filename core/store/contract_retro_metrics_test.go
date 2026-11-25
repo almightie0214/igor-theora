@@ -257,6 +257,7 @@ func checkRetroGateFailureItems(t *testing.T) {
 	gate := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: leaf})
 	merged := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.MergedGateFailed, Result: leaf})
 	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: other})
+	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.StoppedCheck, Result: leaf})
 	for _, goal := range []string{"a", "old"} {
 		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: old})
 	}
@@ -286,10 +287,11 @@ func checkRetroTaskMetrics(t *testing.T) {
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", StartedAt: retroAt(0)})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Round: 1, Status: "failed", Failure: graph.ReviewRejected, Result: `{"findings":[{"reraises":1},{"reraises":0}]}`})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Round: 3, Result: `{"findings":[{"reraises":2}]}`})
-		for _, failure := range []graph.Failure{graph.GateFailed, graph.MergedGateFailed} {
+		for _, failure := range []graph.Failure{graph.GateFailed, graph.MergedGateFailed, graph.StoppedCheck} {
 			retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "gate", Status: "failed", Failure: failure})
 		}
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Status: "failed", Failure: graph.MergedGateFailed})
+		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Status: "failed", Failure: graph.StoppedCheck})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", FinishedAt: retroAt(60)})
 		last := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", FinishedAt: retroAt(120)})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "goal_review", FinishedAt: retroAt(300)})
@@ -309,6 +311,9 @@ func checkRetroTaskMetrics(t *testing.T) {
 		retroIDs(t, m, "task_wall_h@g/work", first, last)
 		if _, ok := m.Values["task_wall_h@g/unfinished"]; ok {
 			t.Fatal("unfinished task counted")
+		}
+		if _, ok := m.Values["merge_failed@stopped_check"]; ok {
+			t.Fatal("stopped_check merge counted in retro")
 		}
 	})
 	t.Run("top ten and evidence cap", func(t *testing.T) {
@@ -406,6 +411,7 @@ func checkAttemptLedgerCompareRows(t *testing.T) {
 		{"compare no review", `{"source":"original/work","arm":"a"}`, "gate_failed", []Run{{Stage: "gate", Status: "failed", Failure: graph.GateFailed}}},
 		{"ordinary merged", "", "merged", []Run{{Stage: "review"}, {Stage: "merge"}}},
 		{"ordinary reviewed", "", "open", []Run{{Stage: "review"}}},
+		{"ordinary stopped_check", "", "open", []Run{{Stage: "gate", Status: "failed", Failure: graph.StoppedCheck}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)

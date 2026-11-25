@@ -192,8 +192,15 @@ type CommandResult struct {
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
 	Selector                         bool   `json:"-"` // True for {affected} selector runs, excluded from definition command indexing.
-	regression                       regressionOutcome
-	executionFailed                  bool // runCommand returned an error, independently of the process exit code.
+	// Tail is the last tailOutput bytes of both streams and Units the units that started and never ended; a
+	// command that ended normally keeps neither.
+	Tail            []byte   `json:"tail,omitempty"`
+	Units           []string `json:"units,omitempty"`
+	stopped         bool
+	defArgv         []string
+	pendingPackages []string
+	regression      regressionOutcome
+	executionFailed bool // runCommand returned an error, independently of the process exit code.
 }
 
 type regressionOutcome uint8
@@ -241,8 +248,9 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 		return report, err
 	}
 	writer := changedFileWriter{baseDir: opts.TempDir}
+	units := unitFileSet{dir: opts.TempDir}
 	defer func() {
-		if cleanupErr := writer.cleanup(); cleanupErr != nil {
+		if cleanupErr := errors.Join(writer.cleanup(), units.cleanup()); cleanupErr != nil {
 			runErr = errors.Join(runErr, cleanupErr)
 			report.Passed = false
 		}
@@ -267,7 +275,8 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 		if command.Dir != "" {
 			commandDir = command.Dir
 		}
-		result, err := runCommand(ctx, commandDir, expanded, opts, p, command)
+		result, err := runCommand(ctx, commandDir, expanded, opts, p, command, units.path(len(report.Commands)+1))
+		result.defArgv = append([]string(nil), argv...)
 		report.Commands = append(report.Commands, result)
 		p.emit(&report.Commands[len(report.Commands)-1])
 		if err != nil {
@@ -293,10 +302,10 @@ func skipCommandReason(sel runSelection, i int) string {
 
 // Cancellation and timeout errors support errors.Is with the context error.
 func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (CommandResult, error) {
-	return runCommand(ctx, dir, argv, opts, nil, CommandOptions{})
+	return runCommand(ctx, dir, argv, opts, nil, CommandOptions{}, "")
 }
 
-func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions) (result CommandResult, resultErr error) {
+func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions, unitFile string) (result CommandResult, resultErr error) {
 	started := time.Now()
 	result = CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
 	// Record the final error after cleanup has had a chance to add to it.
@@ -330,13 +339,18 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, env
+	// The unit file is a per-command value, so it is appended here rather than allowed through Environment.
+	if unitFile != "" {
+		cmd.Env = append(cmd.Env, "THEORA_UNIT_FILE="+unitFile)
+	}
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
 	watch := startIdle(ctx, opts.IdleTimeout, opts.Clock, cancel)
 	defer watch.close()
-	stdout := cappedOutput{limit: opts.OutputLimit, progress: p, idle: watch}
-	stderr := cappedOutput{limit: opts.OutputLimit, idle: watch}
+	tail := &tailBuffer{}
+	stdout := cappedOutput{limit: opts.OutputLimit, progress: p, idle: watch, tail: tail}
+	stderr := cappedOutput{limit: opts.OutputLimit, idle: watch, tail: tail}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
@@ -355,6 +369,14 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	result.Stdout, result.Stderr = stdout.data, stderr.data
 	result.StdoutTruncated, result.StderrTruncated = stdout.truncated, stderr.truncated
 	result.Duration = time.Since(started)
+	// A command ended by cancellation keeps where it stopped; one that finished keeps neither.
+	if context.Cause(ctx) != nil {
+		result.stopped = true
+		result.Tail, result.Units = tail.bytes(), unfinishedUnits(unitFile)
+		if p != nil && len(result.Units) == 0 {
+			result.pendingPackages = p.unseenPackages()
+		}
+	}
 	if err != nil {
 		return result, fmt.Errorf("execute %q: %w", argv[0], errors.Join(context.Cause(ctx), err))
 	}
@@ -506,12 +528,16 @@ type cappedOutput struct {
 	truncated bool
 	progress  *commandProgress
 	idle      *idleWatch
+	tail      *tailBuffer
 }
 
 func (out *cappedOutput) Write(data []byte) (int, error) {
 	out.idle.activity(data)
 	if out.progress != nil && out.progress.observe != nil {
 		out.progress.write(data)
+	}
+	if out.tail != nil {
+		out.tail.write(data)
 	}
 	count := min(len(data), out.limit-len(out.data))
 	out.data = append(out.data, data[:count]...)

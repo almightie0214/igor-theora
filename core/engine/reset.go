@@ -209,7 +209,7 @@ func readHistoryRun(run store.Run, previous *agent.PreviousAttempt, patch *histo
 		previous.Summary = value.Summary
 	case "review":
 		previous.Findings = value.Findings
-		if run.Failure == graph.GateFailed && value.Checks != nil {
+		if (run.Failure == graph.GateFailed || run.Failure == graph.StoppedCheck) && value.Checks != nil {
 			previous.GateOutput = value.Checks.Output
 		}
 	case "gate":

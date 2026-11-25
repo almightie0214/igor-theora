@@ -17,10 +17,15 @@ type TaskLogRun struct {
 
 const taskLogModelSQL = `CASE WHEN r.status='running' THEN (SELECT ` + runModelSQL + ` FROM runs WHERE runs.id=r.id) ELSE r.model END`
 
-const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.worktree,''),
- COALESCE(r.progress,''),
- CASE WHEN r.stage='gate' AND json_valid(r.result) THEN json_object('affected',json_extract(r.result,'$.affected')) ELSE '' END,
- ` + taskLogModelSQL + `,e.seq,e.at,e.kind,e.payload FROM runs r
+const taskLogResultSQL = `CASE
+ WHEN NOT json_valid(r.result) THEN ''
+ WHEN r.stage='gate' AND r.failure='stopped_check' THEN json_object('affected',json_extract(r.result,'$.affected'),'stopped',json_extract(r.result,'$.stopped'))
+ WHEN r.stage='gate' THEN json_object('affected',json_extract(r.result,'$.affected'))
+ WHEN r.failure='stopped_check' THEN json_object('stopped',json_extract(r.result,'$.stopped'))
+ ELSE '' END`
+
+const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.failure,''),COALESCE(r.worktree,''),
+ COALESCE(r.progress,''),` + taskLogResultSQL + `,` + taskLogModelSQL + `,e.seq,e.at,e.kind,e.payload FROM runs r
  LEFT JOIN events e ON e.run_id=r.id AND e.seq>?
  WHERE r.goal_id=? AND r.task_id=? AND (?=0 OR r.attempt=?) AND (?=0 OR r.id=?)
  ORDER BY r.id,e.seq`
@@ -35,10 +40,8 @@ func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, run
 	return readTaskLog(rows)
 }
 
-const screenRunsSQL = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,
- COALESCE(r.worktree,''),COALESCE(r.progress,''),
- CASE WHEN r.stage='gate' AND json_valid(r.result) THEN json_object('affected',json_extract(r.result,'$.affected')) ELSE '' END,
- ` + taskLogModelSQL + ` FROM runs r
+const screenRunsSQL = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.failure,''),
+ COALESCE(r.worktree,''),COALESCE(r.progress,''),` + taskLogResultSQL + `,` + taskLogModelSQL + ` FROM runs r
  WHERE r.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM runs WHERE id>?) ORDER BY r.id`
 
 // Finished run headers never change, and IDs increase without deletion. Readers only
@@ -56,7 +59,7 @@ func (s *Store) ScreenRuns(ctx context.Context, ids []int64, after int64) ([]Run
 	runs := []Run{}
 	for rows.Next() {
 		var run Run
-		if err := rows.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result, &run.Model); err != nil {
+		if err := rows.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &run.Worktree, &run.Progress, &run.Result, &run.Model); err != nil {
 			return nil, fmt.Errorf("read screen run: %w", err)
 		}
 		runs = append(runs, run)
@@ -85,7 +88,7 @@ func scanTaskLogRow(row interface{ Scan(...any) error }) (Run, *Event, error) {
 	var run Run
 	var seq sql.NullInt64
 	var at, kind, payload sql.NullString
-	if err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result, &run.Model, &seq, &at, &kind, &payload); err != nil {
+	if err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &run.Worktree, &run.Progress, &run.Result, &run.Model, &seq, &at, &kind, &payload); err != nil {
 		return run, nil, fmt.Errorf("read task log: %w", err)
 	}
 	if !seq.Valid {

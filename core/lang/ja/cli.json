@@ -114,5 +114,6 @@
   "종료 요청 (중단·정리 확인 중)": "終了要求 (中断・後処理を確認中)",
   "theora.gate.json을 정의하라 (theora init이 초안을 쓴다)": "theora.gate.json を定義してください (theora init が下書きを作成します)",
   "project.harness_contract를 적어라": "project.harness_contract を指定してください",
-  "project.harness_contract 파일을 읽을 수 없다": "project.harness_contract のファイルを読み取れません"
+  "project.harness_contract 파일을 읽을 수 없다": "project.harness_contract のファイルを読み取れません",
+  "병합 잠금: %s": "マージロック: %s"
 }

@@ -41,6 +41,7 @@ func TestUsageQueries(t *testing.T) {
 		{"UsageAttributesAdvisorTokens", checkUsageAttributesAdvisorTokens},
 		{"StoreCacheStats", checkStoreCacheStats},
 		{"UsageAfterFinish", checkUsageAfterFinish},
+		{"StoppedCheckExcludedFromFailed", checkUsageStoppedCheck},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -87,6 +88,30 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 	}
 	if _, err := s.Usage(ctx, "missing"); err == nil || err.Error() != `goal "missing" not found` {
 		t.Fatalf("missing goal: %v", err)
+	}
+}
+
+func checkUsageStoppedCheck(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "g", Spec: "s"}, []graph.Task{
+		{GoalID: "g", ID: "a", Title: "a", Spec: "s", Status: graph.ReadyStatus},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	for _, failure := range []graph.Failure{graph.GateFailed, graph.StoppedCheck} {
+		id, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: "gate", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, id, "failed", failure, "{}", at.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Usage(ctx, "g")
+	if err != nil || len(got) != 1 || got[0].Runs != 2 || got[0].Failed != 1 {
+		t.Fatalf("usage with stopped_check = %+v, %v; want runs=2 failed=1", got, err)
 	}
 }
 

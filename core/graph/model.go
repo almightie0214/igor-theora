@@ -90,6 +90,7 @@ const (
 	ProviderRejected    Failure = "provider_rejected"
 	ToolDenied          Failure = "tool_denied"
 	Interrupted         Failure = "interrupted"
+	StoppedCheck        Failure = "stopped_check" // A stage run ended by a human stop; the attempt is kept.
 	InternalError       Failure = "internal_error"
 )
 

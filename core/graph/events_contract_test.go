@@ -213,6 +213,7 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 		{"continue without attempt", Task{Status: Running}, Event{Kind: AttemptContinued}},
 		{"continue overflow", Task{Status: Running, Attempt: int(^uint(0) >> 1)}, Event{Kind: AttemptContinued}},
 		{"exhausted failure needs its choice", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: GateFailed}},
+		{"stopped check is stage failure only", Task{Status: Running, Attempt: 1}, Event{Kind: AttemptFailed, Failure: StoppedCheck}},
 		{"split comparison", Task{Status: Running, Attempt: 1, Compare: "{}"}, Event{Kind: AttemptSplit}},
 		{"reopen cannot open failure", Task{Status: Blocked, Attempt: 2, BlockedReason: "gate_failed"}, Event{Kind: Reopen, AllDependenciesDone: true}},
 		{"reopen cannot open input block", Task{Status: Blocked, BlockedReason: "needs_input: question"}, Event{Kind: Reopen}},
@@ -224,5 +225,8 @@ func checkNextRejectsMissingConditions(t *testing.T) {
 				t.Fatalf("got %+v %v", got, err)
 			}
 		})
+	}
+	if ConsumesAttempt(StoppedCheck) || ChooseFailure(StoppedCheck, false, false) != ChoiceNone {
+		t.Fatal("stopped_check must not consume attempt")
 	}
 }

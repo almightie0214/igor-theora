@@ -290,7 +290,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		FailureItems []gate.FailureItem `json:"failure_items,omitempty"`
 	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped, gate.FailureItems(report)}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return e.stageStop(a, report, ctx.Err())
 	}
 	if runErr != nil || !report.Passed {
 		kind := graph.GateFailed
@@ -300,6 +300,28 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		return &agent.RunError{Failure: string(kind), Cause: runErr}
 	}
 	return nil
+}
+
+// A command a person stopped ends its stage as stopped_check, so the round keeps where it stopped. A switch,
+// a restart or engine shutdown keeps the existing interrupted path.
+func (e *Engine) stageStop(a *attemptState, report gate.Report, cause error) error {
+	if !e.humanStop(a.job) {
+		return cause
+	}
+	a.stopped = gate.StoppedPosition(report)
+	return &agent.RunError{Failure: string(graph.StoppedCheck), Cause: cause}
+}
+
+// humanStop is the same judgement stopTasks makes before cancelling: a person's stop, not a restart.
+func (e *Engine) humanStop(j *job) bool {
+	if j == nil {
+		return false
+	}
+	e.stageMu.Lock()
+	defer e.stageMu.Unlock()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.userStop && !j.restartStop
 }
 
 type gateEvents struct {

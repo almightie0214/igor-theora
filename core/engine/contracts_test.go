@@ -134,6 +134,8 @@ func TestRestart(t *testing.T) {
 		{"LookSavedBeforeRequest", caseRestartLookSaved},
 		{"LookResponseSaved", caseRestartLookResponse},
 		{"HumanWaitDeadline", caseHumanWaitRestart},
+		{"StoppedCheckMergedGate", caseStoppedCheckMergedGate},
+		{"StoppedCheckSwitchAndLoop", caseStoppedCheckSwitchAndLoop},
 	})
 }
 
@@ -170,6 +172,7 @@ func TestTaskStop(t *testing.T) {
 		{"TaskStopLatestStart", caseTaskStopLatestStart},
 		{"TaskStopPublishedMerge", caseTaskStopPublishedMerge},
 		{"TaskStopMergeWait", caseTaskStopMergeWait},
+		{"TaskStopStoppedCheck", caseStoppedCheckCandidate},
 		{"HumanWaitStop", caseHumanWaitStop},
 	})
 }

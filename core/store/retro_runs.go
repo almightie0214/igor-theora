@@ -41,7 +41,7 @@ func (m Metrics) runMetrics(h retroHistory) {
 		u.CachedInput += h.usage[r.ID].CachedInput
 		usage[r.Stage] = u
 		usageIDs[r.Stage] = append(usageIDs[r.Stage], r.ID)
-		if r.Stage == "merge" && r.Status == "failed" {
+		if r.Stage == "merge" && r.Status == "failed" && r.Failure != graph.StoppedCheck {
 			m.add("merge_failed@"+string(r.Failure), 1, r.ID)
 		}
 	}
@@ -77,7 +77,7 @@ func (m Metrics) gateMetrics(h retroHistory, candidates map[int64]bool) {
 		if candidates[r.ID] && r.Failure == graph.GateFailed && successes[retroCommitKey{r.GoalID, r.TaskID, r.BaseCommit, r.CandidateCommit}] {
 			m.add("gate_flaky", 1, r.ID)
 		}
-		if r.Status != "failed" {
+		if r.Status != "failed" || r.Failure == graph.StoppedCheck {
 			continue
 		}
 		// Candidate checks store their failures on the review run.

@@ -670,7 +670,7 @@ func checkIdleStopPublicationDeferred(t *testing.T, restart bool) {
 	} else {
 		selectExecution(t, f, "task", "stop", "g1/t1")
 	}
-	if !f.e.tryLockMerge() {
+	if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("merge lock already held")
 	}
 	if err := f.e.Tick(f.ctx); err != nil {

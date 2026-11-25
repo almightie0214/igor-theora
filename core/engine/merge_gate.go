@@ -82,6 +82,16 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 }
 
 func (e *Engine) finishMergedGate(ctx context.Context, a, outer *attemptState, head, commit string, failedID int64, err error) error {
+	// A human stop keeps the round: the merge row records where it stopped and its Continue names the same tree
+	// the merged failure path would, so the next start continues that round instead of confirming a merge.
+	if e.humanStop(a.job) && failure(err) == graph.StoppedCheck {
+		if closeErr := e.closeStage(context.WithoutCancel(ctx), a, err, ""); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		setMergedNext(outer, head, commit, failedID, a.gateOutput)
+		outer.stopped = a.stopped
+		return err
+	}
 	if ctx.Err() == nil && failure(err) == graph.MergedGateFailed {
 		end, loopErr := e.detectAttemptLoop(ctx, a, err)
 		if loopErr != nil {

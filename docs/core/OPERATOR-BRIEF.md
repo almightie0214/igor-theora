@@ -42,7 +42,7 @@ theora status --all
 
 | 목적 | 명령 |
 | --- | --- |
-| 일시정지/선택 해제 | `theora stop <goal>` 또는 `theora stop <goal>/<task>`. 프로젝트 전체 `theora stop`은 자동시작도 끈다. 정리가 끝났는지 status에서 확인한다. |
+| 일시정지/선택 해제 | `theora stop <goal>` 또는 `theora stop <goal>/<task>`. 프로젝트 전체 `theora stop`은 자동시작도 끈다. gate·checks 진행 중 stop은 그 검사를 멈춘 자리와 함께 실패로 남기고, 다시 start하면 구현자가 그 자리부터 본다. 정리가 끝났는지 status에서 확인한다. |
 | 이어 실행 | `theora start <goal>` 또는 `theora start <goal>/<task>`. 성공 출력은 접수이지 시작 완료가 아니다. |
 | 닫기 | 실행 중이면 먼저 stop한 뒤 `theora goal close <goal> "<이유>"`. done은 두고 미완료 Task를 닫는다. 닫힘은 완료가 아니다. 엔진이 Task를 막는 경로는 이것뿐이다. |
 | 닫힘 취소 | `theora task reopen <goal>/<task>` 후 필요하면 `theora start <goal>/<task>`. |

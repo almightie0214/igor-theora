@@ -68,34 +68,59 @@ func (e *Engine) retryLater(key string) {
 	e.wakeInRun(e.retryAt[key].Sub(e.deps.Clock.Now()))
 }
 
-func (e *Engine) lockMerge(ctx context.Context) error {
+func (e *Engine) lockMerge(ctx context.Context, owner mergeLockOwner) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	select {
 	case e.mergeMu <- struct{}{}:
+		e.recordMergeLock(owner)
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (e *Engine) tryLockMerge() bool {
+func (e *Engine) tryLockMerge(owner mergeLockOwner) bool {
 	select {
 	case e.mergeMu <- struct{}{}:
+		e.recordMergeLock(owner)
 		return true
 	default:
 		return false
 	}
 }
 
+// unlockMerge clears the recorded holder while this owner still holds the channel, so a new owner records after it.
 func (e *Engine) unlockMerge() {
+	e.recordMergeLock(mergeLockOwner{})
 	select {
 	case <-e.mergeMu:
 	default:
 		panic("engine: unlock of unlocked merge lock")
 	}
 	e.Wake()
+}
+
+// mergeLockOwner names who holds the lock: a Task with its run, or the kind of work that is not a Task.
+type mergeLockOwner struct {
+	Holder string
+	Run    int64
+}
+
+// recordMergeLock publishes the holder in this project's run.state; the writer clears it on unlock.
+func (e *Engine) recordMergeLock(owner mergeLockOwner) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	var next *mergeLockState
+	if owner.Holder != "" {
+		next = &mergeLockState{Holder: owner.Holder, Run: owner.Run, Since: e.deps.Clock.Now().UTC()}
+	}
+	if next == nil && e.state.MergeLock == nil {
+		return
+	}
+	e.state.MergeLock = next
+	e.writeStateLocked()
 }
 
 func (e *Engine) waitTick(ctx context.Context) error {

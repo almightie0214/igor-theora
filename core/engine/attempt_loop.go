@@ -90,11 +90,12 @@ func blockingFinding(findings []agent.Finding, n int) bool {
 
 // Only the last terminal root in each earlier fix round can end that round.
 // Integration gates are selected by their owning merge, never by a rerun row alone.
+// A stage a person stopped is not a repeated failure, so it is never the comparison partner.
 func previousGateFailure(runs []store.Run, round int) store.Run {
 	seen := map[int]bool{}
 	for i := len(runs) - 1; i >= 0; i-- {
 		r := runs[i]
-		if r.Round >= round || seen[r.Round] || !store.AttemptExecutionRoot(r) || sameAsInterrupted(r) || r.Status == "running" {
+		if r.Round >= round || seen[r.Round] || !store.AttemptExecutionRoot(r) || sameAsInterrupted(r) || r.Status == "running" || r.Failure == graph.StoppedCheck {
 			continue
 		}
 		seen[r.Round] = true
@@ -110,7 +111,7 @@ func previousGateFailure(runs []store.Run, round int) store.Run {
 
 func gateRunByID(runs []store.Run, id int64) store.Run {
 	for _, r := range runs {
-		if r.ID == id && integrationGate(r) && r.Failure == graph.MergedGateFailed {
+		if r.ID == id && integrationGate(r) && (r.Failure == graph.MergedGateFailed || r.Failure == graph.StoppedCheck) {
 			return r
 		}
 	}
@@ -183,7 +184,14 @@ func repeatedMarkers(prior, next *mergedNext) *attemptEnd {
 }
 
 func fixRoundEnd(run store.Run) bool {
-	return run.Status == "failed" && (run.Stage == "gate" || run.Stage == "review") && (run.Failure == graph.GateFailed || run.Failure == graph.ReviewRejected)
+	if run.Status != "failed" {
+		return false
+	}
+	if run.Stage == "merge" {
+		return run.Failure == graph.StoppedCheck && mergeContinue(run) != nil
+	}
+	return (run.Stage == "gate" || run.Stage == "review") &&
+		(run.Failure == graph.GateFailed || run.Failure == graph.ReviewRejected || run.Failure == graph.StoppedCheck)
 }
 
 func loopEnd(run store.Run) bool {
@@ -191,7 +199,7 @@ func loopEnd(run store.Run) bool {
 	return run.Status == "failed" && json.Unmarshal(normalizeResult(run.Result), &value) == nil && value.AttemptEnd != nil && value.AttemptEnd.Loop != ""
 }
 
-func restoreRoundFeedback(a *attemptState, runs []store.Run) error {
+func (e *Engine) restoreRoundFeedback(a *attemptState, runs []store.Run) error {
 	if a.entry != "implement" || a.round <= 1 {
 		return nil
 	}
@@ -200,16 +208,18 @@ func restoreRoundFeedback(a *attemptState, runs []store.Run) error {
 		if r.Round >= a.round || !store.AttemptExecutionRoot(r) || sameAsInterrupted(r) || r.Status == "running" {
 			continue
 		}
-		return restoreFailureFeedback(a, r, runs)
+		return e.restoreFailureFeedback(a, r, runs)
 	}
 	return nil
 }
 
-func restoreFailureFeedback(a *attemptState, r store.Run, runs []store.Run) error {
+func (e *Engine) restoreFailureFeedback(a *attemptState, r store.Run, runs []store.Run) error {
 	switch {
 	case r.Failure == graph.ReviewRejected:
 		a.fromReview = true
 		a.feedback = agent.BuildRoundMessage(a.round, "", a.findings)
+	case r.Failure == graph.StoppedCheck:
+		return e.restoreStoppedFeedback(a, r, runs)
 	case r.Failure == graph.GateFailed:
 		var value struct {
 			Output string           `json:"output"`
@@ -239,6 +249,44 @@ func restoreFailureFeedback(a *attemptState, r store.Run, runs []store.Run) erro
 		a.mergedGateDue = true
 		a.feedback = mergedRoundMessage(a.round, a.mergedTree)
 	}
+	return nil
+}
+
+// A round a person stopped hands back where it stopped, never the merged-tree or plain gate message: submitting
+// unchanged would stop again. A stopped merged-tree gate continues from that merged tree through continueMergedRound.
+func (e *Engine) restoreStoppedFeedback(a *attemptState, r store.Run, runs []store.Run) error {
+	var value struct {
+		Output  string             `json:"output"`
+		Stopped *gate.StoppedCheck `json:"stopped"`
+		Checks  *candidateChecks   `json:"candidate_checks"`
+	}
+	if err := json.Unmarshal(normalizeResult(r.Result), &value); err != nil {
+		return err
+	}
+	stopped := value.Stopped
+	if next := mergeContinue(r); next != nil {
+		gateRun := gateRunByID(runs, next.GateRun)
+		var gateVal struct {
+			Output  string             `json:"output"`
+			Stopped *gate.StoppedCheck `json:"stopped"`
+		}
+		if err := json.Unmarshal(normalizeResult(gateRun.Result), &gateVal); err != nil {
+			return err
+		}
+		if stopped == nil {
+			stopped = gateVal.Stopped
+		}
+		a.mergedTree = &mergedTree{Next: *next, PreviousBase: r.BaseCommit, PreviousCandidate: r.CandidateCommit, Output: gateVal.Output, Round: r.Round}
+		e.continueMergedRound(a)
+		a.feedback = stoppedRoundMessage(a.round, stopped, a.gateOutput)
+		return nil
+	}
+	output := value.Output
+	if value.Checks != nil {
+		output = value.Checks.Output
+	}
+	a.gateOutput = output
+	a.feedback = stoppedRoundMessage(a.round, stopped, output)
 	return nil
 }
 

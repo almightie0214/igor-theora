@@ -488,7 +488,7 @@ func bubblecaseRebuildMergeAfterLock(t *testing.T) {
 			}
 		}
 	}
-	if !f.e.tryLockMerge() {
+	if !f.e.tryLockMerge(mergeLockOwner{Holder: "test"}) {
 		t.Fatal("merge lock already held")
 	}
 	close(finishGate)

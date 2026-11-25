@@ -38,7 +38,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 		if len(a.validated) == 0 {
 			return err
 		}
-		if !e.tryLockMerge() {
+		if !e.tryLockMerge(e.attemptMergeOwner(a)) {
 			result.PublicationUnknown, result.Continue = true, nil
 			return &agent.RunError{Failure: string(graph.Interrupted), Cause: err}
 		}
@@ -140,7 +140,7 @@ func (e *Engine) holdAttempt(a *attemptState, held bool) {
 
 func (e *Engine) lockAttemptMerge(ctx context.Context, a *attemptState) error {
 	e.holdAttempt(a, true)
-	if err := e.lockMerge(ctx); err != nil {
+	if err := e.lockMerge(ctx, e.attemptMergeOwner(a)); err != nil {
 		return err
 	}
 	if a.job == nil {
@@ -158,6 +158,14 @@ func (e *Engine) lockAttemptMerge(ctx context.Context, a *attemptState) error {
 	e.unlockMerge()
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+func (e *Engine) attemptMergeOwner(a *attemptState) mergeLockOwner {
+	return taskMergeOwner(a.task, a.runID)
+}
+
+func taskMergeOwner(task graph.Task, run int64) mergeLockOwner {
+	return mergeLockOwner{Holder: task.GoalID + "/" + task.ID, Run: run}
 }
 
 func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {
