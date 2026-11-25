@@ -1,3 +1,5 @@
+//theora:reads theora.gate.json
+
 package engine
 
 import (
@@ -19,7 +21,7 @@ import (
 )
 
 func repositoryGate(t *testing.T) string {
-	data, err := os.ReadFile("../../theora.gate.json")
+	data, err := os.ReadFile(filepath.Join(repoRoot(), "theora.gate.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

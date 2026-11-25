@@ -1,3 +1,5 @@
+//theora:reads theora.check.json
+
 package main
 
 import (
@@ -860,7 +862,7 @@ func caseUICheckServeArguments(t *testing.T) {
 }
 
 func caseUICheckDefinition(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "theora.check.json"))
+	data, err := os.ReadFile(filepath.Join(repoRoot(), "theora.check.json"))
 	designOK(t, err)
 	var definition struct {
 		RunAllow [][]string `json:"run_allow"`

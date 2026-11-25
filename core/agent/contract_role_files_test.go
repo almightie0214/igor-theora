@@ -1,3 +1,5 @@
+//theora:reads roles/*/agent.md roles/retro/digest.md roles/*/skills/*.md roles/cause/** roles/tools.md
+
 package agent
 
 import (
@@ -44,11 +46,11 @@ func TestRoleFiles(t *testing.T) {
 
 func checkRoleContractsLength(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob(filepath.Join("..", "..", "roles", "*", "agent.md"))
+	files, err := filepath.Glob(filepath.Join(repoRoot(), "roles", "*", "agent.md"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("role contracts: %v %d", err, len(files))
 	}
-	files = append(files, filepath.Join("..", "..", "roles", "retro", "digest.md"))
+	files = append(files, filepath.Join(repoRoot(), "roles", "retro", "digest.md"))
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -62,9 +64,8 @@ func checkRoleContractsLength(t *testing.T) {
 
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
-	// Literal role directories let affected select this package for new skill files.
 	for _, role := range []string{"retro", "reviewer", "implementer", "designer"} {
-		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
+		files, err := filepath.Glob(filepath.Join(repoRoot(), "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +83,7 @@ func checkCauseInstructions(t *testing.T) {
 	s, p := skillRunSpec(t, "cause", response(
 		call("read_file", `{"path":"source.go"}`), call("diff", `{}`), call("read_output", `{"call_id":"earlier"}`),
 		call("run", `{"argv":["go","test"]}`), call("submit_review", `{"prior":[]}`)), response(end))
-	s.RoleContracts = filepath.Join("..", "..", "roles")
+	s.RoleContracts = filepath.Join(repoRoot(), "roles")
 	s.TheoraRules, s.Cause = true, []int{1}
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
 	putSkillText(t, s.HarnessContract, "Cause harness marker")

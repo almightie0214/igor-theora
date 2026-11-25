@@ -26,6 +26,10 @@ import (
 	"modernc.org/sqlite"
 )
 
+func repoRoot() string {
+	return filepath.Join("..", "..")
+}
+
 func newClock() *testClock {
 	return &testClock{at: time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC), changed: make(chan struct{}), deadlines: make(map[*clockDeadline]bool)}
 }

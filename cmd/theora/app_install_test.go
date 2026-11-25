@@ -1,3 +1,5 @@
+//theora:reads docs/brand/logo/icon-*.png
+
 package main
 
 import (
@@ -446,7 +448,7 @@ func checkAppInstallIcons(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		brand, err := os.ReadFile(filepath.Join("..", "..", "docs", "brand", "logo", fmt.Sprintf("icon-%d.png", size)))
+		brand, err := os.ReadFile(filepath.Join(repoRoot(), "docs", "brand", "logo", fmt.Sprintf("icon-%d.png", size)))
 		if err != nil || !bytes.Equal(data, brand) {
 			t.Fatalf("icon %d differs from docs/brand/logo: %v", size, err)
 		}

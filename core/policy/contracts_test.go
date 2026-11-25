@@ -1,3 +1,5 @@
+//theora:reads **/*.go AGENTS.md roles/AGENTS.md
+
 package policy
 
 import (
@@ -17,7 +19,7 @@ import (
 func TestExecAllowedFiles(t *testing.T) {
 	checkEngineGitCases(t)
 	t.Run("repository", func(t *testing.T) {
-		root := filepath.Join("..", "..")
+		root := repoRoot()
 		if err := checkExecFiles(root, execAllowedFiles()); err != nil {
 			t.Fatal(err)
 		}
@@ -132,6 +134,7 @@ func TestRepositoryPolicy(t *testing.T) {
 		{"PolicyNoPlatformTests", checkPolicyNoPlatformTests},
 		{"PolicyNoDirectClock", checkPolicyNoDirectClock},
 		{"PolicyModuleDependencies", checkPolicyModuleDependencies},
+		{"PolicyTestOutsideReads", checkPolicyTestOutsideReads},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -171,7 +174,7 @@ func checkPolicyToolchainRoot(t *testing.T) {
 
 func TestContractSeparation(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "roles", "AGENTS.md"))
+	data, err := os.ReadFile(filepath.Join(repoRoot(), "roles", "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +184,7 @@ func TestContractSeparation(t *testing.T) {
 			t.Errorf("harness contains Theora-only detail %q", word)
 		}
 	}
-	root, err := os.ReadFile(filepath.Join("..", "..", "AGENTS.md"))
+	root, err := os.ReadFile(filepath.Join(repoRoot(), "AGENTS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +423,7 @@ func writeFixture(t *testing.T, root, path, content string) {
 
 func runCases(t *testing.T, check func(string) error, cases []policyCase) {
 	t.Run("repository", func(t *testing.T) {
-		if err := check(filepath.Join("..", "..")); err != nil {
+		if err := check(repoRoot()); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -1,14 +1,14 @@
 package main
 
 import (
-	bytes "bytes"
-	json "encoding/json"
-	errors "errors"
-	os "os"
-	path "path"
-	filepath "path/filepath"
-	strings "strings"
-	testing "testing"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"testing"
 )
 
 func TestAffectedPackages(t *testing.T) {
@@ -16,46 +16,39 @@ func TestAffectedPackages(t *testing.T) {
 		name string
 		run  func(*testing.T)
 	}{
-		{"AffectedMapsFilesToPackages", checkAffectedMapsFilesToPackages},
+		{"AffectedMapsFilesToOwners", checkAffectedMapsFilesToOwners},
 		{"AffectedAddsReverseImporters", checkAffectedAddsReverseImporters},
-		{"AffectedMapsDocsByTestMentions", checkAffectedMapsDocsByTestMentions},
-		{"AffectedFollowsConsolePackage", checkAffectedFollowsConsolePackage},
-		{"AffectedFindsWebTestsOutsideGoPackages", checkAffectedFindsWebTestsOutsideGoPackages},
+		{"AffectedRootOwnership", checkAffectedRootOwnership},
+		{"AffectedReadDirectives", checkAffectedReadDirectives},
 		{"AffectedWholeRepoTriggers", checkAffectedWholeRepoTriggers},
-		{"AffectedEmptyForUnmentionedDocs", checkAffectedEmptyForUnmentionedDocs},
+		{"AffectedEmptyForUnownedFiles", checkAffectedEmptyForUnownedFiles},
 		{"AffectedFailures", checkAffectedFailures},
 	} {
 		t.Run(tc.name, tc.run)
 	}
 }
+
 func fixedPackages(root string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(root, "packages.json"))
 }
 
-func packageRecords(root string) ([]byte, error) {
+func packageRecords(root string, embeds map[string][]string) ([]byte, error) {
 	imports := map[string][]string{
-		"web": nil, "web/nested": nil, "leaf": nil,
-		"middle": {"leaf"}, "top": {"middle"}, "testonly": {"leaf"},
-		"last": {"testonly"}, "internaltest": {"middle"}, "other": nil,
-		"exact": nil, "basename": nil, "docreader": nil, "consumer": {"docreader", "directory"},
-		"badglob": nil, "glob": nil, "directory": nil, "rootglob": nil,
-		"parent": nil, "wrong": nil, "split": nil, "one": nil,
-		"cmd/theora": {"cmd/theora/console", "core/engine"}, "cmd/theora/console": nil,
-		"core/engine": nil, "core/policy": nil, "core/store": nil, "core/config": nil,
-		"cmd/theora/webcheck": nil, "rootimporter": {"."},
+		"leaf": nil, "middle": {"leaf"}, "top": {"middle"},
+		"testonly": {"leaf"}, "last": {"testonly"}, "internaltest": {"middle"},
+		"other": nil, "pkg": nil, "pkg/nested": nil,
+		"reader": nil, "consumer": {"reader"},
+		"cmd/theora":         {"cmd/theora/console", "core/engine", "core/policy"},
+		"cmd/theora/console": nil,
+		"core/engine":        {"core/config"},
+		"core/config":        {"."},
+		"core/policy":        nil,
+		"core/claude":        nil,
+		"rootimporter":       {"."},
+		"one":                nil,
 	}
 	if _, err := os.Stat(filepath.Join(root, "root.go")); err == nil {
 		imports["."] = nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	consumer, err := os.ReadFile(filepath.Join(root, "consumer", "a.go"))
-	if err == nil {
-		if strings.Contains(string(consumer), "example.org/project/directory") {
-			imports["consumer"] = []string{"directory"}
-		} else {
-			imports["consumer"] = []string{"docreader"}
-		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -67,7 +60,12 @@ func packageRecords(root string) ([]byte, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		pkg := listedPackage{Dir: full, ImportPath: path.Join("example.org/project", dir), Module: &struct{ Main bool }{true}}
+		pkg := listedPackage{
+			Dir:           full,
+			ImportPath:    path.Join("example.org/project", dir),
+			EmbedPatterns: embeds[dir],
+			Module:        &struct{ Main bool }{true},
+		}
 		for _, dep := range deps {
 			pkg.Imports = append(pkg.Imports, path.Join("example.org/project", dep))
 		}
@@ -78,13 +76,13 @@ func packageRecords(root string) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func newModule(t *testing.T, files map[string]string) string {
+func newModule(t *testing.T, files map[string]string, embeds map[string][]string) string {
 	root := t.TempDir()
 	putFile(t, root, "go.mod", "module example.org/project\n\ngo 1.26\n")
 	for name, content := range files {
 		putFile(t, root, name, content)
 	}
-	data, err := packageRecords(root)
+	data, err := packageRecords(root, embeds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +106,7 @@ func putFile(t *testing.T, root, name, content string) {
 }
 
 func assertSelection(t *testing.T, root, input, want string) {
+	t.Helper()
 	var output bytes.Buffer
 	if err := run(root, strings.NewReader(input), &output, fixedPackages); err != nil {
 		t.Fatal(err)
@@ -117,15 +116,15 @@ func assertSelection(t *testing.T, root, input, want string) {
 	}
 }
 
-func checkAffectedMapsFilesToPackages(t *testing.T) {
+func checkAffectedMapsFilesToOwners(t *testing.T) {
 	root := newModule(t, map[string]string{
-		"web/console.go":        "package web\nimport _ \"embed\"\n//go:embed assets/index.html\nvar page string\n",
-		"web/assets/index.html": "<html></html>",
-		"web/nested/a.go":       "package nested\n",
-	})
-	assertSelection(t, root, "web/assets/index.html\nweb/testdata/deleted.json\nweb/assets/index.html\n", "./web\n")
-	assertSelection(t, root, "web/nested/testdata/old.json\n", "./web/nested\n")
-	assertSelection(t, root, "web/deleted.go\n", "./core/policy\n./web\n")
+		"pkg/console.go":        "package pkg\n",
+		"pkg/assets/index.html": "<html></html>",
+		"pkg/nested/a.go":       "package nested\n",
+	}, nil)
+	assertSelection(t, root, "pkg/assets/index.html\npkg/testdata/deleted.json\npkg/assets/index.html\n", "./pkg\n")
+	assertSelection(t, root, "pkg/nested/testdata/old.json\n", "./pkg/nested\n")
+	assertSelection(t, root, "pkg/deleted.go\n", "./pkg\n")
 }
 
 func checkAffectedAddsReverseImporters(t *testing.T) {
@@ -139,63 +138,70 @@ func checkAffectedAddsReverseImporters(t *testing.T) {
 		"internaltest/a.go":      "package internaltest\n",
 		"internaltest/a_test.go": "package internaltest\nimport _ \"example.org/project/middle\"\n",
 		"other/a.go":             "package other\n",
-	})
+	}, nil)
 	assertSelection(t, root, "leaf/testdata/input.json\n", "./internaltest\n./last\n./leaf\n./middle\n./testonly\n./top\n")
 }
 
-func checkAffectedMapsDocsByTestMentions(t *testing.T) {
-	t.Run("module", func(t *testing.T) {
-		root := newModule(t, map[string]string{
-			"exact/a_test.go":     "package exact\nvar name = \"notes/topic.md\"\n",
-			"basename/a_test.go":  "package basename\nvar name = `topic.md`\n",
-			"docreader/a.go":      "package docreader\n",
-			"docreader/a_test.go": "package docreader\nvar name = \"notes/topic.md\"\n",
-			"consumer/a.go":       "package consumer\nimport _ \"example.org/project/docreader\"\n",
-			"badglob/a_test.go":   "package badglob\nvar name = \"[*.md\"\n",
-			"glob/a_test.go":      "package glob\nvar names = []string{\"notes\", \"design\", \"05-*.md\"}\n",
-			"directory/a_test.go": "package directory\nvar name = \"roles\"\n",
-			"rootglob/a_test.go":  "package rootglob\nvar name = \"05-*.md\"\n",
-			"parent/a_test.go":    "package parent\nvar name = \"manual/chapters\"\n",
-			"wrong/a_test.go":     "package wrong\nvar names = []string{\"design\", \"05-*.md\", \"[*.md\"}\n",
-			"split/a_test.go":     "package split\nvar names = []string{\"design\", \"05-*.md\"}\n",
-			"split/b_test.go":     "package split\nvar names = []string{\"notes\"}\n",
-		})
-		assertSelection(t, root, "notes/topic.md\n", "./basename\n./consumer\n./docreader\n./exact\n./glob\n./split\n")
-		assertSelection(t, root, "notes/design/05-storage.md\n", "./glob\n./split\n")
-		assertSelection(t, root, "05-storage.md\n", "./glob\n./rootglob\n./split\n./wrong\n")
-		assertSelection(t, root, "roles/agent.md\n", "./directory\n")
-		assertSelection(t, root, "roles/implementer/agent.md\n", "./directory\n")
-		assertSelection(t, root, "unmentioned/design/05-storage.md\n", "")
-		assertSelection(t, root, "manual/chapters/intro.md\n", "./parent\n")
-	})
-}
-
-func checkAffectedFollowsConsolePackage(t *testing.T) {
+func checkAffectedRootOwnership(t *testing.T) {
 	root := newModule(t, map[string]string{
-		"cmd/theora/a.go":              "package main\nimport (\n_ \"example.org/project/cmd/theora/console\"\n_ \"example.org/project/core/engine\"\n)\n",
-		"cmd/theora/console/a.go":      "package console\n",
-		"cmd/theora/console/screen.js": "export const screen = 1;\n",
-		"core/engine/a.go":             "package engine\n",
-	})
-	// A core change reaches the command through its import, never through the screen package.
-	assertSelection(t, root, "core/engine/a.go\n", "./cmd/theora\n./core/engine\n./core/policy\n")
-	assertSelection(t, root, "cmd/theora/console/screen.js\n", "./cmd/theora\n./cmd/theora/console\n")
-}
-
-func checkAffectedFindsWebTestsOutsideGoPackages(t *testing.T) {
-	root := newModule(t, map[string]string{
-		"root.go":                         "package project\n",
-		"rootimporter/a.go":               "package rootimporter\nimport _ \"example.org/project\"\n",
-		"cmd/theora/webcheck/web_test.go": "package webcheck\nvar path = \"web\"\n",
-		"cmd/theora/a.go":                 "package main\n",
-	})
-	// This nested module has no package in the root go list ./... result.
+		"root.go":                 "package project\n",
+		"rootimporter/a.go":       "package rootimporter\nimport _ \"example.org/project\"\n",
+		"cmd/theora/a.go":         "package main\n",
+		"cmd/theora/console/a.go": "package console\n",
+		"core/engine/a.go":        "package engine\n",
+		"core/config/a.go":        "package config\n",
+		"core/policy/a_test.go":   "//theora:reads **/*.go AGENTS.md roles/AGENTS.md\npackage policy\n",
+		"roles/AGENTS.md":         "# harness\n",
+	}, map[string][]string{".": {"roles", "all:extra"}})
 	putFile(t, root, "web/go.mod", "module web\n\ngo 1.26\n")
 	putFile(t, root, "web/src/x.tsx", "export const value = 1;\n")
-	assertSelection(t, root, "web/src/x.tsx\n", "./.\n./cmd/theora/webcheck\n./rootimporter\n")
-	assertSelection(t, root, "cmd/theora/a.go\n", "./cmd/theora\n./core/policy\n")
-	assertSelection(t, root, "web/a.go\n", "./.\n./core/policy\n./rootimporter\n")
-	assertSelection(t, root, "web\n", "./.\n./rootimporter\n")
+	putFile(t, root, "docs/core/DESIGN.md", "# design\n")
+	putFile(t, root, "README.md", "# readme\n")
+
+	assertSelection(t, root, "web/src/x.tsx\ndocs/core/DESIGN.md\nREADME.md\n", "")
+	assertSelection(t, root, "web/a.go\n", "./core/policy\n")
+	assertSelection(t, root, "root.go\n", "./.\n./cmd/theora\n./core/config\n./core/engine\n./core/policy\n./rootimporter\n")
+	assertSelection(t, root, "roles/AGENTS.md\n", "./.\n./cmd/theora\n./core/config\n./core/engine\n./core/policy\n./rootimporter\n")
+	assertSelection(t, root, "roles/deleted.md\n", "./.\n./cmd/theora\n./core/config\n./core/engine\n./rootimporter\n")
+	assertSelection(t, root, "extra/sub/deleted.txt\n", "./.\n./cmd/theora\n./core/config\n./core/engine\n./rootimporter\n")
+	assertSelection(t, root, "AGENTS.md\n", "./core/policy\n")
+	assertSelection(t, root, "core/engine/a.go\n", "./cmd/theora\n./core/engine\n./core/policy\n")
+}
+
+func checkAffectedReadDirectives(t *testing.T) {
+	root := newModule(t, map[string]string{
+		"reader/a.go": "package reader\n",
+		"reader/a_test.go": strings.Join([]string{
+			"//theora:reads web/index.html web/public/** web/src/**/*.css web/src/main.tsx",
+			"//theora:reads docs/brand/logo/icon-*.png",
+			"//theora:reads roles/*/**",
+			"package reader",
+			"// String literals alone must not trigger selection.",
+			`var ignored = "docs/core/DESIGN.md"`,
+		}, "\n"),
+		"consumer/a.go": "package consumer\nimport _ \"example.org/project/reader\"\n",
+	}, nil)
+
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{"web/index.html\n", "./reader\n"},
+		{"web/public/push-worker.js\n", "./reader\n"},
+		{"web/public/nested/a.js\n", "./reader\n"},
+		{"web/src/styles/tokens.css\n", "./reader\n"},
+		{"web/src/app.css\n", "./reader\n"},
+		{"web/src/main.tsx\n", "./reader\n"},
+		{"web/src/screens/chat/Progress.tsx\n", ""},
+		{"docs/brand/logo/icon-64.png\n", "./reader\n"},
+		{"docs/core/DESIGN.md\n", ""},
+		{"roles/implementer/agent.md\n", "./reader\n"},
+		{"roles/implementer/skills/a.md\n", "./reader\n"},
+		{"roles/AGENTS.md\n", ""},
+		{"web/public\n", ""},
+	} {
+		assertSelection(t, root, tc.input, tc.want)
+	}
 }
 
 func checkAffectedWholeRepoTriggers(t *testing.T) {
@@ -207,8 +213,8 @@ func checkAffectedWholeRepoTriggers(t *testing.T) {
 	}
 }
 
-func checkAffectedEmptyForUnmentionedDocs(t *testing.T) {
-	root := newModule(t, map[string]string{"one/a_test.go": "package one\nvar name = \"other.md\"\n"})
+func checkAffectedEmptyForUnownedFiles(t *testing.T) {
+	root := newModule(t, map[string]string{"one/a_test.go": "package one\nvar name = \"docs/unmentioned.md\"\n"}, nil)
 	assertSelection(t, root, "docs/unmentioned.md\ntheora.budget.json\n", "")
 	assertSelection(t, root, "\n", "")
 }
@@ -218,7 +224,7 @@ type failedInput struct{}
 type failedOutput struct{}
 
 func checkAffectedFailures(t *testing.T) {
-	root := newModule(t, map[string]string{"one/a.go": "package one\nimport _ \"example.org/missing\"\n"})
+	root := newModule(t, map[string]string{"one/a.go": "package one\n"}, nil)
 	var output bytes.Buffer
 	if err := run(root, strings.NewReader("one/a.go\n"), &output, func(string) ([]byte, error) { return nil, errors.New("missing package") }); err == nil || !strings.Contains(err.Error(), "go list packages") {
 		t.Fatalf("got %v; want go list error", err)
@@ -237,8 +243,19 @@ func checkAffectedFailures(t *testing.T) {
 	if err := run(root, strings.NewReader("go.mod\n"), failedOutput{}, fixedPackages); err == nil {
 		t.Fatal("ignored output error")
 	}
-	putFile(t, root, "one/a.go", "package one\n")
 	if err := run(root, strings.NewReader("one/data.json\n"), failedOutput{}, fixedPackages); err == nil {
 		t.Fatal("ignored package output error")
+	}
+	for _, directive := range []string{
+		"//theora:reads",
+		"//theora:reads ../outside.md",
+		"//theora:reads /abs.md",
+		`//theora:reads docs\a.md`,
+		"//theora:reads docs/[*.md",
+	} {
+		bad := newModule(t, map[string]string{"one/a_test.go": directive + "\npackage one\n"}, nil)
+		if err := run(bad, strings.NewReader("one/data.json\n"), &output, fixedPackages); err == nil {
+			t.Fatalf("accepted invalid directive %q", directive)
+		}
 	}
 }

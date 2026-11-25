@@ -1,3 +1,5 @@
+//theora:reads roles/**
+
 package config
 
 import (
@@ -9,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -149,11 +150,7 @@ func checkBundledDevelopment(t *testing.T) {
 	previous := BuildSourceRoot
 	t.Cleanup(func() { BuildSourceRoot = previous })
 	BuildSourceRoot = ""
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("compile-time filename unavailable")
-	}
-	want := checkoutOf(source)
+	want := repoRoot()
 	if want == "" {
 		want = bundledPath(t)
 	}

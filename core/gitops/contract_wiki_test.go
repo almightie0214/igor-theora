@@ -365,7 +365,8 @@ func checkWikiRootLink(t *testing.T, r *Repo, path, base string) {
 		t.Fatal(err)
 	}
 	put(t, path, "target/index.md", "outside wiki\n")
-	if err := os.Symlink("../target", filepath.Join(path, "docs/wiki")); err != nil {
+	target := "../target"
+	if err := os.Symlink(target, filepath.Join(path, "docs/wiki")); err != nil {
 		t.Fatal(err)
 	}
 	files, err := r.WikiWorktree(context.Background(), path)

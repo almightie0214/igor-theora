@@ -1,3 +1,5 @@
+//theora:reads web/index.html web/vite.config.ts web/package-lock.json web/src/main.tsx
+
 package main
 
 import (

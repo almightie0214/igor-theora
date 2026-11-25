@@ -35,12 +35,16 @@ func run(root string, input io.Reader, output io.Writer, list func(string) ([]by
 	}
 	selected := make(map[string]bool)
 	for _, changed := range paths {
-		selectChangedPackages(changed, packages, selected)
+		if dir, ok := ownerPackage(changed, packages); ok {
+			selected[dir] = true
+		}
 	}
 	addImporters(selected, reverse)
 	for _, changed := range paths {
-		if strings.HasSuffix(changed, ".go") {
-			selected["core/policy"] = true
+		for dir, info := range packages {
+			if matchesReadPatterns(changed, info.reads) {
+				selected[dir] = true
+			}
 		}
 	}
 	var result []string
@@ -78,30 +82,23 @@ func changedPaths(input io.Reader) ([]string, bool, error) {
 	return paths, whole, scanner.Err()
 }
 
-func selectChangedPackages(changed string, packages map[string][]map[string]bool, selected map[string]bool) {
-	if dir, ok := containingPackage(changed, packages); ok {
-		selected[dir] = true
-		// Root ownership of embedded assets must not hide explicit test readers.
-		if dir != "." || path.Dir(changed) == "." || strings.HasSuffix(changed, ".go") {
-			return
-		}
-	}
-	for dir, mentions := range packages {
-		if mentionsPath(changed, mentions) {
-			selected[dir] = true
-		}
-	}
-}
-
-func containingPackage(changed string, packages map[string][]map[string]bool) (string, bool) {
-	for dir := path.Dir(changed); ; dir = path.Dir(dir) {
+func ownerPackage(changed string, packages map[string]*packageInfo) (string, bool) {
+	for dir := path.Dir(changed); dir != "."; dir = path.Dir(dir) {
 		if _, ok := packages[dir]; ok {
 			return dir, true
 		}
-		if dir == "." {
-			return "", false
-		}
 	}
+	root, ok := packages["."]
+	if !ok {
+		return "", false
+	}
+	if path.Dir(changed) == "." && strings.HasSuffix(changed, ".go") {
+		return ".", true
+	}
+	if matchesEmbedPatterns(changed, root.embedPatterns) {
+		return ".", true
+	}
+	return "", false
 }
 
 func addImporters(selected map[string]bool, reverse map[string][]string) {

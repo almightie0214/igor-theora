@@ -1,3 +1,5 @@
+//theora:reads roles/designer/agent.md roles/designer/tools.md
+
 package engine
 
 import (
@@ -777,7 +779,7 @@ func newAssistantFixture(t *testing.T, tasks ...graph.Task) (*fixture, int64) {
 	f := newDesignFixture(t, tasks)
 	// One chat contract: the merged designer role files serve every chat.
 	for _, name := range []string{"agent.md", "tools.md"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "roles", "designer", name))
+		data, err := os.ReadFile(filepath.Join(repoRoot(), "roles", "designer", name))
 		designOK(t, err)
 		f.write(filepath.Join(".theora", "roles", "designer", name), string(data))
 	}
