@@ -382,3 +382,157 @@ func environmentValues(t *testing.T, overrides map[string]string) map[string]str
 	}
 	return values
 }
+
+func checkGateMatchPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		patterns []string
+		file     string
+		want     bool
+	}{
+		{"dir prefix match", []string{"web/"}, "web/src/a.ts", true},
+		{"dir prefix boundary", []string{"web/"}, "web2/a.ts", false},
+		{"doublestar match", []string{"web/**"}, "web/src/a.ts", true},
+		{"doublestar bare name", []string{"web/**"}, "web", false},
+		{"doublestar middle zero", []string{"web/**/*.css"}, "web/app.css", true},
+		{"doublestar middle deep", []string{"web/**/*.css"}, "web/src/styles/app.css", true},
+		{"doublestar leading", []string{"**/*.go"}, "main.go", true},
+		{"negation excludes", []string{"web/**", "!web/**/*.md"}, "web/docs/README.md", false},
+		{"negation keeps other", []string{"web/**", "!web/**/*.md"}, "web/src/app.ts", true},
+		{"reinclusion after negation", []string{"web/**", "!web/docs/**", "web/docs/keep.ts"}, "web/docs/keep.ts", true},
+		{"negation only excludes", []string{"!docs/**"}, "docs/a.md", false},
+		{"negation only includes", []string{"!docs/**"}, "core/a.go", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := MatchPaths(tc.patterns, tc.file); got != tc.want {
+				t.Fatalf("MatchPaths(%v, %q) = %v; want %v", tc.patterns, tc.file, got, tc.want)
+			}
+		})
+	}
+}
+
+func splitReadFileOutput(t *testing.T, raw []byte) (string, string) {
+	t.Helper()
+	path, body, ok := strings.Cut(string(raw), "\n---\n")
+	if !ok {
+		t.Fatalf("missing read-file separator in %q", raw)
+	}
+	return path, body
+}
+
+func assertChangedFileBody(t *testing.T, cmd CommandResult, wantBody string) string {
+	t.Helper()
+	if cmd.Skipped != "" {
+		t.Fatalf("unexpected skip on command: %+v", cmd)
+	}
+	path, body := splitReadFileOutput(t, cmd.Stdout)
+	if body != wantBody {
+		t.Fatalf("changed-file = %q; want %q", body, wantBody)
+	}
+	return path
+}
+
+func checkGateChangedFile(t *testing.T) {
+	tempDir := t.TempDir()
+	changes := []FileChange{
+		{Status: "M", Path: "web/src/app.ts"},
+		{Status: "D", Path: "web/src/old.ts"},
+		{Status: "M", Path: "web/README.md"},
+		{Status: "M", Path: "core/a.go"},
+	}
+	commands := [][]string{
+		childArgs("read-file", "{changed-file}"),
+		childArgs("read-file", "{changed-file}"),
+		childArgs("read-file", "{changed-file}"),
+		childArgs("read-file", "{changed-file}"),
+		childArgs("args", "{changed-file}"),
+	}
+	opts := Options{
+		TempDir: tempDir,
+		Changes: changes,
+		CommandOptions: []CommandOptions{
+			{Paths: []string{"web/**", "!web/**/*.md"}},
+			{Paths: []string{"web/**", "!web/**/*.md"}},
+			{Paths: []string{"docs/**"}},
+			{Paths: []string{"docs/**"}, Input: &CommandInput{Changes: changes, Units: []string{"other/unit.test.ts"}}},
+			{Paths: []string{"docs/**"}, LiteralArgs: true},
+		},
+	}
+	report, err := Run(context.Background(), t.TempDir(), commands, opts)
+	if err != nil || !report.Passed || len(report.Commands) != 5 {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	wantFiltered := "M\tweb/src/app.ts\nD\tweb/src/old.ts\n"
+	path0 := assertChangedFileBody(t, report.Commands[0], wantFiltered)
+	path1 := assertChangedFileBody(t, report.Commands[1], wantFiltered)
+	if !filepath.IsAbs(path0) || filepath.Dir(path0) != tempDir || path0 != path1 {
+		t.Fatalf("identical inputs must share one absolute temp file: %q vs %q", path0, path1)
+	}
+	if report.Commands[2].Skipped != "no matching changes" {
+		t.Fatalf("unmatched paths not skipped: %+v", report.Commands[2])
+	}
+	path3 := assertChangedFileBody(t, report.Commands[3], "U\tother/unit.test.ts\n")
+	if path3 == path0 {
+		t.Fatalf("distinct inputs must not share temp file: %q", path3)
+	}
+	if string(report.Commands[4].Stdout) != "{changed-file}" || report.Commands[4].Skipped != "" {
+		t.Fatalf("literal args expanded or skipped: %+v", report.Commands[4])
+	}
+	if entries, err := os.ReadDir(tempDir); err != nil || len(entries) != 0 {
+		t.Fatalf("changed-file temp files left behind: %v %v", entries, err)
+	}
+	t.Run("all", checkGateChangedFileAll)
+}
+
+func checkGateChangedFileAll(t *testing.T) {
+	report, err := Run(context.Background(), t.TempDir(), [][]string{childArgs("read-file", "{changed-file}")}, Options{
+		All:            true,
+		Changes:        []FileChange{{Status: "M", Path: "core/a.go"}, {Status: "M", Path: "web/src/app.ts"}},
+		CommandOptions: []CommandOptions{{Paths: []string{"docs/**"}}},
+	})
+	if err != nil || !report.Passed || len(report.Commands) != 1 || report.Commands[0].Skipped != "" {
+		t.Fatalf("all report=%+v err=%v", report, err)
+	}
+	_, allBody := splitReadFileOutput(t, report.Commands[0].Stdout)
+	if want := "M\tcore/a.go\nM\tweb/src/app.ts\n"; allBody != want {
+		t.Fatalf("all changed-file = %q; want %q", allBody, want)
+	}
+}
+
+func checkPerCommandAffected(t *testing.T) {
+	dir := t.TempDir()
+	trace := filepath.Join(dir, "selector.log")
+	commands := [][]string{
+		childArgs("args", "{affected}"),
+		childArgs("args", "{affected}"),
+		childArgs("args", "{affected}"),
+	}
+	opts := Options{
+		Affected: childArgs("mark", trace, "call", "0"),
+		CommandOptions: []CommandOptions{
+			{Input: &CommandInput{Changes: []FileChange{{Status: "M", Path: "a.go"}}, Packages: []string{"./u1"}}},
+			{Input: &CommandInput{Changes: []FileChange{{Status: "M", Path: "b.go"}}, Packages: []string{"./u2"}}},
+			{Input: &CommandInput{Changes: []FileChange{{Status: "M", Path: "a.go"}}, Packages: []string{"./u3"}}},
+		},
+	}
+	report, err := Run(context.Background(), dir, commands, opts)
+	if err != nil || !report.Passed {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+	// Two distinct change inputs ([a.go] and [b.go]) invoke the selector exactly twice.
+	calls, err := os.ReadFile(trace)
+	if err != nil || string(calls) != "call\ncall\n" {
+		t.Fatalf("selector invocations = %q, %v; want 2", calls, err)
+	}
+	if len(report.Commands) != 5 || !report.Commands[0].Selector || !report.Commands[1].Selector || report.Commands[2].Selector {
+		t.Fatalf("unexpected selector results: %+v", report.Commands)
+	}
+	for i, want := range []string{"./u1", "./u2", "./u3"} {
+		if got := string(report.Commands[i+2].Stdout); got != want {
+			t.Fatalf("command %d packages = %q; want %q", i, got, want)
+		}
+	}
+	if !reflect.DeepEqual(report.Affected, []string{"./u1", "./u2", "./u3"}) {
+		t.Fatalf("report.Affected = %v", report.Affected)
+	}
+}

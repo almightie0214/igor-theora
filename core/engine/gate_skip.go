@@ -1,13 +1,16 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -15,158 +18,197 @@ import (
 type priorGate struct {
 	runID           int64
 	base, candidate string
-	report          gate.Report
 	root            string
-	commands        [][]string
-	defaultsKnown   bool
+	affected        []string
+	commands        []config.GateCommand
+	envHash         string
+	results         []priorGateCommand // Prefix of executed definition commands, excluding selector commands.
+}
+
+type priorGateCommand struct {
+	result gate.CommandResult
+	items  []gate.FailureItem
+	failed bool
+}
+
+type gateSkipCommand struct {
+	Argv  []string `json:"argv"`
+	Range string   `json:"range"`
+	Units int      `json:"units,omitempty"`
 }
 
 type gateSkipRecord struct {
-	GateRun  int64    `json:"gate_run"`
-	Packages []string `json:"packages"`
-	Diff     string   `json:"diff"`
+	GateRun  int64             `json:"gate_run"`
+	Diff     string            `json:"diff"`
+	Commands []gateSkipCommand `json:"commands"`
 }
 
-func (prior *priorGate) matches(root, base string, commands [][]string) bool {
-	return prior != nil && prior.defaultsKnown && goDefaultsKnown(gate.Options{}) && prior.root == root && prior.base == base && slices.EqualFunc(prior.commands, commands, slices.Equal[[]string])
+type commandReuse struct {
+	incremental bool
+	packages    []string
+	units       []string
+}
+
+type candidateLookup struct {
+	module        string
+	packageExists func(dir string) bool
+	fileExists    func(path string) bool
+}
+
+func (prior *priorGate) matches(root, base string, definition config.Gate, envHash string) bool {
+	return prior != nil && prior.envHash != "" && prior.envHash == envHash &&
+		prior.root == root && prior.base == base &&
+		slices.Equal(prior.affected, definition.Affected) &&
+		slices.EqualFunc(prior.commands, definition.Commands, config.GateCommand.Equal)
 }
 
 func candidateGateCheck(tree string, merged bool, compared []string) bool {
 	return !merged && len(compared) == 0 && filepath.Base(tree) != "integration"
 }
 
-func gateSkipPlan(prior priorGate, base, module string, files []string) (incremental bool, packages []string) {
-	if prior.base != base || module == "" {
-		return false, nil
+func planCommandReuse(cmd config.GateCommand, prior priorGate, index int, lookup candidateLookup) commandReuse {
+	if index >= len(prior.results) {
+		return commandReuse{}
 	}
-	command, complete := gateSkipInput(prior, base, files)
-	if !complete {
-		return false, nil
+	prev := prior.results[index]
+	if prev.result.Skipped != "" || !prev.failed {
+		return commandReuse{incremental: true}
 	}
-	passed := passedGatePackages(command, module)
-	for _, pkg := range prior.report.Affected {
-		if !passed[pkg] {
-			packages = append(packages, pkg)
-		}
+	if len(prev.items) > 0 && allFailureKind(prev.items, gate.FailureJUnit) {
+		return junitReuse(prev.items, lookup.fileExists)
 	}
-	sort.Strings(packages)
-	return true, packages
+	if prev.result.StdoutTruncated || prev.result.StderrTruncated {
+		return commandReuse{}
+	}
+	if !cmd.UsesAffected() {
+		return commandReuse{}
+	}
+	return goPackageReuse(prev, lookup)
 }
 
-func gateSkipInput(prior priorGate, base string, files []string) (gate.CommandResult, bool) {
-	if prior.base != base {
-		return gate.CommandResult{}, false
-	}
-	for _, file := range files {
-		if !strings.HasSuffix(file, ".go") {
-			return gate.CommandResult{}, false
+func allFailureKind(items []gate.FailureItem, kind string) bool {
+	for _, item := range items {
+		if item.Kind != kind {
+			return false
 		}
 	}
-	return lastCompleteGoTest(prior.report)
+	return true
 }
 
-// A report stops at the first failed command, so only one affected command that is the sole go test can narrow selection.
-func gateSkipDefinition(commands [][]string) bool {
-	tests, affected := 0, 0
-	testUsesAffected := false
-	for _, argv := range commands {
-		isTest := len(argv) >= 2 && argv[0] == "go" && argv[1] == "test"
-		if isTest {
-			tests++
+func junitReuse(items []gate.FailureItem, fileExists func(string) bool) commandReuse {
+	seen := make(map[string]bool)
+	for _, item := range items {
+		file := strings.TrimSpace(strings.ReplaceAll(item.File, `\`, "/"))
+		if file == "" {
+			return commandReuse{}
 		}
-		for _, arg := range argv {
-			if arg == "{affected}" {
-				affected++
-				testUsesAffected = isTest
-			}
-		}
-	}
-	return tests == 1 && affected == 1 && testUsesAffected
-}
-
-func lastCompleteGoTest(report gate.Report) (gate.CommandResult, bool) {
-	for i := len(report.Commands) - 1; i >= 0; i-- {
-		command := report.Commands[i]
-		if len(command.Argv) < 2 || command.Argv[0] != "go" || command.Argv[1] != "test" {
+		if fileExists != nil && !fileExists(file) {
 			continue
 		}
-		if command.Skipped != "" || command.StdoutTruncated || command.StderrTruncated {
-			return command, false
-		}
-		text := string(command.Stdout) + "\n" + string(command.Stderr)
-		for _, marker := range []string{"[build failed]", "[setup failed]", "panic:", "test timed out"} {
-			if strings.Contains(text, marker) {
-				return command, false
-			}
-		}
-		return command, true
+		seen[file] = true
 	}
-	return gate.CommandResult{}, false
+	if len(seen) == 0 {
+		return commandReuse{incremental: true}
+	}
+	return commandReuse{incremental: true, units: slices.Sorted(maps.Keys(seen))}
 }
 
-func passedGatePackages(command gate.CommandResult, module string) map[string]bool {
-	format := regexp.MustCompile(`^ok\s+([^\s]+)\s+[0-9.]+s(?:\s|$)`)
-	passed := make(map[string]bool)
-	for _, line := range strings.Split(string(command.Stdout)+"\n"+string(command.Stderr), "\n") {
-		parts := format.FindStringSubmatch(line)
-		if parts == nil {
+func goPackageReuse(prev priorGateCommand, lookup candidateLookup) commandReuse {
+	imports := make(map[string]bool)
+	for _, pkg := range gate.FailedGoPackages(prev.result) {
+		imports[pkg] = true
+	}
+	for _, item := range prev.items {
+		if item.Kind == gate.FailureJUnit || (item.Kind == gate.FailureGoTest && item.Package == "") {
+			return commandReuse{}
+		}
+		if item.Package != "" {
+			imports[item.Package] = true
+		}
+	}
+	if len(imports) == 0 || lookup.module == "" {
+		return commandReuse{}
+	}
+	pkgs := make(map[string]bool)
+	for pkg := range imports {
+		dir, ok := modulePackageDir(pkg, lookup.module)
+		if !ok {
+			return commandReuse{}
+		}
+		if lookup.packageExists != nil && !lookup.packageExists(dir) {
 			continue
 		}
-		pkg := parts[1]
-		if pkg == module {
-			passed["./."] = true
-			passed["."] = true
-		} else if strings.HasPrefix(pkg, module+"/") {
-			dir := strings.TrimPrefix(pkg, module+"/")
-			if gatePath(dir) {
-				passed["./"+dir] = true
-			}
-		}
+		pkgs["./"+dir] = true
 	}
-	return passed
+	if len(pkgs) == 0 {
+		return commandReuse{incremental: true}
+	}
+	return commandReuse{incremental: true, packages: slices.Sorted(maps.Keys(pkgs))}
 }
 
-// Saved defaults are independent of the environment, so the earlier gate report can be reused only when their absence is confirmed.
-func goDefaultsKnown(opts gate.Options) bool {
-	for _, entry := range gate.Environment(opts.Env) {
+func modulePackageDir(pkg, module string) (string, bool) {
+	if pkg == module {
+		return ".", true
+	}
+	if !strings.HasPrefix(pkg, module+"/") {
+		return "", false
+	}
+	dir := strings.TrimPrefix(pkg, module+"/")
+	return dir, gatePath(dir)
+}
+
+func candidateGoPackageExists(root, dir string) bool {
+	target := root
+	if dir != "." {
+		target = filepath.Join(root, filepath.FromSlash(dir))
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
+			return true
+		}
+	}
+	return false
+}
+
+func candidateFileExists(root, name string) bool {
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name)))
+	return err == nil && !info.IsDir()
+}
+
+// Language-agnostic environment fingerprint for reuse comparison; excludes per-run temp and unit-file keys.
+func gateEnvFingerprint(overrides map[string]string) string {
+	h := sha256.New()
+	write := func(value []byte) {
+		var size [binary.MaxVarintLen64]byte
+		h.Write(binary.AppendUvarint(size[:0], uint64(len(value))))
+		h.Write(value)
+	}
+	for _, entry := range gate.Environment(overrides) {
 		name, value, _ := strings.Cut(entry, "=")
-		if name == "GOFLAGS" && strings.TrimSpace(value) != "" && strings.TrimSpace(value) != "-trimpath" {
-			return false
+		switch strings.ToUpper(name) {
+		case "TMP", "TEMP", "TMPDIR", "THEORA_UNIT_FILE":
+			continue
 		}
-		if (name == "HOME" || name == "APPDATA" || name == "XDG_CONFIG_HOME") && value != os.Getenv(name) {
-			return false
-		}
+		write([]byte(name))
+		write([]byte(value))
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil || !filepath.IsAbs(dir) {
-		return false
+		return ""
 	}
-	_, err = os.Stat(filepath.Join(dir, "go", "env"))
-	return os.IsNotExist(err)
-}
-
-// Only packages actually omitted by selection belong in the audit record.
-func gateSkipped(record *gateSkipRecord, report gate.Report) *gateSkipRecord {
-	if record == nil || report.Affected == nil {
-		return nil
+	data, err := os.ReadFile(filepath.Join(dir, "go", "env"))
+	switch {
+	case os.IsNotExist(err):
+		write([]byte("goenv:absent"))
+	case err != nil:
+		return ""
+	default:
+		write([]byte("goenv:present"))
+		write(data)
 	}
-	selected := make(map[string]bool)
-	for _, pkg := range report.Affected {
-		if pkg == "./..." {
-			return nil
-		}
-		selected[pkg] = true
-	}
-	var skipped []string
-	for _, pkg := range record.Packages {
-		if !selected[pkg] {
-			skipped = append(skipped, pkg)
-		}
-	}
-	if len(skipped) == 0 {
-		return nil
-	}
-	sort.Strings(skipped)
-	record.Packages = skipped
-	return record
+	return hex.EncodeToString(h.Sum(nil))
 }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +21,7 @@ func LookPath(file string) error {
 }
 
 // Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
-// Affected selects packages from ChangedFiles when a command uses {affected}; All replaces selection with ./... .
+// Affected selects packages from Changes when a command uses {affected}; All replaces inputs with every tracked file or ./... .
 type Options struct {
 	Timeout     time.Duration
 	IdleTimeout time.Duration
@@ -34,10 +33,10 @@ type Options struct {
 	OutputLimit    int
 	Env            map[string]string
 	Affected       []string
-	ChangedFiles   []string
-	Packages       []string // Always added after affected selection; ignored by All.
+	Changes        []FileChange // Default M/D entries when CommandOptions[i].Input is nil.
 	All            bool
-	LowIntegrity   bool // Windows Low token; other platforms reject execution.
+	TempDir        string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
+	LowIntegrity   bool   // Windows Low token; other platforms reject execution.
 	Stdin          string
 	Observe        func(Progress)
 	CommandOptions []CommandOptions // Indexed by commands, excluding affected selection.
@@ -48,7 +47,9 @@ type CommandOptions struct {
 	Label         string
 	ExpectFailure bool
 	TaskEnv       bool
-	LiteralArgs   bool // Auxiliary checks use argv literally, not gate placeholders.
+	LiteralArgs   bool          // Auxiliary checks use argv literally, not gate placeholders.
+	Paths         []string      // Optional path filter patterns (prefix dir/, ** glob, ! negation).
+	Input         *CommandInput // Optional per-command input; nil falls back to Options-level input.
 }
 
 // Result is set exactly once, right after the command is appended.
@@ -189,6 +190,7 @@ type CommandResult struct {
 	Skipped                          string `json:"skipped,omitempty"`
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
+	Selector                         bool   `json:"-"` // True for {affected} selector runs, excluded from definition command indexing.
 	regression                       regressionOutcome
 	executionFailed                  bool // runCommand returned an error, independently of the process exit code.
 }
@@ -228,8 +230,7 @@ func EvaluateCommand(result *CommandResult, exited bool, cancelErr, err error) (
 	return err
 }
 
-func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Report, error) {
-	var report Report
+func Run(ctx context.Context, dir string, commands [][]string, opts Options) (report Report, runErr error) {
 	opts, err := checkedOptions(opts)
 	if err != nil {
 		return report, err
@@ -239,28 +240,33 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
-	steps := len(commands)
-	for i, argv := range commands {
-		if _, uses := commandArgs(argv, nil, opts, i); uses {
-			steps++
-			break
-		}
-	}
-	if err := selectAffected(ctx, dir, commands, opts, &report, steps); err != nil {
+	sel, err := prepareSelection(ctx, dir, commands, opts, &report)
+	if err != nil {
 		return report, err
 	}
-	for i, argv := range commands {
-		var command CommandOptions
-		if i < len(opts.CommandOptions) {
-			command = opts.CommandOptions[i]
+	writer := changedFileWriter{baseDir: opts.TempDir}
+	defer func() {
+		if cleanupErr := writer.cleanup(); cleanupErr != nil {
+			runErr = errors.Join(runErr, cleanupErr)
+			report.Passed = false
 		}
-		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, report.Affected, command.LiteralArgs)
-		expanded, uses := commandArgs(argv, report.Affected, opts, i)
-		if uses && len(report.Affected) == 0 {
-			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: "no affected packages", Label: command.Label, ExpectFailure: command.ExpectFailure})
+	}()
+	for i, argv := range commands {
+		command := commandOption(opts, i)
+		p := newCommandProgress(opts, argv, len(report.Commands)+1, sel.steps, sel.packages[i], command.LiteralArgs)
+		if reason := skipCommandReason(sel, i); reason != "" {
+			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure})
 			p.emit(&report.Commands[len(report.Commands)-1])
 			continue
 		}
+		changedPath := ""
+		if sel.usesChangedFile[i] {
+			changedPath, err = writer.write(sel.changes[i], sel.units[i])
+			if err != nil {
+				return report, err
+			}
+		}
+		expanded := expandCommandArgs(argv, sel.packages[i], changedPath, command.LiteralArgs)
 		commandDir := dir
 		if command.Dir != "" {
 			commandDir = command.Dir
@@ -279,83 +285,14 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	return report, nil
 }
 
-func selectAffected(ctx context.Context, dir string, commands [][]string, opts Options, report *Report, steps int) error {
-	uses := false
-	for i, argv := range commands {
-		_, found := commandArgs(argv, nil, opts, i)
-		uses = uses || found
+func skipCommandReason(sel runSelection, i int) string {
+	if sel.pathSkipped[i] {
+		return "no matching changes"
 	}
-	if !uses {
-		return nil
+	if sel.usesAffected[i] && len(sel.packages[i]) == 0 {
+		return "no affected packages"
 	}
-	if len(opts.Affected) == 0 {
-		return fmt.Errorf("gate.json: {affected} without affected")
-	}
-	report.Affected = []string{}
-	if opts.All {
-		report.Affected = []string{"./..."}
-		return nil
-	}
-	input := opts
-	input.Stdin = strings.Join(opts.ChangedFiles, "\n")
-	if len(opts.ChangedFiles) > 0 {
-		input.Stdin += "\n"
-	}
-	p := newCommandProgress(opts, opts.Affected, 1, steps, nil, false)
-	result, err := RunCommand(ctx, dir, opts.Affected, input)
-	report.Commands = append(report.Commands, result)
-	p.emit(&report.Commands[len(report.Commands)-1])
-	if err != nil {
-		return err
-	}
-	if result.StdoutTruncated {
-		return fmt.Errorf("affected command output truncated")
-	}
-	for _, line := range strings.Split(string(result.Stdout), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if line != "" {
-			report.Affected = append(report.Affected, line)
-		}
-	}
-	report.Affected = addPackages(report.Affected, opts.Packages)
-	return nil
-}
-
-func addPackages(selected, additional []string) []string {
-	if len(additional) == 0 {
-		return selected
-	}
-	seen := make(map[string]bool)
-	for _, pkg := range append(selected, additional...) {
-		seen[pkg] = true
-	}
-	selected = selected[:0]
-	for pkg := range seen {
-		selected = append(selected, pkg)
-	}
-	sort.Strings(selected)
-	return selected
-}
-
-func commandArgs(argv, packages []string, opts Options, i int) ([]string, bool) {
-	if i < len(opts.CommandOptions) && opts.CommandOptions[i].LiteralArgs {
-		return argv, false
-	}
-	return expandAffected(argv, packages)
-}
-
-func expandAffected(argv, packages []string) ([]string, bool) {
-	var expanded []string
-	uses := false
-	for _, arg := range argv {
-		if arg == "{affected}" {
-			expanded = append(expanded, packages...)
-			uses = true
-		} else {
-			expanded = append(expanded, arg)
-		}
-	}
-	return expanded, uses
+	return ""
 }
 
 // Cancellation and timeout errors support errors.Is with the context error.

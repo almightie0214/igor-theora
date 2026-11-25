@@ -19,6 +19,7 @@ func TestGateFeedback(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"ReadOutputGateResult", caseReadOutputGateResult},
 		{"GateSkipPlan", caseGateSkipPlan},
+		{"GateSelectRounds", caseGateSelectRounds},
 		{"RepositoryGateRounds", caseRepositoryGateRounds},
 		{"RepositoryGateBoundaries", caseRepositoryGateBoundaries},
 		{"AffectedAndProgress", caseAffectedAndProgress},

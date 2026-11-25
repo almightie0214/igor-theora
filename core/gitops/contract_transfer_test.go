@@ -318,6 +318,53 @@ func checkBaseTreeFiles(t *testing.T) {
 	}
 }
 
+func checkChangedFileStatus(t *testing.T) {
+	t.Parallel()
+	r, dir, _ := repository(t)
+	ctx := context.Background()
+	put(t, dir, "old name.txt", "same body for rename detection\n")
+	put(t, dir, "removed.txt", "delete me\n")
+	put(t, dir, "edited.txt", "before\n")
+	gitTest(t, dir, "add", "-A")
+	gitTest(t, dir, "commit", "-qm", "seed status")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+
+	path := taskTree(t, r, dir, base)
+	if err := os.Remove(filepath.Join(path, "old name.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(path, "removed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	put(t, path, "new name.txt", "same body for rename detection\n")
+	put(t, path, "edited.txt", "after\n")
+	put(t, path, "added.txt", "added\n")
+	head := capture(t, r, path, 1)
+
+	got, err := r.ChangedFileStatus(ctx, base, head)
+	want := []FileChange{
+		{Status: "M", Path: "added.txt"},
+		{Status: "M", Path: "edited.txt"},
+		{Status: "M", Path: "new name.txt"},
+		{Status: "D", Path: "old name.txt"},
+		{Status: "D", Path: "removed.txt"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChangedFileStatus = %#v, %v; want %#v", got, err, want)
+	}
+	if empty, err := r.ChangedFileStatus(ctx, head, head); err != nil || len(empty) != 0 {
+		t.Fatalf("empty ChangedFileStatus = %#v, %v", empty, err)
+	}
+	if _, err := r.ChangedFileStatus(ctx, "HEAD", head); err == nil {
+		t.Fatal("accepted non-commit revision")
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := r.ChangedFileStatus(canceled, base, head); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled ChangedFileStatus = %v", err)
+	}
+}
+
 func checkTaskStateRejected(t *testing.T, r *Repo, path string) {
 	ctx := context.Background()
 	const branch = "theora/g/t/a1"

@@ -38,14 +38,30 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
 		return 1, err
 	}
-	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected, All: len(all) > 0 && all[0]}
-	if definition.UsesAffected() && !opts.All {
-		opts.ChangedFiles, err = gateChangedFiles(ctx, project)
+	isAll := len(all) > 0 && all[0]
+	opts := gate.Options{
+		Timeout:        time.Duration(definition.Timeout),
+		Affected:       definition.Affected,
+		All:            isAll,
+		CommandOptions: make([]gate.CommandOptions, len(definition.Commands)),
+	}
+	for i, cmd := range definition.Commands {
+		opts.CommandOptions[i] = gate.CommandOptions{Paths: cmd.Paths}
+	}
+	if isAll {
+		if definition.UsesChangedFile() {
+			opts.Changes, err = gateTrackedFiles(ctx, project)
+			if err != nil {
+				return gateCommandOutput(ctx, project, out, gate.Report{}, err)
+			}
+		}
+	} else if definition.UsesChanges() {
+		opts.Changes, err = gateChangedFiles(ctx, project)
 		if err != nil {
 			return gateCommandOutput(ctx, project, out, gate.Report{}, err)
 		}
 	}
-	report, runErr := runNativeGate(ctx, project, definition.Commands, opts, gate.Run)
+	report, runErr := runNativeGate(ctx, project, definition.CommandArgvs(), opts, gate.Run)
 	return gateCommandOutput(ctx, project, out, report, runErr)
 }
 
@@ -120,7 +136,7 @@ func gateTargetLabel(run store.Run) string {
 	return fmt.Sprintf(lang.Text(lang.Current(), " · 테스트 대상 %d개 패키지"), count)
 }
 
-func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
+func gateChangedFiles(ctx context.Context, project string) ([]gate.FileChange, error) {
 	branch := "main"
 	configPath := filepath.Join(project, ".theora", "config", "theora.json")
 	if _, err := os.Stat(configPath); err == nil {
@@ -162,7 +178,66 @@ func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
 		paths = append(paths, file)
 	}
 	sort.Strings(paths)
-	return paths, nil
+	changes := make([]gate.FileChange, 0, len(paths))
+	for _, file := range paths {
+		exists, err := gateWorktreeFileExists(project, file)
+		if err != nil {
+			return nil, err
+		}
+		status := "M"
+		if !exists {
+			status = "D"
+		}
+		changes = append(changes, gate.FileChange{Status: status, Path: file})
+	}
+	return changes, nil
+}
+
+func gateTrackedFiles(ctx context.Context, project string) ([]gate.FileChange, error) {
+	output, err := gateGitOutput(ctx, project, "ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, file := range strings.Split(output, "\x00") {
+		if file != "" {
+			files[file] = true
+		}
+	}
+	paths := make([]string, 0, len(files))
+	for file := range files {
+		paths = append(paths, file)
+	}
+	sort.Strings(paths)
+	changes := make([]gate.FileChange, 0, len(paths))
+	for _, file := range paths {
+		changes = append(changes, gate.FileChange{Status: "M", Path: file})
+	}
+	return changes, nil
+}
+
+func gateWorktreeFileExists(dir, name string) (bool, error) {
+	if strings.HasSuffix(name, "/") {
+		return false, nil
+	}
+	for {
+		part, rest, hasChild := strings.Cut(name, "/")
+		dir = filepath.Join(dir, part)
+		info, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !hasChild {
+			return !info.IsDir(), nil
+		}
+		if !info.IsDir() {
+			return false, nil
+		}
+		name = rest
+	}
 }
 
 func gateGitOutput(ctx context.Context, project string, args ...string) (string, error) {
@@ -187,7 +262,11 @@ func draftGate(project string, out io.Writer) error {
 	if err != nil || len(commands) == 0 {
 		return err
 	}
-	data, err := json.MarshalIndent(config.Gate{Commands: commands, Timeout: config.Duration(30 * time.Minute)}, "", "  ")
+	gateCommands := make([]config.GateCommand, len(commands))
+	for i, argv := range commands {
+		gateCommands[i] = config.GateCommand{Argv: argv}
+	}
+	data, err := json.MarshalIndent(config.Gate{Commands: gateCommands, Timeout: config.Duration(30 * time.Minute)}, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -667,54 +667,7 @@ func checkRemovedProjectKey(t *testing.T) {
 }
 
 func checkParseGate(t *testing.T) {
-	for _, tc := range []struct {
-		name, data string
-		want       Gate
-	}{
-		{"explicit timeout", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]],"timeout":"7m"}`, Gate{Commands: [][]string{{"go", "build", "./..."}, {"go", "test", "./...", "-count=1"}}, Timeout: Duration(7 * time.Minute)}},
-		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: [][]string{{"go", "test", "{affected}"}}, Timeout: Duration(30 * time.Minute)}},
-		{"default timeout", `{"commands":[["go","test","./..."]]}`, Gate{Commands: [][]string{{"go", "test", "./..."}}, Timeout: Duration(30 * time.Minute)}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := ParseGate([]byte(tc.data))
-			if err != nil || !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("ParseGate = %#v, %v; want %#v", got, err, tc.want)
-			}
-		})
-	}
-	for _, tc := range []struct{ name, data string }{
-		{"missing commands", `{}`},
-		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`},
-		{"empty selector", `{"affected":[],"commands":[["go"]]}`},
-		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`},
-		{"null selector", `{"affected":null,"commands":[["go"]]}`},
-		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`},
-		{"empty commands", `{"commands":[]}`},
-		{"empty argv", `{"commands":[[]]}`},
-		{"empty second argv", `{"commands":[["go"],[]]}`},
-		{"empty executable", `{"commands":[[""]]}`},
-		{"blank executable", `{"commands":[[" "]]}`},
-		{"unknown key", `{"commands":[["go"]],"unknown":1}`},
-		{"NUL argument", `{"commands":[["go","\u0000"]]}`},
-		{"null commands", `{"commands":null}`},
-		{"null argv", `{"commands":[null]}`},
-		{"null argument", `{"commands":[["go",null]]}`},
-		{"null timeout", `{"commands":[["go"]],"timeout":null}`},
-		{"invalid timeout", `{"commands":[["go"]],"timeout":"never"}`},
-		{"numeric timeout", `{"commands":[["go"]],"timeout":30}`},
-		{"zero timeout", `{"commands":[["go"]],"timeout":"0s"}`},
-		{"negative timeout", `{"commands":[["go"]],"timeout":"-1s"}`},
-		{"null object", `null`},
-		{"array", `[]`},
-		{"malformed JSON", `{"commands":`},
-		{"trailing JSON", `{"commands":[["go"]]} {}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got, err := ParseGate([]byte(tc.data)); err == nil {
-				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
-			}
-		})
-	}
+	checkParseGateDefinition(t)
 }
 
 func checkSaveLimitsKeepsOtherKeys(t *testing.T) {

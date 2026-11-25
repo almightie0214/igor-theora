@@ -67,5 +67,6 @@ type Git interface {
 	BaseTreeFiles(context.Context, string) ([]string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
 	ChangedFiles(context.Context, string, string) ([]string, error)
+	ChangedFileStatus(context.Context, string, string) ([]gitops.FileChange, error)
 	DiffStat(context.Context, string, string) ([]byte, error)
 }

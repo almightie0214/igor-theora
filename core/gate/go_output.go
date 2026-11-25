@@ -14,6 +14,7 @@ import (
 const (
 	FailureBasePassed = "base_passed"
 	FailureGoTest     = "go_test"
+	FailureJUnit      = "junit"
 	FailureCommand    = "command"
 )
 
@@ -24,6 +25,7 @@ type FailureItem struct {
 	Key      string   `json:"key"`
 	Argv     []string `json:"argv"`
 	Package  string   `json:"package,omitempty"`
+	File     string   `json:"file,omitempty"`
 	Test     string   `json:"test,omitempty"`
 	TestKey  string   `json:"test_key,omitempty"` // Raw package/test identity, independent of argv.
 	ExitCode int      `json:"exit_code,omitempty"`
@@ -117,6 +119,27 @@ func failedPackage(line string) string {
 		pkg = pkg[:end]
 	}
 	return pkg
+}
+
+// FailedGoPackages returns sorted unique Go import paths reported on FAIL\t lines,
+// including packages that failed without --- FAIL: test lines. Truncated or skipped
+// results return nil.
+func FailedGoPackages(command CommandResult) []string {
+	if command.Skipped != "" || command.StdoutTruncated || command.StderrTruncated {
+		return nil
+	}
+	seen := make(map[string]bool)
+	for _, stream := range [][]byte{command.Stdout, command.Stderr} {
+		for line := range strings.SplitSeq(string(stream), "\n") {
+			if pkg := failedPackage(line); pkg != "" {
+				seen[pkg] = true
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {

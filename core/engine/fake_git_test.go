@@ -676,6 +676,30 @@ func (g *fakeGitBound) ChangedFiles(ctx context.Context, base, head string) ([]s
 	}
 	return g.state.changedTrees(base, head)
 }
+func (g *fakeGitBound) ChangedFileStatus(ctx context.Context, base, head string) ([]gitops.FileChange, error) {
+	err := g.begin(ctx, "ChangedFileStatus", base, head)
+	defer g.state.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	names, err := g.state.changedTrees(base, head)
+	if err != nil {
+		return nil, err
+	}
+	after := g.state.commits[head].files
+	if _, ok := g.state.commits[head]; !ok {
+		after = g.state.trees[head]
+	}
+	out := make([]gitops.FileChange, 0, len(names))
+	for _, name := range names {
+		status := "M"
+		if _, exists := after[name]; !exists {
+			status = "D"
+		}
+		out = append(out, gitops.FileChange{Status: status, Path: name})
+	}
+	return out, nil
+}
 func (g *fakeGitBound) DiffStat(ctx context.Context, base, head string) ([]byte, error) {
 	err := g.begin(ctx, "DiffStat", base, head)
 	defer g.state.mu.Unlock()
