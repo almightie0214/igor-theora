@@ -46,7 +46,7 @@ it('defers finished heads until expansion, reuses the rev, refreshes only change
   expect(server.reads('/api/goal-tasks/').at(-1)).toBe('/api/goal-tasks/closed?project=A');
   await user.click(within(block).getByRole('link', { name: 'T-1 · Lazy child' }));
   await screen.findByText('Detail closed/child from=done');
-}, 15_000);
+});
 
 it.each([
   ['ended', 'success'], ['closed', 'success'], ['ended', 'failure'], ['closed', 'failure'],
@@ -94,7 +94,7 @@ it.each([
   } else {
     expect(server.reads('/api/goal-tasks/')).toHaveLength(1);
   }
-}, 15_000);
+});
 
 it('replaces retained heads with a successful empty response instead of reviving removed Goals', async () => {
   const user = userEvent.setup(); const { server, store } = mount('/done?project=A');
@@ -136,7 +136,7 @@ it('shows source head and child errors, ignores unrelated tables, and retries on
     store.rows({ source: 'A', finished: { rev: 'after-done', goals: 2 } });
   });
   expect(server.reads('/api/goal-tasks/')).toHaveLength(3);
-}, 15_000);
+});
 
 it('does not abort an in-flight history Goal task read on signal bursts and runs one follow-up', async () => {
   const user = userEvent.setup(); const server = new Server();
@@ -164,4 +164,4 @@ it('does not abort an in-flight history Goal task read on signal bursts and runs
   })));
   expect(await screen.findByRole('link', { name: 'T-1 · Follow-up closed child' })).toBeTruthy();
   expect(server.reads('/api/goal-tasks/')).toHaveLength(2);
-}, 15_000);
+});

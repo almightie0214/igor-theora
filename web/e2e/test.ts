@@ -35,15 +35,14 @@ function listen(server: Server, pipe: string) {
     server.listen(pipe, () => { server.removeListener('error', reject); resolve(); });
   });
 }
-export async function withSettingsLock<T>(key: string, action: () => Promise<T>, timeout = 25000): Promise<T> {
-  const pipe = settingsPipe(key), deadline = performance.now() + timeout;
+export async function withSettingsLock<T>(key: string, action: () => Promise<T>): Promise<T> {
+  const pipe = settingsPipe(key);
   for (;;) {
     const server = createServer(socket => socket.end());
     try { await listen(server, pipe); }
     catch (failure) {
       if ((failure as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw failure;
-      if (performance.now() >= deadline) throw new Error('Timed out waiting for the fixture settings writer');
-      // A contended kernel mutex has no release notification; retry at 50ms, bounded by 25s.
+      // A contended kernel mutex has no release notification; retry at 50ms without a time cap (DESIGN §16).
       await delay(50); continue;
     }
     try { return await action(); }

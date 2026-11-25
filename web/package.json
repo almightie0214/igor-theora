@@ -10,7 +10,7 @@
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run --configLoader native",
     "test:e2e": "playwright test",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e"
+    "check": "node --test scripts/limits.test.mjs && npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "elkjs": "0.12.0",
