@@ -76,6 +76,12 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	reviewed := false
+	if mode == "requestless_fix" {
+		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			requireText(t, requestText(req), "# Round 2", "# Findings")
+			return rejectedFindingSubmit(), nil
+		})
+	}
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewed = true
 		checkUpdatedCheckReview(t, f, req, check)
@@ -87,7 +93,7 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 	} else if err != nil || !reviewed {
 		t.Fatalf("updated check review: %v, reviewed=%v", err, reviewed)
 	}
-	// A restart repeats the round from capture, so the updated checks run once more in the review stage.
+	// A restart reruns candidate checks before review on the resumed round's candidate.
 	runs := runsAt(f.runs("t1"), "review")
 	if len(runs) != 2 || runs[0].CandidateCommit != runs[1].CandidateCommit {
 		t.Fatal("updated candidate checks did not run on the same candidate", runs)
