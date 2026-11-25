@@ -48,7 +48,6 @@ type Project struct {
 type Gate struct {
 	Affected []string      `json:"affected,omitempty"`
 	Commands []GateCommand `json:"commands"`
-	Timeout  Duration      `json:"timeout"`
 }
 
 type GateCommand struct {

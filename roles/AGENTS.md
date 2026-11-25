@@ -20,6 +20,7 @@ Each skill below is guidance for one situation. When your current step matches a
 - 사용자 소유 결정(결과·화면·비용·환경·권한)은 질문한다. 파일 루트·lane 소유권·gate·독립 검토는 유지한다.
   환경은 사용자 PC·계정에 새로 설치하거나 설정을 바꾸는 일이다. 이미 있는 도구로 검사·gate 명령을 고르는 일은 기술 판단이며 질문하지 않는다.
 - 관리형 Agent Run에는 step·토큰·누적시간 상한을 두지 않는다. 부모 취소·무진전·provider 한계가 수명을 정한다.
+  프로젝트 gate·checks·landing check 명령에는 시간 상한이 없다.
 
 ## 호환 코드 없음
 

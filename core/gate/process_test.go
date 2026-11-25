@@ -455,18 +455,6 @@ func TestGateProcess(t *testing.T) {
 			}
 		}
 	})
-	t.Run("whole list deadline", func(t *testing.T) {
-		dir := t.TempDir()
-		commands := [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}
-		opts := Options{Timeout: 2500 * time.Millisecond}
-		report, err := Run(context.Background(), dir, commands, opts)
-		if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 || report.Commands[0].ExitCode != 0 || report.Commands[1].ExitCode == 0 {
-			t.Fatalf("report=%+v err=%v", report, err)
-		}
-		if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatal("ran after deadline", err)
-		}
-	})
 }
 
 func stopBackground(b *Background, cancel context.CancelFunc, overlap bool) error {

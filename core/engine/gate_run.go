@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -54,7 +53,6 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 
 func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, compared []string, candidateGate bool, envHash string) (gate.Options, *gateSkipRecord, error) {
 	opts := gate.Options{
-		Timeout:        time.Duration(definition.Timeout),
 		Affected:       definition.Affected,
 		CommandOptions: commandPathOptions(definition.Commands),
 	}

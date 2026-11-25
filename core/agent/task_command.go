@@ -201,13 +201,9 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 	if err != nil {
 		return toolFailure("run", err)
 	}
+	// A landing-check command runs until it finishes; only the checker's own stop ends it.
 	opts := gate.Options{OutputLimit: 1 << 20}
-	if spec.Role == "checker" {
-		opts.Timeout = spec.Limits.RunTimeout
-		if opts.Timeout == 0 {
-			opts.Timeout = 15 * time.Minute
-		}
-	} else {
+	if spec.Role != "checker" {
 		if err := TaskCommandPolicy(argv); err != nil {
 			return "tool_error: " + err.Error(), false
 		}

@@ -613,36 +613,6 @@ func checkLookImages(t *testing.T) {
 	}
 }
 
-func caseCheckServeTimeout(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseCheckServeTimeout) }
-
-func bubbleCaseCheckServeTimeout(t *testing.T) {
-	f := newCheckFixture(t, `{"run_allow":[]}`)
-	entered := make(chan struct{})
-	srv := f.network.server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
-	f.base = f.commit(map[string]string{"theora.check.json": `{"run_allow":[],"timeout":"1s","serve":{"argv":["fixture"],"url":"` + srv.URL + `"}}`})
-	f.moveMain(f.base)
-	p := &checkServer{done: make(chan struct{})}
-	f.e.deps.startCheckProcess = func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error) {
-		return p, nil
-	}
-	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	f.clock.advance(time.Second)
-	run := finishCheck(t, f)
-	var result checkResult
-	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
-		t.Fatal(err)
-	}
-	if run.Status != "succeeded" || len(result.Items) != 1 || result.Items[0].Result != "fail" || f.provider.count("check/checker") != 0 {
-		t.Fatalf("serve timeout: %+v %+v", run, result)
-	}
-	select {
-	case <-p.done:
-	default:
-		t.Fatal("timed out serve was not stopped")
-	}
-}
-
 func caseCheckReset(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseCheckReset) }
 
 func bubbleCaseCheckReset(t *testing.T) {

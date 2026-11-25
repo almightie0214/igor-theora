@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -24,7 +23,6 @@ type checkDefinition struct {
 		Argv []string `json:"argv"`
 		URL  string   `json:"url"`
 	} `json:"serve,omitempty"`
-	Timeout string `json:"timeout,omitempty"`
 }
 
 type checkResult struct {
@@ -33,7 +31,7 @@ type checkResult struct {
 }
 
 func readCheckDefinition(tree string) (checkDefinition, error) {
-	def := checkDefinition{Timeout: "30m"}
+	def := checkDefinition{}
 	data, err := os.ReadFile(filepath.Join(tree, "theora.check.json"))
 	if err != nil {
 		return def, err
@@ -73,9 +71,6 @@ func (def checkDefinition) validate() error {
 		if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
 			return errors.New("serve.url must be an absolute HTTP URL without credentials")
 		}
-	}
-	if duration, err := time.ParseDuration(def.Timeout); err != nil || duration <= 0 {
-		return errors.New("check timeout must be a positive duration")
 	}
 	return checkArgv(commands)
 }

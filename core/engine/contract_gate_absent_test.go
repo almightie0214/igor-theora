@@ -118,7 +118,7 @@ func (g gateReadGit) FileAt(ctx context.Context, commit, name string) ([]byte, e
 
 func caseGateAbsenceReadErrors(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"capture", "checks", "gate", "merged-gate"} {
+	for _, stage := range []string{"capture", "gate", "merged-gate"} {
 		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
 
 			f := newFixture(t, oneTask(), nil)
@@ -129,8 +129,6 @@ func caseGateAbsenceReadErrors(t *testing.T) {
 			switch stage {
 			case "capture":
 				err = f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) })
-			case "checks":
-				err = f.e.stage(f.ctx, a, "review", func() error { return f.e.reviewRound(f.ctx, a) })
 			case "gate":
 				err = f.e.roundGate(f.ctx, a)
 			case "merged-gate":

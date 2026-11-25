@@ -7,7 +7,6 @@ import (
 	"io"
 	"path"
 	"strings"
-	"time"
 )
 
 func (c *GateCommand) UnmarshalJSON(data []byte) error {
@@ -58,7 +57,7 @@ func ParseGate(data []byte) (Gate, error) {
 	if err := rejectNull(data); err != nil {
 		return Gate{}, fmt.Errorf("decode gate: %w", err)
 	}
-	gate := Gate{Timeout: Duration(30 * time.Minute)}
+	gate := Gate{}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&gate); err != nil {
@@ -86,9 +85,6 @@ func ParseGate(data []byte) (Gate, error) {
 		if cmd.UsesAffected() && len(gate.Affected) == 0 {
 			return Gate{}, fmt.Errorf("gate.json: {affected} without affected")
 		}
-	}
-	if gate.Timeout <= 0 {
-		return Gate{}, fmt.Errorf("gate.timeout must be positive")
 	}
 	return gate, nil
 }

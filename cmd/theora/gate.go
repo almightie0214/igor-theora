@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -40,7 +39,6 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 	}
 	isAll := len(all) > 0 && all[0]
 	opts := gate.Options{
-		Timeout:        time.Duration(definition.Timeout),
 		Affected:       definition.Affected,
 		All:            isAll,
 		CommandOptions: make([]gate.CommandOptions, len(definition.Commands)),
@@ -266,7 +264,7 @@ func draftGate(project string, out io.Writer) error {
 	for i, argv := range commands {
 		gateCommands[i] = config.GateCommand{Argv: argv}
 	}
-	data, err := json.MarshalIndent(config.Gate{Commands: gateCommands, Timeout: config.Duration(30 * time.Minute)}, "", "  ")
+	data, err := json.MarshalIndent(config.Gate{Commands: gateCommands}, "", "  ")
 	if err != nil {
 		return err
 	}

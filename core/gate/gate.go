@@ -20,7 +20,8 @@ func LookPath(file string) error {
 	return err
 }
 
-// Zero values select a 30 minute timeout and 1 MiB per output stream. Env overrides only allowed variables.
+// Zero values select 1 MiB per output stream. Timeout bounds one command only for a caller that chooses a limit;
+// a gate run has no time limit and ends by cancellation. Env overrides only allowed variables.
 // Affected selects packages from Changes when a command uses {affected}; All replaces inputs with every tracked file or ./... .
 type Options struct {
 	Timeout     time.Duration
@@ -235,11 +236,6 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	if err != nil {
 		return report, err
 	}
-	if opts.Timeout == 0 {
-		opts.Timeout = 30 * time.Minute
-	}
-	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
-	defer cancel()
 	sel, err := prepareSelection(ctx, dir, commands, opts, &report)
 	if err != nil {
 		return report, err
@@ -497,9 +493,6 @@ func checkedOptions(opts Options) (Options, error) {
 	}
 	if opts.OutputLimit < 0 {
 		return opts, fmt.Errorf("command output limit must not be negative")
-	}
-	if opts.Timeout == 0 && opts.IdleTimeout == 0 {
-		opts.Timeout = 30 * time.Minute
 	}
 	if opts.OutputLimit == 0 || opts.OutputLimit > maxOutput {
 		opts.OutputLimit = maxOutput

@@ -70,9 +70,8 @@ func checkParseGateDefinition(t *testing.T) {
 		name, data string
 		want       Gate
 	}{
-		{"explicit timeout", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]],"timeout":"7m"}`, Gate{Commands: []GateCommand{{Argv: []string{"go", "build", "./..."}}, {Argv: []string{"go", "test", "./...", "-count=1"}}}, Timeout: Duration(7 * time.Minute)}},
-		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: []GateCommand{{Argv: []string{"go", "test", "{affected}"}}}, Timeout: Duration(30 * time.Minute)}},
-		{"default timeout", `{"commands":[["go","test","./..."]]}`, Gate{Commands: []GateCommand{{Argv: []string{"go", "test", "./..."}}}, Timeout: Duration(30 * time.Minute)}},
+		{"commands", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]]}`, Gate{Commands: []GateCommand{{Argv: []string{"go", "build", "./..."}}, {Argv: []string{"go", "test", "./...", "-count=1"}}}}},
+		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: []GateCommand{{Argv: []string{"go", "test", "{affected}"}}}}},
 		{"object commands and paths", `{"affected":["go","run","./cmd/affected"],"commands":[["go","build","./..."],{"argv":["go","test","{affected}"]},{"argv":["npm","--prefix","web","run","gate","--","lint","{changed-file}"],"paths":["web/**","!web/**/*.md","docs/"]}]}`, Gate{
 			Affected: []string{"go", "run", "./cmd/affected"},
 			Commands: []GateCommand{
@@ -80,7 +79,6 @@ func checkParseGateDefinition(t *testing.T) {
 				{Argv: []string{"go", "test", "{affected}"}},
 				{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"}, Paths: []string{"web/**", "!web/**/*.md", "docs/"}},
 			},
-			Timeout: Duration(30 * time.Minute),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,11 +127,7 @@ func checkParseGateDefinition(t *testing.T) {
 		{"null commands", `{"commands":null}`},
 		{"null argv", `{"commands":[null]}`},
 		{"null argument", `{"commands":[["go",null]]}`},
-		{"null timeout", `{"commands":[["go"]],"timeout":null}`},
-		{"invalid timeout", `{"commands":[["go"]],"timeout":"never"}`},
-		{"numeric timeout", `{"commands":[["go"]],"timeout":30}`},
-		{"zero timeout", `{"commands":[["go"]],"timeout":"0s"}`},
-		{"negative timeout", `{"commands":[["go"]],"timeout":"-1s"}`},
+		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`},
 		{"null object", `null`},
 		{"array", `[]`},
 		{"malformed JSON", `{"commands":`},

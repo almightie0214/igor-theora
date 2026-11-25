@@ -184,9 +184,6 @@ func TestGateTaskChecks(t *testing.T) {
 	}
 	t.Run("packages", checkTaskCheckPackages)
 	t.Run("metric_byte_identity", parallelFixtureBubble(checkGateMetricByteIdentity))
-	for _, mode := range []string{"valid", "absent", "invalid"} {
-		t.Run("timeout_"+mode, parallelFixtureBubble(func(t *testing.T) { checkCandidateTimeout(t, mode) }))
-	}
 	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
 		t.Run("restart_"+mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecksRestart(t, mode) }))
 	}
@@ -235,58 +232,6 @@ func checkGateMetricByteIdentity(t *testing.T) {
 	}
 	if len(got) != 2 || !got[fmt.Sprint([]int64{ids[0], ids[2]})] || !got[fmt.Sprint([]int64{ids[1], ids[3]})] {
 		t.Fatalf("test identity must ignore argv and retain raw names: got %v from runs %v", got, ids)
-	}
-}
-
-type candidateTimeoutGate struct{ timeouts []time.Duration }
-
-func (g *candidateTimeoutGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
-	g.timeouts = append(g.timeouts, opts.Timeout)
-	return (scriptGate{}).Run(ctx, dir, commands, opts)
-}
-
-func checkCandidateTimeout(t *testing.T, mode string) {
-	tasks := oneTask()
-	tasks[0].Checks = [][]string{gateArgs("pass")}
-	f := newFixture(t, tasks, nil)
-	definition := `{"timeout":"60m","commands":[["fixture","pass"]]}`
-	if mode == "invalid" {
-		definition = `{"timeout":"60m","commands":[]}`
-	}
-	f.base = f.commit(map[string]string{"theora.gate.json": definition})
-	f.moveMain(f.base)
-	if mode == "absent" {
-		removeFixtureGate(t, f)
-	}
-	g := &candidateTimeoutGate{}
-	f.e.deps.Gate = g
-
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
-	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
-	cause := f.e.roundStages(f.ctx, a)
-	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
-	want := []time.Duration{0}
-	if mode == "valid" {
-		want = []time.Duration{time.Hour, time.Hour}
-	}
-	if !reflect.DeepEqual(g.timeouts, want) {
-		t.Fatalf("candidate checks and project gate timeouts=%v want=%v", g.timeouts, want)
-	}
-	reviews := runsAt(f.runs("t1"), "review")
-	if len(reviews) != 1 || reviews[0].Status != "succeeded" || f.provider.count("t1/reviewer") != 1 {
-		t.Fatalf("definition prevented candidate checks or review: %+v", reviews)
-	}
-	requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
-	if mode == "invalid" {
-		gates := runsAt(f.runs("t1"), "gate")
-		if failure(cause) != graph.GateFailed || len(gates) != 1 || gates[0].Failure != graph.GateFailed {
-			t.Fatalf("invalid definition did not fail after review: %+v %v", gates, cause)
-		}
-		requireText(t, gates[0].Result, "gate.commands must contain at least one command")
-	} else if cause != nil {
-		t.Fatal(cause)
 	}
 }
 

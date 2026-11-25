@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -38,11 +37,11 @@ func caseRepositoryGateDefinition(t *testing.T) {
 		{"go", "build", "./..."},
 		{"go", "vet", "./..."},
 		{"go", "run", "./cmd/structurecheck", "-root", "."},
-		{"go", "test", "{affected}", "-timeout=45m"},
+		{"go", "test", "{affected}", "-timeout=0"},
 		{"go", "run", "./cmd/theora", "uicheck"},
 	}
-	if !reflect.DeepEqual(definition.CommandArgvs(), want) || definition.Timeout != config.Duration(time.Hour) {
-		t.Fatalf("gate definition: %+v; want commands %v, timeout 60m", definition, want)
+	if !reflect.DeepEqual(definition.CommandArgvs(), want) {
+		t.Fatalf("gate definition: %+v; want commands %v", definition, want)
 	}
 	if !definition.UsesAffected() || !definition.UsesChanges() {
 		t.Fatal("repository gate must declare affected selection", definition.Commands)
@@ -205,7 +204,7 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		GateRun: rows[0].ID,
 		Diff:    rows[0].CandidateCommit + ".." + rows[1].CandidateCommit,
 		Commands: []gateSkipCommand{
-			{Argv: []string{"go", "test", "{affected}", "-timeout=45m"}, Range: "prior..candidate", Units: 1},
+			{Argv: []string{"go", "test", "{affected}", "-timeout=0"}, Range: "prior..candidate", Units: 1},
 		},
 	}
 	if !reflect.DeepEqual(result.Skipped, wantSkip) {
@@ -217,7 +216,7 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantArgv := append([]string{"go", "test"}, want[1]...)
-	wantArgv = append(wantArgv, "-timeout=45m")
+	wantArgv = append(wantArgv, "-timeout=0")
 	if !reflect.DeepEqual(result.Commands[6].Argv, wantArgv) {
 		t.Fatal("executed Go command", result.Commands[6].Argv)
 	}
@@ -286,7 +285,7 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 			}
 			if mode == "new_check" {
 				// A changed Task check changes only the candidate checks, never the gate's package reuse.
-				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-timeout=45m"}}
+				a.task.Checks = [][]string{{"go", "test", "./quiet", "-run=TestRequired", "-timeout=0"}}
 			}
 			a.candidate, a.round = f.commit(files), 2
 			if mode == "new_attempt" || mode == "restart" {

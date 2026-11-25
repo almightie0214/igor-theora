@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -82,8 +80,7 @@ func commandRecords(commands []gate.CommandResult) []commandRecord {
 
 // The review stage runs the candidate-only checks before it asks the model: the regression pairs of declared 2a
 // entries first, then the Task checks. They run in the Task worktree with the gate's executor, environment
-// allowlist, idle and output limits. The base definition supplies the timeout; a missing or invalid definition
-// leaves the executor default in place, and the project gate owns definition validation.
+// allowlist, idle and output limits. The checks read no gate definition, so they have no time limit of their own.
 func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (checks *candidateChecks, err error) {
 	checks = &candidateChecks{}
 	var report gate.Report
@@ -109,7 +106,7 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 	if err != nil {
 		return checks, err
 	}
-	opts, cleanup, err := e.checkOptions(ctx, a)
+	opts, cleanup, err := e.checkOptions(a)
 	if err != nil {
 		return checks, err
 	}
@@ -135,17 +132,8 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 	return checks, errors.Join(err, events.err)
 }
 
-// Candidate checks keep the base definition's timeout. Missing or invalid definitions leave the executor default;
-// their validation belongs to the project gate, while a Git read failure still propagates.
-func (e *Engine) checkOptions(ctx context.Context, a *attemptState) (gate.Options, func(), error) {
+func (e *Engine) checkOptions(a *attemptState) (gate.Options, func(), error) {
 	opts := gate.Options{}
-	definition, err := e.loadGate(ctx, a.base)
-	var invalid *gateDefinitionError
-	if err == nil {
-		opts.Timeout = time.Duration(definition.Timeout)
-	} else if !errors.Is(err, gitops.ErrFileNotFound) && !errors.As(err, &invalid) {
-		return opts, nil, err
-	}
 	dir := e.runTemp(a.runID, "checks")
 	if dir == "" {
 		return opts, func() {}, nil

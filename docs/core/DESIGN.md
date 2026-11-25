@@ -108,12 +108,13 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 ## 6. Gate
 
-- 프로젝트 루트의 `theora.gate.json`(`commands`는 argv 배열 또는 `{"argv":[…],"paths":[…]}` 객체, 선택 `affected`·`timeout`)이 merge 조건이다. 모르는 키는 오류, 셸 해석 없음, 첫 실패에서 멈춤, timeout·취소 때 process tree 전체 종료. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다.
+- 프로젝트 루트의 `theora.gate.json`(`commands`는 argv 배열 또는 `{"argv":[…],"paths":[…]}` 객체, 선택 `affected`)이 merge 조건이다. 모르는 키는 오류, 셸 해석 없음, 첫 실패에서 멈춤, 취소 때 process tree 전체 종료. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다.
 - 자기 약화를 막기 위해 candidate gate는 attempt base의 정의를, 병합 tree gate는 병합 직전 head의 정의를 쓴다. 정의가 없어도 Task `checks`는 review 단계에서 실행하고 프로젝트 gate만 생략한다(통과가 아님).
 - `paths`(접두사 `dir/`, `**` glob, 부정 `!`)가 있는 명령은 입력 중 하나라도 맞아야 돌며, 맞는 것이 없으면 `no matching changes`로 skipped다. 앞 실패 단위(`U`)는 `paths`와 무관하게 항상 맞음으로 본다.
 - `{affected}`는 selector(`cmd/affected`)가 변경 경로에서 고른 패키지로 펼친다. 결과가 비면 그 명령은 skipped. selector 실패는 gate 실패다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 엔진 임시 파일의 절대 경로로 펼친다(`paths`가 있으면 맞는 `M`·`D`와 모든 `U`). `theora gate --all`은 `{affected}`를 `./...`로, `{changed-file}`을 추적 파일 전체(`M`)로 채우고 `paths`를 무시한다.
 - 같은 attempt의 다음 round candidate gate는 같은 base·정의·root·환경(run별 임시 경로 제외)에서 명령마다 입력을 정한다: 앞에서 통과(skipped 포함)한 명령은 `prior..candidate`, 실패가 모두 단위로 덮인 명령은 `prior..candidate`와 그 단위, 덮이지 않은 실패·미실행 명령은 `base..candidate`다. 입력 자리도 `paths`도 없는 명령은 늘 돈다.
 - 이 저장소의 gate: web `npm ci` → web `npm run build` → `go build` → `go vet` → structurecheck → `go test {affected}` → uicheck.
+- gate·Task `checks`·landing check 명령에는 시간 상한이 없다. 끝은 부모 취소(stop·엔진 종료·재빌드 교체)가 내고, 무진전을 판정할 수 있는 곳에만 그 판정으로 상한을 둔다.
 - 출력은 명령별 1MiB까지 캡처하고 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go` 한 곳이 만든다.
 - 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다.
 
@@ -274,7 +275,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - **숨은 탭.** 콘솔은 탭이 숨으면 SSE 연결과 타이머를 끊고, 다시 보이면 마지막 cursor부터 증분 재동기화한다. 경과 시간 표시 타이머도 보일 때만 돈다.
 - **외부 조회.** 포털 잔액·구독 프로필 조회는 사용자가 사용량·설정 화면을 볼 때만 한다. 계정 수에 비례하는 상시 주기 조회를 두지 않는다.
 - **캐시 유지 Refresh.** 모델 응답이 생성되는 동안과 실행이 도구를 기다리는 동안(모든 역할), Task가 사람 답을 기다리는 동안, 대화가 답한 뒤 설정한 시간 동안(그 사이의 자동 설계 검토 턴 포함) 보내고, 대기 하나당 횟수와 비용 상한을 둔다. Task가 capture·gate·review·merge 단계에 있는 동안 그 Task의 구현자 대화 캐시는 유지하지 않는다. 그 단계에서 도는 검토자 등의 실행은 자기 캐시를 앞의 규칙대로 유지한다.
-- **대기.** 고정 간격 polling(예: 25ms 루프) 대신 신호·채널을 기다린다. 잠금 대기처럼 polling이 불가피하면 간격과 상한을 적는다. 예외: e2e 설정 잠금 대기(간격 50ms, 상한 없음, 무진전 판정 불가).
+- **대기.** 고정 간격 polling(예: 25ms 루프) 대신 신호·채널을 기다린다. 잠금 대기처럼 polling이 불가피하면 간격과 상한을 적는다. 예외: e2e 설정 잠금 대기(간격 50ms, 상한 없음, 무진전 판정 불가), landing check serve 준비 대기(간격 200ms, 상한 없음, 무진전 판정 불가, stop으로 끊김).
 - **gate 입력.** gate 하나의 변경 조회는 많아야 두 번(`prior..candidate`, `base..candidate`)이고, `{changed-file}` 입력 파일은 서로 다른 입력마다 한 번만 쓴다. `{affected}` 선택기 호출도 서로 다른 입력마다 한 번이다.
 - **알림.** Web Push는 대화 알림만 주소·제목·본문 앞 100자를 암호화해 싣고 나머지는 본문 없는 push로 보내며, 같은 대화는 tag·Topic 하나로 바꿔 끼우고 기기마다 하나씩 보낸다. 워커는 push·클릭 때 네트워크를 쓰지 않고, 알림 발송마다 모든 프로젝트 DB를 열지 않는다.
 

@@ -244,8 +244,10 @@ func checkRunOtherCallers(t *testing.T, argv []string) {
 		t.Fatalf("shared policy changed for %q: %v", argv, err)
 	}
 	calls := 0
-	executor := &scriptedExecutor{run: func(_ context.Context, _ string, got []string, _ gate.Options) (gate.CommandResult, error) {
+	var options []gate.Options
+	executor := &scriptedExecutor{run: func(_ context.Context, _ string, got []string, opts gate.Options) (gate.CommandResult, error) {
 		calls++
+		options = append(options, opts)
 		if !reflect.DeepEqual(got, argv) {
 			t.Errorf("argv changed: %q", got)
 		}
@@ -255,6 +257,10 @@ func checkRunOtherCallers(t *testing.T, argv []string) {
 	out, denied := runTool(context.Background(), s, argv, "checker")
 	if denied || out != "\n[exit 0]" || calls != 1 {
 		t.Fatalf("checker: out=%q denied=%t calls=%d", out, denied, calls)
+	}
+	// A landing-check command keeps no time limit; only the checker's own stop ends it.
+	if options[0].Timeout != 0 || options[0].IdleTimeout != 0 {
+		t.Fatalf("checker run gained a limit: %+v", options[0])
 	}
 	s.RunAllow = nil
 	if _, denied := runTool(context.Background(), s, argv, "checker-denied"); !denied || calls != 1 {

@@ -28,7 +28,7 @@ theora status --all
 - **경로:** `allowed`가 Task의 범위다. 필요한 파일을 모두 넣고 그 밖은 넣지 않는다. 구현 중 밖의 경로는 reviewer 승인이 있어야 바꿀 수 있으므로 등록 전에 빠짐없이 적는다. `touches`는 동시 실행 배제 선언이다.
 - **호환 코드 없음:** 활성화 표식·호환 분기·이관 코드를 계획하지 않는다. 전환은 한 Task 안에서 끝내거나 Goal 전체로 착륙한다. DB 변경은 `schema.sql`과 바이너리 밖 일회성 스크립트로 계획한다. `switch_on_merge`는 쓰지 않으며 엔진은 Goal done 뒤 재빌드한다.
 - **이름과 테스트:** 구조 하드 상한은 [DESIGN §3](DESIGN.md#3-코드와-테스트-규칙)을 따른다. 테스트는 동작을 검사하며 문서 문장을 검사하지 않는다.
-- **검사:** spec에 "전체 검사는 gate가 한다"를 적는다. 엔진은 리뷰 전에 Task checks와 2a base/candidate 회귀 검사를 후보에서 돌리고, 프로젝트 gate는 리뷰 PASS 뒤에 돌린다. 리뷰 전 필수 argv는 Task `checks`에 두고 등록 전에 현재 main에서 exit 0을 확인한다. gate 파일이 없어도 checks는 실행된다. theora.gate.json이 있으면 등록 전에 현재 main에서 `theora gate`를 돌린다. 명령이 시작하지 못하는 gate(실행 파일·정의 문제)는 Task가 고칠 수 없으므로 main에서 먼저 고친다.
+- **검사:** spec에 "전체 검사는 gate가 한다"를 적는다. 엔진은 리뷰 전에 Task checks와 2a base/candidate 회귀 검사를 후보에서 돌리고, 프로젝트 gate는 리뷰 PASS 뒤에 돌린다. 리뷰 전 필수 argv는 Task `checks`에 두고 등록 전에 현재 main에서 exit 0을 확인한다. gate 파일이 없어도 checks는 실행된다. checks와 정의의 `go test`는 `-timeout=0`을 명시한다. theora.gate.json이 있으면 등록 전에 현재 main에서 `theora gate`를 돌린다. 명령이 시작하지 못하는 gate(실행 파일·정의 문제)는 Task가 고칠 수 없으므로 main에서 먼저 고친다.
 - **확인 시점:** 리뷰 전 필수와 착륙 뒤 운영 관찰의 담당·환경·결과·근거를 나눈다. 도구 밖 수동 확인은 등록 전에 정한다.
 - **성능:** 새 반복 작업은 [DESIGN §16](DESIGN.md#16-성능-예산)의 예산 안에서 호출·쿼리·연결 수를 적는다.
 

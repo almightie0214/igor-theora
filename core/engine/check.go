@@ -224,7 +224,7 @@ func (e *Engine) prepareCheckServe(ctx context.Context, tree, goal string, def *
 	started := e.deps.Clock.Now()
 	process, startErr := e.startCheckServe(ctx, tree, def, log)
 	if startErr == nil {
-		startErr = e.waitCheckServe(ctx, process, *def)
+		startErr = e.waitCheckServe(ctx, process, def.Serve.URL)
 	}
 	if startErr == nil {
 		return process, nil, nil, nil
@@ -315,10 +315,9 @@ func (e *Engine) startCheckServe(ctx context.Context, tree string, def *checkDef
 	return gate.Start(ctx, tree, def.Serve.Argv, nil, out)
 }
 
-func (e *Engine) waitCheckServe(ctx context.Context, process checkProcess, def checkDefinition) error {
-	duration, _ := time.ParseDuration(def.Timeout)
-	waitCtx, cancel := e.deps.Clock.WithTimeout(ctx, duration)
-	defer cancel()
+func (e *Engine) waitCheckServe(ctx context.Context, process checkProcess, serveURL string) error {
+	// A serve that never answers is not a detectable lack of progress, so this wait has no limit; it ends by stop.
+	waitCtx, cancel := context.WithCancel(ctx)
 	joined := make(chan struct{})
 	go func() {
 		defer close(joined)
@@ -336,7 +335,7 @@ func (e *Engine) waitCheckServe(ctx context.Context, process checkProcess, def c
 			return errors.New("serve exited before responding")
 		default:
 		}
-		req, err := http.NewRequestWithContext(waitCtx, http.MethodGet, def.Serve.URL, nil)
+		req, err := http.NewRequestWithContext(waitCtx, http.MethodGet, serveURL, nil)
 		if err != nil {
 			return err
 		}
