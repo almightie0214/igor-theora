@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLayoutEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
+import detailStyles from './detail.css?raw';
+import workspaceLayoutStyles from '../workspace/layout.css?raw';
 import { readAddress } from '../../app/address';
 import type { Address } from '../../app/address';
 import { applyLanguage } from '../../app/language';
@@ -294,7 +295,7 @@ export function createSlotProbe(name: string, sentinel: string, received: Detail
   };
 }
 
-const surfaceStyles = `${readFileSync('src/screens/workspace/layout.css', 'utf8')}\n${readFileSync('src/screens/detail/detail.css', 'utf8')}`;
+const surfaceStyles = `${workspaceLayoutStyles}\n${detailStyles}`;
 
 export type MountWorkspaceSurfaceOptions = {
   path: string;

@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -7,6 +5,7 @@ import { deferred } from '../../data/test-helpers';
 import { applyLanguage, t } from '../../app/language';
 import { agyAccounts, agyProvider, agyQuotas, initial, mount, providerRows } from './test-helpers';
 
+const localeTables = import.meta.glob<Record<string, string>>('../../../../core/lang/*/*.json', { eager: true, import: 'default' });
 const notice = '터미널에서 agy를 실행해 로그인한 뒤 로그인 완료를 누르세요.';
 const providers = (adding = false, supported = true) => [
   ...providerRows.filter(provider => provider.id !== 'agy'), { ...agyProvider, adding, accounts: supported },
@@ -14,9 +13,10 @@ const providers = (adding = false, supported = true) => [
 const data = () => ({ ...initial(), accounts: agyAccounts });
 
 function selectLanguage(locale: string) {
-  const dir = resolve('..', 'core', 'lang', locale);
-  const messages = Object.assign({}, ...readdirSync(dir).filter(file => file.endsWith('.json'))
-    .map(file => JSON.parse(readFileSync(resolve(dir, file), 'utf8')))) as Record<string, string>;
+  const prefix = `../../../../core/lang/${locale}/`;
+  const entries = Object.entries(localeTables).filter(([path]) => path.startsWith(prefix));
+  if (entries.length === 0) throw new Error(`missing language tables for ${locale}`);
+  const messages = Object.assign({}, ...entries.map(([, table]) => table)) as Record<string, string>;
   applyLanguage({ langCode: locale, languages: [], t: (id, ...args) => (messages[id] || id)
     .replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   return messages;

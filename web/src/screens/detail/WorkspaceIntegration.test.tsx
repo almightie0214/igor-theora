@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
@@ -9,11 +8,13 @@ import { language } from '../board/test-helpers';
 import boardRoute from '../board/route';
 import workspaceRoute from '../workspace/route';
 import { readFixture } from '../workspace/test-harness';
+import workspaceLayoutStyles from '../workspace/layout.css?raw';
+import workspaceStyles from '../workspace/workspace.css?raw';
+import detailStyles from './detail.css?raw';
 import { makeGoalDetail, makeTaskDetail } from './detail-test-fixture';
 import { taskDetailHref } from './navigation';
 
-const styles = ['workspace/layout.css', 'detail/detail.css', 'workspace/workspace.css']
-  .map(path => readFileSync(`src/screens/${path}`, 'utf8')).join('\n');
+const styles = [workspaceLayoutStyles, detailStyles, workspaceStyles].join('\n');
 beforeEach(() => { language(); localStorage.clear(); window.innerWidth = 1440; });
 function fixture(path = '/?project=A', width = 1440, options: { registry?: () => Promise<Response>; indexFailure?: boolean } = {}) {
   history.replaceState({}, '', path); window.innerWidth = width;

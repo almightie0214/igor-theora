@@ -1,6 +1,6 @@
 import { act, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { readFileSync } from 'node:fs';
+import styles from './layout.css?raw';
 import { readFixture } from './test-harness';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import type { DesignDetail } from './details';
@@ -9,7 +9,6 @@ import type { Row } from '../../data';
 import { deferred, Requests } from '../../data/test-helpers';
 import { applyLanguage } from '../../app/language';
 
-const styles = readFileSync('src/screens/workspace/layout.css', 'utf8');
 export const task = (id = 't', goal = 'g', project = 'A'): TaskRow => ({ id, goal, project, title: `${project} ${goal} ${id}`,
   seq: id === 't' ? 1 : 2, status: 'running', stage: 'implement', execution: { generation: 1, selected: true, active: true },
   human_questions: [], pending_inputs: [] });

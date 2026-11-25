@@ -1,0 +1,323 @@
+import { expect, it } from 'vitest';
+
+type ThemeColor = { r: number; g: number; b: number; a: number };
+type Declarations = Record<string, string>;
+
+const cssFiles = import.meta.glob<string>('./**/*.css', {
+  query: '?raw',
+  eager: true,
+  import: 'default',
+});
+
+const statusStates = ['pending', 'ready', 'running', 'blocked', 'done', 'warn'] as const;
+const baseSurfaces = ['--bg', '--bg-sub'] as const;
+const surfaceOverlays = ['', '--bg-hover', '--bg-active', '--accent-soft'] as const;
+const blockPattern = /(:root\s*,\s*\[data-theme\]|(?::root\s*,\s*)?\[data-(?:theme|scheme)=[\w-]+\])\s*\{([^{}]*)\}/g;
+
+function parseDeclarations(body: string): Declarations {
+  const values: Declarations = {};
+  for (const declaration of body.split(';')) {
+    const colon = declaration.indexOf(':');
+    if (colon < 0) continue;
+    values[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim();
+  }
+  return values;
+}
+
+function parseThemeRules(cssText: string) {
+  const shared: Declarations = {};
+  const schemes: Record<string, Declarations> = {};
+  const themes: Record<string, Declarations> = {};
+  for (const match of cssText.matchAll(blockPattern)) {
+    const selector = match[1].replace(/\s+/g, '');
+    const values = parseDeclarations(match[2]);
+    if (selector === ':root,[data-theme]') {
+      Object.assign(shared, values);
+    } else if (selector.startsWith('[data-scheme=')) {
+      const name = selector.slice('[data-scheme='.length, -1);
+      schemes[name] = Object.assign(schemes[name] ?? {}, values);
+    } else {
+      const id = selector.split('[data-theme=')[1].slice(0, -1);
+      themes[id] = Object.assign(themes[id] ?? {}, values);
+    }
+  }
+  return { shared, schemes, themes };
+}
+
+function splitArguments(expr: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) {
+      parts.push(expr.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(expr.slice(start).trim());
+  return parts;
+}
+
+function parseNumber(raw: string): number {
+  const trimmed = raw.trim();
+  const n = Number(trimmed);
+  if (trimmed === '' || !Number.isFinite(n)) {
+    throw new Error(`invalid color number ${JSON.stringify(raw)}`);
+  }
+  return n;
+}
+
+function parseLiteral(expr: string): ThemeColor {
+  if (expr === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+  if (expr.startsWith('#')) {
+    let hex = expr.slice(1);
+    if (hex.length === 3) {
+      hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) {
+      throw new Error(`invalid hex color ${JSON.stringify(expr)}`);
+    }
+    const n = Number.parseInt(hex, 16);
+    return { r: (n >> 16) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1 };
+  }
+  if (expr.startsWith('rgba(') && expr.endsWith(')')) {
+    const parts = splitArguments(expr.slice(5, -1));
+    if (parts.length !== 4) throw new Error(`invalid rgba ${JSON.stringify(expr)}`);
+    return {
+      r: parseNumber(parts[0]) / 255,
+      g: parseNumber(parts[1]) / 255,
+      b: parseNumber(parts[2]) / 255,
+      a: parseNumber(parts[3]),
+    };
+  }
+  throw new Error(`unsupported color ${JSON.stringify(expr)}`);
+}
+
+function parseMixPart(values: Declarations, rawPart: string, trail: readonly string[]): [ThemeColor, number] {
+  let part = rawPart;
+  let weight = -1;
+  const match = /^(.+)\s+(var\(--[\w-]+\)|[\d.]+%)$/.exec(part);
+  if (match) {
+    let expr = match[2];
+    if (expr.startsWith('var(')) {
+      expr = values[expr.slice(4, -1)] ?? '';
+    }
+    if (!expr.endsWith('%')) throw new Error(`invalid mix percentage ${JSON.stringify(part)}`);
+    weight = parseNumber(expr.slice(0, -1)) / 100;
+    if (weight < 0 || weight > 1) throw new Error(`mix percentage outside 0..100: ${part}`);
+    part = match[1].trim();
+  }
+  return [resolveColor(values, part, trail), weight];
+}
+
+function resolveMixWeights(p: number, q: number, expr: string): [number, number] {
+  if (p < 0 && q < 0) return [0.5, 0.5];
+  if (p < 0) return [1 - q, q];
+  if (q < 0) return [p, 1 - p];
+  if (p + q === 0) throw new Error(`invalid mix weights ${JSON.stringify(expr)}`);
+  return [p, q];
+}
+
+function resolveMix(values: Declarations, expr: string, trail: readonly string[]): ThemeColor {
+  const parts = splitArguments(expr.slice(10, -1));
+  if (parts.length !== 3 || parts[0] !== 'in srgb') {
+    throw new Error(`unsupported mix ${JSON.stringify(expr)}`);
+  }
+  const [a, rawP] = parseMixPart(values, parts[1], trail);
+  const [b, rawQ] = parseMixPart(values, parts[2], trail);
+  const [wp, wq] = resolveMixWeights(rawP, rawQ, expr);
+  if (wp < 0 || wq < 0 || wp + wq === 0) {
+    throw new Error(`invalid mix weights ${JSON.stringify(expr)}`);
+  }
+  // CSS mixes premultiplied sRGB channels; transparent must not darken the ink.
+  const sum = wp + wq;
+  const p = wp / sum;
+  const q = wq / sum;
+  const alpha = a.a * p + b.a * q;
+  if (alpha === 0) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: (a.r * a.a * p + b.r * b.a * q) / alpha,
+    g: (a.g * a.a * p + b.g * b.a * q) / alpha,
+    b: (a.b * a.a * p + b.b * b.a * q) / alpha,
+    a: alpha * Math.min(sum, 1),
+  };
+}
+
+function resolveColor(values: Declarations, rawExpr: string, trail: readonly string[] = []): ThemeColor {
+  const expr = rawExpr.trim();
+  if (expr.startsWith('var(') && expr.endsWith(')')) {
+    const name = expr.slice(4, -1);
+    if (trail.includes(name)) throw new Error(`cyclic color: ${trail.join(' -> ')} -> ${name}`);
+    if (!(name in values)) throw new Error(`missing color ${name}`);
+    return resolveColor(values, values[name], [...trail, name]);
+  }
+  if (expr.startsWith('color-mix(') && expr.endsWith(')')) {
+    return resolveMix(values, expr, trail);
+  }
+  return parseLiteral(expr);
+}
+
+function over(ink: ThemeColor, base: ThemeColor): ThemeColor {
+  const alpha = ink.a + base.a * (1 - ink.a);
+  if (alpha === 0) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: (ink.r * ink.a + base.r * base.a * (1 - ink.a)) / alpha,
+    g: (ink.g * ink.a + base.g * base.a * (1 - ink.a)) / alpha,
+    b: (ink.b * ink.a + base.b * base.a * (1 - ink.a)) / alpha,
+    a: alpha,
+  };
+}
+
+function luminance(c: ThemeColor): number {
+  const channel = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+}
+
+function contrastRatio(a: ThemeColor, b: ThemeColor): number {
+  const x = luminance(a);
+  const y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+function assertContrast(values: Declarations, ink: string, surface: ThemeColor, label: string, minimum: number, errors: string[]) {
+  const ratio = contrastRatio(over(resolveColor(values, `var(${ink})`), surface), surface);
+  if (ratio < minimum) {
+    errors.push(`${ink} on ${label}: ${ratio.toFixed(9)} < ${minimum.toFixed(1)}`);
+  }
+}
+
+function checkBaseSurfaceContrast(values: Declarations, base: string, errors: string[]) {
+  const surface = resolveColor(values, `var(${base})`);
+  if (surface.a !== 1) throw new Error(`${base} must be opaque`);
+  for (const ink of ['--muted', '--danger-text', '--add-text', '--del-text']) {
+    assertContrast(values, ink, surface, base, 4.5, errors);
+  }
+  assertContrast(values, '--line-strong', surface, base, 3, errors);
+  for (const state of statusStates) {
+    assertContrast(values, `--${state}-icon`, surface, base, 3, errors);
+    // Resolve each status background too, including those without a contrast bound.
+    resolveColor(values, `var(--${state}-bg)`);
+  }
+  for (const overlay of surfaceOverlays) {
+    const face = overlay ? over(resolveColor(values, `var(${overlay})`), surface) : surface;
+    const label = overlay ? `${overlay} over ${base}` : base;
+    for (const ink of ['--text', '--text-sub', '--accent-text']) {
+      assertContrast(values, ink, face, label, 4.5, errors);
+    }
+    assertContrast(values, '--accent-ring', face, label, 3, errors);
+  }
+}
+
+function checkThemeContrast(values: Declarations, errors: string[]) {
+  for (const base of baseSurfaces) {
+    checkBaseSurfaceContrast(values, base, errors);
+  }
+  for (const ink of ['--text', '--text-sub', '--muted']) {
+    assertContrast(values, ink, resolveColor(values, 'var(--bg-group)'), '--bg-group', 4.5, errors);
+  }
+  for (const fill of ['--accent-fill', '--danger-fill']) {
+    assertContrast(values, '--on-accent', resolveColor(values, `var(${fill})`), fill, 4.5, errors);
+  }
+  const faces = [
+    { face: resolveColor(values, 'var(--bg)'), label: '--bg' },
+    { face: resolveColor(values, 'var(--bg-sub)'), label: '--bg-sub' },
+    { face: over(resolveColor(values, 'var(--accent-soft)'), resolveColor(values, 'var(--bg)')), label: '--accent-soft over --bg' },
+  ];
+  for (const badge of faces) {
+    for (const state of statusStates) {
+      const bg = over(resolveColor(values, `var(--${state}-bg)`), badge.face);
+      assertContrast(values, `--${state}-label`, bg, `${state} badge on ${badge.label}`, 4.5, errors);
+    }
+  }
+}
+
+function matchesPartFace(label: string, overlay: string): boolean {
+  if (overlay === 'active') return label.endsWith('--bg-active');
+  return overlay === 'all' || label === '--bg-sub' || (overlay === '' && label === '--bg');
+}
+
+const partRows = [
+  { parts: 'link-text nav-on-text tab-on-text tab-accent-text until-text priority-on-text menu-on-text chat-on-text label-on-text quota-account-on-text', overlay: 'all', minimum: 4.5 },
+  { parts: 'segment-on-text', overlay: 'active', minimum: 4.5 },
+  { parts: 'danger-text-text halt-text diff-add-text diff-del-text quota-reset-text log-ok-text log-error-text', overlay: '', minimum: 4.5 },
+  { parts: 'table-head-meta-text', overlay: 'sub', minimum: 4.5 },
+  { parts: 'input-line', overlay: '', minimum: 3 },
+  { parts: 'selected-row-line nav-on-line chat-on-line quota-account-on-line graph-selected-line folder-on-line', overlay: 'all', minimum: 3 },
+  { parts: 'state-icon-pending-icon state-icon-ready-icon state-icon-running-icon state-icon-blocked-icon state-icon-done-icon state-icon-warn-icon', overlay: '', minimum: 3 },
+] as const;
+
+function buildSurfaceFaces(values: Declarations): Record<string, ThemeColor> {
+  const faces: Record<string, ThemeColor> = {};
+  for (const base of baseSurfaces) {
+    for (const overlay of surfaceOverlays) {
+      const surface = resolveColor(values, `var(${base})`);
+      faces[base + overlay] = overlay ? over(resolveColor(values, `var(${overlay})`), surface) : surface;
+    }
+  }
+  return faces;
+}
+
+function checkThemePartContrast(values: Declarations, errors: string[]) {
+  const faces = buildSurfaceFaces(values);
+  for (const row of partRows) {
+    for (const part of row.parts.split(' ')) {
+      for (const [label, face] of Object.entries(faces)) {
+        if (matchesPartFace(label, row.overlay)) {
+          assertContrast(values, `--p-${part}`, face, label, row.minimum, errors);
+        }
+      }
+    }
+  }
+  for (const part of ['primary', 'danger', 'popover', 'dialog', 'toast', 'segment-on', 'graph-node']) {
+    const bg = `--p-${part}-bg`;
+    assertContrast(values, `--p-${part}-text`, resolveColor(values, `var(${bg})`), bg, 4.5, errors);
+  }
+  for (const state of statusStates) {
+    const bg = `--p-badge-${state}-bg`;
+    const ink = `--p-badge-${state}-text`;
+    for (const label of ['--bg', '--bg-sub', '--bg--accent-soft']) {
+      assertContrast(values, ink, over(resolveColor(values, `var(${bg})`), faces[label]), `${bg} over ${label}`, 4.5, errors);
+    }
+  }
+}
+
+const cssKeys = Object.keys(cssFiles).sort();
+const combinedCSS = cssKeys.map(key => cssFiles[key]).join('\n');
+const parsed = parseThemeRules(combinedCSS);
+
+it('loads web CSS sources and parses all 28 themes, shared declarations and 2 schemes', () => {
+  expect(cssKeys.length).toBeGreaterThan(0);
+  expect(cssFiles['./styles/tokens.css']?.length ?? 0).toBeGreaterThan(0);
+  expect(Object.keys(parsed.themes)).toHaveLength(28);
+  expect(Object.keys(parsed.shared).length).toBeGreaterThan(0);
+  expect(Object.keys(parsed.schemes)).toHaveLength(2);
+});
+
+it.each(Object.entries(parsed.themes))('theme %s satisfies WCAG contrast bounds', (_id, theme) => {
+  const scheme = parsed.schemes[theme['color-scheme']];
+  expect(scheme, `unknown color-scheme ${JSON.stringify(theme['color-scheme'])}`).toBeDefined();
+  const values: Declarations = { ...parsed.shared, ...scheme, ...theme };
+  const errors: string[] = [];
+  checkThemeContrast(values, errors);
+  checkThemePartContrast(values, errors);
+  expect(errors).toEqual([]);
+});
+
+it('evaluates color-mix channels independently of palettes and rejects invalid references', () => {
+  const rows: { expr: string; want: ThemeColor }[] = [
+    { expr: 'color-mix(in srgb, #ff0000 25%, #0000ff)', want: { r: 0.25, g: 0, b: 0.75, a: 1 } },
+    { expr: 'color-mix(in srgb, #ff0000, #0000ff 25%)', want: { r: 0.75, g: 0, b: 0.25, a: 1 } },
+    { expr: 'color-mix(in srgb, rgba(255,0,0,.5) 50%, transparent)', want: { r: 1, g: 0, b: 0, a: 0.25 } },
+  ];
+  for (const row of rows) {
+    const got = resolveColor({}, row.expr);
+    const diff = Math.abs(got.r - row.want.r) + Math.abs(got.g - row.want.g)
+      + Math.abs(got.b - row.want.b) + Math.abs(got.a - row.want.a);
+    expect(diff, `${row.expr} = ${JSON.stringify(got)}`).toBeLessThanOrEqual(1e-12);
+  }
+  expect(() => resolveColor({ '--a': 'var(--b)', '--b': 'var(--a)' }, 'var(--a)')).toThrow(/cyclic/);
+  expect(() => resolveColor({}, 'var(--missing)')).toThrow(/missing/);
+});

@@ -166,4 +166,18 @@ export default defineConfig(
       'no-restricted-syntax': ['error', ...testSetupTimeKeySelectors, ...testCallSelectors, vitestExpectPollSelector],
     },
   },
+  {
+    files: ['src/**'],
+    ignores: ['src/**/*.browser.test.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [
+          { name: 'node:fs', message: 'Import repository assets with Vite (?raw or import.meta.glob) instead of fs.' },
+          { name: 'node:fs/promises', message: 'Import repository assets with Vite (?raw or import.meta.glob) instead of fs.' },
+          { name: 'fs', message: 'Import repository assets with Vite (?raw or import.meta.glob) instead of fs.' },
+          { name: 'fs/promises', message: 'Import repository assets with Vite (?raw or import.meta.glob) instead of fs.' },
+        ],
+      }],
+    },
+  },
 );

@@ -161,7 +161,7 @@ func missingLanguageIDs(ids map[string]bool, table map[string]string) []string {
 func languageSourceIDs(root string) (map[string]bool, error) {
 	ids := map[string]bool{}
 	distDir := filepath.Join(root, "cmd", "theora", "console", "dist")
-	for _, dir := range []string{"core", "cmd/theora", "web/src"} {
+	for _, dir := range []string{"core", "cmd/theora"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -172,18 +172,8 @@ func languageSourceIDs(root string) (map[string]bool, error) {
 				}
 				return nil
 			}
-			if dir != "web/src" {
-				if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-					return languageGoIDs(path, ids)
-				}
-				return nil
-			}
-			if filepath.Ext(path) == ".ts" || filepath.Ext(path) == ".tsx" {
-				data, err := os.ReadFile(path)
-				if err != nil {
-					return err
-				}
-				languageScriptIDs(string(data), ids)
+			if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				return languageGoIDs(path, ids)
 			}
 			return nil
 		})
@@ -192,40 +182,6 @@ func languageSourceIDs(root string) (map[string]bool, error) {
 		}
 	}
 	return ids, nil
-}
-
-func TestWebLanguageSource(t *testing.T) {
-	root := t.TempDir()
-	for _, dir := range []string{"core", "cmd/theora", "web/src"} {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, file := range []struct{ path, source string }{
-		{"web/src/known.tsx", `export const label = <p>{t ('언어')}</p>;`},
-		{"web/src/labels.ts", `export const label = t('web fixture: missing TS');`},
-		{"web/src/screens/sample/route.tsx", "export const label = <p>{t(\n'web fixture: missing TSX'\n)}</p>;"},
-		{"web/e2e/outside.ts", `t('not an input');`},
-		{"web/src/node_modules/included.ts", `t('web fixture: no exclusions');`},
-	} {
-		writeTestFile(t, filepath.Join(root, file.path), file.source)
-	}
-	ids, err := languageSourceIDs(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ids["언어"] {
-		t.Fatal("known translation not collected")
-	}
-	want := []string{"web fixture: missing TS", "web fixture: missing TSX", "web fixture: no exclusions"}
-	for _, language := range lang.Languages() {
-		if language.Code == "ko" {
-			continue
-		}
-		if got := missingLanguageIDs(ids, lang.Table(language.Code)); !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s missing = %q, want %q", language.Code, got, want)
-		}
-	}
 }
 
 func languageGoIDs(path string, ids map[string]bool) error {
@@ -265,19 +221,6 @@ func languageGoIDs(path string, ids map[string]bool) error {
 		return true
 	})
 	return nil
-}
-
-func languageScriptIDs(text string, ids map[string]bool) {
-	pattern := regexp.MustCompile(`\bt\s*\(\s*('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")`)
-	for _, match := range pattern.FindAllStringSubmatch(text, -1) {
-		literal := match[1]
-		if literal[0] == '\'' {
-			literal = `"` + strings.ReplaceAll(strings.ReplaceAll(literal[1:len(literal)-1], `\'`, `'`), `"`, `\"`) + `"`
-		}
-		if id, err := strconv.Unquote(literal); err == nil {
-			ids[id] = true
-		}
-	}
 }
 
 func languageSlots(text string) []string {

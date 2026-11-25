@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -8,10 +6,13 @@ import { QuotaAccounts } from './QuotaAccounts';
 import { quotaRows } from './test-helpers';
 import './charts/testData';
 
+const localeTables = import.meta.glob<Record<string, string>>('../../../../core/lang/*/*.json', { eager: true, import: 'default' });
+
 it.each(['en', 'zh-Hans', 'zh-Hant'])('places the exhausted-account time inside the %s translation and keeps its keyboard read', async locale => {
-  const dir = resolve('..', 'core', 'lang', locale);
-  const messages = Object.assign({}, ...readdirSync(dir).filter(file => file.endsWith('.json'))
-    .map(file => JSON.parse(readFileSync(resolve(dir, file), 'utf8')))) as Record<string, string>;
+  const prefix = `../../../../core/lang/${locale}/`;
+  const entries = Object.entries(localeTables).filter(([path]) => path.startsWith(prefix));
+  if (entries.length === 0) throw new Error(`missing language tables for ${locale}`);
+  const messages = Object.assign({}, ...entries.map(([, table]) => table)) as Record<string, string>;
   applyLanguage({ langCode: locale, languages: [], t: (id, ...args) => (messages[id] || id)
     .replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const until = '2026-01-01T01:00:00Z', now = Date.parse('2026-01-01T00:00:00Z');

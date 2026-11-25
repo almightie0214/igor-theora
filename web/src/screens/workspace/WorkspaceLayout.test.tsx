@@ -6,10 +6,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { Button } from '../../parts/controls';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { ResponsivePanes } from './ResponsivePanes';
-import { readFileSync } from 'node:fs';
-
-// Vitest disables CSS imports; render the production stylesheet for native Tab visibility.
-const layoutStyles = readFileSync('src/screens/workspace/layout.css', 'utf8');
+import layoutStyles from './layout.css?raw';
 
 async function resize(width: number) {
   await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });

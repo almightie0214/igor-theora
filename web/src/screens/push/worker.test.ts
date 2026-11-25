@@ -1,9 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { expect, it } from 'vitest';
+import workerText from '../../../public/push-worker.js?raw';
 
-const workerText = await readFile(resolve(import.meta.dirname, '../../../public/push-worker.js'), 'utf8');
 const origin = 'https://pc.tail.ts.net';
 const source = 'a'.repeat(64);
 const payload = {
