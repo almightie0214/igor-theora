@@ -96,8 +96,13 @@ const pendingChecksSQL = `WITH requests AS MATERIALIZED (
  WHERE COALESCE(c.succeeded,0)=0 AND COALESCE(c.failed,0)<2
  AND NOT EXISTS(SELECT 1 FROM landing_check_cancels x WHERE x.request_seq=q.seq) ORDER BY q.seq`
 
-func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
-	rows, err := s.db.QueryContext(ctx, pendingChecksSQL)
+// Both the engine's start path and the selection transaction read the same rows through one scanner.
+type checkQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func pendingChecks(ctx context.Context, q checkQueryer) ([]CheckRequest, error) {
+	rows, err := q.QueryContext(ctx, pendingChecksSQL)
 	if err != nil {
 		return nil, fmt.Errorf("query pending landing checks: %w", err)
 	}
@@ -113,6 +118,10 @@ func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
 	return requests, rows.Err()
 }
 
+func (s *Store) PendingChecks(ctx context.Context) ([]CheckRequest, error) {
+	return pendingChecks(ctx, s.db)
+}
+
 func (s *Store) CheckCancelled(ctx context.Context, requestSeq int64) (bool, error) {
 	var cancelled bool
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM landing_check_cancels WHERE request_seq=?)`, requestSeq).Scan(&cancelled); err != nil {
@@ -122,20 +131,15 @@ func (s *Store) CheckCancelled(ctx context.Context, requestSeq int64) (bool, err
 }
 
 func pendingChecksForGoalTx(ctx context.Context, tx *sql.Tx, goal string) ([]CheckRequest, error) {
-	rows, err := tx.QueryContext(ctx, pendingChecksSQL)
+	requests, err := pendingChecks(ctx, tx)
 	if err != nil {
-		return nil, fmt.Errorf("query pending landing checks: %w", err)
+		return nil, err
 	}
-	defer rows.Close()
-	var requests []CheckRequest
-	for rows.Next() {
-		var request CheckRequest
-		if err := rows.Scan(&request.Seq, &request.RunID, &request.GoalID); err != nil {
-			return nil, fmt.Errorf("read pending landing check: %w", err)
-		}
+	var matched []CheckRequest
+	for _, request := range requests {
 		if request.GoalID == goal {
-			requests = append(requests, request)
+			matched = append(matched, request)
 		}
 	}
-	return requests, rows.Err()
+	return matched, nil
 }
