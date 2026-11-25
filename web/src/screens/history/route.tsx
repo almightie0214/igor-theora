@@ -1,4 +1,9 @@
+import { lazyScreen } from '../../app/route';
 import type { Route } from '../../app/route';
-import { HistoryScreen } from './HistoryScreen';
-const route: Route = { name: 'done', paths: ['/done'], Screen: HistoryScreen };
+
+const route: Route = {
+  name: 'done',
+  paths: ['/done'],
+  ...lazyScreen(() => import('./HistoryScreen').then(m => m.HistoryScreen)),
+};
 export default route;

@@ -12,11 +12,20 @@ import { UiAssetTracker } from './ui-assets';
 export type ReloadWork = { settle: () => Promise<void>; dirty: () => boolean };
 export type ReloadRequest = { language?: string; signal?: AbortSignal };
 type Confirmation = { language: boolean; answer: (yes: boolean) => void };
-type ReloadService = { busy: boolean; leave: (request?: ReloadRequest) => Promise<void>; settle: () => Promise<boolean>; register: (work: ReloadWork) => () => void };
+type ReloadService = {
+  busy: boolean;
+  leave: (request?: ReloadRequest) => Promise<void>;
+  settle: () => Promise<boolean>;
+  register: (work: ReloadWork) => () => void;
+  reportChunkError: () => void;
+};
 type ActivityBoundary = { isHidden: () => boolean; onUnmount: (cleanup: () => void) => () => void };
 const ReloadContext = createContext<ReloadService | null>(null);
 const ReloadActivityContext = createContext<ActivityBoundary | null>(null);
 const noopSettle = () => Promise.resolve();
+export function useOptionalReload() {
+  return useContext(ReloadContext);
+}
 export function useReload() {
   const service = useContext(ReloadContext);
   if (!service) throw new Error('ReloadBoundary is required');
@@ -105,8 +114,19 @@ function hasEdits(root: HTMLElement) {
     return field.value !== field.defaultValue;
   });
 }
-function UiLifecycleObserver({ store, busy, requestLeave }: {
+function serverUiPage(data: { engines?: Record<string, { ui_page?: unknown }> } | undefined, currentProject: string): string | undefined {
+  const engines = data?.engines;
+  if (!engines) return undefined;
+  const preferred = currentProject ? engines[currentProject]?.ui_page : undefined;
+  if (typeof preferred === 'string' && preferred) return preferred;
+  for (const engine of Object.values(engines)) {
+    if (typeof engine?.ui_page === 'string' && engine.ui_page) return engine.ui_page;
+  }
+  return undefined;
+}
+function UiLifecycleObserver({ store, busy, requestLeave, chunkReporterRef }: {
   store: ConsoleStore; busy: boolean; requestLeave: () => Promise<ReloadOutcome>;
+  chunkReporterRef: { current: (() => void) | null };
 }) {
   const toasts = useToasts();
   const select = useMemo(() => store.select(state => {
@@ -121,10 +141,13 @@ function UiLifecycleObserver({ store, busy, requestLeave }: {
   const observed = useSyncExternalStore(store.subscribe, select, select);
   const [wake, setWake] = useState(0);
   const [doneTick, setDoneTick] = useState(0);
+  const [probedPage, setProbedPage] = useState<string | undefined>(undefined);
   const seen = useRef({ restart: observed.uiRestart, base: observed.base });
   const [tracker] = useState(() => new UiAssetTracker({ page: observed.page, style: observed.style }));
   const leaveRef = useRef(requestLeave);
-  useEffect(() => { leaveRef.current = requestLeave; });
+  const observedPageRef = useRef(observed.page);
+  const probeRef = useRef<AbortController | null>(null);
+  useEffect(() => { leaveRef.current = requestLeave; observedPageRef.current = observed.page; });
   useEffect(() => {
     const resume = () => { tracker.allowRetry(); setWake(n => n + 1); };
     const visibility = () => { if (!document.hidden) resume(); };
@@ -138,6 +161,35 @@ function UiLifecycleObserver({ store, busy, requestLeave }: {
     };
   }, [tracker]);
   useEffect(() => {
+    chunkReporterRef.current = () => {
+      if (tracker.hasPageChanged(observedPageRef.current)) {
+        tracker.allowRetry();
+        setWake(n => n + 1);
+        return;
+      }
+      if (!tracker.hasBaselinePage() || probeRef.current) return;
+      const controller = new AbortController();
+      probeRef.current = controller;
+      void store.api.get<{ engines?: Record<string, { ui_page?: unknown }> }>('/api/projects', { signal: controller.signal })
+        .then(data => {
+          if (controller.signal.aborted) return;
+          const nextPage = serverUiPage(data, store.getSnapshot().currentProject);
+          if (!tracker.hasPageChanged(nextPage)) return;
+          tracker.allowRetry();
+          setProbedPage(nextPage);
+          setWake(n => n + 1);
+        }, () => undefined)
+        .finally(() => {
+          if (probeRef.current === controller) probeRef.current = null;
+        });
+    };
+    return () => {
+      chunkReporterRef.current = null;
+      probeRef.current?.abort();
+      probeRef.current = null;
+    };
+  }, [chunkReporterRef, store, tracker]);
+  useEffect(() => {
     if (observed.uiRestart > seen.current.restart) {
       seen.current.restart = observed.uiRestart;
       toasts.show({ title: t('UI 재시작 중'), key: 'ui', kind: 'info', stay: true });
@@ -148,10 +200,11 @@ function UiLifecycleObserver({ store, busy, requestLeave }: {
       tracker.allowRetry();
     }
   }, [observed.uiRestart, observed.base, toasts, tracker]);
+  const effectivePage = tracker.hasPageChanged(observed.page) ? observed.page : (probedPage ?? observed.page);
   useEffect(() => {
     if (busy) return;
-    tracker.observe({ page: observed.page, style: observed.style }, document.hidden, () => leaveRef.current(), undefined, () => setDoneTick(n => n + 1));
-  }, [observed.page, observed.style, observed.base, busy, wake, doneTick, tracker]);
+    tracker.observe({ page: effectivePage, style: observed.style }, document.hidden, () => leaveRef.current(), undefined, () => setDoneTick(n => n + 1));
+  }, [effectivePage, observed.style, observed.base, busy, wake, doneTick, tracker]);
   return null;
 }
 
@@ -162,6 +215,7 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
   const api = useApi(), toasts = useToasts(), store = useContext(ConsoleDataContext);
   const root = useRef<HTMLDivElement>(null), active = useRef<AbortController | null>(null);
   const pendingRestore = useRef<(() => void) | null>(null);
+  const chunkReporter = useRef<(() => void) | null>(null);
   const [busy, setBusy] = useState(false), [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [restoreTick, setRestoreTick] = useState(0);
   const [works] = useState(() => new Set<ReloadWork>());
@@ -212,9 +266,10 @@ function ReloadGuard({ children, reload = () => window.location.reload() }: { ch
     await Promise.all([...works].map(work => work.settle()));
     return ![...works].some(work => work.dirty());
   }, [works]);
-  const service = useMemo(() => ({ busy, leave, settle, register }), [busy, leave, settle, register]);
+  const reportChunkError = useCallback(() => { chunkReporter.current?.(); }, []);
+  const service = useMemo(() => ({ busy, leave, settle, register, reportChunkError }), [busy, leave, settle, register, reportChunkError]);
   return <ReloadContext value={service}>
-    {store && <UiLifecycleObserver store={store} busy={busy} requestLeave={requestLeave} />}
+    {store && <UiLifecycleObserver store={store} busy={busy} requestLeave={requestLeave} chunkReporterRef={chunkReporter} />}
     <div ref={root} className="header-reload-boundary" inert={busy || undefined}>{children}</div>
     <ModalDialog isOpen={!!confirmation} onOpenChange={open => { if (!open) confirmation?.answer(false); }}
       title={confirmation?.language ? t('언어 변경') : t('새로고침')}

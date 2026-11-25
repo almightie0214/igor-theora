@@ -63,7 +63,7 @@ it.each(['/tasks?project=A&goal=ignored', '/?view=status&project=A&goal=ignored'
     const row = within(grid).getAllByRole('row').find(row => row.textContent?.includes('Task active'))!;
     const box = grid.closest('.board-content')!; box.scrollTop = 81;
     await user.click(row); expect(location.pathname).toBe('/task/g/active'); expect(new URLSearchParams(location.search).has('goal')).toBe(false);
-    await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
+    await user.click(await screen.findByRole('button', { name: '답변 · 지시' }));
     const draftA = screen.getByRole('textbox', { name: '답변 · 지시' }); await user.type(draftA, 'A draft');
     act(() => f.store.rows({ source: 'A', tasks: [{ ...defaultTasks()[0], stage: 'review' }] }));
     expect(document.activeElement).toBe(draftA); expect((draftA as HTMLTextAreaElement).value).toBe('A draft');
@@ -96,6 +96,7 @@ it.each([false, true])('returns to the table scroll owner when SSE removes the d
     const user = userEvent.setup(), f = fixture(); const table = await screen.findByRole('grid');
     const row = within(table).getAllByRole('row').find(row => row.textContent?.includes('Task active'))!;
     await user.click(row);
+    await screen.findByRole('region', { name: 'Task 상세' });
     act(() => f.store.rows({ source: 'A', removed: { tasks: (all ? defaultTasks() : [defaultTasks()[0]]).map(row => ({ goal: row.goal, id: row.id })) } }));
     await user.click(screen.getByRole('button', { name: '닫기' }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('grid').closest('.table-scroll')));
@@ -113,7 +114,7 @@ it.each(['row', 'title', 'menu'] as const)('returns by Task identity after the o
       await user.click(within(original).getByRole('button', { name: /더 보기/ }));
       await user.click(screen.getByRole('menuitem', { name: '상세' }));
     }
-    await user.click(screen.getByRole('button', { name: '닫기' }));
+    await user.click(await screen.findByRole('button', { name: '닫기' }));
     const replacement = screen.getByRole('link', { name: 'Task active' }).closest('tr')!;
     expect(replacement).not.toBe(original); expect(original.isConnected).toBe(false);
     await waitFor(() => expect(replacement.contains(document.activeElement)).toBe(true)); expect(box.scrollTop).toBe(93);
@@ -124,9 +125,11 @@ it('keeps narrow detail lists inert and resets only transient filters/sort when 
   try {
     const user = userEvent.setup(); fixture(); const grid = await screen.findByRole('grid');
     await user.click(screen.getByRole('button', { name: '일시정지 1' }));
-    await user.click(screen.getByRole('link', { name: 'Task paused' })); expect(screen.queryByRole('grid')).toBeNull();
+    await user.click(screen.getByRole('link', { name: 'Task paused' }));
+    const detail = await screen.findByRole('region', { name: 'Task 상세' });
+    expect(screen.queryByRole('grid')).toBeNull();
     expect(grid.isConnected).toBe(true);
-    await user.click(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('button', { name: '닫기' }));
+    await user.click(within(detail).getByRole('button', { name: '닫기' }));
     expect(screen.getByRole('grid')).toBe(grid);
     await waitFor(() => expect(screen.getByRole('link', { name: 'Task paused' }).closest('tr')).toBe(document.activeElement));
     expect(screen.getByRole('button', { name: '일시정지 1' }).getAttribute('aria-pressed')).toBe('true');

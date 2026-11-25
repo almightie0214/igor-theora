@@ -11,10 +11,11 @@ const finished: BoardGoal[] = [
   { project: 'A', id: 'done', seq: 9, title: 'Finished goal', status: 'done', total: 2, done: 2 },
   { project: 'A', id: 'closed', seq: 2, title: 'Closed goal', status: 'closed', total: 2, done: 1 },
 ];
-function setup() {
+async function setup() {
   const requests = new Requests();
   const view = fixture([], { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
   act(() => view.store.rows({ source: 'A', finished: { rev: 'one', goals: 2, total: 4, done: 3 }, goals: [] }));
+  await screen.findByRole('grid', { name: 'Goal별' });
   return { ...view, requests };
 }
 const table = () => screen.getByRole('grid', { name: 'Goal별' });
@@ -24,7 +25,7 @@ async function reply(requests: Requests, index: number, body: unknown, code = 20
   await act(async () => requests.calls[index].reply(body, code));
 }
 it('lazily reads heads once per revision, folds ended Goals by default, and caches completed children', async () => {
-  const { requests, store } = setup();
+  const { requests, store } = await setup();
   expect(band().getAttribute('aria-expanded')).toBe('false'); expect(requests.calls).toHaveLength(0);
   await userEvent.click(band()); await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(requests.calls[0].path).toBe('/api/project-board?finished=1&project=A');
@@ -59,7 +60,7 @@ it('lazily reads heads once per revision, folds ended Goals by default, and cach
   expect(screen.getByRole('link', { name: 'Completed task' })).toBeTruthy();
 });
 it('shows head failure without a retry loop and retries on re-expansion, preserving prior rows during revalidation', async () => {
-  const { requests, store } = setup();
+  const { requests, store } = await setup();
   await userEvent.click(band()); await reply(requests, 0, { error: 'head unavailable' }, 500);
   await screen.findByText(/불러오지 못함 — 다시 펼치세요/); expect(requests.calls).toHaveLength(1);
   await userEvent.click(band()); await userEvent.click(band()); await waitFor(() => expect(requests.calls).toHaveLength(2));
@@ -82,6 +83,7 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps %s project heads ind
     view.store.rows({ source: 'A', finished: { rev: 'A-one', goals: 1, total: 2, done: 2 } });
     view.store.rows({ source: 'B', finished: { rev: 'B-one', goals: 1, total: 2, done: 1 } });
   });
+  await screen.findByRole('grid', { name: 'Goal별' });
   await userEvent.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
   const bands = within(table()).getAllByRole('button', { name: /^끝난 Goal/ });
   await userEvent.click(bands[0]); await waitFor(() => expect(requests.calls).toHaveLength(1));
@@ -115,7 +117,7 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps %s project heads ind
   expect(screen.getByText(/Beta still failed/)).toBeTruthy();
 });
 it('retries missing Goal tasks after refolding and rejects late results after the Goal is collapsed', async () => {
-  const { requests } = setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
+  const { requests } = await setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
   await toggleGoal('AL-2'); await waitFor(() => expect(requests.calls).toHaveLength(2));
   await reply(requests, 1, { error: 'not found' }, 404); await screen.findByText(/not found/);
   expect(requests.calls).toHaveLength(2); await toggleGoal('AL-2'); await toggleGoal('AL-2');
@@ -128,7 +130,7 @@ it('retries missing Goal tasks after refolding and rejects late results after th
   expect(await screen.findByRole('link', { name: 'Closed child' })).toBeTruthy();
 });
 it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read independent of a sibling fold and revision change', async state => {
-  const { requests, store } = setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
+  const { requests, store } = await setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
   await toggleGoal('AL-9'); await waitFor(() => expect(requests.calls).toHaveLength(2));
   const a = requests.calls[1];
   if (state === 'failed') await reply(requests, 1, { error: 'A read failed' }, 500);
@@ -166,7 +168,7 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read indep
   } else expect(screen.getByRole('link', { name: state === 'pending' ? 'A delayed child' : 'A cached child' })).toBeTruthy();
 });
 it('counts finished statuses from summaries, loads only eligible heads for a filter, and keeps ended band boundaries during sort', async () => {
-  const { requests } = setup();
+  const { requests } = await setup();
   await userEvent.click(screen.getByRole('button', { name: '상태 필터' }));
   const done = screen.getByRole('option', { name: '완료' }); expect(within(done).getByText('3')).toBeTruthy();
   const blocked = screen.getByRole('option', { name: '막힘' }); expect(within(blocked).getByText('1')).toBeTruthy();
@@ -189,6 +191,7 @@ it('keeps untouched Goal defaults when another group folds and an open Goal fini
   const requests = new Requests(), view = fixture([task('live', { goal: 'done' })], { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
   act(() => view.store.rows({ source: 'A', goals: [{ ...finished[0], status: 'open' },
     { id: 'other', seq: 5, title: 'Other', status: 'open', total: 0, done: 0 }] }));
+  await screen.findByRole('grid', { name: 'Goal별' });
   await toggleGoal('AL-5');
   act(() => view.store.rows({ source: 'A', removed: { goals: [{ id: 'done' }] }, finished: { rev: 'finished', goals: 1, total: 2, done: 2 } }));
   await userEvent.click(band()); await reply(requests, 0, { goals: [finished[0]] });
@@ -196,7 +199,7 @@ it('keeps untouched Goal defaults when another group folds and an open Goal fini
   expect(requests.calls).toHaveLength(1);
 });
 it('does not read hidden views or documents and resumes unfinished Task reads with late responses excluded', async () => {
-  const { requests, store } = setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
+  const { requests, store } = await setup(); await userEvent.click(band()); await reply(requests, 0, { goals: finished });
   await toggleGoal('AL-2'); await waitFor(() => expect(requests.calls).toHaveLength(2));
   await userEvent.click(screen.getByRole('radio', { name: '상태별' })); expect(requests.calls[1].init.signal?.aborted).toBe(true);
   await reply(requests, 1, { tasks: [task('stale', { title: 'Hidden result' })] });
@@ -209,7 +212,7 @@ it('does not read hidden views or documents and resumes unfinished Task reads wi
   await screen.findByRole('link', { name: 'Visible result' });
 });
 it('keeps in-flight head reads running across rev bursts, retries failed closed Goal tasks on the next signal, and skips done Goal task signals', async () => {
-  const { requests, store } = setup();
+  const { requests, store } = await setup();
   await userEvent.click(band()); await waitFor(() => expect(requests.calls).toHaveLength(1));
   act(() => {
     store.rows({ source: 'A', finished: { rev: 'two', goals: 2, total: 4, done: 3 } });

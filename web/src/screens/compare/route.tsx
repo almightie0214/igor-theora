@@ -1,3 +1,7 @@
+import { lazyScreen } from '../../app/route';
 import type { Route } from '../../app/route';
-import { CompareScreen } from './CompareScreen';
-export default { name: 'compare', paths: ['/compare', /^\/compare\/report\/[a-z0-9-]{1,24}$/], Screen: CompareScreen } satisfies Route;
+
+export default {
+  name: 'compare', paths: ['/compare', /^\/compare\/report\/[a-z0-9-]{1,24}$/],
+  ...lazyScreen(() => import('./CompareScreen').then(m => m.CompareScreen)),
+} satisfies Route;

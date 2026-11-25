@@ -1,8 +1,8 @@
+import { lazyScreen } from '../../app/route';
 import type { Route } from '../../app/route';
-import { GraphScreen } from './GraphScreen';
 
 export default {
   name: 'graph', paths: ['/', '/tasks'],
   when: address => address.list === 'tasks' && address.boardView === 'graph',
-  Screen: GraphScreen,
+  ...lazyScreen(() => import('./GraphScreen').then(m => m.GraphScreen)),
 } satisfies Route;

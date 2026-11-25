@@ -33,13 +33,16 @@ go -C .. run ./cmd/theora uicheck --serve 4174
 `src/screens/<화면>/route.tsx`가 `Route` 객체를 default export합니다. 중앙 등록 파일은 고치지 않습니다.
 
 ```tsx
-import type { Route, ScreenProps } from '../../app/route';
-function Screen({ address }: ScreenProps) {
-  return <main>{address.project}</main>;
-}
-export default { name: 'example', paths: ['/example'], Screen } satisfies Route;
+import { lazyScreen } from '../../app/route';
+import type { Route } from '../../app/route';
+export default {
+  name: 'example',
+  paths: ['/example'],
+  ...lazyScreen(() => import('./ExampleScreen').then(m => m.ExampleScreen)),
+} satisfies Route;
 ```
 
+- 화면 코드는 지연 적재이고 첫 화면이 뜬 뒤 유휴 때 나머지 화면을 미리 받습니다.
 - `name`은 고유해야 합니다. 문자열 `paths`는 정확히 일치하고 정규식은 `^`·`$`로 전체 경로를 한정합니다. 경로를 공유하면 `when(address)`로 분리합니다. 중복 소유는 오류입니다.
 - `address.url`·`query`는 원본이고 `path`는 한 번 디코딩한 검색용 경로입니다. `/usage-view`는 `/usage`, 유효한 대화 ID는 정규화된 십진 문자열로 읽습니다. 없는 주소·잘못된 ID는 보존하되 일치하지 않습니다.
 - `boardView`는 명시한 유효 `view` → history 항목에 남긴 보기 → localStorage `boardView` → `status` 순입니다. 직접 진입의 원본 query를 고치지 않습니다. 내부 보드 링크에는 유효 보기를 실체화합니다. 이력의 `view=done`은 `tasks`, 나머지는 `goals`로 읽고 내부 이력 링크에서 `sort`·`dir`·`goal`을 버립니다.

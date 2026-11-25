@@ -292,7 +292,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 화면: Task 보드(상태별·Goal별·그래프), Task 상세(로그·개요·결정·Goal), 실행 제어, 작업 이력, 프로젝트, 사용량, 비교, 설정, 사용현황 패널, 받은편지함, 설계 대화(§20). Task 보드는 접수된 전달 대기 입력을 진행 문구 앞에 보인다. Task 로그는 전달 대기 입력을 맨 아래 묶음에, 전달 트랜잭션이 요청 이벤트에 남긴 입력을 펼칠 수 있는 “입력” 줄로 보인다.
 - Task 상세의 질문과 보드의 답 대기 줄, 결정 보기의 Goal 대화 링크는 해당 Goal의 대화를 연다.
 - 검색·사용량 응답은 자기 행의 Goal 머리·이름을 싣는다. 검색은 일치한 Task의 Goal 머리만 `summary` 없이 보내고, 사용량은 필터·facet·집계 행과 Task 키에 나온 Goal의 번호·제목만 보낸다. 화면은 base에 없는 검색 Goal 머리를 결과에서 보충하고, 사용량 Goal 이름은 사용량 응답에서 찾는다.
-- UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), Vite가 해시한 `/assets/*` 자산은 immutable과 내용 hash `ETag`로 서빙하며 `index.html`·`/static/lang.js`·API는 `no-store`다. 웹 빌드(`dist/index.html`)가 없으면 `theora ui`는 "웹 빌드 없음" 오류로 시작을 거부한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다.
+- UI 응답은 gzip을 수락하면 압축하고(SSE는 메시지마다 flush, 본문 없는 응답·이미지는 제외), Vite가 해시한 `/assets/*` 자산은 immutable과 내용 hash `ETag`로 서빙하며 `index.html`·`/static/lang.js`·API는 `no-store`다. 웹 빌드(`dist/index.html`)가 없으면 `theora ui`는 "웹 빌드 없음" 오류로 시작을 거부한다. ELK는 그래프 배치가 처음 필요할 때만 읽는다. 화면 코드는 지연 적재이고 첫 화면 뒤 유휴 때 미리 받는다.
 - 콘솔 viewport는 홈 화면 앱(standalone)의 헤더를 상태 표시줄 아래에 두기 위해 cover를 쓰지 않으며, 안전 영역 여백은 `--safe-*`(`env`)가 맡는다.
 - 숨은 탭·외부 조회는 §16을 따른다.
 

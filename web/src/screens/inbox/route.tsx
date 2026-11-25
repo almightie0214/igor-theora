@@ -1,3 +1,7 @@
+import { lazyScreen } from '../../app/route';
 import type { Route } from '../../app/route';
-import { InboxScreen } from './InboxScreen';
-export default { name: 'inbox', paths: ['/inbox'], Screen: InboxScreen } satisfies Route;
+
+export default {
+  name: 'inbox', paths: ['/inbox'],
+  ...lazyScreen(() => import('./InboxScreen').then(m => m.InboxScreen)),
+} satisfies Route;

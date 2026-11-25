@@ -1,10 +1,10 @@
+import { lazyScreen } from '../../app/route';
 import type { Route } from '../../app/route';
-import { DecisionsScreen } from './DecisionsScreen';
 
 const route: Route = {
   name: 'decisions',
   paths: ['/decisions'],
-  Screen: DecisionsScreen,
+  ...lazyScreen(() => import('./DecisionsScreen').then(m => m.DecisionsScreen)),
 };
 
 export default route;

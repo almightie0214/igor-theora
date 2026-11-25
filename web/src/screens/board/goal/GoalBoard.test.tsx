@@ -40,6 +40,7 @@ async function status(value: string) {
 describe('Goal board integration', () => {
   it('distinguishes unobserved sources from a confirmed empty board inside the table', async () => {
     const view = fixture([], { path: '/tasks?project=A&view=goals', seed: false });
+    await screen.findByRole('grid', { name: 'Goal별' });
     expect(screen.getByRole('status', { name: '불러오는 중' }).closest('table')).toBe(grid());
     expect(screen.queryByText('열린 Goal이 없습니다.')).toBeNull();
     act(() => view.store.base({ sources: [{ project: 'A', after: 1, snapshot: { tasks: [], goals: [], finished: { rev: 'empty', goals: 0 } } }] }));
@@ -85,12 +86,12 @@ describe('Goal board integration', () => {
     expect(goalNames()).toEqual(['Later Goal', 'Early Goal']);
   });
   it('keeps fold, filter, sort and row identities through SSE, detail and view round trips', async () => {
-    const view = setup(); await sort('ID');
+    const view = setup(); await screen.findByRole('grid', { name: 'Goal별' }); await sort('ID');
     await userEvent.click(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }));
     expect(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
     const row = screen.getByRole('link', { name: 'Apple' }).closest('tr');
     await userEvent.click(screen.getByRole('link', { name: 'Apple' }));
-    await userEvent.click(screen.getByRole('button', { name: /^(닫기|뒤로)$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^(닫기|뒤로)$/ }));
     expect(row?.isConnected).toBe(false);
     await waitFor(() => expect(within(grid()).getByRole('link', { name: 'Apple' }).closest('tr')!.contains(document.activeElement)).toBe(true));
     expect(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
@@ -111,7 +112,7 @@ describe('Goal board integration', () => {
     expect(goalNames()).toEqual(['Early Goal', 'Later Goal']);
   });
   it('keeps zero-count status options selectable, restores filter focus and clears only that column', async () => {
-    setup();
+    setup(); await screen.findByRole('grid', { name: 'Goal별' });
     await status('닫힘'); expect(taskNames()).toEqual([]);
     expect(screen.getByText('일치하는 Task가 없습니다.')).toBeTruthy();
     const trigger = screen.getByRole('button', { name: /상태 필터.*1개 선택/ }); expect(document.activeElement).toBe(trigger);
@@ -125,6 +126,7 @@ describe('Goal board integration', () => {
     const beta: BoardTask[] = [task('first', { project: 'B', goal: 'later', title: 'Beta task' })];
     const view = fixture(rows, { path: '/tasks?view=goals', beta });
     act(() => { view.store.rows({ source: 'A', goals: heads }); view.store.rows({ source: 'B', goals: [{ ...heads[0], project: 'B', title: 'Beta goal' }] }); });
+    await screen.findByRole('grid', { name: 'Goal별' });
     await userEvent.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
     await sort('ID'); expect(goalNames()).toEqual(['Early Goal', 'Later Goal', 'Beta goal']);
     await sort('ID'); expect(goalNames()).toEqual(['Later Goal', 'Early Goal', 'Beta goal']);

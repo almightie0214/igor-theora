@@ -103,15 +103,15 @@ export function useNavigate() {
   }, [currentProject]);
 }
 
-function currentTabClick(event: MouseEvent) {
+export function isCurrentTabClick(event: Pick<MouseEvent, 'defaultPrevented' | 'button' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>) {
   return !event.defaultPrevented && event.button === 0
     && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
 export function followInternalLink(event: MouseEvent, match: (address: Address) => Route | undefined, currentProject: string) {
-  if (!currentTabClick(event) || !(event.target instanceof Element)) return;
+  if (!isCurrentTabClick(event) || !(event.target instanceof Element)) return;
   const link = event.target.closest('a[href]');
-  if (!(link instanceof HTMLAnchorElement) || link.hasAttribute('download')) return;
+  if (!(link instanceof HTMLAnchorElement) || link.hasAttribute('download') || link.hasAttribute('data-document-reload')) return;
   if (link.target && link.target !== '_self') return;
   const url = URL.parse(link.href);
   if (!url || url.origin !== window.location.origin || url.hash) return;

@@ -1,3 +1,7 @@
+import { lazyScreen } from '../../app/route';
 import type { Route } from '../../app/route';
-import { ProjectsScreen } from './ProjectsScreen';
-export default { name: 'projects', paths: ['/projects'], Screen: ProjectsScreen } satisfies Route;
+
+export default {
+  name: 'projects', paths: ['/projects'],
+  ...lazyScreen(() => import('./ProjectsScreen').then(m => m.ProjectsScreen)),
+} satisfies Route;

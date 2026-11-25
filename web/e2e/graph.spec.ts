@@ -3,32 +3,55 @@ import type { Page } from '@playwright/test';
 
 const isElkAsset = (url: string) => /^elk\.bundled-[^/]+\.js$/.test(new URL(url).pathname.split('/').at(-1) ?? '');
 async function appAssetAlias(page: Page) {
-  const alias = '/assets/index-elk-regression.js', observed: string[] = [];
-  let original = '';
-  page.on('request', request => { if (new URL(request.url()).pathname === alias) observed.push(alias); });
-  await page.route('**/usage', async route => {
+  const aliasName = 'index-elk-regression.js';
+  const alias = `/assets/${aliasName}`, observed: string[] = [], duplicates: string[] = [];
+  let original = '', originalName = '';
+  const onRequest = (request: { url(): string }) => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === alias) observed.push(alias);
+    if (original && pathname === original) duplicates.push(pathname);
+  };
+  page.on('request', onRequest);
+  const rewriteDoc = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
     const response = await route.fetch(), html = await response.text();
-    const script = html.match(/src="(\/assets\/index-[^"]+\.js)"/);
+    const script = html.match(/src="(\/assets\/(index-[^"]+\.js))"/);
     if (!script) throw new Error('Missing built application entry');
     original = script[1];
-    await route.fulfill({ response, body: html.replace(original, alias) });
-  });
-  await page.route('**' + alias, async route => {
-    const response = await route.fetch({ url: new URL(original, route.request().url()).href });
-    await route.fulfill({ response });
-  });
-  return observed;
+    originalName = script[2];
+    await route.fulfill({ response, body: html.replaceAll(original, alias) });
+  };
+  const rewriteJs = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const url = pathname === alias ? new URL(original, route.request().url()).href : route.request().url();
+    const response = await route.fetch({ url });
+    const body = await response.text();
+    const rewritten = originalName && body.includes(originalName) ? body.replaceAll(originalName, aliasName) : body;
+    await route.fulfill({ response, body: rewritten });
+  };
+  await page.route('**/usage', rewriteDoc);
+  await page.route('**/assets/*.js', rewriteJs);
+  return {
+    observed,
+    duplicates,
+    stop: async () => {
+      page.off('request', onRequest);
+      await page.unrouteAll({ behavior: 'wait' });
+    },
+  };
 }
 
 test('graph lazily loads ELK, selects incident edges, navigates a Task and restores scroll/focus', async ({ page }) => {
   const elkRequests: string[] = [];
   page.on('request', request => { if (isElkAsset(request.url())) elkRequests.push(request.url()); });
-  const aliases = await appAssetAlias(page);
+  const alias = await appAssetAlias(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/usage');
-  await expect(page.getByRole('banner').getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
-  expect(aliases).toContain('/assets/index-elk-regression.js');
+  await expect(page.getByRole('grid', { name: '상세 사용량', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(alias.observed).toEqual(['/assets/index-elk-regression.js']);
+  expect(alias.duplicates).toEqual([]);
   expect(elkRequests).toHaveLength(0);
+  await alias.stop();
   await page.goto('/tasks?view=graph');
   const node = page.locator('.graph-node[data-task*="board-states"]').first();
   await expect(node).toBeVisible();

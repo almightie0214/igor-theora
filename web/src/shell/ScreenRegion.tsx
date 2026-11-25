@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from '../app/address';
+import { ErrorBoundary } from '../app/ErrorBoundary';
+import { t } from '../app/language';
 import type { Route } from '../app/route';
 import { ReloadActivity } from '../header/ReloadBoundary';
 import { TablePublicationContext } from '../parts/table/types';
@@ -61,7 +63,7 @@ function returnScope(route: Route, address: Address) {
   if (route.name === 'decisions') return JSON.stringify([address.project, address.search, address.page]);
 }
 
-type Entry = { key: string; route: Route; address: Address };
+type Entry = { key: string; route: Route; address: Address; visit: number };
 function screenKey(route: Route, address: Address) {
   // The board list owns route/project; PanelLayout owns source/Goal/Task details.
   if (route.name === 'workspace' || (route.name === 'board' || route.name === 'graph') && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
@@ -69,24 +71,44 @@ function screenKey(route: Route, address: Address) {
   return JSON.stringify([route.name, address.project, address.source, target ? address.path : '']);
 }
 
+function ScreenContent({ route, address, onReady }: { route: Route; address: Address; onReady?: () => void }) {
+  useEffect(() => { onReady?.(); }, [onReady]);
+  return <route.Screen address={address} />;
+}
+
 /** Only visited destinations are mounted. Query changes update the current screen
  * without replacing its state; project/target identities never share a draft. */
-export function RegisteredScreens({ route, address, fallback }: {
+export function RegisteredScreens({ route, address, fallback, onScreenReady, onScreenError }: {
   route?: Route; address: Address; fallback: ReactNode;
+  onScreenReady?: () => void; onScreenError?: (error: unknown) => void;
 }) {
   const key = route ? screenKey(route, address) : '';
-  const [visited, setVisited] = useState<Entry[]>([]);
-  const current = visited.find(entry => entry.key === key);
-  if (route && current?.address.url.href !== address.url.href) {
-    const entry = { key, route, address };
-    setVisited([...visited.filter(item => item.key !== key), entry]);
+  const [nav, setNav] = useState<{ visited: Entry[]; activeKey: string }>({ visited: [], activeKey: '' });
+  const current = nav.visited.find(entry => entry.key === key);
+  if (route && (nav.activeKey !== key || current?.address.url.href !== address.url.href)) {
+    const visit = current ? (nav.activeKey !== key ? current.visit + 1 : current.visit) : 1;
+    const entry = { key, route, address, visit };
+    const visited = current
+      ? nav.visited.map(item => (item.key === key ? entry : item))
+      : [...nav.visited, entry];
+    setNav({ visited, activeKey: key });
+  } else if (!route && nav.activeKey !== '') {
+    setNav({ visited: nav.visited, activeKey: '' });
   }
   return <>
-    {visited.map(entry => <ReloadActivity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
-      <ScreenRegion returnScope={returnScope(entry.route, entry.key === key ? address : entry.address)}>
-        <entry.route.Screen address={entry.key === key ? address : entry.address} />
-      </ScreenRegion>
-    </ReloadActivity>)}
+    {nav.visited.map(entry => {
+      const active = entry.key === key;
+      const entryAddress = active ? address : entry.address;
+      return <ReloadActivity key={entry.key} mode={active ? 'visible' : 'hidden'}>
+        <ScreenRegion returnScope={returnScope(entry.route, entryAddress)}>
+          <ErrorBoundary resetKey={`${entry.visit}:${entryAddress.url.href}`} onError={onScreenError}>
+            <Suspense fallback={<main role="status" className="app-message">{t('불러오는 중')}</main>}>
+              <ScreenContent route={entry.route} address={entryAddress} onReady={active ? onScreenReady : undefined} />
+            </Suspense>
+          </ErrorBoundary>
+        </ScreenRegion>
+      </ReloadActivity>;
+    })}
     {!route && <ScreenRegion key={address.url.href}>{fallback}</ScreenRegion>}
   </>;
 }

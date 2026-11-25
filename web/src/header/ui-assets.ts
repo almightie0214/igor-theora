@@ -47,6 +47,14 @@ export class UiAssetTracker {
     this.failedStyle = undefined;
   }
 
+  hasBaselinePage(): boolean {
+    return this.baseline.page !== undefined;
+  }
+
+  hasPageChanged(page: string | undefined): boolean {
+    return this.baseline.page !== undefined && page !== undefined && this.baseline.page !== page;
+  }
+
   observe(
     next: AssetVersion,
     hidden: boolean,
