@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { t } from '../../app/language';
 import { SmallLabelButton } from '../../parts/controls';
 import { ColorControls } from './ColorControls';
-import type { UpdateResult } from './ColorControls';
+import type { ColorInputDraft, UpdateResult } from './ColorControls';
 import { catalog, roleNames } from './catalog';
 import type { Part } from './catalog';
 import { followers, labelMode, linkedKey, mode, paletteColors, partDefault, sourceRule } from './calc/variables';
@@ -52,15 +52,23 @@ function Followers({ token, edit, declared }: { token: string; edit: ThemeEdit; 
   const following = names.slice(0, 4).join(' · ') + (names.length > 4 ? ' · ' + t('외 {0}곳', names.length - 4) : '');
   return following ? <p>{t('같이 바뀜 · {0}', following)}</p> : null;
 }
-export function Palette({ token, part, edit, savedVars, declared, rules, isCustom, update, onDiscard, startPick, back }: {
-  token: string; part: Part; edit: ThemeEdit; savedVars: Variables; declared: Variables; rules: ThemeRule[];
-  isCustom: boolean; back?: () => void;
+export function Palette({ token, part, edit, savedVars, colorDrafts, getColorDraft, setColorDraft, onActiveToken, declared, rules, isCustom, update, onDiscard, startPick, back }: {
+  token: string; part: Part; edit: ThemeEdit; savedVars: Variables;
+  colorDrafts: Readonly<Record<string, ColorInputDraft>>;
+  getColorDraft: (key: string) => ColorInputDraft | undefined;
+  setColorDraft: (key: string, next: ColorInputDraft | undefined) => void;
+  onActiveToken: (key: string | null) => void;
+  declared: Variables; rules: ThemeRule[]; isCustom: boolean; back?: () => void;
   update: (key: string, value: string, commit: boolean) => UpdateResult; onDiscard: () => void;
   startPick: (kind: 'import' | 'link', key: string) => void;
 }) {
   const [sharedKey, setSharedKey] = useState(''), [error, setError] = useState('');
   // Shared color navigation is local to this palette; the target is passed explicitly to the editor.
   const key = sharedKey || token, info = paletteInfo(key, part, edit, declared);
+  useLayoutEffect(() => {
+    onActiveToken(key);
+    return () => onActiveToken(null);
+  }, [key, onActiveToken]);
   const choose = (value: string, commit: boolean) => {
     const res = update(key, value, commit);
     setError(res === 'cycle' ? t('순환') : '');
@@ -83,7 +91,8 @@ export function Palette({ token, part, edit, savedVars, declared, rules, isCusto
     <Followers token={key} edit={edit} declared={declared} />
     {info.chosen === 'direct' && <code className="theme-raw">{edit.vars[key]}</code>}
     {error && <p role="alert">{error}</p>}
-    {!info.isLabel && info.chosen === 'direct' && <ColorControls value={edit.vars[key]} savedValue={savedVars[key]}
+    {!info.isLabel && info.chosen === 'direct' && <ColorControls key={key} value={edit.vars[key]} savedValue={savedVars[key]}
+      draft={colorDrafts[key]} getDraft={() => getColorDraft(key)} setDraft={next => setColorDraft(key, next)}
       colors={paletteColors(rules)} isCustom={isCustom} choose={choose} onDiscard={onDiscard} />}
   </>;
 }

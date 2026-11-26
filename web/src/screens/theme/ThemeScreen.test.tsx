@@ -371,27 +371,55 @@ it('keeps built-in theme edits as drafts until Save creates one custom theme', a
   expect(saved[0]).toMatchObject({ name: '새 사용자 테마', base: 'light', scheme: 'dark' });
 });
 
-it('does not save invalid hex or numeric values on blur and preserves the typed text', async () => {
+it('does not save invalid hex or numeric values on real focus move and keeps text, error, and reload guard across close/reopen', async () => {
+  const user = userEvent.setup();
+  let reloads = 0;
   const initial: CustomTheme = { id: 'custom-3', name: '검증 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
   const storage = savedCustomStorage(initial);
-  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+  const view = mountTheme(<ThemeEditor current={initial} rules={rules} />, storage, () => { reloads++; });
+  const pushPage = (page: string) => act(() => {
+    view.store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: { project: { id: 'A', name: 'A' }, engine: { ui_revision: page, ui_page: page, ui_style: 's1' } } }] });
+  });
+  pushPage('page-1');
   const palette = await openPalette();
 
   const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
-  fireEvent.focus(hexInput);
-  fireEvent.change(hexInput, { target: { value: '#123' } });
-  fireEvent.blur(hexInput);
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  await user.clear(hexInput);
+  await user.type(hexInput, '#123');
+  await user.click(nameInput);
+  expect(document.activeElement).toBe(nameInput);
   expect(storage.writes).toEqual([]);
+  expect(hexInput.isConnected).toBe(true);
   expect(hexInput.value).toBe('#123');
   expect(hexInput.getAttribute('aria-invalid')).toBe('true');
 
   const hueInput = within(palette).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
-  fireEvent.focus(hueInput);
-  fireEvent.change(hueInput, { target: { value: '999' } });
-  fireEvent.blur(hueInput);
+  await user.clear(hueInput);
+  await user.type(hueInput, '999');
+  await user.click(nameInput);
+  expect(document.activeElement).toBe(nameInput);
   expect(storage.writes).toEqual([]);
+  expect(hueInput.isConnected).toBe(true);
   expect(hueInput.value).toBe('999');
   expect(hueInput.getAttribute('aria-invalid')).toBe('true');
+
+  // Closing with Back or Escape still retains drafts, errors, and ReloadBoundary protection.
+  await user.click(within(palette).getByRole('button', { name: '뒤로' }));
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+  pushPage('page-2');
+  const confirm = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(reloads).toBe(0);
+  await user.click(within(confirm).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+
+  const roles = await screen.findByRole('dialog', { name: '주 버튼' });
+  await user.click(within(roles).getByRole('button', { name: '주 버튼 · 배경' }));
+  const reopened = await screen.findByRole('dialog', { name: '색 팔레트' });
+  expect((within(reopened).getByRole('textbox', { name: '16진수' }) as HTMLInputElement).value).toBe('#123');
+  expect(within(reopened).getByRole('textbox', { name: '16진수' }).getAttribute('aria-invalid')).toBe('true');
+  expect((within(reopened).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement).value).toBe('999');
+  expect(within(reopened).getByRole('textbox', { name: '색상 값' }).getAttribute('aria-invalid')).toBe('true');
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#123456');
 });
 
@@ -448,28 +476,31 @@ it('reverts a custom theme to the saved values on save failure and retries on re
 });
 
 it('leaves unedited hex blur harmless for translucent colors and sibling invalid drafts', async () => {
+  const user = userEvent.setup();
   const translucent = 'color-mix(in srgb, #123456 50%, transparent)';
   const initial: CustomTheme = { id: 'custom-5', name: '반투명 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': translucent } };
   const storage = savedCustomStorage(initial);
   mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
-  const palette = await openPalette();
-
-  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
-  fireEvent.focus(hexInput);
-  fireEvent.blur(hexInput);
+  const first = await openPalette();
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  await user.click(within(first).getByRole('textbox', { name: '16진수' }));
+  await user.click(nameInput);
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
   expect(storage.writes).toEqual([]);
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe(translucent);
 
+  const palette = await openPalette();
   const valueInput = within(palette).getByRole('textbox', { name: '명도 값' }) as HTMLInputElement;
-  fireEvent.focus(valueInput);
-  fireEvent.change(valueInput, { target: { value: '999' } });
-  fireEvent.blur(valueInput);
+  await user.clear(valueInput);
+  await user.type(valueInput, '999');
+  await user.click(within(palette).getByRole('textbox', { name: '16진수' }));
   expect(valueInput.value).toBe('999');
   expect(valueInput.getAttribute('aria-invalid')).toBe('true');
 
-  fireEvent.focus(hexInput);
-  fireEvent.blur(hexInput);
+  await user.click(nameInput);
+  expect(document.activeElement).toBe(nameInput);
   expect(storage.writes).toEqual([]);
+  expect(valueInput.isConnected).toBe(true);
   expect(valueInput.value).toBe('999');
   expect(valueInput.getAttribute('aria-invalid')).toBe('true');
 });
@@ -482,26 +513,24 @@ it('reverts preview when valid hex becomes invalid and preserves invalid draft a
   const palette = await openPalette();
 
   const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
-  fireEvent.focus(hexInput);
-  fireEvent.change(hexInput, { target: { value: '#654321' } });
+  await user.clear(hexInput);
+  await user.type(hexInput, '#654321');
   expect(inline('--p-primary-bg')).toBe('#654321');
-  fireEvent.change(hexInput, { target: { value: '#65432' } });
+  await user.keyboard('{Backspace}');
   expect(inline('--p-primary-bg')).toBe('#123456');
-  fireEvent.blur(hexInput);
-  expect(hexInput.value).toBe('#65432');
-  expect(hexInput.getAttribute('aria-invalid')).toBe('true');
   expect(storage.writes).toEqual([]);
 
   const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
-  fireEvent.focus(nameInput);
-  fireEvent.change(nameInput, { target: { value: '이름만 저장' } });
-  fireEvent.keyDown(nameInput, { key: 'Enter' });
-  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0]).toMatchObject({ name: '이름만 저장', vars: { '--p-primary-bg': '#123456' } });
+  await user.clear(nameInput);
+  await user.type(nameInput, '이름만 저장{Enter}');
+  expect(hexInput.isConnected).toBe(true);
   expect(hexInput.value).toBe('#65432');
   expect(hexInput.getAttribute('aria-invalid')).toBe('true');
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0]).toMatchObject({ name: '이름만 저장', vars: { '--p-primary-bg': '#123456' } });
 
   await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
   await user.click(await screen.findByRole('option', { name: '다크' }));
+  expect(hexInput.isConnected).toBe(true);
   expect(hexInput.value).toBe('#65432');
   expect(hexInput.getAttribute('aria-invalid')).toBe('true');
 });

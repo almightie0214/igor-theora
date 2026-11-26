@@ -21,14 +21,14 @@ export function memoryStorage(initial: Record<string, string> = {}) {
   };
   return storage;
 }
-export function mountTheme(children: ReactNode, storage = memoryStorage()) {
+export function mountTheme(children: ReactNode, storage = memoryStorage(), reload = () => {}) {
   language();
   document.documentElement.removeAttribute('style');
   const api = new ApiClient(async () => new Response('{}'));
   const store = new ConsoleStore(api);
   store.base(base('A')); store.setVisible(true);
   const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A">
-    <ReloadBoundary reload={() => {}}><ThemeServices storage={storage}>{children}</ThemeServices></ReloadBoundary>
+    <ReloadBoundary reload={reload}><ThemeServices storage={storage}>{children}</ThemeServices></ReloadBoundary>
   </CurrentProjectContext></ConsoleDataProvider>);
   return { storage, store, ...view };
 }

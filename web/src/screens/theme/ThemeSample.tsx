@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button as AriaButton, Dialog, DialogTrigger } from 'react-aria-components';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
@@ -52,9 +52,30 @@ function dialogLabel(part: Part, picking: Picking, selection: Selection) {
   if (picking) return picking.kind === 'import' ? t('가져올 색 · {0}', part.name) : t('연결할 색 · {0}', part.name);
   return selection?.part.id === part.id && selection.role ? t('색 팔레트') : part.name;
 }
-function PartControl({ part, selection, setSelection, picking, chooseSource, valueText, palette }: {
+function NonModalDialog({ label, focusKey, children }: { label: string; focusKey: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
+  }, [focusKey]);
+  return <div ref={ref} role="dialog" aria-label={label} tabIndex={-1} className="surface-popover-dialog">{children}</div>;
+}
+function PartPopover({ picking, selection, label, shouldClosePopover, children }: {
+  picking: Picking; selection: Selection; label: string;
+  shouldClosePopover?: (element: Element) => boolean; children: ReactNode;
+}) {
+  const nonModal = Boolean(picking || selection?.role);
+  const focusKey = picking ? 'pick:' + picking.target : 'role:' + (selection?.role ?? '');
+  return <SurfacePopover key={nonModal ? 'non-modal' : 'modal'} className={'theme-roles' + (picking ? ' theme-source-menu' : '')}
+    isNonModal={nonModal} shouldCloseOnInteractOutside={picking ? undefined : shouldClosePopover}>
+    {nonModal ? <NonModalDialog label={label} focusKey={focusKey}>{children}</NonModalDialog>
+      : <Dialog aria-label={label} className="surface-popover-dialog">{children}</Dialog>}
+  </SurfacePopover>;
+}
+function PartControl({ part, selection, setSelection, picking, chooseSource, valueText, shouldClosePopover, palette }: {
   part: Part; selection: Selection; setSelection: (selection: Selection) => void; picking: Picking;
   chooseSource: (key: string) => void; valueText: (key: string) => string;
+  shouldClosePopover?: (element: Element) => boolean;
   palette: (key: string, back: () => void) => ReactNode;
 }) {
   // The open source menu belongs to one pick; a new or finished pick never reopens it.
@@ -75,23 +96,21 @@ function PartControl({ part, selection, setSelection, picking, chooseSource, val
     <AriaButton className="theme-sample-part" aria-label={part.name} data-part={part.id} isDisabled={!!picking && !allowed}>
       <SampleFace part={part} />
     </AriaButton>
-    <SurfacePopover className={'theme-roles' + (picking ? ' theme-source-menu' : '')}
-      isNonModal={!!picking || !!selection?.role}>
-      <Dialog aria-label={label} className="surface-popover-dialog">
-        <PartDialog part={part} picking={picking} selection={selection} setSelection={setSelection}
-          chooseSource={key => { setSource(null); chooseSource(key); }} roles={{ valueText }} palette={palette} />
-      </Dialog>
-    </SurfacePopover>
+    <PartPopover picking={picking} selection={selection} label={label} shouldClosePopover={shouldClosePopover}>
+      <PartDialog part={part} picking={picking} selection={selection} setSelection={setSelection}
+        chooseSource={key => { setSource(null); chooseSource(key); }} roles={{ valueText }} palette={palette} />
+    </PartPopover>
   </DialogTrigger>;
 }
-export function ThemeSample({ parts, selection, setSelection, picking, chooseSource, valueText, palette }: {
+export function ThemeSample({ parts, selection, setSelection, picking, chooseSource, valueText, shouldClosePopover, palette }: {
   parts: Part[]; selection: Selection; setSelection: (selection: Selection) => void; picking: Picking;
   chooseSource: (key: string) => void; valueText: (key: string) => string;
+  shouldClosePopover?: (element: Element) => boolean;
   palette: (key: string, part: Part, back: () => void) => ReactNode;
 }) {
   return <div className="theme-sample-scroll"><div className="theme-sample" aria-label={t('테마 샘플')}>
     {parts.map(part => <PartControl key={part.id} part={part} selection={selection} setSelection={setSelection}
-      picking={picking} chooseSource={chooseSource} valueText={valueText}
+      picking={picking} chooseSource={chooseSource} valueText={valueText} shouldClosePopover={shouldClosePopover}
       palette={(key, back) => palette(key, part, back)} />)}
   </div></div>;
 }
