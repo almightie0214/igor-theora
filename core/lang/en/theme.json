@@ -219,5 +219,7 @@
   "연결 · {0} {1}": "Connected · {0} {1}",
   "색을 읽을 수 없습니다": "Cannot read the color",
   "같이 바뀜 · {0}": "Also changes · {0}",
-  "외 {0}곳": "{0} more"
+  "외 {0}곳": "{0} more",
+  "#RRGGBB 형식으로 입력하세요.": "Enter a color in #RRGGBB format.",
+  "0~{0} 정수를 입력하세요.": "Enter an integer from 0 to {0}."
 }

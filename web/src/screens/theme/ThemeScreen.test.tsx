@@ -1,9 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ThemeEditor } from './ThemeEditor';
 import { ThemeList } from './ThemeList';
 import { inline, memoryStorage, mountTheme, root } from './test-helpers';
+import type { CustomTheme } from './calc/custom';
 import type { ThemeRule } from './calc/variables';
 
 const rules: ThemeRule[] = [
@@ -29,7 +30,7 @@ const rules: ThemeRule[] = [
   { selector: '[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
 ];
 const current = { id: 'light', name: '기본 라이트', scheme: 'light' as const };
-afterEach(() => { root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function openPalette(part = '주 버튼', role = '배경') {
   const user = userEvent.setup();
@@ -186,9 +187,13 @@ it('saves once under the same id and deletes the custom theme after one confirma
   expect(storage.data.get('theme')).toBe(saved[0].id);
   first.unmount();
   mountTheme(<ThemeEditor current={saved[0]} rules={rules} />, storage);
-  await user.type(screen.getByRole('textbox', { name: '이름' }), '!');
-  await user.click(screen.getByRole('button', { name: '저장' }));
-  expect(JSON.parse(storage.data.get('customThemes')!)).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '취소' })).toBeNull();
+  const nameField = screen.getByRole('textbox', { name: '이름' });
+  await user.type(nameField, '!{Enter}');
+  const updated = JSON.parse(storage.data.get('customThemes')!) as CustomTheme[];
+  expect(updated).toHaveLength(1);
+  expect(updated[0].name).toBe('내 테마!');
   await user.click(screen.getByRole('button', { name: '삭제' }));
   expect(screen.getByRole('dialog', { name: '정말 삭제' })).toBeTruthy();
   expect(JSON.parse(storage.data.get('customThemes')!)).toHaveLength(1);
@@ -237,4 +242,207 @@ it('restores an unfinished edit when a saved-theme preview ends', async () => {
   await act(async () => { await user.unhover(screen.getByRole('button', { name: '기본 다크' })); });
   expect(root().dataset.theme).toBe('light');
   expect(inline('--p-primary-bg')).toBe('#654321');
+});
+
+function savedCustomStorage(theme: CustomTheme) {
+  return memoryStorage({ theme: theme.id, customThemes: JSON.stringify([theme]) });
+}
+
+it('saves typed edits on a custom theme only on blur or non-IME Enter and persists across reopen', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-1', name: '기존 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  const first = mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  fireEvent.focus(nameInput);
+  fireEvent.change(nameInput, { target: { value: '바뀐 테마' } });
+  act(() => { vi.advanceTimersByTime(1500); });
+  expect(storage.writes).toEqual([]);
+  fireEvent.compositionStart(nameInput);
+  fireEvent.keyDown(nameInput, { key: 'Enter' });
+  fireEvent.compositionEnd(nameInput);
+  expect(storage.writes).toEqual([]);
+  fireEvent.keyDown(nameInput, { key: 'Enter' });
+  expect(storage.writes).toEqual(['customThemes']);
+  fireEvent.blur(nameInput);
+  expect(storage.writes).toEqual(['customThemes']);
+  vi.useRealTimers();
+
+  const palette = await openPalette();
+  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  fireEvent.focus(hexInput);
+  fireEvent.change(hexInput, { target: { value: '#654321' } });
+  act(() => { vi.advanceTimersByTime(1500); });
+  expect(storage.writes).toEqual(['customThemes']);
+  fireEvent.compositionStart(hexInput);
+  fireEvent.keyDown(hexInput, { key: 'Enter' });
+  fireEvent.compositionEnd(hexInput);
+  expect(storage.writes).toEqual(['customThemes']);
+  fireEvent.blur(hexInput);
+  expect(storage.writes).toEqual(['customThemes', 'customThemes']);
+  vi.useRealTimers();
+
+  const hueInput = within(palette).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  fireEvent.focus(hueInput);
+  fireEvent.change(hueInput, { target: { value: '120' } });
+  act(() => { vi.advanceTimersByTime(1500); });
+  expect(storage.writes).toEqual(['customThemes', 'customThemes']);
+  fireEvent.keyDown(hueInput, { key: 'Enter' });
+  expect(storage.writes).toEqual(['customThemes', 'customThemes', 'customThemes']);
+  fireEvent.blur(hueInput);
+  expect(storage.writes).toEqual(['customThemes', 'customThemes', 'customThemes']);
+  vi.useRealTimers();
+  first.unmount();
+
+  const stored = JSON.parse(storage.data.get('customThemes')!) as CustomTheme[];
+  expect(stored).toHaveLength(1);
+  expect(stored[0].name).toBe('바뀐 테마');
+  expect(stored[0].vars['--p-primary-bg']).not.toBe('#654321');
+  mountTheme(<ThemeEditor current={stored[0]} rules={rules} />, storage);
+  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('바뀐 테마');
+  expect(inline('--p-primary-bg')).toBe(stored[0].vars['--p-primary-bg']);
+  await user.click(screen.getByRole('button', { name: /^주 버튼$/ }));
+  const reopenedRoles = await screen.findByRole('dialog', { name: '주 버튼' });
+  await user.click(within(reopenedRoles).getByRole('button', { name: '주 버튼 · 배경' }));
+  expect((await screen.findByRole('textbox', { name: '16진수' }) as HTMLInputElement).value).toBe(stored[0].vars['--p-primary-bg']);
+});
+
+it('saves chosen values and completed drags on a custom theme without a save button', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-2', name: '고르기 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+  expect(screen.queryByRole('button', { name: '저장' })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
+  await user.click(await screen.findByRole('option', { name: '다크' }));
+  expect(storage.writes).toHaveLength(1);
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].scheme).toBe('dark');
+
+  const ratio = screen.getByRole('slider', { name: '상태 바탕 = 상태색을 바탕에 얹는 양' });
+  await user.click(ratio);
+  await user.keyboard('{ArrowRight}');
+  expect(storage.writes).toHaveLength(2);
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--mix-status-bg']).toMatch(/%$/);
+
+  const palette = await openPalette();
+  await user.click(within(palette).getByRole('button', { name: /^색 1$/ }));
+  expect(storage.writes).toHaveLength(3);
+  const pickedColor = (JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg'];
+  expect(pickedColor).toMatch(/^#[\da-f]{6}$/i);
+
+  const area = palette.querySelector('.theme-color-area') as HTMLDivElement;
+  area.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+  area.setPointerCapture = () => {};
+  fireEvent.pointerDown(area, { button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+  fireEvent.pointerMove(area, { button: 0, pointerId: 1, clientX: 80, clientY: 20 });
+  expect(storage.writes).toHaveLength(3);
+  fireEvent.pointerUp(area, { button: 0, pointerId: 1, clientX: 80, clientY: 20 });
+  expect(storage.writes).toHaveLength(4);
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).not.toBe(pickedColor);
+
+  await user.click(within(palette).getByRole('button', { name: '자동' }));
+  expect(storage.writes).toHaveLength(5);
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBeUndefined();
+});
+
+it('keeps built-in theme edits as drafts until Save creates one custom theme', async () => {
+  const user = userEvent.setup(), storage = memoryStorage({ theme: 'light' });
+  mountTheme(<ThemeEditor current={current} rules={rules} />, storage);
+  const nameInput = screen.getByRole('textbox', { name: '이름' });
+  await user.clear(nameInput);
+  await user.type(nameInput, '새 사용자 테마{Enter}');
+  fireEvent.blur(nameInput);
+  await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
+  await user.click(await screen.findByRole('option', { name: '다크' }));
+  const ratio = screen.getByRole('slider', { name: '상태 바탕 = 상태색을 바탕에 얹는 양' });
+  await user.click(ratio);
+  await user.keyboard('{ArrowRight}');
+  expect(storage.data.has('customThemes')).toBe(false);
+  expect(storage.writes).toEqual([]);
+
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  const saved = JSON.parse(storage.data.get('customThemes')!) as CustomTheme[];
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ name: '새 사용자 테마', base: 'light', scheme: 'dark' });
+});
+
+it('does not save invalid hex or numeric values on blur and preserves the typed text', async () => {
+  const initial: CustomTheme = { id: 'custom-3', name: '검증 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+  const palette = await openPalette();
+
+  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  fireEvent.focus(hexInput);
+  fireEvent.change(hexInput, { target: { value: '#123' } });
+  fireEvent.blur(hexInput);
+  expect(storage.writes).toEqual([]);
+  expect(hexInput.value).toBe('#123');
+  expect(hexInput.getAttribute('aria-invalid')).toBe('true');
+
+  const hueInput = within(palette).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
+  fireEvent.focus(hueInput);
+  fireEvent.change(hueInput, { target: { value: '999' } });
+  fireEvent.blur(hueInput);
+  expect(storage.writes).toEqual([]);
+  expect(hueInput.value).toBe('999');
+  expect(hueInput.getAttribute('aria-invalid')).toBe('true');
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#123456');
+});
+
+it('reverts a custom theme to the saved values on save failure and retries on request', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-4', name: '원래 이름', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  const realSetItem = storage.setItem.bind(storage);
+  let fail = true;
+  storage.setItem = (key, value) => {
+    if (fail) throw new Error('quota exceeded');
+    realSetItem(key, value);
+  };
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+
+  await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
+  await user.click(await screen.findByRole('option', { name: '다크' }));
+  expect(root().dataset.scheme).toBe('light');
+  expect((await screen.findByRole('alert')).textContent).toContain('quota exceeded');
+  fail = false;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(root().dataset.scheme).toBe('dark');
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].scheme).toBe('dark');
+
+  fail = true;
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  fireEvent.focus(nameInput);
+  fireEvent.change(nameInput, { target: { value: '실패 이름' } });
+  fireEvent.keyDown(nameInput, { key: 'Enter' });
+  expect(nameInput.value).toBe('원래 이름');
+  expect((await screen.findByRole('alert')).textContent).toContain('quota exceeded');
+  fail = false;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(nameInput.value).toBe('실패 이름');
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].name).toBe('실패 이름');
+
+  const palette = await openPalette();
+  fail = true;
+  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  fireEvent.focus(hexInput);
+  fireEvent.change(hexInput, { target: { value: '#abcdef' } });
+  fireEvent.blur(hexInput);
+  expect(hexInput.value).toBe('#123456');
+  expect(inline('--p-primary-bg')).toBe('#123456');
+  expect((await screen.findByRole('alert')).textContent).toContain('quota exceeded');
+  fail = false;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(hexInput.value).toBe('#abcdef');
+  expect(inline('--p-primary-bg')).toBe('#abcdef');
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#abcdef');
 });

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { t } from '../../app/language';
 import { SmallLabelButton } from '../../parts/controls';
 import { ColorControls } from './ColorControls';
+import type { UpdateResult } from './ColorControls';
 import { catalog, roleNames } from './catalog';
 import type { Part } from './catalog';
 import { followers, labelMode, linkedKey, mode, paletteColors, partDefault, sourceRule } from './calc/variables';
@@ -51,14 +52,20 @@ function Followers({ token, edit, declared }: { token: string; edit: ThemeEdit; 
   const following = names.slice(0, 4).join(' · ') + (names.length > 4 ? ' · ' + t('외 {0}곳', names.length - 4) : '');
   return following ? <p>{t('같이 바뀜 · {0}', following)}</p> : null;
 }
-export function Palette({ token, part, edit, declared, rules, update, startPick, back }: {
-  token: string; part: Part; edit: ThemeEdit; declared: Variables; rules: ThemeRule[]; back?: () => void;
-  update: (key: string, value: string) => boolean; startPick: (kind: 'import' | 'link', key: string) => void;
+export function Palette({ token, part, edit, savedVars, declared, rules, isCustom, update, onDiscard, startPick, back }: {
+  token: string; part: Part; edit: ThemeEdit; savedVars: Variables; declared: Variables; rules: ThemeRule[];
+  isCustom: boolean; back?: () => void;
+  update: (key: string, value: string, commit: boolean) => UpdateResult; onDiscard: () => void;
+  startPick: (kind: 'import' | 'link', key: string) => void;
 }) {
   const [sharedKey, setSharedKey] = useState(''), [error, setError] = useState('');
   // Shared color navigation is local to this palette; the target is passed explicitly to the editor.
   const key = sharedKey || token, info = paletteInfo(key, part, edit, declared);
-  const choose = (value: string) => { const ok = update(key, value); setError(ok ? '' : t('순환')); return ok; };
+  const choose = (value: string, commit: boolean) => {
+    const res = update(key, value, commit);
+    setError(res === 'cycle' ? t('순환') : '');
+    return res;
+  };
   const setMode = (next: string) => {
     if (next === 'import' || next === 'link') { startPick(next, key); return; }
     let value = next === 'auto' ? '' : next === 'black' ? '#000000' : next === 'white' ? '#ffffff' : edit.vars[key] || '#000000';
@@ -67,7 +74,7 @@ export function Palette({ token, part, edit, declared, rules, update, startPick,
       if (sampled === null) { setError(t('색을 읽을 수 없습니다')); return; }
       value = sampled;
     }
-    choose(value);
+    choose(value, true);
   };
   return <>{back && <SmallLabelButton aria-label={t('뒤로')} onPress={back}>{t('뒤로')}</SmallLabelButton>}<h3>{info.name}</h3><div className="theme-modes">
     {modeOptions(info.isLabel, info.shared).map(([id, label]) => <SmallLabelButton key={id} aria-pressed={info.chosen === id} onPress={() => setMode(id)}>{label}</SmallLabelButton>)}
@@ -76,6 +83,7 @@ export function Palette({ token, part, edit, declared, rules, update, startPick,
     <Followers token={key} edit={edit} declared={declared} />
     {info.chosen === 'direct' && <code className="theme-raw">{edit.vars[key]}</code>}
     {error && <p role="alert">{error}</p>}
-    {!info.isLabel && info.chosen === 'direct' && <ColorControls value={edit.vars[key]} colors={paletteColors(rules)} choose={choose} />}
+    {!info.isLabel && info.chosen === 'direct' && <ColorControls value={edit.vars[key]} savedValue={savedVars[key]}
+      colors={paletteColors(rules)} isCustom={isCustom} choose={choose} onDiscard={onDiscard} />}
   </>;
 }

@@ -39,7 +39,7 @@
 .theme-palette p { color: var(--text-sub); }
 .theme-swatch { display: inline-block; width: 16px; height: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); flex: none; }
 .theme-raw { display: block; margin-block: var(--sp-2); overflow-wrap: anywhere; }
-.theme-error { color: var(--danger-text); }
+.theme-error { color: var(--danger-text); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .theme-color-row { display: grid; grid-template-columns: minmax(0,1fr) 64px; gap: var(--sp-2); align-items: end; margin-bottom: var(--sp-2); }
 .theme-color-row .control-label { font-size: var(--fs-sm); }
 .theme-palette-colors { display: flex; gap: var(--sp-1); overflow-x: auto; margin-block: var(--sp-2); }

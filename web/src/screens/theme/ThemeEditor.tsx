@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../app/language';
-import { useReloadDraft } from '../../header/ReloadBoundary';
+import { useOptionalReload, useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { ConfirmDialog, SelectionList } from '../../parts/surfaces';
+import { useCommitHandlers } from '../settings/fields';
 import { catalog, ratios } from './catalog';
 import { ColorRange } from './ColorControls';
+import type { UpdateResult } from './ColorControls';
 import { cyclic, declarations, ratioAmount } from './calc/variables';
 import type { RatioKey, Scheme, ThemeEdit, ThemeRule } from './calc/variables';
 import type { CustomTheme } from './calc/custom';
@@ -16,24 +18,122 @@ import { ThemeSample } from './ThemeSample';
 import type { Picking, Selection } from './ThemeSample';
 import { Palette, valueText } from './Palette';
 
-export function ThemeEditor({ current, rules: supplied }: { current: Theme; rules?: ThemeRule[] }) {
-  const service = useThemes(), { parts } = catalog(), root = useRef<HTMLDivElement>(null);
-  const [edit, setEdit] = useState<ThemeEdit>(() => ({ base: current.base ?? current.id, scheme: current.scheme, vars: { ...current.vars } }));
-  const [name, setName] = useState(current.base ? current.name : t('나의 테마')), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const [picking, setPicking] = useState<Picking>(null), [selection, setSelection] = useState<Selection>(null);
-  const rules = useMemo(() => supplied ?? themeRules(), [supplied]);
-  const declared = declarations(rules, edit.base, edit.scheme);
-  const saved = useRef({ edit, name });
+type SavedSnapshot = { edit: ThemeEdit; name: string };
+
+function sameEdit(a: ThemeEdit, b: ThemeEdit) {
+  if (a.base !== b.base || a.scheme !== b.scheme) return false;
+  const keys = Object.keys(a.vars);
+  return keys.length === Object.keys(b.vars).length && keys.every(key => a.vars[key] === b.vars[key]);
+}
+function saveErrorText(failure: unknown) {
+  return t('저장하지 못했습니다. 다시 시도하세요.') + ' ' + String(failure);
+}
+function initialSnapshot(current: Theme): SavedSnapshot {
+  return {
+    edit: { base: current.base ?? current.id, scheme: current.scheme, vars: { ...current.vars } },
+    name: current.base ? current.name : t('나의 테마'),
+  };
+}
+
+function useThemeDraft(current: Theme, rules: ThemeRule[]) {
+  const service = useThemes(), isCustom = Boolean(current.base);
+  const [saved, setSaved] = useState<SavedSnapshot>(() => initialSnapshot(current));
+  const [edit, setEdit] = useState<ThemeEdit>(() => saved.edit);
+  const [name, setName] = useState(() => saved.name);
+  const [failedSave, setFailedSave] = useState<SavedSnapshot | null>(null);
+  const [error, setError] = useState('');
+  const savedRef = useRef(saved), editRef = useRef(edit), nameRef = useRef(name);
+  const reload = useOptionalReload(), reloadBusy = useRef(false);
+  useLayoutEffect(() => { reloadBusy.current = Boolean(reload?.busy); }, [reload?.busy]);
   // Preview tracks visible display lifetime; draft protection follows React state across Activity hides.
   const paint = useEffectEvent(() => { service.edit(edit); });
   const restore = useEffectEvent(() => { service.edit(); });
   useEffect(() => { paint(); return () => restore(); }, [edit]);
-  useReloadDraft(() => JSON.stringify(saved.current) !== JSON.stringify({ edit, name }));
-  const update = (key: string, value: string) => {
-    const vars = { ...edit.vars };
+  useReloadDraft(() => failedSave !== null || name !== saved.name || !sameEdit(edit, saved.edit));
+
+  const persistCustom = (nextEdit: ThemeEdit, nextName: string): UpdateResult => {
+    try {
+      service.save({ id: current.id, name: nextName, ...nextEdit, vars: { ...nextEdit.vars } });
+      const next = { edit: nextEdit, name: nextName };
+      savedRef.current = next; editRef.current = nextEdit; nameRef.current = nextName;
+      setSaved(next); setEdit(nextEdit); setName(nextName); setError(''); setFailedSave(null);
+      return 'ok';
+    } catch (failure) {
+      editRef.current = savedRef.current.edit; nameRef.current = savedRef.current.name;
+      setEdit(savedRef.current.edit); setName(savedRef.current.name);
+      setError(saveErrorText(failure)); setFailedSave({ edit: nextEdit, name: nextName });
+      return 'failed';
+    }
+  };
+  const applyEdit = (nextEdit: ThemeEdit, commit: boolean): UpdateResult => {
+    if (isCustom && commit) {
+      if (sameEdit(nextEdit, savedRef.current.edit)) {
+        editRef.current = savedRef.current.edit; setEdit(savedRef.current.edit);
+        if (!failedSave) setError('');
+        return 'ok';
+      }
+      return persistCustom(nextEdit, savedRef.current.name);
+    }
+    editRef.current = nextEdit; setEdit(nextEdit);
+    if (!failedSave) setError('');
+    return 'ok';
+  };
+  const update = (key: string, value: string, commit: boolean): UpdateResult => {
+    const base = isCustom ? savedRef.current.edit : editRef.current;
+    const vars = { ...base.vars };
     if (value) vars[key] = value; else delete vars[key];
-    if (cyclic(declared, vars)) { setError(t('순환')); return false; }
-    setEdit({ ...edit, vars }); setError(''); return true;
+    if (cyclic(declarations(rules, base.base, base.scheme), vars)) { setError(t('순환')); return 'cycle'; }
+    return applyEdit({ ...base, vars }, commit);
+  };
+  const selectScheme = (key: string) => {
+    const scheme = key as Scheme, base = isCustom ? savedRef.current.edit : editRef.current;
+    if (cyclic(declarations(rules, base.base, scheme), base.vars)) { setError(t('순환')); return; }
+    applyEdit({ ...base, scheme }, true);
+  };
+  const changeName = (next: string) => { nameRef.current = next; setName(next); };
+  const commitName = (source: 'enter' | 'blur') => {
+    if (!isCustom || (source === 'blur' && reloadBusy.current)) return;
+    const nextName = nameRef.current.trim() || t('나의 테마');
+    if (nextName === savedRef.current.name) { nameRef.current = nextName; setName(nextName); return; }
+    persistCustom(savedRef.current.edit, nextName);
+  };
+  const discardPreview = () => {
+    if (!isCustom || sameEdit(editRef.current, savedRef.current.edit)) return;
+    editRef.current = savedRef.current.edit; setEdit(savedRef.current.edit);
+  };
+  const saveCreated = () => {
+    try {
+      const nextEdit = editRef.current, nextName = nameRef.current.trim() || t('나의 테마');
+      service.save({ id: 'custom-' + crypto.randomUUID(), name: nextName, ...nextEdit, vars: { ...nextEdit.vars } });
+      const next = { edit: nextEdit, name: nextName };
+      savedRef.current = next; setSaved(next); setError(''); setFailedSave(null);
+    } catch (failure) { setError(saveErrorText(failure)); }
+  };
+  const cancelCreated = () => {
+    editRef.current = savedRef.current.edit; nameRef.current = savedRef.current.name;
+    setEdit(savedRef.current.edit); setName(savedRef.current.name); setError('');
+  };
+  const retry = () => { if (failedSave) persistCustom(failedSave.edit, failedSave.name); };
+  const remove = () => service.remove({ ...(current as CustomTheme), name: savedRef.current.name, ...savedRef.current.edit, vars: { ...savedRef.current.edit.vars } });
+  return {
+    isCustom, saved, edit, name, error, setError, failedSave,
+    update, selectScheme, changeName, commitName, discardPreview, saveCreated, cancelCreated, retry, remove,
+  };
+}
+
+export function ThemeEditor({ current, rules: supplied }: { current: Theme; rules?: ThemeRule[] }) {
+  const { parts } = catalog(), root = useRef<HTMLDivElement>(null);
+  const rules = useMemo(() => supplied ?? themeRules(), [supplied]);
+  const draft = useThemeDraft(current, rules);
+  const [notice, setNotice] = useState(''), [picking, setPicking] = useState<Picking>(null), [selection, setSelection] = useState<Selection>(null);
+  const ratioMoved = useRef<Partial<Record<RatioKey, boolean>>>({});
+  const declared = declarations(rules, draft.edit.base, draft.edit.scheme);
+  const nameHandlers = useCommitHandlers(draft.commitName);
+  const changeSelection = (next: Selection) => {
+    if (draft.isCustom && selection?.role && (!next || next.role !== selection.role || next.part.id !== selection.part.id)) {
+      draft.discardPreview();
+    }
+    setSelection(next);
   };
   const cancelPick = () => {
     const target = picking?.part.id;
@@ -43,8 +143,8 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
   const chooseSource = (key: string) => {
     if (!picking) return;
     const value = picking.kind === 'link' ? `var(${key})` : sampleColor(key);
-    if (value === null) setError(t('색을 읽을 수 없습니다'));
-    else update(picking.target, value);
+    if (value === null) draft.setError(t('색을 읽을 수 없습니다'));
+    else draft.update(picking.target, value, true);
     const { part, role } = picking;
     setPicking(null); setSelection({ part, role });
   };
@@ -57,36 +157,45 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
     document.addEventListener('keydown', escape, true); document.addEventListener('click', outside);
     return () => { document.removeEventListener('keydown', escape, true); document.removeEventListener('click', outside); };
   });
-  const save = () => {
-    try {
-      service.save({ id: current.base ? current.id : 'custom-' + crypto.randomUUID(), name: name.trim() || t('나의 테마'), ...edit, vars: { ...edit.vars } });
-      saved.current = { edit, name }; setError('');
-    } catch (failure) { setError(t('저장하지 못했습니다. 다시 시도하세요.') + ' ' + String(failure)); }
-  };
   const copy = async () => {
-    try { await navigator.clipboard.writeText(themeCSS(name, edit, rules)); setNotice(t('복사됨')); }
-    catch (failure) { setError(String(failure)); }
+    try { await navigator.clipboard.writeText(themeCSS(draft.name, draft.edit, rules)); setNotice(t('복사됨')); }
+    catch (failure) { draft.setError(String(failure)); }
   };
   return <div ref={root} className="theme-editor" data-reload-clean>
-    <div className="theme-edit-heading"><TextInput label={t('이름')} value={name} onChange={setName} />
-      <div className="theme-edit-actions"><Button onPress={() => { setEdit(saved.current.edit); setName(saved.current.name); setError(''); }}>{t('취소')}</Button>
-        <Button variant="primary" onPress={save}>{t('저장')}</Button>
+    <div className="theme-edit-heading"><TextInput label={t('이름')} value={draft.name} onChange={draft.changeName} {...nameHandlers} />
+      <div className="theme-edit-actions">
+        {!draft.isCustom && <><Button onPress={() => { draft.cancelCreated(); setSelection(null); setPicking(null); }}>{t('취소')}</Button>
+          <Button variant="primary" onPress={draft.saveCreated}>{t('저장')}</Button></>}
         <SmallLabelButton onPress={() => { void copy(); }}>{t('CSS로 복사')}</SmallLabelButton>
-        {current.base && <ConfirmDialog trigger={<IconButton label={t('삭제')} icon="trash" variant="danger" />}
-          title={t('정말 삭제')} description={current.name} confirmLabel={t('삭제')} onConfirm={() => service.remove(current as CustomTheme)} />}
+        {draft.isCustom && <ConfirmDialog trigger={<IconButton label={t('삭제')} icon="trash" variant="danger" />}
+          title={t('정말 삭제')} description={draft.saved.name} confirmLabel={t('삭제')} onConfirm={draft.remove} />}
       </div>
-    </div><SelectionList label={t('상태색·그림자 기본값')} selectedKey={edit.scheme}
-      items={[{ id: 'light', label: t('라이트') }, { id: 'dark', label: t('다크') }]} onSelectionChange={key => {
-        const scheme = key as Scheme;
-        if (cyclic(declarations(rules, edit.base, scheme), edit.vars)) setError(t('순환'));
-        else { setEdit({ ...edit, scheme }); setError(''); }
-      }} />
-    {error && <p className="theme-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    <div className="theme-ratios">{ratios().map(([key, label]) => <ColorRange key={key} label={label}
-      value={ratioAmount(key as RatioKey, edit, declared)} onChange={value => update('--mix-' + key, value + '%')} />)}</div>
+    </div><SelectionList label={t('상태색·그림자 기본값')} selectedKey={draft.edit.scheme}
+      items={[{ id: 'light', label: t('라이트') }, { id: 'dark', label: t('다크') }]} onSelectionChange={key => draft.selectScheme(String(key))} />
+    {draft.error && <p className="theme-error" role="alert"><span>{draft.error}</span>
+      {draft.failedSave && <SmallLabelButton onPress={draft.retry}>{t('다시 시도')}</SmallLabelButton>}
+    </p>}{notice && <p role="status">{notice}</p>}
+    <div className="theme-ratios">{ratios().map(([key, label]) => {
+      const ratioKey = key as RatioKey;
+      return <ColorRange key={key} label={label} value={ratioAmount(ratioKey, draft.edit, declared)}
+        onChange={value => { ratioMoved.current[ratioKey] = true; draft.update('--mix-' + key, value + '%', false); }}
+        onChangeEnd={value => {
+          const moved = ratioMoved.current[ratioKey];
+          ratioMoved.current[ratioKey] = false;
+          if (!moved) return;
+          const savedDeclared = declarations(rules, draft.saved.edit.base, draft.saved.edit.scheme);
+          if (draft.isCustom && !draft.saved.edit.vars['--mix-' + key] && value === ratioAmount(ratioKey, draft.saved.edit, savedDeclared)) {
+            draft.discardPreview();
+            return;
+          }
+          draft.update('--mix-' + key, value + '%', true);
+        }} />;
+    })}</div>
     <h3>{t('샘플')}</h3>{picking && <p role="status">{picking.kind === 'import' ? t('가져올 부분을 누르세요 · Esc 취소') : t('연결할 부분을 누르세요 · Esc 취소')}</p>}
-    <ThemeSample parts={parts} selection={selection} setSelection={setSelection} picking={picking} chooseSource={chooseSource} valueText={key => valueText(key, edit, parts)}
-      palette={(key, part, back) => <Palette key={key} token={key} part={part} edit={edit} declared={declared} rules={rules} update={update} back={back}
+    <ThemeSample parts={parts} selection={selection} setSelection={changeSelection} picking={picking} chooseSource={chooseSource}
+      valueText={key => valueText(key, draft.edit, parts)}
+      palette={(key, part, back) => <Palette key={key} token={key} part={part} edit={draft.edit} savedVars={draft.saved.edit.vars}
+        declared={declared} rules={rules} isCustom={draft.isCustom} update={draft.update} onDiscard={draft.discardPreview} back={back}
         startPick={(kind, target) => { setSelection(null); setPicking({ kind, target, part, role: target }); }} />} />
   </div>;
 }

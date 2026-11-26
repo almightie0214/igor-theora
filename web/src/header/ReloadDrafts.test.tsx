@@ -578,14 +578,15 @@ it('protects uncommitted numeric HSV edits before blur and reloads cleanly once 
   await user.click(within(confirmHue).getByRole('button', { name: '취소' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
   expect(hueInput.value).toBe('99');
+  expect(data.has('customThemes')).toBe(false);
 
-  // Reverting the HSV channel back to the saved color restores clean reload behavior.
-  const hexInput = screen.getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
-  await user.clear(hexInput);
-  await user.type(hexInput, '#123456');
+  // Reverting the HSV channel back to the saved value without committing restores clean reload behavior.
+  await user.clear(hueInput);
+  await user.type(hueInput, committedHue);
   expect(hueInput.value).toBe(committedHue);
   pushPage(numView.store, 'page-3');
   await waitFor(() => expect(numView.reloads()).toBe(1));
   expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull();
+  expect(data.has('customThemes')).toBe(false);
   numView.unmount();
 });

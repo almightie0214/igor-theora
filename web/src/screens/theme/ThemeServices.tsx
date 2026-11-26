@@ -38,7 +38,8 @@ export function ThemeServices({ children, storage = localStorage }: { children: 
   const save = (theme: CustomTheme) => {
     const next = saveCustom(custom, theme);
     storage.setItem('customThemes', serializeCustomThemes(next));
-    setCustom(next); storage.setItem('theme', theme.id); setId(theme.id);
+    if (read(storage, 'theme') !== theme.id) storage.setItem('theme', theme.id);
+    setCustom(next); setId(theme.id);
     draft.current = undefined; paint(theme);
   };
   const remove = (theme: CustomTheme) => {
