@@ -292,3 +292,23 @@ it('shares one models read, reloads only on connected provider changes, defers w
   expect(modelCalls).toBe(beforeHidden + 1);
   expect(hiddenController.getSnapshot().models.data?.codex?.[0].id).toBe('after-disconnect');
 });
+
+it('keeps a pending autosave pinned to its original revision across a read returning external changes', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  // Schedule an autosave based on revision r0 (timer pending, not yet flushed).
+  c.schedule('limits', {
+    path: '/settings/limits', revision: true, payload: { max_parallel_tasks: 4 },
+    apply: (data, payload) => ({ ...data, limits: { ...data.limits, max_parallel_tasks: Number(payload.max_parallel_tasks) } }),
+  }, '', 500);
+
+  // A forced read started while the autosave is pending returns an external edit at revision r9.
+  f.state.revision = 'r9';
+  await c.refresh(true);
+  expect(c.getSnapshot().data?.revision).toBe('r9');
+
+  // Flushing the pending autosave must still send revision r0 (not r9) so external edits cannot be silently overwritten.
+  await c.flush();
+  expect(f.posts).toHaveLength(1);
+  expect(f.posts[0]).toMatchObject({ max_parallel_tasks: 4, revision: 'r0' });
+});

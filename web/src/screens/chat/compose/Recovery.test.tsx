@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { composeFixture, deferred, MemoryStorage } from './test-helpers';
@@ -87,4 +87,125 @@ it('uses goal rather than chat when sending the first message to an absent Goal 
   const user = userEvent.setup(); await screen.findByRole('button', { name: /모델 codex\/first/ }); await user.type(input(), 'Goal message'); await user.click(send());
   await waitFor(() => expect(f.writes()).toHaveLength(1)); expect(f.writes()[0]).toMatchObject({ path: '/design/send?project=B', body: { goal: 'g', model: { provider: 'codex', model: 'first' } } });
   expect(f.writes()[0].body).not.toHaveProperty('chat');
+});
+
+it('sends the same restored text, attachment and model with a new request_id after switching project on definite rejection', async () => {
+  const nativePopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+  Object.defineProperty(HTMLElement.prototype, 'showPopover', { configurable: true, value() {} });
+  try {
+    let sendCount = 0;
+    const f = composeFixture(async (path, init) => {
+      if (path.startsWith('/design/model') && init.method === 'POST') return Response.json({ model: JSON.parse(String(init.body)).model });
+      if (path.startsWith('/design/send') && init.method === 'POST') {
+        return ++sendCount === 1
+          ? Response.json({ error: 'target rejected' }, { status: 400 })
+          : Response.json({ chat: 91, turn: 1 });
+      }
+      return Response.json({
+        roles: { reviewer: [{ provider: 'codex', model: 'first', effort: 'high' }] },
+        models: { codex: [{ id: 'first', reasoning_efforts: ['low', 'high'] }, { id: 'chosen', reasoning_efforts: ['low', 'high'] }] },
+      });
+    });
+    const empty = { phase: 'unread' as const, fresh: false }, user = userEvent.setup();
+    const mounted = f.mount({ target: { kind: 'new', project: 'B' }, detail: empty });
+    await screen.findByRole('button', { name: /모델 codex\/first/ });
+    await user.click(screen.getByRole('button', { name: /모델 codex\/first/ }));
+    const openModelList = screen.queryByRole('button', { name: 'first' });
+    if (openModelList) await user.click(openModelList);
+    await user.click(await screen.findByRole('option', { name: /chosen/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /모델 codex\/chosen/ })).toBeTruthy());
+    await user.type(input(), 'keep across project switch');
+    await user.upload(mounted.container.querySelector<HTMLInputElement>('input[type=file]')!, new File(['hello'], 'keep.txt', { type: 'text/plain' }));
+    await screen.findByRole('button', { name: 'keep.txt 제거' });
+
+    await user.click(send());
+    await screen.findByText('target rejected');
+    expect(input().value).toBe('keep across project switch');
+    expect(screen.getByRole('button', { name: 'keep.txt 제거' })).toBeTruthy();
+
+    mounted.update({ target: { kind: 'new', project: 'A' }, detail: empty });
+    expect(input().value).toBe('keep across project switch');
+    expect(screen.getByRole('button', { name: 'keep.txt 제거' })).toBeTruthy();
+    await user.click(send());
+    await waitFor(() => expect(f.writes().filter(w => w.path.startsWith('/design/send'))).toHaveLength(2));
+    const sends = f.writes().filter(w => w.path.startsWith('/design/send'));
+    expect(sends[0].path).toBe('/design/send?project=B');
+    expect(sends[1].path).toBe('/design/send?project=A');
+    expect(sends[1].body).toMatchObject({
+      text: 'keep across project switch',
+      model: { provider: 'codex', model: 'chosen' },
+      attachments: [{ name: 'keep.txt', data: (sends[0].body!.attachments as { data: string }[])[0].data }],
+    });
+    expect(sends[1].body!.request_id).not.toBe(sends[0].body!.request_id);
+  } finally {
+    if (nativePopover) Object.defineProperty(HTMLElement.prototype, 'showPopover', nativePopover);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+  }
+});
+
+it('keeps an earlier room save failure protected across switching rooms, retains the draft on return, and allows a later save', async () => {
+  const f = composeFixture(), user = userEvent.setup();
+  const room = (chat: number) => ({ phase: 'ready' as const, fresh: true, data: { chat: { id: chat, project: 'B', title: `Room ${chat}` }, turns: [], drafts: [] } });
+  const mounted = f.mount({ target: { kind: 'chat', project: 'B', chat: 7 }, detail: room(7) });
+  await waitFor(() => expect(input().disabled).toBe(false));
+  f.storage.fail = true;
+  await user.type(input(), 'failed room 7 draft');
+
+  mounted.update({ target: { kind: 'chat', project: 'B', chat: 8 }, detail: room(8) });
+  await waitFor(() => expect(input().disabled).toBe(false));
+  expect(input().value).toBe('');
+
+  await user.click(screen.getByRole('button', { name: 'Reload' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('disk full'));
+  expect(f.reloaded()).toBe(0);
+
+  mounted.update({ target: { kind: 'chat', project: 'B', chat: 7 }, detail: room(7) });
+  await waitFor(() => expect(input().value).toBe('failed room 7 draft'));
+  f.storage.fail = false;
+  await user.type(input(), '!');
+  await waitFor(() => expect(f.storage.values.get(composeKey({ kind: 'chat', project: 'B', chat: 7 }, 7))?.text).toBe('failed room 7 draft!'));
+});
+
+it('prompts reload confirmation and keeps edited draft B when B save fails once after restoring rejected A', async () => {
+  let failOnceText = '';
+  class FailOnceStorage extends MemoryStorage {
+    async save(key: string, value: Draft) {
+      if (failOnceText && value.text === failOnceText) { failOnceText = ''; throw new Error('only B failed'); }
+      return super.save(key, value);
+    }
+  }
+  const storage = new FailOnceStorage();
+  const f = composeFixture(async (path, init) => path.startsWith('/design/send') && init.method === 'POST'
+    ? Response.json({ error: 'send rejected' }, { status: 400 })
+    : Response.json({ roles: {}, models: {} }), storage);
+  const room = (chat: number) => ({ phase: 'ready' as const, fresh: true, data: { chat: { id: chat, project: 'B', title: `Room ${chat}` }, turns: [], drafts: [] } });
+  const user = userEvent.setup();
+  const mounted = f.mount({ target: { kind: 'chat', project: 'B', chat: 7 }, detail: room(7) });
+  await waitFor(() => expect(input().disabled).toBe(false));
+  await user.type(input(), 'rejected A');
+  await user.click(send());
+  await screen.findByText('send rejected');
+  expect(input().value).toBe('rejected A');
+
+  failOnceText = 'edited draft B';
+  fireEvent.change(input(), { target: { value: 'edited draft B' } });
+  await screen.findByText('only B failed');
+  const key7 = composeKey({ kind: 'chat', project: 'B', chat: 7 }, 7);
+  expect(storage.values.get(key7)?.text).toBe('rejected A');
+
+  mounted.update({ target: { kind: 'chat', project: 'B', chat: 8 }, detail: room(8) });
+  await waitFor(() => expect(input().disabled).toBe(false));
+  expect(input().value).toBe('');
+
+  await user.click(screen.getByRole('button', { name: 'Reload' }));
+  const confirm = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(f.reloaded()).toBe(0);
+  await user.click(within(confirm).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+  expect(f.reloaded()).toBe(0);
+
+  mounted.update({ target: { kind: 'chat', project: 'B', chat: 7 }, detail: room(7) });
+  await waitFor(() => expect(input().value).toBe('edited draft B'));
+  await user.type(input(), '!');
+  await waitFor(() => expect(storage.values.get(key7)?.text).toBe('edited draft B!'));
 });

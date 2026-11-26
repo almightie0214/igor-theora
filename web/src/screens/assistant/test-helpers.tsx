@@ -21,7 +21,7 @@ export function mountTurn(children: ReactNode, fetcher: Fetch) {
 export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 'url', tools: ['create__issue'], state: 'connected', tool_count: 1 }], assistant: AssistantProfile = emptyProfile) {
   language(); window.history.replaceState({}, '', `/settings/${tab}`);
   const state = { data: { revision: 'r0', assistant: structuredClone(assistant) } as SettingsData,
-    post: null as Promise<Response> | null, mcpRead: null as Promise<Response> | null, status: 200, mcpStatus: 200 };
+    read: null as Promise<Response> | null, post: null as Promise<Response> | null, mcpRead: null as Promise<Response> | null, status: 200, mcpStatus: 200 };
   const calls: { path: string; method: string; body: Record<string, unknown> | Blob }[] = [];
   const mcpSignals: (AbortSignal | null | undefined)[] = [];
   const api = new ApiClient(async (path, init) => {
@@ -30,7 +30,7 @@ export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 
     calls.push({ path, method, body });
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (path === '/api/mcp') { mcpSignals.push(init.signal); return state.mcpRead ?? Response.json({ servers }, { status: state.mcpStatus }); }
-    if (path.startsWith('/api/settings')) return Response.json(state.data);
+    if (path.startsWith('/api/settings')) return state.read ?? Response.json(state.data);
     if (method !== 'POST') return Response.json({});
     if (state.post) return state.post;
     if (state.status !== 200) return Response.json({ error: 'save refused' }, { status: state.status });

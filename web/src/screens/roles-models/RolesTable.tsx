@@ -63,9 +63,11 @@ function AccountState({ provider, now }: { provider: string; now: number }) {
 }
 function useRoleErrorIndex(name: string) {
   const { snapshot } = useSettings(), settings = useRoleSettings(), draft = snapshot.saves.get(`role:${name}`);
-  if (draft?.phase !== 'error' || JSON.stringify(draft.payload.entries) !== JSON.stringify(settings.roles?.[name])) return undefined;
+  const entries = settings.roles?.[name];
+  if (draft?.phase !== 'error' || JSON.stringify(draft.payload.entries) !== JSON.stringify(entries)) return undefined;
   const match = draft.error.match(/roles\.(\w+)\[(\d+)\]/);
-  return match?.[1] === name ? Number(match[2]) : undefined;
+  const index = match?.[1] === name ? Number(match[2]) : undefined;
+  return index !== undefined && index < (entries?.length ?? 0) ? index : undefined;
 }
 function RoleFeedback({ name, index }: { name: string; index?: number }) {
   const named = useRoleErrorIndex(name);

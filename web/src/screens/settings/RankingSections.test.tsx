@@ -335,3 +335,26 @@ it('gives Google API key its own section heading and opens accounts tab for /set
   await userEvent.setup().click(trigger);
   expect(await screen.findByRole('option', { name: 'sol' })).toBeTruthy();
 });
+
+it('confirms subsequent cap increases against the reloaded baseline after a 409 conflict', async () => {
+  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' }) as HTMLInputElement;
+  expect(cap.value).toBe('5');
+
+  // Decrease to 3 triggers a 409 conflict; server has moved the cap to $8 on revision r9.
+  f.state.status = 409;
+  f.state.data = { ...f.state.data, revision: 'r9', judge: { ...f.state.data.judge, monthly_usd_cap: 8 } };
+  change(cap, '3');
+  await waitFor(() => expect(cap.value).toBe('8'));
+
+  // Increasing from the reloaded $8 to $12 must confirm with the new $8 baseline (not the old $5).
+  f.state.status = 200;
+  change(cap, '12');
+  const dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
+  expect(dialog.textContent).toContain('$8');
+  expect(dialog.textContent).toContain('$12');
+  expect(dialog.textContent).not.toContain('$5');
+  await user.click(within(dialog).getByRole('button', { name: '월 상한 변경' }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/judge/cap')[1].body).toMatchObject({ monthly_usd_cap: 12, revision: 'r9' });
+});

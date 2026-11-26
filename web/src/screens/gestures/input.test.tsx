@@ -95,3 +95,55 @@ it.each(['ContextMenu', 'F10'])('does not consume the keyboard %s after a right 
   try { stroke(f.target, ''); fireEvent.keyDown(f.target, { key }); expect(pointer(f.target, 'contextmenu').defaultPrevented).toBe(false); }
   finally { f.stop(); }
 });
+it('blocks outside-target gestures while recording with gestures ON and notifies cancel once on blur, capture loss and target removal', async () => {
+  const f = mount(); const records: string[] = [], cancels: (Stroke | null)[] = [];
+  const outside = f.root.lastElementChild!;
+  try {
+    expect(f.preferences.read().enabled).toBe(true);
+    const close = f.input.record({
+      target: f.inner,
+      progress: value => { if (value === null) cancels.push(value); },
+      complete: value => records.push(value),
+    });
+    // Even with gestures ON, outside-target strokes must not execute or record.
+    await act(async () => stroke(outside, 'U'));
+    expect(f.executed).toHaveLength(0); expect(records).toEqual([]);
+
+    for (const reason of ['blur', 'lostpointercapture', 'remove'] as const) {
+      cancels.length = 0;
+      stroke(f.target, 'R', false);
+      if (reason === 'blur') {
+        fireEvent(window, new Event('blur'));
+        fireEvent(window, new Event('blur'));
+      } else if (reason === 'lostpointercapture') {
+        pointer(f.target, 'lostpointercapture');
+        pointer(f.target, 'lostpointercapture');
+      } else {
+        f.target.remove();
+        await act(async () => {});
+        pointer(f.target, 'lostpointercapture');
+      }
+      pointer(f.target, 'pointerup', { clientX: 160 });
+      expect(cancels).toHaveLength(1);
+      expect(records).toEqual([]);
+      if (!f.target.isConnected) f.inner.prepend(f.target);
+    }
+    close();
+  } finally { f.stop(); }
+});
+it.each(['dialog', 'alertdialog', 'menu', 'listbox', 'native-dialog'] as const)(
+  'blocks gestures started outside an open %s surface and resumes once it closes', async kind => {
+    const f = mount();
+    const surface = document.createElement(kind === 'native-dialog' ? 'dialog' : 'div');
+    if (kind === 'native-dialog') surface.setAttribute('open', '');
+    else surface.setAttribute('role', kind);
+    document.body.append(surface);
+    try {
+      await act(async () => stroke(f.target, 'U'));
+      expect(f.executed).toHaveLength(0);
+      surface.remove();
+      await act(async () => stroke(f.target, 'U'));
+      expect(f.executed.map(item => item.action)).toEqual(['top']);
+    } finally { surface.remove(); f.stop(); }
+  },
+);
