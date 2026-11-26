@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { t } from '../../app/language';
 import { SmallLabelButton, IconToggle, TextInput } from '../../parts/controls';
 import { Callout, SelectionList } from '../../parts/surfaces';
@@ -7,7 +7,61 @@ import { useSettings, useSettingsForm } from './contract';
 import { SaveState, Section, useFieldFeedback } from './fields';
 import { JudgeCap } from './JudgeCap';
 import { JudgeKey } from './JudgeKey';
-import type { ModelItem, Values } from './types';
+import type { ModelItem, SettingsData, Values } from './types';
+
+type JudgeForm = { mode: string; url: string; localModel: string; chatModel: string };
+
+function validServiceUrl(raw: string) {
+  try {
+    const parsed = new URL(raw);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !!parsed.hostname && !parsed.username && !parsed.password && !parsed.hash;
+  } catch { return false; }
+}
+function judgeValidation(value: JudgeForm) {
+  if (value.mode === 'local') {
+    const urlError = !validServiceUrl(value.url.trim()) ? t('http:// 또는 https:// 서버 주소를 입력하세요.') : '';
+    const modelError = !value.localModel.trim() ? t('모델 이름을 입력하세요.') : '';
+    return { urlError, modelError, error: urlError || modelError };
+  }
+  if (value.mode === 'chat') {
+    const colon = value.chatModel.indexOf(':');
+    const valid = colon > 0 && colon < value.chatModel.length - 1;
+    return { urlError: '', modelError: '', error: valid ? '' : t('채팅 모델을 선택하세요.') };
+  }
+  return { urlError: '', modelError: '', error: '' };
+}
+function sameJudgeForm(left: JudgeForm, right: JudgeForm) {
+  if (left.mode !== right.mode) return false;
+  if (left.mode === 'local') return left.url.trim() === right.url.trim() && left.localModel.trim() === right.localModel.trim();
+  if (left.mode === 'chat') return left.chatModel === right.chatModel;
+  return true;
+}
+function judgePayload(value: JudgeForm) {
+  if (value.mode === 'local') return { mode: value.mode, url: value.url.trim(), model: value.localModel.trim() };
+  if (value.mode === 'chat') {
+    const colon = value.chatModel.indexOf(':');
+    return { mode: value.mode, provider: value.chatModel.slice(0, colon), model: value.chatModel.slice(colon + 1) };
+  }
+  return { mode: value.mode };
+}
+function retrievalValidation(value: Values) {
+  if (value.method !== 'embedding') return { urlError: '', modelError: '', error: '' };
+  const modelError = !String(value.model ?? '').trim() ? t('모델 이름을 입력하세요.') : '';
+  const urlError = value.provider === 'local' && !validServiceUrl(String(value.url ?? '').trim())
+    ? t('http:// 또는 https:// 서버 주소를 입력하세요.') : '';
+  return { urlError, modelError, error: modelError || urlError };
+}
+function sameRetrievalForm(left: Values, right: Values) {
+  if (left.method !== right.method) return false;
+  if (left.method !== 'embedding') return true;
+  if (left.provider !== right.provider || String(left.model ?? '').trim() !== String(right.model ?? '').trim()) return false;
+  return left.provider !== 'local' || String(left.url ?? '').trim() === String(right.url ?? '').trim();
+}
+function retrievalPayload(value: Values) {
+  if (value.method !== 'embedding') return { method: value.method };
+  return { method: value.method, provider: value.provider, model: String(value.model ?? '').trim(),
+    ...(value.provider === 'local' ? { url: String(value.url ?? '').trim() } : {}) };
+}
 
 function Choose({ label, value, choices, change }: { label: string; value: string; choices: readonly MenuOption[]; change: (value: string) => void }) {
   return <SelectionList label={label} selectedKey={value} items={choices} onSelectionChange={key => { if (key !== null) change(String(key)); }} />;
@@ -28,44 +82,62 @@ function ChatModel({ value, change }: { value: string; change: (value: string) =
     {models.error ? <Callout kind="error">{t('조회 실패')}: {models.error}<SmallLabelButton onPress={() => { void controller.refreshModels(); }}>{t('다시 시도')}</SmallLabelButton></Callout>
       : <p role="status">{loading ? t('목록 받는 중…') : t('연결된 계정의 모델만 고를 수 있습니다.')}</p>}</>;
 }
+function savedJudgeForm(judge: SettingsData['judge']): JudgeForm {
+  return {
+    mode: judge?.mode ?? 'jev',
+    url: judge?.url ?? '',
+    localModel: judge?.mode === 'local' ? judge.model ?? '' : '',
+    chatModel: judge?.mode === 'chat' ? `${judge.provider}:${judge.model}` : '',
+  };
+}
+function JudgeLocalFields({ value, feedback, invalid, patch }: {
+  value: JudgeForm; feedback: ReturnType<typeof useFieldFeedback>;
+  invalid: { urlError: string; modelError: string }; patch: (delta: Partial<JudgeForm>) => void;
+}) {
+  return <>
+    <TextInput {...feedback} label={t('서버 주소')} type="url" value={value.url} error={invalid.urlError || undefined}
+      onChange={url => patch({ url })} />
+    <TextInput {...feedback} label={t('모델 이름')} value={value.localModel} error={invalid.modelError || undefined}
+      onChange={localModel => patch({ localModel })}
+      description={t('입력이 길면 서버가 자를 수 있음(Laya 512~1,024 토큰)')} />
+  </>;
+}
 function JudgeMethod() {
   const { controller, snapshot } = useSettings(), judge = snapshot.data?.judge;
   const feedback = useFieldFeedback('judge-settings');
-  const form = useSettingsForm('judge-settings', { mode: judge?.mode ?? 'jev', url: judge?.url ?? '',
-    localModel: judge?.mode === 'local' ? judge.model ?? '' : '', chatModel: judge?.mode === 'chat' ? `${judge.provider}:${judge.model}` : '' });
-  const value = form.value, patch = (next: Partial<typeof value>) => form.change({ ...value, ...next });
-  const root = useRef<HTMLDivElement>(null), saving = snapshot.saves.get('judge-settings')?.phase === 'saving';
-  const cancel = async () => { await controller.cancelForm('judge-settings'); root.current?.querySelector('button')?.focus(); };
-  const save = () => {
-    const colon = value.chatModel.indexOf(':');
-    const payload = value.mode === 'local' ? { mode: value.mode, url: value.url.trim(), model: value.localModel.trim() } :
-      value.mode === 'chat' ? { mode: value.mode, provider: value.chatModel.slice(0, colon), model: value.chatModel.slice(colon + 1) } : { mode: value.mode };
-    controller.schedule('judge-settings', { path: '/judge/settings', revision: true, payload,
-      onSuccess: () => controller.clearForm('judge-settings', form.generation ?? 0),
-    }, '', 0);
+  const saved = savedJudgeForm(judge);
+  const form = useSettingsForm('judge-settings', saved);
+  const value = form.value, entry = snapshot.saves.get('judge-settings');
+  const invalid = entry?.phase === 'invalid' ? judgeValidation(value) : { urlError: '', modelError: '', error: '' };
+  const patch = (delta: Partial<JudgeForm>) => {
+    const next = { ...value, ...delta };
+    if (sameJudgeForm(next, saved)) { controller.clear('judge-settings'); controller.clearForm('judge-settings'); return; }
+    form.change(next);
+    const generation = controller.form('judge-settings')?.generation ?? 0;
+    controller.schedule('judge-settings', {
+      path: '/judge/settings', revision: true, revertOnError: true, payload: judgePayload(next),
+      apply: (data: SettingsData, sent) => ({ ...data, judge: { ...data.judge, ...sent } }),
+      onSuccess: () => controller.clearForm('judge-settings', generation),
+    }, judgeValidation(next).error);
   };
-  return <div className="settings-stack" ref={root}>
+  return <div className="settings-stack">
     <Choose label={t('판정 방식')} value={value.mode} change={mode => patch({ mode })} choices={[
       { id: 'jev', label: 'Jev (TypeSafe)' }, { id: 'local', label: t('로컬 서버') },
       { id: 'chat', label: t('채팅 모델') }, { id: 'google', label: 'Google Decision' },
     ]} />
-    {value.mode === 'local' && <>
-      <TextInput {...feedback} label={t('서버 주소')} type="url" value={value.url} onChange={url => patch({ url })} />
-      <TextInput {...feedback} label={t('모델 이름')} value={value.localModel} onChange={localModel => patch({ localModel })}
-        description={t('입력이 길면 서버가 자를 수 있음(Laya 512~1,024 토큰)')} />
-    </>}
+    {value.mode === 'local' && <JudgeLocalFields value={value} feedback={feedback} invalid={invalid} patch={patch} />}
     {value.mode === 'chat' && <ChatModel value={value.chatModel} change={chatModel => patch({ chatModel })} />}
-    <div className="settings-actions"><SmallLabelButton isDisabled={saving} onPress={() => { void cancel(); }}>{t('취소')}</SmallLabelButton><SmallLabelButton isBusy={saving} onPress={save}>{t('저장')}</SmallLabelButton></div>
-    <SaveState id="judge-settings" />
+    {!(entry?.phase === 'invalid' && value.mode === 'local') && <SaveState id="judge-settings" />}
     <div hidden={value.mode !== 'jev'}><JudgeCap /><JudgeKey service="typesafe" /></div>
   </div>;
 }
 export function JudgeSection() {
   const { controller, snapshot } = useSettings(), judge = snapshot.data?.judge;
   const toggle = (enabled: boolean) => controller.schedule('judge', {
-    path: '/judge/enabled', payload: { enabled }, apply: (data, payload) => ({ ...data, judge: { ...data.judge, enabled: Boolean(payload.enabled) } }),
+    path: '/judge/enabled', payload: { enabled }, revertOnError: true,
+    apply: (data, payload) => ({ ...data, judge: { ...data.judge, enabled: Boolean(payload.enabled) } }),
     onSuccess: () => { void controller.refresh(); },
-  });
+  }, '', 0);
   const status = !judge?.enabled ? t('꺼짐') : judge.ready ? t('사용 중') : judge.mode === 'chat' ? t('계정 없음') : t('키 없음');
   return <>
     <Section id="judge" title={t('판정')} description={t('사용 안 함은 켜기·끄기로 바꿉니다. 다시 켜면 저장된 방식을 씁니다.')}
@@ -82,28 +154,34 @@ export function JudgeSection() {
 export function RetrievalSection() {
   const { controller, snapshot } = useSettings(), retrieval = snapshot.data?.retrieval ?? {};
   const feedback = useFieldFeedback('retrieval');
-  const form = useSettingsForm<Values>('retrieval', { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '', ...retrieval });
-  const value = form.value, patch = (next: Values) => form.change({ ...value, ...next });
-  const root = useRef<HTMLDivElement>(null), saving = snapshot.saves.get('retrieval')?.phase === 'saving';
-  const cancel = async () => { await controller.cancelForm('retrieval'); root.current?.querySelector('button')?.focus(); };
-  const save = () => {
-    const payload = { method: value.method, ...(value.method === 'embedding' ? { provider: value.provider, model: String(value.model).trim(),
-      ...(value.provider === 'local' ? { url: String(value.url).trim() } : {}) } : {}) };
-    controller.schedule('retrieval', { path: '/retrieval/save', revision: true, payload,
-      onSuccess: () => controller.clearForm('retrieval', form.generation ?? 0),
-    }, '', 0);
+  const saved: Values = { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '', ...retrieval };
+  const form = useSettingsForm<Values>('retrieval', saved);
+  const value = form.value, entry = snapshot.saves.get('retrieval');
+  const invalid = entry?.phase === 'invalid' ? retrievalValidation(value) : { urlError: '', modelError: '', error: '' };
+  const patch = (delta: Values) => {
+    const next = { ...value, ...delta };
+    if (sameRetrievalForm(next, saved)) { controller.clear('retrieval'); controller.clearForm('retrieval'); return; }
+    form.change(next);
+    const generation = controller.form('retrieval')?.generation ?? 0;
+    const { error } = retrievalValidation(next);
+    controller.schedule('retrieval', {
+      path: '/retrieval/save', revision: true, revertOnError: true, payload: retrievalPayload(next),
+      apply: (data: SettingsData, sent) => ({ ...data, retrieval: sent as Values }),
+      onSuccess: () => controller.clearForm('retrieval', generation),
+    }, error);
   };
-  return <Section id="retrieval" title={t('검색')}><div ref={root}>
+  return <Section id="retrieval" title={t('검색')}><div className="settings-stack">
     <Choose label={t('검색 방식')} value={String(value.method)} change={method => patch({ method })}
       choices={[{ id: 'decision', label: t('판정기') }, { id: 'embedding', label: 'embedding' }]} />
     {value.method === 'embedding' && <>
       <Choose label={t('Embedding 공급자')} value={String(value.provider)} change={provider => patch({ provider })}
         choices={[{ id: 'gemini', label: 'Gemini' }, { id: 'local', label: t('로컬 Ollama') }]} />
-      <TextInput {...feedback} label={t('모델 이름')} value={String(value.model)} onChange={model => patch({ model })} />
-      {value.provider === 'local' ? <TextInput {...feedback} label={t('서버 주소')} type="url" value={String(value.url)} onChange={url => patch({ url })} /> :
+      <TextInput {...feedback} label={t('모델 이름')} value={String(value.model)} error={invalid.modelError || undefined}
+        onChange={model => patch({ model })} />
+      {value.provider === 'local' ? <TextInput {...feedback} label={t('서버 주소')} type="url" value={String(value.url)} error={invalid.urlError || undefined}
+        onChange={url => patch({ url })} /> :
         <p role="status">{snapshot.data?.judge?.google_key ? t('키 있음') : t('키 없음')}</p>}
     </>}
-    <div className="settings-actions"><SmallLabelButton isDisabled={saving} onPress={() => { void cancel(); }}>{t('취소')}</SmallLabelButton><SmallLabelButton isBusy={saving} onPress={save}>{t('저장')}</SmallLabelButton></div>
-    <SaveState id="retrieval" />
+    {entry?.phase !== 'invalid' && <SaveState id="retrieval" />}
   </div></Section>;
 }

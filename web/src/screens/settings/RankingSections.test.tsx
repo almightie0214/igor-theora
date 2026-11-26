@@ -14,39 +14,72 @@ async function choose(label: string, option: string) {
 }
 const change = (node: HTMLElement, value: string) => fireEvent.change(node, { target: { value } });
 
-it('saves explicit judge settings only on Save, keeps edits during refresh, and Cancel restores the snapshot', async () => {
-  const user = userEvent.setup(), f = mountSettings('/settings/accounts');
+it('autosaves valid judge mode bundles without save/cancel buttons, blocks incomplete edits with reasons, and keeps drafts across refresh', async () => {
+  const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
+  expect(box('judge').queryByRole('button', { name: '저장' })).toBeNull();
+  expect(box('judge').queryByRole('button', { name: '취소' })).toBeNull();
+
   await choose('판정 방식', '로컬 서버');
-  const model = screen.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  expect(box('judge').getByText('http:// 또는 https:// 서버 주소를 입력하세요.')).toBeTruthy();
+  expect(box('judge').getByText('모델 이름을 입력하세요.')).toBeTruthy();
+  const model = box('judge').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(model, 'draft-model'); model.focus();
   const held = deferred<Response>(); f.state.read = held.promise;
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
-  f.state.data = { ...f.state.data, judge: { ...f.state.data.judge, enabled: false }, revision: 'r9' };
+  f.state.data = { ...f.state.data, judge: { ...f.state.data.judge, enabled: false } };
   await act(async () => held.resolve(Response.json(f.state.data)));
   f.state.read = null;
   expect(model.value).toBe('draft-model'); expect(document.activeElement).toBe(model);
   expect(box('judge').getByText('꺼짐')).toBeTruthy();
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
-  await user.click(box('judge').getAllByRole('button', { name: '취소' })[0]);
-  expect(screen.queryByRole('textbox', { name: '모델 이름' })).toBeNull();
-  await choose('판정 방식', '로컬 서버');
-  change(screen.getByRole('textbox', { name: '모델 이름' }), 'accepted');
-  await user.click(box('judge').getAllByRole('button', { name: '저장' })[0]);
-  await waitFor(() => expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({ mode: 'local', model: 'accepted', revision: 'r9' }));
-  // The response must replace only the submitted generation, not newer input.
-  expect((screen.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement).value).toBe('accepted');
+
+  // Completing the valid local bundle writes once after debounce and survives remount.
+  change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
+  change(model, 'accepted');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
+  expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({
+    mode: 'local', url: 'http://localhost:8000', model: 'accepted', revision: 'r0',
+  });
+  expect(model.value).toBe('accepted');
+  f.unmount();
+  mountSettings('/settings/accounts', { data: f.state.data });
+  expect((await screen.findByRole('textbox', { name: '모델 이름' }) as HTMLInputElement).value).toBe('accepted');
+});
+
+it('reverts failed judge and retrieval saves to the saved mode and retries the failed bundle', async () => {
+  const user = userEvent.setup(), f = mountSettings('/settings/accounts');
+  await screen.findByText('판정을 쓰지 않는 기능');
+  f.state.status = 500;
+  await choose('판정 방식', 'Google Decision');
+  await box('judge').findByText('save refused');
+  expect(box('judge').getByRole('button', { name: /Jev \(TypeSafe\).*판정 방식/ })).toBeTruthy();
+  expect(box('judge').getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  f.state.status = 200;
+  await user.click(box('judge').getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(box('judge').queryByText('save refused')).toBeNull());
+  expect(box('judge').getByRole('button', { name: /Google Decision.*판정 방식/ })).toBeTruthy();
+
+  f.state.status = 500;
+  await choose('검색 방식', 'embedding');
+  await box('retrieval').findByText('save refused');
+  expect(box('retrieval').queryByRole('textbox', { name: '모델 이름' })).toBeNull();
+  f.state.status = 200;
+  await user.click(box('retrieval').getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(box('retrieval').queryByText('save refused')).toBeNull());
+  expect(box('retrieval').getByRole('textbox', { name: '모델 이름' })).toBeTruthy();
 });
 
 it('resets config drafts on a real revision conflict and does not retry the rejected queue', async () => {
-  const user = userEvent.setup(), f = mountSettings('/settings/accounts');
+  const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
   await choose('검색 방식', 'embedding');
+  await choose('Embedding 공급자', '로컬 Ollama');
   change(box('retrieval').getByRole('textbox', { name: '모델 이름' }), 'draft-ret');
   f.state.data = { ...f.state.data, revision: 'r9' };
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2));
-  await user.click(box('retrieval').getByRole('button', { name: '저장' }));
+  change(box('retrieval').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:11434');
   await screen.findByText('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다');
   expect(f.calls.find(call => call.path === '/retrieval/save')?.body.revision).toBe('r0');
   expect(box('retrieval').queryByRole('textbox', { name: '모델 이름' })).toBeNull();
@@ -54,29 +87,39 @@ it('resets config drafts on a real revision conflict and does not retry the reje
 });
 
 it.each(['judge', 'retrieval'] as const)('keeps newer %s form edits through an older successful save', async kind => {
-  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
-  await choose(kind === 'judge' ? '판정 방식' : '검색 방식', kind === 'judge' ? '로컬 서버' : 'embedding');
+  const held = deferred<Response>(); f.state.post = held.promise;
+  if (kind === 'judge') {
+    await choose('판정 방식', '로컬 서버');
+    change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
+  } else {
+    await choose('검색 방식', 'embedding');
+  }
   const field = box(kind).getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(field, 'first');
-  const held = deferred<Response>(); f.state.post = held.promise;
-  await user.click(box(kind).getAllByRole('button', { name: '저장' })[0]);
   await waitFor(() => expect(f.calls.some(call => call.path === (kind === 'judge' ? '/judge/settings' : '/retrieval/save'))).toBe(true));
   change(field, 'newer');
-  const observed = kind === 'judge' ? { judge: { ...f.state.data.judge, mode: 'local', model: 'first' } } : { retrieval: { method: 'embedding', provider: 'gemini', model: 'first' } };
+  const observed = kind === 'judge'
+    ? { judge: { ...f.state.data.judge, mode: 'local', url: 'http://localhost:8000', model: 'first' } }
+    : { retrieval: { method: 'embedding', provider: 'gemini', model: 'first' } };
   await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', ...observed })));
   expect(box(kind).getByRole('textbox', { name: '모델 이름' })).toBe(field);
   expect(field.value).toBe('newer');
 });
 
 it.each(['judge', 'retrieval'] as const)('keeps newer %s edits when the older save conflicts', async kind => {
-  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
-  await choose(kind === 'judge' ? '판정 방식' : '검색 방식', kind === 'judge' ? '로컬 서버' : 'embedding');
+  const held = deferred<Response>(); f.state.post = held.promise;
+  if (kind === 'judge') {
+    await choose('판정 방식', '로컬 서버');
+    change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
+  } else {
+    await choose('검색 방식', 'embedding');
+  }
   const field = box(kind).getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(field, 'first');
-  const held = deferred<Response>(); f.state.post = held.promise;
-  await user.click(box(kind).getAllByRole('button', { name: '저장' })[0]);
   await waitFor(() => expect(f.calls.some(call => call.method === 'POST')).toBe(true));
   change(field, 'newer');
   await act(async () => held.resolve(Response.json({ error: 'external edit' }, { status: 409 })));
@@ -85,35 +128,51 @@ it.each(['judge', 'retrieval'] as const)('keeps newer %s edits when the older sa
   expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1);
 });
 
-it('filters chat judge models to connected non-CLI accounts and listed models', async () => {
+it('filters chat judge models to connected non-CLI accounts and requires a model selection before saving', async () => {
   const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
   expect(f.calls.some(call => call.path === '/api/settings/models')).toBe(false);
   await choose('판정 방식', '채팅 모델');
   await screen.findByText('연결된 계정의 모델만 고를 수 있습니다.');
-  await userEvent.setup().click(screen.getByRole('button', { name: /^모델 선택 채팅 모델$/ }));
+  expect(box('judge').getByText('채팅 모델을 선택하세요.')).toBeTruthy();
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /^모델 선택 채팅 모델$/ }));
   expect(await screen.findByRole('option', { name: 'sol' })).toBeTruthy();
   expect(screen.queryByRole('option', { name: 'cli' })).toBeNull();
   expect(screen.queryByRole('option', { name: 'hidden' })).toBeNull();
+  await user.click(screen.getByRole('option', { name: 'sol' }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
+  expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({ mode: 'chat', provider: 'codex', model: 'sol' });
 });
 
-it('keeps keys on failed save and newer edits on delayed success, cancels locally, and confirms deletion', async () => {
+it('saves keys on Enter or blur without save/cancel buttons, clears and offers retry on failure, keeps newer edits, and confirms deletion', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/accounts');
   const key = await screen.findByLabelText('Google API 키') as HTMLInputElement;
   expect(key.type).toBe('password'); expect(key.autocomplete).toBe('off');
   const area = within(key.closest('.settings-stack')!);
-  change(key, 'bad'); f.state.status = 400;
-  await user.click(area.getByRole('button', { name: '저장' }));
+  expect(area.queryByRole('button', { name: '저장' })).toBeNull();
+  expect(area.queryByRole('button', { name: '취소' })).toBeNull();
+
+  // Typing alone does not post; Enter posts once, failure clears input with retry, and retry succeeds.
+  change(key, 'bad');
+  expect(f.calls.filter(call => call.path === '/judge/key')).toHaveLength(0);
+  f.state.status = 400;
+  fireEvent.keyDown(key, { key: 'Enter' });
   await area.findByText('save refused');
-  expect(key.value).toBe('bad'); expect(key.getAttribute('aria-invalid')).toBe('true');
-  await user.click(area.getByRole('button', { name: '취소' }));
-  expect(key.value).toBe(''); expect(area.queryByText('save refused')).toBeNull();
+  expect(key.value).toBe(''); expect(key.getAttribute('aria-invalid')).toBe('true');
+  expect(area.getByText(/키 없음/)).toBeTruthy();
   f.state.status = 200;
+  await user.click(area.getByRole('button', { name: '다시 시도' }));
+  await area.findByText(/키 있음/);
+  expect(f.calls.filter(call => call.path === '/judge/key')).toHaveLength(2);
+  expect(f.calls.filter(call => call.path === '/judge/key')[1].body).toEqual({ service: 'google', key: 'bad' });
+
+  // Blur also saves once and preserves newer edits typed during an in-flight request.
   const held = deferred<Response>(); f.state.post = held.promise;
   change(key, 'first');
-  await user.click(area.getByRole('button', { name: '저장' }));
+  fireEvent.blur(key);
   change(key, 'newer');
-  f.state.data.judge = { ...f.state.data.judge, google_key: true };
   await act(async () => held.resolve(Response.json({})));
   f.state.post = null;
   await area.findByText(/키 있음/);
@@ -169,6 +228,7 @@ it('recovers only the conflicted field and retains keys and unrelated forms even
   const key = await screen.findByLabelText('Google API 키') as HTMLInputElement;
   change(key, 'keep-secret');
   await choose('검색 방식', 'embedding');
+  await choose('Embedding 공급자', '로컬 Ollama');
   const model = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(model, 'keep-model');
   await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
@@ -191,18 +251,24 @@ it('recovers only the conflicted field and retains keys and unrelated forms even
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
 });
 
-it('keeps explicit retrieval edits across tabs and saves only the selected provider fields', async () => {
+it('keeps incomplete retrieval edits across tabs without posting and saves once when valid', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
+  expect(box('retrieval').queryByRole('button', { name: '저장' })).toBeNull();
+  expect(box('retrieval').queryByRole('button', { name: '취소' })).toBeNull();
   await choose('검색 방식', 'embedding');
   await choose('Embedding 공급자', '로컬 Ollama');
-  change(box('retrieval').getByRole('textbox', { name: '서버 주소' }), ' http://localhost:11434 ');
   change(box('retrieval').getByRole('textbox', { name: '모델 이름' }), ' embedding-model ');
+  expect(box('retrieval').getByText('http:// 또는 https:// 서버 주소를 입력하세요.')).toBeTruthy();
   await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
   await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
   expect((box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement).value).toBe(' embedding-model ');
-  await user.click(box('retrieval').getByRole('button', { name: '저장' }));
-  await waitFor(() => expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toEqual({ method: 'embedding', provider: 'local', url: 'http://localhost:11434', model: 'embedding-model', revision: 'r0' }));
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(0);
+  change(box('retrieval').getByRole('textbox', { name: '서버 주소' }), ' http://localhost:11434 ');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+  expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toEqual({
+    method: 'embedding', provider: 'local', url: 'http://localhost:11434', model: 'embedding-model', revision: 'r0',
+  });
 });
 
 it('shares one models read across RolesModels and ChatModel, ignores unchanged login/base, and updates both on refresh or provider change', async () => {

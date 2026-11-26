@@ -66,7 +66,10 @@ export class SettingsController {
   };
   private emit(patch: Partial<SettingsSnapshot> = {}) {
     let data = this.raw;
-    if (data) for (const entry of this.saves.values()) data = entry.apply?.(data, entry.payload) ?? data;
+    if (data) for (const entry of this.saves.values()) {
+      if (entry.phase === 'error' && entry.revertOnError) continue;
+      data = entry.apply?.(data, entry.payload) ?? data;
+    }
     this.state = { ...this.state, ...patch, data, saves: new Map(this.saves), forms: new Map(this.forms) };
     this.listeners.forEach(listener => listener());
   }
@@ -193,13 +196,6 @@ export class SettingsController {
     this.forms.set(id, { value, base: prior?.base ?? this.raw?.revision ?? '', generation: (prior?.generation ?? 0) + 1 });
     this.emit();
   }
-  async cancelForm(id: string) {
-    const draft = this.forms.get(id);
-    await this.readSettings(false, {
-      current: () => this.forms.get(id) === draft,
-      commit: () => this.discardDraft(id),
-    });
-  }
   private discardDraft(id: string) {
     this.queue.delete(id); this.saves.delete(id); this.forms.delete(id);
     if (!this.queue.size) this.clearTimer();
@@ -223,7 +219,10 @@ export class SettingsController {
     this.saves.set(id, entry); this.writeSerial++;
     if (error) this.queue.delete(id); else this.queue.add(id);
     this.emit();
-    if (this.queue.size && !this.paused) this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, delay);
+    if (this.queue.size && !this.paused) {
+      if (delay <= 0) void this.flush();
+      else this.timer = setTimeout(() => { this.timer = undefined; void this.flush(); }, delay);
+    }
     this.consumeRefresh();
   }
   retry(id: string) {
@@ -266,27 +265,32 @@ export class SettingsController {
         if (!accepted) { entry.phase = 'invalid'; this.emit(); return; }
       }
       entry.phase = 'saving'; this.emit();
-      const payload = { ...entry.payload, ...(entry.revision ? { revision: entry.base } : {}) };
+      const body = entry.build && this.raw ? entry.build(this.raw) : entry.payload;
+      const payload = { ...body, ...(entry.revision ? { revision: entry.base } : {}) };
       const result = await this.api.post(entry.path, payload);
-      this.accept(id, entry, result);
+      this.accept(id, entry, result, body);
     } catch (error) {
-      const conflict = (error as { status?: number }).status === 409;
-      if (conflict) {
-        if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = message(error); }
-        this.blockRevisionQueue(message(error));
-        if (this.saves.get(id) === entry && this.forms.get(id) === sentForm
-          && !['/settings/retro', '/judge/enabled'].includes(entry.path)) await this.reloadConflict(id);
+      if ((error as { status?: number }).status === 409) {
+        await this.handleConflict(id, entry, sentForm, message(error));
         return;
       }
       if (this.saves.get(id) !== entry) return;
-      entry.phase = 'error'; entry.error = message(error); this.emit();
+      entry.phase = 'error'; entry.error = message(error);
+      if (entry.revertOnError && this.forms.get(id) === sentForm) this.forms.delete(id);
+      this.emit();
     }
   }
-  private accept(id: string, entry: SaveEntry, result: Record<string, unknown>) {
+  private async handleConflict(id: string, entry: SaveEntry, sentForm: FormDraft | undefined, error: string) {
+    if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = error; }
+    this.blockRevisionQueue(error);
+    if (this.saves.get(id) === entry && this.forms.get(id) === sentForm
+      && !['/settings/retro', '/judge/enabled'].includes(entry.path)) await this.reloadConflict(id);
+  }
+  private accept(id: string, entry: SaveEntry, result: Record<string, unknown>, body: Record<string, unknown>) {
     this.writeSerial++;
     const before = result.previous_revision, after = result.revision;
     if (typeof before === 'string' && typeof after === 'string') this.linkRevision(before, after, entry);
-    if (this.raw) this.raw = entry.apply?.(this.raw, entry.payload) ?? this.raw;
+    if (this.raw) this.raw = entry.apply?.(this.raw, body) ?? this.raw;
     const current = !result.snapshot_revision || result.snapshot_revision === after;
     if (current && this.raw) {
       for (const key of ['judge', 'retrieval', 'roles', 'roles_inherited', 'retro']) {

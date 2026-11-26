@@ -12,121 +12,174 @@ async function ready() {
   await waitFor(() => expect(f.calls.some(call => call.path === '/api/mcp')).toBe(true));
   f.calls.length = 0; return f;
 }
-it('profile form confirms all values once and preserves the draft, focus and custom threshold across SSE and tabs', async () => {
+
+it('autosaves profile name on Enter/blur, scope and threshold on debounce without save/cancel buttons, and preserves drafts across SSE and tabs', async () => {
   const f = await ready(), user = userEvent.setup();
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: '나래 <&' } });
-  const folder = screen.getByRole('textbox', { name: '폴더 경로 붙여넣기 (예: D:\\문서\\메모)' });
-  fireEvent.change(folder, { target: { value: 'C:\\notes' } }); await user.click(profileArea().getByRole('button', { name: '추가' }));
-  await user.click(screen.getByRole('button', { name: /새 대화 기본 범위/ })); await user.click(await screen.findByRole('option', { name: '자유 모드' }));
-  const slider = screen.getByRole('slider', { name: '외부 글 경계' }); slider.focus(); await user.keyboard('{End}');
-  act(() => f.store.rows({ source: 'A', tasks: [] })); expect(document.activeElement).toBe(slider);
-  act(() => f.store.tables({ project: 'A', tables: ['events'] }));
-  await user.click(within(screen.getByRole('navigation', { name: '설정 메뉴' })).getByRole('link', { name: 'MCP' })); await user.click(within(screen.getByRole('navigation', { name: '설정 메뉴' })).getByRole('link', { name: '대화' }));
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('나래 <&');
+  expect(profileArea().queryByRole('button', { name: '저장' })).toBeNull();
+  expect(profileArea().queryByRole('button', { name: '취소' })).toBeNull();
+
+  const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: '나래 <&' } });
+  expect(f.calls).toHaveLength(0);
+  await user.click(within(screen.getByRole('navigation', { name: '설정 메뉴' })).getByRole('link', { name: 'MCP' }));
+  await user.click(within(screen.getByRole('navigation', { name: '설정 메뉴' })).getByRole('link', { name: '대화' }));
+  expect(name.value).toBe('나래 <&');
+  expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(0);
   f.calls.length = 0;
-  await user.click(profileArea().getByRole('button', { name: '저장' }));
+
+  fireEvent.keyDown(name, { key: 'Enter' });
   await waitFor(() => expect(f.calls).toHaveLength(1));
-  expect(f.calls[0]).toEqual({ path: '/settings/assistant', method: 'POST', body: { name: '나래 <&', mode: 'unrestricted', folders: ['C:\\notes'], detect_threshold: 0.95, revision: 'r0' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'cancel me' } });
-  await user.click(profileArea().getByRole('button', { name: '취소' }));
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('나래 <&');
+  expect(f.calls[0]).toEqual({ path: '/settings/assistant', method: 'POST', body: { name: '나래 <&', mode: 'sandbox', folders: [], detect_threshold: 0.65, revision: 'r0' } });
+  // Blur right after Enter must not send a duplicate write.
+  fireEvent.blur(name);
+  expect(f.calls).toHaveLength(1);
+
+  // Relative folder is rejected with a reason and never written.
+  const folder = screen.getByRole('textbox', { name: '폴더 경로 붙여넣기 (예: D:\\문서\\메모)' });
+  fireEvent.change(folder, { target: { value: 'relative/path' } });
+  await user.click(profileArea().getByRole('button', { name: '추가' }));
+  expect(profileArea().getByText('작업 폴더는 중복 없는 절대 경로로 입력하세요.')).toBeTruthy();
+  expect(f.calls).toHaveLength(1);
+
+  // Valid folder and mode each autosave after 0.5s debounce without save buttons.
+  fireEvent.change(folder, { target: { value: 'C:\\notes' } });
+  await user.click(profileArea().getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(f.calls).toHaveLength(2));
+  expect(f.calls[1].body).toEqual({ name: '나래 <&', mode: 'sandbox', folders: ['C:\\notes'], detect_threshold: 0.65, revision: 'r0x' });
+
+  await user.click(screen.getByRole('button', { name: /새 대화 기본 범위/ }));
+  await user.click(await screen.findByRole('option', { name: '자유 모드' }));
+  await waitFor(() => expect(f.calls).toHaveLength(3));
+  expect(f.calls[2].body).toEqual({ name: '나래 <&', mode: 'unrestricted', folders: ['C:\\notes'], detect_threshold: 0.65, revision: 'r0xx' });
+
+  // Threshold slider commits once on End and keeps focus across SSE.
+  const slider = screen.getByRole('slider', { name: '외부 글 경계' });
+  slider.focus(); await user.keyboard('{End}');
+  act(() => f.store.rows({ source: 'A', tasks: [] }));
+  expect(document.activeElement).toBe(slider);
+  await waitFor(() => expect(f.calls).toHaveLength(4));
+  expect(f.calls[3].body).toEqual({ name: '나래 <&', mode: 'unrestricted', folders: ['C:\\notes'], detect_threshold: 0.95, revision: 'r0xxx' });
+
+  // Reopening displays the saved values.
+  f.unmount();
+  mountAssistant('chat', undefined, f.state.data.assistant as Parameters<typeof mountAssistant>[2]);
+  expect((await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('나래 <&');
+  expect((profileArea().getByRole('textbox', { name: '작업 폴더' }) as HTMLInputElement).value).toBe('C:\\notes');
+  expect(screen.getByRole('slider', { name: '외부 글 경계' }).getAttribute('aria-valuetext')).toBe('느슨');
 });
+
 it.each([undefined, null])('normalizes an omitted name and folders=%s before editing or saving', async folders => {
   const f = mountAssistant('chat', undefined, { avatar: '', mode: 'sandbox', folders, detect_threshold: 0.8, rules: null }), user = userEvent.setup();
   const name = await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement;
   expect(name.value).toBe('');
-  const slider = screen.getByRole('slider', { name: '외부 글 경계' }); slider.focus(); await user.keyboard('{End}');
   f.calls.length = 0;
-  const save = profileArea().getByRole('button', { name: '저장' }); await user.click(save);
+  const slider = screen.getByRole('slider', { name: '외부 글 경계' }); slider.focus(); await user.keyboard('{End}');
   await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1));
-  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
   expect(name.value).toBe('');
   expect(f.calls.find(call => call.method === 'POST')?.body).toMatchObject({ name: '', folders: [], detect_threshold: 0.95 });
   fireEvent.change(screen.getByRole('textbox', { name: '폴더 경로 붙여넣기 (예: D:\\문서\\메모)' }), { target: { value: 'C:/notes' } });
   await user.click(profileArea().getByRole('button', { name: '추가' }));
   expect((profileArea().getByRole('textbox', { name: '작업 폴더' }) as HTMLInputElement).value).toBe('C:/notes');
-  await user.click(save);
   await waitFor(() => expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(2));
   expect(f.calls.filter(call => call.method === 'POST')[1].body).toMatchObject({ name: '', folders: ['C:/notes'], detect_threshold: 0.95 });
-  await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false)); expect(name.value).toBe('');
+  expect(name.value).toBe('');
 });
-it.each([400, 500])('profile failure %s preserves input and supports one-request retry', async status => {
+
+it.each([400, 500])('profile failure %s reverts to the saved value and supports one-request retry', async status => {
   const f = await ready(), user = userEvent.setup(); f.state.status = status;
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'keep this' } });
-  await user.click(profileArea().getByRole('button', { name: '저장' })); await screen.findByText('save refused');
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('keep this');
-  expect(f.calls).toHaveLength(1); f.state.status = 200;
-  await user.click(screen.getByRole('button', { name: '다시 시도' }));
-  await waitFor(() => expect(f.calls).toHaveLength(2)); expect(f.calls.every(call => call.method === 'POST')).toBe(true);
+  const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: 'keep this' } });
+  fireEvent.blur(name);
+  await profileArea().findByText('save refused');
+  expect(name.value).toBe('');
+  expect(f.calls).toHaveLength(1);
+  f.state.status = 200;
+  await user.click(profileArea().getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(f.calls).toHaveLength(2));
+  expect(f.calls.every(call => call.method === 'POST')).toBe(true);
+  expect(name.value).toBe('keep this');
 });
+
 it('conflicts reload the authoritative profile instead of retrying an outdated revision', async () => {
-  const f = await ready(), user = userEvent.setup(); f.state.status = 409;
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'stale' } });
-  await user.click(profileArea().getByRole('button', { name: '저장' }));
+  const f = await ready(); f.state.status = 409;
+  const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: 'stale' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
   await screen.findByText('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다');
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('');
+  expect(name.value).toBe('');
   expect(f.calls.map(call => call.method)).toEqual(['POST', 'GET']);
 });
-it('rule add/delete links revisions without replacing other profile edits and asks before deletion', async () => {
+
+it('autosaves valid rules without add/cancel buttons, links revisions across profile edits, and asks before deletion', async () => {
   const f = await ready(), user = userEvent.setup();
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'draft' } });
+  expect(ruleArea().queryByRole('button', { name: '취소' })).toBeNull();
+  expect(ruleArea().queryByRole('button', { name: '규칙 추가' })).toBeNull();
+  const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: 'draft' } });
   fireEvent.change(screen.getByRole('textbox', { name: '명령' }), { target: { value: 'git "my file" status' } });
-  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await ruleArea().findByText('「git "my file" status」로 시작하는 명령');
   const rule = { kind: 'run', target: ['git', 'my file', 'status'], outside: false, action: 'allow' };
   expect(f.calls[0].body).toEqual({ op: 'add', rule, revision: 'r0' });
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('draft');
+  expect(name.value).toBe('draft');
   await user.click(ruleArea().getByRole('button', { name: '삭제' }));
   let dialog = within(await screen.findByRole('dialog')); await user.click(dialog.getByRole('button', { name: '취소' })); expect(f.calls).toHaveLength(1);
   await user.click(ruleArea().getByRole('button', { name: '삭제' })); dialog = within(await screen.findByRole('dialog'));
   await user.click(dialog.getByRole('button', { name: '삭제' }));
   await waitFor(() => expect(ruleArea().queryByText('「git "my file" status」로 시작하는 명령')).toBeNull());
   expect(f.calls[1].body).toEqual({ op: 'delete', rule, revision: 'r0x' });
-  await user.click(profileArea().getByRole('button', { name: '저장' }));
-  await waitFor(() => expect(f.calls).toHaveLength(3)); expect(f.calls[2].body).toMatchObject({ name: 'draft', revision: 'r0xx' });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  await waitFor(() => expect(f.calls).toHaveLength(3));
+  expect(f.calls[2].body).toMatchObject({ name: 'draft', revision: 'r0xx' });
 });
-it.each(['cancel', 'edit', 'retry'])('failed rule addition follows its form lifecycle on %s', async action => {
+
+it.each(['edit', 'retry'])('failed rule addition keeps saved rows and supports %s', async action => {
   const f = await ready(), user = userEvent.setup(); f.state.status = 500;
   const command = screen.getByRole('textbox', { name: '명령' }) as HTMLInputElement;
+  const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
   fireEvent.change(command, { target: { value: 'old-command' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'profile draft' } });
-  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
-  await ruleArea().findByText('save refused'); expect(ruleArea().getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  fireEvent.change(name, { target: { value: 'profile draft' } });
+  await ruleArea().findByText('save refused');
+  expect(ruleArea().queryByText('「old-command」로 시작하는 명령')).toBeNull();
+  expect(ruleArea().getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  expect(command.value).toBe('');
   expect(f.calls).toHaveLength(1); f.state.status = 200;
   if (action === 'retry') await user.click(ruleArea().getByRole('button', { name: '다시 시도' }));
   else {
-    if (action === 'cancel') {
-      await user.click(ruleArea().getByRole('button', { name: '취소' }));
-      expect(command.value).toBe(''); expect(f.calls).toHaveLength(1);
-      expect(ruleArea().queryByRole('button', { name: '다시 시도' })).toBeNull();
-    }
     fireEvent.change(command, { target: { value: 'new-command' } });
     expect(ruleArea().queryByRole('button', { name: '다시 시도' })).toBeNull();
-    await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   }
   const target = action === 'retry' ? 'old-command' : 'new-command';
   await ruleArea().findByText(`「${target}」로 시작하는 명령`);
   expect(f.calls).toHaveLength(2); expect(f.calls[1].body).toMatchObject({ op: 'add', rule: { target: [target] } });
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('profile draft');
+  expect(name.value).toBe('profile draft');
 });
-it('MCP rules support server tools and reject incomplete targets without writing', async () => {
+
+it('MCP rules reject incomplete targets with a reason and autosave once when server and tool are chosen', async () => {
   const f = await ready(), user = userEvent.setup();
   await user.click(ruleArea().getByRole('button', { name: /종류/ })); await user.click(await screen.findByRole('option', { name: 'MCP 쓰기 도구' }));
-  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' })); await screen.findByText('MCP 서버와 도구 이름을 골라 주세요.'); expect(f.calls).toHaveLength(0);
+  expect(await ruleArea().findByText('MCP 서버와 도구 이름을 골라 주세요.')).toBeTruthy();
+  expect(f.calls).toHaveLength(0);
   await user.click(ruleArea().getByRole('button', { name: /MCP 서버/ })); await user.click(await screen.findByRole('option', { name: 'github' }));
+  expect(ruleArea().getByText('MCP 서버와 도구 이름을 골라 주세요.')).toBeTruthy();
+  expect(f.calls).toHaveLength(0);
   await user.click(ruleArea().getByRole('button', { name: /읽기 전용 도구/ })); await user.click(await screen.findByRole('option', { name: 'create__issue' }));
   await user.click(ruleArea().getByRole('button', { name: /바로 허락.*어떻게/ })); await user.click(await screen.findByRole('option', { name: '항상 막기' }));
-  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await ruleArea().findByText('MCP 서버 「github」의 도구 「create__issue」 사용');
+  expect(f.calls).toHaveLength(1);
   expect(f.calls[0].body).toEqual({ op: 'add', revision: 'r0', rule: { kind: 'send', target: ['mcp__github__create__issue'], outside: false, action: 'deny' } });
 });
-it('blocks duplicate profile saves while a write is pending', async () => {
-  const f = await ready(), user = userEvent.setup(), held = deferred<Response>(); f.state.post = held.promise;
-  const save = profileArea().getByRole('button', { name: '저장' }); await user.click(save); await user.click(save);
+
+it('blocks duplicate name saves while a write is pending', async () => {
+  const f = await ready(), held = deferred<Response>(); f.state.post = held.promise;
+  const name = screen.getByRole('textbox', { name: '이름' });
+  fireEvent.change(name, { target: { value: 'once' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  fireEvent.blur(name);
   expect(f.calls).toHaveLength(1);
   await act(async () => held.resolve(Response.json({ revision: 'r1', previous_revision: 'r0' })));
 });
-it('preserves a custom threshold until the user actually changes it and keeps duplicate rules in their original order', async () => {
+
+it('preserves a custom threshold until changed and keeps duplicate rules in their original order', async () => {
   const f = await ready(), user = userEvent.setup();
   const rules = [
     { kind: 'run', target: ['alpha'], outside: true, action: 'allow' },
@@ -136,21 +189,24 @@ it('preserves a custom threshold until the user actually changes it and keeps du
   act(() => f.store.tables({ project: 'A', tables: ['login'] })); await screen.findByText('직접 지정 (0.7)');
   expect(screen.getByRole('slider', { name: '외부 글 경계' }).getAttribute('aria-valuetext')).toBe('직접 지정 (0.7)');
   f.calls.length = 0;
-  await user.click(profileArea().getByRole('button', { name: '저장' }));
+  const name = screen.getByRole('textbox', { name: '이름' });
+  fireEvent.change(name, { target: { value: 'keep-threshold' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
   await waitFor(() => expect(f.calls).toHaveLength(1)); expect(f.calls[0].body).toMatchObject({ detect_threshold: 0.7 });
   fireEvent.change(screen.getByRole('textbox', { name: '명령' }), { target: { value: 'alpha' } });
   await user.click(ruleArea().getByRole('button', { name: /일반 실행.*실행 방식/ })); await user.click(await screen.findByRole('option', { name: '보호 상자 밖 실행 요청' }));
-  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await waitFor(() => expect(f.calls).toHaveLength(2));
   const rows = ruleArea().getAllByRole('row').slice(1);
   expect(rows).toHaveLength(2); expect(rows[0].textContent).toContain('alpha'); expect(rows[1].textContent).toContain('beta');
 });
+
 it.each([['git "my file" status', ['git', 'my file', 'status']], ['a "" b', ['a', '', 'b']], ['a\tb', ['a', 'b']]])('command parser handles %s', (text, target) => expect(commandTarget(text as string)).toEqual(target));
 it.each(['', '  ', 'git "open'])('invalid command %s never becomes a rule', text => expect(() => commandTarget(text)).toThrow());
 it('MCP rule labels preserve tool separators and unknown raw targets', () => {
   expect(ruleTarget({ kind: 'send', target: ['mcp__github__create__issue'], action: 'ask', outside: false })).toBe('MCP 서버 「github」의 도구 「create__issue」 사용');
   expect(ruleTarget({ kind: 'send', target: ['mcp____<send>'], action: 'ask', outside: false })).toBe('mcp____<send>');
 });
+
 it('deletes the sorted rule itself and keeps sort order and updated indices for subsequent deletes', async () => {
   const rules = [
     { kind: 'run' as const, target: ['charlie'], outside: false, action: 'allow' as const },
@@ -162,7 +218,6 @@ it('deletes the sorted rule itself and keeps sort order and updated indices for 
   const user = userEvent.setup();
   f.calls.length = 0;
 
-  // Sort by target ascending -> alpha, bravo, charlie.
   const sortHead = ruleArea().getByRole('button', { name: '이럴 때' });
   await user.click(sortHead);
   expect(sortHead.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
@@ -174,7 +229,6 @@ it('deletes the sorted rule itself and keeps sort order and updated indices for 
   await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant/rule')).toHaveLength(1));
   expect(f.calls.find(call => call.path === '/settings/assistant/rule')?.body).toMatchObject({ op: 'delete', rule: rules[1] });
 
-  // Remaining rows stay sorted ascending (bravo, charlie), and deleting the new first row deletes bravo.
   expect(sortHead.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
   expect(ruleArea().getAllByRole('row').slice(1).map(row => row.textContent)).toEqual([
     expect.stringContaining('bravo'),
@@ -185,20 +239,32 @@ it('deletes the sorted rule itself and keeps sort order and updated indices for 
   await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant/rule')).toHaveLength(2));
   expect(f.calls.filter(call => call.path === '/settings/assistant/rule')[1].body).toMatchObject({ op: 'delete', rule: rules[2] });
 });
-it('does not resurrect a deleted profile folder row when a late /api/settings response arrives', async () => {
+
+it('deletes a profile folder immediately, never resurrects it on a late read, and reverts on failure with retry', async () => {
   const f = mountAssistant('chat', undefined, { name: 'Narae', avatar: '', mode: 'sandbox', folders: ['C:\\keep', 'C:\\drop'], detect_threshold: 0.65, rules: [] });
   await screen.findByRole('textbox', { name: '이름' });
   const user = userEvent.setup();
+  f.calls.length = 0;
   expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep', 'C:\\drop']);
 
-  // Start a settings read before deleting C:\drop, then resolve it after deletion.
-  const lateRead = deferred<Response>();
+  // Start a settings read before deleting C:\drop, then resolve it after immediate delete.
+  const lateRead = deferred<Response>(), heldPost = deferred<Response>();
   f.state.read = lateRead.promise;
+  f.state.post = heldPost.promise;
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   const deleteButtons = profileArea().getAllByRole('button', { name: '삭제' });
   await user.click(deleteButtons[1]);
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(1);
   expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep']);
 
   await act(async () => lateRead.resolve(Response.json({ ...f.state.data, revision: 'r9' })));
   expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep']);
+
+  // Failure reverts to both saved folders and offers retry.
+  await act(async () => heldPost.resolve(Response.json({ error: 'delete failed' }, { status: 500 })));
+  f.state.post = null;
+  await profileArea().findByText('delete failed');
+  expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep', 'C:\\drop']);
+  await user.click(profileArea().getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' })).toHaveLength(1));
 });

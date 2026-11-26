@@ -165,7 +165,7 @@ it('posts a portal login once, shows its pending state, and clears it on a saved
   expect(f.posts()).toHaveLength(1);
 });
 
-it('debounces credit autosave, retains a failed value and retries explicitly', async () => {
+it('saves credit toggle immediately, reverts to the saved state on failure and retries explicitly', async () => {
   const user = userEvent.setup();
   const held = deferred<Response>();
   const f = await mount(undefined, value => { value.state.post = held.promise; });
@@ -174,12 +174,11 @@ it('debounces credit autosave, retains a failed value and retries explicitly', a
   const toggle = within(row).getByRole('button', { name: '한도 뒤 크레딧' });
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
   await user.click(toggle);
-  expect(f.posts()).toHaveLength(0);
+  expect(f.posts()).toEqual([{ path: '/provider/credits', method: 'POST', body: { account: 'codex-2', allow: true } }]);
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
-  await waitFor(() => expect(f.posts()).toEqual([{ path: '/provider/credits', method: 'POST', body: { account: 'codex-2', allow: true } }]));
   await act(async () => held.resolve(Response.json({ error: 'credits refused' }, { status: 400 })));
   expect(row.textContent).toContain('credits refused');
-  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
   f.state.post = null;
   await user.click(within(row).getByRole('button', { name: '다시 시도' }));
   await waitFor(() => expect(f.posts()).toHaveLength(2));

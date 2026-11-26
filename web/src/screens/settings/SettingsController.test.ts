@@ -137,37 +137,33 @@ it('joins concurrent identical settings GETs and does not send hidden refreshes'
   c.setVisible(true); await c.refresh();
   expect(f.reads()).toBe(3);
 });
-it.each(['cancel', 'recover'].flatMap(action => [1, 3].map(signals => ({ action, signals }))))(
-  '$action shares its GET with refresh and commits before draining $signals signals', async ({ action, signals }) => {
-    const f = fixture(), c = f.controller;
-    await c.refresh(); c.edit('explicit', 'discard'); c.edit('unrelated', 'keep');
-    if (action === 'recover') {
-      f.state.status = 409;
-      c.schedule('explicit', { ...cache(12), path: '/settings/retro' });
-      await c.flush(); f.state.status = 200;
-    }
-    const first = deferred<Response>(), trailing = deferred<Response>(); f.state.heldGet = first.promise;
-    const field = action === 'cancel' ? c.cancelForm('explicit') : c.reloadConflict('explicit');
-    const joined = c.refresh();
-    for (let i = 0; i < signals; i++) c.invalidate();
-    expect(f.reads()).toBe(2);
-    f.state.heldGet = trailing.promise;
-    first.resolve(Response.json({ revision: 'r0', cache: { chat_minutes: 10 } }));
-    await Promise.all([field, joined]);
-    expect(c.form('explicit')).toBeUndefined(); expect(c.form('unrelated')?.value).toBe('keep');
-    expect(c.getSnapshot().saves.has('explicit')).toBe(false);
-    expect(f.reads()).toBe(3);
-    trailing.resolve(Response.json({ revision: 'r9', cache: { chat_minutes: 10 } }));
-    await c.refresh();
-    expect(c.getSnapshot().data?.revision).toBe('r9'); expect(f.reads()).toBe(3);
-  },
-);
-it('does not erase edits made while a cancel read is in flight', async () => {
+it.each([1, 3])('recover shares its GET with refresh and commits before draining %s signals', async signals => {
+  const f = fixture(), c = f.controller;
+  await c.refresh(); c.edit('explicit', 'discard'); c.edit('unrelated', 'keep');
+  f.state.status = 409;
+  c.schedule('explicit', { ...cache(12), path: '/settings/retro' });
+  await c.flush(); f.state.status = 200;
+  const first = deferred<Response>(), trailing = deferred<Response>(); f.state.heldGet = first.promise;
+  const field = c.reloadConflict('explicit');
+  const joined = c.refresh();
+  for (let i = 0; i < signals; i++) c.invalidate();
+  expect(f.reads()).toBe(2);
+  f.state.heldGet = trailing.promise;
+  first.resolve(Response.json({ revision: 'r0', cache: { chat_minutes: 10 } }));
+  await Promise.all([field, joined]);
+  expect(c.form('explicit')).toBeUndefined(); expect(c.form('unrelated')?.value).toBe('keep');
+  expect(c.getSnapshot().saves.has('explicit')).toBe(false);
+  expect(f.reads()).toBe(3);
+  trailing.resolve(Response.json({ revision: 'r9', cache: { chat_minutes: 10 } }));
+  await c.refresh();
+  expect(c.getSnapshot().data?.revision).toBe('r9'); expect(f.reads()).toBe(3);
+});
+it('does not erase edits made while a recovery read is in flight', async () => {
   const f = fixture(), c = f.controller;
   await c.refresh(); c.edit('explicit', 'first');
   const held = deferred<Response>(); f.state.heldGet = held.promise;
-  const cancel = c.cancelForm('explicit'); c.edit('explicit', 'newer');
-  held.resolve(Response.json({ revision: 'r9' })); await cancel;
+  const recover = c.reloadConflict('explicit'); c.edit('explicit', 'newer');
+  held.resolve(Response.json({ revision: 'r9' })); await recover;
   expect(c.form('explicit')?.value).toBe('newer');
   expect(c.getSnapshot().data?.revision).toBe('r0');
 });
@@ -206,21 +202,19 @@ it('does not clear a current error with a late ordinary success', async () => {
   const snapshot = c.getSnapshot(); f.plain.resolve(Response.json({ revision: 'old' })); await old;
   expect(c.getSnapshot()).toBe(snapshot); expect(snapshot.error).toBe('profiles unavailable');
 });
-it.each(['cancel', 'recover'].flatMap(action => [true, false].map(edit => ({ action, edit }))))(
-  '$action follows the newer read without dropping the action or erasing a newer draft (edit=$edit)', async ({ action, edit }) => {
-    const f = mixedReads(), c = f.controller;
-    c.edit('target', 'first'); c.edit('other', 'keep');
-    const reset = action === 'cancel' ? c.cancelForm('target') : c.reloadConflict('target');
-    const current = c.refresh(true, true);
-    if (edit) c.edit('target', 'newer');
-    f.plain.resolve(Response.json({ revision: 'old' }));
-    f.profiles.resolve(Response.json({ revision: 'current' }));
-    await Promise.all([reset, current]);
-    expect(c.form('target')?.value).toBe(edit ? 'newer' : undefined);
-    expect(c.form('other')?.value).toBe('keep'); expect(f.calls).toHaveLength(2);
-    expect(c.getSnapshot().data?.revision).toBe('current');
-  },
-);
+it.each([true, false])('recover follows the newer read without dropping the action or erasing a newer draft (edit=%s)', async edit => {
+  const f = mixedReads(), c = f.controller;
+  c.edit('target', 'first'); c.edit('other', 'keep');
+  const reset = c.reloadConflict('target');
+  const current = c.refresh(true, true);
+  if (edit) c.edit('target', 'newer');
+  f.plain.resolve(Response.json({ revision: 'old' }));
+  f.profiles.resolve(Response.json({ revision: 'current' }));
+  await Promise.all([reset, current]);
+  expect(c.form('target')?.value).toBe(edit ? 'newer' : undefined);
+  expect(c.form('other')?.value).toBe('keep'); expect(f.calls).toHaveLength(2);
+  expect(c.getSnapshot().data?.revision).toBe('current');
+});
 
 it('shares one models read, reloads only on connected provider changes, defers when hidden, and coalesces in-flight changes', async () => {
   let accounts: { provider: string; connected: boolean }[] = [{ provider: 'codex', connected: true }];
@@ -311,4 +305,27 @@ it('keeps a pending autosave pinned to its original revision across a read retur
   await c.flush();
   expect(f.posts).toHaveLength(1);
   expect(f.posts[0]).toMatchObject({ max_parallel_tasks: 4, revision: 'r0' });
+});
+
+it('reverts snapshot data and matching form drafts on revertOnError failures, builds from authoritative raw, and retries cleanly', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  f.state.status = 500;
+  c.edit('cache', '18');
+  c.schedule('cache', {
+    path: '/settings/cache', revision: true, revertOnError: true, payload: { chat_minutes: 18 },
+    build: raw => ({ chat_minutes: 18, prior: raw.cache?.chat_minutes }),
+    apply: (data, payload) => ({ ...data, cache: { chat_minutes: Number(payload.chat_minutes) } }),
+  }, '', 0);
+  await c.flush();
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('error');
+  expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(10);
+  expect(c.form('cache')).toBeUndefined();
+  expect(f.posts[0]).toMatchObject({ chat_minutes: 18, prior: 10, revision: 'r0' });
+
+  f.state.status = 200;
+  c.retry('cache');
+  await c.flush();
+  expect(c.getSnapshot().saves.has('cache')).toBe(false);
+  expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(18);
 });

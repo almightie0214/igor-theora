@@ -43,7 +43,9 @@ export type SettingsData = {
 export type SaveSpec = {
   path: string;
   payload: Record<string, unknown>;
+  build?: (raw: SettingsData) => Record<string, unknown>;
   revision?: boolean;
+  revertOnError?: boolean;
   apply?: (data: SettingsData, payload: Record<string, unknown>) => SettingsData;
   onAccepted?: (result: Record<string, unknown>) => void;
   onSuccess?: (result: Record<string, unknown>) => void;

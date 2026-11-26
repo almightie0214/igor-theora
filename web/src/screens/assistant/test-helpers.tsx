@@ -34,6 +34,10 @@ export function mountAssistant(tab = 'chat', servers = [{ name: 'github', kind: 
     if (method !== 'POST') return Response.json({});
     if (state.post) return state.post;
     if (state.status !== 200) return Response.json({ error: 'save refused' }, { status: state.status });
+    if (path === '/settings/assistant' && !(body instanceof Blob)) {
+      const current = state.data.assistant as AssistantProfile;
+      state.data.assistant = { ...current, name: String(body.name ?? '').trim(), mode: body.mode as AssistantProfile['mode'], folders: body.folders as string[], detect_threshold: Number(body.detect_threshold) };
+    }
     const before = state.data.revision; state.data.revision += 'x';
     return Response.json({ saved: true, previous_revision: before, revision: state.data.revision, warnings: [] });
   });
