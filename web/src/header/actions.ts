@@ -14,8 +14,6 @@ export class Actions {
   posted(name: string, path = '/' + name.replace('-', '/')) {
     return this.register(name, ({ project, body = {} }) => this.api.post(path, body, { project }));
   }
-  isBusy(name: string) { return this.busy.has(name); }
-  active(): readonly string[] { return [...this.busy]; }
   async run(name: string, input: ActionInput = {}) {
     const action = this.definitions.get(name);
     if (!action || this.busy.has(name)) return;

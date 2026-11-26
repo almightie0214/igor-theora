@@ -49,6 +49,52 @@ it('suppresses a duplicate AreaError when the screen already displays that failu
   expect(toasts.getSnapshot().map(item => item.title)).toEqual(['검색 서버 오류']);
 });
 
+it('keeps AreaError visible when the screen error is inert or visibility-hidden and updates via MutationObserver', async () => {
+  const errors = new ErrorStore(), toasts = new ToastStore();
+  const areaHost = () => document.querySelector<HTMLElement>('[data-area-error]')!;
+  render(<ToastProvider store={toasts}>
+    <style>{'.test-vis-hidden { visibility: hidden; }'}</style>
+    <AreaError errors={errors} />
+    <ErrorToasts errors={errors} />
+    <div className="shell-panels" data-overlay="true">
+      <div className="shell-panel-list" inert aria-hidden="true">
+        <Callout kind="error">검색 서버 오류</Callout>
+      </div>
+    </div>
+  </ToastProvider>);
+  const panels = document.querySelector<HTMLElement>('.shell-panels')!;
+  const list = document.querySelector<HTMLElement>('.shell-panel-list')!;
+  act(() => errors.report(new ApiError('검색 서버 오류', 'server', errors.begin('/api/project-search?q=x')), 'board-search'));
+  expect(areaHost().hidden).toBe(false);
+  expect(within(areaHost()).getByRole('alert').textContent).toContain('검색 서버 오류');
+
+  // Closing the overlay mutates inert/data-overlay without re-rendering AreaError -> MutationObserver hides duplicate AreaError.
+  await act(async () => {
+    panels.dataset.overlay = 'false';
+    list.inert = false;
+    list.removeAttribute('aria-hidden');
+  });
+  expect(areaHost().hidden).toBe(true);
+  expect(within(areaHost()).queryByRole('alert')).toBeNull();
+
+  // Re-opening the overlay sets inert -> MutationObserver restores AreaError immediately.
+  await act(async () => {
+    panels.dataset.overlay = 'true';
+    list.inert = true;
+  });
+  expect(areaHost().hidden).toBe(false);
+  expect(within(areaHost()).getByRole('alert').textContent).toContain('검색 서버 오류');
+
+  // Clearing inert hides AreaError again, then hiding via CSS class visibility:hidden (without hidden/inert/inline style) restores it.
+  await act(async () => { panels.dataset.overlay = 'false'; list.inert = false; });
+  expect(areaHost().hidden).toBe(true);
+  await act(async () => { list.classList.add('test-vis-hidden'); });
+  expect(areaHost().hidden).toBe(false);
+  expect(within(areaHost()).getByRole('alert').textContent).toContain('검색 서버 오류');
+  await act(async () => { list.classList.remove('test-vis-hidden'); });
+  expect(areaHost().hidden).toBe(true);
+});
+
 it('keeps newer write failures against late reads and suppresses old reports after recovery or navigation', () => {
   const errors = new ErrorStore();
   render(<AreaError errors={errors} />);

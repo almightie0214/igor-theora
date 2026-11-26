@@ -18,7 +18,7 @@ export function engineStatus(engine?: EngineState): Status {
   if (engine.restarting) return 'warn';
   return engine.state === 'running' ? 'running' : 'pending';
 }
-export function engineActionLabel(action: string) {
+function engineActionLabel(action: string) {
   const labels: Record<string, string> = {
     'engine-start': t('엔진 켜기'), 'engine-stop': t('엔진 끄기'),
     'ui-stop': t('UI 정지'), 'ui-restart': t('UI 재시작'),
@@ -37,8 +37,8 @@ export function workingProjects(engine?: EngineState) {
   return engine?.state === 'running' && !engine.restarting && !engine.error ? engineProjects(engine).filter(project => project.status === 'running') : [];
 }
 type Pending = { action: string; sent: boolean; until: number };
-export type EngineControlNotice = { seq: number; key: string; message: string; kind: 'error' | 'info' };
-export type EngineControlRecovery = { seq: number; key: string };
+type EngineControlNotice = { seq: number; key: string; message: string; kind: 'error' | 'info' };
+type EngineControlRecovery = { seq: number; key: string };
 type ControlState = {
   pending: Pending | null; pendingActions: ReadonlySet<string>;
   error: string; notice: EngineControlNotice | null; cleared: EngineControlRecovery | null;

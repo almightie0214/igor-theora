@@ -7,8 +7,10 @@ import { useToasts } from './Toast';
 import type { ToastStore } from './toast-store';
 
 function isNodeHidden(node: HTMLElement): boolean {
+  if (!node.isConnected || node.closest('[hidden],[inert]')) return true;
+  if (typeof node.checkVisibility === 'function' && !node.checkVisibility({ visibilityProperty: true })) return true;
   for (let current: HTMLElement | null = node; current; current = current.parentElement) {
-    if (current.hidden || current.style.display === 'none') return true;
+    if (current.hidden || current.inert || current.style.display === 'none' || current.style.visibility === 'hidden') return true;
   }
   return false;
 }
@@ -25,7 +27,10 @@ function hasOtherAreaError(ownerId: string, message: string): boolean {
 function subscribeDocumentErrors(onStoreChange: () => void) {
   if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {};
   const observer = new MutationObserver(onStoreChange);
-  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+  observer.observe(document.body, {
+    childList: true, subtree: true, characterData: true, attributes: true,
+    attributeFilter: ['hidden', 'inert', 'style', 'class', 'data-overlay'],
+  });
   return () => observer.disconnect();
 }
 function AreaErrorBody({ message }: { message: string }) {
