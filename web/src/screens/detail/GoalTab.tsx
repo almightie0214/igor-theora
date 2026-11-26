@@ -6,8 +6,8 @@ import type { Status } from '../../parts/controls';
 import { Callout, Dialog, Markdown } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import { progress } from '../../shell/names';
-import { BulkExecutionControls } from './ExecutionControls';
-import { goalLabel, stamp, taskLabel, taskStatus } from './labels';
+import { BulkExecutionControls, useExecution } from './ExecutionControls';
+import { bulkExecutionNext, goalLabel, stamp, taskLabel, taskStatus } from './labels';
 import type { ExecutionControl, Goal, TaskTarget } from './types';
 import { useGoalDetail, useOwnedDraft } from './useTaskDetail';
 import type { DetailOptions, DraftSnapshot, GoalDetail } from './useTaskDetail';
@@ -93,11 +93,11 @@ function issueAddress(repo: unknown, issue?: number) {
   } catch { return; }
 }
 function GoalContent({ goal, selected, onOpenTask }: { goal: ContentGoal; selected?: TaskTarget; onOpenTask: OpenTask }) {
-  const context = useDetailMarkdown(goal.project);
+  const context = useDetailMarkdown(goal.project), owner = useExecution();
   const repo = useDataSelector(state => state.sources[goal.project]?.project?.repo);
   const issue = issueAddress(repo, goal.issue);
-  const unfinished = goal.tasks.filter(task => task.status !== 'done');
-  const next = unfinished.some(task => task.execution?.selected) ? 'stop' : 'start';
+  const execution = goal.execution as ExecutionControl | undefined;
+  const next = bulkExecutionNext(goal.tasks.map(task => owner.decorate({ ...task, project: goal.project, execution_control: execution })));
   return <>
     <h2>{contentLabel(goal)}</h2>
     <Markdown text={goal.summary} {...context} scope={`goal-summary/${goal.id}`} />

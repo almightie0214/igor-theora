@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAddress } from '../../../app/address';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../../data';
+import { Requests } from '../../../data/test-helpers';
 import { ReloadActivity } from '../../../header/ReloadBoundary';
 import { ExecutionProvider } from '../../detail/ExecutionControls';
 import { BoardView } from '../BoardScreen';
@@ -246,3 +247,45 @@ it('does not mount hidden Goal view while on Status view, and keeps fold state w
     expect(statusCommits).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Apple status fresh' })).toBeTruthy();
   });
+
+it('toggles Goal head bulk execution only when all unfinished Tasks are on, excluding closed/ended/reserved Goals and isolating peers', async () => {
+  const requests = new Requests(), user = userEvent.setup();
+  const goals: BoardGoal[] = [
+    { id: 'g', project: 'A', seq: 7, title: 'Main Goal', status: 'open', total: 4, done: 1 },
+    { id: 'peer', project: 'A', seq: 8, title: 'Peer Goal', status: 'open', total: 1, done: 0 },
+    { id: 'theora-wiki', project: 'A', seq: 9, title: 'Reserved', status: 'open', total: 1, done: 0 },
+    { id: 'closed-g', project: 'A', seq: 10, title: 'Closed Goal', status: 'closed', total: 1, done: 0 },
+  ];
+  const initialTasks: BoardTask[] = [
+    task('t1', { goal: 'g', seq: 1, status: 'ready', execution: { selected: true } }),
+    task('t2', { goal: 'g', seq: 2, status: 'ready', execution: { selected: false } }),
+    task('t3', { goal: 'g', seq: 3, status: 'done' }),
+    task('t4', { goal: 'g', seq: 4, status: 'ready', closed: true }),
+    task('p1', { goal: 'peer', seq: 5, status: 'ready', execution: { selected: false } }),
+    task('r1', { goal: 'theora-wiki', seq: 6, status: 'ready', execution: { selected: false } }),
+  ];
+  const view = fixture(initialTasks, { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
+  act(() => view.store.rows({ source: 'A', goals }));
+  await screen.findByRole('grid', { name: 'Goal별' });
+  const mainRow = () => screen.getByRole('link', { name: 'Main Goal' }).closest('tr')!;
+  const mainToggle = () => within(mainRow()).getByRole('button', { name: /AL-7.*전체 (?:시작|일시정지)/ });
+  expect(mainToggle().getAttribute('aria-label')).toContain('전체 시작');
+  expect(within(screen.getByRole('link', { name: 'Reserved' }).closest('tr')!).queryByRole('button', { name: /전체/ })).toBeNull();
+
+  act(() => view.store.rows({ source: 'A', tasks: [{ ...initialTasks[1], execution: { active: true } }] }));
+  expect(mainToggle().getAttribute('aria-label')).toContain('전체 일시정지');
+  expect(within(screen.getByRole('link', { name: 'Peer Goal' }).closest('tr')!)
+    .getByRole('button', { name: /AL-8.*전체 시작/ })).toBeTruthy();
+
+  act(() => view.store.rows({ source: 'A', tasks: [{ ...initialTasks[1], execution: { active: true, stopping: true } }] }));
+  expect(mainToggle().getAttribute('aria-label')).toContain('전체 시작');
+
+  act(() => view.store.rows({ source: 'A', tasks: [{ ...initialTasks[1], execution: { active: true, stopping: false } }] }));
+  await user.click(mainToggle());
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '일시정지' }));
+  await waitFor(() => expect(requests.calls).toHaveLength(1));
+  expect(requests.calls[0].path).toBe('/execution?project=A');
+  expect(JSON.parse(String(requests.calls[0].init.body))).toEqual({
+    project: 'A', scope: 'goal', action: 'stop', target: 'g', expected_generation: 10,
+  });
+});

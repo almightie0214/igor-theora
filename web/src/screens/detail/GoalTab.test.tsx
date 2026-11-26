@@ -133,3 +133,18 @@ it('shows loading, failures and controls in the language loaded after module imp
   const { reply } = fixture(); expect(screen.getByRole('status').textContent).toBe('en:Goal 불러오는 중…'); await reply(0);
   expect(screen.getByRole('textbox', { name: 'en:Goal 닫기 사유' })).not.toBeNull(); expect(screen.getByText('en:전체 2 / 완료 1')).not.toBeNull();
 });
+it('chooses Goal detail bulk stop only when all unfinished non-closed Tasks are on and none are stopping', async () => {
+  const { reply, store } = fixture();
+  const t1: TaskRow = { ...task, id: 't1', seq: 1, execution: { selected: true } };
+  const t2: TaskRow = { ...task, id: 't2', seq: 2, execution: { selected: false } };
+  const closed: TaskRow = { ...task, id: 't3', seq: 3, closed: true, execution: { selected: false } };
+  const done: TaskRow = { ...task, id: 't4', seq: 4, status: 'done', execution: { selected: false } };
+  await reply(0, { ...goal, tasks: [t1, t2, closed, done] });
+  expect(screen.getByRole('button', { name: 'G-3 | Goal title · 전체 시작' })).not.toBeNull();
+
+  act(() => store.rows({ source: 'B', tasks: [{ ...t2, execution: { active: true } }] }));
+  expect(screen.getByRole('button', { name: 'G-3 | Goal title · 전체 일시정지' })).not.toBeNull();
+
+  act(() => store.rows({ source: 'B', tasks: [{ ...t2, execution: { active: true, stopping: true } }] }));
+  expect(screen.getByRole('button', { name: 'G-3 | Goal title · 전체 시작' })).not.toBeNull();
+});
