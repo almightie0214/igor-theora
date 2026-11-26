@@ -13,8 +13,8 @@ function TokenLines({ aggregate }: { readonly aggregate: Pick<UsageAggregate, 't
 }
 function AggregateLines({ aggregate }: { readonly aggregate: UsageAggregate }) {
   return <><TokenLines aggregate={aggregate} />
-    <div>{t('캐시 히트')} <UsageRateRead aggregate={aggregate} rateKey="hit" /></div>
-    <div>{t('평균 재사용')} <UsageRateRead aggregate={aggregate} rateKey="reuse" /></div></>;
+    <div>{t('캐시 히트')} <UsageRateRead placeKey="selection:hit" aggregate={aggregate} rateKey="hit" /></div>
+    <div>{t('평균 재사용')} <UsageRateRead placeKey="selection:reuse" aggregate={aggregate} rateKey="reuse" /></div></>;
 }
 function IntervalDetail({ interval }: { readonly interval: UsageRelationInterval }) {
   return <>

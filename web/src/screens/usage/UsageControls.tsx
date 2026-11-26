@@ -30,10 +30,10 @@ export function PeriodForm({ query, move }: { query: URLSearchParams; move: Move
     } catch { setError(t('기간을 확인해 주세요.')); }
   };
   return <form onSubmit={event => { event.preventDefault(); apply(); }} data-reload-clean>
-    <div className="usage-controls-row"><SelectionList label={t('기간')} selectedKey={draft.period}
+    <div className="usage-controls-row" data-usage-scroll="controls:period"><SelectionList label={t('기간')} selectedKey={draft.period}
       items={[['week', t('최근 7일')], ['today', t('오늘')], ['month', t('이번 달')], ['custom', t('직접 지정')]].map(([id, label]) => ({ id, label }))}
       onSelectionChange={key => { if (key) setDraft({ ...draft, period: String(key) }); }} />
-      <details open={draft.period === 'custom' || undefined}><summary>{t('직접 지정')}</summary><div className="usage-controls-row">
+      <details data-usage-details="period:custom" open={draft.period === 'custom' || undefined}><summary>{t('직접 지정')}</summary><div className="usage-controls-row" data-usage-scroll="controls:period-custom">
         {(['from', 'to', 'zone'] as const).map((key, i) => <TextInput key={key} label={[t('시작'), t('끝'), t('시간대')][i]}
           value={draft[key]} onChange={value => setDraft({ ...draft, [key]: value })} />)}
       </div></details><SmallLabelButton type="submit">{t('적용')}</SmallLabelButton></div>
@@ -103,8 +103,8 @@ function Facet({ field, query, data, providers, fresh, move }: {
 }
 export function Facets(props: { query: URLSearchParams; data?: UsageAnalysisData; providers: readonly UsageProviderInfo[]; fresh: boolean; move: MoveQuery }) {
   const fields = Object.keys(usageDimensions());
-  return <div className="usage-controls-row" role="group" aria-label={t('상세 필터')}>{['project', 'provider', 'account'].map(field => <Facet key={field} field={field} {...props} />)}
-    <details><summary>{t('상세 필터')}</summary><div className="usage-controls-row">{fields.filter(key => !['project', 'provider', 'account'].includes(key)).map(field => <Facet key={field} field={field} {...props} />)}</div></details></div>;
+  return <div className="usage-controls-row" data-usage-scroll="controls:facets" role="group" aria-label={t('상세 필터')}>{['project', 'provider', 'account'].map(field => <Facet key={field} field={field} {...props} />)}
+    <details data-usage-details="facets:extra"><summary>{t('상세 필터')}</summary><div className="usage-controls-row" data-usage-scroll="controls:facets-extra">{fields.filter(key => !['project', 'provider', 'account'].includes(key)).map(field => <Facet key={field} field={field} {...props} />)}</div></details></div>;
 }
 export function FilterChips({ query, data, providers, move }: { query: URLSearchParams; data?: UsageAnalysisData; providers: readonly UsageProviderInfo[]; move: MoveQuery }) {
   return <>{Object.entries(usageDimensions()).flatMap(([key, label]) => query.getAll(key).filter(value => key !== 'project' || value !== 'all').map(value =>

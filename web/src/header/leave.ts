@@ -1,3 +1,4 @@
+import { isLeaveBlocked } from '../app/navigation';
 import type { ApiClient } from '../data';
 import type { ReloadWork } from './ReloadBoundary';
 
@@ -17,6 +18,7 @@ export async function performReload({ works, signal, language, api, dirty, confi
   works: Set<ReloadWork>; signal: AbortSignal; language?: string; api: ApiClient;
   dirty: () => boolean; confirm: () => Promise<boolean>; reload: () => void;
 }): Promise<'reloaded' | 'declined' | 'aborted'> {
+  if (isLeaveBlocked()) return 'aborted';
   let abort: (() => void) | undefined;
   const cancelled = new Promise<false>(resolve => { abort = () => resolve(false); signal.addEventListener('abort', abort, { once: true }); });
   try {
@@ -28,7 +30,7 @@ export async function performReload({ works, signal, language, api, dirty, confi
       if (!accepted) return 'declined';
     }
     if (language) await api.post('/settings/language', { language }, { signal });
-    if (signal.aborted) return 'aborted';
+    if (signal.aborted || isLeaveBlocked()) return 'aborted';
     reload();
     return 'reloaded';
   } finally { if (abort) signal.removeEventListener('abort', abort); }

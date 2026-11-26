@@ -171,6 +171,98 @@ it('uses project prefixes for Goal and Task labels in usage analysis from source
   expect(grid.queryByText(/G-1/)).toBeNull();
 });
 
+it('remembers scroll, open details and expanded reads per usage address across back and forward navigation', async () => {
+  const f = mountUsage(); await settle(); const u = user();
+  const shell = f.container.querySelector<HTMLElement>('.shell-screen')!;
+  const tableA = f.container.querySelector<HTMLElement>('.table-scroll')!;
+  const summaryRead = () => f.container.querySelector<HTMLDetailsElement>('details[data-usage-details="summary:input"]')!;
+  const outputRead = () => f.container.querySelector<HTMLDetailsElement>('details[data-usage-details="summary:output"]')!;
+  shell.scrollTop = 240; fireEvent.scroll(shell);
+  tableA.scrollLeft = 64; fireEvent.scroll(tableA);
+  summaryRead().open = true; fireEvent(summaryRead(), new Event('toggle'));
+  await u.click(within(screen.getByRole('grid', { name: '상세 사용량' })).getByRole('button', { name: 'm1' }));
+  expect(within(screen.getByRole('grid', { name: '상세 사용량' })).getByRole('button', { name: 'm1' }).getAttribute('aria-expanded')).toBe('true');
+
+  // Move to another usage address and change scroll/disclosures there.
+  await grouping('집계 기준', '프로바이더');
+  shell.scrollTop = 40; fireEvent.scroll(shell);
+  summaryRead().open = false; fireEvent(summaryRead(), new Event('toggle'));
+  outputRead().open = true; fireEvent(outputRead(), new Event('toggle'));
+
+  // Leave usage completely, then return via Back to B, Back to A, and Forward to B.
+  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(40));
+  expect(summaryRead().open).toBe(false);
+  expect(outputRead().open).toBe(true);
+
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(240));
+  expect(f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft).toBe(64);
+  expect(summaryRead().open).toBe(true);
+  expect(outputRead().open).toBe(false);
+  expect(within(screen.getByRole('grid', { name: '상세 사용량' })).getByRole('button', { name: 'm1' }).getAttribute('aria-expanded')).toBe('true');
+
+  await act(async () => { window.history.forward(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(40));
+  expect(summaryRead().open).toBe(false);
+  expect(outputRead().open).toBe(true);
+});
+
+it('preserves a saved usage place while passing through an unsettled read and after returning from another screen on the same apiQuery', async () => {
+  const f = mountUsage(); await settle(); const u = user();
+  const shell = f.container.querySelector<HTMLElement>('.shell-screen')!;
+  const summaryRead = () => f.container.querySelector<HTMLDetailsElement>('details[data-usage-details="summary:input"]')!;
+  const outputRead = () => f.container.querySelector<HTMLDetailsElement>('details[data-usage-details="summary:output"]')!;
+  const urlA = window.location.pathname + window.location.search;
+  shell.scrollTop = 240; fireEvent.scroll(shell);
+  f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft = 64;
+  fireEvent.scroll(f.container.querySelector<HTMLElement>('.table-scroll')!);
+  summaryRead().open = true; fireEvent(summaryRead(), new Event('toggle'));
+
+  // Path 1: navigate to B (different apiQuery), then pass through A while A's read is still pending.
+  await grouping('집계 기준', '프로바이더');
+  shell.scrollTop = 40; fireEvent.scroll(shell);
+  summaryRead().open = false; fireEvent(summaryRead(), new Event('toggle'));
+  outputRead().open = true; fireEvent(outputRead(), new Event('toggle'));
+
+  const held = deferred<Response>();
+  f.state.reply = held.promise;
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  // A's response has not arrived yet: scroll, Activity hide cleanup, and move must not overwrite A's saved place.
+  shell.scrollTop = 15; fireEvent.scroll(shell);
+  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await grouping('집계 기준', '역할');
+  f.state.reply = null;
+  await act(async () => held.resolve(Response.json(data(new URLSearchParams(urlA.split('?')[1])))));
+  await act(async () => { window.history.pushState({}, '', urlA); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(240));
+  expect(f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft).toBe(64);
+  expect(summaryRead().open).toBe(true);
+  expect(outputRead().open).toBe(false);
+
+  // Path 2: move to a same-apiQuery address (toggle rate), leave to Tasks, then return directly to A.
+  const readsBeforeRate = f.reads().length;
+  await u.click(screen.getByRole('button', { name: '캐시 히트', pressed: true }));
+  expect(f.reads()).toHaveLength(readsBeforeRate);
+  shell.scrollTop = 40; fireEvent.scroll(shell);
+  f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft = 12;
+  fireEvent.scroll(f.container.querySelector<HTMLElement>('.table-scroll')!);
+  summaryRead().open = false; fireEvent(summaryRead(), new Event('toggle'));
+  outputRead().open = true; fireEvent(outputRead(), new Event('toggle'));
+
+  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await act(async () => { window.history.pushState({}, '', urlA); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(240));
+  expect(f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft).toBe(64);
+  expect(summaryRead().open).toBe(true);
+  expect(outputRead().open).toBe(false);
+});
+
 it('preserves in-progress detail table resize width, horizontal scroll and active drag across SSE usage refreshes', async () => {
   const f = mountUsage();
   const grid = await screen.findByRole('grid', { name: '상세 사용량' });

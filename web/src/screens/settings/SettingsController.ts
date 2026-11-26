@@ -41,11 +41,17 @@ export class SettingsController {
   private modelsReading?: Promise<void>;
   setVisible(visible: boolean) {
     this.visible = visible;
+    if (!visible) this.refreshProfiles = false;
     if (visible) this.consumeModels();
   }
   private writeSerial = 0;
   private refreshDeferred = false;
-  invalidate() { this.refreshDeferred = true; this.consumeRefresh(); }
+  private refreshProfiles = false;
+  invalidate(profiles = false) {
+    this.refreshDeferred = true;
+    if (profiles) this.refreshProfiles = true;
+    this.consumeRefresh();
+  }
   private paused = false;
   private state: SettingsSnapshot = {
     data: null, loading: false, error: '', conflict: 0, saves: this.saves, forms: this.forms,
@@ -67,6 +73,7 @@ export class SettingsController {
   refresh(force = false, profiles = false): Promise<void> {
     if (!this.visible || !force && (this.active || this.external.size || this.queue.size || this.paused)) {
       this.refreshDeferred = true;
+      if (profiles && this.visible) this.refreshProfiles = true;
       return Promise.resolve();
     }
     return this.readSettings(profiles).then(() => {});
@@ -113,13 +120,16 @@ export class SettingsController {
     const read = { promise: this.api.get<SettingsData>(path), writes: this.writeSerial, users: 1, profiles, serial: ++this.readSerial };
     this.reading = read; this.latestRead = read;
     this.refreshDeferred = false;
+    this.refreshProfiles = false;
     this.emit({ loading: true });
     return read;
   }
   private consumeRefresh() {
     if (!this.refreshDeferred || !this.visible || this.active || this.external.size || this.queue.size || this.paused || this.reading) return;
+    const profiles = this.refreshProfiles;
     this.refreshDeferred = false;
-    void this.refresh();
+    this.refreshProfiles = false;
+    void this.refresh(false, profiles);
   }
   ensureModels(): Promise<void> {
     if (this.modelsRequested) return this.modelsReading ?? Promise.resolve();

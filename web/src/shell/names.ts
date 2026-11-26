@@ -15,6 +15,9 @@ const stages: Record<string, string> = {
 const execution: Record<string, string> = {
   unselected: '미선택', waiting: '실행 대기', paused: '일시정지', active: '실행 중', stopping: '일시정지 중',
 };
+export type ProviderLabel = { readonly id: string; readonly name?: string };
+export const providerName = (id: string, providers?: readonly ProviderLabel[]) =>
+  providers?.find(provider => provider.id === id)?.name || id;
 export const statusName = (value: string) => statuses[value] ? t(statuses[value]) : value;
 export const roleName = (value: string) => roles[value] ? t(roles[value]) : value;
 export const stageName = (value: string) => value === 'gate' ? 'Gate' : stages[value] ? t(stages[value]) : value;

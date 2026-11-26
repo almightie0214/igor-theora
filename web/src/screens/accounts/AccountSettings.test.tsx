@@ -201,13 +201,15 @@ it('confirms a disconnect before sending it and keeps the row when cancelled', a
   await user.click(await screen.findByRole('button', { name: '해제' }));
   expect(f.posts()).toEqual([{ path: '/provider/disconnect', method: 'POST', body: { provider: 'coral', account: 'coral' } }]);
 });
-it('shows a saved login failure inside the provider band and clears it on the next saved read', async () => {
+it('shows a saved login failure with timestamp inside the provider band and clears it on the next saved read', async () => {
   const user = userEvent.setup();
   const data = { ...initial(),
     login_error: { provider: 'claude', message: 'login failed', at: '2026-01-01T00:00:00Z' } };
   const f = await mount(data);
   const grid = await screen.findByRole('grid', { name: 'Provider 계정' });
-  expect(within(grid).getByRole('alert').textContent).toBe('login failed');
+  const alert = within(grid).getByRole('alert');
+  expect(alert.textContent).toContain('login failed');
+  expect(alert.querySelector('time')?.getAttribute('datetime')).toBe('2026-01-01T00:00:00.000Z');
   f.state.data = { ...data, login_error: null };
   await user.click(screen.getByRole('button', { name: '계정 정보 새로고침' }));
   await act(async () => { await f.controller.refresh(true); });
