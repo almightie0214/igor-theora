@@ -449,3 +449,110 @@ it('isolates IME composition state per judge/retrieval input and commits on blur
   await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(3));
   expect(f.calls.filter(call => call.path === '/retrieval/save')[2].body).toMatchObject({ model: '임베딩' });
 });
+
+it('cancels conflicted compaction slider on revert and preserves conflict reload on blur across retro, limits, judge, and retrieval', async () => {
+  const user = userEvent.setup({ delay: null }), f = mountSettings();
+  await screen.findByText('opus');
+
+  // Compaction slider revert cancels conflict without posting.
+  const slider = screen.getByRole('slider', { name: '압축 시작' }) as HTMLInputElement;
+  const compactionSection = within(document.getElementById('compaction-section')!);
+  f.state.status = 409;
+  f.state.read = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  slider.focus();
+  await user.keyboard('{ArrowRight}');
+  await compactionSection.findByRole('button', { name: '새로고침' });
+  expect(slider.value).toBe('55');
+  await user.keyboard('{ArrowLeft}');
+  expect(slider.value).toBe('50');
+  expect(compactionSection.queryByRole('button', { name: '새로고침' })).toBeNull();
+  expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(1);
+
+  // useCommitField (limits-parallel): Enter->409 then clicking 새로고침 (blur before click) reloads without resending.
+  const parallel = input('최대 병렬작업 허용 설정값');
+  const limitsSection = within(document.getElementById('limits-section')!);
+  parallel.focus();
+  change(parallel, '4');
+  fireEvent.keyDown(parallel, { key: 'Enter' });
+  const limitsReload = await limitsSection.findByRole('button', { name: '새로고침' });
+  const limitsPosts = f.calls.filter(call => call.path === '/settings/limits').length;
+  f.state.read = null;
+  f.state.data = { ...f.state.data, revision: 'r-lim', limits: { ...f.state.data.limits, max_parallel_tasks: 7 } };
+  await user.click(limitsReload);
+  await waitFor(() => expect(parallel.value).toBe('7'));
+  expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(limitsPosts);
+
+  // RetroSection (#retro-at): Enter->409 does not auto-reload; clicking 새로고침 blurs input without resending and reloads.
+  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+  const retroTime = await screen.findByLabelText('시각') as HTMLInputElement;
+  retroTime.focus();
+  change(retroTime, '04:15');
+  fireEvent.keyDown(retroTime, { key: 'Enter' });
+  const retroReload = await within(document.getElementById('retro')!).findByRole('button', { name: '새로고침' });
+  const retroPosts = f.calls.filter(call => call.path === '/settings/retro').length;
+  f.state.data = { ...f.state.data, revision: 'r-ret', retro: { ...f.state.data.retro, at: '05:30' } };
+  await user.click(retroReload);
+  await waitFor(() => expect(retroTime.value).toBe('05:30'));
+  expect(f.calls.filter(call => call.path === '/settings/retro')).toHaveLength(retroPosts);
+
+  // JudgeCap + JudgeMethod + RetrievalSection: Enter->409 then blur/새로고침 neither reopens modal nor resends stale revision.
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' }) as HTMLInputElement;
+  f.state.read = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  cap.focus();
+  change(cap, '12');
+  fireEvent.keyDown(cap, { key: 'Enter' });
+  const dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
+  await user.click(within(dialog).getByRole('button', { name: '월 상한 변경' }));
+  const judgeBox = within(document.getElementById('judge')!);
+  const capReload = await judgeBox.findByRole('button', { name: '새로고침' });
+  const capPosts = f.calls.filter(call => call.path === '/judge/cap').length;
+  cap.focus();
+  fireEvent.blur(cap);
+  expect(screen.queryByRole('dialog', { name: '월 상한 변경' })).toBeNull();
+  f.state.read = null;
+  f.state.data = { ...f.state.data, revision: 'r-cap', judge: { ...f.state.data.judge, monthly_usd_cap: 9 } };
+  await user.click(capReload);
+  await waitFor(() => expect(cap.value).toBe('9'));
+  expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(capPosts);
+
+  const pick = async (label: string, option: string) => {
+    await user.click(screen.getByRole('button', { name: new RegExp(label) }));
+    await user.click(await screen.findByRole('option', { name: option }));
+  };
+  f.state.status = 200;
+  await pick('판정 방식', '로컬 서버');
+  const judgeUrl = judgeBox.getByRole('textbox', { name: '서버 주소' }) as HTMLInputElement;
+  const judgeModel = judgeBox.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  change(judgeUrl, 'http://localhost:8000');
+  change(judgeModel, 'llama-a');
+  f.state.status = 409;
+  f.state.read = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  judgeModel.focus();
+  fireEvent.keyDown(judgeModel, { key: 'Enter' });
+  const judgeReload = await judgeBox.findByRole('button', { name: '새로고침' });
+  const judgePosts = f.calls.filter(call => call.path === '/judge/settings').length;
+  f.state.read = null;
+  f.state.data = { ...f.state.data, revision: 'r-j', judge: { ...f.state.data.judge, mode: 'local', url: 'http://localhost:8000', model: 'llama-srv' } };
+  await user.click(judgeReload);
+  await waitFor(() => expect(judgeModel.value).toBe('llama-srv'));
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(judgePosts);
+
+  f.state.status = 200;
+  await pick('검색 방식', 'embedding');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+  const retBox = within(document.getElementById('retrieval')!);
+  const retModel = retBox.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  f.state.status = 409;
+  f.state.read = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  retModel.focus();
+  change(retModel, 'embed-x');
+  fireEvent.keyDown(retModel, { key: 'Enter' });
+  const retReload = await retBox.findByRole('button', { name: '새로고침' });
+  const retPosts = f.calls.filter(call => call.path === '/retrieval/save').length;
+  f.state.read = null;
+  f.state.data = { ...f.state.data, revision: 'r-r', retrieval: { method: 'embedding', provider: 'gemini', model: 'embed-srv' } };
+  await user.click(retReload);
+  await waitFor(() => expect(retModel.value).toBe('embed-srv'));
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(retPosts);
+});

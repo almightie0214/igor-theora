@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { Requests } from '../../data/test-helpers';
+import { HeaderServices } from '../../header/HeaderServices';
 import { ShellServices } from '../../shell/ShellServices';
 import { GoalTab } from './GoalTab';
 import type { Goal, TaskTarget } from './types';
@@ -147,4 +148,24 @@ it('chooses Goal detail bulk stop only when all unfinished non-closed Tasks are 
 
   act(() => store.rows({ source: 'B', tasks: [{ ...t2, execution: { active: true, stopping: true } }] }));
   expect(screen.getByRole('button', { name: 'G-3 | Goal title · 전체 시작' })).not.toBeNull();
+});
+
+it('uses /api/projects prefix for Goal tab heading, bulk controls, and confirmation when SSE snapshot omits prefix', async () => {
+  const user = userEvent.setup();
+  const api = new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'B', name: 'Beta', prefix: 'WM' }] });
+    if (path === '/api/design') return Response.json({ chats: [], projects: [{ id: 'B', name: 'Beta', prefix: 'WM' }] });
+    if (path === '/api/goal/g?project=B') return Response.json(goal);
+    return Response.json({});
+  });
+  const store = new ConsoleStore(api);
+  store.base({ sources: [{ project: 'B', current: true, after: 1, snapshot: { execution: control, project: { name: 'Beta' }, tasks: [task], goals: [] } }] });
+  store.setVisible(true);
+  render(<ConsoleDataProvider store={store}><HeaderServices><ShellServices>
+    <GoalTab target={target} selected={{ ...task }} onOpenTask={() => {}} />
+  </ShellServices></HeaderServices></ConsoleDataProvider>);
+  expect(await screen.findByRole('heading', { name: 'WM-3 | Goal title' })).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'WM-3 | Goal title · 전체 시작' })).not.toBeNull();
+  const dialog = await open(user, 'Goal 닫기');
+  expect(dialog.textContent).toContain('B · WM-3 | Goal title');
 });

@@ -350,3 +350,31 @@ it.each(['status', 'goals'] as const)('skips BoardScreen commits on tables notic
   expect(within(beforeRows[0]).getByRole('link', { name: 'Updated First A' })).toBeTruthy();
   expect(rowsOf()).toEqual(beforeRows);
 });
+
+it('uses /api/projects prefix across status board, Goal filter, Goal board, and priority panel when SSE snapshot omits prefix', async () => {
+  const user = userEvent.setup();
+  const f = fixture(undefined, {
+    seed: false,
+    projects: [{ id: 'A', name: 'Alpha', prefix: 'WM' }, { id: 'B', name: 'Beta', prefix: 'AW' }],
+  });
+  act(() => f.store.base({ sources: [{
+    project: 'A', current: true, after: 1,
+    snapshot: {
+      project: { id: 'A', name: 'Alpha' },
+      tasks: defaultTasks(),
+      goals: [{ id: 'g', seq: 7, title: 'Column Goal', status: 'open', total: 5, done: 0, priority: 1 }],
+      execution: { generation: 10, available: true },
+    },
+  }] }));
+  await waitFor(() => expect(within(taskRows()[0]).getByRole('link', { name: 'Alpha · WM-7 · Column Goal' })).toBeTruthy());
+  await user.click(screen.getByRole('button', { name: 'Goal 필터' }));
+  expect(screen.getByRole('option', { name: /WM-7 \| Column Goal/ })).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('radio', { name: 'Goal별' }));
+  const goalGrid = await screen.findByRole('grid', { name: 'Goal별' });
+  expect(within(goalGrid).getByText('WM-7')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '우선순위' }));
+  expect(await screen.findByText('WM-7 | Column Goal')).toBeTruthy();
+  act(() => f.setProjects([{ id: 'A', name: 'Alpha', prefix: 'NW' }, { id: 'B', name: 'Beta', prefix: 'AW' }]));
+  expect(await screen.findByText('NW-7 | Column Goal')).toBeTruthy();
+});

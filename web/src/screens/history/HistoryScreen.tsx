@@ -4,7 +4,7 @@ import { Menu, MenuItem, MenuTrigger, Text } from 'react-aria-components';
 import type { ScreenProps } from '../../app/route';
 import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
-import { useProjectSelectionRevision } from '../../header/HeaderServices';
+import { useHeaderProjects, useProjectSelectionRevision } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
 import { Button, Icon, IconButton, Segments, TimeTag } from '../../parts/controls';
 import { Callout, SurfacePopover } from '../../parts/surfaces';
@@ -12,6 +12,7 @@ import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
 import { PanelLayout } from '../../shell/PanelLayout';
 import { focusReady, focusVisible } from '../../shell/ScreenRegion';
 import { useMedia } from '../../shell/environment';
+import { mergeProjectPrefixes } from '../board/model';
 import { detailTargetKey } from '../detail/detail-state';
 import { relative } from '../detail/labels';
 import { listReturnHref, resolveTaskRef, taskDetailHref } from '../detail/navigation';
@@ -118,6 +119,7 @@ function useGoalExpansion(openTask: ReturnType<typeof resolveTaskRef>, openTaskK
 }
 export function HistoryScreen({ address }: ScreenProps) {
   const navigate = useNavigate(), scope = useProjectSelectionRevision(), content = useRef<HTMLElement>(null);
+  const headerProjects = useHeaderProjects().projects;
   const [epoch, setEpoch] = useState(scope);
   const [order, setOrder] = useState<Order>();
   const [selected, setSelected] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -161,7 +163,7 @@ export function HistoryScreen({ address }: ScreenProps) {
             onToggle={toggle} onOpen={panel.open} now={now} empty={empty} />
           <Pager data={data} onPage={page => changeQuery(params => params.set('page', String(page)))} />
         </>}
-        <FinishedGoals address={address} projects={data?.projects ?? []} now={now} />
+        <FinishedGoals address={address} projects={mergeProjectPrefixes(data?.projects, headerProjects)} now={now} />
       </main>
     </PanelLayout>
   </>;

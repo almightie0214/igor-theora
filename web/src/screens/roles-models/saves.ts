@@ -4,15 +4,27 @@ import type { Entry, RoleSettings, Roles } from './model';
 import { applyRole, optional } from './model';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function roleError(name: string, entries: readonly Entry[]) {
+  return entries.every(entry => !!entry.model) && (entries.length > 0 || optional.includes(name)) ? '' : t('모델 선택');
+}
+function roleBefore(previous: { phase: string; payload: Record<string, unknown> } | undefined, raw: RoleSettings, name: string) {
+  const reuse = previous && previous.phase !== 'error' && previous.phase !== 'conflict';
+  return (reuse ? previous.payload.before : undefined) ?? raw.roles?.[name] ?? [];
+}
 export function saveRole(controller: SettingsController, name: string, entries: readonly Entry[]) {
   const id = `role:${name}`, previous = controller.getSnapshot().saves.get(id);
   const raw = controller.savedData() as RoleSettings;
-  const payload = { role: name, before: previous?.payload.before ?? raw.roles?.[name] ?? [], entries };
+  const error = roleError(name, entries);
+  if (!error && !controller.isSending(id) && !raw.roles_inherited?.[name] && same(entries, raw.roles?.[name] ?? [])) {
+    if (controller.isProjected(id)) controller.cancelPending(id);
+    return;
+  }
+  const payload = { role: name, before: roleBefore(previous, raw, name), entries };
   let baseline: RoleSettings = raw;
-  controller.schedule(id, { path: '/settings/roles', payload, apply: applyRole,
+  controller.schedule(id, { path: '/settings/roles', payload, apply: applyRole, revertOnError: !error,
     confirm: () => { baseline = controller.savedData() as RoleSettings; return Promise.resolve(true); },
     onAccepted: result => linkRoleBaselines(controller, payload, baseline, result),
-  }, entries.every(entry => !!entry.model) && (entries.length > 0 || optional.includes(name)) ? '' : t('모델 선택'), 500);
+  }, error);
 }
 function linkRoleBaselines(controller: SettingsController, sent: { role: string; before: unknown; entries: readonly Entry[] }, baseline: RoleSettings, result: Record<string, unknown>) {
   const current = !result.snapshot_revision || result.snapshot_revision === result.revision;

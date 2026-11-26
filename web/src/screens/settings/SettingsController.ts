@@ -66,10 +66,13 @@ export class SettingsController {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
+  private entryProjected(entry: SaveEntry | undefined) {
+    return !!entry && !(entry.revertOnError && (entry.phase === 'error' || entry.phase === 'invalid'));
+  }
   private emit(patch: Partial<SettingsSnapshot> = {}) {
     let data = this.raw;
     if (data) for (const entry of this.saves.values()) {
-      if (entry.revertOnError && (entry.phase === 'error' || entry.phase === 'invalid')) continue;
+      if (!this.entryProjected(entry)) continue;
       data = entry.apply?.(data, entry.payload) ?? data;
     }
     this.state = { ...this.state, ...patch, data, saves: new Map(this.saves), forms: new Map(this.forms) };
@@ -216,12 +219,14 @@ export class SettingsController {
     this.forms.set(id, { ...draft, clean: true });
     this.emit();
   }
-  attachForm(id: string, generation: number) {
+  attachForm(id: string, generation: number, formId?: string) {
     const entry = this.saves.get(id);
-    if (!entry || (entry.phase !== 'pending' && entry.phase !== 'saving')) return;
-    entry.formGeneration = generation;
+    if (!entry || !isActiveSave(entry)) return;
+    if (formId && formId !== id) entry.boundForms = { ...entry.boundForms, [formId]: generation };
+    else entry.formGeneration = generation;
   }
   isSending = (id: string) => this.sending.has(id);
+  isProjected = (id: string) => this.entryProjected(this.saves.get(id));
   dirty = () => !!(this.active || this.external.size || this.saves.size || [...this.forms.values()].some(draft => !draft.clean));
   cancelPending(id: string) {
     const phase = this.saves.get(id)?.phase;
@@ -237,9 +242,16 @@ export class SettingsController {
   schedule(id: string, spec: SaveSpec, error = '', delay = 0) {
     this.scheduleEntry(id, spec, this.forms.get(id)?.generation, error, delay);
   }
+  private boundBase(boundForms?: Readonly<Record<string, number>>) {
+    for (const [formId, gen] of Object.entries(boundForms ?? {})) {
+      const draft = this.forms.get(formId);
+      if (draft?.generation === gen && draft.base) return draft.base;
+    }
+    return undefined;
+  }
   private scheduleEntry(id: string, spec: SaveSpec, formGeneration: number | undefined, error: string, delay: number) {
     this.clearTimer();
-    const base = this.forms.get(id)?.base ?? this.saves.get(id)?.base ?? this.raw?.revision ?? '';
+    const base = this.forms.get(id)?.base ?? this.boundBase(spec.boundForms) ?? this.saves.get(id)?.base ?? this.raw?.revision ?? '';
     const entry: SaveEntry = { ...spec, base, formGeneration, phase: error ? 'invalid' : 'pending', error };
     this.saves.set(id, entry); this.writeSerial++;
     if (error) this.queue.delete(id); else this.queue.add(id);
@@ -284,6 +296,18 @@ export class SettingsController {
   private matchesForm(id: string, entry: SaveEntry) {
     return entry.formGeneration !== undefined && this.forms.get(id)?.generation === entry.formGeneration;
   }
+  private unchangedBoundForms(boundForms?: Readonly<Record<string, number>>) {
+    return !boundForms || Object.entries(boundForms).every(([formId, gen]) => {
+      const draft = this.forms.get(formId);
+      return !draft || draft.generation === gen;
+    });
+  }
+  private clearBoundForms(boundForms?: Readonly<Record<string, number>>) {
+    if (!boundForms) return;
+    for (const [formId, gen] of Object.entries(boundForms)) {
+      if (this.forms.get(formId)?.generation === gen) this.forms.delete(formId);
+    }
+  }
   private async send(id: string, entry: SaveEntry) {
     try {
       if (entry.confirm) {
@@ -305,7 +329,10 @@ export class SettingsController {
       }
       if (this.saves.get(id) !== entry) return;
       entry.phase = 'error'; entry.error = message(error);
-      if (entry.revertOnError && this.matchesForm(id, entry)) this.forms.delete(id);
+      if (entry.revertOnError) {
+        if (this.matchesForm(id, entry)) this.forms.delete(id);
+        this.clearBoundForms(entry.boundForms);
+      }
       this.emit();
     } finally {
       this.sending.delete(id);
@@ -314,7 +341,7 @@ export class SettingsController {
   private async handleConflict(id: string, entry: SaveEntry, error: string) {
     if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = error; }
     this.blockRevisionQueue(error);
-    const unchangedForm = !this.forms.has(id) || this.matchesForm(id, entry);
+    const unchangedForm = (!this.forms.has(id) || this.matchesForm(id, entry)) && this.unchangedBoundForms(entry.boundForms);
     if (this.saves.get(id) === entry && unchangedForm && entry.path !== '/settings/retro') {
       await this.reloadConflict(id);
     }
@@ -331,6 +358,7 @@ export class SettingsController {
       }
     } else this.refreshDeferred = true;
     entry.onAccepted?.(result);
+    this.clearBoundForms(entry.boundForms);
     if (this.saves.get(id) === entry) {
       this.saves.delete(id);
       entry.onSuccess?.(result, entry.formGeneration);
@@ -355,13 +383,21 @@ export class SettingsController {
   /** A field recovery discards only that field, and only after a successful read. */
   reloadConflict(id: string) {
     const entry = this.saves.get(id), draft = this.forms.get(id);
+    const bound = Object.keys(entry?.boundForms ?? {}).map(formId => [formId, this.forms.get(formId)] as const);
     return this.readSettings(false, {
-      current: () => this.saves.get(id) === entry && this.forms.get(id) === draft,
+      current: () => this.saves.get(id) === entry && this.forms.get(id) === draft
+        && bound.every(([formId, before]) => this.forms.get(formId) === before),
       commit: () => {
         this.discardDraft(id);
+        for (const [formId, before] of bound) {
+          if (before && this.forms.get(formId) === before) this.forms.delete(formId);
+        }
         this.emit({ conflict: this.state.conflict + 1 });
       },
     });
   }
+}
+export function isActiveSave(entry: { phase: string } | undefined): boolean {
+  return entry?.phase === 'pending' || entry?.phase === 'saving' || entry?.phase === 'conflict';
 }
 export function message(error: unknown) { return error instanceof Error ? error.message : String(error); }

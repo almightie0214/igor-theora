@@ -64,9 +64,10 @@ function createProjectsSelector() {
     const entries: Project[] = scope
       ? [registry.find(project => project.id === scope) ?? { id: scope, name: String(state.sources[scope]?.project?.name ?? scope) }]
       : registry.length ? [...registry] : ids.map(id => ({ id, name: String(state.sources[id]?.project?.name ?? id) }));
-    const next = reconcile(prevValue, entries.map(project => ({
-      ...project, prefix: String(state.sources[project.id]?.project?.prefix ?? 'G'),
-    })));
+    const next = reconcile(prevValue, entries.map(project => {
+      const fallback = state.sources[project.id]?.project?.prefix;
+      return { ...project, prefix: project.prefix || (typeof fallback === 'string' && fallback ? fallback : 'G') };
+    }));
     prevRegistry = registry; prevScope = scope; prevIds = ids;
     prevMeta = ids.map(id => state.sources[id]?.project); prevValue = next;
     return next;

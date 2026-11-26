@@ -6,11 +6,12 @@ import { statusName } from '../../shell/names';
 import { useSettings, useSettingsForm } from './contract';
 import { RawField, SaveState, Section, useCommitHandlers } from './fields';
 import { SettingsTime } from './CacheReport';
-import { message } from './SettingsController';
+import { isActiveSave, message } from './SettingsController';
 import type { SettingsData } from './types';
 
 type RetroForm = { every: string; at: string };
 const retroTimeError = (time: string) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? t('빈도와 시각을 확인하세요.') : '';
+const sameRetro = (left: Partial<RetroForm> | undefined, right: RetroForm) => left?.every === right.every && left?.at === right.at;
 
 function RetroStatus({ retro }: { retro: SettingsData['retro'] }) {
   return <>
@@ -58,12 +59,12 @@ export function RetroSection() {
     const next = draft.value, sending = controller.isSending('retro');
     const active = controller.getSnapshot().saves.get('retro');
     const activeRetro = active?.payload.retro as Partial<RetroForm> | undefined;
-    if ((active?.phase === 'pending' || active?.phase === 'saving') && activeRetro?.every === next.every && activeRetro?.at === next.at) {
+    if (isActiveSave(active) && sameRetro(activeRetro, next)) {
       controller.attachForm('retro', draft.generation);
       return;
     }
     if (retroTimeError(next.at)) return;
-    if (!sending && next.every === saved.every && next.at === saved.at) { controller.cancelPending('retro'); controller.clearForm('retro'); return; }
+    if (!sending && sameRetro(next, saved)) { controller.cancelPending('retro'); controller.clearForm('retro'); return; }
     scheduleRetro(next);
   };
   const timeHandlers = useCommitHandlers(() => commitTime());

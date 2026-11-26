@@ -5,12 +5,15 @@ import { Callout, SelectionList } from '../../parts/surfaces';
 import type { MenuOption } from '../../parts/surfaces';
 import { useSettings, useSettingsForm } from './contract';
 import { SaveState, Section, useCommitHandlers, useFieldFeedback } from './fields';
+import { isActiveSave } from './SettingsController';
 import { JudgeCap } from './JudgeCap';
 import { JudgeKey } from './JudgeKey';
 import type { ModelItem, SettingsData, Values } from './types';
 
 type JudgeForm = { mode: string; url: string; localModel: string; chatModel: string };
 const samePayload = (left: Record<string, unknown>, right: Record<string, unknown>) => JSON.stringify(left) === JSON.stringify(right);
+const sameActiveSave = (active: { phase: string; payload: Record<string, unknown> } | undefined, payload: Record<string, unknown>) =>
+  !!active && isActiveSave(active) && samePayload(active.payload, payload);
 
 function validServiceUrl(raw: string) {
   try {
@@ -158,8 +161,8 @@ function JudgeMethod() {
     if (!current) return;
     const next = current.value, saving = controller.isSending('judge-settings');
     if (current.clean && !saving) { if (source === 'blur') controller.clearForm('judge-settings', current.generation); return; }
-    const payload = judgePayload(next), active = controller.getSnapshot().saves.get('judge-settings');
-    if ((active?.phase === 'pending' || active?.phase === 'saving') && samePayload(active.payload, payload)) {
+    const payload = judgePayload(next);
+    if (sameActiveSave(controller.getSnapshot().saves.get('judge-settings'), payload)) {
       controller.attachForm('judge-settings', current.generation);
       return;
     }
@@ -186,11 +189,18 @@ function JudgeMethod() {
 }
 export function JudgeSection() {
   const { controller, snapshot } = useSettings(), judge = snapshot.data?.judge;
-  const toggle = (enabled: boolean) => controller.schedule('judge', {
-    path: '/judge/enabled', payload: { enabled }, revertOnError: true,
-    apply: (data, payload) => ({ ...data, judge: { ...data.judge, enabled: Boolean(payload.enabled) } }),
-    onSuccess: () => { void controller.refresh(); },
-  });
+  const toggle = (enabled: boolean) => {
+    const savedEnabled = Boolean(controller.savedData()?.judge?.enabled);
+    if (!controller.isSending('judge') && enabled === savedEnabled && controller.isProjected('judge')) {
+      controller.cancelPending('judge');
+      return;
+    }
+    controller.schedule('judge', {
+      path: '/judge/enabled', payload: { enabled }, revertOnError: true,
+      apply: (data, payload) => ({ ...data, judge: { ...data.judge, enabled: Boolean(payload.enabled) } }),
+      onSuccess: () => { void controller.refresh(); },
+    });
+  };
   const status = !judge?.enabled ? t('꺼짐') : judge.ready ? t('사용 중') : judge.mode === 'chat' ? t('계정 없음') : t('키 없음');
   return <>
     <Section id="judge" title={t('판정')} description={t('사용 안 함은 켜기·끄기로 바꿉니다. 다시 켜면 저장된 방식을 씁니다.')}
@@ -241,8 +251,8 @@ export function RetrievalSection() {
     if (!current) return;
     const next = current.value, saving = controller.isSending('retrieval');
     if (current.clean && !saving) { if (source === 'blur') controller.clearForm('retrieval', current.generation); return; }
-    const payload = retrievalPayload(next), active = controller.getSnapshot().saves.get('retrieval');
-    if ((active?.phase === 'pending' || active?.phase === 'saving') && samePayload(active.payload, payload)) {
+    const payload = retrievalPayload(next);
+    if (sameActiveSave(controller.getSnapshot().saves.get('retrieval'), payload)) {
       controller.attachForm('retrieval', current.generation);
       return;
     }

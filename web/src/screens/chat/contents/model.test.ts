@@ -83,7 +83,8 @@ describe('formatting helpers', () => {
     expect(chatDisplayTitle(undefined)).toBe('Goal 대화');
     expect(chatDisplayTitle({ project: 'B', title: '직접 제목', goal_seq: 3, goal_title: '목표' })).toBe('직접 제목');
     expect(chatDisplayTitle({ project: 'B', title: '', goal_seq: 3, goal_title: '목표' })).toBe('G-3 · 목표');
-    expect(chatDisplayTitle({ project: 'B', goal: 'g', title: 'G-3 · 이전 제목', goal_seq: 3, goal_title: '목표' }, 'BE')).toBe('BE-3 · 목표');
+    expect(chatDisplayTitle({ project: 'B', title: '', goal_seq: 3, goal_title: '목표' }, [{ id: 'B', prefix: 'WM' }])).toBe('WM-3 · 목표');
+    expect(chatDisplayTitle({ project: 'B', goal: 'g', title: 'G-3 · 이전 제목', goal_seq: 3, goal_title: '목표' }, [{ id: 'B', prefix: 'BE' }])).toBe('BE-3 · 목표');
     expect(cumulativeUsageText({ uncached: 1000, cached: 500, output: 250 })).toEqual({
       full: '누적 사용량 · 입력 1.5k (캐시 500) · 출력 250',
       foldLabel: '사용량 · 입력 1.5k (캐시 500) · 출력 250',

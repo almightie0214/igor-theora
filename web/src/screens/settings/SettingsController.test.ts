@@ -466,3 +466,103 @@ it('pins revertOnError and 409 conflict checks to schedule-time formGeneration a
   expect(c.form('name')).toBeUndefined();
   expect(c.dirty()).toBe(false);
 });
+
+it('tracks per-key boundForms independently across error revert, success clear, and 409 conflict recovery', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  c.edit('model-window:a', '555');
+  const genA = c.form('model-window:a')!.generation;
+  c.edit('model-window:b', '888');
+  f.state.status = 500;
+  c.schedule('models', {
+    path: '/settings/models', revision: true, revertOnError: true, payload: { a: 555 },
+    boundForms: { 'model-window:a': genA },
+  });
+  await c.flush();
+  expect(c.getSnapshot().saves.get('models')?.phase).toBe('error');
+  expect(c.form('model-window:a')).toBeUndefined();
+  expect(c.form('model-window:b')?.value).toBe('888');
+
+  c.edit('model-window:b', '889');
+  expect(c.getSnapshot().saves.get('models')?.phase).toBe('error');
+
+  c.edit('model-window:a', '777');
+  const genA2 = c.form('model-window:a')!.generation;
+  f.state.status = 409;
+  c.schedule('models', {
+    path: '/settings/models', revision: true, revertOnError: true, payload: { a: 777 },
+    boundForms: { 'model-window:a': genA2 },
+  });
+  await c.flush();
+  expect(c.getSnapshot().conflict).toBe(1);
+  expect(c.form('model-window:a')).toBeUndefined();
+  expect(c.form('model-window:b')?.value).toBe('889');
+});
+
+it('recovers 409 conflicts across boundForms and attaches form generations while in conflict phase', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+
+  // (1) 500 error clears boundForms via revertOnError, then retry receives 409 -> auto-recovers.
+  c.edit('model-window:a', '555');
+  const genA = c.form('model-window:a')!.generation;
+  f.state.status = 500;
+  c.schedule('models', {
+    path: '/settings/models', revision: true, revertOnError: true, payload: { a: 555 },
+    boundForms: { 'model-window:a': genA },
+  });
+  await c.flush();
+  expect(c.form('model-window:a')).toBeUndefined();
+  f.state.status = 409;
+  c.retry('models');
+  await c.flush();
+  expect(c.getSnapshot().conflict).toBe(1);
+  expect(c.getSnapshot().saves.get('models')).toBeUndefined();
+
+  // (2) In-flight save clears boundForms on accept, then follow-up inheriting boundForms receives 409 -> auto-recovers.
+  const heldFirst = deferred<Response>();
+  f.state.heldPost = heldFirst.promise;
+  f.state.status = 200;
+  c.edit('model-window:a', '600');
+  const genInFlight = c.form('model-window:a')!.generation;
+  c.schedule('models', {
+    path: '/settings/models', revision: true, revertOnError: true, payload: { a: 600 },
+    boundForms: { 'model-window:a': genInFlight },
+  });
+  const flushing = c.flush();
+  c.schedule('models', {
+    path: '/settings/models', revision: true, revertOnError: true, payload: { a: 600, extra: true },
+    boundForms: { 'model-window:a': genInFlight },
+  });
+  f.state.heldPost = null;
+  f.state.status = 409;
+  heldFirst.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await flushing;
+  await c.flush();
+  expect(c.form('model-window:a')).toBeUndefined();
+  expect(c.getSnapshot().conflict).toBe(2);
+  expect(c.getSnapshot().saves.get('models')).toBeUndefined();
+
+  // (3) attachForm updates generation on a 'conflict' entry and manual reloadConflict clears bound form while keeping sibling.
+  c.edit('model-window:a', '700');
+  const genConflict = c.form('model-window:a')!.generation;
+  c.edit('model-window:b', '900');
+  f.state.status = 409;
+  f.state.heldGet = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  c.schedule('models', {
+    path: '/settings/models', revision: true, revertOnError: true, payload: { a: 700 },
+    boundForms: { 'model-window:a': genConflict },
+  });
+  await c.flush();
+  expect(c.getSnapshot().saves.get('models')?.phase).toBe('conflict');
+  c.edit('model-window:a', '700');
+  const reattached = c.form('model-window:a')!.generation;
+  c.attachForm('models', reattached, 'model-window:a');
+  expect(c.getSnapshot().saves.get('models')?.boundForms?.['model-window:a']).toBe(reattached);
+  f.state.heldGet = null;
+  expect(await c.reloadConflict('models')).toBe(true);
+  expect(c.getSnapshot().conflict).toBe(3);
+  expect(c.getSnapshot().saves.get('models')).toBeUndefined();
+  expect(c.form('model-window:a')).toBeUndefined();
+  expect(c.form('model-window:b')?.value).toBe('900');
+});

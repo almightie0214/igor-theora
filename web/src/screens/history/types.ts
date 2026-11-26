@@ -27,7 +27,5 @@ export function nextOrder(order: Order | undefined, sort: SortField): Order | un
   return order.dir === first ? { sort, dir: first === 'asc' ? 'desc' : 'asc' } : undefined;
 }
 export const goalHref = (goal: string, project: string) => `/goal/${encodeURIComponent(goal)}?project=${encodeURIComponent(project)}`;
-export const goalNumber = (project: string, seq: number | undefined, id: string, projects: readonly Project[]) =>
-  seq ? `${projects.find(item => item.id === project)?.prefix || 'G'}-${seq}` : id;
 export const groupKey = (group: Pick<Group, 'project' | 'goal'>) => encodeURIComponent(JSON.stringify([group.project, group.goal]));
 export const taskKey = (task: Pick<Task, 'project' | 'goal' | 'id'>) => encodeURIComponent(JSON.stringify([task.project, task.goal, task.id]));

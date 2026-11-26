@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
+import { useProjectPrefix } from '../../header/HeaderServices';
 import { Button, MultilineInput, SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import type { Status } from '../../parts/controls';
 import { Callout, Dialog, Markdown } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import { progress } from '../../shell/names';
+import { goalLabel } from '../board/model';
 import { BulkExecutionControls, useExecution } from './ExecutionControls';
-import { bulkExecutionNext, goalLabel, stamp, taskLabel, taskStatus } from './labels';
+import { bulkExecutionNext, stamp, taskLabel, taskStatus } from './labels';
 import type { ExecutionControl, Goal, TaskTarget } from './types';
 import { useGoalDetail, useOwnedDraft } from './useTaskDetail';
 import type { DetailOptions, DraftSnapshot, GoalDetail } from './useTaskDetail';
@@ -21,7 +23,7 @@ type Plan = { action: GoalAction; goal: ContentGoal; draft: DraftSnapshot };
 type WriteState = { busy?: boolean; error?: string; result?: string };
 const ownerKey = (target: Pick<Goal, 'project' | 'id'>) => JSON.stringify([target.project, target.id]);
 const actionName = (action: GoalAction) => action === 'close' ? t('Goal 닫기') : t('Goal 되돌리기');
-const contentLabel = (goal: ContentGoal) => goalLabel(goal, true, goal.prefix);
+const contentLabel = (goal: ContentGoal) => `${goalLabel(goal, [{ id: goal.project, prefix: goal.prefix }])} | ${goal.title}`;
 function eligible(goal: ContentGoal | undefined, action: GoalAction) {
   if (!goal || goal.id.startsWith('theora-')) return false;
   if (action === 'close') return goal.status !== 'done' && goal.status !== 'closed';
@@ -124,8 +126,8 @@ export function GoalTab({ target, onOpenTask, selected, active = true, refreshTo
 } & DetailOptions) {
   const read = useGoalDetail(target, { active, refreshToken });
   const draft = useOwnedDraft(ownerKey(target));
-  const prefix = useDataSelector(state => state.sources[target.project]?.project?.prefix);
-  const goal = read.data && { ...read.data, prefix: typeof prefix === 'string' ? prefix : 'G' };
+  const prefix = useProjectPrefix(target.project);
+  const goal = read.data && { ...read.data, prefix };
   return <div className="detail-content">
     {read.loading && <p role="status">{t('Goal 불러오는 중…')}</p>}
     {read.refreshing && <p role="status">{t('새로고침 중')}</p>}

@@ -6,7 +6,7 @@ import type { Status } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import { progress, statusName } from '../../shell/names';
-import { goalLabel } from '../detail/labels';
+import { goalLabel } from '../board/model';
 import { issueURL } from './model';
 import type { Goal, ProjectView } from './model';
 
@@ -19,13 +19,13 @@ function GoalIssue({ goal, project }: { goal: Goal; project: ProjectView }) {
   return <>
     {!!goal.issue && (link ? <a href={link} target="_blank" rel="noopener noreferrer">issue #{goal.issue}</a> : <span>issue #{goal.issue}</span>)}
     {!!goal.issue_close_failed && <span className="project-warning">{t('⚠️ {0} | {1}: main 병합됨, issue #{2}을 닫지 못함 — 직접 닫아 주세요',
-      goalLabel({ ...goal, project: project.id, title: goal.title ?? '' }, false, project.prefix), goal.id, goal.issue_close_failed)}</span>}
+      goalLabel({ project: project.id, id: goal.id, seq: goal.seq }, [project]), goal.id, goal.issue_close_failed)}</span>}
   </>;
 }
 function ProjectGoals({ project, active }: { project: ProjectView; active: boolean }) {
   const heads = useFinishedHeads(project.id, true, active), store = useConsoleData();
   const goals = [...project.snapshot?.goals ?? [], ...heads.rows ?? []] as Goal[];
-  const label = (goal: Goal) => goalLabel({ ...goal, project: project.id, title: goal.title ?? '' }, true, project.prefix);
+  const label = (goal: Goal) => `${goalLabel({ project: project.id, id: goal.id, seq: goal.seq }, [project])} | ${goal.title ?? ''}`;
   const waiting = !!project.snapshot?.finished?.goals && !heads.rows;
   return <>
     <DataTable label={t('목표')} widthKey="project-goals" room="goal" saved={['status', 'progress']}

@@ -7,7 +7,7 @@
 - `DataTable`과 같은 config의 `useTablePreferences`가 정렬의 정본이다. ID는 열린/끝난 구간과 프로젝트 경계 안에서 Goal 묶음만 이동한다. 자식은 번호 오름차순이며, 제목·상태만 공용 표가 자식 정렬한다. 필터는 고정 상태 여섯 값·다중 선택·0개 선택·지우기를 제공한다.
 - 빈 표는 전체 관측 성공·실제 읽는 중·종료된 미확인/부분 관측을 구분한다. 조회가 끝났어도 전체 자료를 확인하지 못했으면 확정 0개나 로딩으로 표시하지 않는다.
 - 공용 `TableGroup.collapsible: false`는 자식 없는 전폭 안내에만 쓴다. 안내 키는 실제 머리 키와 다르고 접힘 저장·행 선택·실행 대상이 아니다. 전체 0행은 공용 `emptyState`를 쓴다. 상태 선택 목록은 화면 안에서 React Aria로 조립하고 선행 Goal 필터 CSS를 재사용했다.
-- 제목과 Goal 링크는 작업 공간을 열어 전체 이름을 읽는 길이다. Task는 기존 행 동작·실행 확인 부품을 사용하고 행/제목/행 동작에서 `taskDetailHref`의 상세 주소로 이동한다. 상세 본문은 `WorkspaceScreen`이 소유한다.
+- 제목과 Goal 링크는 작업 공간을 열어 전체 이름을 읽는 길이다. Task는 기존 행 동작·실행 확인 부품을 사용하고 행/제목/행 동작에서 `boardTaskHref`의 `from=tasks` 상세 주소로 이동한다. 상세 본문은 `BoardScreen`의 `PanelLayout`이 공용 `RetainedTaskDetail`로 연다.
 
 ## 옛 기능 대응
 

@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Button, Icon, StatusIndicator, TimeTag } from '../../parts/controls';
 import type { WidthColumn } from '../../parts/table/widths';
-import { goalHref, goalNumber } from './types';
+import { goalLabel } from '../board/model';
+import { goalHref } from './types';
 import type { DonePage, Group, SortField, Task } from './types';
 
 export type ColumnSpec = WidthColumn & { sort?: SortField; kind?: 'id' | 'title' | 'number' | 'meta'; rowHeader?: boolean };
@@ -21,13 +22,13 @@ function GoalLink({ project, goal, seq, title, data }: {
   project: string; goal: string; seq?: number; title?: string; data: DonePage;
 }) {
   const name = data.projects.find(item => item.id === project)?.name ?? project;
-  const number = goalNumber(project, seq, goal, data.projects);
+  const number = goalLabel({ project, id: goal, seq }, data.projects);
   return <TooltipTrigger delay={300} closeDelay={0}><Link href={goalHref(goal, project)} className="history-goal-link"
     aria-label={`${number} · ${name}`}>{number}{title && <span className="history-clip">{title}</span>}</Link>
     <Tooltip className="control-tooltip" placement="top" offset={6}>{name}</Tooltip></TooltipTrigger>;
 }
 export function groupCells(group: Group, data: DonePage, expanded: boolean, toggle: () => void, now: number): Record<string, ReactNode> {
-  const label = goalNumber(group.project, group.goal_seq, group.goal, data.projects);
+  const label = goalLabel({ project: group.project, id: group.goal, seq: group.goal_seq }, data.projects);
   return {
     goal: <div className="history-inline"><Button className="table-group-toggle" aria-expanded={expanded}
       aria-label={`${label} | ${group.goal_title}`} onPress={toggle}><Icon name="down" className={expanded ? '' : 'table-closed'} /></Button>

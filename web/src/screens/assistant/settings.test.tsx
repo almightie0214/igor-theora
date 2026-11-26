@@ -475,3 +475,33 @@ it('commits IME blur in blur-then-compositionend and standalone blur orders with
   await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(5));
   expect(f.calls.filter(call => call.path === '/settings/assistant')[4].body).toMatchObject({ folders: ['C:\\ime'] });
 });
+
+it('cancels conflicted assistant scope and threshold saves when reverted to authoritative saved values', async () => {
+  const f = await ready(), user = userEvent.setup();
+  f.state.status = 409;
+  f.state.read = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+
+  const scopeButton = () => profileArea().getByRole('button', { name: /새 대화 기본 범위/ });
+  await user.click(scopeButton());
+  await user.click(await screen.findByRole('option', { name: /자유 모드/ }));
+  await profileArea().findByRole('button', { name: '새로고침' });
+  expect(scopeButton().textContent).toContain('자유 모드');
+  const scopePosts = f.calls.filter(call => call.path === '/settings/assistant').length;
+  await user.click(scopeButton());
+  await user.click(await screen.findByRole('option', { name: /안전 모드/ }));
+  expect(scopeButton().textContent).toContain('안전 모드');
+  expect(profileArea().queryByRole('button', { name: '새로고침' })).toBeNull();
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(scopePosts);
+
+  const slider = profileArea().getByRole('slider', { name: '외부 글 경계' }) as HTMLInputElement;
+  expect(slider.value).toBe('1');
+  slider.focus();
+  await user.keyboard('{ArrowLeft}');
+  await profileArea().findByRole('button', { name: '새로고침' });
+  expect(slider.value).toBe('0');
+  const thresholdPosts = f.calls.filter(call => call.path === '/settings/assistant').length;
+  await user.keyboard('{ArrowRight}');
+  expect(slider.value).toBe('1');
+  expect(profileArea().queryByRole('button', { name: '새로고침' })).toBeNull();
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(thresholdPosts);
+});

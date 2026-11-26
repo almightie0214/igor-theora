@@ -15,11 +15,16 @@ import { ComposeProvider } from '../screens/chat/compose/ComposeProvider';
 import { ShellMarkdownLinks } from '../shell/ShellServices';
 import './header.css';
 
-export type Project = { id: string; name: string; error?: string };
+export type Project = { id: string; name: string; prefix?: string; error?: string };
 type ProjectRegistry = { projects: Project[]; error: string; pending: boolean; complete: boolean };
 type ProjectsResponse = { projects: Project[]; partial?: boolean; registry_error?: string };
 const ProjectsContext = createContext<ProjectRegistry>({ projects: [], error: '', pending: true, complete: false });
 export const useHeaderProjects = () => useContext(ProjectsContext);
+export function useProjectPrefix(projectId: string): string {
+  const registered = useHeaderProjects().projects.find(project => project.id === projectId)?.prefix;
+  const fallback = useDataSelector(state => state.sources[projectId]?.project?.prefix);
+  return registered || (typeof fallback === 'string' ? fallback : '');
+}
 const ProjectSelectionContext = createContext(0);
 export const useProjectSelectionRevision = () => useContext(ProjectSelectionContext);
 

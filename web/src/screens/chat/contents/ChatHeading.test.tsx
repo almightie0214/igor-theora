@@ -5,6 +5,7 @@ import { applyLanguage } from '../../../app/language';
 import { deferred } from '../../chat-files/test-helpers';
 import { readFixture } from '../../workspace/test-harness';
 import { ConsoleDataProvider } from '../../../data';
+import { HeaderServices } from '../../../header/HeaderServices';
 import { ChatHeading } from './ChatHeading';
 import type { ContentsChat, ContentsDraft } from './types';
 
@@ -307,6 +308,22 @@ it('uses the Goal room source prefix in its heading and open phone menu through 
   expect(screen.getByRole('heading', { name: 'BX-3 · 연결 목표' })).toBeTruthy();
   expect(screen.getAllByText('BX-3 · 연결 목표')).toHaveLength(2);
   expect(f.requests.calls).toHaveLength(0);
+});
+
+it('reads Goal room prefix from /api/projects when SSE snapshot omits prefix', async () => {
+  const user = userEvent.setup();
+  window.innerWidth = 390;
+  const f = readFixture(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'WM' }] });
+    if (path === '/api/design') return Response.json({ chats: [], projects: [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'WM' }] });
+    return Response.json({});
+  });
+  f.seed('B', { project: { id: 'B', name: 'Beta' } });
+  const chat: ContentsChat = { id: 7, project: 'B', goal: 'g', goal_seq: 3, goal_title: '연결 목표', title: 'G-3 · 저장된 제목' };
+  render(<ConsoleDataProvider store={f.store}><HeaderServices><ChatHeading chat={chat} project="B" attention={false} active /></HeaderServices></ConsoleDataProvider>);
+  expect(await screen.findByRole('heading', { name: 'WM-3 · 연결 목표' })).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '대화 메뉴' }));
+  expect(screen.getAllByText('WM-3 · 연결 목표')).toHaveLength(2);
 });
 
 it('renders safely without ToastProvider when no persisted chat exists', () => {

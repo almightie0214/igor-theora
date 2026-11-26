@@ -61,13 +61,24 @@ function AccountState({ provider, now }: { provider: string; now: number }) {
   }
   return null;
 }
-function useRoleErrorIndex(name: string) {
-  const { snapshot } = useSettings(), settings = useRoleSettings(), draft = snapshot.saves.get(`role:${name}`);
-  const entries = settings.roles?.[name];
-  if (draft?.phase !== 'error' || JSON.stringify(draft.payload.entries) !== JSON.stringify(entries)) return undefined;
+function roleErrorIndex(
+  draft: { phase: string; error: string; revertOnError?: boolean; payload: Record<string, unknown> } | undefined,
+  name: string,
+  entries: readonly Entry[] | undefined,
+) {
+  if (!draft || draft.phase !== 'error' || !entries) return undefined;
+  const baseline = draft.revertOnError ? draft.payload.before : draft.payload.entries;
+  if (JSON.stringify(baseline) !== JSON.stringify(entries)) return undefined;
   const match = draft.error.match(/roles\.(\w+)\[(\d+)\]/);
-  const index = match?.[1] === name ? Number(match[2]) : undefined;
-  return index !== undefined && index < (entries?.length ?? 0) ? index : undefined;
+  if (match?.[1] !== name) return undefined;
+  const index = Number(match[2]);
+  const failed = draft.payload.entries as readonly Entry[] | undefined;
+  if (index >= entries.length || (draft.revertOnError && failed?.length !== entries.length)) return undefined;
+  return index;
+}
+function useRoleErrorIndex(name: string) {
+  const { snapshot } = useSettings(), settings = useRoleSettings();
+  return roleErrorIndex(snapshot.saves.get(`role:${name}`), name, settings.roles?.[name]);
 }
 function RoleFeedback({ name, index }: { name: string; index?: number }) {
   const named = useRoleErrorIndex(name);

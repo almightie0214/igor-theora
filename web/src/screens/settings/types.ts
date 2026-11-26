@@ -46,6 +46,7 @@ export type SaveSpec = {
   build?: (raw: SettingsData) => Record<string, unknown>;
   revision?: boolean;
   revertOnError?: boolean;
+  boundForms?: Readonly<Record<string, number>>;
   apply?: (data: SettingsData, payload: Record<string, unknown>) => SettingsData;
   onAccepted?: (result: Record<string, unknown>) => void;
   onSuccess?: (result: Record<string, unknown>, formGeneration?: number) => void;

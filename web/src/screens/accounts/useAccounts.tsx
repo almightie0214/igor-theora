@@ -80,7 +80,13 @@ export function useAccounts() {
     }
   };
   const credits = async (view: AccountView, allow: boolean) => {
-    controller.schedule(`account-credit:${view.key}`, {
+    const id = `account-credit:${view.key}`;
+    const savedAllow = Boolean((controller.savedData() as AccountsData | null)?.credits?.[view.key]);
+    if (!controller.isSending(id) && allow === savedAllow && controller.isProjected(id)) {
+      controller.cancelPending(id);
+      return;
+    }
+    controller.schedule(id, {
       path: '/provider/credits', payload: { account: view.key, allow }, revertOnError: true,
       apply: (saved, payload) => ({ ...saved,
         credits: { ...(saved.credits as Record<string, boolean>), [view.key]: payload.allow === true } }),

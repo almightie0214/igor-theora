@@ -1,6 +1,6 @@
 import { t } from '../../app/language';
 import { dateAt, relativeTime } from '../../parts/controls';
-import type { ExecutionAction, ExecutionDecoration, ExecutionTarget, Goal, GroupResult, GroupStatus, Task, TaskAction } from './types';
+import type { ExecutionAction, ExecutionDecoration, ExecutionTarget, GroupResult, GroupStatus, Task, TaskAction } from './types';
 export { taskStatus } from '../../parts/controls/Status';
 export { dateAt, stamp } from '../../parts/controls';
 export { executionName, processText, roleName, stageName, statusName } from '../../shell/names';
@@ -37,10 +37,6 @@ export function bulkDescription(scope: ExecutionTarget['execution_scope'], actio
 export function taskLabel(task: Pick<Task, 'id' | 'seq' | 'title'>, withTitle = true) {
   const number = task.seq ? `T-${task.seq}` : task.id;
   return withTitle ? `${number} | ${task.title}` : number;
-}
-export function goalLabel(goal: Goal, withTitle = false, prefix = 'G') {
-  const number = goal.seq ? `${prefix}-${goal.seq}` : goal.id;
-  return withTitle ? `${number} | ${goal.title}` : number;
 }
 export const actionLabel = (action: ExecutionAction) => {
   if (action === 'stop') return t('일시정지');

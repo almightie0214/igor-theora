@@ -29,16 +29,54 @@ it.each(['linked', 'snapshot-mismatch', 'external-before-write'])('preserves inh
   expect(child.payload.before).toEqual([entry(mode === 'linked' ? 'parent-new' : 'retired')]);
   c.clear('role:retro');
 });
-it('does not write unfinished required rows and retains failed input for retry and CAS conflict recovery', async () => {
+it('does not write unfinished required rows, writes valid changes immediately, and reverts failed input while keeping retry and CAS conflict recovery', async () => {
   const f = await fixture(), c = f.controller;
   saveRole(c, 'reviewer', [entry('')]); await c.flush(); expect(f.posts()).toHaveLength(0);
-  f.state.status = 400; saveRole(c, 'reviewer', [entry('new')]); await c.flush();
+  f.state.status = 400; saveRole(c, 'reviewer', [entry('new')]);
+  await f.started.promise; await c.flush();
+  expect(f.posts()).toHaveLength(1);
   expect(c.getSnapshot().saves.get('role:reviewer')?.phase).toBe('error');
-  expect((c.getSnapshot().data?.roles as typeof f.state.data.roles)?.reviewer[0].model).toBe('new');
+  expect((c.getSnapshot().data?.roles as typeof f.state.data.roles)?.reviewer[0].model).toBe('retired');
   f.state.status = 200; c.retry('role:reviewer'); await c.flush();
   expect(c.getSnapshot().saves.has('role:reviewer')).toBe(false);
+  expect((c.getSnapshot().data?.roles as typeof f.state.data.roles)?.reviewer[0].model).toBe('new');
   f.state.data.roles = { ...f.state.data.roles, reviewer: [entry('external')] };
   saveRole(c, 'reviewer', [entry('conflicting')]); await c.flush();
   expect(c.getSnapshot().conflict).toBe(1);
   expect((c.getSnapshot().data?.roles as typeof f.state.data.roles)?.reviewer[0].model).toBe('external');
+});
+
+it('cancels conflicted or invalid non-inherited role reverts without posting while still posting inherited overrides', async () => {
+  const data = initial();
+  data.roles = { ...data.roles, retro: [entry('retired')] };
+  data.roles_inherited = { retro: 'reviewer' };
+  const f = await fixture(data), c = f.controller;
+
+  // Reverting an invalid unsent empty row cancels without POST.
+  saveRole(c, 'implementer', [entry(), entry('')]);
+  expect(c.getSnapshot().saves.get('role:implementer')?.phase).toBe('invalid');
+  saveRole(c, 'implementer', [entry()]);
+  await c.flush();
+  expect(c.getSnapshot().saves.get('role:implementer')).toBeUndefined();
+  expect(f.posts()).toHaveLength(0);
+
+  // Reverting a 409 conflicted non-inherited role cancels without POST.
+  f.state.status = 409;
+  f.state.settingsRead = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  saveRole(c, 'implementer', [entry('other')]);
+  await c.flush();
+  expect(c.getSnapshot().saves.get('role:implementer')?.phase).toBe('conflict');
+  const postsBeforeRevert = f.posts().length;
+  saveRole(c, 'implementer', [entry()]);
+  await c.flush();
+  expect(c.getSnapshot().saves.get('role:implementer')).toBeUndefined();
+  expect(f.posts()).toHaveLength(postsBeforeRevert);
+
+  // Choosing the same entries for an inherited role still posts to break inheritance.
+  f.state.status = 200;
+  f.state.settingsRead = null;
+  saveRole(c, 'retro', [entry('retired')]);
+  await c.flush();
+  expect(f.posts()).toHaveLength(postsBeforeRevert + 1);
+  expect(f.posts().at(-1)?.body.role).toBe('retro');
 });

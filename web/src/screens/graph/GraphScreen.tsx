@@ -36,7 +36,7 @@ function useGraphData(address: ScreenProps['address'], detailAddress: string) {
     id, name: String(source.project?.name ?? id), prefix: String(source.project?.prefix ?? ''),
   })));
   const projectKey = JSON.stringify((registry.projects.length ? registry.projects : metadata).map(project => ({
-    ...project, prefix: metadata.find(item => item.id === project.id)?.prefix || (project as Project).prefix,
+    ...project, prefix: project.prefix || metadata.find(item => item.id === project.id)?.prefix,
   })));
   const projects = useMemo(() => JSON.parse(projectKey) as Project[], [projectKey]);
   const search = useBoardSearch(address.search, address.project, projects, detailAddress);

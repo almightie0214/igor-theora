@@ -67,7 +67,10 @@ export function LimitsSection() {
   });
   const savedCompaction = Number(savedLimits.compaction_percent ?? 50);
   const saveCompaction = (value: number) => {
-    if (!controller.isSending('compaction') && value === savedCompaction) return;
+    if (!controller.isSending('compaction') && value === savedCompaction) {
+      controller.cancelPending('compaction');
+      return;
+    }
     controller.schedule('compaction', {
       path: '/settings/limits', revision: true, revertOnError: true, payload: { compaction_percent: value },
       build: current => limitsBody(current, { compaction_percent: value }),

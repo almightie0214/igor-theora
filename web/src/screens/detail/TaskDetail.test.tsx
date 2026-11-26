@@ -1,6 +1,10 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import { HeaderServices } from '../../header/HeaderServices';
+import { ShellServices } from '../../shell/ShellServices';
+import { DetailFacts } from './DetailFacts';
 import {
   applyDetailLanguage, createDetailDataFixture, createSlotProbe, makeTaskDetail, mountTaskDetail, setMediaMatch,
 } from './detail-test-fixture';
@@ -552,4 +556,20 @@ it('rejects duplicate tab registrations in resolveDetailTabs', () => {
     { id: 'log', Component: Stub },
     { id: 'log', Component: Stub },
   ])).toThrow(/already registered: log/);
+});
+
+it('uses /api/projects prefix in DetailFacts context line when SSE snapshot omits prefix', async () => {
+  const api = new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha', prefix: 'WM' }] });
+    if (path === '/api/design') return Response.json({ chats: [], projects: [{ id: 'A', name: 'Alpha', prefix: 'WM' }] });
+    return Response.json({});
+  });
+  const store = new ConsoleStore(api);
+  store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: { project: { id: 'A', name: 'Alpha' }, tasks: [], goals: [] } }] });
+  store.setVisible(true);
+  const task = makeTaskDetail('A', 'g', 't', { goal_seq: 4, goal_title: 'Prefix Goal' });
+  render(<ConsoleDataProvider store={store}><HeaderServices><ShellServices>
+    <DetailFacts taskRef={{ project: 'A', goal: 'g', task: 't' }} task={task} now={Date.now()} mobile={false} onDismiss={() => {}} />
+  </ShellServices></HeaderServices></ConsoleDataProvider>);
+  expect(await screen.findByText('WM-4')).toBeTruthy();
 });

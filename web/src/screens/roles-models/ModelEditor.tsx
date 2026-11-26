@@ -5,14 +5,18 @@ import { t } from '../../app/language';
 import { Checkbox, IconButton, SmallLabelButton } from '../../parts/controls';
 import { SurfacePopover } from '../../parts/surfaces';
 import { useSettings } from '../settings/contract';
-import { message } from '../settings/SettingsController';
+import { useCommitHandlers } from '../settings/fields';
+import { isActiveSave, message } from '../settings/SettingsController';
+import type { SettingsController } from '../settings/SettingsController';
 import { useModels, useRoleSettings } from './settings';
 import { ability, effortOrder, findModel, splitKey, validWindow } from './model';
-import type { Item } from './model';
+import type { Item, RoleSettings } from './model';
 import { useModelSave } from './Models';
+import type { BoundForm } from './Models';
 import { Read } from './reading';
 
 type Measurement = { context_tokens?: number; reasoning_efforts?: string[]; window_error?: string; efforts_error?: string };
+export const modelWindowFormId = (modelKey: string) => `model-window:${modelKey}`;
 export function ModelEditor({ modelKey, part, expanded }: { modelKey: string; part: 'window' | 'efforts'; expanded: boolean }) {
   const [open, setOpen] = useState(false);
   if (!expanded && open) setOpen(false);
@@ -23,25 +27,61 @@ export function ModelEditor({ modelKey, part, expanded }: { modelKey: string; pa
     </Dialog></SurfacePopover>
   </DialogTrigger>;
 }
+function activeModelsSave(controller: SettingsController) {
+  const entry = controller.getSnapshot().saves.get('models');
+  return isActiveSave(entry) ? entry : undefined;
+}
+function pendingWindowTokens(controller: SettingsController, modelKey: string): number | undefined {
+  const active = activeModelsSave(controller);
+  const caps = active?.payload.capabilities as Record<string, { context_tokens?: number }> | undefined;
+  return caps?.[modelKey]?.context_tokens;
+}
+function commitWindowDraft(
+  controller: SettingsController, modelKey: string,
+  update: (patch: Partial<Item>, bind?: BoundForm) => void,
+) {
+  const formId = modelWindowFormId(modelKey);
+  const form = controller.form<string>(formId);
+  if (!form || !validWindow(form.value)) return;
+  const nextTokens = Number(form.value);
+  const active = activeModelsSave(controller);
+  if (active && pendingWindowTokens(controller, modelKey) === nextTokens) {
+    controller.attachForm('models', form.generation, formId);
+    return;
+  }
+  update({ context_tokens: nextTokens }, { id: formId, generation: form.generation });
+}
 function useWindowDraft(modelKey: string) {
-  const { controller } = useSettings();
+  const { controller } = useSettings(), formId = modelWindowFormId(modelKey);
   return {
-    raw: controller.form<Record<string, string>>('models')?.value[modelKey],
-    setRaw: (text: string) => controller.edit('models', { ...controller.form<Record<string, string>>('models')?.value, [modelKey]: text }),
+    formId,
+    raw: controller.form<string>(formId)?.value,
+    setRaw: (text: string | undefined) => {
+      if (text === undefined) controller.clearForm(formId);
+      else controller.edit(formId, text);
+    },
   };
 }
 function EditFields({ modelKey }: { modelKey: string }) {
   const settings = useRoleSettings(), { live, providers } = useModels(), { controller } = useSettings(), save = useModelSave();
   const target = splitKey(modelKey), value = ability(live, settings.models ?? {}, modelKey), focus = useFocusManager();
   const [busy, setBusy] = useState(''), [errors, setErrors] = useState<string[]>([]);
-  const { raw, setRaw } = useWindowDraft(modelKey);
+  const { formId, raw, setRaw } = useWindowDraft(modelKey);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  const update = (patch: Partial<Item>) => save(settings.models_shown ?? [], modelKey, patch);
-  const typeWindow = (text: string) => {
-    setRaw(text);
-    if (validWindow(text)) update({ context_tokens: Number(text) });
+  const update = (patch: Partial<Item>, bind?: BoundForm) => save(undefined, modelKey, patch, bind);
+  const bindCurrent = (): BoundForm | undefined => {
+    const form = controller.form<string>(formId);
+    return form ? { id: formId, generation: form.generation } : undefined;
   };
+  const savedText = value.context_tokens > 0 ? String(value.context_tokens) : '';
+  const typeWindow = (next: string) => {
+    const authoritative = (controller.savedData() as RoleSettings | null)?.models ?? settings.models ?? {};
+    const authTokens = ability(live, authoritative, modelKey).context_tokens;
+    const authText = authTokens > 0 ? String(authTokens) : '';
+    setRaw(next === authText && next === savedText ? undefined : next);
+  };
+  const windowHandlers = useCommitHandlers(() => commitWindowDraft(controller, modelKey, update));
   const measure = async (part: 'window' | 'efforts') => {
     if (request.current) return;
     focus?.focusFirst();
@@ -51,18 +91,18 @@ function EditFields({ modelKey }: { modelKey: string }) {
       if (abort.signal.aborted) return;
       setErrors([result.window_error, result.efforts_error].filter((error): error is string => !!error));
       if (part === 'window' && !result.window_error && typeof result.context_tokens === 'number' && result.context_tokens > 0) {
-        setRaw(String(result.context_tokens)); update({ context_tokens: result.context_tokens });
+        setRaw(String(result.context_tokens)); update({ context_tokens: result.context_tokens }, bindCurrent());
       }
       if (part === 'efforts' && !result.efforts_error && Array.isArray(result.reasoning_efforts)) update({ reasoning_efforts: result.reasoning_efforts });
     } catch (failure) { if (!abort.signal.aborted) setErrors([message(failure)]); }
     finally { if (!abort.signal.aborted) { setBusy(''); request.current = null; } }
   };
-  const text = raw ?? (value.context_tokens > 0 ? String(value.context_tokens) : '');
+  const text = raw ?? savedText;
   const invalid = !validWindow(text);
   return <div className="model-edit-fields"><Read text={target.model} /><small>{target.provider}</small>
     {value.windowPart && <TextField className="control-field" isDisabled={!!busy} isInvalid={invalid}>
       <Label className="control-label">{t('{0} 컨텍스트 창 (토큰)', target.model)}</Label><Input className="control-input" inputMode="numeric" value={text}
-        placeholder={String(findModel(live, modelKey)?.context_tokens || '')} onChange={event => typeWindow(event.currentTarget.value)} />
+        placeholder={String(findModel(live, modelKey)?.context_tokens || '')} onChange={event => typeWindow(event.currentTarget.value)} {...windowHandlers} />
       {invalid && <p role="alert">{t('창 지정')}</p>}
     </TextField>}
     {value.effortPart && <fieldset className="model-efforts"><legend>{t('지원 강도')}</legend>{effortOrder.map(level => <Checkbox key={level} className="model-checkbox" isDisabled={!!busy}
@@ -73,7 +113,8 @@ function EditFields({ modelKey }: { modelKey: string }) {
       {value.windowPart && <SmallLabelButton isBusy={busy === 'window'} isDisabled={!!busy} onPress={() => { void measure('window'); }}>{busy === 'window' ? t('측정 중…') : t('창 측정')}</SmallLabelButton>}
       {value.effortPart && <SmallLabelButton isBusy={busy === 'efforts'} isDisabled={!!busy} onPress={() => { void measure('efforts'); }}>{busy === 'efforts' ? t('측정 중…') : t('강도 측정')}</SmallLabelButton>}
     </>}<SmallLabelButton isDisabled={!!busy} onPress={() => {
-      setRaw(''); setErrors([]); update({ ...(value.windowPart ? { context_tokens: 0 } : {}), ...(value.effortPart ? { reasoning_efforts: [] } : {}) });
+      if (value.windowPart) setRaw(''); setErrors([]);
+      update({ ...(value.windowPart ? { context_tokens: 0 } : {}), ...(value.effortPart ? { reasoning_efforts: [] } : {}) }, value.windowPart ? bindCurrent() : undefined);
     }}>{t('지우기')}</SmallLabelButton></div>
   </div>;
 }

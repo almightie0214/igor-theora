@@ -5,34 +5,61 @@ import { DataTable } from '../../parts/table';
 import type { TableColumn, TableGroup } from '../../parts/table';
 import { Section, SaveState } from '../settings/fields';
 import { useSettings } from '../settings/contract';
+import type { SettingsController } from '../settings/SettingsController';
+import type { SaveEntry } from '../settings/types';
 import { useModels, useRoleSettings } from './settings';
-import { ability, applyModels, findModel, itemsOf, modelPayload, splitKey, users, validWindow } from './model';
-import type { Catalog, Item } from './model';
+import { ability, applyModels, findModel, itemsOf, modelPayload, splitKey, users } from './model';
+import type { Catalog, Item, RoleSettings } from './model';
 import { ModelEditor } from './ModelEditor';
 import { Read } from './reading';
 import { effortDisplay } from '../chat-models/model-calc';
 
 type ModelRow = { key: string; item: Item; checked: boolean; used: string };
+type ModelPayload = ReturnType<typeof modelPayload>;
+export type BoundForm = { id: string; generation: number };
+export function buildPatchedModels(current: RoleSettings, shown: readonly string[] | undefined, key?: string, patch?: Partial<Item>) {
+  let saved = current.models ?? {};
+  const selected = [...(shown ?? current.models_shown ?? [])];
+  if (key && patch) {
+    const { provider, model: id } = splitKey(key);
+    saved = { ...saved, [provider]: [...itemsOf(saved, provider).filter(item => item.id !== id), { ...findModel(saved, key), id, ...patch }] } as Catalog;
+    if (!selected.includes(key)) selected.push(key);
+  }
+  return { saved, selected };
+}
+function inheritedBoundForms(controller: SettingsController, previous: SaveEntry | undefined, bind?: BoundForm) {
+  const inherited = controller.isProjected('models') && previous?.boundForms
+    ? Object.fromEntries(Object.entries(previous.boundForms)
+      .filter(([formId, gen]) => controller.form(formId)?.generation === gen))
+    : {};
+  return bind ? { ...inherited, [bind.id]: bind.generation } : inherited;
+}
+function sameModelPayload(next: ModelPayload, base: ModelPayload) {
+  const nextShown = new Set(next.shown), baseShown = new Set(base.shown);
+  if (nextShown.size !== baseShown.size) return false;
+  for (const key of nextShown) {
+    if (!baseShown.has(key) || JSON.stringify(next.capabilities[key]) !== JSON.stringify(base.capabilities[key])) return false;
+  }
+  return true;
+}
 export function useModelSave() {
   const { controller } = useSettings(), settings = useRoleSettings(), { live } = useModels();
-  return (shown: readonly string[], key?: string, patch?: Partial<Item>) => {
-    let saved = settings.models ?? {};
-    const selected = [...shown];
-    if (key && patch) {
-      const { provider, model: id } = splitKey(key);
-      saved = { ...saved, [provider]: [...itemsOf(saved, provider).filter(item => item.id !== id), { ...findModel(saved, key), id, ...patch }] } as Catalog;
-      if (!selected.includes(key)) selected.push(key);
-    }
-    const form = controller.form<Record<string, string>>('models');
+  return (shown: readonly string[] | undefined, key?: string, patch?: Partial<Item>, bind?: BoundForm) => {
+    const current = (controller.getSnapshot().data as RoleSettings | null) ?? settings;
+    const { saved, selected } = buildPatchedModels(current, shown, key, patch);
+    const previous = controller.getSnapshot().saves.get('models');
+    const boundForms = inheritedBoundForms(controller, previous, bind);
     const payload = modelPayload(live, saved, selected);
-    controller.schedule('models', { path: '/settings/models', revision: true, payload, apply: applyModels,
-      onSuccess: () => {
-        if (!form || controller.form('models')?.generation !== form.generation) return;
-        const remaining = Object.fromEntries(Object.entries(form.value).filter(([key, text]) =>
-          !validWindow(text) || Number(text) !== payload.capabilities[key]?.context_tokens));
-        if (Object.keys(remaining).length) controller.edit('models', remaining);
-        else controller.clearForm('models', form.generation);
-      },
+    const raw = (controller.savedData() as RoleSettings | null) ?? settings;
+    const rawPayload = modelPayload(live, raw.models ?? {}, raw.models_shown ?? []);
+    if (!controller.isSending('models') && sameModelPayload(payload, rawPayload)) {
+      if (controller.isProjected('models')) controller.cancelPending('models');
+      for (const [formId, gen] of Object.entries(boundForms)) controller.clearForm(formId, gen);
+      return;
+    }
+    controller.schedule('models', {
+      path: '/settings/models', revision: true, revertOnError: true, payload, apply: applyModels,
+      ...(Object.keys(boundForms).length ? { boundForms } : {}),
     });
   };
 }

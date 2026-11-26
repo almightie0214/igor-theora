@@ -7,9 +7,11 @@ import type { Row } from '../../data/types';
 import { Button, Icon, StatusIndicator } from '../../parts/controls';
 import { TimeTag } from '../../parts/controls';
 import { taskStatus } from '../../parts/controls/Status';
+import { goalLabel } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import { taskDetailHref } from '../detail/navigation';
-import { goalHref, goalNumber } from './types';
-import type { Project, Task } from './types';
+import { goalHref } from './types';
+import type { Task } from './types';
 
 const taskTables = ['tasks', 'goals', 'task_edges', 'runs', 'run_control', 'human_questions', 'task_inputs'];
 type GoalTasks = { stamp: string; tasks: readonly Task[]; done: boolean };
@@ -42,12 +44,12 @@ function useGoalTasks(project: string, goal: Row, open: boolean) {
   return { entry, loading: state.running, retry: () => setRetry(value => value + 1) };
 }
 function FinishedGoal({ project, goal, address, projects, now, active }: {
-  project: string; goal: Row; address: Address; projects: readonly Project[]; now: number; active: boolean;
+  project: string; goal: Row; address: Address; projects: readonly ProjectPrefix[]; now: number; active: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { entry, loading, retry } = useGoalTasks(project, goal, open && active);
   const title = String(goal.title ?? goal.id);
-  const label = goalNumber(project, goal.seq, goal.id, projects);
+  const label = goalLabel({ project, id: goal.id, seq: goal.seq }, projects);
   return <li>
     <div className="history-finished-row">
       <Button className="table-group-toggle" aria-label={`${label} | ${title}`} aria-expanded={open} onPress={() => {
@@ -72,7 +74,7 @@ function FinishedGoal({ project, goal, address, projects, now, active }: {
   </li>;
 }
 function FinishedSource({ project, open, address, projects, now }: {
-  project: string; open: boolean; address: Address; projects: readonly Project[]; now: number;
+  project: string; open: boolean; address: Address; projects: readonly ProjectPrefix[]; now: number;
 }) {
   const heads = useFinishedHeads(project, false, open);
   return <>
@@ -81,7 +83,7 @@ function FinishedSource({ project, open, address, projects, now }: {
     {heads.rows?.map(goal => <FinishedGoal key={goal.id} project={project} goal={goal} address={address} projects={projects} now={now} active={open} />)}
   </>;
 }
-export function FinishedGoals({ address, projects, now }: { address: Address; projects: readonly Project[]; now: number }) {
+export function FinishedGoals({ address, projects, now }: { address: Address; projects: readonly ProjectPrefix[]; now: number }) {
   const [open, setOpen] = useState(false);
   const sources = useDataSelector(state => Object.entries(state.sources)
     .filter(([project, source]) => (!address.project || project === address.project) && source.finished?.goals)

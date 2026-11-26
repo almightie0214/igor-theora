@@ -45,7 +45,7 @@ export default {
 - 화면 코드는 지연 적재이고 첫 화면이 뜬 뒤 유휴 때 나머지 화면을 미리 받습니다.
 - `name`은 고유해야 합니다. 문자열 `paths`는 정확히 일치하고 정규식은 `^`·`$`로 전체 경로를 한정합니다. 경로를 공유하면 `when(address)`로 분리합니다. 중복 소유는 오류입니다.
 - `address.url`·`query`는 원본이고 `path`는 한 번 디코딩한 검색용 경로입니다. `/usage-view`는 `/usage`, 유효한 대화 ID는 정규화된 십진 문자열로 읽습니다. 없는 주소·잘못된 ID는 보존하되 일치하지 않습니다.
-- `/task/<goal>/<task>` 주소의 목록 맥락(`address.list`)은 `from`이 `tasks`·`done`·`decisions`일 때만 성립합니다. 그 밖의 값(`workspace`·없음·알 수 없는 값)은 `address.list`가 비어 있으며 작업 공간이 맡습니다. 보드·Goal 보드·그래프는 `from=tasks` Task 주소를 목록 화면 안에서 받아 `PanelLayout`의 상세 자리에 공용 `RetainedTaskDetail`을 엽니다.
+- `/task/<goal>/<task>` 주소의 목록 맥락(`address.list`)은 `from`이 `tasks`·`done`·`decisions`일 때만 성립합니다. 그 밖의 값(`workspace`·없음·알 수 없는 값)은 `address.list`가 비어 있으며 작업 공간이 맡습니다. 보드·Goal 보드·그래프는 `from=tasks`, 작업 이력은 `from=done`, 결정 목록은 `from=decisions` Task 주소를 각 목록 화면 안에서 받아 `PanelLayout`의 상세 자리에 공용 `RetainedTaskDetail`을 엽니다.
 - `boardView`는 명시한 유효 `view` → history 항목에 남긴 보기 → localStorage `boardView` → `status` 순입니다. 직접 진입의 원본 query를 고치지 않습니다. 내부 보드 링크에는 유효 보기를 실체화합니다. 이력의 `view=done`은 `tasks`, 나머지는 `goals`로 읽고 내부 이력 링크에서 `sort`·`dir`·`goal`을 버립니다.
 - 선택 프로젝트와 `source`는 구분됩니다. 사용량의 query `project`는 분석 필터이며 콘솔 선택과 별개입니다. `CurrentProjectContext`에 서버의 현재 프로젝트 ID를 넣습니다. 결정 목록은 명시 project(빈 값이면 현재) → 상세 source → 앞선 선택 → 현재 순으로 해석합니다.
 - 실제 `href`를 사용합니다. 같은 출처의 등록된 링크만 앱 안에서 처리합니다. 명령형 이동은 `useNavigate()`의 `navigate(href, { replace: true })`(기본 push), 주소 읽기는 `useAddress()`입니다. 내부 대화 이동에는 누락된 project만 승계하고 결정 목록에서 Task로 갈 때는 `from`이 없을 때만 목록 맥락을 승계합니다. 직접 연 URL과 명시 값은 그대로 둡니다.

@@ -2,7 +2,7 @@
 
 ## 소유와 후행 연결
 
-- `route.tsx`는 `/tasks`, `view`가 있는 `/`, 그리고 `from=tasks`인 `/task/<goal>/<task>`를 `boardView !== 'graph'` 조건으로 연결한다(`graph/route.tsx`는 `boardView === 'graph'` 조건으로 같은 경로를 분담한다). `from`이 없거나 `workspace`·그 밖인 `/task/<goal>/<task>`는 작업 공간 route가 맡으며, `from=done`·`from=decisions`도 아직 이력·결정 화면이 인수하기 전이므로 작업 공간 route가 맡아 원래 목록으로 복귀한다. query 없는 `/`는 작업 공간이다. 오래된 `goal` query는 목록을 제한하지 않고 생성하는 주소에서 지운다.
+- `route.tsx`는 `/tasks`, `view`가 있는 `/`, 그리고 `from=tasks`인 `/task/<goal>/<task>`를 `boardView !== 'graph'` 조건으로 연결한다(`graph/route.tsx`는 `boardView === 'graph'` 조건으로 같은 경로를 분담한다). `from=done`은 작업 이력(`history/route.tsx`), `from=decisions`는 결정 목록(`decisions/route.tsx`)이 맡아 각각 목록 옆에 상세를 열며, `from`이 없거나 `workspace`·그 밖인 `/task/<goal>/<task>`는 작업 공간(`workspace/route.tsx`)이 맡는다. query 없는 `/`는 작업 공간이다. 오래된 `goal` query는 목록을 제한하지 않고 생성하는 주소에서 지운다.
 - 선행 `boardData`·`useBoardSearch`가 자료 투영·서버 match·읽기 취소/재개를 소유한다. 빈 검색은 본문 GET을 하지 않는다. 검색 중 상태는 최초 읽기·최초 실패·부분 결과·확정 0개·갱신 실패의 마지막 성공을 구분한다.
 - `BoardScreen`은 route/project 목록 맥락, 임시 Goal 필터·running 칩을 소유한다. 열 폭·정렬 기억은 `HeaderServices`의 페이지 수명 표 기억 하나가 맡고, 프로젝트 선택 변경에 그 정렬만 초기화한다. `StatusBoard`의 **한 DataTable**이 묶음/비묶음/전체 0행에도 남아 전역 표 머리와 Goal 필터 수명이 프로젝트 행 존재에 종속되지 않는다. 프로젝트 띠와 상태 그룹을 평탄하게 조합하고 공용 표가 정렬·접힘·키 탐색을 맡는다. 프로젝트 접힘만 `boardProjectFolds`에 저장하며 상태 접힘은 화면 메모리에 남긴다. 보기/화면 왕복은 필터·정렬을 보존한다(Goal별 정렬은 `HeaderServices`의 페이지 수명 표 기억이 맡는다).
 - 보드 목록 신원은 route/project이며 `from=tasks` Task 상세는 보드·그래프 `PanelLayout`의 상세 자리에 공용 `RetainedTaskDetail`로 열어 출처/Goal/Task별 초안·탭·스크롤을 보존한다. 우선순위 패널이 열려 있으면 Task 상세가 오른쪽 자리를 갖고 닫으면 우선순위 패널이 돌아온다. 목록의 프로젝트·검색 포함 여부로 상세 존재를 판정하지 않는다. `allTasks`는 모든 SSE 출처에 현재 검색의 보충 행을 출처 포함 키로 합친 자료이고 `tasks`는 목록 범위의 검색 후 미완료 행이다. 다른 출처에 같은 Goal/Task id가 있어도 섞지 않는다.

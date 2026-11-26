@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { catalog, entry, initial, mount } from './test-helpers';
+import { modelWindowFormId } from './ModelEditor';
 
 const roles = () => screen.getByRole('grid', { name: '역할별 모델' });
 const models = () => screen.getByRole('grid', { name: '사용 모델' });
@@ -51,20 +52,24 @@ it('turns an optional multi-entry role off atomically', async () => {
   await user.click(within(roleRow('first')).getByRole('button', { name: 'first 모델' })); await user.click(screen.getByRole('option', { name: '끄기' })); await flush(f);
   expect(f.posts().at(-1)?.body).toEqual({ role: 'retro', before: [entry('first'), entry('second')], entries: [] });
 });
-it('commits effort only on a finished interaction, retains unsupported values and failed saves for retry', async () => {
+it('saves role changes immediately, reverts failed saves to stored values with retry, and commits effort only on finished interaction', async () => {
   const f = await mount(), user = userEvent.setup();
   const slider = within(roleRow('sol')).getByRole('slider');
   fireEvent.change(slider, { target: { value: '0' } }); expect(f.posts()).toHaveLength(0);
   f.state.status = 400;
-  await user.click(within(roleRow('sol')).getByRole('button', { name: '빠른 모드' })); await flush(f);
-  expect(screen.getByRole('alert').textContent).toContain('refused');
+  const fast = within(roleRow('sol')).getByRole('button', { name: '빠른 모드' });
+  await user.click(fast);
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('refused'));
+  expect((f.controller.getSnapshot().data?.roles as typeof f.state.data.roles)?.implementer[0].service_tier).toBe('');
+  expect(fast.getAttribute('aria-pressed')).toBe('false');
+  f.state.status = 200; await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   expect((f.controller.getSnapshot().data?.roles as typeof f.state.data.roles)?.implementer[0].service_tier).toBe('priority');
-  f.state.status = 200; await user.click(screen.getByRole('button', { name: '다시 시도' })); await flush(f);
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(fast.getAttribute('aria-pressed')).toBe('true');
   expect(within(roleRow('retired')).queryByRole('slider')).toBeNull();
   expect(roleRow('retired').textContent).toContain('지원 미확인');
-  await user.click(slider); await user.keyboard('{ArrowRight}'); await flush(f);
-  expect((f.posts().at(-1)?.body.entries as { effort: string }[])[0].effort).not.toBe('high');
+  await user.click(slider); await user.keyboard('{ArrowRight}');
+  await waitFor(() => expect((f.posts().at(-1)?.body.entries as { effort: string }[])[0].effort).not.toBe('high'));
 });
 it('marks model window and strength cells that come from configured values rather than the provider', async () => {
   await mount(); const user = userEvent.setup();
@@ -97,16 +102,56 @@ it('filters model rows in memory and preserves search/caret/scroll and refreshed
   expect(f.posts()).toHaveLength(0);
   fireEvent.change(search, { target: { value: 'no match' } }); expect(screen.getByText('일치하는 모델 없음')).toBeTruthy();
 });
-it('validates raw windows and preserves field focus through saving', async () => {
+it('validates raw windows, commits only on non-composing Enter or blur, preserves focus, and reverts failed model writes with retry', async () => {
   const f = await mount(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
   const opener = within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }); await user.click(opener);
-  const field = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' });
-  await user.clear(field); await user.type(field, '-'); await flush(f); const count = f.posts().length;
+  const field = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  await user.clear(field); await user.type(field, '-'); await flush(f);
+  expect(f.posts()).toHaveLength(0);
   expect(field.getAttribute('aria-invalid')).toBe('true');
-  fireEvent.change(field, { target: { value: '555' } }); await flush(f);
-  expect((f.posts().at(-1)?.body.capabilities as Record<string, { context_tokens: number }>)['codex:unknown'].context_tokens).toBe(555);
-  expect(f.posts().length).toBeGreaterThan(count); expect(document.activeElement).toBe(field);
+
+  await user.clear(field);
+  await user.type(field, '4096');
+  fireEvent.compositionStart(field);
+  fireEvent.keyDown(field, { key: 'Enter' });
+  fireEvent.compositionEnd(field);
+  expect(f.posts()).toHaveLength(0);
+
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await waitFor(() => expect(f.posts()).toHaveLength(1));
+  expect((f.posts().at(-1)?.body.capabilities as Record<string, { context_tokens: number }>)['codex:unknown'].context_tokens).toBe(4096);
+  expect(document.activeElement).toBe(field);
+  fireEvent.blur(field);
+  await flush(f);
+  expect(f.posts()).toHaveLength(1);
+
+  f.state.status = 500;
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: '555' } });
+  expect(f.posts()).toHaveLength(1);
+  fireEvent.blur(field);
+  await waitFor(() => expect(field.value).toBe('4096'));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('alert').textContent).toContain('refused');
+  expect(within(modelRow('codex:unknown')).getByRole('button', { name: '4,096' })).toBeTruthy();
+  f.state.status = 200;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(within(modelRow('codex:unknown')).getByRole('button', { name: '555' })).toBeTruthy();
+
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  const reopened = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  expect(reopened.value).toBe('555');
+  f.state.status = 500;
+  const low = screen.getByRole('checkbox', { name: 'low' }) as HTMLInputElement;
+  await user.click(low);
+  await waitFor(() => expect(f.controller.getSnapshot().saves.get('models')?.phase).toBe('error'));
+  expect(low.checked).toBe(false);
+  await user.click(screen.getByRole('button', { name: '지우기' }));
+  await waitFor(() => expect(reopened.value).toBe('555'));
+  await user.keyboard('{Escape}');
 });
 it('saves supported strengths in fixed order and clears manual abilities', async () => {
   const f = await mount(), user = userEvent.setup();
@@ -154,28 +199,33 @@ it('retains stored abilities after failed measurement and aborts measurement on 
   await act(() => Promise.resolve()); expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-it('closes ModelEditor when collapsing the models table while keeping save errors and unsaved window drafts', async () => {
+it('closes ModelEditor when collapsing the models table while keeping save errors, reverted stored values, and unsaved window drafts', async () => {
   const f = await mount(), user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
   await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
   const field = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
-  f.state.status = 500;
-  fireEvent.change(field, { target: { value: '555' } }); await flush(f);
-  await screen.findByText(/refused/);
 
-  // Collapse the models table directly while ModelEditor is open: popover closes,
-  // save error remains visible outside hidden body, and reopening keeps the unsaved draft value.
+  fireEvent.change(field, { target: { value: '555' } });
+  expect(f.posts()).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: '사용 모델 접기' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'unknown' })).toBeNull());
-  expect(screen.getByRole('alert').textContent).toContain('refused');
-
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
   await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
   const reopened = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
   expect(reopened.value).toBe('555');
 
-  // An invalid unsaved draft also survives collapsing and reopening the table.
-  fireEvent.change(reopened, { target: { value: '999-' } });
+  f.state.status = 500;
+  fireEvent.keyDown(reopened, { key: 'Enter' });
+  await screen.findByText(/refused/);
+  fireEvent.click(screen.getByRole('button', { name: '사용 모델 접기' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'unknown' })).toBeNull());
+  expect(screen.getByRole('alert').textContent).toContain('refused');
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  const reverted = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  expect(reverted.value).toBe('300');
+
+  fireEvent.change(reverted, { target: { value: '999-' } });
   fireEvent.click(screen.getByRole('button', { name: '사용 모델 접기' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'unknown' })).toBeNull());
   await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
@@ -248,4 +298,81 @@ it('places server error index on its row under sort, keeps out-of-range/late err
   await user.click(screen.getByRole('menuitem', { name: '삭제' }));
   await flush(f);
   expect((f.posts().at(-1)?.body.entries as { model: string }[]).map(item => item.model)).toEqual(['sol', 'manual']);
+});
+
+it('cancels or updates pending models saves, isolates sibling drafts, and handles conflict reverts cleanly', async () => {
+  const f = await mount(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+
+  // Pending revert cancels queued save with 0 POSTs; co-queued sibling updates payload.
+  const heldRole = f.deferred<Response>();
+  f.state.post = heldRole.promise;
+  await user.click(within(roleRow('sol')).getByRole('button', { name: '빠른 모드' }));
+  await f.started.promise;
+
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  const field = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '4096' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(f.controller.getSnapshot().saves.get('models')?.phase).toBe('pending');
+  fireEvent.change(field, { target: { value: '300' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(f.controller.getSnapshot().saves.get('models')).toBeUndefined();
+  f.state.post = null;
+  heldRole.resolve(Response.json({
+    previous_revision: 'r0', revision: 'r1', snapshot_revision: 'r1',
+    roles: f.state.data.roles, roles_inherited: f.state.data.roles_inherited,
+  }));
+  await flush(f);
+  expect(f.posts().filter(call => call.path === '/settings/models')).toHaveLength(0);
+
+  // Uncommitted invalid draft survives failing checkbox, and conflict revert + follow-up inherit/clear boundForms.
+  fireEvent.change(field, { target: { value: '999-' } });
+  f.state.status = 500;
+  await user.click(screen.getByRole('checkbox', { name: 'low' }));
+  await waitFor(() => expect(f.controller.getSnapshot().saves.get('models')?.phase).toBe('error'));
+  expect(field.value).toBe('999-');
+
+  f.controller.clear('models');
+  f.state.status = 409;
+  f.state.settingsRead = Promise.resolve(Response.json({ error: 'read failed' }, { status: 500 }));
+  fireEvent.change(field, { target: { value: '555' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await waitFor(() => expect(f.controller.getSnapshot().saves.get('models')?.phase).toBe('conflict'));
+  const postsAfterConflict = f.posts().filter(call => call.path === '/settings/models').length;
+  fireEvent.change(field, { target: { value: '300' } });
+  expect(field.value).toBe('300');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(f.controller.getSnapshot().saves.get('models')).toBeUndefined();
+  expect(f.controller.form(modelWindowFormId('codex:unknown'))).toBeUndefined();
+  expect(f.posts().filter(call => call.path === '/settings/models')).toHaveLength(postsAfterConflict);
+
+  // Follow-up edit on another model while in conflict inherits boundForms and clears both on success.
+  fireEvent.change(field, { target: { value: '555' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await waitFor(() => expect(f.controller.getSnapshot().saves.get('models')?.phase).toBe('conflict'));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  f.state.status = 200;
+  f.state.settingsRead = null;
+  await user.click(within(modelRow('claudecode:manual')).getByRole('button', { name: '창 지정' }));
+  const manualInput = screen.getByRole('textbox', { name: 'manual 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  fireEvent.change(manualInput, { target: { value: '400' } });
+  fireEvent.keyDown(manualInput, { key: 'Enter' });
+  await flush(f);
+  expect(f.controller.form(modelWindowFormId('codex:unknown'))).toBeUndefined();
+  expect(f.controller.form(modelWindowFormId('claudecode:manual'))).toBeUndefined();
+  expect(f.controller.dirty()).toBe(false);
+});
+
+it('cancels invalid empty role row on immediate delete without posting', async () => {
+  const f = await mount(), user = userEvent.setup();
+  await user.click(screen.getAllByRole('button', { name: '모델 추가' })[0]);
+  await user.keyboard('{Escape}');
+  const emptyRow = within(roles()).getAllByRole('button', { name: '모델 선택 모델' })[0].closest('tr')!;
+  await user.click(within(emptyRow).getByRole('button', { name: '순서' }));
+  await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+  await flush(f);
+  expect(f.posts().filter(call => call.path === '/settings/roles')).toHaveLength(0);
+  expect(f.controller.getSnapshot().saves.get('role:implementer')).toBeUndefined();
 });

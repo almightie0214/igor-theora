@@ -4,6 +4,7 @@ import { Input, Label, TextField, Slider, SliderTrack, SliderThumb, SliderFill, 
 import { t } from '../../app/language';
 import { Icon, SmallLabelButton } from '../../parts/controls';
 import { useSettings } from './contract';
+import { isActiveSave } from './SettingsController';
 import type { SaveSpec } from './types';
 
 export function TranslatedSlot({ text, children }: { text: string; children: ReactNode }) {
@@ -83,7 +84,7 @@ export type CommitFieldOptions = {
 function activeAction(active: { phase: string; error: string; payload: Record<string, unknown> } | undefined, raw: string, source: 'enter' | 'blur',
   samePending?: (raw: string, payload: Record<string, unknown>) => boolean) {
   if (!active || !samePending?.(raw, active.payload)) return 'proceed';
-  if (active.phase === 'pending' || active.phase === 'saving') return 'attach';
+  if (isActiveSave(active)) return 'attach';
   if (source === 'blur' && active.phase === 'invalid' && !active.error) return 'skip';
   return 'proceed';
 }

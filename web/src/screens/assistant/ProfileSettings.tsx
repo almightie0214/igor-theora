@@ -67,6 +67,12 @@ function ProfileScope({ profile, onWarnings }: { profile: NormalizedAssistantPro
   const busy = snapshot.saves.get('assistant-scope')?.phase === 'saving';
 
   const saveScope = (mode: AssistantProfile['mode'], folders: string[]) => {
+    const sameFolders = folders.length === savedScope.folders.length
+      && folders.every((folder, index) => folder === savedScope.folders[index]);
+    if (!controller.isSending('assistant-scope') && mode === savedScope.mode && sameFolders) {
+      controller.cancelPending('assistant-scope');
+      return;
+    }
     controller.schedule('assistant-scope', {
       path: '/settings/assistant', revision: true, revertOnError: true, payload: { mode, folders },
       build: rawData => profileBody(rawData, { mode, folders }),
@@ -92,9 +98,8 @@ function ProfileScope({ profile, onWarnings }: { profile: NormalizedAssistantPro
       items={[{ id: 'sandbox', label: t('안전 모드 (권장)'), description: t('파일은 작업 폴더 안에서만 바로 고치고, 밖은 행동 판정을 거칩니다. 명령은 보통 작업 폴더에만 쓸 수 있는 보호 상자 안에서 실행합니다. 보호 상자 밖 실행은 아래 규칙대로 허락·질문·차단합니다.') },
         { id: 'unrestricted', label: t('자유 모드'), description: t('파일을 어디서든 바로 고칩니다. 명령도 보호 상자 없이 실행합니다.') }]}
       onSelectionChange={mode => {
-        if (mode && (controller.isSending('assistant-scope') || mode !== savedScope.mode)) {
-          saveScope(mode as AssistantProfile['mode'], profile.folders);
-        }
+        if (!mode) return;
+        saveScope(mode as AssistantProfile['mode'], profile.folders);
       }} />
     <p>{t('규칙에 없는 명령·MCP 쓰기 도구, 폴더 밖이나 큰 파일 쓰기, 외부 글을 읽은 뒤의 행동은 파괴 판정을 거칩니다. MCP 읽기 도구는 묻지 않고 씁니다. 파괴 판정과 매번 묻기 규칙에서만 승인을 요청하며, 판정하지 못하면 그 사실을 기록하고 승인 없이 실행합니다.')}</p>
     <h3>{t('작업 폴더')}</h3>
@@ -137,7 +142,15 @@ function ProfileThreshold({ profile, onWarnings }: { profile: NormalizedAssistan
     <p>{t('웹 페이지·메일 같은 외부 글에 숨은 지시가 있으면 주입 의심으로 표시해 자료로만 넘기고, 그 글을 읽은 뒤의 행동은 판정합니다. 엄격할수록 더 자주 걸립니다.')}</p>
     <StepSlider label={t('외부 글 경계')} steps={labels} value={drag ?? Math.max(0, at)}
       onChange={setDrag}
-      onChangeEnd={index => { setDrag(null); const next = levels[index]; if (controller.isSending('assistant-threshold') || next !== savedThreshold) saveThreshold(next); }} />
+      onChangeEnd={index => {
+        setDrag(null);
+        const next = levels[index];
+        if (!controller.isSending('assistant-threshold') && next === savedThreshold) {
+          controller.cancelPending('assistant-threshold');
+          return;
+        }
+        saveThreshold(next);
+      }} />
     <SaveState id="assistant-threshold" />
   </div>;
 }
