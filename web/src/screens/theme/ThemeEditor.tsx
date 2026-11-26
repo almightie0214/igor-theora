@@ -19,6 +19,7 @@ import type { Picking, Selection } from './ThemeSample';
 import { Palette, valueText } from './Palette';
 
 type SavedSnapshot = { edit: ThemeEdit; name: string };
+type FailedSave = SavedSnapshot & { error: string };
 
 function sameEdit(a: ThemeEdit, b: ThemeEdit) {
   if (a.base !== b.base || a.scheme !== b.scheme) return false;
@@ -40,7 +41,7 @@ function useThemeDraft(current: Theme, rules: ThemeRule[]) {
   const [saved, setSaved] = useState<SavedSnapshot>(() => initialSnapshot(current));
   const [edit, setEdit] = useState<ThemeEdit>(() => saved.edit);
   const [name, setName] = useState(() => saved.name);
-  const [failedSave, setFailedSave] = useState<SavedSnapshot | null>(null);
+  const [failedSave, setFailedSave] = useState<FailedSave | null>(null);
   const [error, setError] = useState('');
   const savedRef = useRef(saved), editRef = useRef(edit), nameRef = useRef(name);
   const reload = useOptionalReload(), reloadBusy = useRef(false);
@@ -61,7 +62,7 @@ function useThemeDraft(current: Theme, rules: ThemeRule[]) {
     } catch (failure) {
       editRef.current = savedRef.current.edit; nameRef.current = savedRef.current.name;
       setEdit(savedRef.current.edit); setName(savedRef.current.name);
-      setError(saveErrorText(failure)); setFailedSave({ edit: nextEdit, name: nextName });
+      setError(''); setFailedSave({ edit: nextEdit, name: nextName, error: saveErrorText(failure) });
       return 'failed';
     }
   };
@@ -69,13 +70,13 @@ function useThemeDraft(current: Theme, rules: ThemeRule[]) {
     if (isCustom && commit) {
       if (sameEdit(nextEdit, savedRef.current.edit)) {
         editRef.current = savedRef.current.edit; setEdit(savedRef.current.edit);
-        if (!failedSave) setError('');
+        setError('');
         return 'ok';
       }
       return persistCustom(nextEdit, savedRef.current.name);
     }
     editRef.current = nextEdit; setEdit(nextEdit);
-    if (!failedSave) setError('');
+    setError('');
     return 'ok';
   };
   const update = (key: string, value: string, commit: boolean): UpdateResult => {
@@ -172,9 +173,10 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
       </div>
     </div><SelectionList label={t('상태색·그림자 기본값')} selectedKey={draft.edit.scheme}
       items={[{ id: 'light', label: t('라이트') }, { id: 'dark', label: t('다크') }]} onSelectionChange={key => draft.selectScheme(String(key))} />
-    {draft.error && <p className="theme-error" role="alert"><span>{draft.error}</span>
-      {draft.failedSave && <SmallLabelButton onPress={draft.retry}>{t('다시 시도')}</SmallLabelButton>}
-    </p>}{notice && <p role="status">{notice}</p>}
+    {draft.failedSave && <p className="theme-error" role="alert"><span>{draft.failedSave.error}</span>
+      <SmallLabelButton onPress={draft.retry}>{t('다시 시도')}</SmallLabelButton>
+    </p>}
+    {draft.error && <p className="theme-error" role="alert">{draft.error}</p>}{notice && <p role="status">{notice}</p>}
     <div className="theme-ratios">{ratios().map(([key, label]) => {
       const ratioKey = key as RatioKey;
       return <ColorRange key={key} label={label} value={ratioAmount(ratioKey, draft.edit, declared)}

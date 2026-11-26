@@ -446,3 +446,131 @@ it('reverts a custom theme to the saved values on save failure and retries on re
   expect(inline('--p-primary-bg')).toBe('#abcdef');
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#abcdef');
 });
+
+it('leaves unedited hex blur harmless for translucent colors and sibling invalid drafts', async () => {
+  const translucent = 'color-mix(in srgb, #123456 50%, transparent)';
+  const initial: CustomTheme = { id: 'custom-5', name: '반투명 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': translucent } };
+  const storage = savedCustomStorage(initial);
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+  const palette = await openPalette();
+
+  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  fireEvent.focus(hexInput);
+  fireEvent.blur(hexInput);
+  expect(storage.writes).toEqual([]);
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe(translucent);
+
+  const valueInput = within(palette).getByRole('textbox', { name: '명도 값' }) as HTMLInputElement;
+  fireEvent.focus(valueInput);
+  fireEvent.change(valueInput, { target: { value: '999' } });
+  fireEvent.blur(valueInput);
+  expect(valueInput.value).toBe('999');
+  expect(valueInput.getAttribute('aria-invalid')).toBe('true');
+
+  fireEvent.focus(hexInput);
+  fireEvent.blur(hexInput);
+  expect(storage.writes).toEqual([]);
+  expect(valueInput.value).toBe('999');
+  expect(valueInput.getAttribute('aria-invalid')).toBe('true');
+});
+
+it('reverts preview when valid hex becomes invalid and preserves invalid draft across other field saves', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-6', name: '초안 보존', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+  const palette = await openPalette();
+
+  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  fireEvent.focus(hexInput);
+  fireEvent.change(hexInput, { target: { value: '#654321' } });
+  expect(inline('--p-primary-bg')).toBe('#654321');
+  fireEvent.change(hexInput, { target: { value: '#65432' } });
+  expect(inline('--p-primary-bg')).toBe('#123456');
+  fireEvent.blur(hexInput);
+  expect(hexInput.value).toBe('#65432');
+  expect(hexInput.getAttribute('aria-invalid')).toBe('true');
+  expect(storage.writes).toEqual([]);
+
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  fireEvent.focus(nameInput);
+  fireEvent.change(nameInput, { target: { value: '이름만 저장' } });
+  fireEvent.keyDown(nameInput, { key: 'Enter' });
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0]).toMatchObject({ name: '이름만 저장', vars: { '--p-primary-bg': '#123456' } });
+  expect(hexInput.value).toBe('#65432');
+  expect(hexInput.getAttribute('aria-invalid')).toBe('true');
+
+  await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
+  await user.click(await screen.findByRole('option', { name: '다크' }));
+  expect(hexInput.value).toBe('#65432');
+  expect(hexInput.getAttribute('aria-invalid')).toBe('true');
+});
+
+it('commits the finalized value when blur, change, and compositionEnd arrive in one turn', async () => {
+  const initial: CustomTheme = { id: 'custom-7', name: '조합 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+  const palette = await openPalette();
+
+  const hexInput = within(palette).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  act(() => {
+    fireEvent.focus(hexInput);
+    fireEvent.compositionStart(hexInput);
+    fireEvent.change(hexInput, { target: { value: '#123' } });
+    fireEvent.blur(hexInput);
+    fireEvent.change(hexInput, { target: { value: '#654321' } });
+    fireEvent.compositionEnd(hexInput);
+  });
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#654321');
+
+  const hueInput = within(palette).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
+  act(() => {
+    fireEvent.focus(hueInput);
+    fireEvent.compositionStart(hueInput);
+    fireEvent.change(hueInput, { target: { value: '999' } });
+    fireEvent.blur(hueInput);
+    fireEvent.change(hueInput, { target: { value: '120' } });
+    fireEvent.compositionEnd(hueInput);
+  });
+  const savedColor = (JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg'];
+  expect(savedColor).not.toBe('#654321');
+  expect(hueInput.value).toBe('120');
+});
+
+it('keeps save failure and retry separate from unrelated operational errors', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-8', name: '오류 분리', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const storage = savedCustomStorage(initial);
+  const realSetItem = storage.setItem.bind(storage);
+  let fail = true;
+  storage.setItem = (key, value) => {
+    if (fail) throw new Error('quota exceeded');
+    realSetItem(key, value);
+  };
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async () => { throw new Error('clipboard denied'); } } });
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, storage);
+
+  await user.click(screen.getByRole('button', { name: '라이트 상태색·그림자 기본값' }));
+  await user.click(await screen.findByRole('option', { name: '다크' }));
+  expect(screen.getByRole('alert').textContent).toContain('quota exceeded');
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+
+  await user.click(screen.getByRole('button', { name: 'CSS로 복사' }));
+  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+  const alerts = screen.getAllByRole('alert');
+  expect(alerts[0].textContent).toContain('quota exceeded');
+  expect(within(alerts[0]).getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  expect(alerts[1].textContent).toContain('clipboard denied');
+  expect(within(alerts[1]).queryByRole('button', { name: '다시 시도' })).toBeNull();
+
+  const ratio = screen.getByRole('slider', { name: '상태 바탕 = 상태색을 바탕에 얹는 양' });
+  fireEvent.change(ratio, { target: { value: '20' } });
+  await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+  expect(screen.getByRole('alert').textContent).toContain('quota exceeded');
+
+  fail = false;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(root().dataset.scheme).toBe('dark');
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].scheme).toBe('dark');
+});
