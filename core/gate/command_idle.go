@@ -2,6 +2,7 @@ package gate
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -43,7 +44,7 @@ func startIdle(ctx context.Context, limit time.Duration, clock idleClock, cancel
 			remaining := w.limit - w.clock.Now().Sub(w.last)
 			if remaining <= 0 {
 				if watchCtx.Err() == nil {
-					cancel(context.DeadlineExceeded)
+					cancel(fmt.Errorf("no output for %s: %w", limit, context.DeadlineExceeded))
 				}
 				w.mu.Unlock()
 				return

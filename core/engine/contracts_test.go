@@ -184,6 +184,7 @@ func TestGateDefinition(t *testing.T) {
 		{"GateAddedByTaskAppliesNext", caseGateAddedByTaskAppliesNext},
 		{"GateEmptyCommandsStillRejected", caseGateEmptyCommandsStillRejected},
 		{"GateAbsenceReadErrors", caseGateAbsenceReadErrors},
+		{"GateIdleTimeoutAndClock", caseGateIdleTimeoutAndClock},
 		{"RepositoryGateDefinition", caseRepositoryGateDefinition},
 	})
 }

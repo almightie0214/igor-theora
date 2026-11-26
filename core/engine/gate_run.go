@@ -34,6 +34,8 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 	if err != nil {
 		return gate.Report{}, nil, err
 	}
+	opts.IdleTimeout = e.settings().RunIdleTimeout
+	opts.Clock = e.deps.Clock
 	opts.Observe = observe
 	opts.Env = env
 	opts.TempDir = tempDir
