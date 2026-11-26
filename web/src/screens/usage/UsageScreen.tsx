@@ -68,7 +68,7 @@ export function UsageScreen({ address }: ScreenProps) {
   if (data && data !== options) setOptions(data);
   const facetData = data || options;
   const { context: placeContext, captureBeforeMove } = useUsagePlace(mainRef, placeKey, Boolean(data));
-  const move = (q: URLSearchParams) => { captureBeforeMove(); navigate(path + '?' + q); };
+  const move = (q: URLSearchParams) => { const next = path + '?' + q; if (next !== placeKey) captureBeforeMove(); navigate(next); };
   const selected = readSelection(query.get('pick')), hiddenRates = query.getAll('hide').filter((value): value is UsageRateMetric => value === 'hit' || value === 'reuse');
   const narrowed = data ? narrowQuery(query, data, selected) : null;
   const restored = restorePeriod(query);

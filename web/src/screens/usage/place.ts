@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { ConsoleDataContext } from '../../data';
 import type { ConsoleStore } from '../../data';
@@ -104,6 +104,7 @@ export function useUsagePlace(mainRef: RefObject<HTMLElement | null>, placeKey: 
   const places = sessionPlaces(store);
   const [, bump] = useState(0);
   const restored = useRef<string | null>(null);
+  const pendingPostLayout = useRef<string | null>(null);
   const movedFrom = useRef<string | null>(null);
   const keyRef = useRef(placeKey);
 
@@ -112,16 +113,28 @@ export function useUsagePlace(mainRef: RefObject<HTMLElement | null>, placeKey: 
     const main = mainRef.current;
     const shell = main?.closest<HTMLElement>('.shell-screen') ?? null;
     const scrollHost = shell ?? main;
-    const onScroll = (event: Event) => recordScrollTarget(places, keyRef.current, event.target, shell);
-    const onToggle = (event: Event) => recordDetailsToggle(places, keyRef.current, event.target);
+    const canRecord = () => restored.current === keyRef.current && pendingPostLayout.current !== keyRef.current;
+    const onScroll = (event: Event) => {
+      if (!canRecord()) return;
+      movedFrom.current = null;
+      recordScrollTarget(places, keyRef.current, event.target, shell);
+    };
+    const onToggle = (event: Event) => {
+      if (!canRecord()) return;
+      movedFrom.current = null;
+      recordDetailsToggle(places, keyRef.current, event.target);
+    };
     scrollHost?.addEventListener('scroll', onScroll, true);
     main?.addEventListener('toggle', onToggle, true);
     return () => {
       scrollHost?.removeEventListener('scroll', onScroll, true);
       main?.removeEventListener('toggle', onToggle, true);
+      const wasRestored = restored.current === placeKey;
+      const wasPending = pendingPostLayout.current === placeKey;
       if (movedFrom.current === placeKey) movedFrom.current = null;
-      else if (main) capturePlace(main, ensurePlace(places, placeKey));
+      else if (main && wasRestored && !wasPending) capturePlace(main, ensurePlace(places, placeKey));
       restored.current = null;
+      pendingPostLayout.current = null;
     };
   }, [mainRef, places, placeKey]);
 
@@ -129,11 +142,21 @@ export function useUsagePlace(mainRef: RefObject<HTMLElement | null>, placeKey: 
     if (!ready || restored.current === placeKey || !mainRef.current) return;
     restored.current = placeKey;
     const saved = places.get(placeKey);
+    if (!saved) return;
+    pendingPostLayout.current = placeKey;
+    restorePlace(mainRef.current, saved);
+  }, [mainRef, places, placeKey, ready]);
+
+  useEffect(() => {
+    if (!ready || pendingPostLayout.current !== placeKey || !mainRef.current) return;
+    pendingPostLayout.current = null;
+    const saved = places.get(placeKey);
     if (saved) restorePlace(mainRef.current, saved);
   }, [mainRef, places, placeKey, ready]);
 
   const captureBeforeMove = useCallback(() => {
     const key = keyRef.current;
+    if (restored.current !== key || pendingPostLayout.current === key) return;
     movedFrom.current = key;
     if (mainRef.current) capturePlace(mainRef.current, ensurePlace(places, key));
   }, [mainRef, places]);
