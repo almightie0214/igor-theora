@@ -79,6 +79,19 @@ it('validates raw numbers, commits on blur/Enter without saving while typing, re
   await waitFor(() => expect(screen.queryByText('save refused')).toBeNull());
   expect(parallel.value).toBe('6');
   expect(f.calls.filter(call => call.path === '/settings/limits').at(-1)?.body.max_parallel_tasks).toBe(6);
+
+  // RawField commits on standalone blur during composition and does not leave Enter stuck.
+  fireEvent.focus(parallel);
+  fireEvent.compositionStart(parallel);
+  change(parallel, '8');
+  fireEvent.blur(parallel);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(3));
+  expect(f.calls.filter(call => call.path === '/settings/limits')[2].body.max_parallel_tasks).toBe(8);
+  fireEvent.focus(parallel);
+  change(parallel, '9');
+  fireEvent.keyDown(parallel, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(4));
+  expect(f.calls.filter(call => call.path === '/settings/limits')[3].body.max_parallel_tasks).toBe(9);
 });
 
 it('flushes queued settings on leaving the screen and links revisions between independent saves', async () => {
@@ -376,4 +389,63 @@ it('shows default 20m human_wait guidance, preserves unrelated no_progress_windo
   await user.click(screen.getByRole('button', { name: '다시 시도' }));
   await waitFor(() => expect(screen.queryByText('save refused')).toBeNull());
   expect(idle.value).toBe('15m');
+});
+
+it('isolates IME composition state per judge/retrieval input and commits on blur during composition', async () => {
+  const user = userEvent.setup({ delay: null }), f = mountSettings('/settings/accounts');
+  const box = (id: string) => within(document.getElementById(id)!);
+  const pick = async (label: string, option: string) => {
+    await user.click(screen.getByRole('button', { name: new RegExp(label) }));
+    await user.click(await screen.findByRole('option', { name: option }));
+  };
+  await screen.findByText('판정을 쓰지 않는 기능');
+
+  // Judge local fields: separate composing refs per input, plus standalone blur commit.
+  await pick('판정 방식', '로컬 서버');
+  const judgeUrl = box('judge').getByRole('textbox', { name: '서버 주소' }) as HTMLInputElement;
+  const judgeModel = box('judge').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  fireEvent.focus(judgeUrl);
+  fireEvent.compositionStart(judgeUrl);
+  change(judgeUrl, 'http://localhost:8000');
+  // Sibling input's Enter is unaffected by the first input's composing state.
+  fireEvent.focus(judgeModel);
+  change(judgeModel, 'llama-a');
+  fireEvent.keyDown(judgeModel, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
+  expect(f.calls.filter(call => call.path === '/judge/settings')[0].body).toMatchObject({ mode: 'local', url: 'http://localhost:8000', model: 'llama-a' });
+
+  fireEvent.focus(judgeModel);
+  fireEvent.compositionStart(judgeModel);
+  change(judgeModel, '나래');
+  fireEvent.blur(judgeModel);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/judge/settings')[1].body).toMatchObject({ model: '나래' });
+  fireEvent.focus(judgeModel);
+  change(judgeModel, 'llama-b');
+  fireEvent.keyDown(judgeModel, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(3));
+  expect(f.calls.filter(call => call.path === '/judge/settings')[2].body).toMatchObject({ model: 'llama-b' });
+
+  // Retrieval local fields: separate composing refs per input, plus WebKit blur->compositionEnd commit.
+  await pick('검색 방식', 'embedding');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+  await pick('Embedding 공급자', '로컬 Ollama');
+  const retModel = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  const retUrl = box('retrieval').getByRole('textbox', { name: '서버 주소' }) as HTMLInputElement;
+  fireEvent.focus(retModel);
+  fireEvent.compositionStart(retModel);
+  change(retModel, 'nomic-a');
+  fireEvent.focus(retUrl);
+  change(retUrl, 'http://localhost:11434');
+  fireEvent.keyDown(retUrl, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/retrieval/save')[1].body).toMatchObject({ provider: 'local', model: 'nomic-a', url: 'http://localhost:11434' });
+
+  fireEvent.focus(retModel);
+  fireEvent.compositionStart(retModel);
+  change(retModel, '임베딩');
+  fireEvent.blur(retModel);
+  fireEvent.compositionEnd(retModel);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(3));
+  expect(f.calls.filter(call => call.path === '/retrieval/save')[2].body).toMatchObject({ model: '임베딩' });
 });

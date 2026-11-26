@@ -106,16 +106,18 @@ function savedJudgeForm(judge: SettingsData['judge']): JudgeForm {
 function savedRetrievalForm(retrieval: SettingsData['retrieval']): Values {
   return { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '', ...retrieval };
 }
-function JudgeLocalFields({ value, feedback, invalid, onEdit, handlers }: {
+function JudgeLocalFields({ value, feedback, invalid, onEdit, onCommit }: {
   value: JudgeForm; feedback: ReturnType<typeof useFieldFeedback>;
   invalid: { urlError: string; modelError: string }; onEdit: (delta: Partial<JudgeForm>) => void;
-  handlers: ReturnType<typeof useCommitHandlers>;
+  onCommit: (source: 'enter' | 'blur') => void;
 }) {
+  const urlHandlers = useCommitHandlers(onCommit);
+  const modelHandlers = useCommitHandlers(onCommit);
   return <>
     <TextInput {...feedback} label={t('서버 주소')} type="url" value={value.url} error={invalid.urlError || undefined}
-      onChange={url => onEdit({ url })} {...handlers} />
+      onChange={url => onEdit({ url })} {...urlHandlers} />
     <TextInput {...feedback} label={t('모델 이름')} value={value.localModel} error={invalid.modelError || undefined}
-      onChange={localModel => onEdit({ localModel })} {...handlers}
+      onChange={localModel => onEdit({ localModel })} {...modelHandlers}
       description={t('입력이 길면 서버가 자를 수 있음(Laya 512~1,024 토큰)')} />
   </>;
 }
@@ -170,13 +172,12 @@ function JudgeMethod() {
     }
     scheduleJudge(next, source === 'blur');
   };
-  const handlers = useCommitHandlers(commitText);
   return <div className="settings-stack">
     <Choose label={t('판정 방식')} value={value.mode} change={mode => select({ mode })} choices={[
       { id: 'jev', label: 'Jev (TypeSafe)' }, { id: 'local', label: t('로컬 서버') },
       { id: 'chat', label: t('채팅 모델') }, { id: 'google', label: 'Google Decision' },
     ]} />
-    {value.mode === 'local' && <JudgeLocalFields value={value} feedback={feedback} invalid={invalid} onEdit={editDraft} handlers={handlers} />}
+    {value.mode === 'local' && <JudgeLocalFields value={value} feedback={feedback} invalid={invalid} onEdit={editDraft} onCommit={commitText} />}
     {value.mode === 'chat' && <ChatModel value={value.chatModel} change={chatModel => select({ chatModel })} />}
     {value.mode === 'chat' && invalid.error && <p role="alert" className="settings-error">{invalid.error}</p>}
     {!invalid.error && <SaveState id="judge-settings" />}
@@ -254,7 +255,8 @@ export function RetrievalSection() {
     }
     scheduleRetrieval(next, source === 'blur');
   };
-  const handlers = useCommitHandlers(commitText);
+  const modelHandlers = useCommitHandlers(commitText);
+  const urlHandlers = useCommitHandlers(commitText);
   return <Section id="retrieval" title={t('검색')}><div className="settings-stack">
     <Choose label={t('검색 방식')} value={String(value.method)} change={method => select({ method })}
       choices={[{ id: 'decision', label: t('판정기') }, { id: 'embedding', label: 'embedding' }]} />
@@ -262,9 +264,9 @@ export function RetrievalSection() {
       <Choose label={t('Embedding 공급자')} value={String(value.provider)} change={provider => select({ provider })}
         choices={[{ id: 'gemini', label: 'Gemini' }, { id: 'local', label: t('로컬 Ollama') }]} />
       <TextInput {...feedback} label={t('모델 이름')} value={String(value.model)} error={invalid.modelError || undefined}
-        onChange={model => editDraft({ model })} {...handlers} />
+        onChange={model => editDraft({ model })} {...modelHandlers} />
       {value.provider === 'local' ? <TextInput {...feedback} label={t('서버 주소')} type="url" value={String(value.url)} error={invalid.urlError || undefined}
-        onChange={url => editDraft({ url })} {...handlers} /> :
+        onChange={url => editDraft({ url })} {...urlHandlers} /> :
         <p role="status">{snapshot.data?.judge?.google_key ? t('키 있음') : t('키 없음')}</p>}
     </>}
     {!invalid.error && <SaveState id="retrieval" />}

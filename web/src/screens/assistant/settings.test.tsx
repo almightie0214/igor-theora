@@ -421,3 +421,57 @@ it('reattaches generation when re-committing an identical in-flight assistant na
   await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
   expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
 });
+
+it('commits IME blur in blur-then-compositionend and standalone blur orders without sticking Enter on ProfileName or folder input', async () => {
+  const f = await ready();
+  const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+
+  // Composing Enter is ignored, while blur->compositionEnd (WebKit order) with unchanged value commits once.
+  fireEvent.focus(name);
+  fireEvent.compositionStart(name);
+  fireEvent.change(name, { target: { value: '나래' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(0);
+  fireEvent.blur(name);
+  fireEvent.compositionEnd(name);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(1));
+  expect(f.calls.filter(call => call.path === '/settings/assistant')[0].body).toMatchObject({ name: '나래' });
+
+  // WebKit blur->compositionEnd followed by final onChange commits the finalized syllable too.
+  fireEvent.focus(name);
+  fireEvent.compositionStart(name);
+  fireEvent.change(name, { target: { value: '나래' } });
+  fireEvent.blur(name);
+  fireEvent.compositionEnd(name);
+  fireEvent.change(name, { target: { value: '나래별' } });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/settings/assistant')[1].body).toMatchObject({ name: '나래별' });
+
+  // Standalone blur without compositionEnd commits immediately and never leaves composing stuck for subsequent Enter.
+  fireEvent.focus(name);
+  fireEvent.compositionStart(name);
+  fireEvent.change(name, { target: { value: '하루' } });
+  fireEvent.blur(name);
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(3));
+  expect(f.calls.filter(call => call.path === '/settings/assistant')[2].body).toMatchObject({ name: '하루' });
+
+  fireEvent.focus(name);
+  fireEvent.change(name, { target: { value: '별빛' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(4));
+  expect(f.calls.filter(call => call.path === '/settings/assistant')[3].body).toMatchObject({ name: '별빛' });
+
+  // Folder input ({ blur: false }) never saves on blur, yet clears composing on standalone blur so subsequent Enter adds the folder.
+  const folder = screen.getByRole('textbox', { name: '폴더 경로 붙여넣기 (예: D:\\문서\\메모)' });
+  fireEvent.focus(folder);
+  fireEvent.compositionStart(folder);
+  fireEvent.change(folder, { target: { value: 'C:\\ime' } });
+  fireEvent.keyDown(folder, { key: 'Enter' });
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(4);
+  fireEvent.blur(folder);
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(4);
+  fireEvent.focus(folder);
+  fireEvent.keyDown(folder, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(5));
+  expect(f.calls.filter(call => call.path === '/settings/assistant')[4].body).toMatchObject({ folders: ['C:\\ime'] });
+});

@@ -72,6 +72,8 @@ it('ignores composing and repeated Enter, blocks duplicate submit and never clos
   fireEvent.compositionStart(input); fireEvent.keyDown(input, { key: 'Enter' });
   fireEvent.submit(input.closest('form')!);
   fireEvent.compositionEnd(input);
+  fireEvent.compositionStart(input); fireEvent.keyDown(input, { key: 'Enter' });
+  fireEvent.blur(input);
   fireEvent.keyDown(input, { key: 'Enter', repeat: true });
   fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
   expect(f.posts()).toHaveLength(0);

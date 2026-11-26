@@ -45,7 +45,7 @@ function useKeyStep({ choice, save, back, close, draft }: {
     caret.current = node ? [node.selectionStart ?? 0, node.selectionEnd ?? 0, node.selectionDirection ?? 'none'] : null;
     setVisible(!visible);
   };
-  const reset = () => { setKey(''); setWorkspace(''); setVisible(false); setInvalid(null); draft(false); };
+  const reset = () => { composing.current = false; setKey(''); setWorkspace(''); setVisible(false); setInvalid(null); draft(false); };
   if (!choice) return { reset, body: null, footer: null };
   return { reset,
     footer: <><SmallLabelButton onPress={() => { reset(); back(); }} isDisabled={busy}>{t('뒤로')}</SmallLabelButton>
@@ -56,7 +56,8 @@ function useKeyStep({ choice, save, back, close, draft }: {
         if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
         event.preventDefault();
         if (!event.repeat && !event.nativeEvent.isComposing && event.keyCode !== 229) void submit();
-      }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
+      }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+      onBlur={() => { composing.current = false; }}>
       <div className="accounts-key-row">
         <TextInput autoFocus inputRef={input} label={t('API 키')} value={key} isDisabled={busy} autoComplete="off"
           type={visible ? 'text' : 'password'} error={invalid?.field === 'key' ? invalid.message : ''}

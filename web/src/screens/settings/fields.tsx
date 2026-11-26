@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Input, Label, TextField, Slider, SliderTrack, SliderThumb, SliderFill, SliderOutput } from 'react-aria-components';
 import { t } from '../../app/language';
@@ -28,15 +28,47 @@ export function isCommitEnter(event: KeyboardEvent, composing: boolean) {
 }
 export function useCommitHandlers(onCommit: (source: 'enter' | 'blur') => void, { blur = true }: { blur?: boolean } = {}) {
   const composing = useRef(false);
+  const pendingBlur = useRef(false);
+  const focused = useRef(false);
+  const mounted = useRef(true);
+  const commitRef = useRef(onCommit);
+  useLayoutEffect(() => { commitRef.current = onCommit; });
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   return {
-    onCompositionStart: () => { composing.current = true; },
-    onCompositionEnd: () => { composing.current = false; },
+    onFocus: () => {
+      focused.current = true;
+      pendingBlur.current = false;
+    },
+    onCompositionStart: () => {
+      composing.current = true;
+      pendingBlur.current = false;
+    },
+    onCompositionEnd: () => {
+      composing.current = false;
+      if (!blur || !pendingBlur.current) return;
+      pendingBlur.current = false;
+      commitRef.current('blur');
+      queueMicrotask(() => {
+        if (mounted.current && !focused.current && !composing.current) commitRef.current('blur');
+      });
+    },
     onKeyDown: (event: KeyboardEvent) => {
+      pendingBlur.current = false;
       if (!isCommitEnter(event, composing.current)) return;
       event.preventDefault();
-      onCommit('enter');
+      commitRef.current('enter');
     },
-    ...(blur ? { onBlur: () => { if (!composing.current) onCommit('blur'); } } : {}),
+    onBlur: () => {
+      const wasComposing = composing.current;
+      focused.current = false;
+      composing.current = false;
+      if (!blur) { pendingBlur.current = false; return; }
+      pendingBlur.current = wasComposing;
+      commitRef.current('blur');
+    },
   };
 }
 export type CommitFieldOptions = {
@@ -101,9 +133,9 @@ export function useCommitField({ id, saved, validate, same, samePending, spec, t
   return { value, error, feedback, onChange, handlers, commit };
 }
 /** Keeps raw invalid number/time input, unlike NumberField's normalized numeric value. */
-export function RawField({ id, label, value, onChange, onBlur, onKeyDown, onCompositionStart, onCompositionEnd, type = 'text', error, description, saveId }: {
+export function RawField({ id, label, value, onChange, onFocus, onBlur, onKeyDown, onCompositionStart, onCompositionEnd, type = 'text', error, description, saveId }: {
   id: string; label: string; value: string; onChange: (value: string) => void;
-  onBlur?: () => void; onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onFocus?: () => void; onBlur?: () => void; onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   onCompositionStart?: () => void; onCompositionEnd?: () => void;
   type?: 'text' | 'number' | 'time'; error?: string; description?: string; saveId?: string;
 }) {
@@ -111,7 +143,7 @@ export function RawField({ id, label, value, onChange, onBlur, onKeyDown, onComp
   return <TextField {...feedback} id={id} className="control-field" data-size="normal" isInvalid={!!error || feedback.isInvalid}>
     <Label className="control-label">{label}</Label>
     <Input type={type} value={value} onChange={event => onChange(event.currentTarget.value)}
-      onBlur={onBlur} onKeyDown={onKeyDown} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
+      onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
       aria-invalid={!!error || feedback.isInvalid} aria-describedby={error ? `${id}-error` : feedback['aria-describedby']} className="control-input" />
     {description && <p className="control-description">{description}</p>}
     {error && <p role="alert" id={`${id}-error`} className="settings-error">{error}</p>}
