@@ -30,4 +30,4 @@ export const goalHref = (goal: string, project: string) => `/goal/${encodeURICom
 export const goalNumber = (project: string, seq: number | undefined, id: string, projects: readonly Project[]) =>
   seq ? `${projects.find(item => item.id === project)?.prefix || 'G'}-${seq}` : id;
 export const groupKey = (group: Pick<Group, 'project' | 'goal'>) => encodeURIComponent(JSON.stringify([group.project, group.goal]));
-export const taskKey = (task: Task) => encodeURIComponent(JSON.stringify([task.project, task.goal, task.id]));
+export const taskKey = (task: Pick<Task, 'project' | 'goal' | 'id'>) => encodeURIComponent(JSON.stringify([task.project, task.goal, task.id]));

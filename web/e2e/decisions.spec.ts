@@ -42,10 +42,12 @@ test('opens the decisions list from navigation, filters with real server reads, 
   await expect(main.getByText(/마지막 확인/)).toBeVisible();
 });
 
-test('loads and reloads the Task detail decision tab against the fixture server and returns to /decisions when opened from decisions', async ({ page }) => {
+test('loads and reloads the Task detail decision tab beside the decisions list and returns to /decisions on close', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${taskPath}?from=decisions`);
+  const grid = page.getByRole('grid', { name: '결정', exact: true });
   const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
+  await expect(grid).toBeVisible();
   await expect(detail.getByRole('tab', { name: '결정', exact: true })).toBeVisible();
 
   const tabRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'
@@ -64,7 +66,14 @@ test('loads and reloads the Task detail decision tab against the fixture server 
   expect((await reloadRead).status()).toBe(200);
   await expect(panel.getByText('결정 기록이 없습니다.')).toBeVisible();
 
-  await detail.getByRole('button', { name: '닫기', exact: true }).click();
+  // Reloading keeps both the decisions list and Task detail; expanding covers the list and closing returns cleanly.
+  await page.reload();
+  await expect(page.getByRole('grid', { name: '결정', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
+  await page.getByRole('region', { name: 'Task 상세', exact: true }).getByRole('button', { name: '확대', exact: true }).click();
+  await expect(page.getByRole('grid', { name: '결정', exact: true })).toBeHidden();
+  await page.getByRole('region', { name: 'Task 상세', exact: true }).getByRole('button', { name: '닫기', exact: true }).click();
   await expect(page).toHaveURL(/\/decisions/);
   await expect(page.getByRole('grid', { name: '결정', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeHidden();
 });

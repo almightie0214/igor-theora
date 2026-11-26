@@ -1,13 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-aria-components';
 import type { Address } from '../../app/address';
-import { taskHref } from '../../app/address';
 import { t } from '../../app/language';
 import { RoundReader, useApi, useDataSelector, useFinishedHeads, usePanelRevision } from '../../data';
 import type { Row } from '../../data/types';
 import { Button, Icon, StatusIndicator } from '../../parts/controls';
 import { TimeTag } from '../../parts/controls';
 import { taskStatus } from '../../parts/controls/Status';
+import { taskDetailHref } from '../detail/navigation';
 import { goalHref, goalNumber } from './types';
 import type { Project, Task } from './types';
 
@@ -62,7 +62,7 @@ function FinishedGoal({ project, goal, address, projects, now, active }: {
       {loading && <li role="status">{t('불러오는 중…')}</li>}
       {entry?.error && <li role="alert">{t('불러오지 못함 — 다시 펼치세요')} · {entry.error}</li>}
       {entry?.tasks.map(task => <li key={task.id} className="history-finished-row">
-          <Link className="history-title history-clip" href={taskHref(`${goal.id}/${task.id}`, project, 'done', address.query)}>
+          <Link className="history-title history-clip" href={taskDetailHref({ project, goal: String(goal.id), id: task.id }, address)}>
             {task.seq ? `T-${task.seq}` : task.id} · {task.title}
           </Link>
           <StatusIndicator status={taskStatus(task)} />
