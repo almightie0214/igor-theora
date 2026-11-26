@@ -6,18 +6,31 @@ import { Callout } from './TextSurfaces';
 import { useToasts } from './Toast';
 import type { ToastStore } from './toast-store';
 
-function isNodeHidden(node: HTMLElement): boolean {
-  if (!node.isConnected || node.closest('[hidden],[inert]')) return true;
+function findAreaHost(ownerId: string): HTMLElement | null {
+  for (const node of document.querySelectorAll<HTMLElement>('[data-area-error]')) {
+    if (node.dataset.areaError === ownerId) return node;
+  }
+  return null;
+}
+function isHiddenByInert(current: HTMLElement, ownerHost: HTMLElement | null): boolean {
+  if (!current.inert && !current.hasAttribute('inert')) return false;
+  if (ownerHost) return !current.contains(ownerHost);
+  return !current.classList.contains('header-reload-boundary') && !current.querySelector('.shell-workspace');
+}
+function isNodeHidden(node: HTMLElement, ownerHost: HTMLElement | null): boolean {
+  if (!node.isConnected || node.closest('[hidden]')) return true;
   if (typeof node.checkVisibility === 'function' && !node.checkVisibility({ visibilityProperty: true })) return true;
   for (let current: HTMLElement | null = node; current; current = current.parentElement) {
-    if (current.hidden || current.inert || current.style.display === 'none' || current.style.visibility === 'hidden') return true;
+    if (current.hidden || isHiddenByInert(current, ownerHost)
+      || current.style.display === 'none' || current.style.visibility === 'hidden') return true;
   }
   return false;
 }
 function hasOtherAreaError(ownerId: string, message: string): boolean {
   if (!message || typeof document === 'undefined') return false;
+  const ownerHost = findAreaHost(ownerId);
   for (const node of document.querySelectorAll<HTMLElement>('[role="alert"], .surface-callout[data-kind="error"]')) {
-    if (node.closest('.surface-toasts') || isNodeHidden(node)) continue;
+    if (node.closest('.surface-toasts') || isNodeHidden(node, ownerHost)) continue;
     const areaHost = node.closest<HTMLElement>('[data-area-error]');
     if (areaHost?.dataset.areaError === ownerId) continue;
     if (node.textContent?.includes(message)) return true;

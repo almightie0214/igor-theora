@@ -95,6 +95,50 @@ it('keeps AreaError visible when the screen error is inert or visibility-hidden 
   expect(areaHost().hidden).toBe(true);
 });
 
+it('keeps duplicate AreaError suppressed when a shared inert ancestor like ReloadBoundary locks both AreaError and the screen', async () => {
+  const errors = new ErrorStore(), toasts = new ToastStore();
+  const areaHost = () => document.querySelector<HTMLElement>('[data-area-error]')!;
+  render(<ToastProvider store={toasts}>
+    <div className="header-reload-boundary" data-testid="reload-boundary">
+      <div data-testid="shared-lock">
+        <AreaError errors={errors} />
+        <ErrorToasts errors={errors} />
+        <div className="shell-panels" data-overlay="false">
+          <div className="shell-panel-list">
+            <Callout kind="error">검색 서버 오류</Callout>
+          </div>
+        </div>
+      </div>
+    </div>
+  </ToastProvider>);
+  const boundary = screen.getByTestId('reload-boundary');
+  const sharedLock = screen.getByTestId('shared-lock');
+  const list = document.querySelector<HTMLElement>('.shell-panel-list')!;
+
+  act(() => errors.report(new ApiError('검색 서버 오류', 'server', errors.begin('/api/project-search?q=x')), 'board-search'));
+  expect(areaHost().hidden).toBe(true);
+
+  // Locking ReloadBoundary (or any shared inert ancestor of both AreaError and the screen) must NOT reveal duplicate AreaError.
+  await act(async () => { boundary.inert = true; });
+  expect(areaHost().hidden).toBe(true);
+  await act(async () => { boundary.inert = false; sharedLock.inert = true; });
+  expect(areaHost().hidden).toBe(true);
+
+  // An inner subtree inert (PanelLayout overlay) still reveals AreaError even while a shared ancestor is inert.
+  await act(async () => { list.inert = true; });
+  expect(areaHost().hidden).toBe(false);
+  expect(within(areaHost()).getByRole('alert').textContent).toContain('검색 서버 오류');
+  await act(async () => { list.inert = false; sharedLock.inert = false; });
+  expect(areaHost().hidden).toBe(true);
+
+  // Reporting a fresh error while ReloadBoundary is already inert must keep AreaError suppressed on initial mount too.
+  await act(async () => { errors.success(errors.begin('/api/project-search?q=x')); });
+  expect(document.querySelector('[data-area-error]')).toBeNull();
+  await act(async () => { boundary.inert = true; });
+  act(() => errors.report(new ApiError('검색 서버 오류', 'server', errors.begin('/api/project-search?q=x')), 'board-search'));
+  expect(areaHost().hidden).toBe(true);
+});
+
 it('keeps newer write failures against late reads and suppresses old reports after recovery or navigation', () => {
   const errors = new ErrorStore();
   render(<AreaError errors={errors} />);
