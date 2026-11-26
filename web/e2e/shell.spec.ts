@@ -86,7 +86,11 @@ test('clipped Task title shows one tooltip on hover and keyboard focus, skips un
   await page.clock.runFor(400);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 
+  const taskRow = taskLink.locator('xpath=ancestor::tr[1]');
+  await taskRow.focus();
+  await expect(taskRow).toBeFocused();
   await taskLink.focus();
+  await expect(taskLink).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveCount(1);
   await expect(page.getByRole('tooltip')).toHaveText(fullTitle);
   await page.keyboard.press('Escape');
