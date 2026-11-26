@@ -603,3 +603,48 @@ it('keeps save failure and retry separate from unrelated operational errors', as
   expect(root().dataset.scheme).toBe('dark');
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].scheme).toBe('dark');
 });
+
+it('restores trigger focus on Escape after palette, Back, and source pick and tabs around trigger in non-modal palette', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-9', name: '포커스 테마', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456', '--p-link-text': '#000000' } };
+  mountTheme(<ThemeEditor current={initial} rules={rules} />, savedCustomStorage(initial));
+  const primary = screen.getByRole('button', { name: /^주 버튼$/ }) as HTMLButtonElement;
+  const parts = [...document.querySelectorAll<HTMLButtonElement>('.theme-sample-part')];
+  const primaryIndex = parts.indexOf(primary);
+  expect(primaryIndex).toBeGreaterThan(0);
+
+  await openPalette('주 버튼', '배경');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(primary));
+
+  const backPalette = await openPalette('주 버튼', '배경');
+  await user.click(within(backPalette).getByRole('button', { name: '뒤로' }));
+  await screen.findByRole('dialog', { name: '주 버튼' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(primary));
+
+  const link = screen.getByRole('button', { name: /^링크$/ });
+  const linkPalette = await openPalette('링크', '글자');
+  await user.click(within(linkPalette).getByRole('button', { name: '연결' }));
+  await pickSource('주 버튼', '배경');
+  await screen.findByRole('dialog', { name: '색 팔레트' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(link));
+
+  const tabOut = await openPalette('주 버튼', '배경');
+  await user.click(within(tabOut).getByRole('textbox', { name: '16진수' }));
+  await user.tab();
+  expect(document.activeElement).toBe(parts[primaryIndex + 1]);
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+
+  const sharedPalette = await openPalette('주 버튼', '배경');
+  await user.click(within(sharedPalette).getByRole('button', { name: '자동' }));
+  const sharedBtn = await within(sharedPalette).findByRole('button', { name: '공통 색 바꾸기' });
+  sharedBtn.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(within(sharedPalette).queryByRole('button', { name: '공통 색 바꾸기' })).toBeNull());
+  expect(sharedPalette.contains(document.activeElement)).toBe(true);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(primary));
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+});

@@ -165,6 +165,8 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
     if (value === null) draft.setError(t('색을 읽을 수 없습니다'));
     else draft.update(picking.target, value, true);
     const { part, role } = picking;
+    // Focus the target sample button before opening its palette so FocusScope anchors nodeToRestore there.
+    root.current?.querySelector<HTMLElement>(`[data-part="${part.id}"]`)?.focus({ preventScroll: true });
     setPicking(null); setSelection({ part, role });
   };
   useEffect(() => {
@@ -211,7 +213,7 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
           draft.update('--mix-' + key, value + '%', true);
         }} />;
     })}</div>
-    <h3>{t('샘플')}</h3>{picking && <p role="status">{picking.kind === 'import' ? t('가져올 부분을 누르세요 · Esc 취소') : t('연결할 부분을 누르세요 · Esc 취소')}</p>}
+    <div className="theme-sample-head"><h3>{t('샘플')}</h3>{picking && <p role="status">{picking.kind === 'import' ? t('가져올 부분을 누르세요 · Esc 취소') : t('연결할 부분을 누르세요 · Esc 취소')}</p>}</div>
     <ThemeSample parts={parts} selection={selection} setSelection={changeSelection} picking={picking} chooseSource={chooseSource}
       valueText={key => valueText(key, draft.edit, parts)} shouldClosePopover={shouldClosePopover}
       palette={(key, part, back) => <Palette key={key} token={key} part={part} edit={draft.edit} savedVars={draft.saved.edit.vars}

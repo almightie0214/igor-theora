@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button as AriaButton, Dialog, DialogTrigger } from 'react-aria-components';
+import { Button as AriaButton, DialogTrigger } from 'react-aria-components';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Icon } from '../../parts/controls';
@@ -52,24 +52,49 @@ function dialogLabel(part: Part, picking: Picking, selection: Selection) {
   if (picking) return picking.kind === 'import' ? t('가져올 색 · {0}', part.name) : t('연결할 색 · {0}', part.name);
   return selection?.part.id === part.id && selection.role ? t('색 팔레트') : part.name;
 }
-function NonModalDialog({ label, focusKey, children }: { label: string; focusKey: string; children: ReactNode }) {
+function NonModalDialog({ open, label, focusKey, children }: { open: boolean; label: string; focusKey: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = ref.current;
-    if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
-  }, [focusKey]);
+    if (open && node && !node.contains(document.activeElement)) node.focus({ preventScroll: true });
+  }, [open, focusKey]);
+  // Reclaim focus to the non-modal dialog if an internal view change unmounts the focused control.
+  useEffect(() => {
+    const node = ref.current;
+    if (!open || !node) return;
+    let within = node.contains(document.activeElement);
+    const onFocusIn = (event: FocusEvent) => { within = event.target instanceof Node && node.contains(event.target); };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node && node.contains(event.target))) within = false;
+    };
+    const observer = new MutationObserver(() => {
+      if (!within || !node.isConnected) return;
+      const active = document.activeElement;
+      if (!active || active === document.body) node.focus({ preventScroll: true });
+    });
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    observer.observe(node, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [open]);
   return <div ref={ref} role="dialog" aria-label={label} tabIndex={-1} className="surface-popover-dialog">{children}</div>;
 }
-function PartPopover({ picking, selection, label, shouldClosePopover, children }: {
-  picking: Picking; selection: Selection; label: string;
+function PartPopover({ open, picking, role, label, shouldClosePopover, children }: {
+  open: boolean; picking: Picking; role?: string; label: string;
   shouldClosePopover?: (element: Element) => boolean; children: ReactNode;
 }) {
-  const nonModal = Boolean(picking || selection?.role);
-  const focusKey = picking ? 'pick:' + picking.target : 'role:' + (selection?.role ?? '');
-  return <SurfacePopover key={nonModal ? 'non-modal' : 'modal'} className={'theme-roles' + (picking ? ' theme-source-menu' : '')}
-    isNonModal={nonModal} shouldCloseOnInteractOutside={picking ? undefined : shouldClosePopover}>
-    {nonModal ? <NonModalDialog label={label} focusKey={focusKey}>{children}</NonModalDialog>
-      : <Dialog aria-label={label} className="surface-popover-dialog">{children}</Dialog>}
+  const nonModal = Boolean(picking || role);
+  const focusKey = picking ? 'pick:' + picking.target : 'role:' + (role ?? '');
+  return <SurfacePopover className={'theme-roles' + (picking ? ' theme-source-menu' : '')}
+    isNonModal={nonModal} shouldSkipAnimation
+    aria-label={nonModal ? undefined : label} aria-labelledby={nonModal ? undefined : ''}
+    shouldCloseOnInteractOutside={picking ? undefined : shouldClosePopover}>
+    {nonModal ? <NonModalDialog open={open} label={label} focusKey={focusKey}>{children}</NonModalDialog>
+      : <div className="surface-popover-dialog">{children}</div>}
   </SurfacePopover>;
 }
 function PartControl({ part, selection, setSelection, picking, chooseSource, valueText, shouldClosePopover, palette }: {
@@ -80,23 +105,33 @@ function PartControl({ part, selection, setSelection, picking, chooseSource, val
 }) {
   // The open source menu belongs to one pick; a new or finished pick never reopens it.
   const [source, setSource] = useState<{ pick: Picking; id: string } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const roles = Object.entries(part.roles), keys = roles.map(([, key]) => key);
   const sourceOpen = !!picking && source?.pick === picking && source.id === part.id;
   const open = picking ? sourceOpen : selection?.part.id === part.id;
+  const activeRole = !picking && selection?.part.id === part.id ? selection.role : undefined;
   const allowed = picking?.kind !== 'link' || keys.every(key => key.startsWith('--p-'));
+  const focusTrigger = () => {
+    if (triggerRef.current && document.activeElement !== triggerRef.current) triggerRef.current.focus({ preventScroll: true });
+  };
   const change = (next: boolean) => {
-    if (!picking) { setSelection(next ? { part } : null); return; }
+    if (!picking) {
+      if (next) focusTrigger();
+      setSelection(next ? { part } : null);
+      return;
+    }
     if (!next) { setSource(null); return; }
     if (!allowed) return;
     if (keys.length === 1) { chooseSource(keys[0]); return; }
+    focusTrigger();
     setSource({ pick: picking, id: part.id });
   };
   const label = dialogLabel(part, picking, selection);
   return <DialogTrigger isOpen={open} onOpenChange={change}>
-    <AriaButton className="theme-sample-part" aria-label={part.name} data-part={part.id} isDisabled={!!picking && !allowed}>
+    <AriaButton ref={triggerRef} className="theme-sample-part" aria-label={part.name} data-part={part.id} isDisabled={!!picking && !allowed}>
       <SampleFace part={part} />
     </AriaButton>
-    <PartPopover picking={picking} selection={selection} label={label} shouldClosePopover={shouldClosePopover}>
+    <PartPopover open={open} picking={picking} role={activeRole} label={label} shouldClosePopover={shouldClosePopover}>
       <PartDialog part={part} picking={picking} selection={selection} setSelection={setSelection}
         chooseSource={key => { setSource(null); chooseSource(key); }} roles={{ valueText }} palette={palette} />
     </PartPopover>
