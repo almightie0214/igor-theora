@@ -282,7 +282,7 @@ export class SettingsController {
       this.accept(id, entry, result, body);
     } catch (error) {
       this.sending.delete(id);
-      if (entry.revision && (error as { status?: number }).status === 409) {
+      if ((entry.revision || 'before' in entry.payload) && (error as { status?: number }).status === 409) {
         await this.handleConflict(id, entry, sentForm, message(error));
         return;
       }
@@ -297,8 +297,9 @@ export class SettingsController {
   private async handleConflict(id: string, entry: SaveEntry, sentForm: FormDraft | undefined, error: string) {
     if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = error; }
     this.blockRevisionQueue(error);
-    if (this.saves.get(id) === entry && this.forms.get(id) === sentForm
-      && !['/settings/retro', '/judge/enabled'].includes(entry.path)) await this.reloadConflict(id);
+    if (this.saves.get(id) === entry && this.forms.get(id) === sentForm && entry.path !== '/settings/retro') {
+      await this.reloadConflict(id);
+    }
   }
   private accept(id: string, entry: SaveEntry, result: Record<string, unknown>, body: Record<string, unknown>) {
     this.writeSerial++;

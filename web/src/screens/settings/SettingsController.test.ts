@@ -344,7 +344,8 @@ it('preserves in-flight saving entries on cancelPending and treats non-revision 
   c.cancelPending('cache');
   expect(c.getSnapshot().saves.has('cache')).toBe(false);
 
-  // A 409 from a non-revision endpoint must surface as a normal error without reloadConflict.
+  // A 409 from a non-revision, non-CAS endpoint must surface as a normal error without reloadConflict,
+  // while a CAS (before) endpoint still triggers conflict recovery.
   f.state.heldPost = null;
   f.state.status = 409;
   const beforeReads = f.reads();
@@ -353,6 +354,11 @@ it('preserves in-flight saving entries on cancelPending and treats non-revision 
   expect(c.getSnapshot().saves.get('mcp-form')?.phase).toBe('error');
   expect(c.getSnapshot().conflict).toBe(0);
   expect(f.reads()).toBe(beforeReads);
+
+  c.schedule('role:reviewer', { path: '/settings/roles', payload: { role: 'reviewer', before: [], entries: [] } }, '', 0);
+  await c.flush();
+  expect(c.getSnapshot().conflict).toBe(1);
+  expect(f.reads()).toBe(beforeReads + 1);
 });
 
 it('tracks in-flight sending across overwritten invalid entries and excludes clean drafts from dirty()', async () => {
