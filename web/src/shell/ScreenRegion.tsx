@@ -60,6 +60,7 @@ function RetainedRegion({ children }: { children: ReactNode }) {
 function returnScope(route: Route, address: Address) {
   if (route.name === 'board' || route.name === 'graph') return JSON.stringify([address.project, address.boardView, address.search]);
   if (route.name === 'workspace') return JSON.stringify([address.project]);
+  if (route.name === 'done') return JSON.stringify([address.project, address.doneView, address.search, address.page]);
   if (route.name === 'decisions') return JSON.stringify([address.project, address.search, address.page]);
 }
 

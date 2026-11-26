@@ -1,22 +1,26 @@
-import { useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { Menu, MenuItem, MenuTrigger, Text } from 'react-aria-components';
 import type { ScreenProps } from '../../app/route';
-import { useNavigate } from '../../app/navigation';
-import { taskHref } from '../../app/address';
+import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
 import { useProjectSelectionRevision } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
 import { Button, Icon, IconButton, Segments, TimeTag } from '../../parts/controls';
 import { Callout, SurfacePopover } from '../../parts/surfaces';
 import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
-import { focusVisible } from '../../shell/ScreenRegion';
+import { PanelLayout } from '../../shell/PanelLayout';
+import { focusReady, focusVisible } from '../../shell/ScreenRegion';
 import { useMedia } from '../../shell/environment';
+import { detailTargetKey } from '../detail/detail-state';
 import { relative } from '../detail/labels';
+import { listReturnHref, resolveTaskRef, taskDetailHref } from '../detail/navigation';
+import { taskPanelDetail } from '../detail/RetainedTaskDetail';
 import { HistoryTable } from './HistoryTable';
 import { FinishedGoals } from './FinishedGoals';
 import { partialMessage, useHistoryClock, useHistoryPage } from './query';
-import { defaultOrder, nextOrder } from './types';
-import type { DonePage, Order } from './types';
+import { defaultOrder, groupKey, nextOrder, taskKey } from './types';
+import type { DonePage, Order, Task } from './types';
 import './history.css';
 
 function HistoryViewTools({ view, onChange }: { view: string; onChange: (view: string) => void }) {
@@ -62,13 +66,64 @@ function Feedback({ page, partial, now }: { page: ReturnType<typeof useHistoryPa
     {pending && <div role="status" aria-label={t('불러오는 중…')}>{data ? <Icon name="spinner" /> : t('불러오는 중…')}</div>}
   </>;
 }
+function findHistoryRow(root: HTMLElement | null, key: string) {
+  return [...root?.querySelectorAll<HTMLElement>('tr[data-task]') ?? []]
+    .find(row => row.dataset.task === key && focusReady(row)) ?? null;
+}
+function rememberHistoryOpener(root: HTMLElement | null, key: string) {
+  const row = findHistoryRow(root, key);
+  const active = document.activeElement;
+  if (row && !(active instanceof HTMLElement && row.contains(active) && focusReady(active))) row.focus({ preventScroll: true });
+}
+function useHistoryPanel(address: ScreenProps['address'], content: RefObject<HTMLElement | null>) {
+  const navigate = useNavigate(), currentProject = useContext(CurrentProjectContext);
+  const openTask = address.list === 'done' ? resolveTaskRef(address, currentProject) : null;
+  const openTaskKey = openTask ? taskKey({ project: openTask.project, goal: openTask.goal, id: openTask.task }) : '';
+  const lastTaskKey = useRef('');
+  useLayoutEffect(() => { if (openTaskKey) lastTaskKey.current = openTaskKey; }, [openTaskKey]);
+  const closeTask = useCallback(() => { navigate(listReturnHref(address)); }, [address, navigate]);
+  const open = useCallback((task: Task) => {
+    const key = taskKey(task);
+    if (openTaskKey === key) { closeTask(); return; }
+    lastTaskKey.current = key;
+    rememberHistoryOpener(content.current, key);
+    navigate(taskDetailHref({ project: task.project, goal: task.goal, id: task.id }, address));
+  }, [openTaskKey, closeTask, address, navigate, content]);
+  const taskReturnFocus = useCallback(
+    () => (lastTaskKey.current ? findHistoryRow(content.current, lastTaskKey.current) : null),
+    [content],
+  );
+  const detail = openTask ? taskPanelDetail(address, detailTargetKey(openTask), { onClose: closeTask }) : undefined;
+  return { openTask, openTaskKey, closeTask, open, taskReturnFocus, detail };
+}
+function useGoalExpansion(openTask: ReturnType<typeof resolveTaskRef>, openTaskKey: string, doneView: string, pathname: string) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [revealed, setRevealed] = useState('');
+  const revealKey = openTask && doneView === 'goals' ? `${openTaskKey}:${pathname}` : '';
+  if (revealKey !== revealed) {
+    setRevealed(revealKey);
+    if (openTask && doneView === 'goals') {
+      const key = groupKey({ project: openTask.project, goal: openTask.goal });
+      if (!expanded.has(key)) setExpanded(new Set([...expanded, key]));
+    }
+  }
+  const toggle = useCallback((key: string) => {
+    setExpanded(current => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }, []);
+  return { expanded, toggle };
+}
 export function HistoryScreen({ address }: ScreenProps) {
-  const navigate = useNavigate(), scope = useProjectSelectionRevision();
+  const navigate = useNavigate(), scope = useProjectSelectionRevision(), content = useRef<HTMLElement>(null);
   const [epoch, setEpoch] = useState(scope);
   const [order, setOrder] = useState<Order>();
   const [selected, setSelected] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   if (epoch !== scope) { setEpoch(scope); setOrder(undefined); setSelected(new Map()); }
+  const panel = useHistoryPanel(address, content);
+  const { expanded, toggle } = useGoalExpansion(panel.openTask, panel.openTaskKey, address.doneView, address.url.pathname);
   const page = useHistoryPage(address, order, selected);
   const { data } = page;
   const now = useHistoryClock(page.visible);
@@ -89,22 +144,25 @@ export function HistoryScreen({ address }: ScreenProps) {
     {partial || (filtered ? t('일치하는 Task가 없습니다.') : t('완료한 Task가 없습니다.'))}
     {filtered && <Button size="small" onPress={clear}>{t('필터 지우기')}</Button>}
   </div>;
-  return <main className="history-screen">
-    <h1 className="history-sr-only">{t('작업 이력')}</h1>
+  return <>
     <HistoryViewTools view={address.doneView}
       onChange={view => changeQuery(params => { params.set('view', view); params.delete('page'); })} />
-    <Feedback page={page} partial={partial} now={now} />
-    {data && <>
-      <HistoryTable data={data} grouped={data.view === 'goals'} sort={{ column: effective.sort, direction: effective.dir === 'asc' ? 'ascending' : 'descending' }}
-        onSort={field => { setOrder(current => nextOrder(current, field)); resetPage(); }}
-        selected={selected} onFilter={values => { setSelected(values); resetPage(); }} expanded={expanded}
-        onToggle={key => setExpanded(current => {
-          const next = new Set(current);
-          if (next.has(key)) next.delete(key); else next.add(key);
-          return next;
-        })} onOpen={task => navigate(taskHref(`${task.goal}/${task.id}`, task.project, 'done', address.query))} now={now} empty={empty} />
-      <Pager data={data} onPage={page => changeQuery(params => params.set('page', String(page)))} />
-    </>}
-    <FinishedGoals address={address} projects={data?.projects ?? []} now={now} />
-  </main>;
+    <PanelLayout detail={panel.detail} onClose={panel.closeTask} memoryKey="done"
+      listScope={`${address.project}:${address.doneView}:${address.search}:${address.page}`}
+      detailReturnFocus={panel.openTask ? panel.taskReturnFocus : undefined}>
+      <main className="history-screen" ref={content}>
+        <h1 className="history-sr-only">{t('작업 이력')}</h1>
+        <Feedback page={page} partial={partial} now={now} />
+        {data && <>
+          <HistoryTable data={data} grouped={data.view === 'goals'} sort={{ column: effective.sort, direction: effective.dir === 'asc' ? 'ascending' : 'descending' }}
+            onSort={field => { setOrder(current => nextOrder(current, field)); resetPage(); }}
+            selected={selected} onFilter={values => { setSelected(values); resetPage(); }} expanded={expanded}
+            selectedTask={panel.openTaskKey}
+            onToggle={toggle} onOpen={panel.open} now={now} empty={empty} />
+          <Pager data={data} onPage={page => changeQuery(params => params.set('page', String(page)))} />
+        </>}
+        <FinishedGoals address={address} projects={data?.projects ?? []} now={now} />
+      </main>
+    </PanelLayout>
+  </>;
 }

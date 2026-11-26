@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { Component, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { ReloadActivity } from '../header/ReloadBoundary';
 import { Button, IconButton } from '../parts/controls';
@@ -7,6 +7,55 @@ import { usePanelFocus } from './panel-focus';
 import { LayoutFocus } from './LayoutFocus';
 import { panelRange, usePanelSizing, usePanelWidth } from './panel-sizing';
 import './panels.css';
+
+type ScrollPosition = { node: HTMLElement; top: number; left: number };
+
+function captureListScrolls(root: HTMLElement | null): ScrollPosition[] {
+  if (!root || !root.checkVisibility({ visibilityProperty: true })) return [];
+  return [root, ...root.querySelectorAll<HTMLElement>('*')]
+    .filter(node => node.checkVisibility({ visibilityProperty: true }) && (node.scrollTop !== 0 || node.scrollLeft !== 0))
+    .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
+}
+
+function restoreListScrolls(positions: readonly ScrollPosition[]) {
+  for (const { node, top, left } of positions) {
+    if (!node.isConnected || !node.checkVisibility({ visibilityProperty: true })) continue;
+    node.scrollTop = top;
+    node.scrollLeft = left;
+  }
+}
+
+type OverlayScrollProps = {
+  listRef: RefObject<HTMLDivElement | null>;
+  overlay: boolean;
+  scope?: string;
+  children: ReactNode;
+};
+
+/** Capture list scroll offsets right before an overlay covers the list and
+ * restore them once the overlay lifts, without measuring CSS-hidden nodes. */
+class PanelOverlayScroll extends Component<OverlayScrollProps, Record<string, never>, boolean | null> {
+  private positions: ScrollPosition[] = [];
+
+  getSnapshotBeforeUpdate(prev: OverlayScrollProps): boolean | null {
+    if (prev.scope !== this.props.scope) this.positions = [];
+    if (!prev.overlay && this.props.overlay) {
+      this.positions = captureListScrolls(this.props.listRef.current);
+    }
+    return prev.overlay !== this.props.overlay ? prev.overlay : null;
+  }
+
+  componentDidUpdate(_prev: OverlayScrollProps, _state: Record<string, never>, prevOverlay: boolean | null) {
+    if (prevOverlay && !this.props.overlay) {
+      restoreListScrolls(this.positions);
+      this.positions = [];
+    }
+  }
+
+  render() {
+    return this.props.children;
+  }
+}
 
 export type PanelControls = {
   readonly overlay: boolean;
@@ -80,8 +129,8 @@ function PanelDetailSurface({ detail, detailRef, controls, share, width, handle,
     role={customHead ? undefined : 'region'} aria-labelledby={customHead ? undefined : titleId}>{body}</div>;
 }
 
-export function PanelLayout({ children, detail, onClose, memoryKey, returnFocus, detailReturnFocus }: {
-  children: ReactNode; detail?: PanelDetail; onClose: () => void; memoryKey: string;
+export function PanelLayout({ children, detail, onClose, memoryKey, listScope, returnFocus, detailReturnFocus }: {
+  children: ReactNode; detail?: PanelDetail; onClose: () => void; memoryKey: string; listScope?: string;
   returnFocus?: () => HTMLElement | null; detailReturnFocus?: () => HTMLElement | null;
 }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -99,13 +148,15 @@ export function PanelLayout({ children, detail, onClose, memoryKey, returnFocus,
   const controls: Omit<PanelControls, 'active'> = { overlay, canExpand, expanded, onExpand: toggleExpand, onClose: close };
   const openOverlay = Boolean(detail) && overlay;
   return <LayoutFocus mode={`${detail?.id ?? ''}:${overlay}:${canExpand}`} resolve={resolveLayout}>
-    <div className="shell-panels" ref={stage} data-overlay={openOverlay}
-      style={{ '--panel-share': `${share}%` } as CSSProperties}>
-      <div className="shell-panel-list" ref={list} tabIndex={-1} inert={openOverlay}
-        aria-hidden={openOverlay || undefined} onFocusCapture={onFocusCapture}>{children}</div>
-      <PanelDetailSurface detail={detail} detailRef={detailRef} controls={controls}
-        share={share} width={width} handle={handle} titleId={titleId} heading={heading} memoryKey={memoryKey} />
-    </div>
+    <PanelOverlayScroll listRef={list} overlay={openOverlay} scope={listScope}>
+      <div className="shell-panels" ref={stage} data-overlay={openOverlay}
+        style={{ '--panel-share': `${share}%` } as CSSProperties}>
+        <div className="shell-panel-list" ref={list} tabIndex={-1} inert={openOverlay}
+          aria-hidden={openOverlay || undefined} onFocusCapture={onFocusCapture}>{children}</div>
+        <PanelDetailSurface detail={detail} detailRef={detailRef} controls={controls}
+          share={share} width={width} handle={handle} titleId={titleId} heading={heading} memoryKey={memoryKey} />
+      </div>
+    </PanelOverlayScroll>
   </LayoutFocus>;
 }
 function PanelHead({ detail, overlay, canExpand, expanded, onExpand, onClose, titleId, heading }: {

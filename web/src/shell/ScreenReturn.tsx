@@ -48,7 +48,9 @@ export class ScreenReturn {
     this.cancel();
     this.reconnecting = true;
     this.positions = [root, ...root.querySelectorAll<HTMLElement>('*')]
-      .filter(node => node.scrollTop !== 0 || node.scrollLeft !== 0)
+      .filter(node => !node.closest('.shell-panel-list[inert]')
+        && node.checkVisibility({ visibilityProperty: true })
+        && (node.scrollTop !== 0 || node.scrollLeft !== 0))
       .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
   }
   start(root: HTMLElement, scope: string) {

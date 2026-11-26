@@ -6,6 +6,8 @@ import { readAddress } from '../../app/address';
 import { Requests, deferred } from '../../data/test-helpers';
 import { language } from '../board/test-helpers';
 import boardRoute from '../board/route';
+import decisionsRoute from '../decisions/route';
+import historyRoute from '../history/route';
 import workspaceRoute from '../workspace/route';
 import { readFixture } from '../workspace/test-harness';
 import workspaceLayoutStyles from '../workspace/layout.css?raw';
@@ -26,6 +28,17 @@ function fixture(path = '/?project=A', width = 1440, options: { registry?: () =>
     title: `${project} Goal`, tasks: Object.values(tasks).filter(task => task.project === project),
   })]));
   const chats = ['A', 'B'].map(project => ({ id: 8, project, title: `${project} conversation`, goal: 'g' }));
+  const listReply = (url: URL, project: string): Response | null => {
+    if (url.pathname === '/api/project-done') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }], view: url.searchParams.get('view') === 'tasks' ? 'tasks' : 'goals', rows: [], groups: [], total: 0, page: 1, goal_options: [] });
+    if (url.pathname === '/api/decisions') return Response.json({ project, rows: [], total: 0, page: 1, goal_options: [] });
+    if (url.pathname.startsWith('/api/decision/')) return Response.json({ error: 'not found' }, { status: 404 });
+    if (url.pathname.startsWith('/api/goal/')) return Response.json(goals[`${project}/${url.pathname.slice('/api/goal/'.length)}`]);
+    if (url.pathname.startsWith('/api/task/')) {
+      const task = tasks[`${project}/${url.pathname.slice('/api/task/'.length)}`];
+      return task ? Response.json(task) : Response.json({ error: 'not found' }, { status: 404 });
+    }
+    return null;
+  };
   const f = readFixture(async (path, init) => {
     calls.push({ path, init });
     if (init.method === 'POST') return writes.fetch(path, init);
@@ -37,11 +50,8 @@ function fixture(path = '/?project=A', width = 1440, options: { registry?: () =>
     if (url.pathname === '/api/design') return Response.json({ chats, projects: [{ id: 'A' }, { id: 'B' }] });
     if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: chats.find(chat => chat.project === project), turns: [], drafts: [] });
     if (url.pathname.startsWith('/api/log/')) return logs.fetch(path, init);
-    if (url.pathname.startsWith('/api/goal/')) return Response.json(goals[`${project}/${url.pathname.slice('/api/goal/'.length)}`]);
-    if (url.pathname.startsWith('/api/task/')) {
-      const task = tasks[`${project}/${url.pathname.slice('/api/task/'.length)}`];
-      return task ? Response.json(task) : Response.json({ error: 'not found' }, { status: 404 });
-    }
+    const reply = listReply(url, project);
+    if (reply) return reply;
     throw new Error(`unexpected read: ${init.method} ${path}`);
   });
   for (const project of ['A', 'B']) f.seed(project, {
@@ -49,7 +59,7 @@ function fixture(path = '/?project=A', width = 1440, options: { registry?: () =>
     goals: [goals[`${project}/g`]], tasks: Object.values(tasks).filter(task => task.project === project && task.status !== 'done'),
     execution: { available: true, generation: 1 },
   });
-  render(<f.Wrapper><style>{styles}</style><RoutedApp routes={[workspaceRoute, boardRoute]} /></f.Wrapper>);
+  render(<f.Wrapper><style>{styles}</style><RoutedApp routes={[workspaceRoute, boardRoute, historyRoute, decisionsRoute]} /></f.Wrapper>);
   act(() => window.dispatchEvent(new Event('resize')));
   return { ...f, tasks, goals, calls, logs, writes, user: userEvent.setup() };
 }

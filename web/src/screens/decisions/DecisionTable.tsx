@@ -25,6 +25,7 @@ type Props = {
   rows: readonly DecisionRow[];
   settled?: boolean;
   order?: DecisionSortOrder;
+  selectedSeq?: string;
   onSort: (field: DecisionSortField) => void;
   onOpen: (row: DecisionRow) => void;
   now: number;
@@ -68,8 +69,10 @@ function renderDecisionRow(
   columns: readonly DecisionColumn[],
   now: number,
   onOpen: (row: DecisionRow) => void,
+  selectedSeq: string,
 ) {
   const cells = rowCells(item.value, now);
+  const selected = Boolean(selectedSeq) && item.id === selectedSeq;
   return <Row
     id={item.id}
     textValue={item.textValue}
@@ -78,6 +81,9 @@ function renderDecisionRow(
       const trProps = dom as ComponentPropsWithRef<'tr'>;
       return <tr
         {...trProps}
+        data-decision-row={item.id}
+        data-selected={selected || undefined}
+        aria-selected={selected ? 'true' : 'false'}
         aria-labelledby={undefined}
         aria-label={item.textValue}
         onKeyDown={event => {
@@ -108,7 +114,7 @@ export function DecisionTable(props: Props) {
   return <SizedDecisionTable key={configurationKey(config)} config={config} columns={columns} {...props} />;
 }
 
-function SizedDecisionTable({ config, columns, rows, settled = true, order, onSort, onOpen, now, empty }: Props & {
+function SizedDecisionTable({ config, columns, rows, settled = true, order, selectedSeq = '', onSort, onOpen, now, empty }: Props & {
   config: WidthConfig;
   columns: readonly DecisionColumn[];
 }) {
@@ -182,8 +188,8 @@ function SizedDecisionTable({ config, columns, rows, settled = true, order, onSo
             )}
           </Column>}
         </TableHeader>
-        <TableBody items={items} dependencies={[columns, sorted, now]} renderEmptyState={() => empty}>
-          {item => renderDecisionRow(item, columns, now, onOpen)}
+        <TableBody items={items} dependencies={[columns, sorted, now, selectedSeq]} renderEmptyState={() => empty}>
+          {item => renderDecisionRow(item, columns, now, onOpen, selectedSeq)}
         </TableBody>
       </Table>
     </ResizableTableContainer>

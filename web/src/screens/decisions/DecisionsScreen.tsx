@@ -1,11 +1,17 @@
-import { useContext, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { t } from '../../app/language';
 import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import type { ScreenProps } from '../../app/route';
 import { useProjectSelectionRevision } from '../../header/HeaderServices';
 import { Icon, SmallLabelButton } from '../../parts/controls';
 import { Callout, SelectionList, SourceBox } from '../../parts/surfaces';
+import { PanelLayout } from '../../shell/PanelLayout';
+import { focusReady } from '../../shell/ScreenRegion';
+import { detailTargetKey } from '../detail/detail-state';
 import { stamp } from '../detail/labels';
+import { listReturnHref, readDecisionQuery, resolveTaskRef } from '../detail/navigation';
+import { taskPanelDetail } from '../detail/RetainedTaskDetail';
 import { useMinuteClock } from './clock';
 import { DecisionTable } from './DecisionTable';
 import {
@@ -13,7 +19,7 @@ import {
   goalFilterOptions, nextDecisionSort,
 } from './model';
 import { VERDICT_FILTER_OPTIONS } from './types';
-import type { DecisionSortOrder } from './types';
+import type { DecisionRow, DecisionSortOrder } from './types';
 import { useDecisionList } from './useDecisionList';
 import './decisions.css';
 
@@ -84,8 +90,75 @@ function DecisionPager({ page, total, onPage }: {
   </div>;
 }
 
+function findDecisionRow(root: HTMLElement | null, seq: string) {
+  return [...root?.querySelectorAll<HTMLElement>('tr[data-decision-row]') ?? []]
+    .find(row => row.dataset.decisionRow === seq && focusReady(row)) ?? null;
+}
+
+function rememberDecisionOpener(root: HTMLElement | null, seq: string) {
+  const row = findDecisionRow(root, seq);
+  const active = document.activeElement;
+  if (row && !(active instanceof HTMLElement && row.contains(active) && focusReady(active))) row.focus({ preventScroll: true });
+}
+
+function matchesOpenDecision(
+  row: Pick<DecisionRow, 'seq' | 'goal' | 'task'>,
+  project: string,
+  openTask: ReturnType<typeof resolveTaskRef>,
+  openDecision: string,
+) {
+  return Boolean(
+    openTask && openDecision
+    && openTask.project === project
+    && row.goal === openTask.goal
+    && row.task === openTask.task
+    && row.seq === openDecision,
+  );
+}
+
+function useDecisionPanel(
+  address: ScreenProps['address'],
+  project: string,
+  content: RefObject<HTMLElement | null>,
+) {
+  const navigate = useNavigate();
+  const currentProject = useContext(CurrentProjectContext);
+  const openTask = address.list === 'decisions' ? resolveTaskRef(address, currentProject) : null;
+  const openDecision = openTask ? readDecisionQuery(address.query) : '';
+  const lastSeq = useRef('');
+  useLayoutEffect(() => {
+    if (openTask && openTask.project === project && openDecision) lastSeq.current = openDecision;
+  }, [openTask, project, openDecision]);
+  const closeTask = useCallback(() => { navigate(listReturnHref(address)); }, [address, navigate]);
+  const open = useCallback((row: DecisionRow) => {
+    if (matchesOpenDecision(row, project, openTask, openDecision)) { closeTask(); return; }
+    lastSeq.current = row.seq;
+    rememberDecisionOpener(content.current, row.seq);
+    navigate(decisionRowHref(row, project, { search: address.search, page: address.page }));
+  }, [project, openTask, openDecision, closeTask, content, navigate, address.search, address.page]);
+  const taskReturnFocus = useCallback(
+    () => (lastSeq.current ? findDecisionRow(content.current, lastSeq.current) : null),
+    [content],
+  );
+  const detail = openTask ? taskPanelDetail(address, detailTargetKey(openTask), { onClose: closeTask }) : undefined;
+  return { openTask, openDecision, closeTask, open, taskReturnFocus, detail };
+}
+
+function DecisionEmpty({ rows, error, filtered, onClear }: {
+  rows: readonly DecisionRow[] | null; error: string; filtered: boolean; onClear: () => void;
+}) {
+  if (rows !== null) {
+    return <div className="decision-table-empty">
+      <span>{filtered ? t('일치하는 결정이 없습니다.') : t('결정 기록이 없습니다.')}</span>
+      {filtered && rows.length === 0 && <SmallLabelButton onPress={onClear}>{t('필터 지우기')}</SmallLabelButton>}
+    </div>;
+  }
+  return error ? null : <div className="decision-table-empty">{t('결정 불러오는 중…')}</div>;
+}
+
 function DecisionsContent({ address, project }: ScreenProps & { project: string }) {
   const navigate = useNavigate();
+  const content = useRef<HTMLElement>(null);
   const revision = useProjectSelectionRevision();
   const [consumed, setConsumed] = useState(revision);
   const [goal, setGoal] = useState('');
@@ -99,6 +172,7 @@ function DecisionsContent({ address, project }: ScreenProps & { project: string 
     setOrder(undefined);
   }
 
+  const panel = useDecisionPanel(address, project, content);
   const { state, visible, settled, refresh } = useDecisionList({
     project, search: address.search, page: address.page, goal, verdict,
   });
@@ -129,37 +203,36 @@ function DecisionsContent({ address, project }: ScreenProps & { project: string 
 
   const filtered = Boolean(address.search || goal || verdict);
   const filteredEmpty = filtered && state.rows !== null && state.rows.length === 0;
-  const empty = state.rows !== null ? (
-    <div className="decision-table-empty">
-      <span>{filtered ? t('일치하는 결정이 없습니다.') : t('결정 기록이 없습니다.')}</span>
-      {filteredEmpty && <SmallLabelButton onPress={clearFilters}>{t('필터 지우기')}</SmallLabelButton>}
-    </div>
-  ) : state.error ? null : (
-    <div className="decision-table-empty">{t('결정 불러오는 중…')}</div>
-  );
+  const selectedSeq = state.rows?.find(row => matchesOpenDecision(row, project, panel.openTask, panel.openDecision))?.seq ?? '';
+  const empty = <DecisionEmpty rows={state.rows} error={state.error} filtered={filtered} onClear={clearFilters} />;
 
-  return <main className="decisions-screen">
-    <h1 className="decisions-sr-only">{t('결정')}</h1>
-    <DecisionFilters
-      goals={state.goals} goal={goal} verdict={verdict} filtered={filtered && !filteredEmpty}
-      busy={state.busy} at={state.at}
-      onGoalChange={value => { setGoal(value); resetPage(); }}
-      onVerdictChange={value => { setVerdict(value); resetPage(); }}
-      onClear={clearFilters} onRefresh={refresh}
-    />
-    <DecisionListError error={state.error} />
-    <p className="decision-list-note">{t('정렬은 현재 페이지 안에만 적용됩니다.')}</p>
-    <DecisionTable
-      rows={state.rows ?? []}
-      settled={settled}
-      order={order}
-      onSort={field => setOrder(current => nextDecisionSort(current, field))}
-      onOpen={row => navigate(decisionRowHref(row, project, { search: address.search, page: address.page }))}
-      now={now}
-      empty={empty}
-    />
-    <DecisionPager page={address.page} total={state.total} onPage={goToPage} />
-  </main>;
+  return <PanelLayout detail={panel.detail} onClose={panel.closeTask} memoryKey="decisions"
+    listScope={`${project}:${address.search}:${address.page}`}
+    detailReturnFocus={panel.openTask ? panel.taskReturnFocus : undefined}>
+    <main className="decisions-screen" ref={content}>
+      <h1 className="decisions-sr-only">{t('결정')}</h1>
+      <DecisionFilters
+        goals={state.goals} goal={goal} verdict={verdict} filtered={filtered && !filteredEmpty}
+        busy={state.busy} at={state.at}
+        onGoalChange={value => { setGoal(value); resetPage(); }}
+        onVerdictChange={value => { setVerdict(value); resetPage(); }}
+        onClear={clearFilters} onRefresh={refresh}
+      />
+      <DecisionListError error={state.error} />
+      <p className="decision-list-note">{t('정렬은 현재 페이지 안에만 적용됩니다.')}</p>
+      <DecisionTable
+        rows={state.rows ?? []}
+        settled={settled}
+        order={order}
+        selectedSeq={selectedSeq}
+        onSort={field => setOrder(current => nextDecisionSort(current, field))}
+        onOpen={panel.open}
+        now={now}
+        empty={empty}
+      />
+      <DecisionPager page={address.page} total={state.total} onPage={goToPage} />
+    </main>
+  </PanelLayout>;
 }
 
 export function DecisionsScreen({ address }: ScreenProps) {

@@ -53,3 +53,44 @@ test('opens completed history, expands a Goal and reads completion and merge met
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Goal 필터 · 1개 선택', exact: true })).toBeFocused();
 });
+
+test('opens Task detail beside the history list, toggles close on re-click, and preserves list across reload and history navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/done?view=tasks');
+  const grid = page.getByRole('grid', { name: '작업 이력', exact: true });
+  const taskRow = grid.getByRole('row', { name: /병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목/ });
+  await expect(taskRow).toBeVisible();
+
+  await taskRow.click();
+  const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
+  await expect(detail).toBeVisible();
+  await expect(grid).toBeVisible();
+  await expect(taskRow).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => new URL(page.url()).searchParams.get('from')).toBe('done');
+
+  // Reloading direct from=done detail keeps both the history list and Task detail.
+  await page.reload();
+  await expect(page.getByRole('grid', { name: '작업 이력', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
+
+  // Re-clicking the selected row closes detail and keeps focus on the row.
+  const reloadedRow = page.getByRole('grid', { name: '작업 이력', exact: true })
+    .getByRole('row', { name: /병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목/ });
+  await reloadedRow.click();
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeHidden();
+  await expect(page).toHaveURL(/\/done\?.*view=tasks/);
+  await expect.poll(() => reloadedRow.evaluate(node => node.contains(document.activeElement))).toBe(true);
+
+  // Browser Back reopens detail beside the list; closing from detail returns focus to the row.
+  await page.goBack();
+  const reopened = page.getByRole('region', { name: 'Task 상세', exact: true });
+  await expect(reopened).toBeVisible();
+  await expect(page.getByRole('grid', { name: '작업 이력', exact: true })).toBeVisible();
+  await reopened.getByRole('button', { name: '닫기', exact: true }).click();
+  await expect(reopened).toBeHidden();
+  await expect(reloadedRow).toBeFocused();
+  await page.goBack();
+  await expect(reopened).toBeVisible();
+  await page.goForward();
+  await expect(reopened).toBeHidden();
+});
