@@ -99,3 +99,60 @@ it('keeps the draft register button disabled until a follow-up detail read finis
   await act(async () => second.resolve(Response.json(f.details.B)));
   await waitFor(() => expect(screen.getByRole('button', { name: '등록' }).hasAttribute('disabled')).toBe(false));
 });
+
+it('registers a ready revised draft from a Goal room reader using the same fresh gate and request as DraftPane', async () => {
+  history.replaceState({}, '', '/goal/g?source=B&project=A');
+  const f = screenFixture();
+  f.details.B.drafts = [{
+    id: 'g', title: 'Revised Goal B', revision: 4, goal_id: 'g', ready: true,
+    body: { summary: 'Revised summary', design: 'Revised design B', tasks: [] },
+  }];
+  const first = f.holdDetail(), second = f.holdDetail();
+  f.mount();
+  const user = userEvent.setup();
+
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/design/8?project=B')).toHaveLength(1));
+  act(() => f.store.tables({ project: 'B', tables: ['design_drafts'] }));
+  await act(async () => first.resolve(Response.json(f.details.B)));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/design/8?project=B')).toHaveLength(2));
+
+  // Open draft reader while follow-up detail read is still in flight: register is visible but disabled.
+  await user.click(await screen.findByRole('button', { name: '초안 전체 보기' }));
+  const dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  const staleRegister = within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement;
+  expect(staleRegister.disabled).toBe(true);
+  await user.click(staleRegister);
+  expect(f.writes.calls).toHaveLength(0);
+
+  // Once the latest detail read finishes, register becomes enabled and posts the same payload as DraftPane.
+  await act(async () => second.resolve(Response.json(f.details.B)));
+  await waitFor(() => expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(false));
+
+  await user.click(within(dialog).getByRole('button', { name: '등록' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(within(dialog).getByRole('button', { name: '등록' }));
+  expect(f.writes.calls).toHaveLength(1);
+  expect(f.writes.calls[0].path).toBe('/design/register?project=B');
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toEqual({ chat: 8, goal: 'g', revision: 4 });
+
+  // Rejection shows inline alert and allows retry; success shows DraftPane's exact status + toast and stays disabled across reopen.
+  await act(async () => f.writes.calls[0].reply({ error: '등록 준비가 된 판본이 아닙니다.' }, 409));
+  expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', '등록 준비가 된 판본이 아닙니다.');
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(false);
+
+  await user.click(within(dialog).getByRole('button', { name: '등록' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  await act(async () => f.writes.calls[1].reply({ goal: 'g' }));
+  const readerBody = (node: HTMLElement) => node.querySelector('.surface-dialog-body') as HTMLElement;
+  expect(within(readerBody(dialog)).getByRole('status').textContent).toBe('Goal g를 등록했습니다.');
+  expect(within(dialog).getByRole('region', { name: '알림' }).textContent).toContain('Goal g를 등록했습니다.');
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  const reopened = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(readerBody(reopened)).getByRole('status').textContent).toBe('Goal g를 등록했습니다.');
+  expect((within(reopened).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
+});

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
+import { deferred } from '../../chat-files/test-helpers';
 import { DraftPane } from '../../workspace/DraftPane';
 import type { DesignDetail } from '../../workspace/details';
 import { readFixture, ready } from '../../workspace/test-harness';
@@ -314,4 +315,88 @@ it('preserves draft selection, tab, task spec disclosure, and scroll across moda
   expect(within(dialog).getByRole('tab', { name: 'Task' }).getAttribute('aria-selected')).toBe('true');
   expect((within(dialog).getByText('t2 · 작업 2').closest('details') as HTMLDetailsElement).open).toBe(true);
   expect((dialog.querySelector('.surface-dialog-body') as HTMLElement).scrollTop).toBe(112);
+});
+
+it('shows register only for ready drafts in a Goal room reader, gates on fresh, and preserves in-flight/isolated state across close and draft switches', async () => {
+  const user = userEvent.setup();
+  const calls: { path: string; body: unknown }[] = [];
+  const pending = deferred<Response>();
+  const f = readFixture(async (path, init) => {
+    if (init.method !== 'POST') return Response.json({});
+    const body = init.body ? JSON.parse(String(init.body)) : null;
+    calls.push({ path: String(path), body });
+    if (body?.goal === 'g-1') return pending.promise;
+    return Response.json({ goal: body?.goal ?? 'other' });
+  });
+
+  const chat: ContentsChat = { id: 7, project: 'B', title: 'Goal 대화', goal: 'g-1' };
+  const notReadyDraft: ContentsDraft = {
+    id: 'wip', title: '미검토 초안', revision: 1, ready: false,
+    body: { design: '아직 검토 전' },
+  };
+  const revisedGoalDraft: ContentsDraft = {
+    id: 'g-1', title: '고친 Goal 초안', revision: 2, goal_id: 'g-1', ready: true,
+    body: { design: '고친 설계' },
+  };
+  const secondReadyDraft: ContentsDraft = {
+    id: 'g-next', title: '후속 ready 초안', revision: 1, ready: true,
+    body: { design: '후속 설계' },
+  };
+  const renderRoom = (fresh: boolean, drafts: readonly ContentsDraft[]) => (
+    <ChatPane target={{ kind: 'goal', goal: 'g-1', project: 'B' }} chat={chat}
+      detail={{ ...ready({ chat, drafts, turns: [] }), phase: fresh ? 'ready' : 'refreshing', fresh } as unknown as ChatRead}
+      active attention={false} />
+  );
+
+  // Registered draft that is not ready is filtered out, leaving no draft reader trigger.
+  const view = render(renderRoom(true, [{ ...revisedGoalDraft, ready: false }]), { wrapper: f.Wrapper });
+  expect(screen.queryByRole('button', { name: '초안 전체 보기' })).toBeNull();
+
+  // Unreviewed draft shows reader with no register button; switching to ready revised draft shows register button.
+  view.rerender(renderRoom(false, [notReadyDraft, revisedGoalDraft, secondReadyDraft]));
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  let dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).queryByRole('button', { name: '등록' })).toBeNull();
+
+  await user.click(within(dialog).getByRole('button', { name: 'g-1 · 고친 Goal 초안' }));
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
+
+  // Fresh detail enables register; closing and reopening while in flight keeps it busy and blocks duplicate POSTs.
+  view.rerender(renderRoom(true, [notReadyDraft, revisedGoalDraft, secondReadyDraft]));
+  const registerButton = within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement;
+  expect(registerButton.disabled).toBe(false);
+  await user.click(registerButton);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toEqual({ path: '/design/register?project=B', body: { chat: 7, goal: 'g-1', revision: 2 } });
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
+  await user.click(within(dialog).getByRole('button', { name: '등록' }));
+  expect(calls).toHaveLength(1);
+
+  // Switching to another ready draft while g-1 is in flight remains enabled and isolated.
+  const readerBody = (node: HTMLElement) => node.querySelector('.surface-dialog-body') as HTMLElement;
+  await user.click(within(dialog).getByRole('button', { name: 'g-next · 후속 ready 초안' }));
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(false);
+  await user.click(within(dialog).getByRole('button', { name: '등록' }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]).toEqual({ path: '/design/register?project=B', body: { chat: 7, goal: 'g-next', revision: 1 } });
+  expect(within(readerBody(dialog)).getByRole('status').textContent).toBe('Goal g-next를 등록했습니다.');
+
+  // Resolving g-1 while viewing g-next updates g-1's own status without overwriting g-next.
+  await act(async () => { pending.resolve(Response.json({ goal: 'g-1' })); });
+  await waitFor(() => expect(within(dialog).getByRole('region', { name: '알림' }).textContent).toContain('Goal g-1를 등록했습니다.'));
+  expect(within(readerBody(dialog)).getByRole('status').textContent).toBe('Goal g-next를 등록했습니다.');
+
+  await user.click(within(dialog).getByRole('button', { name: 'g-1 · 고친 Goal 초안' }));
+  expect(within(readerBody(dialog)).getByRole('status').textContent).toBe('Goal g-1를 등록했습니다.');
+  expect((within(dialog).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
+
+  // Switching back to the not-ready draft hides the register button and status.
+  await user.click(within(dialog).getByRole('button', { name: 'wip · 미검토 초안' }));
+  expect(within(dialog).queryByRole('button', { name: '등록' })).toBeNull();
+  expect(within(readerBody(dialog)).queryByRole('status')).toBeNull();
 });

@@ -1,15 +1,50 @@
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Menu, MenuItem, MenuSection, MenuTrigger, Text } from 'react-aria-components';
 import { t } from '../../app/language';
 import type { Address, BoardView } from '../../app/address';
 import { useNavigate } from '../../app/navigation';
+import type { ConsoleState, SourceSnapshot } from '../../data';
+import { useHeaderProjects } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
 import { Icon, IconButton, IconToggle, Segments, SmallLabelButton } from '../../parts/controls';
 import { SurfacePopover } from '../../parts/surfaces';
 import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
 import { focusVisible } from '../../shell/ScreenRegion';
 import { useMedia, writePreference } from '../../shell/environment';
+import { BulkExecutionControls, useActiveSelector, useExecution } from '../detail/ExecutionControls';
+import { bulkExecutionNext } from '../detail/labels';
+import type { ExecutionControl, Task } from '../detail/types';
 import { boardHref } from './addresses';
+
+type ProjectExecutionState = { tasks: readonly Task[]; execution?: ExecutionControl; name: string };
+
+function createProjectExecutionReader() {
+  let prevProject = '';
+  let prevTasks: SourceSnapshot['tasks'];
+  let prevExecution: SourceSnapshot['execution'];
+  let prevName: unknown;
+  let prevValue: ProjectExecutionState | undefined;
+  return (state: ConsoleState, project: string): ProjectExecutionState => {
+    const source = state.sources[project];
+    const tasks = source?.tasks, execution = source?.execution, name = source?.project?.name;
+    if (prevValue && prevProject === project && prevTasks === tasks && prevExecution === execution && prevName === name) {
+      return prevValue;
+    }
+    prevProject = project; prevTasks = tasks; prevExecution = execution; prevName = name;
+    prevValue = { tasks: (tasks ?? []) as readonly Task[], execution: execution as ExecutionControl | undefined, name: String(name ?? project) };
+    return prevValue;
+  };
+}
+
+const ProjectOperations = memo(function ProjectOperations({ project }: { project: string }) {
+  const owner = useExecution(), registry = useHeaderProjects();
+  const [read] = useState(createProjectExecutionReader);
+  const data = useActiveSelector(useCallback(state => read(state, project), [read, project]));
+  const name = registry.projects.find(item => item.id === project)?.name || data.name || project;
+  const next = bulkExecutionNext(data.tasks.map(task => owner.decorate({ ...task, project, execution_control: data.execution })));
+  return <BulkExecutionControls compact auto name={name} next={next}
+    target={{ project, execution_scope: 'project', execution_control: data.execution }} />;
+});
 
 /** Board-family view tools. The status, Goal and graph views of /tasks share one owner
  * so an open phone menu, the priority toggle and its panel follow the same rules. */
@@ -64,5 +99,5 @@ export function BoardTools({ address, grouped = false, setGrouped, priorityShown
         </MenuSection>
       </Menu></SurfacePopover>
     </MenuTrigger>
-  </LayoutFocus></HeaderTools>;
+  </LayoutFocus>{address.project && <ProjectOperations project={address.project} />}</HeaderTools>;
 }

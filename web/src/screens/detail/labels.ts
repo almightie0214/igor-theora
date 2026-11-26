@@ -7,6 +7,33 @@ export { executionName, processText, roleName, stageName, statusName } from '../
 
 export const taskEnded = (task: Pick<Task, 'status' | 'blocked_reason'>) =>
   task.status === 'done' || (task.status === 'blocked' && !!task.blocked_reason?.startsWith('closed: '));
+export type BulkExecutionTask = Pick<Task, 'status' | 'closed' | 'goal' | 'blocked_reason' | 'execution'>
+  & Partial<Pick<ExecutionDecoration, 'execution_pending'>>;
+export const executionExcluded = (task: Pick<Task, 'status' | 'closed' | 'goal' | 'blocked_reason'>) =>
+  !!task.closed || taskEnded(task) || task.goal.startsWith('theora-');
+export const taskExecutionOn = (task: Pick<BulkExecutionTask, 'execution' | 'execution_pending'>) =>
+  task.execution_pending ? task.execution_pending !== 'stop'
+    : !task.execution?.stopping && !!(task.execution?.selected || task.execution?.active);
+export function allTasksOn(tasks: readonly BulkExecutionTask[]): boolean {
+  const members = tasks.filter(task => !executionExcluded(task));
+  return members.length > 0 && members.every(taskExecutionOn);
+}
+export const bulkExecutionNext = (tasks: readonly BulkExecutionTask[]): 'start' | 'stop' =>
+  allTasksOn(tasks) ? 'stop' : 'start';
+export const groupVerb = (action: 'start' | 'stop') => action === 'stop' ? t('정지') : t('시작');
+export function groupReason(row: (ExecutionTarget & Partial<ExecutionDecoration>) | null | undefined) {
+  if (!row) return t('대상을 찾을 수 없습니다.');
+  if (!row.execution_control?.available) return t('실행 제어를 사용할 수 없습니다.');
+  if (row.execution?.stopping) return t('일시정지 확인을 기다리는 중입니다.');
+  if (row.execution_busy) return t('이미 진행 중인 요청이 있습니다.');
+  return '';
+}
+export function bulkDescription(scope: ExecutionTarget['execution_scope'], action: 'start' | 'stop') {
+  const label = scope === 'goal' ? 'Goal' : t('프로젝트');
+  if (action === 'start') return t('전체 시작 · 검색과 무관하게 요청 시점의 {0} Task 전체와 필요한 미완료 선행을 시작합니다.', label);
+  return t('전체 일시정지 · 이 {0}의 Task 전체를 일시정지합니다.', label)
+    + (scope === 'project' ? t(' 자동시작도 OFF로 바꿉니다.') : '');
+}
 export function taskLabel(task: Pick<Task, 'id' | 'seq' | 'title'>, withTitle = true) {
   const number = task.seq ? `T-${task.seq}` : task.id;
   return withTitle ? `${number} | ${task.title}` : number;
