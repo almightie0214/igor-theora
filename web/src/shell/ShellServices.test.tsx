@@ -10,6 +10,7 @@ import { ShellServices } from './ShellServices';
 
 it('uses one injected store/events pair through navigation, preserves input on rows, and cleans up on unmount', async () => {
   const store = new ConsoleStore(new ApiClient(async path => {
+    if (path === '/api/quotas') return new Response('[]');
     if (path !== '/api/projects') throw new Error('Unexpected request: ' + path);
     return new Response(JSON.stringify({ projects: [{ id: 'Startup', name: 'Alpha' }] }));
   }));

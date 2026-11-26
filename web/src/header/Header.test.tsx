@@ -25,6 +25,7 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
     if (path === '/api/projects') return registryRead ? registryRead() : new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }));
     // Each read gets its own Response; the workspace summary reads the design list once per attempt.
     if (path === '/api/design' && init.method !== 'POST') return new Response(JSON.stringify({ chats: [], projects: [{ id: 'A' }, { id: 'B' }] }));
+    if (path === '/api/quotas' && init.method !== 'POST') return Response.json([]);
     return fetcher ? fetcher(path, init) : new Response('{}');
   });
   const store = new ConsoleStore(api); store.base(base()); store.base(base('B')); store.setVisible(true);

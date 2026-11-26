@@ -3,7 +3,7 @@ import { t } from '../../app/language';
 import { Button, SmallLabelButton } from '../../parts/controls';
 import { formatNodes, QuotaBar, TimeTag } from './charts/UsageReads';
 import { quotaObservation } from './quotaObservation';
-import { dateAt, quotaCredits, quotaName } from './charts/time';
+import { dateAt, keyCredits, quotaCredits, quotaName } from './charts/time';
 import type { UsageProviderInfo, UsageQuota } from './charts';
 
 export type QuotaAccount = UsageQuota & {
@@ -32,7 +32,7 @@ export function QuotaAccounts({ rows, choice, choose, now, providers, error }: {
     {rows.filter(row => row.provider === provider).sort((a, b) => a.rank - b.rank).map(row => <div key={row.key} className="usage-panel-account" data-selected={row.key === choice}>
       <Button aria-pressed={row.key === choice} onPress={() => choose(row.key)}>{row.rank}. {quotaName(row.name, row.key) || t('계정 {0}', row.rank)}</Button>
       <AccountIssue row={row} now={now} />
-      {row.kind === 'api_key' ? <p>{row.credits != null && String(row.credits).trim() ? t('잔액 {0}', quotaCredits(row.credits)) : t('API 크레딧')}</p>
+      {row.kind === 'api_key' ? <p>{keyCredits(row.credits)}</p>
         : <><small>{quotaName(row.plan) || t('플랜 —')}{row.provider === 'codex' && ` · credits ${quotaCredits(row.credits)}`}</small>
           {row.windows?.length ? row.windows.map(window => <QuotaBar key={window.label} window={window} now={now} />) : <p>{t('한도 정보 없음')}</p>}</>}
       <ObservationIssue row={row} error={error} now={now} />
