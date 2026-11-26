@@ -12,22 +12,24 @@ export function EngineMenu() {
   const store = useConsoleData(), engine = useHomeEngine(), actions = useActions(), toasts = useOptionalToasts();
   const [control] = useState(() => new EngineControl(store, actions));
   useEffect(() => control.start(), [control]);
-  const { pending, pendingActions, notice } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
+  const { pending, pendingActions, notice, cleared } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
   const [confirm, setConfirm] = useState(false);
-  const shownNotice = useRef(0);
+  const shownNotice = useRef(0), shownCleared = useRef(0);
   useEffect(() => {
     if (!toasts) return;
-    if (notice) {
-      if (notice.seq !== shownNotice.current) {
-        shownNotice.current = notice.seq;
-        toasts.show({ title: notice.message, key: notice.key, kind: notice.kind });
-      }
-      return;
-    }
-    toasts.closeKey('engine');
-    toasts.closeKey('engine-conflict');
-    toasts.closeKey('ui-restart');
-  }, [notice, pendingActions, toasts]);
+    const applyNotice = () => {
+      if (!notice || notice.seq === shownNotice.current) return;
+      shownNotice.current = notice.seq;
+      toasts.show({ title: notice.message, key: notice.key, kind: notice.kind });
+    };
+    const applyCleared = () => {
+      if (!cleared || cleared.seq === shownCleared.current) return;
+      shownCleared.current = cleared.seq;
+      toasts.closeKey(cleared.key);
+    };
+    if (cleared && notice && cleared.seq < notice.seq) { applyCleared(); applyNotice(); }
+    else { applyNotice(); applyCleared(); }
+  }, [notice, cleared, toasts]);
   const names = pending ? '' : [...new Set(workingProjects(engine).flatMap(project => (project.observation?.background ?? []).map(work => workName(work.stage))))].join(', ');
   const label = pendingLabel(pending?.action, engine);
   const readable = Boolean(engine && !engine.error), stopped = engine?.state === 'stopped';

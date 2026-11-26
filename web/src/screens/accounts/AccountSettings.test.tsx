@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { deferred } from '../../data/test-helpers';
+import { base, deferred } from '../../data/test-helpers';
 import { ToastStore } from '../../parts/surfaces';
 import type { ToastClock } from '../../parts/surfaces';
 import { initial, mount, providerRows } from './test-helpers';
@@ -452,4 +452,59 @@ it('keeps login link and code across repeated clicks, new keys, and 4s, closes o
   } finally {
     window.open = originalOpen;
   }
+});
+
+it.each(['visibility', 'project', 'activity'] as const)('releases refreshBusy and keeps stale failures silent after %s invalidation', async mode => {
+  const user = userEvent.setup(), toastStore = new ToastStore();
+  const f = await mount(initial(), undefined, false, providerRows, toastStore);
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const button = () => screen.getByRole('button', { name: '계정 정보 새로고침' }) as HTMLButtonElement;
+  const seed = (project: string) => {
+    const message = base(project);
+    return { sources: [{ ...message.sources[0], current: true, snapshot: { ...message.sources[0].snapshot, providers: providerRows } }] };
+  };
+  const leave = () => {
+    if (mode === 'visibility') act(() => f.store.setVisible(false));
+    else if (mode === 'project') act(() => f.store.base(seed('B')));
+    else act(() => f.setMode('hidden'));
+  };
+  const back = () => {
+    if (mode === 'visibility') act(() => f.store.setVisible(true));
+    else if (mode === 'project') act(() => f.store.base(seed('A')));
+    else act(() => f.setMode('visible'));
+  };
+
+  // Case 1: invalidate while in-flight, settle stale failure while away, then return -> button is enabled and starts a fresh refresh.
+  const firstPost = deferred<Response>();
+  f.state.post = firstPost.promise;
+  await user.click(button());
+  expect(button().disabled).toBe(true);
+  expect(button().getAttribute('aria-busy')).toBe('true');
+  leave();
+  await act(async () => firstPost.resolve(Response.json({ error: 'stale failure' }, { status: 503 })));
+  back();
+  expect(toastStore.getSnapshot()).toHaveLength(0);
+  expect(button().disabled).toBe(false);
+  expect(button().getAttribute('aria-busy')).toBeNull();
+
+  // Case 2: invalidate, return BEFORE old request settles, start a new refresh, then settle old failure -> old stays silent and does not drop new busy.
+  const stalePost = deferred<Response>(), freshPost = deferred<Response>();
+  f.state.post = stalePost.promise;
+  await user.click(button());
+  expect(button().disabled).toBe(true);
+  leave();
+  back();
+  expect(button().disabled).toBe(false);
+  const beforeFresh = f.posts().length;
+  f.state.post = freshPost.promise;
+  await user.click(button());
+  expect(f.posts()).toHaveLength(beforeFresh + 1);
+  expect(button().disabled).toBe(true);
+  await act(async () => stalePost.resolve(Response.json({ error: 'late stale failure' }, { status: 503 })));
+  expect(toastStore.getSnapshot()).toHaveLength(0);
+  expect(button().disabled).toBe(true);
+  await act(async () => freshPost.resolve(Response.json({})));
+  await waitFor(() => expect(button().disabled).toBe(false));
+  expect(button().getAttribute('aria-busy')).toBeNull();
+  expect(toastStore.getSnapshot()).toHaveLength(0);
 });

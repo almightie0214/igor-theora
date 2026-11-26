@@ -72,3 +72,42 @@ it('tracks engine action busy state per action, deduplicates same action, and ex
   restartReply.resolve(new Response('{}')); await restarting;
   stop();
 });
+
+it('emits per-key recovery only for the succeeded action without clearing unrelated errors or conflicts', async () => {
+  const startReply = deferred<Response>();
+  let restartStatus = 500, stopUiStatus = 500;
+  const store = new ConsoleStore(new ApiClient(async path => {
+    if (path === '/engine/start') return startReply.promise;
+    if (path === '/ui/restart') return new Response(JSON.stringify(restartStatus === 200 ? {} : { error: 'restart err' }), { status: restartStatus });
+    if (path === '/ui/stop') return new Response(JSON.stringify(stopUiStatus === 200 ? {} : { error: 'ui-stop err' }), { status: stopUiStatus });
+    return new Response('{}');
+  }));
+  store.base(base()); store.rows({ source: 'A', engine: { state: 'stopped' } }); store.setVisible(true);
+  const actions = new Actions(store.api);
+  ['engine-start', 'engine-stop', 'ui-stop', 'ui-restart'].forEach(name => actions.posted(name));
+  const control = new EngineControl(store, actions), stop = control.start();
+
+  await control.request('ui-restart');
+  expect(control.getSnapshot().notice).toMatchObject({ key: 'ui-restart', message: 'restart err', kind: 'error' });
+  expect(control.getSnapshot().cleared).toBeNull();
+
+  // Conflict during engine-start produces engine-conflict; finishing engine-start emits cleared:'engine' only.
+  const starting = control.request('engine-start');
+  await control.request('ui-restart');
+  expect(control.getSnapshot().notice?.key).toBe('engine-conflict');
+  startReply.resolve(new Response('{}')); await starting;
+  store.rows({ source: 'A', engine: { state: 'running' } });
+  expect(control.getSnapshot().cleared).toMatchObject({ key: 'engine' });
+
+  // Succeeding ui-restart emits cleared:'ui-restart'; failing then succeeding ui-stop uses key 'ui-stop'.
+  restartStatus = 200;
+  await control.request('ui-restart');
+  expect(control.getSnapshot().cleared).toMatchObject({ key: 'ui-restart' });
+
+  await control.request('ui-stop');
+  expect(control.getSnapshot().notice).toMatchObject({ key: 'ui-stop', message: 'ui-stop err', kind: 'error' });
+  stopUiStatus = 200;
+  await control.request('ui-stop');
+  expect(control.getSnapshot().cleared).toMatchObject({ key: 'ui-stop' });
+  stop();
+});

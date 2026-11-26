@@ -278,3 +278,56 @@ it('mounts ErrorToasts and AreaError in Shell for API and SSE failures and clear
     expect(screen.getAllByRole('alert').filter(node => node.textContent === sseToast)).toHaveLength(2);
   } finally { stop(); }
 });
+
+it('syncs initial path and store replacement in ShellErrors and clears notices after navigation or view switches', async () => {
+  window.history.replaceState(null, '', '/tasks?q=needle');
+  let fail = true;
+  const makeStore = () => new ConsoleStore(new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
+    if (path === '/api/design') return Response.json({ projects: [{ id: 'A' }], chats: [] });
+    if (path === '/api/quotas') return Response.json([]);
+    return new Response(fail ? 'search failed' : '{}', { status: fail ? 500 : 200 });
+  }));
+  const firstStore = makeStore(), secondStore = makeStore();
+  const tree = (store: ConsoleStore) => <ConsoleDataProvider store={store}>
+    <ShellServices><HeaderServices><Shell header={<Header />}><main /></Shell></HeaderServices></ShellServices>
+  </ConsoleDataProvider>;
+  const mounted = render(tree(firstStore));
+  const toastRegion = () => screen.getByRole('region', { name: '알림' });
+
+  // Initial mount must sync ErrorStore.address to '/tasks?q=needle' before failures are reported.
+  let reportedAddress = '';
+  await act(async () => {
+    await firstStore.api.get('/api/project-search?project=&q=needle').catch(error => {
+      reportedAddress = error.request.address;
+      firstStore.api.errors.report(error, 'board-search');
+    });
+  });
+  expect(reportedAddress).toBe('/tasks?q=needle');
+  expect(within(toastRegion()).getByRole('alert').textContent).toContain('search failed');
+  expect(screen.getAllByRole('alert').filter(node => node.textContent?.includes('search failed'))).toHaveLength(2);
+
+  // Navigating away and changing view/query clears area error, keeps toast, then clears toast on matching path recovery.
+  await act(async () => { history.pushState({}, '', '/usage'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect(screen.getAllByRole('alert').filter(node => node.textContent?.includes('search failed'))).toHaveLength(1);
+  await act(async () => { history.pushState({}, '', '/tasks?view=goals&q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  fail = false;
+  await act(async () => { await firstStore.api.get('/api/project-search?project=&q=needle'); });
+  expect(within(toastRegion()).queryByRole('alert')).toBeNull();
+
+  // Replacing ConsoleStore at the same path must also sync ErrorStore.address on the new store.
+  fail = true;
+  mounted.rerender(tree(secondStore));
+  let secondAddress = '';
+  await act(async () => {
+    await secondStore.api.get('/api/project-search?project=&q=needle').catch(error => {
+      secondAddress = error.request.address;
+      secondStore.api.errors.report(error, 'board-search');
+    });
+  });
+  expect(secondAddress).toBe('/tasks?view=goals&q=needle');
+  expect(screen.getAllByRole('alert').filter(node => node.textContent?.includes('search failed'))).toHaveLength(2);
+  fail = false;
+  await act(async () => { await secondStore.api.get('/api/project-search?project=&q=needle'); });
+  expect(within(toastRegion()).queryByRole('alert')).toBeNull();
+});

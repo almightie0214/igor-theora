@@ -505,3 +505,63 @@ it('shows unavailable status instead of on/off menu items when engine state cann
   await user.click(screen.getByRole('button', { name: '엔진 상태 · 엔진 실행 중' }));
   expect(screen.getByRole('menuitem', { name: '엔진 끄기' })).toBeTruthy();
 });
+
+it('keeps conflict and unrelated engine action toasts when another action finishes, closing only its own key', async () => {
+  const user = userEvent.setup();
+  let startStatus = 200, restartStatus = 500;
+  const initialStart = deferred<Response>();
+  let firstStart = true;
+  const f = fixture(async path => {
+    if (path === '/engine/start') {
+      if (firstStart) { firstStart = false; return initialStart.promise; }
+      return new Response(JSON.stringify(startStatus === 200 ? {} : { error: 'start failed' }), { status: startStatus });
+    }
+    if (path === '/ui/restart') {
+      return new Response(JSON.stringify(restartStatus === 200 ? {} : { error: 'restart failed' }), { status: restartStatus });
+    }
+    return new Response('{}');
+  });
+  act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } }));
+  const trigger = () => screen.getByRole('button', { name: /^엔진 상태/ });
+  const alerts = () => within(screen.getByRole('region', { name: '알림' })).queryAllByRole('alert');
+
+  // Completing engine-start must NOT auto-close the engine-conflict toast.
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: /엔진 켜기/ }));
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: 'UI 재시작' }));
+  expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.')]);
+  await act(async () => initialStart.resolve(new Response('{}')));
+  act(() => f.store.rows({ source: 'A', engine: { state: 'running' } }));
+  expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.')]);
+  await user.click(within(alerts()[0]).getByRole('button', { name: '알림 닫기' }));
+  expect(alerts()).toHaveLength(0);
+
+  // Failed UI restart toast stays across an unrelated engine-stop completion and closes only when UI restart succeeds.
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: 'UI 재시작' }));
+  await waitFor(() => expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('restart failed')]));
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: '엔진 끄기' }));
+  await user.click(within(screen.getByRole('dialog', { name: '엔진 끄기' })).getByRole('button', { name: '엔진 끄기' }));
+  act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } }));
+  expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('restart failed')]);
+  restartStatus = 200;
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: 'UI 재시작' }));
+  await waitFor(() => expect(alerts()).toHaveLength(0));
+
+  // Failed engine-start toast stays across a UI restart success and closes only when engine-start reaches running.
+  startStatus = 500;
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: /엔진 켜기/ }));
+  await waitFor(() => expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('start failed')]));
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: 'UI 재시작' }));
+  expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('start failed')]);
+  startStatus = 200;
+  await user.click(trigger());
+  await user.click(screen.getByRole('menuitem', { name: /엔진 켜기/ }));
+  act(() => f.store.rows({ source: 'A', engine: { state: 'running' } }));
+  await waitFor(() => expect(alerts()).toHaveLength(0));
+});

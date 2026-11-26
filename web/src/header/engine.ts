@@ -38,17 +38,21 @@ export function workingProjects(engine?: EngineState) {
 }
 type Pending = { action: string; sent: boolean; until: number };
 export type EngineControlNotice = { seq: number; key: string; message: string; kind: 'error' | 'info' };
-type ControlState = { pending: Pending | null; pendingActions: ReadonlySet<string>; error: string; notice: EngineControlNotice | null };
+export type EngineControlRecovery = { seq: number; key: string };
+type ControlState = {
+  pending: Pending | null; pendingActions: ReadonlySet<string>;
+  error: string; notice: EngineControlNotice | null; cleared: EngineControlRecovery | null;
+};
 export type EngineClock = { now: () => number; set: (fn: () => void, ms: number) => unknown; clear: (timer: unknown) => void };
 const clock: EngineClock = { now: Date.now, set: (fn, ms) => setTimeout(fn, ms), clear: timer => clearTimeout(timer as ReturnType<typeof setTimeout>) };
 const isEngineLifecycle = (action: string) => action === 'engine-start' || action === 'engine-stop';
 const failureMessage = (failure: unknown) => failure instanceof Error ? failure.message : String(failure);
 /** HTTP is admission, only home-engine observation completes the action. */
 export class EngineControl {
-  private state: ControlState = { pending: null, pendingActions: new Set(), error: '', notice: null };
+  private state: ControlState = { pending: null, pendingActions: new Set(), error: '', notice: null, cleared: null };
   private listeners = new Set<() => void>();
   private timer: unknown;
-  private noticeSeq = 0;
+  private eventSeq = 0;
   constructor(private store: ConsoleStore, private actions: Actions, private time = clock) {}
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
@@ -61,14 +65,14 @@ export class EngineControl {
     const blocking = [...this.state.pendingActions][0];
     if (blocking) {
       const reason = t('{0} 진행 중에는 {1} 동작을 실행할 수 없습니다.', engineActionLabel(blocking), engineActionLabel(action));
-      this.publish({ ...this.state, error: reason, notice: { seq: ++this.noticeSeq, key: 'engine-conflict', message: reason, kind: 'error' } });
+      this.publish({ ...this.state, error: reason, notice: { seq: ++this.eventSeq, key: 'engine-conflict', message: reason, kind: 'error' } });
       return;
     }
     if (isEngineLifecycle(action)) await this.requestLifecycle(action);
     else await this.requestImmediate(action);
   }
   private async requestLifecycle(action: string) {
-    this.publish({ pending: { action, sent: false, until: this.time.now() + 30000 }, pendingActions: new Set([action]), error: '', notice: null });
+    this.publish({ ...this.state, pending: { action, sent: false, until: this.time.now() + 30000 }, pendingActions: new Set([action]), error: '' });
     this.observe();
     try {
       const result = await this.actions.run(action);
@@ -78,18 +82,21 @@ export class EngineControl {
       }
     } catch (failure) {
       const message = failureMessage(failure);
-      this.publish({ pending: null, pendingActions: new Set(), error: message, notice: { seq: ++this.noticeSeq, key: 'engine', message, kind: 'error' } });
+      this.publish({ ...this.state, pending: null, pendingActions: new Set(), error: message, notice: { seq: ++this.eventSeq, key: 'engine', message, kind: 'error' } });
     }
     this.observe();
   }
   private async requestImmediate(action: string) {
-    this.publish({ pending: null, pendingActions: new Set([action]), error: '', notice: null });
+    this.publish({ ...this.state, pending: null, pendingActions: new Set([action]), error: '' });
     try {
-      await this.actions.run(action);
-      this.publish({ pending: null, pendingActions: new Set(), error: '', notice: null });
+      const result = await this.actions.run(action);
+      this.publish({
+        ...this.state, pending: null, pendingActions: new Set(), error: '',
+        cleared: result ? { seq: ++this.eventSeq, key: action } : this.state.cleared,
+      });
     } catch (failure) {
       const message = failureMessage(failure);
-      this.publish({ pending: null, pendingActions: new Set(), error: message, notice: { seq: ++this.noticeSeq, key: action, message, kind: 'error' } });
+      this.publish({ ...this.state, pending: null, pendingActions: new Set(), error: message, notice: { seq: ++this.eventSeq, key: action, message, kind: 'error' } });
     }
   }
   private observe = () => {
@@ -98,12 +105,15 @@ export class EngineControl {
     if (!pending) return;
     const engine = homeEngine(this.store.getSnapshot());
     const reached = pending.sent && engine && (pending.action === 'engine-stop' ? engine.state === 'stopped' : engine.state === 'running' && !engine.restarting);
-    if (reached) { this.publish({ pending: null, pendingActions: new Set(), error: '', notice: null }); return; }
+    if (reached) {
+      this.publish({ ...this.state, pending: null, pendingActions: new Set(), error: '', cleared: { seq: ++this.eventSeq, key: 'engine' } });
+      return;
+    }
     if (!this.store.getSnapshot().visible) return;
     const remaining = pending.until - this.time.now();
     if (remaining <= 0) {
       const message = t('엔진 상태가 아직 바뀌지 않았습니다');
-      this.publish({ pending: null, pendingActions: new Set(), error: message, notice: { seq: ++this.noticeSeq, key: 'engine', message, kind: 'error' } });
+      this.publish({ ...this.state, pending: null, pendingActions: new Set(), error: message, notice: { seq: ++this.eventSeq, key: 'engine', message, kind: 'error' } });
       return;
     }
     this.timer = this.time.set(this.observe, remaining);

@@ -174,4 +174,39 @@ describe('area error ordering', () => {
     errors.dismiss(errors.getSnapshot().notices[0]);
     expect(errors.getSnapshot().notices).toHaveLength(1);
   });
+  it('clears matching path notices on later success across address changes while keeping area address-scoped', () => {
+    const errors = new ErrorStore();
+    const fail = (request: ReturnType<ErrorStore['begin']>, message: string) => new ApiError(message, 'server', request);
+    errors.setAddress('/tasks?q=needle');
+    const searchFail = errors.begin('/api/project-search?q=needle');
+    const otherFail = errors.begin('/api/other');
+    const writeFail = errors.begin('POST /task/tell');
+    const writeRetry = errors.begin('POST /task/tell');
+    errors.report(fail(searchFail, 'search failed'), 'board-search');
+    errors.report(fail(otherFail, 'other failed'), 'other');
+    errors.report(fail(writeFail, 'write failed'), 'tell');
+    expect(errors.getSnapshot().notices.map(item => item.key)).toEqual(['board-search', 'other', 'tell']);
+
+    // Navigation clears area only; an in-flight write started before navigation still clears its notice on success.
+    errors.setAddress('/tasks?view=goals&q=needle');
+    expect(errors.getSnapshot().area).toBeNull();
+    errors.success(writeRetry);
+    expect(errors.getSnapshot().notices.map(item => item.key)).toEqual(['board-search', 'other']);
+
+    // An older request cannot clear a newer failure; a later success for the same path clears across address changes.
+    errors.success(searchFail);
+    expect(errors.getSnapshot().notices.map(item => item.key)).toEqual(['board-search', 'other']);
+    const searchRetry = errors.begin('/api/project-search?q=needle');
+    errors.success(searchRetry);
+    expect(errors.getSnapshot().notices.map(item => item.key)).toEqual(['other']);
+
+    // Area recovery remains address-scoped even when a cross-address success clears the notice.
+    errors.setAddress('/usage');
+    const usageFail = errors.begin('/api/x');
+    errors.report(fail(usageFail, 'usage failed'), 'usage-x');
+    expect(errors.getSnapshot().area?.error.request).toBe(usageFail);
+    errors.success({ id: usageFail.id + 1, address: '/tasks', path: '/api/x' });
+    expect(errors.getSnapshot().notices.map(item => item.key)).toEqual(['other']);
+    expect(errors.getSnapshot().area?.error.request).toBe(usageFail);
+  });
 });

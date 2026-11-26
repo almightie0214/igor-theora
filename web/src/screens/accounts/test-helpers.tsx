@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { Activity, useState, useSyncExternalStore } from 'react';
 import { act, render } from '@testing-library/react';
 import { applyLanguage } from '../../app/language';
 import { RoutedApp } from '../../app/RoutedApp';
@@ -117,9 +117,13 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
   const store = new ConsoleStore(f.controller.api), seed = base('A');
   seed.sources[0].snapshot = { ...seed.sources[0].snapshot, providers };
   store.base(seed); store.setVisible(true);
+  let updateMode: (mode: 'visible' | 'hidden') => void = () => {};
   function Host() {
+    const [mode, setMode] = useState<'visible' | 'hidden'>('visible');
+    updateMode = setMode;
     const snapshot = useSyncExternalStore(f.controller.subscribe, f.controller.getSnapshot, f.controller.getSnapshot);
-    const body = toastStore ? <ToastProvider store={toastStore}><section.Component /></ToastProvider> : <section.Component />;
+    const content = <Activity mode={mode}><section.Component /></Activity>;
+    const body = toastStore ? <ToastProvider store={toastStore}>{content}</ToastProvider> : content;
     return <SettingsContext value={{ controller: f.controller, snapshot }}><ReloadBoundary>{body}</ReloadBoundary></SettingsContext>;
   }
   const view = await act(async () => render(
@@ -127,5 +131,5 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
       { name: 'settings', paths: ['/settings', /^\/settings\//], Screen: props => <SettingsScreen {...props} sections={[section]} /> },
       { name: 'tasks', paths: ['/tasks'], Screen: () => <h1>Tasks</h1> },
     ]} /></CurrentProjectContext> : <TablePreferencesProvider preferences={new TablePreferences()}><Host /></TablePreferencesProvider>}</ConsoleDataProvider>));
-  return { ...f, store, ...view };
+  return { ...f, store, setMode: (mode: 'visible' | 'hidden') => updateMode(mode), ...view };
 }

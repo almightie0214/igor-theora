@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { useAddress, useNavigate } from '../app/navigation';
@@ -72,10 +72,7 @@ function ShellHeader({ header, toggle, host, mode, children }: {
 function ShellErrors({ path }: { path: string }) {
   const store = useContext(ConsoleDataContext);
   const toasts = useOptionalToasts();
-  const lastPath = useRef(path);
-  useEffect(() => {
-    if (lastPath.current === path) return;
-    lastPath.current = path;
+  useLayoutEffect(() => {
     store?.api.errors.setAddress(path);
   }, [store, path]);
   if (!store) return null;
