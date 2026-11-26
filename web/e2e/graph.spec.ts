@@ -26,7 +26,10 @@ async function appAssetAlias(page: Page) {
     const response = await route.fetch({ url });
     const body = await response.text();
     const rewritten = originalName && body.includes(originalName) ? body.replaceAll(originalName, aliasName) : body;
-    await route.fulfill({ response, body: rewritten });
+    // Prevent Chromium from caching alias-rewritten chunks as immutable across alias.stop() into the next page load.
+    const headers: Record<string, string> = { ...response.headers(), 'cache-control': 'no-store' };
+    delete headers.etag;
+    await route.fulfill({ response, headers, body: rewritten });
   };
   await page.route('**/usage', rewriteDoc);
   await page.route('**/assets/*.js', rewriteJs);

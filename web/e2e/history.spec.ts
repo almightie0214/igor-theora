@@ -33,6 +33,12 @@ test('opens completed history, expands a Goal and reads completion and merge met
   await page.getByRole('radiogroup', { name: '작업 이력 보기' }).getByText('Task별').click();
   await expect(page.getByText('1–1 / 1 Task')).toBeVisible();
   await expect(task.getByRole('link')).toHaveAttribute('href', /^\/goal\/theora-uicheck-board\?project=/);
+  // Wait for SizedTable to finish measuring the remounted Task view so the completed column does not shift out from under the hover cursor.
+  const scroll = page.getByRole('region', { name: '작업 이력 표 가로 스크롤', exact: true });
+  await expect.poll(() => scroll.evaluate(el => {
+    const table = el.querySelector('table');
+    return table ? table.getBoundingClientRect().width >= el.clientWidth - 1 : false;
+  })).toBe(true);
   const time = task.locator('time').locator('..').locator('..');
   await time.hover();
   await expect(page.getByRole('tooltip')).toBeVisible();
