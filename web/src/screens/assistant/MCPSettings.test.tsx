@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
+import { useReload } from '../../header/ReloadBoundary';
 import { mountAssistant } from './test-helpers';
 import { base, deferred } from '../../data/test-helpers';
 
@@ -215,4 +216,64 @@ it('applies async MCP updates on top of live server-reloaded state and isolates 
     { name: 'alpha-fresh', kind: 'url', url: 'https://alpha.invalid', state: 'connected', tool_count: 1 },
   ] })));
   await screen.findByText('alpha-fresh');
+});
+
+it('trims custom MCP url and command payloads identically to validation', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  await user.click(screen.getByText('직접 추가'));
+  const custom = within(screen.getByText('직접 추가').closest('details')!);
+  f.calls.length = 0;
+
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'docs' } });
+  fireEvent.change(custom.getByLabelText('또는 HTTPS URL'), { target: { value: '  https://docs.invalid/mcp  ' } });
+  await screen.findByText('docs');
+  expect(f.calls[0]).toEqual({ path: '/mcp/add', method: 'POST', body: { name: 'docs', command: '', url: 'https://docs.invalid/mcp', token: '', tools: '' } });
+
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'runner' } });
+  fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: '  uvx fetch  ' } });
+  fireEvent.change(custom.getByLabelText('또는 HTTPS URL'), { target: { value: '   ' } });
+  await screen.findByText('runner');
+  expect(f.calls[1]).toEqual({ path: '/mcp/add', method: 'POST', body: { name: 'runner', command: 'uvx fetch', url: '', token: '', tools: '' } });
+});
+
+it('serializes queued custom MCP add after an in-flight preset, flushes on unmount, and clears dirty when GitHub PAT is erased', async () => {
+  function ReloadTrigger() {
+    const reload = useReload();
+    return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
+  }
+  const f = mountAssistant('mcp', [], undefined, [{ id: 'reload', tab: 'mcp', order: 99, needsServerSettings: false, Component: ReloadTrigger }]);
+  const user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  await user.click(screen.getByText('직접 추가'));
+  const custom = within(screen.getByText('직접 추가').closest('details')!);
+  f.calls.length = 0;
+
+  // Queue valid custom add, then start a preset whose response stays held past the 0.5s debounce.
+  const fastUser = userEvent.setup({ delay: null });
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'notes' } });
+  fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'notes server' } });
+  const presetHeld = deferred<Response>(); f.state.post = presetHeld.promise;
+  await fastUser.click(screen.getByRole('button', { name: '웹 페이지 읽기' }));
+  expect(f.calls).toEqual([{ path: '/mcp/add', method: 'POST', body: { preset: 'fetch' } }]);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  expect(f.calls).toHaveLength(1);
+  f.state.post = null;
+  await act(async () => presetHeld.resolve(Response.json({})));
+  await screen.findByText('notes');
+  expect(f.calls).toHaveLength(2);
+  expect(f.calls[1].body).toMatchObject({ name: 'notes', command: 'notes server' });
+
+  // Erasing GitHub PAT back to empty leaves no dirty draft on reload.
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'pat' } });
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: '' } });
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+
+  // Leaving the screen before 0.5s flushes the pending custom MCP add.
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'leave-save' } });
+  fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'leave cmd' } });
+  f.unmount();
+  await waitFor(() => expect(f.calls.some(call => call.path === '/mcp/add' && (call.body as Record<string, string>).name === 'leave-save')).toBe(true));
 });

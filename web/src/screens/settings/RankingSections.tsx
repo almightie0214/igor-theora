@@ -30,6 +30,12 @@ function judgeValidation(value: JudgeForm) {
   }
   return { urlError: '', modelError: '', error: '' };
 }
+function exactJudgeForm(left: JudgeForm, right: JudgeForm) {
+  if (left.mode !== right.mode) return false;
+  if (left.mode === 'local') return left.url === right.url && left.localModel === right.localModel;
+  if (left.mode === 'chat') return left.chatModel === right.chatModel;
+  return true;
+}
 function sameJudgeForm(left: JudgeForm, right: JudgeForm) {
   if (left.mode !== right.mode) return false;
   if (left.mode === 'local') return left.url.trim() === right.url.trim() && left.localModel.trim() === right.localModel.trim();
@@ -50,6 +56,12 @@ function retrievalValidation(value: Values) {
   const urlError = value.provider === 'local' && !validServiceUrl(String(value.url ?? '').trim())
     ? t('http:// 또는 https:// 서버 주소를 입력하세요.') : '';
   return { urlError, modelError, error: modelError || urlError };
+}
+function exactRetrievalForm(left: Values, right: Values) {
+  if (left.method !== right.method) return false;
+  if (left.method !== 'embedding') return true;
+  if (left.provider !== right.provider || String(left.model ?? '') !== String(right.model ?? '')) return false;
+  return left.provider !== 'local' || String(left.url ?? '') === String(right.url ?? '');
 }
 function sameRetrievalForm(left: Values, right: Values) {
   if (left.method !== right.method) return false;
@@ -90,33 +102,35 @@ function savedJudgeForm(judge: SettingsData['judge']): JudgeForm {
     chatModel: judge?.mode === 'chat' ? `${judge.provider}:${judge.model}` : '',
   };
 }
-function JudgeLocalFields({ value, feedback, invalid, patch }: {
+function JudgeLocalFields({ value, feedback, invalid, patch, onBlur }: {
   value: JudgeForm; feedback: ReturnType<typeof useFieldFeedback>;
   invalid: { urlError: string; modelError: string }; patch: (delta: Partial<JudgeForm>) => void;
+  onBlur: () => void;
 }) {
   return <>
     <TextInput {...feedback} label={t('서버 주소')} type="url" value={value.url} error={invalid.urlError || undefined}
-      onChange={url => patch({ url })} />
+      onChange={url => patch({ url })} onBlur={onBlur} />
     <TextInput {...feedback} label={t('모델 이름')} value={value.localModel} error={invalid.modelError || undefined}
-      onChange={localModel => patch({ localModel })}
+      onChange={localModel => patch({ localModel })} onBlur={onBlur}
       description={t('입력이 길면 서버가 자를 수 있음(Laya 512~1,024 토큰)')} />
   </>;
 }
 function JudgeMethod() {
-  const { controller, snapshot } = useSettings(), judge = snapshot.data?.judge;
+  const { controller, snapshot } = useSettings();
   const feedback = useFieldFeedback('judge-settings');
-  const saved = savedJudgeForm(judge);
+  const saved = savedJudgeForm(controller.savedData()?.judge);
   const form = useSettingsForm('judge-settings', saved);
   const value = form.value, entry = snapshot.saves.get('judge-settings');
   const invalid = entry?.phase === 'invalid' ? judgeValidation(value) : { urlError: '', modelError: '', error: '' };
+  const clearClean = () => { if (controller.form('judge-settings')?.clean) controller.clearForm('judge-settings'); };
   const patch = (delta: Partial<JudgeForm>) => {
-    const next = { ...value, ...delta };
-    if (sameJudgeForm(next, saved)) { controller.clear('judge-settings'); controller.clearForm('judge-settings'); return; }
+    const next = { ...value, ...delta }, saving = controller.isSending('judge-settings');
+    if (!saving && exactJudgeForm(next, saved)) { controller.cancelPending('judge-settings'); controller.clearForm('judge-settings'); return; }
+    if (!saving && sameJudgeForm(next, saved)) { controller.edit('judge-settings', next, true); controller.cancelPending('judge-settings'); return; }
     form.change(next);
     const generation = controller.form('judge-settings')?.generation ?? 0;
     controller.schedule('judge-settings', {
       path: '/judge/settings', revision: true, revertOnError: true, payload: judgePayload(next),
-      apply: (data: SettingsData, sent) => ({ ...data, judge: { ...data.judge, ...sent } }),
       onSuccess: () => controller.clearForm('judge-settings', generation),
     }, judgeValidation(next).error);
   };
@@ -125,7 +139,7 @@ function JudgeMethod() {
       { id: 'jev', label: 'Jev (TypeSafe)' }, { id: 'local', label: t('로컬 서버') },
       { id: 'chat', label: t('채팅 모델') }, { id: 'google', label: 'Google Decision' },
     ]} />
-    {value.mode === 'local' && <JudgeLocalFields value={value} feedback={feedback} invalid={invalid} patch={patch} />}
+    {value.mode === 'local' && <JudgeLocalFields value={value} feedback={feedback} invalid={invalid} patch={patch} onBlur={clearClean} />}
     {value.mode === 'chat' && <ChatModel value={value.chatModel} change={chatModel => patch({ chatModel })} />}
     {!(entry?.phase === 'invalid' && value.mode === 'local') && <SaveState id="judge-settings" />}
     <div hidden={value.mode !== 'jev'}><JudgeCap /><JudgeKey service="typesafe" /></div>
@@ -152,23 +166,23 @@ export function JudgeSection() {
   </>;
 }
 export function RetrievalSection() {
-  const { controller, snapshot } = useSettings(), retrieval = snapshot.data?.retrieval ?? {};
+  const { controller, snapshot } = useSettings(), retrieval = controller.savedData()?.retrieval ?? {};
   const feedback = useFieldFeedback('retrieval');
   const saved: Values = { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '', ...retrieval };
   const form = useSettingsForm<Values>('retrieval', saved);
   const value = form.value, entry = snapshot.saves.get('retrieval');
   const invalid = entry?.phase === 'invalid' ? retrievalValidation(value) : { urlError: '', modelError: '', error: '' };
+  const clearClean = () => { if (controller.form('retrieval')?.clean) controller.clearForm('retrieval'); };
   const patch = (delta: Values) => {
-    const next = { ...value, ...delta };
-    if (sameRetrievalForm(next, saved)) { controller.clear('retrieval'); controller.clearForm('retrieval'); return; }
+    const next = { ...value, ...delta }, saving = controller.isSending('retrieval');
+    if (!saving && exactRetrievalForm(next, saved)) { controller.cancelPending('retrieval'); controller.clearForm('retrieval'); return; }
+    if (!saving && sameRetrievalForm(next, saved)) { controller.edit('retrieval', next, true); controller.cancelPending('retrieval'); return; }
     form.change(next);
     const generation = controller.form('retrieval')?.generation ?? 0;
-    const { error } = retrievalValidation(next);
     controller.schedule('retrieval', {
       path: '/retrieval/save', revision: true, revertOnError: true, payload: retrievalPayload(next),
-      apply: (data: SettingsData, sent) => ({ ...data, retrieval: sent as Values }),
       onSuccess: () => controller.clearForm('retrieval', generation),
-    }, error);
+    }, retrievalValidation(next).error);
   };
   return <Section id="retrieval" title={t('검색')}><div className="settings-stack">
     <Choose label={t('검색 방식')} value={String(value.method)} change={method => patch({ method })}
@@ -177,9 +191,9 @@ export function RetrievalSection() {
       <Choose label={t('Embedding 공급자')} value={String(value.provider)} change={provider => patch({ provider })}
         choices={[{ id: 'gemini', label: 'Gemini' }, { id: 'local', label: t('로컬 Ollama') }]} />
       <TextInput {...feedback} label={t('모델 이름')} value={String(value.model)} error={invalid.modelError || undefined}
-        onChange={model => patch({ model })} />
+        onChange={model => patch({ model })} onBlur={clearClean} />
       {value.provider === 'local' ? <TextInput {...feedback} label={t('서버 주소')} type="url" value={String(value.url)} error={invalid.urlError || undefined}
-        onChange={url => patch({ url })} /> :
+        onChange={url => patch({ url })} onBlur={clearClean} /> :
         <p role="status">{snapshot.data?.judge?.google_key ? t('키 있음') : t('키 없음')}</p>}
     </>}
     {entry?.phase !== 'invalid' && <SaveState id="retrieval" />}

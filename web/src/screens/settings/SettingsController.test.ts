@@ -329,3 +329,48 @@ it('reverts snapshot data and matching form drafts on revertOnError failures, bu
   expect(c.getSnapshot().saves.has('cache')).toBe(false);
   expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(18);
 });
+
+it('preserves in-flight saving entries on cancelPending and treats non-revision 409 as a normal error', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.schedule('cache', { ...cache(16), revertOnError: true }, '', 0);
+  c.cancelPending('cache');
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('saving');
+  held.resolve(Response.json({ error: 'write failed' }, { status: 500 }));
+  await c.flush();
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('error');
+  expect(c.getSnapshot().saves.get('cache')?.error).toBe('write failed');
+  c.cancelPending('cache');
+  expect(c.getSnapshot().saves.has('cache')).toBe(false);
+
+  // A 409 from a non-revision endpoint must surface as a normal error without reloadConflict.
+  f.state.heldPost = null;
+  f.state.status = 409;
+  const beforeReads = f.reads();
+  c.schedule('mcp-form', { path: '/mcp/add', payload: { name: 'dup' }, revertOnError: true }, '', 0);
+  await c.flush();
+  expect(c.getSnapshot().saves.get('mcp-form')?.phase).toBe('error');
+  expect(c.getSnapshot().conflict).toBe(0);
+  expect(f.reads()).toBe(beforeReads);
+});
+
+it('tracks in-flight sending across overwritten invalid entries and excludes clean drafts from dirty()', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  c.edit('trim-only', 'saved ', true);
+  expect(c.form('trim-only')?.value).toBe('saved ');
+  expect(c.dirty()).toBe(false);
+
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.schedule('cache', cache(14), '', 0);
+  expect(c.isSending('cache')).toBe(true);
+  // Overwriting the save entry with an invalid draft must keep isSending true until the network POST settles.
+  c.schedule('cache', cache(0), 'invalid');
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('invalid');
+  expect(c.isSending('cache')).toBe(true);
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await c.flush();
+  expect(c.isSending('cache')).toBe(false);
+});

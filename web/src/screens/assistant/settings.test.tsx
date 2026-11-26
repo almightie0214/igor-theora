@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { deferred } from '../../data/test-helpers';
+import { useReload } from '../../header/ReloadBoundary';
 import { mountAssistant } from './test-helpers';
 import { commandTarget, ruleTarget } from './rules';
 
@@ -162,8 +163,8 @@ it('MCP rules reject incomplete targets with a reason and autosave once when ser
   await user.click(ruleArea().getByRole('button', { name: /MCP 서버/ })); await user.click(await screen.findByRole('option', { name: 'github' }));
   expect(ruleArea().getByText('MCP 서버와 도구 이름을 골라 주세요.')).toBeTruthy();
   expect(f.calls).toHaveLength(0);
-  await user.click(ruleArea().getByRole('button', { name: /읽기 전용 도구/ })); await user.click(await screen.findByRole('option', { name: 'create__issue' }));
   await user.click(ruleArea().getByRole('button', { name: /바로 허락.*어떻게/ })); await user.click(await screen.findByRole('option', { name: '항상 막기' }));
+  await user.click(ruleArea().getByRole('button', { name: /읽기 전용 도구/ })); await user.click(await screen.findByRole('option', { name: 'create__issue' }));
   await ruleArea().findByText('MCP 서버 「github」의 도구 「create__issue」 사용');
   expect(f.calls).toHaveLength(1);
   expect(f.calls[0].body).toEqual({ op: 'add', revision: 'r0', rule: { kind: 'send', target: ['mcp__github__create__issue'], outside: false, action: 'deny' } });
@@ -193,8 +194,8 @@ it('preserves a custom threshold until changed and keeps duplicate rules in thei
   fireEvent.change(name, { target: { value: 'keep-threshold' } });
   fireEvent.keyDown(name, { key: 'Enter' });
   await waitFor(() => expect(f.calls).toHaveLength(1)); expect(f.calls[0].body).toMatchObject({ detect_threshold: 0.7 });
-  fireEvent.change(screen.getByRole('textbox', { name: '명령' }), { target: { value: 'alpha' } });
   await user.click(ruleArea().getByRole('button', { name: /일반 실행.*실행 방식/ })); await user.click(await screen.findByRole('option', { name: '보호 상자 밖 실행 요청' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '명령' }), { target: { value: 'alpha' } });
   await waitFor(() => expect(f.calls).toHaveLength(2));
   const rows = ruleArea().getAllByRole('row').slice(1);
   expect(rows).toHaveLength(2); expect(rows[0].textContent).toContain('alpha'); expect(rows[1].textContent).toContain('beta');
@@ -267,4 +268,72 @@ it('deletes a profile folder immediately, never resurrects it on a late read, an
   expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep', 'C:\\drop']);
   await user.click(profileArea().getByRole('button', { name: '다시 시도' }));
   await waitFor(() => expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' })).toHaveLength(1));
+});
+
+it('does not swallow name errors on in-flight edits, keeps saved avatar name on invalid whitespace, and clears dirty on reverted name and closed failed rule delete', async () => {
+  function ReloadTrigger() {
+    const reload = useReload();
+    return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
+  }
+  const rules = [{ kind: 'run' as const, target: ['alpha'], outside: false, action: 'allow' as const }];
+  const f = mountAssistant('chat', undefined, { name: '기존이름', avatar: '', mode: 'sandbox', folders: [], detect_threshold: 0.65, rules }, [
+    { id: 'reload', tab: 'chat', order: 99, Component: ReloadTrigger },
+  ]);
+  const user = userEvent.setup();
+  const name = await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  f.calls.length = 0;
+
+  // Invalid whitespace-only name must reject without overwriting saved avatar name ("기존이름").
+  fireEvent.change(name, { target: { value: '   ' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  expect(profileArea().getByText('이름은 공백이 아닌 1~20자여야 합니다.')).toBeTruthy();
+  expect(profileArea().getByLabelText('기존이름')).toBeTruthy();
+  expect(f.calls).toHaveLength(0);
+
+  // In-flight whitespace-padded name edited to trimmed name must not swallow failure.
+  const held = deferred<Response>(); f.state.post = held.promise;
+  fireEvent.change(name, { target: { value: ' 나래 ' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(1);
+  fireEvent.change(name, { target: { value: '나래' } });
+  fireEvent.blur(name);
+  f.state.post = null; f.state.status = 500;
+  await act(async () => held.resolve(Response.json({ error: 'first failed' }, { status: 500 })));
+  await profileArea().findByText('save refused');
+  expect(profileArea().getByRole('button', { name: '다시 시도' })).toBeTruthy();
+
+  // Reverting name back to saved '기존이름' (or committing whitespace-padded saved name) clears dirty; failed rule delete closed in dialog leaves no orphan SaveEntry.
+  fireEvent.change(name, { target: { value: ' 기존이름 ' } });
+  fireEvent.blur(name);
+  expect(name.value).toBe('기존이름');
+  await user.click(ruleArea().getByRole('button', { name: '삭제' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.click(dialog.getByRole('button', { name: '삭제' }));
+  await dialog.findByText('save refused');
+  await user.click(dialog.getByRole('button', { name: '취소' }));
+  f.state.status = 200;
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+});
+
+it('preserves and queues reverting assistant name back to saved value while an earlier rename is in flight', async () => {
+  const f = mountAssistant('chat', undefined, { name: '기존이름', avatar: '', mode: 'sandbox', folders: [], detect_threshold: 0.65, rules: [] });
+  const name = await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  f.calls.length = 0;
+
+  // Start saving '새이름'; while in flight, revert back to '기존이름' and commit via Enter.
+  const held = deferred<Response>(); f.state.post = held.promise;
+  fireEvent.change(name, { target: { value: '새이름' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(1);
+  fireEvent.change(name, { target: { value: '기존이름' } });
+  expect(name.value).toBe('기존이름');
+  fireEvent.keyDown(name, { key: 'Enter' });
+  f.state.post = null;
+  f.state.data.revision = 'r1';
+  await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' })));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/settings/assistant')[1].body).toMatchObject({ name: '기존이름', revision: 'r1' });
+  expect(name.value).toBe('기존이름');
 });

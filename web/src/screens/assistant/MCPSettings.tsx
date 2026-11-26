@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Icon, IconButton, SmallLabelButton, StatusIndicator, TextInput } from '../../parts/controls';
+import { IconButton, SmallLabelButton, StatusIndicator, TextInput } from '../../parts/controls';
 import { Callout, ConfirmDialog } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { useSettings, useSettingsForm } from '../settings/contract';
-import { Section } from '../settings/fields';
+import { SaveState, Section } from '../settings/fields';
 import { useMCP } from './useMCP';
 import type { MCPServer } from './types';
 
@@ -21,6 +21,9 @@ function validHttpsUrl(raw: string) {
     const parsed = new URL(raw);
     return parsed.protocol === 'https:' && !!parsed.hostname && !parsed.username && !parsed.password;
   } catch { return false; }
+}
+function customMCPBody(value: MCPForm) {
+  return { name: value.name, command: value.command.trim(), url: value.url.trim(), token: value.token, tools: value.tools.trim() };
 }
 function validateCustomMCP(value: MCPForm) {
   if (!/^[a-z0-9-]{1,16}$/.test(value.name)) return t('MCP 서버 이름은 영문 소문자·숫자·하이픈 1~16자입니다.');
@@ -38,33 +41,33 @@ function addedServer(body: Record<string, string>): MCPServer {
     fetch: { command: ['uvx', 'mcp-server-fetch'], tools: ['fetch'] }, search: { command: ['uvx', 'duckduckgo-mcp-server'], tools: ['search', 'fetch_content'] },
     github: { url: 'https://api.githubcopilot.com/mcp/' },
   };
-  const value = body.preset ? presets[body.preset] : { command: body.command.trim().split(/\s+/), tools: body.tools.trim().split(/\s+/).filter(Boolean), url: body.url };
+  const url = body.url?.trim() ?? '', command = body.command?.trim() ?? '', tools = body.tools?.trim() ?? '';
+  const value = body.preset ? presets[body.preset] : {
+    ...(command ? { command: command.split(/\s+/) } : {}),
+    ...(url ? { url } : {}),
+    tools: tools ? tools.split(/\s+/) : [],
+  };
   return { ...value, name: body.preset || body.name, kind: value.url ? 'url' : 'command', state: 'pending', token_configured: !!body.token, env_configured: false };
 }
 export function MCPSettings() {
-  const { controller } = useSettings(), mcp = useMCP(), pending = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { controller, snapshot } = useSettings(), mcp = useMCP(), pending = useRef(false);
   const form = useSettingsForm<MCPForm>('mcp-form', emptyMCP);
   const github = useSettingsForm('mcp-github', '');
   const value = form.value;
-  const [writing, setBusy] = useState(false), [queued, setQueued] = useState(false);
-  const [error, setError] = useState(''), [invalid, setInvalid] = useState(''), [notice, setNotice] = useState(false);
+  const customSaving = snapshot.saves.get('mcp-form')?.phase === 'saving';
+  const [writing, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(false);
   const [failedAdd, setFailedAdd] = useState<Record<string, string> | null>(null);
-  const busy = writing || mcp.loading;
+  const busy = writing || customSaving || mcp.loading;
 
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const write = async (op: 'add' | 'delete', body: Record<string, string>, customGeneration?: number) => {
+  const write = async (op: 'add' | 'delete', body: Record<string, string>) => {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(''); setFailedAdd(null);
     try {
       await controller.track(controller.api.post(`/mcp/${op}`, body));
       mcp.update(rows => op === 'delete' ? rows.filter(server => server.name !== body.name) : [...rows, addedServer(body)]);
-      if (op === 'add' && !body.preset && customGeneration !== undefined) controller.clearForm('mcp-form', customGeneration);
       if (op === 'add' && body.preset === 'github') controller.clearForm('mcp-github', github.generation);
       setNotice(true);
     } catch (failure) {
-      if (op === 'add' && !body.preset && customGeneration !== undefined) controller.clearForm('mcp-form', customGeneration);
       if (op === 'add') setFailedAdd(body);
       setError(failure instanceof Error ? failure.message : String(failure));
       throw failure;
@@ -74,21 +77,17 @@ export function MCPSettings() {
   const add = (body: Record<string, string>) => { void write('add', body).catch(() => {}); };
 
   const change = (patch: Partial<MCPForm>) => {
-    clearTimeout(timer.current); timer.current = undefined; setQueued(false);
-    setError(''); setFailedAdd(null);
     const next = { ...value, ...patch };
-    if (isBlankMCP(next)) { controller.clearForm('mcp-form'); setInvalid(''); return; }
+    if (isBlankMCP(next)) { controller.cancelPending('mcp-form'); controller.clearForm('mcp-form'); return; }
     form.change(next);
     const generation = controller.form('mcp-form')?.generation ?? 0;
     const reason = validateCustomMCP(next);
-    setInvalid(reason);
-    if (reason) return;
-    setQueued(true);
-    const body = { name: next.name, command: next.command, url: next.url, token: next.token, tools: next.tools };
-    timer.current = setTimeout(() => {
-      timer.current = undefined; setQueued(false);
-      void write('add', body, generation).catch(() => {});
-    }, 500);
+    const body = customMCPBody(next);
+    controller.schedule('mcp-form', {
+      path: '/mcp/add', payload: body, revertOnError: true,
+      onAccepted: () => { mcp.update(rows => [...rows, addedServer(body)]); setNotice(true); },
+      onSuccess: () => controller.clearForm('mcp-form', generation),
+    }, reason, 500);
   };
 
   const columns: TableColumn<MCPServer>[] = [
@@ -107,16 +106,16 @@ export function MCPSettings() {
       items={mcp.servers.map(server => ({ id: server.name, value: server, textValue: server.name }))} emptyState={mcp.loading ? t('불러오는 중…') : mcp.error ? t('조회 실패') : t('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.')} />
     <div className="assistant-presets"><SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'fetch' })}>{t('웹 페이지 읽기')}</SmallLabelButton>
       <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'search' })}>{t('웹 검색')}</SmallLabelButton>
-      <TextInput label="GitHub PAT" type="password" autoComplete="off" value={github.value} isDisabled={busy} onChange={github.change} />
+      <TextInput label="GitHub PAT" type="password" autoComplete="off" value={github.value} isDisabled={busy}
+        onChange={token => { if (token) github.change(token); else controller.clearForm('mcp-github'); }} />
       <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: github.value })}>GitHub</SmallLabelButton></div>
     <details className="settings-stack"><summary>{t('직접 추가')}</summary>
-      {(queued || writing) && <span role="status" aria-label={t('저장 중')} title={t('저장 중')} className="settings-saving"><Icon name="spinner" className="control-spin" /></span>}
       <TextInput label={t('이름')} maxLength={16} value={value.name} isDisabled={busy} onChange={name => change({ name })} />
       <TextInput label={t('명령 (공백으로 구분)')} value={value.command} isDisabled={busy} onChange={command => change({ command })} />
       <TextInput label={t('또는 HTTPS URL')} type="url" value={value.url} isDisabled={busy} onChange={url => change({ url })} />
       <TextInput label={t('토큰 (선택)')} type="password" autoComplete="off" value={value.token} isDisabled={busy} onChange={token => change({ token })} />
       <TextInput label={t('읽기 도구 (공백으로 구분)')} value={value.tools} isDisabled={busy} onChange={tools => change({ tools })} />
-      {invalid && <p role="alert" className="settings-error">{invalid}</p>}
+      <SaveState id="mcp-form" />
     </details>
     {notice && <p role="status">{t('다음 설계 턴부터 적용됩니다.')} {t('구현·리뷰 run에도 다음 시작부터 적용됩니다.')}</p>}
     {error && <Callout kind="error">{error}{failedAdd && <SmallLabelButton onPress={() => { add(failedAdd); }}>{t('다시 시도')}</SmallLabelButton>}</Callout>}

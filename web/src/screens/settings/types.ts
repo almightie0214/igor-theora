@@ -56,7 +56,7 @@ export type SaveEntry = SaveSpec & {
   phase: 'pending' | 'saving' | 'error' | 'invalid' | 'conflict';
   error: string;
 };
-export type FormDraft = { value: unknown; base: string; generation: number };
+export type FormDraft = { value: unknown; base: string; generation: number; clean?: boolean };
 export type SettingsSnapshot = {
   data: SettingsData | null;
   loading: boolean;

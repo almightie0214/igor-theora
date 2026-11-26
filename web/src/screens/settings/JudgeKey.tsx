@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { t } from '../../app/language';
-import { Icon, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
+import { IconButton, TextInput } from '../../parts/controls';
 import { ConfirmDialog } from '../../parts/surfaces';
 import { useSettings, useSettingsForm } from './contract';
-import { message } from './SettingsController';
+import { SaveState, useFieldFeedback } from './fields';
 import type { SettingsData } from './types';
 
 function keyServiceInfo(service: 'typesafe' | 'google', judge: SettingsData['judge']) {
@@ -37,39 +37,47 @@ function isCommitEnter(event: KeyboardEvent, composing: boolean) {
 export function JudgeKey({ service }: { service: 'typesafe' | 'google' }) {
   const { controller, snapshot } = useSettings();
   const id = `key:${service}`, form = useSettingsForm(id, '');
-  const pending = useRef(false), composing = useRef(false);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [failedKey, setFailedKey] = useState('');
+  const feedback = useFieldFeedback(id);
+  const composing = useRef(false);
+  const entry = snapshot.saves.get(id);
+  const busy = entry?.phase === 'pending' || entry?.phase === 'saving';
   const info = keyServiceInfo(service, snapshot.data?.judge);
-  const save = async (raw: string, generation?: number) => {
-    if (pending.current || !raw) return;
-    pending.current = true; setBusy(true); setError(''); setFailedKey('');
-    try {
-      await controller.track(controller.api.post('/judge/key', { ...info.serviceBody, key: raw }));
-      if (generation !== undefined) controller.clearForm(id, generation);
-      await controller.refresh();
-    } catch (failure) {
-      if (generation !== undefined) controller.clearForm(id, generation);
-      setFailedKey(raw);
-      setError(message(failure));
-    } finally { pending.current = false; setBusy(false); }
+
+  const commit = () => {
+    const draft = controller.form<string>(id);
+    if (!draft) return;
+    const raw = draft.value;
+    if (!raw) { controller.clearForm(id); controller.cancelPending(id); return; }
+    const active = controller.getSnapshot().saves.get(id);
+    if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.key === raw) return;
+    const generation = draft.generation;
+    controller.schedule(id, {
+      path: '/judge/key',
+      payload: { ...info.serviceBody, key: raw },
+      revertOnError: true,
+      onSuccess: () => {
+        controller.clearForm(id, generation);
+        void controller.refresh();
+      },
+    }, '', 0);
   };
+
   return <div className="settings-stack">
-    {busy && <span role="status" aria-label={t('저장 중')} title={t('저장 중')} className="settings-saving"><Icon name="spinner" className="control-spin" /></span>}
-    <TextInput label={info.label} type="password" autoComplete="off" value={form.value}
-      isInvalid={!!error} aria-describedby={error ? `${id}-error` : undefined}
-      onChange={value => { form.change(value); setError(''); setFailedKey(''); }}
+    <TextInput {...feedback} label={info.label} type="password" autoComplete="off" value={form.value}
+      onChange={value => {
+        if (!value) { controller.clearForm(id); controller.cancelPending(id); return; }
+        form.change(value);
+      }}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => { composing.current = false; }}
       onKeyDown={event => {
         if (!isCommitEnter(event, composing.current)) return;
         event.preventDefault();
-        void save(form.value, form.generation);
+        commit();
       }}
-      onBlur={() => { if (!composing.current) void save(form.value, form.generation); }}
+      onBlur={() => { if (!composing.current) commit(); }}
       description={info.description} />
-    {error && <p role="alert" id={`${id}-error`} className="settings-error">{error}
-      {failedKey && <SmallLabelButton onPress={() => { void save(failedKey); }}>{t('다시 시도')}</SmallLabelButton>}
-    </p>}
+    <SaveState id={id} />
     <div className="settings-actions">
       <ConfirmDialog trigger={<IconButton label={t('키 삭제')} icon="trash" variant="danger" isDisabled={!info.hasKey || busy} />}
         title={t('삭제')} description={t('{0}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.', info.name)} confirmLabel={t('삭제')}

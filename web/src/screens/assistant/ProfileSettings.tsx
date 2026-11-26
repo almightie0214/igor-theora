@@ -37,10 +37,14 @@ function formatWarnings(result: Record<string, unknown>) {
 function isCommitEnter(event: KeyboardEvent, composing: boolean) {
   return event.key === 'Enter' && !event.repeat && !composing && !event.nativeEvent.isComposing && event.keyCode !== 229;
 }
+function isCleanNameDraft(raw: string, saved: string, saving: boolean) {
+  return !saving && (raw === '' || !!raw.trim()) && raw.trim() === saved;
+}
 
-function ProfileName({ profile, onWarnings }: { profile: NormalizedAssistantProfile; onWarnings: (text: string) => void }) {
+function ProfileName({ onWarnings }: { onWarnings: (text: string) => void }) {
   const { controller, snapshot } = useSettings();
-  const nameForm = useSettingsForm('assistant-name', profile.name);
+  const savedName = normalizeProfile(controller.savedData()?.assistant as AssistantProfile | undefined).name;
+  const nameForm = useSettingsForm('assistant-name', savedName);
   const feedback = useFieldFeedback('assistant-name');
   const composing = useRef(false);
   const entry = snapshot.saves.get('assistant-name');
@@ -49,16 +53,20 @@ function ProfileName({ profile, onWarnings }: { profile: NormalizedAssistantProf
   const commit = () => {
     const draft = controller.form<string>('assistant-name');
     if (!draft) return;
-    const raw = draft.value;
+    const raw = draft.value, saving = controller.isSending('assistant-name');
     const active = controller.getSnapshot().saves.get('assistant-name');
     if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.name === raw) return;
-    if (raw === profile.name) { controller.clear('assistant-name'); controller.clearForm('assistant-name'); return; }
+    if (isCleanNameDraft(raw, savedName, saving)) {
+      controller.cancelPending('assistant-name');
+      controller.clearForm('assistant-name');
+      return;
+    }
     const error = raw !== '' && !raw.trim() ? t('이름은 공백이 아닌 1~20자여야 합니다.') : '';
     const generation = draft.generation;
     controller.schedule('assistant-name', {
       path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: raw },
       build: rawData => profileBody(rawData, { name: raw }),
-      apply: data => applyProfile(data, { name: raw.trim() }),
+      ...(error ? {} : { apply: (data: SettingsData) => applyProfile(data, { name: raw.trim() }) }),
       onSuccess: result => { controller.clearForm('assistant-name', generation); onWarnings(formatWarnings(result)); },
     }, error, 0);
   };
@@ -66,7 +74,13 @@ function ProfileName({ profile, onWarnings }: { profile: NormalizedAssistantProf
   return <div className="settings-stack">
     <TextInput {...feedback} label={t('이름')} placeholder="Theora" maxLength={20} value={nameForm.value}
       error={invalid || undefined}
-      onChange={name => { if (entry?.phase === 'invalid') controller.clear('assistant-name'); nameForm.change(name); }}
+      onChange={name => {
+        const saving = controller.isSending('assistant-name');
+        if (!saving && name === savedName) { controller.cancelPending('assistant-name'); controller.clearForm('assistant-name'); return; }
+        const clean = isCleanNameDraft(name, savedName, saving);
+        if (clean || entry?.phase === 'invalid') controller.cancelPending('assistant-name');
+        controller.edit('assistant-name', name, clean);
+      }}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => { composing.current = false; }}
       onKeyDown={event => { if (!isCommitEnter(event, composing.current)) return; event.preventDefault(); commit(); }}
@@ -158,7 +172,7 @@ export function ProfileSettings() {
   return <>
     <Section id="assistant-profile" title={t('대화')}>
       <h3>{t('프로필')}</h3><AvatarSettings profile={profile} />
-      <ProfileName profile={profile} onWarnings={setWarnings} />
+      <ProfileName onWarnings={setWarnings} />
       <ProfileScope profile={profile} onWarnings={setWarnings} />
       <ProfileThreshold profile={profile} onWarnings={setWarnings} />
       <p>{t('이름·경계·규칙은 다음 턴부터, 기본 범위는 새 대화부터 적용됩니다.')}</p>

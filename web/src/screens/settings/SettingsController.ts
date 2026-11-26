@@ -26,6 +26,7 @@ export class SettingsController {
   private saves = new Map<string, SaveEntry>();
   private forms = new Map<string, FormDraft>();
   private queue = new Set<string>();
+  private sending = new Set<string>();
   private listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setTimeout>;
   private active?: Promise<void>;
@@ -67,7 +68,7 @@ export class SettingsController {
   private emit(patch: Partial<SettingsSnapshot> = {}) {
     let data = this.raw;
     if (data) for (const entry of this.saves.values()) {
-      if (entry.phase === 'error' && entry.revertOnError) continue;
+      if (entry.revertOnError && (entry.phase === 'error' || entry.phase === 'invalid')) continue;
       data = entry.apply?.(data, entry.payload) ?? data;
     }
     this.state = { ...this.state, ...patch, data, saves: new Map(this.saves), forms: new Map(this.forms) };
@@ -190,10 +191,13 @@ export class SettingsController {
   form<T>(id: string): (FormDraft & { value: T }) | undefined {
     return this.forms.get(id) as (FormDraft & { value: T }) | undefined;
   }
-  edit<T>(id: string, value: T) {
+  edit<T>(id: string, value: T, clean = false) {
     const prior = this.forms.get(id);
     if (this.saves.get(id)?.phase === 'error') this.clear(id);
-    this.forms.set(id, { value, base: prior?.base ?? this.raw?.revision ?? '', generation: (prior?.generation ?? 0) + 1 });
+    this.forms.set(id, {
+      value, base: prior?.base ?? this.raw?.revision ?? '', generation: (prior?.generation ?? 0) + 1,
+      ...(clean ? { clean: true } : {}),
+    });
     this.emit();
   }
   private discardDraft(id: string) {
@@ -205,7 +209,13 @@ export class SettingsController {
     this.forms.delete(id);
     this.emit();
   }
-  dirty = () => !!(this.active || this.external.size || this.saves.size || this.forms.size);
+  isSending = (id: string) => this.sending.has(id);
+  dirty = () => !!(this.active || this.external.size || this.saves.size || [...this.forms.values()].some(draft => !draft.clean));
+  cancelPending(id: string) {
+    const phase = this.saves.get(id)?.phase;
+    if (!phase || phase === 'saving') return;
+    this.clear(id);
+  }
   clear(id: string) {
     this.queue.delete(id); this.saves.delete(id);
     this.writeSerial++;
@@ -240,7 +250,7 @@ export class SettingsController {
   }
   flush = async (): Promise<void> => {
     this.clearTimer();
-    if (this.external.size) await Promise.allSettled([...this.external]);
+    if (this.external.size) { await Promise.allSettled([...this.external]); return this.flush(); }
     if (this.active) { await this.active; return this.flush(); }
     if (this.paused || !this.queue.size) { this.consumeRefresh(); return; }
     const work = this.drain();
@@ -264,13 +274,15 @@ export class SettingsController {
         if (this.saves.get(id) !== entry) return;
         if (!accepted) { entry.phase = 'invalid'; this.emit(); return; }
       }
-      entry.phase = 'saving'; this.emit();
+      entry.phase = 'saving'; this.sending.add(id); this.emit();
       const body = entry.build && this.raw ? entry.build(this.raw) : entry.payload;
       const payload = { ...body, ...(entry.revision ? { revision: entry.base } : {}) };
       const result = await this.api.post(entry.path, payload);
+      this.sending.delete(id);
       this.accept(id, entry, result, body);
     } catch (error) {
-      if ((error as { status?: number }).status === 409) {
+      this.sending.delete(id);
+      if (entry.revision && (error as { status?: number }).status === 409) {
         await this.handleConflict(id, entry, sentForm, message(error));
         return;
       }
@@ -278,6 +290,8 @@ export class SettingsController {
       entry.phase = 'error'; entry.error = message(error);
       if (entry.revertOnError && this.forms.get(id) === sentForm) this.forms.delete(id);
       this.emit();
+    } finally {
+      this.sending.delete(id);
     }
   }
   private async handleConflict(id: string, entry: SaveEntry, sentForm: FormDraft | undefined, error: string) {

@@ -2,13 +2,14 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { base, deferred } from '../../data/test-helpers';
+import { useReload } from '../../header/ReloadBoundary';
 import rolesSection from '../roles-models/settings';
-import { language, mountSettings } from './test-helpers';
+import { initialSettings, language, mountSettings } from './test-helpers';
 
 beforeEach(language);
 const box = (id: string) => within(document.getElementById(id)!);
 async function choose(label: string, option: string) {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await user.click(screen.getByRole('button', { name: new RegExp(label) }));
   await user.click(await screen.findByRole('option', { name: option }));
 }
@@ -71,10 +72,9 @@ it('reverts failed judge and retrieval saves to the saved mode and retries the f
 });
 
 it('resets config drafts on a real revision conflict and does not retry the rejected queue', async () => {
-  const f = mountSettings('/settings/accounts');
+  const f = mountSettings('/settings/accounts', { data: { ...initialSettings(), retrieval: { method: 'decision', provider: 'local', model: 'gemini-embedding-001', url: '' } } });
   await screen.findByText('판정을 쓰지 않는 기능');
   await choose('검색 방식', 'embedding');
-  await choose('Embedding 공급자', '로컬 Ollama');
   change(box('retrieval').getByRole('textbox', { name: '모델 이름' }), 'draft-ret');
   f.state.data = { ...f.state.data, revision: 'r9' };
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
@@ -224,11 +224,10 @@ it.each([2, 0])('confirms queued cap %s against the preceding completed decrease
 });
 
 it('recovers only the conflicted field and retains keys and unrelated forms even when recovery fails', async () => {
-  const f = mountSettings('/settings/accounts'), user = userEvent.setup();
+  const f = mountSettings('/settings/accounts', { data: { ...initialSettings(), retrieval: { method: 'decision', provider: 'local', model: 'gemini-embedding-001', url: '' } } }), user = userEvent.setup();
   const key = await screen.findByLabelText('Google API 키') as HTMLInputElement;
   change(key, 'keep-secret');
   await choose('검색 방식', 'embedding');
-  await choose('Embedding 공급자', '로컬 Ollama');
   const model = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(model, 'keep-model');
   await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
@@ -252,12 +251,11 @@ it('recovers only the conflicted field and retains keys and unrelated forms even
 });
 
 it('keeps incomplete retrieval edits across tabs without posting and saves once when valid', async () => {
-  const user = userEvent.setup(), f = mountSettings('/settings/accounts');
+  const user = userEvent.setup(), f = mountSettings('/settings/accounts', { data: { ...initialSettings(), retrieval: { method: 'decision', provider: 'local', model: 'gemini-embedding-001', url: '' } } });
   await screen.findByText('판정을 쓰지 않는 기능');
   expect(box('retrieval').queryByRole('button', { name: '저장' })).toBeNull();
   expect(box('retrieval').queryByRole('button', { name: '취소' })).toBeNull();
   await choose('검색 방식', 'embedding');
-  await choose('Embedding 공급자', '로컬 Ollama');
   change(box('retrieval').getByRole('textbox', { name: '모델 이름' }), ' embedding-model ');
   expect(box('retrieval').getByText('http:// 또는 https:// 서버 주소를 입력하세요.')).toBeTruthy();
   await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
@@ -423,4 +421,126 @@ it('confirms subsequent cap increases against the reloaded baseline after a 409 
   await user.click(within(dialog).getByRole('button', { name: '월 상한 변경' }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2));
   expect(f.calls.filter(call => call.path === '/judge/cap')[1].body).toMatchObject({ monthly_usd_cap: 12, revision: 'r9' });
+});
+
+it('keeps trailing spaces during pending and saved edits, cancels reverted mode switches before debounce, and keeps JudgeSection status clean while invalid', async () => {
+  function ReloadTrigger() {
+    const reload = useReload();
+    return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
+  }
+  const user = userEvent.setup();
+  const f = mountSettings('/settings/accounts', { sections: [{ id: 'reload', tab: 'accounts', order: 99, Component: ReloadTrigger }] });
+  await screen.findByText('판정을 쓰지 않는 기능');
+  // Switching to incomplete chat mode must not alter saved JudgeSection status ("키 없음", not "계정 없음").
+  await choose('판정 방식', '채팅 모델');
+  expect(document.querySelector('#judge > p[role="status"]')?.textContent).toBe('키 없음');
+  expect(box('judge').queryByText('계정 없음')).toBeNull();
+
+  // Switching to Google Decision and back to saved Jev within 0.5s sends zero POSTs.
+  await choose('판정 방식', 'Google Decision');
+  await choose('판정 방식', 'Jev (TypeSafe)');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
+
+  // Typing trailing space during pending local judge edit must keep form open and save trimmed value once.
+  await choose('판정 방식', '로컬 서버');
+  change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
+  const judgeModel = box('judge').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  change(judgeModel, 'llama');
+  change(judgeModel, 'llama ');
+  expect(judgeModel.value).toBe('llama ');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
+  expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({ mode: 'local', url: 'http://localhost:8000', model: 'llama' });
+
+  // Typing trailing space after an already saved value keeps the space while focused, never marks dirty, and normalizes on blur without posting.
+  change(judgeModel, 'llama ');
+  expect(judgeModel.value).toBe('llama ');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+  fireEvent.blur(judgeModel);
+  expect(judgeModel.value).toBe('llama');
+
+  // Same trailing space preservation and clean blur/dirty handling for retrieval model.
+  await choose('검색 방식', 'embedding');
+  const retModel = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
+  change(retModel, 'nomic');
+  change(retModel, 'nomic ');
+  expect(retModel.value).toBe('nomic ');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+  expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toMatchObject({ method: 'embedding', provider: 'gemini', model: 'nomic' });
+  change(retModel, 'nomic ');
+  expect(retModel.value).toBe('nomic ');
+  fireEvent.blur(retModel);
+  expect(retModel.value).toBe('nomic');
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);
+});
+
+it('queues reverting back to the prior saved mode when a judge or retrieval save is already in flight', async () => {
+  const f = mountSettings('/settings/accounts');
+  await screen.findByText('판정을 쓰지 않는 기능');
+
+  // Start saving Google Decision; while in flight, pass through invalid local and revert to saved Jev.
+  const judgeHeld = deferred<Response>(); f.state.post = judgeHeld.promise;
+  await choose('판정 방식', 'Google Decision');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
+  await choose('판정 방식', '로컬 서버');
+  await choose('판정 방식', 'Jev (TypeSafe)');
+  f.state.post = null;
+  f.state.data = { ...f.state.data, revision: 'r1', judge: { ...f.state.data.judge, mode: 'google' } };
+  await act(async () => judgeHeld.resolve(Response.json({
+    previous_revision: 'r0', revision: 'r1', snapshot_revision: 'r1', judge: f.state.data.judge,
+  })));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/judge/settings')[1].body).toMatchObject({ mode: 'jev', revision: 'r1' });
+  expect(box('judge').getByRole('button', { name: /Jev \(TypeSafe\).*판정 방식/ })).toBeTruthy();
+
+  // Same in-flight revert for retrieval (decision -> embedding in flight -> revert back to decision).
+  const retHeld = deferred<Response>(); f.state.post = retHeld.promise;
+  await choose('검색 방식', 'embedding');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+  await choose('검색 방식', '판정기');
+  f.state.post = null;
+  f.state.data = { ...f.state.data, revision: 'r2', retrieval: { method: 'embedding', provider: 'gemini', model: 'gemini-embedding-001' } };
+  await act(async () => retHeld.resolve(Response.json({
+    previous_revision: 'r1x', revision: 'r2', snapshot_revision: 'r2', retrieval: f.state.data.retrieval,
+  })));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/retrieval/save')[1].body).toMatchObject({ method: 'decision', revision: 'r2' });
+  expect(box('retrieval').queryByRole('textbox', { name: '모델 이름' })).toBeNull();
+});
+
+it('queues a newer judge key commit while an earlier key check is in flight and leaves no dirty draft when cleared to empty', async () => {
+  function ReloadTrigger() {
+    const reload = useReload();
+    return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
+  }
+  const user = userEvent.setup();
+  const f = mountSettings('/settings/accounts', { sections: [{ id: 'reload', tab: 'accounts', order: 99, Component: ReloadTrigger }] });
+  const key = await screen.findByLabelText('Google API 키') as HTMLInputElement;
+  const area = within(key.closest('.settings-stack')!);
+
+  // Commit 'bad-key', then while check is in flight type 'good-key' and press Enter.
+  const held = deferred<Response>(); f.state.post = held.promise;
+  change(key, 'bad-key');
+  fireEvent.keyDown(key, { key: 'Enter' });
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/key')).toHaveLength(1));
+  change(key, 'good-key');
+  fireEvent.keyDown(key, { key: 'Enter' });
+  f.state.post = null;
+  await act(async () => held.resolve(Response.json({ error: 'bad key' }, { status: 400 })));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/key')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/judge/key')[1].body).toEqual({ service: 'google', key: 'good-key' });
+  await area.findByText(/키 있음/);
+  expect(key.value).toBe('');
+
+  // Typing then erasing back to empty leaves no dirty draft for reload confirmation.
+  change(key, 'x');
+  change(key, '');
+  fireEvent.blur(key);
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
 });

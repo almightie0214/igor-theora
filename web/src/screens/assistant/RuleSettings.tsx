@@ -77,7 +77,7 @@ export function RuleSettings({ profile }: { profile: AssistantProfile }) {
 
   const change = (patch: Partial<RuleForm>) => {
     const next = { ...value, ...patch };
-    if (isBlankRule(next)) { controller.clear('assistant-rule'); controller.clearForm('assistant-rule'); return; }
+    if (isBlankRule(next)) { controller.cancelPending('assistant-rule'); controller.clearForm('assistant-rule'); return; }
     form.change(next);
     const generation = controller.form('assistant-rule')?.generation ?? 0;
     const { rule, error } = validateRule(next);
@@ -99,7 +99,10 @@ export function RuleSettings({ profile }: { profile: AssistantProfile }) {
     }, '', 0);
     await controller.flush();
     const result = controller.getSnapshot().saves.get('assistant-rule-delete');
-    if (result?.error) throw new Error(result.error);
+    if (result?.error) {
+      controller.clear('assistant-rule-delete');
+      throw new Error(result.error);
+    }
   };
 
   const columns: TableColumn<AssistantRule>[] = [
