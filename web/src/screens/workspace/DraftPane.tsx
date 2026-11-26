@@ -5,7 +5,7 @@ import { SmallLabelButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import {
   CopyDraftJsonButton, DraftReaderDialog, activeDrafts, resolveSelectedDraft,
-  useDraftSelection, useOptionalToasts,
+  useDraftRegister, useDraftSelection,
 } from '../chat/contents';
 import type { ContentsDraft } from '../chat/contents';
 import type { Target } from './navigation';
@@ -43,38 +43,51 @@ function DraftNotices({ copyError, error, result }: { copyError: string; error: 
 function draftChatId(target: Target | undefined, detail: ReadState<DesignDetail>): number | undefined {
   return detail.data?.chat.id ?? (target?.kind === 'chat' ? target.chat : undefined);
 }
-export function DraftPane({ target, detail }: { target?: Target; detail: ReadState<DesignDetail> }) {
-  const api = useApi(), toasts = useOptionalToasts(), pending = useRef(false);
-  const chatId = draftChatId(target, detail);
-  const [copyError, setCopyError] = useState('');
-  const [state, setState] = useState({ key: '', busy: false, error: '', result: '' });
-  const drafts = activeDrafts(detail.data?.drafts);
-  const [selected, setSelected] = useDraftSelection(target?.project ?? '', chatId, drafts);
-  const draft = resolveSelectedDraft(drafts, selected);
-  const key = JSON.stringify([target?.project, detail.data?.chat.id, draft?.id, draft?.revision]);
-  const current = state.key === key ? state : { busy: false, error: '', result: '' };
-  async function send() {
-    if (!draft || !target || !detail.data || pending.current || !detail.fresh || current.result) return;
-    pending.current = true; setState({ key, busy: true, error: '', result: '' });
+type ReviewEntry = { busy: boolean; error: string; result: string };
+const IDLE_REVIEW: ReviewEntry = { busy: false, error: '', result: '' };
+function useReviewRequest(project: string, chatId: number | undefined, draft: ContentsDraft | undefined, fresh: boolean) {
+  const api = useApi(), pending = useRef(new Set<string>());
+  const [states, setStates] = useState<Readonly<Record<string, ReviewEntry>>>({});
+  const key = JSON.stringify([project, chatId, draft?.id, draft?.revision]);
+  const entry = states[key] ?? IDLE_REVIEW;
+  const canSubmit = Boolean(project && chatId && chatId > 0 && draft && !draft.ready);
+  const disabled = !canSubmit || !fresh || entry.busy || Boolean(entry.result);
+  async function run() {
+    if (!canSubmit || !chatId || !fresh || pending.current.has(key) || entry.result) return;
+    const requestKey = key;
+    pending.current.add(requestKey);
+    setStates(prev => ({ ...prev, [requestKey]: { busy: true, error: '', result: '' } }));
     try {
-      const response = await api.post(draft.ready ? '/design/register' : '/design/send', draft.ready
-        ? { chat: detail.data.chat.id, goal: draft.id, revision: draft.revision }
-        : { chat: detail.data.chat.id, text: t('초안을 독립 검토해 주세요.'), request_id: crypto.randomUUID(), accepts_choices: true }, { project: target.project });
+      const response = await api.post('/design/send', {
+        chat: chatId, text: t('초안을 독립 검토해 주세요.'), request_id: crypto.randomUUID(), accepts_choices: true,
+      }, { project });
       if (response.status !== 200) throw new Error(String(response.error || t('요청을 접수하지 못했습니다.')));
-      const result = draft.ready ? t('Goal {0}를 등록했습니다.', response.goal) : t('독립 검토를 요청했습니다.');
-      if (draft.ready) toasts?.show({ title: result, kind: 'info' });
-      setState({ key, busy: false, error: '', result });
-    } catch (error) { setState({ key, busy: false, error: String((error as Error).message), result: '' }); }
-    finally { pending.current = false; }
+      setStates(prev => ({ ...prev, [requestKey]: { busy: false, error: '', result: t('독립 검토를 요청했습니다.') } }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStates(prev => ({ ...prev, [requestKey]: { busy: false, error: message, result: '' } }));
+    } finally { pending.current.delete(requestKey); }
   }
+  return { busy: entry.busy, disabled, error: entry.error, result: entry.result, submit: () => { void run(); } };
+}
+export function DraftPane({ target, detail }: { target?: Target; detail: ReadState<DesignDetail> }) {
+  const project = target?.project ?? '';
+  const chatId = draftChatId(target, detail);
+  const detailChatId = detail.data?.chat.id;
+  const [copyError, setCopyError] = useState('');
+  const drafts = activeDrafts(detail.data?.drafts);
+  const [selected, setSelected] = useDraftSelection(project, chatId, drafts);
+  const draft = resolveSelectedDraft(drafts, selected);
+  const registration = useDraftRegister({ project, chatId: detailChatId, draft, fresh: detail.fresh });
+  const review = useReviewRequest(project, detailChatId, draft, detail.fresh);
+  const action = draft?.ready ? registration : review;
   return <section className="workspace-draft" aria-label={t('초안')}>
     <h2>{t('초안')}</h2>
     {!target && <p>{t('Goal을 선택하세요')}</p>}
     <ReadFeedback detail={detail} />
     {!draft && target && <p>{t('설계자가 초안을 저장하면 여기에 보입니다.')}</p>}
-    <DraftSummary draft={draft} drafts={drafts} project={target?.project ?? ''} chatId={chatId} select={setSelected}
-      disabled={!detail.fresh || !!current.result} busy={current.busy} send={() => { void send(); }}
-      onCopyError={setCopyError} />
-    <DraftNotices copyError={copyError} error={current.error} result={current.result} />
+    <DraftSummary draft={draft} drafts={drafts} project={project} chatId={chatId} select={setSelected}
+      disabled={action.disabled} busy={action.busy} send={action.submit} onCopyError={setCopyError} />
+    <DraftNotices copyError={copyError} error={action.error} result={action.result} />
   </section>;
 }
