@@ -110,6 +110,8 @@
 .surface-toast-title.control-button { display: block; width: 100%; padding: 0; min-height: 24px; border: 0; text-align: left; color: inherit; font-weight: 600; white-space: normal; }
 .surface-toast-title .control-button-content { display: block; overflow-wrap: anywhere; }
 .surface-toast-description { font-size: var(--fs-sm); color: var(--text-sub); overflow-wrap: anywhere; }
+.surface-area-error { flex: none; padding: 0 var(--sp-3); }
+.surface-area-error[hidden] { display: none; }
 .surface-callout { display: flex; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-2) 0; color: var(--text); font-size: var(--fs-md); overflow-wrap: anywhere; }
 .surface-callout > svg { margin-top: var(--sp-1); color: var(--warn-icon); }
 .surface-callout[data-kind=error] { color: var(--danger-text); }

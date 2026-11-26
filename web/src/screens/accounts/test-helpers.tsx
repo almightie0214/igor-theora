@@ -8,6 +8,8 @@ import { initialSettings } from '../settings/test-helpers';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base, deferred } from '../../data/test-helpers';
 import { ReloadBoundary } from '../../header/ReloadBoundary';
+import { ToastProvider } from '../../parts/surfaces';
+import type { ToastStore } from '../../parts/surfaces';
 import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
 import { SettingsController } from '../settings/SettingsController';
 import { SettingsContext } from '../settings/contract';
@@ -104,7 +106,7 @@ export async function fixture(data = initial()) {
 }
 
 export async function mount(data = initial(), prepare?: (value: Awaited<ReturnType<typeof fixture>>) => void, navigation = false,
-  providers: readonly ProviderInfo[] = providerRows) {
+  providers: readonly ProviderInfo[] = providerRows, toastStore?: ToastStore) {
   applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const f = await fixture(data);
   prepare?.(f);
@@ -117,9 +119,8 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
   store.base(seed); store.setVisible(true);
   function Host() {
     const snapshot = useSyncExternalStore(f.controller.subscribe, f.controller.getSnapshot, f.controller.getSnapshot);
-    return <SettingsContext value={{ controller: f.controller, snapshot }}><ReloadBoundary>
-      <section.Component />
-    </ReloadBoundary></SettingsContext>;
+    const body = toastStore ? <ToastProvider store={toastStore}><section.Component /></ToastProvider> : <section.Component />;
+    return <SettingsContext value={{ controller: f.controller, snapshot }}><ReloadBoundary>{body}</ReloadBoundary></SettingsContext>;
   }
   const view = await act(async () => render(
     <ConsoleDataProvider store={store}>{navigation ? <CurrentProjectContext value="A"><RoutedApp routes={[

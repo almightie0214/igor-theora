@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import type { ErrorStore, ErrorNotice } from '../../data/errors';
 import type { EngineState } from '../../data/types';
 import { t } from '../../app/language';
@@ -6,21 +6,76 @@ import { Callout } from './TextSurfaces';
 import { useToasts } from './Toast';
 import type { ToastStore } from './toast-store';
 
+function isNodeHidden(node: HTMLElement): boolean {
+  for (let current: HTMLElement | null = node; current; current = current.parentElement) {
+    if (current.hidden || current.style.display === 'none') return true;
+  }
+  return false;
+}
+function hasOtherAreaError(ownerId: string, message: string): boolean {
+  if (!message || typeof document === 'undefined') return false;
+  for (const node of document.querySelectorAll<HTMLElement>('[role="alert"], .surface-callout[data-kind="error"]')) {
+    if (node.closest('.surface-toasts') || isNodeHidden(node)) continue;
+    const areaHost = node.closest<HTMLElement>('[data-area-error]');
+    if (areaHost?.dataset.areaError === ownerId) continue;
+    if (node.textContent?.includes(message)) return true;
+  }
+  return false;
+}
+function subscribeDocumentErrors(onStoreChange: () => void) {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {};
+  const observer = new MutationObserver(onStoreChange);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'style'] });
+  return () => observer.disconnect();
+}
+function AreaErrorBody({ message }: { message: string }) {
+  const id = useId();
+  const duplicated = useSyncExternalStore(
+    subscribeDocumentErrors,
+    () => hasOtherAreaError(id, message),
+    () => false,
+  );
+  return <div className="surface-area-error" data-area-error={id} hidden={duplicated || undefined}>
+    {!duplicated && <Callout kind="error">{message}</Callout>}
+  </div>;
+}
+
 /** ErrorStore owns request ordering and recovery; this is only its presentation. */
 export function AreaError({ errors }: { errors: ErrorStore }) {
   const { area } = useSyncExternalStore(errors.subscribe, errors.getSnapshot, errors.getSnapshot);
-  return area && <Callout kind="error">{area.error.message}</Callout>;
+  return area ? <AreaErrorBody message={area.error.message} /> : null;
 }
 export function ErrorToasts({ errors }: { errors: ErrorStore }) {
-  const store = useToasts(), seen = useRef(new WeakSet<ErrorNotice>());
+  const store = useToasts(), shown = useRef(new Map<ErrorNotice, number>());
   const { notices } = useSyncExternalStore(errors.subscribe, errors.getSnapshot, errors.getSnapshot);
   useEffect(() => {
+    const active = new Set(notices);
+    for (const [notice, id] of [...shown.current]) {
+      if (active.has(notice)) continue;
+      shown.current.delete(notice);
+      store.close(id);
+    }
     for (const notice of notices) {
-      if (seen.current.has(notice)) continue;
-      seen.current.add(notice);
-      store.show({ title: notice.error.message, key: notice.key, kind: 'error', onClose: () => errors.dismiss(notice) });
+      if (shown.current.has(notice)) continue;
+      const id = store.show({
+        title: notice.error.message, key: notice.key, kind: 'error',
+        onClose: () => {
+          if (shown.current.get(notice) !== id) return;
+          shown.current.delete(notice);
+          errors.dismiss(notice);
+        },
+      });
+      shown.current.set(notice, id);
     }
   }, [notices, errors, store]);
+  useEffect(() => {
+    const tracked = shown.current;
+    return () => {
+      const ids = [...tracked.values()];
+      tracked.clear();
+      ids.forEach(id => store.close(id));
+    };
+  }, [store]);
   return null;
 }
 type EngineNoticeState = {

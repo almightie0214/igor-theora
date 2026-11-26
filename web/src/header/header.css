@@ -28,6 +28,7 @@
 .header-engine .control-button-content { min-width: 0; }
 .header-engine-work { overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 .header-engine-popover { max-width: min(480px, var(--surface-width, 90vw)); }
+.header-engine-unavailable { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-md); }
 .header-engine-observation { padding-inline: var(--sp-2); font-size: var(--fs-sm); white-space: normal; overflow-wrap: anywhere; }
 .header-engine-observation p { margin-block: var(--sp-1); }
 .header-work-time.control-button { border: 0; background: transparent; color: var(--text-sub); font-size: var(--fs-sm); }

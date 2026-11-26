@@ -1,9 +1,16 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import type { EngineState } from '../../data';
 import { deferred } from '../../data/test-helpers';
-import { harness, json, projects } from './test-helpers';
+import { Header } from '../../header/Header';
+import { HeaderServices } from '../../header/HeaderServices';
+import { Shell } from '../../shell/Shell';
+import { ExecutionProvider } from '../detail/ExecutionControls';
+import { ProjectsScreen } from './ProjectsScreen';
+import { harness, json, projects, snapshot } from './test-helpers';
 
 const language = { langCode, languages, t };
 beforeEach(() => applyLanguage({ ...language, t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) }));
@@ -165,4 +172,59 @@ it('shows aggregate project summary counts and updates them on rows and base cha
     },
   }] }));
   expect(screen.getByText('프로젝트 2 · Goal 9 · 실행 3 · 대기 6')).toBeTruthy();
+});
+
+it('shows identical engine state across header, project table, and project detail header and hides engine toggle on error', async () => {
+  const originalWidth = window.innerWidth;
+  window.innerWidth = 1440; window.dispatchEvent(new Event('resize'));
+  try {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/projects');
+    const api = new ApiClient(async path => {
+      if (path === '/api/projects') return json({ projects });
+      if (path === '/api/design') return json({ chats: [] });
+      if (path === '/api/quotas') return json([]);
+      if (path.includes('/api/project-board')) return json({ goals: [] });
+      return json({});
+    });
+    const store = new ConsoleStore(api);
+    store.setVisible(true);
+    store.base({ sources: projects.map((project, i) => ({ project: project.id, current: i === 0, after: 0, snapshot: snapshot(project) })) });
+    render(<ConsoleDataProvider store={store}><ExecutionProvider><HeaderServices>
+      <Shell header={<Header />}><ProjectsScreen /></Shell>
+    </HeaderServices></ExecutionProvider></ConsoleDataProvider>);
+    await screen.findByRole('link', { name: 'Alpha' });
+    await user.click(within(alphaRow()).getByRole('button', { name: 'Goal · 개요' }));
+
+    const ready = { stage: 'ready', head: 'candidate' };
+    const cases: readonly [Partial<EngineState>, string][] = [
+      [{ rebuild: undefined }, '엔진 실행 중'],
+      [{ rebuild: ready }, '엔진 재시작 대기 중'],
+      [{ rebuild: ready, restarting: true }, '엔진 재시작 중'],
+      [{ rebuild: { stage: 'building' } }, '엔진 실행 중'],
+      [{ rebuild: { stage: 'failed', head: 'abc', error: 'compile' } }, '엔진 실행 중'],
+      [{ rebuild: ready, state: undefined, error: 'unreadable' }, '상태 확인 불가'],
+      [{ rebuild: ready, state: 'stopped', restarting: true }, '엔진 꺼짐'],
+      [{ rebuild: ready, state: 'stopped', parent_restart_required: true }, '엔진 꺼짐 · 엔진을 다시 켜야 합니다'],
+    ];
+    const baseEngine: EngineState = { state: 'running', restarting: false, parent_restart_required: false, error: '', projects: [{ path: projects[0].path, status: 'running' }] };
+    const tableRow = document.querySelector<HTMLElement>('a[href="/tasks?project=A"]')?.closest<HTMLElement>('[role=row]');
+    expect(tableRow).toBeTruthy();
+    for (const [patch, label] of cases) {
+      const next: EngineState = { ...baseEngine, ...patch };
+      act(() => store.rows({ source: 'A', engine: next }));
+      const trigger = screen.getByRole('button', { name: `엔진 상태 · ${label}` });
+      expect(trigger.textContent).toContain(label);
+      expect(tableRow!.textContent).toContain(label);
+      const detail = screen.getByRole('region', { name: 'Alpha' });
+      expect(within(detail).getByText(label)).toBeTruthy();
+      await user.click(trigger);
+      const hasToggle = screen.queryByRole('menuitem', { name: /엔진 켜기|엔진 끄기/ }) !== null;
+      expect(hasToggle).toBe(!next.error);
+      if (next.error) expect(within(screen.getByRole('menu', { name: '엔진 제어' }).closest('.header-engine-popover') as HTMLElement).getByText('상태 확인 불가')).toBeTruthy();
+      await user.keyboard('{Escape}');
+    }
+  } finally {
+    window.innerWidth = originalWidth; window.dispatchEvent(new Event('resize'));
+  }
 });

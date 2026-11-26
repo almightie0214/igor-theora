@@ -10,6 +10,9 @@ import './surfaces.css';
 const ToastContext = createContext<{
   store: ToastStore; register: (host: HTMLElement) => () => void;
 } | null>(null);
+export function useOptionalToasts() {
+  return useContext(ToastContext)?.store ?? null;
+}
 export function useToasts() {
   const value = useContext(ToastContext);
   if (!value) throw new Error('ToastProvider is required');

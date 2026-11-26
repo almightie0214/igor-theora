@@ -1,9 +1,13 @@
-import { expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
+import { applyLanguage } from '../app/language';
 import { ApiClient, ConsoleStore } from '../data';
 import { base, deferred } from '../data/test-helpers';
 import { Actions } from './actions';
 import { EngineControl, engineLabel, workingProjects } from './engine';
 import type { EngineClock } from './engine';
+
+beforeEach(() => applyLanguage({ langCode: 'ko', languages: [],
+  t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) }));
 
 it.each([
   [undefined, '상태 확인 불가'], [{ error: 'unreadable', state: 'running' }, '상태 확인 불가'],
@@ -33,4 +37,38 @@ it('registers named actions once, blocks duplicate writes, keeps explicit target
   response.resolve(new Response(JSON.stringify({ error: 'rejected' }), { status: 409 })); await expect(first).rejects.toThrow('rejected');
   expect(calls).toEqual(['/goal/stop?project=B']); unregister(); actions.register('local', () => 'done');
   expect(await actions.run('local')).toBe('done'); expect(await actions.run('absent')).toBeUndefined();
+});
+it('tracks engine action busy state per action, deduplicates same action, and explains cross-action conflicts', async () => {
+  const startReply = deferred<Response>(), restartReply = deferred<Response>(), calls: string[] = [];
+  const store = new ConsoleStore(new ApiClient(path => {
+    calls.push(path);
+    if (path === '/engine/start') return startReply.promise;
+    if (path === '/ui/restart') return restartReply.promise;
+    return Promise.resolve(new Response('{}'));
+  }));
+  store.base(base()); store.rows({ source: 'A', engine: { state: 'stopped' } }); store.setVisible(true);
+  const actions = new Actions(store.api);
+  ['engine-start', 'engine-stop', 'ui-stop', 'ui-restart'].forEach(name => actions.posted(name));
+  const control = new EngineControl(store, actions), stop = control.start();
+  const starting = control.request('engine-start');
+  await control.request('engine-start');
+  expect(calls).toEqual(['/engine/start']);
+  await control.request('ui-restart');
+  expect(calls).toEqual(['/engine/start']);
+  expect(control.getSnapshot().notice?.message).toBe('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.');
+  startReply.resolve(new Response('{}')); await starting;
+  // Still awaiting SSE home-engine observation: UI restart remains blocked with reason.
+  await control.request('ui-restart');
+  expect(calls).toEqual(['/engine/start']);
+  expect(control.getSnapshot().notice?.message).toBe('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.');
+  store.rows({ source: 'A', engine: { state: 'running' } });
+  expect(control.getSnapshot().pending).toBeNull();
+
+  const restarting = control.request('ui-restart');
+  await control.request('ui-restart');
+  await control.request('engine-stop');
+  expect(calls).toEqual(['/engine/start', '/ui/restart']);
+  expect(control.getSnapshot().notice?.message).toBe('UI 재시작 진행 중에는 엔진 끄기 동작을 실행할 수 없습니다.');
+  restartReply.resolve(new Response('{}')); await restarting;
+  stop();
 });

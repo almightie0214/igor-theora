@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import type { ToastStore } from '../../parts/surfaces';
+import { installedWindowHost } from '../../shell/window-host';
 import type { SettingsController } from '../settings/SettingsController';
 import type { AccountsData, AccountView, LoginState, PortalLogin } from './accountsModel';
 import { loginDone } from './accountsModel';
@@ -17,7 +18,8 @@ export function useAccountLogins(controller: SettingsController, data: AccountsD
   const complete = () => {
     const saved = (controller.savedData() ?? {}) as AccountsData;
     if (active.current && loginDone(saved.login, seq.current)) {
-      active.current = false; seq.current = null; setLogin(null); toasts.closeKey('login');
+      active.current = false; seq.current = null; setLogin(null);
+      toasts.closeKey('login'); toasts.closeKey('login-pending');
     }
     for (const [key, request] of portals.current) {
       if (!request.accepted || saved === request.base || !saved.portal_logins?.[key] || saved.portal_logins[key].pending) continue;
@@ -27,7 +29,7 @@ export function useAccountLogins(controller: SettingsController, data: AccountsD
   };
   useEffect(complete, [data, controller, toasts]);
   const connect = async (provider: string, account?: string) => {
-    if (active.current) { toasts.show({ title: t('로그인이 진행 중이다'), key: 'login', kind: 'info' }); return; }
+    if (active.current) { toasts.show({ title: t('로그인이 진행 중이다'), key: 'login-pending', kind: 'info' }); return; }
     active.current = true; seq.current = null; setLogin({ seq: -1, active: true });
     const popup = openLogin();
     try {
@@ -35,7 +37,8 @@ export function useAccountLogins(controller: SettingsController, data: AccountsD
       seq.current = typeof result.seq === 'number' ? result.seq : null;
       announce(result, popup, toasts); complete();
     } catch (failure) {
-      popup?.close(); active.current = false; seq.current = null; setLogin(null); throw failure;
+      popup?.close(); active.current = false; seq.current = null; setLogin(null);
+      toasts.closeKey('login'); toasts.closeKey('login-pending'); throw failure;
     }
   };
   const portal = async (view: AccountView) => {
@@ -58,6 +61,7 @@ export function useAccountLogins(controller: SettingsController, data: AccountsD
 }
 
 function openLogin(): Window | null {
+  if (installedWindowHost()) return null;
   try { const popup = window.open('about:blank', '_blank'); if (popup) popup.opener = null; return popup; }
   catch { return null; }
 }

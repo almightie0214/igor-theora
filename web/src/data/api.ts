@@ -63,14 +63,16 @@ export class ApiClient {
     }
   }
 
-  post<T extends object = Record<string, unknown>>(path: string, data: object, options: PostOptions = {}): Promise<T & { status: number }> {
+  async post<T extends object = Record<string, unknown>>(path: string, data: object, options: PostOptions = {}): Promise<T & { status: number }> {
     path = projectPath(path, options.project);
-    const request = this.errors.begin();
-    return this.send<T & { status: number }>(path, {
+    const request = this.errors.begin('POST ' + path);
+    const result = await this.send<T & { status: number }>(path, {
       method: 'POST', signal: options.signal, keepalive: !options.raw && path.startsWith('/settings/'),
       headers: { 'Content-Type': options.raw?.contentType ?? (options.form ? 'application/x-www-form-urlencoded' : 'application/json') },
       body: options.raw ? options.raw.body : options.form ? new URLSearchParams(data as Record<string, string>) : JSON.stringify(data),
     }, request, 'json');
+    this.errors.success(request);
+    return result;
   }
 
   private async send<T>(path: string, init: RequestInit, request: RequestIdentity, format: ReadFormat): Promise<T> {

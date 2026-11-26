@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDataSelector, usePanelRevision } from '../../data';
 import { useToasts } from '../../parts/surfaces';
 import { useSettings } from '../settings/contract';
@@ -21,16 +21,33 @@ export function useAccounts() {
     revision: JSON.stringify([revision, retry]) }], visible)[key];
   const { orders, reorder } = useAccountOrder(controller, data.accounts ?? emptyAccounts, toasts);
   const logins = useAccountLogins(controller, data, toasts);
-  const refreshing = useRef(false), [refreshBusy, setRefreshBusy] = useState(false);
+  const refreshScope = visible ? project : '';
+  const refreshing = useRef(false), refreshSerial = useRef(0);
+  const [busyScope, setBusyScope] = useState<string | null>(null);
+  useEffect(() => {
+    refreshSerial.current++;
+    refreshing.current = false;
+  }, [refreshScope]);
+  useEffect(() => () => { refreshSerial.current++; }, []);
+  const refreshBusy = visible && busyScope === refreshScope;
   const refresh = async () => {
     if (!visible || refreshing.current) return;
-    refreshing.current = true; setRefreshBusy(true);
+    const serial = ++refreshSerial.current, scope = refreshScope;
+    refreshing.current = true; setBusyScope(scope);
     try {
       const results = await Promise.allSettled([api.post('/quota/refresh', {}), controller.refresh(true, true)]);
+      if (serial !== refreshSerial.current) return;
       const failed = results.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
-    } catch (failure) { toasts.show({ title: message(failure), key: 'account-refresh', kind: 'error' }); }
-    finally { refreshing.current = false; setRefreshBusy(false); }
+      const settingsError = controller.getSnapshot().error;
+      if (settingsError) throw new Error(settingsError);
+      toasts.closeKey('account-refresh');
+    } catch (failure) {
+      if (serial !== refreshSerial.current) return;
+      toasts.show({ title: message(failure), key: 'account-refresh', kind: 'error' });
+    } finally {
+      if (serial === refreshSerial.current) { refreshing.current = false; setBusyScope(null); }
+    }
   };
   const credits = async (view: AccountView, allow: boolean) => {
     controller.schedule(`account-credit:${view.key}`, {
