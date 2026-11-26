@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { focusReady, focusVisible } from '../../../shell/ScreenRegion';
+import { activePanelTitle, focusReady, focusVisible } from '../../../shell/ScreenRegion';
 import type { PriorityRef } from './Priorities';
 
 export type PriorityFocusDestination =
@@ -37,11 +37,9 @@ export function removalFocusDestination(
 }
 
 function panelTitleOf(root: HTMLElement | null): HTMLElement | null {
-  const title = root?.closest('.shell-panel-detail')?.querySelector<HTMLElement>('[data-layout-focus="panel-title"]')
-    ?? root?.closest('.shell-panels')?.querySelector<HTMLElement>('[data-layout-focus="panel-title"]')
-    ?? root?.querySelector<HTMLElement>('[data-layout-focus="panel-title"]')
-    ?? null;
-  return focusReady(title) ? title : null;
+  return activePanelTitle(root?.closest('.shell-panel-detail'))
+    ?? activePanelTitle(root?.closest('.shell-panels'))
+    ?? activePanelTitle(root);
 }
 
 function rowOf(root: HTMLElement | null, project: string, goalId: string): HTMLElement | null {

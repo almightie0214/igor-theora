@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { FocusEvent } from 'react';
 import { layoutTarget } from './LayoutFocus';
-import { focusReady, focusVisible } from './ScreenRegion';
+import { activePanelTitle, focusReady, focusVisible } from './ScreenRegion';
 
 type PanelFocusArgs = {
   id: string | undefined;
@@ -13,9 +13,7 @@ type PanelFocusArgs = {
 };
 
 function findPanelTitle(detail: HTMLDivElement | null, heading: HTMLHeadingElement | null): HTMLElement | null {
-  if (focusReady(heading)) return heading;
-  return [...detail?.querySelectorAll<HTMLElement>('[data-layout-focus="panel-title"]') ?? []]
-    .find(focusReady) ?? null;
+  return focusReady(heading) ? heading : activePanelTitle(detail);
 }
 
 function focusZone(list: HTMLDivElement | null, detail: HTMLDivElement | null) {

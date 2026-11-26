@@ -12,7 +12,7 @@ import type { Project } from '../model';
 import { fixture, task } from '../test-helpers';
 import type { PriorityGoal } from './Priorities';
 import { priorityPanelDetail } from './PriorityPanel';
-import { removalFocusDestination } from './menu-handoff';
+import { removalFocusDestination, resolvePriorityFocus } from './menu-handoff';
 import { canStartPriorityDrag, priorityDragType, reorderedPriorityIds } from './priority-input';
 
 const defaultLanguage = { langCode, languages, t };
@@ -85,6 +85,12 @@ it('enforces drag-start eligibility, pure reorder transitions, per-project drag 
   expect(removalFocusDestination('A', [{ id: 'b' }, { id: 'c' }, { id: 'd' }], 'b')).toEqual({ kind: 'row', project: 'A', goalId: 'c' });
   expect(removalFocusDestination('A', [{ id: 'b' }, { id: 'c' }], 'c')).toEqual({ kind: 'row', project: 'A', goalId: 'b' });
   expect(removalFocusDestination('A', [{ id: 'b' }], 'b')).toEqual({ kind: 'title' });
+  const panelHost = document.createElement('div');
+  panelHost.innerHTML = '<div class="shell-panels"><div class="shell-panel-detail"><div hidden inert><h2 tabindex="-1" data-layout-focus="panel-title">Hidden head</h2></div><div class="shell-panel-body"><h2 tabindex="-1" data-layout-focus="panel-title">Visible head</h2><div class="priority-body"></div></div></div></div>';
+  document.body.append(panelHost);
+  try {
+    expect(resolvePriorityFocus(panelHost.querySelector('.priority-body'), { kind: 'title' })?.textContent).toBe('Visible head');
+  } finally { panelHost.remove(); }
 });
 
 it('renders inside PanelLayout, preserves row DOM identity and focus across SSE, and shows empty/unavailable states', () => {

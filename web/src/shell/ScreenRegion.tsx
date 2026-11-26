@@ -7,7 +7,7 @@ import type { Route } from '../app/route';
 import { ReloadActivity } from '../header/ReloadBoundary';
 import { TablePublicationContext } from '../parts/table/types';
 import { ScreenReturn, focusVisible, visibleHeading } from './ScreenReturn';
-export { focusReady, focusVisible } from './ScreenReturn';
+export { activePanelTitle, focusReady, focusVisible } from './ScreenReturn';
 
 type Position = { node: HTMLElement; top: number; left: number };
 
