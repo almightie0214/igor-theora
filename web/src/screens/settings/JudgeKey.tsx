@@ -1,43 +1,65 @@
-import { useState } from 'react';
 import { t } from '../../app/language';
-import { SmallLabelButton, IconButton, TextInput } from '../../parts/controls';
+import { IconButton, TextInput } from '../../parts/controls';
 import { ConfirmDialog } from '../../parts/surfaces';
-import { useSettings, useSettingsForm } from './contract';
-import { message } from './SettingsController';
+import { useSettings } from './contract';
+import { SaveState, useCommitField } from './fields';
+import type { SettingsData } from './types';
 
-const keyDescription = (service: string) => service === 'google' ? t('무료 등급에서는 보낸 내용을 Google이 제품 개선에 사용할 수 있습니다.') : undefined;
+function keyServiceInfo(service: 'typesafe' | 'google', judge: SettingsData['judge']) {
+  if (service === 'google') {
+    return {
+      label: t('Google API 키'),
+      name: t('Google API 키'),
+      hasKey: !!judge?.google_key,
+      url: judge?.google_console_url,
+      linkLabel: t('Google AI Studio 키 발급'),
+      description: t('무료 등급에서는 보낸 내용을 Google이 제품 개선에 사용할 수 있습니다.'),
+      serviceBody: { service },
+    };
+  }
+  return {
+    label: t('API 키'),
+    name: t('Jev 키'),
+    hasKey: !!judge?.key,
+    url: judge?.console_url,
+    linkLabel: t('TypeSafe 콘솔'),
+    description: undefined,
+    serviceBody: {},
+  };
+}
 
 export function JudgeKey({ service }: { service: 'typesafe' | 'google' }) {
   const { controller, snapshot } = useSettings();
-  const id = `key:${service}`, form = useSettingsForm(id, '');
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const judge = snapshot.data?.judge;
-  const google = service === 'google';
-  const name = google ? t('Google API 키') : t('Jev 키');
-  const hasKey = google ? judge?.google_key : judge?.key;
-  const url = google ? judge?.google_console_url : judge?.console_url;
-  const serviceBody = google ? { service } : {};
-  const save = async () => {
-    if (busy) return;
-    const generation = form.generation ?? 0;
-    setBusy(true); setError('');
-    try {
-      await controller.track(controller.api.post('/judge/key', { ...serviceBody, key: form.value }));
-      controller.clearForm(id, generation);
-      await controller.refresh();
-    } catch (failure) { setError(message(failure)); }
-    finally { setBusy(false); }
-  };
+  const id = `key:${service}`;
+  const entry = snapshot.saves.get(id);
+  const busy = entry?.phase === 'pending' || entry?.phase === 'saving';
+  const info = keyServiceInfo(service, snapshot.data?.judge);
+  const field = useCommitField({
+    id,
+    saved: '',
+    same: raw => !raw,
+    samePending: (raw, payload) => payload.key === raw,
+    spec: raw => ({
+      path: '/judge/key',
+      payload: { ...info.serviceBody, key: raw },
+      onSuccess: () => { void controller.refresh(); },
+    }),
+  });
+
   return <div className="settings-stack">
-    <TextInput label={google ? name : t('API 키')} type="password" autoComplete="off" value={form.value}
-      error={error} onChange={value => { form.change(value); setError(''); }}
-      description={keyDescription(service)} />
-    <div className="settings-actions"><SmallLabelButton isDisabled={busy} onPress={() => { form.cancel(); setError(''); }}>{t('취소')}</SmallLabelButton>
-      <SmallLabelButton isBusy={busy} onPress={() => { void save(); }}>{t('저장')}</SmallLabelButton>
-      <ConfirmDialog trigger={<IconButton label={t('키 삭제')} icon="trash" variant="danger" isDisabled={!hasKey || busy} />}
-        title={t('삭제')} description={t('{0}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.', name)} confirmLabel={t('삭제')}
-        onConfirm={async () => { await controller.track(controller.api.post('/judge/delete', serviceBody)); await controller.refresh(); }} />
+    <TextInput {...field.feedback} label={info.label} type="password" autoComplete="off" value={field.value}
+      onChange={value => {
+        if (!value) { controller.clearForm(id); controller.cancelPending(id); return; }
+        field.onChange(value);
+      }}
+      {...field.handlers}
+      description={info.description} />
+    <SaveState id={id} />
+    <div className="settings-actions">
+      <ConfirmDialog trigger={<IconButton label={t('키 삭제')} icon="trash" variant="danger" isDisabled={!info.hasKey || busy} />}
+        title={t('삭제')} description={t('{0}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.', info.name)} confirmLabel={t('삭제')}
+        onConfirm={async () => { await controller.track(controller.api.post('/judge/delete', info.serviceBody)); await controller.refresh(); }} />
     </div>
-    <p role="status">{hasKey ? t('키 있음') : t('키 없음')}{url && <> · <a href={url} target="_blank" rel="noopener noreferrer">{google ? t('Google AI Studio 키 발급') : t('TypeSafe 콘솔')}</a></>}</p>
+    <p role="status">{info.hasKey ? t('키 있음') : t('키 없음')}{info.url && <> · <a href={info.url} target="_blank" rel="noopener noreferrer">{info.linkLabel}</a></>}</p>
   </div>;
 }

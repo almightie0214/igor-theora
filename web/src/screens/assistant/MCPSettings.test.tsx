@@ -1,16 +1,18 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useReload } from '../../header/ReloadBoundary';
 import { mountAssistant } from './test-helpers';
 import { base, deferred } from '../../data/test-helpers';
 
-it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset: 'search' }], ['GitHub', { preset: 'github', token: 'secret-pat' }]])('MCP preset %s uses one write and reports its next-turn effect', async (name, body) => {
+afterEach(() => { vi.useRealTimers(); });
+
+it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset: 'search' }], ['GitHub', { preset: 'github', token: 'secret-pat' }]])('MCP preset %s uses one write, preserves an incomplete custom draft, and reports its next-turn effect', async (name, body) => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
   fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'secret-pat' } });
   await user.click(screen.getByText('직접 추가'));
   fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'custom-draft' } });
-  fireEvent.change(screen.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'custom server' } });
   fireEvent.change(screen.getByLabelText('토큰 (선택)'), { target: { value: 'custom-token' } });
   f.calls.length = 0;
   await user.click(screen.getByRole('button', { name: String(name) }));
@@ -18,29 +20,54 @@ it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset:
   expect(f.calls).toEqual([{ path: '/mcp/add', method: 'POST', body }]);
   expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe(name === 'GitHub' ? '' : 'secret-pat');
   expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('custom-draft');
-  expect((screen.getByLabelText('명령 (공백으로 구분)') as HTMLInputElement).value).toBe('custom server');
   expect((screen.getByLabelText('토큰 (선택)') as HTMLInputElement).value).toBe('custom-token');
 });
-it('MCP custom add preserves inputs on failure, locks all writers and confirms server deletion', async () => {
+
+it('MCP custom add requires explicit button confirmation, validates incomplete bundles, retries failures, locks writers, and confirms deletion', async () => {
   const f = mountAssistant('mcp'), user = userEvent.setup();
   await screen.findByText('연결됨'); await user.click(screen.getByText('직접 추가'));
-  const values = { '이름': 'notes', '명령 (공백으로 구분)': 'notes server', '또는 HTTPS URL': '', '토큰 (선택)': 'keep-token', '읽기 도구 (공백으로 구분)': 'read list' };
   const custom = within(screen.getByText('직접 추가').closest('details')!);
+  expect(custom.getByRole('button', { name: '취소' })).toBeTruthy();
+  expect(custom.getByRole('button', { name: '추가' })).toBeTruthy();
+
+  // Incomplete custom server shows reason on button click and never posts.
   fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'keep-pat' } });
-  for (const [label, value] of Object.entries(values)) fireEvent.change(custom.getByLabelText(label), { target: { value } });
-  f.calls.length = 0; f.state.status = 400;
-  await user.click(screen.getByRole('button', { name: '추가' })); await screen.findByText('save refused');
-  expect((screen.getByLabelText('토큰 (선택)') as HTMLInputElement).value).toBe('keep-token');
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'notes' } });
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  expect(custom.getByText('명령 또는 HTTPS URL 중 하나만 입력하세요.')).toBeTruthy();
+  f.calls.length = 0;
+
+  // Completing all fields never posts on typing, Enter, blur, or after 1s timer; only clicking [추가] posts once.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const commandInput = custom.getByLabelText('명령 (공백으로 구분)');
+  fireEvent.change(commandInput, { target: { value: 'notes server' } });
+  fireEvent.change(custom.getByLabelText('토큰 (선택)'), { target: { value: 'keep-token' } });
+  fireEvent.change(custom.getByLabelText('읽기 도구 (공백으로 구분)'), { target: { value: 'read list' } });
+  fireEvent.keyDown(commandInput, { key: 'Enter' });
+  fireEvent.blur(commandInput);
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(f.calls).toHaveLength(0);
+  vi.useRealTimers();
+
+  f.state.status = 400;
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  await screen.findByText('save refused');
   expect(f.calls).toHaveLength(1);
+  expect(screen.queryByText('notes')).toBeNull();
+  expect((custom.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('notes');
+  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('keep-pat');
+
+  // Retry locks all writers while pending and adds the server on success.
   f.state.status = 200; const held = deferred<Response>(); f.state.post = held.promise;
-  await user.click(screen.getByRole('button', { name: '추가' }));
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
   expect(screen.getByRole('button', { name: '웹 검색' }).hasAttribute('disabled')).toBe(true);
   await user.click(screen.getByRole('button', { name: '웹 검색' })); expect(f.calls).toHaveLength(2);
   await act(async () => held.resolve(Response.json({}))); f.state.post = null;
   await screen.findByText('notes');
-  expect(f.calls[1].body).toEqual({ name: 'notes', command: 'notes server', url: '', token: 'keep-token', tools: 'read list' });
   expect((custom.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('');
+  expect(f.calls[1].body).toEqual({ name: 'notes', command: 'notes server', url: '', token: 'keep-token', tools: 'read list' });
   expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('keep-pat');
+
   const table = within(screen.getByRole('grid', { name: 'MCP' }));
   const row = table.getAllByRole('row').find(row => row.textContent?.includes('notes'))!;
   await user.click(within(row).getByRole('button', { name: '삭제' }));
@@ -51,18 +78,29 @@ it('MCP custom add preserves inputs on failure, locks all writers and confirms s
   await waitFor(() => expect(screen.queryByText('notes')).toBeNull());
   expect(f.calls[2]).toEqual({ path: '/mcp/delete', method: 'POST', body: { name: 'notes' } });
 });
-it('cancelling a custom MCP registration does not discard a separate GitHub credential draft', async () => {
+
+it('rejects invalid MCP names and non-HTTPS URLs on button click with clear reasons without writing', async () => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
   await user.click(screen.getByText('직접 추가'));
-  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'pending-pat' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'cancel-this' } });
+  const custom = within(screen.getByText('직접 추가').closest('details')!);
   f.calls.length = 0;
-  await user.click(screen.getByRole('button', { name: '취소' }));
-  expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('');
-  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('pending-pat');
+
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'BAD_NAME' } });
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  expect(custom.getByText('MCP 서버 이름은 영문 소문자·숫자·하이픈 1~16자입니다.')).toBeTruthy();
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'docs' } });
+  fireEvent.change(custom.getByLabelText('또는 HTTPS URL'), { target: { value: 'http://insecure.invalid' } });
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  expect(custom.getByText('사용자 정보 없는 https:// 주소를 입력하세요.')).toBeTruthy();
   expect(f.calls).toHaveLength(0);
+
+  fireEvent.change(custom.getByLabelText('또는 HTTPS URL'), { target: { value: 'https://docs.invalid/mcp' } });
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  await screen.findByText('docs');
+  expect(f.calls).toEqual([{ path: '/mcp/add', method: 'POST', body: { name: 'docs', command: '', url: 'https://docs.invalid/mcp', token: '', tools: '' } }]);
 });
+
 it('a read started before a successful MCP write cannot erase its acknowledged row', async () => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
@@ -73,6 +111,7 @@ it('a read started before a successful MCP write cannot erase its acknowledged r
   await act(async () => old.resolve(Response.json({ servers: [] })));
   expect(screen.getByRole('button', { name: /fetch.*uvx/ })).toBeTruthy();
 });
+
 it('MCP read failure is explicit and does not erase a custom form during visibility resync', async () => {
   const f = mountAssistant('mcp'), user = userEvent.setup(); await screen.findByText('연결됨');
   await user.click(screen.getByText('직접 추가')); fireEvent.change(screen.getByRole('textbox', { name: '이름' }), { target: { value: 'unsaved' } });
@@ -83,16 +122,15 @@ it('MCP read failure is explicit and does not erase a custom form during visibil
   expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('unsaved');
   expect(screen.getByText('연결됨')).toBeTruthy();
 });
+
 it('keeps the read-failure notice and never claims an unconfirmed empty list while the retry round runs', async () => {
   const f = mountAssistant('mcp', []);
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
-  // The list read fails first, so the screen has no data to stand on.
   f.state.mcpStatus = 500;
   f.state.mcpRead = null;
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await screen.findByRole('alert');
   expect(screen.getByText('조회 실패')).toBeTruthy();
-  // A second signal starts the retry round; the failure must stay visible for its whole duration.
   const retry = deferred<Response>();
   f.state.mcpStatus = 200;
   f.state.mcpRead = retry.promise;
@@ -105,6 +143,7 @@ it('keeps the read-failure notice and never claims an unconfirmed empty list whi
   await screen.findByText('recovered');
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
 it('does not abort an in-flight MCP read on login signals and runs one follow-up round', async () => {
   const f = mountAssistant('mcp', []);
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
@@ -126,15 +165,14 @@ it('does not abort an in-flight MCP read on login signals and runs one follow-up
   expect(await screen.findByText('second-srv')).toBeTruthy();
   expect(f.mcpSignals).toHaveLength(3);
 });
+
 it('applies async MCP updates on top of live server-reloaded state and isolates in-flight writes across project switches', async () => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
   await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
 
-  // 1) Optimistic add creates write=1 with fetch(pending).
   await user.click(screen.getByRole('button', { name: '웹 페이지 읽기' }));
   await screen.findByRole('button', { name: /fetch.*uvx/ });
 
-  // 2) Start a second POST (search) and hold it; while it is in flight, a login SSE re-read settles connected fetch + notes.
   const searchPost = deferred<Response>();
   f.state.post = searchPost.promise;
   await user.click(screen.getByRole('button', { name: '웹 검색' }));
@@ -149,7 +187,6 @@ it('applies async MCP updates on top of live server-reloaded state and isolates 
   f.state.mcpRead = null;
   await screen.findByText('notes');
 
-  // 3) Resolving the pre-refresh POST closure must apply on top of the live server-reloaded list, keeping notes and connected fetch.
   await act(async () => searchPost.resolve(Response.json({})));
   f.state.post = null;
   await screen.findByRole('button', { name: /search.*duckduckgo/ });
@@ -159,7 +196,6 @@ it('applies async MCP updates on top of live server-reloaded state and isolates 
   expect(within(fetchRow).queryByText('대기')).toBeNull();
   expect(table.getByText('notes')).toBeTruthy();
 
-  // 4) Start a POST on project A, switch currentProject to B while B's initial read is in flight, then finish A's POST before B's read resolves.
   const stalePost = deferred<Response>();
   f.state.post = stalePost.promise;
   await user.click(screen.getByRole('button', { name: 'GitHub' }));
@@ -175,7 +211,6 @@ it('applies async MCP updates on top of live server-reloaded state and isolates 
   expect(screen.queryByRole('button', { name: /search.*duckduckgo/ })).toBeNull();
   expect(screen.getByRole('button', { name: '웹 페이지 읽기' }).hasAttribute('disabled')).toBe(true);
 
-  // Project A's stale POST completing must not increment B's write counter or discard B's incoming initial /api/mcp response.
   await act(async () => stalePost.resolve(Response.json({})));
   f.state.post = null;
   expect(screen.getByText('불러오는 중…')).toBeTruthy();
@@ -186,7 +221,6 @@ it('applies async MCP updates on top of live server-reloaded state and isolates 
   ] })));
   await screen.findByText('beta-srv');
 
-  // 5) Returning to project A starts a fresh read without reviving previous visit rows.
   const alphaAgain = deferred<Response>();
   f.state.mcpRead = alphaAgain.promise;
   const alphaBase = base('A');
@@ -198,4 +232,85 @@ it('applies async MCP updates on top of live server-reloaded state and isolates 
     { name: 'alpha-fresh', kind: 'url', url: 'https://alpha.invalid', state: 'connected', tool_count: 1 },
   ] })));
   await screen.findByText('alpha-fresh');
+});
+
+it('trims custom MCP url and command payloads identically to validation', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  await user.click(screen.getByText('직접 추가'));
+  const custom = within(screen.getByText('직접 추가').closest('details')!);
+  f.calls.length = 0;
+
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'docs' } });
+  fireEvent.change(custom.getByLabelText('또는 HTTPS URL'), { target: { value: '  https://docs.invalid/mcp  ' } });
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  await screen.findByText('docs');
+  expect(f.calls[0]).toEqual({ path: '/mcp/add', method: 'POST', body: { name: 'docs', command: '', url: 'https://docs.invalid/mcp', token: '', tools: '' } });
+
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'runner' } });
+  fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: '  uvx fetch  ' } });
+  fireEvent.change(custom.getByLabelText('또는 HTTPS URL'), { target: { value: '   ' } });
+  await user.click(custom.getByRole('button', { name: '추가' }));
+  await screen.findByText('runner');
+  expect(f.calls[1]).toEqual({ path: '/mcp/add', method: 'POST', body: { name: 'runner', command: 'uvx fetch', url: '', token: '', tools: '' } });
+});
+
+it('never autosaves custom MCP form on unmount or timer, clears dirty on cancel or erased GitHub PAT, and keeps PAT on custom cancel', async () => {
+  function ReloadTrigger() {
+    const reload = useReload();
+    return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
+  }
+  const f = mountAssistant('mcp', [], undefined, [{ id: 'reload', tab: 'mcp', order: 99, needsServerSettings: false, Component: ReloadTrigger }]);
+  const user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  await user.click(screen.getByText('직접 추가'));
+  const custom = within(screen.getByText('직접 추가').closest('details')!);
+  f.calls.length = 0;
+
+  // Cancelling custom form clears custom fields while keeping GitHub PAT.
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: 'pat' } });
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'notes' } });
+  fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'notes server' } });
+  await user.click(custom.getByRole('button', { name: '취소' }));
+  expect((custom.getByLabelText('이름') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('GitHub PAT') as HTMLInputElement).value).toBe('pat');
+
+  // Erasing GitHub PAT back to empty leaves no dirty draft on reload.
+  fireEvent.change(screen.getByLabelText('GitHub PAT'), { target: { value: '' } });
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+
+  // Leaving the screen with an unconfirmed custom MCP draft sends zero /mcp/add writes.
+  f.calls.length = 0;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'leave-save' } });
+  fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'leave cmd' } });
+  act(() => { vi.advanceTimersByTime(1000); });
+  f.unmount();
+  await act(async () => { await Promise.resolve(); });
+  expect(f.calls.filter(call => call.path === '/mcp/add')).toHaveLength(0);
+});
+
+it('preserves a newer GitHub PAT draft when retrying an older failed GitHub preset add', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  const pat = screen.getByLabelText('GitHub PAT') as HTMLInputElement;
+  f.calls.length = 0;
+
+  f.state.status = 500;
+  fireEvent.change(pat, { target: { value: 'bad-pat' } });
+  await user.click(screen.getByRole('button', { name: 'GitHub' }));
+  await screen.findByText('save refused');
+
+  // Edit the PAT to a newer unsent value, then click retry for the failed 'bad-pat' request.
+  fireEvent.change(pat, { target: { value: 'new-pat' } });
+  f.state.status = 200;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  await screen.findByText('github');
+  expect(f.calls).toEqual([
+    { path: '/mcp/add', method: 'POST', body: { preset: 'github', token: 'bad-pat' } },
+    { path: '/mcp/add', method: 'POST', body: { preset: 'github', token: 'bad-pat' } },
+  ]);
+  expect(pat.value).toBe('new-pat');
 });

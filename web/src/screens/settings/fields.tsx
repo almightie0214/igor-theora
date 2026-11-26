@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { Input, Label, TextField, Slider, SliderTrack, SliderThumb, SliderFill, SliderOutput } from 'react-aria-components';
 import { t } from '../../app/language';
 import { Icon, SmallLabelButton } from '../../parts/controls';
 import { useSettings } from './contract';
+import type { SaveSpec } from './types';
 
 export function TranslatedSlot({ text, children }: { text: string; children: ReactNode }) {
   const index = text.indexOf('\u0000');
@@ -21,15 +23,127 @@ export function SaveState({ id }: { id: string }) {
 export function Section({ id, title, description, children, actions }: { id: string; title: string; description?: string; children: ReactNode; actions?: ReactNode }) {
   return <section className="settings-section" id={id}><div className="settings-section-head"><h2>{title}</h2>{actions}</div>{description && <p>{description}</p>}{children}</section>;
 }
+export function isCommitEnter(event: KeyboardEvent, composing: boolean) {
+  return event.key === 'Enter' && !event.repeat && !composing && !event.nativeEvent.isComposing && event.keyCode !== 229;
+}
+export function useCommitHandlers(onCommit: (source: 'enter' | 'blur') => void, { blur = true }: { blur?: boolean } = {}) {
+  const composing = useRef(false);
+  const pendingBlur = useRef(false);
+  const focused = useRef(false);
+  const mounted = useRef(true);
+  const commitRef = useRef(onCommit);
+  useLayoutEffect(() => { commitRef.current = onCommit; });
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  return {
+    onFocus: () => {
+      focused.current = true;
+      pendingBlur.current = false;
+    },
+    onCompositionStart: () => {
+      composing.current = true;
+      pendingBlur.current = false;
+    },
+    onCompositionEnd: () => {
+      composing.current = false;
+      if (!blur || !pendingBlur.current) return;
+      pendingBlur.current = false;
+      commitRef.current('blur');
+      queueMicrotask(() => {
+        if (mounted.current && !focused.current && !composing.current) commitRef.current('blur');
+      });
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      pendingBlur.current = false;
+      if (!isCommitEnter(event, composing.current)) return;
+      event.preventDefault();
+      commitRef.current('enter');
+    },
+    onBlur: () => {
+      const wasComposing = composing.current;
+      focused.current = false;
+      composing.current = false;
+      if (!blur) { pendingBlur.current = false; return; }
+      pendingBlur.current = wasComposing;
+      commitRef.current('blur');
+    },
+  };
+}
+export type CommitFieldOptions = {
+  id: string;
+  saved: string;
+  validate?: (raw: string) => string;
+  same?: (raw: string, saved: string) => boolean;
+  samePending?: (raw: string, payload: Record<string, unknown>) => boolean;
+  spec: (raw: string) => SaveSpec;
+  trimClean?: boolean;
+};
+function activeAction(active: { phase: string; error: string; payload: Record<string, unknown> } | undefined, raw: string, source: 'enter' | 'blur',
+  samePending?: (raw: string, payload: Record<string, unknown>) => boolean) {
+  if (!active || !samePending?.(raw, active.payload)) return 'proceed';
+  if (active.phase === 'pending' || active.phase === 'saving') return 'attach';
+  if (source === 'blur' && active.phase === 'invalid' && !active.error) return 'skip';
+  return 'proceed';
+}
+export function useCommitField({ id, saved, validate, same, samePending, spec, trimClean }: CommitFieldOptions) {
+  const { controller, snapshot } = useSettings();
+  const draft = controller.form<string>(id);
+  const value = draft ? draft.value : saved;
+  const entry = snapshot.saves.get(id);
+  const liveError = draft && validate ? validate(draft.value) : '';
+  const error = liveError || (entry?.phase === 'invalid' ? entry.error : '');
+  const feedback = useFieldFeedback(id);
+
+  const commit = (source: 'enter' | 'blur') => {
+    const current = controller.form<string>(id);
+    if (!current) return;
+    const raw = current.value;
+    const action = activeAction(controller.getSnapshot().saves.get(id), raw, source, samePending);
+    if (action === 'attach') { controller.attachForm(id, current.generation); return; }
+    if (action === 'skip' || validate?.(raw)) return;
+    if (!controller.isSending(id) && (same ? same(raw, saved) : raw === saved)) {
+      controller.cancelPending(id);
+      controller.clearForm(id);
+      return;
+    }
+    const built = spec(raw);
+    controller.schedule(id, {
+      ...built,
+      revertOnError: true,
+      onSuccess: (result, formGeneration) => {
+        if (formGeneration !== undefined) controller.clearForm(id, formGeneration);
+        built.onSuccess?.(result, formGeneration);
+      },
+    });
+  };
+  const onChange = (next: string) => {
+    const sending = controller.isSending(id);
+    if (!sending && next === saved) {
+      controller.cancelPending(id);
+      controller.clearForm(id);
+      return;
+    }
+    const clean = !sending && !!trimClean && (next === '' || !!next.trim()) && next.trim() === saved;
+    if (clean || entry?.phase === 'invalid') controller.cancelPending(id);
+    controller.edit(id, next, clean);
+  };
+  const handlers = useCommitHandlers(commit);
+  return { value, error, feedback, onChange, handlers, commit };
+}
 /** Keeps raw invalid number/time input, unlike NumberField's normalized numeric value. */
-export function RawField({ id, label, value, onChange, type = 'text', error, description, saveId }: {
+export function RawField({ id, label, value, onChange, onFocus, onBlur, onKeyDown, onCompositionStart, onCompositionEnd, type = 'text', error, description, saveId }: {
   id: string; label: string; value: string; onChange: (value: string) => void;
+  onFocus?: () => void; onBlur?: () => void; onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onCompositionStart?: () => void; onCompositionEnd?: () => void;
   type?: 'text' | 'number' | 'time'; error?: string; description?: string; saveId?: string;
 }) {
   const feedback = useFieldFeedback(saveId);
   return <TextField {...feedback} id={id} className="control-field" data-size="normal" isInvalid={!!error || feedback.isInvalid}>
     <Label className="control-label">{label}</Label>
     <Input type={type} value={value} onChange={event => onChange(event.currentTarget.value)}
+      onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown} onCompositionStart={onCompositionStart} onCompositionEnd={onCompositionEnd}
       aria-invalid={!!error || feedback.isInvalid} aria-describedby={error ? `${id}-error` : feedback['aria-describedby']} className="control-input" />
     {description && <p className="control-description">{description}</p>}
     {error && <p role="alert" id={`${id}-error`} className="settings-error">{error}</p>}
