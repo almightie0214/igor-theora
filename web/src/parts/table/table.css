@@ -56,6 +56,17 @@
   .data-table :is(td, th), .data-table .table-group td { height: 44px; padding-top: 0; padding-bottom: 0; }
   .data-table .table-sort, .data-table .table-group-toggle { min-height: 44px; }
   .table-row-actions { opacity: 1; gap: 0; }
+  .data-table td[data-kind="title"] .table-cell-content { white-space: normal; }
+  .data-table td[data-kind="title"] a[href] {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    min-height: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 @media (width < 689px) {
   .table-column-label { overflow-x: auto; text-overflow: clip; }

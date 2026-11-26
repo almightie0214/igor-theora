@@ -36,4 +36,32 @@ test.describe('touch Goal board', () => {
     await page.keyboard.press('Escape');
     await expect(table.getByRole('button', { name: /상태 필터.*1개 선택/ })).toBeFocused();
   });
+
+  test('long Goal title wraps onto two lines on a 390px touch screen and opens the Goal', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/tasks?view=goals');
+    const table = page.getByRole('grid', { name: 'Goal별', exact: true });
+    await expect(table).toBeVisible();
+    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
+    const link = table.locator('.goal-board-title > a').first();
+    await expect(link).toBeVisible();
+    const title = await link.innerText();
+    const visibleLines = await link.evaluate(node => {
+      const target = node.firstElementChild instanceof HTMLElement ? node.firstElementChild : node;
+      const box = target.getBoundingClientRect();
+      const range = document.createRange();
+      const textNode = target.firstChild;
+      if (!textNode) return 0;
+      range.selectNodeContents(textNode);
+      return new Set(
+        [...range.getClientRects()]
+          .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
+          .map(rect => Math.round(rect.top)),
+      ).size;
+    });
+    expect(visibleLines).toBe(2);
+    await link.tap();
+    await expect(page).toHaveURL(/\/goal\//);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  });
 });

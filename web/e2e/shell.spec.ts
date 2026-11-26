@@ -59,3 +59,42 @@ test('phone navigation exposes secondary destinations through a keyboard menu', 
   await page.goBack();
   await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
 });
+
+test('clipped Task title shows one tooltip on hover and keyboard focus, skips unclipped and titled cells', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.clock.install();
+  await page.goto('/tasks');
+  const table = page.getByRole('grid', { name: 'Task 보드', exact: true });
+  const taskLink = table.locator('.board-task a').first();
+  await expect(taskLink).toBeVisible();
+  const fullTitle = await taskLink.innerText();
+  expect(await taskLink.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(true);
+
+  await taskLink.hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.clock.runFor(400);
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
+  await expect(page.getByRole('tooltip')).toHaveText(fullTitle);
+
+  await page.getByRole('banner').hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  const titled = table.locator('.board-goal span[title]').first();
+  await expect(titled).toBeVisible();
+  expect(await titled.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(true);
+  await titled.hover();
+  await page.clock.runFor(400);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await taskLink.focus();
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
+  await expect(page.getByRole('tooltip')).toHaveText(fullTitle);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => taskLink.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await taskLink.hover();
+  await page.clock.runFor(400);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
