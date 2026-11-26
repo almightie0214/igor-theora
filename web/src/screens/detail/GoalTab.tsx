@@ -11,7 +11,6 @@ import { bulkExecutionNext, goalLabel, stamp, taskLabel, taskStatus } from './la
 import type { ExecutionControl, Goal, TaskTarget } from './types';
 import { useGoalDetail, useOwnedDraft } from './useTaskDetail';
 import type { DetailOptions, DraftSnapshot, GoalDetail } from './useTaskDetail';
-import { useDetailMarkdown } from './OverviewTab';
 import type { OpenTask } from './OverviewTab';
 import './content.css';
 
@@ -93,14 +92,14 @@ function issueAddress(repo: unknown, issue?: number) {
   } catch { return; }
 }
 function GoalContent({ goal, selected, onOpenTask }: { goal: ContentGoal; selected?: TaskTarget; onOpenTask: OpenTask }) {
-  const context = useDetailMarkdown(goal.project), owner = useExecution();
+  const owner = useExecution();
   const repo = useDataSelector(state => state.sources[goal.project]?.project?.repo);
   const issue = issueAddress(repo, goal.issue);
   const execution = goal.execution as ExecutionControl | undefined;
   const next = bulkExecutionNext(goal.tasks.map(task => owner.decorate({ ...task, project: goal.project, execution_control: execution })));
   return <>
     <h2>{contentLabel(goal)}</h2>
-    <Markdown text={goal.summary} {...context} scope={`goal-summary/${goal.id}`} />
+    <Markdown text={goal.summary} project={goal.project} scope={`goal-summary/${goal.id}`} />
     <div className="detail-content-actions">
       {goal.status && <StatusIndicator status={goal.status} />}
       {!!goal.issue && (issue ? <a href={issue} target="_blank" rel="noopener noreferrer">issue #{goal.issue}</a> : <span>issue #{goal.issue}</span>)}
@@ -117,7 +116,7 @@ function GoalContent({ goal, selected, onOpenTask }: { goal: ContentGoal; select
           {task.status === 'done' ? '[x]' : '[ ]'} {taskLabel(task)}</SmallLabelButton> },
         { id: 'status', label: t('상태'), minWidth: 80, render: task => <StatusIndicator status={taskStatus(task)} /> },
       ]} items={goal.tasks.map(task => ({ id: task.id, textValue: taskLabel(task), value: task }))} emptyState={t('Task가 없습니다.')} />
-    <Markdown text={goal.design || goal.spec} {...context} scope={`goal-spec/${goal.id}`} />
+    <Markdown text={goal.design || goal.spec} project={goal.project} scope={`goal-spec/${goal.id}`} />
   </>;
 }
 export function GoalTab({ target, onOpenTask, selected, active = true, refreshToken = 0 }: {

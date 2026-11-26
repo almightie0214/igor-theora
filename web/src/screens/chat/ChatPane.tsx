@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import type { Row } from '../../data';
@@ -9,7 +9,7 @@ import { ChatReading } from './ChatReading';
 import { ChatHeading } from './contents';
 import { ChatSessionContext, useSession } from './session';
 import { failureNews, taskNews, timeline } from './timeline';
-import { ComposerSession, ComposerTranscript } from './compose/ComposerSession';
+import { ComposerSession, ComposerTranscript, useOptionalComposer } from './compose/ComposerSession';
 import { ChatComposer } from './compose/ChatComposer';
 import { runningTurn } from './types';
 import type { ChatRead } from './types';
@@ -17,24 +17,53 @@ import type { GoalTasks } from './useGoalTasks';
 import { GoalReadError } from './GoalReadError';
 import './chat.css';
 
+export type ReplyRequest = { id: number; questionSeq: number };
 export type ChatPaneProps = {
   target?: Target; chat?: ChatSummary; attention: boolean; detail: ChatRead; active: boolean; goalTasks?: GoalTasks;
+  replyRequest?: ReplyRequest | null; onChatBound?: (target: Target, chatId: number) => void;
 };
 function newsFor(inbox: readonly InboxItem[] | undefined, project: string, goal: string | undefined, tasks: readonly Row[]) {
   return [...taskNews(tasks, project, goal), ...failureNews(inbox ?? [], project, goal)];
 }
-function usePaneModel({ target, chat, detail, active, goalTasks }: ChatPaneProps) {
-  const project = target?.project ?? '';
+function replyScrollTarget(turns: readonly import('./types').Turn[] | undefined, replyRequest?: ReplyRequest | null) {
+  if (!replyRequest || !turns) return null;
+  const questionTurn = turns.find(turn => turn.kind === 'task_question' && turn.task_question_seq === replyRequest.questionSeq);
+  return questionTurn ? { id: replyRequest.id, key: `turn:${questionTurn.id}` } : null;
+}
+function targetGoal(target?: Target, chat?: ChatSummary) {
+  return target?.kind === 'goal' ? target.goal : chat?.goal;
+}
+function useBoundChatId(owner: string, onChatBound?: (target: Target, chatId: number) => void) {
+  const [localBound, setLocalBound] = useState<{ owner: string; id: number } | null>(null);
+  const bindChat = useCallback((forTarget: Target, chatId: number) => {
+    setLocalBound({ owner: JSON.stringify(forTarget), id: chatId });
+    onChatBound?.(forTarget, chatId);
+  }, [onChatBound]);
+  return { boundId: localBound?.owner === owner ? localBound.id : undefined, bindChat };
+}
+function usePaneModel({ target, chat, detail, active, goalTasks, replyRequest, onChatBound }: ChatPaneProps) {
+  const project = target?.project ?? '', owner = JSON.stringify(target);
+  const { boundId, bindChat } = useBoundChatId(owner, onChatBound);
   const visible = useDataSelector(state => state.visible);
   const inbox = useDataSelector(useCallback(
     state => state.sources[project]?.inbox as readonly InboxItem[] | undefined,
     [project],
   ));
   const shown = active && visible, current = detail.data?.chat ?? chat;
-  const session = useSession(target, detail, shown, current?.id);
-  const goal = target?.kind === 'goal' ? target.goal : current?.goal;
-  const news = newsFor(inbox, project, goal, goalTasks?.tasks ?? []);
-  return { shown, current, session, items: timeline(detail.data?.turns ?? [], news), live: runningTurn(detail.data) };
+  const session = useSession(target, detail, shown, current?.id ?? boundId, bindChat);
+  const news = newsFor(inbox, project, targetGoal(target, current), goalTasks?.tasks ?? []);
+  const scrollTarget = replyScrollTarget(detail.data?.turns, replyRequest);
+  return { shown, current, session, items: timeline(detail.data?.turns ?? [], news), live: runningTurn(detail.data), scrollTarget };
+}
+function ReplyFocus({ request, active }: { request?: ReplyRequest | null; active: boolean }) {
+  const composer = useOptionalComposer();
+  const handled = useRef(0);
+  useLayoutEffect(() => {
+    if (!request || !active || !composer || !composer.entry.ready || !composer.isCurrent() || handled.current === request.id) return;
+    handled.current = request.id;
+    composer.focus();
+  }, [request, active, composer, composer?.entry.ready, composer?.isCurrent]);
+  return null;
 }
 function ReadNotice({ detail }: { detail: ChatRead }) {
   return <>{detail.error && <Callout kind="error">{detail.error}{detail.data && <> · {t('일부 자료 미확인')}</>}</Callout>}
@@ -51,20 +80,24 @@ function GoalReadNotice({ goalTasks }: Pick<ChatPaneProps, 'goalTasks'>) {
   </div>;
 }
 function EmptyChat({ target, chat }: Pick<ChatPaneProps, 'target' | 'chat'>) {
+  const composer = useOptionalComposer();
   if (!target) return <p>{t('대화를 선택하거나 새 Goal 대화를 시작하세요.')}</p>;
-  if (target.kind === 'goal' && !chat) return <p>{t('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.')}</p>;
+  if (target.kind === 'goal' && !chat && !composer?.entry.accepted && !composer?.entry.draft.requests.length) {
+    return <p>{t('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.')}</p>;
+  }
   return null;
 }
 export function ChatPane(props: ChatPaneProps) {
-  const { target, attention, detail, goalTasks } = props;
-  const { shown, current, session, items, live } = usePaneModel(props);
+  const { target, attention, detail, goalTasks, replyRequest } = props;
+  const { shown, current, session, items, live, scrollTarget } = usePaneModel(props);
   const owner = JSON.stringify(target);
   return <ChatSessionContext value={session}><ComposerSession>
+    <ReplyFocus request={replyRequest} active={shown} />
     <section className="workspace-pane chat-pane" aria-label={t('Goal 대화')} aria-busy={detail.phase === 'loading' || detail.phase === 'refreshing'}>
       <ChatHeading chat={current} drafts={detail.data?.drafts} project={target?.project ?? ''}
         attention={attention} active={shown} showDraftTrigger={target?.kind === 'goal'} />
       <ReadNotice detail={detail} /><GoalReadNotice goalTasks={goalTasks} />
-      <ChatReading owner={owner} active={shown}>
+      <ChatReading owner={owner} active={shown} scrollTarget={scrollTarget}>
         <EmptyChat target={target} chat={current} />
         <ComposerTranscript items={items} turns={detail.data?.turns ?? []} chat={detail.data?.chat ?? current}
           project={target?.project ?? ''} active={shown} live={live?.id} />

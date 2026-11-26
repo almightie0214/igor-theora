@@ -1,9 +1,15 @@
+import { createContext } from 'react';
 import { t } from '../../app/language';
 
-export type MarkdownContext = {
-  project?: string; scope?: string; projects?: readonly { id: string; name: string; current?: boolean }[];
+export type MarkdownProject = { id: string; name: string; current?: boolean };
+export type MarkdownLinks = {
+  projects?: readonly MarkdownProject[];
   onGoal?: (goal: string, source: string) => void;
 };
+export type MarkdownContext = MarkdownLinks & {
+  project?: string; scope?: string;
+};
+export const MarkdownLinksContext = createContext<MarkdownLinks>({});
 type Place = { href: string; name: string; scoped?: boolean; task?: boolean; goal?: string };
 function placeRoute(path: string): Place | undefined {
   const plain: Record<string, string> = {

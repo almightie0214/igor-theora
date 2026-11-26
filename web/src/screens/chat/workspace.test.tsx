@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { WorkspaceScreen } from '../workspace/WorkspaceScreen';
-import { screenFixture } from '../workspace/screen-fixture';
+import { head, screenFixture, task } from '../workspace/screen-fixture';
 import { readFixture } from '../workspace/test-harness';
 import { ChatStreamContext } from './LiveResponse';
 import { ChatTestStream, streamEvent } from './test-helpers';
@@ -97,4 +97,80 @@ it('retries a failed /design/read on the next tables-driven detail draw and stay
   act(() => f.store.tables({ project: 'B', tables: ['design_turns'] }));
   await waitFor(() => expect(readPosts).toHaveLength(2));
   expect(readPosts[1]).toEqual({ path: '/design/read?project=B', body: { chat: 8, turns: [70] } });
+});
+
+it.each([1440, 390])('replying to a question card at width %i shows chat, focuses the composer, and scrolls to that question turn', async width => {
+  window.innerWidth = width;
+  history.replaceState({}, '', '/goal/g?project=A');
+  const f = screenFixture(), user = userEvent.setup();
+  const question = { seq: 6, summary: 'Choose destination', instruction: 'Keep project', reason: '', run: 1, at: '' };
+  f.tasks['A/g'] = [{ ...task(), human_questions: [question] }];
+  f.seed('A', { goals: [head()], tasks: f.tasks['A/g'] });
+  f.details.A.turns = [
+    { id: 1, text: 'earlier', answer: 'earlier answer', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' } as unknown as typeof f.details.A.turns[number],
+    { id: 20, kind: 'task_question', task_question_seq: 6, answer: 'Choose destination', created_at: '2026-10-17T01:01:00Z', answered_at: '2026-10-17T01:01:00Z' } as unknown as typeof f.details.A.turns[number],
+    { id: 21, text: 'later', answer: 'later answer', delivery: 'done', created_at: '2026-10-17T01:02:00Z', answered_at: '2026-10-17T01:02:05Z' } as unknown as typeof f.details.A.turns[number],
+  ];
+  f.mount();
+
+  const card = await screen.findByRole('region', { name: '질문 #6' });
+  const questionNode = await waitFor(() => {
+    const node = document.querySelector('[data-reading-key="turn:20"]');
+    expect(node).toBeTruthy();
+    return node as HTMLElement;
+  });
+  let scrolled: ScrollIntoViewOptions | boolean | undefined;
+  questionNode.scrollIntoView = (arg?: boolean | ScrollIntoViewOptions) => { scrolled = arg ?? true; };
+
+  await user.click(within(card).getByRole('button', { name: '대화에서 답하기' }));
+
+  const chatPane = screen.getByRole('region', { name: 'Goal 대화' });
+  expect(chatPane.closest('[hidden],[inert]')).toBeNull();
+  const composer = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+  await waitFor(() => expect(document.activeElement).toBe(composer));
+  expect(scrolled).toEqual({ block: 'center' });
+});
+
+it('keeps Goal address and DOM identity on first Goal message send and binds the returned chat id', async () => {
+  window.innerWidth = 1440;
+  history.replaceState({}, '', '/goal/h?project=A');
+  const f = screenFixture(), user = userEvent.setup();
+  f.mount();
+
+  await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  const progressNode = screen.getByRole('region', { name: 'Goal 진행' });
+  const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+  const composer = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+
+  // Hold the detail read for the newly created chat 88 so we can verify immediate accepted rendering.
+  const detailGate = f.holdDetail();
+  await user.type(composer, '첫 Goal 질문');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(f.writes.calls[0].path).toBe('/design/send?project=A');
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toMatchObject({ goal: 'h', text: '첫 Goal 질문' });
+
+  await act(async () => f.writes.calls[0].reply({
+    chat: 88, turn: 101,
+    input: { id: 101, text: '첫 Goal 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
+  }));
+
+  // Address stays on the Goal, panes never remount, accepted message is visible immediately, and chat 88 detail read starts.
+  expect(location.pathname).toBe('/goal/h');
+  expect(location.search).toBe('?project=A');
+  expect(screen.getByRole('region', { name: 'Goal 진행' })).toBe(progressNode);
+  expect(screen.getByRole('region', { name: 'Goal 대화' })).toBe(chatNode);
+  expect(screen.getByRole('textbox', { name: '메시지 (32 KiB)' })).toBe(composer);
+  expect(within(chatNode).getAllByText('첫 Goal 질문')).toHaveLength(1);
+  await waitFor(() => expect(f.calls.some(call => call.path === '/api/design/88?project=A')).toBe(true));
+
+  await act(async () => detailGate.resolve(Response.json({
+    chat: { id: 88, project: 'A', goal: 'h', title: 'A h' },
+    drafts: [],
+    turns: [{ id: 101, text: '첫 Goal 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'running', run_id: 900 }],
+  })));
+  await waitFor(() => expect(within(chatNode).getAllByText('첫 Goal 질문')).toHaveLength(1));
+  expect(location.pathname).toBe('/goal/h');
 });

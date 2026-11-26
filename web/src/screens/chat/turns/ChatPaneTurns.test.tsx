@@ -505,3 +505,73 @@ it('skips read marks while document is hidden, reads when visible, and retries a
   await waitFor(() => expect(readCalls).toHaveLength(3));
   expect(readCalls[2]).toEqual({ path: '/design/read?project=A', body: { chat: 7, turns: [70, 71] } });
 });
+
+it('confirms running turn input as applied only after a non-checkpoint model_request and stops reading further event bodies', async () => {
+  const eventCalls: string[] = [];
+  const bodyReplies = new Map<string, ReturnType<typeof deferred<Response>>>();
+  const f = readFixture(async path => {
+    if (path.startsWith('/api/log/theora-designer/designer?event=')) {
+      eventCalls.push(path);
+      const gate = deferred<Response>();
+      bodyReplies.set(path, gate);
+      return gate.promise;
+    }
+    if (path.startsWith('/api/log/theora-designer/designer?after=0&run=700')) {
+      return Response.json([{ run: 700, open: true, events: [{ seq: 10, kind: 'model_request' }] }]);
+    }
+    return Response.json({});
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const detail: TranscriptDetail = {
+    chat: { id: 7, project: 'A', title: 'Confirm room' },
+    drafts: [],
+    turns: [{ id: 50, run_id: 700, text: '실행 중 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'running' }],
+  };
+  const view = render(
+    <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={detail.chat} detail={ready(detail) as ChatRead} active attention={false} />,
+    { wrapper: f.Wrapper },
+  );
+
+  // Starts as applying; reads seq 10 once.
+  expect(screen.getByRole('img', { name: '반영 중' })).toBeTruthy();
+  await waitFor(() => expect(eventCalls).toEqual(['/api/log/theora-designer/designer?event=10&project=A']));
+
+  // Checkpoint summary request must NOT mark the turn applied.
+  await act(async () => {
+    bodyReplies.get('/api/log/theora-designer/designer?event=10&project=A')!.resolve(
+      Response.json({ kind: 'model_request', text: 'system:\nrules\n\nuser:\n# 요약할 기록\nold turns' }),
+    );
+  });
+  expect(screen.getByRole('img', { name: '반영 중' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: '반영됨' })).toBeNull();
+
+  // Pushing two more model_request events reads seq 11 first (never seq 12 in parallel).
+  act(() => f.store.log({
+    project: 'A', goal: 'theora-designer', task: 'designer', after: 12,
+    runs: [{ run: 700, open: true, events: [{ seq: 11, kind: 'model_request' }, { seq: 12, kind: 'model_request' }] }],
+  }));
+  await waitFor(() => expect(eventCalls).toEqual([
+    '/api/log/theora-designer/designer?event=10&project=A',
+    '/api/log/theora-designer/designer?event=11&project=A',
+  ]));
+
+  // Non-checkpoint model_request flips delivery status to applied and prevents reading seq 12 or later events.
+  await act(async () => {
+    bodyReplies.get('/api/log/theora-designer/designer?event=11&project=A')!.resolve(
+      Response.json({ kind: 'model_request', text: 'system:\nrules\n\nuser:\n실행 중 질문' }),
+    );
+  });
+  await waitFor(() => expect(screen.getByRole('img', { name: '반영됨' })).toBeTruthy());
+  expect(screen.queryByRole('img', { name: '반영 중' })).toBeNull();
+
+  // Pushing seq 13 and rerendering triggers zero additional event body reads (total = checkpoints + 1 = 2).
+  act(() => f.store.log({
+    project: 'A', goal: 'theora-designer', task: 'designer', after: 13,
+    runs: [{ run: 700, open: true, events: [{ seq: 13, kind: 'model_request' }] }],
+  }));
+  view.rerender(
+    <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={{ ...detail.chat, title: 'Confirm room 2' }}
+      detail={ready(detail) as ChatRead} active attention={false} />,
+  );
+  expect(eventCalls).toHaveLength(2);
+});

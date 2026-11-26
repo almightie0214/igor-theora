@@ -92,7 +92,10 @@ export class ComposeActions {
     }
     this.invalidate(request.target.project);
     const input = (reply as SendResult & { input?: Turn }).input;
-    this.owner.patch(target, { accepted: input ?? { id: reply.turn, text: request.payload.text, delivery: request.payload.mode === 'queue' ? 'queued' : 'ready' } });
+    this.owner.patch(target, { accepted: input ?? {
+      id: reply.turn, text: request.payload.text, created_at: request.at,
+      delivery: request.payload.mode === 'queue' ? 'queued' : 'ready',
+    } });
     const roomKey = composeKey(request.target, reply.chat), destination = request.chat ? target : roomKey;
     try {
       this.owner.updateRequest(target, request);

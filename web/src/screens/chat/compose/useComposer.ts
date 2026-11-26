@@ -38,12 +38,17 @@ function useComposeOwner() {
   if (!owner) throw new Error('ComposeProvider is required');
   return owner;
 }
+function composerScope(session: ReturnType<typeof useChatSession>) {
+  const target = session.target!;
+  const chat = session.chatId ?? session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
+  const goal = session.detail?.chat.goal ?? (target.kind === 'goal' ? target.goal : undefined);
+  const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat);
+  return { target, chat, goal, key };
+}
 export function useComposer() {
   const session = useChatSession(), api = useApi(), store = useConsoleData(), owner = useComposeOwner();
   const navigate = useNavigate(), address = useAddress();
-  const target = session.target!, chat = session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
-  const goal = session.detail?.chat.goal ?? (target.kind === 'goal' ? target.goal : undefined);
-  const key = composeKey(goal ? { kind: 'goal', project: target.project, goal } : target, chat);
+  const { target, chat, goal, key } = composerScope(session);
   const identity = visitKey(target), visits = useMemo(() => new ComposerVisits(), []);
   const visit = useSyncExternalStore(visits.subscribe, visits.get, visits.get);
   const isCurrent = visit.isCurrent, inputRef = useRef<HTMLTextAreaElement>(null);
@@ -77,6 +82,10 @@ export function useComposer() {
   }, [owner, key, requestIDs, entry.ready]);
   const refresh = () => { store.tables({ project: target.project, tables: ['design_chats', 'design_turns'] }); };
   const accepted = async (reply: SendResult, request: LocalRequest) => {
+    if (request.target.kind === 'goal') {
+      if (reply.chat > 0) session.bindChat?.(request.target, reply.chat);
+      return;
+    }
     if (isCurrent(request)) navigate(href({ kind: 'chat', project: request.target.project, chat: reply.chat }, address.project));
   };
   const current = () => isCurrent() ? latest.current : environment;

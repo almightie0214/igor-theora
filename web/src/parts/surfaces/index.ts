@@ -11,4 +11,5 @@ export { AreaError, ErrorToasts, EngineToasts } from './Feedback';
 export { Callout, SourceBox } from './TextSurfaces';
 export { Markdown } from './Markdown';
 export { MarkdownProvider } from './markdown-memory';
-export type { MarkdownContext } from './markdown-place';
+export { MarkdownLinksContext } from './markdown-place';
+export type { MarkdownContext, MarkdownLinks, MarkdownProject } from './markdown-place';

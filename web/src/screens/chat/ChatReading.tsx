@@ -4,7 +4,8 @@ import { t } from '../../app/language';
 import { SmallLabelButton } from '../../parts/controls';
 
 type Position = { top: number; bottom: boolean; anchor?: string; offset?: number };
-type Props = { owner: string; active: boolean; children: ReactNode };
+export type ScrollTarget = { id: number; key: string };
+type Props = { owner: string; active: boolean; scrollTarget?: ScrollTarget | null; children: ReactNode };
 const initial = (): Position => ({ top: 0, bottom: true });
 
 /** Capture before mutation, never measure a hidden pane, and keep each source/target's place. */
@@ -15,6 +16,7 @@ export class ChatReading extends Component<Props, { following: boolean }> {
   private places = new Map<string, Position>();
   private sizes?: ResizeObserver;
   private height = 0;
+  private handledScroll = 0;
   getSnapshotBeforeUpdate(previous: Props) {
     if (previous.active) this.capture(previous.owner);
     return null;
@@ -23,11 +25,29 @@ export class ChatReading extends Component<Props, { following: boolean }> {
     this.sizes = new ResizeObserver(this.restore);
     if (this.thread.current) this.sizes.observe(this.thread.current);
     if (this.content.current) this.sizes.observe(this.content.current);
-    this.restore();
+    if (!this.applyScrollTarget()) this.restore();
   }
-  componentDidUpdate() { this.restore(); }
+  componentDidUpdate() { if (!this.applyScrollTarget()) this.restore(); }
   componentWillUnmount() { this.sizes?.disconnect(); }
   private shown() { return this.props.active && !this.thread.current?.closest('[hidden],[inert]'); }
+  private applyScrollTarget() {
+    const target = this.props.scrollTarget, node = this.thread.current;
+    if (!target || target.id === this.handledScroll || !node || !this.shown()) return false;
+    const anchor = [...node.querySelectorAll<HTMLElement>('[data-reading-key]')].find(child => child.dataset.readingKey === target.key);
+    if (!anchor) return false;
+    this.handledScroll = target.id;
+    const box = node.getBoundingClientRect(), rect = anchor.getBoundingClientRect();
+    if (box.height > 0 && node.scrollHeight > node.clientHeight) {
+      const desired = Math.max(0, (node.clientHeight - rect.height) / 2);
+      node.scrollTop = Math.max(0, Math.min(node.scrollHeight - node.clientHeight, node.scrollTop + (rect.top - box.top - desired)));
+    }
+    anchor.scrollIntoView?.({ block: 'center' });
+    this.height = node.scrollHeight;
+    this.capture();
+    const following = this.places.get(this.props.owner)?.bottom ?? true;
+    if (following !== this.state.following) this.setState({ following });
+    return true;
+  }
   private capture(owner = this.props.owner) {
     const node = this.thread.current;
     if (!node || node.closest('[hidden],[inert]')) return;

@@ -39,7 +39,8 @@ function GoalHead({ view, target, projects, tasks, goal, loading }: { view: Work
   </> : <span>{t('미확인')}</span>}</div></>;
 }
 export function ProgressPane({ target, projects, item, detail, goalTasks, onChat, active }: {
-  target: GoalTarget; projects: readonly ProjectPrefix[]; item?: WorkspaceItem; detail?: DesignDetail; goalTasks: GoalTasks; onChat: () => void; active: boolean;
+  target: GoalTarget; projects: readonly ProjectPrefix[]; item?: WorkspaceItem; detail?: DesignDetail; goalTasks: GoalTasks;
+  onChat: (questionSeq: number) => void; active: boolean;
 }) {
   const { read, tasks } = goalTasks;
   const liveHead = useDataSelector(useCallback(

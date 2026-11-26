@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
+import { useAddress } from '../../../app/navigation';
 import { IconButton, SmallLabelButton, Tabs } from '../../../parts/controls';
 import type { TabItem } from '../../../parts/controls';
 import { Callout, Dialog, Markdown, SourceBox } from '../../../parts/surfaces';
@@ -273,26 +274,35 @@ export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, 
   registration?: DraftRegistration;
 }) {
   const memory = useDraftReadingMemory();
+  const url = useAddress().url.href;
+  const [openUrl, setOpenUrl] = useState<string | null>(null);
+  const open = openUrl === url;
   const captureRef = useRef<(() => void) | null>(null);
   const closingRef = useRef(false);
   const registerCapture = useCallback((capture: (() => void) | null) => {
     captureRef.current = capture;
   }, []);
   const isClosing = useCallback(() => closingRef.current, []);
-  const handleOpenChange = (open: boolean) => {
-    if (open) {
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
       closingRef.current = false;
+      setOpenUrl(url);
     } else {
       closingRef.current = true;
       captureRef.current?.();
+      setOpenUrl(null);
     }
   };
   return <DraftReadingMemoryContext value={memory}>
-    <Dialog title={t('초안 전체 보기')} wide onOpenChange={handleOpenChange}
+    <Dialog title={t('초안 전체 보기')} wide isOpen={open} onOpenChange={handleOpenChange}
       trigger={<SmallLabelButton>{t('초안 전체 보기')}</SmallLabelButton>}>
-      <DraftReader drafts={drafts} selectedId={selectedId} onSelectDraft={onSelectDraft}
-        project={project} chatId={chatId} writeText={writeText} registration={registration}
-        onCaptureReady={registerCapture} isClosing={isClosing} />
+      <div onClick={event => {
+        if ((event.target as Element)?.closest('a[data-design-goal]')) handleOpenChange(false);
+      }}>
+        <DraftReader drafts={drafts} selectedId={selectedId} onSelectDraft={onSelectDraft}
+          project={project} chatId={chatId} writeText={writeText} registration={registration}
+          onCaptureReady={registerCapture} isClosing={isClosing} />
+      </div>
     </Dialog>
   </DraftReadingMemoryContext>;
 }

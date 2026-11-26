@@ -18,10 +18,10 @@ function TestCompose() {
       setAccepted(reply.chat); setText('');
     }, error => setError(String(error.message))); }}>Send</Button><output>{accepted || ''}</output></>;
 }
-function SessionHost({ target, chat, detail = { phase: 'unread', fresh: false } }: {
-  target?: Target; chat?: ChatSummary; detail?: ChatRead;
+function SessionHost({ target, chat, detail = { phase: 'unread', fresh: false }, onChatBound }: {
+  target?: Target; chat?: ChatSummary; detail?: ChatRead; onChatBound?: (target: Target, chatId: number) => void;
 }) {
-  const session = useSession(target, detail, true, detail.data?.chat.id ?? chat?.id);
+  const session = useSession(target, detail, true, detail.data?.chat.id ?? chat?.id, onChatBound);
   return <ChatSessionContext value={session}><TestCompose /></ChatSessionContext>;
 }
 beforeEach(() => { history.replaceState({}, '', '/design?project=A&source=B'); });
@@ -31,8 +31,9 @@ it.each([
   { target: { kind: 'chat', chat: 8, project: 'B' } as Target, chat: undefined, destination: { chat: 8 } },
   { target: { kind: 'new', project: 'B' } as Target, chat: undefined, destination: {} },
 ])('uses the pane composer contract for $destination, one write and its effective source', async ({ target, chat, destination }) => {
-  const f = readFixture();
-  render(<SessionHost target={target} chat={chat} />, { wrapper: f.Wrapper });
+  const f = readFixture(), bound: { target: Target; chatId: number }[] = [];
+  if (target.kind === 'goal') history.replaceState({}, '', '/goal/g?project=A&source=B');
+  render(<SessionHost target={target} chat={chat} onChatBound={(forTarget, chatId) => bound.push({ target: forTarget, chatId })} />, { wrapper: f.Wrapper });
   expect(f.requests.calls).toHaveLength(0);
   await userEvent.setup().click(screen.getByRole('button', { name: 'Send' }));
   expect(f.requests.calls).toHaveLength(1);
@@ -40,9 +41,16 @@ it.each([
   expect(request.path).toBe('/design/send?project=B'); expect(request.init.method).toBe('POST');
   expect(JSON.parse(String(request.init.body))).toEqual({ text: 'first message', request_id: 'fixed-request', ...destination });
   await act(async () => request.reply({ chat: 9, turn: 10 }));
-  await waitFor(() => expect(location.pathname).toBe('/design/9'));
+  await waitFor(() => expect(screen.getByText('9')).toBeTruthy());
+  if (target.kind === 'goal') {
+    expect(location.pathname).toBe('/goal/g');
+    expect(bound).toEqual([{ target, chatId: 9 }]);
+  } else {
+    expect(location.pathname).toBe('/design/9');
+    expect(bound).toEqual([]);
+  }
   expect(location.search).toBe('?project=A&source=B');
-  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''); expect(screen.getByText('9')).toBeTruthy();
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('');
   expect(f.requests.calls).toHaveLength(1);
 });
 it.each([400, 503])('returns a %i failure to the composer without accepting, navigating or discarding its input/request id', async status => {

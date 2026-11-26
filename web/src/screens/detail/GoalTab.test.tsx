@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { Requests } from '../../data/test-helpers';
-import { ExecutionProvider } from './ExecutionControls';
+import { ShellServices } from '../../shell/ShellServices';
 import { GoalTab } from './GoalTab';
 import type { Goal, TaskTarget } from './types';
 import type { DetailOptions, GoalDetail, TaskRow } from './useTaskDetail';
@@ -23,9 +23,9 @@ function fixture(repo = 'https://example.invalid/repo') {
   const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch)), opened: TaskTarget[] = [];
   store.base({ sources: [{ project: 'A', after: 1, snapshot: { project: { name: 'Alpha' } } },
     { project: 'B', after: 1, snapshot: { execution: control, project: { repo, name: 'Beta' }, tasks: [task], goals: [] } }] }); store.setVisible(true);
-  const tree = ({ target: ref = target, ...options }: Props) => <ConsoleDataProvider store={store}><ExecutionProvider>
+  const tree = ({ target: ref = target, ...options }: Props) => <ConsoleDataProvider store={store}><ShellServices>
     <GoalTab target={ref} selected={{ ...task }} onOpenTask={ref => opened.push(ref)} {...options} />
-  </ExecutionProvider></ConsoleDataProvider>;
+  </ShellServices></ConsoleDataProvider>;
   const rendered = render(tree({}));
   const change = (props: Props) => rendered.rerender(tree(props));
   const reply = async (index: number, data: unknown = goal, status = 200) => { await act(async () => requests.calls[index].reply(data, status)); };

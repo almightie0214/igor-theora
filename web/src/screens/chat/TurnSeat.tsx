@@ -6,20 +6,24 @@ import { pendingTurn } from './types';
 
 export type TurnSlots = { progress: ReactNode; response: ReactNode };
 export type RenderTurn = (turn: Turn, slots: TurnSlots) => ReactNode;
-type Props = { turn: Turn; project: string; active: boolean; chat?: number; live: boolean; renderTurn: RenderTurn };
-function RunSeat({ turn, active, live, identity, renderTurn }: Props & { identity: StreamIdentity }) {
+type Props = {
+  turn: Turn; project: string; active: boolean; chat?: number; live: boolean;
+  applied?: boolean; onApplied?: () => void; renderTurn: RenderTurn;
+};
+function RunSeat({ turn, active, live, applied, onApplied, identity, renderTurn }: Props & { identity: StreamIdentity }) {
   const { state, stream } = useDesignStream(identity, active && live);
   const commentary = state.items.filter(item => item.kind === 'commentary').at(-1)?.text;
   return renderTurn(turn, {
-    progress: <Progress key={turn.run_id} turn={turn} project={identity.project} active={active} commentary={commentary} />,
+    progress: <Progress key={turn.run_id} turn={turn} project={identity.project} active={active} commentary={commentary}
+      applied={applied} onApplied={onApplied} />,
     response: live ? <LiveResponse identity={identity} active={active} state={state} stream={stream} /> : null,
   });
 }
 /** The turn renderer places approvals after progress and before response; saved answer
  * and decision cards follow it. It owns transcript semantics, not this transport seat. */
 export function TurnSeat(props: Props) {
-  const { turn, project, chat, active, renderTurn } = props;
+  const { turn, project, chat, active, applied, onApplied, renderTurn } = props;
   if (chat && turn.run_id) return <RunSeat {...props} identity={{ project, chat, turn: turn.id, run: turn.run_id }} />;
   return renderTurn(turn, { progress: pendingTurn(turn) || turn.run_id
-    ? <Progress key={turn.run_id} turn={turn} project={project} active={active} /> : null, response: null });
+    ? <Progress key={turn.run_id} turn={turn} project={project} active={active} applied={applied} onApplied={onApplied} /> : null, response: null });
 }

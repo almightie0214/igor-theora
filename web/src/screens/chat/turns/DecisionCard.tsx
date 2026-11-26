@@ -7,13 +7,14 @@ import { choiceAnswerLines } from './format';
 import { TimeMark } from './TimeMark';
 import type { DecisionSpec, TranscriptTurn } from './types';
 
-function AnsweredCard({ turn, decision, answer, project, scope, allPhotos }: {
+function AnsweredCard({ turn, decision, answer, project, scope, allPhotos, applied }: {
   turn: TranscriptTurn;
   decision: DecisionSpec;
   answer: TranscriptTurn;
   project: string;
   scope?: PhotoScope;
   allPhotos?: readonly ChatAttachment[];
+  applied?: boolean;
 }) {
   const titles = decision.questions.map(question => question.title);
   const lines = choiceAnswerLines(answer.text ?? '', titles);
@@ -24,7 +25,7 @@ function AnsweredCard({ turn, decision, answer, project, scope, allPhotos }: {
       scope={scope} allPhotos={allPhotos} layout="flat" />}
     <div className="chat-choice-meta">
       <TimeMark at={answer.created_at} />
-      <DeliveryStatusIcon status={resolveDeliveryStatus(answer, answer.applied)} />
+      <DeliveryStatusIcon status={resolveDeliveryStatus(answer, Boolean(answer.applied || applied))} />
     </div>
   </section>;
 }
@@ -40,7 +41,7 @@ function ClosedCard({ turn, decision }: { turn: TranscriptTurn; decision: Decisi
   </section>;
 }
 
-export function DecisionCard({ chatId, turn, turns, pending, project, allPhotos, scope }: {
+export function DecisionCard({ chatId, turn, turns, pending, project, allPhotos, scope, scopeKey, appliedTurns }: {
   chatId?: number;
   turn: TranscriptTurn;
   turns: readonly TranscriptTurn[];
@@ -48,12 +49,15 @@ export function DecisionCard({ chatId, turn, turns, pending, project, allPhotos,
   project: string;
   allPhotos?: readonly ChatAttachment[];
   scope?: PhotoScope;
+  scopeKey?: string;
+  appliedTurns?: ReadonlySet<string>;
 }) {
   const decision = turn.decision;
   if (!decision?.questions?.length) return null;
   const answer = turns.find(item => item.kind === 'answer' && item.source_turn_id === turn.id && item.delivery !== 'cancelled');
   if (answer) {
-    return <AnsweredCard turn={turn} decision={decision} answer={answer} project={project} scope={scope} allPhotos={allPhotos} />;
+    const applied = Boolean(scopeKey && appliedTurns?.has(`${scopeKey}:${answer.id}`));
+    return <AnsweredCard turn={turn} decision={decision} answer={answer} project={project} scope={scope} allPhotos={allPhotos} applied={applied} />;
   }
   if (turn.choice_closed_at) return <ClosedCard turn={turn} decision={decision} />;
   if (pending) return <PendingChoiceCard chatId={chatId} turn={turn} decision={decision} project={project} />;

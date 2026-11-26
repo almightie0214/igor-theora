@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { Requests } from '../../data/test-helpers';
+import { ShellServices } from '../../shell/ShellServices';
 import { noticePath } from '../inbox/model';
 import type { InboxRow } from '../inbox/model';
 import { applyDetailLanguage, createDetailDataFixture, makeTaskDetail, mountTaskDetail } from './detail-test-fixture';
@@ -32,7 +33,7 @@ function fixture(value = task) {
   const requests = new Requests(), opened: TaskTarget[] = [];
   const store = new ConsoleStore(new ApiClient(requests.fetch));
   store.base({ sources: ['A', 'B'].map(project => ({ project, after: 1, snapshot: { project: { name: project === 'A' ? 'Alpha' : 'Beta' } } })) });
-  const tree = (next: OverviewTask) => <ConsoleDataProvider store={store}><OverviewTab task={next} onOpenTask={ref => opened.push(ref)} now={0} /></ConsoleDataProvider>;
+  const tree = (next: OverviewTask) => <ConsoleDataProvider store={store}><ShellServices><OverviewTab task={next} onOpenTask={ref => opened.push(ref)} now={0} /></ShellServices></ConsoleDataProvider>;
   const rendered = render(tree(value));
   return { ...rendered, requests, opened, update: (next: OverviewTask) => rendered.rerender(tree(next)), user: userEvent.setup() };
 }
@@ -62,9 +63,12 @@ it('uses the Goal title fallback and handles an absent run and unfinished predec
 });
 it('renders safe Markdown, preserves the spec expansion and its focused link through data updates', async () => {
   const hostile = '<script>bad</script> " onmouseover="bad [unsafe](javascript:bad)';
-  const { container, update, user } = fixture({ ...task, brief: { why: hostile, what: '**Explicit**', how: 'theora://design/3' }, spec: task.spec + ' theora://design/4?project=Alpha' });
+  const { container, update, user } = fixture({ ...task, brief: { why: hostile, what: '**Explicit**', how: 'theora://design/3 theora://goal/g-linked' }, spec: task.spec + ' theora://design/4?project=Alpha' });
   expect(screen.getByText('Explicit')).not.toBeNull();
   expect(screen.getByRole('link', { name: '대화 {0}' }).getAttribute('href')).toBe('/design/3?source=B');
+  await user.click(screen.getByRole('link', { name: 'Goal g-linked' }));
+  expect(location.pathname).toBe('/goal/g-linked');
+  expect(new URLSearchParams(location.search).get('source')).toBe('B');
   const summary = screen.getByText('완료 조건 · 변경 허용 경로 · spec 원문');
   await user.click(summary);
   const details = summary.closest('details')!;

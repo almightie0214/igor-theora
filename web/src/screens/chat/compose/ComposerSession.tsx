@@ -1,9 +1,10 @@
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 import { useChatSession } from '../session';
+import type { TimelineItem } from '../timeline';
 import { ChatTranscript } from '../turns';
 import type { ChatTranscriptProps } from '../turns/ChatTranscript';
-import type { LocalRequest as TranscriptRequest, TranscriptOptions } from '../turns/types';
+import type { LocalRequest as TranscriptRequest, TranscriptOptions, TranscriptTurn } from '../turns/types';
 import { canStartQueueEdit, executeQueueEdit } from '../../chat-files';
 import type { Turn } from '../types';
 import { PhotoViewerProvider, useOptionalPhotoViewer } from '../../chat-photo';
@@ -39,9 +40,30 @@ async function startEdit(c: Composer, turn: Turn) {
   } catch (error) { c.owner.patch(slot, { error: error instanceof Error ? error.message : String(error) }); }
   finally { c.owner.patch(slot, { busy: false }); }
 }
+function mergeAccepted(
+  items: readonly TimelineItem[],
+  turns: readonly TranscriptTurn[],
+  accepted?: Turn,
+): { items: readonly TimelineItem[]; turns: readonly TranscriptTurn[] } {
+  if (!accepted) return { items, turns };
+  const existing = turns.find(turn => turn.id === accepted.id);
+  if (existing) {
+    if ((existing.edit_version ?? 0) >= (accepted.edit_version ?? 0)) return { items, turns };
+    return {
+      turns: turns.map(turn => (turn.id === accepted.id ? accepted : turn)),
+      items: items.map(item => (item.kind === 'turn' && item.turn.id === accepted.id ? { ...item, turn: accepted } : item)),
+    };
+  }
+  return {
+    turns: [...turns, accepted],
+    items: [...items, { kind: 'turn', key: `turn:${accepted.id}`, at: accepted.created_at ?? '', turn: accepted }],
+  };
+}
+
 export function ComposerTranscript(props: ChatTranscriptProps) {
   const c = useOptionalComposer();
   if (!c) return <ChatTranscript {...props} />;
+  const merged = mergeAccepted(props.items, props.turns, c.entry.accepted);
   const localRequests = c.entry.draft.requests.map(request => ({ ...request, key: c.key }));
   const localAction = (request: TranscriptRequest) => {
     const slot = c.owner.slot(c.key), stored = c.owner.get(slot).draft.requests.find(r => r.payload.request_id === request.payload.request_id);
@@ -52,6 +74,7 @@ export function ComposerTranscript(props: ChatTranscriptProps) {
   };
   const options: TranscriptOptions = { localRequests, activeLocalKey: c.key, onLocalAction: localAction,
     editingTurnId: c.entry.draft.edit?.id, queueBusy: c.entry.busy, hasAccepted: !!c.entry.accepted,
-    isComposing: c.entry.composing, onQueueEdit: c.entry.ready ? turn => { void startEdit(c, turn); } : undefined };
-  return <ChatTranscript {...props} {...options} />;
+    isComposing: c.entry.composing, onQueueEdit: c.entry.ready ? turn => { void startEdit(c, turn); } : undefined,
+    profile: props.profile ?? c.assistant };
+  return <ChatTranscript {...props} {...options} items={merged.items} turns={merged.turns} />;
 }

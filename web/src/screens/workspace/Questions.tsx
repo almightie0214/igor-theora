@@ -39,7 +39,7 @@ function questionText(question: DetailQuestion) {
 }
 /** Display identity survives reply receipt; open obligations still belong to rows. */
 export function Questions({ owner, tasks, detail, onChat }: {
-  owner: string; tasks: readonly TaskRow[]; detail?: DesignDetail; onChat: () => void;
+  owner: string; tasks: readonly TaskRow[]; detail?: DesignDetail; onChat: (questionSeq: number) => void;
 }) {
   const [history, setHistory] = useState<{ owner: string; cards: readonly Card[] }>({ owner, cards: [] });
   const cards = questionCards(tasks, detail, history.owner === owner ? history.cards : []);
@@ -48,7 +48,7 @@ export function Questions({ owner, tasks, detail, onChat }: {
     {cards.map(card => <section key={card.seq} className="workspace-question" aria-label={`${t('질문')} #${card.seq}`}>
       <h3 data-user>{card.title || card.task} · #{card.seq}</h3><p data-user>{card.text}</p>
       {card.input ? <p role="status">{t('Task 답을 입력 {0}로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.', card.input)}</p>
-        : card.open && <SmallLabelButton onPress={onChat}>{t('대화에서 답하기')}</SmallLabelButton>}
+        : card.open && <SmallLabelButton onPress={() => onChat(card.seq)}>{t('대화에서 답하기')}</SmallLabelButton>}
     </section>)}
   </div>;
 }

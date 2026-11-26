@@ -27,12 +27,13 @@ function SystemTurn({ turn }: { turn: TranscriptTurn }) {
   </div>;
 }
 
-function BubbleContent({ turn, project, scope, allPhotos, scopeKey }: {
+function BubbleContent({ turn, project, scope, allPhotos, scopeKey, applied }: {
   turn: TranscriptTurn;
   project: string;
   scope?: PhotoScope;
   allPhotos?: readonly ChatAttachment[];
   scopeKey: string;
+  applied?: boolean;
 }) {
   return <div className="chat-bubble mine">
     <div className="chat-user-row">
@@ -43,13 +44,13 @@ function BubbleContent({ turn, project, scope, allPhotos, scopeKey }: {
     <div className="chat-bubble-meta chat-user-meta">
       <CopyBodyButton kind="user" copyId={turn.id} scopeKey={scopeKey} getText={() => turnCopyText(turn, 'user')} />
       <TimeMark at={turn.created_at} />
-      <DeliveryStatusIcon status={resolveDeliveryStatus(turn, turn.applied)} />
+      <DeliveryStatusIcon status={resolveDeliveryStatus(turn, Boolean(turn.applied || applied))} />
     </div>
   </div>;
 }
 
 export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasPendingTurn,
-  editing, queueBusy, queuePending, hasAccepted, isComposing, canEdit, onQueueAction }: {
+  editing, queueBusy, queuePending, hasAccepted, isComposing, canEdit, onQueueAction, applied }: {
   turn: TranscriptTurn;
   chat?: TranscriptChat;
   project: string;
@@ -64,6 +65,7 @@ export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasP
   isComposing?: boolean;
   canEdit: boolean;
   onQueueAction: (turn: TranscriptTurn, action: QueueAction) => void;
+  applied?: boolean;
 }) {
   if (turn.kind === 'answer') return null;
   if (turn.kind === 'review' || turn.kind === 'revise') return <SystemTurn turn={turn} />;
@@ -72,7 +74,7 @@ export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasP
     ...baseState,
     disabled: { ...baseState.disabled, edit: true },
   };
-  const bubble = <BubbleContent turn={turn} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey} />;
+  const bubble = <BubbleContent turn={turn} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey} applied={applied} />;
   const showQueuePending = Boolean(queuePending && queueState.waiting);
   return <div className="chat-user" data-message={`${turn.id}:user`} data-editing={editing ? '' : undefined}
     aria-busy={showQueuePending || undefined}>

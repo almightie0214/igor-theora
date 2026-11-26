@@ -93,3 +93,42 @@ it('keeps Activity-hidden attachment jobs registered for reload, blocks storage 
   await screen.findByText('disk full'); expect(f.reloaded()).toBe(0); expect(screen.queryByRole('dialog')).toBeNull();
   mounted.hide(false); expect(input().value).toBe('saved');
 });
+
+it('shows the accepted turn immediately before detail arrives and keeps a single turn when authoritative detail catches up', async () => {
+  const f = composeFixture(async (path, init) => {
+    if (path.startsWith('/design/send') && init.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as { text: string };
+      return Response.json({
+        chat: 7, turn: 91,
+        input: { id: 91, text: body.text, created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
+      });
+    }
+    return settings();
+  });
+  const mounted = f.mount(), user = userEvent.setup();
+  await waitFor(() => expect(input().disabled).toBe(false));
+  await user.type(input(), '즉시 보일 메시지');
+  await user.click(send());
+
+  // Visible immediately after /design/send acceptance, before /api/design/7 updates turns.
+  const immediateTurn = await waitFor(() => {
+    const node = document.querySelector('[data-thread-turn="91"]');
+    expect(node).toBeTruthy();
+    return node as HTMLElement;
+  });
+  expect(screen.getAllByText('즉시 보일 메시지')).toHaveLength(1);
+  expect(immediateTurn.querySelector('[data-local]')).toBeNull();
+
+  // Authoritative detail arrives with the same turn id: still rendered once on the same article node.
+  mounted.update({
+    detail: {
+      phase: 'ready', fresh: true,
+      data: {
+        ...f.props.detail.data!,
+        turns: [{ id: 91, run_id: 700, text: '즉시 보일 메시지', created_at: '2026-10-17T01:00:00Z', delivery: 'running' }],
+      },
+    },
+  });
+  expect(screen.getAllByText('즉시 보일 메시지')).toHaveLength(1);
+  expect(document.querySelector('[data-thread-turn="91"]')).toBe(immediateTurn);
+});

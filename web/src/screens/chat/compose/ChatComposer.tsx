@@ -44,7 +44,7 @@ function ComposerBody({ composer: c }: { composer: Composer }) {
     <DraftAttachmentList files={draft.files} isDisabled={!entry.ready}
       onRemove={index => owner.change(key, { files: owner.get(key).draft.files.filter((_, i) => i !== index) })} />
     <div className="compose-row" ref={box} data-pc={pc || undefined} data-filled={draft.text !== '' || undefined}>
-      {c.target.kind === 'new' && <div className="compose-project-line"><ProjectChoice project={c.target.project} /></div>}
+      {c.target.kind === 'new' && <ProjectChoice project={c.target.project} onHiddenFocus={focus} />}
       <div className="compose-controls">
         <div className="compose-attach"><ChatFileInput isDisabled={!entry.ready} onFiles={files => { void c.addFiles(files); }} /></div>
         <div className="compose-box" onCompositionStart={() => owner.patch(key, { composing: true })} onCompositionEnd={() => owner.patch(key, { composing: false })}

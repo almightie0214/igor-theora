@@ -12,6 +12,7 @@ import { ReloadBoundary } from './ReloadBoundary';
 import { HeaderToolsProvider } from './HeaderTools';
 import { ThemeServices } from '../screens/theme/ThemeServices';
 import { ComposeProvider } from '../screens/chat/compose/ComposeProvider';
+import { ShellMarkdownLinks } from '../shell/ShellServices';
 import './header.css';
 
 export type Project = { id: string; name: string; error?: string };
@@ -100,8 +101,10 @@ function ProjectSources({ children }: { children: ReactNode }) {
   const registryPending = !read.confirmed && !read.error;
   const registryPartial = Boolean(read.data?.partial);
   return <ProjectsContext value={value}><SourceSubscriptions projects={value.projects} />
-    <WorkspaceSummaryProvider projects={value.projects} registryPending={registryPending}
-      registryError={value.error} registryPartial={registryPartial}>{children}</WorkspaceSummaryProvider></ProjectsContext>;
+    <ShellMarkdownLinks projects={value.projects}>
+      <WorkspaceSummaryProvider projects={value.projects} registryPending={registryPending}
+        registryError={value.error} registryPartial={registryPartial}>{children}</WorkspaceSummaryProvider>
+    </ShellMarkdownLinks></ProjectsContext>;
 }
 export function useHeaderUnread() {
   const { projects } = useHeaderProjects();

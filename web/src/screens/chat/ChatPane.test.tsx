@@ -1,12 +1,20 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { applyLanguage } from '../../app/language';
 import { readFixture, ready } from '../workspace/test-harness';
 import { ChatPane } from './ChatPane';
 import { ChatStreamContext } from './LiveResponse';
 import { ChatTestStream, streamEvent } from './test-helpers';
 import type { ChatRead } from './types';
 import { useGoalTasks } from './useGoalTasks';
+
+beforeEach(() => {
+  applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
+});
+afterEach(() => {
+  applyLanguage({ langCode: 'ko', languages: [], t: id => id });
+});
 
 it('keeps reply candidate identity/copy/focus across detail and SSE updates, separates commentary and provisional from saved content', async () => {
   const f = readFixture(async () => Response.json({})), sources: ChatTestStream[] = [], user = userEvent.setup();
@@ -76,4 +84,109 @@ it('uses graph Task rows for completion and source inbox failure choices without
   expect(screen.queryByRole('link', { name: 'gate failure — retry' })).toBeNull();
   expect(screen.getByRole('textbox')).toBe(input); expect(document.activeElement).toBe(input); expect(input.value).toBe('Keep me');
   expect(f.requests.calls.filter(call => call.path !== '/api/settings')).toHaveLength(0);
+});
+
+it('displays assistant profile photo and name in heading (>=689px) and per answer from /api/settings with no extra request', async () => {
+  window.innerWidth = 1200;
+  const settingsCalls: string[] = [];
+  const f = readFixture(async path => {
+    if (path === '/api/settings') {
+      settingsCalls.push(path);
+      return Response.json({ roles: {}, models: {}, assistant: { name: '나래', avatar: 'v7' } });
+    }
+    return Response.json({});
+  });
+  const detail = {
+    chat: { id: 7, project: 'B', title: '프로필 대화' },
+    drafts: [],
+    turns: [
+      { id: 1, text: '첫 질문', answer: '첫 답', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' },
+      { id: 2, text: '둘째 질문', answer: '둘째 답', delivery: 'done', created_at: '2026-10-17T01:01:00Z', answered_at: '2026-10-17T01:01:05Z' },
+    ],
+  };
+  render(<ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />, { wrapper: f.Wrapper });
+
+  const header = screen.getByRole('banner');
+  await waitFor(() => expect(within(header).getByText('나래')).toBeTruthy());
+  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+
+  for (const id of [1, 2]) {
+    const answer = document.querySelector(`[data-message="${id}:answer"]`) as HTMLElement;
+    const avatars = answer.querySelectorAll('.assistant-identity');
+    expect(avatars).toHaveLength(1);
+    expect(within(answer).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+  }
+  expect(settingsCalls).toHaveLength(1);
+
+  // Phone (<689px): heading keeps the photo/alt name but hides visible name text.
+  window.innerWidth = 390;
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(within(header).queryByText('나래')).toBeNull();
+  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+  expect(settingsCalls).toHaveLength(1);
+});
+
+it('resolves theora:// project and Goal links across answer inline contexts and draft reader via shell context', async () => {
+  history.replaceState({}, '', '/design/1?project=A&source=B');
+  window.innerWidth = 1200;
+  const user = userEvent.setup();
+  const f = readFixture(async path => {
+    if (path === '/api/settings') return Response.json({ roles: {}, models: {} });
+    return Response.json({});
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  f.seed('B', { project: { id: 'B', name: 'Beta' } });
+  const same = 'theora://design/3';
+  const answer = [
+    `${same} theora://design/2?project=alpha theora://design/3?project=Beta theora://design/2?project=Gamma theora://tasks theora://done theora://goal/g-answer`,
+    `# ${same}`,
+    `- ${same}\n  - ${same}`,
+    `> ${same}`,
+    `**${same}**`,
+    `| ${same} | other |\n| --- | --- |\n| ${same} | cell |`,
+  ].join('\n\n');
+  const detail = {
+    chat: { id: 1, project: 'B', title: 'B room', goal: 'g-own' },
+    drafts: [{
+      id: 'd1', title: '초안', revision: 1, ready: false,
+      body: {
+        design: `${same} theora://design/2?project=alpha theora://goal/g-draft`,
+        tasks: [{ id: 't1', title: '작업', spec: 'theora://goal/g-spec' }],
+      },
+    }],
+    turns: [{ id: 10, text: '질문', answer, delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' }],
+  };
+  render(
+    <ChatPane target={{ kind: 'goal', goal: 'g-own', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />,
+    { wrapper: f.Wrapper },
+  );
+
+  const answerNode = document.querySelector('[data-message="10:answer"]') as HTMLElement;
+  for (const selector of ['p', 'h1', 'li', 'li li', 'blockquote', 'strong', 'thead', 'td']) {
+    const el = answerNode.querySelector(selector);
+    expect(el, selector).toBeTruthy();
+    expect([...el!.querySelectorAll('a')].some(a => a.getAttribute('href') === '/design/3?source=B' && a.textContent === '대화 3'), selector).toBe(true);
+  }
+  expect(answerNode.querySelectorAll('a[href="/design/3?source=B"]')).toHaveLength(9);
+  expect(within(answerNode).getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
+  expect(within(answerNode).getByRole('link', { name: 'Task 보드' }).getAttribute('href')).toBe('/tasks?project=B');
+  expect(within(answerNode).getByRole('link', { name: '작업 이력' }).getAttribute('href')).toBe('/done?project=B');
+  expect(answerNode.textContent).toContain('theora://design/2?project=Gamma');
+  expect([...answerNode.querySelectorAll('a')].some(a => a.getAttribute('href')?.includes('Gamma'))).toBe(false);
+
+  // Clicking a Goal link in the answer opens that Goal workspace preserving source B.
+  await user.click(within(answerNode).getByRole('link', { name: 'Goal g-answer' }));
+  expect(location.pathname).toBe('/goal/g-answer');
+  expect(new URLSearchParams(location.search).get('project')).toBe('A');
+  expect(new URLSearchParams(location.search).get('source')).toBe('B');
+
+  // Opening the draft reader modal also resolves project and Goal links and closes on Goal navigation.
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  const dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect(within(dialog).getByRole('link', { name: '대화 3' }).getAttribute('href')).toBe('/design/3?source=B');
+  expect(within(dialog).getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
+  await user.click(within(dialog).getByRole('link', { name: 'Goal g-draft' }));
+  expect(location.pathname).toBe('/goal/g-draft');
+  expect(new URLSearchParams(location.search).get('source')).toBe('B');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
 });

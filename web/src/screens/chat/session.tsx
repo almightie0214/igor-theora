@@ -11,7 +11,8 @@ import type { ChatDetail, ChatRead } from './types';
 export type SendInput = { text: string; request_id: string };
 export type SendResult = { chat: number; turn: number; status: number };
 export type ChatSession = {
-  target?: Target; detail?: ChatDetail; read: ChatRead; active: boolean;
+  target?: Target; chatId?: number; detail?: ChatDetail; read: ChatRead; active: boolean;
+  bindChat?: (target: Target, chatId: number) => void;
   send(input: SendInput): Promise<SendResult>;
 };
 export const ChatSessionContext = createContext<ChatSession | null>(null);
@@ -26,16 +27,26 @@ export async function sendMessage(api: ApiClient, target: Target, chat: number |
     : target.kind === 'chat' ? { chat: target.chat } : {};
   return api.post<SendResult>('/design/send', { ...input, ...destination }, { project: target.project });
 }
-export function useSession(target: Target | undefined, read: ChatRead, active: boolean, chatId = read.data?.chat.id): ChatSession {
+export function useSession(
+  target: Target | undefined,
+  read: ChatRead,
+  active: boolean,
+  chatId = read.data?.chat.id,
+  bindChat?: (target: Target, chatId: number) => void,
+): ChatSession {
   const api = useApi(), address = useAddress(), navigate = useNavigate();
   const owner = JSON.stringify(target), current = useRef(owner);
   useLayoutEffect(() => { current.current = owner; return () => { current.current = ''; }; }, [owner]);
-  return { target, read, detail: read.data, active, async send(input) {
+  const resolvedChatId = read.data?.chat.id ?? chatId;
+  return { target, chatId: resolvedChatId, read, detail: read.data, active, bindChat, async send(input) {
     if (!target) throw new Error('Conversation target required');
-    const reply = await sendMessage(api, target, chatId, input);
-    // A late acceptance belongs to its original target, never a subsequently opened pane.
-    if (current.current === owner && reply.chat > 0) {
-      navigate(href({ kind: 'chat', project: target.project, chat: reply.chat }, address.project));
+    const reply = await sendMessage(api, target, resolvedChatId, input);
+    if (reply.chat > 0) {
+      if (target.kind === 'goal') bindChat?.(target, reply.chat);
+      // A late acceptance belongs to its original target, never a subsequently opened pane.
+      else if (current.current === owner) {
+        navigate(href({ kind: 'chat', project: target.project, chat: reply.chat }, address.project));
+      }
     }
     return reply;
   } };

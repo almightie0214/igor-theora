@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../app/language';
-import { useDataSelector, useTaskLog } from '../../data';
-import type { LogEvent } from '../../data';
+import { useApi, useDataSelector, useTaskLog } from '../../data';
+import type { ApiClient, LogEvent } from '../../data';
 import { Icon, SmallLabelButton } from '../../parts/controls';
+import { resolveDeliveryStatus } from '../chat-files';
 import { useFollow } from '../log/useFollow';
 import { pendingTurn } from './types';
 import type { Turn } from './types';
@@ -45,7 +46,73 @@ function progressText(turn: Turn, now: number, stopped: boolean) {
   if (stopped) return t('엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.');
   return `${turn.run_id ? t('생각 중') : t('시작하는 중')} · ${elapsed(turn.created_at, now)}`;
 }
-function useProgress(turn: Turn, project: string, active: boolean, open: boolean) {
+type EventBody = { kind?: string; text?: string };
+type ConfirmState = { scope: string; checked: Set<number>; applied: boolean };
+function isRegularModelRequest(body: EventBody) {
+  return body.kind === 'model_request'
+    && typeof body.text === 'string'
+    && !body.text.split('\n\n', 2)[1]?.startsWith('user:\n# 요약할 기록\n');
+}
+async function inspectModelRequest(
+  api: ApiClient, project: string, seq: number, signal: AbortSignal,
+): Promise<'regular' | 'checkpoint' | 'aborted'> {
+  try {
+    const body = await api.get<EventBody>(`/api/log/theora-designer/designer?event=${seq}`, { project, signal });
+    if (signal.aborted) return 'aborted';
+    return isRegularModelRequest(body) ? 'regular' : 'checkpoint';
+  } catch {
+    return signal.aborted ? 'aborted' : 'checkpoint';
+  }
+}
+function useConfirmInput(
+  events: readonly LogEvent[], project: string, run: number | undefined, enabled: boolean, onApplied?: () => void,
+) {
+  const api = useApi();
+  const seqs = useMemo(
+    () => events.filter(event => event.kind === 'model_request' && typeof event.seq === 'number').map(event => event.seq),
+    [events],
+  );
+  const seqsRef = useRef<readonly number[]>(seqs);
+  const onAppliedRef = useRef(onApplied);
+  useEffect(() => { seqsRef.current = seqs; }, [seqs]);
+  useEffect(() => { onAppliedRef.current = onApplied; }, [onApplied]);
+  const scope = `${project}:${run ?? 0}`;
+  const stateRef = useRef<ConfirmState>({ scope: '', checked: new Set(), applied: false });
+  const controllerRef = useRef<AbortController | null>(null);
+  const drainingRef = useRef(false);
+  const drain = useCallback(() => {
+    const controller = controllerRef.current, state = stateRef.current;
+    if (drainingRef.current || state.applied || !controller || controller.signal.aborted) return;
+    if (!seqsRef.current.some(seq => !state.checked.has(seq))) return;
+    drainingRef.current = true;
+    void (async () => {
+      try {
+        while (!controller.signal.aborted && stateRef.current === state && !state.applied) {
+          const seq = seqsRef.current.find(item => !state.checked.has(item));
+          if (seq === undefined) break;
+          const result = await inspectModelRequest(api, project, seq, controller.signal);
+          if (result === 'aborted' || stateRef.current !== state) return;
+          state.checked.add(seq);
+          if (result === 'regular') { state.applied = true; onAppliedRef.current?.(); return; }
+        }
+      } finally {
+        drainingRef.current = false;
+        if (!controller.signal.aborted && stateRef.current === state && !state.applied
+          && seqsRef.current.some(item => !state.checked.has(item))) drain();
+      }
+    })();
+  }, [api, project]);
+  useEffect(() => {
+    if (stateRef.current.scope !== scope) stateRef.current = { scope, checked: new Set(), applied: false };
+    if (!enabled) { controllerRef.current?.abort(); controllerRef.current = null; return; }
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    drain();
+    return () => { controller.abort(); if (controllerRef.current === controller) controllerRef.current = null; };
+  }, [enabled, scope, drain]);
+  useEffect(() => { if (enabled) drain(); }, [enabled, seqs, drain]);
+}
+function useProgress(turn: Turn, project: string, active: boolean, open: boolean, applied = false, onApplied?: () => void) {
   const clock = useContext(ProgressClockContext), [now, setNow] = useState(clock.now);
   const visible = useDataSelector(state => state.visible);
   const pending = pendingTurn(turn);
@@ -55,22 +122,27 @@ function useProgress(turn: Turn, project: string, active: boolean, open: boolean
   ));
   const run = validRun(turn.run_id) ? turn.run_id : undefined;
   const log = useTaskLog({ project, goal: 'theora-designer', task: 'designer', run }, active && visible && run !== undefined && (open || pending));
+  const events = useMemo(() => log.runs.flatMap(item => item.events), [log.runs]);
+  const needsConfirm = active && visible && pending && run !== undefined
+    && !applied && resolveDeliveryStatus(turn, false) === 'applying';
+  useConfirmInput(events, project, run, needsConfirm, onApplied);
   useEffect(() => {
     if (!active || !visible || !pending || stopped) return;
     return clock.start(() => setNow(clock.now()));
   }, [active, visible, pending, stopped, clock]);
-  return { log, run, pending, text: progressText(turn, now, stopped) };
+  return { log, events, run, pending, text: progressText(turn, now, stopped) };
 }
-export function Progress({ turn, project, active, commentary }: { turn: Turn; project: string; active: boolean; commentary?: string }) {
+export function Progress({ turn, project, active, commentary, applied, onApplied }: {
+  turn: Turn; project: string; active: boolean; commentary?: string; applied?: boolean; onApplied?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const visible = useDataSelector(state => state.visible);
-  const { log, run, pending, text } = useProgress(turn, project, active, open);
+  const { log, events, run, pending, text } = useProgress(turn, project, active, open, applied, onApplied);
   const workActive = active && visible && open;
   const chain = useWorkChain(log, project, workActive, run);
   const box = useRef<HTMLDivElement>(null);
   const count = chain.missing ? 0 : chain.runs.reduce((total, item) => total + workRows(item.events).length, 0);
   const follow = useFollow(box, String(run ?? 'work'), workActive, count, chain.missing ? null : chain.runs, 0, { startAtTop: true });
-  const events = log.runs.flatMap(item => item.events);
   const toggle = () => { if (open) follow.capture(); setOpen(!open); };
   return <section className="chat-progress" aria-label={t('작업 기록')}>
     {turn.run_id ? <SmallLabelButton className="chat-progress-head" aria-expanded={open} onPress={toggle}>

@@ -1,10 +1,18 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { applyLanguage } from '../../app/language';
 import { readFixture } from '../workspace/test-harness';
 import { WorkEvents } from './WorkEvents';
 import { Progress } from './Progress';
 import type { LogEvent } from '../../data';
+
+beforeEach(() => {
+  applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
+});
+afterEach(() => {
+  applyLanguage({ langCode: 'ko', languages: [], t: id => id });
+});
 
 it('reads full event content only on visible expansion, keeps failures readable and cancels hidden reads', async () => {
   const f = readFixture(), user = userEvent.setup();
@@ -104,4 +112,23 @@ it('shows exact usage values and unavailable reasons on work events separate fro
   // An event without usage values still displays its unavailable reason on expansion.
   await user.click(screen.getByText('—'));
   expect(screen.getByText('제공 여부 미확인').closest('[data-user]')).toBeNull();
+});
+
+it('resolves project and Goal links inside markdown work event bodies using shell link context', async () => {
+  history.replaceState({}, '', '/design/1?project=A&source=B');
+  const f = readFixture(), user = userEvent.setup();
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  f.seed('B', { project: { id: 'B', name: 'Beta' } });
+  const events: LogEvent[] = [{ seq: 30, kind: 'model_response', label: '모델', message: 'links', more: true }];
+  render(<WorkEvents events={events} project="B" active />, { wrapper: f.Wrapper });
+  await user.click(screen.getByText('모델 · links'));
+  await waitFor(() => expect(f.requests.calls).toHaveLength(1));
+  await act(async () => f.requests.calls[0].reply({
+    text: 'theora://design/2?project=Alpha theora://goal/g-work',
+    format: 'markdown',
+  }));
+  expect(screen.getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
+  await user.click(screen.getByRole('link', { name: 'Goal g-work' }));
+  expect(location.pathname).toBe('/goal/g-work');
+  expect(new URLSearchParams(location.search).get('source')).toBe('B');
 });

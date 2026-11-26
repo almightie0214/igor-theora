@@ -114,6 +114,11 @@ export function ChatTranscript(props: ChatTranscriptProps) {
   );
   const photoScope = useMemo<PhotoScope>(() => ({ source: project, chatId: chat?.id ?? 0 }), [project, chat?.id]);
   const scopeKey = `${project}:${chat?.id ?? 0}`;
+  const [appliedTurns, setAppliedTurns] = useState<ReadonlySet<string>>(() => new Set());
+  const markApplied = useCallback((turnId: number) => {
+    const key = `${scopeKey}:${turnId}`;
+    setAppliedTurns(prev => (prev.has(key) ? prev : new Set(prev).add(key)));
+  }, [scopeKey]);
   const queue = useDefaultQueueAction({
     chatId: chat?.id, project, externalBusy: Boolean(queueBusy), onQueueAction, onQueueEdit,
   });
@@ -136,7 +141,8 @@ export function ChatTranscript(props: ChatTranscriptProps) {
             queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
             hasAccepted={hasAccepted} isComposing={isComposing}
             canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
-            profile={profile} projects={projects} />}
+            profile={profile} projects={projects}
+            applied={appliedTurns.has(`${scopeKey}:${entry.turn.id}`)} appliedTurns={appliedTurns} onApplied={markApplied} />}
       </div>
     ))}
     {!!localRequests?.length && (

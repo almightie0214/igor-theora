@@ -9,9 +9,12 @@ import { useApi, useDataSelector } from '../../../data';
 import { Icon, IconButton, SmallLabelButton } from '../../../parts/controls';
 import { Callout, SurfacePopover } from '../../../parts/surfaces';
 import { useMedia } from '../../../shell/environment';
+import { AssistantIdentity } from '../../assistant';
+import type { AssistantProfile } from '../../assistant';
 import type { ClipboardWriter } from '../../chat-files';
 import { ReadExpandButton } from '../../usage/charts/UsageReads';
 import { href } from '../../workspace/navigation';
+import { useOptionalComposer } from '../compose/ComposerSession';
 import { ChatSessionContext } from '../session';
 import { ChatActionDialog } from './ChatActionDialog';
 import { DraftReaderDialog } from './DraftReader';
@@ -142,6 +145,7 @@ export type ChatHeadingProps = {
   active: boolean;
   showDraftTrigger?: boolean;
   writeText?: ClipboardWriter;
+  profile?: Pick<AssistantProfile, 'name' | 'avatar'>;
 };
 
 function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingProps, 'chat' | 'project' | 'active'>) {
@@ -273,9 +277,11 @@ function RoomDraftTrigger({ drafts, project, chatId, writeText }: {
     project={project} chatId={resolvedChatId} writeText={writeText} registration={registration} />;
 }
 
-export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText }: ChatHeadingProps) {
+export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText, profile }: ChatHeadingProps) {
   const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
   const ctrl = useChatHeadingController({ chat, project, active });
+  const composer = useOptionalComposer();
+  const resolvedProfile = profile ?? composer?.assistant;
   const prefix = useDataSelector(useCallback(state => state.sources[project]?.project?.prefix, [project]));
   const title = chatDisplayTitle(chat, typeof prefix === 'string' && prefix ? prefix : 'G');
   const hasChat = Boolean(chat && chat.id > 0);
@@ -285,6 +291,7 @@ export function ChatHeading({ chat, drafts, project, attention, active, showDraf
 
   return <header className="workspace-pane-head chat-heading-wrap">
     <div className="chat-heading-main">
+      <AssistantIdentity profile={resolvedProfile} photoOnly={phone} />
       <h2 data-user=""><ReadExpandButton className="chat-title" label={title} /></h2>
       {attention && <span role="status">{t('답이 필요함')}</span>}
       {hasDraft && <RoomDraftTrigger drafts={draftsActive} project={project} chatId={chat?.id}

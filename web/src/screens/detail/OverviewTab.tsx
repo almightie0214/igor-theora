@@ -1,9 +1,7 @@
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
-import { useDataSelector } from '../../data';
 import { SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import { Markdown, SourceBox } from '../../parts/surfaces';
-import type { MarkdownContext } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { dateAt, processText, roleName, stageName, statusName, taskLabel, taskStatus } from './labels';
@@ -23,12 +21,6 @@ export type OverviewTask = TaskDetail & {
   execution_before?: readonly Task[]; runs?: readonly DetailRun[];
 };
 export type OpenTask = (target: TaskTarget) => void;
-export function useDetailMarkdown(project: string): MarkdownContext {
-  const projects = useDataSelector(state => Object.entries(state.sources).map(([id, source]) => ({
-    id, name: String(source.project?.name ?? id), current: id === state.currentProject,
-  })));
-  return { project, projects };
-}
 
 function RelatedTask({ task, project, onOpenTask }: { task: Task; project: string; onOpenTask: OpenTask }) {
   return <span className="detail-related-task"><SmallLabelButton onPress={() => onOpenTask({ project, goal: task.goal, id: task.id })}>
@@ -51,10 +43,10 @@ function TaskTiming({ task, onOpenTask }: { task: OverviewTask; onOpenTask: Open
     {/^\{[0-3]\}$/.test(part) ? nodes[Number(part[1])] : part}
   </span>)}</>;
 }
-function overviewRows(task: OverviewTask, onOpenTask: OpenTask, context: MarkdownContext) {
+function overviewRows(task: OverviewTask, onOpenTask: OpenTask) {
   const brief = task.brief ?? { why: task.goal_summary || task.goal_title || '', what: task.title, how: t('spec 원문 참고') };
   const run = task.runs?.at(-1);
-  const markdown = (text: string, key: string) => <Markdown text={text} {...context} scope={`brief/${task.goal}/${task.id}/${key}`} />;
+  const markdown = (text: string, key: string) => <Markdown text={text} project={task.project} scope={`brief/${task.goal}/${task.id}/${key}`} />;
   const rows: [string, string, ReactNode][] = [
     ['why', t('왜'), markdown(brief.why, 'why')], ['what', t('무엇을'), markdown(brief.what, 'what')], ['how', t('어떻게'), markdown(brief.how, 'how')],
     ['who', t('누가'), <>{t('{0}가 구현하고 {1}가 검토합니다', roleName('implementer'), roleName('reviewer'))} · {run
@@ -80,7 +72,7 @@ function runColumns(now: number): TableColumn<DetailRun>[] {
     time('started_at', t('시작')), time('finished_at', t('종료')), number('uncached', t('비캐시 입력')), number('output', t('출력'))];
 }
 export function OverviewTab({ task, onOpenTask, now }: { task: OverviewTask; onOpenTask: OpenTask; now: number }) {
-  const columns = runColumns(now), context = useDetailMarkdown(task.project);
+  const columns = runColumns(now);
   return <div className="detail-content">
     {task.execution && <section><h3>{t('시작 범위')}</h3>
       <p>{t('이 Task와 필요한 미완료 선행 Task 전체를 시작합니다. 종료는 이 Task만 대상으로 합니다.')}</p>
@@ -90,9 +82,9 @@ export function OverviewTab({ task, onOpenTask, now }: { task: OverviewTask; onO
       columns={[
         { id: 'item', label: t('항목'), minWidth: 80, rowHeader: true, render: row => row.label, sortValue: row => row.label },
         { id: 'content', label: t('내용'), minWidth: 260, render: row => row.content },
-      ]} items={overviewRows(task, onOpenTask, context)} />
+      ]} items={overviewRows(task, onOpenTask)} />
     <details><summary>{t('완료 조건 · 변경 허용 경로 · spec 원문')}</summary>
-      <Markdown text={task.spec} {...context} scope={`task-spec/${task.goal}/${task.id}`} />
+      <Markdown text={task.spec} project={task.project} scope={`task-spec/${task.goal}/${task.id}`} />
     </details>
     <DataTable label={t('run 이력')} widthKey="detail-runs" room="failure" saved={columns.filter(col => col.id !== 'failure').map(col => col.id)}
       columns={columns} items={(task.runs ?? []).map(run => ({ id: run.id, textValue: String(run.id), value: run }))} emptyState={t('run 없음')} />

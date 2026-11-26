@@ -117,17 +117,35 @@ function areaChat(target: Target, chats: readonly ChatSummary[] = []) {
   return chats.find(chat => chat.project === target.project && (target.kind === 'chat' ? chat.id === target.chat
     : target.kind === 'goal' && chat.goal === target.goal));
 }
-function useAreaModel(props: AreaProps) {
+function fallbackGoalChat(target: Target, item: WorkspaceItem | undefined, boundChatId?: number): ChatSummary | undefined {
+  if (!boundChatId || target.kind !== 'goal') return undefined;
+  return { id: boundChatId, project: target.project, goal: target.goal, goal_seq: item?.seq, goal_title: item?.title, title: item?.title ?? '' };
+}
+function useAreaModel(props: AreaProps, boundChatId?: number) {
   const { target, item } = props, activity = useAreaActivity(props);
   const goalTasks = useGoalTasks(target, activity.demand);
   const summary = item?.chat ?? areaChat(target, props.chats);
-  const chatId = target.kind === 'chat' ? target.chat : summary?.id;
+  const chatId = target.kind === 'chat' ? target.chat : summary?.id ?? boundChatId;
   const detail = useChatDetail(target.project, chatId, activity.demand && !!target.project);
-  return { ...activity, goalTasks, detail, attention: !!item?.reasons.length, chat: detail.data?.chat ?? summary };
+  const chat = detail.data?.chat ?? summary ?? fallbackGoalChat(target, item, boundChatId);
+  return { ...activity, goalTasks, detail, attention: !!item?.reasons.length, chat };
 }
 function WorkspaceArea(props: AreaProps) {
   const { target, address, item } = props, navigate = useNavigate();
-  const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, attention, chat } = useAreaModel(props);
+  const areaKey = target.kind === 'new' ? `new:${target.project}` : targetKey(target);
+  const [boundChat, setBoundChat] = useState<{ key: string; id: number } | null>(null);
+  const [replyRequest, setReplyRequest] = useState<{ id: number; questionSeq: number } | null>(null);
+  const bindChat = useCallback((forTarget: Target, id: number) => {
+    if (forTarget.kind !== 'goal' || id <= 0) return;
+    const forKey = targetKey(forTarget);
+    setBoundChat(prev => (prev?.key === forKey && prev.id === id ? prev : { key: forKey, id }));
+  }, []);
+  const boundChatId = boundChat?.key === areaKey ? boundChat.id : undefined;
+  const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, attention, chat } = useAreaModel(props, boundChatId);
+  const replyInChat = (questionSeq: number) => {
+    selectPane('chat');
+    setReplyRequest(prev => ({ id: (prev?.id ?? 0) + 1, questionSeq }));
+  };
   const close = () => {
     navigate(address.list === 'done' || address.list === 'decisions'
       ? listReturnHref(address) : href(target, address.project));
@@ -135,10 +153,11 @@ function WorkspaceArea(props: AreaProps) {
   const progress = target.kind === 'goal'
     ? <WorkspaceDetail address={address} visible={progressDisplayed} onClose={close}>
       {lifecycle => <ProgressPane target={target} projects={props.projects} item={item} detail={detail.data} goalTasks={goalTasks!}
-        active={lifecycle.progressDemand} onChat={() => selectPane('chat')} />}
+        active={lifecycle.progressDemand} onChat={replyInChat} />}
     </WorkspaceDetail>
     : target.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;
   return <ResponsivePanes pane={pane} attention={attention} onPaneChange={selectPane} progress={progress}
     chat={<ChatPane target={target} chat={chat} attention={attention}
-      detail={detail} goalTasks={goalTasks} active={chatDemand} />} />;
+      detail={detail} goalTasks={goalTasks} active={chatDemand}
+      replyRequest={replyRequest} onChatBound={bindChat} />} />;
 }

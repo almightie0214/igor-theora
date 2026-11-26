@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { ConsoleDataProvider } from '../../../data';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../../data';
 import { useAddress, useNavigate } from '../../../app/navigation';
 import { createRouter } from '../../../app/route';
 import type { ScreenProps } from '../../../app/route';
@@ -244,4 +244,32 @@ it.each(['automatic', 'explicit'].flatMap(mode => ['project', 'activity'].map(vi
   await act(async () => bytes.resolve(new Uint8Array([120]).buffer));
   expect(location.href).toBe(url); expect(input().value).toBe(''); expect(document.activeElement).toBe(outside);
   expect(screen.getByRole('button', { name: '보내지 못함 · 눌러서 입력칸으로 되돌리기' })).toBeTruthy(); expect(f.writes()).toHaveLength(1);
+});
+
+it('closes and hides the new-chat project picker and returns focus to composer when the project list becomes empty', async () => {
+  history.replaceState({}, '', '/design?project=B');
+  let registered = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  const storage = new MemoryStorage();
+  const store = new ConsoleStore(new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: registered });
+    if (path === '/api/design') return Response.json({ chats: [], projects: registered });
+    return Response.json({ roles: {}, models: {} });
+  }));
+  store.setVisible(true);
+  const user = userEvent.setup();
+  render(<ConsoleDataProvider store={store}><ComposeStorageContext value={storage}>
+    <HeaderServices><ComposerScreens /></HeaderServices>
+  </ComposeStorageContext></ConsoleDataProvider>);
+
+  await waitFor(() => expect(input().disabled).toBe(false));
+  const trigger = await screen.findByRole('button', { name: /프로젝트 선택 · Beta/ });
+  await user.click(trigger);
+  expect(await screen.findByRole('menu', { name: '프로젝트 선택' })).toBeTruthy();
+
+  // Emptying the project list closes the open menu, hides the picker, and focuses the composer.
+  registered = [];
+  act(() => { store.tables({ project: 'B', tables: ['projects'] }); });
+  await waitFor(() => expect(screen.queryByRole('button', { name: /프로젝트 선택/ })).toBeNull());
+  expect(screen.queryByRole('menu', { name: '프로젝트 선택' })).toBeNull();
+  expect(document.activeElement).toBe(input());
 });
