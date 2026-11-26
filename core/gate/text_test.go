@@ -633,6 +633,9 @@ func checkSummaryOrder(t *testing.T) {
 	if strings.Contains(got, "gate-20-4") {
 		t.Fatal("summary invented an unexecuted command")
 	}
+	if strings.Contains(got, "unfinished units:") {
+		t.Fatalf("summary invented unfinished units: %q", got)
+	}
 	for _, exit := range []int{0, 1} {
 		report := Report{Commands: []CommandResult{{Argv: []string{"go", "test"}, Label: "[base]", ExpectFailure: true, ExitCode: exit, Stdout: []byte("--- FAIL: TestRegression\n    check_test.go:1: wrong result\nFAIL\n")}}}
 		got := Summary(report, 21, "", nil)
@@ -641,5 +644,17 @@ func checkSummaryOrder(t *testing.T) {
 				t.Fatalf("missing %q in %q", want, got)
 			}
 		}
+	}
+	cut := Report{Commands: []CommandResult{{
+		Argv:     []string{"npm", "--prefix", "web", "run", "gate", "--", "e2e", "changed.txt"},
+		ExitCode: -1,
+		Stdout:   []byte("hanging output"),
+		Units:    []string{"e2e/a.spec.ts > first", "e2e/b.spec.ts > second"},
+	}}}
+	cutGot := Summary(cut, 22, "", fmt.Errorf("no output for 30m0s: %w", context.DeadlineExceeded))
+	cmdLine := "[\"npm\" \"--prefix\" \"web\" \"run\" \"gate\" \"--\" \"e2e\" \"changed.txt\"]: exit -1; stdout 14 bytes; stderr 0 bytes; read_output \"gate-22-1\"\n"
+	unitsLine := "cut before finishing; unfinished units: e2e/a.spec.ts > first, e2e/b.spec.ts > second\n"
+	if !strings.Contains(cutGot, cmdLine+unitsLine+"hanging output") {
+		t.Fatalf("missing unfinished units line before excerpt: %q", cutGot)
 	}
 }

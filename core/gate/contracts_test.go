@@ -204,8 +204,8 @@ func checkEmptyIdleWrite(t *testing.T) {
 	if testCtx.Err() != nil {
 		t.Fatalf("test deadline reached waiting for idle cancellation: %v", testCtx.Err())
 	}
-	if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
-		t.Fatalf("cause=%v", context.Cause(ctx))
+	if cause := context.Cause(ctx); !errors.Is(cause, context.DeadlineExceeded) || !strings.Contains(cause.Error(), "no output for 10s") {
+		t.Fatalf("cause=%v", cause)
 	}
 }
 
@@ -251,7 +251,7 @@ func checkIdleResult(t *testing.T, ctx context.Context, mode string, err error) 
 		if ctx.Err() != nil {
 			t.Fatalf("test deadline reached waiting for idle command: %v", ctx.Err())
 		}
-		if !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "no output for 10s") {
 			t.Fatalf("idle error=%v", err)
 		}
 	} else if mode == "cancel" {
