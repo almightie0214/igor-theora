@@ -102,6 +102,9 @@ function savedJudgeForm(judge: SettingsData['judge']): JudgeForm {
     chatModel: judge?.mode === 'chat' ? `${judge.provider}:${judge.model}` : '',
   };
 }
+function savedRetrievalForm(retrieval: SettingsData['retrieval']): Values {
+  return { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '', ...retrieval };
+}
 function JudgeLocalFields({ value, feedback, invalid, patch, onBlur }: {
   value: JudgeForm; feedback: ReturnType<typeof useFieldFeedback>;
   invalid: { urlError: string; modelError: string }; patch: (delta: Partial<JudgeForm>) => void;
@@ -123,15 +126,20 @@ function JudgeMethod() {
   const value = form.value, entry = snapshot.saves.get('judge-settings');
   const invalid = entry?.phase === 'invalid' ? judgeValidation(value) : { urlError: '', modelError: '', error: '' };
   const clearClean = () => { if (controller.form('judge-settings')?.clean) controller.clearForm('judge-settings'); };
+  const settleJudgeForm = (formGeneration?: number) => {
+    const current = controller.form<JudgeForm>('judge-settings');
+    if (formGeneration === undefined || !current || current.generation !== formGeneration) return;
+    if (exactJudgeForm(current.value, savedJudgeForm(controller.savedData()?.judge))) controller.clearForm('judge-settings', formGeneration);
+    else controller.markCleanForm('judge-settings', formGeneration);
+  };
   const patch = (delta: Partial<JudgeForm>) => {
     const next = { ...value, ...delta }, saving = controller.isSending('judge-settings');
     if (!saving && exactJudgeForm(next, saved)) { controller.cancelPending('judge-settings'); controller.clearForm('judge-settings'); return; }
     if (!saving && sameJudgeForm(next, saved)) { controller.edit('judge-settings', next, true); controller.cancelPending('judge-settings'); return; }
     form.change(next);
-    const generation = controller.form('judge-settings')?.generation ?? 0;
     controller.schedule('judge-settings', {
       path: '/judge/settings', revision: true, revertOnError: true, payload: judgePayload(next),
-      onSuccess: () => controller.clearForm('judge-settings', generation),
+      onSuccess: (_result, formGeneration) => settleJudgeForm(formGeneration),
     }, judgeValidation(next).error);
   };
   return <div className="settings-stack">
@@ -166,22 +174,27 @@ export function JudgeSection() {
   </>;
 }
 export function RetrievalSection() {
-  const { controller, snapshot } = useSettings(), retrieval = controller.savedData()?.retrieval ?? {};
+  const { controller, snapshot } = useSettings();
   const feedback = useFieldFeedback('retrieval');
-  const saved: Values = { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '', ...retrieval };
+  const saved = savedRetrievalForm(controller.savedData()?.retrieval);
   const form = useSettingsForm<Values>('retrieval', saved);
   const value = form.value, entry = snapshot.saves.get('retrieval');
   const invalid = entry?.phase === 'invalid' ? retrievalValidation(value) : { urlError: '', modelError: '', error: '' };
   const clearClean = () => { if (controller.form('retrieval')?.clean) controller.clearForm('retrieval'); };
+  const settleRetrievalForm = (formGeneration?: number) => {
+    const current = controller.form<Values>('retrieval');
+    if (formGeneration === undefined || !current || current.generation !== formGeneration) return;
+    if (exactRetrievalForm(current.value, savedRetrievalForm(controller.savedData()?.retrieval))) controller.clearForm('retrieval', formGeneration);
+    else controller.markCleanForm('retrieval', formGeneration);
+  };
   const patch = (delta: Values) => {
     const next = { ...value, ...delta }, saving = controller.isSending('retrieval');
     if (!saving && exactRetrievalForm(next, saved)) { controller.cancelPending('retrieval'); controller.clearForm('retrieval'); return; }
     if (!saving && sameRetrievalForm(next, saved)) { controller.edit('retrieval', next, true); controller.cancelPending('retrieval'); return; }
     form.change(next);
-    const generation = controller.form('retrieval')?.generation ?? 0;
     controller.schedule('retrieval', {
       path: '/retrieval/save', revision: true, revertOnError: true, payload: retrievalPayload(next),
-      onSuccess: () => controller.clearForm('retrieval', generation),
+      onSuccess: (_result, formGeneration) => settleRetrievalForm(formGeneration),
     }, retrievalValidation(next).error);
   };
   return <Section id="retrieval" title={t('검색')}><div className="settings-stack">

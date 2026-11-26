@@ -407,3 +407,56 @@ it('allocates monotonic form generations across clearForm and revertOnError so l
   await c.flush();
   expect(c.form('field')?.value).toBe('third');
 });
+
+it('pins revertOnError and 409 conflict checks to schedule-time formGeneration across queued writes and retries', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+
+  // Hold an external tracked write so the scheduled save sits in queue as pending before send() starts.
+  const blocker = deferred<void>();
+  const tracking = c.track(blocker.promise);
+  c.edit('name', 'A');
+  c.schedule('name', { path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: 'A' } }, '', 0);
+  // Edit to unsent B while A is still pending in queue (send has not started yet).
+  c.edit('name', 'B');
+  f.state.status = 500;
+  blocker.resolve();
+  await tracking;
+  await c.flush();
+  expect(c.getSnapshot().saves.get('name')?.phase).toBe('error');
+  expect(c.form('name')?.value).toBe('B');
+
+  // Queue a retry behind another external write and edit to unsent C before retry send() starts; 409 must not wipe C.
+  const blocker2 = deferred<void>();
+  const tracking2 = c.track(blocker2.promise);
+  c.retry('name');
+  c.edit('name', 'C');
+  f.state.status = 409;
+  blocker2.resolve();
+  await tracking2;
+  await c.flush();
+  expect(c.getSnapshot().saves.get('name')?.phase).toBe('conflict');
+  expect(c.form('name')?.value).toBe('C');
+  expect(c.getSnapshot().conflict).toBe(0);
+
+  // attachForm updates an in-flight entry's formGeneration so success clears and markCleanForm keeps value clean.
+  f.state.status = 200;
+  c.clear('name'); c.clearForm('name');
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.edit('name', 'same');
+  let clearedGen: number | undefined;
+  c.schedule('name', {
+    path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: 'same' },
+    onSuccess: (_res, gen) => { clearedGen = gen; if (gen !== undefined) c.clearForm('name', gen); },
+  }, '', 0);
+  c.clearForm('name');
+  c.edit('name', 'same');
+  const reattachedGen = c.form('name')!.generation;
+  c.attachForm('name', reattachedGen);
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await c.flush();
+  expect(clearedGen).toBe(reattachedGen);
+  expect(c.form('name')).toBeUndefined();
+  expect(c.dirty()).toBe(false);
+});

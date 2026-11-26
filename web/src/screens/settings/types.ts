@@ -48,13 +48,14 @@ export type SaveSpec = {
   revertOnError?: boolean;
   apply?: (data: SettingsData, payload: Record<string, unknown>) => SettingsData;
   onAccepted?: (result: Record<string, unknown>) => void;
-  onSuccess?: (result: Record<string, unknown>) => void;
+  onSuccess?: (result: Record<string, unknown>, formGeneration?: number) => void;
   confirm?: () => Promise<boolean>;
 };
 export type SaveEntry = SaveSpec & {
   base: string;
   phase: 'pending' | 'saving' | 'error' | 'invalid' | 'conflict';
   error: string;
+  formGeneration?: number;
 };
 export type FormDraft = { value: unknown; base: string; generation: number; clean?: boolean };
 export type SettingsSnapshot = {

@@ -454,7 +454,7 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   act(() => { vi.advanceTimersByTime(500); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
 
-  // Typing trailing space during pending local judge edit must keep form open and save trimmed value once.
+  // Typing trailing space during pending local judge edit must save trimmed value once while preserving the trailing space in focus.
   chooseSync('판정 방식', '로컬 서버');
   change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
   const judgeModel = box('judge').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
@@ -465,10 +465,9 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   await act(async () => { await Promise.resolve(); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
   expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({ mode: 'local', url: 'http://localhost:8000', model: 'llama' });
-
-  // Typing trailing space after an already saved value keeps the space while focused, never marks dirty, and normalizes on blur without posting.
-  change(judgeModel, 'llama ');
   expect(judgeModel.value).toBe('llama ');
+
+  // Trailing space left after trim save stays while focused, never marks dirty, does not re-post, and normalizes on blur.
   act(() => { vi.advanceTimersByTime(500); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
   vi.useRealTimers();
@@ -478,7 +477,7 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   fireEvent.blur(judgeModel);
   expect(judgeModel.value).toBe('llama');
 
-  // Same trailing space preservation and clean blur/dirty handling for retrieval model.
+  // Same trailing space preservation after trim save and clean blur/dirty handling for retrieval model.
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   chooseSync('검색 방식', 'embedding');
   const retModel = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
@@ -489,7 +488,6 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   await act(async () => { await Promise.resolve(); });
   expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);
   expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toMatchObject({ method: 'embedding', provider: 'gemini', model: 'nomic' });
-  change(retModel, 'nomic ');
   expect(retModel.value).toBe('nomic ');
   act(() => { vi.advanceTimersByTime(500); });
   fireEvent.blur(retModel);
@@ -585,4 +583,32 @@ it('queues a newer judge key commit while an earlier key check is in flight and 
   await act(async () => retryHeld.resolve(Response.json({})));
   await waitFor(() => expect(area.queryByText('save refused')).toBeNull());
   expect(key.value).toBe('key-3');
+
+  // Re-committing the identical in-flight key after clearing still clears input + dirty on 200 and reverts on 500 without duplicate POST.
+  const sameOk = deferred<Response>(); f.state.post = sameOk.promise;
+  const beforeSameOk = f.calls.filter(call => call.path === '/judge/key').length;
+  change(key, 'sk-ok');
+  fireEvent.keyDown(key, { key: 'Enter' });
+  change(key, '');
+  change(key, 'sk-ok');
+  fireEvent.blur(key);
+  expect(f.calls.filter(call => call.path === '/judge/key')).toHaveLength(beforeSameOk + 1);
+  f.state.post = null;
+  await act(async () => sameOk.resolve(Response.json({})));
+  expect(key.value).toBe('');
+  const beforeLang = f.calls.filter(call => call.path === '/settings/language').length;
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/language')).toHaveLength(beforeLang + 1));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+
+  const sameFail = deferred<Response>(); f.state.post = sameFail.promise;
+  change(key, 'sk-fail');
+  fireEvent.keyDown(key, { key: 'Enter' });
+  change(key, '');
+  change(key, 'sk-fail');
+  fireEvent.blur(key);
+  f.state.post = null;
+  await act(async () => sameFail.resolve(Response.json({ error: 'key rejected' }, { status: 500 })));
+  await area.findByText('key rejected');
+  expect(key.value).toBe('');
 });

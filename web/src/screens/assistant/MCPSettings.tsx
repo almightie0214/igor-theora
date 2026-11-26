@@ -82,13 +82,12 @@ export function MCPSettings() {
     const next = { ...value, ...patch };
     if (isBlankMCP(next)) { controller.cancelPending('mcp-form'); controller.clearForm('mcp-form'); return; }
     form.change(next);
-    const generation = controller.form('mcp-form')?.generation ?? 0;
     const reason = validateCustomMCP(next);
     const body = customMCPBody(next);
     controller.schedule('mcp-form', {
       path: '/mcp/add', payload: body, revertOnError: true,
       onAccepted: () => { mcp.update(rows => [...rows, addedServer(body)]); setNotice(true); },
-      onSuccess: () => controller.clearForm('mcp-form', generation),
+      onSuccess: (_result, formGeneration) => { if (formGeneration !== undefined) controller.clearForm('mcp-form', formGeneration); },
     }, reason, 500);
   };
 

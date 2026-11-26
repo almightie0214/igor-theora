@@ -353,3 +353,45 @@ it('preserves and queues reverting assistant name back to saved value while an e
   await waitFor(() => expect(profileArea().queryByText('save refused')).toBeNull());
   expect(name.value).toBe('새작성중');
 });
+
+it('reattaches generation when re-committing an identical in-flight assistant name so 500 reverts and 200 clears dirty', async () => {
+  function ReloadTrigger() {
+    const reload = useReload();
+    return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
+  }
+  const f = mountAssistant('chat', undefined, { name: '기존이름', avatar: '', mode: 'sandbox', folders: [], detect_threshold: 0.65, rules: [] }, [
+    { id: 'reload', tab: 'chat', order: 99, Component: ReloadTrigger },
+  ]);
+  const user = userEvent.setup();
+  const name = await screen.findByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  f.calls.length = 0;
+
+  // In-flight '새이름' -> edit to '새이름2' -> back to '새이름' + blur -> 500 reverts to '기존이름' without duplicate POST.
+  const heldFail = deferred<Response>(); f.state.post = heldFail.promise;
+  fireEvent.change(name, { target: { value: '새이름' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  fireEvent.change(name, { target: { value: '새이름2' } });
+  fireEvent.change(name, { target: { value: '새이름' } });
+  fireEvent.blur(name);
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(1);
+  f.state.post = null;
+  await act(async () => heldFail.resolve(Response.json({ error: 'name failed' }, { status: 500 })));
+  await profileArea().findByText('name failed');
+  expect(name.value).toBe('기존이름');
+
+  // Same re-commit sequence succeeding 200 clears dirty so reload proceeds without confirmation.
+  const heldOk = deferred<Response>(); f.state.post = heldOk.promise;
+  fireEvent.change(name, { target: { value: '새이름' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  fireEvent.change(name, { target: { value: '새이름2' } });
+  fireEvent.change(name, { target: { value: '새이름' } });
+  fireEvent.blur(name);
+  expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(2);
+  f.state.post = null;
+  f.state.data.revision = 'r1';
+  await act(async () => heldOk.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' })));
+  expect(name.value).toBe('새이름');
+  await user.click(screen.getByRole('button', { name: 'switch language' }));
+  await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
+  expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+});

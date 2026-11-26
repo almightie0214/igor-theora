@@ -79,7 +79,6 @@ export function RuleSettings({ profile }: { profile: AssistantProfile }) {
     const next = { ...value, ...patch };
     if (isBlankRule(next)) { controller.cancelPending('assistant-rule'); controller.clearForm('assistant-rule'); return; }
     form.change(next);
-    const generation = controller.form('assistant-rule')?.generation ?? 0;
     const { rule, error } = validateRule(next);
     if (error || !rule) {
       controller.schedule('assistant-rule', { path: '/settings/assistant/rule', revision: true, payload: {} }, error);
@@ -88,7 +87,7 @@ export function RuleSettings({ profile }: { profile: AssistantProfile }) {
     controller.schedule('assistant-rule', {
       path: '/settings/assistant/rule', revision: true, revertOnError: true, payload: { op: 'add', rule },
       apply: applyRule('add', rule, profile),
-      onSuccess: () => controller.clearForm('assistant-rule', generation),
+      onSuccess: (_result, formGeneration) => { if (formGeneration !== undefined) controller.clearForm('assistant-rule', formGeneration); },
     }, '', 500);
   };
 

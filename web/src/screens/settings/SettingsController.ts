@@ -210,6 +210,17 @@ export class SettingsController {
     this.forms.delete(id);
     this.emit();
   }
+  markCleanForm(id: string, generation?: number) {
+    const draft = this.forms.get(id);
+    if (!draft || (generation !== undefined && draft.generation !== generation)) return;
+    this.forms.set(id, { ...draft, clean: true });
+    this.emit();
+  }
+  attachForm(id: string, generation: number) {
+    const entry = this.saves.get(id);
+    if (!entry || (entry.phase !== 'pending' && entry.phase !== 'saving')) return;
+    entry.formGeneration = generation;
+  }
   isSending = (id: string) => this.sending.has(id);
   dirty = () => !!(this.active || this.external.size || this.saves.size || [...this.forms.values()].some(draft => !draft.clean));
   cancelPending(id: string) {
@@ -224,9 +235,12 @@ export class SettingsController {
     this.emit(); this.consumeRefresh();
   }
   schedule(id: string, spec: SaveSpec, error = '', delay = 500) {
+    this.scheduleEntry(id, spec, this.forms.get(id)?.generation, error, delay);
+  }
+  private scheduleEntry(id: string, spec: SaveSpec, formGeneration: number | undefined, error: string, delay: number) {
     this.clearTimer();
     const base = this.forms.get(id)?.base ?? this.saves.get(id)?.base ?? this.raw?.revision ?? '';
-    const entry: SaveEntry = { ...spec, base, phase: error ? 'invalid' : 'pending', error };
+    const entry: SaveEntry = { ...spec, base, formGeneration, phase: error ? 'invalid' : 'pending', error };
     this.saves.set(id, entry); this.writeSerial++;
     if (error) this.queue.delete(id); else this.queue.add(id);
     this.emit();
@@ -239,7 +253,7 @@ export class SettingsController {
   retry(id: string) {
     const entry = this.saves.get(id);
     if (entry?.phase !== 'error') return;
-    this.schedule(id, entry, '', 0);
+    this.scheduleEntry(id, entry, entry.formGeneration, '', 0);
   }
   setPaused(paused: boolean) {
     this.paused = paused;
@@ -267,8 +281,10 @@ export class SettingsController {
       if (entry) await this.send(id, entry);
     }
   }
+  private matchesForm(id: string, entry: SaveEntry) {
+    return entry.formGeneration !== undefined && this.forms.get(id)?.generation === entry.formGeneration;
+  }
   private async send(id: string, entry: SaveEntry) {
-    const sentForm = this.forms.get(id);
     try {
       if (entry.confirm) {
         const accepted = await entry.confirm();
@@ -284,21 +300,22 @@ export class SettingsController {
     } catch (error) {
       this.sending.delete(id);
       if ((entry.revision || 'before' in entry.payload) && (error as { status?: number }).status === 409) {
-        await this.handleConflict(id, entry, sentForm, message(error));
+        await this.handleConflict(id, entry, message(error));
         return;
       }
       if (this.saves.get(id) !== entry) return;
       entry.phase = 'error'; entry.error = message(error);
-      if (entry.revertOnError && this.forms.get(id) === sentForm) this.forms.delete(id);
+      if (entry.revertOnError && this.matchesForm(id, entry)) this.forms.delete(id);
       this.emit();
     } finally {
       this.sending.delete(id);
     }
   }
-  private async handleConflict(id: string, entry: SaveEntry, sentForm: FormDraft | undefined, error: string) {
+  private async handleConflict(id: string, entry: SaveEntry, error: string) {
     if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = error; }
     this.blockRevisionQueue(error);
-    if (this.saves.get(id) === entry && this.forms.get(id) === sentForm && entry.path !== '/settings/retro') {
+    const unchangedForm = !this.forms.has(id) || this.matchesForm(id, entry);
+    if (this.saves.get(id) === entry && unchangedForm && entry.path !== '/settings/retro') {
       await this.reloadConflict(id);
     }
   }
@@ -316,7 +333,7 @@ export class SettingsController {
     entry.onAccepted?.(result);
     if (this.saves.get(id) === entry) {
       this.saves.delete(id);
-      entry.onSuccess?.(result);
+      entry.onSuccess?.(result, entry.formGeneration);
     }
     this.emit();
   }

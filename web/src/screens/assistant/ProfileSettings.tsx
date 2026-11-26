@@ -55,19 +55,24 @@ function ProfileName({ onWarnings }: { onWarnings: (text: string) => void }) {
     if (!draft) return;
     const raw = draft.value, saving = controller.isSending('assistant-name');
     const active = controller.getSnapshot().saves.get('assistant-name');
-    if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.name === raw) return;
+    if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.name === raw) {
+      controller.attachForm('assistant-name', draft.generation);
+      return;
+    }
     if (isCleanNameDraft(raw, savedName, saving)) {
       controller.cancelPending('assistant-name');
       controller.clearForm('assistant-name');
       return;
     }
     const error = raw !== '' && !raw.trim() ? t('이름은 공백이 아닌 1~20자여야 합니다.') : '';
-    const generation = draft.generation;
     controller.schedule('assistant-name', {
       path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: raw },
       build: rawData => profileBody(rawData, { name: raw }),
       ...(error ? {} : { apply: (data: SettingsData) => applyProfile(data, { name: raw.trim() }) }),
-      onSuccess: result => { controller.clearForm('assistant-name', generation); onWarnings(formatWarnings(result)); },
+      onSuccess: (result, formGeneration) => {
+        if (formGeneration !== undefined) controller.clearForm('assistant-name', formGeneration);
+        onWarnings(formatWarnings(result));
+      },
     }, error, 0);
   };
 

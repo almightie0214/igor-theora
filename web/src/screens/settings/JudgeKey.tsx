@@ -49,14 +49,16 @@ export function JudgeKey({ service }: { service: 'typesafe' | 'google' }) {
     const raw = draft.value;
     if (!raw) { controller.clearForm(id); controller.cancelPending(id); return; }
     const active = controller.getSnapshot().saves.get(id);
-    if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.key === raw) return;
-    const generation = draft.generation;
+    if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.key === raw) {
+      controller.attachForm(id, draft.generation);
+      return;
+    }
     controller.schedule(id, {
       path: '/judge/key',
       payload: { ...info.serviceBody, key: raw },
       revertOnError: true,
-      onSuccess: () => {
-        controller.clearForm(id, generation);
+      onSuccess: (_result, formGeneration) => {
+        if (formGeneration !== undefined) controller.clearForm(id, formGeneration);
         void controller.refresh();
       },
     }, '', 0);
