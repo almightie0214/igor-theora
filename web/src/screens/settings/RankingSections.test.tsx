@@ -562,4 +562,27 @@ it('queues a newer judge key commit while an earlier key check is in flight and 
   await user.click(screen.getByRole('button', { name: 'switch language' }));
   await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
   expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
+
+  // Clearing and re-entering a key during an in-flight save or retry must not be wiped by the earlier generation.
+  const firstInFlight = deferred<Response>(); f.state.post = firstInFlight.promise;
+  change(key, 'key-1');
+  fireEvent.keyDown(key, { key: 'Enter' });
+  change(key, '');
+  change(key, 'key-2');
+  f.state.post = null;
+  await act(async () => firstInFlight.resolve(Response.json({})));
+  expect(key.value).toBe('key-2');
+
+  // Failed save -> retry in flight -> new key typed must survive retry success.
+  f.state.status = 500;
+  fireEvent.keyDown(key, { key: 'Enter' });
+  await area.findByText('save refused');
+  expect(key.value).toBe('');
+  const retryHeld = deferred<Response>(); f.state.post = retryHeld.promise; f.state.status = 200;
+  await user.click(area.getByRole('button', { name: '다시 시도' }));
+  change(key, 'key-3');
+  f.state.post = null;
+  await act(async () => retryHeld.resolve(Response.json({})));
+  await waitFor(() => expect(area.queryByText('save refused')).toBeNull());
+  expect(key.value).toBe('key-3');
 });

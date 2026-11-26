@@ -285,3 +285,26 @@ it('serializes queued custom MCP add after an in-flight preset, flushes on unmou
   f.unmount();
   await waitFor(() => expect(f.calls.some(call => call.path === '/mcp/add' && (call.body as Record<string, string>).name === 'leave-save')).toBe(true));
 });
+
+it('preserves a newer GitHub PAT draft when retrying an older failed GitHub preset add', async () => {
+  const f = mountAssistant('mcp', []), user = userEvent.setup();
+  await screen.findByText('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.');
+  const pat = screen.getByLabelText('GitHub PAT') as HTMLInputElement;
+  f.calls.length = 0;
+
+  f.state.status = 500;
+  fireEvent.change(pat, { target: { value: 'bad-pat' } });
+  await user.click(screen.getByRole('button', { name: 'GitHub' }));
+  await screen.findByText('save refused');
+
+  // Edit the PAT to a newer unsent value, then click retry for the failed 'bad-pat' request.
+  fireEvent.change(pat, { target: { value: 'new-pat' } });
+  f.state.status = 200;
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  await screen.findByText('github');
+  expect(f.calls).toEqual([
+    { path: '/mcp/add', method: 'POST', body: { preset: 'github', token: 'bad-pat' } },
+    { path: '/mcp/add', method: 'POST', body: { preset: 'github', token: 'bad-pat' } },
+  ]);
+  expect(pat.value).toBe('new-pat');
+});

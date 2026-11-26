@@ -25,6 +25,7 @@ export class SettingsController {
   }
   private saves = new Map<string, SaveEntry>();
   private forms = new Map<string, FormDraft>();
+  private nextGeneration = 0;
   private queue = new Set<string>();
   private sending = new Set<string>();
   private listeners = new Set<() => void>();
@@ -195,7 +196,7 @@ export class SettingsController {
     const prior = this.forms.get(id);
     if (this.saves.get(id)?.phase === 'error') this.clear(id);
     this.forms.set(id, {
-      value, base: prior?.base ?? this.raw?.revision ?? '', generation: (prior?.generation ?? 0) + 1,
+      value, base: prior?.base ?? this.raw?.revision ?? '', generation: ++this.nextGeneration,
       ...(clean ? { clean: true } : {}),
     });
     this.emit();

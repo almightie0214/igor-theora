@@ -336,4 +336,20 @@ it('preserves and queues reverting assistant name back to saved value while an e
   await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant')).toHaveLength(2));
   expect(f.calls.filter(call => call.path === '/settings/assistant')[1].body).toMatchObject({ name: '기존이름', revision: 'r1' });
   expect(name.value).toBe('기존이름');
+
+  // After a failed rename clears the draft, editing during an in-flight retry must survive retry success.
+  const user = userEvent.setup();
+  f.state.status = 500;
+  fireEvent.change(name, { target: { value: '실패이름' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  await profileArea().findByText('save refused');
+  expect(name.value).toBe('기존이름');
+  const retryHeld = deferred<Response>(); f.state.post = retryHeld.promise; f.state.status = 200;
+  await user.click(profileArea().getByRole('button', { name: '다시 시도' }));
+  fireEvent.change(name, { target: { value: '새작성중' } });
+  f.state.post = null;
+  f.state.data.revision = 'r2';
+  await act(async () => retryHeld.resolve(Response.json({ previous_revision: 'r1x', revision: 'r2' })));
+  await waitFor(() => expect(profileArea().queryByText('save refused')).toBeNull());
+  expect(name.value).toBe('새작성중');
 });

@@ -56,25 +56,27 @@ export function MCPSettings() {
   const value = form.value;
   const customSaving = snapshot.saves.get('mcp-form')?.phase === 'saving';
   const [writing, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(false);
-  const [failedAdd, setFailedAdd] = useState<Record<string, string> | null>(null);
+  const [failedAdd, setFailedAdd] = useState<{ body: Record<string, string>; githubGeneration?: number } | null>(null);
   const busy = writing || customSaving || mcp.loading;
 
-  const write = async (op: 'add' | 'delete', body: Record<string, string>) => {
+  const write = async (op: 'add' | 'delete', body: Record<string, string>, githubGeneration?: number) => {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(''); setFailedAdd(null);
     try {
       await controller.track(controller.api.post(`/mcp/${op}`, body));
       mcp.update(rows => op === 'delete' ? rows.filter(server => server.name !== body.name) : [...rows, addedServer(body)]);
-      if (op === 'add' && body.preset === 'github') controller.clearForm('mcp-github', github.generation);
+      if (op === 'add' && body.preset === 'github' && githubGeneration !== undefined) {
+        controller.clearForm('mcp-github', githubGeneration);
+      }
       setNotice(true);
     } catch (failure) {
-      if (op === 'add') setFailedAdd(body);
+      if (op === 'add') setFailedAdd({ body, githubGeneration });
       setError(failure instanceof Error ? failure.message : String(failure));
       throw failure;
     } finally { pending.current = false; setBusy(false); }
   };
 
-  const add = (body: Record<string, string>) => { void write('add', body).catch(() => {}); };
+  const add = (body: Record<string, string>, githubGeneration?: number) => { void write('add', body, githubGeneration).catch(() => {}); };
 
   const change = (patch: Partial<MCPForm>) => {
     const next = { ...value, ...patch };
@@ -108,7 +110,7 @@ export function MCPSettings() {
       <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'search' })}>{t('웹 검색')}</SmallLabelButton>
       <TextInput label="GitHub PAT" type="password" autoComplete="off" value={github.value} isDisabled={busy}
         onChange={token => { if (token) github.change(token); else controller.clearForm('mcp-github'); }} />
-      <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: github.value })}>GitHub</SmallLabelButton></div>
+      <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: github.value }, github.generation)}>GitHub</SmallLabelButton></div>
     <details className="settings-stack"><summary>{t('직접 추가')}</summary>
       <TextInput label={t('이름')} maxLength={16} value={value.name} isDisabled={busy} onChange={name => change({ name })} />
       <TextInput label={t('명령 (공백으로 구분)')} value={value.command} isDisabled={busy} onChange={command => change({ command })} />
@@ -118,6 +120,6 @@ export function MCPSettings() {
       <SaveState id="mcp-form" />
     </details>
     {notice && <p role="status">{t('다음 설계 턴부터 적용됩니다.')} {t('구현·리뷰 run에도 다음 시작부터 적용됩니다.')}</p>}
-    {error && <Callout kind="error">{error}{failedAdd && <SmallLabelButton onPress={() => { add(failedAdd); }}>{t('다시 시도')}</SmallLabelButton>}</Callout>}
+    {error && <Callout kind="error">{error}{failedAdd && <SmallLabelButton onPress={() => { add(failedAdd.body, failedAdd.githubGeneration); }}>{t('다시 시도')}</SmallLabelButton>}</Callout>}
   </Section>;
 }

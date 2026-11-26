@@ -380,3 +380,30 @@ it('tracks in-flight sending across overwritten invalid entries and excludes cle
   await c.flush();
   expect(c.isSending('cache')).toBe(false);
 });
+
+it('allocates monotonic form generations across clearForm and revertOnError so late clears never wipe newer drafts', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  c.edit('field', 'first');
+  const firstGen = c.form('field')!.generation;
+  c.clearForm('field');
+  c.edit('field', 'second');
+  const secondGen = c.form('field')!.generation;
+  expect(secondGen).toBeGreaterThan(firstGen);
+  c.clearForm('field', firstGen);
+  expect(c.form('field')?.value).toBe('second');
+
+  // After revertOnError deletes a form, editing during an in-flight retry gets a strictly higher generation.
+  f.state.status = 500;
+  c.schedule('field', { ...cache(14), revertOnError: true, onSuccess: () => c.clearForm('field', secondGen) }, '', 0);
+  await c.flush();
+  expect(c.form('field')).toBeUndefined();
+  const held = deferred<Response>(); f.state.heldPost = held.promise; f.state.status = 200;
+  c.retry('field');
+  c.edit('field', 'third');
+  expect(c.form('field')!.generation).toBeGreaterThan(secondGen);
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await c.flush();
+  expect(c.form('field')?.value).toBe('third');
+});
