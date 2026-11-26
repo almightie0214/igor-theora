@@ -356,3 +356,15 @@ it('does not re-read a settled raw log on same-Task tab round-trips without SSE 
   await act(async () => afterSignal.resolve(new Response('raw updated')));
   expect(await screen.findByText('raw updated')).toBeTruthy();
 });
+it('reads raw log from the foreign source project rather than the list filter project', async () => {
+  const f = fixture([run(10, [event(1, 'note', { text: 'foreign initial' })])]);
+  f.store.base({ sources: [
+    { project: 'A', current: true, after: 1, snapshot: { project: { id: 'A' }, tasks: [], goals: [], execution: { available: true, generation: 1 } } },
+    { project: 'B', current: false, after: 1, snapshot: { project: { id: 'B' }, tasks: [{ id: 't', goal: 'g', project: 'B', title: 'Foreign task', status: 'running' }], goals: [{ id: 'g', title: 'Foreign goal' }], execution: { available: true, generation: 1 } } },
+  ] });
+  const { user } = f.mount('/task/g/t?project=A&source=B');
+  await screen.findByText('foreign initial');
+  await user.click(button('원본 보기'));
+  await screen.findByText(/raw line 1/);
+  expect(f.reads.filter(path => path.startsWith('/log/'))).toEqual(['/log/g/t?project=B']);
+});

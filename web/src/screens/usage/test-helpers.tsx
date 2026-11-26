@@ -30,7 +30,7 @@ export function data(query: URLSearchParams): UsageAnalysisData {
 export function mountUsage(path = '/usage?' + range) {
   window.history.replaceState({}, '', path);
   const calls: { url: URL; init: RequestInit }[] = [];
-  const state = { reply: null as Promise<Response> | null, status: 200, postStatus: 200, quotaStatus: 200, quotaReply: null as Promise<Response> | null, empty: false, quotas: quotaRows() };
+  const state = { reply: null as Promise<Response> | null, status: 200, postStatus: 200, postReply: null as Promise<Response> | null, quotaStatus: 200, quotaReply: null as Promise<Response> | null, empty: false, quotas: quotaRows() };
   const api = new ApiClient(async (path, init) => {
     const url = new URL(path, 'http://local'); calls.push({ url, init });
     if (url.pathname === '/api/usage') {
@@ -43,7 +43,10 @@ export function mountUsage(path = '/usage?' + range) {
       if (state.quotaReply) return state.quotaReply;
       return state.quotaStatus === 200 ? Response.json(state.quotas) : Response.json({ error: 'quota read failed' }, { status: state.quotaStatus });
     }
-    if (url.pathname === '/quota/refresh' && state.postStatus !== 200) return Response.json({ error: 'portal unavailable' }, { status: state.postStatus });
+    if (url.pathname === '/quota/refresh') {
+      if (state.postReply) return state.postReply;
+      if (state.postStatus !== 200) return Response.json({ error: 'portal unavailable' }, { status: state.postStatus });
+    }
     if (url.pathname === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
     return Response.json({});
   });

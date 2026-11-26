@@ -153,3 +153,99 @@ it('retains stored abilities after failed measurement and aborts measurement on 
   held.resolve(Response.json({ context_tokens: 777 }));
   await act(() => Promise.resolve()); expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('closes ModelEditor when collapsing the models table while keeping save errors and unsaved window drafts', async () => {
+  const f = await mount(), user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  const field = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  f.state.status = 500;
+  fireEvent.change(field, { target: { value: '555' } }); await flush(f);
+  await screen.findByText(/refused/);
+
+  // Collapse the models table directly while ModelEditor is open: popover closes,
+  // save error remains visible outside hidden body, and reopening keeps the unsaved draft value.
+  fireEvent.click(screen.getByRole('button', { name: '사용 모델 접기' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'unknown' })).toBeNull());
+  expect(screen.getByRole('alert').textContent).toContain('refused');
+
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  const reopened = screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement;
+  expect(reopened.value).toBe('555');
+
+  // An invalid unsaved draft also survives collapsing and reopening the table.
+  fireEvent.change(reopened, { target: { value: '999-' } });
+  fireEvent.click(screen.getByRole('button', { name: '사용 모델 접기' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'unknown' })).toBeNull());
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  expect((screen.getByRole('textbox', { name: 'unknown 컨텍스트 창 (토큰)' }) as HTMLInputElement).value).toBe('999-');
+});
+
+it('reflects measure and clear results immediately on the role row window and effort slider without saving roles', async () => {
+  const data = initial();
+  data.roles = { ...data.roles, implementer: [entry('unknown')] };
+  const f = await mount(data), user = userEvent.setup();
+  expect(within(roleRow('unknown')).queryByRole('slider')).toBeNull();
+  expect(roleRow('unknown').textContent).toContain('300');
+
+  await user.click(screen.getByRole('button', { name: '사용 모델 펼치기' }));
+  await user.click(within(modelRow('codex:unknown')).getByRole('button', { name: '창 지정' }));
+  await user.click(screen.getByRole('button', { name: '창 측정' }));
+  await waitFor(() => expect(roleRow('unknown').textContent).toContain('4,096'));
+  await user.click(screen.getByRole('button', { name: '강도 측정' }));
+  await waitFor(() => expect(within(roleRow('unknown')).getByRole('slider')).toBeTruthy());
+  await flush(f);
+
+  await user.click(screen.getByRole('button', { name: '지우기' }));
+  await waitFor(() => expect(within(roleRow('unknown')).queryByRole('slider')).toBeNull());
+  expect(roleRow('unknown').textContent).not.toContain('4,096');
+  await flush(f);
+  expect(f.posts().filter(call => call.path === '/settings/roles')).toHaveLength(0);
+});
+
+it('shows one model picker row per empty required role and setting implementer does not fill reviewer', async () => {
+  const data = initial();
+  data.roles = { implementer: [], reviewer: [], retro: [], checker: [], librarian: [] };
+  const f = await mount(data), user = userEvent.setup();
+  const triggers = within(roles()).getAllByRole('button', { name: '모델 선택 모델' });
+  expect(triggers).toHaveLength(5);
+
+  await user.click(triggers[0]);
+  await user.click(await screen.findByRole('option', { name: 'sol' }));
+  await flush(f);
+  expect(f.posts().filter(call => call.path === '/settings/roles').map(call => call.body.role)).toEqual(['implementer']);
+  expect(within(roles()).getAllByRole('button', { name: '모델 선택 모델' })).toHaveLength(4);
+  expect(within(roleRow('sol')).getByRole('button', { name: 'sol 모델' })).toBeTruthy();
+});
+
+it('places server error index on its row under sort, keeps out-of-range/late errors on the role mark, and preserves array order on sorted delete', async () => {
+  const data = initial();
+  data.roles = { ...data.roles, implementer: [entry('sol'), entry('unknown'), entry('manual')] };
+  const f = await mount(data), user = userEvent.setup();
+
+  // Sort by model ascending -> visual order: manual (idx 2), sol (idx 0), unknown (idx 1).
+  await user.click(within(roles()).getByRole('button', { name: '모델' }));
+  f.state.status = 400;
+  f.state.post = Promise.resolve(Response.json({ error: 'roles.implementer[1]: 창을 모른다' }, { status: 400 }));
+  await user.click(within(roleRow('sol')).getByRole('button', { name: '빠른 모드' }));
+  await flush(f);
+  expect(within(roleRow('unknown')).getByRole('alert').textContent).toContain('roles.implementer[1]');
+  expect(within(roleRow('sol')).queryByRole('alert')).toBeNull();
+  expect(within(roleRow('manual')).queryByRole('alert')).toBeNull();
+
+  // An out-of-range/unmatched error index stays on the role group SaveState instead of disappearing.
+  f.state.post = Promise.resolve(Response.json({ error: 'roles.implementer[9]: late mismatch' }, { status: 400 }));
+  await user.click(within(roleRow('sol')).getByRole('button', { name: '빠른 모드' }));
+  await flush(f);
+  expect(within(roleRow('unknown')).queryByRole('alert')).toBeNull();
+  expect(within(roles()).getByRole('alert').textContent).toContain('roles.implementer[9]');
+
+  // Deleting while sorted preserves underlying array order.
+  f.state.status = 200; f.state.post = null;
+  await user.click(within(roleRow('unknown')).getByRole('button', { name: '순서' }));
+  await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+  await flush(f);
+  expect((f.posts().at(-1)?.body.entries as { model: string }[]).map(item => item.model)).toEqual(['sol', 'manual']);
+});

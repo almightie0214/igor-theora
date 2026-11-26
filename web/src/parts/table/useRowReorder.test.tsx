@@ -6,11 +6,11 @@ function rect(top: number, height = 36): DOMRect {
   return { left: 0, right: 300, top, bottom: top + height, width: 300, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
 }
 
-function Harness({ enabled = true, onCommit, onActive }: {
-  enabled?: boolean; onCommit: (from: string, to: string) => void; onActive?: (active: boolean) => void;
+function Harness({ enabled = true, capturePointer = false, onCommit, onActive }: {
+  enabled?: boolean; capturePointer?: boolean; onCommit: (from: string, to: string) => void; onActive?: (active: boolean) => void;
 }) {
   const { root, drag, handlers } = useRowReorder<string>({
-    enabled, onCommit, onActiveChange: onActive,
+    enabled, capturePointer, onCommit, onActiveChange: onActive,
     resolveItem: (target, container, touch) => rowReorderHandle(target, container, '[data-row-handle]', touch)?.dataset.rowHandle ?? null,
     resolveDrop: (container, item, point) => {
       if (!insideScrollBounds(container, point)) return null;
@@ -22,12 +22,15 @@ function Harness({ enabled = true, onCommit, onActive }: {
       return id && id !== item ? id : null;
     },
   });
-  return <div ref={root} {...handlers}>
+  return <div ref={root} data-testid="reorder-root" {...handlers}>
     <div className="table-scroll" data-testid="scroll">
-      <table><tbody>
-        <tr data-testid="row-a"><td><button type="button" data-row-handle="a">A</button><span data-testid="cell-a">Cell A</span></td></tr>
-        <tr data-testid="row-b"><td><button type="button" data-row-handle="b">B</button><span data-testid="cell-b">Cell B</span></td></tr>
-      </tbody></table>
+      <table>
+        <thead><tr><th>Name<div className="table-resize-boundary" data-testid="resize-boundary"><input type="range" role="slider" aria-label="Name 열 너비" /></div></th></tr></thead>
+        <tbody>
+          <tr data-testid="row-a"><td><button type="button" data-row-handle="a">A</button><span data-testid="cell-a">Cell A</span></td></tr>
+          <tr data-testid="row-b"><td><button type="button" data-row-handle="b">B</button><span data-testid="cell-b">Cell B</span></td></tr>
+        </tbody>
+      </table>
     </div>
     <output data-testid="drag">{drag ? `${drag.item}->${drag.target}` : ''}</output>
   </div>;
@@ -82,4 +85,44 @@ it('rejects touch drags started outside the handle and drops outside scroll boun
   dispatchPointer(window, 'pointermove', { pointerId: 4, pointerType: 'touch', clientX: 20, clientY: 150 });
   dispatchPointer(window, 'pointerup', { pointerId: 4, pointerType: 'touch', clientX: 20, clientY: 150 });
   expect(commits).toEqual([]);
+});
+
+it('ignores column resize boundary drags and keeps previous order on pointercancel, lostpointercapture and unmount', () => {
+  const commits: [string, string][] = [], states: boolean[] = [];
+  const view = render(<Harness capturePointer onCommit={(from, to) => commits.push([from, to])} onActive={active => states.push(active)} />);
+  stubGeometry();
+
+  // Dragging a column resize boundary must never reorder rows.
+  dispatchPointer(screen.getByTestId('resize-boundary'), 'pointerdown', { button: 0, pointerId: 10, pointerType: 'mouse', clientX: 20, clientY: 10 });
+  dispatchPointer(window, 'pointermove', { pointerId: 10, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  dispatchPointer(window, 'pointerup', { pointerId: 10, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(commits).toEqual([]); expect(states).toEqual([]);
+
+  const cell = screen.getByTestId('cell-a'), root = screen.getByTestId('reorder-root');
+  // pointercancel cancels active drag without committing.
+  dispatchPointer(cell, 'pointerdown', { button: 0, pointerId: 11, pointerType: 'mouse', clientX: 20, clientY: 10 });
+  dispatchPointer(window, 'pointermove', { pointerId: 11, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(screen.getByTestId('drag').textContent).toBe('a->b');
+  dispatchPointer(window, 'pointercancel', { pointerId: 11, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(screen.getByTestId('drag').textContent).toBe('');
+  dispatchPointer(window, 'pointerup', { pointerId: 11, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(commits).toEqual([]);
+
+  // lostpointercapture on root cancels active drag without committing.
+  dispatchPointer(cell, 'pointerdown', { button: 0, pointerId: 12, pointerType: 'mouse', clientX: 20, clientY: 10 });
+  dispatchPointer(window, 'pointermove', { pointerId: 12, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(screen.getByTestId('drag').textContent).toBe('a->b');
+  dispatchPointer(root, 'lostpointercapture', { pointerId: 12, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(screen.getByTestId('drag').textContent).toBe('');
+  dispatchPointer(window, 'pointerup', { pointerId: 12, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(commits).toEqual([]);
+
+  // Unmounting (leaving screen) during an active drag cleans up without committing.
+  dispatchPointer(cell, 'pointerdown', { button: 0, pointerId: 13, pointerType: 'mouse', clientX: 20, clientY: 10 });
+  dispatchPointer(window, 'pointermove', { pointerId: 13, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(screen.getByTestId('drag').textContent).toBe('a->b');
+  view.unmount();
+  dispatchPointer(window, 'pointerup', { pointerId: 13, pointerType: 'mouse', clientX: 20, clientY: 50 });
+  expect(commits).toEqual([]);
+  expect(states).toEqual([true, false, true, false, true, false]);
 });

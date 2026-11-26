@@ -268,3 +268,29 @@ it('invalidates filtered selectInput/selectModel cache when first base sets curr
   expect(hook.result.current.summary).toMatchObject({ loading: false, failed: false, attentionComplete: true });
   expect(hook.result.current.list).toMatchObject({ loading: false, failed: false, attentionComplete: true });
 });
+
+it('isolates same-id chat detail reads across source switches against reverse completion and late failure', async () => {
+  const f = readFixture();
+  const hook = renderHook(({ project }: { project: string }) => useChatDetail(project, 7, true), {
+    wrapper: f.SummaryWrapper,
+    initialProps: { project: 'A' },
+  });
+  const detailCalls = () => f.requests.calls.filter(call => call.path.startsWith('/api/design/7'));
+  expect(detailCalls().map(call => call.path)).toEqual(['/api/design/7?project=A']);
+
+  hook.rerender({ project: 'B' });
+  expect(detailCalls().map(call => call.path)).toEqual(['/api/design/7?project=A', '/api/design/7?project=B']);
+  expect(detailCalls()[0].init.signal?.aborted).toBe(true);
+
+  await act(async () => detailCalls()[1].reply({
+    chat: { id: 7, project: 'B', title: 'B Room' },
+    turns: [{ id: 2, answer: 'B latest answer' }],
+    drafts: [{ id: 'g-b', revision: 3, ready: true }],
+  }));
+  await act(async () => detailCalls()[0].reply({ error: 'late A failure' }, 500));
+  expect(hook.result.current).toMatchObject({
+    phase: 'ready', fresh: true,
+    data: { chat: { project: 'B', title: 'B Room' }, turns: [{ id: 2, answer: 'B latest answer' }], drafts: [{ id: 'g-b', revision: 3, ready: true }] },
+  });
+  expect(hook.result.current.error).toBeUndefined();
+});

@@ -1,7 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import { applyLanguage } from '../../app/language';
 import { deferred } from '../../data/test-helpers';
+import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
+import { ReportTables } from './ReportTables';
 import { mountCompare, report } from './test-helpers';
 
 it('opens the comparison list with progress, model arms, results and source-preserving report links', async () => {
@@ -111,4 +114,60 @@ describe('comparison report', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
+});
+
+it('sizes pair table columns by arm count, preserves Task/arm link targets across sort, and isolates page widths per arm configuration', async () => {
+  applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n)])) });
+  const user = userEvent.setup();
+  const storageWrites: string[] = [];
+  const preferences = new TablePreferences({ getItem: () => null, setItem: key => { storageWrites.push(key); } });
+  const baseReport = report();
+  const twoArms = {
+    ...baseReport,
+    pairs: [
+      baseReport.pairs[0],
+      {
+        pair: 2, source: 'alpha/two', source_title: 'Alpha second', source_seq: { goal: 3, task: 1 },
+        arms: {
+          a: { task: 'p2-a', status: 'done' as const, finished: true, outcome: 'failed', grade: 'fail', grade_blocking: 1, attempt: 1, execution: 1, rounds: 2, tokens: 50, wall_min: 1 },
+          b: { task: 'p2-b', status: 'done' as const, finished: true, outcome: 'passed', grade: 'pass', grade_blocking: 0, attempt: 1, execution: 1, rounds: 1, tokens: 40, wall_min: 1 },
+        },
+      },
+    ],
+  };
+  const threeArms = {
+    ...twoArms,
+    arms: [...twoArms.arms, { name: 'c', provider: 'xai' as const, model: 'third', implementer: { provider: 'xai' as const, model: 'third' } }],
+  };
+
+  const view = render(<TablePreferencesProvider preferences={preferences}><ReportTables data={twoArms} project="B" /></TablePreferencesProvider>);
+  const pairsGrid = () => screen.getByRole('grid', { name: '비교 쌍 결과' });
+  expect(within(pairsGrid()).getAllByRole('columnheader')).toHaveLength(2 + twoArms.arms.length);
+
+  // Sort by Task (source) ascending: alpha/two moves ahead of original/one, keeping each row's exact Task & arm hrefs.
+  await user.click(within(pairsGrid()).getByRole('button', { name: 'Task' }));
+  const sortedRows = within(pairsGrid()).getAllByRole('row').slice(1);
+  expect(within(sortedRows[0]).getByRole('link', { name: /G-3\/T-1/ }).getAttribute('href')).toBe('/task/alpha/two?source=B');
+  expect(within(sortedRows[0]).getByRole('link', { name: /fail \(1\)/ }).getAttribute('href')).toBe('/task/theora-compare-sample/p2-a?source=B');
+  expect(within(sortedRows[1]).getByRole('link', { name: /G-9\/T-2/ }).getAttribute('href')).toBe('/task/original/one?source=B');
+  expect(within(sortedRows[1]).getByRole('link', { name: /pass \(2\)/ }).getAttribute('href')).toBe('/task/theora-compare-sample/p1-a?source=B');
+
+  // Resize the pair column in the 2-arm table (page memory only).
+  const pairHandle = () => within(pairsGrid()).getByRole('slider', { name: /쌍 열 너비/ }) as HTMLInputElement;
+  const beforeTwo = Number(pairHandle().value);
+  act(() => { (document.activeElement as HTMLElement | null)?.blur(); pairHandle().focus(); });
+  expect(document.activeElement).toBe(pairHandle());
+  await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+  const resizedTwo = Number(pairHandle().value);
+  expect(resizedTwo).toBe(beforeTwo + 50);
+
+  // Switch to 3-arm configuration: arm column count grows and page width stays independent of 2-arm width.
+  view.rerender(<TablePreferencesProvider preferences={preferences}><ReportTables data={threeArms} project="B" /></TablePreferencesProvider>);
+  expect(within(pairsGrid()).getAllByRole('columnheader')).toHaveLength(2 + threeArms.arms.length);
+  expect(Number(pairHandle().value)).toBe(beforeTwo);
+
+  // Returning to 2-arm configuration restores its page width without writing browser storage.
+  view.rerender(<TablePreferencesProvider preferences={preferences}><ReportTables data={twoArms} project="B" /></TablePreferencesProvider>);
+  expect(Number(pairHandle().value)).toBe(resizedTwo);
+  expect(storageWrites).toHaveLength(0);
 });

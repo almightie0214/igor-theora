@@ -1,7 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
+import { useState } from 'react';
 import { deferred } from '../../data/test-helpers';
+import { RolePicker } from './RolePicker';
+import type { ModelCatalog, ModelChoice } from './types';
 import { mountCompare } from './test-helpers';
 
 async function pick(scope: HTMLElement, role: string, model: string) {
@@ -178,4 +181,58 @@ it('adds and removes arms with a minimum of two and cancels without a write', as
   await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(opener));
   expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
+});
+
+it('reads only saved /api/settings, scopes efforts and confirmed Fast per model, preserves unlisted effort, and keeps dialog open on inner menu Escape', async () => {
+  const { calls } = mountCompare(), user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: '비교 만들기' }));
+  const dialog = screen.getByRole('dialog', { name: '비교 만들기' });
+  await within(dialog).findByRole('checkbox', { name: /Original task/ });
+  expect(calls.some(call => call.path === '/api/settings')).toBe(true);
+  expect(calls.some(call => call.path === '/api/settings/models')).toBe(false);
+
+  // Pressing Escape inside an inner model selection listbox closes only the menu, not the outer dialog.
+  const graderBtn = within(dialog).getByRole('button', { name: /심판/, expanded: false });
+  await user.click(graderBtn);
+  expect(await screen.findByRole('listbox')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  expect(screen.getByRole('dialog', { name: '비교 만들기' })).toBe(dialog);
+
+  // RolePicker shows per-model effort levels, confirmed Fast only, and keeps out-of-list effort across model switch.
+  const catalog: ModelCatalog = {
+    codex: [
+      { id: 'wide', reasoning_efforts: ['low', 'high', 'xhigh'], service_tiers: [{ id: 'priority', name: 'Fast' }] },
+      { id: 'narrow', reasoning_efforts: ['low', 'medium'], service_tiers: [{ id: 'priority', name: 'Fast' }], capability_lookup_failed: true },
+    ],
+    claude: [{ id: 'limited', reasoning_efforts: ['low', 'high'] }],
+  };
+  function PickerHost() {
+    const [value, setValue] = useState<ModelChoice | null>(null);
+    return <><RolePicker label="구현자" models={catalog} value={value} onChange={setValue} />
+      <output data-testid="choice">{JSON.stringify(value)}</output></>;
+  }
+  const view = render(<PickerHost />);
+  const host = within(view.container);
+  await user.click(host.getByRole('button', { name: /구현자/, expanded: false }));
+  await user.click(await screen.findByRole('option', { name: 'codex/wide' }));
+  expect(host.getByRole('button', { name: '빠른 모드' })).toBeTruthy();
+
+  await user.click(host.getByRole('button', { name: /추론/, expanded: false }));
+  expect(screen.getAllByRole('option').map(opt => opt.textContent)).toEqual(['low', 'high', 'xhigh']);
+  await user.click(screen.getByRole('option', { name: 'xhigh' }));
+  expect(JSON.parse(view.getByTestId('choice').textContent || '{}').effort).toBe('xhigh');
+
+  // Switching to claude/limited (no Fast, no xhigh) hides Fast and preserves unlisted xhigh effort with note.
+  await user.click(host.getByRole('button', { name: /구현자/, expanded: false }));
+  await user.click(await screen.findByRole('option', { name: 'claude/limited' }));
+  expect(host.queryByRole('button', { name: '빠른 모드' })).toBeNull();
+  expect(JSON.parse(view.getByTestId('choice').textContent || '{}').effort).toBe('xhigh');
+  expect(view.container.textContent).toContain('xhigh · 지원 목록에 없음');
+
+  // Switching to codex/narrow (capability_lookup_failed) hides unconfirmed Fast and keeps xhigh.
+  await user.click(host.getByRole('button', { name: /구현자/, expanded: false }));
+  await user.click(await screen.findByRole('option', { name: 'codex/narrow' }));
+  expect(host.queryByRole('button', { name: '빠른 모드' })).toBeNull();
+  expect(JSON.parse(view.getByTestId('choice').textContent || '{}').effort).toBe('xhigh');
 });

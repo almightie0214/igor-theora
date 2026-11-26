@@ -154,3 +154,67 @@ it('saves retro frequency and time, reports run failure, and shows actual run st
   await screen.findByText('실행 중');
   expect(screen.queryByText('save refused')).toBeNull();
 });
+
+it('updates compaction slider display without saving on input, commits integer on change end, keeps value/focus across late reads, and keeps saved integer on other limit saves', async () => {
+  const user = userEvent.setup(), f = mountSettings();
+  await screen.findByText('opus');
+  const slider = screen.getByRole('slider', { name: '압축 시작' }) as HTMLInputElement;
+  expect(slider.value).toBe('50');
+
+  // Input-only change updates display without posting /settings/limits.
+  slider.focus();
+  fireEvent.change(slider, { target: { value: '75' } });
+  expect(slider.value).toBe('75');
+  expect(screen.getByText('75%')).toBeTruthy();
+  expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(0);
+
+  // A late /api/settings read arriving while dragging keeps the dragged display value and focus.
+  const lateRead = deferred<Response>();
+  f.state.read = lateRead.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await act(async () => lateRead.resolve(Response.json({ ...f.state.data, limits: { ...f.state.data.limits, compaction_percent: 55 } })));
+  f.state.read = null;
+  expect(slider.value).toBe('75');
+  expect(document.activeElement).toBe(slider);
+
+  // Committing via keyboard ArrowRight saves the integer compaction_percent.
+  await user.keyboard('{ArrowRight}');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(1));
+  const savedCompaction = f.calls.filter(call => call.path === '/settings/limits')[0].body.compaction_percent;
+  expect(typeof savedCompaction).toBe('number');
+  expect(Number.isInteger(savedCompaction)).toBe(true);
+  expect(savedCompaction).toBe(80);
+  expect(document.activeElement).toBe(slider);
+
+  // Saving another limit preserves the saved integer compaction_percent in the payload.
+  change(input('최대 병렬작업 허용 설정값'), '4');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/settings/limits')[1].body).toMatchObject({
+    max_parallel_tasks: 4,
+    compaction_percent: 80,
+  });
+});
+
+it('shows default 20m human_wait guidance, preserves unrelated no_progress_window, and reports network save errors', async () => {
+  const f = mountSettings();
+  f.state.data.limits = { ...f.state.data.limits, no_progress_window: 12 };
+  await screen.findByText('opus');
+  const humanWait = screen.getByRole('textbox', { name: '답변 대기 제한 시간' }) as HTMLInputElement;
+  expect(humanWait.value).toBe('20m');
+  expect(screen.getByText('사람 답을 기다릴 때만 적용됩니다. 기본 20m이며 새 대기부터 적용됩니다.')).toBeTruthy();
+
+  change(humanWait, '30m');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(1));
+  expect(f.calls.filter(call => call.path === '/settings/limits')[0].body).toMatchObject({ human_wait: '30m' });
+  expect(f.calls.filter(call => call.path === '/settings/limits')[0].body).not.toHaveProperty('no_progress_window');
+
+  // Network failure displays error alert, marks the field invalid, and offers retry.
+  let failPost!: (reason: Error) => void;
+  f.state.post = new Promise<Response>((_, reject) => { failPost = reject; });
+  change(humanWait, '45m');
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(2));
+  failPost(new Error('network offline'));
+  await screen.findByText('network offline');
+  expect(humanWait.getAttribute('aria-invalid')).toBe('true');
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+});
