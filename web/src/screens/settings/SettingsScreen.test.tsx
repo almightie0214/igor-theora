@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { deferred } from '../../data/test-helpers';
 import { useReload } from '../../header/ReloadBoundary';
 import { useSettings, useSettingsForm } from './contract';
-import { language, mountSettings } from './test-helpers';
+import { initialSettings, language, mountSettings } from './test-helpers';
 
 beforeEach(language);
 afterEach(() => { window.history.replaceState({}, '', '/'); });
@@ -196,17 +196,30 @@ it('updates compaction slider display without saving on input, commits integer o
 });
 
 it('shows default 20m human_wait guidance, preserves unrelated no_progress_window, and reports network save errors', async () => {
-  const f = mountSettings();
-  f.state.data.limits = { ...f.state.data.limits, no_progress_window: 12 };
+  const initial = initialSettings();
+  initial.limits = { ...initial.limits, no_progress_window: 12 };
+  function LimitsProbe() {
+    const { snapshot } = useSettings();
+    return <output data-testid="no-progress">{String(snapshot.data?.limits?.no_progress_window ?? '')}</output>;
+  }
+  const f = mountSettings('/settings/execution', {
+    data: initial,
+    sections: [{ id: 'limits-probe', tab: 'execution', order: 50, Component: LimitsProbe }],
+  });
   await screen.findByText('opus');
+  expect(screen.getByTestId('no-progress').textContent).toBe('12');
   const humanWait = screen.getByRole('textbox', { name: '답변 대기 제한 시간' }) as HTMLInputElement;
   expect(humanWait.value).toBe('20m');
   expect(screen.getByText('사람 답을 기다릴 때만 적용됩니다. 기본 20m이며 새 대기부터 적용됩니다.')).toBeTruthy();
 
   change(humanWait, '30m');
+  expect(screen.getByTestId('no-progress').textContent).toBe('12');
   await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(1));
   expect(f.calls.filter(call => call.path === '/settings/limits')[0].body).toMatchObject({ human_wait: '30m' });
   expect(f.calls.filter(call => call.path === '/settings/limits')[0].body).not.toHaveProperty('no_progress_window');
+  await waitFor(() => expect(f.state.data.revision).toBe('r0x'));
+  expect(screen.getByTestId('no-progress').textContent).toBe('12');
+  expect(f.state.data.limits?.no_progress_window).toBe(12);
 
   // Network failure displays error alert, marks the field invalid, and offers retry.
   let failPost!: (reason: Error) => void;
@@ -217,4 +230,5 @@ it('shows default 20m human_wait guidance, preserves unrelated no_progress_windo
   await screen.findByText('network offline');
   expect(humanWait.getAttribute('aria-invalid')).toBe('true');
   expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  expect(screen.getByTestId('no-progress').textContent).toBe('12');
 });
