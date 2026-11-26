@@ -147,16 +147,16 @@ export async function activeElementSummary(page: Page) {
   return page.evaluate(() => {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!active) return { tag: '', label: '', text: '', boardKey: null as string | null, rowKey: null as string | null, isTableScroll: false };
-    const keyNode = active.querySelector<HTMLElement>('[data-board-key]') || active.closest<HTMLElement>('[data-board-key]');
     const row = active.closest<HTMLElement>('tr[data-key]');
+    const keyNode = active.closest<HTMLElement>('[data-board-key]') ?? (row ?? active).querySelector<HTMLElement>('[data-board-key]');
     const ownText = (active.textContent || '').trim();
     const text = (ownText || active.closest('label')?.textContent?.trim() || '').slice(0, 60);
     return {
       tag: active.tagName,
       label: active.getAttribute('aria-label') || '',
       text,
-      boardKey: keyNode ? keyNode.dataset.boardKey || null : null,
-      rowKey: row ? row.dataset.key || null : null,
+      boardKey: keyNode?.dataset.boardKey ?? null,
+      rowKey: row?.dataset.key ?? null,
       isTableScroll: active.matches('.table-scroll[aria-label*="Task 보드"]'),
     };
   });
@@ -292,19 +292,19 @@ export async function preparePendingBoardReturn(page: Page, query = 'Task') {
     return { scrollTop: content.scrollTop, maxScroll };
   });
 
-  await firstRow.click();
-  const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
-  await expect(detail).toBeVisible();
+  await firstRow.locator('.board-goal a').click();
+  const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
+  await expect(progress).toBeVisible();
 
   routes.dropPeer();
   await reconnectEventsViaVisibility(page);
   await expect.poll(routes.isRefetched).toBe(true);
-  await expect(detail).toBeVisible();
+  await expect(progress).toBeVisible();
 
   routes.armSearchGate();
   await resetReturnObservation(page, boardKey);
 
-  await detail.getByRole('button', { name: '닫기', exact: true }).click();
+  await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/tasks\\?view=status&q=${query}$`));
   await expect.poll(routes.isSearchHeld).toBe(true);
 

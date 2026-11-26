@@ -14,6 +14,7 @@
 .shell-panel-title[aria-expanded=true] .control-button-content { white-space: normal; overflow-wrap: anywhere; }
 .shell-panel-context { flex: none; min-width: 0; max-height: 28px; padding-inline: var(--sp-2); overflow: auto; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 .shell-panel-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.shell-panel-custom { display: flex; flex-direction: column; overflow: hidden; }
 .shell-panel-resizer { position: absolute; z-index: 1; inset: 0 auto 0 -2px; width: 4px; cursor: col-resize; touch-action: none; }
 .shell-panel-resizer:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 0; }
 @media (width < 760px), (hover: none), (pointer: coarse) {

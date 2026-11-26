@@ -65,8 +65,13 @@ function returnScope(route: Route, address: Address) {
 
 type Entry = { key: string; route: Route; address: Address; visit: number };
 function screenKey(route: Route, address: Address) {
-  // The board list owns route/project; PanelLayout owns source/Goal/Task details.
-  if (route.name === 'workspace' || (route.name === 'board' || route.name === 'graph') && address.list === 'tasks') return JSON.stringify([route.name, address.project]);
+  // List screens own route/project; PanelLayout owns source/Goal/Task details.
+  if (route.name === 'workspace'
+    || (route.name === 'board' || route.name === 'graph') && address.list === 'tasks'
+    || route.name === 'done' && address.list === 'done'
+    || route.name === 'decisions' && address.list === 'decisions') {
+    return JSON.stringify([route.name, address.project]);
+  }
   const target = address.taskId || address.chatId || address.reportId || address.path?.startsWith('/goal/');
   return JSON.stringify([route.name, address.project, address.source, target ? address.path : '']);
 }

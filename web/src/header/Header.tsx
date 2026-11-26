@@ -20,7 +20,7 @@ import { HeaderSearch, ProjectFilter } from './HeaderFilters';
 import { PortalSlot, PreservedFocus, SlotHost } from './slots';
 
 function title(address: Address) {
-  if (address.path === '/' && !address.query.has('view') || address.path?.startsWith('/goal/')) return 'Goal';
+  if (address.path === '/' && !address.query.has('view') || address.path?.startsWith('/goal/') || address.taskId && !address.list) return 'Goal';
   const titles: Record<string, string> = { tasks: t('Task 보드'), done: t('작업 이력'), decisions: t('결정'), design: t('대화'),
     compare: t('비교'), usage: t('사용량'), settings: t('설정'), projects: t('프로젝트') };
   return titles[address.legacyScreen ?? ''] ?? t('로컬 콘솔');
@@ -93,7 +93,7 @@ export function Header() {
     </div>
   </PreservedFocus></LayoutFocus>;
 }
-function projectSelectionVisible(address: Address) { return address.path === '/' || address.path?.startsWith('/goal/') || !!address.list; }
+function projectSelectionVisible(address: Address) { return address.path === '/' || address.path?.startsWith('/goal/') || Boolean(address.taskId || address.list); }
 function HeaderBrand() {
   const counts = useHeaderUnread();
   return <a className="header-brand" href="/" aria-label={unreadName(counts)}>Theora <CountBadge count={counts.unread} />{counts.choices > 0 && <span className="header-choice" aria-hidden="true" />}</a>;

@@ -14,7 +14,10 @@ import { focusReady } from './ScreenRegion';
 
 type Destination = { href: string; label: string; icon: IconName; active: boolean; attention?: boolean };
 export function destinations(address: Address): Destination[] {
-  const workspace = address.path === '/' && !address.query.has('view') || address.path?.startsWith('/goal/') || address.legacyScreen === 'design';
+  const workspace = address.path === '/' && !address.query.has('view')
+    || address.path?.startsWith('/goal/')
+    || Boolean(address.taskId && !address.list)
+    || address.legacyScreen === 'design';
   return [
     { href: '/', label: 'Goal', icon: 'layers', active: Boolean(workspace), attention: true },
     { href: '/tasks', label: t('Task 보드'), icon: 'board', active: !workspace && address.list === 'tasks' },

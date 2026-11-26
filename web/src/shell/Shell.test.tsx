@@ -43,6 +43,20 @@ it('keeps sidebar preference and marks the effective workspace or board destinat
   expect(screen.getByRole('button', { name: '사이드바 펼치기' })).toBeTruthy();
 });
 
+it.each([
+  ['/task/g/t?source=A', 'Goal'],
+  ['/task/g/t?source=A&from=workspace', 'Goal'],
+  ['/task/g/t?source=A&from=other', 'Goal'],
+  ['/task/g/t?source=A&from=tasks', 'Task 보드'],
+  ['/task/g/t?source=A&from=done', '작업 이력'],
+  ['/task/g/t?source=A&from=decisions', '결정'],
+] as const)('marks %s as active on %s in navigation', (path, expected) => {
+  window.history.replaceState(null, '', path);
+  render(<Shell><main /></Shell>);
+  const current = screen.getAllByRole('link').filter(link => link.getAttribute('aria-current') === 'page');
+  expect(current.map(link => link.getAttribute('aria-label'))).toEqual([expected]);
+});
+
 it('navigates registered sidebar screens and Back with draft, selection, focus and scroll intact', async () => {
   window.history.replaceState(null, '', '/tasks?project=A');
   mountScreens();

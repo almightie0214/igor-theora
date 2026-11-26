@@ -341,7 +341,7 @@ it.each([1400, 800, 390])('board priority/detail focus round trips and current-s
       if (width >= 900) await user.click(screen.getByRole('link', { name: 'Board task' })); else await visit(detailPath);
       expect(screen.queryByRole('heading', { name: '우선순위' })).toBeNull();
       if (browserBack) await act(async () => history.back());
-      else await user.click(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('button', { name: width < 689 ? '뒤로' : '닫기' }));
+      else await user.click(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('button', { name: width < 900 ? '뒤로' : '닫기' }));
       await waitFor(() => {
         if (width < 900) expect(document.activeElement).toBe(heading);
         else {
@@ -366,4 +366,41 @@ it.each([1400, 800, 390])('board priority/detail focus round trips and current-s
     await act(async () => history.back()); await screen.findByRole('heading', { name: '우선순위' });
     expect(document.activeElement).toBe(navigation);
   } finally { h.restore(); }
+});
+
+it('priority toggle takes the right panel from open Task detail and stays shared across board views while projects keeps its own panel', async () => {
+  const original = HTMLDivElement.prototype.getBoundingClientRect;
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: 1400, height: 900 });
+  const requests = new Requests(), user = userEvent.setup();
+  const projectsRoute = (await import('../../projects/route')).default;
+  const graphRoute = (await import('../../graph/route')).default;
+  const view = fixture([task('ready', { goal: 'b', title: 'Board task' })], {
+    path: '/tasks?project=A&view=status',
+    routes: [graphRoute, projectsRoute],
+    fetch: (path, init) => requests.fetch(path, init),
+  });
+  act(() => view.store.rows({ source: 'A', goals: [goal('b', { seq: 2, priority: 1 })], execution: control(10) }));
+  try {
+    await screen.findByRole('grid', { name: 'Task 보드' });
+    await user.click(screen.getByRole('link', { name: 'Board task' }));
+    await screen.findByRole('region', { name: 'Task 상세' });
+    expect(wideToggle().getAttribute('aria-pressed')).toBe('false');
+
+    // Clicking Priority while Task detail is open closes Task detail and opens Priority in the right panel.
+    await user.click(wideToggle());
+    await waitFor(() => expect(visibleHeading()).toBeTruthy());
+    expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull();
+    expect(location.pathname).toBe('/tasks');
+    expect(wideToggle().getAttribute('aria-pressed')).toBe('true');
+
+    // Switching across status, goals, and graph remembers the board priority panel.
+    await visit('/tasks?project=A&view=goals');
+    expect(await screen.findByRole('heading', { name: '우선순위' })).toBeTruthy();
+    await visit('/tasks?project=A&view=graph');
+    expect(await screen.findByRole('heading', { name: '우선순위' })).toBeTruthy();
+
+    // /projects uses its own panel and does not show the board priority panel.
+    await visit('/projects');
+    expect(screen.queryByRole('heading', { name: '우선순위' })).toBeNull();
+  } finally { HTMLDivElement.prototype.getBoundingClientRect = original; }
 });

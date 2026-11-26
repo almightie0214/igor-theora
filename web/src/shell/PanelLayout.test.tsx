@@ -116,3 +116,68 @@ it('returns to a surviving row when a live update replaced the opener', async ()
   expect(original.isConnected).toBe(false);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open Beta' }));
 });
+
+it('supports custom-header panels with keepListFocus, per-panel expand, and split-vs-overlay return to priority', async () => {
+  const originalRect = HTMLDivElement.prototype.getBoundingClientRect;
+  const originalObserver = globalThis.ResizeObserver;
+  let width = 1200;
+  const listeners = new Set<() => void>();
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width, height: 800 });
+  globalThis.ResizeObserver = class {
+    #cb: () => void;
+    constructor(cb: ResizeObserverCallback) { this.#cb = () => cb([], this as unknown as ResizeObserver); }
+    observe() { listeners.add(this.#cb); }
+    unobserve() {}
+    disconnect() { listeners.delete(this.#cb); }
+  } as unknown as typeof ResizeObserver;
+  function CustomFixture() {
+    const [priority, setPriority] = useState(true);
+    const [task, setTask] = useState('');
+    const detail = task ? {
+      id: 'task', focusKey: task, title: 'Task 상세', keepListFocus: true,
+      returnFocus: () => document.getElementById(`row-${task}`),
+      render: ({ canExpand, expanded, onExpand, onClose }: { canExpand: boolean; expanded: boolean; onExpand: () => void; onClose: () => void }) => (
+        <section aria-label="Task 상세">
+          <h2 tabIndex={-1} data-layout-focus="panel-title">Detail {task}</h2>
+          {canExpand && <button onClick={onExpand}>{expanded ? '축소' : '확대'}</button>}
+          <button onClick={onClose}>{canExpand ? '닫기' : '뒤로'}</button>
+        </section>
+      ),
+    } : priority ? { id: 'priority', title: '우선순위', children: <p>Priority body</p> } : undefined;
+    return <PanelLayout memoryKey="board" detail={detail} onClose={() => (task ? setTask('') : setPriority(false))}>
+      <button id="row-a" onClick={() => setTask(current => (current === 'a' ? '' : 'a'))}>Row A</button>
+      <button id="row-b" onClick={() => setTask(current => (current === 'b' ? '' : 'b'))}>Row B</button>
+    </PanelLayout>;
+  }
+  try {
+    const user = userEvent.setup();
+    render(<CustomFixture />);
+    expect(screen.getByRole('heading', { name: '우선순위' })).toBeTruthy();
+    const rowA = screen.getByRole('button', { name: 'Row A' });
+    await user.click(rowA);
+    // Split view keeps list focus so repeated activation can toggle the same row.
+    expect(screen.getByRole('heading', { name: 'Detail a' })).toBeTruthy();
+    expect(document.activeElement).toBe(rowA);
+    // Expanding makes the list inert; collapsing restores it; closing returns to the row while priority returns beside it.
+    await user.click(screen.getByRole('button', { name: '확대' }));
+    expect(rowA.closest('[inert]')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '축소' }));
+    expect(rowA.closest('[inert]')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.getByRole('heading', { name: '우선순위' })).toBeTruthy();
+    expect(document.activeElement).toBe(rowA);
+    // Expanding priority and opening/closing a Task at narrow width restores priority with heading focus.
+    await user.click(screen.getByRole('button', { name: '확대' }));
+    expect(rowA.closest('[inert]')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '축소' }));
+    width = 800;
+    await act(async () => { for (const notify of listeners) notify(); });
+    await user.click(rowA);
+    expect(screen.getByRole('button', { name: '뒤로' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '뒤로' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '우선순위' }));
+  } finally {
+    HTMLDivElement.prototype.getBoundingClientRect = originalRect;
+    globalThis.ResizeObserver = originalObserver;
+  }
+});

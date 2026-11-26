@@ -9,6 +9,7 @@ import { Button, IconButton, IconToggle, SmallLabelButton, Tabs } from '../../pa
 import { Callout } from '../../parts/surfaces';
 import { readPreference, useMedia, writePreference } from '../../shell/environment';
 import { DetailFacts } from './DetailFacts';
+import type { DetailPanelControls } from './DetailFacts';
 import { detailTabOrder, detailTargetKey, readDetailEntry, useDetailState } from './detail-state';
 import { GoalTab } from './GoalTab';
 import { stamp } from './labels';
@@ -38,6 +39,8 @@ export type TaskDetailProps = {
   registrations?: readonly DetailTabRegistration[];
   /** Optional deterministic clock instant for testing relative timestamps. */
   now?: number;
+  /** Optional PanelLayout integration controls for side/overlay list panels. */
+  panel?: DetailPanelControls;
 };
 
 const emptyTarget: TaskTarget = { project: '', goal: '', id: '' };
@@ -164,7 +167,7 @@ function isDetailTab(key: Key): key is DetailTab {
 
 export function TaskDetail({
   address, active: hostActive = true, onClose, onNavigate, copy = value => navigator.clipboard.writeText(value),
-  tabSlots, registrations, now: fixedNow,
+  tabSlots, registrations, now: fixedNow, panel,
 }: TaskDetailProps) {
   const defaultNavigate = useNavigate();
   const navigateTo = onNavigate ?? defaultNavigate;
@@ -216,7 +219,7 @@ export function TaskDetail({
 
   if (!taskRef) {
     return <section className="detail-frame" aria-label={t('Task 상세')}>
-      <DetailFacts taskRef={null} now={now} mobile={mobile} onDismiss={handleDismiss} />
+      <DetailFacts taskRef={null} now={now} mobile={mobile} panel={panel} onDismiss={handleDismiss} />
       <Callout kind="error">{t('대상을 찾을 수 없습니다.')}</Callout>
     </section>;
   }
@@ -242,7 +245,7 @@ export function TaskDetail({
   ] as const;
 
   return <section className="detail-frame" aria-label={t('Task 상세')}>
-    <DetailFacts taskRef={taskRef} task={task} now={now} mobile={mobile} onDismiss={handleDismiss} />
+    <DetailFacts taskRef={taskRef} task={task} now={now} mobile={mobile} panel={panel} onDismiss={handleDismiss} />
     <div className="detail-body">
       <DetailFeedback loading={taskRead.loading} refreshing={taskRead.refreshing} error={taskRead.error}
         updatedAt={taskRead.updatedAt} copyError={copyError.scope === copyScope ? copyError.message : ''}

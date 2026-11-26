@@ -1,4 +1,4 @@
-import { Component, createRef, useContext, useRef, useState } from 'react';
+import { Component, createRef, useContext, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { readAddress } from '../../app/address';
 import type { Address } from '../../app/address';
@@ -8,8 +8,9 @@ import { useMedia } from '../../shell/environment';
 import { focusReady, focusVisible } from '../../shell/ScreenRegion';
 import { detailTargetKey } from './detail-state';
 import { resolveTaskRef } from './navigation';
+import { captureScrolls, restoreScrolls, RetainedTaskDetail } from './RetainedTaskDetail';
+import type { ScrollPosition } from './RetainedTaskDetail';
 import type { DetailTabRegistration, DetailTabSlots, DetailTaskRef } from './tabs';
-import { TaskDetail } from './TaskDetail';
 import './detail.css';
 
 export type WorkspaceDetailLifecycle = {
@@ -72,40 +73,6 @@ export type WorkspaceDetailProps = {
   /** Optional fallback focus resolver inside the progress pane when the original opener is unavailable. */
   returnFocus?: (closed: DetailTaskRef, progressRoot: HTMLElement) => HTMLElement | null;
 };
-
-type RetainedEntry = { key: string; address: Address };
-type ScrollPosition = { node: HTMLElement; top: number; left: number };
-
-function nextEntries(
-  entries: readonly RetainedEntry[],
-  key: string,
-  address: Address | null | undefined,
-): readonly RetainedEntry[] {
-  if (!key || !address) return entries;
-  const index = entries.findIndex(entry => entry.key === key);
-  if (index < 0) return [...entries, { key, address }];
-  if (entries[index].address.url.href === address.url.href) return entries;
-  return entries.map((entry, idx) => (idx === index ? { key, address } : entry));
-}
-
-function captureScrolls(root: HTMLElement | null): ScrollPosition[] {
-  if (!root) return [];
-  const nodes: HTMLElement[] = [root, ...root.querySelectorAll<HTMLElement>('*')];
-  const pane = root.closest<HTMLElement>('.workspace-pane');
-  if (pane && pane !== root && !root.contains(pane)) nodes.push(pane);
-  return nodes
-    .filter(node => node.scrollTop !== 0 || node.scrollLeft !== 0)
-    .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
-}
-
-function restoreScrolls(positions: readonly ScrollPosition[] | undefined) {
-  if (!positions) return;
-  for (const { node, top, left } of positions) {
-    if (!node.isConnected) continue;
-    node.scrollTop = top;
-    node.scrollLeft = left;
-  }
-}
 
 function findSameTargetControl(
   progressRoot: HTMLElement,
@@ -182,7 +149,6 @@ class DetailSurfaceBoundary extends Component<BoundaryProps, Record<string, neve
   private rescuingNavFocus = false;
   private opener: HTMLElement | null = null;
   private progressScrolls: ScrollPosition[] = [];
-  private detailScrolls = new Map<string, ScrollPosition[]>();
 
   private isHiddenMobileNavTarget(node: Element | null): node is HTMLElement {
     if (!this.props.detailDisplayed || !this.props.phone || !(node instanceof HTMLElement)) return false;
@@ -290,10 +256,6 @@ class DetailSurfaceBoundary extends Component<BoundaryProps, Record<string, neve
     if (!prev.visible) return;
     if (!prev.targetKey && (this.props.targetKey || !this.props.visible)) {
       this.progressScrolls = captureScrolls(this.props.progressRef.current);
-      return;
-    }
-    if (prev.targetKey && (prev.targetKey !== this.props.targetKey || !this.props.visible)) {
-      this.detailScrolls.set(prev.targetKey, captureScrolls(this.entryNode(prev.targetKey)));
     }
   }
 
@@ -319,9 +281,8 @@ class DetailSurfaceBoundary extends Component<BoundaryProps, Record<string, neve
     if (!snapshot) return;
     const { prevTargetKey, prevTaskRef, prevVisible, active } = snapshot;
     const { targetKey, visible } = this.props;
-    if (visible) {
-      if (!targetKey && (prevTargetKey || !prevVisible)) restoreScrolls(this.progressScrolls);
-      else if (targetKey && (prevTargetKey !== targetKey || !prevVisible)) restoreScrolls(this.detailScrolls.get(targetKey));
+    if (visible && !targetKey && (prevTargetKey || !prevVisible)) {
+      restoreScrolls(this.progressScrolls);
     }
     if (prevTargetKey !== targetKey) {
       if (targetKey) {
@@ -363,9 +324,6 @@ export function WorkspaceDetail({
   const taskRef = address ? resolveTaskRef(address, currentProject) : null;
   const targetKey = taskRef ? detailTargetKey(taskRef) : '';
   const lifecycle = workspaceDetailLifecycle(Boolean(taskRef), visible, documentVisible);
-  const [entries, setEntries] = useState<readonly RetainedEntry[]>(() => nextEntries([], targetKey, address));
-  const updated = nextEntries(entries, targetKey, address);
-  if (updated !== entries) setEntries(updated);
   const progressRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
 
@@ -389,34 +347,16 @@ export function WorkspaceDetail({
     >
       {typeof children === 'function' ? children(lifecycle) : children}
     </div>
-    <div
-      ref={layerRef}
-      className="workspace-detail-layer"
-      hidden={!lifecycle.detailOpen}
-      inert={!lifecycle.detailOpen}
-    >
-      {updated.map(entry => {
-        const current = entry.key === targetKey;
-        return <div
-          key={entry.key}
-          className="workspace-detail-entry"
-          data-detail-entry={entry.key}
-          tabIndex={-1}
-          hidden={!current}
-          inert={!current}
-        >
-          <TaskDetail
-            address={entry.address}
-            active={current && lifecycle.surfaceVisible}
-            onClose={onClose}
-            onNavigate={onNavigate}
-            copy={copy}
-            tabSlots={tabSlots}
-            registrations={registrations}
-            now={now}
-          />
-        </div>;
-      })}
-    </div>
+    <RetainedTaskDetail
+      address={address}
+      active={lifecycle.surfaceVisible}
+      onClose={onClose}
+      onNavigate={onNavigate}
+      copy={copy}
+      tabSlots={tabSlots}
+      registrations={registrations}
+      now={now}
+      layerRef={layerRef}
+    />
   </DetailSurfaceBoundary>;
 }

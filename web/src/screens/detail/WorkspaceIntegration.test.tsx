@@ -158,7 +158,7 @@ it('still reads an explicit chat when the initial index fails instead of treatin
   expect(location.pathname).toBe('/design/8'); expect(new URLSearchParams(location.search).get('source')).toBe('B');
 });
 
-it.each(['tasks', 'done', 'decisions'])('closes explicit %s return context without losing its list query', async from => {
+it.each(['done', 'decisions'])('closes explicit %s return context without losing its list query', async from => {
   const { user } = fixture(`/task/g/t?project=A&source=B&from=${from}&view=tasks&q=needle&page=3&run=12&decision=5&raw=1`);
   await screen.findByRole('heading', { name: 'B Task t' }); await close(user);
   expect(location.pathname).toBe(`/${from}`);

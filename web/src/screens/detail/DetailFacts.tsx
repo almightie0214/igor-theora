@@ -8,19 +8,27 @@ import { TimeTag } from '../../parts/controls';
 import type { OverviewTask } from './OverviewTab';
 import type { DetailTaskRef } from './tabs';
 
+export type DetailPanelControls = {
+  readonly overlay: boolean;
+  readonly canExpand: boolean;
+  readonly expanded: boolean;
+  readonly onExpand: () => void;
+};
+
 type DetailFactsProps = {
   taskRef: DetailTaskRef | null;
   task?: OverviewTask;
   now: number;
   mobile: boolean;
+  panel?: DetailPanelControls;
   onDismiss: () => void;
 };
 
 type ContextLine = { project: string; goalNumber: string; goalTitle: string; full: string };
 
-function TaskHeading({ title, mobile }: { title: string; mobile: boolean }) {
+function TaskHeading({ title, mobile, focusable }: { title: string; mobile: boolean; focusable?: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  return <h2>
+  return <h2 tabIndex={focusable ? -1 : undefined} data-layout-focus={focusable ? 'panel-title' : undefined}>
     {mobile ? (
       <Button className="detail-title" aria-expanded={expanded} onPress={() => setExpanded(!expanded)}>
         <span data-user="">{title}</span>
@@ -100,22 +108,33 @@ function DetailMeta({ context, task, now }: { context: ContextLine | null; task?
   </div>;
 }
 
-export function DetailFacts({ taskRef, task, now, mobile, onDismiss }: DetailFactsProps) {
+function DetailToolbar({ task, panel, compact, onDismiss }: {
+  task?: OverviewTask; panel?: DetailPanelControls; compact: boolean; onDismiss: () => void;
+}) {
+  return <div className="detail-toolbar">
+    {task && <div className="detail-actions"><TaskExecutionControls task={task} /></div>}
+    {panel?.canExpand && <IconButton icon={panel.expanded ? 'collapse' : 'expand'}
+      label={panel.expanded ? t('축소') : t('확대')} onPress={panel.onExpand} data-layout-focus="panel-expand" />}
+    {!compact && <IconButton className="detail-close" icon="x" label={t('닫기')} onPress={onDismiss}
+      data-layout-focus={panel ? 'panel-dismiss' : undefined} />}
+  </div>;
+}
+
+export function DetailFacts({ taskRef, task, now, mobile, panel, onDismiss }: DetailFactsProps) {
   const projectId = task ? task.project : (taskRef ? taskRef.project : '');
   const sourceProject = useDataSelector(state => state.sources[projectId]?.project);
   const { title, idLabel, context, headingKey } = resolveFacts(taskRef, task, sourceProject);
+  const compact = mobile || Boolean(panel && !panel.canExpand);
 
   return <header className="detail-head">
-    <div className="detail-facts">
-      {mobile && <IconButton className="detail-back" icon="reply" label={t('뒤로')} onPress={onDismiss} />}
+    <div className="detail-facts" data-compact={compact ? 'true' : undefined}>
+      {compact && <IconButton className="detail-back" icon="reply" label={t('뒤로')} onPress={onDismiss}
+        data-layout-focus={panel ? 'panel-dismiss' : undefined} />}
       <div className="detail-title-line">
-        <TaskHeading key={headingKey} title={title} mobile={mobile} />
+        <TaskHeading key={headingKey} title={title} mobile={compact} focusable={Boolean(panel)} />
         {idLabel && <span className="detail-id" data-user="">{idLabel}</span>}
       </div>
-      <div className="detail-toolbar">
-        {task && <div className="detail-actions"><TaskExecutionControls task={task} /></div>}
-        {!mobile && <IconButton className="detail-close" icon="x" label={t('닫기')} onPress={onDismiss} />}
-      </div>
+      <DetailToolbar task={task} panel={panel} compact={compact} onDismiss={onDismiss} />
       <DetailMeta context={context} task={task} now={now} />
     </div>
   </header>;

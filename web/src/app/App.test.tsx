@@ -70,7 +70,7 @@ afterEach(() => { window.history.replaceState(null, '', '/'); localStorage.clear
 describe('board selection', () => {
   it.each([
     ['/tasks', 'graph', 'graph'], ['/?view=wrong', 'goals', 'goals'], ['/tasks?view=status', 'graph', 'status'],
-    ['/task/g/t', 'graph', 'graph'], ['/tasks', 'wrong', 'status'], ['/tasks', '', 'status'],
+    ['/task/g/t?from=tasks', 'graph', 'graph'], ['/tasks', 'wrong', 'status'], ['/tasks', '', 'status'],
   ])('restores direct %s with stored %s to %s without rewriting the URL', (path, saved, view) => {
     localStorage.setItem('boardView', saved);
     window.history.replaceState(null, '', path);
@@ -89,7 +89,7 @@ describe('board selection', () => {
     await userEvent.setup().click(screen.getByRole('link', { name: 'Open history' }));
     expect(screen.getByRole('heading', { name: 'History tasks' })).toBeTruthy();
     expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ view: 'tasks', q: 'needle' });
-    act(() => navigate(taskDetail));
+    act(() => navigate(`${taskDetail}&from=tasks`));
     expect(screen.getByText('Board graph')).toBeTruthy();
   });
 });
@@ -147,7 +147,7 @@ describe('decisions context', () => {
     [taskDetail, { run: '42', project: 'Alpha', q: 'needle', page: '2', from: 'decisions' }],
     [`${taskDetail}&project=&q=other`, { run: '42', project: '', q: 'other', page: '2', from: 'decisions' }],
     [`${taskDetail}&from=done`, { run: '42', from: 'done', view: 'goals' }],
-    [`${taskDetail}&from=`, { run: '42', from: '', view: 'status' }],
+    [`${taskDetail}&from=`, { run: '42', from: '' }],
   ] as const)('inherits missing list query only without from: %s', async (path, query) => {
     window.history.replaceState(null, '', '/decisions?project=Alpha&q=needle&page=2');
     mount();
