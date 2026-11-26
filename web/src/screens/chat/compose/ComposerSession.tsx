@@ -63,7 +63,7 @@ function mergeAccepted(
 export function ComposerTranscript(props: ChatTranscriptProps) {
   const c = useOptionalComposer();
   if (!c) return <ChatTranscript {...props} />;
-  const merged = mergeAccepted(props.items, props.turns, c.entry.accepted);
+  const merged = mergeAccepted(props.items, props.turns, c.acceptedTurn);
   const localRequests = c.entry.draft.requests.map(request => ({ ...request, key: c.key }));
   const localAction = (request: TranscriptRequest) => {
     const slot = c.owner.slot(c.key), stored = c.owner.get(slot).draft.requests.find(r => r.payload.request_id === request.payload.request_id);
@@ -73,7 +73,7 @@ export function ComposerTranscript(props: ChatTranscriptProps) {
       .catch(error => c.owner.patch(slot, { error: String(error) }));
   };
   const options: TranscriptOptions = { localRequests, activeLocalKey: c.key, onLocalAction: localAction,
-    editingTurnId: c.entry.draft.edit?.id, queueBusy: c.entry.busy, hasAccepted: !!c.entry.accepted,
+    editingTurnId: c.entry.draft.edit?.id, queueBusy: c.entry.busy, hasAccepted: !!c.acceptedTurn,
     isComposing: c.entry.composing, onQueueEdit: c.entry.ready ? turn => { void startEdit(c, turn); } : undefined,
     profile: props.profile ?? c.assistant };
   return <ChatTranscript {...props} {...options} items={merged.items} turns={merged.turns} />;

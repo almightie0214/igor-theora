@@ -29,6 +29,13 @@ function createPayload(draft: Draft, env: SendEnvironment): Payload {
     attachments: draft.files.map(({ name, mime, data }) => ({ name, mime, data })),
     ...(env.dirtyModel && env.model ? { model: { ...env.model } } : {}) };
 }
+function acceptedTurn(reply: SendResult, request: LocalRequest): Turn {
+  const input = (reply as SendResult & { input?: Turn }).input;
+  return input ?? {
+    id: reply.turn, text: request.payload.text, created_at: request.at,
+    delivery: request.payload.mode === 'queue' ? 'queued' : 'ready',
+  };
+}
 export type AcceptedCallback = (reply: SendResult, request: LocalRequest) => Promise<void>;
 export class ComposeActions {
   constructor(readonly owner: ComposeOwner, private api: ApiClient, private isCurrent: (request?: LocalRequest) => boolean,
@@ -91,11 +98,7 @@ export class ComposeActions {
       return;
     }
     this.invalidate(request.target.project);
-    const input = (reply as SendResult & { input?: Turn }).input;
-    this.owner.patch(target, { accepted: input ?? {
-      id: reply.turn, text: request.payload.text, created_at: request.at,
-      delivery: request.payload.mode === 'queue' ? 'queued' : 'ready',
-    } });
+    this.owner.acceptSend(target, acceptedTurn(reply, request), reply.chat, request.target.kind === 'goal', !request.chat);
     const roomKey = composeKey(request.target, reply.chat), destination = request.chat ? target : roomKey;
     try {
       this.owner.updateRequest(target, request);
@@ -117,7 +120,8 @@ export class ComposeActions {
       const entry = this.owner.get(target), same = entry.draft.generation === request.generation && !entry.composing;
       const sent = new Set(request.files.map(file => file.id));
       this.owner.change(target, { edit: undefined, editRequest: undefined, files: entry.draft.files.filter(file => !sent.has(file.id)), ...(same ? { text: '' } : {}) });
-      this.owner.patch(target, { accepted: reply.input }); await this.owner.persist(target);
+      this.owner.acceptEdit(target, reply.input, env.chat);
+      await this.owner.persist(target);
     } catch (error) {
       if (!uncertain(error)) this.owner.change(target, { editRequest: undefined });
       throw error;

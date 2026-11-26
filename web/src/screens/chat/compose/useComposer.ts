@@ -62,9 +62,12 @@ export function useComposer() {
   }, [entry.draft.text]);
   const selection = useComposeModel(session, !!entry.draft.edit, owner, key);
   const environment = sendEnvironment(session, selection);
-  environment.accepted = !!entry.accepted;
-  useAcceptedObservation(owner, key, entry, session.detail?.turns ?? []);
-  if (entry.accepted && !environment.turns.some(turn => turn.id === entry.accepted?.id)) environment.turns = [...environment.turns, entry.accepted];
+  const notFound = session.read.phase === 'error' && session.read.errorKind === 'not-found';
+  const vanished = acceptedVanished(target, entry, chat, notFound);
+  const acceptedTurn = vanished ? undefined : entry.accepted;
+  environment.accepted = !!acceptedTurn;
+  useAcceptedObservation(owner, key, entry, session.detail?.turns ?? [], vanished);
+  if (acceptedTurn && !environment.turns.some(turn => turn.id === acceptedTurn.id)) environment.turns = [...environment.turns, acceptedTurn];
   environment.stopping ||= environment.turns.some(turn => turn.id === entry.stopTarget && !turn.answer && !turn.error && turn.delivery !== 'done');
   const latest = useRef(environment);
   useLayoutEffect(() => visits.enter(identity), [visits, identity]);
@@ -99,18 +102,37 @@ export function useComposer() {
     return owner.files.enqueue(files, { isValid: () => owner.get(slot).ready, getFiles: () => owner.get(slot).draft.files,
       commit: next => { owner.change(slot, { files: next }); }, onError: error => owner.patch(slot, { error: error.message }) });
   };
-  return { session, api, target, chat, key, owner, entry, actions, environment, current, ...selection, accepted, addFiles, refresh,
+  return { session, api, target, chat, key, owner, entry, actions, environment, current, ...selection, accepted, acceptedTurn, addFiles, refresh,
     isCurrent, inputRef, focus,
     send: (transferred?: () => void, restored?: () => void) => actions.send(owner.slot(key), current, wait, accepted, transferred, restored) };
 }
 export type Composer = ReturnType<typeof useComposer>;
 
-function useAcceptedObservation(owner: import('./owner').ComposeOwner, key: string, entry: import('./owner').ComposeEntry, turns: readonly import('../types').Turn[]) {
+function acceptedVanished(
+  target: LocalRequest['target'],
+  entry: import('./owner').ComposeEntry,
+  chat: number | undefined,
+  notFound: boolean,
+) {
+  if (!entry.accepted) return false;
+  if (notFound) return true;
+  if (target.kind === 'new') return false;
+  if (entry.boundChat !== undefined) return chat !== undefined && entry.acceptedChat !== undefined && chat !== entry.acceptedChat;
+  return entry.acceptedChat !== undefined && chat !== entry.acceptedChat;
+}
+function useAcceptedObservation(
+  owner: import('./owner').ComposeOwner,
+  key: string,
+  entry: import('./owner').ComposeEntry,
+  turns: readonly import('../types').Turn[],
+  vanished: boolean,
+) {
   const accepted = entry.accepted;
-  const observed = accepted && turns.some(turn => turn.id === accepted.id && (turn.edit_version ?? 0) >= (accepted.edit_version ?? 0));
+  const observed = Boolean(accepted && turns.some(turn => turn.id === accepted.id && (turn.edit_version ?? 0) >= (accepted.edit_version ?? 0)));
   const stopped = entry.stopTarget !== undefined && turns.some(turn => turn.id === entry.stopTarget && (turn.answer || turn.error || turn.delivery === 'done'));
   useEffect(() => {
-    if (observed) owner.patch(key, { accepted: undefined });
+    if (vanished) owner.patch(key, { accepted: undefined, acceptedChat: undefined, stopTarget: undefined });
+    else if (observed) owner.patch(key, { accepted: undefined, acceptedChat: undefined });
     if (stopped) owner.patch(key, { stopTarget: undefined });
-  }, [owner, key, observed, stopped]);
+  }, [owner, key, vanished, observed, stopped]);
 }

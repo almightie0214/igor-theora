@@ -17,6 +17,7 @@ export function screenFixture(settings: Record<string, unknown> = { roles: {}, m
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const writes = new Requests(), logs = new Requests(), calls: { path: string; init: RequestInit }[] = [];
   const detailGates: ReturnType<typeof deferred<Response>>[] = [];
+  const chatDetails: Record<string, DesignDetail | null> = {};
   const details: Record<string, DesignDetail> = {
     A: { chat: { id: 8, project: 'A', title: 'A conversation', goal: 'g' }, drafts: [], turns: [] },
     B: { chat: { id: 8, project: 'B', title: 'B conversation', goal: 'g' }, drafts: [], turns: [] },
@@ -31,7 +32,16 @@ export function screenFixture(settings: Record<string, unknown> = { roles: {}, m
     const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') || 'A';
     if (url.pathname.startsWith('/api/log/')) return logs.fetch(path, init);
     if (path === '/api/design') return Response.json({ chats, projects: [{ id: 'A' }, { id: 'B' }] });
-    if (url.pathname.startsWith('/api/design/')) return detailGates.shift()?.promise ?? Response.json(details[project]);
+    if (url.pathname.startsWith('/api/design/')) {
+      const gate = detailGates.shift();
+      if (gate) return gate.promise;
+      const key = `${project}/${url.pathname.slice('/api/design/'.length)}`;
+      if (Object.prototype.hasOwnProperty.call(chatDetails, key)) {
+        const entry = chatDetails[key];
+        return entry ? Response.json(entry) : Response.json({ error: 'chat not found' }, { status: 404 });
+      }
+      return Response.json(details[project]);
+    }
     const goal = url.pathname.replace('/api/goal/', ''), key = `${project}/${goal}`;
     if (url.pathname.startsWith('/api/goal/')) return Response.json({ ...goals[key], project, tasks: tasks[key], design: 'Goal design', spec: '' });
     throw new Error(`unexpected read: ${path}`);
@@ -44,5 +54,5 @@ export function screenFixture(settings: Record<string, unknown> = { roles: {}, m
     return mounted;
   }
   const holdDetail = () => { const gate = deferred<Response>(); detailGates.push(gate); return gate; };
-  return { ...f, mount, calls, writes, logs, details, goals, tasks, holdDetail, setChats: (next: typeof chats) => { chats = next; } };
+  return { ...f, mount, calls, writes, logs, details, chatDetails, goals, tasks, holdDetail, setChats: (next: typeof chats) => { chats = next; } };
 }

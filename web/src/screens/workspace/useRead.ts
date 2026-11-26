@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { RoundReader, useApi } from '../../data';
+import { ApiError, RoundReader, useApi } from '../../data';
 import type { ApiClient, RoundState } from '../../data';
 import type { ReadQuery, ReadState } from './types';
 import { unread } from './types';
@@ -8,17 +8,18 @@ type Slot<T> = { reader: RoundReader<T>; stop: () => void };
 const queryTarget = (query: ReadQuery) => JSON.stringify([query.key, query.path, query.project ?? '']);
 
 function toReadState<T>(state: RoundState<T>, visible: boolean): ReadState<T> {
+  const errorKind = state.error instanceof ApiError ? state.error.kind : undefined;
   if (state.running) {
     return {
       data: state.data,
       phase: state.data === undefined ? 'loading' : 'refreshing',
-      ...(state.error ? { error: state.error.message } : {}),
+      ...(state.error ? { error: state.error.message, errorKind } : {}),
       fresh: false,
       confirmed: state.confirmed,
     };
   }
   if (state.error) {
-    return { data: state.data, phase: 'error', error: state.error.message, fresh: false, confirmed: false };
+    return { data: state.data, phase: 'error', error: state.error.message, errorKind, fresh: false, confirmed: false };
   }
   if (state.fresh) {
     return visible

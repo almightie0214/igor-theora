@@ -13,6 +13,7 @@ export type SendResult = { chat: number; turn: number; status: number };
 export type ChatSession = {
   target?: Target; chatId?: number; detail?: ChatDetail; read: ChatRead; active: boolean;
   bindChat?: (target: Target, chatId: number) => void;
+  unbindChat?: (target: Target, chatId: number) => void;
   send(input: SendInput): Promise<SendResult>;
 };
 export const ChatSessionContext = createContext<ChatSession | null>(null);
@@ -33,12 +34,13 @@ export function useSession(
   active: boolean,
   chatId = read.data?.chat.id,
   bindChat?: (target: Target, chatId: number) => void,
+  unbindChat?: (target: Target, chatId: number) => void,
 ): ChatSession {
   const api = useApi(), address = useAddress(), navigate = useNavigate();
   const owner = JSON.stringify(target), current = useRef(owner);
   useLayoutEffect(() => { current.current = owner; return () => { current.current = ''; }; }, [owner]);
   const resolvedChatId = read.data?.chat.id ?? chatId;
-  return { target, chatId: resolvedChatId, read, detail: read.data, active, bindChat, async send(input) {
+  return { target, chatId: resolvedChatId, read, detail: read.data, active, bindChat, unbindChat, async send(input) {
     if (!target) throw new Error('Conversation target required');
     const reply = await sendMessage(api, target, resolvedChatId, input);
     if (reply.chat > 0) {

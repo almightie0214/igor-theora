@@ -191,3 +191,290 @@ it('keeps Goal address, DOM identity, assistant profile, model picker, and singl
   expect(settingsCalls()).toHaveLength(1);
   expect(location.pathname).toBe('/goal/h');
 });
+
+it.each(['sse-delete', 'menu-delete'] as const)(
+  'retires Goal bound chat on %s, returns to empty Goal state without 404, and opens a new Goal chat on next send',
+  async mode => {
+    window.innerWidth = 1440;
+    history.replaceState({}, '', '/goal/h?project=A');
+    const f = screenFixture({
+      roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+      models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+    }), user = userEvent.setup();
+    const initialChats = [f.details.A.chat, f.details.B.chat];
+    const chat88 = { id: 88, project: 'A', goal: 'h', title: 'A h' };
+    f.chatDetails['A/88'] = {
+      chat: chat88,
+      drafts: [],
+      turns: [{ id: 101, text: '첫 질문', answer: '첫 답', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' } as unknown as typeof f.details.A.turns[number]],
+    };
+    f.mount();
+
+    await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+    const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+    const composer = within(chatNode).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+    await waitFor(() => expect(composer.disabled).toBe(false));
+    await within(chatNode).findByRole('button', { name: /^모델 codex\/Beta/ });
+
+    // First send creates chat 88; /api/design catches up with chat 88 so boundChat retires to authoritative summary.
+    await user.type(composer, '첫 질문');
+    await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+    await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+    f.setChats([...initialChats, chat88]);
+    await act(async () => f.writes.calls[0].reply({
+      chat: 88, turn: 101,
+      input: { id: 101, text: '첫 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'done' },
+    }));
+    await within(chatNode).findByText('첫 답');
+
+    // Delete chat 88 either remotely (SSE design_chats) or through the chat menu (preserving hidden WorkspaceArea).
+    f.chatDetails['A/88'] = null;
+    f.setChats(initialChats);
+    const detailCalls = () => f.calls.filter(call => call.path === '/api/design/88?project=A').length;
+    const listCalls = () => f.calls.filter(call => call.path === '/api/design').length;
+    if (mode === 'sse-delete') {
+      act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+    } else {
+      await user.click(within(chatNode).getByRole('button', { name: '대화 메뉴' }));
+      await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+      const confirmBtn = within(screen.getByRole('dialog', { name: '대화 삭제' })).getByRole('button', { name: '삭제' });
+      await user.click(confirmBtn);
+      await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+      expect(f.writes.calls[1].path).toBe('/design/delete?project=A');
+      await act(async () => f.writes.calls[1].reply({ chat: 88 }));
+      await waitFor(() => expect(location.pathname).toBe('/design'));
+      const listsBefore = listCalls();
+      const detailsBeforeReturn = detailCalls();
+      act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+      await waitFor(() => expect(listCalls()).toBeGreaterThan(listsBefore));
+      act(() => { history.pushState({}, '', '/goal/h?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+      expect(detailCalls()).toBe(detailsBeforeReturn);
+    }
+
+    await within(chatNode).findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+    expect(within(chatNode).queryByRole('alert')).toBeNull();
+    expect(within(chatNode).queryByText('첫 답')).toBeNull();
+    const detailsAfterEmpty = detailCalls();
+    act(() => f.store.tables({ project: 'A', tables: ['design_chats', 'design_turns'] }));
+    await waitFor(() => expect(detailCalls()).toBe(detailsAfterEmpty));
+    await within(chatNode).findByRole('button', { name: /^모델 codex\/Beta/ });
+
+    // Next send must target { goal: 'h' } (never stale { chat: 88 }) and bind the newly created chat 99.
+    const nextChat = { id: 99, project: 'A', goal: 'h', title: 'A h 새 대화' };
+    f.chatDetails['A/99'] = {
+      chat: nextChat,
+      drafts: [],
+      turns: [{ id: 201, text: '삭제 후 재전송', answer: '새 대화 답', delivery: 'done', created_at: '2026-10-17T02:00:00Z', answered_at: '2026-10-17T02:00:05Z' } as unknown as typeof f.details.A.turns[number]],
+    };
+    await user.type(composer, '삭제 후 재전송');
+    await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+    const sendCalls = () => f.writes.calls.filter(call => call.path === '/design/send?project=A');
+    await waitFor(() => expect(sendCalls()).toHaveLength(2));
+    const body = JSON.parse(String(sendCalls()[1].init.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ goal: 'h', text: '삭제 후 재전송', model: { provider: 'codex', model: 'Beta' } });
+    expect(body).not.toHaveProperty('chat');
+
+    f.setChats([...initialChats, nextChat]);
+    await act(async () => sendCalls()[1].reply({
+      chat: 99, turn: 201,
+      input: { id: 201, text: '삭제 후 재전송', created_at: '2026-10-17T02:00:00Z', delivery: 'done' },
+    }));
+    await within(chatNode).findByText('새 대화 답');
+  },
+);
+
+it('clears bound Goal chat and accepted turn when /api/design/<id> returns 404 before /api/design observes it', async () => {
+  window.innerWidth = 1440;
+  history.replaceState({}, '', '/goal/h?project=A');
+  const f = screenFixture({
+    roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+    models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+  }), user = userEvent.setup();
+  f.chatDetails['A/88'] = null;
+  f.mount();
+
+  await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+  const composer = within(chatNode).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+
+  // /api/design never lists chat 88, and /api/design/88 returns 404.
+  await user.type(composer, '사라진 대화 첫 메시지');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  await act(async () => f.writes.calls[0].reply({
+    chat: 88, turn: 101,
+    input: { id: 101, text: '사라진 대화 첫 메시지', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
+  }));
+
+  await waitFor(() => expect(f.calls.some(call => call.path === '/api/design/88?project=A')).toBe(true));
+  await within(chatNode).findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  expect(within(chatNode).queryByRole('alert')).toBeNull();
+  expect(within(chatNode).queryByText('사라진 대화 첫 메시지')).toBeNull();
+
+  // Composer is unblocked and sends { goal: 'h' } rather than the vanished chat 88.
+  await user.type(composer, '다시 보내기');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  const body = JSON.parse(String(f.writes.calls[1].init.body)) as Record<string, unknown>;
+  expect(body).toMatchObject({ goal: 'h', text: '다시 보내기' });
+  expect(body).not.toHaveProperty('chat');
+});
+
+it('retires bound Goal chat 88 when replaced by authoritative chat 99 before observation and never revives 88 after 99 is deleted', async () => {
+  window.innerWidth = 1440;
+  history.replaceState({}, '', '/goal/h?project=A');
+  const f = screenFixture({
+    roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+    models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+  }), user = userEvent.setup();
+  const initialChats = [f.details.A.chat, f.details.B.chat];
+  const chat99 = { id: 99, project: 'A', goal: 'h', title: 'A h 99' };
+  f.chatDetails['A/88'] = null;
+  f.chatDetails['A/99'] = {
+    chat: chat99, drafts: [],
+    turns: [{ id: 201, text: '다른 세션 질문', answer: '대체 대화 99 답', delivery: 'done', created_at: '2026-10-17T02:00:00Z', answered_at: '2026-10-17T02:00:05Z' } as unknown as typeof f.details.A.turns[number]],
+  };
+  f.mount();
+
+  await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+  const composer = within(chatNode).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+
+  // Send creates chat 88, but before /api/design observes 88 it is deleted and replaced by chat 99.
+  await user.type(composer, '죽은 88 질문');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  f.setChats([...initialChats, chat99]);
+  await act(async () => f.writes.calls[0].reply({
+    chat: 88, turn: 101,
+    input: { id: 101, text: '죽은 88 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
+  }));
+
+  await within(chatNode).findByText('대체 대화 99 답');
+  expect(within(chatNode).queryByText('죽은 88 질문')).toBeNull();
+  const calls88BeforeDelete = f.calls.filter(call => call.path === '/api/design/88?project=A').length;
+
+  // Deleting replacement chat 99 must return to empty Goal state without reviving chat 88.
+  f.chatDetails['A/99'] = null;
+  f.setChats(initialChats);
+  act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+
+  await within(chatNode).findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  expect(within(chatNode).queryByRole('alert')).toBeNull();
+  expect(f.calls.filter(call => call.path === '/api/design/88?project=A')).toHaveLength(calls88BeforeDelete);
+
+  await user.type(composer, '99 삭제 후 전송');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  const body = JSON.parse(String(f.writes.calls[1].init.body)) as Record<string, unknown>;
+  expect(body).toMatchObject({ goal: 'h', text: '99 삭제 후 전송' });
+  expect(body).not.toHaveProperty('chat');
+});
+
+it('clears accepted turn and bound chat when Goal send, observation, and deletion occur while hidden in ReloadActivity', async () => {
+  window.innerWidth = 1440;
+  history.replaceState({}, '', '/goal/h?project=A');
+  const f = screenFixture({
+    roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+    models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+  }), user = userEvent.setup();
+  const initialChats = [f.details.A.chat, f.details.B.chat];
+  const chat88 = { id: 88, project: 'A', goal: 'h', title: 'A h' };
+  f.chatDetails['A/88'] = null;
+  f.mount();
+
+  await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+  const composer = within(chatNode).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+
+  // Start send on Goal h, then immediately switch to Goal g before the reply arrives so Goal h is hidden.
+  await user.type(composer, '숨은 구간 질문');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  act(() => { history.pushState({}, '', '/goal/g?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await screen.findByRole('heading', { name: 'A g' });
+
+  // While Goal h's WorkspaceArea is hidden: send succeeds (chat 88), /api/design observes 88, then 88 is deleted.
+  const listCalls = () => f.calls.filter(call => call.path === '/api/design').length;
+  const listsBeforeObserve = listCalls();
+  f.setChats([...initialChats, chat88]);
+  await act(async () => f.writes.calls[0].reply({
+    chat: 88, turn: 101,
+    input: { id: 101, text: '숨은 구간 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
+  }));
+  await waitFor(() => expect(listCalls()).toBeGreaterThan(listsBeforeObserve));
+
+  const listsBeforeDelete = listCalls();
+  f.setChats(initialChats);
+  act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+  await waitFor(() => expect(listCalls()).toBeGreaterThan(listsBeforeDelete));
+
+  // Return to Goal h: empty state is shown, dead accepted turn is gone, zero 404 detail calls, and sending works.
+  act(() => { history.pushState({}, '', '/goal/h?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await within(chatNode).findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  expect(within(chatNode).queryByText('숨은 구간 질문')).toBeNull();
+  expect(within(chatNode).queryByRole('alert')).toBeNull();
+  expect(f.calls.filter(call => call.path === '/api/design/88?project=A')).toHaveLength(0);
+
+  await user.type(composer, '복귀 후 새 전송');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  const body = JSON.parse(String(f.writes.calls[1].init.body)) as Record<string, unknown>;
+  expect(body).toMatchObject({ goal: 'h', text: '복귀 후 새 전송' });
+  expect(body).not.toHaveProperty('chat');
+});
+
+it('clears queue-edited accepted turn when its Goal chat is deleted before detail observes the new edit_version', async () => {
+  window.innerWidth = 1440;
+  history.replaceState({}, '', '/goal/h?project=A');
+  const f = screenFixture({
+    roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+    models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+  }), user = userEvent.setup();
+  const initialChats = [f.details.A.chat, f.details.B.chat];
+  const chat88 = { id: 88, project: 'A', goal: 'h', title: 'A h' };
+  f.setChats([...initialChats, chat88]);
+  f.chatDetails['A/88'] = {
+    chat: chat88, drafts: [],
+    turns: [
+      { id: 101, text: '진행 중 질문', delivery: 'ready', created_at: '2026-10-17T01:00:00Z' },
+      { id: 102, text: '대기 원문', delivery: 'queued', edit_version: 1, created_at: '2026-10-17T01:00:05Z' },
+    ] as unknown as typeof f.details.A.turns,
+  };
+  f.mount();
+
+  const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+  await within(chatNode).findByText('대기 원문');
+  const composer = within(chatNode).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+
+  // Edit queued turn 102; /design/queue/edit returns edit_version 2 while /api/design/88 still holds old version 1.
+  await user.click(within(chatNode).getByRole('button', { name: '수정' }));
+  await waitFor(() => expect(composer.value).toBe('대기 원문'));
+  await user.type(composer, ' 수정됨');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(f.writes.calls[0].path).toBe('/design/queue/edit?project=A');
+  await act(async () => f.writes.calls[0].reply({
+    turn: 102,
+    input: { id: 102, text: '대기 원문 수정됨', delivery: 'queued', edit_version: 2, created_at: '2026-10-17T01:00:05Z' },
+  }));
+  await within(chatNode).findByText('대기 원문 수정됨');
+
+  // Chat 88 is deleted before detail observes edit_version 2: edited accepted turn must clear and unblock sending.
+  f.chatDetails['A/88'] = null;
+  f.setChats(initialChats);
+  act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+
+  await within(chatNode).findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  expect(within(chatNode).queryByText('대기 원문 수정됨')).toBeNull();
+  await user.type(composer, '편집 삭제 후 재전송');
+  await user.click(within(chatNode).getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  const body = JSON.parse(String(f.writes.calls[1].init.body)) as Record<string, unknown>;
+  expect(body).toMatchObject({ goal: 'h', text: '편집 삭제 후 재전송' });
+  expect(body).not.toHaveProperty('chat');
+});

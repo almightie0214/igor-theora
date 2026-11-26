@@ -9,6 +9,7 @@ import { workspaceModel } from './model';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
 import type { DesignList, ReadState, SourceInfo, WorkspaceInput, WorkspaceModel } from './types';
+import { ComposeOwnerContext } from '../chat/compose/owner';
 
 const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'events', 'goals', 'tasks', 'projects'];
 const emptyRead = unread<DesignList>();
@@ -16,7 +17,7 @@ const noopSubscribe = () => () => {};
 
 function sameRead(a: ReadState<DesignList>, b: ReadState<DesignList>) {
   return a === b || (a.phase === b.phase && a.fresh === b.fresh && a.confirmed === b.confirmed
-    && a.error === b.error && a.data === b.data);
+    && a.error === b.error && a.errorKind === b.errorKind && a.data === b.data);
 }
 function sameProjects(a: readonly SourceInfo[], b: readonly SourceInfo[]) {
   return a === b || (a.length === b.length && a.every((item, i) =>
@@ -214,6 +215,7 @@ function SummarySync({ summary, projects, registryPending, registryError, regist
   summary: WorkspaceSummaryStore; projects: readonly SourceInfo[];
   registryPending: boolean; registryError: string; registryPartial: boolean;
 }) {
+  const composeOwner = useContext(ComposeOwnerContext);
   const ids = useMemo(() => projects.filter(project => !project.error).map(project => project.id), [projects]);
   const currentProject = useDataSelector(state => state.currentProject);
   const visible = useDataSelector(state => state.visible);
@@ -233,6 +235,10 @@ function SummarySync({ summary, projects, registryPending, registryError, regist
   useLayoutEffect(() => {
     summary.setRead(projects, chats, { pending: registryPending, error: registryError, partial: registryPartial });
   }, [summary, projects, chats, registryPending, registryError, registryPartial]);
+  const chatList = chats.data?.chats;
+  useLayoutEffect(() => {
+    if (composeOwner && chatList) composeOwner.observeGoalChats(chatList);
+  }, [composeOwner, chatList]);
   return null;
 }
 
@@ -265,6 +271,7 @@ function useSummaryStore() {
   if (!store) throw new Error('WorkspaceSummaryProvider is required');
   return store;
 }
+export const useOptionalWorkspaceSummaryStore = () => useContext(SummaryContext);
 export function useWorkspaceSummarySelector<T>(select: (model: WorkspaceModel) => T): T {
   const summary = useSummaryStore();
   const read = useMemo(() => summary.select(select), [summary, select]);

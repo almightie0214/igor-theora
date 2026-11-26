@@ -241,3 +241,74 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
     document.removeEventListener('click', follow);
   }
 });
+
+it('retires standalone localBound chat after authoritative observation or 404 so subsequent Goal sends use goal', async () => {
+  const user = userEvent.setup();
+  const sends: { path: string; body: Record<string, unknown> }[] = [];
+  let nextChat = 88;
+  const f = readFixture(async (path, init) => {
+    if (path === '/api/settings') {
+      return Response.json({
+        roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+        models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+      });
+    }
+    if (path.startsWith('/design/send') && init.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      sends.push({ path, body });
+      const chat = nextChat;
+      return Response.json({ chat, turn: sends.length, input: { id: sends.length, text: String(body.text ?? ''), created_at: '2026-10-17T01:00:00Z', delivery: 'done' } });
+    }
+    return Response.json({});
+  });
+  const target = { kind: 'goal' as const, goal: 'g-standalone', project: 'B' };
+  const empty: ChatRead = { phase: 'unread', fresh: false };
+  const mounted = render(<ChatPane target={target} detail={empty} active attention={false} />, { wrapper: f.Wrapper });
+
+  const input = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  await user.type(input, '첫 단독 전송');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(sends).toHaveLength(1));
+  expect(sends[0].body).toMatchObject({ goal: 'g-standalone', text: '첫 단독 전송' });
+  expect(sends[0].body).not.toHaveProperty('chat');
+
+  // Authoritative detail observes chat 88 (retiring localBound), then chat 88 disappears.
+  const detail88 = { chat: { id: 88, project: 'B', title: 'Goal room', goal: 'g-standalone' }, drafts: [], turns: [{ id: 1, text: '첫 단독 전송', answer: '답', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' }] };
+  mounted.rerender(<ChatPane target={target} chat={detail88.chat} detail={ready(detail88)} active attention={false} />);
+  await screen.findByText('답');
+  mounted.rerender(<ChatPane target={target} chat={undefined} detail={empty} active attention={false} />);
+  await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+
+  nextChat = 99;
+  await user.type(input, '삭제 후 단독 전송');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(sends).toHaveLength(2));
+  expect(sends[1].body).toMatchObject({ goal: 'g-standalone', text: '삭제 후 단독 전송' });
+  expect(sends[1].body).not.toHaveProperty('chat');
+
+  // Before observation, a 404 detail error also retires bound chat and unblocks sending with { goal }.
+  mounted.rerender(<ChatPane target={target} chat={undefined} detail={{ phase: 'error', error: 'chat not found', errorKind: 'not-found', fresh: false }} active attention={false} />);
+  mounted.rerender(<ChatPane target={target} chat={undefined} detail={empty} active attention={false} />);
+  nextChat = 100;
+  await user.type(input, '404 후 단독 전송');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(sends).toHaveLength(3));
+  expect(sends[2].body).toMatchObject({ goal: 'g-standalone', text: '404 후 단독 전송' });
+  expect(sends[2].body).not.toHaveProperty('chat');
+
+  // Replacement by a newer chat ID (101) without observing 100 retires 100 and its accepted turn,
+  // so deleting 101 returns to empty Goal state and sends { goal } instead of reviving 100.
+  const detail101 = { chat: { id: 101, project: 'B', title: 'Goal room 101', goal: 'g-standalone' }, drafts: [], turns: [{ id: 9, text: '외부 질문', answer: '대체 101 답', delivery: 'done', created_at: '2026-10-17T02:00:00Z', answered_at: '2026-10-17T02:00:05Z' }] };
+  mounted.rerender(<ChatPane target={target} chat={detail101.chat} detail={ready(detail101)} active attention={false} />);
+  await screen.findByText('대체 101 답');
+  expect(screen.queryByText('404 후 단독 전송')).toBeNull();
+  mounted.rerender(<ChatPane target={target} chat={undefined} detail={empty} active attention={false} />);
+  await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
+  nextChat = 102;
+  await user.type(input, '101 삭제 후 단독 전송');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(sends).toHaveLength(4));
+  expect(sends[3].body).toMatchObject({ goal: 'g-standalone', text: '101 삭제 후 단독 전송' });
+  expect(sends[3].body).not.toHaveProperty('chat');
+});

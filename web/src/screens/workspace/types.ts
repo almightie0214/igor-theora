@@ -1,4 +1,4 @@
-import type { Row, SourceSnapshot } from '../../data';
+import type { ErrorKind, Row, SourceSnapshot } from '../../data';
 import type { ProjectPrefix } from '../board/model';
 
 /** One bounded read. `fresh` is false until a reply for the current inputs arrived. */
@@ -6,6 +6,7 @@ export type ReadState<T> = {
   phase: 'unread' | 'loading' | 'ready' | 'refreshing' | 'error' | 'stale';
   data?: T;
   error?: string;
+  errorKind?: ErrorKind;
   fresh: boolean;
   confirmed?: boolean;
 };

@@ -9,11 +9,35 @@ import { emptyDraft } from './storage';
 export const ComposeOwnerContext = createContext<ComposeOwner | null>(null);
 export type ComposeSlot = { key: string };
 export type ComposeTarget = string | ComposeSlot;
-export type ComposeEntry = { draft: Draft; revision: number; ready: boolean; busy: boolean; composing: boolean; error: string; modelUnsaved?: boolean; stopTarget?: number; accepted?: Turn };
+export type ComposeEntry = {
+  draft: Draft; revision: number; ready: boolean; busy: boolean; composing: boolean; error: string;
+  modelUnsaved?: boolean; stopTarget?: number; accepted?: Turn; acceptedChat?: number; boundChat?: number;
+};
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const freshEntry = (ready = false): ComposeEntry => ({ draft: emptyDraft(), revision: 0, ready, busy: false, composing: false, error: '' });
 const hasDraftState = (entry: ComposeEntry) => !!entry.draft.text || entry.draft.files.length > 0
   || entry.draft.requests.length > 0 || !!entry.draft.edit || !!entry.draft.editRequest || !!entry.modelUnsaved;
+function isGoalKey(key: string): boolean {
+  if (!key.startsWith('[')) return false;
+  try {
+    const parsed = JSON.parse(key) as unknown;
+    return Array.isArray(parsed) && parsed.length === 3 && parsed[1] === 'goal';
+  } catch { return false; }
+}
+function reconcileGoalEntry(entry: ComposeEntry, observedId: number | undefined): Partial<ComposeEntry> | null {
+  if (entry.boundChat !== undefined) {
+    if (observedId === undefined) return null;
+    const superseded = entry.acceptedChat !== undefined && entry.acceptedChat !== observedId;
+    return superseded
+      ? { boundChat: undefined, accepted: undefined, acceptedChat: undefined, stopTarget: undefined }
+      : { boundChat: undefined };
+  }
+  if (entry.acceptedChat !== undefined && observedId !== entry.acceptedChat) {
+    return { accepted: undefined, acceptedChat: undefined, stopTarget: undefined };
+  }
+  if (observedId === undefined && entry.stopTarget !== undefined) return { stopTarget: undefined };
+  return null;
+}
 
 export class ComposeOwner {
   readonly files = new DraftFileQueue();
@@ -24,6 +48,80 @@ export class ComposeOwner {
   private loads = new Map<string, Promise<void>>();
   private jobs = new Set<Promise<void>>();
   private modelWrites = new Map<ComposeSlot, Promise<boolean>>();
+  private goalChats = new Map<string, number>();
+  private goalChatsKnown = false;
+  acceptSend(target: ComposeTarget, accepted: Turn, chatId: number, isGoal: boolean, isNewChat: boolean) {
+    const key = this.keyOf(target);
+    if (!isGoal || chatId <= 0) {
+      this.patch(target, { accepted, acceptedChat: chatId > 0 ? chatId : undefined });
+      return;
+    }
+    const known = this.goalChats.get(key);
+    if (isNewChat) {
+      if (known !== undefined && known !== chatId) return;
+      this.patch(target, { accepted, acceptedChat: chatId, boundChat: known === chatId ? undefined : chatId });
+      return;
+    }
+    if (this.goalChatsKnown && known !== chatId && this.get(key).boundChat !== chatId) return;
+    this.patch(target, { accepted, acceptedChat: chatId });
+  }
+  acceptEdit(target: ComposeTarget, accepted: Turn | undefined, chatId: number | undefined) {
+    if (!accepted) { this.patch(target, { accepted: undefined, acceptedChat: undefined }); return; }
+    const key = this.keyOf(target);
+    if (isGoalKey(key) && chatId && this.goalChatsKnown && this.get(key).boundChat !== chatId && this.goalChats.get(key) !== chatId) return;
+    this.patch(target, { accepted, acceptedChat: chatId && chatId > 0 ? chatId : undefined });
+  }
+  bindGoalChat(key: string, chatId: number) {
+    if (chatId <= 0 || this.goalChats.has(key)) return;
+    if (this.get(key).boundChat === chatId) return;
+    this.patch(key, { boundChat: chatId });
+  }
+  retireGoalBound(key: string, observedChatId: number) {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    const patch = reconcileGoalEntry(entry, observedChatId);
+    if (patch) this.patch(key, patch);
+  }
+  clearChat(key: string, chatId?: number) {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    const goalKey = isGoalKey(key);
+    const clearBound = entry.boundChat !== undefined && (chatId === undefined || goalKey || entry.boundChat === chatId);
+    const clearAccepted = (entry.accepted !== undefined || entry.acceptedChat !== undefined || entry.stopTarget !== undefined)
+      && (chatId === undefined || entry.acceptedChat === undefined || entry.acceptedChat === chatId || goalKey);
+    if (!clearBound && !clearAccepted) return;
+    this.patch(key, {
+      ...(clearBound ? { boundChat: undefined } : {}),
+      ...(clearAccepted ? { accepted: undefined, acceptedChat: undefined, stopTarget: undefined } : {}),
+    });
+  }
+  observeGoalChats(chats: readonly { id: number; project: string; goal?: string }[]) {
+    const next = new Map<string, number>();
+    for (const chat of chats) {
+      if (chat.goal && chat.id > 0) next.set(JSON.stringify([chat.project, 'goal', chat.goal]), chat.id);
+    }
+    this.goalChats = next;
+    this.goalChatsKnown = true;
+    let changed = false;
+    for (const [key, entry] of this.entries) {
+      if (!isGoalKey(key)) continue;
+      const patch = reconcileGoalEntry(entry, next.get(key));
+      if (!patch) continue;
+      this.entries.set(key, { ...entry, ...patch });
+      changed = true;
+    }
+    if (changed) this.listeners.forEach(listener => listener());
+  }
+  private filterCarriedAccepted(next: string, destination: ComposeEntry, original: ComposeEntry) {
+    const chosen = destination.accepted
+      ? { accepted: destination.accepted, acceptedChat: destination.acceptedChat }
+      : { accepted: original.accepted, acceptedChat: original.acceptedChat };
+    if (chosen.accepted && chosen.acceptedChat && isGoalKey(next) && this.goalChatsKnown
+      && destination.boundChat === undefined && this.goalChats.get(next) !== chosen.acceptedChat) {
+      return { accepted: undefined, acceptedChat: undefined };
+    }
+    return chosen;
+  }
   trackModel(key: string, job: Promise<boolean>) {
     const slot = this.slot(key);
     this.modelWrites.set(slot, job);
@@ -110,17 +208,18 @@ export class ComposeOwner {
     const from = slot ? slot.key : key;
     if (from === next || !this.get(from).ready) return;
     const original = this.get(from), destination = this.get(next);
+    const carried = this.filterCarriedAccepted(next, destination, original);
     if (!canCarry() || !destination.ready || hasDraftState(destination)) {
       // A completed request does not own a later visit's shared draft, files or model jobs.
       // Leave its slot in place so pending attachment/model callbacks still reach that draft.
-      this.patch(next, { accepted: destination.accepted ?? original.accepted });
-      this.patch(from, { accepted: undefined });
+      this.patch(next, carried);
+      this.patch(from, { accepted: undefined, acceptedChat: undefined });
       if (!destination.ready) throw new Error(destination.error || t('불러오는 중…'));
       return;
     }
     if (slot && this.slots.get(from) === slot) { slot.key = next; this.slots.delete(from); this.slots.set(next, slot); }
     this.loads.delete(from); this.entries.set(from, freshEntry(true));
-    this.patch(next, { ...original, ready: true });
+    this.patch(next, { ...original, ...carried, boundChat: destination.boundChat, ready: true });
     // Queue the destination and cleanup together, before a reused source key can enqueue a new draft.
     const moved = this.get(next).draft;
     const write = this.writes.then(async () => { await this.storage.save(next, moved); await this.storage.save(from, emptyDraft()); });

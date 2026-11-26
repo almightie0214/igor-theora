@@ -151,6 +151,7 @@ export type ChatHeadingProps = {
 function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingProps, 'chat' | 'project' | 'active'>) {
   const api = useApi(), toasts = useOptionalToasts();
   const address = useAddress(), navigate = useNavigate();
+  const session = useContext(ChatSessionContext);
   const [menuOpen, setMenuOpen] = useState(false);
   const [prevActive, setPrevActive] = useState(active);
   const [pending, setPending] = useState<PendingChatAction | null>(null);
@@ -167,10 +168,14 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
   const actionSeq = useRef(0), compactPending = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
-  const latestRef = useRef({ chat, project, listProject: address.project });
+  const latestRef = useRef({
+    chat, project, listProject: address.project, target: session?.target, unbindChat: session?.unbindChat,
+  });
   useEffect(() => {
-    latestRef.current = { chat, project, listProject: address.project };
-  }, [chat, project, address.project]);
+    latestRef.current = {
+      chat, project, listProject: address.project, target: session?.target, unbindChat: session?.unbindChat,
+    };
+  }, [chat, project, address.project, session?.target, session?.unbindChat]);
   useEffect(() => {
     if (pending || !restoreFocusRef.current) return;
     restoreFocusRef.current = false;
@@ -230,6 +235,7 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
     const latest = latestRef.current;
     if (latest.chat?.id === chatId && latest.project === source) {
       restoreFocusRef.current = false;
+      if (latest.target) latest.unbindChat?.(latest.target, chatId);
       navigate(href({ kind: 'new', project: source }, latest.listProject));
     }
   }

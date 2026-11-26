@@ -1,4 +1,4 @@
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Address } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
@@ -11,6 +11,8 @@ import type { ProjectPrefix } from '../board/model';
 import { WorkspaceDetail } from '../detail/WorkspaceDetail';
 import { listReturnHref } from '../detail/navigation';
 import { ChatPane } from './ChatPane';
+import { composeKey } from '../chat/compose/actions';
+import { ComposeOwnerContext } from '../chat/compose/owner';
 import { useGoalTasks } from '../chat/useGoalTasks';
 import { DraftPane } from './DraftPane';
 import { GoalList, displayedItems } from './GoalList';
@@ -19,10 +21,11 @@ import { ProgressPane } from './ProgressPane';
 import { ResponsivePanes } from './ResponsivePanes';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { useChatDetail } from './details';
+import type { DesignDetail } from './details';
 import { href, targetProject, useSelection } from './navigation';
 import type { Pane, Target } from './navigation';
 import { useWorkspaceList, useWorkspaceSummarySelector } from './summary';
-import { targetKey } from './types';
+import { targetKey, unread } from './types';
 import type { ChatSummary, WorkspaceItem } from './types';
 import './workspace.css';
 
@@ -121,27 +124,45 @@ function fallbackGoalChat(target: Target, item: WorkspaceItem | undefined, bound
   if (!boundChatId || target.kind !== 'goal') return undefined;
   return { id: boundChatId, project: target.project, goal: target.goal, goal_seq: item?.seq, goal_title: item?.title, title: item?.title ?? '' };
 }
-function useAreaModel(props: AreaProps, boundChatId?: number) {
+const noopSubscribe = () => () => {};
+function useGoalChatBinding(target: Target, summaryId: number | undefined) {
+  const owner = useContext(ComposeOwnerContext);
+  const goalKey = target.kind === 'goal' ? composeKey(target) : '';
+  const readBound = () => (owner && goalKey ? owner.get(goalKey).boundChat : undefined);
+  const storedBound = useSyncExternalStore(owner ? owner.subscribe : noopSubscribe, readBound, readBound);
+  useEffect(() => {
+    if (owner && goalKey && storedBound !== undefined && summaryId !== undefined) owner.retireGoalBound(goalKey, summaryId);
+  }, [owner, goalKey, storedBound, summaryId]);
+  const bindChat = useCallback((forTarget: Target, id: number) => {
+    if (owner && forTarget.kind === 'goal' && id > 0) owner.bindGoalChat(composeKey(forTarget), id);
+  }, [owner]);
+  const unbindChat = useCallback((forTarget: Target, id: number) => {
+    if (owner) owner.clearChat(composeKey(forTarget, id), id);
+  }, [owner]);
+  const clearBound = useCallback((id: number) => {
+    if (owner && goalKey) owner.clearChat(goalKey, id);
+  }, [owner, goalKey]);
+  return { boundChatId: summaryId === undefined ? storedBound : undefined, bindChat, unbindChat, clearBound };
+}
+function useAreaModel(props: AreaProps, summary: ChatSummary | undefined, boundChatId?: number) {
   const { target, item } = props, activity = useAreaActivity(props);
   const goalTasks = useGoalTasks(target, activity.demand);
-  const summary = item?.chat ?? areaChat(target, props.chats);
   const chatId = target.kind === 'chat' ? target.chat : summary?.id ?? boundChatId;
   const detail = useChatDetail(target.project, chatId, activity.demand && !!target.project);
-  const chat = detail.data?.chat ?? summary ?? fallbackGoalChat(target, item, boundChatId);
-  return { ...activity, goalTasks, detail, attention: !!item?.reasons.length, chat };
+  const boundNotFound = boundChatId !== undefined && !summary && detail.phase === 'error' && detail.errorKind === 'not-found';
+  const visibleDetail = boundNotFound ? unread<DesignDetail>() : detail;
+  const chat = boundNotFound ? undefined : (detail.data?.chat ?? summary ?? fallbackGoalChat(target, item, boundChatId));
+  return { ...activity, goalTasks, detail: visibleDetail, boundNotFound, attention: !!item?.reasons.length, chat };
 }
 function WorkspaceArea(props: AreaProps) {
   const { target, address, item } = props, navigate = useNavigate();
-  const areaKey = target.kind === 'new' ? `new:${target.project}` : targetKey(target);
-  const [boundChat, setBoundChat] = useState<{ key: string; id: number } | null>(null);
   const [replyRequest, setReplyRequest] = useState<{ id: number; questionSeq: number } | null>(null);
-  const bindChat = useCallback((forTarget: Target, id: number) => {
-    if (forTarget.kind !== 'goal' || id <= 0) return;
-    const forKey = targetKey(forTarget);
-    setBoundChat(prev => (prev?.key === forKey && prev.id === id ? prev : { key: forKey, id }));
-  }, []);
-  const boundChatId = boundChat?.key === areaKey ? boundChat.id : undefined;
-  const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, attention, chat } = useAreaModel(props, boundChatId);
+  const summary = item?.chat ?? areaChat(target, props.chats);
+  const { boundChatId, bindChat, unbindChat, clearBound } = useGoalChatBinding(target, summary?.id);
+  const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, boundNotFound, attention, chat } = useAreaModel(props, summary, boundChatId);
+  useEffect(() => {
+    if (boundNotFound && boundChatId !== undefined) clearBound(boundChatId);
+  }, [boundNotFound, boundChatId, clearBound]);
   const replyInChat = (questionSeq: number) => {
     selectPane('chat');
     setReplyRequest(prev => ({ id: (prev?.id ?? 0) + 1, questionSeq }));
@@ -159,5 +180,5 @@ function WorkspaceArea(props: AreaProps) {
   return <ResponsivePanes pane={pane} attention={attention} onPaneChange={selectPane} progress={progress}
     chat={<ChatPane target={target} chat={chat} attention={attention}
       detail={detail} goalTasks={goalTasks} active={chatDemand}
-      replyRequest={replyRequest} onChatBound={bindChat} />} />;
+      replyRequest={replyRequest} onChatBound={bindChat} onChatUnbound={unbindChat} />} />;
 }

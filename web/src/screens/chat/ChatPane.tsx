@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import type { Row } from '../../data';
@@ -9,6 +9,8 @@ import { ChatReading } from './ChatReading';
 import { ChatHeading } from './contents';
 import { ChatSessionContext, useSession } from './session';
 import { failureNews, taskNews, timeline } from './timeline';
+import { composeKey } from './compose/actions';
+import { ComposeOwnerContext } from './compose/owner';
 import { ComposerSession, ComposerTranscript, useOptionalComposer } from './compose/ComposerSession';
 import { ChatComposer } from './compose/ChatComposer';
 import { runningTurn } from './types';
@@ -20,7 +22,9 @@ import './chat.css';
 export type ReplyRequest = { id: number; questionSeq: number };
 export type ChatPaneProps = {
   target?: Target; chat?: ChatSummary; attention: boolean; detail: ChatRead; active: boolean; goalTasks?: GoalTasks;
-  replyRequest?: ReplyRequest | null; onChatBound?: (target: Target, chatId: number) => void;
+  replyRequest?: ReplyRequest | null;
+  onChatBound?: (target: Target, chatId: number) => void;
+  onChatUnbound?: (target: Target, chatId: number) => void;
 };
 function newsFor(inbox: readonly InboxItem[] | undefined, project: string, goal: string | undefined, tasks: readonly Row[]) {
   return [...taskNews(tasks, project, goal), ...failureNews(inbox ?? [], project, goal)];
@@ -33,24 +37,46 @@ function replyScrollTarget(turns: readonly import('./types').Turn[] | undefined,
 function targetGoal(target?: Target, chat?: ChatSummary) {
   return target?.kind === 'goal' ? target.goal : chat?.goal;
 }
-function useBoundChatId(owner: string, onChatBound?: (target: Target, chatId: number) => void) {
-  const [localBound, setLocalBound] = useState<{ owner: string; id: number } | null>(null);
+const noopSubscribe = () => () => {};
+function useBoundChatId(
+  target: Target | undefined,
+  observedChatId: number | undefined,
+  notFound: boolean,
+  onChatBound?: (target: Target, chatId: number) => void,
+  onChatUnbound?: (target: Target, chatId: number) => void,
+) {
+  const owner = useContext(ComposeOwnerContext);
+  const goalKey = target?.kind === 'goal' ? composeKey(target) : '';
+  const readBound = () => (!onChatBound && owner && goalKey ? owner.get(goalKey).boundChat : undefined);
+  const storedBound = useSyncExternalStore(owner ? owner.subscribe : noopSubscribe, readBound, readBound);
+  useEffect(() => {
+    if (onChatBound || !owner || !goalKey || storedBound === undefined) return;
+    if (observedChatId !== undefined) owner.retireGoalBound(goalKey, observedChatId);
+    else if (notFound) owner.clearChat(goalKey, storedBound);
+  }, [onChatBound, owner, goalKey, storedBound, observedChatId, notFound]);
   const bindChat = useCallback((forTarget: Target, chatId: number) => {
-    setLocalBound({ owner: JSON.stringify(forTarget), id: chatId });
+    if (!onChatBound && owner && forTarget.kind === 'goal' && chatId > 0) owner.bindGoalChat(composeKey(forTarget), chatId);
     onChatBound?.(forTarget, chatId);
-  }, [onChatBound]);
-  return { boundId: localBound?.owner === owner ? localBound.id : undefined, bindChat };
+  }, [onChatBound, owner]);
+  const unbindChat = useCallback((forTarget: Target, chatId: number) => {
+    if (!onChatBound && owner) owner.clearChat(composeKey(forTarget, chatId), chatId);
+    onChatUnbound?.(forTarget, chatId);
+  }, [onChatBound, onChatUnbound, owner]);
+  const boundId = observedChatId === undefined && !notFound ? storedBound : undefined;
+  return { boundId, bindChat, unbindChat };
 }
-function usePaneModel({ target, chat, detail, active, goalTasks, replyRequest, onChatBound }: ChatPaneProps) {
-  const project = target?.project ?? '', owner = JSON.stringify(target);
-  const { boundId, bindChat } = useBoundChatId(owner, onChatBound);
+function usePaneModel({ target, chat, detail, active, goalTasks, replyRequest, onChatBound, onChatUnbound }: ChatPaneProps) {
+  const project = target?.project ?? '';
+  const current = detail.data?.chat ?? chat;
+  const notFound = detail.phase === 'error' && detail.errorKind === 'not-found';
+  const { boundId, bindChat, unbindChat } = useBoundChatId(target, current?.id, notFound, onChatBound, onChatUnbound);
   const visible = useDataSelector(state => state.visible);
   const inbox = useDataSelector(useCallback(
     state => state.sources[project]?.inbox as readonly InboxItem[] | undefined,
     [project],
   ));
-  const shown = active && visible, current = detail.data?.chat ?? chat;
-  const session = useSession(target, detail, shown, current?.id ?? boundId, bindChat);
+  const shown = active && visible;
+  const session = useSession(target, detail, shown, current?.id ?? boundId, bindChat, unbindChat);
   const news = newsFor(inbox, project, targetGoal(target, current), goalTasks?.tasks ?? []);
   const scrollTarget = replyScrollTarget(detail.data?.turns, replyRequest);
   return { shown, current, session, items: timeline(detail.data?.turns ?? [], news), live: runningTurn(detail.data), scrollTarget };
@@ -82,7 +108,7 @@ function GoalReadNotice({ goalTasks }: Pick<ChatPaneProps, 'goalTasks'>) {
 function EmptyChat({ target, chat }: Pick<ChatPaneProps, 'target' | 'chat'>) {
   const composer = useOptionalComposer();
   if (!target) return <p>{t('대화를 선택하거나 새 Goal 대화를 시작하세요.')}</p>;
-  if (target.kind === 'goal' && !chat && !composer?.entry.accepted && !composer?.entry.draft.requests.length) {
+  if (target.kind === 'goal' && !chat && !composer?.acceptedTurn && !composer?.entry.draft.requests.length) {
     return <p>{t('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.')}</p>;
   }
   return null;
