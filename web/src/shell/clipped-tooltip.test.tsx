@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Button } from '../parts/controls';
+import { Menu, ModalDialog } from '../parts/surfaces';
 import { Shell } from './Shell';
 
 function setEllipsisLayout(el: HTMLElement, clipped: boolean) {
@@ -304,4 +306,93 @@ it('retains a focus session when focusin precedes async nested scroll-into-view 
   textBox = rect(120, 240, 120, 20);
   fireEvent.scroll(outer);
   expect(screen.getByRole('tooltip').textContent).toBe('비동기 스크롤 뒤 화면 안으로 들어올 잘린 셀');
+});
+
+it('portals clipped tooltips to document.body as top-layer outside inert when triggered inside real Menu popover or ModalDialog', () => {
+  const menuText = '포털 메뉴 표면 폭에 잘리는 매우 긴 프로젝트 항목 이름';
+  const dialogText = '모달 대화상자 안에서 말줄임된 긴 본문 제목';
+  render(<Shell>
+    <main>
+      <Menu label="선택 메뉴" selectionMode="single" trigger={<Button>메뉴 열기</Button>}
+        items={[{ id: 'long', label: menuText }]} />
+    </main>
+  </Shell>);
+  fireEvent.click(screen.getByRole('button', { name: '메뉴 열기' }));
+  const item = screen.getByRole('menuitemradio', { name: menuText });
+  const label = item.querySelector<HTMLElement>('.surface-label')!;
+  setEllipsisLayout(label, true);
+
+  fireEvent.focusIn(item);
+  const menuTip = screen.getByRole('tooltip');
+  expect(menuTip.textContent).toBe(menuText);
+  expect(menuTip.parentElement).toBe(document.body);
+  expect(menuTip.closest('[inert]')).toBeNull();
+  expect(menuTip.closest('[aria-hidden="true"]')).toBeNull();
+  expect(menuTip.hasAttribute('data-react-aria-top-layer')).toBe(true);
+  fireEvent.focusOut(item);
+  cleanup();
+
+  render(<Shell>
+    <main>
+      <ModalDialog isOpen title="확인">
+        <a href="/goal/g1" data-testid="modal-link">{dialogText}</a>
+      </ModalDialog>
+    </main>
+  </Shell>);
+  const link = screen.getByTestId('modal-link');
+  setEllipsisLayout(link, true);
+  pointer(link, 'pointerover');
+  act(() => { vi.advanceTimersByTime(300); });
+  const dialogTip = screen.getByRole('tooltip');
+  expect(dialogTip.textContent).toBe(dialogText);
+  expect(dialogTip.parentElement).toBe(document.body);
+  expect(dialogTip.closest('[inert]')).toBeNull();
+  expect(dialogTip.closest('[aria-hidden="true"]')).toBeNull();
+});
+
+it('skips clipped wrapper blocks whose inline descendant already has a title on both pointer and keyboard focus', () => {
+  render(<Shell>
+    <main>
+      <table role="grid">
+        <tbody>
+          <tr>
+            <td role="gridcell" tabIndex={0} data-testid="commit-cell">
+              <div className="table-cell-content" data-testid="commit-wrap">
+                <span data-testid="commit-span" title="0123456789abcdef0123456789abcdef01234567">0123456789ab</span>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <button type="button" data-testid="read-btn">
+        <span className="control-button-content" data-testid="btn-wrap">
+          <span data-testid="btn-span" title="전체 모델 이름">전체 모델 이름</span>
+        </span>
+      </button>
+    </main>
+  </Shell>);
+  const commitWrap = screen.getByTestId('commit-wrap');
+  const commitSpan = screen.getByTestId('commit-span');
+  const btnWrap = screen.getByTestId('btn-wrap');
+  const btnSpan = screen.getByTestId('btn-span');
+  setEllipsisLayout(commitWrap, true);
+  setEllipsisLayout(btnWrap, true);
+
+  pointer(commitSpan, 'pointerover');
+  act(() => { vi.advanceTimersByTime(400); });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  pointer(commitWrap, 'pointerover');
+  act(() => { vi.advanceTimersByTime(400); });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  fireEvent.focusIn(screen.getByTestId('commit-cell'));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  pointer(btnSpan, 'pointerover');
+  act(() => { vi.advanceTimersByTime(400); });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  fireEvent.focusIn(screen.getByTestId('read-btn'));
+  expect(screen.queryByRole('tooltip')).toBeNull();
 });

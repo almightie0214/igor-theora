@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 type ActiveTooltip = {
   readonly anchor: HTMLElement;
@@ -44,9 +45,27 @@ function isEllipsisClipped(el: HTMLElement): boolean {
   return vert && (oy === 'hidden' || oy === 'clip') && clamp !== '' && clamp !== 'none';
 }
 
-function hasNativeTitle(el: Element): boolean {
+function hasAncestorTitle(el: Element): boolean {
   for (let cur: Element | null = el; cur; cur = cur.parentElement) {
     if (cur.getAttribute('title')?.trim()) return true;
+  }
+  return false;
+}
+
+function hasNativeTitle(el: Element): boolean {
+  if (hasAncestorTitle(el)) return true;
+  for (const child of el.querySelectorAll('[title]')) {
+    if (child.getAttribute('title')?.trim()) return true;
+  }
+  return false;
+}
+
+function describedByOtherTooltip(el: Element): boolean {
+  const ids = el.getAttribute('aria-describedby')?.trim();
+  if (!ids) return false;
+  for (const id of ids.split(/\s+/)) {
+    const tip = document.getElementById(id);
+    if (tip?.getAttribute('role') === 'tooltip' && !tip.hasAttribute('data-clipped-tooltip')) return true;
   }
   return false;
 }
@@ -54,12 +73,10 @@ function hasNativeTitle(el: Element): boolean {
 function hasOtherTooltip(el: Element): boolean {
   if (document.querySelector('[role="tooltip"]:not([data-clipped-tooltip])')) return true;
   for (let cur: Element | null = el; cur; cur = cur.parentElement) {
-    const ids = cur.getAttribute('aria-describedby')?.trim();
-    if (!ids) continue;
-    for (const id of ids.split(/\s+/)) {
-      const tip = document.getElementById(id);
-      if (tip?.getAttribute('role') === 'tooltip' && !tip.hasAttribute('data-clipped-tooltip')) return true;
-    }
+    if (describedByOtherTooltip(cur)) return true;
+  }
+  for (const child of el.querySelectorAll('[aria-describedby]')) {
+    if (describedByOtherTooltip(child)) return true;
   }
   return false;
 }
@@ -96,7 +113,7 @@ function eligibleNode(node: HTMLElement | null): { anchor: HTMLElement; text: st
 }
 
 function findPointerClipped(target: EventTarget | null): HTMLElement | null {
-  if (!(target instanceof Element) || target.closest(SKIP_TARGET)) return null;
+  if (!(target instanceof Element) || target.closest(SKIP_TARGET) || hasAncestorTitle(target)) return null;
   for (let cur: Element | null = target; cur instanceof HTMLElement; cur = cur.parentElement) {
     if (cur.classList.contains('console-shell') || cur === document.body) break;
     if (isEllipsisClipped(cur)) return cur;
@@ -106,8 +123,7 @@ function findPointerClipped(target: EventTarget | null): HTMLElement | null {
 }
 
 function findFocusEligible(target: EventTarget | null): { anchor: HTMLElement; text: string } | null {
-  if (!(target instanceof HTMLElement) || target.closest(SKIP_TARGET)) return null;
-  if (hasNativeTitle(target) || hasOtherTooltip(target)) return null;
+  if (!(target instanceof HTMLElement) || target.closest(SKIP_TARGET) || hasAncestorTitle(target)) return null;
   if (isEllipsisClipped(target)) return eligibleNode(target);
   if (!target.matches(FOCUS_CONTAINER)) return null;
   for (const child of target.querySelectorAll<HTMLElement>('*')) {
@@ -269,7 +285,11 @@ export function ClippedTooltip() {
   }, [active]);
 
   if (!active) return null;
-  return <div ref={tipRef} role="tooltip" data-clipped-tooltip="" className="control-tooltip shell-clipped-tooltip">
-    {active.text}
-  </div>;
+  return createPortal(
+    <div ref={tipRef} role="tooltip" data-clipped-tooltip="" data-react-aria-top-layer=""
+      className="control-tooltip shell-clipped-tooltip">
+      {active.text}
+    </div>,
+    document.body,
+  );
 }

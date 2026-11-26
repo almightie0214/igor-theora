@@ -1,4 +1,21 @@
 import { expect, test } from './test';
+import type { Locator } from '@playwright/test';
+
+async function countVisibleLines(locator: Locator) {
+  return locator.evaluate(node => {
+    const target = node.firstElementChild instanceof HTMLElement ? node.firstElementChild : node;
+    const box = target.getBoundingClientRect();
+    const range = document.createRange();
+    const textNode = target.firstChild;
+    if (!textNode) return 0;
+    range.selectNodeContents(textNode);
+    return new Set(
+      [...range.getClientRects()]
+        .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
+        .map(rect => Math.round(rect.top)),
+    ).size;
+  });
+}
 
 test('fixture Goal board folds with keyboard and restores the current Task after detail and view changes', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/tasks?view=goals');
@@ -46,20 +63,8 @@ test.describe('touch Goal board', () => {
     const link = table.locator('.goal-board-title > a').first();
     await expect(link).toBeVisible();
     const title = await link.innerText();
-    const visibleLines = await link.evaluate(node => {
-      const target = node.firstElementChild instanceof HTMLElement ? node.firstElementChild : node;
-      const box = target.getBoundingClientRect();
-      const range = document.createRange();
-      const textNode = target.firstChild;
-      if (!textNode) return 0;
-      range.selectNodeContents(textNode);
-      return new Set(
-        [...range.getClientRects()]
-          .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
-          .map(rect => Math.round(rect.top)),
-      ).size;
-    });
-    expect(visibleLines).toBe(2);
+    expect(await countVisibleLines(link)).toBe(2);
+    expect(await countVisibleLines(table.locator('td[data-kind="title"] a[href]').first())).toBe(2);
     await link.tap();
     await expect(page).toHaveURL(/\/goal\//);
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
@@ -77,9 +82,7 @@ test.describe('touch Goal board', () => {
         },
         { id: 'peer', project: 'A', seq: 3, title: 'Peer Goal', status: 'open', total: 1, done: 0 },
       ],
-      tasks: [
-        { id: 't1', project: 'A', goal: 'busy-goal', seq: 1, title: 'First Task', status: 'ready' },
-      ],
+      tasks: [{ id: 't1', project: 'A', goal: 'busy-goal', seq: 1, title: 'First Task', status: 'ready' }],
       graph_tasks: [],
       execution: { available: false, generation: 1 },
     };
@@ -97,31 +100,15 @@ test.describe('touch Goal board', () => {
     await expect(row.getByText('파일 대기 AL-7')).toBeVisible();
     await expect(row.getByText('우선 1')).toBeVisible();
 
-    const metrics = await link.evaluate(node => {
+    const box = await link.evaluate(node => {
       const linkBox = node.getBoundingClientRect();
-      const target = node.firstElementChild instanceof HTMLElement ? node.firstElementChild : node;
-      const box = target.getBoundingClientRect();
       const container = node.parentElement!;
-      const range = document.createRange();
-      const textNode = target.firstChild;
-      if (!textNode) return { width: 0, height: 0, visibleLines: 0, verticalOverflow: true };
-      range.selectNodeContents(textNode);
-      const visibleLines = new Set(
-        [...range.getClientRects()]
-          .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
-          .map(rect => Math.round(rect.top)),
-      ).size;
-      return {
-        width: linkBox.width,
-        height: linkBox.height,
-        visibleLines,
-        verticalOverflow: container.scrollHeight > container.clientHeight + 1,
-      };
+      return { width: linkBox.width, height: linkBox.height, verticalOverflow: container.scrollHeight > container.clientHeight + 1 };
     });
-    expect(metrics.width).toBeGreaterThanOrEqual(44);
-    expect(metrics.height).toBeGreaterThanOrEqual(44);
-    expect(metrics.visibleLines).toBe(2);
-    expect(metrics.verticalOverflow).toBe(false);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.verticalOverflow).toBe(false);
+    expect(await countVisibleLines(link)).toBe(2);
 
     await link.tap();
     await expect(page).toHaveURL(/\/goal\/busy-goal\?project=A$/);
