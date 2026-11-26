@@ -26,7 +26,7 @@ export type DetailResult<T> = {
 const taskTables = ['tasks', 'goals', 'runs', 'usage', 'task_edges', 'human_questions', 'task_inputs', 'design_chats', 'design_turns', 'run_control'];
 const goalTables = ['goals', 'tasks', 'task_edges', 'runs', 'run_control', 'human_questions', 'task_inputs'];
 const taskSummaryFields = ['project', 'execution_control'];
-const taskDetailFields = [...taskSummaryFields, 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'pending_inputs'];
+const taskDetailFields = [...taskSummaryFields, 'spec', 'brief', 'runs', 'related', 'goal_summary', 'execution_before', 'pending_inputs', 'touches'];
 type Projection<T> = (detail: T, before: SourceSnapshot | undefined, source: SourceSnapshot | undefined) => T;
 
 /** One target in one mounted consumer, built on RoundReader with live SSE observation replay. */
@@ -129,7 +129,9 @@ function questions(detail: readonly DetailQuestion[], summary: readonly DetailQu
 function mergeTask<T extends TaskRow>(detail: T, row: Row | undefined, baseline: Row | undefined, ownedFields: readonly string[]): T {
   if (!row || row === baseline) return detail;
   const summary = row as TaskRow;
-  const owned = Object.fromEntries(Object.entries(detail).filter(([key]) => ownedFields.includes(key)));
+  const owned = Object.fromEntries(
+    Object.entries(detail).filter(([key]) => ownedFields.includes(key) && (key !== 'touches' || !(key in summary))),
+  );
   const ended = summary.status === 'done' || summary.closed === true;
   // Rows are complete summaries: omitted transient flags must disappear, while
   // only the detail endpoint can replace full definitions and input bodies.

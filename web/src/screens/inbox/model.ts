@@ -46,7 +46,6 @@ export function noticePath(row: InboxRow): string | undefined {
   const query = new URLSearchParams({ source: row.project });
   if (row.chat && ['human_question', 'design_ready', 'design_ask'].includes(row.kind)) return `/design/${row.chat}?${query}`;
   if (row.task) {
-    query.set('from', 'tasks');
     if (row.kind === 'failure_choice') query.set('run', String(row.run));
     return `/task/${encodeURIComponent(row.goal || '')}/${encodeURIComponent(row.task)}?${query}`;
   }

@@ -129,8 +129,7 @@ function WorkspaceArea(props: AreaProps) {
   const { target, address, item } = props, navigate = useNavigate();
   const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, attention, chat } = useAreaModel(props);
   const close = () => {
-    const from = address.query.get('from');
-    navigate(from === 'tasks' || from === 'done' || from === 'decisions'
+    navigate(address.list === 'done' || address.list === 'decisions'
       ? listReturnHref(address) : href(target, address.project));
   };
   const progress = target.kind === 'goal'

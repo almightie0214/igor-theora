@@ -10,7 +10,7 @@ import {
 } from './detail-return-helpers';
 
 test.describe('real fixture server smoke (no route interception)', () => {
-  test('board → workspace Task detail → board restores exact Task row on close and browser Back', async ({ page }) => {
+  test('board → workspace Goal → board restores exact Task row on browser Back and side detail keeps row mounted', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await installReturnObserver(page);
     await page.goto('/tasks?view=status');
@@ -27,39 +27,37 @@ test.describe('real fixture server smoke (no route interception)', () => {
       (window as Window & { __smokeRow?: HTMLElement }).__smokeRow = row;
     });
 
+    // Side Task detail stays inside BoardScreen without detaching rows.
     await openerRow.click();
     const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
     await expect(detail).toBeVisible();
+    await expect(table).toBeVisible();
+    await detail.getByRole('button', { name: '닫기', exact: true }).click();
+    await expect(detail).toBeHidden();
+    await expect.poll(async () => (await activeElementSummary(page)).boardKey).toBe(boardKey);
+    expect(await page.evaluate(() => Boolean((window as Window & { __smokeRow?: HTMLElement }).__smokeRow?.isConnected))).toBe(true);
+
+    // Leaving BoardScreen to workspace Goal hides the Activity and restores the exact row on browser Back.
+    await openerRow.locator('.board-goal a').click();
+    const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
+    await expect(progress).toBeVisible();
     await resetReturnObservation(page, boardKey);
 
-    await detail.getByRole('button', { name: '닫기', exact: true }).click();
+    await page.goBack();
     await expect(table).toBeVisible();
     await expect.poll(async () => (await activeElementSummary(page)).boardKey).toBe(boardKey);
 
-    const closeObs = await readReturnObservation(page);
-    const start = closeObs.events.find(event => event.kind === 'return:start');
-    const end = closeObs.events.find(event => event.kind === 'return:end');
+    const backObs = await readReturnObservation(page);
+    const start = backObs.events.find(event => event.kind === 'return:start');
+    const end = backObs.events.find(event => event.kind === 'return:end');
     expect(start).toBeDefined();
     expect(end).toBeDefined();
     expect(start!.seq).toBeLessThan(end!.seq);
     expect(start!.rowCount).toBe(0);
     expect(end!.rowCount).toBeGreaterThan(0);
     expect(end!.targetRowPresent).toBe(true);
-    expect(closeObs.pending).toBe(false);
-    expect(await page.evaluate(() => Boolean((window as Window & { __smokeRow?: HTMLElement }).__smokeRow?.isConnected))).toBe(false);
-
-    // Repeat via keyboard Enter and browser Back (popstate).
-    await page.keyboard.press('Enter');
-    await expect(detail).toBeVisible();
-    await resetReturnObservation(page, boardKey);
-    await page.goBack();
-    await expect(table).toBeVisible();
-    await expect.poll(async () => (await activeElementSummary(page)).boardKey).toBe(boardKey);
-
-    const backObs = await readReturnObservation(page);
     expect(backObs.pending).toBe(false);
-    expect(backObs.events.some(event => event.kind === 'return:start' && event.rowCount === 0)).toBe(true);
-    expect(backObs.events.some(event => event.kind === 'return:end' && event.targetRowPresent)).toBe(true);
+    expect(await page.evaluate(() => Boolean((window as Window & { __smokeRow?: HTMLElement }).__smokeRow?.isConnected))).toBe(false);
   });
 });
 
@@ -184,9 +182,8 @@ test.describe('separate fallback and post-completion SSE boundaries (controlled 
       const boardKey = await firstRow.locator('[data-board-key]').getAttribute('data-board-key');
       if (!boardKey) throw new Error('Missing boardKey');
 
-      await firstRow.click();
-      const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
-      await expect(detail).toBeVisible();
+      await firstRow.locator('.board-goal a').click();
+      await expect(page.getByRole('region', { name: 'Goal 진행', exact: true })).toBeVisible();
 
       await sse.pushRows(source => ({
         source,
@@ -196,7 +193,7 @@ test.describe('separate fallback and post-completion SSE boundaries (controlled 
       }));
 
       await resetReturnObservation(page, boardKey);
-      await detail.getByRole('button', { name: '닫기', exact: true }).click();
+      await page.goBack();
       await expect(table).toBeVisible();
       await expect.poll(async () => (await activeElementSummary(page)).isTableScroll).toBe(true);
 
@@ -222,12 +219,11 @@ test.describe('separate fallback and post-completion SSE boundaries (controlled 
     const boardKey = await firstRow.locator('[data-board-key]').getAttribute('data-board-key');
     if (!boardKey) throw new Error('Missing boardKey');
 
-    await firstRow.click();
-    const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
-    await expect(detail).toBeVisible();
+    await firstRow.locator('.board-goal a').click();
+    await expect(page.getByRole('region', { name: 'Goal 진행', exact: true })).toBeVisible();
     await resetReturnObservation(page, boardKey);
 
-    await detail.getByRole('button', { name: '닫기', exact: true }).click();
+    await page.goBack();
     await expect(table).toBeVisible();
     await expect.poll(async () => (await activeElementSummary(page)).boardKey).toBe(boardKey);
 

@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-aria-components';
 import type { Key, SortDescriptor } from 'react-aria-components';
 import { t } from '../../../app/language';
-import { useNavigate } from '../../../app/navigation';
+import { isCurrentTabClick, useNavigate } from '../../../app/navigation';
 import { useProjectSelectionRevision } from '../../../header/HeaderServices';
 import { Button, StatusIndicator } from '../../../parts/controls';
 import { DataTable } from '../../../parts/table';
@@ -15,6 +15,7 @@ import type { BoardContext } from '../BoardScreen';
 import { BoardFocus } from '../BoardFocus';
 import { useBoardSelection } from '../drag/Selection';
 import { boardHref, boardTaskHref } from '../addresses';
+import { useBoardRowEvents } from '../rowEvents';
 import { goalKey, goalLabel, taskHint, taskKey, taskLabel, taskStatus } from '../model';
 import type { BoardGoal } from '../model';
 import { boardRows, RowActions } from '../TaskCells';
@@ -55,27 +56,25 @@ export function GoalBoard(context: BoardContext) {
       writePreference('boardProjectFolds', JSON.stringify([...saved]));
     }
   };
-  const mouse = useRef(false), emptyKeys = useMemo(() => new Set<Key>(), []);
+  const singleSelected = useMemo(
+    () => (context.selectedTask ? new Set<Key>([encodeURIComponent(context.selectedTask)]) : new Set<Key>()),
+    [context.selectedTask],
+  );
   const activate = (id: Key) => {
     const task = items.flatMap(item => item.type === 'group' ? item.rows : [item]).find(row => row.id === id)?.value;
     if (task) context.onOpen(task);
   };
-  return <BoardFocus><div className="goal-board" onDoubleClickCapture={event => {
-    const target = event.target;
-    if (target instanceof Element && target.closest('tr')?.querySelector('[data-board-key]')
-      && !target.closest('a,button,input,select,textarea,[role=slider]')) event.stopPropagation();
-  }} onPointerDownCapture={event => { mouse.current = event.pointerType === 'mouse'; }}
-    onPointerUpCapture={() => { mouse.current = false; }} onPointerCancelCapture={() => { mouse.current = false; }}
-    onKeyDownCapture={() => { mouse.current = false; }}>
+  const { handleSelection, containerProps } = useBoardRowEvents({
+    selectionActive: selection.active, singleSelected,
+    onSelectionChange: selection.onSelectionChange, onActivate: activate,
+  });
+  return <BoardFocus><div className="goal-board" {...containerProps}>
     {selection.bar}
     <DataTable {...config} label={t('Goal별')} items={items} collapsedKeys={collapsed} onCollapsedChange={changeFolds}
       selectionMode={selection.active ? 'multiple' : 'single'} selectionBehavior={selection.active ? 'toggle' : 'replace'}
-      selectedKeys={selection.active ? selection.selectedKeys : emptyKeys}
+      selectedKeys={selection.active ? selection.selectedKeys : singleSelected}
       onRowAction={selection.active ? undefined : activate}
-      onSelectionChange={keys => {
-        if (selection.active) selection.onSelectionChange(keys);
-        else if (mouse.current && keys !== 'all') { const picked = [...keys][0]; if (picked !== undefined) activate(picked); }
-      }}
+      onSelectionChange={handleSelection}
       emptyState={<EmptyGoals context={context} filtered={Boolean(context.address.search || selected.size)}
         clear={() => { setSelected(new Set()); navigate(boardHref(context.address, 'goals', true)); }} />} />
   </div></BoardFocus>;
@@ -98,7 +97,10 @@ function goalColumns(context: BoardContext, filter: ReactNode): TableColumn<Boar
     { id: 'id', label: 'ID', minWidth: 120, width: 150, kind: 'id', sortValue: () => 0, render: task => taskLabel(task) },
     { id: 'task', label: t('제목'), minWidth: 180, kind: 'title', rowHeader: true, sortValue: task => task.title,
       render: task => <span className="board-task" data-board-key={taskKey(task)} data-running={taskStatus(task) === 'running'}>
-        <Link href={boardTaskHref(task, href)} onClick={event => { event.preventDefault(); context.onOpen(task); }}>{task.title}</Link><span className="board-sr">{task.hint}</span></span> },
+        <Link href={boardTaskHref(task, href)} onClick={event => {
+          if (!isCurrentTabClick(event)) return;
+          event.preventDefault(); event.stopPropagation(); context.onOpen(task);
+        }}>{task.title}</Link><span className="board-sr">{task.hint}</span></span> },
     { id: 'status', label: t('상태'), minWidth: 120, width: 150, kind: 'meta', headerActions: filter,
       sortValue: task => statuses.indexOf(taskStatus(task) as typeof statuses[number]), render: task => <StatusIndicator status={taskStatus(task)} /> },
     { id: 'actions', label: t('동작'), minWidth: 80, kind: 'actions', render: task => <RowActions task={task} onOpen={context.onOpen} /> },

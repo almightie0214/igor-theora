@@ -62,7 +62,7 @@ test('phone navigation exposes secondary destinations through a keyboard menu', 
 
 test('clipped Task title shows one tooltip on hover and keyboard focus, skips unclipped and titled cells', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
-  await page.clock.install();
+  await page.clock.install({ time: new Date('2026-11-26T00:00:00Z') });
   await page.goto('/tasks');
   const table = page.getByRole('grid', { name: 'Task 보드', exact: true });
   const taskLink = table.locator('.board-task a').first();
@@ -70,6 +70,7 @@ test('clipped Task title shows one tooltip on hover and keyboard focus, skips un
   const fullTitle = await taskLink.innerText();
   expect(await taskLink.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(true);
 
+  await page.clock.pauseAt(new Date('2026-11-26T01:00:00Z'));
   await taskLink.hover();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await page.clock.runFor(400);

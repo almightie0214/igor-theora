@@ -254,6 +254,31 @@ it.each([false, true])('updates Goal Task input metadata from live rows without 
   expect(view()).toMatchObject({ stale: false, data: { tasks: [{ pending_inputs: [input(9)] }] } });
 });
 
+it('preserves fetched touches on lean SSE row updates without a GET, and replaces them when the server sends empty touches', async () => {
+  const { store, requests, reply } = fixture();
+  await reply(0, detail({ spec: 'Original detail body only', touches: ['original/detail.go'] }));
+  expect(view().data).toMatchObject({ spec: 'Original detail body only', touches: ['original/detail.go'] });
+
+  // Lean snapshot row omits spec and touches: metadata updates without forcing a detail GET.
+  act(() => store.rows({ source: 'A', tasks: [task({ title: 'Lean metadata update', attempt: 2 })] }));
+  expect(requests.calls).toHaveLength(1);
+  expect(view().data).toMatchObject({
+    title: 'Lean metadata update', attempt: 2,
+    spec: 'Original detail body only', touches: ['original/detail.go'],
+  });
+
+  // Server detail refresh with explicit empty touches replaces the old touches list.
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  expect(requests.calls).toHaveLength(2);
+  await reply(1, detail({ spec: 'Changed detail body only', touches: [] }));
+  expect(view().data).toMatchObject({ spec: 'Changed detail body only', touches: [] });
+
+  // Subsequent lean row preserves the explicit empty touches.
+  act(() => store.rows({ source: 'A', tasks: [task({ title: 'After empty touches', attempt: 3 })] }));
+  expect(requests.calls).toHaveLength(2);
+  expect(view().data).toMatchObject({ title: 'After empty touches', touches: [] });
+});
+
 it('ignores late success after unmount and cancellation caused by address change is not successful reuse', async () => {
   const { store, requests, reply, show, unmount } = fixture();
   act(() => store.api.setAddress('another route'));

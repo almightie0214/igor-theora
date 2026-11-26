@@ -93,7 +93,7 @@ describe('Goal board integration', () => {
     const row = screen.getByRole('link', { name: 'Apple' }).closest('tr');
     await userEvent.click(screen.getByRole('link', { name: 'Apple' }));
     await userEvent.click(await screen.findByRole('button', { name: /^(닫기|뒤로)$/ }));
-    expect(row?.isConnected).toBe(false);
+    expect(row?.isConnected).toBe(true);
     await waitFor(() => expect(within(grid()).getByRole('link', { name: 'Apple' }).closest('tr')!.contains(document.activeElement)).toBe(true));
     expect(within(grid()).getByRole('button', { name: 'Alpha · AL-3' }).getAttribute('aria-expanded')).toBe('false');
     expect(taskNames()).toEqual(['Zebra', 'Apple']);
@@ -319,4 +319,51 @@ it('shows Goal wait chips for dep, touches and missing references with safe titl
   // Filtering out the referenced Goal row still keeps its title in the waiting Goal's chip tooltip.
   await status('대기');
   expect(screen.getByText('선행 AL-42').getAttribute('title')).toBe('AL-42 | <img> "');
+});
+
+it('opens Goal board Task detail beside the grid, toggles on re-click and Enter, switches rows, and retains drafts/tabs', async () => {
+  const original = HTMLDivElement.prototype.getBoundingClientRect;
+  HTMLDivElement.prototype.getBoundingClientRect = function (this: HTMLDivElement) {
+    return this.matches('.shell-panels') ? DOMRect.fromRect({ width: 1400, height: 900 }) : original.call(this);
+  };
+  try {
+    const user = userEvent.setup();
+    setup();
+    const table = await screen.findByRole('grid', { name: 'Goal별' });
+    const appleRow = () => within(table).getByRole('link', { name: 'Apple' }).closest('tr')!;
+    const earlyRow = () => within(table).getByRole('link', { name: 'Task early' }).closest('tr')!;
+
+    await user.click(appleRow());
+    const detail = () => screen.getByRole('region', { name: 'Task 상세' });
+    await within(detail()).findByRole('heading', { name: 'Apple' });
+    expect(screen.getByRole('grid', { name: 'Goal별' })).toBe(table);
+    expect(appleRow().getAttribute('aria-selected')).toBe('true');
+
+    await user.click(within(detail()).getByRole('button', { name: '답변 · 지시' }));
+    const draft = within(detail()).getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
+    await user.type(draft, 'goal board draft');
+    await user.click(within(detail()).getByRole('tab', { name: '개요' }));
+
+    await user.click(earlyRow());
+    await within(detail()).findByRole('heading', { name: 'Task early' });
+    expect(earlyRow().getAttribute('aria-selected')).toBe('true');
+    expect(appleRow().getAttribute('aria-selected')).toBe('false');
+    expect(within(detail()).getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
+
+    await user.click(appleRow());
+    await within(detail()).findByRole('heading', { name: 'Apple' });
+    expect(within(detail()).getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(draft);
+    expect(draft.value).toBe('goal board draft');
+    expect(within(detail()).getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+
+    await user.click(appleRow());
+    expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull();
+    expect(location.pathname).toBe('/tasks');
+
+    appleRow().focus();
+    await user.keyboard('{Enter}');
+    await within(detail()).findByRole('heading', { name: 'Apple' });
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull();
+  } finally { HTMLDivElement.prototype.getBoundingClientRect = original; }
 });

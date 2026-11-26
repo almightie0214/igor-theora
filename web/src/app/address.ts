@@ -34,7 +34,7 @@ function readPath(rawPath: string) {
 }
 
 function listScreen(path: string, hasTask: boolean, from: string | null, hasView: boolean): ListScreen | undefined {
-  if (hasTask) return from === 'done' || from === 'decisions' ? from : 'tasks';
+  if (hasTask) return from === 'tasks' || from === 'done' || from === 'decisions' ? from : undefined;
   if (path === '/done') return 'done';
   if (path === '/decisions') return 'decisions';
   if (path === '/tasks' || path === '/' && hasView) return 'tasks';

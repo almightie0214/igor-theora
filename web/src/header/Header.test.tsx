@@ -428,3 +428,23 @@ it.each(['/', '/usage', '/projects'] as const)('shows live Task counts on %s, fo
   act(() => { history.pushState({}, '', '/tasks?q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
   expectCounts(banner, ['—', '—', '—', '—']);
 });
+
+it('treats direct and workspace Task URLs as Goal workspace in header title, search, project filter, and counts', async () => {
+  history.replaceState({}, '', '/task/g/t?source=A&q=needle');
+  const f = fixture();
+  await waitFor(() => expect(f.calls.some(call => call.path === '/api/projects')).toBe(true));
+  act(() => {
+    f.store.rows({ source: 'A', counts: { running: 2, blocked: 1, pending: 3, ready: 0, done: 4 } });
+    f.store.rows({ source: 'B', counts: { running: 0, blocked: 0, pending: 0, ready: 0, done: 1 } });
+  });
+  const banner = within(screen.getByRole('banner'));
+  expect(banner.getByRole('heading', { name: 'Goal', level: 1 })).toBeTruthy();
+  expect(banner.getByRole('button', { name: /프로젝트$/ })).toBeTruthy();
+  expect(banner.queryByRole('searchbox', { name: '검색' })).toBeNull();
+  expect(banner.getByRole('link', { name: '완료 5' })).toBeTruthy();
+
+  act(() => { history.pushState({}, '', '/task/g/t?source=A&from=tasks&q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect(banner.getByRole('heading', { name: 'Task 보드', level: 1 })).toBeTruthy();
+  expect(banner.getByRole('searchbox', { name: '검색' })).toBeTruthy();
+  expect(banner.getByRole('link', { name: '완료 —' })).toBeTruthy();
+});

@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Link } from 'react-aria-components';
 import { t } from '../../app/language';
-import { useNavigate } from '../../app/navigation';
+import { isCurrentTabClick, useNavigate } from '../../app/navigation';
 import { IconButton, SmallLabelButton } from '../../parts/controls';
 import { Menu } from '../../parts/surfaces';
 import { TaskExecutionControls } from '../detail/ExecutionControls';
@@ -17,9 +17,18 @@ export const GoalCell = memo(function GoalCell({ task }: { task: BoardRow }) {
     aria-label={`${project} · ${task.goalLabel} · ${task.goal_title || task.goal}`}>
     <span title={project}>{task.goalLabel}</span></Link><span title={task.goal_title}>{task.goal_title || task.goal}</span></span>;
 });
-export const TaskCell = memo(function TaskCell({ task, href }: { task: BoardRow; href: string }) {
+export const TaskCell = memo(function TaskCell({ task, href, onOpen }: {
+  task: BoardRow; href: string; onOpen?: (task: BoardTask) => void;
+}) {
   return <span className="board-task" data-board-key={JSON.stringify([task.project, task.goal, task.id])} data-running={taskStatus(task) === 'running'}>
-    <span>{taskLabel(task)}</span><Link href={href}>{task.title}</Link><span className="board-sr">{statusName(taskStatus(task))}</span>
+    <span>{taskLabel(task)}</span>
+    <Link href={href} onClick={event => {
+      if (!onOpen || !isCurrentTabClick(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onOpen(task);
+    }}>{task.title}</Link>
+    <span className="board-sr">{statusName(taskStatus(task))}</span>
   </span>;
 });
 export const ProgressCell = memo(function ProgressCell({ task }: { task: BoardRow }) {

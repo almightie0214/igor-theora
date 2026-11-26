@@ -1,7 +1,7 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { t } from '../../app/language';
-import { useNavigate } from '../../app/navigation';
+import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import type { ScreenProps } from '../../app/route';
 import { useDataSelector } from '../../data';
 import type { ConsoleState, SourceSnapshot } from '../../data';
@@ -14,6 +14,9 @@ import { focusReady } from '../../shell/ScreenRegion';
 import { PanelLayout } from '../../shell/PanelLayout';
 import { readPreference } from '../../shell/environment';
 import { ViewVisibility } from '../detail/ExecutionControls';
+import { detailTargetKey } from '../detail/detail-state';
+import { listReturnHref, resolveTaskRef } from '../detail/navigation';
+import { taskPanelDetail } from '../detail/RetainedTaskDetail';
 import { createBoardProjection, goalKey, searchMessage, taskEnded, taskHint, taskIndex, taskKey, taskStatus } from './model';
 import type { BoardDataResult, BoardTask, Project, TaskIndex } from './model';
 import { boardRows } from './TaskCells';
@@ -29,11 +32,11 @@ import { usePriorityPanelFocus } from './drag/menu-handoff';
 import { boardHref, boardTaskHref } from './addresses';
 import './board.css';
 
-/** The list body's projection. Task details belong to the workspace route, not this screen. */
+/** The list body's projection; from=tasks Task details open beside it in PanelLayout. */
 export type BoardContext = {
   address: ScreenProps['address']; tasks: readonly BoardRow[]; allTasks: readonly BoardTask[];
   board: BoardDataResult; taskIndex: TaskIndex;
-  projects: readonly Project[]; onOpen: (task: BoardTask) => void;
+  projects: readonly Project[]; selectedTask?: string; onOpen: (task: BoardTask) => void;
   grouped?: boolean; search?: BoardSearchState; observation?: { pending: boolean; complete: boolean };
 };
 /** Freeze hidden view subtrees so React Activity offscreen work skips inactive projections. */
@@ -85,14 +88,14 @@ function createStatusTasksProjection() {
     return prev;
   };
 }
-function useBoardData(address: ScreenProps['address']) {
+function useBoardData(address: ScreenProps['address'], detailAddress: string) {
   const header = useHeaderProjects(), registry = useBoardValue(header.projects);
   const [selectProjects] = useState(createProjectsSelector);
   const projects = useDataSelector(useCallback(
     state => selectProjects(state, registry, address.project),
     [selectProjects, registry, address.project],
   ));
-  const search = useBoardSearch(address.search, address.project, projects);
+  const search = useBoardSearch(address.search, address.project, projects, detailAddress);
   const headerPending = address.project ? false : header.pending;
   const headerComplete = address.project ? true : header.complete;
   const observation = useDataSelector(useCallback(state => {
@@ -126,11 +129,68 @@ function useBoardValue<T>(value: T): T {
   if (next !== previous) remember(next);
   return next;
 }
+function findTaskRow(root: HTMLElement | null, key: string) {
+  return [...root?.querySelectorAll<HTMLElement>('[data-board-key]') ?? []]
+    .find(cell => cell.dataset.boardKey === key && focusReady(cell.closest<HTMLElement>('tr')))
+    ?.closest<HTMLElement>('tr') ?? null;
+}
 function rememberTaskOpener(root: HTMLElement | null, key: string) {
-  const row = [...root?.querySelectorAll<HTMLElement>('[data-board-key]') ?? []]
-    .find(cell => cell.dataset.boardKey === key && focusReady(cell.closest<HTMLElement>('tr')))?.closest<HTMLElement>('tr');
+  const row = findTaskRow(root, key);
   const active = document.activeElement;
   if (row && !(active instanceof HTMLElement && row.contains(active) && focusReady(active))) row.focus({ preventScroll: true });
+}
+function useBoardPanel(
+  address: ScreenProps['address'],
+  content: RefObject<HTMLDivElement | null>,
+) {
+  const navigate = useNavigate(), currentProject = useContext(CurrentProjectContext);
+  const openTask = address.list === 'tasks' ? resolveTaskRef(address, currentProject) : null;
+  const openTaskKey = openTask ? taskKey({ project: openTask.project, goal: openTask.goal, id: openTask.task }) : '';
+  const lastTaskKey = useRef('');
+  useLayoutEffect(() => { if (openTaskKey) lastTaskKey.current = openTaskKey; }, [openTaskKey]);
+  const listHref = boardHref(address, address.boardView ?? 'status');
+  const closeTask = useCallback(() => { navigate(listReturnHref(address)); }, [address, navigate]);
+  const open = useCallback((task: BoardTask) => {
+    const key = taskKey(task);
+    if (openTaskKey === key) { closeTask(); return; }
+    lastTaskKey.current = key;
+    rememberTaskOpener(content.current, key);
+    navigate(boardTaskHref(task, listHref));
+  }, [openTaskKey, closeTask, listHref, navigate, content]);
+  const fallbackFocus = useCallback(() =>
+    [...content.current?.querySelectorAll<HTMLElement>('.table-scroll') ?? []].find(focusReady) ?? null, [content]);
+  const taskReturnFocus = useCallback(
+    () => (lastTaskKey.current ? findTaskRow(content.current, lastTaskKey.current) : null) ?? fallbackFocus(),
+    [content, fallbackFocus],
+  );
+  const priorities = usePriorityPanel(), priorityShown = priorities.panelOpen && !openTask;
+  const panelFocus = usePriorityPanelFocus({ scope: address.project, priorityShown, contentRef: content, fallbackFocus });
+  const togglePriority = (fromMenu = false) => {
+    if (openTask) {
+      priorities.setPanelOpen(true);
+      panelFocus.requestPriorityTitle(fromMenu);
+      closeTask();
+      return;
+    }
+    const next = !priorityShown;
+    priorities.setPanelOpen(next);
+    if (next) panelFocus.requestPriorityTitle(fromMenu);
+  };
+  return {
+    openTask, openTaskKey, closeTask, open, priorities, priorityShown,
+    togglePriority, taskReturnFocus, panelFocus,
+  };
+}
+function useMountedViews(statusVisible: boolean, goalsVisible: boolean) {
+  const [mounted, setMounted] = useState(() => ({ status: statusVisible, goals: goalsVisible }));
+  if (statusVisible && !mounted.status || goalsVisible && !mounted.goals) {
+    setMounted({ status: mounted.status || statusVisible, goals: mounted.goals || goalsVisible });
+  }
+  return mounted;
+}
+function boardDetail(panel: ReturnType<typeof useBoardPanel>, address: ScreenProps['address'], projects: readonly Project[]) {
+  if (panel.openTask) return taskPanelDetail(address, detailTargetKey(panel.openTask), { onClose: panel.closeTask });
+  return panel.priorityShown ? priorityPanelDetail(projects, address.project) : undefined;
 }
 function ProjectScope({ address }: ScreenProps) {
   const navigate = useNavigate(), content = useRef<HTMLDivElement>(null);
@@ -143,39 +203,21 @@ function ProjectScope({ address }: ScreenProps) {
     onFilter(new Set()); onChip('');
   }, [revision]);
   const [grouped, setGrouped] = useState(() => readPreference('boardProjectGroups') === 'on');
-  const { search, statusVisible, goalsVisible, ...data } = useBoardData(address);
-  const [mountedViews, setMountedViews] = useState(() => ({ status: statusVisible, goals: goalsVisible }));
-  if (statusVisible && !mountedViews.status || goalsVisible && !mountedViews.goals) {
-    setMountedViews({ status: mountedViews.status || statusVisible, goals: mountedViews.goals || goalsVisible });
-  }
-  const listHref = boardHref(address, address.boardView ?? 'status');
-  const open = useCallback((task: BoardTask) => {
-    rememberTaskOpener(content.current, taskKey(task));
-    navigate(boardTaskHref(task, listHref));
-  }, [listHref, navigate]);
-  const fallbackFocus = useCallback(() =>
-    [...content.current?.querySelectorAll<HTMLElement>('.table-scroll') ?? []].find(focusReady) ?? null, []);
-  const priorities = usePriorityPanel(), priorityShown = priorities.panelOpen;
-  const panelFocus = usePriorityPanelFocus({ scope: address.project, priorityShown, contentRef: content, fallbackFocus });
-  const togglePriority = (fromMenu = false) => {
-    const next = !priorityShown;
-    priorities.setPanelOpen(next);
-    if (next) panelFocus.requestPriorityTitle(fromMenu);
-  };
-  const context: BoardContext = { address, ...data, search, grouped, onOpen: open };
+  const panel = useBoardPanel(address, content);
+  const { search, statusVisible, goalsVisible, ...data } = useBoardData(address, panel.openTaskKey);
+  const mountedViews = useMountedViews(statusVisible, goalsVisible);
+  const context: BoardContext = { address, ...data, search, grouped, selectedTask: panel.openTaskKey, onOpen: panel.open };
   const clear = () => { onFilter(new Set()); onChip(''); navigate(boardHref(address, address.boardView ?? 'status', true)); };
-  const detail = priorityShown ? priorityPanelDetail(data.projects, address.project) : undefined;
+  const detail = boardDetail(panel, address, data.projects);
+  const onPanelClose = panel.openTask ? panel.closeTask : () => panel.priorities.setPanelOpen(false);
   return <>
     <BoardTools address={address} grouped={grouped} setGrouped={setGrouped}
-      priorityShown={priorityShown} onTogglePriority={togglePriority} />
-    <PanelLayout detail={detail} onClose={() => priorities.setPanelOpen(false)} memoryKey="board" returnFocus={panelFocus.returnFocus}>
-      <div className="board-content" ref={content} onClickCapture={event => {
-        // TaskCell's native Link bypasses onOpen; remember it before the router leaves.
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        if (!(event.target instanceof Element) || !event.target.closest('.board-task a[href]')) return;
-        const key = event.target.closest<HTMLElement>('[data-board-key]')?.dataset.boardKey;
-        if (key) rememberTaskOpener(content.current, key);
-      }}><ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
+      priorityShown={panel.priorityShown} onTogglePriority={panel.togglePriority} />
+    <PanelLayout detail={detail} onClose={onPanelClose}
+      memoryKey="board" returnFocus={panel.panelFocus.returnFocus}
+      detailReturnFocus={panel.openTask ? panel.taskReturnFocus : undefined}>
+      <div className="board-content" ref={content}>
+        <ProjectErrors projects={data.projects.filter(project => !address.project || project.id === address.project)} />
         <SearchNotice search={search} active={Boolean(address.search)} />
         <BoardObservation address={address} pending={data.observation.pending} registryError={data.registryError} />
         <ReloadActivity mode={statusVisible ? 'visible' : 'hidden'}>

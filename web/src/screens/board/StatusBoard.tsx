@@ -1,5 +1,5 @@
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Key, Selection } from 'react-aria-components';
+import type { Key } from 'react-aria-components';
 import { langCode, t } from '../../app/language';
 import type { Address } from '../../app/address';
 import { StatusIndicator } from '../../parts/controls';
@@ -18,11 +18,13 @@ import { BoardFocus } from './BoardFocus';
 import { StatusGroupActions, StatusGroupContext, useStatusGroupExecution } from './GroupExecution';
 import { useBoardSelection } from './drag/Selection';
 import { boardHref, boardTaskHref } from './addresses';
+import { useBoardRowEvents } from './rowEvents';
 import { BoardRowStore, BoardRowStoreContext, sameStructuralItems, useBoardRow } from './rowStore';
 import type { RowSlot, StructuralGroup, StructuralItem } from './rowStore';
 
 export type StatusBoardProps = {
   address: Address; tasks: readonly BoardRow[]; projects: readonly Project[];
+  selectedTask?: string;
   onOpen: (task: BoardTask) => void;
   filter: ReadonlySet<string>; onFilter: (filter: Set<string>) => void;
   chip: string; onChip: (chip: string) => void; grouped: boolean;
@@ -44,9 +46,9 @@ function GoalFilterSlot() {
 function SlotGoalCell({ slot }: { slot: RowSlot }) {
   return <GoalCell task={useBoardRow(slot)} />;
 }
-function SlotTaskCell({ slot, listHref }: { slot: RowSlot; listHref: string }) {
+function SlotTaskCell({ slot, listHref, onOpen }: { slot: RowSlot; listHref: string; onOpen: (task: BoardTask) => void }) {
   const task = useBoardRow(slot);
-  return <TaskCell task={task} href={boardTaskHref(task, listHref)} />;
+  return <TaskCell task={task} href={boardTaskHref(task, listHref)} onOpen={onOpen} />;
 }
 function SlotProgressCell({ slot }: { slot: RowSlot }) {
   return <ProgressCell task={useBoardRow(slot)} />;
@@ -103,7 +105,7 @@ function useStableItems(next: StructuralItem[]) {
 }
 
 export function StatusBoard(props: StatusBoardProps) {
-  const { tasks, projects, filter, onFilter, grouped, address, chip, onChip, onOpen } = props;
+  const { tasks, projects, filter, onFilter, grouped, address, chip, onChip, onOpen, selectedTask = '' } = props;
   const scopeRevision = useProjectSelectionRevision();
   const [collapsed, setCollapsed] = useState(initialFolds);
   const [rowStore] = useState(() => new BoardRowStore());
@@ -125,15 +127,16 @@ export function StatusBoard(props: StatusBoardProps) {
     () => ({ tasks: filtered, projects, chip, onChip, busy: groupExec.busy, onAsk: groupExec.onAsk }),
     [filtered, projects, chip, onChip, groupExec.busy, groupExec.onAsk],
   );
-  const singleSelected = useMemo(() => new Set<Key>(), []);
+  const singleSelected = useMemo(
+    () => (selectedTask ? new Set<Key>([encodeURIComponent(selectedTask)]) : new Set<Key>()),
+    [selectedTask],
+  );
   const goalFilterValue = useMemo<GoalFilterProps>(() => ({ tasks, projects, selected: filter, onChange: onFilter }), [tasks, projects, filter, onFilter]);
-  const latest = useRef({ projects, tasks, onOpen, selection });
-  const mouse = useRef(false);
+  const latest = useRef({ projects, tasks, onOpen });
   useLayoutEffect(() => {
-    latest.current = { projects, tasks, onOpen, selection };
+    latest.current = { projects, tasks, onOpen };
     rowStore.publish(tasks, rowKey, rowTextValue);
-  }, [projects, tasks, onOpen, selection, rowStore]);
-  useLayoutEffect(() => () => { mouse.current = false; }, []);
+  }, [projects, tasks, onOpen, rowStore]);
   const changeFolds = useCallback((next: Set<Key>) => {
     setCollapsed(next);
     const folds = [...next].flatMap(key => {
@@ -146,23 +149,12 @@ export function StatusBoard(props: StatusBoardProps) {
     const task = latest.current.tasks.find(task => rowKey(task) === key);
     if (task) latest.current.onOpen(task);
   }, []);
-  const handleSelection = useCallback((keys: Selection) => {
-    const cur = latest.current;
-    if (cur.selection.active) cur.selection.onSelectionChange(keys);
-    else if (mouse.current && keys !== 'all') {
-      const picked = [...keys][0];
-      if (picked !== undefined) openRow(picked);
-    }
-  }, [openRow]);
+  const { handleSelection, containerProps } = useBoardRowEvents({
+    selectionActive: selection.active, singleSelected,
+    onSelectionChange: selection.onSelectionChange, onActivate: openRow,
+  });
   return <BoardRowStoreContext value={rowStore}><GoalFilterContext value={goalFilterValue}><StatusGroupContext value={groupContext}><BoardFocus><div
-    ref={boardRef}
-    onPointerDownCapture={event => { mouse.current = event.pointerType === 'mouse'; }}
-    onPointerUpCapture={() => { mouse.current = false; }} onPointerCancelCapture={() => { mouse.current = false; }}
-    onKeyDownCapture={() => { mouse.current = false; }} onDoubleClickCapture={event => {
-      const target = event.target;
-      if (target instanceof Element && target.closest('tr')?.querySelector('[data-board-key]')
-        && !target.closest('a,button,input,select,textarea,[role=slider]')) event.stopPropagation();
-    }}>
+    ref={boardRef} {...containerProps}>
     {selection.bar}
     {groupExec.resultNode}
     {grouping && <div className="board-chips"><RunningChips tasks={filtered.filter(task => ['running', 'paused'].includes(taskStatus(task)))} value={chip} onChange={onChip} /></div>}
@@ -183,7 +175,7 @@ function useBoardColumns({ address, onOpen }: StatusBoardProps): TableColumn<Row
       sortValue: slot => slot.sortGoal, headerActions: <GoalFilterSlot />,
       render: slot => <SlotGoalCell slot={slot} /> },
     { id: 'task', label: 'Task', minWidth: 160, kind: 'title', rowHeader: true,
-      sortValue: slot => slot.sortSeq, render: slot => <SlotTaskCell slot={slot} listHref={listHref} /> },
+      sortValue: slot => slot.sortSeq, render: slot => <SlotTaskCell slot={slot} listHref={listHref} onOpen={onOpen} /> },
     { id: 'stage', label: t('진행'), minWidth: 140, width: 260, kind: 'meta',
       render: slot => <SlotProgressCell slot={slot} /> },
     { id: 'actions', label: t('동작'), minWidth: 80, kind: 'actions',

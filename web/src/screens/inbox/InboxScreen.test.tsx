@@ -50,10 +50,10 @@ it('opens failure notices at the exact source/run log, and unlinked human questi
   const f = fixture([{ kind: 'failure_choice', key: 'cycle', task: 't', goal: 'g', seq: 1, task_title: 'Task', run: 42,
     text: 'empty_candidate — 다음 모델로 다시 시도한다\nsecond\nthird omitted' }, { ...question, chat: undefined }]);
   const cycle = await screen.findByRole('link', { name: /실패 처리/ });
-  expect(cycle.getAttribute('href')).toBe('/task/g/t?source=A&from=tasks&run=42');
+  expect(cycle.getAttribute('href')).toBe('/task/g/t?source=A&run=42');
   expect(screen.queryByText(/third omitted/)).toBeNull();
   const unlinked = screen.getByRole('link', { name: /Alpha 질문/ });
-  expect(unlinked.getAttribute('href')).toBe('/task/g/t?source=A&from=tasks');
+  expect(unlinked.getAttribute('href')).toBe('/task/g/t?source=A');
   expect(f.container.textContent).toContain('Choose <account>\nSelect one\nPermission');
   expect(f.container.querySelector('account')).toBeNull();
   expect(f.requests.calls.filter(call => call.init.method === 'POST')).toHaveLength(0);

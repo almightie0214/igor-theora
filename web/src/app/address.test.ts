@@ -8,7 +8,8 @@ describe('legacy addresses', () => {
     ['/', undefined], ['/?project=Alpha', undefined], ['/?view=', 'tasks'],
     ['/?view=status', 'tasks'], ['/tasks?view=goals', 'tasks'], ['/tasks?view=graph', 'tasks'],
     ['/task/g/t?from=tasks', 'tasks'], ['/task/g/t?from=done', 'done'], ['/task/g/t?from=decisions', 'decisions'],
-    ['/task/g/t?from=other', 'tasks'], ['/done?view=done', 'done'], ['/decisions', 'decisions'],
+    ['/task/g/t?from=other', undefined], ['/task/g/t?from=workspace', undefined], ['/task/g/t', undefined],
+    ['/done?view=done', 'done'], ['/decisions', 'decisions'],
     ['/projects', 'projects'], ['/usage', 'usage'], ['/usage-view?by=goal', 'usage'],
     ['/design', 'design'], ['/design/123', 'design'], ['/design/00042', 'design'], ['/design/+42', 'design'],
     ['/design/%2B%30%34%32', 'design'], ['/%64esign%2F42', 'design'],
@@ -29,6 +30,21 @@ describe('legacy addresses', () => {
     expect(address.query.has('view')).toBe(false);
     expect(address.list).toBeUndefined();
     expect(address.boardView).toBeUndefined();
+  });
+
+  it.each<[string, string | undefined]>([
+    ['/task/g/t', undefined],
+    ['/task/g/t?from=', undefined],
+    ['/task/g/t?from=workspace', undefined],
+    ['/task/g/t?from=other', undefined],
+    ['/task/g/t?from=tasks', 'tasks'],
+    ['/task/g/t?from=done', 'done'],
+    ['/task/g/t?from=decisions', 'decisions'],
+  ])('classifies Task list context for %s as %s', (path, expected) => {
+    const address = readAddress(new URL(path, 'http://console.test'), { boardView: 'graph' });
+    expect(address.list).toBe(expected);
+    expect(address.legacyScreen).toBe(expected);
+    expect(address.boardView).toBe(expected === 'tasks' ? 'graph' : undefined);
   });
 
   it('keeps the original URL and a lossless chat ID', () => {
@@ -52,7 +68,8 @@ describe('legacy addresses', () => {
       goal: 'g', taskId: 't', source: 'Beta', project: 'Alpha', search: 'work item', boardView: 'graph', page: 2, run: '42',
     });
     expect(board.query.has('source')).toBe(false);
-    expect(read('/task/g/t?page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: 'status', run: '' });
+    expect(read('/task/g/t?page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: undefined, run: '' });
+    expect(read('/task/g/t?from=tasks&page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: 'status', run: '' });
   });
 
   it('removes board-only query from history links', () => {

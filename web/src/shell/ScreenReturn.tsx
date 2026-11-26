@@ -13,6 +13,9 @@ export function visibleHeading(root: HTMLElement): HTMLElement | null {
   if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
   return heading;
 }
+export function activePanelTitle(root: Element | null | undefined): HTMLElement | null {
+  return [...root?.querySelectorAll<HTMLElement>('[data-layout-focus="panel-title"]') ?? []].find(focusReady) ?? null;
+}
 
 type Position = { node: HTMLElement; top: number; left: number };
 type Memory = {
@@ -87,7 +90,7 @@ export class ScreenReturn {
     if (!this.pending || !root) return;
     if (!focusReady(root)) { this.cancel(); return; }
     const coveredTitle = [...root.querySelectorAll('.shell-panel-list[inert]')]
-      .map(list => list.parentElement?.querySelector<HTMLElement>(':scope > .shell-panel-detail > .shell-panel-head > [data-layout-focus="panel-title"]'))
+      .map(list => activePanelTitle(list.parentElement?.querySelector(':scope > .shell-panel-detail')))
       .find(focusReady);
     if (coveredTitle) { this.finish(coveredTitle); return; }
     const saved = this.saved;

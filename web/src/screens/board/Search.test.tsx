@@ -20,8 +20,10 @@ function State({ value }: { value: BoardSearchState }) {
     <output data-testid="error">{value.error?.message || searchMessage(value.result)}</output>
     <output data-testid="at">{value.at}</output></>;
 }
-function Probe({ query = 'needle', project = '', sources = projects }: { query?: string; project?: string; sources?: readonly Project[] }) {
-  const value = useBoardSearch(query, project, sources), state = useDataSelector(state => state);
+function Probe({ query = 'needle', project = '', sources = projects, detailAddress = '' }: {
+  query?: string; project?: string; sources?: readonly Project[]; detailAddress?: string;
+}) {
+  const value = useBoardSearch(query, project, sources, detailAddress), state = useDataSelector(state => state);
   const data = boardData(state, sources, project, query, value.result);
   return <><State value={value} /><output data-testid="rows">{data.rows.map(row => row.project + '/' + row.title).join(',')}</output>
     <button onClick={value.refresh}>refresh</button></>;
@@ -232,4 +234,44 @@ it('skips host commits on tables, rows, base and visibility changes while the qu
   await settle();
   expect(commits).toBe(0);
   expect(requests.calls).toHaveLength(0);
+});
+
+it.each(['initial', 'refresh'] as const)('replaces an in-flight same-query %s search when detail opens or closes and discards cancelled success/error', async phase => {
+  const { requests, store } = fixture();
+  const draw = (detailAddress: string) => <ConsoleDataProvider store={store}><Probe detailAddress={detailAddress} /></ConsoleDataProvider>;
+  const view = render(draw(phase === 'initial' ? '["A","g","t"]' : ''));
+  await settle();
+  if (phase === 'refresh') {
+    await act(async () => requests.calls[0].reply(result('needle', [task({ project: 'A', id: 'before' })])));
+    expect(text('result')).toBe('A/before');
+    act(() => signal(store)); await settle();
+  }
+  const stale = requests.calls.length - 1;
+  expect(text('loading')).toBe('true');
+
+  // Closing detail (initial) or opening detail (refresh) aborts and replaces the in-flight search.
+  view.rerender(draw(phase === 'initial' ? '' : '["A","g","t"]'));
+  await settle();
+  expect(requests.calls[stale].init.signal?.aborted).toBe(true);
+  expect(requests.calls).toHaveLength(stale + 2);
+  expect(text('loading')).toBe('true');
+
+  await act(async () => requests.calls[stale + 1].reply(result('needle', [task({ project: 'B', id: 'fresh' })])));
+  expect(text('result')).toBe('B/fresh');
+  expect(text('loading')).toBe('false');
+
+  // Late cancelled response (success or 500 error) never overwrites or reports an error.
+  await act(async () => requests.calls[stale].reply(
+    phase === 'initial' ? result('needle', [task({ project: 'A', id: 'obsolete' })]) : { error: 'late detail search error' },
+    phase === 'initial' ? 200 : 500,
+  ));
+  expect(text('result')).toBe('B/fresh');
+  expect(text('error')).toBe('');
+  expect(store.api.errors.getSnapshot().notices).toHaveLength(0);
+
+  // Settled search does not re-fetch when detail opens or closes on the same query.
+  const settledCount = requests.calls.length;
+  view.rerender(draw(phase === 'initial' ? '["A","g","t"]' : ''));
+  await settle();
+  expect(requests.calls).toHaveLength(settledCount);
 });

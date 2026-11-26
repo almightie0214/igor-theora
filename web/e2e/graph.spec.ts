@@ -65,6 +65,14 @@ test('graph lazily loads ELK, selects incident edges, navigates a Task and resto
   await expect(goal.locator('.graph-overlay path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(node).toHaveAttribute('aria-pressed', 'false');
+  await node.click();
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+  await expect(goal.locator('.graph-overlay path')).not.toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
+  await expect(goal).toBeVisible();
+  await node.click();
+  await expect(node).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeHidden();
   const svg = goal.locator('.graph-scroll > svg');
   const original = await svg.boundingBox();
   await goal.getByRole('button', { name: '확대', exact: true }).click();

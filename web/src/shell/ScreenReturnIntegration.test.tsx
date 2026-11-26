@@ -108,10 +108,27 @@ async function collectionFixture() {
   }
   const cellColumns = [{ ...columns[0], render: (value: Value) => <Cell title={value.title} /> }];
   function Board() {
-    const [expanded, setExpanded] = useState(false);
-    return <PanelLayout memoryKey="return-test" onClose={() => setExpanded(false)} detail={expanded
-      ? { id: 'priority', title: 'Priority title', children: <button>Panel control</button> } : undefined}>
-      <button onClick={() => setExpanded(true)}>Cover list</button><button>Local control</button>
+    const [panel, setPanel] = useState<'none' | 'priority' | 'task'>('none');
+    const detail = panel === 'priority'
+      ? { id: 'priority', title: 'Priority title', children: <button>Panel control</button> }
+      : panel === 'task'
+        ? {
+            id: 'task', focusKey: 'A/g/t', title: 'Task 상세', keepListFocus: true,
+            render: ({ canExpand, expanded, onExpand, onClose }: { canExpand: boolean; expanded: boolean; onExpand: () => void; onClose: () => void }) => (
+              <section aria-label="Task 상세">
+                <div hidden inert><h2 tabIndex={-1} data-layout-focus="panel-title">Hidden retained Task</h2></div>
+                <h2 tabIndex={-1} data-layout-focus="panel-title">Custom Task title</h2>
+                {canExpand && <button onClick={onExpand}>{expanded ? '축소' : '확대'}</button>}
+                <button onClick={onClose}>{canExpand ? '닫기' : '뒤로'}</button>
+                <button>Panel control</button>
+              </section>
+            ),
+          }
+        : undefined;
+    return <PanelLayout memoryKey="return-test" onClose={() => setPanel('none')} detail={detail}>
+      <button onClick={() => setPanel('priority')}>Cover list</button>
+      <button onClick={() => setPanel('task')}>Cover custom</button>
+      <button>Local control</button>
       <DataTable label="Tasks" widthKey="return-test" columns={cellColumns} room="task" saved={[]} items={items} collapsedKeys={folded} />
     </PanelLayout>;
   }
@@ -164,19 +181,27 @@ it.each(['Header control', 'Local control'])('preserves a different owner handof
   expect(document.activeElement).toBe(screen.getByRole('button', { name }));
 });
 
-it.each(['narrow', 'expanded'] as const)('returns to the exact panel heading rather than its last control (%s)', async mode => {
+it.each([
+  ['default', 'narrow', 'Cover list', 'Priority title'],
+  ['default', 'expanded', 'Cover list', 'Priority title'],
+  ['custom', 'narrow', 'Cover custom', 'Custom Task title'],
+  ['custom', 'expanded', 'Cover custom', 'Custom Task title'],
+] as const)('returns to the exact %s panel heading rather than its last control or inert table (%s)', async (_kind, mode, trigger, heading) => {
   const descriptor = Object.getOwnPropertyDescriptor(HTMLDivElement.prototype, 'getBoundingClientRect');
   if (mode === 'expanded') Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
     configurable: true, value: () => DOMRect.fromRect({ width: 1200, height: 900 }),
   });
   try {
     const f = await collectionFixture(), user = userEvent.setup();
+    // Leave saved.table pointing at a row before covering the list, and verify both table-saved and panel-control returns.
     screen.getByRole('row', { name: 't' }).focus();
-    await user.click(screen.getByRole('button', { name: 'Cover list' }));
+    await user.click(screen.getByRole('button', { name: trigger }));
     if (mode === 'expanded') await user.click(screen.getByRole('button', { name: '확대' }));
+    await f.leave(); await f.visit('/tasks?project=A');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: heading }));
     screen.getByRole('button', { name: 'Panel control' }).focus();
     await f.leave(); await f.visit('/tasks?project=A');
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Priority title' }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: heading }));
     screen.getByRole('button', { name: 'Panel control' }).focus();
     await f.update(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Panel control' }));
   } finally {

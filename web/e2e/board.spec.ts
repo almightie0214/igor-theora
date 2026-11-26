@@ -8,10 +8,16 @@ test('fixture board opens and closes detail, restores its row, and filters Goals
   const row = table.getByRole('row').filter({ has: page.locator('[data-board-key]') }).first();
   await expect(row).toBeVisible(); const title = await row.locator('.board-task a').innerText();
   await expect(page.getByRole('banner').getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
-  await row.click(); await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await row.click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(table).toBeVisible();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: '닫기', exact: true }).click();
   await expect(table).toBeVisible(); await expect.poll(() => row.evaluate(node => node.contains(document.activeElement))).toBe(true);
   await row.focus(); await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeHidden();
+  await row.click(); await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
   await page.getByRole('region', { name: 'Task 상세', exact: true }).getByRole('button', { name: '닫기', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeHidden();
   await page.getByRole('button', { name: 'Goal 필터', exact: true }).click();

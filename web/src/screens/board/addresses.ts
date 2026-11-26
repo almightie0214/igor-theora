@@ -4,7 +4,7 @@ import type { BoardTask } from './model';
 
 export function boardHref(address: Address, view: BoardView, clear = false) {
   const query = new URLSearchParams(address.query);
-  for (const key of ['source', 'from', 'goal', 'run', 'decision', 'page']) query.delete(key);
+  for (const key of ['source', 'from', 'goal', 'run', 'decision', 'tab', 'raw', 'page']) query.delete(key);
   query.set('view', view);
   if (clear) query.delete('q');
   return '/tasks?' + query;

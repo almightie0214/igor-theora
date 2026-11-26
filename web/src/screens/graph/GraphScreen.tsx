@@ -1,9 +1,8 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { Link } from 'react-aria-components';
 import type { ScreenProps } from '../../app/route';
-import { taskHref } from '../../app/address';
-import { useNavigate } from '../../app/navigation';
+import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import type { ConsoleState } from '../../data';
@@ -12,13 +11,17 @@ import { Button } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { PanelLayout } from '../../shell/PanelLayout';
 import { focusReady } from '../../shell/ScreenRegion';
+import { boardHref, boardTaskHref } from '../board/addresses';
 import { BoardTools } from '../board/BoardTools';
 import { usePriorities } from '../board/drag/Priorities';
 import { priorityPanelDetail } from '../board/drag/PriorityPanel';
 import { usePriorityPanelFocus } from '../board/drag/menu-handoff';
 import { useBoardSearch } from '../board/search';
-import { searchMessage } from '../board/model';
+import { searchMessage, taskKey } from '../board/model';
 import type { Project } from '../board/model';
+import { detailTargetKey } from '../detail/detail-state';
+import { listReturnHref, resolveTaskRef } from '../detail/navigation';
+import { taskPanelDetail } from '../detail/RetainedTaskDetail';
 import { createGraphProjection } from './model';
 import type { GraphTask } from './model';
 import { GraphGoal } from './GraphGoal';
@@ -27,7 +30,7 @@ import type { Calculator } from './layout';
 import { LastChecked } from './LastChecked';
 import './graph.css';
 
-function useGraphData(address: ScreenProps['address']) {
+function useGraphData(address: ScreenProps['address'], detailAddress: string) {
   const registry = useHeaderProjects();
   const metadata = useDataSelector(state => Object.entries(state.sources).map(([id, source]) => ({
     id, name: String(source.project?.name ?? id), prefix: String(source.project?.prefix ?? ''),
@@ -36,7 +39,7 @@ function useGraphData(address: ScreenProps['address']) {
     ...project, prefix: metadata.find(item => item.id === project.id)?.prefix || (project as Project).prefix,
   })));
   const projects = useMemo(() => JSON.parse(projectKey) as Project[], [projectKey]);
-  const search = useBoardSearch(address.search, address.project, projects);
+  const search = useBoardSearch(address.search, address.project, projects, detailAddress);
   const { project, search: query } = address;
   const projectGraph = useMemo(() => createGraphProjection(), []);
   const select = useMemo(() => (state: ConsoleState) => projectGraph(state, projects, project, query, search.result), [projectGraph, projects, project, query, search.result]);
@@ -71,22 +74,25 @@ function GraphFeedback({ data, address }: { data: ReturnType<typeof useGraphData
     </div>}
   </>;
 }
-function GraphContent({ address, data, calculator, contentRef }: ScreenProps & {
+function findGraphNode(root: HTMLElement | null, pick: Pick | null, key: string): HTMLElement | null {
+  if (!root) return null;
+  if (pick && pick.task === key) {
+    const goal = [...root.querySelectorAll<HTMLElement>('[data-graph-goal]')]
+      .find(section => section.dataset.graphGoal === pick.goal);
+    const exact = [...goal?.querySelectorAll<HTMLElement>('.graph-node[data-task]') ?? []]
+      .find(node => node.dataset.task === pick.task && focusReady(node));
+    if (exact) return exact;
+  }
+  return [...root.querySelectorAll<HTMLElement>('.graph-node[data-task]')]
+    .find(node => node.dataset.task === key && focusReady(node)) ?? null;
+}
+function GraphContent({ address, data, calculator, contentRef, pick, onPick, onClear, onOpen }: ScreenProps & {
   data: ReturnType<typeof useGraphData>; calculator?: Calculator; contentRef: RefObject<HTMLElement | null>;
+  pick: Pick | null; onPick: (next: Pick) => void; onClear: () => void; onOpen: (task: GraphTask, next: Pick) => void;
 }) {
-  const navigate = useNavigate();
   const { groups } = data;
-  const [pick, setPick] = useState<Pick | null>(null);
-  if (pick && !groups.some(group => group.key === pick.goal && !!group.nodes[pick.task])) setPick(null);
-  const onPick = useCallback((next: Pick) => setPick(previous => previous?.goal === next.goal && previous.task === next.task ? null : next), []);
-  const onClear = useCallback(() => setPick(null), []);
-  const query = address.url.search;
-  const onOpen = useCallback((task: GraphTask, next: Pick) => {
-    setPick(next);
-    navigate(taskHref(`${task.goal}/${task.id}`, task.project, 'tasks', new URLSearchParams(query)));
-  }, [navigate, query]);
   return <main className="graph-screen" ref={contentRef} onKeyDown={event => {
-    if (event.key === 'Escape' && !event.defaultPrevented) setPick(null);
+    if (event.key === 'Escape' && !event.defaultPrevented) onClear();
   }}>
     <h1 className="graph-sr-only">{t('Task 보드')}</h1>
     <GraphFeedback data={data} address={address} />
@@ -95,23 +101,61 @@ function GraphContent({ address, data, calculator, contentRef }: ScreenProps & {
   </main>;
 }
 /** The graph is the third view of /tasks, so it shares the board's view menu,
- * priority toggle and right-side priority panel instead of a second tool set. */
+ * priority toggle and right-side panel layout instead of a second tool set. */
 export function GraphScreen({ address, calculator }: ScreenProps & { calculator?: Calculator }) {
-  const data = useGraphData(address), content = useRef<HTMLElement>(null);
-  const priorities = usePriorities(data.projects, address.project), priorityShown = priorities.panelOpen;
+  const navigate = useNavigate(), currentProject = useContext(CurrentProjectContext), content = useRef<HTMLElement>(null);
+  const openTask = address.list === 'tasks' ? resolveTaskRef(address, currentProject) : null;
+  const openTaskKey = openTask ? taskKey({ project: openTask.project, goal: openTask.goal, id: openTask.task }) : '';
+  const lastTaskKey = useRef('');
+  useLayoutEffect(() => { if (openTaskKey) lastTaskKey.current = openTaskKey; }, [openTaskKey]);
+  const data = useGraphData(address, openTaskKey);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const openerPick = useRef<Pick | null>(null);
+  if (pick && !data.groups.some(group => group.key === pick.goal && !!group.nodes[pick.task])) setPick(null);
+  const onPick = useCallback((next: Pick) => setPick(previous => previous?.goal === next.goal && previous.task === next.task ? null : next), []);
+  const onClear = useCallback(() => setPick(null), []);
+  const listHref = boardHref(address, 'graph');
+  const closeTask = useCallback(() => { navigate(listReturnHref(address)); }, [address, navigate]);
+  const onOpen = useCallback((task: GraphTask, next: Pick) => {
+    if (openTaskKey === next.task) {
+      setPick(null);
+      closeTask();
+      return;
+    }
+    setPick(next);
+    openerPick.current = next;
+    lastTaskKey.current = next.task;
+    navigate(boardTaskHref(task, listHref));
+  }, [openTaskKey, closeTask, navigate, listHref]);
+  const priorities = usePriorities(data.projects, address.project), priorityShown = priorities.panelOpen && !openTask;
   const fallbackFocus = useCallback(() =>
     [...content.current?.querySelectorAll<HTMLElement>('.graph-scroll') ?? []].find(focusReady) ?? null, []);
+  const graphReturnFocus = useCallback(
+    () => (lastTaskKey.current ? findGraphNode(content.current, openerPick.current, lastTaskKey.current) : null) ?? fallbackFocus(),
+    [fallbackFocus],
+  );
   const panelFocus = usePriorityPanelFocus({ scope: address.project, priorityShown, contentRef: content, fallbackFocus });
   const togglePriority = (fromMenu = false) => {
+    if (openTask) {
+      priorities.setPanelOpen(true);
+      panelFocus.requestPriorityTitle(fromMenu);
+      closeTask();
+      return;
+    }
     const next = !priorityShown;
     priorities.setPanelOpen(next);
     if (next) panelFocus.requestPriorityTitle(fromMenu);
   };
-  const detail = priorityShown ? priorityPanelDetail(data.projects, address.project) : undefined;
+  const detail = openTask
+    ? taskPanelDetail(address, detailTargetKey(openTask), { onClose: closeTask })
+    : priorityShown ? priorityPanelDetail(data.projects, address.project) : undefined;
   return <>
     <BoardTools address={address} priorityShown={priorityShown} onTogglePriority={togglePriority} />
-    <PanelLayout detail={detail} onClose={() => priorities.setPanelOpen(false)} memoryKey="board" returnFocus={panelFocus.returnFocus}>
-      <GraphContent address={address} data={data} calculator={calculator} contentRef={content} />
+    <PanelLayout detail={detail} onClose={openTask ? closeTask : () => priorities.setPanelOpen(false)}
+      memoryKey="board" returnFocus={panelFocus.returnFocus}
+      detailReturnFocus={openTask ? graphReturnFocus : undefined}>
+      <GraphContent address={address} data={data} calculator={calculator} contentRef={content}
+        pick={pick} onPick={onPick} onClear={onClear} onOpen={onOpen} />
     </PanelLayout>
   </>;
 }

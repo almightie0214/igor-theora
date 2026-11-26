@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { ApiError, panelRevision, useConsoleData, useDataSelector, useRoundRead } from '../../data';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ApiError, RoundReader, panelRevision, useConsoleData, useDataSelector } from '../../data';
 import type { ConsoleState } from '../../data';
 import type { Project, SearchResult } from './model';
 
@@ -32,7 +32,7 @@ function createSearchSignal() {
   };
 }
 
-export function useBoardSearch(query: string, project: string, projects: readonly Project[]) {
+export function useBoardSearch(query: string, project: string, projects: readonly Project[], detailAddress = '') {
   const store = useConsoleData();
   const visible = useDataSelector(useCallback(state => (query ? state.visible : false), [query]));
   const sources = JSON.stringify(projects.filter(item => !item.error).map(item => item.id).sort());
@@ -42,24 +42,36 @@ export function useBoardSearch(query: string, project: string, projects: readonl
   const [refreshToken, setRefreshToken] = useState(0);
   const target = query ? JSON.stringify([query, project, sources]) : '';
   const path = '/api/project-search?' + new URLSearchParams({ project, q: query });
+  const [reader] = useState(() => new RoundReader<SearchResult>());
+  const lastAddress = useRef(detailAddress);
 
-  const state = useRoundRead<SearchResult>({
-    target,
-    signal,
-    visible,
-    refresh: refreshToken,
-    run: async abort => {
-      try {
-        return await store.api.get<SearchResult>(path, { signal: abort });
-      } catch (failure) {
-        if (!abort.aborted && failure instanceof ApiError && failure.kind !== 'cancelled') {
-          store.api.errors.report(failure, 'board-search');
+  useSyncExternalStore(reader.subscribe, reader.getSnapshot, reader.getSnapshot);
+  useEffect(() => {
+    // Opening or closing a Task beside an in-flight same-query search replaces that read.
+    if (lastAddress.current !== detailAddress) {
+      lastAddress.current = detailAddress;
+      if (reader.getSnapshot().running) reader.pause();
+    }
+    reader.sync({
+      target,
+      signal,
+      visible,
+      refresh: refreshToken,
+      run: async abort => {
+        try {
+          return await store.api.get<SearchResult>(path, { signal: abort });
+        } catch (failure) {
+          if (!abort.aborted && failure instanceof ApiError && failure.kind !== 'cancelled') {
+            store.api.errors.report(failure, 'board-search');
+          }
+          throw failure;
         }
-        throw failure;
-      }
-    },
-  });
+      },
+    });
+  }, [reader, target, signal, visible, refreshToken, store, path, detailAddress]);
+  useEffect(() => () => reader.pause(), [reader]);
 
+  const state = reader.project(target, signal, refreshToken);
   const refresh = useCallback(() => setRefreshToken(count => count + 1), []);
   return {
     result: state.data ?? null,

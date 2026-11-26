@@ -34,7 +34,7 @@ function selectionScope(address: Address, currentProject: string): string | unde
       selectedProject: typeof saved === 'string' ? saved : '', currentProject,
     }).project;
   }
-  if (address.list || address.path === '/' || address.path?.startsWith('/goal/')) return address.project;
+  if (address.list || address.path === '/' || address.path?.startsWith('/goal/') || address.taskId) return address.project;
 }
 function ProjectSelection({ children }: { children: ReactNode }) {
   const scope = selectionScope(useAddress(), useContext(CurrentProjectContext));

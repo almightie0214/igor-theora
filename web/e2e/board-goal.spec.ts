@@ -32,7 +32,9 @@ test('fixture Goal board folds with keyboard and restores the current Task after
   await table.getByRole('link', { name: title, exact: true }).click();
   const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
   await expect(detail.getByRole('heading', { name: title, exact: true })).toBeVisible();
-  await expect(table).toBeHidden(); expect(new URL(page.url()).searchParams.get('from')).toBe('tasks');
+  await expect(table).toBeVisible();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  expect(new URL(page.url()).searchParams.get('from')).toBe('tasks');
   await detail.getByRole('button', { name: '닫기', exact: true }).click();
   await expect.poll(() => row.evaluate(node => node.contains(document.activeElement))).toBe(true);
   await page.getByRole('radiogroup', { name: '보드 보기' }).getByText('상태별', { exact: true }).click();
