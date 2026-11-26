@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactElement, ReactNode } from 'react';
+import { Tooltip, TooltipTrigger } from 'react-aria-components';
 import { t } from '../../app/language';
 import { useConsoleData } from '../../data/context';
 import type { ConsoleState, ConsoleStore } from '../../data/store';
@@ -7,7 +8,7 @@ import type { Row, SourceSnapshot } from '../../data/types';
 import { reconcile } from '../../data/merge';
 import { Button, IconButton, SmallLabelButton } from '../../parts/controls';
 import { Callout, Dialog } from '../../parts/surfaces';
-import { actionLabel, bulkSentence, groupOutcomeText, groupSentence, statusName, taskAction, taskDescription, taskEnded, taskExecutable, taskExecutionName, taskLabel, taskStatus } from './labels';
+import { actionLabel, bulkDescription, bulkSentence, groupOutcomeText, groupSentence, statusName, taskAction, taskDescription, taskEnded, taskExecutable, taskExecutionName, taskLabel, taskStatus } from './labels';
 import { ExecutionController } from './execution';
 import type { ExecutionAction, ExecutionControl, ExecutionTarget, GroupStatus, Task, TaskTarget } from './types';
 import './execution.css';
@@ -51,9 +52,13 @@ export function ExecutionProvider({ children }: { children: ReactNode }) {
   }, [store, owner]);
   return <ExecutionContext value={owner}>{children}</ExecutionContext>;
 }
-export function useExecution() {
+export function useExecutionController() {
   const owner = useContext(ExecutionContext);
   if (!owner) throw new Error('ExecutionProvider is required');
+  return owner;
+}
+export function useExecution() {
+  const owner = useExecutionController();
   useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
   return owner;
 }
@@ -78,7 +83,7 @@ function sourceTaskIndex(source: SourceSnapshot): ReadonlyMap<string, Row> {
 function sourceTask(source: SourceSnapshot | undefined, ref: ExecutionTarget) {
   return source ? sourceTaskIndex(source).get(rowRefKey(ref.goal, ref.id)) : undefined;
 }
-function latestTask(store: ConsoleStore, ref: TaskTarget): Task | undefined {
+export function latestExecutableTask(store: ConsoleStore, ref: TaskTarget): Task | undefined {
   const source = store.getSnapshot().sources[ref.project];
   const row = sourceTask(source, ref);
   if (!row) return;
@@ -126,12 +131,12 @@ function useTarget<T extends ExecutionTarget>(target: T | null): TargetSnapshot<
   const select = useCallback((state: ConsoleState) => read(state, target), [read, target]);
   return useActiveSelector(select, Boolean(target));
 }
-function ExecutionButton({ label, name, description, action, disabled, busy, compact, hidden }: {
-  label: string; name: string; description?: string; action: ExecutionAction; disabled: boolean; busy: boolean;
-  compact?: boolean; hidden?: boolean;
+function ExecutionButton({ label, name, description, action, startIcon = 'play', disabled, busy, compact, hidden }: {
+  label: string; name: string; description?: string; action: ExecutionAction; startIcon?: 'play' | 'playall';
+  disabled: boolean; busy: boolean; compact?: boolean; hidden?: boolean;
 }) {
   const props = { isDisabled: disabled, isBusy: busy, 'aria-description': description, hidden };
-  if (compact) return <IconButton {...props} size="small" label={name} icon={action === 'stop' ? 'pause' : 'play'} />;
+  if (compact) return <IconButton {...props} size="small" label={name} icon={action === 'stop' ? 'pause' : startIcon} />;
   return <SmallLabelButton {...props} aria-label={name}>{label}</SmallLabelButton>;
 }
 type BulkTarget = ExecutionTarget & { execution_scope: 'goal' | 'project' };
@@ -204,9 +209,13 @@ function AutomaticStartControl({ target, name, disabled, busy }: {
 }) {
   const owner = useExecution();
   const label = t('자동시작 {0}', target.execution_control?.auto_start ? 'ON' : 'OFF');
-  return <SmallLabelButton isDisabled={disabled} isBusy={busy} aria-label={name + ' · ' + label}
-    aria-pressed={!!target.execution_control?.auto_start} aria-description={t('기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)')}
-    onPress={() => { void owner.command(target, 'auto'); }}>{label}</SmallLabelButton>;
+  const tip = t('기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)');
+  return <TooltipTrigger delay={300} closeDelay={0}>
+    <SmallLabelButton isDisabled={disabled} isBusy={busy} aria-label={name + ' · ' + label}
+      aria-pressed={!!target.execution_control?.auto_start} aria-description={tip}
+      onPress={() => { void owner.command(target, 'auto'); }}>{label}</SmallLabelButton>
+    <Tooltip className="control-tooltip" placement="top" offset={6}>{tip}</Tooltip>
+  </TooltipTrigger>;
 }
 export function BulkExecutionControls({ target, name, next = 'start', auto = false, compact = false }: {
   target: BulkTarget; name: string; next?: 'start' | 'stop'; auto?: boolean; compact?: boolean;
@@ -219,6 +228,7 @@ export function BulkExecutionControls({ target, name, next = 'start', auto = fal
   return <span className="detail-execution">
     <ConfirmedCommand title={label} target={current} action={action} description={bulkSentence(current, name, action)}
       trigger={<ExecutionButton label={label} name={name + ' · ' + label + (busy ? t(' 요청 중…') : '')}
+        description={bulkDescription(current.execution_scope, action)} startIcon="playall"
         action={action} disabled={view.execution_busy} busy={busy} compact={compact} hidden={!visible} />}
       />
     {auto && visible && <AutomaticStartControl target={current} name={name} disabled={view.execution_busy} busy={view.execution_pending === 'auto'} />}
@@ -240,7 +250,7 @@ export function GroupExecutionControls({ targets, action, status }: {
     if (pending.current) return;
     pending.current = true; setBusy(true); setResult('');
     try {
-      const outcome = await owner.commandGroup(plan.targets, plan.action, ref => latestTask(store, ref));
+      const outcome = await owner.commandGroup(plan.targets, plan.action, ref => latestExecutableTask(store, ref));
       setResult(groupOutcomeText(plan.action, outcome).text); close();
     } finally { pending.current = false; setBusy(false); }
   };

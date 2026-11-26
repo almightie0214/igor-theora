@@ -15,6 +15,7 @@ import type { BoardRow } from './TaskCells';
 import { GoalFilter } from './GoalFilter';
 import type { GoalFilterProps } from './GoalFilter';
 import { BoardFocus } from './BoardFocus';
+import { StatusGroupActions, StatusGroupContext, useStatusGroupExecution } from './GroupExecution';
 import { useBoardSelection } from './drag/Selection';
 import { boardHref, boardTaskHref } from './addresses';
 import { BoardRowStore, BoardRowStoreContext, sameStructuralItems, useBoardRow } from './rowStore';
@@ -106,6 +107,7 @@ export function StatusBoard(props: StatusBoardProps) {
   const scopeRevision = useProjectSelectionRevision();
   const [collapsed, setCollapsed] = useState(initialFolds);
   const [rowStore] = useState(() => new BoardRowStore());
+  const boardRef = useRef<HTMLDivElement>(null);
   const filtered = useMemo(
     () => tasks.filter(task => !filter.size || filter.has(goalKey({ project: task.project, id: task.goal }))),
     [tasks, filter],
@@ -118,6 +120,11 @@ export function StatusBoard(props: StatusBoardProps) {
   );
   const items = useStableItems(candidateItems);
   const selection = useBoardSelection(items, collapsed, slot => taskByKey.get(slot.key) ?? slot.initial);
+  const groupExec = useStatusGroupExecution(projects, boardRef);
+  const groupContext = useMemo(
+    () => ({ tasks: filtered, projects, chip, onChip, busy: groupExec.busy, onAsk: groupExec.onAsk }),
+    [filtered, projects, chip, onChip, groupExec.busy, groupExec.onAsk],
+  );
   const singleSelected = useMemo(() => new Set<Key>(), []);
   const goalFilterValue = useMemo<GoalFilterProps>(() => ({ tasks, projects, selected: filter, onChange: onFilter }), [tasks, projects, filter, onFilter]);
   const latest = useRef({ projects, tasks, onOpen, selection });
@@ -147,7 +154,8 @@ export function StatusBoard(props: StatusBoardProps) {
       if (picked !== undefined) openRow(picked);
     }
   }, [openRow]);
-  return <BoardRowStoreContext value={rowStore}><GoalFilterContext value={goalFilterValue}><BoardFocus><div
+  return <BoardRowStoreContext value={rowStore}><GoalFilterContext value={goalFilterValue}><StatusGroupContext value={groupContext}><BoardFocus><div
+    ref={boardRef}
     onPointerDownCapture={event => { mouse.current = event.pointerType === 'mouse'; }}
     onPointerUpCapture={() => { mouse.current = false; }} onPointerCancelCapture={() => { mouse.current = false; }}
     onKeyDownCapture={() => { mouse.current = false; }} onDoubleClickCapture={event => {
@@ -156,6 +164,7 @@ export function StatusBoard(props: StatusBoardProps) {
         && !target.closest('a,button,input,select,textarea,[role=slider]')) event.stopPropagation();
     }}>
     {selection.bar}
+    {groupExec.resultNode}
     {grouping && <div className="board-chips"><RunningChips tasks={filtered.filter(task => ['running', 'paused'].includes(taskStatus(task)))} value={chip} onChange={onChip} /></div>}
     <StatusDataTable scopeRevision={scopeRevision} widthKey="board" room="task" saved={savedColumns} label={t('Task 보드')} columns={columns} items={items}
       collapsedKeys={collapsed} onCollapsedChange={changeFolds} rowText={rowStore.rowText}
@@ -163,7 +172,8 @@ export function StatusBoard(props: StatusBoardProps) {
       selectedKeys={selection.active ? selection.selectedKeys : singleSelected}
       onSelectionChange={handleSelection} onRowAction={selection.active ? undefined : openRow}
       defaultSortDescriptor={defaultSort} />
-  </div></BoardFocus></GoalFilterContext></BoardRowStoreContext>;
+    {groupExec.dialog}
+  </div></BoardFocus></StatusGroupContext></GoalFilterContext></BoardRowStoreContext>;
 }
 
 function useBoardColumns({ address, onOpen }: StatusBoardProps): TableColumn<RowSlot>[] {
@@ -194,7 +204,8 @@ function statusGroups(
       type: 'group', id: encodeURIComponent(JSON.stringify(['status', project, status])), label, count: rows.length,
       structuralKey: `${langCode}|${label}|${rows.length}|${paused}|${status === 'running' ? chip : ''}|${Boolean(onChip)}`,
       leading: <StatusIndicator status={status as 'running' | 'blocked' | 'pending'} label="" />,
-      actions: status === 'running' && onChip ? <RunningChips tasks={rows} value={chip} onChange={onChip} /> : undefined,
+      actions: status === 'running' || status === 'pending'
+        ? <StatusGroupActions status={status} project={project} withChips={Boolean(onChip)} /> : undefined,
       rows: rows.filter(task => status !== 'running' || !chip || taskStatus(task) === chip).map(task => toTableRow(task, prefixes)),
     }];
   });

@@ -11,6 +11,10 @@
 .board-content .table-row:has([data-running=true]) :is([data-kind="id"],[data-kind="meta"],small) { color:var(--text-sub); }
 .board-chips { overflow:auto; }
 .board-chips:empty { display:none; }
+.board-group-result { margin:0 0 var(--sp-2); font-size:var(--fs-sm); color:var(--text-sub); }
+.board-group-result-error { color:var(--danger-text); }
+.board-group-confirm-row { margin:0 0 var(--sp-1); }
+.board-group-confirm-tasks { font-family:"JetBrains Mono",Consolas,monospace; color:var(--text-sub); }
 .board-sr { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
 @media (width < 900px) { .board-content { padding:var(--sp-3); } }
 @media (hover:none),(pointer:coarse) { .board-content { padding:var(--sp-3) var(--sp-4) 28px; } }
