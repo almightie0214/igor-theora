@@ -1,6 +1,7 @@
 import { t } from '../../app/language';
 import type { EngineState, Row, SourceSnapshot } from '../../data';
-import { engineLabel } from '../../header/engine';
+import { engineLabel, engineStatus } from '../../header/engine';
+import type { Status } from '../../parts/controls';
 import { bulkExecutionNext } from '../detail/labels';
 import type { BulkExecutionTask } from '../detail/labels';
 
@@ -64,14 +65,18 @@ export function projectSummary(projects: readonly ProjectView[]) {
   }
   return { projects: projects.length, goals, running, pending };
 }
-export function projectEngine(project: ProjectView) {
-  const engine = project.snapshot?.engine;
+function memberEngine(member: { status: string; reason?: string } | undefined, engine: EngineState): { label: string; status: Status } {
+  if (member?.status === 'running') return { label: engineLabel(engine), status: engineStatus(engine) };
+  if (member?.status === 'leaving') return { label: t('내보내는 중'), status: 'warn' };
+  return { label: t('맡지 못함'), status: 'pending' };
+}
+export function projectEngine(project: ProjectView, fallback?: EngineState) {
+  const engine = project.snapshot?.engine ?? fallback;
   const members = engine?.projects as { path: string; status: string; reason?: string }[] | undefined;
   const member = members?.find(item => item.path === project.path);
-  const label = engine?.state === 'running' && !engine.error
-    ? member?.status === 'running' ? engineLabel(engine) : member?.status === 'leaving' ? t('내보내는 중') : t('맡지 못함')
-    : engineLabel(engine as EngineState | undefined);
-  return { label, reason: member?.reason };
+  const running = engine?.state === 'running' && !engine.error && !engine.restarting;
+  const display = running ? memberEngine(member, engine) : { label: engineLabel(engine), status: engineStatus(engine) };
+  return { ...display, reason: member?.reason };
 }
 export const issueURL = (goal: Goal, repo?: string) => goal.issue && repo?.startsWith('https://') ? `${repo}/issues/${goal.issue}` : '';
 

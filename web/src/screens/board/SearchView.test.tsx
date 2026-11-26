@@ -27,5 +27,5 @@ it('distinguishes first read, failure, partial zero, confirmed zero and stale ro
   act(() => f.store.tables({ project: 'A', tables: ['task_edges'] })); await waitFor(() => expect(requests.calls).toHaveLength(5));
   expect(screen.getByText('새로고침 중')).toBeTruthy(); expect(screen.getByRole('grid')).toBe(table);
   await act(async () => requests.calls[4].reply({ error: 'refresh failure' }, 500));
-  expect(screen.getByText(/refresh failure/).textContent).toContain('마지막 확인'); expect(screen.getByText('Task t')).toBeTruthy();
+  expect(screen.getByText(/마지막 확인/).closest('[role="alert"]')?.textContent).toContain('refresh failure'); expect(screen.getByText('Task t')).toBeTruthy();
 });

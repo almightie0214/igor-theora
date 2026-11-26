@@ -95,14 +95,6 @@ describe('visible connection lifecycle', () => {
     stop(); expect(streams[4].closed).toBe(true);
     visibility.show(true); expect(streams).toHaveLength(5);
   });
-  it('reports malformed SSE without exposing payload and handles UI restart notifications', () => {
-    const store = new ConsoleStore(), visibility = new VisibilityState(), stream = new Stream('/events');
-    const events = new ConsoleEvents(store, () => stream, visibility), stop = events.start();
-    stream.dispatchEvent(new MessageEvent('rows', { data: '{"private":"secret" INVALID}' }));
-    expect(store.api.errors.getSnapshot().area?.error.kind).toBe('json');
-    expect(store.api.errors.getSnapshot().area?.error.message).not.toContain('secret');
-    stream.emit('ui', null); expect(store.getSnapshot().uiRestart).toBe(1); stop();
-  });
   it('tracks primary and per-source SSE error observations and clears them when each source responds', () => {
     const store = new ConsoleStore(), visibility = new VisibilityState(), streams: Stream[] = [];
     const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
@@ -144,4 +136,44 @@ describe('visible connection lifecycle', () => {
     expect(screen.getByText('0')).toBeTruthy();
     stop();
   });
+});
+
+it('separates malformed SSE JSON from valid JSON apply failures without partial apply, GETs, or retries, and applies the next valid frame', () => {
+  const requests = new Requests();
+  const store = new ConsoleStore(new ApiClient(requests.fetch)), visibility = new VisibilityState();
+  const streams: Stream[] = [];
+  const events = new ConsoleEvents(store, path => { const s = new Stream(path); streams.push(s); return s; }, visibility);
+  const stop = events.start();
+  events.setSources(['A', 'B']);
+  streams[0].emit('base', base('A'));
+  streams[1].emit('base', base('B'));
+  const beforeSnapshot = JSON.stringify(store.getSnapshot().sources);
+
+  for (const name of ['base', 'rows', 'log', 'tables'] as const) {
+    const target = name === 'tables' ? streams[1] : streams[0];
+    target.dispatchEvent(new MessageEvent(name, { data: '{"private":"sse-body-secret' }));
+    const state = store.api.errors.getSnapshot();
+    expect(state.area?.error.kind).toBe('json');
+    expect(state.area?.error.message).toContain(`SSE /events ${name}`);
+    expect(state.area?.error.message).toContain('SyntaxError');
+    expect(state.area?.error.message).not.toMatch(/sse-body-secret|project=/);
+    expect(state.notices.at(-1)?.error.message).toBe(state.area?.error.message);
+    expect(JSON.stringify(store.getSnapshot().sources)).toBe(beforeSnapshot);
+  }
+  expect(requests.calls).toHaveLength(0);
+
+  // Valid JSON whose apply fails must not carry the JSON / SSE /events parsing label.
+  for (const [name, payload] of [['rows', { source: 'A', tasks: {} }], ['base', { sources: null }]] as const) {
+    streams[0].emit(name, payload);
+    const state = store.api.errors.getSnapshot();
+    expect(state.area?.error.message.length).toBeGreaterThan(0);
+    expect(state.area?.error.message).not.toMatch(/JSON ·|SSE \/events/);
+    expect(state.notices.at(-1)?.error.message).toBe(state.area?.error.message);
+    expect(JSON.stringify(store.getSnapshot().sources)).toBe(beforeSnapshot);
+  }
+
+  streams[0].emit('rows', { source: 'A', tasks: [{ goal: 'g', id: 't', seq: 1, title: 'After bad frame' }] });
+  expect(store.getSnapshot().sources.A.tasks?.[0].title).toBe('After bad frame');
+  streams[0].emit('ui', null); expect(store.getSnapshot().uiRestart).toBe(1);
+  stop();
 });

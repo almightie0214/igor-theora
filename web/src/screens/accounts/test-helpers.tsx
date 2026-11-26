@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { Activity, useState, useSyncExternalStore } from 'react';
 import { act, render } from '@testing-library/react';
 import { applyLanguage } from '../../app/language';
 import { RoutedApp } from '../../app/RoutedApp';
@@ -8,6 +8,8 @@ import { initialSettings } from '../settings/test-helpers';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base, deferred } from '../../data/test-helpers';
 import { ReloadBoundary } from '../../header/ReloadBoundary';
+import { ToastProvider } from '../../parts/surfaces';
+import type { ToastStore } from '../../parts/surfaces';
 import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
 import { SettingsController } from '../settings/SettingsController';
 import { SettingsContext } from '../settings/contract';
@@ -104,7 +106,7 @@ export async function fixture(data = initial()) {
 }
 
 export async function mount(data = initial(), prepare?: (value: Awaited<ReturnType<typeof fixture>>) => void, navigation = false,
-  providers: readonly ProviderInfo[] = providerRows) {
+  providers: readonly ProviderInfo[] = providerRows, toastStore?: ToastStore) {
   applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }, { code: 'en', name: 'English' }], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const f = await fixture(data);
   prepare?.(f);
@@ -115,16 +117,19 @@ export async function mount(data = initial(), prepare?: (value: Awaited<ReturnTy
   const store = new ConsoleStore(f.controller.api), seed = base('A');
   seed.sources[0].snapshot = { ...seed.sources[0].snapshot, providers };
   store.base(seed); store.setVisible(true);
+  let updateMode: (mode: 'visible' | 'hidden') => void = () => {};
   function Host() {
+    const [mode, setMode] = useState<'visible' | 'hidden'>('visible');
+    updateMode = setMode;
     const snapshot = useSyncExternalStore(f.controller.subscribe, f.controller.getSnapshot, f.controller.getSnapshot);
-    return <SettingsContext value={{ controller: f.controller, snapshot }}><ReloadBoundary>
-      <section.Component />
-    </ReloadBoundary></SettingsContext>;
+    const content = <Activity mode={mode}><section.Component /></Activity>;
+    const body = toastStore ? <ToastProvider store={toastStore}>{content}</ToastProvider> : content;
+    return <SettingsContext value={{ controller: f.controller, snapshot }}><ReloadBoundary>{body}</ReloadBoundary></SettingsContext>;
   }
   const view = await act(async () => render(
     <ConsoleDataProvider store={store}>{navigation ? <CurrentProjectContext value="A"><RoutedApp routes={[
       { name: 'settings', paths: ['/settings', /^\/settings\//], Screen: props => <SettingsScreen {...props} sections={[section]} /> },
       { name: 'tasks', paths: ['/tasks'], Screen: () => <h1>Tasks</h1> },
     ]} /></CurrentProjectContext> : <TablePreferencesProvider preferences={new TablePreferences()}><Host /></TablePreferencesProvider>}</ConsoleDataProvider>));
-  return { ...f, store, ...view };
+  return { ...f, store, setMode: (mode: 'visible' | 'hidden') => updateMode(mode), ...view };
 }

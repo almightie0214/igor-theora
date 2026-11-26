@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { t } from '../../app/language';
-import { useDataSelector } from '../../data';
-import type { ConsoleState } from '../../data';
+import { useDataSelector, useHomeEngine } from '../../data';
+import type { ConsoleState, EngineState } from '../../data';
 import { useHeaderProjects } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
 import { IconButton, SmallLabelButton, StatusIndicator } from '../../parts/controls';
@@ -43,7 +43,7 @@ function ProjectExecution({ project }: { project: ProjectView }) {
   return <BulkExecutionControls name={project.name} compact auto next={next}
     target={{ project: project.id, execution_scope: 'project', execution_control: control }} />;
 }
-function columns(open: (project: ProjectView) => void, edit: (edit: Edit) => void): TableColumn<ProjectView>[] {
+function columns(open: (project: ProjectView) => void, edit: (edit: Edit) => void, engine?: EngineState): TableColumn<ProjectView>[] {
   return [
     { id: 'project', label: t('프로젝트'), minWidth: 160, rowHeader: true, kind: 'title', sortValue: p => p.name,
       render: p => <a href={`/tasks?project=${encodeURIComponent(p.id)}`} title={p.name}>{p.name}</a> },
@@ -52,8 +52,11 @@ function columns(open: (project: ProjectView) => void, edit: (edit: Edit) => voi
     { id: 'progress', label: t('진행'), minWidth: 196, kind: 'number', sortValue: p => {
       const n = projectProgress(p.snapshot); return p.error ? null : n.total ? n.done / n.total : 0;
     }, render: p => { const n = projectProgress(p.snapshot); return p.error || !p.snapshot ? '—' : `${progress(n.total, n.done)} · ${n.total ? Math.round(n.done / n.total * 100) : 0}%`; } },
-    { id: 'engine', label: t('엔진'), minWidth: 150, sortValue: p => projectEngine(p).label,
-      render: p => <span className="project-engine"><ReadText text={projectEngine(p).label} />{projectEngine(p).reason && <ReadText text={projectEngine(p).reason!} />}</span> },
+    { id: 'engine', label: t('엔진'), minWidth: 150, sortValue: p => projectEngine(p, engine).label,
+      render: p => {
+        const info = projectEngine(p, engine);
+        return <span className="project-engine"><ReadText text={info.label} />{info.reason && <ReadText text={info.reason} />}</span>;
+      } },
     { id: 'running', label: t('실행 중'), minWidth: 76, kind: 'number', sortValue: p => counts(p)?.running,
       render: p => counts(p)?.running ?? '—' },
     { id: 'pending', label: t('대기'), minWidth: 76, kind: 'number', sortValue: pending,
@@ -76,22 +79,22 @@ export function ProjectsScreen() {
       return { id: item.id, value, textValue: value.name };
     });
   }, [registryKey]);
-  const items = useDataSelector(select);
+  const items = useDataSelector(select), home = useHomeEngine();
   const selected = useSyncExternalStore(subscribePanel, readPanel), project = items.find(item => item.id === selected)?.value;
   const [opener, setOpener] = useState<HTMLElement | null>(null), root = useRef<HTMLDivElement>(null);
   const [edit, setEdit] = useState<Edit | null>(null), [result, setResult] = useState<{ output?: string; warn?: boolean } | null>(null);
   const open = useCallback((project: ProjectView) => { setOpener(document.activeElement as HTMLElement); showPanel(project.id); }, []);
-  const tableColumns = useMemo(() => columns(open, setEdit), [open, setEdit]);
+  const tableColumns = useMemo(() => columns(open, setEdit, home), [open, setEdit, home]);
   const returnFocus = () => opener?.isConnected ? opener :
     root.current?.querySelector<HTMLElement>(`[data-project-detail="${selected}"]`) ?? root.current?.querySelector<HTMLElement>('.table-scroll') ?? null;
-  const label = project && projectEngine(project).label, n = projectProgress(project?.snapshot);
+  const detailEngine = project && projectEngine(project, home), n = projectProgress(project?.snapshot);
   const summary = projectSummary(items.map(item => item.value));
   return <div className="projects-screen" ref={root}>
     <HeaderTools create={<IconButton icon="plus" label={t('프로젝트 추가')} onPress={() => setEdit({ kind: 'add' })} />} />
     {result?.output && <div className="project-result"><Callout kind={result.warn ? 'warning' : 'info'}><SourceBox text={result.output} /></Callout></div>}
     <PanelLayout memoryKey="projects" onClose={() => showPanel('')} returnFocus={returnFocus}
       detail={project ? { id: project.id, title: project.name, context: <>
-        <StatusIndicator status={project.snapshot?.engine?.state === 'running' ? 'running' : 'pending'} label={label} />
+        <StatusIndicator status={detailEngine!.status} label={detailEngine!.label} />
         <span>{project.snapshot ? progress(n.total, n.done) : '—'}</span></>, children: <ProjectPanel project={project} /> } : undefined}>
       {registry.error && <Callout kind="error">{registry.error}</Callout>}
       <p className="projects-summary">{t('프로젝트 {0} · Goal {1} · 실행 {2} · 대기 {3}', summary.projects, summary.goals, summary.running, summary.pending)}</p>

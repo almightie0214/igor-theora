@@ -48,11 +48,17 @@ export class ErrorStore {
     this.publish({ ...this.state, area: null });
   }
   success(request: RequestIdentity) {
-    if (request.address !== this.address) return;
     const { path, id } = request;
-    this.successes.set(path, Math.max(id, this.successes.get(path) ?? 0));
-    if (this.state.area?.error.request.path === path && id > this.owner) {
-      this.publish({ ...this.state, area: null });
+    let clearArea = false;
+    if (request.address === this.address) {
+      this.successes.set(path, Math.max(id, this.successes.get(path) ?? 0));
+      clearArea = this.state.area?.error.request.path === path && id > this.owner;
+    }
+    const notices = path !== undefined
+      ? this.state.notices.filter(item => !(item.error.request.path === path && item.error.request.id < id))
+      : this.state.notices;
+    if (clearArea || notices.length !== this.state.notices.length) {
+      this.publish({ area: clearArea ? null : this.state.area, notices });
     }
   }
   report(error: ApiError, key = '', inline = false) {

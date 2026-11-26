@@ -63,26 +63,39 @@ export class ConsoleEvents {
   }
   private open(path: string, projects: string[] = [], primary = false): Connection {
     const connection: Connection = { stream: this.create(path), active: true, projects, primary };
-    const apply = (name: string, receive: (data: string) => void) => {
+    const reportApplyError = (error: unknown) => {
+      const errors = this.store.api.errors;
+      if (error instanceof ApiError) { errors.report(error); return; }
+      const message = error instanceof Error && error.message ? error.message : String(error);
+      errors.report(new ApiError(message, 'server', errors.begin()));
+    };
+    const apply = <T>(name: string, receive: (message: T) => void) => {
       connection.stream.addEventListener(name, event => {
         if (!connection.active || this.visibility.hidden || !(event instanceof MessageEvent)) return;
-        try { receive(String(event.data)); }
+        let parsed: T;
+        try { parsed = JSON.parse(String(event.data)) as T; }
         catch (error) {
           const errors = this.store.api.errors;
           errors.report(new ApiError(`JSON · SSE /events ${name} · ${jsonDiagnostic(error)}`, 'json', errors.begin()));
+          return;
         }
+        try { receive(parsed); }
+        catch (error) { reportApplyError(error); }
       });
     };
-    apply('base', data => {
-      const message = JSON.parse(data) as BaseMessage;
+    apply<BaseMessage>('base', message => {
       connection.projects = message.sources.map(source => source.project);
       this.store.base(message);
       this.syncForeign();
     });
-    apply('rows', data => this.store.rows(JSON.parse(data) as RowsMessage));
-    apply('log', data => this.store.log(JSON.parse(data) as LogMessage));
-    apply('tables', data => this.store.tables(JSON.parse(data) as TablesMessage));
-    apply('ui', () => this.store.uiRestart());
+    apply<RowsMessage>('rows', message => this.store.rows(message));
+    apply<LogMessage>('log', message => this.store.log(message));
+    apply<TablesMessage>('tables', message => this.store.tables(message));
+    connection.stream.addEventListener('ui', event => {
+      if (!connection.active || this.visibility.hidden || !(event instanceof MessageEvent)) return;
+      try { this.store.uiRestart(); }
+      catch (error) { reportApplyError(error); }
+    });
     connection.stream.addEventListener('error', () => {
       if (!connection.active || this.visibility.hidden) return;
       this.store.logs.disconnect(connection.projects);

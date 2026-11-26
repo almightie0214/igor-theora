@@ -4,7 +4,7 @@ export { FilterPopover } from './FilterPopover';
 export type { FilterOption, FilterPopoverProps } from './FilterPopover';
 export { Dialog, ModalDialog, ConfirmDialog } from './Dialog';
 export type { ModalDialogProps } from './Dialog';
-export { ToastProvider, ToastDestination, useToasts } from './Toast';
+export { ToastProvider, ToastDestination, useToasts, useOptionalToasts } from './Toast';
 export { ToastStore } from './toast-store';
 export type { ToastInput, ToastKind, ToastNotice, ToastClock } from './toast-store';
 export { AreaError, ErrorToasts, EngineToasts } from './Feedback';

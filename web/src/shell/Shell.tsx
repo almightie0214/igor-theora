@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useContext, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { RouterProvider } from 'react-aria-components';
 import { useAddress, useNavigate } from '../app/navigation';
 import { t } from '../app/language';
+import { ConsoleDataContext } from '../data';
 import { IconButton } from '../parts/controls';
+import { AreaError, ErrorToasts, useOptionalToasts } from '../parts/surfaces';
 import { FoldedNavigation, Navigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus } from './LayoutFocus';
 import { readPreference, useEditing, useMedia, useViewport, writePreference } from './environment';
@@ -48,6 +50,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
           <ShellHeader header={header} toggle={windowMode && sidebarToggle} host={windowHost} mode={windowMode}>
             {phone && editing && <FoldedNavigation address={address} />}
           </ShellHeader>
+          <ShellErrors path={address.url.pathname + address.url.search} />
           <div className="shell-stage">{children}</div>
           {phone && !editing && <Navigation address={address} phone />}
         </div>
@@ -64,4 +67,17 @@ function ShellHeader({ header, toggle, host, mode, children }: {
     {toggle}{header ?? <a href="/" className="shell-brand" data-layout-focus="brand">Theora</a>}
     {children}{host && mode && <WindowControls host={host} mode={mode} />}
   </header>;
+}
+
+function ShellErrors({ path }: { path: string }) {
+  const store = useContext(ConsoleDataContext);
+  const toasts = useOptionalToasts();
+  useLayoutEffect(() => {
+    store?.api.errors.setAddress(path);
+  }, [store, path]);
+  if (!store) return null;
+  return <>
+    <AreaError errors={store.api.errors} />
+    {toasts && <ErrorToasts errors={store.api.errors} />}
+  </>;
 }

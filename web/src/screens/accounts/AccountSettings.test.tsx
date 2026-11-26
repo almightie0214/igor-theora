@@ -1,8 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { deferred } from '../../data/test-helpers';
-import { initial, mount } from './test-helpers';
+import { base, deferred } from '../../data/test-helpers';
+import { ToastStore } from '../../parts/surfaces';
+import type { ToastClock } from '../../parts/surfaces';
+import { initial, mount, providerRows } from './test-helpers';
 
 it('reads accounts and quota observations, separates provider bands and keeps CLI rows without accounts', async () => {
   const f = await mount();
@@ -302,4 +304,207 @@ it.each(['post', 'profiles'])('preserves profiles revalidation during an ordinar
   await act(async () => { plain.resolve(Response.json({ ...f.state.data, revision: 'old' })); await ordinary; });
   expect(f.calls.slice(before).map(call => [call.method, call.path])).toEqual(expected);
   expect(f.controller.getSnapshot()).toBe(settled);
+});
+
+function manualToastClock() {
+  let now = 0, id = 0;
+  const pending = new Map<number, { at: number; callback: () => void }>();
+  const clock: ToastClock = {
+    now: () => now,
+    set: (callback, ms) => { pending.set(++id, { at: now + ms, callback }); return id; },
+    clear: timer => { pending.delete(timer as number); },
+  };
+  return {
+    clock,
+    advance(ms: number) {
+      now += ms;
+      for (const [key, timer] of [...pending]) if (timer.at <= now) { pending.delete(key); timer.callback(); }
+    },
+  };
+}
+
+it('closes only the account refresh failure toast on recovery and keeps stale refresh failures silent', async () => {
+  const user = userEvent.setup(), toastStore = new ToastStore();
+  const f = await mount(initial(), undefined, false, providerRows, toastStore);
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const button = screen.getByRole('button', { name: '계정 정보 새로고침' });
+
+  // Failing /quota/refresh shows an account-refresh toast; an unrelated toast stays when recovery closes only account-refresh.
+  f.state.postStatus = 503; f.state.postBody = 'quota unavailable';
+  await user.click(button);
+  await waitFor(() => expect(toastStore.getSnapshot().find(item => item.key === 'account-refresh')?.title).toContain('quota unavailable'));
+  act(() => { toastStore.show({ title: 'keep unrelated error', key: 'unrelated', kind: 'error' }); });
+
+  f.state.postStatus = 200;
+  f.state.profilesRead = Promise.resolve(Response.json({ error: 'profiles unavailable' }, { status: 503 }));
+  await user.click(button);
+  await waitFor(() => expect(toastStore.getSnapshot().find(item => item.key === 'account-refresh')?.title).toContain('profiles unavailable'));
+
+  // A subsequent clean refresh closes only account-refresh, keeping unrelated toasts.
+  f.state.profilesRead = null;
+  await user.click(button);
+  await waitFor(() => expect(toastStore.getSnapshot().find(item => item.key === 'account-refresh')).toBeUndefined());
+  expect(toastStore.getSnapshot().map(item => item.title)).toEqual(['keep unrelated error']);
+  act(() => { toastStore.closeKey('unrelated'); });
+
+  // A stale round whose failure arrives after hiding stays completely silent.
+  const stale = deferred<Response>();
+  f.state.post = stale.promise;
+  await user.click(button);
+  act(() => f.store.setVisible(false));
+  await act(async () => { stale.resolve(Response.json({ error: 'old refresh failure' }, { status: 503 })); });
+  expect(toastStore.getSnapshot()).toHaveLength(0);
+});
+
+it.each([true, false])('handles WebView=%s login clicks without blank WebView popups and offers the result link', async hosted => {
+  const user = userEvent.setup();
+  const originalOpen = window.open;
+  const hostWindow = window as Window & { chrome?: { webview?: unknown } };
+  const originalChrome = hostWindow.chrome;
+  let opens = 0;
+  const popup = { close: () => {}, opener: {}, location: { href: '' } };
+  window.open = (() => { opens++; return popup as unknown as Window; }) as typeof window.open;
+  hostWindow.chrome = hosted ? { webview: { addEventListener() {}, removeEventListener() {}, postMessage() {} } } : undefined;
+  try {
+    const f = await mount();
+    await screen.findByRole('grid', { name: 'Provider 계정' });
+    f.state.post = Promise.resolve(Response.json({ seq: 3, url: 'https://login.invalid/window' }));
+    await user.click(screen.getByRole('button', { name: '계정 추가' }));
+    await user.click(within(await screen.findByRole('dialog', { name: '계정 추가' })).getByRole('button', { name: 'Codex 로그인' }));
+    expect(opens).toBe(hosted ? 0 : 1);
+    const toasts = screen.getByRole('region', { name: '알림' });
+    if (hosted) {
+      const link = within(toasts).getByRole('link', { name: '로그인 페이지 열기' }) as HTMLAnchorElement;
+      expect(link.href).toBe('https://login.invalid/window');
+      expect(link.rel).toBe('noopener noreferrer');
+    } else {
+      expect(popup.location.href).toBe('https://login.invalid/window');
+      expect(within(toasts).queryByRole('link', { name: '로그인 페이지 열기' })).toBeNull();
+    }
+  } finally {
+    window.open = originalOpen;
+    hostWindow.chrome = originalChrome;
+  }
+});
+
+it('keeps login link and code across repeated clicks, new keys, and 4s, closes on error/failure, and expires plain pending hints', async () => {
+  const originalOpen = window.open, time = manualToastClock(), toastStore = new ToastStore(time.clock);
+  window.open = () => null;
+  try {
+    const user = userEvent.setup();
+    const f = await mount(initial(), undefined, false, providerRows, toastStore);
+    await screen.findByRole('grid', { name: 'Provider 계정' });
+    const toasts = () => screen.getAllByRole('region', { name: '알림' })[0];
+
+    const startCodexLogin = async () => {
+      await user.click(screen.getByRole('button', { name: '계정 추가' }));
+      await user.click(within(await screen.findByRole('dialog', { name: '계정 추가' })).getByRole('button', { name: 'Codex 로그인' }));
+    };
+
+    f.state.data = { ...f.state.data, login: { seq: 1, active: true } };
+    f.state.post = Promise.resolve(Response.json({ seq: 1, url: 'https://login.invalid/device', code: 'ABCD-EFGH' }));
+    await startCodexLogin();
+
+    const link = within(toasts()).getByRole('link', { name: '로그인 페이지 열기' }) as HTMLAnchorElement;
+    expect(link.href).toBe('https://login.invalid/device');
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(toasts().textContent).toContain('ABCD-EFGH');
+
+    // Pressing login again while active uses a different key, sends no extra POST, and keeps the link+code toast.
+    const postCount = f.posts().length;
+    await startCodexLogin();
+    expect(f.posts()).toHaveLength(postCount);
+    expect(within(toasts()).getByRole('link', { name: '로그인 페이지 열기' })).toBeTruthy();
+    expect(toasts().textContent).toContain('ABCD-EFGH');
+    expect(toasts().textContent).toContain('로그인이 진행 중이다');
+
+    // After 4s both persist; after 5s the plain pending hint expires while the link+code toast remains.
+    act(() => time.advance(4000));
+    expect(within(toasts()).getByRole('link', { name: '로그인 페이지 열기' })).toBeTruthy();
+    expect(toasts().textContent).toContain('ABCD-EFGH');
+    expect(toasts().textContent).toContain('로그인이 진행 중이다');
+    act(() => time.advance(1000));
+    expect(toasts().textContent).not.toContain('로그인이 진행 중이다');
+    expect(within(toasts()).getByRole('link', { name: '로그인 페이지 열기' })).toBeTruthy();
+
+    // Reading new accounts while login.active is still true preserves the login toast.
+    f.state.data = {
+      ...f.state.data,
+      accounts: [...(f.state.data.accounts ?? []), { provider: 'codex', key: 'codex-new', rank: 3, name: 'New', connected: true }],
+    };
+    await act(async () => { await f.controller.refresh(true); });
+    expect(within(toasts()).getByRole('link', { name: '로그인 페이지 열기' })).toBeTruthy();
+
+    // Finishing with a login error closes the login toast.
+    f.state.data = { ...f.state.data, login: { seq: 1, active: false }, login_error: { provider: 'codex', message: 'denied', at: '2026-01-01T00:00:00Z' } };
+    await act(async () => { await f.controller.refresh(true); });
+    expect(within(toasts()).queryByRole('link', { name: '로그인 페이지 열기' })).toBeNull();
+
+    // A failing /provider/connect request clears pending state and closes any existing login toast.
+    const failedConnect = deferred<Response>();
+    f.state.post = failedConnect.promise;
+    await startCodexLogin();
+    act(() => { toastStore.show({ title: '로그인', key: 'login', kind: 'info', stay: true }); });
+    expect(toastStore.getSnapshot().some(item => item.key === 'login')).toBe(true);
+    await act(async () => { failedConnect.resolve(Response.json({ error: 'login request failed' }, { status: 503 })); });
+    expect(within(screen.getByRole('dialog', { name: '계정 추가' })).getByRole('alert').textContent).toBe('login request failed');
+    expect(toastStore.getSnapshot().some(item => item.key === 'login')).toBe(false);
+  } finally {
+    window.open = originalOpen;
+  }
+});
+
+it.each(['visibility', 'project', 'activity'] as const)('releases refreshBusy and keeps stale failures silent after %s invalidation', async mode => {
+  const user = userEvent.setup(), toastStore = new ToastStore();
+  const f = await mount(initial(), undefined, false, providerRows, toastStore);
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const button = () => screen.getByRole('button', { name: '계정 정보 새로고침' }) as HTMLButtonElement;
+  const seed = (project: string) => {
+    const message = base(project);
+    return { sources: [{ ...message.sources[0], current: true, snapshot: { ...message.sources[0].snapshot, providers: providerRows } }] };
+  };
+  const leave = () => {
+    if (mode === 'visibility') act(() => f.store.setVisible(false));
+    else if (mode === 'project') act(() => f.store.base(seed('B')));
+    else act(() => f.setMode('hidden'));
+  };
+  const back = () => {
+    if (mode === 'visibility') act(() => f.store.setVisible(true));
+    else if (mode === 'project') act(() => f.store.base(seed('A')));
+    else act(() => f.setMode('visible'));
+  };
+
+  // Case 1: invalidate while in-flight, settle stale failure while away, then return -> button is enabled and starts a fresh refresh.
+  const firstPost = deferred<Response>();
+  f.state.post = firstPost.promise;
+  await user.click(button());
+  expect(button().disabled).toBe(true);
+  expect(button().getAttribute('aria-busy')).toBe('true');
+  leave();
+  await act(async () => firstPost.resolve(Response.json({ error: 'stale failure' }, { status: 503 })));
+  back();
+  expect(toastStore.getSnapshot()).toHaveLength(0);
+  expect(button().disabled).toBe(false);
+  expect(button().getAttribute('aria-busy')).toBeNull();
+
+  // Case 2: invalidate, return BEFORE old request settles, start a new refresh, then settle old failure -> old stays silent and does not drop new busy.
+  const stalePost = deferred<Response>(), freshPost = deferred<Response>();
+  f.state.post = stalePost.promise;
+  await user.click(button());
+  expect(button().disabled).toBe(true);
+  leave();
+  back();
+  expect(button().disabled).toBe(false);
+  const beforeFresh = f.posts().length;
+  f.state.post = freshPost.promise;
+  await user.click(button());
+  expect(f.posts()).toHaveLength(beforeFresh + 1);
+  expect(button().disabled).toBe(true);
+  await act(async () => stalePost.resolve(Response.json({ error: 'late stale failure' }, { status: 503 })));
+  expect(toastStore.getSnapshot()).toHaveLength(0);
+  expect(button().disabled).toBe(true);
+  await act(async () => freshPost.resolve(Response.json({})));
+  await waitFor(() => expect(button().disabled).toBe(false));
+  expect(button().getAttribute('aria-busy')).toBeNull();
+  expect(toastStore.getSnapshot()).toHaveLength(0);
 });

@@ -4,40 +4,56 @@ import { t, langCode } from '../app/language';
 import type { EngineState } from '../data';
 import { useConsoleData, useHomeEngine, useDataSelector } from '../data';
 import { Button, StatusIndicator } from '../parts/controls';
-import { EngineToasts, ModalDialog, SurfacePopover } from '../parts/surfaces';
+import { EngineToasts, ModalDialog, SurfacePopover, useOptionalToasts } from '../parts/surfaces';
 import { useActions } from './actions';
-import { EngineControl, engineLabel, engineProjects, workingProjects, workItem, workName } from './engine';
+import { EngineControl, engineLabel, engineProjects, engineStatus, workingProjects, workItem, workName } from './engine';
 
 export function EngineMenu() {
-  const store = useConsoleData(), engine = useHomeEngine(), actions = useActions();
+  const store = useConsoleData(), engine = useHomeEngine(), actions = useActions(), toasts = useOptionalToasts();
   const [control] = useState(() => new EngineControl(store, actions));
   useEffect(() => control.start(), [control]);
-  const { pending, error } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
-  const [confirm, setConfirm] = useState(false), [uiError, setUiError] = useState(''), [uiBusy, setUiBusy] = useState(false);
-  const uiPending = useRef(false);
+  const { pending, pendingActions, notice, cleared } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
+  const [confirm, setConfirm] = useState(false);
+  const shownNotice = useRef(0), shownCleared = useRef(0);
+  useEffect(() => {
+    if (!toasts) return;
+    const applyNotice = () => {
+      if (!notice || notice.seq === shownNotice.current) return;
+      shownNotice.current = notice.seq;
+      toasts.show({ title: notice.message, key: notice.key, kind: notice.kind });
+    };
+    const applyCleared = () => {
+      if (!cleared || cleared.seq === shownCleared.current) return;
+      shownCleared.current = cleared.seq;
+      toasts.closeKey(cleared.key);
+    };
+    if (cleared && notice && cleared.seq < notice.seq) { applyCleared(); applyNotice(); }
+    else { applyNotice(); applyCleared(); }
+  }, [notice, cleared, toasts]);
   const names = pending ? '' : [...new Set(workingProjects(engine).flatMap(project => (project.observation?.background ?? []).map(work => workName(work.stage))))].join(', ');
   const label = pendingLabel(pending?.action, engine);
-  const stopped = engine?.state === 'stopped';
-  const restart = async () => {
-    if (uiPending.current) return;
-    uiPending.current = true; setUiBusy(true); setUiError('');
-    try { await actions.run('ui-restart'); }
-    catch (failure) { setUiError(failure instanceof Error ? failure.message : String(failure)); }
-    finally { uiPending.current = false; setUiBusy(false); }
+  const readable = Boolean(engine && !engine.error), stopped = engine?.state === 'stopped';
+  const engineBusy = pendingActions.has('engine-start') || pendingActions.has('engine-stop');
+  const restartBusy = pendingActions.has('ui-restart');
+  const onAction = (key: string | number) => {
+    if (key === 'restart') { void control.request('ui-restart'); return; }
+    if (stopped) { void control.request('engine-start'); return; }
+    if (pendingActions.size) { void control.request('engine-stop'); return; }
+    setConfirm(true);
   };
   return <>
     <MenuTrigger><EngineTrigger engine={engine} label={label} names={names} /><SurfacePopover className="header-engine-popover">
+      {!readable && <p className="header-engine-unavailable">{t('상태 확인 불가')}</p>}
       <AriaMenu className="surface-menu" aria-label={t('엔진 제어')} aria-labelledby=""
-        disabledKeys={[...(pending || !engine || engine.error ? ['engine'] : []), ...(uiBusy ? ['restart'] : [])]}
-        onAction={key => { if (key === 'restart') void restart(); else if (stopped) void control.request('engine-start'); else setConfirm(true); }}>
-        <MenuItem id="engine" textValue={label} className="surface-item" data-danger={!stopped}>
+        disabledKeys={[...(engineBusy ? ['engine'] : []), ...(restartBusy ? ['restart'] : [])]}
+        onAction={onAction}>
+        {readable && <MenuItem id="engine" textValue={label} className="surface-item" data-danger={!stopped}>
           <Text slot="label">{pending ? label : stopped ? t('엔진 켜기') : t('엔진 끄기')}</Text>
           {stopped && <Text slot="description" className="surface-description">{t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}</Text>}
-        </MenuItem>
+        </MenuItem>}
         <MenuItem id="restart" textValue={t('UI 재시작')} className="surface-item"><Text slot="label">{t('UI 재시작')}</Text></MenuItem>
       </AriaMenu><Observations engine={engine} />
     </SurfacePopover></MenuTrigger>
-    {(error || uiError) && <span role="alert" className="header-error">{error || uiError}</span>}
     <ModalDialog isOpen={confirm} onOpenChange={setConfirm} title={t('엔진 끄기')} description={t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}
       footer={<><Button autoFocus onPress={() => setConfirm(false)}>{t('취소')}</Button>
         <Button variant="dangerConfirm" onPress={() => { setConfirm(false); void control.request('engine-stop'); }}>{t('엔진 끄기')}</Button></>}>{null}</ModalDialog>
@@ -49,7 +65,7 @@ function pendingLabel(action: string | undefined, engine?: EngineState) {
 }
 function EngineTrigger({ engine, label, names }: { engine?: EngineState; label: string; names: string }) {
   return <>{engine && <EngineToasts engine={engine} />}<Button className="header-engine" aria-label={t('엔진 상태 · {0}', label + (names ? ' · ' + names : ''))}>
-    <StatusIndicator status={engine?.restarting ? 'warn' : engine?.state === 'running' ? 'running' : 'pending'} label={label} />
+    <StatusIndicator status={engineStatus(engine)} label={label} />
     {names && <span className="header-engine-work">· {names}</span>}
   </Button></>;
 }
