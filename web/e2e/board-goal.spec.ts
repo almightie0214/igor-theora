@@ -64,4 +64,66 @@ test.describe('touch Goal board', () => {
     await expect(page).toHaveURL(/\/goal\//);
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
   });
+
+  test('long Goal title with wait and priority chips stays readable on two lines and opens the Goal on 390px touch', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = '선행 대기와 파일 대기와 우선순위가 모두 붙은 매우 긴 Goal 제목 확인용';
+    const snapshot = {
+      project: { id: 'A', name: 'Alpha', prefix: 'AL' },
+      goals: [
+        {
+          id: 'busy-goal', project: 'A', seq: 20, title, status: 'open', total: 2, done: 1, priority: 1,
+          waits_for: [{ goal: 'peer', seq: 3, kind: 'dep' }, { goal: 'other', seq: 7, kind: 'touches' }],
+        },
+        { id: 'peer', project: 'A', seq: 3, title: 'Peer Goal', status: 'open', total: 1, done: 0 },
+      ],
+      tasks: [
+        { id: 't1', project: 'A', goal: 'busy-goal', seq: 1, title: 'First Task', status: 'ready' },
+      ],
+      graph_tasks: [],
+      execution: { available: false, generation: 1 },
+    };
+    await page.route('**/api/projects', route => route.fulfill({ json: { projects: [{ id: 'A', name: 'Alpha' }] } }));
+    await page.route('**/events*', route => route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: base\ndata: ${JSON.stringify({ sources: [{ project: 'A', current: true, after: 1, snapshot }] })}\n\n`,
+    }));
+    await page.goto('/tasks?view=goals');
+    const table = page.getByRole('grid', { name: 'Goal별', exact: true });
+    const link = table.getByRole('link', { name: title, exact: true });
+    await expect(link).toBeVisible();
+    const row = link.locator('xpath=ancestor::tr[1]');
+    await expect(row.getByText('선행 AL-3')).toBeVisible();
+    await expect(row.getByText('파일 대기 AL-7')).toBeVisible();
+    await expect(row.getByText('우선 1')).toBeVisible();
+
+    const metrics = await link.evaluate(node => {
+      const linkBox = node.getBoundingClientRect();
+      const target = node.firstElementChild instanceof HTMLElement ? node.firstElementChild : node;
+      const box = target.getBoundingClientRect();
+      const container = node.parentElement!;
+      const range = document.createRange();
+      const textNode = target.firstChild;
+      if (!textNode) return { width: 0, height: 0, visibleLines: 0, verticalOverflow: true };
+      range.selectNodeContents(textNode);
+      const visibleLines = new Set(
+        [...range.getClientRects()]
+          .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
+          .map(rect => Math.round(rect.top)),
+      ).size;
+      return {
+        width: linkBox.width,
+        height: linkBox.height,
+        visibleLines,
+        verticalOverflow: container.scrollHeight > container.clientHeight + 1,
+      };
+    });
+    expect(metrics.width).toBeGreaterThanOrEqual(44);
+    expect(metrics.height).toBeGreaterThanOrEqual(44);
+    expect(metrics.visibleLines).toBe(2);
+    expect(metrics.verticalOverflow).toBe(false);
+
+    await link.tap();
+    await expect(page).toHaveURL(/\/goal\/busy-goal\?project=A$/);
+  });
 });

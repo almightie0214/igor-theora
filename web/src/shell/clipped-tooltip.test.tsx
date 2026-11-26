@@ -119,3 +119,189 @@ it('skips elements that already have a title or another tooltip and ignores touc
   act(() => { vi.advanceTimersByTime(400); });
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
+
+it('shows tooltip on keyboard focus for table cells, column headers and selectable menu item ARIA roles', () => {
+  render(<Shell>
+    <main>
+      <table role="grid">
+        <thead>
+          <tr>
+            <th role="columnheader" tabIndex={0} data-testid="colhead">
+              <span data-testid="colhead-label">잘린 표 열 머리글 이름</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th role="rowheader" tabIndex={0} data-testid="rowhead">
+              <div data-testid="rowhead-label">잘린 행 머리글 제목</div>
+            </th>
+            <td role="gridcell" tabIndex={0} data-testid="gridcell">
+              <div data-testid="gridcell-label">잘린 격자 셀 본문 텍스트</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div role="menu">
+        <div role="menuitemradio" aria-checked="true" tabIndex={0} data-testid="radio">
+          <span data-testid="radio-label">잘린 단일 선택 메뉴 항목</span>
+        </div>
+        <div role="menuitemcheckbox" aria-checked="false" tabIndex={0} data-testid="checkbox">
+          <span data-testid="checkbox-label">잘린 다중 선택 메뉴 항목</span>
+        </div>
+      </div>
+    </main>
+  </Shell>);
+  const cases = [
+    ['colhead', 'colhead-label', '잘린 표 열 머리글 이름'],
+    ['rowhead', 'rowhead-label', '잘린 행 머리글 제목'],
+    ['gridcell', 'gridcell-label', '잘린 격자 셀 본문 텍스트'],
+    ['radio', 'radio-label', '잘린 단일 선택 메뉴 항목'],
+    ['checkbox', 'checkbox-label', '잘린 다중 선택 메뉴 항목'],
+  ] as const;
+  for (const [, labelId] of cases) setEllipsisLayout(screen.getByTestId(labelId), true);
+
+  for (const [hostId, , expected] of cases) {
+    const host = screen.getByTestId(hostId);
+    fireEvent.focusIn(host);
+    expect(screen.getByRole('tooltip').textContent).toBe(expected);
+    fireEvent.focusOut(host);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  }
+});
+
+it('keeps a visible focus tooltip repositioned across scroll, closes when out of view or on pointer scroll, and resets coordinates before remeasuring', () => {
+  render(<Shell>
+    <main>
+      <div data-testid="scroller" style={{ overflowY: 'auto' }}>
+        <a href="/task/g/a" data-testid="left-link">왼쪽으로 옮길 매우 긴 잘린 제목</a>
+        <a href="/task/g/b" data-testid="right-link">오른쪽 끝 잘린 제목</a>
+      </div>
+    </main>
+  </Shell>);
+  const scroller = screen.getByTestId('scroller');
+  const leftLink = screen.getByTestId('left-link');
+  const rightLink = screen.getByTestId('right-link');
+  setEllipsisLayout(leftLink, true);
+  setEllipsisLayout(rightLink, true);
+
+  const rect = (left: number, top: number, width: number, height: number): DOMRect => ({
+    left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+  });
+  let scrollerBox = rect(0, 100, 1024, 400);
+  let leftBox = rect(40, 260, 120, 20);
+  const rightBox = rect(900, 200, 100, 20);
+  scroller.getBoundingClientRect = () => scrollerBox;
+  leftLink.getBoundingClientRect = () => leftBox;
+  rightLink.getBoundingClientRect = () => rightBox;
+
+  // Focus-triggered scroll keeps the tooltip open and updates its position.
+  fireEvent.focusIn(leftLink);
+  const tip = screen.getByRole('tooltip');
+  expect(tip.textContent).toBe('왼쪽으로 옮길 매우 긴 잘린 제목');
+  const topBefore = tip.style.top;
+  leftBox = rect(40, 180, 120, 20);
+  fireEvent.scroll(scroller);
+  expect(screen.getByRole('tooltip')).toBe(tip);
+  expect(tip.style.top).not.toBe(topBefore);
+
+  // Scrolling the focused anchor outside its scroll container hides display without dropping focus session;
+  // scrolling back into view restores the focus tooltip, and resize unclip/reclip behaves the same way.
+  leftBox = rect(40, 60, 120, 20);
+  fireEvent.scroll(scroller);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  leftBox = rect(40, 220, 120, 20);
+  fireEvent.scroll(scroller);
+  expect(screen.getByRole('tooltip').textContent).toBe('왼쪽으로 옮길 매우 긴 잘린 제목');
+
+  setEllipsisLayout(leftLink, false);
+  fireEvent(window, new Event('resize'));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  setEllipsisLayout(leftLink, true);
+  fireEvent(window, new Event('resize'));
+  expect(screen.getByRole('tooltip').textContent).toBe('왼쪽으로 옮길 매우 긴 잘린 제목');
+
+  // Escape permanently terminates the focus session so later scroll does not reopen the tooltip.
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.scroll(scroller);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  // Pointer tooltip closes immediately on scroll.
+  leftBox = rect(40, 260, 120, 20);
+  pointer(rightLink, 'pointerover');
+  act(() => { vi.advanceTimersByTime(300); });
+  expect(screen.getByRole('tooltip').textContent).toBe('오른쪽 끝 잘린 제목');
+  fireEvent.scroll(scroller);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  // Switching directly from a right-edge pointer tooltip to a left focus tooltip resets inline left/top before measuring.
+  pointer(rightLink, 'pointerover');
+  act(() => { vi.advanceTimersByTime(300); });
+  const mountedTip = screen.getByRole('tooltip');
+  const seenBeforeMeasure: Array<{ left: string; top: string }> = [];
+  mountedTip.getBoundingClientRect = () => {
+    seenBeforeMeasure.push({ left: mountedTip.style.left, top: mountedTip.style.top });
+    return rect(0, 0, 220, 24);
+  };
+  fireEvent.focusIn(leftLink);
+  expect(screen.getByRole('tooltip').textContent).toBe('왼쪽으로 옮길 매우 긴 잘린 제목');
+  expect(seenBeforeMeasure.at(-1)).toEqual({ left: '0px', top: '0px' });
+
+  // Disconnecting or hiding the anchor via invalid layout clears the tooltip node cleanly.
+  scrollerBox = rect(0, 100, 1024, 400);
+  const other = document.createElement('div');
+  other.setAttribute('role', 'tooltip');
+  other.textContent = '다른 툴팁';
+  document.body.append(other);
+  fireEvent.scroll(scroller);
+  expect(screen.getAllByRole('tooltip')).toEqual([other]);
+  other.remove();
+});
+
+it('retains a focus session when focusin precedes async nested scroll-into-view and reveals the tooltip once visible', () => {
+  render(<Shell>
+    <main>
+      <div data-testid="outer" style={{ overflowY: 'auto' }}>
+        <div data-testid="inner" style={{ overflowX: 'auto' }}>
+          <table role="grid">
+            <tbody>
+              <tr>
+                <td role="gridcell" tabIndex={0} data-testid="offscreen-cell">
+                  <div data-testid="offscreen-text">비동기 스크롤 뒤 화면 안으로 들어올 잘린 셀</div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </Shell>);
+  const outer = screen.getByTestId('outer');
+  const inner = screen.getByTestId('inner');
+  const cell = screen.getByTestId('offscreen-cell');
+  const text = screen.getByTestId('offscreen-text');
+  setEllipsisLayout(text, true);
+
+  const rect = (left: number, top: number, width: number, height: number): DOMRect => ({
+    left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
+  });
+  outer.getBoundingClientRect = () => rect(0, 100, 600, 300);
+  inner.getBoundingClientRect = () => rect(0, 100, 400, 300);
+  // Initially outside both inner (x > 400) and outer (y > 400), simulating React Aria focus({ preventScroll: true }).
+  let textBox = rect(460, 520, 120, 20);
+  text.getBoundingClientRect = () => textBox;
+
+  fireEvent.focusIn(cell);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  // First scroll (inner horizontal scrollIntoView) brings x inside inner, still below outer bottom.
+  textBox = rect(120, 520, 120, 20);
+  fireEvent.scroll(inner);
+  expect(screen.queryByRole('tooltip')).toBeNull();
+
+  // Second scroll (outer vertical scrollIntoViewport) brings y inside outer; tooltip now appears.
+  textBox = rect(120, 240, 120, 20);
+  fireEvent.scroll(outer);
+  expect(screen.getByRole('tooltip').textContent).toBe('비동기 스크롤 뒤 화면 안으로 들어올 잘린 셀');
+});

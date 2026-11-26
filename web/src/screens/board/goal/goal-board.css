@@ -1,5 +1,5 @@
-.goal-board-title { display:flex; align-items:center; min-width:0; gap:var(--sp-2); }
-.goal-board-title > a { flex:1; min-width:0; overflow:hidden; font-weight:600; color:var(--text); text-decoration:none; }
+.goal-board-title { display:flex; align-items:center; min-width:0; gap:var(--sp-2); overflow-x:auto; overflow-y:hidden; }
+.goal-board-title > a { flex:1 0 min(120px, 100%); min-width:min(120px, 100%); overflow:hidden; font-weight:600; color:var(--text); text-decoration:none; }
 .goal-board-title-text { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .goal-board-title > a:hover { text-decoration:underline; }
 .goal-board-meta { display:flex; gap:var(--sp-2); flex:none; color:var(--text-sub); font-size:var(--fs-sm); font-variant-numeric:tabular-nums; }
@@ -7,7 +7,6 @@
 .goal-board .table-group td:last-child .detail-execution { display:flex; align-items:center; justify-content:flex-end; }
 .goal-board .table-group td:last-child { overflow:auto; }
 @media (hover:none),(pointer:coarse) {
-  .goal-board-title { overflow:auto; }
   .goal-board-title > a { min-height:44px; display:flex; align-items:center; }
   .goal-board-title-text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
 }
