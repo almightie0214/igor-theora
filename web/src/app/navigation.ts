@@ -5,6 +5,32 @@ import type { Route } from './route';
 
 export const CurrentProjectContext = createContext('');
 const change = 'theora:navigate';
+const leaveBlockers = new Set<symbol>();
+let blockedLocation: { href: string; state: unknown } | null = null;
+
+function onBlockedPopstate(event: PopStateEvent) {
+  if (!blockedLocation || leaveBlockers.size === 0) return;
+  event.stopImmediatePropagation();
+  window.history.pushState(blockedLocation.state, '', blockedLocation.href);
+}
+
+export function isLeaveBlocked(): boolean {
+  return leaveBlockers.size > 0;
+}
+
+export function blockLeave(): () => void {
+  const token = Symbol('leave-block');
+  if (leaveBlockers.size === 0) {
+    blockedLocation = { href: window.location.href, state: window.history.state };
+    window.addEventListener('popstate', onBlockedPopstate, true);
+  }
+  leaveBlockers.add(token);
+  return () => {
+    if (!leaveBlockers.delete(token) || leaveBlockers.size > 0) return;
+    window.removeEventListener('popstate', onBlockedPopstate, true);
+    blockedLocation = null;
+  };
+}
 
 function subscribe(listener: () => void) {
   window.addEventListener(change, listener);
@@ -80,6 +106,7 @@ function navigationAddress(url: URL, currentProject: string) {
 }
 
 function commitAddress({ address, activeBoardView }: ReturnType<typeof navigationAddress>, replace = false) {
+  if (isLeaveBlocked()) return;
   if (address.url.href === href()) { window.dispatchEvent(new Event(change)); return; }
   // Usage and decisions can retain a selection absent from their URL.
   const keepsSelection = address.path === '/usage' || address.list === 'decisions';
@@ -118,5 +145,6 @@ export function followInternalLink(event: MouseEvent, match: (address: Address) 
   const prepared = navigationAddress(url, currentProject);
   if (!match(prepared.address)) return;
   event.preventDefault();
+  if (isLeaveBlocked()) return;
   commitAddress(prepared);
 }

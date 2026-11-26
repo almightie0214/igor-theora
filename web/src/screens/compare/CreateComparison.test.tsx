@@ -6,8 +6,11 @@ import { mountCompare } from './test-helpers';
 
 async function pick(scope: HTMLElement, role: string, model: string) {
   const user = userEvent.setup();
+  const [provider, name] = model.split('/');
+  const groupName = provider === 'claude' ? 'Claude' : 'Codex';
   await user.click(within(scope).getByRole('button', { name: new RegExp(role), expanded: false }));
-  await user.click(await screen.findByRole('option', { name: model }));
+  const group = await screen.findByRole('group', { name: groupName });
+  await user.click(within(group).getByRole('option', { name }));
 }
 async function fillPlan() {
   const user = userEvent.setup();
@@ -178,4 +181,18 @@ it('adds and removes arms with a minimum of two and cancels without a write', as
   await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(opener));
   expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
+});
+
+it('groups model options by connected provider and omits disconnected providers', async () => {
+  mountCompare();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: '비교 만들기' }));
+  const dialog = screen.getByRole('dialog', { name: '비교 만들기' });
+  await user.click(within(dialog).getByRole('button', { name: /심판/, expanded: false }));
+  const codex = await screen.findByRole('group', { name: 'Codex' });
+  const claude = screen.getByRole('group', { name: 'Claude' });
+  expect(within(codex).getByRole('option', { name: 'impl' })).toBeTruthy();
+  expect(within(claude).getByRole('option', { name: 'grade' })).toBeTruthy();
+  expect(screen.queryByRole('group', { name: 'xAI' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'disconnected-model' })).toBeNull();
 });

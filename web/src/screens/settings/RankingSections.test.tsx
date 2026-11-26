@@ -315,3 +315,23 @@ it('shares a models failure across ChatModel and RolesModels without auto-retryi
   expect(rolesArea.getByRole('checkbox', { name: 'codex:sol' })).toBeTruthy();
   expect(modelCalls()).toBe(2);
 });
+
+it('gives Google API key its own section heading and opens accounts tab for /settings/none with late model preservation', async () => {
+  const held = deferred<Response>();
+  const f = mountSettings('/settings/none');
+  f.state.modelsRead = held.promise;
+  await screen.findByRole('heading', { name: '판정' });
+  expect(screen.getByRole('heading', { name: 'Google API 키' }).closest('section')?.id).toBe('google-key');
+  expect(screen.getByRole('link', { name: 'Provider 계정', hidden: true }).getAttribute('aria-current')).toBe('page');
+
+  await choose('판정 방식', '채팅 모델');
+  expect(box('judge').getByText('목록 받는 중…')).toBeTruthy();
+  const trigger = screen.getByRole('button', { name: /^모델 선택 채팅 모델$/ });
+  trigger.focus();
+  await act(async () => held.resolve(Response.json(f.state.models)));
+  f.state.modelsRead = null;
+  await screen.findByText('연결된 계정의 모델만 고를 수 있습니다.');
+  expect(document.activeElement).toBe(trigger);
+  await userEvent.setup().click(trigger);
+  expect(await screen.findByRole('option', { name: 'sol' })).toBeTruthy();
+});

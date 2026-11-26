@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScreenProps } from '../../app/route';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
@@ -11,6 +11,7 @@ import { UsageResults } from './UsageResults';
 import type { UsageAnalysisData, UsageRateMetric } from './charts';
 import { usageDimensions } from './charts/format';
 import { Facets, FilterChips, GroupingControls, PeriodForm } from './UsageControls';
+import { UsagePlaceContext, useUsagePlace } from './place';
 import { apiQuery, initialQuery, narrowQuery, periodQuery, readSelection, restorePeriod, setValues } from './query';
 import { useUsageHome, useUsageRead, useUsageRevision } from './useUsageRead';
 import type { UsageRead } from './useUsageRead';
@@ -53,18 +54,21 @@ function UsageReadStatus({ read, retry }: { read: UsageRead<UsageAnalysisData>; 
 }
 export function UsageScreen({ address }: ScreenProps) {
   const navigate = useNavigate(), visible = useDataSelector(state => state.visible);
+  const mainRef = useRef<HTMLElement>(null);
   const { providers, judge } = useUsageHome();
   const raw = address.query.toString(), query = useMemo(() => initialQuery(new URLSearchParams(raw)), [raw]);
   const path = address.url.pathname;
-  const move = (q: URLSearchParams) => navigate(path + '?' + q);
   const normalized = query.toString();
-  useEffect(() => { if (raw !== normalized) navigate(path + '?' + normalized, { replace: true }); }, [raw, normalized, navigate, path]);
+  const placeKey = path + '?' + normalized;
+  useEffect(() => { if (raw !== normalized) navigate(placeKey, { replace: true }); }, [raw, normalized, navigate, placeKey]);
   const [retry, setRetry] = useState(0), revision = useUsageRevision(tables);
   const read = useUsageRead<UsageAnalysisData>('/api/usage?' + apiQuery(query), revision + ':' + retry, visible);
   const data = useMemo(() => read.data ? withNames(read.data) : undefined, [read.data]);
   const [options, setOptions] = useState<UsageAnalysisData | undefined>(undefined);
   if (data && data !== options) setOptions(data);
   const facetData = data || options;
+  const { context: placeContext, captureBeforeMove } = useUsagePlace(mainRef, placeKey, Boolean(data));
+  const move = (q: URLSearchParams) => { captureBeforeMove(); navigate(path + '?' + q); };
   const selected = readSelection(query.get('pick')), hiddenRates = query.getAll('hide').filter((value): value is UsageRateMetric => value === 'hit' || value === 'reuse');
   const narrowed = data ? narrowQuery(query, data, selected) : null;
   const restored = restorePeriod(query);
@@ -72,13 +76,13 @@ export function UsageScreen({ address }: ScreenProps) {
     let q = new URLSearchParams(query); for (const key of Object.keys(usageDimensions())) q = setValues(q, key, []);
     q.delete('pick'); move(q);
   };
-  return <main className="usage-screen">
+  return <UsagePlaceContext value={placeContext}><main ref={mainRef} className="usage-screen">
     <h1 className="usage-visually-hidden">{t('사용량')}</h1>
     {visible && <QuotaRefresh />}
     <HeaderTools><GroupingControls query={query} move={move} /></HeaderTools>
     <PeriodForm query={query} move={move} />
     <Facets query={query} data={facetData} providers={providers} fresh={!!data && !read.busy && !read.error} move={move} />
-    <div className="usage-controls-row"><FilterChips query={query} data={facetData} providers={providers} move={move} />
+    <div className="usage-controls-row" data-usage-scroll="controls:chips"><FilterChips query={query} data={facetData} providers={providers} move={move} />
       {restored && <SmallLabelButton onPress={() => move(restored)}>{t('기간 되돌리기')}</SmallLabelButton>}
       {narrowed && <SmallLabelButton onPress={() => move(narrowed)}>{t('선택 조건으로 좁히기')}</SmallLabelButton>}
       {data && <WindowControls data={data} query={query} move={move} />}</div>
@@ -86,5 +90,5 @@ export function UsageScreen({ address }: ScreenProps) {
     {facetData && <UsageResults loading={!data} data={facetData} judge={judge} providers={providers} view={{ selected, hiddenRates }} onClearFilters={clear}
       onSelect={selection => move(setValues(query, 'pick', [JSON.stringify(selection)]))}
       onToggleRate={metric => { const rates = new Set(hiddenRates); if (rates.has(metric)) rates.delete(metric); else rates.add(metric); move(setValues(query, 'hide', [...rates])); }} />}
-  </main>;
+  </main></UsagePlaceContext>;
 }

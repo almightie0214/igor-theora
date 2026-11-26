@@ -24,6 +24,7 @@ function destination(data: unknown) {
   if (!url || url.origin !== window.location.origin) return;
   const address = readAddress(url);
   if (!address.legacyScreen && address.path !== '/' && address.path !== '/inbox') return;
+  if (address.legacyScreen === 'settings' && !address.settingsTab) return;
   return url;
 }
 function sameChat(url: URL) {

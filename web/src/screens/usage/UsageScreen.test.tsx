@@ -141,3 +141,42 @@ it('revokes old query/visibility ownership, coalesces invalidations and retains 
   await settle(); expect(screen.queryByRole('button', { name: '기간 되돌리기' })).toBeNull();
   await waitFor(() => expect(screen.queryByText('조회 중')).toBeNull());
 });
+
+it('remembers scroll, open details and expanded reads per usage address across back and forward navigation', async () => {
+  const f = mountUsage(); await settle(); const u = user();
+  const shell = f.container.querySelector<HTMLElement>('.shell-screen')!;
+  const tableA = f.container.querySelector<HTMLElement>('.table-scroll')!;
+  const summaryRead = () => f.container.querySelector<HTMLDetailsElement>('details[data-usage-details="summary:input"]')!;
+  const outputRead = () => f.container.querySelector<HTMLDetailsElement>('details[data-usage-details="summary:output"]')!;
+  shell.scrollTop = 240; fireEvent.scroll(shell);
+  tableA.scrollLeft = 64; fireEvent.scroll(tableA);
+  summaryRead().open = true; fireEvent(summaryRead(), new Event('toggle'));
+  await u.click(within(screen.getByRole('grid', { name: '상세 사용량' })).getByRole('button', { name: 'm1' }));
+  expect(within(screen.getByRole('grid', { name: '상세 사용량' })).getByRole('button', { name: 'm1' }).getAttribute('aria-expanded')).toBe('true');
+
+  // Move to another usage address and change scroll/disclosures there.
+  await grouping('집계 기준', '프로바이더');
+  shell.scrollTop = 40; fireEvent.scroll(shell);
+  summaryRead().open = false; fireEvent(summaryRead(), new Event('toggle'));
+  outputRead().open = true; fireEvent(outputRead(), new Event('toggle'));
+
+  // Leave usage completely, then return via Back to B, Back to A, and Forward to B.
+  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await screen.findByRole('heading', { name: 'Tasks' });
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(40));
+  expect(summaryRead().open).toBe(false);
+  expect(outputRead().open).toBe(true);
+
+  await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(240));
+  expect(f.container.querySelector<HTMLElement>('.table-scroll')!.scrollLeft).toBe(64);
+  expect(summaryRead().open).toBe(true);
+  expect(outputRead().open).toBe(false);
+  expect(within(screen.getByRole('grid', { name: '상세 사용량' })).getByRole('button', { name: 'm1' }).getAttribute('aria-expanded')).toBe('true');
+
+  await act(async () => { window.history.forward(); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(shell.scrollTop).toBe(40));
+  expect(summaryRead().open).toBe(false);
+  expect(outputRead().open).toBe(true);
+});

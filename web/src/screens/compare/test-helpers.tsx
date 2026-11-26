@@ -8,8 +8,16 @@ import { ReloadActivity, ReloadBoundary } from '../../header/ReloadBoundary';
 import { CompareScreen } from './CompareScreen';
 import type { CandidatePage, Comparison, Report } from './types';
 
-export const models = { codex: [{ id: 'impl', reasoning_efforts: ['low', 'medium', 'high'], service_tiers: [{ id: 'priority', name: 'Fast' }] }],
-  claude: [{ id: 'review', reasoning_efforts: ['high'] }, { id: 'grade', reasoning_efforts: ['high'] }] };
+export const providers = [
+  { id: 'codex', name: 'Codex', connected: true },
+  { id: 'claude', name: 'Claude', connected: true },
+  { id: 'xai', name: 'xAI', connected: false },
+];
+export const models = {
+  codex: [{ id: 'impl', reasoning_efforts: ['low', 'medium', 'high'], service_tiers: [{ id: 'priority', name: 'Fast' }] }],
+  claude: [{ id: 'review', reasoning_efforts: ['high'] }, { id: 'grade', reasoning_efforts: ['high'] }],
+  xai: [{ id: 'disconnected-model', reasoning_efforts: ['high'] }],
+};
 export const report = (): Report => ({ id: 'sample', goal: 'theora-compare-sample', goal_seq: 12, created_at: '2026-01-01T00:00:00Z', stopped: true,
   grader: { provider: 'claude', model: 'grade' }, arms: [
     { name: 'a', provider: 'codex', model: 'impl', implementer: { provider: 'codex', model: 'impl', effort: 'high', fallback: [{ provider: 'claude', model: 'next' }] },
@@ -40,7 +48,13 @@ export function mountCompare(path = '/compare?project=B', initialReport = report
     if (url.pathname === '/api/compare/candidates') return state.candidateReply?.(url) ?? Response.json(state.candidates);
     return state.read ?? Response.json(url.pathname === '/api/compare' ? { compares: state.list } : state.report);
   });
-  const store = new ConsoleStore(api); store.base(base('A')); store.base(base('B')); store.setVisible(true);
+  const store = new ConsoleStore(api);
+  for (const project of ['A', 'B']) {
+    const seed = base(project);
+    seed.sources[0].snapshot = { ...seed.sources[0].snapshot, providers };
+    store.base(seed);
+  }
+  store.setVisible(true);
   function Screen() { return <CompareScreen address={useAddress()} />; }
   const content = (visible: boolean) => <ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary><HeaderToolsProvider>
     <HeaderToolSlot name="create" /><ReloadActivity mode={visible ? 'visible' : 'hidden'}><Screen /></ReloadActivity>

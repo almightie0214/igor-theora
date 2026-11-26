@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { deferred } from '../../data/test-helpers';
@@ -153,4 +153,53 @@ it('saves retro frequency and time, reports run failure, and shows actual run st
   await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
   await screen.findByText('실행 중');
   expect(screen.queryByText('save refused')).toBeNull();
+});
+
+it('groups cache statistics by provider display name, shows empty provider rows and collection start footer', async () => {
+  mountSettings('/settings/execution', {
+    providers: [
+      { id: 'codex', name: 'Codex', connected: true },
+      { id: 'claude', name: 'Claude', connected: true },
+      { id: 'hive', name: 'Hive', connected: false },
+    ],
+  });
+  await screen.findByText('opus');
+  const grid = screen.getByRole('grid', { name: '프롬프트 캐시' });
+  const rows = within(grid).getAllByRole('row').map(row => row.textContent ?? '');
+  expect(rows.some(text => text.includes('Codex'))).toBe(true);
+  expect(rows.some(text => text.includes('Claude'))).toBe(true);
+  expect(rows.some(text => text.includes('Hive'))).toBe(true);
+  expect(within(grid).getAllByText('최근 7일 기록 없음')).toHaveLength(2);
+  expect(within(grid).queryByRole('button', { name: /Codex|Claude|Hive/ })).toBeNull();
+  const note = document.querySelector('#cache-section p.settings-note')!;
+  expect(note.textContent).toContain('집계 시작');
+  expect(note.querySelector('time')?.getAttribute('datetime')).toBe('2026-01-01T00:00:00.000Z');
+});
+
+it('uses profiles=1 on accounts entry and login signals, but not on notify tab or off-screen reads', async () => {
+  const user = userEvent.setup(), f = mountSettings('/settings/accounts');
+  await screen.findByRole('heading', { name: '판정' });
+  const settingsCalls = () => f.calls.filter(call => call.path === '/api/settings').map(call => call.full);
+  expect(settingsCalls()).toEqual(['/api/settings?profiles=1']);
+
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(settingsCalls()).toHaveLength(2));
+  expect(settingsCalls().at(-1)).toBe('/api/settings?profiles=1');
+
+  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+  await screen.findByRole('heading', { name: '자가개선' });
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  await waitFor(() => expect(settingsCalls()).toHaveLength(3));
+  expect(settingsCalls().at(-1)).toBe('/api/settings');
+  act(() => f.store.tables({ project: 'A', tables: ['runs'] }));
+  await waitFor(() => expect(settingsCalls()).toHaveLength(4));
+  expect(settingsCalls().at(-1)).toBe('/api/settings');
+
+  await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
+  act(() => f.store.setVisible(false));
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  expect(settingsCalls()).toHaveLength(4);
+  act(() => f.store.setVisible(true));
+  await waitFor(() => expect(settingsCalls()).toHaveLength(5));
+  expect(settingsCalls().at(-1)).toBe('/api/settings');
 });
