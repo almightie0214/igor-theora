@@ -13,7 +13,7 @@ export const task = (id = 't', goal = 'g', project = 'A'): TaskRow => ({ id, goa
   seq: id === 't' ? 1 : 2, status: 'running', stage: 'implement', execution: { generation: 1, selected: true, active: true },
   human_questions: [], pending_inputs: [] });
 export const head = (id = 'g', project = 'A'): Row => ({ id, seq: id === 'g' ? 1 : 2, title: `${project} ${id}`, status: 'running', done: 0, total: 2 });
-export function screenFixture() {
+export function screenFixture(settings: Record<string, unknown> = { roles: {}, models: {} }) {
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const writes = new Requests(), logs = new Requests(), calls: { path: string; init: RequestInit }[] = [];
   const detailGates: ReturnType<typeof deferred<Response>>[] = [];
@@ -27,7 +27,7 @@ export function screenFixture() {
   const f = readFixture(async (path, init) => {
     calls.push({ path, init });
     if (init.method === 'POST') return writes.fetch(path, init);
-    if (path === '/api/settings') return Response.json({ roles: {}, models: {} });
+    if (path === '/api/settings') return Response.json(settings);
     const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') || 'A';
     if (url.pathname.startsWith('/api/log/')) return logs.fetch(path, init);
     if (path === '/api/design') return Response.json({ chats, projects: [{ id: 'A' }, { id: 'B' }] });

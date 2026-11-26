@@ -1,7 +1,8 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { MouseEvent } from 'react';
 import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
-import { useAddress } from '../../../app/navigation';
+import { isCurrentTabClick, isLeaveBlocked, useAddress } from '../../../app/navigation';
 import { IconButton, SmallLabelButton, Tabs } from '../../../parts/controls';
 import type { TabItem } from '../../../parts/controls';
 import { Callout, Dialog, Markdown, SourceBox } from '../../../parts/surfaces';
@@ -264,6 +265,20 @@ export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, p
   </div>;
 }
 
+function isPlainPrimaryClick(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+function isInternalNavigationClick(event: MouseEvent) {
+  if (isLeaveBlocked()) return false;
+  const link = (event.target as Element | null)?.closest('a[href]');
+  if (!(link instanceof HTMLAnchorElement) || link.hasAttribute('download') || link.hasAttribute('data-document-reload')) return false;
+  if (link.target && link.target !== '_self') return false;
+  if (link.hasAttribute('data-design-goal')) return isPlainPrimaryClick(event);
+  if (!isCurrentTabClick(event)) return false;
+  const target = URL.parse(link.href);
+  return Boolean(target && target.origin === window.location.origin && !target.hash);
+}
+
 export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, chatId, writeText, registration }: {
   drafts: readonly ContentsDraft[];
   selectedId?: string;
@@ -275,8 +290,9 @@ export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, 
 }) {
   const memory = useDraftReadingMemory();
   const url = useAddress().url.href;
-  const [openUrl, setOpenUrl] = useState<string | null>(null);
-  const open = openUrl === url;
+  const [dialog, setDialog] = useState({ open: false, url });
+  if (dialog.open && dialog.url !== url) setDialog({ open: false, url });
+  const open = dialog.open && dialog.url === url;
   const captureRef = useRef<(() => void) | null>(null);
   const closingRef = useRef(false);
   const registerCapture = useCallback((capture: (() => void) | null) => {
@@ -286,18 +302,18 @@ export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, 
   const handleOpenChange = (next: boolean) => {
     if (next) {
       closingRef.current = false;
-      setOpenUrl(url);
+      setDialog({ open: true, url });
     } else {
       closingRef.current = true;
       captureRef.current?.();
-      setOpenUrl(null);
+      setDialog({ open: false, url });
     }
   };
   return <DraftReadingMemoryContext value={memory}>
     <Dialog title={t('초안 전체 보기')} wide isOpen={open} onOpenChange={handleOpenChange}
       trigger={<SmallLabelButton>{t('초안 전체 보기')}</SmallLabelButton>}>
       <div onClick={event => {
-        if ((event.target as Element)?.closest('a[data-design-goal]')) handleOpenChange(false);
+        if (isInternalNavigationClick(event)) handleOpenChange(false);
       }}>
         <DraftReader drafts={drafts} selectedId={selectedId} onSelectDraft={onSelectDraft}
           project={project} chatId={chatId} writeText={writeText} registration={registration}

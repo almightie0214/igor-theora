@@ -13,21 +13,26 @@ const emptyProviders: readonly ModelProvider[] = [];
 type AssistantSummary = Pick<AssistantProfile, 'name' | 'avatar'>;
 type ComposeSettings = ModelSettings & { readonly assistant?: AssistantSummary };
 
+function sameAssistant(a?: AssistantSummary, b?: AssistantSummary) {
+  return a?.name === b?.name && a?.avatar === b?.avatar;
+}
 function useSettingsSnapshot(identity: string, data: ComposeSettings | undefined, fresh: boolean) {
   const valid = fresh && data?.roles && data?.models ? data : null;
   const [saved, setSaved] = useState<{ identity: string; data: ComposeSettings } | null>(null);
   if (valid && (saved?.identity !== identity || saved.data !== valid)) setSaved({ identity, data: valid });
   return valid ?? (saved?.identity === identity ? saved.data : null);
 }
-function useAssistantSnapshot(identity: string, data: ComposeSettings | undefined, fresh: boolean) {
-  const valid = fresh && data?.assistant ? data.assistant : null;
-  const [saved, setSaved] = useState<{ identity: string; data: AssistantSummary } | null>(null);
-  if (valid && (saved?.identity !== identity || saved.data !== valid)) setSaved({ identity, data: valid });
-  return valid ?? (saved?.identity === identity ? saved.data : undefined);
+function useAssistantSnapshot(data: ComposeSettings | undefined, fresh: boolean) {
+  const valid = fresh ? data?.assistant : undefined;
+  const [saved, setSaved] = useState<AssistantSummary | undefined>(undefined);
+  if (fresh && !sameAssistant(saved, valid)) setSaved(valid);
+  return fresh ? valid : saved;
 }
 export function useComposeModel(session: ChatSession, editing: boolean, owner: ComposeOwner, key: string) {
   const target = session.target!, chat = session.chatId ?? session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
-  const identity = JSON.stringify([chat ?? 0, target.project]);
+  const identity = target.kind === 'goal'
+    ? JSON.stringify(['goal', target.goal, target.project])
+    : JSON.stringify([chat ?? 0, target.project]);
   const providers = useDataSelector(useCallback(
     state => (state.sources[target.project]?.providers ?? emptyProviders) as readonly ModelProvider[],
     [target.project],
@@ -47,7 +52,7 @@ export function useComposeModel(session: ChatSession, editing: boolean, owner: C
     return () => { if (settledRef.current) setVisit(count => count + 1); };
   }, [active]);
   const settings = useSettingsSnapshot(identity, settingsRead.data, settingsRead.fresh);
-  const assistant = useAssistantSnapshot(identity, settingsRead.data, settingsRead.fresh);
+  const assistant = useAssistantSnapshot(settingsRead.data, settingsRead.fresh);
   const room = session.detail?.chat as ({ model?: ModelChoice } & QueueChat & ChatContext) | undefined;
   const model = useChatModelState({ chat: chat ?? 0, source: target.project, settings, room, editing });
   const { waitForWrites } = model;

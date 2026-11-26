@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
+import { followInternalLink } from '../../app/navigation';
+import { deferred } from '../../data/test-helpers';
 import { readFixture, ready } from '../workspace/test-harness';
 import { ChatPane } from './ChatPane';
 import { ChatStreamContext } from './LiveResponse';
@@ -89,9 +91,11 @@ it('uses graph Task rows for completion and source inbox failure choices without
 it('displays assistant profile photo and name in heading (>=689px) and per answer from /api/settings with no extra request', async () => {
   window.innerWidth = 1200;
   const settingsCalls: string[] = [];
+  let nextSettings: ReturnType<typeof deferred<Response>> | null = null;
   const f = readFixture(async path => {
     if (path === '/api/settings') {
       settingsCalls.push(path);
+      if (nextSettings) return nextSettings.promise;
       return Response.json({ roles: {}, models: {}, assistant: { name: '나래', avatar: 'v7' } });
     }
     return Response.json({});
@@ -104,7 +108,7 @@ it('displays assistant profile photo and name in heading (>=689px) and per answe
       { id: 2, text: '둘째 질문', answer: '둘째 답', delivery: 'done', created_at: '2026-10-17T01:01:00Z', answered_at: '2026-10-17T01:01:05Z' },
     ],
   };
-  render(<ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />, { wrapper: f.Wrapper });
+  const mounted = render(<ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />, { wrapper: f.Wrapper });
 
   const header = screen.getByRole('banner');
   await waitFor(() => expect(within(header).getByText('나래')).toBeTruthy());
@@ -124,6 +128,20 @@ it('displays assistant profile photo and name in heading (>=689px) and per answe
   expect(within(header).queryByText('나래')).toBeNull();
   expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
   expect(settingsCalls).toHaveLength(1);
+
+  // Switching conversations retains the last confirmed assistant profile until the fresh response arrives.
+  window.innerWidth = 1200;
+  act(() => window.dispatchEvent(new Event('resize')));
+  nextSettings = deferred<Response>();
+  const other = { ...detail, chat: { id: 8, project: 'B', title: '다른 대화' } };
+  mounted.rerender(<ChatPane target={{ kind: 'chat', chat: 8, project: 'B' }} chat={other.chat} detail={ready(other)} active attention={false} />);
+  await waitFor(() => expect(settingsCalls).toHaveLength(2));
+  expect(within(header).getByText('나래')).toBeTruthy();
+  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+
+  await act(async () => nextSettings!.resolve(Response.json({ roles: {}, models: {}, assistant: { name: '다온', avatar: 'v8' } })));
+  await waitFor(() => expect(within(header).getByText('다온')).toBeTruthy());
+  expect(within(header).getByAltText('다온').getAttribute('src')).toBe('/api/assistant/avatar?v=v8');
 });
 
 it('resolves theora:// project and Goal links across answer inline contexts and draft reader via shell context', async () => {
@@ -156,37 +174,70 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
     }],
     turns: [{ id: 10, text: '질문', answer, delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' }],
   };
-  render(
-    <ChatPane target={{ kind: 'goal', goal: 'g-own', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />,
-    { wrapper: f.Wrapper },
-  );
+  const route = { name: 'console', paths: [] as const, Screen: () => null };
+  const follow = (event: MouseEvent) => followInternalLink(event, () => route, 'A');
+  document.addEventListener('click', follow);
+  try {
+    render(
+      <ChatPane target={{ kind: 'goal', goal: 'g-own', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />,
+      { wrapper: f.Wrapper },
+    );
 
-  const answerNode = document.querySelector('[data-message="10:answer"]') as HTMLElement;
-  for (const selector of ['p', 'h1', 'li', 'li li', 'blockquote', 'strong', 'thead', 'td']) {
-    const el = answerNode.querySelector(selector);
-    expect(el, selector).toBeTruthy();
-    expect([...el!.querySelectorAll('a')].some(a => a.getAttribute('href') === '/design/3?source=B' && a.textContent === '대화 3'), selector).toBe(true);
+    const answerNode = document.querySelector('[data-message="10:answer"]') as HTMLElement;
+    for (const selector of ['p', 'h1', 'li', 'li li', 'blockquote', 'strong', 'thead', 'td']) {
+      const el = answerNode.querySelector(selector);
+      expect(el, selector).toBeTruthy();
+      expect([...el!.querySelectorAll('a')].some(a => a.getAttribute('href') === '/design/3?source=B' && a.textContent === '대화 3'), selector).toBe(true);
+    }
+    expect(answerNode.querySelectorAll('a[href="/design/3?source=B"]')).toHaveLength(9);
+    expect(within(answerNode).getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
+    expect(within(answerNode).getByRole('link', { name: 'Task 보드' }).getAttribute('href')).toBe('/tasks?project=B');
+    expect(within(answerNode).getByRole('link', { name: '작업 이력' }).getAttribute('href')).toBe('/done?project=B');
+    expect(answerNode.textContent).toContain('theora://design/2?project=Gamma');
+    expect([...answerNode.querySelectorAll('a')].some(a => a.getAttribute('href')?.includes('Gamma'))).toBe(false);
+
+    // Clicking a Goal link in the answer opens that Goal workspace preserving source B.
+    await user.click(within(answerNode).getByRole('link', { name: 'Goal g-answer' }));
+    expect(location.pathname).toBe('/goal/g-answer');
+    expect(new URLSearchParams(location.search).get('project')).toBe('A');
+    expect(new URLSearchParams(location.search).get('source')).toBe('B');
+
+    // Non-Goal theora:// link in the draft reader navigates via SPA, closes the modal, and never reopens on return.
+    const origin = '/design/1?project=A&source=B';
+    act(() => { history.pushState({}, '', origin); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+    const firstDialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+    expect(within(firstDialog).getByRole('link', { name: '대화 3' }).getAttribute('href')).toBe('/design/3?source=B');
+    await user.click(within(firstDialog).getByRole('link', { name: 'Alpha 대화 2' }));
+    expect(location.pathname).toBe('/design/2');
+    expect(new URLSearchParams(location.search).get('source')).toBe('A');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+    act(() => { history.pushState({}, '', origin); window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull();
+
+    // Clicking a same-address internal link inside the modal also closes it.
+    act(() => { history.pushState({}, '', '/design/3?source=B&project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+    const sameDialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+    await user.click(within(sameDialog).getByRole('link', { name: '대화 3' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+
+    // Browser history navigation closes the modal permanently even after returning to the original URL.
+    await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+    expect(screen.getByRole('dialog', { name: '초안 전체 보기' })).toBeTruthy();
+    act(() => { history.pushState({}, '', '/tasks?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+    act(() => { history.pushState({}, '', '/design/3?source=B&project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull();
+
+    // Clicking a Goal link in the draft reader navigates and closes the modal.
+    await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+    const goalDialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+    await user.click(within(goalDialog).getByRole('link', { name: 'Goal g-draft' }));
+    expect(location.pathname).toBe('/goal/g-draft');
+    expect(new URLSearchParams(location.search).get('source')).toBe('B');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+  } finally {
+    document.removeEventListener('click', follow);
   }
-  expect(answerNode.querySelectorAll('a[href="/design/3?source=B"]')).toHaveLength(9);
-  expect(within(answerNode).getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
-  expect(within(answerNode).getByRole('link', { name: 'Task 보드' }).getAttribute('href')).toBe('/tasks?project=B');
-  expect(within(answerNode).getByRole('link', { name: '작업 이력' }).getAttribute('href')).toBe('/done?project=B');
-  expect(answerNode.textContent).toContain('theora://design/2?project=Gamma');
-  expect([...answerNode.querySelectorAll('a')].some(a => a.getAttribute('href')?.includes('Gamma'))).toBe(false);
-
-  // Clicking a Goal link in the answer opens that Goal workspace preserving source B.
-  await user.click(within(answerNode).getByRole('link', { name: 'Goal g-answer' }));
-  expect(location.pathname).toBe('/goal/g-answer');
-  expect(new URLSearchParams(location.search).get('project')).toBe('A');
-  expect(new URLSearchParams(location.search).get('source')).toBe('B');
-
-  // Opening the draft reader modal also resolves project and Goal links and closes on Goal navigation.
-  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
-  const dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
-  expect(within(dialog).getByRole('link', { name: '대화 3' }).getAttribute('href')).toBe('/design/3?source=B');
-  expect(within(dialog).getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
-  await user.click(within(dialog).getByRole('link', { name: 'Goal g-draft' }));
-  expect(location.pathname).toBe('/goal/g-draft');
-  expect(new URLSearchParams(location.search).get('source')).toBe('B');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
 });

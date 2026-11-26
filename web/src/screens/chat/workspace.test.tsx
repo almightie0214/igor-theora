@@ -132,19 +132,29 @@ it.each([1440, 390])('replying to a question card at width %i shows chat, focuse
   expect(scrolled).toEqual({ block: 'center' });
 });
 
-it('keeps Goal address and DOM identity on first Goal message send and binds the returned chat id', async () => {
+it('keeps Goal address, DOM identity, assistant profile, model picker, and single /api/settings read on first Goal message send', async () => {
   window.innerWidth = 1440;
   history.replaceState({}, '', '/goal/h?project=A');
-  const f = screenFixture(), user = userEvent.setup();
+  const f = screenFixture({
+    roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
+    models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
+    assistant: { name: '나래', avatar: 'v7' },
+  }), user = userEvent.setup();
   f.mount();
 
   await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
   const progressNode = screen.getByRole('region', { name: 'Goal 진행' });
   const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
+  const header = within(chatNode).getByRole('banner');
+  await waitFor(() => expect(within(header).getByText('나래')).toBeTruthy());
+  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+  const picker = await within(chatNode).findByRole('button', { name: /^모델 codex\/Beta/ });
   const composer = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   await waitFor(() => expect(composer.disabled).toBe(false));
+  const settingsCalls = () => f.calls.filter(call => call.path === '/api/settings');
+  expect(settingsCalls()).toHaveLength(1);
 
-  // Hold the detail read for the newly created chat 88 so we can verify immediate accepted rendering.
+  // Hold the detail read for the newly created chat 88 so we can verify immediate accepted rendering and no settings re-read.
   const detailGate = f.holdDetail();
   await user.type(composer, '첫 Goal 질문');
   await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
@@ -157,14 +167,18 @@ it('keeps Goal address and DOM identity on first Goal message send and binds the
     input: { id: 101, text: '첫 Goal 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
   }));
 
-  // Address stays on the Goal, panes never remount, accepted message is visible immediately, and chat 88 detail read starts.
+  // Address stays on the Goal, panes/picker never remount, assistant stays visible, and /api/settings is not re-requested.
   expect(location.pathname).toBe('/goal/h');
   expect(location.search).toBe('?project=A');
   expect(screen.getByRole('region', { name: 'Goal 진행' })).toBe(progressNode);
   expect(screen.getByRole('region', { name: 'Goal 대화' })).toBe(chatNode);
   expect(screen.getByRole('textbox', { name: '메시지 (32 KiB)' })).toBe(composer);
+  expect(within(chatNode).getByRole('button', { name: /^모델 / })).toBe(picker);
+  expect(within(header).getByText('나래')).toBeTruthy();
+  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
   expect(within(chatNode).getAllByText('첫 Goal 질문')).toHaveLength(1);
   await waitFor(() => expect(f.calls.some(call => call.path === '/api/design/88?project=A')).toBe(true));
+  expect(settingsCalls()).toHaveLength(1);
 
   await act(async () => detailGate.resolve(Response.json({
     chat: { id: 88, project: 'A', goal: 'h', title: 'A h' },
@@ -172,5 +186,8 @@ it('keeps Goal address and DOM identity on first Goal message send and binds the
     turns: [{ id: 101, text: '첫 Goal 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'running', run_id: 900 }],
   })));
   await waitFor(() => expect(within(chatNode).getAllByText('첫 Goal 질문')).toHaveLength(1));
+  expect(within(chatNode).getByRole('button', { name: /^모델 / })).toBe(picker);
+  expect(within(header).getByText('나래')).toBeTruthy();
+  expect(settingsCalls()).toHaveLength(1);
   expect(location.pathname).toBe('/goal/h');
 });
