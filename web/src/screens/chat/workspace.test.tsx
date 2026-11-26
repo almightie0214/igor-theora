@@ -70,3 +70,31 @@ it('renders an injected detail transport failure through the approved workspace 
   const pane = await screen.findByRole('region', { name: 'Goal 대화' });
   await within(pane).findByText('detail offline');
 });
+it('retries a failed /design/read on the next tables-driven detail draw and stays quiet while hidden', async () => {
+  history.replaceState({}, '', '/design/8?project=A&source=B');
+  let failRead = true;
+  const readPosts: { path: string; body: unknown }[] = [];
+  const f = readFixture(async (path, init) => {
+    const url = String(path);
+    if (url.startsWith('/design/read')) {
+      readPosts.push({ path: url, body: init?.body ? JSON.parse(String(init.body)) : null });
+      return failRead ? Response.json({ error: 'read failed' }, { status: 500 }) : Response.json({ chat: 8, read: 1 });
+    }
+    if (url.startsWith('/api/design/8')) {
+      return Response.json({
+        chat: { id: 8, project: 'B', title: 'B room' }, drafts: [],
+        turns: [{ id: 70, text: 'q', created_at: '2026-01-01T00:00:00Z', answer: 'a', answered_at: '2026-01-01T00:01:00Z', delivery: 'done', unread: true }],
+      });
+    }
+    return Response.json({ chats: [{ id: 8, project: 'B', title: 'B room' }], projects: [{ id: 'A' }, { id: 'B' }] });
+  });
+  f.store.setVisible(false);
+  render(<WorkspaceScreen />, { wrapper: f.SummaryWrapper });
+  expect(readPosts).toEqual([]);
+  act(() => f.store.setVisible(true));
+  await waitFor(() => expect(readPosts).toEqual([{ path: '/design/read?project=B', body: { chat: 8, turns: [70] } }]));
+  failRead = false;
+  act(() => f.store.tables({ project: 'B', tables: ['design_turns'] }));
+  await waitFor(() => expect(readPosts).toHaveLength(2));
+  expect(readPosts[1]).toEqual({ path: '/design/read?project=B', body: { chat: 8, turns: [70] } });
+});

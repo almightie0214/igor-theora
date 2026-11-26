@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useApi } from '../../../data';
+import { useApi, useDataSelector } from '../../../data';
 import type { TranscriptTurn } from './types';
 
 export function unreadTurnIds(turns: readonly TranscriptTurn[]): number[] {
@@ -17,21 +17,26 @@ export function useMarkRead({ chatId, chatProject, project, turns, active }: {
   active: boolean;
 }) {
   const api = useApi();
+  const visible = useDataSelector(state => state.visible);
   const inFlight = useRef(new Set<string>());
+  const done = useRef(new Set<string>());
   const ids = unreadTurnIds(turns);
   const signature = ids.join(',');
   const matchesProject = !chatProject || chatProject === project;
 
   useEffect(() => {
-    if (!active || !chatId || chatId <= 0 || !matchesProject || !signature) return;
+    const completed = done.current;
+    if (!signature) { completed.clear(); return; }
+    if (!active || !visible || !chatId || chatId <= 0 || !matchesProject) return;
     const key = `${project}:${chatId}:${signature}`;
     const pending = inFlight.current;
-    if (pending.has(key)) return;
+    if (pending.has(key) || completed.has(key)) return;
     pending.add(key);
     const turnIds = signature.split(',').map(Number);
     // Unread badges already signal failure; do not disturb the user with a toast.
     void api.post('/design/read', { chat: chatId, turns: turnIds }, { project })
+      .then(() => { completed.add(key); })
       .catch(() => {})
       .finally(() => { pending.delete(key); });
-  }, [api, active, chatId, matchesProject, project, signature]);
+  }, [api, active, visible, chatId, matchesProject, project, signature, turns]);
 }
