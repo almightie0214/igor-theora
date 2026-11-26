@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   Menu as AriaMenu, MenuItem, MenuTrigger, RouterProvider, Separator, Text,
 } from 'react-aria-components';
@@ -12,12 +12,15 @@ import { useMedia } from '../../../shell/environment';
 import type { ClipboardWriter } from '../../chat-files';
 import { ReadExpandButton } from '../../usage/charts/UsageReads';
 import { href } from '../../workspace/navigation';
+import { ChatSessionContext } from '../session';
 import { ChatActionDialog } from './ChatActionDialog';
 import { DraftReaderDialog } from './DraftReader';
 import {
   activeDrafts, chatDeleteReason, chatDisplayTitle, cumulativeUsageText,
-  executeChatChange, registeredDraftGoals, useOptionalToasts,
+  executeChatChange, registeredDraftGoals, resolveSelectedDraft, useOptionalToasts,
 } from './model';
+import { useDraftSelection } from './readingMemory';
+import { useDraftRegister } from './register';
 import type {
   ChatActionKind, ContentsChat, ContentsDraft, PendingChatAction,
 } from './types';
@@ -254,6 +257,22 @@ function HeadingMeta({ chat, goals, project, listProject, phone, narrow, usageOp
   </div>;
 }
 
+function RoomDraftTrigger({ drafts, project, chatId, writeText }: {
+  drafts: readonly ContentsDraft[];
+  project: string;
+  chatId?: number;
+  writeText?: ClipboardWriter;
+}) {
+  const session = useContext(ChatSessionContext);
+  const resolvedChatId = session?.detail?.chat.id ?? chatId;
+  const fresh = session?.read.fresh ?? false;
+  const [selected, setSelected] = useDraftSelection(project, resolvedChatId, drafts);
+  const current = resolveSelectedDraft(drafts, selected);
+  const registration = useDraftRegister({ project, chatId: resolvedChatId, draft: current, fresh });
+  return <DraftReaderDialog drafts={drafts} selectedId={current?.id} onSelectDraft={setSelected}
+    project={project} chatId={resolvedChatId} writeText={writeText} registration={registration} />;
+}
+
 export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText }: ChatHeadingProps) {
   const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
   const ctrl = useChatHeadingController({ chat, project, active });
@@ -268,7 +287,8 @@ export function ChatHeading({ chat, drafts, project, attention, active, showDraf
     <div className="chat-heading-main">
       <h2 data-user=""><ReadExpandButton className="chat-title" label={title} /></h2>
       {attention && <span role="status">{t('답이 필요함')}</span>}
-      {hasDraft && <DraftReaderDialog drafts={draftsActive} project={project} chatId={chat?.id} writeText={writeText} />}
+      {hasDraft && <RoomDraftTrigger drafts={draftsActive} project={project} chatId={chat?.id}
+        writeText={writeText} />}
       {hasChat && chat && <ChatActionsMenu chat={chat} title={title} goals={goals} project={project}
         listProject={ctrl.address.project} phone={phone} menuOpen={active && ctrl.menuOpen}
         onOpenChange={ctrl.setMenuOpen} triggerRef={ctrl.triggerRef} compactBusy={ctrl.compactBusy}
