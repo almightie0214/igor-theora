@@ -186,6 +186,15 @@ it('adds and removes arms with a minimum of two and cancels without a write', as
   expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
 });
 
+it('uses the project prefix from /api/projects (HeaderServices) for candidate Goal labels when creating a comparison', async () => {
+  mountCompare('/compare?project=B', undefined, [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'AW' }]);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: '비교 만들기' }));
+  const dialog = screen.getByRole('dialog');
+  expect(await within(dialog).findByRole('checkbox', { name: /AW-9\/T-2 \| Original task/ })).toBeTruthy();
+  expect(within(dialog).queryByRole('checkbox', { name: /G-9\/T-2/ })).toBeNull();
+});
+
 it('groups model options by connected provider and omits disconnected providers', async () => {
   mountCompare();
   const user = userEvent.setup();

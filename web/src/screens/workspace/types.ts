@@ -1,4 +1,5 @@
 import type { Row, SourceSnapshot } from '../../data';
+import type { ProjectPrefix } from '../board/model';
 
 /** One bounded read. `fresh` is false until a reply for the current inputs arrived. */
 export type ReadState<T> = {
@@ -17,9 +18,10 @@ export type ReadQuery = { key: string; path: string; project?: string; revision:
 export type ChatSummary = {
   id: number; project: string; title: string; goal?: string; goal_seq?: number; goal_title?: string;
   has_draft?: boolean; asks?: number; pending_choice?: number; preview?: string; preview_mine?: boolean;
-  pending?: boolean; running?: boolean; updated_at?: string;
+  pending?: boolean; running?: boolean; error?: string; unread_answers?: number; unread_errors?: number;
+  updated_at?: string;
 };
-export type SourceInfo = { id: string; error?: string };
+export type SourceInfo = { id: string; name?: string; prefix?: string; error?: string };
 export type DesignList = { chats: ChatSummary[]; projects: SourceInfo[]; partial?: boolean; registry_error?: string };
 export type FinishedHeads = { goals: readonly Row[] };
 export type HistoryGroup = {
@@ -47,6 +49,7 @@ export type SourceReads = {
 };
 export type WorkspaceInput = {
   projects: readonly SourceInfo[]; sources: Readonly<Record<string, SourceSnapshot>>;
+  knownProjects?: readonly ProjectPrefix[];
   chats: ReadState<DesignList>; finished: Readonly<Record<string, SourceReads>>;
   visible: boolean; project?: string;
   currentProject?: string;
@@ -63,6 +66,7 @@ export type WorkspaceModel = {
   recent: WorkspaceItem[]; unknownRecent: WorkspaceItem[]; unresolved: WorkspaceItem[];
   attentionCount: number; attentionComplete: boolean;
   loading: boolean; failed: boolean; failureDetail: string;
+  projects: readonly ProjectPrefix[];
   coverage: { project: string; snapshot: boolean; chats: boolean; error?: string; finished?: SourceReads }[];
   history: { href: string; ranges: { project: string; page?: number; total?: number; hasMore?: boolean; fresh: boolean }[] };
 };

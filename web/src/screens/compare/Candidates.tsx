@@ -3,20 +3,21 @@ import { t } from '../../app/language';
 import { Checkbox, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { useRead } from '../workspace/useRead';
+import type { ProjectPrefix } from '../board/model';
 import { candidateLabel, taskKey } from './types';
 import type { CandidatePage } from './types';
 
-export function CandidateSearch({ project, selected, onChange, onTools }: {
-  project: string; selected: readonly string[]; onChange: (value: readonly string[]) => void; onTools: (tools: readonly string[]) => void;
+export function CandidateSearch({ project, projects = [], selected, onChange, onTools }: {
+  project: string; projects?: readonly ProjectPrefix[]; selected: readonly string[]; onChange: (value: readonly string[]) => void; onTools: (tools: readonly string[]) => void;
 }) {
   const [search, setSearch] = useState('');
   return <div><h3>{t('Task 선택')} · <output>{t('선택 {0}개', selected.length)}</output></h3>
     <TextInput label={t('완료 Task 검색')} value={search} onChange={setSearch} placeholder={t('id · 제목 · spec 검색')} />
-    <CandidateResults key={search} {...{ project, search, selected, onChange, onTools }} />
+    <CandidateResults key={search} {...{ project, projects, search, selected, onChange, onTools }} />
   </div>;
 }
-function CandidateResults({ project, search, selected, onChange, onTools }: {
-  project: string; search: string; selected: readonly string[]; onChange: (value: readonly string[]) => void; onTools: (tools: readonly string[]) => void;
+function CandidateResults({ project, projects, search, selected, onChange, onTools }: {
+  project: string; projects: readonly ProjectPrefix[]; search: string; selected: readonly string[]; onChange: (value: readonly string[]) => void; onTools: (tools: readonly string[]) => void;
 }) {
   const [pages, setPages] = useState(1), [retries, setRetries] = useState<Readonly<Record<string, number>>>({});
   const reads = useRead<CandidatePage>(Array.from({ length: pages }, (_, index) => ({ key: String(index + 1), project,
@@ -30,7 +31,7 @@ function CandidateResults({ project, search, selected, onChange, onTools }: {
   return <div className="compare-candidates">
     {rows.map(row => { const key = taskKey(row); return <Checkbox className="compare-check" key={key} isSelected={selected.includes(key)}
       onChange={checked => onChange(checked ? [...selected, key] : selected.filter(id => id !== key))}>
-      <span>{candidateLabel(row)} · touches {row.touches}</span>
+      <span>{candidateLabel(row, project, projects)} · touches {row.touches}</span>
     </Checkbox>; })}
     {!rows.length && !first.error && <p role="status">{first.phase === 'ready' ? t('비교 가능한 완료 Task가 없습니다') : t('불러오는 중…')}</p>}
     {Object.entries(reads).filter(([, read]) => read.error).map(([page, read]) => <Callout key={page} kind="error">

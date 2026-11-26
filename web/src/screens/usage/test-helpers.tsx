@@ -41,6 +41,7 @@ export function mountUsage(path = '/usage?' + range, options: {
     reply: null as Promise<Response> | null, status: 200, postStatus: 200, postReply: null as Promise<Response> | null,
     quotaStatus: options.quotaStatus ?? 200, quotaReply: options.quotaReply ?? null as Promise<Response> | null,
     empty: false, quotas: options.quotas ?? quotaRows(),
+    projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] as { id: string; name: string; prefix?: string }[],
   };
   const api = new ApiClient(async (path, init) => {
     const url = new URL(path, 'http://local'); calls.push({ url, init });
@@ -58,7 +59,7 @@ export function mountUsage(path = '/usage?' + range, options: {
       if (state.postReply) return state.postReply;
       if (state.postStatus !== 200) return Response.json({ error: 'portal unavailable' }, { status: state.postStatus });
     }
-    if (url.pathname === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
+    if (url.pathname === '/api/projects') return Response.json({ projects: state.projects });
     return Response.json({});
   });
   const store = new ConsoleStore(api), initial = base();
