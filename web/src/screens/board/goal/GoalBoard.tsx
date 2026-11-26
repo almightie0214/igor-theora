@@ -106,8 +106,12 @@ function goalColumns(context: BoardContext, filter: ReactNode): TableColumn<Boar
 }
 function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, folds: ReadonlyMap<Key, boolean>, order: SortDescriptor | undefined, selected: ReadonlySet<string>) {
   const items: TableItem<BoardRow>[] = [], collapsed = new Set<Key>();
-  const selectedGoals = new Set(context.allTasks.filter(task => task.execution?.selected)
-    .map(task => goalKey({ project: task.project, id: task.goal })));
+  const tasksByGoal = new Map<string, BoardContext['allTasks'][number][]>();
+  for (const task of context.allTasks) {
+    const key = goalKey({ project: task.project, id: task.goal });
+    const list = tasksByGoal.get(key) ?? [];
+    list.push(task); tasksByGoal.set(key, list);
+  }
   const add = (group: TableGroup<BoardRow>, fallback = false) => {
     items.push(group);
     const folded = folds.get(group.id) ?? fallback;
@@ -122,7 +126,7 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
       .map(task => ({ ...task, hint: taskHint(task, context.taskIndex, context.projects) }));
     const open = add({ type: 'group', id: headKey(goal), label, leading: <span className="board-sr">{goal.project_name} · </span>,
       cells: { task: <GoalTitle goal={goal} goals={data.goals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
-        actions: <GoalActions goal={goal} name={name} selected={selectedGoals.has(goalKey(goal))} /> },
+        actions: <GoalActions goal={goal} name={name} tasks={tasksByGoal.get(goalKey(goal)) ?? []} /> },
       rows: rows.map(task => ({ id: encodeURIComponent(taskKey(task)), value: task, textValue: `${task.project_name} · ${taskLabel(task)} · ${task.title} · ${statusName(taskStatus(task))}` })),
     }, ended(goal));
     const feedback = ended(goal) && !context.address.search && taskFeedback(goalKey(goal), label, data.reads[goalKey(goal)]);

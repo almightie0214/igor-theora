@@ -2,12 +2,13 @@ import { Link } from 'react-aria-components';
 import { t } from '../../../app/language';
 import { StatusIndicator } from '../../../parts/controls';
 import type { Status } from '../../../parts/controls/Status';
-import { BulkExecutionControls } from '../../detail/ExecutionControls';
+import { BulkExecutionControls, useExecution } from '../../detail/ExecutionControls';
+import { bulkExecutionNext } from '../../detail/labels';
 import type { ExecutionControl } from '../../detail/types';
 import { priorityEligible, usePriorities } from '../drag/Priorities';
 import { GoalPriority } from '../drag/PriorityPanel';
 import { goalLabel } from '../model';
-import type { BoardGoal, Project } from '../model';
+import type { BoardGoal, BoardTask, Project } from '../model';
 
 export function GoalTitle({ goal, goals, projects }: { goal: BoardGoal; goals: readonly BoardGoal[]; projects: readonly Project[] }) {
   const rank = usePriorities(projects, goal.project).rankOf(goal.project, goal.id);
@@ -26,11 +27,16 @@ export function GoalTitle({ goal, goals, projects }: { goal: BoardGoal; goals: r
 export function GoalStatus({ goal }: { goal: BoardGoal }) {
   return <StatusIndicator status={goal.status as Status} />;
 }
-export function GoalActions({ goal, name, selected }: { goal: BoardGoal; name: string; selected: boolean }) {
-  if (!priorityEligible(goal)) return null;
+function EligibleGoalActions({ goal, name, tasks }: { goal: BoardGoal; name: string; tasks: readonly BoardTask[] }) {
+  const owner = useExecution();
   const execution = goal.execution as ExecutionControl | undefined;
+  const next = bulkExecutionNext(tasks.map(task => owner.decorate({ ...task, execution_control: execution })));
   return <span className="goal-head-actions"><GoalPriority goal={goal} name={name} />
-    <BulkExecutionControls compact name={name} next={selected ? 'stop' : 'start'}
+    <BulkExecutionControls compact name={name} next={next}
       target={{ project: goal.project, goal: goal.id, execution_scope: 'goal', execution_control: execution }} />
   </span>;
+}
+export function GoalActions({ goal, name, tasks }: { goal: BoardGoal; name: string; tasks: readonly BoardTask[] }) {
+  if (!priorityEligible(goal)) return null;
+  return <EligibleGoalActions goal={goal} name={name} tasks={tasks} />;
 }
