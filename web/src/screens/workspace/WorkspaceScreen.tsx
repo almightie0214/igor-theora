@@ -6,6 +6,8 @@ import { ReloadActivity } from '../../header/ReloadBoundary';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
 import { Callout } from '../../parts/surfaces';
+import { mergeProjectPrefixes } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import { WorkspaceDetail } from '../detail/WorkspaceDetail';
 import { listReturnHref } from '../detail/navigation';
 import { ChatPane } from './ChatPane';
@@ -26,6 +28,7 @@ import './workspace.css';
 
 const emptyItems: readonly WorkspaceItem[] = [];
 const emptyProjects: readonly string[] = [];
+const selectProjects = (summary: { projects: readonly ProjectPrefix[] }) => summary.projects;
 
 export function WorkspaceScreen({ address: supplied }: { address?: Address }) {
   const browser = useAddress(), address = supplied ?? browser;
@@ -50,6 +53,8 @@ function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
     return summary.items.filter(item => foreignProjects.includes(item.target.project));
   }, [foreignProjects]);
   const extraItems = useWorkspaceSummarySelector(selectExtra);
+  const allProjects = useWorkspaceSummarySelector(selectProjects);
+  const projects = useMemo(() => mergeProjectPrefixes(allProjects, model.projects), [allProjects, model.projects]);
   // The list filter never limits the identity of an explicitly addressed target.
   const identities = extraItems.length
     ? [...model.items, ...extraItems.filter(item => !model.items.some(own => own.key === item.key))]
@@ -61,7 +66,7 @@ function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
   const settled = !!model.chats.data || model.chats.phase === 'error' || Boolean(model.chats.error);
   if (!identityReady && settled) setIdentityReady(true);
   const resolvingChat = selection.target?.kind === 'chat' && !identityReady && !settled;
-  return { currentProject, model, selection, identities, resolvingChat, chats: model.chats.data?.chats };
+  return { currentProject, model, projects, selection, identities, resolvingChat, chats: model.chats.data?.chats };
 }
 function Notices({ item }: { item?: WorkspaceItem }) {
   return <section className="workspace-pane-body" aria-label={t('받은편지함')}>
@@ -74,28 +79,29 @@ function Notices({ item }: { item?: WorkspaceItem }) {
 type AreaEntry = { key: string; target: Target; address: Address };
 function WorkspaceContent({ address }: { address: Address }) {
   const [entries, setEntries] = useState<AreaEntry[]>([]);
-  const { currentProject, model, selection, identities, resolvingChat, chats } = useWorkspace(address, entries);
+  const { currentProject, model, projects, selection, identities, resolvingChat, chats } = useWorkspace(address, entries);
   const target = resolvingChat ? undefined : selection.target, key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
   const current = entries.find(entry => entry.key === key);
   if (target && current?.address.url.href !== address.url.href) {
     setEntries([...entries.filter(entry => entry.key !== key), { key, target, address }]);
   }
   return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
-    {model.failed && <Callout kind="warning">{t('일부 자료 미확인')}{model.failureDetail ? ` ${model.failureDetail}` : ''}</Callout>}
+    {model.failed && <Callout kind="warning">{t('일부 자료 미확인')}{model.failureDetail ? ` · ${model.failureDetail}` : ''}</Callout>}
     <GoalList model={model} current={key} select={item => selection.select(item.target)}
-      importCard={<GoalImport project={selection.project || currentProject} />}
+      importCard={<GoalImport project={selection.project} />}
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
   </>}>
     {resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
     {entries.map(entry => <ReloadActivity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
       <WorkspaceArea target={entry.target} address={entry.key === key ? address : entry.address}
-        current={entry.key === key} listVisible={selection.listVisible}
+        current={entry.key === key} listVisible={selection.listVisible} projects={projects}
         item={identities.find(item => item.key === entry.key)} chats={chats} />
     </ReloadActivity>)}
   </WorkspaceLayout>;
 }
 /** Target state outlives addresses: root, Goal, linked chat and Task share this area. */
-type AreaProps = { target: Target; address: Address; current: boolean; listVisible: boolean; item?: WorkspaceItem; chats?: readonly ChatSummary[] };
+type AreaProps = { target: Target; address: Address; current: boolean; listVisible: boolean; projects: readonly ProjectPrefix[];
+  item?: WorkspaceItem; chats?: readonly ChatSummary[] };
 function useAreaActivity({ address, current, listVisible }: AreaProps) {
   const documentVisible = useDataSelector(state => state.visible);
   const initialPane = address.path?.startsWith('/design') ? 'chat' : 'progress';
@@ -129,7 +135,7 @@ function WorkspaceArea(props: AreaProps) {
   };
   const progress = target.kind === 'goal'
     ? <WorkspaceDetail address={address} visible={progressDisplayed} onClose={close}>
-      {lifecycle => <ProgressPane target={target} item={item} detail={detail.data} goalTasks={goalTasks!}
+      {lifecycle => <ProgressPane target={target} projects={props.projects} item={item} detail={detail.data} goalTasks={goalTasks!}
         active={lifecycle.progressDemand} onChat={() => selectPane('chat')} />}
     </WorkspaceDetail>
     : target.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;

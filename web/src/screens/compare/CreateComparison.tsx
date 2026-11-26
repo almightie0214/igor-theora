@@ -6,6 +6,7 @@ import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, Checkbox, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout, Dialog } from '../../parts/surfaces';
 import { useRead } from '../workspace/useRead';
+import type { ProjectPrefix } from '../board/model';
 import { CandidateSearch } from './Candidates';
 import { RolePicker } from './RolePicker';
 import type { CompareProvider } from './RolePicker';
@@ -13,7 +14,7 @@ import { comparisonPlan, suggestedId } from './plan';
 import { newArm } from './types';
 import type { ArmDraft, ModelCatalog, ModelChoice } from './types';
 
-export function CreateComparison({ project, ids }: { project: string; ids: readonly string[] }) {
+export function CreateComparison({ project, projects = [], ids }: { project: string; projects?: readonly ProjectPrefix[]; ids: readonly string[] }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
   const form = useId();
   return <Dialog title={t('비교 만들기')} description={t('arm과 완료 Task를 고른 뒤 등록합니다.')} wide
@@ -21,7 +22,7 @@ export function CreateComparison({ project, ids }: { project: string; ids: reado
     isOpen={open} onOpenChange={value => { if (!busy) setOpen(value); }} isKeyboardDismissDisabled={busy}
     footer={<><Button isDisabled={busy} onPress={() => setOpen(false)}>{t('취소')}</Button>
       <Button variant="primary" type="submit" form={form} isBusy={busy}>{t('등록')}</Button></>}>
-    {open && <ComparisonForm {...{ project, ids, form, busy, setBusy }} close={() => setOpen(false)} />}
+    {open && <ComparisonForm {...{ project, projects, ids, form, busy, setBusy }} close={() => setOpen(false)} />}
   </Dialog>;
 }
 function ArmFields({ arm, models, providers, tools, update, remove, canRemove }: {
@@ -40,8 +41,8 @@ function ArmFields({ arm, models, providers, tools, update, remove, canRemove }:
       onChange={contracts => update({ ...arm, contracts })} />
   </section>;
 }
-function ComparisonForm({ project, ids, form, busy, setBusy, close }: {
-  project: string; ids: readonly string[]; form: string; busy: boolean; setBusy: (busy: boolean) => void; close: () => void;
+function ComparisonForm({ project, projects, ids, form, busy, setBusy, close }: {
+  project: string; projects: readonly ProjectPrefix[]; ids: readonly string[]; form: string; busy: boolean; setBusy: (busy: boolean) => void; close: () => void;
 }) {
   const api = useApi(), navigate = useNavigate();
   const providers = useDataSelector(state => (state.sources[project]?.providers ?? state.sources[state.currentProject]?.providers ?? []) as readonly CompareProvider[]);
@@ -80,7 +81,7 @@ function ComparisonForm({ project, ids, form, busy, setBusy, close }: {
         let n = 1; while (arms.some(arm => arm.name === `arm${n}`)) n++;
         setArms([...arms, newArm(nextKey.current++, `arm${n}`)]);
       }}>{t('arm 추가')}</SmallLabelButton>
-      <CandidateSearch project={project} selected={selected} onChange={setSelected} onTools={setTools} />
+      <CandidateSearch project={project} projects={projects} selected={selected} onChange={setSelected} onTools={setTools} />
     </fieldset>
     {error && <Callout kind="error">{error}</Callout>}
   </form>;

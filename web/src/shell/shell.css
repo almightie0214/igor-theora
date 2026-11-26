@@ -39,6 +39,7 @@
 .shell-bottom-nav { flex: none; display: flex; align-items: center; justify-content: space-around; gap: 0; min-height: calc(56px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--line); background: var(--p-side-bg); }
 .shell-bottom-nav .shell-nav-link { flex: 1; justify-content: center; flex-direction: column; gap: 0; min-width: 44px; min-height: 44px; font-size: var(--fs-xs); }
 .shell-bottom-nav > .control-icon-button { min-width: 44px; min-height: 44px; }
+.shell-clipped-tooltip { position: fixed; z-index: 100001; pointer-events: none; }
 @media (width < 760px) {
   .shell-header { min-height: 52px; }
   .shell-header .control-icon-button { min-width: 44px; min-height: 44px; }

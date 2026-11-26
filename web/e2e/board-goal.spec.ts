@@ -1,4 +1,21 @@
 import { expect, test } from './test';
+import type { Locator } from '@playwright/test';
+
+async function countVisibleLines(locator: Locator) {
+  return locator.evaluate(node => {
+    const target = node.firstElementChild instanceof HTMLElement ? node.firstElementChild : node;
+    const box = target.getBoundingClientRect();
+    const range = document.createRange();
+    const textNode = target.firstChild;
+    if (!textNode) return 0;
+    range.selectNodeContents(textNode);
+    return new Set(
+      [...range.getClientRects()]
+        .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
+        .map(rect => Math.round(rect.top)),
+    ).size;
+  });
+}
 
 test('fixture Goal board folds with keyboard and restores the current Task after detail and view changes', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/tasks?view=goals');
@@ -35,5 +52,65 @@ test.describe('touch Goal board', () => {
     await expect(page.getByRole('option', { name: '대기', exact: true })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
     await expect(table.getByRole('button', { name: /상태 필터.*1개 선택/ })).toBeFocused();
+  });
+
+  test('long Goal title wraps onto two lines on a 390px touch screen and opens the Goal', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/tasks?view=goals');
+    const table = page.getByRole('grid', { name: 'Goal별', exact: true });
+    await expect(table).toBeVisible();
+    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
+    const link = table.locator('.goal-board-title > a').first();
+    await expect(link).toBeVisible();
+    const title = await link.innerText();
+    expect(await countVisibleLines(link)).toBe(2);
+    expect(await countVisibleLines(table.locator('td[data-kind="title"] a[href]').first())).toBe(2);
+    await link.tap();
+    await expect(page).toHaveURL(/\/goal\//);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  });
+
+  test('long Goal title with wait and priority chips stays readable on two lines and opens the Goal on 390px touch', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const title = '선행 대기와 파일 대기와 우선순위가 모두 붙은 매우 긴 Goal 제목 확인용';
+    const snapshot = {
+      project: { id: 'A', name: 'Alpha', prefix: 'AL' },
+      goals: [
+        {
+          id: 'busy-goal', project: 'A', seq: 20, title, status: 'open', total: 2, done: 1, priority: 1,
+          waits_for: [{ goal: 'peer', seq: 3, kind: 'dep' }, { goal: 'other', seq: 7, kind: 'touches' }],
+        },
+        { id: 'peer', project: 'A', seq: 3, title: 'Peer Goal', status: 'open', total: 1, done: 0 },
+      ],
+      tasks: [{ id: 't1', project: 'A', goal: 'busy-goal', seq: 1, title: 'First Task', status: 'ready' }],
+      graph_tasks: [],
+      execution: { available: false, generation: 1 },
+    };
+    await page.route('**/api/projects', route => route.fulfill({ json: { projects: [{ id: 'A', name: 'Alpha' }] } }));
+    await page.route('**/events*', route => route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: base\ndata: ${JSON.stringify({ sources: [{ project: 'A', current: true, after: 1, snapshot }] })}\n\n`,
+    }));
+    await page.goto('/tasks?view=goals');
+    const table = page.getByRole('grid', { name: 'Goal별', exact: true });
+    const link = table.getByRole('link', { name: title, exact: true });
+    await expect(link).toBeVisible();
+    const row = link.locator('xpath=ancestor::tr[1]');
+    await expect(row.getByText('선행 AL-3')).toBeVisible();
+    await expect(row.getByText('파일 대기 AL-7')).toBeVisible();
+    await expect(row.getByText('우선 1')).toBeVisible();
+
+    const box = await link.evaluate(node => {
+      const linkBox = node.getBoundingClientRect();
+      const container = node.parentElement!;
+      return { width: linkBox.width, height: linkBox.height, verticalOverflow: container.scrollHeight > container.clientHeight + 1 };
+    });
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.verticalOverflow).toBe(false);
+    expect(await countVisibleLines(link)).toBe(2);
+
+    await link.tap();
+    await expect(page).toHaveURL(/\/goal\/busy-goal\?project=A$/);
   });
 });

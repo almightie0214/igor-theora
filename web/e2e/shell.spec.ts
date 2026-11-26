@@ -59,3 +59,82 @@ test('phone navigation exposes secondary destinations through a keyboard menu', 
   await page.goBack();
   await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
 });
+
+test('clipped Task title shows one tooltip on hover and keyboard focus, skips unclipped and titled cells', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.clock.install();
+  await page.goto('/tasks');
+  const table = page.getByRole('grid', { name: 'Task 보드', exact: true });
+  const taskLink = table.locator('.board-task a').first();
+  await expect(taskLink).toBeVisible();
+  const fullTitle = await taskLink.innerText();
+  expect(await taskLink.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(true);
+
+  await taskLink.hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.clock.runFor(400);
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
+  await expect(page.getByRole('tooltip')).toHaveText(fullTitle);
+
+  await page.getByRole('banner').hover();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  const titled = table.locator('.board-goal > span[title]').first();
+  await expect(titled).toBeVisible();
+  expect(await titled.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(true);
+  await titled.hover();
+  await page.clock.runFor(400);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await taskLink.focus();
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
+  await expect(page.getByRole('tooltip')).toHaveText(fullTitle);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => taskLink.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  await taskLink.hover();
+  await page.clock.runFor(400);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+test.describe('touch table title cells', () => {
+  test.use({ hasTouch: true });
+  test('non-link title cells stay on one line within the 48px row budget on 390px touch', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const situation = '터치 표에서 링크가 없는 긴 상황 설명이 여러 줄로 늘어나지 않고 한 줄 말줄임을 유지하는지 확인하는 문장입니다';
+    await page.route('**/api/decisions*', route => {
+      const project = new URL(route.request().url()).searchParams.get('project') ?? '';
+      return route.fulfill({
+        json: {
+          project,
+          rows: [{
+            seq: '1', goal: 'g1', task: 't1', goal_title: 'Goal 1', task_title: 'Task 1',
+            situation, choice: 'keep', verdict: 'ok', at: '2026-11-26T00:00:00Z',
+          }],
+          total: 1, page: 1, goal_options: ['g1'],
+        },
+      });
+    });
+    await page.goto('/decisions');
+    const cell = page.locator('td[data-kind="title"]').first();
+    await expect(cell).toContainText(situation);
+    const metrics = await cell.evaluate(node => {
+      const rowHeight = node.closest('tr')!.getBoundingClientRect().height;
+      const textWrap = node.querySelector<HTMLElement>('.table-cell-content')!;
+      const box = textWrap.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(textWrap);
+      const visibleLines = new Set(
+        [...range.getClientRects()]
+          .filter(rect => rect.width > 0 && rect.height > 0 && rect.bottom <= box.bottom + 1)
+          .map(rect => Math.round(rect.top)),
+      ).size;
+      return { rowHeight, visibleLines, clipped: textWrap.scrollWidth > textWrap.clientWidth + 1 };
+    });
+    expect(metrics.visibleLines).toBe(1);
+    expect(metrics.clipped).toBe(true);
+    expect(metrics.rowHeight).toBeLessThanOrEqual(48);
+  });
+});
