@@ -78,6 +78,40 @@ it('validates manual Goal JSON locally, retains rejected input, and registers wi
   expect(f.writes.calls).toHaveLength(1);
 });
 
+it('requires an explicit project choice for Goal import in all-projects view, and shows Goal import immediately on direct foreign project entry', async () => {
+  history.replaceState({}, '', '/');
+  const f = screenFixture(); f.mount(); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
+  let dialog = screen.getByRole('dialog');
+  await user.click(within(dialog).getByRole('textbox', { name: 'Goal JSON' }));
+  await user.paste('{"id":"all-scope","tasks":[]}');
+  await user.click(within(dialog).getByRole('button', { name: '추가' }));
+  expect(f.writes.calls).toHaveLength(0);
+  expect(within(dialog).getByRole('alert').textContent).toBe('Goal을 등록할 프로젝트를 고르세요.');
+  await user.click(within(dialog).getByRole('button', { name: /프로젝트/ }));
+  await user.click(await screen.findByRole('option', { name: 'B' }));
+  await user.click(within(dialog).getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(f.writes.calls[0].path).toBe('/goal/add?project=B');
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toEqual({ id: 'all-scope', tasks: [] });
+  await act(async () => f.writes.calls[0].reply({}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  // Switching to a direct foreign project filter shows Goal import immediately and targets that project without waiting for project list.
+  act(() => {
+    history.pushState({}, '', '/?project=C');
+    window.dispatchEvent(new Event('theora:navigate'));
+  });
+  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
+  dialog = screen.getByRole('dialog');
+  await user.click(within(dialog).getByRole('textbox', { name: 'Goal JSON' }));
+  await user.paste('{"id":"direct-c","tasks":[]}');
+  await user.click(within(dialog).getByRole('button', { name: '추가' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(2));
+  expect(f.writes.calls[1].path).toBe('/goal/add?project=C');
+  await act(async () => f.writes.calls[1].reply({}));
+});
+
 it('keeps the draft register button disabled until a follow-up detail read finishes after an in-flight signal', async () => {
   const f = screenFixture();
   f.details.B.chat = { id: 8, project: 'B', title: 'Unlinked B', has_draft: true };

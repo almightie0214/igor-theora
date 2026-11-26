@@ -1,16 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ScreenProps } from '../../app/route';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import { projectPath, useApi, useDataSelector, usePanelRevision } from '../../data';
 import { reconcile } from '../../data/merge';
+import { useHeaderProjects } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
-import { IconButton, SmallLabelButton, StatusIndicator } from '../../parts/controls';
+import { IconButton, SmallLabelButton, StatusIndicator, TimeTag } from '../../parts/controls';
 import { Callout, ConfirmDialog } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { progress } from '../../shell/names';
-import { TimeTag } from '../../parts/controls';
+import { goalLabel, projectPrefixes, sourceProjectKey } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import { useRead } from '../workspace/useRead';
 import type { ReadState } from '../workspace/types';
 import { CreateComparison } from './CreateComparison';
@@ -57,15 +59,15 @@ function GoalControl({ data, project }: { data: Report; project: string }) {
       catch (error) { setPending(null); throw error; }
     }} />;
 }
-function ReportView({ data, project, now }: { data: Report; project: string; now: number }) {
+function ReportView({ data, project, projects, now }: { data: Report; project: string; projects: readonly ProjectPrefix[]; now: number }) {
   return <>
     <div className="compare-row"><a href={projectPath('/compare', project)}>{t('비교 목록')}</a>
-      <a href={projectPath('/goal/' + data.goal, project)}>G-{data.goal_seq}</a><h2>{data.id}</h2></div>
+      <a href={projectPath('/goal/' + data.goal, project)}>{goalLabel({ project, id: data.goal, seq: data.goal_seq }, projects)}</a><h2>{data.id}</h2></div>
     <div className="compare-row"><span>{t('심판')}: {roleText(data.grader)}</span><span>{t('쌍 {0}', data.pairs_total)}</span>
       <Progress counts={data.tasks} /><TimeTag at={data.created_at} now={now} />
       <a href={projectPath('/api/compare/report/' + data.id, project)} target="_blank" rel="noopener noreferrer">JSON</a>
       <GoalControl data={data} project={project} /></div>
-    <ReportTables data={data} project={project} />
+    <ReportTables data={data} project={project} projects={projects} />
   </>;
 }
 type CompareData = ({ compares: readonly Comparison[] } | Report) & { checkedAt?: string };
@@ -79,19 +81,21 @@ function ReadStatus({ read, now, retry }: { read?: ReadState<CompareData>; now: 
       <SmallLabelButton onPress={retry}>{t('다시 시도')}</SmallLabelButton></Callout>}
   </>;
 }
-function CompareContent({ read, report, project, now, retry }: {
-  read?: ReadState<CompareData>; report: string; project: string; now: number; retry: () => void;
+function CompareContent({ read, report, project, projects, now, retry }: {
+  read?: ReadState<CompareData>; report: string; project: string; projects: readonly ProjectPrefix[]; now: number; retry: () => void;
 }) {
   const data = read?.data;
   const ids = data && 'compares' in data ? data.compares.map(row => row.id) : [];
   return <div className="compare-screen">
-    {!report && <HeaderTools create={<CreateComparison project={project} ids={ids} />} />}
+    {!report && <HeaderTools create={<CreateComparison project={project} projects={projects} ids={ids} />} />}
     <ReadStatus {...{ read, now, retry }} />
-    {data && ('compares' in data ? <CompareList rows={data.compares} project={project} now={now} /> : <ReportView data={data} project={project} now={now} />)}
+    {data && ('compares' in data ? <CompareList rows={data.compares} project={project} now={now} /> : <ReportView data={data} project={project} projects={projects} now={now} />)}
   </div>;
 }
 export function CompareScreen({ address }: ScreenProps) {
   const current = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
+  const sourceMeta = useDataSelector(state => sourceProjectKey(state.sources)), header = useHeaderProjects();
+  const projects = useMemo(() => projectPrefixes(header.projects, sourceMeta), [header.projects, sourceMeta]);
   const project = address.project || current, report = address.reportId;
   const revision = usePanelRevision(project, ['tasks', 'goals', 'runs', 'usage', 'task_edges']);
   const [retry, setRetry] = useState(0), [now, setNow] = useState(Date.now);
@@ -102,5 +106,5 @@ export function CompareScreen({ address }: ScreenProps) {
   }, [visible]);
   const read = useRead<CompareData>(project ? [{ key: 'compare', project,
     path: report ? '/api/compare/report/' + report : '/api/compare', revision: revision + ':' + retry }] : [], visible, checked).compare;
-  return <CompareContent {...{ read, report, project, now }} retry={() => setRetry(retry + 1)} />;
+  return <CompareContent {...{ read, report, project, projects, now }} retry={() => setRetry(retry + 1)} />;
 }

@@ -179,3 +179,12 @@ it('adds and removes arms with a minimum of two and cancels without a write', as
   await waitFor(() => expect(document.activeElement).toBe(opener));
   expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
 });
+
+it('uses the project prefix for candidate Goal labels when creating a comparison', async () => {
+  const { store } = mountCompare('/compare?project=B'), user = userEvent.setup();
+  act(() => store.base({ sources: [{ project: 'B', after: 2, snapshot: { project: { id: 'B', name: 'Beta', prefix: 'AW' }, goals: [], tasks: [] } }] }));
+  await user.click(await screen.findByRole('button', { name: '비교 만들기' }));
+  const dialog = screen.getByRole('dialog');
+  expect(await within(dialog).findByRole('checkbox', { name: /AW-9\/T-2 \| Original task/ })).toBeTruthy();
+  expect(within(dialog).queryByRole('checkbox', { name: /G-9\/T-2/ })).toBeNull();
+});

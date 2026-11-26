@@ -10,6 +10,40 @@ import { executionName, processText, stageName, statusName } from '../../shell/n
 
 export { taskStatus };
 export type Project = HeaderProject & { readonly prefix?: string; readonly path?: string };
+export type ProjectPrefix = Pick<Project, 'id' | 'prefix'> & { readonly name?: string };
+export function sourceProjectKey(sources: Readonly<Record<string, SourceSnapshot>>) {
+  return JSON.stringify(Object.entries(sources).map(([id, snapshot]) => [
+    id,
+    typeof snapshot.project?.name === 'string' ? snapshot.project.name : '',
+    typeof snapshot.project?.prefix === 'string' ? snapshot.project.prefix : '',
+  ]));
+}
+export function projectPrefixes(
+  registry: readonly ProjectPrefix[],
+  sources: Readonly<Record<string, SourceSnapshot>> | string,
+): ProjectPrefix[] {
+  const byId = new Map<string, ProjectPrefix>();
+  if (typeof sources === 'string') {
+    for (const [id, name, prefix] of JSON.parse(sources) as [string, string, string][]) {
+      byId.set(id, { id, name: name || undefined, prefix: prefix || undefined });
+    }
+  } else {
+    for (const [id, snapshot] of Object.entries(sources)) {
+      const prefix = typeof snapshot.project?.prefix === 'string' ? snapshot.project.prefix : undefined;
+      const name = typeof snapshot.project?.name === 'string' ? snapshot.project.name : undefined;
+      byId.set(id, { id, name, prefix });
+    }
+  }
+  for (const project of registry) {
+    const existing = byId.get(project.id);
+    byId.set(project.id, {
+      id: project.id,
+      name: project.name || existing?.name,
+      prefix: project.prefix || existing?.prefix,
+    });
+  }
+  return [...byId.values()];
+}
 export type BoardTask = Row & {
   readonly project: string; readonly goal: string; readonly status: TaskStatus;
   readonly title?: string; readonly project_name?: string; readonly goal_title?: string; readonly goal_seq?: number;
@@ -33,7 +67,7 @@ export const taskKey = (task: Pick<BoardTask, 'project' | 'goal' | 'id'>) =>
   dataTaskKey({ project: task.project, goal: task.goal, task: task.id });
 export const goalKey = (goal: Pick<BoardGoal, 'project' | 'id'>) => JSON.stringify([goal.project, goal.id]);
 export const taskLabel = (task: Pick<BoardTask, 'id' | 'seq'>) => task.seq ? `T-${task.seq}` : task.id;
-export function goalLabel(goal: Pick<BoardGoal, 'project' | 'id' | 'seq'>, projects: readonly Project[]) {
+export function goalLabel(goal: Pick<BoardGoal, 'project' | 'id' | 'seq'>, projects: readonly ProjectPrefix[]) {
   return goal.seq ? `${projects.find(project => project.id === goal.project)?.prefix || 'G'}-${goal.seq}` : goal.id;
 }
 export const taskEnded = (task: BoardTask) => task.status === 'done'
@@ -53,7 +87,7 @@ export function taskIndex(tasks: readonly BoardTask[]): TaskIndex {
   return index;
 }
 
-function references(ids: readonly string[], task: BoardTask, tasks: readonly BoardTask[] | TaskIndex, projects: readonly Project[]) {
+function references(ids: readonly string[], task: BoardTask, tasks: readonly BoardTask[] | TaskIndex, projects: readonly ProjectPrefix[]) {
   if (!ids.length) return '';
   const index: TaskIndex = Array.isArray(tasks) ? taskIndex(tasks) : tasks as TaskIndex;
   return ids.map(id => {
@@ -77,7 +111,7 @@ function executionProgress(task: BoardTask, refs: (ids: readonly string[]) => st
   if (task.status === 'paused') return statusName('paused') + ' · ' + waiting;
   return waiting + (task.status === 'pending' ? ' · ' + t('선행 대기: {0}', refs(task.deps ?? [])) : '');
 }
-export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly Project[] = []) {
+export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly ProjectPrefix[] = []) {
   if (taskAnswerWaiting(task)) return t('답 대기');
   if (task.switch_wait) return t('엔진 교체 대기');
   const refs = (ids: readonly string[]) => references(ids, task, tasks, projects);
@@ -88,7 +122,7 @@ export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] | Task
   if (task.status === 'ready' && task.waits?.length) return t('파일 대기: {0}', refs(task.waits));
   return '';
 }
-export function taskHint(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly Project[] = []) {
+export function taskHint(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly ProjectPrefix[] = []) {
   if (task.status === 'done') return '';
   const latest = task.pending_inputs?.reduce<(typeof task.pending_inputs)[number] | undefined>(
     (last, input) => !last || input.id > last.id ? input : last, undefined);

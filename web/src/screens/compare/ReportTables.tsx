@@ -5,6 +5,8 @@ import type { TableColumn } from '../../parts/table';
 import { SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import { Popover } from '../../parts/surfaces';
 import { processText, statusName } from '../../shell/names';
+import { goalLabel } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import type { Arm, Pair, PairCell, Report, Role, Summary } from './types';
 
 export const valueText = (value: unknown) => value == null ? '—' : String(value);
@@ -59,7 +61,7 @@ function PairResult({ cell, goal, project }: { cell?: PairCell; goal: string; pr
     {!!cell.questions && <> · {t('질문 {0}', cell.questions)}</>}
   </a>;
 }
-export function ReportTables({ data, project }: { data: Report; project: string }) {
+export function ReportTables({ data, project, projects = [] }: { data: Report; project: string; projects?: readonly ProjectPrefix[] }) {
   const arms: TableColumn<Arm>[] = [textColumn('name', 'arm', row => row.name), textColumn('implement', t('구현'), row => roleText(row.implementer)),
     textColumn('reviewer', t('리뷰어'), row => roleText(row.reviewer)), textColumn('without', t('뺀 도구'), row => row.without?.join(', ') || '—'),
     textColumn('contracts', t('계약'), row => row.contracts || '—')];
@@ -69,7 +71,7 @@ export function ReportTables({ data, project }: { data: Report; project: string 
   ])];
   const pairs: TableColumn<Pair>[] = [{ id: 'pair', label: t('쌍'), minWidth: 64, kind: 'number', render: row => row.pair, sortValue: row => row.pair },
     { id: 'task', label: 'Task', minWidth: 200, render: row => <a href={taskLink(row.source, project)}>
-      {row.source_seq ? `G-${row.source_seq.goal}/T-${row.source_seq.task} | ${row.source_title}` : row.source}</a>, sortValue: row => row.source },
+      {row.source_seq ? `${goalLabel({ project, id: row.source.split('/')[0], seq: row.source_seq.goal }, projects)}/T-${row.source_seq.task} | ${row.source_title}` : row.source}</a>, sortValue: row => row.source },
     ...data.arms.map(arm => ({ id: `arm-${arm.name}`, label: arm.name, minWidth: 200,
       render: (row: Pair) => <PairResult cell={row.arms[arm.name]} goal={data.goal} project={project} />,
       sortValue: (row: Pair) => row.arms[arm.name]?.outcome ?? row.arms[arm.name]?.status }))];

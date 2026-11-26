@@ -11,6 +11,8 @@
 .workspace-id { font-family: "JetBrains Mono", Consolas, monospace; color: var(--muted); }
 .workspace-meta { color: var(--text-sub); font-size: var(--fs-sm); }
 .workspace-choice .workspace-meta { flex: none; }
+.workspace-chat-status { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.workspace-chat-error { display: inline-flex; align-items: center; color: var(--danger-icon); }
 .workspace-history { display: block; padding: var(--sp-3); }
 .workspace-empty, .workspace-loading, .workspace-pane-body, .workspace-draft { padding: var(--sp-3); }
 .workspace-loading { color: var(--text-sub); }

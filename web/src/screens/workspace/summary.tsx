@@ -18,13 +18,15 @@ function sameRead(a: ReadState<DesignList>, b: ReadState<DesignList>) {
     && a.error === b.error && a.data === b.data);
 }
 function sameProjects(a: readonly SourceInfo[], b: readonly SourceInfo[]) {
-  return a === b || (a.length === b.length && a.every((item, i) => item.id === b[i].id && item.error === b[i].error));
+  return a === b || (a.length === b.length && a.every((item, i) =>
+    item.id === b[i].id && item.name === b[i].name && item.prefix === b[i].prefix && item.error === b[i].error));
 }
 function sourceSliceChanged(prev: SourceSnapshot | undefined, next: SourceSnapshot | undefined) {
   if (prev === next) return false;
   if (!prev || !next) return true;
   return prev.goals !== next.goals || prev.tasks !== next.tasks || prev.graph_tasks !== next.graph_tasks
-    || prev.inbox !== next.inbox || prev.design_choices !== next.design_choices;
+    || prev.inbox !== next.inbox || prev.design_choices !== next.design_choices
+    || prev.project?.name !== next.project?.name || prev.project?.prefix !== next.project?.prefix;
 }
 function projectChatsView(chats: ReadState<DesignList>, project: string) {
   return {

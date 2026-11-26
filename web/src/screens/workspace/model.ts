@@ -1,4 +1,5 @@
 import type { Row, SourceSnapshot } from '../../data';
+import { projectPrefixes } from '../board/model';
 import { completionActivity } from './finished';
 import { readConfirmed, targetKey } from './types';
 import type { ChatSummary, InboxItem, SourceInfo, WorkspaceInput, WorkspaceItem, WorkspaceModel, WorkspaceTarget } from './types';
@@ -164,38 +165,52 @@ function snapshotFailed(input: WorkspaceInput, project: string) {
   if (input.streamErrors?.[project]) return true;
   return Boolean(input.primaryStreamError && (!input.currentProject || project === input.currentProject));
 }
+function sourceName(input: WorkspaceInput, id: string, explicit?: string) {
+  const fromRegistry = input.projects.find(project => project.id === id)?.name;
+  const fromChats = input.chats.data?.projects?.find(project => project.id === id)?.name;
+  const fromSnapshot = typeof input.sources[id]?.project?.name === 'string' ? input.sources[id].project.name : '';
+  return explicit || fromRegistry || fromChats || fromSnapshot || id;
+}
+function formatSourceFailure(name: string, error: string) {
+  return error ? `${name}: ${error}` : name;
+}
 function registryStatus(input: WorkspaceInput, projects: readonly SourceInfo[]) {
   const inScope = !input.project || !projects.some(project => project.id === input.project);
-  const projectError = projects.find(project => project.error)?.error ?? '';
-  const failed = Boolean(projectError) || (inScope && Boolean(input.registryError || input.registryPartial));
+  const projectErrors = projects.filter(project => project.error)
+    .map(project => formatSourceFailure(sourceName(input, project.id, project.name), project.error!));
+  const failed = projectErrors.length > 0 || (inScope && Boolean(input.registryError || input.registryPartial));
   const pending = inScope && Boolean(input.registryPending) && !input.registryError && !input.registryPartial;
-  const detail = (inScope ? input.registryError : '') || projectError;
-  return { pending, failed, detail };
+  const details = [inScope ? input.registryError : '', ...projectErrors].filter((value): value is string => Boolean(value));
+  return { pending, failed, details };
 }
 function snapshotStatus(input: WorkspaceInput, readable: readonly SourceInfo[], missingPrimary: boolean, registryFailed: boolean) {
-  const failed = (missingPrimary && Boolean(input.primaryStreamError))
-    || readable.some(project => snapshotFailed(input, project.id));
+  const failedProjects = readable.filter(project => snapshotFailed(input, project.id));
+  const failed = (missingPrimary && Boolean(input.primaryStreamError)) || failedProjects.length > 0;
   const pending = (missingPrimary && !input.primaryStreamError && !registryFailed)
     || readable.some(project => !input.sources[project.id] && !snapshotFailed(input, project.id));
-  return { pending, failed };
+  const details = failedProjects.map(project => sourceName(input, project.id, project.name));
+  return { pending, failed, details };
 }
-function chatFailureDetail(input: WorkspaceInput, readable: readonly SourceInfo[]) {
-  if (input.chats.error) return input.chats.error;
+function chatFailureDetails(input: WorkspaceInput) {
+  const details: string[] = [];
+  if (input.chats.error) details.push(input.chats.error);
   const list = input.chats.data;
-  for (const project of readable) {
-    const error = list?.projects?.find(entry => entry.id === project.id)?.error;
-    if (error) return error;
+  if (!input.project && list?.registry_error) details.push(list.registry_error);
+  for (const entry of list?.projects ?? []) {
+    if (entry.error && (!input.project || entry.id === input.project)) {
+      details.push(formatSourceFailure(sourceName(input, entry.id, entry.name), entry.error));
+    }
   }
-  return input.project ? '' : (list?.registry_error ?? '');
+  return details;
 }
 function chatsStatus(input: WorkspaceInput, readable: readonly SourceInfo[], missingPrimary: boolean, registryFailed: boolean) {
-  const detail = chatFailureDetail(input, readable);
+  const details = chatFailureDetails(input);
   const partial = !input.project && Boolean(input.chats.data?.partial);
   const unconfirmedAfterData = input.chats.data !== undefined && input.chats.confirmed === false;
-  const failed = input.chats.phase === 'error' || Boolean(detail) || partial || unconfirmedAfterData;
+  const failed = input.chats.phase === 'error' || details.length > 0 || partial || unconfirmedAfterData;
   const needed = readable.length > 0 || (missingPrimary && !input.primaryStreamError && !registryFailed);
   const covered = readConfirmed(input.chats) && readable.every(project => chatCoverage(input, project.id));
-  return { pending: needed && !failed && !covered, failed, detail };
+  return { pending: needed && !failed && !covered, failed, details };
 }
 function sourceStatus(input: WorkspaceInput, projects: readonly SourceInfo[]) {
   const readable = projects.filter(project => !project.error);
@@ -203,10 +218,21 @@ function sourceStatus(input: WorkspaceInput, projects: readonly SourceInfo[]) {
   const registry = registryStatus(input, projects);
   const snapshots = snapshotStatus(input, readable, missingPrimary, registry.failed);
   const chats = chatsStatus(input, readable, missingPrimary, registry.failed);
+  const seen = new Set<string>();
+  const details: string[] = [];
+  for (const entry of [...chats.details, ...registry.details]) {
+    if (!seen.has(entry)) { seen.add(entry); details.push(entry); }
+  }
+  for (const name of snapshots.details) {
+    if (!details.some(entry => entry === name || entry.startsWith(`${name}: `))) {
+      seen.add(name);
+      details.push(name);
+    }
+  }
   return {
     loading: registry.pending || snapshots.pending || chats.pending,
     failed: registry.failed || snapshots.failed || chats.failed,
-    failureDetail: chats.detail || registry.detail,
+    failureDetail: details.join(' · '),
   };
 }
 
@@ -223,5 +249,6 @@ export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
     attentionComplete: input.visible && !status.loading && !status.failed && readConfirmed(input.chats) && !input.chats.data?.partial
       && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),
     ...status,
+    projects: projectPrefixes(input.projects, input.sources),
     coverage: coverage(input, projects), history: historyView(input, projects) };
 }

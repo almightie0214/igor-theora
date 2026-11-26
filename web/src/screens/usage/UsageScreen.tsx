@@ -3,7 +3,10 @@ import type { ScreenProps } from '../../app/route';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import { useDataSelector } from '../../data';
+import { useHeaderProjects } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
+import { goalLabel, projectPrefixes, sourceProjectKey } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import { QuotaRefresh } from '../settings/SettingsProvider';
 import { SmallLabelButton } from '../../parts/controls';
 import { Callout, SelectionList } from '../../parts/surfaces';
@@ -17,11 +20,21 @@ import type { UsageRead } from './useUsageRead';
 import './usage.css';
 
 const tables = ['usage', 'runs', 'goals', 'tasks', 'quotas', 'quota_observations', 'login', 'projects'];
-export function withNames(data: UsageAnalysisData): UsageAnalysisData {
-  const names = new Map<string, string>();
+function usageSources(data: UsageAnalysisData, projects: readonly ProjectPrefix[]) {
+  const merged = new Map<string, ProjectPrefix>();
+  for (const project of projects) merged.set(project.id, project);
+  for (const source of data.sources ?? []) {
+    const existing = merged.get(source.id);
+    merged.set(source.id, { id: source.id, name: source.name || existing?.name, prefix: source.prefix || existing?.prefix });
+  }
+  return merged;
+}
+export function withNames(data: UsageAnalysisData, projects: readonly ProjectPrefix[] = []): UsageAnalysisData {
+  const merged = usageSources(data, projects), sources = [...merged.values()], names = new Map<string, string>();
   for (const [key, goal] of Object.entries(data.goals ?? {})) {
-    const project = data.sources?.find(source => source.id === key.split('/')[0]);
-    names.set(JSON.stringify(['goal', key]), `${project?.name || key.split('/')[0]} · G-${goal.seq} ${goal.title}`);
+    const [projectId, goalId = ''] = key.split('/');
+    const label = goalLabel({ project: projectId, id: goalId, seq: goal.seq }, sources);
+    names.set(JSON.stringify(['goal', key]), `${merged.get(projectId)?.name || projectId} · ${label} ${goal.title}`);
   }
   for (const [key, task] of Object.entries(data.tasks ?? {})) {
     const goalKey = key.split('/').slice(0, 2).join('/');
@@ -53,6 +66,8 @@ function UsageReadStatus({ read, retry }: { read: UsageRead<UsageAnalysisData>; 
 }
 export function UsageScreen({ address }: ScreenProps) {
   const navigate = useNavigate(), visible = useDataSelector(state => state.visible);
+  const sourceMeta = useDataSelector(state => sourceProjectKey(state.sources)), header = useHeaderProjects();
+  const projects = useMemo(() => projectPrefixes(header.projects, sourceMeta), [header.projects, sourceMeta]);
   const { providers, judge } = useUsageHome();
   const raw = address.query.toString(), query = useMemo(() => initialQuery(new URLSearchParams(raw)), [raw]);
   const path = address.url.pathname;
@@ -61,7 +76,7 @@ export function UsageScreen({ address }: ScreenProps) {
   useEffect(() => { if (raw !== normalized) navigate(path + '?' + normalized, { replace: true }); }, [raw, normalized, navigate, path]);
   const [retry, setRetry] = useState(0), revision = useUsageRevision(tables);
   const read = useUsageRead<UsageAnalysisData>('/api/usage?' + apiQuery(query), revision + ':' + retry, visible);
-  const data = useMemo(() => read.data ? withNames(read.data) : undefined, [read.data]);
+  const data = useMemo(() => read.data ? withNames(read.data, projects) : undefined, [read.data, projects]);
   const [options, setOptions] = useState<UsageAnalysisData | undefined>(undefined);
   if (data && data !== options) setOptions(data);
   const facetData = data || options;

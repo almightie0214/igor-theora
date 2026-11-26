@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
-import { SmallLabelButton, StatusIndicator } from '../../parts/controls';
+import { CountBadge, Icon, SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import type { Status } from '../../parts/controls';
+import { goalLabel } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import { readConfirmed } from './types';
-import type { WorkspaceItem, WorkspaceModel } from './types';
+import type { ChatSummary, WorkspaceItem, WorkspaceModel } from './types';
 
 function listGroups(model: WorkspaceModel) {
   return [
@@ -39,12 +41,31 @@ function meta(item: WorkspaceItem) {
   if (item.chat?.has_draft) return t('초안');
   return '';
 }
-function Item({ item, current, select }: { item: WorkspaceItem; current: string; select: (item: WorkspaceItem) => void }) {
+function ChatStatus({ chat }: { chat: ChatSummary }) {
+  const answering = Boolean(chat.pending || chat.running);
+  const unread = (chat.unread_answers ?? 0) + (chat.unread_errors ?? 0);
+  if (!answering && !chat.error && unread <= 0) return null;
+  return <span className="workspace-chat-status">
+    {answering && <Icon name="spinner" className="control-spin" label={t('답하는 중')} />}
+    {chat.error && <span className="workspace-chat-error" title={chat.error}><Icon name="triangle" label={t('오류')} /></span>}
+    {unread > 0 && <CountBadge count={unread} label={t('읽지 않은 답 {0}개', unread)} />}
+  </span>;
+}
+function itemGoalNumber(item: WorkspaceItem, projects: readonly ProjectPrefix[]) {
+  if (!item.seq) return '';
+  const id = item.target.kind === 'goal' ? item.target.goal : item.chat?.goal ?? '';
+  return goalLabel({ project: item.target.project, id, seq: item.seq }, projects);
+}
+function Item({ item, projects, current, select }: {
+  item: WorkspaceItem; projects: readonly ProjectPrefix[]; current: string; select: (item: WorkspaceItem) => void;
+}) {
+  const number = itemGoalNumber(item, projects);
   return <li><SmallLabelButton className="workspace-choice" aria-current={item.key === current ? 'true' : undefined}
     onPress={() => select(item)}>
     {item.target.kind === 'goal' && <ItemStatus item={item} />}
-    {!!item.seq && <span className="workspace-id">G-{item.seq}</span>}
+    {number && <span className="workspace-id">{number}</span>}
     <span className="workspace-choice-title" data-user>{item.title || (item.target.kind === 'chat' ? t('새 대화') : item.target.project)}</span>
+    {item.target.kind === 'chat' && item.chat && <ChatStatus chat={item.chat} />}
     <span className="workspace-meta">{meta(item)}</span>
   </SmallLabelButton></li>;
 }
@@ -52,12 +73,12 @@ export function GoalList({ model, current, select, create, importCard }: {
   model: WorkspaceModel; current: string; select: (item: WorkspaceItem) => void; create: () => void; importCard: ReactNode;
 }) {
   const groups = listGroups(model), items = displayedItems(model), unconfirmed = recentUnconfirmed(model);
-  const empty = !items.length && !model.loading && !model.failed && !unconfirmed;
+  const settledEmpty = !items.length && !model.loading && !unconfirmed;
   return <><div className="workspace-list-head"><SmallLabelButton icon="plus" variant="primary" onPress={create}>{t('새 Goal 대화')}</SmallLabelButton>{importCard}</div>
-    {empty && <p className="workspace-empty">{t('Goal이 없습니다.')}</p>}
+    {settledEmpty && <p className="workspace-empty">{model.failed ? t('불러온 Goal이 없습니다.') : t('Goal이 없습니다.')}</p>}
     <ul>{groups.flatMap(([label, group]) => group.length ? [
       <li key={`group:${label}`}><h2 className="workspace-group">{label}<span>{group.length}</span></h2></li>,
-      ...group.map(item => <Item key={item.key} item={item} current={current} select={select} />),
+      ...group.map(item => <Item key={item.key} item={item} projects={model.projects} current={current} select={select} />),
     ] : [])}</ul>
     {model.loading && <p className="workspace-loading" role="status">{t('불러오는 중')}</p>}
     {unconfirmed && <p role="status">{t('최근 활동 미확인')}</p>}

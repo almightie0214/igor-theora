@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { deferred } from '../../data/test-helpers';
+import { withNames } from './UsageScreen';
 import { data, mountUsage, range } from './test-helpers';
 import './charts/testData';
 
@@ -140,4 +141,32 @@ it('revokes old query/visibility ownership, coalesces invalidations and retains 
   await act(async () => { window.history.pushState({}, '', '/usage?' + range + '&pick=bad&period_before=bad'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await settle(); expect(screen.queryByRole('button', { name: '기간 되돌리기' })).toBeNull();
   await waitFor(() => expect(screen.queryByText('조회 중')).toBeNull());
+});
+it('uses project prefixes for Goal and Task labels in usage analysis from sources and store fallback', async () => {
+  const named = withNames({
+    ...data(new URLSearchParams(range)),
+    sources: [{ id: 'A', name: 'Work', prefix: 'WM' }, { id: 'B', name: 'App', prefix: 'AW' }],
+    goals: { 'A/g1': { seq: 1, title: 'First' }, 'B/g2': { seq: 2, title: 'Second' } },
+    tasks: { 'A/g1/t1': { seq: 3, title: 'Fix' } },
+  });
+  expect(named.names?.get(JSON.stringify(['goal', 'A/g1']))).toBe('Work · WM-1 First');
+  expect(named.names?.get(JSON.stringify(['goal', 'B/g2']))).toBe('App · AW-2 Second');
+  expect(named.names?.get(JSON.stringify(['task', 'A/g1/t1']))).toBe('Work · WM-1 First / T-3 Fix');
+
+  // Even when /api/usage omits sources, UsageScreen resolves prefixes from the console store.
+  const f = mountUsage('/usage?from=2026-01-01T00%3A00%3A00Z&to=2026-01-05T00%3A00%3A00Z&zone=UTC&by=goal&bucket=day&project=all');
+  await settle();
+  const baseGoal = data(new URLSearchParams(range));
+  f.state.reply = Promise.resolve(Response.json({
+    ...baseGoal, by: 'goal', sources: undefined,
+    rows: [{ ...baseGoal.rows![0], key: 'A/g1' }],
+    goals: { 'A/g1': { seq: 1, title: 'Alpha Goal' } },
+  }));
+  await act(async () => {
+    f.store.base({ sources: [{ project: 'A', current: true, after: 2, snapshot: { project: { id: 'A', name: 'Alpha', prefix: 'WM' }, goals: [], tasks: [] } }] });
+    f.store.tables({ project: 'A', tables: ['usage'] });
+  });
+  const grid = within(await screen.findByRole('grid', { name: '상세 사용량' }));
+  expect(await grid.findByText('Alpha · WM-1 Alpha Goal')).toBeTruthy();
+  expect(grid.queryByText(/G-1/)).toBeNull();
 });

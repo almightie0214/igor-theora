@@ -118,8 +118,20 @@ it('separates per-source pending loading from source failures across registry, s
     .toMatchObject({ loading: false, failed: false });
   expect(workspaceModel({ ...baseInput, projects: [], sources: {}, chats: { phase: 'unread', fresh: false }, currentProject: '', primaryStreamError: true }))
     .toMatchObject({ loading: false, failed: true });
+  expect(workspaceModel({ ...baseInput, projects: [{ id: 'A' }, { id: 'B', name: 'Beta', error: 'broken' }] }))
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'Beta: broken' });
   expect(workspaceModel({ ...baseInput, projects: [{ id: 'A' }, { id: 'B', error: 'broken' }] }))
-    .toMatchObject({ loading: false, failed: true, failureDetail: 'broken' });
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'B: broken' });
+  expect(workspaceModel({
+    ...baseInput,
+    projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    chats: ready({
+      chats: [],
+      partial: true,
+      registry_error: 'registry offline',
+      projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta', error: 'database unavailable' }],
+    }),
+  })).toMatchObject({ loading: false, failed: true, failureDetail: 'registry offline · Beta: database unavailable' });
   expect(workspaceModel({ ...baseInput, chats: { phase: 'loading', fresh: false, confirmed: false, error: 'chats offline' } }))
     .toMatchObject({ loading: false, failed: true, failureDetail: 'chats offline' });
   expect(workspaceModel({ ...baseInput, chats: { ...baseInput.chats, phase: 'refreshing', fresh: false, confirmed: false, error: 'refresh offline' } }))
