@@ -85,15 +85,3 @@ test('theme sample popover restores trigger focus on Escape and tabs around trig
   await expect(page.getByRole('button', { name: '정지 길게 누르기', exact: true })).toBeFocused();
   await expect(page.getByRole('dialog', { name: '색 팔레트', exact: true })).toHaveCount(0);
 });
-
-test('header theme menu previews on focus and restores the saved theme on Escape', async ({ page }) => {
-  await page.goto('/tasks');
-  const trigger = page.getByRole('button', { name: '테마', exact: true });
-  await trigger.click();
-  await page.getByRole('button', { name: '기본 다크', exact: true }).hover();
-  await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-});

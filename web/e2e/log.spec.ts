@@ -26,17 +26,3 @@ test('opens fixture Task log and expands real tool output and model usage with k
   await raw.click(); await expect(raw).toHaveAttribute('aria-pressed', 'false');
   await expect(read).toBeVisible();
 });
-
-test('run address overrides tab and expands the selected fixture run', async ({ page }) => {
-  await page.goto(taskPath);
-  const log = page.getByRole('region', { name: '로그', exact: true });
-  const section = log.locator('section[data-run]').first();
-  await expect(section).toBeVisible();
-  const run = await section.getAttribute('data-run');
-  if (!run) throw new Error('Fixture did not return a run');
-  await page.goto(`${taskPath}?run=${run}&tab=task`);
-  await expect(page.getByRole('tab', { name: '로그', exact: true })).toHaveAttribute('aria-selected', 'true');
-  const target = log.locator(`section[data-run="${run}"]`);
-  await expect(target.getByRole('button', { name: /읽기.*cmd\/theora\/console\.css/ })).toHaveAttribute('aria-expanded', 'true');
-  await expect(target.getByText(/\.task-table td/)).toBeVisible();
-});

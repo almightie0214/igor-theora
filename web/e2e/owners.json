@@ -14,8 +14,6 @@
     "chat.spec.ts",
     "chat-choice.spec.ts",
     "chat-compose.spec.ts",
-    "chat-contents.spec.ts",
-    "chat-turns.spec.ts",
     "log.spec.ts"
   ]
 }

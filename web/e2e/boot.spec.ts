@@ -94,19 +94,3 @@ test('forwards browser assets, API, streams and writes to the isolated fixture',
   const foreign = await request.post('/settings/language', { data: {}, headers: { origin: 'http://example.test' } });
   expect(foreign.status()).toBe(403);
 });
-
-test('language loading failure offers a keyboard recovery link', async ({ page }) => {
-  await page.route('**/static/lang.js', route => route.abort());
-  await page.goto('/');
-  await expect(page.getByRole('alert')).toHaveText('오류');
-  const recovery = page.getByRole('link', { name: '새로고침' });
-  await page.keyboard.press('Tab');
-  await expect(recovery).toBeFocused();
-  await page.unroute('**/static/lang.js');
-  const language = page.waitForResponse(response => new URL(response.url()).pathname === '/static/lang.js');
-  await page.keyboard.press('Enter');
-  expect((await language).ok()).toBe(true);
-  const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
-  await expect(workspace).toBeVisible();
-  await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
-});

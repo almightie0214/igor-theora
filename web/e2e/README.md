@@ -9,7 +9,7 @@
 - **표에 있는 spec**: 모든 이동과 마운트가 해당 라우트 화면 안에서만 일어나는 spec입니다.
   - `/settings/*` 전용 spec(`settings.spec.ts`, `accounts.spec.ts`, `assistant.spec.ts`, `roles-models.spec.ts`)은 모두 `SettingsScreen` 호스트와 내장 섹션을 마운트하므로 `settings` 아래에 둡니다.
   - `/`·`/design*`·`/goal/*`·`/task/*` 전용 spec(`workspace.spec.ts`, `chat*.spec.ts`, `log.spec.ts`)은 모두 `workspace/route.tsx` 아래에서 실행되므로 `workspace` 아래에 둡니다.
-- **표에 없는 spec**: 여러 라우트 화면을 거치거나 전역 동작을 보는 spec(`board*`, `boot`, `decisions`, `detail`, `detail-return`, `gestures`, `graph`, `header`, `inbox`, `parity`, `push`, `shell`, `theme`, `uicheck-variants`)입니다. 후보 안 변경이면 좁혀진 실행에서도 항상 함께 돕니다. 전용 spec이 없는 화면 키는 표에 두지 않습니다(표에 없는 화면은 전체 e2e 실행).
+- **표에 없는 spec**: 여러 라우트 화면을 거치거나 전역 동작을 보는 spec(`board*`, `boot`, `decisions`, `detail`, `detail-return`, `gestures`, `graph`, `header`, `inbox`, `parity`, `push`, `shell`, `theme`)입니다. 후보 안 변경이면 좁혀진 실행에서도 항상 함께 돕니다. 전용 spec이 없는 화면 키는 표에 두지 않습니다(표에 없는 화면은 전체 e2e 실행).
 
 ## 좁히기 조건과 전체 실행
 

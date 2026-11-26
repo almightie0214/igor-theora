@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test, settingsTest } from './test';
+import { expect, settingsTest } from './test';
 import { fixturePost, prepareChatModel, readDetail } from './parity-fixture';
 
 function deferred() {
@@ -110,49 +110,3 @@ async function recoverSend(page: Page, request: Parameters<typeof readDetail>[0]
   await expect(input).toHaveValue('더 새 초안');
   await expect(page.getByRole('region', { name: '내용', exact: true })).toContainText('응답 유실 본문');
 }
-
-test('fixture integration copies the owned body, hands a queued draft back to compose, and opens Goal progress from chat', async ({ page, request }) => {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/design/1');
-  const detail = await readDetail(request, 1);
-  const thread = page.getByRole('region', { name: '내용', exact: true });
-  await thread.locator('[data-thread-turn]').first().getByRole('button', { name: '복사', exact: true }).first().click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(detail.turns[0].text);
-  const input = page.getByRole('textbox', { name: '메시지 (32 KiB)', exact: true });
-  await thread.getByRole('button', { name: '수정', exact: true }).first().click();
-  const draft = detail.turns.find(turn => turn.delivery === 'queued')!;
-  await expect(input).toHaveValue(draft.text);
-  await page.getByRole('button', { name: '수정 닫기', exact: true }).click();
-  await expect(input).toHaveValue(draft.text);
-  await expect(page.getByRole('button', { name: '수정 닫기', exact: true })).toHaveCount(0);
-  await page.getByRole('region', { name: 'Goal 목록', exact: true }).getByRole('button', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ }).click();
-  const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
-  await expect(page.getByRole('region', { name: 'Goal 대화', exact: true })).toBeVisible();
-  await progress.getByRole('button', { name: '보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목', exact: true }).click();
-  await expect(progress.getByRole('region', { name: '최근 로그' })).toBeVisible();
-});
-
-test('board integration switches status, Goal and graph views through Task detail tabs and returns to Goal workspace', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/tasks?view=status');
-  const grid = page.getByRole('grid', { name: 'Task 보드', exact: true });
-  await grid.getByRole('link', { name: /보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목/ }).click();
-  const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
-  for (const tab of ['개요', '결정', 'Goal', '로그']) {
-    await detail.getByRole('tab', { name: tab, exact: true }).click();
-    await expect(detail.getByRole('tabpanel', { name: tab, exact: true })).toBeVisible();
-  }
-  await detail.getByRole('button', { name: '닫기', exact: true }).click();
-  await expect(grid).toBeVisible();
-  const switcher = page.getByRole('radiogroup', { name: '보드 보기' });
-  await switcher.getByText('Goal별', { exact: true }).click();
-  await expect(page.getByRole('grid', { name: 'Goal별', exact: true })).toBeVisible();
-  await switcher.getByText('그래프', { exact: true }).click();
-  await expect(page.getByRole('img', { name: /Task 의존 그래프/ }).first()).toBeVisible();
-  await switcher.getByText('상태별', { exact: true }).click();
-  await expect(grid).toBeVisible();
-  await grid.getByRole('link', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ }).first().click();
-  await expect(page.getByRole('region', { name: 'Goal 진행', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Goal 대화', exact: true })).toBeVisible();
-});

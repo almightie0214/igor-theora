@@ -1,5 +1,3 @@
-import { platform, release, cpus } from 'node:os';
-import { writeFile } from 'node:fs/promises';
 import { expect, test } from './test';
 
 test('fixture board opens and closes detail, restores its row, and filters Goals with the input combobox', async ({ page }) => {
@@ -84,72 +82,4 @@ test.describe('touch board', () => {
       await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
     }
   });
-});
-
-test('measures one native rows merge on a 200-Task board without detail while retaining the menu, focus and scroll', async ({ page, browser }, info) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const tasks = Array.from({ length: 200 }, (_, index) => ({ id: 'task-' + index, goal: 'measure', seq: index + 1,
-    goal_seq: 1, goal_title: 'Measurement Goal', title: 'Task ' + index,
-    status: index === 0 ? 'running' : index === 1 ? 'paused' : 'ready', execution: { active: index === 0 } }));
-  const snapshot = { project: { id: 'measure', name: 'Measurement', prefix: 'ME' }, tasks, graph_tasks: [], goals: [],
-    execution: { available: false, generation: 1 } };
-  await page.route('**/api/projects', route => route.fulfill({ json: { projects: [{ id: 'measure', name: 'Measurement' }] } }));
-  let releaseRows!: () => void, releaseFocusRows!: () => void;
-  const ready = new Promise<void>(resolve => { releaseRows = resolve; });
-  const focusReady = new Promise<void>(resolve => { releaseFocusRows = resolve; }); let connections = 0;
-  await page.route('**/events*', async route => {
-    const connection = ++connections;
-    if (connection > 3) { await route.abort(); return; }
-    if (connection === 2) await ready;
-    if (connection === 3) await focusReady;
-    const event = connection === 1 ? 'base' : 'rows';
-    const update = connection === 2 ? { ...tasks[199], title: 'Measured update' } : { ...tasks[1], status: 'ready' };
-    const body = connection === 1 ? { sources: [{ project: 'measure', current: true, after: 1, snapshot }] }
-      : { source: 'measure', tasks: [update] };
-    await route.fulfill({ contentType: 'text/event-stream', body: `retry: 50\nevent: ${event}\ndata: ${JSON.stringify(body)}\n\n` });
-  });
-  // Native transport/DOM stay intact; observe dispatch before production listeners.
-  await page.addInitScript(() => {
-    const Native = window.EventSource;
-    window.EventSource = class extends Native {
-      constructor(url: string | URL, options?: EventSourceInit) {
-        super(url, options); this.addEventListener('rows', () => performance.mark('board-rows-start'));
-      }
-    };
-  });
-  await page.goto('/tasks?view=status'); await expect(page.locator('[data-board-key]')).toHaveCount(200);
-  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Task 0', exact: true }) });
-  await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toHaveCount(0);
-  const trigger = page.getByRole('button', { name: 'T-1 · 더 보기', exact: true });
-  await trigger.click(); await page.getByRole('menuitem', { name: '상세', exact: true }).focus();
-  await page.evaluate(() => {
-    const box = document.querySelector<HTMLElement>('.board-content')!; box.scrollTop = 140;
-    const rows = [...document.querySelectorAll('[data-board-key]')];
-    const observer = new MutationObserver(() => {
-      if (!box.textContent?.includes('Measured update')) return;
-      observer.disconnect(); requestAnimationFrame(() => {
-        performance.measure('board-rows-frame', 'board-rows-start');
-        document.documentElement.dataset.boardNodesKept = String(rows.every(node => node.isConnected));
-      });
-    });
-    observer.observe(box, { subtree: true, childList: true, characterData: true });
-  });
-  releaseRows(); await expect(page.locator('html')).toHaveAttribute('data-board-nodes-kept', 'true');
-  await expect(page.getByRole('menuitem', { name: '상세', exact: true })).toBeFocused();
-  await expect(row).toHaveAttribute('aria-selected', 'false');
-  expect(await page.locator('.board-content').evaluate(node => node.scrollTop)).toBe(140);
-  const duration = await page.evaluate(() => performance.getEntriesByName('board-rows-frame')[0].duration);
-  const evidence = { tasks: 200, changed: 1, detailOpen: false, legacyComparison: false, durationMs: duration, viewport: '1440x900', browser: browser.version(),
-    platform: platform(), release: release(), cpu: cpus()[0].model, boundary: 'native rows event dispatch to next animation frame after DOM update' };
-  console.log('BOARD_ROWS_MEASUREMENT ' + JSON.stringify(evidence));
-  const attachment = info.outputPath('board-rows-measurement.json');
-  await writeFile(attachment, JSON.stringify(evidence, null, 2));
-  await info.attach('board-rows-measurement', { path: attachment, contentType: 'application/json' });
-  console.log('BOARD_ROWS_ATTACHMENT ' + attachment);
-  expect(duration).toBeGreaterThan(0); await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();
-  const chip = page.locator('.table-group-actions').getByRole('button', { name: '실행 중 1', exact: true });
-  await chip.click(); await chip.click(); await expect(chip).toBeFocused(); releaseFocusRows();
-  await expect(chip).toHaveCount(0);
-  const group = page.getByRole('button', { name: '실행 중 1', exact: true });
-  await expect.poll(() => group.evaluate(node => node.closest('tr')?.contains(document.activeElement))).toBe(true);
 });

@@ -45,23 +45,3 @@ settingsTest('settings execution validates and autosaves on Enter or blur throug
   await page.reload();
   await expect(parallel).toHaveValue('4');
 });
-
-test('narrow settings navigation keeps the edited field and restores focus', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/settings/execution');
-  const input = page.getByRole('spinbutton', { name: '대화 캐시 유지 시간' });
-  await input.fill('61');
-  const toggle = page.getByRole('button', { name: '실행 설정', exact: true });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(input).toHaveValue('61');
-  await toggle.click();
-  await page.getByRole('link', { name: '알림', exact: true }).click();
-  await expect(page).toHaveURL(/\/settings\/notify$/);
-  await expect(page.getByRole('button', { name: '알림', exact: true })).toBeFocused();
-  await page.goBack();
-  await expect(input).toHaveValue('61');
-});

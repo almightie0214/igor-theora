@@ -467,8 +467,8 @@ test('owners.json maps single-route screens to existing e2e specs and leaves mul
   }
   const owned = new Set(Object.values(owners).flat());
   const multiRoute = [
-    'board', 'board-drag', 'board-goal', 'boot', 'decisions', 'detail', 'detail-return',
-    'gestures', 'graph', 'header', 'inbox', 'parity', 'push', 'shell', 'theme', 'uicheck-variants',
+    'board', 'board-goal', 'boot', 'decisions', 'detail', 'detail-return',
+    'gestures', 'graph', 'header', 'inbox', 'parity', 'push', 'shell', 'theme',
   ];
   for (const name of multiRoute) {
     const specPath = `web/e2e/${name}.spec.ts`;

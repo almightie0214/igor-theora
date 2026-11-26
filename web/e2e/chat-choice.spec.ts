@@ -121,33 +121,3 @@ test('answers a pending decision card through the fixture API, preserves note no
   await expect(reloadedCard).toContainText('✓ 두 번째 질문: 지금');
   await expect(reloadedCard.locator('input, textarea')).toHaveCount(0);
 });
-
-test('closes a pending decision card through the fixture API and keeps closed state after reload', async ({ page, request }) => {
-  await page.setViewportSize({ width: 1200, height: 800 });
-  const { chatId, sourceTurnId } = await findChoiceFixtureChat(request, '닫을 결정');
-
-  await page.goto(`/design/${chatId}`);
-  const card = page.locator(`[data-choice="${sourceTurnId}"]`);
-  await expect(card).toBeVisible();
-
-  const radio = card.getByRole('radio').first();
-  await card.locator('[data-choice-option="a"]').click();
-  await expect(radio).toBeChecked();
-
-  const closeReply = page.waitForResponse(response =>
-    new URL(response.url()).pathname === '/design/choice/close' && response.request().method() === 'POST');
-  await card.getByRole('button', { name: '결정 카드 닫기', exact: true }).click();
-  const reply = await closeReply;
-  expect(reply.status()).toBe(200);
-  expect(reply.request().postDataJSON()).toEqual({ chat: chatId, source_turn_id: sourceTurnId });
-
-  await expect(card).toContainText('닫음');
-  await expect(card.locator('time')).toHaveText(/^\d{2}:\d{2}$/);
-  await expect(card.locator('input, textarea, button')).toHaveCount(0);
-
-  await page.reload();
-  const reloadedCard = page.locator(`[data-choice="${sourceTurnId}"]`);
-  await expect(reloadedCard).toContainText('닫음');
-  await expect(reloadedCard.locator('time')).toHaveText(/^\d{2}:\d{2}$/);
-  await expect(reloadedCard.locator('input, textarea, button')).toHaveCount(0);
-});

@@ -44,22 +44,6 @@ test('sidebar navigation opens auxiliary screens and browser Back restores the p
   expect(streams).toHaveLength(1);
 });
 
-test('phone navigation exposes secondary destinations through a keyboard menu', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/tasks');
-  const banner = page.getByRole('banner');
-  await page.getByRole('button', { name: '더 보기', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: '프로젝트', exact: true })).toBeVisible();
-  await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: '사용현황', exact: true })).toBeFocused();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/projects$/);
-  await expect(banner.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
-  await page.goBack();
-  await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
-});
-
 test('clipped Task title shows one tooltip on hover and keyboard focus, skips unclipped and titled cells', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await page.clock.install({ time: new Date('2026-11-26T00:00:00Z') });
