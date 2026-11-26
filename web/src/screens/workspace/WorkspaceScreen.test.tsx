@@ -487,18 +487,19 @@ it('uses project prefixes from /api/design and /api/project-done when /api/proje
   stop();
 });
 
-it('shows unread counts, a single exclusive answering/error status icon on unlinked designing chats from server rows', async () => {
+it('shows unread counts and a single answering/error status icon on unlinked chats matching server /api/design rows', async () => {
   history.replaceState({}, '', '/?project=A');
   const f = screenFixture();
   f.seed('A', { goals: [], tasks: [] });
   f.setChats([
-    { id: 10, project: 'A', title: 'Pending chat', pending: true },
-    { id: 11, project: 'A', title: 'Running chat', running: true },
+    { id: 10, project: 'A', title: 'Pending chat', pending: true, running: false },
+    { id: 11, project: 'A', title: 'Running chat', pending: true, running: true },
     { id: 12, project: 'A', title: 'Read error chat', error: 'read error', unread_errors: 0 },
     { id: 13, project: 'A', title: 'Unread answers chat', unread_answers: 2 },
     { id: 14, project: 'A', title: 'Unread error chat', error: 'unread error', unread_answers: 1, unread_errors: 2 },
-    { id: 15, project: 'A', title: 'Retrying after error chat', pending: true, error: 'previous error', unread_answers: 1 },
-    { id: 16, project: 'A', title: 'Quiet chat', preview: 'hidden preview', updated_at: '2026-01-02T03:04:05Z' },
+    { id: 15, project: 'A', title: 'Choice waiting chat', pending: true, running: false, pending_choice: 42 },
+    { id: 16, project: 'A', title: 'Queued after failed turn chat', pending: true, running: false, error: 'turn failed', unread_errors: 1 },
+    { id: 17, project: 'A', title: 'Quiet chat', preview: 'hidden preview', updated_at: '2026-01-02T03:04:05Z' },
   ]);
   f.mount();
 
@@ -524,11 +525,16 @@ it('shows unread counts, a single exclusive answering/error status icon on unlin
   expect(within(unreadErrorBtn).getByRole('img', { name: '오류' })).toBeTruthy();
   expect(within(unreadErrorBtn).getByRole('img', { name: '읽지 않은 답 3개' }).textContent).toBe('3');
 
-  // Answering and error never render two state icons at once: spinner wins, unread badge stays beside it.
-  const retryingBtn = await row('Retrying after error chat');
-  expect(within(retryingBtn).getByRole('img', { name: '답하는 중' })).toBeTruthy();
-  expect(within(retryingBtn).queryByRole('img', { name: '오류' })).toBeNull();
-  expect(within(retryingBtn).getByRole('img', { name: '읽지 않은 답 1개' }).textContent).toBe('1');
+  // Open decision card sets pending=true on the server without running; it must not show answering spinner.
+  const choiceBtn = await row('Choice waiting chat');
+  expect(within(choiceBtn).queryByRole('img', { name: '답하는 중' })).toBeNull();
+  expect(within(choiceBtn).queryByRole('img', { name: '오류' })).toBeNull();
+
+  // A paused queue whose latest turn failed (pending=true, running=false, error!=empty) shows error triangle, not spinner.
+  const failedQueueBtn = await row('Queued after failed turn chat');
+  expect(within(failedQueueBtn).getByRole('img', { name: '오류' })).toBeTruthy();
+  expect(within(failedQueueBtn).queryByRole('img', { name: '답하는 중' })).toBeNull();
+  expect(within(failedQueueBtn).getByRole('img', { name: '읽지 않은 답 1개' }).textContent).toBe('1');
 
   const quietBtn = await row('Quiet chat');
   expect(within(quietBtn).queryByRole('img')).toBeNull();

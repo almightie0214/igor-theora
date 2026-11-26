@@ -42,12 +42,13 @@ function meta(item: WorkspaceItem) {
   return '';
 }
 function ChatStatus({ chat }: { chat: ChatSummary }) {
-  const answering = Boolean(chat.pending || chat.running);
+  const failed = Boolean(chat.error) && !chat.running;
+  const answering = !failed && (Boolean(chat.running) || (Boolean(chat.pending) && !(chat.pending_choice && chat.pending_choice > 0)));
   const unread = (chat.unread_answers ?? 0) + (chat.unread_errors ?? 0);
-  if (!answering && !chat.error && unread <= 0) return null;
+  if (!failed && !answering && unread <= 0) return null;
   return <span className="workspace-chat-status">
-    {answering ? <span className="workspace-chat-running"><Icon name="spinner" className="control-spin" label={t('답하는 중')} /></span>
-      : chat.error && <span className="workspace-chat-error" title={chat.error}><Icon name="triangle" label={t('오류')} /></span>}
+    {failed ? <span className="workspace-chat-error" title={chat.error}><Icon name="triangle" label={t('오류')} /></span>
+      : answering && <span className="workspace-chat-running"><Icon name="spinner" className="control-spin" label={t('답하는 중')} /></span>}
     {unread > 0 && <CountBadge count={unread} label={t('읽지 않은 답 {0}개', unread)} />}
   </span>;
 }
