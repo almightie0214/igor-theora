@@ -21,26 +21,26 @@ export async function avatarPNG(file: File) {
 }
 export function AvatarSettings({ profile }: { profile: AssistantProfile }) {
   const { controller } = useSettings(), pending = useRef(false);
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [failedFile, setFailedFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<{ base: string; value: string }>();
   const avatar = photo?.base === profile.avatar ? photo.value : profile.avatar;
   const version = useRef(0);
   const upload = async (file: File) => {
     if (pending.current) return;
-    pending.current = true; setBusy(true); setError('');
+    pending.current = true; setBusy(true); setError(''); setFailedFile(null);
     try {
       await controller.track((async () => {
         const blob = await avatarPNG(file);
         await controller.api.post('/settings/assistant/avatar', {}, { raw: { body: blob, contentType: 'image/png' } });
         setPhoto({ base: profile.avatar, value: `upload-${++version.current}` });
       })());
-    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+    } catch (failure) { setFailedFile(file); setError(failure instanceof Error ? failure.message : String(failure)); }
     finally { pending.current = false; setBusy(false); }
   };
   const remove = async () => {
     if (pending.current) return;
     pending.current = true; setBusy(true);
-    try { await controller.track(controller.api.post('/settings/assistant/avatar/delete', {})); setPhoto({ base: profile.avatar, value: '' }); setError(''); }
+    try { await controller.track(controller.api.post('/settings/assistant/avatar/delete', {})); setPhoto({ base: profile.avatar, value: '' }); setError(''); setFailedFile(null); }
     finally { pending.current = false; setBusy(false); }
   };
   return <><div className="assistant-actions">
@@ -50,5 +50,5 @@ export function AvatarSettings({ profile }: { profile: AssistantProfile }) {
     </FileTrigger>
     <ConfirmDialog title={t('사진 삭제')} description={t('사진 삭제')} confirmLabel={t('삭제')}
       trigger={<SmallLabelButton isDisabled={busy || !avatar}>{t('사진 삭제')}</SmallLabelButton>} onConfirm={remove} />
-  </div>{error && <Callout kind="error">{error}</Callout>}</>;
+  </div>{error && <Callout kind="error">{error}{failedFile && <SmallLabelButton onPress={() => { void upload(failedFile); }}>{t('다시 시도')}</SmallLabelButton>}</Callout>}</>;
 }

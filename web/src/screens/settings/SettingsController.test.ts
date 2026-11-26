@@ -69,7 +69,9 @@ it('ignores old failures after invalid edits, cancels queued input, and consumes
   expect(f.posts).toHaveLength(1); expect(f.reads()).toBe(2);
   await c.refresh();
   const beforeClear = f.reads(); f.state.revision = 'after-clear';
+  c.setPaused(true);
   c.schedule('cache', cache(15)); await c.refresh(); c.clear('cache');
+  c.setPaused(false);
   await c.refresh(); await c.flush();
   expect(f.posts).toHaveLength(1); expect(f.reads()).toBe(beforeClear + 1);
   expect(c.getSnapshot().data?.revision).toBe('after-clear');
@@ -90,11 +92,13 @@ it('withholds stale GET results that began before an edit and refreshes a mismat
   const f = fixture(), c = f.controller;
   await c.refresh();
   const held = deferred<Response>(); f.state.heldGet = held.promise;
+  const post = deferred<Response>(); f.state.heldPost = post.promise;
   const reading = c.refresh(); c.schedule('cache', cache(14));
   held.resolve(Response.json({ revision: 'old', cache: { chat_minutes: 1 } }));
   await reading; expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(14);
   f.state.heldGet = null;
-  f.state.heldPost = Promise.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', snapshot_revision: 'r2' }));
+  post.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', snapshot_revision: 'r2' }));
+  f.state.heldPost = null;
   f.state.revision = 'r2'; await c.flush(); await c.refresh();
   expect(c.getSnapshot().data?.revision).toBe('r2');
 });
@@ -137,37 +141,33 @@ it('joins concurrent identical settings GETs and does not send hidden refreshes'
   c.setVisible(true); await c.refresh();
   expect(f.reads()).toBe(3);
 });
-it.each(['cancel', 'recover'].flatMap(action => [1, 3].map(signals => ({ action, signals }))))(
-  '$action shares its GET with refresh and commits before draining $signals signals', async ({ action, signals }) => {
-    const f = fixture(), c = f.controller;
-    await c.refresh(); c.edit('explicit', 'discard'); c.edit('unrelated', 'keep');
-    if (action === 'recover') {
-      f.state.status = 409;
-      c.schedule('explicit', { ...cache(12), path: '/settings/retro' });
-      await c.flush(); f.state.status = 200;
-    }
-    const first = deferred<Response>(), trailing = deferred<Response>(); f.state.heldGet = first.promise;
-    const field = action === 'cancel' ? c.cancelForm('explicit') : c.reloadConflict('explicit');
-    const joined = c.refresh();
-    for (let i = 0; i < signals; i++) c.invalidate();
-    expect(f.reads()).toBe(2);
-    f.state.heldGet = trailing.promise;
-    first.resolve(Response.json({ revision: 'r0', cache: { chat_minutes: 10 } }));
-    await Promise.all([field, joined]);
-    expect(c.form('explicit')).toBeUndefined(); expect(c.form('unrelated')?.value).toBe('keep');
-    expect(c.getSnapshot().saves.has('explicit')).toBe(false);
-    expect(f.reads()).toBe(3);
-    trailing.resolve(Response.json({ revision: 'r9', cache: { chat_minutes: 10 } }));
-    await c.refresh();
-    expect(c.getSnapshot().data?.revision).toBe('r9'); expect(f.reads()).toBe(3);
-  },
-);
-it('does not erase edits made while a cancel read is in flight', async () => {
+it.each([1, 3])('recover shares its GET with refresh and commits before draining %s signals', async signals => {
+  const f = fixture(), c = f.controller;
+  await c.refresh(); c.edit('explicit', 'discard'); c.edit('unrelated', 'keep');
+  f.state.status = 409;
+  c.schedule('explicit', { ...cache(12), path: '/settings/retro' });
+  await c.flush(); f.state.status = 200;
+  const first = deferred<Response>(), trailing = deferred<Response>(); f.state.heldGet = first.promise;
+  const field = c.reloadConflict('explicit');
+  const joined = c.refresh();
+  for (let i = 0; i < signals; i++) c.invalidate();
+  expect(f.reads()).toBe(2);
+  f.state.heldGet = trailing.promise;
+  first.resolve(Response.json({ revision: 'r0', cache: { chat_minutes: 10 } }));
+  await Promise.all([field, joined]);
+  expect(c.form('explicit')).toBeUndefined(); expect(c.form('unrelated')?.value).toBe('keep');
+  expect(c.getSnapshot().saves.has('explicit')).toBe(false);
+  expect(f.reads()).toBe(3);
+  trailing.resolve(Response.json({ revision: 'r9', cache: { chat_minutes: 10 } }));
+  await c.refresh();
+  expect(c.getSnapshot().data?.revision).toBe('r9'); expect(f.reads()).toBe(3);
+});
+it('does not erase edits made while a recovery read is in flight', async () => {
   const f = fixture(), c = f.controller;
   await c.refresh(); c.edit('explicit', 'first');
   const held = deferred<Response>(); f.state.heldGet = held.promise;
-  const cancel = c.cancelForm('explicit'); c.edit('explicit', 'newer');
-  held.resolve(Response.json({ revision: 'r9' })); await cancel;
+  const recover = c.reloadConflict('explicit'); c.edit('explicit', 'newer');
+  held.resolve(Response.json({ revision: 'r9' })); await recover;
   expect(c.form('explicit')?.value).toBe('newer');
   expect(c.getSnapshot().data?.revision).toBe('r0');
 });
@@ -206,21 +206,19 @@ it('does not clear a current error with a late ordinary success', async () => {
   const snapshot = c.getSnapshot(); f.plain.resolve(Response.json({ revision: 'old' })); await old;
   expect(c.getSnapshot()).toBe(snapshot); expect(snapshot.error).toBe('profiles unavailable');
 });
-it.each(['cancel', 'recover'].flatMap(action => [true, false].map(edit => ({ action, edit }))))(
-  '$action follows the newer read without dropping the action or erasing a newer draft (edit=$edit)', async ({ action, edit }) => {
-    const f = mixedReads(), c = f.controller;
-    c.edit('target', 'first'); c.edit('other', 'keep');
-    const reset = action === 'cancel' ? c.cancelForm('target') : c.reloadConflict('target');
-    const current = c.refresh(true, true);
-    if (edit) c.edit('target', 'newer');
-    f.plain.resolve(Response.json({ revision: 'old' }));
-    f.profiles.resolve(Response.json({ revision: 'current' }));
-    await Promise.all([reset, current]);
-    expect(c.form('target')?.value).toBe(edit ? 'newer' : undefined);
-    expect(c.form('other')?.value).toBe('keep'); expect(f.calls).toHaveLength(2);
-    expect(c.getSnapshot().data?.revision).toBe('current');
-  },
-);
+it.each([true, false])('recover follows the newer read without dropping the action or erasing a newer draft (edit=%s)', async edit => {
+  const f = mixedReads(), c = f.controller;
+  c.edit('target', 'first'); c.edit('other', 'keep');
+  const reset = c.reloadConflict('target');
+  const current = c.refresh(true, true);
+  if (edit) c.edit('target', 'newer');
+  f.plain.resolve(Response.json({ revision: 'old' }));
+  f.profiles.resolve(Response.json({ revision: 'current' }));
+  await Promise.all([reset, current]);
+  expect(c.form('target')?.value).toBe(edit ? 'newer' : undefined);
+  expect(c.form('other')?.value).toBe('keep'); expect(f.calls).toHaveLength(2);
+  expect(c.getSnapshot().data?.revision).toBe('current');
+});
 
 it('shares one models read, reloads only on connected provider changes, defers when hidden, and coalesces in-flight changes', async () => {
   let accounts: { provider: string; connected: boolean }[] = [{ provider: 'codex', connected: true }];
@@ -296,11 +294,12 @@ it('shares one models read, reloads only on connected provider changes, defers w
 it('keeps a pending autosave pinned to its original revision across a read returning external changes', async () => {
   const f = fixture(), c = f.controller;
   await c.refresh();
-  // Schedule an autosave based on revision r0 (timer pending, not yet flushed).
+  // Schedule an autosave based on revision r0 while paused so it stays pending before flush.
+  c.setPaused(true);
   c.schedule('limits', {
     path: '/settings/limits', revision: true, payload: { max_parallel_tasks: 4 },
     apply: (data, payload) => ({ ...data, limits: { ...data.limits, max_parallel_tasks: Number(payload.max_parallel_tasks) } }),
-  }, '', 500);
+  });
 
   // A forced read started while the autosave is pending returns an external edit at revision r9.
   f.state.revision = 'r9';
@@ -308,7 +307,162 @@ it('keeps a pending autosave pinned to its original revision across a read retur
   expect(c.getSnapshot().data?.revision).toBe('r9');
 
   // Flushing the pending autosave must still send revision r0 (not r9) so external edits cannot be silently overwritten.
+  c.setPaused(false);
   await c.flush();
   expect(f.posts).toHaveLength(1);
   expect(f.posts[0]).toMatchObject({ max_parallel_tasks: 4, revision: 'r0' });
+});
+
+it('reverts snapshot data and matching form drafts on revertOnError failures, builds from authoritative raw, and retries cleanly', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  f.state.status = 500;
+  c.edit('cache', '18');
+  c.schedule('cache', {
+    path: '/settings/cache', revision: true, revertOnError: true, payload: { chat_minutes: 18 },
+    build: raw => ({ chat_minutes: 18, prior: raw.cache?.chat_minutes }),
+    apply: (data, payload) => ({ ...data, cache: { chat_minutes: Number(payload.chat_minutes) } }),
+  });
+  await c.flush();
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('error');
+  expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(10);
+  expect(c.form('cache')).toBeUndefined();
+  expect(f.posts[0]).toMatchObject({ chat_minutes: 18, prior: 10, revision: 'r0' });
+
+  f.state.status = 200;
+  c.retry('cache');
+  await c.flush();
+  expect(c.getSnapshot().saves.has('cache')).toBe(false);
+  expect(c.getSnapshot().data?.cache?.chat_minutes).toBe(18);
+});
+
+it('preserves in-flight saving entries on cancelPending and treats non-revision 409 as a normal error', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.schedule('cache', { ...cache(16), revertOnError: true });
+  c.cancelPending('cache');
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('saving');
+  held.resolve(Response.json({ error: 'write failed' }, { status: 500 }));
+  await c.flush();
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('error');
+  expect(c.getSnapshot().saves.get('cache')?.error).toBe('write failed');
+  c.cancelPending('cache');
+  expect(c.getSnapshot().saves.has('cache')).toBe(false);
+
+  // A 409 from a non-revision, non-CAS endpoint must surface as a normal error without reloadConflict,
+  // while a CAS (before) endpoint still triggers conflict recovery.
+  f.state.heldPost = null;
+  f.state.status = 409;
+  const beforeReads = f.reads();
+  c.schedule('mcp-form', { path: '/mcp/add', payload: { name: 'dup' }, revertOnError: true });
+  await c.flush();
+  expect(c.getSnapshot().saves.get('mcp-form')?.phase).toBe('error');
+  expect(c.getSnapshot().conflict).toBe(0);
+  expect(f.reads()).toBe(beforeReads);
+
+  c.schedule('role:reviewer', { path: '/settings/roles', payload: { role: 'reviewer', before: [], entries: [] } });
+  await c.flush();
+  expect(c.getSnapshot().conflict).toBe(1);
+  expect(f.reads()).toBe(beforeReads + 1);
+});
+
+it('tracks in-flight sending across overwritten invalid entries and excludes clean drafts from dirty()', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  c.edit('trim-only', 'saved ', true);
+  expect(c.form('trim-only')?.value).toBe('saved ');
+  expect(c.dirty()).toBe(false);
+
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.schedule('cache', cache(14));
+  expect(c.isSending('cache')).toBe(true);
+  // Overwriting the save entry with an invalid draft must keep isSending true until the network POST settles.
+  c.schedule('cache', cache(0), 'invalid');
+  expect(c.getSnapshot().saves.get('cache')?.phase).toBe('invalid');
+  expect(c.isSending('cache')).toBe(true);
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await c.flush();
+  expect(c.isSending('cache')).toBe(false);
+});
+
+it('allocates monotonic form generations across clearForm and revertOnError so late clears never wipe newer drafts', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+  c.edit('field', 'first');
+  const firstGen = c.form('field')!.generation;
+  c.clearForm('field');
+  c.edit('field', 'second');
+  const secondGen = c.form('field')!.generation;
+  expect(secondGen).toBeGreaterThan(firstGen);
+  c.clearForm('field', firstGen);
+  expect(c.form('field')?.value).toBe('second');
+
+  // After revertOnError deletes a form, editing during an in-flight retry gets a strictly higher generation.
+  f.state.status = 500;
+  c.schedule('field', { ...cache(14), revertOnError: true, onSuccess: () => c.clearForm('field', secondGen) });
+  await c.flush();
+  expect(c.form('field')).toBeUndefined();
+  const held = deferred<Response>(); f.state.heldPost = held.promise; f.state.status = 200;
+  c.retry('field');
+  c.edit('field', 'third');
+  expect(c.form('field')!.generation).toBeGreaterThan(secondGen);
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await c.flush();
+  expect(c.form('field')?.value).toBe('third');
+});
+
+it('pins revertOnError and 409 conflict checks to schedule-time formGeneration across queued writes and retries', async () => {
+  const f = fixture(), c = f.controller;
+  await c.refresh();
+
+  // Hold an external tracked write so the scheduled save sits in queue as pending before send() starts.
+  const blocker = deferred<void>();
+  const tracking = c.track(blocker.promise);
+  c.edit('name', 'A');
+  c.schedule('name', { path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: 'A' } });
+  // Edit to unsent B while A is still pending in queue (send has not started yet).
+  c.edit('name', 'B');
+  f.state.status = 500;
+  blocker.resolve();
+  await tracking;
+  await c.flush();
+  expect(c.getSnapshot().saves.get('name')?.phase).toBe('error');
+  expect(c.form('name')?.value).toBe('B');
+
+  // Queue a retry behind another external write and edit to unsent C before retry send() starts; 409 must not wipe C.
+  const blocker2 = deferred<void>();
+  const tracking2 = c.track(blocker2.promise);
+  c.retry('name');
+  c.edit('name', 'C');
+  f.state.status = 409;
+  blocker2.resolve();
+  await tracking2;
+  await c.flush();
+  expect(c.getSnapshot().saves.get('name')?.phase).toBe('conflict');
+  expect(c.form('name')?.value).toBe('C');
+  expect(c.getSnapshot().conflict).toBe(0);
+
+  // attachForm updates an in-flight entry's formGeneration so success clears and markCleanForm keeps value clean.
+  f.state.status = 200;
+  c.clear('name'); c.clearForm('name');
+  const held = deferred<Response>(); f.state.heldPost = held.promise;
+  c.edit('name', 'same');
+  let clearedGen: number | undefined;
+  c.schedule('name', {
+    path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: 'same' },
+    onSuccess: (_res, gen) => { clearedGen = gen; if (gen !== undefined) c.clearForm('name', gen); },
+  });
+  c.clearForm('name');
+  c.edit('name', 'same');
+  const reattachedGen = c.form('name')!.generation;
+  c.attachForm('name', reattachedGen);
+  f.state.heldPost = null;
+  held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1' }));
+  await c.flush();
+  expect(clearedGen).toBe(reattachedGen);
+  expect(c.form('name')).toBeUndefined();
+  expect(c.dirty()).toBe(false);
 });

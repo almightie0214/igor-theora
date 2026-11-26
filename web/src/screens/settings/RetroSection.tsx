@@ -3,11 +3,14 @@ import { t } from '../../app/language';
 import { SmallLabelButton } from '../../parts/controls';
 import { Callout, SelectionList } from '../../parts/surfaces';
 import { statusName } from '../../shell/names';
-import { useSettings } from './contract';
-import { RawField, SaveState, Section } from './fields';
+import { useSettings, useSettingsForm } from './contract';
+import { RawField, SaveState, Section, useCommitHandlers } from './fields';
 import { SettingsTime } from './CacheReport';
 import { message } from './SettingsController';
 import type { SettingsData } from './types';
+
+type RetroForm = { every: string; at: string };
+const retroTimeError = (time: string) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? t('빈도와 시각을 확인하세요.') : '';
 
 function RetroStatus({ retro }: { retro: SettingsData['retro'] }) {
   return <>
@@ -19,16 +22,51 @@ function RetroStatus({ retro }: { retro: SettingsData['retro'] }) {
 
 export function RetroSection() {
   const { controller, snapshot } = useSettings(), retro = snapshot.data?.retro;
+  const savedRetro = controller.savedData()?.retro ?? retro;
+  const saved: RetroForm = { every: savedRetro?.every ?? 'off', at: savedRetro?.at ?? '' };
+  const form = useSettingsForm<RetroForm>('retro', saved);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [accepted, setAccepted] = useState(false);
-  const every = retro?.every ?? 'off', at = retro?.at ?? '';
-  const invalid = !/^([01]\d|2[0-3]):[0-5]\d$/.test(at) ? t('빈도와 시각을 확인하세요.') : '';
-  const change = (frequency: string, time: string) => {
-    controller.schedule('retro', { path: '/settings/retro', revision: true, payload: { retro: { every: frequency, at: time } },
+  const value = form.value;
+  const invalid = retroTimeError(value.at);
+
+  const scheduleRetro = (next: RetroForm) => {
+    controller.schedule('retro', {
+      path: '/settings/retro', revision: true, revertOnError: true, payload: { retro: next },
       apply: (data, payload) => ({ ...data, retro: { ...data.retro, ...payload.retro as object } }),
-      onSuccess: () => { void controller.refresh(); },
-    }, !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? t('빈도와 시각을 확인하세요.') : '');
+      onSuccess: (_result, formGeneration) => {
+        if (formGeneration !== undefined) controller.clearForm('retro', formGeneration);
+        void controller.refresh();
+      },
+    });
   };
+  const selectFrequency = (every: string) => {
+    const next = { every, at: value.at }, sending = controller.isSending('retro');
+    if (!sending && next.every === saved.every && next.at === saved.at) { controller.cancelPending('retro'); controller.clearForm('retro'); return; }
+    form.change(next);
+    if (retroTimeError(next.at)) return;
+    scheduleRetro(next);
+  };
+  const editTime = (at: string) => {
+    const next = { every: value.every, at }, sending = controller.isSending('retro');
+    if (!sending && next.every === saved.every && next.at === saved.at) { controller.cancelPending('retro'); controller.clearForm('retro'); return; }
+    form.change(next);
+  };
+  const commitTime = () => {
+    const draft = controller.form<RetroForm>('retro');
+    if (!draft) return;
+    const next = draft.value, sending = controller.isSending('retro');
+    const active = controller.getSnapshot().saves.get('retro');
+    const activeRetro = active?.payload.retro as Partial<RetroForm> | undefined;
+    if ((active?.phase === 'pending' || active?.phase === 'saving') && activeRetro?.every === next.every && activeRetro?.at === next.at) {
+      controller.attachForm('retro', draft.generation);
+      return;
+    }
+    if (retroTimeError(next.at)) return;
+    if (!sending && next.every === saved.every && next.at === saved.at) { controller.cancelPending('retro'); controller.clearForm('retro'); return; }
+    scheduleRetro(next);
+  };
+  const timeHandlers = useCommitHandlers(() => commitTime());
   const run = async () => {
     if (busy) return;
     setBusy(true); setError(''); setAccepted(false);
@@ -37,9 +75,9 @@ export function RetroSection() {
     finally { setBusy(false); }
   };
   return <Section id="retro" title={t('자가개선')} description={t('빈도와 시각은 다음 tick부터 적용됩니다. 역할 미설정이면 빈도는 저장만 됩니다.')}>
-    <SelectionList label={t('빈도')} selectedKey={every} items={['off', '12h', '1d', '3d', '7d'].map(id => ({ id, label: id }))}
-      onSelectionChange={key => { if (key !== null) change(String(key), at); }} />
-    <RawField saveId="retro" id="retro-at" label={t('시각')} type="time" value={at} onChange={value => change(every, value)} error={invalid} />
+    <SelectionList label={t('빈도')} selectedKey={value.every} items={['off', '12h', '1d', '3d', '7d'].map(id => ({ id, label: id }))}
+      onSelectionChange={key => { if (key !== null) selectFrequency(String(key)); }} />
+    <RawField saveId="retro" id="retro-at" label={t('시각')} type="time" value={value.at} onChange={editTime} {...timeHandlers} error={invalid} />
     {!invalid && <SaveState id="retro" />}
     {accepted && !retro?.running && <p role="status">{t('{0} {1}개 중 접수 {2}', t('실행'), 1, 1)}</p>}
     <RetroStatus retro={retro} />

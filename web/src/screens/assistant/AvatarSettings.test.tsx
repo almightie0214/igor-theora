@@ -44,6 +44,7 @@ it('photo upload/deletion preserve other drafts, avoid follow-up GETs, retain er
   f.calls.length = 0; f.state.status = 400;
   fireEvent.change(input, { target: { files: [new File(['png'], 'a.png', { type: 'image/png' })] } });
   await screen.findByText('save refused');
+  expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
   expect(f.calls).toHaveLength(1); expect(f.calls[0].path).toBe('/settings/assistant/avatar'); expect(f.calls[0].body).toBeInstanceOf(Blob);
   expect((screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement).value).toBe('unsaved');
   f.state.status = 200; const held = deferred<Response>(); f.state.post = held.promise;

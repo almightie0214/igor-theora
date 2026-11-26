@@ -34,7 +34,7 @@ export function useAccounts() {
   };
   const credits = async (view: AccountView, allow: boolean) => {
     controller.schedule(`account-credit:${view.key}`, {
-      path: '/provider/credits', payload: { account: view.key, allow },
+      path: '/provider/credits', payload: { account: view.key, allow }, revertOnError: true,
       apply: (saved, payload) => ({ ...saved,
         credits: { ...(saved.credits as Record<string, boolean>), [view.key]: payload.allow === true } }),
     });
