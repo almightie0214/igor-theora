@@ -98,5 +98,5 @@ export function useGoalData(context: BoardContext, folds: ReadonlyMap<Key, boole
     counts.set('done', (counts.get('done') ?? 0) + (source.finished?.done ?? 0));
     counts.set('blocked', (counts.get('blocked') ?? 0) + (source.finished?.total ?? 0) - (source.finished?.done ?? 0));
   });
-  return { ...board, sources, goals: matching, heads, reads, counts, grouping, band };
+  return { ...board, sources, goals: matching, allGoals: unique, heads, reads, counts, grouping, band };
 }

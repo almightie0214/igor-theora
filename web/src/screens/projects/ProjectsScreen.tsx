@@ -14,7 +14,7 @@ import { BulkExecutionControls, useExecution } from '../detail/ExecutionControls
 import type { ExecutionControl, Task } from '../detail/types';
 import { ProjectDialog } from './ProjectDialog';
 import { ProjectPanel, ReadText } from './ProjectPanel';
-import { editTitle, projectEngine, projectExecutionNext, projectProgress } from './model';
+import { editTitle, projectEngine, projectExecutionNext, projectProgress, projectSummary } from './model';
 import type { Edit, EditKind, Project, ProjectView } from './model';
 import './projects.css';
 
@@ -85,6 +85,7 @@ export function ProjectsScreen() {
   const returnFocus = () => opener?.isConnected ? opener :
     root.current?.querySelector<HTMLElement>(`[data-project-detail="${selected}"]`) ?? root.current?.querySelector<HTMLElement>('.table-scroll') ?? null;
   const label = project && projectEngine(project).label, n = projectProgress(project?.snapshot);
+  const summary = projectSummary(items.map(item => item.value));
   return <div className="projects-screen" ref={root}>
     <HeaderTools create={<IconButton icon="plus" label={t('프로젝트 추가')} onPress={() => setEdit({ kind: 'add' })} />} />
     {result?.output && <div className="project-result"><Callout kind={result.warn ? 'warning' : 'info'}><SourceBox text={result.output} /></Callout></div>}
@@ -93,6 +94,7 @@ export function ProjectsScreen() {
         <StatusIndicator status={project.snapshot?.engine?.state === 'running' ? 'running' : 'pending'} label={label} />
         <span>{project.snapshot ? progress(n.total, n.done) : '—'}</span></>, children: <ProjectPanel project={project} /> } : undefined}>
       {registry.error && <Callout kind="error">{registry.error}</Callout>}
+      <p className="projects-summary">{t('프로젝트 {0} · Goal {1} · 실행 {2} · 대기 {3}', summary.projects, summary.goals, summary.running, summary.pending)}</p>
       <DataTable label={t('프로젝트')} widthKey="projects" room="project" saved={['path', 'progress', 'engine', 'running', 'pending', 'detail']}
         selectionMode="single" selectedKeys={project ? new Set([project.id]) : new Set()}
         columns={tableColumns} items={items}

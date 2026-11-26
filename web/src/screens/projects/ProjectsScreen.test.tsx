@@ -140,3 +140,29 @@ it('keeps previous finished Goal summary visible during rev bursts without abort
   expect(await screen.findByRole('button', { name: 'Revised summary 3' })).toBeTruthy();
   expect(headCalls()).toHaveLength(3);
 });
+
+it('shows aggregate project summary counts and updates them on rows and base changes', async () => {
+  const h = harness(); await h.show();
+  expect(screen.getByText('프로젝트 2 · Goal 4 · 실행 2 · 대기 10')).toBeTruthy();
+
+  h.rows('B', {
+    goals: [
+      { id: 'open', seq: 1, title: 'Open goal', summary: 'Summary', status: 'open', done: 1, total: 3 },
+      { id: 'extra', seq: 3, title: 'Extra open', status: 'open', done: 0, total: 1 },
+    ],
+    finished: { rev: '2', goals: 2, done: 4, total: 4 },
+    counts: { running: 3, pending: 4, ready: 1 },
+  });
+  expect(screen.getByText('프로젝트 2 · Goal 6 · 실행 4 · 대기 10')).toBeTruthy();
+
+  act(() => h.store.base({ sources: [{
+    project: 'A', current: true, after: 2,
+    snapshot: {
+      project: projects[0],
+      goals: [{ id: 'open', seq: 1, title: 'Open goal', status: 'open', done: 1, total: 3 }],
+      finished: { rev: '3', goals: 4, done: 8, total: 8 },
+      counts: { running: 0, pending: 1, ready: 0 },
+    },
+  }] }));
+  expect(screen.getByText('프로젝트 2 · Goal 9 · 실행 3 · 대기 6')).toBeTruthy();
+});

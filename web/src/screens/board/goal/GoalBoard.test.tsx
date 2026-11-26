@@ -68,7 +68,7 @@ describe('Goal board integration', () => {
     expect(await screen.findByRole('grid', { name: 'Goal별' })).toBeTruthy();
     expect(goalNames()).toEqual(['Later Goal', 'Early Goal']);
     expect(taskNames()).toEqual(['Zebra', 'Apple', 'Task early']);
-    expect(screen.getByText('우선 1')).toBeTruthy(); expect(screen.getByText('선행 AL-3')).toBeTruthy();
+    expect(screen.getByText('우선 1')).toBeTruthy(); expect(screen.getByText('선행 AL-3').getAttribute('title')).toBe('AL-3 | Early Goal');
     const title = screen.getByRole('link', { name: 'Later Goal' });
     expect(title.getAttribute('href')).toBe('/goal/later?project=A');
     const row = title.closest('tr')!;
@@ -288,4 +288,35 @@ it('toggles Goal head bulk execution only when all unfinished Tasks are on, excl
   expect(JSON.parse(String(requests.calls[0].init.body))).toEqual({
     project: 'A', scope: 'goal', action: 'stop', target: 'g', expected_generation: 10,
   });
+});
+
+it('shows Goal wait chips for dep, touches and missing references with safe title tooltips even when filtered', async () => {
+  const goals: BoardGoal[] = [
+    {
+      id: 'later', project: 'A', seq: 20, title: 'Later Goal', status: 'open', total: 1, done: 0,
+      waits_for: [
+        { goal: 'peer', seq: 42, kind: 'dep' },
+        { goal: 'missing-seq', seq: 99, kind: 'touches' },
+        { goal: 'missing-id', kind: 'touches' },
+      ],
+    },
+    { id: 'peer', project: 'A', seq: 42, title: '<img> "', status: 'open', total: 1, done: 0 },
+  ];
+  const tasks: BoardTask[] = [
+    task('t1', { goal: 'later', seq: 1, status: 'pending' }),
+    task('t2', { goal: 'peer', seq: 2, status: 'blocked' }),
+  ];
+  setup(tasks, goals);
+  await screen.findByRole('grid', { name: 'Goal별' });
+  const dep = screen.getByText('선행 AL-42');
+  const touchesSeq = screen.getByText('파일 대기 AL-99');
+  const touchesId = screen.getByText('파일 대기 missing-id');
+  expect(dep.getAttribute('title')).toBe('AL-42 | <img> "');
+  expect(grid().querySelector('img')).toBeNull();
+  expect(touchesSeq.getAttribute('title')).toBe('AL-99');
+  expect(touchesId.getAttribute('title')).toBe('missing-id');
+
+  // Filtering out the referenced Goal row still keeps its title in the waiting Goal's chip tooltip.
+  await status('대기');
+  expect(screen.getByText('선행 AL-42').getAttribute('title')).toBe('AL-42 | <img> "');
 });

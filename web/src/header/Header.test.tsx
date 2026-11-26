@@ -366,3 +366,32 @@ it('contains keyboard traversal in folded tools and returns focus after Escape',
   await user.tab(); expect(document.activeElement).toBe(done); await user.tab(); await user.tab(); await user.tab(); await user.tab();
   expect(document.activeElement).toBe(done); await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(more));
 });
+it.each(['/', '/usage', '/projects'] as const)('shows live Task counts on %s, folds them on narrow viewports, and keeps dash during board search', async path => {
+  const user = userEvent.setup();
+  history.replaceState({}, '', path);
+  const f = fixture();
+  await waitFor(() => expect(f.calls.some(call => call.path === '/api/projects')).toBe(true));
+  act(() => {
+    f.store.rows({ source: 'A', counts: { running: 1, blocked: 2, pending: 3, ready: 1, done: 4 } });
+    f.store.rows({ source: 'B', counts: { running: 2, blocked: 0, pending: 1, ready: 2, done: 5 } });
+  });
+  const banner = within(screen.getByRole('banner'));
+  const expectCounts = (scope: ReturnType<typeof within>, values: readonly [string, string, string, string]) => {
+    expect(scope.getByRole('link', { name: `완료 ${values[3]}` })).toBeTruthy();
+    const counts = scope.getByRole('link', { name: `완료 ${values[3]}` }).parentElement!;
+    expect([...counts.querySelectorAll('strong')].map(node => node.textContent)).toEqual(values.slice(0, 3));
+  };
+  expectCounts(banner, ['3', '2', '7', '9']);
+  act(() => f.store.rows({ source: 'A', counts: { running: 4, blocked: 1, pending: 0, ready: 2, done: 6 } }));
+  expectCounts(banner, ['6', '1', '5', '11']);
+
+  await resize(390);
+  expect(banner.queryByRole('link', { name: '완료 11' })).toBeNull();
+  await user.click(banner.getByRole('button', { name: '도구 더 보기' }));
+  expectCounts(within(screen.getByRole('dialog', { name: '도구 더 보기' })), ['6', '1', '5', '11']);
+  await user.keyboard('{Escape}');
+
+  await resize(1440);
+  act(() => { history.pushState({}, '', '/tasks?q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  expectCounts(banner, ['—', '—', '—', '—']);
+});

@@ -125,7 +125,7 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
       .filter(task => !selected.size || selected.has(taskStatus(task))).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)), context.projects)
       .map(task => ({ ...task, hint: taskHint(task, context.taskIndex, context.projects) }));
     const open = add({ type: 'group', id: headKey(goal), label, leading: <span className="board-sr">{goal.project_name} · </span>,
-      cells: { task: <GoalTitle goal={goal} goals={data.goals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
+      cells: { task: <GoalTitle goal={goal} goals={data.allGoals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
         actions: <GoalActions goal={goal} name={name} tasks={tasksByGoal.get(goalKey(goal)) ?? []} /> },
       rows: rows.map(task => ({ id: encodeURIComponent(taskKey(task)), value: task, textValue: `${task.project_name} · ${taskLabel(task)} · ${task.title} · ${statusName(taskStatus(task))}` })),
     }, ended(goal));

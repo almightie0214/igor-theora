@@ -12,9 +12,10 @@ import type { BoardTask, Project } from './model';
 
 export type BoardRow = BoardTask & Task & { hint: string; goalLabel: string };
 export const GoalCell = memo(function GoalCell({ task }: { task: BoardRow }) {
+  const project = task.project_name || task.project;
   return <span className="board-goal"><Link href={`/goal/${encodeURIComponent(task.goal)}?project=${encodeURIComponent(task.project)}`}
-    aria-label={`${task.project_name} · ${task.goalLabel} · ${task.goal_title || task.goal}`}>
-    {task.goalLabel}</Link><span title={task.goal_title}>{task.goal_title || task.goal}</span></span>;
+    aria-label={`${project} · ${task.goalLabel} · ${task.goal_title || task.goal}`}>
+    <span title={project}>{task.goalLabel}</span></Link><span title={task.goal_title}>{task.goal_title || task.goal}</span></span>;
 });
 export const TaskCell = memo(function TaskCell({ task, href }: { task: BoardRow; href: string }) {
   return <span className="board-task" data-board-key={JSON.stringify([task.project, task.goal, task.id])} data-running={taskStatus(task) === 'running'}>
