@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { Document as DOMDocument } from 'happy-dom';
@@ -294,4 +294,30 @@ it('does not abort an in-flight history read on SSE bursts and runs one follow-u
   expect(server.reads()).toHaveLength(2);
   act(() => { store.tables({ project: 'A', tables: ['runs', 'events', 'usage'] }); });
   expect(server.reads()).toHaveLength(2);
+});
+
+it('repaints updated history rows while keeping an in-progress column resize width until commit', async () => {
+  const server = new Server();
+  const { store } = mount('/done?project=A', server);
+  await screen.findByText('Alpha Goal');
+  const handle = screen.getByRole('slider', { name: /ID 열 너비/ }) as HTMLInputElement;
+  const resizer = handle.parentElement!;
+  const before = Number(handle.value);
+  const pointer = (type: string, target: Document | Element, x: number) => {
+    const event = new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', button: 0, bubbles: true, clientX: x });
+    Object.defineProperties(event, { pageX: { value: x }, pageY: { value: 0 } });
+    fireEvent(target, event);
+  };
+  pointer('pointerdown', resizer, 100);
+  pointer('pointermove', document, 150);
+  expect(Number(handle.value)).toBe(before + 50);
+
+  server.data = { ...server.data, groups: [group({ ...first, goal_title: 'Updated During Resize' })], total: 1 };
+  act(() => store.tables({ project: 'A', tables: ['tasks'] }));
+  await screen.findByText('Updated During Resize');
+  expect(Number((screen.getByRole('slider', { name: /ID 열 너비/ }) as HTMLInputElement).value)).toBe(before + 50);
+
+  pointer('pointerup', document, 150);
+  expect(Number((screen.getByRole('slider', { name: /ID 열 너비/ }) as HTMLInputElement).value)).toBe(before + 50);
+  expect(JSON.parse(localStorage.getItem('theora.table.done-goals')!).goal).toBe(before + 50);
 });

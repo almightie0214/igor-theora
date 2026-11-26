@@ -366,3 +366,36 @@ it('contains keyboard traversal in folded tools and returns focus after Escape',
   await user.tab(); expect(document.activeElement).toBe(done); await user.tab(); await user.tab(); await user.tab(); await user.tab();
   expect(document.activeElement).toBe(done); await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(more));
 });
+it('keeps partial registry state across unrelated SSE, failed reads, and discarded non-partial replies until a fresh full read', async () => {
+  const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
+  const initial = deferred<Response>(), staleNonPartial = deferred<Response>(), freshFull = deferred<Response>();
+  let reply: Promise<Response> = initial.promise;
+  const f = fixture(undefined, <RegistryProbe />, undefined, () => reply);
+  await act(async () => initial.resolve(new Response(JSON.stringify({ projects, partial: true, registry_error: 'registry offline' }))));
+  expect(registryState()).toMatchObject({ pending: false, complete: false, error: 'registry offline' });
+  expect(screen.getByRole('alert').textContent).toContain('registry offline');
+
+  // Unrelated snapshot rows success does not clear partial state.
+  act(() => f.store.rows({ source: 'A', counts: { running: 2 } }));
+  expect(registryState()).toMatchObject({ complete: false, error: 'registry offline' });
+
+  // A failed /api/projects read keeps complete:false and reports the failure.
+  reply = Promise.resolve(new Response(JSON.stringify({ error: 'board unavailable' }), { status: 500 }));
+  act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  await waitFor(() => expect(registryState().error).toContain('board unavailable'));
+  expect(registryState().complete).toBe(false);
+
+  // An aborted/late non-partial response cannot clear partial state.
+  reply = staleNonPartial.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
+  act(() => f.store.setVisible(false));
+  await act(async () => staleNonPartial.resolve(new Response(JSON.stringify({ projects, partial: false }))));
+  expect(registryState().complete).toBe(false);
+
+  // Returning to visible with a fresh non-partial response clears the error and marks complete.
+  reply = freshFull.promise;
+  act(() => f.store.setVisible(true));
+  await act(async () => freshFull.resolve(new Response(JSON.stringify({ projects, partial: false }))));
+  expect(registryState()).toMatchObject({ pending: false, complete: true, error: '' });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
