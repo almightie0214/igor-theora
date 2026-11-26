@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { base } from '../../data/test-helpers';
 import { ThemeEditor } from './ThemeEditor';
+import { ThemeMenu } from './ThemeList';
 import { ThemeSettings } from './settings';
 import { inline, memoryStorage, mountTheme, root } from './test-helpers';
 import { hsvOf } from './calc/colors';
@@ -260,11 +262,15 @@ it('keeps sibling invalid hex or HSV drafts intact across individual commits and
   await user.clear(hex);
   await user.type(hex, '#123456');
   await user.clear(brightness);
+  // Fixing hex back to saved and moving focus settles the remaining valid hue draft (120).
+  const hueSaved = (JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg'];
+  expect(Math.round(hsvOf(hueSaved).h)).toBe(120);
+  storage.writes.length = 0;
   await user.type(brightness, '999');
   await user.clear(hex);
   await user.type(hex, '#224466{Enter}');
   expect(storage.writes).toEqual([]);
-  expect(inline('--p-primary-bg')).toBe('#123456');
+  expect(inline('--p-primary-bg')).toBe(hueSaved);
   expect(brightness.value).toBe('999');
   expect(within(palette).getByText('0~100 정수를 입력하세요.')).toBeTruthy();
   expect(hex.value).toBe('#224466');
@@ -272,7 +278,7 @@ it('keeps sibling invalid hex or HSV drafts intact across individual commits and
   await user.clear(brightness);
   await user.type(brightness, '50{Enter}');
   const savedHex = (JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg'];
-  expect(Math.round(hsvOf(savedHex).h)).toBe(120);
+  expect(Math.round(hsvOf(savedHex).h)).toBe(Math.round(hsvOf('#224466').h));
   expect(Math.round(hsvOf(savedHex).v * 100)).toBe(50);
   customView.unmount();
 
@@ -339,4 +345,263 @@ it('flushes valid custom theme name and color drafts on ThemeList touch switch a
   await user.click(within(confirm).getByRole('button', { name: '삭제' }));
   expect(JSON.parse(storage.data.get('customThemes')!) as CustomTheme[]).toEqual([]);
   expect(storage.data.get('theme')).toBe('light');
+});
+
+it('commits remaining sibling HSV or hex drafts even when a field returns to the old saved value', async () => {
+  const user = userEvent.setup();
+  const baseCustom: CustomTheme = { id: 'custom-6', name: '복원 검증', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const s1 = savedStorage(baseCustom);
+  const v1 = mountTheme(<ThemeEditor current={baseCustom} rules={rules} />, s1);
+  const p1 = await openPalette();
+  const hex1 = within(p1).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  const hue1 = within(p1).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
+  await user.clear(hex1); await user.type(hex1, '#123');
+  await user.clear(hue1); await user.type(hue1, '120{Enter}');
+  expect(s1.writes).toEqual([]);
+  await user.clear(hex1); await user.type(hex1, '#123456{Enter}');
+  expect(Math.round(hsvOf((JSON.parse(s1.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).h)).toBe(120);
+  v1.unmount();
+
+  for (const finish of ['enter', 'escape'] as const) {
+    const s = savedStorage(baseCustom);
+    const v = mountTheme(<ThemeEditor current={baseCustom} rules={rules} />, s);
+    const p = await openPalette();
+    const hex = within(p).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+    const val = within(p).getByRole('textbox', { name: '명도 값' }) as HTMLInputElement;
+    await user.clear(val); await user.type(val, '999');
+    await user.clear(hex); await user.type(hex, '#224466{Enter}');
+    expect(s.writes).toEqual([]);
+    await user.clear(val); await user.type(val, finish === 'enter' ? '34{Enter}' : '34');
+    if (finish === 'escape') await user.keyboard('{Escape}');
+    const savedColor = (JSON.parse(s.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg'];
+    expect(Math.round(hsvOf(savedColor).v * 100)).toBe(34);
+    expect(Math.round(hsvOf(savedColor).s * 100)).toBe(Math.round(hsvOf('#224466').s * 100));
+    v.unmount();
+  }
+
+  const bs = memoryStorage({ theme: 'light' });
+  mountTheme(<ThemeEditor current={builtin} rules={rules} />, bs);
+  const bp = await openPalette();
+  await user.click(within(bp).getByRole('button', { name: '직접' }));
+  const bHex = within(bp).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  const bVal = within(bp).getByRole('textbox', { name: '명도 값' }) as HTMLInputElement;
+  await user.clear(bVal); await user.type(bVal, '999');
+  await user.clear(bHex); await user.type(bHex, '#224466{Enter}');
+  await user.clear(bVal); await user.type(bVal, '0{Enter}');
+  expect(bp.querySelector('.theme-raw')?.textContent).toBe('#000000');
+});
+
+it('reopens invalid palette on built-in Save and blocks touch outside close before blur', async () => {
+  const user = userEvent.setup();
+  const storage = memoryStorage({ theme: 'light' });
+  mountTheme(<ThemeEditor current={builtin} rules={rules} />, storage);
+
+  const p1 = await openPalette();
+  await user.click(within(p1).getByRole('button', { name: '직접' }));
+  const hex = within(p1).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  await user.clear(hex); await user.type(hex, '#123');
+  // Outside blur reaching the popover before input blur must validate, show the error, and keep the popover open.
+  fireEvent.blur(p1, { relatedTarget: screen.getByRole('textbox', { name: '이름' }) });
+  expect(document.activeElement).toBe(hex);
+  expect(screen.getByRole('dialog', { name: '색 팔레트' })).toBeTruthy();
+  expect(within(p1).getByText('#RRGGBB 형식으로 입력하세요.')).toBeTruthy();
+
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  expect(storage.data.has('customThemes')).toBe(false);
+  const reopened = await screen.findByRole('dialog', { name: '색 팔레트' });
+  expect((within(reopened).getByRole('textbox', { name: '16진수' }) as HTMLInputElement).value).toBe('#123');
+  expect(within(reopened).getByText('#RRGGBB 형식으로 입력하세요.')).toBeTruthy();
+
+  const hex2 = within(reopened).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  await user.clear(hex2); await user.type(hex2, '#224466{Enter}');
+  const hue = within(reopened).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
+  await user.clear(hue); await user.type(hue, '999');
+  await user.click(within(reopened).getByRole('button', { name: '뒤로' }));
+  expect(screen.queryByRole('dialog', { name: '색 팔레트' })).toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog', { name: '주 버튼' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: '저장' }));
+  expect(storage.data.has('customThemes')).toBe(false);
+  const reopenedHue = await screen.findByRole('dialog', { name: '색 팔레트' });
+  expect((within(reopenedHue).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement).value).toBe('999');
+  expect(within(reopenedHue).getByText('0~360 정수를 입력하세요.')).toBeTruthy();
+});
+
+it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when switch fails', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-7', name: '실패 복원', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const baseStore = savedStorage(initial);
+  let failMode: 'none' | 'all' | 'theme' = 'none';
+  const storage = {
+    data: baseStore.data, writes: baseStore.writes,
+    getItem: (key: string) => baseStore.getItem(key),
+    setItem: (key: string, value: string) => {
+      if (failMode === 'all' || (failMode === 'theme' && key === 'theme')) throw new Error('disk full');
+      baseStore.setItem(key, value);
+    },
+  };
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return <><ThemeMenu isOpen={open} onOpenChange={setOpen} /><ThemeSettings /></>;
+  }
+  mountTheme(<Harness />, storage);
+  const pressCard = (card: Element, keepFocus?: Element) => {
+    fireEvent.pointerDown(card, { button: 0, pointerId: 1, pointerType: 'mouse' });
+    fireEvent.pointerUp(card, { button: 0, pointerId: 1, pointerType: 'mouse' });
+    if (keepFocus) expect(document.activeElement).toBe(keepFocus);
+    fireEvent.click(card, { button: 0 });
+  };
+
+  // Name flush failure from ThemeList restores light preview and keeps editor error visible.
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  const listDark = screen.getByRole('button', { name: '기본 다크' });
+  await user.clear(nameInput); await user.type(nameInput, '실패 이름');
+  failMode = 'all';
+  await user.hover(listDark);
+  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.scheme).toBe('dark');
+  pressCard(listDark, nameInput);
+  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.scheme).toBe('light');
+  expect(nameInput.value).toBe('실패 복원');
+  expect(screen.getByRole('alert').textContent).toContain('disk full');
+
+  // Name flush failure triggered from header ThemeMenu restores light preview, keeps ThemeMenu open,
+  // and exposes the save failure reason + retry button inside the modal menu.
+  await user.click(screen.getByRole('button', { name: '테마' }));
+  const menu = await screen.findByRole('dialog', { name: '테마' });
+  const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
+  fireEvent.change(nameInput, { target: { value: '메뉴 실패 이름' } });
+  await user.hover(menuDark);
+  expect(root().dataset.theme).toBe('dark');
+  await user.click(menuDark);
+  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.scheme).toBe('light');
+  expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
+  expect(within(menu).getByRole('alert').textContent).toContain('disk full');
+  expect(within(menu).getByRole('button', { name: '다시 시도' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  // HSV flush failure restores saved theme and reverts the ColorControls input to saved hue.
+  const p1 = await openPalette();
+  const hue = within(p1).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
+  await user.clear(hue); await user.type(hue, '120');
+  await user.hover(listDark);
+  expect(root().dataset.theme).toBe('dark');
+  pressCard(listDark, hue);
+  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.scheme).toBe('light');
+  expect(inline('--p-primary-bg')).toBe('#123456');
+  expect(hue.value).toBe(String(Math.round(hsvOf('#123456').h)));
+  failMode = 'none';
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  const retriedHex = (JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg'];
+  expect(Math.round(hsvOf(retriedHex).h)).toBe(120);
+
+  // Hex preview flush failure also reverts document preview and input to saved hex.
+  // Pressing 다시 시도 outside the non-modal palette closes it, so reopen before the hex case.
+  const p2 = await openPalette();
+  const hex = within(p2).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  await user.clear(hex); await user.type(hex, '#654321');
+  failMode = 'all';
+  await user.hover(listDark);
+  expect(root().dataset.theme).toBe('dark');
+  pressCard(listDark, hex);
+  expect(root().dataset.theme).toBe('light');
+  expect(inline('--p-primary-bg')).toBe(retriedHex);
+  expect(hex.value).toBe(retriedHex);
+  await user.keyboard('{Escape}');
+  // Resolve the editor save failure before exercising the direct theme-switch storage failure.
+  failMode = 'none';
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  // Direct theme-switch storage failure in ThemeMenu restores preview and keeps menu open.
+  failMode = 'theme';
+  await user.click(screen.getByRole('button', { name: '테마' }));
+  const menu2 = await screen.findByRole('dialog', { name: '테마' });
+  const menuDark2 = within(menu2).getByRole('button', { name: '기본 다크' });
+  await user.hover(menuDark2);
+  expect(root().dataset.theme).toBe('dark');
+  await user.click(menuDark2);
+  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.scheme).toBe('light');
+  expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
+  expect(within(menu2).getByRole('alert').textContent).toContain('disk full');
+  expect(within(menu2).queryByRole('button', { name: '다시 시도' })).toBeNull();
+});
+
+it('blocks switch after blur-induced custom save failure on real click and shows retry inside modal ThemeMenu', async () => {
+  const user = userEvent.setup();
+  const initial: CustomTheme = { id: 'custom-8', name: '클릭 실패', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
+  const baseStore = savedStorage(initial);
+  let failMode: 'none' | 'custom' | 'all' = 'none';
+  const storage = {
+    data: baseStore.data, writes: baseStore.writes,
+    getItem: (key: string) => baseStore.getItem(key),
+    setItem: (key: string, value: string) => {
+      if (failMode === 'all' || (failMode === 'custom' && key === 'customThemes')) throw new Error('QuotaExceededError');
+      baseStore.setItem(key, value);
+    },
+  };
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return <><ThemeMenu isOpen={open} onOpenChange={setOpen} /><ThemeSettings /></>;
+  }
+  mountTheme(<Harness />, storage);
+
+  // Real click on another ThemeCard while editing 이름: blur fails customThemes while theme write would succeed.
+  const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  const listDark = screen.getByRole('button', { name: '기본 다크' });
+  await user.clear(nameInput); await user.type(nameInput, '유실 금지 이름');
+  failMode = 'custom';
+  await user.click(listDark);
+  expect(storage.data.get('theme')).toBe('custom-8');
+  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.scheme).toBe('light');
+  expect(screen.getByRole('textbox', { name: '이름' })).toBe(nameInput);
+  expect(nameInput.value).toBe('클릭 실패');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByRole('alert').textContent).toContain('QuotaExceededError');
+  failMode = 'none';
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].name).toBe('유실 금지 이름');
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  // Real click on ThemeCard while both customThemes and theme fail must not leave a duplicate ThemeList alert.
+  const p1 = await openPalette();
+  const hex = within(p1).getByRole('textbox', { name: '16진수' }) as HTMLInputElement;
+  await user.clear(hex); await user.type(hex, '#654321');
+  failMode = 'all';
+  await user.click(listDark);
+  expect(storage.data.get('theme')).toBe('custom-8');
+  expect(root().dataset.theme).toBe('light');
+  expect(inline('--p-primary-bg')).toBe('#123456');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  failMode = 'none';
+  await user.click(screen.getByRole('button', { name: '다시 시도' }));
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#654321');
+  expect(screen.queryAllByRole('alert')).toEqual([]);
+
+  // Real click on header ThemeMenu trigger after editing 이름 blurs & fails customThemes; modal menu must show error + retry.
+  await user.clear(nameInput); await user.type(nameInput, '메뉴 재시도 이름');
+  failMode = 'custom';
+  await user.click(screen.getByRole('button', { name: '테마' }));
+  const menu = await screen.findByRole('dialog', { name: '테마' });
+  const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
+  await user.click(menuDark);
+  expect(storage.data.get('theme')).toBe('custom-8');
+  expect(root().dataset.theme).toBe('light');
+  expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
+  expect(within(menu).getByRole('alert').textContent).toContain('QuotaExceededError');
+  failMode = 'none';
+  await user.click(within(menu).getByRole('button', { name: '다시 시도' }));
+  expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].name).toBe('메뉴 재시도 이름');
+  expect(within(menu).queryByRole('alert')).toBeNull();
+  await user.click(menuDark);
+  expect(storage.data.get('theme')).toBe('dark');
+  expect(root().dataset.theme).toBe('dark');
+  expect(screen.queryByRole('dialog', { name: '테마' })).toBeNull();
 });

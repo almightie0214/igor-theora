@@ -6,7 +6,7 @@ import { IconButton, SmallLabelButton } from '../../parts/controls';
 import { SurfacePopover } from '../../parts/surfaces';
 import { useThemes } from './ThemeServices';
 import { themeVariables } from '../../app/theme';
-import type { Theme } from './ThemeServices';
+import type { SelectResult, Theme } from './ThemeServices';
 import './theme.css';
 
 function ThemeCard({ theme, chosen, onSelect }: { theme: Theme; chosen: boolean; onSelect: () => void }) {
@@ -23,13 +23,33 @@ function ThemeCard({ theme, chosen, onSelect }: { theme: Theme; chosen: boolean;
     <span>{theme.name}</span>
   </AriaButton>;
 }
-export function ThemeList({ onSelected }: { onSelected?: () => void }) {
-  const { themes, selected, select, preview } = useThemes(), [error, setError] = useState('');
+type BlockedSelect = { error: string; retry?: () => SelectResult };
+export function ThemeList({ onSelected, showBlockedError = false }: {
+  onSelected?: () => void; showBlockedError?: boolean;
+}) {
+  const { themes, selected, select, preview } = useThemes();
+  const [error, setError] = useState(''), [blocked, setBlocked] = useState<BlockedSelect | null>(null);
   return <><div className="theme-list" aria-label={t('테마')} onMouseLeave={() => preview()} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) preview();
   }}>{themes.map(theme => <ThemeCard key={theme.id} theme={theme} chosen={selected.id === theme.id} onSelect={() => {
-    try { select(theme.id); setError(''); onSelected?.(); } catch (failure) { setError(String(failure)); }
-  }} />)}</div>{error && <p role="alert">{t('저장하지 못했습니다. 다시 시도하세요.')} {error}</p>}</>;
+    try {
+      const res = select(theme.id);
+      if (!res.ok) {
+        setError('');
+        setBlocked(showBlockedError ? { error: res.error, retry: res.retry } : null);
+        return;
+      }
+      setError(''); setBlocked(null);
+      onSelected?.();
+    } catch (failure) { setBlocked(null); setError(String(failure)); }
+  }} />)}</div>
+  {blocked && <p className="theme-error" role="alert"><span>{blocked.error}</span>
+    {blocked.retry && <SmallLabelButton onPress={() => {
+      const res = blocked.retry!();
+      setBlocked(res.ok ? null : { error: res.error, retry: res.retry });
+    }}>{t('다시 시도')}</SmallLabelButton>}
+  </p>}
+  {error && <p role="alert">{t('저장하지 못했습니다. 다시 시도하세요.')} {error}</p>}</>;
 }
 export function ThemeMenu({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const { preview } = useThemes(), navigate = useNavigate();
@@ -38,7 +58,7 @@ export function ThemeMenu({ isOpen, onOpenChange }: { isOpen: boolean; onOpenCha
   return <DialogTrigger isOpen={isOpen} onOpenChange={change}>
     <IconButton icon="moon" label={t('테마')} data-layout-focus="header-theme" />
     <SurfacePopover className="theme-menu"><Dialog className="surface-popover-dialog" aria-label={t('테마')}>
-      <ThemeList onSelected={() => change(false, false)} />
+      <ThemeList showBlockedError onSelected={() => change(false, false)} />
       <SmallLabelButton onPress={() => { change(false, false); navigate('/settings/theme'); }}>{t('테마')} · {t('수정')}</SmallLabelButton>
     </Dialog></SurfacePopover>
   </DialogTrigger>;

@@ -199,29 +199,28 @@ function useColorDrafts({ value, savedValue, getDraft, setDraft, isCustom, choos
     discardHexPreview();
     setDraft({ ...current, hex, hexError: undefined });
   };
-  const commitDraft = (source: 'enter' | 'blur', field: 'hex' | Channel) => {
+  // Channel drafts resolve against the saved color on custom themes and the applied color on built-in edits.
+  const draftBase = () => (isCustom ? committed : appliedRef.current.hex);
+  const commitDraft = (source: 'enter' | 'blur') => {
     if (source === 'blur' && reloadBusy.current) return;
     const current = getDraft();
-    if (field === 'hex' ? current?.hex === undefined : current?.nums?.[field] === undefined) return;
-    const settled = resolveColorDraft(current, isCustom ? committed : appliedRef.current.hex);
+    if (!hasColorDraft(current)) return;
+    const settled = resolveColorDraft(current, draftBase());
     if (settled.invalid) { discardHexPreview(); setDraft(settled.nextDraft); return; }
     if (settled.value === undefined) return;
-    applyColor(settled.value, hsvOf(settled.value), field === 'hex' ? isCustom : true);
+    applyColor(settled.value, hsvOf(settled.value), true);
   };
   const changeChannel = (key: Channel, raw: string) => {
     const current = getDraft();
-    const amount = channelAmount(appliedRef.current.hsv, key);
+    // With a hex draft the channel is resolved against that hex, so a typed channel value always stays a draft.
+    const nextValue = current?.hex === undefined && raw === String(channelAmount(hsvOf(draftBase()), key)) ? undefined : raw;
     setDraft({
       ...current,
-      nums: { ...current?.nums, [key]: raw === String(amount) ? undefined : raw },
+      nums: { ...current?.nums, [key]: nextValue },
       numErrors: { ...current?.numErrors, [key]: undefined },
     });
   };
-  return {
-    applied, appliedRef, resetToSaved, applyColor, changeHex, changeChannel,
-    commitHex: (source: 'enter' | 'blur') => commitDraft(source, 'hex'),
-    commitChannel: (key: Channel, source: 'enter' | 'blur') => commitDraft(source, key),
-  };
+  return { applied, appliedRef, resetToSaved, applyColor, changeHex, changeChannel, commitDraft };
 }
 export function ColorControls({ value, savedValue, draft, getDraft, setDraft, colors, isCustom, choose, onDiscard }: {
   value: string; savedValue?: string; draft?: ColorInputDraft;
@@ -230,7 +229,7 @@ export function ColorControls({ value, savedValue, draft, getDraft, setDraft, co
   choose: (value: string, commit: boolean) => UpdateResult; onDiscard: () => void;
 }) {
   const state = useColorDrafts({ value, savedValue, getDraft, setDraft, isCustom, choose, onDiscard });
-  const hexHandlers = useTextCommit(state.commitHex);
+  const hexHandlers = useTextCommit(state.commitDraft);
   return <div className="theme-color-controls">
     <div className="theme-palette-colors">{colors.map((color, i) => <ColorChoice key={color} color={color} label={t('색 {0}', i + 1)}
       onPress={() => { state.applyColor(color, hsvOf(color), true); }} />)}</div>
@@ -248,7 +247,7 @@ export function ColorControls({ value, savedValue, draft, getDraft, setDraft, co
       return <ChannelRow key={key} label={name} max={max} amount={amount} draft={draft?.nums?.[key]} error={draft?.numErrors?.[key] ?? ''}
         onSlide={next => slide(next, false)} onSlideEnd={next => slide(next, true)}
         onDraftChange={raw => state.changeChannel(key, raw)}
-        onCommit={source => state.commitChannel(key, source)} />;
+        onCommit={state.commitDraft} />;
     })}
     <TextInput label={t('16진수')} value={draft?.hex ?? state.applied.hex} maxLength={7} autoComplete="off" spellCheck="false"
       error={draft?.hexError || undefined} {...hexHandlers} onChange={state.changeHex} />

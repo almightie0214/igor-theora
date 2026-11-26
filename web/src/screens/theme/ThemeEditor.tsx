@@ -4,15 +4,16 @@ import { useOptionalReload, useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { ConfirmDialog, SelectionList } from '../../parts/surfaces';
 import { catalog, ratios } from './catalog';
+import type { Part } from './catalog';
 import { ColorRange, hasColorDraft, hasColorError, resolveColorDraft, useTextCommit } from './ColorControls';
 import type { ColorInputDraft, UpdateResult } from './ColorControls';
-import { cyclic, declarations, ratioAmount } from './calc/variables';
-import type { RatioKey, Scheme, ThemeEdit, ThemeRule } from './calc/variables';
+import { cyclic, declarations, partDefault, ratioAmount } from './calc/variables';
+import type { RatioKey, Scheme, ThemeEdit, ThemeRule, Variables } from './calc/variables';
 import type { CustomTheme } from './calc/custom';
 import { themeCSS } from './calc/custom';
 import { sampleColor, themeRules } from './browser';
 import { useThemes } from './ThemeServices';
-import type { Theme } from './ThemeServices';
+import type { SelectResult, Theme } from './ThemeServices';
 import { ThemeSample } from './ThemeSample';
 import type { Picking, Selection } from './ThemeSample';
 import { Palette, valueText } from './Palette';
@@ -49,6 +50,11 @@ function initialSnapshot(current: Theme): SavedSnapshot {
     name: current.base ? current.name : t('나의 테마'),
   };
 }
+function tokenOwnerPart(parts: Part[], key: string, declared: Variables) {
+  return parts.find(part => Object.values(part.roles).includes(key))
+    ?? parts.find(part => Object.values(part.roles).some(role => partDefault(role, declared) === key))
+    ?? parts[0];
+}
 
 function useColorDraftMap() {
   const [map, setMap] = useState<Record<string, ColorInputDraft>>({});
@@ -62,6 +68,14 @@ function useColorDraftMap() {
     ref.current = copy; setMap(copy);
   };
   const clearAll = () => { ref.current = {}; setMap({}); };
+  const validate = (key: string, baseHex: string, discard: () => void) => {
+    const current = ref.current[key];
+    if (!current) return true;
+    const settled = resolveColorDraft(current, baseHex);
+    if (!settled.invalid) return true;
+    set(key, settled.nextDraft); discard();
+    return false;
+  };
   const settle = (key: string, baseHex: string, commit: (key: string, value: string) => UpdateResult, discard: () => void) => {
     const settled = resolveColorDraft(ref.current[key], baseHex);
     if (settled.invalid) { set(key, settled.nextDraft); discard(); return false; }
@@ -72,29 +86,47 @@ function useColorDraftMap() {
     return true;
   };
   const settleAll = (baseVars: Record<string, string>, commit: (key: string, value: string) => UpdateResult, discard: () => void) => {
-    let valid = true;
-    for (const key of Object.keys(ref.current)) if (!settle(key, baseVars[key] ?? '#000000', commit, discard)) valid = false;
-    return valid;
+    let ok = true, invalidKey: string | null = null;
+    for (const key of Object.keys(ref.current)) {
+      if (settle(key, baseVars[key] ?? '#000000', commit, discard)) continue;
+      ok = false;
+      if (!invalidKey && hasColorError(ref.current[key])) invalidKey = key;
+    }
+    return { ok, invalidKey };
   };
-  return { map, ref, get, set, clearAll, settle, settleAll };
+  return { map, ref, get, set, clearAll, validate, settle, settleAll };
 }
-function useThemeFlush({ isCustom, rules, colors, savedRef, nameRef, persistCustom }: {
+function saveScope(editChanged: boolean, nameChanged: boolean): SaveScope {
+  if (editChanged && nameChanged) return 'all';
+  return editChanged ? 'edit' : 'name';
+}
+function useThemeFlush({ isCustom, rules, colors, savedRef, nameRef, failedSaveRef, persistCustom, retry }: {
   isCustom: boolean; rules: ThemeRule[];
   colors: ReturnType<typeof useColorDraftMap>;
   savedRef: { current: SavedSnapshot }; nameRef: { current: string };
+  failedSaveRef: { current: FailedSave | null };
   persistCustom: (nextEdit: ThemeEdit, nextName: string, scope: SaveScope) => UpdateResult;
+  retry: () => UpdateResult;
 }) {
-  const { registerBeforeSelect } = useThemes();
-  const flushCustom = useEffectEvent((): boolean => {
-    if (!isCustom) return true;
+  const { registerBeforeSelect } = useThemes(), retryRef = useRef(retry);
+  useLayoutEffect(() => { retryRef.current = retry; });
+  const retrySaved = (): SelectResult => {
+    if (retryRef.current() === 'ok' && !failedSaveRef.current) return { ok: true };
+    return { ok: false, error: failedSaveRef.current?.error ?? '', retry: retrySaved };
+  };
+  const blocked = (): SelectResult => (
+    failedSaveRef.current ? { ok: false, error: failedSaveRef.current.error, retry: retrySaved } : { ok: true }
+  );
+  const flushCustom = useEffectEvent((): SelectResult => {
+    if (!isCustom) return { ok: true };
     const { nextEdit, settledKeys } = collectValidColorEdits(colors.ref.current, savedRef.current.edit, rules);
     const editChanged = settledKeys.length > 0 && !sameEdit(nextEdit, savedRef.current.edit);
     const nextName = nameRef.current.trim() || t('나의 테마'), nameChanged = nextName !== savedRef.current.name;
-    if (!editChanged && !nameChanged) return true;
-    const scope: SaveScope = editChanged && nameChanged ? 'all' : editChanged ? 'edit' : 'name';
-    if (persistCustom(nextEdit, nextName, scope) !== 'ok') return false;
-    for (const key of settledKeys) colors.set(key, undefined);
-    return true;
+    if (editChanged || nameChanged) {
+      persistCustom(nextEdit, nextName, saveScope(editChanged, nameChanged));
+      for (const key of settledKeys) colors.set(key, undefined);
+    }
+    return blocked();
   });
   useEffect(() => (isCustom ? registerBeforeSelect(() => flushCustom()) : undefined), [isCustom, registerBeforeSelect]);
 }
@@ -110,50 +142,46 @@ function useThemePreview(edit: ThemeEdit) {
 function useThemeDraft(current: Theme, rules: ThemeRule[]) {
   const service = useThemes(), isCustom = Boolean(current.base);
   const [saved, setSaved] = useState<SavedSnapshot>(() => initialSnapshot(current));
-  const [edit, setEdit] = useState<ThemeEdit>(() => saved.edit);
-  const [name, setName] = useState(() => saved.name);
-  const [failedSave, setFailedSave] = useState<FailedSave | null>(null);
-  const [error, setError] = useState('');
-  const colors = useColorDraftMap();
-  const savedRef = useRef(saved), editRef = useRef(edit), nameRef = useRef(name);
+  const [edit, setEdit] = useState<ThemeEdit>(() => saved.edit), [name, setName] = useState(() => saved.name);
+  const [failedSave, setFailedSave] = useState<FailedSave | null>(null), [error, setError] = useState('');
+  const colors = useColorDraftMap(), savedRef = useRef(saved), editRef = useRef(edit), nameRef = useRef(name);
+  const failedSaveRef = useRef<FailedSave | null>(null);
   const reload = useOptionalReload(), reloadBusy = useRef(false);
   useLayoutEffect(() => { reloadBusy.current = Boolean(reload?.busy); });
   useThemePreview(edit);
   useReloadDraft(() => failedSave !== null || name !== saved.name || !sameEdit(edit, saved.edit)
     || Object.values(colors.map).some(hasColorDraft));
-
+  const baseEdit = () => (isCustom ? savedRef.current.edit : editRef.current);
   const syncScope = (scope: SaveScope, nextEdit: ThemeEdit, nextName: string) => {
     if (scope !== 'name') { editRef.current = nextEdit; setEdit(nextEdit); }
     if (scope !== 'edit') { nameRef.current = nextName; setName(nextName); }
   };
+  const setFailed = (next: FailedSave | null) => { failedSaveRef.current = next; setFailedSave(next); };
   const persistCustom = (nextEdit: ThemeEdit, nextName: string, scope: SaveScope): UpdateResult => {
     try {
       service.save({ id: current.id, name: nextName, ...nextEdit, vars: { ...nextEdit.vars } });
       const next = { edit: nextEdit, name: nextName };
-      savedRef.current = next; setSaved(next);
-      syncScope(scope, nextEdit, nextName);
-      setError(''); setFailedSave(prev => (prev && scope !== 'all' && prev.scope !== scope ? prev : null));
+      savedRef.current = next; setSaved(next); syncScope(scope, nextEdit, nextName);
+      setError('');
+      setFailed(failedSaveRef.current && scope !== 'all' && failedSaveRef.current.scope !== scope ? failedSaveRef.current : null);
       return 'ok';
     } catch (failure) {
       syncScope(scope, savedRef.current.edit, savedRef.current.name);
-      setError(''); setFailedSave({ edit: nextEdit, name: nextName, scope, error: saveErrorText(failure) });
+      if (scope !== 'name') service.edit(savedRef.current.edit);
+      setError(''); setFailed({ edit: nextEdit, name: nextName, scope, error: saveErrorText(failure) });
       return 'failed';
     }
   };
   const applyEdit = (nextEdit: ThemeEdit, commit: boolean): UpdateResult => {
     if (isCustom && commit) {
-      if (sameEdit(nextEdit, savedRef.current.edit)) {
-        editRef.current = savedRef.current.edit; setEdit(savedRef.current.edit); setError('');
-        return 'ok';
-      }
+      if (sameEdit(nextEdit, savedRef.current.edit)) { syncScope('edit', savedRef.current.edit, savedRef.current.name); setError(''); return 'ok'; }
       return persistCustom(nextEdit, savedRef.current.name, 'edit');
     }
     editRef.current = nextEdit; setEdit(nextEdit); setError('');
     return 'ok';
   };
   const update = (key: string, value: string, commit: boolean): UpdateResult => {
-    const base = isCustom ? savedRef.current.edit : editRef.current;
-    const vars = { ...base.vars };
+    const base = baseEdit(), vars = { ...base.vars };
     if (value) vars[key] = value; else delete vars[key];
     if (cyclic(declarations(rules, base.base, base.scheme), vars)) { setError(t('순환')); return 'cycle'; }
     const res = applyEdit({ ...base, vars }, commit);
@@ -161,7 +189,7 @@ function useThemeDraft(current: Theme, rules: ThemeRule[]) {
     return res;
   };
   const selectScheme = (key: string) => {
-    const scheme = key as Scheme, base = isCustom ? savedRef.current.edit : editRef.current;
+    const scheme = key as Scheme, base = baseEdit();
     if (cyclic(declarations(rules, base.base, scheme), base.vars)) { setError(t('순환')); return; }
     applyEdit({ ...base, scheme }, true);
   };
@@ -169,43 +197,41 @@ function useThemeDraft(current: Theme, rules: ThemeRule[]) {
   const commitName = (source: 'enter' | 'blur') => {
     if (!isCustom || (source === 'blur' && reloadBusy.current)) return;
     const nextName = nameRef.current.trim() || t('나의 테마');
-    if (nextName === savedRef.current.name) { nameRef.current = nextName; setName(nextName); return; }
+    if (nextName === savedRef.current.name) { changeName(nextName); return; }
     persistCustom(savedRef.current.edit, nextName, 'name');
   };
   const discardPreview = () => {
     if (!isCustom || sameEdit(editRef.current, savedRef.current.edit)) return;
-    editRef.current = savedRef.current.edit; setEdit(savedRef.current.edit);
+    syncScope('edit', savedRef.current.edit, savedRef.current.name);
   };
-  const settleColorDraft = (key: string): boolean => {
-    const base = isCustom ? savedRef.current.edit : editRef.current;
-    return colors.settle(key, base.vars[key] ?? '#000000', (k, v) => update(k, v, true), discardPreview);
-  };
-  const saveCreated = () => {
-    if (!colors.settleAll(editRef.current.vars, (k, v) => update(k, v, true), discardPreview)) return;
+  const baseColor = (key: string) => baseEdit().vars[key] ?? '#000000';
+  const settleColorDraft = (key: string) => colors.settle(key, baseColor(key), (k, v) => update(k, v, true), discardPreview);
+  const validateColorDraft = (key: string) => colors.validate(key, baseColor(key), discardPreview);
+  const saveCreated = (): string | null => {
+    const settled = colors.settleAll(editRef.current.vars, (k, v) => update(k, v, true), discardPreview);
+    if (!settled.ok) return settled.invalidKey;
     try {
       const nextEdit = editRef.current, nextName = nameRef.current.trim() || t('나의 테마');
       service.save({ id: 'custom-' + crypto.randomUUID(), name: nextName, ...nextEdit, vars: { ...nextEdit.vars } });
       const next = { edit: nextEdit, name: nextName };
-      savedRef.current = next; setSaved(next); setError(''); setFailedSave(null); colors.clearAll();
+      savedRef.current = next; setSaved(next); setError(''); setFailed(null); colors.clearAll();
     } catch (failure) { setError(saveErrorText(failure)); }
+    return null;
   };
-  const cancelCreated = () => {
-    editRef.current = savedRef.current.edit; nameRef.current = savedRef.current.name;
-    setEdit(savedRef.current.edit); setName(savedRef.current.name); setError(''); colors.clearAll();
+  const cancelCreated = () => { syncScope('all', savedRef.current.edit, savedRef.current.name); setError(''); colors.clearAll(); };
+  const retry = (): UpdateResult => {
+    const failed = failedSaveRef.current;
+    if (!failed) return 'ok';
+    return persistCustom(failed.scope === 'name' ? savedRef.current.edit : failed.edit,
+      failed.scope === 'edit' ? savedRef.current.name : failed.name, failed.scope);
   };
-  useThemeFlush({ isCustom, rules, colors, savedRef, nameRef, persistCustom });
-  const retry = () => {
-    if (!failedSave) return;
-    const nextEdit = failedSave.scope === 'name' ? savedRef.current.edit : failedSave.edit;
-    const nextName = failedSave.scope === 'edit' ? savedRef.current.name : failedSave.name;
-    persistCustom(nextEdit, nextName, failedSave.scope);
-  };
+  useThemeFlush({ isCustom, rules, colors, savedRef, nameRef, failedSaveRef, persistCustom, retry });
   const remove = () => service.remove({ ...(current as CustomTheme), name: savedRef.current.name, ...savedRef.current.edit, vars: { ...savedRef.current.edit.vars } });
-  const isReloadBusy = () => reloadBusy.current;
   return {
     isCustom, saved, edit, name, error, setError, failedSave, colorDrafts: colors.map,
-    getColorDraft: colors.get, setColorDraft: colors.set, isReloadBusy, settleColorDraft,
-    update, selectScheme, changeName, commitName, discardPreview, saveCreated, cancelCreated, retry, remove,
+    getColorDraft: colors.get, setColorDraft: colors.set, isReloadBusy: () => reloadBusy.current,
+    settleColorDraft, validateColorDraft, update, selectScheme, changeName, commitName, discardPreview,
+    saveCreated, cancelCreated, retry, remove,
   };
 }
 
@@ -221,7 +247,17 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
   const shouldClosePopover = () => {
     if (draft.isReloadBusy()) return false;
     const key = activeTokenRef.current;
-    return !(key && hasColorError(draft.getColorDraft(key)));
+    return key ? draft.validateColorDraft(key) : true;
+  };
+  const saveCreated = () => {
+    const invalidKey = draft.saveCreated();
+    if (!invalidKey || activeTokenRef.current === invalidKey) return;
+    const owner = tokenOwnerPart(parts, invalidKey, declared);
+    if (selection?.part.id !== owner.id) {
+      root.current?.querySelector<HTMLElement>(`[data-part="${owner.id}"]`)?.focus({ preventScroll: true });
+    }
+    setPicking(null);
+    setSelection({ part: owner, role: invalidKey });
   };
   const changeSelection = (next: Selection) => {
     if (selection?.role && (!next || next.role !== selection.role || next.part.id !== selection.part.id)) {
@@ -261,7 +297,7 @@ export function ThemeEditor({ current, rules: supplied }: { current: Theme; rule
     <div className="theme-edit-heading"><TextInput label={t('이름')} value={draft.name} onChange={draft.changeName} {...nameHandlers} />
       <div className="theme-edit-actions">
         {!draft.isCustom && <><Button onPress={() => { draft.cancelCreated(); setSelection(null); setPicking(null); }}>{t('취소')}</Button>
-          <Button variant="primary" onPress={draft.saveCreated}>{t('저장')}</Button></>}
+          <Button variant="primary" onPress={saveCreated}>{t('저장')}</Button></>}
         <SmallLabelButton onPress={() => { void copy(); }}>{t('CSS로 복사')}</SmallLabelButton>
         {draft.isCustom && <ConfirmDialog trigger={<IconButton label={t('삭제')} icon="trash" variant="danger" />}
           title={t('정말 삭제')} description={draft.saved.name} confirmLabel={t('삭제')} onConfirm={draft.remove} />}
