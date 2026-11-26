@@ -79,7 +79,7 @@ test('clipped Task title shows one tooltip on hover and keyboard focus, skips un
   await page.getByRole('banner').hover();
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-  const titled = table.locator('.board-goal span[title]').first();
+  const titled = table.locator('.board-goal > span[title]').first();
   await expect(titled).toBeVisible();
   expect(await titled.evaluate(node => node.scrollWidth > node.clientWidth + 1)).toBe(true);
   await titled.hover();
