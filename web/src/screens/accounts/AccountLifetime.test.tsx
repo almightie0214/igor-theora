@@ -120,3 +120,49 @@ it('keeps hidden key and workspace drafts in the language reload guard, and canc
   expect(screen.queryByRole('dialog', { name: 'Claude API 키' })).toBeNull();
   expect(screen.queryByRole('dialog', { name: '계정 추가' })).toBeNull();
 });
+
+it('prevents leaving the screen during an active account drag until Escape cancels it', async () => {
+  await mount(undefined, undefined, true);
+  await screen.findByRole('grid', { name: 'Provider 계정' });
+  const scroll = document.querySelector<HTMLElement>('.table-scroll')!;
+  const rowA = screen.getByRole('row', { name: /Codex user/ });
+  const rowB = screen.getByRole('row', { name: /Codex second/ });
+  const rect = (top: number, height = 36) => ({ left: 0, right: 400, top, bottom: top + height, width: 400, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  scroll.getBoundingClientRect = () => rect(0, 200);
+  rowA.getBoundingClientRect = () => rect(0, 36);
+  rowB.getBoundingClientRect = () => rect(36, 36);
+  const cell = rowA.querySelector<HTMLElement>('td[data-column="detail"]')!;
+  const dispatchPointer = (target: EventTarget, type: string, clientY: number) => {
+    const event = new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 9, pointerType: 'mouse', clientX: 20, clientY });
+    Object.defineProperty(event, 'pageX', { value: 20 });
+    Object.defineProperty(event, 'pageY', { value: clientY });
+    act(() => { target.dispatchEvent(event); });
+  };
+  dispatchPointer(cell, 'pointerdown', 10);
+  dispatchPointer(window, 'pointermove', 50);
+  expect(rowA.querySelector('[data-drag-source]')).toBeTruthy();
+
+  const boardLink = screen.getByRole('link', { name: 'Task 보드' });
+  fireEvent.click(boardLink);
+  expect(window.location.pathname).toBe('/settings/accounts');
+  expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
+  const unloadDuringDrag = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unloadDuringDrag);
+  expect(unloadDuringDrag.defaultPrevented).toBe(true);
+  // History back (popstate) during an active drag restores the dragged screen's address.
+  window.history.replaceState({ from: 'back' }, '', '/tasks');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect(window.location.pathname).toBe('/settings/accounts');
+  expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();
+
+  act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(rowA.querySelector('[data-drag-source]')).toBeNull();
+  dispatchPointer(window, 'pointerup', 50);
+
+  const unloadAfterCancel = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(unloadAfterCancel);
+  expect(unloadAfterCancel.defaultPrevented).toBe(false);
+  fireEvent.click(boardLink);
+  await screen.findByRole('heading', { name: 'Tasks' });
+  expect(window.location.pathname).toBe('/tasks');
+});

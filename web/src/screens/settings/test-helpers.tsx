@@ -31,11 +31,11 @@ export function mountSettings(path = '/settings/execution', options: {
     models: { codex: [{ id: 'sol' }, { id: 'hidden', listed: false }], agy: [{ id: 'cli' }] } as ModelCatalog,
     modelsRead: null as Promise<Response> | null,
     read: null as Promise<Response> | null, post: null as Promise<Response> | null };
-  const calls: { path: string; method: string; body: Record<string, unknown> }[] = [];
+  const calls: { path: string; full: string; method: string; body: Record<string, unknown> }[] = [];
   const api = new ApiClient(async (url, init) => {
     const method = init.method ?? 'GET', body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
-    const path = new URL(url, 'http://local').pathname;
-    calls.push({ path, method, body });
+    const parsed = new URL(url, 'http://local'), path = parsed.pathname, full = parsed.pathname + parsed.search;
+    calls.push({ path, full, method, body });
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (path === '/api/settings/models') return state.modelsRead ?? Response.json(state.models);
     if (path === '/api/quotas') return Response.json([]);
@@ -52,7 +52,7 @@ export function mountSettings(path = '/settings/execution', options: {
     ...(options.providers ? { providers: options.providers } : {}) };
   store.base(initial); store.setVisible(true);
   const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><RoutedApp routes={[
-    { name: 'settings', paths: ['/settings', /^\/settings\//], Screen: props => <SettingsScreen {...props} sections={options.sections ?? []} /> },
+    { name: 'settings', paths: ['/settings', /^\/settings\/[^/]+$/], Screen: props => <SettingsScreen {...props} sections={options.sections ?? []} /> },
     { name: 'tasks', paths: ['/tasks'], Screen: () => <h1>Tasks</h1> },
   ]} /></CurrentProjectContext></ConsoleDataProvider>);
   return { state, calls, store, ...view };

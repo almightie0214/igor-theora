@@ -67,12 +67,17 @@ export function JudgeSection() {
     onSuccess: () => { void controller.refresh(); },
   });
   const status = !judge?.enabled ? t('꺼짐') : judge.ready ? t('사용 중') : judge.mode === 'chat' ? t('계정 없음') : t('키 없음');
-  return <Section id="judge" title={t('판정')} description={t('사용 안 함은 켜기·끄기로 바꿉니다. 다시 켜면 저장된 방식을 씁니다.')}
-    actions={<IconToggle label={t('판정 사용')} icon="power" isSelected={!!judge?.enabled} onChange={toggle} />}>
-    <SaveState id="judge" /><p role="status">{status}</p>
-    {!!judge?.unused?.length && <><p>{t('판정을 쓰지 않는 기능')}</p><ul>{judge.unused.map(id => <li key={id}>{t(`judge.unused.${id}`)}</li>)}</ul></>}
-    <JudgeMethod /><JudgeKey service="google" />
-  </Section>;
+  return <>
+    <Section id="judge" title={t('판정')} description={t('사용 안 함은 켜기·끄기로 바꿉니다. 다시 켜면 저장된 방식을 씁니다.')}
+      actions={<IconToggle label={t('판정 사용')} icon="power" isSelected={!!judge?.enabled} onChange={toggle} />}>
+      <SaveState id="judge" /><p role="status">{status}</p>
+      {!!judge?.unused?.length && <><p>{t('판정을 쓰지 않는 기능')}</p><ul>{judge.unused.map(id => <li key={id}>{t(`judge.unused.${id}`)}</li>)}</ul></>}
+      <JudgeMethod />
+    </Section>
+    <Section id="google-key" title={t('Google API 키')}>
+      <JudgeKey service="google" />
+    </Section>
+  </>;
 }
 export function RetrievalSection() {
   const { controller, snapshot } = useSettings(), retrieval = snapshot.data?.retrieval ?? {};

@@ -6,6 +6,7 @@ const designPrefix = '/design/';
 const maxInt64 = '9223372036854775807';
 const reportPath = /^\/compare\/report\/([a-z0-9-]{1,24})$/;
 const settingsPath = /^\/settings\/(accounts|roles|execution|mcp|chat|notify|theme|gestures)$/;
+const settingsAnyPath = /^\/settings\/[^/]+$/;
 
 export function boardView(value: string | null): BoardView | undefined {
   return boardViews.find(view => view === value);
@@ -44,7 +45,7 @@ function legacyScreen(path: string, chatId: string, list?: ListScreen) {
   if (path === '/projects' || path === '/usage') return path.slice(1);
   if (path === '/design' || chatId) return 'design';
   if (path === '/compare' || reportPath.test(path)) return 'compare';
-  if (path === '/settings' || settingsPath.test(path)) return 'settings';
+  if (path === '/settings' || settingsAnyPath.test(path)) return 'settings';
 }
 
 type AddressContext = { selectedProject?: string; currentProject?: string; boardView?: BoardView };

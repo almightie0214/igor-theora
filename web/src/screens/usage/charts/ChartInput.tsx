@@ -40,8 +40,8 @@ export function ChartMarks({ items, selectedId, onSelect }: PicksProps) {
     </Pressable>;
   });
 }
-export function ChartPicks({ items, selectedId, onSelect, className }: PicksProps & { readonly className?: string }) {
-  return <ul className={className}>{items.map(item => {
+export function ChartPicks({ items, selectedId, onSelect, className, scrollKey }: PicksProps & { readonly className?: string; readonly scrollKey?: string }) {
+  return <ul className={className} data-usage-scroll={scrollKey}>{items.map(item => {
     const id = usageChartKey(item.key);
     return <li key={id}><Button className="usage-chart-pick" data-usage-pick={id} aria-pressed={selectedId === id}
       onPress={chartPress(() => onSelect?.(item.key))} onKeyDown={event => navigate(event, items, onSelect)}>
@@ -49,6 +49,7 @@ export function ChartPicks({ items, selectedId, onSelect, className }: PicksProp
     </Button></li>;
   })}</ul>;
 }
-export function ChartReads(props: PicksProps) {
-  return <details className="usage-chart-reads"><summary>{t('정확한 읽기')}</summary><ChartPicks {...props} /></details>;
+export function ChartReads({ placeKey, ...props }: PicksProps & { readonly placeKey?: string }) {
+  return <details className="usage-chart-reads" data-usage-details={placeKey}><summary>{t('정확한 읽기')}</summary>
+    <ChartPicks {...props} scrollKey={placeKey ? `${placeKey}:list` : undefined} /></details>;
 }

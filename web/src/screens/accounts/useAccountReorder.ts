@@ -1,6 +1,8 @@
+import { useContext } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { insideScrollBounds, rowReorderHandle, useRowReorder } from '../../parts/table';
 import type { Point } from '../../parts/table';
+import { SettingsContext } from '../settings/contract';
 
 type AccountItem = { readonly key: string; readonly provider: string };
 
@@ -46,6 +48,7 @@ function arrowMove(event: ReactKeyboardEvent, ordered: boolean, keysOf: (provide
 /** Shared table row reorder owns pointer drag; this screen owns provider drop boundaries and Alt+Arrow keys. */
 export function useAccountReorder(ordered: boolean, move: (provider: string, from: string, to: string) => void,
   keysOf: (provider: string) => readonly string[]) {
+  const settings = useContext(SettingsContext);
   const reorder = useRowReorder<AccountItem>({
     enabled: ordered, capturePointer: true,
     resolveItem: (target, root, touch) => {
@@ -56,6 +59,7 @@ export function useAccountReorder(ordered: boolean, move: (provider: string, fro
     resolveDrop: dropAccount,
     sameItem: (a, b) => a.provider === b.provider && a.key === b.key,
     onCommit: (from, to) => move(from.provider, from.key, to.key),
+    onActiveChange: active => settings?.controller.setPaused(active),
   });
   const keyboard = (event: ReactKeyboardEvent) => {
     const found = arrowMove(event, ordered, keysOf);

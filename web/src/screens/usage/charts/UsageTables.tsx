@@ -35,10 +35,10 @@ export function UsageSummary({ data }: { readonly data: UsageAnalysisData }) {
   const count = total.coverage.total, names = usageTokenNames();
   return <section aria-label={t('사용량')} className="usage-summary"><dl>
     {(['input', 'uncached', 'output'] as const).map(key => <div key={key}><dt>{names[key]}</dt><dd>
-      <UsageRead value={usageMeasureValue(total.tokens[key], count)} text={usageMeasureText(total.tokens[key], count)} />
+      <UsageRead placeKey={`summary:${key}`} value={usageMeasureValue(total.tokens[key], count)} text={usageMeasureText(total.tokens[key], count)} />
     </dd></div>)}
-    <div><dt>{t('캐시 히트')}</dt><dd><UsageRateRead aggregate={total} rateKey="hit" /></dd></div>
-  </dl><div>{t('평균 재사용')} <UsageRateRead aggregate={total} rateKey="reuse" /></div>
+    <div><dt>{t('캐시 히트')}</dt><dd><UsageRateRead placeKey="summary:hit" aggregate={total} rateKey="hit" /></dd></div>
+  </dl><div>{t('평균 재사용')} <UsageRateRead placeKey="summary:reuse" aggregate={total} rateKey="reuse" /></div>
     <small>{t('기록 요청/시도')} {usageNumber(count)} · {t('같은 조건의 기록 토큰이며 계정 한도의 작업별 인과 비용이 아닙니다.')}</small>
   </section>;
 }
@@ -48,8 +48,8 @@ function UsageQuotaRow({ quota, index, now }: { readonly quota: UsageQuota; read
   const fallback = credits ? t('잔액 {0}', quota.kind === 'api_key' ? quotaCredits(quota.credits) : quota.credits)
     : quota.kind === 'api_key' ? t('API 크레딧') : t('한도 정보 없음');
   return <div className="usage-quota-row"><strong>{t('계정 {0}', index + 1)}</strong><div className="usage-quota-use">
-    {quota.kind !== 'api_key' && windows.length ? windows.map(window => <QuotaBar key={window.label} window={window} now={now} />) : fallback}
-  </div><UsageRead value={t('정확한 읽기')} text={<>
+    {quota.kind !== 'api_key' && windows.length ? windows.map(window => <QuotaBar key={window.label} window={window} now={now} placeKey={`quota-bar:${quota.provider}:${index}:${window.label}`} />) : fallback}
+  </div><UsageRead placeKey={`quota:${quota.provider}:${index}`} value={t('정확한 읽기')} text={<>
     {quota.provider} · {quota.plan} · {formatNodes(t('마지막 확인 {0}', '{0}'), <TimeTag at={quota.observed_at} now={now} />)} · <ExactTime at={quota.observed_at} />
     {windows.map(window => <Fragment key={window.label}><br />{quotaWindowLabel(window)} · {usageNumber(window.used_percent)}% · {formatNodes(t('리셋 {0}', '{0}'), <ExactTime at={window.resets_at} />)}</Fragment>)}
   </>} />{quota.error && <p role="alert">{quotaName(quota.error)} · <ExactTime at={quota.error_at} /></p>}</div>;
@@ -69,15 +69,16 @@ export function UsageQuotas({ data }: { readonly data: UsageAnalysisData }) {
 type DetailEntry = { readonly row: UsageRow; readonly name: string };
 export function UsageDetailTable({ data, providers }: { readonly data: UsageAnalysisData; readonly providers?: readonly UsageProviderInfo[] }) {
   const names = usageTokenNames(), dimensions = usageDimensions();
+  const rowKey = (entry: DetailEntry) => `${data.by}:${String(entry.row.key)}`;
   const columns: TableColumn<DetailEntry>[] = [
     { id: data.by, label: dimensions[data.by] || data.by, minWidth: 160, width: 160, rowHeader: true, kind: 'title',
-      sortValue: entry => entry.name, render: entry => <ReadExpandButton label={entry.name} /> },
+      sortValue: entry => entry.name, render: entry => <ReadExpandButton label={entry.name} placeKey={`detail-name:${rowKey(entry)}`} /> },
     ...usageTokenKeys.map((key): TableColumn<DetailEntry> => ({ id: key, label: names[key], minWidth: 64, width: 64, kind: 'number',
       sortValue: entry => usageMeasureValue(entry.row.tokens[key], entry.row.coverage.total) === '—' ? '' : entry.row.tokens[key].recorded,
-      render: entry => <UsageRead value={usageMeasureValue(entry.row.tokens[key], entry.row.coverage.total)} text={usageMeasureText(entry.row.tokens[key], entry.row.coverage.total)} /> })),
+      render: entry => <UsageRead placeKey={`detail:${rowKey(entry)}:${key}`} value={usageMeasureValue(entry.row.tokens[key], entry.row.coverage.total)} text={usageMeasureText(entry.row.tokens[key], entry.row.coverage.total)} /> })),
     ...(['hit', 'reuse'] as const).map((key): TableColumn<DetailEntry> => ({ id: key, label: key === 'hit' ? t('캐시 히트') : t('평균 재사용'),
       minWidth: 64, width: 64, kind: 'number', sortValue: entry => usageRateData(entry.row, key).value ?? '',
-      render: entry => <UsageRateRead aggregate={entry.row} rateKey={key} /> })),
+      render: entry => <UsageRateRead placeKey={`detail:${rowKey(entry)}:${key}`} aggregate={entry.row} rateKey={key} /> })),
     { id: 'requests', label: t('기록 요청/시도'), minWidth: 64, width: 64, kind: 'number',
       sortValue: entry => entry.row.coverage.total, render: entry => usageNumber(entry.row.coverage.total) },
   ];

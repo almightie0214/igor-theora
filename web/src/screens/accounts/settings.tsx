@@ -1,6 +1,6 @@
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
-import { SmallLabelButton } from '../../parts/controls';
+import { SmallLabelButton, TimeTag, dateAt } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn, TableGroup, TableItem, TableRow } from '../../parts/table';
@@ -20,9 +20,12 @@ import './accounts.css';
 
 type Row = { view: AccountView; ordered: boolean; dragSource: boolean; dropTarget: boolean };
 
-function ProviderState({ group }: { group: ReturnType<typeof accountGroups>[number] }) {
+function ProviderState({ group, now }: { group: ReturnType<typeof accountGroups>[number]; now: number }) {
   if (group.cli) return <CliProvider status={group.cli.status === 'done' ? 'done' : 'pending'} note={group.cli.note} />;
-  return group.error ? <span role="alert" className="accounts-error">{group.error.message}</span> : null;
+  if (!group.error) return null;
+  return <span role="alert" className="accounts-error">
+    {group.error.message}{dateAt(group.error.at) && <> · <TimeTag at={group.error.at} now={now} /></>}
+  </span>;
 }
 
 const providerKeys = (views: readonly AccountView[], provider: string) =>
@@ -60,7 +63,7 @@ export function AccountsSection() {
   const items: TableItem<Row>[] = groups.map(group => ({
     type: 'group', id: `provider:${group.provider.id}`, label: group.label, count: group.count,
     leading: group.cli ? undefined : <span className="accounts-dot" data-provider={group.provider.id} aria-hidden="true" />,
-    actions: <><ProviderState group={group} />
+    actions: <><ProviderState group={group} now={now} />
       {group.provider.accounts && <SmallLabelButton icon="plus" isDisabled={cli.busy || cli.adding}
         isBusy={cli.busy && !cli.adding} onPress={() => { void cli.run('add'); }}>{t('추가')}</SmallLabelButton>}</>,
     rows: group.rows.map(view => ({

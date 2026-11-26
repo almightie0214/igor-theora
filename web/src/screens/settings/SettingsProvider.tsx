@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { useApi, useDataSelector, useHomeEngine, usePanelRevision } from '../../data';
 import { useReloadDraft } from '../../header/ReloadBoundary';
@@ -15,20 +15,33 @@ export function SettingsProvider({ children, needsServer, tab }: { children: Rea
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
   const project = useDataSelector(state => state.currentProject);
   const visible = useDataSelector(state => state.visible);
-  const revision = usePanelRevision(project, tab === 'notify' ? ['login', 'runs'] : ['login']);
-  const observed = useRef(revision);
+  const loginRevision = usePanelRevision(project, ['login']);
+  const runsRevision = usePanelRevision(project, ['runs']);
+  const observedLogin = useRef(loginRevision);
+  const observedRuns = useRef(runsRevision);
+  const latest = useRef({ tab, loginRevision, runsRevision });
+  useLayoutEffect(() => { latest.current = { tab, loginRevision, runsRevision }; }, [tab, loginRevision, runsRevision]);
   useReloadDraft(controller.dirty, controller.flush);
   useEffect(() => () => { void controller.flush(); }, [controller]);
   useEffect(() => {
     controller.setVisible(visible && needsServer);
-    if (visible && needsServer) void controller.refresh(false, !controller.savedData());
+    if (visible && needsServer) {
+      observedLogin.current = latest.current.loginRevision;
+      observedRuns.current = latest.current.runsRevision;
+      void controller.refresh(false, !controller.savedData() && latest.current.tab !== 'notify');
+    }
     return () => controller.setVisible(false);
   }, [controller, visible, needsServer]);
   useEffect(() => {
-    if (observed.current === revision) return;
-    observed.current = revision;
-    controller.invalidate();
-  }, [controller, revision]);
+    if (observedLogin.current === loginRevision) return;
+    observedLogin.current = loginRevision;
+    controller.invalidate(tab === 'accounts' && visible && needsServer);
+  }, [controller, loginRevision, tab, visible, needsServer]);
+  useEffect(() => {
+    if (observedRuns.current === runsRevision) return;
+    observedRuns.current = runsRevision;
+    if (tab === 'notify') controller.invalidate(false);
+  }, [controller, runsRevision, tab]);
   return <SettingsContext value={{ controller, snapshot }}>{children}</SettingsContext>;
 }
 

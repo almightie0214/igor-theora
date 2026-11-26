@@ -111,7 +111,10 @@ describe('registered screen router table', () => {
     ['/settings/gestures', 'settings'],
     ['/unknown', undefined],
     ['/design/0', undefined],
-    ['/settings/unknown', undefined],
+    ['/settings/unknown', 'settings'],
+    ['/settings/', undefined],
+    ['/settings/unknown/extra', undefined],
+    ['/settings-other', undefined],
   ] as const)('matches %s to %s', (path, expected) => {
     const address = readAddress(new URL(path, 'http://localhost'));
     expect(match(address)?.name).toBe(expected);
