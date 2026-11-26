@@ -53,6 +53,13 @@ function defaultLogRead(path: string, method = 'GET') {
   if (path.startsWith('/api/log/')) return Response.json([]);
   if (path.startsWith('/log/')) return new Response('');
 }
+function defaultShellRead(path: string, method: string, projects: Project[], registryRead?: () => Response | Promise<Response>) {
+  if (path === '/api/projects') return registryRead ? registryRead() : new Response(JSON.stringify({ projects }));
+  if (path === '/api/design' && method !== 'POST') return new Response(JSON.stringify({ chats: [], projects }));
+  if (method !== 'GET') return;
+  if (path === '/api/quotas') return Response.json([]);
+  if (path === '/api/settings') return Response.json({ roles: {}, models: {} });
+}
 export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; routes?: readonly Route[]; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); localStorage.clear();
   history.replaceState({}, '', options.path ?? '/tasks?project=A&view=status');
@@ -61,9 +68,8 @@ export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), opt
   const server = new Map<string, BoardTask>((options.serverTasks ?? []).map(row => [JSON.stringify([row.project, row.goal, row.id]), row]));
   const api: ApiClient = new ApiClient(async (path, init): Promise<Response> => {
     calls.push({ path, init });
-    if (path === '/api/projects') return options.registryRead ? options.registryRead() : new Response(JSON.stringify({ projects }));
-    if (path === '/api/design' && init.method !== 'POST') return new Response(JSON.stringify({ chats: [], projects }));
-    if (path === '/api/settings' && (init.method ?? 'GET') === 'GET') return Response.json({ roles: {}, models: {} });
+    const shellRead = defaultShellRead(path, init.method ?? 'GET', projects, options.registryRead);
+    if (shellRead) return shellRead;
     const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') ?? 'A';
     if (/^\/api\/(task|goal)\//.test(url.pathname)) {
       if (options.detailFetch) return options.detailFetch(path, init);
