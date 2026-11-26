@@ -4,15 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/almightie0214/igor-theora/core/codex"
-
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseGateAbsentSkipsGateRun(t *testing.T) {
@@ -163,4 +165,37 @@ func assertAbsentResult(t *testing.T, run store.Run) {
 type gateReadGit struct {
 	Git
 	err error
+}
+
+type gateOptionsRecorder struct {
+	opts []gate.Options
+}
+
+func (g *gateOptionsRecorder) Run(_ context.Context, _ string, _ [][]string, opts gate.Options) (gate.Report, error) {
+	g.opts = append(g.opts, opts)
+	return gate.Report{Passed: true}, nil
+}
+
+func caseGateIdleTimeoutAndClock(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, bubblecaseGateIdleTimeoutAndClock)
+}
+
+func bubblecaseGateIdleTimeoutAndClock(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	recorder := &gateOptionsRecorder{}
+	f.deps.Gate = recorder
+	f.deps.RunIdleTimeout = 17 * time.Minute
+	f.e = New(f.deps)
+	f.done()
+	if len(recorder.opts) != 1 {
+		t.Fatalf("gate runs = %d, want 1", len(recorder.opts))
+	}
+	got := recorder.opts[0]
+	if got.IdleTimeout != 17*time.Minute {
+		t.Fatalf("gate IdleTimeout = %v, want 17m", got.IdleTimeout)
+	}
+	if got.Clock == nil || got.Clock != f.clock {
+		t.Fatalf("gate Clock = %v, want fixture clock", got.Clock)
+	}
 }

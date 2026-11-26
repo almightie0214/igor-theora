@@ -26,6 +26,9 @@ func Summary(report Report, runID int64, skipped string, runErr error) string {
 			expected = "; expected nonzero exit"
 		}
 		fmt.Fprintf(&out, "%q: exit %d%s; stdout %d bytes; stderr %d bytes; read_output %q\n", command.Argv, command.ExitCode, expected, len(command.Stdout), len(command.Stderr), id)
+		if len(command.Units) > 0 {
+			fmt.Fprintf(&out, "cut before finishing; unfinished units: %s\n", strings.Join(command.Units, ", "))
+		}
 		if command.Skipped != "" {
 			out.WriteString(command.Skipped + "\n")
 		} else if command.ExitCode != 0 || command.ExpectFailure {
