@@ -17,8 +17,12 @@ settingsTest('chat settings autosave without save buttons and persist across rel
   await expect(name).toHaveValue('나래');
   await page.reload();
   await expect(name).toHaveValue('나래');
-  const command = page.getByRole('textbox', { name: '명령', exact: true });
+  const rules = page.locator('#assistant-rules');
+  const command = rules.getByRole('textbox', { name: '명령', exact: true });
   await command.fill('git "unclosed');
-  await expect(page.getByText('명령의 큰따옴표를 닫아 주세요.')).toBeVisible();
+  await rules.getByRole('button', { name: '규칙 추가', exact: true }).click();
+  await expect(rules.getByText('명령의 큰따옴표를 닫아 주세요.')).toBeVisible();
   await expect(command).toHaveValue('git "unclosed');
+  await rules.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(command).toHaveValue('');
 });

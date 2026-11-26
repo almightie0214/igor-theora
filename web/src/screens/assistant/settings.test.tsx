@@ -1,11 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { deferred } from '../../data/test-helpers';
 import { useReload } from '../../header/ReloadBoundary';
 import { mountAssistant } from './test-helpers';
 import { commandTarget, ruleTarget } from './rules';
 
+afterEach(() => { vi.useRealTimers(); });
 const profileArea = () => within(document.getElementById('assistant-profile')!);
 const ruleArea = () => within(document.getElementById('assistant-rules')!);
 async function ready() {
@@ -14,14 +15,17 @@ async function ready() {
   f.calls.length = 0; return f;
 }
 
-it('autosaves profile name on Enter/blur, scope and threshold on debounce without save/cancel buttons, and preserves drafts across SSE and tabs', async () => {
+it('autosaves profile name on Enter/blur, scope and threshold immediately without timers or save/cancel buttons, and preserves drafts across SSE and tabs', async () => {
   const f = await ready(), user = userEvent.setup();
   expect(profileArea().queryByRole('button', { name: '저장' })).toBeNull();
   expect(profileArea().queryByRole('button', { name: '취소' })).toBeNull();
 
   const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   fireEvent.change(name, { target: { value: '나래 <&' } });
+  act(() => { vi.advanceTimersByTime(1000); });
   expect(f.calls).toHaveLength(0);
+  vi.useRealTimers();
   await user.click(within(screen.getByRole('navigation', { name: '설정 메뉴' })).getByRole('link', { name: 'MCP' }));
   await user.click(within(screen.getByRole('navigation', { name: '설정 메뉴' })).getByRole('link', { name: '대화' }));
   expect(name.value).toBe('나래 <&');
@@ -42,23 +46,23 @@ it('autosaves profile name on Enter/blur, scope and threshold on debounce withou
   expect(profileArea().getByText('작업 폴더는 중복 없는 절대 경로로 입력하세요.')).toBeTruthy();
   expect(f.calls).toHaveLength(1);
 
-  // Valid folder and mode each autosave after 0.5s debounce without save buttons.
+  // Valid folder, mode, and threshold each save immediately without timers or save buttons.
   fireEvent.change(folder, { target: { value: 'C:\\notes' } });
   await user.click(profileArea().getByRole('button', { name: '추가' }));
-  await waitFor(() => expect(f.calls).toHaveLength(2));
+  expect(f.calls).toHaveLength(2);
   expect(f.calls[1].body).toEqual({ name: '나래 <&', mode: 'sandbox', folders: ['C:\\notes'], detect_threshold: 0.65, revision: 'r0x' });
 
   await user.click(screen.getByRole('button', { name: /새 대화 기본 범위/ }));
   await user.click(await screen.findByRole('option', { name: '자유 모드' }));
-  await waitFor(() => expect(f.calls).toHaveLength(3));
+  expect(f.calls).toHaveLength(3);
   expect(f.calls[2].body).toEqual({ name: '나래 <&', mode: 'unrestricted', folders: ['C:\\notes'], detect_threshold: 0.65, revision: 'r0xx' });
 
-  // Threshold slider commits once on End and keeps focus across SSE.
+  // Threshold slider commits immediately on End and keeps focus across SSE.
   const slider = screen.getByRole('slider', { name: '외부 글 경계' });
   slider.focus(); await user.keyboard('{End}');
   act(() => f.store.rows({ source: 'A', tasks: [] }));
   expect(document.activeElement).toBe(slider);
-  await waitFor(() => expect(f.calls).toHaveLength(4));
+  expect(f.calls).toHaveLength(4);
   expect(f.calls[3].body).toEqual({ name: '나래 <&', mode: 'unrestricted', folders: ['C:\\notes'], detect_threshold: 0.95, revision: 'r0xxx' });
 
   // Reopening displays the saved values.
@@ -111,13 +115,23 @@ it('conflicts reload the authoritative profile instead of retrying an outdated r
   expect(f.calls.map(call => call.method)).toEqual(['POST', 'GET']);
 });
 
-it('autosaves valid rules without add/cancel buttons, links revisions across profile edits, and asks before deletion', async () => {
+it('rule form requires explicit button confirmation, never autosaves on typing/timer/Enter/blur, links revisions, and asks before deletion', async () => {
   const f = await ready(), user = userEvent.setup();
-  expect(ruleArea().queryByRole('button', { name: '취소' })).toBeNull();
-  expect(ruleArea().queryByRole('button', { name: '규칙 추가' })).toBeNull();
+  expect(ruleArea().getByRole('button', { name: '취소' })).toBeTruthy();
+  expect(ruleArea().getByRole('button', { name: '규칙 추가' })).toBeTruthy();
   const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
+  const command = screen.getByRole('textbox', { name: '명령' }) as HTMLInputElement;
   fireEvent.change(name, { target: { value: 'draft' } });
-  fireEvent.change(screen.getByRole('textbox', { name: '명령' }), { target: { value: 'git "my file" status' } });
+
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  fireEvent.change(command, { target: { value: 'git "my file" status' } });
+  fireEvent.keyDown(command, { key: 'Enter' });
+  fireEvent.blur(command);
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(f.calls).toHaveLength(0);
+  vi.useRealTimers();
+
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await ruleArea().findByText('「git "my file" status」로 시작하는 명령');
   const rule = { kind: 'run', target: ['git', 'my file', 'status'], outside: false, action: 'allow' };
   expect(f.calls[0].body).toEqual({ op: 'add', rule, revision: 'r0' });
@@ -133,21 +147,28 @@ it('autosaves valid rules without add/cancel buttons, links revisions across pro
   expect(f.calls[2].body).toMatchObject({ name: 'draft', revision: 'r0xx' });
 });
 
-it.each(['edit', 'retry'])('failed rule addition keeps saved rows and supports %s', async action => {
+it.each(['cancel', 'edit', 'retry'])('failed rule addition keeps saved rows and supports %s', async action => {
   const f = await ready(), user = userEvent.setup(); f.state.status = 500;
   const command = screen.getByRole('textbox', { name: '명령' }) as HTMLInputElement;
   const name = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
   fireEvent.change(command, { target: { value: 'old-command' } });
   fireEvent.change(name, { target: { value: 'profile draft' } });
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await ruleArea().findByText('save refused');
   expect(ruleArea().queryByText('「old-command」로 시작하는 명령')).toBeNull();
   expect(ruleArea().getByRole('button', { name: '다시 시도' })).toBeTruthy();
-  expect(command.value).toBe('');
+  expect(command.value).toBe('old-command');
   expect(f.calls).toHaveLength(1); f.state.status = 200;
   if (action === 'retry') await user.click(ruleArea().getByRole('button', { name: '다시 시도' }));
   else {
+    if (action === 'cancel') {
+      await user.click(ruleArea().getByRole('button', { name: '취소' }));
+      expect(command.value).toBe(''); expect(f.calls).toHaveLength(1);
+      expect(ruleArea().queryByRole('button', { name: '다시 시도' })).toBeNull();
+    }
     fireEvent.change(command, { target: { value: 'new-command' } });
     expect(ruleArea().queryByRole('button', { name: '다시 시도' })).toBeNull();
+    await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   }
   const target = action === 'retry' ? 'old-command' : 'new-command';
   await ruleArea().findByText(`「${target}」로 시작하는 명령`);
@@ -155,16 +176,20 @@ it.each(['edit', 'retry'])('failed rule addition keeps saved rows and supports %
   expect(name.value).toBe('profile draft');
 });
 
-it('MCP rules reject incomplete targets with a reason and autosave once when server and tool are chosen', async () => {
+it('MCP rules reject incomplete targets on button click without writing and add on button click when valid', async () => {
   const f = await ready(), user = userEvent.setup();
   await user.click(ruleArea().getByRole('button', { name: /종류/ })); await user.click(await screen.findByRole('option', { name: 'MCP 쓰기 도구' }));
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   expect(await ruleArea().findByText('MCP 서버와 도구 이름을 골라 주세요.')).toBeTruthy();
   expect(f.calls).toHaveLength(0);
   await user.click(ruleArea().getByRole('button', { name: /MCP 서버/ })); await user.click(await screen.findByRole('option', { name: 'github' }));
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   expect(ruleArea().getByText('MCP 서버와 도구 이름을 골라 주세요.')).toBeTruthy();
   expect(f.calls).toHaveLength(0);
   await user.click(ruleArea().getByRole('button', { name: /바로 허락.*어떻게/ })); await user.click(await screen.findByRole('option', { name: '항상 막기' }));
   await user.click(ruleArea().getByRole('button', { name: /읽기 전용 도구/ })); await user.click(await screen.findByRole('option', { name: 'create__issue' }));
+  expect(f.calls).toHaveLength(0);
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await ruleArea().findByText('MCP 서버 「github」의 도구 「create__issue」 사용');
   expect(f.calls).toHaveLength(1);
   expect(f.calls[0].body).toEqual({ op: 'add', revision: 'r0', rule: { kind: 'send', target: ['mcp__github__create__issue'], outside: false, action: 'deny' } });
@@ -196,6 +221,7 @@ it('preserves a custom threshold until changed and keeps duplicate rules in thei
   await waitFor(() => expect(f.calls).toHaveLength(1)); expect(f.calls[0].body).toMatchObject({ detect_threshold: 0.7 });
   await user.click(ruleArea().getByRole('button', { name: /일반 실행.*실행 방식/ })); await user.click(await screen.findByRole('option', { name: '보호 상자 밖 실행 요청' }));
   fireEvent.change(screen.getByRole('textbox', { name: '명령' }), { target: { value: 'alpha' } });
+  await user.click(ruleArea().getByRole('button', { name: '규칙 추가' }));
   await waitFor(() => expect(f.calls).toHaveLength(2));
   const rows = ruleArea().getAllByRole('row').slice(1);
   expect(rows).toHaveLength(2); expect(rows[0].textContent).toContain('alpha'); expect(rows[1].textContent).toContain('beta');

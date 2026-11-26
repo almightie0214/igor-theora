@@ -234,7 +234,7 @@ export class SettingsController {
     if (!this.queue.size) this.clearTimer();
     this.emit(); this.consumeRefresh();
   }
-  schedule(id: string, spec: SaveSpec, error = '', delay = 500) {
+  schedule(id: string, spec: SaveSpec, error = '', delay = 0) {
     this.scheduleEntry(id, spec, this.forms.get(id)?.generation, error, delay);
   }
   private scheduleEntry(id: string, spec: SaveSpec, formGeneration: number | undefined, error: string, delay: number) {

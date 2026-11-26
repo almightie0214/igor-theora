@@ -6,12 +6,13 @@ import { Callout, ConfirmDialog } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { useSettings, useSettingsForm } from '../settings/contract';
-import { SaveState, Section } from '../settings/fields';
+import { Section } from '../settings/fields';
 import { useMCP } from './useMCP';
 import type { MCPServer } from './types';
 
 type MCPForm = { name: string; command: string; url: string; token: string; tools: string };
 const emptyMCP: MCPForm = { name: '', command: '', url: '', token: '', tools: '' };
+type AddMeta = { customGeneration?: number; githubGeneration?: number };
 
 function isBlankMCP(value: MCPForm) {
   return !value.name && !value.command && !value.url && !value.token && !value.tools;
@@ -50,45 +51,48 @@ function addedServer(body: Record<string, string>): MCPServer {
   return { ...value, name: body.preset || body.name, kind: value.url ? 'url' : 'command', state: 'pending', token_configured: !!body.token, env_configured: false };
 }
 export function MCPSettings() {
-  const { controller, snapshot } = useSettings(), mcp = useMCP(), pending = useRef(false);
+  const { controller } = useSettings(), mcp = useMCP(), pending = useRef(false);
   const form = useSettingsForm<MCPForm>('mcp-form', emptyMCP);
   const github = useSettingsForm('mcp-github', '');
   const value = form.value;
-  const customSaving = snapshot.saves.get('mcp-form')?.phase === 'saving';
-  const [writing, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(false);
-  const [failedAdd, setFailedAdd] = useState<{ body: Record<string, string>; githubGeneration?: number } | null>(null);
-  const busy = writing || customSaving || mcp.loading;
+  const [writing, setBusy] = useState(false), [error, setError] = useState(''), [customError, setCustomError] = useState(''), [notice, setNotice] = useState(false);
+  const [failedAdd, setFailedAdd] = useState<{ body: Record<string, string>; meta?: AddMeta } | null>(null);
+  const busy = writing || mcp.loading;
 
-  const write = async (op: 'add' | 'delete', body: Record<string, string>, githubGeneration?: number) => {
+  const write = async (op: 'add' | 'delete', body: Record<string, string>, meta?: AddMeta) => {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(''); setFailedAdd(null);
     try {
       await controller.track(controller.api.post(`/mcp/${op}`, body));
       mcp.update(rows => op === 'delete' ? rows.filter(server => server.name !== body.name) : [...rows, addedServer(body)]);
-      if (op === 'add' && body.preset === 'github' && githubGeneration !== undefined) {
-        controller.clearForm('mcp-github', githubGeneration);
+      if (op === 'add' && !body.preset && meta?.customGeneration !== undefined) {
+        controller.clearForm('mcp-form', meta.customGeneration);
+      }
+      if (op === 'add' && body.preset === 'github' && meta?.githubGeneration !== undefined) {
+        controller.clearForm('mcp-github', meta.githubGeneration);
       }
       setNotice(true);
     } catch (failure) {
-      if (op === 'add') setFailedAdd({ body, githubGeneration });
+      if (op === 'add') setFailedAdd({ body, meta });
       setError(failure instanceof Error ? failure.message : String(failure));
       throw failure;
     } finally { pending.current = false; setBusy(false); }
   };
 
-  const add = (body: Record<string, string>, githubGeneration?: number) => { void write('add', body, githubGeneration).catch(() => {}); };
+  const add = (body: Record<string, string>, meta?: AddMeta) => { void write('add', body, meta).catch(() => {}); };
 
   const change = (patch: Partial<MCPForm>) => {
+    setCustomError('');
     const next = { ...value, ...patch };
-    if (isBlankMCP(next)) { controller.cancelPending('mcp-form'); controller.clearForm('mcp-form'); return; }
+    if (isBlankMCP(next)) { controller.clearForm('mcp-form'); return; }
     form.change(next);
-    const reason = validateCustomMCP(next);
-    const body = customMCPBody(next);
-    controller.schedule('mcp-form', {
-      path: '/mcp/add', payload: body, revertOnError: true,
-      onAccepted: () => { mcp.update(rows => [...rows, addedServer(body)]); setNotice(true); },
-      onSuccess: (_result, formGeneration) => { if (formGeneration !== undefined) controller.clearForm('mcp-form', formGeneration); },
-    }, reason, 500);
+  };
+  const cancelCustom = () => { setCustomError(''); form.cancel(); };
+  const addCustom = () => {
+    const reason = validateCustomMCP(value);
+    if (reason) { setCustomError(reason); return; }
+    setCustomError('');
+    add(customMCPBody(value), { customGeneration: form.generation });
   };
 
   const columns: TableColumn<MCPServer>[] = [
@@ -109,16 +113,18 @@ export function MCPSettings() {
       <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'search' })}>{t('웹 검색')}</SmallLabelButton>
       <TextInput label="GitHub PAT" type="password" autoComplete="off" value={github.value} isDisabled={busy}
         onChange={token => { if (token) github.change(token); else controller.clearForm('mcp-github'); }} />
-      <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: github.value }, github.generation)}>GitHub</SmallLabelButton></div>
+      <SmallLabelButton isDisabled={busy} onPress={() => add({ preset: 'github', token: github.value }, { githubGeneration: github.generation })}>GitHub</SmallLabelButton></div>
     <details className="settings-stack"><summary>{t('직접 추가')}</summary>
       <TextInput label={t('이름')} maxLength={16} value={value.name} isDisabled={busy} onChange={name => change({ name })} />
       <TextInput label={t('명령 (공백으로 구분)')} value={value.command} isDisabled={busy} onChange={command => change({ command })} />
       <TextInput label={t('또는 HTTPS URL')} type="url" value={value.url} isDisabled={busy} onChange={url => change({ url })} />
       <TextInput label={t('토큰 (선택)')} type="password" autoComplete="off" value={value.token} isDisabled={busy} onChange={token => change({ token })} />
       <TextInput label={t('읽기 도구 (공백으로 구분)')} value={value.tools} isDisabled={busy} onChange={tools => change({ tools })} />
-      <SaveState id="mcp-form" />
+      <div className="assistant-actions"><SmallLabelButton isDisabled={busy} onPress={cancelCustom}>{t('취소')}</SmallLabelButton>
+        <SmallLabelButton isBusy={busy} onPress={addCustom}>{t('추가')}</SmallLabelButton></div>
+      {customError && <Callout kind="error">{customError}</Callout>}
     </details>
     {notice && <p role="status">{t('다음 설계 턴부터 적용됩니다.')} {t('구현·리뷰 run에도 다음 시작부터 적용됩니다.')}</p>}
-    {error && <Callout kind="error">{error}{failedAdd && <SmallLabelButton onPress={() => { add(failedAdd.body, failedAdd.githubGeneration); }}>{t('다시 시도')}</SmallLabelButton>}</Callout>}
+    {error && <Callout kind="error">{error}{failedAdd && <SmallLabelButton onPress={() => { add(failedAdd.body, failedAdd.meta); }}>{t('다시 시도')}</SmallLabelButton>}</Callout>}
   </Section>;
 }

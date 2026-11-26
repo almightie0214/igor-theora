@@ -1,10 +1,8 @@
-import { useRef } from 'react';
-import type { KeyboardEvent } from 'react';
 import { t } from '../../app/language';
 import { IconButton, TextInput } from '../../parts/controls';
 import { ConfirmDialog } from '../../parts/surfaces';
-import { useSettings, useSettingsForm } from './contract';
-import { SaveState, useFieldFeedback } from './fields';
+import { useSettings } from './contract';
+import { SaveState, useCommitField } from './fields';
 import type { SettingsData } from './types';
 
 function keyServiceInfo(service: 'typesafe' | 'google', judge: SettingsData['judge']) {
@@ -30,54 +28,31 @@ function keyServiceInfo(service: 'typesafe' | 'google', judge: SettingsData['jud
   };
 }
 
-function isCommitEnter(event: KeyboardEvent, composing: boolean) {
-  return event.key === 'Enter' && !event.repeat && !composing && !event.nativeEvent.isComposing && event.keyCode !== 229;
-}
-
 export function JudgeKey({ service }: { service: 'typesafe' | 'google' }) {
   const { controller, snapshot } = useSettings();
-  const id = `key:${service}`, form = useSettingsForm(id, '');
-  const feedback = useFieldFeedback(id);
-  const composing = useRef(false);
+  const id = `key:${service}`;
   const entry = snapshot.saves.get(id);
   const busy = entry?.phase === 'pending' || entry?.phase === 'saving';
   const info = keyServiceInfo(service, snapshot.data?.judge);
-
-  const commit = () => {
-    const draft = controller.form<string>(id);
-    if (!draft) return;
-    const raw = draft.value;
-    if (!raw) { controller.clearForm(id); controller.cancelPending(id); return; }
-    const active = controller.getSnapshot().saves.get(id);
-    if ((active?.phase === 'pending' || active?.phase === 'saving') && active.payload.key === raw) {
-      controller.attachForm(id, draft.generation);
-      return;
-    }
-    controller.schedule(id, {
+  const field = useCommitField({
+    id,
+    saved: '',
+    same: raw => !raw,
+    samePending: (raw, payload) => payload.key === raw,
+    spec: raw => ({
       path: '/judge/key',
       payload: { ...info.serviceBody, key: raw },
-      revertOnError: true,
-      onSuccess: (_result, formGeneration) => {
-        if (formGeneration !== undefined) controller.clearForm(id, formGeneration);
-        void controller.refresh();
-      },
-    }, '', 0);
-  };
+      onSuccess: () => { void controller.refresh(); },
+    }),
+  });
 
   return <div className="settings-stack">
-    <TextInput {...feedback} label={info.label} type="password" autoComplete="off" value={form.value}
+    <TextInput {...field.feedback} label={info.label} type="password" autoComplete="off" value={field.value}
       onChange={value => {
         if (!value) { controller.clearForm(id); controller.cancelPending(id); return; }
-        form.change(value);
+        field.onChange(value);
       }}
-      onCompositionStart={() => { composing.current = true; }}
-      onCompositionEnd={() => { composing.current = false; }}
-      onKeyDown={event => {
-        if (!isCommitEnter(event, composing.current)) return;
-        event.preventDefault();
-        commit();
-      }}
-      onBlur={() => { if (!composing.current) commit(); }}
+      {...field.handlers}
       description={info.description} />
     <SaveState id={id} />
     <div className="settings-actions">

@@ -29,8 +29,11 @@ async function perform(path: Endpoint) {
     await user.click(googleArea().getByRole('button', { name: '키 삭제' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
   } else if (path === '/judge/enabled') await user.click(screen.getByRole('button', { name: '판정 사용' }));
-  else if (path === '/settings/retro') fireEvent.change(screen.getByLabelText('시각'), { target: { value: '04:15' } });
-  else await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
+  else if (path === '/settings/retro') {
+    const time = screen.getByLabelText('시각');
+    fireEvent.change(time, { target: { value: '04:15' } });
+    fireEvent.blur(time);
+  } else await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
 }
 it.each(endpoints)('%s sends exactly one POST and one follow-up GET on success', async path => {
   const f = await ready(path);
@@ -134,8 +137,15 @@ it.each(['/judge/settings', '/judge/cap'])('%s adds no direct follow-up read and
     fireEvent.change(screen.getByRole('textbox', { name: '서버 주소' }), { target: { value: 'http://localhost:8000' } });
   }
   f.calls.length = 0;
-  if (path === '/judge/cap') fireEvent.change(screen.getByRole('spinbutton', { name: '월 상한 (USD)' }), { target: { value: '4' } });
-  else fireEvent.change(within(document.getElementById('judge')!).getByRole('textbox', { name: '모델 이름' }), { target: { value: 'laya' } });
+  if (path === '/judge/cap') {
+    const cap = screen.getByRole('spinbutton', { name: '월 상한 (USD)' });
+    fireEvent.change(cap, { target: { value: '4' } });
+    fireEvent.blur(cap);
+  } else {
+    const model = within(document.getElementById('judge')!).getByRole('textbox', { name: '모델 이름' });
+    fireEvent.change(model, { target: { value: 'laya' } });
+    fireEvent.blur(model);
+  }
   await waitFor(() => expect(f.calls).toHaveLength(1));
   expect(f.calls[0].path).toBe(path);
   await act(async () => {});
@@ -164,7 +174,9 @@ it.each([1, 4])(
     fireEvent.change(retrievalModel, { target: { value: 'keep-retrieval' } });
     await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
     f.state.status = 409;
-    fireEvent.change(screen.getByLabelText('시각'), { target: { value: '04:15' } });
+    const time = screen.getByLabelText('시각');
+    fireEvent.change(time, { target: { value: '04:15' } });
+    fireEvent.blur(time);
     await within(document.getElementById('retro')!).findByText('save refused');
     f.state.status = 200;
     const old = structuredClone(f.state.data), first = deferred<Response>(), trailing = deferred<Response>();

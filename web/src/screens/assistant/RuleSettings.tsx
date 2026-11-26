@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
-import { IconButton, TextInput } from '../../parts/controls';
+import { IconButton, SmallLabelButton, TextInput } from '../../parts/controls';
 import { Callout, ConfirmDialog, SelectionList } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
@@ -45,14 +45,13 @@ function ReadTarget({ rule }: { rule: AssistantRule }) {
   const [open, setOpen] = useState(false);
   return <AriaButton className="settings-read" aria-expanded={open} onPress={() => setOpen(!open)}>{ruleTarget(rule)}</AriaButton>;
 }
-function RuleTargetFields({ value, busy, invalid, servers, change }: {
-  value: RuleForm; busy: boolean; invalid: string; servers: readonly { name: string; tools?: string[] }[];
+function RuleTargetFields({ value, busy, servers, change }: {
+  value: RuleForm; busy: boolean; servers: readonly { name: string; tools?: string[] }[];
   change: (patch: Partial<RuleForm>) => void;
 }) {
   if (value.kind === 'run') {
     return <>
-      <TextInput label={t('명령')} value={value.command} isDisabled={busy} error={invalid || undefined}
-        onChange={command => change({ command })} />
+      <TextInput label={t('명령')} value={value.command} isDisabled={busy} onChange={command => change({ command })} />
       <SelectionList label={t('실행 방식')} selectedKey={String(value.outside)} items={executionModes()} isDisabled={busy}
         onSelectionChange={outside => change({ outside: outside === 'true' })} />
     </>;
@@ -71,31 +70,31 @@ function RuleTargetFields({ value, busy, invalid, servers, change }: {
 export function RuleSettings({ profile }: { profile: AssistantProfile }) {
   const { controller, snapshot } = useSettings(), mcp = useMCP();
   const form = useSettingsForm<RuleForm>('assistant-rule', emptyRule);
-  const value = form.value, entry = snapshot.saves.get('assistant-rule');
-  const busy = entry?.phase === 'saving' || snapshot.saves.get('assistant-rule-delete')?.phase === 'saving';
-  const invalid = entry?.phase === 'invalid' ? entry.error : '';
+  const value = form.value, [error, setError] = useState('');
+  const busy = snapshot.saves.get('assistant-rule')?.phase === 'saving' || snapshot.saves.get('assistant-rule-delete')?.phase === 'saving';
 
   const change = (patch: Partial<RuleForm>) => {
+    setError('');
     const next = { ...value, ...patch };
     if (isBlankRule(next)) { controller.cancelPending('assistant-rule'); controller.clearForm('assistant-rule'); return; }
     form.change(next);
-    const { rule, error } = validateRule(next);
-    if (error || !rule) {
-      controller.schedule('assistant-rule', { path: '/settings/assistant/rule', revision: true, payload: {} }, error);
-      return;
-    }
+  };
+  const cancel = () => { setError(''); form.cancel(); };
+  const add = () => {
+    const { rule, error: reason } = validateRule(value);
+    if (reason || !rule) { setError(reason); return; }
+    setError('');
     controller.schedule('assistant-rule', {
-      path: '/settings/assistant/rule', revision: true, revertOnError: true, payload: { op: 'add', rule },
+      path: '/settings/assistant/rule', revision: true, payload: { op: 'add', rule },
       apply: applyRule('add', rule, profile),
       onSuccess: (_result, formGeneration) => { if (formGeneration !== undefined) controller.clearForm('assistant-rule', formGeneration); },
-    }, '', 500);
+    });
   };
-
   const remove = async (rule: AssistantRule) => {
     controller.schedule('assistant-rule-delete', {
       path: '/settings/assistant/rule', revision: true, revertOnError: true, payload: { op: 'delete', rule },
       apply: applyRule('delete', rule, profile),
-    }, '', 0);
+    });
     await controller.flush();
     const result = controller.getSnapshot().saves.get('assistant-rule-delete');
     if (result?.error) {
@@ -118,11 +117,13 @@ export function RuleSettings({ profile }: { profile: AssistantProfile }) {
     <div className="settings-stack">
       <SelectionList label={t('종류')} selectedKey={value.kind} isDisabled={busy} items={[{ id: 'run', label: t('명령') }, { id: 'send', label: t('MCP 쓰기 도구') }]}
         onSelectionChange={kind => { if (kind) change({ kind: kind as AssistantRule['kind'] }); }} />
-      <RuleTargetFields value={value} busy={busy} invalid={invalid} servers={mcp.servers} change={change} />
+      <RuleTargetFields value={value} busy={busy} servers={mcp.servers} change={change} />
       {mcp.error && <Callout kind="error">{t('MCP 서버를 읽지 못했습니다: ')}{mcp.error}</Callout>}
       <SelectionList label={t('어떻게')} selectedKey={value.action} items={ruleActions()} isDisabled={busy}
         onSelectionChange={action => { if (action) change({ action: action as AssistantRule['action'] }); }} />
-      {!(entry?.phase === 'invalid' && value.kind === 'run') && <SaveState id="assistant-rule" />}
+      <div className="assistant-actions"><SmallLabelButton isDisabled={busy} onPress={cancel}>{t('취소')}</SmallLabelButton>
+        <SmallLabelButton isBusy={busy} onPress={add}>{t('규칙 추가')}</SmallLabelButton></div>
+      {error && <Callout kind="error">{error}</Callout>}<SaveState id="assistant-rule" />
     </div>
     <p>{t("MCP 규칙은 쓰기 도구에만 적용됩니다. 맞는 규칙이 여러 개면 막기 > 묻기 > 허락 순입니다. 맞는 규칙이 없으면 판정을 거칩니다. 인터넷에서 내용을 받아오는 명령(curl 등)은 '바로 허락'하지 마세요.")}</p>
   </Section>;

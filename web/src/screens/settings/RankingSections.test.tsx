@@ -46,9 +46,14 @@ it('autosaves valid judge mode bundles without save/cancel buttons, blocks incom
   expect(box('judge').getByText('꺼짐')).toBeTruthy();
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
 
-  // Completing the valid local bundle writes once after debounce and survives remount.
+  // Completing the valid local bundle never posts while typing (even after 1s), and writes once on Enter/blur.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
   change(model, 'accepted');
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
+  vi.useRealTimers();
+  fireEvent.blur(model);
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
   expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({
     mode: 'local', url: 'http://localhost:8000', model: 'accepted', revision: 'r0',
@@ -90,7 +95,9 @@ it('resets config drafts on a real revision conflict and does not retry the reje
   f.state.data = { ...f.state.data, revision: 'r9' };
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2));
-  change(box('retrieval').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:11434');
+  const url = box('retrieval').getByRole('textbox', { name: '서버 주소' });
+  change(url, 'http://localhost:11434');
+  fireEvent.blur(url);
   await screen.findByText('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다');
   expect(f.calls.find(call => call.path === '/retrieval/save')?.body.revision).toBe('r0');
   expect(box('retrieval').queryByRole('textbox', { name: '모델 이름' })).toBeNull();
@@ -100,21 +107,25 @@ it('resets config drafts on a real revision conflict and does not retry the reje
 it.each(['judge', 'retrieval'] as const)('keeps newer %s form edits through an older successful save', async kind => {
   const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
-  const held = deferred<Response>(); f.state.post = held.promise;
   if (kind === 'judge') {
     await choose('판정 방식', '로컬 서버');
     change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
   } else {
     await choose('검색 방식', 'embedding');
+    await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+    f.calls.length = 0;
   }
+  const held = deferred<Response>(); f.state.post = held.promise;
   const field = box(kind).getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(field, 'first');
+  fireEvent.blur(field);
   await waitFor(() => expect(f.calls.some(call => call.path === (kind === 'judge' ? '/judge/settings' : '/retrieval/save'))).toBe(true));
   change(field, 'newer');
   const observed = kind === 'judge'
     ? { judge: { ...f.state.data.judge, mode: 'local', url: 'http://localhost:8000', model: 'first' } }
     : { retrieval: { method: 'embedding', provider: 'gemini', model: 'first' } };
-  await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', ...observed })));
+  const prevRev = kind === 'judge' ? 'r0' : 'r0x';
+  await act(async () => held.resolve(Response.json({ previous_revision: prevRev, revision: 'r1', ...observed })));
   expect(box(kind).getByRole('textbox', { name: '모델 이름' })).toBe(field);
   expect(field.value).toBe('newer');
 });
@@ -122,21 +133,25 @@ it.each(['judge', 'retrieval'] as const)('keeps newer %s form edits through an o
 it.each(['judge', 'retrieval'] as const)('keeps newer %s edits when the older save conflicts', async kind => {
   const f = mountSettings('/settings/accounts');
   await screen.findByText('판정을 쓰지 않는 기능');
-  const held = deferred<Response>(); f.state.post = held.promise;
   if (kind === 'judge') {
     await choose('판정 방식', '로컬 서버');
     change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
   } else {
     await choose('검색 방식', 'embedding');
+    await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+    f.calls.length = 0;
   }
+  const reads = f.calls.filter(call => call.path === '/api/settings').length;
+  const held = deferred<Response>(); f.state.post = held.promise;
   const field = box(kind).getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(field, 'first');
+  fireEvent.blur(field);
   await waitFor(() => expect(f.calls.some(call => call.method === 'POST')).toBe(true));
   change(field, 'newer');
   await act(async () => held.resolve(Response.json({ error: 'external edit' }, { status: 409 })));
   expect(field.value).toBe('newer');
   expect(box(kind).getByRole('button', { name: '새로고침' })).toBeTruthy();
-  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1);
+  expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(reads);
 });
 
 it('filters chat judge models to connected non-CLI accounts and requires a model selection before saving', async () => {
@@ -195,24 +210,48 @@ it('saves keys on Enter or blur without save/cancel buttons, clears and offers r
   expect(key.value).toBe('newer');
 });
 
-it('confirms cap increases and unlimited costs but not decreases, and rejects invalid cap without retry', async () => {
+it('confirms cap increases and unlimited costs on commit, rejects invalid cap without retry, and reverts failed cap saves', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/accounts');
-  const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' });
+  const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' }) as HTMLInputElement;
   change(cap, '-1');
+  fireEvent.blur(cap);
+  expect(cap.value).toBe('-1');
   expect(screen.getByText('월 상한은 0 이상의 유한한 금액이어야 합니다.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull();
+
+  // Typing a valid cap never posts or opens confirmation before blur/Enter.
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   change(cap, '10');
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(screen.queryByRole('dialog', { name: '월 상한 변경' })).toBeNull();
+  expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(0);
+  vi.useRealTimers();
+
+  fireEvent.keyDown(cap, { key: 'Enter' });
   let dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(0);
   change(cap, '0');
+  fireEvent.blur(cap);
   dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
   expect(dialog.textContent).toContain('무제한');
   await user.click(within(dialog).getByRole('button', { name: '월 상한 변경' }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1));
   change(cap, '4');
+  fireEvent.blur(cap);
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(2));
   expect(screen.queryByRole('dialog', { name: '월 상한 변경' })).toBeNull();
+
+  // Failed cap write reverts to saved 4 and succeeds on retry.
+  f.state.status = 500;
+  change(cap, '3');
+  fireEvent.blur(cap);
+  await box('judge').findByText('save refused');
+  expect(cap.value).toBe('4');
+  f.state.status = 200;
+  await user.click(box('judge').getByRole('button', { name: '다시 시도' }));
+  await waitFor(() => expect(box('judge').queryByText('save refused')).toBeNull());
+  expect(cap.value).toBe('3');
 });
 
 it.each([2, 0])('confirms queued cap %s against the preceding completed decrease', async next => {
@@ -220,8 +259,10 @@ it.each([2, 0])('confirms queued cap %s against the preceding completed decrease
   const cap = await screen.findByRole('spinbutton', { name: '월 상한 (USD)' });
   const held = deferred<Response>(); f.state.post = held.promise;
   change(cap, '1');
+  fireEvent.blur(cap);
   await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/cap')).toHaveLength(1));
   change(cap, String(next));
+  fireEvent.blur(cap);
   f.state.post = null;
   f.state.data = { ...f.state.data, revision: 'r1', judge: { ...f.state.data.judge, monthly_usd_cap: 1 } };
   await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r1', judge: f.state.data.judge })));
@@ -243,7 +284,7 @@ it('recovers only the conflicted field and retains keys and unrelated forms even
   change(model, 'keep-model');
   await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
   const time = await screen.findByLabelText('시각') as HTMLInputElement;
-  f.state.status = 409; change(time, '04:15');
+  f.state.status = 409; change(time, '04:15'); fireEvent.blur(time);
   await box('retro').findByText('save refused');
   f.state.status = 200; f.state.read = Promise.resolve(Response.json({ error: 'recovery failed' }, { status: 500 }));
   await user.click(box('retro').getByRole('button', { name: '새로고침' }));
@@ -261,7 +302,7 @@ it('recovers only the conflicted field and retains keys and unrelated forms even
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
 });
 
-it('keeps incomplete retrieval edits across tabs without posting and saves once when valid', async () => {
+it('keeps incomplete retrieval edits across tabs without posting and saves once when committed valid', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/accounts', { data: { ...initialSettings(), retrieval: { method: 'decision', provider: 'local', model: 'gemini-embedding-001', url: '' } } });
   await screen.findByText('판정을 쓰지 않는 기능');
   expect(box('retrieval').queryByRole('button', { name: '저장' })).toBeNull();
@@ -273,7 +314,9 @@ it('keeps incomplete retrieval edits across tabs without posting and saves once 
   await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
   expect((box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement).value).toBe(' embedding-model ');
   expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(0);
-  change(box('retrieval').getByRole('textbox', { name: '서버 주소' }), ' http://localhost:11434 ');
+  const url = box('retrieval').getByRole('textbox', { name: '서버 주소' });
+  change(url, ' http://localhost:11434 ');
+  fireEvent.blur(url);
   await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
   expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toEqual({
     method: 'embedding', provider: 'local', url: 'http://localhost:11434', model: 'embedding-model', revision: 'r0',
@@ -420,11 +463,13 @@ it('confirms subsequent cap increases against the reloaded baseline after a 409 
   f.state.status = 409;
   f.state.data = { ...f.state.data, revision: 'r9', judge: { ...f.state.data.judge, monthly_usd_cap: 8 } };
   change(cap, '3');
+  fireEvent.blur(cap);
   await waitFor(() => expect(cap.value).toBe('8'));
 
   // Increasing from the reloaded $8 to $12 must confirm with the new $8 baseline (not the old $5).
   f.state.status = 200;
   change(cap, '12');
+  fireEvent.blur(cap);
   const dialog = await screen.findByRole('dialog', { name: '월 상한 변경' });
   expect(dialog.textContent).toContain('$8');
   expect(dialog.textContent).toContain('$12');
@@ -434,7 +479,7 @@ it('confirms subsequent cap increases against the reloaded baseline after a 409 
   expect(f.calls.filter(call => call.path === '/judge/cap')[1].body).toMatchObject({ monthly_usd_cap: 12, revision: 'r9' });
 });
 
-it('keeps trailing spaces during pending and saved edits, cancels reverted mode switches before debounce, and keeps JudgeSection status clean while invalid', async () => {
+it('saves choosing controls immediately without timers, commits text on Enter/blur with trailing-space preservation, and keeps JudgeSection status clean while invalid', async () => {
   function ReloadTrigger() {
     const reload = useReload();
     return <button onClick={() => { void reload.leave({ language: 'en' }); }}>switch language</button>;
@@ -447,52 +492,56 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   chooseSync('판정 방식', '채팅 모델');
   expect(document.querySelector('#judge > p[role="status"]')?.textContent).toBe('키 없음');
   expect(box('judge').queryByText('계정 없음')).toBeNull();
-
-  // Switching to Google Decision and back to saved Jev before 0.5s sends zero POSTs.
-  chooseSync('판정 방식', 'Google Decision');
-  chooseSync('판정 방식', 'Jev (TypeSafe)');
-  act(() => { vi.advanceTimersByTime(500); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
 
-  // Typing trailing space during pending local judge edit must save trimmed value once while preserving the trailing space in focus.
+  // Choosing Google Decision saves immediately with zero timer advancement.
+  chooseSync('판정 방식', 'Google Decision');
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
+  await act(async () => { await Promise.resolve(); });
+
+  // Typing local judge fields with trailing space never posts while focused, even after 1s; Enter saves once while preserving trailing space.
   chooseSync('판정 방식', '로컬 서버');
   change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
   const judgeModel = box('judge').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(judgeModel, 'llama');
   change(judgeModel, 'llama ');
   expect(judgeModel.value).toBe('llama ');
-  act(() => { vi.advanceTimersByTime(500); });
-  await act(async () => { await Promise.resolve(); });
+  act(() => { vi.advanceTimersByTime(1000); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
-  expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({ mode: 'local', url: 'http://localhost:8000', model: 'llama' });
+  fireEvent.keyDown(judgeModel, { key: 'Enter' });
+  await act(async () => { await Promise.resolve(); });
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(2);
+  expect(f.calls.filter(call => call.path === '/judge/settings')[1].body).toMatchObject({ mode: 'local', url: 'http://localhost:8000', model: 'llama' });
   expect(judgeModel.value).toBe('llama ');
 
-  // Trailing space left after trim save stays while focused, never marks dirty, does not re-post, and normalizes on blur.
-  act(() => { vi.advanceTimersByTime(500); });
-  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
+  // Trailing space left after Enter trim save stays while focused, never marks dirty, does not re-post, and normalizes on blur.
   vi.useRealTimers();
   await user.click(screen.getByRole('button', { name: 'switch language' }));
   await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
   expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
   fireEvent.blur(judgeModel);
   expect(judgeModel.value).toBe('llama');
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(2);
 
-  // Same trailing space preservation after trim save and clean blur/dirty handling for retrieval model.
+  // Choosing embedding saves immediately without timer; editing retrieval model waits for Enter/blur.
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   chooseSync('검색 방식', 'embedding');
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);
+  await act(async () => { await Promise.resolve(); });
   const retModel = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(retModel, 'nomic');
   change(retModel, 'nomic ');
   expect(retModel.value).toBe('nomic ');
-  act(() => { vi.advanceTimersByTime(500); });
-  await act(async () => { await Promise.resolve(); });
+  act(() => { vi.advanceTimersByTime(1000); });
   expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);
-  expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toMatchObject({ method: 'embedding', provider: 'gemini', model: 'nomic' });
+  fireEvent.keyDown(retModel, { key: 'Enter' });
+  await act(async () => { await Promise.resolve(); });
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(2);
+  expect(f.calls.filter(call => call.path === '/retrieval/save')[1].body).toMatchObject({ method: 'embedding', provider: 'gemini', model: 'nomic' });
   expect(retModel.value).toBe('nomic ');
-  act(() => { vi.advanceTimersByTime(500); });
   fireEvent.blur(retModel);
   expect(retModel.value).toBe('nomic');
-  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(2);
 });
 
 it('queues reverting back to the prior saved mode when a judge or retrieval save is already in flight', async () => {

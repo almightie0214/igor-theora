@@ -32,7 +32,7 @@ test.describe('touch settings input', () => {
   });
 });
 
-settingsTest('settings execution validates and autosaves through the fixture API', async ({ page }) => {
+settingsTest('settings execution validates and autosaves on Enter or blur through the fixture API', async ({ page }) => {
   await page.goto('/settings/execution');
   const parallel = page.getByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   await expect(parallel).toBeVisible();
@@ -40,6 +40,7 @@ settingsTest('settings execution validates and autosaves through the fixture API
   await expect(page.getByText('병렬 수는 1~16 정수입니다.')).toBeVisible();
   const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/settings/limits' && response.request().method() === 'POST');
   await parallel.fill('4');
+  await parallel.press('Enter');
   expect((await saved).status()).toBe(200);
   await page.reload();
   await expect(parallel).toHaveValue('4');

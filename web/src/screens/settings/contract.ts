@@ -25,6 +25,7 @@ export function useSettingsForm<T>(id: string, initial: T) {
   return {
     value: draft ? draft.value : initial,
     change: (next: T) => controller.edit(id, next),
+    cancel: () => { controller.clear(id); controller.clearForm(id); },
     generation: draft?.generation,
   };
 }

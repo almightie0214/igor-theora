@@ -37,7 +37,7 @@ export function useAccounts() {
       path: '/provider/credits', payload: { account: view.key, allow }, revertOnError: true,
       apply: (saved, payload) => ({ ...saved,
         credits: { ...(saved.credits as Record<string, boolean>), [view.key]: payload.allow === true } }),
-    }, '', 0);
+    });
   };
   const creditState = (key: string) => {
     const entry = snapshot.saves.get(`account-credit:${key}`);
