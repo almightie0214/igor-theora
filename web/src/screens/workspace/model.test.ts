@@ -118,12 +118,58 @@ it('separates per-source pending loading from source failures across registry, s
     .toMatchObject({ loading: false, failed: false });
   expect(workspaceModel({ ...baseInput, projects: [], sources: {}, chats: { phase: 'unread', fresh: false }, currentProject: '', primaryStreamError: true }))
     .toMatchObject({ loading: false, failed: true });
+  expect(workspaceModel({ ...baseInput, projects: [{ id: 'A' }, { id: 'B', name: 'Beta', error: 'broken' }] }))
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'Beta: broken' });
   expect(workspaceModel({ ...baseInput, projects: [{ id: 'A' }, { id: 'B', error: 'broken' }] }))
-    .toMatchObject({ loading: false, failed: true, failureDetail: 'broken' });
+    .toMatchObject({ loading: false, failed: true, failureDetail: 'B: broken' });
+  expect(workspaceModel({
+    ...baseInput,
+    projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    chats: ready({
+      chats: [],
+      partial: true,
+      registry_error: 'registry offline',
+      projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta', error: 'database unavailable' }],
+    }),
+  })).toMatchObject({ loading: false, failed: true, failureDetail: 'registry offline · Beta: database unavailable' });
   expect(workspaceModel({ ...baseInput, chats: { phase: 'loading', fresh: false, confirmed: false, error: 'chats offline' } }))
     .toMatchObject({ loading: false, failed: true, failureDetail: 'chats offline' });
   expect(workspaceModel({ ...baseInput, chats: { ...baseInput.chats, phase: 'refreshing', fresh: false, confirmed: false, error: 'refresh offline' } }))
     .toMatchObject({ loading: false, failed: true, failureDetail: 'refresh offline' });
   expect(workspaceModel({ ...baseInput, chats: { ...baseInput.chats, phase: 'refreshing', fresh: false, confirmed: false } }))
     .toMatchObject({ loading: false, failed: true });
+  // Single-project view must fail (not stay loading) when /api/design omits the selected source with registry_error/partial.
+  expect(workspaceModel({
+    ...baseInput,
+    project: 'B',
+    projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    chats: ready({ chats: [], partial: true, registry_error: 'registry offline', projects: [{ id: 'A', name: 'Alpha' }] }),
+  })).toMatchObject({ loading: false, failed: true, failureDetail: 'registry offline', attentionComplete: false });
+  // Single-project view ignores unrelated partial errors when its own source is covered.
+  expect(workspaceModel({
+    ...baseInput,
+    project: 'B',
+    projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    chats: ready({ chats: [], partial: true, projects: [{ id: 'A', name: 'Alpha', error: 'A down' }, { id: 'B', name: 'Beta' }] }),
+  })).toMatchObject({ loading: false, failed: false, failureDetail: '' });
+});
+
+it('merges project prefixes from registry, knownProjects, /api/design projects, and /api/project-done history projects', () => {
+  const input = modelInput();
+  input.projects = [{ id: 'A', name: 'Work' }];
+  input.knownProjects = [{ id: 'B', name: 'App', prefix: 'AW' }];
+  input.chats = ready({ chats: [], projects: [{ id: 'A', name: 'Work', prefix: 'WM' }, { id: 'C', name: 'Core', prefix: 'CR' }] });
+  input.finished = {
+    D: {
+      heads: ready({ goals: [] }),
+      history: ready({ groups: [], page: 1, total: 0, projects: [{ id: 'D', name: 'Done', prefix: 'DN' }] }),
+    },
+  };
+  const result = workspaceModel(input);
+  expect(result.projects).toEqual([
+    { id: 'A', name: 'Work', prefix: 'WM' },
+    { id: 'B', name: 'App', prefix: 'AW' },
+    { id: 'C', name: 'Core', prefix: 'CR' },
+    { id: 'D', name: 'Done', prefix: 'DN' },
+  ]);
 });

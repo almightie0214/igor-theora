@@ -3,8 +3,10 @@ import { applyLanguage } from '../../app/language';
 import { CurrentProjectContext, useAddress } from '../../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base } from '../../data/test-helpers';
+import { HeaderServices } from '../../header/HeaderServices';
 import { HeaderToolsProvider, HeaderToolSlot } from '../../header/HeaderTools';
 import { ReloadActivity, ReloadBoundary } from '../../header/ReloadBoundary';
+import type { ProjectPrefix } from '../board/model';
 import { CompareScreen } from './CompareScreen';
 import type { CandidatePage, Comparison, Report } from './types';
 
@@ -34,19 +36,27 @@ export const report = (): Report => ({ id: 'sample', goal: 'theora-compare-sampl
 export const comparison = (): Comparison => { const data = report(); return { ...data, pairs: 1 }; };
 export const candidates = (): CandidatePage => ({ rows: [{ goal: 'original', id: 'one', goal_seq: 9, seq: 2, title: 'Original task', touches: 3 }],
   page: 1, total: 1, without_tools: ['delegate', 'run'] });
-export function mountCompare(path = '/compare?project=B', initialReport = report()) {
+type CompareState = {
+  report: Report; list: Comparison[]; candidates: CandidatePage; status: number;
+  post: Promise<Response> | null; read: Promise<Response> | null; candidateReply: ((url: URL) => Promise<Response>) | null;
+};
+function compareRead(url: URL, state: CompareState, projects?: readonly ProjectPrefix[]) {
+  if (url.pathname === '/api/projects') return Response.json({ projects: projects ?? [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
+  if (url.pathname === '/api/design') return Response.json({ chats: [], projects: projects ?? [] });
+  if (url.pathname === '/api/settings') return Response.json({ models });
+  if (url.pathname === '/api/compare/candidates') return state.candidateReply?.(url) ?? Response.json(state.candidates);
+  return state.read ?? Response.json(url.pathname === '/api/compare' ? { compares: state.list } : state.report);
+}
+export function mountCompare(path = '/compare?project=B', initialReport = report(), projects?: readonly ProjectPrefix[]) {
   window.history.replaceState({}, '', path);
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n)])) });
-  const state = { report: initialReport, list: [comparison()], candidates: candidates(), status: 200, post: null as Promise<Response> | null,
-    read: null as Promise<Response> | null, candidateReply: null as ((url: URL) => Promise<Response>) | null };
+  const state: CompareState = { report: initialReport, list: [comparison()], candidates: candidates(), status: 200, post: null, read: null, candidateReply: null };
   const calls: { path: string; method: string; body: unknown }[] = [];
   const api = new ApiClient(async (path, init) => {
     const url = new URL(path, 'http://local'), method = init.method ?? 'GET';
     calls.push({ path, method, body: init.body ? JSON.parse(String(init.body)) as unknown : undefined });
     if (method === 'POST') return state.post ?? Response.json(state.status === 200 ? {} : { error: 'write refused' }, { status: state.status });
-    if (url.pathname === '/api/settings') return Response.json({ models });
-    if (url.pathname === '/api/compare/candidates') return state.candidateReply?.(url) ?? Response.json(state.candidates);
-    return state.read ?? Response.json(url.pathname === '/api/compare' ? { compares: state.list } : state.report);
+    return compareRead(url, state, projects);
   });
   const store = new ConsoleStore(api);
   for (const project of ['A', 'B']) {
@@ -56,9 +66,10 @@ export function mountCompare(path = '/compare?project=B', initialReport = report
   }
   store.setVisible(true);
   function Screen() { return <CompareScreen address={useAddress()} />; }
-  const content = (visible: boolean) => <ConsoleDataProvider store={store}><CurrentProjectContext value="A"><ReloadBoundary><HeaderToolsProvider>
-    <HeaderToolSlot name="create" /><ReloadActivity mode={visible ? 'visible' : 'hidden'}><Screen /></ReloadActivity>
-  </HeaderToolsProvider></ReloadBoundary></CurrentProjectContext></ConsoleDataProvider>;
+  const stage = (visible: boolean) => <><HeaderToolSlot name="create" /><ReloadActivity mode={visible ? 'visible' : 'hidden'}><Screen /></ReloadActivity></>;
+  const content = (visible: boolean) => <ConsoleDataProvider store={store}><CurrentProjectContext value="A">{projects
+    ? <HeaderServices>{stage(visible)}</HeaderServices>
+    : <ReloadBoundary><HeaderToolsProvider>{stage(visible)}</HeaderToolsProvider></ReloadBoundary>}</CurrentProjectContext></ConsoleDataProvider>;
   const view = render(content(true));
   return { state, calls, store, ...view, show: (visible: boolean) => view.rerender(content(visible)) };
 }

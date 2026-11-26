@@ -1,14 +1,28 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
+import { useHeaderProjects } from '../../header/HeaderServices';
 import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, MultilineInput, SmallLabelButton } from '../../parts/controls';
 import { Callout, Dialog, SelectionList } from '../../parts/surfaces';
+import { sourceProjectNamesKey } from '../board/model';
 
 /** The manual card registration path remains available beside new conversations. */
 export function GoalImport({ project }: { project: string }) {
   const api = useApi();
-  const items = useDataSelector(state => Object.entries(state.sources).map(([id, snapshot]) => ({ id, label: String(snapshot.project?.name || id) })));
+  const { projects: registry } = useHeaderProjects();
+  const sourceNames = useDataSelector(state => sourceProjectNamesKey(state.sources));
+  const items = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const entry of registry) {
+      if (!entry.error) byId.set(entry.id, entry.name || entry.id);
+    }
+    for (const [id, name] of JSON.parse(sourceNames) as [string, string][]) {
+      if (!byId.has(id)) byId.set(id, name || id);
+    }
+    if (project && !byId.has(project)) byId.set(project, project);
+    return [...byId.entries()].map(([id, label]) => ({ id, label }));
+  }, [registry, sourceNames, project]);
   const [source, setSource] = useState(project), [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -30,7 +44,7 @@ export function GoalImport({ project }: { project: string }) {
   }
   return <Dialog title={t('Goal 추가')} wide trigger={<SmallLabelButton>{t('Goal 추가')}</SmallLabelButton>}
     description={t('Goal JSON을 붙여 넣습니다. design은 Markdown입니다.')} isKeyboardDismissDisabled={busy}
-    onOpenChange={next => { setOpen(next); if (next) setError(''); }} footer={close => <>
+    onOpenChange={next => { setOpen(next); if (next) { setSource(project); setError(''); } }} footer={close => <>
       <Button autoFocus isDisabled={busy} onPress={close}>{t('취소')}</Button>
       <Button variant="primary" isBusy={busy} onPress={() => { void send(close); }}>{t('추가')}</Button>
     </>}>

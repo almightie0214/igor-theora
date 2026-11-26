@@ -3,6 +3,8 @@ import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import type { Row } from '../../data';
 import { Icon } from '../../parts/controls';
+import { goalLabel } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 import type { GoalDetail, TaskRow } from '../detail/useTaskDetail';
 import type { GoalTasks } from '../chat/useGoalTasks';
 import { GoalReadError } from '../chat/GoalReadError';
@@ -25,9 +27,9 @@ function goalView(target: GoalTarget, head?: Row, item?: WorkspaceItem): Workspa
     seq: head?.seq ?? item?.seq, fresh: !!head, reasons: item?.reasons ?? [], notices: item?.notices ?? [],
     status: typeof head?.status === 'string' ? head.status : undefined, progress };
 }
-function GoalHead({ view, target, tasks, goal, loading }: { view: WorkspaceItem; target: GoalTarget; tasks: readonly TaskRow[];
-  goal?: GoalDetail; loading: boolean }) {
-  return <><header className="workspace-pane-head"><span>{view.seq ? `G-${view.seq}` : target.goal}</span>
+function GoalHead({ view, target, projects, tasks, goal, loading }: { view: WorkspaceItem; target: GoalTarget;
+  projects: readonly ProjectPrefix[]; tasks: readonly TaskRow[]; goal?: GoalDetail; loading: boolean }) {
+  return <><header className="workspace-pane-head"><span>{goalLabel({ project: target.project, id: target.goal, seq: view.seq }, projects)}</span>
     <ItemStatus item={view} /><h1 data-user>{view.title}</h1>
     {loading && <span role="status" aria-label={t('Goal 불러오는 중…')}><Icon name="spinner" className="control-spin" /></span>}
     <GoalActions target={target} goal={goal} status={view.status} tasks={tasks} />
@@ -36,8 +38,8 @@ function GoalHead({ view, target, tasks, goal, loading }: { view: WorkspaceItem;
     <span>{t('{0}/{1} Task', view.progress.done, view.progress.total)}</span>
   </> : <span>{t('미확인')}</span>}</div></>;
 }
-export function ProgressPane({ target, item, detail, goalTasks, onChat, active }: {
-  target: GoalTarget; item?: WorkspaceItem; detail?: DesignDetail; goalTasks: GoalTasks; onChat: () => void; active: boolean;
+export function ProgressPane({ target, projects, item, detail, goalTasks, onChat, active }: {
+  target: GoalTarget; projects: readonly ProjectPrefix[]; item?: WorkspaceItem; detail?: DesignDetail; goalTasks: GoalTasks; onChat: () => void; active: boolean;
 }) {
   const { read, tasks } = goalTasks;
   const liveHead = useDataSelector(useCallback(
@@ -47,9 +49,9 @@ export function ProgressPane({ target, item, detail, goalTasks, onChat, active }
   const head = liveHead ?? read.data ?? item?.goal;
   const view = goalView(target, head, item);
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>
-    <GoalHead view={view} target={target} goal={read.data} tasks={tasks} loading={read.loading} />
+    <GoalHead view={view} target={target} projects={projects} goal={read.data} tasks={tasks} loading={read.loading} />
     <GoalReadError goalTasks={goalTasks} />
     <Questions owner={targetKey(target)} tasks={tasks} detail={detail} onChat={onChat} />
-    <TaskList owner={targetKey(target)} tasks={tasks} project={target.project} goal={target.goal} active={active} />
+    <TaskList owner={targetKey(target)} tasks={tasks} project={target.project} goal={target.goal} projects={projects} active={active} />
   </section>;
 }

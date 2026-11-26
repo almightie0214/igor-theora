@@ -1,5 +1,7 @@
 import type { ModelChoice, ModelCatalog } from '../chat-models/types';
 import type { TaskStatus } from '../../parts/controls';
+import { goalLabel, taskLabel } from '../board/model';
+import type { ProjectPrefix } from '../board/model';
 export type { ModelChoice, ModelCatalog };
 export type Role = ModelChoice & { fallback?: readonly Role[] };
 export type Counts = { total: number; done: number; running: number };
@@ -11,10 +13,11 @@ export type PairCell = { task: string; status: TaskStatus; finished: boolean; ou
 export type Pair = { pair: number; source: string; source_title: string; source_seq?: { goal: number; task: number } | null; arms: Record<string, PairCell | undefined> };
 export type Report = Omit<Comparison, 'pairs'> & { goal_seq: number; project?: string; stopped: boolean; grader: Role;
   pairs_total: number; pairs: readonly Pair[]; paired: readonly Summary[] };
-export type Candidate = { goal: string; id: string; goal_seq?: number; seq?: number; title: string; touches: number };
+export type Candidate = { project?: string; goal: string; id: string; goal_seq?: number; seq?: number; title: string; touches: number };
 export type CandidatePage = { rows: readonly Candidate[]; total: number; page: number; without_tools: readonly string[] };
 export type ArmDraft = { key: number; name: string; implementer: ModelChoice | null; reviewer: ModelChoice | null; without: readonly string[]; contracts: string };
 export type Plan = { id: string; grader: readonly ModelChoice[]; arms: Record<string, { implementer: readonly ModelChoice[]; reviewer?: readonly ModelChoice[]; without?: readonly string[]; contracts?: string }>; tasks: readonly string[] };
 export const taskKey = (task: Candidate) => `${task.goal}/${task.id}`;
-export const candidateLabel = (task: Candidate) => `${task.goal_seq ? `G-${task.goal_seq}` : task.goal}/${task.seq ? `T-${task.seq}` : task.id} | ${task.title}`;
+export const candidateLabel = (task: Candidate, project = '', projects: readonly ProjectPrefix[] = []) =>
+  `${goalLabel({ project: task.project || project, id: task.goal, seq: task.goal_seq }, projects)}/${taskLabel(task)} | ${task.title}`;
 export const newArm = (key: number, name: string): ArmDraft => ({ key, name, implementer: null, reviewer: null, without: [], contracts: '' });

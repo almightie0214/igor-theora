@@ -114,6 +114,15 @@ describe('comparison report', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
+
+  it('uses the project prefix from /api/projects (HeaderServices) for Goal and pair source labels in comparison reports', async () => {
+    mountCompare('/compare/report/sample?project=B', report(), [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'WM' }]);
+    const pairs = await screen.findByRole('grid', { name: '비교 쌍 결과' });
+    expect(await screen.findByRole('link', { name: 'WM-12' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'WM-12' }).getAttribute('href')).toBe('/goal/theora-compare-sample?project=B');
+    expect(within(pairs).getByRole('link', { name: /WM-9\/T-2/ }).getAttribute('href')).toBe('/task/original/one?source=B');
+    expect(screen.queryByRole('link', { name: 'G-12' })).toBeNull();
+  });
 });
 
 it('sizes pair table columns by arm count, preserves Task/arm link targets across sort, and isolates page widths per arm configuration', async () => {
