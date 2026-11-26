@@ -10,6 +10,8 @@ export {
   useDraftReadingMemory, useDraftSelection,
 } from './readingMemory';
 export type { DraftScrollPlace, DraftViewState } from './readingMemory';
+export { useDraftRegister } from './register';
+export type { DraftRegistration } from './register';
 export {
   activeDrafts, chatDeleteReason, chatDisplayTitle, cumulativeUsageText,
   executeChatChange, formatDraftJson, formatWarnings, parseScopeFolders,

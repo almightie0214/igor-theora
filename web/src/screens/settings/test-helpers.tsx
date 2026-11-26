@@ -24,9 +24,10 @@ export function mountSettings(path = '/settings/execution', options: {
   running?: boolean;
   sections?: readonly SettingsSection[];
   providers?: readonly { id: string; name: string; connected: boolean; cli?: boolean }[];
+  data?: SettingsData;
 } = {}) {
   window.history.replaceState({}, '', path);
-  const state = { data: initialSettings(), status: 200,
+  const state = { data: options.data ?? initialSettings(), status: 200,
     models: { codex: [{ id: 'sol' }, { id: 'hidden', listed: false }], agy: [{ id: 'cli' }] } as ModelCatalog,
     modelsRead: null as Promise<Response> | null,
     read: null as Promise<Response> | null, post: null as Promise<Response> | null };
@@ -69,7 +70,11 @@ function saveResponse(path: string, body: Record<string, unknown>, state: { data
 }
 function applyWrite(path: string, body: Record<string, unknown>, state: { data: SettingsData }) {
   const keyField = body.service === 'google' ? 'google_key' : 'key';
-  if (path === '/settings/limits') state.data.limits = { ...body } as SettingsData['limits'];
+  if (path === '/settings/limits') {
+    const limits = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'revision' && key !== 'run_idle_timeout'));
+    state.data.limits = { ...state.data.limits, ...limits } as SettingsData['limits'];
+    if ('run_idle_timeout' in body) state.data.tools = { ...state.data.tools, run_idle_timeout: String(body.run_idle_timeout) };
+  }
   if (path === '/settings/cache') state.data.cache = { chat_minutes: Number(body.chat_minutes) };
   if (path === '/judge/settings') state.data.judge = { ...state.data.judge, ...body };
   if (path === '/retrieval/save') state.data.retrieval = { ...body } as SettingsData['retrieval'];

@@ -151,3 +151,54 @@ it('MCP rule labels preserve tool separators and unknown raw targets', () => {
   expect(ruleTarget({ kind: 'send', target: ['mcp__github__create__issue'], action: 'ask', outside: false })).toBe('MCP 서버 「github」의 도구 「create__issue」 사용');
   expect(ruleTarget({ kind: 'send', target: ['mcp____<send>'], action: 'ask', outside: false })).toBe('mcp____<send>');
 });
+it('deletes the sorted rule itself and keeps sort order and updated indices for subsequent deletes', async () => {
+  const rules = [
+    { kind: 'run' as const, target: ['charlie'], outside: false, action: 'allow' as const },
+    { kind: 'run' as const, target: ['alpha'], outside: false, action: 'ask' as const },
+    { kind: 'run' as const, target: ['bravo'], outside: false, action: 'deny' as const },
+  ];
+  const f = mountAssistant('chat', undefined, { name: '', avatar: '', mode: 'sandbox', folders: [], detect_threshold: 0.65, rules });
+  await screen.findByRole('textbox', { name: '이름' });
+  const user = userEvent.setup();
+  f.calls.length = 0;
+
+  // Sort by target ascending -> alpha, bravo, charlie.
+  const sortHead = ruleArea().getByRole('button', { name: '이럴 때' });
+  await user.click(sortHead);
+  expect(sortHead.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+  const firstVisibleDelete = () => within(ruleArea().getAllByRole('row')[1]).getByRole('button', { name: '삭제' });
+  expect(ruleArea().getAllByRole('row')[1].textContent).toContain('alpha');
+
+  await user.click(firstVisibleDelete());
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant/rule')).toHaveLength(1));
+  expect(f.calls.find(call => call.path === '/settings/assistant/rule')?.body).toMatchObject({ op: 'delete', rule: rules[1] });
+
+  // Remaining rows stay sorted ascending (bravo, charlie), and deleting the new first row deletes bravo.
+  expect(sortHead.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+  expect(ruleArea().getAllByRole('row').slice(1).map(row => row.textContent)).toEqual([
+    expect.stringContaining('bravo'),
+    expect.stringContaining('charlie'),
+  ]);
+  await user.click(firstVisibleDelete());
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
+  await waitFor(() => expect(f.calls.filter(call => call.path === '/settings/assistant/rule')).toHaveLength(2));
+  expect(f.calls.filter(call => call.path === '/settings/assistant/rule')[1].body).toMatchObject({ op: 'delete', rule: rules[2] });
+});
+it('does not resurrect a deleted profile folder row when a late /api/settings response arrives', async () => {
+  const f = mountAssistant('chat', undefined, { name: 'Narae', avatar: '', mode: 'sandbox', folders: ['C:\\keep', 'C:\\drop'], detect_threshold: 0.65, rules: [] });
+  await screen.findByRole('textbox', { name: '이름' });
+  const user = userEvent.setup();
+  expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep', 'C:\\drop']);
+
+  // Start a settings read before deleting C:\drop, then resolve it after deletion.
+  const lateRead = deferred<Response>();
+  f.state.read = lateRead.promise;
+  act(() => f.store.tables({ project: 'A', tables: ['login'] }));
+  const deleteButtons = profileArea().getAllByRole('button', { name: '삭제' });
+  await user.click(deleteButtons[1]);
+  expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep']);
+
+  await act(async () => lateRead.resolve(Response.json({ ...f.state.data, revision: 'r9' })));
+  expect(profileArea().getAllByRole('textbox', { name: '작업 폴더' }).map(node => (node as HTMLInputElement).value)).toEqual(['C:\\keep']);
+});

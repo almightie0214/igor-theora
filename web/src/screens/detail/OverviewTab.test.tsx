@@ -4,6 +4,9 @@ import { afterEach, expect, it } from 'vitest';
 import { applyLanguage, langCode, languages, t } from '../../app/language';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { Requests } from '../../data/test-helpers';
+import { noticePath } from '../inbox/model';
+import type { InboxRow } from '../inbox/model';
+import { applyDetailLanguage, createDetailDataFixture, makeTaskDetail, mountTaskDetail } from './detail-test-fixture';
 import { OverviewTab } from './OverviewTab';
 import type { OverviewTask } from './OverviewTab';
 import type { TaskTarget } from './types';
@@ -84,4 +87,54 @@ it('renders run headers and values in the language loaded after module import, a
   expect(within(runs).getByText('en:실행 중')).not.toBeNull();
   await user.click(within(runs).getByRole('button', { name: 'en:비캐시 입력' }));
   expect(within(runs).getAllByRole('row').slice(1).map(row => row.textContent?.slice(0, 3))).toEqual(['900', '120']);
+});
+
+it('strips old decision query on inbox A/B and overview related links, keeps remembered tab, and performs no decision detail read', async () => {
+  applyDetailLanguage('ko');
+  const data = createDetailDataFixture({
+    tasks: {
+      'A/g/t': makeTaskDetail('A', 'g', 't', {
+        title: 'Task T',
+        before: ['u'],
+        related: [{ project: 'A', goal: 'g', id: 'u', seq: 2, title: 'Related U', status: 'done' }],
+      }),
+      'A/g/u': makeTaskDetail('A', 'g', 'u', { title: 'Related U' }),
+      'B/g/u': makeTaskDetail('B', 'g', 'u', { title: 'Foreign U' }),
+    },
+  });
+  const decisionReads = () => data.calls.filter(call => call.path.startsWith('/api/decision'));
+  const { user, navigate } = mountTaskDetail(data, { path: '/task/g/u?source=A&from=tasks' });
+  await screen.findByText('Related U');
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+
+  // Open another Task with an explicit decision entry, then switch to Overview and follow related link to A/g/u.
+  await navigate('/task/g/t?source=A&from=decisions&decision=51');
+  await screen.findByText('Task T');
+  expect(screen.getByRole('tab', { name: '결정' }).getAttribute('aria-selected')).toBe('true');
+  const readsBefore = decisionReads().length;
+
+  await user.click(screen.getByRole('tab', { name: '개요' }));
+  await user.click(screen.getByRole('button', { name: 'T-2 | Related U' }));
+  await screen.findByText('Related U');
+  expect(new URLSearchParams(location.search).has('decision')).toBe(false);
+  expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
+  expect(decisionReads()).toHaveLength(readsBefore);
+
+  // Opening A and B Tasks via inbox noticePath while a decision query is active also strips decision and skips decision reads.
+  const inboxNotice = (project: 'A' | 'B'): InboxRow => ({
+    key: `blocked-${project}`, kind: 'blocked', project, projectName: project, identity: `${project}:blocked`,
+    label: `${project} blocked`, goal: 'g', task: 'u',
+  });
+  for (const [project, expectedTitle, expectedTab] of [['A', 'Related U', '개요'], ['B', 'Foreign U', '로그']] as const) {
+    await navigate('/task/g/t?source=A&from=decisions&decision=51');
+    const readsAtDecision = decisionReads().length;
+    const href = noticePath(inboxNotice(project))!;
+    expect(new URLSearchParams(href.split('?')[1]).has('decision')).toBe(false);
+    await navigate(href);
+    await screen.findByText(expectedTitle);
+    expect(new URLSearchParams(location.search).has('decision')).toBe(false);
+    expect(screen.getByRole('tab', { name: expectedTab }).getAttribute('aria-selected')).toBe('true');
+    expect(decisionReads()).toHaveLength(readsAtDecision);
+  }
 });

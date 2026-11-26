@@ -141,3 +141,38 @@ it('shows disconnected empty state and suppresses external refresh with a stoppe
   expect(await within(panel).findByRole('link', { name: '계정 연결 설정' })).toBeTruthy();
   expect(within(panel).getByText('엔진 정지')).toBeTruthy(); expect(quotaCalls(f, '/quota/refresh')).toHaveLength(0);
 });
+it('keeps a newer pending refresh intact when an earlier /quota/refresh POST fails late', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const baseTime = Date.parse('2026-06-01T00:00:00Z');
+  vi.setSystemTime(baseTime);
+  const f = mountUsage('/tasks'), u = user();
+  const firstPost = deferred<Response>(), secondPost = deferred<Response>();
+  f.state.postReply = firstPost.promise;
+  await u.click(screen.getByRole('button', { name: '사용현황' }));
+  const panel = await screen.findByRole('dialog', { name: '사용현황' });
+  await waitFor(() => expect(quotaCalls(f, '/quota/refresh')).toHaveLength(1));
+  expect(within(panel).getByText('조회 중…')).toBeTruthy();
+
+  // Settle the first refresh within the same millisecond (no tracked accounts), restore accounts, close, and reopen.
+  const original = f.state.quotas;
+  f.state.quotas = [];
+  await act(async () => f.store.tables({ project: 'A', tables: ['quotas'] }));
+  await waitFor(() => expect(within(panel).queryByText('조회 중…')).toBeNull());
+  f.state.quotas = original;
+  await act(async () => f.store.tables({ project: 'A', tables: ['quotas'] }));
+  await u.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '사용현황' })).toBeNull());
+
+  f.state.postReply = secondPost.promise;
+  await u.click(screen.getByRole('button', { name: '사용현황' }));
+  const reopened = await screen.findByRole('dialog', { name: '사용현황' });
+  await waitFor(() => expect(quotaCalls(f, '/quota/refresh')).toHaveLength(2));
+  expect(within(reopened).getByText('조회 중…')).toBeTruthy();
+
+  // Late failure of the first POST must not clear the same-millisecond newer pending refresh or show stale error.
+  await act(async () => firstPost.resolve(Response.json({ error: 'stale failure' }, { status: 500 })));
+  expect(within(reopened).getByText('조회 중…')).toBeTruthy();
+  expect(within(reopened).queryByRole('alert')).toBeNull();
+
+  await act(async () => secondPost.resolve(Response.json({})));
+});

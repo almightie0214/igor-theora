@@ -15,6 +15,7 @@ import {
   DraftReadingMemoryContext, useDraftReadingMemory, useDraftSelection,
 } from './readingMemory';
 import type { DraftScrollPlace } from './readingMemory';
+import type { DraftRegistration } from './register';
 import type { ContentsDraft, DraftTabId, DraftTask } from './types';
 
 function readScrollPlace(root: HTMLElement | null, tab: DraftTabId): DraftScrollPlace {
@@ -106,6 +107,7 @@ export type DraftReaderProps = {
   chatId?: number;
   showHeading?: boolean;
   writeText?: ClipboardWriter;
+  registration?: DraftRegistration;
   onCaptureReady?: (capture: (() => void) | null) => void;
   isClosing?: () => boolean;
 };
@@ -148,8 +150,50 @@ function useDraftScrollSync(
   return saveCurrent;
 }
 
+function DraftToolbar({ current, drafts, showHeading, writeText, registration, onSelectDraft, onCopyError }: {
+  current: ContentsDraft;
+  drafts: readonly ContentsDraft[];
+  showHeading: boolean;
+  writeText: ClipboardWriter;
+  registration?: DraftRegistration;
+  onSelectDraft: (id: string) => void;
+  onCopyError: (message: string) => void;
+}) {
+  const registerRef = useRef<HTMLButtonElement>(null);
+  const handleRegister = () => {
+    registerRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+    registration?.submit();
+  };
+  return <div className="chat-draft-toolbar">
+    {showHeading && <h3 className="chat-draft-revision">{t('초안 r{0}', current.revision)}</h3>}
+    {drafts.length > 1 && <nav className="chat-draft-list" aria-label={t('초안 목록')}>
+      {drafts.map(entry => <SmallLabelButton key={entry.id} aria-pressed={entry.id === current.id}
+        onPress={() => onSelectDraft(entry.id)}>
+        <span data-user="">{entry.id} · {entry.title || entry.id}</span>
+      </SmallLabelButton>)}
+    </nav>}
+    <CopyDraftJsonButton body={current.body} writeText={writeText} onError={onCopyError} />
+    {registration && current.ready && <SmallLabelButton ref={registerRef} isDisabled={registration.disabled}
+      isBusy={registration.busy} onPress={handleRegister}>{t('등록')}</SmallLabelButton>}
+  </div>;
+}
+
+function DraftReaderNotices({ copyError, registration, ready }: {
+  copyError: string;
+  registration?: DraftRegistration;
+  ready: boolean;
+}) {
+  const error = ready ? registration?.error : '';
+  const result = ready ? registration?.result : '';
+  return <>
+    {copyError && <Callout kind="error">{copyError}</Callout>}
+    {error && <Callout kind="error">{error}</Callout>}
+    {result && <p role="status">{result}</p>}
+  </>;
+}
+
 export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, project, chatId,
-  showHeading = true, writeText = defaultClipboardWriter, onCaptureReady, isClosing }: DraftReaderProps) {
+  showHeading = true, writeText = defaultClipboardWriter, registration, onCaptureReady, isClosing }: DraftReaderProps) {
   const memory = useDraftReadingMemory();
   const rootRef = useRef<HTMLDivElement>(null);
   const visible = useMemo(() => activeDrafts(drafts), [drafts]);
@@ -212,28 +256,21 @@ export function DraftReader({ drafts, selectedId: controlledId, onSelectDraft, p
   ];
 
   return <div ref={rootRef} className="chat-draft-reader">
-    <div className="chat-draft-toolbar">
-      {showHeading && <h3 className="chat-draft-revision">{t('초안 r{0}', current.revision)}</h3>}
-      {visible.length > 1 && <nav className="chat-draft-list" aria-label={t('초안 목록')}>
-        {visible.map(entry => <SmallLabelButton key={entry.id} aria-pressed={entry.id === current.id}
-          onPress={() => selectDraft(entry.id)}>
-          <span data-user="">{entry.id} · {entry.title || entry.id}</span>
-        </SmallLabelButton>)}
-      </nav>}
-      <CopyDraftJsonButton body={current.body} writeText={writeText} onError={setCopyError} />
-    </div>
-    {copyError && <Callout kind="error">{copyError}</Callout>}
+    <DraftToolbar current={current} drafts={visible} showHeading={showHeading} writeText={writeText}
+      registration={registration} onSelectDraft={selectDraft} onCopyError={setCopyError} />
+    <DraftReaderNotices copyError={copyError} registration={registration} ready={current.ready} />
     <Tabs label={t('초안 보기')} items={tabItems} selectedKey={view.tab} onSelectionChange={selectTab} />
   </div>;
 }
 
-export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, chatId, writeText }: {
+export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, chatId, writeText, registration }: {
   drafts: readonly ContentsDraft[];
   selectedId?: string;
   onSelectDraft?: (id: string) => void;
   project: string;
   chatId?: number;
   writeText?: ClipboardWriter;
+  registration?: DraftRegistration;
 }) {
   const memory = useDraftReadingMemory();
   const captureRef = useRef<(() => void) | null>(null);
@@ -254,7 +291,7 @@ export function DraftReaderDialog({ drafts, selectedId, onSelectDraft, project, 
     <Dialog title={t('초안 전체 보기')} wide onOpenChange={handleOpenChange}
       trigger={<SmallLabelButton>{t('초안 전체 보기')}</SmallLabelButton>}>
       <DraftReader drafts={drafts} selectedId={selectedId} onSelectDraft={onSelectDraft}
-        project={project} chatId={chatId} writeText={writeText}
+        project={project} chatId={chatId} writeText={writeText} registration={registration}
         onCaptureReady={registerCapture} isClosing={isClosing} />
     </Dialog>
   </DraftReadingMemoryContext>;
