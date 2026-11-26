@@ -10,6 +10,7 @@ import { readPreference, useEditing, useMedia, useViewport, writePreference } fr
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
+import { ClippedTooltip } from './ClippedTooltip';
 import { UsagePanelProvider, UsagePanelTrigger } from '../screens/usage/UsagePanel';
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
@@ -50,6 +51,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
           <div className="shell-stage">{children}</div>
           {phone && !editing && <Navigation address={address} phone />}
         </div>
+        <ClippedTooltip />
       </div>
     </RouterProvider>
   </LayoutFocus></UsagePanelProvider>;

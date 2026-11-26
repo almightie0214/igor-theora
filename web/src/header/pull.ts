@@ -1,7 +1,7 @@
 type Contact = Pick<Touch, 'identifier' | 'clientX' | 'clientY'>;
 type Gesture = { path: HTMLElement[]; id: number; x: number; y: number; distance: number; owned: boolean; address: string };
 const editable = 'input,textarea,select,[contenteditable]';
-const native = editable + ',button,a[href],label,summary,iframe,img,image,[role="img"],[role="slider"],[role="button"],[role="separator"],[draggable="true"],[data-pull-ignore]';
+const native = editable + ',button,a[href],label,summary,iframe,img,image,[role="img"],[role="slider"],[role="button"],[role="separator"],[draggable="true"],[data-pull-ignore],.table-resize-boundary,.table-resizer,.surface-markdown-resizer,.chat-file';
 function pathTo(target: HTMLElement, root: HTMLElement) {
   const path: HTMLElement[] = [];
   for (let node: HTMLElement | null = target; node; node = node.parentElement) { path.push(node); if (node === root) return path; }
