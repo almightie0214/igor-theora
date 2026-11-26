@@ -2,17 +2,19 @@ import { useState } from 'react';
 import { t } from '../../app/language';
 import type { LogEvent } from '../../data';
 import { Callout, Markdown } from '../../parts/surfaces';
+import { UsageDetail, UsageSummary } from '../log/EventBody';
 import { useRead } from '../workspace/useRead';
 import type { ReadState } from '../workspace/types';
 import { workRows } from './workRows';
 
 type EventBody = { text: string; format?: string };
-function EventContent({ read, fallback }: { read?: ReadState<EventBody>; fallback: string }) {
+function EventContent({ read, fallback, usageTitle }: { read?: ReadState<EventBody>; fallback: string; usageTitle?: string }) {
   const body = read?.data?.text ?? fallback;
   return <>
     {read?.phase === 'loading' && <p role="status">{t('불러오는 중…')}</p>}
     {read?.error && <Callout kind="error">{read.error}</Callout>}
-    {read?.data?.format === 'markdown' ? <Markdown text={body} /> : <pre data-user>{body}</pre>}
+    {read?.data?.format === 'markdown' ? <Markdown text={body} /> : body && <pre data-user>{body}</pre>}
+    <UsageDetail title={usageTitle} />
   </>;
 }
 function WorkEvent({ event, project, active }: { event: LogEvent; project: string; active: boolean }) {
@@ -20,9 +22,16 @@ function WorkEvent({ event, project, active }: { event: LogEvent; project: strin
   const key = String(event.seq);
   const reads = useRead<EventBody>(event.more ? [{ key, project, path: `/api/log/theora-designer/designer?event=${event.seq}`, revision: '' }] : [], active && open);
   const read = reads[key];
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><time data-user>{String(event.at ?? '')}</time> <span data-user>{String(event.label ?? event.kind ?? '')} · {String(event.text ?? '')}</span></summary>
-    <EventContent read={read} fallback={String(event.text ?? '')} />
+  const usage = typeof event.usage === 'string' ? event.usage : '';
+  const usageTitle = typeof event.usage_title === 'string' ? event.usage_title : '';
+  const text = String(event.text ?? event.message ?? '');
+  return <details onToggle={toggle => setOpen(toggle.currentTarget.open)}>
+    <summary>
+      <time data-user>{String(event.at ?? '')}</time>{' '}
+      <span data-user>{String(event.label ?? event.kind ?? '')} · {text}</span>
+      {usage && <> <UsageSummary usage={usage} title={usageTitle} /></>}
+    </summary>
+    {open && <EventContent read={read} fallback={text} usageTitle={usageTitle} />}
   </details>;
 }
 export function WorkEvents({ project, events, active }: { project: string; events: readonly LogEvent[]; active: boolean }) {

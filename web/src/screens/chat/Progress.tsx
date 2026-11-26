@@ -1,11 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useDataSelector, useTaskLog } from '../../data';
 import type { LogEvent } from '../../data';
 import { Icon, SmallLabelButton } from '../../parts/controls';
+import { useFollow } from '../log/useFollow';
 import { pendingTurn } from './types';
 import type { Turn } from './types';
-import { RunWork, validRun } from './RunWork';
+import { RunWork, useWorkChain, validRun } from './RunWork';
+import { workRows } from './workRows';
 
 export const ProgressClockContext = createContext({ now: () => Date.now(), start(tick: () => void) {
   const timer = window.setInterval(tick, 1000);
@@ -63,14 +65,20 @@ export function Progress({ turn, project, active, commentary }: { turn: Turn; pr
   const [open, setOpen] = useState(false);
   const visible = useDataSelector(state => state.visible);
   const { log, run, pending, text } = useProgress(turn, project, active, open);
-  const events = log.runs.flatMap(run => run.events);
+  const workActive = active && visible && open;
+  const chain = useWorkChain(log, project, workActive, run);
+  const box = useRef<HTMLDivElement>(null);
+  const count = chain.missing ? 0 : chain.runs.reduce((total, item) => total + workRows(item.events).length, 0);
+  const follow = useFollow(box, String(run ?? 'work'), workActive, count, chain.missing ? null : chain.runs, 0, { startAtTop: true });
+  const events = log.runs.flatMap(item => item.events);
+  const toggle = () => { if (open) follow.capture(); setOpen(!open); };
   return <section className="chat-progress" aria-label={t('작업 기록')}>
-    {turn.run_id ? <SmallLabelButton className="chat-progress-head" aria-expanded={open} onPress={() => setOpen(!open)}>
+    {turn.run_id ? <SmallLabelButton className="chat-progress-head" aria-expanded={open} onPress={toggle}>
       {pending && <Icon name="spinner" className="chat-working" />}{text}{pending && <span data-user> · {commentary?.trimEnd().split('\n').at(-1) || activity(events)}</span>}
       <Icon name="down" className={open ? 'chat-progress-arrow' : 'chat-progress-arrow folded'} />
     </SmallLabelButton> : <p role="status">{text}</p>}
-    <div hidden={!open} inert={!open} className="chat-work-log">
-      <RunWork log={log} project={project} active={active && visible && open} seen={run === undefined ? [] : [run]} />
+    <div ref={box} hidden={!open} inert={!open} className="chat-work-log" onScroll={follow.onScroll}>
+      <RunWork chain={chain} project={project} active={workActive} />
     </div>
   </section>;
 }

@@ -1,7 +1,9 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
-import { fixture, language } from './test-helpers';
+import { fixture, language, task } from './test-helpers';
+import { result } from './search-test-helpers';
+import { Requests } from '../../data/test-helpers';
 import { createRouter } from '../../app/route';
 import { readAddress } from '../../app/address';
 import graphRoute from '../graph/route';
@@ -36,4 +38,64 @@ it('shares compact view and grouping actions with the wide tools, preserving an 
   await user.click(screen.getByRole('button', { name: '보드 보기 · Goal별' }));
   await user.click(screen.getByRole('menuitemradio', { name: '상태별' }));
   expect(await screen.findByRole('grid', { name: 'Task 보드' })).toBe(table);
+});
+
+it('shows project bulk toggle and auto-start with tooltip only when a project is selected, across views and searches', async () => {
+  const requests = new Requests(), user = userEvent.setup();
+  const selected = task('hit', { seq: 1, status: 'ready', execution: { selected: true } });
+  const unselected = task('other', { seq: 2, status: 'ready', execution: { selected: false } });
+  const reserved = task('internal', { goal: 'theora-wiki', seq: 3, status: 'ready', execution: { selected: false } });
+  const done = task('done', { seq: 4, status: 'done', execution: { selected: false } });
+  const f = fixture([selected, unselected, reserved, done], { path: '/tasks?view=status', fetch: requests.fetch, routes: [graphRoute] });
+  await screen.findByRole('grid');
+  expect(screen.queryByRole('button', { name: /전체 시작|전체 일시정지/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /자동시작/ })).toBeNull();
+
+  await act(async () => { history.pushState({}, '', '/tasks?project=A&view=status'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  const banner = screen.getByRole('banner');
+  const bulk = () => within(banner).getByRole('button', { name: /Alpha · 전체 (?:시작|일시정지)/ });
+  const auto = () => within(banner).getByRole('button', { name: /Alpha · 자동시작/ });
+  expect(bulk().getAttribute('aria-label')).toBe('Alpha · 전체 시작');
+  expect(auto().textContent).toBe('자동시작 OFF');
+  expect(auto().getAttribute('aria-pressed')).toBe('false');
+  await user.hover(auto());
+  expect((await screen.findByRole('tooltip')).textContent).toMatch(/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
+  await user.unhover(auto());
+  await user.click(auto());
+  await waitFor(() => expect(requests.calls).toHaveLength(1));
+  expect(requests.calls[0].path).toBe('/execution?project=A');
+  expect(JSON.parse(String(requests.calls[0].init.body))).toEqual({
+    project: 'A', scope: 'project', action: 'auto', target: '', enabled: true, expected_generation: 10,
+  });
+  await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11, auto_start: true } }));
+  act(() => f.store.rows({ source: 'A', execution: { available: true, generation: 11, auto_start: true } }));
+  expect(auto().textContent).toBe('자동시작 ON');
+  expect(auto().getAttribute('aria-pressed')).toBe('true');
+
+  act(() => f.store.rows({ source: 'A', tasks: [{ ...unselected, execution: { active: true } }] }));
+  expect(bulk().getAttribute('aria-label')).toBe('Alpha · 전체 일시정지');
+  act(() => f.store.rows({ source: 'A', tasks: [{ ...unselected, execution: { active: true, stopping: true } }] }));
+  expect(bulk().getAttribute('aria-label')).toBe('Alpha · 전체 시작');
+
+  await act(async () => { history.pushState({}, '', '/tasks?project=A&view=goals'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await screen.findByRole('grid', { name: 'Goal별' });
+  expect(bulk().getAttribute('aria-label')).toBe('Alpha · 전체 시작');
+  expect(auto().textContent).toBe('자동시작 ON');
+
+  await act(async () => { history.pushState({}, '', '/tasks?project=A&view=graph'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  expect((await within(banner).findByRole('button', { name: /Alpha · 전체 (?:시작|일시정지)/ })).getAttribute('aria-label')).toBe('Alpha · 전체 시작');
+  expect(auto().textContent).toBe('자동시작 ON');
+
+  act(() => f.store.rows({ source: 'A', tasks: [selected, unselected] }));
+  await act(async () => { history.pushState({}, '', '/tasks?project=A&view=status&q=hit'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await waitFor(() => expect(requests.calls).toHaveLength(2));
+  await act(async () => requests.calls[1].reply(result('hit', [selected])));
+  await screen.findByRole('link', { name: 'Task hit' });
+  expect(bulk().getAttribute('aria-label')).toBe('Alpha · 전체 시작');
+  await user.click(bulk());
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
+  await waitFor(() => expect(requests.calls).toHaveLength(3));
+  expect(JSON.parse(String(requests.calls[2].init.body))).toEqual({
+    project: 'A', scope: 'project', action: 'start', target: '', expected_generation: 11,
+  });
 });

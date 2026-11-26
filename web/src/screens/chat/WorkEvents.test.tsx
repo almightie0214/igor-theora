@@ -65,3 +65,43 @@ it('reads commentary from a finished runs stored log after reopening and reconne
   await act(async () => f.requests.calls[1].reply([{ run: 8, open: false, events }]));
   expect(screen.getAllByText('stored explanation')).toHaveLength(1);
 });
+it('shows exact usage values and unavailable reasons on work events separate from Markdown body', async () => {
+  const f = readFixture(), user = userEvent.setup();
+  const availableTitle = '입력 26,000 · 캐시 읽기 18,000 · 출력 120';
+  const unavailableTitle = '입력 26,000 · 캐시 읽기 0 (미제공) · 직전 입력 8,700 · 히트 — · 재사용 — · 히트: 수치 미제공';
+  const events: LogEvent[] = [
+    { seq: 24, kind: 'model_response', label: '모델', message: 'measured', more: true,
+      usage: '입력 26k · 히트 69.2% · 출력 120', usage_title: availableTitle },
+    { seq: 25, kind: 'model_response', label: '모델', message: 'chat answer', more: true,
+      usage: '입력 26k · 히트 — · 재사용 —', usage_title: unavailableTitle },
+    { seq: 26, kind: 'model_response', label: '모델', text: 'missing metrics', usage: '—', usage_title: '제공 여부 미확인' },
+    { seq: 27, kind: 'note', label: 'note', text: 'plain note' },
+  ];
+  render(<WorkEvents events={events} project="B" active />, { wrapper: f.Wrapper });
+  const measuredSummary = screen.getByText('입력 26k · 히트 69.2% · 출력 120');
+  expect(measuredSummary.getAttribute('title')).toBe(availableTitle);
+  expect(screen.queryByText(availableTitle)).toBeNull();
+  await user.click(measuredSummary);
+  await waitFor(() => expect(f.requests.calls).toHaveLength(1));
+  await act(async () => f.requests.calls[0].reply({ text: '**measured body**', format: 'markdown' }));
+  expect(screen.getByText('measured body', { selector: 'strong' })).toBeTruthy();
+  const measuredNote = screen.getByText(availableTitle);
+  expect(measuredNote.closest('[data-user]')).toBeNull();
+
+  const unavailableSummary = screen.getByText('입력 26k · 히트 — · 재사용 —');
+  expect(unavailableSummary.getAttribute('title')).toBe(unavailableTitle);
+  await user.click(unavailableSummary);
+  await waitFor(() => expect(f.requests.calls).toHaveLength(2));
+  await act(async () => f.requests.calls[1].reply({ text: '**chat answer**', format: 'markdown' }));
+  expect(screen.getByText('chat answer', { selector: 'strong' })).toBeTruthy();
+  const unavailableNote = screen.getByText(unavailableTitle);
+  expect(unavailableNote.closest('[data-user]')).toBeNull();
+  // Toggling closed and open keeps exactly one usage detail without duplicating it.
+  await user.click(unavailableSummary);
+  expect(screen.queryByText(unavailableTitle)).toBeNull();
+  await user.click(unavailableSummary);
+  expect(screen.getAllByText(unavailableTitle)).toHaveLength(1);
+  // An event without usage values still displays its unavailable reason on expansion.
+  await user.click(screen.getByText('—'));
+  expect(screen.getByText('제공 여부 미확인').closest('[data-user]')).toBeNull();
+});

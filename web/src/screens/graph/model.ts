@@ -1,7 +1,8 @@
 import type { ConsoleState } from '../../data';
 import { reconcile } from '../../data/merge';
-import { boardData, goalLabel, taskEnded, taskKey } from '../board/model';
+import { boardData, goalLabel, taskKey } from '../board/model';
 import type { BoardGoal, BoardTask, Project, SearchResult } from '../board/model';
+import { allTasksOn } from '../detail/labels';
 import type { Topology } from './layout';
 
 export type GraphTask = BoardTask & { readonly links?: readonly string[] };
@@ -41,11 +42,8 @@ function sourceGroups(source: ReturnType<typeof boardData>['graph_sources'][numb
       .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || taskKey(a).localeCompare(taskKey(b)))
       .map(task => ({ task, outside: task.goal !== goal.id, match: !!query && matched.has(taskKey(task)),
         originLabel: goalLabel({ project: task.project, id: task.goal, seq: task.goal_seq }, projects) }));
-    const unfinished = (state.sources[source.project]?.tasks ?? []).filter(row => row.goal === goal.id && !row.closed && !taskEnded(row as BoardTask));
-    const allOn = unfinished.length > 0 && unfinished.every(row => {
-      const execution = (row as BoardTask).execution;
-      return !execution?.stopping && (execution?.selected || execution?.active);
-    });
+    const ownTasks = (state.sources[source.project]?.tasks ?? []).filter(row => row.goal === goal.id) as BoardTask[];
+    const allOn = allTasksOn(ownTasks);
     return [{ key: JSON.stringify([goal.project, goal.id]), goal, label: goalLabel(goal, projects), nodes: Object.fromEntries(nodes.map(node => [taskKey(node.task), node])),
       topology: JSON.stringify(topology(nodes)), allOn, waits }];
   });
