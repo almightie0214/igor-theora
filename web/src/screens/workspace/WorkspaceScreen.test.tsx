@@ -364,22 +364,46 @@ it.each(['/', '/?project=A'])('shows only loading before first base when /api/pr
   stop();
 });
 
-it('shows project prefixes in Goal list and progress header, Task updated_at for done rows only, and T-n / prefix-n T-n dependency hints', async () => {
+it('shows project prefixes from /api/projects (HeaderServices) in Goal list and progress header, Task updated_at for done rows only, and T-n / prefix-n T-n dependency hints', async () => {
   history.replaceState({}, '', '/goal/g?project=A');
-  const f = screenFixture();
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
   const doneAt = '2026-01-02T03:04:05Z';
   const sameGoalDep = { ...task('t', 'g', 'A'), seq: 1, status: 'done' as const, updated_at: doneAt, execution: undefined };
   const runningRow = { ...task('u', 'g', 'A'), seq: 2, status: 'running' as const, stage: 'implement', updated_at: '2026-01-02T04:05:06Z' };
   const pendingSame = { ...task('v', 'g', 'A'), seq: 3, status: 'pending' as const, deps: ['t'], execution: undefined };
   const pendingOther = { ...task('w', 'g', 'A'), seq: 4, status: 'pending' as const, deps: ['h/dep'], execution: undefined };
   const otherTask = { ...task('dep', 'h', 'A'), seq: 7, goal_seq: 2, status: 'running' as const };
-  f.tasks['A/g'] = [sameGoalDep, runningRow, pendingSame, pendingOther];
-  f.tasks['A/h'] = [otherTask];
-  f.seed('A', { project: { id: 'A', name: 'Work', prefix: 'WM' }, goals: [head('g', 'A'), head('h', 'A')],
-    tasks: [...f.tasks['A/g'], ...f.tasks['A/h']], execution: { available: true, generation: 1 } });
-  f.seed('B', { project: { id: 'B', name: 'App', prefix: 'AW' }, goals: [{ ...head('g', 'B'), seq: 3 }],
-    tasks: f.tasks['B/g'], execution: { available: true, generation: 1 } });
-  f.mount();
+  const goalATasks = [sameGoalDep, runningRow, pendingSame, pendingOther];
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+
+  // Server SSE base snapshot.project never includes prefix; prefixes come from /api/projects.
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1, snapshot: {
+    project: { id: 'A', name: 'Work' }, goals: [head('g', 'A'), head('h', 'A')],
+    tasks: [...goalATasks, otherTask], execution: { available: true, generation: 1 }, finished: { rev: 'empty', goals: 0 },
+  } }] }));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({
+      projects: [{ id: 'A', name: 'Work', prefix: 'WM' }, { id: 'B', name: 'App', prefix: 'AW' }],
+    });
+  });
+  await waitFor(() => expect(streams.map(stream => stream.path)).toEqual(['/events', '/events?project=B']));
+  act(() => streams[1].emit('base', { sources: [{ project: 'B', after: 1, snapshot: {
+    project: { id: 'B', name: 'App' }, goals: [{ ...head('g', 'B'), seq: 3 }],
+    tasks: [task('t', 'g', 'B')], execution: { available: true, generation: 1 }, finished: { rev: 'empty', goals: 0 },
+  } }] }));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({
+      projects: [{ id: 'A', name: 'Work', prefix: 'WM' }, { id: 'B', name: 'App', prefix: 'AW' }], chats: [],
+    });
+    requests.calls.find(call => call.path === '/api/goal/g?project=A')!.reply({
+      ...head('g', 'A'), project: 'A', design: '', spec: '', tasks: goalATasks,
+    });
+  });
 
   const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
   await waitFor(() => expect(list.getByText('WM-1')).toBeTruthy());
@@ -405,16 +429,65 @@ it('shows project prefixes in Goal list and progress header, Task updated_at for
   const otherPendingRow = pane.getByRole('button', { name: 'A g w' }).closest('li')!;
   expect(otherPendingRow.textContent).toContain('선행 대기: WM-2 T-7');
 
-  // Explicit foreign source uses its own prefix (AW-3) even under ?project=A.
+  // Explicit foreign source uses its own prefix (AW-3) from /api/projects even under ?project=A.
   act(() => {
     history.pushState({}, '', '/goal/g?project=A&source=B');
     window.dispatchEvent(new Event('theora:navigate'));
   });
   await waitFor(() => expect(within(progress()).getByText('AW-3')).toBeTruthy());
   expect(within(progress()).queryByText('G-3')).toBeNull();
+
+  mounted.unmount();
+  stop();
 });
 
-it('shows unread counts, answering spinner, and error status on unlinked designing chats from server rows', async () => {
+it('uses project prefixes from /api/design and /api/project-done when /api/projects has failed', async () => {
+  history.replaceState({}, '', '/goal/g?project=A');
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1, snapshot: {
+    project: { id: 'A', name: 'Work' }, goals: [head('g', 'A')], tasks: [], finished: { rev: 'one', goals: 1 },
+  } }] }));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({ error: 'registry offline' }, 500);
+  });
+  await waitFor(() => expect(requests.calls.some(call => call.path === '/api/design')).toBe(true));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({
+      projects: [{ id: 'A', name: 'Work', prefix: 'WM' }], chats: [],
+    });
+    requests.calls.find(call => call.path === '/api/goal/g?project=A')!.reply({
+      ...head('g', 'A'), project: 'A', design: '', spec: '', tasks: [],
+    });
+  });
+  const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
+  expect(list.getByText('WM-1')).toBeTruthy();
+  expect(within(progress()).getByText('WM-1')).toBeTruthy();
+
+  // When /api/design also lacks prefix (error), /api/project-done history projects still supply it.
+  act(() => store.tables({ project: 'A', tables: ['design_chats'] }));
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(2));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A', name: 'Work' }], chats: [] });
+    requests.calls.find(call => call.path.startsWith('/api/project-board'))!.reply({ goals: [] });
+    requests.calls.find(call => call.path.startsWith('/api/project-done'))!.reply({
+      groups: [], page: 1, total: 0, projects: [{ id: 'A', name: 'Work', prefix: 'DN' }],
+    });
+  });
+  expect(list.getByText('DN-1')).toBeTruthy();
+  expect(within(progress()).getByText('DN-1')).toBeTruthy();
+
+  mounted.unmount();
+  stop();
+});
+
+it('shows unread counts, a single exclusive answering/error status icon on unlinked designing chats from server rows', async () => {
   history.replaceState({}, '', '/?project=A');
   const f = screenFixture();
   f.seed('A', { goals: [], tasks: [] });
@@ -424,7 +497,8 @@ it('shows unread counts, answering spinner, and error status on unlinked designi
     { id: 12, project: 'A', title: 'Read error chat', error: 'read error', unread_errors: 0 },
     { id: 13, project: 'A', title: 'Unread answers chat', unread_answers: 2 },
     { id: 14, project: 'A', title: 'Unread error chat', error: 'unread error', unread_answers: 1, unread_errors: 2 },
-    { id: 15, project: 'A', title: 'Quiet chat', preview: 'hidden preview', updated_at: '2026-01-02T03:04:05Z' },
+    { id: 15, project: 'A', title: 'Retrying after error chat', pending: true, error: 'previous error', unread_answers: 1 },
+    { id: 16, project: 'A', title: 'Quiet chat', preview: 'hidden preview', updated_at: '2026-01-02T03:04:05Z' },
   ]);
   f.mount();
 
@@ -450,10 +524,67 @@ it('shows unread counts, answering spinner, and error status on unlinked designi
   expect(within(unreadErrorBtn).getByRole('img', { name: '오류' })).toBeTruthy();
   expect(within(unreadErrorBtn).getByRole('img', { name: '읽지 않은 답 3개' }).textContent).toBe('3');
 
+  // Answering and error never render two state icons at once: spinner wins, unread badge stays beside it.
+  const retryingBtn = await row('Retrying after error chat');
+  expect(within(retryingBtn).getByRole('img', { name: '답하는 중' })).toBeTruthy();
+  expect(within(retryingBtn).queryByRole('img', { name: '오류' })).toBeNull();
+  expect(within(retryingBtn).getByRole('img', { name: '읽지 않은 답 1개' }).textContent).toBe('1');
+
   const quietBtn = await row('Quiet chat');
   expect(within(quietBtn).queryByRole('img')).toBeNull();
   expect(quietBtn.textContent).not.toContain('hidden preview');
   expect(quietBtn.querySelector('time')).toBeNull();
+});
+
+it('shows registry failure instead of permanent loading in single-project view when /api/design omits the selected source', async () => {
+  history.replaceState({}, '', '/?project=B');
+  const requests = new Requests(), visibility = new VisibilityState(), streams: Stream[] = [];
+  const store = new ConsoleStore(new ApiClient(requests.fetch));
+  const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
+  const stop = events.start();
+  const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
+    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+  </HeaderServices></ConsoleDataProvider>);
+  const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
+
+  act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1,
+    snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  await act(async () => {
+    requests.calls.find(call => call.path === '/api/projects')!.reply({
+      projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    });
+  });
+  await waitFor(() => expect(streams.map(stream => stream.path)).toEqual(['/events', '/events?project=B']));
+  act(() => streams[1].emit('base', { sources: [{ project: 'B', after: 1,
+    snapshot: { project: { id: 'B', name: 'Beta' }, goals: [], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
+  await waitFor(() => expect(requests.calls.some(call => call.path === '/api/design')).toBe(true));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({
+      chats: [], partial: true, registry_error: 'registry offline',
+      projects: [{ id: 'A', name: 'Alpha' }],
+    });
+  });
+
+  expect(list().queryByText('불러오는 중')).toBeNull();
+  expect(list().getByText(/일부 자료 미확인/).textContent).toContain('registry offline');
+  expect(list().getByText('불러온 Goal이 없습니다.')).toBeTruthy();
+  expect(list().queryByText('Goal이 없습니다.')).toBeNull();
+
+  // Recovery clears warning and shows normal empty state.
+  act(() => store.tables({ project: 'B', tables: ['design_chats'] }));
+  await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(2));
+  await act(async () => {
+    requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({
+      chats: [], partial: false,
+      projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    });
+  });
+  expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
+  expect(list().queryByText('불러온 Goal이 없습니다.')).toBeNull();
+  expect(list().getByText('Goal이 없습니다.')).toBeTruthy();
+
+  mounted.unmount();
+  stop();
 });
 
 it('identifies registry and failed sources in the list warning, clears on recovery, and separates partial-empty from all-empty', async () => {

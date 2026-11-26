@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ScreenProps } from '../../app/route';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
@@ -11,7 +11,7 @@ import { Callout, ConfirmDialog } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn } from '../../parts/table';
 import { progress } from '../../shell/names';
-import { goalLabel, projectPrefixes, sourceProjectKey } from '../board/model';
+import { goalLabel } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { useRead } from '../workspace/useRead';
 import type { ReadState } from '../workspace/types';
@@ -94,8 +94,7 @@ function CompareContent({ read, report, project, projects, now, retry }: {
 }
 export function CompareScreen({ address }: ScreenProps) {
   const current = useDataSelector(state => state.currentProject), visible = useDataSelector(state => state.visible);
-  const sourceMeta = useDataSelector(state => sourceProjectKey(state.sources)), header = useHeaderProjects();
-  const projects = useMemo(() => projectPrefixes(header.projects, sourceMeta), [header.projects, sourceMeta]);
+  const projects = useHeaderProjects().projects as readonly ProjectPrefix[];
   const project = address.project || current, report = address.reportId;
   const revision = usePanelRevision(project, ['tasks', 'goals', 'runs', 'usage', 'task_edges']);
   const [retry, setRetry] = useState(0), [now, setNow] = useState(Date.now);

@@ -11,36 +11,25 @@ import { executionName, processText, stageName, statusName } from '../../shell/n
 export { taskStatus };
 export type Project = HeaderProject & { readonly prefix?: string; readonly path?: string };
 export type ProjectPrefix = Pick<Project, 'id' | 'prefix'> & { readonly name?: string };
-export function sourceProjectKey(sources: Readonly<Record<string, SourceSnapshot>>) {
+export function sourceProjectNamesKey(sources: Readonly<Record<string, SourceSnapshot>>) {
   return JSON.stringify(Object.entries(sources).map(([id, snapshot]) => [
     id,
     typeof snapshot.project?.name === 'string' ? snapshot.project.name : '',
-    typeof snapshot.project?.prefix === 'string' ? snapshot.project.prefix : '',
   ]));
 }
-export function projectPrefixes(
-  registry: readonly ProjectPrefix[],
-  sources: Readonly<Record<string, SourceSnapshot>> | string,
+export function mergeProjectPrefixes(
+  ...lists: readonly (readonly ProjectPrefix[] | undefined)[]
 ): ProjectPrefix[] {
   const byId = new Map<string, ProjectPrefix>();
-  if (typeof sources === 'string') {
-    for (const [id, name, prefix] of JSON.parse(sources) as [string, string, string][]) {
-      byId.set(id, { id, name: name || undefined, prefix: prefix || undefined });
+  for (const list of lists) {
+    for (const project of list ?? []) {
+      const existing = byId.get(project.id);
+      byId.set(project.id, {
+        id: project.id,
+        name: existing?.name || project.name,
+        prefix: existing?.prefix || project.prefix,
+      });
     }
-  } else {
-    for (const [id, snapshot] of Object.entries(sources)) {
-      const prefix = typeof snapshot.project?.prefix === 'string' ? snapshot.project.prefix : undefined;
-      const name = typeof snapshot.project?.name === 'string' ? snapshot.project.name : undefined;
-      byId.set(id, { id, name, prefix });
-    }
-  }
-  for (const project of registry) {
-    const existing = byId.get(project.id);
-    byId.set(project.id, {
-      id: project.id,
-      name: project.name || existing?.name,
-      prefix: project.prefix || existing?.prefix,
-    });
   }
   return [...byId.values()];
 }

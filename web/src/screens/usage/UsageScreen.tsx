@@ -5,7 +5,7 @@ import { useNavigate } from '../../app/navigation';
 import { useDataSelector } from '../../data';
 import { useHeaderProjects } from '../../header/HeaderServices';
 import { HeaderTools } from '../../header/HeaderTools';
-import { goalLabel, projectPrefixes, sourceProjectKey } from '../board/model';
+import { goalLabel, mergeProjectPrefixes } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { QuotaRefresh } from '../settings/SettingsProvider';
 import { SmallLabelButton } from '../../parts/controls';
@@ -20,21 +20,14 @@ import type { UsageRead } from './useUsageRead';
 import './usage.css';
 
 const tables = ['usage', 'runs', 'goals', 'tasks', 'quotas', 'quota_observations', 'login', 'projects'];
-function usageSources(data: UsageAnalysisData, projects: readonly ProjectPrefix[]) {
-  const merged = new Map<string, ProjectPrefix>();
-  for (const project of projects) merged.set(project.id, project);
-  for (const source of data.sources ?? []) {
-    const existing = merged.get(source.id);
-    merged.set(source.id, { id: source.id, name: source.name || existing?.name, prefix: source.prefix || existing?.prefix });
-  }
-  return merged;
-}
 export function withNames(data: UsageAnalysisData, projects: readonly ProjectPrefix[] = []): UsageAnalysisData {
-  const merged = usageSources(data, projects), sources = [...merged.values()], names = new Map<string, string>();
+  const sources = mergeProjectPrefixes(data.sources, projects);
+  const byId = new Map(sources.map(source => [source.id, source]));
+  const names = new Map<string, string>();
   for (const [key, goal] of Object.entries(data.goals ?? {})) {
     const [projectId, goalId = ''] = key.split('/');
     const label = goalLabel({ project: projectId, id: goalId, seq: goal.seq }, sources);
-    names.set(JSON.stringify(['goal', key]), `${merged.get(projectId)?.name || projectId} · ${label} ${goal.title}`);
+    names.set(JSON.stringify(['goal', key]), `${byId.get(projectId)?.name || projectId} · ${label} ${goal.title}`);
   }
   for (const [key, task] of Object.entries(data.tasks ?? {})) {
     const goalKey = key.split('/').slice(0, 2).join('/');
@@ -66,8 +59,7 @@ function UsageReadStatus({ read, retry }: { read: UsageRead<UsageAnalysisData>; 
 }
 export function UsageScreen({ address }: ScreenProps) {
   const navigate = useNavigate(), visible = useDataSelector(state => state.visible);
-  const sourceMeta = useDataSelector(state => sourceProjectKey(state.sources)), header = useHeaderProjects();
-  const projects = useMemo(() => projectPrefixes(header.projects, sourceMeta), [header.projects, sourceMeta]);
+  const projects = useHeaderProjects().projects as readonly ProjectPrefix[];
   const { providers, judge } = useUsageHome();
   const raw = address.query.toString(), query = useMemo(() => initialQuery(new URLSearchParams(raw)), [raw]);
   const path = address.url.pathname;

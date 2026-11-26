@@ -49,6 +49,7 @@ export type SourceReads = {
 };
 export type WorkspaceInput = {
   projects: readonly SourceInfo[]; sources: Readonly<Record<string, SourceSnapshot>>;
+  knownProjects?: readonly ProjectPrefix[];
   chats: ReadState<DesignList>; finished: Readonly<Record<string, SourceReads>>;
   visible: boolean; project?: string;
   currentProject?: string;

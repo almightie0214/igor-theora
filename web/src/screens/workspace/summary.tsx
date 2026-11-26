@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { panelRevision, useConsoleData, useDataSelector } from '../../data';
 import type { ConsoleState, ConsoleStore, SourceSnapshot } from '../../data';
 import { reconcile } from '../../data/merge';
+import type { ProjectPrefix } from '../board/model';
 import { useWorkspaceFinished } from './finished';
 import { workspaceModel } from './model';
 import { useRead } from './useRead';
@@ -21,12 +22,16 @@ function sameProjects(a: readonly SourceInfo[], b: readonly SourceInfo[]) {
   return a === b || (a.length === b.length && a.every((item, i) =>
     item.id === b[i].id && item.name === b[i].name && item.prefix === b[i].prefix && item.error === b[i].error));
 }
+function sameProjectMeta(a: readonly ProjectPrefix[], b: readonly ProjectPrefix[]) {
+  return a === b || (a.length === b.length && a.every((item, i) =>
+    item.id === b[i].id && item.name === b[i].name && item.prefix === b[i].prefix));
+}
 function sourceSliceChanged(prev: SourceSnapshot | undefined, next: SourceSnapshot | undefined) {
   if (prev === next) return false;
   if (!prev || !next) return true;
   return prev.goals !== next.goals || prev.tasks !== next.tasks || prev.graph_tasks !== next.graph_tasks
     || prev.inbox !== next.inbox || prev.design_choices !== next.design_choices
-    || prev.project?.name !== next.project?.name || prev.project?.prefix !== next.project?.prefix;
+    || prev.project?.name !== next.project?.name;
 }
 function projectChatsView(chats: ReadState<DesignList>, project: string) {
   return {
@@ -38,11 +43,24 @@ function projectChatsView(chats: ReadState<DesignList>, project: string) {
     partial: chats.data?.partial,
     registry_error: chats.data?.registry_error,
     source: chats.data?.projects?.find(entry => entry.id === project),
+    prefixes: chats.data?.projects?.map(({ id, name, prefix }) => ({ id, name, prefix })),
     chats: chats.data?.chats?.filter(chat => chat.project === project) ?? [],
   };
 }
 
 type RegistryStatus = { pending: boolean; error: string; partial: boolean };
+function scopedFlags(input: WorkspaceInput, project: string, filtered: readonly SourceInfo[]) {
+  const scopeRegistry = !filtered.some(item => item.id === project);
+  const streamError = Boolean(input.streamErrors?.[project]);
+  const primaryError = Boolean(input.primaryStreamError && (!input.currentProject || input.currentProject === project));
+  const regPending = scopeRegistry && Boolean(input.registryPending);
+  const regError = scopeRegistry ? (input.registryError ?? '') : '';
+  const regPartial = scopeRegistry && Boolean(input.registryPartial);
+  return {
+    streamError, primaryError, regPending, regError, regPartial,
+    key: JSON.stringify([input.visible, input.currentProject, streamError, primaryError, regPending, regError, regPartial]),
+  };
+}
 
 class WorkspaceSummaryStore {
   private projects: readonly SourceInfo[];
@@ -105,32 +123,29 @@ class WorkspaceSummaryStore {
     if (!project) return this.getInput;
     let cached: WorkspaceInput | undefined;
     let lastProjects: readonly SourceInfo[] = [];
+    let lastKnown: readonly ProjectPrefix[] = [];
     let lastSource: SourceSnapshot | undefined;
     let lastChatsView: ReturnType<typeof projectChatsView> | undefined;
     let lastMeta = '';
     return () => {
       const input = this.getInput();
       const filtered = input.projects.filter(item => item.id === project);
+      const known = input.projects.map(({ id, name, prefix }) => ({ id, name, prefix }));
       const source = input.sources[project];
       const chatsView = reconcile(lastChatsView, projectChatsView(input.chats, project));
-      const scopeRegistry = !filtered.some(item => item.id === project);
-      const streamError = Boolean(input.streamErrors?.[project]);
-      const primaryError = Boolean(input.primaryStreamError && (!input.currentProject || input.currentProject === project));
-      const regPending = scopeRegistry && Boolean(input.registryPending);
-      const regError = scopeRegistry ? (input.registryError ?? '') : '';
-      const regPartial = scopeRegistry && Boolean(input.registryPartial);
-      const meta = JSON.stringify([input.visible, input.currentProject, streamError, primaryError, regPending, regError, regPartial]);
-      if (!cached || lastMeta !== meta || lastChatsView !== chatsView
-        || !sameProjects(lastProjects, filtered) || sourceSliceChanged(lastSource, source)) {
+      const flags = scopedFlags(input, project, filtered);
+      if (!cached || lastMeta !== flags.key || lastChatsView !== chatsView
+        || !sameProjects(lastProjects, filtered) || !sameProjectMeta(lastKnown, known) || sourceSliceChanged(lastSource, source)) {
         lastProjects = filtered;
+        lastKnown = known;
         lastSource = source;
         lastChatsView = chatsView;
-        lastMeta = meta;
+        lastMeta = flags.key;
         cached = {
-          projects: filtered, sources: source ? { [project]: source } : {}, visible: input.visible,
+          projects: filtered, knownProjects: known, sources: source ? { [project]: source } : {}, visible: input.visible,
           chats: input.chats, finished: {}, currentProject: input.currentProject,
-          registryPending: regPending, registryError: regError, registryPartial: regPartial,
-          streamErrors: streamError ? { [project]: true } : {}, primaryStreamError: primaryError,
+          registryPending: flags.regPending, registryError: flags.regError, registryPartial: flags.regPartial,
+          streamErrors: flags.streamError ? { [project]: true } : {}, primaryStreamError: flags.primaryError,
         };
       }
       return cached;

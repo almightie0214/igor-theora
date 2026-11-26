@@ -6,6 +6,7 @@ import { ReloadActivity } from '../../header/ReloadBoundary';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
 import { Callout } from '../../parts/surfaces';
+import { mergeProjectPrefixes } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { WorkspaceDetail } from '../detail/WorkspaceDetail';
 import { listReturnHref } from '../detail/navigation';
@@ -53,6 +54,7 @@ function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
   }, [foreignProjects]);
   const extraItems = useWorkspaceSummarySelector(selectExtra);
   const allProjects = useWorkspaceSummarySelector(selectProjects);
+  const projects = useMemo(() => mergeProjectPrefixes(allProjects, model.projects), [allProjects, model.projects]);
   // The list filter never limits the identity of an explicitly addressed target.
   const identities = extraItems.length
     ? [...model.items, ...extraItems.filter(item => !model.items.some(own => own.key === item.key))]
@@ -64,7 +66,7 @@ function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
   const settled = !!model.chats.data || model.chats.phase === 'error' || Boolean(model.chats.error);
   if (!identityReady && settled) setIdentityReady(true);
   const resolvingChat = selection.target?.kind === 'chat' && !identityReady && !settled;
-  return { currentProject, model, projects: allProjects, selection, identities, resolvingChat, chats: model.chats.data?.chats };
+  return { currentProject, model, projects, selection, identities, resolvingChat, chats: model.chats.data?.chats };
 }
 function Notices({ item }: { item?: WorkspaceItem }) {
   return <section className="workspace-pane-body" aria-label={t('받은편지함')}>

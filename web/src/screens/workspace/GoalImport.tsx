@@ -5,19 +5,24 @@ import { useHeaderProjects } from '../../header/HeaderServices';
 import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, MultilineInput, SmallLabelButton } from '../../parts/controls';
 import { Callout, Dialog, SelectionList } from '../../parts/surfaces';
-import { projectPrefixes, sourceProjectKey } from '../board/model';
+import { sourceProjectNamesKey } from '../board/model';
 
 /** The manual card registration path remains available beside new conversations. */
 export function GoalImport({ project }: { project: string }) {
   const api = useApi();
   const { projects: registry } = useHeaderProjects();
-  const sourceMeta = useDataSelector(state => sourceProjectKey(state.sources));
+  const sourceNames = useDataSelector(state => sourceProjectNamesKey(state.sources));
   const items = useMemo(() => {
-    const known = projectPrefixes(registry.filter(entry => !entry.error), sourceMeta);
-    const list = known.map(entry => ({ id: entry.id, label: entry.name || entry.id }));
-    if (project && !list.some(entry => entry.id === project)) list.push({ id: project, label: project });
-    return list;
-  }, [registry, sourceMeta, project]);
+    const byId = new Map<string, string>();
+    for (const entry of registry) {
+      if (!entry.error) byId.set(entry.id, entry.name || entry.id);
+    }
+    for (const [id, name] of JSON.parse(sourceNames) as [string, string][]) {
+      if (!byId.has(id)) byId.set(id, name || id);
+    }
+    if (project && !byId.has(project)) byId.set(project, project);
+    return [...byId.entries()].map(([id, label]) => ({ id, label }));
+  }, [registry, sourceNames, project]);
   const [source, setSource] = useState(project), [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');

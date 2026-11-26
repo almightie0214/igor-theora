@@ -1,5 +1,5 @@
 import type { Row, SourceSnapshot } from '../../data';
-import { projectPrefixes } from '../board/model';
+import { mergeProjectPrefixes } from '../board/model';
 import { completionActivity } from './finished';
 import { readConfirmed, targetKey } from './types';
 import type { ChatSummary, InboxItem, SourceInfo, WorkspaceInput, WorkspaceItem, WorkspaceModel, WorkspaceTarget } from './types';
@@ -191,11 +191,15 @@ function snapshotStatus(input: WorkspaceInput, readable: readonly SourceInfo[], 
   const details = failedProjects.map(project => sourceName(input, project.id, project.name));
   return { pending, failed, details };
 }
+function chatRegistryInScope(input: WorkspaceInput) {
+  const list = input.chats.data;
+  return !input.project || !list?.projects?.some(entry => entry.id === input.project);
+}
 function chatFailureDetails(input: WorkspaceInput) {
   const details: string[] = [];
   if (input.chats.error) details.push(input.chats.error);
   const list = input.chats.data;
-  if (!input.project && list?.registry_error) details.push(list.registry_error);
+  if (chatRegistryInScope(input) && list?.registry_error) details.push(list.registry_error);
   for (const entry of list?.projects ?? []) {
     if (entry.error && (!input.project || entry.id === input.project)) {
       details.push(formatSourceFailure(sourceName(input, entry.id, entry.name), entry.error));
@@ -205,7 +209,7 @@ function chatFailureDetails(input: WorkspaceInput) {
 }
 function chatsStatus(input: WorkspaceInput, readable: readonly SourceInfo[], missingPrimary: boolean, registryFailed: boolean) {
   const details = chatFailureDetails(input);
-  const partial = !input.project && Boolean(input.chats.data?.partial);
+  const partial = chatRegistryInScope(input) && Boolean(input.chats.data?.partial);
   const unconfirmedAfterData = input.chats.data !== undefined && input.chats.confirmed === false;
   const failed = input.chats.phase === 'error' || details.length > 0 || partial || unconfirmedAfterData;
   const needed = readable.length > 0 || (missingPrimary && !input.primaryStreamError && !registryFailed);
@@ -249,6 +253,11 @@ export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
     attentionComplete: input.visible && !status.loading && !status.failed && readConfirmed(input.chats) && !input.chats.data?.partial
       && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),
     ...status,
-    projects: projectPrefixes(input.projects, input.sources),
+    projects: mergeProjectPrefixes(
+      input.projects,
+      input.knownProjects,
+      input.chats.data?.projects,
+      ...Object.values(input.finished).map(reads => reads.history.data?.projects),
+    ),
     coverage: coverage(input, projects), history: historyView(input, projects) };
 }
