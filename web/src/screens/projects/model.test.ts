@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { existingRepo, inspectActions, inspectBranches, inspectStatus, issueURL, pathName, projectEngine, projectExecutionNext, projectProgress } from './model';
+import { existingRepo, inspectActions, inspectBranches, inspectStatus, issueURL, pathName, projectEngine, projectExecutionNext, projectProgress, projectSummary } from './model';
 import type { Inspect } from './model';
 import { submitBody } from './useProjectForm';
 import { gitInspect, projects, snapshot } from './test-helpers';
@@ -33,6 +33,11 @@ it('refuses an add without a current inspection and totals only open plus finish
   const source = snapshot(projects[0]);
   expect(projectProgress({ ...source, goals: [...source.goals!, { id: 'closed', status: 'closed', total: 100, done: 50 }] })).toEqual({ done: 3, total: 5 });
   expect(projectProgress()).toEqual({ done: 0, total: 0 });
+  expect(projectSummary([
+    { ...projects[0], snapshot: { ...source, goals: [...source.goals!, { id: 'done-g', status: 'done' }, { id: 'closed-g', status: 'closed' }] } },
+    { ...projects[1], error: 'offline', snapshot: snapshot(projects[1]) },
+    { id: 'C', name: 'Gamma' },
+  ])).toEqual({ projects: 3, goals: 2, running: 1, pending: 5 });
 });
 it.each([
   [undefined, '상태 확인 불가'], [{ state: 'stopped' }, '엔진 꺼짐'],

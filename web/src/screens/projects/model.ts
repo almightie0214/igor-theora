@@ -50,6 +50,20 @@ export function projectProgress(source?: SourceSnapshot) {
     .reduce((sum, goal) => ({ done: sum.done + Number(goal.done ?? 0), total: sum.total + Number(goal.total ?? 0) }),
       { done: source?.finished?.done ?? 0, total: source?.finished?.total ?? 0 });
 }
+export function projectSummary(projects: readonly ProjectView[]) {
+  let goals = 0, running = 0, pending = 0;
+  for (const project of projects) {
+    if (project.error || !project.snapshot) continue;
+    goals += (project.snapshot.goals ?? []).filter(goal => !['done', 'closed'].includes(String(goal.status))).length
+      + (project.snapshot.finished?.goals ?? 0);
+    const counts = project.snapshot.counts as Record<string, number> | undefined;
+    if (counts) {
+      running += counts.running ?? 0;
+      pending += (counts.pending ?? 0) + (counts.ready ?? 0);
+    }
+  }
+  return { projects: projects.length, goals, running, pending };
+}
 export function projectEngine(project: ProjectView) {
   const engine = project.snapshot?.engine;
   const members = engine?.projects as { path: string; status: string; reason?: string }[] | undefined;

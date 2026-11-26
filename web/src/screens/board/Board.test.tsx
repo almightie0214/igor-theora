@@ -23,7 +23,10 @@ it('renders live display-state groups, Goal links and hints, excluding completed
   ]));
   expect(screen.getByText('선행 대기: T-4', { exact: false })).toBeTruthy();
   expect(screen.getByText('choose branch')).toBeTruthy(); expect(screen.queryByText('second line')).toBeNull();
-  expect(within(taskRows()[0]).getByRole('link', { name: /AL-7/ }).getAttribute('href')).toBe('/goal/g?project=A');
+  const goalLink = within(taskRows()[0]).getByRole('link', { name: 'Alpha · AL-7 · Column Goal' });
+  expect(goalLink.getAttribute('href')).toBe('/goal/g?project=A');
+  expect(goalLink.querySelector('[title]')?.getAttribute('title')).toBe('Alpha');
+  expect(taskRows()[0].textContent).not.toContain('Alpha');
   expect(f.calls.some(call => call.path.includes('project-board') || call.path.includes('project-search'))).toBe(false);
   act(() => f.store.rows({ source: 'A', tasks: [{ ...defaultTasks()[0], status: 'running', execution: { selected: true } }] }));
   await waitFor(() => expect(ids()).toEqual(['paused', 'blocked', 'active', 'ready', 'pending']));

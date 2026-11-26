@@ -172,15 +172,24 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
     await flush();
     reset();
 
-    // Desktop HeaderCounts is mounted on /usage; counts updates on A and B must not commit Header or Shell.
+    // HeaderCounts on /usage tracks the selected project (A); unselected B counts and unrelated notices must not commit Header or Shell.
     act(() => {
-      store.rows({ source: 'A', counts: { running: 2, blocked: 1, pending: 0, done: 3 } });
       store.rows({ source: 'B', tasks: [{ id: 'tb', goal: 'gb', title: 'Other', status: 'running' }], counts: { running: 4, blocked: 0, pending: 0, done: 0 } });
       store.tables({ project: 'B', tables: ['usage', 'quotas', 'decisions', 'task_edges'] });
       store.tables({ project: 'A', tables: ['usage', 'quotas', 'decisions', 'task_edges', 'chat_marks'] });
     });
     await flush();
     expect(commits).toEqual({ shell: 0, header: 0, stage: 0, hidden: 0 });
+
+    act(() => {
+      store.rows({ source: 'A', counts: { running: 2, blocked: 1, pending: 0, done: 3 } });
+    });
+    await flush();
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: '완료 3' })).toBeTruthy();
+    expect(commits.header).toBeGreaterThan(0);
+    expect(commits.stage).toBe(0);
+    expect(commits.hidden).toBe(0);
+    reset();
 
     act(() => {
       store.rows({ source: 'B', tasks: [{ id: 't1', goal: 'g1', status: 'blocked', human_questions: [{ seq: 1 }] }] });

@@ -16,9 +16,10 @@ export function GoalTitle({ goal, goals, projects }: { goal: BoardGoal; goals: r
   return <div className="goal-board-title" title={goal.title}>
     <Link href={`/goal/${encodeURIComponent(goal.id)}?project=${encodeURIComponent(goal.project)}`}>{goal.title || goal.id}</Link>
     <span className="goal-board-meta">{waits?.map(wait => {
-      const head = goals.find(item => item.project === goal.project && item.id === wait.goal)
-        ?? { id: wait.goal, project: goal.project, seq: wait.seq };
-      return <span key={`${wait.kind}:${wait.goal}`}>{wait.kind === 'dep' ? t('선행') : t('파일 대기')} {goalLabel(head, projects)}</span>;
+      const found = goals.find(item => item.project === goal.project && item.id === wait.goal);
+      const number = goalLabel({ id: wait.goal, project: goal.project, seq: found?.seq ?? wait.seq }, projects);
+      const tip = found?.title ? `${number} | ${found.title}` : number;
+      return <span key={`${wait.kind}:${wait.goal}`} title={tip}>{wait.kind === 'dep' ? t('선행') : t('파일 대기')} {number}</span>;
     })}{rank > 0 && <span>{t('우선 {0}', rank)}</span>}
       <span>{t('전체 {0} / 완료 {1}', goal.total ?? 0, goal.done ?? 0)}</span>
     </span>

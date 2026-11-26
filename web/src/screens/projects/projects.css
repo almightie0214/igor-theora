@@ -8,6 +8,7 @@
 .project-goal-state > * { flex:none; }
 .projects-screen .shell-panels { flex:1; }
 .projects-screen .shell-panel-list { padding:var(--sp-3) var(--sp-4); }
+.projects-summary { margin:0 0 var(--sp-2); color:var(--text-sub); font-size:var(--fs-sm); font-variant-numeric:tabular-nums; }
 .project-actions, .project-engine, .project-goal-state { display:flex; align-items:center; gap:var(--sp-2); white-space:nowrap; }
 .project-actions { overflow-x:auto; max-width:100%; }
 .project-actions > * { flex:none; }
