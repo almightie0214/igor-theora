@@ -9,7 +9,6 @@ import { Callout } from '../../parts/surfaces';
 import { mergeProjectPrefixes } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { WorkspaceDetail } from '../detail/WorkspaceDetail';
-import { listReturnHref } from '../detail/navigation';
 import { ChatPane } from './ChatPane';
 import { composeKey } from '../chat/compose/actions';
 import { ComposeOwnerContext } from '../chat/compose/owner';
@@ -167,10 +166,7 @@ function WorkspaceArea(props: AreaProps) {
     selectPane('chat');
     setReplyRequest(prev => ({ id: (prev?.id ?? 0) + 1, questionSeq }));
   };
-  const close = () => {
-    navigate(address.list === 'done' || address.list === 'decisions'
-      ? listReturnHref(address) : href(target, address.project));
-  };
+  const close = () => { navigate(href(target, address.project)); };
   const progress = target.kind === 'goal'
     ? <WorkspaceDetail address={address} visible={progressDisplayed} onClose={close}>
       {lifecycle => <ProgressPane target={target} projects={props.projects} item={item} detail={detail.data} goalTasks={goalTasks!}

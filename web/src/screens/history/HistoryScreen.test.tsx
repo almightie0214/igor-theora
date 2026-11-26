@@ -14,7 +14,7 @@ const language = { langCode, languages, t };
 beforeEach(() => applyLanguage({ ...language, langCode: 'ko', t: (id, ...args) =>
   id.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)] ?? '')) }));
 afterEach(() => { applyLanguage(language); localStorage.clear(); window.history.replaceState(null, '', '/'); });
-const goalRow = (title: string) => screen.getByText(title, { exact: true }).closest('tr')!;
+const goalRow = (title: string) => within(screen.getByRole('grid', { name: '작업 이력' })).getByText(title, { exact: true }).closest('tr')!;
 const sortMark = (title: string) => screen.getByRole('button', { name: title }).closest('th')!.getAttribute('aria-sort');
 
 it('shows collapsed independent Goal groups, whole-Goal completion and each Task merge/time, and preserves state through detail', async () => {
@@ -41,10 +41,13 @@ it('shows collapsed independent Goal groups, whole-Goal completion and each Task
   await user.click(within(beta).getByRole('button', { name: /BE-10/ }));
   expect(screen.queryByText('Final review')).toBeNull();
   await user.click(screen.getByRole('rowheader', { name: 'Implementation' }));
-  await screen.findByText('Detail g/t from=done');
+  const detail = await screen.findByRole('region', { name: 'Task 상세' });
+  await within(detail).findByRole('heading', { name: 'Implementation' });
   expect(new URLSearchParams(location.search).get('source')).toBe('A');
+  expect(new URLSearchParams(location.search).get('from')).toBe('done');
   window.history.back();
-  await screen.findByText('Implementation');
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull());
+  await within(screen.getByRole('grid', { name: '작업 이력' })).findByText('Implementation');
   expect(within(goalRow('Alpha Goal')).getByRole('button').getAttribute('aria-expanded')).toBe('true');
   server.data = { ...server.data, groups: [group(first, { goal_status: 'done', goal_done: 2, completed_at: second.updated_at })] };
   act(() => store.tables({ project: 'A', tables: ['tasks'] }));
@@ -184,8 +187,10 @@ it('resets sort/filter on A → B → A and all → A → all but preserves them
   await user.click(screen.getByRole('radio', { name: 'Task별' }));
   await screen.findByText('Implementation');
   await user.click(screen.getByRole('rowheader', { name: 'Implementation' }));
-  await screen.findByText('Detail g/t from=done'); window.history.back();
-  await screen.findByText('Implementation');
+  await within(await screen.findByRole('region', { name: 'Task 상세' })).findByRole('heading', { name: 'Implementation' });
+  window.history.back();
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull());
+  await within(screen.getByRole('grid', { name: '작업 이력' })).findByText('Implementation');
   await user.click(screen.getByRole('radio', { name: 'Goal별' }));
   await screen.findByRole('button', { name: 'ID 필터 · 1개 선택' });
   expect(sortMark('시도')).toBe('descending');

@@ -7,6 +7,8 @@ import { Requests } from '../../data/test-helpers';
 import { createRouter } from '../../app/route';
 import { readAddress } from '../../app/address';
 import graphRoute from '../graph/route';
+import decisionsRoute from '../decisions/route';
+import historyRoute from '../history/route';
 import route from './route';
 import workspaceRoute from '../workspace/route';
 
@@ -16,9 +18,9 @@ it.each([
   ['/tasks?view=goals', 'board'], ['/task/g/t?view=graph&from=tasks&source=A', 'graph'],
   ['/task/g/t?view=status&from=tasks&source=A', 'board'], ['/task/g/t?view=goals&from=tasks&source=A', 'board'],
   ['/task/g/t?source=A', 'workspace'], ['/task/g/t?from=workspace&source=A', 'workspace'],
-  ['/task/g/t?from=done&source=A', 'workspace'], ['/task/g/t?from=decisions&source=A', 'workspace'],
+  ['/task/g/t?from=done&source=A', 'done'], ['/task/g/t?from=decisions&source=A', 'decisions'],
 ])('registers %s without competing with the integrated graph screen', (path, name) => {
-  expect(createRouter([route, graphRoute, workspaceRoute])(readAddress(new URL(path, 'http://localhost')))?.name).toBe(name);
+  expect(createRouter([route, graphRoute, historyRoute, decisionsRoute, workspaceRoute])(readAddress(new URL(path, 'http://localhost')))?.name).toBe(name);
 });
 async function resize(width: number) {
   await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });

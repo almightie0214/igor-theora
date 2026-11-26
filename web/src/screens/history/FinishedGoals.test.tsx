@@ -45,7 +45,8 @@ it('defers finished heads until expansion, reuses the rev, refreshes only change
   await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(beforeTables + 1));
   expect(server.reads('/api/goal-tasks/').at(-1)).toBe('/api/goal-tasks/closed?project=A');
   await user.click(within(block).getByRole('link', { name: 'T-1 · Lazy child' }));
-  await screen.findByText('Detail closed/child from=done');
+  await within(await screen.findByRole('region', { name: 'Task 상세' })).findByRole('heading', { name: 'A closed/child' });
+  expect(new URLSearchParams(location.search).get('from')).toBe('done');
 });
 
 it.each([

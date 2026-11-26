@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
 import { deferred } from '../../data/test-helpers';
 import { language } from '../board/test-helpers';
@@ -10,6 +10,22 @@ import workspaceRoute from '../workspace/route';
 import { readFixture } from '../workspace/test-harness';
 import decisionsRoute from './route';
 import type { DecisionView } from './types';
+
+const rectDescriptor = Object.getOwnPropertyDescriptor(HTMLDivElement.prototype, 'getBoundingClientRect');
+const readRect = HTMLDivElement.prototype.getBoundingClientRect;
+beforeAll(() => {
+  Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: function (this: HTMLDivElement) {
+      if (this.matches('.shell-panels')) return DOMRect.fromRect({ width: 1440, height: 900 });
+      return readRect.call(this);
+    },
+  });
+});
+afterAll(() => {
+  if (rectDescriptor) Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', rectDescriptor);
+  else Reflect.deleteProperty(HTMLDivElement.prototype, 'getBoundingClientRect');
+});
 
 type FixtureDecision = DecisionView & { responseText?: string };
 
@@ -226,7 +242,7 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
   expect(location.pathname).toBe('/decisions');
 
   // Record both vertical and horizontal scroll positions before keyboard Enter activation.
-  const screenWrap = row51.closest<HTMLElement>('.shell-screen')!;
+  const screenWrap = row51.closest<HTMLElement>('.shell-panel-list')!;
   const tableScroll = row51.closest<HTMLElement>('.table-scroll')!;
   screenWrap.scrollTop = 173;
   tableScroll.scrollLeft = 119;
@@ -276,10 +292,11 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
   // When the opened row disappears before return, focus falls back to the table scroll region.
   await user.keyboard(' ');
   await waitFor(() => expect(location.pathname).toBe('/task/g/t'));
+  await user.click(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('tab', { name: '결정' }));
   f.updateA(rows => rows.filter(row => row.seq !== '51'));
   act(() => { f.store.tables({ project: 'A', tables: ['decisions'] }); });
-  await act(async () => { history.back(); });
   await waitFor(() => expect(decisionRowIds()).toEqual(['52']));
+  await act(async () => { history.back(); });
   expect(document.activeElement).toBe(tableScroll);
   expect(f.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
 });
@@ -402,8 +419,9 @@ it('restarts cancelled first reads on return, defers while hidden, coalesces in-
   await screen.findByText('다른 Task의 결정입니다.');
 
   f.updateA(() => []);
+  act(() => { f.store.tables({ project: 'A', tables: ['decisions'] }); });
   await act(async () => { history.pushState({}, '', '/decisions?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  await screen.findByText('결정 기록이 없습니다.');
+  await within(screen.getByRole('grid', { name: '결정' })).findByText('결정 기록이 없습니다.');
   expect(f.calls.filter(call => call.method !== 'GET')).toHaveLength(0);
 });
 

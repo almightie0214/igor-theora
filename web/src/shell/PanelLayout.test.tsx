@@ -181,3 +181,62 @@ it('supports custom-header panels with keepListFocus, per-panel expand, and spli
     globalThis.ResizeObserver = originalObserver;
   }
 });
+
+it('preserves list scroll offsets across overlay expand/collapse without reading occluded offsets and resets on listScope change', async () => {
+  const originalRect = HTMLDivElement.prototype.getBoundingClientRect;
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: 1200, height: 800 });
+  const scrollTopDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+  const scrollLeftDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft');
+  let occludedReads = 0;
+  function ScrollFixture() {
+    const [open, setOpen] = useState(true);
+    const [scope, setScope] = useState('page-1');
+    return <PanelLayout memoryKey="overlay-scroll" listScope={scope} onClose={() => setOpen(false)}
+      detail={open ? { id: 'task', title: 'Task 상세', children: <button onClick={() => setScope('page-2')}>Next scope</button> } : undefined}>
+      <div className="table-scroll" data-testid="table-scroll">Rows</div>
+    </PanelLayout>;
+  }
+  try {
+    const user = userEvent.setup();
+    render(<ScrollFixture />);
+    const tableScroll = screen.getByTestId('table-scroll');
+    const list = tableScroll.closest<HTMLElement>('.shell-panel-list')!;
+    list.scrollTop = 193;
+    tableScroll.scrollLeft = 137;
+    const isOccluded = (el: Element) => Boolean(el.closest('.shell-panel-list[inert]'));
+    for (const [name, desc] of [['scrollTop', scrollTopDesc], ['scrollLeft', scrollLeftDesc]] as const) {
+      if (!desc) continue;
+      Object.defineProperty(Element.prototype, name, {
+        ...desc,
+        get() {
+          if (isOccluded(this as Element)) { occludedReads++; return 0; }
+          return desc.get!.call(this);
+        },
+        set(value: number) {
+          if (!isOccluded(this as Element)) desc.set!.call(this, value);
+        },
+      });
+    }
+    await user.click(screen.getByRole('button', { name: '확대' }));
+    expect(list.hasAttribute('inert')).toBe(true);
+    // Simulate a browser resetting scroll offsets while hidden by Activity.
+    scrollTopDesc?.set?.call(list, 0);
+    scrollLeftDesc?.set?.call(tableScroll, 0);
+    await user.click(screen.getByRole('button', { name: '축소' }));
+    expect(occludedReads).toBe(0);
+    expect(list.scrollTop).toBe(193);
+    expect(tableScroll.scrollLeft).toBe(137);
+
+    // Changing listScope while overlaid clears the old page's saved scroll position.
+    await user.click(screen.getByRole('button', { name: '확대' }));
+    scrollTopDesc?.set?.call(list, 0);
+    await user.click(screen.getByRole('button', { name: 'Next scope' }));
+    await user.click(screen.getByRole('button', { name: '축소' }));
+    expect(list.scrollTop).toBe(0);
+    expect(occludedReads).toBe(0);
+  } finally {
+    HTMLDivElement.prototype.getBoundingClientRect = originalRect;
+    if (scrollTopDesc) Object.defineProperty(Element.prototype, 'scrollTop', scrollTopDesc);
+    if (scrollLeftDesc) Object.defineProperty(Element.prototype, 'scrollLeft', scrollLeftDesc);
+  }
+});
