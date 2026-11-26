@@ -1,5 +1,5 @@
 ---
-description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 없음), 바뀐 곳만 고르는 Go·웹 선택기(affected 주인·reads 선언, gate.mjs, e2e 소유표), 사람이 멈춘 검사의 기록, 후보 검사·프로젝트 gate·병합 tree gate의 구분, 구조 검사기
+description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 재는 상한 없음·gate 명령의 무출력 한도), 바뀐 곳만 고르는 Go·웹 선택기(affected 주인·reads 선언, gate.mjs, e2e 소유표), 사람이 멈춘 검사의 기록, 후보 검사·프로젝트 gate·병합 tree gate의 구분, 구조 검사기
 ---
 
 # Gate와 검사
@@ -20,7 +20,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 �
 
 ## 정의: `theora.gate.json`
 
-`core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(필수, 각 항목은 argv 배열 또는 `{"argv":[…],"paths":[…],"junit":{"path":…,"root":…}}` 객체. `junit`은 검증된 저장소 상대 경로다)와 선택 `affected`(argv 하나). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다. 첫 실패에서 멈추고 취소 때 process tree 전체를 종료한다. gate·Task `checks`·landing check 명령에는 시간 상한이 없다(끝은 부모 취소가 낸다).
+`core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(필수, 각 항목은 argv 배열 또는 `{"argv":[…],"paths":[…],"junit":{"path":…,"root":…}}` 객체. `junit`은 검증된 저장소 상대 경로다)와 선택 `affected`(argv 하나). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다. 첫 실패에서 멈추고 취소 때 process tree 전체를 종료한다. gate·Task `checks`·landing check 명령에는 시작부터 재는 시간 상한이 없다(끝은 부모 취소가 낸다). 다만 프로젝트 gate와 병합 tree gate에는 무출력 한도가 걸려 있다(아래 "무출력 한도").
 
 이 저장소의 gate(`theora.gate.json`)는 앞 여섯 명령을 늘 돌고, 뒤 일곱 명령은 바뀐 곳과 그 독자만 돈다.
 
@@ -90,6 +90,16 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시간 상한 �
 gate의 늘 도는 명령 하나가 `cmd/structurecheck`(구현은 `internal/structurecheck`)다. Go source의 logical line, cyclomatic complexity, nesting을 AST로 재고 production 600줄·테스트 900줄·함수 100줄·복잡도 15·중첩 4의 하드 상한과 `go/format` 일치를 판정한다. 규칙과 판정 우선순위는 [[개발-규칙과-문서]]에 있다.
 
 검사 대상 파일은 검사기가 디렉터리를 훑어 고르지 않고 git 규칙으로 받는다. `cmd/structurecheck/main.go`의 `checkWorktree`가 `gitops.WorktreeFiles`로 목록을 받아 `structurecheck.Check(root, paths)`에 넘기고, `Discover`(`internal/structurecheck/discovery.go`)는 그 목록의 `.go`만 읽는다. 목록은 `git ls-files -z --cached --others --exclude-standard` 결과 중 작업트리에 있는 것이라 `.gitignore`가 가리는 `node_modules`·`.venv`·`target`·`dist` 같은 의존성·빌드 산출물은 언어와 무관하게 빠진다. 이 이름 목록은 검사기에 없다. Git이 추적하는 파일은 무시 규칙에 걸려도 대상이어서 추적 중인 소스를 `.gitignore`로 검사에서 숨길 수 없고, 무시된 미추적 파일은 capture가 후보 commit에 넣지 않으므로 대상이 아니다. root가 Git 작업트리가 아니면 목록 실패이므로 파일 0개로 통과하지 않고 discovery 실패(exit 2)다. `vendor`·`testdata` 자동 예외, symlink 처리(디렉터리 symlink는 따라가지 않음, root 밖을 가리키는 파일 alias는 discovery 실패)는 그대로다. 정책 본문은 `docs/code-structure-policy.md`의 "Source discovery"이고 목록 함수는 [[Git-경계#작업트리 파일 목록]]에 있다.
+
+## 무출력 한도
+
+웹 테스트에는 테스트별 시간 상한이 없어서 끝나지 않는 테스트 하나가 gate를 몇 시간씩 붙잡은 적이 있다. 구현자 `run` 도구는 이미 `tools.run_idle_timeout`을 무출력 한도로 쓰는데(`core/agent/task_command.go`) 엔진이 돌리는 gate는 그 한도를 넘기지 않았다. 지금은 넘긴다.
+
+- **걸리는 곳.** `runGate`(`core/engine/gate_run.go`)가 `opts.IdleTimeout`에 `e.settings().RunIdleTimeout`을, `opts.Clock`에 `e.deps.Clock`을 넣는다. `runGate`는 프로젝트 gate와 병합 tree gate(`gate`, `core/engine/stages.go`)의 입구다. 후보 검사(`runCandidateChecks`의 `checkOptions`, `core/engine/checks_stage.go`)는 이 값을 넣지 않으므로 Task `checks`와 base/candidate 회귀 검사에는 무출력 한도가 없다. 설정은 `tools.run_idle_timeout`(기본 30분 → [[설정]])이고 `runGate`를 부를 때마다 `e.settings()`의 그때 값을 읽는다.
+- **시계.** `startIdle`(`core/gate/command_idle.go`)가 명령마다 감시를 만들고 stdout·stderr에 바이트가 올 때마다(`idleWatch.activity`) 마지막 출력 시각을 갱신한다. 한도는 마지막 출력에서 다시 시작하며, 시작부터 재는 상한은 없다. `Clock`은 테스트가 가짜 시계를 넣는 자리다.
+- **끊김은 gate 실패다.** 한도에 닿으면 `no output for <한도>: context.DeadlineExceeded`를 원인으로 그 명령의 context만 취소한다(`runCommand`의 `context.WithCancelCause`). 부모 context는 살아 있으므로 `gate`의 `ctx.Err() != nil` 분기(`stageStop`)를 타지 않고 `graph.GateFailed`(병합 tree gate면 `MergedGateFailed`)로 닫힌다. 사람이 멈춘 검사(`stopped_check`)가 아니고, 오류는 `errors.Is(err, context.DeadlineExceeded)`로 판별된다. 같은 attempt의 수정 round로 이어진다.
+- **끝나지 않은 테스트 이름.** 한도로 끊긴 명령도 취소된 명령이므로 `runCommand`가 `Tail`과 `Units`(`THEORA_UNIT_FILE`에서 시작했으나 끝나지 않은 단위)를 `CommandResult`에 남긴다. `Summary`(`core/gate/text.go`)는 `Units`가 있는 명령의 줄 바로 다음, 출력 발췌 앞에 `cut before finishing; unfinished units: <쉼표로 이은 단위>` 한 줄을 쓴다. 단위가 없으면 이 줄이 없다. 이 요약은 `a.gateOutput`과 run 결과 `output`에 들어가 수정 round의 gate 결과로 전달되도록 설계되었다(설계 의도이며 운영에서 구현자 입력을 확인한 기록은 아직 없다). 단위를 파일에 쓰는 쪽은 vitest·Playwright reporter뿐이라 Go 명령은 이 줄이 나오지 않는다(아래 "사람이 멈춘 검사"의 단위 파일).
+- **시험.** `core/engine/contract_gate_absent_test.go`의 `caseGateIdleTimeoutAndClock`(gate가 받은 `Options`의 `IdleTimeout`·`Clock`), `core/gate/contracts_test.go`(silent 명령의 끊김·원인·한도 문장), `core/gate/text_test.go`(`Units` 줄의 유무). 이 문서가 확인한 것은 코드 읽기이며 운영 환경에서 실제 끊김을 관찰한 증거는 아니다.
 
 ## 사람이 멈춘 검사
 
