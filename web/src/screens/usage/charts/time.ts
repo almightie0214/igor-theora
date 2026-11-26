@@ -20,6 +20,10 @@ export function quotaCredits(value?: string | number | null): string {
   return Number.isFinite(num) ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(num) : text;
 }
 
+export function keyCredits(value?: string | number | null): string {
+  return value != null && String(value).trim() !== '' ? t('잔액 {0}', quotaCredits(value)) : t('API 크레딧');
+}
+
 export function quotaTone(percent: number, severity?: string): string {
   const rounded = Math.round(percent);
   return rounded >= 90 ? 'critical' : rounded >= 75 || Boolean(severity && severity !== 'normal') ? 'warning' : '';

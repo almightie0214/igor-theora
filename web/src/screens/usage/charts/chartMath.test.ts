@@ -7,7 +7,7 @@ import {
   usageChoice, usageDimensions, usageIntervalReason, usageMeasureText, usageMeasureValue,
   usageNumber, usagePercent, usageRateData, usageReasons, usageTokenKeys, usageTokenNames,
 } from './format';
-import { dateAt, quotaCredits, quotaName, quotaTone, quotaWindowLabel, quotaWindowView, relativeTime, stamp } from './time';
+import { dateAt, keyCredits, quotaCredits, quotaName, quotaTone, quotaWindowLabel, quotaWindowView, relativeTime, stamp } from './time';
 import { account, aggregate, at, excludedReasons, fixture, interval, label, measure, reset } from './testData';
 
 it.each([
@@ -316,6 +316,13 @@ it.each([
   ['$3.1415', '$3.1415'], ['unlimited', 'unlimited'], ['', '—'], ['  ', '—'], [null, '—'],
 ] as const)('formats quota credits %s', (input, expected) => {
   expect(quotaCredits(input)).toBe(expected);
+});
+
+it.each([
+  [undefined, 'API 크레딧'], [null, 'API 크레딧'], ['', 'API 크레딧'], ['  ', 'API 크레딧'],
+  [0, '잔액 0'], ['0', '잔액 0'], ['$0.00', '잔액 $0.00'], ['$34.14', '잔액 $34.14'], ['12.345', '잔액 12.35'],
+] as const)('formats API key credits %s', (input, expected) => {
+  expect(keyCredits(input)).toBe(expected);
 });
 
 it.each([

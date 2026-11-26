@@ -141,9 +141,11 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
   await act(async () => { window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); });
   try {
     window.history.replaceState(null, '', '/tasks?project=A');
+    let quotas: unknown[] = [];
     const api = new ApiClient(async path => {
       if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
       if (path === '/api/design') return Response.json({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
+      if (path === '/api/quotas') return Response.json(quotas);
       return Response.json({});
     });
     const store = new ConsoleStore(api);
@@ -189,11 +191,21 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
     // HeaderCounts on /usage tracks the selected project (A); unselected B counts and unrelated notices must not commit Header or Shell.
     act(() => {
       store.rows({ source: 'B', tasks: [{ id: 'tb', goal: 'gb', title: 'Other', status: 'running' }], counts: { running: 4, blocked: 0, pending: 0, done: 0 } });
-      store.tables({ project: 'B', tables: ['usage', 'quotas', 'decisions', 'task_edges'] });
-      store.tables({ project: 'A', tables: ['usage', 'quotas', 'decisions', 'task_edges', 'chat_marks'] });
+      store.tables({ project: 'B', tables: ['usage', 'decisions', 'task_edges'] });
+      store.tables({ project: 'A', tables: ['usage', 'decisions', 'task_edges', 'chat_marks'] });
     });
     await flush();
     expect(commits).toEqual({ shell: 0, header: 0, stage: 0, hidden: 0 });
+
+    // A quotas table notice updates the sidebar usage summary without committing Header, stage, or hidden screens.
+    quotas = [{ key: 'codex', rank: 1, name: 'al@example.invalid', provider: 'codex', connected: true, state: 'active', windows: [{ label: '5h', used_percent: 42, resets_at: '2099-01-01T00:00:00Z' }] }];
+    act(() => { store.tables({ project: 'A', tables: ['quotas'] }); });
+    await flush();
+    expect(screen.getByRole('button', { name: '사용현황' }).textContent).toContain('42% · 5h');
+    expect(commits.header).toBe(0);
+    expect(commits.stage).toBe(0);
+    expect(commits.hidden).toBe(0);
+    reset();
 
     act(() => {
       store.rows({ source: 'A', counts: { running: 2, blocked: 1, pending: 0, done: 3 } });

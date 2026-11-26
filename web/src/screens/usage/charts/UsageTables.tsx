@@ -4,7 +4,7 @@ import { Icon } from '../../../parts/controls';
 import { DataTable } from '../../../parts/table';
 import type { TableColumn } from '../../../parts/table';
 import { usageChoice, usageDimensions, usageMeasureText, usageMeasureValue, usageNumber, usageRateData, usageTokenKeys, usageTokenNames } from './format';
-import { dateAt, quotaCredits, quotaName, quotaWindowLabel } from './time';
+import { dateAt, keyCredits, quotaName, quotaWindowLabel } from './time';
 import type { UsageAnalysisData, UsageProviderInfo, UsageQuota, UsageRow } from './types';
 import { ExactTime, formatNodes, QuotaBar, ReadExpandButton, TimeTag, UsageRateRead, UsageRead } from './UsageReads';
 
@@ -45,8 +45,8 @@ export function UsageSummary({ data }: { readonly data: UsageAnalysisData }) {
 function UsageQuotaRow({ quota, index, now }: { readonly quota: UsageQuota; readonly index: number; readonly now: number }) {
   const windows = quota.windows ?? [];
   const credits = quota.credits == null ? '' : String(quota.credits).trim();
-  const fallback = credits ? t('잔액 {0}', quota.kind === 'api_key' ? quotaCredits(quota.credits) : quota.credits)
-    : quota.kind === 'api_key' ? t('API 크레딧') : t('한도 정보 없음');
+  const fallback = quota.kind === 'api_key' ? keyCredits(quota.credits)
+    : credits ? t('잔액 {0}', quota.credits) : t('한도 정보 없음');
   return <div className="usage-quota-row"><strong>{t('계정 {0}', index + 1)}</strong><div className="usage-quota-use">
     {quota.kind !== 'api_key' && windows.length ? windows.map(window => <QuotaBar key={window.label} window={window} now={now} placeKey={`quota-bar:${quota.provider}:${index}:${window.label}`} />) : fallback}
   </div><UsageRead placeKey={`quota:${quota.provider}:${index}`} value={t('정확한 읽기')} text={<>
