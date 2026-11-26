@@ -6,6 +6,14 @@ import { diffWordRanges, sourceParts } from './format';
 import { LogResources, useLogResource } from './resources';
 import type { EventBody as Body } from './types';
 import { logPath } from './useContinuedRuns';
+import './log.css';
+
+export function UsageSummary({ usage, title }: { usage?: string; title?: string }) {
+  return usage ? <span className="task-log-usage" title={title || undefined}>{usage}</span> : null;
+}
+export function UsageDetail({ title }: { title?: string }) {
+  return title ? <p className="task-log-usage-detail">{title}</p> : null;
+}
 
 function DiffLines({ text }: { text: string }) {
   const lines = text.replace(/\n$/, '').split('\n'), marks = diffWordRanges(lines);
@@ -43,6 +51,6 @@ export function EventBody({ cache, taskRef, seq, active, address, usageTitle }: 
     {read.error && <Callout kind="error">{t('오류: {0}', read.error)}{' '}
       <SmallLabelButton onPress={read.retry}>{t('다시 시도')}</SmallLabelButton></Callout>}
     {read.data && <LoadedBody body={read.data} taskRef={taskRef} seq={seq} />}
-    {usageTitle && <p className="task-log-usage-detail">{usageTitle}</p>}
+    <UsageDetail title={usageTitle} />
   </>;
 }

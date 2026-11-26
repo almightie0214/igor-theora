@@ -455,3 +455,53 @@ it('disables default queue buttons when no valid chat id is available', () => {
   expect((within(turn41).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(true);
   expect(within(turn41).queryByRole('status')).toBeNull();
 });
+
+it('skips read marks while document is hidden, reads when visible, and retries a failed read mark on the next draw', async () => {
+  let failRead = true;
+  const readCalls: { path: string; body: unknown }[] = [];
+  const f = readFixture(async (path, init) => {
+    const url = String(path);
+    if (!url.startsWith('/design/read')) return Response.json({});
+    readCalls.push({ path: url, body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (failRead) return Response.json({ error: '읽음 저장 실패' }, { status: 500 });
+    return Response.json({ chat: 7, read: 2 });
+  });
+  f.seed('A', { project: { id: 'A', name: 'Alpha' } });
+  const detail = (isUnread: boolean): TranscriptDetail => ({
+    chat: { id: 7, project: 'A', title: 'Room' },
+    drafts: [],
+    turns: [
+      { id: 70, text: '질문 70', created_at: '2026-10-17T01:00:00Z', answer: '첫 답', answered_at: '2026-10-17T01:01:00Z', delivery: 'done', unread: isUnread },
+      { id: 71, text: '질문 71', created_at: '2026-10-17T01:02:00Z', error: '오류', answered_at: '2026-10-17T01:03:00Z', delivery: 'done', unread: isUnread },
+    ],
+  });
+  const renderPane = (current: TranscriptDetail) => (
+    <ChatPane target={{ kind: 'chat', chat: 7, project: 'A' }} chat={current.chat}
+      detail={ready(current) as ChatRead} active attention={false} />
+  );
+  // Detail arriving while the tab is hidden must not post /design/read.
+  f.store.setVisible(false);
+  const view = render(renderPane(detail(true)), { wrapper: f.Wrapper });
+  expect(readCalls).toEqual([]);
+  // Becoming visible attempts /design/read once; failure produces no toast.
+  act(() => { f.store.setVisible(true); });
+  await waitFor(() => expect(readCalls).toEqual([{ path: '/design/read?project=A', body: { chat: 7, turns: [70, 71] } }]));
+  expect(within(screen.getByRole('region', { name: '알림' })).queryByRole('alert')).toBeNull();
+  // Next draw with fresh turns retries the failed /design/read once.
+  failRead = false;
+  view.rerender(renderPane(detail(true)));
+  await waitFor(() => expect(readCalls).toHaveLength(2));
+  expect(readCalls[1]).toEqual({ path: '/design/read?project=A', body: { chat: 7, turns: [70, 71] } });
+  // After succeeding, a redundant draw with the same unread ids does not post again.
+  view.rerender(renderPane(detail(true)));
+  expect(readCalls).toHaveLength(2);
+  // Once cleared by a read-clean draw, a later draw ending while hidden skips posting until visible again.
+  view.rerender(renderPane(detail(false)));
+  expect(readCalls).toHaveLength(2);
+  act(() => { f.store.setVisible(false); });
+  view.rerender(renderPane(detail(true)));
+  expect(readCalls).toHaveLength(2);
+  act(() => { f.store.setVisible(true); });
+  await waitFor(() => expect(readCalls).toHaveLength(3));
+  expect(readCalls[2]).toEqual({ path: '/design/read?project=A', body: { chat: 7, turns: [70, 71] } });
+});

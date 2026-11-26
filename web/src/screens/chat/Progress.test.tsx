@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
@@ -96,4 +96,127 @@ it('changes selected run subscriptions and fences late old reads instead of merg
     f.requests.calls[1].reply([{ run: 9, events: [{ seq: 3, kind: 'tool_call', label: 'search', text: 'new work' }] }]); });
   expect(screen.getByRole('button').textContent).toContain('new work'); expect(screen.getByRole('button').textContent).not.toContain('late old work');
   mounted.unmount();
+});
+it('starts work log at the top, follows pushes at bottom, holds reading offset above bottom, and preserves state across folds', async () => {
+  const f = readFixture(), user = userEvent.setup();
+  f.seed('B');
+  const turn = { id: 76, run_id: 716, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
+  const row = (seq: number, text: string) => ({ seq, kind: 'tool_call', label: 'read_file', text, call: `c${seq}` });
+  const push = (events: ReturnType<typeof row>[]) => act(() => f.store.log({
+    project: 'B', goal: 'theora-designer', task: 'designer', after: 999,
+    runs: [{ run: 716, header: 'run 716', open: true, events }],
+  }));
+  const { container } = render(<Progress turn={turn} project="B" active />, { wrapper: f.Wrapper });
+  const box = container.querySelector('.chat-work-log') as HTMLDivElement;
+  let height = 500;
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
+  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+  await act(async () => f.requests.calls[0].reply([
+    { run: 716, header: 'run 716', open: true, events: [row(101, 'one'), row(102, 'two'), row(103, 'three')] },
+  ]));
+  const head = screen.getByRole('button', { name: /생각 중/ });
+  // First open with existing overflowing rows starts at the top.
+  await user.click(head);
+  expect(box.scrollTop).toBe(0);
+  // Scrolling to bottom follows subsequent pushes.
+  box.scrollTop = 300; fireEvent.scroll(box);
+  height = 600; push([row(104, 'four')]);
+  expect(box.scrollTop).toBe(600);
+  // Reading above bottom keeps the reading offset on new pushes.
+  box.scrollTop = 120; fireEvent.scroll(box);
+  height = 700; push([row(105, 'five')]);
+  expect(box.scrollTop).toBe(120);
+  // Folding while at bottom remembers following even after hidden box drops scrollTop and receives pushes.
+  box.scrollTop = 500; fireEvent.scroll(box);
+  await user.click(head);
+  expect(box.hidden).toBe(true);
+  box.scrollTop = 0;
+  height = 800; push([row(106, 'six')]);
+  await user.click(head);
+  expect(box.scrollTop).toBe(800);
+  expect(box.textContent).toContain('six');
+  // Folding while above bottom restores fold-time offset across a folded push and a no-push fold.
+  box.scrollTop = 240; fireEvent.scroll(box);
+  await user.click(head);
+  box.scrollTop = 0;
+  height = 900; push([row(107, 'seven')]);
+  await user.click(head);
+  expect(box.scrollTop).toBe(240);
+  await user.click(head);
+  box.scrollTop = 0;
+  await user.click(head);
+  expect(box.scrollTop).toBe(240);
+});
+it('starts an initially empty open work log at the top when its first rows arrive', async () => {
+  const f = readFixture(), user = userEvent.setup();
+  f.seed('B');
+  const turn = { id: 77, run_id: 717, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
+  const { container } = render(<Progress turn={turn} project="B" active />, { wrapper: f.Wrapper });
+  const box = container.querySelector('.chat-work-log') as HTMLDivElement;
+  let height = 0;
+  Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
+  Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
+  await act(async () => f.requests.calls[0].reply([]));
+  await user.click(screen.getByRole('button', { name: /생각 중/ }));
+  expect(box.scrollTop).toBe(0);
+  height = 600;
+  act(() => f.store.log({
+    project: 'B', goal: 'theora-designer', task: 'designer', after: 203,
+    runs: [{ run: 717, header: 'run 717', open: true, events: [
+      { seq: 201, kind: 'tool_call', label: 'read_file', text: 'a' },
+      { seq: 202, kind: 'tool_call', label: 'read_file', text: 'b' },
+      { seq: 203, kind: 'tool_call', label: 'read_file', text: 'c' },
+    ] }],
+  }));
+  expect(box.scrollTop).toBe(0);
+});
+it('hides partial later rows when an earlier continued run fails, shows all oldest-first after retry, and clears waiting when the run closes', async () => {
+  const f = readFixture(), user = userEvent.setup();
+  f.seed('B');
+  const turn = { id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
+  const { container } = render(<Progress turn={turn} project="B" active />, { wrapper: f.Wrapper });
+  const box = container.querySelector('.chat-work-log') as HTMLDivElement;
+  await act(async () => f.requests.calls[0].reply([{
+    run: 700, header: 'run 700', open: true,
+    events: [{ seq: 20, kind: 'note', label: 'continued_from', text: '600' }, { seq: 21, kind: 'tool_call', label: 'read_file', text: 'current.go' }],
+  }]));
+  await user.click(screen.getByRole('button', { name: /생각 중/ }));
+  expect(f.requests.calls[1].path).toBe('/api/log/theora-designer/designer?after=0&run=600&project=B');
+  expect(within(box).queryByText(/current\.go/)).toBeNull();
+  await act(async () => f.requests.calls[1].reply([{
+    run: 600, header: 'run 600', open: false,
+    events: [{ seq: 200, kind: 'note', label: 'continued_from', text: '500' }, { seq: 201, kind: 'tool_call', label: 'search', text: 'middle.go' }],
+  }]));
+  expect(f.requests.calls[2].path).toBe('/api/log/theora-designer/designer?after=0&run=500&project=B');
+  await act(async () => f.requests.calls[2].reply({ error: 'earlier log unavailable' }, 500));
+  expect(within(box).getByRole('alert').textContent).toContain('earlier log unavailable');
+  expect(within(box).queryByText(/current\.go/)).toBeNull();
+  expect(within(box).queryByText(/middle\.go/)).toBeNull();
+  expect(within(box).queryByText('run 700')).toBeNull();
+  expect(within(box).queryByText('다음 이벤트 대기 중')).toBeNull();
+  // Live push on run 700 while run 500 is failed must still not leak partial rows.
+  act(() => f.store.log({
+    project: 'B', goal: 'theora-designer', task: 'designer', after: 22,
+    runs: [{ run: 700, header: 'run 700', open: true, events: [{ seq: 22, kind: 'tool_call', label: 'search', text: 'while-missing.go' }] }],
+  }));
+  expect(within(box).queryByText(/while-missing\.go/)).toBeNull();
+  await user.click(within(box).getByRole('button', { name: '다시 시도' }));
+  expect(f.requests.calls[3].path).toBe('/api/log/theora-designer/designer?after=0&run=500&project=B');
+  await act(async () => f.requests.calls[3].reply([{
+    run: 500, header: 'run 500', open: false,
+    events: [{ seq: 100, kind: 'tool_call', label: 'read_file', text: 'first.go' }],
+  }]));
+  expect(within(box).queryByRole('alert')).toBeNull();
+  const first = within(box).getByText(/first\.go/), middle = within(box).getByText(/middle\.go/);
+  const current = within(box).getByText(/current\.go/), pushed = within(box).getByText(/while-missing\.go/);
+  expect(first.compareDocumentPosition(middle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(middle.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(current.compareDocumentPosition(pushed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(box).getByText('다음 이벤트 대기 중')).toBeTruthy();
+  // Closing the run clears the in-progress waiting indicator.
+  act(() => f.store.log({
+    project: 'B', goal: 'theora-designer', task: 'designer', after: 23,
+    runs: [{ run: 700, header: 'run 700', open: false, events: [] }],
+  }));
+  expect(within(box).queryByText('다음 이벤트 대기 중')).toBeNull();
 });

@@ -5,7 +5,7 @@ import type { TaskRef } from '../../data';
 import { Icon } from '../../parts/controls';
 import { runMeta } from '../../shell/names';
 import { clock, stamp } from '../detail/labels';
-import { EventBody } from './EventBody';
+import { EventBody, UsageSummary } from './EventBody';
 import { LogExpansion, useExpansion } from './expansion';
 import { chipLabel, chipTone, commandResult, monoTools } from './format';
 import type { LogResources } from './resources';
@@ -55,7 +55,7 @@ function EventLine({ row, open, expanded }: { row: EventRow; open: boolean; expa
     <span className="task-log-sentence" data-user><Sentence event={event} /></span>
     {(result || row.usage) && <span className="task-log-end">
       {result && <span data-tone={row.result?.tone ?? event.tone}>{result}</span>}
-      {row.usage && <span title={row.usageTitle}>{row.usage}</span>}
+      <UsageSummary usage={row.usage} title={row.usageTitle} />
     </span>}
   </>;
 }

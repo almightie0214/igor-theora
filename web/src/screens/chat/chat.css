@@ -23,8 +23,11 @@
 .chat-working { animation: chat-working 1s linear infinite; }
 @keyframes chat-working { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .chat-working { animation: none; } }
+.chat-work-log { max-height: 360px; overflow: auto; border-left: 1px solid var(--line); padding-left: var(--sp-2); margin-block: var(--sp-2); }
 .chat-work-log h3 { position: sticky; top: 0; background: var(--bg-sub); padding: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .chat-work-log pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.chat-work-log .task-log-usage { color: var(--muted); font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.chat-work-waiting { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .chat-work-commentary { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-md); color: var(--text-sub); }
 .chat-work-log summary { padding-block: var(--sp-2); overflow-wrap: anywhere; }
 .chat-stream { min-width: 0; margin-block: var(--sp-2); }
