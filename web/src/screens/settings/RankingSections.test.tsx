@@ -1,17 +1,28 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { base, deferred } from '../../data/test-helpers';
 import { useReload } from '../../header/ReloadBoundary';
 import rolesSection from '../roles-models/settings';
 import { initialSettings, language, mountSettings } from './test-helpers';
 
 beforeEach(language);
+afterEach(() => { vi.useRealTimers(); });
 const box = (id: string) => within(document.getElementById(id)!);
 async function choose(label: string, option: string) {
   const user = userEvent.setup({ delay: null });
   await user.click(screen.getByRole('button', { name: new RegExp(label) }));
   await user.click(await screen.findByRole('option', { name: option }));
+}
+function chooseSync(label: string, option: string) {
+  const button = screen.getByRole('button', { name: new RegExp(label) });
+  fireEvent.pointerDown(button);
+  fireEvent.pointerUp(button);
+  fireEvent.click(button);
+  const item = screen.getByRole('option', { name: option });
+  fireEvent.pointerDown(item);
+  fireEvent.pointerUp(item);
+  fireEvent.click(item);
 }
 const change = (node: HTMLElement, value: string) => fireEvent.change(node, { target: { value } });
 
@@ -431,32 +442,36 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   const user = userEvent.setup();
   const f = mountSettings('/settings/accounts', { sections: [{ id: 'reload', tab: 'accounts', order: 99, Component: ReloadTrigger }] });
   await screen.findByText('판정을 쓰지 않는 기능');
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   // Switching to incomplete chat mode must not alter saved JudgeSection status ("키 없음", not "계정 없음").
-  await choose('판정 방식', '채팅 모델');
+  chooseSync('판정 방식', '채팅 모델');
   expect(document.querySelector('#judge > p[role="status"]')?.textContent).toBe('키 없음');
   expect(box('judge').queryByText('계정 없음')).toBeNull();
 
-  // Switching to Google Decision and back to saved Jev within 0.5s sends zero POSTs.
-  await choose('판정 방식', 'Google Decision');
-  await choose('판정 방식', 'Jev (TypeSafe)');
-  await new Promise(resolve => setTimeout(resolve, 600));
+  // Switching to Google Decision and back to saved Jev before 0.5s sends zero POSTs.
+  chooseSync('판정 방식', 'Google Decision');
+  chooseSync('판정 방식', 'Jev (TypeSafe)');
+  act(() => { vi.advanceTimersByTime(500); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(0);
 
   // Typing trailing space during pending local judge edit must keep form open and save trimmed value once.
-  await choose('판정 방식', '로컬 서버');
+  chooseSync('판정 방식', '로컬 서버');
   change(box('judge').getByRole('textbox', { name: '서버 주소' }), 'http://localhost:8000');
   const judgeModel = box('judge').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(judgeModel, 'llama');
   change(judgeModel, 'llama ');
   expect(judgeModel.value).toBe('llama ');
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1));
+  act(() => { vi.advanceTimersByTime(500); });
+  await act(async () => { await Promise.resolve(); });
+  expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
   expect(f.calls.find(call => call.path === '/judge/settings')?.body).toMatchObject({ mode: 'local', url: 'http://localhost:8000', model: 'llama' });
 
   // Typing trailing space after an already saved value keeps the space while focused, never marks dirty, and normalizes on blur without posting.
   change(judgeModel, 'llama ');
   expect(judgeModel.value).toBe('llama ');
-  await new Promise(resolve => setTimeout(resolve, 600));
+  act(() => { vi.advanceTimersByTime(500); });
   expect(f.calls.filter(call => call.path === '/judge/settings')).toHaveLength(1);
+  vi.useRealTimers();
   await user.click(screen.getByRole('button', { name: 'switch language' }));
   await waitFor(() => expect(f.calls.some(call => call.path === '/settings/language')).toBe(true));
   expect(screen.queryByRole('dialog', { name: '언어 변경' })).toBeNull();
@@ -464,15 +479,19 @@ it('keeps trailing spaces during pending and saved edits, cancels reverted mode 
   expect(judgeModel.value).toBe('llama');
 
   // Same trailing space preservation and clean blur/dirty handling for retrieval model.
-  await choose('검색 방식', 'embedding');
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  chooseSync('검색 방식', 'embedding');
   const retModel = box('retrieval').getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
   change(retModel, 'nomic');
   change(retModel, 'nomic ');
   expect(retModel.value).toBe('nomic ');
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1));
+  act(() => { vi.advanceTimersByTime(500); });
+  await act(async () => { await Promise.resolve(); });
+  expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);
   expect(f.calls.find(call => call.path === '/retrieval/save')?.body).toMatchObject({ method: 'embedding', provider: 'gemini', model: 'nomic' });
   change(retModel, 'nomic ');
   expect(retModel.value).toBe('nomic ');
+  act(() => { vi.advanceTimersByTime(500); });
   fireEvent.blur(retModel);
   expect(retModel.value).toBe('nomic');
   expect(f.calls.filter(call => call.path === '/retrieval/save')).toHaveLength(1);

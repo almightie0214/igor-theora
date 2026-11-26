@@ -1,9 +1,16 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { useReload } from '../../header/ReloadBoundary';
 import { mountAssistant } from './test-helpers';
 import { base, deferred } from '../../data/test-helpers';
+
+afterEach(() => { vi.useRealTimers(); });
+function press(target: Element) {
+  fireEvent.pointerDown(target);
+  fireEvent.pointerUp(target);
+  fireEvent.click(target);
+}
 
 it.each([['웹 페이지 읽기', { preset: 'fetch' }], ['웹 검색', { preset: 'search' }], ['GitHub', { preset: 'github', token: 'secret-pat' }]])('MCP preset %s uses one write, preserves an incomplete custom draft, and reports its next-turn effect', async (name, body) => {
   const f = mountAssistant('mcp', []), user = userEvent.setup();
@@ -250,15 +257,16 @@ it('serializes queued custom MCP add after an in-flight preset, flushes on unmou
   f.calls.length = 0;
 
   // Queue valid custom add, then start a preset whose response stays held past the 0.5s debounce.
-  const fastUser = userEvent.setup({ delay: null });
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   fireEvent.change(custom.getByLabelText('이름'), { target: { value: 'notes' } });
   fireEvent.change(custom.getByLabelText('명령 (공백으로 구분)'), { target: { value: 'notes server' } });
   const presetHeld = deferred<Response>(); f.state.post = presetHeld.promise;
-  await fastUser.click(screen.getByRole('button', { name: '웹 페이지 읽기' }));
+  press(screen.getByRole('button', { name: '웹 페이지 읽기' }));
   expect(f.calls).toEqual([{ path: '/mcp/add', method: 'POST', body: { preset: 'fetch' } }]);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  act(() => { vi.advanceTimersByTime(500); });
   expect(f.calls).toHaveLength(1);
   f.state.post = null;
+  vi.useRealTimers();
   await act(async () => presetHeld.resolve(Response.json({})));
   await screen.findByText('notes');
   expect(f.calls).toHaveLength(2);
