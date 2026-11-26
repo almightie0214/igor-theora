@@ -138,6 +138,7 @@ it('keeps the Goal badge on auxiliary direct entry and round trips, while header
   const f = readFixture(async path => {
     calls.push(path);
     if (path === '/api/projects') return new Response(JSON.stringify({ projects: [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }] }));
+    if (path === '/api/quotas') return new Response('[]');
     if (path === '/api/design') return new Response(JSON.stringify({ projects: [{ id: 'A' }, { id: 'B' }], chats: [
       { project: 'A', id: 7, goal: 'g', title: 'G', pending_choice: 1, asks: 2 }, { project: 'B', id: 7, title: 'B', asks: 1 },
     ] }));
@@ -153,7 +154,8 @@ it('keeps the Goal badge on auxiliary direct entry and round trips, while header
   act(() => hook.result.current('/usage')); expect(screen.getByRole('link', { name: 'Goal 2' })).toBeTruthy();
   act(() => f.store.rows({ source: 'B', inbox: [{ kind: 'failure_choice', goal: 'g' }] }));
   await waitFor(() => expect(screen.getByRole('link', { name: 'Goal 3' })).toBeTruthy());
-  expect(calls.every(path => path === '/api/design' || path === '/api/projects')).toBe(true);
+  expect(calls.every(path => path === '/api/design' || path === '/api/projects' || path === '/api/quotas')).toBe(true);
+  expect(calls.filter(path => path === '/api/quotas')).toHaveLength(1);
   expect(calls.filter(path => path === '/api/design')).toHaveLength(3);
   hook.unmount();
 });

@@ -6,7 +6,7 @@ import { formatNodes } from './UsageReads';
 import type { JudgePeriodUsage, JudgeUsage } from './props';
 
 type JudgeRow = JudgePeriodUsage & { readonly label: string };
-function judgeBudget(judge: JudgeUsage) {
+export function judgeBudget(judge: JudgeUsage) {
   const cap = judge.cap ? ` / ${judge.cap} · ${judge.percent == null ? t('미확인') : `${judge.percent}%`}` : '';
   return t('PC 전체 · 이번 달 (UTC) {0} (추정)', judge.pc_month_cost ?? t('미확인')) + cap;
 }

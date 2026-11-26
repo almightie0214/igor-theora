@@ -35,10 +35,10 @@ export function mountSettings(path = '/settings/execution', options: {
   const api = new ApiClient(async (url, init) => {
     const method = init.method ?? 'GET', body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     const parsed = new URL(url, 'http://local'), path = parsed.pathname, full = parsed.pathname + parsed.search;
+    if (path === '/api/quotas') return Response.json([]);
     calls.push({ path, full, method, body });
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (path === '/api/settings/models') return state.modelsRead ?? Response.json(state.models);
-    if (path === '/api/quotas') return Response.json([]);
     if (path === '/api/settings/cache') return Response.json({ since: '2026-01-01T00:00:00Z', rows: [
       { provider: 'claude', model: 'opus', effect: null, counts: { compaction: 2, prefix: 1, reinput: 6000 } },
     ] });

@@ -94,7 +94,7 @@ it('keeps equal Goal/Task ids in different sources independent and reads hidden-
 });
 const traffic = (requests: { calls: readonly { path: string; init: RequestInit }[] }) => requests.calls.map(call => [call.init.method ?? 'GET', call.path]);
 // Startup source A is supplemented by the registry's A/B list, invalidating the shared chat index once.
-const shellReads = [['GET', '/api/projects'], ['GET', '/api/design'], ['GET', '/api/design']];
+const shellReads = [['GET', '/api/projects'], ['GET', '/api/quotas'], ['GET', '/api/design'], ['GET', '/api/design']];
 it('bounds normal Goal reads, same-revision revisits and related SSE independently from successful execution writes', async () => {
   const requests = new Requests(), user = userEvent.setup(), row = task('one', { execution: {} });
   const f = fixture([row], { fetch: requests.fetch, detailFetch: requests.fetch }); await screen.findByRole('grid');

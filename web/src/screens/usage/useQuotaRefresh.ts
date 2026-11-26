@@ -29,10 +29,10 @@ export function useQuotaRefresh(rows: readonly QuotaAccount[] | undefined, visib
     refresh();
   }, [visible, engine, rows, refresh, finish]);
   useEffect(() => {
-    if (!visible || !rows || !pendingAt.current) return;
+    if (!rows || !pendingAt.current) return;
     const tracked = rows.filter(row => row.connected && row.tracked !== false);
     if (!tracked.length || tracked.some(row => [row.observed_at, row.error_at].some(at => Date.parse(at || '') > pendingAt.current))) finish();
-  }, [rows, visible, pending, finish]);
+  }, [rows, pending, finish]);
   useEffect(() => {
     if (!visible || !pending || !pendingAt.current || engine === 'stopped') return;
     const timer = setTimeout(() => { finish(); setError(t('조회 시간 초과')); }, Math.max(0, 30000 - (Date.now() - pendingAt.current)));

@@ -27,10 +27,21 @@ export function data(query: URLSearchParams): UsageAnalysisData {
     relations: original.relations!.slice(0, 1).map(row => ({ ...row, intervals: row.intervals.slice(0, 1), cycle: { start: '2026-01-01T00:00:00Z', end: '2026-01-04T00:00:00Z', reason: '' } })),
     filters: Object.fromEntries(['project', 'provider', 'model', 'account'].filter(k => query.has(k) && !(k === 'project' && query.get(k) === 'all')).map(k => [k, query.getAll(k)])) };
 }
-export function mountUsage(path = '/usage?' + range) {
+export function mountUsage(path = '/usage?' + range, options: {
+  quotas?: QuotaAccount[];
+  quotaReply?: Promise<Response> | null;
+  quotaStatus?: number;
+  engine?: string;
+  providers?: { id: string; name: string }[];
+  judge?: Record<string, unknown>;
+} = {}) {
   window.history.replaceState({}, '', path);
   const calls: { url: URL; init: RequestInit }[] = [];
-  const state = { reply: null as Promise<Response> | null, status: 200, postStatus: 200, postReply: null as Promise<Response> | null, quotaStatus: 200, quotaReply: null as Promise<Response> | null, empty: false, quotas: quotaRows() };
+  const state = {
+    reply: null as Promise<Response> | null, status: 200, postStatus: 200, postReply: null as Promise<Response> | null,
+    quotaStatus: options.quotaStatus ?? 200, quotaReply: options.quotaReply ?? null as Promise<Response> | null,
+    empty: false, quotas: options.quotas ?? quotaRows(),
+  };
   const api = new ApiClient(async (path, init) => {
     const url = new URL(path, 'http://local'); calls.push({ url, init });
     if (url.pathname === '/api/usage') {
@@ -51,10 +62,15 @@ export function mountUsage(path = '/usage?' + range) {
     return Response.json({});
   });
   const store = new ConsoleStore(api), initial = base();
-  initial.sources[0].snapshot = { ...initial.sources[0].snapshot, providers: [{ id: 'codex', name: 'Codex' }], judge: {
-    name: 'Jev', url: 'https://typesafe.invalid', status: '정상', pc_month_cost: '$4.2000', cap: '$5', percent: 84,
-    today: { requests: 1, input: 1, output: 1, cost: '$1' }, month: { requests: 2, input: 2, output: 2, cost: '$2' }, all: { requests: 3, input: 3, output: 3, cost: '$3' },
-  } };
+  initial.sources[0].snapshot = {
+    ...initial.sources[0].snapshot,
+    ...(options.engine ? { engine: { state: options.engine } } : {}),
+    providers: options.providers ?? [{ id: 'codex', name: 'Codex' }, { id: 'coral', name: 'Coral' }, { id: 'claude', name: 'Claude' }, { id: 'hive', name: 'Hive' }],
+    judge: options.judge ?? {
+      name: 'Jev', url: 'https://typesafe.invalid', status: '정상', pc_month_cost: '$4.2000', cap: '$5', percent: 84,
+      today: { requests: 1, input: 1, output: 1, cost: '$1' }, month: { requests: 2, input: 2, output: 2, cost: '$2' }, all: { requests: 3, input: 3, output: 3, cost: '$3' },
+    },
+  };
   store.base(initial); store.setVisible(true);
   const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><RoutedApp routes={[route,
     { name: 'tasks', paths: ['/tasks'], Screen: () => <main><h1>Tasks</h1><label>Message<input /></label></main> },
