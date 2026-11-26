@@ -76,6 +76,7 @@ export function Palette({ token, part, edit, savedVars, colorDrafts, getColorDra
   };
   const setMode = (next: string) => {
     if (next === 'import' || next === 'link') { startPick(next, key); return; }
+    if (next === info.chosen) return;
     let value = next === 'auto' ? '' : next === 'black' ? '#000000' : next === 'white' ? '#ffffff' : edit.vars[key] || '#000000';
     if (next === 'direct' && linkedKey(key, edit.vars)) {
       const sampled = sampleColor(key);

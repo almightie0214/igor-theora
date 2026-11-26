@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { applyThemeValue, builtInThemes } from '../../app/theme';
 import type { CustomTheme } from '../../app/theme';
@@ -11,6 +11,7 @@ type Service = {
   themes: Theme[]; selected: Theme; select: (id: string) => void;
   save: (theme: CustomTheme) => void; remove: (theme: CustomTheme) => void;
   preview: (theme?: Theme) => void; edit: (draft?: ThemeEdit) => void;
+  registerBeforeSelect: (fn: () => boolean) => () => void;
 };
 const Context = createContext<Service | null>(null);
 export function useThemes() {
@@ -19,35 +20,46 @@ export function useThemes() {
   return service;
 }
 function read(storage: ThemeStorage, key: string) { try { return storage.getItem(key); } catch { return null; } }
+const allThemes = (custom: CustomTheme[]): Theme[] => [...builtInThemes.map(theme => ({ ...theme, name: theme.label() })), ...custom];
 export function ThemeServices({ children, storage = localStorage }: { children: ReactNode; storage?: ThemeStorage }) {
   const [custom, setCustom] = useState(() => parseCustomThemes(read(storage, 'customThemes'), builtInThemes.map(theme => theme.id)));
   const [id, setId] = useState(() => read(storage, 'theme') ?? 'light');
-  const draft = useRef<ThemeEdit | undefined>(undefined);
-  const themes: Theme[] = [...builtInThemes.map(theme => ({ ...theme, name: theme.label() })), ...custom];
+  const customRef = useRef(custom), draft = useRef<ThemeEdit | undefined>(undefined);
+  const beforeSelect = useRef<(() => boolean) | null>(null);
+  const themes = allThemes(custom);
   const selected = themes.find(theme => theme.id === id) ?? themes[0];
   const paint = (theme: Theme | ThemeEdit) => {
     const edit = { base: 'base' in theme && theme.base ? theme.base : (theme as Theme).id, scheme: theme.scheme, vars: theme.vars ?? {} };
     applyThemeValue(edit);
   };
   const restore = () => paint(draft.current ?? selected);
-  const select = (next: string) => {
+  const applySelect = (next: string) => {
     storage.setItem('theme', next);
     draft.current = undefined; setId(next);
-    paint(themes.find(theme => theme.id === next) ?? themes[0]);
+    const list = allThemes(customRef.current);
+    paint(list.find(theme => theme.id === next) ?? list[0]);
+  };
+  const select = (next: string) => {
+    if (beforeSelect.current && !beforeSelect.current()) return;
+    applySelect(next);
   };
   const save = (theme: CustomTheme) => {
-    const next = saveCustom(custom, theme);
+    const next = saveCustom(customRef.current, theme);
     storage.setItem('customThemes', serializeCustomThemes(next));
     if (read(storage, 'theme') !== theme.id) storage.setItem('theme', theme.id);
-    setCustom(next); setId(theme.id);
+    customRef.current = next; setCustom(next); setId(theme.id);
     draft.current = undefined; paint(theme);
   };
   const remove = (theme: CustomTheme) => {
-    const next = deleteCustom(custom, theme.id);
+    const next = deleteCustom(customRef.current, theme.id);
     storage.setItem('customThemes', serializeCustomThemes(next));
-    setCustom(next); select(theme.base);
+    customRef.current = next; setCustom(next); applySelect(theme.base);
   };
-  return <Context value={{ themes, selected, select, save, remove,
+  const registerBeforeSelect = useCallback((fn: () => boolean) => {
+    beforeSelect.current = fn;
+    return () => { if (beforeSelect.current === fn) beforeSelect.current = null; };
+  }, []);
+  return <Context value={{ themes, selected, select, save, remove, registerBeforeSelect,
     preview: theme => { if (theme) paint(theme); else restore(); },
     edit: next => { draft.current = next; restore(); },
   }}>{children}</Context>;

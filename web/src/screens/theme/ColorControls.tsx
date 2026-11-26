@@ -1,12 +1,24 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { Label, Slider, SliderTrack, SliderThumb, SliderOutput, Button as AriaButton } from 'react-aria-components';
+import type { KeyboardEvent as AriaKeyboardEvent } from 'react-aria-components';
 import { t } from '../../app/language';
 import { useOptionalReload } from '../../header/ReloadBoundary';
 import { TextInput } from '../../parts/controls';
 import { useCommitHandlers } from '../settings/fields';
 import { hexOf, hsvOf } from './calc/colors';
 import type { HSV } from './calc/colors';
+
+export function useTextCommit(commit: (source: 'enter' | 'blur') => void) {
+  const handlers = useCommitHandlers(commit);
+  return {
+    ...handlers,
+    onKeyDown: (event: AriaKeyboardEvent) => {
+      handlers.onKeyDown(event);
+      if (!event.isDefaultPrevented()) event.continuePropagation();
+    },
+  };
+}
 
 export type UpdateResult = 'ok' | 'cycle' | 'failed';
 export type Channel = 'h' | 's' | 'v';
@@ -26,6 +38,11 @@ export function hasColorError(draft: ColorInputDraft | undefined) {
   if (!draft) return false;
   return Boolean(draft.hexError) || Object.values(draft.numErrors ?? {}).some(Boolean);
 }
+function hasNumericDraft(draft: ColorInputDraft | undefined) {
+  if (!draft) return false;
+  return Object.values(draft.nums ?? {}).some(value => value !== undefined)
+    || Object.values(draft.numErrors ?? {}).some(Boolean);
+}
 function validHex(value: string | undefined) {
   return value?.match(/^#[\da-f]{6}$/i)?.[0];
 }
@@ -37,6 +54,37 @@ function parseChannel(raw: string, max: number): number | null {
 }
 function channelAmount(hsv: HSV, key: Channel) {
   return Math.round(key === 'h' ? hsv.h : hsv[key] * 100);
+}
+const channelMax: Record<Channel, number> = { h: 360, s: 100, v: 100 };
+
+function resolveChannelDrafts(draft: ColorInputDraft, baseHex: string) {
+  const numErrors: Partial<Record<Channel, string>> = { ...draft.numErrors };
+  const nextHsv = hsvOf(baseHex);
+  let invalid = false, changed = false;
+  for (const key of ['h', 's', 'v'] as const) {
+    const raw = draft.nums?.[key];
+    if (raw === undefined) continue;
+    changed = true;
+    const parsed = parseChannel(raw, channelMax[key]);
+    if (parsed === null) { invalid = true; numErrors[key] = t('0~{0} 정수를 입력하세요.', channelMax[key]); }
+    else { nextHsv[key] = key === 'h' ? parsed : parsed / 100; delete numErrors[key]; }
+  }
+  return { invalid, changed, numErrors, value: hexOf(nextHsv) };
+}
+
+export function resolveColorDraft(draft: ColorInputDraft | undefined, baseHex: string): {
+  value?: string; nextDraft?: ColorInputDraft; invalid: boolean;
+} {
+  if (!draft || !hasColorDraft(draft)) return { invalid: hasColorError(draft), nextDraft: draft };
+  const hexValid = draft.hex === undefined ? undefined : validHex(draft.hex);
+  const hexInvalid = draft.hex !== undefined && !hexValid;
+  const hexError = hexInvalid ? t('#RRGGBB 형식으로 입력하세요.') : undefined;
+  const startHex = hexValid ?? validHex(baseHex) ?? '#000000';
+  const channels = resolveChannelDrafts(draft, startHex);
+  if (hexInvalid || channels.invalid) {
+    return { invalid: true, nextDraft: { ...draft, hexError, numErrors: channels.numErrors } };
+  }
+  return { invalid: false, value: channels.changed ? channels.value : startHex };
 }
 
 export function ColorRange({ label, value, max = 100, onChange, onChangeEnd }: {
@@ -87,7 +135,7 @@ function ChannelRow({ label, max, amount, draft, error, onSlide, onSlideEnd, onD
   onSlide: (value: number) => void; onSlideEnd: (value: number) => void;
   onDraftChange: (raw: string) => void; onCommit: (source: 'enter' | 'blur') => void;
 }) {
-  const handlers = useCommitHandlers(onCommit), moved = useRef(false);
+  const handlers = useTextCommit(onCommit), moved = useRef(false);
   return <div className="theme-color-row">
     <ColorRange label={label} max={max} value={amount}
       onChange={value => { moved.current = true; onSlide(value); }}
@@ -123,10 +171,21 @@ function useColorDrafts({ value, savedValue, getDraft, setDraft, isCustom, choos
     } else if (res === 'failed') resetToSaved();
     return res;
   };
+  const discardHexPreview = () => {
+    if (!isCustom || !hexPreviewedRef.current) return;
+    onDiscard(); hexPreviewedRef.current = false;
+    syncApplied({ value: savedValue ?? value, hsv: hsvOf(committed), hex: committed });
+  };
   const changeHex = (hex: string) => {
     const current = getDraft(), valid = validHex(hex), savedHex = validHex(savedValue ?? value);
-    if (valid && isCustom && savedHex && valid.toLowerCase() === savedHex.toLowerCase()) {
-      if (hexPreviewedRef.current) { onDiscard(); hexPreviewedRef.current = false; }
+    const sameSaved = Boolean(valid && isCustom && savedHex && valid.toLowerCase() === savedHex.toLowerCase());
+    if (hasNumericDraft(current)) {
+      discardHexPreview();
+      setDraft({ ...current, hex: sameSaved ? undefined : hex, hexError: undefined });
+      return;
+    }
+    if (sameSaved && savedHex) {
+      discardHexPreview();
       syncApplied({ value: savedValue ?? value, hex: savedHex, hsv: hsvOf(savedHex) });
       setDraft(undefined);
       return;
@@ -137,19 +196,17 @@ function useColorDrafts({ value, savedValue, getDraft, setDraft, isCustom, choos
       setDraft(isCustom ? { hex: valid } : undefined);
       return;
     }
-    if (isCustom && hexPreviewedRef.current) {
-      onDiscard(); hexPreviewedRef.current = false;
-      syncApplied({ value: savedValue ?? value, hex: committed, hsv: hsvOf(committed) });
-    }
+    discardHexPreview();
     setDraft({ ...current, hex, hexError: undefined });
   };
-  const commitHex = (source: 'enter' | 'blur') => {
+  const commitDraft = (source: 'enter' | 'blur', field: 'hex' | Channel) => {
     if (source === 'blur' && reloadBusy.current) return;
-    const current = getDraft(), raw = current?.hex;
-    if (raw === undefined) return;
-    const valid = validHex(raw);
-    if (!valid) { setDraft({ ...current, hex: raw, hexError: t('#RRGGBB 형식으로 입력하세요.') }); return; }
-    applyColor(valid, hsvOf(valid), isCustom);
+    const current = getDraft();
+    if (field === 'hex' ? current?.hex === undefined : current?.nums?.[field] === undefined) return;
+    const settled = resolveColorDraft(current, isCustom ? committed : appliedRef.current.hex);
+    if (settled.invalid) { discardHexPreview(); setDraft(settled.nextDraft); return; }
+    if (settled.value === undefined) return;
+    applyColor(settled.value, hsvOf(settled.value), field === 'hex' ? isCustom : true);
   };
   const changeChannel = (key: Channel, raw: string) => {
     const current = getDraft();
@@ -160,19 +217,11 @@ function useColorDrafts({ value, savedValue, getDraft, setDraft, isCustom, choos
       numErrors: { ...current?.numErrors, [key]: undefined },
     });
   };
-  const commitChannel = (key: Channel, max: number, source: 'enter' | 'blur') => {
-    if (source === 'blur' && reloadBusy.current) return;
-    const current = getDraft(), raw = current?.nums?.[key];
-    if (raw === undefined) return;
-    const parsed = parseChannel(raw, max);
-    if (parsed === null) {
-      setDraft({ ...current, nums: { ...current?.nums, [key]: raw }, numErrors: { ...current?.numErrors, [key]: t('0~{0} 정수를 입력하세요.', max) } });
-      return;
-    }
-    const nextHsv = { ...appliedRef.current.hsv, [key]: key === 'h' ? parsed : parsed / 100 };
-    applyColor(hexOf(nextHsv), nextHsv, true);
+  return {
+    applied, appliedRef, resetToSaved, applyColor, changeHex, changeChannel,
+    commitHex: (source: 'enter' | 'blur') => commitDraft(source, 'hex'),
+    commitChannel: (key: Channel, source: 'enter' | 'blur') => commitDraft(source, key),
   };
-  return { applied, appliedRef, resetToSaved, applyColor, changeHex, commitHex, changeChannel, commitChannel };
 }
 export function ColorControls({ value, savedValue, draft, getDraft, setDraft, colors, isCustom, choose, onDiscard }: {
   value: string; savedValue?: string; draft?: ColorInputDraft;
@@ -181,7 +230,7 @@ export function ColorControls({ value, savedValue, draft, getDraft, setDraft, co
   choose: (value: string, commit: boolean) => UpdateResult; onDiscard: () => void;
 }) {
   const state = useColorDrafts({ value, savedValue, getDraft, setDraft, isCustom, choose, onDiscard });
-  const hexHandlers = useCommitHandlers(state.commitHex);
+  const hexHandlers = useTextCommit(state.commitHex);
   return <div className="theme-color-controls">
     <div className="theme-palette-colors">{colors.map((color, i) => <ColorChoice key={color} color={color} label={t('색 {0}', i + 1)}
       onPress={() => { state.applyColor(color, hsvOf(color), true); }} />)}</div>
@@ -199,7 +248,7 @@ export function ColorControls({ value, savedValue, draft, getDraft, setDraft, co
       return <ChannelRow key={key} label={name} max={max} amount={amount} draft={draft?.nums?.[key]} error={draft?.numErrors?.[key] ?? ''}
         onSlide={next => slide(next, false)} onSlideEnd={next => slide(next, true)}
         onDraftChange={raw => state.changeChannel(key, raw)}
-        onCommit={source => state.commitChannel(key, max, source)} />;
+        onCommit={source => state.commitChannel(key, source)} />;
     })}
     <TextInput label={t('16진수')} value={draft?.hex ?? state.applied.hex} maxLength={7} autoComplete="off" spellCheck="false"
       error={draft?.hexError || undefined} {...hexHandlers} onChange={state.changeHex} />
