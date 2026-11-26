@@ -4,14 +4,15 @@ import { useApi } from '../../data';
 import type { QuotaAccount } from './QuotaAccounts';
 
 export function useQuotaRefresh(rows: readonly QuotaAccount[] | undefined, visible: boolean, engine?: string) {
-  const api = useApi(), pendingAt = useRef(0), entered = useRef(false), alive = useRef(false);
+  const api = useApi(), pendingAt = useRef(0), refreshSeq = useRef(0), entered = useRef(false), alive = useRef(false);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const finish = useCallback(() => { pendingAt.current = 0; setPending(false); }, []);
+  const finish = useCallback(() => { pendingAt.current = 0; refreshSeq.current++; setPending(false); }, []);
   const refresh = useCallback(() => {
     if (!visible || !engine || engine === 'stopped' || pendingAt.current) return;
-    const start = Date.now(); pendingAt.current = start; setPending(true); setError('');
+    const seq = ++refreshSeq.current;
+    pendingAt.current = Date.now(); setPending(true); setError('');
     void api.post('/quota/refresh', {}).catch(failure => {
-      if (pendingAt.current !== start) return;
+      if (refreshSeq.current !== seq) return;
       pendingAt.current = 0;
       if (alive.current) { setPending(false); setError(`${t('조회 실패')} · ${failure instanceof Error ? failure.message : String(failure)}`); }
     });

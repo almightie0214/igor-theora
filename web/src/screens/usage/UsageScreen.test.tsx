@@ -141,3 +141,43 @@ it('revokes old query/visibility ownership, coalesces invalidations and retains 
   await settle(); expect(screen.queryByRole('button', { name: '기간 되돌리기' })).toBeNull();
   await waitFor(() => expect(screen.queryByText('조회 중')).toBeNull());
 });
+
+it('preserves in-progress detail table resize width, horizontal scroll and active drag across SSE usage refreshes', async () => {
+  const f = mountUsage();
+  const grid = await screen.findByRole('grid', { name: '상세 사용량' });
+  const scroller = grid.closest<HTMLElement>('.table-scroll')!;
+  scroller.scrollLeft = 64;
+  const handle = () => within(grid).getByRole('slider', { name: /모델 열 너비/ }) as HTMLInputElement;
+  const resizer = handle().parentElement!;
+  const before = Number(handle().value);
+  const pointer = (type: string, target: Document | Element, x: number) => {
+    const event = new PointerEvent(type, { pointerId: 7, pointerType: 'mouse', button: 0, bubbles: true, clientX: x });
+    Object.defineProperties(event, { pageX: { value: x }, pageY: { value: 0 } });
+    fireEvent(target, event);
+  };
+  pointer('pointerdown', resizer, 120);
+  pointer('pointermove', document, 170);
+  expect(Number(handle().value)).toBe(before + 50);
+
+  const beforeReads = f.reads().length;
+  const refreshed = deferred<Response>();
+  f.state.reply = refreshed.promise;
+  await act(async () => f.store.tables({ project: 'A', tables: ['usage'] }));
+  expect(f.reads().length).toBe(beforeReads + 1);
+  const baseData = data(f.latest());
+  const updated = { ...baseData, rows: [...baseData.rows!, { ...baseData.rows![0], key: 'm3' }] };
+  f.state.reply = null;
+  await act(async () => refreshed.resolve(Response.json(updated)));
+  await settle();
+  expect(within(grid).getByText('m3')).toBeTruthy();
+
+  expect(Number(handle().value)).toBe(before + 50);
+  expect(scroller.scrollLeft).toBe(64);
+  expect(resizer.isConnected).toBe(true);
+  // Active drag still responds to subsequent pointermove and commits on pointerup.
+  pointer('pointermove', document, 190);
+  expect(Number(handle().value)).toBe(before + 70);
+  pointer('pointerup', document, 190);
+  expect(Number(handle().value)).toBe(before + 70);
+  expect(scroller.scrollLeft).toBe(64);
+});

@@ -227,3 +227,44 @@ it('routes mixed selected Tasks to separate start and stop batches, ignores stop
   await user.click(await screen.findByRole('option', { name: 'Beta' }));
   expect(screen.getByRole('button', { name: 'Task 선택' }).getAttribute('aria-pressed')).toBe('false');
 });
+
+it('keeps a bulk confirmation fixed to server-key search matches even after clearing the search query', async () => {
+  const requests = new Requests(), user = userEvent.setup();
+  const matched = task('matched', { seq: 1, title: 'Alpha target', execution: {} });
+  const hidden = task('other', { seq: 2, title: 'Unmatched task', execution: {} });
+  fixture([matched, hidden], {
+    path: '/tasks?project=A&view=status&q=spec-needle',
+    fetch: (path, init) => path.startsWith('/api/project-search')
+      ? Promise.resolve(Response.json({
+        q: 'spec-needle', partial: false, projects: [{ id: 'A', name: 'Alpha' }],
+        matches: [{ project: 'A', goal: 'g', id: 'matched', seq: 1, title: 'Alpha target', status: 'ready' }],
+        goals: [],
+      }))
+      : requests.fetch(path, init),
+  });
+  await screen.findByRole('link', { name: 'Alpha target' });
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Unmatched task' })).toBeNull());
+
+  await user.click(screen.getByRole('button', { name: 'Task 선택' }));
+  await user.click(within(bar()).getByRole('button', { name: '전체' }));
+  expect(within(bar()).getByText('선택 1개')).toBeTruthy();
+
+  await user.click(within(bar()).getByRole('button', { name: '시작' }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/matched']);
+
+  // Clearing the search query restores all board rows, but the opened confirmation list must not grow.
+  await act(async () => {
+    history.pushState({}, '', '/tasks?project=A&view=status');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByRole('link', { name: 'Unmatched task', hidden: true });
+  expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/matched']);
+
+  await user.click(within(dialog).getByRole('button', { name: '시작' }));
+  await waitFor(() => expect(requests.calls).toHaveLength(1));
+  expect(executionBody(requests, 0)).toEqual({
+    project: 'A', scope: 'tasks', action: 'start', targets: ['g/matched'], expected_generation: 10,
+  });
+  await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
+});

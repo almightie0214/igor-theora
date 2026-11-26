@@ -241,3 +241,31 @@ it('handles non-monotonic s1 -> s2 -> s1 signals across failure recovery, hidden
   await flush();
   expect(inflight.project('A', 's1')).toMatchObject({ data: 'second', running: false, fresh: true, confirmed: true });
 });
+
+it('ignores late failures from aborted unmount/hide rounds and rejects first-A replies across target A -> B -> A', async () => {
+  const leaving = new RoundReader<string>(), rec = recorder<string>();
+  leaving.sync({ target: 'A', signal: 's1', visible: true, run: rec.run });
+  leaving.pause();
+  expect(rec.calls[0].signal.aborted).toBe(true);
+  rec.calls[0].reject(new Error('aborted failure'));
+  await flush();
+  expect(leaving.getSnapshot().error).toBeUndefined();
+  expect(leaving.getSnapshot().running).toBe(false);
+
+  const aba = new RoundReader<string>(), recAba = recorder<string>();
+  aba.sync({ target: 'A', signal: 's1', visible: true, run: recAba.run });
+  aba.sync({ target: 'B', signal: 's1', visible: true, run: recAba.run });
+  aba.sync({ target: 'A', signal: 's1', visible: true, run: recAba.run });
+  expect(recAba.calls).toHaveLength(3);
+  expect(recAba.calls[0].signal.aborted).toBe(true);
+  expect(recAba.calls[1].signal.aborted).toBe(true);
+  recAba.calls[0].resolve('stale first A');
+  recAba.calls[1].reject(new Error('late B failure'));
+  await flush();
+  expect(aba.getSnapshot()).toMatchObject({ target: 'A', running: true, fresh: false, confirmed: false });
+  expect(aba.getSnapshot().data).toBeUndefined();
+  expect(aba.getSnapshot().error).toBeUndefined();
+  recAba.calls[2].resolve('fresh second A');
+  await flush();
+  expect(aba.getSnapshot()).toMatchObject({ target: 'A', data: 'fresh second A', running: false, fresh: true, confirmed: true });
+});

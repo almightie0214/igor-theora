@@ -120,3 +120,54 @@ it.each(['newer', 'edit body'])('retries frozen edit version/payload while prese
   expect(f.paths[1]).toBe('/design/queue/edit?project=B'); expect(f.owner.get(f.key).draft.text).toBe(text);
   expect(f.owner.get(f.key).draft.files).toHaveLength(0); expect(f.owner.get(f.key).draft.edit).toBeUndefined();
 });
+
+it('preserves leading/trailing spaces, trailing newlines and Unicode in storage and send, and restores multiple rejections in send order', async () => {
+  const first = deferred<Response>(), second = deferred<Response>(), third = deferred<Response>();
+  const arrived = [deferred<void>(), deferred<void>(), deferred<void>()];
+  const replies = [first.promise, second.promise, third.promise];
+  let index = 0;
+  const f = await fixture(async () => {
+    const current = index++;
+    arrived[current].resolve();
+    return replies[current];
+  });
+  const exact = '  앞 공백 · 한글 😀 · \u200d끝 줄바꿈  \n\n';
+  f.owner.change(f.key, { text: exact });
+  await f.owner.settle();
+  expect(f.storage.values.get(f.key)?.text).toBe(exact);
+
+  const send1 = f.send(); await arrived[0].promise;
+  f.owner.change(f.key, { text: '두 번째 메시지\n' });
+  first.resolve(Response.json({ error: 'first rejected' }, { status: 400 }));
+  await send1;
+
+  const send2 = f.send(); await arrived[1].promise;
+  f.owner.change(f.key, { text: '세 번째 작성 중' });
+  second.resolve(Response.json({ error: 'second rejected' }, { status: 400 }));
+  await send2;
+
+  expect(f.calls.map(body => body.text)).toEqual([exact, '두 번째 메시지\n']);
+  const rejected = f.owner.get(f.key).draft.requests;
+  expect(rejected.map(item => [item.state, item.payload.text])).toEqual([
+    ['rejected', exact],
+    ['rejected', '두 번째 메시지\n'],
+  ]);
+
+  // Restore each rejected request separately in send order.
+  f.owner.change(f.key, { text: '' });
+  expect(await f.owner.restore(f.key, rejected[0])).toBe(true);
+  expect(f.owner.get(f.key).draft.text).toBe(exact);
+  expect(f.owner.get(f.key).draft.requests.map(item => item.payload.text)).toEqual(['두 번째 메시지\n']);
+
+  const send3 = f.send(); await arrived[2].promise;
+  third.resolve(Response.json({ chat: 7, turn: 31 }));
+  await send3;
+  expect(f.calls[2].text).toBe(exact);
+  expect(f.calls[2].request_id).not.toBe(f.calls[0].request_id);
+
+  const remaining = f.owner.get(f.key).draft.requests;
+  expect(remaining).toHaveLength(1);
+  expect(await f.owner.restore(f.key, remaining[0])).toBe(true);
+  expect(f.owner.get(f.key).draft.text).toBe('두 번째 메시지\n');
+  expect(f.owner.get(f.key).draft.requests).toHaveLength(0);
+});
