@@ -109,19 +109,18 @@
 .decision-history .answer-source {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
-  margin-top: var(--sp-1);
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
 }
-.decision-history .answer-source-block {
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+.decision-history .answer-source-block + .answer-source-block {
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
 }
 .decision-history .answer-source-head {
-  font-size: var(--fs-sm);
-  line-height: 18px;
+  font-size: var(--fs-lg);
+  line-height: 22px;
   font-weight: 600;
-  color: var(--text-sub);
+  color: var(--text);
   margin-bottom: var(--sp-1);
 }
 .decision-history .answer-source-entry + .answer-source-entry {
