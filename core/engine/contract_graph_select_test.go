@@ -17,6 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -30,6 +31,7 @@ func TestGraphTestSelect(t *testing.T) {
 	t.Run("rounds", fixtureBubble(checkGraphSelectRounds))
 	t.Run("all_rerun", checkAllRerun)
 	t.Run("shared_base_graph", fixtureBubble(checkSharedBaseGraph))
+	t.Run("prepared_dirs", checkPreparedDirs)
 }
 
 func selectDecl(id, runner, testCase, hash string) codegraph.Decl {
@@ -279,10 +281,19 @@ type graphGate struct {
 	baseHold  chan struct{} // when set, a base checkout's prepare signals entered and waits for it
 }
 
-func (g *graphGate) Prepare(_ context.Context, dir string, items []gate.PrepareOption, _ gate.Options) ([]gate.CommandResult, func() error, error) {
+func (g *graphGate) Prepare(_ context.Context, dir string, items []gate.PrepareOption, opts gate.Options) ([]gate.CommandResult, func() error, error) {
 	if g.baseHold != nil && strings.HasSuffix(dir, "-gate-base") {
 		closeOnce(g.entered)
 		<-g.baseHold
+	}
+	// Like gate.Prepare, the output is a directory link into an archive under the prepare cache.
+	output := items[0].Outputs[0]
+	archive, link := filepath.Join(opts.PrepareCacheDir, "h1", "out", output), filepath.Join(dir, output)
+	if err := os.MkdirAll(archive, 0o755); err != nil {
+		return nil, nil, err
+	}
+	if err := fileio.LinkDir(archive, link); err != nil {
+		return nil, nil, err
 	}
 	g.mu.Lock()
 	g.prepared = append(g.prepared, dir)
@@ -290,6 +301,9 @@ func (g *graphGate) Prepare(_ context.Context, dir string, items []gate.PrepareO
 	release := func() error {
 		if _, err := os.Stat(dir); err != nil {
 			return fmt.Errorf("prepare released after its checkout was removed: %w", err)
+		}
+		if err := fileio.UnlinkDir(link); err != nil {
+			return err
 		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -505,6 +519,41 @@ func assertSelectPrepare(t *testing.T, f *fixture, g *graphGate) {
 			t.Fatalf("candidate prepare ran outside the task tree: %q", g.prepared)
 		}
 	}
+	if _, err := os.Lstat(filepath.Join(tree, "deps")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("prepare link left in the task tree: %v", err)
+	}
+}
+
+// Only a declared output linked to its own archive output reaches the graph build as a prepared directory.
+func checkPreparedDirs(t *testing.T) {
+	root, cache := t.TempDir(), t.TempDir()
+	link := func(target, rel string) {
+		t.Helper()
+		designOK(t, os.MkdirAll(target, 0o755))
+		designOK(t, os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755))
+		designOK(t, fileio.LinkDir(target, filepath.Join(root, rel)))
+		t.Cleanup(func() { _ = fileio.UnlinkDir(filepath.Join(root, rel)) })
+	}
+	archive := filepath.Join(cache, "h1", "out", "web", "node_modules")
+	link(archive, "web/node_modules")
+	link(t.TempDir(), "foreign")
+	link(archive, "lib")
+	designOK(t, os.MkdirAll(filepath.Join(root, "real"), 0o755))
+	dirs, err := preparedDirs(root, PreparedLinks{CacheDir: cache, Items: []config.GatePrepare{{Outputs: []string{"web/node_modules", "real", "missing"}}}})
+	designOK(t, err)
+	target, err := filepath.EvalSymlinks(archive)
+	designOK(t, err)
+	if want := []codegraph.PreparedDir{{Rel: "web/node_modules", Target: target}}; !reflect.DeepEqual(dirs, want) {
+		t.Fatalf("prepared dirs = %+v, want %+v", dirs, want)
+	}
+	for _, output := range []string{"foreign", "lib"} {
+		if _, err := preparedDirs(root, PreparedLinks{CacheDir: cache, Items: []config.GatePrepare{{Outputs: []string{output}}}}); err == nil {
+			t.Errorf("%s: a link outside its own archive output was accepted", output)
+		}
+	}
+	if dirs, err := preparedDirs(root, PreparedLinks{CacheDir: cache}); err != nil || dirs != nil {
+		t.Fatalf("no prepare items = %+v, %v", dirs, err)
+	}
 }
 
 func assertSelectEvents(t *testing.T, f *fixture) {
@@ -625,7 +674,7 @@ func checkSharedBaseGraph(t *testing.T) {
 	results := make(chan built, 2)
 	start := func(runID int64) {
 		go func() {
-			graph, err := f.e.baseGraph(f.ctx, &attemptState{runID: runID}, f.base, definition, gate.Options{})
+			graph, err := f.e.baseGraph(f.ctx, &attemptState{runID: runID}, f.base, definition, gate.Options{PrepareCacheDir: f.e.gateCacheDir("prepare")})
 			results <- built{graph, err}
 		}()
 	}

@@ -91,6 +91,7 @@ func runProjectGate(ctx context.Context, project string, definition config.Gate,
 	}
 	opts.Tests, err = engine.SelectTests(ctx, engine.TestSelection{
 		Root: project, CacheDir: filepath.Join(project, ".theora", "codegraph"), Definition: definition, Changes: changed, All: all,
+		Prepared: engine.PreparedLinks{CacheDir: opts.PrepareCacheDir, Items: definition.Prepare},
 		BaseGraph: func(ctx context.Context) (*codegraph.Graph, error) {
 			git, err := openGateGit(ctx, project)
 			if err != nil {
@@ -122,16 +123,19 @@ func gateBaseGraph(ctx context.Context, git gateGit, project, base string, defin
 	if err := git.repo.AddWorktree(ctx, path, "", base); err != nil {
 		return nil, err
 	}
+	prepareDir := filepath.Join(project, ".theora", "prepare")
+	var prepared engine.PreparedLinks
 	if data, readErr := os.ReadFile(filepath.Join(path, "theora.gate.json")); readErr == nil {
 		if own, parseErr := config.ParseGate(data); parseErr == nil && len(own.Prepare) > 0 {
-			_, cleanup, prepErr := gate.Prepare(ctx, path, engine.GateOptions(own).Prepare, gate.Options{PrepareCacheDir: filepath.Join(project, ".theora", "prepare")})
+			_, cleanup, prepErr := gate.Prepare(ctx, path, engine.GateOptions(own).Prepare, gate.Options{PrepareCacheDir: prepareDir})
 			defer func() { err = errors.Join(err, cleanup()) }()
 			if prepErr != nil {
 				return nil, prepErr
 			}
+			prepared = engine.PreparedLinks{CacheDir: prepareDir, Items: own.Prepare}
 		}
 	}
-	return engine.BuildGraph(ctx, path, filepath.Join(project, ".theora", "codegraph"), definition, codegraph.BuildOptions{})
+	return engine.BuildGraph(ctx, path, filepath.Join(project, ".theora", "codegraph"), definition, prepared, codegraph.BuildOptions{})
 }
 
 // gateGit runs every gate Git command through core/gitops, which disables hooks and fsmonitor.

@@ -697,7 +697,7 @@ func testTSAuxCollectorLinkAndForbiddenBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctxFiles, links, _, err := collectTSProjectInputs(context.Background(), absRoot, realRoot, spec, tsFiles)
+			ctxFiles, links, _, err := collectTSProjectInputs(context.Background(), absRoot, depBoundary{realRoot: realRoot}, spec, tsFiles)
 			if err != nil {
 				t.Fatalf("collectTSProjectInputs: %v", err)
 			}
@@ -781,7 +781,7 @@ func testTSPackageInternalForbiddenLinks(t *testing.T) {
 				{RelPath: "node_modules/types-pkg/hidden/types.d.ts", Op: "file"},
 				{AbsPath: filepath.Join(pkgDir, "hidden", "types.d.ts"), Op: "file"},
 			} {
-				if got := evalSingleExtProbe(absRoot, realRoot, pr); got != "" {
+				if got := evalSingleExtProbe(absRoot, depBoundary{realRoot: realRoot}, pr); got != "" {
 					t.Fatalf("evalSingleExtProbe(%+v) read forbidden target: %q", pr, got)
 				}
 			}

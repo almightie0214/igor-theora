@@ -145,7 +145,8 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, 
 // selectGateTests picks every test entry's cases over base..candidate or prior..candidate and returns the
 // candidate graph when selection built or reused one.
 func (e *Engine) selectGateTests(ctx context.Context, a *attemptState, root string, definition config.Gate, run gate.Options, opts *gate.Options, plans []testReuse, prior *priorGate, base string, priorChanges, baseChanges []gate.FileChange) ([]gateSkipCommand, *codegraph.Graph, error) {
-	sel := &caseSelector{root: root, cacheDir: e.gateCacheDir("codegraph"), definition: definition, build: e.graphBuildOptions()}
+	sel := &caseSelector{root: root, cacheDir: e.gateCacheDir("codegraph"), definition: definition, build: e.graphBuildOptions(),
+		prepared: PreparedLinks{CacheDir: run.PrepareCacheDir, Items: definition.Prepare}}
 	baseRange := &selectRange{changes: changePaths(baseChanges), from: func(ctx context.Context) (*codegraph.Graph, error) {
 		return e.baseGraph(ctx, a, base, definition, run)
 	}}

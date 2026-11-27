@@ -4,13 +4,17 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -26,6 +30,7 @@ const (
 type TestSelection struct {
 	Root, CacheDir string
 	Definition     config.Gate
+	Prepared       PreparedLinks // Prepare items already linked into Root.
 	Changes        []string
 	All            bool
 	BaseGraph      func(context.Context) (*codegraph.Graph, error) // Graph of the range start, read only when needed.
@@ -34,7 +39,7 @@ type TestSelection struct {
 // SelectTests runs every case on All or a changed definition or runner config, skips without building a
 // graph when nothing changed, and otherwise keeps the cases the changed declarations reach in reverse.
 func SelectTests(ctx context.Context, s TestSelection) ([]gate.TestOption, error) {
-	sel := &caseSelector{root: s.Root, cacheDir: s.CacheDir, definition: s.Definition, all: s.All}
+	sel := &caseSelector{root: s.Root, cacheDir: s.CacheDir, definition: s.Definition, prepared: s.Prepared, all: s.All}
 	r := &selectRange{changes: s.Changes, from: s.BaseGraph}
 	tests := GateOptions(s.Definition).Tests
 	for i, t := range s.Definition.Tests {
@@ -46,18 +51,84 @@ func SelectTests(ctx context.Context, s TestSelection) ([]gate.TestOption, error
 	return tests, nil
 }
 
-// BuildGraph builds the declaration graph of root within the definition's source scope.
-func BuildGraph(ctx context.Context, root, cacheDir string, definition config.Gate, opts codegraph.BuildOptions) (*codegraph.Graph, error) {
+// PreparedLinks names the prepare items a successful Prepare linked into a checkout and the directory holding
+// their archives.
+type PreparedLinks struct {
+	CacheDir string
+	Items    []config.GatePrepare
+}
+
+// BuildGraph builds the declaration graph of root within the definition's source scope; the prepared outputs
+// linked into root are read as dependencies.
+func BuildGraph(ctx context.Context, root, cacheDir string, definition config.Gate, prepared PreparedLinks, opts codegraph.BuildOptions) (*codegraph.Graph, error) {
 	var spec codegraph.SourceSpec
 	if definition.Sources != nil {
 		spec = codegraph.SourceSpec{Roots: definition.Sources.Roots, Exclude: definition.Sources.Exclude}
 	}
+	dirs, err := preparedDirs(root, prepared)
+	if err != nil {
+		return nil, err
+	}
+	opts.Prepared = dirs
 	return codegraph.Build(ctx, root, cacheDir, spec, opts)
+}
+
+// preparedDirs maps each declared output linked into root to the archive it resolves to. A link must end in
+// its own output under one archive of the cache directory; an output that is no link was not prepared here.
+func preparedDirs(root string, prepared PreparedLinks) ([]codegraph.PreparedDir, error) {
+	if len(prepared.Items) == 0 {
+		return nil, nil
+	}
+	cache, err := filepath.EvalSymlinks(prepared.CacheDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var dirs []codegraph.PreparedDir
+	for _, item := range prepared.Items {
+		for _, output := range item.Outputs {
+			link := filepath.Join(root, filepath.FromSlash(output))
+			if ok, err := fileio.IsDirLink(link); err != nil || !ok {
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					return nil, err
+				}
+				continue
+			}
+			target, err := linkTarget(link)
+			if err != nil {
+				return nil, err
+			}
+			if !archivedOutput(cache, target, output) {
+				return nil, fmt.Errorf("prepare output %s links outside its archive: %s", output, target)
+			}
+			dirs = append(dirs, codegraph.PreparedDir{Rel: path.Clean(output), Target: target})
+		}
+	}
+	return dirs, nil
+}
+
+// archivedOutput reports whether target is <cache>/<archive>/out/<output>, compared by path segment.
+func archivedOutput(cache, target, output string) bool {
+	rel, err := filepath.Rel(cache, target)
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	return cache != "" && err == nil && filepath.IsLocal(rel) && len(parts) > 2 && parts[1] == "out" && path.Join(parts[2:]...) == path.Clean(output)
+}
+
+// linkTarget reads a directory link, a Windows junction included, and resolves the directory it names.
+func linkTarget(link string) (string, error) {
+	target, err := os.Readlink(link)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(link), target)
+	}
+	return filepath.EvalSymlinks(target)
 }
 
 type caseSelector struct {
 	root, cacheDir string
 	definition     config.Gate
+	prepared       PreparedLinks
 	build          codegraph.BuildOptions
 	all            bool
 	cand           *codegraph.Graph
@@ -76,7 +147,7 @@ type testDecl struct {
 
 func (s *caseSelector) candidate(ctx context.Context) (*codegraph.Graph, error) {
 	if s.cand == nil {
-		g, err := BuildGraph(ctx, s.root, s.cacheDir, s.definition, s.build)
+		g, err := BuildGraph(ctx, s.root, s.cacheDir, s.definition, s.prepared, s.build)
 		if err != nil {
 			return nil, err
 		}
@@ -371,6 +442,7 @@ func (e *Engine) buildCheckout(ctx context.Context, path, commit string, definit
 	if err != nil && !errors.Is(err, gitops.ErrFileNotFound) && !errors.As(err, &invalid) {
 		return nil, err
 	}
+	var prepared PreparedLinks
 	if err == nil && len(own.Prepare) > 0 {
 		_, cleanup, prepErr := e.deps.Gate.Prepare(ctx, path, prepareOptions(own.Prepare), run)
 		if cleanup != nil {
@@ -379,8 +451,9 @@ func (e *Engine) buildCheckout(ctx context.Context, path, commit string, definit
 		if prepErr != nil {
 			return nil, prepErr
 		}
+		prepared = PreparedLinks{CacheDir: run.PrepareCacheDir, Items: own.Prepare}
 	}
-	return BuildGraph(ctx, path, e.gateCacheDir("codegraph"), definition, e.graphBuildOptions())
+	return BuildGraph(ctx, path, e.gateCacheDir("codegraph"), definition, prepared, e.graphBuildOptions())
 }
 
 // keepPriorGate publishes the attempt's last candidate gate so a later job of the same attempt can reuse it.

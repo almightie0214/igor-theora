@@ -112,6 +112,7 @@ func loadJSONKeys(ctx context.Context, files []sourceFile, cache *diskCache) (ma
 
 type tsProjectInputCollector struct {
 	ds           *discoveryState
+	bound        depBoundary
 	seen         map[string]int
 	dirValid     map[string]bool
 	scannedNM    map[string]bool
@@ -125,7 +126,7 @@ type tsProjectInputCollector struct {
 // collectTSProjectInputs collects all boundary-allowed project files that TypeScript/CSS analysis
 // may read for type/config/asset resolution (project TS/JS, non-lockfile JSON, and CSS files
 // outside tsFiles) plus node_modules link plans, while tsFiles remains the declaration scope.
-func collectTSProjectInputs(ctx context.Context, absRoot, realRoot string, spec SourceSpec, tsFiles []sourceFile) ([]sourceFile, []tsPlannedLink, []string, error) {
+func collectTSProjectInputs(ctx context.Context, absRoot string, bound depBoundary, spec SourceSpec, tsFiles []sourceFile) ([]sourceFile, []tsPlannedLink, []string, error) {
 	_, explicit, err := normalizeRoots(spec.Roots)
 	if err != nil {
 		return nil, nil, nil, err
@@ -136,9 +137,10 @@ func collectTSProjectInputs(ctx context.Context, absRoot, realRoot string, spec 
 	}
 	col := &tsProjectInputCollector{
 		ds: &discoveryState{
-			absRoot: absRoot, realRoot: realRoot, spec: spec, explicitRoots: explicit,
+			absRoot: absRoot, realRoot: bound.realRoot, spec: spec, explicitRoots: explicit,
 			excludeHasNegate: slices.ContainsFunc(spec.Exclude, func(p string) bool { return strings.HasPrefix(strings.TrimSpace(p), "!") }),
 		},
+		bound:        bound,
 		seen:         make(map[string]int),
 		dirValid:     map[string]bool{".": true},
 		scannedNM:    make(map[string]bool),
@@ -223,10 +225,10 @@ func (c *tsProjectInputCollector) scanNodeModulesInDir(ctx context.Context, relD
 	if relDir != "." {
 		nmRel = relDir + "/node_modules"
 	}
-	if !isRealDir(nmSrc) {
+	if !isRealDir(nmSrc) && !c.bound.isPreparedLink(nmRel) {
 		return nil
 	}
-	dirLinks, foundWS, hasForb := inspectNodeModulesDir(c.ds.realRoot, nmSrc, nmRel, true)
+	dirLinks, foundWS, hasForb := inspectNodeModulesDir(c.bound, nmSrc, nmRel, true)
 	c.links = append(c.links, dirLinks...)
 	if hasForb && len(dirLinks) == 0 {
 		c.nmDirs = append(c.nmDirs, nmRel)
@@ -350,7 +352,7 @@ func isTSAnalysisInputFile(rel string) bool {
 	return strings.EqualFold(path.Ext(rel), ".css") || classifySourceFile(rel) == "ts" || classifySourceFile(rel) == "json"
 }
 
-func inspectNodeModulesDir(realRoot, dirPath, dirRel string, topLevel bool) ([]tsPlannedLink, []string, bool) {
+func inspectNodeModulesDir(bound depBoundary, dirPath, dirRel string, topLevel bool) ([]tsPlannedLink, []string, bool) {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
 		return nil, nil, false
@@ -361,11 +363,11 @@ func inspectNodeModulesDir(realRoot, dirPath, dirRel string, topLevel bool) ([]t
 	for _, e := range entries {
 		pkgPath, pkgRel := filepath.Join(dirPath, e.Name()), dirRel+"/"+e.Name()
 		if topLevel && strings.HasPrefix(e.Name(), "@") && !isLinkMode(e.Type()) && e.IsDir() {
-			subLinks, subWS, subForb := inspectNodeModulesDir(realRoot, pkgPath, pkgRel, false)
+			subLinks, subWS, subForb := inspectNodeModulesDir(bound, pkgPath, pkgRel, false)
 			perPkg, wsDirs, hasForbidden = append(perPkg, subLinks...), append(wsDirs, subWS...), hasForbidden || subForb
 			continue
 		}
-		link, ws, ok, forb := classifyNodeModulesEntry(realRoot, pkgPath, pkgRel)
+		link, ws, ok, forb := classifyNodeModulesEntry(bound, pkgPath, pkgRel)
 		hasForbidden = hasForbidden || forb
 		if ok {
 			perPkg = append(perPkg, link)
@@ -376,7 +378,7 @@ func inspectNodeModulesDir(realRoot, dirPath, dirRel string, topLevel bool) ([]t
 	}
 	if topLevel && len(wsDirs) == 0 && !hasForbidden {
 		resolved := dirPath
-		if r, err := filepath.EvalSymlinks(dirPath); err == nil {
+		if r, err := resolveLinkTarget(dirPath); err == nil {
 			resolved = r
 		}
 		return []tsPlannedLink{{DstRel: dirRel, ExternalSrc: resolved}}, nil, false
@@ -384,19 +386,19 @@ func inspectNodeModulesDir(realRoot, dirPath, dirRel string, topLevel bool) ([]t
 	return perPkg, wsDirs, hasForbidden
 }
 
-func classifyNodeModulesEntry(realRoot, absEntry, dstRel string) (tsPlannedLink, string, bool, bool) {
+func classifyNodeModulesEntry(bound depBoundary, absEntry, dstRel string) (tsPlannedLink, string, bool, bool) {
 	resolved, err := resolveLinkTarget(absEntry)
 	if err != nil {
 		return tsPlannedLink{}, "", false, false
 	}
-	if isForbiddenProjectPath(realRoot, resolved) {
+	if bound.forbidden(resolved) {
 		return tsPlannedLink{}, "", false, true
 	}
 	info, err := os.Stat(resolved)
 	if err != nil || !info.IsDir() {
 		return tsPlannedLink{}, "", false, false
 	}
-	if relTarget, ok := localWorkspaceRel(realRoot, resolved); ok {
+	if relTarget, ok := localWorkspaceRel(bound.realRoot, resolved); ok {
 		return tsPlannedLink{DstRel: dstRel, WorkspaceRel: relTarget}, relTarget, true, false
 	}
 	return tsPlannedLink{DstRel: dstRel, ExternalSrc: resolved}, "", true, false
@@ -416,13 +418,13 @@ func hasForbiddenRelSegment(rel string) bool {
 	})
 }
 
-func resolvesIntoForbiddenProjectPath(realRoot, p string) bool {
+func resolvesIntoForbiddenProjectPath(bound depBoundary, p string) bool {
 	for cur, prev := filepath.Clean(p), ""; p != "" && cur != prev; prev, cur = cur, filepath.Dir(cur) {
-		if isForbiddenProjectPath(realRoot, cur) {
+		if bound.forbidden(cur) {
 			return true
 		}
 		if resolved, err := resolveLinkTarget(cur); err == nil {
-			return isForbiddenProjectPath(realRoot, resolved)
+			return bound.forbidden(resolved)
 		}
 	}
 	return false
@@ -505,20 +507,20 @@ func digestObservedExtDeps(observed []tsObservedDep) ([]tsDepProbe, string) {
 	return probes, sha256Hex(parts...)
 }
 
-func evalTSExtProbes(absRoot, realRoot string, probes []tsDepProbe) string {
+func evalTSExtProbes(absRoot string, bound depBoundary, probes []tsDepProbe) string {
 	if len(probes) == 0 {
 		return ""
 	}
 	parts := make([][]byte, 0, len(probes)*4)
 	for _, pr := range probes {
-		val := evalSingleExtProbe(absRoot, realRoot, pr)
+		val := evalSingleExtProbe(absRoot, bound, pr)
 		parts = append(parts, []byte(pr.RelPath), []byte(pr.AbsPath), []byte(pr.Op), []byte(val))
 	}
 	return sha256Hex(parts...)
 }
 
-func evalSingleExtProbe(absRoot, realRoot string, pr tsDepProbe) string {
-	target, ok := resolveProbeDiskPath(absRoot, realRoot, pr)
+func evalSingleExtProbe(absRoot string, bound depBoundary, pr tsDepProbe) string {
+	target, ok := resolveProbeDiskPath(absRoot, bound, pr)
 	if !ok {
 		if pr.Op == "missing" {
 			return "missing"
@@ -533,10 +535,10 @@ func evalSingleExtProbe(absRoot, realRoot string, pr tsDepProbe) string {
 			return sha256Hex(data)
 		}
 	case "readdir":
-		return hashReaddirNames(realRoot, target)
+		return hashReaddirNames(bound, target)
 	case "realpath":
-		if resolved, err := resolveLinkTarget(target); err == nil && !isForbiddenProjectPath(realRoot, resolved) {
-			return normalizeRealpathTarget(realRoot, resolved)
+		if resolved, err := resolveLinkTarget(target); err == nil && !bound.forbidden(resolved) {
+			return normalizeRealpathTarget(bound.realRoot, resolved)
 		}
 	}
 	return ""
@@ -562,9 +564,9 @@ func evalStatExtProbe(target, op string) string {
 	return ""
 }
 
-func resolveProbeDiskPath(absRoot, realRoot string, pr tsDepProbe) (string, bool) {
+func resolveProbeDiskPath(absRoot string, bound depBoundary, pr tsDepProbe) (string, bool) {
 	if pr.RelPath == "" {
-		return pr.AbsPath, pr.AbsPath != "" && !resolvesIntoForbiddenProjectPath(realRoot, pr.AbsPath)
+		return pr.AbsPath, pr.AbsPath != "" && !resolvesIntoForbiddenProjectPath(bound, pr.AbsPath)
 	}
 	rel := cleanSlashPath(pr.RelPath)
 	if isInvalidRelFile(rel) || hasForbiddenRelSegment(rel) {
@@ -572,38 +574,39 @@ func resolveProbeDiskPath(absRoot, realRoot string, pr tsDepProbe) (string, bool
 	}
 	segs := strings.Split(rel, "/")
 	nmIdx := slices.IndexFunc(segs, func(s string) bool { return strings.EqualFold(s, "node_modules") })
-	if nmIdx < 0 || !validateRelRealDirs(absRoot, segs[:nmIdx+1]) {
+	if nmIdx < 0 || !validateRelRealDirs(absRoot, bound, segs[:nmIdx+1]) {
 		return "", false
 	}
 	full := filepath.Join(absRoot, filepath.FromSlash(rel))
-	if resolvesIntoForbiddenProjectPath(realRoot, full) {
+	if resolvesIntoForbiddenProjectPath(bound, full) {
 		return "", false
 	}
 	return full, true
 }
 
-func validateRelRealDirs(absRoot string, segs []string) bool {
+// validateRelRealDirs requires real directories, except a verified prepared link.
+func validateRelRealDirs(absRoot string, bound depBoundary, segs []string) bool {
 	cur := absRoot
-	for _, seg := range segs {
+	for i, seg := range segs {
 		if seg == "" || seg == "." || seg == ".." || alwaysExcludedDirs[strings.ToLower(seg)] {
 			return false
 		}
 		cur = filepath.Join(cur, seg)
-		if !isRealDir(cur) {
+		if !isRealDir(cur) && !bound.isPreparedLink(strings.Join(segs[:i+1], "/")) {
 			return false
 		}
 	}
 	return true
 }
 
-func hashReaddirNames(realRoot, dir string) string {
+func hashReaddirNames(bound depBoundary, dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if resolvesIntoForbiddenProjectPath(realRoot, filepath.Join(dir, e.Name())) {
+		if resolvesIntoForbiddenProjectPath(bound, filepath.Join(dir, e.Name())) {
 			continue
 		}
 		names = append(names, e.Name())

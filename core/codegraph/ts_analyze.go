@@ -62,6 +62,8 @@ const snapS = toSlash(cfg.snap_root), realS = toSlash(cfg.real_root);
 const snapC = canon(snapS), realC = canon(realS), runC = canon(toSlash(cfg.run_dir)), scriptC = canon(toSlash(cfg.script));
 const extRoots = (cfg.allowed_ext || []).map(p => canon(toSlash(p)));
 const wsDsts = (cfg.ws_dsts || []).map(p => canon(p));
+const prepRoots = (cfg.prepared || []).map(p => canon(toSlash(p)));
+const inPrep = c => prepRoots.some(t => under(c, t));
 const blockedNM = [];
 for (let cur = dirname(cfg.snap_root), prev = ''; cur && cur !== prev; prev = cur, cur = dirname(cur)) {
   blockedNM.push(canon(toSlash(cur)) + '/node_modules');
@@ -82,6 +84,7 @@ const enoent = p => Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' })
 const toKey = raw => {
   const s = toSlash(raw), c = canon(s);
   if (c === scriptC || (under(c, runC) && !under(c, snapC)) || c.endsWith('/__theora_lib.d.ts')) return null;
+  if (inPrep(c)) return { abs: c };
   if (under(c, snapC)) {
     const rel = s.slice(snapS.length + 1);
     return rel && hasNM(rel) && !hasForbSeg(rel) && !isWS(rel) ? { rel } : null;
@@ -110,7 +113,7 @@ const rec = (k, op, val) => {
   deps.set(id, { rel: k.rel, abs: k.abs, op, val });
 };
 const isRunnerFile = c => c === scriptC || (under(c, runC) && !under(c, snapC));
-const isForbResolved = (c, allowRunner) => (allowRunner && isRunnerFile(c) ? false : under(c, snapC) ? hasForbSeg(c.slice(snapC.length + 1)) : under(c, realC) && hasForbSeg(c.slice(realC.length + 1)));
+const isForbResolved = (c, allowRunner) => (allowRunner && isRunnerFile(c) ? false : inPrep(c) ? false : under(c, snapC) ? hasForbSeg(c.slice(snapC.length + 1)) : under(c, realC) && hasForbSeg(c.slice(realC.length + 1)));
 const isForbPath = p => {
   const s = toSlash(p), c = canon(s), allowRunner = isRunnerFile(c);
   if (isForbResolved(c, allowRunner)) return true;
@@ -219,6 +222,7 @@ type tsRunnerConfig struct {
 	AllowedExt []string     `json:"allowed_ext,omitempty"`
 	WSDsts     []string     `json:"ws_dsts,omitempty"`
 	Links      []tsLinkSpec `json:"links,omitempty"`
+	Prepared   []string     `json:"prepared,omitempty"`
 }
 type tsObservedDep struct {
 	RelPath string `json:"rel,omitempty"`
@@ -245,10 +249,11 @@ type tsCacheEntry struct {
 }
 
 type tsSnapshot struct {
-	absRoot, realRoot, bundleHash, baseKey string
-	tsFiles, ctxFiles                      []sourceFile
-	rels, nmDirs                           []string
-	links                                  []tsPlannedLink
+	absRoot, bundleHash, baseKey string
+	bound                        depBoundary
+	tsFiles, ctxFiles            []sourceFile
+	rels, nmDirs                 []string
+	links                        []tsPlannedLink
 }
 
 func analyzeTS(ctx context.Context, root string, files []sourceFile, cache *diskCache, opts BuildOptions) (langOutput, error) {
@@ -263,7 +268,7 @@ func analyzeTSWithDist(ctx context.Context, root string, spec SourceSpec, files 
 	if err != nil {
 		return langOutput{}, err
 	}
-	snap, err := buildTSSnapshot(ctx, root, spec, files, bundleBytes)
+	snap, err := buildTSSnapshot(ctx, root, spec, files, bundleBytes, opts.Prepared)
 	if err != nil {
 		return langOutput{}, err
 	}
@@ -295,7 +300,7 @@ func checkContext(ctx context.Context) error {
 	return nil
 }
 
-func buildTSSnapshot(ctx context.Context, root string, spec SourceSpec, files []sourceFile, bundleBytes []byte) (tsSnapshot, error) {
+func buildTSSnapshot(ctx context.Context, root string, spec SourceSpec, files []sourceFile, bundleBytes []byte, prepared []PreparedDir) (tsSnapshot, error) {
 	absRoot, realRoot, err := validateRootDir(root)
 	if err != nil {
 		return tsSnapshot{}, err
@@ -304,13 +309,14 @@ func buildTSSnapshot(ctx context.Context, root string, spec SourceSpec, files []
 	if err != nil {
 		return tsSnapshot{}, err
 	}
-	ctxFiles, links, nmDirs, err := collectTSProjectInputs(ctx, absRoot, realRoot, spec, tsFiles)
+	bound := newDepBoundary(absRoot, realRoot, prepared)
+	ctxFiles, links, nmDirs, err := collectTSProjectInputs(ctx, absRoot, bound, spec, tsFiles)
 	if err != nil {
 		return tsSnapshot{}, err
 	}
 	bundleHash := sha256Hex(bundleBytes)
 	return tsSnapshot{
-		absRoot: absRoot, realRoot: realRoot, bundleHash: bundleHash,
+		absRoot: absRoot, bound: bound, bundleHash: bundleHash,
 		baseKey: computeTSBaseKey(bundleHash, realRoot, tsFiles, ctxFiles, links, nmDirs),
 		tsFiles: tsFiles, ctxFiles: ctxFiles, rels: rels, nmDirs: nmDirs, links: links,
 	}, nil
@@ -323,7 +329,7 @@ func lookupTSCache(cache *diskCache, snap tsSnapshot) (langOutput, bool) {
 	var idx tsDepIndex
 	if cache.readJSON("ts-deps", snap.baseKey, &idx) {
 		for _, probes := range idx.ProbeSets {
-			fullKey := tsFullCacheKey(snap.baseKey, evalTSExtProbes(snap.absRoot, snap.realRoot, probes))
+			fullKey := tsFullCacheKey(snap.baseKey, evalTSExtProbes(snap.absRoot, snap.bound, probes))
 			if hit, ok := readTSCacheEntry(cache, fullKey, snap.bundleHash, len(snap.tsFiles)); ok {
 				return hit, true
 			}
@@ -498,7 +504,7 @@ func writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, deps
 	}
 	cfgBytes, err := json.Marshal(tsRunnerConfig{
 		Script: scriptPath, Request: reqPath, Response: respPath, Deps: depsPath,
-		SnapRoot: snapRoot, RealRoot: snap.realRoot, RunDir: runDir,
+		SnapRoot: snapRoot, RealRoot: snap.bound.realRoot, RunDir: runDir, Prepared: snap.bound.targets(),
 		AllowedExt: allowedExt, WSDsts: wsDsts, Links: materializeNodeModulesLinks(snapRoot, snap.links),
 	})
 	if err != nil {

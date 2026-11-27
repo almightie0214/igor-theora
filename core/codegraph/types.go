@@ -91,6 +91,15 @@ type BuildOptions struct {
 		WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
 	}
 	Resolver UnresolvedResolver
+	Prepared []PreparedDir
+}
+
+// PreparedDir is a dependency directory a prepare step linked into the root: Rel is the link's root-relative
+// slash path and Target the archive directory the link must resolve to. Dependency reads may cross a link that
+// resolves to its Target and read inside it, even where the Target lies under a path the analysis refuses.
+type PreparedDir struct {
+	Rel    string
+	Target string
 }
 
 type Graph struct {
