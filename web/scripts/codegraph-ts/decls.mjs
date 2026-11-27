@@ -56,10 +56,24 @@ function hasDecorators(node) {
   return Boolean(node?.modifiers?.some(m => ts.isDecorator(m)));
 }
 
+function bindingElemExprs(el) {
+  const exprs = [];
+  if (el.propertyName && ts.isComputedPropertyName(el.propertyName)) exprs.push(el.propertyName.expression);
+  if (el.initializer) exprs.push(el.initializer);
+  return exprs;
+}
+
+function isPureBindingName(nameNode) {
+  if (!ts.isObjectBindingPattern(nameNode) && !ts.isArrayBindingPattern(nameNode)) return true;
+  return nameNode.elements.every(el => ts.isOmittedExpression(el)
+    || (bindingElemExprs(el).every(isPureExpr) && isPureBindingName(el.name)));
+}
+
 function isPureClassStmt(stmt) {
   if (hasDecorators(stmt)) return false;
   return stmt.members.every(m => {
     if (ts.isClassStaticBlockDeclaration(m) || hasDecorators(m)) return false;
+    if (m.name && ts.isComputedPropertyName(m.name) && !isPureExpr(m.name.expression)) return false;
     if (ts.isFunctionLike(m) && m.parameters.some(hasDecorators)) return false;
     return !hasModifier(m, ts.SyntaxKind.StaticKeyword) || !ts.isPropertyDeclaration(m)
       || !m.initializer || isPureExpr(m.initializer);
@@ -74,7 +88,7 @@ function isPureTopLevelStmt(stmt) {
   if (ts.isExportAssignment(stmt)) return ts.isIdentifier(stmt.expression) || isPureExpr(stmt.expression);
   if (!ts.isVariableStatement(stmt)) return false;
   if (!(stmt.declarationList.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let))) return false;
-  return stmt.declarationList.declarations.every(d => !d.initializer || isPureExpr(d.initializer));
+  return stmt.declarationList.declarations.every(d => isPureBindingName(d.name) && (!d.initializer || isPureExpr(d.initializer)));
 }
 
 function shouldSkipRuntimeNode(node) {
@@ -98,10 +112,16 @@ function pushDecorators(node, sf, out) {
   for (const m of node.modifiers ?? []) { if (ts.isDecorator(m)) pushRuntimeTokens(m, sf, out); }
 }
 
+const VAR_DECL_FLAG_MASK = ts.NodeFlags.Const | ts.NodeFlags.Let | ts.NodeFlags.Using | ts.NodeFlags.AwaitUsing;
+
+function varListFlags(node) {
+  return ts.isVariableDeclarationList(node) ? (node.flags & VAR_DECL_FLAG_MASK) : 0;
+}
+
 function pushScalarRuntimeProps(node, out) {
   if (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) out.push(`op:${node.operator}`);
   else if (ts.isMetaProperty(node)) out.push(`meta:${node.keywordToken}`);
-  else if (ts.isVariableDeclarationList(node)) out.push(`vf:${node.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)}`);
+  else if (ts.isVariableDeclarationList(node)) out.push(`vf:${varListFlags(node)}`);
   if (hasModifier(node, ts.SyntaxKind.StaticKeyword)) out.push('static');
 }
 
@@ -138,7 +158,7 @@ function pushRuntimeTokens(node, sf, out) {
   if (ts.isFunctionLike(node)) { pushFuncRuntimeTokens(node, sf, out); return; }
   if (ts.isCallExpression(node) || ts.isNewExpression(node)) { pushCallRuntimeTokens(node, sf, out); return; }
   if (ts.isVariableDeclaration(node)) {
-    out.push('var');
+    out.push(`var:${varListFlags(node.parent)}`);
     pushRuntimeTokens(node.name, sf, out);
     if (node.initializer) { out.push('='); pushRuntimeTokens(node.initializer, sf, out); }
     return;
@@ -160,8 +180,8 @@ function pushSigTokens(node, sf, out) {
   out.push(`/${node.kind}>`);
 }
 
-function hashRuntime(nodes, sf, prefixTokens = []) {
-  const out = [...prefixTokens];
+function hashRuntime(nodes, sf) {
+  const out = [];
   for (const n of nodes) pushRuntimeTokens(n, sf, out);
   return out.length > 0 ? sha256Hex(out.join('\0')) : '';
 }
@@ -187,9 +207,8 @@ function hashClassHeader(cls, sf) {
     if (hc.token === ts.SyntaxKind.ExtendsKeyword) pushRuntimeTokens(hc, sf, out);
   }
   for (const member of cls.members) {
-    if (ts.isClassStaticBlockDeclaration(member)) {
-      pushRuntimeTokens(member, sf, out);
-    } else if (isNonMethodClassField(member)) {
+    if (ts.isClassStaticBlockDeclaration(member)) pushRuntimeTokens(member, sf, out);
+    else if (isNonMethodClassField(member)) {
       out.push('field');
       pushDecorators(member, sf, out);
       if (hasModifier(member, ts.SyntaxKind.StaticKeyword)) out.push('static');
@@ -205,10 +224,7 @@ function parseCallsFromText(text) {
   const patterns = [];
   for (const line of text.split(/\r?\n/)) {
     const m = /(?:\/\/|\/\*)\s*theora:calls\s+(.+?)(?:\*\/)?$/.exec(line);
-    if (!m) continue;
-    for (const tok of m[1].trim().split(/\s+/)) {
-      if (tok) patterns.push(tok);
-    }
+    if (m) patterns.push(...m[1].trim().split(/\s+/).filter(Boolean));
   }
   return patterns;
 }
@@ -218,25 +234,20 @@ function collectDirectivePatterns(sf, nodes, excludeRanges = []) {
   const seen = new Set();
   const out = [];
   const addFrom = slice => {
-    for (const p of parseCallsFromText(slice)) {
-      if (!seen.has(p)) { seen.add(p); out.push(p); }
-    }
+    for (const p of parseCallsFromText(slice)) { if (!seen.has(p)) { seen.add(p); out.push(p); } }
   };
   for (const node of nodes) {
     const fullStart = node.getFullStart();
     const start = node.getStart(sf);
     if (start > fullStart) addFrom(text.slice(fullStart, start));
     const end = node.getEnd();
-    if (excludeRanges.length === 0) {
-      addFrom(text.slice(start, end));
-    } else {
-      let cur = start;
-      for (const [rs, re] of excludeRanges) {
-        if (rs > cur) addFrom(text.slice(cur, rs));
-        cur = Math.max(cur, re);
-      }
-      if (end > cur) addFrom(text.slice(cur, end));
+    if (excludeRanges.length === 0) { addFrom(text.slice(start, end)); continue; }
+    let cur = start;
+    for (const [rs, re] of excludeRanges) {
+      if (rs > cur) addFrom(text.slice(cur, rs));
+      cur = Math.max(cur, re);
     }
+    if (end > cur) addFrom(text.slice(cur, end));
   }
   return out;
 }
@@ -248,8 +259,7 @@ function detectRunner(sf, relPath) {
     if (spec === 'node:test') return 'node-test';
     if (spec === '@playwright/test') return 'playwright';
   }
-  if (/(?:^|\/)e2e\/.*\.spec\.[^/]+$/.test(relPath)) return 'playwright';
-  return 'vitest';
+  return /(?:^|\/)e2e\/.*\.spec\.[^/]+$/.test(relPath) ? 'playwright' : 'vitest';
 }
 
 function classifyCalleeChain(expr) {
@@ -257,18 +267,12 @@ function classifyCalleeChain(expr) {
   let cur = expr;
   if (ts.isCallExpression(cur) && ts.isPropertyAccessExpression(cur.expression)
     && (cur.expression.name.text === 'each' || cur.expression.name.text === 'for')) {
-    isEach = true;
-    cur = cur.expression.expression;
-  } else if (ts.isTaggedTemplateExpression(cur) && ts.isPropertyAccessExpression(cur.tag)
-    && cur.tag.name.text === 'each') {
-    isEach = true;
-    cur = cur.tag.expression;
+    isEach = true; cur = cur.expression.expression;
+  } else if (ts.isTaggedTemplateExpression(cur) && ts.isPropertyAccessExpression(cur.tag) && cur.tag.name.text === 'each') {
+    isEach = true; cur = cur.tag.expression;
   }
   const parts = [];
-  while (ts.isPropertyAccessExpression(cur)) {
-    parts.unshift(cur.name.text);
-    cur = cur.expression;
-  }
+  while (ts.isPropertyAccessExpression(cur)) { parts.unshift(cur.name.text); cur = cur.expression; }
   if (!ts.isIdentifier(cur)) return null;
   parts.unshift(cur.text);
   return { root: parts[0], parts, isEach, eachNode: isEach ? expr : null };
@@ -280,16 +284,11 @@ function classifyTestCall(callNode) {
   const { root, parts, isEach, eachNode } = info;
   if (HOOK_FNS.has(root) && parts.length === 1) return { role: 'hook', name: root };
   if (root === 'test' && parts.length === 2 && HOOK_FNS.has(parts[1])) return { role: 'hook', name: parts[1] };
-  if (DESCRIBE_FNS.has(root) || (root === 'test' && parts[1] === 'describe')) {
-    return { role: 'describe', isEach, eachNode };
-  }
-  if (TEST_FNS.has(root)) return { role: 'test', isEach, eachNode };
-  return null;
+  if (DESCRIBE_FNS.has(root) || (root === 'test' && parts[1] === 'describe')) return { role: 'describe', isEach, eachNode };
+  return TEST_FNS.has(root) ? { role: 'test', isEach, eachNode } : null;
 }
 
-function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+const escapeRegExp = str => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function formatEachTitle(raw) {
   const re = /%%|%[sdifjoO#$]|\$(?:#|[A-Za-z0-9_.]+)/g;
@@ -298,12 +297,10 @@ function formatEachTitle(raw) {
   let out = '';
   let last = 0;
   for (const m of raw.matchAll(re)) {
-    out += escapeRegExp(raw.slice(last, m.index));
-    out += m[0] === '%%' ? '%' : '.*';
+    out += escapeRegExp(raw.slice(last, m.index)) + (m[0] === '%%' ? '%' : '.*');
     last = m.index + m[0].length;
   }
-  out += escapeRegExp(raw.slice(last));
-  return { kind: 'pattern', regexPart: out };
+  return { kind: 'pattern', regexPart: out + escapeRegExp(raw.slice(last)) };
 }
 
 function parseTitleSegment(arg, isEach) {
@@ -320,8 +317,7 @@ function parseTitleSegment(arg, isEach) {
 function combineTitleSegments(segments) {
   if (segments.some(s => s.kind === 'dynamic')) return '*';
   if (segments.every(s => s.kind === 'static')) return segments.map(s => s.text).join(' > ');
-  const parts = segments.map(s => (s.kind === 'pattern' ? s.regexPart : escapeRegExp(s.text)));
-  return `re:^${parts.join(' > ')}$`;
+  return `re:^${segments.map(s => (s.kind === 'pattern' ? s.regexPart : escapeRegExp(s.text))).join(' > ')}$`;
 }
 
 function findCallbackArg(args) {
@@ -335,9 +331,7 @@ function findCallbackArg(args) {
 function uniqueDeclID(state, baseID) {
   let id = baseID;
   let idx = 2;
-  while (state.declsByID.has(id)) {
-    id = `${baseID}#${idx++}`;
-  }
+  while (state.declsByID.has(id)) id = `${baseID}#${idx++}`;
   return id;
 }
 
@@ -354,9 +348,7 @@ function makeDecl(state, relPath, kind, qualName, name, opts) {
 function addDecl(state, decl, astNodes, bodyNode) {
   state.decls.push(decl);
   state.declsByID.set(decl.id, decl);
-  for (const n of astNodes) {
-    if (n) state.nodeToDeclID.set(n, decl.id);
-  }
+  for (const n of astNodes) { if (n) state.nodeToDeclID.set(n, decl.id); }
   if (bodyNode) state.declEntries.push({ declID: decl.id, node: bodyNode, file: decl.file });
 }
 
@@ -458,13 +450,13 @@ function extractVarInitImplementors(init, isFunc, name, sf, relPath, state) {
   else if (isFunc && init.body) scanReturnedObjLiterals(init.body, name, sf, relPath, state);
 }
 
-function collectBindingElements(nameNode, ancestorInits, out) {
+function collectBindingElements(nameNode, ancestorExprs, out) {
   if (!ts.isObjectBindingPattern(nameNode) && !ts.isArrayBindingPattern(nameNode)) return;
   for (const el of nameNode.elements) {
     if (ts.isOmittedExpression(el)) continue;
-    const nextInits = el.initializer ? [...ancestorInits, el.initializer] : ancestorInits;
-    if (ts.isIdentifier(el.name)) out.push({ be: el, inits: nextInits });
-    else collectBindingElements(el.name, nextInits, out);
+    const nextExprs = [...ancestorExprs, ...bindingElemExprs(el)];
+    if (ts.isIdentifier(el.name)) out.push({ be: el, exprs: nextExprs });
+    else collectBindingElements(el.name, nextExprs, out);
   }
 }
 
@@ -476,12 +468,12 @@ function extractDestructuredVarDecl(vd, leadStmt, isAmbient, sf, relPath, state)
   const bodyHash = isAmbient ? '' : hashRuntime([vd], sf);
   const sigHash = hashSig(vd, sf);
   const boundIDs = [];
-  for (const { be, inits } of elems) {
+  for (const { be, exprs } of elems) {
     const name = be.name.text;
     const decl = makeDecl(state, relPath, 'var', name, name, { bodyHash, sigHash, targets });
     addDecl(state, decl, [be, be.name], null);
     if (!isAmbient) {
-      for (const expr of inits) state.declEntries.push({ declID: decl.id, node: expr, file: relPath });
+      for (const expr of exprs) state.declEntries.push({ declID: decl.id, node: expr, file: relPath });
       if (vd.initializer) state.declEntries.push({ declID: decl.id, node: vd.initializer, file: relPath });
     }
     boundIDs.push(decl.id);
@@ -497,9 +489,8 @@ function extractSingleVarDecl(vd, leadStmt, isAmbient, sf, relPath, state) {
   const name = vd.name.text;
   const init = vd.initializer ? unwrapExpr(vd.initializer) : null;
   const isFunc = Boolean(init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)));
-  const targetNode = isFunc ? init : vd;
   const decl = makeDecl(state, relPath, isFunc ? 'func' : 'var', name, name, {
-    bodyHash: isAmbient ? '' : hashRuntime([targetNode], sf), sigHash: hashSig(vd, sf),
+    bodyHash: isAmbient ? '' : hashRuntime([vd], sf), sigHash: hashSig(vd, sf),
     targets: collectDirectivePatterns(sf, leadStmt ? [leadStmt, vd] : [vd]),
   });
   addDecl(state, decl, [vd, vd.name, isFunc ? init : null], isAmbient ? null : vd);

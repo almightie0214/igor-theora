@@ -215,9 +215,23 @@ test('computes <init> side-effect hashes, empty pure type BodyHash, and type-era
   assert.notEqual(declByID(opsA, 'src/ops.ts#method:Box.constructor').body_hash, declByID(opsB, 'src/ops.ts#method:Box.constructor').body_hash);
   assert.ok(declByID(opsA, 'src/ops.ts#init:<init>').body_hash.length > 0);
   assert.ok(edgeTargets(opsA, 'src/ops.ts#method:Box.run').includes('src/ops.ts#func:dec'));
+
+  const bindLet = runBundle({
+    'src/binding.js': 'export let value = 1;\nexport let fn = () => 1;\nexport let { a } = { a: 1 };\nexport function update() { value = 2; }\n',
+    'src/typed.ts': 'export const num: number = 1;\nexport const arrow: (x: number) => number = (x: number): number => x + 1;\n',
+  }, ['src/binding.js', 'src/typed.ts']);
+  const bindConst = runBundle({
+    'src/binding.js': 'export const value = 1;\nexport const fn = () => 1;\nexport const { a } = { a: 1 };\nexport function update() { value = 2; }\n',
+    'src/typed.ts': 'type N = number;\n// comment only\nexport const num: N = 1 as N;\nexport const arrow: (x: N) => N = (x: N): N => (x as number) + 1;\n',
+  }, ['src/binding.js', 'src/typed.ts']);
+  assert.notEqual(declByID(bindLet, 'src/binding.js#var:value').body_hash, declByID(bindConst, 'src/binding.js#var:value').body_hash);
+  assert.notEqual(declByID(bindLet, 'src/binding.js#func:fn').body_hash, declByID(bindConst, 'src/binding.js#func:fn').body_hash);
+  assert.notEqual(declByID(bindLet, 'src/binding.js#var:a').body_hash, declByID(bindConst, 'src/binding.js#var:a').body_hash);
+  assert.equal(declByID(bindLet, 'src/typed.ts#var:num').body_hash, declByID(bindConst, 'src/typed.ts#var:num').body_hash);
+  assert.equal(declByID(bindLet, 'src/typed.ts#func:arrow').body_hash, declByID(bindConst, 'src/typed.ts#func:arrow').body_hash);
 });
 
-test('extracts destructured variable bindings with full binding context and ancestor default edges', async () => {
+test('extracts destructured variable bindings with full binding context, computed keys, and ancestor defaults', async () => {
   await ensureBundle();
   const destr1 = runBundle({
     'src/destr.ts': [
@@ -228,7 +242,15 @@ test('extracts destructured variable bindings with full binding context and ance
       'export function readObj(): number { return value; }',
       'export function readArr(): number { return slot + deep; }',
     ].join('\n'),
-  }, ['src/destr.ts']);
+    'src/computed.ts': [
+      "export const key = 'left';",
+      "export const outerKey = 'box';",
+      'export function pickKey() { return "k"; }',
+      'export const { [key]: picked } = { left: 1, right: 2 };',
+      'export const { [outerKey]: { [pickKey()]: nestedVal } } = { box: { k: 9 } };',
+      'export function readPicked(): number { return picked + nestedVal; }',
+    ].join('\n'),
+  }, ['src/destr.ts', 'src/computed.ts']);
   const destr2 = runBundle({
     'src/destr.ts': [
       'export function makeFallback() { return { deep: 1 }; }',
@@ -238,7 +260,15 @@ test('extracts destructured variable bindings with full binding context and ance
       'export function readObj(): number { return value; }',
       'export function readArr(): number { return slot + deep; }',
     ].join('\n'),
-  }, ['src/destr.ts']);
+    'src/computed.ts': [
+      "export const key = 'right';",
+      "export const outerKey = 'box';",
+      'export function pickKey() { return "k"; }',
+      'export const { [key]: picked } = { left: 1, right: 2 };',
+      'export const { [outerKey]: { [pickKey()]: nestedVal } } = { box: { k: 9 } };',
+      'export function readPicked(): number { return picked + nestedVal; }',
+    ].join('\n'),
+  }, ['src/destr.ts', 'src/computed.ts']);
   assert.ok(declByID(destr1, 'src/destr.ts#var:value').body_hash.length > 0);
   assert.notEqual(declByID(destr1, 'src/destr.ts#var:value').body_hash, declByID(destr2, 'src/destr.ts#var:value').body_hash);
   assert.notEqual(declByID(destr1, 'src/destr.ts#var:slot').body_hash, declByID(destr2, 'src/destr.ts#var:slot').body_hash);
@@ -247,6 +277,14 @@ test('extracts destructured variable bindings with full binding context and ance
   assert.ok(edgeTargets(destr1, 'src/destr.ts#func:readObj').includes('src/destr.ts#var:value'));
   assert.ok(edgeTargets(destr1, 'src/destr.ts#func:readArr').includes('src/destr.ts#var:slot'));
   assert.ok(edgeTargets(destr1, 'src/destr.ts#func:readArr').includes('src/destr.ts#var:deep'));
+
+  assert.notEqual(declByID(destr1, 'src/computed.ts#var:key').body_hash, declByID(destr2, 'src/computed.ts#var:key').body_hash);
+  assert.ok(edgeTargets(destr1, 'src/computed.ts#var:picked').includes('src/computed.ts#var:key'));
+  assert.ok(edgeTargets(destr1, 'src/computed.ts#func:readPicked').includes('src/computed.ts#var:picked'));
+  assert.ok(edgeTargets(destr1, 'src/computed.ts#var:nestedVal').includes('src/computed.ts#var:outerKey'));
+  assert.ok(edgeTargets(destr1, 'src/computed.ts#var:nestedVal').includes('src/computed.ts#func:pickKey'));
+  assert.ok(declByID(destr1, 'src/computed.ts#init:<init>').body_hash.length > 0);
+  assert.ok(edgeTargets(destr1, 'src/computed.ts#init:<init>').includes('src/computed.ts#var:nestedVal'));
 });
 
 test('handles //theora:calls, minimal expansion for computed/dynamic calls, unresolved sites, and StringRefs', async () => {
