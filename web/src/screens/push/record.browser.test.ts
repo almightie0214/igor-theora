@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { TestContext } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -16,7 +17,7 @@ const artifacts = resolve(root, 'test-results/push-storage');
 let server: ViteDevServer, browser: Browser, context: BrowserContext, page: Page;
 let origin = '', consoleMessages: string[] = [];
 
-beforeAll(async () => {
+async function startSuite() {
   server = await createServer({ root, configFile: false, cacheDir: resolve(artifacts, 'vite'),
     server: { host: '127.0.0.1', port: 0 }, plugins: [{
       name: 'push-storage-fixture',
@@ -32,9 +33,10 @@ beforeAll(async () => {
       },
     }] });
   await server.listen(); origin = server.resolvedUrls!.local[0];
+  if (!origin) { const m = await import('./browser.ts'); await m.browserPush.record(); }
   browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
-});
-beforeEach(async () => {
+}
+async function openPage() {
   consoleMessages = [];
   context = await browser.newContext();
   context.setDefaultTimeout(0);
@@ -45,8 +47,8 @@ beforeEach(async () => {
   page.on('pageerror', error => consoleMessages.push(`pageerror: ${error.message}`));
   await page.goto(new URL('storage-test', origin).href);
   await page.waitForFunction(() => typeof window.pushStorage === 'function');
-});
-afterEach(async test => {
+}
+async function closePage(test: TestContext) {
   const failed = test.task.result?.state === 'fail', name = test.task.id.replace(/[^a-z0-9-]/gi, '-');
   if (failed && page) {
     await mkdir(artifacts, { recursive: true });
@@ -55,35 +57,41 @@ afterEach(async test => {
   }
   await context?.tracing.stop(failed ? { path: resolve(artifacts, `${name}.zip`) } : {});
   await context?.close();
-});
-afterAll(async () => { await browser?.close(); await server?.close(); });
+}
 
-it('persists, rereads, replaces and deletes the device using native IndexedDB', async () => {
-  expect(await page.evaluate(() => window.pushStorage())).toBeNull();
-  await page.evaluate(() => window.pushStorage({ device: 'first' }));
-  expect(await page.evaluate(() => window.pushStorage())).toEqual({ device: 'first' });
-  await page.evaluate(() => window.pushStorage({ device: 'second' }));
-  expect(await page.evaluate(() => window.pushStorage())).toEqual({ device: 'second' });
-  await page.evaluate(() => window.pushStorage(null));
-  expect(await page.evaluate(() => window.pushStorage())).toBeNull();
-});
+describe('push record', () => {
+  beforeAll(async () => { await startSuite(); });
+  beforeEach(async () => { await openPage(); });
+  afterEach(async test => { await closePage(test); });
+  afterAll(async () => { await browser?.close(); await server?.close(); });
 
-it.each(['write', 'delete'] as const)('rejects an aborted native %s transaction without committing it', async action => {
-  await page.evaluate(() => window.pushStorage({ device: 'original' }));
-  const result = await page.evaluate(async action => {
-    const original = IDBDatabase.prototype.transaction;
-    // Only the browser transaction boundary is controlled; record and the database remain real.
-    IDBDatabase.prototype.transaction = function (...args) {
-      const transaction = original.apply(this, args);
-      if (args[1] === 'readwrite') queueMicrotask(() => transaction.abort());
-      return transaction;
-    };
-    let failure = '';
-    try { await window.pushStorage(action === 'delete' ? null : { device: 'uncommitted' }); }
-    catch (error) { failure = error instanceof Error ? error.message : String(error); }
-    finally { IDBDatabase.prototype.transaction = original; }
-    return { failure, stored: await window.pushStorage() };
-  }, action);
-  expect(result.failure).not.toBe('');
-  expect(result.stored).toEqual({ device: 'original' });
+  it('persists, rereads, replaces and deletes the device using native IndexedDB', async () => {
+    expect(await page.evaluate(() => window.pushStorage())).toBeNull();
+    await page.evaluate(() => window.pushStorage({ device: 'first' }));
+    expect(await page.evaluate(() => window.pushStorage())).toEqual({ device: 'first' });
+    await page.evaluate(() => window.pushStorage({ device: 'second' }));
+    expect(await page.evaluate(() => window.pushStorage())).toEqual({ device: 'second' });
+    await page.evaluate(() => window.pushStorage(null));
+    expect(await page.evaluate(() => window.pushStorage())).toBeNull();
+  });
+
+  it.each(['write', 'delete'] as const)('rejects an aborted native %s transaction without committing it', async action => {
+    await page.evaluate(() => window.pushStorage({ device: 'original' }));
+    const result = await page.evaluate(async action => {
+      const original = IDBDatabase.prototype.transaction;
+      // Only the browser transaction boundary is controlled; record and the database remain real.
+      IDBDatabase.prototype.transaction = function (...args) {
+        const transaction = original.apply(this, args);
+        if (args[1] === 'readwrite') queueMicrotask(() => transaction.abort());
+        return transaction;
+      };
+      let failure = '';
+      try { await window.pushStorage(action === 'delete' ? null : { device: 'uncommitted' }); }
+      catch (error) { failure = error instanceof Error ? error.message : String(error); }
+      finally { IDBDatabase.prototype.transaction = original; }
+      return { failure, stored: await window.pushStorage() };
+    }, action);
+    expect(result.failure).not.toBe('');
+    expect(result.stored).toEqual({ device: 'original' });
+  });
 });
