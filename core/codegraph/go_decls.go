@@ -27,6 +27,18 @@ type parsedGoFile struct {
 	matchHost bool
 }
 
+type goDeclItem struct {
+	decl         Decl
+	nodes        []ast.Node
+	isInitEffect bool
+}
+
+type goFileDecls struct {
+	items        []goDeclItem
+	stringRefs   map[string][]DeclID
+	filePatterns map[DeclID][]string
+}
+
 func matchesBuildContext(sf sourceFile) bool {
 	ctx := build.Default
 	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sf.Bytes)), nil }
@@ -78,27 +90,12 @@ func extractASTs(files []parsedGoFile) []*ast.File {
 	return asts
 }
 
-type goDeclItem struct {
-	decl         Decl
-	node         ast.Node
-	isInitEffect bool
-}
-
-type goFileDecls struct {
-	items        []goDeclItem
-	stringRefs   map[string][]DeclID
-	filePatterns map[DeclID][]string
-}
-
 func newGoDecl(id DeclID, file string, kind DeclKind, name, bodyHash, sigHash string) Decl {
 	return Decl{ID: id, File: file, Language: "go", Kind: kind, Name: name, BodyHash: bodyHash, SigHash: sigHash}
 }
 
 func extractGoFileDecls(pkgDir string, pf parsedGoFile, info *types.Info) goFileDecls {
-	out := goFileDecls{
-		stringRefs:   make(map[string][]DeclID),
-		filePatterns: make(map[DeclID][]string),
-	}
+	out := goFileDecls{stringRefs: make(map[string][]DeclID), filePatterns: make(map[DeclID][]string)}
 	initCount, blankVarCount := 0, 0
 	var testIDs, allIDs []DeclID
 	for _, decl := range pf.astFile.Decls {
@@ -148,35 +145,49 @@ func buildFuncDeclItem(pf parsedGoFile, fn *ast.FuncDecl, initCount *int) (goDec
 			qual = fmt.Sprintf("init.%d", *initCount)
 		}
 		d := newGoDecl(DeclID(pf.sf.RelPath+"#init:"+qual), pf.sf.RelPath, DeclInit, "init", bodyHash, sigHash)
-		return goDeclItem{decl: d, node: fn, isInitEffect: true}, true
+		return goDeclItem{decl: d, nodes: []ast.Node{fn}, isInitEffect: true}, true
 	}
 	if fn.Recv != nil && len(fn.Recv.List) > 0 {
 		recv := extractReceiverTypeName(fn.Recv)
 		d := newGoDecl(DeclID(fmt.Sprintf("%s#method:%s.%s", pf.sf.RelPath, recv, name)), pf.sf.RelPath, DeclMethod, name, bodyHash, sigHash)
 		d.Receiver = recv
-		return goDeclItem{decl: d, node: fn}, true
+		return goDeclItem{decl: d, nodes: []ast.Node{fn}}, true
 	}
 	if pf.isTest && isGoTestFunc(fn) {
 		d := newGoDecl(DeclID(pf.sf.RelPath+"#test:"+name), pf.sf.RelPath, DeclTest, name, bodyHash, sigHash)
 		d.Runner, d.TestCase = "go", name
-		return goDeclItem{decl: d, node: fn}, true
+		return goDeclItem{decl: d, nodes: []ast.Node{fn}}, true
 	}
 	d := newGoDecl(DeclID(pf.sf.RelPath+"#func:"+name), pf.sf.RelPath, DeclFunc, name, bodyHash, sigHash)
-	return goDeclItem{decl: d, node: fn}, true
+	return goDeclItem{decl: d, nodes: []ast.Node{fn}}, true
 }
 
 func extractGenDeclItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, info *types.Info, blankVarCount *int, out *goFileDecls, allIDs *[]DeclID) {
 	if gd.Tok == token.IMPORT {
 		return
 	}
+	var prevConstType ast.Expr
+	var prevConstVals []ast.Expr
 	for _, spec := range gd.Specs {
 		switch s := spec.(type) {
 		case *ast.TypeSpec:
 			extractTypeSpecItem(pf, gd, s, info, out, allIDs)
 		case *ast.ValueSpec:
-			extractValueSpecItems(pkgDir, pf, gd, s, info, blankVarCount, out, allIDs)
+			effType, effVals := resolveEffectiveValueSpec(gd.Tok, s, &prevConstType, &prevConstVals)
+			extractValueSpecItems(pkgDir, pf, gd, s, effType, effVals, info, blankVarCount, out, allIDs)
 		}
 	}
+}
+
+func resolveEffectiveValueSpec(tok token.Token, vs *ast.ValueSpec, prevType *ast.Expr, prevVals *[]ast.Expr) (ast.Expr, []ast.Expr) {
+	if tok != token.CONST {
+		return vs.Type, vs.Values
+	}
+	if len(vs.Values) > 0 {
+		*prevType, *prevVals = vs.Type, vs.Values
+		return vs.Type, vs.Values
+	}
+	return *prevType, *prevVals
 }
 
 func extractTypeSpecItem(pf parsedGoFile, gd *ast.GenDecl, ts *ast.TypeSpec, info *types.Info, out *goFileDecls, allIDs *[]DeclID) {
@@ -191,34 +202,30 @@ func extractTypeSpecItem(pf parsedGoFile, gd *ast.GenDecl, ts *ast.TypeSpec, inf
 	id := DeclID(pf.sf.RelPath + "#type:" + ts.Name.Name)
 	d := newGoDecl(id, pf.sf.RelPath, DeclType, ts.Name.Name, bodyHash, sigHash)
 	d.DynamicTargets = parseCallsDirectives(collectScopedComments(pf.astFile, specDocComment(gd, ts.Doc), ts.Pos(), ts.End()))
-	out.items = append(out.items, goDeclItem{decl: d, node: ts})
+	out.items = append(out.items, goDeclItem{decl: d, nodes: []ast.Node{ts}})
 	*allIDs = append(*allIDs, id)
 }
 
 func isPureGoInterface(ts *ast.TypeSpec, info *types.Info) bool {
-	if _, ok := ast.Unparen(ts.Type).(*ast.InterfaceType); ok {
-		return true
-	}
-	if info != nil && ts.Assign.IsValid() {
+	if info != nil {
 		if obj := info.Defs[ts.Name]; obj != nil && obj.Type() != nil {
 			return types.IsInterface(obj.Type())
 		}
 	}
-	return false
+	_, ok := ast.Unparen(ts.Type).(*ast.InterfaceType)
+	return ok
 }
 
-func extractValueSpecItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, vs *ast.ValueSpec, info *types.Info, blankVarCount *int, out *goFileDecls, allIDs *[]DeclID) {
+func extractValueSpecItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, vs *ast.ValueSpec, effType ast.Expr, effVals []ast.Expr, info *types.Info, blankVarCount *int, out *goFileDecls, allIDs *[]DeclID) {
 	doc := specDocComment(gd, vs.Doc)
 	embeds := extractEmbedPatterns(pkgDir, doc, vs.Doc)
 	calls := parseCallsDirectives(collectScopedComments(pf.astFile, doc, vs.Pos(), vs.End()))
 	for i, ident := range vs.Names {
-		var valExpr ast.Expr
-		if i < len(vs.Values) {
-			valExpr = vs.Values[i]
-		}
+		valExpr, multiSlot := valueExprForIndex(i, len(vs.Names), effVals)
 		impure := gd.Tok == token.VAR && exprHasInitSideEffect(valExpr, info)
+		nodes := valueEntryNodes(effType, valExpr)
 		if ident.Name == "_" {
-			appendBlankInitVar(pf, vs, valExpr, impure, calls, blankVarCount, out, allIDs)
+			appendBlankInitVar(pf, effType, valExpr, multiSlot, nodes, impure, calls, blankVarCount, out, allIDs)
 			continue
 		}
 		var obj types.Object
@@ -226,9 +233,9 @@ func extractValueSpecItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, vs *
 			obj = info.Defs[ident]
 		}
 		id := DeclID(pf.sf.RelPath + "#var:" + ident.Name)
-		d := newGoDecl(id, pf.sf.RelPath, DeclVar, ident.Name, hashValueSpecEntry(ident.Name, vs.Type, valExpr, obj), hashValueSpecSig(ident.Name, vs.Type, obj))
+		d := newGoDecl(id, pf.sf.RelPath, DeclVar, ident.Name, hashValueSpecEntry(ident.Name, effType, valExpr, multiSlot, obj), hashValueSpecSig(ident.Name, effType, obj))
 		d.DynamicTargets = calls
-		out.items = append(out.items, goDeclItem{decl: d, node: valueEntryNode(vs, valExpr), isInitEffect: impure})
+		out.items = append(out.items, goDeclItem{decl: d, nodes: nodes, isInitEffect: impure})
 		*allIDs = append(*allIDs, id)
 		if len(embeds) > 0 {
 			out.filePatterns[id] = appendOrderedPatterns(out.filePatterns[id], embeds)
@@ -237,37 +244,51 @@ func extractValueSpecItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, vs *
 	}
 }
 
-func appendBlankInitVar(pf parsedGoFile, vs *ast.ValueSpec, valExpr ast.Expr, impure bool, calls []string, blankVarCount *int, out *goFileDecls, allIDs *[]DeclID) {
+func valueExprForIndex(i, nameCount int, vals []ast.Expr) (ast.Expr, int) {
+	if i < len(vals) {
+		return vals[i], -1
+	}
+	if len(vals) == 1 && nameCount > 1 {
+		return vals[0], i
+	}
+	return nil, -1
+}
+
+func valueEntryNodes(typ, val ast.Expr) []ast.Node {
+	var nodes []ast.Node
+	if typ != nil {
+		nodes = append(nodes, typ)
+	}
+	if val != nil {
+		nodes = append(nodes, val)
+	}
+	return nodes
+}
+
+func appendBlankInitVar(pf parsedGoFile, effType, valExpr ast.Expr, multiSlot int, nodes []ast.Node, impure bool, calls []string, blankVarCount *int, out *goFileDecls, allIDs *[]DeclID) {
 	if !impure {
 		return
 	}
 	*blankVarCount++
 	id := DeclID(fmt.Sprintf("%s#init:var.%d", pf.sf.RelPath, *blankVarCount))
-	h := hashValueSpecEntry("_", vs.Type, valExpr, nil)
+	h := hashValueSpecEntry("_", effType, valExpr, multiSlot, nil)
 	d := newGoDecl(id, pf.sf.RelPath, DeclInit, "_", h, h)
 	d.DynamicTargets = calls
-	out.items = append(out.items, goDeclItem{decl: d, node: valExpr, isInitEffect: true})
+	out.items = append(out.items, goDeclItem{decl: d, nodes: nodes, isInitEffect: true})
 	*allIDs = append(*allIDs, id)
 	collectNodeStringRefs(valExpr, id, out.stringRefs)
 }
 
-func valueEntryNode(vs *ast.ValueSpec, valExpr ast.Expr) ast.Node {
-	if len(vs.Names) == 1 {
-		return vs
-	}
-	if valExpr != nil {
-		return valExpr
-	}
-	return vs.Type
-}
-
-func hashValueSpecEntry(name string, typ, val ast.Expr, obj types.Object) string {
+func hashValueSpecEntry(name string, typ, val ast.Expr, multiSlot int, obj types.Object) string {
 	parts := [][]byte{[]byte(name)}
 	if typ != nil {
 		parts = append(parts, []byte(hashGoNode(typ)))
 	}
 	if val != nil {
 		parts = append(parts, []byte(hashGoNode(val)))
+	}
+	if multiSlot >= 0 {
+		parts = append(parts, []byte(fmt.Sprintf("slot:%d", multiSlot)))
 	}
 	if c, ok := obj.(*types.Const); ok && c.Val() != nil {
 		parts = append(parts, []byte("const:"+c.Val().ExactString()))
@@ -332,18 +353,13 @@ func isSideEffectCall(call *ast.CallExpr, info *types.Info) bool {
 	}
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 		if b, ok := info.Uses[id].(*types.Builtin); ok {
-			return !isPureGoBuiltin(b.Name())
+			switch b.Name() {
+			case "len", "cap", "new", "make", "complex", "real", "imag", "min", "max", "append":
+				return false
+			}
 		}
 	}
 	return true
-}
-
-func isPureGoBuiltin(name string) bool {
-	switch name {
-	case "len", "cap", "new", "make", "complex", "real", "imag", "min", "max", "append":
-		return true
-	}
-	return false
 }
 
 func isGoTestFunc(fn *ast.FuncDecl) bool {
@@ -358,6 +374,24 @@ func isGoTestFunc(fn *ast.FuncDecl) bool {
 		return fn.Type.Results.NumFields() == 0 && hasSingleTestingParam(fn.Type.Params, "F")
 	}
 	return isGoTestPrefix(name, "Example") && fn.Type.Params.NumFields() == 0 && fn.Type.Results.NumFields() == 0
+}
+
+func isGoTestSig(name string, sig *types.Signature) bool {
+	if sig == nil || name == "TestMain" || (sig.Results() != nil && sig.Results().Len() > 0) {
+		return false
+	}
+	params := sig.Params()
+	if isGoTestPrefix(name, "Example") {
+		return params == nil || params.Len() == 0
+	}
+	if params == nil || params.Len() != 1 {
+		return false
+	}
+	named := unwrapNamedType(params.At(0).Type())
+	if named == nil || named.Obj() == nil {
+		return false
+	}
+	return (isGoTestPrefix(name, "Test") && named.Obj().Name() == "T") || (isGoTestPrefix(name, "Fuzz") && named.Obj().Name() == "F")
 }
 
 func isGoTestPrefix(name, prefix string) bool {
@@ -413,14 +447,10 @@ func hashGoNode(node any) string {
 	if err := printer.Fprint(&buf, token.NewFileSet(), node); err != nil {
 		return ""
 	}
-	return hashGoTokens(buf.Bytes())
-}
-
-func hashGoTokens(src []byte) string {
 	fset := token.NewFileSet()
-	file := fset.AddFile("", fset.Base(), len(src))
+	file := fset.AddFile("", fset.Base(), buf.Len())
 	var s scanner.Scanner
-	s.Init(file, src, nil, 0)
+	s.Init(file, buf.Bytes(), nil, 0)
 	var parts [][]byte
 	for {
 		_, tok, lit := s.Scan()
@@ -455,15 +485,13 @@ func collectScopedComments(file *ast.File, doc *ast.CommentGroup, start, end tok
 	return out
 }
 
-type posRange struct {
-	start, end token.Pos
-}
+type posRange struct{ start, end token.Pos }
 
 func applyFileLevelReads(file *ast.File, testIDs, allIDs []DeclID, dst map[DeclID][]string) {
 	ranges := collectDeclRanges(file)
 	var rawComments []string
 	for _, cg := range file.Comments {
-		if !commentInsideAnyDecl(cg, ranges) {
+		if !slices.ContainsFunc(ranges, func(r posRange) bool { return cg.Pos() >= r.start && cg.End() <= r.end }) {
 			for _, c := range cg.List {
 				rawComments = append(rawComments, c.Text)
 			}
@@ -501,26 +529,14 @@ func collectDeclRanges(file *ast.File) []posRange {
 	return ranges
 }
 
-func commentInsideAnyDecl(cg *ast.CommentGroup, ranges []posRange) bool {
-	for _, r := range ranges {
-		if cg.Pos() >= r.start && cg.End() <= r.end {
-			return true
-		}
-	}
-	return false
-}
-
 func parseReadsDirectives(comments []string) []string {
 	var out []string
 	for _, block := range comments {
 		for _, line := range strings.Split(block, "\n") {
-			after, ok := strings.CutPrefix(strings.TrimSpace(line), "//")
-			if !ok {
-				continue
-			}
-			rest, ok := strings.CutPrefix(strings.TrimSpace(after), "theora:reads")
-			if ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-				out = append(out, strings.Fields(rest)...)
+			if after, ok := strings.CutPrefix(strings.TrimSpace(line), "//"); ok {
+				if rest, ok := strings.CutPrefix(strings.TrimSpace(after), "theora:reads"); ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+					out = append(out, strings.Fields(rest)...)
+				}
 			}
 		}
 	}
@@ -536,8 +552,7 @@ func extractEmbedPatterns(pkgDir string, docs ...*ast.CommentGroup) []string {
 		}
 		seen[cg] = true
 		for _, c := range cg.List {
-			rest, ok := strings.CutPrefix(c.Text, "//go:embed")
-			if ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+			if rest, ok := strings.CutPrefix(c.Text, "//go:embed"); ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
 				for _, tok := range splitEmbedArgs(rest) {
 					patterns = append(patterns, expandGoEmbedPattern(pkgDir, tok)...)
 				}
@@ -572,13 +587,12 @@ func splitEmbedArgs(rest string) []string {
 }
 
 func findQuotedEnd(s string) int {
-	quote := s[0]
 	for i := 1; i < len(s); i++ {
-		if quote == '"' && s[i] == '\\' {
+		if s[0] == '"' && s[i] == '\\' {
 			i++
 			continue
 		}
-		if s[i] == quote {
+		if s[i] == s[0] {
 			return i
 		}
 	}

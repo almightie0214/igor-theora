@@ -27,11 +27,8 @@ func matchGoInterfaces(concreteTypes []goTypeSummary, ifaceCalls []goIfaceCallSu
 	}
 	var edges []Edge
 	for _, call := range ifaceCalls {
-		if len(call.Required) == 0 {
-			continue
-		}
 		for _, idx := range byMethod[call.MethodKey] {
-			if satisfiesInterface(methodMaps[idx], call.Required) {
+			if len(call.Required) > 0 && satisfiesInterface(methodMaps[idx], call.Required) {
 				edges = append(edges, Edge{From: call.From, To: methodMaps[idx][call.MethodKey].DeclID, Kind: EdgeResolved, Site: call.Site})
 			}
 		}
@@ -40,8 +37,8 @@ func matchGoInterfaces(concreteTypes []goTypeSummary, ifaceCalls []goIfaceCallSu
 }
 
 func satisfiesInterface(methods map[string]goMethodSummary, required map[string]string) bool {
-	for reqKey, reqSig := range required {
-		if got, ok := methods[reqKey]; !ok || got.NormSig != reqSig {
+	for k, sig := range required {
+		if methods[k].NormSig != sig {
 			return false
 		}
 	}
@@ -49,30 +46,30 @@ func satisfiesInterface(methods map[string]goMethodSummary, required map[string]
 }
 
 func (a *goAnalyzer) extractDeclCalls(pkg *goPkgGroup, pf parsedGoFile, item goDeclItem, info *types.Info, tpkg *types.Package, entry *goPkgCache) {
-	if item.node == nil || info == nil {
+	if len(item.nodes) == 0 || info == nil {
 		return
 	}
 	owner := item.decl.ID
-	ast.Inspect(item.node, func(n ast.Node) bool {
-		switch cur := n.(type) {
-		case *ast.Ident:
-			a.recordIdentUse(owner, cur, info, entry)
-		case *ast.SelectorExpr:
-			a.recordSelectorUse(owner, cur, info, entry)
-		case *ast.CallExpr:
-			a.recordCallExpr(pkg, pf, item, cur, info, tpkg, entry)
-		}
-		return true
-	})
+	for _, root := range item.nodes {
+		ast.Inspect(root, func(n ast.Node) bool {
+			switch cur := n.(type) {
+			case *ast.Ident:
+				a.addLocalObjEdge(owner, info.Uses[cur], a.formatSite(cur.Pos()), entry)
+			case *ast.SelectorExpr:
+				a.recordSelectorUse(owner, cur, info, entry)
+			case *ast.CallExpr:
+				a.recordCallExpr(pkg, pf, item, cur, info, tpkg, entry)
+			}
+			return true
+		})
+	}
 }
 
-func (a *goAnalyzer) recordIdentUse(owner DeclID, id *ast.Ident, info *types.Info, entry *goPkgCache) {
-	obj := info.Uses[id]
-	if obj == nil || obj.Pkg() == nil || !a.isLocalPkg(obj.Pkg().Path()) {
-		return
-	}
-	if target := a.declIDForObject(obj); target != "" && target != owner {
-		entry.Output.Edges = append(entry.Output.Edges, Edge{From: owner, To: target, Kind: EdgeResolved, Site: a.formatSite(id.Pos())})
+func (a *goAnalyzer) addLocalObjEdge(owner DeclID, obj types.Object, site string, entry *goPkgCache) {
+	if obj != nil && obj.Pkg() != nil && a.isLocalPkg(obj.Pkg().Path()) {
+		if target := a.declIDForObject(obj); target != "" && target != owner {
+			entry.Output.Edges = append(entry.Output.Edges, Edge{From: owner, To: target, Kind: EdgeResolved, Site: site})
+		}
 	}
 }
 
@@ -81,40 +78,21 @@ func (a *goAnalyzer) recordSelectorUse(owner DeclID, selExpr *ast.SelectorExpr, 
 	if sel == nil {
 		return
 	}
-	site := a.formatSite(selExpr.Pos())
+	site := a.formatSite(selExpr.Sel.Pos())
 	if sel.Kind() == types.MethodVal || sel.Kind() == types.MethodExpr {
-		a.recordMethodSelection(owner, sel, site, entry)
-	} else if sel.Kind() == types.FieldVal {
-		a.recordFieldSelection(owner, sel, site, entry)
-	}
-}
-
-func (a *goAnalyzer) recordMethodSelection(owner DeclID, sel *types.Selection, site string, entry *goPkgCache) {
-	fnObj, ok := sel.Obj().(*types.Func)
-	if !ok {
+		if fnObj, ok := sel.Obj().(*types.Func); ok {
+			if iface := extractInterfaceType(sel.Recv()); iface != nil && iface.NumMethods() > 0 {
+				entry.IfaceCalls = append(entry.IfaceCalls, goIfaceCallSummary{From: owner, Site: site, MethodKey: goMethodKey(fnObj), Required: interfaceRequiredSigs(iface)})
+				return
+			}
+			a.addLocalObjEdge(owner, fnObj.Origin(), site, entry)
+		}
 		return
 	}
-	if iface := extractInterfaceType(sel.Recv()); iface != nil && iface.NumMethods() > 0 {
-		entry.IfaceCalls = append(entry.IfaceCalls, goIfaceCallSummary{
-			From: owner, Site: site, MethodKey: goMethodKey(fnObj), Required: interfaceRequiredSigs(iface),
-		})
-		return
-	}
-	if fnObj.Pkg() == nil || !a.isLocalPkg(fnObj.Pkg().Path()) {
-		return
-	}
-	if target := a.declIDForObject(fnObj); target != "" && target != owner {
-		entry.Output.Edges = append(entry.Output.Edges, Edge{From: owner, To: target, Kind: EdgeResolved, Site: site})
-	}
-}
-
-func (a *goAnalyzer) recordFieldSelection(owner DeclID, sel *types.Selection, site string, entry *goPkgCache) {
-	named := unwrapNamedType(sel.Recv())
-	if named == nil || named.Obj() == nil || named.Obj().Pkg() == nil || !a.isLocalPkg(named.Obj().Pkg().Path()) {
-		return
-	}
-	if target := a.declIDForObject(named.Obj()); target != "" && target != owner {
-		entry.Output.Edges = append(entry.Output.Edges, Edge{From: owner, To: target, Kind: EdgeResolved, Site: site})
+	if sel.Kind() == types.FieldVal {
+		if named := unwrapNamedType(sel.Recv()); named != nil {
+			a.addLocalObjEdge(owner, named.Obj(), site, entry)
+		}
 	}
 }
 
@@ -124,25 +102,14 @@ func (a *goAnalyzer) recordCallExpr(pkg *goPkgGroup, pf parsedGoFile, item goDec
 	}
 	switch fun := ast.Unparen(call.Fun).(type) {
 	case *ast.SelectorExpr:
-		if !a.handleReflectMethodByName(pkg, pf, item, call, fun, info, tpkg, entry) {
-			a.checkUnresolvedSelectorCall(item.decl.ID, fun, info, entry)
+		if !a.handleReflectMethodByName(pkg, pf, item, call, fun, info, tpkg, entry) && info.Selections[fun] == nil && info.Uses[fun.Sel] == nil && !isExternalPkgExpr(fun.X, info, a) {
+			entry.Output.Unresolved = append(entry.Output.Unresolved, UnresolvedSite{Site: a.formatSite(fun.Sel.Pos()), From: item.decl.ID, Language: "go", Name: fun.Sel.Name})
 		}
 	case *ast.Ident:
 		if fun.Name != "_" && info.Uses[fun] == nil {
-			entry.Output.Unresolved = append(entry.Output.Unresolved, UnresolvedSite{
-				Site: a.formatSite(fun.Pos()), From: item.decl.ID, Language: "go", Name: fun.Name,
-			})
+			entry.Output.Unresolved = append(entry.Output.Unresolved, UnresolvedSite{Site: a.formatSite(fun.Pos()), From: item.decl.ID, Language: "go", Name: fun.Name})
 		}
 	}
-}
-
-func (a *goAnalyzer) checkUnresolvedSelectorCall(owner DeclID, sel *ast.SelectorExpr, info *types.Info, entry *goPkgCache) {
-	if info.Selections[sel] != nil || info.Uses[sel.Sel] != nil || isExternalPkgExpr(sel.X, info, a) {
-		return
-	}
-	entry.Output.Unresolved = append(entry.Output.Unresolved, UnresolvedSite{
-		Site: a.formatSite(sel.Pos()), From: owner, Language: "go", Name: sel.Sel.Name,
-	})
 }
 
 func isExternalPkgExpr(expr ast.Expr, info *types.Info, a *goAnalyzer) bool {
@@ -154,154 +121,214 @@ func isExternalPkgExpr(expr ast.Expr, info *types.Info, a *goAnalyzer) bool {
 		return isExternalPkgExpr(e.X, info, a)
 	case *ast.CallExpr:
 		return isExternalPkgExpr(e.Fun, info, a)
-	default:
-		return false
-	}
-}
-
-func (a *goAnalyzer) handleReflectMethodByName(pkg *goPkgGroup, pf parsedGoFile, item goDeclItem, call *ast.CallExpr, sel *ast.SelectorExpr, info *types.Info, tpkg *types.Package, entry *goPkgCache) bool {
-	if sel.Sel.Name != "MethodByName" || len(call.Args) != 1 {
-		return false
-	}
-	s := info.Selections[sel]
-	if s == nil || s.Obj() == nil || s.Obj().Pkg() == nil || s.Obj().Pkg().Path() != "reflect" {
-		return false
-	}
-	site, targetType := a.formatSite(call.Pos()), inferReflectTargetType(sel.X, item.node, info)
-	if tv, ok := info.Types[call.Args[0]]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
-		constName := constant.StringVal(tv.Value)
-		if target := a.lookupNamedMethodDecl(targetType, constName); target != "" {
-			entry.Output.Edges = append(entry.Output.Edges, Edge{From: item.decl.ID, To: target, Kind: EdgeResolved, Site: site})
-		} else if len(item.decl.DynamicTargets) == 0 {
-			entry.Output.Unresolved = append(entry.Output.Unresolved, UnresolvedSite{Site: site, From: item.decl.ID, Language: "go", Name: constName})
-		}
-		return true
-	}
-	entry.Output.DynamicSites = append(entry.Output.DynamicSites, dynamicSite{
-		From: item.decl.ID, Site: site, Declared: item.decl.DynamicTargets,
-		Fallbacks: a.reflectMinimalFallbacks(targetType, pkg, pf, tpkg),
-	})
-	return true
-}
-
-func inferReflectTargetType(expr ast.Expr, scope ast.Node, info *types.Info) types.Type {
-	switch e := ast.Unparen(expr).(type) {
-	case *ast.CallExpr:
-		return inferReflectCallType(e, scope, info)
-	case *ast.Ident:
-		if varObj := info.Uses[e]; varObj != nil && scope != nil {
-			return findReflectVarInitType(varObj, scope, info)
-		}
-	}
-	return nil
-}
-
-func inferReflectCallType(call *ast.CallExpr, scope ast.Node, info *types.Info) types.Type {
-	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok {
-		return nil
-	}
-	if sel.Sel.Name == "Elem" && len(call.Args) == 0 {
-		if t := inferReflectTargetType(sel.X, scope, info); t != nil {
-			if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-				return ptr.Elem()
-			}
-			return t
-		}
-		return nil
-	}
-	if (sel.Sel.Name == "ValueOf" || sel.Sel.Name == "TypeOf") && len(call.Args) == 1 && isReflectPkgExpr(sel.X, info) {
-		return info.TypeOf(call.Args[0])
-	}
-	return nil
-}
-
-func findReflectVarInitType(target types.Object, scope ast.Node, info *types.Info) types.Type {
-	var found types.Type
-	ast.Inspect(scope, func(n ast.Node) bool {
-		if found != nil || n == nil {
-			return false
-		}
-		switch s := n.(type) {
-		case *ast.AssignStmt:
-			for i, lhs := range s.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok && (info.Defs[id] == target || info.Uses[id] == target) && i < len(s.Rhs) {
-					found = inferReflectTargetType(s.Rhs[i], nil, info)
-					return false
-				}
-			}
-		case *ast.ValueSpec:
-			for i, name := range s.Names {
-				if info.Defs[name] == target && i < len(s.Values) {
-					found = inferReflectTargetType(s.Values[i], nil, info)
-					return false
-				}
-			}
-		}
-		return true
-	})
-	return found
-}
-
-func isReflectPkgExpr(expr ast.Expr, info *types.Info) bool {
-	if id, ok := ast.Unparen(expr).(*ast.Ident); ok {
-		pkgName, ok := info.Uses[id].(*types.PkgName)
-		return ok && pkgName.Imported() != nil && pkgName.Imported().Path() == "reflect"
 	}
 	return false
 }
 
+func (a *goAnalyzer) handleReflectMethodByName(pkg *goPkgGroup, pf parsedGoFile, item goDeclItem, call *ast.CallExpr, sel *ast.SelectorExpr, info *types.Info, tpkg *types.Package, entry *goPkgCache) bool {
+	s := info.Selections[sel]
+	if sel.Sel.Name != "MethodByName" || len(call.Args) != 1 || s == nil || s.Obj() == nil || s.Obj().Pkg() == nil || s.Obj().Pkg().Path() != "reflect" {
+		return false
+	}
+	site := a.formatSite(sel.Sel.Pos())
+	targetTypes, complete := inferReflectTargetTypes(sel.X, item.nodes, info, make(map[types.Object]bool))
+	if tv, ok := info.Types[call.Args[0]]; ok && tv.Value != nil && tv.Value.Kind() == constant.String {
+		a.resolveConstReflectCall(item, site, constant.StringVal(tv.Value), targetTypes, complete, entry)
+		return true
+	}
+	entry.Output.DynamicSites = append(entry.Output.DynamicSites, dynamicSite{
+		From: item.decl.ID, Site: site, Declared: item.decl.DynamicTargets,
+		Fallbacks: a.reflectMinimalFallbacks(targetTypes, complete, pkg, pf, tpkg),
+	})
+	return true
+}
+
+func (a *goAnalyzer) resolveConstReflectCall(item goDeclItem, site, name string, targetTypes []types.Type, complete bool, entry *goPkgCache) {
+	matched := 0
+	for _, t := range targetTypes {
+		if target := a.lookupNamedMethodDecl(t, name); target != "" {
+			entry.Output.Edges = append(entry.Output.Edges, Edge{From: item.decl.ID, To: target, Kind: EdgeResolved, Site: site})
+			matched++
+		}
+	}
+	if (!complete || matched == 0) && len(item.decl.DynamicTargets) == 0 {
+		entry.Output.Unresolved = append(entry.Output.Unresolved, UnresolvedSite{Site: site, From: item.decl.ID, Language: "go", Name: name})
+	}
+}
+
+func inferReflectTargetTypes(expr ast.Expr, scopes []ast.Node, info *types.Info, seen map[types.Object]bool) ([]types.Type, bool) {
+	switch e := ast.Unparen(expr).(type) {
+	case *ast.CallExpr:
+		return inferReflectCallTypes(e, scopes, info, seen)
+	case *ast.Ident:
+		varObj := info.Uses[e]
+		if varObj == nil || len(scopes) == 0 || seen[varObj] {
+			return nil, false
+		}
+		seen[varObj] = true
+		defer delete(seen, varObj)
+		return collectReflectVarTypes(varObj, scopes, info, seen)
+	}
+	return nil, false
+}
+
+func inferReflectCallTypes(call *ast.CallExpr, scopes []ast.Node, info *types.Info, seen map[types.Object]bool) ([]types.Type, bool) {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil, false
+	}
+	if sel.Sel.Name == "Elem" && len(call.Args) == 0 {
+		ts, complete := inferReflectTargetTypes(sel.X, scopes, info, seen)
+		for i, t := range ts {
+			if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+				ts[i] = ptr.Elem()
+			}
+		}
+		return ts, complete
+	}
+	if id, ok := ast.Unparen(sel.X).(*ast.Ident); ok && (sel.Sel.Name == "ValueOf" || sel.Sel.Name == "TypeOf") && len(call.Args) == 1 {
+		if pkgName, ok := info.Uses[id].(*types.PkgName); ok && pkgName.Imported() != nil && pkgName.Imported().Path() == "reflect" {
+			if t := info.TypeOf(call.Args[0]); unwrapNamedType(t) != nil && !types.IsInterface(unwrapNamedType(t)) {
+				return []types.Type{t}, true
+			}
+		}
+	}
+	return nil, false
+}
+
+type reflectVarScan struct {
+	target   types.Object
+	scopes   []ast.Node
+	info     *types.Info
+	seen     map[types.Object]bool
+	out      []types.Type
+	complete bool
+	assigned int
+}
+
+func collectReflectVarTypes(target types.Object, scopes []ast.Node, info *types.Info, seen map[types.Object]bool) ([]types.Type, bool) {
+	if !slices.ContainsFunc(scopes, func(sc ast.Node) bool {
+		fn, ok := sc.(*ast.FuncDecl)
+		return ok && fn.Body != nil && target.Pos() >= fn.Body.Pos() && target.Pos() <= fn.Body.End()
+	}) {
+		return nil, false
+	}
+	scan := reflectVarScan{target: target, scopes: scopes, info: info, seen: seen, complete: true}
+	for _, scope := range scopes {
+		ast.Inspect(scope, func(n ast.Node) bool {
+			scan.inspectWrite(n)
+			return true
+		})
+	}
+	return scan.out, scan.complete && scan.assigned > 0
+}
+
+func (s *reflectVarScan) matchesExpr(expr ast.Expr) bool {
+	id, ok := ast.Unparen(expr).(*ast.Ident)
+	return ok && (s.info.Defs[id] == s.target || s.info.Uses[id] == s.target)
+}
+
+func (s *reflectVarScan) inspectWrite(n ast.Node) {
+	switch node := n.(type) {
+	case *ast.UnaryExpr:
+		if node.Op == token.AND && s.matchesExpr(node.X) {
+			s.complete = false
+		}
+	case *ast.AssignStmt:
+		for i, lhs := range node.Lhs {
+			if s.matchesExpr(lhs) {
+				s.recordRHS(i, len(node.Lhs), node.Rhs)
+			}
+		}
+	case *ast.ValueSpec:
+		for i, name := range node.Names {
+			if s.info.Defs[name] == s.target {
+				s.recordRHS(i, len(node.Names), node.Values)
+			}
+		}
+	case *ast.RangeStmt:
+		s.inspectRange(node)
+	}
+}
+
+func (s *reflectVarScan) inspectRange(rs *ast.RangeStmt) {
+	if rs.Key != nil && s.matchesExpr(rs.Key) {
+		s.assigned++
+		s.complete = false
+	}
+	if rs.Value == nil || !s.matchesExpr(rs.Value) {
+		return
+	}
+	s.assigned++
+	lit, ok := ast.Unparen(rs.X).(*ast.CompositeLit)
+	if !ok || len(lit.Elts) == 0 {
+		s.complete = false
+		return
+	}
+	for _, elt := range lit.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			elt = kv.Value
+		}
+		ts, ok := inferReflectTargetTypes(elt, s.scopes, s.info, s.seen)
+		s.out, s.complete = append(s.out, ts...), s.complete && ok
+	}
+}
+
+func (s *reflectVarScan) recordRHS(idx, lhsCount int, rhs []ast.Expr) {
+	s.assigned++
+	if lhsCount != len(rhs) || idx >= len(rhs) {
+		s.complete = false
+		return
+	}
+	ts, ok := inferReflectTargetTypes(rhs[idx], s.scopes, s.info, s.seen)
+	s.out, s.complete = append(s.out, ts...), s.complete && ok
+}
+
 func (a *goAnalyzer) lookupNamedMethodDecl(t types.Type, name string) DeclID {
 	named := unwrapNamedType(t)
-	if named == nil {
+	if named == nil || named.Obj() == nil {
 		return ""
 	}
-	mset := types.NewMethodSet(types.NewPointer(named))
-	for i := 0; i < mset.Len(); i++ {
-		if fn, ok := mset.At(i).Obj().(*types.Func); ok && fn.Name() == name && fn.Pkg() != nil && a.isLocalPkg(fn.Pkg().Path()) {
+	if sel := types.NewMethodSet(types.NewPointer(named)).Lookup(named.Obj().Pkg(), name); sel != nil {
+		if fn, ok := sel.Obj().(*types.Func); ok && fn.Origin().Pkg() != nil && a.isLocalPkg(fn.Origin().Pkg().Path()) {
 			return a.declIDForObject(fn)
 		}
 	}
 	return ""
 }
 
-func (a *goAnalyzer) reflectMinimalFallbacks(targetType types.Type, pkg *goPkgGroup, pf parsedGoFile, tpkg *types.Package) []DeclID {
-	if named := unwrapNamedType(targetType); named != nil && !types.IsInterface(named) {
-		if methods := a.collectNamedMethods(named, false); len(methods) > 0 {
-			slices.Sort(methods)
-			return methods
+func (a *goAnalyzer) reflectMinimalFallbacks(targetTypes []types.Type, complete bool, pkg *goPkgGroup, pf parsedGoFile, tpkg *types.Package) []DeclID {
+	var methods []DeclID
+	for _, t := range targetTypes {
+		if named := unwrapNamedType(t); named != nil && !types.IsInterface(named) {
+			methods = appendUniqueIDs(methods, a.collectNamedMethods(named, false))
 		}
 	}
-	return a.collectPackageAndImportExportedCallables(pkg, pf, tpkg)
+	if complete && len(methods) > 0 {
+		slices.Sort(methods)
+		return methods
+	}
+	out := a.appendExportedPkgCallables(nil, tpkg)
+	for _, imp := range fileImportPaths(pf.astFile) {
+		if dep := a.pkgsByImport[imp]; dep != nil && dep.importPath != pkg.importPath {
+			out = a.appendExportedPkgCallables(out, a.lazyLoadLocalPackage(dep))
+		}
+	}
+	out = appendUniqueIDs(out, methods)
+	slices.Sort(out)
+	return out
 }
 
 func (a *goAnalyzer) collectNamedMethods(named *types.Named, exportedOnly bool) []DeclID {
 	var out []DeclID
 	mset := types.NewMethodSet(types.NewPointer(named))
 	for i := 0; i < mset.Len(); i++ {
-		fn, ok := mset.At(i).Obj().(*types.Func)
-		if !ok || fn.Pkg() == nil || !a.isLocalPkg(fn.Pkg().Path()) {
-			continue
-		}
-		if exportedOnly && !ast.IsExported(fn.Name()) {
-			continue
-		}
-		if id := a.declIDForObject(fn); id != "" {
-			out = appendUniqueIDs(out, []DeclID{id})
+		if fn, ok := mset.At(i).Obj().(*types.Func); ok && fn.Origin().Pkg() != nil && a.isLocalPkg(fn.Origin().Pkg().Path()) && (!exportedOnly || ast.IsExported(fn.Name())) {
+			if id := a.declIDForObject(fn); id != "" {
+				out = appendUniqueIDs(out, []DeclID{id})
+			}
 		}
 	}
-	return out
-}
-
-func (a *goAnalyzer) collectPackageAndImportExportedCallables(pkg *goPkgGroup, pf parsedGoFile, tpkg *types.Package) []DeclID {
-	var out []DeclID
-	out = a.appendExportedPkgCallables(out, tpkg)
-	for _, imp := range fileImportPaths(pf.astFile) {
-		if dep := a.pkgsByImport[imp]; dep != nil && dep.importPath != pkg.importPath {
-			out = a.appendExportedPkgCallables(out, a.lazyLoadLocalPackage(dep))
-		}
-	}
-	slices.Sort(out)
 	return out
 }
 
@@ -367,69 +394,92 @@ func funcDeclID(file string, fn *types.Func) DeclID {
 	return DeclID(file + "#func:" + fn.Name())
 }
 
-func isGoTestSig(name string, sig *types.Signature) bool {
-	if sig == nil || name == "TestMain" || (sig.Results() != nil && sig.Results().Len() > 0) {
-		return false
-	}
-	params := sig.Params()
-	if isGoTestPrefix(name, "Example") {
-		return params == nil || params.Len() == 0
-	}
-	if params == nil || params.Len() != 1 {
-		return false
-	}
-	named := unwrapNamedType(params.At(0).Type())
-	if named == nil || named.Obj() == nil {
-		return false
-	}
-	return (isGoTestPrefix(name, "Test") && named.Obj().Name() == "T") || (isGoTestPrefix(name, "Fuzz") && named.Obj().Name() == "F")
-}
-
-func (a *goAnalyzer) formatSite(pos token.Pos) string {
-	if !pos.IsValid() {
-		return ""
-	}
-	if p := a.fset.Position(pos); p.Filename != "" {
-		return fmt.Sprintf("%s:%d", cleanSlashPath(p.Filename), p.Line)
-	}
-	return ""
-}
-
-func extractGoTypeSummaries(a *goAnalyzer, tpkg *types.Package) []goTypeSummary {
-	if tpkg == nil || tpkg.Scope() == nil {
-		return nil
-	}
+func extractGoTypeSummaries(a *goAnalyzer, tpkg *types.Package, info *types.Info) []goTypeSummary {
+	seen := make(map[string]bool)
 	var summaries []goTypeSummary
-	for _, name := range tpkg.Scope().Names() {
-		tn, ok := tpkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || tn.IsAlias() {
-			continue
+	addNamed := func(named *types.Named) {
+		if !isConcreteLocalNamed(a, named) {
+			return
 		}
-		named, ok := tn.Type().(*types.Named)
-		if !ok || types.IsInterface(named) {
-			continue
+		if key := normalizeGoType(named); key != "" && !seen[key] {
+			seen[key] = true
+			if methods := buildMethodSummaries(a, named); len(methods) > 0 {
+				summaries = append(summaries, goTypeSummary{PkgPath: named.Obj().Pkg().Path(), Name: key, Methods: methods})
+			}
 		}
-		if methods := buildMethodSummaries(a, named); len(methods) > 0 {
-			summaries = append(summaries, goTypeSummary{PkgPath: tpkg.Path(), Name: name, Methods: methods})
+	}
+	if tpkg != nil && tpkg.Scope() != nil {
+		for _, name := range tpkg.Scope().Names() {
+			if tn, ok := tpkg.Scope().Lookup(name).(*types.TypeName); ok && !tn.IsAlias() {
+				if named, ok := tn.Type().(*types.Named); ok {
+					addNamed(named)
+				}
+			}
 		}
+	}
+	if info == nil {
+		return summaries
+	}
+	visit := func(u types.Type) bool {
+		if n, ok := u.(*types.Named); ok && n.TypeArgs().Len() > 0 {
+			addNamed(n)
+		}
+		return true
+	}
+	for _, inst := range info.Instances {
+		walkGoType(inst.Type, 0, visit)
+	}
+	for _, tv := range info.Types {
+		walkGoType(tv.Type, 0, visit)
 	}
 	return summaries
+}
+
+func isConcreteLocalNamed(a *goAnalyzer, named *types.Named) bool {
+	if named == nil || types.IsInterface(named) || named.Obj() == nil || named.Obj().Pkg() == nil || !a.isLocalPkg(named.Obj().Pkg().Path()) {
+		return false
+	}
+	if named.TypeParams().Len() > 0 && named.TypeArgs().Len() == 0 {
+		return false
+	}
+	unbound := false
+	walkGoType(named, 0, func(t types.Type) bool {
+		_, isTP := t.(*types.TypeParam)
+		unbound = unbound || isTP
+		return !unbound
+	})
+	return !unbound
+}
+
+func walkGoType(t types.Type, depth int, visit func(types.Type) bool) {
+	if t == nil || depth > 12 {
+		return
+	}
+	u := types.Unalias(t)
+	if !visit(u) {
+		return
+	}
+	switch x := u.(type) {
+	case *types.Named:
+		for i := 0; i < x.TypeArgs().Len(); i++ {
+			walkGoType(x.TypeArgs().At(i), depth+1, visit)
+		}
+	case *types.Map:
+		walkGoType(x.Key(), depth+1, visit)
+		walkGoType(x.Elem(), depth+1, visit)
+	case interface{ Elem() types.Type }:
+		walkGoType(x.Elem(), depth+1, visit)
+	}
 }
 
 func buildMethodSummaries(a *goAnalyzer, named *types.Named) []goMethodSummary {
 	mset := types.NewMethodSet(types.NewPointer(named))
 	methods := make([]goMethodSummary, 0, mset.Len())
 	for i := 0; i < mset.Len(); i++ {
-		fn, ok := mset.At(i).Obj().(*types.Func)
-		if !ok {
-			continue
-		}
-		sig, ok := fn.Type().(*types.Signature)
-		if !ok {
-			continue
-		}
-		if id := a.declIDForObject(fn); id != "" {
-			methods = append(methods, goMethodSummary{DeclID: id, Key: goMethodKey(fn), NormSig: normalizeGoSignature(sig)})
+		if fn, ok := mset.At(i).Obj().(*types.Func); ok {
+			if id := a.declIDForObject(fn); id != "" {
+				methods = append(methods, goMethodSummary{DeclID: id, Key: goMethodKey(fn), NormSig: normalizeGoType(fn.Type())})
+			}
 		}
 	}
 	slices.SortFunc(methods, func(x, y goMethodSummary) int { return cmp.Compare(x.Key, y.Key) })
@@ -451,34 +501,24 @@ func unwrapNamedType(t types.Type) *types.Named {
 	if t == nil {
 		return nil
 	}
-	t = types.Unalias(t)
-	if ptr, ok := t.(*types.Pointer); ok {
-		t = types.Unalias(ptr.Elem())
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = ptr.Elem()
 	}
-	named, _ := t.(*types.Named)
+	named, _ := types.Unalias(t).(*types.Named)
 	return named
-}
-
-func goMethodKey(fn *types.Func) string {
-	if ast.IsExported(fn.Name()) || fn.Pkg() == nil {
-		return fn.Name()
-	}
-	return fn.Pkg().Path() + "." + fn.Name()
 }
 
 func interfaceRequiredSigs(iface *types.Interface) map[string]string {
 	req := make(map[string]string, iface.NumMethods())
 	for i := 0; i < iface.NumMethods(); i++ {
-		m := iface.Method(i)
-		if sig, ok := m.Type().(*types.Signature); ok {
-			req[goMethodKey(m)] = normalizeGoSignature(sig)
+		if m := iface.Method(i); m != nil {
+			req[goMethodKey(m)] = normalizeGoType(m.Type())
 		}
 	}
 	return req
 }
 
-func normalizeGoSignature(sig *types.Signature) string { return normalizeGoTypeDepth(sig, 0) }
-func normalizeGoType(t types.Type) string              { return normalizeGoTypeDepth(t, 0) }
+func normalizeGoType(t types.Type) string { return normalizeGoTypeDepth(t, 0) }
 
 func normalizeGoTypeDepth(t types.Type, depth int) string {
 	if t == nil || depth > 24 {
@@ -494,10 +534,10 @@ func normalizeGoTypeDepth(t types.Type, depth int) string {
 func formatLeafGoType(t types.Type, depth int) (string, bool) {
 	switch u := t.(type) {
 	case *types.Basic:
-		if u.Kind() == types.Byte {
+		switch u.Kind() {
+		case types.Byte:
 			return "uint8", true
-		}
-		if u.Kind() == types.Rune {
+		case types.Rune:
 			return "int32", true
 		}
 		return u.Name(), true
@@ -520,114 +560,75 @@ func formatCompoundGoType(t types.Type, depth int) string {
 	case *types.Map:
 		return fmt.Sprintf("map[%s]%s", normalizeGoTypeDepth(u.Key(), depth+1), normalizeGoTypeDepth(u.Elem(), depth+1))
 	case *types.Chan:
-		return formatChanType(u, depth)
+		return [...]string{"chan ", "chan<- ", "<-chan "}[u.Dir()] + normalizeGoTypeDepth(u.Elem(), depth+1)
 	case *types.Signature:
-		return formatSignatureType(u, depth)
+		return "func(" + formatTupleTypes(u.Params(), u.Variadic(), depth+1) + ")(" + formatTupleTypes(u.Results(), false, depth+1) + ")"
 	case *types.Interface:
 		return formatInterfaceType(u, depth)
 	case *types.Struct:
-		return formatStructType(u, depth)
+		parts := make([]string, u.NumFields())
+		for i := range parts {
+			parts[i] = strings.TrimSpace(u.Field(i).Name() + " " + normalizeGoTypeDepth(u.Field(i).Type(), depth+1) + " " + u.Tag(i))
+		}
+		return "struct{" + strings.Join(parts, ";") + "}"
 	case *types.Union:
-		return formatUnionType(u, depth)
+		parts := make([]string, u.Len())
+		for i := range parts {
+			parts[i] = normalizeGoTypeDepth(u.Term(i).Type(), depth+1)
+			if u.Term(i).Tilde() {
+				parts[i] = "~" + parts[i]
+			}
+		}
+		return strings.Join(parts, "|")
 	default:
 		return types.TypeString(t, nil)
 	}
 }
 
-func formatSignatureType(sig *types.Signature, depth int) string {
-	var b strings.Builder
-	b.WriteString("func(")
-	writeTupleTypes(&b, sig.Params(), sig.Variadic(), depth+1)
-	b.WriteString(")(")
-	writeTupleTypes(&b, sig.Results(), false, depth+1)
-	b.WriteByte(')')
-	return b.String()
-}
-
-func writeTupleTypes(b *strings.Builder, tuple *types.Tuple, variadic bool, depth int) {
-	if tuple == nil {
-		return
+func formatTupleTypes(tuple *types.Tuple, variadic bool, depth int) string {
+	if tuple == nil || tuple.Len() == 0 {
+		return ""
 	}
-	for i, n := 0, tuple.Len(); i < n; i++ {
-		if i > 0 {
-			b.WriteByte(',')
-		}
+	parts := make([]string, tuple.Len())
+	for i := range parts {
 		t := tuple.At(i).Type()
-		if variadic && i == n-1 {
+		if variadic && i == len(parts)-1 {
 			if sl, ok := types.Unalias(t).(*types.Slice); ok {
-				b.WriteString("..." + normalizeGoTypeDepth(sl.Elem(), depth+1))
+				parts[i] = "..." + normalizeGoTypeDepth(sl.Elem(), depth)
 				continue
 			}
 		}
-		b.WriteString(normalizeGoTypeDepth(t, depth+1))
+		parts[i] = normalizeGoTypeDepth(t, depth)
 	}
+	return strings.Join(parts, ",")
 }
 
 func formatNamedType(n *types.Named, depth int) string {
-	obj := n.Obj()
-	name := obj.Name()
-	if obj.Pkg() != nil && obj.Pkg().Path() != "" {
-		name = obj.Pkg().Path() + "." + name
+	name := n.Obj().Name()
+	if n.Obj().Pkg() != nil && n.Obj().Pkg().Path() != "" {
+		name = n.Obj().Pkg().Path() + "." + name
 	}
 	targs := n.TypeArgs()
 	if targs == nil || targs.Len() == 0 {
 		return name
 	}
 	parts := make([]string, targs.Len())
-	for i := 0; i < targs.Len(); i++ {
+	for i := range parts {
 		parts[i] = normalizeGoTypeDepth(targs.At(i), depth+1)
 	}
 	return name + "[" + strings.Join(parts, ",") + "]"
 }
 
-func formatChanType(c *types.Chan, depth int) string {
-	elem := normalizeGoTypeDepth(c.Elem(), depth+1)
-	if c.Dir() == types.SendOnly {
-		return "chan<- " + elem
-	}
-	if c.Dir() == types.RecvOnly {
-		return "<-chan " + elem
-	}
-	return "chan " + elem
-}
-
 func formatInterfaceType(iface *types.Interface, depth int) string {
-	n := iface.NumMethods()
-	if n == 0 {
+	if iface.NumMethods() == 0 {
 		return "interface{}"
 	}
-	parts := make([]string, 0, n)
-	for i := 0; i < n; i++ {
+	parts := make([]string, iface.NumMethods())
+	for i := range parts {
 		m := iface.Method(i)
 		sig, _ := m.Type().(*types.Signature)
-		parts = append(parts, goMethodKey(m)+":"+normalizeGoTypeDepth(sig, depth+1))
+		parts[i] = goMethodKey(m) + ":" + normalizeGoTypeDepth(sig, depth+1)
 	}
 	slices.Sort(parts)
 	return "interface{" + strings.Join(parts, ";") + "}"
-}
-
-func formatStructType(st *types.Struct, depth int) string {
-	parts := make([]string, st.NumFields())
-	for i := 0; i < st.NumFields(); i++ {
-		f := st.Field(i)
-		entry := f.Name() + " " + normalizeGoTypeDepth(f.Type(), depth+1)
-		if tag := st.Tag(i); tag != "" {
-			entry += " " + tag
-		}
-		parts[i] = entry
-	}
-	return "struct{" + strings.Join(parts, ";") + "}"
-}
-
-func formatUnionType(u *types.Union, depth int) string {
-	parts := make([]string, u.Len())
-	for i := 0; i < u.Len(); i++ {
-		term := u.Term(i)
-		s := normalizeGoTypeDepth(term.Type(), depth+1)
-		if term.Tilde() {
-			s = "~" + s
-		}
-		parts[i] = s
-	}
-	return strings.Join(parts, "|")
 }

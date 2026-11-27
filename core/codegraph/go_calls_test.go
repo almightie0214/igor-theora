@@ -10,9 +10,11 @@ import (
 
 func TestAnalyzeGoCacheAndInterfaces(t *testing.T) {
 	t.Run("partial_cache_hit_lazy_load_and_reverse_impl_update", testGoPartialCacheAndInterfaces)
+	t.Run("generic_concrete_instance_interface_matching_and_cache", testGoGenericInterfaceMatchingAndCache)
 	t.Run("corrupted_cache_recovery", testGoCorruptedCacheRecovery)
 	t.Run("embed_reads_and_string_refs", testGoEmbedReadsAndStringRefs)
 	t.Run("reflect_method_by_name_declared_minimal_and_const", testGoReflectMethodByName)
+	t.Run("reflect_reassignment_const_and_dynamic", testGoReflectReassignment)
 	t.Run("external_third_party_stub_and_unresolved_sites", testGoExternalStubAndUnresolved)
 	t.Run("syntax_error_file_isolation", testGoSyntaxErrorIsolation)
 }
@@ -105,6 +107,73 @@ func testGoPartialCacheAndInterfaces(t *testing.T) {
 	}
 	assertHasEdge(t, gPartial2, "consumer/consumer.go#func:Run", "impl/impl.go#method:MemImpl.Process", EdgeResolved)
 	assertHasEdge(t, gPartial2, "consumer/consumer.go#func:Run", "impl/impl.go#method:ExtraImpl.Process", EdgeResolved)
+}
+
+func testGoGenericInterfaceMatchingAndCache(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := filepath.Join(t.TempDir(), "generic-cache")
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/gendemo\n\ngo 1.26\n",
+		"impl/box.go": `package impl
+
+type Box[T any] struct { V T }
+func (b Box[T]) Get() T { return b.V }
+
+type StrOnly[T any] struct { V T }
+func (s StrOnly[T]) Get() T { return s.V }
+`,
+		"wire/wire.go": `package wire
+
+import "example.com/gendemo/impl"
+
+func NewIntBox() impl.Box[int]       { return impl.Box[int]{V: 1} }
+func NewStrOnly() impl.StrOnly[string] { return impl.StrOnly[string]{V: "x"} }
+`,
+		"consumer/use.go": `package consumer
+
+type Getter interface { Get() int }
+func Use(g Getter) int { return g.Get() }
+`,
+		"app/app_test.go": `package app
+
+import (
+	"testing"
+	"example.com/gendemo/consumer"
+	"example.com/gendemo/wire"
+)
+
+func TestUseBox(t *testing.T) {
+	_ = consumer.Use(wire.NewIntBox())
+	_ = wire.NewStrOnly().Get()
+}
+`,
+	})
+	g1 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	assertHasEdge(t, g1, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
+	assertNoEdge(t, g1, "consumer/use.go#func:Use", "impl/box.go#method:StrOnly.Get")
+
+	// Partial hit #1: impl & wire hit cache (cached generic Box[int] summary), consumer & app miss.
+	writeFixtureFiles(t, root, map[string]string{
+		"consumer/use.go": "package consumer\n\ntype Getter interface { Get() int }\nfunc Use(g Getter) int { return g.Get() + 1 }\n",
+	})
+	g2 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if g2.Stats.CacheHits != 2 {
+		t.Fatalf("generic partial hit #1 CacheHits = %d, want 2 (impl + wire)", g2.Stats.CacheHits)
+	}
+	assertHasEdge(t, g2, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
+
+	// Partial hit #2: consumer hits cache, impl/box.go modified -> reaches Use & TestUseBox.
+	writeFixtureFiles(t, root, map[string]string{
+		"impl/box.go": "package impl\n\ntype Box[T any] struct { V T }\nfunc (b Box[T]) Get() T { v := b.V; return v }\n\ntype StrOnly[T any] struct { V T }\nfunc (s StrOnly[T]) Get() T { return s.V }\n",
+	})
+	g3 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if g3.Stats.CacheHits != 1 {
+		t.Fatalf("generic partial hit #2 CacheHits = %d, want 1 (consumer)", g3.Stats.CacheHits)
+	}
+	assertHasEdge(t, g3, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
+	if r := Reachable(g3, ChangedDecls(g2, g3, []string{"impl/box.go"})); !r["consumer/use.go#func:Use"] || !r["app/app_test.go#test:TestUseBox"] {
+		t.Fatalf("generic Box.Get change did not reach Use/TestUseBox: %v", r)
+	}
 }
 
 func testGoCorruptedCacheRecovery(t *testing.T) {
@@ -297,6 +366,92 @@ func DispatchConst(w *Worker) {
 	}
 }
 
+func testGoReflectReassignment(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/reassigndemo\n\ngo 1.26\n",
+		"d/d.go": `package d
+
+import "reflect"
+
+type A struct{}
+func (*A) Run() {}
+
+type B struct{}
+func (*B) Run() {}
+
+func Unrelated() {}
+
+func DynamicBranch(chooseB bool, name string) {
+	v := reflect.ValueOf(&A{})
+	if chooseB {
+		v = reflect.ValueOf(&B{})
+	}
+	v.MethodByName(name).Call(nil)
+}
+
+func ConstBranch(chooseB bool) {
+	v := reflect.ValueOf(&A{})
+	if chooseB {
+		v = reflect.ValueOf(&B{})
+	}
+	v.MethodByName("Run").Call(nil)
+}
+
+func DynamicRangeLit(name string) {
+	v := reflect.ValueOf(&A{})
+	for _, v = range []reflect.Value{reflect.ValueOf(&B{})} {
+		v.MethodByName(name).Call(nil)
+	}
+}
+
+func ConstRangeLit() {
+	v := reflect.ValueOf(&A{})
+	for _, v = range []reflect.Value{reflect.ValueOf(&B{})} {
+		v.MethodByName("Run").Call(nil)
+	}
+}
+
+func DynamicRangeOpaque(vals []reflect.Value, name string) {
+	v := reflect.ValueOf(&A{})
+	for _, v = range vals {
+		v.MethodByName(name).Call(nil)
+	}
+}
+
+func ConstRangeOpaque(vals []reflect.Value) {
+	v := reflect.ValueOf(&A{})
+	for _, v = range vals {
+		v.MethodByName("Run").Call(nil)
+	}
+}
+`,
+	})
+	g := buildGoOnlyGraph(t, root, "", nil)
+
+	// 1) If-branch reassignment (dynamic & const)
+	assertHasEdge(t, g, "d/d.go#func:DynamicBranch", "d/d.go#method:A.Run", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "d/d.go#func:DynamicBranch", "d/d.go#method:B.Run", EdgeDynamicMinimal)
+	assertNoEdge(t, g, "d/d.go#func:DynamicBranch", "d/d.go#func:Unrelated")
+	assertHasEdge(t, g, "d/d.go#func:ConstBranch", "d/d.go#method:A.Run", EdgeResolved)
+	assertHasEdge(t, g, "d/d.go#func:ConstBranch", "d/d.go#method:B.Run", EdgeResolved)
+	assertNoEdge(t, g, "d/d.go#func:ConstBranch", "d/d.go#func:Unrelated")
+
+	// 2) RangeStmt over composite literal (dynamic & const): collects both A and B without leaking Unrelated.
+	assertHasEdge(t, g, "d/d.go#func:DynamicRangeLit", "d/d.go#method:A.Run", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "d/d.go#func:DynamicRangeLit", "d/d.go#method:B.Run", EdgeDynamicMinimal)
+	assertNoEdge(t, g, "d/d.go#func:DynamicRangeLit", "d/d.go#func:Unrelated")
+	assertHasEdge(t, g, "d/d.go#func:ConstRangeLit", "d/d.go#method:A.Run", EdgeResolved)
+	assertHasEdge(t, g, "d/d.go#func:ConstRangeLit", "d/d.go#method:B.Run", EdgeResolved)
+
+	// 3) RangeStmt over opaque slice (dynamic & const): breaks completeness -> minimal fallback / unresolved same-name preserves B.Run.
+	assertHasEdge(t, g, "d/d.go#func:DynamicRangeOpaque", "d/d.go#method:A.Run", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "d/d.go#func:DynamicRangeOpaque", "d/d.go#method:B.Run", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "d/d.go#func:DynamicRangeOpaque", "d/d.go#func:Unrelated", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "d/d.go#func:ConstRangeOpaque", "d/d.go#method:A.Run", EdgeResolved)
+	assertHasEdge(t, g, "d/d.go#func:ConstRangeOpaque", "d/d.go#method:B.Run", EdgeUnresolvedSameName)
+}
+
 func testGoExternalStubAndUnresolved(t *testing.T) {
 	root := t.TempDir()
 	writeFixtureFiles(t, root, map[string]string{
@@ -304,7 +459,8 @@ func testGoExternalStubAndUnresolved(t *testing.T) {
 		"local/local.go": `package local
 
 func RealWork() int { return 7 }
-func GhostTarget()  {}
+func GhostFirst()   {}
+func GhostSecond()  {}
 `,
 		"use/use.go": `package use
 
@@ -323,37 +479,36 @@ func UseExternalOnly() int {
 `,
 		"broken/unresolved.go": `package broken
 
-func CallUnresolved() {
-	GhostTarget()
-}
+func CallUnresolved() { GhostFirst(); GhostSecond() }
 `,
 	})
 
 	g := buildGoOnlyGraph(t, root, "", nil)
-	// External unbuilt stub calls must NOT fail build and must NOT count as unresolved.
 	assertHasEdge(t, g, "use/use.go#func:UseExternalOnly", "local/local.go#func:RealWork", EdgeResolved)
-	if g.Stats.UnresolvedSites != 1 {
-		t.Fatalf("UnresolvedSites = %d, want 1 (only GhostTarget)", g.Stats.UnresolvedSites)
+	if g.Stats.UnresolvedSites != 2 {
+		t.Fatalf("UnresolvedSites = %d, want 2 (same-line GhostFirst & GhostSecond)", g.Stats.UnresolvedSites)
 	}
-	assertHasEdge(t, g, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostTarget", EdgeUnresolvedSameName)
+	assertHasEdge(t, g, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostFirst", EdgeUnresolvedSameName)
+	assertHasEdge(t, g, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostSecond", EdgeUnresolvedSameName)
 
-	// Custom UnresolvedResolver upgrades the unresolved site to EdgeResolved.
-	var site string
+	// Same-line unresolved calls must have distinct column-qualified Site keys so resolving only First preserves Second.
+	sites := make(map[DeclID]string)
 	for _, e := range g.Forward["broken/unresolved.go#func:CallUnresolved"] {
 		if e.Kind == EdgeUnresolvedSameName {
-			site = e.Site
-			break
+			sites[e.To] = e.Site
 		}
 	}
-	if site == "" {
-		t.Fatalf("missing unresolved site in forward edges: %+v", g.Forward["broken/unresolved.go#func:CallUnresolved"])
+	firstSite, secondSite := sites["local/local.go#func:GhostFirst"], sites["local/local.go#func:GhostSecond"]
+	if firstSite == "" || secondSite == "" || firstSite == secondSite {
+		t.Fatalf("expected distinct non-empty same-line sites, got first=%q second=%q", firstSite, secondSite)
 	}
-	res := &stubResolver{reply: map[string][]DeclID{site: {"local/local.go#func:GhostTarget"}}}
+	res := &stubResolver{reply: map[string][]DeclID{firstSite: {"local/local.go#func:GhostFirst"}}}
 	gResolved := buildGoOnlyGraph(t, root, "", res)
-	if gResolved.Stats.UnresolvedSites != 0 || res.calls != 1 {
-		t.Fatalf("with resolver: UnresolvedSites=%d calls=%d", gResolved.Stats.UnresolvedSites, res.calls)
+	if gResolved.Stats.UnresolvedSites != 1 || res.calls != 1 {
+		t.Fatalf("partial same-line resolve: UnresolvedSites=%d calls=%d, want 1 and 1", gResolved.Stats.UnresolvedSites, res.calls)
 	}
-	assertHasEdge(t, gResolved, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostTarget", EdgeResolved)
+	assertHasEdge(t, gResolved, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostFirst", EdgeResolved)
+	assertHasEdge(t, gResolved, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostSecond", EdgeUnresolvedSameName)
 }
 
 func testGoSyntaxErrorIsolation(t *testing.T) {

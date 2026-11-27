@@ -3,6 +3,7 @@ package codegraph
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"go/ast"
 	"go/build"
 	"go/importer"
@@ -22,7 +23,7 @@ import (
 
 const (
 	goDirImportsVersion = "go-dir-imports-v1"
-	goPkgCacheVersion   = "go-pkg-v1"
+	goPkgCacheVersion   = "go-pkg-v2"
 )
 
 type goModInfo struct{ dir, path, hash string }
@@ -65,12 +66,13 @@ type goPkgGroup struct {
 }
 
 type goSubPkgWork struct {
-	pkg                   *goPkgGroup
-	entry                 *goPkgCache
-	hubID                 DeclID
-	isExtTest             bool
-	testMainID            *DeclID
-	allTestIDs, testInits *[]DeclID
+	pkg        *goPkgGroup
+	entry      *goPkgCache
+	mainHubID  DeclID
+	testHubID  DeclID
+	isExtTest  bool
+	testMainID *DeclID
+	allTestIDs *[]DeclID
 }
 
 type goAnalyzer struct {
@@ -155,8 +157,7 @@ func findEnclosingGoMod(root, dir string, memo map[string]*goModInfo) *goModInfo
 			memo[dir] = cached
 			return cached
 		}
-		modPath := filepath.Join(root, filepath.FromSlash(cur), "go.mod")
-		if data, err := fileio.ReadFile(modPath); err == nil {
+		if data, err := fileio.ReadFile(filepath.Join(root, filepath.FromSlash(cur), "go.mod")); err == nil {
 			info := &goModInfo{dir: cur, path: parseGoModPath(data), hash: sha256Hex(data)}
 			memo[cur], memo[dir] = info, info
 			return info
@@ -346,43 +347,54 @@ func (a *goAnalyzer) computePackage(pkg *goPkgGroup) goPkgCache {
 	}
 	internalTests, externalTests := splitTestFiles(testParsed, mainPkgName)
 	var entry goPkgCache
+	mainHubID, testHubID := a.createPackageHubs(pkg, mainPkgName, &entry)
 	var testMainID DeclID
-	var allTestIDs, internalTestInits []DeclID
-	mainWork := goSubPkgWork{pkg: pkg, entry: &entry, testMainID: &testMainID, allTestIDs: &allTestIDs, testInits: &internalTestInits}
-	mainHubID := a.processSubPackage(&mainWork, mainPkgName, nonTestParsed, internalTests)
-	appendManyToManyEdges(&entry.Output.Edges, allTestIDs, internalTestInits)
+	var allTestIDs []DeclID
+	mainWork := goSubPkgWork{pkg: pkg, entry: &entry, mainHubID: mainHubID, testHubID: testHubID, testMainID: &testMainID, allTestIDs: &allTestIDs}
+	a.processSubPackage(&mainWork, nonTestParsed, internalTests)
 	if len(externalTests) > 0 {
-		extName := externalTests[0].pkgName
-		if extName == "" {
-			extName = mainPkgName + "_test"
-		}
-		extWork := goSubPkgWork{pkg: pkg, entry: &entry, isExtTest: true, testMainID: &testMainID, allTestIDs: &allTestIDs}
-		a.processSubPackage(&extWork, extName, externalTests, nil)
+		extWork := goSubPkgWork{pkg: pkg, entry: &entry, mainHubID: mainHubID, testHubID: testHubID, isExtTest: true, testMainID: &testMainID, allTestIDs: &allTestIDs}
+		a.processSubPackage(&extWork, externalTests, nil)
 	}
 	if testMainID != "" {
-		appendManyToManyEdges(&entry.Output.Edges, allTestIDs, []DeclID{testMainID})
-	}
-	if mainHubID != "" {
-		a.linkHubImportedDeps(mainHubID, pkg.imports.NonTestImports, &entry.Output)
+		for _, tid := range allTestIDs {
+			entry.Output.Edges = append(entry.Output.Edges, Edge{From: tid, To: testMainID, Kind: EdgeResolved})
+		}
 	}
 	return entry
 }
 
-func appendManyToManyEdges(dst *[]Edge, froms, tos []DeclID) {
-	for _, from := range froms {
-		for _, to := range tos {
-			*dst = append(*dst, Edge{From: from, To: to, Kind: EdgeResolved})
+func (a *goAnalyzer) createPackageHubs(pkg *goPkgGroup, mainPkgName string, entry *goPkgCache) (mainHubID, testHubID DeclID) {
+	if len(pkg.nonTestFiles) > 0 {
+		name := mainPkgName
+		if name == "" {
+			name = path.Base(pkg.dir)
 		}
+		mainHubID = goHubDeclID(pkg.dir, name)
+		entry.Output.Decls = append(entry.Output.Decls, newGoDecl(mainHubID, pkg.dir, DeclInit, name, "", ""))
+		a.linkHubImportedDeps(mainHubID, pkg.imports.NonTestImports, &entry.Output)
 	}
+	if len(pkg.testFiles) > 0 {
+		tname := mainPkgName + "_test"
+		if mainPkgName == "" {
+			tname = "_test"
+		} else if strings.HasSuffix(mainPkgName, "_test") {
+			tname = mainPkgName
+		}
+		testHubID = goHubDeclID(pkg.dir, tname)
+		entry.Output.Decls = append(entry.Output.Decls, newGoDecl(testHubID, pkg.dir, DeclInit, tname, "", ""))
+		if mainHubID != "" && mainHubID != testHubID {
+			entry.Output.Edges = append(entry.Output.Edges, Edge{From: testHubID, To: mainHubID, Kind: EdgeResolved})
+		}
+		a.linkHubImportedDeps(testHubID, pkg.imports.TestImports, &entry.Output)
+	}
+	return mainHubID, testHubID
 }
 
-func (a *goAnalyzer) processSubPackage(w *goSubPkgWork, pkgName string, primary, extraTests []parsedGoFile) DeclID {
+func (a *goAnalyzer) processSubPackage(w *goSubPkgWork, primary, extraTests []parsedGoFile) {
 	allSub := append(append([]parsedGoFile(nil), primary...), extraTests...)
 	if len(allSub) == 0 {
-		return ""
-	}
-	if w.hubID = goHubDeclID(w.pkg.dir, pkgName); w.hubID != "" {
-		w.entry.Output.Decls = append(w.entry.Output.Decls, newGoDecl(w.hubID, w.pkg.dir, DeclInit, pkgName, "", ""))
+		return
 	}
 	checkPath := w.pkg.importPath
 	if w.isExtTest {
@@ -390,33 +402,35 @@ func (a *goAnalyzer) processSubPackage(w *goSubPkgWork, pkgName string, primary,
 	}
 	primaryFiles, fallbackFiles, syntaxErrFiles := partitionSubPkgFiles(allSub)
 	for _, pf := range syntaxErrFiles {
-		emitSyntaxErrorDecl(pf, w.hubID, w.entry)
+		emitSyntaxErrorDecl(pf, w.hubForFile(pf.isTest), w.entry)
 	}
 	info := newTypesInfo()
 	tpkg := a.runTypeCheck(checkPath, extractASTs(primaryFiles), info)
 	if !w.isExtTest && len(extraTests) == 0 && len(primaryFiles) > 0 && tpkg != nil {
 		a.checkedPkgs[w.pkg.importPath] = tpkg
 	}
-	if tpkg != nil {
-		w.entry.ConcreteTypes = append(w.entry.ConcreteTypes, extractGoTypeSummaries(a, tpkg)...)
-	}
+	w.entry.ConcreteTypes = append(w.entry.ConcreteTypes, extractGoTypeSummaries(a, tpkg, info)...)
 	for _, pf := range primaryFiles {
 		a.extractFileIntoWork(w, pf, info, tpkg)
 	}
 	for _, pf := range fallbackFiles {
 		fbInfo := newTypesInfo()
-		if fbPkg := a.runTypeCheck(checkPath, []*ast.File{pf.astFile}, fbInfo); fbPkg != nil {
-			w.entry.ConcreteTypes = append(w.entry.ConcreteTypes, extractGoTypeSummaries(a, fbPkg)...)
-			a.extractFileIntoWork(w, pf, fbInfo, fbPkg)
-		} else {
-			a.extractFileIntoWork(w, pf, fbInfo, nil)
-		}
+		fbPkg := a.runTypeCheck(checkPath, []*ast.File{pf.astFile}, fbInfo)
+		w.entry.ConcreteTypes = append(w.entry.ConcreteTypes, extractGoTypeSummaries(a, fbPkg, fbInfo)...)
+		a.extractFileIntoWork(w, pf, fbInfo, fbPkg)
 	}
-	return w.hubID
+}
+
+func (w *goSubPkgWork) hubForFile(isTest bool) DeclID {
+	if isTest && w.testHubID != "" {
+		return w.testHubID
+	}
+	return w.mainHubID
 }
 
 func (a *goAnalyzer) extractFileIntoWork(w *goSubPkgWork, pf parsedGoFile, info *types.Info, tpkg *types.Package) {
 	extracted := extractGoFileDecls(w.pkg.dir, pf, info)
+	hubID := w.hubForFile(pf.isTest)
 	for _, item := range extracted.items {
 		w.entry.Output.Decls = append(w.entry.Output.Decls, item.decl)
 		if item.decl.Kind == DeclTest {
@@ -425,32 +439,10 @@ func (a *goAnalyzer) extractFileIntoWork(w *goSubPkgWork, pf parsedGoFile, info 
 		if pf.isTest && item.decl.Kind == DeclFunc && item.decl.Name == "TestMain" && *w.testMainID == "" {
 			*w.testMainID = item.decl.ID
 		}
-		wireHubForDecl(w, item, pf.isTest)
+		wireHubForDecl(hubID, item, w.entry)
 		a.extractDeclCalls(w.pkg, pf, item, info, tpkg, w.entry)
 	}
 	mergeLangMaps(&w.entry.Output, extracted.stringRefs, extracted.filePatterns)
-	if pf.isTest && !w.isExtTest {
-		a.linkInternalTestImports(pf, extracted.items, w.entry)
-	} else if w.isExtTest && w.hubID != "" {
-		a.linkHubImportedDeps(w.hubID, fileImportPaths(pf.astFile), &w.entry.Output)
-	}
-}
-
-func (a *goAnalyzer) linkInternalTestImports(pf parsedGoFile, items []goDeclItem, entry *goPkgCache) {
-	var hubs, callers []DeclID
-	for _, imp := range fileImportPaths(pf.astFile) {
-		if dep := a.pkgsByImport[imp]; dep != nil {
-			if depHub := goHubDeclID(dep.dir, dep.imports.NonTestPkgName); depHub != "" {
-				hubs = append(hubs, depHub)
-			}
-		}
-	}
-	for _, item := range items {
-		if item.decl.Kind == DeclTest || item.decl.Kind == DeclFunc {
-			callers = append(callers, item.decl.ID)
-		}
-	}
-	appendManyToManyEdges(&entry.Output.Edges, callers, hubs)
 }
 
 func (a *goAnalyzer) linkHubImportedDeps(hubID DeclID, imports []string, out *langOutput) {
@@ -473,23 +465,19 @@ func goHubDeclID(dir, pkgName string) DeclID {
 func emitSyntaxErrorDecl(pf parsedGoFile, hubID DeclID, entry *goPkgCache) {
 	id := DeclID(pf.sf.RelPath + "#init:<init>")
 	entry.Output.Decls = append(entry.Output.Decls, newGoDecl(id, pf.sf.RelPath, DeclInit, "<init>", pf.sf.Hash, pf.sf.Hash))
-	if hubID != "" && !pf.isTest {
+	if hubID != "" {
 		entry.Output.Edges = append(entry.Output.Edges, Edge{From: hubID, To: id, Kind: EdgeResolved})
-	} else if hubID != "" {
-		entry.Output.Edges = append(entry.Output.Edges, Edge{From: id, To: hubID, Kind: EdgeResolved})
 	}
 }
 
-func wireHubForDecl(w *goSubPkgWork, item goDeclItem, isTestFile bool) {
-	if w.hubID == "" {
+func wireHubForDecl(hubID DeclID, item goDeclItem, entry *goPkgCache) {
+	if hubID == "" {
 		return
 	}
-	if !item.isInitEffect {
-		w.entry.Output.Edges = append(w.entry.Output.Edges, Edge{From: item.decl.ID, To: w.hubID, Kind: EdgeResolved})
-	} else if !isTestFile || w.isExtTest {
-		w.entry.Output.Edges = append(w.entry.Output.Edges, Edge{From: w.hubID, To: item.decl.ID, Kind: EdgeResolved})
-	} else if w.testInits != nil {
-		*w.testInits = append(*w.testInits, item.decl.ID)
+	if item.isInitEffect {
+		entry.Output.Edges = append(entry.Output.Edges, Edge{From: hubID, To: item.decl.ID, Kind: EdgeResolved})
+	} else {
+		entry.Output.Edges = append(entry.Output.Edges, Edge{From: item.decl.ID, To: hubID, Kind: EdgeResolved})
 	}
 }
 
@@ -501,8 +489,11 @@ func fileImportPaths(f *ast.File) []string {
 
 func newTypesInfo() *types.Info {
 	return &types.Info{
-		Types: make(map[ast.Expr]types.TypeAndValue), Defs: make(map[*ast.Ident]types.Object),
-		Uses: make(map[*ast.Ident]types.Object), Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Instances:  make(map[*ast.Ident]types.Instance),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
 	}
 }
 
@@ -622,6 +613,20 @@ func completeStubPackage(importPath, name string) *types.Package {
 func (a *goAnalyzer) isLocalPkg(pkgPath string) bool {
 	base, ok := strings.CutSuffix(pkgPath, "_test")
 	return a.pkgsByImport[pkgPath] != nil || (ok && a.pkgsByImport[base] != nil)
+}
+
+func (a *goAnalyzer) formatSite(pos token.Pos) string {
+	if p := a.fset.Position(pos); pos.IsValid() && p.Filename != "" {
+		return fmt.Sprintf("%s:%d:%d", cleanSlashPath(p.Filename), p.Line, p.Column)
+	}
+	return ""
+}
+
+func goMethodKey(fn *types.Func) string {
+	if ast.IsExported(fn.Name()) || fn.Pkg() == nil {
+		return fn.Name()
+	}
+	return fn.Pkg().Path() + "." + fn.Name()
 }
 
 func mergeLangOutput(dst *langOutput, src langOutput) {

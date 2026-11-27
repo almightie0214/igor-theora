@@ -12,7 +12,9 @@ import (
 func TestAnalyzeGo(t *testing.T) {
 	t.Run("cross_package_aliases_and_consumer_interfaces", testGoAliasesAndInterfaces)
 	t.Run("package_init_and_testmain_reachability", testGoInitAndTestMain)
+	t.Run("test_binary_init_imports_and_broken_test_reachability", testGoTestBinaryInitPropagation)
 	t.Run("struct_tags_vs_pure_interface_and_comment_invariance", testGoBodyHashRules)
+	t.Run("value_spec_const_inheritance_multi_return_and_shared_type", testGoValueSpecSemantics)
 	t.Run("context_canceled", testGoCanceledContext)
 }
 
@@ -217,9 +219,62 @@ func testGoInitAndTestMain(t *testing.T) {
 	}
 }
 
+func testGoTestBinaryInitPropagation(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod":          "module example.com/testinit\n\ngo 1.26\n",
+		"testdep/dep.go":  "package testdep\n\nvar Flag = 1\nfunc init() { Flag = 2 }\n",
+		"p/p.go":          "package p\n\nfunc Work() int { return 1 }\n",
+		"p/init_test.go":  "package p\n\nimport _ \"example.com/testinit/testdep\"\n\nvar internalSetup = initInternal()\nfunc initInternal() int { return 1 }\nfunc init() { _ = internalSetup }\n",
+		"p/a_test.go":     "package p\n\nimport \"testing\"\n\nfunc TestInternal(t *testing.T) { _ = Work() }\n",
+		"p/ext_test.go":   "package p_test\n\nimport (\n\t\"testing\"\n\t\"example.com/testinit/p\"\n)\n\nfunc init() { _ = p.Work() }\nfunc TestExternal(t *testing.T) { _ = p.Work() }\n",
+		"upper/u_test.go": "package upper\n\nimport (\n\t\"testing\"\n\t\"example.com/testinit/p\"\n)\n\nfunc TestUpper(t *testing.T) { _ = p.Work() }\n",
+	})
+	base := buildGoOnlyGraph(t, root, "", nil)
+
+	// 1) Internal *_test.go init() change reaches BOTH TestInternal and external TestExternal, never upper.TestUpper.
+	writeFixtureFiles(t, root, map[string]string{
+		"p/init_test.go": "package p\n\nimport _ \"example.com/testinit/testdep\"\n\nvar internalSetup = initInternal()\nfunc initInternal() int { return 1 }\nfunc init() { _ = internalSetup + 1 }\n",
+	})
+	c1 := buildGoOnlyGraph(t, root, "", nil)
+	r1 := Reachable(c1, ChangedDecls(base, c1, []string{"p/init_test.go"}))
+	if !r1["p/a_test.go#test:TestInternal"] || !r1["p/ext_test.go#test:TestExternal"] || r1["upper/u_test.go#test:TestUpper"] {
+		t.Fatalf("internal test init reachability = %v", r1)
+	}
+
+	// 2) External p_test init() change reaches BOTH TestExternal and internal TestInternal, never upper.TestUpper.
+	writeFixtureFiles(t, root, map[string]string{
+		"p/ext_test.go": "package p_test\n\nimport (\n\t\"testing\"\n\t\"example.com/testinit/p\"\n)\n\nfunc init() { _ = p.Work() + 1 }\nfunc TestExternal(t *testing.T) { _ = p.Work() }\n",
+	})
+	c2 := buildGoOnlyGraph(t, root, "", nil)
+	r2 := Reachable(c2, ChangedDecls(c1, c2, []string{"p/ext_test.go"}))
+	if !r2["p/a_test.go#test:TestInternal"] || !r2["p/ext_test.go#test:TestExternal"] || r2["upper/u_test.go#test:TestUpper"] {
+		t.Fatalf("external test init reachability = %v", r2)
+	}
+
+	// 3) Blank import in another internal *_test.go (init_test.go) -> dep init change reaches BOTH p tests, never upper.
+	writeFixtureFiles(t, root, map[string]string{
+		"testdep/dep.go": "package testdep\n\nvar Flag = 1\nfunc init() { Flag = 3 }\n",
+	})
+	c3 := buildGoOnlyGraph(t, root, "", nil)
+	r3 := Reachable(c3, ChangedDecls(c2, c3, []string{"testdep/dep.go"}))
+	if !r3["p/a_test.go#test:TestInternal"] || !r3["p/ext_test.go#test:TestExternal"] || r3["upper/u_test.go#test:TestUpper"] {
+		t.Fatalf("blank test-import init reachability = %v", r3)
+	}
+
+	// 4) Newly added syntax-error *_test.go reaches BOTH surviving p tests, never upper.
+	writeFixtureFiles(t, root, map[string]string{"p/broken_test.go": "package p\nfunc Broken(\n"})
+	c4 := buildGoOnlyGraph(t, root, "", nil)
+	r4 := Reachable(c4, ChangedDecls(c3, c4, []string{"p/broken_test.go"}))
+	if !r4["p/a_test.go#test:TestInternal"] || !r4["p/ext_test.go#test:TestExternal"] || r4["upper/u_test.go#test:TestUpper"] {
+		t.Fatalf("broken test file reachability = %v", r4)
+	}
+}
+
 func bodyHashFixtureFiles(userSrc string) map[string]string {
 	return map[string]string{
 		"go.mod":         "module example.com/hashdemo\n\ngo 1.26\n",
+		"base/base.go":   "package base\n\ntype Base interface { Do() error }\n",
 		"schema/user.go": userSrc,
 		"schema/user_test.go": `package schema
 
@@ -232,38 +287,45 @@ func TestFormatUser(t *testing.T) { _ = FormatUser(User{Name: "a"}) }
 
 func testGoBodyHashRules(t *testing.T) {
 	root := t.TempDir()
-	baseSrc := "package schema\n\ntype Runner interface {\n\tRun(id string) error\n}\n\ntype User struct {\n\tName string `json:\"name\"`\n}\n\nfunc FormatUser(u User) string { return u.Name }\n"
+	baseSrc := "package schema\n\nimport \"example.com/hashdemo/base\"\n\ntype Runner interface { Run(id string) error }\ntype DerivedLocal Runner\ntype DerivedRemote base.Base\ntype AliasRemote = base.Base\ntype User struct { Name string `json:\"name\"` }\ntype DerivedStruct User\n\nfunc FormatUser(u User) string { return u.Name }\n"
 	writeFixtureFiles(t, root, bodyHashFixtureFiles(baseSrc))
 	gBase := buildGoOnlyGraph(t, root, "", nil)
 
-	if d := gBase.Decls["schema/user.go#type:Runner"]; d.BodyHash != "" || d.SigHash == "" {
-		t.Fatalf("interface Runner = %+v, want empty BodyHash and non-empty SigHash", d)
+	for _, id := range []DeclID{
+		"schema/user.go#type:Runner", "schema/user.go#type:DerivedLocal",
+		"schema/user.go#type:DerivedRemote", "schema/user.go#type:AliasRemote",
+	} {
+		if d := gBase.Decls[id]; d.BodyHash != "" || d.SigHash == "" {
+			t.Fatalf("pure interface %s = %+v, want empty BodyHash and non-empty SigHash", id, d)
+		}
 	}
 	if d := gBase.Decls["schema/user.go#type:User"]; d.BodyHash == "" {
 		t.Fatalf("struct User BodyHash is empty")
 	}
+	if d := gBase.Decls["schema/user.go#type:DerivedStruct"]; d.BodyHash == "" {
+		t.Fatalf("defined struct DerivedStruct BodyHash is empty")
+	}
 
 	// 1) Comment + whitespace edits only -> identical BodyHash, zero ChangedDecls.
-	commentSrc := "// Package comment.\npackage schema\n\n// Runner doc.\ntype Runner interface {\n\t// method doc\n\tRun(id string) error\n}\n\n/* User comment */\ntype User struct {\n\t// field doc\n\tName   string   `json:\"name\"` // inline\n}\n\n// FormatUser doc.\nfunc FormatUser(u User) string {\n\n\t// body comment\n\treturn   u.Name /* trailing */\n}\n"
+	commentSrc := "// Package comment.\npackage schema\n\nimport \"example.com/hashdemo/base\"\n\n// Runner doc.\ntype Runner interface {\n\tRun(id string) error\n}\ntype DerivedLocal Runner\ntype DerivedRemote base.Base\ntype AliasRemote = base.Base\n/* User comment */\ntype User struct {\n\t// field doc\n\tName   string   `json:\"name\"` // inline\n}\ntype DerivedStruct User\n\nfunc FormatUser(u User) string {\n\t// body comment\n\treturn   u.Name /* trailing */\n}\n"
 	writeFixtureFiles(t, root, map[string]string{"schema/user.go": commentSrc})
-	gComments := buildGoOnlyGraph(t, root, "", nil)
-	if changed := ChangedDecls(gBase, gComments, []string{"schema/user.go"}); len(changed) != 0 {
+	if changed := ChangedDecls(gBase, buildGoOnlyGraph(t, root, "", nil), []string{"schema/user.go"}); len(changed) != 0 {
 		t.Fatalf("comment/whitespace edit changed decls: %v", changed)
 	}
 
-	// 2) Pure interface edit -> BodyHash remains "" -> excluded from ChangedDecls, SigHash changes.
-	ifaceSrc := "package schema\n\ntype Runner interface {\n\tRun(id string) error\n\tStop() error\n}\n\ntype User struct {\n\tName string `json:\"name\"`\n}\n\nfunc FormatUser(u User) string { return u.Name }\n"
+	// 2) Adding, modifying, and deleting pure interfaces (direct, derived local/cross-pkg, alias) -> excluded from ChangedDecls.
+	ifaceSrc := "package schema\n\nimport \"example.com/hashdemo/base\"\n\ntype Runner interface {\n\tRun(id string) error\n\tStop() error\n}\ntype DerivedLocal base.Base\ntype AddedDerived Runner\ntype User struct { Name string `json:\"name\"` }\ntype DerivedStruct User\n\nfunc FormatUser(u User) string { return u.Name }\n"
 	writeFixtureFiles(t, root, map[string]string{"schema/user.go": ifaceSrc})
 	gIface := buildGoOnlyGraph(t, root, "", nil)
 	if changed := ChangedDecls(gBase, gIface, []string{"schema/user.go"}); len(changed) != 0 {
-		t.Fatalf("pure interface edit unexpectedly changed decls: %v", changed)
+		t.Fatalf("pure interface add/mod/del unexpectedly changed decls: %v", changed)
 	}
 	if gBase.Decls["schema/user.go#type:Runner"].SigHash == gIface.Decls["schema/user.go#type:Runner"].SigHash {
 		t.Fatalf("interface SigHash did not change on method addition")
 	}
 
 	// 3) Struct tag edit -> changes BodyHash and reaches TestFormatUser.
-	tagSrc := "package schema\n\ntype Runner interface {\n\tRun(id string) error\n}\n\ntype User struct {\n\tName string `json:\"full_name\"`\n}\n\nfunc FormatUser(u User) string { return u.Name }\n"
+	tagSrc := "package schema\n\nimport \"example.com/hashdemo/base\"\n\ntype Runner interface { Run(id string) error }\ntype DerivedLocal Runner\ntype DerivedRemote base.Base\ntype AliasRemote = base.Base\ntype User struct { Name string `json:\"full_name\"` }\ntype DerivedStruct User\n\nfunc FormatUser(u User) string { return u.Name }\n"
 	writeFixtureFiles(t, root, map[string]string{"schema/user.go": tagSrc})
 	gTag := buildGoOnlyGraph(t, root, "", nil)
 	changedTag := ChangedDecls(gBase, gTag, []string{"schema/user.go"})
@@ -272,6 +334,58 @@ func testGoBodyHashRules(t *testing.T) {
 	}
 	if reached := Reachable(gTag, changedTag); !reached["schema/user_test.go#test:TestFormatUser"] {
 		t.Fatalf("struct tag edit did not reach TestFormatUser: %v", reached)
+	}
+}
+
+func testGoValueSpecSemantics(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod":     "module example.com/valspec\n\ngo 1.26\n",
+		"defs/k.go":  "package defs\n\nconst K = 10\ntype S struct { Name string `json:\"a\"` }\n",
+		"use/use.go": "package use\n\nimport \"example.com/valspec/defs\"\n\nconst (\n\tA = defs.K\n\tB\n)\n\nvar X, Y *defs.S = nil, nil\n\nfunc pair(n int) (int, int) { return n, n + 1 }\n\nvar P, Q = pair(1)\n",
+		"use/use_test.go": `package use
+
+import "testing"
+
+func TestConstB(t *testing.T) { _ = B }
+func TestVarY(t *testing.T)   { _ = Y }
+func TestVarQ(t *testing.T)   { _ = Q }
+`,
+	})
+	gBase := buildGoOnlyGraph(t, root, "", nil)
+
+	// 1) Change defs.K only -> inherited const B and TestConstB must be reached even with changedFiles=["defs/k.go"].
+	writeFixtureFiles(t, root, map[string]string{
+		"defs/k.go": "package defs\n\nconst K = 20\ntype S struct { Name string `json:\"a\"` }\n",
+	})
+	gK := buildGoOnlyGraph(t, root, "", nil)
+	rK := Reachable(gK, ChangedDecls(gBase, gK, []string{"defs/k.go"}))
+	if !rK["use/use.go#var:B"] || !rK["use/use_test.go#test:TestConstB"] {
+		t.Fatalf("const K change did not reach inherited B/TestConstB: %v", rK)
+	}
+
+	// 2) Change defs.S struct tag only -> shared-type var Y and TestVarY must be reached.
+	writeFixtureFiles(t, root, map[string]string{
+		"defs/k.go": "package defs\n\nconst K = 10\ntype S struct { Name string `json:\"b\"` }\n",
+	})
+	gS := buildGoOnlyGraph(t, root, "", nil)
+	rS := Reachable(gS, ChangedDecls(gBase, gS, []string{"defs/k.go"}))
+	if !rS["use/use.go#var:Y"] || !rS["use/use_test.go#test:TestVarY"] {
+		t.Fatalf("struct S tag change did not reach shared-type Y/TestVarY: %v", rS)
+	}
+
+	// 3) Change multi-return pair(1) -> pair(2) -> Q's BodyHash must change and reach TestVarQ.
+	writeFixtureFiles(t, root, map[string]string{
+		"defs/k.go":  "package defs\n\nconst K = 10\ntype S struct { Name string `json:\"a\"` }\n",
+		"use/use.go": "package use\n\nimport \"example.com/valspec/defs\"\n\nconst (\n\tA = defs.K\n\tB\n)\n\nvar X, Y *defs.S = nil, nil\n\nfunc pair(n int) (int, int) { return n, n + 1 }\n\nvar P, Q = pair(2)\n",
+	})
+	gPair := buildGoOnlyGraph(t, root, "", nil)
+	changedPair := ChangedDecls(gBase, gPair, []string{"use/use.go"})
+	if !slices.Contains(changedPair, "use/use.go#var:P") || !slices.Contains(changedPair, "use/use.go#var:Q") {
+		t.Fatalf("multi-return edit changed = %v, want both P and Q", changedPair)
+	}
+	if rQ := Reachable(gPair, changedPair); !rQ["use/use_test.go#test:TestVarQ"] {
+		t.Fatalf("multi-return edit did not reach TestVarQ: %v", rQ)
 	}
 }
 
