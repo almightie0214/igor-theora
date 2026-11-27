@@ -17,7 +17,10 @@ type TaskAnswer struct {
 func taskAnswersSchema() map[string]any {
 	answers := array(object("question text", map[string]any{
 		"question": map[string]any{"type": "integer", "minimum": 1},
-		"text":     field("string"),
+		"text": map[string]any{
+			"type":        "string",
+			"description": "Designer interpretation of the human's answer; the engine links the human's original chat turns separately. Do not add decisions the human did not make; mark unstated matters as undecided.",
+		},
 	}))
 	answers["minItems"] = 1
 	return answers
