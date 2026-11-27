@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -109,6 +109,57 @@ function parseCliArgs(args, vitestNode) {
     delete opts.configLoader;
   }
   return { testOpts: opts, viteOverrides };
+}
+
+const CONFIG_FILES = ['vitest.config', 'vite.config'].flatMap(name =>
+  ['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs'].map(ext => name + ext)
+);
+
+function findNearestPackageType(startDir) {
+  let dir = startDir;
+  while (dir) {
+    const pkgPath = join(dir, 'package.json');
+    if (existsSync(pkgPath)) {
+      try {
+        return JSON.parse(readFileSync(pkgPath, 'utf8'))?.type || '';
+      } catch {
+        return '';
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return '';
+}
+
+function findActiveConfigFile(testOpts, cwdDir) {
+  if (testOpts.config === false) return '';
+  const rootDir = resolve(cwdDir, typeof testOpts.root === 'string' && testOpts.root ? testOpts.root : '.');
+  if (typeof testOpts.config === 'string' && testOpts.config) {
+    return resolve(rootDir, testOpts.config);
+  }
+  for (const name of CONFIG_FILES) {
+    const full = join(rootDir, name);
+    if (existsSync(full)) return full;
+  }
+  return '';
+}
+
+function isolateConfigLoader(requested, testOpts, cwdDir) {
+  // Vite's "bundle" loader writes ESM config bundles to <nearest node_modules>/.vite-temp,
+  // bypassing cacheDir and polluting shared prepare links.
+  if (requested && requested !== 'bundle') {
+    return requested;
+  }
+  const cfg = findActiveConfigFile(testOpts, cwdDir);
+  if (/\.c[jt]s$/i.test(cfg)) {
+    return 'native';
+  }
+  if (/\.js$/i.test(cfg) && findNearestPackageType(dirname(cfg)) !== 'module') {
+    return 'native';
+  }
+  return 'runner';
 }
 
 function resolveVitestNode(cwdDir) {
@@ -294,9 +345,11 @@ async function main() {
     watch: false,
     run: true,
     cache: false,
+    fsModuleCache: false,
     testTimeout: 0,
     hookTimeout: 0,
     ...parsedArgs.testOpts,
+    fsModuleCachePath: join(input.cache_dir, 'fs-module-cache'),
     reporters: ['default', reporter],
   };
   if (includeGlobs) {
@@ -305,6 +358,7 @@ async function main() {
   }
   const viteOverrides = {
     ...parsedArgs.viteOverrides,
+    configLoader: isolateConfigLoader(parsedArgs.viteOverrides.configLoader, testOpts, cwdDir),
     cacheDir: input.cache_dir,
   };
 

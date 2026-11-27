@@ -700,14 +700,15 @@ func checkRunnerInterruption(t *testing.T, vitestNM, realVenv string) {
 			}
 		}
 	}
-	t.Run("go_cancel", func(t *testing.T) { checkGoInterruptMode(t, false) })
-	t.Run("go_idle", func(t *testing.T) { checkGoInterruptMode(t, true) })
-	t.Run("vitest_cancel", func(t *testing.T) { checkVitestInterruptMode(t, vitestNM, false) })
-	t.Run("vitest_idle", func(t *testing.T) { checkVitestInterruptMode(t, vitestNM, true) })
-	t.Run("node_test_cancel", func(t *testing.T) { checkNodeTestInterruptMode(t, false) })
-	t.Run("node_test_idle", func(t *testing.T) { checkNodeTestInterruptMode(t, true) })
-	t.Run("pytest_cancel", func(t *testing.T) { checkPytestInterruptMode(t, realVenv, false) })
-	t.Run("pytest_idle", func(t *testing.T) { checkPytestInterruptMode(t, realVenv, true) })
+	for _, m := range []struct {
+		s    string
+		idle bool
+	}{{"cancel", false}, {"idle", true}} {
+		t.Run("go_"+m.s, func(t *testing.T) { checkGoInterruptMode(t, m.idle) })
+		t.Run("vitest_"+m.s, func(t *testing.T) { checkVitestInterruptMode(t, vitestNM, m.idle) })
+		t.Run("node_test_"+m.s, func(t *testing.T) { checkNodeTestInterruptMode(t, m.idle) })
+		t.Run("pytest_"+m.s, func(t *testing.T) { checkPytestInterruptMode(t, realVenv, m.idle) })
+	}
 }
 
 func openInterruptListener(t *testing.T, ctx context.Context) net.Listener {
@@ -728,17 +729,8 @@ func checkGoInterruptMode(t *testing.T, idleMode bool) {
 	ln := openInterruptListener(t, ctx)
 	dir := t.TempDir()
 	writeTestFiles(t, dir, map[string]string{
-		"go.mod": "module example.org/intr\n\ngo 1.26\n",
-		"a_test.go": fmt.Sprintf(`package intr
-import ("io"; "net"; "testing")
-func Test1Pass(t *testing.T) {}
-func Test2Block(t *testing.T) {
-	c, err := net.Dial("tcp", %q)
-	if err != nil { t.Fatal(err) }
-	defer c.Close()
-	_, _ = io.Copy(io.Discard, c)
-}
-`, ln.Addr().String()),
+		"go.mod":    "module example.org/intr\n\ngo 1.26\n",
+		"a_test.go": fmt.Sprintf("package intr\nimport (\"io\"; \"net\"; \"testing\")\nfunc Test1Pass(t *testing.T) {}\nfunc Test2Block(t *testing.T) {\n\tc, err := net.Dial(\"tcp\", %q)\n\tif err != nil { t.Fatal(err) }\n\tdefer c.Close()\n\t_, _ = io.Copy(io.Discard, c)\n}\n", ln.Addr().String()),
 	})
 	opt := TestOption{Runner: "go", Cases: []TestCase{
 		{ID: ".::Test1Pass", File: "a_test.go", Name: "Test1Pass"},
@@ -755,20 +747,8 @@ func checkVitestInterruptMode(t *testing.T, vitestNM string, idleMode bool) {
 	dir := t.TempDir()
 	linkDirForTest(t, filepath.Join(dir, "node_modules"), vitestNM)
 	writeTestFiles(t, dir, map[string]string{
-		"package.json": `{"type":"module"}`,
-		"src/block.test.mjs": fmt.Sprintf(`import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { describe, it } from 'vitest';
-describe('S', () => {
-  it('first pass', () => {});
-  it('second block', () => new Promise(resolve => {
-    const uf = process.env.THEORA_UNIT_FILE;
-    const ready = () => { try { return fs.readFileSync(uf, 'utf8').includes('START src/block.test.mjs > S > second block'); } catch { return false; } };
-    let done = false;
-    const go = () => { if (done) return; done = true; net.createConnection({ host: %q, port: %s }).on('close', resolve); };
-    if (ready()) { go(); return; }
-    const w = fs.watch(path.dirname(uf), () => { if (ready()) { w.close(); go(); } });
-    if (ready()) { w.close(); go(); }
-  }));
-});`, host, port),
+		"package.json":       `{"type":"module"}`,
+		"src/block.test.mjs": fmt.Sprintf("import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { describe, it } from 'vitest';\ndescribe('S', () => {\n  it('first pass', () => {});\n  it('second block', () => new Promise(resolve => {\n    const uf = process.env.THEORA_UNIT_FILE;\n    const ready = () => { try { return fs.readFileSync(uf, 'utf8').includes('START src/block.test.mjs > S > second block'); } catch { return false; } };\n    let done = false;\n    const go = () => { if (done) return; done = true; net.createConnection({ host: %q, port: %s }).on('close', resolve); };\n    if (ready()) { go(); return; }\n    const w = fs.watch(path.dirname(uf), () => { if (ready()) { w.close(); go(); } });\n    if (ready()) { w.close(); go(); }\n  }));\n});", host, port),
 	})
 	opt := TestOption{Runner: "vitest", Cases: []TestCase{
 		{ID: "src/block.test.mjs::S > first pass", File: "src/block.test.mjs", Name: "S > first pass"},
@@ -899,41 +879,51 @@ func checkPytestRelocatedVenvCache(t *testing.T) {
 }
 
 func checkVitestCacheIsolation(t *testing.T, vitestNM string) {
-	// Real vitest isolates Vite's resolved cacheDir into opts.TempDir and never writes to project node_modules/.vite.
+	// Real vitest isolates Vite cacheDir, config loading (.vite-temp), and fsModuleCache (.vitest-cache) from linked node_modules.
 	outer, tmpV := t.TempDir(), t.TempDir()
 	linkDirForTest(t, filepath.Join(outer, "node_modules"), vitestNM)
-	dirV := filepath.Join(outer, "proj")
-	if err := os.MkdirAll(filepath.Join(dirV, "node_modules"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	sharedNM, dirV := filepath.Join(outer, "shared-nm"), filepath.Join(outer, "proj")
 	writeTestFiles(t, dirV, map[string]string{
-		"package.json": `{"type":"module"}`,
-		"vitest.config.mjs": `import fs from 'node:fs';
-import path from 'node:path';
-export default { plugins: [{ name: 'probe-cache', configResolved(cfg) {
-  fs.writeFileSync('resolved-cache.txt', path.resolve(cfg.cacheDir));
-  fs.mkdirSync(cfg.cacheDir, { recursive: true });
-  fs.writeFileSync(path.join(cfg.cacheDir, 'probe.txt'), 'ok');
-} }] };`,
-		"src/c.test.mjs": `import { test, expect } from 'vitest'; test('ok', () => { expect(1).toBe(1); });`,
+		"package.json":      `{"type":"module"}`,
+		"vitest.config.mjs": "import fs from 'node:fs'; import path from 'node:path';\nexport default { plugins: [{ name: 'probe-cache', configResolved(cfg) { fs.writeFileSync('resolved-cache.txt', path.resolve(cfg.cacheDir)); fs.mkdirSync(cfg.cacheDir, { recursive: true }); fs.writeFileSync(path.join(cfg.cacheDir, 'probe.txt'), 'ok'); } }] };",
+		"vitest.config.cjs": `module.exports = { test: { include: ['src/**/*.test.mjs'] } };`,
+		"src/c.test.mjs":    `import { test, expect } from 'vitest'; test('ok', () => { expect(1).toBe(1); });`,
 	})
-	if repV, err := Run(context.Background(), dirV, nil, Options{
-		TempDir: tmpV,
-		Tests:   []TestOption{{Runner: "vitest", Cases: []TestCase{{ID: "src/c.test.mjs::ok", File: "src/c.test.mjs", Name: "ok"}}}},
-	}); err != nil || !repV.Passed {
-		t.Fatalf("vitest cache isolation failed: report=%+v err=%v", repV, err)
-	}
-	rawCache, err := os.ReadFile(filepath.Join(dirV, "resolved-cache.txt"))
-	if err != nil {
+	if err := os.MkdirAll(sharedNM, 0755); err != nil {
 		t.Fatal(err)
 	}
-	resolvedCache := filepath.Clean(strings.TrimSpace(string(rawCache)))
+	linkDirForTest(t, filepath.Join(dirV, "node_modules"), sharedNM)
 	absTmpV, _ := filepath.Abs(tmpV)
-	relCache, relErr := filepath.Rel(absTmpV, resolvedCache)
-	if relErr != nil || relCache == ".." || strings.HasPrefix(relCache, ".."+string(filepath.Separator)) {
-		t.Fatalf("vitest cacheDir %q escaped opts.TempDir %q", resolvedCache, absTmpV)
+	for _, tc := range []struct {
+		name string
+		opt  TestOption
+	}{
+		{"default_selected", TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/c.test.mjs::ok", File: "src/c.test.mjs", Name: "ok"}}}},
+		{"explicit_bundle_fs_cache", TestOption{Runner: "vitest", All: true, Args: []string{"--configLoader", "bundle", "--fsModuleCache"}}},
+		{"cjs_config", TestOption{Runner: "vitest", All: true, Args: []string{"--config", "vitest.config.cjs"}}},
+	} {
+		_ = os.Remove(filepath.Join(dirV, "resolved-cache.txt"))
+		if repV, err := Run(context.Background(), dirV, nil, Options{TempDir: tmpV, Tests: []TestOption{tc.opt}}); err != nil || !repV.Passed {
+			t.Fatalf("vitest cache isolation (%s) failed: report=%+v err=%v", tc.name, repV, err)
+		}
+		if entries, err := os.ReadDir(sharedNM); err != nil || len(entries) != 0 {
+			t.Fatalf("vitest (%s) wrote into shared node_modules %q: entries=%v err=%v", tc.name, sharedNM, entries, err)
+		}
+		if tc.name == "cjs_config" {
+			continue
+		}
+		rawCache, err := os.ReadFile(filepath.Join(dirV, "resolved-cache.txt"))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		resolvedCache := filepath.Clean(strings.TrimSpace(string(rawCache)))
+		if relCache, relErr := filepath.Rel(absTmpV, resolvedCache); relErr != nil || relCache == ".." || strings.HasPrefix(relCache, ".."+string(filepath.Separator)) {
+			t.Fatalf("vitest (%s) cacheDir %q escaped opts.TempDir %q", tc.name, resolvedCache, absTmpV)
+		}
+		assertPathAbsent(t, resolvedCache)
 	}
 	assertPathAbsent(t, filepath.Join(dirV, ".vite"))
-	assertPathAbsent(t, filepath.Join(dirV, "node_modules", ".vite"))
-	assertPathAbsent(t, resolvedCache)
+	if matches, _ := filepath.Glob(filepath.Join(dirV, "vitest.config.*timestamp*")); len(matches) != 0 {
+		t.Fatalf("vitest left config temp files in worktree: %v", matches)
+	}
 }
