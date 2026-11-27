@@ -29,6 +29,7 @@
 | `core/store` | SQLite·schema·쿼리. 도메인별 파일로 나눈다(§5) |
 | `core/gitops` | worktree·capture·merge·non-force push·로컬 bare origin, gh issue. `git` 실행은 여기서만 |
 | `core/gate` | 언어를 모르는 명령 실행·출력 캡처·process tree 종료 |
+| `core/codegraph` | Go·TS/JS·Python 선언 단위 관계도·문자열 참조 색인·내용 해시 캐시와 변경 도달 계산 |
 | `core/codex`·`core/claude` | provider 프로토콜·인증·사용량 |
 | `core/agent` | tool·루프·무진전 감시·MCP |
 | `core/engine` | 스케줄러·attempt·통합 직렬화·reset |

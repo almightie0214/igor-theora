@@ -250,12 +250,13 @@ func allowedImport(module, from, target string) bool {
 
 func allowedCoreImport(from, to string) bool {
 	directions := map[string][]string{
-		"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "policy"},
-		"cmd/affected": {},
-		"core/claude":  {"codex"},
-		"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config"},
-		"core/agent":   {"codex", "gate", "gitops"},
-		"core/store":   {"graph"},
+		"cmd/theora":     {"engine", "config", "store", "graph", "gitops", "gate", "codegraph", "codex", "claude", "policy"},
+		"cmd/affected":   {},
+		"core/claude":    {"codex"},
+		"core/codegraph": {"gate"},
+		"core/engine":    {"graph", "store", "gitops", "gate", "codegraph", "codex", "agent", "config"},
+		"core/agent":     {"codex", "gate", "gitops"},
+		"core/store":     {"graph"},
 	}
 	if from == to {
 		return true
