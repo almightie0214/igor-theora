@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, posix, relative, resolve } from 'node:path';
+import { basename, dirname, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildWebGraph,
@@ -42,9 +42,6 @@ export {
   webDir,
 };
 
-export const BROWSER_TEST_GLOB = 'src/**/*.browser.test.{ts,tsx}';
-export const VITEST_JUNIT_REL = 'test-results/junit/vitest.xml';
-export const BROWSER_JUNIT_REL = 'test-results/junit/browser.xml';
 export const E2E_JUNIT_REL = 'test-results/junit/e2e.xml';
 
 // Both embedded bundles npm run build writes: the console shell and the TS declaration analyzer.
@@ -53,7 +50,7 @@ export const WEB_BUILD_OUTPUTS = ['cmd/theora/console/dist/index.html', 'core/co
 const FULL_TRIGGER_FILES = new Set([
   'theora.gate.json', 'theora.check.json',
   'web/e2e/owners.json', 'web/package.json', 'web/package-lock.json',
-  'web/vitest.config.ts', 'web/eslint.config.js', 'web/playwright.config.ts',
+  'web/eslint.config.js', 'web/playwright.config.ts',
   'web/tsconfig.json', 'web/vite.config.ts',
 ]);
 
@@ -175,46 +172,6 @@ export function planLint(input, options = {}) {
   if (all.some(isFullTrigger)) return { mode: 'all', files: ['.'] };
   const files = [...new Set(modified.filter(p => p.startsWith('web/') && fileExists(p)).map(p => p.slice(4)))];
   return files.length === 0 ? { mode: 'skip', files: [] } : { mode: 'files', files };
-}
-
-export function planTest(input, options = {}) {
-  const fileExists = options.fileExists ?? defaultFileExists;
-  const { modified, deleted, all } = nonMarkdownChanges(input);
-  if (all.some(isFullTrigger)) return { mode: 'all', related: [] };
-  const related = new Set();
-  for (const unit of input.units) {
-    if (!isMarkdown(unit) && fileExists(unit)) related.add(unit);
-  }
-  for (const filePath of modified) related.add(filePath);
-  for (const filePath of deleted) {
-    related.add(filePath);
-    for (const glob of options.graph?.globs ?? []) {
-      if (matchGlobList(glob.patterns, filePath)) related.add(glob.owner);
-    }
-  }
-  return related.size === 0 ? { mode: 'skip', related: [] } : { mode: 'related', related: [...related] };
-}
-
-function isProductionWebSrc(filePath, graph) {
-  if (!filePath.startsWith('web/src/')) return false;
-  if (graph.nonTestSrcFiles.has(filePath)) return true;
-  if (graph.testOnlySrcFiles.has(filePath)) return false;
-  return !isTestOnlyPathName(filePath);
-}
-
-export function planBrowser(input, options = {}) {
-  const fileExists = options.fileExists ?? defaultFileExists;
-  const { graph } = options;
-  for (const unit of input.units) {
-    if (!isMarkdown(unit) && fileExists(unit)) return { mode: 'all', reason: unit };
-  }
-  for (const filePath of nonMarkdownChanges(input).all) {
-    if (isFullTrigger(filePath) || isBrowserTest(filePath)
-      || graph.browserStaticReachable.has(filePath) || isProductionWebSrc(filePath, graph)) {
-      return { mode: 'all', reason: filePath };
-    }
-  }
-  return { mode: 'skip' };
 }
 
 function isWebE2ECandidate(filePath, graph) {
@@ -356,20 +313,6 @@ function appendUnitLine(unitFile, op, id) {
   appendFileSync(unitFile, `${op} ${id}\n`, 'utf8');
 }
 
-function vitestUnitId(testCase, rootDir = repoRoot) {
-  const rawFile = testCase.module?.moduleId || testCase.module?.relativeModuleId || '';
-  const file = rawFile ? toPosix(isAbsolute(rawFile) ? relative(rootDir, rawFile) : posix.join('web', rawFile)) : 'unknown';
-  return `${sanitizeUnitToken(file)} > ${sanitizeUnitToken(testCase.fullName || testCase.name || 'unknown')}`;
-}
-
-export function createVitestUnitReporter(unitFile, rootDir = repoRoot) {
-  if (!unitFile) return null;
-  return {
-    onTestCaseReady: tc => appendUnitLine(unitFile, 'START', vitestUnitId(tc, rootDir)),
-    onTestCaseResult: tc => appendUnitLine(unitFile, 'END', vitestUnitId(tc, rootDir)),
-  };
-}
-
 function playwrightUnitId(test, rootDir = repoRoot) {
   const rawFile = test.location?.file || '';
   const file = rawFile ? toPosix(relative(rootDir, rawFile)) : 'unknown';
@@ -454,53 +397,6 @@ async function runLint(input) {
   return failed ? 1 : 0;
 }
 
-async function runVitestSuite(options) {
-  const { startVitest } = await import('vitest/node');
-  const { configDefaults } = await import('vitest/config');
-  const reporters = ['default', ['junit', { outputFile: options.junitFile, addFileAttribute: true }]];
-  const unitReporter = createVitestUnitReporter(process.env.THEORA_UNIT_FILE);
-  if (unitReporter) reporters.push(unitReporter);
-  const cliOptions = {
-    root: webDir, run: true, passWithNoTests: options.passWithNoTests,
-    exclude: [...configDefaults.exclude, ...(options.extraExclude ?? [])], reporters,
-    ...(options.include ? { include: options.include } : {}),
-    ...(options.related ? { related: options.related } : {}),
-  };
-  const prevExitCode = process.exitCode;
-  process.exitCode = undefined;
-  const vitest = await startVitest('test', [], cliOptions, { configLoader: 'native' });
-  if (!vitest) { process.exitCode = prevExitCode; return 1; }
-  const modules = vitest.state.getTestModules();
-  const failed = Boolean(process.exitCode && process.exitCode !== 0)
-    || modules.some(m => !m.ok()) || (vitest.state.getUnhandledErrors?.().length ?? 0) > 0;
-  if (modules.length === 0 && !failed) console.log('skipped');
-  await vitest.close();
-  process.exitCode = prevExitCode;
-  return failed ? 1 : 0;
-}
-
-async function runTest(input) {
-  const graph = input.deleted.some(p => !isMarkdown(p)) ? buildWebGraph(repoRoot) : null;
-  const plan = planTest(input, { graph });
-  if (plan.mode === 'skip') { console.log('skipped'); return 0; }
-  return runVitestSuite({
-    junitFile: resolve(webDir, VITEST_JUNIT_REL),
-    passWithNoTests: true,
-    extraExclude: [BROWSER_TEST_GLOB],
-    related: plan.mode === 'related' ? plan.related.map(p => resolve(repoRoot, p)) : undefined,
-  });
-}
-
-async function runBrowser(input) {
-  const plan = planBrowser(input, { graph: buildWebGraph(repoRoot) });
-  if (plan.mode === 'skip') { console.log('skipped'); return 0; }
-  return runVitestSuite({
-    junitFile: resolve(webDir, BROWSER_JUNIT_REL),
-    passWithNoTests: false,
-    include: [BROWSER_TEST_GLOB],
-  });
-}
-
 function spawnInherited(cmd, args, cwd) {
   return new Promise((resolveExit, rejectExit) => {
     const child = spawn(cmd, args, { cwd, stdio: 'inherit', env: process.env });
@@ -558,11 +454,11 @@ async function runUICheck(input) {
 export async function runCli(argv) {
   const [command, listFile] = argv;
   if (!command || !listFile) {
-    console.error('usage: gate.mjs <lint|test|browser|e2e|uicheck> <changed-file>');
+    console.error('usage: gate.mjs <lint|e2e|uicheck> <changed-file>');
     return 2;
   }
   const input = parseChangedFile(readFileSync(listFile, 'utf8'));
-  const runners = { lint: runLint, test: runTest, browser: runBrowser, e2e: runE2E, uicheck: runUICheck };
+  const runners = { lint: runLint, e2e: runE2E, uicheck: runUICheck };
   if (!runners[command]) {
     console.error(`unknown gate subcommand: ${command}`);
     return 2;

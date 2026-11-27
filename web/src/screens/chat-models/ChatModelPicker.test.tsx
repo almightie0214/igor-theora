@@ -142,7 +142,7 @@ it('PC 조작은 출처별로 한 번 저장하고 강도·Fast는 표면·포�
 });
 
 it.each([{ kind: '좁은 정밀 포인터', chat: 7, source: '출처 A' }, { kind: '터치', chat: 0, source: '출처 B' }])(
-  '$kind의 열기·모델 확정은 초안·선택 범위를 지키고 textarea를 다시 포커스하지 않는다', async ({ kind, chat, source }) => {
+  '$kind — 열기·모델 확정은 초안·선택 범위를 지키고 textarea를 다시 포커스하지 않는다', async ({ kind, chat, source }) => {
   await mode(390, kind === '터치');
   const user = userEvent.setup();
   const { requests, reply } = setup({ chat, source });
