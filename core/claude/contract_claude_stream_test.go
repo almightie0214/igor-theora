@@ -1,3 +1,5 @@
+//theora:reads core/claude/testdata/**
+
 package claude
 
 import (

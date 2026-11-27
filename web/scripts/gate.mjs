@@ -47,7 +47,11 @@ export const VITEST_JUNIT_REL = 'test-results/junit/vitest.xml';
 export const BROWSER_JUNIT_REL = 'test-results/junit/browser.xml';
 export const E2E_JUNIT_REL = 'test-results/junit/e2e.xml';
 
+// Both embedded bundles npm run build writes: the console shell and the TS declaration analyzer.
+export const WEB_BUILD_OUTPUTS = ['cmd/theora/console/dist/index.html', 'core/codegraph/dist/ts_analyzer.mjs'];
+
 const FULL_TRIGGER_FILES = new Set([
+  'theora.gate.json', 'theora.check.json',
   'web/e2e/owners.json', 'web/package.json', 'web/package-lock.json',
   'web/vitest.config.ts', 'web/eslint.config.js', 'web/playwright.config.ts',
   'web/tsconfig.json', 'web/vite.config.ts',
@@ -510,9 +514,28 @@ function cachedGoDeps() {
   return () => (cache ??= loadGoDeps(repoRoot));
 }
 
+// Builds both bundles in npm run build order unless both are already regular files; the first failing step's
+// exit code ends the build.
+export async function ensureWebBuild(options = {}) {
+  const fileExists = options.fileExists ?? repoFileExists;
+  if (WEB_BUILD_OUTPUTS.every(file => fileExists(file))) return 0;
+  const run = options.run ?? spawnInherited;
+  const steps = [
+    [resolve(webDir, 'node_modules/vite/bin/vite.js'), 'build', '--configLoader', 'native'],
+    [resolve(webDir, 'scripts/build-codegraph-ts.mjs')],
+  ];
+  for (const args of steps) {
+    const code = await run(process.execPath, args, webDir);
+    if (code !== 0) return code;
+  }
+  return 0;
+}
+
 async function runE2E(input) {
   const plan = planE2E(input, { graph: buildWebGraph(repoRoot), getGoDeps: cachedGoDeps() });
   if (plan.mode === 'skip') { console.log('skipped'); return 0; }
+  const built = await ensureWebBuild();
+  if (built !== 0) return built;
   const args = [resolve(webDir, 'node_modules/@playwright/test/cli.js'), 'test'];
   if (plan.mode === 'specs') {
     console.log(`e2e: specs (${plan.specs.length})`);
@@ -526,6 +549,8 @@ async function runE2E(input) {
 async function runUICheck(input) {
   const plan = planUICheck(input, { graph: buildWebGraph(repoRoot), getGoDeps: cachedGoDeps() });
   if (plan.mode === 'skip') { console.log('skipped'); return 0; }
+  const built = await ensureWebBuild();
+  if (built !== 0) return built;
   console.log(`uicheck: run (${plan.reason})`);
   return spawnInherited('go', ['run', './cmd/theora', 'uicheck'], repoRoot);
 }

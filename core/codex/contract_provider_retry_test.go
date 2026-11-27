@@ -1,3 +1,5 @@
+//theora:reads core/codex/testdata/**
+
 package codex
 
 import (

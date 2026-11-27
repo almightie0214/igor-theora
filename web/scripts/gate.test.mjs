@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createVitest } from 'vitest/node';
 import {
   buildWebGraph,
+  ensureWebBuild,
   findUncoveredTestOnlyFiles,
   hasTopLevelSideEffects,
   listE2ESpecs,
@@ -23,6 +24,7 @@ import {
   repoFileExists,
   repoRoot,
   VITEST_JUNIT_REL,
+  WEB_BUILD_OUTPUTS,
   webDir,
 } from './gate.mjs';
 
@@ -92,6 +94,8 @@ test('normalizeFailureText strips volatile paths, timestamps, ports, durations, 
 
 test('full-run triggers force all subcommands to full mode', () => {
   const triggers = [
+    'theora.gate.json',
+    'theora.check.json',
     'web/scripts/gate.mjs',
     'web/scripts/gate-graph.mjs',
     'web/scripts/limits.test.mjs',
@@ -112,6 +116,40 @@ test('full-run triggers force all subcommands to full mode', () => {
     assert.equal(planE2E(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `e2e ${filePath}`);
     assert.equal(planUICheck(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `uicheck ${filePath}`);
   }
+});
+
+async function ensureWebBuildCalls(present, codes = []) {
+  const calls = [];
+  const code = await ensureWebBuild({
+    fileExists: p => present.includes(p),
+    run: async (cmd, args, cwd) => {
+      calls.push({ cmd, script: args[0], args: args.slice(1), cwd });
+      return codes[calls.length - 1] ?? 0;
+    },
+  });
+  return { code, calls };
+}
+
+test('ensureWebBuild skips only when both embedded bundles exist and builds both in order otherwise', async () => {
+  assert.deepEqual(WEB_BUILD_OUTPUTS, ['cmd/theora/console/dist/index.html', 'core/codegraph/dist/ts_analyzer.mjs']);
+  assert.deepEqual(await ensureWebBuildCalls(WEB_BUILD_OUTPUTS), { code: 0, calls: [] });
+
+  const vite = resolve(webDir, 'node_modules/vite/bin/vite.js');
+  const analyzer = resolve(webDir, 'scripts/build-codegraph-ts.mjs');
+  assert.ok(realExists('web/node_modules/vite/bin/vite.js') && realExists('web/scripts/build-codegraph-ts.mjs'));
+  const both = [
+    { cmd: process.execPath, script: vite, args: ['build', '--configLoader', 'native'], cwd: webDir },
+    { cmd: process.execPath, script: analyzer, args: [], cwd: webDir },
+  ];
+  for (const present of [[], [WEB_BUILD_OUTPUTS[0]], [WEB_BUILD_OUTPUTS[1]]]) {
+    assert.deepEqual(await ensureWebBuildCalls(present), { code: 0, calls: both }, `present: ${present}`);
+  }
+  assert.deepEqual(await ensureWebBuildCalls([WEB_BUILD_OUTPUTS[1]], [3]), { code: 3, calls: both.slice(0, 1) });
+  assert.deepEqual(await ensureWebBuildCalls([], [0, 4]), { code: 4, calls: both });
+
+  // A directory at an output path is not a built bundle.
+  assert.equal(repoFileExists('cmd/theora/console/dist'), false);
+  assert.equal(repoFileExists('core/codegraph/dist'), false);
 });
 
 const SELECTION_CASES = [
