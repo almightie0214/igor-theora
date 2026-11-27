@@ -75,6 +75,14 @@ func matchSlashGlobList(patterns []string, file string) bool {
 	if name == "" || name == "." {
 		return false
 	}
+	return evalOrderedPatterns(patterns, func(body string) bool {
+		return matchSlashGlob(body, name)
+	})
+}
+
+// evalOrderedPatterns applies shared ordered list semantics (including negation-only lists
+// starting from matched=true, ! negation, and later re-inclusion) using the supplied matcher.
+func evalOrderedPatterns(patterns []string, match func(body string) bool) bool {
 	hasActive, hasPositive := inspectPatternList(patterns)
 	if !hasActive {
 		return false
@@ -86,11 +94,39 @@ func matchSlashGlobList(patterns []string, file string) bool {
 			continue
 		}
 		negate := strings.HasPrefix(raw, "!")
-		if matchSlashGlob(strings.TrimPrefix(raw, "!"), name) {
+		body := strings.TrimPrefix(raw, "!")
+		if body != "" && match(body) {
 			matched = !negate
 		}
 	}
 	return matched
+}
+
+// isExcludedPath evaluates ordered Exclude patterns against rel and all of its ancestor directories
+// so ancestor directory exclusions and subsequent ! re-inclusions keep exact list order.
+func isExcludedPath(patterns []string, rel string) bool {
+	name := cleanSlashPath(rel)
+	if name == "" || name == "." {
+		return false
+	}
+	ancestors := ancestorPaths(name)
+	return evalOrderedPatterns(patterns, func(body string) bool {
+		for _, cand := range ancestors {
+			if matchSlashGlob(body, cand) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+func ancestorPaths(rel string) []string {
+	segs := strings.Split(rel, "/")
+	out := make([]string, len(segs))
+	for i := range segs {
+		out[i] = strings.Join(segs[:i+1], "/")
+	}
+	return out
 }
 
 func inspectPatternList(patterns []string) (hasActive, hasPositive bool) {
@@ -392,7 +428,7 @@ func (st *discoveryState) admitFile(full, rel string, mode fs.FileMode) error {
 	} else if !mode.IsRegular() {
 		return nil
 	}
-	if matchSlashGlobList(st.spec.Exclude, rel) {
+	if isExcludedPath(st.spec.Exclude, rel) {
 		return nil
 	}
 	st.seen[rel] = true
@@ -406,6 +442,9 @@ func (st *discoveryState) checkDir(rel string, d fs.DirEntry) error {
 	return nil
 }
 
+// isExcludedDir decides whether traversal can prune a directory subtree early.
+// When Exclude contains ! negations, ancestor Exclude is evaluated per file in admitFile
+// via isExcludedPath so descendants can still be re-included while preserving ancestor exclusions.
 func (st *discoveryState) isExcludedDir(rel, name string, mode fs.FileMode) bool {
 	if rel == "." {
 		return false
@@ -416,7 +455,7 @@ func (st *discoveryState) isExcludedDir(rel, name string, mode fs.FileMode) bool
 	if defaultExcludedDirs[name] && !st.explicitRoots[rel] {
 		return true
 	}
-	return !st.excludeHasNegate && len(st.spec.Exclude) > 0 && matchSlashGlobList(st.spec.Exclude, rel)
+	return !st.excludeHasNegate && len(st.spec.Exclude) > 0 && isExcludedPath(st.spec.Exclude, rel)
 }
 
 func hasAlwaysExcludedSegment(rel string) bool {

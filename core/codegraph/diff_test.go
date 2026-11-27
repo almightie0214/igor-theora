@@ -230,14 +230,17 @@ func testDynamicDirectiveNegation(t *testing.T) {
 	decls := []Decl{
 		{ID: "app/run.go#func:Negated", File: "app/run.go", Language: "go", Kind: DeclFunc, Name: "Negated", BodyHash: "h1"},
 		{ID: "app/run.go#func:Reincluded", File: "app/run.go", Language: "go", Kind: DeclFunc, Name: "Reincluded", BodyHash: "h2"},
+		{ID: "app/run.go#func:NegationOnly", File: "app/run.go", Language: "go", Kind: DeclFunc, Name: "NegationOnly", BodyHash: "h5"},
 		{ID: "handlers/pub.go#func:Pub", File: "handlers/pub.go", Language: "go", Kind: DeclFunc, Name: "Pub", BodyHash: "h3"},
 		{ID: "handlers/private/sec.go#func:Sec", File: "handlers/private/sec.go", Language: "go", Kind: DeclFunc, Name: "Sec", BodyHash: "h4"},
+		{ID: "handlers/pure.go#type:PureIface", File: "handlers/pure.go", Language: "go", Kind: DeclType, Name: "PureIface", BodyHash: ""},
 	}
 	g := mustAssemble(t, nil, nil, langOutput{
 		Decls: decls,
 		DynamicSites: []dynamicSite{
 			{From: "app/run.go#func:Negated", Site: "app/run.go:10", Declared: parseCallsDirectives([]string{"//theora:calls handlers/** !handlers/private/**"})},
 			{From: "app/run.go#func:Reincluded", Site: "app/run.go:20", Declared: parseCallsDirectives([]string{"//theora:calls handlers/** !handlers/private/** handlers/**"})},
+			{From: "app/run.go#func:NegationOnly", Site: "app/run.go:30", Declared: parseCallsDirectives([]string{"//theora:calls !handlers/private/** !app/**"})},
 		},
 	})
 	wantNeg := []Edge{{From: "app/run.go#func:Negated", To: "handlers/pub.go#func:Pub", Kind: EdgeDynamicDeclared, Site: "app/run.go:10"}}
@@ -250,6 +253,11 @@ func testDynamicDirectiveNegation(t *testing.T) {
 	}
 	if !reflect.DeepEqual(g.Forward["app/run.go#func:Reincluded"], wantRein) {
 		t.Fatalf("reincluded dynamic edges = %+v, want %+v", g.Forward["app/run.go#func:Reincluded"], wantRein)
+	}
+	// Negation-only directive must follow shared matcher semantics (include Pub, exclude Sec and PureIface).
+	wantNegOnly := []Edge{{From: "app/run.go#func:NegationOnly", To: "handlers/pub.go#func:Pub", Kind: EdgeDynamicDeclared, Site: "app/run.go:30"}}
+	if !reflect.DeepEqual(g.Forward["app/run.go#func:NegationOnly"], wantNegOnly) {
+		t.Fatalf("negation-only dynamic edges = %+v, want %+v", g.Forward["app/run.go#func:NegationOnly"], wantNegOnly)
 	}
 }
 

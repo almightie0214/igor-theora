@@ -294,19 +294,16 @@ func matchDynamicTargets(owner Decl, patterns []string, decls map[DeclID]Decl) [
 }
 
 func evalDynamicPatternList(owner Decl, patterns []string, d Decl) bool {
-	matched := false
-	for _, raw := range patterns {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			continue
-		}
-		negate := strings.HasPrefix(raw, "!")
-		body := strings.TrimPrefix(raw, "!")
-		if body != "" && declMatchesDynamicPattern(owner, body, d) {
-			matched = !negate
-		}
+	hasActive, hasPositive := inspectPatternList(patterns)
+	if !hasActive {
+		return false
 	}
-	return matched
+	if !hasPositive && !isDynamicTargetDecl(d) {
+		return false
+	}
+	return evalOrderedPatterns(patterns, func(body string) bool {
+		return declMatchesDynamicPattern(owner, body, d)
+	})
 }
 
 func declMatchesDynamicPattern(owner Decl, pat string, d Decl) bool {

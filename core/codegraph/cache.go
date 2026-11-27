@@ -108,6 +108,9 @@ func publishValidContent(target string, data []byte, valid func([]byte) bool) er
 }
 
 func atomicReplaceValid(target string, data []byte, valid func([]byte) bool) error {
+	if current, err := fileio.ReadFile(target); err == nil && valid(current) {
+		return nil
+	}
 	err := fileio.WriteFile(target, data, 0600)
 	if err == nil {
 		return nil

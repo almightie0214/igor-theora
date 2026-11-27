@@ -2,6 +2,7 @@ package codegraph
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -90,8 +91,8 @@ func testCacheCorruptRecovery(t *testing.T) {
 }
 
 func testConcurrentCorruptRecovery(t *testing.T) {
-	t.Run("json_two_worker_interleaving", testConcurrentJSONRecovery)
-	t.Run("tool_concurrent_recovery_never_deletes_valid_path", testConcurrentToolRecovery)
+	t.Run("json_late_recovery_preserves_published_entry", testConcurrentJSONRecovery)
+	t.Run("tool_late_recovery_preserves_published_path", testConcurrentToolRecovery)
 }
 
 func testConcurrentJSONRecovery(t *testing.T) {
@@ -100,41 +101,63 @@ func testConcurrentJSONRecovery(t *testing.T) {
 	digest := sha256Hex([]byte("concurrent-json"))
 	target := filepath.Join(cacheDir, "go", digest+".json")
 	writeFile(t, target, "{corrupted")
+	corruptInfo := mustStat(t, target)
 
-	aMissed, bMissed, aPublished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	// readJSON must report a miss without removing or replacing the shared target.
+	var broken cacheEntryFixture
+	if cache.readJSON("go", digest, &broken) {
+		t.Fatal("expected cache miss on corrupt JSON")
+	}
+	if !os.SameFile(corruptInfo, mustStat(t, target)) {
+		t.Fatal("readJSON removed or replaced shared target on corrupt JSON")
+	}
+
+	bReadCorrupt, aPublished := make(chan struct{}), make(chan struct{})
+	var closeBRead, closeAPub sync.Once
+	releaseBRead := func() { closeBRead.Do(func() { close(bReadCorrupt) }) }
+	releaseAPub := func() { closeAPub.Do(func() { close(aPublished) }) }
 	errCh := make(chan error, 2)
+	var sentinelInfo os.FileInfo
+	sentinel := filepath.Join(cacheDir, "json-sentinel")
 	var wg sync.WaitGroup
 	wg.Add(2)
 
 	go func() {
 		defer wg.Done()
-		var v cacheEntryFixture
-		if cache.readJSON("go", digest, &v) {
-			errCh <- errors.New("worker A unexpectedly hit corrupt JSON")
-			return
+		defer releaseBRead()
+		lateBytes := []byte(`{"name":"B","ver":1}`)
+		err := publishValidContent(target, lateBytes, func(existing []byte) bool {
+			if len(existing) > 0 && existing[0] == '{' && json.Valid(existing) {
+				return true
+			}
+			releaseBRead()
+			<-aPublished
+			return false
+		})
+		if err != nil {
+			errCh <- fmt.Errorf("worker B late JSON recovery: %w", err)
 		}
-		close(aMissed)
-		<-bMissed
-		if err := cache.writeJSON("go", digest, cacheEntryFixture{Name: "A", Ver: 1}); err != nil {
-			errCh <- fmt.Errorf("worker A writeJSON: %w", err)
-			return
-		}
-		close(aPublished)
 	}()
 
 	go func() {
 		defer wg.Done()
-		<-aMissed
-		var v cacheEntryFixture
-		if cache.readJSON("go", digest, &v) {
-			errCh <- errors.New("worker B unexpectedly hit corrupt JSON")
+		defer releaseAPub()
+		<-bReadCorrupt
+		if err := cache.writeJSON("go", digest, cacheEntryFixture{Name: "A", Ver: 1}); err != nil {
+			errCh <- fmt.Errorf("worker A writeJSON: %w", err)
 			return
 		}
-		close(bMissed)
-		<-aPublished
-		if err := cache.writeJSON("go", digest, cacheEntryFixture{Name: "B", Ver: 1}); err != nil {
-			errCh <- fmt.Errorf("worker B writeJSON: %w", err)
+		// Pin Worker A's published file with a hard link so unlinking target cannot reuse its file ID.
+		if err := os.Link(target, sentinel); err != nil {
+			errCh <- fmt.Errorf("worker A pin hard link: %w", err)
+			return
 		}
+		var err error
+		if sentinelInfo, err = os.Stat(sentinel); err != nil {
+			errCh <- fmt.Errorf("worker A stat sentinel: %w", err)
+			return
+		}
+		releaseAPub()
 	}()
 
 	wg.Wait()
@@ -142,79 +165,94 @@ func testConcurrentJSONRecovery(t *testing.T) {
 	for err := range errCh {
 		t.Fatal(err)
 	}
-	var got cacheEntryFixture
-	if !cache.readJSON("go", digest, &got) || got.Ver != 1 {
-		t.Fatalf("expected intact valid cache entry after concurrent recovery, got %+v", got)
+	if !os.SameFile(sentinelInfo, mustStat(t, target)) {
+		t.Fatal("late JSON recovery deleted or replaced Worker A's published file")
+	}
+	var final cacheEntryFixture
+	if !cache.readJSON("go", digest, &final) || final != (cacheEntryFixture{Name: "A", Ver: 1}) {
+		t.Fatalf("expected Worker A's entry preserved, got %+v", final)
 	}
 }
 
 func testConcurrentToolRecovery(t *testing.T) {
 	cacheDir := t.TempDir()
 	cache := newDiskCache(cacheDir)
-	for iter := 0; iter < 12; iter++ {
-		payload := []byte(fmt.Sprintf("console.log('tool-%d');\n", iter))
-		target := filepath.Join(cacheDir, "bin", fmt.Sprintf("ts-analyzer-%s.mjs", sha256Hex(payload)[:16]))
-		writeFile(t, target, "corrupted-tool")
-		runConcurrentToolRound(t, cache, target, payload)
-	}
-}
+	payload := []byte("console.log('tool-valid');\n")
+	target := filepath.Join(cacheDir, "bin", fmt.Sprintf("ts-analyzer-%s.mjs", sha256Hex(payload)[:16]))
+	writeFile(t, target, "corrupted-tool")
 
-func runConcurrentToolRound(t *testing.T, cache *diskCache, target string, payload []byte) {
-	t.Helper()
-	const workers = 4
-	start := make(chan struct{})
-	published := make(chan struct{})
-	allDone := make(chan struct{})
-	var once sync.Once
-	errCh := make(chan error, workers+1)
-
+	bReadCorrupt, aPublished := make(chan struct{}), make(chan struct{})
+	var closeBRead, closeAPub sync.Once
+	releaseBRead := func() { closeBRead.Do(func() { close(bReadCorrupt) }) }
+	releaseAPub := func() { closeAPub.Do(func() { close(aPublished) }) }
+	errCh := make(chan error, 2)
+	var pathA string
+	var sentinelInfo os.FileInfo
+	sentinel := filepath.Join(cacheDir, "tool-sentinel")
 	var wg sync.WaitGroup
-	wg.Add(workers)
-	for i := 0; i < workers; i++ {
-		go func() {
-			defer wg.Done()
-			<-start
-			p, err := cache.publishTool("ts-analyzer", ".mjs", payload)
-			if err != nil {
-				errCh <- fmt.Errorf("publishTool: %w", err)
-				return
-			}
-			once.Do(func() { close(published) })
-			data, rerr := fileio.ReadFile(p)
-			if rerr != nil || !bytes.Equal(data, payload) {
-				errCh <- fmt.Errorf("post-publish read %s: err=%v data=%q", p, rerr, string(data))
-			}
-		}()
-	}
+	wg.Add(2)
 
-	var readerWG sync.WaitGroup
-	readerWG.Add(1)
 	go func() {
-		defer readerWG.Done()
-		<-published
-		for {
-			data, err := fileio.ReadFile(target)
-			if err != nil || !bytes.Equal(data, payload) {
-				errCh <- fmt.Errorf("observer saw invalid/missing tool after publish: err=%v data=%q", err, string(data))
-				return
+		defer wg.Done()
+		defer releaseBRead()
+		err := publishValidContent(target, payload, func(existing []byte) bool {
+			if bytes.Equal(existing, payload) {
+				return true
 			}
-			select {
-			case <-allDone:
-				return
-			default:
-			}
+			releaseBRead()
+			<-aPublished
+			return false
+		})
+		if err != nil {
+			errCh <- fmt.Errorf("worker B late tool recovery: %w", err)
 		}
 	}()
 
-	close(start)
+	go func() {
+		defer wg.Done()
+		defer releaseAPub()
+		<-bReadCorrupt
+		p, err := cache.publishTool("ts-analyzer", ".mjs", payload)
+		if err != nil {
+			errCh <- fmt.Errorf("worker A publishTool: %w", err)
+			return
+		}
+		pathA = p
+		// Pin Worker A's published tool with a hard link so unlinking target cannot reuse its file ID.
+		if err := os.Link(p, sentinel); err != nil {
+			errCh <- fmt.Errorf("worker A pin hard link: %w", err)
+			return
+		}
+		if sentinelInfo, err = os.Stat(sentinel); err != nil {
+			errCh <- fmt.Errorf("worker A stat sentinel: %w", err)
+			return
+		}
+		releaseAPub()
+	}()
+
 	wg.Wait()
-	once.Do(func() { close(published) })
-	close(allDone)
-	readerWG.Wait()
 	close(errCh)
 	for err := range errCh {
 		t.Fatal(err)
 	}
+	if pathA != target {
+		t.Fatalf("publishTool returned %q, want %q", pathA, target)
+	}
+	if !os.SameFile(sentinelInfo, mustStat(t, pathA)) {
+		t.Fatal("late tool recovery deleted or replaced Worker A's published tool file")
+	}
+	if data, err := fileio.ReadFile(pathA); err != nil || !bytes.Equal(data, payload) {
+		t.Fatalf("tool missing or corrupted after late recovery: err=%v data=%q", err, string(data))
+	}
+}
+
+func mustStat(t *testing.T, p string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatalf("stat %s: %v", p, err)
+	}
+	return info
 }
 
 func testPublishTool(t *testing.T) {
@@ -363,12 +401,37 @@ func testExplicitRootBoundaries(t *testing.T) {
 		{"excluded_ancestor_dir", SourceSpec{Roots: []string{"generated/subdir"}, Exclude: []string{"generated"}}},
 		{"excluded_ancestor_file", SourceSpec{Roots: []string{"generated/subdir/a.go"}, Exclude: []string{"generated"}}},
 		{"excluded_exact_dir_root", SourceSpec{Roots: []string{"generated"}, Exclude: []string{"generated"}}},
+		{"excluded_ancestor_with_negation_drop_file", SourceSpec{Roots: []string{"generated/drop.go"}, Exclude: []string{"generated", "!generated/keep.go"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			goF, tsF, pyF, jsF, err := discoverFiles(root, tc.spec)
 			if err != nil || len(goF)+len(tsF)+len(pyF)+len(jsF) != 0 {
 				t.Fatalf("discoverFiles(%+v) = (%d,%d,%d,%d, %v), want 0 files", tc.spec, len(goF), len(tsF), len(pyF), len(jsF), err)
 			}
+		})
+	}
+	// Bare ancestor Exclude + !negation must exclude drop.go and keep.go consistently for
+	// default walk, explicit dir root, and explicit file root.
+	negExclude := []string{"generated", "!generated/keep.go"}
+	for _, tc := range []struct {
+		name string
+		spec SourceSpec
+		want []string
+	}{
+		{"neg_ancestor_dir_root", SourceSpec{Roots: []string{"generated"}, Exclude: negExclude}, []string{"generated/keep.go"}},
+		{"neg_ancestor_file_root", SourceSpec{Roots: []string{"generated/keep.go"}, Exclude: negExclude}, []string{"generated/keep.go"}},
+		{"neg_ancestor_default_walk", SourceSpec{Exclude: negExclude}, []string{"core/a.go", "core/skip.gen.go", "generated/keep.go"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			goF, _, _, _, err := discoverFiles(root, tc.spec)
+			if err != nil {
+				t.Fatalf("discoverFiles(%+v): %v", tc.spec, err)
+			}
+			want := tc.want
+			if hasFileLinks && tc.name == "neg_ancestor_default_walk" {
+				want = []string{"core/a.go", "core/alias.go", "core/skip.gen.go", "generated/keep.go"}
+			}
+			assertRelPaths(t, tc.name, goF, want)
 		})
 	}
 	if hasFileLinks {
