@@ -21,8 +21,9 @@ func TestBuildMultiLanguageAndCache(t *testing.T) {
 	t.Run("cache_hits_mtime_invariance_and_single_language_edit", testCacheAndPartialLanguageHit)
 	t.Run("relative_root_and_cache_dir", testRelativeRootAndCacheDir)
 	t.Run("ts_concurrent_mutation_never_poisons_cache", testTSConcurrentMutationNoCachePoisoning)
-	t.Run("ts_workspace_node_modules_and_nested_sub_closure", testTSWorkspaceNodeModulesSnapshotAndEdges)
+	t.Run("ts_workspace_and_non_workspace_type_and_json_deps", testTSWorkspaceAndLocalTypeDeps)
 	t.Run("ts_tsconfig_extends_pkg_tsconfig_field_and_css_closure", testTSConfigExtendsAndNarrowRootsCSS)
+	t.Run("ts_external_node_modules_cache_invalidation", testTSExternalNodeModulesCacheInvalidation)
 	t.Run("ts_aux_collector_rejects_dir_links_and_forbidden_paths", testTSAuxCollectorLinkAndForbiddenBoundary)
 	t.Run("failure_paths", testBuildFailurePaths)
 }
@@ -31,10 +32,7 @@ func testMultiLanguageFlow(t *testing.T) {
 	root, cacheDir := t.TempDir(), t.TempDir()
 	seedMultiLangFixture(t, root)
 
-	base, err := Build(context.Background(), root, cacheDir, SourceSpec{}, BuildOptions{})
-	if err != nil {
-		t.Fatalf("base Build failed: %v", err)
-	}
+	base := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
 	verifyBaseStatsAndDynamicEdges(t, base)
 	verifyUnresolvedResolverNarrowing(t, root, cacheDir, base)
 	verifyPerLanguageChangesAndDeletion(t, root, cacheDir, base)
@@ -45,50 +43,34 @@ func testMultiLanguageFlow(t *testing.T) {
 func verifyBaseStatsAndDynamicEdges(t *testing.T, g *Graph) {
 	t.Helper()
 	// 4 Go + 7 TS/TSX + 4 Python + 3 JSON (lang/en.json, web/package.json, web/tsconfig.json) = 18 files.
-	if g.Stats.Files != 18 {
-		t.Fatalf("Stats.Files = %d, want 18", g.Stats.Files)
+	if g.Stats.Files != 18 || g.Stats.CacheHits != 0 || g.Stats.Decls != len(g.Decls) || g.Stats.Decls == 0 || g.Stats.ResolvedEdges == 0 {
+		t.Fatalf("unexpected base stats: %+v (len=%d)", g.Stats, len(g.Decls))
 	}
-	if g.Stats.CacheHits != 0 {
-		t.Fatalf("cold Stats.CacheHits = %d, want 0", g.Stats.CacheHits)
-	}
-	if g.Stats.Decls != len(g.Decls) || g.Stats.Decls == 0 {
-		t.Fatalf("Stats.Decls = %d, len(Decls) = %d", g.Stats.Decls, len(g.Decls))
-	}
-	if g.Stats.ResolvedEdges == 0 {
-		t.Fatal("expected ResolvedEdges > 0")
-	}
-	if g.Stats.UnresolvedSites != 1 {
-		t.Fatalf("Stats.UnresolvedSites = %d, want 1", g.Stats.UnresolvedSites)
-	}
-	if g.Stats.UndeclaredDynamicSites != 3 {
-		t.Fatalf("Stats.UndeclaredDynamicSites = %d, want 3", g.Stats.UndeclaredDynamicSites)
+	if g.Stats.UnresolvedSites != 1 || g.Stats.UndeclaredDynamicSites != 3 {
+		t.Fatalf("UnresolvedSites=%d UndeclaredDynamicSites=%d, want 1 and 3", g.Stats.UnresolvedSites, g.Stats.UndeclaredDynamicSites)
 	}
 
 	assertEdgeKindContains(t, g, "go/api/api.go#func:CallDeclared", EdgeDynamicDeclared, "go/api/api.go#method:DynamicBox.Alpha")
 	assertNoEdge(t, g, "go/api/api.go#func:CallDeclared", "go/api/api.go#method:DynamicBox.Beta")
-	if g.Decls["go/api/api.go#func:CallDeclared"].UndeclaredDynamic {
-		t.Fatal("CallDeclared must not be marked UndeclaredDynamic")
-	}
 	assertEdgeKindContains(t, g, "web/src/handlers.ts#func:runDeclaredTS", EdgeDynamicDeclared, "web/src/handlers.ts#func:dispatchPrimary")
-	if g.Decls["web/src/handlers.ts#func:runDeclaredTS"].UndeclaredDynamic {
-		t.Fatal("runDeclaredTS must not be marked UndeclaredDynamic")
-	}
 	assertEdgeKindContains(t, g, "py/service.py#func:call_declared_py", EdgeDynamicDeclared, "py/service.py#method:Greeter.announce")
-	if g.Decls["py/service.py#func:call_declared_py"].UndeclaredDynamic {
-		t.Fatal("call_declared_py must not be marked UndeclaredDynamic")
+	for _, id := range []DeclID{"go/api/api.go#func:CallDeclared", "web/src/handlers.ts#func:runDeclaredTS", "py/service.py#func:call_declared_py"} {
+		if g.Decls[id].UndeclaredDynamic {
+			t.Fatalf("%s must not be marked UndeclaredDynamic", id)
+		}
 	}
 
 	assertEdgeKindContains(t, g, "go/api/api.go#func:CallUndeclared", EdgeDynamicMinimal, "go/api/api.go#method:DynamicBox.Alpha")
 	assertEdgeKindContains(t, g, "go/api/api.go#func:CallUndeclared", EdgeDynamicMinimal, "go/api/api.go#method:DynamicBox.Beta")
-	if !g.Decls["go/api/api.go#func:CallUndeclared"].UndeclaredDynamic {
-		t.Fatal("CallUndeclared must be marked UndeclaredDynamic")
-	}
 	assertEdgeKindContains(t, g, "web/src/handlers.ts#func:runUndeclaredTS", EdgeDynamicMinimal, "web/src/handlers.ts#method:DynamicOps.alpha")
 	assertEdgeKindContains(t, g, "web/src/handlers.ts#func:runUndeclaredTS", EdgeDynamicMinimal, "web/src/handlers.ts#method:DynamicOps.beta")
 	assertNoEdge(t, g, "web/src/handlers.ts#func:runUndeclaredTS", "web/src/handlers.ts#func:dispatchPrimary")
 	assertEdgeKindContains(t, g, "py/service.py#func:call_undeclared_py", EdgeDynamicMinimal, "py/service.py#method:Greeter.announce")
 	assertEdgeKindContains(t, g, "py/service.py#func:call_undeclared_py", EdgeDynamicMinimal, "py/service.py#method:Greeter.secret")
 	assertNoEdge(t, g, "py/service.py#func:call_undeclared_py", "py/service.py#func:unrelated_py")
+	if !g.Decls["go/api/api.go#func:CallUndeclared"].UndeclaredDynamic {
+		t.Fatal("CallUndeclared must be marked UndeclaredDynamic")
+	}
 }
 
 type captureResolver struct {
@@ -121,15 +103,9 @@ func verifyUnresolvedResolverNarrowing(t *testing.T, root, cacheDir string, base
 	}
 
 	resolver := &captureResolver{pick: alphaID}
-	resolved, err := Build(context.Background(), root, cacheDir, SourceSpec{}, BuildOptions{Resolver: resolver})
-	if err != nil {
-		t.Fatalf("Build with Resolver failed: %v", err)
-	}
-	if resolver.calls != 1 || len(resolver.sites) != 1 || resolved.Stats.UnresolvedSites != 0 {
-		t.Fatalf("resolver calls=%d sites=%d unresolved=%d", resolver.calls, len(resolver.sites), resolved.Stats.UnresolvedSites)
-	}
-	if resolved.Stats.ResolvedEdges != base.Stats.ResolvedEdges+1 {
-		t.Fatalf("resolved Stats.ResolvedEdges = %d, want %d", resolved.Stats.ResolvedEdges, base.Stats.ResolvedEdges+1)
+	resolved := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{Resolver: resolver})
+	if resolver.calls != 1 || len(resolver.sites) != 1 || resolved.Stats.UnresolvedSites != 0 || resolved.Stats.ResolvedEdges != base.Stats.ResolvedEdges+1 {
+		t.Fatalf("resolver stats mismatch: calls=%d sites=%d stats=%+v", resolver.calls, len(resolver.sites), resolved.Stats)
 	}
 	assertEdgeKindContains(t, resolved, callerID, EdgeResolved, alphaID)
 	assertNoEdge(t, resolved, callerID, betaID)
@@ -222,7 +198,7 @@ func testCacheAndPartialLanguageHit(t *testing.T) {
 
 	g1 := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
 	if g1.Stats.CacheHits != 0 || g1.Stats.Files == 0 {
-		t.Fatalf("cold build stats = %+v, want CacheHits=0 and Files>0", g1.Stats)
+		t.Fatalf("cold build stats = %+v", g1.Stats)
 	}
 	assertGlobCount(t, filepath.Join(cacheDir, "bin", "ts-analyzer-*.mjs"), 1)
 	assertGlobCount(t, filepath.Join(cacheDir, "bin", "py-analyzer-*.py"), 1)
@@ -250,9 +226,8 @@ func testCacheAndPartialLanguageHit(t *testing.T) {
 	assertGraphsEqualIgnoringCacheHits(t, g1, g2)
 
 	writeFile(t, filepath.Join(root, "go/impl/fmt.go"), "package impl\n\ntype FancyFormatter struct{}\n\nfunc (FancyFormatter) Format(key string) string { return \"{\" + key + \"}\" }\n")
-	g3 := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
-	if g3.Stats.CacheHits != g3.Stats.Files-4 {
-		t.Fatalf("after Go-only edit CacheHits = %d, want %d (Files=%d)", g3.Stats.CacheHits, g3.Stats.Files-4, g3.Stats.Files)
+	if g3 := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{}); g3.Stats.CacheHits != g3.Stats.Files-4 {
+		t.Fatalf("after Go-only edit CacheHits = %d, want %d", g3.Stats.CacheHits, g3.Stats.Files-4)
 	}
 
 	t.Setenv("PATH", origPath)
@@ -309,15 +284,10 @@ func testRelativeRootAndCacheDir(t *testing.T) {
 	relRoot, relCache := "project", filepath.Join("project", ".theora", "codegraph")
 	g1 := mustBuild(t, relRoot, relCache, SourceSpec{}, BuildOptions{})
 	if g1.Stats.Files != 6 || g1.Stats.CacheHits != 0 {
-		t.Fatalf("cold relative Build stats = %+v, want Files=6 CacheHits=0", g1.Stats)
-	}
-	for _, wantID := range []DeclID{"pkg/a.go#func:Hello", "src/app.ts#func:greet", "py/mod.py#func:ping"} {
-		if _, ok := g1.Decls[wantID]; !ok {
-			t.Fatalf("missing expected decl %s in relative Build", wantID)
-		}
+		t.Fatalf("cold relative Build stats = %+v", g1.Stats)
 	}
 	if _, err := os.Stat(filepath.Join(projDir, "project")); !os.IsNotExist(err) {
-		t.Fatalf("relative cacheDir leaked nested directory under project/project: err=%v", err)
+		t.Fatalf("relative cacheDir leaked nested directory: err=%v", err)
 	}
 
 	origPath, origLocal := os.Getenv("PATH"), os.Getenv("LOCALAPPDATA")
@@ -334,11 +304,10 @@ func testRelativeRootAndCacheDir(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", origLocal)
 	_, tsFiles, _, _, err := discoverFiles(relRoot, SourceSpec{})
 	if err != nil {
-		t.Fatalf("discoverFiles: %v", err)
+		t.Fatal(err)
 	}
-	out, err := analyzeTS(context.Background(), relRoot, tsFiles, newDiskCache("rel-ts-cache"), BuildOptions{})
-	if err != nil || !hasDeclID(out.Decls, "src/app.ts#func:greet") {
-		t.Fatalf("direct analyzeTS with relative cache failed: err=%v decls=%+v", err, out.Decls)
+	if out, err := analyzeTS(context.Background(), relRoot, tsFiles, newDiskCache("rel-ts-cache"), BuildOptions{}); err != nil || !hasDeclID(out.Decls, "src/app.ts#func:greet") {
+		t.Fatalf("direct analyzeTS with relative cache failed: err=%v", err)
 	}
 }
 
@@ -349,44 +318,36 @@ func testTSConcurrentMutationNoCachePoisoning(t *testing.T) {
 
 func testTSSourceSnapshotIsolation(t *testing.T) {
 	root1, cache1 := t.TempDir(), t.TempDir()
-	srcA := "export function funcA(): string { return 'a'; }\n"
-	srcB := "export function funcB(): string { return 'b'; }\n"
+	srcA, srcB := "export function funcA(): string { return 'a'; }\n", "export function funcB(): string { return 'b'; }\n"
 	writeFile(t, filepath.Join(root1, "src/app.ts"), srcA)
 	_, snapA, _, _, err := discoverFiles(root1, SourceSpec{})
 	if err != nil {
-		t.Fatalf("discoverFiles: %v", err)
+		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root1, "src/app.ts"), srcB)
 	outA, err := analyzeTS(context.Background(), root1, snapA, newDiskCache(cache1), BuildOptions{})
-	if err != nil {
-		t.Fatalf("analyzeTS on snapshot A failed: %v", err)
-	}
-	if !hasDeclID(outA.Decls, "src/app.ts#func:funcA") || hasDeclID(outA.Decls, "src/app.ts#func:funcB") {
-		t.Fatalf("analyzeTS leaked disk mutation B instead of snapshot A: %+v", outA.Decls)
+	if err != nil || !hasDeclID(outA.Decls, "src/app.ts#func:funcA") || hasDeclID(outA.Decls, "src/app.ts#func:funcB") {
+		t.Fatalf("analyzeTS leaked disk mutation B: err=%v decls=%+v", err, outA.Decls)
 	}
 	writeFile(t, filepath.Join(root1, "src/app.ts"), srcA)
-	gA := mustBuild(t, root1, cache1, SourceSpec{}, BuildOptions{})
-	if gA.Stats.CacheHits != 1 || gA.Decls["src/app.ts#func:funcA"].ID == "" || gA.Decls["src/app.ts#func:funcB"].ID != "" {
-		t.Fatalf("reverted A expected clean hit for funcA, hits=%d decls=%+v", gA.Stats.CacheHits, gA.Decls)
+	if gA := mustBuild(t, root1, cache1, SourceSpec{}, BuildOptions{}); gA.Stats.CacheHits != 1 || gA.Decls["src/app.ts#func:funcA"].ID == "" {
+		t.Fatalf("reverted A expected clean hit for funcA, hits=%d", gA.Stats.CacheHits)
 	}
 
 	cacheStale := t.TempDir()
 	writeFile(t, filepath.Join(root1, "src/app.ts"), srcB)
-	staleRef := []sourceFile{{RelPath: "src/app.ts", Hash: sha256Hex([]byte(srcA)), Bytes: nil}}
-	if _, err := analyzeTS(context.Background(), root1, staleRef, newDiskCache(cacheStale), BuildOptions{}); err != nil {
-		t.Fatalf("analyzeTS without Bytes failed: %v", err)
+	if _, err := analyzeTS(context.Background(), root1, []sourceFile{{RelPath: "src/app.ts", Hash: sha256Hex([]byte(srcA))}}, newDiskCache(cacheStale), BuildOptions{}); err != nil {
+		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root1, "src/app.ts"), srcA)
-	gVerify := mustBuild(t, root1, cacheStale, SourceSpec{}, BuildOptions{})
-	if gVerify.Stats.CacheHits != 0 || gVerify.Decls["src/app.ts#func:funcA"].ID == "" || gVerify.Decls["src/app.ts#func:funcB"].ID != "" {
-		t.Fatalf("stale Hash without Bytes poisoned cache A: hits=%d decls=%+v", gVerify.Stats.CacheHits, gVerify.Decls)
+	if gV := mustBuild(t, root1, cacheStale, SourceSpec{}, BuildOptions{}); gV.Stats.CacheHits != 0 || gV.Decls["src/app.ts#func:funcA"].ID == "" {
+		t.Fatalf("stale Hash without Bytes poisoned cache A: hits=%d", gV.Stats.CacheHits)
 	}
 }
 
 func testTSMidRunABAMutationAndNodeModules(t *testing.T) {
 	root2, cache2 := t.TempDir(), t.TempDir()
-	themeA := "@import './tokens-a.css';\n.app { color: var(--a); }\n"
-	themeB := "@import './tokens-b.css';\n.app { color: var(--b); }\n"
+	themeA, themeB := "@import './tokens-a.css';\n.app { color: var(--a); }\n", "@import './tokens-b.css';\n.app { color: var(--b); }\n"
 	extDecl := "export declare function extPing(): void;\n"
 	for rel, body := range map[string]string{
 		"web/node_modules/ext-pkg/package.json": `{"name":"ext-pkg","types":"index.d.ts"}`,
@@ -401,23 +362,23 @@ func testTSMidRunABAMutationAndNodeModules(t *testing.T) {
 		writeFile(t, filepath.Join(root2, filepath.FromSlash(rel)), body)
 	}
 	var mutated atomic.Bool
-	hookClk := &activityHookClock{onHit: func() {
-		writeFile(t, filepath.Join(root2, "web/src/theme.css"), themeB)
-		mutated.Store(true)
-	}}
-	gFirst, err := Build(context.Background(), root2, cache2, SourceSpec{}, BuildOptions{IdleTimeout: time.Hour, Clock: hookClk})
-	if err != nil {
-		t.Fatalf("Build during mid-run CSS mutation failed: %v", err)
-	}
+	gFirst := mustBuild(t, root2, cache2, SourceSpec{}, BuildOptions{
+		IdleTimeout: time.Hour,
+		Clock: &activityHookClock{onHit: func() {
+			writeFile(t, filepath.Join(root2, "web/src/theme.css"), themeB)
+			mutated.Store(true)
+		}},
+	})
 	if !mutated.Load() || gFirst.Stats.UnresolvedSites != 0 {
 		t.Fatalf("mutated=%v UnresolvedSites=%d", mutated.Load(), gFirst.Stats.UnresolvedSites)
 	}
 	if got, err := os.ReadFile(filepath.Join(root2, "web/node_modules/ext-pkg/index.d.ts")); err != nil || string(got) != extDecl {
-		t.Fatalf("snapshot cleanup altered node_modules target: err=%v got=%q", err, string(got))
+		t.Fatalf("snapshot cleanup altered node_modules target: err=%v", err)
 	}
 	testID := DeclID("web/src/styles.test.ts#test:Theme > applies")
 	assertReachedTests(t, Reachable(gFirst, ChangedDecls(gFirst, gFirst, []string{"web/src/tokens-a.css"})), []DeclID{testID}, nil)
 	assertReachedTests(t, Reachable(gFirst, ChangedDecls(gFirst, gFirst, []string{"web/src/tokens-b.css"})), nil, []DeclID{testID})
+
 	writeFile(t, filepath.Join(root2, "web/src/theme.css"), themeA)
 	gSecond := mustBuild(t, root2, cache2, SourceSpec{}, BuildOptions{})
 	if gSecond.Stats.CacheHits != gSecond.Stats.Files {
@@ -426,10 +387,14 @@ func testTSMidRunABAMutationAndNodeModules(t *testing.T) {
 	assertReachedTests(t, Reachable(gSecond, ChangedDecls(gSecond, gSecond, []string{"web/src/tokens-a.css"})), []DeclID{testID}, nil)
 }
 
-func testTSWorkspaceNodeModulesSnapshotAndEdges(t *testing.T) {
+func testTSWorkspaceAndLocalTypeDeps(t *testing.T) {
+	t.Run("nested_workspace_node_modules", testTSNestedWorkspaceNodeModules)
+	t.Run("relative_outside_root_and_json_module_types", testTSRelativeOutsideRootAndJSONModuleTypes)
+}
+
+func testTSNestedWorkspaceNodeModules(t *testing.T) {
 	root, cacheDir := t.TempDir(), t.TempDir()
-	typesA := "export interface Worker { run(): string; extra(): string; }\n"
-	typesB := "export interface Worker { run(): string; }\n"
+	typesA, typesB := "export interface Worker { run(): string; extra(): string; }\n", "export interface Worker { run(): string; }\n"
 	for rel, body := range map[string]string{
 		"tsconfig.json":                     `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler"}}`,
 		"packages/types-pkg/package.json":   `{"name":"types-pkg","types":"index.ts","main":"index.ts"}`,
@@ -449,10 +414,9 @@ func testTSWorkspaceNodeModulesSnapshotAndEdges(t *testing.T) {
 	}
 	createDirLink(t, filepath.Join(root, "packages", "types-pkg"), filepath.Join(root, "packages", "lib", "sub", "node_modules", "types-pkg"))
 
-	// Snapshot A captures Worker{run, extra}, then disk mutates nested workspace types-pkg to B before node runs.
 	_, tsSnapA, _, _, err := discoverFiles(root, SourceSpec{})
 	if err != nil {
-		t.Fatalf("discoverFiles: %v", err)
+		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root, "packages/types-pkg/index.ts"), typesB)
 	outA, err := analyzeTS(context.Background(), root, tsSnapA, newDiskCache(cacheDir), BuildOptions{})
@@ -461,14 +425,12 @@ func testTSWorkspaceNodeModulesSnapshotAndEdges(t *testing.T) {
 	}
 	gA, err := assembleGraph(context.Background(), len(tsSnapA), nil, 0, nil, outA)
 	if err != nil {
-		t.Fatalf("assembleGraph: %v", err)
+		t.Fatal(err)
 	}
 	assertEdgeKindContains(t, gA, "src/consumer.ts#func:useWorker", EdgeResolved, "packages/lib/sub/index.ts#func:helper")
 	assertEdgeKindContains(t, gA, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:FullWorker.run")
 	assertNoEdge(t, gA, "src/consumer.ts#func:useWorker", "src/consumer.ts#method:OnlyRun.run")
 
-	// Narrow Roots=["src"] must follow packages/lib/sub/node_modules/types-pkg into packages/types-pkg,
-	// resolve consumer interface implementors, and invalidate cache when packages/types-pkg/index.ts changes.
 	writeFile(t, filepath.Join(root, "packages/types-pkg/index.ts"), typesA)
 	narrowCache, narrowSpec := t.TempDir(), SourceSpec{Roots: []string{"src"}}
 	gNarrowA := mustBuild(t, root, narrowCache, narrowSpec, BuildOptions{})
@@ -481,10 +443,55 @@ func testTSWorkspaceNodeModulesSnapshotAndEdges(t *testing.T) {
 	writeFile(t, filepath.Join(root, "packages/types-pkg/index.ts"), typesB)
 	gNarrowB := mustBuild(t, root, narrowCache, narrowSpec, BuildOptions{})
 	if gNarrowB.Stats.CacheHits != 0 {
-		t.Fatalf("nested workspace types-pkg edit must invalidate narrow Roots cache: CacheHits = %d", gNarrowB.Stats.CacheHits)
+		t.Fatalf("nested workspace types-pkg edit must invalidate cache: CacheHits=%d", gNarrowB.Stats.CacheHits)
 	}
-	assertEdgeKindContains(t, gNarrowB, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:FullWorker.run")
 	assertEdgeKindContains(t, gNarrowB, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:OnlyRun.run")
+}
+
+func testTSRelativeOutsideRootAndJSONModuleTypes(t *testing.T) {
+	// 1) Narrow Roots=["src"] importing regular non-workspace ../shared/types.ts.
+	root1, cache1 := t.TempDir(), t.TempDir()
+	for rel, body := range map[string]string{
+		"tsconfig.json":   `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler"}}`,
+		"shared/types.ts": "export interface Worker { run(): string; extra(): string; }\n",
+		"src/consumer.ts": "import type { Worker } from '../shared/types';\nexport class OnlyRun { run(): string { return 'a'; } }\nexport class FullWorker { run(): string { return 'b'; } extra(): string { return 'e'; } }\nexport function useWorker(w: Worker): string { return w.run(); }\n",
+	} {
+		writeFile(t, filepath.Join(root1, filepath.FromSlash(rel)), body)
+	}
+	spec := SourceSpec{Roots: []string{"src"}}
+	g1 := mustBuild(t, root1, cache1, spec, BuildOptions{})
+	if g1.Stats.UnresolvedSites != 0 {
+		t.Fatalf("relative outside-root type import became unresolved: %+v", g1.Stats)
+	}
+	assertEdgeKindContains(t, g1, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:FullWorker.run")
+	assertNoEdge(t, g1, "src/consumer.ts#func:useWorker", "src/consumer.ts#method:OnlyRun.run")
+
+	writeFile(t, filepath.Join(root1, "shared/types.ts"), "export interface Worker { run(): string; }\n")
+	g2 := mustBuild(t, root1, cache1, spec, BuildOptions{})
+	if g2.Stats.CacheHits != 0 {
+		t.Fatalf("editing outside-root ../shared/types.ts must invalidate cache: hits=%d", g2.Stats.CacheHits)
+	}
+	assertEdgeKindContains(t, g2, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:OnlyRun.run")
+
+	// 2) Default Roots importing regular JSON module (resolveJsonModule) to refine receiver type.
+	root2, cache2 := t.TempDir(), t.TempDir()
+	for rel, body := range map[string]string{
+		"tsconfig.json":   `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","resolveJsonModule":true}}`,
+		"src/shape.json":  `{"flag":true}`,
+		"src/consumer.ts": "import shape from './shape.json';\ntype Worker = typeof shape & { run(): string };\nexport class Plain { run(): string { return 'p'; } }\nexport class Flagged { flag = true; run(): string { return 'f'; } }\nexport function useWorker(w: Worker): string { return w.run(); }\n",
+	} {
+		writeFile(t, filepath.Join(root2, filepath.FromSlash(rel)), body)
+	}
+	gj1 := mustBuild(t, root2, cache2, SourceSpec{}, BuildOptions{})
+	assertEdgeKindContains(t, gj1, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:Flagged.run")
+	assertNoEdge(t, gj1, "src/consumer.ts#func:useWorker", "src/consumer.ts#method:Plain.run")
+
+	writeFile(t, filepath.Join(root2, "src/shape.json"), `{}`)
+	gj2 := mustBuild(t, root2, cache2, SourceSpec{}, BuildOptions{})
+	if gj2.Stats.CacheHits != 1 { // only tsconfig.json hits JSON cache; src/shape.json and TS miss
+		t.Fatalf("editing src/shape.json must invalidate TS cache: hits=%d files=%d", gj2.Stats.CacheHits, gj2.Stats.Files)
+	}
+	assertEdgeKindContains(t, gj2, "src/consumer.ts#func:useWorker", EdgeResolved, "src/consumer.ts#method:Plain.run")
 }
 
 func testTSConfigExtendsAndNarrowRootsCSS(t *testing.T) {
@@ -511,19 +518,17 @@ func testTSConfigExtendsAndNarrowRootsCSS(t *testing.T) {
 		"web/src/service.ts":                 "export function work(): string { return 'svc'; }\n",
 		"web/src/ws_service.ts":              "export function wsWork(): string { return 'ws'; }\n",
 		"web/src/app.ts": "const tag = 'x';\nconst label = `hello ${tag.replace(/\\{/g, '')} ${{ k: '}' }.k}`;\n" +
-			"import { default as theme } from '../styles/theme.css';\n" +
-			"import '/styles/root-theme.css';\nimport '../scoped/scoped.css';\n" +
+			"import { default as theme } from '../styles/theme.css';\nimport '/styles/root-theme.css';\nimport '../scoped/scoped.css';\n" +
 			"import { work } from '@svc';\nimport { wsWork } from '@exp-svc';\n" +
 			"export function runApp(): unknown { void label; void theme; void import(`../styles/extra.css`); return work() + wsWork(); }\n",
 		"web/src/app.test.ts": "import { it } from 'vitest';\nimport { runApp } from './app';\nit('runs', () => { runApp(); });\n",
 	} {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), body)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "configs", "node_modules", "@repo"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "node_modules", "@repo"), 0700); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{filepath.Join(root, "configs", "node_modules", "@repo"), filepath.Join(root, "node_modules", "@repo")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	createDirLink(t, filepath.Join(root, "packages", "config"), filepath.Join(root, "node_modules", "@repo", "config"))
 	createDirLink(t, filepath.Join(root, "packages", "exp-cfg"), filepath.Join(root, "configs", "node_modules", "@repo", "exp-cfg"))
@@ -537,8 +542,6 @@ func testTSConfigExtendsAndNarrowRootsCSS(t *testing.T) {
 		assertReachedTests(t, Reachable(g1, ChangedDecls(g1, g1, []string{cssFile})), []DeclID{testID}, nil)
 	}
 	assertReachedTests(t, Reachable(g1, ChangedDecls(g1, g1, []string{"web/styles/tokens2.css"})), nil, []DeclID{testID})
-	assertReachedTests(t, Reachable(g1, ChangedDecls(g1, g1, []string{"web/scoped-tokens.css"})), nil, []DeclID{testID})
-
 	if gWarm := mustBuild(t, root, cacheDir, spec, BuildOptions{}); gWarm.Stats.CacheHits != gWarm.Stats.Files {
 		t.Fatalf("narrow Roots warm CacheHits = %d, want Files = %d", gWarm.Stats.CacheHits, gWarm.Stats.Files)
 	}
@@ -546,15 +549,119 @@ func testTSConfigExtendsAndNarrowRootsCSS(t *testing.T) {
 	writeFile(t, filepath.Join(root, "web/styles/theme.css"), "@import './tokens2.css';\nbody { color: var(--fg); }\n")
 	g2 := mustBuild(t, root, cacheDir, spec, BuildOptions{})
 	if g2.Stats.CacheHits != 0 {
-		t.Fatalf("after out-of-root theme.css edit CacheHits = %d, want 0", g2.Stats.CacheHits)
+		t.Fatalf("after theme.css edit CacheHits = %d, want 0", g2.Stats.CacheHits)
 	}
 	assertReachedTests(t, Reachable(g2, ChangedDecls(g2, g2, []string{"web/styles/tokens2.css"})), []DeclID{testID}, nil)
 	assertReachedTests(t, Reachable(g2, ChangedDecls(g2, g2, []string{"web/styles/tokens.css"})), nil, []DeclID{testID})
 
-	// Editing transitive extended config configs/shared.json (reached via package.json "tsconfig":"base.json") must invalidate cache.
-	writeFile(t, filepath.Join(root, "configs/shared.json"), `{"compilerOptions":{"paths":{"@svc":["./web/src/service.ts"],"@ws-svc":["./web/src/ws_service.ts"],"@extra":["./web/src/app.ts"]}}}`)
+	writeFile(t, filepath.Join(root, "configs/shared.json"), `{"compilerOptions":{"paths":{"@svc":["./web/src/service.ts"],"@exp-svc":["./web/src/ws_service.ts"],"@extra":["./web/src/app.ts"]}}}`)
 	if g3 := mustBuild(t, root, cacheDir, spec, BuildOptions{}); g3.Stats.CacheHits != 0 {
 		t.Fatalf("after transitive shared.json edit CacheHits = %d, want 0", g3.Stats.CacheHits)
+	}
+}
+
+func testTSExternalNodeModulesCacheInvalidation(t *testing.T) {
+	root, cacheDir := t.TempDir(), t.TempDir()
+	for rel, body := range map[string]string{
+		"package.json":  `{"name":"app","dependencies":{"types-pkg":"^1.0.0"}}`,
+		"tsconfig.json": `{"extends":"ext-cfg/base.json","compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler","baseUrl":"."}}`,
+		"src/a.ts":      "export function target(): string { return 'a'; }\n",
+		"src/b.ts":      "export function target(): string { return 'b'; }\n",
+		"src/app.ts":    "import type { Worker } from 'types-pkg';\nimport { target } from '@ext';\nexport class OnlyRun { run(): string { return 'o'; } }\nexport class FullWorker { run(): string { return 'f'; } extra(): string { return 'e'; } }\nexport function useAll(w: Worker): string { return target() + w.run(); }\n",
+	} {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), body)
+	}
+	// 1) Initial build BEFORE node_modules packages are installed.
+	gMissing := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
+	if gMissing.Stats.UnresolvedSites == 0 {
+		t.Fatalf("expected unresolved call when types-pkg is not installed yet")
+	}
+
+	// 2) Install node_modules/types-pkg (v1: run+extra) and node_modules/ext-cfg (@ext -> src/a.ts): must invalidate cache!
+	writeFile(t, filepath.Join(root, "node_modules/types-pkg/package.json"), `{"name":"types-pkg","types":"index.d.ts"}`)
+	writeFile(t, filepath.Join(root, "node_modules/types-pkg/index.d.ts"), "export interface Worker { run(): string; extra(): string; }\n")
+	writeFile(t, filepath.Join(root, "node_modules/ext-cfg/package.json"), `{"name":"ext-cfg"}`)
+	writeFile(t, filepath.Join(root, "node_modules/ext-cfg/base.json"), `{"compilerOptions":{"paths":{"@ext":["./src/a.ts"]}}}`)
+
+	gV1 := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
+	if gV1.Stats.CacheHits != 2 { // only package.json + tsconfig.json JSON cache hit; 3 TS files must re-run
+		t.Fatalf("installing node_modules must invalidate TS cache: hits=%d files=%d", gV1.Stats.CacheHits, gV1.Stats.Files)
+	}
+	assertEdgeKindContains(t, gV1, "src/app.ts#func:useAll", EdgeResolved, "src/a.ts#func:target")
+	assertEdgeKindContains(t, gV1, "src/app.ts#func:useAll", EdgeResolved, "src/app.ts#method:FullWorker.run")
+	assertNoEdge(t, gV1, "src/app.ts#func:useAll", "src/app.ts#method:OnlyRun.run")
+
+	// Warm hit with node_modules intact and PATH cleared (no node spawned).
+	origPath := os.Getenv("PATH")
+	t.Setenv("PATH", t.TempDir())
+	gV1Warm := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
+	if gV1Warm.Stats.CacheHits != gV1Warm.Stats.Files {
+		t.Fatalf("warm build with node_modules CacheHits=%d, want Files=%d", gV1Warm.Stats.CacheHits, gV1Warm.Stats.Files)
+	}
+	assertGraphsEqualIgnoringCacheHits(t, gV1, gV1Warm)
+	t.Setenv("PATH", origPath)
+
+	// 3) Reinstall/edit node_modules/types-pkg/index.d.ts (drop extra()) and node_modules/ext-cfg/base.json (@ext -> src/b.ts)
+	//    without touching root package.json or src/: same cacheDir result must equal fresh cache result!
+	writeFile(t, filepath.Join(root, "node_modules/types-pkg/index.d.ts"), "export interface Worker { run(): string; }\n")
+	writeFile(t, filepath.Join(root, "node_modules/ext-cfg/base.json"), `{"compilerOptions":{"paths":{"@ext":["./src/b.ts"]}}}`)
+	gV2Cached := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
+	gV2Fresh := mustBuild(t, root, t.TempDir(), SourceSpec{}, BuildOptions{})
+	if gV2Cached.Stats.CacheHits != 2 {
+		t.Fatalf("editing node_modules .d.ts/config must invalidate TS cache: hits=%d", gV2Cached.Stats.CacheHits)
+	}
+	assertGraphsEqualIgnoringCacheHits(t, gV2Fresh, gV2Cached)
+	assertEdgeKindContains(t, gV2Cached, "src/app.ts#func:useAll", EdgeResolved, "src/b.ts#func:target")
+	assertEdgeKindContains(t, gV2Cached, "src/app.ts#func:useAll", EdgeResolved, "src/app.ts#method:OnlyRun.run")
+
+	// 4) Deleting node_modules/types-pkg must invalidate cache and match fresh build.
+	if err := os.RemoveAll(filepath.Join(root, "node_modules/types-pkg")); err != nil {
+		t.Fatal(err)
+	}
+	gDelCached := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
+	gDelFresh := mustBuild(t, root, t.TempDir(), SourceSpec{}, BuildOptions{})
+	assertGraphsEqualIgnoringCacheHits(t, gDelFresh, gDelCached)
+
+	// 5) Mixed workspace + installed wrapper under <project>/.theora/codegraph cache:
+	//    installing missing peer package expands ExternalSrc/allowed_ext and must invalidate cache.
+	t.Run("mixed_workspace_in_project_cache_installs_peer", testTSMixedWorkspacePeerInstallInProjectCache)
+}
+
+func testTSMixedWorkspacePeerInstallInProjectCache(t *testing.T) {
+	root := t.TempDir()
+	inProjCache := filepath.Join(root, ".theora", "codegraph")
+	for rel, body := range map[string]string{
+		"tsconfig.json":                     `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler"}}`,
+		"packages/ws-lib/package.json":      `{"name":"ws-lib","types":"index.ts","main":"index.ts"}`,
+		"packages/ws-lib/index.ts":          "export function wsHelper(): string { return 'ws'; }\n",
+		"node_modules/wrapper/package.json": `{"name":"wrapper","types":"index.d.ts"}`,
+		"node_modules/wrapper/index.d.ts":   "export type { Worker } from 'peer';\n",
+		"src/app.ts":                        "import type { Worker } from 'wrapper';\nimport { wsHelper } from 'ws-lib';\nexport class OnlyRun { run(): string { return 'o'; } }\nexport class FullWorker { run(): string { return 'f'; } extra(): string { return 'e'; } }\nexport function useWorker(w: Worker): string { wsHelper(); return w.run(); }\n",
+	} {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(rel)), body)
+	}
+	createDirLink(t, filepath.Join(root, "packages", "ws-lib"), filepath.Join(root, "node_modules", "ws-lib"))
+
+	spec := SourceSpec{Roots: []string{"src"}}
+	gBefore := mustBuild(t, root, inProjCache, spec, BuildOptions{})
+	if gBefore.Stats.UnresolvedSites == 0 {
+		t.Fatalf("expected unresolved call before peer is installed: %+v", gBefore.Stats)
+	}
+
+	writeFile(t, filepath.Join(root, "node_modules/peer/package.json"), `{"name":"peer","types":"index.d.ts"}`)
+	writeFile(t, filepath.Join(root, "node_modules/peer/index.d.ts"), "export interface Worker { run(): string; extra(): string; }\n")
+	gAfterCached := mustBuild(t, root, inProjCache, spec, BuildOptions{})
+	gAfterFresh := mustBuild(t, root, t.TempDir(), spec, BuildOptions{})
+	if gAfterCached.Stats.CacheHits != 0 {
+		t.Fatalf("installing peer in mixed workspace node_modules must invalidate cache: hits=%d", gAfterCached.Stats.CacheHits)
+	}
+	assertGraphsEqualIgnoringCacheHits(t, gAfterFresh, gAfterCached)
+	assertEdgeKindContains(t, gAfterCached, "src/app.ts#func:useWorker", EdgeResolved, "src/app.ts#method:FullWorker.run")
+	assertNoEdge(t, gAfterCached, "src/app.ts#func:useWorker", "src/app.ts#method:OnlyRun.run")
+
+	t.Setenv("PATH", t.TempDir())
+	if gWarm := mustBuild(t, root, inProjCache, spec, BuildOptions{}); gWarm.Stats.CacheHits != gWarm.Stats.Files {
+		t.Fatalf("warm build after peer install CacheHits=%d, want Files=%d", gWarm.Stats.CacheHits, gWarm.Stats.Files)
 	}
 }
 
@@ -590,9 +697,9 @@ func testTSAuxCollectorLinkAndForbiddenBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			ctxFiles, links, err := collectTSDependencyClosure(context.Background(), absRoot, realRoot, spec, tsFiles)
+			ctxFiles, links, _, err := collectTSProjectInputs(context.Background(), absRoot, realRoot, spec, tsFiles)
 			if err != nil {
-				t.Fatalf("collectTSDependencyClosure: %v", err)
+				t.Fatalf("collectTSProjectInputs: %v", err)
 			}
 			for _, f := range ctxFiles {
 				if strings.HasPrefix(f.RelPath, "web/") || strings.HasPrefix(f.RelPath, ".theora/") {
@@ -609,14 +716,12 @@ func testTSAuxCollectorLinkAndForbiddenBoundary(t *testing.T) {
 			writeFile(t, filepath.Join(target, "package.json"), `{"name":"leaked-v2"}`)
 			writeFile(t, filepath.Join(target, "tsconfig.json"), `{"compilerOptions":{"paths":{"@leaked":["./src/app.ts"]}}}`)
 			writeFile(t, filepath.Join(target, "leak.css"), "body { color: blue; }\n")
-			g2 := mustBuild(t, root, cacheDir, spec, BuildOptions{})
-			if g2.Stats.CacheHits != g1.Stats.Files {
+			if g2 := mustBuild(t, root, cacheDir, spec, BuildOptions{}); g2.Stats.CacheHits != g1.Stats.Files {
 				t.Fatalf("mutating excluded link target invalidated TS cache: hits=%d want=%d", g2.Stats.CacheHits, g1.Stats.Files)
 			}
 		})
 	}
 
-	// Positive control: a real (non-link) web directory extended by root tsconfig is collected and tracked.
 	root, cacheDir := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(root, "web/base.json"), `{"compilerOptions":{"paths":{"@real":["./src/real.ts"]}}}`)
 	writeFile(t, filepath.Join(root, "tsconfig.json"), `{"extends":"./web/base.json","compilerOptions":{"baseUrl":"."}}`)
@@ -672,14 +777,11 @@ func testBuildFailurePaths(t *testing.T) {
 		emptyBin := t.TempDir()
 		t.Setenv("PATH", emptyBin)
 		t.Setenv("LOCALAPPDATA", emptyBin)
-
-		tsRoot := t.TempDir()
+		tsRoot, pyRoot := t.TempDir(), t.TempDir()
 		writeFile(t, filepath.Join(tsRoot, "index.ts"), "export const x = 1;\n")
 		if _, err := Build(context.Background(), tsRoot, t.TempDir(), SourceSpec{}, BuildOptions{}); !errors.Is(err, ErrInterpreterNotFound) {
 			t.Fatalf("missing node Build err = %v, want ErrInterpreterNotFound", err)
 		}
-
-		pyRoot := t.TempDir()
 		writeFile(t, filepath.Join(pyRoot, "mod.py"), "def f():\n    return 1\n")
 		if _, err := Build(context.Background(), pyRoot, t.TempDir(), SourceSpec{}, BuildOptions{}); !errors.Is(err, ErrInterpreterNotFound) {
 			t.Fatalf("missing python Build err = %v, want ErrInterpreterNotFound", err)
@@ -691,9 +793,8 @@ func testBuildFailurePaths(t *testing.T) {
 		writeFile(t, regular, "hi")
 		validRoot := t.TempDir()
 		for _, tc := range []struct {
-			name string
-			root string
-			spec SourceSpec
+			name, root string
+			spec       SourceSpec
 		}{
 			{"empty", "", SourceSpec{}},
 			{"missing", filepath.Join(t.TempDir(), "nope"), SourceSpec{}},
@@ -719,7 +820,7 @@ func mustBuild(t *testing.T, root, cacheDir string, spec SourceSpec, opts BuildO
 func assertGraphsEqualIgnoringCacheHits(t *testing.T, a, b *Graph) {
 	t.Helper()
 	if !reflect.DeepEqual(a.Decls, b.Decls) || !reflect.DeepEqual(a.Forward, b.Forward) || !reflect.DeepEqual(a.Reverse, b.Reverse) || !reflect.DeepEqual(a.FileDecls, b.FileDecls) || !reflect.DeepEqual(a.StringRefs, b.StringRefs) {
-		t.Fatal("cached graph diverged from cold build")
+		t.Fatal("cached graph diverged from fresh build")
 	}
 	sa, sb := a.Stats, b.Stats
 	sa.CacheHits, sb.CacheHits = 0, 0

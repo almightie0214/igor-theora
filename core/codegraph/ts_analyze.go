@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,19 +23,177 @@ var embeddedTSDist embed.FS
 
 const (
 	tsAnalyzerAsset    = "dist/ts_analyzer.mjs"
-	tsCacheVersion     = "ts-v1"
-	tsSnapshotRunnerJS = `import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
-const cfg = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+	tsCacheVersion     = "ts-v2"
+	tsMaxDepProbeSets  = 8
+	tsSnapshotRunnerJS = `import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const origRead = fs.readFileSync.bind(fs);
+const origWrite = fs.writeFileSync.bind(fs);
+const origStat = fs.statSync.bind(fs);
+const origExists = fs.existsSync.bind(fs);
+const origReaddir = fs.readdirSync.bind(fs);
+const origReal = fs.realpathSync.bind(fs);
+const origRealNative = fs.realpathSync.native?.bind(fs.realpathSync);
+const origMkdir = fs.mkdirSync.bind(fs);
+const origSymlink = fs.symlinkSync.bind(fs);
+const origUnlink = fs.unlinkSync.bind(fs);
+
+const cfg = JSON.parse(origRead(process.argv[2], 'utf8'));
 const created = [];
-const cleanup = () => { for (const d of created) { try { unlinkSync(d); } catch {} } };
+const cleanup = () => { for (const d of created) { try { origUnlink(d); } catch {} } };
 process.on('exit', cleanup);
 for (const l of cfg.links || []) {
-  if (!existsSync(l.dst)) { mkdirSync(dirname(l.dst), { recursive: true }); symlinkSync(l.src, l.dst, process.platform === 'win32' ? 'junction' : 'dir'); created.push(l.dst); }
+  if (!origExists(l.dst)) {
+    origMkdir(dirname(l.dst), { recursive: true });
+    origSymlink(l.src, l.dst, process.platform === 'win32' ? 'junction' : 'dir');
+    created.push(l.dst);
+  }
 }
+
+const win = process.platform === 'win32';
+const toSlash = p => resolve(p instanceof URL ? fileURLToPath(p) : String(p)).replace(/\\/g, '/').replace(/\/+$/, '');
+const canon = s => (win ? s.toLowerCase() : s);
+const under = (p, dir) => p === dir || p.startsWith(dir + '/');
+const snapS = toSlash(cfg.snap_root), realS = toSlash(cfg.real_root);
+const snapC = canon(snapS), realC = canon(realS), runC = canon(toSlash(cfg.run_dir)), scriptC = canon(toSlash(cfg.script));
+const extRoots = (cfg.allowed_ext || []).map(p => canon(toSlash(p)));
+const wsDsts = (cfg.ws_dsts || []).map(p => canon(p));
+const blockedNM = [];
+for (let cur = dirname(cfg.snap_root), prev = ''; cur && cur !== prev; prev = cur, cur = dirname(cur)) {
+  blockedNM.push(canon(toSlash(cur)) + '/node_modules');
+}
+const extDirs = new Set();
+for (const e of extRoots) {
+  for (let d = dirname(e), prev = ''; d && d !== prev; prev = d, d = dirname(d)) {
+    const dc = canon(toSlash(d));
+    if (blockedNM.some(b => under(dc, b))) extDirs.add(dc);
+  }
+}
+const isBlocked = c => blockedNM.some(b => under(c, b)) && !extRoots.some(e => under(c, e)) && !extDirs.has(c);
+const hasNM = s => { const l = s.toLowerCase(); return l === 'node_modules' || l.startsWith('node_modules/') || l.includes('/node_modules/') || l.endsWith('/node_modules'); };
+const hasForbSeg = s => /(?:^|\/)\.(?:git|theora)(?:\/|$)/i.test(s);
+const isWS = rel => { const c = canon(rel); return wsDsts.some(w => under(c, w)); };
+const enoent = p => Object.assign(new Error('ENOENT: ' + p), { code: 'ENOENT' });
+
+const toKey = raw => {
+  const s = toSlash(raw), c = canon(s);
+  if (c === scriptC || (under(c, runC) && !under(c, snapC)) || c.endsWith('/__theora_lib.d.ts')) return null;
+  if (under(c, snapC)) {
+    const rel = s.slice(snapS.length + 1);
+    return rel && hasNM(rel) && !hasForbSeg(rel) && !isWS(rel) ? { rel } : null;
+  }
+  if (under(c, realC)) {
+    const rel = s.slice(realS.length + 1);
+    return rel && hasNM(rel) && !hasForbSeg(rel) && !isWS(rel) ? { rel } : null;
+  }
+  return { abs: c };
+};
+
+const normTarget = t => {
+  const c = canon(toSlash(t));
+  if (under(c, snapC)) return 'rel:' + c.slice(snapC.length + 1);
+  if (under(c, realC)) return 'rel:' + c.slice(realC.length + 1);
+  return 'abs:' + c;
+};
+
+const deps = new Map();
+let inconsistent = false;
+const rec = (k, op, val) => {
+  if (!k) return;
+  const id = op + '\0' + (k.rel || '') + '\0' + (k.abs || '');
+  const prev = deps.get(id);
+  if (prev !== undefined) { if (prev.val !== val) inconsistent = true; return; }
+  deps.set(id, { rel: k.rel, abs: k.abs, op, val });
+};
+const blockCheck = p => {
+  const c = canon(toSlash(p));
+  if (!isBlocked(c)) return false;
+  if (under(c, realC)) rec(toKey(p), 'missing', 'missing');
+  return true;
+};
+
+fs.readFileSync = (p, opts) => {
+  if (typeof p === 'number') return origRead(p, opts);
+  if (blockCheck(p)) throw enoent(p);
+  const k = toKey(p);
+  if (!k) return origRead(p, opts);
+  let buf;
+  try {
+    const flag = opts && typeof opts === 'object' ? opts.flag : undefined;
+    buf = flag ? origRead(p, { flag }) : origRead(p);
+  } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
+    throw e;
+  }
+  rec(k, 'file', createHash('sha256').update(buf).digest('hex'));
+  const enc = typeof opts === 'string' ? opts : opts?.encoding;
+  return enc ? buf.toString(enc) : buf;
+};
+fs.statSync = (p, opts) => {
+  if (blockCheck(p)) { if (opts?.throwIfNoEntry === false) return undefined; throw enoent(p); }
+  const k = toKey(p);
+  if (!k) return origStat(p, opts);
+  try {
+    const st = origStat(p, opts);
+    if (!st) { rec(k, 'missing', 'missing'); return st; }
+    rec(k, st.isDirectory() ? 'dir' : 'stat_file', st.isDirectory() ? 'dir' : 'file');
+    return st;
+  } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
+    throw e;
+  }
+};
+fs.existsSync = p => {
+  if (blockCheck(p)) return false;
+  const k = toKey(p);
+  if (!k) return origExists(p);
+  const st = origStat(p, { throwIfNoEntry: false });
+  if (!st) { rec(k, 'missing', 'missing'); return false; }
+  rec(k, st.isDirectory() ? 'dir' : 'stat_file', st.isDirectory() ? 'dir' : 'file');
+  return true;
+};
+fs.readdirSync = (p, opts) => {
+  if (blockCheck(p)) throw enoent(p);
+  const k = toKey(p);
+  if (!k) return origReaddir(p, opts);
+  try {
+    const res = origReaddir(p, opts);
+    const names = res.map(e => (typeof e === 'string' ? e : e.name)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    rec(k, 'readdir', createHash('sha256').update(names.join('\0')).digest('hex'));
+    return res;
+  } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
+    throw e;
+  }
+};
+const wrapReal = orig => (p, opts) => {
+  if (blockCheck(p)) throw enoent(p);
+  const k = toKey(p);
+  if (!k) return orig(p, opts);
+  try {
+    const out = orig(p, opts);
+    if (typeof out === 'string') rec(k, 'realpath', normTarget(out));
+    return out;
+  } catch (e) {
+    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
+    throw e;
+  }
+};
+fs.realpathSync = wrapReal(origReal);
+if (origRealNative) fs.realpathSync.native = wrapReal(origRealNative);
+syncBuiltinESMExports();
+
 process.argv = [process.execPath, cfg.script, cfg.request, cfg.response];
-try { await import(pathToFileURL(cfg.script).href); } finally { cleanup(); }
+try {
+  await import(pathToFileURL(cfg.script).href);
+  origWrite(cfg.deps, JSON.stringify({ inconsistent, deps: [...deps.values()] }), 'utf8');
+} finally {
+  cleanup();
+}
 `
 )
 
@@ -57,10 +214,38 @@ type tsPlannedLink struct {
 }
 
 type tsRunnerConfig struct {
-	Script   string       `json:"script"`
-	Request  string       `json:"request"`
-	Response string       `json:"response"`
-	Links    []tsLinkSpec `json:"links,omitempty"`
+	Script     string       `json:"script"`
+	Request    string       `json:"request"`
+	Response   string       `json:"response"`
+	Deps       string       `json:"deps"`
+	SnapRoot   string       `json:"snap_root"`
+	RealRoot   string       `json:"real_root"`
+	RunDir     string       `json:"run_dir"`
+	AllowedExt []string     `json:"allowed_ext,omitempty"`
+	WSDsts     []string     `json:"ws_dsts,omitempty"`
+	Links      []tsLinkSpec `json:"links,omitempty"`
+}
+
+type tsObservedDep struct {
+	RelPath string `json:"rel,omitempty"`
+	AbsPath string `json:"abs,omitempty"`
+	Op      string `json:"op"`
+	Value   string `json:"val,omitempty"`
+}
+
+type tsObservedDepsFile struct {
+	Inconsistent bool            `json:"inconsistent,omitempty"`
+	Deps         []tsObservedDep `json:"deps,omitempty"`
+}
+
+type tsDepProbe struct {
+	RelPath string `json:"rel,omitempty"`
+	AbsPath string `json:"abs,omitempty"`
+	Op      string `json:"op"`
+}
+
+type tsDepIndex struct {
+	ProbeSets [][]tsDepProbe `json:"probe_sets,omitempty"`
 }
 
 type tsCacheEntry struct {
@@ -70,10 +255,10 @@ type tsCacheEntry struct {
 }
 
 type tsSnapshot struct {
-	absRoot, realRoot, bundleHash, cacheKey string
-	tsFiles, ctxFiles                       []sourceFile
-	rels                                    []string
-	links                                   []tsPlannedLink
+	absRoot, realRoot, bundleHash, baseKey string
+	tsFiles, ctxFiles                      []sourceFile
+	rels, nmDirs                           []string
+	links                                  []tsPlannedLink
 }
 
 func analyzeTS(ctx context.Context, root string, files []sourceFile, cache *diskCache, opts BuildOptions) (langOutput, error) {
@@ -92,7 +277,7 @@ func analyzeTSWithDist(ctx context.Context, root string, spec SourceSpec, files 
 	if err != nil {
 		return langOutput{}, err
 	}
-	if hit, ok := readTSCache(cache, snap.cacheKey, snap.bundleHash, len(snap.tsFiles)); ok {
+	if hit, ok := lookupTSCache(cache, snap); ok {
 		return hit, nil
 	}
 	if err := checkContext(ctx); err != nil {
@@ -101,12 +286,12 @@ func analyzeTSWithDist(ctx context.Context, root string, spec SourceSpec, files 
 	if err := gate.LookPath("node"); err != nil {
 		return langOutput{}, fmt.Errorf("%w: node: %v", ErrInterpreterNotFound, err)
 	}
-	out, err := runTSAnalyzer(ctx, snap, bundleBytes, cache, opts)
+	out, obs, err := runTSAnalyzer(ctx, snap, bundleBytes, cache, opts)
 	if err != nil {
 		return langOutput{}, err
 	}
-	if cache != nil {
-		if err := cache.writeJSON("ts", snap.cacheKey, tsCacheEntry{BundleHash: snap.bundleHash, FileCount: len(snap.tsFiles), Output: out}); err != nil {
+	if !obs.Inconsistent {
+		if err := storeTSCache(cache, snap, obs.Deps, out); err != nil {
 			return langOutput{}, err
 		}
 	}
@@ -129,25 +314,82 @@ func buildTSSnapshot(ctx context.Context, root string, spec SourceSpec, files []
 	if err != nil {
 		return tsSnapshot{}, err
 	}
-	ctxFiles, links, err := collectTSDependencyClosure(ctx, absRoot, realRoot, spec, tsFiles)
+	ctxFiles, links, nmDirs, err := collectTSProjectInputs(ctx, absRoot, realRoot, spec, tsFiles)
 	if err != nil {
 		return tsSnapshot{}, err
 	}
 	bundleHash := sha256Hex(bundleBytes)
 	return tsSnapshot{
 		absRoot: absRoot, realRoot: realRoot, bundleHash: bundleHash,
-		cacheKey: computeTSCacheKey(bundleHash, tsFiles, ctxFiles, links),
-		tsFiles:  tsFiles, ctxFiles: ctxFiles, rels: rels, links: links,
+		baseKey: computeTSBaseKey(bundleHash, realRoot, tsFiles, ctxFiles, links, nmDirs),
+		tsFiles: tsFiles, ctxFiles: ctxFiles, rels: rels, nmDirs: nmDirs, links: links,
 	}, nil
 }
 
-func readTSCache(cache *diskCache, key, bundleHash string, fileCount int) (langOutput, bool) {
+func lookupTSCache(cache *diskCache, snap tsSnapshot) (langOutput, bool) {
+	if cache == nil {
+		return langOutput{}, false
+	}
+	var idx tsDepIndex
+	if cache.readJSON("ts-deps", snap.baseKey, &idx) {
+		for _, probes := range idx.ProbeSets {
+			fullKey := tsFullCacheKey(snap.baseKey, evalTSExtProbes(snap.absRoot, snap.realRoot, probes))
+			if hit, ok := readTSCacheEntry(cache, fullKey, snap.bundleHash, len(snap.tsFiles)); ok {
+				return hit, true
+			}
+		}
+	}
+	return readTSCacheEntry(cache, tsFullCacheKey(snap.baseKey, ""), snap.bundleHash, len(snap.tsFiles))
+}
+
+func readTSCacheEntry(cache *diskCache, fullKey, bundleHash string, fileCount int) (langOutput, bool) {
 	var cached tsCacheEntry
-	if cache == nil || !cache.readJSON("ts", key, &cached) || cached.BundleHash != bundleHash || cached.FileCount != fileCount {
+	if !cache.readJSON("ts", fullKey, &cached) || cached.BundleHash != bundleHash || cached.FileCount != fileCount {
 		return langOutput{}, false
 	}
 	cached.Output.CacheHits = fileCount
 	return cached.Output, true
+}
+
+func storeTSCache(cache *diskCache, snap tsSnapshot, observed []tsObservedDep, out langOutput) error {
+	if cache == nil {
+		return nil
+	}
+	probes, extDigest := digestObservedExtDeps(observed)
+	fullKey := tsFullCacheKey(snap.baseKey, extDigest)
+	if err := cache.writeJSON("ts", fullKey, tsCacheEntry{BundleHash: snap.bundleHash, FileCount: len(snap.tsFiles), Output: out}); err != nil {
+		return err
+	}
+	if len(probes) == 0 {
+		return nil
+	}
+	return recordTSDepProbeSet(cache, snap.baseKey, probes)
+}
+
+func recordTSDepProbeSet(cache *diskCache, baseKey string, probes []tsDepProbe) error {
+	target, ok := cache.entryPath("ts-deps", baseKey)
+	if !ok {
+		return nil
+	}
+	var idx tsDepIndex
+	_ = cache.readJSON("ts-deps", baseKey, &idx)
+	for _, existing := range idx.ProbeSets {
+		if slices.Equal(existing, probes) {
+			return nil
+		}
+	}
+	idx.ProbeSets = append([][]tsDepProbe{probes}, idx.ProbeSets...)
+	if len(idx.ProbeSets) > tsMaxDepProbeSets {
+		idx.ProbeSets = idx.ProbeSets[:tsMaxDepProbeSets]
+	}
+	data, err := json.Marshal(idx)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return err
+	}
+	return fileio.WriteFile(target, data, 0600)
 }
 
 func readTSAnalyzerBundle(distFS fs.FS) ([]byte, error) {
@@ -164,26 +406,30 @@ func readTSAnalyzerBundle(distFS fs.FS) ([]byte, error) {
 	return data, nil
 }
 
-func runTSAnalyzer(ctx context.Context, snap tsSnapshot, bundleBytes []byte, cache *diskCache, opts BuildOptions) (langOutput, error) {
-	runnerPath, cfgPath, snapRoot, respPath, cleanup, err := prepareTSRunFiles(snap, bundleBytes, cache)
+func runTSAnalyzer(ctx context.Context, snap tsSnapshot, bundleBytes []byte, cache *diskCache, opts BuildOptions) (langOutput, tsObservedDepsFile, error) {
+	runnerPath, cfgPath, snapRoot, respPath, depsPath, cleanup, err := prepareTSRunFiles(snap, bundleBytes, cache)
 	if err != nil {
-		return langOutput{}, err
+		return langOutput{}, tsObservedDepsFile{}, err
 	}
 	defer cleanup()
 	res, err := gate.RunCommand(ctx, snapRoot, []string{"node", runnerPath, cfgPath}, gate.Options{IdleTimeout: opts.IdleTimeout, Clock: opts.Clock})
 	if err != nil {
 		if checkContext(ctx) != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return langOutput{}, err
+			return langOutput{}, tsObservedDepsFile{}, err
 		}
-		return langOutput{}, fmt.Errorf("codegraph: ts analyzer failed: %w: %s", err, strings.TrimSpace(string(res.Stderr)))
+		return langOutput{}, tsObservedDepsFile{}, fmt.Errorf("codegraph: ts analyzer failed: %w: %s", err, strings.TrimSpace(string(res.Stderr)))
 	}
-	return readTSBatchResponse(respPath)
+	out, err := readTSBatchResponse(respPath)
+	if err != nil {
+		return langOutput{}, tsObservedDepsFile{}, err
+	}
+	return out, readTSObservedDeps(depsPath), nil
 }
 
-func prepareTSRunFiles(snap tsSnapshot, bundleBytes []byte, cache *diskCache) (runnerPath, cfgPath, snapRoot, respPath string, cleanup func(), err error) {
+func prepareTSRunFiles(snap tsSnapshot, bundleBytes []byte, cache *diskCache) (runnerPath, cfgPath, snapRoot, respPath, depsPath string, cleanup func(), err error) {
 	scriptPath, runDir, cleanup, err := initTSRunDir(bundleBytes, cache)
 	if err != nil {
-		return "", "", "", "", nil, err
+		return "", "", "", "", "", nil, err
 	}
 	ok := false
 	defer func() {
@@ -193,21 +439,21 @@ func prepareTSRunFiles(snap tsSnapshot, bundleBytes []byte, cache *diskCache) (r
 	}()
 	snapRoot = filepath.Join(runDir, "snap")
 	if err = os.MkdirAll(snapRoot, 0700); err != nil {
-		return "", "", "", "", nil, err
+		return "", "", "", "", "", nil, err
 	}
 	if realSnap, serr := filepath.EvalSymlinks(snapRoot); serr == nil {
 		snapRoot = realSnap
 	}
-	if err = writeTSSnapshotFiles(snapRoot, snap.links, snap.ctxFiles, snap.tsFiles); err != nil {
-		return "", "", "", "", nil, err
+	if err = writeTSSnapshotFiles(snapRoot, snap.links, snap.nmDirs, snap.ctxFiles, snap.tsFiles); err != nil {
+		return "", "", "", "", "", nil, err
 	}
 	reqPath, respPath := filepath.Join(runDir, "request.json"), filepath.Join(runDir, "response.json")
-	runnerPath, cfgPath = filepath.Join(runDir, "runner.mjs"), filepath.Join(runDir, "runner.json")
-	if err = writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, snapRoot, snap); err != nil {
-		return "", "", "", "", nil, err
+	runnerPath, cfgPath, depsPath = filepath.Join(runDir, "runner.mjs"), filepath.Join(runDir, "runner.json"), filepath.Join(runDir, "deps.json")
+	if err = writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, depsPath, runDir, snapRoot, snap); err != nil {
+		return "", "", "", "", "", nil, err
 	}
 	ok = true
-	return runnerPath, cfgPath, snapRoot, respPath, cleanup, nil
+	return runnerPath, cfgPath, snapRoot, respPath, depsPath, cleanup, nil
 }
 
 func initTSRunDir(bundleBytes []byte, cache *diskCache) (scriptPath, runDir string, cleanup func(), err error) {
@@ -241,7 +487,7 @@ func initTSRunDir(bundleBytes []byte, cache *diskCache) (scriptPath, runDir stri
 	return scriptPath, runDir, cleanup, nil
 }
 
-func writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, snapRoot string, snap tsSnapshot) error {
+func writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, depsPath, runDir, snapRoot string, snap tsSnapshot) error {
 	reqBytes, err := json.Marshal(tsBatchRequest{Root: snapRoot, Files: snap.rels})
 	if err != nil {
 		return err
@@ -252,9 +498,18 @@ func writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, snap
 	if err := fileio.WriteFile(runnerPath, []byte(tsSnapshotRunnerJS), 0600); err != nil {
 		return err
 	}
+	var allowedExt, wsDsts []string
+	for _, l := range snap.links {
+		if l.WorkspaceRel != "" {
+			wsDsts = append(wsDsts, l.DstRel)
+		} else if l.ExternalSrc != "" {
+			allowedExt = append(allowedExt, l.ExternalSrc)
+		}
+	}
 	cfgBytes, err := json.Marshal(tsRunnerConfig{
-		Script: scriptPath, Request: reqPath, Response: respPath,
-		Links: materializeNodeModulesLinks(snapRoot, snap.links),
+		Script: scriptPath, Request: reqPath, Response: respPath, Deps: depsPath,
+		SnapRoot: snapRoot, RealRoot: snap.realRoot, RunDir: runDir,
+		AllowedExt: allowedExt, WSDsts: wsDsts, Links: materializeNodeModulesLinks(snapRoot, snap.links),
 	})
 	if err != nil {
 		return err
@@ -262,7 +517,12 @@ func writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, snap
 	return fileio.WriteFile(cfgPath, cfgBytes, 0600)
 }
 
-func writeTSSnapshotFiles(snapRoot string, links []tsPlannedLink, groups ...[]sourceFile) error {
+func writeTSSnapshotFiles(snapRoot string, links []tsPlannedLink, nmDirs []string, groups ...[]sourceFile) error {
+	for _, nm := range nmDirs {
+		if err := os.MkdirAll(filepath.Join(snapRoot, filepath.FromSlash(nm)), 0700); err != nil {
+			return err
+		}
+	}
 	for _, l := range links {
 		if l.WorkspaceRel != "" {
 			if err := os.MkdirAll(filepath.Join(snapRoot, filepath.FromSlash(l.WorkspaceRel)), 0700); err != nil {
@@ -284,80 +544,6 @@ func writeTSSnapshotFiles(snapRoot string, links []tsPlannedLink, groups ...[]so
 	return nil
 }
 
-func inspectNodeModulesDir(realRoot, dirPath, dirRel string, topLevel bool) ([]tsPlannedLink, []string, bool) {
-	entries, err := os.ReadDir(dirPath)
-	if err != nil {
-		return nil, nil, false
-	}
-	var perPkg []tsPlannedLink
-	var wsDirs []string
-	hasForbidden := false
-	for _, e := range entries {
-		pkgPath, pkgRel := filepath.Join(dirPath, e.Name()), dirRel+"/"+e.Name()
-		if topLevel && strings.HasPrefix(e.Name(), "@") && !isLinkMode(e.Type()) && e.IsDir() {
-			subLinks, subWS, subForb := inspectNodeModulesDir(realRoot, pkgPath, pkgRel, false)
-			perPkg, wsDirs, hasForbidden = append(perPkg, subLinks...), append(wsDirs, subWS...), hasForbidden || subForb
-			continue
-		}
-		link, ws, ok, forb := classifyNodeModulesEntry(realRoot, pkgPath, pkgRel)
-		hasForbidden = hasForbidden || forb
-		if ok {
-			perPkg = append(perPkg, link)
-			if ws != "" {
-				wsDirs = append(wsDirs, ws)
-			}
-		}
-	}
-	if topLevel && len(wsDirs) == 0 && !hasForbidden {
-		resolved := dirPath
-		if r, err := filepath.EvalSymlinks(dirPath); err == nil {
-			resolved = r
-		}
-		return []tsPlannedLink{{DstRel: dirRel, ExternalSrc: resolved}}, nil, false
-	}
-	return perPkg, wsDirs, hasForbidden
-}
-
-func classifyNodeModulesEntry(realRoot, absEntry, dstRel string) (tsPlannedLink, string, bool, bool) {
-	resolved, err := resolveLinkTarget(absEntry)
-	if err != nil {
-		return tsPlannedLink{}, "", false, false
-	}
-	if isForbiddenProjectPath(realRoot, resolved) {
-		return tsPlannedLink{}, "", false, true
-	}
-	info, err := os.Stat(resolved)
-	if err != nil || !info.IsDir() {
-		return tsPlannedLink{}, "", false, false
-	}
-	if relTarget, ok := localWorkspaceRel(realRoot, resolved); ok {
-		return tsPlannedLink{DstRel: dstRel, WorkspaceRel: relTarget}, relTarget, true, false
-	}
-	return tsPlannedLink{DstRel: dstRel, ExternalSrc: resolved}, "", true, false
-}
-
-func isForbiddenProjectPath(realRoot, resolved string) bool {
-	rel, err := filepath.Rel(realRoot, resolved)
-	if err != nil || !filepath.IsLocal(rel) {
-		return false
-	}
-	return slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(seg string) bool {
-		return alwaysExcludedDirs[strings.ToLower(seg)]
-	})
-}
-
-func localWorkspaceRel(realRoot, resolved string) (string, bool) {
-	if !isAllowedResolvedPath(realRoot, resolved) || isForbiddenProjectPath(realRoot, resolved) {
-		return "", false
-	}
-	relOS, err := filepath.Rel(realRoot, resolved)
-	if err != nil {
-		return "", false
-	}
-	rel := filepath.ToSlash(relOS)
-	return rel, rel != "." && !slices.Contains(strings.Split(rel, "/"), "node_modules")
-}
-
 func materializeNodeModulesLinks(snapRoot string, planned []tsPlannedLink) []tsLinkSpec {
 	out := make([]tsLinkSpec, 0, len(planned))
 	for _, p := range planned {
@@ -368,29 +554,6 @@ func materializeNodeModulesLinks(snapRoot string, planned []tsPlannedLink) []tsL
 		out = append(out, tsLinkSpec{Src: src, Dst: filepath.Join(snapRoot, filepath.FromSlash(p.DstRel))})
 	}
 	return out
-}
-
-// resolveLinkTarget resolves symlinks and Windows directory junctions to their canonical target.
-func resolveLinkTarget(p string) (string, error) {
-	cur := p
-	for range 16 {
-		info, err := os.Lstat(cur)
-		if err != nil {
-			return "", err
-		}
-		if !isLinkMode(info.Mode()) {
-			return filepath.EvalSymlinks(cur)
-		}
-		target, err := os.Readlink(cur)
-		if err != nil {
-			return filepath.EvalSymlinks(cur)
-		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(cur), target)
-		}
-		cur = filepath.Clean(target)
-	}
-	return filepath.EvalSymlinks(cur)
 }
 
 func readTSBatchResponse(respPath string) (langOutput, error) {
@@ -404,6 +567,18 @@ func readTSBatchResponse(respPath string) (langOutput, error) {
 	}
 	out.CacheHits = 0
 	return out, nil
+}
+
+func readTSObservedDeps(depsPath string) tsObservedDepsFile {
+	data, err := fileio.ReadFile(depsPath)
+	if err != nil {
+		return tsObservedDepsFile{Inconsistent: true}
+	}
+	var out tsObservedDepsFile
+	if json.Unmarshal(data, &out) != nil {
+		return tsObservedDepsFile{Inconsistent: true}
+	}
+	return out
 }
 
 func materializeTSFiles(absRoot string, files []sourceFile) ([]sourceFile, []string, error) {
@@ -424,8 +599,8 @@ func materializeTSFiles(absRoot string, files []sourceFile) ([]sourceFile, []str
 	return out, rels, nil
 }
 
-func computeTSCacheKey(bundleHash string, tsFiles, ctxFiles []sourceFile, links []tsPlannedLink) string {
-	parts := make([][]byte, 0, 4+len(tsFiles)*2+len(ctxFiles)*2+len(links)*2)
+func computeTSBaseKey(bundleHash, realRoot string, tsFiles, ctxFiles []sourceFile, links []tsPlannedLink, nmDirs []string) string {
+	parts := make([][]byte, 0, 6+len(tsFiles)*2+len(ctxFiles)*2+len(links)*3+len(nmDirs))
 	parts = append(parts, []byte(tsCacheVersion), []byte(bundleHash))
 	for _, f := range tsFiles {
 		parts = append(parts, []byte(f.RelPath), []byte(f.Hash))
@@ -434,207 +609,21 @@ func computeTSCacheKey(bundleHash string, tsFiles, ctxFiles []sourceFile, links 
 	for _, cf := range ctxFiles {
 		parts = append(parts, []byte(cf.RelPath), []byte(cf.Hash))
 	}
-	parts = append(parts, []byte("ts-ws"))
+	parts = append(parts, []byte("ts-links"))
 	for _, l := range links {
 		if l.WorkspaceRel != "" {
-			parts = append(parts, []byte(l.DstRel), []byte(l.WorkspaceRel))
+			parts = append(parts, []byte("ws"), []byte(l.DstRel), []byte(l.WorkspaceRel))
+		} else if l.ExternalSrc != "" {
+			parts = append(parts, []byte("ext"), []byte(l.DstRel), []byte(normalizeRealpathTarget(realRoot, l.ExternalSrc)))
 		}
+	}
+	parts = append(parts, []byte("ts-nm"))
+	for _, nm := range nmDirs {
+		parts = append(parts, []byte(nm))
 	}
 	return sha256Hex(parts...)
 }
 
-func resolvePackageExports(raw json.RawMessage, subPath string) []string {
-	var val any
-	if json.Unmarshal(raw, &val) != nil {
-		return nil
-	}
-	key := "."
-	if subPath != "" {
-		key = "./" + subPath
-	}
-	obj, isObj := val.(map[string]any)
-	if !isObj || !slices.ContainsFunc(sortedAnyMapKeys(obj), func(k string) bool { return strings.HasPrefix(k, ".") }) {
-		if key == "." {
-			return collectExportTargets(val)
-		}
-		return nil
-	}
-	if exact, ok := obj[key]; ok {
-		return collectExportTargets(exact)
-	}
-	return matchExportWildcards(obj, key)
-}
-
-func matchExportWildcards(obj map[string]any, key string) []string {
-	var out []string
-	for _, pat := range sortedAnyMapKeys(obj) {
-		pre, suf, ok := strings.Cut(pat, "*")
-		if !ok || !strings.HasPrefix(key, pre) || !strings.HasSuffix(key, suf) || len(key) < len(pre)+len(suf) {
-			continue
-		}
-		mid := key[len(pre) : len(key)-len(suf)]
-		for _, target := range collectExportTargets(obj[pat]) {
-			out = append(out, strings.ReplaceAll(target, "*", mid))
-		}
-	}
-	return out
-}
-
-func collectExportTargets(v any) []string {
-	switch cur := v.(type) {
-	case string:
-		if s := strings.TrimSpace(cur); s != "" {
-			return []string{s}
-		}
-	case []any:
-		var out []string
-		for _, item := range cur {
-			out = append(out, collectExportTargets(item)...)
-		}
-		return out
-	case map[string]any:
-		var out []string
-		for _, k := range sortedAnyMapKeys(cur) {
-			out = append(out, collectExportTargets(cur[k])...)
-		}
-		return out
-	}
-	return nil
-}
-
-func sortedAnyMapKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-func parseTSConfigExtends(data []byte) []string {
-	var cfg struct {
-		Extends json.RawMessage `json:"extends"`
-	}
-	if err := json.Unmarshal(stripJSONC(data), &cfg); err != nil || len(cfg.Extends) == 0 {
-		return nil
-	}
-	var single string
-	if json.Unmarshal(cfg.Extends, &single) == nil {
-		if single = strings.TrimSpace(single); single != "" {
-			return []string{single}
-		}
-		return nil
-	}
-	var list []string
-	if json.Unmarshal(cfg.Extends, &list) == nil {
-		return list
-	}
-	return nil
-}
-
-func stripJSONC(src []byte) []byte {
-	noComments := make([]byte, 0, len(src))
-	for i := 0; i < len(src); {
-		if src[i] == '"' {
-			end := scanJSONStringEnd(src, i)
-			noComments, i = append(noComments, src[i:end]...), end
-			continue
-		}
-		if next, nl, ok := skipJSONComment(src, i); ok {
-			if nl {
-				noComments = append(noComments, '\n')
-			}
-			i = next
-			continue
-		}
-		noComments, i = append(noComments, src[i]), i+1
-	}
-	out := make([]byte, 0, len(noComments))
-	for i := 0; i < len(noComments); {
-		if noComments[i] == '"' {
-			end := scanJSONStringEnd(noComments, i)
-			out, i = append(out, noComments[i:end]...), end
-			continue
-		}
-		if next := nextNonSpaceByte(noComments, i+1); noComments[i] == ',' && (next == '}' || next == ']') {
-			i++
-			continue
-		}
-		out, i = append(out, noComments[i]), i+1
-	}
-	return out
-}
-
-func scanJSONStringEnd(src []byte, start int) int {
-	for j := start + 1; j < len(src); j++ {
-		if src[j] == '\\' {
-			j++
-		} else if src[j] == '"' {
-			return j + 1
-		}
-	}
-	return len(src)
-}
-
-func skipJSONComment(src []byte, i int) (int, bool, bool) {
-	if i+1 >= len(src) || src[i] != '/' {
-		return i, false, false
-	}
-	if src[i+1] == '/' {
-		if nl := bytes.IndexByte(src[i+2:], '\n'); nl >= 0 {
-			return i + 2 + nl + 1, true, true
-		}
-		return len(src), false, true
-	}
-	if src[i+1] == '*' {
-		if end := bytes.Index(src[i+2:], []byte("*/")); end >= 0 {
-			return i + 2 + end + 2, false, true
-		}
-		return len(src), false, true
-	}
-	return i, false, false
-}
-
-func nextNonSpaceByte(src []byte, start int) byte {
-	for i := start; i < len(src); i++ {
-		if src[i] != ' ' && src[i] != '\t' && src[i] != '\r' && src[i] != '\n' {
-			return src[i]
-		}
-	}
-	return 0
-}
-
-func isRealDir(p string) bool {
-	info, err := os.Lstat(p)
-	return err == nil && !isLinkMode(info.Mode()) && info.IsDir()
-}
-
-func isInvalidRelFile(rel string) bool {
-	return rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../")
-}
-
-func splitBarePkgSpec(spec string) (string, string) {
-	parts := strings.Split(strings.ReplaceAll(strings.TrimSpace(spec), `\`, "/"), "/")
-	if strings.HasPrefix(spec, "@") && len(parts) >= 2 {
-		return parts[0] + "/" + parts[1], strings.Join(parts[2:], "/")
-	}
-	if !strings.HasPrefix(spec, "@") && len(parts) > 0 && parts[0] != "" {
-		return parts[0], strings.Join(parts[1:], "/")
-	}
-	return "", ""
-}
-
-func isTSContextFile(rel string) bool {
-	base := strings.ToLower(path.Base(rel))
-	return path.Ext(base) == ".css" || isTSConfigOrMarker(base)
-}
-
-func isTSConfigOrMarker(name string) bool {
-	base := strings.ToLower(name)
-	return base == "package.json" || base == "vite.config.ts" || base == "vite.config.js" || isTSConfigName(base)
-}
-
-func isTSConfigName(name string) bool {
-	base := strings.ToLower(name)
-	return strings.HasPrefix(base, "tsconfig") && strings.HasSuffix(base, ".json")
+func tsFullCacheKey(baseKey, extDigest string) string {
+	return sha256Hex([]byte(tsCacheVersion), []byte(baseKey), []byte(extDigest))
 }
