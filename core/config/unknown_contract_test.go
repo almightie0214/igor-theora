@@ -88,6 +88,34 @@ func checkParseGateDefinition(t *testing.T) {
 				{Argv: []string{"check"}, JUnit: &GateJUnit{Path: "out/junit.xml", Root: "."}},
 			},
 		}},
+		{"sources prepare tests and after_tests", `{"sources":{"roots":[".","web"],"exclude":["dist/","**/*.generated.go"]},"prepare":[{"argv":["npm","--prefix","web","ci"],"keys":["web/package-lock.json"],"outputs":["web/node_modules"]},{"argv":["uv","sync"],"keys":["uv.lock"],"outputs":["web/node_modules_extra",".venv"]}],"tests":[{"runner":"go","dir":".","args":["-race"],"include":["core/**"],"exclude":["core/testdata/**"],"config":["go.mod","go.sum"]},{"runner":"vitest","dir":"web","include":["src/**/*.test.{ts,tsx}"],"exclude":["src/**/*.browser.test.ts"],"config":["web/vitest.config.ts"]},{"runner":"node-test","dir":"web","include":["scripts/*.test.mjs"]},{"runner":"pytest","dir":"services/api","args":["-q"],"include":["tests/**"],"config":["services/api/pyproject.toml"]}],"commands":[{"argv":["go","build","./..."],"after_tests":false},{"argv":["npm","--prefix","web","run","e2e"],"paths":["web/**"],"after_tests":true},{"argv":["playwright","test"],"after_tests":true}]}`, Gate{
+			Sources: &GateSources{Roots: []string{".", "web"}, Exclude: []string{"dist/", "**/*.generated.go"}},
+			Prepare: []GatePrepare{
+				{Argv: []string{"npm", "--prefix", "web", "ci"}, Keys: []string{"web/package-lock.json"}, Outputs: []string{"web/node_modules"}},
+				{Argv: []string{"uv", "sync"}, Keys: []string{"uv.lock"}, Outputs: []string{"web/node_modules_extra", ".venv"}},
+			},
+			Tests: []GateTest{
+				{Runner: "go", Dir: ".", Args: []string{"-race"}, Include: []string{"core/**"}, Exclude: []string{"core/testdata/**"}, Config: []string{"go.mod", "go.sum"}},
+				{Runner: "vitest", Dir: "web", Include: []string{"src/**/*.test.{ts,tsx}"}, Exclude: []string{"src/**/*.browser.test.ts"}, Config: []string{"web/vitest.config.ts"}},
+				{Runner: "node-test", Dir: "web", Include: []string{"scripts/*.test.mjs"}},
+				{Runner: "pytest", Dir: "services/api", Args: []string{"-q"}, Include: []string{"tests/**"}, Config: []string{"services/api/pyproject.toml"}},
+			},
+			Commands: []GateCommand{
+				{Argv: []string{"go", "build", "./..."}},
+				{Argv: []string{"npm", "--prefix", "web", "run", "e2e"}, Paths: []string{"web/**"}, AfterTests: true},
+				{Argv: []string{"playwright", "test"}, AfterTests: true},
+			},
+		}},
+		{"tests only without commands", `{"tests":[{"runner":"go"}]}`, Gate{
+			Tests: []GateTest{{Runner: "go"}},
+		}},
+		{"tests with empty commands", `{"tests":[{"runner":"pytest"}],"commands":[]}`, Gate{
+			Tests: []GateTest{{Runner: "pytest"}},
+		}},
+		{"sources exclude only", `{"sources":{"exclude":["generated/**"]},"tests":[{"runner":"node-test"}]}`, Gate{
+			Sources: &GateSources{Exclude: []string{"generated/**"}},
+			Tests:   []GateTest{{Runner: "node-test"}},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := ParseGate([]byte(tc.data))
@@ -102,69 +130,207 @@ func checkParseGateDefinition(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(roundTrip, tc.want) {
 				t.Fatalf("round-trip ParseGate(%s) = %#v, %v; want %#v", encoded, roundTrip, err, tc.want)
 			}
+			if !got.Equal(roundTrip) {
+				t.Fatalf("Equal returned false for round-trip %#v", roundTrip)
+			}
 		})
 	}
+	checkGateMarshalAndMethods(t)
 	for _, tc := range invalidGateDefinitions() {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, err := ParseGate([]byte(tc.data)); err == nil {
+			got, err := ParseGate([]byte(tc.data))
+			if err == nil {
 				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
+			}
+			if tc.wantErr != "" && !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("ParseGate(%s) err = %q; want substring %q", tc.data, err.Error(), tc.wantErr)
 			}
 		})
 	}
 }
 
-func invalidGateDefinitions() []struct{ name, data string } {
-	return []struct{ name, data string }{
-		{"missing commands", `{}`},
-		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`},
-		{"object placeholder without selector", `{"commands":[{"argv":["go","test","{affected}"]}]}`},
-		{"empty selector", `{"affected":[],"commands":[["go"]]}`},
-		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`},
-		{"null selector", `{"affected":null,"commands":[["go"]]}`},
-		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`},
-		{"empty commands", `{"commands":[]}`},
-		{"empty argv", `{"commands":[[]]}`},
-		{"empty second argv", `{"commands":[["go"],[]]}`},
-		{"empty executable", `{"commands":[[""]]}`},
-		{"blank executable", `{"commands":[[" "]]}`},
-		{"unknown key", `{"commands":[["go"]],"unknown":1}`},
-		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`},
-		{"object missing argv", `{"commands":[{"paths":["web/**"]}]}`},
-		{"object empty argv", `{"commands":[{"argv":[]}]}`},
-		{"object empty paths", `{"commands":[{"argv":["go"],"paths":[]}]}`},
-		{"object null paths", `{"commands":[{"argv":["go"],"paths":null}]}`},
-		{"object blank path", `{"commands":[{"argv":["go"],"paths":[" "]}]}`},
-		{"object bare negation", `{"commands":[{"argv":["go"],"paths":["!"]}]}`},
-		{"object double negation", `{"commands":[{"argv":["go"],"paths":["!!web/**"]}]}`},
-		{"object absolute path", `{"commands":[{"argv":["go"],"paths":["/web/**"]}]}`},
-		{"object backslash path", `{"commands":[{"argv":["go"],"paths":["web\\**"]}]}`},
-		{"object parent segment", `{"commands":[{"argv":["go"],"paths":["web/../other"]}]}`},
-		{"object bad glob", `{"commands":[{"argv":["go"],"paths":["web/[a-"]}]}`},
-		{"junit empty", `{"commands":[{"argv":["go"],"junit":{}}]}`},
-		{"junit null", `{"commands":[{"argv":["go"],"junit":null}]}`},
-		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`},
-		{"junit missing path", `{"commands":[{"argv":["go"],"junit":{"root":"web"}}]}`},
-		{"junit blank path", `{"commands":[{"argv":["go"],"junit":{"path":" "}}]}`},
-		{"junit abs path", `{"commands":[{"argv":["go"],"junit":{"path":"/a.xml"}}]}`},
-		{"junit backslash path", `{"commands":[{"argv":["go"],"junit":{"path":"a\\b.xml"}}]}`},
-		{"junit parent path", `{"commands":[{"argv":["go"],"junit":{"path":"../a.xml"}}]}`},
-		{"junit trailing slash path", `{"commands":[{"argv":["go"],"junit":{"path":"dir/"}}]}`},
-		{"junit drive path", `{"commands":[{"argv":["go"],"junit":{"path":"C:/a.xml"}}]}`},
-		{"junit blank root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":" "}}]}`},
-		{"junit abs root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"/web"}}]}`},
-		{"junit parent root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web/.."}}]}`},
-		{"junit backslash root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web\\e2e"}}]}`},
-		{"junit trailing slash root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web/"}}]}`},
-		{"junit null root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":null}}]}`},
-		{"string command", `{"commands":["go"]}`},
-		{"NUL argument", `{"commands":[["go","\u0000"]]}`},
-		{"null commands", `{"commands":null}`},
-		{"null argv", `{"commands":[null]}`},
-		{"null argument", `{"commands":[["go",null]]}`},
-		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`},
-		{"null object", `null`},
-		{"array", `[]`},
-		{"malformed JSON", `{"commands":`},
-		{"trailing JSON", `{"commands":[["go"]]} {}`},
+func checkGateMarshalAndMethods(t *testing.T) {
+	t.Run("after_tests marshal form", func(t *testing.T) {
+		short, err := json.Marshal(GateCommand{Argv: []string{"go", "build"}, AfterTests: false})
+		if err != nil || string(short) != `["go","build"]` {
+			t.Fatalf("marshal after_tests=false = %s, %v; want array form", short, err)
+		}
+		obj, err := json.Marshal(GateCommand{Argv: []string{"go", "build"}, AfterTests: true})
+		if err != nil || string(obj) != `{"argv":["go","build"],"after_tests":true}` {
+			t.Fatalf("marshal after_tests=true = %s, %v; want object form", obj, err)
+		}
+	})
+	t.Run("UsesChanges and Equal", func(t *testing.T) {
+		if (Gate{Commands: []GateCommand{{Argv: []string{"go", "build"}}}}).UsesChanges() {
+			t.Fatal("plain command should not report UsesChanges")
+		}
+		if !(Gate{Tests: []GateTest{{Runner: "go"}}}).UsesChanges() {
+			t.Fatal("tests-only gate must report UsesChanges")
+		}
+		base := Gate{
+			Sources:  &GateSources{Roots: []string{"core"}, Exclude: []string{"dist/"}},
+			Prepare:  []GatePrepare{{Argv: []string{"npm", "ci"}, Keys: []string{"package-lock.json"}, Outputs: []string{"node_modules"}}},
+			Tests:    []GateTest{{Runner: "vitest", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}, Config: []string{"web/vitest.config.ts"}}},
+			Affected: []string{"go", "run", "./cmd/affected"},
+			Commands: []GateCommand{{Argv: []string{"go", "build"}, AfterTests: true}},
+		}
+		if !base.Equal(base) {
+			t.Fatal("gate should equal itself")
+		}
+		for _, tc := range []struct {
+			name string
+			edit func(*Gate)
+		}{
+			{"nil sources", func(g *Gate) { g.Sources = nil }},
+			{"sources roots", func(g *Gate) { g.Sources = &GateSources{Roots: []string{"web"}, Exclude: []string{"dist/"}} }},
+			{"sources exclude", func(g *Gate) { g.Sources = &GateSources{Roots: []string{"core"}, Exclude: []string{"out/"}} }},
+			{"prepare", func(g *Gate) {
+				g.Prepare = []GatePrepare{{Argv: []string{"npm", "ci"}, Keys: []string{"lock"}, Outputs: []string{"node_modules"}}}
+			}},
+			{"tests runner", func(g *Gate) {
+				g.Tests = []GateTest{{Runner: "node-test", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}, Config: []string{"web/vitest.config.ts"}}}
+			}},
+			{"tests dir", func(g *Gate) {
+				g.Tests = []GateTest{{Runner: "vitest", Dir: ".", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}, Config: []string{"web/vitest.config.ts"}}}
+			}},
+			{"tests config", func(g *Gate) {
+				g.Tests = []GateTest{{Runner: "vitest", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}}}
+			}},
+			{"affected", func(g *Gate) { g.Affected = nil }},
+			{"after_tests", func(g *Gate) { g.Commands = []GateCommand{{Argv: []string{"go", "build"}, AfterTests: false}} }},
+		} {
+			other := base
+			tc.edit(&other)
+			if base.Equal(other) {
+				t.Fatalf("Gate.Equal returned true after changing %s", tc.name)
+			}
+		}
+	})
+}
+
+type invalidGateCase struct{ name, data, wantErr string }
+
+func invalidGateDefinitions() []invalidGateCase {
+	return append(invalidGateCommandDefinitions(), invalidGateSchemaDefinitions()...)
+}
+
+func invalidGateCommandDefinitions() []invalidGateCase {
+	const needCmd = "gate.commands must contain at least one command"
+	return []invalidGateCase{
+		{"missing commands", `{}`, needCmd},
+		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`, ""},
+		{"object placeholder without selector", `{"commands":[{"argv":["go","test","{affected}"]}]}`, ""},
+		{"empty selector", `{"affected":[],"commands":[["go"]]}`, ""},
+		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`, ""},
+		{"null selector", `{"affected":null,"commands":[["go"]]}`, ""},
+		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`, ""},
+		{"empty commands", `{"commands":[]}`, needCmd},
+		{"empty argv", `{"commands":[[]]}`, ""},
+		{"empty second argv", `{"commands":[["go"],[]]}`, ""},
+		{"empty executable", `{"commands":[[""]]}`, ""},
+		{"blank executable", `{"commands":[[" "]]}`, ""},
+		{"unknown key", `{"commands":[["go"]],"unknown":1}`, ""},
+		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`, ""},
+		{"object missing argv", `{"commands":[{"paths":["web/**"]}]}`, ""},
+		{"object empty argv", `{"commands":[{"argv":[]}]}`, ""},
+		{"object empty paths", `{"commands":[{"argv":["go"],"paths":[]}]}`, ""},
+		{"object null paths", `{"commands":[{"argv":["go"],"paths":null}]}`, ""},
+		{"object null after_tests", `{"commands":[{"argv":["go"],"after_tests":null}]}`, ""},
+		{"object string after_tests", `{"commands":[{"argv":["go"],"after_tests":"true"}]}`, ""},
+		{"object blank path", `{"commands":[{"argv":["go"],"paths":[" "]}]}`, ""},
+		{"object bare negation", `{"commands":[{"argv":["go"],"paths":["!"]}]}`, ""},
+		{"object double negation", `{"commands":[{"argv":["go"],"paths":["!!web/**"]}]}`, ""},
+		{"object absolute path", `{"commands":[{"argv":["go"],"paths":["/web/**"]}]}`, ""},
+		{"object backslash path", `{"commands":[{"argv":["go"],"paths":["web\\**"]}]}`, ""},
+		{"object parent segment", `{"commands":[{"argv":["go"],"paths":["web/../other"]}]}`, ""},
+		{"object bad glob", `{"commands":[{"argv":["go"],"paths":["web/[a-"]}]}`, ""},
+		{"junit empty", `{"commands":[{"argv":["go"],"junit":{}}]}`, ""},
+		{"junit null", `{"commands":[{"argv":["go"],"junit":null}]}`, ""},
+		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`, ""},
+		{"junit missing path", `{"commands":[{"argv":["go"],"junit":{"root":"web"}}]}`, ""},
+		{"junit blank path", `{"commands":[{"argv":["go"],"junit":{"path":" "}}]}`, ""},
+		{"junit abs path", `{"commands":[{"argv":["go"],"junit":{"path":"/a.xml"}}]}`, ""},
+		{"junit backslash path", `{"commands":[{"argv":["go"],"junit":{"path":"a\\b.xml"}}]}`, ""},
+		{"junit parent path", `{"commands":[{"argv":["go"],"junit":{"path":"../a.xml"}}]}`, ""},
+		{"junit trailing slash path", `{"commands":[{"argv":["go"],"junit":{"path":"dir/"}}]}`, ""},
+		{"junit drive path", `{"commands":[{"argv":["go"],"junit":{"path":"C:/a.xml"}}]}`, ""},
+		{"junit blank root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":" "}}]}`, ""},
+		{"junit abs root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"/web"}}]}`, ""},
+		{"junit parent root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web/.."}}]}`, ""},
+		{"junit backslash root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web\\e2e"}}]}`, ""},
+		{"junit trailing slash root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":"web/"}}]}`, ""},
+		{"junit null root", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","root":null}}]}`, ""},
+		{"string command", `{"commands":["go"]}`, ""},
+		{"NUL argument", `{"commands":[["go","\u0000"]]}`, ""},
+		{"null commands", `{"commands":null}`, ""},
+		{"null argv", `{"commands":[null]}`, ""},
+		{"null argument", `{"commands":[["go",null]]}`, ""},
+		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`, ""},
+		{"null object", `null`, ""},
+		{"array", `[]`, ""},
+		{"malformed JSON", `{"commands":`, ""},
+		{"trailing JSON", `{"commands":[["go"]]} {}`, ""},
+	}
+}
+
+func invalidGateSchemaDefinitions() []invalidGateCase {
+	const needCmd = "gate.commands must contain at least one command"
+	return []invalidGateCase{
+		{"empty tests only", `{"tests":[]}`, needCmd},
+		{"empty tests and commands", `{"tests":[],"commands":[]}`, needCmd},
+		{"sources only without commands or tests", `{"sources":{"roots":["core"]}}`, needCmd},
+		{"prepare only without commands or tests", `{"prepare":[{"argv":["npm","ci"],"keys":["package-lock.json"],"outputs":["node_modules"]}]}`, needCmd},
+		{"empty prepare slice", `{"prepare":[],"commands":[["go"]]}`, ""},
+		{"empty tests slice with commands", `{"tests":[],"commands":[["go"]]}`, ""},
+		{"sources null", `{"sources":null,"commands":[["go"]]}`, ""},
+		{"sources empty object", `{"sources":{},"commands":[["go"]]}`, ""},
+		{"sources unknown key", `{"sources":{"roots":["core"],"extra":1},"commands":[["go"]]}`, ""},
+		{"sources empty roots", `{"sources":{"roots":[]},"commands":[["go"]]}`, ""},
+		{"sources empty exclude", `{"sources":{"exclude":[]},"commands":[["go"]]}`, ""},
+		{"sources roots with empty exclude", `{"sources":{"roots":["core"],"exclude":[]},"commands":[["go"]]}`, ""},
+		{"sources abs root", `{"sources":{"roots":["/core"]},"commands":[["go"]]}`, ""},
+		{"sources parent root", `{"sources":{"roots":["../core"]},"commands":[["go"]]}`, ""},
+		{"sources trailing slash root", `{"sources":{"roots":["core/"]},"commands":[["go"]]}`, ""},
+		{"sources negated exclude", `{"sources":{"exclude":["!dist/**"]},"commands":[["go"]]}`, ""},
+		{"sources padded negated exclude", `{"sources":{"exclude":[" !dist/**"]},"commands":[["go"]]}`, ""},
+		{"sources drive exclude", `{"sources":{"exclude":["C:/dist/**"]},"commands":[["go"]]}`, ""},
+		{"sources bad glob exclude", `{"sources":{"exclude":["dist/[a-"]},"commands":[["go"]]}`, ""},
+		{"prepare null", `{"prepare":null,"commands":[["go"]]}`, ""},
+		{"prepare unknown key", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"],"extra":1}],"commands":[["go"]]}`, ""},
+		{"prepare empty argv", `{"prepare":[{"argv":[],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare blank executable", `{"prepare":[{"argv":[" "],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare NUL arg", `{"prepare":[{"argv":["npm","\u0000"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare affected placeholder", `{"prepare":[{"argv":["npm","{affected}"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare changed-file placeholder", `{"prepare":[{"argv":["npm","{changed-file}"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare empty keys", `{"prepare":[{"argv":["npm"],"keys":[],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare empty outputs", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":[]}],"commands":[["go"]]}`, ""},
+		{"prepare dot key", `{"prepare":[{"argv":["npm"],"keys":["."],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare dot output", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["."]}],"commands":[["go"]]}`, ""},
+		{"prepare git key", `{"prepare":[{"argv":["npm"],"keys":[".git/config"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare theora key", `{"prepare":[{"argv":["npm"],"keys":["sub/.theora/lock"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
+		{"prepare git output", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":[".git/hooks"]}],"commands":[["go"]]}`, ""},
+		{"prepare theora output", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["sub/.theora/out"]}],"commands":[["go"]]}`, ""},
+		{"prepare duplicate outputs", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web/node_modules","web/node_modules"]}],"commands":[["go"]]}`, ""},
+		{"prepare nested outputs same item", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web","web/node_modules"]}],"commands":[["go"]]}`, ""},
+		{"prepare nested outputs cross item descendant first", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web/node_modules"]},{"argv":["uv"],"keys":["b"],"outputs":["web"]}],"commands":[["go"]]}`, ""},
+		{"prepare nested outputs cross item ancestor first", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web"]},{"argv":["uv"],"keys":["b"],"outputs":["web/node_modules"]}],"commands":[["go"]]}`, ""},
+		{"tests null", `{"tests":null,"commands":[["go"]]}`, ""},
+		{"tests unknown key", `{"tests":[{"runner":"go","extra":1}]}`, ""},
+		{"tests missing runner", `{"tests":[{}]}`, ""},
+		{"tests unsupported runner", `{"tests":[{"runner":"jest"}]}`, ""},
+		{"tests uppercase runner", `{"tests":[{"runner":"Go"}]}`, ""},
+		{"tests blank dir", `{"tests":[{"runner":"go","dir":" "}]}`, ""},
+		{"tests abs dir", `{"tests":[{"runner":"go","dir":"/web"}]}`, ""},
+		{"tests trailing slash dir", `{"tests":[{"runner":"go","dir":"web/"}]}`, ""},
+		{"tests parent dir", `{"tests":[{"runner":"go","dir":"../web"}]}`, ""},
+		{"tests empty args", `{"tests":[{"runner":"go","args":[]}]}`, ""},
+		{"tests NUL args", `{"tests":[{"runner":"go","args":["-v","\u0000"]}]}`, ""},
+		{"tests empty include", `{"tests":[{"runner":"go","include":[]}]}`, ""},
+		{"tests empty exclude", `{"tests":[{"runner":"go","exclude":[]}]}`, ""},
+		{"tests empty config", `{"tests":[{"runner":"go","config":[]}]}`, ""},
+		{"tests negated include", `{"tests":[{"runner":"vitest","include":["!src/**"]}]}`, ""},
+		{"tests negated exclude", `{"tests":[{"runner":"vitest","exclude":["!src/**"]}]}`, ""},
+		{"tests negated config", `{"tests":[{"runner":"vitest","config":["!vitest.config.ts"]}]}`, ""},
+		{"tests bad glob include", `{"tests":[{"runner":"vitest","include":["src/[a-"]}]}`, ""},
 	}
 }

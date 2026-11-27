@@ -46,8 +46,11 @@ type Project struct {
 }
 
 type Gate struct {
+	Sources  *GateSources  `json:"sources,omitempty"`
+	Prepare  []GatePrepare `json:"prepare,omitempty"`
+	Tests    []GateTest    `json:"tests,omitempty"`
 	Affected []string      `json:"affected,omitempty"`
-	Commands []GateCommand `json:"commands"`
+	Commands []GateCommand `json:"commands,omitempty"`
 }
 
 type GateJUnit struct {
@@ -63,9 +66,10 @@ func (j *GateJUnit) Equal(other *GateJUnit) bool {
 }
 
 type GateCommand struct {
-	Argv  []string   `json:"argv"`
-	Paths []string   `json:"paths,omitempty"`
-	JUnit *GateJUnit `json:"junit,omitempty"`
+	Argv       []string   `json:"argv"`
+	Paths      []string   `json:"paths,omitempty"`
+	JUnit      *GateJUnit `json:"junit,omitempty"`
+	AfterTests bool       `json:"after_tests,omitempty"`
 }
 
 func (c GateCommand) UsesAffected() bool {
@@ -81,7 +85,7 @@ func (c GateCommand) UsesInput() bool {
 }
 
 func (c GateCommand) Equal(other GateCommand) bool {
-	return slices.Equal(c.Argv, other.Argv) && slices.Equal(c.Paths, other.Paths) && c.JUnit.Equal(other.JUnit)
+	return slices.Equal(c.Argv, other.Argv) && slices.Equal(c.Paths, other.Paths) && c.JUnit.Equal(other.JUnit) && c.AfterTests == other.AfterTests
 }
 
 func (g Gate) UsesAffected() bool {
@@ -93,7 +97,7 @@ func (g Gate) UsesChangedFile() bool {
 }
 
 func (g Gate) UsesChanges() bool {
-	return slices.ContainsFunc(g.Commands, GateCommand.UsesInput)
+	return len(g.Tests) > 0 || slices.ContainsFunc(g.Commands, GateCommand.UsesInput)
 }
 
 func (g Gate) CommandArgvs() [][]string {
