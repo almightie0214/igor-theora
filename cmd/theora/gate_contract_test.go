@@ -289,9 +289,13 @@ func seedWorkspaceProject(t *testing.T, dir, libRet string) {
 import path from 'node:path';
 const wd = process.cwd();
 fs.mkdirSync(path.join(wd, 'node_modules', 'ext'), { recursive: true });
-fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'package.json'), JSON.stringify({ name: 'ext', type: 'module', types: './index.d.ts', exports: './index.mjs' }));
+fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'package.json'), JSON.stringify({ name: 'ext', type: 'module', types: './index.d.ts', exports: './index.mjs', peerDependencies: { wslib: '*' } }));
 fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'index.d.ts'), 'export declare function extTag(): string;\n');
 fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'index.mjs'), 'import { greet } from "wslib"; export function extTag() { return "cached-ext:" + greet(); }\n');
+fs.mkdirSync(path.join(wd, 'node_modules', 'unrelated'), { recursive: true });
+fs.writeFileSync(path.join(wd, 'node_modules', 'unrelated', 'package.json'), JSON.stringify({ name: 'unrelated', type: 'module', types: './index.d.ts', exports: './index.mjs' }));
+fs.writeFileSync(path.join(wd, 'node_modules', 'unrelated', 'index.d.ts'), 'export declare function unrelatedTag(): string;\n');
+fs.writeFileSync(path.join(wd, 'node_modules', 'unrelated', 'index.mjs'), 'export function unrelatedTag() { return "linked-unrelated"; }\n');
 const dst = path.join(wd, 'node_modules', 'wslib');
 try {
   fs.symlinkSync(path.join('..', 'packages', 'lib'), dst, process.platform === 'win32' ? 'junction' : 'dir');
@@ -309,9 +313,11 @@ try {
 import test from 'node:test';
 import { greet } from 'wslib';
 import { extTag } from 'ext';
+import { unrelatedTag } from 'unrelated';
 test('uses workspace lib', () => {
   assert.equal(greet(), '`+libRet+`');
   assert.equal(extTag(), 'cached-ext:`+libRet+`');
+  assert.equal(unrelatedTag(), 'linked-unrelated');
 });
 test('unrelated', () => {
   assert.equal(1, 1);
@@ -328,6 +334,12 @@ func runWorkspacePreparedSelect(t *testing.T, ctx context.Context, dir, cacheDir
 	}
 	if ok, lerr := fileio.IsDirLink(filepath.Join(dir, "node_modules", "wslib")); lerr != nil || !ok {
 		t.Fatalf("%s workspace link missing: ok=%v err=%v", dir, ok, lerr)
+	}
+	if ok, lerr := fileio.IsDirLink(filepath.Join(dir, "node_modules", "unrelated")); lerr != nil || !ok {
+		t.Fatalf("%s unrelated package must stay a dir link: ok=%v err=%v", dir, ok, lerr)
+	}
+	if ok, lerr := fileio.IsDirLink(filepath.Join(dir, "node_modules", "ext")); lerr != nil || ok {
+		t.Fatalf("%s workspace-dependent ext must be materialized: ok=%v err=%v", dir, ok, lerr)
 	}
 	selected, err := engine.SelectTests(ctx, engine.TestSelection{
 		Root: dir, CacheDir: graphCache, Definition: def,
