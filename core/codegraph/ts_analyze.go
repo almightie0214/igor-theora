@@ -109,10 +109,21 @@ const rec = (k, op, val) => {
   if (prev !== undefined) { if (prev.val !== val) inconsistent = true; return; }
   deps.set(id, { rel: k.rel, abs: k.abs, op, val });
 };
+const isRunnerFile = c => c === scriptC || (under(c, runC) && !under(c, snapC));
+const isForbResolved = (c, allowRunner) => (allowRunner && isRunnerFile(c) ? false : under(c, snapC) ? hasForbSeg(c.slice(snapC.length + 1)) : under(c, realC) && hasForbSeg(c.slice(realC.length + 1)));
+const isForbPath = p => {
+  const s = toSlash(p), c = canon(s), allowRunner = isRunnerFile(c);
+  if (isForbResolved(c, allowRunner)) return true;
+  for (let cur = s, prev = ''; cur && cur !== prev; prev = cur, cur = dirname(cur)) {
+    try { return isForbResolved(canon(toSlash(origReal(cur))), allowRunner); }
+    catch (e) { if (e?.code !== 'ENOENT' && e?.code !== 'ENOTDIR') return false; }
+  }
+  return false;
+};
 const blockCheck = p => {
-  const c = canon(toSlash(p));
-  if (!isBlocked(c)) return false;
-  if (under(c, realC)) rec(toKey(p), 'missing', 'missing');
+  const c = canon(toSlash(p)), forb = isForbPath(p);
+  if (!forb && !isBlocked(c)) return false;
+  if (forb || under(c, realC)) rec(toKey(p), 'missing', 'missing');
   return true;
 };
 
@@ -125,10 +136,7 @@ fs.readFileSync = (p, opts) => {
   try {
     const flag = opts && typeof opts === 'object' ? opts.flag : undefined;
     buf = flag ? origRead(p, { flag }) : origRead(p);
-  } catch (e) {
-    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
-    throw e;
-  }
+  } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing'); throw e; }
   rec(k, 'file', createHash('sha256').update(buf).digest('hex'));
   const enc = typeof opts === 'string' ? opts : opts?.encoding;
   return enc ? buf.toString(enc) : buf;
@@ -142,10 +150,7 @@ fs.statSync = (p, opts) => {
     if (!st) { rec(k, 'missing', 'missing'); return st; }
     rec(k, st.isDirectory() ? 'dir' : 'stat_file', st.isDirectory() ? 'dir' : 'file');
     return st;
-  } catch (e) {
-    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
-    throw e;
-  }
+  } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing'); throw e; }
 };
 fs.existsSync = p => {
   if (blockCheck(p)) return false;
@@ -159,16 +164,16 @@ fs.existsSync = p => {
 fs.readdirSync = (p, opts) => {
   if (blockCheck(p)) throw enoent(p);
   const k = toKey(p);
-  if (!k) return origReaddir(p, opts);
-  try {
-    const res = origReaddir(p, opts);
+  let res;
+  try { res = origReaddir(p, opts); }
+  catch (e) { if (k && (e?.code === 'ENOENT' || e?.code === 'ENOTDIR')) rec(k, 'missing', 'missing'); throw e; }
+  const base = toSlash(p);
+  res = res.filter(e => !isForbPath(base + '/' + (typeof e === 'string' ? e : e.name)));
+  if (k) {
     const names = res.map(e => (typeof e === 'string' ? e : e.name)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     rec(k, 'readdir', createHash('sha256').update(names.join('\0')).digest('hex'));
-    return res;
-  } catch (e) {
-    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
-    throw e;
   }
+  return res;
 };
 const wrapReal = orig => (p, opts) => {
   if (blockCheck(p)) throw enoent(p);
@@ -178,10 +183,7 @@ const wrapReal = orig => (p, opts) => {
     const out = orig(p, opts);
     if (typeof out === 'string') rec(k, 'realpath', normTarget(out));
     return out;
-  } catch (e) {
-    if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing');
-    throw e;
-  }
+  } catch (e) { if (e?.code === 'ENOENT' || e?.code === 'ENOTDIR') rec(k, 'missing', 'missing'); throw e; }
 };
 fs.realpathSync = wrapReal(origReal);
 if (origRealNative) fs.realpathSync.native = wrapReal(origRealNative);
@@ -201,18 +203,11 @@ type tsBatchRequest struct {
 	Root  string   `json:"root"`
 	Files []string `json:"files"`
 }
-
 type tsLinkSpec struct {
 	Src string `json:"src"`
 	Dst string `json:"dst"`
 }
-
-type tsPlannedLink struct {
-	DstRel       string
-	ExternalSrc  string
-	WorkspaceRel string
-}
-
+type tsPlannedLink struct{ DstRel, ExternalSrc, WorkspaceRel string }
 type tsRunnerConfig struct {
 	Script     string       `json:"script"`
 	Request    string       `json:"request"`
@@ -225,29 +220,24 @@ type tsRunnerConfig struct {
 	WSDsts     []string     `json:"ws_dsts,omitempty"`
 	Links      []tsLinkSpec `json:"links,omitempty"`
 }
-
 type tsObservedDep struct {
 	RelPath string `json:"rel,omitempty"`
 	AbsPath string `json:"abs,omitempty"`
 	Op      string `json:"op"`
 	Value   string `json:"val,omitempty"`
 }
-
 type tsObservedDepsFile struct {
 	Inconsistent bool            `json:"inconsistent,omitempty"`
 	Deps         []tsObservedDep `json:"deps,omitempty"`
 }
-
 type tsDepProbe struct {
 	RelPath string `json:"rel,omitempty"`
 	AbsPath string `json:"abs,omitempty"`
 	Op      string `json:"op"`
 }
-
 type tsDepIndex struct {
 	ProbeSets [][]tsDepProbe `json:"probe_sets,omitempty"`
 }
-
 type tsCacheEntry struct {
 	BundleHash string     `json:"bundle_hash"`
 	FileCount  int        `json:"file_count"`

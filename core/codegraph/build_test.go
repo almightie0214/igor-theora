@@ -734,6 +734,59 @@ func testTSAuxCollectorLinkAndForbiddenBoundary(t *testing.T) {
 	if g2 := mustBuild(t, root, cacheDir, spec, BuildOptions{}); g2.Stats.CacheHits != 0 {
 		t.Fatalf("positive control: editing real web/base.json must invalidate cache, got hits=%d", g2.Stats.CacheHits)
 	}
+	t.Run("package_internal_links_to_forbidden_dirs", testTSPackageInternalForbiddenLinks)
+}
+
+func testTSPackageInternalForbiddenLinks(t *testing.T) {
+	for _, tc := range []struct {
+		name, forbSub string
+		outsidePkg    bool
+	}{
+		{"installed_pkg_to_theora", ".theora/private", false},
+		{"installed_pkg_to_git", ".git/private", false},
+		{"outside_pkg_to_theora", ".theora/private", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, cacheDir := t.TempDir(), t.TempDir()
+			forbDir := filepath.Join(root, filepath.FromSlash(tc.forbSub))
+			writeFile(t, filepath.Join(forbDir, "types.d.ts"), "export interface Worker { run(): string; extra(): string; }\n")
+			pkgDir := filepath.Join(root, "node_modules", "types-pkg")
+			if tc.outsidePkg {
+				pkgDir = filepath.Join(t.TempDir(), "ext-types-pkg")
+				if err := os.MkdirAll(filepath.Join(root, "node_modules"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				createDirLink(t, pkgDir, filepath.Join(root, "node_modules", "types-pkg"))
+			}
+			writeFile(t, filepath.Join(pkgDir, "package.json"), `{"name":"types-pkg","types":"index.d.ts"}`)
+			writeFile(t, filepath.Join(pkgDir, "index.d.ts"), "export type { Worker } from './hidden/types';\n")
+			createDirLink(t, forbDir, filepath.Join(pkgDir, "hidden"))
+			writeFile(t, filepath.Join(root, "tsconfig.json"), `{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"Bundler"}}`)
+			writeFile(t, filepath.Join(root, "src/consumer.ts"), "import type { Worker } from 'types-pkg';\nexport class OnlyRun { run(): string { return 'o'; } }\nexport class FullWorker { run(): string { return 'f'; } extra(): string { return 'e'; } }\nexport function useWorker(w: Worker): string { return w.run(); }\n")
+
+			g1 := mustBuild(t, root, cacheDir, SourceSpec{Roots: []string{"src"}}, BuildOptions{})
+			if g1.Stats.UnresolvedSites == 0 {
+				t.Fatalf("package internal link to %s leaked forbidden types into TypeChecker", tc.forbSub)
+			}
+			// Mutating forbidden target must not invalidate TS cache, and direct AbsPath/RelPath probe eval must refuse reading it.
+			writeFile(t, filepath.Join(forbDir, "types.d.ts"), "export interface Worker { run(): string; }\n")
+			if g2 := mustBuild(t, root, cacheDir, SourceSpec{Roots: []string{"src"}}, BuildOptions{}); g2.Stats.CacheHits != g1.Stats.Files {
+				t.Fatalf("mutating forbidden %s invalidated cache: hits=%d want=%d", tc.forbSub, g2.Stats.CacheHits, g1.Stats.Files)
+			}
+			absRoot, realRoot, err := validateRootDir(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pr := range []tsDepProbe{
+				{RelPath: "node_modules/types-pkg/hidden/types.d.ts", Op: "file"},
+				{AbsPath: filepath.Join(pkgDir, "hidden", "types.d.ts"), Op: "file"},
+			} {
+				if got := evalSingleExtProbe(absRoot, realRoot, pr); got != "" {
+					t.Fatalf("evalSingleExtProbe(%+v) read forbidden target: %q", pr, got)
+				}
+			}
+		})
+	}
 }
 
 func testBuildFailurePaths(t *testing.T) {
@@ -901,86 +954,42 @@ func multiLangGoAPI(withDep, withExtraPure bool) string {
 }
 
 func multiLangGoAPITest() string {
-	return `package api_test
-
-import (
-	"testing"
-	"example.com/polyglot/go/api"
-	"example.com/polyglot/go/impl"
-)
-
-func TestGreet(t *testing.T)             { _ = api.Greet(impl.FancyFormatter{}) }
-func TestDeprecatedCaller(t *testing.T)  { _ = api.UseDeprecated() }
-func TestDeclaredDynamic(t *testing.T)   { api.CallDeclared(api.DynamicBox{}, "Alpha") }
-func TestUndeclaredDynamic(t *testing.T) { api.CallUndeclared(api.DynamicBox{}, "Beta") }
-func TestUnrelatedGo(t *testing.T)       { _ = api.UnrelatedGo() }
-`
+	return "package api_test\nimport (\n\t\"testing\"\n\t\"example.com/polyglot/go/api\"\n\t\"example.com/polyglot/go/impl\"\n)\n" +
+		"func TestGreet(t *testing.T) { _ = api.Greet(impl.FancyFormatter{}) }\nfunc TestDeprecatedCaller(t *testing.T) { _ = api.UseDeprecated() }\n" +
+		"func TestDeclaredDynamic(t *testing.T) { api.CallDeclared(api.DynamicBox{}, \"Alpha\") }\nfunc TestUndeclaredDynamic(t *testing.T) { api.CallUndeclared(api.DynamicBox{}, \"Beta\") }\n" +
+		"func TestUnrelatedGo(t *testing.T) { _ = api.UnrelatedGo() }\n"
 }
 
 func multiLangTSHandlers(extraField string) string {
-	return "export interface PureViewModel {\n  title: string;\n" + extraField + "}\n\n" +
-		"export function dispatchPrimary(): string { return 'primary'; }\n" +
-		"export class AlphaWorker { dispatch(): string { return 'alpha'; } }\n" +
-		"export class BetaWorker { dispatch(): string { return 'beta'; } }\n" +
-		"export class DynamicOps { alpha(): string { return 'a'; } beta(): number { return 2; } }\n" +
-		"export function callUnresolved(worker: any): string { return worker.dispatch(); }\n\n" +
-		"//theora:calls web/src/handlers.ts:dispatchPrimary\n" +
-		"export function runDeclaredTS(obj: Record<string, () => string>, key: string): string { return obj[key](); }\n" +
-		"export function runUndeclaredTS(ops: DynamicOps, key: string): string | number { return ops[key](); }\n"
+	return "export interface PureViewModel {\n  title: string;\n" + extraField + "}\n" +
+		"export function dispatchPrimary(): string { return 'primary'; }\nexport class AlphaWorker { dispatch(): string { return 'alpha'; } }\n" +
+		"export class BetaWorker { dispatch(): string { return 'beta'; } }\nexport class DynamicOps { alpha(): string { return 'a'; } beta(): number { return 2; } }\n" +
+		"export function callUnresolved(worker: any): string { return worker.dispatch(); }\n//theora:calls web/src/handlers.ts:dispatchPrimary\n" +
+		"export function runDeclaredTS(obj: Record<string, () => string>, key: string): string { return obj[key](); }\nexport function runUndeclaredTS(ops: DynamicOps, key: string): string | number { return ops[key](); }\n"
 }
 
 func multiLangTSApp(key, tag string) string {
-	return `import workerRaw from './worker.txt?raw';
-
-export function loadPlugins() {
-  return import.meta.glob(['./plugins/*.{ts,tsx}', '!./plugins/*.test.{ts,tsx}']);
-}
-
-export function getWorkerSource(): string { return workerRaw; }
-export function renderBanner(): string { return '` + key + `' + '` + tag + `'; }
-export function unrelatedTS(): string { return 'unrelated'; }
-`
+	return "import workerRaw from './worker.txt?raw';\nexport function loadPlugins() { return import.meta.glob(['./plugins/*.{ts,tsx}', '!./plugins/*.test.{ts,tsx}']); }\n" +
+		"export function getWorkerSource(): string { return workerRaw; }\nexport function renderBanner(): string { return '" + key + "' + '" + tag + "'; }\nexport function unrelatedTS(): string { return 'unrelated'; }\n"
 }
 
 func multiLangTSTest() string {
-	return `import { describe, it } from 'vitest';
-import { loadPlugins, getWorkerSource, renderBanner, unrelatedTS } from './app';
-import { callUnresolved, runDeclaredTS, runUndeclaredTS, DynamicOps } from './handlers';
-
-describe('App suite', () => {
-  it('loads plugins', () => { loadPlugins(); });
-  it('reads worker raw', () => { getWorkerSource(); });
-  it('renders banner', () => { renderBanner(); });
-  it('calls unresolved', () => { callUnresolved({}); });
-  it('runs declared dynamic', () => { runDeclaredTS({}, 'x'); });
-  it('runs undeclared dynamic', () => { runUndeclaredTS(new DynamicOps(), 'alpha'); });
-  it('unrelated ts', () => { unrelatedTS(); });
-});
-`
+	return "import { describe, it } from 'vitest';\nimport { loadPlugins, getWorkerSource, renderBanner, unrelatedTS } from './app';\n" +
+		"import { callUnresolved, runDeclaredTS, runUndeclaredTS, DynamicOps } from './handlers';\ndescribe('App suite', () => {\n" +
+		"  it('loads plugins', () => { loadPlugins(); });\n  it('reads worker raw', () => { getWorkerSource(); });\n  it('renders banner', () => { renderBanner(); });\n" +
+		"  it('calls unresolved', () => { callUnresolved({}); });\n  it('runs declared dynamic', () => { runDeclaredTS({}, 'x'); });\n" +
+		"  it('runs undeclared dynamic', () => { runUndeclaredTS(new DynamicOps(), 'alpha'); });\n  it('unrelated ts', () => { unrelatedTS(); });\n});\n"
 }
 
 func multiLangPyService(key, tag, extraHint string) string {
-	return "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    class PureHint:\n        x: int\n" + extraHint +
-		"\nclass Greeter:\n    def announce(self) -> str:\n        return \"" + key + "\" + \"" + tag + "\"\n\n" +
-		"    def secret(self) -> str:\n        return \"secret\"\n\n" +
-		"#theora:calls py/service.py:Greeter.announce\ndef call_declared_py(g: Greeter, name: str) -> str:\n    return getattr(g, name)()\n\n" +
-		"def call_undeclared_py(g: Greeter, name: str) -> str:\n    return getattr(g, name)()\n\n" +
-		"def unrelated_py() -> str:\n    return \"ok\"\n"
+	return "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    class PureHint:\n        x: int\n" + extraHint +
+		"\nclass Greeter:\n    def announce(self) -> str:\n        return \"" + key + "\" + \"" + tag + "\"\n    def secret(self) -> str:\n        return \"secret\"\n" +
+		"#theora:calls py/service.py:Greeter.announce\ndef call_declared_py(g: Greeter, name: str) -> str:\n    return getattr(g, name)()\n" +
+		"def call_undeclared_py(g: Greeter, name: str) -> str:\n    return getattr(g, name)()\ndef unrelated_py() -> str:\n    return \"ok\"\n"
 }
 
 func multiLangPyTest() string {
-	return `from py.service import call_declared_py, call_undeclared_py, unrelated_py
-
-def test_announce(greeter):
-    assert greeter.announce() == "py.notice"
-
-def test_declared_py(greeter):
-    call_declared_py(greeter, "announce")
-
-def test_undeclared_py(greeter):
-    call_undeclared_py(greeter, "secret")
-
-def test_unrelated_py():
-    assert unrelated_py() == "ok"
-`
+	return "from py.service import call_declared_py, call_undeclared_py, unrelated_py\ndef test_announce(greeter):\n    assert greeter.announce() == \"py.notice\"\n" +
+		"def test_declared_py(greeter):\n    call_declared_py(greeter, \"announce\")\ndef test_undeclared_py(greeter):\n    call_undeclared_py(greeter, \"secret\")\n" +
+		"def test_unrelated_py():\n    assert unrelated_py() == \"ok\"\n"
 }

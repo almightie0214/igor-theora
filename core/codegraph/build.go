@@ -347,11 +347,7 @@ func (c *tsProjectInputCollector) isAllowedProjectFile(full string) (bool, error
 }
 
 func isTSAnalysisInputFile(rel string) bool {
-	if strings.EqualFold(path.Ext(rel), ".css") {
-		return true
-	}
-	kind := classifySourceFile(rel)
-	return kind == "ts" || kind == "json"
+	return strings.EqualFold(path.Ext(rel), ".css") || classifySourceFile(rel) == "ts" || classifySourceFile(rel) == "json"
 }
 
 func inspectNodeModulesDir(realRoot, dirPath, dirRel string, topLevel bool) ([]tsPlannedLink, []string, bool) {
@@ -411,9 +407,25 @@ func isForbiddenProjectPath(realRoot, resolved string) bool {
 	if err != nil || !filepath.IsLocal(rel) {
 		return false
 	}
-	return slices.ContainsFunc(strings.Split(filepath.ToSlash(rel), "/"), func(seg string) bool {
+	return hasForbiddenRelSegment(filepath.ToSlash(rel))
+}
+
+func hasForbiddenRelSegment(rel string) bool {
+	return slices.ContainsFunc(strings.Split(rel, "/"), func(seg string) bool {
 		return alwaysExcludedDirs[strings.ToLower(seg)]
 	})
+}
+
+func resolvesIntoForbiddenProjectPath(realRoot, p string) bool {
+	for cur, prev := filepath.Clean(p), ""; p != "" && cur != prev; prev, cur = cur, filepath.Dir(cur) {
+		if isForbiddenProjectPath(realRoot, cur) {
+			return true
+		}
+		if resolved, err := resolveLinkTarget(cur); err == nil {
+			return isForbiddenProjectPath(realRoot, resolved)
+		}
+	}
+	return false
 }
 
 func localWorkspaceRel(realRoot, resolved string) (string, bool) {
@@ -429,25 +441,39 @@ func localWorkspaceRel(realRoot, resolved string) (string, bool) {
 }
 
 func resolveLinkTarget(p string) (string, error) {
-	cur := p
-	for range 16 {
-		info, err := os.Lstat(cur)
+	resolved, err := resolveLinkTargetDepth(filepath.Clean(p), 0)
+	if err != nil {
+		return "", err
+	}
+	if eval, eerr := filepath.EvalSymlinks(resolved); eerr == nil {
+		return eval, nil
+	}
+	return resolved, nil
+}
+
+func resolveLinkTargetDepth(cur string, depth int) (string, error) {
+	if depth > 16 {
+		return filepath.EvalSymlinks(cur)
+	}
+	if parent := filepath.Dir(cur); parent != cur {
+		rp, err := resolveLinkTargetDepth(parent, depth)
 		if err != nil {
 			return "", err
 		}
-		if !isLinkMode(info.Mode()) {
-			return filepath.EvalSymlinks(cur)
-		}
-		target, err := os.Readlink(cur)
-		if err != nil {
-			return filepath.EvalSymlinks(cur)
-		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(cur), target)
-		}
-		cur = filepath.Clean(target)
+		cur = filepath.Join(rp, filepath.Base(cur))
 	}
-	return filepath.EvalSymlinks(cur)
+	info, err := os.Lstat(cur)
+	if err != nil || !isLinkMode(info.Mode()) {
+		return cur, err
+	}
+	target, err := os.Readlink(cur)
+	if err != nil {
+		return filepath.EvalSymlinks(cur)
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(cur), target)
+	}
+	return resolveLinkTargetDepth(filepath.Clean(target), depth+1)
 }
 
 func digestObservedExtDeps(observed []tsObservedDep) ([]tsDepProbe, string) {
@@ -538,10 +564,10 @@ func evalStatExtProbe(target, op string) string {
 
 func resolveProbeDiskPath(absRoot, realRoot string, pr tsDepProbe) (string, bool) {
 	if pr.RelPath == "" {
-		return pr.AbsPath, pr.AbsPath != "" && !isForbiddenProjectPath(realRoot, pr.AbsPath)
+		return pr.AbsPath, pr.AbsPath != "" && !resolvesIntoForbiddenProjectPath(realRoot, pr.AbsPath)
 	}
 	rel := cleanSlashPath(pr.RelPath)
-	if isInvalidRelFile(rel) || hasAlwaysExcludedSegment(rel) {
+	if isInvalidRelFile(rel) || hasForbiddenRelSegment(rel) {
 		return "", false
 	}
 	segs := strings.Split(rel, "/")
@@ -550,7 +576,7 @@ func resolveProbeDiskPath(absRoot, realRoot string, pr tsDepProbe) (string, bool
 		return "", false
 	}
 	full := filepath.Join(absRoot, filepath.FromSlash(rel))
-	if resolved, err := resolveLinkTarget(full); err == nil && isForbiddenProjectPath(realRoot, resolved) {
+	if resolvesIntoForbiddenProjectPath(realRoot, full) {
 		return "", false
 	}
 	return full, true
@@ -577,7 +603,7 @@ func hashReaddirNames(realRoot, dir string) string {
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		if resolved, rerr := resolveLinkTarget(filepath.Join(dir, e.Name())); rerr == nil && isForbiddenProjectPath(realRoot, resolved) {
+		if resolvesIntoForbiddenProjectPath(realRoot, filepath.Join(dir, e.Name())) {
 			continue
 		}
 		names = append(names, e.Name())
