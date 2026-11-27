@@ -9,22 +9,16 @@ import (
 	"strings"
 )
 
-// parseCallsDirectives extracts target patterns from //theora:calls and #theora:calls comments.
+// parseCallsDirectives extracts ordered target patterns from //theora:calls and #theora:calls comments.
 func parseCallsDirectives(comments []string) []string {
 	var targets []string
-	seen := make(map[string]bool)
 	for _, block := range comments {
 		for _, line := range strings.Split(block, "\n") {
 			rest, ok := extractCallsDirective(line)
 			if !ok {
 				continue
 			}
-			for _, field := range strings.Fields(rest) {
-				if !seen[field] {
-					seen[field] = true
-					targets = append(targets, field)
-				}
-			}
+			targets = append(targets, strings.Fields(rest)...)
 		}
 	}
 	return targets
@@ -117,7 +111,7 @@ func (b *graphBuilder) collectOutputs(outs []langOutput) {
 		}
 		for owner, pats := range out.FilePatterns {
 			if owner != "" {
-				b.graph.filePatterns[owner] = appendUniqueStrings(b.graph.filePatterns[owner], pats)
+				b.graph.filePatterns[owner] = appendOrderedPatterns(b.graph.filePatterns[owner], pats)
 			}
 		}
 	}
@@ -226,18 +220,19 @@ func (b *graphBuilder) filterExistingDecls(ids []DeclID, exclude DeclID) []DeclI
 }
 
 func (b *graphBuilder) resolveDynamicSites(outs []langOutput) {
-	handled := make(map[DeclID]bool)
+	declaredSite := make(map[DeclID]string)
 	for _, out := range outs {
 		for _, ds := range out.DynamicSites {
 			owner, ok := b.graph.Decls[ds.From]
 			if !ok {
 				continue
 			}
-			if declared := appendUniqueStrings(owner.DynamicTargets, ds.Declared); len(declared) > 0 {
+			if declared := mergeOrderedPatterns(owner.DynamicTargets, ds.Declared); len(declared) > 0 {
 				owner.DynamicTargets = declared
 				b.graph.Decls[ds.From] = owner
-				handled[ds.From] = true
-				b.linkDeclaredTargets(owner, declared, ds.Site)
+				if _, seen := declaredSite[ds.From]; !seen {
+					declaredSite[ds.From] = ds.Site
+				}
 				continue
 			}
 			owner.UndeclaredDynamic = true
@@ -247,17 +242,15 @@ func (b *graphBuilder) resolveDynamicSites(outs []langOutput) {
 		}
 	}
 	for id, d := range b.graph.Decls {
-		if len(d.DynamicTargets) > 0 && !handled[id] {
-			b.linkDeclaredTargets(d, d.DynamicTargets, "")
+		if len(d.DynamicTargets) > 0 {
+			b.linkDeclaredTargets(d, d.DynamicTargets, declaredSite[id])
 		}
 	}
 }
 
 func (b *graphBuilder) linkDeclaredTargets(owner Decl, patterns []string, site string) {
-	for _, pat := range patterns {
-		for _, target := range matchDynamicTarget(owner, pat, b.graph.Decls) {
-			b.addEdge(Edge{From: owner.ID, To: target, Kind: EdgeDynamicDeclared, Site: site})
-		}
+	for _, target := range matchDynamicTargets(owner, patterns, b.graph.Decls) {
+		b.addEdge(Edge{From: owner.ID, To: target, Kind: EdgeDynamicDeclared, Site: site})
 	}
 }
 
@@ -289,18 +282,30 @@ func (b *graphBuilder) finalize() {
 	}
 }
 
-func matchDynamicTarget(owner Decl, pattern string, decls map[DeclID]Decl) []DeclID {
-	pat := strings.TrimSpace(pattern)
-	if pat == "" {
-		return nil
-	}
+func matchDynamicTargets(owner Decl, patterns []string, decls map[DeclID]Decl) []DeclID {
 	var matched []DeclID
 	for id, d := range decls {
-		if id != owner.ID && declMatchesDynamicPattern(owner, pat, d) {
+		if id != owner.ID && evalDynamicPatternList(owner, patterns, d) {
 			matched = append(matched, id)
 		}
 	}
 	slices.Sort(matched)
+	return matched
+}
+
+func evalDynamicPatternList(owner Decl, patterns []string, d Decl) bool {
+	matched := false
+	for _, raw := range patterns {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		negate := strings.HasPrefix(raw, "!")
+		body := strings.TrimPrefix(raw, "!")
+		if body != "" && declMatchesDynamicPattern(owner, body, d) {
+			matched = !negate
+		}
+	}
 	return matched
 }
 
@@ -315,10 +320,9 @@ func declMatchesDynamicPattern(owner Decl, pat string, d Decl) bool {
 		return matchSlashGlob(filePat, d.File) && matchQualPattern(qualPat, d)
 	}
 	if isPathDynamicPattern(pat) {
-		return isCallableDecl(d) && matchSlashGlob(pat, d.File)
+		return isDynamicTargetDecl(d) && matchSlashGlob(pat, d.File)
 	}
-	return d.Language == owner.Language && path.Dir(d.File) == path.Dir(owner.File) &&
-		isCallableDecl(d) && matchQualPattern(pat, d)
+	return sameLocalModule(owner, d) && isDynamicTargetDecl(d) && matchQualPattern(pat, d)
 }
 
 func matchHashDynamicTarget(filePat, rest string, d Decl) bool {
@@ -332,6 +336,29 @@ func matchHashDynamicTarget(filePat, rest string, d Decl) bool {
 
 func isPathDynamicPattern(pat string) bool {
 	return strings.ContainsAny(pat, "/{") || strings.Contains(pat, "**") || classifySourceFile(pat) != ""
+}
+
+func sameLocalModule(owner, candidate Decl) bool {
+	if owner.Language != candidate.Language {
+		return false
+	}
+	if owner.Language == "go" {
+		return path.Dir(owner.File) == path.Dir(candidate.File)
+	}
+	return owner.File == candidate.File
+}
+
+// isDynamicTargetDecl selects runtime/callable targets for explicit theora:calls path or local patterns,
+// including module initializers, runtime vars, and runtime classes while excluding pure types and tests.
+func isDynamicTargetDecl(d Decl) bool {
+	switch d.Kind {
+	case DeclFunc, DeclMethod, DeclInit:
+		return true
+	case DeclVar, DeclType:
+		return d.BodyHash != ""
+	default:
+		return false
+	}
 }
 
 func matchQualPattern(qualPat string, d Decl) bool {
@@ -553,12 +580,27 @@ func appendUniqueIDs(base, extra []DeclID) []DeclID {
 	return out
 }
 
-func appendUniqueStrings(base, extra []string) []string {
+func appendOrderedPatterns(base, extra []string) []string {
 	out := append([]string(nil), base...)
 	for _, item := range extra {
-		if item = strings.TrimSpace(item); item != "" && !slices.Contains(out, item) {
+		if item = strings.TrimSpace(item); item != "" {
 			out = append(out, item)
 		}
 	}
 	return out
+}
+
+func mergeOrderedPatterns(base, extra []string) []string {
+	if len(extra) == 0 {
+		return appendOrderedPatterns(nil, base)
+	}
+	if len(base) == 0 {
+		return appendOrderedPatterns(nil, extra)
+	}
+	normBase := appendOrderedPatterns(nil, base)
+	normExtra := appendOrderedPatterns(nil, extra)
+	if slices.Equal(normBase, normExtra) {
+		return normBase
+	}
+	return append(normBase, normExtra...)
 }

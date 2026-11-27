@@ -22,6 +22,7 @@ func TestGraphDiffAndReachable(t *testing.T) {
 	t.Run("unresolved_nil_and_non_nil_resolver", testUnresolvedResolution)
 	t.Run("parse_theora_calls_directives", testParseCallsDirectives)
 	t.Run("dynamic_declared_and_minimal_fallback", testDynamicDeclaredAndMinimal)
+	t.Run("dynamic_directive_negation_init_and_module_scope", testDynamicDirectiveBoundaries)
 	t.Run("file_patterns_braces_negation_and_assets", testFilePatternsDiff)
 	t.Run("reachable_nil_cycle_and_reverse_bfs", testReachableBasics)
 }
@@ -158,17 +159,17 @@ func testUnresolvedResolution(t *testing.T) {
 
 func testParseCallsDirectives(t *testing.T) {
 	got := parseCallsDirectives([]string{
-		"//theora:calls handlers/{a,b}.go  pkg/x.go:Handle*",
+		"//theora:calls handlers/**  !handlers/private/**  handlers/**",
 		"// theora:calls Server.Run",
 		"#theora:calls py/mod.py#func:exec_task",
 		"# theora:calls LocalHelper",
 		"// normal comment mentioning theora:calls ignored",
 		"//theora:calls_other ignored",
-		"/*\n * theora:calls handlers/{a,b}.go\n */",
+		"/*\n * theora:calls pkg/{a,b}.go\n */",
 	})
 	want := []string{
-		"handlers/{a,b}.go", "pkg/x.go:Handle*", "Server.Run",
-		"py/mod.py#func:exec_task", "LocalHelper",
+		"handlers/**", "!handlers/private/**", "handlers/**", "Server.Run",
+		"py/mod.py#func:exec_task", "LocalHelper", "pkg/{a,b}.go",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("parseCallsDirectives = %v, want %v", got, want)
@@ -219,40 +220,141 @@ func testDynamicDeclaredAndMinimal(t *testing.T) {
 	}
 }
 
+func testDynamicDirectiveBoundaries(t *testing.T) {
+	t.Run("negation_and_reinclusion", testDynamicDirectiveNegation)
+	t.Run("runtime_init_module_path_glob", testDynamicInitModuleGlob)
+	t.Run("local_name_respects_python_and_ts_module_scope", testDynamicLocalModuleScope)
+}
+
+func testDynamicDirectiveNegation(t *testing.T) {
+	decls := []Decl{
+		{ID: "app/run.go#func:Negated", File: "app/run.go", Language: "go", Kind: DeclFunc, Name: "Negated", BodyHash: "h1"},
+		{ID: "app/run.go#func:Reincluded", File: "app/run.go", Language: "go", Kind: DeclFunc, Name: "Reincluded", BodyHash: "h2"},
+		{ID: "handlers/pub.go#func:Pub", File: "handlers/pub.go", Language: "go", Kind: DeclFunc, Name: "Pub", BodyHash: "h3"},
+		{ID: "handlers/private/sec.go#func:Sec", File: "handlers/private/sec.go", Language: "go", Kind: DeclFunc, Name: "Sec", BodyHash: "h4"},
+	}
+	g := mustAssemble(t, nil, nil, langOutput{
+		Decls: decls,
+		DynamicSites: []dynamicSite{
+			{From: "app/run.go#func:Negated", Site: "app/run.go:10", Declared: parseCallsDirectives([]string{"//theora:calls handlers/** !handlers/private/**"})},
+			{From: "app/run.go#func:Reincluded", Site: "app/run.go:20", Declared: parseCallsDirectives([]string{"//theora:calls handlers/** !handlers/private/** handlers/**"})},
+		},
+	})
+	wantNeg := []Edge{{From: "app/run.go#func:Negated", To: "handlers/pub.go#func:Pub", Kind: EdgeDynamicDeclared, Site: "app/run.go:10"}}
+	if !reflect.DeepEqual(g.Forward["app/run.go#func:Negated"], wantNeg) {
+		t.Fatalf("negated dynamic edges = %+v, want %+v", g.Forward["app/run.go#func:Negated"], wantNeg)
+	}
+	wantRein := []Edge{
+		{From: "app/run.go#func:Reincluded", To: "handlers/private/sec.go#func:Sec", Kind: EdgeDynamicDeclared, Site: "app/run.go:20"},
+		{From: "app/run.go#func:Reincluded", To: "handlers/pub.go#func:Pub", Kind: EdgeDynamicDeclared, Site: "app/run.go:20"},
+	}
+	if !reflect.DeepEqual(g.Forward["app/run.go#func:Reincluded"], wantRein) {
+		t.Fatalf("reincluded dynamic edges = %+v, want %+v", g.Forward["app/run.go#func:Reincluded"], wantRein)
+	}
+}
+
+func testDynamicInitModuleGlob(t *testing.T) {
+	makeOut := func(initHash string) langOutput {
+		return langOutput{
+			Decls: []Decl{
+				{ID: "app/loader.py#func:load", File: "app/loader.py", Language: "python", Kind: DeclFunc, Name: "load", BodyHash: "h-load"},
+				{ID: "app/test_loader.py#test:test_load", File: "app/test_loader.py", Language: "python", Kind: DeclTest, Name: "test_load", BodyHash: "h-t", Runner: "pytest", TestCase: "test_load"},
+				{ID: "plugins/config.py#init:<init>", File: "plugins/config.py", Language: "python", Kind: DeclInit, Name: "<init>", BodyHash: initHash},
+				{ID: "plugins/config.py#var:SETTINGS", File: "plugins/config.py", Language: "python", Kind: DeclVar, Name: "SETTINGS", BodyHash: "h-var"},
+				{ID: "plugins/config.py#type:Plugin", File: "plugins/config.py", Language: "python", Kind: DeclType, Name: "Plugin", BodyHash: "h-cls"},
+				{ID: "plugins/types.ts#type:Pure", File: "plugins/types.ts", Language: "ts", Kind: DeclType, Name: "Pure", BodyHash: ""},
+				{ID: "plugins/test_cfg.py#test:test_cfg", File: "plugins/test_cfg.py", Language: "python", Kind: DeclTest, Name: "test_cfg", BodyHash: "h-pt", Runner: "pytest", TestCase: "test_cfg"},
+			},
+			Edges: []Edge{{From: "app/test_loader.py#test:test_load", To: "app/loader.py#func:load", Kind: EdgeResolved}},
+			DynamicSites: []dynamicSite{
+				{From: "app/loader.py#func:load", Site: "app/loader.py:8", Declared: parseCallsDirectives([]string{"# theora:calls plugins/**"})},
+			},
+		}
+	}
+	baseGraph := mustAssemble(t, nil, nil, makeOut("h-init-1"))
+	candGraph := mustAssemble(t, nil, nil, makeOut("h-init-2"))
+
+	wantTargets := []Edge{
+		{From: "app/loader.py#func:load", To: "plugins/config.py#init:<init>", Kind: EdgeDynamicDeclared, Site: "app/loader.py:8"},
+		{From: "app/loader.py#func:load", To: "plugins/config.py#type:Plugin", Kind: EdgeDynamicDeclared, Site: "app/loader.py:8"},
+		{From: "app/loader.py#func:load", To: "plugins/config.py#var:SETTINGS", Kind: EdgeDynamicDeclared, Site: "app/loader.py:8"},
+	}
+	if !reflect.DeepEqual(candGraph.Forward["app/loader.py#func:load"], wantTargets) {
+		t.Fatalf("plugins/** dynamic edges = %+v\nwant                     = %+v", candGraph.Forward["app/loader.py#func:load"], wantTargets)
+	}
+	changed := ChangedDecls(baseGraph, candGraph, []string{"plugins/config.py"})
+	reached := Reachable(candGraph, changed)
+	if !reached["app/loader.py#func:load"] || !reached["app/test_loader.py#test:test_load"] {
+		t.Fatalf("init change did not reach dynamic caller/test: changed=%v reached=%v", changed, reached)
+	}
+}
+
+func testDynamicLocalModuleScope(t *testing.T) {
+	g := mustAssemble(t, nil, nil, langOutput{
+		Decls: []Decl{
+			{ID: "pkg/a.py#func:call", File: "pkg/a.py", Language: "python", Kind: DeclFunc, Name: "call", BodyHash: "h1"},
+			{ID: "pkg/a.py#func:helper", File: "pkg/a.py", Language: "python", Kind: DeclFunc, Name: "helper", BodyHash: "h2"},
+			{ID: "pkg/b.py#func:helper", File: "pkg/b.py", Language: "python", Kind: DeclFunc, Name: "helper", BodyHash: "h3"},
+			{ID: "web/a.ts#func:call", File: "web/a.ts", Language: "ts", Kind: DeclFunc, Name: "call", BodyHash: "h4"},
+			{ID: "web/a.ts#func:helper", File: "web/a.ts", Language: "ts", Kind: DeclFunc, Name: "helper", BodyHash: "h5"},
+			{ID: "web/b.ts#func:helper", File: "web/b.ts", Language: "ts", Kind: DeclFunc, Name: "helper", BodyHash: "h6"},
+		},
+		DynamicSites: []dynamicSite{
+			{From: "pkg/a.py#func:call", Site: "pkg/a.py:5", Declared: parseCallsDirectives([]string{"# theora:calls helper"})},
+			{From: "web/a.ts#func:call", Site: "web/a.ts:5", Declared: parseCallsDirectives([]string{"// theora:calls helper"})},
+		},
+	})
+	wantPy := []Edge{{From: "pkg/a.py#func:call", To: "pkg/a.py#func:helper", Kind: EdgeDynamicDeclared, Site: "pkg/a.py:5"}}
+	if !reflect.DeepEqual(g.Forward["pkg/a.py#func:call"], wantPy) {
+		t.Fatalf("python local directive leaked to sibling module: %+v", g.Forward["pkg/a.py#func:call"])
+	}
+	wantTS := []Edge{{From: "web/a.ts#func:call", To: "web/a.ts#func:helper", Kind: EdgeDynamicDeclared, Site: "web/a.ts:5"}}
+	if !reflect.DeepEqual(g.Forward["web/a.ts#func:call"], wantTS) {
+		t.Fatalf("ts local directive leaked to sibling module: %+v", g.Forward["web/a.ts#func:call"])
+	}
+}
+
 func testFilePatternsDiff(t *testing.T) {
 	decls := []Decl{
 		{ID: "web/src/routes.ts#var:Screens", File: "web/src/routes.ts", Language: "ts", Kind: DeclVar, Name: "Screens", BodyHash: "h1"},
 		{ID: "web/src/theme.ts#init:<init>", File: "web/src/theme.ts", Language: "ts", Kind: DeclInit, Name: "<init>", BodyHash: "h2"},
 		{ID: "web/src/worker.ts#var:WorkerRaw", File: "web/src/worker.ts", Language: "ts", Kind: DeclVar, Name: "WorkerRaw", BodyHash: "h3"},
 		{ID: "web/src/old.ts#var:OldReader", File: "web/src/old.ts", Language: "ts", Kind: DeclVar, Name: "OldReader", BodyHash: "h4"},
+		{ID: "web/src/reinclude.ts#var:Reincluded", File: "web/src/reinclude.ts", Language: "ts", Kind: DeclVar, Name: "Reincluded", BodyHash: "h5"},
 	}
 	baseGraph := mustAssemble(t, nil, nil, langOutput{
 		Decls: decls,
 		FilePatterns: map[DeclID][]string{
-			"web/src/routes.ts#var:Screens":   {"web/src/screens/**/*.{ts,tsx}", "!web/src/screens/**/*.test.{ts,tsx}"},
-			"web/src/theme.ts#init:<init>":    {"web/src/theme.css", "web/src/tokens.css"},
-			"web/src/worker.ts#var:WorkerRaw": {"public/push-worker.js"},
-			"web/src/old.ts#var:OldReader":    {"assets/legacy.txt"},
+			"web/src/routes.ts#var:Screens":       {"web/src/screens/**/*.{ts,tsx}", "!web/src/screens/**/*.test.{ts,tsx}"},
+			"web/src/theme.ts#init:<init>":        {"web/src/theme.css", "web/src/tokens.css"},
+			"web/src/worker.ts#var:WorkerRaw":     {"public/push-worker.js"},
+			"web/src/old.ts#var:OldReader":        {"assets/legacy.txt"},
+			"web/src/reinclude.ts#var:Reincluded": {"assets/**", "!assets/private/**", "assets/**"},
 		},
 	})
 	candGraph := mustAssemble(t, nil, nil, langOutput{
 		Decls: decls,
 		FilePatterns: map[DeclID][]string{
-			"web/src/routes.ts#var:Screens":   {"web/src/screens/**/*.{ts,tsx}", "!web/src/screens/**/*.test.{ts,tsx}"},
-			"web/src/theme.ts#init:<init>":    {"web/src/theme.css", "web/src/tokens.css"},
-			"web/src/worker.ts#var:WorkerRaw": {"public/push-worker.js"},
+			"web/src/routes.ts#var:Screens":       {"web/src/screens/**/*.{ts,tsx}", "!web/src/screens/**/*.test.{ts,tsx}"},
+			"web/src/theme.ts#init:<init>":        {"web/src/theme.css", "web/src/tokens.css"},
+			"web/src/worker.ts#var:WorkerRaw":     {"public/push-worker.js"},
+			"web/src/reinclude.ts#var:Reincluded": {"assets/**", "!assets/private/**", "assets/**"},
 		},
 	})
 
 	if got := ChangedDecls(baseGraph, candGraph, []string{"web/src/screens/board.test.tsx"}); len(got) != 0 {
 		t.Fatalf("negated glob matched unexpectedly: %v", got)
 	}
+	// Re-inclusion pattern ["assets/**", "!assets/private/**", "assets/**"] must survive assembleGraph.
+	if got := ChangedDecls(baseGraph, candGraph, []string{"assets/private/a.txt"}); !reflect.DeepEqual(got, []DeclID{"web/src/reinclude.ts#var:Reincluded"}) {
+		t.Fatalf("reincluded filePatterns ChangedDecls = %v, want [web/src/reinclude.ts#var:Reincluded]", got)
+	}
 	got := ChangedDecls(baseGraph, candGraph, []string{
 		"web/src/screens/board.tsx", "web/src/tokens.css", "public/push-worker.js", "assets/legacy.txt",
 	})
 	want := []DeclID{
-		"web/src/old.ts#var:OldReader", "web/src/routes.ts#var:Screens",
-		"web/src/theme.ts#init:<init>", "web/src/worker.ts#var:WorkerRaw",
+		"web/src/old.ts#var:OldReader", "web/src/reinclude.ts#var:Reincluded",
+		"web/src/routes.ts#var:Screens", "web/src/theme.ts#init:<init>", "web/src/worker.ts#var:WorkerRaw",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("filePatterns ChangedDecls = %v, want %v", got, want)

@@ -46,12 +46,8 @@ func (c *diskCache) readJSON(bucket, digest string, dst any) bool {
 	if err != nil {
 		return false
 	}
-	if err := json.Unmarshal(data, dst); err != nil {
-		// Corrupted cache entries degrade to a miss and are removed so the next publish replaces them.
-		_ = os.Remove(target)
-		return false
-	}
-	return true
+	// Never remove the shared target on parse error; a concurrent worker may have already replaced it.
+	return json.Unmarshal(data, dst) == nil
 }
 
 func (c *diskCache) writeJSON(bucket, digest string, src any) error {
@@ -66,7 +62,9 @@ func (c *diskCache) writeJSON(bucket, digest string, src any) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
 		return err
 	}
-	return fileio.PublishFile(target, data, 0600)
+	return publishValidContent(target, data, func(existing []byte) bool {
+		return len(existing) > 0 && len(data) > 0 && existing[0] == data[0] && json.Valid(existing)
+	})
 }
 
 func (c *diskCache) publishTool(prefix, ext string, data []byte) (string, error) {
@@ -82,16 +80,42 @@ func (c *diskCache) publishTool(prefix, ext string, data []byte) (string, error)
 		return "", err
 	}
 	target := filepath.Join(dir, fmt.Sprintf("%s-%s%s", prefix, digest[:16], ext))
-	if existing, err := fileio.ReadFile(target); err == nil {
-		if bytes.Equal(existing, data) {
-			return target, nil
-		}
-		_ = os.Remove(target)
-	}
-	if err := fileio.PublishFile(target, data, 0600); err != nil {
+	err := publishValidContent(target, data, func(existing []byte) bool {
+		return bytes.Equal(existing, data)
+	})
+	if err != nil {
 		return "", err
 	}
 	return target, nil
+}
+
+// publishValidContent publishes new entries via fileio.PublishFile and repairs corrupted
+// existing entries via atomic temp+sync+rename (fileio.WriteFile) without ever removing target.
+func publishValidContent(target string, data []byte, valid func([]byte) bool) error {
+	if existing, err := fileio.ReadFile(target); err == nil {
+		if valid(existing) {
+			return nil
+		}
+		return atomicReplaceValid(target, data, valid)
+	}
+	if err := fileio.PublishFile(target, data, 0600); err != nil {
+		return err
+	}
+	if existing, err := fileio.ReadFile(target); err == nil && !valid(existing) {
+		return atomicReplaceValid(target, data, valid)
+	}
+	return nil
+}
+
+func atomicReplaceValid(target string, data []byte, valid func([]byte) bool) error {
+	err := fileio.WriteFile(target, data, 0600)
+	if err == nil {
+		return nil
+	}
+	if current, readErr := fileio.ReadFile(target); readErr == nil && valid(current) {
+		return nil
+	}
+	return err
 }
 
 func sha256Hex(parts ...[]byte) string {

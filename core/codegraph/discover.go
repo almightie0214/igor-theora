@@ -310,22 +310,19 @@ func normalizeRoots(raw []string) ([]string, map[string]bool, error) {
 }
 
 func (st *discoveryState) walkRoot(walkRoot string) error {
-	startPath := st.absRoot
-	if walkRoot != "." {
-		startPath = filepath.Join(st.absRoot, filepath.FromSlash(walkRoot))
-	}
-	linfo, err := os.Lstat(startPath)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
+	startPath, isDir, ok, err := st.validateStartPath(walkRoot)
+	if err != nil || !ok {
 		return err
 	}
-	if walkRoot != "." && isLinkMode(linfo.Mode()) {
-		if info, ok := st.resolveAllowedLink(startPath); ok && info.Mode().IsRegular() {
-			return st.collectFile(startPath, walkRoot)
+	if !isDir {
+		linfo, err := os.Lstat(startPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
 		}
-		return nil
+		return st.admitFile(startPath, walkRoot, linfo.Mode())
 	}
 	return filepath.WalkDir(startPath, func(full string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -333,6 +330,42 @@ func (st *discoveryState) walkRoot(walkRoot string) error {
 		}
 		return st.visitEntry(full, d)
 	})
+}
+
+func (st *discoveryState) validateStartPath(walkRoot string) (startPath string, isDir, ok bool, err error) {
+	if walkRoot == "." {
+		return st.absRoot, true, true, nil
+	}
+	segs := strings.Split(walkRoot, "/")
+	curPath := st.absRoot
+	for i, seg := range segs {
+		prefixRel := strings.Join(segs[:i+1], "/")
+		if alwaysExcludedDirs[seg] {
+			return "", false, false, nil
+		}
+		curPath = filepath.Join(curPath, seg)
+		info, lerr := os.Lstat(curPath)
+		if os.IsNotExist(lerr) {
+			return "", false, false, nil
+		}
+		if lerr != nil {
+			return "", false, false, lerr
+		}
+		if i < len(segs)-1 {
+			if !info.IsDir() || st.isExcludedDir(prefixRel, seg, info.Mode()) {
+				return "", false, false, nil
+			}
+			continue
+		}
+		if isLinkMode(info.Mode()) {
+			return curPath, false, true, nil
+		}
+		if info.IsDir() && st.isExcludedDir(prefixRel, seg, info.Mode()) {
+			return "", false, false, nil
+		}
+		return curPath, info.IsDir(), true, nil
+	}
+	return "", false, false, nil
 }
 
 func (st *discoveryState) visitEntry(full string, d fs.DirEntry) error {
@@ -344,7 +377,22 @@ func (st *discoveryState) visitEntry(full string, d fs.DirEntry) error {
 	if d.IsDir() {
 		return st.checkDir(rel, d)
 	}
-	if st.seen[rel] || !st.isAllowedFile(full, d) || matchSlashGlobList(st.spec.Exclude, rel) {
+	return st.admitFile(full, rel, d.Type())
+}
+
+func (st *discoveryState) admitFile(full, rel string, mode fs.FileMode) error {
+	if st.seen[rel] || hasAlwaysExcludedSegment(rel) {
+		return nil
+	}
+	if isLinkMode(mode) {
+		info, ok := st.resolveAllowedLink(full)
+		if !ok || !info.Mode().IsRegular() {
+			return nil
+		}
+	} else if !mode.IsRegular() {
+		return nil
+	}
+	if matchSlashGlobList(st.spec.Exclude, rel) {
 		return nil
 	}
 	st.seen[rel] = true
@@ -352,29 +400,32 @@ func (st *discoveryState) visitEntry(full string, d fs.DirEntry) error {
 }
 
 func (st *discoveryState) checkDir(rel string, d fs.DirEntry) error {
-	if rel == "." {
-		return nil
-	}
-	name := d.Name()
-	if isLinkMode(d.Type()) || alwaysExcludedDirs[name] {
-		return filepath.SkipDir
-	}
-	if defaultExcludedDirs[name] && !st.explicitRoots[rel] {
-		return filepath.SkipDir
-	}
-	if !st.excludeHasNegate && len(st.spec.Exclude) > 0 &&
-		(matchSlashGlobList(st.spec.Exclude, rel) || matchSlashGlobList(st.spec.Exclude, rel+"/")) {
+	if st.isExcludedDir(rel, d.Name(), d.Type()) {
 		return filepath.SkipDir
 	}
 	return nil
 }
 
-func (st *discoveryState) isAllowedFile(full string, d fs.DirEntry) bool {
-	if isLinkMode(d.Type()) {
-		info, ok := st.resolveAllowedLink(full)
-		return ok && info.Mode().IsRegular()
+func (st *discoveryState) isExcludedDir(rel, name string, mode fs.FileMode) bool {
+	if rel == "." {
+		return false
 	}
-	return d.Type().IsRegular()
+	if isLinkMode(mode) || alwaysExcludedDirs[name] || hasAlwaysExcludedSegment(rel) {
+		return true
+	}
+	if defaultExcludedDirs[name] && !st.explicitRoots[rel] {
+		return true
+	}
+	return !st.excludeHasNegate && len(st.spec.Exclude) > 0 && matchSlashGlobList(st.spec.Exclude, rel)
+}
+
+func hasAlwaysExcludedSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if alwaysExcludedDirs[seg] {
+			return true
+		}
+	}
+	return false
 }
 
 func (st *discoveryState) resolveAllowedLink(full string) (os.FileInfo, bool) {

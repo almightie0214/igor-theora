@@ -1,14 +1,18 @@
 package codegraph
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -20,10 +24,12 @@ type cacheEntryFixture struct {
 func TestDiskCacheContentHash(t *testing.T) {
 	t.Run("mtime_change_hits_content_hash_and_content_change_misses", testCacheMtimeAndContentChange)
 	t.Run("corrupt_cache_json_recovers_as_miss_and_replaces", testCacheCorruptRecovery)
+	t.Run("concurrent_corrupt_cache_and_tool_recovery_preserves_valid_file", testConcurrentCorruptRecovery)
 	t.Run("publish_tool_reuses_hash_and_recovers_corruption", testPublishTool)
 	t.Run("sha256_multi_part_length_delimited", testSHA256Boundary)
 	t.Run("glob_braces_negation_and_prefix", testSlashGlobMatcher)
 	t.Run("discover_files_filters_exclusions_symlinks_and_roots", testDiscoverFiles)
+	t.Run("explicit_roots_enforce_link_forbidden_and_exclude_boundaries", testExplicitRootBoundaries)
 	t.Run("invalid_root_returns_sentinel", testInvalidRoot)
 	t.Run("parse_json_keys_nested_and_non_object", testParseJSONKeys)
 }
@@ -80,6 +86,134 @@ func testCacheCorruptRecovery(t *testing.T) {
 	var recovered cacheEntryFixture
 	if !cache.readJSON("go", digest, &recovered) || recovered != (cacheEntryFixture{Name: "Recovered", Ver: 3}) {
 		t.Fatalf("expected recovered cache entry, got %+v", recovered)
+	}
+}
+
+func testConcurrentCorruptRecovery(t *testing.T) {
+	t.Run("json_two_worker_interleaving", testConcurrentJSONRecovery)
+	t.Run("tool_concurrent_recovery_never_deletes_valid_path", testConcurrentToolRecovery)
+}
+
+func testConcurrentJSONRecovery(t *testing.T) {
+	cacheDir := t.TempDir()
+	cache := newDiskCache(cacheDir)
+	digest := sha256Hex([]byte("concurrent-json"))
+	target := filepath.Join(cacheDir, "go", digest+".json")
+	writeFile(t, target, "{corrupted")
+
+	aMissed, bMissed, aPublished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	errCh := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		var v cacheEntryFixture
+		if cache.readJSON("go", digest, &v) {
+			errCh <- errors.New("worker A unexpectedly hit corrupt JSON")
+			return
+		}
+		close(aMissed)
+		<-bMissed
+		if err := cache.writeJSON("go", digest, cacheEntryFixture{Name: "A", Ver: 1}); err != nil {
+			errCh <- fmt.Errorf("worker A writeJSON: %w", err)
+			return
+		}
+		close(aPublished)
+	}()
+
+	go func() {
+		defer wg.Done()
+		<-aMissed
+		var v cacheEntryFixture
+		if cache.readJSON("go", digest, &v) {
+			errCh <- errors.New("worker B unexpectedly hit corrupt JSON")
+			return
+		}
+		close(bMissed)
+		<-aPublished
+		if err := cache.writeJSON("go", digest, cacheEntryFixture{Name: "B", Ver: 1}); err != nil {
+			errCh <- fmt.Errorf("worker B writeJSON: %w", err)
+		}
+	}()
+
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatal(err)
+	}
+	var got cacheEntryFixture
+	if !cache.readJSON("go", digest, &got) || got.Ver != 1 {
+		t.Fatalf("expected intact valid cache entry after concurrent recovery, got %+v", got)
+	}
+}
+
+func testConcurrentToolRecovery(t *testing.T) {
+	cacheDir := t.TempDir()
+	cache := newDiskCache(cacheDir)
+	for iter := 0; iter < 12; iter++ {
+		payload := []byte(fmt.Sprintf("console.log('tool-%d');\n", iter))
+		target := filepath.Join(cacheDir, "bin", fmt.Sprintf("ts-analyzer-%s.mjs", sha256Hex(payload)[:16]))
+		writeFile(t, target, "corrupted-tool")
+		runConcurrentToolRound(t, cache, target, payload)
+	}
+}
+
+func runConcurrentToolRound(t *testing.T, cache *diskCache, target string, payload []byte) {
+	t.Helper()
+	const workers = 4
+	start := make(chan struct{})
+	published := make(chan struct{})
+	allDone := make(chan struct{})
+	var once sync.Once
+	errCh := make(chan error, workers+1)
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			<-start
+			p, err := cache.publishTool("ts-analyzer", ".mjs", payload)
+			if err != nil {
+				errCh <- fmt.Errorf("publishTool: %w", err)
+				return
+			}
+			once.Do(func() { close(published) })
+			data, rerr := fileio.ReadFile(p)
+			if rerr != nil || !bytes.Equal(data, payload) {
+				errCh <- fmt.Errorf("post-publish read %s: err=%v data=%q", p, rerr, string(data))
+			}
+		}()
+	}
+
+	var readerWG sync.WaitGroup
+	readerWG.Add(1)
+	go func() {
+		defer readerWG.Done()
+		<-published
+		for {
+			data, err := fileio.ReadFile(target)
+			if err != nil || !bytes.Equal(data, payload) {
+				errCh <- fmt.Errorf("observer saw invalid/missing tool after publish: err=%v data=%q", err, string(data))
+				return
+			}
+			select {
+			case <-allDone:
+				return
+			default:
+			}
+		}
+	}()
+
+	close(start)
+	wg.Wait()
+	once.Do(func() { close(published) })
+	close(allDone)
+	readerWG.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatal(err)
 	}
 }
 
@@ -198,6 +332,64 @@ func testDiscoverFiles(t *testing.T) {
 		t.Fatalf("discoverFiles explicit vendor root: %v", err)
 	}
 	assertRelPaths(t, "vendorGo", vendorGo, []string{"vendor/pkg/included_later.go"})
+}
+
+func testExplicitRootBoundaries(t *testing.T) {
+	root, outside := seedDiscoveryFixture(t)
+	writeFile(t, filepath.Join(outside, "subdir", "nested.go"), "package outside\n")
+	writeFile(t, filepath.Join(outside, "a.py"), "def leak(): pass\n")
+	writeFile(t, filepath.Join(root, ".theora", "worktrees", "w.go"), "package w\n")
+	writeFile(t, filepath.Join(root, ".git", "hooks", "a.py"), "def hook(): pass\n")
+	writeFile(t, filepath.Join(root, "generated", "subdir", "a.go"), "package gen\n")
+	createDirLink(t, outside, filepath.Join(root, "link"))
+	hasFileLinks := createFileLinksIfAllowed(t, root, outside)
+
+	// Positive control: without Exclude, generated/subdir is discovered.
+	ctrlGo, _, _, _, err := discoverFiles(root, SourceSpec{Roots: []string{"generated/subdir"}})
+	if err != nil {
+		t.Fatalf("positive control discoverFiles: %v", err)
+	}
+	assertRelPaths(t, "ctrlGo", ctrlGo, []string{"generated/subdir/a.go"})
+
+	for _, tc := range []struct {
+		name string
+		spec SourceSpec
+	}{
+		{"dir_link_subdir", SourceSpec{Roots: []string{"link/subdir"}}},
+		{"dir_link_file", SourceSpec{Roots: []string{"link/a.py"}}},
+		{"theora_subdir", SourceSpec{Roots: []string{".theora/worktrees"}}},
+		{"git_file", SourceSpec{Roots: []string{".git/hooks/a.py"}}},
+		{"excluded_regular_file", SourceSpec{Roots: []string{"core/a.go"}, Exclude: []string{"core/a.go"}}},
+		{"excluded_ancestor_dir", SourceSpec{Roots: []string{"generated/subdir"}, Exclude: []string{"generated"}}},
+		{"excluded_ancestor_file", SourceSpec{Roots: []string{"generated/subdir/a.go"}, Exclude: []string{"generated"}}},
+		{"excluded_exact_dir_root", SourceSpec{Roots: []string{"generated"}, Exclude: []string{"generated"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			goF, tsF, pyF, jsF, err := discoverFiles(root, tc.spec)
+			if err != nil || len(goF)+len(tsF)+len(pyF)+len(jsF) != 0 {
+				t.Fatalf("discoverFiles(%+v) = (%d,%d,%d,%d, %v), want 0 files", tc.spec, len(goF), len(tsF), len(pyF), len(jsF), err)
+			}
+		})
+	}
+	if hasFileLinks {
+		if err := os.Symlink(filepath.Join(root, "core", "a.go"), filepath.Join(root, "generated", "subdir", "alias.go")); err != nil {
+			t.Fatalf("create excluded ancestor file link: %v", err)
+		}
+		for _, spec := range []SourceSpec{
+			{Roots: []string{"core/alias.go"}, Exclude: []string{"core/alias.go"}},
+			{Roots: []string{"generated/subdir/alias.go"}, Exclude: []string{"generated"}},
+		} {
+			goF, _, _, _, err := discoverFiles(root, spec)
+			if err != nil || len(goF) != 0 {
+				t.Fatalf("excluded direct file link (%+v) = (%v, %v), want empty", spec, goF, err)
+			}
+		}
+		dupGo, _, _, _, err := discoverFiles(root, SourceSpec{Roots: []string{"core/alias.go", "core/alias.go"}})
+		if err != nil {
+			t.Fatalf("duplicate direct file link: %v", err)
+		}
+		assertRelPaths(t, "dupGo", dupGo, []string{"core/alias.go"})
+	}
 }
 
 func createDirLink(t *testing.T, target, link string) {
