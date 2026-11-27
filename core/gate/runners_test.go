@@ -882,37 +882,47 @@ func checkVitestCacheIsolation(t *testing.T, vitestNM string) {
 	// Real vitest isolates Vite cacheDir, config loading (.vite-temp), and fsModuleCache (.vitest-cache) from linked node_modules.
 	outer, tmpV := t.TempDir(), t.TempDir()
 	linkDirForTest(t, filepath.Join(outer, "node_modules"), vitestNM)
-	sharedNM, dirV := filepath.Join(outer, "shared-nm"), filepath.Join(outer, "proj")
+	sharedNM, dirV, dirCTS := filepath.Join(outer, "shared-nm"), filepath.Join(outer, "proj"), filepath.Join(outer, "proj-cts")
+	testBody := `import { test, expect } from 'vitest'; test('ok', () => { expect(1).toBe(1); });`
 	writeTestFiles(t, dirV, map[string]string{
 		"package.json":      `{"type":"module"}`,
 		"vitest.config.mjs": "import fs from 'node:fs'; import path from 'node:path';\nexport default { plugins: [{ name: 'probe-cache', configResolved(cfg) { fs.writeFileSync('resolved-cache.txt', path.resolve(cfg.cacheDir)); fs.mkdirSync(cfg.cacheDir, { recursive: true }); fs.writeFileSync(path.join(cfg.cacheDir, 'probe.txt'), 'ok'); } }] };",
-		"vitest.config.cjs": `module.exports = { test: { include: ['src/**/*.test.mjs'] } };`,
-		"src/c.test.mjs":    `import { test, expect } from 'vitest'; test('ok', () => { expect(1).toBe(1); });`,
+		"cjs.config.cjs":    `module.exports = { test: { include: ['src/**/*.test.mjs'] } };`,
+		"src/c.test.mjs":    testBody,
+	})
+	writeTestFiles(t, dirCTS, map[string]string{
+		"package.json":      `{"type":"module"}`,
+		"vitest.config.cts": `const inc: string[] = ['src/**/*.test.mjs']; export default { test: { include: inc } };`,
+		"src/c.test.mjs":    testBody,
 	})
 	if err := os.MkdirAll(sharedNM, 0755); err != nil {
 		t.Fatal(err)
 	}
 	linkDirForTest(t, filepath.Join(dirV, "node_modules"), sharedNM)
+	linkDirForTest(t, filepath.Join(dirCTS, "node_modules"), sharedNM)
 	absTmpV, _ := filepath.Abs(tmpV)
 	for _, tc := range []struct {
-		name string
-		opt  TestOption
+		name, dir  string
+		probeCache bool
+		opt        TestOption
 	}{
-		{"default_selected", TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/c.test.mjs::ok", File: "src/c.test.mjs", Name: "ok"}}}},
-		{"explicit_bundle_fs_cache", TestOption{Runner: "vitest", All: true, Args: []string{"--configLoader", "bundle", "--fsModuleCache"}}},
-		{"cjs_config", TestOption{Runner: "vitest", All: true, Args: []string{"--config", "vitest.config.cjs"}}},
+		{"default_selected", dirV, true, TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/c.test.mjs::ok", File: "src/c.test.mjs", Name: "ok"}}}},
+		{"explicit_bundle_fs_cache", dirV, true, TestOption{Runner: "vitest", All: true, Args: []string{"--configLoader", "bundle", "--fsModuleCache"}}},
+		{"cjs_config", dirV, false, TestOption{Runner: "vitest", All: true, Args: []string{"--config", "cjs.config.cjs"}}},
+		{"cts_default", dirCTS, false, TestOption{Runner: "vitest", All: true}},
+		{"cts_bundle", dirCTS, false, TestOption{Runner: "vitest", All: true, Args: []string{"--configLoader", "bundle"}}},
 	} {
-		_ = os.Remove(filepath.Join(dirV, "resolved-cache.txt"))
-		if repV, err := Run(context.Background(), dirV, nil, Options{TempDir: tmpV, Tests: []TestOption{tc.opt}}); err != nil || !repV.Passed {
+		_ = os.Remove(filepath.Join(tc.dir, "resolved-cache.txt"))
+		if repV, err := Run(context.Background(), tc.dir, nil, Options{TempDir: tmpV, Tests: []TestOption{tc.opt}}); err != nil || !repV.Passed {
 			t.Fatalf("vitest cache isolation (%s) failed: report=%+v err=%v", tc.name, repV, err)
 		}
 		if entries, err := os.ReadDir(sharedNM); err != nil || len(entries) != 0 {
 			t.Fatalf("vitest (%s) wrote into shared node_modules %q: entries=%v err=%v", tc.name, sharedNM, entries, err)
 		}
-		if tc.name == "cjs_config" {
+		if !tc.probeCache {
 			continue
 		}
-		rawCache, err := os.ReadFile(filepath.Join(dirV, "resolved-cache.txt"))
+		rawCache, err := os.ReadFile(filepath.Join(tc.dir, "resolved-cache.txt"))
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}

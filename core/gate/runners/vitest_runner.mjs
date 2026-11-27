@@ -146,18 +146,21 @@ function findActiveConfigFile(testOpts, cwdDir) {
   return '';
 }
 
+function isConfigPathESM(filePath) {
+  if (/\.m[jt]s$/.test(filePath)) return true;
+  if (/\.c[jt]s$/.test(filePath)) return false;
+  return findNearestPackageType(dirname(filePath)) === 'module';
+}
+
 function isolateConfigLoader(requested, testOpts, cwdDir) {
-  // Vite's "bundle" loader writes ESM config bundles to <nearest node_modules>/.vite-temp,
-  // bypassing cacheDir and polluting shared prepare links.
+  // Vite's "bundle" loader only writes <nearest node_modules>/.vite-temp for ESM configs;
+  // CJS/CTS configs compile in memory via _require.extensions without touching disk.
   if (requested && requested !== 'bundle') {
     return requested;
   }
   const cfg = findActiveConfigFile(testOpts, cwdDir);
-  if (/\.c[jt]s$/i.test(cfg)) {
-    return 'native';
-  }
-  if (/\.js$/i.test(cfg) && findNearestPackageType(dirname(cfg)) !== 'module') {
-    return 'native';
+  if (cfg && !isConfigPathESM(cfg)) {
+    return 'bundle';
   }
   return 'runner';
 }
