@@ -1,5 +1,5 @@
 ---
-description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 재는 상한 없음·gate 명령의 무출력 한도), 바뀐 곳만 고르는 Go·웹 선택기(affected 주인·reads 선언, gate.mjs, e2e 소유표), 사람이 멈춘 검사의 기록, 후보 검사·프로젝트 gate·병합 tree gate의 구분, 구조 검사기
+description: gate 정의(commands·prepare·tests·sources·after_tests)와 4단계 실행 순서, 등록 전 실행 파일 확인, 명령별 입력·JUnit·무출력 한도, 바뀐 곳만 고르는 Go·웹 선택기, 사람이 멈춘 검사, 실패 항목, 후보 검사·프로젝트 gate·병합 tree gate의 구분, 구조 검사기
 ---
 
 # Gate와 검사
@@ -18,11 +18,21 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 �
 - 후보 검사 코드는 `core/engine/checks_stage.go`의 `runCandidateChecks`다. 회귀 검사는 base 쪽 worktree에서는 실패해야 하고(`ExpectFailure`, 라벨 `[base]`) candidate에서는 성공해야 한다(`gateBaseCommands`, `core/engine/run_temp.go`). 결과는 `candidateChecks`로 reviewer packet의 Candidate checks에 들어간다. 프로젝트 gate 결과는 review 뒤에 생기므로 reviewer packet에 없다.
 - PASS 재사용: 같은 candidate에서 후보 검사 입력·보조물 digest가 같고 review도 통과했다면 다시 돌리지 않는다(`reviewPassedCandidate`).
 
-## 정의: `theora.gate.json`
+## 정의와 스키마
 
-`core/config/gate.go`의 `ParseGate`가 읽는다: `commands`(필수, 각 항목은 argv 배열 또는 `{"argv":[…],"paths":[…],"junit":{"path":…,"root":…}}` 객체. `junit`은 검증된 저장소 상대 경로다)와 선택 `affected`(argv 하나). 모르는 키는 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다. 첫 실패에서 멈추고 취소 때 process tree 전체를 종료한다. gate·Task `checks`·landing check 명령에는 시작부터 재는 시간 상한이 없다(끝은 부모 취소가 낸다). 다만 프로젝트 gate와 병합 tree gate에는 무출력 한도가 걸려 있다(아래 "무출력 한도").
+`core/config/gate.go`의 `ParseGate`(타입은 `core/config/config.go`의 `Gate`, 검증은 `gate.go`)가 읽는다. 최상위 키는 다섯이다.
 
-이 저장소의 gate(`theora.gate.json`)는 앞 여섯 명령을 늘 돌고, 뒤 일곱 명령은 바뀐 곳과 그 독자만 돈다.
+- `commands`: 각 항목은 argv 배열 또는 `{"argv":[…],"paths":[…],"junit":{"path":…,"root":…},"after_tests":true}` 객체다. `junit`은 검증된 저장소 상대 경로다. `after_tests`가 참인 객체는 JSON으로 되돌릴 때도 객체로 직렬화되어 왕복과 `GateCommand.Equal`이 같다.
+- `affected`: argv 하나(기존 Go 선택기, 아래 "`{affected}` 선택").
+- `prepare`: `[{"argv":[…],"keys":[…],"outputs":[…]}]` → [[환경-준비-캐시]].
+- `tests`: `[{"runner":"go|vitest|node-test|pytest","dir":…,"args":[…],"include":[…],"exclude":[…],"config":[…]}]` → [[테스트-실행기-보고]], [[관계도-테스트-선택]]. `include`·`exclude`·`config`는 부정(`!`) 없는 저장소 상대 glob이고 `dir`은 `.`을 허용하는 상대 경로다. 명시된 빈 배열은 모든 목록 필드에서 거부한다.
+- `sources`: `{"roots":[…],"exclude":[…]}`, 관계도가 읽을 소스 범위. 둘 다 비면 거부한다.
+
+모르는 키·`null`·여러 최상위 값은 오류, 셸 해석 없음, `{affected}`가 있는데 `affected`가 없으면 오류다. `tests`가 하나 이상이면 `commands`는 없어도 되고, 둘 다 없으면 `gate.commands must contain at least one command`로 거부한다. `Gate.UsesChanges()`는 `tests`가 있거나 입력을 쓰는 명령이 있으면 참이다. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다. 첫 실패에서 멈추고 취소 때 process tree 전체를 종료한다. gate·Task `checks`·landing check 명령에는 시작부터 재는 시간 상한이 없다(끝은 부모 취소가 낸다). 다만 프로젝트 gate와 병합 tree gate에는 무출력 한도가 걸려 있다(아래 "무출력 한도").
+
+**실행 순서는 네 단계다**: `prepare` → `after_tests`가 없는 `commands` → `tests` → `after_tests: true`인 `commands`. 빌드 자산 생성과 정적 검사는 테스트 전에, 무거운 e2e·`uicheck`는 단위 테스트가 통과한 뒤에만 돌게 하려는 순서이며 단계 번호 규칙은 [[테스트-실행기-보고#4단계 순서]]에 있다. 새 `tests`와 기존 `commands`(`paths`·`junit`·`{affected}`)는 한 정의 안에서 함께 쓸 수 있다.
+
+이 저장소의 gate(`theora.gate.json`)는 아직 `commands`와 `affected`만 쓴다(`prepare`·`tests` 전환은 이 변경 범위 밖이다). 그 정의는 앞 여섯 명령을 늘 돌고, 뒤 일곱 명령은 바뀐 곳과 그 독자만 돈다.
 
 1. 늘 도는 것: `npm --prefix web ci` → `npm --prefix web run build`(콘솔 `dist` 생성) → `go build ./...` → `go vet ./...` → `go run ./cmd/structurecheck -root .` → `npm --prefix web run typecheck`. typecheck는 결정적이고 type-only 파일이 vitest 그래프에 없어서 전체로 둔다.
 2. 바뀐 곳만: `go test {affected} -timeout=0`(Go 패키지), `node --test web/scripts/*.test.mjs`(선택기 자신의 표 시험, `paths`는 `web/scripts/**`·`web/e2e/owners.json`·`web/vitest.config.ts`·`web/playwright.config.ts`·`web/package.json`·`web/package-lock.json`), 그리고 `npm --prefix web run gate -- <lint|test|browser|e2e|uicheck> {changed-file}` 다섯(아래 "웹 검사 선택"). `test`·`browser`·`e2e`는 `junit`을 선언해 실패가 testcase 단위 항목이 된다.
@@ -33,7 +43,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 �
 
 새 Goal을 등록하는 진입점은 gate 명령이 시작할 수 있는지 먼저 확인한다. 정의의 실행 파일·해석 문제는 Task로 고칠 수 없기 때문이다. 엔진은 gate 정의를 attempt base와 병합 직전 head의 commit에서 읽으므로(위 `loadGate`), 그 Goal의 Task가 gate 파일을 고쳐도 이미 정해진 base·head의 옛 정의로 돈다. 반대로 명령이 실행하는 코드·테스트의 결함은 Task가 고칠 수 있다.
 
-- 검사는 `core/engine/gate_ready.go`의 `CheckGateRunnable(project)`다. `<project>/theora.gate.json`을 디스크에서 읽어 `config.ParseGate`로 해석하고, `Commands`와 `Affected`의 서로 다른 `argv[0]`을 `gate.LookPath`(`core/gate/gate.go`, `exec.LookPath`를 감싸 gate 실행과 같은 탐색을 쓴다)로 찾는다. 파일이 없으면 nil이라 등록은 그대로 된다.
+- 검사는 `core/engine/gate_ready.go`의 `CheckGateRunnable(project)`다. `<project>/theora.gate.json`을 디스크에서 읽어 `config.ParseGate`로 해석하고, `Prepare`·`Commands`·`Affected`의 서로 다른 `argv[0]`을 `gate.LookPath`(`core/gate/gate.go`, `exec.LookPath`를 감싸 gate 실행과 같은 탐색을 쓴다)로 찾는다. `Tests`는 어댑터가 실제로 부르는 호스트 실행 파일을 확인한다(`checkTestRunner`): `go`는 `go`, `vitest`·`node-test`는 `node`(vitest 자체는 `prepare`가 설치하는 프로젝트 로컬 패키지라 확인하지 않는다), `pytest`는 `prepare` 산출에 `.venv`(또는 `<dir>/.venv`)가 있으면 건너뛰고 없을 때만 PATH에 `pytest`·`python3`·`python` 중 하나라도 있는지 본다. 파일이 없으면 nil이라 등록은 그대로 된다.
 - 경로 구분자가 있는 상대 경로(`./bin/tool`)는 확인하지 않는다. gate는 attempt worktree 기준으로 돌고 앞 명령이 만드는 파일일 수 있다. 이름과 절대 경로만 PATH 탐색으로 판정한다.
 - 실패하면 `ErrGateUnrunnable`로 감싼 오류 하나에 못 찾은 이름을 모두 담는다. 읽기·해석 오류도 같은 sentinel이다. 문구는 "등록 전에 gate를 고친다"로 끝나며 번역은 `core/lang/*/cli.json`에 있다.
 - 호출 위치와 거부 방식은 [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]에 있다.
@@ -43,7 +53,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 �
 
 ## 실행: `core/gate`
 
-- `gate.Run(ctx, dir, commands, Options)`가 명령을 차례로 실행해 `Report`를 만든다. `Options`에는 idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`Changes`/`All`/`TempDir`, 명령별 `Paths`·`Input`(`Changes`·`Packages`·`Units`)을 담는 `CommandOptions`, `Observe` 진행 콜백이 있다. `paths`(접두사 `dir/`, `**` glob, 부정 `!`)에 맞는 변경과 앞 실패 단위(`U`)가 모두 없으면 그 명령은 `no matching changes`로 skipped다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 임시 파일의 절대 경로로 펼친다.
+- `gate.Run(ctx, dir, commands, Options)`가 위 네 단계를 차례로 실행해 `Report`를 만든다. `Options`에는 단계 입력 `Prepare`·`PrepareCacheDir`·`Prepared`/`PreparedResults`·`Tests`와 idle timeout, 출력 한도(출력 스트림당 1MiB), 허용된 환경변수만 덮어쓰는 `Env`, `Affected`/`Changes`/`All`/`TempDir`, 명령별 `Paths`·`Input`(`Changes`·`Packages`·`Units`)을 담는 `CommandOptions`, `Observe` 진행 콜백이 있다. `paths`(접두사 `dir/`, `**` glob, 부정 `!`)에 맞는 변경과 앞 실패 단위(`U`)가 모두 없으면 그 명령은 `no matching changes`로 skipped다. `{changed-file}`은 `M\t<경로>`·`D\t<경로>`·`U\t<경로>` 줄을 담은 임시 파일의 절대 경로로 펼친다.
 - 자식 환경은 닫힌 이름 목록만 넘기고 비밀을 차단한다. Go 빌드 설정은 argv를 고치지 않고 `GOFLAGS`·`GOCACHE` 환경변수로 준다. Task 명령은 `gh` 설정과 Git 자격 도우미를 비운 환경(`task_env.go`)에서 돈다.
 - 플랫폼 분기는 `process_unix.go`/`process_windows.go`/`process_other.go`와 `lowil_*.go`(Windows Low 토큰)에만 있다.
 - 출력 요약(argv·exit·실패 발췌·`read_output` 참조)은 `core/gate/text.go`의 `Summary` 한 곳이 만든다.
@@ -51,7 +61,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 �
 
 ### 옵션을 만드는 곳은 한 곳이다
 
-파싱한 `config.Gate`를 `gate.Options`로 바꾸는 일(`Affected`, 명령별 `Paths`·`JUnit`)은 `engine.GateOptions`(`core/engine/gate_run.go`) 하나가 한다. 엔진의 `gateOptions`가 이 값에 변경 입력만 얹고, CLI의 `gateCommand`(`cmd/theora/gate.go`)도 같은 함수를 쓴다. 변환을 두 곳에 따로 두었을 때 CLI 쪽에서 `junit`이 빠져 `theora gate`가 보고서 파일을 지우지 못한 결함이 있었기 때문이다. 시험은 `cmd/theora/gate_contract_test.go`의 `caseGateJUnitCleanup`이다(`theora gate`·`--all`이 낡은 보고서를 지우고 실행 뒤에도 작업트리가 `clean`으로 남는지, `engine.GateOptions`가 `Affected`·`Paths`·`JUnit`을 싣는지).
+파싱한 `config.Gate`를 `gate.Options`로 바꾸는 일(`Affected`, 명령별 `Paths`·`JUnit`·`AfterTests`, `Prepare`, 선택 전 빈 `Tests`)은 `engine.GateOptions`(`core/engine/gate_run.go`) 하나가 한다. 엔진의 `gateOptions`가 이 값에 변경 입력만 얹고, CLI의 `gateCommand`(`cmd/theora/gate.go`)도 같은 함수를 쓴다. 변환을 두 곳에 따로 두었을 때 CLI 쪽에서 `junit`이 빠져 `theora gate`가 보고서 파일을 지우지 못한 결함이 있었기 때문이다. 시험은 `cmd/theora/gate_contract_test.go`의 `caseGateJUnitCleanup`이다(`theora gate`·`--all`이 낡은 보고서를 지우고 실행 뒤에도 작업트리가 `clean`으로 남는지, `engine.GateOptions`가 `Affected`·`Paths`·`JUnit`을 싣는지).
 
 ## `{affected}` 선택
 
@@ -62,10 +72,10 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 �
 - **전체.** `go.mod`·`go.sum`·`theora.gate.json`·`cmd/affected/` 아래가 바뀌면 `./...`다(`changedPaths`). 선택기 자신의 변경은 늘 전체로 시험한다.
 - **선언을 잃지 않게 하는 검사.** `core/policy`의 `checkTestOutsideReads`(`core/policy/tests_test.go`)가 `_test.go`에서 `filepath.Join`·`path.Join`의 `".."` 인자, `os.*`·`filepath.*` 호출의 `"../`로 시작하는 literal 인자, `runtime.Caller`를 `repoRoot`라는 함수 밖에서 쓰면 거부하고, `repoRoot()`를 부르는 파일에 `//theora:reads`가 없어도 거부한다. 각 패키지의 `repoRoot`는 `fixture_test.go`(`cmd/theora`는 `fixture_contract_test.go`)에 한 곳씩 있다. 이 검사는 아는 형태만 막는다. 한 덩어리 literal 입력값(`"../x"`를 값으로만 쓰는 경로 거부 시험), git 범위 문자열 `base+".."+head`, 저장소를 읽지 않는 `os.Getwd`는 걸리지 않으므로 그 밖의 경로는 리뷰가 본다.
 - **웹 소스를 읽던 Go 검사는 웹으로 옮겼다.** 웹 `t()` literal id가 모든 언어 표에 있는지는 `web/src/lang-ids.test.ts`, 테마 색 대비는 `web/src/theme-contrast.test.ts`가 vitest에서 `import.meta.glob(…, { query: '?raw', eager: true, import: 'default' })`로 읽는다. Go 쪽에는 Go 소스 `lang.Text` id 검사만 남았다. embed `dist`의 응답을 단언하는 Go 테스트(offline 자산 `caseConsoleAssetsOffline` 포함)는 옮기지 않고 웹 원본을 위 `//theora:reads`로 선언한다. 그 안에서만 `console.Hashes`의 시험과 URL 판정 표가 돌기 때문이다.
-- **선언 단위 선택의 기반.** 이 패키지 단위 선택을 대체할 공통 관계도 `core/codegraph`는 만들어졌지만 아직 gate·엔진이 부르지 않아 현재 선택은 위 규칙 그대로다([[코드-관계도]]).
+- **선언 단위 선택과의 관계.** 이 패키지 단위 선택은 `commands`의 `{affected}` 경로에만 쓰인다. `tests` 항목은 공통 관계도 `core/codegraph`의 역방향 도달로 케이스를 고른다([[관계도-테스트-선택]], [[코드-관계도]]). 이 저장소의 gate는 아직 `tests`를 쓰지 않아 위 규칙 그대로다.
 - **한계.** 선택기는 후보 tree의 코드로 돈다. 그래서 선택 코드를 약화하는 변경 자체는 선택기가 막지 못하고 리뷰가 선택기 diff를 본다(정의는 base 것이라 정의 약화는 막힌다).
 
-재사용 규칙: 엔진은 같은 attempt에서 base·정의·root·환경(run별 임시 경로 제외)이 같으면 앞 candidate gate 결과를 명령마다 재사용한다(`core/engine/gate_skip.go`의 `planCommandReuse`, 프로세스 메모리에만 두며 저장하지 않는다): 통과(skipped 포함) 명령은 `prior..candidate`, 단위로 덮인 실패 명령은 `prior..candidate`에 그 단위(`Options.Packages` 또는 `U\t<경로>`)를 더한 입력, 덮이지 않은 실패·미실행 명령은 `base..candidate`를 쓴다.
+재사용 규칙: 엔진은 같은 attempt에서 base·정의·root·환경(run별 임시 경로 제외)이 같으면 앞 candidate gate 결과를 명령마다 재사용한다(`core/engine/gate_skip.go`의 `planCommandReuse`, 프로세스 메모리에만 두며 저장하지 않는다): 통과(skipped 포함) 명령은 `prior..candidate`, 단위로 덮인 실패 명령은 `prior..candidate`에 그 단위(`Options.Packages` 또는 `U\t<경로>`)를 더한 입력, 덮이지 않은 실패·미실행 명령은 `base..candidate`를 쓴다. 결과를 정의 슬롯에 대응시키는 기준은 `CommandResult.DefinitionIndex`이고 `tests` 항목의 재사용은 [[관계도-테스트-선택#다음 round 재사용]]이 정한다.
 
 ## 웹 검사 선택: `web/scripts/gate.mjs`
 
@@ -84,7 +94,7 @@ description: gate 정의·실행 방식(명령별 입력·JUnit·시작부터 �
 
 ## 수동 실행
 
-`theora gate [--all] --project <경로>`(`cmd/theora/gate.go`)는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit·stdout·stderr를 출력한다. `--all`은 `{affected}`를 `./...`로, `{changed-file}`을 추적 파일 전체(`M`)로 채우고 `paths`를 무시한다. `--all`이 아닐 때는 merge-base·index·작업 트리·미추적 경로 중 작업 트리에 없는 경로를 `D`로 적는다. 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. 파일 없음의 exit 0은 검사 통과 증거가 아니다.
+`theora gate [--all] --project <경로>`(`cmd/theora/gate.go`)는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit·stdout·stderr를 출력한다. `--all`은 `{affected}`를 `./...`로, `{changed-file}`을 추적 파일 전체(`M`)로 채우고 `paths`를 무시한다. `--all`이 아닐 때는 merge-base·index·작업 트리·미추적 경로 중 작업 트리에 없는 경로를 `D`로 적는다(`.theora/` 아래는 뺀다). `prepare`나 `tests`가 있으면 `.theora/` 아래 자료를 만들기 전에 저장소 `info/exclude`에 `/.theora/`를 더하고, `prepare` 연결과 `tests` 케이스 선택·실행까지 같은 경로로 한다([[환경-준비-캐시]], [[관계도-테스트-선택#CLI에서의 theora gate]]). `--all`은 모든 `tests` 항목을 전체 실행한다. 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. 파일 없음의 exit 0은 검사 통과 증거가 아니다.
 
 ## 구조 검사기
 
@@ -99,7 +109,7 @@ gate의 늘 도는 명령 하나가 `cmd/structurecheck`(구현은 `internal/str
 - **걸리는 곳.** `runGate`(`core/engine/gate_run.go`)가 `opts.IdleTimeout`에 `e.settings().RunIdleTimeout`을, `opts.Clock`에 `e.deps.Clock`을 넣는다. `runGate`는 프로젝트 gate와 병합 tree gate(`gate`, `core/engine/stages.go`)의 입구다. 후보 검사(`runCandidateChecks`의 `checkOptions`, `core/engine/checks_stage.go`)는 이 값을 넣지 않으므로 Task `checks`와 base/candidate 회귀 검사에는 무출력 한도가 없다. 설정은 `tools.run_idle_timeout`(기본 30분 → [[설정]])이고 `runGate`를 부를 때마다 `e.settings()`의 그때 값을 읽는다.
 - **시계.** `startIdle`(`core/gate/command_idle.go`)가 명령마다 감시를 만들고 stdout·stderr에 바이트가 올 때마다(`idleWatch.activity`) 마지막 출력 시각을 갱신한다. 한도는 마지막 출력에서 다시 시작하며, 시작부터 재는 상한은 없다. `Clock`은 테스트가 가짜 시계를 넣는 자리다.
 - **끊김은 gate 실패다.** 한도에 닿으면 `no output for <한도>: context.DeadlineExceeded`를 원인으로 그 명령의 context만 취소한다(`runCommand`의 `context.WithCancelCause`). 부모 context는 살아 있으므로 `gate`의 `ctx.Err() != nil` 분기(`stageStop`)를 타지 않고 `graph.GateFailed`(병합 tree gate면 `MergedGateFailed`)로 닫힌다. 사람이 멈춘 검사(`stopped_check`)가 아니고, 오류는 `errors.Is(err, context.DeadlineExceeded)`로 판별된다. 같은 attempt의 수정 round로 이어진다.
-- **끝나지 않은 테스트 이름.** 한도로 끊긴 명령도 취소된 명령이므로 `runCommand`가 `Tail`과 `Units`(`THEORA_UNIT_FILE`에서 시작했으나 끝나지 않은 단위)를 `CommandResult`에 남긴다. `Summary`(`core/gate/text.go`)는 `Units`가 있는 명령의 줄 바로 다음, 출력 발췌 앞에 `cut before finishing; unfinished units: <쉼표로 이은 단위>` 한 줄을 쓴다. 단위가 없으면 이 줄이 없다. 이 요약은 `a.gateOutput`과 run 결과 `output`에 들어가 수정 round의 gate 결과로 전달되도록 설계되었다(설계 의도이며 운영에서 구현자 입력을 확인한 기록은 아직 없다). 단위를 파일에 쓰는 쪽은 vitest·Playwright reporter뿐이라 Go 명령은 이 줄이 나오지 않는다(아래 "사람이 멈춘 검사"의 단위 파일).
+- **끝나지 않은 테스트 이름.** 한도로 끊긴 명령도 취소된 명령이므로 `runCommand`가 `Tail`과 `Units`(`THEORA_UNIT_FILE`에서 시작했으나 끝나지 않은 단위)를 `CommandResult`에 남긴다. `Summary`(`core/gate/text.go`)는 `Units`가 있는 명령의 줄 바로 다음, 출력 발췌 앞에 `cut before finishing; unfinished units: <쉼표로 이은 단위>` 한 줄을 쓴다. 단위가 없으면 이 줄이 없다. 이 요약은 `a.gateOutput`과 run 결과 `output`에 들어가 수정 round의 gate 결과로 전달되도록 설계되었다(설계 의도이며 운영에서 구현자 입력을 확인한 기록은 아직 없다). 단위를 파일에 쓰는 쪽은 vitest·Playwright reporter와 `tests`의 vitest·node-test·pytest 어댑터 스크립트다. 일반 Go `commands`는 이 줄이 나오지 않는다. `tests`의 Go 실행기는 파일 없이 `test2json`에서 시작했으나 끝나지 않은 케이스를 `Units`로 직접 채운다(`goTestCollector.unfinishedUnits`, [[테스트-실행기-보고]]). 아래 "사람이 멈춘 검사"의 단위 파일을 본다.
 - **시험.** `core/engine/contract_gate_absent_test.go`의 `caseGateIdleTimeoutAndClock`(gate가 받은 `Options`의 `IdleTimeout`·`Clock`), `core/gate/contracts_test.go`(silent 명령의 끊김·원인·한도 문장), `core/gate/text_test.go`(`Units` 줄의 유무). 이 문서가 확인한 것은 코드 읽기이며 운영 환경에서 실제 끊김을 관찰한 증거는 아니다.
 
 ## 사람이 멈춘 검사
@@ -108,14 +118,14 @@ gate의 늘 도는 명령 하나가 `cmd/structurecheck`(구현은 `internal/str
 
 - **판별.** `humanStop`(`core/engine/stages.go`)이 `job.userStop && !job.restartStop`으로 본다. 재빌드 교체·재시작·엔진 종료로 끊긴 것은 그대로 `interrupted`다. 사람 stop이면 단계 run이 새 실패 값 `stopped_check`(`core/graph/model.go`)로 닫힌다. attempt 사건은 지금처럼 `Interrupted`→`UserStopped`라 Task는 `paused/user_stop`이고 attempt를 쓰지 않으며 salvage도 만들지 않는다. 사건까지 바꾸면 멈춘 Task가 `ready`로 돌아가 다시 돌기 때문이다.
 - **값.** `core/gate/stopped.go`의 `StoppedPosition(report)`가 `StoppedCheck{Commands}`를 만든다: 정의 argv, 경과 초, 출력 뒤쪽 4 KiB(`tailBuffer`, 명령마다 stdout·stderr를 섞어 보관. 출력 한도는 앞쪽만 남기므로 따로 둔 것), 끝나지 않은 단위, 결과 줄이 없는 Go 패키지(참고용 `pending_packages`). 결과는 run 결과의 `stopped`에 저장된다.
-- **단위 파일.** `core/gate`가 명령마다 run 임시 디렉터리에 `unit-<n>.txt`를 만들고 그 경로를 환경 변수 `THEORA_UNIT_FILE`로 준다(`Options.Env`가 아니라 명령 env 끝에 덧붙인다. `gate.Environment` 허용 목록에 넣으면 명령별 값이 없는 `RunCommand`가 바깥 값을 물려받는다). 테스트 실행기가 `START <id>`·`END <id>` 줄을 덧붙이고, 엔진은 `unfinishedUnits`로 시작했으나 끝나지 않은 id를 정렬해 단위로 쓴다. 명령 출력에 섞지 않는 이유는 전체 실행의 출력 한도와 events 저장을 키우지 않으려는 것이다. 이 파일을 쓰는 쪽은 `web/scripts/gate.mjs`의 vitest·Playwright reporter다(위 "웹 검사 선택"). Go 명령은 이 파일을 쓰지 않으므로 단위가 비고 참고용 `pending_packages`만 남는다. 환경 지문 계산은 `THEORA_UNIT_FILE`을 뺀다(`core/engine/gate_skip.go`).
+- **단위 파일.** `core/gate`가 명령마다 run 임시 디렉터리에 `unit-<n>.txt`를 만들고 그 경로를 환경 변수 `THEORA_UNIT_FILE`로 준다(`Options.Env`가 아니라 명령 env 끝에 덧붙인다. `gate.Environment` 허용 목록에 넣으면 명령별 값이 없는 `RunCommand`가 바깥 값을 물려받는다). 테스트 실행기가 `START <id>`·`END <id>` 줄을 덧붙이고, 엔진은 `unfinishedUnits`로 시작했으나 끝나지 않은 id를 정렬해 단위로 쓴다. 명령 출력에 섞지 않는 이유는 전체 실행의 출력 한도와 events 저장을 키우지 않으려는 것이다. 이 파일을 쓰는 쪽은 `web/scripts/gate.mjs`의 vitest·Playwright reporter(위 "웹 검사 선택")와 `tests`의 스크립트 어댑터다. 일반 Go `commands`는 이 파일을 쓰지 않으므로 단위가 비고 참고용 `pending_packages`만 남는다. 환경 지문 계산은 `THEORA_UNIT_FILE`을 뺀다(`core/engine/gate_skip.go`).
 - **다시 시작.** `fixRoundEnd`가 `stopped_check` gate·review row도 재개 술어로 받으므로 `resumeEntry`가 `implement`로 가고 round가 올라간다. 되살린 구현자 입력의 첫 글은 `# 사람이 멈춘 검사`(`stoppedRoundMessage`, `core/engine/merge_continue.go`)다. 병합 tree gate에서 멈췄으면 `finishMergedGate`가 merge row를 `stopped_check`로 닫고 `Continue`를 남겨 `continueMergedRound`가 같은 base·candidate로 이어 간다. 그대로 submit하면 같은 gate가 다시 멈추므로 `mergedRoundMessage` 대신 이 글을 쓴다.
 - **되풀이·집계에서 뺀다.** 사람 stop은 `previousGateFailure`의 비교 상대가 아니고(`core/engine/attempt_loop.go`), `ConsumesAttempt`는 이 값을 소비로 세지 않으며, 회고 gate 실패 집계·`usage`의 실패 수·attempt 장부(`interrupted`처럼 `open`)에서도 실패로 세지 않는다(`core/store/retro_runs.go`, `core/store/usage.go`, `core/store/attempt_ledger.go`).
 - **보이는 곳.** `gateProgressLabel`은 gate뿐 아니라 review 단계의 checks에도 경과를 보이고(checks가 끝나면 진행 기록을 비워 reviewer가 도는 동안 낡은 경과가 오르지 않게 한다), `stoppedCheckLabel`(`cmd/theora/console_log.go`)이 멈춘 run의 머리에 명령·경과·단위를 적는다. landing check는 단계가 아니라 별도 규칙이다 → [[엔진-스케줄러#멈춘 명령이 남을 붙잡지 않는다]].
 
 ## 실패 항목
 
-후보 검사·후보 gate·병합 뒤 gate는 끝날 때 명령별 원문 결과(`Report`)에서 실패 항목(`gate.FailureItems`, `core/gate/go_output.go`)을 한 번 만들어 run 결과의 `failure_items`에 저장한다. 실패한 Go 테스트는 패키지별 말단 이름이, `--- FAIL` 없이 실패한 패키지는 패키지 항목이, JUnit이 있는 명령은 testcase별 항목이, 그 밖의 실패는 argv·exit·`normalizeFailureText`로 소요 시간·시각·임시 경로·포트를 지운 출력 발췌의 SHA-256이 식별자(`key`)다. 기대한 base 실패와 잘린 출력은 항목이 아니다. 엔진의 되풀이 판정과 회고의 테스트별 실패 지표(`core/store/retro_runs.go`의 `gateMetrics`)는 이 저장된 항목만 읽는다 → [[맴돌기-판정#gate 실패 항목]].
+후보 검사·후보 gate·병합 뒤 gate는 끝날 때 명령별 원문 결과(`Report`)에서 실패 항목(`gate.FailureItems`, `core/gate/go_output.go`)을 한 번 만들어 run 결과의 `failure_items`에 저장한다. 실패한 Go 테스트는 패키지별 말단 이름이, `--- FAIL` 없이 실패한 패키지는 패키지 항목이, JUnit이 있는 명령은 testcase별 항목이, `tests` 단계의 실패 케이스는 `test` 항목이, 그 밖의 실패는 argv·exit·`normalizeFailureText`로 소요 시간·시각·임시 경로·포트·ANSI 색을 지운 출력 발췌의 SHA-256이 식별자(`key`)다. 테스트 계열 항목은 사유와 무관한 `test_key`와, 사유(정규화한 발췌)까지 묶은 `loop_key`를 함께 가진다. 기대한 base 실패와 잘린 출력은 항목이 아니다. 엔진의 되풀이 판정과 회고의 테스트별 실패 지표(`core/store/retro_runs.go`의 `gateMetrics`)는 이 저장된 항목만 읽는다 → [[맴돌기-판정#gate 실패 항목]].
 
 ## 로그와 확인
 
