@@ -152,8 +152,15 @@ func (s *caseSelector) pickTests(ctx context.Context, opts *gate.Options, plans 
 		if plans[k].prior {
 			r, label = priorRange, "prior..candidate"
 		}
+		survivors := plans[k].survivors
+		if plans[k].unverified {
+			var err error
+			if survivors, err = unverifiedCases(ctx, priorRange, t, plans[k].passed); err != nil {
+				return nil, err
+			}
+		}
 		var err error
-		if opts.Tests[k], err = s.pick(ctx, opts.Tests[k], t, r, plans[k].survivors); err != nil {
+		if opts.Tests[k], err = s.pick(ctx, opts.Tests[k], t, r, survivors); err != nil {
 			return nil, err
 		}
 		skips = append(skips, gateSkipCommand{Argv: []string{t.Runner}, Range: label, Units: len(opts.Tests[k].Cases)})
@@ -215,13 +222,16 @@ func caseCovers(pattern, name string) bool {
 type testReuse struct {
 	prior     bool // Select over prior..candidate instead of base..candidate.
 	survivors []string
+	// A cut run of every case also reruns each case of the prior graph's entry it did not pass.
+	unverified bool
+	passed     []string
 }
 
 // planTestReuse follows the previous structured report: a completed entry reuses prior..candidate, failed
-// cases rerun with it, a cut run adds every case it never verified, and a failure outside cases, an entry the
-// gate never reached or a prior gate without a graph reselects base..candidate.
+// cases rerun with it, a cut run adds every case it never verified, and a failure outside cases or an entry the
+// gate never reached reselects base..candidate. A run of every case keeps its report even without a graph.
 func planTestReuse(prior *priorGate, k int, t config.GateTest) testReuse {
-	if k >= len(prior.tests) || prior.graph == nil {
+	if k >= len(prior.tests) {
 		return testReuse{}
 	}
 	record := prior.tests[k]
@@ -235,21 +245,31 @@ func planTestReuse(prior *priorGate, k int, t config.GateTest) testReuse {
 			reuse.survivors = append(reuse.survivors, failure.ID)
 		}
 		return reuse
-	}
-	selected := record.selected
-	if record.all {
-		selected = nil
-		for _, c := range allCases(prior.graph, t) {
-			selected = append(selected, c.ID)
-		}
+	case record.all:
+		return testReuse{prior: true, unverified: true, passed: report.Passed}
 	}
 	reuse := testReuse{prior: true}
-	for _, id := range selected {
+	for _, id := range record.selected {
 		if !slices.Contains(report.Passed, id) {
 			reuse.survivors = append(reuse.survivors, id)
 		}
 	}
 	return reuse
+}
+
+// unverifiedCases lists the cases of the range start's graph that a cut run of every case did not pass.
+func unverifiedCases(ctx context.Context, r *selectRange, t config.GateTest, passed []string) ([]string, error) {
+	g, err := r.from(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, c := range allCases(g, t) {
+		if !slices.Contains(passed, c.ID) {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
 }
 
 func (e *Engine) graphBuildOptions() codegraph.BuildOptions {
@@ -261,21 +281,76 @@ type baseGraphEntry struct {
 	graph *codegraph.Graph
 }
 
-// baseGraph checks the commit out once per process and source scope; the commit's own prepare step links its
-// dependencies into the checkout only while the graph is built.
+// baseGraphBuild is one checkout and graph build in progress; done closes after graph and err are set.
+type baseGraphBuild struct {
+	done  chan struct{}
+	graph *codegraph.Graph
+	err   error
+}
+
+// baseGraph checks the commit out once per process and source scope, even when several Tasks ask at once;
+// the commit's own prepare step links its dependencies into the checkout only while the graph is built.
 func (e *Engine) baseGraph(ctx context.Context, a *attemptState, commit string, definition config.Gate, run gate.Options) (*codegraph.Graph, error) {
 	key := commit
 	if s := definition.Sources; s != nil {
 		key += "\x00" + strings.Join(s.Roots, "\x01") + "\x00" + strings.Join(s.Exclude, "\x01")
 	}
+	for {
+		g, build, owner := e.claimBaseGraph(key)
+		if g != nil {
+			return g, nil
+		}
+		if owner {
+			build.graph, build.err = e.checkoutGraph(ctx, a, commit, definition, run)
+			e.publishBaseGraph(key, build)
+			return build.graph, build.err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-build.done:
+		}
+		if build.err == nil {
+			return build.graph, nil
+		}
+		// The owner failed, possibly through its own cancellation; the next claim builds again.
+	}
+}
+
+// claimBaseGraph returns the cached graph, a build in progress to wait for, or a new build the caller owns.
+func (e *Engine) claimBaseGraph(key string) (*codegraph.Graph, *baseGraphBuild, bool) {
 	e.gateMu.Lock()
+	defer e.gateMu.Unlock()
 	for _, entry := range e.baseGraphs {
 		if entry.key == key {
-			e.gateMu.Unlock()
-			return entry.graph, nil
+			return entry.graph, nil, false
+		}
+	}
+	if build, ok := e.baseBuilds[key]; ok {
+		return nil, build, false
+	}
+	if e.baseBuilds == nil {
+		e.baseBuilds = make(map[string]*baseGraphBuild)
+	}
+	build := &baseGraphBuild{done: make(chan struct{})}
+	e.baseBuilds[key] = build
+	return nil, build, true
+}
+
+func (e *Engine) publishBaseGraph(key string, build *baseGraphBuild) {
+	e.gateMu.Lock()
+	delete(e.baseBuilds, key)
+	if build.err == nil {
+		e.baseGraphs = append(e.baseGraphs, baseGraphEntry{key: key, graph: build.graph})
+		if len(e.baseGraphs) > maxBaseGraphs {
+			e.baseGraphs = slices.Delete(e.baseGraphs, 0, len(e.baseGraphs)-maxBaseGraphs)
 		}
 	}
 	e.gateMu.Unlock()
+	close(build.done)
+}
+
+func (e *Engine) checkoutGraph(ctx context.Context, a *attemptState, commit string, definition config.Gate, run gate.Options) (*codegraph.Graph, error) {
 	path := e.runTemp(a.runID, "gate-base")
 	if path == "" {
 		return nil, errors.New("gate base worktree requires a run id")
@@ -286,12 +361,6 @@ func (e *Engine) baseGraph(ctx context.Context, a *attemptState, commit string, 
 	g, err := e.buildCheckout(ctx, path, commit, definition, run)
 	if err = errors.Join(err, e.removeGateBase(ctx, path)); err != nil {
 		return nil, err
-	}
-	e.gateMu.Lock()
-	defer e.gateMu.Unlock()
-	e.baseGraphs = append(e.baseGraphs, baseGraphEntry{key: key, graph: g})
-	if len(e.baseGraphs) > maxBaseGraphs {
-		e.baseGraphs = slices.Delete(e.baseGraphs, 0, len(e.baseGraphs)-maxBaseGraphs)
 	}
 	return g, nil
 }

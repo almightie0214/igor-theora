@@ -196,11 +196,12 @@ type Engine struct {
 	gateMu                sync.Mutex             // guards the gate reuse caches below; never held during gate work
 	priorGates            map[taskKey]*priorGate // last candidate gate per Task, across jobs of one attempt
 	priorSeq              uint64
-	baseGraphs            []baseGraphEntry    // recent base commit graphs, newest last
-	stopDeferred          map[taskKey]bool    // this tick's deferred stop checks while mergeMu is held, guarded by mu
-	defectRecorded        map[int]bool        // defect goal seqs already recorded, guarded by mu
-	touchWaits            map[string][]string // this tick's write-only observation, guarded by mu
-	switchHeld            []string            // this tick's deferred Tasks, guarded by mu
+	baseGraphs            []baseGraphEntry           // recent base commit graphs, newest last
+	baseBuilds            map[string]*baseGraphBuild // base graphs being built, shared by every caller of the same key
+	stopDeferred          map[taskKey]bool           // this tick's deferred stop checks while mergeMu is held, guarded by mu
+	defectRecorded        map[int]bool               // defect goal seqs already recorded, guarded by mu
+	touchWaits            map[string][]string        // this tick's write-only observation, guarded by mu
+	switchHeld            []string                   // this tick's deferred Tasks, guarded by mu
 	reset, stopping       bool
 	ctl                   control // fixed for the current tick under mu
 	backoff               time.Duration

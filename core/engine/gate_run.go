@@ -132,25 +132,38 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, 
 	}
 	priorChanges, baseChanges := gateChanges(priorRaw), gateChanges(baseRaw)
 	skipCommands := applyCommandReuse(&opts, definition, plan, prior != nil, priorChanges, baseChanges)
+	testSkips, graph, err := e.selectGateTests(ctx, a, root, definition, run, &opts, plan.tests, prior, base, priorChanges, baseChanges)
+	if err != nil {
+		return opts, nil, nil, err
+	}
+	if !plan.needPrior {
+		return opts, nil, graph, nil
+	}
+	return opts, &gateSkipRecord{GateRun: prior.runID, Diff: prior.candidate + ".." + a.candidate, Commands: append(skipCommands, testSkips...)}, graph, nil
+}
+
+// selectGateTests picks every test entry's cases over base..candidate or prior..candidate and returns the
+// candidate graph when selection built or reused one.
+func (e *Engine) selectGateTests(ctx context.Context, a *attemptState, root string, definition config.Gate, run gate.Options, opts *gate.Options, plans []testReuse, prior *priorGate, base string, priorChanges, baseChanges []gate.FileChange) ([]gateSkipCommand, *codegraph.Graph, error) {
 	sel := &caseSelector{root: root, cacheDir: e.gateCacheDir("codegraph"), definition: definition, build: e.graphBuildOptions()}
 	baseRange := &selectRange{changes: changePaths(baseChanges), from: func(ctx context.Context) (*codegraph.Graph, error) {
 		return e.baseGraph(ctx, a, base, definition, run)
 	}}
 	priorRange := baseRange
 	if prior != nil {
-		priorRange = &selectRange{changes: changePaths(priorChanges), from: func(context.Context) (*codegraph.Graph, error) { return prior.graph, nil }}
-		if prior.candidate == a.candidate {
+		// A run of every case built no graph; the prior candidate commit is then checked out like a base.
+		priorRange = &selectRange{changes: changePaths(priorChanges), from: func(ctx context.Context) (*codegraph.Graph, error) {
+			if prior.graph != nil {
+				return prior.graph, nil
+			}
+			return e.baseGraph(ctx, a, prior.candidate, definition, run)
+		}}
+		if prior.candidate == a.candidate && prior.graph != nil {
 			sel.cand = prior.graph
 		}
 	}
-	testSkips, err := sel.pickTests(ctx, &opts, plan.tests, baseRange, priorRange)
-	if err != nil {
-		return opts, nil, nil, err
-	}
-	if !plan.needPrior {
-		return opts, nil, sel.cand, nil
-	}
-	return opts, &gateSkipRecord{GateRun: prior.runID, Diff: prior.candidate + ".." + a.candidate, Commands: append(skipCommands, testSkips...)}, sel.cand, nil
+	skips, err := sel.pickTests(ctx, opts, plans, baseRange, priorRange)
+	return skips, sel.cand, err
 }
 
 func (e *Engine) planReuse(ctx context.Context, a *attemptState, root string, definition config.Gate, prior *priorGate) (reusePlan, error) {

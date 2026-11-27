@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -27,6 +28,8 @@ func TestGraphTestSelect(t *testing.T) {
 	t.Run("prior_gate_lifetime", checkPriorGateLifetime)
 	t.Run("pending_prune", fixtureBubble(checkPendingPrune))
 	t.Run("rounds", fixtureBubble(checkGraphSelectRounds))
+	t.Run("all_rerun", checkAllRerun)
+	t.Run("shared_base_graph", fixtureBubble(checkSharedBaseGraph))
 }
 
 func selectDecl(id, runner, testCase, hash string) codegraph.Decl {
@@ -191,10 +194,10 @@ func checkTestRerunPlan(t *testing.T) {
 		{"case_failed", []priorGateTest{{report: gate.TestReport{Completed: true, Failed: failed}}}, g, testReuse{prior: true, survivors: []string{"pkg::TestA"}}},
 		{"cut", []priorGateTest{{selected: []string{"pkg::TestA", "pkg::TestOther"}, report: gate.TestReport{Passed: []string{"pkg::TestA"}}}}, g, testReuse{prior: true, survivors: []string{"pkg::TestOther"}}},
 		{"cut_after_failure", []priorGateTest{{selected: []string{"pkg::TestA", "pkg::TestOther"}, report: gate.TestReport{Failed: failed}}}, g, testReuse{prior: true, survivors: []string{"pkg::TestA", "pkg::TestOther"}}},
-		{"cut_all", []priorGateTest{{all: true, report: gate.TestReport{Passed: []string{"pkg::TestOther"}}}}, g, testReuse{prior: true, survivors: []string{"pkg::TestA"}}},
+		{"cut_all", []priorGateTest{{all: true, report: gate.TestReport{Passed: []string{"pkg::TestOther"}}}}, g, testReuse{prior: true, unverified: true, passed: []string{"pkg::TestOther"}}},
 		{"pre_test_error", []priorGateTest{{report: gate.TestReport{PreTestError: true, Passed: []string{"pkg::TestA"}}}}, g, testReuse{}},
 		{"not_reached", nil, g, testReuse{}},
-		{"no_prior_graph", []priorGateTest{{report: gate.TestReport{Completed: true}}}, nil, testReuse{}},
+		{"passed_without_graph", []priorGateTest{{all: true, report: gate.TestReport{Completed: true}}}, nil, testReuse{prior: true}},
 	} {
 		if got := planTestReuse(&priorGate{tests: tc.record, graph: tc.graph}, 0, test); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: planTestReuse = %+v, want %+v", tc.name, got, tc.want)
@@ -266,15 +269,21 @@ func checkPendingPrune(t *testing.T) {
 
 // graphGate prepares and runs the four gate stages like gate.Run, scripting each test entry's structured report.
 type graphGate struct {
-	mu       sync.Mutex
-	calls    []gate.Options
-	prepared []string
-	released []string
-	entered  chan struct{}
-	outcome  func(call int, opt gate.TestOption) (gate.TestReport, bool)
+	mu        sync.Mutex
+	calls     []gate.Options
+	prepared  []string
+	released  []string
+	entered   chan struct{}
+	outcome   func(call int, opt gate.TestOption) (gate.TestReport, bool)
+	afterFail int           // gate call whose after_tests command fails
+	baseHold  chan struct{} // when set, a base checkout's prepare signals entered and waits for it
 }
 
 func (g *graphGate) Prepare(_ context.Context, dir string, items []gate.PrepareOption, _ gate.Options) ([]gate.CommandResult, func() error, error) {
+	if g.baseHold != nil && strings.HasSuffix(dir, "-gate-base") {
+		closeOnce(g.entered)
+		<-g.baseHold
+	}
 	g.mu.Lock()
 	g.prepared = append(g.prepared, dir)
 	g.mu.Unlock()
@@ -333,14 +342,14 @@ func (g *graphGate) Run(ctx context.Context, _ string, commands [][]string, opts
 	return report, nil
 }
 
-// The after_tests command fails only in the fourth call.
+// The after_tests command fails only in the afterFail call.
 func (g *graphGate) commands(emit func(gate.CommandResult), commands [][]string, opts gate.Options, after bool, call int) error {
 	for i, argv := range commands {
 		if opts.CommandOptions[i].AfterTests != after {
 			continue
 		}
 		result := gate.CommandResult{Argv: argv, DefinitionIndex: i}
-		if after && call == 4 {
+		if after && call == g.afterFail {
 			result.ExitCode, result.Stderr = 1, []byte("e2e failed\n")
 		}
 		emit(result)
@@ -375,22 +384,31 @@ func graphOutcome(call int, opt gate.TestOption) (gate.TestReport, bool) {
 	return rep, false
 }
 
-func seedGraphSelect(t *testing.T, f *fixture) {
-	t.Helper()
-	f.base = f.commit(map[string]string{
-		"theora.gate.json": selectGateFile,
+type graphEdit struct{ path, body string }
+
+const (
+	selectAGo     = "package project\n\nfunc A() int { return 1 }\n"
+	selectBGo     = "package project\n\nfunc B() int { return 2 }\n"
+	selectBEdited = "package project\n\nfunc B() int { return 2 + 0 }\n"
+)
+
+// selectFiles is a package with TestA reaching A and TestB reaching B, plus the given gate definition.
+func selectFiles(gateFile string) map[string]string {
+	return map[string]string{
+		"theora.gate.json": gateFile,
 		"deps.lock":        "v1\n",
-		"a.go":             "package project\n\nfunc A() int { return 1 }\n",
-		"b.go":             "package project\n\nfunc B() int { return 2 }\n",
+		"cfg.txt":          "v1\n",
+		"a.go":             selectAGo,
+		"b.go":             selectBGo,
 		"a_test.go":        "package project\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif A() != 1 {\n\t\tt.Fatal(\"A\")\n\t}\n}\n",
 		"b_test.go":        "package project\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {\n\tif B() != 2 {\n\t\tt.Fatal(\"B\")\n\t}\n}\n",
-	})
-	f.moveMain(f.base)
-	edits := []struct{ path, body string }{
-		{"a.go", "package project\n\nfunc A() int { return 1 + 0 }\n"},
-		{"b.go", "package project\n\nfunc B() int { return 2 + 0 }\n"},
-		{"t1.txt", "round 3\n"}, {"t1.txt", "round 4\n"}, {"t1.txt", "round 5\n"},
 	}
+}
+
+func seedGraphSelect(t *testing.T, f *fixture, gateFile string, edits []graphEdit) {
+	t.Helper()
+	f.base = f.commit(selectFiles(gateFile))
+	f.moveMain(f.base)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		edit := edits[min(n, len(edits)-1)]
 		return writeSubmit(edit.path, edit.body), nil
@@ -402,19 +420,15 @@ func seedGraphSelect(t *testing.T, f *fixture) {
 
 func checkGraphSelectRounds(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	seedGraphSelect(t, f)
-	g := &graphGate{entered: make(chan struct{}), outcome: graphOutcome}
+	seedGraphSelect(t, f, selectGateFile, []graphEdit{
+		{"a.go", "package project\n\nfunc A() int { return 1 + 0 }\n"}, {"b.go", selectBEdited},
+		{"t1.txt", "round 3\n"}, {"t1.txt", "round 4\n"}, {"t1.txt", "round 5\n"},
+	})
+	g := &graphGate{entered: make(chan struct{}), outcome: graphOutcome, afterFail: 4}
 	f.e.deps.Gate = g
 	clearSelection(t, f)
 	selectExecution(t, f, "task", "start", "g1/t1")
-	f.tick()
-	awaitSignal(t, f.waitCtx, g.entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
-	selectExecution(t, f, "task", "stop", "g1/t1")
-	f.tick()
-	awaitAttempt(f, j)
-	f.until(func() bool { return f.task("t1").Status == graph.Paused })
-	selectExecution(t, f, "task", "start", "g1/t1")
+	stopAtGate(t, f, g)
 	f.done()
 	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
 		t.Fatalf("task = %+v; %s", task, f.runSummary())
@@ -517,5 +531,120 @@ func assertSelectEvents(t *testing.T, f *fixture) {
 		if !strings.Contains(result.Output, fmt.Sprintf("read_output %q", fmt.Sprintf("gate-%d-%d", first.ID, k))) {
 			t.Fatalf("summary lacks reference %d: %s", k, result.Output)
 		}
+	}
+}
+
+const allGateFile = `{"tests":[{"runner":"go","config":["cfg.txt"]}],
+	"commands":[{"argv":["fixture","after"],"paths":["**"],"after_tests":true},{"argv":["fixture","pass"],"paths":["**"]}]}`
+
+// passingTests completes every selected case.
+func passingTests(_ int, opt gate.TestOption) (gate.TestReport, bool) {
+	return gate.TestReport{Runner: "go", Selected: caseIDs(opt), Passed: caseIDs(opt), Completed: true}, false
+}
+
+// A runner config change runs every case without building a graph; the next round still reuses that report.
+func checkAllRerun(t *testing.T) {
+	cfg := graphEdit{"cfg.txt", "v2\n"}
+	for _, tc := range []struct {
+		name      string
+		edits     []graphEdit
+		outcome   func(int, gate.TestOption) (gate.TestReport, bool)
+		afterFail int
+		stop      bool
+		want      [][]string
+	}{
+		{name: "after_tests_failed", edits: []graphEdit{cfg, {"b.go", selectBEdited}}, outcome: passingTests, afterFail: 1,
+			want: [][]string{{"all"}, {".::TestB"}}},
+		{name: "case_failed", edits: []graphEdit{cfg, {"b.go", selectBEdited}}, outcome: func(call int, opt gate.TestOption) (gate.TestReport, bool) {
+			if call == 1 {
+				return gate.TestReport{Runner: "go", Completed: true, Failed: []gate.TestFailure{{ID: ".::TestA", Test: "TestA", Excerpt: "boom"}}}, false
+			}
+			return passingTests(call, opt)
+		}, want: [][]string{{"all"}, {".::TestA,.::TestB"}}},
+		{name: "cut", edits: []graphEdit{{"b.go", selectBEdited}, cfg, {"t1.txt", "round 3\n"}}, stop: true, outcome: func(call int, opt gate.TestOption) (gate.TestReport, bool) {
+			switch call {
+			case 1:
+				return gate.TestReport{Runner: "go", Selected: caseIDs(opt), Completed: true, Failed: []gate.TestFailure{{ID: ".::TestB", Test: "TestB", Excerpt: "boom"}}}, false
+			case 2:
+				return gate.TestReport{Runner: "go", Passed: []string{".::TestB"}}, true
+			}
+			return passingTests(call, opt)
+		}, want: [][]string{{".::TestB"}, {"all"}, {".::TestA"}}},
+	} {
+		t.Run(tc.name, fixtureBubble(func(t *testing.T) {
+			f := newFixture(t, oneTask(), nil)
+			seedGraphSelect(t, f, allGateFile, tc.edits)
+			g := &graphGate{entered: make(chan struct{}), outcome: tc.outcome, afterFail: tc.afterFail}
+			f.e.deps.Gate = g
+			clearSelection(t, f)
+			selectExecution(t, f, "task", "start", "g1/t1")
+			if tc.stop {
+				stopAtGate(t, f, g)
+			}
+			f.done()
+			if task := f.task("t1"); task.Status != graph.Done {
+				t.Fatalf("task = %+v; %s", task, f.runSummary())
+			}
+			for i, want := range tc.want {
+				if i >= len(g.calls) {
+					t.Fatalf("gate calls = %d, want at least %d", len(g.calls), len(tc.want))
+				}
+				if got := selection(g.calls[i].Tests); !reflect.DeepEqual(got, want) {
+					t.Errorf("call %d tests = %q, want %q", i+1, got, want)
+				}
+			}
+		}))
+	}
+}
+
+// stopAtGate stops the Task while a gate call holds and starts it again.
+func stopAtGate(t *testing.T, f *fixture, g *graphGate) {
+	t.Helper()
+	f.tick()
+	awaitSignal(t, f.waitCtx, g.entered)
+	j := f.e.active[taskKey{"g1", "t1"}]
+	selectExecution(t, f, "task", "stop", "g1/t1")
+	f.tick()
+	awaitAttempt(f, j)
+	f.until(func() bool { return f.task("t1").Status == graph.Paused })
+	selectExecution(t, f, "task", "start", "g1/t1")
+}
+
+// Two runs asking for the same base graph at once share one checkout, prepare and build.
+func checkSharedBaseGraph(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	f.base = f.commit(selectFiles(selectGateFile))
+	g := &graphGate{entered: make(chan struct{}), baseHold: make(chan struct{})}
+	f.e.deps.Gate = g
+	definition, err := config.ParseGate([]byte(selectGateFile))
+	designOK(t, err)
+	type built struct {
+		graph *codegraph.Graph
+		err   error
+	}
+	results := make(chan built, 2)
+	start := func(runID int64) {
+		go func() {
+			graph, err := f.e.baseGraph(f.ctx, &attemptState{runID: runID}, f.base, definition, gate.Options{})
+			results <- built{graph, err}
+		}()
+	}
+	start(11)
+	awaitSignal(t, f.waitCtx, g.entered)
+	start(12)
+	synctest.Wait()
+	close(g.baseHold)
+	first, second := <-results, <-results
+	if first.err != nil || second.err != nil || first.graph == nil || first.graph != second.graph {
+		t.Fatalf("base graphs = %+v, %+v", first, second)
+	}
+	var checkouts []string
+	for _, call := range f.calls("AddWorktree") {
+		if strings.Contains(call, "-gate-base") {
+			checkouts = append(checkouts, call)
+		}
+	}
+	if len(checkouts) != 1 || len(g.prepared) != 1 || len(f.e.baseGraphs) != 1 || len(f.e.baseBuilds) != 0 {
+		t.Fatalf("checkouts = %q prepared = %q cached = %d building = %d", checkouts, g.prepared, len(f.e.baseGraphs), len(f.e.baseBuilds))
 	}
 }

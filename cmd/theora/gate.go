@@ -15,7 +15,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -89,7 +91,17 @@ func runProjectGate(ctx context.Context, project string, definition config.Gate,
 	}
 	opts.Tests, err = engine.SelectTests(ctx, engine.TestSelection{
 		Root: project, CacheDir: filepath.Join(project, ".theora", "codegraph"), Definition: definition, Changes: changed, All: all,
-		BaseGraph: func(ctx context.Context) (*codegraph.Graph, error) { return gateBaseGraph(ctx, project, definition) },
+		BaseGraph: func(ctx context.Context) (*codegraph.Graph, error) {
+			git, err := openGateGit(ctx, project)
+			if err != nil {
+				return nil, err
+			}
+			base, err := gateMergeBase(ctx, git, project)
+			if err != nil {
+				return nil, err
+			}
+			return gateBaseGraph(ctx, git, project, base, definition)
+		},
 	})
 	if err != nil {
 		return gate.Report{}, err
@@ -97,22 +109,19 @@ func runProjectGate(ctx context.Context, project string, definition config.Gate,
 	return runNativeGate(ctx, project, definition.CommandArgvs(), opts, gate.Run)
 }
 
-// gateBaseGraph checks the merge base out under .theora/tmp; its own prepare step links dependencies only while
-// the graph is built, before the checkout is removed.
-func gateBaseGraph(ctx context.Context, project string, definition config.Gate) (g *codegraph.Graph, err error) {
-	base, err := gateMergeBase(ctx, project)
-	if err != nil {
-		return nil, err
-	}
+// gateBaseGraph checks base out under .theora/tmp through core/gitops, whose ownership record lets the removal
+// also clear a checkout that failed or was cancelled after the claim. The commit's own prepare step links
+// dependencies only while the graph is built, before the checkout is removed.
+func gateBaseGraph(ctx context.Context, git gateGit, project, base string, definition config.Gate) (g *codegraph.Graph, err error) {
 	path := filepath.Join(project, ".theora", "tmp", fmt.Sprintf("run-%d-gate-base", os.Getpid()))
-	if _, err := gateGitOutput(ctx, project, "worktree", "add", "--detach", "--quiet", path, base); err != nil {
-		return nil, err
-	}
 	defer func() {
-		if _, removeErr := gateGitOutput(context.WithoutCancel(ctx), project, "worktree", "remove", "--force", path); removeErr != nil {
+		if removeErr := git.repo.RemoveWorktree(context.WithoutCancel(ctx), path, ""); removeErr != nil {
 			err = errors.Join(err, removeErr)
 		}
 	}()
+	if err := git.repo.AddWorktree(ctx, path, "", base); err != nil {
+		return nil, err
+	}
 	if data, readErr := os.ReadFile(filepath.Join(path, "theora.gate.json")); readErr == nil {
 		if own, parseErr := config.ParseGate(data); parseErr == nil && len(own.Prepare) > 0 {
 			_, cleanup, prepErr := gate.Prepare(ctx, path, engine.GateOptions(own).Prepare, gate.Options{PrepareCacheDir: filepath.Join(project, ".theora", "prepare")})
@@ -125,20 +134,60 @@ func gateBaseGraph(ctx context.Context, project string, definition config.Gate) 
 	return engine.BuildGraph(ctx, path, filepath.Join(project, ".theora", "codegraph"), definition, codegraph.BuildOptions{})
 }
 
-// gateExcludeTheora adds /.theora/ to the repository's info/exclude, never to a tracked .gitignore.
+// gateGit runs every gate Git command through core/gitops, which disables hooks and fsmonitor.
+type gateGit struct {
+	repo *gitops.Repo
+	dir  string
+}
+
+// Engine project root checks do not apply here: a linked worktree still runs its own gate. Like the gate's
+// commands, the CLI uses the Git on PATH; without one the project has no repository.
+func openGateGit(ctx context.Context, project string) (gateGit, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return gateGit{}, err
+	}
+	repo, _, failures := gitops.InspectProject(ctx, project)
+	if repo == nil {
+		return gateGit{}, errors.Join(failures...)
+	}
+	return gateGit{repo: repo, dir: project}, nil
+}
+
+func (g gateGit) output(ctx context.Context, args ...string) (string, error) {
+	out, err := g.repo.Local(ctx, g.dir, args...)
+	if err != nil {
+		return "", fmt.Errorf("gate git: %w", err)
+	}
+	return out, nil
+}
+
+// gateNoRepository reports a missing Git executable or a project outside any repository.
+func gateNoRepository(err error) bool {
+	return err != nil && (errors.Is(err, exec.ErrNotFound) || strings.Contains(err.Error(), "(cause: not_repository)"))
+}
+
+// gateExcludeTheora adds /.theora/ to the repository's info/exclude, never to a tracked .gitignore. The file is
+// replaced only with complete contents, so a failed write keeps the existing rules.
 func gateExcludeTheora(ctx context.Context, project string) error {
-	result, err := gate.RunCommand(ctx, project, []string{"git", "rev-parse", "--git-path", "info/exclude"}, gate.Options{})
-	if errors.Is(err, exec.ErrNotFound) || (err != nil && strings.Contains(string(result.Stderr), "not a git repository")) {
+	git, err := openGateGit(ctx, project)
+	if gateNoRepository(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("locate git exclude: %w: %s", err, result.Stderr)
+		return err
 	}
-	path := strings.TrimSpace(string(result.Stdout))
+	out, err := git.output(ctx, "rev-parse", "--git-path", "info/exclude")
+	if gateNoRepository(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("locate git exclude: %w", err)
+	}
+	path := strings.TrimSpace(out)
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(project, path)
 	}
-	data, err := os.ReadFile(path)
+	data, err := fileio.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -153,7 +202,7 @@ func gateExcludeTheora(ctx context.Context, project string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, "/.theora/\n"...), 0644)
+	return fileio.WriteFile(path, append(data, "/.theora/\n"...), 0644)
 }
 
 func runNativeGate(ctx context.Context, project string, commands [][]string, opts gate.Options, run func(context.Context, string, [][]string, gate.Options) (gate.Report, error)) (gate.Report, error) {
@@ -188,23 +237,26 @@ func gateCommandOutput(ctx context.Context, project string, out io.Writer, repor
 }
 
 func gateRevision(ctx context.Context, project string) string {
-	// RunCommand excludes Git overrides and locale variables from the environment.
-	head, err := gate.RunCommand(ctx, project, []string{"git", "rev-parse", "HEAD"}, gate.Options{})
-	if errors.Is(err, exec.ErrNotFound) || (err != nil && strings.Contains(string(head.Stderr), "fatal: not a git repository")) {
+	git, err := openGateGit(ctx, project)
+	if err == nil {
+		var head string
+		head, err = git.output(ctx, "rev-parse", "HEAD")
+		revision := strings.TrimSpace(head)
+		if err == nil && len(revision) == 40 {
+			status, err := git.output(ctx, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+			switch {
+			case err != nil:
+				return "unknown"
+			case status != "":
+				return revision + " dirty"
+			}
+			return revision + " clean"
+		}
+	}
+	if gateNoRepository(err) {
 		return "none"
 	}
-	revision := strings.TrimSpace(string(head.Stdout))
-	if err != nil || head.StdoutTruncated || len(revision) != 40 {
-		return "unknown"
-	}
-	status, err := gate.RunCommand(ctx, project, []string{"git", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}, gate.Options{})
-	if err != nil {
-		return "unknown"
-	}
-	if len(status.Stdout) != 0 {
-		return revision + " dirty"
-	}
-	return revision + " clean"
+	return "unknown"
 }
 
 func gateTargetLabel(run store.Run) string {
@@ -228,7 +280,11 @@ func gateTargetLabel(run store.Run) string {
 }
 
 func gateChangedFiles(ctx context.Context, project string) ([]gate.FileChange, error) {
-	base, err := gateMergeBase(ctx, project)
+	git, err := openGateGit(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	base, err := gateMergeBase(ctx, git, project)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +295,7 @@ func gateChangedFiles(ctx context.Context, project string) ([]gate.FileChange, e
 		{"diff", "--name-only", "--no-renames", "-z", "--"},
 		{"ls-files", "--others", "--exclude-standard", "-z"},
 	} {
-		output, err := gateGitOutput(ctx, project, args...)
+		output, err := git.output(ctx, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +326,11 @@ func gateChangedFiles(ctx context.Context, project string) ([]gate.FileChange, e
 }
 
 func gateTrackedFiles(ctx context.Context, project string) ([]gate.FileChange, error) {
-	output, err := gateGitOutput(ctx, project, "ls-files", "-z")
+	git, err := openGateGit(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	output, err := git.output(ctx, "ls-files", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +357,7 @@ func gateEngineFile(file string) bool {
 	return file == ".theora" || strings.HasPrefix(file, ".theora/")
 }
 
-func gateMergeBase(ctx context.Context, project string) (string, error) {
+func gateMergeBase(ctx context.Context, git gateGit, project string) (string, error) {
 	branch := "main"
 	configPath := filepath.Join(project, ".theora", "config", "theora.json")
 	if _, err := os.Stat(configPath); err == nil {
@@ -309,11 +369,11 @@ func gateMergeBase(ctx context.Context, project string) (string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	upstream, err := gateGitOutput(ctx, project, "rev-parse", "--symbolic-full-name", branch+"@{upstream}")
+	upstream, err := git.output(ctx, "rev-parse", "--symbolic-full-name", branch+"@{upstream}")
 	if err != nil {
 		return "", err
 	}
-	base, err := gateGitOutput(ctx, project, "merge-base", strings.TrimSpace(upstream), "HEAD")
+	base, err := git.output(ctx, "merge-base", strings.TrimSpace(upstream), "HEAD")
 	return strings.TrimSpace(base), err
 }
 
@@ -339,17 +399,6 @@ func gateWorktreeFileExists(dir, name string) (bool, error) {
 		}
 		name = rest
 	}
-}
-
-func gateGitOutput(ctx context.Context, project string, args ...string) (string, error) {
-	result, err := gate.RunCommand(ctx, project, append([]string{"git"}, args...), gate.Options{})
-	if err != nil {
-		return "", fmt.Errorf("gate changed paths: %w: %s", err, result.Stderr)
-	}
-	if result.StdoutTruncated {
-		return "", fmt.Errorf("gate changed paths: git output truncated")
-	}
-	return string(result.Stdout), nil
 }
 
 func draftGate(project string, out io.Writer) error {

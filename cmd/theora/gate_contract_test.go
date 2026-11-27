@@ -96,11 +96,7 @@ func gitBlobHash(t *testing.T, ctx context.Context, dir, content string) string 
 	t.Helper()
 	file := filepath.Join(t.TempDir(), "blob.txt")
 	writeTestFile(t, file, content)
-	out, err := gateGitOutput(ctx, dir, "hash-object", file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(out)
+	return strings.TrimSpace(gitText(t, ctx, dir, "hash-object", file))
 }
 
 func caseGateJUnitCleanup(t *testing.T) {
@@ -121,9 +117,7 @@ func caseGateJUnitCleanup(t *testing.T) {
 	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "seed junit gate")
 	originGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
 
-	head, err := gateGitOutput(ctx, dir, "rev-parse", "HEAD")
-	designOK(t, err)
-	cleanLine := "revision: " + strings.TrimSpace(head) + " clean\n"
+	cleanLine := "revision: " + strings.TrimSpace(gitText(t, ctx, dir, "rev-parse", "HEAD")) + " clean\n"
 	junitPath := filepath.Join(dir, "out", "junit.xml")
 
 	for _, args := range [][]string{{"gate"}, {"gate", "--all"}} {
@@ -191,28 +185,85 @@ func TestGateGraphSelect(t *testing.T) {
 	originGit(t, repo, "add", "-A")
 	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "seed graph gate")
 	originGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-	head, err := gateGitOutput(ctx, dir, "rev-parse", "HEAD")
-	designOK(t, err)
+	head := strings.TrimSpace(gitText(t, ctx, dir, "rev-parse", "HEAD"))
 	for run := 1; run <= 2; run++ {
-		checkUnchangedGraphGate(t, dir, strings.TrimSpace(head), run)
+		checkUnchangedGraphGate(t, dir, head, run)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".gitignore")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf(".gitignore written: %v", err)
 	}
+	marker := installCheckoutHook(t, ctx, dir)
 	writeTestFile(t, filepath.Join(dir, "a.go"), "package graph\n\nfunc A() int { return 1 + 0 }\n")
 	code, out, stderr := invoke(t, dir, "gate")
 	if code != 0 || stderr != "" || !strings.Contains(out, "TestUsesA") || strings.Contains(out, "TestUsesB") || !strings.Contains(out, "skipped: prepare cache hit\n") {
 		t.Fatalf("changed declaration: code=%d stderr=%q out=%q", code, stderr, out)
 	}
-	status, err := gateGitOutput(ctx, dir, "status", "--porcelain", "--untracked-files=all")
-	designOK(t, err)
-	worktrees, err := gateGitOutput(ctx, dir, "worktree", "list", "--porcelain")
-	designOK(t, err)
-	if status != " M a.go\n" || strings.Count(worktrees, "worktree ") != 1 {
-		t.Fatalf("status=%q worktrees=%q", status, worktrees)
+	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("base checkout ran a repository hook: %v", err)
+	}
+	if status := gitText(t, ctx, dir, "status", "--porcelain", "--untracked-files=all"); status != " M a.go\n" {
+		t.Fatalf("status=%q", status)
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "deps")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("prepare link left in the checkout: %v", err)
+	}
+	checkCancelledGateBase(t, ctx, dir, head)
+}
+
+func gitText(t *testing.T, ctx context.Context, dir string, args ...string) string {
+	t.Helper()
+	git, err := openGateGit(ctx, dir)
+	designOK(t, err)
+	out, err := git.output(ctx, args...)
+	designOK(t, err)
+	return out
+}
+
+// installCheckoutHook installs a post-checkout hook and proves a plain git checkout runs it.
+func installCheckoutHook(t *testing.T, ctx context.Context, dir string) string {
+	t.Helper()
+	marker := filepath.Join(t.TempDir(), "hook-ran")
+	hook := filepath.Join(dir, ".git", "hooks", "post-checkout")
+	writeTestFile(t, hook, "#!/bin/sh\necho ran > '"+filepath.ToSlash(marker)+"'\n")
+	designOK(t, os.Chmod(hook, 0755))
+	control := filepath.Join(t.TempDir(), "control")
+	for _, argv := range [][]string{{"git", "worktree", "add", "--detach", "--quiet", control, "HEAD"}, {"git", "worktree", "remove", "--force", control}} {
+		if result, err := gate.RunCommand(ctx, dir, argv, gate.Options{}); err != nil {
+			t.Fatalf("%q: %v %s", argv, err, result.Stderr)
+		}
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("control checkout did not run the hook: %v", err)
+	}
+	designOK(t, os.Remove(marker))
+	return marker
+}
+
+// A base checkout cancelled after its claim leaves neither the checkout nor its ownership record.
+func checkCancelledGateBase(t *testing.T, ctx context.Context, dir, head string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "theora.gate.json"))
+	designOK(t, err)
+	definition, err := config.ParseGate(data)
+	designOK(t, err)
+	git, err := openGateGit(ctx, dir)
+	designOK(t, err)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := gateBaseGraph(cancelled, git, dir, head, definition); err == nil {
+		t.Fatal("cancelled base checkout succeeded")
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, ".theora", "tmp"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.Contains(entry.Name(), "gate-base") {
+			t.Fatalf("cancelled base checkout left %s", entry.Name())
+		}
+	}
+	if worktrees := gitText(t, ctx, dir, "worktree", "list", "--porcelain"); strings.Count(worktrees, "worktree ") != 1 {
+		t.Fatalf("worktrees=%q", worktrees)
 	}
 }
 
