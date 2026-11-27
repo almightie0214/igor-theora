@@ -16,6 +16,7 @@ func TestDecisionView(t *testing.T) {
 	t.Run("history attribution filters and pages", checkDecisionViewPages)
 	t.Run("source advice lifetime and separate commits", checkDecisionViewAdvice)
 	t.Run("unlinked responses questions and deleted room", checkDecisionViewLinks)
+	t.Run("human answer source variants", checkDecisionViewAnswerSources)
 	t.Run("one snapshot across source reads", checkDecisionViewSnapshot)
 	t.Run("invalid and broken sources", checkDecisionViewErrors)
 	t.Run("decimal wire identities", checkDecisionViewWire)
@@ -325,5 +326,87 @@ func checkDecisionViewErrors(t *testing.T) {
 	_, err = s.DecisionDetail(cancelled, seq)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func checkDecisionViewAnswerSources(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode string
+	}{
+		{"chat answer includes source entries in order and body", "chat"},
+		{"deleted source turn keeps source_turn without source", "gone"},
+		{"tell answer omits source and source_turn", "tell"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := t.Context(), designAt()
+			ref, run, d := decisionHistoryStart(t, s)
+			q := decisionSourceQuestion(t, s, run, "source variant", d.Seq)
+			r, _ := decisionHistoryReview(t, s, q, "human")
+			var seq int64
+			designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=?`, r.ID).Scan(&seq), nil)
+			var chat, qTurn, srcTurn, inputID int64
+			const humanWords, interpBody = "정확도 위주로 가", "설계자 해석 본문"
+			if tc.mode == "tell" {
+				designError(t, s.Tell(ctx, ref, "직접 tell 답", "human"), nil)
+			} else {
+				var err error
+				chat, qTurn, err = s.seedTaskQuestion(ctx, ref, seq, "", "sandbox", taskQuestionBody, at)
+				designError(t, err, nil)
+				turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{
+					Text:        humanWords,
+					Attachments: []DesignAttachment{{Name: "spec.txt", Mime: "text/plain", Data: []byte("s")}},
+				}, at)
+				designError(t, err, nil)
+				srcTurn = turn.ID
+				designRun := claimAnswerSourceTurn(t, s, chat, turn.ID, turn.EditVersion)
+				inputID = completeTaskAnswer(t, s, turn.ID, designRun, seq, interpBody)
+				designError(t, s.FinishRun(ctx, designRun, "succeeded", "", "{}", at), nil)
+				if tc.mode == "gone" {
+					_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id=?`, ref.GoalID)
+					designError(t, err, nil)
+					designError(t, s.DeleteDesignChat(ctx, chat), nil)
+				}
+			}
+			v := decisionViewDetail(t, s, d)
+			answers := v.Questions[0].Advice[0].HumanQuestion.Answers
+			if len(answers) != 1 {
+				t.Fatalf("answers=%+v", answers)
+			}
+			assertDecisionAnswerSource(t, tc.mode, answers[0], chat, seq, inputID, qTurn, srcTurn, humanWords, interpBody)
+		})
+	}
+}
+
+func assertDecisionAnswerSource(t *testing.T, mode string, got DecisionHumanAnswer, chat, seq, inputID, qTurn, srcTurn int64, humanWords, interpBody string) {
+	t.Helper()
+	raw, err := json.Marshal(got)
+	designError(t, err, nil)
+	var wire map[string]any
+	designError(t, json.Unmarshal(raw, &wire), nil)
+	want := DecisionHumanAnswer{InputID: got.InputID, Body: "직접 tell 답", At: got.At}
+	wantHasSource, wantHasTurn := false, false
+	if mode != "tell" {
+		want.Body, want.SourceTurn, wantHasTurn = interpBody, strconv.FormatInt(srcTurn, 10), true
+	}
+	if mode == "chat" {
+		wantHasSource = true
+		want.Source = &AnswerSource{
+			Chat: chat, Question: seq, Input: inputID, From: qTurn, To: srcTurn,
+			Entries: []AnswerEntry{
+				{Turn: qTurn, Role: "question", Text: taskQuestionBody},
+				{Turn: srcTurn, Role: "human", Text: humanWords, Attachments: []string{"spec.txt"}},
+				{Turn: srcTurn, Role: "designer", Text: "접수"},
+			},
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s answer:\n got=%+v\nwant=%+v", mode, got, want)
+	}
+	_, hasSource := wire["source"]
+	_, hasTurn := wire["source_turn"]
+	if hasSource != wantHasSource || hasTurn != wantHasTurn {
+		t.Fatalf("%s wire keys source=%v turn=%v raw=%s", mode, hasSource, hasTurn, raw)
 	}
 }

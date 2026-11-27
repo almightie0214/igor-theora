@@ -4,6 +4,7 @@ import { StatusIndicator } from '../../parts/controls';
 import { SourceBox } from '../../parts/surfaces';
 import { processText } from '../../shell/names';
 import { TimeTag } from '../../parts/controls';
+import { AnswerSourceView } from '../detail/AnswerSource';
 import {
   decisionChatHref, decisionLinkHref, decisionRunHref, decisionVerdictLabel,
   decisionVerdictTone, isChatLinkedInHistory, isPositiveSeq,
@@ -56,10 +57,10 @@ function HumanQuestionHistory({ item, question, now, onNavigate }: {
     <p><DecisionChatLink item={item} chatId={question.chat_id} label={t('관련 대화')} turn={question.turn_id} onNavigate={onNavigate} /></p>
     {answers.length > 0 ? answers.map(answer => <div key={answer.input_id} className="decision-history">
       <span>
-        {t('사람 답')} · {t('원천 입력')} #{answer.input_id}
+        {t('원천 입력')} #{answer.input_id}
         {answer.source_turn ? ` · #${answer.source_turn}` : ''} · <TimeTag at={answer.at} now={now} />
       </span>
-      <p data-user>{answer.body}</p>
+      <AnswerSourceView body={answer.body} sourceTurn={answer.source_turn} source={answer.source} />
     </div>) : t('답 미기록')}
   </div>;
 }

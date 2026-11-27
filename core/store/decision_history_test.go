@@ -174,6 +174,8 @@ func checkDecisionHistoryHuman(t *testing.T) {
 	h := after.Questions[0].Advice[0].HumanQuestion
 	want := *v.Questions[0].Advice[0].HumanQuestion
 	want.ChatID, want.TurnID = "", ""
+	want.Answers = append([]DecisionHumanAnswer(nil), want.Answers...)
+	want.Answers[0].Source = nil
 	if after.TaskChat != "" || !reflect.DeepEqual(*h, want) {
 		t.Fatal("room deletion removed canonical history", after)
 	}
@@ -187,10 +189,19 @@ func checkDecisionHistoryAnswers(t *testing.T, s *Store, v DecisionView, seq, ch
 	if h == nil {
 		t.Fatal("missing human question")
 	}
-	var body, atText, event, answerAt string
+	var body, atText, answerAt string
+	var turnID int64
 	designError(t, s.db.QueryRow(`SELECT r.result,h.at FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE h.id=?`, seq).Scan(&body, &atText), nil)
-	designError(t, s.db.QueryRow(`SELECT CAST(source_turn AS TEXT),created_at FROM task_inputs WHERE id=?`, id).Scan(&event, &answerAt), nil)
-	want := DecisionHumanQuestion{Seq: fmt.Sprint(seq), Body: body, At: atText, ChatID: fmt.Sprint(chat), TurnID: fmt.Sprint(display), Answers: []DecisionHumanAnswer{{InputID: fmt.Sprint(id), SourceTurn: event, Body: "사람의 답", At: answerAt}}}
+	designError(t, s.db.QueryRow(`SELECT source_turn,created_at FROM task_inputs WHERE id=?`, id).Scan(&turnID, &answerAt), nil)
+	wantSource := &AnswerSource{
+		Chat: chat, Question: seq, Input: id, From: display, To: turnID,
+		Entries: []AnswerEntry{
+			{Turn: display, Role: "question", Text: taskQuestionBody},
+			{Turn: turnID, Role: "human", Text: "사람의 답"},
+			{Turn: turnID, Role: "designer", Text: "접수"},
+		},
+	}
+	want := DecisionHumanQuestion{Seq: fmt.Sprint(seq), Body: body, At: atText, ChatID: fmt.Sprint(chat), TurnID: fmt.Sprint(display), Answers: []DecisionHumanAnswer{{InputID: fmt.Sprint(id), SourceTurn: fmt.Sprint(turnID), Body: "사람의 답", At: answerAt, Source: wantSource}}}
 	if !reflect.DeepEqual(*h, want) {
 		t.Fatal("canonical chat answer changed", h, want)
 	}
@@ -201,7 +212,7 @@ func checkDecisionHistoryAnswers(t *testing.T, s *Store, v DecisionView, seq, ch
 	if !reflect.DeepEqual([]any{tell.ChatID, tell.TurnID, len(tell.Answers)}, []any{"", "", 1}) {
 		t.Fatal("tell without display", tell)
 	}
-	if tell.Answers[0].Body != "상세 tell 답" {
+	if tell.Answers[0].Body != "상세 tell 답" || tell.Answers[0].SourceTurn != "" || tell.Answers[0].Source != nil {
 		t.Fatal(tell.Answers)
 	}
 }

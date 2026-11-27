@@ -250,6 +250,22 @@ func decisionReadHumanHistory(t *testing.T, advice map[string]any, ids decisionR
 			t.Fatal("answer must retain source identity and time", key, answer)
 		}
 	}
+	decisionReadAnswerSource(t, answer, marker)
+}
+
+func decisionReadAnswerSource(t *testing.T, answer map[string]any, marker string) {
+	t.Helper()
+	src, ok := answer["source"].(map[string]any)
+	entries, entriesOK := src["entries"].([]any)
+	if !ok || !entriesOK || len(entries) != 3 {
+		t.Fatal("accepted chat answer must include source entries", answer)
+	}
+	for i, want := range [][2]string{{"question", marker + " display"}, {"human", marker + " answer"}, {"designer", "accepted"}} {
+		entry := entries[i].(map[string]any)
+		if entry["role"] != want[0] || entry["text"] != want[1] {
+			t.Fatalf("source entry %d = %+v; want %v", i, entry, want)
+		}
+	}
 }
 
 func decisionReadHistoryItem(t *testing.T, body map[string]any, key string) map[string]any {

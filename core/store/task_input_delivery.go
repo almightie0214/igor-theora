@@ -20,11 +20,13 @@ type TaskInput struct {
 }
 
 type TaskInputState struct {
-	ID       int64     `json:"id"`
-	Kind     string    `json:"kind"`
-	Question int64     `json:"question"`
-	At       time.Time `json:"at"`
-	Body     string    `json:"body,omitempty"`
+	ID         int64         `json:"id"`
+	Kind       string        `json:"kind"`
+	Question   int64         `json:"question"`
+	At         time.Time     `json:"at"`
+	Body       string        `json:"body,omitempty"`
+	SourceTurn int64         `json:"source_turn,omitempty"`
+	Source     *AnswerSource `json:"source,omitempty"`
 }
 
 type TaskRequestInput struct {
@@ -33,28 +35,47 @@ type TaskRequestInput struct {
 	Question int64  `json:"question"`
 }
 
-// PendingTaskInputsByTask reads board metadata without loading input bodies.
-func (s *Store) PendingTaskInputsByTask(ctx context.Context) (map[string][]TaskInputState, error) {
-	return s.pendingInputStates(ctx, "''", "")
+type pendingInputQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-func (s *Store) TaskPendingInputs(ctx context.Context, ref graph.TaskRef) ([]TaskInputState, error) {
+// PendingTaskInputsByTask reads board metadata without loading input bodies.
+func (s *Store) PendingTaskInputsByTask(ctx context.Context) (map[string][]TaskInputState, error) {
+	return pendingInputStates(ctx, s.db, "''", "0", "")
+}
+
+func (s *Store) TaskPendingInputs(ctx context.Context, ref graph.TaskRef) (inputs []TaskInputState, err error) {
 	if ref.GoalID == "" || ref.ID == "" {
 		return nil, fmt.Errorf("pending inputs require a single task")
 	}
-	byTask, err := s.pendingInputStates(ctx, "body", " AND goal_id=? AND task_id=?", ref.GoalID, ref.ID)
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	inputs := byTask[ref.GoalID+"/"+ref.ID]
+	defer rollback(tx, &err)
+	byTask, err := pendingInputStates(ctx, tx, "body", "COALESCE(source_turn,0)", " AND goal_id=? AND task_id=?", ref.GoalID, ref.ID)
+	if err != nil {
+		return nil, err
+	}
+	inputs = byTask[ref.GoalID+"/"+ref.ID]
 	if inputs == nil {
 		inputs = []TaskInputState{}
 	}
-	return inputs, nil
+	for i := range inputs {
+		if inputs[i].Kind != "human_answer" || inputs[i].SourceTurn == 0 {
+			continue
+		}
+		src, err := optionalAnswerSource(ctx, tx, ref.GoalID, inputs[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		inputs[i].Source = src
+	}
+	return inputs, tx.Commit()
 }
 
-func (s *Store) pendingInputStates(ctx context.Context, body, filter string, args ...any) (map[string][]TaskInputState, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT goal_id,task_id,id,kind,COALESCE(source_question,0),created_at,`+body+`
+func pendingInputStates(ctx context.Context, q pendingInputQueryer, body, turn, filter string, args ...any) (map[string][]TaskInputState, error) {
+	rows, err := q.QueryContext(ctx, `SELECT goal_id,task_id,id,kind,COALESCE(source_question,0),created_at,`+body+`,`+turn+`
  FROM task_inputs WHERE delivered_run IS NULL`+filter+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query pending input states: %w", err)
@@ -64,7 +85,7 @@ func (s *Store) pendingInputStates(ctx context.Context, body, filter string, arg
 	for rows.Next() {
 		var goal, task, at string
 		var input TaskInputState
-		if err := rows.Scan(&goal, &task, &input.ID, &input.Kind, &input.Question, &at, &input.Body); err != nil {
+		if err := rows.Scan(&goal, &task, &input.ID, &input.Kind, &input.Question, &at, &input.Body, &input.SourceTurn); err != nil {
 			return nil, fmt.Errorf("read pending input state: %w", err)
 		}
 		if input.At, err = time.Parse(time.RFC3339, at); err != nil {

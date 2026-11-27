@@ -156,5 +156,8 @@
   "일치하는 결정이 없습니다.": "No matching decisions.",
   "정렬은 현재 페이지 안에만 적용됩니다.": "Sorting applies only within the current page.",
   "결정 {0}개": "{0} decisions",
-  "결정·응답 검색": "Search decisions and responses"
+  "결정·응답 검색": "Search decisions and responses",
+  "사람 원문": "Human original",
+  "설계자 해석 · 사람 결정 아님": "Designer interpretation · not a human decision",
+  "원문 대화 없음": "No original chat"
 }

@@ -36,10 +36,11 @@ type DecisionHumanQuestion struct {
 
 // A human answer names the accepted design turn; Tell and advisor answers have none.
 type DecisionHumanAnswer struct {
-	InputID    string `json:"input_id"`
-	SourceTurn string `json:"source_turn,omitempty"`
-	Body       string `json:"body"`
-	At         string `json:"at"`
+	InputID    string        `json:"input_id"`
+	SourceTurn string        `json:"source_turn,omitempty"`
+	Body       string        `json:"body"`
+	At         string        `json:"at"`
+	Source     *AnswerSource `json:"source,omitempty"`
 }
 
 func decisionIdentity(id int64) string {
@@ -130,8 +131,9 @@ func decisionQuestions(ctx context.Context, tx *sql.Tx, d Decision) ([]DecisionQ
 
 func decisionHumanQuestion(ctx context.Context, tx *sql.Tx, advisorRun int64) (*DecisionHumanQuestion, error) {
 	q := &DecisionHumanQuestion{Answers: []DecisionHumanAnswer{}}
-	err := tx.QueryRowContext(ctx, `SELECT h.id,h.at,COALESCE(r.result,'')
- FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE h.advisor_run=?`, advisorRun).Scan(&q.Seq, &q.At, &q.Body)
+	var goal string
+	err := tx.QueryRowContext(ctx, `SELECT h.id,h.goal_id,h.at,COALESCE(r.result,'')
+ FROM human_questions h JOIN runs r ON r.id=h.advisor_run WHERE h.advisor_run=?`, advisorRun).Scan(&q.Seq, &goal, &q.At, &q.Body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("advisor human result has no recorded question")
 	}
@@ -144,34 +146,71 @@ func decisionHumanQuestion(ctx context.Context, tx *sql.Tx, advisorRun int64) (*
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	q.Answers, err = decisionHumanAnswers(ctx, tx, q.Seq)
+	q.Answers, err = decisionHumanAnswers(ctx, tx, goal, q.Seq)
 	return q, err
 }
 
-func decisionHumanAnswers(ctx context.Context, tx *sql.Tx, question string) ([]DecisionHumanAnswer, error) {
+func decisionHumanAnswers(ctx context.Context, tx *sql.Tx, goal, question string) ([]DecisionHumanAnswer, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id,source_turn,body,created_at FROM task_inputs
  WHERE kind='human_answer' AND source_question=? ORDER BY id`, question)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []DecisionHumanAnswer{}
+	type rawAnswer struct {
+		input int64
+		turn  sql.NullInt64
+		body  string
+		at    string
+	}
+	var raw []rawAnswer
 	for rows.Next() {
-		var a DecisionHumanAnswer
-		var input int64
-		var turn sql.NullInt64
-		if err := rows.Scan(&input, &turn, &a.Body, &a.At); err != nil {
+		var r rawAnswer
+		if err := rows.Scan(&r.input, &r.turn, &r.body, &r.at); err != nil {
 			return nil, err
 		}
-		source, err := decisionInputSource(ctx, tx, input)
+		raw = append(raw, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	out := make([]DecisionHumanAnswer, 0, len(raw))
+	for _, r := range raw {
+		source, err := decisionInputSource(ctx, tx, r.input)
 		if err != nil {
 			return nil, err
 		}
 		if source == 0 {
 			return nil, errors.New("human answer differs from its decision question source")
 		}
-		a.InputID, a.SourceTurn = decisionIdentity(input), decisionIdentity(turn.Int64)
+		a := DecisionHumanAnswer{
+			InputID:    decisionIdentity(r.input),
+			SourceTurn: decisionIdentity(r.turn.Int64),
+			Body:       r.body,
+			At:         r.at,
+		}
+		if r.turn.Valid {
+			src, err := optionalAnswerSource(ctx, tx, goal, r.input)
+			if err != nil {
+				return nil, err
+			}
+			a.Source = src
+		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	return out, nil
+}
+
+func optionalAnswerSource(ctx context.Context, tx *sql.Tx, goal string, input int64) (*AnswerSource, error) {
+	src, err := answerSource(ctx, tx, goal, input)
+	if errors.Is(err, ErrAnswerSourceGone) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &src, nil
 }

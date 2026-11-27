@@ -96,8 +96,10 @@ func checkProjectPendingInputs(t *testing.T) {
 			compareEqual(t, len(pending), want)
 			for i, raw := range pending {
 				input := raw.(map[string]any)
-				_, body := input["body"]
-				compareEqual(t, body, false)
+				for _, omitted := range []string{"body", "source_turn", "source"} {
+					_, present := input[omitted]
+					compareEqual(t, present, false)
+				}
 				for _, field := range []string{"id", "kind", "question", "at"} {
 					compareEqual(t, input[field], inputs[i].(map[string]any)[field])
 				}
@@ -105,6 +107,45 @@ func checkProjectPendingInputs(t *testing.T) {
 		}
 		if !delivered {
 			designOK(t, s.AppendTaskRequest(t.Context(), id, `{"Items":[]}`, ids, time.Now()))
+		}
+	}
+	checkProjectChatPendingInput(t)
+}
+
+func checkProjectChatPendingInput(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	ref := seedTask(t, s)
+	at := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	question := consoleHumanQuestion(t, s, ref)
+	chat, _, err := s.CompleteTaskQuestion(t.Context(), ref, question, "", "sandbox", "question display", at)
+	designOK(t, err)
+	turn, err := s.AcceptDesignTurn(t.Context(), chat, store.DesignTurnInput{Text: "human original"}, at)
+	designOK(t, err)
+	run, err := s.StartRun(t.Context(), store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	designOK(t, err)
+	_, err = s.ClaimDesignQueue(t.Context(), chat, turn.ID, turn.EditVersion, run, at)
+	designOK(t, err)
+	meta := store.DesignTurnMeta{TaskAnswers: []store.TaskAnswer{{Question: question, Text: "designer interp"}}}
+	designOK(t, s.AnswerDesignTurnThen(t.Context(), turn.ID, run, "accepted", meta, at, nil))
+
+	var detail consoleRow
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/g/t"), &detail)
+	input := detail["pending_inputs"].([]any)[0].(map[string]any)
+	compareEqual(t, []any{input["body"], input["source_turn"]}, []any{"designer interp", float64(turn.ID)})
+	entries := input["source"].(map[string]any)["entries"].([]any)
+	compareEqual(t, len(entries), 3)
+	compareEqual(t, entries[1].(map[string]any)["text"], "human original")
+
+	for _, path := range []string{"/api/snapshot", "/api/project-search?q=task"} {
+		var data struct{ Tasks, Matches []consoleRow }
+		decodeProjectJSON(t, consoleGet(t, s, project, path), &data)
+		rows := append(data.Tasks, data.Matches...)
+		board := rows[0]["pending_inputs"].([]any)[0].(map[string]any)
+		for _, omitted := range []string{"body", "source_turn", "source"} {
+			_, present := board[omitted]
+			compareEqual(t, present, false)
 		}
 	}
 }

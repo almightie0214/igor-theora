@@ -581,3 +581,61 @@ it('keeps an in-flight round running on signals, but aborts and restarts when op
   });
   expect(panel.textContent).not.toContain('끊긴 옛');
 });
+
+it('separates human original entries from designer interpretation and handles missing source and tell answers', async () => {
+  const base = makeDecision();
+  const chatAnswer = {
+    input_id: '701', source_turn: '42', body: '설계자 해석 본문', at: base.at,
+    source: {
+      chat: 7, question: 64, input: 701, from: 40, to: 42,
+      entries: [
+        { turn: 40, role: 'question' as const, text: '질문 원문' },
+        { turn: 42, role: 'human' as const, text: '정확도 위주로 가', attachments: ['spec.txt'] },
+        { turn: 42, role: 'designer' as const, text: '정확도 우선으로 접수했습니다.' },
+      ],
+    },
+  };
+  const goneAnswer = { input_id: '702', source_turn: '43', body: '사라진 대화 해석', at: base.at };
+  const tellAnswer = { input_id: '703', body: '직접 tell 답', at: base.at };
+  const item = makeDecision(base.seq, 'A', 't', {
+    question_status: 'linked',
+    questions: [{
+      seq: '64', run_id: base.run_id, question: '우선순위', context: '',
+      advice: [{
+        run_id: '91', request_id: '64', status: 'human', run_status: 'succeeded',
+        instruction: '사람에게 확인', result: '{}', started_at: base.at, finished_at: base.at,
+        human_question: { seq: '64', body: '{"summary":"우선순위"}', at: base.at, chat_id: '7', turn_id: '40', answers: [chatAnswer, goneAnswer, tellAnswer] },
+      }],
+    }],
+  });
+  const data = createDetailDataFixture({
+    responses: { [listKey()]: { kind: 'ok', body: pageBody([item]) }, [detailKey(base.seq)]: { kind: 'ok', body: item } },
+  });
+  mountTaskDetail(data, { path: `/task/g/t?source=A&decision=${base.seq}` });
+  const panel = screen.getByRole('tabpanel', { name: '결정' });
+  await within(panel).findByText('정확도 위주로 가');
+
+  const originals = within(panel).getAllByRole('region', { name: '사람 원문' });
+  const interps = within(panel).getAllByRole('region', { name: '설계자 해석 · 사람 결정 아님' });
+  expect(originals).toHaveLength(2);
+  expect(interps).toHaveLength(2);
+
+  // ① Human original (data-user + attachment) and designer interpretation sit under separate headings.
+  const humanWords = within(originals[0]).getByText('정확도 위주로 가');
+  expect(humanWords.closest('[data-user]')).not.toBeNull();
+  expect(within(originals[0]).getByText('spec.txt').closest('[data-user]')).not.toBeNull();
+  expect(within(originals[0]).queryByText('설계자 해석 본문')).toBeNull();
+  expect(within(interps[0]).getByText('설계자 해석 본문').closest('[data-user]')).toBeNull();
+
+  // ② Task question and designer entries are labelled inside the original block.
+  expect(within(originals[0]).getByText('Task 질문')).toBeTruthy();
+  expect(within(originals[0]).getByText('질문 원문')).toBeTruthy();
+  expect(within(originals[0]).getByText('설계자')).toBeTruthy();
+  expect(within(originals[0]).getByText('정확도 우선으로 접수했습니다.').closest('[data-user]')).toBeNull();
+
+  // ③ Missing source turn shows '원문 대화 없음' + interpretation; tell answer shows '사람 답'.
+  expect(within(originals[1]).getByText('원문 대화 없음')).toBeTruthy();
+  expect(within(interps[1]).getByText('사라진 대화 해석')).toBeTruthy();
+  const direct = within(panel).getByRole('region', { name: '사람 답' });
+  expect(within(direct).getByText('직접 tell 답').closest('[data-user]')).not.toBeNull();
+});

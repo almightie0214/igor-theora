@@ -28,6 +28,7 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"chat answer source projection variants", checkInputChatAnswerProjection},
 		{"decision identity in directives and linked human answers", checkInputDecisionSources},
 		{"pending display states and request delivery identities", checkInputDisplayStates},
+		{"pending display chat answer sources and board metadata", checkInputDisplayAnswerSources},
 		{"pending display read errors", checkInputDisplayErrors},
 		{"release task inputs by run list", checkReleaseTaskInputsList},
 	} {
@@ -630,5 +631,44 @@ func checkReleaseTaskInputsList(t *testing.T) {
 	cancel()
 	if err := s.ReleaseTaskInputs(canceled, runs[:1]); err == nil {
 		t.Fatal("canceled release succeeded")
+	}
+}
+
+func checkInputDisplayAnswerSources(t *testing.T) {
+	for _, mode := range []string{"chat", "gone", "tell"} {
+		t.Run(mode, func(t *testing.T) {
+			s, path := newExecutionStore(t)
+			ctx := t.Context()
+			ref, _, question := humanQuestionTask(t, s)
+			const humanWords, body = "정확도 위주로 가", "설계자 해석 본문"
+			inputID, chat, qTurn, srcTurn := seedInputProjectionCase(t, s, ref, question, mode, humanWords, body)
+			statements := wrapWriterWait(t, s, path, nil, nil)
+			*statements = 0
+			board, err := s.PendingTaskInputsByTask(ctx)
+			designError(t, err, nil)
+			wantBoard := map[string][]TaskInputState{"g/a": {{ID: inputID, Kind: "human_answer", Question: question, At: board["g/a"][0].At}}}
+			if *statements != 1 || !reflect.DeepEqual(board, wantBoard) {
+				t.Fatalf("board metadata=%+v statements=%d", board, *statements)
+			}
+			detail, err := s.TaskPendingInputs(ctx, ref)
+			designError(t, err, nil)
+			want := TaskInputState{ID: inputID, Kind: "human_answer", Question: question, At: board["g/a"][0].At, Body: humanWords}
+			if mode != "tell" {
+				want.Body, want.SourceTurn = body, srcTurn
+			}
+			if mode == "chat" {
+				want.Source = &AnswerSource{
+					Chat: chat, Question: question, Input: inputID, From: qTurn, To: srcTurn,
+					Entries: []AnswerEntry{
+						{Turn: qTurn, Role: "question", Text: taskQuestionBody},
+						{Turn: srcTurn, Role: "human", Text: humanWords},
+						{Turn: srcTurn, Role: "designer", Text: "접수"},
+					},
+				}
+			}
+			if !reflect.DeepEqual(detail, []TaskInputState{want}) {
+				t.Fatalf("%s pending:\n got=%+v\nwant=%+v", mode, detail, []TaskInputState{want})
+			}
+		})
 	}
 }
