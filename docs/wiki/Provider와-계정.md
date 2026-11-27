@@ -12,7 +12,7 @@ Theora는 자격 파일 provider에는 외부 모델 CLI 없이 직접 요청하
 
 | 위치 | 역할 |
 | --- | --- |
-| `core/codex` | 공용 `Client`/`Options`(요청 인코딩·스트림 디코딩·헤더·한도·거절 훅), `Auth`(자격 파일 읽기·refresh·OS 파일 잠금 `LockFile`), 로그인 흐름(`login.go`, `device.go`), 모델 카탈로그, 포털 조회(`portal*.go`), 쿼터·사용량 관측, 비밀 가리기(`redact.go`), 판정기 요청(`judge.go`) |
+| `core/codex` | 공용 `Client`/`Options`(요청 인코딩·스트림 디코딩·헤더·한도·거절 훅), `Auth`(자격 파일 읽기·refresh·OS 파일 잠금 `LockFile` — 잠금 자체는 `core/fileio`의 `TryLockFile`에 위임하고 `Auth`는 취소 계약만 가진다 → [[환경-준비-캐시]]), 로그인 흐름(`login.go`, `device.go`), 모델 카탈로그, 포털 조회(`portal*.go`), 쿼터·사용량 관측, 비밀 가리기(`redact.go`), 판정기 요청(`judge.go`) |
 | `core/claude` | Claude 메시지 프로토콜의 인코드/디코드와 쿼터. `codex`만 import한다 |
 | `cmd/theora/providers.go` | provider 이름 → `codex.Options` 프리셋 표(`providerPresets`) |
 | `cmd/theora/account_*.go` | 자격 파일 목록·순서·로그인 수락·계정 전환(`fileProvider`)·계정 상태 |
