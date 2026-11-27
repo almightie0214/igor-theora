@@ -479,3 +479,120 @@ func caseReviewLineageBoundary(t *testing.T) {
 		})
 	}
 }
+
+type attemptLoopReasonCase struct {
+	name     string
+	wantLoop bool
+	cmd      func(argv []string, n int) gate.CommandResult
+}
+
+func attemptLoopReasonCases() []attemptLoopReasonCase {
+	const (
+		ansiVolatile = "\x1b[31m2026-11-25T15:02:03Z connect http://127.0.0.1:51234 failed in 1.2s at .theora/tmp/run-10-gate/f\x1b[0m"
+		xmlVolatile1 = "2026-11-25T15:02:03Z connect http://127.0.0.1:51234 failed in 1.2s at .theora/tmp/run-10-gate/f"
+		volatile2    = "2026-11-25T16:44:59Z connect http://127.0.0.1:59999 failed in 4.5s at .theora/tmp/run-11-gate/g"
+	)
+	pick := func(n int, first, second string) string {
+		if n == 2 {
+			return second
+		}
+		return first
+	}
+	return []attemptLoopReasonCase{
+		{"go_test_progress", false, func(argv []string, n int) gate.CommandResult {
+			return gate.CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte(fmt.Sprintf("--- FAIL: TestA (0.01s)\n    a_test.go:10: got %d, want 9\nFAIL\nFAIL\tm/pkg\t0.02s\n", n))}
+		}},
+		{"go_test_same_normalized", true, func(argv []string, n int) gate.CommandResult {
+			return gate.CommandResult{
+				Argv:     append(append([]string(nil), argv...), "-run", pick(n, "^TestA$", "^TestA$|^TestB$")),
+				ExitCode: 1,
+				Stdout:   []byte(fmt.Sprintf("--- FAIL: TestA (0.0%ds)\n    a_test.go:10: %s\nFAIL\nFAIL\tm/pkg\t0.0%ds\n", n, pick(n, ansiVolatile, volatile2), n)),
+			}
+		}},
+		{"go_pkg_progress", false, func(argv []string, n int) gate.CommandResult {
+			return gate.CommandResult{Argv: argv, ExitCode: 1, Stderr: []byte(fmt.Sprintf("# m/pkg\na.go:%d:1: undefined: sym%d\nFAIL\tm/pkg [build failed]\n", n, n))}
+		}},
+		{"go_pkg_same_normalized", true, func(argv []string, n int) gate.CommandResult {
+			return gate.CommandResult{
+				Argv:     append(append([]string(nil), argv...), fmt.Sprintf("./p%d", n)),
+				ExitCode: 1,
+				Stderr:   []byte(fmt.Sprintf("# m/pkg\na.go:1:1: %s\nFAIL\tm/pkg [build failed]\n", pick(n, ansiVolatile, volatile2))),
+			}
+		}},
+		{"junit_progress", false, func(argv []string, n int) gate.CommandResult {
+			xml := fmt.Sprintf(`<testsuite><testcase classname="src/a.test.tsx" file="src/a.test.tsx" name="renders"><failure message="expected %d to be 9"/></testcase></testsuite>`, n)
+			return gate.CommandResult{DefinitionArgv: argv, Argv: argv, ExitCode: 1, JUnit: &gate.JUnitResult{Root: "web", Data: []byte(xml)}}
+		}},
+		{"junit_same_normalized", true, func(argv []string, n int) gate.CommandResult {
+			xml := fmt.Sprintf(`<testsuite><testcase classname="src/a.test.tsx" file="src/a.test.tsx" name="renders"><failure message="err">%s</failure></testcase></testsuite>`, pick(n, xmlVolatile1, volatile2))
+			return gate.CommandResult{DefinitionArgv: argv, Argv: argv, ExitCode: 1, JUnit: &gate.JUnitResult{Root: "web", Data: []byte(xml)}}
+		}},
+	}
+}
+
+func checkAttemptLoopReasonCase(t *testing.T, tc attemptLoopReasonCase) {
+	f := newFixture(t, oneTask(), nil)
+	prepareAttemptChoices(t, f)
+	f.e.deps.Gate = &loopGate{result: func(n int, _ string, cmds [][]string, _ gate.Options) (gate.Report, error) {
+		if n > 2 {
+			return gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: cmds[0]}}}, nil
+		}
+		return gate.Report{Commands: []gate.CommandResult{tc.cmd(cmds[0], n)}}, nil
+	}}
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		return writeSubmit("t1.txt", fmt.Sprintf("version %d", n)), nil
+	})
+	f.done()
+	wantAttempt := 1
+	if tc.wantLoop {
+		wantAttempt = 2
+	}
+	if task := f.task("t1"); task.Attempt != wantAttempt || task.Status != graph.Done {
+		t.Fatalf("%s: task=%+v want attempt=%d done", tc.name, task, wantAttempt)
+	}
+	if tc.wantLoop {
+		assertLoopRun(t, f, "gate", "gate")
+		return
+	}
+	for _, r := range runsAt(f.runs("t1"), "gate") {
+		if loopEnd(r) {
+			t.Fatalf("%s: different failure reason triggered loop: %+v", tc.name, r)
+		}
+	}
+}
+
+func checkAttemptLoopTestKind(t *testing.T) {
+	t.Parallel()
+	makeRun := func(round int, key, testKey, loopKey string) store.Run {
+		data, _ := json.Marshal(attemptRunResult{FailureItems: []gate.FailureItem{{
+			Kind:    gate.FailureTest,
+			Key:     key,
+			TestKey: testKey,
+			LoopKey: loopKey,
+			Argv:    []string{"go", "test", "-run", fmt.Sprintf("^TestA$|^Test%d$", round)},
+			Package: "m/pkg",
+			Test:    "TestA",
+		}}})
+		return store.Run{Stage: "gate", Status: "failed", Failure: graph.GateFailed, Round: round, Result: string(data)}
+	}
+	first := makeRun(1, "k1", "tk1", "lk1")
+	if end, err := attemptLoop([]store.Run{first}, makeRun(2, "k2", "tk1", "lk2")); err != nil || end != nil {
+		t.Fatalf("different LoopKey triggered loop: end=%+v err=%v", end, err)
+	}
+	end, err := attemptLoop([]store.Run{first}, makeRun(2, "k2", "tk1", "lk1"))
+	if err != nil || end == nil || end.Loop != "gate" {
+		t.Fatalf("same LoopKey did not trigger gate loop: end=%+v err=%v", end, err)
+	}
+	ev, ok := end.Evidence.([]gateRepeatEvidence)
+	if !ok || len(ev) != 1 || ev[0].Kind != gate.FailureTest || ev[0].Key != "lk1" {
+		t.Fatalf("unexpected evidence: %+v", end.Evidence)
+	}
+}
+
+func TestAttemptLoopReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range attemptLoopReasonCases() {
+		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) { checkAttemptLoopReasonCase(t, tc) }))
+	}
+	t.Run("failure_test_kind", checkAttemptLoopTestKind)
+}

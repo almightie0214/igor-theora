@@ -17,19 +17,21 @@ const (
 	FailureGoTest     = "go_test"
 	FailureGoPackage  = "go_package"
 	FailureJUnit      = "junit"
+	FailureTest       = "test"
 	FailureCommand    = "command"
 )
 
 // FailureItem carries display fields and a byte-safe identity for storage.
-// Compare TestKey (when present) or Key, not the display fields.
+// Compare LoopKey (when present) or Key for loop detection, and TestKey for retro aggregation.
 type FailureItem struct {
 	Kind     string   `json:"kind"`
 	Key      string   `json:"key"`
+	LoopKey  string   `json:"loop_key,omitempty"` // Normalized case/package + failure excerpt identity for loop detection.
 	Argv     []string `json:"argv"`
 	Package  string   `json:"package,omitempty"`
 	File     string   `json:"file,omitempty"`
 	Test     string   `json:"test,omitempty"`
-	TestKey  string   `json:"test_key,omitempty"` // Stable test/package identity for loop detection and retro.
+	TestKey  string   `json:"test_key,omitempty"` // Reason-independent test/package identity for retro.
 	ExitCode int      `json:"exit_code,omitempty"`
 }
 
@@ -91,6 +93,7 @@ func commandFailureItem(command CommandResult, defArgv []string) FailureItem {
 }
 
 var (
+	reANSI           = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 	reEngineTempPath = regexp.MustCompile(`(?:(?:[A-Za-z]:)?[/\\](?:[^\s"'` + "`" + `<>|()\[\]{},;:]*[/\\])?)?\.theora[/\\]tmp[/\\]run-\d+-[^\s"'` + "`" + `<>|()\[\]{},;:]*`)
 	reUICheckPath    = regexp.MustCompile(`(?:(?:[A-Za-z]:)?[/\\](?:[^\s"'` + "`" + `<>|()\[\]{},;:]*[/\\])?)?\.theora[/\\]evidence[/\\]uicheck[/\\][A-Za-z0-9_]+-\d+(?:[/\\][^\s"'` + "`" + `<>|()\[\]{},;:]*)?`)
 	reRFC3339Time    = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})\b`)
@@ -99,9 +102,10 @@ var (
 	reElapsedTime    = regexp.MustCompile(`\b(?:\d+m\d+(?:\.\d+)?(?:ns|µs|μs|ms|s)|\d+(?:\.\d+)?(?:ns|µs|μs|ms|s|m))\b`)
 )
 
-// normalizeFailureText removes per-run volatile tokens (paths, timestamps, ports, durations)
-// from a command failure excerpt before hashing its identity.
+// normalizeFailureText removes per-run volatile tokens (ANSI codes, paths, timestamps, ports, durations)
+// from a failure excerpt before hashing its identity.
 func normalizeFailureText(text string) string {
+	text = reANSI.ReplaceAllString(text, "")
 	text = reEngineTempPath.ReplaceAllString(text, "<tmp>")
 	text = reUICheckPath.ReplaceAllString(text, "<uicheck>")
 	text = reRFC3339Time.ReplaceAllString(text, "<time>")
@@ -109,6 +113,28 @@ func normalizeFailureText(text string) string {
 	text = reLoopbackPort.ReplaceAllString(text, "${1}:<port>")
 	text = reElapsedTime.ReplaceAllString(text, "<dur>")
 	return text
+}
+
+func loopFailureKey(testKey, excerpt string) string {
+	return failureKey("loop", nil, []byte(testKey), []byte(normalizeFailureText(excerpt)))
+}
+
+func testFailureItem(argv []string, runner, pkg, file, test, excerpt string) FailureItem {
+	target := pkg
+	if target == "" {
+		target = file
+	}
+	testKey := failureKey(FailureTest, nil, []byte(runner), []byte(target), []byte(test))
+	return FailureItem{
+		Kind:    FailureTest,
+		Argv:    argv,
+		Package: pkg,
+		File:    file,
+		Test:    test,
+		Key:     failureKey(FailureTest, argv, []byte(runner), []byte(target), []byte(test)),
+		TestKey: testKey,
+		LoopKey: loopFailureKey(testKey, excerpt),
+	}
 }
 
 func failureKey(kind string, argv []string, fields ...[]byte) string {
@@ -130,46 +156,256 @@ func failureKey(kind string, argv []string, fields ...[]byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func goFailureItems(argv []string, stdout, stderr string) []FailureItem {
-	var pending []string
-	byPackage := make(map[string][]string)
-	pkgMarkers := make(map[string]map[string]bool)
-	recordPkg := func(pkg, marker string) {
-		if pkgMarkers[pkg] == nil {
-			pkgMarkers[pkg] = make(map[string]bool)
-		}
-		pkgMarkers[pkg][marker] = true
+type goTestEntry struct {
+	name  string
+	lines []string
+}
+
+type goBuildBlock struct {
+	pkg   string
+	lines []string
+}
+
+type goFailureScan struct {
+	byPackage    map[string][]string
+	testExcerpts map[string]map[string][]string
+	pkgMarkers   map[string]map[string]bool
+	pkgExcerpts  map[string][]string
+	buildBlocks  []goBuildBlock
+}
+
+func newGoFailureScan() *goFailureScan {
+	return &goFailureScan{
+		byPackage:    make(map[string][]string),
+		testExcerpts: make(map[string]map[string][]string),
+		pkgMarkers:   make(map[string]map[string]bool),
+		pkgExcerpts:  make(map[string][]string),
 	}
-	for line := range strings.SplitSeq(stdout, "\n") {
-		if pkg, marker := failedPackageLine(line); pkg != "" {
-			recordPkg(pkg, marker)
-			if len(pending) > 0 {
-				byPackage[pkg] = append(byPackage[pkg], pending...)
-				pending = pending[:0]
+}
+
+func (s *goFailureScan) recordPkg(pkg, marker string) {
+	if s.pkgMarkers[pkg] == nil {
+		s.pkgMarkers[pkg] = make(map[string]bool)
+	}
+	s.pkgMarkers[pkg][marker] = true
+}
+
+func (s *goFailureScan) flushStdoutPkg(pkg, marker string, pending []goTestEntry, pkgPending []string) {
+	s.recordPkg(pkg, marker)
+	if len(pending) > 0 {
+		for _, entry := range pending {
+			s.byPackage[pkg] = append(s.byPackage[pkg], entry.name)
+			if len(entry.lines) == 0 {
+				continue
 			}
-		} else if name := failedTest(line); name != "" {
-			pending = append(pending, name)
+			if s.testExcerpts[pkg] == nil {
+				s.testExcerpts[pkg] = make(map[string][]string)
+			}
+			s.testExcerpts[pkg][entry.name] = append(s.testExcerpts[pkg][entry.name], entry.lines...)
 		}
+		return
 	}
-	for line := range strings.SplitSeq(stderr, "\n") {
+	if len(pkgPending) > 0 {
+		s.pkgExcerpts[pkg] = append(s.pkgExcerpts[pkg], pkgPending...)
+	}
+}
+
+func (s *goFailureScan) scanStdout(stdout string) {
+	var pending []goTestEntry
+	var pkgPending []string
+	runLines := make(map[string][]string)
+	activeFail, activeRun, activeBuild := -1, "", -1
+	for raw := range strings.SplitSeq(stdout, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
 		if pkg, marker := failedPackageLine(line); pkg != "" {
-			recordPkg(pkg, marker)
-		}
-	}
-	var items []FailureItem
-	for _, pkg := range slices.Sorted(maps.Keys(pkgMarkers)) {
-		if names := byPackage[pkg]; len(names) > 0 {
-			items = append(items, leafTestFailures(argv, pkg, names)...)
+			s.flushStdoutPkg(pkg, marker, pending, pkgPending)
+			pending, pkgPending = pending[:0], pkgPending[:0]
+			clear(runLines)
+			activeFail, activeRun, activeBuild = -1, "", -1
 			continue
 		}
-		for _, marker := range slices.Sorted(maps.Keys(pkgMarkers[pkg])) {
+		if nonFailingPackageLine(line) {
+			pkgPending = pkgPending[:0]
+			clear(runLines)
+			activeFail, activeRun, activeBuild = -1, "", -1
+			continue
+		}
+		if name := failedTest(line); name != "" {
+			pending = append(pending, goTestEntry{name: name, lines: runLines[name]})
+			delete(runLines, name)
+			pkgPending = pkgPending[:0]
+			activeFail, activeRun, activeBuild = len(pending)-1, "", -1
+			continue
+		}
+		if name := runTestHeader(line); name != "" {
+			activeFail, activeRun, activeBuild = -1, name, -1
+			continue
+		}
+		if isGoTestBoundary(line) {
+			if strings.TrimSpace(line) != "FAIL" {
+				pkgPending = pkgPending[:0]
+			}
+			activeFail, activeRun, activeBuild = -1, "", -1
+			continue
+		}
+		if pkg := buildHeaderPackage(line); pkg != "" {
+			s.buildBlocks = append(s.buildBlocks, goBuildBlock{pkg: pkg})
+			pkgPending = pkgPending[:0]
+			activeFail, activeRun, activeBuild = -1, "", len(s.buildBlocks)-1
+			continue
+		}
+		s.appendStdoutLine(line, pending, &pkgPending, runLines, activeFail, activeRun, activeBuild)
+	}
+}
+
+func (s *goFailureScan) appendStdoutLine(line string, pending []goTestEntry, pkgPending *[]string, runLines map[string][]string, activeFail int, activeRun string, activeBuild int) {
+	switch {
+	case activeFail >= 0:
+		pending[activeFail].lines = append(pending[activeFail].lines, line)
+	case activeRun != "":
+		runLines[activeRun] = append(runLines[activeRun], line)
+		if line != "" {
+			*pkgPending = append(*pkgPending, line)
+		}
+	case activeBuild >= 0:
+		s.buildBlocks[activeBuild].lines = append(s.buildBlocks[activeBuild].lines, line)
+	case line != "":
+		*pkgPending = append(*pkgPending, line)
+	}
+}
+
+func (s *goFailureScan) scanStderr(stderr string) {
+	var pkgPending []string
+	activeBuild := -1
+	for raw := range strings.SplitSeq(stderr, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		if pkg, marker := failedPackageLine(line); pkg != "" {
+			s.recordPkg(pkg, marker)
+			if len(pkgPending) > 0 {
+				s.pkgExcerpts[pkg] = append(s.pkgExcerpts[pkg], pkgPending...)
+				pkgPending = pkgPending[:0]
+			}
+			activeBuild = -1
+			continue
+		}
+		if nonFailingPackageLine(line) {
+			pkgPending = pkgPending[:0]
+			activeBuild = -1
+			continue
+		}
+		if pkg := buildHeaderPackage(line); pkg != "" {
+			s.buildBlocks = append(s.buildBlocks, goBuildBlock{pkg: pkg})
+			pkgPending = pkgPending[:0]
+			activeBuild = len(s.buildBlocks) - 1
+			continue
+		}
+		if activeBuild >= 0 {
+			s.buildBlocks[activeBuild].lines = append(s.buildBlocks[activeBuild].lines, line)
+		} else if line != "" {
+			pkgPending = append(pkgPending, line)
+		}
+	}
+}
+
+func (s *goFailureScan) packageExcerpt(pkg string) string {
+	var lines []string
+	for _, b := range s.buildBlocks {
+		if b.pkg == pkg {
+			lines = append(lines, b.lines...)
+		}
+	}
+	lines = append(lines, s.pkgExcerpts[pkg]...)
+	if len(lines) == 0 {
+		for _, b := range s.buildBlocks {
+			if s.pkgMarkers[b.pkg] == nil {
+				lines = append(lines, "# "+b.pkg)
+				lines = append(lines, b.lines...)
+			}
+		}
+	}
+	return formatFailureExcerpt(lines)
+}
+
+func formatFailureExcerpt(lines []string) string {
+	var trimmed []string
+	for _, line := range lines {
+		if s := strings.TrimSpace(line); s != "" {
+			trimmed = append(trimmed, s)
+		}
+	}
+	return strings.Join(trimmed, "\n")
+}
+
+func runTestHeader(line string) string {
+	trimmed := strings.TrimLeftFunc(line, unicode.IsSpace)
+	for _, prefix := range []string{"=== RUN ", "=== CONT ", "=== NAME "} {
+		if rest, ok := strings.CutPrefix(trimmed, prefix); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return ""
+}
+
+func isGoTestBoundary(line string) bool {
+	trimmed := strings.TrimLeftFunc(line, unicode.IsSpace)
+	return trimmed == "FAIL" ||
+		strings.HasPrefix(trimmed, "--- PASS: ") ||
+		strings.HasPrefix(trimmed, "--- SKIP: ") ||
+		strings.HasPrefix(trimmed, "=== PAUSE ")
+}
+
+func nonFailingPackageLine(line string) bool {
+	rest, ok := strings.CutPrefix(line, "ok")
+	if !ok {
+		if rest, ok = strings.CutPrefix(line, "?"); !ok {
+			return false
+		}
+	}
+	rest = strings.TrimLeft(rest, " ")
+	rest, ok = strings.CutPrefix(rest, "\t")
+	if !ok {
+		return false
+	}
+	pkg := rest
+	if end := strings.IndexAny(rest, " \t"); end >= 0 {
+		pkg = rest[:end]
+	}
+	return pkg != ""
+}
+
+func buildHeaderPackage(line string) string {
+	rest, ok := strings.CutPrefix(line, "# ")
+	if !ok {
+		return ""
+	}
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
+
+func goFailureItems(argv []string, stdout, stderr string) []FailureItem {
+	scan := newGoFailureScan()
+	scan.scanStdout(stdout)
+	scan.scanStderr(stderr)
+	var items []FailureItem
+	for _, pkg := range slices.Sorted(maps.Keys(scan.pkgMarkers)) {
+		if names := scan.byPackage[pkg]; len(names) > 0 {
+			items = append(items, leafTestFailures(argv, pkg, names, scan.testExcerpts[pkg])...)
+			continue
+		}
+		excerpt := scan.packageExcerpt(pkg)
+		for _, marker := range slices.Sorted(maps.Keys(scan.pkgMarkers[pkg])) {
+			testKey := failureKey(FailureGoPackage, nil, []byte(pkg), []byte(marker))
 			items = append(items, FailureItem{
 				Kind:    FailureGoPackage,
 				Argv:    argv,
 				Package: pkg,
 				Test:    marker,
 				Key:     failureKey(FailureGoPackage, argv, []byte(pkg), []byte(marker)),
-				TestKey: failureKey(FailureGoPackage, nil, []byte(pkg), []byte(marker)),
+				TestKey: testKey,
+				LoopKey: loopFailureKey(testKey, excerpt),
 			})
 		}
 	}
@@ -233,7 +469,7 @@ func FailedGoPackages(command CommandResult) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {
+func leafTestFailures(argv []string, pkg string, names []string, excerpts map[string][]string) []FailureItem {
 	slices.Sort(names)
 	names = slices.Compact(names)
 	var items []FailureItem
@@ -242,9 +478,16 @@ func leafTestFailures(argv []string, pkg string, names []string) []FailureItem {
 		if i, _ := slices.BinarySearch(names, prefix); i < len(names) && strings.HasPrefix(names[i], prefix) {
 			continue
 		}
-		items = append(items, FailureItem{Kind: FailureGoTest, Argv: argv, Package: pkg, Test: name,
+		testKey := failureKey(FailureGoTest, nil, []byte(pkg), []byte(name))
+		items = append(items, FailureItem{
+			Kind:    FailureGoTest,
+			Argv:    argv,
+			Package: pkg,
+			Test:    name,
 			Key:     failureKey(FailureGoTest, argv, []byte(pkg), []byte(name)),
-			TestKey: failureKey(FailureGoTest, nil, []byte(pkg), []byte(name))})
+			TestKey: testKey,
+			LoopKey: loopFailureKey(testKey, formatFailureExcerpt(excerpts[name])),
+		})
 	}
 	return items
 }

@@ -125,8 +125,8 @@ type gateRepeatEvidence struct {
 }
 
 func failureLoopKey(item gate.FailureItem) string {
-	if item.TestKey != "" {
-		return item.TestKey
+	if item.LoopKey != "" {
+		return item.LoopKey
 	}
 	return item.Key
 }

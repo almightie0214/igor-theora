@@ -513,6 +513,10 @@ func checkFailureTextNormalization(t *testing.T) {
 			"uicheck: 2 screens, 3 questions, 7s, 454 tokens\nuicheck: captures I:\\project\\igor-theora\\.theora\\evidence\\uicheck\\cc08b5cac-1732512000\nuicheck: FAIL\n",
 			"uicheck: 2 screens, 3 questions, 14s, 454 tokens\nuicheck: captures /work/.theora/evidence/uicheck/deadbeef-9999999999\nuicheck: FAIL\n",
 			[]string{"go", "run", "./cmd/theora", "uicheck"}, true},
+		{"ansi escape codes",
+			"\x1b[31mFAIL\x1b[0m \x1b[1;33mhttp://127.0.0.1:51234\x1b[0m\n",
+			"FAIL http://127.0.0.1:59999\n",
+			[]string{"checker"}, true},
 		{"progress changes key",
 			"vet: a.go:10: unreachable code\n",
 			"vet: b.go:20: unreachable code\n",
@@ -657,4 +661,127 @@ func checkSummaryOrder(t *testing.T) {
 	if !strings.Contains(cutGot, cmdLine+unitsLine+"hanging output") {
 		t.Fatalf("missing unfinished units line before excerpt: %q", cutGot)
 	}
+}
+
+func TestFailureLoopKey(t *testing.T) {
+	t.Parallel()
+	const (
+		volatileA = "\x1b[31m2026-11-25T15:02:03Z at 15:02:03 connect http://127.0.0.1:51234 http://localhost:4173 http://[::1]:8080 failed in 1.23s at I:\\repo\\.theora\\tmp\\run-10-gate\\f.txt (.theora/evidence/uicheck/abc-123)\x1b[0m"
+		volatileB = "\x1b[1;33m2026-11-25T16:44:59.5+09:00 at 16:44:59 connect http://127.0.0.1:59999 http://localhost:4174 http://[::1]:9090 failed in 4.56s at /work/.theora/tmp/run-99-gate/other.txt (/repo/.theora/evidence/uicheck/def-456)\x1b[0m"
+		different = "expected status 200, got 500"
+	)
+	t.Run("FailureTest", func(t *testing.T) {
+		a := testFailureItem([]string{"go", "test", "-run", "^TestA$", "./pkg"}, "go", "m/pkg", "pkg/a_test.go", "TestA", volatileA)
+		b := testFailureItem([]string{"go", "test", "-run", "^TestA$|^TestB$", "./pkg"}, "go", "m/pkg", "pkg/a_test.go", "TestA", volatileB)
+		c := testFailureItem([]string{"go", "test", "-run", "^TestA$", "./pkg"}, "go", "m/pkg", "pkg/a_test.go", "TestA", different)
+		if a.Kind != FailureTest || a.Key == b.Key {
+			t.Fatalf("argv must change Key on FailureTest: a=%+v b=%+v", a, b)
+		}
+		assertLoopKeyPair(t, "volatile+argv", a, b, true, true)
+		assertLoopKeyPair(t, "different reason", a, c, true, false)
+
+		v1 := testFailureItem([]string{"vitest", "run", "-t", "renders"}, "vitest", "", "web/src/a.test.tsx", "Suite > renders", volatileA)
+		v2 := testFailureItem([]string{"vitest", "run", "-t", "renders|other"}, "vitest", "", "web/src/a.test.tsx", "Suite > renders", volatileB)
+		v3 := testFailureItem([]string{"vitest", "run", "-t", "renders"}, "node-test", "", "web/src/a.test.tsx", "Suite > renders", volatileA)
+		assertLoopKeyPair(t, "file target volatile", v1, v2, true, true)
+		assertLoopKeyPair(t, "different runner", v1, v3, false, false)
+
+		raw1 := testFailureItem([]string{"check"}, "pytest", "", "tests/t.py", "test_x", "bad \x80")
+		raw2 := testFailureItem([]string{"check"}, "pytest", "", "tests/t.py", "test_x", "bad \x81")
+		data, err := json.Marshal([]FailureItem{raw1, raw2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded []FailureItem
+		if err := json.Unmarshal(data, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		assertLoopKeyPair(t, "raw bytes after JSON", decoded[0], decoded[1], true, false)
+	})
+	t.Run("FailureGoTest", func(t *testing.T) {
+		mk := func(argv []string, out string) FailureItem {
+			return oneFailureItem(t, CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte(out)})
+		}
+		a := mk([]string{"go", "test", "-run", "^TestA$", "./pkg"}, "--- FAIL: TestA (0.10s)\n    a_test.go:10: "+volatileA+"\nFAIL\nFAIL\tm/pkg\t0.11s\n")
+		b := mk([]string{"go", "test", "-run", "^TestA$|^TestB$", "./pkg"}, "=== RUN   TestA\n    a_test.go:10: "+volatileB+"\n--- FAIL: TestA (0.20s)\nFAIL\nFAIL\tm/pkg\t0.21s\n")
+		c := mk([]string{"go", "test", "-run", "^TestA$", "./pkg"}, "--- FAIL: TestA (0.10s)\n    a_test.go:10: "+different+"\nFAIL\nFAIL\tm/pkg\t0.11s\n")
+		assertLoopKeyPair(t, "volatile+verbose+argv", a, b, true, true)
+		assertLoopKeyPair(t, "different reason", a, c, true, false)
+	})
+	t.Run("FailureGoPackage", func(t *testing.T) { checkGoPackageLoopKeys(t, volatileA, volatileB, different) })
+	t.Run("FailureJUnit", func(t *testing.T) { checkJUnitLoopKeys(t, volatileA, volatileB, different) })
+}
+
+func assertLoopKeyPair(t *testing.T, name string, a, b FailureItem, sameTestKey, sameLoopKey bool) {
+	t.Helper()
+	if a.Key == "" || b.Key == "" || a.TestKey == "" || b.TestKey == "" || a.LoopKey == "" || b.LoopKey == "" {
+		t.Fatalf("%s: missing key(s): a=%+v b=%+v", name, a, b)
+	}
+	if (a.TestKey == b.TestKey) != sameTestKey {
+		t.Fatalf("%s: TestKey match=%v want %v: a=%+v b=%+v", name, a.TestKey == b.TestKey, sameTestKey, a, b)
+	}
+	if (a.LoopKey == b.LoopKey) != sameLoopKey {
+		t.Fatalf("%s: LoopKey match=%v want %v: a=%+v b=%+v", name, a.LoopKey == b.LoopKey, sameLoopKey, a, b)
+	}
+}
+
+func checkGoPackageLoopKeys(t *testing.T, volatileA, volatileB, different string) {
+	mk := func(argv []string, stdout, stderr string) FailureItem {
+		return oneFailureItem(t, CommandResult{Argv: argv, ExitCode: 1, Stdout: []byte(stdout), Stderr: []byte(stderr)})
+	}
+	a := mk([]string{"go", "test", "./pkg"}, "", "# m/pkg\npkg/a.go:1:1: "+volatileA+"\nFAIL\tm/pkg [build failed]\n")
+	b := mk([]string{"go", "test", "-race", "./pkg"}, "", "# m/pkg\npkg/a.go:1:1: "+volatileB+"\nFAIL\tm/pkg [build failed]\n")
+	c := mk([]string{"go", "test", "./pkg"}, "", "# m/pkg\npkg/a.go:1:1: "+different+"\nFAIL\tm/pkg [build failed]\n")
+	assertLoopKeyPair(t, "build volatile+argv", a, b, true, true)
+	assertLoopKeyPair(t, "build different reason", a, c, true, false)
+
+	dep1 := mk([]string{"go", "test", "./pkg"}, "ok  \tm/a\t0.01s\n?   \tm/c\t[no test files]\nFAIL\tm/pkg [build failed]\n", "# m/dep\ndep/x.go:4:2: undefined: foo\n")
+	dep1Alone := mk([]string{"go", "test", "./pkg"}, "FAIL\tm/pkg [build failed]\n", "# m/dep\ndep/x.go:4:2: undefined: foo\n")
+	dep2 := mk([]string{"go", "test", "./pkg"}, "ok  \tm/a\t(cached)\nFAIL\tm/pkg [build failed]\n", "# m/dep\ndep/x.go:4:2: undefined: bar\n")
+	assertLoopKeyPair(t, "dep build ignores prior ok/?", dep1, dep1Alone, true, true)
+	assertLoopKeyPair(t, "dep build different reason", dep1, dep2, true, false)
+
+	// Passing and no-test-file package lines must not pollute a subsequent failing package's LoopKey.
+	multiRun := mk([]string{"go", "test", "./..."}, "ok  \tm/a\t0.01s\n?   \tm/c\t[no test files]\nfixture unavailable\nFAIL\tm/b\t0.02s\n", "")
+	multiCached := mk([]string{"go", "test", "./..."}, "ok  \tm/a\t(cached)\n?   \tm/c\t[no tests to run]\nfixture unavailable\nFAIL\tm/b\t0.03s\n", "")
+	singleRun := mk([]string{"go", "test", "./b"}, "fixture unavailable\nFAIL\tm/b\t0.02s\n", "")
+	multiDiff := mk([]string{"go", "test", "./..."}, "ok  \tm/a\t0.01s\nother fixture error\nFAIL\tm/b\t0.02s\n", "")
+	assertLoopKeyPair(t, "multi vs cached", multiRun, multiCached, true, true)
+	assertLoopKeyPair(t, "multi vs single", multiRun, singleRun, true, true)
+	assertLoopKeyPair(t, "multi different reason", multiRun, multiDiff, true, false)
+
+	// Same boundary rule applies on stderr, while non-tab "ok ..." diagnostics remain part of the excerpt.
+	stderrMulti := mk([]string{"go", "test", "./..."}, "", "ok  \tm/a\t0.01s\n?   \tm/c\t[no test files]\nsetup error\nFAIL\tm/b [setup failed]\n")
+	stderrSingle := mk([]string{"go", "test", "./b"}, "", "setup error\nFAIL\tm/b [setup failed]\n")
+	assertLoopKeyPair(t, "stderr multi vs single", stderrMulti, stderrSingle, true, true)
+
+	okDiag := mk([]string{"go", "test", "./b"}, "ok state corrupted\nFAIL\tm/b\t0.01s\n", "")
+	emptyDiag := mk([]string{"go", "test", "./b"}, "FAIL\tm/b\t0.01s\n", "")
+	assertLoopKeyPair(t, "non-tab ok diagnostic kept", okDiag, emptyDiag, true, false)
+
+	p1 := mk([]string{"go", "test", "./pkg"}, "panic: "+volatileA+"\nFAIL\tm/pkg\t0.10s\n", "")
+	p2 := mk([]string{"go", "test", "./pkg"}, "panic: "+different+"\nFAIL\tm/pkg\t0.10s\n", "")
+	assertLoopKeyPair(t, "panic different reason", p1, p2, true, false)
+}
+
+func checkJUnitLoopKeys(t *testing.T, volatileA, volatileB, different string) {
+	def := []string{"npm", "--prefix", "web", "run", "gate", "--", "test", "{changed-file}"}
+	mk := func(msg, body string) FailureItem {
+		xml := fmt.Sprintf(`<testsuite><testcase classname="src/a.test.tsx" file="src/a.test.tsx" name="renders"><failure message=%q>%s</failure></testcase></testsuite>`, msg, body)
+		items := FailureItems(Report{Commands: []CommandResult{{DefinitionArgv: def, ExitCode: 1, JUnit: &JUnitResult{Root: "web", Data: []byte(xml)}}}})
+		if len(items) != 1 || items[0].Kind != FailureJUnit {
+			t.Fatalf("junit items = %+v", items)
+		}
+		return items[0]
+	}
+	// XML 1.0 forbids raw ESC (0x1b); strip ANSI control bytes for JUnit XML fixtures.
+	xmlA := reANSI.ReplaceAllString(volatileA, "")
+	xmlB := reANSI.ReplaceAllString(volatileB, "")
+	a := mk("failed", xmlA)
+	b := mk("failed", xmlB)
+	c := mk("failed", different)
+	d := mk("other message", xmlA)
+	assertLoopKeyPair(t, "volatile", a, b, true, true)
+	assertLoopKeyPair(t, "different body", a, c, true, false)
+	assertLoopKeyPair(t, "different message", a, d, true, false)
 }

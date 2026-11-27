@@ -76,6 +76,7 @@ type junitTestCase struct {
 	Name      string
 	File      string
 	Failed    bool
+	Excerpt   string
 }
 
 func junitFailureItems(defArgv []string, res *JUnitResult) []FailureItem {
@@ -109,6 +110,7 @@ func junitCaseItem(defArgv []string, root string, tc junitTestCase) FailureItem 
 	return FailureItem{
 		Kind:    FailureJUnit,
 		Key:     key,
+		LoopKey: loopFailureKey(testKey, tc.Excerpt),
 		Argv:    defArgv,
 		File:    file,
 		Test:    tc.Name,
@@ -143,11 +145,15 @@ func joinJUnitFile(root, raw string) string {
 }
 
 type junitXMLParser struct {
-	cases     []junitTestCase
-	current   *junitTestCase
-	depth     int
-	caseDepth int
-	sawRoot   bool
+	cases        []junitTestCase
+	current      *junitTestCase
+	depth        int
+	caseDepth    int
+	sawRoot      bool
+	inFailure    bool
+	failureParts []string
+	failureBody  strings.Builder
+	caseExcerpts []string
 }
 
 func (p *junitXMLParser) start(el xml.StartElement) error {
@@ -160,19 +166,40 @@ func (p *junitXMLParser) start(el xml.StartElement) error {
 	}
 	if el.Name.Local == "testcase" && p.current == nil {
 		tc := readJUnitTestCase(el.Attr)
-		p.current, p.caseDepth = &tc, p.depth
+		p.current, p.caseDepth, p.caseExcerpts = &tc, p.depth, nil
 		return nil
 	}
 	if p.current != nil && p.depth == p.caseDepth+1 && (el.Name.Local == "failure" || el.Name.Local == "error") {
 		p.current.Failed = true
+		p.inFailure = true
+		p.failureParts = readJUnitFailureAttrs(el.Attr)
+		p.failureBody.Reset()
 	}
 	return nil
 }
 
+func (p *junitXMLParser) charData(data xml.CharData) {
+	if p.inFailure {
+		p.failureBody.Write(data)
+	}
+}
+
 func (p *junitXMLParser) end() {
+	if p.inFailure && p.depth == p.caseDepth+1 {
+		if body := strings.TrimSpace(p.failureBody.String()); body != "" {
+			p.failureParts = append(p.failureParts, body)
+		}
+		if len(p.failureParts) > 0 {
+			p.caseExcerpts = append(p.caseExcerpts, strings.Join(p.failureParts, "\n"))
+		}
+		p.inFailure = false
+		p.failureParts = nil
+		p.failureBody.Reset()
+	}
 	if p.current != nil && p.depth == p.caseDepth {
+		p.current.Excerpt = strings.Join(p.caseExcerpts, "\n")
 		p.cases = append(p.cases, *p.current)
-		p.current, p.caseDepth = nil, 0
+		p.current, p.caseDepth, p.caseExcerpts = nil, 0, nil
 	}
 	p.depth--
 }
@@ -193,6 +220,8 @@ func parseJUnitXML(data []byte) ([]junitTestCase, error) {
 			if err := p.start(t); err != nil {
 				return nil, err
 			}
+		case xml.CharData:
+			p.charData(t)
 		case xml.EndElement:
 			p.end()
 		}
@@ -201,6 +230,26 @@ func parseJUnitXML(data []byte) ([]junitTestCase, error) {
 		return nil, fmt.Errorf("empty junit report")
 	}
 	return p.cases, nil
+}
+
+func readJUnitFailureAttrs(attrs []xml.Attr) []string {
+	var typ, msg string
+	for _, a := range attrs {
+		switch a.Name.Local {
+		case "type":
+			typ = strings.TrimSpace(a.Value)
+		case "message":
+			msg = strings.TrimSpace(a.Value)
+		}
+	}
+	var parts []string
+	if typ != "" {
+		parts = append(parts, typ)
+	}
+	if msg != "" {
+		parts = append(parts, msg)
+	}
+	return parts
 }
 
 func readJUnitTestCase(attrs []xml.Attr) junitTestCase {

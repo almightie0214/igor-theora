@@ -274,11 +274,30 @@ func checkRetroGateFailureItems(t *testing.T) {
 		result := fmt.Sprintf(`{"failure_items":[{"kind":"junit","test_key":"ju-raw-%d","file":"web/src/a.test.tsx","test":"same display"}]}`, i)
 		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
 	}
+	testA := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[
+		{"kind":"test","test_key":"tst-file","loop_key":"reason-1","file":"web/src/board.test.tsx","test":"Board > renders"},
+		{"kind":"test","test_key":"tst-pkg","loop_key":"reason-a","package":"example.org/one","test":"TestRunnerCase"},
+		{"kind":"test","test_key":"tst-bare","loop_key":"reason-x","test":"bare case"},
+		{"kind":"test","file":"web/src/nokey.test.tsx","test":"missing test key"}
+	]}`})
+	testB := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[
+		{"kind":"test","test_key":"tst-file","loop_key":"reason-2","file":"web/src/board.test.tsx","test":"Board > renders"},
+		{"kind":"test","test_key":"tst-pkg","loop_key":"reason-b","package":"example.org/one","test":"TestRunnerCase"},
+		{"kind":"test","test_key":"tst-bare","loop_key":"reason-y","test":"bare case"}
+	]}`})
+	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[{"kind":"test","test_key":"tst-only-c","loop_key":"reason-c","file":"web/src/only.test.tsx","test":"single goal"}]}`})
+	for i, goal := range []string{"a", "b"} {
+		result := fmt.Sprintf(`{"failure_items":[{"kind":"test","test_key":"tst-raw-%d","loop_key":"same-lk","file":"web/src/a.test.tsx","test":"same display"}]}`, i)
+		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
+	}
 	m := retroRead(t, s)
 	wantMetrics := map[string][]int64{
-		"test_failed_goals@example.org/one TestParent/child [leaf]":    {check, gate, merged},
-		"test_failed_goals@web/src/board.test.tsx renders board [ju1]": {juRunA, juRunB},
-		"test_failed_goals@Error: fixture [ju-outside]":                {juRunA, juRunB},
+		"test_failed_goals@example.org/one TestParent/child [leaf]":           {check, gate, merged},
+		"test_failed_goals@web/src/board.test.tsx renders board [ju1]":        {juRunA, juRunB},
+		"test_failed_goals@Error: fixture [ju-outside]":                       {juRunA, juRunB},
+		"test_failed_goals@web/src/board.test.tsx Board > renders [tst-file]": {testA, testB},
+		"test_failed_goals@example.org/one TestRunnerCase [tst-pkg]":          {testA, testB},
+		"test_failed_goals@bare case [tst-bare]":                              {testA, testB},
 	}
 	for metric, ids := range wantMetrics {
 		retroValue(t, m, metric, 2)
