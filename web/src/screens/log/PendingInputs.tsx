@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
 import { Icon } from '../../parts/controls';
+import { AnswerSourceView } from '../detail/AnswerSource';
 import { clock, stamp } from '../detail/labels';
 import type { PendingInput } from '../detail/useTaskDetail';
 import { LogExpansion, useExpansion } from './expansion';
@@ -21,7 +22,11 @@ const PendingRow = memo(function PendingRow({ input, expansion, focusedRef }: {
       <span className="task-log-sentence">{t('입력')} {input.id} · {kind}
         {input.kind === 'human_answer' && input.question ? ` · ${t('질문')} #${input.question}` : ''} · {stamp(input.at)}</span>
     </AriaButton>
-    {open && <div id={id} className="task-log-body"><pre data-user>{input.body}</pre></div>}
+    {open && <div id={id} className="task-log-body">
+      {input.kind === 'human_answer'
+        ? <AnswerSourceView body={input.body ?? ''} sourceTurn={input.source_turn} source={input.source} />
+        : <pre data-user="">{input.body}</pre>}
+    </div>}
   </div>;
 });
 export function PendingInputs({ inputs, expansion, box }: {

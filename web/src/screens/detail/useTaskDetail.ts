@@ -2,12 +2,16 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { RoundReader, useConsoleData, useDataSelector, usePanelRevision } from '../../data';
 import type { ConsoleStore, RoundState, Row, SourceSnapshot } from '../../data';
 import { useReloadDraft } from '../../header/ReloadBoundary';
+import type { AnswerSource } from './AnswerSource';
 import type { Goal, Task, TaskTarget } from './types';
 
 export type DetailQuestion = {
   seq: number; run: number; summary: string; instruction: string; reason: string; at: string; chat?: number;
 };
-export type PendingInput = { id: number; kind: string; question: number; at: string; body?: string };
+export type PendingInput = {
+  id: number; kind: string; question: number; at: string;
+  body?: string; source_turn?: number; source?: AnswerSource;
+};
 export type TaskRow = Task & {
   human_questions: readonly DetailQuestion[]; pending_inputs: readonly PendingInput[];
   [key: string]: unknown;
