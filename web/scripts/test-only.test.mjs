@@ -42,6 +42,21 @@ test('eager glob registry targets (settings.tsx, detailTab.tsx, route.tsx) are n
   }
 });
 
+test('browser test page entries (fixture modules, push browser.ts) are browser-entry reachable and not test-only', () => {
+  const entries = [
+    'web/src/screens/accounts/accounts-fixture.tsx',
+    'web/src/screens/chat-models/surface-fixture.tsx',
+    'web/src/screens/chat/reading-fixture.tsx',
+    'web/src/screens/roles-models/reorder-fixture.tsx',
+    'web/src/screens/push/browser.ts',
+  ];
+  for (const filePath of entries) {
+    assert.ok(graph.browserEntryReachable.has(filePath), `expected browserEntryReachable to include ${filePath}`);
+    assert.ok(graph.nonTestSrcFiles.has(filePath), `expected nonTestSrcFiles to include ${filePath}`);
+    assert.ok(!graph.testOnlySrcFiles.has(filePath), `expected testOnlySrcFiles to exclude ${filePath}`);
+  }
+});
+
 test('CSS @import targets are reachable from the app and not test-only', () => {
   const importedCss = 'web/src/screens/theme/sample-defaults.css';
   assert.ok(graph.appReachable.has(importedCss));

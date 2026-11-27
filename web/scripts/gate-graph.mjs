@@ -353,7 +353,7 @@ function collectGlobalRegistryTargets(globs, appReachable, allFiles) {
 
 function scanAllWebFiles(rootDir, allFiles) {
   const directImports = new Map(), imports = new Map(), globs = [];
-  const browserEntryTargets = new Set(), browserTestFiles = [];
+  const browserEntryTargets = new Set();
   const sideEffectFiles = new Set(), opaqueImportFiles = new Set();
   for (const filePath of allFiles) {
     if (filePath.endsWith('.css')) {
@@ -368,11 +368,10 @@ function scanAllWebFiles(rootDir, allFiles) {
     imports.set(filePath, new Set(scanned.directImports));
     globs.push(...scanned.globs);
     for (const target of scanned.browserEntries) browserEntryTargets.add(target);
-    if (isBrowserTest(filePath)) browserTestFiles.push(filePath);
     if (scanned.sideEffect) sideEffectFiles.add(filePath);
     if (scanned.opaqueImport) opaqueImportFiles.add(filePath);
   }
-  return { directImports, imports, globs, browserEntryTargets, browserTestFiles, sideEffectFiles, opaqueImportFiles };
+  return { directImports, imports, globs, browserEntryTargets, sideEffectFiles, opaqueImportFiles };
 }
 
 function collectLazyGlobReachable(lazyGlobs, allFiles, imports) {
@@ -397,7 +396,6 @@ export function buildWebGraph(rootDir = repoRoot) {
   }
   const appReachable = walkClosure(['web/src/main.tsx'], scanned.imports);
   const browserEntryReachable = walkClosure(scanned.browserEntryTargets, scanned.imports);
-  const browserStaticReachable = walkClosure(scanned.browserTestFiles, scanned.imports);
   const { nonTestSrcFiles, testOnlySrcFiles } = classifyWebSrcFiles(allFiles, appReachable, browserEntryReachable);
   const appReverseImports = buildAppReverseImports(appReachable, scanned.imports);
   const routeDirectImports = collectRouteDirectImports(allFiles, scanned.directImports);
@@ -405,8 +403,8 @@ export function buildWebGraph(rootDir = repoRoot) {
   const lazyGlobs = scanned.globs.filter(g => !g.eager && appReachable.has(g.owner));
   const lazyGlobReachable = collectLazyGlobReachable(lazyGlobs, allFiles, scanned.imports);
   return {
-    allFiles, imports: scanned.imports, globs: scanned.globs, lazyGlobs, lazyGlobReachable,
-    appReachable, appReverseImports, browserEntryReachable, browserStaticReachable,
+    allFiles, imports: scanned.imports, lazyGlobs, lazyGlobReachable,
+    appReachable, appReverseImports, browserEntryReachable,
     nonTestSrcFiles, testOnlySrcFiles,
     sideEffectFiles: scanned.sideEffectFiles, opaqueImportFiles: scanned.opaqueImportFiles,
     routeDirectImports, globalRegistryTargets,
