@@ -1,0 +1,401 @@
+package codegraph
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestAnalyzeGoCacheAndInterfaces(t *testing.T) {
+	t.Run("partial_cache_hit_lazy_load_and_reverse_impl_update", testGoPartialCacheAndInterfaces)
+	t.Run("corrupted_cache_recovery", testGoCorruptedCacheRecovery)
+	t.Run("embed_reads_and_string_refs", testGoEmbedReadsAndStringRefs)
+	t.Run("reflect_method_by_name_declared_minimal_and_const", testGoReflectMethodByName)
+	t.Run("external_third_party_stub_and_unresolved_sites", testGoExternalStubAndUnresolved)
+	t.Run("syntax_error_file_isolation", testGoSyntaxErrorIsolation)
+}
+
+func partialCacheFixture() map[string]string {
+	return map[string]string{
+		"go.mod": "module example.com/cachedemo\n\ngo 1.26\n",
+		"dep/dep.go": `package dep
+
+type Item struct {
+	Code string
+}
+
+func Helper() Item { return Item{Code: "ok"} }
+`,
+		"dep/dep_test.go": `package dep
+
+import "testing"
+
+func TestDepHelper(t *testing.T) { _ = Helper() }
+`,
+		"impl/impl.go": `package impl
+
+import "example.com/cachedemo/dep"
+
+type MemImpl struct{}
+
+func (m *MemImpl) Process(it dep.Item) error { return nil }
+`,
+		"consumer/consumer.go": `package consumer
+
+import "example.com/cachedemo/dep"
+
+type Processor interface {
+	Process(item dep.Item) error
+}
+
+func Run(p Processor) error {
+	it := dep.Helper()
+	return p.Process(it)
+}
+`,
+	}
+}
+
+func testGoPartialCacheAndInterfaces(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := filepath.Join(t.TempDir(), "codegraph-cache")
+	writeFixtureFiles(t, root, partialCacheFixture())
+
+	g1 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if g1.Stats.CacheHits != 0 {
+		t.Fatalf("cold CacheHits = %d, want 0", g1.Stats.CacheHits)
+	}
+	assertHasEdge(t, g1, "consumer/consumer.go#func:Run", "dep/dep.go#func:Helper", EdgeResolved)
+	assertHasEdge(t, g1, "consumer/consumer.go#func:Run", "impl/impl.go#method:MemImpl.Process", EdgeResolved)
+
+	// Warm build after mtime change only: all 4 Go files hit cache (mtime ignored).
+	past := time.Unix(1_700_000_000, 0)
+	for _, rel := range []string{"dep/dep.go", "dep/dep_test.go", "impl/impl.go", "consumer/consumer.go"} {
+		if err := os.Chtimes(filepath.Join(root, filepath.FromSlash(rel)), past, past); err != nil {
+			t.Fatalf("chtimes %s: %v", rel, err)
+		}
+	}
+	if gWarm := buildGoOnlyGraph(t, root, cacheDir, nil); gWarm.Stats.CacheHits != 4 {
+		t.Fatalf("warm CacheHits = %d, want 4", gWarm.Stats.CacheHits)
+	}
+
+	// Partial hit #1: dep (2 files) & impl (1 file) hit cache, only consumer (1 file) misses.
+	// Lazy non-test *types.Package loading of dep must still resolve dep.Helper, dep.Item, and cached impl.MemImpl.Process.
+	writeFixtureFiles(t, root, map[string]string{
+		"consumer/consumer.go": "package consumer\n\nimport \"example.com/cachedemo/dep\"\n\ntype Processor interface { Process(item dep.Item) error }\n\nfunc Run(p Processor) error {\n\tit := dep.Helper()\n\t_ = it.Code\n\treturn p.Process(it)\n}\n",
+	})
+	gPartial1 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if gPartial1.Stats.CacheHits != 3 {
+		t.Fatalf("partial hit #1 CacheHits = %d, want 3 (dep=2 + impl=1)", gPartial1.Stats.CacheHits)
+	}
+	assertHasEdge(t, gPartial1, "consumer/consumer.go#func:Run", "dep/dep.go#func:Helper", EdgeResolved)
+	assertHasEdge(t, gPartial1, "consumer/consumer.go#func:Run", "dep/dep.go#type:Item", EdgeResolved)
+	assertHasEdge(t, gPartial1, "consumer/consumer.go#func:Run", "impl/impl.go#method:MemImpl.Process", EdgeResolved)
+
+	// Partial hit #2: consumer (1 file) & dep (2 files) hit cache, only impl (1 file) is modified.
+	// Cached consumer IfaceCalls must match both MemImpl and newly added ExtraImpl.
+	writeFixtureFiles(t, root, map[string]string{
+		"impl/impl.go": "package impl\n\nimport \"example.com/cachedemo/dep\"\n\ntype MemImpl struct{}\nfunc (m *MemImpl) Process(it dep.Item) error { return nil }\n\ntype ExtraImpl struct{}\nfunc (e *ExtraImpl) Process(v dep.Item) error { return nil }\n",
+	})
+	gPartial2 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if gPartial2.Stats.CacheHits != 3 {
+		t.Fatalf("partial hit #2 CacheHits = %d, want 3 (dep=2 + consumer=1)", gPartial2.Stats.CacheHits)
+	}
+	assertHasEdge(t, gPartial2, "consumer/consumer.go#func:Run", "impl/impl.go#method:MemImpl.Process", EdgeResolved)
+	assertHasEdge(t, gPartial2, "consumer/consumer.go#func:Run", "impl/impl.go#method:ExtraImpl.Process", EdgeResolved)
+}
+
+func testGoCorruptedCacheRecovery(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := filepath.Join(t.TempDir(), "corrupt-cache")
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/corrupt\n\ngo 1.26\n",
+		"p/p.go": "package p\nfunc Hello() string { return \"hi\" }\n",
+	})
+	_ = buildGoOnlyGraph(t, root, cacheDir, nil)
+
+	entries, err := os.ReadDir(filepath.Join(cacheDir, "go"))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("expected cache files under go/, err=%v count=%d", err, len(entries))
+	}
+	for _, ent := range entries {
+		if err := os.WriteFile(filepath.Join(cacheDir, "go", ent.Name()), []byte("{broken json"), 0600); err != nil {
+			t.Fatalf("corrupt cache file: %v", err)
+		}
+	}
+	gRecovered := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if gRecovered.Stats.CacheHits != 0 {
+		t.Fatalf("corrupted cache should miss, got CacheHits=%d", gRecovered.Stats.CacheHits)
+	}
+	if _, ok := gRecovered.Decls["p/p.go#func:Hello"]; !ok {
+		t.Fatalf("missing Hello decl after cache recovery")
+	}
+	gNext := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if gNext.Stats.CacheHits != 1 {
+		t.Fatalf("repaired cache should hit on next run, got CacheHits=%d", gNext.Stats.CacheHits)
+	}
+}
+
+func testGoEmbedReadsAndStringRefs(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/assets\n\ngo 1.26\n",
+		"pkg/embed.go": `package pkg
+
+import "embed"
+
+//go:embed all:templates
+var Templates embed.FS
+
+//go:embed data/single.txt
+var Single string
+
+func ReadTemplates() embed.FS { return Templates }
+func ReadSingle() string      { return Single }
+
+func PrintUsage() string  { return "cli.usage" }
+func PrintStatus() string { return "status" }
+`,
+		"pkg/templates/sub/a.html": "<h1>v1</h1>",
+		"pkg/data/single.txt":      "one",
+		"pkg/pkg_test.go": `//theora:reads fixtures/shared/**
+package pkg
+
+import "testing"
+
+func TestReadsShared(t *testing.T) { _ = ReadTemplates() }
+
+//theora:reads fixtures/only_b.txt
+func TestReadsB(t *testing.T) { _ = ReadSingle() }
+`,
+		"fixtures/shared/a.txt": "shared",
+		"fixtures/only_b.txt":   "b",
+		"lang/cli.json":         `{"cli":{"usage":"v1"},"status":"ok"}`,
+	})
+	gBase := buildGoOnlyGraph(t, root, "", nil)
+
+	// 1) //go:embed directory change -> Templates var -> TestReadsShared
+	changedTpl := ChangedDecls(gBase, gBase, []string{"pkg/templates/sub/a.html"})
+	if !slices.Equal(changedTpl, []DeclID{"pkg/embed.go#var:Templates"}) {
+		t.Fatalf("embed dir changed = %v", changedTpl)
+	}
+	if r := Reachable(gBase, changedTpl); !r["pkg/pkg_test.go#test:TestReadsShared"] || r["pkg/pkg_test.go#test:TestReadsB"] {
+		t.Fatalf("embed dir reachability = %v", r)
+	}
+
+	// 2) //go:embed single file change -> Single var -> TestReadsB
+	changedSingle := ChangedDecls(gBase, gBase, []string{"pkg/data/single.txt"})
+	if !slices.Equal(changedSingle, []DeclID{"pkg/embed.go#var:Single"}) {
+		t.Fatalf("embed file changed = %v", changedSingle)
+	}
+
+	// 3) //theora:reads file-level vs per-test
+	changedShared := ChangedDecls(gBase, gBase, []string{"fixtures/shared/a.txt"})
+	if !slices.Contains(changedShared, "pkg/pkg_test.go#test:TestReadsShared") || !slices.Contains(changedShared, "pkg/pkg_test.go#test:TestReadsB") {
+		t.Fatalf("file-level //theora:reads changed = %v", changedShared)
+	}
+	changedOnlyB := ChangedDecls(gBase, gBase, []string{"fixtures/only_b.txt"})
+	if !slices.Equal(changedOnlyB, []DeclID{"pkg/pkg_test.go#test:TestReadsB"}) {
+		t.Fatalf("per-test //theora:reads changed = %v, want only TestReadsB", changedOnlyB)
+	}
+
+	// 4) StringRefs + JSON key change -> only PrintUsage, not PrintStatus
+	writeFixtureFiles(t, root, map[string]string{
+		"lang/cli.json": `{"cli":{"usage":"v2"},"status":"ok"}`,
+	})
+	gCand := buildGoOnlyGraph(t, root, "", nil)
+	changedJSON := ChangedDecls(gBase, gCand, []string{"lang/cli.json"})
+	if !slices.Equal(changedJSON, []DeclID{"pkg/embed.go#func:PrintUsage"}) {
+		t.Fatalf("JSON key changed = %v, want [pkg/embed.go#func:PrintUsage]", changedJSON)
+	}
+}
+
+func testGoReflectMethodByName(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/reflectdemo\n\ngo 1.26\n",
+		"helper/helper.go": `package helper
+
+func ExportedHelper() {}
+func privateHelper()  {}
+`,
+		"other/other.go": `package other
+
+func UnrelatedOther() {}
+`,
+		"dispatch/dispatch.go": `package dispatch
+
+import (
+	"reflect"
+	"example.com/reflectdemo/helper"
+)
+
+type Worker struct{}
+
+func (w *Worker) Execute() {}
+func (w *Worker) Reset()   {}
+
+func UnrelatedInPkg() { helper.ExportedHelper() }
+func unexportedInPkg() {}
+
+//theora:calls dispatch/dispatch.go#method:Worker.Execute
+func DispatchDeclared(w *Worker, name string) {
+	reflect.ValueOf(w).MethodByName(name).Call(nil)
+}
+
+func DispatchUndeclaredTyped(w *Worker, name string) {
+	v := reflect.ValueOf(w)
+	v.MethodByName(name).Call(nil)
+}
+
+func DispatchUndeclaredAny(target any, name string) {
+	reflect.ValueOf(target).MethodByName(name).Call(nil)
+}
+
+func DispatchConst(w *Worker) {
+	reflect.ValueOf(w).MethodByName("Execute").Call(nil)
+}
+`,
+	})
+
+	g := buildGoOnlyGraph(t, root, "", nil)
+
+	// 1) //theora:calls declared -> EdgeDynamicDeclared to Worker.Execute only, NOT undeclared
+	if d := g.Decls["dispatch/dispatch.go#func:DispatchDeclared"]; d.UndeclaredDynamic || len(d.DynamicTargets) != 1 {
+		t.Fatalf("DispatchDeclared = %+v", d)
+	}
+	assertHasEdge(t, g, "dispatch/dispatch.go#func:DispatchDeclared", "dispatch/dispatch.go#method:Worker.Execute", EdgeDynamicDeclared)
+	assertNoEdge(t, g, "dispatch/dispatch.go#func:DispatchDeclared", "dispatch/dispatch.go#method:Worker.Reset")
+
+	// 2) Undeclared with known receiver *Worker -> EdgeDynamicMinimal ONLY to Worker methods, NOT UnrelatedInPkg
+	if d := g.Decls["dispatch/dispatch.go#func:DispatchUndeclaredTyped"]; !d.UndeclaredDynamic {
+		t.Fatalf("DispatchUndeclaredTyped should be UndeclaredDynamic")
+	}
+	assertHasEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredTyped", "dispatch/dispatch.go#method:Worker.Execute", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredTyped", "dispatch/dispatch.go#method:Worker.Reset", EdgeDynamicMinimal)
+	assertNoEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredTyped", "dispatch/dispatch.go#func:UnrelatedInPkg")
+
+	// 3) Undeclared with unknown receiver any -> exported callables in same pkg + direct import, NOT private/unrelated pkg
+	if d := g.Decls["dispatch/dispatch.go#func:DispatchUndeclaredAny"]; !d.UndeclaredDynamic {
+		t.Fatalf("DispatchUndeclaredAny should be UndeclaredDynamic")
+	}
+	assertHasEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredAny", "dispatch/dispatch.go#func:UnrelatedInPkg", EdgeDynamicMinimal)
+	assertHasEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredAny", "helper/helper.go#func:ExportedHelper", EdgeDynamicMinimal)
+	assertNoEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredAny", "helper/helper.go#func:privateHelper")
+	assertNoEdge(t, g, "dispatch/dispatch.go#func:DispatchUndeclaredAny", "other/other.go#func:UnrelatedOther")
+
+	// 4) Constant method name -> direct EdgeResolved, not counted as undeclared dynamic
+	if d := g.Decls["dispatch/dispatch.go#func:DispatchConst"]; d.UndeclaredDynamic {
+		t.Fatalf("DispatchConst should not be UndeclaredDynamic")
+	}
+	assertHasEdge(t, g, "dispatch/dispatch.go#func:DispatchConst", "dispatch/dispatch.go#method:Worker.Execute", EdgeResolved)
+
+	if g.Stats.UndeclaredDynamicSites != 2 {
+		t.Fatalf("UndeclaredDynamicSites = %d, want 2", g.Stats.UndeclaredDynamicSites)
+	}
+}
+
+func testGoExternalStubAndUnresolved(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/extdemo\n\ngo 1.26\n",
+		"local/local.go": `package local
+
+func RealWork() int { return 7 }
+func GhostTarget()  {}
+`,
+		"use/use.go": `package use
+
+import (
+	"fmt"
+	"example.com/extdemo/local"
+	ext "github.com/example/unbuilt/sdk"
+)
+
+func UseExternalOnly() int {
+	ext.Init()
+	_ = ext.NewClient().Send()
+	fmt.Println("ok")
+	return local.RealWork()
+}
+`,
+		"broken/unresolved.go": `package broken
+
+func CallUnresolved() {
+	GhostTarget()
+}
+`,
+	})
+
+	g := buildGoOnlyGraph(t, root, "", nil)
+	// External unbuilt stub calls must NOT fail build and must NOT count as unresolved.
+	assertHasEdge(t, g, "use/use.go#func:UseExternalOnly", "local/local.go#func:RealWork", EdgeResolved)
+	if g.Stats.UnresolvedSites != 1 {
+		t.Fatalf("UnresolvedSites = %d, want 1 (only GhostTarget)", g.Stats.UnresolvedSites)
+	}
+	assertHasEdge(t, g, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostTarget", EdgeUnresolvedSameName)
+
+	// Custom UnresolvedResolver upgrades the unresolved site to EdgeResolved.
+	var site string
+	for _, e := range g.Forward["broken/unresolved.go#func:CallUnresolved"] {
+		if e.Kind == EdgeUnresolvedSameName {
+			site = e.Site
+			break
+		}
+	}
+	if site == "" {
+		t.Fatalf("missing unresolved site in forward edges: %+v", g.Forward["broken/unresolved.go#func:CallUnresolved"])
+	}
+	res := &stubResolver{reply: map[string][]DeclID{site: {"local/local.go#func:GhostTarget"}}}
+	gResolved := buildGoOnlyGraph(t, root, "", res)
+	if gResolved.Stats.UnresolvedSites != 0 || res.calls != 1 {
+		t.Fatalf("with resolver: UnresolvedSites=%d calls=%d", gResolved.Stats.UnresolvedSites, res.calls)
+	}
+	assertHasEdge(t, gResolved, "broken/unresolved.go#func:CallUnresolved", "local/local.go#func:GhostTarget", EdgeResolved)
+}
+
+func testGoSyntaxErrorIsolation(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/syntax\n\ngo 1.26\n",
+		"p/good.go": `package p
+
+func Helper() int { return 1 }
+func Caller() int { return Helper() }
+`,
+		"p/broken.go": "package p\n\nfunc Incomplete(\n",
+		"p/p_test.go": `package p
+
+import "testing"
+
+func TestCaller(t *testing.T) { _ = Caller() }
+`,
+	})
+	g1 := buildGoOnlyGraph(t, root, "", nil)
+
+	// Valid sibling files still resolve cleanly.
+	assertHasEdge(t, g1, "p/good.go#func:Caller", "p/good.go#func:Helper", EdgeResolved)
+	assertHasEdge(t, g1, "p/p_test.go#test:TestCaller", "p/good.go#func:Caller", EdgeResolved)
+
+	// Broken file produces fallback <file>#init:<init> with raw content hash.
+	brokenDecl, ok := g1.Decls["p/broken.go#init:<init>"]
+	wantHash := sha256Hex([]byte("package p\n\nfunc Incomplete(\n"))
+	if !ok || brokenDecl.Kind != DeclInit || brokenDecl.BodyHash != wantHash {
+		t.Fatalf("brokenDecl = %+v, want hash %s", brokenDecl, wantHash)
+	}
+
+	// Editing the broken file triggers ChangedDecls and reaches p/p_test.go#test:TestCaller via package hub.
+	writeFixtureFiles(t, root, map[string]string{
+		"p/broken.go": "package p\n\nfunc StillIncomplete(x int\n",
+	})
+	g2 := buildGoOnlyGraph(t, root, "", nil)
+	changed := ChangedDecls(g1, g2, []string{"p/broken.go"})
+	if !slices.Contains(changed, "p/broken.go#init:<init>") {
+		t.Fatalf("broken edit changed = %v", changed)
+	}
+	if r := Reachable(g2, changed); !r["p/p_test.go#test:TestCaller"] {
+		t.Fatalf("broken file edit did not reach package test: %v", r)
+	}
+}
