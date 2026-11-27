@@ -405,8 +405,8 @@ func applyTaskChecks(fields map[string]json.RawMessage, path string, task *Task)
 		}
 		for j, arg := range argv {
 			size += len(arg)
-			if arg == "" || strings.Contains(arg, "{affected}") {
-				return &SpecError{"checks", fmt.Sprintf("%s[%d]", at, j), "expected nonempty string without {affected}"}
+			if arg == "" {
+				return &SpecError{"checks", fmt.Sprintf("%s[%d]", at, j), "expected nonempty string"}
 			}
 		}
 	}

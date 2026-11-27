@@ -489,32 +489,6 @@ func failedPackageLine(line string) (string, string) {
 	return pkg, marker
 }
 
-func failedPackage(line string) string {
-	pkg, _ := failedPackageLine(line)
-	return pkg
-}
-
-// FailedGoPackages returns sorted unique Go import paths reported on FAIL\t lines,
-// including packages that failed without --- FAIL: test lines. Truncated or skipped
-// results return nil.
-func FailedGoPackages(command CommandResult) []string {
-	if command.Skipped != "" || command.StdoutTruncated || command.StderrTruncated {
-		return nil
-	}
-	seen := make(map[string]bool)
-	for _, stream := range [][]byte{command.Stdout, command.Stderr} {
-		for line := range strings.SplitSeq(string(stream), "\n") {
-			if pkg := failedPackage(line); pkg != "" {
-				seen[pkg] = true
-			}
-		}
-	}
-	if len(seen) == 0 {
-		return nil
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
 func leafTestFailures(argv []string, pkg string, names []string, excerpts map[string][]string) []FailureItem {
 	slices.Sort(names)
 	names = slices.Compact(names)

@@ -19,8 +19,6 @@ const taskLogModelSQL = `CASE WHEN r.status='running' THEN (SELECT ` + runModelS
 
 const taskLogResultSQL = `CASE
  WHEN NOT json_valid(r.result) THEN ''
- WHEN r.stage='gate' AND r.failure='stopped_check' THEN json_object('affected',json_extract(r.result,'$.affected'),'stopped',json_extract(r.result,'$.stopped'))
- WHEN r.stage='gate' THEN json_object('affected',json_extract(r.result,'$.affected'))
  WHEN r.failure='stopped_check' THEN json_object('stopped',json_extract(r.result,'$.stopped'))
  ELSE '' END`
 

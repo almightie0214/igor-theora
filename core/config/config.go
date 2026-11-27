@@ -49,7 +49,6 @@ type Gate struct {
 	Sources  *GateSources  `json:"sources,omitempty"`
 	Prepare  []GatePrepare `json:"prepare,omitempty"`
 	Tests    []GateTest    `json:"tests,omitempty"`
-	Affected []string      `json:"affected,omitempty"`
 	Commands []GateCommand `json:"commands,omitempty"`
 }
 
@@ -72,24 +71,16 @@ type GateCommand struct {
 	AfterTests bool       `json:"after_tests,omitempty"`
 }
 
-func (c GateCommand) UsesAffected() bool {
-	return slices.Contains(c.Argv, "{affected}")
-}
-
 func (c GateCommand) UsesChangedFile() bool {
 	return slices.Contains(c.Argv, "{changed-file}")
 }
 
 func (c GateCommand) UsesInput() bool {
-	return c.UsesAffected() || c.UsesChangedFile() || len(c.Paths) > 0
+	return c.UsesChangedFile() || len(c.Paths) > 0
 }
 
 func (c GateCommand) Equal(other GateCommand) bool {
 	return slices.Equal(c.Argv, other.Argv) && slices.Equal(c.Paths, other.Paths) && c.JUnit.Equal(other.JUnit) && c.AfterTests == other.AfterTests
-}
-
-func (g Gate) UsesAffected() bool {
-	return slices.ContainsFunc(g.Commands, GateCommand.UsesAffected)
 }
 
 func (g Gate) UsesChangedFile() bool {

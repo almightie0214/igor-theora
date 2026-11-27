@@ -19,7 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/lang"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool) (int, error) {
@@ -68,7 +67,7 @@ func runProjectGate(ctx context.Context, project string, definition config.Gate,
 		}
 	}
 	if len(definition.Tests) == 0 {
-		return runNativeGate(ctx, project, definition.CommandArgvs(), opts, gate.Run)
+		return gate.Run(ctx, project, definition.CommandArgvs(), opts)
 	}
 	if len(definition.Prepare) > 0 {
 		results, cleanup, prepErr := gate.Prepare(ctx, project, opts.Prepare, gate.Options{PrepareCacheDir: opts.PrepareCacheDir})
@@ -79,7 +78,7 @@ func runProjectGate(ctx context.Context, project string, definition config.Gate,
 			}
 		}()
 		if prepErr != nil {
-			report, err = runNativeGate(ctx, project, nil, gate.Options{Prepared: true, PreparedResults: results}, gate.Run)
+			report, err = gate.Run(ctx, project, nil, gate.Options{Prepared: true, PreparedResults: results})
 			report.Passed = false
 			return report, errors.Join(err, prepErr)
 		}
@@ -107,7 +106,7 @@ func runProjectGate(ctx context.Context, project string, definition config.Gate,
 	if err != nil {
 		return gate.Report{}, err
 	}
-	return runNativeGate(ctx, project, definition.CommandArgvs(), opts, gate.Run)
+	return gate.Run(ctx, project, definition.CommandArgvs(), opts)
 }
 
 // gateBaseGraph checks base out under .theora/tmp through core/gitops, whose ownership record lets the removal
@@ -209,16 +208,7 @@ func gateExcludeTheora(ctx context.Context, project string) error {
 	return fileio.WriteFile(path, append(data, "/.theora/\n"...), 0644)
 }
 
-func runNativeGate(ctx context.Context, project string, commands [][]string, opts gate.Options, run func(context.Context, string, [][]string, gate.Options) (gate.Report, error)) (gate.Report, error) {
-	return run(ctx, project, commands, opts)
-}
-
 func gateCommandOutput(ctx context.Context, project string, out io.Writer, report gate.Report, runErr error) (int, error) {
-	if report.Affected != nil {
-		if _, err := fmt.Fprintf(out, lang.Text(lang.Current(), "테스트 대상 %d개 패키지\n"), len(report.Affected)); err != nil {
-			return 1, errors.Join(runErr, err)
-		}
-	}
 	for _, command := range report.Commands {
 		if command.Skipped != "" {
 			if _, err := fmt.Fprintf(out, "argv: %q\nskipped: %s\n", command.Argv, command.Skipped); err != nil {
@@ -261,26 +251,6 @@ func gateRevision(ctx context.Context, project string) string {
 		return "none"
 	}
 	return "unknown"
-}
-
-func gateTargetLabel(run store.Run) string {
-	if run.Stage != "gate" {
-		return ""
-	}
-	var result struct {
-		Affected json.RawMessage `json:"affected"`
-	}
-	if json.Unmarshal([]byte(run.Result), &result) != nil || len(result.Affected) == 0 || string(result.Affected) == "null" {
-		return ""
-	}
-	var packages []string
-	count := 0
-	if json.Unmarshal(result.Affected, &packages) == nil {
-		count = len(packages)
-	} else if json.Unmarshal(result.Affected, &count) != nil {
-		return ""
-	}
-	return fmt.Sprintf(lang.Text(lang.Current(), " · 테스트 대상 %d개 패키지"), count)
 }
 
 func gateChangedFiles(ctx context.Context, project string) ([]gate.FileChange, error) {

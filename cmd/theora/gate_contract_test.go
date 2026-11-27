@@ -109,7 +109,6 @@ func caseGateJUnitCleanup(t *testing.T) {
 	designOK(t, err)
 	writeTestFile(t, filepath.Join(dir, "out", "keep.txt"), "keep\n")
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{
-		"affected": ["go", "run", "./cmd/affected"],
 		"commands": [
 			{"argv": ["git", "status", "--porcelain", "out/junit.xml"], "junit": {"path": "out/junit.xml", "root": "out"}},
 			{"argv": ["git", "config", "--file", "out/junit.xml", "junit.written", "1"], "junit": {"path": "out/junit.xml", "root": "out"}}
@@ -148,13 +147,11 @@ func caseGateJUnitCleanup(t *testing.T) {
 	}
 
 	def := config.Gate{
-		Affected: []string{"go", "run", "./cmd/affected"},
 		Commands: []config.GateCommand{
 			{Argv: []string{"cmd"}, Paths: []string{"web/**"}, JUnit: &config.GateJUnit{Path: "out/junit.xml", Root: "web"}},
 		},
 	}
 	wantOpts := gate.Options{
-		Affected: []string{"go", "run", "./cmd/affected"},
 		CommandOptions: []gate.CommandOptions{
 			{Paths: []string{"web/**"}, JUnit: &gate.JUnitOptions{Path: "out/junit.xml", Root: "web"}},
 		},

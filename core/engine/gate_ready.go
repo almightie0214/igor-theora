@@ -58,7 +58,7 @@ func missingGateExecutables(definition config.Gate) []string {
 			checkFile(p.Argv[0])
 		}
 	}
-	for _, argv := range append(definition.CommandArgvs(), definition.Affected) {
+	for _, argv := range definition.CommandArgvs() {
 		if len(argv) > 0 {
 			checkFile(argv[0])
 		}

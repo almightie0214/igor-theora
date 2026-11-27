@@ -29,24 +29,6 @@ func TestGateOutput(t *testing.T) {
 	} {
 		t.Run(tc.name, tc.run)
 	}
-	var observed []Progress
-	p := newCommandProgress(Options{Observe: func(p Progress) { observed = append(observed, p) }}, []string{"go", "test", "{affected}"}, 1, 1, []string{"m/a", "m/b", "m/c"}, false)
-	out := cappedOutput{limit: 1, progress: p}
-	// Fragmented and duplicate lines count each package once even after the raw output cap.
-	for _, text := range []string{"o", "k\tm/a\t0.1s\nFAIL\tm/b\t0.2s\nok\tm/a\t0.1s\n", "? m/c [no test files]\n"} {
-		if _, err := out.Write([]byte(text)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	p.deliver()
-	p.emit(&CommandResult{ExitCode: 1})
-	last := observed[len(observed)-1]
-	if last.Done != 3 || last.Failed != 1 || last.Next != "" || last.Result == nil || !out.truncated {
-		t.Fatalf("progress=%+v", observed)
-	}
-	if len(observed) != 5 || observed[0].Next != "m/a" || observed[1].Next != "m/b" {
-		t.Fatalf("progress sequence=%+v", observed)
-	}
 }
 
 func checkExitZeroFailureItem(t *testing.T) {
@@ -89,32 +71,6 @@ func checkExpectedReport(t *testing.T, report Report, observed []CommandResult, 
 	}
 	if passed && (report.Commands[1].Label != "" || report.Commands[1].ExpectFailure || first.ExitCode == 0) {
 		t.Fatalf("metadata shifted or exit changed: %+v", report)
-	}
-}
-
-func checkAffectedResult(t *testing.T, report Report, trace, selected string, all bool) {
-	last := report.Commands[len(report.Commands)-1]
-	if last.Label != "[candidate]" || (!all && report.Commands[0].Label != "") {
-		t.Fatalf("metadata shifted by selector: %+v", report)
-	}
-	if all {
-		if string(last.Stdout) != "before\n./...\nafter" {
-			t.Fatal(string(last.Stdout))
-		}
-		return
-	}
-	data, err := os.ReadFile(trace)
-	if err != nil || string(data) != "old.go\nnew.go\n" {
-		t.Fatalf("stdin=%q err=%v", data, err)
-	}
-	if selected == "" {
-		if last.Skipped != "no affected packages" {
-			t.Fatal(last)
-		}
-		return
-	}
-	if !reflect.DeepEqual(report.Affected, []string{"./one", "./two"}) || string(last.Stdout) != "before\n./one\n./two\nafter" {
-		t.Fatal(report)
 	}
 }
 
@@ -497,43 +453,5 @@ func checkGateChangedFileAll(t *testing.T) {
 	_, allBody := splitReadFileOutput(t, report.Commands[0].Stdout)
 	if want := "M\tcore/a.go\nM\tweb/src/app.ts\n"; allBody != want {
 		t.Fatalf("all changed-file = %q; want %q", allBody, want)
-	}
-}
-
-func checkPerCommandAffected(t *testing.T) {
-	dir := t.TempDir()
-	trace := filepath.Join(dir, "selector.log")
-	commands := [][]string{
-		childArgs("args", "{affected}"),
-		childArgs("args", "{affected}"),
-		childArgs("args", "{affected}"),
-	}
-	opts := Options{
-		Affected: childArgs("mark", trace, "call", "0"),
-		CommandOptions: []CommandOptions{
-			{Input: &CommandInput{Changes: []FileChange{{Status: "M", Path: "a.go"}}, Packages: []string{"./u1"}}},
-			{Input: &CommandInput{Changes: []FileChange{{Status: "M", Path: "b.go"}}, Packages: []string{"./u2"}}},
-			{Input: &CommandInput{Changes: []FileChange{{Status: "M", Path: "a.go"}}, Packages: []string{"./u3"}}},
-		},
-	}
-	report, err := Run(context.Background(), dir, commands, opts)
-	if err != nil || !report.Passed {
-		t.Fatalf("report=%+v err=%v", report, err)
-	}
-	// Two distinct change inputs ([a.go] and [b.go]) invoke the selector exactly twice.
-	calls, err := os.ReadFile(trace)
-	if err != nil || string(calls) != "call\ncall\n" {
-		t.Fatalf("selector invocations = %q, %v; want 2", calls, err)
-	}
-	if len(report.Commands) != 5 || !report.Commands[0].Selector || !report.Commands[1].Selector || report.Commands[2].Selector {
-		t.Fatalf("unexpected selector results: %+v", report.Commands)
-	}
-	for i, want := range []string{"./u1", "./u2", "./u3"} {
-		if got := string(report.Commands[i+2].Stdout); got != want {
-			t.Fatalf("command %d packages = %q; want %q", i, got, want)
-		}
-	}
-	if !reflect.DeepEqual(report.Affected, []string{"./u1", "./u2", "./u3"}) {
-		t.Fatalf("report.Affected = %v", report.Affected)
 	}
 }

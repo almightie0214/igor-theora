@@ -115,11 +115,9 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, 
 	if candidateGate && a.candidate != a.base && a.priorGate.matches(root, a.base, definition, envHash) {
 		prior = a.priorGate
 	}
-	plan, err := e.planReuse(ctx, a, root, definition, prior)
-	if err != nil {
-		return opts, nil, nil, err
-	}
+	plan := planReuse(root, definition, prior)
 	var priorRaw, baseRaw []gitops.FileChange
+	var err error
 	if plan.needPrior {
 		if priorRaw, err = e.deps.Git.ChangedFileStatus(ctx, prior.candidate, a.candidate); err != nil {
 			return opts, nil, nil, err
@@ -167,24 +165,18 @@ func (e *Engine) selectGateTests(ctx context.Context, a *attemptState, root stri
 	return skips, sel.cand, err
 }
 
-func (e *Engine) planReuse(ctx context.Context, a *attemptState, root string, definition config.Gate, prior *priorGate) (reusePlan, error) {
+func planReuse(root string, definition config.Gate, prior *priorGate) reusePlan {
 	plan := reusePlan{commands: make([]commandReuse, len(definition.Commands)), tests: make([]testReuse, len(definition.Tests))}
 	if prior == nil {
 		plan.needBase = true
-		return plan, nil
-	}
-	module, err := e.candidateGateModule(ctx, a.candidate, definition, *prior)
-	if err != nil {
-		return plan, err
+		return plan
 	}
 	lookup := candidateLookup{
-		module:        module,
-		packageExists: func(dir string) bool { return candidateGoPackageExists(root, dir) },
-		fileExists:    func(name string) bool { return candidateFileExists(root, name) },
+		fileExists: func(name string) bool { return candidateFileExists(root, name) },
 	}
 	for i, cmd := range definition.Commands {
 		if cmd.UsesInput() {
-			plan.commands[i] = planCommandReuse(cmd, *prior, i, lookup)
+			plan.commands[i] = planCommandReuse(*prior, i, lookup)
 			plan.mark(plan.commands[i].incremental)
 		}
 	}
@@ -192,7 +184,7 @@ func (e *Engine) planReuse(ctx context.Context, a *attemptState, root string, de
 		plan.tests[k] = planTestReuse(prior, k, t)
 		plan.mark(plan.tests[k].prior)
 	}
-	return plan, nil
+	return plan
 }
 
 // Without a prior gate every command reads the Run-level base..candidate changes.
@@ -208,38 +200,16 @@ func applyCommandReuse(opts *gate.Options, definition config.Gate, plan reusePla
 		}
 		if plan.commands[i].incremental {
 			opts.CommandOptions[i].Input = &gate.CommandInput{
-				Changes:  priorChanges,
-				Packages: plan.commands[i].packages,
-				Units:    plan.commands[i].units,
+				Changes: priorChanges,
+				Units:   plan.commands[i].units,
 			}
-			skipCommands = append(skipCommands, gateSkipCommand{Argv: cmd.Argv, Range: "prior..candidate", Units: len(plan.commands[i].packages) + len(plan.commands[i].units)})
+			skipCommands = append(skipCommands, gateSkipCommand{Argv: cmd.Argv, Range: "prior..candidate", Units: len(plan.commands[i].units)})
 		} else {
 			opts.CommandOptions[i].Input = &gate.CommandInput{Changes: baseChanges}
 			skipCommands = append(skipCommands, gateSkipCommand{Argv: cmd.Argv, Range: "base..candidate"})
 		}
 	}
 	return skipCommands
-}
-
-func (e *Engine) candidateGateModule(ctx context.Context, candidate string, definition config.Gate, prior priorGate) (string, error) {
-	need := false
-	for i, cmd := range definition.Commands {
-		if i < len(prior.results) && prior.results[i].failed && cmd.UsesAffected() {
-			need = true
-			break
-		}
-	}
-	if !need {
-		return "", nil
-	}
-	data, err := e.deps.Git.FileAt(ctx, candidate, "go.mod")
-	if errors.Is(err, gitops.ErrFileNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return gateModule(data), nil
 }
 
 // GateOptions builds base gate execution options from a parsed gate definition. Test entries start
@@ -258,7 +228,6 @@ func GateOptions(definition config.Gate) gate.Options {
 		tests = append(tests, gate.TestOption{Runner: t.Runner, Dir: t.Dir, Args: t.Args, Include: t.Include, Exclude: t.Exclude})
 	}
 	return gate.Options{
-		Affected:       definition.Affected,
 		CommandOptions: options,
 		Prepare:        prepareOptions(definition.Prepare),
 		Tests:          tests,
@@ -305,7 +274,7 @@ func candidateGateReport(a *attemptState, root string, definition config.Gate, r
 			records = append(records, priorTestRecord(cmd, tests[len(records)]))
 			continue
 		}
-		if cmd.Selector || cmd.Stage != "" || cmd.DefinitionIndex < 0 || cmd.DefinitionIndex >= len(results) {
+		if cmd.Stage != "" || cmd.DefinitionIndex < 0 || cmd.DefinitionIndex >= len(results) {
 			continue
 		}
 		failed := cmd.Skipped == "" && (cmd.ExitCode != 0 || (!report.Passed && i == len(report.Commands)-1))
@@ -335,14 +304,4 @@ func priorTestRecord(cmd gate.CommandResult, opt gate.TestOption) priorGateTest 
 		record.report = gate.TestReport{PreTestError: true}
 	}
 	return record
-}
-
-func gateAffectedRecord(packages []string) any {
-	if packages == nil {
-		return nil
-	}
-	if len(packages) > 200 {
-		return len(packages)
-	}
-	return packages
 }

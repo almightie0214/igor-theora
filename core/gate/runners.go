@@ -82,18 +82,6 @@ type runnerEventLine struct {
 	Incomplete bool   `json:"incomplete,omitempty"`
 }
 
-func withTotalSteps(opts Options, totalSteps int) Options {
-	if opts.Observe == nil || len(opts.Tests) == 0 {
-		return opts
-	}
-	base := opts.Observe
-	opts.Observe = func(p Progress) {
-		p.Steps = totalSteps
-		base(p)
-	}
-	return opts
-}
-
 func runTestsPhase(ctx context.Context, dir string, opts Options, steps int, units *unitFileSet, report *Report) error {
 	for _, testOpt := range opts.Tests {
 		res, err := runTestOption(ctx, dir, testOpt, opts, len(report.Commands)+1, steps, units)
@@ -292,7 +280,7 @@ func execStructuredRunner(ctx context.Context, commandDir string, argv, defArgv 
 	if units != nil {
 		unitFile = units.path(step)
 	}
-	res, err := runCommandExec(ctx, commandDir, argv, opts, nil, CommandOptions{}, unitFile, extraEnv, nil)
+	res, err := runCommandExec(ctx, commandDir, argv, opts, CommandOptions{}, unitFile, extraEnv, nil)
 	res.DefinitionArgv, res.DefinitionIndex, res.Stage = slices.Clone(defArgv), -1, "test"
 	rep, sawPreError, sawDone, sawIncomplete := parseTestEventsFile(eventsPath, opt)
 	err = finalizeTestReport(ctx, opt, &rep, &res, err, sawPreError, sawDone, !sawIncomplete)

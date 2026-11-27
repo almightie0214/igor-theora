@@ -202,7 +202,7 @@ func checkImports(root string) error {
 	if err != nil {
 		return err
 	}
-	files, err := sourceFiles(root, "core", "cmd/theora", "cmd/affected")
+	files, err := sourceFiles(root, "core", "cmd/theora")
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func allowedImport(module, from, target string) bool {
 		if from == "core/fileio" {
 			return target != "modernc.org/sqlite"
 		}
-		return from != "cmd/affected" && from != "core/lang"
+		return from != "core/lang"
 	}
 	if target == module+"/cmd/theora/console" {
 		return from == "cmd/theora"
@@ -252,7 +252,6 @@ func allowedImport(module, from, target string) bool {
 func allowedCoreImport(from, to string) bool {
 	directions := map[string][]string{
 		"cmd/theora":     {"engine", "config", "store", "graph", "gitops", "gate", "codegraph", "codex", "claude", "policy"},
-		"cmd/affected":   {},
 		"core/claude":    {"codex"},
 		"core/codegraph": {"gate"},
 		"core/engine":    {"graph", "store", "gitops", "gate", "codegraph", "codex", "agent", "config"},

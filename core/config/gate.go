@@ -34,7 +34,6 @@ func (g Gate) Equal(other Gate) bool {
 	return gateSourcesEqual(g.Sources, other.Sources) &&
 		slices.EqualFunc(g.Prepare, other.Prepare, gatePrepareEqual) &&
 		slices.EqualFunc(g.Tests, other.Tests, gateTestEqual) &&
-		slices.Equal(g.Affected, other.Affected) &&
 		slices.EqualFunc(g.Commands, other.Commands, GateCommand.Equal)
 }
 
@@ -143,20 +142,12 @@ func validateGateCommands(gate Gate) error {
 	if err := validateCommands("gate.commands", gate.CommandArgvs()); err != nil {
 		return err
 	}
-	if gate.Affected != nil {
-		if err := validateCommands("gate.affected", [][]string{gate.Affected}); err != nil {
-			return err
-		}
-	}
 	for i, cmd := range gate.Commands {
 		if err := validateGatePaths(i, cmd.Paths); err != nil {
 			return err
 		}
 		if err := validateGateJUnit(i, cmd.JUnit); err != nil {
 			return err
-		}
-		if cmd.UsesAffected() && len(gate.Affected) == 0 {
-			return fmt.Errorf("gate.json: {affected} without affected")
 		}
 	}
 	return nil
@@ -204,7 +195,7 @@ func validateGatePrepare(prepare []GatePrepare) error {
 }
 
 func validateGatePrepareEntry(index int, p GatePrepare, outputs *[]string) error {
-	if slices.Contains(p.Argv, "{affected}") || slices.Contains(p.Argv, "{changed-file}") {
+	if slices.Contains(p.Argv, "{changed-file}") {
 		return fmt.Errorf("gate.prepare[%d].argv must not contain gate placeholders", index)
 	}
 	if len(p.Keys) == 0 {

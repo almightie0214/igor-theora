@@ -56,14 +56,11 @@ type gateSkipRecord struct {
 
 type commandReuse struct {
 	incremental bool
-	packages    []string
 	units       []string
 }
 
 type candidateLookup struct {
-	module        string
-	packageExists func(dir string) bool
-	fileExists    func(path string) bool
+	fileExists func(path string) bool
 }
 
 func (prior *priorGate) matches(root, base string, definition config.Gate, envHash string) bool {
@@ -75,7 +72,7 @@ func candidateGateCheck(tree string, merged bool, compared []string) bool {
 	return !merged && len(compared) == 0 && filepath.Base(tree) != "integration"
 }
 
-func planCommandReuse(cmd config.GateCommand, prior priorGate, index int, lookup candidateLookup) commandReuse {
+func planCommandReuse(prior priorGate, index int, lookup candidateLookup) commandReuse {
 	if index >= len(prior.results) || prior.results[index].unexecuted {
 		return commandReuse{}
 	}
@@ -86,13 +83,7 @@ func planCommandReuse(cmd config.GateCommand, prior priorGate, index int, lookup
 	if len(prev.items) > 0 && allFailureKind(prev.items, gate.FailureJUnit) {
 		return junitReuse(prev.items, lookup.fileExists)
 	}
-	if prev.result.StdoutTruncated || prev.result.StderrTruncated {
-		return commandReuse{}
-	}
-	if !cmd.UsesAffected() {
-		return commandReuse{}
-	}
-	return goPackageReuse(prev, lookup)
+	return commandReuse{}
 }
 
 func allFailureKind(items []gate.FailureItem, kind string) bool {
@@ -120,67 +111,6 @@ func junitReuse(items []gate.FailureItem, fileExists func(string) bool) commandR
 		return commandReuse{incremental: true}
 	}
 	return commandReuse{incremental: true, units: slices.Sorted(maps.Keys(seen))}
-}
-
-func goPackageReuse(prev priorGateCommand, lookup candidateLookup) commandReuse {
-	imports := make(map[string]bool)
-	for _, pkg := range gate.FailedGoPackages(prev.result) {
-		imports[pkg] = true
-	}
-	for _, item := range prev.items {
-		if item.Kind == gate.FailureJUnit || (item.Kind == gate.FailureGoTest && item.Package == "") {
-			return commandReuse{}
-		}
-		if item.Package != "" {
-			imports[item.Package] = true
-		}
-	}
-	if len(imports) == 0 || lookup.module == "" {
-		return commandReuse{}
-	}
-	pkgs := make(map[string]bool)
-	for pkg := range imports {
-		dir, ok := modulePackageDir(pkg, lookup.module)
-		if !ok {
-			return commandReuse{}
-		}
-		if lookup.packageExists != nil && !lookup.packageExists(dir) {
-			continue
-		}
-		pkgs["./"+dir] = true
-	}
-	if len(pkgs) == 0 {
-		return commandReuse{incremental: true}
-	}
-	return commandReuse{incremental: true, packages: slices.Sorted(maps.Keys(pkgs))}
-}
-
-func modulePackageDir(pkg, module string) (string, bool) {
-	if pkg == module {
-		return ".", true
-	}
-	if !strings.HasPrefix(pkg, module+"/") {
-		return "", false
-	}
-	dir := strings.TrimPrefix(pkg, module+"/")
-	return dir, gatePath(dir)
-}
-
-func candidateGoPackageExists(root, dir string) bool {
-	target := root
-	if dir != "." {
-		target = filepath.Join(root, filepath.FromSlash(dir))
-	}
-	entries, err := os.ReadDir(target)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
-			return true
-		}
-	}
-	return false
 }
 
 func candidateFileExists(root, name string) bool {

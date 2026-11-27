@@ -187,7 +187,7 @@ func checkLanguageLogHeaders(t *testing.T) {
 	if gate["header"] != "병합 tree gate · run 2 [running]" {
 		t.Fatal(gate)
 	}
-	progress := gateProgressLabel(store.Run{Stage: "gate", Status: "running", Progress: `{"Step":1,"Steps":2,"Command":"go test","At":"2026-01-01T00:00:00Z","Packages":2,"Done":1,"Failed":1,"Next":"pkg"}`}, at.Add(61*time.Second))
+	progress := gateProgressLabel(store.Run{Stage: "gate", Status: "running", Progress: `{"Step":1,"Steps":2,"Command":"go test","At":"2026-01-01T00:00:00Z"}`}, at.Add(61*time.Second))
 	logNoKorean(t, progress)
 	checksProgress := gateProgressLabel(store.Run{Stage: "review", Status: "running", Progress: `{"Step":1,"Steps":1,"Command":"go test","At":"2026-01-01T00:00:00Z"}`}, at.Add(5*time.Second))
 	logNoKorean(t, checksProgress)

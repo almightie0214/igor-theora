@@ -528,20 +528,19 @@ func checkStoppedCheckLogProjection(t *testing.T) {
 	ref := addTasks(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
-	gateResult := `{"affected":["./core/gate"],"stopped":{"commands":[{"argv":["go","test"],"seconds":12}]},"output":"SECRET"}`
+	gateResult := `{"passed":false,"stopped":{"commands":[{"argv":["go","test"],"seconds":12}]},"output":"SECRET"}`
 	otherResult := `{"stopped":{"commands":[{"argv":["go","test"],"seconds":9}]},"output":"SECRET"}`
-	gateFail := `{"affected":["./core/gate"],"output":"SECRET"}`
+	gateFail := `{"passed":false,"output":"SECRET"}`
 	cases := []struct {
 		stage   string
 		failure graph.Failure
 		result  string
-		wantAff bool
 		wantStp bool
 	}{
-		{"gate", graph.StoppedCheck, gateResult, true, true},
-		{"review", graph.StoppedCheck, otherResult, false, true},
-		{"merge", graph.StoppedCheck, otherResult, false, true},
-		{"gate", graph.GateFailed, gateFail, true, false},
+		{"gate", graph.StoppedCheck, gateResult, true},
+		{"review", graph.StoppedCheck, otherResult, true},
+		{"merge", graph.StoppedCheck, otherResult, true},
+		{"gate", graph.GateFailed, gateFail, false},
 	}
 	for _, tc := range cases {
 		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: tc.stage, StartedAt: at})
@@ -561,9 +560,14 @@ func checkStoppedCheckLogProjection(t *testing.T) {
 			if run.Failure != tc.failure || strings.Contains(run.Result, "SECRET") {
 				t.Fatalf("%s[%d]: failure=%q result=%s", label, i, run.Failure, run.Result)
 			}
+			if !tc.wantStp {
+				if run.Result != "" {
+					t.Fatalf("%s[%d]: non-stopped result=%q want empty", label, i, run.Result)
+				}
+				continue
+			}
 			var decoded struct {
-				Affected []string `json:"affected"`
-				Stopped  *struct {
+				Stopped *struct {
 					Commands []struct {
 						Argv []string `json:"argv"`
 					} `json:"commands"`
@@ -572,7 +576,7 @@ func checkStoppedCheckLogProjection(t *testing.T) {
 			if err := json.Unmarshal([]byte(run.Result), &decoded); err != nil {
 				t.Fatalf("%s[%d]: decode %s: %v", label, i, run.Result, err)
 			}
-			if (len(decoded.Affected) > 0) != tc.wantAff || (decoded.Stopped != nil && len(decoded.Stopped.Commands) == 1) != tc.wantStp {
+			if decoded.Stopped == nil || len(decoded.Stopped.Commands) != 1 {
 				t.Fatalf("%s[%d]: decoded=%+v raw=%s", label, i, decoded, run.Result)
 			}
 		}

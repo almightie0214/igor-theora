@@ -566,16 +566,14 @@ func checkPreparedResultsSteps(t *testing.T) {
 	defer cleanup()
 	var gotDone []struct{ step, steps int }
 	var observed []CommandResult
-	commands := [][]string{childArgs("args", "{affected}"), childArgs("read-file", "deps/built.txt")}
+	commands := [][]string{childArgs("args", "ok"), childArgs("read-file", "deps/built.txt")}
 	report, err := Run(context.Background(), dir, commands, Options{
-		Affected:        childArgs("select", filepath.Join(dir, "selected"), "./pkg\n"),
-		Changes:         []FileChange{{Status: "M", Path: "a.go"}},
 		Prepare:         []PrepareOption{{Argv: childArgs("fail"), Keys: []string{"lock.txt"}, Outputs: []string{"deps"}}},
 		Prepared:        true,
 		PreparedResults: prepResults,
 		Observe: func(p Progress) {
-			if p.Steps != 4 {
-				t.Errorf("progress Steps=%d; want 4", p.Steps)
+			if p.Steps != 3 {
+				t.Errorf("progress Steps=%d; want 3", p.Steps)
 			}
 			if p.Result != nil {
 				gotDone = append(gotDone, struct{ step, steps int }{p.Step, p.Steps})
@@ -583,14 +581,14 @@ func checkPreparedResultsSteps(t *testing.T) {
 			}
 		},
 	})
-	if err != nil || !report.Passed || len(report.Commands) != 4 {
+	if err != nil || !report.Passed || len(report.Commands) != 3 {
 		t.Fatalf("prepared Run: report=%+v err=%v", report, err)
 	}
-	wantDone := []struct{ step, steps int }{{1, 4}, {2, 4}, {3, 4}, {4, 4}}
+	wantDone := []struct{ step, steps int }{{1, 3}, {2, 3}, {3, 3}}
 	if !reflect.DeepEqual(gotDone, wantDone) || !reflect.DeepEqual(observed, report.Commands) {
 		t.Fatalf("steps=%+v observed=%d commands=%d", gotDone, len(observed), len(report.Commands))
 	}
-	if report.Commands[0].Stage != "prepare" || !report.Commands[1].Selector {
+	if report.Commands[0].Stage != "prepare" || report.Commands[1].Stage != "" {
 		t.Fatalf("unexpected stages: %+v", report.Commands)
 	}
 	checkFailedPreparedResults(t, dir)

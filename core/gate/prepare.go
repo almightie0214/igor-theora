@@ -142,28 +142,23 @@ func Prepare(ctx context.Context, dir string, items []PrepareOption, opts Option
 	return report.Commands, cleanup, err
 }
 
-func runPreparePhase(ctx context.Context, dir string, commands [][]string, opts Options, report *Report) (int, int, func() error, error) {
-	prepareSteps := len(opts.Prepare)
+func runPreparePhase(ctx context.Context, dir string, totalSteps int, opts Options, report *Report) (func() error, error) {
 	if opts.Prepared {
-		prepareSteps = len(opts.PreparedResults)
-	}
-	totalSteps := prepareSteps + expectedCommandSteps(commands, opts)
-	if opts.Prepared {
-		return prepareSteps, totalSteps, noopCleanup, deliverPreparedResults(opts, totalSteps, report)
+		return noopCleanup, deliverPreparedResults(opts, totalSteps, report)
 	}
 	if len(opts.Prepare) == 0 {
-		return 0, totalSteps, noopCleanup, nil
+		return noopCleanup, nil
 	}
-	cleanup, err := prepareItems(ctx, dir, opts.Prepare, opts, totalSteps, report)
-	return prepareSteps, totalSteps, cleanup, err
+	return prepareItems(ctx, dir, opts.Prepare, opts, totalSteps, report)
 }
 
 func deliverPreparedResults(opts Options, totalSteps int, report *Report) error {
 	for _, res := range opts.PreparedResults {
-		res.Stage = "prepare"
-		p := newCommandProgress(opts, res.Argv, len(report.Commands)+1, totalSteps, nil, true)
+		res.Stage, res.DefinitionIndex = "prepare", -1
+		step := len(report.Commands) + 1
+		emitProgress(opts.Observe, step, totalSteps, res.Argv, nil)
 		report.Commands = append(report.Commands, res)
-		p.emit(&report.Commands[len(report.Commands)-1])
+		emitProgress(opts.Observe, step, totalSteps, res.Argv, &report.Commands[len(report.Commands)-1])
 		if prepareResultFailed(res) {
 			return prepareResultError(res)
 		}
@@ -187,32 +182,6 @@ func prepareResultError(res CommandResult) error {
 		return fmt.Errorf("prepare %q failed: %s", name, detail)
 	}
 	return fmt.Errorf("prepare %q failed", name)
-}
-
-func expectedCommandSteps(commands [][]string, opts Options) int {
-	selectorFiles := make(map[string]bool)
-	for i, argv := range commands {
-		cmd := commandOption(opts, i)
-		in := opts.CommandInput(i)
-		_, _, pathSkipped := filterCommandChanges(cmd, in, opts.All)
-		usesAffected := !cmd.LiteralArgs && slices.Contains(argv, "{affected}")
-		if usesAffected && !opts.All && !pathSkipped {
-			selectorFiles[strings.Join(changePaths(in.Changes), "\x00")] = true
-		}
-	}
-	return len(commands) + len(selectorFiles)
-}
-
-func selectionOptions(opts Options, prepareSteps, totalSteps int) Options {
-	if prepareSteps == 0 || opts.Observe == nil {
-		return opts
-	}
-	base := opts.Observe
-	opts.Observe = func(p Progress) {
-		p.Steps = totalSteps
-		base(p)
-	}
-	return opts
 }
 
 func prepareItems(ctx context.Context, dir string, items []PrepareOption, opts Options, totalSteps int, report *Report) (func() error, error) {
@@ -432,12 +401,15 @@ func prepareOneItem(ctx context.Context, state *prepareState, cacheRoot string, 
 	return buildPreparedCache(ctx, state, cacheRoot, cacheDir, hash, item, opts, steps, report)
 }
 
-func appendPrepareResult(p *commandProgress, res CommandResult, report *Report) {
+func appendPrepareResult(observe func(Progress), step, steps int, argv []string, res CommandResult, report *Report) {
+	res.DefinitionIndex = -1
 	report.Commands = append(report.Commands, res)
-	p.emit(&report.Commands[len(report.Commands)-1])
+	emitProgress(observe, step, steps, argv, &report.Commands[len(report.Commands)-1])
 }
 
 func appendPrepareError(opts Options, argv []string, steps int, err error, report *Report) {
+	step := len(report.Commands) + 1
+	emitProgress(opts.Observe, step, steps, argv, nil)
 	res := CommandResult{
 		Argv:            slices.Clone(argv),
 		DefinitionArgv:  slices.Clone(argv),
@@ -446,12 +418,12 @@ func appendPrepareError(opts Options, argv []string, steps int, err error, repor
 		Stage:           "prepare",
 		executionFailed: true,
 	}
-	p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, nil, true)
-	appendPrepareResult(p, res, report)
+	appendPrepareResult(opts.Observe, step, steps, argv, res, report)
 }
 
 func appendCacheHit(state *prepareState, cacheDir string, item normalizedPrepare, opts Options, steps int, report *Report) error {
-	p := newCommandProgress(opts, item.argv, len(report.Commands)+1, steps, nil, true)
+	step := len(report.Commands) + 1
+	emitProgress(opts.Observe, step, steps, item.argv, nil)
 	if err := mountPreparedLinks(state, cacheDir, item.outputs); err != nil {
 		res := CommandResult{
 			Argv:            slices.Clone(item.argv),
@@ -461,7 +433,7 @@ func appendCacheHit(state *prepareState, cacheDir string, item normalizedPrepare
 			Stage:           "prepare",
 			executionFailed: true,
 		}
-		appendPrepareResult(p, res, report)
+		appendPrepareResult(opts.Observe, step, steps, item.argv, res, report)
 		return err
 	}
 	res := CommandResult{
@@ -470,7 +442,7 @@ func appendCacheHit(state *prepareState, cacheDir string, item normalizedPrepare
 		Skipped:        "prepare cache hit",
 		Stage:          "prepare",
 	}
-	appendPrepareResult(p, res, report)
+	appendPrepareResult(opts.Observe, step, steps, item.argv, res, report)
 	return nil
 }
 
@@ -492,31 +464,32 @@ func buildPreparedCache(ctx context.Context, state *prepareState, cacheRoot, cac
 		appendPrepareError(opts, item.argv, steps, combined, report)
 		return combined
 	}
-	p := newCommandProgress(opts, item.argv, len(report.Commands)+1, steps, nil, true)
+	step := len(report.Commands) + 1
+	emitProgress(opts.Observe, step, steps, item.argv, nil)
 	state.addPartial(item.outputs)
-	res, runErr := runCommand(ctx, state.absDir, item.argv, opts, p, CommandOptions{}, "")
+	res, runErr := runCommand(ctx, state.absDir, item.argv, opts, CommandOptions{}, "")
 	res.DefinitionArgv = slices.Clone(item.argv)
 	res.Stage = "prepare"
 	if runErr != nil {
 		combined := errors.Join(runErr, release())
-		appendPrepareResult(p, res, report)
+		appendPrepareResult(opts.Observe, step, steps, item.argv, res, report)
 		return combined
 	}
 	storeErr := storePreparedOutputs(state.absDir, cacheDir, item.outputs)
 	if combined := errors.Join(storeErr, release()); combined != nil {
 		res.executionFailed = true
 		res.Stderr = append(res.Stderr, []byte(combined.Error()+"\n")...)
-		appendPrepareResult(p, res, report)
+		appendPrepareResult(opts.Observe, step, steps, item.argv, res, report)
 		return combined
 	}
 	state.clearPartial(item.outputs)
 	if linkErr := mountPreparedLinks(state, cacheDir, item.outputs); linkErr != nil {
 		res.executionFailed = true
 		res.Stderr = append(res.Stderr, []byte(linkErr.Error()+"\n")...)
-		appendPrepareResult(p, res, report)
+		appendPrepareResult(opts.Observe, step, steps, item.argv, res, report)
 		return linkErr
 	}
-	appendPrepareResult(p, res, report)
+	appendPrepareResult(opts.Observe, step, steps, item.argv, res, report)
 	return nil
 }
 

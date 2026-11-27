@@ -180,7 +180,7 @@ func consoleLogRows(runs []store.TaskLogRun, now time.Time) []consoleRow {
 		case run.Stage == "merge":
 			latestMerge[key] = row
 		case ok && mergedTreeGate(run):
-			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now) + stoppedCheckLabel(run)
+			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateProgressLabel(run, now) + stoppedCheckLabel(run)
 			parent["gates"] = append(parent["gates"].([]consoleRow), row)
 			if run.Status == "running" && !strings.HasSuffix(parent["header"].(string), mergedGateRunning) {
 				parent["header"] = parent["header"].(string) + mergedGateRunning
@@ -200,7 +200,7 @@ func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 		events = append(events, consoleEvent(event))
 	}
 	run := entry.Run
-	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now) + stoppedCheckLabel(run)
+	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateProgressLabel(run, now) + stoppedCheckLabel(run)
 	var result struct {
 		Continue json.RawMessage `json:"continue"`
 	}
@@ -225,30 +225,15 @@ func gateProgressLabel(run store.Run, now time.Time) string {
 		return ""
 	}
 	var progress struct {
-		Step, Steps, Packages, Done, Failed int
-		Command, Next                       string
-		At                                  time.Time
+		Step, Steps int
+		Command     string
+		At          time.Time
 	}
 	if json.Unmarshal([]byte(run.Progress), &progress) != nil || progress.Step <= 0 || progress.Steps <= 0 || progress.Command == "" || progress.At.IsZero() {
 		return ""
 	}
 	seconds := max(0, int(now.Sub(progress.At)/time.Second))
-	code := lang.Current()
-	label := fmt.Sprintf(" · %d/%d %s · %s", progress.Step, progress.Steps, progress.Command, elapsedText(code, seconds))
-	if progress.Packages > 0 || progress.Done > 0 || strings.Contains(progress.Command, "{affected}") {
-		if progress.Packages > 0 {
-			label += fmt.Sprintf(lang.Text(code, " · 패키지 %d/%d 완료"), progress.Done, progress.Packages)
-		} else {
-			label += fmt.Sprintf(lang.Text(code, " · 패키지 %d개 완료"), progress.Done)
-		}
-		if progress.Failed > 0 {
-			label += fmt.Sprintf(lang.Text(code, " (실패 %d)"), progress.Failed)
-		}
-		if progress.Next != "" {
-			label += " · " + progress.Next + lang.Text(code, " 결과 대기")
-		}
-	}
-	return label
+	return fmt.Sprintf(" · %d/%d %s · %s", progress.Step, progress.Steps, progress.Command, elapsedText(lang.Current(), seconds))
 }
 
 // elapsedText is the console's one elapsed form: seconds, or minutes and seconds past a minute.
@@ -275,8 +260,6 @@ func stoppedCheckLabel(run store.Run) string {
 	label := fmt.Sprintf(lang.Text(code, " · 멈춤: %s · %s"), consoleCut(strings.Join(cmd.Argv, " "), 80), elapsedText(code, max(0, int(cmd.Seconds))))
 	if len(cmd.Units) > 0 {
 		label += " · " + consoleCut(strings.Join(cmd.Units, ", "), 80)
-	} else if len(cmd.PendingPackages) > 0 {
-		label += " · " + consoleCut(strings.Join(cmd.PendingPackages, ", "), 80)
 	}
 	return label
 }

@@ -33,9 +33,6 @@ func TestTaskChecks(t *testing.T) {
 		{"empty command", `[[""]]`, "[0][0]", true},
 		{"empty argument", `[["go", ""]]`, "[0][1]", true},
 		{"null argument", `[["go", null]]`, "[0][1]", true},
-		{"affected command", `[["{affected}"]]`, "[0][0]", true},
-		{"affected embedded argument", `[["go", "prefix{affected}suffix"]]`, "[0][1]", true},
-		{"affected escaped argument", `[["go", "\u007baffected\u007d"]]`, "[0][1]", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, kind := range []string{"spec", "add", "update"} {

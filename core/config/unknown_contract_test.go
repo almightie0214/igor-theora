@@ -71,12 +71,10 @@ func checkParseGateDefinition(t *testing.T) {
 		want       Gate
 	}{
 		{"commands", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]]}`, Gate{Commands: []GateCommand{{Argv: []string{"go", "build", "./..."}}, {Argv: []string{"go", "test", "./...", "-count=1"}}}}},
-		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: []GateCommand{{Argv: []string{"go", "test", "{affected}"}}}}},
-		{"object commands and paths", `{"affected":["go","run","./cmd/affected"],"commands":[["go","build","./..."],{"argv":["go","test","{affected}"]},{"argv":["npm","--prefix","web","run","gate","--","lint","{changed-file}"],"paths":["web/**","!web/**/*.md","docs/"]}]}`, Gate{
-			Affected: []string{"go", "run", "./cmd/affected"},
+		{"object commands and paths", `{"commands":[["go","build","./..."],{"argv":["go","vet","./..."]},{"argv":["npm","--prefix","web","run","gate","--","lint","{changed-file}"],"paths":["web/**","!web/**/*.md","docs/"]}]}`, Gate{
 			Commands: []GateCommand{
 				{Argv: []string{"go", "build", "./..."}},
-				{Argv: []string{"go", "test", "{affected}"}},
+				{Argv: []string{"go", "vet", "./..."}},
 				{Argv: []string{"npm", "--prefix", "web", "run", "gate", "--", "lint", "{changed-file}"}, Paths: []string{"web/**", "!web/**/*.md", "docs/"}},
 			},
 		}},
@@ -171,7 +169,6 @@ func checkGateMarshalAndMethods(t *testing.T) {
 			Sources:  &GateSources{Roots: []string{"core"}, Exclude: []string{"dist/"}},
 			Prepare:  []GatePrepare{{Argv: []string{"npm", "ci"}, Keys: []string{"package-lock.json"}, Outputs: []string{"node_modules"}}},
 			Tests:    []GateTest{{Runner: "vitest", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}, Config: []string{"web/vitest.config.ts"}}},
-			Affected: []string{"go", "run", "./cmd/affected"},
 			Commands: []GateCommand{{Argv: []string{"go", "build"}, AfterTests: true}},
 		}
 		if !base.Equal(base) {
@@ -196,7 +193,6 @@ func checkGateMarshalAndMethods(t *testing.T) {
 			{"tests config", func(g *Gate) {
 				g.Tests = []GateTest{{Runner: "vitest", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}}}
 			}},
-			{"affected", func(g *Gate) { g.Affected = nil }},
 			{"after_tests", func(g *Gate) { g.Commands = []GateCommand{{Argv: []string{"go", "build"}, AfterTests: false}} }},
 		} {
 			other := base
@@ -218,12 +214,7 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 	const needCmd = "gate.commands must contain at least one command"
 	return []invalidGateCase{
 		{"missing commands", `{}`, needCmd},
-		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`, ""},
-		{"object placeholder without selector", `{"commands":[{"argv":["go","test","{affected}"]}]}`, ""},
-		{"empty selector", `{"affected":[],"commands":[["go"]]}`, ""},
-		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`, ""},
-		{"null selector", `{"affected":null,"commands":[["go"]]}`, ""},
-		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`, ""},
+		{"unknown affected key", `{"affected":["go","run","./selector"],"commands":[["go"]]}`, `unknown field "affected"`},
 		{"empty commands", `{"commands":[]}`, needCmd},
 		{"empty argv", `{"commands":[[]]}`, ""},
 		{"empty second argv", `{"commands":[["go"],[]]}`, ""},
@@ -300,7 +291,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"prepare empty argv", `{"prepare":[{"argv":[],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare blank executable", `{"prepare":[{"argv":[" "],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare NUL arg", `{"prepare":[{"argv":["npm","\u0000"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
-		{"prepare affected placeholder", `{"prepare":[{"argv":["npm","{affected}"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare changed-file placeholder", `{"prepare":[{"argv":["npm","{changed-file}"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare empty keys", `{"prepare":[{"argv":["npm"],"keys":[],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare empty outputs", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":[]}],"commands":[["go"]]}`, ""},

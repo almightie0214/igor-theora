@@ -20,11 +20,10 @@ type StoppedCheck struct {
 }
 
 type StoppedCommand struct {
-	Argv            []string `json:"argv"`
-	Seconds         float64  `json:"seconds"`
-	Tail            string   `json:"tail,omitempty"`
-	Units           []string `json:"units,omitempty"`
-	PendingPackages []string `json:"pending_packages,omitempty"`
+	Argv    []string `json:"argv"`
+	Seconds float64  `json:"seconds"`
+	Tail    string   `json:"tail,omitempty"`
+	Units   []string `json:"units,omitempty"`
 }
 
 // StoppedPosition reads the commands a cancellation ended; nil means the run never stopped a command.
@@ -39,48 +38,16 @@ func StoppedPosition(report Report) *StoppedCheck {
 			argv = command.Argv
 		}
 		stopped.Commands = append(stopped.Commands, StoppedCommand{
-			Argv:            argv,
-			Seconds:         command.Duration.Seconds(),
-			Tail:            string(command.Tail),
-			Units:           command.Units,
-			PendingPackages: command.pendingPackages,
+			Argv:    argv,
+			Seconds: command.Duration.Seconds(),
+			Tail:    string(command.Tail),
+			Units:   command.Units,
 		})
 	}
 	if len(stopped.Commands) == 0 {
 		return nil
 	}
 	return &stopped
-}
-
-// unseenPackages lists affected packages that produced no result line before cancellation (reference only).
-func (p *commandProgress) unseenPackages() []string {
-	if !p.affected || p.Packages <= 0 || p.Done >= p.Packages {
-		return nil
-	}
-	matchedSeen := make(map[string]bool)
-	seenPkg := make(map[string]bool)
-	for _, pkg := range p.packages {
-		rel := strings.TrimPrefix(pkg, "./")
-		if rel == "." {
-			continue
-		}
-		for seen := range p.seen {
-			if seen == rel || strings.HasSuffix(seen, "/"+rel) {
-				seenPkg[pkg] = true
-				matchedSeen[seen] = true
-			}
-		}
-	}
-	if len(p.seen) > len(matchedSeen) {
-		seenPkg["."] = true
-	}
-	var pending []string
-	for _, pkg := range p.packages {
-		if !seenPkg[pkg] {
-			pending = append(pending, pkg)
-		}
-	}
-	return pending
 }
 
 // commandUnitFile names the file a runner appends its START/END lines to; a run without a temp directory keeps none.

@@ -155,7 +155,7 @@ provider API에는 작업 자료가 전송되며 Git upstream에는 fetch·push,
 
 알림은 콘솔 받은편지함에서 확인한다. 기기별 PWA push는 **설정 → 알림**에서 각 기기마다 켜고 테스트하며 서비스 수용과 실제 기기 수신을 구별한다 ([DESIGN §19](docs/core/DESIGN.md)).
 
-`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 첫 실패에서 멈추며 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. affected가 있으면 기본은 영향 패키지, `--all`은 전체다. **파일 없음의 exit 0은 검사 통과 증거가 아니다.** 정의 예는 [theora.gate.json](theora.gate.json), 후보/base와 병합/head의 정의 선택은 [DESIGN §6](docs/core/DESIGN.md)을 따른다. 이 저장소의 전체 검사는 gate가 한다.
+`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate를 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 첫 실패에서 멈추며 모두 통과하면 exit 0, 명령 실패는 1, 파일 없음은 `검사 없음`과 exit 0, 잘못된 형식은 2다. 기본은 바뀐 선언·경로에 닿는 검사만 고르고, `--all`은 전체를 실행한다. **파일 없음의 exit 0은 검사 통과 증거가 아니다.** 정의 예는 [theora.gate.json](theora.gate.json), 후보/base와 병합/head의 정의 선택은 [DESIGN §6](docs/core/DESIGN.md)을 따른다. 이 저장소의 전체 검사는 gate가 한다.
 
 [설계](docs/core/DESIGN.md) · [운영 브리프](docs/core/OPERATOR-BRIEF.md) · [구조 정책](docs/code-structure-policy.md)
 

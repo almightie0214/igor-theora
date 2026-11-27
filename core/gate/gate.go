@@ -23,7 +23,7 @@ func LookPath(file string) error {
 
 // Zero values select 1 MiB per output stream. Timeout bounds one command only for a caller that chooses a limit;
 // a gate run has no time limit and ends by cancellation. Env overrides only allowed variables.
-// Affected selects packages from Changes when a command uses {affected}; All replaces inputs with every tracked file or ./... .
+// All replaces {changed-file} inputs with every tracked file and ignores path filters.
 type Options struct {
 	Timeout     time.Duration
 	IdleTimeout time.Duration
@@ -34,14 +34,13 @@ type Options struct {
 	TaskEnv         bool
 	OutputLimit     int
 	Env             map[string]string
-	Affected        []string
 	Changes         []FileChange // Default M/D entries when CommandOptions[i].Input is nil.
 	All             bool
 	TempDir         string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
 	LowIntegrity    bool   // Windows Low token; other platforms reject execution.
 	Stdin           string
 	Observe         func(Progress)
-	CommandOptions  []CommandOptions // Indexed by commands, excluding affected selection.
+	CommandOptions  []CommandOptions // Indexed by commands.
 	Tests           []TestOption
 	Prepare         []PrepareOption
 	PrepareCacheDir string          // Default: <dir>/.theora/prepare.
@@ -50,7 +49,7 @@ type Options struct {
 }
 
 type CommandOptions struct {
-	Dir           string // Empty selects the Run directory; affected selection always uses that directory.
+	Dir           string // Empty selects the Run directory.
 	Label         string
 	ExpectFailure bool
 	TaskEnv       bool
@@ -63,140 +62,26 @@ type CommandOptions struct {
 
 // Result is set exactly once, right after the command is appended.
 type Progress struct {
-	Step, Steps  int
-	Argv         []string
-	Packages     int
-	Done, Failed int
-	Next         string
-	Result       *CommandResult
+	Step, Steps int
+	Argv        []string
+	Result      *CommandResult
 }
 
-type commandProgress struct {
-	Progress
-	observe  func(Progress)
-	packages []string
-	affected bool
-	seen     map[string]bool
-	line     []byte
-	long     bool
-	mu       sync.Mutex
-	pending  []Progress
-	ready    chan struct{}
-}
-
-func newCommandProgress(opts Options, argv []string, step, steps int, packages []string, literal bool) *commandProgress {
-	p := &commandProgress{Progress: Progress{Step: step, Steps: steps, Argv: argv}, observe: opts.Observe, packages: packages, seen: make(map[string]bool)}
-	_, uses := expandAffected(argv, nil)
-	p.affected = uses && !literal
-	if p.affected {
-		p.Packages = len(packages)
-		for _, pkg := range packages {
-			if strings.Contains(pkg, "...") {
-				p.Packages = 0
-			}
-		}
-		if p.Packages > 0 {
-			p.Next = packages[0]
-		}
-	}
-	if p.observe != nil {
-		p.ready = make(chan struct{}, 1)
-	}
-	p.emit(nil)
-	return p
-}
-
-func (p *commandProgress) emit(result *CommandResult) {
-	if result != nil && (result.Stage != "" || result.Selector) {
-		result.DefinitionIndex = -1
-	}
-	if p.observe != nil {
-		progress := p.Progress
-		progress.Result = result
-		p.observe(progress)
-	}
-}
-
-func (p *commandProgress) write(data []byte) {
-	for _, ch := range data {
-		if ch == '\n' {
-			if !p.long {
-				p.countLine()
-			}
-			p.line, p.long = p.line[:0], false
-		} else if len(p.line) < 4096 {
-			p.line = append(p.line, ch)
-		} else {
-			p.long = true
-		}
-	}
-}
-
-func (p *commandProgress) countLine() {
-	if !p.affected || len(p.line) == 0 || (p.line[0] != 'o' && p.line[0] != 'F' && p.line[0] != '?') {
-		return
-	}
-	fields := strings.Fields(string(p.line))
-	if len(fields) < 2 || (fields[0] != "ok" && fields[0] != "FAIL" && fields[0] != "?") || p.seen[fields[1]] {
-		return
-	}
-	p.seen[fields[1]] = true
-	p.Done++
-	if fields[0] == "FAIL" {
-		p.Failed++
-	}
-	p.Next = ""
-	if p.Packages > 0 && p.Done < p.Packages {
-		p.Next = p.packages[p.Done]
-	}
-	// Queue only the display snapshot, never raw output. Observe runs without mu, so neither a callback nor its locks can hold up stdout draining.
-	p.mu.Lock()
-	p.pending = append(p.pending, p.Progress)
-	p.mu.Unlock()
-	select {
-	case p.ready <- struct{}{}:
-	default:
-	}
-}
-
-func (p *commandProgress) deliver() {
-	p.mu.Lock()
-	pending := p.pending
-	p.pending = nil
-	p.mu.Unlock()
-	for _, progress := range pending {
-		p.observe(progress)
-	}
-}
-
-func (p *commandProgress) wait(cmd *exec.Cmd, finish func(error) error) error {
-	if p == nil || p.observe == nil {
-		return finish(cmd.Wait())
-	}
-	// Wait owns the process lifetime independently of Observe; deliver remaining snapshots before the command Result.
-	done := make(chan error, 1)
-	go func() { done <- finish(cmd.Wait()) }()
-	for {
-		select {
-		case <-p.ready:
-			p.deliver()
-		case err := <-done:
-			p.deliver()
-			return err
-		}
+func emitProgress(observe func(Progress), step, steps int, argv []string, result *CommandResult) {
+	if observe != nil {
+		observe(Progress{Step: step, Steps: steps, Argv: argv, Result: result})
 	}
 }
 
 type Report struct {
 	Commands []CommandResult
 	Passed   bool
-	Affected []string
 }
 
 type CommandResult struct {
 	Argv                             []string
 	DefinitionArgv                   []string     `json:"-"` // Unexpanded definition argv when executed via Run.
-	DefinitionIndex                  int          `json:"-"` // 0-based index in definition commands; -1 for stage/selector runs.
+	DefinitionIndex                  int          `json:"-"` // 0-based index in definition commands; -1 for stage runs.
 	JUnit                            *JUnitResult `json:"-"` // Raw JUnit XML collected from the command's report file.
 	TestReport                       *TestReport  `json:"-"` // Structured runner report for Stage == "test" commands.
 	ExitCode                         int
@@ -207,13 +92,11 @@ type CommandResult struct {
 	Stage                            string `json:"stage,omitempty"`
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
-	Selector                         bool   `json:"-"` // True for {affected} selector runs, excluded from definition command indexing.
 	// Tail is the last tailOutput bytes of both streams and Units the units that started and never ended; a
 	// command that ended normally keeps neither.
 	Tail            []byte   `json:"tail,omitempty"`
 	Units           []string `json:"units,omitempty"`
 	stopped         bool
-	pendingPackages []string
 	regression      regressionOutcome
 	executionFailed bool // runCommand returned an error, independently of the process exit code.
 }
@@ -262,9 +145,8 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	if opts.Prepared {
 		prepSteps = len(opts.PreparedResults)
 	}
-	totalSteps := prepSteps + expectedCommandSteps(commands, opts) + len(opts.Tests)
-	stepOpts := withTotalSteps(opts, totalSteps)
-	prepareSteps, _, prepareCleanup, err := runPreparePhase(ctx, dir, commands, stepOpts, &report)
+	steps := prepSteps + len(commands) + len(opts.Tests)
+	prepareCleanup, err := runPreparePhase(ctx, dir, steps, opts, &report)
 	defer func() {
 		if cleanupErr := prepareCleanup(); cleanupErr != nil {
 			runErr = errors.Join(runErr, cleanupErr)
@@ -274,11 +156,7 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	if err != nil {
 		return report, err
 	}
-	sel, err := prepareSelection(ctx, dir, commands, selectionOptions(stepOpts, prepareSteps, totalSteps), &report)
-	if err != nil {
-		return report, err
-	}
-	steps := prepareSteps + sel.steps + len(opts.Tests)
+	sel := prepareSelection(commands, opts)
 	writer := changedFileWriter{baseDir: opts.TempDir}
 	units := unitFileSet{dir: opts.TempDir}
 	defer func() {
@@ -317,13 +195,14 @@ func runCommandsPhase(ctx context.Context, dir string, commands [][]string, opts
 }
 
 func runOneGateCommand(ctx context.Context, dir string, i int, argv []string, command CommandOptions, opts Options, sel runSelection, steps int, writer *changedFileWriter, units *unitFileSet, report *Report) error {
-	p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, sel.packages[i], command.LiteralArgs)
+	step := len(report.Commands) + 1
+	emitProgress(opts.Observe, step, steps, argv, nil)
 	if reason := skipCommandReason(sel, i); reason != "" {
 		report.Commands = append(report.Commands, CommandResult{
 			Argv: append([]string(nil), argv...), DefinitionArgv: append([]string(nil), argv...),
 			DefinitionIndex: i, Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure,
 		})
-		p.emit(&report.Commands[len(report.Commands)-1])
+		emitProgress(opts.Observe, step, steps, argv, &report.Commands[len(report.Commands)-1])
 		return nil
 	}
 	changedPath := ""
@@ -334,7 +213,7 @@ func runOneGateCommand(ctx context.Context, dir string, i int, argv []string, co
 			return err
 		}
 	}
-	expanded := expandCommandArgs(argv, sel.packages[i], changedPath, command.LiteralArgs)
+	expanded := expandCommandArgs(argv, changedPath, command.LiteralArgs)
 	commandDir := dir
 	if command.Dir != "" {
 		commandDir = command.Dir
@@ -342,7 +221,7 @@ func runOneGateCommand(ctx context.Context, dir string, i int, argv []string, co
 	if err := PrepareJUnit(commandDir, command.JUnit); err != nil {
 		return err
 	}
-	result, err := runCommand(ctx, commandDir, expanded, opts, p, command, units.path(len(report.Commands)+1))
+	result, err := runCommand(ctx, commandDir, expanded, opts, command, units.path(step))
 	result.DefinitionIndex = i
 	if !slices.Equal(expanded, argv) {
 		result.DefinitionArgv = append([]string(nil), argv...)
@@ -351,7 +230,7 @@ func runOneGateCommand(ctx context.Context, dir string, i int, argv []string, co
 		err = errors.Join(err, rmErr)
 	}
 	report.Commands = append(report.Commands, result)
-	p.emit(&report.Commands[len(report.Commands)-1])
+	emitProgress(opts.Observe, step, steps, argv, &report.Commands[len(report.Commands)-1])
 	return err
 }
 
@@ -359,19 +238,16 @@ func skipCommandReason(sel runSelection, i int) string {
 	if sel.pathSkipped[i] {
 		return "no matching changes"
 	}
-	if sel.usesAffected[i] && len(sel.packages[i]) == 0 {
-		return "no affected packages"
-	}
 	return ""
 }
 
 // Cancellation and timeout errors support errors.Is with the context error.
 func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (CommandResult, error) {
-	return runCommand(ctx, dir, argv, opts, nil, CommandOptions{}, "")
+	return runCommand(ctx, dir, argv, opts, CommandOptions{}, "")
 }
 
-func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions, unitFile string) (CommandResult, error) {
-	return runCommandExec(ctx, dir, argv, opts, p, command, unitFile, nil, nil)
+func runCommand(ctx context.Context, dir string, argv []string, opts Options, command CommandOptions, unitFile string) (CommandResult, error) {
+	return runCommandExec(ctx, dir, argv, opts, command, unitFile, nil, nil)
 }
 
 func prepareCommandEnv(opts Options, command CommandOptions, unitFile string, extraEnv []string) ([]string, func() error, error) {
@@ -394,7 +270,7 @@ func prepareCommandEnv(opts Options, command CommandOptions, unitFile string, ex
 	return env, cleanup, nil
 }
 
-func runCommandExec(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions, unitFile string, extraEnv []string, stdoutSink func(*idleWatch, *cappedOutput) io.Writer) (result CommandResult, resultErr error) {
+func runCommandExec(ctx context.Context, dir string, argv []string, opts Options, command CommandOptions, unitFile string, extraEnv []string, stdoutSink func(*idleWatch, *cappedOutput) io.Writer) (result CommandResult, resultErr error) {
 	started := time.Now()
 	result = CommandResult{Argv: append([]string(nil), argv...), DefinitionIndex: -1, ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
 	// Record the final error after cleanup has had a chance to add to it.
@@ -430,7 +306,7 @@ func runCommandExec(ctx context.Context, dir string, argv []string, opts Options
 	watch := startIdle(ctx, opts.IdleTimeout, opts.Clock, cancel)
 	defer watch.close()
 	tail := &tailBuffer{}
-	stdout := cappedOutput{limit: opts.OutputLimit, progress: p, idle: watch, tail: tail}
+	stdout := cappedOutput{limit: opts.OutputLimit, idle: watch, tail: tail}
 	stderr := cappedOutput{limit: opts.OutputLimit, idle: watch, tail: tail}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if stdoutSink != nil {
@@ -440,15 +316,13 @@ func runCommandExec(ctx context.Context, dir string, argv []string, opts Options
 	cmd.WaitDelay = time.Second
 	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false, false)
 	if err == nil {
-		err = p.wait(cmd, func(err error) error {
-			watch.close()
-			result.ExitCode = cmd.ProcessState.ExitCode()
-			var exit *exec.ExitError
-			exited := err == nil || errors.As(err, &exit)
-			err = EvaluateCommand(&result, exited, context.Cause(ctx), err)
-			return errors.Join(err, group.close())
-		})
+		err = cmd.Wait()
+		watch.close()
 		result.ExitCode = cmd.ProcessState.ExitCode()
+		var exit *exec.ExitError
+		exited := err == nil || errors.As(err, &exit)
+		err = EvaluateCommand(&result, exited, context.Cause(ctx), err)
+		err = errors.Join(err, group.close())
 	}
 	result.Stdout, result.Stderr = stdout.data, stderr.data
 	result.StdoutTruncated, result.StderrTruncated = stdout.truncated, stderr.truncated
@@ -457,9 +331,6 @@ func runCommandExec(ctx context.Context, dir string, argv []string, opts Options
 	if context.Cause(ctx) != nil {
 		result.stopped = true
 		result.Tail, result.Units = tail.bytes(), unfinishedUnits(unitFile)
-		if p != nil && len(result.Units) == 0 {
-			result.pendingPackages = p.unseenPackages()
-		}
 	}
 	if err != nil {
 		return result, fmt.Errorf("execute %q: %w", argv[0], errors.Join(context.Cause(ctx), err))
@@ -610,16 +481,12 @@ type cappedOutput struct {
 	data      []byte
 	limit     int
 	truncated bool
-	progress  *commandProgress
 	idle      *idleWatch
 	tail      *tailBuffer
 }
 
 func (out *cappedOutput) Write(data []byte) (int, error) {
 	out.idle.activity(data)
-	if out.progress != nil && out.progress.observe != nil {
-		out.progress.write(data)
-	}
 	if out.tail != nil {
 		out.tail.write(data)
 	}

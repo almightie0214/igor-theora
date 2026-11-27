@@ -46,13 +46,11 @@ func processChild(args []string) error {
 		}
 		fmt.Fprintf(os.Stdout, "%s:%s:%s", data, os.Getenv("TMPDIR"), os.Getenv("SECRET"))
 		fmt.Fprint(os.Stderr, ":stderr")
-	case "select":
-		return selectChild(args[1], args[2])
 	case "regression":
 		return regressionChild()
 	case "fail":
-		fmt.Print("selector failed\n")
-		fmt.Fprint(os.Stderr, "selector stderr\n")
+		fmt.Print("command failed\n")
+		fmt.Fprint(os.Stderr, "command stderr\n")
 		os.Exit(7)
 	case "tree", "open-tree", "hold-tree", "pipe-tree", "hold-pipe", "spawning-tree":
 		return treeChild(args[0], args[1], args[2:]...)
@@ -70,18 +68,6 @@ func processChild(args []string) error {
 	default:
 		return fmt.Errorf("unknown child %q", args[0])
 	}
-	return nil
-}
-
-func selectChild(trace, selected string) error {
-	data, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(trace, data, 0600); err != nil {
-		return err
-	}
-	fmt.Print(selected)
 	return nil
 }
 
@@ -264,15 +250,16 @@ func TestGateCommands(t *testing.T) {
 }
 
 func checkLiteralChecks(t *testing.T) {
-	argv := childArgs("args", "{affected}")
+	argv := childArgs("args", "{changed-file}")
 	report, err := Run(context.Background(), t.TempDir(), [][]string{argv}, Options{
-		Affected: childArgs("fail"), CommandOptions: []CommandOptions{{LiteralArgs: true}},
+		Changes:        []FileChange{{Status: "M", Path: "a.go"}},
+		CommandOptions: []CommandOptions{{LiteralArgs: true, Paths: []string{"docs/**"}}},
 	})
 	if err != nil || !report.Passed || len(report.Commands) != 1 {
 		t.Fatalf("literal check report=%+v err=%v", report, err)
 	}
-	if got := string(report.Commands[0].Stdout); got != "{affected}" {
-		t.Fatalf("literal argv changed: %q", got)
+	if got := string(report.Commands[0].Stdout); got != "{changed-file}" || report.Commands[0].Skipped != "" {
+		t.Fatalf("literal argv changed or skipped: %+v", report.Commands[0])
 	}
 }
 
@@ -283,31 +270,28 @@ func checkCommandDirectories(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	commands := [][]string{childArgs("regression"), childArgs("regression"), childArgs("args", "{affected}"), childArgs("mark", "trace", "check", "0")}
+	commands := [][]string{childArgs("regression"), childArgs("regression"), childArgs("mark", "trace", "check", "0")}
 	opts := Options{
-		Affected: childArgs("select", "selected", "./chosen\n"), Changes: []FileChange{{Status: "M", Path: "changed.go"}},
 		CommandOptions: []CommandOptions{{Dir: base, Label: "[base]", ExpectFailure: true}, {Label: "[candidate]"}},
 	}
 	report, err := Run(context.Background(), candidate, commands, opts)
-	if err != nil || !report.Passed || len(report.Commands) != 5 {
+	if err != nil || !report.Passed || len(report.Commands) != 3 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
-	for i, want := range []string{"./chosen\n", "base", "candidate", "./chosen"} {
+	for i, want := range []string{"base", "candidate"} {
 		if string(report.Commands[i].Stdout) != want {
 			t.Fatalf("command %d output=%q, want %q", i, report.Commands[i].Stdout, want)
 		}
 	}
-	if report.Commands[1].Label != "[base]" || report.Commands[1].ExitCode != 7 || report.Commands[2].Label != "[candidate]" {
+	if report.Commands[0].Label != "[base]" || report.Commands[0].ExitCode != 7 || report.Commands[1].Label != "[candidate]" {
 		t.Fatalf("wrong pair results: %+v", report)
 	}
-	for name, want := range map[string]string{"selected": "changed.go\n", "trace": "check\n"} {
-		data, err := os.ReadFile(filepath.Join(candidate, name))
-		if err != nil || string(data) != want {
-			t.Fatalf("candidate %s=%q err=%v", name, data, err)
-		}
-		if _, err := os.Stat(filepath.Join(base, name)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("base %s unexpectedly written: %v", name, err)
-		}
+	data, err := os.ReadFile(filepath.Join(candidate, "trace"))
+	if err != nil || string(data) != "check\n" {
+		t.Fatalf("candidate trace=%q err=%v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "trace")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("base trace unexpectedly written: %v", err)
 	}
 }
 
@@ -349,88 +333,6 @@ func checkCommandExpectations(t *testing.T) {
 			checkExpectedReport(t, report, observed, tc.wantError == "")
 			if tc.mode == "fail" && report.Commands[0].ExitCode != 7 {
 				t.Fatal("exit code changed", report.Commands[0])
-			}
-		})
-	}
-}
-
-func TestGateAffected(t *testing.T) {
-	t.Run("planned commands", checkAffectedPlan)
-	t.Run("per-command inputs", checkPerCommandAffected)
-	for _, tc := range []struct {
-		name, selected       string
-		fail, truncated, all bool
-	}{
-		{name: "expanded", selected: "./one\r\n\n./two\n"},
-		{name: "empty"}, {name: "failed", fail: true}, {name: "truncated", selected: strings.Repeat("x", 64), truncated: true},
-		{name: "all", all: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			trace := filepath.Join(dir, "stdin")
-			selector := childArgs("select", trace, tc.selected)
-			if tc.fail {
-				selector = childArgs("fail")
-			}
-			command := childArgs("args", "before", "{affected}", "after")
-			opts := Options{Affected: selector, Changes: []FileChange{{Status: "M", Path: "old.go"}, {Status: "M", Path: "new.go"}}, All: tc.all, CommandOptions: []CommandOptions{{Label: "[candidate]"}}}
-			if tc.truncated {
-				opts.OutputLimit = 8
-			}
-			report, err := Run(context.Background(), dir, [][]string{command}, opts)
-			if tc.fail || tc.truncated {
-				if err == nil || report.Passed || len(report.Commands) != 1 {
-					t.Fatalf("report=%+v err=%v", report, err)
-				}
-				if tc.truncated && !report.Commands[0].StdoutTruncated {
-					t.Fatal("missing truncation")
-				}
-				return
-			}
-			if err != nil || !report.Passed {
-				t.Fatalf("report=%+v err=%v", report, err)
-			}
-			checkAffectedResult(t, report, trace, tc.selected, tc.all)
-		})
-	}
-	report, err := Run(context.Background(), t.TempDir(), [][]string{{"not-started", "{affected}"}}, Options{})
-	if err == nil || len(report.Commands) != 0 {
-		t.Fatalf("missing selector: %+v %v", report, err)
-	}
-}
-
-func checkAffectedPlan(t *testing.T) {
-	for _, selected := range []string{"./b\n./a\n", "unknown\n"} {
-		t.Run(strings.TrimSpace(selected), func(t *testing.T) {
-			commands := [][]string{childArgs("args", "{affected}"), childArgs("args", "literal", "{affected}")}
-			var observed []CommandResult
-			var last Progress
-			opts := Options{
-				Affected:       childArgs("select", "selected", selected),
-				CommandOptions: []CommandOptions{{Label: "[candidate]", Input: &CommandInput{Packages: []string{"./b", "./c", "./b"}}}, {LiteralArgs: true}},
-				Observe: func(p Progress) {
-					last = p
-					if p.Result != nil {
-						observed = append(observed, *p.Result)
-					}
-				},
-			}
-			report, err := Run(context.Background(), t.TempDir(), commands, opts)
-			want := []string{"./a", "./b", "./c"}
-			if strings.Contains(selected, "unknown") {
-				want = []string{"./b", "./c", "unknown"}
-			}
-			if err != nil || !report.Passed || len(report.Commands) != 3 {
-				t.Fatalf("report=%+v err=%v", report, err)
-			}
-			if !reflect.DeepEqual(report.Affected, want) || string(report.Commands[1].Stdout) != strings.Join(want, "\n") {
-				t.Fatalf("affected=%q command output=%q want=%q", report.Affected, report.Commands[1].Stdout, want)
-			}
-			if report.Commands[1].Label != "[candidate]" || !reflect.DeepEqual(observed, report.Commands) || last.Step != 3 || last.Steps != 3 {
-				t.Fatalf("report=%+v observed=%+v progress=%+v", report, observed, last)
-			}
-			if string(report.Commands[2].Stdout) != "literal\n{affected}" {
-				t.Fatalf("literal check changed: %+v", report.Commands[2])
 			}
 		})
 	}

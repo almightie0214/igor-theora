@@ -332,10 +332,9 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		Commands     []commandRecord    `json:"commands"`
 		Passed       bool               `json:"passed"`
 		Output       string             `json:"output"`
-		Affected     any                `json:"affected,omitempty"`
 		Skipped      *gateSkipRecord    `json:"skipped,omitempty"`
 		FailureItems []gate.FailureItem `json:"failure_items,omitempty"`
-	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped, gate.FailureItems(report)}
+	}{checksKey, commandRecords(report.Commands), report.Passed, a.gateOutput, skipped, gate.FailureItems(report)}
 	if ctx.Err() != nil {
 		return e.stageStop(a, report, ctx.Err())
 	}
@@ -402,15 +401,11 @@ func (events *gateEvents) observe(p gate.Progress) {
 		events.step, events.at = p.Step, events.engine.deps.Clock.Now()
 	}
 	progress := struct {
-		Step     int    `json:"step"`
-		Steps    int    `json:"steps"`
-		Command  string `json:"command"`
-		At       string `json:"at"`
-		Packages int    `json:"packages"`
-		Done     int    `json:"done"`
-		Failed   int    `json:"failed"`
-		Next     string `json:"next"`
-	}{p.Step, p.Steps, strings.Join(p.Argv[:min(3, len(p.Argv))], " "), events.at.UTC().Format(time.RFC3339), p.Packages, p.Done, p.Failed, p.Next}
+		Step    int    `json:"step"`
+		Steps   int    `json:"steps"`
+		Command string `json:"command"`
+		At      string `json:"at"`
+	}{p.Step, p.Steps, strings.Join(p.Argv[:min(3, len(p.Argv))], " "), events.at.UTC().Format(time.RFC3339)}
 	payload, _ := json.Marshal(progress)
 	// Progress is display-only; the next notification can retry the write.
 	_ = events.engine.deps.Store.SetRunProgress(events.ctx, events.runID, string(payload))

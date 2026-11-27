@@ -77,8 +77,6 @@ func stoppedRoundMessage(round int, stopped *gate.StoppedCheck, output string) s
 			fmt.Fprintf(&b, "\n- 명령: %s\n- 경과: %.1f초\n", strings.Join(command.Argv, " "), command.Seconds)
 			if len(command.Units) > 0 {
 				fmt.Fprintf(&b, "- 멈춘 자리(단위): %s\n", strings.Join(command.Units, ", "))
-			} else if len(command.PendingPackages) > 0 {
-				fmt.Fprintf(&b, "- 결과 줄 없는 패키지(참고): %s\n", strings.Join(command.PendingPackages, ", "))
 			}
 			if command.Tail != "" {
 				fmt.Fprintf(&b, "- 출력 뒤쪽:\n\n    %s\n", strings.ReplaceAll(strings.TrimRight(command.Tail, "\n"), "\n", "\n    "))

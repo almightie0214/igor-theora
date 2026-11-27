@@ -80,8 +80,6 @@
   "원격 게시 거부: 원격이 그 사이 움직였을 수 있다. 원격과 맞춘 뒤 다시 실행: %w": "Remote publication refused: remote may have moved. Synchronize and run again: %w",
   "commit 게시 거부: head가 바뀌었을 수 있다. 확인한 뒤 다시 실행: %w": "Commit publication refused: head may have changed. Check and run again: %w",
   "theora.gate.json 없음: 검사 없음": "No theora.gate.json: no checks",
-  "테스트 대상 %d개 패키지\n": "Testing %d packages\n",
-  " · 테스트 대상 %d개 패키지": " · testing %d packages",
   "theora.gate.json 초안:\n%s확인 후 커밋하라.\n": "theora.gate.json draft:\n%sReview and commit it.\n",
   "진행 중인 Goal 없음": "No Goals in progress",
   "숨긴 Goal: %s (--all)\n": "Hidden Goals: %s (--all)\n",

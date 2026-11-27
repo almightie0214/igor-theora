@@ -64,32 +64,6 @@ func checkGoFailureItems(t *testing.T) {
 	if split := oneFailureItem(t, command); split.Key == joined.Key {
 		t.Fatalf("Go leaf identity lost argv boundaries: %+v, %+v", joined, split)
 	}
-	checkFailedGoPackages(t)
-}
-
-func checkFailedGoPackages(t *testing.T) {
-	t.Helper()
-	for _, tc := range []struct {
-		name string
-		cmd  CommandResult
-		want []string
-	}{
-		{"test and panic and build and setup", CommandResult{
-			ExitCode: 1,
-			Stdout:   []byte("--- FAIL: TestA (0.01s)\nFAIL\tm/a\t0.02s\npanic: boom\nFAIL\tm/b\t0.03s\nFAIL\tm/c [setup failed]\r\n"),
-			Stderr:   []byte("# m/d\na.go:1:1: syntax error\nFAIL\tm/d [build failed]\nFAIL\tm/a\t0.02s\n"),
-		}, []string{"m/a", "m/b", "m/c", "m/d"}},
-		{"no package line", CommandResult{ExitCode: 1, Stdout: []byte("FAIL\nFAIL m/space\n")}, nil},
-		{"truncated stdout", CommandResult{ExitCode: 1, Stdout: []byte("FAIL\tm/a\t0.01s\n"), StdoutTruncated: true}, nil},
-		{"truncated stderr", CommandResult{ExitCode: 1, Stdout: []byte("FAIL\tm/a\t0.01s\n"), StderrTruncated: true}, nil},
-		{"skipped", CommandResult{Skipped: "no affected packages", Stdout: []byte("FAIL\tm/a\t0.01s\n")}, nil},
-	} {
-		t.Run("packages_"+tc.name, func(t *testing.T) {
-			if got := FailedGoPackages(tc.cmd); !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("FailedGoPackages = %v; want %v", got, tc.want)
-			}
-		})
-	}
 }
 
 func checkGoTestByteIdentity(t *testing.T) {
@@ -160,7 +134,7 @@ func checkGoFailureGrammar(t *testing.T) {
 func checkGoPackageFailureItems(t *testing.T) {
 	command := CommandResult{
 		Argv:           []string{"go", "test", "./a", "./b", "./c", "./d"},
-		DefinitionArgv: []string{"go", "test", "{affected}"},
+		DefinitionArgv: []string{"go", "test", "./..."},
 		ExitCode:       1,
 		Stdout:         []byte("--- FAIL: TestA (0.01s)\nFAIL\tm/a\t0.02s\npanic: boom\nFAIL\tm/b\t0.03s\nFAIL\tm/c [setup failed]\r\n"),
 		Stderr:         []byte("# m/d\na.go:1:1: syntax error\nFAIL\tm/d [build failed]\n"),
@@ -417,7 +391,7 @@ func checkBaseFailureItems(t *testing.T) {
 		})
 	}
 	report := Report{Commands: []CommandResult{
-		{Argv: []string{"check", "{affected}"}, ExpectFailure: true, Skipped: "no affected packages"},
+		{Argv: []string{"check", "{changed-file}"}, ExpectFailure: true, Skipped: "no matching changes"},
 		{Argv: []string{"check"}, ExitCode: 0},
 	}}
 	if got := FailureItems(report); len(got) != 0 {
@@ -624,12 +598,12 @@ func checkSummaryCaps(t *testing.T) {
 func checkSummaryOrder(t *testing.T) {
 	t.Parallel()
 	report := Report{Commands: []CommandResult{
-		{Argv: []string{"affected"}},
-		{Argv: []string{"go", "test", "{affected}"}, Skipped: "no affected packages"},
+		{Argv: []string{"build"}},
+		{Argv: []string{"lint", "{changed-file}"}, Skipped: "no matching changes"},
 		{Argv: []string{"go", "vet"}, ExitCode: -1, Stderr: []byte("start failed")},
 	}}
-	got := Summary(report, 20, "skipped 2 packages passed in gate run 10: a, b\n", fmt.Errorf("gate error"))
-	for _, want := range []string{"skipped 2 packages", "gate error", `read_output "gate-20-1"`, `read_output "gate-20-2"`, `read_output "gate-20-3"`, "no affected packages", "start failed"} {
+	got := Summary(report, 20, "reused gate run 10 (a..b)\n", fmt.Errorf("gate error"))
+	for _, want := range []string{"reused gate run 10", "gate error", `read_output "gate-20-1"`, `read_output "gate-20-2"`, `read_output "gate-20-3"`, "no matching changes", "start failed"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
 		}

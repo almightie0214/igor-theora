@@ -1,14 +1,12 @@
 package gate
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -17,11 +15,10 @@ type FileChange struct {
 	Path   string
 }
 
-// CommandInput is one command's changes, always added packages, and prior failure units.
+// CommandInput is one command's changes and prior failure units.
 type CommandInput struct {
-	Changes  []FileChange
-	Packages []string // Always added after affected selection; ignored by All.
-	Units    []string
+	Changes []FileChange
+	Units   []string
 }
 
 // CommandInput resolves the effective input for command i, falling back to Run-level changes when Input is nil.
@@ -30,17 +27,6 @@ func (o Options) CommandInput(i int) CommandInput {
 		return *o.CommandOptions[i].Input
 	}
 	return CommandInput{Changes: o.Changes}
-}
-
-func changePaths(changes []FileChange) []string {
-	if len(changes) == 0 {
-		return nil
-	}
-	paths := make([]string, len(changes))
-	for i, change := range changes {
-		paths[i] = change.Path
-	}
-	return paths
 }
 
 // MatchPaths evaluates ordered dir/ prefixes, ** globs, and ! negations against a repository-relative path.
@@ -121,123 +107,29 @@ func advanceSegment(dp []bool, pattern string, segs []string) []bool {
 }
 
 type runSelection struct {
-	steps           int
 	pathSkipped     []bool
-	usesAffected    []bool
 	usesChangedFile []bool
 	changes         [][]FileChange
 	units           [][]string
-	packages        [][]string
 }
 
-func prepareSelection(ctx context.Context, dir string, commands [][]string, opts Options, report *Report) (runSelection, error) {
+func prepareSelection(commands [][]string, opts Options) runSelection {
 	n := len(commands)
 	sel := runSelection{
 		pathSkipped:     make([]bool, n),
-		usesAffected:    make([]bool, n),
 		usesChangedFile: make([]bool, n),
 		changes:         make([][]FileChange, n),
 		units:           make([][]string, n),
-		packages:        make([][]string, n),
 	}
-	anyAffected := false
-	var selectorKeys []string
-	selectorFiles := make(map[string][]string)
-	cmdKeys := make([]string, n)
-	cmdInputs := make([]CommandInput, n)
 	for i, argv := range commands {
 		cmd := commandOption(opts, i)
 		in := opts.CommandInput(i)
-		cmdInputs[i] = in
 		sel.changes[i], sel.units[i], sel.pathSkipped[i] = filterCommandChanges(cmd, in, opts.All)
 		if !cmd.LiteralArgs {
-			sel.usesAffected[i] = slices.Contains(argv, "{affected}")
 			sel.usesChangedFile[i] = slices.Contains(argv, "{changed-file}")
 		}
-		if sel.usesAffected[i] {
-			anyAffected = true
-			if !opts.All && !sel.pathSkipped[i] {
-				paths := changePaths(in.Changes)
-				key := strings.Join(paths, "\x00")
-				cmdKeys[i] = key
-				if _, exists := selectorFiles[key]; !exists {
-					selectorKeys = append(selectorKeys, key)
-					selectorFiles[key] = paths
-				}
-			}
-		}
 	}
-	sel.steps = n + len(selectorKeys)
-	if !anyAffected {
-		return sel, nil
-	}
-	if len(opts.Affected) == 0 {
-		return sel, fmt.Errorf("gate.json: {affected} without affected")
-	}
-	if opts.All {
-		report.Affected = []string{"./..."}
-		for i := range commands {
-			if sel.usesAffected[i] {
-				sel.packages[i] = []string{"./..."}
-			}
-		}
-		return sel, nil
-	}
-	selectedByKey := make(map[string][]string, len(selectorKeys))
-	for _, key := range selectorKeys {
-		selected, err := runAffectedSelector(ctx, dir, opts, selectorFiles[key], report, sel.steps)
-		if err != nil {
-			return sel, err
-		}
-		selectedByKey[key] = selected
-	}
-	assignAffectedPackages(&sel, commands, cmdKeys, cmdInputs, selectedByKey, report)
-	return sel, nil
-}
-
-func runAffectedSelector(ctx context.Context, dir string, opts Options, files []string, report *Report, steps int) ([]string, error) {
-	input := opts
-	input.Stdin = strings.Join(files, "\n")
-	if len(files) > 0 {
-		input.Stdin += "\n"
-	}
-	p := newCommandProgress(opts, opts.Affected, len(report.Commands)+1, steps, nil, false)
-	result, err := RunCommand(ctx, dir, opts.Affected, input)
-	result.Selector = true
-	report.Commands = append(report.Commands, result)
-	p.emit(&report.Commands[len(report.Commands)-1])
-	if err != nil {
-		return nil, err
-	}
-	if result.StdoutTruncated {
-		return nil, fmt.Errorf("affected command output truncated")
-	}
-	var selected []string
-	for _, line := range strings.Split(string(result.Stdout), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if line != "" {
-			selected = append(selected, line)
-		}
-	}
-	return selected, nil
-}
-
-func assignAffectedPackages(sel *runSelection, commands [][]string, cmdKeys []string, inputs []CommandInput, selectedByKey map[string][]string, report *Report) {
-	report.Affected = []string{}
-	assigned := 0
-	for i := range commands {
-		if !sel.usesAffected[i] || sel.pathSkipped[i] {
-			continue
-		}
-		pkgs := addPackages(append([]string(nil), selectedByKey[cmdKeys[i]]...), inputs[i].Packages)
-		sel.packages[i] = pkgs
-		if assigned == 0 {
-			report.Affected = append(report.Affected, pkgs...)
-		} else {
-			report.Affected = addPackages(report.Affected, pkgs)
-		}
-		assigned++
-	}
+	return sel
 }
 
 func filterCommandChanges(cmd CommandOptions, in CommandInput, all bool) ([]FileChange, []string, bool) {
@@ -260,44 +152,11 @@ func commandOption(opts Options, i int) CommandOptions {
 	return CommandOptions{}
 }
 
-func addPackages(selected, additional []string) []string {
-	if len(additional) == 0 {
-		return selected
-	}
-	seen := make(map[string]bool)
-	for _, pkg := range append(selected, additional...) {
-		seen[pkg] = true
-	}
-	selected = selected[:0]
-	for pkg := range seen {
-		selected = append(selected, pkg)
-	}
-	sort.Strings(selected)
-	return selected
-}
-
-func expandAffected(argv, packages []string) ([]string, bool) {
-	var expanded []string
-	uses := false
-	for _, arg := range argv {
-		if arg == "{affected}" {
-			expanded = append(expanded, packages...)
-			uses = true
-		} else {
-			expanded = append(expanded, arg)
-		}
-	}
-	return expanded, uses
-}
-
-func expandCommandArgs(argv, packages []string, changedPath string, literal bool) []string {
-	if literal {
+func expandCommandArgs(argv []string, changedPath string, literal bool) []string {
+	if literal || changedPath == "" {
 		return argv
 	}
-	expanded, _ := expandAffected(argv, packages)
-	if changedPath == "" {
-		return expanded
-	}
+	expanded := append([]string(nil), argv...)
 	for i, arg := range expanded {
 		if arg == "{changed-file}" {
 			expanded[i] = changedPath

@@ -20,20 +20,20 @@ import (
 	"testing/synctest"
 )
 
-type affectedGate struct {
+type progressGate struct {
 	f      *fixture
 	report gate.Report
 	calls  int
 }
 
-func (*affectedGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+func (*progressGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
 	return unexpectedPrepare()
 }
 
-func (g *affectedGate) Run(ctx context.Context, dir string, args [][]string, opts gate.Options) (gate.Report, error) {
+func (g *progressGate) Run(ctx context.Context, dir string, args [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls++
 	t, f := g.f.t, g.f
-	if !reflect.DeepEqual(opts.Affected, []string{"select"}) || !reflect.DeepEqual(opts.CommandInput(0).Changes, []gate.FileChange{{Status: "M", Path: "t1.txt"}}) || !reflect.DeepEqual(args, [][]string{{"check", "{affected}"}}) {
+	if !reflect.DeepEqual(opts.CommandInput(0).Changes, []gate.FileChange{{Status: "M", Path: "t1.txt"}}) || !reflect.DeepEqual(args, [][]string{{"check", "{changed-file}"}}) {
 		err := fmt.Errorf("gate input args=%v options=%+v", args, opts)
 		t.Error(err)
 		return gate.Report{}, err
@@ -61,34 +61,30 @@ func (g *affectedGate) Run(ctx context.Context, dir string, args [][]string, opt
 	return g.report, nil
 }
 
-func caseAffectedAndProgress(t *testing.T) {
+func caseGateProgress(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"selected", "empty", "selection failed"} {
-		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkAffectedAndProgress(t, mode) }))
+	for _, mode := range []string{"passed", "skipped", "failed"} {
+		t.Run(mode, parallelFixtureBubble(func(t *testing.T) { checkGateProgress(t, mode) }))
 	}
 }
 
-func affectedReport(mode string) gate.Report {
-	report := gate.Report{Passed: mode != "selection failed", Affected: []string{"./task"}, Commands: []gate.CommandResult{{Argv: []string{"select"}, Selector: true, Stdout: []byte("./task\n")}, {Argv: []string{"check", "./task"}}}}
-	if mode == "empty" {
-		report.Affected = []string{}
-		report.Commands[0].Stdout = nil
-		report.Commands[1] = gate.CommandResult{Argv: []string{"check", "{affected}"}, Skipped: "no affected packages"}
+func progressReport(mode string) gate.Report {
+	report := gate.Report{Passed: mode != "failed", Commands: []gate.CommandResult{{Argv: []string{"check", "{changed-file}"}}}}
+	if mode == "skipped" {
+		report.Commands[0].Skipped = "no matching changes"
 	}
-	if mode == "selection failed" {
-		report.Commands = report.Commands[:1]
+	if mode == "failed" {
 		report.Commands[0].ExitCode = 1
-		report.Commands[0].Stderr = []byte("affected selection failed")
+		report.Commands[0].Stderr = []byte("command failed")
 	}
 	return report
 }
 
-func checkAffectedAndProgress(t *testing.T, mode string) {
-
+func checkGateProgress(t *testing.T, mode string) {
 	f := newFixture(t, oneTask(), nil)
-	f.base = f.commit(map[string]string{"theora.gate.json": `{"affected":["select"],"commands":[["check","{affected}"]]}`})
+	f.base = f.commit(map[string]string{"theora.gate.json": `{"commands":[["check","{changed-file}"]]}`})
 	f.moveMain(f.base)
-	g := &affectedGate{f: f, report: affectedReport(mode)}
+	g := &progressGate{f: f, report: progressReport(mode)}
 
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.moveMain(f.commit(map[string]string{"external.txt": "head moved\n"}))
@@ -113,16 +109,14 @@ func checkAffectedAndProgress(t *testing.T, mode string) {
 		t.Fatal(rows)
 	}
 	checkGateRecord(t, f, rows[0], g.report)
-	// A failed affected selection is a gate failure that follows a passing review.
 	if !g.report.Passed && (rows[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 1) {
-		t.Fatal("failed selection reached the wrong stage", rows[0])
+		t.Fatal("failed gate reached the wrong stage", rows[0])
 	}
 }
 
 func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) {
 	var got struct {
 		Passed   bool
-		Affected []string
 		Commands []struct {
 			Argv    []string
 			Exit    int `json:"exit_code"`
@@ -132,7 +126,7 @@ func checkGateRecord(t *testing.T, f *fixture, run store.Run, want gate.Report) 
 	if err := json.Unmarshal([]byte(run.Result), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Passed != want.Passed || !reflect.DeepEqual(got.Affected, want.Affected) || len(got.Commands) != len(want.Commands) {
+	if got.Passed != want.Passed || len(got.Commands) != len(want.Commands) {
 		t.Fatalf("stored=%+v want=%+v", got, want)
 	}
 	for i, command := range got.Commands {

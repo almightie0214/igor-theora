@@ -48,7 +48,7 @@ func gateOutputCases(t *testing.T) {
 
 	t.Setenv("PATH", t.TempDir())
 	for _, passed := range []bool{true, false} {
-		report := gate.Report{Passed: passed, Affected: []string{"./cmd/theora"}, Commands: []gate.CommandResult{{Argv: []string{"fake-check"}, Stdout: []byte("out"), Stderr: []byte("err"), StdoutTruncated: true}}}
+		report := gate.Report{Passed: passed, Commands: []gate.CommandResult{{Argv: []string{"fake-check"}, Stdout: []byte("out"), Stderr: []byte("err"), StdoutTruncated: true}}}
 		var failure error
 		if !passed {
 			failure = errors.New("check failed")
@@ -59,7 +59,7 @@ func gateOutputCases(t *testing.T) {
 		if (code == 0) != passed || !errors.Is(err, failure) {
 			t.Fatal(code, err)
 		}
-		for _, part := range []string{"테스트 대상 1개 패키지", "argv: [\"fake-check\"]", "stdout (truncated=true):\nout", "stderr (truncated=false):\nerr", "revision: none"} {
+		for _, part := range []string{"argv: [\"fake-check\"]", "stdout (truncated=true):\nout", "stderr (truncated=false):\nerr", "revision: none"} {
 			if !strings.Contains(out.String(), part) {
 				t.Fatal(out.String(), part)
 			}

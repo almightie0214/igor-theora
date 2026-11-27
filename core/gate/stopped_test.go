@@ -45,7 +45,7 @@ func floodChild(size, address string) error {
 			return err
 		}
 	}
-	if _, err := fmt.Print(strings.Repeat("z", tailOutput) + "\nok\texample.org/a\t0.1s\n"); err != nil {
+	if _, err := fmt.Print(strings.Repeat("z", tailOutput) + "\ntail-end\n"); err != nil {
 		return err
 	}
 	return hangChild(address)
@@ -73,7 +73,7 @@ func unitsChild(address string) error {
 	return hangChild(address)
 }
 
-// A cancelled command keeps the last 4 KiB of its streams, its definition argv, and pending affected packages.
+// A cancelled command keeps the last 4 KiB of its streams and its definition argv.
 func checkStoppedPosition(t *testing.T) {
 	ctx, cancel := processContext(t)
 	defer cancel()
@@ -86,22 +86,12 @@ func checkStoppedPosition(t *testing.T) {
 	defer stop()
 
 	tempDir := t.TempDir()
-	trace := filepath.Join(t.TempDir(), "selected")
-	defArgv := childArgs("flood", strconv.Itoa(maxOutput), listener.Addr().String(), "{affected}")
-	seen := make(chan struct{})
-	seenOnce := false
+	defArgv := childArgs("flood", strconv.Itoa(maxOutput), listener.Addr().String(), "{changed-file}")
 	done := make(chan Report, 1)
 	go func() {
 		report, _ := Run(ctx, t.TempDir(), [][]string{defArgv}, Options{
-			TempDir:  tempDir,
-			Affected: childArgs("select", trace, "./a\n./b\n"),
-			Changes:  []FileChange{{Status: "M", Path: "a/x.go"}},
-			Observe: func(p Progress) {
-				if p.Result == nil && p.Done == 1 && !seenOnce {
-					seenOnce = true
-					close(seen)
-				}
-			},
+			TempDir: tempDir,
+			Changes: []FileChange{{Status: "M", Path: "a/x.go"}},
 		})
 		done <- report
 	}()
@@ -111,7 +101,6 @@ func checkStoppedPosition(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	awaitSignal(t, ctx, seen, "flood package line")
 	cancel()
 	report := <-done
 	command := report.Commands[len(report.Commands)-1]
@@ -119,7 +108,7 @@ func checkStoppedPosition(t *testing.T) {
 		t.Fatalf("capture limit changed: %d bytes truncated=%v", len(command.Stdout), command.StdoutTruncated)
 	}
 	tail := string(command.Tail)
-	wantSuffix := "\nok\texample.org/a\t0.1s\n"
+	wantSuffix := "\ntail-end\n"
 	if len(tail) != tailOutput || !strings.HasSuffix(tail, wantSuffix) || !strings.HasPrefix(tail, "z") {
 		t.Fatalf("stopped tail = %d bytes prefix=%q suffix=%q", len(tail), tail[:min(16, len(tail))], tail[max(0, len(tail)-32):])
 	}
@@ -128,7 +117,7 @@ func checkStoppedPosition(t *testing.T) {
 		t.Fatalf("stopped position = %+v", stopped)
 	}
 	got := stopped.Commands[0]
-	if !reflect.DeepEqual(got.Argv, defArgv) || got.Tail != tail || got.Seconds <= 0 || !reflect.DeepEqual(got.PendingPackages, []string{"./b"}) {
+	if !reflect.DeepEqual(got.Argv, defArgv) || got.Tail != tail || got.Seconds <= 0 {
 		t.Fatalf("stopped command = %+v", got)
 	}
 	t.Run("zero output", checkStoppedZeroOutput)

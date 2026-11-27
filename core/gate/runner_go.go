@@ -95,7 +95,7 @@ func buildGoBatchArgv(extraArgs []string, batch goTestBatch) []string {
 
 func runOneGoBatch(ctx context.Context, commandDir string, argv []string, opts Options, coll *goTestCollector) (CommandResult, error) {
 	var stream *goJSONStream
-	res, err := runCommandExec(ctx, commandDir, argv, opts, nil, CommandOptions{}, "", nil, func(idle *idleWatch, plain *cappedOutput) io.Writer {
+	res, err := runCommandExec(ctx, commandDir, argv, opts, CommandOptions{}, "", nil, func(idle *idleWatch, plain *cappedOutput) io.Writer {
 		stream = &goJSONStream{idle: idle, plain: plain, coll: coll}
 		return stream
 	})
