@@ -520,6 +520,7 @@ async function main() {
   const fileHasError = new Set();
   let sawPreError = false;
   let sawFailure = false;
+  let sawIncomplete = false;
 
   const stream = run(runOpts);
   const handleEvent = ev => {
@@ -559,6 +560,7 @@ async function main() {
     }
     if (ev.type === 'test:summary') {
       if (fKey) summarizedFiles.add(fKey);
+      if ((data.counts?.cancelled || 0) > 0) sawIncomplete = true;
       return;
     }
     if (ev.type !== 'test:pass' && ev.type !== 'test:fail') return;
@@ -681,8 +683,11 @@ async function main() {
   if (missingSummary) {
     process.exit(currentExit);
   }
+  if (openUnits.size > 0) {
+    sawIncomplete = true;
+  }
   const exitCode = sawPreError || sawFailure ? (currentExit || 1) : currentExit;
-  emitEvent({ event: 'done', exit_code: exitCode });
+  emitEvent({ event: 'done', exit_code: exitCode, incomplete: sawIncomplete });
   process.exit(exitCode);
 }
 

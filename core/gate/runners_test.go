@@ -299,13 +299,13 @@ func checkGoSelectionAndBatching(t *testing.T, dir string, longCases []TestCase)
 		{ID: "pkg2::TestOnly2", File: "pkg2/b_test.go", Name: "TestOnly2"},
 		{ID: "pkg2::TestShared/subA", File: "pkg2/b_test.go", Name: "TestShared/subA"},
 	}
-	batches, err := planGoTestBatches(dir, dir, TestOption{Runner: "go", Cases: selected})
+	batches, err := planGoTestBatches(dir, dir, TestOption{Runner: "go", Cases: selected}, nil)
 	if err != nil || len(batches) < 3 {
 		t.Fatalf("expected partial-subtest collision split (>=3), got %+v err=%v", batches, err)
 	}
 	mustPassSingleTest(t, dir, TestOption{Runner: "go", Cases: selected}, []string{"pkg1::TestShared", "pkg2::TestOnly2", "pkg2::TestShared/subA"})
 
-	longBatches, err := planGoTestBatches(dir, dir, TestOption{Runner: "go", Cases: longCases})
+	longBatches, err := planGoTestBatches(dir, dir, TestOption{Runner: "go", Cases: longCases}, nil)
 	if err != nil || len(longBatches) < 2 {
 		t.Fatalf("expected >16 KiB -run batch split (>=2), got %d err=%v", len(longBatches), err)
 	}

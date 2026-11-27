@@ -14,12 +14,57 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-const prepareLinkHelperFile = ".prepare-helper-link.json"
+const (
+	prepareLinkHelperFile      = ".prepare-helper-link.json"
+	prepareWorkspaceHelperFile = ".prepare-helper-workspace.json"
+)
 
 type prepareLinkHelperSpec struct {
 	Target string `json:"target"`
 	Link   string `json:"link"`
 	Exit   int    `json:"exit"`
+}
+
+// TestPrepareHelperWorkspace is re-invoked by TestPrepareCache to simulate npm ci creating external
+// packages and workspace links (relative symlinks where supported, NTFS junctions otherwise).
+func TestPrepareHelperWorkspace(t *testing.T) {
+	if _, err := os.Stat(prepareWorkspaceHelperFile); errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rel, body := range map[string]string{
+		"node_modules/.package-lock.json":      `{"lockfileVersion":3}`,
+		"node_modules/ext/package.json":        `{"name":"ext","type":"module","exports":"./index.mjs"}`,
+		"node_modules/ext/index.mjs":           `import { val } from 'lib'; export const ext = 'shared-ext:' + val;`,
+		"node_modules/cjs-ext/package.json":    `{"name":"cjs-ext","main":"./index.cjs"}`,
+		"node_modules/cjs-ext/index.cjs":       `const { val } = require('lib'); module.exports = { cjsExt: 'cjs-ext:' + val };`,
+		"node_modules/@scope/ext/package.json": `{"name":"@scope/ext","type":"module","exports":"./index.mjs"}`,
+		"node_modules/@scope/ext/index.mjs":    `import { val } from '@scope/lib'; export const scopedExt = 'shared-scoped:' + val;`,
+		"node_modules/@scope/.keep":            "ok",
+	} {
+		full := filepath.Join(wd, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, pair := range [][2]string{
+		{"node_modules/lib", "../packages/lib"},
+		{"node_modules/@scope/lib", "../../packages/lib"},
+	} {
+		dst := filepath.Join(wd, filepath.FromSlash(pair[0]))
+		if err := os.Symlink(pair[1], dst); err != nil {
+			target := filepath.Join(wd, "packages", "lib")
+			if lerr := fileio.LinkDir(target, dst); lerr != nil {
+				t.Fatal(lerr)
+			}
+		}
+	}
 }
 
 // TestPrepareHelperLinkAndFail is re-invoked by TestPrepareCache as a child command that creates
@@ -55,6 +100,7 @@ func TestPrepareCache(t *testing.T) {
 		{"parent_link_boundary", checkPrepareParentBoundary},
 		{"failed_command_link_cleanup", checkPrepareFailedCommandLinkCleanup},
 		{"prepared_results_continuous_steps", checkPreparedResultsSteps},
+		{"workspace_links_and_relocation", checkPrepareWorkspaceRelocation},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -727,4 +773,83 @@ func checkPrepareCleanupRetry(t *testing.T) {
 	if err := state.cleanup(); err != nil {
 		t.Fatalf("idempotent cleanup failed: %v", err)
 	}
+}
+
+func checkPrepareWorkspaceRelocation(t *testing.T) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	// Place cache inside a parent directory that also has a decoy node_modules/lib so peer resolution
+	// from installed packages would fail loudly if it resolved from cache instead of the checkout.
+	cacheHost := t.TempDir()
+	writeKeyFile(t, cacheHost, "node_modules/lib/package.json", `{"name":"lib","type":"module","exports":{"import":"./index.mjs","require":"./index.cjs"}}`)
+	writeKeyFile(t, cacheHost, "node_modules/lib/index.mjs", "export const val = 'WRONG-PARENT-CHECKOUT';\n")
+	writeKeyFile(t, cacheHost, "node_modules/lib/index.cjs", "module.exports = { val: 'WRONG-PARENT-CHECKOUT' };\n")
+	cacheRoot := filepath.Join(cacheHost, ".theora", "prepare")
+	item := PrepareOption{
+		Argv:    []string{os.Args[0], "-test.run=^TestPrepareHelperWorkspace$"},
+		Keys:    []string{"package-lock.json"},
+		Outputs: []string{"node_modules"},
+	}
+	seedWorkspace := func(dir, libVal string) {
+		writeKeyFile(t, dir, "package-lock.json", `{"lockfileVersion":3,"v":1}`)
+		writeKeyFile(t, dir, prepareWorkspaceHelperFile, "{}")
+		writeKeyFile(t, dir, "package.json", `{"type":"module","workspaces":["packages/*"]}`)
+		writeKeyFile(t, dir, "packages/lib/package.json", `{"name":"lib","type":"module","exports":{"import":"./index.mjs","require":"./index.cjs"}}`)
+		writeKeyFile(t, dir, "packages/lib/index.mjs", "export const val = '"+libVal+"';\n")
+		writeKeyFile(t, dir, "packages/lib/index.cjs", "module.exports = { val: '"+libVal+"' };\n")
+		writeKeyFile(t, dir, "packages/app/app.test.mjs", `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { val as libVal } from 'lib';
+import { val as scopedVal } from '@scope/lib';
+import { ext } from 'ext';
+import cjsExtPkg from 'cjs-ext';
+import { scopedExt } from '@scope/ext';
+test('imports workspace and cached deps', () => {
+  assert.equal(libVal, '`+libVal+`');
+  assert.equal(scopedVal, '`+libVal+`');
+  assert.equal(ext, 'shared-ext:`+libVal+`');
+  assert.equal(cjsExtPkg.cjsExt, 'cjs-ext:`+libVal+`');
+  assert.equal(scopedExt, 'shared-scoped:`+libVal+`');
+});`)
+	}
+
+	// Worktree A populates the cache (miss), runs node-test importing workspace + cached packages, then is deleted.
+	wtA := filepath.Join(t.TempDir(), "wt-a")
+	seedWorkspace(wtA, "from-wt-A")
+	testOpt := TestOption{Runner: "node-test", Cases: []TestCase{{ID: "packages/app/app.test.mjs::imports workspace and cached deps", File: "packages/app/app.test.mjs", Name: "imports workspace and cached deps"}}}
+	repA, err := Run(ctx, wtA, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: cacheRoot, Prepare: []PrepareOption{item}, Tests: []TestOption{testOpt}})
+	if err != nil || !repA.Passed || len(repA.Commands) != 2 || repA.Commands[0].Skipped != "" {
+		t.Fatalf("worktree A workspace prepare+test: report=%+v err=%v", repA, err)
+	}
+	assertPathAbsent(t, filepath.Join(wtA, "node_modules"))
+	assertFileContent(t, filepath.Join(wtA, "packages", "lib", "index.mjs"), "export const val = 'from-wt-A';\n")
+	if err := os.RemoveAll(wtA); err != nil {
+		t.Fatal(err)
+	}
+
+	// Worktree B hits cache after worktree A is deleted, resolving workspace packages to worktree B itself.
+	wtB := filepath.Join(t.TempDir(), "wt-b")
+	seedWorkspace(wtB, "from-wt-B")
+	repB, err := Run(ctx, wtB, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: cacheRoot, Prepare: []PrepareOption{item}, Tests: []TestOption{testOpt}})
+	if err != nil || !repB.Passed || len(repB.Commands) != 2 || repB.Commands[0].Skipped != "prepare cache hit" {
+		t.Fatalf("worktree B workspace cache hit: report=%+v err=%v", repB, err)
+	}
+	assertPathAbsent(t, filepath.Join(wtB, "node_modules"))
+	assertFileContent(t, filepath.Join(wtB, "packages", "lib", "index.mjs"), "export const val = 'from-wt-B';\n")
+
+	// Existing user node_modules is backed up during workspace overlay mount and restored cleanly on cleanup.
+	wtC := filepath.Join(t.TempDir(), "wt-c")
+	seedWorkspace(wtC, "from-wt-C")
+	writeKeyFile(t, wtC, "node_modules/user-keep.txt", "keep-me")
+	resC, cleanupC, err := Prepare(ctx, wtC, []PrepareOption{item}, Options{PrepareCacheDir: cacheRoot})
+	if err != nil || len(resC) != 1 || resC[0].Skipped != "prepare cache hit" {
+		t.Fatalf("worktree C backup overlay: res=%+v err=%v", resC, err)
+	}
+	assertFileContent(t, filepath.Join(wtC, "node_modules", "lib", "index.mjs"), "export const val = 'from-wt-C';\n")
+	if err := cleanupC(); err != nil {
+		t.Fatal(err)
+	}
+	assertFileContent(t, filepath.Join(wtC, "node_modules", "user-keep.txt"), "keep-me")
+	assertFileContent(t, filepath.Join(wtC, "packages", "lib", "index.mjs"), "export const val = 'from-wt-C';\n")
+	checkNoBackups(t, cacheRoot)
 }

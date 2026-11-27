@@ -30,7 +30,8 @@ const (
 type TestSelection struct {
 	Root, CacheDir string
 	Definition     config.Gate
-	Prepared       PreparedLinks // Prepare items already linked into Root.
+	Prepared       PreparedLinks     // Prepare items already linked into Root.
+	Env            map[string]string // Optional gate execution environment overrides (e.g. GOFLAGS).
 	Changes        []string
 	All            bool
 	BaseGraph      func(context.Context) (*codegraph.Graph, error) // Graph of the range start, read only when needed.
@@ -39,7 +40,7 @@ type TestSelection struct {
 // SelectTests runs every case on All or a changed definition or runner config, skips without building a
 // graph when nothing changed, and otherwise keeps the cases the changed declarations reach in reverse.
 func SelectTests(ctx context.Context, s TestSelection) ([]gate.TestOption, error) {
-	sel := &caseSelector{root: s.Root, cacheDir: s.CacheDir, definition: s.Definition, prepared: s.Prepared, all: s.All}
+	sel := &caseSelector{root: s.Root, cacheDir: s.CacheDir, definition: s.Definition, prepared: s.Prepared, env: s.Env, all: s.All}
 	r := &selectRange{changes: s.Changes, from: s.BaseGraph}
 	tests := GateOptions(s.Definition).Tests
 	for i, t := range s.Definition.Tests {
@@ -73,8 +74,9 @@ func BuildGraph(ctx context.Context, root, cacheDir string, definition config.Ga
 	return codegraph.Build(ctx, root, cacheDir, spec, opts)
 }
 
-// preparedDirs maps each declared output linked into root to the archive it resolves to. A link must end in
-// its own output under one archive of the cache directory; an output that is no link was not prepared here.
+// preparedDirs maps each declared output (or overlay sub-link inside a materialized workspace output)
+// linked into root to the archive it resolves to. Every archive link must end in its own path under
+// one archive of the cache directory.
 func preparedDirs(root string, prepared PreparedLinks) ([]codegraph.PreparedDir, error) {
 	if len(prepared.Items) == 0 {
 		return nil, nil
@@ -86,24 +88,88 @@ func preparedDirs(root string, prepared PreparedLinks) ([]codegraph.PreparedDir,
 	var dirs []codegraph.PreparedDir
 	for _, item := range prepared.Items {
 		for _, output := range item.Outputs {
-			link := filepath.Join(root, filepath.FromSlash(output))
-			if ok, err := fileio.IsDirLink(link); err != nil || !ok {
-				if err != nil && !errors.Is(err, os.ErrNotExist) {
-					return nil, err
-				}
-				continue
-			}
-			target, err := linkTarget(link)
+			found, err := collectPreparedOutputDirs(root, cache, path.Clean(output))
 			if err != nil {
 				return nil, err
 			}
-			if !archivedOutput(cache, target, output) {
-				return nil, fmt.Errorf("prepare output %s links outside its archive: %s", output, target)
-			}
-			dirs = append(dirs, codegraph.PreparedDir{Rel: path.Clean(output), Target: target})
+			dirs = append(dirs, found...)
 		}
 	}
 	return dirs, nil
+}
+
+func collectPreparedOutputDirs(root, cache, output string) ([]codegraph.PreparedDir, error) {
+	full := filepath.Join(root, filepath.FromSlash(output))
+	ok, err := fileio.IsDirLink(full)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if ok {
+		target, err := linkTarget(full)
+		if err != nil {
+			return nil, err
+		}
+		if !archivedOutput(cache, target, output) {
+			return nil, fmt.Errorf("prepare output %s links outside its archive: %s", output, target)
+		}
+		return []codegraph.PreparedDir{{Rel: output, Target: target}}, nil
+	}
+	info, err := os.Lstat(full)
+	if err != nil || !info.IsDir() {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		return nil, nil
+	}
+	return collectOverlayPreparedDirs(cache, full, output)
+}
+
+func collectOverlayPreparedDirs(cache, dir, rel string) ([]codegraph.PreparedDir, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []codegraph.PreparedDir
+	for _, entry := range entries {
+		childPath, childRel := filepath.Join(dir, entry.Name()), path.Join(rel, entry.Name())
+		isLink, err := fileio.IsDirLink(childPath)
+		if err != nil {
+			return nil, err
+		}
+		if isLink {
+			target, err := linkTarget(childPath)
+			if err != nil || !withinCache(cache, target) {
+				continue
+			}
+			if info, statErr := os.Stat(target); statErr != nil || !info.IsDir() {
+				continue
+			}
+			if !archivedOutput(cache, target, childRel) {
+				return nil, fmt.Errorf("prepare output %s links outside its archive: %s", childRel, target)
+			}
+			dirs = append(dirs, codegraph.PreparedDir{Rel: childRel, Target: target})
+			continue
+		}
+		if entry.IsDir() {
+			sub, err := collectOverlayPreparedDirs(cache, childPath, childRel)
+			if err != nil {
+				return nil, err
+			}
+			dirs = append(dirs, sub...)
+		}
+	}
+	return dirs, nil
+}
+
+func withinCache(cache, target string) bool {
+	if cache == "" {
+		return false
+	}
+	rel, err := filepath.Rel(cache, target)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // archivedOutput reports whether target is <cache>/<archive>/out/<output>, compared by path segment.
@@ -129,6 +195,7 @@ type caseSelector struct {
 	root, cacheDir string
 	definition     config.Gate
 	prepared       PreparedLinks
+	env            map[string]string
 	build          codegraph.BuildOptions
 	all            bool
 	cand           *codegraph.Graph
@@ -188,7 +255,7 @@ func (s *caseSelector) pick(ctx context.Context, opt gate.TestOption, t config.G
 	if err != nil {
 		return opt, err
 	}
-	cases := allCases(cand, t)
+	cases := allCases(s.root, s.env, cand, t)
 	picked := make(map[string]gate.TestCase)
 	if len(r.changes) > 0 {
 		reached, err := s.reach(ctx, r)
@@ -226,7 +293,7 @@ func (s *caseSelector) pickTests(ctx context.Context, opts *gate.Options, plans 
 		survivors := plans[k].survivors
 		if plans[k].unverified {
 			var err error
-			if survivors, err = unverifiedCases(ctx, priorRange, t, plans[k].passed); err != nil {
+			if survivors, err = unverifiedCases(ctx, s.root, s.env, priorRange, t, plans[k].passed); err != nil {
 				return nil, err
 			}
 		}
@@ -239,18 +306,21 @@ func (s *caseSelector) pickTests(ctx context.Context, opts *gate.Options, plans 
 	return skips, nil
 }
 
-// allCases lists the entry's test declarations; Include and Exclude are relative to Dir.
-func allCases(g *codegraph.Graph, t config.GateTest) []testDecl {
+// allCases lists the entry's executable test declarations; Include and Exclude are relative to Dir.
+// For Go tests with a checkout root, build constraints and executable Example rules are checked
+// through gate.GoFileExecutableTests so non-executable declarations are never selected.
+func allCases(root string, env map[string]string, g *codegraph.Graph, t config.GateTest) []testDecl {
 	var out []testDecl
+	var goExec map[string]map[string]bool
+	var goErr map[string]bool
+	if t.Runner == "go" && root != "" {
+		goExec, goErr = make(map[string]map[string]bool), make(map[string]bool)
+	}
 	for id, d := range g.Decls {
-		if d.Kind != codegraph.DeclTest || d.Runner != t.Runner || d.TestCase == "" {
+		if !matchesGateTestDecl(d, t) {
 			continue
 		}
-		rel, ok := d.File, true
-		if t.Dir != "" && t.Dir != "." {
-			rel, ok = strings.CutPrefix(d.File, t.Dir+"/")
-		}
-		if !ok || (len(t.Include) > 0 && !gate.MatchPaths(t.Include, rel)) || (len(t.Exclude) > 0 && gate.MatchPaths(t.Exclude, rel)) {
+		if goExec != nil && !goDeclExecutable(root, d.File, d.TestCase, t.Args, env, goExec, goErr) {
 			continue
 		}
 		scope := d.File
@@ -261,6 +331,35 @@ func allCases(g *codegraph.Graph, t config.GateTest) []testDecl {
 	}
 	slices.SortFunc(out, func(a, b testDecl) int { return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.decl, b.decl)) })
 	return out
+}
+
+func matchesGateTestDecl(d codegraph.Decl, t config.GateTest) bool {
+	if d.Kind != codegraph.DeclTest || d.Runner != t.Runner || d.TestCase == "" {
+		return false
+	}
+	rel, ok := d.File, true
+	if t.Dir != "" && t.Dir != "." {
+		rel, ok = strings.CutPrefix(d.File, t.Dir+"/")
+	}
+	return ok && (len(t.Include) == 0 || gate.MatchPaths(t.Include, rel)) && (len(t.Exclude) == 0 || !gate.MatchPaths(t.Exclude, rel))
+}
+
+func goDeclExecutable(root, relFile, testCase string, args []string, env map[string]string, cache map[string]map[string]bool, failed map[string]bool) bool {
+	if failed[relFile] {
+		return true
+	}
+	tests, ok := cache[relFile]
+	if !ok {
+		var err error
+		tests, err = gate.GoFileExecutableTests(root, relFile, args, env)
+		if err != nil {
+			failed[relFile] = true
+			return true
+		}
+		cache[relFile] = tests
+	}
+	top, _, _ := strings.Cut(testCase, "/")
+	return tests[top]
 }
 
 // survivingCases maps earlier case IDs onto current declarations in the same file or package: the same
@@ -329,13 +428,13 @@ func planTestReuse(prior *priorGate, k int, t config.GateTest) testReuse {
 }
 
 // unverifiedCases lists the cases of the range start's graph that a cut run of every case did not pass.
-func unverifiedCases(ctx context.Context, r *selectRange, t config.GateTest, passed []string) ([]string, error) {
+func unverifiedCases(ctx context.Context, root string, env map[string]string, r *selectRange, t config.GateTest, passed []string) ([]string, error) {
 	g, err := r.from(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
-	for _, c := range allCases(g, t) {
+	for _, c := range allCases(root, env, g, t) {
 		if !slices.Contains(passed, c.ID) {
 			ids = append(ids, c.ID)
 		}

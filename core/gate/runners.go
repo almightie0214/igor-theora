@@ -73,12 +73,13 @@ type runnerInputPayload struct {
 }
 
 type runnerEventLine struct {
-	Event   string `json:"event"`
-	ID      string `json:"id,omitempty"`
-	File    string `json:"file,omitempty"`
-	Test    string `json:"test,omitempty"`
-	Excerpt string `json:"excerpt,omitempty"`
-	Message string `json:"message,omitempty"`
+	Event      string `json:"event"`
+	ID         string `json:"id,omitempty"`
+	File       string `json:"file,omitempty"`
+	Test       string `json:"test,omitempty"`
+	Excerpt    string `json:"excerpt,omitempty"`
+	Message    string `json:"message,omitempty"`
+	Incomplete bool   `json:"incomplete,omitempty"`
 }
 
 func withTotalSteps(opts Options, totalSteps int) Options {
@@ -293,24 +294,24 @@ func execStructuredRunner(ctx context.Context, commandDir string, argv, defArgv 
 	}
 	res, err := runCommandExec(ctx, commandDir, argv, opts, nil, CommandOptions{}, unitFile, extraEnv, nil)
 	res.DefinitionArgv, res.DefinitionIndex, res.Stage = slices.Clone(defArgv), -1, "test"
-	rep, sawPreError, sawDone := parseTestEventsFile(eventsPath, opt)
-	err = finalizeTestReport(ctx, opt, &rep, &res, err, sawPreError, sawDone)
+	rep, sawPreError, sawDone, sawIncomplete := parseTestEventsFile(eventsPath, opt)
+	err = finalizeTestReport(ctx, opt, &rep, &res, err, sawPreError, sawDone, !sawIncomplete)
 	res.TestReport = &rep
 	return res, err
 }
 
-func parseTestEventsFile(eventsPath string, opt TestOption) (TestReport, bool, bool) {
+func parseTestEventsFile(eventsPath string, opt TestOption) (TestReport, bool, bool, bool) {
 	rep := TestReport{Runner: opt.Runner}
 	if !opt.All {
 		rep.Selected = selectedIDs(opt.Cases)
 	}
 	f, err := os.Open(eventsPath)
 	if err != nil {
-		return rep, false, false
+		return rep, false, false, false
 	}
 	defer f.Close()
 	passedSet, failedIdx := make(map[string]bool), make(map[string]int)
-	var sawPreError, sawDone bool
+	var sawPreError, sawDone, sawIncomplete bool
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64<<10), 4<<20)
 	for scanner.Scan() {
@@ -319,15 +320,15 @@ func parseTestEventsFile(eventsPath string, opt TestOption) (TestReport, bool, b
 		if line == "" || json.Unmarshal([]byte(line), &ev) != nil {
 			continue
 		}
-		applyRunnerEvent(&rep, ev, passedSet, failedIdx, &sawPreError, &sawDone)
+		applyRunnerEvent(&rep, ev, passedSet, failedIdx, &sawPreError, &sawDone, &sawIncomplete)
 	}
 	for id := range passedSet {
 		rep.Passed = append(rep.Passed, id)
 	}
-	return rep, sawPreError, sawDone
+	return rep, sawPreError, sawDone, sawIncomplete
 }
 
-func applyRunnerEvent(rep *TestReport, ev runnerEventLine, passedSet map[string]bool, failedIdx map[string]int, sawPreError, sawDone *bool) {
+func applyRunnerEvent(rep *TestReport, ev runnerEventLine, passedSet map[string]bool, failedIdx map[string]int, sawPreError, sawDone, sawIncomplete *bool) {
 	switch ev.Event {
 	case "pass":
 		if ev.ID != "" {
@@ -346,7 +347,7 @@ func applyRunnerEvent(rep *TestReport, ev runnerEventLine, passedSet map[string]
 	case "pre_error":
 		*sawPreError = true
 	case "done":
-		*sawDone = true
+		*sawDone, *sawIncomplete = true, *sawIncomplete || ev.Incomplete
 	}
 }
 
@@ -373,10 +374,10 @@ func normalizeTestReport(rep *TestReport) {
 	}
 }
 
-func finalizeTestReport(ctx context.Context, opt TestOption, rep *TestReport, res *CommandResult, runErr error, sawPreError, sawDone bool) error {
+func finalizeTestReport(ctx context.Context, opt TestOption, rep *TestReport, res *CommandResult, runErr error, sawPreError, sawDone, runnerAccounted bool) error {
 	normalizeTestReport(rep)
 	interrupted := res.stopped || (ctx != nil && ctx.Err() != nil)
-	allAccounted := opt.All || allSelectedCovered(rep.Selected, rep.Passed, rep.Failed)
+	allAccounted := runnerAccounted && (opt.All || allSelectedCovered(rep.Selected, rep.Passed, rep.Failed))
 	runErr = detectIncompleteZeroExit(opt.Runner, res, runErr, interrupted, sawPreError, sawDone, allAccounted, len(rep.Failed) > 0)
 	execFailed := runErr != nil || res.executionFailed || res.ExitCode != 0
 	classifyTestOutcome(rep, interrupted, execFailed, sawPreError, sawDone && allAccounted)

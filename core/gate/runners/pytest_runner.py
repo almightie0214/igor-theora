@@ -177,7 +177,11 @@ class _TheoraPytestPlugin:
                 self._emit({"event": "pass", "id": base_id})
 
     def pytest_sessionfinish(self, session, exitstatus):
-        self._emit({"event": "done", "exit_status": int(exitstatus)})
+        incomplete = any(
+            self.done.get(base_id, 0) < want
+            for base_id, want in self.expected.items()
+        )
+        self._emit({"event": "done", "exit_status": int(exitstatus), "incomplete": incomplete})
 
 
 _PLUGIN = None

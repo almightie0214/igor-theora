@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
+	"go/build"
 	"io"
 	"io/fs"
 	"maps"
@@ -19,8 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -55,13 +51,14 @@ type (
 
 func runGoTestOption(ctx context.Context, absRepo, commandDir string, opt TestOption, opts Options, step, steps int, defArgv []string) (CommandResult, error) {
 	modInfo := loadGoModuleInfo(absRepo, commandDir)
-	batches, err := planGoTestBatches(absRepo, commandDir, opt)
+	batches, err := planGoTestBatches(absRepo, commandDir, opt, opts.Env)
 	if err != nil {
 		return failedTestOptionResult(defArgv, "go", err), err
 	}
 	if len(batches) == 0 {
 		return skippedTestResult(opts, step, steps, defArgv, "go", "no affected tests"), nil
 	}
+	expectedAll := discoverGoAllExpectedIDs(absRepo, commandDir, batches, opt, opts.Env)
 	coll := newGoTestCollector(opt, modInfo)
 	combined := CommandResult{Argv: buildGoBatchArgv(opt.Args, batches[0]), DefinitionArgv: slices.Clone(defArgv), DefinitionIndex: -1, Stage: "test"}
 	if opts.Observe != nil {
@@ -83,8 +80,8 @@ func runGoTestOption(ctx context.Context, absRepo, commandDir string, opt TestOp
 	if combined.stopped || (ctx != nil && ctx.Err() != nil) {
 		combined.Units = coll.unfinishedUnits()
 	}
-	rep, sawPreError, sawDone := coll.buildReport(allBatchesRan)
-	lastErr, combined.TestReport = finalizeTestReport(ctx, opt, &rep, &combined, lastErr, sawPreError, sawDone), &rep
+	rep, sawPreError, sawDone, runnerAccounted := coll.buildReport(allBatchesRan, expectedAll)
+	lastErr, combined.TestReport = finalizeTestReport(ctx, opt, &rep, &combined, lastErr, sawPreError, sawDone, runnerAccounted), &rep
 	return combined, lastErr
 }
 
@@ -178,9 +175,9 @@ func (m goModuleInfo) repoPkgForImport(importPath string) string {
 	return importPath
 }
 
-func planGoTestBatches(absRepo, commandDir string, opt TestOption) ([]goTestBatch, error) {
+func planGoTestBatches(absRepo, commandDir string, opt TestOption, env map[string]string) ([]goTestBatch, error) {
 	if !opt.All {
-		return planGoSelectedBatches(absRepo, commandDir, opt)
+		return planGoSelectedBatches(absRepo, commandDir, opt, goBuildContext(opt.Args, env))
 	}
 	if len(opt.Include) == 0 && len(opt.Exclude) == 0 {
 		return []goTestBatch{{pkgs: []string{"./..."}}}, nil
@@ -224,7 +221,7 @@ func walkGoAllPackages(root string, include, exclude []string) ([]string, error)
 
 func isRegularFile(p string) bool { info, err := os.Stat(p); return err == nil && !info.IsDir() }
 
-func planGoSelectedBatches(absRepo, commandDir string, opt TestOption) ([]goTestBatch, error) {
+func planGoSelectedBatches(absRepo, commandDir string, opt TestOption, ctxt build.Context) ([]goTestBatch, error) {
 	byPkg, err := groupGoCasesByPackage(absRepo, commandDir, opt.Cases)
 	if err != nil {
 		return nil, err
@@ -238,7 +235,7 @@ func planGoSelectedBatches(absRepo, commandDir string, opt TestOption) ([]goTest
 		if p != "." {
 			pkgDir = filepath.Join(commandDir, filepath.FromSlash(strings.TrimPrefix(p, "./")))
 		}
-		sel.unselected = computeUnselectedGoTests(pkgDir, sel.selectedTops)
+		sel.unselected = computeUnselectedGoTests(pkgDir, sel.selectedTops, ctxt)
 	}
 	return append(packGoTopLevelBatches(pkgs, byPkg), packGoSubtestBatches(pkgs, byPkg)...), nil
 }
@@ -290,40 +287,6 @@ func goPackageArgForCase(absRepo, commandDir string, tc TestCase) (string, error
 		return "./" + clean, nil
 	}
 	return ".", nil
-}
-
-func computeUnselectedGoTests(pkgDir string, selectedTops map[string]bool) map[string]bool {
-	entries, err := os.ReadDir(pkgDir)
-	if err != nil {
-		return nil
-	}
-	fset, unselected := token.NewFileSet(), make(map[string]bool)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		if file, err := parser.ParseFile(fset, filepath.Join(pkgDir, entry.Name()), nil, 0); err == nil {
-			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name != nil && isGoTopLevelTestName(fn.Name.Name) && !selectedTops[fn.Name.Name] {
-					unselected[fn.Name.Name] = true
-				}
-			}
-		}
-	}
-	return unselected
-}
-
-func isGoTopLevelTestName(name string) bool {
-	if name == "TestMain" {
-		return false
-	}
-	for _, prefix := range []string{"Test", "Fuzz", "Example"} {
-		if rest, ok := strings.CutPrefix(name, prefix); ok {
-			r, _ := utf8.DecodeRuneInString(rest)
-			return rest == "" || !unicode.IsLower(r)
-		}
-	}
-	return false
 }
 
 func packGoTopLevelBatches(pkgs []string, byPkg map[string]*goPkgSelection) []goTestBatch {
@@ -591,7 +554,7 @@ func (c *goTestCollector) unfinishedUnits() []string {
 	return slices.Sorted(maps.Keys(c.running))
 }
 
-func (c *goTestCollector) buildReport(allBatchesRan bool) (TestReport, bool, bool) {
+func (c *goTestCollector) buildReport(allBatchesRan bool, expectedAll []string) (TestReport, bool, bool, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	rep := TestReport{Runner: "go", Passed: slices.Sorted(maps.Keys(c.passed))}
@@ -602,7 +565,8 @@ func (c *goTestCollector) buildReport(allBatchesRan bool) (TestReport, bool, boo
 		c.appendLeafFailures(pkg, &rep)
 	}
 	allPkgsDone := allBatchesRan && len(c.running) == 0 && !slices.ContainsFunc(slices.Collect(maps.Keys(c.startedPkgs)), func(p string) bool { return !c.donePkgs[p] })
-	return rep, c.sawPreError, allPkgsDone
+	allAccounted := !c.opt.All || allSelectedCovered(expectedAll, rep.Passed, rep.Failed)
+	return rep, c.sawPreError, allPkgsDone, allAccounted
 }
 
 func (c *goTestCollector) appendLeafFailures(pkg string, rep *TestReport) {

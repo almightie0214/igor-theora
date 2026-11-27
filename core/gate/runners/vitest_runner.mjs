@@ -255,10 +255,16 @@ async function main() {
 
   const failedIDs = new Set();
   const passedIDs = new Set();
+  const pendingSkippedIDs = new Set();
   const matchedCounts = new Map();
+  const passedMatchCounts = new Map();
+  const skippedMatchCounts = new Map();
+  const endedModuleIds = new Set();
+  let expectedModuleIds = null;
   let collecting = false;
   let sawPreError = false;
   let sawFailure = false;
+  let sawIncomplete = false;
 
   const reporter = {
     onTestCaseReady(tc) {
@@ -285,10 +291,14 @@ async function main() {
           sawFailure = true;
           failedIDs.add(id);
           emitEvent({ event: 'fail', id, file, test: title, excerpt: formatErrors(res?.errors) });
-        } else if (state === 'passed' || state === 'skipped') {
+        } else if (state === 'passed') {
           if (!passedIDs.has(id) && !failedIDs.has(id)) {
             passedIDs.add(id);
             emitEvent({ event: 'pass', id });
+          }
+        } else if (state === 'skipped') {
+          if (!passedIDs.has(id) && !failedIDs.has(id)) {
+            pendingSkippedIDs.add(id);
           }
         }
         return;
@@ -303,16 +313,23 @@ async function main() {
           sawFailure = true;
           failedIDs.add(m.id);
           emitEvent({ event: 'fail', id: m.id, file: m.file, test: title, excerpt: formatErrors(res?.errors) });
-        } else if ((state === 'passed' || state === 'skipped') && m.kind === 'static') {
-          if (!passedIDs.has(m.id) && !failedIDs.has(m.id)) {
+        } else if (state === 'passed') {
+          passedMatchCounts.set(m.id, (passedMatchCounts.get(m.id) || 0) + 1);
+          if (m.kind === 'static' && !passedIDs.has(m.id) && !failedIDs.has(m.id)) {
             passedIDs.add(m.id);
             emitEvent({ event: 'pass', id: m.id });
+          }
+        } else if (state === 'skipped') {
+          skippedMatchCounts.set(m.id, (skippedMatchCounts.get(m.id) || 0) + 1);
+          if (m.kind === 'static' && !passedIDs.has(m.id) && !failedIDs.has(m.id)) {
+            pendingSkippedIDs.add(m.id);
           }
         }
       }
     },
     onTestModuleEnd(mod) {
       if (collecting) return;
+      if (mod?.moduleId) endedModuleIds.add(normKey(mod.moduleId));
       const rawFile = mod?.moduleId || mod?.relativeModuleId || '';
       const file = repoRelFile(rawFile, repoRoot, cwdDir);
       const modErrors = collectModuleErrors(mod);
@@ -323,19 +340,49 @@ async function main() {
       }
       if (input.all) return;
       const matchers = casesByFile.get(normKey(file)) || [];
+      const pendingTitles = new Set();
+      for (const tc of mod?.children?.allTests?.() || []) {
+        if ((tc.result()?.state || 'pending') === 'pending') {
+          pendingTitles.add(canonicalTitle(tc));
+        }
+      }
       for (const m of matchers) {
         if (m.kind === 'static') continue;
-        if ((matchedCounts.get(m.id) || 0) > 0 && !failedIDs.has(m.id) && !passedIDs.has(m.id)) {
+        const hasPending = [...pendingTitles].some(t => m.match(t));
+        if (hasPending || failedIDs.has(m.id) || passedIDs.has(m.id) || (matchedCounts.get(m.id) || 0) === 0) {
+          continue;
+        }
+        if ((skippedMatchCounts.get(m.id) || 0) === 0 && (passedMatchCounts.get(m.id) || 0) > 0) {
           passedIDs.add(m.id);
           emitEvent({ event: 'pass', id: m.id });
+        } else {
+          pendingSkippedIDs.add(m.id);
         }
       }
     },
-    onTestRunEnd(_modules, unhandledErrors) {
+    onTestRunEnd(testModules, unhandledErrors, reason) {
       if (collecting) return;
       if (Array.isArray(unhandledErrors) && unhandledErrors.length > 0) {
         sawPreError = true;
         emitEvent({ event: 'pre_error', message: formatErrors(unhandledErrors) });
+      }
+      if (reason === 'interrupted') {
+        sawIncomplete = true;
+      }
+      for (const mod of testModules || []) {
+        const mState = typeof mod?.state === 'function' ? mod.state() : '';
+        if (mState === 'pending') {
+          sawIncomplete = true;
+        }
+        const rawFile = mod?.moduleId || mod?.relativeModuleId || '';
+        const file = repoRelFile(rawFile, repoRoot, cwdDir);
+        const matchers = input.all ? null : (casesByFile.get(normKey(file)) || []);
+        for (const tc of mod?.children?.allTests?.() || []) {
+          if ((tc.result()?.state || 'pending') !== 'pending') continue;
+          if (input.all || matchers.some(m => m.match(canonicalTitle(tc)))) {
+            sawIncomplete = true;
+          }
+        }
       }
     },
   };
@@ -387,6 +434,7 @@ async function main() {
           return (incRes.length === 0 || incRes.some(r => r.test(rel))) && !excRes.some(r => r.test(rel));
         });
         if (specs.length > 0) {
+          expectedModuleIds = new Set(specs.map(s => normKey(s.moduleId)));
           await vitest.runTestSpecifications(specs);
         }
       }
@@ -406,11 +454,29 @@ async function main() {
         emitEvent({ event: 'pre_error', message: errors.join('\n') });
       }
       if (!sawPreError && specs.length > 0) {
+        expectedModuleIds = new Set(specs.map(s => normKey(s.moduleId)));
         await vitest.runTestSpecifications(specs);
       }
     }
   } finally {
     await vitest.close();
+  }
+
+  if (expectedModuleIds) {
+    for (const id of expectedModuleIds) {
+      if (!endedModuleIds.has(id)) {
+        sawIncomplete = true;
+        break;
+      }
+    }
+  }
+  if (!sawIncomplete && !sawPreError) {
+    for (const id of pendingSkippedIDs) {
+      if (!failedIDs.has(id) && !passedIDs.has(id)) {
+        passedIDs.add(id);
+        emitEvent({ event: 'pass', id });
+      }
+    }
   }
 
   let exitCode = Number(process.exitCode) || 0;
@@ -421,7 +487,7 @@ async function main() {
   if (sawPreError || sawFailure) {
     exitCode = exitCode || 1;
   }
-  emitEvent({ event: 'done', exit_code: exitCode });
+  emitEvent({ event: 'done', exit_code: exitCode, incomplete: sawIncomplete });
   process.exit(exitCode);
 }
 

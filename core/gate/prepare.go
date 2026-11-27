@@ -32,11 +32,13 @@ type prepareBackup struct {
 }
 
 type prepareState struct {
-	mu      sync.Mutex
-	absDir  string
-	linked  []string
-	partial []string
-	backups []prepareBackup
+	mu          sync.Mutex
+	absDir      string
+	linked      []string
+	linkedFiles []string
+	overlays    []string
+	partial     []string
+	backups     []prepareBackup
 }
 
 func noopCleanup() error { return nil }
@@ -76,6 +78,12 @@ func (s *prepareState) cleanup() error {
 		}
 		return fileio.UnlinkDir(dst)
 	})
+	s.linkedFiles, err = drainReverse(s.linkedFiles, err, func(rel string) error {
+		return removeWorktreeFileLink(s.absDir, rel)
+	})
+	s.overlays, err = drainReverse(s.overlays, err, func(rel string) error {
+		return removeWorktreeOutput(s.absDir, rel)
+	})
 	s.partial, err = drainReverse(s.partial, err, func(rel string) error {
 		return removeWorktreeOutput(s.absDir, rel)
 	})
@@ -102,19 +110,7 @@ func removeWorktreeOutput(absDir, rel string) error {
 	if err != nil {
 		return err
 	}
-	isLink, err := fileio.IsDirLink(dst)
-	if err != nil {
-		return err
-	}
-	if isLink {
-		return fileio.UnlinkDir(dst)
-	}
-	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	return os.RemoveAll(dst)
+	return removeTreeNoFollow(dst)
 }
 
 func restorePrepareBackup(absDir string, b prepareBackup) error {
@@ -410,7 +406,7 @@ func cacheComplete(cacheDir string, outputs []string) bool {
 			return false
 		}
 	}
-	return true
+	return prepareManifestValid(cacheDir)
 }
 
 func prepareOneItem(ctx context.Context, state *prepareState, cacheRoot string, item normalizedPrepare, opts Options, steps int, report *Report) error {
@@ -591,16 +587,16 @@ func storePreparedOutputs(absDir, cacheDir string, outputs []string) error {
 		}
 		srcs[i] = src
 	}
+	manifest := prepareManifest{}
 	for i, out := range outputs {
-		dst := filepath.Join(cacheDir, "out", filepath.FromSlash(out))
-		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		if err := archiveOnePreparedOutput(absDir, cacheDir, out, srcs[i], &manifest); err != nil {
 			_ = os.RemoveAll(cacheDir)
 			return err
 		}
-		if err := fileio.Rename(srcs[i], dst); err != nil {
-			_ = os.RemoveAll(cacheDir)
-			return fmt.Errorf("store prepare output %q: %w", out, err)
-		}
+	}
+	if err := writePrepareManifest(cacheDir, manifest); err != nil {
+		_ = os.RemoveAll(cacheDir)
+		return fmt.Errorf("write prepare workspace manifest: %w", err)
 	}
 	if err := fileio.WriteFile(filepath.Join(cacheDir, ".complete"), []byte("ok\n"), 0600); err != nil {
 		_ = os.RemoveAll(cacheDir)
@@ -610,16 +606,14 @@ func storePreparedOutputs(absDir, cacheDir string, outputs []string) error {
 }
 
 func mountPreparedLinks(state *prepareState, cacheDir string, outputs []string) error {
+	manifest, err := loadPrepareManifest(cacheDir)
+	if err != nil {
+		return err
+	}
 	for _, out := range outputs {
-		link, err := verifyWorktreeParent(state.absDir, out)
-		if err != nil {
+		if err := mountOnePreparedOutput(state, cacheDir, out, manifest.Outputs[out]); err != nil {
 			return err
 		}
-		target := filepath.Join(cacheDir, "out", filepath.FromSlash(out))
-		if err := fileio.LinkDir(target, link); err != nil {
-			return fmt.Errorf("link prepare output %q: %w", out, err)
-		}
-		state.linked = append(state.linked, out)
 	}
 	return nil
 }

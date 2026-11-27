@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
@@ -278,5 +280,161 @@ func checkUnchangedGraphGate(t *testing.T, dir, head string, run int) {
 	}
 	if hit := strings.Contains(out, "skipped: prepare cache hit\n"); hit != (run == 2) || strings.Contains(out, prepared) != (run == 1) {
 		t.Fatalf("run %d prepare: out=%q", run, out)
+	}
+}
+
+func seedWorkspaceProject(t *testing.T, dir, libRet string) {
+	t.Helper()
+	prepScript := `import fs from 'node:fs';
+import path from 'node:path';
+const wd = process.cwd();
+fs.mkdirSync(path.join(wd, 'node_modules', 'ext'), { recursive: true });
+fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'package.json'), JSON.stringify({ name: 'ext', type: 'module', types: './index.d.ts', exports: './index.mjs' }));
+fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'index.d.ts'), 'export declare function extTag(): string;\n');
+fs.writeFileSync(path.join(wd, 'node_modules', 'ext', 'index.mjs'), 'import { greet } from "wslib"; export function extTag() { return "cached-ext:" + greet(); }\n');
+const dst = path.join(wd, 'node_modules', 'wslib');
+try {
+  fs.symlinkSync(path.join('..', 'packages', 'lib'), dst, process.platform === 'win32' ? 'junction' : 'dir');
+} catch {
+  fs.symlinkSync(path.join(wd, 'packages', 'lib'), dst, 'junction');
+}
+`
+	writeTestFile(t, filepath.Join(dir, "package-lock.json"), `{"lockfileVersion":3}`)
+	writeTestFile(t, filepath.Join(dir, "prep.mjs"), prepScript)
+	writeTestFile(t, filepath.Join(dir, "package.json"), `{"type":"module","workspaces":["packages/*"]}`)
+	writeTestFile(t, filepath.Join(dir, "tsconfig.json"), `{"compilerOptions":{"module":"ESNext","moduleResolution":"Bundler","target":"ES2022","allowJs":true,"checkJs":false}}`)
+	writeTestFile(t, filepath.Join(dir, "packages", "lib", "package.json"), `{"name":"wslib","type":"module","exports":"./index.mjs"}`)
+	writeTestFile(t, filepath.Join(dir, "packages", "lib", "index.mjs"), "export function greet() { return '"+libRet+"'; }\n")
+	writeTestFile(t, filepath.Join(dir, "packages", "app", "app.test.mjs"), `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { greet } from 'wslib';
+import { extTag } from 'ext';
+test('uses workspace lib', () => {
+  assert.equal(greet(), '`+libRet+`');
+  assert.equal(extTag(), 'cached-ext:`+libRet+`');
+});
+test('unrelated', () => {
+  assert.equal(1, 1);
+});`)
+}
+
+func runWorkspacePreparedSelect(t *testing.T, ctx context.Context, dir, cacheDir, graphCache string, def config.Gate, baseGraph *codegraph.Graph, wantSkipped string) {
+	t.Helper()
+	res, cleanup, err := gate.Prepare(ctx, dir, engine.GateOptions(def).Prepare, gate.Options{PrepareCacheDir: cacheDir})
+	designOK(t, err)
+	defer func() { designOK(t, cleanup()) }()
+	if len(res) != 1 || res[0].Skipped != wantSkipped {
+		t.Fatalf("%s prepare = %+v; want skipped=%q", dir, res, wantSkipped)
+	}
+	if ok, lerr := fileio.IsDirLink(filepath.Join(dir, "node_modules", "wslib")); lerr != nil || !ok {
+		t.Fatalf("%s workspace link missing: ok=%v err=%v", dir, ok, lerr)
+	}
+	selected, err := engine.SelectTests(ctx, engine.TestSelection{
+		Root: dir, CacheDir: graphCache, Definition: def,
+		Prepared:  engine.PreparedLinks{CacheDir: cacheDir, Items: def.Prepare},
+		Changes:   []string{"packages/lib/index.mjs"},
+		BaseGraph: func(context.Context) (*codegraph.Graph, error) { return baseGraph, nil },
+	})
+	designOK(t, err)
+	if len(selected) != 1 || len(selected[0].Cases) != 1 || selected[0].Cases[0].Name != "uses workspace lib" {
+		t.Fatalf("%s selected tests = %+v", dir, selected)
+	}
+	runOpts := engine.GateOptions(def)
+	runOpts.Prepared, runOpts.PreparedResults, runOpts.Tests, runOpts.TempDir = true, res, selected, t.TempDir()
+	report, err := gate.Run(ctx, dir, nil, runOpts)
+	if err != nil || !report.Passed {
+		t.Fatalf("%s gate.Run = %+v, err=%v", dir, report, err)
+	}
+}
+
+// TestGateWorkspacePrepareGraphAndRun verifies end-to-end prepare -> codegraph -> select -> node-test
+// on a workspace project where worktree A builds the prepare cache and is deleted before worktree B reuses it.
+func TestGateWorkspacePrepareGraphAndRun(t *testing.T) {
+	ctx := contractContext(t)
+	cacheDir, graphCache := filepath.Join(t.TempDir(), "prepare"), filepath.Join(t.TempDir(), "codegraph")
+	def := config.Gate{
+		Prepare: []config.GatePrepare{{Argv: []string{"node", "prep.mjs"}, Keys: []string{"package-lock.json"}, Outputs: []string{"node_modules"}}},
+		Tests:   []config.GateTest{{Runner: "node-test", Dir: "packages/app"}},
+	}
+	wtA := filepath.Join(t.TempDir(), "wt-a")
+	seedWorkspaceProject(t, wtA, "v1")
+	resA, cleanA, err := gate.Prepare(ctx, wtA, engine.GateOptions(def).Prepare, gate.Options{PrepareCacheDir: cacheDir})
+	designOK(t, err)
+	if len(resA) != 1 || resA[0].Skipped != "" {
+		t.Fatalf("wtA prepare = %+v", resA)
+	}
+	baseGraph, err := engine.BuildGraph(ctx, wtA, graphCache, def, engine.PreparedLinks{CacheDir: cacheDir, Items: def.Prepare}, codegraph.BuildOptions{})
+	designOK(t, err)
+	designOK(t, cleanA())
+	designOK(t, os.RemoveAll(wtA))
+
+	// Worktree B hits cache after wtA is deleted; wtC verifies standalone in-project .theora/prepare archive.
+	wtB := filepath.Join(t.TempDir(), "wt-b")
+	seedWorkspaceProject(t, wtB, "v2")
+	runWorkspacePreparedSelect(t, ctx, wtB, cacheDir, graphCache, def, baseGraph, "prepare cache hit")
+
+	wtC := filepath.Join(t.TempDir(), "wt-c")
+	seedWorkspaceProject(t, wtC, "v3")
+	runWorkspacePreparedSelect(t, ctx, wtC, filepath.Join(wtC, ".theora", "prepare"), filepath.Join(wtC, ".theora", "codegraph"), def, baseGraph, "")
+}
+
+// TestGateGoNonExecutableEndToEnd verifies codegraph -> engine.SelectTests -> real go test
+// with doc-only Examples (no Output comment) and inactive build-tag tests.
+func TestGateGoNonExecutableEndToEnd(t *testing.T) {
+	ctx := contractContext(t)
+	baseFiles := map[string]string{
+		"go.mod": "module example.org/e2e\n\ngo 1.26\n",
+		"a.go":   "package e2e\n\nfunc A() int { return 1 }\n",
+		"a_test.go": `package e2e
+import (
+	"fmt"
+	"testing"
+)
+func TestA(t *testing.T) {
+	if A() != 1 { t.Fatal("A") }
+}
+func ExampleA_doc() {
+	fmt.Println(A())
+}
+func ExampleA_exec() {
+	fmt.Println(A())
+	// Output: 1
+}`,
+		"ignored_test.go":   "//go:build ignore\n\npackage e2e\nimport \"testing\"\nfunc TestIgnored(t *testing.T) { _ = A() }\n",
+		"not_integ_test.go": "//go:build !integration\n\npackage e2e\nimport \"testing\"\nfunc TestNotInteg(t *testing.T) { _ = A() }\n",
+	}
+	writeFiles := func(files map[string]string) string {
+		dir := t.TempDir()
+		for rel, body := range files {
+			writeTestFile(t, filepath.Join(dir, filepath.FromSlash(rel)), body)
+		}
+		return dir
+	}
+	def := config.Gate{Tests: []config.GateTest{{Runner: "go"}}}
+	baseDir := writeFiles(baseFiles)
+	baseGraph, err := engine.BuildGraph(ctx, baseDir, "", def, engine.PreparedLinks{}, codegraph.BuildOptions{})
+	designOK(t, err)
+
+	// Editing A() under GOFLAGS=-tags=integration selects only executable TestA and ExampleA_exec
+	// (excluding doc-only ExampleA_doc, //go:build ignore, and //go:build !integration), and real go test passes.
+	candFiles := map[string]string{}
+	for k, v := range baseFiles {
+		candFiles[k] = v
+	}
+	candFiles["a.go"] = "package e2e\n\nfunc A() int { return 1 + 0 }\n"
+	candDir := writeFiles(candFiles)
+	env := map[string]string{"GOFLAGS": "-tags=integration"}
+	selected, err := engine.SelectTests(ctx, engine.TestSelection{
+		Root: candDir, Definition: def, Env: env, Changes: []string{"a.go"},
+		BaseGraph: func(context.Context) (*codegraph.Graph, error) { return baseGraph, nil },
+	})
+	designOK(t, err)
+	report, err := gate.Run(ctx, candDir, nil, gate.Options{TempDir: t.TempDir(), Env: env, Tests: selected})
+	if err != nil || !report.Passed || len(report.Commands) != 1 || report.Commands[0].TestReport == nil || !report.Commands[0].TestReport.Completed {
+		t.Fatalf("real go test after codegraph selection = %+v, err=%v", report, err)
+	}
+	wantPassed := []string{".::ExampleA_exec", ".::TestA"}
+	if !reflect.DeepEqual(report.Commands[0].TestReport.Passed, wantPassed) {
+		t.Fatalf("passed = %v; want %v", report.Commands[0].TestReport.Passed, wantPassed)
 	}
 }
