@@ -407,9 +407,11 @@ function formatNodeTestError(err) {
   return cause.stack || cause.message || err.stack || err.message || String(err);
 }
 
-function isFileEntry(data) {
-  if (!data || data.nesting !== 0 || !data.file) return false;
-  return normKey(data.name) === normKey(data.file);
+function isFileEntry(data, cwdDir) {
+  if (!data || data.nesting !== 0 || !data.file || !data.name) return false;
+  const fNorm = normKey(data.file);
+  if (normKey(data.name) === fNorm) return true;
+  return Boolean(cwdDir) && normKey(resolve(cwdDir, data.name)) === fNorm;
 }
 
 const nodeTestExts = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'];
@@ -439,21 +441,19 @@ function isDefaultNodeTestFile(rel) {
 function discoverFilteredNodeFiles(cwdDir, includeRegexes, excludeRegexes) {
   const incRes = (includeRegexes || []).map(p => new RegExp(p));
   const excRes = (excludeRegexes || []).map(p => new RegExp(p));
-  const hasInclude = incRes.length > 0;
   const found = [];
   const walk = dir => {
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, ent.name);
       if (ent.isDirectory()) {
-        if (ent.name === '.git' || ent.name === '.theora' || ent.name === 'node_modules') continue;
-        if (!hasInclude && ent.name.startsWith('.')) continue;
+        if (ent.name === 'node_modules' || ent.name.startsWith('.')) continue;
         walk(full);
         continue;
       }
       if (!ent.isFile()) continue;
       const rel = toSlash(relative(cwdDir, full)).replace(/^\.\//, '');
-      if (!hasInclude && !isDefaultNodeTestFile(rel)) continue;
-      if (hasInclude && !incRes.some(r => r.test(rel))) continue;
+      if (!isDefaultNodeTestFile(rel)) continue;
+      if (incRes.length > 0 && !incRes.some(r => r.test(rel))) continue;
       if (excRes.some(r => r.test(rel))) continue;
       found.push(full);
     }
@@ -514,6 +514,7 @@ async function main() {
   const dequeueStacks = new Map();
   const startStacks = new Map();
   const openUnits = new Map();
+  const seenFiles = new Set();
   const summarizedFiles = new Set();
   const fileStderr = new Map();
   const fileHasError = new Set();
@@ -535,8 +536,9 @@ async function main() {
       if (fKey) fileStderr.set(fKey, `${fileStderr.get(fKey) || ''}${data.message}`);
       return;
     }
+    if (fKey) seenFiles.add(fKey);
     if (ev.type === 'test:dequeue') {
-      if (isFileEntry(data)) return;
+      if (isFileEntry(data, cwdDir)) return;
       const st = dequeueStacks.get(fKey) || [];
       st[data.nesting] = data.name;
       st.length = data.nesting + 1;
@@ -547,7 +549,7 @@ async function main() {
       return;
     }
     if (ev.type === 'test:start') {
-      if (isFileEntry(data)) return;
+      if (isFileEntry(data, cwdDir)) return;
       const st = startStacks.get(fKey) || [];
       st[data.nesting] = data.name;
       st.length = data.nesting + 1;
@@ -567,7 +569,7 @@ async function main() {
       openUnits.delete(uKey);
     }
 
-    if (isFileEntry(data)) {
+    if (isFileEntry(data, cwdDir)) {
       if (ev.type === 'test:fail' && data.details?.error?.failureType !== 'subtestsFailed') {
         sawPreError = true;
         fileHasError.add(fKey);
@@ -656,9 +658,11 @@ async function main() {
 
   let missingSummary = false;
   const requireFileSummary = runOpts.isolation === 'process';
+  const trackedFiles = new Set(seenFiles);
   for (const abs of files || []) {
-    const relFile = repoRelFile(abs, repoRoot, cwdDir);
-    const fKey = normKey(relFile);
+    trackedFiles.add(normKey(repoRelFile(abs, repoRoot, cwdDir)));
+  }
+  for (const fKey of trackedFiles) {
     if (requireFileSummary && !summarizedFiles.has(fKey) && !fileHasError.has(fKey)) {
       missingSummary = true;
     }

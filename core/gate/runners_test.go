@@ -203,31 +203,16 @@ func assertFailureTestItems(t *testing.T, rep Report, wantCount int) []FailureIt
 func checkRunnerStageOrder(t *testing.T) {
 	dir, cacheRoot := t.TempDir(), filepath.Join(t.TempDir(), "prepare-cache")
 	writeTestFiles(t, dir, map[string]string{
-		"lock.txt": "v1",
-		"tests/order.test.mjs": `import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import test from 'node:test';
-test('sees generated file', () => {
-  assert.equal(fs.readFileSync('gen/built.txt', 'utf8'), 'from-pre');
-  assert.equal(fs.readFileSync('deps/prep.txt', 'utf8'), 'from-prep');
-});
-test('always fails', () => { assert.equal(1, 2); });
-`,
+		"lock.txt":             "v1",
+		"tests/order.test.mjs": `import assert from 'node:assert/strict'; import fs from 'node:fs'; import test from 'node:test'; test('sees generated file', () => { assert.equal(fs.readFileSync('gen/built.txt', 'utf8'), 'from-pre'); assert.equal(fs.readFileSync('deps/prep.txt', 'utf8'), 'from-prep'); }); test('always fails', () => { assert.equal(1, 2); });`,
 	})
-	commands := [][]string{
-		childArgs("mark", "after.log", "post", "0"),
-		childArgs("write-file", "gen/built.txt", "from-pre", "0"),
-	}
+	commands := [][]string{childArgs("mark", "after.log", "post", "0"), childArgs("write-file", "gen/built.txt", "from-pre", "0")}
 	var doneSteps []struct{ step, steps int }
 	opts := Options{
 		TempDir:         t.TempDir(),
 		PrepareCacheDir: cacheRoot,
-		Prepare: []PrepareOption{{
-			Argv:    childArgs("write-file", "deps/prep.txt", "from-prep", "0"),
-			Keys:    []string{"lock.txt"},
-			Outputs: []string{"deps"},
-		}},
-		CommandOptions: []CommandOptions{{AfterTests: true}, {AfterTests: false}},
+		Prepare:         []PrepareOption{{Argv: childArgs("write-file", "deps/prep.txt", "from-prep", "0"), Keys: []string{"lock.txt"}, Outputs: []string{"deps"}}},
+		CommandOptions:  []CommandOptions{{AfterTests: true}, {AfterTests: false}},
 		Tests: []TestOption{
 			{Runner: "node-test", Cases: []TestCase{{ID: "tests/order.test.mjs::sees generated file", File: "tests/order.test.mjs", Name: "sees generated file"}}},
 			{Runner: "go", Skip: "no affected tests"},
@@ -283,20 +268,12 @@ func checkGoStructuredRunner(t *testing.T) {
 		"pkg1/a_test.go": `package pkg1
 import "testing"
 func TestShared(t *testing.T) {}
-func TestTable(t *testing.T) {
-	t.Run("subA", func(t *testing.T) {})
-	t.Run("subB", func(t *testing.T) { t.Fatal("subB failed reason") })
-}
-func TestFail(t *testing.T) { t.Fatal("boom-123 at 12:34:56") }
-`,
+func TestTable(t *testing.T) { t.Run("subA", func(t *testing.T) {}); t.Run("subB", func(t *testing.T) { t.Fatal("subB failed reason") }) }
+func TestFail(t *testing.T) { t.Fatal("boom-123 at 12:34:56") }`,
 		"pkg2/b_test.go": `package pkg2
 import "testing"
-func TestShared(t *testing.T) {
-	t.Run("subA", func(t *testing.T) {})
-	t.Run("subB", func(t *testing.T) { t.Fatal("unselected pkg2 TestShared/subB ran") })
-}
-func TestOnly2(t *testing.T) {}
-`,
+func TestShared(t *testing.T) { t.Run("subA", func(t *testing.T) {}); t.Run("subB", func(t *testing.T) { t.Fatal("unselected pkg2 TestShared/subB ran") }) }
+func TestOnly2(t *testing.T) {}`,
 		"pkg3/many_test.go": longTestBody,
 	})
 	checkGoSelectionAndBatching(t, dir, longCases)
@@ -561,6 +538,32 @@ func checkNodeTestDefaultPatternsAndErrors(t *testing.T, dir string) {
 	}
 	if _, stdExcl := mustFailSingleTest(t, stdDir, TestOption{Runner: "node-test", All: true, Exclude: []string{"math_test.mjs"}}, true, false); len(stdExcl.Failed) != 3 {
 		t.Fatalf("node-test All + Exclude default patterns = %+v; want 3 failures", stdExcl)
+	}
+	incDir := t.TempDir()
+	writeTestFiles(t, incDir, map[string]string{
+		"tests/math.test.mjs": `import assert from 'node:assert/strict'; import test from 'node:test'; import { add } from './helper.mjs'; test('ok', () => { assert.equal(add(1, 2), 3); });`,
+		"tests/helper.mjs":    `export const add = (a, b) => a + b;`,
+		"tests/fixture.json":  `{"ok": true}`,
+	})
+	mustPassSingleTest(t, incDir, TestOption{Runner: "node-test", All: true, Include: []string{"tests/**"}}, []string{"tests/math.test.mjs::ok"})
+	for _, pc := range []struct {
+		name, body string
+		wantPass   bool
+	}{
+		{"all_process_top_exit0", `process.exit(0);`, false},
+		{"all_process_body_exit0", `import test from 'node:test'; test('early', () => { process.exit(0); });`, false},
+		{"all_process_normal_pass", `import test from 'node:test'; test('ok', () => {});`, true},
+	} {
+		t.Run(pc.name, func(t *testing.T) {
+			pdir := t.TempDir()
+			writeTestFiles(t, pdir, map[string]string{"sub/case.test.mjs": pc.body})
+			opt := TestOption{Runner: "node-test", All: true, Args: []string{"--test-isolation=process"}}
+			if pc.wantPass {
+				mustPassSingleTest(t, pdir, opt, []string{"sub/case.test.mjs::ok"})
+			} else {
+				mustFailSingleTest(t, pdir, opt, false, true)
+			}
+		})
 	}
 	for _, tc := range []struct {
 		name         string
