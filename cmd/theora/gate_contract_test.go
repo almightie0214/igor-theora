@@ -440,17 +440,17 @@ func ExampleA_exec() {
 	checkGoSkipAndMalformedBuildEndToEnd(t, ctx)
 }
 
-func selectAndRunGoFixture(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, def config.Gate, goMod, fooBody string) ([]gate.TestOption, gate.Report, error) {
+func selectAndRunGoFixture(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, def config.Gate, env map[string]string, goMod, fooBody string) ([]gate.TestOption, gate.Report, error) {
 	t.Helper()
 	cand := t.TempDir()
 	writeTestFile(t, filepath.Join(cand, "go.mod"), goMod)
 	writeTestFile(t, filepath.Join(cand, "foo_test.go"), fooBody)
 	sel, err := engine.SelectTests(ctx, engine.TestSelection{
-		Root: cand, Definition: def, Changes: []string{"foo_test.go"},
+		Root: cand, Definition: def, Env: env, Changes: []string{"foo_test.go"},
 		BaseGraph: func(context.Context) (*codegraph.Graph, error) { return baseGraph, nil },
 	})
 	designOK(t, err)
-	rep, rErr := gate.Run(ctx, cand, nil, gate.Options{TempDir: t.TempDir(), Tests: sel})
+	rep, rErr := gate.Run(ctx, cand, nil, gate.Options{TempDir: t.TempDir(), Env: env, Tests: sel})
 	return sel, rep, rErr
 }
 
@@ -465,16 +465,17 @@ func checkGoSkipAndMalformedBuildEndToEnd(t *testing.T, ctx context.Context) {
 	designOK(t, err)
 	checkGoSkipAlternationEndToEnd(t, ctx, baseGraph, skipDef, goMod)
 	checkGoMalformedBuildEndToEnd(t, ctx, baseGraph, goMod)
+	checkGoInvalidRunEndToEnd(t, ctx, baseGraph, goMod)
 }
 
 func checkGoSkipAlternationEndToEnd(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, skipDef config.Gate, goMod string) {
 	t.Helper()
 	// Trigger 1: mixed-depth alternation -skip excludes TestFoo while keeping top-level TestBar runnable.
-	_, skipRep, err := selectAndRunGoFixture(t, ctx, baseGraph, skipDef, goMod, "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 1 }\nfunc TestBar(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n")
+	_, skipRep, err := selectAndRunGoFixture(t, ctx, baseGraph, skipDef, nil, goMod, "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 1 }\nfunc TestBar(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n")
 	if err != nil || !skipRep.Passed || len(skipRep.Commands) != 1 || skipRep.Commands[0].Skipped != "no affected tests" {
 		t.Fatalf("-skip excluded TestFoo run = %+v, err=%v", skipRep, err)
 	}
-	_, barRep, err := selectAndRunGoFixture(t, ctx, baseGraph, skipDef, goMod, "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 1 }\nfunc TestBar(t *testing.T) { _ = 2; t.Run(\"sub\", func(t *testing.T) {}) }\n")
+	_, barRep, err := selectAndRunGoFixture(t, ctx, baseGraph, skipDef, nil, goMod, "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 1 }\nfunc TestBar(t *testing.T) { _ = 2; t.Run(\"sub\", func(t *testing.T) {}) }\n")
 	if err != nil || !barRep.Passed || len(barRep.Commands) != 1 || barRep.Commands[0].TestReport == nil || !reflect.DeepEqual(barRep.Commands[0].TestReport.Passed, []string{".::TestBar"}) {
 		t.Fatalf("-skip mixed-depth TestBar run = %+v, err=%v", barRep, err)
 	}
@@ -483,11 +484,32 @@ func checkGoSkipAlternationEndToEnd(t *testing.T, ctx context.Context, baseGraph
 func checkGoMalformedBuildEndToEnd(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, goMod string) {
 	t.Helper()
 	// Trigger 2: malformed //go:build in the sole test file must stay selected and fail go test.
-	badSel, badRep, err := selectAndRunGoFixture(t, ctx, baseGraph, config.Gate{Tests: []config.GateTest{{Runner: "go"}}}, goMod, "//go:build (\n\npackage skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 2 }\n")
+	badSel, badRep, err := selectAndRunGoFixture(t, ctx, baseGraph, config.Gate{Tests: []config.GateTest{{Runner: "go"}}}, nil, goMod, "//go:build (\n\npackage skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 2 }\n")
 	if len(badSel) != 1 || badSel[0].Skip != "" || len(badSel[0].Cases) != 1 {
 		t.Fatalf("malformed //go:build selection = %+v; want TestFoo selected", badSel)
 	}
 	if err == nil || badRep.Passed || len(badRep.Commands) != 1 || badRep.Commands[0].TestReport == nil || !badRep.Commands[0].TestReport.PreTestError {
 		t.Fatalf("malformed //go:build run = %+v, err=%v; want PreTestError failure", badRep, err)
+	}
+}
+
+func checkGoInvalidRunEndToEnd(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, goMod string) {
+	t.Helper()
+	editedFoo := "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 3 }\nfunc TestBar(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n"
+	for _, tc := range []struct {
+		name string
+		def  config.Gate
+		env  map[string]string
+	}{
+		{"args_invalid_run", config.Gate{Tests: []config.GateTest{{Runner: "go", Args: []string{"-run", "["}}}}, nil},
+		{"goflags_invalid_run", config.Gate{Tests: []config.GateTest{{Runner: "go"}}}, map[string]string{"GOFLAGS": "-run=["}},
+	} {
+		sel, rep, err := selectAndRunGoFixture(t, ctx, baseGraph, tc.def, tc.env, goMod, editedFoo)
+		if len(sel) != 1 || sel[0].Skip != "" || len(sel[0].Cases) != 1 {
+			t.Fatalf("%s selection = %+v; want TestFoo selected", tc.name, sel)
+		}
+		if err == nil || rep.Passed || len(rep.Commands) != 1 || rep.Commands[0].TestReport == nil || !rep.Commands[0].TestReport.PreTestError {
+			t.Fatalf("%s run = %+v, err=%v; want PreTestError failure", tc.name, rep, err)
+		}
 	}
 }

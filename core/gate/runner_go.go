@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/build"
 	"io"
 	"io/fs"
 	"maps"
@@ -175,8 +176,12 @@ func (m goModuleInfo) repoPkgForImport(importPath string) string {
 }
 
 func planGoTestBatches(absRepo, commandDir string, opt TestOption, env map[string]string) ([]goTestBatch, error) {
+	filter, err := compileGoTestFilter(opt.Args, env)
+	if err != nil {
+		return nil, err
+	}
 	if !opt.All {
-		return planGoSelectedBatches(absRepo, commandDir, opt, env)
+		return planGoSelectedBatches(absRepo, commandDir, opt, goBuildContext(opt.Args, env), filter)
 	}
 	if len(opt.Include) == 0 && len(opt.Exclude) == 0 {
 		return []goTestBatch{{pkgs: []string{"./..."}}}, nil
@@ -220,7 +225,7 @@ func walkGoAllPackages(root string, include, exclude []string) ([]string, error)
 
 func isRegularFile(p string) bool { info, err := os.Stat(p); return err == nil && !info.IsDir() }
 
-func planGoSelectedBatches(absRepo, commandDir string, opt TestOption, env map[string]string) ([]goTestBatch, error) {
+func planGoSelectedBatches(absRepo, commandDir string, opt TestOption, ctxt build.Context, filter goTestFilter) ([]goTestBatch, error) {
 	byPkg, err := groupGoCasesByPackage(absRepo, commandDir, opt.Cases)
 	if err != nil {
 		return nil, err
@@ -234,7 +239,7 @@ func planGoSelectedBatches(absRepo, commandDir string, opt TestOption, env map[s
 		if p != "." {
 			pkgDir = filepath.Join(commandDir, filepath.FromSlash(strings.TrimPrefix(p, "./")))
 		}
-		sel.unselected = computeUnselectedGoTests(pkgDir, sel.selectedTops, opt.Args, env)
+		sel.unselected = computeUnselectedGoTests(pkgDir, sel.selectedTops, ctxt, filter)
 	}
 	return append(packGoTopLevelBatches(pkgs, byPkg), packGoSubtestBatches(pkgs, byPkg)...), nil
 }

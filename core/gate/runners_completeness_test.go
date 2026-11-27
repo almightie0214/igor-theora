@@ -214,6 +214,21 @@ func Example_unordered() {
 	if !reflect.DeepEqual(rep.Commands[0].TestReport.Passed, wantInteg) {
 		t.Fatalf("go All GOFLAGS Passed = %v; want %v", rep.Commands[0].TestReport.Passed, wantInteg)
 	}
+	assertGoInvalidRunPreTestError(t, dir)
+}
+
+func assertGoInvalidRunPreTestError(t *testing.T, dir string) {
+	t.Helper()
+	// Selected mode must preserve invalid -run from Args or GOFLAGS as PreTestError instead of overwriting it.
+	selCase := []TestCase{{ID: ".::TestReal", File: "ex_test.go", Name: "TestReal"}}
+	mustFailSingleTest(t, dir, TestOption{Runner: "go", Args: []string{"-run", "["}, Cases: selCase}, false, true)
+	badRunRep, badRunErr := Run(t.Context(), dir, nil, Options{
+		TempDir: t.TempDir(), Env: map[string]string{"GOFLAGS": "-run=["},
+		Tests: []TestOption{{Runner: "go", Cases: selCase}},
+	})
+	if badRunErr == nil || badRunRep.Passed || len(badRunRep.Commands) != 1 || badRunRep.Commands[0].TestReport == nil || !badRunRep.Commands[0].TestReport.PreTestError {
+		t.Fatalf("selected Go with invalid GOFLAGS=-run=[: rep=%+v err=%v; want PreTestError", badRunRep, badRunErr)
+	}
 }
 
 func assertGoDiscoveryCases(t *testing.T, dir string) {

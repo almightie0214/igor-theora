@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"fmt"
 	"go/ast"
 	"go/build"
 	"go/doc"
@@ -310,10 +311,9 @@ func executableGoTestsInDir(pkgDir string, ctxt build.Context) map[string]bool {
 	return out
 }
 
-func computeUnselectedGoTests(pkgDir string, selectedTops map[string]bool, args []string, env map[string]string) map[string]bool {
-	filter, _ := compileGoTestFilter(args, env)
+func computeUnselectedGoTests(pkgDir string, selectedTops map[string]bool, ctxt build.Context, filter goTestFilter) map[string]bool {
 	unselected := make(map[string]bool)
-	for name := range filterGoTestNames(executableGoTestsInDir(pkgDir, goBuildContext(args, env)), filter, false) {
+	for name := range filterGoTestNames(executableGoTestsInDir(pkgDir, ctxt), filter, false) {
 		if !selectedTops[name] {
 			unselected[name] = true
 		}
@@ -436,13 +436,15 @@ func compileGoTestFilter(args []string, env map[string]string) (goTestFilter, er
 	var out goTestFilter
 	var err error
 	if len(flags.runVals) > 0 {
-		if out.run, err = compileGoFlagAlternation(flags.runVals[len(flags.runVals)-1]); err != nil {
-			return goTestFilter{}, err
+		pat := flags.runVals[len(flags.runVals)-1]
+		if out.run, err = compileGoFlagAlternation(pat); err != nil {
+			return goTestFilter{}, fmt.Errorf("invalid go test -run regexp %q: %w", pat, err)
 		}
 	}
 	if len(flags.skipVals) > 0 {
-		if out.skip, err = compileGoFlagAlternation(flags.skipVals[len(flags.skipVals)-1]); err != nil {
-			return goTestFilter{}, err
+		pat := flags.skipVals[len(flags.skipVals)-1]
+		if out.skip, err = compileGoFlagAlternation(pat); err != nil {
+			return goTestFilter{}, fmt.Errorf("invalid go test -skip regexp %q: %w", pat, err)
 		}
 	}
 	return out, nil
