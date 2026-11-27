@@ -112,18 +112,6 @@ func mergeGoBatchResult(dst *CommandResult, src CommandResult, limit int) {
 	dst.Stderr, dst.StderrTruncated = appendCapped(dst.Stderr, src.Stderr, dst.StderrTruncated || src.StderrTruncated, limit)
 }
 
-func appendCapped(dst, src []byte, truncated bool, limit int) ([]byte, bool) {
-	if limit <= 0 {
-		limit = maxOutput
-	}
-	if avail := limit - len(dst); avail <= 0 {
-		return dst, truncated || len(src) > 0
-	} else {
-		count := min(len(src), avail)
-		return append(dst, src[:count]...), truncated || count < len(src)
-	}
-}
-
 func loadGoModuleInfo(absRepo, commandDir string) goModuleInfo {
 	cmdRel, _ := filepath.Rel(absRepo, commandDir)
 	info := goModuleInfo{cmdRelDir: cleanRepoRel(cmdRel)}
@@ -248,12 +236,10 @@ func groupGoCasesByPackage(absRepo, commandDir string, cases []TestCase) (map[st
 		if name == "" {
 			continue
 		}
-		top, _, hasSub := strings.Cut(name, "/")
-		sel.selectedTops[top] = true
-		if !hasSub {
+		if idx := strings.LastIndexByte(name, '/'); idx < 0 {
+			sel.selectedTops[name] = true
 			sel.topNames = append(sel.topNames, name)
 		} else {
-			idx := strings.LastIndexByte(name, '/')
 			sel.subByParent[name[:idx]] = append(sel.subByParent[name[:idx]], name[idx+1:])
 		}
 	}
@@ -443,15 +429,15 @@ func splitAnchoredNames(names []string, budget int) [][]string {
 }
 
 type goTestCollector struct {
-	mu                                          sync.Mutex
-	opt                                         TestOption
-	mod                                         goModuleInfo
-	selectedMap                                 map[string]TestCase
-	startedPkgs, donePkgs, failLinePkg, running map[string]bool
-	passed                                      map[string]bool
-	failedByPkg                                 map[string]map[string]bool
-	testOut                                     map[string]map[string]*bytes.Buffer
-	sawPreError                                 bool
+	mu                                                                  sync.Mutex
+	opt                                                                 TestOption
+	mod                                                                 goModuleInfo
+	selectedMap                                                         map[string]TestCase
+	startedPkgs, donePkgs, pkgRanTest, pkgNoTests, failLinePkg, running map[string]bool
+	passed                                                              map[string]bool
+	failedByPkg                                                         map[string]map[string]bool
+	testOut                                                             map[string]map[string]*bytes.Buffer
+	sawPreError                                                         bool
 }
 
 func newGoTestCollector(opt TestOption, mod goModuleInfo) *goTestCollector {
@@ -461,9 +447,9 @@ func newGoTestCollector(opt TestOption, mod goModuleInfo) *goTestCollector {
 	}
 	return &goTestCollector{
 		opt: opt, mod: mod, selectedMap: selMap,
-		startedPkgs: map[string]bool{}, donePkgs: map[string]bool{}, failLinePkg: map[string]bool{},
-		running: map[string]bool{}, passed: map[string]bool{},
-		failedByPkg: map[string]map[string]bool{}, testOut: map[string]map[string]*bytes.Buffer{},
+		startedPkgs: map[string]bool{}, donePkgs: map[string]bool{}, pkgRanTest: map[string]bool{},
+		pkgNoTests: map[string]bool{}, failLinePkg: map[string]bool{}, running: map[string]bool{},
+		passed: map[string]bool{}, failedByPkg: map[string]map[string]bool{}, testOut: map[string]map[string]*bytes.Buffer{},
 	}
 }
 
@@ -502,14 +488,7 @@ func (s *goJSONStream) consumeLine(raw []byte) {
 func (c *goTestCollector) record(ev goTestEvent) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ev.Output != "" && ev.Package != "" {
-		if strings.HasPrefix(ev.Output, "FAIL\t") {
-			c.failLinePkg[ev.Package] = true
-		}
-		if ev.Test != "" {
-			c.appendTestOutput(ev.Package, ev.Test, ev.Output)
-		}
-	}
+	c.recordOutput(ev)
 	switch ev.Action {
 	case "build-fail":
 		c.sawPreError = true
@@ -519,6 +498,7 @@ func (c *goTestCollector) record(ev goTestEvent) string {
 		}
 	case "run":
 		if ev.Package != "" && ev.Test != "" {
+			c.pkgRanTest[ev.Package] = true
 			c.running[c.mod.repoPkgForImport(ev.Package)+"::"+ev.Test] = true
 		}
 	case "pass", "skip":
@@ -527,6 +507,20 @@ func (c *goTestCollector) record(ev goTestEvent) string {
 		return c.recordFail(ev)
 	}
 	return ""
+}
+
+func (c *goTestCollector) recordOutput(ev goTestEvent) {
+	if ev.Output == "" || ev.Package == "" {
+		return
+	}
+	if strings.HasPrefix(ev.Output, "FAIL\t") {
+		c.failLinePkg[ev.Package] = true
+	} else if ev.Test == "" && nonFailingPackageLine(ev.Output) && strings.HasSuffix(strings.TrimSpace(ev.Output), "[no tests to run]") {
+		c.pkgNoTests[ev.Package] = true
+	}
+	if ev.Test != "" {
+		c.appendTestOutput(ev.Package, ev.Test, ev.Output)
+	}
 }
 
 func (c *goTestCollector) appendTestOutput(pkg, testName, text string) {
@@ -548,9 +542,12 @@ func (c *goTestCollector) recordPassOrSkip(ev goTestEvent) {
 		return
 	}
 	if ev.Test == "" {
-		c.donePkgs[ev.Package] = true
+		if ev.Action == "skip" || c.pkgRanTest[ev.Package] || c.pkgNoTests[ev.Package] {
+			c.donePkgs[ev.Package] = true
+		}
 		return
 	}
+	c.pkgRanTest[ev.Package] = true
 	id := c.mod.repoPkgForImport(ev.Package) + "::" + ev.Test
 	delete(c.running, id)
 	if (c.opt.All && !strings.Contains(ev.Test, "/")) || (!c.opt.All && c.selectedMap[id].ID != "") {
@@ -563,6 +560,7 @@ func (c *goTestCollector) recordFail(ev goTestEvent) string {
 		return ""
 	}
 	if ev.Test != "" {
+		c.pkgRanTest[ev.Package] = true
 		delete(c.running, c.mod.repoPkgForImport(ev.Package)+"::"+ev.Test)
 		if c.failedByPkg[ev.Package] == nil {
 			c.failedByPkg[ev.Package] = make(map[string]bool)

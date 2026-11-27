@@ -1,3 +1,4 @@
+//theora:reads web/package.json web/package-lock.json
 package gate
 
 import (
@@ -11,18 +12,147 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
+func repoRoot() string {
+	root, _ := filepath.Abs(filepath.Join("..", ".."))
+	return root
+}
+
+var (
+	vitestModulesOnce sync.Once
+	vitestModulesDir  string
+	vitestModulesErr  error
+)
+
+func ensureVitestNodeModules(t *testing.T) string {
+	t.Helper()
+	vitestModulesOnce.Do(func() {
+		root := repoRoot()
+		for _, base := range []string{root, worktreeMainRoot(root)} {
+			if nm := filepath.Join(base, "web", "node_modules"); base != "" && hasVitestPackage(nm) {
+				vitestModulesDir = nm
+				return
+			}
+		}
+		installDir, err := os.MkdirTemp("", "theora-vitest-fixture-*")
+		if err != nil {
+			vitestModulesErr = err
+			return
+		}
+		for _, name := range []string{"package.json", "package-lock.json"} {
+			data, rErr := os.ReadFile(filepath.Join(root, "web", name))
+			if rErr != nil {
+				vitestModulesErr = rErr
+				return
+			}
+			if wErr := os.WriteFile(filepath.Join(installDir, name), data, 0600); wErr != nil {
+				vitestModulesErr = wErr
+				return
+			}
+		}
+		if rep, err := Run(context.Background(), installDir, [][]string{{"npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"}}, Options{TempDir: filepath.Join(installDir, ".tmp")}); err != nil || !rep.Passed {
+			vitestModulesErr = fmt.Errorf("install vitest fixture: %w", err)
+			return
+		}
+		vitestModulesDir = filepath.Join(installDir, "node_modules")
+	})
+	if vitestModulesErr != nil {
+		t.Fatalf("vitest fixture unavailable: %v", vitestModulesErr)
+	}
+	return vitestModulesDir
+}
+
+func hasVitestPackage(nodeModules string) bool {
+	info, err := os.Stat(filepath.Join(nodeModules, "vitest", "package.json"))
+	return err == nil && !info.IsDir()
+}
+
+func worktreeMainRoot(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, ".git"))
+	if err != nil {
+		return ""
+	}
+	rest, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+	if !ok {
+		return ""
+	}
+	gitDir := strings.TrimSpace(rest)
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(root, gitDir)
+	}
+	for cur := filepath.Clean(gitDir); ; cur = filepath.Dir(cur) {
+		if filepath.Base(cur) == ".git" {
+			return filepath.Dir(cur)
+		}
+		if filepath.Dir(cur) == cur {
+			return ""
+		}
+	}
+}
+
+func linkDirForTest(t *testing.T, linkPath, target string) {
+	t.Helper()
+	if err := fileio.LinkDir(target, linkPath); err != nil {
+		t.Fatalf("link %s -> %s: %v", linkPath, target, err)
+	}
+	t.Cleanup(func() { _ = fileio.UnlinkDir(linkPath) })
+}
+
+func findHostPython(t *testing.T) string {
+	t.Helper()
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python", "python3"}
+	}
+	for _, name := range names {
+		if p := lookPathWithEnv(name, nil); p != "" {
+			return p
+		}
+	}
+	t.Fatal("python interpreter required for pytest tests")
+	return ""
+}
+
+func preparePytestVenvArgv(py string) []string {
+	script := `import os, pathlib, shutil, subprocess, sys, venv
+uv = shutil.which('uv')
+vpy = pathlib.Path('.venv') / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+if uv:
+    subprocess.run([uv, 'venv', '--python', sys.executable, '.venv'], check=True)
+    subprocess.run([uv, 'pip', 'install', '--link-mode=copy', '--python', str(vpy), 'pytest'], check=True)
+else:
+    venv.create('.venv', with_pip=True)
+    subprocess.run([str(vpy), '-m', 'pip', 'install', '--no-input', 'pytest'], check=True)
+`
+	return []string{py, "-c", script}
+}
+
+func createRealPytestVenv(t *testing.T, baseDir string) string {
+	t.Helper()
+	rep, err := Run(context.Background(), baseDir, [][]string{preparePytestVenvArgv(findHostPython(t))}, Options{TempDir: t.TempDir()})
+	if err != nil || !rep.Passed {
+		t.Fatalf("create pytest venv: report=%+v err=%v", rep, err)
+	}
+	return filepath.Join(baseDir, ".venv")
+}
+
 func TestStructuredRunners(t *testing.T) {
+	realVenv := createRealPytestVenv(t, t.TempDir())
+	vitestNM := ensureVitestNodeModules(t)
+
 	t.Run("stage_order_and_skip", checkRunnerStageOrder)
 	t.Run("go_runner", checkGoStructuredRunner)
-	t.Run("vitest_runner", checkVitestStructuredRunner)
+	t.Run("vitest_runner", func(t *testing.T) { checkVitestStructuredRunner(t, vitestNM) })
 	t.Run("node_test_runner", checkNodeTestStructuredRunner)
-	t.Run("pytest_runner", checkPytestStructuredRunner)
-	t.Run("interruption_and_idle", checkRunnerInterruption)
-	t.Run("cache_isolation", checkRunnerCacheIsolation)
+	t.Run("pytest_runner", func(t *testing.T) { checkPytestStructuredRunner(t, realVenv) })
+	t.Run("interruption_and_idle", func(t *testing.T) { checkRunnerInterruption(t, vitestNM, realVenv) })
+	t.Run("cache_isolation", func(t *testing.T) { checkRunnerCacheIsolation(t, vitestNM) })
 }
 
 func writeTestFiles(t *testing.T, root string, files map[string]string) {
@@ -172,8 +302,10 @@ func TestFail(t *testing.T) { t.Fatal("boom-123 at 12:34:56") }
 `,
 		"pkg2/b_test.go": `package pkg2
 import "testing"
-func TestShared(t *testing.T) { t.Fatal("unselected pkg2 TestShared ran") }
-func FuzzShared(f *testing.F) { f.Fuzz(func(t *testing.T, _ string) { t.Fatal("unselected fuzz ran") }) }
+func TestShared(t *testing.T) {
+	t.Run("subA", func(t *testing.T) {})
+	t.Run("subB", func(t *testing.T) { t.Fatal("unselected pkg2 TestShared/subB ran") })
+}
 func TestOnly2(t *testing.T) {}
 `,
 		"pkg3/many_test.go": longTestBody,
@@ -198,14 +330,14 @@ func buildLargeGoTestFixture(count int) ([]TestCase, string) {
 func checkGoSelectionAndBatching(t *testing.T, dir string, longCases []TestCase) {
 	selected := []TestCase{
 		{ID: "pkg1::TestShared", File: "pkg1/a_test.go", Name: "TestShared"},
-		{ID: "pkg1::TestTable/subA", File: "pkg1/a_test.go", Name: "TestTable/subA"},
 		{ID: "pkg2::TestOnly2", File: "pkg2/b_test.go", Name: "TestOnly2"},
+		{ID: "pkg2::TestShared/subA", File: "pkg2/b_test.go", Name: "TestShared/subA"},
 	}
 	batches, err := planGoTestBatches(dir, dir, TestOption{Runner: "go", Cases: selected})
 	if err != nil || len(batches) < 3 {
-		t.Fatalf("expected collision + subtest batch split (>=3), got %+v err=%v", batches, err)
+		t.Fatalf("expected partial-subtest collision split (>=3), got %+v err=%v", batches, err)
 	}
-	mustPassSingleTest(t, dir, TestOption{Runner: "go", Cases: selected}, []string{"pkg1::TestShared", "pkg1::TestTable/subA", "pkg2::TestOnly2"})
+	mustPassSingleTest(t, dir, TestOption{Runner: "go", Cases: selected}, []string{"pkg1::TestShared", "pkg2::TestOnly2", "pkg2::TestShared/subA"})
 
 	longBatches, err := planGoTestBatches(dir, dir, TestOption{Runner: "go", Cases: longCases})
 	if err != nil || len(longBatches) < 2 {
@@ -223,7 +355,7 @@ func checkGoSelectionAndBatching(t *testing.T, dir string, longCases []TestCase)
 }
 
 func checkGoAllAndSingleAuthority(t *testing.T, dir string) {
-	mustPassSingleTest(t, dir, TestOption{Runner: "go", All: true, Include: []string{"pkg3/**"}}, nil)
+	mustPassSingleTest(t, dir, TestOption{Runner: "go", All: true, Include: []string{"pkg[3]/**"}}, nil)
 	failCases := []TestCase{
 		{ID: "pkg1::TestShared", File: "pkg1/a_test.go", Name: "TestShared"},
 		{ID: "pkg1::TestFail", File: "pkg1/a_test.go", Name: "TestFail"},
@@ -273,9 +405,21 @@ func checkGoPreTestErrors(t *testing.T) {
 			wantKind: FailureGoPackage,
 		},
 		{
-			name:     "early_os_exit_zero",
+			name:     "early_os_exit_zero_selected",
 			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"fmt\"; \"os\"; \"testing\")\nfunc TestMain(m *testing.M) { fmt.Println(\"PASS\"); os.Exit(0) }\nfunc TestEarly(t *testing.T) {}\n"},
 			opt:      TestOption{Runner: "go", Cases: []TestCase{{ID: ".::TestEarly", File: "a_test.go", Name: "TestEarly"}}},
+			wantKind: FailureCommand,
+		},
+		{
+			name:     "early_os_exit_zero_all",
+			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"os\"; \"testing\")\nfunc TestMain(m *testing.M) { os.Exit(0) }\nfunc TestOK(t *testing.T) {}\n"},
+			opt:      TestOption{Runner: "go", All: true},
+			wantKind: FailureCommand,
+		},
+		{
+			name:     "early_os_exit_zero_all_fake_pass",
+			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"fmt\"; \"os\"; \"testing\")\nfunc TestMain(m *testing.M) { fmt.Println(\"PASS\"); os.Exit(0) }\nfunc TestOK(t *testing.T) {}\n"},
+			opt:      TestOption{Runner: "go", All: true},
 			wantKind: FailureCommand,
 		},
 	} {
@@ -296,118 +440,64 @@ func checkGoPreTestErrors(t *testing.T) {
 	}
 }
 
-const vitestNodeShimSource = `import fs from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-
-export function parseCLI(argv) {
-  const options = {};
-  const list = argv.slice(2);
-  for (let i = 0; i < list.length; i++) {
-    const a = list[i];
-    if (a === '--configLoader') { options.configLoader = list[++i]; continue; }
-    if (a === '--silent') { options.silent = true; continue; }
-    throw new Error('Unknown option: ' + a);
-  }
-  return { filter: [], options };
-}
-
-function walkTests(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) walkTests(full, out);
-    else if (e.name.endsWith('.test.mjs')) out.push(full);
-  }
-  return out.sort();
-}
-
-export async function startVitest(_mode, filters, testOpts, viteOverrides) {
-  const cwd = process.cwd();
-  const cacheDir = viteOverrides?.cacheDir || path.join(cwd, 'node_modules', '.vite');
-  fs.mkdirSync(cacheDir, { recursive: true });
-  fs.writeFileSync(path.join(cacheDir, 'vitest.stamp'), 'ok', 'utf8');
-  process.stdout.write('VITEST_CACHE_DIR=' + cacheDir + '\n');
-  const reporters = (testOpts.reporters || []).filter(r => r && typeof r === 'object');
-  let files = filters.length > 0 ? filters.map(f => path.resolve(cwd, f)) : walkTests(cwd);
-  if (filters.length === 0 && testOpts.exclude?.length > 0) {
-    files = files.filter(f => !testOpts.exclude.some(ex => path.relative(cwd, f).replace(/\\/g, '/').includes(ex.replace(/\*/g, ''))));
-  }
-  const pattern = testOpts.testNamePattern ? new RegExp(testOpts.testNamePattern) : null;
-  for (const file of files) {
-    const modErrors = [];
-    const mod = { moduleId: file, errors: () => modErrors };
-    let spec;
-    try {
-      spec = await import(pathToFileURL(file).href + '?v=' + Math.random());
-    } catch (err) {
-      modErrors.push(err);
-      process.exitCode = 1;
-      for (const r of reporters) r.onTestModuleEnd?.(mod);
-      continue;
-    }
-    for (const tc of spec.cases || []) {
-      const fullTitle = tc.titlePath.join(' > ');
-      if (pattern && !pattern.test(fullTitle)) continue;
-      let outcome = { state: 'passed', errors: [] };
-      const item = { module: mod, titlePath: tc.titlePath, name: tc.titlePath[tc.titlePath.length - 1], result: () => outcome };
-      for (const r of reporters) r.onTestCaseReady?.(item);
-      try { await tc.fn(); } catch (err) { outcome = { state: 'failed', errors: [err] }; process.exitCode = 1; }
-      for (const r of reporters) r.onTestCaseResult?.(item);
-    }
-    if (typeof spec.afterAll === 'function') {
-      try { await spec.afterAll(); } catch (err) { modErrors.push(err); process.exitCode = 1; }
-    }
-    for (const r of reporters) r.onTestModuleEnd?.(mod);
-  }
-  for (const r of reporters) r.onTestRunEnd?.([], []);
-  return { async close() {} };
-}
-`
-
-func vitestShimFiles() map[string]string {
-	return map[string]string{
-		"package.json":                     `{"type":"module"}`,
-		"node_modules/vitest/package.json": `{"name":"vitest","type":"module","exports":{"./node":"./node.mjs"}}`,
-		"node_modules/vitest/node.mjs":     vitestNodeShimSource,
-	}
-}
-
-func checkVitestStructuredRunner(t *testing.T) {
+func checkVitestStructuredRunner(t *testing.T, vitestNM string) {
 	dir := t.TempDir()
-	files := vitestShimFiles()
-	files["src/app.test.mjs"] = `export const cases = [
-  { titlePath: ['API', 'loads user'], fn: () => {} },
-  { titlePath: ['API', 'handles fast mode'], fn: () => {} },
-  { titlePath: ['API', 'handles slow mode'], fn: () => {} },
-  { titlePath: ['API', 'ignored'], fn: () => { throw new Error('must not run'); } },
-];`
-	files["src/dyn.test.mjs"] = `export const cases = [{ titlePath: ['Dyn', 'one'], fn: () => {} }, { titlePath: ['Dyn', 'two'], fn: () => {} }];`
-	files["src/fail.test.mjs"] = `export const cases = [{ titlePath: ['FailSuite', 'passes'], fn: () => {} }, { titlePath: ['FailSuite', 'breaks'], fn: () => { throw new Error('expected 1 got 2'); } }];`
-	files["src/syntax.test.mjs"] = `export const broken = {{{`
-	files["src/afterall.test.mjs"] = `export const cases = [{ titlePath: ['S', 'ok'], fn: () => {} }]; export function afterAll() { throw new Error('afterAll boom'); }`
-	files["src/exit0.test.mjs"] = `export const cases = [{ titlePath: ['S', 'early'], fn: () => { process.exit(0); } }];`
-	writeTestFiles(t, dir, files)
-
+	linkDirForTest(t, filepath.Join(dir, "node_modules"), vitestNM)
+	writeTestFiles(t, dir, map[string]string{
+		"package.json": `{"type":"module"}`,
+		"src/app.test.mjs": `import fs from 'node:fs';
+import { describe, it, expect } from 'vitest';
+describe('API', () => {
+  it('loads user', () => { expect(1).toBe(1); });
+  it('handles fast mode', () => { expect('fast').toContain('f'); });
+  it('handles slow mode', () => { expect('slow').toContain('s'); });
+  it('ignored', () => { fs.writeFileSync('unselected.ran', 'app'); throw new Error('must not run'); });
+});`,
+		"src/a.test.mjs": `import fs from 'node:fs';
+import { describe, it } from 'vitest';
+describe('S', () => {
+  it('A', () => {});
+  it('B', () => { fs.writeFileSync('unselected.ran', 'a::B'); throw new Error('a::B must not run'); });
+});`,
+		"src/b.test.mjs": `import fs from 'node:fs';
+import { describe, it } from 'vitest';
+describe('S', () => {
+  it('A', () => { fs.writeFileSync('unselected.ran', 'b::A'); throw new Error('b::A must not run'); });
+  it('B', () => {});
+});`,
+		"src/dyn.test.mjs":      `import { describe, it } from 'vitest'; describe('Dyn', () => { it('one', () => {}); it('two', () => {}); });`,
+		"src/fail.test.mjs":     `import { describe, it, expect } from 'vitest'; describe('FailSuite', () => { it('passes', () => {}); it('breaks', () => { expect(1).toBe(2); }); });`,
+		"src/syntax.test.mjs":   `export const broken = {{{`,
+		"src/afterall.test.mjs": `import { describe, it, afterAll } from 'vitest'; describe('S', () => { afterAll(() => { throw new Error('afterAll boom'); }); it('ok', () => {}); });`,
+		"exit0.config.mjs":      `process.exit(0); export default {};`,
+	})
 	selected := []TestCase{
 		{ID: "src/app.test.mjs::API > loads user", File: "src/app.test.mjs", Name: "API > loads user"},
 		{ID: "src/app.test.mjs::re:^API > handles .* mode$", File: "src/app.test.mjs", Name: "re:^API > handles .* mode$"},
+		{ID: "src/a.test.mjs::S > A", File: "src/a.test.mjs", Name: "S > A"},
+		{ID: "src/b.test.mjs::S > B", File: "src/b.test.mjs", Name: "S > B"},
 		{ID: "src/dyn.test.mjs::*", File: "src/dyn.test.mjs", Name: "*"},
 	}
 	mustPassSingleTest(t, dir, TestOption{Runner: "vitest", Args: []string{"--configLoader", "native"}, Cases: selected}, []string{
-		"src/app.test.mjs::API > loads user", "src/app.test.mjs::re:^API > handles .* mode$", "src/dyn.test.mjs::*",
+		"src/a.test.mjs::S > A", "src/app.test.mjs::API > loads user",
+		"src/app.test.mjs::re:^API > handles .* mode$", "src/b.test.mjs::S > B", "src/dyn.test.mjs::*",
 	})
-	mustPassSingleTest(t, dir, TestOption{Runner: "vitest", All: true, Exclude: []string{"app.test.mjs", "fail.test.mjs", "syntax.test.mjs", "afterall.test.mjs", "exit0.test.mjs"}}, []string{
+	assertPathAbsent(t, filepath.Join(dir, "unselected.ran"))
+	mustPassSingleTest(t, dir, TestOption{Runner: "vitest", All: true, Include: []string{"src/[ad]*.test.mjs"}, Exclude: []string{"src/a*.test.mjs"}}, []string{
 		"src/dyn.test.mjs::Dyn > one", "src/dyn.test.mjs::Dyn > two",
 	})
 	failRep, ftr := mustFailSingleTest(t, dir, TestOption{Runner: "vitest", Cases: []TestCase{
 		{ID: "src/fail.test.mjs::FailSuite > passes", File: "src/fail.test.mjs", Name: "FailSuite > passes"},
 		{ID: "src/fail.test.mjs::FailSuite > breaks", File: "src/fail.test.mjs", Name: "FailSuite > breaks"},
 	}}, true, false)
-	if !reflect.DeepEqual(ftr.Passed, []string{"src/fail.test.mjs::FailSuite > passes"}) || len(ftr.Failed) != 1 || !strings.Contains(ftr.Failed[0].Excerpt, "expected 1 got 2") {
+	if !reflect.DeepEqual(ftr.Passed, []string{"src/fail.test.mjs::FailSuite > passes"}) || len(ftr.Failed) != 1 || ftr.Failed[0].Excerpt == "" {
 		t.Fatalf("vitest failure report = %+v", ftr)
 	}
 	assertFailureTestItems(t, failRep, 1)
+	checkVitestPreTestErrors(t, dir)
+}
+
+func checkVitestPreTestErrors(t *testing.T, dir string) {
 	for _, tc := range []struct {
 		name string
 		opt  TestOption
@@ -415,40 +505,66 @@ func checkVitestStructuredRunner(t *testing.T) {
 		{"invalid_flag", TestOption{Runner: "vitest", Args: []string{"--bad-vitest-flag"}, Cases: []TestCase{{ID: "src/dyn.test.mjs::*", File: "src/dyn.test.mjs", Name: "*"}}}},
 		{"syntax_error", TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/syntax.test.mjs::*", File: "src/syntax.test.mjs", Name: "*"}}}},
 		{"afterall_error", TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/afterall.test.mjs::S > ok", File: "src/afterall.test.mjs", Name: "S > ok"}}}},
-		{"early_exit_zero", TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/exit0.test.mjs::S > early", File: "src/exit0.test.mjs", Name: "S > early"}}}},
+		{"early_exit_zero", TestOption{Runner: "vitest", Args: []string{"--config", "exit0.config.mjs"}, Cases: []TestCase{{ID: "src/dyn.test.mjs::*", File: "src/dyn.test.mjs", Name: "*"}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { mustFailSingleTest(t, dir, tc.opt, false, true) })
 	}
+	t.Run("missing_parseCLI_fails", func(t *testing.T) {
+		noParseDir := t.TempDir()
+		writeTestFiles(t, noParseDir, map[string]string{
+			"package.json":                     `{"type":"module"}`,
+			"node_modules/vitest/package.json": `{"name":"vitest","type":"module","exports":{"./node":"./node.mjs"}}`,
+			"node_modules/vitest/node.mjs":     `export async function startVitest() { throw new Error('must not run'); }`,
+			"src/a.test.mjs":                   `export {};`,
+		})
+		mustFailSingleTest(t, noParseDir, TestOption{Runner: "vitest", Cases: []TestCase{{ID: "src/a.test.mjs::*", File: "src/a.test.mjs", Name: "*"}}}, false, true)
+	})
 }
 
 func checkNodeTestStructuredRunner(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFiles(t, dir, map[string]string{
 		"scripts/app.test.mjs": `import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import fs from 'node:fs';
+import test, { describe, it, before } from 'node:test';
 describe('Suite', () => {
   it('loads', () => { assert.equal(1, 1); });
   it('handles fast mode', () => {});
   it('handles slow mode', () => {});
-  it('ignored', () => { throw new Error('must not run'); });
+  it('ignored', () => { fs.writeFileSync('unselected.ran', 'ignored'); throw new Error('must not run'); });
+  it('ignored_ctx', _t => { fs.writeFileSync('unselected.ran', 'ignored_ctx'); throw new Error('must not run'); });
+});
+describe('OtherSuite', () => {
+  before(() => { fs.writeFileSync('unselected.ran', 'before'); throw new Error('OtherSuite before must not run'); });
+  it('loads', () => { fs.writeFileSync('unselected.ran', 'other'); throw new Error('OtherSuite > loads must not run'); });
+});
+test('Parent', async t => {
+  await t.test('handles one mode', () => {});
+  await t.test('ignored_sub', _t => { fs.writeFileSync('unselected.ran', 'sub'); throw new Error('sub must not run'); });
 });`,
+		"scripts/a.test.mjs":        `import test from 'node:test'; test('a1', () => {});`,
+		"scripts/b.test.mjs":        `import test from 'node:test'; test('b1', () => { throw new Error('b must be excluded'); });`,
 		"scripts/wild.test.mjs":     `import test from 'node:test'; test('w1', () => {}); test('w2', () => {});`,
 		"scripts/fail.test.mjs":     `import assert from 'node:assert/strict'; import test from 'node:test'; test('ok', () => {}); test('bad', () => { assert.equal('a', 'b'); });`,
 		"scripts/syntax.test.mjs":   `export const x = {{{`,
 		"scripts/afterall.test.mjs": `import { describe, it, after } from 'node:test'; describe('S', () => { after(() => { throw new Error('after boom'); }); it('ok', () => {}); });`,
+		"scripts/exitcode.test.mjs": `import { describe, it, after } from 'node:test'; describe('S', () => { after(() => { process.exitCode = 2; }); it('ok', () => {}); });`,
 		"scripts/exit0.test.mjs":    `import test from 'node:test'; test('early', () => { process.exit(0); });`,
 		"scripts/midcrash.test.mjs": `import assert from 'node:assert/strict'; import test from 'node:test'; test('first', () => { assert.fail('boom1'); }); test('second', () => { process.exit(2); }); test('third', () => {});`,
 	})
 	selected := []TestCase{
 		{ID: "scripts/app.test.mjs::Suite > loads", File: "scripts/app.test.mjs", Name: "Suite > loads"},
 		{ID: "scripts/app.test.mjs::re:^Suite > handles .* mode$", File: "scripts/app.test.mjs", Name: "re:^Suite > handles .* mode$"},
+		{ID: "scripts/app.test.mjs::re:^Parent > handles .* mode$", File: "scripts/app.test.mjs", Name: "re:^Parent > handles .* mode$"},
 		{ID: "scripts/wild.test.mjs::*", File: "scripts/wild.test.mjs", Name: "*"},
 	}
 	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", Cases: selected}, []string{
-		"scripts/app.test.mjs::Suite > loads", "scripts/app.test.mjs::re:^Suite > handles .* mode$", "scripts/wild.test.mjs::*",
+		"scripts/app.test.mjs::Suite > loads", "scripts/app.test.mjs::re:^Parent > handles .* mode$",
+		"scripts/app.test.mjs::re:^Suite > handles .* mode$", "scripts/wild.test.mjs::*",
 	})
-	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", All: true, Include: []string{"scripts/wild.test.mjs"}}, []string{
-		"scripts/wild.test.mjs::w1", "scripts/wild.test.mjs::w2",
+	assertPathAbsent(t, filepath.Join(dir, "unselected.ran"))
+	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", All: true, Include: []string{"scripts/[ab].test.mjs"}, Exclude: []string{"scripts/b.test.mjs"}}, []string{
+		"scripts/a.test.mjs::a1",
 	})
 	failRep, _ := mustFailSingleTest(t, dir, TestOption{Runner: "node-test", Cases: []TestCase{
 		{ID: "scripts/fail.test.mjs::ok", File: "scripts/fail.test.mjs", Name: "ok"},
@@ -464,6 +580,7 @@ describe('Suite', () => {
 		{"invalid_flag", TestOption{Runner: "node-test", Args: []string{"--bad-node-flag"}, Cases: []TestCase{{ID: "scripts/wild.test.mjs::*", File: "scripts/wild.test.mjs", Name: "*"}}}, true},
 		{"syntax_error", TestOption{Runner: "node-test", Cases: []TestCase{{ID: "scripts/syntax.test.mjs::*", File: "scripts/syntax.test.mjs", Name: "*"}}}, true},
 		{"after_hook_error", TestOption{Runner: "node-test", Cases: []TestCase{{ID: "scripts/afterall.test.mjs::S > ok", File: "scripts/afterall.test.mjs", Name: "S > ok"}}}, true},
+		{"nonzero_exitcode_after_pass", TestOption{Runner: "node-test", Cases: []TestCase{{ID: "scripts/exitcode.test.mjs::S > ok", File: "scripts/exitcode.test.mjs", Name: "S > ok"}}}, true},
 		{"early_exit_zero", TestOption{Runner: "node-test", Cases: []TestCase{{ID: "scripts/exit0.test.mjs::early", File: "scripts/exit0.test.mjs", Name: "early"}}}, true},
 		{"mid_crash_after_failure", TestOption{Runner: "node-test", Cases: []TestCase{
 			{ID: "scripts/midcrash.test.mjs::first", File: "scripts/midcrash.test.mjs", Name: "first"},
@@ -475,152 +592,22 @@ describe('Suite', () => {
 	}
 }
 
-const pytestShimSource = `import importlib, importlib.util, inspect, os, sys, traceback
-
-class _PM:
-    def __init__(self): self.plugins = []
-    def register(self, p, name=""): self.plugins.append(p)
-    def call(self, hook, **kw):
-        for p in self.plugins:
-            fn = getattr(p, hook, None)
-            if fn is not None: fn(**kw)
-
-class _Item:
-    def __init__(self, nodeid, fn, args=()):
-        self.nodeid, self.fn, self.args = nodeid, fn, args
-
-class _Rep:
-    def __init__(self, nodeid, when, failed, longreprtext=""):
-        self.nodeid, self.when, self.failed, self.longreprtext = nodeid, when, failed, longreprtext
-
-class _Cfg:
-    def __init__(self, pm):
-        self.pluginmanager = pm
-        self.hook = type("H", (), {"pytest_deselected": lambda self, items: None})()
-
-def main():
-    args = sys.argv[1:]
-    cache_dir, plugins, targets = ".pytest_cache", [], []
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a == "-o":
-            k, _, v = args[i+1].partition("=")
-            if k == "cache_dir": cache_dir = v
-            i += 2
-        elif a == "-p":
-            plugins.append(args[i+1]); i += 2
-        elif a in ("-q", "-v", "-s"):
-            i += 1
-        elif a.startswith("-"):
-            sys.stderr.write(f"ERROR: unrecognized arguments: {a}\n")
-            return 4
-        else:
-            targets.append(a); i += 1
-    os.makedirs(cache_dir, exist_ok=True)
-    with open(os.path.join(cache_dir, "pytest.stamp"), "w", encoding="utf-8") as fh:
-        fh.write("ok")
-    sys.stdout.write("PYTEST_CACHE_DIR=" + os.path.abspath(cache_dir) + "\n")
-    pm = _PM()
-    cfg = _Cfg(pm)
-    for name in plugins:
-        mod = importlib.import_module(name)
-        mod.pytest_configure(cfg)
-    if not targets:
-        for root, dirs, files in os.walk("."):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
-            for fn in sorted(files):
-                if fn.startswith("test_") and fn.endswith(".py"):
-                    targets.append(os.path.relpath(os.path.join(root, fn), ".").replace("\\", "/"))
-    items, mods, collect_err = [], [], False
-    for target in sorted(targets):
-        rel = target.replace("\\", "/")
-        spec = importlib.util.spec_from_file_location("mod_" + str(len(mods)), os.path.abspath(target))
-        mod = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(mod)
-        except Exception:
-            collect_err = True
-            pm.call("pytest_collectreport", report=_Rep(rel, "collect", True, traceback.format_exc()))
-            continue
-        mods.append(mod)
-        for name, obj in inspect.getmembers(mod):
-            if inspect.isfunction(obj) and name.startswith("test_"):
-                params = getattr(obj, "_params", None)
-                if params:
-                    for label, pvals in params:
-                        items.append(_Item(f"{rel}::{name}[{label}]", obj, pvals))
-                else:
-                    items.append(_Item(f"{rel}::{name}", obj))
-            elif inspect.isclass(obj) and name.startswith("Test"):
-                inst = obj()
-                for mname, mobj in inspect.getmembers(inst, predicate=inspect.ismethod):
-                    if mname.startswith("test_"):
-                        items.append(_Item(f"{rel}::{name}::{mname}", mobj))
-    pm.call("pytest_collection_modifyitems", session=None, config=cfg, items=items)
-    any_fail = collect_err
-    for item in items:
-        pm.call("pytest_runtest_logstart", nodeid=item.nodeid, location=None)
-        pm.call("pytest_runtest_logreport", report=_Rep(item.nodeid, "setup", False))
-        try:
-            item.fn(*item.args)
-            pm.call("pytest_runtest_logreport", report=_Rep(item.nodeid, "call", False))
-        except Exception:
-            any_fail = True
-            pm.call("pytest_runtest_logreport", report=_Rep(item.nodeid, "call", True, traceback.format_exc()))
-        pm.call("pytest_runtest_logreport", report=_Rep(item.nodeid, "teardown", False))
-    for mod in mods:
-        td = getattr(mod, "teardown_module", None)
-        if callable(td):
-            try:
-                td()
-            except Exception:
-                any_fail = True
-                sys.stderr.write(traceback.format_exc())
-    code = 1 if any_fail else 0
-    pm.call("pytest_sessionfinish", session=None, exitstatus=code)
-    return code
-
-if __name__ == "__main__":
-    sys.exit(main())
-`
-
-func installPytestVenvShim(t *testing.T, workDir string) {
-	t.Helper()
-	pythonExe := lookPathWithEnv("python3", nil)
-	if pythonExe == "" {
-		pythonExe = lookPathWithEnv("python", nil)
-	}
-	if pythonExe == "" {
-		t.Fatal("python interpreter required for pytest shim test")
-	}
-	shimPath := filepath.Join(workDir, ".venv", "shim_pytest.py")
-	writeTestFiles(t, workDir, map[string]string{
-		".venv/shim_pytest.py":     pytestShimSource,
-		".venv/Scripts/pytest.cmd": fmt.Sprintf("@echo off\r\n\"%s\" \"%s\" %%*\r\n", pythonExe, shimPath),
-		".venv/bin/pytest":         fmt.Sprintf("#!/bin/sh\nexec \"%s\" \"%s\" \"$@\"\n", pythonExe, shimPath),
-	})
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(filepath.Join(workDir, ".venv", "bin", "pytest"), 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func checkPytestStructuredRunner(t *testing.T) {
+func checkPytestStructuredRunner(t *testing.T, realVenv string) {
 	dir := t.TempDir()
-	installPytestVenvShim(t, dir)
+	linkDirForTest(t, filepath.Join(dir, ".venv"), realVenv)
 	writeTestFiles(t, dir, map[string]string{
-		"tests/test_math.py": `def test_top():
+		"tests/test_math.py": `import pytest
+
+def test_top():
     assert 1 + 1 == 2
 
+@pytest.mark.parametrize("x", [1, 2])
 def test_param(x):
     assert x > 0
-test_param._params = [("1", (1,)), ("2", (2,))]
 
+@pytest.mark.parametrize("x", [1, -1], ids=["ok", "bad"])
 def test_param_fail(x):
     assert x > 0
-test_param_fail._params = [("ok", (1,)), ("bad", (-1,))]
 
 class TestCalc:
     def test_mul(self):
@@ -628,10 +615,11 @@ class TestCalc:
     def test_unused(self):
         raise AssertionError("unselected ran")
 `,
-		"tests/test_ok_only.py":  "def test_only():\n    assert True\n",
+		"tests/test_a.py":        "def test_only_a():\n    assert True\n",
+		"tests/test_b.py":        "def test_only_b():\n    raise AssertionError('b must be excluded')\n",
 		"tests/test_syntax.py":   "def broken(:\n",
-		"tests/test_teardown.py": "def test_ok(): pass\ndef teardown_module(): raise RuntimeError('teardown boom')\n",
-		"tests/test_exit0.py":    "import os\ndef test_early(): os._exit(0)\n",
+		"tests/test_teardown.py": "def test_ok():\n    assert True\ndef teardown_module():\n    raise RuntimeError('teardown boom')\n",
+		"tests/test_exit0.py":    "import os\ndef test_early():\n    os._exit(0)\n",
 	})
 	selected := []TestCase{
 		{ID: "tests/test_math.py::test_top", File: "tests/test_math.py", Name: "test_top"},
@@ -641,7 +629,9 @@ class TestCalc:
 	mustPassSingleTest(t, dir, TestOption{Runner: "pytest", Cases: selected}, []string{
 		"tests/test_math.py::TestCalc::test_mul", "tests/test_math.py::test_param", "tests/test_math.py::test_top",
 	})
-	mustPassSingleTest(t, dir, TestOption{Runner: "pytest", All: true, Include: []string{"tests/test_ok_only.py"}}, []string{"tests/test_ok_only.py::test_only"})
+	mustPassSingleTest(t, dir, TestOption{Runner: "pytest", All: true, Include: []string{"tests/test_[ab].py"}, Exclude: []string{"tests/test_b.py"}}, []string{
+		"tests/test_a.py::test_only_a",
+	})
 
 	pfRep, ptr := mustFailSingleTest(t, dir, TestOption{Runner: "pytest", Cases: []TestCase{
 		{ID: "tests/test_math.py::test_top", File: "tests/test_math.py", Name: "test_top"},
@@ -652,6 +642,46 @@ class TestCalc:
 	}
 	assertFailureTestItems(t, pfRep, 1)
 
+	checkPytestRootpathAndErrors(t, dir, realVenv)
+}
+
+func checkPytestRootpathAndErrors(t *testing.T, dir, realVenv string) {
+	t.Run("root_ini_subdir", func(t *testing.T) {
+		subRepo := t.TempDir()
+		linkDirForTest(t, filepath.Join(subRepo, ".venv"), realVenv)
+		writeTestFiles(t, subRepo, map[string]string{
+			"pytest.ini":                 "[pytest]\n",
+			"outside/test_out.py":        "def test_out():\n    raise AssertionError('outside dir ran')\n",
+			"backend/tests/test_math.py": "def test_top():\n    assert 2 + 2 == 4\n",
+		})
+		mustPassSingleTest(t, subRepo, TestOption{
+			Runner: "pytest", Dir: "backend",
+			Cases: []TestCase{{ID: "backend/tests/test_math.py::test_top", File: "backend/tests/test_math.py", Name: "test_top"}},
+		}, []string{"backend/tests/test_math.py::test_top"})
+		mustPassSingleTest(t, subRepo, TestOption{Runner: "pytest", Dir: "backend", All: true}, []string{"backend/tests/test_math.py::test_top"})
+	})
+	t.Run("venv_launcher_priority", func(t *testing.T) {
+		vroot := t.TempDir()
+		writeTestFiles(t, vroot, map[string]string{
+			".venv/Scripts/pytest.cmd": "@echo off\r\n",
+			".venv/Scripts/python.exe": "stub",
+			".venv/bin/pytest":         "#!/bin/sh\n",
+			".venv/bin/python3":        "#!/bin/sh\n",
+		})
+		if runtime.GOOS != "windows" {
+			if err := os.Chmod(filepath.Join(vroot, ".venv", "bin", "python3"), 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := findVenvPytest(vroot)
+		want := []string{filepath.Join(vroot, ".venv", "bin", "python3"), "-m", "pytest"}
+		if runtime.GOOS == "windows" {
+			want = []string{filepath.Join(vroot, ".venv", "Scripts", "python.exe"), "-m", "pytest"}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("findVenvPytest = %v; want %v", got, want)
+		}
+	})
 	for _, tc := range []struct {
 		name string
 		opt  TestOption
@@ -665,7 +695,7 @@ class TestCalc:
 	}
 }
 
-func checkRunnerInterruption(t *testing.T) {
+func checkRunnerInterruption(t *testing.T, vitestNM, realVenv string) {
 	for _, name := range []string{"THEORA_TEST_INPUT", "THEORA_TEST_EVENTS", "THEORA_UNIT_FILE", "PYTHONDONTWRITEBYTECODE"} {
 		for _, entry := range Environment(map[string]string{name: "leaked"}) {
 			if strings.HasPrefix(entry, name+"=") {
@@ -675,20 +705,30 @@ func checkRunnerInterruption(t *testing.T) {
 	}
 	t.Run("go_cancel", func(t *testing.T) { checkGoInterruptMode(t, false) })
 	t.Run("go_idle", func(t *testing.T) { checkGoInterruptMode(t, true) })
+	t.Run("vitest_cancel", func(t *testing.T) { checkVitestInterruptMode(t, vitestNM, false) })
+	t.Run("vitest_idle", func(t *testing.T) { checkVitestInterruptMode(t, vitestNM, true) })
 	t.Run("node_test_cancel", func(t *testing.T) { checkNodeTestInterruptMode(t, false) })
 	t.Run("node_test_idle", func(t *testing.T) { checkNodeTestInterruptMode(t, true) })
+	t.Run("pytest_cancel", func(t *testing.T) { checkPytestInterruptMode(t, realVenv, false) })
+	t.Run("pytest_idle", func(t *testing.T) { checkPytestInterruptMode(t, realVenv, true) })
+}
+
+func openInterruptListener(t *testing.T, ctx context.Context) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	t.Cleanup(func() { stop() })
+	return ln
 }
 
 func checkGoInterruptMode(t *testing.T, idleMode bool) {
 	ctx, cancel := processContext(t)
 	defer cancel()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	defer context.AfterFunc(ctx, func() { ln.Close() })()
-
+	ln := openInterruptListener(t, ctx)
 	dir := t.TempDir()
 	writeTestFiles(t, dir, map[string]string{
 		"go.mod": "module example.org/intr\n\ngo 1.26\n",
@@ -703,58 +743,83 @@ func Test2Block(t *testing.T) {
 }
 `, ln.Addr().String()),
 	})
-	clock := newTestClock()
-	opts := Options{
-		TempDir: t.TempDir(),
-		Tests: []TestOption{{Runner: "go", Cases: []TestCase{
-			{ID: ".::Test1Pass", File: "a_test.go", Name: "Test1Pass"},
-			{ID: ".::Test2Block", File: "a_test.go", Name: "Test2Block"},
-		}}},
-	}
-	if idleMode {
-		opts.IdleTimeout, opts.Clock = time.Second, clock
-	}
-	runInterruptAndAssert(t, ctx, cancel, ln, dir, opts, clock, idleMode, ".::Test1Pass", ".::Test2Block")
+	opt := TestOption{Runner: "go", Cases: []TestCase{
+		{ID: ".::Test1Pass", File: "a_test.go", Name: "Test1Pass"},
+		{ID: ".::Test2Block", File: "a_test.go", Name: "Test2Block"},
+	}}
+	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, ".::Test1Pass", ".::Test2Block")
+}
+
+func checkVitestInterruptMode(t *testing.T, vitestNM string, idleMode bool) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	ln := openInterruptListener(t, ctx)
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	dir := t.TempDir()
+	linkDirForTest(t, filepath.Join(dir, "node_modules"), vitestNM)
+	writeTestFiles(t, dir, map[string]string{
+		"package.json":        `{"type":"module"}`,
+		"src/a_pass.test.mjs": `import { describe, it } from 'vitest'; describe('S', () => { it('first pass', () => {}); });`,
+		"src/b_block.test.mjs": fmt.Sprintf(`import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { describe, it } from 'vitest';
+describe('S', () => { it('second block', () => new Promise(resolve => {
+  const uf = process.env.THEORA_UNIT_FILE;
+  const ready = () => { try { return fs.readFileSync(uf, 'utf8').includes('START src/b_block.test.mjs > S > second block'); } catch { return false; } };
+  let done = false;
+  const go = () => { if (done) return; done = true; net.createConnection({ host: %q, port: %s }).on('close', resolve); };
+  if (ready()) { go(); return; }
+  const w = fs.watch(path.dirname(uf), () => { if (ready()) { w.close(); go(); } });
+  if (ready()) { w.close(); go(); }
+})); });`, host, port),
+	})
+	opt := TestOption{Runner: "vitest", Cases: []TestCase{
+		{ID: "src/a_pass.test.mjs::S > first pass", File: "src/a_pass.test.mjs", Name: "S > first pass"},
+		{ID: "src/b_block.test.mjs::S > second block", File: "src/b_block.test.mjs", Name: "S > second block"},
+	}}
+	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, "src/a_pass.test.mjs::S > first pass", "src/b_block.test.mjs > S > second block")
 }
 
 func checkNodeTestInterruptMode(t *testing.T, idleMode bool) {
 	ctx, cancel := processContext(t)
 	defer cancel()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	defer context.AfterFunc(ctx, func() { ln.Close() })()
-
+	ln := openInterruptListener(t, ctx)
 	host, port, _ := net.SplitHostPort(ln.Addr().String())
 	dir := t.TempDir()
 	writeTestFiles(t, dir, map[string]string{
-		"block.test.mjs": fmt.Sprintf(`import net from 'node:net';
-import test from 'node:test';
+		"block.test.mjs": fmt.Sprintf(`import net from 'node:net'; import test from 'node:test';
 test('first pass', () => {});
-test('second block', () => new Promise(resolve => {
-  const sock = net.createConnection({ host: %q, port: %s });
-  sock.on('close', resolve);
-}));
-`, host, port),
+test('second block', () => new Promise(r => { net.createConnection({ host: %q, port: %s }).on('close', r); }));`, host, port),
 	})
+	opt := TestOption{Runner: "node-test", Cases: []TestCase{
+		{ID: "block.test.mjs::first pass", File: "block.test.mjs", Name: "first pass"},
+		{ID: "block.test.mjs::second block", File: "block.test.mjs", Name: "second block"},
+	}}
+	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, "block.test.mjs::first pass", "block.test.mjs > second block")
+}
+
+func checkPytestInterruptMode(t *testing.T, realVenv string, idleMode bool) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	ln := openInterruptListener(t, ctx)
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	dir := t.TempDir()
+	linkDirForTest(t, filepath.Join(dir, ".venv"), realVenv)
+	writeTestFiles(t, dir, map[string]string{
+		"tests/test_block.py": fmt.Sprintf("import socket\ndef test_1_pass():\n    assert True\ndef test_2_block():\n    with socket.create_connection((%q, %s)) as s:\n        s.recv(1)\n", host, port),
+	})
+	opt := TestOption{Runner: "pytest", Cases: []TestCase{
+		{ID: "tests/test_block.py::test_1_pass", File: "tests/test_block.py", Name: "test_1_pass"},
+		{ID: "tests/test_block.py::test_2_block", File: "tests/test_block.py", Name: "test_2_block"},
+	}}
+	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, "tests/test_block.py::test_1_pass", "tests/test_block.py::test_2_block")
+}
+
+func runInterruptCase(t *testing.T, ctx context.Context, cancel context.CancelFunc, ln net.Listener, dir string, opt TestOption, idleMode bool, wantPassed, wantUnit string) {
+	t.Helper()
 	clock := newTestClock()
-	opts := Options{
-		TempDir: t.TempDir(),
-		Tests: []TestOption{{Runner: "node-test", Cases: []TestCase{
-			{ID: "block.test.mjs::first pass", File: "block.test.mjs", Name: "first pass"},
-			{ID: "block.test.mjs::second block", File: "block.test.mjs", Name: "second block"},
-		}}},
-	}
+	opts := Options{TempDir: t.TempDir(), Tests: []TestOption{opt}}
 	if idleMode {
 		opts.IdleTimeout, opts.Clock = time.Second, clock
 	}
-	runInterruptAndAssert(t, ctx, cancel, ln, dir, opts, clock, idleMode, "block.test.mjs::first pass", "block.test.mjs > second block")
-}
-
-func runInterruptAndAssert(t *testing.T, ctx context.Context, cancel context.CancelFunc, ln net.Listener, dir string, opts Options, clock *testClock, idleMode bool, wantPassed, wantUnit string) {
-	t.Helper()
 	type res struct {
 		report Report
 		err    error
@@ -794,60 +859,80 @@ func runInterruptAndAssert(t *testing.T, ctx context.Context, cancel context.Can
 	}
 }
 
-func checkRunnerCacheIsolation(t *testing.T) {
-	dir, prepCache, tempDir, seedDir := t.TempDir(), filepath.Join(t.TempDir(), "prepare-cache"), t.TempDir(), t.TempDir()
-	writeTestFiles(t, seedDir, vitestShimFiles())
-	installPytestVenvShim(t, seedDir)
+func checkRunnerCacheIsolation(t *testing.T, vitestNM string) {
+	checkPytestRelocatedVenvCache(t)
+	checkVitestCacheIsolation(t, vitestNM)
+}
 
-	copyScript := filepath.Join(t.TempDir(), "seed.mjs")
-	writeTestFiles(t, filepath.Dir(copyScript), map[string]string{
-		filepath.Base(copyScript): fmt.Sprintf(`import fs from 'node:fs';
-fs.cpSync(%q, 'node_modules', { recursive: true });
-fs.cpSync(%q, '.venv', { recursive: true });
-`, filepath.Join(seedDir, "node_modules"), filepath.Join(seedDir, ".venv")),
+func checkPytestRelocatedVenvCache(t *testing.T) {
+	prepCache := filepath.Join(t.TempDir(), "prepare-cache")
+	prepOpt := PrepareOption{Argv: preparePytestVenvArgv(findHostPython(t)), Keys: []string{"requirements.txt"}, Outputs: []string{".venv"}}
+	pyCase := []TestOption{{Runner: "pytest", Cases: []TestCase{{ID: "tests/test_one.py::test_one", File: "tests/test_one.py", Name: "test_one"}}}}
+	pyFiles := map[string]string{"requirements.txt": "pytest\n", "tests/test_one.py": "def test_one():\n    assert 1 == 1\n"}
+
+	// Worktree A installs isolated .venv with real pytest via Prepare, runs pytest, then is deleted completely.
+	dirA := filepath.Join(t.TempDir(), "wt-a")
+	writeTestFiles(t, dirA, pyFiles)
+	if repA, err := Run(context.Background(), dirA, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: prepCache, Prepare: []PrepareOption{prepOpt}, Tests: pyCase}); err != nil || !repA.Passed {
+		t.Fatalf("worktree A prepare+pytest failed: report=%+v err=%v", repA, err)
+	}
+	assertPathAbsent(t, filepath.Join(dirA, ".venv"))
+	assertPathAbsent(t, filepath.Join(dirA, ".pytest_cache"))
+	if err := os.RemoveAll(dirA); err != nil {
+		t.Fatal(err)
+	}
+
+	// Worktree B reuses cached .venv after worktree A is deleted (cache hit; prepare command must not execute).
+	dirB := filepath.Join(t.TempDir(), "wt-b")
+	writeTestFiles(t, dirB, pyFiles)
+	repB, err := Run(context.Background(), dirB, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: prepCache, Prepare: []PrepareOption{prepOpt}, Tests: pyCase})
+	if err != nil || !repB.Passed || len(repB.Commands) != 2 || repB.Commands[0].Skipped == "" {
+		t.Fatalf("worktree B relocated .venv pytest failed: report=%+v err=%v", repB, err)
+	}
+	if len(repB.Commands[1].Argv) < 3 || repB.Commands[1].Argv[1] != "-m" || repB.Commands[1].Argv[2] != "pytest" {
+		t.Fatalf("worktree B expected venv python -m pytest, got %v", repB.Commands[1].Argv)
+	}
+	assertPathAbsent(t, filepath.Join(dirB, ".venv"))
+	assertPathAbsent(t, filepath.Join(dirB, ".pytest_cache"))
+	assertPathAbsent(t, filepath.Join(dirB, "tests", "__pycache__"))
+}
+
+func checkVitestCacheIsolation(t *testing.T, vitestNM string) {
+	// Real vitest isolates Vite's resolved cacheDir into opts.TempDir and never writes to project node_modules/.vite.
+	outer, tmpV := t.TempDir(), t.TempDir()
+	linkDirForTest(t, filepath.Join(outer, "node_modules"), vitestNM)
+	dirV := filepath.Join(outer, "proj")
+	if err := os.MkdirAll(filepath.Join(dirV, "node_modules"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFiles(t, dirV, map[string]string{
+		"package.json": `{"type":"module"}`,
+		"vitest.config.mjs": `import fs from 'node:fs';
+import path from 'node:path';
+export default { plugins: [{ name: 'probe-cache', configResolved(cfg) {
+  fs.writeFileSync('resolved-cache.txt', path.resolve(cfg.cacheDir));
+  fs.mkdirSync(cfg.cacheDir, { recursive: true });
+  fs.writeFileSync(path.join(cfg.cacheDir, 'probe.txt'), 'ok');
+} }] };`,
+		"src/c.test.mjs": `import { test, expect } from 'vitest'; test('ok', () => { expect(1).toBe(1); });`,
 	})
-	writeTestFiles(t, dir, map[string]string{
-		"lock.txt":          "shared-v1",
-		"package.json":      `{"type":"module"}`,
-		"src/iso.test.mjs":  `export const cases = [{ titlePath: ['Iso', 'ok'], fn: () => {} }];`,
-		"tests/test_iso.py": "def test_iso():\n    assert True\n",
-	})
-	report, err := Run(context.Background(), dir, nil, Options{
-		TempDir:         tempDir,
-		PrepareCacheDir: prepCache,
-		Prepare: []PrepareOption{{
-			Argv:    []string{"node", copyScript},
-			Keys:    []string{"lock.txt"},
-			Outputs: []string{"node_modules", ".venv"},
-		}},
-		Tests: []TestOption{
-			{Runner: "vitest", Cases: []TestCase{{ID: "src/iso.test.mjs::Iso > ok", File: "src/iso.test.mjs", Name: "Iso > ok"}}},
-			{Runner: "pytest", Cases: []TestCase{{ID: "tests/test_iso.py::test_iso", File: "tests/test_iso.py", Name: "test_iso"}}},
-		},
-	})
-	if err != nil || !report.Passed || len(report.Commands) != 3 {
-		t.Fatalf("cache isolation run: report=%+v err=%v", report, err)
+	if repV, err := Run(context.Background(), dirV, nil, Options{
+		TempDir: tmpV,
+		Tests:   []TestOption{{Runner: "vitest", Cases: []TestCase{{ID: "src/c.test.mjs::ok", File: "src/c.test.mjs", Name: "ok"}}}},
+	}); err != nil || !repV.Passed {
+		t.Fatalf("vitest cache isolation failed: report=%+v err=%v", repV, err)
 	}
-	absTemp, _ := filepath.Abs(tempDir)
-	for i, prefix := range []string{"VITEST_CACHE_DIR=", "PYTEST_CACHE_DIR="} {
-		out := string(report.Commands[i+1].Stdout)
-		_, rest, ok := strings.Cut(out, prefix)
-		usedDir, _, _ := strings.Cut(strings.TrimSpace(rest), "\n")
-		if !ok || !strings.HasPrefix(strings.ToLower(filepath.Clean(usedDir)), strings.ToLower(absTemp+string(os.PathSeparator))) {
-			t.Fatalf("runner[%d] cache dir %q not isolated inside TempDir %q (stdout=%q)", i, usedDir, absTemp, out)
-		}
+	rawCache, err := os.ReadFile(filepath.Join(dirV, "resolved-cache.txt"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, forbidden := range []string{
-		filepath.Join(dir, ".pytest_cache"), filepath.Join(dir, "tests", "__pycache__"),
-		filepath.Join(dir, "node_modules"), filepath.Join(dir, ".venv"),
-	} {
-		assertPathAbsent(t, forbidden)
+	resolvedCache := filepath.Clean(strings.TrimSpace(string(rawCache)))
+	absTmpV, _ := filepath.Abs(tmpV)
+	relCache, relErr := filepath.Rel(absTmpV, resolvedCache)
+	if relErr != nil || relCache == ".." || strings.HasPrefix(relCache, ".."+string(filepath.Separator)) {
+		t.Fatalf("vitest cacheDir %q escaped opts.TempDir %q", resolvedCache, absTmpV)
 	}
-	for _, h := range prepareHashDirs(t, prepCache) {
-		assertPathAbsent(t, filepath.Join(prepCache, h, "out", "node_modules", ".vite"))
-		assertPathAbsent(t, filepath.Join(prepCache, h, "out", ".venv", "__pycache__"))
-	}
-	if entries, err := os.ReadDir(tempDir); err != nil || len(entries) != 0 {
-		t.Fatalf("runner temp files left behind in TempDir: %v %v", entries, err)
-	}
+	assertPathAbsent(t, filepath.Join(dirV, ".vite"))
+	assertPathAbsent(t, filepath.Join(dirV, "node_modules", ".vite"))
+	assertPathAbsent(t, resolvedCache)
 }

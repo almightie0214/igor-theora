@@ -1,13 +1,14 @@
-import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const inputPath = process.env.THEORA_TEST_INPUT || '';
 const eventsPath = process.env.THEORA_TEST_EVENTS || '';
 const unitFile = process.env.THEORA_UNIT_FILE || '';
-const groupDoneFile = process.env.THEORA_NODE_GROUP_DONE || '';
+const selfURL = import.meta.url;
+const proxyPrefix = 'theora:node-test-proxy?';
 
 function toSlash(p) {
   return String(p || '').replace(/\\/g, '/');
@@ -32,118 +33,271 @@ function appendUnit(op, id) {
   appendFileSync(unitFile, `${op} ${clean}\n`, 'utf8');
 }
 
-function escapeRegExp(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function globSegmentRegex(seg) {
-  let out = '^';
-  for (let i = 0; i < seg.length; i++) {
-    const ch = seg[i];
-    if (ch === '*') out += '[^/]*';
-    else if (ch === '?') out += '[^/]';
-    else out += escapeRegExp(ch);
+function repoRelFile(rawFile, repoRoot, cwdDir) {
+  if (!rawFile) return '';
+  if (rawFile.startsWith(proxyPrefix)) {
+    return decodeURIComponent(rawFile.slice(proxyPrefix.length));
   }
-  return new RegExp(`${out}$`);
-}
-
-function matchPathPattern(pattern, file) {
-  if (pattern.endsWith('/')) return file.startsWith(pattern);
-  const pat = pattern.split('/');
-  const segs = file.split('/');
-  let dp = new Array(segs.length + 1).fill(false);
-  dp[0] = true;
-  for (let i = 0; i < pat.length; i++) {
-    const p = pat[i];
-    const next = new Array(segs.length + 1).fill(false);
-    if (p === '**') {
-      const requireOne = i > 0 && i === pat.length - 1;
-      let seen = false;
-      for (let j = 0; j < dp.length; j++) {
-        if (!requireOne) {
-          seen = seen || dp[j];
-          next[j] = seen;
-        } else {
-          if (j > 0) next[j] = seen;
-          seen = seen || dp[j];
-        }
-      }
-    } else {
-      const re = globSegmentRegex(p);
-      for (let j = 0; j < segs.length; j++) {
-        if (dp[j] && re.test(segs[j])) next[j + 1] = true;
-      }
-    }
-    dp = next;
-  }
-  return dp[segs.length];
-}
-
-function matchAny(patterns, file) {
-  for (const p of patterns) {
-    if (matchPathPattern(p, file)) return true;
-  }
-  return false;
-}
-
-function isDefaultNodeTestFile(rel) {
-  const base = rel.split('/').pop() || '';
-  if (/\.test\.[cm]?[jt]s$/.test(base)) return true;
-  if (/^test\.[cm]?[jt]s$/.test(base)) return true;
-  if (/(?:^|\/)test\/.+\.[cm]?[jt]s$/.test(rel)) return true;
-  return false;
-}
-
-function walkTestFiles(rootDir, include, exclude) {
-  const skipDirs = new Set(['.git', '.theora', 'node_modules', '.venv', 'dist']);
-  const found = [];
-  const visit = curDir => {
-    const entries = readdirSync(curDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        if (!skipDirs.has(entry.name)) visit(join(curDir, entry.name));
-        continue;
-      }
-      if (!entry.isFile()) continue;
-      const abs = join(curDir, entry.name);
-      const rel = toSlash(relative(rootDir, abs));
-      if (include.length > 0) {
-        if (!matchAny(include, rel)) continue;
-      } else if (!isDefaultNodeTestFile(rel)) {
-        continue;
-      }
-      if (exclude.length > 0 && matchAny(exclude, rel)) continue;
-      found.push(abs);
-    }
-  };
-  visit(rootDir);
-  found.sort();
-  return found;
+  const abs = isAbsolute(rawFile) ? rawFile : resolve(cwdDir, rawFile);
+  return toSlash(relative(repoRoot, abs));
 }
 
 function compileCaseMatcher(c) {
   const name = c.name || '';
   if (name === '*') {
-    return { ...c, kind: 'wildcard', match: () => true };
+    return { ...c, kind: 'wildcard', raw: name, match: () => true };
   }
   if (name.startsWith('re:')) {
-    const re = new RegExp(name.slice(3));
-    return { ...c, kind: 'regex', match: title => re.test(title) };
+    const raw = name.slice(3);
+    const re = new RegExp(raw);
+    return { ...c, kind: 'regex', raw, match: title => re.test(title) };
   }
-  return { ...c, kind: 'static', match: title => title === name };
+  return { ...c, kind: 'static', raw: name, match: title => title === name };
 }
 
-function leafPatternForNodeTest(name) {
-  if (name === '*') return null;
-  if (name.startsWith('re:')) {
-    let body = name.slice(3);
-    if (body.startsWith('^')) body = body.slice(1);
-    if (body.endsWith('$')) body = body.slice(0, -1);
-    const parts = body.split(' > ');
-    return new RegExp(`^${parts[parts.length - 1]}$`);
+function buildCasesByFile(input) {
+  const map = new Map();
+  for (const c of input.cases || []) {
+    const k = normKey(c.file);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(compileCaseMatcher(c));
   }
-  const parts = name.split(' > ');
-  return new RegExp(`^${escapeRegExp(parts[parts.length - 1])}$`);
+  return map;
+}
+
+function splitTopLevelAlternatives(body) {
+  const branches = [];
+  let start = 0;
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '\\') { i++; continue; }
+    if (inClass) { if (ch === ']') inClass = false; continue; }
+    if (ch === '[') { inClass = true; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')' && depth > 0) { depth--; continue; }
+    if (ch === '|' && depth === 0) {
+      branches.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  branches.push(body.slice(start));
+  return branches;
+}
+
+function regexLiteralPrefix(branch) {
+  let out = '';
+  for (let i = 0; i < branch.length; i++) {
+    const ch = branch[i];
+    if (ch === '\\') {
+      if (i + 1 >= branch.length) break;
+      const next = branch[i + 1];
+      if ('dDsSwWbB0123456789pPuUxXk'.includes(next)) break;
+      out += next;
+      i++;
+      continue;
+    }
+    if ('^$.*+?()[]{}|'.includes(ch)) break;
+    out += ch;
+  }
+  return out;
+}
+
+function countTitleSeps(s) {
+  let count = 0;
+  for (let idx = s.indexOf(' > '); idx >= 0; idx = s.indexOf(' > ', idx + 3)) {
+    count++;
+  }
+  return count;
+}
+
+function findTopLevelSep(body, nth) {
+  let seen = 0;
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '\\') { i++; continue; }
+    if (inClass) { if (ch === ']') inClass = false; continue; }
+    if (ch === '[') { inClass = true; continue; }
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')' && depth > 0) { depth--; continue; }
+    if (depth === 0 && body.startsWith(' > ', i)) {
+      seen++;
+      if (seen === nth) return i;
+      i += 2;
+    }
+  }
+  return -1;
+}
+
+function regexCouldMatchDescendant(raw, title) {
+  const prefix = `${title} > `;
+  const titleSeps = countTitleSeps(title);
+  for (const branch of splitTopLevelAlternatives(raw)) {
+    if (!branch.startsWith('^')) return true;
+    const body = branch.slice(1);
+    const lit = regexLiteralPrefix(body);
+    if (!lit.startsWith(prefix) && !prefix.startsWith(lit)) continue;
+    if (countTitleSeps(body) <= titleSeps) continue;
+    const sepIdx = findTopLevelSep(body, titleSeps + 1);
+    if (sepIdx >= 0) {
+      try {
+        if (!new RegExp(`^${body.slice(0, sepIdx)}$`).test(title)) continue;
+      } catch {
+        // Conservatively enter if the prefix slice is not an independent regex.
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function shouldEnterScope(matchers, title) {
+  const prefix = `${title} > `;
+  for (const m of matchers) {
+    if (m.kind === 'wildcard') return true;
+    if (m.kind === 'static') {
+      if (m.name.startsWith(prefix)) return true;
+    } else if (m.kind === 'regex') {
+      if (regexCouldMatchDescendant(m.raw, title) || m.match(prefix)) return true;
+    }
+  }
+  return false;
+}
+
+function shouldRunCase(matchers, title, canHaveSubtests) {
+  for (const m of matchers) {
+    if (m.match(title)) return true;
+  }
+  if (!canHaveSubtests) return false;
+  const prefix = `${title} > `;
+  for (const m of matchers) {
+    if (m.kind === 'static' && m.name.startsWith(prefix)) return true;
+    if (m.kind === 'regex' && regexCouldMatchDescendant(m.raw, title)) return true;
+  }
+  return false;
+}
+
+function createNodeTestProxy(matchers, ns, invoke) {
+  const stack = [];
+  const fullTitle = name => (stack.length > 0 ? `${stack.join(' > ')} > ${name}` : name);
+
+  function wrapCtx(t, baseTitle) {
+    if (!t || typeof t.test !== 'function') return t;
+    const orig = t.test.bind(t);
+    t.test = (name, ...rest) => {
+      if (typeof name !== 'string') return invoke(orig, [name, ...rest]);
+      const title = `${baseTitle} > ${name}`;
+      const cbIdx = typeof rest[0] === 'function' ? 0 : (typeof rest[1] === 'function' ? 1 : -1);
+      const canHaveSubtests = cbIdx >= 0 && rest[cbIdx].length > 0;
+      if (!shouldRunCase(matchers, title, canHaveSubtests)) return Promise.resolve();
+      if (cbIdx >= 0) {
+        const cb = rest[cbIdx];
+        rest[cbIdx] = (subT, ...a) => cb(wrapCtx(subT, title), ...a);
+      }
+      return invoke(orig, [name, ...rest]);
+    };
+    return t;
+  }
+
+  function wrapSuite(orig) {
+    const fn = (name, ...rest) => {
+      if (typeof name !== 'string') return invoke(orig, [name, ...rest]);
+      const title = fullTitle(name);
+      if (!shouldEnterScope(matchers, title)) return;
+      const cbIdx = typeof rest[0] === 'function' ? 0 : (typeof rest[1] === 'function' ? 1 : -1);
+      if (cbIdx >= 0) {
+        const cb = rest[cbIdx];
+        rest[cbIdx] = (...a) => {
+          stack.push(name);
+          let res;
+          try {
+            res = cb(...a);
+          } catch (err) {
+            stack.pop();
+            throw err;
+          }
+          if (res && typeof res.then === 'function') {
+            return res.finally(() => { stack.pop(); });
+          }
+          stack.pop();
+          return res;
+        };
+      }
+      return invoke(orig, [name, ...rest]);
+    };
+    Object.assign(fn, orig);
+    return fn;
+  }
+
+  function wrapCase(orig) {
+    const fn = (name, ...rest) => {
+      if (typeof name !== 'string') return invoke(orig, [name, ...rest]);
+      const title = fullTitle(name);
+      const cbIdx = typeof rest[0] === 'function' ? 0 : (typeof rest[1] === 'function' ? 1 : -1);
+      const canHaveSubtests = cbIdx >= 0 && rest[cbIdx].length > 0;
+      if (!shouldRunCase(matchers, title, canHaveSubtests)) return;
+      if (cbIdx >= 0) {
+        const cb = rest[cbIdx];
+        rest[cbIdx] = (t, ...a) => cb(wrapCtx(t, title), ...a);
+      }
+      return invoke(orig, [name, ...rest]);
+    };
+    Object.assign(fn, orig);
+    return fn;
+  }
+
+  return {
+    describe: wrapSuite(ns.describe),
+    suite: wrapSuite(ns.suite),
+    it: wrapCase(ns.it),
+    test: wrapCase(ns.test),
+  };
+}
+
+function buildProxySource(relFile) {
+  return [
+    "import * as ns from 'node:test';",
+    'const invoke = (fn, args) => fn(...args);',
+    `const p = globalThis.__theoraNodeTestProxy(${JSON.stringify(normKey(relFile))}, ns, invoke);`,
+    'export const describe = p.describe;',
+    'export const suite = p.suite;',
+    'export const it = p.it;',
+    'export const test = p.test;',
+    'export const { before, after, beforeEach, afterEach, skip, todo, only, mock, snapshot, assert, expectFailure, run } = ns;',
+    'export default p.test;',
+  ].join('\n');
+}
+
+function installSelectionHooks(input, casesByFile, repoRoot, cwdDir) {
+  if (input.all) return;
+  globalThis.__theoraNodeTestProxy = (fileKey, ns, invoke) => createNodeTestProxy(casesByFile.get(fileKey) || [], ns, invoke);
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (
+        specifier === 'node:test' &&
+        context.parentURL &&
+        context.parentURL.startsWith('file:') &&
+        context.parentURL !== selfURL
+      ) {
+        const relFile = repoRelFile(fileURLToPath(context.parentURL), repoRoot, cwdDir);
+        const matchers = casesByFile.get(normKey(relFile));
+        if (matchers && !matchers.some(m => m.kind === 'wildcard')) {
+          return { url: `${proxyPrefix}${encodeURIComponent(relFile)}`, shortCircuit: true };
+        }
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url.startsWith(proxyPrefix)) {
+        const relFile = decodeURIComponent(url.slice(proxyPrefix.length));
+        return { format: 'module', shortCircuit: true, source: buildProxySource(relFile) };
+      }
+      return nextLoad(url, context);
+    },
+  });
 }
 
 function parseNodeTestArgs(args) {
@@ -162,7 +316,7 @@ function parseNodeTestArgs(args) {
     }
     if (arg === '--test-concurrency') {
       const n = Number(list[++i]);
-      if (!Number.isInteger(n) || n < 1) throw new Error(`invalid value for --test-concurrency`);
+      if (!Number.isInteger(n) || n < 1) throw new Error('invalid value for --test-concurrency');
       opts.concurrency = n;
       continue;
     }
@@ -196,69 +350,20 @@ function formatNodeTestError(err) {
   return cause.stack || cause.message || err.stack || err.message || String(err);
 }
 
-function repoRelFile(rawFile, repoRoot, cwdDir) {
-  if (!rawFile) return '';
-  const abs = isAbsolute(rawFile) ? rawFile : resolve(cwdDir, rawFile);
-  return toSlash(relative(repoRoot, abs));
-}
-
 function isFileEntry(data) {
   if (!data || data.nesting !== 0 || !data.file) return false;
   return normKey(data.name) === normKey(data.file);
 }
 
-function buildRunGroups(input, cwdDir) {
+function targetFiles(input, cwdDir) {
   if (input.all) {
-    const files = walkTestFiles(cwdDir, input.include || [], input.exclude || []);
-    return files.length > 0 ? [{ files, patterns: undefined, cases: [] }] : [];
+    return (input.files || []).map(f => resolve(cwdDir, f)).sort();
   }
-  const byFile = new Map();
+  const seen = new Set();
   for (const c of input.cases || []) {
-    const abs = resolve(input.repo_root, c.file);
-    if (!byFile.has(abs)) byFile.set(abs, []);
-    byFile.get(abs).push(c);
+    seen.add(resolve(input.repo_root, c.file));
   }
-  const wildcardFiles = [];
-  const wildcardCases = [];
-  const groups = [];
-  for (const [abs, cases] of byFile.entries()) {
-    if (cases.some(c => c.name === '*')) {
-      wildcardFiles.push(abs);
-      wildcardCases.push(...cases);
-      continue;
-    }
-    const patterns = cases.map(c => leafPatternForNodeTest(c.name)).filter(Boolean);
-    groups.push({ files: [abs], patterns: patterns.length > 0 ? patterns : undefined, cases });
-  }
-  if (wildcardFiles.length > 0) {
-    groups.unshift({ files: wildcardFiles, patterns: undefined, cases: wildcardCases });
-  }
-  return groups;
-}
-
-function runSubGroup(input, group, index) {
-  const selfPath = fileURLToPath(import.meta.url);
-  const baseDir = dirname(inputPath);
-  const subInput = join(baseDir, `group-input-${index}.json`);
-  const doneMarker = join(baseDir, `group-done-${index}.json`);
-  writeFileSync(subInput, JSON.stringify({ ...input, cases: group.cases }), 'utf8');
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [selfPath], {
-      cwd: process.cwd(),
-      stdio: 'inherit',
-      env: { ...process.env, THEORA_TEST_INPUT: subInput, THEORA_NODE_GROUP_DONE: doneMarker },
-    });
-    child.on('error', fail);
-    child.on('close', code => {
-      let info = null;
-      if (existsSync(doneMarker)) {
-        try { info = JSON.parse(readFileSync(doneMarker, 'utf8')); } catch {}
-        try { rmSync(doneMarker, { force: true }); } catch {}
-      }
-      try { rmSync(subInput, { force: true }); } catch {}
-      done({ code: code ?? 1, info });
-    });
-  });
+  return [...seen].sort();
 }
 
 async function main() {
@@ -277,202 +382,194 @@ async function main() {
     process.exit(1);
   }
 
-  const groups = buildRunGroups(input, cwdDir);
-  if (groups.length > 1 && !groupDoneFile) {
-    let anyFail = false;
-    let sawPre = false;
-    let firstCode = 0;
-    for (let i = 0; i < groups.length; i++) {
-      const sub = await runSubGroup(input, groups[i], i);
-      if (sub.code !== 0 && firstCode === 0) firstCode = sub.code;
-      if (!sub.info) {
-        process.exit(sub.code);
-      }
-      if (sub.info.sawPreError) { sawPre = true; break; }
-      if (sub.info.sawFailure) anyFail = true;
-    }
-    const exitCode = sawPre || anyFail ? (firstCode || 1) : firstCode;
-    emitEvent({ event: 'done', exit_code: exitCode });
-    process.exit(exitCode);
+  const casesByFile = buildCasesByFile(input);
+  const files = targetFiles(input, cwdDir);
+  if (files.length === 0) {
+    emitEvent({ event: 'done', exit_code: 0 });
+    process.exit(0);
   }
 
-  const casesByFile = new Map();
-  for (const c of input.cases || []) {
-    const k = normKey(c.file);
-    if (!casesByFile.has(k)) casesByFile.set(k, []);
-    casesByFile.get(k).push(compileCaseMatcher(c));
+  const runOpts = { isolation: 'none', files, ...cliOpts };
+  if (!input.all) {
+    if (runOpts.isolation === 'process') {
+      process.env.THEORA_NODE_PRELOAD = '1';
+      runOpts.execArgv = [...(runOpts.execArgv || []), '--import', selfURL];
+    } else {
+      installSelectionHooks(input, casesByFile, repoRoot, cwdDir);
+    }
   }
 
   const failedIDs = new Set();
   const passedIDs = new Set();
   const matchedCounts = new Map();
+  const dequeueStacks = new Map();
+  const startStacks = new Map();
+  const openUnits = new Map();
+  const summarizedFiles = new Set();
+  const fileStderr = new Map();
+  const fileHasError = new Set();
   let sawPreError = false;
   let sawFailure = false;
-  let missingSummary = false;
 
-  for (const group of groups) {
-    const runOpts = { isolation: 'none', files: group.files, ...cliOpts };
-    if (group.patterns) runOpts.testNamePatterns = group.patterns;
+  const stream = run(runOpts);
+  const handleEvent = ev => {
+    const data = ev.data || {};
+    const fKey = normKey(data.file || '');
+    const relFile = repoRelFile(data.file || '', repoRoot, cwdDir);
 
-    const dequeueStacks = new Map();
-    const startStacks = new Map();
-    const openUnits = new Map();
-    const summarizedFiles = new Set();
-    const fileStderr = new Map();
-    const fileHasError = new Set();
-
-    const stream = run(runOpts);
-    const handleEvent = ev => {
-      const data = ev.data || {};
-      const fKey = normKey(data.file || '');
-      const relFile = repoRelFile(data.file || '', repoRoot, cwdDir);
-
-      if (ev.type === 'test:stdout' && data.message) {
-        process.stdout.write(data.message);
-        return;
-      }
-      if (ev.type === 'test:stderr' && data.message) {
-        process.stderr.write(data.message);
-        if (fKey) fileStderr.set(fKey, `${fileStderr.get(fKey) || ''}${data.message}`);
-        return;
-      }
-      if (ev.type === 'test:dequeue') {
-        if (isFileEntry(data)) return;
-        const st = dequeueStacks.get(fKey) || [];
-        st[data.nesting] = data.name;
-        st.length = data.nesting + 1;
-        dequeueStacks.set(fKey, st);
-        const fullTitle = st.join(' > ');
-        const unitId = `${relFile} > ${fullTitle}`;
-        openUnits.set(`${fKey}\0${data.nesting}\0${data.name}`, unitId);
-        appendUnit('START', unitId);
-        return;
-      }
-      if (ev.type === 'test:start') {
-        if (isFileEntry(data)) return;
-        const st = startStacks.get(fKey) || [];
-        st[data.nesting] = data.name;
-        st.length = data.nesting + 1;
-        startStacks.set(fKey, st);
-        emitEvent({ event: 'start', file: relFile, test: st.join(' > ') });
-        return;
-      }
-      if (ev.type === 'test:summary') {
-        if (fKey) summarizedFiles.add(fKey);
-        return;
-      }
-      if (ev.type !== 'test:pass' && ev.type !== 'test:fail') return;
-
-      const uKey = `${fKey}\0${data.nesting}\0${data.name}`;
-      if (openUnits.has(uKey)) {
-        appendUnit('END', openUnits.get(uKey));
-        openUnits.delete(uKey);
-      }
-
-      if (isFileEntry(data)) {
-        if (ev.type === 'test:fail') {
-          const ft = data.details?.error?.failureType;
-          if (ft !== 'subtestsFailed') {
-            sawPreError = true;
-            fileHasError.add(fKey);
-            const msg = fileStderr.get(fKey) || formatNodeTestError(data.details?.error);
-            emitEvent({ event: 'pre_error', message: msg });
-          }
-        }
-        return;
-      }
-
+    if (ev.type === 'test:stdout' && data.message) {
+      process.stdout.write(data.message);
+      return;
+    }
+    if (ev.type === 'test:stderr' && data.message) {
+      process.stderr.write(data.message);
+      if (fKey) fileStderr.set(fKey, `${fileStderr.get(fKey) || ''}${data.message}`);
+      return;
+    }
+    if (ev.type === 'test:dequeue') {
+      if (isFileEntry(data)) return;
+      const st = dequeueStacks.get(fKey) || [];
+      st[data.nesting] = data.name;
+      st.length = data.nesting + 1;
+      dequeueStacks.set(fKey, st);
+      const unitId = `${relFile} > ${st.join(' > ')}`;
+      openUnits.set(`${fKey}\0${data.nesting}\0${data.name}`, unitId);
+      appendUnit('START', unitId);
+      return;
+    }
+    if (ev.type === 'test:start') {
+      if (isFileEntry(data)) return;
       const st = startStacks.get(fKey) || [];
       st[data.nesting] = data.name;
       st.length = data.nesting + 1;
-      const fullTitle = st.join(' > ');
-      const isSuite = data.details?.type === 'suite';
-      if (isSuite) {
-        if (ev.type === 'test:fail' && data.details?.error?.failureType !== 'subtestsFailed') {
-          sawPreError = true;
-          fileHasError.add(fKey);
-          emitEvent({ event: 'pre_error', message: formatNodeTestError(data.details?.error) });
-        }
-        return;
-      }
+      startStacks.set(fKey, st);
+      emitEvent({ event: 'start', file: relFile, test: st.join(' > ') });
+      return;
+    }
+    if (ev.type === 'test:summary') {
+      if (fKey) summarizedFiles.add(fKey);
+      return;
+    }
+    if (ev.type !== 'test:pass' && ev.type !== 'test:fail') return;
 
-      if (input.all) {
-        const id = `${relFile}::${fullTitle}`;
-        if (ev.type === 'test:fail') {
-          sawFailure = true;
-          failedIDs.add(id);
-          const excerpt = formatNodeTestError(data.details?.error);
-          process.stderr.write(`FAIL ${id}: ${excerpt}\n`);
-          emitEvent({ event: 'fail', id, file: relFile, test: fullTitle, excerpt });
-        } else if (!passedIDs.has(id) && !failedIDs.has(id)) {
-          passedIDs.add(id);
-          emitEvent({ event: 'pass', id });
-        }
-        return;
-      }
+    const uKey = `${fKey}\0${data.nesting}\0${data.name}`;
+    if (openUnits.has(uKey)) {
+      appendUnit('END', openUnits.get(uKey));
+      openUnits.delete(uKey);
+    }
 
-      const matchers = casesByFile.get(normKey(relFile)) || [];
-      const matched = matchers.filter(m => m.match(fullTitle));
-      if (matched.length === 0) return;
-      for (const m of matched) {
-        matchedCounts.set(m.id, (matchedCounts.get(m.id) || 0) + 1);
-        if (ev.type === 'test:fail') {
-          sawFailure = true;
-          failedIDs.add(m.id);
-          const excerpt = formatNodeTestError(data.details?.error);
-          process.stderr.write(`FAIL ${m.id}: ${excerpt}\n`);
-          emitEvent({ event: 'fail', id: m.id, file: m.file, test: fullTitle, excerpt });
-        } else if (m.kind === 'static' && !passedIDs.has(m.id) && !failedIDs.has(m.id)) {
+    if (isFileEntry(data)) {
+      if (ev.type === 'test:fail' && data.details?.error?.failureType !== 'subtestsFailed') {
+        sawPreError = true;
+        fileHasError.add(fKey);
+        const msg = fileStderr.get(fKey) || formatNodeTestError(data.details?.error);
+        emitEvent({ event: 'pre_error', message: msg });
+      }
+      return;
+    }
+
+    const st = startStacks.get(fKey) || [];
+    st[data.nesting] = data.name;
+    st.length = data.nesting + 1;
+    const fullTitle = st.join(' > ');
+    if (data.details?.type === 'suite') {
+      if (ev.type === 'test:fail' && data.details?.error?.failureType !== 'subtestsFailed') {
+        sawPreError = true;
+        fileHasError.add(fKey);
+        emitEvent({ event: 'pre_error', message: formatNodeTestError(data.details?.error) });
+      }
+      return;
+    }
+
+    if (input.all) {
+      const id = `${relFile}::${fullTitle}`;
+      if (ev.type === 'test:fail') {
+        sawFailure = true;
+        failedIDs.add(id);
+        const excerpt = formatNodeTestError(data.details?.error);
+        process.stderr.write(`FAIL ${id}: ${excerpt}\n`);
+        emitEvent({ event: 'fail', id, file: relFile, test: fullTitle, excerpt });
+      } else if (!passedIDs.has(id) && !failedIDs.has(id)) {
+        passedIDs.add(id);
+        emitEvent({ event: 'pass', id });
+      }
+      return;
+    }
+
+    const matchers = casesByFile.get(normKey(relFile)) || [];
+    const matched = matchers.filter(m => m.match(fullTitle));
+    if (matched.length === 0) {
+      if (ev.type === 'test:fail' && data.details?.error?.failureType !== 'subtestsFailed') {
+        sawPreError = true;
+        fileHasError.add(fKey);
+        emitEvent({ event: 'pre_error', message: formatNodeTestError(data.details?.error) });
+      }
+      return;
+    }
+    for (const m of matched) {
+      matchedCounts.set(m.id, (matchedCounts.get(m.id) || 0) + 1);
+      if (ev.type === 'test:fail') {
+        sawFailure = true;
+        failedIDs.add(m.id);
+        const excerpt = formatNodeTestError(data.details?.error);
+        process.stderr.write(`FAIL ${m.id}: ${excerpt}\n`);
+        emitEvent({ event: 'fail', id: m.id, file: m.file, test: fullTitle, excerpt });
+      } else if (m.kind === 'static' && !passedIDs.has(m.id) && !failedIDs.has(m.id)) {
+        passedIDs.add(m.id);
+        emitEvent({ event: 'pass', id: m.id });
+      }
+    }
+  };
+
+  await new Promise((done, fail) => {
+    for (const type of ['test:stdout', 'test:stderr', 'test:dequeue', 'test:start', 'test:pass', 'test:fail', 'test:summary']) {
+      stream.on(type, data => handleEvent({ type, data }));
+    }
+    stream.on('end', done);
+    stream.on('error', fail);
+    stream.resume();
+  });
+
+  let missingSummary = false;
+  const requireFileSummary = runOpts.isolation === 'process';
+  for (const abs of files) {
+    const fKey = normKey(abs);
+    if (requireFileSummary && !summarizedFiles.has(fKey) && !fileHasError.has(fKey)) {
+      missingSummary = true;
+    }
+    if (!input.all && !fileHasError.has(fKey) && (!requireFileSummary || summarizedFiles.has(fKey))) {
+      const relFile = repoRelFile(abs, repoRoot, cwdDir);
+      for (const m of casesByFile.get(normKey(relFile)) || []) {
+        if (m.kind === 'static') continue;
+        if ((matchedCounts.get(m.id) || 0) > 0 && !failedIDs.has(m.id) && !passedIDs.has(m.id)) {
           passedIDs.add(m.id);
           emitEvent({ event: 'pass', id: m.id });
         }
       }
-    };
-
-    await new Promise((done, fail) => {
-      for (const type of ['test:stdout', 'test:stderr', 'test:dequeue', 'test:start', 'test:pass', 'test:fail', 'test:summary']) {
-        stream.on(type, data => handleEvent({ type, data }));
-      }
-      stream.on('end', done);
-      stream.on('error', fail);
-      stream.resume();
-    });
-
-    const requireFileSummary = runOpts.isolation === 'process';
-    for (const abs of group.files) {
-      const fKey = normKey(abs);
-      if (requireFileSummary && !summarizedFiles.has(fKey) && !fileHasError.has(fKey)) {
-        missingSummary = true;
-      }
-      if (!input.all && !fileHasError.has(fKey) && (!requireFileSummary || summarizedFiles.has(fKey))) {
-        const relFile = repoRelFile(abs, repoRoot, cwdDir);
-        for (const m of casesByFile.get(normKey(relFile)) || []) {
-          if (m.kind === 'static') continue;
-          if ((matchedCounts.get(m.id) || 0) > 0 && !failedIDs.has(m.id) && !passedIDs.has(m.id)) {
-            passedIDs.add(m.id);
-            emitEvent({ event: 'pass', id: m.id });
-          }
-        }
-      }
     }
-    if (sawPreError) break;
   }
 
+  const currentExit = Number(process.exitCode) || 0;
   if (missingSummary) {
-    process.exit(0);
+    process.exit(currentExit);
   }
-  const exitCode = sawPreError || sawFailure ? 1 : 0;
-  if (groupDoneFile) {
-    writeFileSync(groupDoneFile, JSON.stringify({ sawPreError, sawFailure }), 'utf8');
-    process.exit(exitCode);
-  }
+  const exitCode = sawPreError || sawFailure ? (currentExit || 1) : currentExit;
   emitEvent({ event: 'done', exit_code: exitCode });
   process.exit(exitCode);
 }
 
-main().catch(err => {
-  const msg = err?.stack || err?.message || String(err);
-  emitEvent({ event: 'pre_error', message: msg });
-  process.stderr.write(`${msg}\n`);
-  process.exit(1);
-});
+if (process.env.THEORA_NODE_PRELOAD === '1') {
+  if (inputPath) {
+    const input = JSON.parse(readFileSync(inputPath, 'utf8'));
+    const cwdDir = process.cwd();
+    const repoRoot = input.repo_root || cwdDir;
+    installSelectionHooks(input, buildCasesByFile(input), repoRoot, cwdDir);
+  }
+} else {
+  main().catch(err => {
+    const msg = err?.stack || err?.message || String(err);
+    emitEvent({ event: 'pre_error', message: msg });
+    process.stderr.write(`${msg}\n`);
+    process.exit(1);
+  });
+}

@@ -34,6 +34,10 @@ function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function escapeGlobPath(p) {
+  return p.replace(/[\\*?[\]{}()!]/g, '\\$&');
+}
+
 function compileCaseMatcher(c) {
   const name = c.name || '';
   if (name === '*') {
@@ -53,16 +57,13 @@ function toVitestPattern(name) {
     if (body.startsWith('^')) body = body.slice(1);
     if (body.endsWith('$')) body = body.slice(0, -1);
     body = body.replaceAll(' > ', '(?: > |\\s+)');
-    return `^\\s*${body}$`;
+    return `^\\s*(?:${body})$`;
   }
   const parts = name.split(' > ').map(escapeRegExp);
   return `^\\s*${parts.join('(?: > |\\s+)')}$`;
 }
 
 function canonicalTitle(tc) {
-  if (Array.isArray(tc?.titlePath) && tc.titlePath.length > 0) {
-    return tc.titlePath.filter(Boolean).join(' > ');
-  }
   const parts = [];
   let cur = tc;
   while (cur && cur.type !== 'module') {
@@ -91,51 +92,36 @@ function formatErrors(errors) {
     .join('\n');
 }
 
+function collectModuleErrors(mod) {
+  const errs = [...(mod.errors() || [])];
+  const walk = node => {
+    for (const child of node.children || []) {
+      if (child.type === 'suite') {
+        errs.push(...(child.errors() || []));
+        walk(child);
+      }
+    }
+  };
+  walk(mod);
+  return errs;
+}
+
 function parseCliArgs(args, vitestNode) {
+  if (typeof vitestNode.parseCLI !== 'function' || typeof vitestNode.createCLI !== 'function') {
+    throw new Error('vitest/node CLI API is required');
+  }
   const list = Array.isArray(args) ? args : [];
-  if (typeof vitestNode.parseCLI === 'function') {
-    const parsed = vitestNode.parseCLI(['vitest', 'run', ...list], { allowUnknownOptions: false });
-    const opts = { ...(parsed.options || {}) };
-    const viteOverrides = {};
-    if (opts.configLoader) {
-      viteOverrides.configLoader = opts.configLoader;
-      delete opts.configLoader;
-    }
-    return { testOpts: opts, viteOverrides };
-  }
-  const testOpts = {};
+  const cli = vitestNode.createCLI({ allowUnknownOptions: false });
+  cli.parse(['node', '/index.js', 'run', ...list], { run: false });
+  cli.matchedCommand?.checkUnknownOptions();
+  const parsed = vitestNode.parseCLI(['vitest', 'run', ...list], { allowUnknownOptions: false });
+  const opts = { ...(parsed.options || {}) };
   const viteOverrides = {};
-  const valueFlags = new Set([
-    '--config', '-c', '--configLoader', '--environment', '--project',
-    '--maxWorkers', '--minWorkers', '--bail', '--root', '--pool',
-    '--testTimeout', '--hookTimeout', '--sequence',
-  ]);
-  const boolFlags = new Set([
-    '--silent', '--no-file-parallelism', '--fileParallelism', '--globals',
-    '--isolate', '--no-isolate', '--passWithNoTests', '--run',
-  ]);
-  for (let i = 0; i < list.length; i++) {
-    const arg = list[i];
-    if (arg === '--') break;
-    const eq = arg.indexOf('=');
-    const key = eq >= 0 ? arg.slice(0, eq) : arg;
-    const val = eq >= 0 ? arg.slice(eq + 1) : undefined;
-    if (valueFlags.has(key)) {
-      const next = val !== undefined ? val : list[++i];
-      if (next === undefined) throw new Error(`missing value for flag ${key}`);
-      if (key === '--configLoader') viteOverrides.configLoader = next;
-      else if (key === '--config' || key === '-c') testOpts.config = next;
-      else testOpts[key.replace(/^-+/, '')] = next;
-      continue;
-    }
-    if (boolFlags.has(key)) {
-      const prop = key.replace(/^--(?:no-)?/, '');
-      testOpts[prop] = !key.startsWith('--no-');
-      continue;
-    }
-    throw new Error(`unknown vitest argument: ${arg}`);
+  if (opts.configLoader) {
+    viteOverrides.configLoader = opts.configLoader;
+    delete opts.configLoader;
   }
-  return { testOpts, viteOverrides };
+  return { testOpts: opts, viteOverrides };
 }
 
 function resolveVitestNode(cwdDir) {
@@ -146,7 +132,10 @@ function resolveVitestNode(cwdDir) {
 
 function buildRunGroups(input, cwdDir) {
   if (input.all) {
-    return [{ filters: [], pattern: undefined }];
+    if (Array.isArray(input.files) && input.files.length > 0) {
+      return [{ include: input.files.map(escapeGlobPath), pattern: undefined }];
+    }
+    return [{ include: undefined, pattern: undefined }];
   }
   const byFile = new Map();
   for (const c of input.cases || []) {
@@ -156,27 +145,26 @@ function buildRunGroups(input, cwdDir) {
     byFile.get(rel).push(c);
   }
   const wildcardFiles = [];
-  const patternedFiles = [];
-  const patterns = [];
+  const byPattern = new Map();
   for (const [rel, cases] of byFile.entries()) {
-    const hasWild = cases.some(c => c.name === '*');
-    if (hasWild) {
+    if (cases.some(c => c.name === '*')) {
       wildcardFiles.push(rel);
       continue;
     }
-    patternedFiles.push(rel);
-    for (const c of cases) {
-      const pat = toVitestPattern(c.name);
-      if (pat) patterns.push(pat);
-    }
+    const pats = [...new Set(cases.map(c => toVitestPattern(c.name)).filter(Boolean))].sort();
+    const key = pats.join('|');
+    if (!byPattern.has(key)) byPattern.set(key, []);
+    byPattern.get(key).push(rel);
   }
   const groups = [];
   if (wildcardFiles.length > 0) {
-    groups.push({ filters: wildcardFiles, pattern: undefined });
+    groups.push({ include: wildcardFiles.sort().map(escapeGlobPath), pattern: undefined });
   }
-  if (patternedFiles.length > 0) {
-    const pattern = patterns.length > 0 ? new RegExp(patterns.join('|')) : undefined;
-    groups.push({ filters: patternedFiles, pattern });
+  for (const [key, files] of byPattern.entries()) {
+    groups.push({
+      include: files.sort().map(escapeGlobPath),
+      pattern: key ? new RegExp(key) : undefined,
+    });
   }
   return groups;
 }
@@ -219,6 +207,7 @@ async function main() {
   const matchedCounts = new Map();
   let sawPreError = false;
   let sawFailure = false;
+  let groupSawFailure = false;
 
   const createReporter = () => ({
     onTestCaseReady(tc) {
@@ -233,7 +222,7 @@ async function main() {
       const file = repoRelFile(rawFile, repoRoot, cwdDir);
       const title = canonicalTitle(tc);
       appendUnit('END', `${file} > ${title}`);
-      const res = typeof tc?.result === 'function' ? tc.result() : tc?.result;
+      const res = tc.result();
       const state = res?.state || 'pending';
       if (state === 'pending') return;
 
@@ -241,6 +230,7 @@ async function main() {
         const id = `${file}::${title}`;
         if (state === 'failed') {
           sawFailure = true;
+          groupSawFailure = true;
           failedIDs.add(id);
           emitEvent({ event: 'fail', id, file, test: title, excerpt: formatErrors(res?.errors) });
         } else if (state === 'passed' || state === 'skipped') {
@@ -259,6 +249,7 @@ async function main() {
         matchedCounts.set(m.id, (matchedCounts.get(m.id) || 0) + 1);
         if (state === 'failed') {
           sawFailure = true;
+          groupSawFailure = true;
           failedIDs.add(m.id);
           emitEvent({ event: 'fail', id: m.id, file: m.file, test: title, excerpt: formatErrors(res?.errors) });
         } else if ((state === 'passed' || state === 'skipped') && m.kind === 'static') {
@@ -272,7 +263,7 @@ async function main() {
     onTestModuleEnd(mod) {
       const rawFile = mod?.moduleId || mod?.relativeModuleId || '';
       const file = repoRelFile(rawFile, repoRoot, cwdDir);
-      const modErrors = typeof mod?.errors === 'function' ? mod.errors() : (mod?.errors || []);
+      const modErrors = collectModuleErrors(mod);
       if (modErrors.length > 0) {
         sawPreError = true;
         emitEvent({ event: 'pre_error', message: formatErrors(modErrors) });
@@ -299,6 +290,7 @@ async function main() {
   const groups = buildRunGroups(input, cwdDir);
   let exitCode = 0;
   for (const group of groups) {
+    groupSawFailure = false;
     const testOpts = {
       watch: false,
       run: true,
@@ -308,18 +300,16 @@ async function main() {
       ...parsedArgs.testOpts,
       reporters: ['default', createReporter()],
     };
+    if (group.include) {
+      testOpts.include = group.include;
+      testOpts.exclude = [];
+    }
     if (group.pattern) testOpts.testNamePattern = group.pattern;
-    if (input.all && Array.isArray(input.include) && input.include.length > 0) {
-      testOpts.include = input.include;
-    }
-    if (input.all && Array.isArray(input.exclude) && input.exclude.length > 0) {
-      testOpts.exclude = input.exclude;
-    }
     const viteOverrides = {
       ...parsedArgs.viteOverrides,
       cacheDir: input.cache_dir,
     };
-    const vitest = await vitestNode.startVitest('test', group.filters, testOpts, viteOverrides);
+    const vitest = await vitestNode.startVitest('test', [], testOpts, viteOverrides);
     if (!vitest) {
       sawPreError = true;
       emitEvent({ event: 'pre_error', message: 'startVitest returned empty instance' });
@@ -327,9 +317,14 @@ async function main() {
       break;
     }
     await vitest.close();
-    if (process.exitCode && process.exitCode !== 0) {
-      exitCode = process.exitCode;
+    const groupExit = Number(process.exitCode) || 0;
+    if (groupExit !== 0) {
+      exitCode = exitCode || groupExit;
       process.exitCode = 0;
+      if (!groupSawFailure && !sawPreError) {
+        sawPreError = true;
+        emitEvent({ event: 'pre_error', message: `vitest exited with code ${groupExit}` });
+      }
     }
     if (sawPreError) break;
   }
