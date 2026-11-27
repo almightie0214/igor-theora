@@ -11,6 +11,7 @@ import (
 func TestAnalyzeGoCacheAndInterfaces(t *testing.T) {
 	t.Run("partial_cache_hit_lazy_load_and_reverse_impl_update", testGoPartialCacheAndInterfaces)
 	t.Run("generic_concrete_instance_interface_matching_and_cache", testGoGenericInterfaceMatchingAndCache)
+	t.Run("generic_multi_return_ctor_interface_matching_and_cache", testGoGenericMultiReturnCtorAndCache)
 	t.Run("corrupted_cache_recovery", testGoCorruptedCacheRecovery)
 	t.Run("embed_reads_and_string_refs", testGoEmbedReadsAndStringRefs)
 	t.Run("reflect_method_by_name_declared_minimal_and_const", testGoReflectMethodByName)
@@ -173,6 +174,76 @@ func TestUseBox(t *testing.T) {
 	assertHasEdge(t, g3, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
 	if r := Reachable(g3, ChangedDecls(g2, g3, []string{"impl/box.go"})); !r["consumer/use.go#func:Use"] || !r["app/app_test.go#test:TestUseBox"] {
 		t.Fatalf("generic Box.Get change did not reach Use/TestUseBox: %v", r)
+	}
+}
+
+func testGoGenericMultiReturnCtorAndCache(t *testing.T) {
+	root := t.TempDir()
+	cacheDir := filepath.Join(t.TempDir(), "generic-ctor-cache")
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod": "module example.com/genctor\n\ngo 1.26\n",
+		"impl/box.go": `package impl
+
+type Box[T any] struct { V T }
+func (b Box[T]) Get() T { return b.V }
+func New[T any]() (Box[T], error) { return Box[T]{}, nil }
+
+type Other[T any] struct { V T }
+func (o Other[T]) Get() T { return o.V }
+func NewOther[T any]() (Other[T], error) { return Other[T]{}, nil }
+`,
+		"wire/wire.go": `package wire
+
+import "example.com/genctor/impl"
+
+func Warm() {
+	_, _ = impl.New[int]()
+	_, _ = impl.NewOther[string]()
+}
+`,
+		"consumer/use.go": `package consumer
+
+type Getter interface { Get() int }
+func Use(g Getter, err error) int { return g.Get() }
+`,
+		"app/app_test.go": `package app
+
+import (
+	"testing"
+	"example.com/genctor/consumer"
+	"example.com/genctor/impl"
+)
+
+func TestMultiReturnCtor(t *testing.T) { _ = consumer.Use(impl.New[int]()) }
+`,
+	})
+
+	// 1) Cold build without any explicit Box[int] type expression anywhere: Use -> Box.Get must resolve, Other[string] excluded.
+	g1 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	assertHasEdge(t, g1, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
+	assertNoEdge(t, g1, "consumer/use.go#func:Use", "impl/box.go#method:Other.Get")
+
+	// 2) Partial cache hit #1: impl & wire hit cache (cached multi-return Box[int] summary), consumer modified.
+	writeFixtureFiles(t, root, map[string]string{
+		"consumer/use.go": "package consumer\n\ntype Getter interface { Get() int }\nfunc Use(g Getter, err error) int { return g.Get() + 1 }\n",
+	})
+	g2 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if g2.Stats.CacheHits != 2 {
+		t.Fatalf("generic ctor partial hit #1 CacheHits = %d, want 2 (impl + wire)", g2.Stats.CacheHits)
+	}
+	assertHasEdge(t, g2, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
+
+	// 3) Partial cache hit #2: consumer hits cache, impl/box.go modified -> Box.Get change reaches Use and TestMultiReturnCtor.
+	writeFixtureFiles(t, root, map[string]string{
+		"impl/box.go": "package impl\n\ntype Box[T any] struct { V T }\nfunc (b Box[T]) Get() T { v := b.V; return v }\nfunc New[T any]() (Box[T], error) { return Box[T]{}, nil }\n\ntype Other[T any] struct { V T }\nfunc (o Other[T]) Get() T { return o.V }\nfunc NewOther[T any]() (Other[T], error) { return Other[T]{}, nil }\n",
+	})
+	g3 := buildGoOnlyGraph(t, root, cacheDir, nil)
+	if g3.Stats.CacheHits != 1 {
+		t.Fatalf("generic ctor partial hit #2 CacheHits = %d, want 1 (consumer)", g3.Stats.CacheHits)
+	}
+	assertHasEdge(t, g3, "consumer/use.go#func:Use", "impl/box.go#method:Box.Get", EdgeResolved)
+	if r := Reachable(g3, ChangedDecls(g2, g3, []string{"impl/box.go"})); !r["consumer/use.go#func:Use"] || !r["app/app_test.go#test:TestMultiReturnCtor"] {
+		t.Fatalf("multi-return Box.Get change did not reach Use/TestMultiReturnCtor: %v", r)
 	}
 }
 
