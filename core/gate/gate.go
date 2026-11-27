@@ -42,6 +42,7 @@ type Options struct {
 	Stdin           string
 	Observe         func(Progress)
 	CommandOptions  []CommandOptions // Indexed by commands, excluding affected selection.
+	Tests           []TestOption
 	Prepare         []PrepareOption
 	PrepareCacheDir string          // Default: <dir>/.theora/prepare.
 	Prepared        bool            // Caller already ran Prepare; deliver PreparedResults without re-running.
@@ -54,6 +55,7 @@ type CommandOptions struct {
 	ExpectFailure bool
 	TaskEnv       bool
 	LiteralArgs   bool          // Auxiliary checks use argv literally, not gate placeholders.
+	AfterTests    bool          // Run after the structured Tests stage instead of before it.
 	Paths         []string      // Optional path filter patterns (prefix dir/, ** glob, ! negation).
 	Input         *CommandInput // Optional per-command input; nil falls back to Options-level input.
 	JUnit         *JUnitOptions // Optional JUnit XML report location and root directory.
@@ -105,6 +107,9 @@ func newCommandProgress(opts Options, argv []string, step, steps int, packages [
 }
 
 func (p *commandProgress) emit(result *CommandResult) {
+	if result != nil && (result.Stage != "" || result.Selector) {
+		result.DefinitionIndex = -1
+	}
 	if p.observe != nil {
 		progress := p.Progress
 		progress.Result = result
@@ -191,7 +196,9 @@ type Report struct {
 type CommandResult struct {
 	Argv                             []string
 	DefinitionArgv                   []string     `json:"-"` // Unexpanded definition argv when executed via Run.
+	DefinitionIndex                  int          `json:"-"` // 0-based index in definition commands; -1 for stage/selector runs.
 	JUnit                            *JUnitResult `json:"-"` // Raw JUnit XML collected from the command's report file.
+	TestReport                       *TestReport  `json:"-"` // Structured runner report for Stage == "test" commands.
 	ExitCode                         int
 	Stdout, Stderr                   []byte
 	StdoutTruncated, StderrTruncated bool
@@ -251,7 +258,13 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	if err != nil {
 		return report, err
 	}
-	prepareSteps, totalSteps, prepareCleanup, err := runPreparePhase(ctx, dir, commands, opts, &report)
+	prepSteps := len(opts.Prepare)
+	if opts.Prepared {
+		prepSteps = len(opts.PreparedResults)
+	}
+	totalSteps := prepSteps + expectedCommandSteps(commands, opts) + len(opts.Tests)
+	stepOpts := withTotalSteps(opts, totalSteps)
+	prepareSteps, _, prepareCleanup, err := runPreparePhase(ctx, dir, commands, stepOpts, &report)
 	defer func() {
 		if cleanupErr := prepareCleanup(); cleanupErr != nil {
 			runErr = errors.Join(runErr, cleanupErr)
@@ -261,11 +274,11 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	if err != nil {
 		return report, err
 	}
-	sel, err := prepareSelection(ctx, dir, commands, selectionOptions(opts, prepareSteps, totalSteps), &report)
+	sel, err := prepareSelection(ctx, dir, commands, selectionOptions(stepOpts, prepareSteps, totalSteps), &report)
 	if err != nil {
 		return report, err
 	}
-	steps := prepareSteps + sel.steps
+	steps := prepareSteps + sel.steps + len(opts.Tests)
 	writer := changedFileWriter{baseDir: opts.TempDir}
 	units := unitFileSet{dir: opts.TempDir}
 	defer func() {
@@ -274,47 +287,72 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 			report.Passed = false
 		}
 	}()
-	for i, argv := range commands {
-		command := commandOption(opts, i)
-		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, sel.packages[i], command.LiteralArgs)
-		if reason := skipCommandReason(sel, i); reason != "" {
-			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), DefinitionArgv: append([]string(nil), argv...), Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure})
-			p.emit(&report.Commands[len(report.Commands)-1])
-			continue
-		}
-		changedPath := ""
-		if sel.usesChangedFile[i] {
-			changedPath, err = writer.write(sel.changes[i], sel.units[i])
-			if err != nil {
-				return report, err
-			}
-		}
-		expanded := expandCommandArgs(argv, sel.packages[i], changedPath, command.LiteralArgs)
-		commandDir := dir
-		if command.Dir != "" {
-			commandDir = command.Dir
-		}
-		if err := PrepareJUnit(commandDir, command.JUnit); err != nil {
-			return report, err
-		}
-		result, err := runCommand(ctx, commandDir, expanded, opts, p, command, units.path(len(report.Commands)+1))
-		if !slices.Equal(expanded, argv) {
-			result.DefinitionArgv = append([]string(nil), argv...)
-		}
-		if rmErr := CollectJUnit(commandDir, command.JUnit, &result); rmErr != nil {
-			err = errors.Join(err, rmErr)
-		}
-		report.Commands = append(report.Commands, result)
-		p.emit(&report.Commands[len(report.Commands)-1])
-		if err != nil {
-			return report, err
-		}
+	if err := runCommandsPhase(ctx, dir, commands, opts, sel, steps, false, &writer, &units, &report); err != nil {
+		return report, err
+	}
+	if err := runTestsPhase(ctx, dir, opts, steps, &units, &report); err != nil {
+		return report, err
+	}
+	if err := runCommandsPhase(ctx, dir, commands, opts, sel, steps, true, &writer, &units, &report); err != nil {
+		return report, err
 	}
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
 	report.Passed = true
 	return report, nil
+}
+
+func runCommandsPhase(ctx context.Context, dir string, commands [][]string, opts Options, sel runSelection, steps int, afterTests bool, writer *changedFileWriter, units *unitFileSet, report *Report) error {
+	for i, argv := range commands {
+		command := commandOption(opts, i)
+		if command.AfterTests != afterTests {
+			continue
+		}
+		if err := runOneGateCommand(ctx, dir, i, argv, command, opts, sel, steps, writer, units, report); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runOneGateCommand(ctx context.Context, dir string, i int, argv []string, command CommandOptions, opts Options, sel runSelection, steps int, writer *changedFileWriter, units *unitFileSet, report *Report) error {
+	p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, sel.packages[i], command.LiteralArgs)
+	if reason := skipCommandReason(sel, i); reason != "" {
+		report.Commands = append(report.Commands, CommandResult{
+			Argv: append([]string(nil), argv...), DefinitionArgv: append([]string(nil), argv...),
+			DefinitionIndex: i, Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure,
+		})
+		p.emit(&report.Commands[len(report.Commands)-1])
+		return nil
+	}
+	changedPath := ""
+	if sel.usesChangedFile[i] {
+		var err error
+		changedPath, err = writer.write(sel.changes[i], sel.units[i])
+		if err != nil {
+			return err
+		}
+	}
+	expanded := expandCommandArgs(argv, sel.packages[i], changedPath, command.LiteralArgs)
+	commandDir := dir
+	if command.Dir != "" {
+		commandDir = command.Dir
+	}
+	if err := PrepareJUnit(commandDir, command.JUnit); err != nil {
+		return err
+	}
+	result, err := runCommand(ctx, commandDir, expanded, opts, p, command, units.path(len(report.Commands)+1))
+	result.DefinitionIndex = i
+	if !slices.Equal(expanded, argv) {
+		result.DefinitionArgv = append([]string(nil), argv...)
+	}
+	if rmErr := CollectJUnit(commandDir, command.JUnit, &result); rmErr != nil {
+		err = errors.Join(err, rmErr)
+	}
+	report.Commands = append(report.Commands, result)
+	p.emit(&report.Commands[len(report.Commands)-1])
+	return err
 }
 
 func skipCommandReason(sel runSelection, i int) string {
@@ -332,9 +370,33 @@ func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (C
 	return runCommand(ctx, dir, argv, opts, nil, CommandOptions{}, "")
 }
 
-func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions, unitFile string) (result CommandResult, resultErr error) {
+func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions, unitFile string) (CommandResult, error) {
+	return runCommandExec(ctx, dir, argv, opts, p, command, unitFile, nil, nil)
+}
+
+func prepareCommandEnv(opts Options, command CommandOptions, unitFile string, extraEnv []string) ([]string, func() error, error) {
+	env := Environment(opts.Env)
+	cleanup := noopCleanup
+	if opts.TaskEnv || command.TaskEnv {
+		var err error
+		env, cleanup, err = taskEnvironment(opts.Env)
+		if err != nil {
+			return nil, noopCleanup, err
+		}
+	}
+	// Per-command paths and runner env vars are appended directly rather than exposed through Environment.
+	if unitFile != "" {
+		env = append(env, "THEORA_UNIT_FILE="+unitFile)
+	}
+	if len(extraEnv) > 0 {
+		env = append(env, extraEnv...)
+	}
+	return env, cleanup, nil
+}
+
+func runCommandExec(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress, command CommandOptions, unitFile string, extraEnv []string, stdoutSink func(*idleWatch, *cappedOutput) io.Writer) (result CommandResult, resultErr error) {
 	started := time.Now()
-	result = CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
+	result = CommandResult{Argv: append([]string(nil), argv...), DefinitionIndex: -1, ExitCode: -1, Label: command.Label, ExpectFailure: command.ExpectFailure}
 	// Record the final error after cleanup has had a chance to add to it.
 	defer func() { result.executionFailed = resultErr != nil }()
 	opts, err := checkedOptions(opts)
@@ -351,25 +413,17 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	env := Environment(opts.Env)
-	if opts.TaskEnv || command.TaskEnv {
-		var cleanup func() error
-		env, cleanup, err = taskEnvironment(opts.Env)
-		if err != nil {
-			return result, err
-		}
-		defer func() {
-			if err := cleanup(); err != nil {
-				resultErr = errors.Join(resultErr, fmt.Errorf("remove gh configuration directory: %w", err))
-			}
-		}()
+	env, cleanupEnv, err := prepareCommandEnv(opts, command, unitFile, extraEnv)
+	if err != nil {
+		return result, err
 	}
+	defer func() {
+		if err := cleanupEnv(); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("remove gh configuration directory: %w", err))
+		}
+	}()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, env
-	// The unit file is a per-command value, so it is appended here rather than allowed through Environment.
-	if unitFile != "" {
-		cmd.Env = append(cmd.Env, "THEORA_UNIT_FILE="+unitFile)
-	}
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
@@ -379,6 +433,9 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	stdout := cappedOutput{limit: opts.OutputLimit, progress: p, idle: watch, tail: tail}
 	stderr := cappedOutput{limit: opts.OutputLimit, idle: watch, tail: tail}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if stdoutSink != nil {
+		cmd.Stdout = stdoutSink(watch, &stdout)
+	}
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
 	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false, false)

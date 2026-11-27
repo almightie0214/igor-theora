@@ -64,6 +64,8 @@ func commandFailures(command CommandResult) []FailureItem {
 		return nil
 	case command.regression == regressionBasePassed:
 		return []FailureItem{{Kind: FailureBasePassed, Argv: defArgv, Key: failureKey(FailureBasePassed, defArgv)}}
+	case command.Stage == "test" || command.TestReport != nil:
+		return structuredTestFailures(command, defArgv)
 	case command.ExitCode == 0 && !command.executionFailed:
 		return nil
 	}
@@ -81,6 +83,33 @@ func commandFailures(command CommandResult) []FailureItem {
 	}
 	if items := goFailureItems(defArgv, string(command.Stdout), string(command.Stderr)); len(items) > 0 {
 		return items
+	}
+	return []FailureItem{commandFailureItem(command, defArgv)}
+}
+
+func structuredTestFailures(command CommandResult, defArgv []string) []FailureItem {
+	rep := command.TestReport
+	if command.ExitCode == 0 && !command.executionFailed && (rep == nil || (len(rep.Failed) == 0 && !rep.PreTestError)) {
+		return nil
+	}
+	if rep != nil && len(rep.Failed) > 0 {
+		items := make([]FailureItem, 0, len(rep.Failed))
+		for _, f := range rep.Failed {
+			name := f.Test
+			if name == "" {
+				name = f.ID
+			}
+			items = append(items, testFailureItem(defArgv, rep.Runner, f.Package, f.File, name, f.Excerpt))
+		}
+		return items
+	}
+	if command.StdoutTruncated || command.StderrTruncated {
+		return nil
+	}
+	if rep == nil || rep.Runner == "go" {
+		if items := goPackageFailureItems(defArgv, string(command.Stdout), string(command.Stderr)); len(items) > 0 {
+			return items
+		}
 	}
 	return []FailureItem{commandFailureItem(command, defArgv)}
 }
@@ -395,19 +424,36 @@ func goFailureItems(argv []string, stdout, stderr string) []FailureItem {
 			items = append(items, leafTestFailures(argv, pkg, names, scan.testExcerpts[pkg])...)
 			continue
 		}
-		excerpt := scan.packageExcerpt(pkg)
-		for _, marker := range slices.Sorted(maps.Keys(scan.pkgMarkers[pkg])) {
-			testKey := failureKey(FailureGoPackage, nil, []byte(pkg), []byte(marker))
-			items = append(items, FailureItem{
-				Kind:    FailureGoPackage,
-				Argv:    argv,
-				Package: pkg,
-				Test:    marker,
-				Key:     failureKey(FailureGoPackage, argv, []byte(pkg), []byte(marker)),
-				TestKey: testKey,
-				LoopKey: loopFailureKey(testKey, excerpt),
-			})
-		}
+		items = append(items, packageFailureItems(argv, pkg, scan)...)
+	}
+	return items
+}
+
+func goPackageFailureItems(argv []string, stdout, stderr string) []FailureItem {
+	scan := newGoFailureScan()
+	scan.scanStdout(stdout)
+	scan.scanStderr(stderr)
+	var items []FailureItem
+	for _, pkg := range slices.Sorted(maps.Keys(scan.pkgMarkers)) {
+		items = append(items, packageFailureItems(argv, pkg, scan)...)
+	}
+	return items
+}
+
+func packageFailureItems(argv []string, pkg string, scan *goFailureScan) []FailureItem {
+	excerpt := scan.packageExcerpt(pkg)
+	var items []FailureItem
+	for _, marker := range slices.Sorted(maps.Keys(scan.pkgMarkers[pkg])) {
+		testKey := failureKey(FailureGoPackage, nil, []byte(pkg), []byte(marker))
+		items = append(items, FailureItem{
+			Kind:    FailureGoPackage,
+			Argv:    argv,
+			Package: pkg,
+			Test:    marker,
+			Key:     failureKey(FailureGoPackage, argv, []byte(pkg), []byte(marker)),
+			TestKey: testKey,
+			LoopKey: loopFailureKey(testKey, excerpt),
+		})
 	}
 	return items
 }
