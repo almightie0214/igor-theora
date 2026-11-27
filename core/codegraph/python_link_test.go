@@ -473,10 +473,23 @@ class CustomLoader:
 il = CustomLoader()
 def calls_shadowed_imports(n): return import_module(n) + il.import_module(n)
 `,
+		"pkg/service.py": "class Service:\n    def execute(self): return 1\n",
+		"pkg/holder.py":  "from .service import Service\nclass Holder:\n    def __init__(self): self.worker = Service()\n",
+		"tests/test_dispatch.py": "from pkg.holder import Holder\ndef test_dispatch():\n    h = Holder()\n    name = 'execute'\n    return getattr(h.worker, name)()\n" +
+			"def test_vars():\n    h = Holder()\n    return vars(h.worker)['execute']()\n",
 	})
 	g := buildPythonGraph(t, root, cacheDir, nil, nil)
-	if g.Stats.UndeclaredDynamicSites != 3 {
-		t.Fatalf("UndeclaredDynamicSites = %d, want 3", g.Stats.UndeclaredDynamicSites)
+	if g.Stats.UndeclaredDynamicSites != 5 {
+		t.Fatalf("UndeclaredDynamicSites = %d, want 5", g.Stats.UndeclaredDynamicSites)
+	}
+	// Attribute receivers reuse the general receiver path: only the attribute's class methods (defined in another module).
+	for _, fn := range []DeclID{"tests/test_dispatch.py#test:test_dispatch", "tests/test_dispatch.py#test:test_vars"} {
+		assertEdgeTargets(t, g, fn, EdgeDynamicMinimal, []DeclID{"pkg/service.py#method:Service.execute"})
+	}
+	writePyFiles(t, root, map[string]string{"pkg/service.py": "class Service:\n    def execute(self): return 2\n"})
+	g2 := buildPythonGraph(t, root, cacheDir, nil, nil)
+	if reach := Reachable(g2, ChangedDecls(g, g2, []string{"pkg/service.py"})); !reach["tests/test_dispatch.py#test:test_dispatch"] || !reach["tests/test_dispatch.py#test:test_vars"] {
+		t.Fatalf("Service.execute edit must reach dynamic attribute-receiver tests: %v", reach)
 	}
 	assertEdgeTargets(t, g, "pkg/dispatch.py#func:declared_getattr", EdgeDynamicDeclared, []DeclID{"pkg/dispatch.py#method:Router.route_a"})
 	assertEdgeTargets(t, g, "pkg/dispatch.py#func:undeclared_getattr", EdgeDynamicMinimal, []DeclID{"pkg/dispatch.py#method:Router.route_a", "pkg/dispatch.py#method:Router.route_b"})

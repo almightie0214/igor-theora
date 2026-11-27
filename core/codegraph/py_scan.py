@@ -608,8 +608,10 @@ class BodyScanner(ast.NodeVisitor):
         return False
 
     def _append_dyn_recv(self, kind, site, obj):
-        rk, rn, rbinds = self._describe_receiver(obj) if obj is not None else ("", "", [])
-        self.dynamics.append({"kind": kind, "site": site, "receiver": rn, "receiver_kind": rk, **({"bindings": rbinds} if rbinds else {})})
+        rec = {"kind": kind, "site": site, "receiver": "", "receiver_kind": ""}
+        if obj is not None:
+            rec.update(self._describe_receiver(obj))
+        self.dynamics.append(rec)
 
     def _check_subscript_dynamic(self, fn, site):
         kinds, has_other = self._classify_dynamic_fn(fn.value.func)
@@ -622,8 +624,16 @@ class BodyScanner(ast.NodeVisitor):
 
     def _describe_receiver(self, obj):
         if isinstance(obj, ast.Name):
-            return self._describe_name_receiver(obj.id)
-        return ("type", t, []) if (isinstance(obj, ast.Call) and (t := self.infer_type(obj)) and "?" not in t.split("|") and t not in BUILTIN_TYPES) else ("unknown", "", [])
+            rk, rn, rbinds = self._describe_name_receiver(obj.id)
+            return {"receiver_kind": rk, "receiver": rn, **({"bindings": rbinds} if rbinds else {})}
+        if isinstance(obj, ast.Call) and (t := self.infer_type(obj)) and "?" not in t.split("|") and t not in BUILTIN_TYPES:
+            return {"receiver_kind": "type", "receiver": t}
+        kind, steps, bindings, local_flag, builtin_flag, rec_type = self._extract_steps(obj)
+        if kind != "steps" or builtin_flag:
+            return {"receiver_kind": "unknown"}
+        rec = {"receiver_kind": "steps", "steps": steps, "receiver_local": local_flag}
+        rec.update({k: v for k, v in (("bindings", bindings), ("receiver_type", rec_type)) if v})
+        return rec
 
     def _describe_name_receiver(self, name):
         if self.self_param and name == self.self_param:

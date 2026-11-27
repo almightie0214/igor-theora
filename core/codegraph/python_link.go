@@ -312,31 +312,28 @@ func (l *pyLinker) dynamicFallbacks(scope pyScope, dyn pyDynamicRecord) []DeclID
 }
 
 func (l *pyLinker) receiverFallbacks(scope pyScope, dyn pyDynamicRecord) []DeclID {
-	var out []DeclID
+	var vals []pyVal
 	switch dyn.ReceiverKind {
 	case "self":
 		return l.classAllMethods(scope.clsID, false)
 	case "type":
-		for _, v := range l.evalTypeExpr(scope.file, scope.localImports, dyn.Receiver, make(map[string]bool)) {
-			if v.kind == pyValUnknown {
-				return nil
-			}
-			out = l.appendValFallbacks(out, v, v.exact)
-		}
+		vals = l.evalTypeExpr(scope.file, scope.localImports, dyn.Receiver, make(map[string]bool))
 	case "local":
-		for _, v := range scope.varVals[dyn.Receiver] {
-			if v.kind == pyValUnknown {
-				return nil
-			}
-			out = l.appendValFallbacks(out, v, v.exact)
-		}
+		vals = scope.varVals[dyn.Receiver]
+	case "steps":
+		vals = l.evalReceiverSteps(scope, dyn.Steps, dyn.Bindings, dyn.ReceiverLocal, dyn.ReceiverType)
 	case "bindings":
-		for _, v := range l.evalBindings(scope.file, scope.localImports, dyn.Bindings, make(map[string]bool), make(map[string]bool)) {
-			if v.kind == pyValUnknown {
-				return nil
-			}
-			out = l.appendValFallbacks(out, v, false)
+		vals = l.evalBindings(scope.file, scope.localImports, dyn.Bindings, make(map[string]bool), make(map[string]bool))
+		for i := range vals {
+			vals[i].exact = false
 		}
+	}
+	var out []DeclID
+	for _, v := range vals {
+		if v.kind == pyValUnknown {
+			return nil
+		}
+		out = l.appendValFallbacks(out, v, v.exact)
 	}
 	slices.Sort(out)
 	return out

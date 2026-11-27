@@ -124,12 +124,15 @@ type pyRefRecord struct {
 }
 
 type pyDynamicRecord struct {
-	Kind         string   `json:"kind"`
-	Site         string   `json:"site,omitempty"`
-	Receiver     string   `json:"receiver,omitempty"`
-	ReceiverKind string   `json:"receiver_kind,omitempty"`
-	Bindings     []string `json:"bindings,omitempty"`
-	Prefix       string   `json:"prefix,omitempty"`
+	Kind          string       `json:"kind"`
+	Site          string       `json:"site,omitempty"`
+	Receiver      string       `json:"receiver,omitempty"`
+	ReceiverKind  string       `json:"receiver_kind,omitempty"`
+	Bindings      []string     `json:"bindings,omitempty"`
+	Steps         []pyPathStep `json:"steps,omitempty"`
+	ReceiverLocal bool         `json:"receiver_local,omitempty"`
+	ReceiverType  string       `json:"receiver_type,omitempty"`
+	Prefix        string       `json:"prefix,omitempty"`
 }
 
 type pyFixture struct {
