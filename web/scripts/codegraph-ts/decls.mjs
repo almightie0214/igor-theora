@@ -59,10 +59,14 @@ function isPureExpr(rawExpr, allowGetters = true) {
   return ts.isObjectLiteralExpression(expr) && expr.properties.every(p => isPureObjProp(p, allowGetters));
 }
 
+const isComputedKeyPure = name => !name || !ts.isComputedPropertyName(name) || isPureKeyExpr(name.expression);
+
 function isPureObjProp(prop, allowGetters) {
-  const keyOk = !ts.isComputedPropertyName(prop.name) || isPureKeyExpr(prop.name.expression);
-  if (ts.isPropertyAssignment(prop)) return keyOk && isPureExpr(prop.initializer, allowGetters);
-  return keyOk && (ts.isMethodDeclaration(prop) || ts.isSetAccessorDeclaration(prop) || (allowGetters && ts.isGetAccessorDeclaration(prop)));
+  if (ts.isPropertyAssignment(prop)) return isComputedKeyPure(prop.name) && isPureExpr(prop.initializer, allowGetters);
+  if (ts.isMethodDeclaration(prop) || ts.isSetAccessorDeclaration(prop) || (allowGetters && ts.isGetAccessorDeclaration(prop))) {
+    return isComputedKeyPure(prop.name);
+  }
+  return false;
 }
 
 function bindingElemExprs(el) {
@@ -74,7 +78,7 @@ function bindingElemExprs(el) {
 
 function isPureBindingElement(el) {
   if (ts.isOmittedExpression(el)) return true;
-  if (el.propertyName && ts.isComputedPropertyName(el.propertyName) && !isPureKeyExpr(el.propertyName.expression)) return false;
+  if (!isComputedKeyPure(el.propertyName)) return false;
   if (ts.isIdentifier(el.name)) return !el.initializer || isPureExpr(el.initializer);
   return (!el.initializer || isPureDestructuredInit(el.name, el.initializer)) && el.name.elements.every(isPureBindingElement);
 }
@@ -101,8 +105,7 @@ function hasImpureExtends(cls) {
 function isPureClassLike(cls) {
   if (hasDecorators(cls) || hasImpureExtends(cls)) return false;
   return cls.members.every(m => {
-    if (ts.isClassStaticBlockDeclaration(m) || hasDecorators(m)) return false;
-    if (m.name && ts.isComputedPropertyName(m.name) && !isPureKeyExpr(m.name.expression)) return false;
+    if (ts.isClassStaticBlockDeclaration(m) || hasDecorators(m) || !isComputedKeyPure(m.name)) return false;
     if (ts.isFunctionLike(m) && m.parameters.some(hasDecorators)) return false;
     return !hasModifier(m, ts.SyntaxKind.StaticKeyword) || !ts.isPropertyDeclaration(m)
       || !m.initializer || isPureExpr(m.initializer);
@@ -149,7 +152,7 @@ function pushExportModifiers(node, out) {
 const VAR_DECL_FLAG_MASK = ts.NodeFlags.Const | ts.NodeFlags.Let | ts.NodeFlags.Using | ts.NodeFlags.AwaitUsing;
 
 function varListFlags(node) {
-  return ts.isVariableDeclarationList(node) ? (node.flags & VAR_DECL_FLAG_MASK) : 0;
+  return node && ts.isVariableDeclarationList(node) ? (node.flags & VAR_DECL_FLAG_MASK) : 0;
 }
 
 function pushScalarRuntimeProps(node, out) {
@@ -410,18 +413,18 @@ function resolveClassMemberFn(member) {
 }
 
 function extractClassMembers(cls, clsName, sf, relPath, state) {
-  const excludeRanges = [];
+  const excludeNodes = [];
   for (const member of cls.members) {
     const resolved = resolveClassMemberFn(member);
     if (!resolved?.name || !resolved.fn) continue;
-    excludeRanges.push([member.getFullStart(), member.getEnd()]);
+    excludeNodes.push(member);
     const decl = makeDecl(state, relPath, 'method', `${clsName}.${resolved.name}`, resolved.name, {
       receiver: clsName, bodyHash: hashRuntime([member], sf), sigHash: hashSig(member, sf),
       targets: collectDirectivePatterns(sf, [member]),
     });
     addDecl(state, decl, [member, member.name, resolved.fn], member);
   }
-  return excludeRanges;
+  return excludeNodes;
 }
 
 function extractClassDecl(cls, sf, relPath, state, leadNode = null) {

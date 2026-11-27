@@ -50,7 +50,7 @@ export function formatSite(sf, pos) {
   return `${line + 1}:${character + 1}`;
 }
 
-export const isStringToken = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+export const isStringToken = node => Boolean(node) && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node));
 
 function formatRuntimeNamedSpec(el) {
   return el.propertyName ? `n:${el.propertyName.text}:${el.name.text}` : `n:${el.name.text}`;
@@ -124,13 +124,50 @@ export function isRuntimeImportOrExportStmt(stmt) {
   return (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) && extractRuntimeBindingTokens(stmt) !== null;
 }
 
-function parseCallsFromText(text) {
+const COMMENTS_BY_SF = new WeakMap();
+
+function scanSourceComments(sf) {
+  let comments = COMMENTS_BY_SF.get(sf);
+  if (comments) return comments;
+  comments = [];
+  const visit = node => {
+    if (node.getChildCount(sf) === 0) {
+      const start = node.getStart(sf);
+      if (start > node.pos) {
+        const sc = ts.createScanner(sf.languageVersion, false, sf.languageVariant, sf.text.slice(node.pos, start));
+        for (let tok = sc.scan(); tok !== ts.SyntaxKind.EndOfFileToken; tok = sc.scan()) {
+          if (tok === ts.SyntaxKind.SingleLineCommentTrivia || tok === ts.SyntaxKind.MultiLineCommentTrivia) {
+            comments.push([node.pos + sc.getTokenPos(), node.pos + sc.getTextPos()]);
+          }
+        }
+      }
+      return;
+    }
+    for (const child of node.getChildren(sf)) visit(child);
+  };
+  visit(sf);
+  COMMENTS_BY_SF.set(sf, comments);
+  return comments;
+}
+
+function parseCallsFromComment(text) {
   const patterns = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(?:\/\/|\/\*|\*)\s*theora:calls\s+(.+?)(?:\*\/)?$/.exec(line);
+  for (const rawLine of text.split(/\r?\n/)) {
+    let s = rawLine.trim();
+    if (s.startsWith('//')) s = s.slice(2);
+    else if (s.startsWith('/*')) s = s.slice(2).replace(/^\*+/, '');
+    else if (s.startsWith('*')) s = s.slice(1);
+    const m = /^theora:calls[ \t]+(.+)$/.exec(s.replace(/\*\/$/, '').trim());
     if (m) patterns.push(...m[1].trim().split(/\s+/).filter(Boolean));
   }
   return patterns;
+}
+
+function nodeDirectiveSpans(sf, node) {
+  const spans = [[node.getStart(sf), node.getEnd()]];
+  for (const r of ts.getLeadingCommentRanges(sf.text, node.getFullStart()) ?? []) spans.push([r.pos, r.end]);
+  for (const r of ts.getTrailingCommentRanges(sf.text, node.getEnd()) ?? []) spans.push([r.pos, r.end]);
+  return spans;
 }
 
 function mergeSpans(spans) {
@@ -161,11 +198,16 @@ function subtractSpans(spans, excludes) {
   return out;
 }
 
-export function collectDirectivePatterns(sf, nodes, excludeRanges = []) {
-  const spans = mergeSpans(nodes.map(n => [n.getFullStart(), n.getEnd()]));
+export function collectDirectivePatterns(sf, nodes, excludeNodes = []) {
+  const spans = subtractSpans(
+    mergeSpans(nodes.flatMap(n => nodeDirectiveSpans(sf, n))),
+    excludeNodes.flatMap(n => nodeDirectiveSpans(sf, n)),
+  );
   const out = [];
-  for (const [s, e] of subtractSpans(spans, excludeRanges)) {
-    out.push(...parseCallsFromText(sf.text.slice(s, e)));
+  for (const [cs, ce] of scanSourceComments(sf)) {
+    if (spans.some(([s, e]) => cs >= s && ce <= e)) {
+      out.push(...parseCallsFromComment(sf.text.slice(cs, ce)));
+    }
   }
   return out;
 }

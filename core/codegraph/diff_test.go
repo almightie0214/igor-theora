@@ -587,17 +587,23 @@ func testBuildTSPatternReinclusion(t *testing.T) {
 		"src/assets/private/ok.ts": "export const privAsset = 2;\n",
 		"src/dispatch.ts": "//theora:calls handlers/** !handlers/private/** handlers/**\n" +
 			"export function dispatch(m: Record<string, () => string>, k: string): string { return m[k](); }\n" +
+			"export function loadInline(name: string) {\n  return import(name); //theora:calls handlers/** !handlers/private/** handlers/**\n}\n" +
 			"export function loadAssets() { return import.meta.glob(['./assets/**', '!./assets/private/**', './assets/**']); }\n",
-		"src/dispatch.test.ts": "import { it } from 'vitest';\nimport { dispatch, loadAssets } from './dispatch';\n" +
-			"it('dispatches', () => { dispatch({}, 'x'); });\nit('loads assets', () => { loadAssets(); });\n",
+		"src/dispatch.test.ts": "import { it } from 'vitest';\nimport { dispatch, loadInline, loadAssets } from './dispatch';\n" +
+			"it('dispatches', () => { dispatch({}, 'x'); loadInline('x'); });\nit('loads assets', () => { loadAssets(); });\n",
 	})
 	g := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
 
-	assertEdgeKindContains(t, g, "src/dispatch.ts#func:dispatch", EdgeDynamicDeclared, "handlers/pub.ts#func:runPub")
-	assertEdgeKindContains(t, g, "src/dispatch.ts#func:dispatch", EdgeDynamicDeclared, "handlers/private/sec.ts#func:runSec")
+	if g.Stats.UndeclaredDynamicSites != 0 {
+		t.Fatalf("UndeclaredDynamicSites = %d, want 0", g.Stats.UndeclaredDynamicSites)
+	}
 	wantTargets := []string{"handlers/**", "!handlers/private/**", "handlers/**"}
-	if !slices.Equal(g.Decls["src/dispatch.ts#func:dispatch"].DynamicTargets, wantTargets) {
-		t.Fatalf("DynamicTargets = %v, want %v", g.Decls["src/dispatch.ts#func:dispatch"].DynamicTargets, wantTargets)
+	for _, fnID := range []DeclID{"src/dispatch.ts#func:dispatch", "src/dispatch.ts#func:loadInline"} {
+		assertEdgeKindContains(t, g, fnID, EdgeDynamicDeclared, "handlers/pub.ts#func:runPub")
+		assertEdgeKindContains(t, g, fnID, EdgeDynamicDeclared, "handlers/private/sec.ts#func:runSec")
+		if g.Decls[fnID].UndeclaredDynamic || !slices.Equal(g.Decls[fnID].DynamicTargets, wantTargets) {
+			t.Fatalf("%s decl = %+v, want declared targets %v", fnID, g.Decls[fnID], wantTargets)
+		}
 	}
 	changed := ChangedDecls(g, g, []string{"src/assets/private/ok.ts"})
 	if !slices.Contains(changed, "src/dispatch.ts#func:loadAssets") {
@@ -777,14 +783,16 @@ func testBuildTSDestructuredGetterInitOrder(t *testing.T) {
 		"web/src/mod.ts": "let n = 0;\nexport const { value: A } = { get value() { return ++n; } };\n" +
 			"export const { value: B } = { get value() { return ++n; } };\nexport const Pure = 1;\n",
 		"web/src/lazy.ts":      "let k = 0;\nexport const Box = { get value() { return ++k; } };\nexport const Pure = 1;\n",
+		"web/src/spread.ts":    "const defaults = { x: 1 };\nexport const options = { ...defaults, nested: { ...defaults } };\n",
 		"web/src/usea.test.ts": "import { it } from 'vitest';\nimport { A } from './mod';\nit('checks A', () => { return A === 1; });\n",
 		"web/src/usep.test.ts": "import { it } from 'vitest';\nimport { Pure } from './mod';\nit('checks Pure', () => { return Pure; });\n",
-		"web/src/lazy.test.ts": "import { it } from 'vitest';\nimport { Box, Pure } from './lazy';\nit('uses Box', () => { return Box.value; });\nit('uses LazyPure', () => { return Pure; });\n",
+		"web/src/lazy.test.ts": "import { it } from 'vitest';\nimport { Box, Pure } from './lazy';\nimport { options } from './spread';\nit('uses Box', () => { return Box.value; });\nit('uses LazyPure', () => { return Pure; });\nit('uses Spread', () => { return options.x; });\n",
 	})
 	base := mustBuild(t, root, cacheDir, SourceSpec{}, BuildOptions{})
 	if base.Decls["web/src/lazy.ts#init:<init>"].BodyHash != "" {
 		t.Fatalf("plain getter object creation should stay pure, got init hash %q", base.Decls["web/src/lazy.ts#init:<init>"].BodyHash)
 	}
+	assertEdgeKindContains(t, base, "web/src/spread.ts#var:options", EdgeResolved, "web/src/spread.ts#var:defaults")
 
 	// Swapping destructured getter A/B changes <init> BodyHash and reaches checks A test.
 	writeFile(t, filepath.Join(root, "web/src/mod.ts"), "let n = 0;\nexport const { value: B } = { get value() { return ++n; } };\nexport const { value: A } = { get value() { return ++n; } };\nexport const Pure = 1;\n")

@@ -477,10 +477,15 @@ test('hashes runtime imports/re-exports and init order while excluding type-only
   }
 });
 
-test('preserves ordered pattern reinclusion and fallbacks_resolved on empty dynamic scopes', async () => {
+test('preserves ordered pattern reinclusion, inline comments, spread literals, and empty dynamic scopes', async () => {
   await ensureBundle();
   const data = runBundle({
     'src/empty-dir/priv.ts': 'function hidden() { return 1; }\n',
+    'src/spread.ts': [
+      'const defaults = { x: 1 };',
+      'export const options = { ...defaults, y: 2 };',
+      'export const nested = { inner: { ...defaults } };',
+    ].join('\n'),
     'src/dyn.ts': [
       'export class EmptyOps { readonly label = "x"; }',
       'export function unrelatedPub() { return 9; }',
@@ -488,18 +493,32 @@ test('preserves ordered pattern reinclusion and fallbacks_resolved on empty dyna
       'export function loadEmptyPrefix(name: string) { return import(`./empty-dir/${name}.ts`); }',
       '//theora:calls handlers/** !handlers/private/** handlers/**',
       'export const runReincluded = (m: Record<string, () => number>, k: string) => m[k]();',
+      'export function loadInline(name: string) {',
+      '  const ignored = "//theora:calls ignored/**";',
+      '  return import(name + ignored); //theora:calls handlers/** !handlers/private/** handlers/**',
+      '}',
+      'export const stmtTrail = (name: string) => import(name); //theora:calls handlers/**',
+      'export function nextUndeclared(name: string) { return import(name); }',
       "export const globReincluded = import.meta.glob(['./assets/**', '!./assets/private/**', './assets/**']);",
     ].join('\n'),
-  }, ['src/empty-dir/priv.ts', 'src/dyn.ts']);
+  }, ['src/empty-dir/priv.ts', 'src/spread.ts', 'src/dyn.ts']);
 
+  assert.ok(declByID(data, 'src/spread.ts#var:options'));
+  assert.ok(edgeTargets(data, 'src/spread.ts#var:options').includes('src/spread.ts#var:defaults'));
+  assert.ok(declByID(data, 'src/spread.ts#init:<init>').body_hash.length > 0);
   for (const id of ['src/dyn.ts#func:runEmptyRecv', 'src/dyn.ts#func:loadEmptyPrefix']) {
     const site = data.dynamic_sites.find(s => s.from === id);
     assert.equal(site?.fallbacks_resolved, true);
     assert.deepEqual(site?.fallbacks, []);
   }
-  assert.deepEqual(declByID(data, 'src/dyn.ts#func:runReincluded')?.dynamic_targets, [
-    'handlers/**', '!handlers/private/**', 'handlers/**',
-  ]);
+  for (const id of ['src/dyn.ts#func:runReincluded', 'src/dyn.ts#func:loadInline']) {
+    assert.deepEqual(declByID(data, id)?.dynamic_targets, ['handlers/**', '!handlers/private/**', 'handlers/**']);
+    assert.ok(!declByID(data, id)?.undeclared_dynamic);
+  }
+  assert.deepEqual(declByID(data, 'src/dyn.ts#func:stmtTrail')?.dynamic_targets, ['handlers/**']);
+  assert.ok(!declByID(data, 'src/dyn.ts#func:stmtTrail')?.undeclared_dynamic);
+  assert.equal(declByID(data, 'src/dyn.ts#func:nextUndeclared')?.undeclared_dynamic, true);
+  assert.equal(declByID(data, 'src/dyn.ts#func:nextUndeclared')?.dynamic_targets, undefined);
   assert.deepEqual(data.file_patterns['src/dyn.ts#var:globReincluded'], [
     'src/assets/**', '!src/assets/private/**', 'src/assets/**',
   ]);
