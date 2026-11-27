@@ -167,11 +167,14 @@ function shouldEnterScope(matchers, title) {
   return false;
 }
 
-function shouldRunCase(matchers, title, canHaveSubtests) {
+function matchesDirectly(matchers, title) {
   for (const m of matchers) {
     if (m.match(title)) return true;
   }
-  if (!canHaveSubtests) return false;
+  return false;
+}
+
+function hasSelectedDescendant(matchers, title) {
   const prefix = `${title} > `;
   for (const m of matchers) {
     if (m.kind === 'static' && m.name.startsWith(prefix)) return true;
@@ -180,7 +183,24 @@ function shouldRunCase(matchers, title, canHaveSubtests) {
   return false;
 }
 
-function createNodeTestProxy(matchers, ns, invoke) {
+function matchAncestorMatchers(matchers, fullTitle) {
+  const found = [];
+  const seen = new Set();
+  for (let idx = fullTitle.lastIndexOf(' > '); idx > 0; idx = fullTitle.lastIndexOf(' > ', idx - 1)) {
+    const ancestor = fullTitle.slice(0, idx);
+    for (const m of matchers) {
+      if (!seen.has(m.id) && m.match(ancestor)) {
+        seen.add(m.id);
+        found.push(m);
+      }
+    }
+  }
+  return found;
+}
+
+const registrationModifiers = ['only', 'skip', 'todo', 'expectFailure'];
+
+function createNodeTestProxy(matchers, ns, invoke, respectOnly) {
   const stack = [];
   const fullTitle = name => (stack.length > 0 ? `${stack.join(' > ')} > ${name}` : name);
 
@@ -190,19 +210,20 @@ function createNodeTestProxy(matchers, ns, invoke) {
     t.test = (name, ...rest) => {
       if (typeof name !== 'string') return invoke(orig, [name, ...rest]);
       const title = `${baseTitle} > ${name}`;
+      if (matchesDirectly(matchers, title)) {
+        return invoke(orig, [name, ...rest]);
+      }
       const cbIdx = typeof rest[0] === 'function' ? 0 : (typeof rest[1] === 'function' ? 1 : -1);
       const canHaveSubtests = cbIdx >= 0 && rest[cbIdx].length > 0;
-      if (!shouldRunCase(matchers, title, canHaveSubtests)) return Promise.resolve();
-      if (cbIdx >= 0) {
-        const cb = rest[cbIdx];
-        rest[cbIdx] = (subT, ...a) => cb(wrapCtx(subT, title), ...a);
-      }
+      if (!canHaveSubtests || !hasSelectedDescendant(matchers, title)) return Promise.resolve();
+      const cb = rest[cbIdx];
+      rest[cbIdx] = (subT, ...a) => cb(wrapCtx(subT, title), ...a);
       return invoke(orig, [name, ...rest]);
     };
     return t;
   }
 
-  function wrapSuite(orig) {
+  function wrapSuite(orig, withModifiers = true) {
     const fn = (name, ...rest) => {
       if (typeof name !== 'string') return invoke(orig, [name, ...rest]);
       const title = fullTitle(name);
@@ -229,31 +250,63 @@ function createNodeTestProxy(matchers, ns, invoke) {
       return invoke(orig, [name, ...rest]);
     };
     Object.assign(fn, orig);
+    if (withModifiers) {
+      for (const mod of registrationModifiers) {
+        if (typeof orig[mod] === 'function') {
+          const target = mod === 'only' && !respectOnly ? orig : orig[mod];
+          fn[mod] = wrapSuite(target, false);
+        }
+      }
+    }
     return fn;
   }
 
-  function wrapCase(orig) {
+  function wrapCase(orig, withModifiers = true) {
     const fn = (name, ...rest) => {
       if (typeof name !== 'string') return invoke(orig, [name, ...rest]);
       const title = fullTitle(name);
+      if (matchesDirectly(matchers, title)) {
+        return invoke(orig, [name, ...rest]);
+      }
       const cbIdx = typeof rest[0] === 'function' ? 0 : (typeof rest[1] === 'function' ? 1 : -1);
       const canHaveSubtests = cbIdx >= 0 && rest[cbIdx].length > 0;
-      if (!shouldRunCase(matchers, title, canHaveSubtests)) return;
-      if (cbIdx >= 0) {
-        const cb = rest[cbIdx];
-        rest[cbIdx] = (t, ...a) => cb(wrapCtx(t, title), ...a);
-      }
+      if (!canHaveSubtests || !hasSelectedDescendant(matchers, title)) return;
+      const cb = rest[cbIdx];
+      rest[cbIdx] = (t, ...a) => cb(wrapCtx(t, title), ...a);
       return invoke(orig, [name, ...rest]);
     };
     Object.assign(fn, orig);
+    if (withModifiers) {
+      for (const mod of registrationModifiers) {
+        if (typeof orig[mod] === 'function') {
+          const target = mod === 'only' && !respectOnly ? orig : orig[mod];
+          fn[mod] = wrapCase(target, false);
+        }
+      }
+    }
     return fn;
   }
 
+  const describeFn = wrapSuite(ns.describe);
+  const suiteFn = wrapSuite(ns.suite);
+  const itFn = wrapCase(ns.it);
+  const testFn = wrapCase(ns.test);
+  for (const target of [itFn, testFn]) {
+    target.describe = describeFn;
+    target.suite = suiteFn;
+    target.it = itFn;
+    target.test = testFn;
+  }
+  const onlyBase = respectOnly ? ns.only : ns.test;
   return {
-    describe: wrapSuite(ns.describe),
-    suite: wrapSuite(ns.suite),
-    it: wrapCase(ns.it),
-    test: wrapCase(ns.test),
+    describe: describeFn,
+    suite: suiteFn,
+    it: itFn,
+    test: testFn,
+    only: typeof onlyBase === 'function' ? wrapCase(onlyBase, false) : ns.only,
+    skip: typeof ns.skip === 'function' ? wrapCase(ns.skip, false) : ns.skip,
+    todo: typeof ns.todo === 'function' ? wrapCase(ns.todo, false) : ns.todo,
+    expectFailure: typeof ns.expectFailure === 'function' ? wrapCase(ns.expectFailure, false) : ns.expectFailure,
   };
 }
 
@@ -266,14 +319,18 @@ function buildProxySource(relFile) {
     'export const suite = p.suite;',
     'export const it = p.it;',
     'export const test = p.test;',
-    'export const { before, after, beforeEach, afterEach, skip, todo, only, mock, snapshot, assert, expectFailure, run } = ns;',
+    'export const only = p.only;',
+    'export const skip = p.skip;',
+    'export const todo = p.todo;',
+    'export const expectFailure = p.expectFailure;',
+    'export const { before, after, beforeEach, afterEach, mock, snapshot, assert, run } = ns;',
     'export default p.test;',
   ].join('\n');
 }
 
-function installSelectionHooks(input, casesByFile, repoRoot, cwdDir) {
+function installSelectionHooks(input, casesByFile, repoRoot, cwdDir, respectOnly = false) {
   if (input.all) return;
-  globalThis.__theoraNodeTestProxy = (fileKey, ns, invoke) => createNodeTestProxy(casesByFile.get(fileKey) || [], ns, invoke);
+  globalThis.__theoraNodeTestProxy = (fileKey, ns, invoke) => createNodeTestProxy(casesByFile.get(fileKey) || [], ns, invoke, respectOnly);
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (
@@ -395,7 +452,7 @@ async function main() {
       process.env.THEORA_NODE_PRELOAD = '1';
       runOpts.execArgv = [...(runOpts.execArgv || []), '--import', selfURL];
     } else {
-      installSelectionHooks(input, casesByFile, repoRoot, cwdDir);
+      installSelectionHooks(input, casesByFile, repoRoot, cwdDir, Boolean(cliOpts.only));
     }
   }
 
@@ -414,8 +471,8 @@ async function main() {
   const stream = run(runOpts);
   const handleEvent = ev => {
     const data = ev.data || {};
-    const fKey = normKey(data.file || '');
     const relFile = repoRelFile(data.file || '', repoRoot, cwdDir);
+    const fKey = normKey(relFile);
 
     if (ev.type === 'test:stdout' && data.message) {
       process.stdout.write(data.message);
@@ -498,11 +555,25 @@ async function main() {
 
     const matchers = casesByFile.get(normKey(relFile)) || [];
     const matched = matchers.filter(m => m.match(fullTitle));
+    const isSubtestsFailed = data.details?.error?.failureType === 'subtestsFailed';
     if (matched.length === 0) {
-      if (ev.type === 'test:fail' && data.details?.error?.failureType !== 'subtestsFailed') {
-        sawPreError = true;
-        fileHasError.add(fKey);
-        emitEvent({ event: 'pre_error', message: formatNodeTestError(data.details?.error) });
+      if (ev.type === 'test:fail') {
+        const ancestors = matchAncestorMatchers(matchers, fullTitle);
+        if (ancestors.length > 0) {
+          if (!isSubtestsFailed) {
+            const excerpt = formatNodeTestError(data.details?.error);
+            for (const m of ancestors) {
+              sawFailure = true;
+              failedIDs.add(m.id);
+              process.stderr.write(`FAIL ${m.id}: ${excerpt}\n`);
+              emitEvent({ event: 'fail', id: m.id, file: m.file, test: fullTitle, excerpt });
+            }
+          }
+        } else if (!isSubtestsFailed) {
+          sawPreError = true;
+          fileHasError.add(fKey);
+          emitEvent({ event: 'pre_error', message: formatNodeTestError(data.details?.error) });
+        }
       }
       return;
     }
@@ -510,6 +581,7 @@ async function main() {
       matchedCounts.set(m.id, (matchedCounts.get(m.id) || 0) + 1);
       if (ev.type === 'test:fail') {
         sawFailure = true;
+        if (isSubtestsFailed && failedIDs.has(m.id)) continue;
         failedIDs.add(m.id);
         const excerpt = formatNodeTestError(data.details?.error);
         process.stderr.write(`FAIL ${m.id}: ${excerpt}\n`);
@@ -533,13 +605,13 @@ async function main() {
   let missingSummary = false;
   const requireFileSummary = runOpts.isolation === 'process';
   for (const abs of files) {
-    const fKey = normKey(abs);
+    const relFile = repoRelFile(abs, repoRoot, cwdDir);
+    const fKey = normKey(relFile);
     if (requireFileSummary && !summarizedFiles.has(fKey) && !fileHasError.has(fKey)) {
       missingSummary = true;
     }
     if (!input.all && !fileHasError.has(fKey) && (!requireFileSummary || summarizedFiles.has(fKey))) {
-      const relFile = repoRelFile(abs, repoRoot, cwdDir);
-      for (const m of casesByFile.get(normKey(relFile)) || []) {
+      for (const m of casesByFile.get(fKey) || []) {
         if (m.kind === 'static') continue;
         if ((matchedCounts.get(m.id) || 0) > 0 && !failedIDs.has(m.id) && !passedIDs.has(m.id)) {
           passedIDs.add(m.id);
@@ -563,7 +635,9 @@ if (process.env.THEORA_NODE_PRELOAD === '1') {
     const input = JSON.parse(readFileSync(inputPath, 'utf8'));
     const cwdDir = process.cwd();
     const repoRoot = input.repo_root || cwdDir;
-    installSelectionHooks(input, buildCasesByFile(input), repoRoot, cwdDir);
+    let respectOnly = false;
+    try { respectOnly = Boolean(parseNodeTestArgs(input.args).only); } catch {}
+    installSelectionHooks(input, buildCasesByFile(input), repoRoot, cwdDir, respectOnly);
   }
 } else {
   main().catch(err => {

@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,48 +23,16 @@ func repoRoot() string {
 	return root
 }
 
-var (
-	vitestModulesOnce sync.Once
-	vitestModulesDir  string
-	vitestModulesErr  error
-)
-
-func ensureVitestNodeModules(t *testing.T) string {
+func findVitestNodeModules(t *testing.T) string {
 	t.Helper()
-	vitestModulesOnce.Do(func() {
-		root := repoRoot()
-		for _, base := range []string{root, worktreeMainRoot(root)} {
-			if nm := filepath.Join(base, "web", "node_modules"); base != "" && hasVitestPackage(nm) {
-				vitestModulesDir = nm
-				return
-			}
+	root := repoRoot()
+	for _, base := range []string{root, worktreeMainRoot(root)} {
+		if nm := filepath.Join(base, "web", "node_modules"); base != "" && hasVitestPackage(nm) {
+			return nm
 		}
-		installDir, err := os.MkdirTemp("", "theora-vitest-fixture-*")
-		if err != nil {
-			vitestModulesErr = err
-			return
-		}
-		for _, name := range []string{"package.json", "package-lock.json"} {
-			data, rErr := os.ReadFile(filepath.Join(root, "web", name))
-			if rErr != nil {
-				vitestModulesErr = rErr
-				return
-			}
-			if wErr := os.WriteFile(filepath.Join(installDir, name), data, 0600); wErr != nil {
-				vitestModulesErr = wErr
-				return
-			}
-		}
-		if rep, err := Run(context.Background(), installDir, [][]string{{"npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"}}, Options{TempDir: filepath.Join(installDir, ".tmp")}); err != nil || !rep.Passed {
-			vitestModulesErr = fmt.Errorf("install vitest fixture: %w", err)
-			return
-		}
-		vitestModulesDir = filepath.Join(installDir, "node_modules")
-	})
-	if vitestModulesErr != nil {
-		t.Fatalf("vitest fixture unavailable: %v", vitestModulesErr)
 	}
-	return vitestModulesDir
+	t.Fatalf("vitest fixture unavailable: pre-installed web/node_modules/vitest not found under %s (run npm --prefix web ci before testing)", root)
+	return ""
 }
 
 func hasVitestPackage(nodeModules string) bool {
@@ -119,23 +86,52 @@ func findHostPython(t *testing.T) string {
 	return ""
 }
 
-func preparePytestVenvArgv(py string) []string {
-	script := `import os, pathlib, shutil, subprocess, sys, venv
-uv = shutil.which('uv')
-vpy = pathlib.Path('.venv') / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
-if uv:
-    subprocess.run([uv, 'venv', '--python', sys.executable, '.venv'], check=True)
-    subprocess.run([uv, 'pip', 'install', '--link-mode=copy', '--python', str(vpy), 'pytest'], check=True)
-else:
-    venv.create('.venv', with_pip=True)
-    subprocess.run([str(vpy), '-m', 'pip', 'install', '--no-input', 'pytest'], check=True)
+func pytestWheelDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(repoRoot(), "core", "gate", "testdata", "pytest-wheels")
+	if info, err := os.Stat(filepath.Join(dir, "manifest.json")); err != nil || info.IsDir() {
+		t.Fatalf("offline pytest wheel manifest missing under %s: %v", dir, err)
+	}
+	return dir
+}
+
+func preparePytestVenvArgv(py, wheelDir string) []string {
+	script := `import hashlib, json, os, pathlib, subprocess, sys, venv, zipfile
+wheel_dir = pathlib.Path(sys.argv[1])
+manifest = json.loads((wheel_dir / 'manifest.json').read_text(encoding='utf-8'))
+wheels = manifest.get('wheels') or []
+if not wheels:
+    raise SystemExit('empty pytest wheel manifest')
+venv.create('.venv', system_site_packages=False, with_pip=False)
+vdir = pathlib.Path('.venv').resolve()
+vpy = vdir / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+site = pathlib.Path(subprocess.check_output([str(vpy), '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], text=True).strip()).resolve()
+site.mkdir(parents=True, exist_ok=True)
+for entry in wheels:
+    whl = wheel_dir / entry['file']
+    if not whl.is_file():
+        raise SystemExit(f'missing wheel: {whl}')
+    got = hashlib.sha256(whl.read_bytes()).hexdigest()
+    if got != entry['sha256']:
+        raise SystemExit(f'sha256 mismatch for {whl.name}: got {got}, want {entry["sha256"]}')
+    with zipfile.ZipFile(whl) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            target = (site / info.filename).resolve()
+            if not str(target).startswith(str(site) + os.sep):
+                raise SystemExit(f'unsafe wheel member: {info.filename}')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(zf.read(info))
 `
-	return []string{py, "-c", script}
+	return []string{py, "-c", script, wheelDir}
 }
 
 func createRealPytestVenv(t *testing.T, baseDir string) string {
 	t.Helper()
-	rep, err := Run(context.Background(), baseDir, [][]string{preparePytestVenvArgv(findHostPython(t))}, Options{TempDir: t.TempDir()})
+	ctx, cancel := processContext(t)
+	defer cancel()
+	rep, err := Run(ctx, baseDir, [][]string{preparePytestVenvArgv(findHostPython(t), pytestWheelDir(t))}, Options{TempDir: t.TempDir()})
 	if err != nil || !rep.Passed {
 		t.Fatalf("create pytest venv: report=%+v err=%v", rep, err)
 	}
@@ -144,7 +140,7 @@ func createRealPytestVenv(t *testing.T, baseDir string) string {
 
 func TestStructuredRunners(t *testing.T) {
 	realVenv := createRealPytestVenv(t, t.TempDir())
-	vitestNM := ensureVitestNodeModules(t)
+	vitestNM := findVitestNodeModules(t)
 
 	t.Run("stage_order_and_skip", checkRunnerStageOrder)
 	t.Run("go_runner", checkGoStructuredRunner)
@@ -374,58 +370,23 @@ func checkGoAllAndSingleAuthority(t *testing.T, dir string) {
 }
 
 func checkGoPreTestErrors(t *testing.T) {
+	const goErrMod = "module example.org/err\n\ngo 1.26\n"
+	okCase := []TestCase{{ID: ".::TestOK", File: "a_test.go", Name: "TestOK"}}
 	for _, tc := range []struct {
-		name     string
-		files    map[string]string
-		opt      TestOption
-		wantKind string
+		name, src, wantKind string
+		opt                 TestOption
 	}{
-		{
-			name:     "invalid_go_flag",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n"},
-			opt:      TestOption{Runner: "go", Args: []string{"-mod=bogus"}, Cases: []TestCase{{ID: ".::TestOK", File: "a_test.go", Name: "TestOK"}}},
-			wantKind: FailureCommand,
-		},
-		{
-			name:     "invalid_test_flag",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n"},
-			opt:      TestOption{Runner: "go", Args: []string{"-nonexistent-flag"}, Cases: []TestCase{{ID: ".::TestOK", File: "a_test.go", Name: "TestOK"}}},
-			wantKind: FailureGoPackage,
-		},
-		{
-			name:     "compile_error",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport \"testing\"\nfunc TestOK(t *testing.T) { _ = undefinedSymbol }\n"},
-			opt:      TestOption{Runner: "go", Cases: []TestCase{{ID: ".::TestOK", File: "a_test.go", Name: "TestOK"}}},
-			wantKind: FailureGoPackage,
-		},
-		{
-			name:     "testmain_nonzero_after_pass",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"os\"; \"testing\")\nfunc TestMain(m *testing.M) { _ = m.Run(); os.Exit(2) }\nfunc TestOK(t *testing.T) {}\n"},
-			opt:      TestOption{Runner: "go", Cases: []TestCase{{ID: ".::TestOK", File: "a_test.go", Name: "TestOK"}}},
-			wantKind: FailureGoPackage,
-		},
-		{
-			name:     "early_os_exit_zero_selected",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"fmt\"; \"os\"; \"testing\")\nfunc TestMain(m *testing.M) { fmt.Println(\"PASS\"); os.Exit(0) }\nfunc TestEarly(t *testing.T) {}\n"},
-			opt:      TestOption{Runner: "go", Cases: []TestCase{{ID: ".::TestEarly", File: "a_test.go", Name: "TestEarly"}}},
-			wantKind: FailureCommand,
-		},
-		{
-			name:     "early_os_exit_zero_all",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"os\"; \"testing\")\nfunc TestMain(m *testing.M) { os.Exit(0) }\nfunc TestOK(t *testing.T) {}\n"},
-			opt:      TestOption{Runner: "go", All: true},
-			wantKind: FailureCommand,
-		},
-		{
-			name:     "early_os_exit_zero_all_fake_pass",
-			files:    map[string]string{"go.mod": "module example.org/err\n\ngo 1.26\n", "a_test.go": "package err\nimport (\"fmt\"; \"os\"; \"testing\")\nfunc TestMain(m *testing.M) { fmt.Println(\"PASS\"); os.Exit(0) }\nfunc TestOK(t *testing.T) {}\n"},
-			opt:      TestOption{Runner: "go", All: true},
-			wantKind: FailureCommand,
-		},
+		{"invalid_go_flag", "package err\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n", FailureCommand, TestOption{Runner: "go", Args: []string{"-mod=bogus"}, Cases: okCase}},
+		{"invalid_test_flag", "package err\nimport \"testing\"\nfunc TestOK(t *testing.T) {}\n", FailureGoPackage, TestOption{Runner: "go", Args: []string{"-nonexistent-flag"}, Cases: okCase}},
+		{"compile_error", "package err\nimport \"testing\"\nfunc TestOK(t *testing.T) { _ = undefinedSymbol }\n", FailureGoPackage, TestOption{Runner: "go", Cases: okCase}},
+		{"testmain_nonzero_after_pass", "package err\nimport (\"os\"; \"testing\")\nfunc TestMain(m *testing.M) { _ = m.Run(); os.Exit(2) }\nfunc TestOK(t *testing.T) {}\n", FailureGoPackage, TestOption{Runner: "go", Cases: okCase}},
+		{"early_os_exit_zero_selected", "package err\nimport (\"fmt\"; \"os\"; \"testing\")\nfunc TestMain(m *testing.M) { fmt.Println(\"PASS\"); os.Exit(0) }\nfunc TestEarly(t *testing.T) {}\n", FailureCommand, TestOption{Runner: "go", Cases: []TestCase{{ID: ".::TestEarly", File: "a_test.go", Name: "TestEarly"}}}},
+		{"early_os_exit_zero_all", "package err\nimport (\"os\"; \"testing\")\nfunc TestMain(m *testing.M) { os.Exit(0) }\nfunc TestOK(t *testing.T) {}\n", FailureCommand, TestOption{Runner: "go", All: true}},
+		{"early_os_exit_zero_all_fake_pass", "package err\nimport (\"fmt\"; \"os\"; \"testing\")\nfunc TestMain(m *testing.M) { fmt.Println(\"PASS\"); os.Exit(0) }\nfunc TestOK(t *testing.T) {}\n", FailureCommand, TestOption{Runner: "go", All: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeTestFiles(t, dir, tc.files)
+			writeTestFiles(t, dir, map[string]string{"go.mod": goErrMod, "a_test.go": tc.src})
 			rep, _ := mustFailSingleTest(t, dir, tc.opt, false, true)
 			items := FailureItems(rep)
 			if len(items) == 0 || items[0].Kind != tc.wantKind {
@@ -465,6 +426,16 @@ describe('S', () => {
   it('A', () => { fs.writeFileSync('unselected.ran', 'b::A'); throw new Error('b::A must not run'); });
   it('B', () => {});
 });`,
+		"src/ambig.test.mjs": `import fs from 'node:fs';
+import { describe, it, beforeAll } from 'vitest';
+describe('A', () => {
+  it('B', () => {});
+});
+describe('Unselected', () => {
+  beforeAll(() => { fs.writeFileSync('unselected.ran', 'beforeAll'); throw new Error('unselected hook ran'); });
+  it('x', () => {});
+});
+it('A B', () => { fs.writeFileSync('unselected.ran', 'flat-AB'); throw new Error('flat A B must not run'); });`,
 		"src/dyn.test.mjs":      `import { describe, it } from 'vitest'; describe('Dyn', () => { it('one', () => {}); it('two', () => {}); });`,
 		"src/fail.test.mjs":     `import { describe, it, expect } from 'vitest'; describe('FailSuite', () => { it('passes', () => {}); it('breaks', () => { expect(1).toBe(2); }); });`,
 		"src/syntax.test.mjs":   `export const broken = {{{`,
@@ -476,10 +447,11 @@ describe('S', () => {
 		{ID: "src/app.test.mjs::re:^API > handles .* mode$", File: "src/app.test.mjs", Name: "re:^API > handles .* mode$"},
 		{ID: "src/a.test.mjs::S > A", File: "src/a.test.mjs", Name: "S > A"},
 		{ID: "src/b.test.mjs::S > B", File: "src/b.test.mjs", Name: "S > B"},
+		{ID: "src/ambig.test.mjs::A > B", File: "src/ambig.test.mjs", Name: "A > B"},
 		{ID: "src/dyn.test.mjs::*", File: "src/dyn.test.mjs", Name: "*"},
 	}
 	mustPassSingleTest(t, dir, TestOption{Runner: "vitest", Args: []string{"--configLoader", "native"}, Cases: selected}, []string{
-		"src/a.test.mjs::S > A", "src/app.test.mjs::API > loads user",
+		"src/a.test.mjs::S > A", "src/ambig.test.mjs::A > B", "src/app.test.mjs::API > loads user",
 		"src/app.test.mjs::re:^API > handles .* mode$", "src/b.test.mjs::S > B", "src/dyn.test.mjs::*",
 	})
 	assertPathAbsent(t, filepath.Join(dir, "unselected.ran"))
@@ -541,6 +513,17 @@ describe('OtherSuite', () => {
 test('Parent', async t => {
   await t.test('handles one mode', () => {});
   await t.test('ignored_sub', _t => { fs.writeFileSync('unselected.ran', 'sub'); throw new Error('sub must not run'); });
+});
+test.only('unselected_only', () => { fs.writeFileSync('unselected.ran', 'only'); throw new Error('test.only must not run'); });`,
+		"scripts/only_suite.test.mjs": `import fs from 'node:fs';
+import { describe, it } from 'node:test';
+describe.only('OnlySuite', () => {
+  it('selected', () => {});
+  it('unselected', () => { fs.writeFileSync('unselected.ran', 'only-suite'); throw new Error('describe.only unselected must not run'); });
+});`,
+		"scripts/parent_fail.test.mjs": `import test from 'node:test';
+test('WholeParent', async t => {
+  await t.test('child', () => { throw new Error('child must fail'); });
 });`,
 		"scripts/a.test.mjs":        `import test from 'node:test'; test('a1', () => {});`,
 		"scripts/b.test.mjs":        `import test from 'node:test'; test('b1', () => { throw new Error('b must be excluded'); });`,
@@ -556,13 +539,22 @@ test('Parent', async t => {
 		{ID: "scripts/app.test.mjs::Suite > loads", File: "scripts/app.test.mjs", Name: "Suite > loads"},
 		{ID: "scripts/app.test.mjs::re:^Suite > handles .* mode$", File: "scripts/app.test.mjs", Name: "re:^Suite > handles .* mode$"},
 		{ID: "scripts/app.test.mjs::re:^Parent > handles .* mode$", File: "scripts/app.test.mjs", Name: "re:^Parent > handles .* mode$"},
+		{ID: "scripts/only_suite.test.mjs::OnlySuite > selected", File: "scripts/only_suite.test.mjs", Name: "OnlySuite > selected"},
 		{ID: "scripts/wild.test.mjs::*", File: "scripts/wild.test.mjs", Name: "*"},
 	}
 	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", Cases: selected}, []string{
 		"scripts/app.test.mjs::Suite > loads", "scripts/app.test.mjs::re:^Parent > handles .* mode$",
-		"scripts/app.test.mjs::re:^Suite > handles .* mode$", "scripts/wild.test.mjs::*",
+		"scripts/app.test.mjs::re:^Suite > handles .* mode$",
+		"scripts/only_suite.test.mjs::OnlySuite > selected", "scripts/wild.test.mjs::*",
 	})
 	assertPathAbsent(t, filepath.Join(dir, "unselected.ran"))
+	pfRep, pfTr := mustFailSingleTest(t, dir, TestOption{Runner: "node-test", Cases: []TestCase{
+		{ID: "scripts/parent_fail.test.mjs::WholeParent", File: "scripts/parent_fail.test.mjs", Name: "WholeParent"},
+	}}, true, false)
+	if len(pfTr.Failed) != 1 || !strings.Contains(pfTr.Failed[0].Excerpt, "child must fail") {
+		t.Fatalf("whole parent subtest failure = %+v", pfTr)
+	}
+	assertFailureTestItems(t, pfRep, 1)
 	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", All: true, Include: []string{"scripts/[ab].test.mjs"}, Exclude: []string{"scripts/b.test.mjs"}}, []string{
 		"scripts/a.test.mjs::a1",
 	})
@@ -758,24 +750,26 @@ func checkVitestInterruptMode(t *testing.T, vitestNM string, idleMode bool) {
 	dir := t.TempDir()
 	linkDirForTest(t, filepath.Join(dir, "node_modules"), vitestNM)
 	writeTestFiles(t, dir, map[string]string{
-		"package.json":        `{"type":"module"}`,
-		"src/a_pass.test.mjs": `import { describe, it } from 'vitest'; describe('S', () => { it('first pass', () => {}); });`,
-		"src/b_block.test.mjs": fmt.Sprintf(`import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { describe, it } from 'vitest';
-describe('S', () => { it('second block', () => new Promise(resolve => {
-  const uf = process.env.THEORA_UNIT_FILE;
-  const ready = () => { try { return fs.readFileSync(uf, 'utf8').includes('START src/b_block.test.mjs > S > second block'); } catch { return false; } };
-  let done = false;
-  const go = () => { if (done) return; done = true; net.createConnection({ host: %q, port: %s }).on('close', resolve); };
-  if (ready()) { go(); return; }
-  const w = fs.watch(path.dirname(uf), () => { if (ready()) { w.close(); go(); } });
-  if (ready()) { w.close(); go(); }
-})); });`, host, port),
+		"package.json": `{"type":"module"}`,
+		"src/block.test.mjs": fmt.Sprintf(`import fs from 'node:fs'; import net from 'node:net'; import path from 'node:path'; import { describe, it } from 'vitest';
+describe('S', () => {
+  it('first pass', () => {});
+  it('second block', () => new Promise(resolve => {
+    const uf = process.env.THEORA_UNIT_FILE;
+    const ready = () => { try { return fs.readFileSync(uf, 'utf8').includes('START src/block.test.mjs > S > second block'); } catch { return false; } };
+    let done = false;
+    const go = () => { if (done) return; done = true; net.createConnection({ host: %q, port: %s }).on('close', resolve); };
+    if (ready()) { go(); return; }
+    const w = fs.watch(path.dirname(uf), () => { if (ready()) { w.close(); go(); } });
+    if (ready()) { w.close(); go(); }
+  }));
+});`, host, port),
 	})
 	opt := TestOption{Runner: "vitest", Cases: []TestCase{
-		{ID: "src/a_pass.test.mjs::S > first pass", File: "src/a_pass.test.mjs", Name: "S > first pass"},
-		{ID: "src/b_block.test.mjs::S > second block", File: "src/b_block.test.mjs", Name: "S > second block"},
+		{ID: "src/block.test.mjs::S > first pass", File: "src/block.test.mjs", Name: "S > first pass"},
+		{ID: "src/block.test.mjs::S > second block", File: "src/block.test.mjs", Name: "S > second block"},
 	}}
-	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, "src/a_pass.test.mjs::S > first pass", "src/b_block.test.mjs > S > second block")
+	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, "src/block.test.mjs::S > first pass", "src/block.test.mjs > S > second block")
 }
 
 func checkNodeTestInterruptMode(t *testing.T, idleMode bool) {
@@ -865,15 +859,17 @@ func checkRunnerCacheIsolation(t *testing.T, vitestNM string) {
 }
 
 func checkPytestRelocatedVenvCache(t *testing.T) {
+	ctx, cancel := processContext(t)
+	defer cancel()
 	prepCache := filepath.Join(t.TempDir(), "prepare-cache")
-	prepOpt := PrepareOption{Argv: preparePytestVenvArgv(findHostPython(t)), Keys: []string{"requirements.txt"}, Outputs: []string{".venv"}}
+	prepOpt := PrepareOption{Argv: preparePytestVenvArgv(findHostPython(t), pytestWheelDir(t)), Keys: []string{"requirements.txt"}, Outputs: []string{".venv"}}
 	pyCase := []TestOption{{Runner: "pytest", Cases: []TestCase{{ID: "tests/test_one.py::test_one", File: "tests/test_one.py", Name: "test_one"}}}}
-	pyFiles := map[string]string{"requirements.txt": "pytest\n", "tests/test_one.py": "def test_one():\n    assert 1 == 1\n"}
+	pyFiles := map[string]string{"requirements.txt": "pytest==9.1.0\n", "tests/test_one.py": "def test_one():\n    assert 1 == 1\n"}
 
-	// Worktree A installs isolated .venv with real pytest via Prepare, runs pytest, then is deleted completely.
+	// Worktree A installs isolated .venv from offline wheels via Prepare, runs pytest, then is deleted completely.
 	dirA := filepath.Join(t.TempDir(), "wt-a")
 	writeTestFiles(t, dirA, pyFiles)
-	if repA, err := Run(context.Background(), dirA, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: prepCache, Prepare: []PrepareOption{prepOpt}, Tests: pyCase}); err != nil || !repA.Passed {
+	if repA, err := Run(ctx, dirA, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: prepCache, Prepare: []PrepareOption{prepOpt}, Tests: pyCase}); err != nil || !repA.Passed {
 		t.Fatalf("worktree A prepare+pytest failed: report=%+v err=%v", repA, err)
 	}
 	assertPathAbsent(t, filepath.Join(dirA, ".venv"))
@@ -885,7 +881,7 @@ func checkPytestRelocatedVenvCache(t *testing.T) {
 	// Worktree B reuses cached .venv after worktree A is deleted (cache hit; prepare command must not execute).
 	dirB := filepath.Join(t.TempDir(), "wt-b")
 	writeTestFiles(t, dirB, pyFiles)
-	repB, err := Run(context.Background(), dirB, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: prepCache, Prepare: []PrepareOption{prepOpt}, Tests: pyCase})
+	repB, err := Run(ctx, dirB, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: prepCache, Prepare: []PrepareOption{prepOpt}, Tests: pyCase})
 	if err != nil || !repB.Passed || len(repB.Commands) != 2 || repB.Commands[0].Skipped == "" {
 		t.Fatalf("worktree B relocated .venv pytest failed: report=%+v err=%v", repB, err)
 	}
