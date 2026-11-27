@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createVitest } from 'vitest/node';
 import {
   buildWebGraph,
   ensureWebBuild,
@@ -16,14 +15,11 @@ import {
   loadGoDeps,
   normalizeFailureText,
   parseChangedFile,
-  planBrowser,
   planE2E,
   planLint,
-  planTest,
   planUICheck,
   repoFileExists,
   repoRoot,
-  VITEST_JUNIT_REL,
   WEB_BUILD_OUTPUTS,
   webDir,
 } from './gate.mjs';
@@ -39,22 +35,6 @@ function withTempDir(fn) {
     return fn(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-async function relevantVitestModules(relatedPaths) {
-  const vitest = await createVitest('test', {
-    root: webDir,
-    related: relatedPaths.map(p => resolve(repoRoot, p)),
-    run: true,
-    passWithNoTests: true,
-    exclude: ['**/node_modules/**', 'src/**/*.browser.test.{ts,tsx}'],
-  }, { configLoader: 'native' });
-  try {
-    const specs = await vitest.getRelevantTestSpecifications();
-    return specs.map(s => s.moduleId.replace(/\\/g, '/'));
-  } finally {
-    await vitest.close();
   }
 }
 
@@ -102,7 +82,6 @@ test('full-run triggers force all subcommands to full mode', () => {
     'web/e2e/owners.json',
     'web/package.json',
     'web/package-lock.json',
-    'web/vitest.config.ts',
     'web/eslint.config.js',
     'web/playwright.config.ts',
     'web/tsconfig.json',
@@ -111,8 +90,6 @@ test('full-run triggers force all subcommands to full mode', () => {
   for (const filePath of triggers) {
     const input = parseChangedFile(`M\t${filePath}\n`);
     assert.equal(planLint(input, { fileExists: realExists }).mode, 'all', `lint ${filePath}`);
-    assert.equal(planTest(input, { graph, fileExists: realExists }).mode, 'all', `test ${filePath}`);
-    assert.equal(planBrowser(input, { graph, fileExists: realExists }).mode, 'all', `browser ${filePath}`);
     assert.equal(planE2E(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `e2e ${filePath}`);
     assert.equal(planUICheck(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `uicheck ${filePath}`);
   }
@@ -157,9 +134,6 @@ const SELECTION_CASES = [
     name: 'U unit test only',
     raw: 'U\tweb/src/screens/board/Navigation.test.tsx\n',
     lint: 'skip',
-    test: 'related',
-    testIncludes: ['web/src/screens/board/Navigation.test.tsx'],
-    browser: 'all',
     e2e: 'all',
     uicheck: 'skip',
   },
@@ -167,8 +141,6 @@ const SELECTION_CASES = [
     name: 'U browser test only',
     raw: 'U\tweb/src/screens/accounts/accounts.browser.test.ts\n',
     lint: 'skip',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'skip',
   },
@@ -176,8 +148,6 @@ const SELECTION_CASES = [
     name: 'deleted U unit is dropped',
     raw: 'U\tweb/src/screens/board/does-not-exist.test.tsx\n',
     lint: 'skip',
-    test: 'skip',
-    browser: 'skip',
     e2e: 'all',
     uicheck: 'skip',
   },
@@ -185,8 +155,6 @@ const SELECTION_CASES = [
     name: 'deleted e2e spec U is dropped',
     raw: 'U\tweb/e2e/deleted.spec.ts\n',
     lint: 'skip',
-    test: 'skip',
-    browser: 'skip',
     e2e: 'skip',
     uicheck: 'skip',
   },
@@ -194,9 +162,6 @@ const SELECTION_CASES = [
     name: 'web/src/screens/chat/Progress.tsx only',
     raw: 'M\tweb/src/screens/chat/Progress.tsx\n',
     lint: 'files',
-    test: 'related',
-    testIncludes: ['web/src/screens/chat/Progress.tsx'],
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
@@ -204,82 +169,62 @@ const SELECTION_CASES = [
     name: 'core/lang/en/api.json only',
     raw: 'M\tcore/lang/en/api.json\n',
     lint: 'skip',
-    test: 'related',
-    testIncludes: ['core/lang/en/api.json'],
-    browser: 'skip',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'deleted glob target screens/x/route.tsx adds App.tsx owner',
+    name: 'deleted screens/x/route.tsx runs e2e and uicheck',
     raw: 'D\tweb/src/screens/x/route.tsx\n',
     lint: 'skip',
-    test: 'related',
-    testIncludes: ['web/src/app/App.tsx'],
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'deleted Go file and markdown skip lint and browser',
+    name: 'deleted Go test file and markdown skip all web subcommands',
     raw: 'D\tcmd/theora/removed_test.go\nD\tdocs/core/DESIGN.md\n',
     lint: 'skip',
-    test: 'related',
-    browser: 'skip',
     e2e: 'skip',
     uicheck: 'skip',
   },
   {
-    name: 'cmd/theora/ui.go only skips lint and browser, runs e2e and uicheck',
+    name: 'cmd/theora/ui.go only skips lint, runs e2e and uicheck',
     raw: 'M\tcmd/theora/ui.go\n',
     lint: 'skip',
-    test: 'related',
-    browser: 'skip',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'web/src/data/x.ts triggers browser all',
+    name: 'missing web/src/data/x.ts skips lint, runs e2e and uicheck',
     raw: 'M\tweb/src/data/x.ts\n',
     lint: 'skip',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'barrel index web/src/data/index.ts triggers lint, browser, e2e, and uicheck',
+    name: 'barrel index web/src/data/index.ts triggers lint, e2e, and uicheck',
     raw: 'M\tweb/src/data/index.ts\n',
     lint: 'files',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'barrel index web/src/parts/table/index.ts triggers lint, browser, e2e, and uicheck',
+    name: 'barrel index web/src/parts/table/index.ts triggers lint, e2e, and uicheck',
     raw: 'M\tweb/src/parts/table/index.ts\n',
     lint: 'files',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'barrel child web/src/parts/controls/Button.tsx triggers lint, browser, e2e, and uicheck',
+    name: 'barrel child web/src/parts/controls/Button.tsx triggers lint, e2e, and uicheck',
     raw: 'M\tweb/src/parts/controls/Button.tsx\n',
     lint: 'files',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'barrel child web/src/parts/table/DataTable.tsx triggers lint, browser, e2e, and uicheck',
+    name: 'barrel child web/src/parts/table/DataTable.tsx triggers lint, e2e, and uicheck',
     raw: 'M\tweb/src/parts/table/DataTable.tsx\n',
     lint: 'files',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
   },
@@ -287,57 +232,47 @@ const SELECTION_CASES = [
     name: 'deleted file under all:dist embed pattern triggers e2e and uicheck',
     raw: 'D\tcmd/theora/console/dist/deleted.js\n',
     lint: 'skip',
-    test: 'related',
-    browser: 'skip',
     e2e: 'all',
     uicheck: 'all',
   },
   {
-    name: 'unit test file only skips browser, e2e, and uicheck',
+    name: 'unit test file only lints and skips e2e and uicheck',
     raw: 'M\tweb/src/screens/board/Navigation.test.tsx\n',
     lint: 'files',
-    test: 'related',
-    browser: 'skip',
     e2e: 'skip',
     uicheck: 'skip',
   },
   {
-    name: 'web/e2e/chromium.ts triggers browser via static import closure',
+    name: 'web/e2e/chromium.ts triggers lint, e2e, and uicheck',
     raw: 'M\tweb/e2e/chromium.ts\n',
     lint: 'files',
-    test: 'related',
-    browser: 'all',
     e2e: 'all',
     uicheck: 'all',
+  },
+  {
+    name: 'web/vitest.config.ts only lints and skips e2e and uicheck',
+    raw: 'M\tweb/vitest.config.ts\n',
+    lint: 'files',
+    e2e: 'skip',
+    uicheck: 'skip',
   },
   {
     name: 'markdown files are ignored by all web subcommands',
     raw: 'M\tweb/README.md\nM\tweb/e2e/README.md\nD\tdocs/core/DESIGN.md\n',
     lint: 'skip',
-    test: 'skip',
-    browser: 'skip',
     e2e: 'skip',
     uicheck: 'skip',
   },
 ];
 
-test('selection table covers U units, related changes, deleted globs, Go deps, browser, and markdown', () => {
+test('selection table covers U units, web changes, deleted files, Go deps, and markdown', () => {
   for (const tc of SELECTION_CASES) {
     const input = parseChangedFile(tc.raw);
     const lintPlan = planLint(input, { fileExists: realExists });
-    const testPlan = planTest(input, { graph, fileExists: realExists });
-    const browserPlan = planBrowser(input, { graph, fileExists: realExists });
     const e2ePlan = planE2E(input, { graph, goDeps, fileExists: realExists });
     const uiPlan = planUICheck(input, { graph, goDeps, fileExists: realExists });
 
     assert.equal(lintPlan.mode, tc.lint, `${tc.name}: lint`);
-    assert.equal(testPlan.mode, tc.test, `${tc.name}: test`);
-    if (tc.testIncludes) {
-      for (const expected of tc.testIncludes) {
-        assert.ok(testPlan.related.includes(expected), `${tc.name}: expected ${expected} in ${testPlan.related}`);
-      }
-    }
-    assert.equal(browserPlan.mode, tc.browser, `${tc.name}: browser`);
     assert.equal(e2ePlan.mode, tc.e2e, `${tc.name}: e2e`);
     assert.equal(uiPlan.mode, tc.uicheck, `${tc.name}: uicheck`);
   }
@@ -370,75 +305,20 @@ test('all: embed pattern deletion triggers e2e and uicheck for tracked console d
   assert.equal(planUICheck(input, { graph, goDeps, fileExists: deletedExists }).mode, 'all');
 });
 
-test('vitest related selection matches Navigation, Progress, api.json, deleted route, and skips Go files', async () => {
-  const navPlan = planTest(parseChangedFile('U\tweb/src/screens/board/Navigation.test.tsx\n'), { graph, fileExists: realExists });
-  const navSpecs = await relevantVitestModules(navPlan.related);
-  assert.ok(navSpecs.some(p => p.endsWith('/web/src/screens/board/Navigation.test.tsx')));
-
-  const progressPlan = planTest(parseChangedFile('M\tweb/src/screens/chat/Progress.tsx\n'), { graph, fileExists: realExists });
-  const progressSpecs = await relevantVitestModules(progressPlan.related);
-  assert.ok(progressSpecs.some(p => p.endsWith('/web/src/screens/chat/Progress.test.tsx')));
-  assert.ok(progressSpecs.length < 150, `expected narrowed related set, got ${progressSpecs.length}`);
-
-  const langPlan = planTest(parseChangedFile('M\tcore/lang/en/api.json\n'), { graph, fileExists: realExists });
-  const langSpecs = await relevantVitestModules(langPlan.related);
-  assert.ok(langSpecs.some(p => p.endsWith('/web/src/screens/accounts/CliAccounts.test.tsx')));
-
-  const deletedRoutePlan = planTest(parseChangedFile('D\tweb/src/screens/x/route.tsx\n'), { graph, fileExists: realExists });
-  assert.ok(deletedRoutePlan.related.includes('web/src/app/App.tsx'));
-  const deletedRouteSpecs = await relevantVitestModules(deletedRoutePlan.related);
-  const appSpecs = await relevantVitestModules(['web/src/app/App.tsx']);
-  assert.deepEqual(deletedRouteSpecs, appSpecs);
-
-  const deletedLangPlan = planTest(parseChangedFile('D\tcore/lang/en/x.json\n'), { graph, fileExists: realExists });
-  const deletedLangSpecs = await relevantVitestModules(deletedLangPlan.related);
-  assert.ok(deletedLangSpecs.some(p => p.endsWith('/web/src/screens/accounts/CliAccounts.test.tsx')));
-
-  const goSpecs = await relevantVitestModules(['cmd/theora/ui.go']);
-  assert.equal(goSpecs.length, 0);
-
-  const deletedGoPlan = planTest(parseChangedFile('D\tcmd/theora/gone.go\nD\tdocs/core/DESIGN.md\n'), { graph, fileExists: realExists });
-  const deletedGoSpecs = await relevantVitestModules(deletedGoPlan.related);
-  assert.equal(deletedGoSpecs.length, 0);
-});
-
-test('gate.mjs test writes START/END to THEORA_UNIT_FILE, omits changed-file path, and skips vitest (outside tests)', () => {
+test('runCli rejects removed test and browser, unknown, and missing subcommands with exit code 2', () => {
   withTempDir(dir => {
-    const listFile = resolve(dir, 'changed-secret-name.txt');
-    const unitFile = resolve(dir, 'units.txt');
-    writeFileSync(listFile, 'M\tweb/src/test-limits.test.ts\n', 'utf8');
-
-    const res = spawnSync(process.execPath, [resolve(webDir, 'scripts/gate.mjs'), 'test', listFile], {
-      cwd: webDir,
-      encoding: 'utf8',
-      env: { ...process.env, THEORA_UNIT_FILE: unitFile },
-    });
-    assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
-    const combined = `${res.stdout}\n${res.stderr}`;
-    assert.ok(!combined.includes('changed-secret-name.txt'), 'must not print changed-file path');
-    assert.ok(!combined.includes('START web/'), 'must not print START unit lines to stdout/stderr');
-    assert.ok(!combined.includes('END web/'), 'must not print END unit lines to stdout/stderr');
-
-    const unitLines = readFileSync(unitFile, 'utf8').trim().split(/\r?\n/);
-    assert.ok(unitLines.some(l => l.startsWith('START web/src/test-limits.test.ts > ')), `unit lines: ${unitLines}`);
-    assert.ok(unitLines.some(l => l.startsWith('END web/src/test-limits.test.ts > ')), `unit lines: ${unitLines}`);
-
-    const junitXml = readFileSync(resolve(webDir, VITEST_JUNIT_REL), 'utf8');
-    assert.ok(junitXml.includes('file="src/test-limits.test.ts"'), 'vitest junit must include file attribute');
-    assert.ok(!junitXml.includes('(outside tests)'), 'vitest junit must not add (outside tests)');
-  });
-});
-
-test('gate.mjs test prints skipped for Go-only input', () => {
-  withTempDir(dir => {
-    const listFile = resolve(dir, 'go-only.txt');
-    writeFileSync(listFile, 'M\tcmd/theora/ui.go\n', 'utf8');
-    const out = execFileSync(process.execPath, [resolve(webDir, 'scripts/gate.mjs'), 'test', listFile], {
-      cwd: webDir,
-      encoding: 'utf8',
-    });
-    assert.match(out, /\bskipped\b/);
-    assert.ok(!out.includes('go-only.txt'));
+    const listFile = resolve(dir, 'changed.txt');
+    writeFileSync(listFile, 'M\tweb/src/screens/chat/Progress.tsx\n', 'utf8');
+    const gate = resolve(webDir, 'scripts/gate.mjs');
+    for (const command of ['test', 'browser', 'nope']) {
+      const res = spawnSync(process.execPath, [gate, command, listFile], { cwd: webDir, encoding: 'utf8' });
+      assert.equal(res.status, 2, `${command}: stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+      assert.match(res.stderr, new RegExp(`unknown gate subcommand: ${command}\\b`), command);
+      assert.equal(res.stdout, '', `${command} must not run a selector`);
+    }
+    const usage = spawnSync(process.execPath, [gate, 'lint'], { cwd: webDir, encoding: 'utf8' });
+    assert.equal(usage.status, 2);
+    assert.match(usage.stderr, /usage: gate\.mjs <lint\|e2e\|uicheck> <changed-file>/);
   });
 });
 
@@ -619,7 +499,6 @@ test('hasTopLevelSideEffects and synthetic graph enforce side-effect, dynamic im
       assert.ok(synGraph.appReachable.has(reachable), `appReachable ${reachable}`);
       assert.ok(!synGraph.testOnlySrcFiles.has(reachable), `not testOnly ${reachable}`);
       const inp = parseChangedFile(`M\t${reachable}\n`);
-      assert.equal(planBrowser(inp, opts).mode, 'all', `browser ${reachable}`);
       assert.equal(planUICheck(inp, opts).mode, 'all', `uicheck ${reachable}`);
     }
 
