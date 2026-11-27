@@ -224,7 +224,7 @@ func (s *goFailureScan) scanStdout(stdout string) {
 			activeFail, activeRun, activeBuild = -1, "", -1
 			continue
 		}
-		if strings.HasPrefix(line, "ok\t") || strings.HasPrefix(line, "?\t") {
+		if nonFailingPackageLine(line) {
 			pkgPending = pkgPending[:0]
 			clear(runLines)
 			activeFail, activeRun, activeBuild = -1, "", -1
@@ -288,7 +288,7 @@ func (s *goFailureScan) scanStderr(stderr string) {
 			activeBuild = -1
 			continue
 		}
-		if strings.HasPrefix(line, "ok\t") || strings.HasPrefix(line, "?\t") {
+		if nonFailingPackageLine(line) {
 			pkgPending = pkgPending[:0]
 			activeBuild = -1
 			continue
@@ -352,6 +352,25 @@ func isGoTestBoundary(line string) bool {
 		strings.HasPrefix(trimmed, "--- PASS: ") ||
 		strings.HasPrefix(trimmed, "--- SKIP: ") ||
 		strings.HasPrefix(trimmed, "=== PAUSE ")
+}
+
+func nonFailingPackageLine(line string) bool {
+	rest, ok := strings.CutPrefix(line, "ok")
+	if !ok {
+		if rest, ok = strings.CutPrefix(line, "?"); !ok {
+			return false
+		}
+	}
+	rest = strings.TrimLeft(rest, " ")
+	rest, ok = strings.CutPrefix(rest, "\t")
+	if !ok {
+		return false
+	}
+	pkg := rest
+	if end := strings.IndexAny(rest, " \t"); end >= 0 {
+		pkg = rest[:end]
+	}
+	return pkg != ""
 }
 
 func buildHeaderPackage(line string) string {
