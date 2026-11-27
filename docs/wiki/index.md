@@ -25,13 +25,15 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[분할-통합-의무]] — 분할 통합 의무(`integration_spec`)를 마지막 한 층으로 대체하는 규칙과 소유권 판정.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
-- [[검사-증거-실행-기록]] — 구현자의 `run`이 남기는 엔진 실행 기록(참조·시작/끝 tree·다른 쓰기 run), `tests_run` 참조 검증, 리뷰 packet의 `Implementer checks` 조립·재시작, 리뷰 전 필수 검사 범위, CLI 구현자.
-- [[결함-원인-찾기]] — 결함을 고칠 때 원인→찾기 기준→allowed 안 같은 원인 자리→주인에서 고침, cause 검사와 검토자가 같은 기준으로 다시 찾는 방식.
+- [[검사-증거-실행-기록]] — 구현자 `run`의 엔진 실행 기록, `tests_run` 참조 검증, 리뷰 packet의 `Implementer checks`, 리뷰 전 필수 검사 범위, CLI 구현자.
+- [[결함-원인-찾기]] — 원인→찾기 기준→allowed 안 같은 원인 자리→주인에서 고침, cause 검사와 검토자의 같은 기준.
 - [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json`, 바뀐 곳만 고르는 선택(Go `{affected}`의 주인·`//theora:reads`, 웹 `gate.mjs`·e2e 소유표), 구조 검사기.
+- [[코드-관계도]] — `core/codegraph` 선언 단위 관계도와 변경 도달 계산.
+- [[코드-관계도-분석기와-캐시]] — 언어 분석기와 내용 해시 캐시.
 - [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 검사 도구용 작업트리 파일 목록(`WorktreeFiles`).
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
-- [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수, 문장 수가 개수에 비례하지 않는 경로, 콘솔 검색의 spec 채우기.
-- [[질문-실행-범위-질의]] — `execution_runs` 질의(`humanExecutionSQL`)의 비용 규칙, 쓰는 곳, 계획 검사.
+- [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수, 콘솔 검색의 spec 채우기.
+- [[질문-실행-범위-질의]] — `execution_runs` 질의의 비용 규칙과 계획 검사.
 
 ## 모델과 역할
 
