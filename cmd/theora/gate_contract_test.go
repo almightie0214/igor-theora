@@ -437,4 +437,57 @@ func ExampleA_exec() {
 	if !reflect.DeepEqual(report.Commands[0].TestReport.Passed, wantPassed) {
 		t.Fatalf("passed = %v; want %v", report.Commands[0].TestReport.Passed, wantPassed)
 	}
+	checkGoSkipAndMalformedBuildEndToEnd(t, ctx)
+}
+
+func selectAndRunGoFixture(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, def config.Gate, goMod, fooBody string) ([]gate.TestOption, gate.Report, error) {
+	t.Helper()
+	cand := t.TempDir()
+	writeTestFile(t, filepath.Join(cand, "go.mod"), goMod)
+	writeTestFile(t, filepath.Join(cand, "foo_test.go"), fooBody)
+	sel, err := engine.SelectTests(ctx, engine.TestSelection{
+		Root: cand, Definition: def, Changes: []string{"foo_test.go"},
+		BaseGraph: func(context.Context) (*codegraph.Graph, error) { return baseGraph, nil },
+	})
+	designOK(t, err)
+	rep, rErr := gate.Run(ctx, cand, nil, gate.Options{TempDir: t.TempDir(), Tests: sel})
+	return sel, rep, rErr
+}
+
+func checkGoSkipAndMalformedBuildEndToEnd(t *testing.T, ctx context.Context) {
+	t.Helper()
+	goMod := "module example.org/skipbad\n\ngo 1.26\n"
+	baseDir := t.TempDir()
+	writeTestFile(t, filepath.Join(baseDir, "go.mod"), goMod)
+	writeTestFile(t, filepath.Join(baseDir, "foo_test.go"), "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) {}\nfunc TestBar(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n")
+	skipDef := config.Gate{Tests: []config.GateTest{{Runner: "go", Args: []string{"-skip", "^TestFoo$|^TestBar$/^sub$"}}}}
+	baseGraph, err := engine.BuildGraph(ctx, baseDir, "", skipDef, engine.PreparedLinks{}, codegraph.BuildOptions{})
+	designOK(t, err)
+	checkGoSkipAlternationEndToEnd(t, ctx, baseGraph, skipDef, goMod)
+	checkGoMalformedBuildEndToEnd(t, ctx, baseGraph, goMod)
+}
+
+func checkGoSkipAlternationEndToEnd(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, skipDef config.Gate, goMod string) {
+	t.Helper()
+	// Trigger 1: mixed-depth alternation -skip excludes TestFoo while keeping top-level TestBar runnable.
+	_, skipRep, err := selectAndRunGoFixture(t, ctx, baseGraph, skipDef, goMod, "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 1 }\nfunc TestBar(t *testing.T) { t.Run(\"sub\", func(t *testing.T) {}) }\n")
+	if err != nil || !skipRep.Passed || len(skipRep.Commands) != 1 || skipRep.Commands[0].Skipped != "no affected tests" {
+		t.Fatalf("-skip excluded TestFoo run = %+v, err=%v", skipRep, err)
+	}
+	_, barRep, err := selectAndRunGoFixture(t, ctx, baseGraph, skipDef, goMod, "package skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 1 }\nfunc TestBar(t *testing.T) { _ = 2; t.Run(\"sub\", func(t *testing.T) {}) }\n")
+	if err != nil || !barRep.Passed || len(barRep.Commands) != 1 || barRep.Commands[0].TestReport == nil || !reflect.DeepEqual(barRep.Commands[0].TestReport.Passed, []string{".::TestBar"}) {
+		t.Fatalf("-skip mixed-depth TestBar run = %+v, err=%v", barRep, err)
+	}
+}
+
+func checkGoMalformedBuildEndToEnd(t *testing.T, ctx context.Context, baseGraph *codegraph.Graph, goMod string) {
+	t.Helper()
+	// Trigger 2: malformed //go:build in the sole test file must stay selected and fail go test.
+	badSel, badRep, err := selectAndRunGoFixture(t, ctx, baseGraph, config.Gate{Tests: []config.GateTest{{Runner: "go"}}}, goMod, "//go:build (\n\npackage skipbad\nimport \"testing\"\nfunc TestFoo(t *testing.T) { _ = 2 }\n")
+	if len(badSel) != 1 || badSel[0].Skip != "" || len(badSel[0].Cases) != 1 {
+		t.Fatalf("malformed //go:build selection = %+v; want TestFoo selected", badSel)
+	}
+	if err == nil || badRep.Passed || len(badRep.Commands) != 1 || badRep.Commands[0].TestReport == nil || !badRep.Commands[0].TestReport.PreTestError {
+		t.Fatalf("malformed //go:build run = %+v, err=%v; want PreTestError failure", badRep, err)
+	}
 }

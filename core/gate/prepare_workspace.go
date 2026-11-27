@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -324,12 +323,8 @@ func materializeOverlayTree(cacheOut, dstRoot, curRel string, wsByRel map[string
 			}
 			continue
 		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if err := hardlinkOrCopyFile(srcPath, dstPath, info.Mode().Perm()); err != nil {
-			return err
+		if err := os.Link(srcPath, dstPath); err != nil {
+			return fmt.Errorf("hardlink prepared file %q: %w", childInside, err)
 		}
 	}
 	return nil
@@ -424,35 +419,17 @@ func mountFileLink(state *prepareState, rel, srcOrTarget, dstPath string, readEx
 		state.linkedFiles = append(state.linkedFiles, rel)
 		return nil
 	}
-	// On platforms without unprivileged file symlinks, fall back to hardlink/copy of the resolved file.
+	// On platforms without unprivileged file symlinks, fall back to a hardlink (never copying file bytes).
 	resolved := srcOrTarget
 	if readExistingLink {
 		if eval, err := filepath.EvalSymlinks(srcOrTarget); err == nil {
 			resolved = eval
 		}
 	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return err
+	if err := os.Link(resolved, dstPath); err != nil {
+		return fmt.Errorf("hardlink prepared file link %q: %w", rel, err)
 	}
-	return hardlinkOrCopyFile(resolved, dstPath, info.Mode().Perm())
-}
-
-func hardlinkOrCopyFile(src, dst string, perm fs.FileMode) error {
-	if err := os.Link(src, dst); err == nil {
-		return nil
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(out, in)
-	return errors.Join(copyErr, out.Close())
+	return nil
 }
 
 func removeWorktreeFileLink(absDir, rel string) error {

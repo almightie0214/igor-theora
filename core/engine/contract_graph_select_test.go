@@ -551,27 +551,6 @@ func checkPreparedDirs(t *testing.T) {
 			t.Errorf("%s: a link outside its own archive output was accepted", output)
 		}
 	}
-	// A materialized overlay keeps workspace links local while allowing archive sub-links into cache.
-	pkgArchive := filepath.Join(cache, "h1", "out", "node_modules", "pkg")
-	scopedArchive := filepath.Join(cache, "h1", "out", "node_modules", "@scope", "ext")
-	wsTarget := filepath.Join(root, "packages", "lib")
-	link(pkgArchive, "node_modules/pkg")
-	link(scopedArchive, "node_modules/@scope/ext")
-	link(wsTarget, "node_modules/lib")
-	overlayDirs, err := preparedDirs(root, PreparedLinks{CacheDir: cache, Items: []config.GatePrepare{{Outputs: []string{"node_modules"}}}})
-	designOK(t, err)
-	pkgTarget, err := filepath.EvalSymlinks(pkgArchive)
-	designOK(t, err)
-	scopedTarget, err := filepath.EvalSymlinks(scopedArchive)
-	designOK(t, err)
-	wantOverlay := []codegraph.PreparedDir{{Rel: "node_modules/@scope/ext", Target: scopedTarget}, {Rel: "node_modules/pkg", Target: pkgTarget}}
-	if !reflect.DeepEqual(overlayDirs, wantOverlay) {
-		t.Fatalf("overlay prepared dirs = %+v, want %+v", overlayDirs, wantOverlay)
-	}
-	link(pkgArchive, "bad_overlay/wrong")
-	if _, err := preparedDirs(root, PreparedLinks{CacheDir: cache, Items: []config.GatePrepare{{Outputs: []string{"bad_overlay"}}}}); err == nil {
-		t.Error("bad_overlay: archive sub-link with mismatched path was accepted")
-	}
 	if dirs, err := preparedDirs(root, PreparedLinks{CacheDir: cache}); err != nil || dirs != nil {
 		t.Fatalf("no prepare items = %+v, %v", dirs, err)
 	}

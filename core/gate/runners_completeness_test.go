@@ -180,6 +180,19 @@ func Example_unordered() {
 		"not_integ_test.go": "//go:build !integration\n\npackage ex\nimport \"testing\"\nfunc TestNotInteg(t *testing.T) {}\n",
 	})
 	assertGoDiscoveryCases(t, dir)
+	badDir := t.TempDir()
+	writeTestFiles(t, badDir, map[string]string{
+		"bad_build_test.go": "//go:build (\n\npackage ex\nimport \"testing\"\nfunc TestBrokenTag(t *testing.T) {}\n",
+	})
+	if got, err := GoFileExecutableTests(badDir, "bad_build_test.go", nil, nil); err == nil {
+		t.Fatalf("malformed //go:build must return error, got %v, nil", got)
+	}
+	if got, err := GoFileExecutableTests(dir, "ex_test.go", []string{"-skip", "["}, nil); err == nil {
+		t.Fatalf("invalid -skip regex must return error, got %v, nil", got)
+	}
+	if got, err := GoFileExecutableTests(dir, "ex_test.go", []string{"-skip", "^TestReal$|^Example_exec$/["}, nil); err == nil {
+		t.Fatalf("invalid alternation -skip regex must return error, got %v, nil", got)
+	}
 
 	// All mode without customtag passes cleanly without expecting doc-only Example or excluded files.
 	mustPassSingleTest(t, dir, TestOption{Runner: "go", All: true}, []string{
@@ -222,6 +235,14 @@ func assertGoDiscoveryCases(t *testing.T, dir string) {
 		{"integ_test.go", nil, goflagsEnv, map[string]bool{"TestInteg": true}},
 		{"not_integ_test.go", nil, goflagsEnv, map[string]bool{}},
 		{"integ_test.go", []string{"-tags=customtag"}, goflagsEnv, map[string]bool{}},
+		{"ex_test.go", []string{"-skip", "^TestReal$"}, nil, map[string]bool{"Example_exec": true, "Example_empty": true, "Example_unordered": true}},
+		{"ex_test.go", []string{"-skip="}, nil, map[string]bool{"TestReal": true, "Example_exec": true, "Example_empty": true, "Example_unordered": true}},
+		{"ex_test.go", []string{"-skip", "^TestReal$/^sub$"}, nil, map[string]bool{"TestReal": true, "Example_exec": true, "Example_empty": true, "Example_unordered": true}},
+		{"ex_test.go", []string{"-run", "^TestReal$"}, nil, map[string]bool{"TestReal": true}},
+		{"ex_test.go", []string{"-run", "^TestReal$/^sub$|^Example_exec$"}, nil, map[string]bool{"TestReal": true, "Example_exec": true}},
+		{"ex_test.go", []string{"-skip", "^TestReal$|^Example_exec$/^sub$"}, nil, map[string]bool{"Example_exec": true, "Example_empty": true, "Example_unordered": true}},
+		{"ex_test.go", []string{"-skip", "^Example_exec$/^sub$|^TestReal$"}, nil, map[string]bool{"Example_exec": true, "Example_empty": true, "Example_unordered": true}},
+		{"ex_test.go", nil, map[string]string{"GOFLAGS": "-skip=^TestReal$"}, map[string]bool{"Example_exec": true, "Example_empty": true, "Example_unordered": true}},
 	} {
 		got, err := GoFileExecutableTests(dir, tc.file, tc.args, tc.env)
 		if err != nil || !reflect.DeepEqual(got, tc.want) {

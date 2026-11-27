@@ -145,52 +145,47 @@ func TestGraphSelectGoExecutableCases(t *testing.T) {
 		return selection(opts)
 	}
 
-	// Changing a doc-only Example body or non-host build-tag test selects nothing.
 	docEdit := map[string]string{"a_test.go": "package goexec\nimport (\"fmt\"; \"testing\")\nfunc TestReal(t *testing.T) { if A() != 1 { t.Fatal(\"A\") } }\nfunc ExampleDoc() { fmt.Println(B() + 0) }\nfunc ExampleRun() { fmt.Println(B())\n// Output: 2\n}\nfunc ExampleEmpty() { _ = B()\n// Output:\n}\n"}
-	if got := selectFor(docEdit, []string{"a_test.go"}, config.GateTest{Runner: "go"}, nil); !reflect.DeepEqual(got, []string{noAffectedTests}) {
-		t.Fatalf("doc-only Example edit selection = %q; want [%s]", got, noAffectedTests)
-	}
-	if got := selectFor(map[string]string{"ignored_test.go": "//go:build ignore\n\npackage goexec\nimport \"testing\"\nfunc TestIgnored(t *testing.T) { _ = A() + 1 }\n"}, []string{"ignored_test.go"}, config.GateTest{Runner: "go"}, nil); !reflect.DeepEqual(got, []string{noAffectedTests}) {
-		t.Fatalf("ignored build-tag edit selection = %q; want [%s]", got, noAffectedTests)
-	}
-	if got := selectFor(map[string]string{"other_test.go": "//go:build " + otherOS + "\n\npackage goexec\nimport \"testing\"\nfunc TestOtherOS(t *testing.T) { _ = A() + 1 }\n"}, []string{"other_test.go"}, config.GateTest{Runner: "go"}, nil); !reflect.DeepEqual(got, []string{noAffectedTests}) {
-		t.Fatalf("other-OS build-tag edit selection = %q; want [%s]", got, noAffectedTests)
-	}
-	if got := selectFor(map[string]string{"not_race_test.go": "//go:build !race\n\npackage goexec\nimport \"testing\"\nfunc TestNotRace(t *testing.T) { _ = A() + 1 }\n"}, []string{"not_race_test.go"}, config.GateTest{Runner: "go", Args: []string{"-race"}}, nil); !reflect.DeepEqual(got, []string{noAffectedTests}) {
-		t.Fatalf("!race edit under -race = %q; want [%s]", got, noAffectedTests)
-	}
-	goflags := map[string]string{"GOFLAGS": "-tags=integration"}
-	if got := selectFor(map[string]string{"not_integ_test.go": "//go:build !integration\n\npackage goexec\nimport \"testing\"\nfunc TestNotInteg(t *testing.T) { _ = A() + 1 }\n"}, []string{"not_integ_test.go"}, config.GateTest{Runner: "go"}, goflags); !reflect.DeepEqual(got, []string{noAffectedTests}) {
-		t.Fatalf("!integration edit under GOFLAGS = %q; want [%s]", got, noAffectedTests)
-	}
-
-	// Editing A() respects default tags, -tags, -race, and GOFLAGS.
 	editA := map[string]string{"a.go": "package goexec\n\nfunc A() int { return 1 + 0 }\nfunc B() int { return 2 }\n"}
-	if got := selectFor(editA, []string{"a.go"}, config.GateTest{Runner: "go"}, nil); !reflect.DeepEqual(got, []string{".::TestNotInteg,.::TestNotRace,.::TestReal"}) {
-		t.Fatalf("A() edit without tags = %q", got)
-	}
-	if got := selectFor(editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-tags=customtag"}}, nil); !reflect.DeepEqual(got, []string{".::TestNotInteg,.::TestNotRace,.::TestReal,.::TestTagged"}) {
-		t.Fatalf("A() edit with -tags=customtag = %q", got)
-	}
-	if got := selectFor(editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-race"}}, nil); !reflect.DeepEqual(got, []string{".::TestNotInteg,.::TestReal"}) {
-		t.Fatalf("A() edit with -race = %q", got)
-	}
-	if got := selectFor(editA, []string{"a.go"}, config.GateTest{Runner: "go"}, goflags); !reflect.DeepEqual(got, []string{".::TestInteg,.::TestNotRace,.::TestReal"}) {
-		t.Fatalf("A() edit with GOFLAGS=-tags=integration = %q", got)
-	}
-
-	// Editing B() selects only executable Examples (ExampleEmpty, ExampleRun), excluding ExampleDoc.
 	editB := map[string]string{"a.go": "package goexec\n\nfunc A() int { return 1 }\nfunc B() int { return 2 + 0 }\n"}
-	if got := selectFor(editB, []string{"a.go"}, config.GateTest{Runner: "go"}, nil); !reflect.DeepEqual(got, []string{".::ExampleEmpty,.::ExampleRun"}) {
-		t.Fatalf("B() edit = %q; want [.::ExampleEmpty,.::ExampleRun]", got)
+	badBuild := map[string]string{"a_test.go": "//go:build (\n\n" + baseFiles["a_test.go"] + "\n// edit\n"}
+	badBuild["a_test.go"] = "//go:build (\n\npackage goexec\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\nfunc TestReal(t *testing.T) {\n\tif A() != 1 + 0 { t.Fatal(\"A\") }\n}\nfunc ExampleDoc() {\n\tfmt.Println(B())\n}\nfunc ExampleRun() {\n\tfmt.Println(B())\n\t// Output: 2\n}\nfunc ExampleEmpty() {\n\t_ = B()\n\t// Output:\n}"
+	goflags := map[string]string{"GOFLAGS": "-tags=integration"}
+	for _, tc := range []struct {
+		name    string
+		edits   map[string]string
+		changed []string
+		cfg     config.GateTest
+		env     map[string]string
+		want    []string
+	}{
+		{"doc_only_example", docEdit, []string{"a_test.go"}, config.GateTest{Runner: "go"}, nil, []string{noAffectedTests}},
+		{"ignored_tag", map[string]string{"ignored_test.go": "//go:build ignore\n\npackage goexec\nimport \"testing\"\nfunc TestIgnored(t *testing.T) { _ = A() + 1 }\n"}, []string{"ignored_test.go"}, config.GateTest{Runner: "go"}, nil, []string{noAffectedTests}},
+		{"other_os_tag", map[string]string{"other_test.go": "//go:build " + otherOS + "\n\npackage goexec\nimport \"testing\"\nfunc TestOtherOS(t *testing.T) { _ = A() + 1 }\n"}, []string{"other_test.go"}, config.GateTest{Runner: "go"}, nil, []string{noAffectedTests}},
+		{"not_race_under_race", map[string]string{"not_race_test.go": "//go:build !race\n\npackage goexec\nimport \"testing\"\nfunc TestNotRace(t *testing.T) { _ = A() + 1 }\n"}, []string{"not_race_test.go"}, config.GateTest{Runner: "go", Args: []string{"-race"}}, nil, []string{noAffectedTests}},
+		{"not_integ_under_goflags", map[string]string{"not_integ_test.go": "//go:build !integration\n\npackage goexec\nimport \"testing\"\nfunc TestNotInteg(t *testing.T) { _ = A() + 1 }\n"}, []string{"not_integ_test.go"}, config.GateTest{Runner: "go"}, goflags, []string{noAffectedTests}},
+		{"edit_a_default", editA, []string{"a.go"}, config.GateTest{Runner: "go"}, nil, []string{".::TestNotInteg,.::TestNotRace,.::TestReal"}},
+		{"edit_a_customtag", editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-tags=customtag"}}, nil, []string{".::TestNotInteg,.::TestNotRace,.::TestReal,.::TestTagged"}},
+		{"edit_a_race", editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-race"}}, nil, []string{".::TestNotInteg,.::TestReal"}},
+		{"edit_a_goflags", editA, []string{"a.go"}, config.GateTest{Runner: "go"}, goflags, []string{".::TestInteg,.::TestNotRace,.::TestReal"}},
+		{"edit_a_skip", editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-skip", "^TestReal$"}}, nil, []string{".::TestNotInteg,.::TestNotRace"}},
+		{"edit_a_skip_alt_mixed_depth", editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-skip", "^TestReal$|^TestNotRace$/^sub$"}}, nil, []string{".::TestNotInteg,.::TestNotRace"}},
+		{"edit_a_run", editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-run", "^TestReal$"}}, nil, []string{".::TestReal"}},
+		{"edit_a_run_alt_mixed_depth", editA, []string{"a.go"}, config.GateTest{Runner: "go", Args: []string{"-run", "^TestReal$/^sub$|^TestNotRace$"}}, nil, []string{".::TestNotRace,.::TestReal"}},
+		{"malformed_build_tag", badBuild, []string{"a_test.go"}, config.GateTest{Runner: "go"}, nil, []string{".::TestReal"}},
+		{"edit_b_examples", editB, []string{"a.go"}, config.GateTest{Runner: "go"}, nil, []string{".::ExampleEmpty,.::ExampleRun"}},
+	} {
+		if got := selectFor(tc.edits, tc.changed, tc.cfg, tc.env); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s selection = %q; want %q", tc.name, got, tc.want)
+		}
 	}
 
-	// unverifiedCases after an incomplete All run shares the same executable filter including GOFLAGS/-race.
+	// unverifiedCases after an incomplete All run shares the same executable filter including GOFLAGS/-race/-skip.
 	unverified, err := unverifiedCases(t.Context(), baseDir, goflags, &selectRange{
 		from: func(context.Context) (*codegraph.Graph, error) { return baseGraph, nil },
-	}, config.GateTest{Runner: "go", Args: []string{"-race"}}, []string{".::TestReal"})
+	}, config.GateTest{Runner: "go", Args: []string{"-race", "-skip", "^ExampleEmpty$"}}, []string{".::TestReal"})
 	designOK(t, err)
-	if want := []string{".::ExampleEmpty", ".::ExampleRun", ".::TestInteg"}; !reflect.DeepEqual(unverified, want) {
+	if want := []string{".::ExampleRun", ".::TestInteg"}; !reflect.DeepEqual(unverified, want) {
 		t.Fatalf("unverifiedCases = %q; want %q", unverified, want)
 	}
 }

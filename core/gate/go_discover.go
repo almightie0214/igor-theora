@@ -19,16 +19,24 @@ import (
 )
 
 // GoFileExecutableTests returns the set of top-level Go test, fuzz, and executable example function
-// names in relFile under root that `go test` with args and env (including GOFLAGS and -race) will
-// actually execute on this host. Files excluded by build constraints or absent on disk return an
-// empty non-nil map and nil error; syntax errors return a non-nil error so callers do not silently
-// drop broken test files.
+// names in relFile under root that `go test` with args and env (including GOFLAGS, -race, -run, and
+// -skip) will actually execute on this host. Files excluded by build constraints or absent on disk
+// return an empty non-nil map and nil error; malformed build constraints, syntax errors, and invalid
+// -run/-skip regexes return a non-nil error so callers do not silently drop broken test files.
 func GoFileExecutableTests(root, relFile string, args []string, env map[string]string) (map[string]bool, error) {
 	if root == "" || relFile == "" {
 		return map[string]bool{}, nil
 	}
 	absFile := filepath.Join(root, filepath.FromSlash(relFile))
-	return executableGoTestsInFile(absFile, goBuildContext(args, env))
+	found, err := executableGoTestsInFile(absFile, goBuildContext(args, env))
+	if err != nil {
+		return nil, err
+	}
+	filter, err := compileGoTestFilter(args, env)
+	if err != nil {
+		return nil, err
+	}
+	return filterGoTestNames(found, filter, true), nil
 }
 
 type goBuildFlags struct {
@@ -187,7 +195,10 @@ func executableGoTestsInFile(absFile string, ctxt build.Context) (map[string]boo
 		return nil, err
 	}
 	matched, err := ctxt.MatchFile(filepath.Dir(absFile), filepath.Base(absFile))
-	if err != nil || !matched {
+	if err != nil {
+		return nil, err
+	}
+	if !matched {
 		return map[string]bool{}, nil
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), absFile, nil, parser.ParseComments)
@@ -299,9 +310,10 @@ func executableGoTestsInDir(pkgDir string, ctxt build.Context) map[string]bool {
 	return out
 }
 
-func computeUnselectedGoTests(pkgDir string, selectedTops map[string]bool, ctxt build.Context) map[string]bool {
+func computeUnselectedGoTests(pkgDir string, selectedTops map[string]bool, args []string, env map[string]string) map[string]bool {
+	filter, _ := compileGoTestFilter(args, env)
 	unselected := make(map[string]bool)
-	for name := range executableGoTestsInDir(pkgDir, ctxt) {
+	for name := range filterGoTestNames(executableGoTestsInDir(pkgDir, goBuildContext(args, env)), filter, false) {
 		if !selectedTops[name] {
 			unselected[name] = true
 		}
@@ -318,7 +330,10 @@ func discoverGoAllExpectedIDs(absRepo, commandDir string, batches []goTestBatch,
 		return nil
 	}
 	ctxt := goBuildContext(opt.Args, env)
-	runRE, skipRE := compileGoTopFilterRegexes(opt.Args, env)
+	filter, err := compileGoTestFilter(opt.Args, env)
+	if err != nil {
+		return nil
+	}
 	var ids []string
 	for _, pkgArg := range pkgs {
 		pkgDir := commandDir
@@ -330,13 +345,7 @@ func discoverGoAllExpectedIDs(absRepo, commandDir string, batches []goTestBatch,
 			continue
 		}
 		repoPkg := cleanRepoRel(rel)
-		for name := range executableGoTestsInDir(pkgDir, ctxt) {
-			if runRE != nil && !runRE.MatchString(name) {
-				continue
-			}
-			if skipRE != nil && skipRE.MatchString(name) {
-				continue
-			}
+		for name := range filterGoTestNames(executableGoTestsInDir(pkgDir, ctxt), filter, true) {
 			ids = append(ids, repoPkg+"::"+name)
 		}
 	}
@@ -364,21 +373,163 @@ func resolveGoAllBatchPackages(commandDir string, batches []goTestBatch) ([]stri
 	return slices.Sorted(maps.Keys(seen)), nil
 }
 
-func compileGoTopFilterRegexes(args []string, env map[string]string) (runRE, skipRE *regexp.Regexp) {
+type (
+	goSimpleMatch      []*regexp.Regexp
+	goAlternationMatch []goSimpleMatch
+	goTestFilter       struct {
+		run  goAlternationMatch
+		skip goAlternationMatch
+	}
+)
+
+func (m goSimpleMatch) matches(elem []string) (ok, partial bool) {
+	for i, s := range elem {
+		if i >= len(m) {
+			break
+		}
+		if !m[i].MatchString(s) {
+			return false, false
+		}
+	}
+	return true, len(elem) < len(m)
+}
+
+func (m goAlternationMatch) matches(elem []string) (ok, partial bool) {
+	for _, alt := range m {
+		if ok, partial = alt.matches(elem); ok {
+			return ok, partial
+		}
+	}
+	return false, false
+}
+
+func (f goTestFilter) allows(name string, applyRun bool) bool {
+	elem := strings.Split(rewriteGoTestName(name), "/")
+	if applyRun && len(f.run) > 0 {
+		if ok, _ := f.run.matches(elem); !ok {
+			return false
+		}
+	}
+	if len(f.skip) > 0 {
+		if skip, partial := f.skip.matches(elem); skip && !partial {
+			return false
+		}
+	}
+	return true
+}
+
+func filterGoTestNames(found map[string]bool, filter goTestFilter, applyRun bool) map[string]bool {
+	if (!applyRun || len(filter.run) == 0) && len(filter.skip) == 0 {
+		return found
+	}
+	out := make(map[string]bool, len(found))
+	for name := range found {
+		if filter.allows(name, applyRun) {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+func compileGoTestFilter(args []string, env map[string]string) (goTestFilter, error) {
 	flags := parseEffectiveGoFlags(args, env)
+	var out goTestFilter
+	var err error
 	if len(flags.runVals) > 0 {
-		top, _, _ := strings.Cut(flags.runVals[len(flags.runVals)-1], "/")
-		if re, err := regexp.Compile(top); err == nil {
-			runRE = re
+		if out.run, err = compileGoFlagAlternation(flags.runVals[len(flags.runVals)-1]); err != nil {
+			return goTestFilter{}, err
 		}
 	}
 	if len(flags.skipVals) > 0 {
-		pat := flags.skipVals[len(flags.skipVals)-1]
-		if !strings.Contains(pat, "/") {
-			if re, err := regexp.Compile(pat); err == nil {
-				skipRE = re
-			}
+		if out.skip, err = compileGoFlagAlternation(flags.skipVals[len(flags.skipVals)-1]); err != nil {
+			return goTestFilter{}, err
 		}
 	}
-	return runRE, skipRE
+	return out, nil
+}
+
+func compileGoFlagAlternation(pat string) (goAlternationMatch, error) {
+	if pat == "" {
+		return nil, nil
+	}
+	alts := splitGoTestRegexp(pat)
+	out := make(goAlternationMatch, len(alts))
+	for i, parts := range alts {
+		sm := make(goSimpleMatch, len(parts))
+		for j, raw := range parts {
+			re, err := regexp.Compile(rewriteGoTestName(raw))
+			if err != nil {
+				return nil, err
+			}
+			sm[j] = re
+		}
+		out[i] = sm
+	}
+	return out, nil
+}
+
+// splitGoTestRegexp mirrors Go stdlib testing.splitRegexp: top-level '|' splits alternations and
+// top-level '/' splits subtest segments, respecting escapes, '[...]' character classes, and '(...)'.
+func splitGoTestRegexp(s string) [][]string {
+	var alts [][]string
+	var cur []string
+	cs, cp := 0, 0
+	for i := 0; i < len(s); {
+		ch := s[i]
+		if ch == '\\' {
+			i += 2
+			continue
+		}
+		if updateGoRegexpDepth(ch, &cs, &cp) {
+			i++
+			continue
+		}
+		if cs == 0 && cp == 0 && (ch == '/' || ch == '|') {
+			cur, s, i = append(cur, s[:i]), s[i+1:], 0
+			if ch == '|' {
+				alts, cur = append(alts, cur), nil
+			}
+			continue
+		}
+		i++
+	}
+	return append(alts, append(cur, s))
+}
+
+func updateGoRegexpDepth(ch byte, cs, cp *int) bool {
+	switch ch {
+	case '[':
+		*cs++
+	case ']':
+		if *cs--; *cs < 0 {
+			*cs = 0
+		}
+	case '(':
+		if *cs == 0 {
+			*cp++
+		}
+	case ')':
+		if *cs == 0 {
+			*cp--
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func rewriteGoTestName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte('_')
+		case !strconv.IsPrint(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

@@ -775,6 +775,49 @@ func checkPrepareCleanupRetry(t *testing.T) {
 	}
 }
 
+func seedPrepareWorkspaceDir(t *testing.T, dir, libVal string) {
+	t.Helper()
+	writeKeyFile(t, dir, "package-lock.json", `{"lockfileVersion":3,"v":1}`)
+	writeKeyFile(t, dir, prepareWorkspaceHelperFile, "{}")
+	writeKeyFile(t, dir, "package.json", `{"type":"module","workspaces":["packages/*"]}`)
+	writeKeyFile(t, dir, "packages/lib/package.json", `{"name":"lib","type":"module","exports":{"import":"./index.mjs","require":"./index.cjs"}}`)
+	writeKeyFile(t, dir, "packages/lib/index.mjs", "export const val = '"+libVal+"';\n")
+	writeKeyFile(t, dir, "packages/lib/index.cjs", "module.exports = { val: '"+libVal+"' };\n")
+	writeKeyFile(t, dir, "packages/app/app.test.mjs", `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { val as libVal } from 'lib';
+import { val as scopedVal } from '@scope/lib';
+import { ext } from 'ext';
+import cjsExtPkg from 'cjs-ext';
+import { scopedExt } from '@scope/ext';
+test('imports workspace and cached deps', () => {
+  assert.equal(libVal, '`+libVal+`');
+  assert.equal(scopedVal, '`+libVal+`');
+  assert.equal(ext, 'shared-ext:`+libVal+`');
+  assert.equal(cjsExtPkg.cjsExt, 'cjs-ext:`+libVal+`');
+  assert.equal(scopedExt, 'shared-scoped:`+libVal+`');
+});`)
+}
+
+func assertWorkspaceHardlinkShared(t *testing.T, cacheRoot, workDir, rel string) {
+	t.Helper()
+	hashes := prepareHashDirs(t, cacheRoot)
+	if len(hashes) != 1 {
+		t.Fatalf("workspace cache hash dirs = %v; want 1", hashes)
+	}
+	cachedInfo, err := os.Stat(filepath.Join(cacheRoot, hashes[0], "out", filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mountedInfo, err := os.Stat(filepath.Join(workDir, filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(cachedInfo, mountedInfo) {
+		t.Fatalf("workspace overlay %s is not hardlinked to cached file", rel)
+	}
+}
+
 func checkPrepareWorkspaceRelocation(t *testing.T) {
 	ctx, cancel := processContext(t)
 	defer cancel()
@@ -790,32 +833,10 @@ func checkPrepareWorkspaceRelocation(t *testing.T) {
 		Keys:    []string{"package-lock.json"},
 		Outputs: []string{"node_modules"},
 	}
-	seedWorkspace := func(dir, libVal string) {
-		writeKeyFile(t, dir, "package-lock.json", `{"lockfileVersion":3,"v":1}`)
-		writeKeyFile(t, dir, prepareWorkspaceHelperFile, "{}")
-		writeKeyFile(t, dir, "package.json", `{"type":"module","workspaces":["packages/*"]}`)
-		writeKeyFile(t, dir, "packages/lib/package.json", `{"name":"lib","type":"module","exports":{"import":"./index.mjs","require":"./index.cjs"}}`)
-		writeKeyFile(t, dir, "packages/lib/index.mjs", "export const val = '"+libVal+"';\n")
-		writeKeyFile(t, dir, "packages/lib/index.cjs", "module.exports = { val: '"+libVal+"' };\n")
-		writeKeyFile(t, dir, "packages/app/app.test.mjs", `import assert from 'node:assert/strict';
-import test from 'node:test';
-import { val as libVal } from 'lib';
-import { val as scopedVal } from '@scope/lib';
-import { ext } from 'ext';
-import cjsExtPkg from 'cjs-ext';
-import { scopedExt } from '@scope/ext';
-test('imports workspace and cached deps', () => {
-  assert.equal(libVal, '`+libVal+`');
-  assert.equal(scopedVal, '`+libVal+`');
-  assert.equal(ext, 'shared-ext:`+libVal+`');
-  assert.equal(cjsExtPkg.cjsExt, 'cjs-ext:`+libVal+`');
-  assert.equal(scopedExt, 'shared-scoped:`+libVal+`');
-});`)
-	}
 
 	// Worktree A populates the cache (miss), runs node-test importing workspace + cached packages, then is deleted.
 	wtA := filepath.Join(t.TempDir(), "wt-a")
-	seedWorkspace(wtA, "from-wt-A")
+	seedPrepareWorkspaceDir(t, wtA, "from-wt-A")
 	testOpt := TestOption{Runner: "node-test", Cases: []TestCase{{ID: "packages/app/app.test.mjs::imports workspace and cached deps", File: "packages/app/app.test.mjs", Name: "imports workspace and cached deps"}}}
 	repA, err := Run(ctx, wtA, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: cacheRoot, Prepare: []PrepareOption{item}, Tests: []TestOption{testOpt}})
 	if err != nil || !repA.Passed || len(repA.Commands) != 2 || repA.Commands[0].Skipped != "" {
@@ -829,7 +850,7 @@ test('imports workspace and cached deps', () => {
 
 	// Worktree B hits cache after worktree A is deleted, resolving workspace packages to worktree B itself.
 	wtB := filepath.Join(t.TempDir(), "wt-b")
-	seedWorkspace(wtB, "from-wt-B")
+	seedPrepareWorkspaceDir(t, wtB, "from-wt-B")
 	repB, err := Run(ctx, wtB, nil, Options{TempDir: t.TempDir(), PrepareCacheDir: cacheRoot, Prepare: []PrepareOption{item}, Tests: []TestOption{testOpt}})
 	if err != nil || !repB.Passed || len(repB.Commands) != 2 || repB.Commands[0].Skipped != "prepare cache hit" {
 		t.Fatalf("worktree B workspace cache hit: report=%+v err=%v", repB, err)
@@ -839,13 +860,14 @@ test('imports workspace and cached deps', () => {
 
 	// Existing user node_modules is backed up during workspace overlay mount and restored cleanly on cleanup.
 	wtC := filepath.Join(t.TempDir(), "wt-c")
-	seedWorkspace(wtC, "from-wt-C")
+	seedPrepareWorkspaceDir(t, wtC, "from-wt-C")
 	writeKeyFile(t, wtC, "node_modules/user-keep.txt", "keep-me")
 	resC, cleanupC, err := Prepare(ctx, wtC, []PrepareOption{item}, Options{PrepareCacheDir: cacheRoot})
 	if err != nil || len(resC) != 1 || resC[0].Skipped != "prepare cache hit" {
 		t.Fatalf("worktree C backup overlay: res=%+v err=%v", resC, err)
 	}
 	assertFileContent(t, filepath.Join(wtC, "node_modules", "lib", "index.mjs"), "export const val = 'from-wt-C';\n")
+	assertWorkspaceHardlinkShared(t, cacheRoot, wtC, "node_modules/ext/index.mjs")
 	if err := cleanupC(); err != nil {
 		t.Fatal(err)
 	}

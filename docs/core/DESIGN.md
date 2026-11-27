@@ -111,7 +111,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 프로젝트 루트의 `theora.gate.json`(선택 `sources`·`prepare`·`tests`·`affected`와 `commands` — argv 배열 또는 `{"argv":[…],"paths":[…],"junit":{"path":…,"root":…},"after_tests":…}` 객체)이 merge 조건이다. 실행 순서는 `Prepare` → 선행 `Commands`(`!after_tests`) → `Tests` → 후행 `Commands`(`after_tests`) 4단계이며, 모르는 키는 오류, 셸 해석 없음, 첫 실패에서 멈춤, 취소 때 process tree 전체 종료. 작업 디렉터리는 argv가 정하며(`npm --prefix web run <script>`), `npm --prefix … exec`은 호출한 디렉터리에서 돈다.
 - 자기 약화를 막기 위해 candidate gate는 attempt base의 정의를, 병합 tree gate는 병합 직전 head의 정의를 쓴다. 정의가 없어도 Task `checks`는 review 단계에서 실행하고 프로젝트 gate만 생략한다(통과가 아님).
-- `prepare` 산출물은 잠금 파일 내용 해시 기준 `<project>/.theora/prepare/<hash>/`에 OS 파일 잠금 아래 한 번 보관하고, 실행 구간에만 작업트리(후보·기준 커밋 체크아웃·병합 트리·CLI checkout)에 디렉터리 링크로 연결한 뒤 해제한다.
+- `prepare` 산출물은 잠금 파일 내용 해시 기준 `<project>/.theora/prepare/<hash>/`에 OS 파일 잠금 아래 한 번 보관하고, 실행 구간에만 작업트리(후보·기준 커밋 체크아웃·병합 트리·CLI checkout)에 디렉터리 링크로 연결한 뒤 해제한다. 작업트리 상대 workspace 링크가 포함된 출력에 한해 체크아웃별 모듈 해석(설치 패키지의 peer dependency 포함) 보존을 위해 파일 내용 복사 없는 하드링크(`os.Link`) 트리 오버레이와 체크아웃 로컬 workspace 링크 연결 예외를 허용한다(D613).
 - `tests`(`go`·`vitest`·`node-test`·`pytest`)는 `core/codegraph` 역방향 도달 테스트 케이스만 구조화 보고로 실행하며(`config` 변경·`theora gate --all`은 전체, 도달 0개는 생략), 다음 수정 round 재실행은 실패 원인에 따라 3단계로 나눈다: 개별 케이스 실패(완주)는 앞 실패 케이스와 `prior..candidate` 도달분, 중간 끊김은 미확인 케이스와 `prior..candidate` 도달분, 케이스 진입 전·바깥 오류는 `base..candidate` 전체 변경분 기준 재선택.
 - `paths`(접두사 `dir/`, `**` glob, 부정 `!`)가 있는 명령은 입력 중 하나라도 맞아야 돌며, 맞는 것이 없으면 `no matching changes`로 skipped다. 앞 실패 단위(`U`)는 `paths`와 무관하게 항상 맞음으로 본다.
 - `junit`이 지정된 명령은 실행 전과 읽은 뒤에 보고서 파일을 지우며, 출력 잘림보다 먼저 JUnit의 `<failure>`·`<error>` testcase를 실패 항목으로 읽는다. 실패 항목은 구조화 테스트 실패·JUnit testcase·Go 말단/패키지·정규화한 명령 발췌로 식별한다. 되풀이 판정은 케이스·패키지 식별자와 정규화한 실패 발췌(시각·소요 시간·임시 경로·루프백 포트·ANSI 제거)를 묶은 `LoopKey`가 있으면 `LoopKey`로, 없으면 `Key`로 비교하고, 회고 집계는 사유와 무관한 `TestKey`를 쓴다.
@@ -281,7 +281,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - **외부 조회.** 포털 잔액·구독 프로필 조회는 사용자가 사용량·설정 화면을 볼 때만 한다. 계정 수에 비례하는 상시 주기 조회를 두지 않는다.
 - **캐시 유지 Refresh.** 모델 응답이 생성되는 동안과 실행이 도구를 기다리는 동안(모든 역할), Task가 사람 답을 기다리는 동안, 대화가 답한 뒤 설정한 시간 동안(그 사이의 자동 설계 검토 턴 포함) 보내고, 대기 하나당 횟수와 비용 상한을 둔다. Task가 capture·gate·review·merge 단계에 있는 동안 그 Task의 구현자 대화 캐시는 유지하지 않는다. 그 단계에서 도는 검토자 등의 실행은 자기 캐시를 앞의 규칙대로 유지한다.
 - **대기.** 고정 간격 polling(예: 25ms 루프) 대신 신호·채널을 기다린다. 잠금 대기처럼 polling이 불가피하면 간격과 상한을 적는다. 예외: e2e 설정 잠금 대기(간격 50ms, 상한 없음, 무진전 판정 불가), landing check serve 준비 대기(간격 200ms, 상한 없음, 무진전 판정 불가, stop으로 끊김).
-- **gate 입력.** gate 하나의 변경 조회는 많아야 두 번(`prior..candidate`, `base..candidate`)이고, `{changed-file}` 입력 파일은 서로 다른 입력마다 한 번만 쓴다. `{affected}` 선택기 호출도 서로 다른 입력마다 한 번이다.
+- **gate 입력·준비.** gate 하나의 변경 조회는 많아야 두 번(`prior..candidate`, `base..candidate`)이고, `{changed-file}` 입력 파일은 서로 다른 입력마다 한 번만 쓴다. `{affected}` 선택기 호출도 서로 다른 입력마다 한 번이다. `prepare` 캐시 적중은 일반 출력에서 디렉터리 링크 연결·해제만 수행하며, 작업트리 상대 workspace 링크가 포함된 출력에 한해 정확도 우선 예외(D613)로 파일 복사 없는 하드링크(`os.Link`) 트리 오버레이를 허용한다(링크 실패 시 파일 복사로 대체하지 않는다).
 - **알림.** Web Push는 대화 알림만 주소·제목·본문 앞 100자를 암호화해 싣고 나머지는 본문 없는 push로 보내며, 같은 대화는 tag·Topic 하나로 바꿔 끼우고 기기마다 하나씩 보낸다. 워커는 push·클릭 때 네트워크를 쓰지 않고, 알림 발송마다 모든 프로젝트 DB를 열지 않는다.
 
 ## 18. 콘솔

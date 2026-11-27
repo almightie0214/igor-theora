@@ -74,9 +74,9 @@ func BuildGraph(ctx context.Context, root, cacheDir string, definition config.Ga
 	return codegraph.Build(ctx, root, cacheDir, spec, opts)
 }
 
-// preparedDirs maps each declared output (or overlay sub-link inside a materialized workspace output)
-// linked into root to the archive it resolves to. Every archive link must end in its own path under
-// one archive of the cache directory.
+// preparedDirs maps each declared output linked into root to the archive it resolves to. Every linked
+// output must end in its own path under one archive of the cache directory; materialized workspace
+// overlays live directly inside root with local hardlinks and require no cache-tree scan.
 func preparedDirs(root string, prepared PreparedLinks) ([]codegraph.PreparedDir, error) {
 	if len(prepared.Items) == 0 {
 		return nil, nil
@@ -88,88 +88,29 @@ func preparedDirs(root string, prepared PreparedLinks) ([]codegraph.PreparedDir,
 	var dirs []codegraph.PreparedDir
 	for _, item := range prepared.Items {
 		for _, output := range item.Outputs {
-			found, err := collectPreparedOutputDirs(root, cache, path.Clean(output))
+			clean := path.Clean(output)
+			full := filepath.Join(root, filepath.FromSlash(clean))
+			ok, err := fileio.IsDirLink(full)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			target, err := linkTarget(full)
 			if err != nil {
 				return nil, err
 			}
-			dirs = append(dirs, found...)
+			if !archivedOutput(cache, target, clean) {
+				return nil, fmt.Errorf("prepare output %s links outside its archive: %s", clean, target)
+			}
+			dirs = append(dirs, codegraph.PreparedDir{Rel: clean, Target: target})
 		}
 	}
 	return dirs, nil
-}
-
-func collectPreparedOutputDirs(root, cache, output string) ([]codegraph.PreparedDir, error) {
-	full := filepath.Join(root, filepath.FromSlash(output))
-	ok, err := fileio.IsDirLink(full)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	if ok {
-		target, err := linkTarget(full)
-		if err != nil {
-			return nil, err
-		}
-		if !archivedOutput(cache, target, output) {
-			return nil, fmt.Errorf("prepare output %s links outside its archive: %s", output, target)
-		}
-		return []codegraph.PreparedDir{{Rel: output, Target: target}}, nil
-	}
-	info, err := os.Lstat(full)
-	if err != nil || !info.IsDir() {
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		return nil, nil
-	}
-	return collectOverlayPreparedDirs(cache, full, output)
-}
-
-func collectOverlayPreparedDirs(cache, dir, rel string) ([]codegraph.PreparedDir, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var dirs []codegraph.PreparedDir
-	for _, entry := range entries {
-		childPath, childRel := filepath.Join(dir, entry.Name()), path.Join(rel, entry.Name())
-		isLink, err := fileio.IsDirLink(childPath)
-		if err != nil {
-			return nil, err
-		}
-		if isLink {
-			target, err := linkTarget(childPath)
-			if err != nil || !withinCache(cache, target) {
-				continue
-			}
-			if info, statErr := os.Stat(target); statErr != nil || !info.IsDir() {
-				continue
-			}
-			if !archivedOutput(cache, target, childRel) {
-				return nil, fmt.Errorf("prepare output %s links outside its archive: %s", childRel, target)
-			}
-			dirs = append(dirs, codegraph.PreparedDir{Rel: childRel, Target: target})
-			continue
-		}
-		if entry.IsDir() {
-			sub, err := collectOverlayPreparedDirs(cache, childPath, childRel)
-			if err != nil {
-				return nil, err
-			}
-			dirs = append(dirs, sub...)
-		}
-	}
-	return dirs, nil
-}
-
-func withinCache(cache, target string) bool {
-	if cache == "" {
-		return false
-	}
-	rel, err := filepath.Rel(cache, target)
-	return err == nil && filepath.IsLocal(rel)
 }
 
 // archivedOutput reports whether target is <cache>/<archive>/out/<output>, compared by path segment.
