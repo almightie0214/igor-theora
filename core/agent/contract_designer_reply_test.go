@@ -19,6 +19,7 @@ func TestDesignerReply(t *testing.T) {
 		{"DesignChoiceValidation", checkDesignChoiceValidation},
 		{"DesignChoiceKinds", checkDesignChoiceKinds},
 		{"DesignChoiceSchema", checkDesignChoiceSchema},
+		{"TaskAnswersSchema", checkTaskAnswersSchema},
 		{"DesignerDraftAction", checkDesignerDraftAction},
 		{"DesignChoiceProducerDisabled", checkDesignChoiceProducerDisabled},
 		{"ReplyAfterCalls", checkReplyAfterCalls},
@@ -164,6 +165,34 @@ func checkDesignChoiceSchema(t *testing.T) {
 		}
 		if !reflect.DeepEqual(decision.Required, []string{"questions"}) {
 			t.Fatal("kind must remain optional", decision.Required)
+		}
+		return
+	}
+	t.Fatal("reply not advertised")
+}
+
+func checkTaskAnswersSchema(t *testing.T) {
+	s, p := testSpec(t, response(call("reply", `{"text":"답"}`)))
+	s.Role = "designer"
+	s.CheckTaskAnswers = func(context.Context, []TaskAnswer) error { return nil }
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "reply" {
+			continue
+		}
+		var schema draftToolSchema
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		answers := schema.Properties["task_answers"]
+		if answers.Type != "array" || answers.Items == nil {
+			t.Fatalf("task_answers schema = %+v", answers)
+		}
+		text := answers.Items.Properties["text"]
+		if text.Type != "string" || strings.TrimSpace(text.Description) == "" {
+			t.Fatalf("task_answers.text needs a string field and description: %+v", text)
 		}
 		return
 	}
@@ -350,11 +379,12 @@ func checkDraftArguments(t *testing.T) {
 }
 
 type draftToolSchema struct {
-	Enum       []string
-	Type       string
-	Properties map[string]draftToolSchema
-	Required   []string
-	Items      *draftToolSchema
+	Enum        []string
+	Type        string
+	Description string
+	Properties  map[string]draftToolSchema
+	Required    []string
+	Items       *draftToolSchema
 }
 
 func checkDraftSchema(t *testing.T) {

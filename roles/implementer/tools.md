@@ -12,7 +12,7 @@ The run tool accepts an argv array, not a shell command string. Commands execute
 
 read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve stored tool output.
 
-record_decision accepts optional source_decision and source_input; ask_reviewer accepts optional source_decision. Write references as plain decimal numbers (`12`, not `D12`) and omit unused ones. A rejected reference returns tool_error: correct the call in the same run.
+Goal 대화에서 접수한 사람 답의 원천 대화는 `read_goal_chat`에 해당 Task input 번호를 주어 읽고, 결정 근거로 삼기 전에 원문을 확인한다. record_decision accepts optional source_decision and source_input; ask_reviewer accepts optional source_decision. Write references as plain decimal numbers (`12`, not `D12`) and omit unused ones. `source_input`은 원문이 정한 결정에만 인용하며 설계자 해석에만 있는 내용을 사람 결정으로 인용하지 않는다. A rejected reference returns tool_error: correct the call in the same run.
 
 Do not report submit `adjacent` entries with rule `2a`.
 
