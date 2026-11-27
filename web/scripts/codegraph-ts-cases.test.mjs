@@ -419,3 +419,88 @@ test('isolates syntax-error files to <init> and fails cleanly on invalid CLI inp
     rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+test('hashes runtime imports/re-exports and init order while excluding type-only edits', async () => {
+  await ensureBundle();
+  const base = runBundle({
+    'src/a.ts': 'export function run() { return 1; }\nexport interface T1 { x: number; }\n',
+    'src/b.ts': 'export function run() { return 2; }\nexport interface T2 { y: string; }\n',
+    'src/consumer.ts': "import { type T1, run } from './a';\nexport function use(_t?: T1) { return run(); }\n",
+    'src/barrel.ts': "export { run } from './a';\n",
+    'src/def.ts': 'function a() { return 1; }\nfunction b() { return 2; }\nexport default a;\n',
+    'src/defdecl.ts': 'export default function a() { return 1; }\nfunction b() { return 2; }\n',
+    'src/defcls.ts': 'export default class A { run() { return 1; } }\nclass B { run() { return 2; } }\n',
+    'src/varmod.ts': 'const v = 1;\nconst { p } = { p: 2 };\n',
+    'src/order.ts': 'let x = 1;\nexport default x;\nx = 2;\n',
+    'src/tdz.ts': 'let x = 1;\nexport default x;\n',
+    'src/clsexpr.ts': 'export const B = class {};\nexport const A = class extends B {};\nexport const P = 1;\n',
+    'src/getter.ts': 'let n = 0;\nexport const { value: A } = { get value() { return ++n; } };\nexport const { value: B } = { get value() { return ++n; } };\nexport const P = 1;\n',
+    'src/lazyobj.ts': 'let n = 0;\nexport const Box = { get value() { return ++n; } };\nexport const P = 1;\n',
+    'src/typeonly.ts': "import type { T1 } from './a';\nimport { type T2 } from './b';\nexport type { T1 };\nexport { type T2 };\nexport function f(x: T1, _y?: T2) { return x.x; }\n",
+  }, ['src/a.ts', 'src/b.ts', 'src/consumer.ts', 'src/barrel.ts', 'src/def.ts', 'src/defdecl.ts', 'src/defcls.ts', 'src/varmod.ts', 'src/order.ts', 'src/tdz.ts', 'src/clsexpr.ts', 'src/getter.ts', 'src/lazyobj.ts', 'src/typeonly.ts']);
+
+  const edited = runBundle({
+    'src/a.ts': 'export function run() { return 1; }\nexport interface T1 { x: number; }\n',
+    'src/b.ts': 'export function run() { return 2; }\nexport interface T2 { y: string; }\n',
+    'src/consumer.ts': "import { type T2, run } from './b';\nexport function use(_t?: T2) { return run(); }\n",
+    'src/barrel.ts': "export { run } from './b';\n",
+    'src/def.ts': 'function a() { return 1; }\nfunction b() { return 2; }\nexport default b;\n',
+    'src/defdecl.ts': 'function a() { return 1; }\nexport default function b() { return 2; }\n',
+    'src/defcls.ts': 'class A { run() { return 1; } }\nexport default class B { run() { return 2; } }\n',
+    'src/varmod.ts': 'export const v = 1;\nexport const { p } = { p: 2 };\n',
+    'src/order.ts': 'let x = 1;\nx = 2;\nexport default x;\n',
+    'src/tdz.ts': 'export default x;\nlet x = 1;\n',
+    'src/clsexpr.ts': 'export const A = class extends B {};\nexport const B = class {};\nexport const P = 1;\n',
+    'src/getter.ts': 'let n = 0;\nexport const { value: B } = { get value() { return ++n; } };\nexport const { value: A } = { get value() { return ++n; } };\nexport const P = 1;\n',
+    'src/typeonly.ts': "import type { T2 } from './b';\nimport { type T1 } from './a';\nexport type { T2 };\nexport { type T1 };\nexport function f(x: T1, _y?: T2) { return x.x; }\n",
+  }, ['src/a.ts', 'src/b.ts', 'src/consumer.ts', 'src/barrel.ts', 'src/def.ts', 'src/defdecl.ts', 'src/defcls.ts', 'src/varmod.ts', 'src/order.ts', 'src/tdz.ts', 'src/clsexpr.ts', 'src/getter.ts', 'src/typeonly.ts']);
+
+  const typeOnlyMixed = runBundle({
+    'src/a.ts': 'export function run() { return 1; }\nexport interface T3 { z: boolean; }\n',
+    'src/consumer.ts': "import { type T3, run } from './a';\nexport function use(_t?: T3) { return run(); }\n",
+    'src/clsexpr.ts': '/* note */\ntype Num = number;\nexport const B = class {};\nexport const A = class extends B {};\nexport const P: Num = 2;\n',
+    'src/getter.ts': '/* note */\ntype Num = number;\nlet n: Num = 0;\nexport const { value: A } = { get value(): Num { return ++n; } };\nexport const { value: B } = { get value(): Num { return ++n; } };\nexport const P: Num = 2;\n',
+  }, ['src/a.ts', 'src/consumer.ts', 'src/clsexpr.ts', 'src/getter.ts']);
+
+  for (const f of ['src/consumer.ts', 'src/barrel.ts', 'src/def.ts', 'src/order.ts', 'src/tdz.ts', 'src/clsexpr.ts', 'src/getter.ts']) {
+    assert.notEqual(declByID(base, `${f}#init:<init>`).body_hash, declByID(edited, `${f}#init:<init>`).body_hash, `${f} <init> must change`);
+  }
+  for (const f of ['src/consumer.ts', 'src/clsexpr.ts', 'src/getter.ts']) {
+    assert.equal(declByID(base, `${f}#init:<init>`).body_hash, declByID(typeOnlyMixed, `${f}#init:<init>`).body_hash, `${f} <init> must ignore type/pure edits`);
+  }
+  assert.notEqual(declByID(base, 'src/getter.ts#var:P').body_hash, declByID(typeOnlyMixed, 'src/getter.ts#var:P').body_hash);
+  assert.equal(declByID(base, 'src/lazyobj.ts#init:<init>').body_hash, '');
+  assert.equal(declByID(base, 'src/typeonly.ts#init:<init>').body_hash, '');
+  assert.equal(declByID(edited, 'src/typeonly.ts#init:<init>').body_hash, '');
+  for (const id of ['src/defdecl.ts#func:a', 'src/defdecl.ts#func:b', 'src/defcls.ts#type:A', 'src/defcls.ts#type:B', 'src/varmod.ts#var:v', 'src/varmod.ts#var:p']) {
+    assert.notEqual(declByID(base, id).body_hash, declByID(edited, id).body_hash, `${id} export modifier change must change body_hash`);
+  }
+});
+
+test('preserves ordered pattern reinclusion and fallbacks_resolved on empty dynamic scopes', async () => {
+  await ensureBundle();
+  const data = runBundle({
+    'src/empty-dir/priv.ts': 'function hidden() { return 1; }\n',
+    'src/dyn.ts': [
+      'export class EmptyOps { readonly label = "x"; }',
+      'export function unrelatedPub() { return 9; }',
+      'export function runEmptyRecv(e: EmptyOps, k: string) { return e[k](); }',
+      'export function loadEmptyPrefix(name: string) { return import(`./empty-dir/${name}.ts`); }',
+      '//theora:calls handlers/** !handlers/private/** handlers/**',
+      'export const runReincluded = (m: Record<string, () => number>, k: string) => m[k]();',
+      "export const globReincluded = import.meta.glob(['./assets/**', '!./assets/private/**', './assets/**']);",
+    ].join('\n'),
+  }, ['src/empty-dir/priv.ts', 'src/dyn.ts']);
+
+  for (const id of ['src/dyn.ts#func:runEmptyRecv', 'src/dyn.ts#func:loadEmptyPrefix']) {
+    const site = data.dynamic_sites.find(s => s.from === id);
+    assert.equal(site?.fallbacks_resolved, true);
+    assert.deepEqual(site?.fallbacks, []);
+  }
+  assert.deepEqual(declByID(data, 'src/dyn.ts#func:runReincluded')?.dynamic_targets, [
+    'handlers/**', '!handlers/private/**', 'handlers/**',
+  ]);
+  assert.deepEqual(data.file_patterns['src/dyn.ts#var:globReincluded'], [
+    'src/assets/**', '!src/assets/private/**', 'src/assets/**',
+  ]);
+});

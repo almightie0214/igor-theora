@@ -1,79 +1,108 @@
 import ts from 'typescript';
-import { isAssetSpecifier, sha256Hex } from './host.mjs';
+import {
+  collectDirectivePatterns, extractPureDeclOrderToken, extractRuntimeBindingTokens,
+  isAssetSpecifier, isStringToken, sha256Hex,
+} from './host.mjs';
 
 const TEST_FNS = new Set(['it', 'test']);
 const DESCRIBE_FNS = new Set(['describe', 'suite']);
 const HOOK_FNS = new Set(['beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'before', 'after']);
 const PURE_UNARY = new Set([ts.SyntaxKind.MinusToken, ts.SyntaxKind.PlusToken, ts.SyntaxKind.ExclamationToken, ts.SyntaxKind.TildeToken]);
+const PURE_TOP_STMT_KINDS = new Set([
+  ts.SyntaxKind.ImportDeclaration, ts.SyntaxKind.ExportDeclaration, ts.SyntaxKind.FunctionDeclaration,
+  ts.SyntaxKind.TypeAliasDeclaration, ts.SyntaxKind.InterfaceDeclaration, ts.SyntaxKind.EmptyStatement,
+]);
+const PURE_PRIM_KINDS = new Set([
+  ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword, ts.SyntaxKind.UndefinedKeyword,
+]);
 const PARAM_PROP_MODS = new Set([ts.SyntaxKind.PublicKeyword, ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword, ts.SyntaxKind.ReadonlyKeyword]);
 const SKIP_MODS = new Set([...PARAM_PROP_MODS, ts.SyntaxKind.OverrideKeyword, ts.SyntaxKind.AbstractKeyword, ts.SyntaxKind.DeclareKeyword]);
 
 export const hasModifier = (node, kind) => Boolean(node.modifiers?.some(m => m.kind === kind));
-const isStringToken = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+const hasDecorators = node => Boolean(node?.modifiers?.some(m => ts.isDecorator(m)));
 
 function unwrapExpr(expr) {
   let cur = expr;
-  while (cur && (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur)
-    || ts.isSatisfiesExpression(cur) || ts.isTypeAssertionExpression(cur)
-    || ts.isNonNullExpression(cur))) {
-    cur = cur.expression;
-  }
+  while (cur && (ts.isParenthesizedExpression(cur) || isTypeWrapperExpr(cur))) cur = cur.expression;
   return cur;
 }
 
-function isPureLiteral(expr) {
-  if (isStringToken(expr) || ts.isNumericLiteral(expr) || ts.isBigIntLiteral(expr)
-    || ts.isRegularExpressionLiteral(expr)) return true;
-  if (ts.isIdentifier(expr)) return expr.text === 'undefined';
-  return expr.kind === ts.SyntaxKind.TrueKeyword || expr.kind === ts.SyntaxKind.FalseKeyword
-    || expr.kind === ts.SyntaxKind.NullKeyword || expr.kind === ts.SyntaxKind.UndefinedKeyword;
+function isPurePrimitiveLiteral(expr) {
+  return isStringToken(expr) || ts.isNumericLiteral(expr) || ts.isBigIntLiteral(expr)
+    || PURE_PRIM_KINDS.has(expr.kind) || (ts.isIdentifier(expr) && expr.text === 'undefined');
 }
 
-function isPureExpr(rawExpr) {
+function isPureKeyExpr(rawExpr) {
   const expr = unwrapExpr(rawExpr);
   if (!expr) return false;
-  if (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || ts.isClassExpression(expr)) return true;
-  if (isPureLiteral(expr)) return true;
-  if (ts.isPrefixUnaryExpression(expr)) return PURE_UNARY.has(expr.operator) && isPureExpr(expr.operand);
+  if (isPurePrimitiveLiteral(expr)) return true;
+  if (!ts.isPrefixUnaryExpression(expr) || !PURE_UNARY.has(expr.operator)) return false;
+  const op = unwrapExpr(expr.operand);
+  return Boolean(op) && !(expr.operator === ts.SyntaxKind.PlusToken && ts.isBigIntLiteral(op)) && isPureKeyExpr(op);
+}
+
+function isPureSpreadTarget(rawExpr, allowGetters) {
+  const expr = unwrapExpr(rawExpr);
+  return Boolean(expr) && (isStringToken(expr) || (ts.isArrayLiteralExpression(expr) && isPureExpr(expr, allowGetters)));
+}
+
+function isPureExpr(rawExpr, allowGetters = true) {
+  const expr = unwrapExpr(rawExpr);
+  if (!expr) return false;
+  if (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || isPurePrimitiveLiteral(expr) || ts.isRegularExpressionLiteral(expr)) return true;
+  if (ts.isClassExpression(expr)) return isPureClassLike(expr);
+  if (ts.isPrefixUnaryExpression(expr)) return isPureKeyExpr(expr);
   if (ts.isArrayLiteralExpression(expr)) {
     return expr.elements.every(el => ts.isOmittedExpression(el)
-      || (ts.isSpreadElement(el) ? isPureExpr(el.expression) : isPureExpr(el)));
+      || (ts.isSpreadElement(el) ? isPureSpreadTarget(el.expression, allowGetters) : isPureExpr(el, allowGetters)));
   }
-  return ts.isObjectLiteralExpression(expr) && expr.properties.every(isPureObjProp);
+  return ts.isObjectLiteralExpression(expr) && expr.properties.every(p => isPureObjProp(p, allowGetters));
 }
 
-function isPureObjProp(prop) {
-  if (ts.isPropertyAssignment(prop)) {
-    return (!ts.isComputedPropertyName(prop.name) || isPureExpr(prop.name.expression)) && isPureExpr(prop.initializer);
-  }
-  if (ts.isMethodDeclaration(prop) || ts.isGetAccessorDeclaration(prop) || ts.isSetAccessorDeclaration(prop)) {
-    return !ts.isComputedPropertyName(prop.name) || isPureExpr(prop.name.expression);
-  }
-  return false;
-}
-
-function hasDecorators(node) {
-  return Boolean(node?.modifiers?.some(m => ts.isDecorator(m)));
+function isPureObjProp(prop, allowGetters) {
+  const keyOk = !ts.isComputedPropertyName(prop.name) || isPureKeyExpr(prop.name.expression);
+  if (ts.isPropertyAssignment(prop)) return keyOk && isPureExpr(prop.initializer, allowGetters);
+  return keyOk && (ts.isMethodDeclaration(prop) || ts.isSetAccessorDeclaration(prop) || (allowGetters && ts.isGetAccessorDeclaration(prop)));
 }
 
 function bindingElemExprs(el) {
-  const exprs = [];
-  if (el.propertyName && ts.isComputedPropertyName(el.propertyName)) exprs.push(el.propertyName.expression);
-  if (el.initializer) exprs.push(el.initializer);
-  return exprs;
+  return [
+    ...(el.propertyName && ts.isComputedPropertyName(el.propertyName) ? [el.propertyName.expression] : []),
+    ...(el.initializer ? [el.initializer] : []),
+  ];
 }
 
-function isPureBindingName(nameNode) {
-  if (!ts.isObjectBindingPattern(nameNode) && !ts.isArrayBindingPattern(nameNode)) return true;
-  return nameNode.elements.every(el => ts.isOmittedExpression(el)
-    || (bindingElemExprs(el).every(isPureExpr) && isPureBindingName(el.name)));
+function isPureBindingElement(el) {
+  if (ts.isOmittedExpression(el)) return true;
+  if (el.propertyName && ts.isComputedPropertyName(el.propertyName) && !isPureKeyExpr(el.propertyName.expression)) return false;
+  if (ts.isIdentifier(el.name)) return !el.initializer || isPureExpr(el.initializer);
+  return (!el.initializer || isPureDestructuredInit(el.name, el.initializer)) && el.name.elements.every(isPureBindingElement);
 }
 
-function isPureClassStmt(stmt) {
-  if (hasDecorators(stmt)) return false;
-  return stmt.members.every(m => {
+function isPureDestructuredInit(pattern, rawInit) {
+  const init = unwrapExpr(rawInit);
+  const shapeOk = Boolean(init) && (ts.isObjectBindingPattern(pattern)
+    ? ts.isObjectLiteralExpression(init)
+    : (ts.isArrayBindingPattern(pattern) && ts.isArrayLiteralExpression(init)));
+  return shapeOk && isPureExpr(init, false) && pattern.elements.every(isPureBindingElement);
+}
+
+function isPureVarDecl(d) {
+  return ts.isIdentifier(d.name)
+    ? (!d.initializer || isPureExpr(d.initializer))
+    : (Boolean(d.initializer) && isPureDestructuredInit(d.name, d.initializer));
+}
+
+function hasImpureExtends(cls) {
+  return Boolean(cls.heritageClauses?.some(h => h.token === ts.SyntaxKind.ExtendsKeyword
+    && h.types.some(t => unwrapExpr(t.expression)?.kind !== ts.SyntaxKind.NullKeyword)));
+}
+
+function isPureClassLike(cls) {
+  if (hasDecorators(cls) || hasImpureExtends(cls)) return false;
+  return cls.members.every(m => {
     if (ts.isClassStaticBlockDeclaration(m) || hasDecorators(m)) return false;
-    if (m.name && ts.isComputedPropertyName(m.name) && !isPureExpr(m.name.expression)) return false;
+    if (m.name && ts.isComputedPropertyName(m.name) && !isPureKeyExpr(m.name.expression)) return false;
     if (ts.isFunctionLike(m) && m.parameters.some(hasDecorators)) return false;
     return !hasModifier(m, ts.SyntaxKind.StaticKeyword) || !ts.isPropertyDeclaration(m)
       || !m.initializer || isPureExpr(m.initializer);
@@ -81,14 +110,14 @@ function isPureClassStmt(stmt) {
 }
 
 function isPureTopLevelStmt(stmt) {
-  if (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt) || ts.isFunctionDeclaration(stmt)
-    || ts.isTypeAliasDeclaration(stmt) || ts.isInterfaceDeclaration(stmt) || ts.isEmptyStatement(stmt)) return true;
+  if (PURE_TOP_STMT_KINDS.has(stmt.kind) || (ts.isImportEqualsDeclaration(stmt) && stmt.isTypeOnly)) return true;
   if (ts.isEnumDeclaration(stmt)) return stmt.members.every(m => !m.initializer || isPureExpr(m.initializer));
-  if (ts.isClassDeclaration(stmt)) return isPureClassStmt(stmt);
+  if (ts.isClassDeclaration(stmt)) return isPureClassLike(stmt);
   if (ts.isExportAssignment(stmt)) return ts.isIdentifier(stmt.expression) || isPureExpr(stmt.expression);
   if (!ts.isVariableStatement(stmt)) return false;
-  if (!(stmt.declarationList.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let))) return false;
-  return stmt.declarationList.declarations.every(d => isPureBindingName(d.name) && (!d.initializer || isPureExpr(d.initializer)));
+  const declFlags = stmt.declarationList.flags & VAR_DECL_FLAG_MASK;
+  return (declFlags === ts.NodeFlags.Const || declFlags === ts.NodeFlags.Let)
+    && stmt.declarationList.declarations.every(isPureVarDecl);
 }
 
 function shouldSkipRuntimeNode(node) {
@@ -112,6 +141,11 @@ function pushDecorators(node, sf, out) {
   for (const m of node.modifiers ?? []) { if (ts.isDecorator(m)) pushRuntimeTokens(m, sf, out); }
 }
 
+function pushExportModifiers(node, out) {
+  if (hasModifier(node, ts.SyntaxKind.ExportKeyword)) out.push('export');
+  if (hasModifier(node, ts.SyntaxKind.DefaultKeyword)) out.push('default');
+}
+
 const VAR_DECL_FLAG_MASK = ts.NodeFlags.Const | ts.NodeFlags.Let | ts.NodeFlags.Using | ts.NodeFlags.AwaitUsing;
 
 function varListFlags(node) {
@@ -127,6 +161,7 @@ function pushScalarRuntimeProps(node, out) {
 
 function pushFuncRuntimeTokens(node, sf, out) {
   out.push(`fn:${node.kind}`);
+  pushExportModifiers(node, out);
   pushDecorators(node, sf, out);
   if (hasModifier(node, ts.SyntaxKind.StaticKeyword)) out.push('static');
   if (hasModifier(node, ts.SyntaxKind.AsyncKeyword)) out.push('async');
@@ -151,18 +186,20 @@ function pushCallRuntimeTokens(node, sf, out) {
 const isTypeWrapperExpr = node => ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
   || ts.isTypeAssertionExpression(node) || ts.isNonNullExpression(node);
 
+function pushVarDeclRuntimeTokens(node, sf, out) {
+  if (node.parent?.parent && ts.isVariableStatement(node.parent.parent)) pushExportModifiers(node.parent.parent, out);
+  out.push(`var:${varListFlags(node.parent)}`);
+  pushRuntimeTokens(node.name, sf, out);
+  if (node.initializer) { out.push('='); pushRuntimeTokens(node.initializer, sf, out); }
+}
+
 function pushRuntimeTokens(node, sf, out) {
   if (!node || shouldSkipRuntimeNode(node)) return;
   if (isTypeWrapperExpr(node)) { pushRuntimeTokens(node.expression, sf, out); return; }
   if (ts.isParenthesizedExpression(node) && isTypeWrapperExpr(node.expression)) { pushRuntimeTokens(node.expression.expression, sf, out); return; }
   if (ts.isFunctionLike(node)) { pushFuncRuntimeTokens(node, sf, out); return; }
   if (ts.isCallExpression(node) || ts.isNewExpression(node)) { pushCallRuntimeTokens(node, sf, out); return; }
-  if (ts.isVariableDeclaration(node)) {
-    out.push(`var:${varListFlags(node.parent)}`);
-    pushRuntimeTokens(node.name, sf, out);
-    if (node.initializer) { out.push('='); pushRuntimeTokens(node.initializer, sf, out); }
-    return;
-  }
+  if (ts.isVariableDeclaration(node)) { pushVarDeclRuntimeTokens(node, sf, out); return; }
   if (ts.isTaggedTemplateExpression(node)) { pushRuntimeTokens(node.tag, sf, out); pushRuntimeTokens(node.template, sf, out); return; }
   if (node.getChildCount(sf) === 0) { out.push(`${node.kind}:${node.getText(sf)}`); return; }
   out.push(`<${node.kind}`);
@@ -202,6 +239,7 @@ function isNonMethodClassField(member) {
 
 function hashClassHeader(cls, sf) {
   const out = ['class'];
+  pushExportModifiers(cls, out);
   pushDecorators(cls, sf, out);
   for (const hc of cls.heritageClauses ?? []) {
     if (hc.token === ts.SyntaxKind.ExtendsKeyword) pushRuntimeTokens(hc, sf, out);
@@ -218,38 +256,6 @@ function hashClassHeader(cls, sf) {
     }
   }
   return sha256Hex(out.join('\0'));
-}
-
-function parseCallsFromText(text) {
-  const patterns = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = /(?:\/\/|\/\*)\s*theora:calls\s+(.+?)(?:\*\/)?$/.exec(line);
-    if (m) patterns.push(...m[1].trim().split(/\s+/).filter(Boolean));
-  }
-  return patterns;
-}
-
-function collectDirectivePatterns(sf, nodes, excludeRanges = []) {
-  const text = sf.text;
-  const seen = new Set();
-  const out = [];
-  const addFrom = slice => {
-    for (const p of parseCallsFromText(slice)) { if (!seen.has(p)) { seen.add(p); out.push(p); } }
-  };
-  for (const node of nodes) {
-    const fullStart = node.getFullStart();
-    const start = node.getStart(sf);
-    if (start > fullStart) addFrom(text.slice(fullStart, start));
-    const end = node.getEnd();
-    if (excludeRanges.length === 0) { addFrom(text.slice(start, end)); continue; }
-    let cur = start;
-    for (const [rs, re] of excludeRanges) {
-      if (rs > cur) addFrom(text.slice(cur, rs));
-      cur = Math.max(cur, re);
-    }
-    if (end > cur) addFrom(text.slice(cur, end));
-  }
-  return out;
 }
 
 function detectRunner(sf, relPath) {
@@ -408,7 +414,7 @@ function extractClassMembers(cls, clsName, sf, relPath, state) {
   for (const member of cls.members) {
     const resolved = resolveClassMemberFn(member);
     if (!resolved?.name || !resolved.fn) continue;
-    excludeRanges.push([member.getStart(sf), member.getEnd()]);
+    excludeRanges.push([member.getFullStart(), member.getEnd()]);
     const decl = makeDecl(state, relPath, 'method', `${clsName}.${resolved.name}`, resolved.name, {
       receiver: clsName, bodyHash: hashRuntime([member], sf), sigHash: hashSig(member, sf),
       targets: collectDirectivePatterns(sf, [member]),
@@ -628,9 +634,23 @@ export function extractFileDecls(program, sf, relPath, rawText, state) {
     return;
   }
   const sideEffectStmts = [];
-  for (const stmt of sf.statements) extractTopLevelStmt(stmt, sf, relPath, state, sideEffectStmts);
+  const runtimeTokens = [];
+  let hasRuntimeInit = false;
+  for (const stmt of sf.statements) {
+    const prevSideCount = sideEffectStmts.length;
+    extractTopLevelStmt(stmt, sf, relPath, state, sideEffectStmts);
+    if (sideEffectStmts.length > prevSideCount) {
+      hasRuntimeInit = true;
+      pushRuntimeTokens(stmt, sf, runtimeTokens);
+      continue;
+    }
+    const bindingTokens = extractRuntimeBindingTokens(stmt);
+    if (bindingTokens) { hasRuntimeInit = true; runtimeTokens.push(...bindingTokens); continue; }
+    const orderToken = extractPureDeclOrderToken(stmt);
+    if (orderToken) runtimeTokens.push(orderToken);
+  }
   extractTestSuiteStatements(sf.statements, sf, relPath, detectRunner(sf, relPath), [{ seg: null, hooks: [] }], state);
-  const initBodyHash = sideEffectStmts.length > 0 ? hashRuntime(sideEffectStmts, sf) : '';
+  const initBodyHash = hasRuntimeInit ? sha256Hex(runtimeTokens.join('\0')) : '';
   const initDecl = makeDecl(state, relPath, 'init', '<init>', '<init>', {
     bodyHash: initBodyHash, sigHash: initBodyHash || sha256Hex(`init:${relPath}`),
     targets: collectDirectivePatterns(sf, sideEffectStmts),

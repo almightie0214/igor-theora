@@ -112,10 +112,11 @@ type sourceFile struct {
 }
 
 type dynamicSite struct {
-	From      DeclID   `json:"from"`
-	Site      string   `json:"site,omitempty"`
-	Declared  []string `json:"declared,omitempty"`
-	Fallbacks []DeclID `json:"fallbacks,omitempty"`
+	From              DeclID   `json:"from"`
+	Site              string   `json:"site,omitempty"`
+	Declared          []string `json:"declared,omitempty"`
+	Fallbacks         []DeclID `json:"fallbacks,omitempty"`
+	FallbacksResolved bool     `json:"fallbacks_resolved,omitempty"`
 }
 
 type langOutput struct {

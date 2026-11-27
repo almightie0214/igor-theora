@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { posix, resolve } from 'node:path';
+import { posix } from 'node:path';
 import ts from 'typescript';
-import { canonFsPath, formatSite, isAssetSpecifier, isRegularFile, resolveRelativeToFile } from './host.mjs';
+import {
+  canonFsPath, formatSite, isAssetSpecifier, isRuntimeImportOrExportStmt, isStringToken,
+  resolveAssetTargets, resolveRelativeToFile,
+} from './host.mjs';
 
-const RE_CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
-const RE_CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:['"]([^'"]+)['"]|([^)\s;]+))/gi;
 const BUILTIN_GLOBALS = new Set([
   'console', 'Math', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt',
   'Promise', 'Map', 'Set', 'WeakMap', 'WeakSet', 'RegExp', 'Date', 'Error', 'TypeError', 'RangeError',
@@ -16,10 +16,6 @@ const BUILTIN_GLOBALS = new Set([
   'beforeAll', 'afterAll', 'vi', 'jest',
 ]);
 
-function isStringToken(node) {
-  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
-}
-
 function addOrderedUnique(map, key, values) {
   let list = map.get(key);
   if (!list) { list = []; map.set(key, list); }
@@ -28,31 +24,12 @@ function addOrderedUnique(map, key, values) {
   }
 }
 
-function collectCssClosure(rootDir, startRel) {
-  const out = [];
-  const visited = new Set();
-  const queue = [startRel];
-  while (queue.length > 0) {
-    const cur = queue.shift();
-    if (!cur || visited.has(cur)) continue;
-    visited.add(cur);
-    out.push(cur);
-    const abs = resolve(rootDir, cur);
-    if (!isRegularFile(abs)) continue;
-    const text = readFileSync(abs, 'utf8').replace(RE_CSS_COMMENT, '');
-    for (const m of text.matchAll(RE_CSS_IMPORT)) {
-      const raw = (m[1] || m[2] || '').trim();
-      if (!raw || /^(?:https?:|data:|\/\/)/i.test(raw)) continue;
-      const next = resolveRelativeToFile(rootDir, cur, raw.split(/[?#]/, 1)[0]);
-      if (!visited.has(next)) queue.push(next);
-    }
+function addOrderedPatterns(map, key, values) {
+  let list = map.get(key);
+  if (!list) { list = []; map.set(key, list); }
+  for (const val of values) {
+    if (val) list.push(val);
   }
-  return out;
-}
-
-function resolveAssetTargets(rootDir, ownerFile, rawSpec) {
-  const rel = resolveRelativeToFile(rootDir, ownerFile, rawSpec.split(/[?#]/, 1)[0]);
-  return rel.toLowerCase().endsWith('.css') ? collectCssClosure(rootDir, rel) : [rel];
 }
 
 function followAliases(checker, sym) {
@@ -203,13 +180,23 @@ function matchImplementorsForType(checker, receiverType, methodName, byMethod) {
   return [...matched];
 }
 
+function isOpenReceiverType(checker, mt) {
+  if (!mt || isAnyOrUnknown(mt)) return true;
+  if ((mt.flags & (ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)) !== 0) return true;
+  const isClass = Boolean(mt.symbol?.declarations?.some(ts.isClassLike));
+  if (!isClass && isEmptyObjectType(mt)) return true;
+  return Boolean(checker.getIndexInfoOfType(mt, ts.IndexKind.String)
+    || checker.getIndexInfoOfType(mt, ts.IndexKind.Number));
+}
+
 function collectReceiverMethodDecls(checker, receiverType, state, absToRel, byMethod) {
   const nonNull = checker.getNonNullableType(receiverType);
-  if (!nonNull || isAnyOrUnknown(nonNull) || isEmptyObjectType(nonNull)) return [];
+  if (!nonNull) return { known: false, ids: [] };
   const members = nonNull.isUnion() ? nonNull.types : [nonNull];
+  let known = members.length > 0;
   const out = new Set();
   for (const mt of members) {
-    if (isAnyOrUnknown(mt) || isEmptyObjectType(mt)) continue;
+    if (isOpenReceiverType(checker, mt)) { known = false; continue; }
     for (const prop of mt.getProperties()) {
       const direct = symbolToProjectDecls(checker, prop, state, absToRel)
         .filter(id => isCallableMemberDecl(id, state, checker, prop));
@@ -219,7 +206,7 @@ function collectReceiverMethodDecls(checker, receiverType, state, absToRel, byMe
       }
     }
   }
-  return [...out];
+  return { known, ids: [...out].sort() };
 }
 
 function extractStaticImportPrefix(expr) {
@@ -278,7 +265,7 @@ function collectMinimalFallbackDecls(ownerFile, ownerDeclID, ctx, prefix = '') {
     for (const rel of ctx.relToAbs.keys()) {
       if (rel.startsWith(resolved) || rel.startsWith(dirPrefix)) addFile(rel, true);
     }
-    if (out.size > 0) return [...out].sort();
+    return [...out].sort();
   }
   const dir = posix.dirname(ownerFile);
   for (const rel of ctx.relToAbs.keys()) {
@@ -305,7 +292,7 @@ function recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx) {
   const decl = ctx.state.declsByID.get(ownerDeclID);
   if (decl?.dynamic_targets?.length > 0) return;
   if (decl) decl.undeclared_dynamic = true;
-  ctx.dynamicSites.push({ from: ownerDeclID, site, fallbacks });
+  ctx.dynamicSites.push({ from: ownerDeclID, site, fallbacks, fallbacks_resolved: true });
 }
 
 function resolvePropertyTargets(callNode, receiverType, propName, ctx) {
@@ -354,10 +341,10 @@ function handleComputedCall(callNode, elemAccess, ownerDeclID, sf, ctx) {
     if (single) { ctx.addEdge(ownerDeclID, single, site); return; }
   }
   const receiverType = ctx.checker.getTypeAtLocation(elemAccess.expression);
-  const recvMethods = collectReceiverMethodDecls(ctx.checker, receiverType, ctx.state, ctx.absToRel, ctx.byMethod);
-  const fallbacks = recvMethods.length > 0
-    ? recvMethods.sort()
-    : collectMinimalFallbackDecls(ctx.relPath, ownerDeclID, ctx);
+  const recv = collectReceiverMethodDecls(ctx.checker, receiverType, ctx.state, ctx.absToRel, ctx.byMethod);
+  const fallbacks = recv.known
+    ? recv.ids
+    : [...new Set([...recv.ids, ...collectMinimalFallbackDecls(ctx.relPath, ownerDeclID, ctx)])].sort();
   recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx);
 }
 
@@ -367,7 +354,7 @@ function handleDynamicImport(callNode, ownerDeclID, sf, ctx) {
   if (arg0 && isStringToken(arg0)) {
     const rawSpec = arg0.text;
     if (isAssetSpecifier(rawSpec)) {
-      addOrderedUnique(ctx.filePatterns, ownerDeclID, resolveAssetTargets(ctx.rootDir, ctx.relPath, rawSpec));
+      addOrderedPatterns(ctx.filePatterns, ownerDeclID, resolveAssetTargets(ctx.rootDir, ctx.relPath, rawSpec));
       return;
     }
     const mod = ctx.resolveModule(ctx.relPath, rawSpec);
@@ -452,7 +439,7 @@ function isNestedOwnedDecl(node, rootNode, ownerDeclID, state) {
 function handleCallLikeNode(node, ownerDeclID, sf, ctx) {
   if (isImportMetaGlob(node)) {
     const patterns = extractGlobPatterns(node.arguments[0]).map(p => resolveRelativeToFile(ctx.rootDir, ctx.relPath, p));
-    addOrderedUnique(ctx.filePatterns, ownerDeclID, patterns);
+    addOrderedPatterns(ctx.filePatterns, ownerDeclID, patterns);
     return true;
   }
   if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
@@ -515,13 +502,8 @@ function walkNodeForEdges(node, ownerDeclID, sf, ctx, rootNode) {
 }
 
 function getRuntimeModuleSpec(stmt) {
-  if (ts.isImportDeclaration(stmt)) {
-    return (stmt.importClause?.isTypeOnly || !isStringToken(stmt.moduleSpecifier)) ? null : stmt.moduleSpecifier.text;
-  }
-  if (ts.isExportDeclaration(stmt)) {
-    return (stmt.isTypeOnly || !stmt.moduleSpecifier || !isStringToken(stmt.moduleSpecifier)) ? null : stmt.moduleSpecifier.text;
-  }
-  return null;
+  if (!isRuntimeImportOrExportStmt(stmt)) return null;
+  return (stmt.moduleSpecifier && isStringToken(stmt.moduleSpecifier)) ? stmt.moduleSpecifier.text : null;
 }
 
 function scanSingleImportStmt(stmt, sf, relPath, initID, directImports, ctx) {
@@ -530,7 +512,7 @@ function scanSingleImportStmt(stmt, sf, relPath, initID, directImports, ctx) {
   if (isAssetSpecifier(rawSpec)) {
     const targets = resolveAssetTargets(ctx.rootDir, relPath, rawSpec);
     const bindingIDs = ctx.state.assetImportBindings.get(stmt);
-    for (const owner of bindingIDs?.length ? bindingIDs : [initID]) addOrderedUnique(ctx.filePatterns, owner, targets);
+    for (const owner of bindingIDs?.length ? bindingIDs : [initID]) addOrderedPatterns(ctx.filePatterns, owner, targets);
     return;
   }
   const mod = ctx.resolveModule(relPath, rawSpec);
@@ -545,6 +527,7 @@ function linkInitStatement(stmt, initID, sf, ctx) {
   if (ts.isVariableStatement(stmt)) {
     for (const vd of stmt.declarationList.declarations) {
       const ids = ctx.state.varDeclBindings.get(vd) ?? [];
+      if (ids.length === 0) walkNodeForEdges(vd, initID, sf, ctx, vd);
       for (const id of ids) ctx.addEdge(initID, id, site);
     }
     return;

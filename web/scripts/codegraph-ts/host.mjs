@@ -7,6 +7,8 @@ import ts from 'typescript';
 export const VIRTUAL_LIB_PATH = '/__theora_lib.d.ts';
 const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const CODE_EXTS = new Set(SOURCE_EXTS);
+const RE_CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
+const RE_CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:['"]([^'"]+)['"]|([^)\s;]+))/gi;
 
 export function isAssetSpecifier(rawSpec) {
   if (!rawSpec || (!rawSpec.startsWith('.') && !rawSpec.startsWith('/'))) return false;
@@ -16,9 +18,156 @@ export function isAssetSpecifier(rawSpec) {
   return dot >= 0 && dot >= clean.lastIndexOf('/') && !CODE_EXTS.has(clean.slice(dot).toLowerCase());
 }
 
+function collectCssClosure(rootDir, startRel) {
+  const out = [];
+  const visited = new Set();
+  const queue = [startRel];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (!cur || visited.has(cur)) continue;
+    visited.add(cur);
+    out.push(cur);
+    const abs = resolve(rootDir, cur);
+    if (!isRegularFile(abs)) continue;
+    const text = readFileSync(abs, 'utf8').replace(RE_CSS_COMMENT, '');
+    for (const m of text.matchAll(RE_CSS_IMPORT)) {
+      const raw = (m[1] || m[2] || '').trim();
+      if (!raw || /^(?:https?:|data:|\/\/)/i.test(raw)) continue;
+      const next = resolveRelativeToFile(rootDir, cur, raw.split(/[?#]/, 1)[0]);
+      if (!visited.has(next)) queue.push(next);
+    }
+  }
+  return out;
+}
+
+export function resolveAssetTargets(rootDir, ownerFile, rawSpec) {
+  const rel = resolveRelativeToFile(rootDir, ownerFile, rawSpec.split(/[?#]/, 1)[0]);
+  return rel.toLowerCase().endsWith('.css') ? collectCssClosure(rootDir, rel) : [rel];
+}
+
 export function formatSite(sf, pos) {
   const { line, character } = sf.getLineAndCharacterOfPosition(pos);
   return `${line + 1}:${character + 1}`;
+}
+
+export const isStringToken = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+
+function formatRuntimeNamedSpec(el) {
+  return el.propertyName ? `n:${el.propertyName.text}:${el.name.text}` : `n:${el.name.text}`;
+}
+
+function formatImportAttrTokens(attrs) {
+  if (!attrs?.elements?.length) return [];
+  return attrs.elements.map(el => `attr:${el.name.text}:${isStringToken(el.value) ? el.value.text : ''}`);
+}
+
+function runtimeImportBindingTokens(stmt) {
+  if (!isStringToken(stmt.moduleSpecifier)) return null;
+  const spec = stmt.moduleSpecifier.text;
+  const attrToks = formatImportAttrTokens(stmt.attributes);
+  if (!stmt.importClause) return [`imp:${spec}`, ...attrToks];
+  if (stmt.importClause.isTypeOnly) return null;
+  const defName = stmt.importClause.name?.text || '';
+  const nb = stmt.importClause.namedBindings;
+  const out = [`imp:${spec}`, ...attrToks];
+  if (defName) out.push(`def:${defName}`);
+  if (!nb) return out;
+  if (ts.isNamespaceImport(nb)) { out.push(`ns:${nb.name.text}`); return out; }
+  const runtimeElems = nb.elements.filter(el => !el.isTypeOnly);
+  if (!defName && nb.elements.length > 0 && runtimeElems.length === 0) return null;
+  for (const el of runtimeElems) out.push(formatRuntimeNamedSpec(el));
+  return out;
+}
+
+function runtimeExportBindingTokens(stmt) {
+  if (stmt.isTypeOnly) return null;
+  const spec = stmt.moduleSpecifier && isStringToken(stmt.moduleSpecifier) ? stmt.moduleSpecifier.text : '';
+  const attrToks = formatImportAttrTokens(stmt.attributes);
+  if (!stmt.exportClause) return spec ? [`exp*:${spec}`, ...attrToks] : null;
+  if (ts.isNamespaceExport(stmt.exportClause)) return [`exp*as:${spec}:${stmt.exportClause.name.text}`, ...attrToks];
+  const runtimeElems = stmt.exportClause.elements.filter(el => !el.isTypeOnly);
+  if (stmt.exportClause.elements.length > 0 && runtimeElems.length === 0) return null;
+  return [`exp:${spec}`, ...attrToks, ...runtimeElems.map(formatRuntimeNamedSpec)];
+}
+
+export function extractRuntimeBindingTokens(stmt) {
+  if (ts.isImportDeclaration(stmt)) return runtimeImportBindingTokens(stmt);
+  if (ts.isExportDeclaration(stmt)) return runtimeExportBindingTokens(stmt);
+  if (ts.isExportAssignment(stmt) && ts.isIdentifier(stmt.expression)) {
+    return [`expDef:${stmt.isExportEquals ? '=' : 'default'}:${stmt.expression.text}`];
+  }
+  return null;
+}
+
+function collectBoundIdentNames(nameNode, out) {
+  if (ts.isIdentifier(nameNode)) { out.push(nameNode.text); return; }
+  if (!ts.isObjectBindingPattern(nameNode) && !ts.isArrayBindingPattern(nameNode)) return;
+  for (const el of nameNode.elements) {
+    if (!ts.isOmittedExpression(el)) collectBoundIdentNames(el.name, out);
+  }
+}
+
+export function extractPureDeclOrderToken(stmt) {
+  if (stmt.modifiers?.some(m => m.kind === ts.SyntaxKind.DeclareKeyword)) return null;
+  if (ts.isVariableStatement(stmt)) {
+    const names = [];
+    for (const vd of stmt.declarationList.declarations) collectBoundIdentNames(vd.name, names);
+    return names.length > 0 ? `bindVar:${names.join(',')}` : null;
+  }
+  if (ts.isClassDeclaration(stmt)) return `bindClass:${stmt.name?.text || 'default'}`;
+  if (ts.isEnumDeclaration(stmt)) return `bindEnum:${stmt.name.text}`;
+  if (ts.isExportAssignment(stmt)) return `bindExpDef:${stmt.isExportEquals ? '=' : 'default'}`;
+  return null;
+}
+
+export function isRuntimeImportOrExportStmt(stmt) {
+  return (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) && extractRuntimeBindingTokens(stmt) !== null;
+}
+
+function parseCallsFromText(text) {
+  const patterns = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(?:\/\/|\/\*|\*)\s*theora:calls\s+(.+?)(?:\*\/)?$/.exec(line);
+    if (m) patterns.push(...m[1].trim().split(/\s+/).filter(Boolean));
+  }
+  return patterns;
+}
+
+function mergeSpans(spans) {
+  const valid = spans.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged = [];
+  for (const [s, e] of valid) {
+    const prev = merged[merged.length - 1];
+    if (prev && s <= prev[1]) prev[1] = Math.max(prev[1], e);
+    else merged.push([s, e]);
+  }
+  return merged;
+}
+
+function subtractSpans(spans, excludes) {
+  if (excludes.length === 0) return spans;
+  const ex = mergeSpans(excludes);
+  const out = [];
+  for (const [s, e] of spans) {
+    let cur = s;
+    for (const [rs, re] of ex) {
+      if (re <= cur) continue;
+      if (rs >= e) break;
+      if (rs > cur) out.push([cur, rs]);
+      cur = Math.max(cur, re);
+    }
+    if (e > cur) out.push([cur, e]);
+  }
+  return out;
+}
+
+export function collectDirectivePatterns(sf, nodes, excludeRanges = []) {
+  const spans = mergeSpans(nodes.map(n => [n.getFullStart(), n.getEnd()]));
+  const out = [];
+  for (const [s, e] of subtractSpans(spans, excludeRanges)) {
+    out.push(...parseCallsFromText(sf.text.slice(s, e)));
+  }
+  return out;
 }
 
 const VIRTUAL_LIB_DTS = `

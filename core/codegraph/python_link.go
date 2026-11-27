@@ -131,7 +131,7 @@ func (l *pyLinker) linkBody(scope pyScope, calls []pyCallRecord, refs []pyRefRec
 		if len(scope.directives) > 0 {
 			l.out.DynamicSites = append(l.out.DynamicSites, dynamicSite{From: scope.fromID, Site: dyn.Site, Declared: scope.directives})
 		} else {
-			l.out.DynamicSites = append(l.out.DynamicSites, dynamicSite{From: scope.fromID, Site: dyn.Site, Fallbacks: l.dynamicFallbacks(scope, dyn)})
+			l.out.DynamicSites = append(l.out.DynamicSites, dynamicSite{From: scope.fromID, Site: dyn.Site, Fallbacks: l.dynamicFallbacks(scope, dyn), FallbacksResolved: true})
 		}
 	}
 }
@@ -289,15 +289,13 @@ func (l *pyLinker) linkCallable(fromID, targetID DeclID, site string) {
 }
 
 func (l *pyLinker) dynamicFallbacks(scope pyScope, dyn pyDynamicRecord) []DeclID {
-	if dyn.Kind == "import_module" && dyn.Prefix != "" {
-		if ids := l.modCallables(dyn.Prefix); len(ids) > 0 {
-			return ids
-		}
-	} else if dyn.Kind == "globals" || dyn.Kind == "locals" {
-		if ids := l.collectCallables(func(rel string) bool { return rel == scope.file }); len(ids) > 0 {
-			return ids
-		}
-	} else if ids := l.receiverFallbacks(scope, dyn); len(ids) > 0 {
+	if dyn.Kind == "import_module" && dyn.Prefix != "" && l.hasLocalMod(dyn.Prefix) {
+		return l.modCallables(dyn.Prefix)
+	}
+	if dyn.Kind == "globals" || dyn.Kind == "locals" {
+		return l.collectCallables(func(rel string) bool { return rel == scope.file })
+	}
+	if ids, known := l.receiverFallbacks(scope, dyn); known {
 		return ids
 	}
 	dir, imported := path.Dir(scope.file), make(map[string]bool)
@@ -311,11 +309,14 @@ func (l *pyLinker) dynamicFallbacks(scope pyScope, dyn pyDynamicRecord) []DeclID
 	return l.collectCallables(func(f string) bool { return path.Dir(f) == dir || imported[f] })
 }
 
-func (l *pyLinker) receiverFallbacks(scope pyScope, dyn pyDynamicRecord) []DeclID {
+func (l *pyLinker) receiverFallbacks(scope pyScope, dyn pyDynamicRecord) ([]DeclID, bool) {
 	var vals []pyVal
 	switch dyn.ReceiverKind {
 	case "self":
-		return l.classAllMethods(scope.clsID, false)
+		if scope.clsID == "" {
+			return nil, false
+		}
+		return l.classAllMethods(scope.clsID, false), true
 	case "type":
 		vals = l.evalTypeExpr(scope.file, scope.localImports, dyn.Receiver, make(map[string]bool))
 	case "local":
@@ -328,15 +329,18 @@ func (l *pyLinker) receiverFallbacks(scope pyScope, dyn pyDynamicRecord) []DeclI
 			vals[i].exact = false
 		}
 	}
+	if len(vals) == 0 {
+		return nil, false
+	}
 	var out []DeclID
 	for _, v := range vals {
 		if v.kind == pyValUnknown {
-			return nil
+			return nil, false
 		}
 		out = l.appendValFallbacks(out, v, v.exact)
 	}
 	slices.Sort(out)
-	return out
+	return out, true
 }
 
 func (l *pyLinker) appendValFallbacks(out []DeclID, v pyVal, exact bool) []DeclID {
@@ -387,7 +391,7 @@ func (l *pyLinker) collectCallables(match func(string) bool) []DeclID {
 			continue
 		}
 		for _, drec := range l.records[rel].Decls {
-			if d := l.decls[drec.ID]; isCallableDecl(d) && !strings.HasPrefix(d.Name, "_") {
+			if d := l.decls[drec.ID]; isCallableDecl(d) && !strings.HasPrefix(d.Name, "_") && !strings.HasPrefix(d.Receiver, "_") {
 				out = append(out, d.ID)
 			}
 		}

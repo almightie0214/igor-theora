@@ -14,6 +14,7 @@ func TestAnalyzeGoCacheAndInterfaces(t *testing.T) {
 	t.Run("generic_multi_return_ctor_interface_matching_and_cache", testGoGenericMultiReturnCtorAndCache)
 	t.Run("corrupted_cache_recovery", testGoCorruptedCacheRecovery)
 	t.Run("embed_reads_and_string_refs", testGoEmbedReadsAndStringRefs)
+	t.Run("embed_all_prefix_body_hash", testGoEmbedAllPrefixBodyHash)
 	t.Run("reflect_method_by_name_declared_minimal_and_const", testGoReflectMethodByName)
 	t.Run("reflect_reassignment_const_and_dynamic", testGoReflectReassignment)
 	t.Run("external_third_party_stub_and_unresolved_sites", testGoExternalStubAndUnresolved)
@@ -349,6 +350,66 @@ func TestReadsB(t *testing.T) { _ = ReadSingle() }
 	changedJSON := ChangedDecls(gBase, gCand, []string{"lang/cli.json"})
 	if !slices.Equal(changedJSON, []DeclID{"pkg/embed.go#func:PrintUsage"}) {
 		t.Fatalf("JSON key changed = %v, want [pkg/embed.go#func:PrintUsage]", changedJSON)
+	}
+
+	// 5) Changing //go:embed target pattern updates var BodyHash and reaches TestReadsB.
+	writeFixtureFiles(t, root, map[string]string{
+		"pkg/data/other.txt": "two",
+		"pkg/embed.go": `package pkg
+
+import "embed"
+
+//go:embed all:templates
+var Templates embed.FS
+
+//go:embed data/other.txt
+var Single string
+
+func ReadTemplates() embed.FS { return Templates }
+func ReadSingle() string      { return Single }
+
+func PrintUsage() string  { return "cli.usage" }
+func PrintStatus() string { return "status" }
+`,
+	})
+	gEmbed := buildGoOnlyGraph(t, root, "", nil)
+	changedEmbed := ChangedDecls(gCand, gEmbed, []string{"pkg/embed.go"})
+	if !slices.Equal(changedEmbed, []DeclID{"pkg/embed.go#var:Single"}) {
+		t.Fatalf("embed directive edit changed = %v, want [pkg/embed.go#var:Single]", changedEmbed)
+	}
+	if r := Reachable(gEmbed, changedEmbed); !r["pkg/pkg_test.go#test:TestReadsB"] || r["pkg/pkg_test.go#test:TestReadsShared"] {
+		t.Fatalf("embed directive edit reachability = %v", r)
+	}
+}
+
+func testGoEmbedAllPrefixBodyHash(t *testing.T) {
+	root := t.TempDir()
+	writeFixtureFiles(t, root, map[string]string{
+		"go.mod":               "module example.com/emball\n\ngo 1.26\n",
+		"pkg/data/visible.txt": "v",
+		"pkg/data/.hidden":     "h",
+		"pkg/emb.go":           "package pkg\nimport \"embed\"\n//go:embed data\nvar Data embed.FS\nfunc Read() embed.FS { return Data }\n",
+		"pkg/emb_test.go":      "package pkg\nimport \"testing\"\nfunc TestEmb(t *testing.T) { _ = Read() }\n",
+		"other/other_test.go":  "package other\nimport \"testing\"\nfunc TestOther(t *testing.T) {}\n",
+	})
+	g1 := buildGoOnlyGraph(t, root, "", nil)
+	writeFixtureFiles(t, root, map[string]string{
+		"pkg/emb.go": "package pkg\nimport \"embed\"\n//go:embed all:data\nvar Data embed.FS\nfunc Read() embed.FS { return Data }\n",
+	})
+	g2 := buildGoOnlyGraph(t, root, "", nil)
+	changed := ChangedDecls(g1, g2, []string{"pkg/emb.go"})
+	if !slices.Equal(changed, []DeclID{"pkg/emb.go#var:Data"}) {
+		t.Fatalf("all: prefix toggle changed = %v, want [pkg/emb.go#var:Data]", changed)
+	}
+	if r := Reachable(g2, changed); !r["pkg/emb_test.go#test:TestEmb"] || r["other/other_test.go#test:TestOther"] {
+		t.Fatalf("all: prefix toggle reachability = %v", r)
+	}
+	writeFixtureFiles(t, root, map[string]string{
+		"pkg/emb.go": "package pkg\nimport \"embed\"\n//go:embed   all:data\nvar Data embed.FS\nfunc Read() embed.FS { return Data }\n",
+	})
+	g3 := buildGoOnlyGraph(t, root, "", nil)
+	if noop := ChangedDecls(g2, g3, []string{"pkg/emb.go"}); len(noop) != 0 {
+		t.Fatalf("whitespace-only embed directive edit changed = %v, want empty", noop)
 	}
 }
 

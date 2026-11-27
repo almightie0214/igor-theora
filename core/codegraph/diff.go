@@ -7,33 +7,45 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // parseCallsDirectives extracts ordered target patterns from //theora:calls and #theora:calls comments.
 func parseCallsDirectives(comments []string) []string {
+	return parseTagDirectives(comments, "theora:calls", []string{"//", "#", "/*", "*"})
+}
+
+func parseReadsDirectives(comments []string) []string {
+	return parseTagDirectives(comments, "theora:reads", []string{"//"})
+}
+
+func parseTagDirectives(comments []string, tag string, prefixes []string) []string {
 	var targets []string
 	for _, block := range comments {
 		for _, line := range strings.Split(block, "\n") {
-			rest, ok := extractCallsDirective(line)
-			if !ok {
-				continue
+			if rest, ok := extractTagDirective(line, tag, prefixes); ok {
+				targets = append(targets, strings.Fields(rest)...)
 			}
-			targets = append(targets, strings.Fields(rest)...)
 		}
 	}
 	return targets
 }
 
-func extractCallsDirective(line string) (string, bool) {
+func extractTagDirective(line, tag string, prefixes []string) (string, bool) {
 	s := strings.TrimSpace(line)
-	for _, prefix := range []string{"//", "#", "/*", "*"} {
+	matched := false
+	for _, prefix := range prefixes {
 		if after, ok := strings.CutPrefix(s, prefix); ok {
-			s = after
+			s, matched = after, true
 			break
 		}
 	}
+	if !matched {
+		return "", false
+	}
 	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "*/"))
-	rest, ok := strings.CutPrefix(s, "theora:calls")
+	rest, ok := strings.CutPrefix(s, tag)
 	if !ok || len(rest) == 0 || (rest[0] != ' ' && rest[0] != '\t') {
 		return "", false
 	}
@@ -126,8 +138,10 @@ func (b *graphBuilder) indexCallables() {
 		}
 		nk := langScopeKey{lang: d.Language, key: d.Name}
 		b.byLangName[nk] = append(b.byLangName[nk], id)
-		dk := langScopeKey{lang: d.Language, key: path.Dir(d.File)}
-		b.byLangDir[dk] = append(b.byLangDir[dk], id)
+		if isPublicDirFallbackDecl(d) {
+			dk := langScopeKey{lang: d.Language, key: path.Dir(d.File)}
+			b.byLangDir[dk] = append(b.byLangDir[dk], id)
+		}
 	}
 	for k := range b.byLangName {
 		slices.Sort(b.byLangName[k])
@@ -208,15 +222,14 @@ func (b *graphBuilder) prepareUnresolvedSite(s UnresolvedSite) UnresolvedSite {
 func (b *graphBuilder) filterExistingDecls(ids []DeclID, exclude DeclID) []DeclID {
 	var out []DeclID
 	for _, id := range ids {
-		if id == "" || id == exclude || slices.Contains(out, id) {
-			continue
-		}
-		if _, ok := b.graph.Decls[id]; ok {
-			out = append(out, id)
+		if id != "" && id != exclude {
+			if _, ok := b.graph.Decls[id]; ok {
+				out = append(out, id)
+			}
 		}
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 func (b *graphBuilder) resolveDynamicSites(outs []langOutput) {
@@ -256,7 +269,7 @@ func (b *graphBuilder) linkDeclaredTargets(owner Decl, patterns []string, site s
 
 func (b *graphBuilder) linkMinimalFallbacks(owner Decl, ds dynamicSite) {
 	fallbacks := b.filterExistingDecls(ds.Fallbacks, owner.ID)
-	if len(fallbacks) == 0 {
+	if !ds.FallbacksResolved && len(fallbacks) == 0 {
 		fallbacks = b.filterExistingDecls(b.byLangDir[langScopeKey{lang: owner.Language, key: path.Dir(owner.File)}], owner.ID)
 	}
 	for _, to := range fallbacks {
@@ -385,6 +398,18 @@ func isCallableDecl(d Decl) bool {
 	return d.Kind == DeclFunc || d.Kind == DeclMethod
 }
 
+func isGoExportedIdent(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
+}
+
+func isPublicDirFallbackDecl(d Decl) bool {
+	if d.Language == "go" {
+		return isGoExportedIdent(d.Name) && (d.Receiver == "" || isGoExportedIdent(d.Receiver))
+	}
+	return d.Language != "python" || (d.Name != "" && !strings.HasPrefix(d.Name, "_") && !strings.HasPrefix(d.Receiver, "_"))
+}
+
 // ChangedDecls computes declarations impacted between baseGraph and candGraph for changedFiles.
 func ChangedDecls(baseGraph, candGraph *Graph, changedFiles []string) []DeclID {
 	if baseGraph == nil && candGraph == nil {
@@ -433,12 +458,26 @@ func collectChangedBodies(base, cand *Graph, changedSet map[string]bool, affecte
 		if inCand {
 			implicitFiles[cleanSlashPath(cd.File)] = true
 		}
-		if inBase && !inCand {
-			for _, edge := range base.Reverse[id] {
-				if _, alive := cand.Decls[edge.From]; alive {
-					affected[edge.From] = true
-				}
-			}
+		if inBase {
+			addLostSurvivingCallers(base, cand, id, !inCand, affected)
+		}
+	}
+}
+
+func addLostSurvivingCallers(base, cand *Graph, target DeclID, deleted bool, affected map[DeclID]bool) {
+	if len(base.Reverse[target]) == 0 {
+		return
+	}
+	var kept map[DeclID]bool
+	if !deleted && len(cand.Reverse[target]) > 0 {
+		kept = make(map[DeclID]bool, len(cand.Reverse[target]))
+		for _, edge := range cand.Reverse[target] {
+			kept[edge.From] = true
+		}
+	}
+	for _, edge := range base.Reverse[target] {
+		if _, alive := cand.Decls[edge.From]; alive && (deleted || !kept[edge.From]) {
+			affected[edge.From] = true
 		}
 	}
 }
@@ -600,4 +639,12 @@ func mergeOrderedPatterns(base, extra []string) []string {
 		return normBase
 	}
 	return append(normBase, normExtra...)
+}
+
+func joinIndexed(n int, sep string, fn func(int) string) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = fn(i)
+	}
+	return strings.Join(parts, sep)
 }

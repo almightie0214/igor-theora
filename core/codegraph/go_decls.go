@@ -37,6 +37,7 @@ type goFileDecls struct {
 	items        []goDeclItem
 	stringRefs   map[string][]DeclID
 	filePatterns map[DeclID][]string
+	varOrder     []DeclID
 }
 
 func matchesBuildContext(sf sourceFile) bool {
@@ -106,10 +107,37 @@ func extractGoFileDecls(pkgDir string, pf parsedGoFile, info *types.Info) goFile
 			extractGenDeclItems(pkgDir, pf, d, info, &blankVarCount, &out, &allIDs)
 		}
 	}
+	extractGoFileInit(pf, &out, &allIDs)
 	if pf.isTest {
 		applyFileLevelReads(pf.astFile, testIDs, allIDs, out.filePatterns)
 	}
 	return out
+}
+
+func extractGoFileInit(pf parsedGoFile, out *goFileDecls, allIDs *[]DeclID) {
+	var entries []string
+	for _, spec := range pf.astFile.Imports {
+		if p, err := strconv.Unquote(spec.Path.Value); err == nil && p != "" {
+			alias := ""
+			if spec.Name != nil {
+				alias = spec.Name.Name
+			}
+			entries = append(entries, "imp:"+alias+":"+p)
+		}
+	}
+	slices.Sort(entries)
+	if len(out.varOrder) >= 2 {
+		for _, id := range out.varOrder {
+			entries = append(entries, "var:"+string(id))
+		}
+	}
+	if len(entries) == 0 {
+		return
+	}
+	h := sha256Hex([]byte(strings.Join(entries, "\n")))
+	d := newGoDecl(DeclID(pf.sf.RelPath+"#init:file"), pf.sf.RelPath, DeclInit, "file", h, h)
+	out.items = append(out.items, goDeclItem{decl: d, isInitEffect: true})
+	*allIDs = append(*allIDs, d.ID)
 }
 
 func extractFuncDeclItem(pf parsedGoFile, fn *ast.FuncDecl, initCount *int, out *goFileDecls, testIDs, allIDs *[]DeclID) {
@@ -180,11 +208,10 @@ func extractGenDeclItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, info *
 }
 
 func resolveEffectiveValueSpec(tok token.Token, vs *ast.ValueSpec, prevType *ast.Expr, prevVals *[]ast.Expr) (ast.Expr, []ast.Expr) {
-	if tok != token.CONST {
-		return vs.Type, vs.Values
-	}
-	if len(vs.Values) > 0 {
-		*prevType, *prevVals = vs.Type, vs.Values
+	if tok != token.CONST || len(vs.Values) > 0 {
+		if tok == token.CONST {
+			*prevType, *prevVals = vs.Type, vs.Values
+		}
 		return vs.Type, vs.Values
 	}
 	return *prevType, *prevVals
@@ -199,11 +226,10 @@ func extractTypeSpecItem(pf parsedGoFile, gd *ast.GenDecl, ts *ast.TypeSpec, inf
 	if isPureGoInterface(ts, info) {
 		bodyHash = ""
 	}
-	id := DeclID(pf.sf.RelPath + "#type:" + ts.Name.Name)
-	d := newGoDecl(id, pf.sf.RelPath, DeclType, ts.Name.Name, bodyHash, sigHash)
+	d := newGoDecl(DeclID(pf.sf.RelPath+"#type:"+ts.Name.Name), pf.sf.RelPath, DeclType, ts.Name.Name, bodyHash, sigHash)
 	d.DynamicTargets = parseCallsDirectives(collectScopedComments(pf.astFile, specDocComment(gd, ts.Doc), ts.Pos(), ts.End()))
 	out.items = append(out.items, goDeclItem{decl: d, nodes: []ast.Node{ts}})
-	*allIDs = append(*allIDs, id)
+	*allIDs = append(*allIDs, d.ID)
 }
 
 func isPureGoInterface(ts *ast.TypeSpec, info *types.Info) bool {
@@ -218,7 +244,7 @@ func isPureGoInterface(ts *ast.TypeSpec, info *types.Info) bool {
 
 func extractValueSpecItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, vs *ast.ValueSpec, effType ast.Expr, effVals []ast.Expr, info *types.Info, blankVarCount *int, out *goFileDecls, allIDs *[]DeclID) {
 	doc := specDocComment(gd, vs.Doc)
-	embeds := extractEmbedPatterns(pkgDir, doc, vs.Doc)
+	embedSpecs, embedPatterns := extractEmbedDirectives(pkgDir, doc)
 	calls := parseCallsDirectives(collectScopedComments(pf.astFile, doc, vs.Pos(), vs.End()))
 	for i, ident := range vs.Names {
 		valExpr, multiSlot := valueExprForIndex(i, len(vs.Names), effVals)
@@ -232,15 +258,17 @@ func extractValueSpecItems(pkgDir string, pf parsedGoFile, gd *ast.GenDecl, vs *
 		if info != nil {
 			obj = info.Defs[ident]
 		}
-		id := DeclID(pf.sf.RelPath + "#var:" + ident.Name)
-		d := newGoDecl(id, pf.sf.RelPath, DeclVar, ident.Name, hashValueSpecEntry(ident.Name, effType, valExpr, multiSlot, obj), hashValueSpecSig(ident.Name, effType, obj))
+		d := newGoDecl(DeclID(pf.sf.RelPath+"#var:"+ident.Name), pf.sf.RelPath, DeclVar, ident.Name, hashValueSpecEntry(ident.Name, effType, valExpr, multiSlot, obj, embedSpecs), hashValueSpecSig(ident.Name, effType, obj))
 		d.DynamicTargets = calls
 		out.items = append(out.items, goDeclItem{decl: d, nodes: nodes, isInitEffect: impure})
-		*allIDs = append(*allIDs, id)
-		if len(embeds) > 0 {
-			out.filePatterns[id] = appendOrderedPatterns(out.filePatterns[id], embeds)
+		*allIDs = append(*allIDs, d.ID)
+		if gd.Tok == token.VAR && valExpr != nil {
+			out.varOrder = append(out.varOrder, d.ID)
 		}
-		collectNodeStringRefs(valExpr, id, out.stringRefs)
+		if len(embedPatterns) > 0 {
+			out.filePatterns[d.ID] = appendOrderedPatterns(out.filePatterns[d.ID], embedPatterns)
+		}
+		collectNodeStringRefs(valExpr, d.ID, out.stringRefs)
 	}
 }
 
@@ -256,11 +284,10 @@ func valueExprForIndex(i, nameCount int, vals []ast.Expr) (ast.Expr, int) {
 
 func valueEntryNodes(typ, val ast.Expr) []ast.Node {
 	var nodes []ast.Node
-	if typ != nil {
-		nodes = append(nodes, typ)
-	}
-	if val != nil {
-		nodes = append(nodes, val)
+	for _, e := range []ast.Expr{typ, val} {
+		if e != nil {
+			nodes = append(nodes, e)
+		}
 	}
 	return nodes
 }
@@ -271,15 +298,16 @@ func appendBlankInitVar(pf parsedGoFile, effType, valExpr ast.Expr, multiSlot in
 	}
 	*blankVarCount++
 	id := DeclID(fmt.Sprintf("%s#init:var.%d", pf.sf.RelPath, *blankVarCount))
-	h := hashValueSpecEntry("_", effType, valExpr, multiSlot, nil)
+	h := hashValueSpecEntry("_", effType, valExpr, multiSlot, nil, nil)
 	d := newGoDecl(id, pf.sf.RelPath, DeclInit, "_", h, h)
 	d.DynamicTargets = calls
 	out.items = append(out.items, goDeclItem{decl: d, nodes: nodes, isInitEffect: true})
+	out.varOrder = append(out.varOrder, id)
 	*allIDs = append(*allIDs, id)
 	collectNodeStringRefs(valExpr, id, out.stringRefs)
 }
 
-func hashValueSpecEntry(name string, typ, val ast.Expr, multiSlot int, obj types.Object) string {
+func hashValueSpecEntry(name string, typ, val ast.Expr, multiSlot int, obj types.Object, embeds []string) string {
 	parts := [][]byte{[]byte(name)}
 	if typ != nil {
 		parts = append(parts, []byte(hashGoNode(typ)))
@@ -292,6 +320,9 @@ func hashValueSpecEntry(name string, typ, val ast.Expr, multiSlot int, obj types
 	}
 	if c, ok := obj.(*types.Const); ok && c.Val() != nil {
 		parts = append(parts, []byte("const:"+c.Val().ExactString()))
+	}
+	for _, pat := range embeds {
+		parts = append(parts, []byte("embed:"+pat))
 	}
 	return sha256Hex(parts...)
 }
@@ -307,13 +338,10 @@ func hashValueSpecSig(name string, typ ast.Expr, obj types.Object) string {
 }
 
 func specDocComment(gd *ast.GenDecl, specDoc *ast.CommentGroup) *ast.CommentGroup {
-	if specDoc != nil {
-		return specDoc
-	}
-	if len(gd.Specs) == 1 {
+	if specDoc == nil && len(gd.Specs) == 1 {
 		return gd.Doc
 	}
-	return nil
+	return specDoc
 }
 
 func exprHasInitSideEffect(expr ast.Expr, info *types.Info) bool {
@@ -354,7 +382,7 @@ func isSideEffectCall(call *ast.CallExpr, info *types.Info) bool {
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 		if b, ok := info.Uses[id].(*types.Builtin); ok {
 			switch b.Name() {
-			case "len", "cap", "new", "make", "complex", "real", "imag", "min", "max", "append":
+			case "len", "cap", "new", "make", "complex", "real", "imag", "min", "max":
 				return false
 			}
 		}
@@ -529,51 +557,36 @@ func collectDeclRanges(file *ast.File) []posRange {
 	return ranges
 }
 
-func parseReadsDirectives(comments []string) []string {
-	var out []string
-	for _, block := range comments {
-		for _, line := range strings.Split(block, "\n") {
-			if after, ok := strings.CutPrefix(strings.TrimSpace(line), "//"); ok {
-				if rest, ok := strings.CutPrefix(strings.TrimSpace(after), "theora:reads"); ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-					out = append(out, strings.Fields(rest)...)
-				}
-			}
-		}
+func extractEmbedDirectives(pkgDir string, cg *ast.CommentGroup) (specs, patterns []string) {
+	if cg == nil {
+		return nil, nil
 	}
-	return out
-}
-
-func extractEmbedPatterns(pkgDir string, docs ...*ast.CommentGroup) []string {
-	var patterns []string
-	seen := make(map[*ast.CommentGroup]bool)
-	for _, cg := range docs {
-		if cg == nil || seen[cg] {
+	for _, c := range cg.List {
+		rest, ok := strings.CutPrefix(c.Text, "//go:embed")
+		if !ok || len(rest) == 0 || (rest[0] != ' ' && rest[0] != '\t') {
 			continue
 		}
-		seen[cg] = true
-		for _, c := range cg.List {
-			if rest, ok := strings.CutPrefix(c.Text, "//go:embed"); ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-				for _, tok := range splitEmbedArgs(rest) {
-					patterns = append(patterns, expandGoEmbedPattern(pkgDir, tok)...)
-				}
+		for _, tok := range splitEmbedArgs(rest) {
+			if spec, pats := expandGoEmbedToken(pkgDir, tok); spec != "" {
+				specs, patterns = append(specs, spec), append(patterns, pats...)
 			}
 		}
 	}
-	return patterns
+	return specs, patterns
 }
 
 func splitEmbedArgs(rest string) []string {
 	var args []string
 	for s := strings.TrimSpace(rest); s != ""; {
 		if s[0] == '"' || s[0] == '`' {
-			end := findQuotedEnd(s)
-			if end < 0 {
+			q, err := strconv.QuotedPrefix(s)
+			if err != nil {
 				break
 			}
-			if unq, err := strconv.Unquote(s[:end+1]); err == nil && unq != "" {
+			if unq, err := strconv.Unquote(q); err == nil && unq != "" {
 				args = append(args, unq)
 			}
-			s = strings.TrimSpace(s[end+1:])
+			s = strings.TrimSpace(s[len(q):])
 			continue
 		}
 		i := strings.IndexAny(s, " \t")
@@ -586,35 +599,21 @@ func splitEmbedArgs(rest string) []string {
 	return args
 }
 
-func findQuotedEnd(s string) int {
-	for i := 1; i < len(s); i++ {
-		if s[0] == '"' && s[i] == '\\' {
-			i++
-			continue
-		}
-		if s[i] == s[0] {
-			return i
-		}
-	}
-	return -1
-}
-
-func expandGoEmbedPattern(pkgDir, raw string) []string {
-	pat := cleanSlashPath(strings.TrimPrefix(strings.TrimSpace(raw), "all:"))
+func expandGoEmbedToken(pkgDir, raw string) (string, []string) {
+	trimmed, all := strings.CutPrefix(strings.TrimSpace(raw), "all:")
+	pat := cleanSlashPath(trimmed)
 	if pat == "" {
-		return nil
+		return "", nil
+	}
+	spec := pat
+	if all {
+		spec = "all:" + pat
 	}
 	if pat == "." {
-		if pkgDir == "." {
-			return []string{"**"}
-		}
-		return []string{pkgDir + "/**"}
+		return spec, []string{path.Join(pkgDir, "**")}
 	}
-	full := pat
-	if pkgDir != "." && pkgDir != "" {
-		full = path.Join(pkgDir, pat)
-	}
-	return []string{full, full + "/**"}
+	pat = path.Join(pkgDir, pat)
+	return spec, []string{pat, pat + "/**"}
 }
 
 func collectNodeStringRefs(node ast.Node, owner DeclID, dst map[string][]DeclID) {

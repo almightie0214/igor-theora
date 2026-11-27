@@ -446,13 +446,14 @@ def _handle_class_method(ctx, stmt, st_chain, qual, type_only, scanner, cls_rec,
 def extract_var(ctx, stmt, mod_st, type_only, init_scanner):
     parsed = _parse_var_stmt(stmt)
     if parsed is None:
-        return False
+        return None
     names, tname, val, raw_sig = parsed
     has_val = (not type_only) and val is not None
     live_state = init_scanner.snapshot_state()
     for vname in names:
         _record_one_var(ctx, stmt, mod_st, vname, tname, val, raw_sig, has_val, init_scanner, live_state)
-    return True
+    last = ctx["decls"][-1]
+    return names, has_val, bool(last.get("has_side_effect")), last.get("body_hash", "")
 
 
 def _record_one_var(ctx, stmt, mod_st, vname, tname, val, raw_sig, has_val, init_scanner, live_state):
@@ -487,41 +488,60 @@ def _parse_var_stmt(stmt):
     return None
 
 
-def walk_module(ctx, stmts, mod_st, init_scanner, init_parts):
+def _record_init_exec(init_state, token):
+    init_state["parts"].append(token)
+    init_state["active"] = True
+
+
+def _record_init_bind(init_state, kind, names):
+    init_state["parts"].append("bind:%s:%s" % (kind, ",".join(names)))
+    for name in names:
+        if name in init_state["binds"]:
+            init_state["active"] = True
+        init_state["binds"].add(name)
+
+
+def walk_module(ctx, stmts, mod_st, init_scanner, init_state):
     def handle_stmt(stmt):
         at_root = init_scanner.branch_depth == 0
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
             if at_root:
-                init_parts.append(dump_node(stmt))
+                _record_init_exec(init_state, dump_node(stmt))
             return False
         if isinstance(stmt, ast.If) and SCAN.is_type_checking(stmt.test):
             _walk_type_only(ctx, stmt.body, mod_st, init_scanner)
             init_scanner.scan_stmts(stmt.orelse)
             return True
         if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            _record_module_func(ctx, stmt, mod_st, False, init_scanner, init_parts, at_root)
+            _record_module_func(ctx, stmt, mod_st, False, init_scanner, init_state, at_root)
             return True
         if isinstance(stmt, ast.ClassDef):
-            _record_module_class(ctx, stmt, mod_st, False, init_scanner, init_parts, at_root)
+            _record_module_class(ctx, stmt, mod_st, False, init_scanner, init_state, at_root)
             return True
         if TYPE_ALIAS_NODE is not None and isinstance(stmt, TYPE_ALIAS_NODE):
             _record_type_alias(ctx, stmt)
             return True
-        return _handle_module_other(ctx, stmt, mod_st, init_scanner, init_parts, at_root)
+        return _handle_module_other(ctx, stmt, mod_st, init_scanner, init_state, at_root)
 
     init_scanner.stmt_hook = handle_stmt
     init_scanner.scan_stmts(stmts, skip_doc=True)
 
 
-def _handle_module_other(ctx, stmt, mod_st, init_scanner, init_parts, at_root):
-    if at_root and extract_var(ctx, stmt, mod_st, False, init_scanner):
-        if ctx["decls"][-1].get("has_side_effect"):
-            init_parts.append("var:" + ctx["decls"][-1]["body_hash"])
-        return True
+def _handle_module_other(ctx, stmt, mod_st, init_scanner, init_state, at_root):
+    if at_root:
+        var_info = extract_var(ctx, stmt, mod_st, False, init_scanner)
+        if var_info is not None:
+            names, has_val, has_side_effect, bhash = var_info
+            if has_val:
+                if has_side_effect:
+                    _record_init_exec(init_state, "var:%s:%s" % (",".join(names), bhash))
+                else:
+                    _record_init_bind(init_state, "var", names)
+            return True
     if at_root and is_main_guard(stmt):
         return True
     if at_root:
-        init_parts.append(dump_node(strip_init_stmt(stmt)))
+        _record_init_exec(init_state, dump_node(strip_init_stmt(stmt)))
     return False
 
 
@@ -538,10 +558,10 @@ def _walk_one_type_only(ctx, stmt, mod_st, init_scanner):
         _walk_type_only(ctx, stmt.body + stmt.orelse, mod_st, init_scanner)
         return
     if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        _record_module_func(ctx, stmt, mod_st, True, init_scanner, [], False)
+        _record_module_func(ctx, stmt, mod_st, True, init_scanner, None, False)
         return
     if isinstance(stmt, ast.ClassDef):
-        _record_module_class(ctx, stmt, mod_st, True, init_scanner, [], False)
+        _record_module_class(ctx, stmt, mod_st, True, init_scanner, None, False)
         return
     if TYPE_ALIAS_NODE is not None and isinstance(stmt, TYPE_ALIAS_NODE):
         _record_type_alias(ctx, stmt)
@@ -549,7 +569,7 @@ def _walk_one_type_only(ctx, stmt, mod_st, init_scanner):
     extract_var(ctx, stmt, mod_st, True, init_scanner)
 
 
-def _record_module_func(ctx, stmt, mod_st, type_only, init_scanner, init_parts, at_root):
+def _record_module_func(ctx, stmt, mod_st, type_only, init_scanner, init_state, at_root):
     frec = prepare_func(ctx, stmt, [mod_st], "", type_only, init_scanner.snapshot_state())
     ctx["decls"].append(frec)
     ctx["ranges"].append((*decl_span(stmt), frec["id"]))
@@ -557,23 +577,27 @@ def _record_module_func(ctx, stmt, mod_st, type_only, init_scanner, init_parts, 
         return
     dumps, exprs = func_def_exec_items(stmt)
     if at_root:
-        init_parts.extend(dumps)
+        for d in dumps:
+            _record_init_exec(init_state, d)
+        _record_init_bind(init_state, "func", [stmt.name])
     for expr in exprs:
         init_scanner.visit(expr)
     init_scanner.bind_mod(stmt.name)
 
 
-def _record_module_class(ctx, stmt, mod_st, type_only, init_scanner, init_parts, at_root):
+def _record_module_class(ctx, stmt, mod_st, type_only, init_scanner, init_state, at_root):
     cls_rec = extract_class(ctx, stmt, [mod_st], "", type_only, init_scanner.snapshot_state())
     if type_only:
         return
     init_scanner.bind_class_nested(stmt.name, stmt.name)
     if cls_rec["has_side_effect"]:
         if at_root:
-            init_parts.append("cls:" + cls_rec["body_hash"])
+            _record_init_exec(init_state, "cls:" + cls_rec["body_hash"])
         init_scanner.calls.extend(cls_rec["calls"])
         init_scanner.refs.extend(cls_rec["refs"])
         init_scanner.dynamics.extend(cls_rec["dynamics"])
+    if at_root:
+        _record_init_bind(init_state, "class", [stmt.name])
 
 
 def _record_type_alias(ctx, stmt):
@@ -668,8 +692,9 @@ def analyze_file(root, entry):
         "decls": [], "ranges": [], "mod_imports": [], "mod_bindings": {}, "mod_types": {}, "mod_vals": {},
         "deferred_funcs": [], "sites": {},
     }
-    init_scanner, init_parts = SCAN.BodyScanner(ctx, [mod_st], is_module=True), []
-    walk_module(ctx, tree.body, mod_st, init_scanner, init_parts)
+    init_scanner = SCAN.BodyScanner(ctx, [mod_st], is_module=True)
+    init_state = {"parts": [], "active": False, "binds": set()}
+    walk_module(ctx, tree.body, mod_st, init_scanner, init_state)
     ctx["mod_bindings"], ctx["mod_types"], ctx["mod_vals"] = init_scanner.snapshot_state()
     for item in ctx["deferred_funcs"]:
         scan_deferred_func(ctx, item)
@@ -683,7 +708,7 @@ def analyze_file(root, entry):
         "rel_path": rel, "content_hash": content_hash, "decls": decls,
         "imports": ctx["mod_imports"], "exports": exports,
         "init": {
-            "body_hash": sha256_text("\n".join(init_parts)) if init_parts else "",
+            "body_hash": sha256_text("\n".join(init_state["parts"])) if init_state["active"] else "",
             "var_types": ctx["mod_types"], "var_vals": ctx["mod_vals"], "calls": init_scanner.calls, "refs": init_scanner.refs,
             "dynamics": init_scanner.dynamics, "comments": init_comments, "strings": init_scanner.strings,
         },
