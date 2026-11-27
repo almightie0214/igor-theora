@@ -150,6 +150,7 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 		spec.OutsideReadOff = true
 	}
 	e.bindWebAccess(&spec, a)
+	e.bindGoalChat(&spec, a)
 	spec.AssetHome, _ = config.HomeDir()
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""

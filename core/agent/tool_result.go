@@ -26,6 +26,8 @@ func (l *loop) finishCall(call codex.Item, out string, stats batchStats) error {
 		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "items": stats.items, "failed": stats.failed}
 	case stats.look != nil:
 		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "look": stats.look}
+	case stats.goalChatInput > 0:
+		payload = map[string]any{"type": item.Kind, "call_id": item.CallID, "output": item.Output, "goal_chat_read": map[string]int64{"input": stats.goalChatInput}}
 	}
 	if err := l.emit(ToolResult, payload); err != nil {
 		return err

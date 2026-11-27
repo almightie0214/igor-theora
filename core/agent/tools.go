@@ -25,6 +25,7 @@ type batchStats struct {
 	items, failed int
 	look          *codex.Item
 	run           *RunCheck
+	goalChatInput int64
 }
 
 type binaryTextError struct{}
