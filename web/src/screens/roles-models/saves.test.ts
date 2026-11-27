@@ -79,4 +79,19 @@ it('cancels conflicted or invalid non-inherited role reverts without posting whi
   await c.flush();
   expect(f.posts()).toHaveLength(postsBeforeRevert + 1);
   expect(f.posts().at(-1)?.body.role).toBe('retro');
+
+  // Explicitly turning off an already-empty unprojected optional role still posts, while reverting a projected invalid row cancels without posting.
+  const emptyData = initial();
+  emptyData.roles = { ...emptyData.roles, retro: [] };
+  const f2 = await fixture(emptyData), c2 = f2.controller;
+  saveRole(c2, 'retro', []);
+  await c2.flush();
+  expect(f2.posts()).toHaveLength(1);
+  expect(f2.posts()[0].body).toEqual({ role: 'retro', before: [], entries: [] });
+  saveRole(c2, 'retro', [entry('')]);
+  expect(c2.getSnapshot().saves.get('role:retro')?.phase).toBe('invalid');
+  saveRole(c2, 'retro', []);
+  await c2.flush();
+  expect(c2.getSnapshot().saves.get('role:retro')).toBeUndefined();
+  expect(f2.posts()).toHaveLength(1);
 });

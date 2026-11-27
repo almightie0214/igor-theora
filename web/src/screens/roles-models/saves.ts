@@ -15,8 +15,8 @@ export function saveRole(controller: SettingsController, name: string, entries: 
   const id = `role:${name}`, previous = controller.getSnapshot().saves.get(id);
   const raw = controller.savedData() as RoleSettings;
   const error = roleError(name, entries);
-  if (!error && !controller.isSending(id) && !raw.roles_inherited?.[name] && same(entries, raw.roles?.[name] ?? [])) {
-    if (controller.isProjected(id)) controller.cancelPending(id);
+  if (!error && !controller.isSending(id) && !raw.roles_inherited?.[name] && same(entries, raw.roles?.[name] ?? []) && controller.isProjected(id)) {
+    controller.cancelPending(id);
     return;
   }
   const payload = { role: name, before: roleBefore(previous, raw, name), entries };
