@@ -111,6 +111,15 @@ func retroFailureLabel(kind, pkg, file, test string) (string, bool) {
 			return test, true
 		}
 		return file + " " + test, true
+	case "test":
+		target := pkg
+		if target == "" {
+			target = file
+		}
+		if target == "" {
+			return test, true
+		}
+		return target + " " + test, true
 	default:
 		return "", false
 	}
