@@ -8,17 +8,12 @@ import { createServer } from 'vite';
 import type { ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { chromium } from 'playwright-core';
-import type { Browser, BrowserContext, BrowserServer, Page } from 'playwright-core';
+import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { chromiumExecutable } from '../../../e2e/chromium';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const artifacts = resolve(root, 'test-results/chat-models');
-// Playwright's browser.close() waits 30s before force-killing a stalled browser process tree.
-// Escalate to BrowserServer.kill() after a shorter grace period while still awaiting full cleanup
-// and allowing Windows taskkill/profile teardown headroom under heavy parallel test load.
-const browserGraceCloseMs = 5_000;
 let server: ViteDevServer | undefined;
-let browserServer: BrowserServer | undefined;
 let browser: Browser | undefined;
 let context: BrowserContext | undefined;
 let page: Page | undefined;
@@ -39,45 +34,21 @@ async function runCleanup(steps: Array<() => Promise<void>>) {
   if (errors.length > 1) throw new AggregateError(errors, 'Browser test cleanup failed');
 }
 
-async function closeBrowserServer(target: BrowserServer) {
-  let escalated = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const closing = target.close();
-  const settled = closing.catch(() => undefined);
-  try {
-    await Promise.race([
-      settled,
-      new Promise<void>(resolve => {
-        timer = setTimeout(() => { escalated = true; resolve(); }, browserGraceCloseMs);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-  await runCleanup([
-    ...(escalated ? [async () => { await target.kill(); }] : []),
-    async () => { await closing; },
-  ]);
-}
-
 async function closeSuite() {
   const currentContext = context;
   const currentServer = server;
   const currentBrowser = browser;
-  const currentBrowserServer = browserServer;
   const wasTracing = tracing;
   context = undefined;
   page = undefined;
   tracing = false;
   server = undefined;
   browser = undefined;
-  browserServer = undefined;
   const steps: Array<() => Promise<void>> = [];
   if (currentContext && wasTracing) steps.push(async () => { await currentContext.tracing.stop({}); });
   if (currentContext) steps.push(async () => { await currentContext.close(); });
   if (currentServer) steps.push(async () => { await currentServer.close(); });
   if (currentBrowser) steps.push(async () => { await currentBrowser.close(); });
-  if (currentBrowserServer) steps.push(async () => { await closeBrowserServer(currentBrowserServer); });
   await runCleanup(steps);
 }
 
@@ -113,8 +84,7 @@ async function startSuite() {
     await server.listen();
     origin = server.resolvedUrls!.local[0];
     if (!origin) { const m = await import('./surface-fixture.tsx'); await m.mountModelSurfaceFixture(); }
-    browserServer = await chromium.launchServer({ executablePath: chromiumExecutable(), headless: true, host: '127.0.0.1', timeout: 0 });
-    browser = await chromium.connect(browserServer.wsEndpoint(), { timeout: 0 });
+    browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
   } catch (error) {
     try { await closeSuite(); } catch (cleanupError) {
       throw new AggregateError([error, cleanupError], 'Browser suite setup and cleanup failed');
