@@ -12,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -20,42 +19,45 @@ import (
 
 const prepareWorkspaceManifestFile = "workspaces.json"
 
-type (
-	prepareWorkspaceLink struct {
-		LinkRel   string `json:"link_rel"`
-		TargetRel string `json:"target_rel"`
-		IsDir     bool   `json:"is_dir"`
-	}
-	prepareWorkspaceOutput struct {
-		Links       []prepareWorkspaceLink `json:"links,omitempty"`
-		Materialize []string               `json:"materialize,omitempty"`
-	}
-	prepareManifest struct {
-		Outputs map[string]prepareWorkspaceOutput `json:"outputs,omitempty"`
-	}
-	internalAbsDirLink struct{ linkRel, targetInsideRel string }
-	pendingOverlayLink struct{ relInside, srcPath, dstPath string }
-	pkgJSONDeps        struct {
-		Name                 string            `json:"name"`
-		Dependencies         map[string]string `json:"dependencies"`
-		PeerDependencies     map[string]string `json:"peerDependencies"`
-		OptionalDependencies map[string]string `json:"optionalDependencies"`
-	}
-	overlayMountSpec struct {
-		cacheOut, realCacheOut, dstRoot, out string
-		wsByRel                              map[string]prepareWorkspaceLink
-		matSet, ancestors                    map[string]bool
-	}
-)
+type prepareWorkspaceLink struct {
+	LinkRel   string `json:"link_rel"`
+	TargetRel string `json:"target_rel"`
+	IsDir     bool   `json:"is_dir"`
+}
+type prepareWorkspaceOutput struct {
+	Links       []prepareWorkspaceLink `json:"links,omitempty"`
+	Materialize []string               `json:"materialize,omitempty"`
+	ExpandDirs  []string               `json:"expand_dirs,omitempty"`
+}
+type prepareManifest struct {
+	Outputs map[string]prepareWorkspaceOutput `json:"outputs,omitempty"`
+}
+type internalOutputLink struct {
+	linkRel, targetInsideRel string
+	isAbs, isDir             bool
+}
+type pendingOverlayLink struct{ relInside, srcPath, dstPath string }
+type pkgJSONDeps struct {
+	Name                 string            `json:"name"`
+	Dependencies         map[string]string `json:"dependencies"`
+	PeerDependencies     map[string]string `json:"peerDependencies"`
+	OptionalDependencies map[string]string `json:"optionalDependencies"`
+}
+type overlayMountSpec struct {
+	cacheOut, realCacheOut, dstRoot, out string
+	wsByRel                              map[string]prepareWorkspaceLink
+	matSet, ancestors                    map[string]bool
+}
 
 func archiveOnePreparedOutput(absDir, cacheDir, out, src string, manifest *prepareManifest) error {
-	wsLinks, internalAbs, err := extractOutputWorkspaceLinks(absDir, src)
+	wsLinks, internalLinks, err := extractOutputWorkspaceLinks(absDir, src)
 	if err != nil {
 		return fmt.Errorf("extract prepare workspace links for %q: %w", out, err)
 	}
-	var materialize []string
+	var materialize, expandDirs []string
 	if len(wsLinks) > 0 {
 		materialize = computeMaterializedPackages(absDir, src, wsLinks)
+		expandDirs = computeOverlayExpandDirs(src, internalLinks, materialize)
 	}
 	dst := filepath.Join(cacheDir, "out", filepath.FromSlash(out))
 	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
@@ -64,14 +66,14 @@ func archiveOnePreparedOutput(absDir, cacheDir, out, src string, manifest *prepa
 	if err := fileio.Rename(src, dst); err != nil {
 		return fmt.Errorf("store prepare output %q: %w", out, err)
 	}
-	if err := retargetInternalOutputLinks(dst, internalAbs); err != nil {
+	if err := retargetInternalOutputLinks(dst, internalLinks); err != nil {
 		return fmt.Errorf("retarget prepare output %q links: %w", out, err)
 	}
 	if len(wsLinks) > 0 {
 		if manifest.Outputs == nil {
 			manifest.Outputs = make(map[string]prepareWorkspaceOutput)
 		}
-		manifest.Outputs[out] = prepareWorkspaceOutput{Links: wsLinks, Materialize: materialize}
+		manifest.Outputs[out] = prepareWorkspaceOutput{Links: wsLinks, Materialize: materialize, ExpandDirs: expandDirs}
 	}
 	return nil
 }
@@ -91,7 +93,7 @@ func mountOnePreparedOutput(state *prepareState, cacheDir, out string, wsOut pre
 	return nil
 }
 
-func extractOutputWorkspaceLinks(absDir, outputSrc string) ([]prepareWorkspaceLink, []internalAbsDirLink, error) {
+func extractOutputWorkspaceLinks(absDir, outputSrc string) ([]prepareWorkspaceLink, []internalOutputLink, error) {
 	realWorktree, err := filepath.EvalSymlinks(absDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve worktree root: %w", err)
@@ -101,8 +103,8 @@ func extractOutputWorkspaceLinks(absDir, outputSrc string) ([]prepareWorkspaceLi
 		return nil, nil, fmt.Errorf("resolve prepare output %q: %w", outputSrc, err)
 	}
 	var wsLinks []prepareWorkspaceLink
-	var internalAbs []internalAbsDirLink
-	if err := scanOutputLinks(realWorktree, realOutput, outputSrc, "", &wsLinks, &internalAbs); err != nil {
+	var internalLinks []internalOutputLink
+	if err := scanOutputLinks(realWorktree, realOutput, outputSrc, "", &wsLinks, &internalLinks); err != nil {
 		return nil, nil, err
 	}
 	slices.SortFunc(wsLinks, func(a, b prepareWorkspaceLink) int { return cmp.Compare(a.LinkRel, b.LinkRel) })
@@ -117,10 +119,10 @@ func extractOutputWorkspaceLinks(absDir, outputSrc string) ([]prepareWorkspaceLi
 			return nil, nil, fmt.Errorf("unlink workspace file %q: %w", wl.LinkRel, err)
 		}
 	}
-	return wsLinks, internalAbs, nil
+	return wsLinks, internalLinks, nil
 }
 
-func scanOutputLinks(realWorktree, realOutput, curDir, curRel string, wsLinks *[]prepareWorkspaceLink, internalAbs *[]internalAbsDirLink) error {
+func scanOutputLinks(realWorktree, realOutput, curDir, curRel string, wsLinks *[]prepareWorkspaceLink, internalLinks *[]internalOutputLink) error {
 	entries, err := os.ReadDir(curDir)
 	if err != nil {
 		return err
@@ -132,9 +134,9 @@ func scanOutputLinks(realWorktree, realOutput, curDir, curRel string, wsLinks *[
 		}
 		full, relInside := filepath.Join(curDir, name), path.Join(curRel, name)
 		if isPrepareLinkEntry(full, entry.Type()) {
-			classifyOutputLink(realWorktree, realOutput, full, relInside, wsLinks, internalAbs)
+			classifyOutputLink(realWorktree, realOutput, full, relInside, wsLinks, internalLinks)
 		} else if entry.IsDir() {
-			if err := scanOutputLinks(realWorktree, realOutput, full, relInside, wsLinks, internalAbs); err != nil {
+			if err := scanOutputLinks(realWorktree, realOutput, full, relInside, wsLinks, internalLinks); err != nil {
 				return err
 			}
 		}
@@ -150,16 +152,21 @@ func isPrepareLinkEntry(full string, mode fs.FileMode) bool {
 	return err == nil && ok
 }
 
-func classifyOutputLink(realWorktree, realOutput, full, relInside string, wsLinks *[]prepareWorkspaceLink, internalAbs *[]internalAbsDirLink) {
+func evalLinkTarget(linkPath, rawTarget string) (string, string, error) {
+	resolved := rawTarget
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(filepath.Dir(linkPath), resolved)
+	}
+	eval, err := filepath.EvalSymlinks(resolved)
+	return resolved, eval, err
+}
+
+func classifyOutputLink(realWorktree, realOutput, full, relInside string, wsLinks *[]prepareWorkspaceLink, internalLinks *[]internalOutputLink) {
 	rawTarget, err := os.Readlink(full)
 	if err != nil {
 		return
 	}
-	resolved := rawTarget
-	if !filepath.IsAbs(resolved) {
-		resolved = filepath.Join(filepath.Dir(full), resolved)
-	}
-	eval, err := filepath.EvalSymlinks(resolved)
+	_, eval, err := evalLinkTarget(full, rawTarget)
 	if err != nil {
 		return
 	}
@@ -167,10 +174,8 @@ func classifyOutputLink(realWorktree, realOutput, full, relInside string, wsLink
 	if err != nil {
 		return
 	}
-	if insideRel, ok := relWithinDir(realOutput, eval); ok {
-		if info.IsDir() && filepath.IsAbs(rawTarget) && insideRel != "." {
-			*internalAbs = append(*internalAbs, internalAbsDirLink{linkRel: relInside, targetInsideRel: insideRel})
-		}
+	if insideRel, ok := relWithinDir(realOutput, eval); ok && insideRel != "." {
+		*internalLinks = append(*internalLinks, internalOutputLink{linkRel: relInside, targetInsideRel: insideRel, isAbs: filepath.IsAbs(rawTarget), isDir: info.IsDir()})
 	} else if targetRel, ok := relWithinDir(realWorktree, eval); ok && targetRel != "." {
 		if _, vErr := cleanPreparePaths([]string{targetRel}); vErr == nil {
 			*wsLinks = append(*wsLinks, prepareWorkspaceLink{LinkRel: relInside, TargetRel: targetRel, IsDir: info.IsDir()})
@@ -179,8 +184,8 @@ func classifyOutputLink(realWorktree, realOutput, full, relInside string, wsLink
 }
 
 // computeMaterializedPackages returns sorted top-level installed package paths in outputSrc in the
-// reverse dependency closure (dependencies, peerDependencies, optionalDependencies in package.json)
-// of any workspace package. Unrelated packages remain directory links into the shared cache.
+// reverse dependency closure (dependencies, peerDependencies, optionalDependencies in package.json,
+// including nested node_modules at arbitrary depth) of any workspace package.
 func computeMaterializedPackages(absDir, outputSrc string, wsLinks []prepareWorkspaceLink) []string {
 	wsNames, pkgRels := collectWorkspacePkgNames(absDir, wsLinks), listTopLevelPackages(outputSrc)
 	if len(wsNames) == 0 || len(pkgRels) == 0 {
@@ -198,6 +203,26 @@ func computeMaterializedPackages(absDir, outputSrc string, wsLinks []prepareWork
 		}
 	}
 	return reverseDepClosure(wsNames, dependents, aliases)
+}
+
+// computeOverlayExpandDirs lists directories inside outputSrc that must be mounted as real overlay
+// directories (not shared cache dir links) so internal links or .bin entry points into materialized
+// packages resolve inside the current checkout instead of into the shared cache.
+func computeOverlayExpandDirs(outputSrc string, internalLinks []internalOutputLink, materialize []string) []string {
+	if len(materialize) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	for _, l := range internalLinks {
+		dir := path.Dir(l.linkRel)
+		if dir != "." && dir != "/" && slices.ContainsFunc(materialize, func(m string) bool { return l.targetInsideRel == m || strings.HasPrefix(l.targetInsideRel, m+"/") }) {
+			seen[dir] = true
+		}
+	}
+	if info, err := os.Lstat(filepath.Join(outputSrc, ".bin")); err == nil && info.IsDir() {
+		seen[".bin"] = true
+	}
+	return slices.Sorted(maps.Keys(seen))
 }
 
 func collectWorkspacePkgNames(absDir string, wsLinks []prepareWorkspaceLink) []string {
@@ -252,40 +277,39 @@ func listTopLevelPackages(dir string) []string {
 			}
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
 func collectPackageDeclaredDeps(pkgDir string) (string, map[string]bool) {
 	deps := make(map[string]bool)
-	add := func(p pkgJSONDeps) {
-		for _, m := range []map[string]string{p.Dependencies, p.PeerDependencies, p.OptionalDependencies} {
+	name := collectPkgDeps(pkgDir, deps)
+	delete(deps, "")
+	return name, deps
+}
+
+func collectPkgDeps(pkgDir string, deps map[string]bool) string {
+	pkg, ok := readPkgJSONDeps(filepath.Join(pkgDir, "package.json"))
+	if ok {
+		for _, m := range []map[string]string{pkg.Dependencies, pkg.PeerDependencies, pkg.OptionalDependencies} {
 			for dep := range m {
 				deps[dep] = true
 			}
 		}
 	}
-	pkg, ok := readPkgJSONDeps(filepath.Join(pkgDir, "package.json"))
-	if ok {
-		add(pkg)
-	}
-	nestedNM := filepath.Join(pkgDir, "node_modules")
-	for _, rel := range listTopLevelPackages(nestedNM) {
-		if nested, nOk := readPkgJSONDeps(filepath.Join(nestedNM, filepath.FromSlash(rel), "package.json")); nOk {
-			add(nested)
+	nmDir := filepath.Join(pkgDir, "node_modules")
+	if info, err := os.Lstat(nmDir); err == nil && info.IsDir() && !isPrepareLinkEntry(nmDir, info.Mode()) {
+		for _, rel := range listTopLevelPackages(nmDir) {
+			collectPkgDeps(filepath.Join(nmDir, filepath.FromSlash(rel)), deps)
 		}
 	}
-	delete(deps, "")
-	return pkg.Name, deps
+	return pkg.Name
 }
 
 func readPkgJSONDeps(file string) (pkgJSONDeps, bool) {
 	data, err := os.ReadFile(file)
-	if err != nil {
-		return pkgJSONDeps{}, false
-	}
 	var pkg pkgJSONDeps
-	return pkg, json.Unmarshal(data, &pkg) == nil
+	return pkg, err == nil && json.Unmarshal(data, &pkg) == nil
 }
 
 func reverseDepClosure(seeds []string, dependents, aliases map[string][]string) []string {
@@ -311,13 +335,22 @@ func reverseDepClosure(seeds []string, dependents, aliases map[string][]string) 
 	return slices.Sorted(maps.Keys(visited))
 }
 
-func retargetInternalOutputLinks(dstDir string, links []internalAbsDirLink) error {
+func retargetInternalOutputLinks(dstDir string, links []internalOutputLink) error {
 	for _, l := range links {
-		linkPath := filepath.Join(dstDir, filepath.FromSlash(l.linkRel))
-		if err := fileio.UnlinkDir(linkPath); err != nil {
-			return err
+		if !l.isAbs {
+			continue
 		}
-		if err := fileio.LinkDir(filepath.Join(dstDir, filepath.FromSlash(l.targetInsideRel)), linkPath); err != nil {
+		linkPath, target := filepath.Join(dstDir, filepath.FromSlash(l.linkRel)), filepath.Join(dstDir, filepath.FromSlash(l.targetInsideRel))
+		if l.isDir {
+			if err := fileio.UnlinkDir(linkPath); err != nil {
+				return err
+			}
+			if err := fileio.LinkDir(target, linkPath); err != nil {
+				return err
+			}
+		} else if err := os.Remove(linkPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		} else if err := os.Symlink(target, linkPath); err != nil {
 			return err
 		}
 	}
@@ -326,10 +359,7 @@ func retargetInternalOutputLinks(dstDir string, links []internalAbsDirLink) erro
 
 func relWithinDir(base, target string) (string, bool) {
 	rel, err := filepath.Rel(base, target)
-	if err != nil || !filepath.IsLocal(rel) {
-		return "", false
-	}
-	return path.Clean(filepath.ToSlash(rel)), true
+	return path.Clean(filepath.ToSlash(rel)), err == nil && filepath.IsLocal(rel)
 }
 
 func writePrepareManifest(cacheDir string, m prepareManifest) error {
@@ -360,7 +390,8 @@ func loadPrepareManifest(cacheDir string) (prepareManifest, error) {
 		for _, wl := range wsOut.Links {
 			rels = append(rels, wl.LinkRel, wl.TargetRel)
 		}
-		if rels = append(rels, wsOut.Materialize...); len(rels) > 0 {
+		rels = append(append(rels, wsOut.Materialize...), wsOut.ExpandDirs...)
+		if len(rels) > 0 {
 			if _, err := cleanPreparePaths(rels); err != nil {
 				return prepareManifest{}, fmt.Errorf("prepare manifest %q: %w", out, err)
 			}
@@ -422,15 +453,16 @@ func buildOverlayMountSpec(cacheOut, realCacheOut, dstRoot, out string, wsOut pr
 		spec.matSet[mat] = true
 		mark(mat)
 	}
+	for _, dir := range wsOut.ExpandDirs {
+		spec.ancestors[dir] = true
+		mark(dir)
+	}
 	return spec
 }
 
 func mountOverlayDir(state *prepareState, spec overlayMountSpec, curRel string, materializeAll bool, internalLinks *[]pendingOverlayLink) error {
-	srcDir, dstDir := spec.cacheOut, spec.dstRoot
-	if curRel != "" {
-		sub := filepath.FromSlash(curRel)
-		srcDir, dstDir = filepath.Join(srcDir, sub), filepath.Join(dstDir, sub)
-	}
+	sub := filepath.FromSlash(curRel)
+	srcDir, dstDir := filepath.Join(spec.cacheOut, sub), filepath.Join(spec.dstRoot, sub)
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
 		return fmt.Errorf("read prepared archive %q: %w", curRel, err)
@@ -475,14 +507,19 @@ func mountOverlayInternalLinks(state *prepareState, realCacheOut, dstRoot, out s
 		if err != nil {
 			return err
 		}
+		retargeted := resolveOverlayInternalTarget(realCacheOut, dstRoot, l.srcPath, rawTarget)
 		if st, statErr := os.Stat(l.srcPath); statErr == nil && st.IsDir() {
-			if err := fileio.LinkDir(resolveOverlayInternalTarget(realCacheOut, dstRoot, l.srcPath, rawTarget), l.dstPath); err != nil {
+			if err := fileio.LinkDir(retargeted, l.dstPath); err != nil {
 				return err
 			}
 			state.linked = append(state.linked, rel)
 			continue
 		}
-		if err := mountFileLink(state, rel, l.srcPath, l.dstPath, true); err != nil {
+		linkTarget := rawTarget
+		if filepath.IsAbs(rawTarget) {
+			linkTarget = retargeted
+		}
+		if err := mountFileLink(state, rel, linkTarget, retargeted, l.dstPath); err != nil {
 			return err
 		}
 	}
@@ -490,18 +527,11 @@ func mountOverlayInternalLinks(state *prepareState, realCacheOut, dstRoot, out s
 }
 
 func resolveOverlayInternalTarget(realCacheOut, dstRoot, srcPath, rawTarget string) string {
-	resolved := rawTarget
-	if !filepath.IsAbs(resolved) {
-		resolved = filepath.Join(filepath.Dir(srcPath), resolved)
-	}
-	eval, err := filepath.EvalSymlinks(resolved)
+	resolved, eval, err := evalLinkTarget(srcPath, rawTarget)
 	if err != nil {
 		return resolved
 	}
 	if insideRel, ok := relWithinDir(realCacheOut, eval); ok {
-		if insideRel == "." {
-			return dstRoot
-		}
 		return filepath.Join(dstRoot, filepath.FromSlash(insideRel))
 	}
 	return eval
@@ -513,11 +543,9 @@ func mountOverlayWorkspaceLinks(state *prepareState, out string, wsLinks []prepa
 		if err != nil {
 			return err
 		}
-		info, err := os.Lstat(target)
-		if err != nil {
+		if info, err := os.Lstat(target); err != nil {
 			return fmt.Errorf("workspace target %q for %q: %w", wl.TargetRel, out+"/"+wl.LinkRel, err)
-		}
-		if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		} else if info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return fmt.Errorf("workspace target %q must not be a link", wl.TargetRel)
 		}
 		rel := out + "/" + wl.LinkRel
@@ -530,48 +558,37 @@ func mountOverlayWorkspaceLinks(state *prepareState, out string, wsLinks []prepa
 				return fmt.Errorf("link workspace %q -> %q: %w", rel, wl.TargetRel, err)
 			}
 			state.linked = append(state.linked, rel)
-		} else if err := mountFileLink(state, rel, target, dstPath, false); err != nil {
+		} else if err := mountFileLink(state, rel, target, target, dstPath); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func mountFileLink(state *prepareState, rel, srcOrTarget, dstPath string, readExistingLink bool) error {
-	linkTarget := srcOrTarget
-	if readExistingLink {
-		raw, err := os.Readlink(srcOrTarget)
-		if err != nil {
-			return err
-		}
-		linkTarget = raw
-	}
+func mountFileLink(state *prepareState, rel, linkTarget, fallbackSrc, dstPath string) error {
 	if err := os.Symlink(linkTarget, dstPath); err == nil {
 		state.linkedFiles = append(state.linkedFiles, rel)
 		return nil
 	}
-	resolved := srcOrTarget
-	if readExistingLink {
-		if eval, err := filepath.EvalSymlinks(srcOrTarget); err == nil {
-			resolved = eval
-		}
+	if eval, err := filepath.EvalSymlinks(fallbackSrc); err == nil {
+		fallbackSrc = eval
 	}
-	return hardlinkOrCopyFile(resolved, dstPath)
+	return hardlinkOrCopyFile(fallbackSrc, dstPath)
 }
 
 func hardlinkOrCopyFile(src, dst string) error {
 	if err := os.Link(src, dst); err == nil {
 		return nil
 	}
-	info, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
 	if err != nil {
 		return err
@@ -607,10 +624,10 @@ func removeTreeNoFollow(p string) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		if err != nil {
-			return err
-		}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return os.Remove(p)
 	}
 	entries, err := os.ReadDir(p)

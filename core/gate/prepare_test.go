@@ -36,20 +36,27 @@ func TestPrepareHelperWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	for rel, body := range map[string]string{
-		"node_modules/.package-lock.json":            `{"lockfileVersion":3}`,
-		"node_modules/ext/package.json":              `{"name":"ext","type":"module","exports":"./index.mjs","peerDependencies":{"lib":"*"}}`,
-		"node_modules/ext/index.mjs":                 `import { val } from 'lib'; export const ext = 'shared-ext:' + val;`,
-		"node_modules/trans-ext/package.json":        `{"name":"trans-ext","type":"module","exports":"./index.mjs","dependencies":{"ext":"*"}}`,
-		"node_modules/trans-ext/index.mjs":           `import { ext } from 'ext'; export const transExt = 'trans:' + ext;`,
-		"node_modules/cjs-ext/package.json":          `{"name":"cjs-ext","main":"./index.cjs","peerDependencies":{"lib":"*"}}`,
-		"node_modules/cjs-ext/index.cjs":             `const { val } = require('lib'); module.exports = { cjsExt: 'cjs-ext:' + val };`,
-		"node_modules/@scope/ext/package.json":       `{"name":"@scope/ext","type":"module","exports":"./index.mjs","optionalDependencies":{"@scope/lib":"*"}}`,
-		"node_modules/@scope/ext/index.mjs":          `import { val } from '@scope/lib'; export const scopedExt = 'shared-scoped:' + val;`,
-		"node_modules/unrelated/package.json":        `{"name":"unrelated","type":"module","exports":"./index.mjs"}`,
-		"node_modules/unrelated/index.mjs":           `export const unrelated = 'linked-unrelated';`,
-		"node_modules/@scope/unrelated/package.json": `{"name":"@scope/unrelated","type":"module","exports":"./index.mjs"}`,
-		"node_modules/@scope/unrelated/index.mjs":    `export const scopedUnrelated = 'linked-scoped-unrelated';`,
-		"node_modules/@scope/.keep":                  "ok",
+		"node_modules/.package-lock.json":                                                `{"lockfileVersion":3}`,
+		"node_modules/ext/package.json":                                                  `{"name":"ext","type":"module","exports":"./index.mjs","bin":{"ext-cli":"./cli.mjs"},"peerDependencies":{"lib":"*"}}`,
+		"node_modules/ext/index.mjs":                                                     `import { val } from 'lib'; export const ext = 'shared-ext:' + val;`,
+		"node_modules/ext/cli.mjs":                                                       `import { val } from 'lib'; process.stdout.write('bin-ext:' + val);`,
+		"node_modules/trans-ext/package.json":                                            `{"name":"trans-ext","type":"module","exports":"./index.mjs","dependencies":{"ext":"*"}}`,
+		"node_modules/trans-ext/index.mjs":                                               `import { ext } from 'ext'; export const transExt = 'trans:' + ext;`,
+		"node_modules/nested-a/package.json":                                             `{"name":"nested-a","type":"module","exports":"./index.mjs","dependencies":{"nested-b":"*"}}`,
+		"node_modules/nested-a/index.mjs":                                                `import { nestedB } from 'nested-b'; export const nestedA = 'a:' + nestedB;`,
+		"node_modules/nested-a/node_modules/nested-b/package.json":                       `{"name":"nested-b","type":"module","exports":"./index.mjs","dependencies":{"nested-c":"*"}}`,
+		"node_modules/nested-a/node_modules/nested-b/index.mjs":                          `import { nestedC } from 'nested-c'; export const nestedB = 'b:' + nestedC;`,
+		"node_modules/nested-a/node_modules/nested-b/node_modules/nested-c/package.json": `{"name":"nested-c","type":"module","exports":"./index.mjs","peerDependencies":{"lib":"*"}}`,
+		"node_modules/nested-a/node_modules/nested-b/node_modules/nested-c/index.mjs":    `import { val } from 'lib'; export const nestedC = 'c:' + val;`,
+		"node_modules/cjs-ext/package.json":                                              `{"name":"cjs-ext","main":"./index.cjs","peerDependencies":{"lib":"*"}}`,
+		"node_modules/cjs-ext/index.cjs":                                                 `const { val } = require('lib'); module.exports = { cjsExt: 'cjs-ext:' + val };`,
+		"node_modules/@scope/ext/package.json":                                           `{"name":"@scope/ext","type":"module","exports":"./index.mjs","optionalDependencies":{"@scope/lib":"*"}}`,
+		"node_modules/@scope/ext/index.mjs":                                              `import { val } from '@scope/lib'; export const scopedExt = 'shared-scoped:' + val;`,
+		"node_modules/unrelated/package.json":                                            `{"name":"unrelated","type":"module","exports":"./index.mjs"}`,
+		"node_modules/unrelated/index.mjs":                                               `export const unrelated = 'linked-unrelated';`,
+		"node_modules/@scope/unrelated/package.json":                                     `{"name":"@scope/unrelated","type":"module","exports":"./index.mjs"}`,
+		"node_modules/@scope/unrelated/index.mjs":                                        `export const scopedUnrelated = 'linked-scoped-unrelated';`,
+		"node_modules/@scope/.keep":                                                      "ok",
 	} {
 		full := filepath.Join(wd, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
@@ -57,6 +64,17 @@ func TestPrepareHelperWorkspace(t *testing.T) {
 		}
 		if err := os.WriteFile(full, []byte(body), 0600); err != nil {
 			t.Fatal(err)
+		}
+	}
+	// Create node_modules/.bin/ext-cli.mjs pointing to ../ext/cli.mjs (symlink where supported, shim fallback otherwise).
+	binDir := filepath.Join(wd, "node_modules", ".bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	binEntry, binTarget := filepath.Join(binDir, "ext-cli.mjs"), "../ext/cli.mjs"
+	if err := os.Symlink(binTarget, binEntry); err != nil {
+		if werr := os.WriteFile(binEntry, []byte("import '../ext/cli.mjs';\n"), 0600); werr != nil {
+			t.Fatal(werr)
 		}
 	}
 	for _, pair := range [][2]string{
@@ -791,10 +809,13 @@ func seedPrepareWorkspaceDir(t *testing.T, dir, libVal string) {
 	writeKeyFile(t, dir, "packages/lib/index.cjs", "module.exports = { val: '"+libVal+"' };\n")
 	writeKeyFile(t, dir, "packages/app/app.test.mjs", `import assert from 'node:assert/strict';
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { val as libVal } from 'lib';
 import { val as scopedVal } from '@scope/lib';
 import { ext } from 'ext';
 import { transExt } from 'trans-ext';
+import { nestedA } from 'nested-a';
 import cjsExtPkg from 'cjs-ext';
 import { scopedExt } from '@scope/ext';
 import { unrelated } from 'unrelated';
@@ -804,23 +825,26 @@ test('imports workspace and cached deps', () => {
   assert.equal(scopedVal, '`+libVal+`');
   assert.equal(ext, 'shared-ext:`+libVal+`');
   assert.equal(transExt, 'trans:shared-ext:`+libVal+`');
+  assert.equal(nestedA, 'a:b:c:`+libVal+`');
   assert.equal(cjsExtPkg.cjsExt, 'cjs-ext:`+libVal+`');
   assert.equal(scopedExt, 'shared-scoped:`+libVal+`');
   assert.equal(unrelated, 'linked-unrelated');
   assert.equal(scopedUnrelated, 'linked-scoped-unrelated');
+  const binOut = execFileSync(process.execPath, [path.resolve('node_modules/.bin/ext-cli.mjs')], { encoding: 'utf8' });
+  assert.equal(binOut, 'bin-ext:`+libVal+`');
 });`)
 }
 
 func assertWorkspaceOverlayLayout(t *testing.T, cacheRoot, workDir string) {
 	t.Helper()
 	// Unrelated installed packages stay directory-linked into the shared cache; workspace-dependent
-	// reverse-closure packages are materialized as hardlinked files in the checkout.
+	// reverse-closure packages (including multi-level nested node_modules) and .bin are materialized.
 	for _, rel := range []string{"node_modules/unrelated", "node_modules/@scope/unrelated", "node_modules/lib", "node_modules/@scope/lib"} {
 		if ok, err := fileio.IsDirLink(filepath.Join(workDir, filepath.FromSlash(rel))); err != nil || !ok {
 			t.Fatalf("%s must be a directory link: ok=%v err=%v", rel, ok, err)
 		}
 	}
-	for _, rel := range []string{"node_modules/ext", "node_modules/trans-ext", "node_modules/cjs-ext", "node_modules/@scope/ext"} {
+	for _, rel := range []string{"node_modules/ext", "node_modules/trans-ext", "node_modules/nested-a", "node_modules/cjs-ext", "node_modules/@scope/ext", "node_modules/.bin"} {
 		if ok, err := fileio.IsDirLink(filepath.Join(workDir, filepath.FromSlash(rel))); err != nil || ok {
 			t.Fatalf("%s must be materialized (not dir link): ok=%v err=%v", rel, ok, err)
 		}
@@ -829,7 +853,7 @@ func assertWorkspaceOverlayLayout(t *testing.T, cacheRoot, workDir string) {
 	if len(hashes) != 1 {
 		t.Fatalf("workspace cache hash dirs = %v; want 1", hashes)
 	}
-	for _, rel := range []string{"node_modules/ext/index.mjs", "node_modules/trans-ext/index.mjs"} {
+	for _, rel := range []string{"node_modules/ext/index.mjs", "node_modules/trans-ext/index.mjs", "node_modules/nested-a/node_modules/nested-b/node_modules/nested-c/index.mjs"} {
 		cachedInfo, err := os.Stat(filepath.Join(cacheRoot, hashes[0], "out", filepath.FromSlash(rel)))
 		if err != nil {
 			t.Fatal(err)
@@ -841,6 +865,14 @@ func assertWorkspaceOverlayLayout(t *testing.T, cacheRoot, workDir string) {
 		if !os.SameFile(cachedInfo, mountedInfo) {
 			t.Fatalf("workspace overlay %s is not hardlinked to cached file", rel)
 		}
+	}
+	// Internal links pointing into materialized packages expand their parent dir; unrelated links do not.
+	gotExpand := computeOverlayExpandDirs(t.TempDir(), []internalOutputLink{
+		{linkRel: "custom/bin/ext", targetInsideRel: "ext/cli.mjs"},
+		{linkRel: "other/bin/u", targetInsideRel: "unrelated/cli.mjs"},
+	}, []string{"ext"})
+	if !reflect.DeepEqual(gotExpand, []string{"custom/bin"}) {
+		t.Fatalf("computeOverlayExpandDirs = %v; want [custom/bin]", gotExpand)
 	}
 	// When no installed package declares a workspace dependency, the materialized set is empty (pure dir links).
 	pureDir := t.TempDir()
