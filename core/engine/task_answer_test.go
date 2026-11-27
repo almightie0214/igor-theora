@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"testing/synctest"
 )
+
+const chatInterpretationHeader = "Designer interpretation (not a human decision; anything absent from the human's words is undecided):\n"
 
 func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int64) int64 {
 	selected := currentTaskAnswerQuestion(t, f, task, target)
@@ -48,7 +49,7 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	inputs, err := f.db.TaskInputHistory(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
 	designOK(t, err)
 	for _, input := range inputs {
-		if input.Kind == "human_answer" && strings.HasPrefix(input.Body, fmt.Sprintf("Human question %d (run ", question)) && strings.HasSuffix(input.Body, "Human answer:\n"+text) {
+		if input.Kind == "human_answer" && strings.HasPrefix(input.Body, fmt.Sprintf("Human question %d (run ", question)) && strings.HasSuffix(input.Body, chatInterpretationHeader+text) {
 			questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
 			designOK(t, err)
 			for _, current := range questions {
@@ -231,7 +232,7 @@ func seedChatAnswer(t *testing.T, f *fixture, run int64, text string) int64 {
 func assertStoppedTaskInput(t *testing.T, f *fixture, run int64, text string, requests int) {
 	pending, err := f.db.PendingTaskInputs(f.ctx, run)
 	designOK(t, err)
-	if len(pending) != 1 || (pending[0].Body != text && !(pending[0].Kind == "human_answer" && strings.HasSuffix(pending[0].Body, "Human answer:\n"+text))) {
+	if len(pending) != 1 || (pending[0].Body != text && !(pending[0].Kind == "human_answer" && (strings.HasSuffix(pending[0].Body, "Human answer:\n"+text) || strings.HasSuffix(pending[0].Body, chatInterpretationHeader+text)))) {
 		t.Fatal("stop consumed the pending input", pending)
 	}
 	events, err := f.db.Events(f.ctx, run)
@@ -342,9 +343,9 @@ func bubblecheckChatAnswerSources(t *testing.T) {
 	second := chatAnswerQuestion(t, f, a.runID, "Choose the result")
 	secondID := answerTaskInChat(t, f, "t1", "승인합니다", second.Seq)
 	firstID := answerTaskInChat(t, f, "t1", "승인합니다", first.Seq)
-	sources := chatAnswerEvents(t, f)
 	questions := []store.HumanQuestion{second, first}
 	ids := []int64{secondID, firstID}
+	sources := chatAnswerSources(t, f, ids)
 	answers := []string{"승인합니다", "승인합니다"}
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if err := checkAnswerRequestSources(req, questions, ids, answers, sources); err != nil {
@@ -369,10 +370,15 @@ func bubblecheckChatAnswerSources(t *testing.T) {
 			t.Fatal("advisor history lost accepted answer", ids[n], history)
 		}
 		block, _, _ := strings.Cut(history[start:], "\n\nTask input ")
-		for _, want := range []string{fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, sources[q.Seq].Payload, answers[n]} {
+		src := sources[ids[n]]
+		sourceLine := fmt.Sprintf(`Answer source: Goal chat %d, turns %d..%d (Task input %d). The human's words are not in this input; read them with read_goal_chat {"input": %d}. Only the human's words decide.`, src.Chat, src.From, src.To, ids[n], ids[n])
+		for _, want := range []string{fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, sourceLine, chatInterpretationHeader + answers[n]} {
 			if !strings.Contains(block, want) {
 				t.Errorf("advisor input %d lost %q: %s", ids[n], want, block)
 			}
+		}
+		if strings.Contains(block, "Human answer:") {
+			t.Errorf("advisor input %d retained Human answer label: %s", ids[n], block)
 		}
 	}
 	pending, err := f.db.PendingTaskInputs(f.ctx, a.runID)
@@ -396,25 +402,17 @@ func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) sto
 	return questions[len(questions)-1]
 }
 
-func chatAnswerEvents(t *testing.T, f *fixture) map[int64]store.Event {
-	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	defer db.Close()
-	rows, err := db.QueryContext(f.ctx, `SELECT i.source_question,t.id,t.run_id,t.text FROM task_inputs i JOIN design_turns t ON t.id=i.source_turn WHERE i.kind='human_answer'`)
-	designOK(t, err)
-	defer rows.Close()
-	out := make(map[int64]store.Event)
-	for rows.Next() {
-		var question int64
-		var source store.Event
-		designOK(t, rows.Scan(&question, &source.Seq, &source.RunID, &source.Payload))
-		out[question] = source
+func chatAnswerSources(t *testing.T, f *fixture, ids []int64) map[int64]store.AnswerSource {
+	out := make(map[int64]store.AnswerSource, len(ids))
+	for _, id := range ids {
+		src, err := f.db.AnswerSource(f.ctx, "g1", id)
+		designOK(t, err)
+		out[id] = src
 	}
-	designOK(t, rows.Err())
 	return out
 }
 
-func checkAnswerRequestSources(req codex.Request, questions []store.HumanQuestion, ids []int64, answers []string, sources map[int64]store.Event) error {
+func checkAnswerRequestSources(req codex.Request, questions []store.HumanQuestion, ids []int64, answers []string, sources map[int64]store.AnswerSource) error {
 	var inputs []string
 	for _, item := range req.Items {
 		if strings.HasPrefix(item.Text, "# Task input ") {
@@ -425,14 +423,18 @@ func checkAnswerRequestSources(req codex.Request, questions []store.HumanQuestio
 		return fmt.Errorf("provider got %d inputs, want %d", len(inputs), len(questions))
 	}
 	for n, q := range questions {
-		source := sources[q.Seq]
-		if source.Seq == 0 {
-			return fmt.Errorf("missing canonical answer source for question %d", q.Seq)
+		src := sources[ids[n]]
+		if src.Chat == 0 || src.To == 0 {
+			return fmt.Errorf("missing canonical answer source for input %d", ids[n])
 		}
-		for _, want := range []string{fmt.Sprintf("# Task input %d (human_answer)", ids[n]), fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, fmt.Sprintf("Answer source turn %d (run %d):", source.Seq, source.RunID), source.Payload, "Human answer:\n" + answers[n]} {
+		sourceLine := fmt.Sprintf(`Answer source: Goal chat %d, turns %d..%d (Task input %d). The human's words are not in this input; read them with read_goal_chat {"input": %d}. Only the human's words decide.`, src.Chat, src.From, src.To, ids[n], ids[n])
+		for _, want := range []string{fmt.Sprintf("# Task input %d (human_answer)", ids[n]), fmt.Sprintf("Human question %d (run %d):", q.Seq, q.RunID), q.Summary, q.Reason, q.Instruction, sourceLine, chatInterpretationHeader + answers[n]} {
 			if !strings.Contains(inputs[n], want) {
 				return fmt.Errorf("provider input %d lost %q: %s", ids[n], want, inputs[n])
 			}
+		}
+		if strings.Contains(inputs[n], "Human answer:") {
+			return fmt.Errorf("provider input %d retained Human answer label: %s", ids[n], inputs[n])
 		}
 		if strings.Contains(inputs[n], fmt.Sprintf("Human question %d (run ", questions[1-n].Seq)) {
 			return fmt.Errorf("provider input %d attributed to another question: %s", ids[n], inputs[n])

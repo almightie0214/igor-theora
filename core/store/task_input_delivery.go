@@ -76,25 +76,34 @@ func (s *Store) pendingInputStates(ctx context.Context, body, filter string, arg
 	return out, rows.Err()
 }
 
-// A human answer keeps its question and accepting design turn, including answers
-// written by design runs outside the Task's run tree.
-const taskInputProjection = `SELECT i.id,i.kind,CASE WHEN i.kind='human_answer'
- THEN printf('Human question %d (run %d):
+// A chat human answer delivers the designer interpretation with the Goal chat location,
+// leaving the human's words to read_goal_chat; direct Tell answers keep Human answer.
+const taskInputProjection = `SELECT i.id,i.kind,CASE
+ WHEN i.kind='human_answer' AND i.source_turn IS NOT NULL THEN printf('Human question %d (run %d):
 %s
 %s
 %s
 
 %s
+
+Designer interpretation (not a human decision; anything absent from the human''s words is undecided):
+%s',i.source_question,q.advisor_run,q.summary,q.reason,q.instruction,
+ CASE WHEN answer.id IS NULL THEN printf('Answer source: Goal chat turn %d is no longer stored (Task input %d); the human''s words are unavailable. Treat the interpretation as undecided and ask again if needed.',i.source_turn,i.id)
+ ELSE printf('Answer source: Goal chat %d, turns %d..%d (Task input %d). The human''s words are not in this input; read them with read_goal_chat {"input": %d}. Only the human''s words decide.',answer.chat_id,COALESCE(qturn.id,i.source_turn),i.source_turn,i.id,i.id) END,i.body)
+ WHEN i.kind='human_answer' THEN printf('Human question %d (run %d):
+%s
+%s
+%s
+
+Answer source input %d:
 
 Human answer:
-%s',i.source_question,q.advisor_run,q.summary,q.reason,q.instruction,
- CASE WHEN i.source_turn IS NULL THEN printf('Answer source input %d:',i.id)
- ELSE printf('Answer source turn %d (run %d):
-%s',i.source_turn,COALESCE(answer.run_id,0),answer.text) END,i.body)
+%s',i.source_question,q.advisor_run,q.summary,q.reason,q.instruction,i.id,i.body)
  WHEN origin.parent_run IS NOT NULL AND child.stage='advisor'
  THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END
  FROM task_inputs i LEFT JOIN human_questions q ON q.id=i.source_question
  LEFT JOIN design_turns answer ON answer.id=i.source_turn
+ LEFT JOIN design_turns qturn ON qturn.task_question_seq IS NOT NULL AND qturn.task_question_seq=i.source_question AND qturn.chat_id=answer.chat_id AND qturn.id<=answer.id
  LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run `
 
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {

@@ -110,7 +110,8 @@ func assertTaskInputBodies(t *testing.T, req codex.Request, bodies ...string) {
 			}
 			heading, body, _ := strings.Cut(item.Text, "\n\n")
 			// Source attribution is checked separately; retain this contract's body/order comparison.
-			if strings.HasSuffix(heading, "(human_answer)") && strings.HasPrefix(body, "Human question ") && len(got) < len(bodies) && strings.HasSuffix(body, "\nHuman answer:\n"+bodies[len(got)]) {
+			if strings.HasSuffix(heading, "(human_answer)") && strings.HasPrefix(body, "Human question ") && len(got) < len(bodies) &&
+				(strings.HasSuffix(body, "\nHuman answer:\n"+bodies[len(got)]) || strings.HasSuffix(body, "\n"+chatInterpretationHeader+bodies[len(got)])) {
 				body = bodies[len(got)]
 			}
 			got = append(got, body)
