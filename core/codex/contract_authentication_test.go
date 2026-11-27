@@ -427,17 +427,13 @@ func checkRefreshFailureReleasesLock(t *testing.T) {
 	}
 }
 
-// Closing the handle releases the OS lock; the file stays as the shared lock target.
+// Releasing the lock lets the next owner acquire it; the file stays as the shared lock target.
 func checkClosedOwnerReleasesLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := saveAuth(&Auth{Provider: "codex", AccessToken: "old-access", RefreshToken: "old-refresh", AccountID: "account-1", ExpiresAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), path: path}); err != nil {
 		t.Fatal(err)
 	}
-	held, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acquired, err := tryLockFile(held)
+	heldRelease, acquired, err := TryLockFile(path + ".lock")
 	if err != nil || !acquired {
 		t.Fatalf("test owner could not hold the lock: %v %v", acquired, err)
 	}
@@ -448,8 +444,11 @@ func checkClosedOwnerReleasesLock(t *testing.T) {
 	if err != nil || acquired {
 		t.Fatalf("contended lock: acquired=%v err=%v", acquired, err)
 	}
-	if err := held.Close(); err != nil {
+	if err := heldRelease(); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".lock"); err != nil {
+		t.Fatalf("lock file removed on release: %v", err)
 	}
 	release, acquired, err = TryLockFile(path + ".lock")
 	if err != nil || !acquired {
@@ -503,15 +502,15 @@ func checkWaitingRefreshHonorsContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer held.Close()
-	acquired, err := tryLockFile(held)
+	heldRelease, acquired, err := TryLockFile(path + ".lock")
 	if err != nil || !acquired {
 		t.Fatalf("test owner could not hold the lock: %v %v", acquired, err)
 	}
+	defer func() {
+		if err := heldRelease(); err != nil {
+			t.Error(err)
+		}
+	}()
 	var exchanges atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		exchanges.Add(1)

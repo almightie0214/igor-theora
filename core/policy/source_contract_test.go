@@ -108,6 +108,7 @@ func clockPolicyCases() []policyCase {
 		{"child_process_helper", map[string]string{"core/gate/a_test.go": "package gate\nimport \"time\"\nfunc delayChild(d time.Duration) { time.NewTimer(d) }"}, ""},
 		{"deadline_helper_generic", map[string]string{"cmd/theora/a_test.go": "package main\nimport \"time\"\nfunc awaitSignal[T any](d time.Duration) { time.NewTimer(d) }"}, ""},
 		{"deadline_helper_ctx", map[string]string{"core/store/a_test.go": "package store\nimport (\"context\"; \"time\")\nfunc contractContext(ctx context.Context, at time.Time) { context.WithDeadline(ctx, at) }"}, ""},
+		{"deadline_helper_fileio", map[string]string{"core/fileio/a_test.go": "package fileio\nimport (\"context\"; \"time\")\nfunc lockTestContext(ctx context.Context, at time.Time) { context.WithDeadline(ctx, at) }"}, ""},
 		{"context_after_func", map[string]string{"core/codex/a_test.go": "package codex\nimport \"context\"\nfunc f() { context.AfterFunc(context.Background(), func() {}) }"}, ""},
 		{"test_text", map[string]string{"cmd/other/a_test.go": "package other\nconst Text = `time.After(time.Second); context.WithTimeout(ctx, time.Hour)`"}, ""},
 		{"production_wait", map[string]string{"core/codex/a.go": "package codex\nimport \"time\"\nfunc f() { time.Sleep(time.Second) }"}, ""},
@@ -346,7 +347,7 @@ func checkEngineGit(file *ast.File, module string) error {
 			err = fmt.Errorf("real execution adapter in engine test: CommandGate")
 		}
 		switch packageMember(expression, gate) {
-		case "Run", "RunCommand", "Start", "StartPipe", "StartDesktop":
+		case "Prepare", "Run", "RunCommand", "Start", "StartPipe", "StartDesktop":
 			err = fmt.Errorf("real execution in engine test")
 		}
 		switch packageMember(expression, git) {
@@ -422,6 +423,7 @@ var (
 		{pkg: "core/codex", name: "authTestContext"},
 		{pkg: "core/codex", name: "awaitSignal"},
 		{pkg: "core/config", name: "checkBundledConcurrent"},
+		{pkg: "core/fileio", name: "lockTestContext"},
 		{pkg: "core/gate", name: "processContext"},
 		{pkg: "core/gitops", name: "TestGitConcurrency"},
 		{pkg: "core/store", name: "contractContext"},

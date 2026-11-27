@@ -31,17 +31,21 @@ type Options struct {
 		Now() time.Time
 		WithTimeout(context.Context, time.Duration) (context.Context, context.CancelFunc)
 	}
-	TaskEnv        bool
-	OutputLimit    int
-	Env            map[string]string
-	Affected       []string
-	Changes        []FileChange // Default M/D entries when CommandOptions[i].Input is nil.
-	All            bool
-	TempDir        string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
-	LowIntegrity   bool   // Windows Low token; other platforms reject execution.
-	Stdin          string
-	Observe        func(Progress)
-	CommandOptions []CommandOptions // Indexed by commands, excluding affected selection.
+	TaskEnv         bool
+	OutputLimit     int
+	Env             map[string]string
+	Affected        []string
+	Changes         []FileChange // Default M/D entries when CommandOptions[i].Input is nil.
+	All             bool
+	TempDir         string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
+	LowIntegrity    bool   // Windows Low token; other platforms reject execution.
+	Stdin           string
+	Observe         func(Progress)
+	CommandOptions  []CommandOptions // Indexed by commands, excluding affected selection.
+	Prepare         []PrepareOption
+	PrepareCacheDir string          // Default: <dir>/.theora/prepare.
+	Prepared        bool            // Caller already ran Prepare; deliver PreparedResults without re-running.
+	PreparedResults []CommandResult // Pre-executed prepare results delivered when Prepared is true.
 }
 
 type CommandOptions struct {
@@ -193,6 +197,7 @@ type CommandResult struct {
 	StdoutTruncated, StderrTruncated bool
 	Duration                         time.Duration
 	Skipped                          string `json:"skipped,omitempty"`
+	Stage                            string `json:"stage,omitempty"`
 	Label                            string `json:"label,omitempty"`
 	ExpectFailure                    bool   `json:"expect_failure,omitempty"`
 	Selector                         bool   `json:"-"` // True for {affected} selector runs, excluded from definition command indexing.
@@ -246,10 +251,21 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	if err != nil {
 		return report, err
 	}
-	sel, err := prepareSelection(ctx, dir, commands, opts, &report)
+	prepareSteps, totalSteps, prepareCleanup, err := runPreparePhase(ctx, dir, commands, opts, &report)
+	defer func() {
+		if cleanupErr := prepareCleanup(); cleanupErr != nil {
+			runErr = errors.Join(runErr, cleanupErr)
+			report.Passed = false
+		}
+	}()
 	if err != nil {
 		return report, err
 	}
+	sel, err := prepareSelection(ctx, dir, commands, selectionOptions(opts, prepareSteps, totalSteps), &report)
+	if err != nil {
+		return report, err
+	}
+	steps := prepareSteps + sel.steps
 	writer := changedFileWriter{baseDir: opts.TempDir}
 	units := unitFileSet{dir: opts.TempDir}
 	defer func() {
@@ -260,7 +276,7 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (re
 	}()
 	for i, argv := range commands {
 		command := commandOption(opts, i)
-		p := newCommandProgress(opts, argv, len(report.Commands)+1, sel.steps, sel.packages[i], command.LiteralArgs)
+		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, sel.packages[i], command.LiteralArgs)
 		if reason := skipCommandReason(sel, i); reason != "" {
 			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), DefinitionArgv: append([]string(nil), argv...), Skipped: reason, Label: command.Label, ExpectFailure: command.ExpectFailure})
 			p.emit(&report.Commands[len(report.Commands)-1])

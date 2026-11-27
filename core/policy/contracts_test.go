@@ -83,6 +83,7 @@ func checkEngineGitCases(t *testing.T) {
 		{"repo_dot", "a_test.go", "package engine\nimport . `" + git + "`\nvar repo = CloneBoundary(dir)", "real Git repository"},
 		{"repo_type", "a_test.go", "package engine\nimport `" + git + "`\nvar head = (*gitops.Repo).Head", "real Git repository"},
 		{"platform_adapter", "a_windows_test.go", "//go:build windows\n\npackage engine\nvar g RepoGit", "real Git adapter"},
+		{"gate_prepare", "a_test.go", "package engine\nimport `" + gate + "`\nvar results, cleanup, err = gate.Prepare(ctx, dir, nil, gate.Options{})", "real execution in engine test"},
 		{"gate_run", "a_test.go", "package engine\nimport `" + gate + "`\nvar report, err = gate.Run(ctx, dir, [][]string{{`git`, `init`}}, gate.Options{})", "real execution in engine test"},
 		{"gate_command", "a_test.go", "package engine\nimport (`testing`; `" + gate + "`)\nfunc f(t *testing.T) { gate.RunCommand(t.Context(), t.TempDir(), []string{`git`, `init`}, gate.Options{}) }", "real execution in engine test"},
 		{"gate_start", "a_test.go", "package engine\nimport `" + gate + "`\nvar start = gate.Start", "real execution in engine test"},
