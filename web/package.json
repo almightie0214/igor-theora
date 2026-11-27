@@ -5,7 +5,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "dev": "vite --configLoader native",
-    "build": "vite build --configLoader native",
+    "build": "vite build --configLoader native && node scripts/build-codegraph-ts.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run --configLoader native",
