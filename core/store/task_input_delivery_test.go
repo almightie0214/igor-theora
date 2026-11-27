@@ -25,6 +25,7 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"reopen retains committed request and delivery", checkInputRequestReopen},
 		{"durable stop rejects request and retains inputs", checkInputRequestStopped},
 		{"question and answer event identity in pending and history", checkInputQuestionSources},
+		{"chat answer source projection variants", checkInputChatAnswerProjection},
 		{"decision identity in directives and linked human answers", checkInputDecisionSources},
 		{"pending display states and request delivery identities", checkInputDisplayStates},
 		{"pending display read errors", checkInputDisplayErrors},
@@ -275,21 +276,116 @@ func checkInputQuestionSources(t *testing.T) {
 	for n, row := range []struct {
 		question int64
 		text     string
-	}{{later, "account B"}, {f.question, "choice A"}} {
+		chat     bool
+	}{{later, "account B", true}, {f.question, "choice A", false}} {
 		var run int64
 		var summary, reason, instruction string
 		var turn sql.NullInt64
 		designError(t, s.db.QueryRow(`SELECT q.advisor_run,q.summary,q.reason,q.instruction,i.source_turn FROM task_inputs i JOIN human_questions q ON q.id=i.source_question WHERE i.id=?`, pending[n].ID).Scan(&run, &summary, &reason, &instruction, &turn), nil)
-		for _, want := range []string{fmt.Sprintf("Human question %d (run %d):", row.question, run), summary, reason, instruction, "Human answer:\n" + row.text} {
+		wants := []string{fmt.Sprintf("Human question %d (run %d):", row.question, run), summary, reason, instruction}
+		if row.chat {
+			wants = append(wants,
+				fmt.Sprintf(`Answer source: Goal chat %d, turns %d..%d (Task input %d). The human's words are not in this input; read them with read_goal_chat {"input": %d}. Only the human's words decide.`, f.chat, turn.Int64, turn.Int64, pending[n].ID, pending[n].ID),
+				"Designer interpretation (not a human decision; anything absent from the human's words is undecided):\n"+row.text,
+			)
+		} else {
+			wants = append(wants, fmt.Sprintf("Answer source input %d:", pending[n].ID), "Human answer:\n"+row.text)
+		}
+		for _, want := range wants {
 			if !strings.Contains(pending[n].Body, want) || pending[n].Kind != "human_answer" {
 				t.Errorf("input lost %q: %s", want, pending[n].Body)
 			}
 		}
-		if n == 0 && !strings.Contains(pending[n].Body, fmt.Sprintf("Answer source turn %d", turn.Int64)) {
-			t.Fatal(pending[n])
+		if row.chat && (strings.Contains(pending[n].Body, "Human answer:") || strings.Contains(pending[n].Body, "確定した回答")) {
+			t.Errorf("chat answer exposed human label or turn text: %s", pending[n].Body)
 		}
 	}
 	checkInputSourcePlan(t, s)
+}
+
+func checkInputChatAnswerProjection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode string
+	}{
+		{"chat answer with question turn range", "chat"},
+		{"chat answer with deleted source turn", "gone"},
+		{"tell human answer keeps human label", "tell"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx := t.Context()
+			ref, run, question := humanQuestionTask(t, s)
+			const humanWords = "정확도 위주로 가"
+			const body = "설계자 해석 본문"
+			inputID, chat, qTurn, srcTurn := seedInputProjectionCase(t, s, ref, question, tc.mode, humanWords, body)
+			pending, err := s.PendingTaskInputs(ctx, run)
+			designError(t, err, nil)
+			history, err := s.TaskInputHistory(ctx, ref)
+			designError(t, err, nil)
+			if len(pending) != 1 || !reflect.DeepEqual(pending, history) {
+				t.Fatalf("pending/history mismatch: pending=%+v history=%+v", pending, history)
+			}
+			wants, forbids := expectedInputProjection(tc.mode, chat, qTurn, srcTurn, inputID, humanWords, body)
+			assertInputProjection(t, pending[0].Body, wants, forbids)
+		})
+	}
+}
+
+func seedInputProjectionCase(t *testing.T, s *Store, ref graph.TaskRef, question int64, mode, humanWords, body string) (inputID, chat, qTurn, srcTurn int64) {
+	t.Helper()
+	ctx, at := t.Context(), designAt()
+	if mode == "tell" {
+		designError(t, s.Tell(ctx, ref, humanWords, "human"), nil)
+		designError(t, s.db.QueryRow(`SELECT id FROM task_inputs WHERE source_question=?`, question).Scan(&inputID), nil)
+		return inputID, 0, 0, 0
+	}
+	var err error
+	chat, qTurn, err = s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	designError(t, err, nil)
+	turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: humanWords}, at)
+	designError(t, err, nil)
+	srcTurn = turn.ID
+	designRun := claimAnswerSourceTurn(t, s, chat, turn.ID, turn.EditVersion)
+	inputID = completeTaskAnswer(t, s, turn.ID, designRun, question, body)
+	designError(t, s.FinishRun(ctx, designRun, "succeeded", "", "", at), nil)
+	if mode == "gone" {
+		_, err = s.db.Exec(`DELETE FROM design_turns WHERE id=?`, srcTurn)
+		designError(t, err, nil)
+	}
+	return inputID, chat, qTurn, srcTurn
+}
+
+func expectedInputProjection(mode string, chat, qTurn, srcTurn, inputID int64, humanWords, body string) (wants, forbids []string) {
+	const interp = "Designer interpretation (not a human decision; anything absent from the human's words is undecided):\n"
+	switch mode {
+	case "chat":
+		return []string{
+			fmt.Sprintf(`Answer source: Goal chat %d, turns %d..%d (Task input %d). The human's words are not in this input; read them with read_goal_chat {"input": %d}. Only the human's words decide.`, chat, qTurn, srcTurn, inputID, inputID),
+			interp + body,
+		}, []string{"Human answer:", humanWords}
+	case "gone":
+		return []string{
+			fmt.Sprintf("Answer source: Goal chat turn %d is no longer stored (Task input %d); the human's words are unavailable. Treat the interpretation as undecided and ask again if needed.", srcTurn, inputID),
+			interp + body,
+		}, []string{"Human answer:", "read_goal_chat", humanWords}
+	default:
+		return []string{fmt.Sprintf("Answer source input %d:", inputID), "Human answer:\n" + humanWords}, []string{"Designer interpretation", "read_goal_chat"}
+	}
+}
+
+func assertInputProjection(t *testing.T, got string, wants, forbids []string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(got, want) {
+			t.Errorf("projection missing %q:\n%s", want, got)
+		}
+	}
+	for _, forbid := range forbids {
+		if strings.Contains(got, forbid) {
+			t.Errorf("projection leaked %q:\n%s", forbid, got)
+		}
+	}
 }
 
 func checkInputDecisionSources(t *testing.T) {
@@ -494,9 +590,13 @@ func checkInputSourcePlan(t *testing.T, s *Store) {
 		fmt.Fprintln(&plans, plan)
 	}
 	designError(t, rows.Err(), nil)
-	for _, alias := range []string{"q", "answer"} {
-		if !strings.Contains(plans.String(), "SEARCH "+alias+" USING INTEGER PRIMARY KEY") {
-			t.Errorf("%s source is not a primary key lookup: %s", alias, plans.String())
+	for _, want := range []string{
+		"SEARCH q USING INTEGER PRIMARY KEY",
+		"SEARCH answer USING INTEGER PRIMARY KEY",
+		"SEARCH qturn USING INDEX task_chat_question",
+	} {
+		if !strings.Contains(plans.String(), want) {
+			t.Errorf("plan missing %q: %s", want, plans.String())
 		}
 	}
 }

@@ -75,7 +75,7 @@ func bubblecheckHumanAnswerRequestFailure(t *testing.T) {
 	next, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: f.task("t1").Attempt, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	inputs, err := f.db.PendingTaskInputs(f.ctx, next)
-	if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Body, "Human answer:\n사람의 답") {
+	if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Body, chatInterpretationHeader+"사람의 답") {
 		t.Fatal("failed request consumed the answer", inputs, err)
 	}
 	events, err := f.db.Events(f.ctx, run.ID)
