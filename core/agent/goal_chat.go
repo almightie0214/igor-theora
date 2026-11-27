@@ -72,5 +72,9 @@ func readGoalChatTool(ctx context.Context, spec Spec, raw string) (string, bool,
 	if err != nil {
 		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false, batchStats{}
 	}
-	return out, false, batchStats{goalChatInput: args.Input}
+	var stats batchStats
+	if _, body, ok := strings.Cut(out, "\n"); ok && body != "" {
+		stats.goalChatInput = args.Input
+	}
+	return out, false, stats
 }

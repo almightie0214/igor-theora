@@ -310,6 +310,7 @@ func checkGoalChatScopeAndFormat(t *testing.T) {
 		if n == 0 {
 			return response(
 				codex.Item{Kind: "function_call", CallID: "same-goal", Name: "read_goal_chat", Arguments: fmt.Sprintf(`{"input":%d}`, g1Answer.input)},
+				codex.Item{Kind: "function_call", CallID: "past-end", Name: "read_goal_chat", Arguments: fmt.Sprintf(`{"input":%d,"offset":2000,"limit":1}`, g1Answer.input)},
 				codex.Item{Kind: "function_call", CallID: "other-goal", Name: "read_goal_chat", Arguments: fmt.Sprintf(`{"input":%d}`, g2Answer.input)},
 				codex.Item{Kind: "function_call", CallID: "tell-answer", Name: "read_goal_chat", Arguments: fmt.Sprintf(`{"input":%d}`, tellAnswerID)},
 				codex.Item{Kind: "function_call", CallID: "plain-tell", Name: "read_goal_chat", Arguments: fmt.Sprintf(`{"input":%d}`, tellID)},
@@ -330,12 +331,16 @@ func checkGoalChatScopeAndFormat(t *testing.T) {
 	}
 	got := awaitSignal(t, f.waitCtx, outputs)
 	assertFormattedGoalChat(t, got["same-goal"], g1Answer)
+	if !strings.HasSuffix(got["past-end"], "showing 0-0\n") {
+		t.Errorf("past-end expected showing 0-0, got %q", got["past-end"])
+	}
 	for _, id := range []string{"other-goal", "tell-answer", "plain-tell", "missing"} {
 		if !strings.HasPrefix(got[id], "tool_error:") {
 			t.Errorf("%s expected tool_error, got %q", id, got[id])
 		}
 	}
-	assertRunGoalChatReadEvent(t, f, t2Parent, g1Answer.input, true)
+	assertRunGoalChatCallEvent(t, f, t2Parent, "same-goal", g1Answer.input, true)
+	assertRunGoalChatCallEvent(t, f, t2Parent, "past-end", 0, false)
 	assertRunGoalChatReadEvent(t, f, t2Parent, g2Answer.input, false)
 	assertRunGoalChatReadEvent(t, f, t2Parent, tellAnswerID, false)
 
@@ -418,6 +423,35 @@ func lastToolOutput(req codex.Request, name string) string {
 		}
 	}
 	return ""
+}
+
+func assertRunGoalChatCallEvent(t *testing.T, f *fixture, runID int64, callID string, wantInput int64, want bool) {
+	t.Helper()
+	events, err := f.db.Events(f.ctx, runID)
+	designOK(t, err)
+	for _, event := range events {
+		if event.Kind != agent.ToolResult {
+			continue
+		}
+		var payload struct {
+			CallID       string `json:"call_id"`
+			GoalChatRead *struct {
+				Input int64 `json:"input"`
+			} `json:"goal_chat_read"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.CallID != callID {
+			continue
+		}
+		has := payload.GoalChatRead != nil
+		if has != want || (want && payload.GoalChatRead.Input != wantInput) {
+			t.Fatalf("run %d call %s goal_chat_read=%+v; want present=%v input=%d", runID, callID, payload.GoalChatRead, want, wantInput)
+		}
+		return
+	}
+	t.Fatalf("run %d missing tool_result for call %s", runID, callID)
 }
 
 func assertRunGoalChatReadEvent(t *testing.T, f *fixture, runID, input int64, want bool) {

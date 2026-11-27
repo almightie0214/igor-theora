@@ -106,28 +106,30 @@ func checkGoalChatArguments(t *testing.T) {
 
 func checkGoalChatPaging(t *testing.T) {
 	sample := "line one\nline two\nline three\nline four\n"
-	s := Spec{
-		Role: "implementer",
-		GoalChat: func(_ context.Context, input int64) (string, error) {
-			if input != 42 {
-				return "", fmt.Errorf("unexpected input %d", input)
-			}
-			return sample, nil
-		},
-	}
-	out, denied, stats := executeToolObserved(t.Context(), s, call("read_goal_chat", `{"input":42}`), nil)
-	wantFull := "Task input 42: 4 lines, showing 1-4\n1: line one\n2: line two\n3: line three\n4: line four\n"
-	if denied || out != wantFull || stats.goalChatInput != 42 {
-		t.Fatalf("full read: out=%q denied=%v stats=%+v", out, denied, stats)
-	}
-	out, denied, stats = executeToolObserved(t.Context(), s, call("read_goal_chat", `{"input":42,"offset":2,"limit":2}`), nil)
-	wantPage := "Task input 42: 4 lines, showing 2-3\n2: line two\n3: line three\n"
-	if denied || out != wantPage || stats.goalChatInput != 42 {
-		t.Fatalf("paged read: out=%q denied=%v stats=%+v", out, denied, stats)
-	}
-	out, denied, stats = executeToolObserved(t.Context(), s, call("read_goal_chat", `{"input":42,"offset":9,"limit":1}`), nil)
-	if denied || out != "Task input 42: 4 lines, showing 0-0\n" || stats.goalChatInput != 42 {
-		t.Fatalf("past-end read: out=%q denied=%v stats=%+v", out, denied, stats)
+	for _, tc := range []struct {
+		name, text, raw, want string
+		wantInput             int64
+	}{
+		{"full", sample, `{"input":42}`, "Task input 42: 4 lines, showing 1-4\n1: line one\n2: line two\n3: line three\n4: line four\n", 42},
+		{"paged", sample, `{"input":42,"offset":2,"limit":2}`, "Task input 42: 4 lines, showing 2-3\n2: line two\n3: line three\n", 42},
+		{"last line", sample, `{"input":42,"offset":4,"limit":1}`, "Task input 42: 4 lines, showing 4-4\n4: line four\n", 42},
+		{"just past end", sample, `{"input":42,"offset":5,"limit":1}`, "Task input 42: 4 lines, showing 0-0\n", 0},
+		{"far past end", sample, `{"input":42,"offset":2000,"limit":1}`, "Task input 42: 4 lines, showing 0-0\n", 0},
+		{"empty text", "", `{"input":42}`, "Task input 42: 0 lines, showing 0-0\n", 0},
+	} {
+		s := Spec{
+			Role: "implementer",
+			GoalChat: func(_ context.Context, input int64) (string, error) {
+				if input != 42 {
+					return "", fmt.Errorf("unexpected input %d", input)
+				}
+				return tc.text, nil
+			},
+		}
+		out, denied, stats := executeToolObserved(t.Context(), s, call("read_goal_chat", tc.raw), nil)
+		if denied || out != tc.want || stats.goalChatInput != tc.wantInput {
+			t.Fatalf("%s: out=%q denied=%v stats=%+v", tc.name, out, denied, stats)
+		}
 	}
 	checkGoalChatLongLine(t)
 	checkGoalChatManyLines(t)
@@ -215,15 +217,19 @@ func checkGoalChatCallbackErrors(t *testing.T) {
 func checkGoalChatResultMarker(t *testing.T) {
 	okFull := codex.Item{Kind: "function_call", CallID: "c-ok", Name: "read_goal_chat", Arguments: `{"input":7}`}
 	okPaged := codex.Item{Kind: "function_call", CallID: "c-paged", Name: "read_goal_chat", Arguments: `{"input":8,"offset":2,"limit":1}`}
+	pastEnd := codex.Item{Kind: "function_call", CallID: "c-empty", Name: "read_goal_chat", Arguments: `{"input":8,"offset":2000,"limit":1}`}
+	blankText := codex.Item{Kind: "function_call", CallID: "c-blank", Name: "read_goal_chat", Arguments: `{"input":11}`}
 	badArgs := codex.Item{Kind: "function_call", CallID: "c-args", Name: "read_goal_chat", Arguments: `{"input":0}`}
 	badCallback := codex.Item{Kind: "function_call", CallID: "c-err", Name: "read_goal_chat", Arguments: `{"input":99}`}
-	s, p := testSpec(t, response(okFull, okPaged, badArgs, badCallback), response(roleEnd("implementer")))
+	s, p := testSpec(t, response(okFull, okPaged, pastEnd, blankText, badArgs, badCallback), response(roleEnd("implementer")))
 	s.GoalChat = func(_ context.Context, input int64) (string, error) {
 		switch input {
 		case 7:
 			return "first\nsecond\n", nil
 		case 8:
 			return "alpha\nbeta\ngamma\n", nil
+		case 11:
+			return "", nil
 		default:
 			return "", fmt.Errorf("Task input %d has no Goal chat answer source", input)
 		}
@@ -234,17 +240,19 @@ func checkGoalChatResultMarker(t *testing.T) {
 	if err != nil || res.Kind != "submit" || !hasGoalChatTool(p.requests[0].Tools) {
 		t.Fatalf("run failed: kind=%q err=%v", res.Kind, err)
 	}
+	if got := goalChatCallOutput(t, p.requests[1].Items, "c-empty"); got != "Task input 8: 3 lines, showing 0-0\n" {
+		t.Fatalf("c-empty output=%q", got)
+	}
 	if got, ok := goalChatReadMarker(t, events, "c-ok"); !ok || got != 7 {
 		t.Fatalf("c-ok goal_chat_read=%d ok=%v", got, ok)
 	}
 	if got, ok := goalChatReadMarker(t, events, "c-paged"); !ok || got != 8 {
 		t.Fatalf("c-paged goal_chat_read=%d ok=%v", got, ok)
 	}
-	if got, ok := goalChatReadMarker(t, events, "c-args"); ok {
-		t.Fatalf("c-args recorded goal_chat_read=%d", got)
-	}
-	if got, ok := goalChatReadMarker(t, events, "c-err"); ok {
-		t.Fatalf("c-err recorded goal_chat_read=%d", got)
+	for _, id := range []string{"c-empty", "c-blank", "c-args", "c-err"} {
+		if got, ok := goalChatReadMarker(t, events, id); ok {
+			t.Fatalf("%s recorded goal_chat_read=%d", id, got)
+		}
 	}
 }
 
