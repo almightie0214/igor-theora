@@ -2,6 +2,7 @@ package gate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,6 +14,34 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
+const prepareLinkHelperFile = ".prepare-helper-link.json"
+
+type prepareLinkHelperSpec struct {
+	Target string `json:"target"`
+	Link   string `json:"link"`
+	Exit   int    `json:"exit"`
+}
+
+// TestPrepareHelperLinkAndFail is re-invoked by TestPrepareCache as a child command that creates
+// a directory link at an output path before exiting; normal test runs do nothing when the spec file is absent.
+func TestPrepareHelperLinkAndFail(t *testing.T) {
+	data, err := os.ReadFile(prepareLinkHelperFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec prepareLinkHelperSpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := fileio.LinkDir(spec.Target, spec.Link); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(spec.Exit)
+}
+
 func TestPrepareCache(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -23,6 +52,8 @@ func TestPrepareCache(t *testing.T) {
 		{"key_change_rebuilds", checkPrepareKeyChange},
 		{"failures_and_incomplete_cache", checkPrepareFailuresAndIncomplete},
 		{"existing_dir_backup_and_restore", checkPrepareBackupAndRestore},
+		{"parent_link_boundary", checkPrepareParentBoundary},
+		{"failed_command_link_cleanup", checkPrepareFailedCommandLinkCleanup},
 		{"prepared_results_continuous_steps", checkPreparedResultsSteps},
 	} {
 		t.Run(tc.name, tc.run)
@@ -335,7 +366,11 @@ func checkPrepareIncompleteCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash, err := prepareItemHash(dir, norm[0])
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := prepareItemHash(absDir, norm[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,4 +550,181 @@ func checkFailedPreparedResults(t *testing.T, dir string) {
 		t.Fatalf("failed PreparedResults: report=%+v observed=%+v err=%v", failReport, failObserved, failErr)
 	}
 	assertPathAbsent(t, trace)
+}
+
+func checkPrepareParentBoundary(t *testing.T) {
+	t.Run("outside_parent_miss_and_hit", checkPrepareOutsideParentLink)
+	t.Run("protected_internal_parent", checkPrepareProtectedParentLink)
+	t.Run("outside_key_parent", checkPrepareOutsideKeyParentLink)
+}
+
+func checkPrepareOutsideParentLink(t *testing.T) {
+	cacheRoot := filepath.Join(t.TempDir(), "prepare-cache")
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "node_modules", "keep.txt")
+	writeKeyFile(t, outside, "node_modules/keep.txt", "external-data")
+	workDir := t.TempDir()
+	writeKeyFile(t, workDir, "lock.txt", "v1")
+	if err := fileio.LinkDir(outside, filepath.Join(workDir, "web")); err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(workDir, "ran")
+	missItem := PrepareOption{
+		Argv:    childArgs("mark", trace, "ran", "0"),
+		Keys:    []string{"lock.txt"},
+		Outputs: []string{"web/node_modules"},
+	}
+	if _, cleanup, err := Prepare(context.Background(), workDir, []PrepareOption{missItem}, Options{PrepareCacheDir: cacheRoot}); err == nil || !strings.Contains(err.Error(), "link parent") {
+		if cleanup != nil {
+			_ = cleanup()
+		}
+		t.Fatalf("cache miss parent link err=%v; want link parent error", err)
+	}
+	assertFileContent(t, outsideFile, "external-data")
+	assertPathAbsent(t, trace)
+	checkNoBackups(t, cacheRoot)
+	// Seed a real cache entry for the same output path, then verify cache hit also rejects the escaping parent.
+	hitItem := PrepareOption{
+		Argv:    childArgs("write-file", "web/node_modules/cached.txt", "cached", "0"),
+		Keys:    []string{"lock.txt"},
+		Outputs: []string{"web/node_modules"},
+	}
+	seedDir := t.TempDir()
+	writeKeyFile(t, seedDir, "lock.txt", "v1")
+	_, seedCleanup, err := Prepare(context.Background(), seedDir, []PrepareOption{hitItem}, Options{PrepareCacheDir: cacheRoot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seedCleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, cleanup, err := Prepare(context.Background(), workDir, []PrepareOption{hitItem}, Options{PrepareCacheDir: cacheRoot}); err == nil || !strings.Contains(err.Error(), "link parent") {
+		if cleanup != nil {
+			_ = cleanup()
+		}
+		t.Fatalf("cache hit parent link err=%v; want link parent error", err)
+	}
+	assertFileContent(t, outsideFile, "external-data")
+	if ok, err := fileio.IsDirLink(filepath.Join(outside, "node_modules")); err != nil || ok {
+		t.Fatalf("external directory replaced with link: ok=%v err=%v", ok, err)
+	}
+	checkNoBackups(t, cacheRoot)
+}
+
+func checkPrepareProtectedParentLink(t *testing.T) {
+	workDir := t.TempDir()
+	writeKeyFile(t, workDir, "lock.txt", "v1")
+	hookFile := filepath.Join(workDir, ".git", "hooks", "keep.txt")
+	writeKeyFile(t, workDir, ".git/hooks/keep.txt", "git-hook")
+	if err := fileio.LinkDir(filepath.Join(workDir, ".git"), filepath.Join(workDir, "web")); err != nil {
+		t.Fatal(err)
+	}
+	trace := filepath.Join(workDir, "ran")
+	item := PrepareOption{
+		Argv:    childArgs("mark", trace, "ran", "0"),
+		Keys:    []string{"lock.txt"},
+		Outputs: []string{"web/hooks"},
+	}
+	if _, cleanup, err := Prepare(context.Background(), workDir, []PrepareOption{item}, Options{PrepareCacheDir: filepath.Join(t.TempDir(), "cache")}); err == nil || !strings.Contains(err.Error(), "link parent") {
+		if cleanup != nil {
+			_ = cleanup()
+		}
+		t.Fatalf("protected parent link err=%v; want link parent error", err)
+	}
+	assertPathAbsent(t, trace)
+	assertFileContent(t, hookFile, "git-hook")
+}
+
+func checkPrepareOutsideKeyParentLink(t *testing.T) {
+	outside := t.TempDir()
+	writeKeyFile(t, outside, "lock.txt", "external-lock")
+	workDir := t.TempDir()
+	if err := fileio.LinkDir(outside, filepath.Join(workDir, "web")); err != nil {
+		t.Fatal(err)
+	}
+	item := PrepareOption{
+		Argv:    childArgs("args", "ok"),
+		Keys:    []string{"web/lock.txt"},
+		Outputs: []string{"deps"},
+	}
+	if _, cleanup, err := Prepare(context.Background(), workDir, []PrepareOption{item}, Options{PrepareCacheDir: filepath.Join(t.TempDir(), "cache")}); err == nil || !strings.Contains(err.Error(), "link parent") {
+		if cleanup != nil {
+			_ = cleanup()
+		}
+		t.Fatalf("key parent link err=%v; want link parent error", err)
+	}
+}
+
+func checkPrepareFailedCommandLinkCleanup(t *testing.T) {
+	t.Run("with_backup_and_exit_fail", func(t *testing.T) { checkFailedLinkOutput(t, true, 7) })
+	t.Run("without_backup_and_exit_fail", func(t *testing.T) { checkFailedLinkOutput(t, false, 7) })
+	t.Run("link_output_on_exit_zero", func(t *testing.T) { checkFailedLinkOutput(t, true, 0) })
+	t.Run("retry_after_cleanup_error", checkPrepareCleanupRetry)
+}
+
+func checkFailedLinkOutput(t *testing.T, withBackup bool, exitCode int) {
+	cacheRoot, workDir, targetDir := filepath.Join(t.TempDir(), "cache"), t.TempDir(), t.TempDir()
+	writeKeyFile(t, workDir, "lock.txt", "v1")
+	targetFile := filepath.Join(targetDir, "target.txt")
+	writeKeyFile(t, targetDir, "target.txt", "external-target")
+	origFile := filepath.Join(workDir, "deps", "original.txt")
+	if withBackup {
+		writeKeyFile(t, workDir, "deps/original.txt", "user-owned")
+	}
+	spec, err := json.Marshal(prepareLinkHelperSpec{Target: targetDir, Link: "deps", Exit: exitCode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeKeyFile(t, workDir, prepareLinkHelperFile, string(spec))
+	item := PrepareOption{
+		Argv:    []string{os.Args[0], "-test.run=^TestPrepareHelperLinkAndFail$"},
+		Keys:    []string{"lock.txt"},
+		Outputs: []string{"deps"},
+	}
+	_, cleanup, err := Prepare(context.Background(), workDir, []PrepareOption{item}, Options{PrepareCacheDir: cacheRoot})
+	if err == nil {
+		_ = cleanup()
+		t.Fatal("expected prepare failure when command creates a link output")
+	}
+	assertFileContent(t, targetFile, "external-target")
+	assertNoCompleteMarker(t, cacheRoot)
+	checkNoBackups(t, cacheRoot)
+	if withBackup {
+		if ok, linkErr := fileio.IsDirLink(filepath.Join(workDir, "deps")); linkErr != nil || ok {
+			t.Fatalf("backup not restored as real dir: ok=%v err=%v", ok, linkErr)
+		}
+		assertFileContent(t, origFile, "user-owned")
+		return
+	}
+	assertPathAbsent(t, filepath.Join(workDir, "deps"))
+}
+
+func checkPrepareCleanupRetry(t *testing.T) {
+	workDir, cacheRoot := t.TempDir(), filepath.Join(t.TempDir(), "cache")
+	absDir, err := filepath.Abs(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origFile := filepath.Join(workDir, "deps", "original.txt")
+	writeKeyFile(t, workDir, "deps/original.txt", "user-owned")
+	state := &prepareState{absDir: absDir}
+	if err := backupWorktreeOutput(cacheRoot, "deps", filepath.Join(absDir, "deps"), state); err != nil {
+		t.Fatal(err)
+	}
+	// Occupy dst with a non-empty directory so the first restore fails; state must retain the backup for retry.
+	writeKeyFile(t, workDir, "deps/blocker.txt", "block")
+	if err := state.cleanup(); err == nil {
+		t.Fatal("cleanup succeeded despite obstructed restore target")
+	}
+	if err := os.RemoveAll(filepath.Join(workDir, "deps")); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.cleanup(); err != nil {
+		t.Fatalf("retry cleanup failed: %v", err)
+	}
+	assertFileContent(t, origFile, "user-owned")
+	checkNoBackups(t, cacheRoot)
+	if err := state.cleanup(); err != nil {
+		t.Fatalf("idempotent cleanup failed: %v", err)
+	}
 }

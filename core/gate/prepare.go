@@ -26,50 +26,104 @@ type PrepareOption struct {
 }
 
 type prepareBackup struct {
-	dst       string
+	rel       string
 	saved     string
 	bakParent string
 }
 
 type prepareState struct {
 	mu      sync.Mutex
-	cleaned bool
+	absDir  string
 	linked  []string
+	partial []string
 	backups []prepareBackup
 }
 
 func noopCleanup() error { return nil }
 
+func (s *prepareState) addPartial(outputs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, rel := range outputs {
+		if !slices.Contains(s.partial, rel) {
+			s.partial = append(s.partial, rel)
+		}
+	}
+}
+
+func (s *prepareState) clearPartial(outputs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := s.partial[:0]
+	for _, rel := range s.partial {
+		if !slices.Contains(outputs, rel) {
+			kept = append(kept, rel)
+		}
+	}
+	s.partial = kept
+}
+
+// cleanup unlinks mounted outputs, removes partial command outputs (including links without touching
+// their targets), and restores backed-up directories. Unfinished entries stay recorded for retry.
 func (s *prepareState) cleanup() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cleaned {
-		return nil
-	}
-	s.cleaned = true
 	var err error
-	for i := len(s.linked) - 1; i >= 0; i-- {
-		err = errors.Join(err, fileio.UnlinkDir(s.linked[i]))
-	}
-	for i := len(s.backups) - 1; i >= 0; i-- {
-		err = errors.Join(err, restorePrepareBackup(s.backups[i]))
-	}
+	s.linked, err = drainReverse(s.linked, err, func(rel string) error {
+		dst, vErr := verifyWorktreeParent(s.absDir, rel)
+		if vErr != nil {
+			return vErr
+		}
+		return fileio.UnlinkDir(dst)
+	})
+	s.partial, err = drainReverse(s.partial, err, func(rel string) error {
+		return removeWorktreeOutput(s.absDir, rel)
+	})
+	s.backups, err = drainReverse(s.backups, err, func(b prepareBackup) error {
+		return restorePrepareBackup(s.absDir, b)
+	})
 	return err
 }
 
-func (s *prepareState) rollback(partial []string) error {
-	for _, dst := range partial {
-		if isLink, err := fileio.IsDirLink(dst); err == nil && isLink {
-			continue
+func drainReverse[T any](items []T, err error, fn func(T) error) ([]T, error) {
+	var remaining []T
+	for i := len(items) - 1; i >= 0; i-- {
+		if stepErr := fn(items[i]); stepErr != nil {
+			err = errors.Join(err, stepErr)
+			remaining = append(remaining, items[i])
 		}
-		_ = os.RemoveAll(dst)
 	}
-	return s.cleanup()
+	slices.Reverse(remaining)
+	return remaining, err
 }
 
-func restorePrepareBackup(b prepareBackup) error {
-	if err := fileio.Rename(b.saved, b.dst); err != nil {
-		return fmt.Errorf("restore prepared directory %q: %w", b.dst, err)
+func removeWorktreeOutput(absDir, rel string) error {
+	dst, err := verifyWorktreeParent(absDir, rel)
+	if err != nil {
+		return err
+	}
+	isLink, err := fileio.IsDirLink(dst)
+	if err != nil {
+		return err
+	}
+	if isLink {
+		return fileio.UnlinkDir(dst)
+	}
+	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return os.RemoveAll(dst)
+}
+
+func restorePrepareBackup(absDir string, b prepareBackup) error {
+	dst, err := verifyWorktreeParent(absDir, b.rel)
+	if err != nil {
+		return err
+	}
+	if err := fileio.Rename(b.saved, dst); err != nil {
+		return fmt.Errorf("restore prepared directory %q: %w", b.rel, err)
 	}
 	if err := os.Remove(b.bakParent); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove prepare backup directory: %w", err)
@@ -170,19 +224,22 @@ func prepareItems(ctx context.Context, dir string, items []PrepareOption, opts O
 	if err != nil {
 		return noopCleanup, err
 	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return noopCleanup, fmt.Errorf("resolve worktree dir: %w", err)
+	}
 	cacheRoot := opts.PrepareCacheDir
 	if cacheRoot == "" {
-		cacheRoot = filepath.Join(dir, ".theora", "prepare")
+		cacheRoot = filepath.Join(absDir, ".theora", "prepare")
 	}
 	cacheRoot, err = filepath.Abs(cacheRoot)
 	if err != nil {
 		return noopCleanup, fmt.Errorf("resolve prepare cache dir: %w", err)
 	}
-	state := &prepareState{}
+	state := &prepareState{absDir: absDir}
 	for _, item := range normalized {
-		partial, err := prepareOneItem(ctx, dir, cacheRoot, item, opts, totalSteps, state, report)
-		if err != nil {
-			return noopCleanup, errors.Join(err, state.rollback(partial))
+		if err := prepareOneItem(ctx, state, cacheRoot, item, opts, totalSteps, report); err != nil {
+			return state.cleanup, errors.Join(err, state.cleanup())
 		}
 	}
 	return state.cleanup, nil
@@ -235,7 +292,7 @@ func cleanPreparePaths(raw []string) ([]string, error) {
 			return nil, fmt.Errorf("invalid relative path %q", value)
 		}
 		for part := range strings.SplitSeq(norm, "/") {
-			if part == ".git" || part == ".theora" {
+			if strings.EqualFold(part, ".git") || strings.EqualFold(part, ".theora") {
 				return nil, fmt.Errorf("forbidden path segment %q in %q", part, value)
 			}
 		}
@@ -256,7 +313,57 @@ func checkOverlappingOutputs(outputs []string) error {
 	return nil
 }
 
-func prepareItemHash(dir string, item normalizedPrepare) (string, error) {
+// verifyWorktreeParent checks every existing ancestor of rel inside absDir so no symlink or
+// junction can redirect prepare reads, backups, deletes, or mounts outside the worktree.
+func verifyWorktreeParent(absDir, rel string) (string, error) {
+	parts := strings.Split(rel, "/")
+	cur := absDir
+	for _, seg := range parts[:len(parts)-1] {
+		cur = filepath.Join(cur, seg)
+		isLink, err := fileio.IsDirLink(cur)
+		if err != nil {
+			return "", fmt.Errorf("inspect parent %q of %q: %w", seg, rel, err)
+		}
+		if isLink {
+			return "", fmt.Errorf("prepare path %q traverses link parent %q", rel, seg)
+		}
+		info, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", fmt.Errorf("inspect parent %q of %q: %w", seg, rel, err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("prepare path %q parent %q is not a directory", rel, seg)
+		}
+	}
+	return filepath.Join(absDir, filepath.FromSlash(rel)), nil
+}
+
+func verifyWorktreeKey(absDir, key string) (string, error) {
+	full, err := verifyWorktreeParent(absDir, key)
+	if err != nil {
+		return "", err
+	}
+	isLink, err := fileio.IsDirLink(full)
+	if err != nil {
+		return "", fmt.Errorf("prepare key %q: %w", key, err)
+	}
+	if isLink {
+		return "", fmt.Errorf("prepare key %q must not be a link", key)
+	}
+	info, err := os.Lstat(full)
+	if err != nil {
+		return "", fmt.Errorf("prepare key %q: %w", key, err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("prepare key %q is a directory", key)
+	}
+	return full, nil
+}
+
+func prepareItemHash(absDir string, item normalizedPrepare) (string, error) {
 	h := sha256.New()
 	writeBytes := func(value []byte) {
 		var size [binary.MaxVarintLen64]byte
@@ -278,13 +385,9 @@ func prepareItemHash(dir string, item normalizedPrepare) (string, error) {
 	}
 	writeCount(len(item.keys))
 	for _, key := range item.keys {
-		full := filepath.Join(dir, filepath.FromSlash(key))
-		info, err := os.Stat(full)
+		full, err := verifyWorktreeKey(absDir, key)
 		if err != nil {
-			return "", fmt.Errorf("prepare key %q: %w", key, err)
-		}
-		if info.IsDir() {
-			return "", fmt.Errorf("prepare key %q is a directory", key)
+			return "", err
 		}
 		data, err := os.ReadFile(full)
 		if err != nil {
@@ -310,21 +413,27 @@ func cacheComplete(cacheDir string, outputs []string) bool {
 	return true
 }
 
-func prepareOneItem(ctx context.Context, dir, cacheRoot string, item normalizedPrepare, opts Options, steps int, state *prepareState, report *Report) ([]string, error) {
-	hash, err := prepareItemHash(dir, item)
+func prepareOneItem(ctx context.Context, state *prepareState, cacheRoot string, item normalizedPrepare, opts Options, steps int, report *Report) error {
+	for _, out := range item.outputs {
+		if _, err := verifyWorktreeParent(state.absDir, out); err != nil {
+			appendPrepareError(opts, item.argv, steps, err, report)
+			return err
+		}
+	}
+	hash, err := prepareItemHash(state.absDir, item)
 	if err != nil {
 		appendPrepareError(opts, item.argv, steps, err, report)
-		return nil, err
+		return err
 	}
-	if err := clearWorktreeOutputs(dir, cacheRoot, item.outputs, state); err != nil {
+	if err := clearWorktreeOutputs(state, cacheRoot, item.outputs); err != nil {
 		appendPrepareError(opts, item.argv, steps, err, report)
-		return nil, err
+		return err
 	}
 	cacheDir := filepath.Join(cacheRoot, hash)
 	if cacheComplete(cacheDir, item.outputs) {
-		return nil, appendCacheHit(dir, cacheDir, item, opts, steps, state, report)
+		return appendCacheHit(state, cacheDir, item, opts, steps, report)
 	}
-	return buildPreparedCache(ctx, dir, cacheRoot, cacheDir, hash, item, opts, steps, state, report)
+	return buildPreparedCache(ctx, state, cacheRoot, cacheDir, hash, item, opts, steps, report)
 }
 
 func appendPrepareResult(p *commandProgress, res CommandResult, report *Report) {
@@ -345,9 +454,9 @@ func appendPrepareError(opts Options, argv []string, steps int, err error, repor
 	appendPrepareResult(p, res, report)
 }
 
-func appendCacheHit(dir, cacheDir string, item normalizedPrepare, opts Options, steps int, state *prepareState, report *Report) error {
+func appendCacheHit(state *prepareState, cacheDir string, item normalizedPrepare, opts Options, steps int, report *Report) error {
 	p := newCommandProgress(opts, item.argv, len(report.Commands)+1, steps, nil, true)
-	if err := mountPreparedLinks(dir, cacheDir, item.outputs, state); err != nil {
+	if err := mountPreparedLinks(state, cacheDir, item.outputs); err != nil {
 		res := CommandResult{
 			Argv:            slices.Clone(item.argv),
 			DefinitionArgv:  slices.Clone(item.argv),
@@ -369,62 +478,58 @@ func appendCacheHit(dir, cacheDir string, item normalizedPrepare, opts Options, 
 	return nil
 }
 
-func buildPreparedCache(ctx context.Context, dir, cacheRoot, cacheDir, hash string, item normalizedPrepare, opts Options, steps int, state *prepareState, report *Report) ([]string, error) {
+func buildPreparedCache(ctx context.Context, state *prepareState, cacheRoot, cacheDir, hash string, item normalizedPrepare, opts Options, steps int, report *Report) error {
 	release, err := fileio.LockFile(ctx, filepath.Join(cacheRoot, hash+".lock"))
 	if err != nil {
 		appendPrepareError(opts, item.argv, steps, err, report)
-		return nil, err
+		return err
 	}
 	if cacheComplete(cacheDir, item.outputs) {
 		if unlockErr := release(); unlockErr != nil {
 			appendPrepareError(opts, item.argv, steps, unlockErr, report)
-			return nil, unlockErr
+			return unlockErr
 		}
-		return nil, appendCacheHit(dir, cacheDir, item, opts, steps, state, report)
+		return appendCacheHit(state, cacheDir, item, opts, steps, report)
 	}
 	if err := os.RemoveAll(cacheDir); err != nil {
 		combined := errors.Join(err, release())
 		appendPrepareError(opts, item.argv, steps, combined, report)
-		return nil, combined
+		return combined
 	}
 	p := newCommandProgress(opts, item.argv, len(report.Commands)+1, steps, nil, true)
-	partial := outputFullPaths(dir, item.outputs)
-	res, runErr := runCommand(ctx, dir, item.argv, opts, p, CommandOptions{}, "")
+	state.addPartial(item.outputs)
+	res, runErr := runCommand(ctx, state.absDir, item.argv, opts, p, CommandOptions{}, "")
 	res.DefinitionArgv = slices.Clone(item.argv)
 	res.Stage = "prepare"
 	if runErr != nil {
 		combined := errors.Join(runErr, release())
 		appendPrepareResult(p, res, report)
-		return partial, combined
+		return combined
 	}
-	storeErr := storePreparedOutputs(dir, cacheDir, item.outputs)
+	storeErr := storePreparedOutputs(state.absDir, cacheDir, item.outputs)
 	if combined := errors.Join(storeErr, release()); combined != nil {
 		res.executionFailed = true
 		res.Stderr = append(res.Stderr, []byte(combined.Error()+"\n")...)
 		appendPrepareResult(p, res, report)
-		return partial, combined
+		return combined
 	}
-	if linkErr := mountPreparedLinks(dir, cacheDir, item.outputs, state); linkErr != nil {
+	state.clearPartial(item.outputs)
+	if linkErr := mountPreparedLinks(state, cacheDir, item.outputs); linkErr != nil {
 		res.executionFailed = true
 		res.Stderr = append(res.Stderr, []byte(linkErr.Error()+"\n")...)
 		appendPrepareResult(p, res, report)
-		return nil, linkErr
+		return linkErr
 	}
 	appendPrepareResult(p, res, report)
-	return nil, nil
+	return nil
 }
 
-func outputFullPaths(dir string, outputs []string) []string {
-	paths := make([]string, len(outputs))
-	for i, out := range outputs {
-		paths[i] = filepath.Join(dir, filepath.FromSlash(out))
-	}
-	return paths
-}
-
-func clearWorktreeOutputs(dir, cacheRoot string, outputs []string, state *prepareState) error {
+func clearWorktreeOutputs(state *prepareState, cacheRoot string, outputs []string) error {
 	for _, out := range outputs {
-		dst := filepath.Join(dir, filepath.FromSlash(out))
+		dst, err := verifyWorktreeParent(state.absDir, out)
+		if err != nil {
+			return err
+		}
 		isLink, err := fileio.IsDirLink(dst)
 		if err != nil {
 			return err
@@ -436,7 +541,7 @@ func clearWorktreeOutputs(dir, cacheRoot string, outputs []string, state *prepar
 			continue
 		}
 		if _, err := os.Lstat(dst); err == nil {
-			if err := backupWorktreeOutput(cacheRoot, dst, state); err != nil {
+			if err := backupWorktreeOutput(cacheRoot, out, dst, state); err != nil {
 				return err
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -446,7 +551,7 @@ func clearWorktreeOutputs(dir, cacheRoot string, outputs []string, state *prepar
 	return nil
 }
 
-func backupWorktreeOutput(cacheRoot, dst string, state *prepareState) error {
+func backupWorktreeOutput(cacheRoot, rel, dst string, state *prepareState) error {
 	if err := os.MkdirAll(cacheRoot, 0700); err != nil {
 		return err
 	}
@@ -457,31 +562,42 @@ func backupWorktreeOutput(cacheRoot, dst string, state *prepareState) error {
 	saved := filepath.Join(bakParent, "saved")
 	if err := fileio.Rename(dst, saved); err != nil {
 		_ = os.Remove(bakParent)
-		return fmt.Errorf("backup existing directory %q: %w", dst, err)
+		return fmt.Errorf("backup existing directory %q: %w", rel, err)
 	}
-	state.backups = append(state.backups, prepareBackup{dst: dst, saved: saved, bakParent: bakParent})
+	state.backups = append(state.backups, prepareBackup{rel: rel, saved: saved, bakParent: bakParent})
 	return nil
 }
 
-func storePreparedOutputs(dir, cacheDir string, outputs []string) error {
-	for _, out := range outputs {
-		src := filepath.Join(dir, filepath.FromSlash(out))
-		info, err := os.Stat(src)
+func storePreparedOutputs(absDir, cacheDir string, outputs []string) error {
+	srcs := make([]string, len(outputs))
+	for i, out := range outputs {
+		src, err := verifyWorktreeParent(absDir, out)
+		if err != nil {
+			return err
+		}
+		isLink, err := fileio.IsDirLink(src)
+		if err != nil {
+			return err
+		}
+		if isLink {
+			return fmt.Errorf("prepare output %q must be a directory, not a link", out)
+		}
+		info, err := os.Lstat(src)
 		if err != nil {
 			return fmt.Errorf("prepare output %q: %w", out, err)
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("prepare output %q is not a directory", out)
 		}
+		srcs[i] = src
 	}
-	for _, out := range outputs {
-		src := filepath.Join(dir, filepath.FromSlash(out))
+	for i, out := range outputs {
 		dst := filepath.Join(cacheDir, "out", filepath.FromSlash(out))
 		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
 			_ = os.RemoveAll(cacheDir)
 			return err
 		}
-		if err := fileio.Rename(src, dst); err != nil {
+		if err := fileio.Rename(srcs[i], dst); err != nil {
 			_ = os.RemoveAll(cacheDir)
 			return fmt.Errorf("store prepare output %q: %w", out, err)
 		}
@@ -493,14 +609,17 @@ func storePreparedOutputs(dir, cacheDir string, outputs []string) error {
 	return nil
 }
 
-func mountPreparedLinks(dir, cacheDir string, outputs []string, state *prepareState) error {
+func mountPreparedLinks(state *prepareState, cacheDir string, outputs []string) error {
 	for _, out := range outputs {
+		link, err := verifyWorktreeParent(state.absDir, out)
+		if err != nil {
+			return err
+		}
 		target := filepath.Join(cacheDir, "out", filepath.FromSlash(out))
-		link := filepath.Join(dir, filepath.FromSlash(out))
 		if err := fileio.LinkDir(target, link); err != nil {
 			return fmt.Errorf("link prepare output %q: %w", out, err)
 		}
-		state.linked = append(state.linked, link)
+		state.linked = append(state.linked, out)
 	}
 	return nil
 }
