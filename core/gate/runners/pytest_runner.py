@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 
 def _to_slash(p):
@@ -36,6 +37,9 @@ class _TheoraPytestPlugin:
         self.repo_root = os.path.abspath(self.cfg.get("repo_root") or os.getcwd())
         self.cmd_dir = os.path.abspath(os.getcwd())
         self.is_all = bool(self.cfg.get("all", False))
+        self.filter_files = bool(self.cfg.get("filter_files", False))
+        self.inc_res = [re.compile(p) for p in (self.cfg.get("include_regexes") or [])]
+        self.exc_res = [re.compile(p) for p in (self.cfg.get("exclude_regexes") or [])]
         self.selected_by_key = {
             _norm_key(c["id"]): c["id"] for c in (self.cfg.get("cases") or []) if c.get("id")
         }
@@ -91,6 +95,28 @@ class _TheoraPytestPlugin:
             fh.write(f"{op} {clean}\n")
             fh.flush()
 
+    def _is_allowed_in_all(self, abs_file):
+        if not _is_within(abs_file, self.cmd_dir):
+            return False
+        if not self.filter_files:
+            return True
+        rel = _to_slash(os.path.relpath(abs_file, self.cmd_dir))
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if self.inc_res and not any(r.search(rel) for r in self.inc_res):
+            return False
+        if self.exc_res and any(r.search(rel) for r in self.exc_res):
+            return False
+        return True
+
+    def pytest_ignore_collect(self, collection_path, config):
+        if not self.is_all:
+            return None
+        p = os.path.abspath(str(collection_path))
+        if os.path.isfile(p) and not self._is_allowed_in_all(p):
+            return True
+        return None
+
     def pytest_collection_modifyitems(self, session, config, items):
         kept = []
         deselected = []
@@ -99,7 +125,7 @@ class _TheoraPytestPlugin:
                 item.nodeid, getattr(item, "path", None)
             )
             if self.is_all:
-                ok = _is_within(abs_file, self.cmd_dir)
+                ok = self._is_allowed_in_all(abs_file)
             else:
                 ok = _norm_key(base_id) in self.selected_by_key
             if ok:

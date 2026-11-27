@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -27,16 +28,30 @@ const (
 	maxGoCaseOutputSize = 64 << 10
 )
 
-type goModuleInfo struct{ modPath, modRelDir, cmdRelDir string }
-
-type goTestBatch struct {
-	pkgs       []string
-	runPattern string
-}
-
-type goTestEvent struct {
-	Action, Package, Test, ImportPath, Output, FailedBuild string
-}
+type (
+	goModuleInfo struct{ modPath, modRelDir, cmdRelDir string }
+	goTestBatch  struct {
+		pkgs       []string
+		runPattern string
+	}
+	goTestEvent    struct{ Action, Package, Test, ImportPath, Output, FailedBuild string }
+	goPkgSelection struct {
+		topNames                 []string
+		subByParent              map[string][]string
+		selectedTops, unselected map[string]bool
+	}
+	pendingGoBatch struct {
+		pkgs              []string
+		names, unselected map[string]bool
+		regexLen          int
+	}
+	goJSONStream struct {
+		idle  *idleWatch
+		plain *cappedOutput
+		coll  *goTestCollector
+		buf   []byte
+	}
+)
 
 func runGoTestOption(ctx context.Context, absRepo, commandDir string, opt TestOption, opts Options, step, steps int, defArgv []string) (CommandResult, error) {
 	modInfo := loadGoModuleInfo(absRepo, commandDir)
@@ -69,8 +84,7 @@ func runGoTestOption(ctx context.Context, absRepo, commandDir string, opt TestOp
 		combined.Units = coll.unfinishedUnits()
 	}
 	rep, sawPreError, sawDone := coll.buildReport(allBatchesRan)
-	lastErr = finalizeTestReport(ctx, opt, &rep, &combined, lastErr, sawPreError, sawDone)
-	combined.TestReport = &rep
+	lastErr, combined.TestReport = finalizeTestReport(ctx, opt, &rep, &combined, lastErr, sawPreError, sawDone), &rep
 	return combined, lastErr
 }
 
@@ -84,16 +98,15 @@ func buildGoBatchArgv(extraArgs []string, batch goTestBatch) []string {
 
 func runOneGoBatch(ctx context.Context, commandDir string, argv []string, opts Options, coll *goTestCollector) (CommandResult, error) {
 	var stream *goJSONStream
-	sink := func(idle *idleWatch, plain *cappedOutput) io.Writer {
+	res, err := runCommandExec(ctx, commandDir, argv, opts, nil, CommandOptions{}, "", nil, func(idle *idleWatch, plain *cappedOutput) io.Writer {
 		stream = &goJSONStream{idle: idle, plain: plain, coll: coll}
 		return stream
-	}
-	res, err := runCommandExec(ctx, commandDir, argv, opts, nil, CommandOptions{}, "", nil, sink)
-	if stream != nil && len(stream.buf) > 0 {
-		stream.consumeLine(stream.buf)
-		stream.buf = nil
-	}
+	})
 	if stream != nil {
+		if len(stream.buf) > 0 {
+			stream.consumeLine(stream.buf)
+			stream.buf = nil
+		}
 		res.Stdout, res.StdoutTruncated = stream.plain.data, stream.plain.truncated
 	}
 	return res, err
@@ -115,18 +128,16 @@ func mergeGoBatchResult(dst *CommandResult, src CommandResult, limit int) {
 func loadGoModuleInfo(absRepo, commandDir string) goModuleInfo {
 	cmdRel, _ := filepath.Rel(absRepo, commandDir)
 	info := goModuleInfo{cmdRelDir: cleanRepoRel(cmdRel)}
-	for cur := commandDir; ; {
+	for cur := commandDir; ; cur = filepath.Dir(cur) {
 		if data, err := os.ReadFile(filepath.Join(cur, "go.mod")); err == nil {
 			if mod := parseGoModPath(data); mod != "" {
 				rel, _ := filepath.Rel(absRepo, cur)
 				return goModuleInfo{modPath: mod, modRelDir: cleanRepoRel(rel), cmdRelDir: info.cmdRelDir}
 			}
 		}
-		parent := filepath.Dir(cur)
-		if strings.EqualFold(cur, absRepo) || parent == cur {
+		if strings.EqualFold(cur, absRepo) || filepath.Dir(cur) == cur {
 			return info
 		}
-		cur = parent
 	}
 }
 
@@ -152,10 +163,10 @@ func cleanRepoRel(rel string) string {
 }
 
 func (m goModuleInfo) repoPkgForImport(importPath string) string {
-	if m.modPath == "" {
-		return importPath
-	}
-	if importPath == m.modPath {
+	if m.modPath == "" || importPath == m.modPath {
+		if m.modPath == "" {
+			return importPath
+		}
 		return m.modRelDir
 	}
 	if rest, ok := strings.CutPrefix(importPath, m.modPath+"/"); ok {
@@ -168,35 +179,50 @@ func (m goModuleInfo) repoPkgForImport(importPath string) string {
 }
 
 func planGoTestBatches(absRepo, commandDir string, opt TestOption) ([]goTestBatch, error) {
-	if opt.All {
-		if len(opt.Include) == 0 && len(opt.Exclude) == 0 {
-			return []goTestBatch{{pkgs: []string{"./..."}}}, nil
+	if !opt.All {
+		return planGoSelectedBatches(absRepo, commandDir, opt)
+	}
+	if len(opt.Include) == 0 && len(opt.Exclude) == 0 {
+		return []goTestBatch{{pkgs: []string{"./..."}}}, nil
+	}
+	pkgs, err := walkGoAllPackages(commandDir, opt.Include, opt.Exclude)
+	if err != nil || len(pkgs) == 0 {
+		return nil, err
+	}
+	return []goTestBatch{{pkgs: pkgs}}, nil
+}
+
+func walkGoAllPackages(root string, include, exclude []string) ([]string, error) {
+	seen := make(map[string]bool)
+	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		files, err := walkFilteredFiles(commandDir, opt.Include, opt.Exclude, func(rel string) bool { return strings.HasSuffix(rel, ".go") })
-		if err != nil {
-			return nil, err
+		name := entry.Name()
+		if entry.IsDir() {
+			if full != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" || isRegularFile(filepath.Join(full, "go.mod"))) {
+				return filepath.SkipDir
+			}
+			return nil
 		}
-		seen := make(map[string]bool)
-		for _, rel := range files {
-			if dir := path.Dir(rel); dir == "." {
+		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		if rel, err := filepath.Rel(root, full); err != nil {
+			return err
+		} else if slash := filepath.ToSlash(rel); matchesGateFilters(slash, include, exclude) {
+			if dir := path.Dir(slash); dir == "." {
 				seen["."] = true
 			} else {
 				seen["./"+dir] = true
 			}
 		}
-		if len(seen) == 0 {
-			return nil, nil
-		}
-		return []goTestBatch{{pkgs: slices.Sorted(maps.Keys(seen))}}, nil
-	}
-	return planGoSelectedBatches(absRepo, commandDir, opt)
+		return nil
+	})
+	return slices.Sorted(maps.Keys(seen)), err
 }
 
-type goPkgSelection struct {
-	topNames                 []string
-	subByParent              map[string][]string
-	selectedTops, unselected map[string]bool
-}
+func isRegularFile(p string) bool { info, err := os.Stat(p); return err == nil && !info.IsDir() }
 
 func planGoSelectedBatches(absRepo, commandDir string, opt TestOption) ([]goTestBatch, error) {
 	byPkg, err := groupGoCasesByPackage(absRepo, commandDir, opt.Cases)
@@ -237,8 +263,7 @@ func groupGoCasesByPackage(absRepo, commandDir string, cases []TestCase) (map[st
 			continue
 		}
 		if idx := strings.LastIndexByte(name, '/'); idx < 0 {
-			sel.selectedTops[name] = true
-			sel.topNames = append(sel.topNames, name)
+			sel.selectedTops[name], sel.topNames = true, append(sel.topNames, name)
 		} else {
 			sel.subByParent[name[:idx]] = append(sel.subByParent[name[:idx]], name[idx+1:])
 		}
@@ -277,13 +302,11 @@ func computeUnselectedGoTests(pkgDir string, selectedTops map[string]bool) map[s
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(fset, filepath.Join(pkgDir, entry.Name()), nil, 0)
-		if err != nil {
-			continue
-		}
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name != nil && isGoTopLevelTestName(fn.Name.Name) && !selectedTops[fn.Name.Name] {
-				unselected[fn.Name.Name] = true
+		if file, err := parser.ParseFile(fset, filepath.Join(pkgDir, entry.Name()), nil, 0); err == nil {
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name != nil && isGoTopLevelTestName(fn.Name.Name) && !selectedTops[fn.Name.Name] {
+					unselected[fn.Name.Name] = true
+				}
 			}
 		}
 	}
@@ -303,12 +326,6 @@ func isGoTopLevelTestName(name string) bool {
 	return false
 }
 
-type pendingGoBatch struct {
-	pkgs              []string
-	names, unselected map[string]bool
-	regexLen          int
-}
-
 func packGoTopLevelBatches(pkgs []string, byPkg map[string]*goPkgSelection) []goTestBatch {
 	var groups []*pendingGoBatch
 	var batches []goTestBatch
@@ -321,15 +338,13 @@ func packGoTopLevelBatches(pkgs []string, byPkg map[string]*goPkgSelection) []go
 			for _, chunk := range chunks {
 				batches = append(batches, goTestBatch{pkgs: []string{pkg}, runPattern: joinAnchored(chunk, "|")})
 			}
-			continue
-		}
-		if idx := slices.IndexFunc(groups, func(g *pendingGoBatch) bool { return canMergeGoBatch(g, sel) }); idx >= 0 {
+		} else if idx := slices.IndexFunc(groups, func(g *pendingGoBatch) bool { return canMergeGoBatch(g, sel) }); idx >= 0 {
 			mergeIntoGoBatch(groups[idx], pkg, sel)
-			continue
+		} else {
+			g := &pendingGoBatch{names: make(map[string]bool), unselected: make(map[string]bool)}
+			mergeIntoGoBatch(g, pkg, sel)
+			groups = append(groups, g)
 		}
-		g := &pendingGoBatch{names: make(map[string]bool), unselected: make(map[string]bool)}
-		mergeIntoGoBatch(g, pkg, sel)
-		groups = append(groups, g)
 	}
 	for _, g := range groups {
 		batches = append(batches, goTestBatch{pkgs: g.pkgs, runPattern: joinAnchored(slices.Sorted(maps.Keys(g.names)), "|")})
@@ -365,8 +380,7 @@ func mergeIntoGoBatch(g *pendingGoBatch, pkg string, sel *goPkgSelection) {
 			if len(g.names) > 0 {
 				g.regexLen++
 			}
-			g.names[n] = true
-			g.regexLen += len(anchorGoSegment(n))
+			g.names[n], g.regexLen = true, g.regexLen+len(anchorGoSegment(n))
 		}
 	}
 	maps.Copy(g.unselected, sel.unselected)
@@ -376,9 +390,6 @@ func packGoSubtestBatches(pkgs []string, byPkg map[string]*goPkgSelection) []goT
 	var batches []goTestBatch
 	for _, pkg := range pkgs {
 		sel := byPkg[pkg]
-		if len(sel.subByParent) == 0 {
-			continue
-		}
 		for _, parent := range slices.Sorted(maps.Keys(sel.subByParent)) {
 			if top, _, _ := strings.Cut(parent, "/"); slices.Contains(sel.topNames, top) {
 				continue
@@ -418,9 +429,9 @@ func splitAnchoredNames(names []string, budget int) [][]string {
 		}
 		if len(cur) > 0 && curLen+extra > budget {
 			chunks, cur, curLen = append(chunks, cur), []string{name}, itemLen
-			continue
+		} else {
+			cur, curLen = append(cur, name), curLen+extra
 		}
-		cur, curLen = append(cur, name), curLen+extra
 	}
 	if len(cur) > 0 {
 		chunks = append(chunks, cur)
@@ -429,15 +440,14 @@ func splitAnchoredNames(names []string, budget int) [][]string {
 }
 
 type goTestCollector struct {
-	mu                                                                  sync.Mutex
-	opt                                                                 TestOption
-	mod                                                                 goModuleInfo
-	selectedMap                                                         map[string]TestCase
-	startedPkgs, donePkgs, pkgRanTest, pkgNoTests, failLinePkg, running map[string]bool
-	passed                                                              map[string]bool
-	failedByPkg                                                         map[string]map[string]bool
-	testOut                                                             map[string]map[string]*bytes.Buffer
-	sawPreError                                                         bool
+	mu                                                                          sync.Mutex
+	opt                                                                         TestOption
+	mod                                                                         goModuleInfo
+	selectedMap                                                                 map[string]TestCase
+	startedPkgs, donePkgs, pkgRanTest, pkgNoTests, failLinePkg, running, passed map[string]bool
+	failedByPkg                                                                 map[string]map[string]bool
+	testOut                                                                     map[string]map[string]*bytes.Buffer
+	sawPreError                                                                 bool
 }
 
 func newGoTestCollector(opt TestOption, mod goModuleInfo) *goTestCollector {
@@ -451,13 +461,6 @@ func newGoTestCollector(opt TestOption, mod goModuleInfo) *goTestCollector {
 		pkgNoTests: map[string]bool{}, failLinePkg: map[string]bool{}, running: map[string]bool{},
 		passed: map[string]bool{}, failedByPkg: map[string]map[string]bool{}, testOut: map[string]map[string]*bytes.Buffer{},
 	}
-}
-
-type goJSONStream struct {
-	idle  *idleWatch
-	plain *cappedOutput
-	coll  *goTestCollector
-	buf   []byte
 }
 
 func (s *goJSONStream) Write(data []byte) (int, error) {
@@ -498,8 +501,7 @@ func (c *goTestCollector) record(ev goTestEvent) string {
 		}
 	case "run":
 		if ev.Package != "" && ev.Test != "" {
-			c.pkgRanTest[ev.Package] = true
-			c.running[c.mod.repoPkgForImport(ev.Package)+"::"+ev.Test] = true
+			c.pkgRanTest[ev.Package], c.running[c.mod.repoPkgForImport(ev.Package)+"::"+ev.Test] = true, true
 		}
 	case "pass", "skip":
 		c.recordPassOrSkip(ev)
@@ -547,8 +549,8 @@ func (c *goTestCollector) recordPassOrSkip(ev goTestEvent) {
 		}
 		return
 	}
-	c.pkgRanTest[ev.Package] = true
 	id := c.mod.repoPkgForImport(ev.Package) + "::" + ev.Test
+	c.pkgRanTest[ev.Package] = true
 	delete(c.running, id)
 	if (c.opt.All && !strings.Contains(ev.Test, "/")) || (!c.opt.All && c.selectedMap[id].ID != "") {
 		c.passed[id] = true
@@ -586,9 +588,6 @@ func (c *goTestCollector) recordFail(ev goTestEvent) string {
 func (c *goTestCollector) unfinishedUnits() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.running) == 0 {
-		return nil
-	}
 	return slices.Sorted(maps.Keys(c.running))
 }
 
@@ -626,11 +625,11 @@ func (c *goTestCollector) resolveGoFailureTarget(repoPkg, testName string) (stri
 		if tc, ok := c.selectedMap[repoPkg+"::"+cur]; ok {
 			return tc.ID, tc.File
 		}
-		idx := strings.LastIndexByte(cur, '/')
-		if idx < 0 {
+		if idx := strings.LastIndexByte(cur, '/'); idx >= 0 {
+			cur = cur[:idx]
+		} else {
 			break
 		}
-		cur = cur[:idx]
 	}
 	top, _, _ := strings.Cut(testName, "/")
 	return repoPkg + "::" + top, ""

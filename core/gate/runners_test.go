@@ -98,10 +98,8 @@ func pytestWheelDir(t *testing.T) string {
 func preparePytestVenvArgv(py, wheelDir string) []string {
 	script := `import hashlib, json, os, pathlib, subprocess, sys, venv, zipfile
 wheel_dir = pathlib.Path(sys.argv[1])
-manifest = json.loads((wheel_dir / 'manifest.json').read_text(encoding='utf-8'))
-wheels = manifest.get('wheels') or []
-if not wheels:
-    raise SystemExit('empty pytest wheel manifest')
+wheels = json.loads((wheel_dir / 'manifest.json').read_text(encoding='utf-8')).get('wheels') or []
+if not wheels: raise SystemExit('empty pytest wheel manifest')
 venv.create('.venv', system_site_packages=False, with_pip=False)
 vdir = pathlib.Path('.venv').resolve()
 vpy = vdir / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
@@ -109,21 +107,16 @@ site = pathlib.Path(subprocess.check_output([str(vpy), '-c', 'import sysconfig; 
 site.mkdir(parents=True, exist_ok=True)
 for entry in wheels:
     whl = wheel_dir / entry['file']
-    if not whl.is_file():
-        raise SystemExit(f'missing wheel: {whl}')
+    if not whl.is_file(): raise SystemExit(f'missing wheel: {whl}')
     got = hashlib.sha256(whl.read_bytes()).hexdigest()
-    if got != entry['sha256']:
-        raise SystemExit(f'sha256 mismatch for {whl.name}: got {got}, want {entry["sha256"]}')
+    if got != entry['sha256']: raise SystemExit(f'sha256 mismatch for {whl.name}: got {got}, want {entry["sha256"]}')
     with zipfile.ZipFile(whl) as zf:
         for info in zf.infolist():
-            if info.is_dir():
-                continue
+            if info.is_dir(): continue
             target = (site / info.filename).resolve()
-            if not str(target).startswith(str(site) + os.sep):
-                raise SystemExit(f'unsafe wheel member: {info.filename}')
+            if not str(target).startswith(str(site) + os.sep): raise SystemExit(f'unsafe wheel member: {info.filename}')
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(zf.read(info))
-`
+            target.write_bytes(zf.read(info))`
 	return []string{py, "-c", script, wheelDir}
 }
 
@@ -352,6 +345,15 @@ func checkGoSelectionAndBatching(t *testing.T, dir string, longCases []TestCase)
 
 func checkGoAllAndSingleAuthority(t *testing.T, dir string) {
 	mustPassSingleTest(t, dir, TestOption{Runner: "go", All: true, Include: []string{"pkg[3]/**"}}, nil)
+	distDir := t.TempDir()
+	writeTestFiles(t, distDir, map[string]string{
+		"go.mod":            "module example.org/distpkg\n\ngo 1.26\n",
+		"dist/a_test.go":    "package dist\nimport \"testing\"\nfunc TestDistFail(t *testing.T) { t.Fatal(\"dist fail\") }\n",
+		"ignored/b_test.go": "package ignored\nimport \"testing\"\nfunc TestIgn(t *testing.T) { t.Fatal(\"ign\") }\n",
+	})
+	if _, dtr := mustFailSingleTest(t, distDir, TestOption{Runner: "go", All: true, Exclude: []string{"ignored/**"}}, true, false); len(dtr.Failed) != 1 || dtr.Failed[0].ID != "dist::TestDistFail" {
+		t.Fatalf("go All + Exclude dist pkg report = %+v", dtr)
+	}
 	failCases := []TestCase{
 		{ID: "pkg1::TestShared", File: "pkg1/a_test.go", Name: "TestShared"},
 		{ID: "pkg1::TestFail", File: "pkg1/a_test.go", Name: "TestFail"},
@@ -414,28 +416,9 @@ describe('API', () => {
   it('handles slow mode', () => { expect('slow').toContain('s'); });
   it('ignored', () => { fs.writeFileSync('unselected.ran', 'app'); throw new Error('must not run'); });
 });`,
-		"src/a.test.mjs": `import fs from 'node:fs';
-import { describe, it } from 'vitest';
-describe('S', () => {
-  it('A', () => {});
-  it('B', () => { fs.writeFileSync('unselected.ran', 'a::B'); throw new Error('a::B must not run'); });
-});`,
-		"src/b.test.mjs": `import fs from 'node:fs';
-import { describe, it } from 'vitest';
-describe('S', () => {
-  it('A', () => { fs.writeFileSync('unselected.ran', 'b::A'); throw new Error('b::A must not run'); });
-  it('B', () => {});
-});`,
-		"src/ambig.test.mjs": `import fs from 'node:fs';
-import { describe, it, beforeAll } from 'vitest';
-describe('A', () => {
-  it('B', () => {});
-});
-describe('Unselected', () => {
-  beforeAll(() => { fs.writeFileSync('unselected.ran', 'beforeAll'); throw new Error('unselected hook ran'); });
-  it('x', () => {});
-});
-it('A B', () => { fs.writeFileSync('unselected.ran', 'flat-AB'); throw new Error('flat A B must not run'); });`,
+		"src/a.test.mjs":        `import fs from 'node:fs'; import { describe, it } from 'vitest'; describe('S', () => { it('A', () => {}); it('B', () => { fs.writeFileSync('unselected.ran', 'a::B'); throw new Error('a::B must not run'); }); });`,
+		"src/b.test.mjs":        `import fs from 'node:fs'; import { describe, it } from 'vitest'; describe('S', () => { it('A', () => { fs.writeFileSync('unselected.ran', 'b::A'); throw new Error('b::A must not run'); }); it('B', () => {}); });`,
+		"src/ambig.test.mjs":    `import fs from 'node:fs'; import { describe, it, beforeAll } from 'vitest'; describe('A', () => { it('B', () => {}); }); describe('Unselected', () => { beforeAll(() => { fs.writeFileSync('unselected.ran', 'beforeAll'); throw new Error('unselected hook ran'); }); it('x', () => {}); }); it('A B', () => { fs.writeFileSync('unselected.ran', 'flat-AB'); throw new Error('flat A B must not run'); });`,
 		"src/dyn.test.mjs":      `import { describe, it } from 'vitest'; describe('Dyn', () => { it('one', () => {}); it('two', () => {}); });`,
 		"src/fail.test.mjs":     `import { describe, it, expect } from 'vitest'; describe('FailSuite', () => { it('passes', () => {}); it('breaks', () => { expect(1).toBe(2); }); });`,
 		"src/syntax.test.mjs":   `export const broken = {{{`,
@@ -466,6 +449,18 @@ it('A B', () => { fs.writeFileSync('unselected.ran', 'flat-AB'); throw new Error
 		t.Fatalf("vitest failure report = %+v", ftr)
 	}
 	assertFailureTestItems(t, failRep, 1)
+	cfgDir := t.TempDir()
+	linkDirForTest(t, filepath.Join(cfgDir, "node_modules"), vitestNM)
+	writeTestFiles(t, cfgDir, map[string]string{
+		"package.json":                    `{"type":"module"}`,
+		"vitest.config.mjs":               `export default { test: { include: ['testdata/**/*.check.mjs'] } };`,
+		"testdata/math.check.mjs":         `import { test, expect } from 'vitest'; test('fails', () => { expect(1).toBe(2); });`,
+		"testdata/ignored/skip.check.mjs": `import { test, expect } from 'vitest'; test('skip', () => { expect(1).toBe(3); });`,
+	})
+	_, cfgTr := mustFailSingleTest(t, cfgDir, TestOption{Runner: "vitest", All: true, Exclude: []string{"testdata/ignored/**"}}, true, false)
+	if len(cfgTr.Failed) != 1 || cfgTr.Failed[0].ID != "testdata/math.check.mjs::fails" {
+		t.Fatalf("vitest custom include + exclude report = %+v", cfgTr)
+	}
 	checkVitestPreTestErrors(t, dir)
 }
 
@@ -515,25 +510,17 @@ test('Parent', async t => {
   await t.test('ignored_sub', _t => { fs.writeFileSync('unselected.ran', 'sub'); throw new Error('sub must not run'); });
 });
 test.only('unselected_only', () => { fs.writeFileSync('unselected.ran', 'only'); throw new Error('test.only must not run'); });`,
-		"scripts/only_suite.test.mjs": `import fs from 'node:fs';
-import { describe, it } from 'node:test';
-describe.only('OnlySuite', () => {
-  it('selected', () => {});
-  it('unselected', () => { fs.writeFileSync('unselected.ran', 'only-suite'); throw new Error('describe.only unselected must not run'); });
-});`,
-		"scripts/parent_fail.test.mjs": `import test from 'node:test';
-test('WholeParent', async t => {
-  await t.test('child', () => { throw new Error('child must fail'); });
-});`,
-		"scripts/a.test.mjs":        `import test from 'node:test'; test('a1', () => {});`,
-		"scripts/b.test.mjs":        `import test from 'node:test'; test('b1', () => { throw new Error('b must be excluded'); });`,
-		"scripts/wild.test.mjs":     `import test from 'node:test'; test('w1', () => {}); test('w2', () => {});`,
-		"scripts/fail.test.mjs":     `import assert from 'node:assert/strict'; import test from 'node:test'; test('ok', () => {}); test('bad', () => { assert.equal('a', 'b'); });`,
-		"scripts/syntax.test.mjs":   `export const x = {{{`,
-		"scripts/afterall.test.mjs": `import { describe, it, after } from 'node:test'; describe('S', () => { after(() => { throw new Error('after boom'); }); it('ok', () => {}); });`,
-		"scripts/exitcode.test.mjs": `import { describe, it, after } from 'node:test'; describe('S', () => { after(() => { process.exitCode = 2; }); it('ok', () => {}); });`,
-		"scripts/exit0.test.mjs":    `import test from 'node:test'; test('early', () => { process.exit(0); });`,
-		"scripts/midcrash.test.mjs": `import assert from 'node:assert/strict'; import test from 'node:test'; test('first', () => { assert.fail('boom1'); }); test('second', () => { process.exit(2); }); test('third', () => {});`,
+		"scripts/only_suite.test.mjs":  `import fs from 'node:fs'; import { describe, it } from 'node:test'; describe.only('OnlySuite', () => { it('selected', () => {}); it('unselected', () => { fs.writeFileSync('unselected.ran', 'only-suite'); throw new Error('describe.only unselected must not run'); }); });`,
+		"scripts/parent_fail.test.mjs": `import test from 'node:test'; test('WholeParent', async t => { await t.test('child', () => { throw new Error('child must fail'); }); });`,
+		"scripts/a.test.mjs":           `import test from 'node:test'; test('a1', () => {});`,
+		"scripts/b.test.mjs":           `import test from 'node:test'; test('b1', () => { throw new Error('b must be excluded'); });`,
+		"scripts/wild.test.mjs":        `import test from 'node:test'; test('w1', () => {}); test('w2', () => {});`,
+		"scripts/fail.test.mjs":        `import assert from 'node:assert/strict'; import test from 'node:test'; test('ok', () => {}); test('bad', () => { assert.equal('a', 'b'); });`,
+		"scripts/syntax.test.mjs":      `export const x = {{{`,
+		"scripts/afterall.test.mjs":    `import { describe, it, after } from 'node:test'; describe('S', () => { after(() => { throw new Error('after boom'); }); it('ok', () => {}); });`,
+		"scripts/exitcode.test.mjs":    `import { describe, it, after } from 'node:test'; describe('S', () => { after(() => { process.exitCode = 2; }); it('ok', () => {}); });`,
+		"scripts/exit0.test.mjs":       `import test from 'node:test'; test('early', () => { process.exit(0); });`,
+		"scripts/midcrash.test.mjs":    `import assert from 'node:assert/strict'; import test from 'node:test'; test('first', () => { assert.fail('boom1'); }); test('second', () => { process.exit(2); }); test('third', () => {});`,
 	})
 	selected := []TestCase{
 		{ID: "scripts/app.test.mjs::Suite > loads", File: "scripts/app.test.mjs", Name: "Suite > loads"},
@@ -544,26 +531,37 @@ test('WholeParent', async t => {
 	}
 	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", Cases: selected}, []string{
 		"scripts/app.test.mjs::Suite > loads", "scripts/app.test.mjs::re:^Parent > handles .* mode$",
-		"scripts/app.test.mjs::re:^Suite > handles .* mode$",
-		"scripts/only_suite.test.mjs::OnlySuite > selected", "scripts/wild.test.mjs::*",
+		"scripts/app.test.mjs::re:^Suite > handles .* mode$", "scripts/only_suite.test.mjs::OnlySuite > selected", "scripts/wild.test.mjs::*",
 	})
 	assertPathAbsent(t, filepath.Join(dir, "unselected.ran"))
-	pfRep, pfTr := mustFailSingleTest(t, dir, TestOption{Runner: "node-test", Cases: []TestCase{
-		{ID: "scripts/parent_fail.test.mjs::WholeParent", File: "scripts/parent_fail.test.mjs", Name: "WholeParent"},
-	}}, true, false)
+	pfRep, pfTr := mustFailSingleTest(t, dir, TestOption{Runner: "node-test", Cases: []TestCase{{ID: "scripts/parent_fail.test.mjs::WholeParent", File: "scripts/parent_fail.test.mjs", Name: "WholeParent"}}}, true, false)
 	if len(pfTr.Failed) != 1 || !strings.Contains(pfTr.Failed[0].Excerpt, "child must fail") {
 		t.Fatalf("whole parent subtest failure = %+v", pfTr)
 	}
 	assertFailureTestItems(t, pfRep, 1)
-	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", All: true, Include: []string{"scripts/[ab].test.mjs"}, Exclude: []string{"scripts/b.test.mjs"}}, []string{
-		"scripts/a.test.mjs::a1",
-	})
+	mustPassSingleTest(t, dir, TestOption{Runner: "node-test", All: true, Include: []string{"scripts/[ab].test.mjs"}, Exclude: []string{"scripts/b.test.mjs"}}, []string{"scripts/a.test.mjs::a1"})
 	failRep, _ := mustFailSingleTest(t, dir, TestOption{Runner: "node-test", Cases: []TestCase{
 		{ID: "scripts/fail.test.mjs::ok", File: "scripts/fail.test.mjs", Name: "ok"},
 		{ID: "scripts/fail.test.mjs::bad", File: "scripts/fail.test.mjs", Name: "bad"},
 	}}, true, false)
 	assertFailureTestItems(t, failRep, 1)
+	checkNodeTestDefaultPatternsAndErrors(t, dir)
+}
 
+func checkNodeTestDefaultPatternsAndErrors(t *testing.T, dir string) {
+	stdDir := t.TempDir()
+	writeTestFiles(t, stdDir, map[string]string{
+		"test-math.mjs":          `import assert from 'node:assert/strict'; import test from 'node:test'; test('f1', () => { assert.equal(1, 2); });`,
+		"math-test.mjs":          `import assert from 'node:assert/strict'; import test from 'node:test'; test('f2', () => { assert.equal(1, 2); });`,
+		"math_test.mjs":          `import assert from 'node:assert/strict'; import test from 'node:test'; test('f3', () => { assert.equal(1, 2); });`,
+		"testdata/math.test.mjs": `import assert from 'node:assert/strict'; import test from 'node:test'; test('f4', () => { assert.equal(1, 2); });`,
+	})
+	if _, stdAll := mustFailSingleTest(t, stdDir, TestOption{Runner: "node-test", All: true}, true, false); len(stdAll.Failed) != 4 {
+		t.Fatalf("node-test All default patterns = %+v; want 4 failures", stdAll)
+	}
+	if _, stdExcl := mustFailSingleTest(t, stdDir, TestOption{Runner: "node-test", All: true, Exclude: []string{"math_test.mjs"}}, true, false); len(stdExcl.Failed) != 3 {
+		t.Fatalf("node-test All + Exclude default patterns = %+v; want 3 failures", stdExcl)
+	}
 	for _, tc := range []struct {
 		name         string
 		opt          TestOption
@@ -589,23 +587,14 @@ func checkPytestStructuredRunner(t *testing.T, realVenv string) {
 	linkDirForTest(t, filepath.Join(dir, ".venv"), realVenv)
 	writeTestFiles(t, dir, map[string]string{
 		"tests/test_math.py": `import pytest
-
-def test_top():
-    assert 1 + 1 == 2
-
+def test_top(): assert 1 + 1 == 2
 @pytest.mark.parametrize("x", [1, 2])
-def test_param(x):
-    assert x > 0
-
+def test_param(x): assert x > 0
 @pytest.mark.parametrize("x", [1, -1], ids=["ok", "bad"])
-def test_param_fail(x):
-    assert x > 0
-
+def test_param_fail(x): assert x > 0
 class TestCalc:
-    def test_mul(self):
-        assert 2 * 3 == 6
-    def test_unused(self):
-        raise AssertionError("unselected ran")
+    def test_mul(self): assert 2 * 3 == 6
+    def test_unused(self): raise AssertionError("unselected ran")
 `,
 		"tests/test_a.py":        "def test_only_a():\n    assert True\n",
 		"tests/test_b.py":        "def test_only_b():\n    raise AssertionError('b must be excluded')\n",
@@ -651,6 +640,19 @@ func checkPytestRootpathAndErrors(t *testing.T, dir, realVenv string) {
 			Cases: []TestCase{{ID: "backend/tests/test_math.py::test_top", File: "backend/tests/test_math.py", Name: "test_top"}},
 		}, []string{"backend/tests/test_math.py::test_top"})
 		mustPassSingleTest(t, subRepo, TestOption{Runner: "pytest", Dir: "backend", All: true}, []string{"backend/tests/test_math.py::test_top"})
+	})
+	t.Run("custom_python_files_exclude", func(t *testing.T) {
+		cfgRepo := t.TempDir()
+		linkDirForTest(t, filepath.Join(cfgRepo, ".venv"), realVenv)
+		writeTestFiles(t, cfgRepo, map[string]string{
+			"pytest.ini":                    "[pytest]\npython_files = check_*.py\n",
+			"testdata/check_math.py":        "def test_fail():\n    assert 1 == 2\n",
+			"testdata/ignored/check_bad.py": "def test_skip():\n    assert 1 == 3\n",
+		})
+		_, tr := mustFailSingleTest(t, cfgRepo, TestOption{Runner: "pytest", All: true, Exclude: []string{"testdata/ignored/**"}}, true, false)
+		if len(tr.Failed) != 1 || tr.Failed[0].ID != "testdata/check_math.py::test_fail" {
+			t.Fatalf("pytest custom python_files + exclude report = %+v", tr)
+		}
 	})
 	t.Run("venv_launcher_priority", func(t *testing.T) {
 		vroot := t.TempDir()

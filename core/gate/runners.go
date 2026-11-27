@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -60,14 +60,16 @@ type TestOption struct {
 }
 
 type runnerInputPayload struct {
-	Runner   string     `json:"runner"`
-	RepoRoot string     `json:"repo_root"`
-	Dir      string     `json:"dir"`
-	All      bool       `json:"all"`
-	Files    []string   `json:"files,omitempty"`
-	Cases    []TestCase `json:"cases,omitempty"`
-	Args     []string   `json:"args,omitempty"`
-	CacheDir string     `json:"cache_dir"`
+	Runner         string     `json:"runner"`
+	RepoRoot       string     `json:"repo_root"`
+	Dir            string     `json:"dir"`
+	All            bool       `json:"all"`
+	FilterFiles    bool       `json:"filter_files,omitempty"`
+	IncludeRegexes []string   `json:"include_regexes,omitempty"`
+	ExcludeRegexes []string   `json:"exclude_regexes,omitempty"`
+	Cases          []TestCase `json:"cases,omitempty"`
+	Args           []string   `json:"args,omitempty"`
+	CacheDir       string     `json:"cache_dir"`
 }
 
 type runnerEventLine struct {
@@ -229,46 +231,26 @@ func writeRunnerFiles(runTmp, asset, scriptName string, payload runnerInputPaylo
 	return scriptPath, inputPath, filepath.Join(runTmp, "events.jsonl"), nil
 }
 
-func newRunnerPayload(absRepo, cacheDir string, opt TestOption, files []string) runnerInputPayload {
+func newRunnerPayload(absRepo, cacheDir string, opt TestOption) runnerInputPayload {
+	filtered := opt.All && (len(opt.Include) > 0 || len(opt.Exclude) > 0)
+	var incRes, excRes []string
+	if filtered {
+		incRes, excRes = compileGatePathRegexes(opt.Include), compileGatePathRegexes(opt.Exclude)
+	}
 	return runnerInputPayload{
 		Runner: opt.Runner, RepoRoot: absRepo, Dir: opt.Dir, All: opt.All,
-		Files: files, Cases: opt.Cases, Args: opt.Args, CacheDir: cacheDir,
+		FilterFiles: filtered, IncludeRegexes: incRes, ExcludeRegexes: excRes,
+		Cases: opt.Cases, Args: opt.Args, CacheDir: cacheDir,
 	}
-}
-
-func scriptAllModeFiles(commandDir string, opt TestOption) ([]string, bool, error) {
-	if !opt.All {
-		return nil, false, nil
-	}
-	if opt.Runner == "node-test" {
-		files, err := walkFilteredFiles(commandDir, opt.Include, opt.Exclude, isDefaultNodeTestFile)
-		return files, true, err
-	}
-	if len(opt.Include) == 0 && len(opt.Exclude) == 0 {
-		return nil, false, nil
-	}
-	files, err := walkFilteredFiles(commandDir, opt.Include, opt.Exclude, isDefaultVitestFile)
-	return files, true, err
 }
 
 func runScriptTestOption(ctx context.Context, absRepo, commandDir string, opt TestOption, opts Options, step, steps int, units *unitFileSet, defArgv []string, asset string) (res CommandResult, runErr error) {
-	allFiles, filtered, err := scriptAllModeFiles(commandDir, opt)
-	if err != nil {
-		return failedTestOptionResult(defArgv, opt.Runner, err), err
-	}
-	if filtered && len(allFiles) == 0 {
-		return skippedTestResult(opts, step, steps, defArgv, opt.Runner, "no affected tests"), nil
-	}
 	runTmp, err := createRunnerTempDir(opts.TempDir)
 	if err != nil {
 		return failedTestOptionResult(defArgv, opt.Runner, err), err
 	}
-	defer func() {
-		if rmErr := os.RemoveAll(runTmp); rmErr != nil {
-			runErr = errors.Join(runErr, rmErr)
-		}
-	}()
-	payload := newRunnerPayload(absRepo, filepath.Join(runTmp, opt.Runner+"-cache"), opt, allFiles)
+	defer func() { runErr = errors.Join(runErr, os.RemoveAll(runTmp)) }()
+	payload := newRunnerPayload(absRepo, filepath.Join(runTmp, opt.Runner+"-cache"), opt)
 	scriptPath, inputPath, eventsPath, err := writeRunnerFiles(runTmp, asset, filepath.Base(asset), payload)
 	if err != nil {
 		return failedTestOptionResult(defArgv, opt.Runner, err), err
@@ -286,31 +268,18 @@ func runPytestOption(ctx context.Context, absRepo, commandDir string, opt TestOp
 	if err != nil {
 		return failedTestOptionResult(defArgv, opt.Runner, err), err
 	}
-	if opt.All && (len(opt.Include) > 0 || len(opt.Exclude) > 0) && len(targets) == 0 {
-		return skippedTestResult(opts, step, steps, defArgv, opt.Runner, "no affected tests"), nil
-	}
 	runTmp, err := createRunnerTempDir(opts.TempDir)
 	if err != nil {
 		return failedTestOptionResult(defArgv, opt.Runner, err), err
 	}
-	defer func() {
-		if rmErr := os.RemoveAll(runTmp); rmErr != nil {
-			runErr = errors.Join(runErr, rmErr)
-		}
-	}()
+	defer func() { runErr = errors.Join(runErr, os.RemoveAll(runTmp)) }()
 	cacheDir := filepath.Join(runTmp, "pytest-cache")
-	pluginPath, inputPath, eventsPath, err := writeRunnerFiles(runTmp, "runners/pytest_runner.py", filepath.Join("plugin", "theora_pytest_runner.py"), newRunnerPayload(absRepo, cacheDir, opt, nil))
+	pluginPath, inputPath, eventsPath, err := writeRunnerFiles(runTmp, "runners/pytest_runner.py", filepath.Join("plugin", "theora_pytest_runner.py"), newRunnerPayload(absRepo, cacheDir, opt))
 	if err != nil {
 		return failedTestOptionResult(defArgv, opt.Runner, err), err
 	}
-	argv := append(slices.Clone(pyCmd), "-o", "cache_dir="+cacheDir, "-p", "theora_pytest_runner")
-	argv = append(append(argv, opt.Args...), targets...)
-	extraEnv := []string{
-		"PYTHONDONTWRITEBYTECODE=1",
-		"PYTHONPATH=" + filepath.Dir(pluginPath),
-		"THEORA_TEST_INPUT=" + inputPath,
-		"THEORA_TEST_EVENTS=" + eventsPath,
-	}
+	argv := append(append(append(slices.Clone(pyCmd), "-o", "cache_dir="+cacheDir, "-p", "theora_pytest_runner"), opt.Args...), targets...)
+	extraEnv := []string{"PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=" + filepath.Dir(pluginPath), "THEORA_TEST_INPUT=" + inputPath, "THEORA_TEST_EVENTS=" + eventsPath}
 	return execStructuredRunner(ctx, commandDir, argv, defArgv, opt, opts, step, steps, units, extraEnv, eventsPath)
 }
 
@@ -534,53 +503,24 @@ func lookPathWithEnv(name string, overrides map[string]string) string {
 }
 
 func pytestTargets(absRepo, commandDir string, opt TestOption) ([]string, error) {
-	if !opt.All {
-		seen := make(map[string]bool)
-		var files []string
-		for _, tc := range opt.Cases {
-			rel, err := filepath.Rel(commandDir, filepath.Join(absRepo, filepath.FromSlash(tc.File)))
-			if err != nil {
-				return nil, fmt.Errorf("resolve pytest file %q: %w", tc.File, err)
-			}
-			slash := filepath.ToSlash(rel)
-			if !seen[slash] {
-				seen[slash] = true
-				files = append(files, slash)
-			}
-		}
-		sort.Strings(files)
-		return files, nil
-	}
-	if len(opt.Include) == 0 && len(opt.Exclude) == 0 {
+	if opt.All {
 		return nil, nil
 	}
-	return walkFilteredFiles(commandDir, opt.Include, opt.Exclude, isDefaultPytestFile)
-}
-
-func isDefaultPytestFile(rel string) bool {
-	base := path.Base(rel)
-	return strings.HasSuffix(base, ".py") && (strings.HasPrefix(base, "test_") || strings.HasSuffix(base, "_test.py"))
-}
-
-func isDefaultNodeTestFile(rel string) bool {
-	base := path.Base(rel)
-	inTestDir := strings.HasPrefix(rel, "test/") || strings.Contains(rel, "/test/")
-	for _, ext := range []string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"} {
-		if strings.HasSuffix(base, ".test"+ext) || base == "test"+ext || (inTestDir && strings.HasSuffix(base, ext)) {
-			return true
+	seen := make(map[string]bool)
+	var files []string
+	for _, tc := range opt.Cases {
+		rel, err := filepath.Rel(commandDir, filepath.Join(absRepo, filepath.FromSlash(tc.File)))
+		if err != nil {
+			return nil, fmt.Errorf("resolve pytest file %q: %w", tc.File, err)
+		}
+		slash := filepath.ToSlash(rel)
+		if !seen[slash] {
+			seen[slash] = true
+			files = append(files, slash)
 		}
 	}
-	return false
-}
-
-func isDefaultVitestFile(rel string) bool {
-	base := path.Base(rel)
-	for _, ext := range []string{".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"} {
-		if strings.HasSuffix(base, ".test"+ext) || strings.HasSuffix(base, ".spec"+ext) {
-			return true
-		}
-	}
-	return false
+	sort.Strings(files)
+	return files, nil
 }
 
 func appendCapped(dst, src []byte, truncated bool, limit int) ([]byte, bool) {
@@ -594,46 +534,110 @@ func appendCapped(dst, src []byte, truncated bool, limit int) ([]byte, bool) {
 	return append(dst, src[:count]...), truncated || count < len(src)
 }
 
-func walkFilteredFiles(root string, include, exclude []string, defaultMatch func(string) bool) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			if full != root && shouldSkipWalkDir(entry.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(root, full)
-		if err != nil {
-			return err
-		}
-		if slash := filepath.ToSlash(rel); matchesRunnerFilters(slash, include, exclude, defaultMatch) {
-			files = append(files, slash)
-		}
-		return nil
-	})
-	sort.Strings(files)
-	return files, err
+func matchesGateFilters(rel string, include, exclude []string) bool {
+	return (len(include) == 0 || MatchPaths(include, rel)) && (len(exclude) == 0 || !MatchPaths(exclude, rel))
 }
 
-func shouldSkipWalkDir(name string) bool {
-	switch name {
-	case ".git", ".theora", "node_modules", ".venv", "vendor", "testdata", "__pycache__", ".pytest_cache", "dist":
+func compileGatePathRegexes(patterns []string) []string {
+	out := make([]string, len(patterns))
+	for i, p := range patterns {
+		out[i] = compileGatePathRegex(p)
+	}
+	return out
+}
+
+func compileGatePathRegex(pattern string) string {
+	clean := strings.TrimPrefix(strings.ReplaceAll(pattern, `\`, "/"), "./")
+	if strings.HasSuffix(clean, "/") {
+		return "^" + regexp.QuoteMeta(clean)
+	}
+	pats, consumedSlash := strings.Split(clean, "/"), false
+	var b strings.Builder
+	b.WriteByte('^')
+	for i, seg := range pats {
+		if seg == "**" {
+			consumedSlash = writeDoubleStarRegex(&b, i, len(pats), consumedSlash)
+			continue
+		}
+		if i > 0 && !consumedSlash {
+			b.WriteByte('/')
+		}
+		writePathMatchSeg(&b, seg)
+		consumedSlash = false
+	}
+	b.WriteByte('$')
+	return b.String()
+}
+
+func writeDoubleStarRegex(b *strings.Builder, i, n int, consumedSlash bool) bool {
+	switch {
+	case n == 1:
+		b.WriteString(".*")
+		return false
+	case i == 0:
+		b.WriteString("(?:.*/)?")
+		return true
+	case i == n-1:
+		if !consumedSlash {
+			b.WriteByte('/')
+		}
+		b.WriteString(".+")
+		return false
+	case consumedSlash:
+		b.WriteString("(?:.*/)?")
+		return true
+	default:
+		b.WriteString("(?:/.*)?/")
 		return true
 	}
-	return strings.HasPrefix(name, ".")
 }
 
-func matchesRunnerFilters(rel string, include, exclude []string, defaultMatch func(string) bool) bool {
-	if len(include) > 0 {
-		if !MatchPaths(include, rel) {
-			return false
+func writePathMatchSeg(b *strings.Builder, seg string) {
+	for i := 0; i < len(seg); i++ {
+		switch seg[i] {
+		case '*':
+			b.WriteString("[^/]*")
+		case '?':
+			b.WriteString("[^/]")
+		case '\\':
+			if i+1 < len(seg) {
+				i++
+				b.WriteString(regexp.QuoteMeta(seg[i : i+1]))
+			}
+		case '[':
+			if end := writeCharClassRegex(b, seg, i); end > i {
+				i = end
+			} else {
+				b.WriteString(`\[`)
+			}
+		default:
+			b.WriteString(regexp.QuoteMeta(seg[i : i+1]))
 		}
-	} else if defaultMatch != nil && !defaultMatch(rel) {
-		return false
 	}
-	return len(exclude) == 0 || !MatchPaths(exclude, rel)
+}
+
+func writeCharClassRegex(b *strings.Builder, seg string, start int) int {
+	i := start + 1
+	neg := i < len(seg) && seg[i] == '^'
+	if neg {
+		i++
+	}
+	var cls strings.Builder
+	for j := i; j < len(seg); j++ {
+		if seg[j] == '\\' && j+1 < len(seg) {
+			j++
+			cls.WriteString(`\` + seg[j:j+1])
+			continue
+		}
+		if seg[j] == ']' && j > i {
+			if neg {
+				b.WriteString("[^/" + cls.String() + "]")
+			} else {
+				b.WriteString("(?!/)" + "[" + cls.String() + "]")
+			}
+			return j
+		}
+		cls.WriteByte(seg[j])
+	}
+	return start
 }

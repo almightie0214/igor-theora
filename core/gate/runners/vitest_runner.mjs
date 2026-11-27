@@ -119,9 +119,7 @@ function resolveVitestNode(cwdDir) {
 
 function targetIncludeGlobs(input, cwdDir) {
   if (input.all) {
-    return Array.isArray(input.files) && input.files.length > 0
-      ? input.files.map(escapeGlobPath)
-      : undefined;
+    return undefined;
   }
   const files = new Set();
   for (const c of input.cases || []) {
@@ -320,7 +318,21 @@ async function main() {
 
   try {
     if (input.all) {
-      await vitest.start([]);
+      if (!input.filter_files) {
+        await vitest.start([]);
+      } else {
+        await vitest.report('onInit', vitest);
+        const incRes = (input.include_regexes || []).map(p => new RegExp(p));
+        const excRes = (input.exclude_regexes || []).map(p => new RegExp(p));
+        const allSpecs = await vitest.getRelevantTestSpecifications([]);
+        const specs = allSpecs.filter(s => {
+          const rel = toSlash(relative(cwdDir, s.moduleId)).replace(/^\.\//, '');
+          return (incRes.length === 0 || incRes.some(r => r.test(rel))) && !excRes.some(r => r.test(rel));
+        });
+        if (specs.length > 0) {
+          await vitest.runTestSpecifications(specs);
+        }
+      }
     } else {
       await vitest.report('onInit', vitest);
       collecting = true;

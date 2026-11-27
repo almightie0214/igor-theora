@@ -1,6 +1,6 @@
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -412,9 +412,60 @@ function isFileEntry(data) {
   return normKey(data.name) === normKey(data.file);
 }
 
+const nodeTestExts = ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'];
+
+function isDefaultNodeTestFile(rel) {
+  const slash = toSlash(rel);
+  const idx = slash.lastIndexOf('/');
+  const base = idx >= 0 ? slash.slice(idx + 1) : slash;
+  const inTestDir = slash.startsWith('test/') || slash.includes('/test/');
+  for (const ext of nodeTestExts) {
+    if (!base.endsWith(ext)) continue;
+    const stem = base.slice(0, -ext.length);
+    if (
+      inTestDir ||
+      stem === 'test' ||
+      stem.startsWith('test-') ||
+      stem.endsWith('.test') ||
+      stem.endsWith('-test') ||
+      stem.endsWith('_test')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function discoverFilteredNodeFiles(cwdDir, includeRegexes, excludeRegexes) {
+  const incRes = (includeRegexes || []).map(p => new RegExp(p));
+  const excRes = (excludeRegexes || []).map(p => new RegExp(p));
+  const hasInclude = incRes.length > 0;
+  const found = [];
+  const walk = dir => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (ent.name === '.git' || ent.name === '.theora' || ent.name === 'node_modules') continue;
+        if (!hasInclude && ent.name.startsWith('.')) continue;
+        walk(full);
+        continue;
+      }
+      if (!ent.isFile()) continue;
+      const rel = toSlash(relative(cwdDir, full)).replace(/^\.\//, '');
+      if (!hasInclude && !isDefaultNodeTestFile(rel)) continue;
+      if (hasInclude && !incRes.some(r => r.test(rel))) continue;
+      if (excRes.some(r => r.test(rel))) continue;
+      found.push(full);
+    }
+  };
+  walk(cwdDir);
+  return found.sort();
+}
+
 function targetFiles(input, cwdDir) {
   if (input.all) {
-    return (input.files || []).map(f => resolve(cwdDir, f)).sort();
+    if (!input.filter_files) return null;
+    return discoverFilteredNodeFiles(cwdDir, input.include_regexes, input.exclude_regexes);
   }
   const seen = new Set();
   for (const c of input.cases || []) {
@@ -441,12 +492,13 @@ async function main() {
 
   const casesByFile = buildCasesByFile(input);
   const files = targetFiles(input, cwdDir);
-  if (files.length === 0) {
+  if (files !== null && files.length === 0) {
     emitEvent({ event: 'done', exit_code: 0 });
     process.exit(0);
   }
 
-  const runOpts = { isolation: 'none', files, ...cliOpts };
+  const runOpts = { isolation: 'none', ...cliOpts };
+  if (files !== null) runOpts.files = files;
   if (!input.all) {
     if (runOpts.isolation === 'process') {
       process.env.THEORA_NODE_PRELOAD = '1';
@@ -604,7 +656,7 @@ async function main() {
 
   let missingSummary = false;
   const requireFileSummary = runOpts.isolation === 'process';
-  for (const abs of files) {
+  for (const abs of files || []) {
     const relFile = repoRelFile(abs, repoRoot, cwdDir);
     const fKey = normKey(relFile);
     if (requireFileSummary && !summarizedFiles.has(fKey) && !fileHasError.has(fKey)) {
