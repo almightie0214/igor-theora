@@ -26,6 +26,10 @@ type affectedGate struct {
 	calls  int
 }
 
+func (*affectedGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *affectedGate) Run(ctx context.Context, dir string, args [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls++
 	t, f := g.f.t, g.f
@@ -493,6 +497,10 @@ func bubblecheckAdjacentTestArgv(t *testing.T) {
 type adjacentGate struct {
 	f    *fixture
 	mode string
+}
+
+func (*adjacentGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
 }
 
 func (g *adjacentGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {

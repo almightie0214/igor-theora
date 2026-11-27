@@ -20,6 +20,10 @@ type loopGate struct {
 	result func(int, string, [][]string, gate.Options) (gate.Report, error)
 }
 
+func (*loopGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *loopGate) Run(_ context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	return g.result(int(g.call.Add(1)), dir, commands, opts)
 }

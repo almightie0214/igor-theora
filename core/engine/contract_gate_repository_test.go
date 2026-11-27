@@ -74,6 +74,10 @@ type repositoryPackagesGate struct {
 	selected  [][]string
 }
 
+func (*repositoryPackagesGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls++
 	affected := g.selectAffected(commands, opts)
@@ -83,8 +87,9 @@ func (g *repositoryPackagesGate) Run(_ context.Context, _ string, commands [][]s
 		Affected: affected,
 		Commands: []gate.CommandResult{{Argv: opts.Affected, Selector: true}},
 	}
-	for _, argv := range commands {
+	for i, argv := range commands {
 		command := g.runCommand(argv, affected)
+		command.DefinitionIndex = i
 		report.Commands = append(report.Commands, command)
 		if command.ExitCode != 0 {
 			report.Passed = false

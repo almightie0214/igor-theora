@@ -29,6 +29,15 @@ func fixtureFiles() map[string][]byte {
 // Never invokes the gate executor; an unknown script fails rather than passing.
 type scriptGate struct{}
 
+// Gate doubles for definitions without a prepare step fail if the engine still asks for one.
+func unexpectedPrepare() ([]gate.CommandResult, func() error, error) {
+	return nil, func() error { return nil }, errors.New("unexpected prepare execution")
+}
+
+func (scriptGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (scriptGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	report := gate.Report{Passed: true}
 	for i, argv := range commands {

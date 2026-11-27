@@ -171,6 +171,10 @@ type gateOptionsRecorder struct {
 	opts []gate.Options
 }
 
+func (*gateOptionsRecorder) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *gateOptionsRecorder) Run(_ context.Context, _ string, _ [][]string, opts gate.Options) (gate.Report, error) {
 	g.opts = append(g.opts, opts)
 	return gate.Report{Passed: true}, nil

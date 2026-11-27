@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -29,18 +31,30 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 		}
 	}
 	envHash := gateEnvFingerprint(env)
+	run := gate.Options{IdleTimeout: e.settings().RunIdleTimeout, Clock: e.deps.Clock, Env: env, TempDir: tempDir, PrepareCacheDir: e.gateCacheDir("prepare")}
+	// The candidate graph reads prepared dependencies, so the links exist before selection and until the gate ends.
+	prepared, cleanup, prepErr := e.prepareCandidate(ctx, path, definition, run)
+	defer func() {
+		if cleanupErr := cleanup(); cleanupErr != nil {
+			err = errors.Join(err, cleanupErr)
+			report.Passed = false
+		}
+	}()
 	var opts gate.Options
-	opts, skipped, err = e.gateOptions(ctx, a, path, definition, compared, candidateGate, envHash)
-	if err != nil {
+	var graph *codegraph.Graph
+	commands := definition.CommandArgvs()
+	if prepErr != nil {
+		commands = nil
+	} else if opts, skipped, graph, err = e.gateOptions(ctx, a, path, definition, compared, candidateGate, envHash, run); err != nil {
 		return gate.Report{}, nil, err
 	}
-	opts.IdleTimeout = e.settings().RunIdleTimeout
-	opts.Clock = e.deps.Clock
+	opts.IdleTimeout, opts.Clock, opts.Env, opts.TempDir, opts.PrepareCacheDir = run.IdleTimeout, run.Clock, run.Env, run.TempDir, run.PrepareCacheDir
+	if prepared != nil {
+		opts.Prepared, opts.PreparedResults = true, prepared
+	}
 	opts.Observe = observe
-	opts.Env = env
-	opts.TempDir = tempDir
-	report, err = e.deps.Gate.Run(ctx, path, definition.CommandArgvs(), opts)
-	if err != nil {
+	report, err = e.deps.Gate.Run(ctx, path, commands, opts)
+	if err = errors.Join(err, prepErr); err != nil {
 		report.Passed = false
 	}
 	if candidateGate && a.candidate != a.base {
@@ -48,89 +62,149 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 		if afterHash != envHash {
 			afterHash = ""
 		}
-		a.priorGate = candidateGateReport(a, path, definition, report, afterHash)
+		a.priorGate = candidateGateReport(a, path, definition, report, afterHash, opts.Tests, graph)
+		e.keepPriorGate(a)
 	}
 	return report, skipped, err
 }
 
-func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, compared []string, candidateGate bool, envHash string) (gate.Options, *gateSkipRecord, error) {
+func (e *Engine) gateCacheDir(name string) string {
+	return filepath.Join(e.deps.ProjectPath, ".theora", name)
+}
+
+// A non-nil result list means the prepare step ran, successfully or not, and Run only delivers it.
+func (e *Engine) prepareCandidate(ctx context.Context, path string, definition config.Gate, run gate.Options) ([]gate.CommandResult, func() error, error) {
+	noop := func() error { return nil }
+	if len(definition.Prepare) == 0 || len(definition.Tests) == 0 {
+		return nil, noop, nil
+	}
+	results, cleanup, err := e.deps.Gate.Prepare(ctx, path, prepareOptions(definition.Prepare), run)
+	if cleanup == nil {
+		cleanup = noop
+	}
+	if results == nil {
+		results = []gate.CommandResult{}
+	}
+	return results, cleanup, err
+}
+
+type reusePlan struct {
+	commands            []commandReuse
+	tests               []testReuse
+	needPrior, needBase bool
+}
+
+func (p *reusePlan) mark(incremental bool) {
+	if incremental {
+		p.needPrior = true
+	} else {
+		p.needBase = true
+	}
+}
+
+func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, compared []string, candidateGate bool, envHash string, run gate.Options) (gate.Options, *gateSkipRecord, *codegraph.Graph, error) {
 	opts := GateOptions(definition)
 	if !definition.UsesChanges() {
-		return opts, nil, nil
+		return opts, nil, nil, nil
 	}
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
 	}
+	var prior *priorGate
 	if candidateGate && a.candidate != a.base && a.priorGate.matches(root, a.base, definition, envHash) {
-		return e.incrementalGateOptions(ctx, a, root, definition, base, target, opts)
+		prior = a.priorGate
 	}
-	changes, err := e.deps.Git.ChangedFileStatus(ctx, base, target)
+	plan, err := e.planReuse(ctx, a, root, definition, prior)
 	if err != nil {
-		return opts, nil, err
+		return opts, nil, nil, err
 	}
-	opts.Changes = gateChanges(changes)
-	return opts, nil, nil
+	var priorRaw, baseRaw []gitops.FileChange
+	if plan.needPrior {
+		if priorRaw, err = e.deps.Git.ChangedFileStatus(ctx, prior.candidate, a.candidate); err != nil {
+			return opts, nil, nil, err
+		}
+	}
+	if plan.needBase {
+		if baseRaw, err = e.deps.Git.ChangedFileStatus(ctx, base, target); err != nil {
+			return opts, nil, nil, err
+		}
+	}
+	priorChanges, baseChanges := gateChanges(priorRaw), gateChanges(baseRaw)
+	skipCommands := applyCommandReuse(&opts, definition, plan, prior != nil, priorChanges, baseChanges)
+	sel := &caseSelector{root: root, cacheDir: e.gateCacheDir("codegraph"), definition: definition, build: e.graphBuildOptions()}
+	baseRange := &selectRange{changes: changePaths(baseChanges), from: func(ctx context.Context) (*codegraph.Graph, error) {
+		return e.baseGraph(ctx, a, base, definition, run)
+	}}
+	priorRange := baseRange
+	if prior != nil {
+		priorRange = &selectRange{changes: changePaths(priorChanges), from: func(context.Context) (*codegraph.Graph, error) { return prior.graph, nil }}
+		if prior.candidate == a.candidate {
+			sel.cand = prior.graph
+		}
+	}
+	testSkips, err := sel.pickTests(ctx, &opts, plan.tests, baseRange, priorRange)
+	if err != nil {
+		return opts, nil, nil, err
+	}
+	if !plan.needPrior {
+		return opts, nil, sel.cand, nil
+	}
+	return opts, &gateSkipRecord{GateRun: prior.runID, Diff: prior.candidate + ".." + a.candidate, Commands: append(skipCommands, testSkips...)}, sel.cand, nil
 }
 
-func (e *Engine) incrementalGateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, base, target string, opts gate.Options) (gate.Options, *gateSkipRecord, error) {
-	module, err := e.candidateGateModule(ctx, a.candidate, definition, *a.priorGate)
+func (e *Engine) planReuse(ctx context.Context, a *attemptState, root string, definition config.Gate, prior *priorGate) (reusePlan, error) {
+	plan := reusePlan{commands: make([]commandReuse, len(definition.Commands)), tests: make([]testReuse, len(definition.Tests))}
+	if prior == nil {
+		plan.needBase = true
+		return plan, nil
+	}
+	module, err := e.candidateGateModule(ctx, a.candidate, definition, *prior)
 	if err != nil {
-		return opts, nil, err
+		return plan, err
 	}
 	lookup := candidateLookup{
 		module:        module,
 		packageExists: func(dir string) bool { return candidateGoPackageExists(root, dir) },
 		fileExists:    func(name string) bool { return candidateFileExists(root, name) },
 	}
-	plans := make([]commandReuse, len(definition.Commands))
-	needPrior, needBase := false, false
 	for i, cmd := range definition.Commands {
-		if !cmd.UsesInput() {
-			continue
-		}
-		plans[i] = planCommandReuse(cmd, *a.priorGate, i, lookup)
-		if plans[i].incremental {
-			needPrior = true
-		} else {
-			needBase = true
+		if cmd.UsesInput() {
+			plan.commands[i] = planCommandReuse(cmd, *prior, i, lookup)
+			plan.mark(plan.commands[i].incremental)
 		}
 	}
-	var priorRaw, baseRaw []gitops.FileChange
-	if needPrior {
-		priorRaw, err = e.deps.Git.ChangedFileStatus(ctx, a.priorGate.candidate, a.candidate)
-		if err != nil {
-			return opts, nil, err
-		}
+	for k, t := range definition.Tests {
+		plan.tests[k] = planTestReuse(prior, k, t)
+		plan.mark(plan.tests[k].prior)
 	}
-	if needBase {
-		baseRaw, err = e.deps.Git.ChangedFileStatus(ctx, base, target)
-		if err != nil {
-			return opts, nil, err
-		}
+	return plan, nil
+}
+
+// Without a prior gate every command reads the Run-level base..candidate changes.
+func applyCommandReuse(opts *gate.Options, definition config.Gate, plan reusePlan, incremental bool, priorChanges, baseChanges []gate.FileChange) []gateSkipCommand {
+	if !incremental {
+		opts.Changes = baseChanges
+		return nil
 	}
-	priorChanges, baseChanges := gateChanges(priorRaw), gateChanges(baseRaw)
 	var skipCommands []gateSkipCommand
 	for i, cmd := range definition.Commands {
 		if !cmd.UsesInput() {
 			continue
 		}
-		if plans[i].incremental {
+		if plan.commands[i].incremental {
 			opts.CommandOptions[i].Input = &gate.CommandInput{
 				Changes:  priorChanges,
-				Packages: plans[i].packages,
-				Units:    plans[i].units,
+				Packages: plan.commands[i].packages,
+				Units:    plan.commands[i].units,
 			}
-			skipCommands = append(skipCommands, gateSkipCommand{Argv: cmd.Argv, Range: "prior..candidate", Units: len(plans[i].packages) + len(plans[i].units)})
+			skipCommands = append(skipCommands, gateSkipCommand{Argv: cmd.Argv, Range: "prior..candidate", Units: len(plan.commands[i].packages) + len(plan.commands[i].units)})
 		} else {
 			opts.CommandOptions[i].Input = &gate.CommandInput{Changes: baseChanges}
 			skipCommands = append(skipCommands, gateSkipCommand{Argv: cmd.Argv, Range: "base..candidate"})
 		}
 	}
-	if !needPrior {
-		return opts, nil, nil
-	}
-	return opts, &gateSkipRecord{GateRun: a.priorGate.runID, Diff: a.priorGate.candidate + ".." + a.candidate, Commands: skipCommands}, nil
+	return skipCommands
 }
 
 func (e *Engine) candidateGateModule(ctx context.Context, candidate string, definition config.Gate, prior priorGate) (string, error) {
@@ -154,7 +228,8 @@ func (e *Engine) candidateGateModule(ctx context.Context, candidate string, defi
 	return gateModule(data), nil
 }
 
-// GateOptions builds base gate execution options from a parsed gate definition.
+// GateOptions builds base gate execution options from a parsed gate definition. Test entries start
+// without cases; a caller selects them before Run.
 func GateOptions(definition config.Gate) gate.Options {
 	options := make([]gate.CommandOptions, len(definition.Commands))
 	for i, cmd := range definition.Commands {
@@ -162,12 +237,26 @@ func GateOptions(definition config.Gate) gate.Options {
 		if cmd.JUnit != nil {
 			junit = &gate.JUnitOptions{Path: cmd.JUnit.Path, Root: cmd.JUnit.Root}
 		}
-		options[i] = gate.CommandOptions{Paths: cmd.Paths, JUnit: junit}
+		options[i] = gate.CommandOptions{Paths: cmd.Paths, JUnit: junit, AfterTests: cmd.AfterTests}
+	}
+	var tests []gate.TestOption
+	for _, t := range definition.Tests {
+		tests = append(tests, gate.TestOption{Runner: t.Runner, Dir: t.Dir, Args: t.Args, Include: t.Include, Exclude: t.Exclude})
 	}
 	return gate.Options{
 		Affected:       definition.Affected,
 		CommandOptions: options,
+		Prepare:        prepareOptions(definition.Prepare),
+		Tests:          tests,
 	}
+}
+
+func prepareOptions(items []config.GatePrepare) []gate.PrepareOption {
+	var out []gate.PrepareOption
+	for _, item := range items {
+		out = append(out, gate.PrepareOption{Argv: item.Argv, Keys: item.Keys, Outputs: item.Outputs})
+	}
+	return out
 }
 
 func gateChanges(changes []gitops.FileChange) []gate.FileChange {
@@ -181,30 +270,57 @@ func gateChanges(changes []gitops.FileChange) []gate.FileChange {
 	return out
 }
 
-func candidateGateReport(a *attemptState, root string, definition config.Gate, report gate.Report, envHash string) *priorGate {
-	var nonSelector []gate.CommandResult
-	for _, cmd := range report.Commands {
-		if !cmd.Selector {
-			nonSelector = append(nonSelector, cmd)
+func changePaths(changes []gate.FileChange) []string {
+	paths := make([]string, len(changes))
+	for i, change := range changes {
+		paths[i] = change.Path
+	}
+	return paths
+}
+
+// Results map to definition commands by DefinitionIndex, so a Tests stage between the commands that run
+// before and after it leaves every definition slot in place; a slot the gate never reached stays unexecuted.
+func candidateGateReport(a *attemptState, root string, definition config.Gate, report gate.Report, envHash string, tests []gate.TestOption, graph *codegraph.Graph) *priorGate {
+	results := make([]priorGateCommand, len(definition.Commands))
+	for i := range results {
+		results[i].unexecuted = true
+	}
+	var records []priorGateTest
+	for i, cmd := range report.Commands {
+		if cmd.Stage == "test" && len(records) < len(tests) {
+			records = append(records, priorTestRecord(cmd, tests[len(records)]))
+			continue
 		}
-	}
-	if len(nonSelector) > len(definition.Commands) {
-		nonSelector = nonSelector[:len(definition.Commands)]
-	}
-	results := make([]priorGateCommand, len(nonSelector))
-	for i, cmd := range nonSelector {
-		failed := cmd.Skipped == "" && (cmd.ExitCode != 0 || (!report.Passed && i == len(nonSelector)-1))
+		if cmd.Selector || cmd.Stage != "" || cmd.DefinitionIndex < 0 || cmd.DefinitionIndex >= len(results) {
+			continue
+		}
+		failed := cmd.Skipped == "" && (cmd.ExitCode != 0 || (!report.Passed && i == len(report.Commands)-1))
 		var items []gate.FailureItem
 		if failed {
 			items = gate.FailureItems(gate.Report{Commands: []gate.CommandResult{cmd}})
 		}
-		results[i] = priorGateCommand{result: cmd, items: items, failed: failed}
+		results[cmd.DefinitionIndex] = priorGateCommand{result: cmd, items: items, failed: failed}
 	}
 	return &priorGate{
-		runID: a.runID, base: a.base, candidate: a.candidate, root: root,
-		affected: definition.Affected, commands: definition.Commands,
-		envHash: envHash, results: results,
+		runID: a.runID, attempt: a.task.Attempt, base: a.base, candidate: a.candidate, root: root,
+		definition: definition, envHash: envHash, results: results, tests: records, graph: graph,
 	}
+}
+
+func priorTestRecord(cmd gate.CommandResult, opt gate.TestOption) priorGateTest {
+	record := priorGateTest{all: opt.All}
+	for _, c := range opt.Cases {
+		record.selected = append(record.selected, c.ID)
+	}
+	switch {
+	case cmd.TestReport != nil:
+		record.report = *cmd.TestReport
+	case cmd.Skipped != "":
+		record.report = gate.TestReport{Completed: true}
+	default:
+		record.report = gate.TestReport{PreTestError: true}
+	}
+	return record
 }
 
 func gateAffectedRecord(packages []string) any {

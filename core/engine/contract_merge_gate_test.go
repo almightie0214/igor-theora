@@ -24,6 +24,10 @@ type mergedCheck struct {
 	before   func(int) error
 }
 
+func (*mergedCheck) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *mergedCheck) Run(ctx context.Context, tree string, commands [][]string, _ gate.Options) (gate.Report, error) {
 	if filepath.Base(tree) != "integration" {
 		return gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: commands[0]}}}, nil

@@ -153,6 +153,10 @@ type perCommandRecordGate struct {
 	run   func(call int, commands [][]string, opts gate.Options) (gate.Report, error)
 }
 
+func (*perCommandRecordGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *perCommandRecordGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls = append(g.calls, opts)
 	return g.run(len(g.calls), commands, opts)
@@ -182,14 +186,14 @@ func bubbleCaseGateSelectRounds(t *testing.T) {
 	g := &perCommandRecordGate{run: func(call int, commands [][]string, opts gate.Options) (gate.Report, error) {
 		if call == 1 {
 			return gate.Report{Passed: false, Commands: []gate.CommandResult{
-				{Argv: commands[0], ExitCode: 0},
-				{Argv: commands[1], ExitCode: 1},
+				{Argv: commands[0], ExitCode: 0, DefinitionIndex: 0},
+				{Argv: commands[1], ExitCode: 1, DefinitionIndex: 1},
 			}}, nil
 		}
 		return gate.Report{Passed: true, Commands: []gate.CommandResult{
-			{Argv: commands[0], ExitCode: 0},
-			{Argv: commands[1], ExitCode: 0},
-			{Argv: commands[2], ExitCode: 0},
+			{Argv: commands[0], ExitCode: 0, DefinitionIndex: 0},
+			{Argv: commands[1], ExitCode: 0, DefinitionIndex: 1},
+			{Argv: commands[2], ExitCode: 0, DefinitionIndex: 2},
 		}}, nil
 	}}
 	f.e.deps.Gate = g
@@ -200,7 +204,7 @@ func bubbleCaseGateSelectRounds(t *testing.T) {
 	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if a.priorGate == nil || len(a.priorGate.results) != 2 {
+	if a.priorGate == nil || len(a.priorGate.results) != 3 || !a.priorGate.results[2].unexecuted || a.priorGate.results[1].unexecuted {
 		t.Fatalf("priorGate results = %+v", a.priorGate)
 	}
 	// Record a covered JUnit unit on the failed command to exercise per-command unit reuse.
@@ -260,6 +264,10 @@ type taskCheckPackagesGate struct {
 	opts     gate.Options
 }
 
+func (*taskCheckPackagesGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *taskCheckPackagesGate) Run(_ context.Context, _ string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	g.calls++
 	g.commands, g.opts = commands, opts
@@ -306,6 +314,10 @@ type junitFileGate struct {
 	t     *testing.T
 	calls []gate.Options
 	xml   []string
+}
+
+func (*junitFileGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
 }
 
 func (g *junitFileGate) Run(_ context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {

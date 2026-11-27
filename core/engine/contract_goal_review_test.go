@@ -294,6 +294,10 @@ func bubblecaseGoalReviewPassCompletesTask(t *testing.T) {
 	}
 }
 
+func (*goalFixGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *goalFixGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	if strings.Contains(dir, "goal-review") {
 		g.mu.Lock()

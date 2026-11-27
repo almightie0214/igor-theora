@@ -30,6 +30,10 @@ type waitingGate struct {
 	entered, finish chan struct{}
 }
 
+func (waitingGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g waitingGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	if filepath.Base(path) == "g1--t1--a1" {
 		closeOnce(g.entered)
@@ -214,6 +218,10 @@ type switchGate struct {
 	target  string
 	entered chan struct{}
 	started bool
+}
+
+func (*switchGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
 }
 
 func (g *switchGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {

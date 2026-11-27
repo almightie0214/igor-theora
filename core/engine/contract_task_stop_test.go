@@ -15,6 +15,10 @@ import (
 	"testing/synctest"
 )
 
+func (*taskStopGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *taskStopGate) Run(ctx context.Context, _ string, _ [][]string, _ gate.Options) (gate.Report, error) {
 	g.mu.Lock()
 	g.calls++
@@ -415,6 +419,10 @@ type mergeHoldGate struct {
 	entered chan struct{}
 	release chan struct{}
 	started bool
+}
+
+func (*mergeHoldGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
 }
 
 func (g *mergeHoldGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {

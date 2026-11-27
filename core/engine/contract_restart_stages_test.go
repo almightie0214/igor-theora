@@ -43,6 +43,10 @@ type stoppedCheckGate struct {
 	observe bool
 }
 
+func (*stoppedCheckGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g *stoppedCheckGate) Run(ctx context.Context, _ string, cmds [][]string, opts gate.Options) (gate.Report, error) {
 	g.mu.Lock()
 	g.calls++

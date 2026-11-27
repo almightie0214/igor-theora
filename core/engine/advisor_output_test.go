@@ -86,6 +86,10 @@ func seedAdviceFailureOutput(t *testing.T, f *fixture, a *attemptState, stage st
 
 type adviceDiagnosticGate struct{ command gate.CommandResult }
 
+func (adviceDiagnosticGate) Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error) {
+	return unexpectedPrepare()
+}
+
 func (g adviceDiagnosticGate) Run(_ context.Context, _ string, commands [][]string, _ gate.Options) (gate.Report, error) {
 	if len(commands) != 1 || strings.Join(commands[0], " ") != strings.Join(g.command.Argv, " ") {
 		return gate.Report{}, fmt.Errorf("unexpected diagnostic commands: %q", commands)

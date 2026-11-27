@@ -82,6 +82,7 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 }
 
 func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare bool) error {
+	e.claimPriorGate(a, prepare)
 	var err error
 	if prepare {
 		err = e.stage(ctx, a, "prepare", func() error {
@@ -571,5 +572,6 @@ func (e *Engine) finish(ctx context.Context, a *attemptState) error {
 	// The ref was confirmed under the merge mutex; another task may advance it again before cleanup finishes.
 	cleanup, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	e.dropPriorGate(a.task)
 	return errors.Join(os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)), e.removeTaskTree(cleanup, a.worktree, a.branch), e.removeTaskWebCache(a.task.GoalID, a.task.ID))
 }

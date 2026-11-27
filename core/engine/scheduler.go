@@ -44,6 +44,9 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
+	if err := e.prunePriorGates(ctx); err != nil {
+		return err
+	}
 	if err := e.publishAssets(ctx); err != nil {
 		return err
 	}

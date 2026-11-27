@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
@@ -17,18 +18,28 @@ import (
 // Not persisted: only this process can attest to the environment of both candidate checks.
 type priorGate struct {
 	runID           int64
+	attempt         int
+	seq             uint64
 	base, candidate string
 	root            string
-	affected        []string
-	commands        []config.GateCommand
+	definition      config.Gate
 	envHash         string
-	results         []priorGateCommand // Prefix of executed definition commands, excluding selector commands.
+	results         []priorGateCommand // Indexed by definition command.
+	tests           []priorGateTest    // Executed test entries in definition order.
+	graph           *codegraph.Graph   // Candidate graph when selection built one.
 }
 
 type priorGateCommand struct {
-	result gate.CommandResult
-	items  []gate.FailureItem
-	failed bool
+	result     gate.CommandResult
+	items      []gate.FailureItem
+	failed     bool
+	unexecuted bool // The gate stopped before reaching this command.
+}
+
+type priorGateTest struct {
+	all      bool
+	selected []string
+	report   gate.TestReport
 }
 
 type gateSkipCommand struct {
@@ -57,9 +68,7 @@ type candidateLookup struct {
 
 func (prior *priorGate) matches(root, base string, definition config.Gate, envHash string) bool {
 	return prior != nil && prior.envHash != "" && prior.envHash == envHash &&
-		prior.root == root && prior.base == base &&
-		slices.Equal(prior.affected, definition.Affected) &&
-		slices.EqualFunc(prior.commands, definition.Commands, config.GateCommand.Equal)
+		prior.root == root && prior.base == base && prior.definition.Equal(definition)
 }
 
 func candidateGateCheck(tree string, merged bool, compared []string) bool {
@@ -67,7 +76,7 @@ func candidateGateCheck(tree string, merged bool, compared []string) bool {
 }
 
 func planCommandReuse(cmd config.GateCommand, prior priorGate, index int, lookup candidateLookup) commandReuse {
-	if index >= len(prior.results) {
+	if index >= len(prior.results) || prior.results[index].unexecuted {
 		return commandReuse{}
 	}
 	prev := prior.results[index]

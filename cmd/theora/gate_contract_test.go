@@ -167,3 +167,65 @@ func caseGateJUnitCleanup(t *testing.T) {
 		t.Fatalf("engine.GateOptions = %#v, want %#v", gotOpts, wantOpts)
 	}
 }
+
+// A repository without .gitignore keeps a clean status across gates that cache prepare outputs and graphs
+// under .theora/, and a changed declaration runs only the Go test that reaches it.
+func TestGateGraphSelect(t *testing.T) {
+	testHome(t)
+	ctx := contractContext(t)
+	dir := runUpstreamRepo(t, "complete")
+	repo, err := gitops.Open(ctx, dir, "main")
+	designOK(t, err)
+	for name, body := range map[string]string{
+		"go.mod":    "module example.org/graph\n\ngo 1.21\n",
+		"deps.lock": "v1\n",
+		"a.go":      "package graph\n\nfunc A() int { return 1 }\n",
+		"b.go":      "package graph\n\nfunc B() int { return 2 }\n",
+		"a_test.go": "package graph\n\nimport \"testing\"\n\nfunc TestUsesA(t *testing.T) {\n\tif A() != 1 {\n\t\tt.Fatal(\"A\")\n\t}\n}\n",
+		"b_test.go": "package graph\n\nimport \"testing\"\n\nfunc TestUsesB(t *testing.T) {\n\tif B() != 2 {\n\t\tt.Fatal(\"B\")\n\t}\n}\n",
+		"theora.gate.json": `{"prepare":[{"argv":["git","init","--quiet","deps"],"keys":["deps.lock"],"outputs":["deps"]}],
+			"tests":[{"runner":"go"}]}`,
+	} {
+		writeTestFile(t, filepath.Join(dir, name), body)
+	}
+	originGit(t, repo, "add", "-A")
+	originGit(t, repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "seed graph gate")
+	originGit(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	head, err := gateGitOutput(ctx, dir, "rev-parse", "HEAD")
+	designOK(t, err)
+	for run := 1; run <= 2; run++ {
+		checkUnchangedGraphGate(t, dir, strings.TrimSpace(head), run)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".gitignore")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf(".gitignore written: %v", err)
+	}
+	writeTestFile(t, filepath.Join(dir, "a.go"), "package graph\n\nfunc A() int { return 1 + 0 }\n")
+	code, out, stderr := invoke(t, dir, "gate")
+	if code != 0 || stderr != "" || !strings.Contains(out, "TestUsesA") || strings.Contains(out, "TestUsesB") || !strings.Contains(out, "skipped: prepare cache hit\n") {
+		t.Fatalf("changed declaration: code=%d stderr=%q out=%q", code, stderr, out)
+	}
+	status, err := gateGitOutput(ctx, dir, "status", "--porcelain", "--untracked-files=all")
+	designOK(t, err)
+	worktrees, err := gateGitOutput(ctx, dir, "worktree", "list", "--porcelain")
+	designOK(t, err)
+	if status != " M a.go\n" || strings.Count(worktrees, "worktree ") != 1 {
+		t.Fatalf("status=%q worktrees=%q", status, worktrees)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "deps")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("prepare link left in the checkout: %v", err)
+	}
+}
+
+// The first run builds the prepare cache and the second hits it; neither has a change to select tests from.
+func checkUnchangedGraphGate(t *testing.T, dir, head string, run int) {
+	t.Helper()
+	cleanLine := "revision: " + head + " clean\n"
+	prepared := "argv: [\"git\" \"init\" \"--quiet\" \"deps\"]\nexit code: 0\n"
+	code, out, stderr := invoke(t, dir, "gate")
+	if code != 0 || stderr != "" || !strings.HasPrefix(out, cleanLine) || !strings.HasSuffix(out, cleanLine) || !strings.Contains(out, "skipped: no affected tests\n") {
+		t.Fatalf("run %d: code=%d stderr=%q out=%q", run, code, stderr, out)
+	}
+	if hit := strings.Contains(out, "skipped: prepare cache hit\n"); hit != (run == 2) || strings.Contains(out, prepared) != (run == 1) {
+		t.Fatalf("run %d prepare: out=%q", run, out)
+	}
+}

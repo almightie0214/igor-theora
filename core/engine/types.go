@@ -63,10 +63,15 @@ type Hosting interface {
 var _ Hosting = gitops.GitHub{}
 
 type Gate interface {
+	Prepare(context.Context, string, []gate.PrepareOption, gate.Options) ([]gate.CommandResult, func() error, error)
 	Run(context.Context, string, [][]string, gate.Options) (gate.Report, error)
 }
 
 type CommandGate struct{}
+
+func (CommandGate) Prepare(ctx context.Context, dir string, items []gate.PrepareOption, opts gate.Options) ([]gate.CommandResult, func() error, error) {
+	return gate.Prepare(ctx, dir, items, opts)
+}
 
 func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
 	return gate.Run(ctx, dir, commands, opts)
@@ -188,6 +193,10 @@ type Engine struct {
 	curator               *backgroundJob            // one digest run outside the attempt slots
 	prerequisiteCommits   map[prerequisitePair]bool // immutable ancestry, guarded by mu
 	active                map[taskKey]*job
+	gateMu                sync.Mutex             // guards the gate reuse caches below; never held during gate work
+	priorGates            map[taskKey]*priorGate // last candidate gate per Task, across jobs of one attempt
+	priorSeq              uint64
+	baseGraphs            []baseGraphEntry    // recent base commit graphs, newest last
 	stopDeferred          map[taskKey]bool    // this tick's deferred stop checks while mergeMu is held, guarded by mu
 	defectRecorded        map[int]bool        // defect goal seqs already recorded, guarded by mu
 	touchWaits            map[string][]string // this tick's write-only observation, guarded by mu
