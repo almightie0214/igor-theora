@@ -1,0 +1,265 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, posix, resolve } from 'node:path';
+import ts from 'typescript';
+
+export const VIRTUAL_LIB_PATH = '/__theora_lib.d.ts';
+
+const VIRTUAL_LIB_DTS = `
+interface PropertyKey {}
+interface Object { toString(): string; valueOf(): Object; hasOwnProperty(v: string | number | symbol): boolean; }
+interface Function { apply(this: Function, thisArg: any, argArray?: any): any; call(this: Function, thisArg: any, ...argArray: any[]): any; bind(this: Function, thisArg: any, ...argArray: any[]): any; readonly length: number; readonly name: string; }
+interface String { readonly length: number; trim(): string; split(sep: string | RegExp): string[]; slice(start?: number, end?: number): string; startsWith(s: string): boolean; endsWith(s: string): boolean; includes(s: string): boolean; replace(a: string | RegExp, b: string): string; toLowerCase(): string; toUpperCase(): string; }
+interface Number { toFixed(fractionDigits?: number): string; toString(radix?: number): string; }
+interface Boolean { valueOf(): boolean; }
+interface RegExp { test(s: string): boolean; exec(s: string): RegExpExecArray | null; }
+interface RegExpExecArray extends Array<string> { index: number; input: string; }
+interface Error { name: string; message: string; stack?: string; }
+interface ErrorConstructor { new (message?: string): Error; (message?: string): Error; }
+declare var Error: ErrorConstructor;
+interface Symbol { readonly description: string | undefined; }
+interface SymbolConstructor { readonly iterator: unique symbol; readonly asyncIterator: unique symbol; (description?: string | number): symbol; }
+declare var Symbol: SymbolConstructor;
+interface IteratorYieldResult<TYield> { done?: false; value: TYield; }
+interface IteratorReturnResult<TReturn> { done: true; value: TReturn; }
+type IteratorResult<T, TReturn = any> = IteratorYieldResult<T> | IteratorReturnResult<TReturn>;
+interface Iterator<T, TReturn = any, TNext = undefined> { next(...args: [] | [TNext]): IteratorResult<T, TReturn>; }
+interface Iterable<T> { [Symbol.iterator](): Iterator<T>; }
+interface IterableIterator<T> extends Iterator<T> { [Symbol.iterator](): IterableIterator<T>; }
+interface AsyncIterator<T, TReturn = any, TNext = undefined> { next(...args: [] | [TNext]): Promise<IteratorResult<T, TReturn>>; }
+interface AsyncIterable<T> { [Symbol.asyncIterator](): AsyncIterator<T>; }
+interface PromiseLike<T> { then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null): PromiseLike<TResult1 | TResult2>; }
+interface Promise<T> {
+  then<TResult1 = T, TResult2 = never>(onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null, onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null): Promise<TResult1 | TResult2>;
+  catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | null): Promise<T | TResult>;
+  finally(onfinally?: (() => void) | null): Promise<T>;
+}
+interface PromiseConstructor {
+  new <T>(executor: (resolve: (value: T | PromiseLike<T>) => void, reject: (reason?: any) => void) => void): Promise<T>;
+  resolve(): Promise<void>;
+  resolve<T>(value: T | PromiseLike<T>): Promise<T>;
+  reject<T = never>(reason?: any): Promise<T>;
+  all<T extends readonly unknown[] | []>(values: T): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;
+  all<T>(values: Iterable<T | PromiseLike<T>>): Promise<Awaited<T>[]>;
+}
+declare var Promise: PromiseConstructor;
+type Awaited<T> = T extends null | undefined ? T : T extends object & { then(onfulfilled: infer F, ...args: infer _): any } ? F extends ((value: infer V, ...args: infer _) => any) ? Awaited<V> : never : T;
+interface ReadonlyArray<T> {
+  readonly length: number;
+  readonly [n: number]: T;
+  [Symbol.iterator](): IterableIterator<T>;
+  forEach(cb: (value: T, index: number, array: readonly T[]) => void): void;
+  map<U>(cb: (value: T, index: number, array: readonly T[]) => U): U[];
+  flatMap<U>(cb: (value: T, index: number, array: readonly T[]) => U | readonly U[]): U[];
+  filter<S extends T>(pred: (value: T, index: number, array: readonly T[]) => value is S): S[];
+  filter(pred: (value: T, index: number, array: readonly T[]) => unknown): T[];
+  find<S extends T>(pred: (value: T, index: number, obj: readonly T[]) => value is S): S | undefined;
+  find(pred: (value: T, index: number, obj: readonly T[]) => unknown): T | undefined;
+  some(pred: (value: T, index: number, array: readonly T[]) => unknown): boolean;
+  every(pred: (value: T, index: number, array: readonly T[]) => unknown): boolean;
+  reduce<U>(cb: (acc: U, value: T, index: number, array: readonly T[]) => U, initial: U): U;
+  reduce(cb: (acc: T, value: T, index: number, array: readonly T[]) => T): T;
+  slice(start?: number, end?: number): T[];
+  includes(searchElement: T): boolean;
+  at(index: number): T | undefined;
+}
+interface Array<T> extends ReadonlyArray<T> {
+  length: number;
+  [n: number]: T;
+  push(...items: T[]): number;
+  pop(): T | undefined;
+  shift(): T | undefined;
+  unshift(...items: T[]): number;
+  sort(compareFn?: (a: T, b: T) => number): this;
+}
+interface ArrayConstructor { new <T>(...items: T[]): T[]; isArray(arg: any): arg is any[]; from<T>(iterable: Iterable<T> | ArrayLike<T>): T[]; }
+declare var Array: ArrayConstructor;
+interface ArrayLike<T> { readonly length: number; readonly [n: number]: T; }
+interface Map<K, V> {
+  readonly size: number;
+  get(key: K): V | undefined;
+  set(key: K, value: V): this;
+  has(key: K): boolean;
+  delete(key: K): boolean;
+  clear(): void;
+  keys(): IterableIterator<K>;
+  values(): IterableIterator<V>;
+  entries(): IterableIterator<[K, V]>;
+  [Symbol.iterator](): IterableIterator<[K, V]>;
+}
+interface MapConstructor { new <K = any, V = any>(entries?: readonly (readonly [K, V])[] | null): Map<K, V>; }
+declare var Map: MapConstructor;
+interface Set<T> {
+  readonly size: number;
+  add(value: T): this;
+  has(value: T): boolean;
+  delete(value: T): boolean;
+  clear(): void;
+  values(): IterableIterator<T>;
+  [Symbol.iterator](): IterableIterator<T>;
+}
+interface SetConstructor { new <T = any>(values?: readonly T[] | null): Set<T>; }
+declare var Set: SetConstructor;
+type Record<K extends keyof any, T> = { [P in K]: T };
+type Partial<T> = { [P in keyof T]?: T[P] };
+type Required<T> = { [P in keyof T]-?: T[P] };
+type Readonly<T> = { readonly [P in keyof T]: T[P] };
+type Pick<T, K extends keyof T> = { [P in K]: T[P] };
+type Omit<T, K extends keyof any> = Pick<T, Exclude<keyof T, K>>;
+type Exclude<T, U> = T extends U ? never : T;
+type Extract<T, U> = T extends U ? T : never;
+type NonNullable<T> = T & {};
+type ReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : any;
+type Parameters<T extends (...args: any) => any> = T extends (...args: infer P) => any ? P : never;
+interface TemplateStringsArray extends ReadonlyArray<string> { readonly raw: readonly string[]; }
+interface IArguments { length: number; [index: number]: any; }
+interface ImportMeta { glob<T = unknown>(pattern: string | string[], options?: Record<string, unknown>): Record<string, T>; url: string; }
+declare var console: { log(...a: any[]): void; error(...a: any[]): void; warn(...a: any[]): void; };
+declare var JSON: { parse(text: string): any; stringify(value: any, replacer?: any, space?: any): string; };
+declare var Object: { keys(o: object): string[]; values<T>(o: Record<string, T>): T[]; entries<T>(o: Record<string, T>): [string, T][]; assign<T, U>(t: T, s: U): T & U; };
+declare var Math: { max(...v: number[]): number; min(...v: number[]): number; floor(x: number): number; ceil(x: number): number; round(x: number): number; };
+declare namespace JSX {
+  interface Element {}
+  interface IntrinsicElements { [elemName: string]: any; }
+}
+`;
+
+export const toPosix = filePath => filePath.replace(/\\/g, '/');
+
+export function normalizeRelPath(raw) {
+  return posix.normalize(toPosix(raw.trim())).replace(/^\.\//, '');
+}
+
+export function canonFsPath(absPath) {
+  const clean = toPosix(resolve(absPath));
+  return process.platform === 'win32' ? clean.toLowerCase() : clean;
+}
+
+export function isRegularFile(absPath) {
+  return statSync(absPath, { throwIfNoEntry: false })?.isFile() === true;
+}
+
+export function isDirectory(absPath) {
+  return statSync(absPath, { throwIfNoEntry: false })?.isDirectory() === true;
+}
+
+export function sha256Hex(text) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function isVirtualLibPath(fileName) {
+  const clean = toPosix(fileName);
+  return clean === VIRTUAL_LIB_PATH || clean.endsWith(VIRTUAL_LIB_PATH) || clean === '__theora_lib.d.ts';
+}
+
+function findTsConfigPath(rootDir, relFiles) {
+  const direct = resolve(rootDir, 'tsconfig.json');
+  if (isRegularFile(direct)) return direct;
+  const subdirs = new Set();
+  for (const rel of relFiles) {
+    const first = rel.split('/')[0];
+    if (first && first !== rel) subdirs.add(first);
+  }
+  if (subdirs.size === 1) {
+    const subCfg = resolve(rootDir, [...subdirs][0], 'tsconfig.json');
+    if (isRegularFile(subCfg)) return subCfg;
+  }
+  return null;
+}
+
+function loadCompilerOptions(rootDir, relFiles) {
+  const defaults = {
+    target: ts.ScriptTarget.ESNext,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    jsx: ts.JsxEmit.ReactJSX,
+    allowJs: true,
+    allowImportingTsExtensions: true,
+    resolveJsonModule: true,
+    noEmit: true,
+    skipLibCheck: true,
+  };
+  const cfgPath = findTsConfigPath(rootDir, relFiles);
+  if (!cfgPath) return { rawOptions: defaults, configDir: rootDir };
+  const read = ts.readConfigFile(cfgPath, p => (isRegularFile(p) ? readFileSync(p, 'utf8') : undefined));
+  if (read.error || !read.config) return { rawOptions: defaults, configDir: rootDir };
+  const configDir = dirname(cfgPath);
+  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, configDir);
+  return { rawOptions: { ...defaults, ...parsed.options, allowJs: true, noEmit: true, skipLibCheck: true }, configDir };
+}
+
+function resolveLibDir(rootDir, configDir, options) {
+  const candidates = [
+    resolve(configDir, 'node_modules/typescript/lib'),
+    resolve(rootDir, 'node_modules/typescript/lib'),
+    resolve(rootDir, 'web/node_modules/typescript/lib'),
+    dirname(ts.getDefaultLibFilePath(options)),
+  ];
+  const defaultName = ts.getDefaultLibFileName(options);
+  for (const dir of candidates) {
+    if (dir && isRegularFile(resolve(dir, defaultName))) return dir;
+  }
+  return null;
+}
+
+function prepareOptionsForHost(rootDir, configDir, rawOptions) {
+  const libDir = resolveLibDir(rootDir, configDir, rawOptions);
+  const options = { ...rawOptions };
+  if (!libDir) {
+    delete options.lib;
+    delete options.types;
+  }
+  return { options, libDir };
+}
+
+export function findWebRootForFile(rootDir, relFile) {
+  let dir = posix.dirname(relFile);
+  while (dir && dir !== '.') {
+    const absDir = resolve(rootDir, dir);
+    if (isRegularFile(resolve(absDir, 'vite.config.ts'))
+      || isRegularFile(resolve(absDir, 'vite.config.js'))
+      || isRegularFile(resolve(absDir, 'package.json'))) {
+      return dir;
+    }
+    const parent = posix.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return '';
+}
+
+export function createAnalysisProgram(rootDir, relFiles) {
+  const { rawOptions, configDir } = loadCompilerOptions(rootDir, relFiles);
+  const { options, libDir } = prepareOptionsForHost(rootDir, configDir, rawOptions);
+  const host = ts.createCompilerHost(options, true);
+  const origFileExists = host.fileExists.bind(host);
+  const origReadFile = host.readFile.bind(host);
+  const origGetSourceFile = host.getSourceFile.bind(host);
+  let virtualLibSf = null;
+
+  host.getCurrentDirectory = () => configDir;
+  host.getDefaultLibLocation = () => (libDir || '/');
+  host.getDefaultLibFileName = opts => (libDir ? resolve(libDir, ts.getDefaultLibFileName(opts)) : VIRTUAL_LIB_PATH);
+  host.fileExists = fileName => (isVirtualLibPath(fileName) ? true : origFileExists(fileName));
+  host.readFile = fileName => (isVirtualLibPath(fileName) ? VIRTUAL_LIB_DTS : origReadFile(fileName));
+  host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
+    if (isVirtualLibPath(fileName)) {
+      virtualLibSf ??= ts.createSourceFile(VIRTUAL_LIB_PATH, VIRTUAL_LIB_DTS, ts.ScriptTarget.Latest, true);
+      return virtualLibSf;
+    }
+    return origGetSourceFile(fileName, languageVersion, onError, shouldCreate);
+  };
+
+  const absToRel = new Map();
+  const relToAbs = new Map();
+  const rootNames = [];
+  for (const raw of relFiles) {
+    const rel = normalizeRelPath(raw);
+    const abs = resolve(rootDir, rel);
+    rootNames.push(abs);
+    relToAbs.set(rel, abs);
+    absToRel.set(canonFsPath(abs), rel);
+  }
+  const program = ts.createProgram(rootNames, options, host);
+  return { program, checker: program.getTypeChecker(), absToRel, relToAbs, rootNames };
+}
