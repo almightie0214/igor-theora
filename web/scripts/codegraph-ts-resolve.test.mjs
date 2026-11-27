@@ -171,3 +171,61 @@ test('built bundle records brace/negated import.meta.glob, ?raw, static .css, an
   assert.ok(inspectTargets.includes('src/assets.ts#var:workerText'));
   assert.ok(inspectTargets.includes('src/assets.ts#var:rawTheme'));
 });
+
+test('built bundle handles anonymous default classes and tsconfig paths aliases without external misclassification', async () => {
+  await ensureBundle();
+  const files = {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+        paths: { '@lib/*': ['./src/lib/*'] },
+      },
+    }),
+    'src/contracts.ts': 'export interface Runner { run(): number; }\n',
+    'src/anon.ts': [
+      "import type { Runner } from './contracts';",
+      'export default class implements Runner {',
+      '  run(): number { return 1; }',
+      '}',
+    ].join('\n'),
+    'src/plain-anon.ts': 'export default class { ping(): number { return 7; } }\n',
+    'src/use-anon.ts': [
+      "import type { Runner } from './contracts';",
+      "import Plain from './plain-anon';",
+      'export function runViaIface(r: Runner): number { return r.run(); }',
+      'export function runPlain(): number { return new Plain().ping(); }',
+    ].join('\n'),
+    'src/lib/helper.ts': [
+      'export function work(): number { return 99; }',
+      "console.log('helper-init');",
+    ].join('\n'),
+    'src/use-alias.ts': [
+      "import * as lib from '@lib/helper';",
+      'export function use(): number { return lib.work(); }',
+      "export function lazyUse() { return import('@lib/helper'); }",
+    ].join('\n'),
+  };
+  const reqFiles = Object.keys(files).filter(f => f.endsWith('.ts'));
+  const { data } = runIsolatedBundle(files, reqFiles);
+
+  assert.ok(edgeTargets(data, 'src/use-anon.ts#func:runViaIface').includes('src/anon.ts#method:default.run'));
+  assert.ok(edgeTargets(data, 'src/use-anon.ts#func:runPlain').includes('src/plain-anon.ts#method:default.ping'));
+
+  assert.ok(edgeTargets(data, 'src/use-alias.ts#func:use').includes('src/lib/helper.ts#func:work'));
+  assert.ok(edgeTargets(data, 'src/use-alias.ts#init:<init>').includes('src/lib/helper.ts#init:<init>'));
+  assert.ok(edgeTargets(data, 'src/use-alias.ts#func:lazyUse').includes('src/lib/helper.ts#init:<init>'));
+  assert.ok(data.decls.find(d => d.id === 'src/lib/helper.ts#init:<init>')?.body_hash.length > 0);
+  assert.equal(data.unresolved.filter(u => u.from === 'src/use-alias.ts#func:use').length, 0);
+
+  const missingAlias = runIsolatedBundle({
+    'tsconfig.json': files['tsconfig.json'],
+    'src/use-missing.ts': [
+      "import * as lib from '@lib/deleted';",
+      "import { directFn } from '@lib/deleted';",
+      'export function callMissing(): number { return lib.work() + directFn(); }',
+    ].join('\n'),
+  }, ['src/use-missing.ts']);
+  assert.ok(missingAlias.data.unresolved.some(u => u.from === 'src/use-missing.ts#func:callMissing' && u.name === 'work'));
+  assert.ok(missingAlias.data.unresolved.some(u => u.from === 'src/use-missing.ts#func:callMissing' && u.name === 'directFn'));
+});

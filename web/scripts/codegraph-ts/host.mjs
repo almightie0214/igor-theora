@@ -1,9 +1,25 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { dirname, posix, resolve } from 'node:path';
 import ts from 'typescript';
 
 export const VIRTUAL_LIB_PATH = '/__theora_lib.d.ts';
+const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const CODE_EXTS = new Set(SOURCE_EXTS);
+
+export function isAssetSpecifier(rawSpec) {
+  if (!rawSpec || (!rawSpec.startsWith('.') && !rawSpec.startsWith('/'))) return false;
+  if (rawSpec.includes('?')) return true;
+  const clean = rawSpec.split(/[?#]/, 1)[0];
+  const dot = clean.lastIndexOf('.');
+  return dot >= 0 && dot >= clean.lastIndexOf('/') && !CODE_EXTS.has(clean.slice(dot).toLowerCase());
+}
+
+export function formatSite(sf, pos) {
+  const { line, character } = sf.getLineAndCharacterOfPosition(pos);
+  return `${line + 1}:${character + 1}`;
+}
 
 const VIRTUAL_LIB_DTS = `
 interface PropertyKey {}
@@ -228,9 +244,95 @@ export function findWebRootForFile(rootDir, relFile) {
   return '';
 }
 
+export function resolveRelativeToFile(rootDir, ownerFile, rawTarget) {
+  const negate = rawTarget.startsWith('!');
+  const body = negate ? rawTarget.slice(1) : rawTarget;
+  let resolved;
+  if (body.startsWith('/')) {
+    const webRoot = findWebRootForFile(rootDir, ownerFile);
+    resolved = webRoot ? posix.normalize(posix.join(webRoot, body)) : posix.normalize(body.slice(1));
+  } else {
+    resolved = posix.normalize(posix.join(posix.dirname(ownerFile), body));
+  }
+  const clean = resolved.replace(/^\.\//, '');
+  return negate ? `!${clean}` : clean;
+}
+
+function resolveRelativeCodeFallback(rootDir, ownerRel, cleanSpec, relToAbs) {
+  if (!cleanSpec.startsWith('.') && !cleanSpec.startsWith('/')) return null;
+  const base = resolveRelativeToFile(rootDir, ownerRel, cleanSpec);
+  const candidates = [base];
+  const stripped = base.replace(/\.(?:m|c)?jsx?$/, '');
+  for (const ext of SOURCE_EXTS) {
+    candidates.push(`${base}${ext}`, `${base}/index${ext}`);
+    if (stripped !== base) candidates.push(`${stripped}${ext}`);
+  }
+  for (const c of candidates) {
+    const norm = normalizeRelPath(c);
+    if (relToAbs.has(norm)) return norm;
+  }
+  return null;
+}
+
+function matchesTsConfigPaths(cleanSpec, paths) {
+  if (!paths || typeof paths !== 'object') return false;
+  for (const pattern of Object.keys(paths)) {
+    const star = pattern.indexOf('*');
+    if (star < 0) {
+      if (cleanSpec === pattern) return true;
+      continue;
+    }
+    const pre = pattern.slice(0, star);
+    const suf = pattern.slice(star + 1);
+    if (cleanSpec.startsWith(pre) && cleanSpec.endsWith(suf) && cleanSpec.length >= pre.length + suf.length) return true;
+  }
+  return false;
+}
+
+function packageNameFromSpec(cleanSpec) {
+  if (!cleanSpec || cleanSpec.startsWith('.') || cleanSpec.startsWith('/')) return null;
+  const parts = cleanSpec.split('/');
+  if (cleanSpec.startsWith('@')) return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : null;
+  return parts[0] || null;
+}
+
+function existsInNodeModules(rootDir, configDir, cleanSpec) {
+  const pkg = packageNameFromSpec(cleanSpec);
+  if (!pkg) return false;
+  const bases = configDir === rootDir ? [rootDir] : [configDir, rootDir];
+  return bases.some(base => isDirectory(resolve(base, 'node_modules', pkg)));
+}
+
+function createModuleResolver(rootDir, configDir, options, host, absToRel, relToAbs) {
+  const cache = new Map();
+  return (ownerRel, rawSpec) => {
+    const cleanSpec = rawSpec.split(/[?#]/, 1)[0];
+    if (!cleanSpec) return null;
+    const key = `${ownerRel}\0${cleanSpec}`;
+    if (cache.has(key)) return cache.get(key);
+    let result = null;
+    const ownerAbs = relToAbs.get(ownerRel) ?? resolve(rootDir, ownerRel);
+    const resolved = ts.resolveModuleName(cleanSpec, ownerAbs, options, host).resolvedModule;
+    if (resolved?.resolvedFileName) {
+      const rel = absToRel.get(canonFsPath(resolved.resolvedFileName));
+      result = rel ? { kind: 'local', rel } : { kind: 'external' };
+    } else {
+      const localRel = resolveRelativeCodeFallback(rootDir, ownerRel, cleanSpec, relToAbs);
+      if (localRel) result = { kind: 'local', rel: localRel };
+      else if (isBuiltin(cleanSpec)) result = { kind: 'external' };
+      else if (!matchesTsConfigPaths(cleanSpec, options.paths) && existsInNodeModules(rootDir, configDir, cleanSpec)) {
+        result = { kind: 'external' };
+      }
+    }
+    cache.set(key, result);
+    return result;
+  };
+}
+
 export function createAnalysisProgram(rootDir, relFiles) {
   const { rawOptions, configDir } = loadCompilerOptions(rootDir, relFiles);
   const { options, libDir } = prepareOptionsForHost(rootDir, configDir, rawOptions);
+  if (options.paths && !options.pathsBasePath) options.pathsBasePath = configDir;
   const host = ts.createCompilerHost(options, true);
   const origFileExists = host.fileExists.bind(host);
   const origReadFile = host.readFile.bind(host);
@@ -261,5 +363,6 @@ export function createAnalysisProgram(rootDir, relFiles) {
     absToRel.set(canonFsPath(abs), rel);
   }
   const program = ts.createProgram(rootNames, options, host);
-  return { program, checker: program.getTypeChecker(), absToRel, relToAbs, rootNames };
+  const resolveModule = createModuleResolver(rootDir, configDir, options, host, absToRel, relToAbs);
+  return { program, checker: program.getTypeChecker(), absToRel, relToAbs, rootNames, resolveModule };
 }

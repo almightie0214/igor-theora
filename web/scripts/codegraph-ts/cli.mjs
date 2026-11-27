@@ -34,14 +34,14 @@ export function analyzeRequest({ rootDir, files }) {
     if (!isRegularFile(abs)) throw new Error(`source file not found: ${rel}`);
     rawByRel.set(rel, readFileSync(abs, 'utf8'));
   }
-  const { program, checker, absToRel, relToAbs } = createAnalysisProgram(rootDir, files);
+  const { program, checker, absToRel, relToAbs, resolveModule } = createAnalysisProgram(rootDir, files);
   const state = createDeclState();
   for (const rel of files) {
     const sf = program.getSourceFile(relToAbs.get(rel));
     if (sf) extractFileDecls(program, sf, rel, rawByRel.get(rel), state);
     process.stdout.write(`ts: ${rel}\n`);
   }
-  return analyzeAllEdges(program, checker, state, rootDir, absToRel, relToAbs);
+  return analyzeAllEdges(program, checker, state, rootDir, absToRel, relToAbs, resolveModule);
 }
 
 export function runCli(argv) {

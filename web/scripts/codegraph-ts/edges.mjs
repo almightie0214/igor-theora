@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import ts from 'typescript';
-import { canonFsPath, findWebRootForFile, isRegularFile, normalizeRelPath } from './host.mjs';
-import { formatSite, isAssetSpecifier } from './decls.mjs';
+import { canonFsPath, formatSite, isAssetSpecifier, isRegularFile, resolveRelativeToFile } from './host.mjs';
 
 const RE_CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
 const RE_CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:['"]([^'"]+)['"]|([^)\s;]+))/gi;
-const SOURCE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 const BUILTIN_GLOBALS = new Set([
   'console', 'Math', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt',
   'Promise', 'Map', 'Set', 'WeakMap', 'WeakSet', 'RegExp', 'Date', 'Error', 'TypeError', 'RangeError',
@@ -30,20 +28,6 @@ function addOrderedUnique(map, key, values) {
   }
 }
 
-function resolveRelativeToFile(rootDir, ownerFile, rawTarget) {
-  const negate = rawTarget.startsWith('!');
-  const body = negate ? rawTarget.slice(1) : rawTarget;
-  let resolved;
-  if (body.startsWith('/')) {
-    const webRoot = findWebRootForFile(rootDir, ownerFile);
-    resolved = webRoot ? posix.normalize(posix.join(webRoot, body)) : posix.normalize(body.slice(1));
-  } else {
-    resolved = posix.normalize(posix.join(posix.dirname(ownerFile), body));
-  }
-  const clean = resolved.replace(/^\.\//, '');
-  return negate ? `!${clean}` : clean;
-}
-
 function collectCssClosure(rootDir, startRel) {
   const out = [];
   const visited = new Set();
@@ -59,8 +43,7 @@ function collectCssClosure(rootDir, startRel) {
     for (const m of text.matchAll(RE_CSS_IMPORT)) {
       const raw = (m[1] || m[2] || '').trim();
       if (!raw || /^(?:https?:|data:|\/\/)/i.test(raw)) continue;
-      const clean = raw.split(/[?#]/, 1)[0];
-      const next = resolveRelativeToFile(rootDir, cur, clean);
+      const next = resolveRelativeToFile(rootDir, cur, raw.split(/[?#]/, 1)[0]);
       if (!visited.has(next)) queue.push(next);
     }
   }
@@ -68,27 +51,8 @@ function collectCssClosure(rootDir, startRel) {
 }
 
 function resolveAssetTargets(rootDir, ownerFile, rawSpec) {
-  const clean = rawSpec.split(/[?#]/, 1)[0];
-  const rel = resolveRelativeToFile(rootDir, ownerFile, clean);
-  if (rel.toLowerCase().endsWith('.css')) return collectCssClosure(rootDir, rel);
-  return [rel];
-}
-
-function resolveLocalCodeFile(rootDir, ownerFile, rawSpec, relToAbs) {
-  const clean = rawSpec.split(/[?#]/, 1)[0];
-  if (!clean || (!clean.startsWith('.') && !clean.startsWith('/'))) return null;
-  const base = resolveRelativeToFile(rootDir, ownerFile, clean);
-  const candidates = [base];
-  const stripped = base.replace(/\.(?:m|c)?jsx?$/, '');
-  for (const ext of SOURCE_EXTS) {
-    candidates.push(`${base}${ext}`, `${base}/index${ext}`);
-    if (stripped !== base) candidates.push(`${stripped}${ext}`);
-  }
-  for (const c of candidates) {
-    const norm = normalizeRelPath(c);
-    if (relToAbs.has(norm)) return norm;
-  }
-  return null;
+  const rel = resolveRelativeToFile(rootDir, ownerFile, rawSpec.split(/[?#]/, 1)[0]);
+  return rel.toLowerCase().endsWith('.css') ? collectCssClosure(rootDir, rel) : [rel];
 }
 
 function followAliases(checker, sym) {
@@ -112,22 +76,21 @@ function findImportDecl(node) {
   return null;
 }
 
-function isBareExternalImport(sym) {
-  const decls = sym?.declarations;
-  if (!decls || decls.length === 0) return false;
-  return decls.every(d => {
-    const imp = findImportDecl(d);
-    if (!imp || !isStringToken(imp.moduleSpecifier)) return false;
-    const spec = imp.moduleSpecifier.text;
-    return !spec.startsWith('.') && !spec.startsWith('/');
-  });
+function isConfirmedExternalImportDecl(decl, absToRel, resolveModule) {
+  const imp = findImportDecl(decl);
+  if (!imp || !isStringToken(imp.moduleSpecifier)) return false;
+  const ownerRel = absToRel.get(canonFsPath(decl.getSourceFile().fileName));
+  if (!ownerRel) return true;
+  return resolveModule(ownerRel, imp.moduleSpecifier.text)?.kind === 'external';
 }
 
-function isExternalSymbol(sym, absToRel) {
-  const decls = sym?.declarations;
+function isExternalSymbol(checker, sym, absToRel, resolveModule) {
+  if (!sym) return false;
+  const target = followAliases(checker, sym);
+  const decls = target?.declarations;
   if (!decls || decls.length === 0) return false;
-  if (decls.every(d => !absToRel.has(canonFsPath(d.getSourceFile().fileName)))) return true;
-  return isBareExternalImport(sym);
+  return decls.every(d => !absToRel.has(canonFsPath(d.getSourceFile().fileName))
+    || isConfirmedExternalImportDecl(d, absToRel, resolveModule));
 }
 
 function isAnyOrUnknown(type) {
@@ -142,9 +105,9 @@ function isEmptyObjectType(type) {
 
 function isInterfaceOrAbstractDecl(decl) {
   if (ts.isInterfaceDeclaration(decl) || ts.isTypeLiteralNode(decl)) return true;
-  const parent = decl.parent;
-  if (parent && (ts.isInterfaceDeclaration(parent) || ts.isTypeLiteralNode(parent))) return true;
-  if (parent && ts.isClassLike(parent) && parent.modifiers?.some(m => m.kind === ts.SyntaxKind.AbstractKeyword)) return true;
+  const p = decl.parent;
+  if (p && (ts.isInterfaceDeclaration(p) || ts.isTypeLiteralNode(p))) return true;
+  if (p && ts.isClassLike(p) && p.modifiers?.some(m => m.kind === ts.SyntaxKind.AbstractKeyword)) return true;
   return Boolean(decl.modifiers?.some(m => m.kind === ts.SyntaxKind.AbstractKeyword));
 }
 
@@ -175,6 +138,26 @@ function symbolToProjectDecls(checker, sym, state, absToRel, visited = new Set()
   return [...out];
 }
 
+function getClassInstanceType(checker, cls) {
+  const sym = (cls.name && checker.getSymbolAtLocation(cls.name)) || cls.symbol;
+  if (sym) {
+    const declared = checker.getDeclaredTypeOfSymbol(sym);
+    if (declared && !isAnyOrUnknown(declared)) return declared;
+  }
+  const clsType = checker.getTypeAtLocation(cls);
+  return checker.getSignaturesOfType(clsType, ts.SignatureKind.Construct)[0]?.getReturnType() ?? clsType;
+}
+
+function isCallableMemberDecl(id, state, checker, sym) {
+  const d = state.declsByID.get(id);
+  if (!d) return false;
+  if (d.kind === 'method') return d.name !== 'constructor';
+  if (d.kind === 'func') return true;
+  if (!sym?.declarations?.length) return false;
+  const t = checker.getTypeOfSymbolAtLocation(sym, sym.declarations[0]);
+  return checker.getSignaturesOfType(t, ts.SignatureKind.Call).length > 0;
+}
+
 function buildImplementorIndex(checker, state, absToRel) {
   const byMethod = new Map();
   const addImpl = (type, methods) => {
@@ -187,17 +170,12 @@ function buildImplementorIndex(checker, state, absToRel) {
     }
   };
   for (const { node: cls } of state.classImplementors) {
-    let instType = null;
-    if (cls.name) {
-      const sym = checker.getSymbolAtLocation(cls.name);
-      if (sym) instType = checker.getDeclaredTypeOfSymbol(sym);
-    } else {
-      instType = checker.getConstructSignaturesOfType(checker.getTypeAtLocation(cls))[0]?.getReturnType() ?? null;
-    }
+    const instType = getClassInstanceType(checker, cls);
     if (!instType) continue;
     const methods = new Map();
     for (const prop of instType.getProperties()) {
-      const ids = symbolToProjectDecls(checker, prop, state, absToRel);
+      const ids = symbolToProjectDecls(checker, prop, state, absToRel)
+        .filter(id => isCallableMemberDecl(id, state, checker, prop));
       if (ids.length > 0) methods.set(prop.name, ids);
     }
     addImpl(instType, methods);
@@ -233,7 +211,8 @@ function collectReceiverMethodDecls(checker, receiverType, state, absToRel, byMe
   for (const mt of members) {
     if (isAnyOrUnknown(mt) || isEmptyObjectType(mt)) continue;
     for (const prop of mt.getProperties()) {
-      const direct = symbolToProjectDecls(checker, prop, state, absToRel);
+      const direct = symbolToProjectDecls(checker, prop, state, absToRel)
+        .filter(id => isCallableMemberDecl(id, state, checker, prop));
       for (const id of direct) out.add(id);
       if (direct.length === 0) {
         for (const id of matchImplementorsForType(checker, mt, prop.name, byMethod)) out.add(id);
@@ -251,39 +230,61 @@ function extractStaticImportPrefix(expr) {
   return '';
 }
 
-function buildFileDeclIndex(state) {
+function isExportedCallableDecl(id, expSym, state, checker) {
+  const d = state.declsByID.get(id);
+  if (!d) return false;
+  if (d.kind === 'func' || d.kind === 'method') return true;
+  if (d.kind === 'type' && d.body_hash === '') return false;
+  const target = followAliases(checker, expSym);
+  const loc = target?.declarations?.[0] ?? expSym.declarations?.[0];
+  if (!loc) return false;
+  const t = checker.getTypeOfSymbolAtLocation(target || expSym, loc);
+  return checker.getSignaturesOfType(t, ts.SignatureKind.Call).length > 0
+    || checker.getSignaturesOfType(t, ts.SignatureKind.Construct).length > 0;
+}
+
+function buildExportedCallableIndex(program, checker, state, absToRel, relToAbs) {
   const byFile = new Map();
-  for (const d of state.decls) {
-    if (d.kind === 'type' && d.body_hash === '') continue;
-    if (d.kind === 'init' && d.body_hash === '') continue;
-    if (d.kind === 'test') continue;
-    let list = byFile.get(d.file);
-    if (!list) { list = []; byFile.set(d.file, list); }
-    list.push(d.id);
+  for (const [relPath, absPath] of relToAbs.entries()) {
+    if (state.brokenFiles.has(relPath)) continue;
+    const sf = program.getSourceFile(absPath);
+    const modSym = sf ? checker.getSymbolAtLocation(sf) : null;
+    if (!modSym) continue;
+    const set = new Set();
+    for (const expSym of checker.getExportsOfModule(modSym)) {
+      for (const id of symbolToProjectDecls(checker, expSym, state, absToRel)) {
+        if (isExportedCallableDecl(id, expSym, state, checker)) set.add(id);
+      }
+    }
+    if (set.size > 0) byFile.set(relPath, [...set].sort());
   }
   return byFile;
 }
 
 function collectMinimalFallbackDecls(ownerFile, ownerDeclID, ctx, prefix = '') {
   const out = new Set();
-  const addFileDecls = rel => {
-    for (const id of ctx.fileDecls.get(rel) ?? []) {
+  const addFile = (rel, includeInit) => {
+    for (const id of ctx.filePublicCallables.get(rel) ?? []) {
       if (id !== ownerDeclID) out.add(id);
+    }
+    if (includeInit) {
+      const initDecl = ctx.state.declsByID.get(`${rel}#init:<init>`);
+      if (initDecl?.body_hash) out.add(initDecl.id);
     }
   };
   if (prefix && (prefix.startsWith('.') || prefix.startsWith('/'))) {
     const resolved = resolveRelativeToFile(ctx.rootDir, ownerFile, prefix);
     const dirPrefix = resolved.endsWith('/') ? resolved : `${resolved}/`;
     for (const rel of ctx.relToAbs.keys()) {
-      if (rel.startsWith(resolved) || rel.startsWith(dirPrefix)) addFileDecls(rel);
+      if (rel.startsWith(resolved) || rel.startsWith(dirPrefix)) addFile(rel, true);
     }
     if (out.size > 0) return [...out].sort();
   }
   const dir = posix.dirname(ownerFile);
   for (const rel of ctx.relToAbs.keys()) {
-    if (posix.dirname(rel) === dir) addFileDecls(rel);
+    if (posix.dirname(rel) === dir) addFile(rel, false);
   }
-  for (const imp of ctx.fileDirectImports.get(ownerFile) ?? []) addFileDecls(imp);
+  for (const imp of ctx.fileDirectImports.get(ownerFile) ?? []) addFile(imp, false);
   return [...out].sort();
 }
 
@@ -297,10 +298,7 @@ function isImportMetaGlob(node) {
 function extractGlobPatterns(arg) {
   if (!arg) return [];
   if (isStringToken(arg)) return [arg.text];
-  if (ts.isArrayLiteralExpression(arg)) {
-    return arg.elements.filter(isStringToken).map(el => el.text);
-  }
-  return [];
+  return ts.isArrayLiteralExpression(arg) ? arg.elements.filter(isStringToken).map(el => el.text) : [];
 }
 
 function recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx) {
@@ -320,25 +318,26 @@ function resolvePropertyTargets(callNode, receiverType, propName, ctx) {
   if (targets.size === 0 || isIface) {
     for (const id of matchImplementorsForType(ctx.checker, receiverType, propName, ctx.byMethod)) targets.add(id);
   }
-  return { propSym, isIface, targets };
+  return { propSym, targets };
 }
 
 function handlePropertyCall(callNode, receiver, propName, ownerDeclID, sf, ctx) {
   const site = `${ctx.relPath}:${formatSite(sf, callNode.getStart(sf))}`;
   const recvSym = ts.isIdentifier(receiver) ? ctx.checker.getSymbolAtLocation(receiver) : null;
-  if (recvSym && isBareExternalImport(recvSym)) return;
   const receiverType = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(receiver));
   if (isAnyOrUnknown(receiverType)) {
+    if (recvSym && isExternalSymbol(ctx.checker, recvSym, ctx.absToRel, ctx.resolveModule)) return;
     ctx.unresolved.push({ site, from: ownerDeclID, language: 'ts', name: propName });
     return;
   }
-  const { propSym, isIface, targets } = resolvePropertyTargets(callNode, receiverType, propName, ctx);
+  const { propSym, targets } = resolvePropertyTargets(callNode, receiverType, propName, ctx);
   if (targets.size > 0) {
     for (const to of targets) ctx.addEdge(ownerDeclID, to, site);
     return;
   }
-  if ((propSym && isExternalSymbol(propSym, ctx.absToRel)) || (ts.isIdentifier(receiver) && BUILTIN_GLOBALS.has(receiver.text))) return;
-  if (propSym?.declarations?.length > 0 && isIface) return;
+  if (isExternalSymbol(ctx.checker, propSym, ctx.absToRel, ctx.resolveModule)
+    || isExternalSymbol(ctx.checker, recvSym, ctx.absToRel, ctx.resolveModule)
+    || (ts.isIdentifier(receiver) && BUILTIN_GLOBALS.has(receiver.text))) return;
   ctx.unresolved.push({ site, from: ownerDeclID, language: 'ts', name: propName });
 }
 
@@ -371,8 +370,8 @@ function handleDynamicImport(callNode, ownerDeclID, sf, ctx) {
       addOrderedUnique(ctx.filePatterns, ownerDeclID, resolveAssetTargets(ctx.rootDir, ctx.relPath, rawSpec));
       return;
     }
-    const target = resolveLocalCodeFile(ctx.rootDir, ctx.relPath, rawSpec, ctx.relToAbs);
-    if (target) ctx.addEdge(ownerDeclID, `${target}#init:<init>`, site);
+    const mod = ctx.resolveModule(ctx.relPath, rawSpec);
+    if (mod?.kind === 'local') ctx.addEdge(ownerDeclID, `${mod.rel}#init:<init>`, site);
     return;
   }
   const prefix = arg0 ? extractStaticImportPrefix(arg0) : '';
@@ -380,14 +379,15 @@ function handleDynamicImport(callNode, ownerDeclID, sf, ctx) {
   recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx);
 }
 
-function isLocalValueSymbol(sym, checker) {
+function isInlineLocalFunc(sym) {
   const decls = sym?.declarations;
   if (!decls || decls.length === 0) return false;
-  const isLocal = decls.every(d => ts.isParameter(d) || ts.isVariableDeclaration(d)
-    || ts.isBindingElement(d) || ts.isFunctionDeclaration(d) || ts.isFunctionExpression(d));
-  if (!isLocal) return false;
-  const t = checker.getTypeOfSymbolAtLocation(sym, decls[0]);
-  return !isAnyOrUnknown(t);
+  return decls.every(d => {
+    if (ts.isFunctionDeclaration(d) && d.body) return true;
+    if (!ts.isVariableDeclaration(d) || !d.initializer) return false;
+    if (!ts.isVariableDeclarationList(d.parent) || !(d.parent.flags & ts.NodeFlags.Const)) return false;
+    return ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer);
+  });
 }
 
 function handleDirectCallOrNew(node, ownerDeclID, sf, ctx) {
@@ -404,7 +404,7 @@ function handleDirectCallOrNew(node, ownerDeclID, sf, ctx) {
     for (const to of targets) ctx.addEdge(ownerDeclID, to, site);
     return;
   }
-  if (sym && (isExternalSymbol(sym, ctx.absToRel) || isLocalValueSymbol(sym, ctx.checker))) return;
+  if (isExternalSymbol(ctx.checker, sym, ctx.absToRel, ctx.resolveModule) || isInlineLocalFunc(sym)) return;
   if (ts.isIdentifier(callee) && !BUILTIN_GLOBALS.has(callee.text)) {
     ctx.unresolved.push({ site, from: ownerDeclID, language: 'ts', name: callee.text });
   }
@@ -415,15 +415,23 @@ function handleJsxTag(tagName, ownerDeclID, sf, ctx) {
   const sym = ctx.checker.getSymbolAtLocation(tagName);
   const targets = symbolToProjectDecls(ctx.checker, sym, ctx.state, ctx.absToRel);
   const site = `${ctx.relPath}:${formatSite(sf, tagName.getStart(sf))}`;
-  for (const to of targets) ctx.addEdge(ownerDeclID, to, site);
+  if (targets.length > 0) {
+    for (const to of targets) ctx.addEdge(ownerDeclID, to, site);
+    return;
+  }
+  if (isExternalSymbol(ctx.checker, sym, ctx.absToRel, ctx.resolveModule) || isInlineLocalFunc(sym)) return;
+  if (ts.isIdentifier(tagName) && !BUILTIN_GLOBALS.has(tagName.text)) {
+    ctx.unresolved.push({ site, from: ownerDeclID, language: 'ts', name: tagName.text });
+  }
 }
 
 function isDeclarationNameNode(node) {
   const p = node.parent;
   if (!p) return false;
+  if (ts.isBindingElement(p) && (p.name === node || p.propertyName === node)) return true;
   if ((ts.isFunctionLike(p) || ts.isClassLike(p) || ts.isVariableDeclaration(p)
     || ts.isParameter(p) || ts.isPropertyDeclaration(p) || ts.isPropertyAssignment(p)
-    || ts.isBindingElement(p) || ts.isEnumMember(p)) && p.name === node) return true;
+    || ts.isEnumMember(p)) && p.name === node) return true;
   return ts.isImportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p);
 }
 
@@ -437,7 +445,8 @@ function isNestedOwnedDecl(node, rootNode, ownerDeclID, state) {
   if (node === rootNode) return false;
   const owned = state.nodeToDeclID.get(node);
   if (!owned || owned === ownerDeclID) return false;
-  return ts.isFunctionLike(node) || ts.isClassLike(node) || ts.isMethodDeclaration(node);
+  return ts.isFunctionLike(node) || ts.isClassLike(node)
+    || ts.isMethodDeclaration(node) || ts.isPropertyDeclaration(node);
 }
 
 function handleCallLikeNode(node, ownerDeclID, sf, ctx) {
@@ -507,12 +516,10 @@ function walkNodeForEdges(node, ownerDeclID, sf, ctx, rootNode) {
 
 function getRuntimeModuleSpec(stmt) {
   if (ts.isImportDeclaration(stmt)) {
-    if (stmt.importClause?.isTypeOnly || !isStringToken(stmt.moduleSpecifier)) return null;
-    return stmt.moduleSpecifier.text;
+    return (stmt.importClause?.isTypeOnly || !isStringToken(stmt.moduleSpecifier)) ? null : stmt.moduleSpecifier.text;
   }
   if (ts.isExportDeclaration(stmt)) {
-    if (stmt.isTypeOnly || !stmt.moduleSpecifier || !isStringToken(stmt.moduleSpecifier)) return null;
-    return stmt.moduleSpecifier.text;
+    return (stmt.isTypeOnly || !stmt.moduleSpecifier || !isStringToken(stmt.moduleSpecifier)) ? null : stmt.moduleSpecifier.text;
   }
   return null;
 }
@@ -526,26 +533,19 @@ function scanSingleImportStmt(stmt, sf, relPath, initID, directImports, ctx) {
     for (const owner of bindingIDs?.length ? bindingIDs : [initID]) addOrderedUnique(ctx.filePatterns, owner, targets);
     return;
   }
-  const targetFile = resolveLocalCodeFile(ctx.rootDir, relPath, rawSpec, ctx.relToAbs);
-  if (targetFile && targetFile !== relPath) {
-    directImports.add(targetFile);
-    ctx.addEdge(initID, `${targetFile}#init:<init>`, `${relPath}:${formatSite(sf, stmt.getStart(sf))}`);
+  const mod = ctx.resolveModule(relPath, rawSpec);
+  if (mod?.kind === 'local' && mod.rel !== relPath) {
+    directImports.add(mod.rel);
+    ctx.addEdge(initID, `${mod.rel}#init:<init>`, `${relPath}:${formatSite(sf, stmt.getStart(sf))}`);
   }
-}
-
-function scanModuleImports(sf, relPath, ctx) {
-  const initID = `${relPath}#init:<init>`;
-  const directImports = new Set();
-  for (const stmt of sf.statements) scanSingleImportStmt(stmt, sf, relPath, initID, directImports, ctx);
-  ctx.fileDirectImports.set(relPath, directImports);
 }
 
 function linkInitStatement(stmt, initID, sf, ctx) {
   const site = `${ctx.relPath}:${formatSite(sf, stmt.getStart(sf))}`;
   if (ts.isVariableStatement(stmt)) {
     for (const vd of stmt.declarationList.declarations) {
-      const id = ctx.state.nodeToDeclID.get(vd);
-      if (id) ctx.addEdge(initID, id, site);
+      const ids = ctx.state.varDeclBindings.get(vd) ?? [];
+      for (const id of ids) ctx.addEdge(initID, id, site);
     }
     return;
   }
@@ -608,16 +608,14 @@ function walkInitAndDeclaredSites(program, state, relToAbs, ctx) {
   }
 }
 
-export function analyzeAllEdges(program, checker, state, rootDir, absToRel, relToAbs) {
+export function analyzeAllEdges(program, checker, state, rootDir, absToRel, relToAbs, resolveModule) {
   const edges = [];
   const ctx = {
-    rootDir, checker, state, absToRel, relToAbs,
+    rootDir, checker, state, absToRel, relToAbs, resolveModule,
     byMethod: buildImplementorIndex(checker, state, absToRel),
-    fileDecls: buildFileDeclIndex(state),
-    fileDirectImports: new Map(),
-    unresolved: [], dynamicSites: [],
-    stringRefs: new Map(), filePatterns: new Map(),
-    relPath: '',
+    filePublicCallables: buildExportedCallableIndex(program, checker, state, absToRel, relToAbs),
+    fileDirectImports: new Map(), unresolved: [], dynamicSites: [],
+    stringRefs: new Map(), filePatterns: new Map(), relPath: '',
     addEdge(from, to, site) {
       if (from && to && from !== to) edges.push({ from, to, kind: 'resolved', site });
     },
@@ -625,12 +623,13 @@ export function analyzeAllEdges(program, checker, state, rootDir, absToRel, relT
   for (const [relPath, absPath] of relToAbs.entries()) {
     if (state.brokenFiles.has(relPath)) continue;
     const sf = program.getSourceFile(absPath);
-    if (sf) scanModuleImports(sf, relPath, ctx);
+    if (!sf) continue;
+    const directImports = new Set();
+    for (const stmt of sf.statements) scanSingleImportStmt(stmt, sf, relPath, `${relPath}#init:<init>`, directImports, ctx);
+    ctx.fileDirectImports.set(relPath, directImports);
   }
   for (const d of state.decls) {
-    if (d.kind !== 'init' && !(d.kind === 'type' && d.body_hash === '')) {
-      ctx.addEdge(d.id, `${d.file}#init:<init>`, '');
-    }
+    if (d.kind !== 'init' && !(d.kind === 'type' && d.body_hash === '')) ctx.addEdge(d.id, `${d.file}#init:<init>`, '');
   }
   walkDeclAndTestEntries(program, state, relToAbs, ctx);
   walkInitAndDeclaredSites(program, state, relToAbs, ctx);

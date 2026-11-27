@@ -178,16 +178,100 @@ test('computes <init> side-effect hashes, empty pure type BodyHash, and type-era
     'src/pure.ts': 'export function add(a: number, b: number): number { return a - b; }\n',
   }, ['src/pure.ts']);
   assert.notEqual(declByID(v3, 'src/pure.ts#func:add').body_hash, declByID(v1, 'src/pure.ts#func:add').body_hash);
+
+  const opsA = runBundle({
+    'src/ops.ts': [
+      'function dec(_n: number) { return (_t: unknown, _k?: unknown) => {}; }',
+      'function inject(_k: string) { return (_t: unknown, _p?: unknown, _i?: unknown) => {}; }',
+      'export function unary(x: number): number { return +x; }',
+      'export function step(x: number): number { return x++; }',
+      'export class Box {',
+      '  x: number = 1;',
+      '  constructor(@inject("a") _v: number) {}',
+      '  m(): number { return 1; }',
+      '  @dec(1) run = () => 0;',
+      '}',
+    ].join('\n'),
+  }, ['src/ops.ts']);
+  const opsB = runBundle({
+    'src/ops.ts': [
+      'function dec(_n: number) { return (_t: unknown, _k?: unknown) => {}; }',
+      'function inject(_k: string) { return (_t: unknown, _p?: unknown, _i?: unknown) => {}; }',
+      'export function unary(x: number): number { return -x; }',
+      'export function step(x: number): number { return x--; }',
+      'export class Box {',
+      '  static x: number = 1;',
+      '  constructor(@inject("b") _v: number) {}',
+      '  static m(): number { return 1; }',
+      '  @dec(2) run = () => 0;',
+      '}',
+    ].join('\n'),
+  }, ['src/ops.ts']);
+  assert.notEqual(declByID(opsA, 'src/ops.ts#func:unary').body_hash, declByID(opsB, 'src/ops.ts#func:unary').body_hash);
+  assert.notEqual(declByID(opsA, 'src/ops.ts#func:step').body_hash, declByID(opsB, 'src/ops.ts#func:step').body_hash);
+  assert.notEqual(declByID(opsA, 'src/ops.ts#type:Box').body_hash, declByID(opsB, 'src/ops.ts#type:Box').body_hash);
+  assert.notEqual(declByID(opsA, 'src/ops.ts#method:Box.m').body_hash, declByID(opsB, 'src/ops.ts#method:Box.m').body_hash);
+  assert.notEqual(declByID(opsA, 'src/ops.ts#method:Box.run').body_hash, declByID(opsB, 'src/ops.ts#method:Box.run').body_hash);
+  assert.notEqual(declByID(opsA, 'src/ops.ts#method:Box.constructor').body_hash, declByID(opsB, 'src/ops.ts#method:Box.constructor').body_hash);
+  assert.ok(declByID(opsA, 'src/ops.ts#init:<init>').body_hash.length > 0);
+  assert.ok(edgeTargets(opsA, 'src/ops.ts#method:Box.run').includes('src/ops.ts#func:dec'));
 });
 
-test('handles //theora:calls, minimal expansion for computed/dynamic calls, any unresolved sites, and StringRefs', async () => {
+test('extracts destructured variable bindings with full binding context and ancestor default edges', async () => {
+  await ensureBundle();
+  const destr1 = runBundle({
+    'src/destr.ts': [
+      'export function makeFallback() { return { deep: 1 }; }',
+      'export const { value } = { value: 1 };',
+      'export const [slot] = [1, 2];',
+      'export const { nested: { deep } = makeFallback() } = {};',
+      'export function readObj(): number { return value; }',
+      'export function readArr(): number { return slot + deep; }',
+    ].join('\n'),
+  }, ['src/destr.ts']);
+  const destr2 = runBundle({
+    'src/destr.ts': [
+      'export function makeFallback() { return { deep: 1 }; }',
+      'export const { value } = { value: 2 };',
+      'export const [, slot] = [1, 2];',
+      'export const { nested: { deep } = { deep: 2 } } = {};',
+      'export function readObj(): number { return value; }',
+      'export function readArr(): number { return slot + deep; }',
+    ].join('\n'),
+  }, ['src/destr.ts']);
+  assert.ok(declByID(destr1, 'src/destr.ts#var:value').body_hash.length > 0);
+  assert.notEqual(declByID(destr1, 'src/destr.ts#var:value').body_hash, declByID(destr2, 'src/destr.ts#var:value').body_hash);
+  assert.notEqual(declByID(destr1, 'src/destr.ts#var:slot').body_hash, declByID(destr2, 'src/destr.ts#var:slot').body_hash);
+  assert.notEqual(declByID(destr1, 'src/destr.ts#var:deep').body_hash, declByID(destr2, 'src/destr.ts#var:deep').body_hash);
+  assert.ok(edgeTargets(destr1, 'src/destr.ts#var:deep').includes('src/destr.ts#func:makeFallback'));
+  assert.ok(edgeTargets(destr1, 'src/destr.ts#func:readObj').includes('src/destr.ts#var:value'));
+  assert.ok(edgeTargets(destr1, 'src/destr.ts#func:readArr').includes('src/destr.ts#var:slot'));
+  assert.ok(edgeTargets(destr1, 'src/destr.ts#func:readArr').includes('src/destr.ts#var:deep'));
+});
+
+test('handles //theora:calls, minimal expansion for computed/dynamic calls, unresolved sites, and StringRefs', async () => {
   await ensureBundle();
   const files = {
-    'src/plugins/alpha.ts': 'export function runAlpha() { return 1; }\n',
+    'src/plugins/alpha.ts': 'export function runAlpha() { return 1; }\nfunction secretPlugin() { return 0; }\nexport const pluginVersion = 1;\n',
     'src/plugins/beta.ts': 'export function runBeta() { return 2; }\n',
+    'src/peer.ts': [
+      'function hiddenPeer() { return 1; }',
+      'const privateCount = 1;',
+      'export const exportedCount = 2;',
+      'export function visiblePeer() { return 3; }',
+      'export const visibleArrow = () => 4;',
+    ].join('\n'),
+    'src/imported/mod.ts': [
+      'function hiddenImported() { return 1; }',
+      'export const importedData = 5;',
+      'export function visibleImported() { return 6; }',
+    ].join('\n'),
     'src/other/unrelated.ts': 'export function stayOut() { return 3; }\n',
     'src/dispatch.ts': [
+      "import { visibleImported } from './imported/mod';",
+      'export interface Handler { run(): void; }',
       'export class Router {',
+      "  readonly label = 'router';",
       '  goA() { return 1; }',
       '  goB() { return 2; }',
       '}',
@@ -202,46 +286,64 @@ test('handles //theora:calls, minimal expansion for computed/dynamic calls, any 
       '  return import(`./plugins/${name}.ts`);',
       '}',
       'export function undeclaredOpaqueImport(mod: string) {',
+      '  visibleImported();',
       '  return import(mod);',
       '}',
       'export function callAny(target: any) {',
       "  const label = 'goal.status.running';",
       '  target.mysteryMethod(label);',
       '}',
+      'export function invokeHandler(h: Handler) { h.run(); }',
+      'export function invokeCallback(run: () => void) {',
+      '  const inlineHelper = () => 1;',
+      '  inlineHelper();',
+      '  run();',
+      '}',
     ].join('\n'),
   };
   const data = runBundle(files, Object.keys(files));
 
   const declDisp = declByID(data, 'src/dispatch.ts#func:declaredDispatch');
-  assert.deepEqual(declDisp?.dynamic_targets, ['src/plugins/*']);
-  assert.ok(!declDisp?.undeclared_dynamic);
+  assert.deepEqual(declDisp.dynamic_targets, ['src/plugins/*']);
+  assert.ok(!declDisp.undeclared_dynamic);
   const declaredSite = data.dynamic_sites.find(s => s.from === declDisp.id);
-  assert.deepEqual(declaredSite?.declared, ['src/plugins/*']);
+  assert.deepEqual(declaredSite.declared, ['src/plugins/*']);
 
   const undRouter = declByID(data, 'src/dispatch.ts#func:undeclaredRouter');
-  assert.equal(undRouter?.undeclared_dynamic, true);
-  const routerSite = data.dynamic_sites.find(s => s.from === undRouter.id);
-  assert.ok(routerSite?.fallbacks.includes('src/dispatch.ts#method:Router.goA'));
-  assert.ok(routerSite?.fallbacks.includes('src/dispatch.ts#method:Router.goB'));
-  assert.ok(!routerSite?.fallbacks.includes('src/other/unrelated.ts#func:stayOut'));
+  assert.equal(undRouter.undeclared_dynamic, true);
+  const routerFallbacks = data.dynamic_sites.find(s => s.from === undRouter.id).fallbacks;
+  assert.ok(routerFallbacks.includes('src/dispatch.ts#method:Router.goA'));
+  assert.ok(routerFallbacks.includes('src/dispatch.ts#method:Router.goB'));
+  assert.ok(!routerFallbacks.includes('src/other/unrelated.ts#func:stayOut'));
+  assert.ok(!routerFallbacks.includes('src/peer.ts#func:hiddenPeer'));
 
   const undPlugin = declByID(data, 'src/dispatch.ts#func:undeclaredPlugin');
-  assert.equal(undPlugin?.undeclared_dynamic, true);
-  const pluginSite = data.dynamic_sites.find(s => s.from === undPlugin.id);
-  assert.ok(pluginSite?.fallbacks.includes('src/plugins/alpha.ts#func:runAlpha'));
-  assert.ok(pluginSite?.fallbacks.includes('src/plugins/beta.ts#func:runBeta'));
-  assert.ok(!pluginSite?.fallbacks.includes('src/other/unrelated.ts#func:stayOut'));
+  assert.equal(undPlugin.undeclared_dynamic, true);
+  const pluginFallbacks = data.dynamic_sites.find(s => s.from === undPlugin.id).fallbacks;
+  assert.ok(pluginFallbacks.includes('src/plugins/alpha.ts#func:runAlpha'));
+  assert.ok(pluginFallbacks.includes('src/plugins/beta.ts#func:runBeta'));
+  assert.ok(!pluginFallbacks.includes('src/plugins/alpha.ts#func:secretPlugin'));
+  assert.ok(!pluginFallbacks.includes('src/plugins/alpha.ts#var:pluginVersion'));
+  assert.ok(!pluginFallbacks.includes('src/other/unrelated.ts#func:stayOut'));
 
   const undOpaque = declByID(data, 'src/dispatch.ts#func:undeclaredOpaqueImport');
-  assert.equal(undOpaque?.undeclared_dynamic, true);
-  const opaqueSite = data.dynamic_sites.find(s => s.from === undOpaque.id);
-  assert.ok(opaqueSite?.fallbacks.includes('src/dispatch.ts#func:declaredDispatch'));
-  assert.ok(!opaqueSite?.fallbacks.includes('src/other/unrelated.ts#func:stayOut'));
+  assert.equal(undOpaque.undeclared_dynamic, true);
+  const opaqueFallbacks = data.dynamic_sites.find(s => s.from === undOpaque.id).fallbacks;
+  assert.ok(opaqueFallbacks.includes('src/peer.ts#func:visiblePeer'));
+  assert.ok(opaqueFallbacks.includes('src/peer.ts#func:visibleArrow'));
+  assert.ok(opaqueFallbacks.includes('src/imported/mod.ts#func:visibleImported'));
+  assert.ok(!opaqueFallbacks.includes('src/peer.ts#func:hiddenPeer'));
+  assert.ok(!opaqueFallbacks.includes('src/peer.ts#var:privateCount'));
+  assert.ok(!opaqueFallbacks.includes('src/peer.ts#var:exportedCount'));
+  assert.ok(!opaqueFallbacks.includes('src/imported/mod.ts#func:hiddenImported'));
+  assert.ok(!opaqueFallbacks.includes('src/imported/mod.ts#var:importedData'));
+  assert.ok(!opaqueFallbacks.includes('src/other/unrelated.ts#func:stayOut'));
 
   const anySite = data.unresolved.find(u => u.from === 'src/dispatch.ts#func:callAny' && u.name === 'mysteryMethod');
-  assert.ok(anySite, 'expected unresolved site for any receiver call');
   assert.equal(anySite.language, 'ts');
-
+  assert.ok(data.unresolved.some(u => u.from === 'src/dispatch.ts#func:invokeHandler' && u.name === 'run'));
+  assert.ok(data.unresolved.some(u => u.from === 'src/dispatch.ts#func:invokeCallback' && u.name === 'run'));
+  assert.ok(!data.unresolved.some(u => u.from === 'src/dispatch.ts#func:invokeCallback' && u.name === 'inlineHelper'));
   assert.deepEqual(data.string_refs['goal.status.running'], ['src/dispatch.ts#func:callAny']);
 });
 

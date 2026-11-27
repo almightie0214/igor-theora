@@ -1,50 +1,15 @@
 import ts from 'typescript';
-import { sha256Hex } from './host.mjs';
+import { isAssetSpecifier, sha256Hex } from './host.mjs';
 
-const CODE_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 const TEST_FNS = new Set(['it', 'test']);
 const DESCRIBE_FNS = new Set(['describe', 'suite']);
 const HOOK_FNS = new Set(['beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'before', 'after']);
-const PURE_UNARY = new Set([
-  ts.SyntaxKind.MinusToken,
-  ts.SyntaxKind.PlusToken,
-  ts.SyntaxKind.ExclamationToken,
-  ts.SyntaxKind.TildeToken,
-]);
-const PARAM_PROP_MODS = new Set([
-  ts.SyntaxKind.PublicKeyword,
-  ts.SyntaxKind.PrivateKeyword,
-  ts.SyntaxKind.ProtectedKeyword,
-  ts.SyntaxKind.ReadonlyKeyword,
-]);
-const SKIP_MODS = new Set([
-  ...PARAM_PROP_MODS,
-  ts.SyntaxKind.OverrideKeyword,
-  ts.SyntaxKind.AbstractKeyword,
-  ts.SyntaxKind.DeclareKeyword,
-]);
+const PURE_UNARY = new Set([ts.SyntaxKind.MinusToken, ts.SyntaxKind.PlusToken, ts.SyntaxKind.ExclamationToken, ts.SyntaxKind.TildeToken]);
+const PARAM_PROP_MODS = new Set([ts.SyntaxKind.PublicKeyword, ts.SyntaxKind.PrivateKeyword, ts.SyntaxKind.ProtectedKeyword, ts.SyntaxKind.ReadonlyKeyword]);
+const SKIP_MODS = new Set([...PARAM_PROP_MODS, ts.SyntaxKind.OverrideKeyword, ts.SyntaxKind.AbstractKeyword, ts.SyntaxKind.DeclareKeyword]);
 
-export function isAssetSpecifier(rawSpec) {
-  if (!rawSpec || (!rawSpec.startsWith('.') && !rawSpec.startsWith('/'))) return false;
-  if (rawSpec.includes('?')) return true;
-  const clean = rawSpec.split(/[?#]/, 1)[0];
-  const dot = clean.lastIndexOf('.');
-  if (dot < 0 || dot < clean.lastIndexOf('/')) return false;
-  return !CODE_EXTS.has(clean.slice(dot).toLowerCase());
-}
-
-export function formatSite(sf, pos) {
-  const { line, character } = sf.getLineAndCharacterOfPosition(pos);
-  return `${line + 1}:${character + 1}`;
-}
-
-export function hasModifier(node, kind) {
-  return Boolean(node.modifiers?.some(m => m.kind === kind));
-}
-
-function isStringToken(node) {
-  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
-}
+export const hasModifier = (node, kind) => Boolean(node.modifiers?.some(m => m.kind === kind));
+const isStringToken = node => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
 
 function unwrapExpr(expr) {
   let cur = expr;
@@ -87,11 +52,15 @@ function isPureObjProp(prop) {
   return false;
 }
 
+function hasDecorators(node) {
+  return Boolean(node?.modifiers?.some(m => ts.isDecorator(m)));
+}
+
 function isPureClassStmt(stmt) {
-  const hasDec = stmt.modifiers?.some(m => ts.isDecorator(m));
-  if (hasDec) return false;
+  if (hasDecorators(stmt)) return false;
   return stmt.members.every(m => {
-    if (ts.isClassStaticBlockDeclaration(m)) return false;
+    if (ts.isClassStaticBlockDeclaration(m) || hasDecorators(m)) return false;
+    if (ts.isFunctionLike(m) && m.parameters.some(hasDecorators)) return false;
     return !hasModifier(m, ts.SyntaxKind.StaticKeyword) || !ts.isPropertyDeclaration(m)
       || !m.initializer || isPureExpr(m.initializer);
   });
@@ -118,17 +87,28 @@ function shouldSkipRuntimeNode(node) {
 
 function pushParamRuntimeTokens(param, sf, out, isCtor) {
   if (ts.isIdentifier(param.name) && param.name.text === 'this') return;
+  pushDecorators(param, sf, out);
   if (isCtor && param.modifiers?.some(m => PARAM_PROP_MODS.has(m.kind))) out.push('paramProp');
   if (param.dotDotDotToken) out.push('...');
   pushRuntimeTokens(param.name, sf, out);
-  if (param.initializer) {
-    out.push('=');
-    pushRuntimeTokens(param.initializer, sf, out);
-  }
+  if (param.initializer) { out.push('='); pushRuntimeTokens(param.initializer, sf, out); }
+}
+
+function pushDecorators(node, sf, out) {
+  for (const m of node.modifiers ?? []) { if (ts.isDecorator(m)) pushRuntimeTokens(m, sf, out); }
+}
+
+function pushScalarRuntimeProps(node, out) {
+  if (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) out.push(`op:${node.operator}`);
+  else if (ts.isMetaProperty(node)) out.push(`meta:${node.keywordToken}`);
+  else if (ts.isVariableDeclarationList(node)) out.push(`vf:${node.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)}`);
+  if (hasModifier(node, ts.SyntaxKind.StaticKeyword)) out.push('static');
 }
 
 function pushFuncRuntimeTokens(node, sf, out) {
   out.push(`fn:${node.kind}`);
+  pushDecorators(node, sf, out);
+  if (hasModifier(node, ts.SyntaxKind.StaticKeyword)) out.push('static');
   if (hasModifier(node, ts.SyntaxKind.AsyncKeyword)) out.push('async');
   if (node.asteriskToken) out.push('*');
   if (node.name) pushRuntimeTokens(node.name, sf, out);
@@ -148,18 +128,13 @@ function pushCallRuntimeTokens(node, sf, out) {
   out.push(')');
 }
 
-function isTypeWrapperExpr(node) {
-  return ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
-    || ts.isTypeAssertionExpression(node) || ts.isNonNullExpression(node);
-}
+const isTypeWrapperExpr = node => ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
+  || ts.isTypeAssertionExpression(node) || ts.isNonNullExpression(node);
 
 function pushRuntimeTokens(node, sf, out) {
   if (!node || shouldSkipRuntimeNode(node)) return;
   if (isTypeWrapperExpr(node)) { pushRuntimeTokens(node.expression, sf, out); return; }
-  if (ts.isParenthesizedExpression(node) && isTypeWrapperExpr(node.expression)) {
-    pushRuntimeTokens(node.expression.expression, sf, out);
-    return;
-  }
+  if (ts.isParenthesizedExpression(node) && isTypeWrapperExpr(node.expression)) { pushRuntimeTokens(node.expression.expression, sf, out); return; }
   if (ts.isFunctionLike(node)) { pushFuncRuntimeTokens(node, sf, out); return; }
   if (ts.isCallExpression(node) || ts.isNewExpression(node)) { pushCallRuntimeTokens(node, sf, out); return; }
   if (ts.isVariableDeclaration(node)) {
@@ -168,36 +143,25 @@ function pushRuntimeTokens(node, sf, out) {
     if (node.initializer) { out.push('='); pushRuntimeTokens(node.initializer, sf, out); }
     return;
   }
-  if (ts.isTaggedTemplateExpression(node)) {
-    pushRuntimeTokens(node.tag, sf, out);
-    pushRuntimeTokens(node.template, sf, out);
-    return;
-  }
-  if (node.getChildCount(sf) === 0) {
-    out.push(`${node.kind}:${node.getText(sf)}`);
-    return;
-  }
+  if (ts.isTaggedTemplateExpression(node)) { pushRuntimeTokens(node.tag, sf, out); pushRuntimeTokens(node.template, sf, out); return; }
+  if (node.getChildCount(sf) === 0) { out.push(`${node.kind}:${node.getText(sf)}`); return; }
   out.push(`<${node.kind}`);
+  pushScalarRuntimeProps(node, out);
   ts.forEachChild(node, child => pushRuntimeTokens(child, sf, out));
   out.push(`/${node.kind}>`);
 }
 
 function pushSigTokens(node, sf, out) {
   if (!node) return;
-  if (node.getChildCount(sf) === 0) {
-    out.push(`${node.kind}:${node.getText(sf)}`);
-    return;
-  }
+  if (node.getChildCount(sf) === 0) { out.push(`${node.kind}:${node.getText(sf)}`); return; }
   out.push(`<${node.kind}`);
-  ts.forEachChild(node, child => {
-    if (ts.isBlock(child) && ts.isFunctionLike(node)) return;
-    pushSigTokens(child, sf, out);
-  });
+  pushScalarRuntimeProps(node, out);
+  ts.forEachChild(node, child => { if (!(ts.isBlock(child) && ts.isFunctionLike(node))) pushSigTokens(child, sf, out); });
   out.push(`/${node.kind}>`);
 }
 
-function hashRuntime(nodes, sf) {
-  const out = [];
+function hashRuntime(nodes, sf, prefixTokens = []) {
+  const out = [...prefixTokens];
   for (const n of nodes) pushRuntimeTokens(n, sf, out);
   return out.length > 0 ? sha256Hex(out.join('\0')) : '';
 }
@@ -208,23 +172,30 @@ function hashSig(node, sf) {
   return sha256Hex(out.join('\0'));
 }
 
+function isNonMethodClassField(member) {
+  if (!ts.isPropertyDeclaration(member) || hasModifier(member, ts.SyntaxKind.DeclareKeyword)
+    || hasModifier(member, ts.SyntaxKind.AbstractKeyword)) return false;
+  if (!member.initializer) return true;
+  const init = unwrapExpr(member.initializer);
+  return !ts.isArrowFunction(init) && !ts.isFunctionExpression(init);
+}
+
 function hashClassHeader(cls, sf) {
   const out = ['class'];
-  for (const mod of cls.modifiers ?? []) {
-    if (ts.isDecorator(mod)) pushRuntimeTokens(mod, sf, out);
-  }
+  pushDecorators(cls, sf, out);
   for (const hc of cls.heritageClauses ?? []) {
     if (hc.token === ts.SyntaxKind.ExtendsKeyword) pushRuntimeTokens(hc, sf, out);
   }
   for (const member of cls.members) {
     if (ts.isClassStaticBlockDeclaration(member)) {
       pushRuntimeTokens(member, sf, out);
-    } else if (ts.isPropertyDeclaration(member) && member.initializer) {
-      const init = unwrapExpr(member.initializer);
-      if (!ts.isArrowFunction(init) && !ts.isFunctionExpression(init)) {
-        pushRuntimeTokens(member.name, sf, out);
-        pushRuntimeTokens(member.initializer, sf, out);
-      }
+    } else if (isNonMethodClassField(member)) {
+      out.push('field');
+      pushDecorators(member, sf, out);
+      if (hasModifier(member, ts.SyntaxKind.StaticKeyword)) out.push('static');
+      if (hasModifier(member, ts.SyntaxKind.AccessorKeyword)) out.push('accessor');
+      pushRuntimeTokens(member.name, sf, out);
+      if (member.initializer) { out.push('='); pushRuntimeTokens(member.initializer, sf, out); }
     }
   }
   return sha256Hex(out.join('\0'));
@@ -447,10 +418,10 @@ function extractClassMembers(cls, clsName, sf, relPath, state) {
     if (!resolved?.name || !resolved.fn) continue;
     excludeRanges.push([member.getStart(sf), member.getEnd()]);
     const decl = makeDecl(state, relPath, 'method', `${clsName}.${resolved.name}`, resolved.name, {
-      receiver: clsName, bodyHash: hashRuntime([resolved.fn], sf), sigHash: hashSig(resolved.fn, sf),
+      receiver: clsName, bodyHash: hashRuntime([member], sf), sigHash: hashSig(member, sf),
       targets: collectDirectivePatterns(sf, [member]),
     });
-    addDecl(state, decl, [member, member.name, resolved.fn], resolved.fn);
+    addDecl(state, decl, [member, member.name, resolved.fn], member);
   }
   return excludeRanges;
 }
@@ -487,8 +458,42 @@ function extractVarInitImplementors(init, isFunc, name, sf, relPath, state) {
   else if (isFunc && init.body) scanReturnedObjLiterals(init.body, name, sf, relPath, state);
 }
 
+function collectBindingElements(nameNode, ancestorInits, out) {
+  if (!ts.isObjectBindingPattern(nameNode) && !ts.isArrayBindingPattern(nameNode)) return;
+  for (const el of nameNode.elements) {
+    if (ts.isOmittedExpression(el)) continue;
+    const nextInits = el.initializer ? [...ancestorInits, el.initializer] : ancestorInits;
+    if (ts.isIdentifier(el.name)) out.push({ be: el, inits: nextInits });
+    else collectBindingElements(el.name, nextInits, out);
+  }
+}
+
+function extractDestructuredVarDecl(vd, leadStmt, isAmbient, sf, relPath, state) {
+  const elems = [];
+  collectBindingElements(vd.name, [], elems);
+  if (elems.length === 0) return;
+  const targets = collectDirectivePatterns(sf, leadStmt ? [leadStmt, vd] : [vd]);
+  const bodyHash = isAmbient ? '' : hashRuntime([vd], sf);
+  const sigHash = hashSig(vd, sf);
+  const boundIDs = [];
+  for (const { be, inits } of elems) {
+    const name = be.name.text;
+    const decl = makeDecl(state, relPath, 'var', name, name, { bodyHash, sigHash, targets });
+    addDecl(state, decl, [be, be.name], null);
+    if (!isAmbient) {
+      for (const expr of inits) state.declEntries.push({ declID: decl.id, node: expr, file: relPath });
+      if (vd.initializer) state.declEntries.push({ declID: decl.id, node: vd.initializer, file: relPath });
+    }
+    boundIDs.push(decl.id);
+  }
+  state.varDeclBindings.set(vd, boundIDs);
+}
+
 function extractSingleVarDecl(vd, leadStmt, isAmbient, sf, relPath, state) {
-  if (!ts.isIdentifier(vd.name)) return;
+  if (!ts.isIdentifier(vd.name)) {
+    extractDestructuredVarDecl(vd, leadStmt, isAmbient, sf, relPath, state);
+    return;
+  }
   const name = vd.name.text;
   const init = vd.initializer ? unwrapExpr(vd.initializer) : null;
   const isFunc = Boolean(init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)));
@@ -498,6 +503,7 @@ function extractSingleVarDecl(vd, leadStmt, isAmbient, sf, relPath, state) {
     targets: collectDirectivePatterns(sf, leadStmt ? [leadStmt, vd] : [vd]),
   });
   addDecl(state, decl, [vd, vd.name, isFunc ? init : null], isAmbient ? null : vd);
+  state.varDeclBindings.set(vd, [decl.id]);
   if (!isAmbient) extractVarInitImplementors(init, isFunc, name, sf, relPath, state);
 }
 
@@ -615,7 +621,7 @@ function extractTopLevelStmt(stmt, sf, relPath, state, sideEffectStmts) {
 
 export function createDeclState() {
   return {
-    decls: [], declsByID: new Map(), nodeToDeclID: new Map(),
+    decls: [], declsByID: new Map(), nodeToDeclID: new Map(), varDeclBindings: new Map(),
     declEntries: [], testEntries: [], initStmtsByFile: new Map(),
     classImplementors: [], objectImplementors: [],
     assetImportBindings: new Map(), brokenFiles: new Set(),
