@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 
@@ -28,6 +30,11 @@ type runInfo struct {
 	newGoal, newTask string
 	stage, status    string
 	finishedAt       string
+}
+
+type adviceHashTransition struct {
+	oldCurrent string
+	newCurrent string
 }
 
 type migrationPlan struct {
@@ -374,6 +381,125 @@ func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
 		var rowid, fkid sql.NullInt64
 		_ = rows.Scan(&table, &rowid, &parent, &fkid)
 		return fmt.Errorf("foreign key violation in %s (rowid=%d parent=%s)", table, rowid.Int64, parent)
+	}
+	return rows.Err()
+}
+
+const adviceDefinitionSQL = `SELECT a.run_id, a.definition_hash,
+ json_array(g.title,g.spec,g.design,t.title,t.spec,t.touches,t.allowed,t.checks,t.brief,t.compare,t.reverts,
+ (SELECT json_group_array(json_array(from_goal,from_task)) FROM (SELECT from_goal,from_task FROM task_edges WHERE goal_id=t.goal_id AND to_task=t.id ORDER BY from_goal,from_task)))
+ FROM attempt_advice a JOIN runs r ON r.id=a.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id JOIN goals g ON g.id=t.goal_id`
+
+type adviceQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readAdviceHashes(ctx context.Context, q adviceQueryer) (stored, current map[int64]string, err error) {
+	rows, err := q.QueryContext(ctx, adviceDefinitionSQL)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	stored, current = map[int64]string{}, map[int64]string{}
+	for rows.Next() {
+		var runID int64
+		var prevHash, definition string
+		if err := rows.Scan(&runID, &prevHash, &definition); err != nil {
+			return nil, nil, err
+		}
+		stored[runID] = prevHash
+		current[runID] = fmt.Sprintf("%x", sha256.Sum256([]byte(definition)))
+	}
+	return stored, current, rows.Err()
+}
+
+// Preserve each AttemptAdvice's valid vs stale status: only hashes that matched the
+// current v3 task definition are remapped to the v4 definition hash; already-stale
+// advice keeps its non-matching hash so v4 still rejects it with ErrFailureSourceChanged.
+func recomputeAttemptAdviceHashes(ctx context.Context, src *sql.DB, tx *sql.Tx, plan *migrationPlan) error {
+	oldStored, oldCurrent, err := readAdviceHashes(ctx, src)
+	if err != nil {
+		return fmt.Errorf("compute v3 attempt_advice hashes: %w", err)
+	}
+	_, newCurrent, err := readAdviceHashes(ctx, tx)
+	if err != nil {
+		return fmt.Errorf("compute v4 attempt_advice hashes: %w", err)
+	}
+	transitions := map[int64]adviceHashTransition{}
+	for runID, v3Cur := range oldCurrent {
+		v4Cur := newCurrent[runID]
+		transitions[runID] = adviceHashTransition{oldCurrent: v3Cur, newCurrent: v4Cur}
+		if oldStored[runID] != v3Cur {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE attempt_advice SET definition_hash=? WHERE run_id=?`, v4Cur, runID); err != nil {
+			return fmt.Errorf("update attempt_advice %d hash: %w", runID, err)
+		}
+	}
+	return syncAdvisorDecisionSituations(ctx, tx, plan, transitions)
+}
+
+func syncAdvisorDecisionSituations(ctx context.Context, tx *sql.Tx, plan *migrationPlan, transitions map[int64]adviceHashTransition) error {
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.situation FROM decisions d JOIN runs r ON r.id=d.run_id WHERE r.stage='advisor'`)
+	if err != nil {
+		return err
+	}
+	type update struct {
+		id        int64
+		situation string
+	}
+	var updates []update
+	for rows.Next() {
+		var id int64
+		var situation string
+		if err := rows.Scan(&id, &situation); err != nil {
+			rows.Close()
+			return err
+		}
+		next, changed, err := convertAttemptAdviceSituation(situation, plan, transitions)
+		if err != nil {
+			rows.Close()
+			return fmt.Errorf("decision %d situation: %w", id, err)
+		}
+		if changed {
+			updates = append(updates, update{id: id, situation: next})
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, u := range updates {
+		if _, err := tx.ExecContext(ctx, `UPDATE decisions SET situation=? WHERE id=?`, u.situation, u.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func syncSQLiteSequence(ctx context.Context, src *sql.DB, tx *sql.Tx, _ *migrationPlan) error {
+	rows, err := src.QueryContext(ctx, `SELECT name, seq FROM sqlite_sequence`)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return nil
+		}
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		var seq int64
+		if err := rows.Scan(&name, &seq); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name=?`, seq, name)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)`, name, seq); err != nil {
+				return err
+			}
+		}
 	}
 	return rows.Err()
 }

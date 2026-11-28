@@ -488,7 +488,7 @@ func rewriteWikiGoalsNote(obj map[string]json.RawMessage, plan *migrationPlan) b
 	return changed
 }
 
-func convertAttemptAdviceSituation(raw string, plan *migrationPlan, hashes map[int64]string) (string, bool, error) {
+func convertAttemptAdviceSituation(raw string, plan *migrationPlan, transitions map[int64]adviceHashTransition) (string, bool, error) {
 	var advice store.AttemptAdvice
 	if err := json.Unmarshal([]byte(raw), &advice); err != nil {
 		return raw, false, nil
@@ -502,8 +502,8 @@ func convertAttemptAdviceSituation(raw string, plan *migrationPlan, hashes map[i
 	}
 	advice.Goal = newGoal
 	advice.Task = newTask
-	if hash, ok := hashes[advice.SourceRun]; ok {
-		advice.DefinitionHash = hash
+	if tr, ok := transitions[advice.SourceRun]; ok && advice.DefinitionHash == tr.oldCurrent {
+		advice.DefinitionHash = tr.newCurrent
 	}
 	out, err := json.Marshal(advice)
 	return string(out), true, err

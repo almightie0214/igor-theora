@@ -15,6 +15,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
+type migrationHooks struct {
+	replaceDB func(newDB, targetDB string) error
+}
+
 func main() {
 	os.Exit(runCLI(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -40,6 +44,10 @@ func runCLI(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func convertProject(ctx context.Context, projectDir, homeDir string, out io.Writer) error {
+	return convertProjectWith(ctx, projectDir, homeDir, out, migrationHooks{})
+}
+
+func convertProjectWith(ctx context.Context, projectDir, homeDir string, out io.Writer, hooks migrationHooks) error {
 	absProject, err := filepath.Abs(projectDir)
 	if err != nil {
 		return fmt.Errorf("resolve project path: %w", err)
@@ -75,7 +83,7 @@ func convertProject(ctx context.Context, projectDir, homeDir string, out io.Writ
 	if err != nil {
 		return err
 	}
-	if err := applyMigration(ctx, repo, absProject, homeDir, dstPath, dbPath, plan); err != nil {
+	if err := applyMigration(ctx, repo, absProject, homeDir, dstPath, dbPath, plan, hooks); err != nil {
 		return err
 	}
 	if out != nil {
@@ -84,22 +92,28 @@ func convertProject(ctx context.Context, projectDir, homeDir string, out io.Writ
 	return nil
 }
 
-func applyMigration(ctx context.Context, repo *gitops.Repo, absProject, homeDir, dstPath, dbPath string, plan *migrationPlan) error {
+// applyMigration executes Git ref/worktree migration, disk asset migration, and atomic DB
+// replacement as one reversible unit; any error rolls back all prior changes in reverse order.
+func applyMigration(ctx context.Context, repo *gitops.Repo, absProject, homeDir, dstPath, dbPath string, plan *migrationPlan, hooks migrationHooks) error {
 	if err := checkAssetConflicts(absProject, plan); err != nil {
 		return err
 	}
-	if err := repo.MigrateNumericRefs(ctx, plan.lookupGoal, plan.lookupTask); err != nil {
+	gitMig, err := repo.MigrateNumericRefs(ctx, plan.lookupGoal, plan.lookupTask, plan.dropWikiRuns)
+	if err != nil {
 		return err
 	}
-	for _, runID := range plan.dropWikiRuns {
-		if err := repo.ReleaseWiki(ctx, runID); err != nil {
-			return fmt.Errorf("release unpublished wiki ref %d: %w", runID, err)
-		}
+	assetTx, err := convertAssets(absProject, homeDir, plan)
+	if err != nil {
+		return errors.Join(err, assetTx.rollback(), gitMig.Rollback(ctx))
 	}
-	if err := convertAssets(absProject, homeDir, plan); err != nil {
-		return err
+	replace := hooks.replaceDB
+	if replace == nil {
+		replace = replaceDatabase
 	}
-	return replaceDatabase(dstPath, dbPath)
+	if err := replace(dstPath, dbPath); err != nil {
+		return errors.Join(err, assetTx.rollback(), gitMig.Rollback(ctx))
+	}
+	return nil
 }
 
 func openProjectRepo(ctx context.Context, projectDir string) (*gitops.Repo, error) {
@@ -174,14 +188,12 @@ func replaceDatabase(newDB, targetDB string) error {
 		}
 		backup := side + ".v3bak"
 		if err := fileio.Rename(side, backup); err != nil {
-			restoreSidecars(moved)
-			return fmt.Errorf("move sidecar %s: %w", filepath.Base(side), err)
+			return errors.Join(fmt.Errorf("move sidecar %s: %w", filepath.Base(side), err), restoreSidecars(moved))
 		}
 		moved = append(moved, side)
 	}
 	if err := fileio.Rename(newDB, targetDB); err != nil {
-		restoreSidecars(moved)
-		return fmt.Errorf("replace database: %w", err)
+		return errors.Join(fmt.Errorf("replace database: %w", err), restoreSidecars(moved))
 	}
 	for _, side := range moved {
 		_ = os.Remove(side + ".v3bak")
@@ -189,8 +201,10 @@ func replaceDatabase(newDB, targetDB string) error {
 	return nil
 }
 
-func restoreSidecars(moved []string) {
+func restoreSidecars(moved []string) error {
+	var err error
 	for _, side := range moved {
-		_ = fileio.Rename(side+".v3bak", side)
+		err = errors.Join(err, fileio.Rename(side+".v3bak", side))
 	}
+	return err
 }

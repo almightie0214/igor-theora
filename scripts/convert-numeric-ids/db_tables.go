@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -510,98 +509,4 @@ func copyDesignAttachments(ctx context.Context, src *sql.DB, tx *sql.Tx, _ *migr
 	return copySimpleTable(ctx, src, tx,
 		`SELECT id,turn_id,name,mime,size,data FROM design_attachments ORDER BY id`,
 		`INSERT INTO design_attachments(id,turn_id,name,mime,size,data) VALUES(?,?,?,?,?,?)`, 6)
-}
-
-func recomputeAttemptAdviceHashes(ctx context.Context, _ *sql.DB, tx *sql.Tx, plan *migrationPlan) error {
-	rows, err := tx.QueryContext(ctx, `SELECT a.run_id,
- json_array(g.title,g.spec,g.design,t.title,t.spec,t.touches,t.allowed,t.checks,t.brief,t.compare,t.reverts,
- (SELECT json_group_array(json_array(from_goal,from_task)) FROM (SELECT from_goal,from_task FROM task_edges WHERE goal_id=t.goal_id AND to_task=t.id ORDER BY from_goal,from_task)))
- FROM attempt_advice a JOIN runs r ON r.id=a.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id JOIN goals g ON g.id=t.goal_id`)
-	if err != nil {
-		return fmt.Errorf("compute attempt_advice hashes: %w", err)
-	}
-	hashes := map[int64]string{}
-	for rows.Next() {
-		var runID int64
-		var definition string
-		if err := rows.Scan(&runID, &definition); err != nil {
-			rows.Close()
-			return err
-		}
-		hashes[runID] = fmt.Sprintf("%x", sha256.Sum256([]byte(definition)))
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	for runID, hash := range hashes {
-		if _, err := tx.ExecContext(ctx, `UPDATE attempt_advice SET definition_hash=? WHERE run_id=?`, hash, runID); err != nil {
-			return fmt.Errorf("update attempt_advice %d hash: %w", runID, err)
-		}
-	}
-	return syncAdvisorDecisionSituations(ctx, tx, plan, hashes)
-}
-
-func syncAdvisorDecisionSituations(ctx context.Context, tx *sql.Tx, plan *migrationPlan, hashes map[int64]string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.situation FROM decisions d JOIN runs r ON r.id=d.run_id WHERE r.stage='advisor'`)
-	if err != nil {
-		return err
-	}
-	type update struct {
-		id        int64
-		situation string
-	}
-	var updates []update
-	for rows.Next() {
-		var id int64
-		var situation string
-		if err := rows.Scan(&id, &situation); err != nil {
-			rows.Close()
-			return err
-		}
-		next, changed, err := convertAttemptAdviceSituation(situation, plan, hashes)
-		if err != nil {
-			rows.Close()
-			return fmt.Errorf("decision %d situation: %w", id, err)
-		}
-		if changed {
-			updates = append(updates, update{id: id, situation: next})
-		}
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	for _, u := range updates {
-		if _, err := tx.ExecContext(ctx, `UPDATE decisions SET situation=? WHERE id=?`, u.situation, u.id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func syncSQLiteSequence(ctx context.Context, src *sql.DB, tx *sql.Tx, _ *migrationPlan) error {
-	rows, err := src.QueryContext(ctx, `SELECT name, seq FROM sqlite_sequence`)
-	if err != nil {
-		if strings.Contains(err.Error(), "no such table") {
-			return nil
-		}
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name string
-		var seq int64
-		if err := rows.Scan(&name, &seq); err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(ctx, `UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name=?`, seq, name)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)`, name, seq); err != nil {
-				return err
-			}
-		}
-	}
-	return rows.Err()
 }

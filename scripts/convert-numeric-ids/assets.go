@@ -13,151 +13,33 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-func checkAssetConflicts(projectDir string, plan *migrationPlan) error {
-	theora := filepath.Join(projectDir, ".theora")
-	for _, sub := range []string{"decisions", "goal-review", "evidence", "agent-assets", "web"} {
-		if err := checkGoalDirConflicts(filepath.Join(theora, sub), plan); err != nil {
-			return err
-		}
-	}
-	if err := checkLessonsConflicts(filepath.Join(theora, "lessons"), plan); err != nil {
-		return err
-	}
-	if err := checkAttemptDirConflicts(filepath.Join(theora, "outputs"), plan); err != nil {
-		return err
-	}
-	if err := checkSalvageConflicts(filepath.Join(theora, "salvage"), plan); err != nil {
-		return err
-	}
-	return checkInboxDismissedValid(filepath.Join(theora, "data", "inbox-dismissed.json"))
-}
-
-func checkInboxDismissedValid(path string) error {
-	data, err := fileio.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var keys []string
-	if err := json.Unmarshal(data, &keys); err != nil {
-		return fmt.Errorf("decode inbox-dismissed.json: %w", err)
-	}
-	return nil
-}
-
-func checkGoalDirConflicts(dir string, plan *migrationPlan) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		newGoal, ok := plan.goalMap[entry.Name()]
-		if !ok || newGoal == entry.Name() {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(dir, newGoal)); !os.IsNotExist(err) {
-			return fmt.Errorf("target asset path already exists: %s", filepath.Join(dir, newGoal))
-		}
-	}
-	return nil
-}
-
-func checkLessonsConflicts(dir string, plan *migrationPlan) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".pairs.md") {
-			continue
-		}
-		oldGoal := strings.TrimSuffix(entry.Name(), ".pairs.md")
-		newGoal, ok := plan.goalMap[oldGoal]
-		if !ok || newGoal == oldGoal {
-			continue
-		}
-		target := filepath.Join(dir, newGoal+".pairs.md")
-		if _, err := os.Lstat(target); !os.IsNotExist(err) {
-			return fmt.Errorf("target lessons file already exists: %s", target)
-		}
-	}
-	return nil
-}
-
-func checkAttemptDirConflicts(dir string, plan *migrationPlan) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		mapped, ok := mapAttemptDirName(entry.Name(), plan)
-		if !ok || mapped == entry.Name() {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(dir, mapped)); !os.IsNotExist(err) {
-			return fmt.Errorf("target output path already exists: %s", filepath.Join(dir, mapped))
-		}
-	}
-	return nil
-}
-
-func checkSalvageConflicts(dir string, plan *migrationPlan) error {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		mapped, ok := mapSalvageFilename(entry.Name(), plan)
-		if !ok || mapped == entry.Name() {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(dir, mapped)); !os.IsNotExist(err) {
-			return fmt.Errorf("target salvage file already exists: %s", filepath.Join(dir, mapped))
-		}
-	}
-	return nil
-}
-
-func convertAssets(projectDir, homeDir string, plan *migrationPlan) error {
+func convertAssets(projectDir, homeDir string, plan *migrationPlan) (*assetTransaction, error) {
+	tx := &assetTransaction{}
 	theora := filepath.Join(projectDir, ".theora")
 	steps := []func() error{
-		func() error { return convertLocalLessons(filepath.Join(theora, "lessons"), plan) },
-		func() error { return convertSharedLessons(projectDir, homeDir, plan) },
-		func() error { return convertRetroCards(filepath.Join(theora, "retro", "cards"), plan) },
-		func() error { return convertDecisionsDir(filepath.Join(theora, "decisions"), plan) },
-		func() error { return convertGoalSubdir(filepath.Join(theora, "goal-review"), plan) },
-		func() error { return convertEvidenceDir(filepath.Join(theora, "evidence"), plan) },
-		func() error { return convertGoalTaskSubdir(filepath.Join(theora, "agent-assets"), plan) },
-		func() error { return convertGoalTaskSubdir(filepath.Join(theora, "web"), plan) },
-		func() error { return convertOutputsDir(filepath.Join(theora, "outputs"), plan) },
-		func() error { return convertSalvageDir(filepath.Join(theora, "salvage"), plan) },
+		func() error { return convertLocalLessons(tx, filepath.Join(theora, "lessons"), plan) },
+		func() error { return convertSharedLessons(tx, projectDir, homeDir, plan) },
+		func() error { return convertRetroCards(tx, filepath.Join(theora, "retro", "cards"), plan) },
+		func() error { return convertDecisionsDir(tx, filepath.Join(theora, "decisions"), plan) },
+		func() error { return convertGoalSubdir(tx, filepath.Join(theora, "goal-review"), plan) },
+		func() error { return convertEvidenceDir(tx, filepath.Join(theora, "evidence"), plan) },
+		func() error { return convertGoalTaskSubdir(tx, filepath.Join(theora, "agent-assets"), plan) },
+		func() error { return convertGoalTaskSubdir(tx, filepath.Join(theora, "web"), plan) },
+		func() error { return convertOutputsDir(tx, filepath.Join(theora, "outputs"), plan) },
+		func() error { return convertSalvageDir(tx, filepath.Join(theora, "salvage"), plan) },
 		func() error {
-			return convertInboxDismissed(filepath.Join(theora, "data", "inbox-dismissed.json"), plan)
+			return convertInboxDismissed(tx, filepath.Join(theora, "data", "inbox-dismissed.json"), plan)
 		},
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
-			return err
+			return tx, err
 		}
 	}
-	return nil
+	return tx, nil
 }
 
-func convertLocalLessons(dir string, plan *migrationPlan) error {
+func convertLocalLessons(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -170,13 +52,13 @@ func convertLocalLessons(dir string, plan *migrationPlan) error {
 			continue
 		}
 		src := filepath.Join(dir, entry.Name())
-		if err := rewritePairsFile(src, "", plan); err != nil {
+		if err := rewritePairsFile(tx, src, "", plan); err != nil {
 			return err
 		}
 		if strings.HasSuffix(entry.Name(), ".pairs.md") {
 			oldGoal := strings.TrimSuffix(entry.Name(), ".pairs.md")
 			if newGoal, ok := plan.goalMap[oldGoal]; ok && newGoal != oldGoal {
-				if err := fileio.Rename(src, filepath.Join(dir, newGoal+".pairs.md")); err != nil {
+				if err := tx.rename(src, filepath.Join(dir, newGoal+".pairs.md")); err != nil {
 					return err
 				}
 			}
@@ -184,12 +66,12 @@ func convertLocalLessons(dir string, plan *migrationPlan) error {
 	}
 	revPairs := filepath.Join(dir, "reviewer", "pairs.md")
 	if _, err := os.Stat(revPairs); err == nil {
-		return rewritePairsFile(revPairs, "", plan)
+		return rewritePairsFile(tx, revPairs, "", plan)
 	}
 	return nil
 }
 
-func convertSharedLessons(projectDir, homeDir string, plan *migrationPlan) error {
+func convertSharedLessons(tx *assetTransaction, projectDir, homeDir string, plan *migrationPlan) error {
 	if strings.TrimSpace(homeDir) == "" {
 		return nil
 	}
@@ -203,14 +85,14 @@ func convertSharedLessons(projectDir, homeDir string, plan *migrationPlan) error
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err := rewritePairsFile(path, projectKey+"/", plan); err != nil {
+		if err := rewritePairsFile(tx, path, projectKey+"/", plan); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func rewritePairsFile(path, blockPrefix string, plan *migrationPlan) error {
+func rewritePairsFile(tx *assetTransaction, path, blockPrefix string, plan *migrationPlan) error {
 	data, err := fileio.ReadFile(path)
 	if err != nil {
 		return err
@@ -240,7 +122,7 @@ func rewritePairsFile(path, blockPrefix string, plan *migrationPlan) error {
 	if !changed {
 		return nil
 	}
-	return fileio.WriteFile(path, []byte(strings.Join(lines, "\n")), 0600)
+	return tx.writeFile(path, []byte(strings.Join(lines, "\n")), 0600)
 }
 
 func rewriteLessonTaskLine(line string, plan *migrationPlan) (string, bool) {
@@ -262,7 +144,7 @@ func rewriteLessonTaskLine(line string, plan *migrationPlan) (string, bool) {
 	return out, true
 }
 
-func convertRetroCards(dir string, plan *migrationPlan) error {
+func convertRetroCards(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -293,14 +175,14 @@ func convertRetroCards(dir string, plan *migrationPlan) error {
 		if cr {
 			lines[4] += "\r"
 		}
-		if err := fileio.WriteFile(path, []byte(strings.Join(lines, "\n")), 0600); err != nil {
+		if err := tx.writeFile(path, []byte(strings.Join(lines, "\n")), 0600); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func convertDecisionsDir(dir string, plan *migrationPlan) error {
+func convertDecisionsDir(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -318,11 +200,11 @@ func convertDecisionsDir(dir string, plan *migrationPlan) error {
 			continue
 		}
 		goalDir := filepath.Join(dir, oldGoal)
-		if err := convertDecisionFiles(goalDir, oldGoal, newGoal, plan); err != nil {
+		if err := convertDecisionFiles(tx, goalDir, oldGoal, newGoal, plan); err != nil {
 			return err
 		}
 		if newGoal != oldGoal {
-			if err := fileio.Rename(goalDir, filepath.Join(dir, newGoal)); err != nil {
+			if err := tx.rename(goalDir, filepath.Join(dir, newGoal)); err != nil {
 				return err
 			}
 		}
@@ -330,7 +212,7 @@ func convertDecisionsDir(dir string, plan *migrationPlan) error {
 	return nil
 }
 
-func convertDecisionFiles(goalDir, oldGoal, newGoal string, plan *migrationPlan) error {
+func convertDecisionFiles(tx *assetTransaction, goalDir, oldGoal, newGoal string, plan *migrationPlan) error {
 	files, err := os.ReadDir(goalDir)
 	if err != nil {
 		return err
@@ -356,12 +238,12 @@ func convertDecisionFiles(goalDir, oldGoal, newGoal string, plan *migrationPlan)
 		}
 		src := filepath.Join(goalDir, name)
 		if ext == ".md" {
-			if err := rewriteDecisionHeader(src, oldGoal, oldTask, newGoal, newTask); err != nil {
+			if err := rewriteDecisionHeader(tx, src, oldGoal, oldTask, newGoal, newTask); err != nil {
 				return err
 			}
 		}
 		if newTask != oldTask {
-			if err := fileio.Rename(src, filepath.Join(goalDir, newTask+ext)); err != nil {
+			if err := tx.rename(src, filepath.Join(goalDir, newTask+ext)); err != nil {
 				return err
 			}
 		}
@@ -369,7 +251,7 @@ func convertDecisionFiles(goalDir, oldGoal, newGoal string, plan *migrationPlan)
 	return nil
 }
 
-func rewriteDecisionHeader(path, oldGoal, oldTask, newGoal, newTask string) error {
+func rewriteDecisionHeader(tx *assetTransaction, path, oldGoal, oldTask, newGoal, newTask string) error {
 	data, err := fileio.ReadFile(path)
 	if err != nil {
 		return err
@@ -380,10 +262,10 @@ func rewriteDecisionHeader(path, oldGoal, oldTask, newGoal, newTask string) erro
 	if !strings.Contains(text, oldPrefix) {
 		return nil
 	}
-	return fileio.WriteFile(path, []byte(strings.ReplaceAll(text, oldPrefix, newPrefix)), 0600)
+	return tx.writeFile(path, []byte(strings.ReplaceAll(text, oldPrefix, newPrefix)), 0600)
 }
 
-func convertGoalSubdir(dir string, plan *migrationPlan) error {
+func convertGoalSubdir(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -399,14 +281,14 @@ func convertGoalSubdir(dir string, plan *migrationPlan) error {
 		if !ok || newGoal == entry.Name() {
 			continue
 		}
-		if err := fileio.Rename(filepath.Join(dir, entry.Name()), filepath.Join(dir, newGoal)); err != nil {
+		if err := tx.rename(filepath.Join(dir, entry.Name()), filepath.Join(dir, newGoal)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func convertEvidenceDir(dir string, plan *migrationPlan) error {
+func convertEvidenceDir(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -424,11 +306,11 @@ func convertEvidenceDir(dir string, plan *migrationPlan) error {
 			continue
 		}
 		goalDir := filepath.Join(dir, oldGoal)
-		if err := rewriteEvidenceReports(goalDir, oldGoal, newGoal); err != nil {
+		if err := rewriteEvidenceReports(tx, goalDir, oldGoal, newGoal); err != nil {
 			return err
 		}
 		if newGoal != oldGoal {
-			if err := fileio.Rename(goalDir, filepath.Join(dir, newGoal)); err != nil {
+			if err := tx.rename(goalDir, filepath.Join(dir, newGoal)); err != nil {
 				return err
 			}
 		}
@@ -436,7 +318,7 @@ func convertEvidenceDir(dir string, plan *migrationPlan) error {
 	return nil
 }
 
-func rewriteEvidenceReports(goalDir, oldGoal, newGoal string) error {
+func rewriteEvidenceReports(tx *assetTransaction, goalDir, oldGoal, newGoal string) error {
 	subs, err := os.ReadDir(goalDir)
 	if err != nil {
 		return err
@@ -458,7 +340,7 @@ func rewriteEvidenceReports(goalDir, oldGoal, newGoal string) error {
 		text := string(data)
 		if strings.HasPrefix(text, oldHeader) {
 			next := newHeader + text[len(oldHeader):]
-			if err := fileio.WriteFile(report, []byte(next), 0644); err != nil {
+			if err := tx.writeFile(report, []byte(next), 0644); err != nil {
 				return err
 			}
 		}
@@ -466,7 +348,7 @@ func rewriteEvidenceReports(goalDir, oldGoal, newGoal string) error {
 	return nil
 }
 
-func convertGoalTaskSubdir(dir string, plan *migrationPlan) error {
+func convertGoalTaskSubdir(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -493,13 +375,13 @@ func convertGoalTaskSubdir(dir string, plan *migrationPlan) error {
 				continue
 			}
 			if newTask, ok := plan.taskMap[taskKey{oldGoal, task.Name()}]; ok && newTask != task.Name() {
-				if err := fileio.Rename(filepath.Join(goalDir, task.Name()), filepath.Join(goalDir, newTask)); err != nil {
+				if err := tx.rename(filepath.Join(goalDir, task.Name()), filepath.Join(goalDir, newTask)); err != nil {
 					return err
 				}
 			}
 		}
 		if newGoal != oldGoal {
-			if err := fileio.Rename(goalDir, filepath.Join(dir, newGoal)); err != nil {
+			if err := tx.rename(goalDir, filepath.Join(dir, newGoal)); err != nil {
 				return err
 			}
 		}
@@ -507,7 +389,7 @@ func convertGoalTaskSubdir(dir string, plan *migrationPlan) error {
 	return nil
 }
 
-func convertOutputsDir(dir string, plan *migrationPlan) error {
+func convertOutputsDir(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -520,14 +402,14 @@ func convertOutputsDir(dir string, plan *migrationPlan) error {
 		if !ok || mapped == entry.Name() {
 			continue
 		}
-		if err := fileio.Rename(filepath.Join(dir, entry.Name()), filepath.Join(dir, mapped)); err != nil {
+		if err := tx.rename(filepath.Join(dir, entry.Name()), filepath.Join(dir, mapped)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func convertSalvageDir(dir string, plan *migrationPlan) error {
+func convertSalvageDir(tx *assetTransaction, dir string, plan *migrationPlan) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -543,14 +425,14 @@ func convertSalvageDir(dir string, plan *migrationPlan) error {
 		if !ok || mapped == entry.Name() {
 			continue
 		}
-		if err := fileio.Rename(filepath.Join(dir, entry.Name()), filepath.Join(dir, mapped)); err != nil {
+		if err := tx.rename(filepath.Join(dir, entry.Name()), filepath.Join(dir, mapped)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func convertInboxDismissed(path string, plan *migrationPlan) error {
+func convertInboxDismissed(tx *assetTransaction, path string, plan *migrationPlan) error {
 	data, err := fileio.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -595,5 +477,5 @@ func convertInboxDismissed(path string, plan *migrationPlan) error {
 	if err != nil {
 		return err
 	}
-	return fileio.WriteFile(path, append(out, '\n'), 0600)
+	return tx.writeFile(path, append(out, '\n'), 0600)
 }

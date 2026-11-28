@@ -387,16 +387,18 @@ func seedV3GoalsAndTasks(t *testing.T, db *sql.DB, f v3Fixture) {
 		 ('numeric-card-ids','work','번호 구현','구현 사양','["core/b.go"]','["core/b.go"]','done',1,'` + f.baseCommit + `',6,'` + ts + `','` + ts + `','',''),
 		 ('numeric-card-ids','goal-review','번호 전체 검토','검토','["core/b.go"]','["core/b.go"]','done',1,'` + f.baseCommit + `',7,'` + ts + `','` + ts + `','',''),
 		 ('design-root-cause','fix-root','원인 수정','원인 사양','["core/c.go"]','["core/c.go"]','running',1,NULL,8,'` + ts + `','` + ts + `','',''),
+		 ('design-root-cause','stale-split','만료 분할','만료 사양','["core/d.go"]','["core/d.go"]','running',1,NULL,13,'` + ts + `','` + ts + `','',''),
 		 ('theora-compare-ab','arm-a','비교 팔 A','팔 사양','["core/a.go"]','["core/a.go"]','ready',0,NULL,9,'` + ts + `','` + ts + `','{"source":"alpha/step-a","pair":1,"base":"` + f.baseCommit + `","arm":"a"}',''),
 		 ('revert-alpha','rev-1','되돌리기 1','되돌림','["core/a.go"]','["core/a.go"]','ready',0,NULL,10,'` + ts + `','` + ts + `','','alpha/step-a')`,
 		`INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES
 		 ('alpha','alpha','step-a','goal-review'),
 		 ('numeric-card-ids','numeric-card-ids','work','goal-review'),
-		 ('design-root-cause','numeric-card-ids','goal-review','fix-root')`,
+		 ('design-root-cause','numeric-card-ids','goal-review','fix-root'),
+		 ('design-root-cause','numeric-card-ids','goal-review','stale-split')`,
 		`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES ('design-root-cause','fix-root','core/extra.go',1,'` + ts + `')`,
 		`INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES ('handover:alpha/step-a:10','alpha','step-a','` + ts + `')`,
 		`UPDATE run_control SET auto_start=1, command_generation=3 WHERE id=1`,
-		`UPDATE tasks SET execution_selected=1, command_generation=3 WHERE goal_id='design-root-cause' AND id='fix-root'`,
+		`UPDATE tasks SET execution_selected=1, command_generation=3 WHERE goal_id='design-root-cause' AND id IN ('fix-root','stale-split')`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {
@@ -416,17 +418,25 @@ func seedV3RunsAndEvents(t *testing.T, db *sql.DB, f v3Fixture) {
 	checkRes := `{"goal":"alpha","items":[{"item":"체크","result":"pass","reason":"ok","evidence":[]}]}`
 	goalRevRes := `{"verdict":"changes_requested","summary":"missed","added_task":"step-a","findings":[],"missed":[{"finding":1,"task":"step-a","review_run":10}]}`
 	advisorSplit := `{"request_id":20,"verdict":"split","call_id":"call-split","reason":"too large","instruction":"split it","split":{"tasks":[{"id":"prep-1","title":"준비 1","spec":"사양 1","touches":["core/c.go"]},{"id":"prep-2","title":"준비 2","spec":"사양 2","deps":["prep-1","numeric-card-ids/goal-review"],"touches":["core/c.go"]}],"integration_spec":"통합 검증"}}`
+	staleSplit := `{"request_id":22,"verdict":"split","call_id":"call-stale","reason":"too large","instruction":"split stale","split":{"tasks":[{"id":"stale-1","title":"만료 준비","spec":"사양","touches":["core/d.go"]}],"integration_spec":"만료 통합"}}`
 
-	oldAdvice := store.AttemptAdvice{
-		SourceRun:         20,
-		Goal:              "design-root-cause",
-		Task:              "fix-root",
-		Attempt:           1,
-		DefinitionHash:    "old-v3-hash",
-		CommandGeneration: 3,
-		At:                time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC),
+	validV3Hash := v3TaskDefinitionHash(t, db, "design-root-cause", "fix-root")
+	staleV3Hash := v3TaskDefinitionHash(t, db, "design-root-cause", "stale-split")
+	// Add a new prerequisite to stale-split AFTER its v3 definition_hash was captured, making it stale.
+	if _, err := db.Exec(`INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES ('design-root-cause','alpha','step-a','stale-split')`); err != nil {
+		t.Fatal(err)
 	}
-	oldAdviceJSON, _ := json.Marshal(oldAdvice)
+
+	validAdvice := store.AttemptAdvice{
+		SourceRun: 20, Goal: "design-root-cause", Task: "fix-root", Attempt: 1,
+		DefinitionHash: validV3Hash, CommandGeneration: 3, At: time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC),
+	}
+	validAdviceJSON, _ := json.Marshal(validAdvice)
+	staleAdvice := store.AttemptAdvice{
+		SourceRun: 22, Goal: "design-root-cause", Task: "stale-split", Attempt: 1,
+		DefinitionHash: staleV3Hash, CommandGeneration: 3, At: time.Date(2026, 1, 2, 1, 0, 0, 0, time.UTC),
+	}
+	staleAdviceJSON, _ := json.Marshal(staleAdvice)
 
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -440,10 +450,12 @@ func seedV3RunsAndEvents(t *testing.T, db *sql.DB, f v3Fixture) {
 	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,finished_at,result) VALUES(11,'alpha','goal-review',1,1,'goal_review','succeeded',?,?,?)`, ts, ts, goalRevRes)
 	// Run 12: landing check on theora-check/check
 	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,finished_at,result) VALUES(12,'theora-check','check',0,1,'check','succeeded',?,?,?)`, ts, ts, checkRes)
-	// Run 20: failed implement on design-root-cause/fix-root (attempt_advice source)
+	// Run 20/21: valid failed implement + advisor split on design-root-cause/fix-root
 	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,failure,started_at,finished_at,result) VALUES(20,'design-root-cause','fix-root',1,1,'implement','failed','no_submit',?,?,?)`, ts, ts, `{}`)
-	// Run 21: advisor split child of run 20
 	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,finished_at,result,parent_run) VALUES(21,'design-root-cause','fix-root',1,1,'advisor','succeeded',?,?,?,20)`, ts, ts, advisorSplit)
+	// Run 22/23: stale failed implement + advisor split on design-root-cause/stale-split
+	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,failure,started_at,finished_at,result) VALUES(22,'design-root-cause','stale-split',1,1,'implement','failed','no_submit',?,?,?)`, ts, ts, `{}`)
+	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,finished_at,result,parent_run) VALUES(23,'design-root-cause','stale-split',1,1,'advisor','succeeded',?,?,?,22)`, ts, ts, staleSplit)
 	// Run 30: design run for chat 1 draft-new
 	exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at,finished_at,result) VALUES(30,'theora-designer','designer',0,1,'design','succeeded',?,?,?)`, ts, ts, `{"text":"ok","draft_action":{"action":"review","revision":1,"goal":"new-draft"}}`)
 	// Run 31: design_review PASS for chat 1 new-draft
@@ -466,9 +478,13 @@ func seedV3RunsAndEvents(t *testing.T, db *sql.DB, f v3Fixture) {
 	 (105,41,'`+ts+`','note','{"wiki_commit":"`+f.wikiCommit+`"}')`, string(salvageNote), string(assetNote))
 
 	exec(`INSERT INTO landing_check_cancels(request_seq,goal_id,at) VALUES (100,'alpha','` + ts + `')`)
-	exec(`INSERT INTO attempt_advice(run_id,definition_hash,command_generation,at) VALUES (20,'old-v3-hash',3,'` + ts + `')`)
-	exec(`INSERT INTO decisions(id,run_id,goal_id,task_id,call_id,situation,choice,reason,at) VALUES (50,21,'design-root-cause','fix-root','call-split',?,?,?,?)`, string(oldAdviceJSON), advisorSplit, "too large", ts)
-	exec(`INSERT INTO advisor_requests(run_id,advice_run) VALUES (21,20)`)
+	exec(`INSERT INTO attempt_advice(run_id,definition_hash,command_generation,at) VALUES (20,?,3,?),(22,?,3,?)`, validV3Hash, ts, staleV3Hash, ts)
+	exec(`INSERT INTO decisions(id,run_id,goal_id,task_id,call_id,situation,choice,reason,at) VALUES
+	 (50,21,'design-root-cause','fix-root','call-split',?,?,?,?),
+	 (51,23,'design-root-cause','stale-split','call-stale',?,?,?,?)`,
+		string(validAdviceJSON), advisorSplit, "too large", ts,
+		string(staleAdviceJSON), staleSplit, "too large", ts)
+	exec(`INSERT INTO advisor_requests(run_id,advice_run) VALUES (21,20),(23,22)`)
 	exec(`INSERT INTO human_questions(id,advisor_run,goal_id,task_id,summary,instruction,reason,at) VALUES (1,21,'design-root-cause','fix-root','질문','확인','이유','` + ts + `')`)
 	exec(`INSERT INTO task_inputs(id,goal_id,task_id,kind,body,created_at,source_question) VALUES (1,'design-root-cause','fix-root','human_answer','답변','` + ts + `',1)`)
 
@@ -537,6 +553,18 @@ func seedV3DiskAssets(t *testing.T, f v3Fixture) {
 	writeFileTest(t, filepath.Join(theora, "outputs", "alpha--step-a--a1", "out.txt"), "out\n")
 	writeFileTest(t, filepath.Join(theora, "salvage", "alpha--step-a--a1-r10.patch"), "diff\n")
 	writeFileTest(t, filepath.Join(theora, "data", "inbox-dismissed.json"), "[\"design-ready:1/new-draft:r1\",\"other-key\"]\n")
+}
+
+func v3TaskDefinitionHash(t *testing.T, db *sql.DB, goalID, taskID string) string {
+	t.Helper()
+	var def string
+	err := db.QueryRow(`SELECT json_array(g.title,g.spec,g.design,t.title,t.spec,t.touches,t.allowed,t.checks,t.brief,t.compare,t.reverts,
+ (SELECT json_group_array(json_array(from_goal,from_task)) FROM (SELECT from_goal,from_task FROM task_edges WHERE goal_id=t.goal_id AND to_task=t.id ORDER BY from_goal,from_task)))
+ FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE t.goal_id=? AND t.id=?`, goalID, taskID).Scan(&def)
+	if err != nil {
+		t.Fatalf("compute v3 definition hash for %s/%s: %v", goalID, taskID, err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(def)))
 }
 
 func writeFileTest(t *testing.T, path, content string) {

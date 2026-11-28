@@ -6,8 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
+
+type migrateHooks struct {
+	beforeApply func() error
+	writeOwner  func(path, branch string) error
+}
 
 type worktreeMigration struct {
 	oldPath, newPath     string
@@ -22,41 +30,81 @@ type compareRefMigration struct {
 	oldRef, newRef, oid string
 }
 
-// MigrateNumericRefs moves checked-out worktrees, local theora/* task branches and
-// refs/theora-compare/* refs from v3 slugs to canonical G-<n>/T-<m> names.
-func (r *Repo) MigrateNumericRefs(ctx context.Context, mapGoal func(string) (string, bool), mapTask func(goal, task string) (string, bool)) error {
+type wikiRefDrop struct {
+	ref, oid string
+}
+
+// RefMigration tracks applied Git worktree and ref migrations so a caller can
+// roll them back in reverse order if a later migration stage fails.
+type RefMigration struct {
+	undo []func(context.Context) error
+}
+
+// Rollback reverts every applied Git mutation in reverse order.
+func (m *RefMigration) Rollback(ctx context.Context) error {
+	if m == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	} else {
+		ctx = context.WithoutCancel(ctx)
+	}
+	var err error
+	for i := len(m.undo) - 1; i >= 0; i-- {
+		err = errors.Join(err, m.undo[i](ctx))
+	}
+	m.undo = nil
+	return err
+}
+
+func (m *RefMigration) addUndo(fn func(context.Context) error) {
+	m.undo = append(m.undo, fn)
+}
+
+// MigrateNumericRefs moves checked-out worktrees, local theora/* task branches,
+// refs/theora-compare/* refs, and drops unpublished refs/theora-wiki/* refs.
+// Any mid-flight error rolls back already applied Git changes before returning.
+func (r *Repo) MigrateNumericRefs(ctx context.Context, mapGoal func(string) (string, bool), mapTask func(goal, task string) (string, bool), dropWikiRuns []int64) (*RefMigration, error) {
+	return r.migrateNumericRefs(ctx, mapGoal, mapTask, dropWikiRuns, migrateHooks{})
+}
+
+func (r *Repo) migrateNumericRefs(ctx context.Context, mapGoal func(string) (string, bool), mapTask func(goal, task string) (string, bool), dropWikiRuns []int64, hooks migrateHooks) (*RefMigration, error) {
 	if mapGoal == nil || mapTask == nil {
-		return errors.New("migrate refs requires goal and task mappers")
+		return nil, errors.New("migrate refs requires goal and task mappers")
 	}
 	worktrees, movedBranches, err := r.planWorktreeMigrations(ctx, mapGoal, mapTask)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	branches, err := r.planBranchMigrations(ctx, movedBranches, mapGoal, mapTask)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	compares, err := r.planCompareMigrations(ctx, mapGoal, mapTask)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := r.applyWorktreeMigrations(ctx, worktrees); err != nil {
-		return err
+	wikis, err := r.planWikiDrops(ctx, dropWikiRuns)
+	if err != nil {
+		return nil, err
 	}
-	for _, b := range branches {
-		if _, err := r.run(ctx, r.path, nil, nil, "branch", "-m", "--", b.oldBranch, b.newBranch); err != nil {
-			return fmt.Errorf("rename branch %s to %s: %w", b.oldBranch, b.newBranch, err)
+	if hooks.beforeApply != nil {
+		if err := hooks.beforeApply(); err != nil {
+			return nil, err
 		}
 	}
-	for _, c := range compares {
-		if _, err := r.run(ctx, r.path, nil, nil, "update-ref", "--no-deref", c.newRef, c.oid); err != nil {
-			return fmt.Errorf("create compare ref %s: %w", c.newRef, err)
-		}
-		if _, err := r.run(ctx, r.path, nil, nil, "update-ref", "--no-deref", "-d", c.oldRef, c.oid); err != nil {
-			return fmt.Errorf("delete old compare ref %s: %w", c.oldRef, err)
-		}
+	mig := &RefMigration{}
+	if err := r.applyWorktreeMigrations(ctx, worktrees, mig, hooks.writeOwner); err != nil {
+		return nil, errors.Join(err, mig.Rollback(ctx))
 	}
-	return nil
+	if err := r.applyBranchMigrations(ctx, branches, mig); err != nil {
+		return nil, errors.Join(err, mig.Rollback(ctx))
+	}
+	if err := r.applyRefTransaction(ctx, compares, wikis, mig); err != nil {
+		return nil, errors.Join(err, mig.Rollback(ctx))
+	}
+	return mig, nil
 }
 
 func (r *Repo) planWorktreeMigrations(ctx context.Context, mapGoal func(string) (string, bool), mapTask func(string, string) (string, bool)) ([]worktreeMigration, map[string]bool, error) {
@@ -113,6 +161,9 @@ func checkWorktreeTarget(oldPath, newPath, oldBranch, newBranch string, existing
 	if !samePath(oldPath, newPath) {
 		if _, err := os.Lstat(newPath); !os.IsNotExist(err) {
 			return fmt.Errorf("target worktree path already exists: %s", newPath)
+		}
+		if _, err := os.Lstat(newPath + ".owner"); !os.IsNotExist(err) {
+			return fmt.Errorf("target worktree owner file already exists: %s.owner", newPath)
 		}
 		key := strings.ToLower(filepath.Clean(newPath))
 		if targets[key] {
@@ -197,25 +248,136 @@ func (r *Repo) planCompareMigrations(ctx context.Context, mapGoal func(string) (
 	return plan, nil
 }
 
-func (r *Repo) applyWorktreeMigrations(ctx context.Context, plan []worktreeMigration) error {
-	for _, m := range plan {
-		if m.oldBranch != m.newBranch {
-			if _, err := r.run(ctx, r.path, nil, nil, "branch", "-m", "--", m.oldBranch, m.newBranch); err != nil {
-				return fmt.Errorf("rename worktree branch %s to %s: %w", m.oldBranch, m.newBranch, err)
-			}
+func (r *Repo) planWikiDrops(ctx context.Context, runIDs []int64) ([]wikiRefDrop, error) {
+	if len(runIDs) == 0 {
+		return nil, nil
+	}
+	refs, err := r.listRefOIDs(ctx, "refs/theora-wiki/")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[int64]bool{}
+	var drops []wikiRefDrop
+	for _, runID := range runIDs {
+		if runID < 1 {
+			return nil, fmt.Errorf("wiki release requires positive run id, got %d", runID)
 		}
-		if !samePath(m.oldPath, m.newPath) {
-			if err := r.MoveWorktree(ctx, m.oldPath, m.newPath); err != nil {
-				return fmt.Errorf("move worktree %s to %s: %w", m.oldPath, m.newPath, err)
-			}
-			if err := r.RemoveOwner(m.oldPath); err != nil {
-				return fmt.Errorf("remove old worktree owner %s: %w", m.oldPath, err)
-			}
+		if seen[runID] {
+			continue
 		}
-		if err := r.WriteOwner(m.newPath, m.newBranch); err != nil {
-			return fmt.Errorf("write worktree owner %s: %w", m.newPath, err)
+		seen[runID] = true
+		ref := "refs/theora-wiki/" + strconv.FormatInt(runID, 10)
+		if oid, ok := refs[ref]; ok {
+			drops = append(drops, wikiRefDrop{ref: ref, oid: oid})
 		}
 	}
+	return drops, nil
+}
+
+func (r *Repo) applyWorktreeMigrations(ctx context.Context, plan []worktreeMigration, mig *RefMigration, writeOwner func(string, string) error) error {
+	if writeOwner == nil {
+		writeOwner = r.WriteOwner
+	}
+	for _, m := range plan {
+		if err := r.applyOneWorktreeMigration(ctx, m, mig, writeOwner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Repo) applyOneWorktreeMigration(ctx context.Context, m worktreeMigration, mig *RefMigration, writeOwner func(string, string) error) error {
+	oldPath, err := r.treePath(m.oldPath)
+	if err != nil {
+		return err
+	}
+	oldOwner, ownerErr := os.ReadFile(oldPath + ".owner")
+	hadOldOwner := ownerErr == nil
+	if ownerErr != nil && !os.IsNotExist(ownerErr) {
+		return fmt.Errorf("read worktree owner %s: %w", oldPath, ownerErr)
+	}
+	if m.oldBranch != m.newBranch {
+		if _, err := r.run(ctx, r.path, nil, nil, "branch", "-m", "--", m.oldBranch, m.newBranch); err != nil {
+			return fmt.Errorf("rename worktree branch %s to %s: %w", m.oldBranch, m.newBranch, err)
+		}
+		oldB, newB := m.oldBranch, m.newBranch
+		mig.addUndo(func(uCtx context.Context) error {
+			_, err := r.run(uCtx, r.path, nil, nil, "branch", "-m", "--", newB, oldB)
+			return err
+		})
+	}
+	if !samePath(oldPath, m.newPath) {
+		if err := r.MoveWorktree(ctx, oldPath, m.newPath); err != nil {
+			return fmt.Errorf("move worktree %s to %s: %w", oldPath, m.newPath, err)
+		}
+		from, to := oldPath, m.newPath
+		mig.addUndo(func(uCtx context.Context) error {
+			return r.MoveWorktree(uCtx, to, from)
+		})
+	}
+	// Register .owner rollback before writing so any partial target file is also cleaned up on error.
+	newPath := m.newPath
+	mig.addUndo(func(context.Context) error {
+		if !samePath(oldPath, newPath) {
+			return r.RemoveOwner(newPath)
+		}
+		if hadOldOwner {
+			return fileio.WriteFile(oldPath+".owner", oldOwner, 0600)
+		}
+		return r.RemoveOwner(oldPath)
+	})
+	if err := writeOwner(m.newPath, m.newBranch); err != nil {
+		return fmt.Errorf("write worktree owner %s: %w", m.newPath, err)
+	}
+	if !samePath(oldPath, m.newPath) && hadOldOwner {
+		if err := r.RemoveOwner(oldPath); err != nil {
+			return fmt.Errorf("remove old worktree owner %s: %w", oldPath, err)
+		}
+		mig.addUndo(func(context.Context) error {
+			return fileio.WriteFile(oldPath+".owner", oldOwner, 0600)
+		})
+	}
+	return nil
+}
+
+func (r *Repo) applyBranchMigrations(ctx context.Context, plan []branchMigration, mig *RefMigration) error {
+	for _, b := range plan {
+		if _, err := r.run(ctx, r.path, nil, nil, "branch", "-m", "--", b.oldBranch, b.newBranch); err != nil {
+			return fmt.Errorf("rename branch %s to %s: %w", b.oldBranch, b.newBranch, err)
+		}
+		oldB, newB := b.oldBranch, b.newBranch
+		mig.addUndo(func(uCtx context.Context) error {
+			_, err := r.run(uCtx, r.path, nil, nil, "branch", "-m", "--", newB, oldB)
+			return err
+		})
+	}
+	return nil
+}
+
+// applyRefTransaction creates target compare refs with non-existence checks, deletes source
+// compare refs conditioned on their observed OID, and drops unpublished wiki refs in one
+// atomic Git ref transaction.
+func (r *Repo) applyRefTransaction(ctx context.Context, compares []compareRefMigration, wikis []wikiRefDrop, mig *RefMigration) error {
+	if len(compares) == 0 && len(wikis) == 0 {
+		return nil
+	}
+	var forward, reverse strings.Builder
+	for _, c := range compares {
+		fmt.Fprintf(&forward, "create %s %s\ndelete %s %s\n", c.newRef, c.oid, c.oldRef, c.oid)
+		fmt.Fprintf(&reverse, "create %s %s\ndelete %s %s\n", c.oldRef, c.oid, c.newRef, c.oid)
+	}
+	for _, w := range wikis {
+		fmt.Fprintf(&forward, "delete %s %s\n", w.ref, w.oid)
+		fmt.Fprintf(&reverse, "create %s %s\n", w.ref, w.oid)
+	}
+	if _, err := r.run(ctx, r.path, strings.NewReader(forward.String()), nil, "update-ref", "--no-deref", "--stdin"); err != nil {
+		return fmt.Errorf("apply compare/wiki ref transaction: %w", err)
+	}
+	undoScript := reverse.String()
+	mig.addUndo(func(uCtx context.Context) error {
+		_, err := r.run(uCtx, r.path, strings.NewReader(undoScript), nil, "update-ref", "--no-deref", "--stdin")
+		return err
+	})
 	return nil
 }
 

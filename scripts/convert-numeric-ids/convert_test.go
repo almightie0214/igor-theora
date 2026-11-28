@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -65,6 +66,8 @@ func TestConvertNumericIDs(t *testing.T) {
 	verifyGitRefsMigrated(t, ctx, f)
 	verifyReRunRejected(t, ctx, f)
 	verifyFailurePreservesOriginal(t, ctx)
+	verifyMidFlightAssetFailureRollback(t, ctx)
+	verifyDBReplaceFailureRollback(t, ctx)
 }
 
 func verifyGoalAndTaskConversion(t *testing.T, ctx context.Context, s *store.Store) {
@@ -78,10 +81,19 @@ func verifyGoalAndTaskConversion(t *testing.T, ctx context.Context, s *store.Sto
 		t.Fatalf("T-8 = %+v, %v", t8, err)
 	}
 	edges, err := s.Edges(ctx, "G-6")
-	if err != nil || len(edges) != 1 || edges[0].FromGoal != "G-5" || edges[0].From != "T-7" || edges[0].To != "T-8" {
-		t.Fatalf("G-6 edges = %+v, %v", edges, err)
+	if err != nil || !hasEdge(edges, "G-5", "T-7", "T-8") {
+		t.Fatalf("G-6 edges = %+v, %v; missing G-5/T-7 -> T-8", edges, err)
 	}
 	verifySpecialGoals(t, ctx, s)
+}
+
+func hasEdge(edges []graph.Edge, fromGoal, fromTask, toTask string) bool {
+	for _, e := range edges {
+		if e.FromGoal == fromGoal && e.From == fromTask && e.To == toTask {
+			return true
+		}
+	}
+	return false
 }
 
 func verifySpecialGoals(t *testing.T, ctx context.Context, s *store.Store) {
@@ -168,17 +180,26 @@ func verifyUsageAndAdvisorSplit(t *testing.T, ctx context.Context, s *store.Stor
 	if err != nil || byTask["T-4"].Requests != 1 {
 		t.Fatalf("JudgeUsageBy('G-4') = %+v, %v", byTask, err)
 	}
-	ref := graph.TaskRef{GoalID: "G-6", ID: "T-8"}
-	sourceID, err := s.PendingAttemptChoice(ctx, ref)
-	if err != nil || sourceID != 20 {
-		t.Fatalf("PendingAttemptChoice = (%d, %v); want 20", sourceID, err)
+	verifyValidAndStaleAttemptSplit(t, ctx, s)
+}
+
+func verifyValidAndStaleAttemptSplit(t *testing.T, ctx context.Context, s *store.Store) {
+	t.Helper()
+	at := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	validRef := graph.TaskRef{GoalID: "G-6", ID: "T-8"}
+	if sourceID, err := s.PendingAttemptChoice(ctx, validRef); err != nil || sourceID != 20 {
+		t.Fatalf("PendingAttemptChoice valid = (%d, %v); want 20", sourceID, err)
 	}
-	if err := s.ApplyAttemptSplit(ctx, ref, 20, 50, time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatalf("ApplyAttemptSplit on converted advisor decision: %v", err)
+	if err := s.ApplyAttemptSplit(ctx, validRef, 20, 50, at); err != nil {
+		t.Fatalf("ApplyAttemptSplit on valid converted decision: %v", err)
 	}
-	tasks, err := s.Tasks(ctx, "G-6")
-	if err != nil || len(tasks) < 3 {
-		t.Fatalf("tasks after ApplyAttemptSplit = %+v, %v", tasks, err)
+	// Stale split decision (whose prerequisite changed before conversion) must remain rejected!
+	staleRef := graph.TaskRef{GoalID: "G-6", ID: "T-13"}
+	if sourceID, err := s.PendingAttemptChoice(ctx, staleRef); err != nil || sourceID != 22 {
+		t.Fatalf("PendingAttemptChoice stale = (%d, %v); want 22", sourceID, err)
+	}
+	if err := s.ApplyAttemptSplit(ctx, staleRef, 22, 51, at); !errors.Is(err, store.ErrFailureSourceChanged) {
+		t.Fatalf("ApplyAttemptSplit on stale decision = %v; want ErrFailureSourceChanged", err)
 	}
 }
 
@@ -390,5 +411,132 @@ func verifyFailurePreservesOriginal(t *testing.T, ctx context.Context) {
 	}
 	if ok, err := f.repo.BranchExists(ctx, "theora/alpha/step-a/a1"); err != nil || !ok {
 		t.Fatalf("git branch modified on failed conversion: ok=%v err=%v", ok, err)
+	}
+}
+
+// Mid-flight asset error (after Git migration and local lessons already ran) must roll back everything.
+func verifyMidFlightAssetFailureRollback(t *testing.T, ctx context.Context) {
+	t.Helper()
+	f := setupV3Fixture(t)
+	beforeLocal, err := os.ReadFile(filepath.Join(f.projectDir, ".theora", "lessons", "alpha.pairs.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace shared lessons pairs.md with a directory so convertSharedLessons fails after local lessons & Git ran.
+	sharedPairs := filepath.Join(f.homeDir, "lessons", "pairs.md")
+	if err := os.Remove(sharedPairs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(sharedPairs, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := runCLI(ctx, []string{"--project", f.projectDir, "--home", f.homeDir}, &stdout, &stderr); code == 0 {
+		t.Fatal("expected mid-flight asset failure when shared lessons path is a directory")
+	}
+	verifyV3OriginalsIntact(t, ctx, f, beforeLocal)
+}
+
+// Final DB replacement failure (after Git and all disk assets succeeded) must roll back every asset & ref.
+func verifyDBReplaceFailureRollback(t *testing.T, ctx context.Context) {
+	t.Helper()
+	f := setupV3Fixture(t)
+	beforeLocal, err := os.ReadFile(filepath.Join(f.projectDir, ".theora", "lessons", "alpha.pairs.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeShared, err := os.ReadFile(filepath.Join(f.homeDir, "lessons", "pairs.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = convertProjectWith(ctx, f.projectDir, f.homeDir, io.Discard, migrationHooks{
+		replaceDB: func(_, _ string) error { return errors.New("simulated database file lock") },
+	})
+	if err == nil || !strings.Contains(err.Error(), "simulated database file lock") {
+		t.Fatalf("expected DB replace failure, got %v", err)
+	}
+	verifyV3OriginalsIntact(t, ctx, f, beforeLocal)
+	verifyV3AllAssetsRestored(t, f, beforeShared)
+	// A subsequent clean retry must succeed with zero leftover target-conflict artifacts.
+	if err := convertProject(ctx, f.projectDir, f.homeDir, io.Discard); err != nil {
+		t.Fatalf("retry after rolled-back DB failure failed: %v", err)
+	}
+}
+
+func verifyV3AllAssetsRestored(t *testing.T, f v3Fixture, wantShared []byte) {
+	t.Helper()
+	theora := filepath.Join(f.projectDir, ".theora")
+	afterShared, err := os.ReadFile(filepath.Join(f.homeDir, "lessons", "pairs.md"))
+	if err != nil || !bytes.Equal(wantShared, afterShared) {
+		t.Fatalf("shared lessons not rolled back after DB replace failure")
+	}
+	checks := []struct {
+		path string
+		want string
+	}{
+		{filepath.Join(theora, "retro", "cards", "R1.1.md"), "goal: alpha"},
+		{filepath.Join(theora, "decisions", "alpha", "step-a.md"), "Goal: alpha / Task: step-a / "},
+		{filepath.Join(theora, "evidence", "alpha", "check-12", "report.md"), "# Landing check: alpha"},
+		{filepath.Join(theora, "data", "inbox-dismissed.json"), "design-ready:1/new-draft:r1"},
+	}
+	for _, c := range checks {
+		data, err := os.ReadFile(c.path)
+		if err != nil || !strings.Contains(string(data), c.want) {
+			t.Fatalf("asset %s not rolled back: %q (%v)", c.path, string(data), err)
+		}
+	}
+	for _, path := range []string{
+		filepath.Join(theora, "goal-review", "alpha", "index.md"),
+		filepath.Join(theora, "outputs", "alpha--step-a--a1", "out.txt"),
+		filepath.Join(theora, "salvage", "alpha--step-a--a1-r10.patch"),
+		filepath.Join(theora, "agent-assets", "alpha", "step-a", "a1", "skill.md"),
+		filepath.Join(theora, "web", "alpha", "step-a", "look", "r1-1.png"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("rolled-back path missing %s: %v", path, err)
+		}
+	}
+}
+
+func verifyV3OriginalsIntact(t *testing.T, ctx context.Context, f v3Fixture, wantLocalLesson []byte) {
+	t.Helper()
+	theora := filepath.Join(f.projectDir, ".theora")
+	db, err := sql.Open("sqlite", sqliteDSN(filepath.Join(theora, "data", "core.sqlite3"), "busy_timeout(5000)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != 3 {
+		db.Close()
+		t.Fatalf("DB user_version = %d (%v); want 3", version, err)
+	}
+	db.Close()
+	gotLocal, err := os.ReadFile(filepath.Join(theora, "lessons", "alpha.pairs.md"))
+	if err != nil || !bytes.Equal(gotLocal, wantLocalLesson) {
+		t.Fatalf("local lesson not rolled back: %q, %v", string(gotLocal), err)
+	}
+	if _, err := os.Stat(filepath.Join(theora, "lessons", "G-4.pairs.md")); !os.IsNotExist(err) {
+		t.Fatalf("rolled-back G-4.pairs.md still exists")
+	}
+	verifyV3GitStateIntact(t, ctx, f)
+}
+
+func verifyV3GitStateIntact(t *testing.T, ctx context.Context, f v3Fixture) {
+	t.Helper()
+	wtOld := filepath.Join(f.projectDir, ".theora", "worktrees", "alpha--step-a--a1")
+	reg, owner, err := f.repo.Registration(ctx, wtOld)
+	if err != nil || reg != "theora/alpha/step-a/a1" || owner != "theora/alpha/step-a/a1" {
+		t.Fatalf("worktree not rolled back: (%q, %q, %v)", reg, owner, err)
+	}
+	if ok, err := f.repo.BranchExists(ctx, "theora/numeric-card-ids/goal-review/a1"); err != nil || !ok {
+		t.Fatalf("standalone branch not rolled back: ok=%v err=%v", ok, err)
+	}
+	cmpRefs, err := f.repo.Local(ctx, f.projectDir, "for-each-ref", "refs/theora-compare/theora-compare-ab/arm-a")
+	if err != nil || !strings.Contains(cmpRefs, f.baseCommit) {
+		t.Fatalf("compare ref not rolled back: %q, %v", cmpRefs, err)
+	}
+	wikiRef, err := f.repo.Local(ctx, f.projectDir, "for-each-ref", "refs/theora-wiki/41")
+	if err != nil || !strings.Contains(wikiRef, f.baseCommit) {
+		t.Fatalf("wiki ref 41 not rolled back: %q, %v", wikiRef, err)
 	}
 }

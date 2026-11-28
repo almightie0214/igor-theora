@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 func (r *Repo) Carry(ctx context.Context, worktree, goal, task string, attempt int) (string, error) {
@@ -133,7 +135,7 @@ func (r *Repo) WriteOwner(path, branch string) error {
 	if !validTaskBranch(branch) {
 		return errors.New("refusing to own a non-task branch")
 	}
-	return os.WriteFile(path+".owner", []byte(branch), 0600)
+	return fileio.WriteFile(path+".owner", []byte(branch), 0600)
 }
 
 func (r *Repo) RemoveOwner(path string) error {
