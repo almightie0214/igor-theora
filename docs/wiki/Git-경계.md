@@ -35,6 +35,14 @@ run 임시 detached worktree는 프로젝트의 임시 폴더 아래 `run-<id>-g
 - 결과가 캐시되는 Go 테스트는 이 목록으로 자기 입력을 고르지 않는다. Go 테스트 캐시는 인덱스·`.gitignore`·저장소의 info/exclude 파일·전역 제외 파일을 입력으로 보지 못해, 제외 규칙만 바뀌어도 옛 성공을 다시 쓸 수 있기 때문이다. 그래서 목록은 `go run`, `theora retro metrics`, 엔진 회고처럼 캐시되지 않는 실행의 입력이다(함수 주석에 적혀 있다).
 - 테스트 fixture 주의: 새 임시 저장소는 사용자 전역 제외 규칙(`XDG_CONFIG_HOME/git/ignore`)을 상속해 미추적 파일이 사라질 수 있다. 목록을 기대하는 fixture(`core/gitops/smoke_fixture_test.go`의 기준 저장소, `cmd/theora/retro_contract_test.go`)는 저장소 로컬 `core.excludesFile`을 빈 파일에 연결해 제외 입력을 스스로 정한다. 운영 코드가 환경을 차단하지는 않는다. 실제 CLI를 도는 테스트는 fixture를 git 작업트리로 만들되 `os/exec`를 직접 쓰지 않고 `core/gitops`의 기존 경로를 쓴다.
 
+## 기준 스냅샷 추출
+
+`cmd/e2eselect`([[e2e-화면-선택]])가 병합 base의 관계도를 만들 때 쓰는 읽기 전용 호출 셋이 `core/gitops/tree.go`에 있다. worktree 등록과 Git 설정 잠금 경합을 피하려고 `AddWorktree`를 쓰지 않는다.
+
+- `OpenWorktree(ctx, worktreeDir, branch)`: 주 checkout이든 링크드 worktree든 `rev-parse --is-inside-work-tree --git-common-dir`로 주 checkout 루트를 찾아 `Repo`와 그 루트를 돌려준다. 공통 디렉터리가 `.git` 폴더가 아니면 거부한다. `core/policy`의 엔진 테스트 검사(`checkEngineGit`)가 막는 실제 Git 진입점 목록에 이 이름도 있다([[패키지-지도#기계가 지키는 것]]).
+- `(*Repo).MergeBase(ctx, worktreeDir)`: `<branch>@{upstream}`과 `HEAD`의 `merge-base`를 먼저 보고 upstream이 없으면 `refs/heads/<branch>`로 되돌아간다.
+- `(*Repo).ExtractTree(ctx, commit, destDir)`: `git archive --format=tar <commit>` 스트림을 `os.OpenRoot(destDir)` 아래 일반 파일·디렉터리로만 푼다. 루트 밖으로 나가는 항목은 오류이고 symlink 등 다른 종류는 만들지 않는다. `archive`는 `git_class.go`의 `archiveClass`에서 읽기(`gitRead`)이며 `--remote`는 네트워크, `-o`·`--output`·`--exec`와 모르는 옵션은 쓰기로 분류된다. `archive`와 `AddWorktree`는 같은 `executeGit` 경계에서 `core.autocrlf`·`.gitattributes`를 같게 적용해 줄바꿈이 같은 바이트가 되며 `core/gitops/extract_tree_test.go`가 둘을 비교한다.
+
 ## upstream
 
 통합 브랜치 `project.branch`의 upstream이 착륙 지점이다. 원격 설정이 없으면 `AttachLocalOrigin`(`local_origin.go`)이 `<프로젝트>/.theora/origin.git` bare 저장소와 `theora-local` 원격을 만들고 첫 head를 push·fetch로 확인한 뒤 `branch.<b>.remote`를 마지막에 써서 중단 후 재시도가 가능하게 한다. 불완전한 사용자 upstream은 자동으로 덮어쓰지 않는다. 엔진은 `Upstream`/`RemoteHead`로 remote-tracking head를 읽고 `Fetch`로 갱신한다.
