@@ -45,22 +45,9 @@ func (a designActions) mergeDraft(args agent.DraftArguments) (string, json.RawMe
 		}
 		return *args.Design, args.Goal, nil
 	}
-	if _, ok := graph.ParseDraftID(args.ID); !ok {
-		return "", nil, fmt.Errorf("invalid draft id %q: expected D-<n>", args.ID)
-	}
-	drafts, err := a.e.deps.Store.DesignDrafts(a.ctx, a.chat)
+	body, err := a.storedDraftBody(args.ID)
 	if err != nil {
 		return "", nil, err
-	}
-	var body []byte
-	for _, draft := range drafts {
-		if draft.ID == args.ID {
-			body = draft.Body
-			break
-		}
-	}
-	if body == nil {
-		return "", nil, fmt.Errorf("stored draft %q not found in this chat; omit id with both design and goal for a new draft", args.ID)
 	}
 	if args.Design != nil && args.Goal != nil {
 		return *args.Design, args.Goal, nil
@@ -89,4 +76,20 @@ func (a designActions) mergeDraft(args agent.DraftArguments) (string, json.RawMe
 		raw, err = json.Marshal(fields)
 	}
 	return design, raw, err
+}
+
+func (a designActions) storedDraftBody(id string) ([]byte, error) {
+	if _, ok := graph.ParseDraftID(id); !ok {
+		return nil, fmt.Errorf("invalid draft id %q: expected D-<n>", id)
+	}
+	drafts, err := a.e.deps.Store.DesignDrafts(a.ctx, a.chat)
+	if err != nil {
+		return nil, err
+	}
+	for _, draft := range drafts {
+		if draft.ID == id {
+			return draft.Body, nil
+		}
+	}
+	return nil, fmt.Errorf("stored draft %q not found in this chat; omit id with both design and goal for a new draft", id)
 }

@@ -525,8 +525,22 @@ func checkDraftLifecycleRegistrations(t *testing.T, f *fixture, chat, d2ReviewTu
 	if len(ready) != 2 || ready[0].ID != "D-1" || ready[0].Revision != 2 || ready[1].ID != "D-2" || ready[1].Revision != 1 {
 		t.Fatalf("ready drafts = %+v", ready)
 	}
-	// Register D-2 via choice card.
-	_, err = f.db.AnswerDesignChoice(f.ctx, chat, d2ReviewTurn, []store.DesignAnswer{{OptionID: "go"}}, store.DesignTurnInput{RequestID: "reg-d2"}, f.clock.Now())
+	checkDraftLifecycleCardRegister(t, f, chat, d2ReviewTurn)
+	checkDraftLifecycleButtonRegister(t, f, chat)
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if len(drafts) != 2 || drafts[0].GoalID != "goal-a" || drafts[0].RegisteredRevision != 2 || drafts[1].GoalID != "goal-b" || drafts[1].RegisteredRevision != 1 {
+		t.Fatalf("registered drafts = %+v", drafts)
+	}
+	ready, err = f.db.DesignReady(f.ctx)
+	designOK(t, err)
+	if len(ready) != 0 {
+		t.Fatalf("remaining ready drafts = %+v", ready)
+	}
+}
+
+func checkDraftLifecycleCardRegister(t *testing.T, f *fixture, chat, d2ReviewTurn int64) {
+	_, err := f.db.AnswerDesignChoice(f.ctx, chat, d2ReviewTurn, []store.DesignAnswer{{OptionID: "go"}}, store.DesignTurnInput{RequestID: "reg-d2"}, f.clock.Now())
 	designOK(t, err)
 	if _, err := f.db.Goal(f.ctx, "goal-b"); err != nil {
 		t.Fatalf("goal-b missing: %v", err)
@@ -537,7 +551,9 @@ func checkDraftLifecycleRegistrations(t *testing.T, f *fixture, chat, d2ReviewTu
 	if _, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-2", 1, f.clock.Now()); !errors.Is(err, store.ErrDesignNotReady) {
 		t.Fatalf("duplicate D-2 button registration = %v", err)
 	}
-	// D-1 remains ready and registers via button route.
+}
+
+func checkDraftLifecycleButtonRegister(t *testing.T, f *fixture, chat int64) {
 	goalID, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now())
 	designOK(t, err)
 	if goalID != "goal-a" {
@@ -548,15 +564,5 @@ func checkDraftLifecycleRegistrations(t *testing.T, f *fixture, chat, d2ReviewTu
 	}
 	if _, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now()); !errors.Is(err, store.ErrDesignNotReady) {
 		t.Fatalf("duplicate D-1 button registration = %v", err)
-	}
-	drafts, err := f.db.DesignDrafts(f.ctx, chat)
-	designOK(t, err)
-	if len(drafts) != 2 || drafts[0].GoalID != "goal-a" || drafts[0].RegisteredRevision != 2 || drafts[1].GoalID != "goal-b" || drafts[1].RegisteredRevision != 1 {
-		t.Fatalf("registered drafts = %+v", drafts)
-	}
-	ready, err = f.db.DesignReady(f.ctx)
-	designOK(t, err)
-	if len(ready) != 0 {
-		t.Fatalf("remaining ready drafts = %+v", ready)
 	}
 }

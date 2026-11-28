@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -42,7 +41,11 @@ func bubblecheckChatPacket(t *testing.T) {
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, run, "earlier answer", store.DesignTurnMeta{Notice: "PRIVATE-NOTICE"}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
 	// An unselected draft belongs to completed history, not the next input.
-	executionSQL(t, f, `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at) VALUES(?,'open','open',1,?,?)`, chat, `{"id":"open","title":"open","spec":"packet draft","design":"BODY-open"}`, f.clock.Now().UTC().Format(time.RFC3339))
+	openDraft, _, err := seedIdleDesignDraft(t, f, chat, "", []byte(`{"id":"open","title":"open","spec":"packet draft","design":"BODY-open"}`))
+	designOK(t, err)
+	if openDraft != "D-1" {
+		t.Fatalf("open draft id = %q, want D-1", openDraft)
+	}
 	registerContextDraft(t, f, chat, map[string]any{"id": "registered", "title": "registered", "spec": "packet draft", "design": "BODY-registered"})
 	f.write(".theora/assistant/memory/MEMORY.md", "memory index")
 	f.write("uncommitted.txt", "change")
@@ -73,7 +76,7 @@ func bubblecheckChatPacket(t *testing.T) {
 		}
 		last = at
 	}
-	requireText(t, text, "네 이름: Theora\n", "earlier user", "Theora: earlier answer\n", "## open revision 1", "BODY-open", "memory index", "모드: unrestricted", "지정 폴더: "+f.dir+"\n", "메모리 폴더: ", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
+	requireText(t, text, "네 이름: Theora\n", "earlier user", "Theora: earlier answer\n", "## D-1 revision 1", "BODY-open", "memory index", "모드: unrestricted", "지정 폴더: "+f.dir+"\n", "메모리 폴더: ", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
 	for _, private := range []string{"PRIVATE-TOOL", "PRIVATE-NOTICE", "BODY-registered"} {
 		if strings.Contains(text, private) {
 			t.Fatal("excluded content entered packet", private, text)

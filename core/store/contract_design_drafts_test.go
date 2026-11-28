@@ -118,6 +118,35 @@ func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
 			t.Fatalf("%s = (%s, %d), want (%s, %d)", tc.id, gotID, revision, tc.wantID, tc.want)
 		}
 	}
+	checkDesignDraftInvalidIDs(t, s, chat, at)
+	drafts, err := s.DesignDrafts(ctx, chat)
+	designError(t, err, nil)
+	if len(drafts) != 2 || drafts[0].ID != "D-1" || drafts[0].Seq != 1 || drafts[0].Revision != 3 || drafts[0].Title != "first draft" {
+		t.Fatalf("first draft = %+v", drafts)
+	}
+	if drafts[1].ID != "D-2" || drafts[1].Seq != 2 || drafts[1].Revision != 1 {
+		t.Fatalf("second draft = %+v", drafts)
+	}
+	checkDesignDraftLinkedUpdate(t, s, chat, at)
+}
+
+func checkDesignDraftLinkedUpdate(t *testing.T, s *Store, chat int64, at time.Time) {
+	ctx := context.Background()
+	addGoalText(t, s, seqGoal("registered", "work"))
+	if _, err := s.db.Exec(`UPDATE design_drafts SET goal_id='registered' WHERE chat_id=? AND id='D-1'`, chat); err != nil {
+		t.Fatal(err)
+	}
+	_, revision, err := s.seedDesignDraft(ctx, chat, "D-1", []byte(`{"title":"edited"}`), at)
+	designError(t, err, nil)
+	drafts, err := s.DesignDrafts(ctx, chat)
+	designError(t, err, nil)
+	if revision != 4 || drafts[0].GoalID != "registered" || drafts[1].GoalID != "" || string(drafts[0].Body) != `{"title":"edited"}` {
+		t.Fatalf("draft links = %+v", drafts)
+	}
+}
+
+func checkDesignDraftInvalidIDs(t *testing.T, s *Store, chat int64, at time.Time) {
+	ctx := context.Background()
 	for _, bad := range []string{"first", "D-0", "D-01"} {
 		if _, _, err := s.seedDesignDraft(ctx, chat, bad, []byte(`{"title":"bad"}`), at); err == nil {
 			t.Fatalf("invalid draft id %q accepted", bad)
@@ -125,22 +154,6 @@ func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
 	}
 	if _, _, err := s.seedDesignDraft(ctx, chat, "D-9", []byte(`{"title":"missing"}`), at); !errors.Is(err, ErrDesignDraftNotFound) {
 		t.Fatalf("missing draft error = %v", err)
-	}
-	drafts, err := s.DesignDrafts(ctx, chat)
-	designError(t, err, nil)
-	if len(drafts) != 2 || drafts[0].ID != "D-1" || drafts[0].Seq != 1 || drafts[0].Revision != 3 || drafts[0].Title != "first draft" || drafts[1].ID != "D-2" || drafts[1].Seq != 2 || drafts[1].Revision != 1 {
-		t.Fatalf("drafts = %+v", drafts)
-	}
-	addGoalText(t, s, seqGoal("registered", "work"))
-	if _, err := s.db.Exec(`UPDATE design_drafts SET goal_id='registered' WHERE chat_id=? AND id='D-1'`, chat); err != nil {
-		t.Fatal(err)
-	}
-	_, revision, err := s.seedDesignDraft(ctx, chat, "D-1", []byte(`{"title":"edited"}`), at)
-	designError(t, err, nil)
-	drafts, err = s.DesignDrafts(ctx, chat)
-	designError(t, err, nil)
-	if revision != 4 || drafts[0].GoalID != "registered" || drafts[1].GoalID != "" || string(drafts[0].Body) != `{"title":"edited"}` {
-		t.Fatalf("draft links = %+v", drafts)
 	}
 }
 
@@ -374,17 +387,21 @@ func checkDesignDraftCrossChatUpdate(t *testing.T) {
 	bChat.Title = fmt.Sprintf("G-%d · A", bChat.GoalSeq)
 	bChat.GoalTitle = "A"
 	checkDraftChatUnchanged(t, s, b, bDrafts, bChat, bTurns)
+	assertCrossChatDraftA(t, s, a, aPass)
+	checkEarlierDraftPass(t, s, a, b, bDraft, tasks)
+	checkCrossChatDraftRefusals(t, s, a)
+}
+
+func assertCrossChatDraftA(t *testing.T, s *Store, a, aPass int64) {
 	aChat, _ := readDesignChat(t, s, a)
 	if aChat.GoalID != "" {
 		t.Fatal("update from another chat claimed the Goal room", aChat)
 	}
-	aDrafts, err := s.DesignDrafts(ctx, a)
+	aDrafts, err := s.DesignDrafts(context.Background(), a)
 	designError(t, err, nil)
 	if len(aDrafts) != 1 || aDrafts[0].GoalID != "g" || aDrafts[0].RegisteredRun != aPass {
 		t.Fatalf("A registration: %+v", aDrafts)
 	}
-	checkEarlierDraftPass(t, s, a, b, bDraft, tasks)
-	checkCrossChatDraftRefusals(t, s, a)
 }
 
 func assertGoalRoom(t *testing.T, c DesignChat, goal, title string) {
