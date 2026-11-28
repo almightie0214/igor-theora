@@ -54,7 +54,7 @@ const off = { goal: 'g', status: 'ready' as const, execution: { selected: false 
 const on = { ...off, execution: { selected: true } };
 const excluded = [
   { ...off, status: 'done' as const }, { ...off, closed: true },
-  { ...off, status: 'blocked' as const, blocked_reason: 'closed: done' }, { ...off, goal: 'theora-review' },
+  { ...off, status: 'blocked' as const, blocked_reason: 'closed: done' }, { ...off, compare: true },
 ];
 const executionCases: { name: string; tasks: Parameters<typeof projectExecutionNext>[0]; next: 'start' | 'stop' }[] = [
   { name: 'empty', tasks: [], next: 'start' },
@@ -63,7 +63,7 @@ const executionCases: { name: string; tasks: Parameters<typeof projectExecutionN
   { name: 'all selected', tasks: [on, on], next: 'stop' },
   { name: 'active but not selected', tasks: [{ ...off, execution: { active: true } }], next: 'stop' },
   { name: 'stopping with selected and active flags', tasks: [on, { ...on, execution: { stopping: true, selected: true, active: true } }], next: 'start' },
-  { name: 'ignores done, closed and internal Goals', tasks: [on, ...excluded], next: 'stop' },
+  { name: 'ignores done, closed and comparison Goals', tasks: [on, ...excluded], next: 'stop' },
   { name: 'excluded only', tasks: excluded, next: 'start' },
   { name: 'blocked is still a member', tasks: [on, { ...off, status: 'blocked' }], next: 'start' },
   { name: 'no execution state', tasks: [{ ...off, execution: undefined }], next: 'start' },
