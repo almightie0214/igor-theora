@@ -15,7 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// One mixed-status goal and one waiting goal, so the board shows every status the questions ask about. The reserved id prefix keeps the store from appending a whole-Goal review task.
+// One mixed-status goal and one waiting goal, so the board shows every status the questions ask about.
 const uicheckBoardSpec = `{"id":"theora-uicheck-board","title":"실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture","spec":"uicheck fixture board","tasks":[
 {"id":"board-states","title":"보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목","spec":"board rows","touches":["cmd/theora/"]},
 {"id":"merged-row","title":"병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목","spec":"merged row","touches":["cmd/theora/"]},

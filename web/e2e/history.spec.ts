@@ -29,7 +29,7 @@ test('opens completed history, expands a Goal and reads completion and merge met
   expect((await baseStream).status()).toBe(200);
   await expect(page.getByRole('banner').getByRole('button', { name: '엔진 상태 · 엔진 꺼짐', exact: true })).toBeVisible();
   const goal = page.getByRole('row', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ });
-  await expect(goal.getByText('1/4')).toBeVisible();
+  await expect(goal.getByText('1/5')).toBeVisible();
   await expect(page.locator('tr[data-task]')).toHaveCount(0);
   const toggle = goal.getByRole('button');
   await toggle.click();
