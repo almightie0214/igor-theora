@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
+import { t } from '../../app/language';
 import { Markdown } from './Markdown';
 import { markdownCells } from './markdown-blocks';
 import { markdownPlace } from './markdown-place';
@@ -46,13 +47,23 @@ it.each([
   ['theora://tasks', '/tasks?project=A'], ['theora://done?project=other', '/done?project=B'],
   ['theora://task/G-1/T-2?project=Other&run=12', '/task/G-1/T-2?source=B&run=12'],
   ['theora://design/123', '/design/123?source=A'], ['theora://goal/G-1', '/projects'],
-  ['theora://settings/theme', '/settings/theme'], ['theora://compare/report/G-3', '/compare/report/G-3'],
+  ['theora://settings/theme', '/settings/theme'], ['theora://compare', '/compare?project=A'],
+  ['theora://compare?project=Other', '/compare?project=B'], ['theora://compare/report/G-3', '/compare/report/G-3?project=A'],
+  ['theora://compare/report/G-3?project=Other', '/compare/report/G-3?project=B'],
+  ['theora://compare/report/G-3?project=missing', undefined], ['theora://compare/report/G-3?run=1', undefined],
   ['theora://task/goal/task', undefined], ['theora://goal/goal', undefined], ['theora://compare/report/r-1', undefined],
   ['theora://tasks?run=1', undefined], ['theora://task/G-1/T-2?run=0', undefined],
   ['theora://tasks?project=missing', undefined], ['theora://tasks?project=Other&project=Other', undefined],
   ['theora://tasks?project=%xx', undefined], ['theora://unknown', undefined], ['theora://settings/unknown', undefined],
 ])('resolves local place %s with the original project/run constraints', (url, href) => {
   expect(markdownPlace(url, context)?.href).toBe(href);
+});
+it('preserves owning and explicit project scope on comparison links when currentProject differs', () => {
+  const foreign = { project: 'B', projects: context.projects };
+  expect(markdownPlace('theora://compare', foreign)).toMatchObject({ href: '/compare?project=B', name: t('비교'), source: 'B' });
+  expect(markdownPlace('theora://compare/report/G-3', foreign)).toMatchObject({ href: '/compare/report/G-3?project=B', name: t('비교 {0}', 'G-3'), source: 'B' });
+  expect(markdownPlace('theora://compare/report/G-3?project=Other', context)).toMatchObject({ href: '/compare/report/G-3?project=B', name: 'Other ' + t('비교 {0}', 'G-3'), source: 'B' });
+  expect(markdownPlace('theora://compare?project=Other', context)).toMatchObject({ href: '/compare?project=B', name: 'Other ' + t('비교'), source: 'B' });
 });
 it('routes a Goal link through its owning screen callback, keeping native fallback when absent', async () => {
   const selections: string[] = [], user = userEvent.setup();

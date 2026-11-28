@@ -10,22 +10,22 @@ export type MarkdownContext = MarkdownLinks & {
   project?: string; scope?: string;
 };
 export const MarkdownLinksContext = createContext<MarkdownLinks>({});
-type Place = { href: string; name: string; scoped?: boolean; task?: boolean; goal?: string };
+type Place = { href: string; name: string; scoped?: 'project' | 'source'; task?: boolean; goal?: string };
 function placeRoute(path: string): Place | undefined {
   const plain: Record<string, string> = {
     design: t('대화'), tasks: t('Task 보드'), done: t('작업 이력'), projects: t('프로젝트'),
     usage: t('사용량'), compare: t('비교'), settings: t('설정'),
   };
-  if (Object.hasOwn(plain, path)) return { href: '/' + path, name: plain[path], scoped: ['tasks', 'done'].includes(path) };
+  if (Object.hasOwn(plain, path)) return { href: '/' + path, name: plain[path], scoped: ['tasks', 'done', 'compare'].includes(path) ? 'project' : undefined };
   const chat = /^design\/([1-9]\d*)$/.exec(path);
-  if (chat) return { href: '/' + path, name: t('대화 {0}', chat[1]), scoped: true };
+  if (chat) return { href: '/' + path, name: t('대화 {0}', chat[1]), scoped: 'source' };
   const goalId = 'G-[1-9]\\d*', taskId = 'T-[1-9]\\d*';
   const task = new RegExp('^task/(' + goalId + ')/(' + taskId + ')$').exec(path);
-  if (task) return { href: '/' + path, name: 'Task ' + task[2], scoped: true, task: true };
+  if (task) return { href: '/' + path, name: 'Task ' + task[2], scoped: 'source', task: true };
   const goal = new RegExp('^goal/(' + goalId + ')$').exec(path);
-  if (goal) return { href: '/projects', name: 'Goal ' + goal[1], scoped: true, goal: goal[1] };
+  if (goal) return { href: '/projects', name: 'Goal ' + goal[1], scoped: 'source', goal: goal[1] };
   const report = new RegExp('^compare/report/(' + goalId + ')$').exec(path);
-  if (report) return { href: '/' + path, name: t('비교 {0}', report[1]) };
+  if (report) return { href: '/' + path, name: t('비교 {0}', report[1]), scoped: 'project' };
   const tabs: Record<string, string> = {
     accounts: t('Provider 계정'), roles: t('Role·모델'), execution: t('실행 설정'), mcp: 'MCP',
     chat: t('대화'), notify: t('알림'), theme: t('테마'), gestures: t('마우스 제스처'),
@@ -53,19 +53,19 @@ export function markdownPlace(url: string, context: MarkdownContext = {}) {
   if (!place) return;
   const query = placeQuery(parsed[2] ?? '', place);
   if (!query) return;
-  return scopedPlace(place, parsed[1], query, context);
+  return scopedPlace(place, query, context);
 }
-function scopedPlace(place: Place, path: string, query: Map<string, string>, context: MarkdownContext) {
+function scopedPlace(place: Place, query: Map<string, string>, context: MarkdownContext) {
   const projects = context.projects ?? [], origin = context.project || projects.find(item => item.current)?.id || '';
   const project = query.get('project');
   const target = project ? projects.find(item => item.name.toLowerCase() === project.toLowerCase()) : undefined;
   if (project && !target) return;
   const source = target?.id || origin;
-  return placeAddress(place, path, query, source, target && source !== origin ? target.name + ' ' : '');
+  return placeAddress(place, query, source, target && source !== origin ? target.name + ' ' : '');
 }
-function placeAddress(place: Place, path: string, query: Map<string, string>, source: string, prefix: string) {
+function placeAddress(place: Place, query: Map<string, string>, source: string, prefix: string) {
   const params = new URLSearchParams();
-  if (place.scoped && source && !place.goal) params.set(['tasks', 'done'].includes(path) ? 'project' : 'source', source);
+  if (place.scoped && source && !place.goal) params.set(place.scoped, source);
   const run = query.get('run');
   if (run) {
     if (!/^[1-9]\d*$/.test(run)) return;

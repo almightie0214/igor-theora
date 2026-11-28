@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
 import { deferred } from '../../data/test-helpers';
 import { TablePreferences, TablePreferencesProvider } from '../../parts/table';
+import { markdownPlace } from '../../parts/surfaces/markdown-place';
 import { ReportTables } from './ReportTables';
 import { mountCompare, report } from './test-helpers';
 
@@ -123,6 +124,18 @@ describe('comparison report', () => {
     expect(screen.getByRole('link', { name: 'WM-12' }).getAttribute('href')).toBe('/goal/G-12?project=B');
     expect(within(pairs).getByRole('link', { name: /WM-9\/T-2/ }).getAttribute('href')).toBe('/task/G-9/T-2?source=B');
     expect(screen.queryByRole('link', { name: 'G-12' })).toBeNull();
+  });
+
+  it.each([
+    ['owning foreign project', 'theora://compare/report/G-3', 'B', '/api/compare/report/G-3?project=B'],
+    ['explicit project query', 'theora://compare/report/G-3?project=Other', 'A', '/api/compare/report/G-3?project=B'],
+    ['owning foreign compare list', 'theora://compare', 'B', '/api/compare?project=B'],
+  ])('loads the target project comparison when opened from markdown link (%s) while currentProject is A', async (_label, url, originProject, wantApiPath) => {
+    const place = markdownPlace(url, { project: originProject, projects: [{ id: 'A', name: '본체', current: true }, { id: 'B', name: 'Other' }] });
+    expect(place?.href).toBeTruthy();
+    const { calls } = mountCompare(place!.href, { ...report(), id: 'G-3', goal: 'G-3', goal_seq: 3 });
+    await waitFor(() => expect(calls.some(call => call.path === wantApiPath)).toBe(true));
+    expect(calls.some(call => call.path.includes('project=A'))).toBe(false);
   });
 });
 
