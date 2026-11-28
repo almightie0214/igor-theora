@@ -14,6 +14,7 @@ func TestExtractTreeAndWorktreeBase(t *testing.T) {
 	t.Run("main_and_linked_worktree", checkOpenWorktreeAndMergeBase)
 	t.Run("open_worktree_errors", checkOpenWorktreeErrors)
 	t.Run("extract_tree_readonly", checkExtractTreeReadonly)
+	t.Run("checkout_eol_parity", checkExtractTreeCheckoutEOLParity)
 }
 
 func checkArchiveClass(t *testing.T) {
@@ -184,5 +185,56 @@ func checkExtractTreeReadonly(t *testing.T) {
 	// Invalid commit ID is rejected before running git.
 	if err := r.ExtractTree(ctx, "HEAD", filepath.Join(t.TempDir(), "bad")); err == nil {
 		t.Fatal("ExtractTree accepted non-hash commit")
+	}
+}
+
+func checkExtractTreeCheckoutEOLParity(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"autocrlf", "attributes"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			r, dir, _ := repository(t)
+			if mode == "attributes" {
+				put(t, dir, ".gitattributes", "*.txt text eol=crlf\n")
+			}
+			put(t, dir, "notes.txt", "line1\nline2\n")
+			put(t, dir, "raw.bin", "bin\x00\ndata\n")
+			gitTest(t, dir, "add", "-A")
+			gitTest(t, dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "eol fixture")
+			commit := gitTest(t, dir, "rev-parse", "HEAD")
+			if mode == "autocrlf" {
+				gitTest(t, dir, "config", "core.autocrlf", "true")
+			}
+
+			extracted := filepath.Join(t.TempDir(), "extracted")
+			if err := r.ExtractTree(ctx, commit, extracted); err != nil {
+				t.Fatalf("ExtractTree: %v", err)
+			}
+			wtDir := filepath.Join(dir, ".theora", "worktrees", "check")
+			if err := r.AddWorktree(ctx, wtDir, "", commit); err != nil {
+				t.Fatalf("AddWorktree: %v", err)
+			}
+			t.Cleanup(func() { _ = r.RemoveWorktree(ctx, wtDir, "") })
+
+			for _, rel := range []string{"notes.txt", "raw.bin"} {
+				gotExt, err := os.ReadFile(filepath.Join(extracted, rel))
+				if err != nil {
+					t.Fatal(err)
+				}
+				gotWT, err := os.ReadFile(filepath.Join(wtDir, rel))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(gotExt, gotWT) {
+					t.Fatalf("%s mismatch: ExtractTree=%q vs AddWorktree=%q", rel, gotExt, gotWT)
+				}
+			}
+			wantCRLF := "line1\r\nline2\r\n"
+			gotTxt, _ := os.ReadFile(filepath.Join(extracted, "notes.txt"))
+			if string(gotTxt) != wantCRLF {
+				t.Fatalf("notes.txt = %q; want CRLF %q", gotTxt, wantCRLF)
+			}
+		})
 	}
 }

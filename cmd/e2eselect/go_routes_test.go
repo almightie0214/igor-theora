@@ -13,7 +13,9 @@ func TestSelectGoServerRoutes(t *testing.T) {
 	t.Run("real_repo_console_routes_ast", checkRealRepoConsoleRoutesAST)
 	t.Run("non_console_and_cli_only_skip", checkNonConsoleAndCLIOnlySkip)
 	t.Run("console_routes_matchers_dynamic_i18n_roles", checkConsoleRoutesMatchersDynamicI18nRoles)
+	t.Run("lang_embed_boundaries", checkLangEmbedBoundaries)
 	t.Run("shell_routes_and_fail_open", checkShellRoutesAndFailOpen)
+	t.Run("partial_ast_fail_open", checkPartialASTFailOpen)
 }
 
 func repoRoot() string {
@@ -49,10 +51,31 @@ func checkRealRepoConsoleRoutesAST(t *testing.T) {
 
 func serverFixtureFiles() map[string]string {
 	files := baseConsoleFiles()
+	files["core/lang/tables.go"] = fixtureLangTablesGo
+	files["core/lang/en/name.txt"] = "English\n"
+	files["cmd/theora/console/language.go"] = fixtureConsoleLangGo
 	files["cmd/theora/console_routes.go"] = fixtureConsoleRoutesGo
 	files["cmd/theora/handlers.go"] = fixtureConsoleHandlersGo
 	return files
 }
+
+const fixtureLangTablesGo = `package lang
+
+import "embed"
+
+//go:embed */name.txt */*.json
+var tables embed.FS
+
+func Table() int     { _, _ = tables.ReadDir("."); return 1 }
+func Languages() int { _, _ = tables.ReadDir("."); return 1 }
+`
+
+const fixtureConsoleLangGo = `package console
+
+import "example.org/app/core/lang"
+
+func LanguageModule() int { return lang.Table() + lang.Languages() }
+`
 
 const fixtureConsoleRoutesGo = `package main
 
@@ -94,6 +117,7 @@ func consoleRoutes() []consoleRoute {
 		consoleRolesRoutes(),
 		consoleCLIUsageRoutes(),
 		consoleCLIRunRoutes(),
+		consoleAssetRoutes(),
 		consoleMixedUnmappedRoutes(),
 	)
 }
@@ -119,6 +143,7 @@ const fixtureConsoleHandlersGo = `package main
 import (
 	"strings"
 
+	"example.org/app/cmd/theora/console"
 	"example.org/app/core/config"
 )
 
@@ -136,6 +161,7 @@ func executionHandler() int     { return 1 }
 func rolesHandler() int         { return config.RoleContracts() }
 func cliUsageHandler() int      { return 1 }
 func cliRunHandler() int        { return 1 }
+func consoleAssetRead() int     { return console.LanguageModule() }
 func mixedHandler() int         { return 1 }
 
 func consoleUsageAPIRoutes() []consoleRoute {
@@ -217,6 +243,12 @@ func consoleUsageAddress(path string) bool {
 }
 func consoleCLIRunRoutes() []consoleRoute {
 	return []consoleRoute{consolePostRoute("/run", cliRunHandler)}
+}
+func consoleAssetRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/visual", serve: consoleAssetRead},
+		{path: "/static/lang.js", serve: consoleAssetRead},
+	}
 }
 func consoleMixedUnmappedRoutes() []consoleRoute {
 	return []consoleRoute{
@@ -348,4 +380,218 @@ func checkShellRoutesAndFailOpen(t *testing.T) {
 			t.Fatalf("uicheckQuestions uicheck = %+v; want run", uiRes.Decision)
 		}
 	})
+}
+
+func checkLangEmbedBoundaries(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		mutate func(t *testing.T, f *testFixture, files map[string]string) string
+	}{
+		{
+			name: "tables_loader_edit_runs_all",
+			mutate: func(t *testing.T, f *testFixture, files map[string]string) string {
+				f.write(t, "core/lang/tables.go", strings.Replace(files["core/lang/tables.go"], "return 1", "return 2", 1))
+				return "M\tcore/lang/tables.go"
+			},
+		},
+		{
+			name: "locale_name_txt_runs_all",
+			mutate: func(t *testing.T, f *testFixture, _ map[string]string) string {
+				f.write(t, "core/lang/en/name.txt", "English (US)\n")
+				return "M\tcore/lang/en/name.txt"
+			},
+		},
+		{
+			name: "translation_json_delete_runs_all",
+			mutate: func(t *testing.T, f *testFixture, _ map[string]string) string {
+				f.remove(t, "core/lang/en/api.json")
+				return "D\tcore/lang/en/api.json"
+			},
+		},
+		{
+			name: "invalid_translation_json_runs_all",
+			mutate: func(t *testing.T, f *testFixture, _ map[string]string) string {
+				f.write(t, "core/lang/en/api.json", "{invalid-json")
+				return "M\tcore/lang/en/api.json"
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			files := serverFixtureFiles()
+			f := newTestFixture(t, files)
+			line := tc.mutate(t, f, files)
+			e2eRes := f.runSelect(t, []string{line}, false, false)
+			if e2eRes.Decision.Mode != "all" {
+				t.Fatalf("%s e2e = %+v; want all", tc.name, e2eRes.Decision)
+			}
+			uiRes := f.runSelect(t, []string{line}, true, false)
+			if uiRes.Decision.Mode != "run" {
+				t.Fatalf("%s uicheck = %+v; want run", tc.name, uiRes.Decision)
+			}
+		})
+	}
+}
+
+func checkPartialASTFailOpen(t *testing.T) {
+	t.Parallel()
+	for _, tc := range partialASTFailOpenCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			files := serverFixtureFiles()
+			files["cmd/theora/console_routes.go"] = strings.Replace(files["cmd/theora/console_routes.go"], "consoleMixedUnmappedRoutes(),", "consoleMixedUnmappedRoutes(),\n\t\tconsolePartialRoutes(),", 1)
+			files["cmd/theora/partial_routes.go"] = tc.code
+			f := newTestFixture(t, files)
+			f.write(t, "cmd/theora/partial_routes.go", strings.Replace(tc.code, "func partialHandler() int { return 1 }", "func partialHandler() int { return 2 }", 1))
+			e2eRes := f.runSelect(t, []string{"M\tcmd/theora/partial_routes.go"}, false, false)
+			if e2eRes.Decision.Mode != "all" {
+				t.Fatalf("%s e2e = %+v; want all", tc.name, e2eRes.Decision)
+			}
+			uiRes := f.runSelect(t, []string{"M\tcmd/theora/partial_routes.go"}, true, false)
+			if uiRes.Decision.Mode != "run" {
+				t.Fatalf("%s uicheck = %+v; want run", tc.name, uiRes.Decision)
+			}
+		})
+	}
+}
+
+type partialASTCase struct {
+	name string
+	code string
+}
+
+var partialASTFailOpenCases = []partialASTCase{
+	{
+		name: "matcher_or_unknown_regexp",
+		code: `package main
+import "regexp"
+func partialHandler() int { return 1 }
+func consolePartialRoutes() []consoleRoute {
+	return []consoleRoute{{
+		match: func(path string) bool {
+			return path == "/api/usage" || regexp.MustCompile("^/api/new/").MatchString(path)
+		},
+		api: partialHandler,
+	}}
+}
+`,
+	},
+	{
+		name: "matcher_reassigned_bool_var_unknown_or",
+		code: `package main
+import (
+	"regexp"
+	"strings"
+)
+func partialHandler() int { return 1 }
+func consolePartialRoutes() []consoleRoute {
+	return []consoleRoute{{
+		match: func(path string) bool {
+			_, ok := strings.CutPrefix(path, "/api/usage")
+			ok = ok || regexp.MustCompile("^/api/new/").MatchString(path)
+			return ok
+		},
+		api: partialHandler,
+	}}
+}
+`,
+	},
+	{
+		name: "matcher_if_mutates_outer_bool_var",
+		code: `package main
+func partialHandler() int { return 1 }
+func consolePartialRoutes() []consoleRoute {
+	return []consoleRoute{{
+		match: func(path string) bool {
+			ok := path == "/api/usage"
+			if len(path) > 0 {
+				ok = true
+			}
+			return ok
+		},
+		api: partialHandler,
+	}}
+}
+`,
+	},
+	{
+		name: "matcher_early_return_plus_unknown_fallback",
+		code: `package main
+func partialHandler() int { return 1 }
+func unknownPathCheck(path string) bool { return len(path) > 5 }
+func consolePartialRoutes() []consoleRoute {
+	return []consoleRoute{{
+		match: func(path string) bool {
+			if path == "/api/usage" {
+				return true
+			}
+			return unknownPathCheck(path)
+		},
+		api: partialHandler,
+	}}
+}
+`,
+	},
+	{
+		name: "slice_known_literal_plus_unknown_helper",
+		code: `package main
+func partialHandler() int { return 1 }
+func unknownExtraRoute() consoleRoute { return consoleRoute{path: "/api/new", api: partialHandler} }
+func consolePartialRoutes() []consoleRoute {
+	return []consoleRoute{
+		{path: "/api/usage", api: partialHandler},
+		unknownExtraRoute(),
+	}
+}
+`,
+	},
+	{
+		name: "group_unsupported_for_loop_stmt",
+		code: `package main
+func partialHandler() int { return 1 }
+func unknownExtraRoute() consoleRoute { return consoleRoute{path: "/api/new", api: partialHandler} }
+func consolePartialRoutes() []consoleRoute {
+	routes := []consoleRoute{{path: "/api/usage", api: partialHandler}}
+	for i := 0; i < 1; i++ {
+		routes = append(routes, unknownExtraRoute())
+	}
+	return routes
+}
+`,
+	},
+	{
+		name: "group_if_reassigns_outer_path_slice",
+		code: `package main
+func partialHandler() int { return 1 }
+func consolePartialRoutes() []consoleRoute {
+	paths := []string{"/api/usage"}
+	if len(paths) > 0 {
+		paths = []string{"/api/new-unmapped"}
+	}
+	var routes []consoleRoute
+	for _, p := range paths {
+		routes = append(routes, consolePostRoute(p, partialHandler))
+	}
+	return routes
+}
+`,
+	},
+	{
+		name: "group_reassigns_path_slice_to_unknown_ident",
+		code: `package main
+var dynamicPaths = []string{"/api/new-unmapped"}
+func partialHandler() int { return 1 }
+func consolePartialRoutes() []consoleRoute {
+	paths := []string{"/api/usage"}
+	paths = dynamicPaths
+	var routes []consoleRoute
+	for _, p := range paths {
+		routes = append(routes, consolePostRoute(p, partialHandler))
+	}
+	return routes
+}
+`,
+	},
 }

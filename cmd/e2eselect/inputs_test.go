@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codegraph"
@@ -105,21 +106,38 @@ func checkIgnoredTestsAndDirectE2ESpecs(t *testing.T) {
 
 func checkPriorCandidateAndRevertBoost(t *testing.T) {
 	t.Parallel()
-	files := baseConsoleFiles()
-	f := newTestFixture(t, files)
-
-	// Round 1 modified compare; round 2 leaves compare modified (already passed in round 1)
-	// and reverts usage back to base commit bytes. prior..candidate lists ONLY usage.
-	f.write(t, "web/src/screens/compare/CompareScreen.tsx", "import { readCompareMetric } from '../../data';\nexport function CompareScreen() { return readCompareMetric() + 'round1'; }\n")
-	// usage matches base commit bytes exactly (simulating revert back to base).
-	res := f.runSelect(t, []string{"M\tweb/src/screens/usage/UsageScreen.tsx"}, false, false)
-	assertDecision(t, res.Decision, "specs", []string{"web/e2e/usage.spec.ts"})
+	for _, mode := range []string{"lf", "autocrlf", "cross_eol_crlf_candidate"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			files := baseConsoleFiles()
+			f := newTestFixture(t, files)
+			if mode == "autocrlf" {
+				mustGit(t, f.repo, f.root, "config", "core.autocrlf", "true")
+				f.remove(t, "web/src/screens/usage/UsageScreen.tsx")
+				mustGit(t, f.repo, f.root, "checkout", "--", "web/src/screens/usage/UsageScreen.tsx")
+			}
+			if mode == "cross_eol_crlf_candidate" {
+				// Simulate LF archive snapshot vs CRLF reverted candidate worktree file.
+				crlf := strings.ReplaceAll(files["web/src/screens/usage/UsageScreen.tsx"], "\n", "\r\n")
+				f.write(t, "web/src/screens/usage/UsageScreen.tsx", crlf)
+			}
+			// Round 1 modified compare; round 2 leaves compare modified (already passed in round 1)
+			// and reverts usage back to base commit content. prior..candidate lists ONLY usage.
+			f.write(t, "web/src/screens/compare/CompareScreen.tsx", "import { readCompareMetric } from '../../data';\nexport function CompareScreen() { return readCompareMetric() + 'round1'; }\n")
+			res := f.runSelect(t, []string{"M\tweb/src/screens/usage/UsageScreen.tsx"}, false, false)
+			assertDecision(t, res.Decision, "specs", []string{"web/e2e/usage.spec.ts"})
+		})
+	}
 }
 
 func checkSharedSourcesCacheHitAndLinkPreserved(t *testing.T) {
 	files := baseConsoleFiles()
+	files[".gitattributes"] = "*.ts text eol=crlf\n*.tsx text eol=crlf\n"
 	f := newTestFixture(t, files)
-	f.write(t, "web/src/data/a.ts", "export function readUsageMetric() { return 'usage-v2'; }\n")
+	mustGit(t, f.repo, f.root, "config", "core.autocrlf", "true")
+	f.remove(t, "web/src/data/a.ts")
+	mustGit(t, f.repo, f.root, "checkout", "--", "web/src/data/a.ts")
+	f.write(t, "web/src/data/a.ts", "export function readUsageMetric() { return 'usage-v2'; }\r\n")
 
 	// Create a shared node_modules archive outside the repo and link it into candidate web/node_modules.
 	sharedNM := filepath.Join(t.TempDir(), "shared-nm")
@@ -131,8 +149,8 @@ func checkSharedSourcesCacheHitAndLinkPreserved(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = fileio.UnlinkDir(candNM) })
 
-	// Pre-populate .theora/codegraph cache directly via codegraph.Build using the exact
-	// theora.gate.json Sources (simulating the preceding gate Tests stage).
+	// Pre-populate .theora/codegraph cache via real detached AddWorktree checkout
+	// (mirroring core/engine/gate_select.go:checkoutGraph) under autocrlf + .gitattributes.
 	ctx := context.Background()
 	cacheDir := filepath.Join(f.root, ".theora", "codegraph")
 	spec, err := loadSourceSpec(f.root)
@@ -150,15 +168,7 @@ func checkSharedSourcesCacheHitAndLinkPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseSnap, cleanupBase, basePrepared, err := extractBaseSnapshot(ctx, repo, baseCommit, f.root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := codegraph.Build(ctx, baseSnap, cacheDir, spec, codegraph.BuildOptions{Prepared: basePrepared}); err != nil {
-		cleanupBase()
-		t.Fatalf("pre-build base graph: %v", err)
-	}
-	cleanupBase()
+	prewarmBaseWithWorktree(t, ctx, repo, f.root, baseCommit, cacheDir, sharedNM, spec)
 
 	// Run selectChanges with PATH containing only Git's directory (no node) to prove 0 node spawns.
 	gitExe, err := gitops.Executable()
@@ -179,5 +189,30 @@ func checkSharedSourcesCacheHitAndLinkPreserved(t *testing.T) {
 	data, err := os.ReadFile(sentinel)
 	if err != nil || string(data) != "export const ok = 1;\n" {
 		t.Fatalf("shared node_modules sentinel damaged: %q, %v", data, err)
+	}
+}
+
+func prewarmBaseWithWorktree(t *testing.T, ctx context.Context, repo *gitops.Repo, mainRoot, baseCommit, cacheDir, sharedNM string, spec codegraph.SourceSpec) {
+	t.Helper()
+	wtBase := filepath.Join(mainRoot, ".theora", "tmp", "run-1-gate-base")
+	if err := repo.AddWorktree(ctx, wtBase, "", baseCommit); err != nil {
+		t.Fatalf("AddWorktree(base): %v", err)
+	}
+	wtNM := filepath.Join(wtBase, "web", "node_modules")
+	if err := fileio.LinkDir(sharedNM, wtNM); err != nil {
+		_ = repo.RemoveWorktree(ctx, wtBase, "")
+		t.Fatalf("LinkDir(wtBase): %v", err)
+	}
+	wtPrepared, err := preparedDirsForRoot(wtBase)
+	if err != nil {
+		_ = fileio.UnlinkDir(wtNM)
+		_ = repo.RemoveWorktree(ctx, wtBase, "")
+		t.Fatal(err)
+	}
+	_, buildErr := codegraph.Build(ctx, wtBase, cacheDir, spec, codegraph.BuildOptions{Prepared: wtPrepared})
+	_ = fileio.UnlinkDir(wtNM)
+	_ = repo.RemoveWorktree(ctx, wtBase, "")
+	if buildErr != nil {
+		t.Fatalf("pre-build base worktree graph: %v", buildErr)
 	}
 }

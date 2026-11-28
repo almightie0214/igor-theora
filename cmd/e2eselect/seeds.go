@@ -50,11 +50,10 @@ func hasDeletedPluginEntry(deleted map[string]bool, entryName string) bool {
 	return false
 }
 
+const langTablesDeclID codegraph.DeclID = "core/lang/tables.go#var:tables"
+
 func collectFilteredSeeds(candRoot, baseDir string, triaged triagedInput, blockedHosts map[registryHost]bool, baseGraph, candGraph *codegraph.Graph) ([]codegraph.DeclID, string, error) {
-	blockedDecl := make(map[codegraph.DeclID]bool, len(blockedHosts))
-	for h := range blockedHosts {
-		blockedDecl[h.declID] = true
-	}
+	blockedDecl := buildBlockedDeclSet(candRoot, baseDir, triaged, blockedHosts)
 	seedSet := make(map[codegraph.DeclID]bool)
 	for _, id := range codegraph.ChangedDecls(baseGraph, candGraph, triaged.ChangedFiles) {
 		if blockedDecl[id] || isIgnoredTestFile(declFile(id, candGraph, baseGraph)) {
@@ -72,12 +71,70 @@ func collectFilteredSeeds(candRoot, baseDir string, triaged triagedInput, blocke
 	return sortedDeclIDs(seedSet), "", nil
 }
 
+func buildBlockedDeclSet(candRoot, baseDir string, triaged triagedInput, blockedHosts map[registryHost]bool) map[codegraph.DeclID]bool {
+	blockedDecl := make(map[codegraph.DeclID]bool, len(blockedHosts)+1)
+	for h := range blockedHosts {
+		blockedDecl[h.declID] = true
+	}
+	if shouldBlockLangEmbedSeed(candRoot, baseDir, triaged) {
+		blockedDecl[langTablesDeclID] = true
+	}
+	return blockedDecl
+}
+
+// Translation JSON key edits are tracked at key granularity via StringRefs; keep
+// core/lang/tables.go#var:tables when loader code, locale metadata, deletions, or
+// invalid JSON affect the whole embedded dictionary.
+func shouldBlockLangEmbedSeed(candRoot, baseDir string, triaged triagedInput) bool {
+	if triaged.ModifiedSet["core/lang/tables.go"] || triaged.DeletedSet["core/lang/tables.go"] {
+		return false
+	}
+	for f := range triaged.DeletedSet {
+		if strings.HasPrefix(f, "core/lang/") {
+			return false
+		}
+	}
+	for f := range triaged.ModifiedSet {
+		if !strings.HasPrefix(f, "core/lang/") {
+			continue
+		}
+		if !isLangTranslationJSON(f) || !isValidJSONObjectFile(filepath.Join(candRoot, filepath.FromSlash(f)), false) {
+			return false
+		}
+		if !isValidJSONObjectFile(filepath.Join(baseDir, filepath.FromSlash(f)), true) {
+			return false
+		}
+	}
+	return true
+}
+
+func isLangTranslationJSON(rel string) bool {
+	if !strings.HasPrefix(rel, "core/lang/") || !strings.HasSuffix(strings.ToLower(rel), ".json") {
+		return false
+	}
+	sub := strings.TrimPrefix(rel, "core/lang/")
+	return strings.Count(sub, "/") == 1
+}
+
+func isValidJSONObjectFile(full string, allowMissing bool) bool {
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return allowMissing && os.IsNotExist(err)
+	}
+	var top any
+	if err := json.Unmarshal(data, &top); err != nil {
+		return false
+	}
+	_, ok := top.(map[string]any)
+	return ok
+}
+
 func addRevertedSeeds(candRoot, baseDir string, triaged triagedInput, blockedDecl map[codegraph.DeclID]bool, candGraph *codegraph.Graph, seedSet map[codegraph.DeclID]bool) error {
 	for _, f := range triaged.ChangedFiles {
 		if triaged.DeletedSet[f] {
 			continue
 		}
-		same, err := sameFileBytes(filepath.Join(baseDir, filepath.FromSlash(f)), filepath.Join(candRoot, filepath.FromSlash(f)))
+		same, err := sameLogicalFile(filepath.Join(baseDir, filepath.FromSlash(f)), filepath.Join(candRoot, filepath.FromSlash(f)))
 		if err != nil || !same {
 			continue
 		}
@@ -92,6 +149,11 @@ func boostRevertedFile(candRoot, f string, blockedDecl map[codegraph.DeclID]bool
 	addFileDecls(candGraph, f, blockedDecl, seedSet)
 	if strings.HasPrefix(f, "roles/") {
 		addFileDecls(candGraph, "contracts.go", blockedDecl, seedSet)
+	}
+	if strings.HasPrefix(f, "core/lang/") && !blockedDecl[langTablesDeclID] {
+		if _, ok := candGraph.Decls[langTablesDeclID]; ok {
+			seedSet[langTablesDeclID] = true
+		}
 	}
 	if strings.HasSuffix(strings.ToLower(f), ".json") {
 		return boostRevertedJSON(candRoot, f, blockedDecl, candGraph, seedSet)
@@ -315,7 +377,10 @@ func declFile(id codegraph.DeclID, candGraph, baseGraph *codegraph.Graph) string
 	return lookupDecl(id, candGraph, baseGraph).File
 }
 
-func sameFileBytes(a, b string) (bool, error) {
+// sameLogicalFile compares raw bytes first and falls back to CRLF/LF-normalized
+// text comparison when neither file contains NUL bytes, so reverts survive Git
+// checkout EOL differences (e.g. core.autocrlf vs GIT_CONFIG_NOSYSTEM).
+func sameLogicalFile(a, b string) (bool, error) {
 	da, err := os.ReadFile(a)
 	if err != nil {
 		return false, err
@@ -324,7 +389,13 @@ func sameFileBytes(a, b string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return bytes.Equal(da, db), nil
+	if bytes.Equal(da, db) {
+		return true, nil
+	}
+	if bytes.IndexByte(da, 0) >= 0 || bytes.IndexByte(db, 0) >= 0 {
+		return false, nil
+	}
+	return bytes.Equal(bytes.ReplaceAll(da, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll(db, []byte("\r\n"), []byte("\n"))), nil
 }
 
 func extractJSONKeys(data []byte) []string {
